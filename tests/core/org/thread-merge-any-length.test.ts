@@ -195,18 +195,18 @@ describe('what he did on the kept card before the merge', () => {
 describe('a card whose own work goes on', () => {
   it('stays working when a result he has not read joins it, and that result is still his to read', () => {
     const from = card(FROM, 'The leaves go along with it.', 10, false, { latest: 'Leaves go along' })
-    const into = card(INTO, 'Two companies are asked for a date.', 1, false, { state: 'working', latest: 'Asked for dates' })
+    const into = card(INTO, 'Two gardens are asked for a seed list.', 1, false, { state: 'working', latest: 'Asked for lists' })
     into.messages = [{ ...into.messages[0]!, answer: undefined, replies: undefined } as unknown as OrgThread['messages'][number]]
     const kept = merged(from, into)
     expect(kept.state).toBe('working')
-    expect(kept.latest).toBe('Asked for dates')
+    expect(kept.latest).toBe('Asked for lists')
     expect(merged(from, { ...into, latest: undefined } as OrgThread).latest).toBeUndefined()
     expect(unreadReplies(kept)).toHaveLength(1)
   })
 
   it('comes into his sight as answered where no reply is kept unread by itself', () => {
     setReadsNothingRead(() => false)
-    const kept = merged(card(FROM, 'The leaves go along with it.', 10), card(INTO, 'Two companies are asked for a date.', 1, true, { state: 'working' }))
+    const kept = merged(card(FROM, 'The leaves go along with it.', 10), card(INTO, 'Two gardens are asked for a seed list.', 1, true, { state: 'working' }))
     expect(kept.state).toBe('answered')
   })
 })

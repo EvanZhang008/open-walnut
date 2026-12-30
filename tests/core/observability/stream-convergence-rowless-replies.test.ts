@@ -1,8 +1,8 @@
 /**
  * The stream-convergence sentinel asks, 15 s after a turn, whether every streamed reply is a row of
  * the parsed history. A reply the parser draws no row for BY DESIGN must never be asked about, or
- * every such reply reads as lost (2026-12-12: a reply of only thread card lines, the last words of
- * a turn, raised 65 warnings and 2 user alarms in two days; each one was in the transcript).
+ * every such reply reads as lost: a reply of only thread card lines, as the last words of a turn,
+ * would raise a false warning and a false user alarm although it is in the transcript.
  *
  * Class guard, two halves:
  *  - a contract: each shape of assistant message is parsed by the REAL parser and streamed through
@@ -19,7 +19,7 @@ import { diffStreamedVsPersisted, streamedTextIdsToCheck, type StreamedBlockLike
 
 const base = { sessionId: 's-rowless', cwd: '/w', version: '2.1.322' }
 let n = 0
-const at = () => `2026-12-12T18:14:${String(++n % 60).padStart(2, '0')}.000Z`
+const at = () => `2026-01-01T10:00:${String(++n % 60).padStart(2, '0')}.000Z`
 const user = (uuid: string, parent: string | null, content: unknown) =>
   ({ type: 'user', uuid, parentUuid: parent, timestamp: at(), ...base, message: { role: 'user', content } })
 const assistant = (uuid: string, parent: string, id: string, content: unknown[]) =>
@@ -28,9 +28,9 @@ const text = (t: string) => ({ type: 'text', text: t })
 const toolUse = (id: string) => ({ type: 'tool_use', id, name: 'Bash', input: { command: 'ls' } })
 const toolResult = (id: string) => [{ type: 'tool_result', tool_use_id: id, content: 'ok' }]
 
-const CARD = '<walnut-card thread="th-ac1f20431128" state="needs" ask="Delete the failed stack?" options="Delete it; Leave it" kind="user_own" why="a delete in a test account" latest="16:51 UTC still DELETE_FAILED"/>'
-const CARD_2 = '<walnut-card thread="th-b5a8231f5ffa" state="waiting" latest="waiting on the build"/>'
-const MERGE = '<walnut-card thread="th-32139fffbf19" merge="th-afaa0d997495"/>'
+const CARD = '<walnut-card thread="th-000000000001" state="needs" ask="Repaint the garden shed?" options="Repaint it; Leave it" kind="user_own" why="a choice of paint for the shed" latest="10:00 UTC still unpainted"/>'
+const CARD_2 = '<walnut-card thread="th-000000000002" state="waiting" latest="waiting on the oven timer"/>'
+const MERGE = '<walnut-card thread="th-000000000003" merge="th-000000000004"/>'
 
 interface Shape {
   name: string
@@ -45,8 +45,8 @@ interface Shape {
 const SHAPES: Shape[] = [
   {
     name: 'a plain reply',
-    lines: [assistant('a1', 'u1', 'msg_plain', [text('The stack is still DELETE_FAILED.')])],
-    blocks: [{ type: 'text', msgId: 'msg_plain', content: 'The stack is still DELETE_FAILED.' }],
+    lines: [assistant('a1', 'u1', 'msg_plain', [text('The shed is still unpainted.')])],
+    blocks: [{ type: 'text', msgId: 'msg_plain', content: 'The shed is still unpainted.' }],
     checked: ['msg_plain'],
   },
   {
@@ -56,7 +56,7 @@ const SHAPES: Shape[] = [
     checked: ['msg_words_card'],
   },
   {
-    // The 2026-12-12 alarm: a tool call with no words, then the turn ends on its card alone.
+    // The false alarm case: a tool call with no words, then the turn ends on its card alone.
     name: 'a card-only last reply after a tool call with no words',
     lines: [
       assistant('a1', 'u1', 'msg_tool', [toolUse('tu1')]),
@@ -72,11 +72,11 @@ const SHAPES: Shape[] = [
   {
     name: 'a card-only reply after a reply with words',
     lines: [
-      assistant('a1', 'u1', 'msg_words', [text('Checked again at 16:51.')]),
+      assistant('a1', 'u1', 'msg_words', [text('Checked again at 10:00.')]),
       assistant('a2', 'a1', 'msg_card_after', [text(CARD)]),
     ],
     blocks: [
-      { type: 'text', msgId: 'msg_words', content: 'Checked again at 16:51.' },
+      { type: 'text', msgId: 'msg_words', content: 'Checked again at 10:00.' },
       { type: 'text', msgId: 'msg_card_after', content: CARD },
     ],
     checked: ['msg_words'],
@@ -120,7 +120,7 @@ const SHAPES: Shape[] = [
     name: 'a card-only reply with thinking (thinking redacted in the file)',
     lines: [assistant('a1', 'u1', 'msg_think_card', [{ type: 'thinking', thinking: '', signature: 'sig' }, text(CARD)])],
     blocks: [
-      { type: 'thinking', msgId: 'msg_think_card', content: 'Checking whether the stack changed.' },
+      { type: 'thinking', msgId: 'msg_think_card', content: 'Checking whether the shed changed.' },
       { type: 'text', msgId: 'msg_think_card', content: CARD },
     ],
     checked: [],
@@ -143,7 +143,7 @@ const SHAPES: Shape[] = [
 ]
 
 const transcript = (lines: object[]) =>
-  [user('u1', null, 'Check the stack again.'), ...lines].map((l) => JSON.stringify(l)).join('\n') + '\n'
+  [user('u1', null, 'Check the shed again.'), ...lines].map((l) => JSON.stringify(l)).join('\n') + '\n'
 
 describe('stream-convergence never asks about a reply the parser draws no row for', () => {
   for (const shape of SHAPES) {
@@ -154,7 +154,7 @@ describe('stream-convergence never asks about a reply the parser draws no row fo
       expect(ids).toEqual(shape.checked)
       // The contract: nothing the sentinel checks is missing from a full, honest parse.
       expect(diffStreamedVsPersisted(ids, persisted).missing).toEqual([])
-      // And windowed the same way the 605 MB transcript of the alarm was read.
+      // And windowed, the way a very large transcript is read.
       expect(diffStreamedVsPersisted(ids, persisted, { windowed: true }).missing).toEqual([])
     })
   }
@@ -178,7 +178,7 @@ const ROW_LOOP_DROPS: Array<{ line: RegExp; why: string }> = [
   { line: /if \(!text && tools\.length === 0 && !thinking\) continue;/, why: 'no text, tool or thinking: streamedTextIdsToCheck skips a message with no words' },
   { line: /noteDropped\('walnut', 'digest-request'/, why: 'a user line: the sentinel checks assistant text only' },
   { line: /noteDropped\('walnut', 'cache-warm-up',/, why: 'a user line' },
-  { line: /^\s*continue;\s*$/, why: 'the bare continues: the cli-line user line, the Walnut notice (a row is pushed first), the warm-up reply (the warm-up turn is gone, 0fe2c7d89a) and the card-only reply (streamedTextIdsToCheck skips it by lib/card-only-reply.ts)' },
+  { line: /^\s*continue;\s*$/, why: 'the bare continues: the cli-line user line, the Walnut notice (a row is pushed first), the warm-up reply (the warm-up turn is gone) and the card-only reply (streamedTextIdsToCheck skips it by lib/card-only-reply.ts)' },
   { line: /if \(msg\.role === 'assistant' && !text && tools\.length === 0\) continue;/, why: 'no words: skipped by streamedTextIdsToCheck' },
   { line: /if \(tools\.length === 0 && !thinking\) continue;/, why: 'a reply sent back for its language: the stream buffer drops it before the turn result (dropSentBackReply)' },
 ]

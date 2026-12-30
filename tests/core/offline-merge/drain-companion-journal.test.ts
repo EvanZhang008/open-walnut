@@ -514,7 +514,7 @@ describe('the Mac drains the companion\'s journal', () => {
 
     // Words the companion lost: nothing lands, the turn is in the letter.
     const t4 = crypto.randomUUID()
-    expect(companion.journal.journalChatTurn(turn(t4, { userText: 'and the venue deposit?', answerText: 'Paid.' }))).toMatchObject({ ok: true })
+    expect(companion.journal.journalChatTurn(turn(t4, { userText: 'and the shelf labels?', answerText: 'Printed.' }))).toMatchObject({ ok: true })
     const wordless = companion.journal.companionJournalRecords().find((x) => x.turnId === t4)!
     await fsp.rm(path.join(HOME, 'cache', 'journal', 'blobs', String(wordless.userBlob)))
     await mac.drain.drainCompanionJournalNow()

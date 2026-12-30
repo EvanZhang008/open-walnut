@@ -155,8 +155,8 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
   })
 
   describe('the same decision asked again in a later turn with another draft of the text he approves', () => {
-    const letter = (body: string) => `This goes to the neighbour in your name:\n\n> Dear Rosa, ${body}`
-    const OLD = letter('the pear bed floods into your garden after rain. We would like to dig a drain along the fence in May, on our side, at our cost.\n\n> It takes one day.'), NEW = letter('may we dig a drain along the fence in May?')
+    const letter = (body: string) => `This goes to the library in your name:\n\n> Dear Alice, ${body}`
+    const OLD = letter('the pear bed is missing from the seed list. We would like to add a page about it in May, in our own words, with our own drawings.\n\n> It takes one day.'), NEW = letter('may we add a page about it in May?')
     const SHORTER = OLD.split('\n\n').slice(0, 2).join('\n\n'), LONG = letter(Array.from({ length: 120 }, (_x, i) => `Row ${i} stands in water.`).join(' '))
     const same = (more = ` ask="${ASK}"`) => line(id, more)
     const idOf = async () => (await read(id)).askId
@@ -358,9 +358,9 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
       await store.fileThreadMessage(NODE, { text: 'Can the letter be shorter?', via: 'chat', at: ago(4), threadId: id })
       await ends(`${NEW}\n\n${line(id, more)}`, { prev: 4.5 })
       const t = await read(id)
-      expect([t.reply!.includes('Dear Rosa, may we dig'), t.reply!.includes('floods into your garden')]).toEqual([true, false])
+      expect([t.reply!.includes('Dear Alice, may we add'), t.reply!.includes('missing from the seed list')]).toEqual([true, false])
       expect([t.state, t.ask, t.options?.map((o) => o.detail)]).toEqual(['needs', ASK, ['Two evenings, no cost.', 'One day, all at once.']])
-      expect((await asks(id)).map((r) => r.text.includes('floods into your garden'))).toEqual([true, false])
+      expect((await asks(id)).map((r) => r.text.includes('missing from the seed list'))).toEqual([true, false])
     })
   })
 

@@ -47,7 +47,7 @@ function violationsFor(id: string, turn: TurnEvent): string[] {
 }
 
 describe('invariant: truncated-success', () => {
-  it('flags subtype=success with stopReason=null (the 1fc886da fingerprint)', () => {
+  it('flags subtype=success with stopReason=null (the ab0016cd fingerprint)', () => {
     const reason = runRule('truncated-success', healthyTurn({ stopReason: null }));
     expect(reason).toBeTruthy();
     expect(reason).toContain('truncated');

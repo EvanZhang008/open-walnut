@@ -1,15 +1,15 @@
 /**
- * One reply is one thing, review rounds 1 and 2 of 2026-12-06: nothing he never read turns read, or folds away.
+ * One reply is one thing: nothing the reader never read turns read, or folds away.
  *
  *  - M1: an update of the node's own words that no answer holds is read only by him (its own
  *    Acknowledge, a whole-card press or his reaction after it), never by reading a later answer; the
  *    store keeps it as the earlier note while it is unread (reply-earlier.ts).
- *  - M2 (round 2): the earlier note a write carried into the summary has no read state of its own: it
+ *  - M2: the earlier note a write carried into the summary has no read state of its own: it
  *    is read exactly when that summary is, through every door (the pure ack, the store's writer, the
  *    PATCH route in tests/e2e/thread-summary-one-thing.test.ts), and a write of the same words keeps
  *    it and the summary's time (F7).
  *  - M3: holding words are history only by a result of the same request (thread-answer-facts.ts
- *    holdReplaced, two minutes: a known trade, see F1 below); a pending or needs line never replaces them.
+ *    holdReplaced, two minutes: a known trade, see its test below); a pending or needs line never replaces them.
  *  - M4: a stale press never closes a card that holds a question of his with no answer.
  *  - M5: the summary is an answer only of an answer written within a minute of it (summaryHost).
  *  - F1: a label the node quoted in its own words is no note when the thread keeps another beside it.
@@ -83,7 +83,7 @@ describe('M2: the earlier note a write carried is read exactly when its summary 
     f = updateThread(f, id, { known: 'all' }, 'human', at(9, 2)).file
     f = updateThread(f, id, { state: 'answered', reply: FROST }, BY, at(10)).file
     f = updateThread(f, id, { state: 'answered', reply: P2, reply_is: 'reply' }, BY, at(11), undefined, { line: true }).file
-    // As a build before 2026-12-26 wrote it: the replaced update kept under the part.
+    // As an older build wrote it: the replaced update kept under the part.
     const reply = `${P2}\n\n${EARLIER_LABEL.en} ${FROST}`
     f = { ...f, threads: f.threads.map((t) => ({ ...t, reply, replyWhole: P2, replyEarlier: FROST, replyKey: replyKeyOf(reply) })) }
     return { f, id }
@@ -163,9 +163,9 @@ describe('M3: holding words are history only by a result of the same request, an
     const unread = { ...t, messages: t.messages.map((m) => ({ ...m, readAt: undefined })) } as T
     expect(holdReplaced(unread, t.messages[0]!)).toBe(false)
   })
-  it('a known trade of the two minutes: two different asks 90 s apart read as one request (he types fast); 3 minutes apart, A stays held', () => {
-    // Kept on purpose (review round 2 of 2026-12-06, F1): on his data the only held messages with
-    // another message within two minutes are one request; a rule by meaning would replace this.
+  it('a known trade of the two minutes: two different asks 90 s apart read as one request; 3 minutes apart, A stays held', () => {
+    // Kept on purpose: the rule goes by time alone, so messages within two minutes count as
+    // one request; a rule by meaning would replace this.
     expect(heldOpen(t0('answered', '2026-12-05T09:01:30.000Z'), t0('answered', '2026-12-05T09:01:30.000Z').messages[0]!)).toBe(false)
     expect(heldOpen(t0('answered', '2026-12-05T09:03:00.000Z'), t0('answered', '2026-12-05T09:03:00.000Z').messages[0]!)).toBe(true)
   })

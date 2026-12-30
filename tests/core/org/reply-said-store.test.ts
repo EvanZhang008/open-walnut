@@ -98,15 +98,15 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
     expect(saidOut).toHaveLength(3)
   })
 
-  describe('done: finished with nothing new for him (2026-12-23, he acknowledged what he had picked himself)', () => {
-    const SENT = 'Sent for review as you picked, Rowan approves it next: https://example.com/reviews/12'
+  describe('done: finished with nothing new to read (a choice the user already made needs no second acknowledgement)', () => {
+    const SENT = 'Hung in the shed as you picked, Alice waters it next: https://example.com/gardens/12'
     const status = async (id: string) => { const t = await read(id); return { thread: status5Of(t, Date.now()).thread, acted: requestsOf(t).flatMap((r) => r.replies.map((x) => [x.text, x.acted?.how ?? null])) } }
 
-    it('thread_update done: its reply is acknowledged with no press, the thread is Done; answered stays his to read', async () => {
+    it('thread_update done: its reply is acknowledged with no press, the thread is Done; answered stays for the user to read', async () => {
       const q = await asked()
       await store.patchThread(NODE, q.thread.id, { state: 'answered', reply: SENT }, by())
       expect((await status(q.thread.id)).thread).toBe('read')
-      const p = await store.fileThreadMessage(NODE, { text: 'Send the hedge plan for review', via: 'chat', at: ago(20) })
+      const p = await store.fileThreadMessage(NODE, { text: 'Hang the hedge plan in the shed', via: 'chat', at: ago(20) })
       await store.patchThread(NODE, p.thread.id, { state: 'answered', done: true, reply: SENT }, by())
       expect(await status(p.thread.id)).toEqual({ thread: 'done', acted: [[SENT, 'done']] })
       expect((await read(p.thread.id)).doneAt).toBeTruthy()
@@ -227,8 +227,8 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
     })
   })
 
-  // His rule (2026-12-25): not pressed means not read, and no length decides what he sees.
-  it.each([['short', 'On it.'], ['long', LONG_HOLDING]])('%s words by each door: plain wip or snoozed only tells, a write that says nothing is his to read', async (_, reply) => {
+  // A reply with no press on it counts as unread, and its length never decides whether it is shown.
+  it.each([['short', 'On it.'], ['long', LONG_HOLDING]])('%s words by each door: plain wip or snoozed only tells, a write that says nothing is left for the user to read', async (_, reply) => {
     const slot = (more: object) => async (q: Awaited<ReturnType<typeof asked>>) => { await store.setThreadAnswers(NODE, new Map([[q.message.id, { text: reply, at: ago(29), part: true, interim: true, ...more }]])) }
     const op = (patch: object) => async (q: Awaited<ReturnType<typeof asked>>) => { await store.patchThread(NODE, q.thread.id, { ...patch, reply }, by()) }
     const line = (patch: object) => async (q: Awaited<ReturnType<typeof asked>>) => { await store.writeOwnThreads(NODE, () => ({ writes: [{ id: q.thread.id, patch: { ...patch, reply } }], opens: [] }), by()) }

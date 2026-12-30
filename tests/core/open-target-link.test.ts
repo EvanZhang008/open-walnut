@@ -7,9 +7,9 @@ import { buildOpenTargetLink, parseOpenTargetLink } from '../../src/core/open-ta
 
 describe('open-walnut://open links', () => {
   it('round-trips a task path', () => {
-    const link = buildOpenTargetLink('/tasks/mvwro6xe-cdab')
-    expect(link).toBe('open-walnut://open?to=%2Ftasks%2Fmvwro6xe-cdab')
-    expect(parseOpenTargetLink(link)).toBe('/tasks/mvwro6xe-cdab')
+    const link = buildOpenTargetLink('/tasks/mab121cd-a121')
+    expect(link).toBe('open-walnut://open?to=%2Ftasks%2Fmab121cd-a121')
+    expect(parseOpenTargetLink(link)).toBe('/tasks/mab121cd-a121')
     expect(parseOpenTargetLink('OPEN-WALNUT://open?to=/')).toBe('/')
     expect(parseOpenTargetLink('open-walnut:open?to=/org')).toBe('/org')
     expect(parseOpenTargetLink('open-walnut://open?to=/sessions?id=abc')).toBe('/sessions?id=abc')

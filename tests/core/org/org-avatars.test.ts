@@ -17,11 +17,11 @@ function org(extra: AvatarTask[] = []): AvatarTask[] {
   return [
     { id: 'main', title: 'Main', org_role: 'main', created_at: '2026-01-01' },
     { id: 'l-walnut', title: 'Walnut lead', project: 'Walnut', org_role: 'lead', created_at: '2026-01-02' },
-    { id: 'l-ai', title: 'Robots lead', project: 'Robots', org_role: 'lead', org_name: 'TeamAI', created_at: '2026-01-03' },
+    { id: 'l-ai', title: 'Robots lead', project: 'Robots', org_role: 'lead', org_name: 'DemoAI', created_at: '2026-01-03' },
     { id: 'l-inbox', title: 'Inbox lead', project: 'Inbox', org_role: 'lead', created_at: '2026-01-04' },
     { id: 'l-home', title: 'Personal lead', project: 'Personal', org_role: 'lead', created_at: '2026-01-05' },
     { id: 'r-mail', title: 'Personal mail router', org_role: 'router', created_at: '2026-01-06' },
-    { id: 'r-cron', title: 'CRON - Monitor marina-dev', org_role: 'router', created_at: '2026-01-07' },
+    { id: 'r-cron', title: 'CRON - Shelf labels', org_role: 'router', created_at: '2026-01-07' },
     { id: 'leader', title: 'Pipeline watch leader', created_at: '2026-01-08' },
     { id: 'worker', title: 'Fix the flaky test', parent_task_id: 'leader', created_at: '2026-01-09' },
     ...extra,
@@ -108,13 +108,12 @@ describe('who wears which', () => {
   })
 
   it('every row the Org tree lists (the CEO, each VP, each router) wears one, a project with no VP yet included', () => {
-    // 2026-11-25: a new project with no VP had its row among the VPs, talking to its only task,
-    // a plain task, so the row drew no avatar. Since then a project with no VP has no contact at
-    // all (org-tree.ts): its row draws the avatar picked by its name (OrgAvatar, no task id), and
-    // its plain task wears none. Every row is read from the tree itself, so a new kind of row
-    // whose task wears none fails here.
+    // A project with no VP has no contact at all (org-tree.ts), because a plain task as its
+    // contact would leave the row without an avatar: its row draws the avatar picked by its name
+    // (OrgAvatar, no task id), and its plain task wears none. Every row is read from the tree
+    // itself, so a new kind of row whose task wears none fails here.
     const tasks = org([
-      { id: 'lone', title: 'Capabilities onboarding', project: 'Context service', phase: 'NEED_ACTION', created_at: '2026-01-10' },
+      { id: 'lone', title: 'Fold the first boat', project: 'Paper boats', phase: 'NEED_ACTION', created_at: '2026-01-10' },
       { id: 'solo', title: 'Repot the basil', project: 'Garden', created_at: '2026-01-11' },
       { id: 'w-team', title: 'Walnut work', project: 'Walnut', created_at: '2026-01-12' },
     ])
@@ -122,7 +121,7 @@ describe('who wears which', () => {
     const tree = buildOrgTree(tasks as unknown as OrgTaskLike[])
     const rows = [tree.main?.id, ...(tree.routers ?? []).map((r) => r.id), ...tree.projects.map((p) => p.contactId).filter(Boolean)]
     for (const id of rows) expect(id && a.wears(id), String(id)).toBe(true)
-    for (const name of ['Context service', 'Garden']) {
+    for (const name of ['Paper boats', 'Garden']) {
       expect(tree.projects.find((p) => p.project === name), name).toMatchObject({ needsLead: true })
       expect(tree.projects.find((p) => p.project === name)?.contactId, name).toBeUndefined()
     }
@@ -141,14 +140,14 @@ describe('who wears which', () => {
   })
 
   it('fitting words', () => {
-    expect(fittingCharacter('CRON - Monitor dev')).toBe('clock')
+    expect(fittingCharacter('CRON - Shelf labels')).toBe('clock')
     expect(fittingCharacter('Ticket triage')).toBe('detective')
     expect(fittingCharacter('Virtual teammate session import')).toBe('headset')
     expect(fittingCharacter('Others')).toBe('party')
     expect(fittingCharacter('Maintain the garden')).toBe('walnut')
     expect(fittingCharacter('Something')).toBeUndefined()
-    expect(fittingCharacter('OpsAI')).toBe('robot')
-    expect(fittingCharacter('Trip to Shanghai')).toBeUndefined()
+    expect(fittingCharacter('DemoAI')).toBe('robot')
+    expect(fittingCharacter('Something for the bonsai')).toBeUndefined()
     expect(fittingCharacter('Thai cooking')).toBe('chef')
     expect(fittingCharacter('Health check-in')).toBe('house')
   })

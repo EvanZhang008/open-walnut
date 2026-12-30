@@ -1,10 +1,10 @@
 /**
- * The id of a thread that moved to another task and was merged there before a merge kept the id
- * (2026-11-27) is written onto the thread it joined, from the pointer the task it left still
+ * The id of a thread that moved to another task and was merged there by a build whose merges did
+ * not keep the id is written onto the thread it joined, from the pointer the task it left still
  * holds (src/core/org/thread-merged-ids.ts keepOldMergedIds, threads-model.ts keepMergedIds).
  *
- * 2026-11-29, real use: a task wrote a card line with the id of a thread its lead had moved to it
- * and merged four days before; the line was refused as naming no thread of its own.
+ * A task may write a card line with the id of a thread that was moved to it and merged earlier;
+ * without the kept id the line is refused as naming no thread of its own.
  *
  * Pure rule first, then the pass through the real store on both ways threads are kept, seeded with
  * files as an older build left them.
@@ -28,7 +28,7 @@ import { keepOldMergedIds } from '../../../src/core/org/thread-merged-ids.js'
 const T0 = Date.now() - 3 * 3600_000
 const iso = (min: number) => new Date(T0 + min * 60_000).toISOString()
 
-/** One of his asks as a stored thread. */
+/** One of the user's asks as a stored thread. */
 function asked(id: string, text: string, over: Partial<OrgThread> = {}): OrgThread {
   return {
     id, title: text, titled: true, state: 'working',
@@ -93,7 +93,7 @@ describe('keepMergedIds: an id merged here before merges kept it', () => {
   })
 
   it('writes the title a merged thread had onto the id kept without one, and never over one that is kept', () => {
-    const was = { by: 'task:shed', at: iso(12), title: 'Do we answer the neighbour about the fence?' } as const
+    const was = { by: 'task:shed', at: iso(12), title: 'Do we repaint the fence this week?' } as const
     const kept = file('shed', [
       asked('th-b00001', 'the shed door sticks', { was: ['th-a00001'], wasBy: { 'th-a00001': { by: 'task:shed', at: iso(11) } } }),
       // The merged thread's own record, still here for its week.
@@ -180,7 +180,7 @@ describe.each([['the JSON files', false], ['the database', true]] as const)('kee
     expect(await wasOf('shed', 'th-a00004')).toBeUndefined()
     expect((await store.readThreads('garden-lead')).threads).toEqual(before.garden.threads)
     expect((await store.readThreads('fence-lead')).threads).toEqual(before.fence.threads)
-    // What the thread says, and when it last moved, is as it was: no card changes for him.
+    // What the thread says, and when it last moved, is as it was: no card changes for the user.
     const door = (await store.readThreads('shed')).threads.find((t) => t.id === 'th-b00001')!
     expect(door).toMatchObject({ state: 'working', updatedAt: iso(5), title: 'the shed door sticks' })
     expect(door.messages).toHaveLength(1)
@@ -189,9 +189,9 @@ describe.each([['the JSON files', false], ['the database', true]] as const)('kee
   it('a thread merged on its own task goes onto the thread it joined where that one lives now', async () => {
     const merged = (id: string, into: string, title: string) => ({ ...pointer(id, 'hedge', 'hedge'), title, movedTo: undefined, mergedInto: { id: into, title: 'x', by: 'task:hedge', at: iso(12) } }) as unknown as OrgThread
     // Merged into th-b00001 on `hedge`, whose copy moved to `shed` since and still lists it.
-    await seed('hedge', [merged('th-e00001', 'th-b00001', 'Do we answer Rowan?'), { ...pointer('th-b00001', 'hedge', 'shed'), was: ['th-e00001'] } as OrgThread])
+    await seed('hedge', [merged('th-e00001', 'th-b00001', 'Do we water the beds?'), { ...pointer('th-b00001', 'hedge', 'shed'), was: ['th-e00001'] } as OrgThread])
     await keepOldMergedIds()
-    expect((await store.readThreads('shed')).threads.find((t) => t.id === 'th-b00001')?.wasBy?.['th-e00001']?.title).toBe('Do we answer Rowan?')
+    expect((await store.readThreads('shed')).threads.find((t) => t.id === 'th-b00001')?.wasBy?.['th-e00001']?.title).toBe('Do we water the beds?')
     expect((await store.readThreads('hedge')).threads.find((t) => t.id === 'th-b00001')?.wasBy).toBeUndefined()
   })
 

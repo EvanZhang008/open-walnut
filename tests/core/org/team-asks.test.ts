@@ -9,14 +9,14 @@ const task = (id: string, project: string, extra: Partial<Task> = {}): Task =>
 
 describe('team asks', () => {
   it('reads a peer note\'s sender from its envelope, and nothing from a reply or a notice', () => {
-    const note = '<walnut-message kind="peer-note" from="Main [3ea08ceb]" from-session="s" from-task="main-1" host="local" title="Fix the chart" note="x">\nbody\n</walnut-message>'
+    const note = '<walnut-message kind="peer-note" from="Main [00000001]" from-session="s" from-task="main-1" host="local" title="Fix the chart" note="x">\nbody\n</walnut-message>'
     expect(peerNoteSender(note)).toEqual({ taskId: 'main-1', from: 'Main', title: 'Fix the chart' })
-    expect(peerNoteSender('<walnut-message kind="reply" from="Main [3ea08ceb]" from-task="main-1">x</walnut-message>')).toBeNull()
+    expect(peerNoteSender('<walnut-message kind="reply" from="Main [00000001]" from-task="main-1">x</walnut-message>')).toBeNull()
     expect(peerNoteSender('<walnut-message kind="notification" from="Walnut">x</walnut-message>')).toBeNull()
     expect(peerNoteSender('plain text')).toBeNull()
     // The envelope escapes its attributes; the note shows them as written.
-    const quoted = '<walnut-message kind="peer-note" from="Tom &amp; Ann [3ea08ceb]" from-task="t-1" title="Fix the &quot;chart&quot;">x</walnut-message>'
-    expect(peerNoteSender(quoted)).toEqual({ taskId: 't-1', from: 'Tom & Ann', title: 'Fix the "chart"' })
+    const quoted = '<walnut-message kind="peer-note" from="Alice &amp; Bob [00000001]" from-task="t-1" title="Fix the &quot;chart&quot;">x</walnut-message>'
+    expect(peerNoteSender(quoted)).toEqual({ taskId: 't-1', from: 'Alice & Bob', title: 'Fix the "chart"' })
   })
 
   it('finds the lead whose team holds a task, its other projects included', () => {
@@ -31,21 +31,21 @@ describe('team asks', () => {
     expect(teamOf([{ ...lead, phase: 'COMPLETE' }, ...tasks.slice(1)], tasks[1]!)).toBeNull()
   })
 
-  describe('what an ask says (2026-10-27: a note listed "[Question Q12]" six times)', () => {
+  describe('what an ask says (its own words, so a note never lists a bare "[Question Q12]")', () => {
     const banner = (n: number) => `[Question Q${n}]\nThis message is question ${n} of this conversation. Begin your reply with the line "[Q${n}]" (nothing else on that line) so the reply is filed under question ${n}.\n[/Question Q${n}]`
 
     it('reads a question\'s words, not its banner, and keeps the question\'s number', () => {
-      expect(askWords(`${banner(12)}\n\nWho removes the finalizer at the last step?\nI am lost.`))
-        .toEqual({ words: 'Who removes the finalizer at the last step?', question: 12 })
+      expect(askWords(`${banner(12)}\n\nWho removes the labels at the last step?\nThe list is long.`))
+        .toEqual({ words: 'Who removes the labels at the last step?', question: 12 })
     })
 
     it('drops the composer\'s framing: the way back, the file and the passage it is about', () => {
-      expect(askWords('(Back to the main conversation)\n\nsure, what else to decide?')).toEqual({ words: 'sure, what else to decide?' })
-      expect(askWords(`${banner(3)}\n\n(Back to the earlier question about \u201cJob runner\u201d)\n\n> The job polls every minute.\n\nWhy poll at all?`))
-        .toEqual({ words: 'Why poll at all?', question: 3 })
+      expect(askWords('(Back to the main conversation)\n\nokay, which seeds come next?')).toEqual({ words: 'okay, which seeds come next?' })
+      expect(askWords(`${banner(3)}\n\n(Back to the earlier question about \u201cOven timer\u201d)\n\n> The timer ticks every minute.\n\nWhy tick at all?`))
+        .toEqual({ words: 'Why tick at all?', question: 3 })
       expect(askWords('About `src/job.ts:42`:\n\n> const big = true\n\nIs this async?')).toEqual({ words: 'Is this async?' })
       // A message that is only the passage says the passage.
-      expect(askWords('> The job polls every minute.')).toEqual({ words: 'The job polls every minute.' })
+      expect(askWords('> The timer ticks every minute.')).toEqual({ words: 'The timer ticks every minute.' })
       // Only what leads the message is framing: the person's own lines keep their shape.
       expect(askWords('>= 3 replicas must stay up\nplease check')).toEqual({ words: '>= 3 replicas must stay up' })
       expect(askWords('Look at this:\n> quoted later')).toEqual({ words: 'Look at this:' })
@@ -53,8 +53,8 @@ describe('team asks', () => {
 
     it('drops Walnut\'s notes riding in front, and keeps a plain message as it is', () => {
       const rider = '<walnut-message kind="notification" from="Walnut" outcome="moved" note="x">\nYour task moved.\n</walnut-message>'
-      expect(askWords(`${rider}\n\nPlease renew the permit.`)).toEqual({ words: 'Please renew the permit.' })
-      expect(askWords('Please renew the permit.\nIt runs out in May.')).toEqual({ words: 'Please renew the permit.' })
+      expect(askWords(`${rider}\n\nPlease water the beds.`)).toEqual({ words: 'Please water the beds.' })
+      expect(askWords('Please water the beds.\nThe soil is dry.')).toEqual({ words: 'Please water the beds.' })
       expect(askWords(`${banner(5)}\n\n`)).toEqual({ words: '', question: 5 })
       expect(askWords('x'.repeat(500)).words).toHaveLength(200)
     })

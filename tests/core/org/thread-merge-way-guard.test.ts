@@ -1,7 +1,7 @@
 /**
  * The class guard of src/core/org/thread-merge-way.ts: no pair of cards on one node is refused both
- * ways with a refusal that names a call that is itself refused (2026-12-14: the thread of a task's
- * own question and a card in needs each told the node to merge the other way, and both were refused).
+ * ways with a refusal that names a call that is itself refused (the thread of a task's own question
+ * and a card in needs must not each tell the node to merge the other way when both are refused).
  *
  *  - The refusals of mergeThreads are read from its source: every throw goes through `refuse` with a
  *    reason of MERGE_REFUSALS, and every reason has a card shape here (a reason added later with no
@@ -10,9 +10,9 @@
  *    the card that stays carries the needs and the task's own question of the moving one), or every
  *    call or step the refusals name (a merge, a merge saying the two are one decision, a supersedes,
  *    reopen, shorten) is made and the merge then goes. Only the refusals that
- *    keep two cards apart by their own rule (APART: two letters of his, his words
+ *    keep two cards apart by their own rule (APART: two letters of the user, the user's words
  *    beside a decision, a closed target) name none.
- *  - A merge never fuses two decisions of his on a guess (review 2 of 2026-12-14): pairs of different
+ *  - A merge never fuses two decisions of the user on a guess: pairs of different
  *    decisions with the same generic choices are refused both ways unless the caller says they are one.
  *
  * Invented orchard data.

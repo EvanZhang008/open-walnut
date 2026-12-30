@@ -1,6 +1,6 @@
 /**
- * His chat message is chat until a line of the node's takes it (src/core/org/thread-chat-first.ts;
- * once the experiments threads_chat_first and threads_agent_files, everyone's since 2026-12-19). The
+ * A user's chat message is chat until a line of the node's takes it (src/core/org/thread-chat-first.ts;
+ * formerly the experiments threads_chat_first and threads_agent_files, now on for everyone). The
  * pure parts, with the other switches set as this file needs them:
  *   - forNowMark: `chatOnly` beside `forNow` where card lines are asked, else no mark at all;
  *   - placeTurn: which thread takes the turn's messages, by the turn's lines alone (design 2.3);
@@ -27,7 +27,7 @@ describe('forNowMark: chat only where card lines are asked', () => {
   it('marks a new thread of his chat words chat only where card lines are asked, and nothing else', () => {
     expect(forNowMark({ via: 'chat', asksLines: true }, AT)).toEqual({ forNow: AT, chatOnly: AT })
     // A session asked no card lines (a router): no end would settle a mark, so his
-    // message is a card of its own, with no for-now mark either (2026-12-19: that mark alone once held the turn for a judge).
+    // message is a card of its own, with no for-now mark either (that mark alone would hold the turn for a judge).
     expect(forNowMark({ via: 'chat' }, AT)).toEqual({})
     // His Follow up names its thread, and a letter is no chat: never marked.
     expect(forNowMark({ via: 'chat', threadId: 'th-compost', asksLines: true }, AT)).toEqual({})
@@ -95,8 +95,8 @@ describe('chatLeftLine: the reminder', () => {
     expect(chatLeftLine([{ text: 'tomate à la ferme' }])).toContain('"tomate à la ferme"')
   })
 
-  it('names the messages a join put on a thread too, each part with the same caps (review F4)', () => {
-    expect(chatLeftLine([], new Map([['th-compost', [{ req: 12, text: 'also book the dentist for Friday' }]]]))).toBe('- Put on th-compost: #12 "also book the dentist for Friday".')
+  it('names the messages a join put on a thread too, each part with the same caps', () => {
+    expect(chatLeftLine([], new Map([['th-compost', [{ req: 12, text: 'also repaint the shed on Friday' }]]]))).toBe('- Put on th-compost: #12 "also repaint the shed on Friday".')
     const both = chatLeftLine([{ req: 14, text: 'thanks' }], new Map([['th-compost', [{ req: 12, text: 'and the acme order' }, { req: 13, text: 'x'.repeat(60) }]]]))
     expect(both).toBe(`- Put on th-compost: #12 "and the acme order"; #13 "${'x'.repeat(39)}\u2026". On no thread, kept as chat: #14 "thanks". To answer one later: continues="#n" on its line; to track one: thread_file with his words.`)
     const many = chatLeftLine([], new Map([['th-compost', [1, 2, 3, 4, 5].map((n) => ({ req: n, text: `acme ${n}` }))]]))
@@ -105,7 +105,7 @@ describe('chatLeftLine: the reminder', () => {
   })
 })
 
-describe('placementLines: the turn\'s lines as the placement reads them (review F2)', () => {
+describe('placementLines: the turn\'s lines as the placement reads them', () => {
   it('a merge the store already made still writes its target; one not made yet stays a merge; an id merged away names where it went', () => {
     const file = { threads: [thread('th-compost', { was: ['th-p1'] }), thread('th-p1', { state: 'new', closed: { at: AT, by: 'task:garden', how: 'acked' }, mergedInto: { id: 'th-compost', title: 'th-compost', at: AT, by: 'task:garden' } }), thread('th-p2', { state: 'new' })] }
     const lines = placementLines(file, [{ cards: [{ thread: 'th-p1', merge: 'th-compost' }] }, { cards: [{ thread: 'th-p2', merge: 'th-acme' }] }])
@@ -126,9 +126,9 @@ describe('the note on his message', () => {
     expect(text).not.toContain('Open:')
   })
 
-  it('a chat-only note still names a decision waiting on him and the threads closed since (review F6)', () => {
-    const text = threadHintText({ ...base, chatNote: true, open: [...base.open, { id: 'th-venue', title: 'Venue', state: 'needs' }], closed: [{ id: 'th-old', title: 'Old', how: 'acked', by: 'human' }] } as ThreadHintState)
-    expect(text).toBe('his message (#12) is chat until a thread takes it. th-venue waits on him: if this answers it, say so there. Closed since: th-old (by him).')
+  it('a chat-only note still names a decision waiting on him and the threads closed since', () => {
+    const text = threadHintText({ ...base, chatNote: true, open: [...base.open, { id: 'th-labels', title: 'Shelf labels', state: 'needs' }], closed: [{ id: 'th-old', title: 'Old', how: 'acked', by: 'human' }] } as ThreadHintState)
+    expect(text).toBe('his message (#12) is chat until a thread takes it. th-labels waits on him: if this answers it, say so there. Closed since: th-old (by him).')
   })
 
   it('a card of his message (no chat-only mark): no for-now word, and a merge is the call', () => {

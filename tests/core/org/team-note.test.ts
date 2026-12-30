@@ -20,7 +20,7 @@ const base = [
 
 describe('team note plan', () => {
   it('first tells where the teams stand: what needs the user and the newest own words', () => {
-    const plan = planTeamNote(undefined, [...base, t('d', { phase: 'NEED_ACTION', user_status: { state: 'needs', ask: 'Sign it', at: at(30) } })], [], NOW)
+    const plan = planTeamNote(undefined, [...base, t('d', { phase: 'NEED_ACTION', user_status: { state: 'needs', ask: 'Pick it', at: at(30) } })], [], NOW)
     expect(plan.kind).toBe('now')
     expect(plan.needs.map((i) => i.taskId)).toEqual(['d'])
     // Walnut's own "Not started yet" is not news.
@@ -35,7 +35,7 @@ describe('team note plan', () => {
     // Read later as a plain wait: still nothing; read as a real ask: told.
     const plain = [t('u', { phase: 'NEED_ACTION', user_status: { state: 'waiting', kind: 'you', waitingOn: 'You' } }), t('v', { user_status: { state: 'working' } })]
     expect(planTeamNote(first.next, plain, [], NOW).kind).toBe('none')
-    const asks = [t('u', { phase: 'NEED_ACTION', user_status: { state: 'needs', ask: 'Sign it' } }), t('v')]
+    const asks = [t('u', { phase: 'NEED_ACTION', user_status: { state: 'needs', ask: 'Pick it' } }), t('v')]
     expect(planTeamNote(first.next, asks, [], NOW).needs.map((i) => i.taskId)).toEqual(['u'])
   })
 
@@ -77,7 +77,7 @@ describe('team note plan', () => {
     expect(planTeamNote(prev, progress, [], NOW).kind).toBe('none')
 
     const later = [
-      t('a', { phase: 'NEED_ACTION', user_status: { state: 'waiting', kind: 'you', now: 'Passed the identity check; only your signature is left', at: at(50) } }),
+      t('a', { phase: 'NEED_ACTION', user_status: { state: 'waiting', kind: 'you', now: 'Sanded the shed door; only your paint color is left', at: at(50) } }),
       t('b', { phase: 'NEED_ACTION', user_status: { state: 'needs', ask: 'Approve the deploy', at: at(55) } }),
       t('c', { phase: 'TODO', user_status: { state: 'waiting', kind: 'stuck', waitingOn: 'It stopped, and nothing will wake it' } }),
       t('e', { user_status: { state: 'working', now: 'Started on the port', at: at(58) } }),
@@ -101,7 +101,7 @@ describe('team note plan', () => {
 
   it('the fingerprint moves with the ask and being stuck, not with progress words, a turn or a phase', () => {
     const ask = (text: string) => t('x', { phase: 'NEED_ACTION', user_status: { state: 'needs', ask: text } })
-    expect(teamFingerprint(ask('Sign it'))).not.toBe(teamFingerprint(ask('Send the scan')))
+    expect(teamFingerprint(ask('Pick it'))).not.toBe(teamFingerprint(ask('Send the scan')))
     expect(teamFingerprint(t('x', { user_status: { state: 'working', at: at(1) } })))
       .toBe(teamFingerprint(t('x', { phase: 'NEED_ACTION', user_status: { state: 'waiting', at: at(1) } })))
     const said = (words: string, min: number) => t('x', { phase: 'NEED_ACTION', user_status: { state: 'waiting', kind: 'you', now: words, at: at(min) } })
@@ -118,12 +118,12 @@ describe('team note text', () => {
   it('reads as one Walnut notification: sections, times, words, and counts past the cap', () => {
     const prev = planTeamNote(undefined, [], [], at(0)).next
     const many = Array.from({ length: TEAM_NOTE_MAX.moved + 2 }, (_, i) => t(`n${i}`, { updated_at: at(i), user_status: { state: 'waiting', kind: 'stuck', now: `Step ${i}`, at: at(i) } }))
-    const plan = planTeamNote(prev, [t('d', { phase: 'NEED_ACTION', user_status: { state: 'needs', ask: 'Sign it', at: at(30) } }), ...many], [], NOW)
+    const plan = planTeamNote(prev, [t('d', { phase: 'NEED_ACTION', user_status: { state: 'needs', ask: 'Pick it', at: at(30) } }), ...many], [], NOW)
     const text = buildTeamNoteText(lead, plan, at(0), Date.parse(NOW), (id) => (id === 'd' ? 'Seeds' : 'Garden'))
     expect(text).toContain('outcome="org-update"')
     expect(text).toContain('about-task="lead-1"')
     expect(text).toContain('Team update (last note 1 h ago)')
-    expect(text).toContain('Needs the user:\n- [Seeds] "d title": Sign it')
+    expect(text).toContain('Needs the user:\n- [Seeds] "d title": Pick it')
     expect(text).toContain('Stuck (nothing will wake it):\n- [Garden] "n9 title" (waiting, 51 min ago): Step 9')
     expect(text).toContain('- and 2 more')
     expect(text).toContain('Background, not a request')
@@ -287,7 +287,7 @@ describe('team note: no progress lines, paced like the main agent\'s', () => {
     { state: 'waiting', kind: 'stuck', waitingOn: 'It stopped, and nothing will wake it', now: 'Half done' },
     { state: 'waiting', kind: 'lead', waitingOn: 'Its lead, to check the result', now: 'Fixed the parser' },
     { state: 'waiting', kind: 'machine', waitingOn: 'Its host to come back', stoppedBy: 'machine', now: 'Was building' },
-    { state: 'needs', ask: 'Sign it', now: 'Ready to send' },
+    { state: 'needs', ask: 'Pick it', now: 'Ready to send' },
   ]
   // The sections a note may carry. A new section goes here only if it is not progress.
   const ALLOWED = ['Needs the user:', 'Waiting on you:', 'Stopped by the machine, not the work (Walnut resumes these once the cause clears):',
@@ -325,7 +325,7 @@ describe('team note: no progress lines, paced like the main agent\'s', () => {
 
   it('a note with nothing to act on waits an hour after the last; a wait on the lead or a stuck task goes at once', () => {
     const prev = planTeamNote(undefined, base, [], at(0), ctx).next
-    const needs = planTeamNote(prev, [...base, t('d', { phase: 'NEED_ACTION', user_status: { state: 'needs', ask: 'Sign it' } })], [], at(30), ctx)
+    const needs = planTeamNote(prev, [...base, t('d', { phase: 'NEED_ACTION', user_status: { state: 'needs', ask: 'Pick it' } })], [], at(30), ctx)
     expect(needs.kind).toBe('moved')
     expect(noteDue(needs, prev.at, Date.parse(at(30)))).toBe(false)
     expect(noteDue(needs, prev.at, Date.parse(at(0)) + TEAM_NOTE_GAP_MS)).toBe(true)
@@ -355,12 +355,12 @@ describe('team note: no progress lines, paced like the main agent\'s', () => {
       t('m', { user_status: { state: 'waiting', kind: 'machine', waitingOn: 'Its host to come back', stoppedBy: 'machine', now: 'Was building' } }),
       t('s', { user_status: { state: 'waiting', kind: 'stuck', waitingOn: 'Nothing will wake it', now: 'Half done' } }),
       t('w', { parent_task_id: LEAD, phase_changed_at: at(3), user_status: { state: 'waiting', kind: 'lead', waitingOn: 'Its lead' } }),
-      t('n', { phase: 'NEED_ACTION', user_status: { state: 'needs', ask: 'Sign it' } }),
+      t('n', { phase: 'NEED_ACTION', user_status: { state: 'needs', ask: 'Pick it' } }),
       t('p', { user_status: { state: 'working', now: 'Running the suite' } }),
     ]
     const old = { at: at(0), led: ['Garden'], seen: {
       m: hash('|Was building||machine:Its host to come back'), s: hash('|Half done|stuck'),
-      w: hash('||') + '+lead@' + at(3), n: hash('needs|Sign it'), p: hash('|Running the suite|'),
+      w: hash('||') + '+lead@' + at(3), n: hash('needs|Pick it'), p: hash('|Running the suite|'),
     } }
     const plan = planTeamNote(old, team, [], at(10), ctx)
     expect(plan.kind).toBe('none')

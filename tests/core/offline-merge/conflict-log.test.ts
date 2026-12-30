@@ -307,12 +307,12 @@ describe('the letter body', () => {
     expect(letter.markdown).toContain('6000 other changes to task settings')
   })
 
-  // 2026-10-30, lt-mvum3i5x-c4f0bf: an agent's task_update with a field the op does not
+  // 2026-10-30, lt-aaaaaaaaaaa0090: an agent's task_update with a field the op does not
   // take, refused at the drain. The drain tells that session (tellCallers); the user's inbox
   // got a letter they could do nothing with.
   it("a session's own refused write is no letter; a person's refused write and a content conflict still are", async () => {
     const { buildConflictLetter, conflictNeedsUser } = await import('../../../src/core/offline-merge/letter.js')
-    const sessionActor = { kind: 'session', sid: '1538f1be-333a-46a0-b72d-d3dfc95b0779' }
+    const sessionActor = { kind: 'session', sid: 'ab0010cd-1111-4111-b111-000000000010' }
     const refusedV2: ConflictEntry = {
       kind: 'refused', seq: 1024, opId: 'op-a88c3343d748b168', recordKind: 'task-fields', taskId: 'task-1',
       reason: 'task_update does not take note; nothing of this write was applied',

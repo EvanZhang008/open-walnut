@@ -1,7 +1,7 @@
 /**
- * The user away from Main's or a lead's chat (2026-10-31, the user before going to sleep: when he is
- * not in the chat, an important update goes to his inbox, in one thread, and a morning report on
- * request). Pure parts: who is away (org/user-away.ts), the hint that says so (hints/hint-registry.ts
+ * The user away from Main's or a lead's chat: an important update must still reach a user who is not
+ * in the chat, so it goes to the inbox, in one thread, and a report of the absence is made on
+ * request. Pure parts: who is away (org/user-away.ts), the hint that says so (hints/hint-registry.ts
  * user-away), how a letter of an absence goes out (human-inbox/away-thread.ts), the report
  * (org/morning-report.ts) and the rule in the prompts. The server flow is in tests/e2e/away-inbox.test.ts.
  */
@@ -118,7 +118,7 @@ describe('one thread per absence (planAwaySend)', () => {
     const thread = letter({ id: 'lt-1', awayThread: mark });
     expect(planAwaySend({ type: 'action_required' }, mark, SID, [thread], NOW)).toEqual({ kind: 'new', mark, quiet: true });
     expect(planAwaySend({ type: 'action_required' }, mark, SID, [{ ...thread, read: true }], NOW)).toEqual({ kind: 'new', mark, quiet: false });
-    // The night's first letter, unread for hours, does not silence a morning decision.
+    // The first letter of an absence, unread for hours, does not silence a later decision.
     const old = { ...thread, createdAt: NOW - DECISION_QUIET_MS - MIN, awayThread: { ...mark, since: NOW - 10 * 60 * MIN } };
     expect(planAwaySend({ type: 'action_required' }, { ...mark, since: NOW - 10 * 60 * MIN }, SID, [old], NOW)).toMatchObject({ kind: 'new', quiet: false });
     // A decision is never the thread an update joins, but its unread state keeps the next one quiet.
@@ -168,27 +168,27 @@ describe('the report (buildMorningReport)', () => {
   const since = Date.parse('2026-11-01T06:00:00Z');
   const tasks = [
     lead,
-    task({ id: 't-ask', title: 'Hosts overview', parent_task_id: 't-lead', phase: 'NEED_ACTION', phase_changed_at: '2026-11-01T07:00:00Z',
+    task({ id: 't-ask', title: 'Seed list overview', parent_task_id: 't-lead', phase: 'NEED_ACTION', phase_changed_at: '2026-11-01T07:00:00Z',
       user_status: { state: 'needs', ask: 'Start step one?', source: 'session', checkedAt: '2026-11-01T07:00:00Z',
         askForm: { summary: 'Start step one?', kind: 'single', options: [{ id: 'a', label: 'In settings' }, { id: 'b', label: 'Own page' }] } } as never }),
-    task({ id: 't-yes', title: 'Tea order', parent_task_id: 't-lead', phase: 'NEED_ACTION', user_status: { state: 'needs', ask: 'Order it?', askForm: { summary: 'Order it?', kind: 'yes_no' } } as never }),
-    task({ id: 't-done', title: 'Shell dollar fix', parent_task_id: 't-lead', phase: 'COMPLETE', status: 'done', completed_at: '2026-11-01T09:00:00Z', result_report: { result: 'Live on prod' } as never }),
+    task({ id: 't-yes', title: 'Rye order', parent_task_id: 't-lead', phase: 'NEED_ACTION', user_status: { state: 'needs', ask: 'Order it?', askForm: { summary: 'Order it?', kind: 'yes_no' } } as never }),
+    task({ id: 't-done', title: 'Shelf label fix', parent_task_id: 't-lead', phase: 'COMPLETE', status: 'done', completed_at: '2026-11-01T09:00:00Z', result_report: { result: 'Live on prod' } as never }),
     task({ id: 't-old', title: 'Old work', parent_task_id: 't-lead', phase: 'COMPLETE', status: 'done', completed_at: '2026-10-30T09:00:00Z' }),
-    task({ id: 't-moved', title: 'Daemon upgrade', parent_task_id: 't-lead', phase: 'WAITING', phase_changed_at: '2026-11-01T10:00:00Z', user_status: { state: 'waiting', waitingOn: 'the CI run' } as never }),
+    task({ id: 't-moved', title: 'Oven timer upgrade', parent_task_id: 't-lead', phase: 'WAITING', phase_changed_at: '2026-11-01T10:00:00Z', user_status: { state: 'waiting', waitingOn: 'the CI run' } as never }),
     task({ id: 't-snoozed', title: 'Logo draft', parent_task_id: 't-lead', phase: 'NEED_ACTION', phase_changed_at: '2026-11-01T11:00:00Z', user_status: { state: 'waiting', snoozed: { until: '2026-11-05T09:00:00Z', ask: 'Pick a color?' } } as never }),
-    task({ id: 't-elsewhere', title: 'Someone else', project: 'Personal', phase: 'NEED_ACTION', user_status: { state: 'needs', ask: 'x' } as never }),
+    task({ id: 't-elsewhere', title: 'Someone else', project: 'Garden', phase: 'NEED_ACTION', user_status: { state: 'needs', ask: 'x' } as never }),
   ];
-  const decision = letter({ id: 'lt-d', type: 'action_required', subject: 'Hosts overview: start?', sender: { sessionId: 's', taskId: 't-ask', host: 'local' }, actions: [{ id: 'a', label: 'Go' }] });
+  const decision = letter({ id: 'lt-d', type: 'action_required', subject: 'Seed list overview: start?', sender: { sessionId: 's', taskId: 't-ask', host: 'local' }, actions: [{ id: 'a', label: 'Go' }] });
 
   it('needs with their one-tap answer, done and moved since the time, and the Brief; only the team', () => {
     const r = buildMorningReport(lead, tasks, [decision], since, NOW);
     expect(r.counts).toEqual({ needs: 2, done: 1, moved: 2 });
     expect(r.markdown).toMatch(/## Needs you \(2\)/);
-    expect(r.markdown).toContain(`**Hosts overview**: Start step one? (checked ${t('2026-11-01T07:00:00Z')}). Options: In settings / Own page. One tap: the letter "Hosts overview: start?" in your inbox.`);
-    expect(r.markdown).toMatch(/\*\*Tea order\*\*: Order it\?\. Yes or no\. Answer in its chat\./);
-    expect(r.markdown).toMatch(/\*\*Shell dollar fix\*\*: Live on prod/);
+    expect(r.markdown).toContain(`**Seed list overview**: Start step one? (checked ${t('2026-11-01T07:00:00Z')}). Options: In settings / Own page. One tap: the letter "Seed list overview: start?" in your inbox.`);
+    expect(r.markdown).toMatch(/\*\*Rye order\*\*: Order it\?\. Yes or no\. Answer in its chat\./);
+    expect(r.markdown).toMatch(/\*\*Shelf label fix\*\*: Live on prod/);
     expect(r.markdown).not.toMatch(/Old work|Someone else/);
-    expect(r.markdown).toMatch(/\*\*Daemon upgrade\*\*: waits on the CI run/);
+    expect(r.markdown).toMatch(/\*\*Oven timer upgrade\*\*: waits on the CI run/);
     // A snoozed ask is not asked again before its date.
     expect(r.markdown).toContain(`**Logo draft**: snoozed until ${t('2026-11-05T09:00:00Z')}`);
     expect(r.markdown).not.toMatch(/Pick a color/);
@@ -197,7 +197,7 @@ describe('the report (buildMorningReport)', () => {
     expect(r.taskRefs).toEqual(expect.arrayContaining(['t-ask', 't-yes', 't-done', 't-moved']));
   });
 
-  it('Main reads the whole org; an empty night says so', () => {
+  it('Main reads the whole org; an empty report says so', () => {
     const main = task({ id: 't-main', title: 'Main', org_role: 'main', project: 'Ask Walnut' });
     expect(buildMorningReport(main, [...tasks, main], [], since, NOW).counts.needs).toBe(3);
     const quiet = buildMorningReport(lead, [lead], [], since, NOW);

@@ -1,7 +1,7 @@
 /**
- * Every text a task writes to the user reaches his card, once, with its time (src/core/org/ask-explained.ts). The case: a
- * card asked a question, a week later the task reported the same question with "checked again at 09:00 ...", and the card
- * went on saying what it said a week before; a one-time code told that way would never be seen.
+ * Every text a task writes to the user reaches his card, once, with its time (src/core/org/ask-explained.ts). When a
+ * task reports the same question again with new words, the card must show the new words and not the old ones: otherwise
+ * something short-lived, such as a one-time code, would never be seen.
  *
  * WAYS below is every way a task's words reach a card. Each is run with new words under the same question, then with the
  * very same ones. Through the real doors and the store, on both backends. Invented garden data.
@@ -47,7 +47,7 @@ type Any = any
 const SID = '5e55104a-0000-4000-8000-0000000ca5e1'
 const KIND = { user_kind: 'spending', user_kind_why: 'the dearer one costs twice the budget he set' }
 const OPTIONS = ['Larch', 'Oak'], ASK = 'Larch or oak for the fence posts?', OTHER_WORDS = 'Which wood should the posts of the fence be?'
-const FIRST = 'Larch is cheaper, oak lasts: https://yard.example/prices', NEW = 'Checked again at 09:00: the yard is still shut.', CODE = 'The gate code is 483920, good until noon.'
+const FIRST = 'Larch is cheaper, oak lasts: https://yard.example/prices', NEW = 'Checked again at 09:00: the yard is still shut.', CODE = 'The gate code is 123456, good until noon.'
 
 /** What the page draws of the card `t`: its decision's words and their time, and the words of every other box (OrgThreads.tsx, PoppedThreadCard.tsx, ThreadDecisionOnly.tsx call these). */
 function drawn(t: Any): { says: string; at: string; open: string[]; earlier: string[] } {

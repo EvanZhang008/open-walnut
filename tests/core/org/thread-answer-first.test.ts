@@ -25,21 +25,21 @@ const DECISION = '**Decide:** send the five planting drafts to the neighbour for
 const ANSWER = 'Right: the water split is not in the pump, so that draft is dropped.'
 const AGAIN = { state: 'needs' as const, since_you_wrote: 'I explained each of your four questions in plain words.', reply: DECISION, options: OPTIONS, ...KIND }
 
-/** Every kind of reply, none told from another: a question, a complaint, a change, a "later", a yes in words (escaped: "approved, I will click it in the review page"). */
+/** Every kind of reply is handled alike: a question, a complaint, a change, a postponement, an agreement typed instead of pressed. */
 const REPLIES: Array<[string, string]> = [
-  ['a question', '\u7b49\u4e00\u4e0b\uff0c\u7b2c\u4e00\u4e2a\u8349\u7a3f\u6309\u6bd4\u4f8b\u5206\u6c34\uff0c\u62a5\u8b66\u90a3\u4e2a\u662f\u4ec0\u4e48\uff1f'],
-  ['a complaint', "Damn so confusing, so he acutally see my quesiton, but he still don't abnswer and put it back"],
+  ['a question', '\u7b2c\u4e00\u4e2a\u8349\u7a3f\u91cc\u7684\u6c34\u600e\u4e48\u5206\uff1f'],
+  ['a complaint', 'This card is confusing: the question about the pump has no answer on it'],
   ['a change', 'Drop the first draft and ask me about the other four'],
   ['a later', 'let me think about it'],
-  ['a yes in words', '\u6279\u51c6\uff0c\u6211\u53bb\u8bc4\u5ba1\u9875\u9762\u70b9'],
+  ['a yes in words', '\u53ef\u4ee5\uff0c\u79cd\u5b50\u6e05\u5355\u90fd\u653e\u8fdb\u53bb'],
 ]
 
 const get = (file: ThreadsFile, id: string) => file.threads.find((t) => t.id === id)!
 const write = (file: ThreadsFile, id: string, patch: Parameters<typeof updateThread>[2], t: string, opts?: Parameters<typeof updateThread>[6]) => updateThread(file, id, patch, TASK, t, undefined, opts).file
-/** A card waiting on his decision, and his reply on it at 18:35:41. */
+/** A card waiting on his decision, and his reply on it at 18:35. */
 function replied(text: string): { file: ThreadsFile; id: string; msg: string } {
   const r = openThread(emptyThreads('garden-7'), { title: 'Send the planting drafts for review?', text: DECISION, reply: DECISION, from: 'node', ...KIND, options: OPTIONS }, TASK, at(17, 22))
-  const q = fileMessage(r.file, { text, via: 'follow-up', threadId: r.thread.id, at: at(18, 35, 41) })
+  const q = fileMessage(r.file, { text, via: 'follow-up', threadId: r.thread.id, at: at(18, 35) })
   return { file: q.file, id: r.thread.id, msg: q.message.id }
 }
 
@@ -58,7 +58,7 @@ describe('threads_answer_before_ask on', () => {
 
   it.each(REPLIES)('%s: asked again before its answer is refused, and says to answer him; "I explained" is no answer', (_n, text) => {
     const { file, id } = replied(text)
-    expect(() => write(file, id, AGAIN, at(18, 37, 29))).toThrow(/has no answer yet.*Answer him first, in words over the card line/s)
+    expect(() => write(file, id, AGAIN, at(18, 37))).toThrow(/has no answer yet.*Answer him first, in words over the card line/s)
     // Words that only say the work goes on answer nothing.
     const f = write(file, id, { state: 'working', reply: 'Still checking the water split.' }, at(18, 38))
     expect(() => write(f, id, AGAIN, at(18, 39))).toThrow(/has no answer yet/)
@@ -105,7 +105,7 @@ describe('threads_answer_before_ask on', () => {
     const base = { threadId: 'th-000001', title: 'Planting drafts', created: false, followUp: true, duplicate: false, open: [], closed: [] }
     expect(threadHintText({ ...base, endedAsk: true })).toContain(ENDED_ASK_WORDS)
     expect(threadHintText(base)).not.toContain('ended the decision')
-    // Both halves: answered first, and a matter he left open is asked again in that reply (2026-12-24: it stopped at the answer).
+    // Both halves: answered first, and a matter he left open is asked again in that reply, so it does not stop at the answer.
     expect(ENDED_ASK_WORDS).toMatch(/Answer each thing he says first\. If the matter still waits on him then .* end that same reply with the decision asked again/)
     expect(ENDED_ASK_WORDS).toContain('If his words settled or dropped it, ask nothing.')
     // Sent only with a reply of his that ended a decision, never with every message.
@@ -116,7 +116,7 @@ describe('threads_answer_before_ask on', () => {
 describe('threads_answer_before_ask off', () => {
   it('as before: the same decision goes back at once with a line on what was done', () => {
     const { file, id } = replied(REPLIES[0]![1])
-    const t = get(write(file, id, AGAIN, at(18, 37, 29)), id)
+    const t = get(write(file, id, AGAIN, at(18, 37)), id)
     expect(t.state).toBe('needs')
     expect(t.reply).toContain('I explained each of your four questions')
   })
@@ -145,7 +145,7 @@ describe('the same decision in another place, while his reply has no answer', ()
     expect(endedUnanswered(open[0]!)).toBe(true)
     expect(needsThreadOf(open, report)?.id).toBe(open[0]!.id)
     expect(needsThreadOf(open, { ...report, ask: 'Which of the drafts goes to the neighbour?' })?.id, 'in other words, by the id').toBe(open[0]!.id)
-    // The very same words with the same choices are that decision, whatever id the report gave them; one word or one choice else is another, and he sees it (2026-12-28).
+    // The very same words with the same choices are that decision, whatever id the report gave them; one word or one choice else is another, and he sees it.
     expect(needsThreadOf(open, { ask: ASK, options: report.options })?.id).toBe(open[0]!.id)
     expect(needsThreadOf(open, { ...report, id: 'ask-0ther5' })?.id).toBe(open[0]!.id)
     expect(needsThreadOf(open, { ask: `${ASK} Please.`, options: report.options })).toBeNull()

@@ -1,6 +1,6 @@
 /**
- * What a merge leaves open stays in his sight (src/core/org/thread-merge-left.ts; 2026-12-24, the
- * user: a thread that was not finished was merged, and nothing tracked its matter any more).
+ * What a merge leaves open stays in the user's sight (src/core/org/thread-merge-left.ts): when an
+ * unfinished thread is merged, its open matter must still be tracked.
  * Pure: the model, no store. The route and the op: tests/e2e/thread-merge-left.test.ts.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -89,16 +89,16 @@ describe('where what is left is written on the kept card', () => {
   it('"none" writes nothing; words that only start so are words', () => {
     for (const none of ['none', 'None.', ' "none" ']) { expect(nothingLeft(none)).toBe(true); expect(leftWrite(card('th-b00001'), from, none)).toBeNull(); }
     expect(nothingLeft('none of the beds is dug')).toBe(false);
-    expect(nothingLeft('None. Context: Ana is still owed a reply.')).toBe(false);
+    expect(nothingLeft('None. Context: Alice is still owed a seed list.')).toBe(false);
     expect(leftSaid('...')).toBeUndefined();
     expect(leftSaid(' None ')).toBe('None');
   });
 });
 
 describe('what a merge left open, when the kept card is part of another merge', () => {
-  // 2026-12-25: it stands on a card at work, whose words are else progress, so the next merge's answer put it
-  // under itself as words he had read.
-  // Each reply kept by itself and read by his acts, as he runs it.
+  // It stands on a card at work, whose words are else progress, so the next merge's answer must not put it
+  // under itself as words already read.
+  // Each reply is kept by itself and read by the user's acts.
   const inForce = (on: boolean) => { setStatusReads(() => on); };
   beforeAll(() => inForce(true));
   afterAll(() => inForce(false));

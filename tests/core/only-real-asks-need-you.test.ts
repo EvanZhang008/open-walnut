@@ -1,9 +1,8 @@
 /**
- * Only a real ask reaches Needs you, and an agent never takes a summary for the live ask
- * (2026-11-02, the user through Main). Main told the user two things waited on him that he had
- * answered in the task chats, because it read the tasks' `summary`; and two finished triage runs, a
- * finished task and a Q&A answer sat in Needs you on Walnut's own sentences ("It
- * finished: read the result and close it", "Its turn ended ...").
+ * Only a real ask reaches Needs you, and an agent never takes a summary for the live ask.
+ * A task's `summary` can be older than the user's answer in the task chat, so an agent that reads it
+ * as the live ask reports a wait that is over. A finished run, a finished task or an answered
+ * question asks nothing, so a sentence Walnut writes itself must not put it in Needs you.
  *
  * Guards for the class:
  *  - every input with nothing asked (no ask of its own, no letter, choice, prompt or failure) reads
@@ -11,7 +10,7 @@
  *  - every Needs you the derive can return comes from a real ask, by the source scan below: a new
  *    one with Walnut's own sentence fails;
  *  - a routine run whose turn ended with nothing for the user closes itself, whichever path saw
- *    its end (triage/runs.ts keyed off one bus event the 13:38 run never sent);
+ *    its end (a run may end without the bus event triage/runs.ts listens for);
  *  - every row of an agent's task read carries the live status, and a summary its time.
  */
 import { describe, it, expect, beforeEach, afterAll, vi } from 'vitest'
@@ -38,7 +37,7 @@ import { TRIAGE_PROJECT } from '../../src/core/triage/bootstrap.js'
 import { TRIAGE_AGENT_ID } from '../../src/core/triage/types.js'
 import type { Task } from '../../src/core/types.js'
 
-const NOW = Date.parse('2026-11-02T05:00:00Z')
+const NOW = Date.parse('2026-01-15T05:00:00Z')
 const iso = (ms: number) => new Date(ms).toISOString()
 const at = iso(NOW - 60_000)
 
@@ -102,7 +101,7 @@ describe('nothing asked is never Needs you', () => {
       { phase: 'IN_PROGRESS', pendingPermissionTool: 'Bash' },
       { processStatus: 'error', errorMessage: 'The CLI exited' },
       { hasSession: false },
-      { report: { state: 'done', at }, owedHold: { ask: 'Left for you when this task was closed: 1) You: resubmit the form', at } },
+      { report: { state: 'done', at }, owedHold: { ask: 'Left for you when this task was closed: 1) You: water the beds', at } },
     ]
     for (const a of asks) expect(deriveUserStatus({ ...base, ...a }, NOW).state, JSON.stringify(a)).toBe('needs')
   })
@@ -112,7 +111,7 @@ describe('guard: every Needs you the derive returns is a real ask', () => {
   // Each `state: 'needs'` site in user-status.ts, by what gives its ask.
   const REAL = [
     /source: 'prompt'/, /source: 'letter'/, /source: 'choice'/, /source: 'error'/,
-    // Main's or a lead's Thread waiting on him: his own request (2026-11-03).
+    // Main's or a lead's Thread waiting on the user: a real ask.
     /source: 'thread'/,
     /ask: clean\(report\.ask\)/, /ask: clean\(report!\.waiting_on\)/, /ask: reported\b/, /ask: MARKED_ASK/,
     /heading: 'Needs you'/,
@@ -171,8 +170,8 @@ describe('a routine run that ended with nothing for the user closes itself', () 
   }
 
   it('a finished run completes; a run handed back with no report stays to be read, unless it is a triage run', async () => {
-    const done = await endedRun('Garden digest · 13:38', '11111111-2222-4333-8444-555555555555', { state: 'done', at })
-    const bare = await endedRun('Garden digest · 16:38', '21111111-2222-4333-8444-555555555555', null)
+    const done = await endedRun('Garden digest · 09:00', '11111111-2222-4333-8444-555555555555', { state: 'done', at })
+    const bare = await endedRun('Garden digest · 10:00', '21111111-2222-4333-8444-555555555555', null)
     await syncUserStatuses(new Set([done, bare]), Date.now() + HANDBACK_SETTLE_MS + 1_000)
     expect((await getTask(done)).phase).toBe('COMPLETE')
     expect((await getTask(bare)).phase).toBe('NEED_ACTION')
@@ -180,8 +179,8 @@ describe('a routine run that ended with nothing for the user closes itself', () 
   })
 
   it('a run that asks, or answered a person, stays open', async () => {
-    const asks = await endedRun('Garden digest · 17:38', '31111111-2222-4333-8444-555555555555', { state: 'needs', at, ask: 'Order the tulip bulbs?' })
-    const answered = await endedRun('Garden digest · 18:38', '41111111-2222-4333-8444-555555555555', { state: 'needs', at, answered_person: true })
+    const asks = await endedRun('Garden digest · 11:00', '31111111-2222-4333-8444-555555555555', { state: 'needs', at, ask: 'Order the tulip bulbs?' })
+    const answered = await endedRun('Garden digest · 12:00', '41111111-2222-4333-8444-555555555555', { state: 'needs', at, answered_person: true })
     await syncUserStatuses(new Set([asks, answered]), Date.now() + HANDBACK_SETTLE_MS + 1_000)
     expect((await getTask(asks)).phase).toBe('NEED_ACTION')
     expect((await getTask(asks)).user_status).toMatchObject({ state: 'needs', ask: 'Order the tulip bulbs?' })
@@ -192,7 +191,7 @@ describe('a routine run that ended with nothing for the user closes itself', () 
     const journal = vi.fn(async () => 'Walnut/Triage/Runs.md')
     const handle = startTriageRuns({ appendJournal: journal, recordOutcome: async () => {}, withdrawSuperseded: async () => ({ withdrawn: [], kept: 0, failed: 0 }), home: WALNUT_HOME })
     try {
-      const id = await endedRun('Triage · 13:38 · 1 items', '51111111-2222-4333-8444-555555555555', null, { agent_id: TRIAGE_AGENT_ID } as never, TRIAGE_PROJECT)
+      const id = await endedRun('Triage · 09:00 · 1 items', '51111111-2222-4333-8444-555555555555', null, { agent_id: TRIAGE_AGENT_ID } as never, TRIAGE_PROJECT)
       await syncUserStatuses(new Set([id]), Date.now() + HANDBACK_SETTLE_MS + 1_000)
       expect((await getTask(id)).phase).toBe('COMPLETE')
       expect(journal).toHaveBeenCalledTimes(1)
@@ -203,7 +202,7 @@ describe('a routine run that ended with nothing for the user closes itself', () 
   })
 
   it('an ordinary task with the same status is never closed', async () => {
-    const id = (await addTask({ title: 'Interview practice', project: 'Garden' })).task.id
+    const id = (await addTask({ title: 'Repaint the shed', project: 'Garden' })).task.id
     await updateTask(id, { phase: 'NEED_ACTION' })
     await updateTaskRaw(id, { status_report: { state: 'done', at: iso(Date.now() + 1_000) } } as never, { source: 'test' })
     await syncUserStatuses(new Set([id]))
@@ -215,14 +214,14 @@ describe('a routine run that ended with nothing for the user closes itself', () 
 describe('every agent task read carries the live status, and a summary its time', () => {
   const task = {
     id: 'garden-1', title: 'Garden planner', phase: 'NEED_ACTION', status: 'in_progress', project: 'Garden',
-    summary: 'Waiting on the user to open the nursery port.', note: '', description: '', priority: 'none',
+    summary: 'Waiting on the user to open the garden gate.', note: '', description: '', priority: 'none',
     created_at: iso(NOW - 9 * 86_400_000), updated_at: at, tags: [], depends_on: [],
     field_at: { summary: iso(NOW - 3 * 86_400_000) },
-    user_status: { state: 'waiting', kind: 'other', toRead: 'result', waitingOn: RESULT_TO_READ, now: 'Port opened.', at, line: { text: 'x' } },
+    user_status: { state: 'waiting', kind: 'other', toRead: 'result', waitingOn: RESULT_TO_READ, now: 'Gate opened.', at, line: { text: 'x' } },
   } as unknown as Task
 
   it('the view: what it asks now and since when, and Done for a completed task', () => {
-    expect(agentStatusView(task)).toEqual({ state: 'waiting', kind: 'other', toRead: 'result', waitingOn: RESULT_TO_READ, now: 'Port opened.', at })
+    expect(agentStatusView(task)).toEqual({ state: 'waiting', kind: 'other', toRead: 'result', waitingOn: RESULT_TO_READ, now: 'Gate opened.', at })
     expect(agentStatusView({ ...task, phase: 'COMPLETE' })).toEqual({ state: 'done' })
     expect(agentStatusView({ phase: 'NEED_ACTION' })).toEqual({ state: 'needs' })
   })

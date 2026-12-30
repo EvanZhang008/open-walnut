@@ -165,13 +165,13 @@ describe('the spawn reads the org role from the prompt Walnut wrote', () => {
   })
 
   it('the oldest prompt still in use is read too (the Walnut VP spawned as "Walnut lead")', () => {
-    const old = 'You are working on the task "Walnut lead" (id mvm0n3bu-6910, project "Walnut").\n\n'
+    const old = 'You are working on the task "Walnut lead" (id mab116cd-a116, project "Walnut").\n\n'
       + 'Your task is the lead of project "Walnut": its open top-level tasks (its teams) report to you, and you report to the user\'s main agent.'
     expect(orgRoleOfPrompt(old)).toBe('lead')
   })
 
   it('a worker that only names its VP or Main is not read as one', () => {
     expect(orgRoleOfPrompt('Your task reports to "Walnut VP" (id x), the VP that leads its project. You are the user\'s main agent is what Main reads.')).toBeUndefined()
-    expect(orgRoleOfPrompt('Your task is a subtask of "Walnut VP" (id mvm0n3bu-6910), your leader.')).toBeUndefined()
+    expect(orgRoleOfPrompt('Your task is a subtask of "Walnut VP" (id mab116cd-a116), your leader.')).toBeUndefined()
   })
 })

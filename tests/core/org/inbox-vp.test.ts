@@ -1,6 +1,5 @@
 /**
- * The Inbox is a VP like every other project (since 2026-11-21, the day the Inbox became a real
- * project). Its lead,
+ * The Inbox is a VP like every other project, because the Inbox is a real project. Its lead,
  * the Inbox VP, is made on first contact; the Inbox can go under another VP and back, and the
  * Inbox VP can lead other projects. The org keeps the Inbox's node at the key '' it always had.
  *
@@ -35,8 +34,8 @@ const inboxNode = async () => findProjectNode(buildOrgTree(await listTasks()), '
 
 describe('the Inbox VP', () => {
   it('is made on first contact, by "Inbox" or "", once, filed in the Inbox, at the node key ""', async () => {
-    const a = (await addTask({ title: 'Renew the passport', project: '' })).task;
-    await addTask({ title: 'Call the plumber', project: 'Inbox' });
+    const a = (await addTask({ title: 'Repaint the shed', project: '' })).task;
+    await addTask({ title: 'Set the oven timer', project: 'Inbox' });
     // Two teams and no lead: needs one, as any project would.
     expect(await inboxNode()).toMatchObject({ project: '', needsLead: true });
 
@@ -57,20 +56,20 @@ describe('the Inbox VP', () => {
   });
 
   it('a lead-less Inbox reached by name gets its VP, and its VP is edited like any project\'s', async () => {
-    await addTask({ title: 'Book the dentist', project: '' });
-    await addTask({ title: 'Return the parcel', project: '' });
+    await addTask({ title: 'Print the shelf labels', project: '' });
+    await addTask({ title: 'Empty the returns box', project: '' });
     const contact = await resolveOrgContact('inbox');
     expect(contact).toMatchObject({ kind: 'lead', task: { project: 'Inbox', org_role: 'lead' } });
-    const edited = await editProjectVp('', { name: 'Errands' });
-    expect(edited).toMatchObject({ id: contact.task.id, org_name: 'Errands' });
-    expect(orgDisplayTitle(edited)).toBe('Errands VP');
+    const edited = await editProjectVp('', { name: 'Library' });
+    expect(edited).toMatchObject({ id: contact.task.id, org_name: 'Library' });
+    expect(orgDisplayTitle(edited)).toBe('Library VP');
   });
 
   it('the Inbox goes under another VP and comes back; the Inbox VP leads other projects too', async () => {
     await addTask({ title: 'Water the beds', project: 'Garden' });
     await addTask({ title: 'Buy seeds', project: 'Garden' });
-    await addTask({ title: 'Pay the bill', project: '' });
-    await addTask({ title: 'Sort the mail', project: 'Inbox' });
+    await addTask({ title: 'Fold the paper boats', project: '' });
+    await addTask({ title: 'Sort the seed list', project: 'Inbox' });
     const garden = await ensureProjectLead('Garden');
     const inbox = await ensureProjectLead('Inbox');
 
@@ -100,7 +99,7 @@ describe('the Inbox VP', () => {
 describe('no Inbox-only refusal comes back in the org', () => {
   const ROOT = path.resolve(__dirname, '../../..');
   const DIRS = ['src/core/org', 'src/web/routes', 'web/src/components/org', 'web/src/pages'];
-  // What kept the Inbox lead-less before 2026-11-21: refusal codes, and the words the page and the
+  // What would keep the Inbox lead-less: refusal codes, and the words the page and the
   // errors said. A new one fails here; the fix is the ordinary project path, not another exception.
   const RETIRED = [/no_lead_for_inbox/, /no_vp_for_inbox/, /Inbox has no (VP|lead)/i, /Inbox is not a VP/i, /Inbox is no one's/i];
 

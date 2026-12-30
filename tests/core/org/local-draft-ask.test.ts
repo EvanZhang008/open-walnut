@@ -20,11 +20,11 @@ describe('local unpublished asks mislabeled outward', () => {
   });
 
   it('never carries draft approval into a send by shared words or reused decision id', () => {
-    const ask = 'Draft an email to the customer about the outage locally for review?';
+    const ask = 'Draft an email to the customer about the button locally for review?';
     const at = '2026-11-12T05:00:00.000Z';
     const answer = { key: askKey(ask), ask, text: 'Prepare only.', by: 'lead', byTitle: 'Lead', at, askId: 'ask-draft1', decisionKey: 'ask-draft1|r0' };
     const decision = { id: answer.askId, key: answer.decisionKey, said: true as const };
-    for (const send of ['Email the customer about the outage?', 'Publish the CR now?', 'Submit the CR for review?']) {
+    for (const send of ['Email the customer about the button?', 'Publish the CR now?', 'Submit the CR for review?']) {
       expect(answerHolds(answer, send, Date.parse(at))).toBe(false);
       expect(answerHolds(answer, send, Date.parse(at), decision)).toBe(false);
       expect(answeredAbove({ state: 'needs', source: 'session', ask: send, decision }, answer, Date.parse(at)).state).toBe('needs');

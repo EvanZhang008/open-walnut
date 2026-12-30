@@ -1,8 +1,8 @@
 /**
- * A card closes on his reaction to it (src/core/org/thread-settle.ts reactedOnCard; 2026-12-13, the lead's decision on
- * his words): rule 3 of the settled close counts as seen only his words filed on this card, or the node's
- * seen mark on words of his about it; his words in the same chat about something else leave the card
- * open. A done card still closes a day on.
+ * A card closes on the user's reaction to it (src/core/org/thread-settle.ts reactedOnCard): rule 3 of the
+ * settled close counts as seen only the user's words filed on this card, or the node's seen mark on words
+ * about it; words in the same chat about something else leave the card open, since they do not show that
+ * its answer was read. A done card still closes a day on.
  */
 import { afterEach, describe, expect, it } from 'vitest'
 import { numbered, readUpTo } from '../../helpers/numbered-threads.js'
@@ -68,12 +68,12 @@ describe('only his words on or about this card read its answer', () => {
     expect(stays(asked('other_card'))).toBe('unread')
   })
 
-  // 2026-12-23: a holding answer and a question to him, each under an answered line, were closed by his next question on another subject.
+  // A holding answer or a question to the user, under an answered line, must not be closed by a next question on another subject.
   it.each([
     ['a holding answer', 'On it, I will report back.'],
-    ['a question, the reason after it', 'The note to Ana is drafted. Should I send it to her? I recommend yes: she asked twice.'],
-    ['a request with no question mark', 'The note to Ana is drafted. Please tell me whether I send it.'],
-    ['a question at the end', 'The note to Ana is drafted. Should I send it?'],
+    ['a question, the reason after it', 'The seed list is drafted. Should I send it to Alice? I recommend yes: the beds are ready.'],
+    ['a request with no question mark', 'The seed list is drafted. Please tell me whether I send it.'],
+    ['a question at the end', 'The seed list is drafted. Should I send it?'],
   ])('%s: his words about something else leave it open', (_name, words) => {
     const f = asked('other_card', { reply: words })
     const t = f.file.threads.find((x) => x.id === f.id)!

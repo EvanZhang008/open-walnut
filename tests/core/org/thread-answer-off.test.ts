@@ -1,7 +1,7 @@
 /**
- * The node takes a wrongly attached answer off a message of his (thread_update `answer_off`;
- * src/core/org/thread-answer-off.ts). 2026-11-30: Walnut filed the chat's next reply under his
- * question, and nothing could take it off again; the answers job would have put it back anyway.
+ * The node takes a wrongly attached answer off a person's message (thread_update `answer_off`;
+ * src/core/org/thread-answer-off.ts). The chat's next reply can be filed under a question it does
+ * not answer, so it must be removable, and the answers job must not put it back.
  *
  *   - the answer comes off, the message keeps a mark (when, by whom, the reply's time and
  *     signature), the thread reads working unless the same write names a state;
@@ -33,9 +33,9 @@ const NODE = `task:${TASK}` as const
 const T0 = Date.now() - 60 * 60_000
 const at = (min: number) => new Date(T0 + min * 60_000).toISOString()
 
-const QUESTION = 'Which train reaches the coast before nine on Saturday?'
+const QUESTION = 'Which paper boat reaches the far side of the pond first?'
 const WRONG = 'The hedge by the north fence needs a trim before the frost.'
-const RIGHT = 'The 7:10 from the central station reaches the coast at 8:42.'
+const RIGHT = 'The blue boat with the tall sail reaches the far side first.'
 
 /** His question at minute 0, Walnut's answer from the chat under it at minute 1 (the wrong reply), the thread answered. */
 function answered(text = WRONG): { f: ThreadsFile; thread: string; message: string } {
@@ -88,8 +88,8 @@ describe('answer_off takes Walnut\'s answer off his message', () => {
   })
 
   it('refused for a letter\'s own reply and on a closed thread', () => {
-    const a = fileMessage(emptyThreads(TASK), { text: 'Yes, book the 7:10.', via: 'letter', letter: 'lt-00aa00aa', about: 'Saturday trains', at: at(0) })
-    const f = setAnswers(a.file, new Map([[a.message.id, { text: 'Booked.', at: at(1), from: 'letter' as const }]])).file
+    const a = fileMessage(emptyThreads(TASK), { text: 'Yes, label the top shelf.', via: 'letter', letter: 'lt-00aa00aa', about: 'Shelf labels', at: at(0) })
+    const f = setAnswers(a.file, new Map([[a.message.id, { text: 'Labelled.', at: at(1), from: 'letter' as const }]])).file
     expect(refusal(() => updateThread(f, a.thread.id, { answer_off: a.message.id }, NODE, at(3)))).toMatchObject({ code: 'bad_input' })
     const w = answered()
     const closed = updateThread(w.f, w.thread, { close: 'dropped' }, 'human', at(2)).file
@@ -163,7 +163,7 @@ describe('read from disk', () => {
 
   it('a clipped stored answer and its whole reply have one signature', () => {
     expect(THREAD_ANSWER_MAX - 1).toBeGreaterThanOrEqual(ANSWER_SIG_CHARS)
-    const long = 'the timetable reads '.repeat(1200)
+    const long = 'the seed list reads '.repeat(1200)
     const stored = `${long.slice(0, THREAD_ANSWER_MAX - 1)}…`
     expect(answerSig(stored, true)).toBe(answerSig(long))
     expect(answerMayAttach({ answerOff: { at: at(3), by: NODE, replyAt: at(1), sig: answerSig(stored, true) } }, { text: long, at: at(9) })).toBe(false)

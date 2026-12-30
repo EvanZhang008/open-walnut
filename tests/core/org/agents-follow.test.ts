@@ -336,13 +336,13 @@ describe('followAgents', () => {
     w.records.set('vp-1', { memory: { dir: '/m', files: 3, placed: 2, same: 1, setAside: [], verified: true }, resumed: { path: '/p' }, missed: [] });
     // lead-2: as text; two pieces stayed on the old machine, one sentence naming them.
     w.records.set('lead-2', {
-      missed: ['The folder\'s scheduled tasks did not come.', 'Picture /a/trip-plan.png did not come.'],
-      missedPieces: [{ kind: 'scheduled' }, { kind: 'picture', name: 'trip-plan.png' }],
+      missed: ['The folder\'s scheduled tasks did not come.', 'Picture /a/shelf-labels.png did not come.'],
+      missedPieces: [{ kind: 'scheduled' }, { kind: 'picture', name: 'shelf-labels.png' }],
     });
     const rec = await followAgents(home, w.deps);
     const [vp, lead] = rec!.nodes;
     expect(vp).toMatchObject({ state: 'moved', session: 'continued', host: '__local__', records: { memory: 3, missed: [], stayed: [] } });
-    expect(lead).toMatchObject({ state: 'moved', session: 'text', records: { memory: 0, stayed: [{ kind: 'scheduled' }, { kind: 'picture', name: 'trip-plan.png' }] } });
+    expect(lead).toMatchObject({ state: 'moved', session: 'text', records: { memory: 0, stayed: [{ kind: 'scheduled' }, { kind: 'picture', name: 'shelf-labels.png' }] } });
     expect(lead.records?.missed).toHaveLength(2);
     expect(lead.recordsNotCarried).toBeUndefined();
   });

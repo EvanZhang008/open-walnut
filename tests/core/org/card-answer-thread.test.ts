@@ -227,7 +227,7 @@ describe('cardAnswerThread: the answer finds the thread that asked', () => {
     const pick = (summary: string, labels: string[], i: number, words?: string) => askAnswerText({ summary, kind: 'single', options: labels.map((label, n) => ({ id: `o${n}`, label })) }, { picked: [`o${i}`], ...(words ? { words } : {}) })
     const cases: Array<[string, OrgThread[], string]> = [
       ['a generic label', letterOf('Publish the garden blog post draft to the website', ['Approve', 'Reject']), pick('Upgrade the potting shed lock to the new model this weekend?', ['Approve', 'Reject'], 0)],
-      ['a later', letterOf('Send the seed order reminder to the nursery', ['Now', 'Later']), pick('Renew the allotment lease for another year?', ['Now', 'Later'], 1)],
+      ['a later', letterOf('Send the seed order reminder to the nursery', ['Now', 'Later']), pick('Repaint a wooden shed for another season?', ['Now', 'Later'], 1)],
       ['a yes with words of its own', letterOf('Plant out the second row of beans', ['Yes, plant them', 'Wait']), pick('Move the compost heap behind the shed now?', ['Yes, plant them', 'Wait'], 0)],
       ['a yes on two targets', letterOf('Water the new hedge on the north side?', ['Yes', 'No']), askAnswerText({ summary: 'Water the tomato beds on the south side?', kind: 'yes_no' }, { picked: ['yes'] })],
       ['a yes sharing one word', letterOf('Cut back the old ivy on the wall?', ['Yes', 'No']), askAnswerText({ summary: 'Cut the grass by the gate?', kind: 'yes_no' }, { picked: ['yes'] })],

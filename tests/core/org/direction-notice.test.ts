@@ -86,11 +86,11 @@ describe('who hears of a direction', () => {
 
   it('one line: who, the worker, when, the request, and what was said', () => {
     const text = directionNoticeText({
-      from: { id: 'mvr50oyz-4e59', title: 'Operations VP' }, to: { id: 'ef9e96a6', title: 'Fence paint' },
+      from: { id: 'mab118cd-a118', title: 'Operations VP' }, to: { id: 'ab0214cd', title: 'Fence paint' },
       gist: 'Main changed the rule', requestId: 'rq-cdc6e022e63c', atMs: Date.parse('2026-12-08T04:01:16Z'),
     })
-    expect(text).toBe('"Operations VP" (mvr50oyz-4e59) gave your worker "Fence paint" (ef9e96a6) direction directly, not through you, '
-      + 'at 04:01 UTC, request rq-cdc6e022e63c: "Main changed the rule". Read it (task_history ef9e96a6) before you direct that worker on the same matter. No reply needed.')
+    expect(text).toBe('"Operations VP" (mab118cd-a118) gave your worker "Fence paint" (ab0214cd) direction directly, not through you, '
+      + 'at 04:01 UTC, request rq-cdc6e022e63c: "Main changed the rule". Read it (task_history ab0214cd) before you direct that worker on the same matter. No reply needed.')
     expect(text).not.toContain('\n')
     expect(directionGist('', '\n  First line 中\nsecond')).toBe('First line 中')
     expect(directionGist('x'.repeat(300), '')).toHaveLength(200)

@@ -2,11 +2,10 @@
  * Class guard: everything the store reads to refuse a write that puts a thread before him is
  * something a card line carries (experiment threads_reply_tag).
  *
- * 2026-11-25, a live walk: the store refused, until 2026-12-23, a decision line because he had written on its thread
- * ("Pass since_you_wrote ..."), the session wrote since_you_wrote into its line, and the line had no
- * such attribute, so it was dropped and the decision never reached its card. A card line has one
- * send-back a turn, so a field the refusal reads and the line cannot carry is a decision that can
- * never be put to him through the line.
+ * The store can refuse a decision line and name the field it needs ("Pass since_you_wrote ..."). If
+ * the line has no such attribute, the field is dropped and the decision never reaches its card. A
+ * card line has one send-back a turn, so a field the refusal reads and the line cannot carry is a
+ * decision that can never be put to him through the line.
  *
  * The fields are read from the source, not listed here: each `patch.<field>` the return rules read
  * (thread-return.ts returnLack), each `rest.<field>` the needs branch of threads-store.ts patchThread
@@ -69,7 +68,7 @@ function readFields(): Map<string, string> {
 /** Every attribute of a decision line given: what the line can carry into its thread_update. */
 const FULL: CardTag = {
   thread: 'th-aaaaaa01', state: 'needs', title: 'Fence wood', summary: 'Larch lasts 15 years, oak 30.', ask: 'Which wood for the fence?',
-  options: ['Larch', 'Oak'], kind: 'spending', why: 'oak is twice the budget he set', since: 'Measured the gap again.', decision: 'same',
+  options: ['Larch', 'Oak'], kind: 'spending', why: 'oak needs a second order of planks', since: 'Measured the gap again.', decision: 'same',
 }
 
 /** Read by the refusal and not carried by a line, each with why. */
@@ -87,7 +86,7 @@ describe('class guard: what the refusal of a return reads, a card line carries',
   const fields = readFields()
   const carried = new Set(Object.keys(needsPatch({ title: 'how tall should', state: 'working' }, FULL)))
 
-  it('the source reads the fields this guard knows of (the walk found them)', () => {
+  it('the source reads the fields this guard knows of', () => {
     for (const f of ['decision', 'options', 'state', 'supersedes']) expect(fields.has(f), f).toBe(true)
   })
 

@@ -1,6 +1,6 @@
 /**
  * The tasks a message in Main's, a VP's or a lead's chat is about (src/core/org/message-about.ts).
- * 2026-10-31, the user decided it: the node's session ends its message with a hidden line, Walnut
+ * The node's session ends its message with a hidden line, Walnut
  * takes the line off and draws the tasks under the message; without the line, Walnut falls back to
  * the task the message answered or was sent to. Covered here: the parser, the fallback, the history
  * parse (one field the web and the phone read), the prompt rule for Main and a lead (never a
@@ -17,9 +17,8 @@ import { aboutIds, envelopeFromTask, messageAbout, readAboutTag, sentToTasks, st
 import { parseSessionMessages } from '../../../src/core/session-history.js'
 import { MESSAGE_ABOUT_LINE, buildSessionContext } from '../../../src/core/sessions/session-context.js'
 // What buildSessionContext loads on its first call, loaded while the file is collected, where no test
-// limit applies: the task store and the process manager's client are about 300 modules, and their
-// cold import made the first call take 9 s of the rule test's 15 s on a loaded host (2026-12-21;
-// the next call took 17 ms).
+// limit applies: the task store and the process manager's client are many modules, and their cold
+// import on a loaded host can use up most of the rule test's time limit. Later calls are fast.
 import '../../../src/core/task-manager.js'
 import '../../../src/providers/daemon-connection.js'
 import type { Task } from '../../../src/core/types.js'
@@ -38,7 +37,7 @@ describe('the line', () => {
     expect(readAboutTag('<walnut-about tasks="mt-a-1"/>\none\ntwo\nthree\nfour').tagged).toBe(false)
   })
 
-  // 2026-12-15 review: a tag written over several lines stayed in the reply as text.
+  // A tag written over several lines must not stay in the reply as text.
   it('is read off the end when written over several lines, as the one-line tag is', () => {
     for (const tag of ['<walnut-about\n  tasks="mt-a-1,mt-b-2"\n/>', '<walnut-about tasks="mt-a-1,mt-b-2"\n/>', '<walnut-about\ntasks="mt-a-1,mt-b-2"/>']) {
       expect(readAboutTag(`Done.\n\n${tag}`), tag).toEqual({ text: 'Done.', ids: ['mt-a-1', 'mt-b-2'], tagged: true })
@@ -100,15 +99,15 @@ describe('the fallback', () => {
 describe('the history parse', () => {
   const line = (o: Record<string, unknown>) => JSON.stringify(o)
   const jsonl = [
-    line({ type: 'user', uuid: 'u1', timestamp: '2026-10-31T10:00:00Z', message: { role: 'user', content: 'How is the move going?' } }),
-    line({ type: 'assistant', uuid: 'a1', timestamp: '2026-10-31T10:00:05Z', message: { id: 'msg_1', role: 'assistant', content: [{ type: 'text', text: 'The movers are booked.\n\n<walnut-about tasks="mt-move-1,mt-vp-2"/>' }] } }),
+    line({ type: 'user', uuid: 'u1', timestamp: '2026-01-01T10:00:00Z', message: { role: 'user', content: 'How is the shed going?' } }),
+    line({ type: 'assistant', uuid: 'a1', timestamp: '2026-01-01T10:00:05Z', message: { id: 'msg_1', role: 'assistant', content: [{ type: 'text', text: 'The shed is repainted.\n\n<walnut-about tasks="mt-shed-1,mt-vp-2"/>' }] } }),
   ].join('\n')
 
   it('puts the tasks on the row and takes the line off its text', () => {
     const rows = parseSessionMessages(jsonl)
     const reply = rows.find((r) => r.role === 'assistant')!
-    expect(reply.text).toBe('The movers are booked.')
-    expect(reply.about).toEqual(['mt-move-1', 'mt-vp-2'])
+    expect(reply.text).toBe('The shed is repainted.')
+    expect(reply.about).toEqual(['mt-shed-1', 'mt-vp-2'])
     expect(reply.aboutTagged).toBe(true)
   })
 })
@@ -123,12 +122,12 @@ describe('the line never leaves the chat', () => {
     // Not a last line of its own: it stays.
     expect(kit.clipNoticeMessage('Write <walnut-about tasks="mt-a-1"/> last.')?.text).toContain('walnut-about')
     const { structureBrief } = await import('../../../src/core/sessions/brief-structure.js')
-    expect(structureBrief('### Working\n- moving\n<walnut-about tasks="mt-a-1"/>', 'mt-owner', []).text).not.toContain('walnut-about')
+    expect(structureBrief('### Working\n- watering the beds\n<walnut-about tasks="mt-a-1"/>', 'mt-owner', []).text).not.toContain('walnut-about')
   })
 })
 
 describe('the rule', () => {
-  const task = (over: Partial<Task>): Task => ({ id: 'mt-about-1', title: 'Plan the move', project: 'marina', phase: 'IN_PROGRESS', ...over }) as Task
+  const task = (over: Partial<Task>): Task => ({ id: 'mt-about-1', title: 'Repaint the shed', project: 'garden', phase: 'IN_PROGRESS', ...over }) as Task
   const promptOf = async (over: Partial<Task>) => (await buildSessionContext('mt-about-1', '/x', 'h', { task: task(over) })).systemPrompt
 
   it('rides the prompt of Main and of a lead, never a worker\'s', async () => {

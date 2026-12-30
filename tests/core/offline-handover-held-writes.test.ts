@@ -50,7 +50,7 @@ describe('offline handover: writes a host held for the server', () => {
   it('replays each once through its op, as the caller, under its own call id, and acks them', async () => {
     executeOp.mockResolvedValue({ ok: true, result: {} })
     const { result, acks } = await replay([
-      held(1, 'task_send', { task: 'msjfj3no', message: 'The CR is out', messageId: 'qm-host-call-1' }),
+      held(1, 'task_send', { task: 'mab098cd', message: 'The CR is out', messageId: 'qm-host-call-1' }),
       held(2, 'task_send', { in_reply_to: ['rq-111111', 'rq-222222'], title: 'Done', text: 'Landed', messageId: 'qm-host-call-2' }),
       held(3, 'agent_memory_write', { content: 'land tonight', task: 'mtaskaaa-0001' }),
     ])
@@ -143,11 +143,11 @@ describe('offline handover: writes a host held for the server', () => {
 
   it('a server that cannot take it now keeps it for a retry; a refusal is told to the caller and names no target task', async () => {
     executeOp.mockResolvedValue({ ok: false, unreachable: true, message: 'fetch failed' })
-    expect((await replay([held(4, 'task_send', { task: 'msjfj3no', message: 'hi' })])).acks).toEqual([])
-    executeOp.mockResolvedValue({ ok: false, message: 'Walnut API error (not_found): no task msjfj3no' })
+    expect((await replay([held(4, 'task_send', { task: 'mab098cd', message: 'hi' })])).acks).toEqual([])
+    executeOp.mockResolvedValue({ ok: false, message: 'Walnut API error (not_found): no task mab098cd' })
     const warns = vi.spyOn(log.session, 'warn')
     try {
-      const refused = await replay([held(5, 'task_send', { task: 'msjfj3no', message: 'hi' })])
+      const refused = await replay([held(5, 'task_send', { task: 'mab098cd', message: 'hi' })])
       expect(refused.result).toMatchObject({ failed: 1 })
       expect(refused.acks).toEqual([5])
       const line = warns.mock.calls.find(([m]) => String(m) === 'offline handover: queued write refused')

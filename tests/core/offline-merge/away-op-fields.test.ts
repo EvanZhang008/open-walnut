@@ -18,7 +18,7 @@ import { createWritePort, type TaskRow } from '../../../src/replica/write-port.j
 import type { ReplicaWrite } from '../../../src/replica/dispatch.js'
 import { getOp } from '../../../src/ops/index.js'
 
-const SESSION = { kind: 'session' as const, sid: '1538f1be-333a-46a0-b72d-d3dfc95b0779' }
+const SESSION = { kind: 'session' as const, sid: 'ab0010cd-1111-4111-b111-000000000010' }
 const DEVICE = { kind: 'device' as const, deviceId: 'dev-marina-phone' }
 
 // Fields the away host writes as a task_update record that no op writes for a session online:

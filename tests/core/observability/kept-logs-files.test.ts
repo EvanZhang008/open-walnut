@@ -214,7 +214,7 @@ describe('Time Machine', () => {
 
 describe('names made from a session id', () => {
   it('stay one entry inside their folder', () => {
-    expect(keptEntryName('0cdd8a05-1b02-4157-a50d-ae75bb81583d')).toBe('0cdd8a05-1b02-4157-a50d-ae75bb81583d')
+    expect(keptEntryName('ab0005cd-1111-4111-a111-000000000005')).toBe('ab0005cd-1111-4111-a111-000000000005')
     for (const bad of ['../../../x', '..', '.hidden', 'a/b', 'a\\b', '']) {
       const name = keptEntryName(bad)
       expect(name, bad).not.toMatch(/[/\\]/)
