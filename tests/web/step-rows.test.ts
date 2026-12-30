@@ -1,6 +1,6 @@
 /**
  * Guard: every step of a session turn is the same row (design 1 of the session chat
- * designs, 2026-11-11), messages sent and received included, with no divider line.
+ * designs), messages sent and received included, with no divider line.
  *
  * The class is "a row a turn's step renders as": a tool call, a command, a run of
  * calls, reasoning, a runtime line, injected context, a message sent, a message
@@ -128,7 +128,7 @@ describe('every kind of step is one row with its own line icon', () => {
     expect(toolStepIcon('mcp__walnut__host_exec')).toBe('monitor')
     expect(toolStepIcon('mcp__walnut__task_get')).toBe('walnut')
     expect(toolDisplayName('mcp__walnut__task_get')).toBe('task_get')
-    expect(toolDisplayName('mcp__plugin_x_builder-mcp__ReadInternalWebsites')).toBe('ReadInternalWebsites')
+    expect(toolDisplayName('mcp__plugin_x_garden-mcp__ReadSeedCatalogPages')).toBe('ReadSeedCatalogPages')
     expect(callLine('Bash', { command: 'git status\nmore' })).toEqual({ label: 'git status', mono: true })
     // A row names what the call touched, never as `key: value`.
     expect(toolTarget('Read', { file_path: '/repo/a.ts', limit: 20 })).toBe('/repo/a.ts')

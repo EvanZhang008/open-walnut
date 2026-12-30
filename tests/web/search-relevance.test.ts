@@ -10,8 +10,8 @@ import {
 } from '../../web/src/components/tasks/search-relevance';
 import { foldWidth as serverFoldWidth } from '../../src/lib/hybrid-search/tokenizer';
 
-// Full-width "DockHub" and "iOS 18" (U+3000 is the ideographic space), test data, escaped.
-const FW_DOCKHUB = '\uff24\uff4f\uff43\uff4b\uff28\uff55\uff42';
+// Full-width "SeedList" and "iOS 18" (U+3000 is the ideographic space), test data, escaped.
+const FW_SEEDLIST = '\uff33\uff45\uff45\uff44\uff2c\uff49\uff53\uff54';
 const FW_IOS_18 = '\uff49\uff2f\uff33\u3000\uff11\uff18';
 
 const row = (id: string) => ({ id });
@@ -31,13 +31,13 @@ describe('taskMatchesLiterally', () => {
     expect(taskMatchesCeoName({ title: 'CEO' }, 'ceo')).toBe(false);
   });
   it('matches a substring of the title, project or a tag, case-insensitively', () => {
-    expect(taskMatchesLiterally({ title: 'Release Gate QX2 review' }, 'qx2')).toBe(true);
+    expect(taskMatchesLiterally({ title: 'Shelf Label QX2 review' }, 'qx2')).toBe(true);
     expect(taskMatchesLiterally({ title: 'Plain', project: 'Marina QX2' }, 'qx2')).toBe(true);
     expect(taskMatchesLiterally({ title: 'Plain', tags: ['ops', 'QX2-gate'] }, 'qx2')).toBe(true);
     expect(taskMatchesLiterally({ title: 'Plain', project: 'Marina', tags: ['ops'] }, 'qx2')).toBe(false);
   });
   it('reads a query typed in full-width mode as the ASCII the server reads', () => {
-    expect(taskMatchesLiterally({ title: 'DockHub website deploy' }, FW_DOCKHUB.toLowerCase())).toBe(true);
+    expect(taskMatchesLiterally({ title: 'SeedList poster print' }, FW_SEEDLIST.toLowerCase())).toBe(true);
   });
 });
 
@@ -74,9 +74,9 @@ describe('serverRowShowsQuery', () => {
     expect(serverRowShowsQuery({ title: 'Dock gate review', snippet: '' }, ['dock', 'gate'])).toBe(true);
     expect(serverRowShowsQuery({ title: 'Dock', snippet: '...the gate opened...' }, ['dock', 'gate'])).toBe(true);
   });
-  it('is not evidence for a look-alike (the reported noise)', () => {
+  it('is not evidence for a look-alike', () => {
     // A semantic neighbour: shares letters and a digit, never the typed token.
-    expect(serverRowShowsQuery({ title: 'QX v2 pipeline readiness', snippet: 'QX v2 pipeline readiness' }, ['qx2'])).toBe(false);
+    expect(serverRowShowsQuery({ title: 'QX v2 oven timer readiness', snippet: 'QX v2 oven timer readiness' }, ['qx2'])).toBe(false);
     expect(serverRowShowsQuery({ title: 'Dock only', snippet: '' }, ['dock', 'gate'])).toBe(false);
     expect(serverRowShowsQuery({}, ['qx2'])).toBe(false);
     expect(serverRowShowsQuery({ title: 'anything' }, [])).toBe(false);
@@ -87,25 +87,25 @@ describe('serverRowShowsQuery', () => {
     }
     expect(serverRowShowsQuery({ title: 'Unrelated', matchField: 'child' }, ['abc123'])).toBe(false);
   });
-  it('a name typed as one word shows in a row that writes it as two (2026-09-28)', () => {
-    // The server found this task for "dockhub sync"; it must not fold into Related.
-    const row = { title: 'Walnut Trigger · CRON - Dock Hub KB sync', snippet: '' };
-    expect(serverRowShowsQuery(row, ['dockhub', 'sync'])).toBe(true);
-    expect(serverRowShowsQuery({ title: 'dock-hub rollout' }, ['dockhub'])).toBe(true);
+  it('a name typed as one word shows in a row that writes it as two', () => {
+    // The server matches this row for "seedlist sync"; it must not fold into Related.
+    const row = { title: 'Garden Timer · CRON - Seed List bed sync', snippet: '' };
+    expect(serverRowShowsQuery(row, ['seedlist', 'sync'])).toBe(true);
+    expect(serverRowShowsQuery({ title: 'seed-list rollout' }, ['seedlist'])).toBe(true);
     // Two typed words already pass against the one-word spelling.
-    expect(serverRowShowsQuery({ title: 'DockHub rollout' }, ['dock', 'hub'])).toBe(true);
-    expect(serverRowShowsQuery({ title: 'Dock inspection', snippet: '...the hub...' }, ['dockhub'])).toBe(false);
+    expect(serverRowShowsQuery({ title: 'SeedList rollout' }, ['seed', 'list'])).toBe(true);
+    expect(serverRowShowsQuery({ title: 'Seed inspection', snippet: '...the list...' }, ['seedlist'])).toBe(false);
   });
   it('a version typed with other separators shows (the server matches it)', () => {
-    // It was hidden behind the Done chip: completed, and "not showing" the query.
-    expect(serverRowShowsQuery({ title: 'Opus 4.8 upgrade: does the model config change' }, ['opus-4-8'])).toBe(true);
+    // Without this, a completed match counts as "not showing" the query and hides behind the Done chip.
+    expect(serverRowShowsQuery({ title: 'Lighthouse 4.8 upgrade: does the lamp size change' }, ['lighthouse-4-8'])).toBe(true);
     expect(serverRowShowsQuery({ title: 'Release 2026/07/01 notes' }, ['2026-07-01'])).toBe(true);
-    expect(serverRowShowsQuery({ title: 'Opus 4.7 upgrade' }, ['opus-4-8'])).toBe(false);
+    expect(serverRowShowsQuery({ title: 'Lighthouse 4.7 upgrade' }, ['lighthouse-4-8'])).toBe(false);
   });
   it('full server-side coverage is evidence even when the snippet cannot show every term', () => {
-    // The note says "cron job"; the ~80-char snippet had no room for "job".
-    const row = { title: 'Walnut Trigger · CRON - Dock Hub KB sync', snippet: '...the daily sync of the hub...' };
-    const terms = ['dockhub', 'sync', 'cron', 'job'];
+    // The note can contain "cron job" while the ~80-char snippet has no room for "job".
+    const row = { title: 'Garden Timer · CRON - Seed List bed sync', snippet: '...the daily sync of the list...' };
+    const terms = ['seedlist', 'sync', 'cron', 'job'];
     expect(serverRowShowsQuery({ ...row, coveredTermHits: 4 }, terms)).toBe(true);
     // Partial coverage is still not evidence on its own.
     expect(serverRowShowsQuery({ ...row, coveredTermHits: 3 }, terms)).toBe(false);
@@ -165,7 +165,7 @@ describe('arrangeSearchResults', () => {
   });
 
   it('ranks a completed title that starts with the query above a long one that merely contains it', () => {
-    // Real data: dozens of auto-completed imports whose title is a pasted prompt.
+    // Auto-completed imports can have a whole pasted prompt as their title; they must not crowd out short titles.
     const noisy = ['ld20p', 'ld21p', 'ld22p', 'ld02', 'ld01'].map(row);
     const { primary, completed } = arrangeSearchResults(noisy, facts, false);
     expect(ids(primary)).toEqual(['ld02', 'ld01', 'ld22p']);

@@ -253,8 +253,8 @@ describe('settledRun', () => {
 
 describe('nameTaskIn', () => {
   it("names the routine's task by its title wherever its id appears", () => {
-    const r = routine('a', { owner: { taskId: 'mw1-abc', title: 'Home Ops watcher', project: 'Home Ops' } } as Partial<Routine>)
-    expect(nameTaskIn('delivery failed: target task mw1-abc is complete', r)).toBe('delivery failed: target task "Home Ops watcher" is complete')
+    const r = routine('a', { owner: { taskId: 'mw1-abc', title: 'Seed list watcher', project: 'Home Ops' } } as Partial<Routine>)
+    expect(nameTaskIn('delivery failed: target task mw1-abc is complete', r)).toBe('delivery failed: target task "Seed list watcher" is complete')
   })
   it('leaves a line alone when the routine has no task', () => {
     expect(nameTaskIn('target task mw1-abc is complete', routine('a'))).toBe('target task mw1-abc is complete')
@@ -283,11 +283,11 @@ describe('changedSince', () => {
 })
 
 describe('history lines', () => {
-  const r = { id: 'r', name: 'n', enabled: true, owner: { taskId: 'mw1-abcd', title: 'Marina finished work' }, state: {} } as unknown as Routine;
+  const r = { id: 'r', name: 'n', enabled: true, owner: { taskId: 'rs1-abcd', title: 'Repaint the shed' }, state: {} } as unknown as Routine;
   it('names the task and says what happened in plain words', () => {
-    expect(historyWords('run now → not delivered: target task mw1-abcd is complete; the trigger will not resurrect it', r))
-      .toBe('Run now: not delivered, its task "Marina finished work" was complete');
-    expect(historyWords('run now → resumed session Home Ops watcher [76e97158]', r)).toBe('Run now: delivered to Home Ops watcher');
+    expect(historyWords('run now → not delivered: target task rs1-abcd is complete; the trigger will not resurrect it', r))
+      .toBe('Run now: not delivered, its task "Repaint the shed" was complete');
+    expect(historyWords('run now → resumed session Seed list watcher [00000001]', r)).toBe('Run now: delivered to Seed list watcher');
     expect(historyWords('quiet — the script said no', r)).toBe('Checked: nothing to do');
     expect(historyWords('fired, 2 new items → resumed session X [abcdef12]', r)).toBe('Ran with 2 new items: delivered to X');
   });

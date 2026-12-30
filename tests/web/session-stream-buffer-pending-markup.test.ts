@@ -1,13 +1,13 @@
 /**
- * The server-side twin of the interrupt carry (inc-1788209680147).
+ * The server-side twin of the interrupt carry.
  *
  * A card interrupting the model's text must not leave half a tag behind. The
  * browser reducer already carries the fragment forward, but the buffer is what a
- * RELOAD renders from — so a rule only the client applied would look fixed until
- * the page was refreshed mid-turn, and then the empty pill plus the leaked
- * attribute text would be back.
+ * RELOAD renders from, so a rule only the client applied would hold only until
+ * the page is refreshed mid-turn, and then an empty pill plus the leaked
+ * attribute text would show.
  *
- * The reported shape, exactly: text ends one character into an attribute
+ * The shape under test: text ends one character into an attribute value
  * (`padding:8`), a `commands_changed` system card lands, and the model resumes
  * with `px">…`.
  */
@@ -15,7 +15,7 @@ import { describe, it, expect, beforeEach } from 'vitest'
 import { sessionStreamBuffer } from '../../src/web/session-stream-buffer.js'
 
 const SID = 'pending-markup-test-session'
-const HEAD = 'Skill 更新完，现在按新标准重排：\n\n'
+const HEAD = '种子清单写好了，下面按花坛排列：\n\n'
 const OPEN = '<div style="border-left:3px solid #dc2626;padding:8'
 
 function texts() {
@@ -32,15 +32,15 @@ describe('sessionStreamBuffer: a card never cuts a tag in half', () => {
   it('a system card carries the unfinished tag into the resumed block', () => {
     sessionStreamBuffer.appendTextDelta(SID, HEAD + OPEN, 'msg_A')
     sessionStreamBuffer.appendSystem(SID, 'info', 'commands_changed', '{"commands":[]}')
-    sessionStreamBuffer.appendTextDelta(SID, 'px">全部降级为基线</div>', 'msg_A')
+    sessionStreamBuffer.appendTextDelta(SID, 'px">番茄种在左边</div>', 'msg_A')
 
     const snap = sessionStreamBuffer.getSnapshot(SID)
     expect(snap.blocks.map(b => b.type)).toEqual(['text', 'system', 'text'])
     const [above, below] = texts()
     expect(above).toBe(HEAD)                      // nothing half-written above the card
-    expect(below).toBe(OPEN + 'px">全部降级为基线</div>')  // one whole tag below it
+    expect(below).toBe(OPEN + 'px">番茄种在左边</div>')  // one whole tag below it
     expect(below.startsWith('px">')).toBe(false)  // the leaked attribute is gone
-    expect(above + below).toBe(HEAD + OPEN + 'px">全部降级为基线</div>') // lossless
+    expect(above + below).toBe(HEAD + OPEN + 'px">番茄种在左边</div>') // lossless
   })
 
   it('a tool card does the same', () => {
@@ -69,7 +69,7 @@ describe('sessionStreamBuffer: a card never cuts a tag in half', () => {
     expect(texts()).toEqual(['<div style="padding:8px">x</div>'])
   })
 
-  it('ordinary text is untouched — no carry, no reshaping', () => {
+  it('ordinary text is untouched: no carry, no reshaping', () => {
     sessionStreamBuffer.appendTextDelta(SID, 'Let me check the file.', 'msg_A')
     sessionStreamBuffer.appendToolUse(SID, 'tu-1', 'Read', {})
     sessionStreamBuffer.appendTextDelta(SID, 'Found the bug.', 'msg_A')

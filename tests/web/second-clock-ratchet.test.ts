@@ -2,7 +2,7 @@
  * No component keeps its own one-second timer: a label that moves each second reads the page's
  * one second clock (web/src/utils/working-clock.ts: useSecondNow, subscribeWorkingSecond).
  *
- * 2026-12-11 (task 9bceb9f2): each working line, each session column's background-tasks panel,
+ * 2026-12-11: each working line, each session column's background-tasks panel,
  * the approval countdowns and a dozen host and settings rows kept a setInterval of 1000 ms from
  * when they mounted. Those that mount together tick in the same frame, and in WebKit, the Mac app's
  * engine, changes in several layout roots in one frame lay out the whole page (styles/layout-roots

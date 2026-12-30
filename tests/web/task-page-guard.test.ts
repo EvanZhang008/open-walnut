@@ -117,7 +117,7 @@ describe('no task page', () => {
   });
 
   it('names a task path one way and reads it back', () => {
-    expect(taskPath('mvm0n3bu-6910')).toBe('/tasks/mvm0n3bu-6910');
+    expect(taskPath('mab116cd-a116')).toBe('/tasks/mab116cd-a116');
     expect(taskPath('a b/c')).toBe('/tasks/a%20b%2Fc');
     expect(taskIdOfPath(taskPath('a b/c'))).toBe('a b/c');
     expect(taskIdOfPath('/tasks/x1?from=inbox')).toBe('x1');

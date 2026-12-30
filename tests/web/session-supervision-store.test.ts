@@ -125,7 +125,7 @@ describe('session-supervision store — one entry per session id', () => {
     expect(askSlot.notified).toBe(1);
   });
 
-  // 2026-11-25 (task 9bceb9f2): every open session panel drew its whole body again for every
+  // 2026-11-25: every open session panel drew its whole body again for every
   // 15 s poll, each handing it a new snapshot of the same answer.
   it('a poll that answers what is shown tells no one and keeps the snapshot', async () => {
     const SID = 'sess-poll-same';
@@ -592,7 +592,7 @@ describe('session-supervision store: a burst of session events is one read', () 
     expect(api.fetchSessionSupervision).toHaveBeenCalledTimes(2);
   });
 
-  // 2026-12-12 (task 9bceb9f2), the send guard red in main's full runs: on a loaded runner a send's
+  // 2026-12-12, the send guard red in main's full runs: on a loaded runner a send's
   // end came as `stopped` three times, 10 to 300 ms apart, and the poll landed inside the send.
   it('a status repeated by the events after it asks for nothing, however far apart they come', async () => {
     const SID = 'sess-burst-2';
@@ -644,7 +644,7 @@ describe('session-supervision store: a burst of session events is one read', () 
     expect(api.fetchSessionSupervision).toHaveBeenCalledTimes(4);
   });
 
-  // 2026-12-13 (task 9bceb9f2): what an event says, not when it comes. A live process going from
+  // 2026-12-13: what an event says, not when it comes. A live process going from
   // running to idle and back changes nothing a read answers; only whether it is alive does. Any
   // quiet window has an edge: the probe's `idle` then `stopped` missed one read by 13 ms.
   describe('a status of the class the last asking one had asks for nothing', () => {
@@ -689,7 +689,7 @@ describe('session-supervision store: a burst of session events is one read', () 
     });
   });
 
-  // 2026-12-13 (task 9bceb9f2, review of db6a1a83ec): what the event says of the stop and of the
+  // 2026-12-13 (task ab0143cd, review of db6a1a83ec): what the event says of the stop and of the
   // host, not only of the process. A stop asked, withdrawn or failed on another device comes as a
   // status event whose process status did not change; a host back comes as one too.
   describe('a stop and a host that comes back are news whatever the status says', () => {

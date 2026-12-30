@@ -2,13 +2,12 @@
  * Task-tab sentinel + its `?proj=` URL encoding
  * (web/src/components/tasks/task-tabs.ts).
  *
- * Two collision classes are the whole point of this module, and both were real
- * bugs before it existed:
- *   1. INBOX_TAB used to be a TYPEABLE character (U+2205), so a project someone
- *      actually named that became indistinguishable from the Inbox chip.
- *   2. The URL used the BARE token 'inbox', so a project literally named
- *      "inbox" was unreachable via deep link. The fix reserves a '_' namespace
- *      for sentinel tokens and escapes real names that collide with it, which
+ * This module prevents two collision classes:
+ *   1. INBOX_TAB must not be a TYPEABLE character (such as U+2205), or a project
+ *      with that name would be indistinguishable from the Inbox chip.
+ *   2. A sentinel's URL token must not collide with a project name, or that
+ *      project would be unreachable via deep link. A '_' namespace is reserved
+ *      for sentinel tokens and names that collide with it are escaped, which
  *      makes the mapping injective in BOTH directions.
  *
  * The retired ★ tab (STARRED_TAB / '_starred') was removed with the starred
@@ -61,8 +60,8 @@ describe('?proj= encoding', () => {
     expect(projectFromUrl('_starred')).toBe('_starred');
   });
 
-  it('is injective — no two tab ids share a token', () => {
-    const ids = [INBOX_TAB, '', '_inbox', '_wip', 'Marina'];
+  it('is injective: no two tab ids share a token', () => {
+    const ids = [INBOX_TAB, '', '_inbox', '_wip', 'Lighthouse'];
     const tokens = ids.map(projectToUrl);
     expect(new Set(tokens).size).toBe(ids.length);
     // …and every one decodes back to exactly what it encoded.
@@ -70,7 +69,7 @@ describe('?proj= encoding', () => {
   });
 
   it('leaves an ordinary project name untouched in both directions', () => {
-    for (const name of ['Marina', 'AI Eureka', '50% done', 'a/b']) {
+    for (const name of ['Lighthouse', 'Seed List', '50% done', 'a/b']) {
       expect(projectToUrl(name)).toBe(name);
       expect(projectFromUrl(projectToUrl(name))).toBe(name);
     }

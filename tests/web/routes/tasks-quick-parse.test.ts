@@ -63,16 +63,16 @@ afterEach(async () => {
 describe('POST /api/tasks/quick-parse', () => {
   it('returns the parsed task shape for valid text without envelope metadata', async () => {
     sendMessageMock.mockResolvedValue(textResult(
-      '{"title":"File my tax","due_date":"2026-07-15T10:00:00","pinTier":"focus","priority":"important"}',
+      '{"title":"Label the shelves","due_date":"2026-07-15T10:00:00","pinTier":"focus","priority":"important"}',
     ));
 
     const res = await request(createApp())
       .post('/api/tasks/quick-parse')
-      .send({ text: 'file my tax tomorrow at 10am pinned focus important', ...validBody });
+      .send({ text: 'label the shelves tomorrow at 10am pinned focus important', ...validBody });
 
     expect(res.status).toBe(200);
     expect(res.body).toEqual({
-      title: 'File my tax',
+      title: 'Label the shelves',
       due_date: '2026-07-15T10:00:00',
       pinTier: 'focus',
       priority: 'important',
@@ -112,7 +112,7 @@ describe('POST /api/tasks/quick-parse', () => {
 
   it('returns the original title when the model fails', async () => {
     sendMessageMock.mockRejectedValue(new Error('model unavailable'));
-    const text = 'Prepare monthly budget tomorrow';
+    const text = 'Repaint the garden shed tomorrow';
 
     const res = await request(createApp())
       .post('/api/tasks/quick-parse')
@@ -125,12 +125,12 @@ describe('POST /api/tasks/quick-parse', () => {
   it('includes the seeded project digest in model content', async () => {
     await addTask({ title: 'Buy groceries', project: 'Errands' });
     sendMessageMock.mockResolvedValue(textResult(
-      '{"title":"Call the clinic","project":"Errands"}',
+      '{"title":"Water the beds","project":"Errands"}',
     ));
 
     const res = await request(createApp())
       .post('/api/tasks/quick-parse')
-      .send({ text: 'call the clinic', ...validBody });
+      .send({ text: 'water the beds', ...validBody });
 
     expect(res.status).toBe(200);
     expect(lastUserContent()).toContain(
@@ -147,31 +147,31 @@ describe('POST /api/tasks/quick-parse', () => {
     // accepting it would silently create a registry row / remote list.
     await addTask({ title: 'Buy groceries', project: 'Errands' });
     sendMessageMock.mockResolvedValue(textResult(
-      '{"title":"Call the clinic","project":"Unlisted"}',
+      '{"title":"Water the beds","project":"Unlisted"}',
     ));
 
     const res = await request(createApp())
       .post('/api/tasks/quick-parse')
-      .send({ text: 'call the clinic', ...validBody });
+      .send({ text: 'water the beds', ...validBody });
 
     expect(res.status).toBe(200);
-    expect(res.body).toEqual({ title: 'Call the clinic', legs: LLM_OK });
+    expect(res.body).toEqual({ title: 'Water the beds', legs: LLM_OK });
   });
 
   it('passes a project_is_new proposal through so the UI can badge it', async () => {
     await addTask({ title: 'Buy groceries', project: 'Errands' });
     sendMessageMock.mockResolvedValue(textResult(
-      '{"title":"Book the Kyoto flights","project":"Kyoto Trip","project_is_new":true}',
+      '{"title":"Paint the lighthouse model","project":"Lighthouse Model","project_is_new":true}',
     ));
 
     const res = await request(createApp())
       .post('/api/tasks/quick-parse')
-      .send({ text: 'book the kyoto flights', ...validBody });
+      .send({ text: 'paint the lighthouse model', ...validBody });
 
     expect(res.status).toBe(200);
     expect(res.body).toEqual({
-      title: 'Book the Kyoto flights',
-      project: 'Kyoto Trip',
+      title: 'Paint the lighthouse model',
+      project: 'Lighthouse Model',
       project_is_new: true,
       legs: LLM_OK,
     });
@@ -180,16 +180,16 @@ describe('POST /api/tasks/quick-parse', () => {
   it('renders Inbox as an unselectable bucket and omits project for a one-off note', async () => {
     await addTask({ title: 'Buy groceries', project: 'Errands' });
     await addTask({ title: 'Loose thought' }); // no project → Inbox
-    sendMessageMock.mockResolvedValue(textResult('{"title":"Call the clinic","project":"Inbox"}'));
+    sendMessageMock.mockResolvedValue(textResult('{"title":"Water the beds","project":"Inbox"}'));
 
     const res = await request(createApp())
       .post('/api/tasks/quick-parse')
-      .send({ text: 'call the clinic', ...validBody });
+      .send({ text: 'water the beds', ...validBody });
 
     expect(res.status).toBe(200);
     // "Inbox" is shown in the digest but is the ABSENCE of a project, so the
     // parser must never echo it back as a project name.
     expect(lastUserContent()).toContain('- Inbox — no project (1 open tasks): "Loose thought"');
-    expect(res.body).toEqual({ title: 'Call the clinic', legs: LLM_OK });
+    expect(res.body).toEqual({ title: 'Water the beds', legs: LLM_OK });
   });
 });

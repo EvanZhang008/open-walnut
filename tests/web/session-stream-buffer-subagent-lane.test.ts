@@ -1,12 +1,12 @@
 /**
- * Inline-subagent lane isolation (the "output completely broken" bug,
- * inc-1783547185298).
+ * Inline-subagent lane isolation: subagent output must not corrupt the main
+ * reply.
  *
  * The CLI interleaves a subagent's whole conversation (assistant text +
  * tool_use lines, parent_tool_use_id set) into the MIDDLE of the main turn's
- * token stream. Before lane isolation, each subagent line cut the main text
- * accumulator, splitting the main reply mid-token ("**$0.10/c" | "luster…")
- * and injecting subagent English into the middle of the main answer.
+ * token stream. Without lane isolation, each subagent line cuts the main text
+ * accumulator, splitting the main reply mid-token ("**Water the b" | "eds…")
+ * and injecting subagent text into the middle of the main answer.
  *
  * Rules pinned here:
  *   1. subagent text NEVER merges into main-lane text (and vice versa)
@@ -26,31 +26,31 @@ describe('sessionStreamBuffer subagent lane isolation', () => {
   })
 
   it('keeps main text in ONE block when a subagent text line interleaves mid-stream', () => {
-    sessionStreamBuffer.appendTextDelta(SID, '机架(3× i', 'msg_main')
-    sessionStreamBuffer.appendTextDelta(SID, '3en.24xl', 'msg_main')
+    sessionStreamBuffer.appendTextDelta(SID, '花园(示例 s', 'msg_main')
+    sessionStreamBuffer.appendTextDelta(SID, 'eed.list', 'msg_main')
     // interleaved inline-subagent assistant line
-    sessionStreamBuffer.appendTextDelta(SID, 'Now I have the two distinct enums.', 'msg_sub', PARENT)
+    sessionStreamBuffer.appendTextDelta(SID, 'Now I have the two seed lists.', 'msg_sub', PARENT)
     // main turn continues
-    sessionStreamBuffer.appendTextDelta(SID, '):**\n- All Upfront', 'msg_main')
+    sessionStreamBuffer.appendTextDelta(SID, '):**\n- All Labelled', 'msg_main')
 
     const snap = sessionStreamBuffer.getSnapshot(SID)
     const mainTexts = snap.blocks.filter((b) => b.type === 'text' && !b.parentToolUseId)
     const subTexts = snap.blocks.filter((b) => b.type === 'text' && b.parentToolUseId === PARENT)
     expect(mainTexts).toHaveLength(1)
-    expect(mainTexts[0]).toMatchObject({ content: '机架(3× i3en.24xl):**\n- All Upfront', msgId: 'msg_main' })
+    expect(mainTexts[0]).toMatchObject({ content: '花园(示例 seed.list):**\n- All Labelled', msgId: 'msg_main' })
     expect(subTexts).toHaveLength(1)
-    expect(subTexts[0]).toMatchObject({ content: 'Now I have the two distinct enums.', msgId: 'msg_sub' })
+    expect(subTexts[0]).toMatchObject({ content: 'Now I have the two seed lists.', msgId: 'msg_sub' })
   })
 
   it('subagent tool_use does not cut the main text accumulator', () => {
-    sessionStreamBuffer.appendTextDelta(SID, '**$0.10/c', 'msg_main')
+    sessionStreamBuffer.appendTextDelta(SID, '**Water the b', 'msg_main')
     sessionStreamBuffer.appendToolUse(SID, 'toolu_sub_1', 'Bash', { command: 'grep' }, undefined, PARENT)
-    sessionStreamBuffer.appendTextDelta(SID, 'luster/小时** ≈ $73/月', 'msg_main')
+    sessionStreamBuffer.appendTextDelta(SID, 'eds/花园** ≈ paint the shed/木屋', 'msg_main')
 
     const snap = sessionStreamBuffer.getSnapshot(SID)
     const mainTexts = snap.blocks.filter((b) => b.type === 'text' && !b.parentToolUseId)
     expect(mainTexts).toHaveLength(1)
-    expect(mainTexts[0]).toMatchObject({ content: '**$0.10/cluster/小时** ≈ $73/月' })
+    expect(mainTexts[0]).toMatchObject({ content: '**Water the beds/花园** ≈ paint the shed/木屋' })
   })
 
   it('MAIN tool_use still cuts main text flow (unchanged behavior)', () => {

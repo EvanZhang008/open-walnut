@@ -3,7 +3,7 @@
  * carries the record's model (null: none yet); only an older host's event, which has no model field,
  * reads the record again, bounded (web/src/components/sessions/model-backfill.ts).
  *
- * 2026-12-13 (task 9bceb9f2): the panel read its record again on status changes for the model. That
+ * 2026-12-13: the panel read its record again on status changes for the model. That
  * was a third record read of a first send under load, and the fix that skipped `running` made the
  * header wait for the turn's end and lost an idle launch's model until the first send.
  */

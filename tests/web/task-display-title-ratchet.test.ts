@@ -1,9 +1,9 @@
 /**
- * Task rows show a task by its display name, never its raw stored title (2026-11-07): the
+ * Task rows show a task by its display name, never its raw stored title: the
  * "Ask Walnut" task reads "Quick question" and the Main task reads "CEO".
- * orgDisplayTitle (src/core/org/org-tree.ts) already named an ask filed under its agent's project
- * "Quick question" and Main "CEO", but the Home pinned card, the list row, the detail pane and the
- * other task surfaces each drew `task.title` themselves, so the Mac app still read "Ask Walnut".
+ * orgDisplayTitle (src/core/org/org-tree.ts) names an ask filed under its agent's project
+ * "Quick question" and Main "CEO". The Home pinned card, the list row, the detail pane and the
+ * other task surfaces must all use it: one that draws `task.title` itself reads "Ask Walnut".
  *
  * The stored title stays what it is: the rename editor's buffer, the PATCH, keys, sorting and
  * search matching read `task.title`. Only what is put on screen goes through orgDisplayTitle.
@@ -161,8 +161,8 @@ describe('task display names: orgDisplayTitle', () => {
   it('names an ask filed under its agent, Main and a lead; a title the user wrote stays', () => {
     expect(orgDisplayTitle({ title: 'Ask Walnut', project: 'Ask Walnut' })).toBe('Quick question')
     expect(orgDisplayTitle({ title: 'Ask Mentor', project: 'Ask Mentor' })).toBe('Quick question · Mentor')
-    expect(orgDisplayTitle({ title: 'Ask Bob about lease', project: 'Ask Walnut' })).toBe('Ask Bob about lease')
-    expect(orgDisplayTitle({ title: 'Ask Bob about lease', project: '' })).toBe('Ask Bob about lease')
+    expect(orgDisplayTitle({ title: 'Ask Bob about seeds', project: 'Ask Walnut' })).toBe('Ask Bob about seeds')
+    expect(orgDisplayTitle({ title: 'Ask Bob about seeds', project: '' })).toBe('Ask Bob about seeds')
     expect(orgDisplayTitle({ title: 'Main', project: 'Main', org_role: 'main' })).toBe('CEO')
     expect(orgDisplayTitle({ title: 'Alpha lead', project: 'Alpha', org_role: 'lead' })).toBe('Alpha VP')
     expect(orgDisplayTitle({ title: 'Fix the login bug', project: 'Alpha' })).toBe('Fix the login bug')
@@ -184,7 +184,7 @@ describe('the inline rename shows the display name and edits the stored title', 
     expect(titleEditRename(ask.title, titleSpanText(ask, true))).toBeNull()
     expect(titleEditRename(ask.title, '  Ask Walnut  ')).toBeNull()
     expect(titleEditRename(ask.title, '   ')).toBeNull()
-    expect(titleEditRename(ask.title, 'Lease question ')).toBe('Lease question')
+    expect(titleEditRename(ask.title, 'Seed question ')).toBe('Seed question')
   })
 })
 
@@ -378,7 +378,7 @@ describe('a note names a task once where its project reads the same', () => {
     expect(taskReferenceLabel({ title: 'Fix the build', project: 'Alpha' })).toBe('Alpha / Fix the build')
     expect(taskReferenceLabel({ title: 'Ask Mentor', project: 'Ask Mentor' })).toBe('Quick question \u00b7 Mentor')
     expect(taskReferenceLabel({ title: 'Ask Walnut', project: 'Ask Walnut' })).toBe('Quick question')
-    expect(taskReferenceLabel({ title: 'Ask Bob about lease', project: 'Ask Walnut' })).toBe('Quick question / Ask Bob about lease')
+    expect(taskReferenceLabel({ title: 'Ask Bob about seeds', project: 'Ask Walnut' })).toBe('Quick question / Ask Bob about seeds')
     expect(taskReferenceLabel({ title: 'Loose task', project: '' })).toBe('Loose task')
   })
 })

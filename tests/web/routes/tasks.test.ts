@@ -73,7 +73,7 @@ describe('GET /api/tasks', () => {
 
   it('filters by project', async () => {
     await addTask({ title: 'HomeLab task', project: 'HomeLab' });
-    await addTask({ title: 'Costco task', project: 'Costco' });
+    await addTask({ title: 'Bakery task', project: 'Bakery' });
 
     const app = createApp();
     const res = await request(app).get('/api/tasks?project=HomeLab');
@@ -258,11 +258,11 @@ describe('GET /api/tasks — canonical query params', () => {
   });
 
   it('q is a case-insensitive substring on the title', async () => {
-    const { task: hit } = await addTask({ title: 'Renew the Passport' });
+    const { task: hit } = await addTask({ title: 'Repaint the Shed' });
     await addTask({ title: 'Water the plants' });
 
-    expect(await idsFor('?q=passport')).toEqual([hit.id]);
-    expect(await idsFor('?q=PASSPORT')).toEqual([hit.id]);
+    expect(await idsFor('?q=shed')).toEqual([hit.id]);
+    expect(await idsFor('?q=SHED')).toEqual([hit.id]);
     expect(await idsFor('?q=nothing-like-this')).toEqual([]);
   });
 
@@ -1248,8 +1248,8 @@ describe('POST /api/tasks/:id/merge', () => {
 
     it('merges its own subtasks (the duplicate imports it was handed)', async () => {
       const leader = await leaderWithSession();
-      const { task: a } = await addTask({ title: 'Ticket 123', project: 'marina', parent_task_id: leader.id });
-      const { task: b } = await addTask({ title: '[ALARM] Ticket 123', project: 'marina', parent_task_id: leader.id });
+      const { task: a } = await addTask({ title: 'Seed list 123', project: 'marina', parent_task_id: leader.id });
+      const { task: b } = await addTask({ title: '[COPY] Seed list 123', project: 'marina', parent_task_id: leader.id });
       const res = await merge(createApp(), a.id, [b.id]);
       expect(res.status).toBe(200);
       expect(res.body.merged).toBe(1);
@@ -1258,7 +1258,7 @@ describe('POST /api/tasks/:id/merge', () => {
     it('merges tasks in its own folder', async () => {
       const { createFolder, addToGroup } = await import('../../../src/core/task-manager.js');
       const leader = await leaderWithSession();
-      const folder = await createFolder('Sev2', 'marina');
+      const folder = await createFolder('Shelf labels', 'marina');
       const { task: a } = await addTask({ title: 'Dup A', project: 'marina' });
       const { task: b } = await addTask({ title: 'Dup B', project: 'marina' });
       await addToGroup(folder.group_id, [leader.id, a.id, b.id]);

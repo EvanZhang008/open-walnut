@@ -43,8 +43,8 @@ describe('an emptied list saves as an empty list', () => {
   })
 
   it('still round-trips a list the user typed', () => {
-    expect(pluginSavePayload({ channels: 'general\nplatform-dev' }, SCHEMAS))
-      .toEqual({ channels: ['general', 'platform-dev'] })
+    expect(pluginSavePayload({ channels: 'general\nseed-list' }, SCHEMAS))
+      .toEqual({ channels: ['general', 'seed-list'] })
     // Never edited: still the array that came off the wire, sent back unchanged.
     expect(pluginSavePayload({ channels: ['general'] }, SCHEMAS)).toEqual({ channels: ['general'] })
     expect(pluginSavePayload({ channels: [] }, SCHEMAS)).toEqual({ channels: [] })
@@ -114,14 +114,14 @@ describe('the two things the payload must never write', () => {
     const [r0, r1, r2] = read as [string, string, string]
     const text = read.join('\n')
     const save = (t: string) => pluginSavePayload({ ring_keys: t }, { ring_keys: LIST })
-    // Gate r10 P5e and P5f: a space after a line or before one is the hidden line itself, so the list saves unchanged.
+    // A space after a line or before one is the hidden line itself, so the list saves unchanged.
     for (const t of [`${r0} \n${r1}\n${r2}`, `${r0}\n ${r1}\n${r2}`, `  ${r0}\t\n${r1}\n${r2}  `]) {
       const sent = save(t)
       expect(sent, JSON.stringify(t)).toEqual({ ring_keys: read })
       expect(editedMaskField(sent, 'plugins.acme')).toBeNull()
       expect(restoreMaskedSecrets(sent, stored)).toEqual(stored)
     }
-    // P5c, P5d, P5g, P5h: refused before any request, naming the line, with the server's own message.
+    // Refused before any request, naming the line, with the server's own message.
     for (const [t, at] of [
       [`${r1}, ${r0}, rk-fox-6666`, 0],
       [`${text}, rk-golf-7777`, 2],
@@ -144,7 +144,7 @@ describe('the two things the payload must never write', () => {
   })
 
   it('a secret with a comma, typed in full over a bullets-only line as a refusal asks, is saved as one value', () => {
-    // Two entries with the same last 4 (one with a comma) are both shown as bullets only (gate r9 M-1).
+    // Two entries with the same last 4 (one with a comma) are both shown as bullets only.
     const stored = { pair_keys: ['tok-a,b-QZ12', 'tok-c-d-QZ12'] }
     const read = maskPluginFormValues(stored, { listTails: true }) as { pair_keys: string[] }
     expect(read.pair_keys).toEqual([B8, B8])

@@ -70,7 +70,7 @@ async function show(panels: PanelSpec[]): Promise<void> {
 }
 const last = (key: string) => frames[key]?.at(-1)
 
-const FULL = '2532066a-e210-4702-be34-ed01008adbde'
+const FULL = '0000000a-0000-4000-8000-000000000001'
 const PREFIX = FULL.slice(0, 8)
 
 describe('useTaskControlSlot', () => {

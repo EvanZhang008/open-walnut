@@ -48,7 +48,7 @@ const mocked = {
 const PROJ = fs.mkdtempSync(path.join(fs.realpathSync(process.env.TMPDIR || '/tmp'), 'walnut-own-row-proj-'))
 afterAll(() => fs.rmSync(PROJ, { recursive: true, force: true }))
 const record = (host?: string): SessionRecord =>
-  ({ claudeSessionId: '7b370f7c-c1bd-4961-b7cf-2a69d34d5854', cwd: PROJ, ...(host ? { host } : {}) }) as unknown as SessionRecord
+  ({ claudeSessionId: 'ab0044cd-1111-4111-b111-000000000044', cwd: PROJ, ...(host ? { host } : {}) }) as unknown as SessionRecord
 
 function config(extra: Record<string, unknown>) { mocked.getConfig.mockResolvedValue({ hosts: HOSTS, ...extra }) }
 

@@ -3,7 +3,7 @@
  * in web/src/hooks/useSessionStatus.ts), through the stores' real subscriptions: a view draws again
  * when the field it reads changes, and never for a frame that changes only the rest.
  *
- * Why (2026-11-25, task 9bceb9f2): every host frame carries the server's clock and every session
+ * Why (2026-11-25): every host frame carries the server's clock and every session
  * status write a new revision, so a session panel that kept the whole status drew its body (over a
  * thousand hooks), and the chat beside it its history, for every one.
  */

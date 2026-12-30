@@ -64,7 +64,7 @@ describe('the request log of a rule refusal', () => {
     const warn = vi.spyOn(log.web, 'warn')
     const info = vi.spyOn(log.web, 'info')
     const r = await request(server)
-      .patch(`/api/v1/tasks/mug2hgcj-8252/threads/${opts.thread ?? 'th-85f09323c5c4'}`)
+      .patch(`/api/v1/tasks/mab109cd-a109/threads/${opts.thread ?? 'th-000000000308'}`)
       .set('x-walnut-caller-sid', opts.caller ?? 'sess-a')
       .send({ how })
     await new Promise((resolve) => setImmediate(resolve))

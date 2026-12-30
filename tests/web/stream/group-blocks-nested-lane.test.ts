@@ -1,24 +1,23 @@
 /**
- * Nested subagent lanes (inc-1786138083302 — "subagent messages spill over
- * to main agent").
+ * Nested subagent lanes: subagent output must never spill into the main
+ * conversation.
  *
- * New CLI behavior: a subagent can itself spawn subagents. The grandchild
- * agent's lines carry parent_tool_use_id = the GRANDCHILD Agent tool_use id —
- * which is itself a lane block (child of the top-level Agent). The incident
- * session had 185 such grandchild blocks; every one rendered FLAT in the main
- * conversation because:
- *   · the grandchild Agent tool_call (a lane block) was collected into
- *     parentToolUseIds, so its children were judged "not orphans", yet
+ * A subagent can itself spawn subagents. The grandchild agent's lines carry
+ * parent_tool_use_id = the GRANDCHILD Agent tool_use id, which is itself a
+ * lane block (child of the top-level Agent). Looking only at the direct parent
+ * would render those blocks FLAT in the main conversation because:
+ *   · the grandchild Agent tool_call (a lane block) is collected into
+ *     parentToolUseIds, so its children are judged "not orphans", yet
  *   · that tool_call is consumed into the top-level box and never emits a
- *     task-group, so the children never joined any group either.
+ *     task-group, so the children never join any group either.
  *
- * The fix resolves every child's parent CHAIN to its top-level root: all
- * descendant blocks land inside the top-level Agent's group. When the top
- * parent has left the buffer (turn ended, anchor absorbed by history) the
- * whole lane is consumed and renders nowhere in the conversation — the
+ * Grouping therefore resolves every child's parent CHAIN to its top-level
+ * root: all descendant blocks land inside the top-level Agent's group. When
+ * the top parent has left the buffer (turn ended, anchor absorbed by history)
+ * the whole lane is consumed and renders nowhere in the conversation: the
  * persisted Agent row is the one card, the Background ledger shows the run
- * (Claude Code model; the earlier "orphan box at the tail" put the same agent
- * on screen twice, 2026-09-08 report).
+ * (Claude Code model; an orphan box at the tail would put the same agent on
+ * screen twice).
  */
 import { describe, it, expect } from 'vitest';
 import { groupStreamingBlocks, groupLaneChildren, countAgentTree } from '@/stream/group-blocks';
@@ -27,20 +26,20 @@ import type { StreamingBlock } from '@/stream/stream-reducer';
 const TOP = 'toolu_top_agent';
 const MID = 'toolu_mid_agent';
 
-/** Blocks mirroring the incident shape: top-level Agent → child Agent → grandchild output. */
+/** Blocks with a nested lane: top-level Agent → child Agent → grandchild output. */
 function nestedBlocks(): StreamingBlock[] {
   return [
     { type: 'text', content: 'main answer' },
     // Top-level Agent tool_call (main lane)
-    { type: 'tool_call', toolUseId: TOP, name: 'Agent', status: 'calling', input: { description: 'Review CR' } },
+    { type: 'tool_call', toolUseId: TOP, name: 'Agent', status: 'calling', input: { description: 'Check seed list' } },
     // Child agent's own output (lane = TOP)
     { type: 'text', content: 'child narration', parentToolUseId: TOP, subagentType: 'general-purpose' },
     // Child agent spawns ANOTHER Agent — this tool_call is itself a lane block
-    { type: 'tool_call', toolUseId: MID, name: 'Agent', status: 'calling', parentToolUseId: TOP, input: { description: 'Trace Account.id' } },
+    { type: 'tool_call', toolUseId: MID, name: 'Agent', status: 'calling', parentToolUseId: TOP, input: { description: 'Trace Seed.id' } },
     // Grandchild output — parent_tool_use_id points at MID, not TOP
-    { type: 'text', content: "I'll search the pulled CR workspace", parentToolUseId: MID, subagentType: 'Explore' },
+    { type: 'text', content: "I'll search the seed list folder", parentToolUseId: MID, subagentType: 'Explore' },
     { type: 'tool_call', toolUseId: 'toolu_gc_bash', name: 'Bash', status: 'done', parentToolUseId: MID, input: { command: 'ls' } },
-    { type: 'text', content: 'No node_modules there.', parentToolUseId: MID },
+    { type: 'text', content: 'No shelf labels there.', parentToolUseId: MID },
   ];
 }
 
@@ -52,8 +51,8 @@ describe('groupStreamingBlocks — nested subagent lanes', () => {
       .filter((g): g is Extract<typeof g, { kind: 'block' }> => g.kind === 'block')
       .map((g) => (g.block.type === 'text' ? g.block.content : ''));
     // The spill: grandchild text must NOT appear as a top-level block
-    expect(flatTexts).not.toContain("I'll search the pulled CR workspace");
-    expect(flatTexts).not.toContain('No node_modules there.');
+    expect(flatTexts).not.toContain("I'll search the seed list folder");
+    expect(flatTexts).not.toContain('No shelf labels there.');
 
     const top = grouped.find((g) => g.kind === 'task-group');
     expect(top).toBeDefined();
@@ -64,9 +63,9 @@ describe('groupStreamingBlocks — nested subagent lanes', () => {
       b.type === 'text' ? b.content : b.type === 'tool_call' ? b.toolUseId : '');
     expect(childContents).toContain('child narration');
     expect(childContents).toContain(MID);
-    expect(childContents).toContain("I'll search the pulled CR workspace");
+    expect(childContents).toContain("I'll search the seed list folder");
     expect(childContents).toContain('toolu_gc_bash');
-    expect(childContents).toContain('No node_modules there.');
+    expect(childContents).toContain('No shelf labels there.');
     // Exactly one group — everything anchored to the visible top parent
     expect(grouped.filter((g) => g.kind === 'task-group')).toHaveLength(1);
   });
@@ -93,12 +92,12 @@ describe('groupStreamingBlocks — nested subagent lanes', () => {
     const top = grouped.find((g) => g.kind === 'task-group');
     if (top?.kind !== 'task-group') throw new Error('top group must exist');
     const texts = top.childBlocks.map((b) => (b.type === 'text' ? b.content : ''));
-    expect(texts).toContain("I'll search the pulled CR workspace");
+    expect(texts).toContain("I'll search the seed list folder");
     // And still nothing flat
     const flatTexts = grouped
       .filter((g): g is Extract<typeof g, { kind: 'block' }> => g.kind === 'block')
       .map((g) => (g.block.type === 'text' ? g.block.content : ''));
-    expect(flatTexts).not.toContain("I'll search the pulled CR workspace");
+    expect(flatTexts).not.toContain("I'll search the seed list folder");
   });
 
   it('groupLaneChildren renders the box interior NESTED: inner Agent boxes its own subtree', () => {
@@ -113,15 +112,15 @@ describe('groupStreamingBlocks — nested subagent lanes', () => {
       .map((g) => (g.block.type === 'text' ? g.block.content : ''));
     expect(flatTexts).toContain('child narration');
     // The nested Agent becomes an INNER task-group holding the grandchild subtree
-    expect(flatTexts).not.toContain("I'll search the pulled CR workspace");
+    expect(flatTexts).not.toContain("I'll search the seed list folder");
     const innerGroup = inner.find((g) => g.kind === 'task-group');
     expect(innerGroup).toBeDefined();
     if (innerGroup?.kind !== 'task-group') throw new Error('unreachable');
     expect(innerGroup.taskBlock.toolUseId).toBe(MID);
     const gcTexts = innerGroup.childBlocks.map((b) => (b.type === 'text' ? b.content : b.type === 'tool_call' ? b.toolUseId : ''));
-    expect(gcTexts).toContain("I'll search the pulled CR workspace");
+    expect(gcTexts).toContain("I'll search the seed list folder");
     expect(gcTexts).toContain('toolu_gc_bash');
-    expect(gcTexts).toContain('No node_modules there.');
+    expect(gcTexts).toContain('No shelf labels there.');
   });
 
   it('groupLaneChildren drops a grandchild lane whose nested Agent tool_call is missing (no inner orphan box)', () => {
@@ -136,7 +135,7 @@ describe('groupStreamingBlocks — nested subagent lanes', () => {
     expect(inner.some((g) => g.kind === 'task-group')).toBe(false);
   });
 
-  it('countAgentTree reports direct vs total spawns (the "3 then 3 = 6" readout)', () => {
+  it('countAgentTree reports direct vs total spawns for a nested agent tree', () => {
     const grouped = groupStreamingBlocks(nestedBlocks());
     const top = grouped.find((g) => g.kind === 'task-group');
     if (top?.kind !== 'task-group') throw new Error('top group must exist');

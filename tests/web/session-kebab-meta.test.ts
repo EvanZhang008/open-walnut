@@ -26,7 +26,7 @@ describe('sessionKebabMetaRows', () => {
   // Session info must show the session's path. The working folder is the first row, whole,
   // never shortened.
   it('a session with a folder shows it first, whole', () => {
-    const cwd = '/Users/me/.open-walnut-worktrees/open-walnut/session-info-9cb0aaf2-66ee-5a4e-a319-ea27e61cb370'
+    const cwd = '/Users/me/.open-walnut-worktrees/open-walnut/session-info-ab0309cd-1111-4111-8111-000000000309'
     const rows = sessionKebabMetaRows({ ...session, cwd }, NOW)
     expect(rows.map((r) => r.key)).toEqual(['folder', 'host', 'created', 'updated'])
     expect(rows[0]).toEqual({ key: 'folder', label: 'Folder', value: cwd, title: cwd })

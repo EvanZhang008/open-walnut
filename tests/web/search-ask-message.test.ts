@@ -12,8 +12,8 @@ import { SEARCH_PROMPT_BANNER, searchPromptBannerSplit } from '@/components/sess
 import { splitLeadingBanners } from '@open-walnut/history-injected-banner';
 
 const ROWS = JSON.stringify([
-  { type: 'task', title: 'Unit test board search', taskId: 'mu4qx48p-4828', phase: 'COMPLETE', updated: '2026-09-16' },
-  { type: 'session', title: 'Assess disk-read follow-up', taskId: 'mm7a4bc7-9680', phase: 'COMPLETE', updated: '2026-08-08' },
+  { type: 'task', title: 'Unit test board search', taskId: 'mab107cd-a107', phase: 'COMPLETE', updated: '2026-09-16' },
+  { type: 'session', title: 'Assess disk-read follow-up', taskId: 'mab091cd-a091', phase: 'COMPLETE', updated: '2026-08-08' },
 ]);
 
 describe('searchPromptBannerSplit', () => {

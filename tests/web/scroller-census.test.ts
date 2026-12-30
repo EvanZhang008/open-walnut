@@ -5,8 +5,8 @@
  * Why: in the macOS app, WebKit gives a box's scrolling-tree node a scroll-end timer on the first
  * wheel scroll, and the timer's callback holds the node; when the box goes (removed, hidden, or its
  * content fits) WebKit only stops the timer, so the node stays with the box's layers until the app
- * quits (2026-12-10: 10 -> 95 nodes and 10 -> 47 timers in 12 hours of his use). A box the page
- * scrolled itself has no timer and leaves nothing. So these count only wheel scrolls.
+ * quits, and both nodes and timers pile up while the app stays open. A box the page scrolled itself
+ * has no timer and leaves nothing. So these count only wheel scrolls.
  */
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { parseHTML } from 'linkedom';

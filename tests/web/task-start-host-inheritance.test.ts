@@ -3,13 +3,13 @@
  *
  * Two contracts pinned here:
  *
- * ① HOST INHERITANCE. 2026-08-26: a task in a project with default_host=clouddev
- * + default_cwd=/workplace/... was started from the CLI. The start handler
- * adopted the remote default_cwd but never read default_host, so it spawned on
- * the LOCAL box with a remote-only path — the local cwd pre-flight refused
- * ("Working directory no longer exists"), the error path flipped the task to
- * NEED_ACTION, and the CLI caller (already holding a success response) saw a
- * task that looked finished but had no session. Host and cwd travel together.
+ * ① HOST INHERITANCE. When a project sets both default_host and default_cwd,
+ * a started task must take both. Adopting the remote default_cwd without
+ * default_host spawns on the LOCAL box with a remote-only path: the local cwd
+ * pre-flight refuses ("Working directory no longer exists"), the error path
+ * flips the task to NEED_ACTION, and a CLI caller already holding a success
+ * response sees a task that looks finished but has no session. Host and cwd
+ * travel together.
  * The route no longer resolves either one (it passes the body through and the
  * session-runner resolves task → parent → project), so this test drives the
  * REAL runner and asserts the observable end state.
@@ -66,7 +66,7 @@ describe('session_start inherits project default_host with default_cwd', () => {
     const { task } = await addTask({ title: 'remote-homed work', project: 'remote-proj' })
     await setProjectMetadata('remote-proj', {
       default_host: 'test-remote',
-      default_cwd: '/workplace/only/on/the/remote/box',
+      default_cwd: '/srv/garden/only/on/the/remote/box',
     })
 
     const start = vi.spyOn(sessionRunner, 'startSession').mockRejectedValue(new Error('test-remote daemon unavailable'))
@@ -80,7 +80,7 @@ describe('session_start inherits project default_host with default_cwd', () => {
       const body = await res.json() as { error: { message: string } }
       expect(body.error.message).toContain('test-remote daemon unavailable')
       expect(start).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
-        taskId: task.id, host: 'test-remote', cwd: '/workplace/only/on/the/remote/box',
+        taskId: task.id, host: 'test-remote', cwd: '/srv/garden/only/on/the/remote/box',
       }))
       const records = await getSessionsForTask(task.id)
       expect(records).toHaveLength(1)

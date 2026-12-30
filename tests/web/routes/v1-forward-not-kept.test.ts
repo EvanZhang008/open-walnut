@@ -303,12 +303,12 @@ describe('the Mac\'s two doors run one check (target.ts checkForwardTarget; stre
   const NOTE = JSON.stringify({ content: '# Plan \u4e2d\n' })
   const CONSOLE_CALLS: Array<[string, string, string?]> = [
     ['GET', '/api/notes-v2/list'],
-    ['GET', '/api/notes-v2/content/health/a.md'],
+    ['GET', '/api/notes-v2/content/garden/a.md'],
     ['GET', '/api/search?q=acme%20plan'],
     ['GET', '/api/ui-prefs'],
     ['GET', '/api/memory/global'],
     ['GET', '/api/skills'],
-    ['PUT', '/api/notes-v2/content/health/a.md', NOTE],
+    ['PUT', '/api/notes-v2/content/garden/a.md', NOTE],
     ['PUT', '/api/memory/global', JSON.stringify({ content: 'x' })],
     ['POST', '/api/memory/daily-log/compact', '{}'],
   ]

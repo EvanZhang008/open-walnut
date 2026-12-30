@@ -148,19 +148,19 @@ describe('the trigger audit trail as sentences', () => {
     // launch message, so its handle carried the raw envelope tag into the row.
     expect(describeAuditEntry({
       atMs: NOW, outcome: 'fired', items: 1,
-      delivery: { status: 'ok', summary: 'sent to session Audit probe — <walnut-message kind="trigger" from="Trigger: x"> [ea6cffef]' },
+      delivery: { status: 'ok', summary: 'sent to session Audit probe — <walnut-message kind="trigger" from="Trigger: x"> [ab0213cd]' },
     })).toBe('fired, 1 new item → sent to session Audit probe');
     expect(auditTarget(undefined)).toBe('delivered');
     expect(auditTarget(`sent to session ${'y'.repeat(80)}`)).toHaveLength(57);
   });
 
-  // Measured on prod: the clamp cut "… [42eba805]" down to "… [42eb…", which
+  // Measured on prod: the clamp cut "… [ab0032cd]" down to "… [42eb…", which
   // names no session at all. The id is the part a clamp may never eat.
   it('clamps the title of a session handle but never its id', () => {
-    const clamped = auditTarget('sent to session Trigger: Audit probe 1789675159651 [42eba805]');
-    expect(clamped).toBe('sent to session Trigger: Audit probe 1789675… [42eba805]');
+    const clamped = auditTarget('sent to session Trigger: Audit probe 1789675159651 [ab0032cd]');
+    expect(clamped).toBe('sent to session Trigger: Audit probe 1789675… [ab0032cd]');
     expect(clamped.length).toBeLessThanOrEqual(56);
-    expect(clamped.endsWith(' [42eba805]')).toBe(true);
+    expect(clamped.endsWith(' [ab0032cd]')).toBe(true);
     // The bracket run is bounded, so even the widest handle keeps words in front
     // of it: there is no input for which the id gets dropped instead of clamped.
     const wide = auditTarget(`resumed session ${'z'.repeat(60)} [0123456789ab]`);
@@ -253,8 +253,8 @@ describe('the trigger audit trail as sentences', () => {
     expect(describeAuditEntry({
       atMs: NOW, outcome: 'fired', seq: 1, items: 9, coalesced: 7,
       firstAtMs: NOW - 43 * 3_600_000, deliveredAtMs: NOW + 60_000,
-      delivery: { status: 'ok', summary: 'resumed session Slack sweep [e9a5f101]' },
-    })).toBe('7 fires, 9 new items → resumed session Slack sweep [e9a5f101], 43h late');
+      delivery: { status: 'ok', summary: 'resumed session Slack sweep [ab0082cd]' },
+    })).toBe('7 fires, 9 new items → resumed session Slack sweep [ab0082cd], 43h late');
     // A single late fire, and a batch that has not landed yet (no lateness claim).
     expect(describeAuditEntry({
       atMs: NOW, outcome: 'fired', items: 1, deliveredAtMs: NOW + 12 * 60_000,

@@ -2,7 +2,7 @@
  * The session cache's background read of a session at a batch's end is left to an open chat that
  * reads the session itself at that moment (web/src/cache/session-cache.ts readsTurnEnds).
  *
- * 2026-12-12 (task 9bceb9f2), tests/e2e/browser/app-responsiveness-budget.spec.ts red in main's
+ * 2026-12-12, tests/e2e/browser/app-responsiveness-budget.spec.ts red in main's
  * full runs: on a runner with four workers a send read its open chat's history three times. One
  * read was this cache's delta, 3 ms after `session:batch-completed`, beside the chat's own reads
  * for the same turn end (its coalesced bump of the batch's end and the stream's end).

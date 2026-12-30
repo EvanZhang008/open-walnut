@@ -15,7 +15,7 @@ import {
 } from '../../web/src/components/chat/session-mention';
 
 const s = (over: Partial<SessionMentionCandidate>): SessionMentionCandidate => ({
-  id: 'e77d2af7-35fa-4de0-92e6-5a4826b9976f',
+  id: 'ab0081cd-1111-4111-9111-000000000081',
   title: 'Fix flaky auth test',
   host: '__local__',
   status: 'idle',

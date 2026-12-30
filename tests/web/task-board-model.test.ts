@@ -144,11 +144,11 @@ describe('task mentions in the Board text and messages', () => {
 
   it('collects tokens from text and messages, never from tag attributes', () => {
     const tokens = boardMentionTokens(
-      '<p class="mvclass12">Worker mvu0ubnq-a02d is on it</p><walnut-task id="mvchip99-0001"></walnut-task>',
-      { t1: [msg('see mvkghc5v and <task-ref id="mvref123-00aa"/>')] },
+      '<p class="mvclass12">Worker mab119cd-a119 is on it</p><walnut-task id="mvchip99-0001"></walnut-task>',
+      { t1: [msg('see mab115cd and <task-ref id="mvref123-00aa"/>')] },
       { c1: { option: '', at: '', text: 'pick mvchoic3' } },
     );
-    expect(tokens.sort()).toEqual(['mvchoic3', 'mvkghc5v', 'mvref123-00aa', 'mvu0ubnq-a02d'].sort());
+    expect(tokens.sort()).toEqual(['mvchoic3', 'mab115cd', 'mvref123-00aa', 'mab119cd-a119'].sort());
   });
 
   it('registers task references in a stored folded summary, but not ordinary attributes', () => {
@@ -157,12 +157,12 @@ describe('task mentions in the Board text and messages', () => {
   });
 
   it('keys each resolved token as written, the store row first, never replacing a payload ref', () => {
-    const store = new Map([['mvkghc5v-278c', { id: 'mvkghc5v-278c', title: 'Live', phase: 'IN_PROGRESS', status: 'in_progress' }]]);
-    const resolve = (t: string) => (t === 'mvkghc5v' ? { id: 'mvkghc5v-278c', label: { title: 'Label' } }
+    const store = new Map([['mab115cd-a115', { id: 'mab115cd-a115', title: 'Live', phase: 'IN_PROGRESS', status: 'in_progress' }]]);
+    const resolve = (t: string) => (t === 'mab115cd' ? { id: 'mab115cd-a115', label: { title: 'Label' } }
       : t === 'mvfetch1-0001' ? { id: 'mvfetch1-0001', label: { title: 'Fetched' } } : undefined);
     const base = { 'mvfetch1-0001': { id: 'mvfetch1-0001', title: 'Payload', phase: 'TODO', status: 'todo' } };
-    const refs = mentionFrameRefs(base, ['mvkghc5v', 'mvfetch1-0001', 'mvghost1'], resolve, store);
-    expect(refs.mvkghc5v).toEqual({ id: 'mvkghc5v-278c', title: 'Live', phase: 'IN_PROGRESS', status: 'in_progress' });
+    const refs = mentionFrameRefs(base, ['mab115cd', 'mvfetch1-0001', 'mvghost1'], resolve, store);
+    expect(refs.mab115cd).toEqual({ id: 'mab115cd-a115', title: 'Live', phase: 'IN_PROGRESS', status: 'in_progress' });
     expect(refs['mvfetch1-0001'].title).toBe('Payload');
     expect(refs.mvghost1).toBeUndefined();
     // Nothing resolved: the same object, so the frame is not re-posted.

@@ -19,9 +19,9 @@ function task(over: Partial<Task> & { id: string }): Task {
 }
 
 describe('subtasksOf', () => {
-  const leader = task({ id: 'muabcdef-1234', title: 'GitLab token expiry' });
+  const leader = task({ id: 'muabcdef-1234', title: 'Repaint the shed' });
   const near = task({ id: 'c1', parent_task_id: 'muabcdef-1234' });
-  const far = task({ id: 'c2', parent_task_id: 'muabcdef', project: 'Ops' });
+  const far = task({ id: 'c2', parent_task_id: 'muabcdef', project: 'Garden' });
   const done = task({ id: 'c0', parent_task_id: 'muabcdef-1234', phase: 'COMPLETE' });
   const other = task({ id: 'x1', parent_task_id: 'zz' });
   const tasks = [done, leader, near, far, other];
@@ -46,14 +46,14 @@ describe('subtasksOf', () => {
 });
 
 describe('openSubtasksOf (what the Leader pill counts and lists)', () => {
-  // The 2026-10-01 report: a leader read `Leader · 8` and listed all eight
-  // subtasks while most of them were done. Only open work counts.
+  // Only open work counts: a pill that also counts finished subtasks
+  // overstates what is left to do.
   const leader = task({ id: 'mulead00-0001' });
   const subs = [
     task({ id: 's1', parent_task_id: leader.id, phase: 'COMPLETE' }),
     task({ id: 's2', parent_task_id: leader.id, phase: 'NEED_ACTION' }),
     task({ id: 's3', parent_task_id: leader.id, phase: 'COMPLETE' }),
-    task({ id: 's4', parent_task_id: 'mulead00', phase: 'IN_PROGRESS', project: 'Ops' }),
+    task({ id: 's4', parent_task_id: 'mulead00', phase: 'IN_PROGRESS', project: 'Garden' }),
     task({ id: 's5', parent_task_id: leader.id, phase: 'WAITING' }),
     task({ id: 's6', parent_task_id: leader.id, phase: 'TODO', status: 'done' }),
   ];
@@ -83,10 +83,10 @@ describe('leaderPillTitle', () => {
 
 describe('subtaskPlaceLabel', () => {
   it('names another project, says Inbox for none, and stays silent at home', () => {
-    expect(subtaskPlaceLabel({ project: 'Ops' }, 'Walnut')).toBe('Ops');
+    expect(subtaskPlaceLabel({ project: 'Garden' }, 'Walnut')).toBe('Garden');
     expect(subtaskPlaceLabel({ project: '' }, 'Walnut')).toBe('Inbox');
     expect(subtaskPlaceLabel({ project: 'walnut' }, 'Walnut')).toBe('');
     expect(subtaskPlaceLabel({ project: '' }, '')).toBe('');
-    expect(subtaskPlaceLabel({ project: 'Ops' }, undefined)).toBe('Ops');
+    expect(subtaskPlaceLabel({ project: 'Garden' }, undefined)).toBe('Garden');
   });
 });

@@ -4,7 +4,7 @@
  * session-cache's global listeners).
  *
  * Cases are ported from the three former mirrors so the extraction is provably
- * behavior-preserving: lane isolation (inc-1783547185298), msgId message
+ * behavior-preserving: lane isolation, msgId message
  * boundary (ACP dialect), completed-turn merge protection, out-of-order tool
  * results, accumulator/buffer lockstep.
  */
@@ -486,22 +486,21 @@ describe('appendSystemBlock', () => {
  * that is mid-tag, the fragment belongs to the text that FINISHES it — otherwise
  * the block above the card renders an empty coloured pill (the sanitizer closes
  * the tag it was handed) and the block below opens with the rest of the attribute
- * as prose. That is inc-1788209680147, reported as "commands_changed interrupted
- * the output".
+ * as prose. A `commands_changed` system card is one such interruption.
  */
 describe('flushMainTextForInterrupt', () => {
-  const INTERRUPTED = 'Skill 更新完，现在按新标准重排：\n\n<div style="border-left:3px solid #dc2626;padding:8';
+  const INTERRUPTED = 'Garden 清单写完，现在按花坛顺序重排：\n\n<div style="border-left:3px solid #dc2626;padding:8';
 
   it('leaves the unfinished tag in the carry, not in the flushed block', () => {
     const { blocks, carry } = flushMainTextForInterrupt([], INTERRUPTED, 'msg_1', 0);
     expect(blocks).toHaveLength(1);
-    expect((blocks[0] as { content: string }).content).toBe('Skill 更新完，现在按新标准重排：\n\n');
+    expect((blocks[0] as { content: string }).content).toBe('Garden 清单写完，现在按花坛顺序重排：\n\n');
     expect(carry).toBe('<div style="border-left:3px solid #dc2626;padding:8');
     // Lossless: what was flushed plus what is carried is what the model sent.
     expect((blocks[0] as { content: string }).content + carry).toBe(INTERRUPTED);
   });
 
-  it('the resumed text then renders ONE whole tag (the reported artifact is gone)', () => {
+  it('the resumed text then renders ONE whole tag (no split-tag artifact)', () => {
     // Turn: text → card → text, with the card landing mid-attribute.
     let blocks: StreamingBlock[] = [];
     const first = flushMainTextForInterrupt(blocks, INTERRUPTED, 'msg_1', 0);

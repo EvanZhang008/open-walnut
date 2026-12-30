@@ -204,7 +204,7 @@ describe('answerTaskList', () => {
     expect(toPage).toEqual([own]);
   });
 
-  // 2026-12-13 (task 9bceb9f2): org-send-redraw-budget.spec.ts played the Main task's status
+  // 2026-12-13: org-send-redraw-budget.spec.ts played the Main task's status
   // lines in the page, and a task:groups-changed from the fixture made the page read the list
   // again 2 s later; answered with the row as the spec first made it, the store took it as a
   // write of that row and drew the page's roots and the node's chat inside a counted step.

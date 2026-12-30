@@ -13,7 +13,7 @@ describe('task provider test line', () => {
   })
 
   it('a hard rule decides before the AI is asked', () => {
-    expect(verdictOf({ ...base, hardMatch: 'salary', answer: { pass: true, reason: 'x' } })).toEqual({ tone: 'fail', text: 'Fails the hard rule "salary"' })
+    expect(verdictOf({ ...base, hardMatch: 'garden', answer: { pass: true, reason: 'x' } })).toEqual({ tone: 'fail', text: 'Fails the hard rule "garden"' })
   })
 
   it('with the AI rule off, passing the hard rules passes', () => {
@@ -25,10 +25,10 @@ describe('task provider test line', () => {
     expect(verdictOf({ ...base, answer: 'asking' }).text).toBe('Passes the hard rules, asking the AI')
     expect(verdictOf({ ...base, answer: { error: 'timed out' } })).toEqual({ tone: 'pending', text: 'Passes the hard rules. The AI did not answer: timed out' })
     expect(verdictOf({ ...base, answer: { pass: true, reason: 'team work' } })).toEqual({ tone: 'pass', text: 'Passes both rules. AI: team work' })
-    expect(verdictOf({ ...base, answer: { pass: false, reason: 'about pay' } })).toEqual({ tone: 'fail', text: 'Fails the AI rule: about pay' })
+    expect(verdictOf({ ...base, answer: { pass: false, reason: 'about seeds' } })).toEqual({ tone: 'fail', text: 'Fails the AI rule: about seeds' })
   })
 
   it('a pasted list becomes one rule per line, trimmed, no repeats', () => {
-    expect(wordsFromText('salary\n  side project \n\nsalary\n/\\bcodename-\\w+/')).toEqual(['salary', 'side project', '/\\bcodename-\\w+/'])
+    expect(wordsFromText('garden\n  seed list \n\ngarden\n/\\bshelf-\\w+/')).toEqual(['garden', 'seed list', '/\\bshelf-\\w+/'])
   })
 })

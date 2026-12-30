@@ -4,11 +4,10 @@ import path from 'node:path'
 import type { Routine } from '../../web/src/api/routines.js'
 
 /**
- * A `cron:job-*` push reads the one job it names, never the whole list (2026-11-09: every quiet
- * trigger check sends one, and the page refetched the 1.2 MB list of 182 routines on each, 12 to
- * 30 times a minute: about 95% of the JSON the Mac app's page parsed, and the floor and most of the
- * swing of its 2 GB page process). Part one pins the store; part two walks web/src so a new
- * subscriber of those pushes cannot go back to refetching the list.
+ * A `cron:job-*` push reads the one job it names, never the whole list: every quiet trigger check
+ * sends one, so refetching a long list on each push makes the page parse large JSON many times a
+ * minute and drives up the memory of its process. Part one pins the store; part two walks web/src
+ * so a new subscriber of those pushes cannot go back to refetching the list.
  */
 
 const mocks = vi.hoisted(() => ({
@@ -266,8 +265,8 @@ describe('routines store: a push reads its own job', () => {
   })
 })
 
-// 2026-11-16 (task 9bceb9f2): a quiet trigger check's push carries its job, so the page reads
-// nothing for it; a read per push was about 50 requests a minute from the Mac app.
+// A quiet trigger check's push carries its job, so the page reads nothing for it; a read per push
+// would make the Mac app send a steady stream of needless requests.
 describe('routines store: a push that carries its job', () => {
   beforeEach(async () => {
     vi.useFakeTimers()

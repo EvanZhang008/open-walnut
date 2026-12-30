@@ -34,8 +34,8 @@ describe('dtachSocketPath', () => {
     expect(() => dtachSocketPath('test;id')).toThrow(/Unsafe session id/);
     expect(() => dtachSocketPath('a b')).toThrow(/Unsafe session id/);
     // Real Claude session IDs (UUID form) are accepted.
-    expect(dtachSocketPath('7b370f7c-c1bd-4961-b7cf-2a69d34d5854')).toBe(
-      `${DTACH_SOCKET_DIR}/walnut-7b370f7c-c1bd-4961-b7cf-2a69d34d5854.dsock`,
+    expect(dtachSocketPath('ab0044cd-1111-4111-b111-000000000044')).toBe(
+      `${DTACH_SOCKET_DIR}/walnut-ab0044cd-1111-4111-b111-000000000044.dsock`,
     );
   });
 });
