@@ -85,6 +85,8 @@ beforeEach(() => {
     token: async () => 'x'.repeat(40),
     http: async (h, req) => {
       const c = h === 'ctl2' ? c2 : c1
+      // It says what it has, and its link goes as a pod is asked of it.
+      if (h === 'away' && req.method === 'POST') throw new Error('the link is down')
       if (w.away > 0) { w.away--; throw new Error('the link stopped answering') }
       const [, , , name, verb] = new URL(req.url).pathname.split('/')
       const body = req.body ? JSON.parse(req.body) as never : {} as never
@@ -131,6 +133,20 @@ describe('opening', () => {
     expect(podOf()).toMatchObject({ state: 'awake', ready_at: expect.any(String) })
     expect(w.dropped).toEqual([])
   })
+  it('is not held up by pods that wait on another cluster, however many', async () => {
+    w.config = { experimental: { task_pods: true }, pods: { backends: [{ id: 'one', host: 'ctl', idle_sleep_minutes: 0 }, { id: 'two', host: 'away', idle_sleep_minutes: 0 }] } }
+    const ids = Array.from({ length: 12 }, (_, i) => `x${i}`)
+    for (const id of ids) put({ backend: 'two', state: 'wanted', wants: 'open' }, id)
+    const waiting = ids.map((id) => driveOpen(id, ASK))
+    // As many as may ask at once hold their turns there; the rest wait behind them.
+    await vi.waitFor(() => expect(ids.filter((id) => podOf(id).message?.includes('Waiting for the connection'))).toHaveLength(8))
+    put({ state: 'wanted', wants: 'open' })
+    await driveOpen('t1', ASK)
+    expect(podOf()).toMatchObject({ state: 'awake' })
+    // Cancelled: their waits end.
+    for (const id of ids) w.tasks.get(id)!.pod = { ...podOf(id), wants: undefined }
+    await Promise.all(waiting)
+  }, 20_000)
   it('fails at once on an invite no wait would bring', async () => {
     put({ state: 'wanted', wants: 'open' })
     w.refused = [new NetError(400, 'no_companion', 'Pair a companion first')]

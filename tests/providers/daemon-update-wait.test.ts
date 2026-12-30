@@ -97,7 +97,7 @@ describe('the sentence a waiting update says', () => {
     expect(updateWaitIsLong(wait('gave-up', 'x', T), T + LONG_SKIP_MS - 1)).toBe(false)
     for (const k of ['gave-up', 'contested', 'refused'] as const) expect(updateWaitIsLong(wait(k, 'x', T), T + LONG_SKIP_MS)).toBe(true)
     // A shared daemon that lacks nothing is the designed steady state on every machine two Walnuts share.
-    for (const k of ['shared', 'unmanaged', 'old-daemon', 'platform-unknown', 'no-binary', 'held', 'turned-off'] as const) {
+    for (const k of ['shared', 'unmanaged', 'old-daemon', 'platform-unknown', 'no-binary', 'held', 'turned-off', 'pod-turn'] as const) {
       expect(updateWaitIsLong(wait(k, 'x', T), T + 30 * 24 * LONG_SKIP_MS)).toBe(false)
     }
   })

@@ -14,6 +14,8 @@ export type NetUpdateSkip =
   | 'old-daemon' | 'turned-off' | 'held' | 'contested' | 'shared' | 'gave-up' | 'cooldown' | 'recent' | 'platform-unknown' | 'no-binary'
   // Service sets: the daemon there is another Walnut's while this one has its own set, or the set is not known yet.
   | 'service-set'
+  // Other task pods are being updated; this one waits its turn (core/pods/update-turns.ts).
+  | 'pod-turn'
   // The task that asked for it may no longer have it run (its grant was revoked, the host closed).
   | 'refused'
 

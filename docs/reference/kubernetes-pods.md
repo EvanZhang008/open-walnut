@@ -151,6 +151,9 @@ every pod. With a bucket (`save` above) such a file of 1 MB or more goes up once
 controller signs, and checks it (`src/core/pods/shared-file.ts`). Without one, or when the bucket refuses,
 the leader sends it over its own link, two at a time.
 
+A pod's own Walnut server is kept up to date over that link too, so of the pods that come due together
+three are updated at once and the rest wait on the build they run (`src/core/pods/update-turns.ts`).
+
 ## Permissions
 
 The controller's service account may, in the namespace `walnut-tasks` only, create, list, change and

@@ -57,6 +57,7 @@ import type { DaemonLinkKind } from './daemon-update-paths.js'
 import type { ServesAs, ServiceModeAsk } from './one-service-mode.js'
 import { netDaemonSource, type NetUpdateSource } from './daemon-net-update-source.js'
 import { macosOneServiceWanted, serveSlotWhy } from './one-service-targets.js'
+import { POD_UPDATE_WAIT_MS, POD_UPDATE_WHY, takePodUpdateTurn } from '../core/pods/update-turns.js'
 import { claimDaemonUpdate, daemonUpdateHeldBy, noteUpdateRunnerAtWork, peerUpdatingWhy, type ClaimEnd } from './daemon-update-claim.js'
 import { serviceSetWords, setWordsDue, type LinkStanding, type SetAsk } from './service-set-leader.js'
 import { provisionServiceSet, type ProvisionServe, type SetProvision } from './service-set-provision.js'
@@ -217,6 +218,8 @@ export class NetDaemonUpdater {
   private stageFails: { expected: string; count: number } | null = null
   /** The build this server put on the host (its update answered ok). */
   private installed: string | null = null
+  /** Ends the turn this updater's round under way took among the task pods (core/pods/update-turns.ts). */
+  private endTurn: (() => void) | null = null
   /** No automatic try before this (ms epoch, wall clock: it must run out across sleep): the backoff after a failed one. */
   private retryAt = 0
   /** A build that stopped the host's daemon and did not stay serving: a day off, kept across restarts (undefined until read). */
@@ -414,7 +417,7 @@ export class NetDaemonUpdater {
 
   private check(trigger: 'auto' | 'request', gate?: () => void): Promise<NetUpdateState> {
     if (this.inFlight) return this.inFlight
-    const run = this.attempt(trigger, gate).catch((err) => this.set('failed', err instanceof Error ? err.message : String(err)))
+    const run = this.attempt(trigger, gate).finally(() => { this.endTurn?.(); this.endTurn = null }).catch((err) => this.set('failed', err instanceof Error ? err.message : String(err)))
       .finally(() => { this.inFlight = null; this.ended++ })
     this.inFlight = run
     return run
@@ -559,6 +562,11 @@ export class NetDaemonUpdater {
     // An automatic try waits until the link outlived any dark wake; someone's own request (and its retries) goes now.
     const youngMs = trigger === 'auto' && !this.gap.asked(expected) ? await this.darkWakeHoldMs() : 0
     if (youngMs > 0) return this.postpone(DARK_WAKE_HOLD_WHY, youngMs + 5_000)
+    // One that lacks what this server needs cannot be used until it is updated: it waits for no turn.
+    if (trigger === 'auto' && !facts.capNeeded) {
+      this.endTurn = takePodUpdateTurn(c.host)
+      if (!this.endTurn) return this.skipped({ go: false, skip: 'pod-turn', why: POD_UPDATE_WHY, retryInMs: POD_UPDATE_WAIT_MS }, trigger)
+    }
     const holds = async (): Promise<string | null> => {
       if (!goesOver) return this.d.hold() ?? await this.hostBusy()
       // Overdue: the writes in flight get a moment to end (as on the SSH path), then go over the rest.

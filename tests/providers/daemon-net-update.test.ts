@@ -33,6 +33,7 @@ import { permissionRisk } from '../../src/providers/host-exec-guards.js'
 import { log } from '../../src/logging/index.js'
 import { noteHostSignal } from '../../src/providers/daemon-reconnect-cause.js'
 import { NETWORK_SETTLE_WHY, UPDATE_SETTLE_AFTER_SIGNAL_MS } from '../../src/providers/daemon-update-settle.js'
+import { POD_UPDATE_WAIT_MS, POD_UPDATE_WHY, POD_UPDATES_AT_ONCE, takePodUpdateTurn } from '../../src/core/pods/update-turns.js'
 import { DARK_WAKE_HOLD_WHY, DARK_WAKE_LINK_MS } from '../../src/providers/daemon-update-wait.js'
 
 const OLD = 'walnut-daemon-d1224409d3cf'
@@ -420,6 +421,52 @@ describe('NetDaemonUpdater', () => {
     await vi.waitFor(() => expect(u.state.phase).toBe('updated'))
     expect(update).toHaveBeenCalledTimes(1)
     u.stop()
+  })
+
+  // Pods opened together come due together, and each draws tens of MB over the one uplink (core/pods/update-turns.ts).
+  it('of many task pods due at once a few go, the next once one ended; a request and any other machine wait for none', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+    const ends: Array<() => void> = []
+    const slow = vi.fn(() => new Promise<void>((r) => { ends.push(r) }))
+    const pods = Array.from({ length: POD_UPDATES_AT_ONCE + 2 }, (_, i) => updater({ update: slow, target: async () => 'linux-x64' }, link({ host: `pod-${i}` })))
+    for (const p of pods) p.u.schedule(0)
+    await vi.advanceTimersByTimeAsync(50)
+    expect(slow).toHaveBeenCalledTimes(POD_UPDATES_AT_ONCE)
+    const waiting = pods.filter((p) => p.u.state.skip === 'pod-turn')
+    expect(waiting.map((p) => p.u.state.message)).toEqual([POD_UPDATE_WHY, POD_UPDATE_WHY])
+    // A person's own ask, and a machine that is no pod, are not in that line.
+    const desk = updater()
+    desk.u.schedule(0)
+    void waiting[1].u.request()
+    await vi.advanceTimersByTimeAsync(50)
+    expect(desk.update).toHaveBeenCalledTimes(1)
+    expect(slow).toHaveBeenCalledTimes(POD_UPDATES_AT_ONCE + 1)
+    // A second updater of a pod that is going (its link came back): it ends no turn but its own.
+    const twin = updater({ update: slow, target: async () => 'linux-x64' }, link({ host: 'pod-0' }))
+    twin.u.schedule(0)
+    await vi.advanceTimersByTimeAsync(POD_UPDATE_WAIT_MS + 10_000)
+    expect(slow).toHaveBeenCalledTimes(POD_UPDATES_AT_ONCE + 1)
+    twin.u.stop()
+    ends[0]()
+    await vi.advanceTimersByTimeAsync(POD_UPDATE_WAIT_MS + 10_000)
+    expect(slow).toHaveBeenCalledTimes(POD_UPDATES_AT_ONCE + 2)
+    for (const e of ends) e()
+    await vi.advanceTimersByTimeAsync(100)
+    for (const p of [...pods, desk]) p.u.stop()
+  })
+
+  it('a task pod that lacks what this server needs waits for no turn: it cannot be used until then', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+    const ends = Array.from({ length: POD_UPDATES_AT_ONCE }, (_, i) => takePodUpdateTurn(`pod-held-${i}`)!)
+    expect(takePodUpdateTurn('pod-late')).toBeNull()
+    expect(hostUpdateGap('pod-lacks').need('snapshot-v1', OLD)).toBe(true)
+    const lacks = updater({}, link({ host: 'pod-lacks' })), plain = updater({}, link({ host: 'pod-plain' }))
+    lacks.u.schedule(0); plain.u.schedule(0)
+    await vi.advanceTimersByTimeAsync(50)
+    expect(lacks.update).toHaveBeenCalledTimes(1)
+    expect(plain.u.state).toMatchObject({ phase: 'skipped', skip: 'pod-turn' })
+    for (const e of ends) { e(); e() }
+    lacks.u.stop(); plain.u.stop()
   })
 
   // 2026-12-09: an update's upload right after a wake took the links a person waits on (daemon-update-settle.ts).

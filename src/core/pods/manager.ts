@@ -30,7 +30,7 @@ export const OPEN_DEADLINE_MS = 15 * 60_000
 export const LINE_DEADLINE_MS = 45 * 60_000
 /** With another cluster to go to, a controller nobody reaches is waited for this long, not to the deadline. */
 const AWAY_MS = 3 * 60_000
-/** Pods asked of the controllers at once: one answers a call after another, and a call that waits too long there is asked again. */
+/** Pods asked of one controller at once: it answers a call after another, and a call that waits too long there is asked again. */
 const OPEN_AT_ONCE = 8
 /** Pods that ask for an invite at once; the rest wait their turn rather than ask again and again. */
 const INVITE_AT_ONCE = 4
@@ -188,7 +188,13 @@ async function onceReached<T>(by: Asker, until: number, ask: () => Promise<T>): 
   }
 }
 
-const inOpenTurn = semaphore(OPEN_AT_ONCE)
+/** Each cluster has its own turns: one that is away for a while holds up none of another's pods. */
+const openTurns = new Map<string, ReturnType<typeof semaphore>>()
+function inOpenTurn<T>(backend: string, open: () => Promise<T>): Promise<T> {
+  let turn = openTurns.get(backend)
+  if (!turn) openTurns.set(backend, turn = semaphore(OPEN_AT_ONCE))
+  return turn(open)
+}
 const inInviteTurn = semaphore(INVITE_AT_ONCE)
 
 /**
@@ -224,7 +230,7 @@ export async function bringUp(b: PodBackendConfig, name: string, id: string, lin
   expectPod(name, { backend: b.id, task: id })
   await describePod(name)
   if (!view) {
-    view = await inOpenTurn(async () => {
+    view = await inOpenTurn(b.id, async () => {
       if (!await by.wanted()) return undefined
       let invite = await inviteFor(name, by, line)
       return onceReached(by, line, async () => {
