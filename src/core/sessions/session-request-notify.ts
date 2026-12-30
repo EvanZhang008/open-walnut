@@ -59,7 +59,7 @@ export const LAST_MESSAGE_READ_MS = 10_000;
 /** At most this many tool calls are listed after the last message (the newest ones). */
 const NOTICE_MAX_ACTIONS = 8;
 
-type TranscriptRow = { role: string; text: string; kind?: string; detail?: string };
+type TranscriptRow = { role: string; text: string; kind?: string; detail?: string; timestamp?: string };
 
 /** One tool call as a notice lists it; the row's own one-line summary, bounded. */
 const ACTION_LINE_MAX = 200;
@@ -100,16 +100,17 @@ export function lastWordsOf(messages: ReadonlyArray<TranscriptRow> | undefined):
   return lastTurnOf(messages)?.words;
 }
 
-/** The last turn of a transcript: what it said and did ({@link lastWordsOf}), and the user row that opened it. */
+/** The last turn of a transcript: what it said and did ({@link lastWordsOf}), the user row that opened it, and when its last row was written. */
 export function lastTurnOf(
   messages: ReadonlyArray<TranscriptRow> | undefined,
-): { words: NoticeLastMessage | undefined; openedBy: TranscriptRow | undefined } | undefined {
+): { words: NoticeLastMessage | undefined; openedBy: TranscriptRow | undefined; lastRowAt?: string } | undefined {
   if (!messages?.length) return undefined;
   let start = messages.length;
   while (start > 0 && !opensTurnRow(messages[start - 1]!)) start--;
   const openedBy = start > 0 ? messages[start - 1] : undefined;
   const words = lastWordsOfTurn(messages, start);
-  return { words, openedBy };
+  const lastRowAt = messages[messages.length - 1]!.timestamp;
+  return { words, openedBy, ...(lastRowAt ? { lastRowAt } : {}) };
 }
 
 /**
@@ -405,7 +406,7 @@ export async function readLastTurn(
     // read never answered (an old ack must not silence a new stop: ackOnlyStop).
     if (!unread) return cached;
     const w = cached?.words;
-    return w && (w.text.trim() || w.actions?.length) ? cached : { words: undefined, openedBy: cached?.openedBy, unread };
+    return w && (w.text.trim() || w.actions?.length) ? { words: w, openedBy: cached!.openedBy } : { words: undefined, openedBy: cached?.openedBy, unread };
   } catch {
     return unread ? { words: undefined, openedBy: undefined, unread } : undefined;
   }
@@ -418,6 +419,8 @@ export type NoticeWordsUnread = 'timed_out' | 'failed';
 export interface LastTurnRead {
   words: NoticeLastMessage | undefined;
   openedBy: TranscriptRow | undefined;
+  /** When the transcript's last row was written; absent when the read may predate the turn. */
+  lastRowAt?: string;
   unread?: NoticeWordsUnread;
 }
 
@@ -859,7 +862,6 @@ export const SILENT_AFTER_MS = 10 * 60_000;
  */
 export const TARGET_SIGNS = [
   'the ask reached its session',
-  'it has an earlier ask of the same asker',
   'its host says it is at work',
   'a turn running now',
   'work of it running after its turn',
@@ -908,23 +910,6 @@ export interface TargetFacts {
   takenBack?: ReadonlySet<string>;
 }
 
-/** Below this many characters a contained preview proves nothing ("ok", "status?"). */
-const RESEND_MIN_CHARS = 24;
-
-/**
- * The ask is a resend of the earlier one: the same words (their previews, clipped at 160), or one
- * holding the other whole ("Resending: <the first ask>").
- */
-export function isResendOf(preview: string | undefined, earlier: string | undefined): boolean {
-  const norm = (t: string | undefined) => (t ?? '').replace(/\u2026$/, '').replace(/\s+/g, ' ').trim().toLowerCase();
-  const a = norm(preview);
-  const b = norm(earlier);
-  if (!a || !b) return false;
-  if (a === b) return true;
-  const [short, long] = a.length <= b.length ? [a, b] : [b, a];
-  return short.length >= RESEND_MIN_CHARS && long.includes(short);
-}
-
 /** The first sign that the target took up the work since the ask (TARGET_SIGNS), or null. */
 export function targetSignSince(f: TargetFacts): TargetSign | null {
   const after = (iso: string | undefined): boolean => { const t = Date.parse(iso ?? ''); return Number.isFinite(t) && t >= f.since; };
@@ -932,14 +917,6 @@ export function targetSignSince(f: TargetFacts): TargetSign | null {
   // Durable facts first: a restarted server's runner and a session record a dropped daemon link
   // rewrote can both be wrong (2026-11-08, the two notices about a task mid-turn on the ask).
   if (self && stillReached(self, f.takenBack)) return 'the ask reached its session';
-  // A resend of an ask its target already has: the earlier one's own edges speak for both
-  // (2026-11-08: the resend was told "not taken" while the target was answering the first).
-  // Only a real resend (the same words): an independent new ask of the same asker still gets its
-  // own check of the host.
-  if (self && f.rows.some((x) => x.id !== self.id && x.fromSessionId === self.fromSessionId && stillReached(x, f.takenBack)
-    && x.status === 'pending' && Date.parse(x.createdAt) <= Date.parse(self.createdAt)
-    && ((!!f.taskId && x.toTaskId === f.taskId) || (!!x.toSessionId && x.toSessionId === self.toSessionId))
-    && isResendOf(self.preview, x.preview))) return 'it has an earlier ask of the same asker';
   if (f.host?.working) return 'its host says it is at work';
   if (f.processStatus === 'running' && f.inTurn !== false) return 'a turn running now';
   if ((f.outliving ?? []).some((s) => s !== 'loop')) return 'work of it running after its turn';

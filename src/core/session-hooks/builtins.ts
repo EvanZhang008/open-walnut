@@ -2834,6 +2834,7 @@ export const sessionRequestWatchHook: SessionHookDefinition = {
       kind: subtask.kind,
       lastWords: edgeWords,
       wordsUnread,
+      ...(lastTurn?.lastRowAt && !undelivered ? { lastRowAt: lastTurn.lastRowAt } : {}),
       startedBy: undelivered ? undefined : notify.turnStarterOf(lastTurn?.openedBy, parentTaskId),
       error: subtask.kind === 'error' ? errorText : undefined,
       blockedOn: subtask.kind === 'blocked' ? record?.pendingPermission?.toolName : undefined,

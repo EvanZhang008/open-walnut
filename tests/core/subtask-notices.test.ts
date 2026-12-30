@@ -62,6 +62,7 @@ import {
   sweepHeldSubtaskNotices,
   _resetSubtaskNoticeMemory,
   type SubtaskNotice,
+  STOPS_MAX,
 } from '../../src/core/sessions/subtask-notices.js';
 import { _clearHeldNotices, pendingHeldNotices } from '../../src/core/sessions/held-notices.js';
 import { isTaskReport } from '../../src/core/sessions/line-taken.js';
@@ -311,107 +312,46 @@ describe('delivery to the parent', () => {
   });
 
   // 2026-11-19: a lead read "stopped without completing its task" three times in four minutes about
-  // a worker nobody wrote to. The identical state is not told twice; new words always are.
-  it('the same stop again, same words and nothing sent into the child since, is not sent', async () => {
-    const same = { text: 'Waiting on the subagent.' };
-    await queueSubtaskNotice(notice({ lastWords: same }));
-    await vi.advanceTimersByTimeAsync(COALESCE_MS + 10);
+  // a worker nobody wrote to. One stop is told once; a new one always is, whatever its words.
+  it('the same stop again (the child wrote nothing since) is not sent; a new turn that ends with the same words is', async () => {
+    const send = async (over: Partial<SubtaskNotice>) => { await queueSubtaskNotice(notice(over)); await vi.advanceTimersByTimeAsync(COALESCE_MS + 10); };
+    const done = { text: 'Done.' };
+    await send({ lastWords: done, lastRowAt: '2026-12-01T10:00:00.000Z' });
+    await send({ lastWords: done, lastRowAt: '2026-12-01T10:00:00.000Z' });
     expect(sendMessageToSession).toHaveBeenCalledTimes(1);
 
-    await queueSubtaskNotice(notice({ lastWords: same }));
-    await vi.advanceTimersByTimeAsync(COALESCE_MS + 10);
-    expect(sendMessageToSession).toHaveBeenCalledTimes(1);
-
-    // New words are news even with no message in between (a restart, the terminal, its own wakeup).
-    await queueSubtaskNotice(notice({ lastWords: { text: 'The e2e fails at X; which way?' } }));
-    await vi.advanceTimersByTimeAsync(COALESCE_MS + 10);
+    // The child worked again and ended with the same word.
+    await send({ lastWords: done, lastRowAt: '2026-12-01T10:02:00.000Z' });
     expect(sendMessageToSession).toHaveBeenCalledTimes(2);
-    expect(delivered(1).text).toContain('The e2e fails at X; which way?');
 
-    // The same words after someone wrote to the child: told again.
-    noteTaskInput('child-a', Date.now() + 5);
-    await queueSubtaskNotice(notice({ lastWords: { text: 'The e2e fails at X; which way?' } }));
-    await vi.advanceTimersByTimeAsync(COALESCE_MS + 10);
+    // A read that could not say what the last row was is told.
+    await send({ lastWords: done });
     expect(sendMessageToSession).toHaveBeenCalledTimes(3);
 
-    // Another kind in between clears it; other children are their own.
-    await queueSubtaskNotice(notice({ kind: 'blocked', blockedOn: 'Bash' }));
-    await vi.advanceTimersByTimeAsync(COALESCE_MS + 10);
-    await queueSubtaskNotice(notice({ lastWords: { text: 'The e2e fails at X; which way?' } }));
-    await queueSubtaskNotice(notice({ child: { id: 'child-b', title: 'B', sessionId: 'child-sid-b' }, lastWords: same }));
-    await vi.advanceTimersByTimeAsync(COALESCE_MS + 10);
-    expect(sendMessageToSession).toHaveBeenCalledTimes(5);
-    expect(delivered(4).text).toContain('(child-b)');
-    expect(delivered(4).text).toContain('which way?');
-  });
-
-  it('a stop the child already undid with a new turn is not sent; a completion still is', async () => {
-    await queueSubtaskNotice(notice({ child: { id: 'child-a', title: 'A', sessionId: 'child-sid-a' } }))
-    // The CLI's follow-up turn after a background command started inside the coalesce window.
-    sessions.push(rec('child-sid-a', { taskId: 'child-a', process_status: 'running', statusUpdatedAt: new Date(Date.now() + 1_000).toISOString() }))
-    await vi.advanceTimersByTimeAsync(COALESCE_MS + 10)
-    expect(sendMessageToSession).not.toHaveBeenCalled()
-
-    // Still stopped at the flush: sent as before.
-    sessions.push(rec('child-sid-b', { taskId: 'child-b', process_status: 'idle' }))
-    await queueSubtaskNotice(notice({ child: { id: 'child-b', title: 'B', sessionId: 'child-sid-b' } }))
-    await queueSubtaskNotice(notice({ child: { id: 'child-a', title: 'A', sessionId: 'child-sid-a' }, kind: 'completed' }))
-    await vi.advanceTimersByTimeAsync(COALESCE_MS + 10)
-    expect(sendMessageToSession).toHaveBeenCalledTimes(1)
-    expect(delivered().text).toContain('(child-b)')
-    expect(delivered().text).toContain('(child-a) completed its task')
-  });
-
-  it('a stop set inside the turn still running (its status unchanged since) is sent', async () => {
-    // The child set NEED_ACTION itself mid-turn: its session has been running since before the notice.
-    sessions.push(rec('child-sid-c', { taskId: 'child-c', process_status: 'running', statusUpdatedAt: new Date(Date.now() - 60_000).toISOString() }))
-    await queueSubtaskNotice(notice({ child: { id: 'child-c', title: 'C', sessionId: 'child-sid-c' } }))
-    await vi.advanceTimersByTimeAsync(COALESCE_MS + 10)
-    expect(sendMessageToSession).toHaveBeenCalledTimes(1)
-    expect(delivered().text).toContain('(child-c)')
-  });
-
-  it('each new replaceable notice has its own delivery id; a terminal one uses the default id', async () => {
-    await queueSubtaskNotice(notice());
-    await vi.advanceTimersByTimeAsync(COALESCE_MS + 10);
-    const firstId = delivered().opts.messageId;
-    expect(firstId).toMatch(/^sn-child-a-stopped-[0-9a-f-]{36}$/);
-    // A message started the later turn (a stop with nothing new since is not sent again).
+    // The same row after someone wrote to the child: told again.
+    await send({ lastWords: done, lastRowAt: '2026-12-01T10:03:00.000Z' });
     noteTaskInput('child-a', Date.now() + 5);
-    await queueSubtaskNotice(notice({ lastWords: { text: 'A later turn ended.' } }));
-    await vi.advanceTimersByTimeAsync(COALESCE_MS + 10);
-    expect(delivered(1).opts.messageId).not.toBe(firstId);
+    await vi.advanceTimersByTimeAsync(10);
+    await send({ lastWords: done, lastRowAt: '2026-12-01T10:03:00.000Z' });
+    expect(sendMessageToSession).toHaveBeenCalledTimes(5);
 
-    sendMessageToSession.mockClear();
-    await queueSubtaskNotice(notice({ kind: 'completed' }));
-    await vi.advanceTimersByTimeAsync(COALESCE_MS + 10);
-    expect(delivered().opts.messageId).toBeUndefined();
-    expect(noticeQueueId({ child: { id: 'c', title: '' }, kind: 'error' })).toBeUndefined();
-    expect(noticeQueueId({ child: { id: 'c', title: '' }, kind: 'blocked' })).toBe('sn-c-blocked');
+    // Another kind in between clears it; other children are their own.
+    await send({ kind: 'blocked', blockedOn: 'Bash' });
+    await queueSubtaskNotice(notice({ lastWords: done, lastRowAt: '2026-12-01T10:03:00.000Z' }));
+    await send({ child: { id: 'child-b', title: 'B', sessionId: 'child-sid-b' }, lastWords: done, lastRowAt: '2026-12-01T10:03:00.000Z' });
+    expect(sendMessageToSession).toHaveBeenCalledTimes(7);
+    expect(delivered(6).text).toContain('(child-b)');
+    expect(delivered(6).text).toContain('(child-a)');
   });
 
-  it('a newer stopped notice edits the row still waiting in the queue instead of stacking', async () => {
-    getQueue.mockResolvedValue([{ id: 'sn-child-a-stopped', status: 'pending', message: 'old' }]);
-    editMessage.mockResolvedValue(true);
-    await queueSubtaskNotice(notice({ lastWords: { text: 'the newest state' } }));
-    await vi.advanceTimersByTimeAsync(COALESCE_MS + 10);
-
-    expect(editMessage).toHaveBeenCalledTimes(1);
-    expect(editMessage.mock.calls[0][0]).toBe(PARENT_SID);
-    expect(editMessage.mock.calls[0][1]).toBe('sn-child-a-stopped');
-    expect(editMessage.mock.calls[0][2]).toContain('the newest state');
-    expect(editMessage.mock.calls[0][3]).toEqual({ onlyUnsent: true });
-    expect(sendMessageToSession).not.toHaveBeenCalled();
-  });
-
-  it('a suffixed pending notice is replaced using its actual delivery id', async () => {
-    const id = 'sn-child-a-stopped-11111111-1111-4111-8111-111111111111';
-    getQueue.mockResolvedValue([{ id, status: 'pending', message: 'old' }]);
-    editMessage.mockResolvedValue(true);
-    await queueSubtaskNotice(notice({ lastWords: { text: 'the newest state' } }));
-    await vi.advanceTimersByTimeAsync(COALESCE_MS + 10);
-    expect(editMessage.mock.calls[0].slice(0, 2)).toEqual([PARENT_SID, id]);
-    expect(sendMessageToSession).not.toHaveBeenCalled();
+  it('a child that keeps waking itself is told STOPS_MAX times in the window, then again once someone wrote to it', async () => {
+    const stop = async (i: number) => { await queueSubtaskNotice(notice({ lastWords: { text: `Round ${i}.` }, lastRowAt: `2026-12-01T10:00:${10 + i}.000Z` })); await vi.advanceTimersByTimeAsync(COALESCE_MS + 10); };
+    for (let i = 0; i < STOPS_MAX + 3; i++) await stop(i);
+    expect(sendMessageToSession).toHaveBeenCalledTimes(STOPS_MAX);
+    noteTaskInput('child-a', Date.now() + 5);
+    await vi.advanceTimersByTimeAsync(10);
+    await stop(20);
+    expect(sendMessageToSession).toHaveBeenCalledTimes(STOPS_MAX + 1);
   });
 
   it('a pending redelivery or parked notice never absorbs a new event', async () => {

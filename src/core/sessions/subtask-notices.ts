@@ -102,6 +102,8 @@ export interface SubtaskNotice {
   completedAt?: string;
   /** No lastWords because the transcript read timed out or failed (readLastTurn's `unread`). */
   wordsUnread?: EnvelopeWordsUnread;
+  /** When the child's last transcript row was written, as this edge read it: what tells one stop from the next. */
+  lastRowAt?: string;
   /** G19: where the child's card sits on its parent's Board (stopped / completed, only when the parent has one). */
   cardLine?: string;
   /** A completion: how many of the parent's subtasks are still open, and which (subtask-batch.ts). */
@@ -172,24 +174,24 @@ function completionTold(n: SubtaskNotice, now: number): boolean {
 }
 
 /**
- * Parent/child → the last `stopped` about that child that reached the parent: when it was queued and
- * the child's words in it. A second `stopped` with the SAME words and nothing sent into the child
- * since it (sessions/task-input-clock.ts) is the same state told again (2026-11-19: a lead read
- * "stopped without completing its task" three times in four minutes about a worker nobody wrote
- * to). New words are news whoever started the turn (a restart, the terminal, its own wakeup), so
- * only the identical state is held back. Any other notice about the child clears it.
+ * Parent/child → the stops of that child its parent was told: when each was queued, and the last row the
+ * child had written then. A second `stopped` with nothing written since is the same stop told again
+ * (2026-11-19: a lead read "stopped without completing its task" three times in four minutes about a
+ * worker nobody wrote to); a new row is a new stop, whatever its words ("Done" twice is two results).
+ * A child that keeps waking itself is held by the count: STOPS_MAX in STOPS_WINDOW_MS with nothing
+ * sent into it since (sessions/task-input-clock.ts). Any other notice about the child clears it.
  */
-const stopsTold = new Map<string, { at: number; words: string }>();
-
-const stopWords = (n: SubtaskNotice): string =>
-  JSON.stringify([n.lastWords?.text ?? '', n.lastWords?.actions ?? [], n.wordsUnread ?? ''])
+const stopsTold = new Map<string, { at: number[]; lastRowAt?: string }>();
+export const STOPS_MAX = 5;
+export const STOPS_WINDOW_MS = 10 * 60_000;
 
 function repeatedStop(n: SubtaskNotice): boolean {
   if (n.kind !== 'stopped') return false;
   const told = stopsTold.get(`${n.parentTaskId}/${n.child.id}`);
-  if (!told || told.words !== stopWords(n)) return false;
-  const input = lastTaskInputAt(n.child.id);
-  return input === undefined || input < told.at;
+  if (!told) return false;
+  const since = Math.max(lastTaskInputAt(n.child.id) ?? 0, Date.now() - STOPS_WINDOW_MS);
+  const lately = told.at.filter((at) => at > since);
+  return lately.length >= STOPS_MAX || (!!n.lastRowAt && n.lastRowAt === told.lastRowAt && (lastTaskInputAt(n.child.id) ?? 0) < told.at.at(-1)!);
 }
 
 function noteStopsTold(notices: readonly SubtaskNotice[]): void {
@@ -197,7 +199,7 @@ function noteStopsTold(notices: readonly SubtaskNotice[]): void {
   for (const n of notices) {
     const key = `${n.parentTaskId}/${n.child.id}`;
     // Queued, not delivered: a message into the child between the two is what made the next stop news.
-    if (n.kind === 'stopped') stopsTold.set(key, { at: n.queuedAt ?? Date.now(), words: stopWords(n) });
+    if (n.kind === 'stopped') stopsTold.set(key, { at: [...(stopsTold.get(key)?.at ?? []), n.queuedAt ?? Date.now()].slice(-STOPS_MAX), ...(n.lastRowAt ? { lastRowAt: n.lastRowAt } : {}) });
     else stopsTold.delete(key);
   }
 }
@@ -480,7 +482,7 @@ export async function queueSubtaskNotice(n: SubtaskNotice): Promise<void> {
       return;
     }
     if (repeatedStop(n)) {
-      log.session.info('subtask notice skipped: the same stop was told and nothing went into the child since', {
+      log.session.info('subtask notice skipped: this stop was told, or too many were with nothing sent into the child', {
         parentTaskId: n.parentTaskId, childTaskId: n.child.id,
       });
       return;
