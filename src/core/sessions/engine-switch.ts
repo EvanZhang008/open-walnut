@@ -1479,7 +1479,7 @@ async function prepare(task: Task, old: SessionRecord, rows: SessionRecord[], st
   const waiting = (await tracker.getSessionByClaudeId(old.claudeSessionId).catch(() => undefined))?.switchContext?.text;
   const unread = summary ? undefined : waiting;
   const brief = summary ? { ...summary, asked: !!state.brief }
-    : state.brief ? { ...await briefOf(task, old, ctx.messages, oldHost), by: 'walnut' as const, asked: true } : undefined;
+    : state.brief && ctx.messages.length ? { ...await briefOf(task, old, ctx.messages, oldHost), by: 'walnut' as const, asked: true } : undefined;
   const carried = fork && moveMeta ? renderResumedMoveContext(ctx.messages, moveMeta, { ...(transcriptPath ? { transcriptPath } : {}), ...transcriptGaps, ...(records?.resumed?.asOf ? { copyAsOf: records.resumed.asOf } : {}) }) : await renderCarriedContext(ctx.messages, {
     fromEngine: resolveEngine(old.engine), fromModel: old.cliModel || old.model || old.acpModel || undefined,
     toEngine: engine, ...(transcriptPath ? { transcriptPath } : {}), ...transcriptGaps, ...(ctx.missing ? { missing: ctx.missing } : {}),

@@ -16,13 +16,16 @@ vi.mock('../../../src/providers/claude-code-session.js', () => ({
   },
 }));
 
+const H = vi.hoisted(() => ({ view: null as unknown }));
+vi.mock('../../../src/providers/host-judged-view.js', () => ({ hostJudgedView: async () => H.view }));
+
 import { __setOwnerViewForTesting } from '../../../src/core/sessions/replaced-session.js';
 import { askOld, draftQuestion, writeHandoffSummary, __setSummaryDepsForTesting } from '../../../src/core/sessions/handoff-summary.js';
 
 const old = { claudeSessionId: 'sid-parser', engine: 'claude' } as never;
 
 describe('asking a session for its handoff summary', () => {
-  beforeEach(() => { R.calls = []; R.asked = []; R.cancelled = []; R.answer = Promise.resolve('the summary'); });
+  beforeEach(() => { R.calls = []; R.asked = []; R.cancelled = []; R.answer = Promise.resolve('the summary'); H.view = null; });
   afterEach(() => { __setOwnerViewForTesting(null); __setSummaryDepsForTesting(null); });
 
   it('starts one whose CLI exited, though the runner still holds an object of it', async () => {
@@ -35,6 +38,32 @@ describe('asking a session for its handoff summary', () => {
     __setOwnerViewForTesting(async () => view as never);
     expect(await askOld(old, 'Write it.', 5_000)).toBe('the summary');
     expect(R.calls).toEqual(['attach']);
+  });
+
+  it.each([
+    ['ended by its own row', { alive: false, live: false }, ['attach', 'resume', 'attach']],
+    ['still running by its own row', { alive: true, live: false }, ['attach']],
+    ['not known here', null, ['attach']],
+  ])('a host that holds no live session of one %s', async (_name, view, calls) => {
+    __setOwnerViewForTesting(async () => null);
+    H.view = view;
+    let refused = 0;
+    Object.defineProperty(R, 'answer', { configurable: true, get: () => (refused++ ? Promise.resolve('the summary') : Promise.reject(new Error('askSideQuestion on cloud: no_live_session'))), set: () => {} });
+    try {
+      const said = await askOld(old, 'Write it.', 5_000).catch((err: Error) => err.message);
+      expect(said).toBe(calls.length > 1 ? 'the summary' : 'askSideQuestion on cloud: no_live_session');
+      expect(R.calls).toEqual(calls);
+    } finally {
+      Object.defineProperty(R, 'answer', { configurable: true, writable: true, value: Promise.resolve('the summary') });
+    }
+  });
+
+  it('writes no summary of a conversation there is no copy of', async () => {
+    const own = vi.fn(async () => 'a summary of nothing');
+    __setSummaryDepsForTesting({ own });
+    expect(await writeHandoffSummary({ task: { id: 't', title: 'T' }, old, messages: async () => [], where: 'to cloud', away: true })).toBeNull();
+    expect(own).not.toHaveBeenCalled();
+    expect(await writeHandoffSummary({ task: { id: 't', title: 'T' }, old, messages: async () => [], unread: 'what an earlier move carried', where: 'to cloud', away: true })).toMatchObject({ by: 'walnut' });
   });
 
   it('takes the question back when nobody waits for it any more', async () => {

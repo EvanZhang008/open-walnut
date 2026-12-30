@@ -57,6 +57,9 @@ export interface SummaryDeps {
   own: (conversation: string, task: Pick<Task, 'id' | 'title'>, old: SessionRecord) => Promise<string | null>;
 }
 
+/** A host's answer to a call for a session it holds no live object of (session-channel/host-routes.ts). */
+const HOLDS_NO_LIVE_SESSION = /\bno_live_session\b/;
+
 export async function askOld(old: SessionRecord, question: string, timeoutMs: number, signal?: AbortSignal): Promise<string> {
   const { sessionRunner } = await import('../../providers/claude-code-session.js');
   const sid = old.claudeSessionId;
@@ -69,13 +72,26 @@ export async function askOld(old: SessionRecord, question: string, timeoutMs: nu
     log.session.info('handoff summary: the session\'s CLI has exited; resumed without a message to write it', { sessionId: sid });
     await sessionRunner.reinitialize(sid);
   }
-  const live = await sessionRunner.getOrAttachLiveSession(sid);
-  if (!live) throw new Error('the session could not be reached to be asked');
-  if (signal?.aborted) throw new Error('nobody waits for this answer');
-  const id = `handoff-${randomUUID()}`;
-  signal?.addEventListener('abort', () => live.cancelSideQuestion(id), { once: true });
-  // Its own words only, and the conversation as it is: never a copy compacted first.
-  return live.askSideQuestion(question, Math.max(1_000, until - Date.now()), true, id);
+  const ask = async (): Promise<string> => {
+    const live = await sessionRunner.getOrAttachLiveSession(sid);
+    if (!live) throw new Error('the session could not be reached to be asked');
+    if (signal?.aborted) throw new Error('nobody waits for this answer');
+    const id = `handoff-${randomUUID()}`;
+    signal?.addEventListener('abort', () => live.cancelSideQuestion(id), { once: true });
+    // Its own words only, and the conversation as it is: never a copy compacted first.
+    return live.askSideQuestion(question, Math.max(1_000, until - Date.now()), true, id);
+  };
+  try {
+    return await ask();
+  } catch (err) {
+    // A host whose Walnut server restarted after the CLI exited sends no live state of it, so its owner had no answer above:
+    // that it holds no live session, and its own row saying the CLI ended, together say the CLI is gone.
+    const { hostJudgedView } = await import('../../providers/host-judged-view.js');
+    if (signal?.aborted || !HOLDS_NO_LIVE_SESSION.test(err instanceof Error ? err.message : String(err)) || (await hostJudgedView(sid))?.alive !== false) throw err;
+    log.session.info('handoff summary: the session\'s host runs no CLI of it; resumed without a message to write it', { sessionId: sid });
+    await sessionRunner.reinitialize(sid);
+    return ask();
+  }
 }
 
 const defaults: SummaryDeps = {
@@ -137,9 +153,12 @@ export async function writeHandoffSummary(o: SummaryAsk): Promise<HandoffSummary
   // Everything the session holds, what an earlier move carried in included.
   const { renderCarriedContext } = await import('./engine-switch-context.js');
   const engine = resolveEngine(o.old.engine);
-  const own = o.messages()
-    .then((messages) => renderCarriedContext(messages, { fromEngine: engine, toEngine: engine, compacted: false, ...(o.unread ? { unread: o.unread } : {}) }, Infinity))
-    .then((whole) => deps.own(whole.text, o.task, o.old));
+  const own = o.messages().then(async (messages) => {
+    // Nothing to sum up (a lost host Walnut holds no copy from): a model asked anyway writes a summary of nothing.
+    if (!messages.length && !o.unread) return null;
+    const whole = await renderCarriedContext(messages, { fromEngine: engine, toEngine: engine, compacted: false, ...(o.unread ? { unread: o.unread } : {}) }, Infinity);
+    return deps.own(whole.text, o.task, o.old);
+  });
   const text = await within(own, left(), o.signal).then((s) => s?.trim(), () => undefined);
   log.session.info('handoff summary: by Walnut', { sessionId, written: !!text, chars: text?.length ?? 0, ms: Date.now() - t0 });
   return text ? { text, by: 'walnut' } : null;
