@@ -111,7 +111,7 @@ _wd_usable() {
   _wd_at=$1
   while [ ! -e "$_wd_at" ] && [ "$_wd_at" != / ] && [ -n "$_wd_at" ]; do _wd_at=$(dirname "$_wd_at"); done
   [ -d "$_wd_at" ] && [ -w "$_wd_at" ] && [ -x "$_wd_at" ] || return 1
-  _wd_kb=$(df -Pk "$_wd_at" 2>/dev/null | awk -v uid="$(id -u 2>/dev/null)" 'NR == 2 { print uid == "0" ? $2 - $3 : $4 }')
+  _wd_kb=$(df -Pk "$_wd_at" 2>/dev/null | awk -v uid="$(id -u 2>/dev/null)" 'NR == 2 && $2 > 0 { print uid == "0" ? $2 - $3 : $4 }') # no size at all (a tmpfs without a limit): not full
   case "$_wd_kb" in ''|*[!0-9]*) return 0 ;; esac
   [ "$_wd_kb" -ge "${2:-1024}" ]
 }

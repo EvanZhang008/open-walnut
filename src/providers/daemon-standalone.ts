@@ -6503,9 +6503,15 @@ function copyShimCoreInBackground(src: string, dst: string, stampPath: string, t
   shimCoreCopying = true
   const startedAt = Date.now()
   void (async () => {
+    // A copy that lands while this daemon stops would put its program over a successor's.
+    const stillOurs = () => { if (daemonStopping || !ownsDaemonDir()) throw new Error('the dir is not this daemon\'s any more') }
     try {
+      // Asked first: a copy that cannot fit would fill the disk for everyone, then fail. macOS clones it, for no space.
+      const disk = await fs.promises.statfs(path.dirname(dst))
+      if (process.platform !== 'darwin' && disk.blocks > 0 && disk.bavail * disk.bsize < (await fs.promises.stat(src)).size) throw new Error('not enough free disk for it')
       await fs.promises.copyFile(src, tmp, fs.constants.COPYFILE_FICLONE)
       await fs.promises.chmod(tmp, 0o700)
+      stillOurs()
       await fs.promises.rename(tmp, dst)
       await fs.promises.writeFile(stampPath, DAEMON_VERSION)
       logMsg('info', 'walnut shim core copied', { path: dst, version: DAEMON_VERSION, ms: Date.now() - startedAt, background: true })
@@ -8454,6 +8460,9 @@ async function startDaemon(): Promise<{ kind: 'started'; port: number } | { kind
   runtimeKeepTimer.unref?.()
   // The whole dir emptied under it: what its sessions reach it through is made again (daemon-door-keeper.ts).
   copyCoreAside = true
+  // Whose the dir is, links not followed. It need not be this account's: a container's mounted home.
+  const dirOwner = (dir: string): number | null => { try { return fs.lstatSync(dir).uid } catch { return null } }
+  const ownerAtStart = dirOwner(path.dirname(GATEWAY_SOCK_PATH))
   const lookAtDoor = createDoorKeeper({
     door: () => [GATEWAY_SOCK_PATH, GATEWAY_SHIM_PATH, walnutCliArgv[0]], access: (p) => fs.promises.access(p),
     ours: () => !daemonStopping && ownsDaemonDir(),
@@ -8463,8 +8472,8 @@ async function startDaemon(): Promise<{ kind: 'started'; port: number } | { kind
       try {
         fs.mkdirSync(dir, { recursive: true, mode: 0o700 })
         // Under /tmp another account may have made it first: nothing of ours goes in there.
-        const st = fs.lstatSync(dir)
-        if (!st.isDirectory() || (process.getuid && st.uid !== process.getuid())) throw new Error(`${dir} belongs to another user`)
+        const owner = dirOwner(dir)
+        if (owner !== ownerAtStart && owner !== (process.getuid?.() ?? owner)) throw new Error(`${dir} belongs to another user`)
       } catch (err) {
         if (first) logMsg('warn', 'the dir could not be made again', { error: (err as Error).message })
         return
