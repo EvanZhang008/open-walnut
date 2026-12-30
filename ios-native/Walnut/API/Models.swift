@@ -1460,7 +1460,7 @@ struct SessionTranscript: Codable {
              about: [String]? = nil, aboutTagged: Bool? = nil, cliError: Bool? = nil,
              walnutMessageId: String? = nil, saidFor: String? = nil, saidInstead: [String]? = nil,
              saidParts: [SaidPart]? = nil,
-             opensTurn: Bool? = nil, thread: ReplyThread? = nil,
+             opensTurn: Bool? = nil, taskReport: Bool? = nil, thread: ReplyThread? = nil,
              hidden: String? = nil, cards: [ReplyCardPlace]? = nil) {
             self.role = role
             self.text = text
@@ -1487,6 +1487,7 @@ struct SessionTranscript: Codable {
             self.saidInstead = saidInstead
             self.saidParts = saidParts
             self.opensTurn = opensTurn
+            self.taskReport = taskReport
             self.thread = thread
             self.hidden = hidden
             self.cards = cards

@@ -648,6 +648,7 @@ extension ChatMessage {
         copy.about = about
         copy.aboutTagged = aboutTagged
         copy.opensTurn = opensTurn
+        copy.taskReport = taskReport
         copy.walnutAddedToggle = walnutAddedToggle
         copy.thread = thread
         copy.hidden = hidden
