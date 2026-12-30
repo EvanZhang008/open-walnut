@@ -71,6 +71,9 @@ describe('what is held against the land', () => {
     const base = { red: [], passed: [r('a.test.ts', 'one')] }
     expect(landsOwn([r('a.test.ts', 'new'), r('new.test.ts', 'one')], base, ['new.test.ts'])).toHaveLength(2)
   })
+  it('is nothing that ran out of time', () => {
+    expect(landsOwn([{ ...r('a.test.ts', 'one'), error: 'Hook timed out in 15000ms.\nIf this is a long-running hook' }], { red: [], passed: [r('a.test.ts', 'one')] })).toEqual([])
+  })
   it('is nothing the base could not answer for: a file that fails whole there, one with no result, a new name in a red file', () => {
     expect(landsOwn([r('a.test.ts', 'one'), r('b.test.ts', 'one'), r('c.test.ts', 'renamed')],
       { red: [r('a.test.ts', '<file failed outside its tests>'), r('c.test.ts', 'old name')], passed: [r('c.test.ts', 'other')] })).toEqual([])
