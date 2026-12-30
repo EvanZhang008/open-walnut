@@ -369,7 +369,7 @@ private struct OrgLightCardAck: View {
                 .orgDrawnHidden(ended != nil)
                 .accessibilityIdentifier("org.thread.ack")
                 .overlay(alignment: .trailing) {
-                    if let undo = ended?.undo { Button(OrgAckStay.undoWord) { onUndo(undo) }.buttonStyle(.orgLight(.tinted)).accessibilityIdentifier("org.thread.ackUndo") }
+                    if let undo = ended?.undo { OrgAckUndoPress { onUndo(undo) } key: { Button(OrgAckStay.undoWord, action: $0) }.buttonStyle(.orgLight(.tinted)).accessibilityIdentifier("org.thread.ackUndo") }
                 }
         }
         .padding(EdgeInsets(top: 7, leading: 11, bottom: 8, trailing: 11))

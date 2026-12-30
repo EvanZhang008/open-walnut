@@ -214,11 +214,11 @@ enum OrgCardStream {
 
     /// In the open box of his message they answer (one waiting, or holding words only), else a box
     /// of their own, holding that message only when no box on screen (`shown`) draws it, so it is
-    /// never drawn twice. Pure.
+    /// never drawn twice, and never his Acknowledge of a decision. Pure.
     static func liveSlot(open: [OrgThreadBoxes.Box], shown: [OrgThreadBoxes.Box], his: OrgThreadMessage?) -> Slot {
         if let box = liveBox(open: open, his: his) { return .box(box) }
         if let his, !shown.contains(where: { $0.messages.contains { $0.id == his.id } }) {
-            return .own(key: his.id, messages: [his])
+            return .own(key: his.id, messages: OrgDecisionAck.reads(his.text) ? [] : [his])
         }
         return .own(key: "live", messages: [])
     }

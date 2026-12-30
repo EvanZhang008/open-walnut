@@ -174,7 +174,7 @@ struct TimelineCardKey: View {
         case .openThread:
             key("Open thread", "chat.card.open") { act(.open(threadId: foot.threadId, title: foot.title)) }
         case .undo:
-            key(OrgAckStay.undoWord, "chat.card.undo") { act(.undo(foot)) }
+            OrgAckUndoPress { act(.undo(foot)) } key: { key(OrgAckStay.undoWord, "chat.card.undo", press: $0) }
         }
     }
 

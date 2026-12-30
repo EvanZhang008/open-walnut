@@ -97,8 +97,8 @@ enum OrgKeysBelow {
     /// The card's own status: the server's (`status5`), made to agree with its conversations: it asks
     /// him to read exactly when one of them does, or the card draws a key outside them
     /// (`cardKey`). `decided`: he answered its decision just now, and the row still says as before his
-    /// press. `followed`: he wrote on in the last conversation that asked, and the row is kept as it was. `whole`: the server judged each conversation too (`status5.boxes`), so its word stands where a key ends it. Nil: the server serves none, so the card keeps its old word (web cardHeadStatus). Pure.
-    static func headStatus(served: String?, boxes: OrgThreadBoxes.Boxes?, closed: Bool, snoozed: Bool, cardKey: Bool, decided: Bool = false, whole: Bool = false, followed: Bool = false) -> Status? {
+    /// press. `acked`: he acknowledged that decision, so it is over and no work of the agent's. `followed`: he wrote on in the last conversation that asked, and the row is kept as it was. `whole`: the server judged each conversation too (`status5.boxes`), so its word stands where a key ends it. Nil: the server serves none, so the card keeps its old word (web cardHeadStatus). Pure.
+    static func headStatus(served: String?, boxes: OrgThreadBoxes.Boxes?, closed: Bool, snoozed: Bool, cardKey: Bool, decided: Bool = false, acked: Bool = false, whole: Bool = false, followed: Bool = false) -> Status? {
         guard let said = served.flatMap(Status.init(rawValue:)) else { return nil }
         if followed, said == .read { return .wip }
         // Nothing on the card to press for it: the word would ask for nothing (`keyed`). `boxes` nil: it draws none, so `cardKey` alone tells.
@@ -106,7 +106,7 @@ enum OrgKeysBelow {
         if whole, !decided, !keyless { return said }
         if boxes?.decision != nil, !closed, !decided { return .decide }
         let asks = !closed && (boxes?.open.contains { $0.ack != nil } ?? false)
-        if decided, said == .decide { return asks ? .read : .wip }
+        if decided, said == .decide { return asks ? .read : acked ? .acknowledged : .wip }
         if asks { return said == .decide || (said == .wait && snoozed) ? said : .read }
         if said != .read || cardKey { return said }
         return closed ? .done : .wip
@@ -233,7 +233,7 @@ enum OrgKeysBelow {
         case .decision: return "Answers: \(firstWords(question))" + (options ? "\nAn option you press sends these words too" : "")
         case .card: return nil
         case .conversation(let b, _):
-            if b.key == lock, b.key != newest { return "Reply to: \(firstWords(b.messages.first?.text ?? b.text ?? ""))" }
+            if b.key == lock, b.key != newest { return "Reply to: \(firstWords(b.drawn.messages.first?.text ?? b.text ?? ""))" }
             return lock.hasPrefix(decisionLock(nil)) ? "That question is no longer open: this goes as a reply to the newest message" : "Reply to the newest message"
         }
     }
@@ -258,19 +258,19 @@ enum OrgKeysBelow {
         if let to = drawn.lastIndex(where: { answers(m, $0, in: t) }) {
             if to == own || (to == own - 1 && !folded.contains(drawn[to].key)) { return nil }
             if let id = m.replyTo?.id, let words = words(of: id, in: t) { return firstWords(words) }
-            return firstWords(drawn[to].messages.first.map { $0.text.isEmpty ? "A picture" : $0.text } ?? drawn[to].text ?? "")
+            return firstWords(drawn[to].drawn.messages.first.map { $0.text.isEmpty ? "A picture" : $0.text } ?? drawn[to].text ?? "")
         }
         // Not on the card as a conversation: the words themselves.
-        if let words = t.messages.first(where: { $0.id == m.re })?.text { return firstWords(words.isEmpty ? "A picture" : words) }
+        if let words = m.re.flatMap({ words(of: $0, in: t) }) { return firstWords(words) }
         if m.re == "opener" { return t.opener.map { firstWords($0.text) } }
         // The node's update, while it is still the one he replied to.
         guard m.re == "description", let words = t.reply, let at = t.replyAt, at <= m.at else { return nil }
         return firstWords(words)
     }
 
-    /// The words of the message `id`, his or the node's.
+    /// The words of the message `id`, his or the node's. His Acknowledge of a decision has none.
     private static func words(of id: String, in t: OrgThread) -> String? {
-        if let his = t.messages.first(where: { $0.id == id }) { return his.text.isEmpty ? "A picture" : his.text }
+        if let his = t.messages.first(where: { $0.id == id }) { return OrgDecisionAck.reads(his.text) ? nil : his.text.isEmpty ? "A picture" : his.text }
         if let post = t.opener, post.id == id { return post.text }
         return ([t.opener?.replies] + t.messages.map(\.replies)).lazy.flatMap { $0?.list ?? [] }.first { $0.id == id }?.text
     }

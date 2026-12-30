@@ -265,7 +265,8 @@ enum OrgThreadItems {
     /// His lines nothing came after, `his` and those on their way, one box for each question (`together`). Pure.
     static func waiting(_ his: [OrgThreadMessage], _ sending: [OrgThreadSent], on t: OrgThread) -> [OrgThreadBoxes.Box] {
         var runs: [[OrgThreadMessage]] = []
-        for m in his + sending.compactMap(\.message) {
+        // His Acknowledge of a decision asks nothing: no words of his wait there, and no work of the agent's.
+        for m in his + sending.compactMap(\.message) where !OrgDecisionAck.reads(m.text) {
             if let last = runs.last, together(last, m) { runs[runs.count - 1].append(m) } else { runs.append([m]) }
         }
         return runs.map { lines in
@@ -334,7 +335,7 @@ enum OrgThreadItems {
             while upTo < his.count, !asked(his[upTo]) { upTo += 1 }
             others = his.prefix(upTo).filter { asked($0) && !own($0) }
         }
-        let lines = his.prefix(upTo).filter { m in !others.contains { $0.id == m.id } }
+        let lines = his.prefix(upTo).filter { m in !others.contains { $0.id == m.id } && !OrgDecisionAck.reads(m.text) }
         his = others.filter { OrgThreadEntries.toldWaits(t, $0) } + his.dropFirst(upTo)
         return (lines, others.filter { !OrgThreadEntries.toldWaits(t, $0) })
     }
@@ -458,8 +459,10 @@ enum OrgThreadItems {
         if t.status5?.messages?[OrgAckStay.decisionBox] != nil { t.status5?.messages?[OrgAckStay.decisionBox] = "acknowledged" }
         let left = Self.left(t)
         guard left != "decide" else { return t }
-        t.state = "answered"
-        t.status5?.thread = left ?? "wait"
+        // Nothing is asked of the agent by it: its turn only where an older question of his has no answer yet.
+        let owes = OrgThreadBoxes.of(t, shared: [], decision: false, now: WalnutTask.parseISO(now) ?? Date(), byReply: true).open.contains(where: \.stillWaits)
+        t.state = owes ? "working" : "answered"
+        t.status5?.thread = left ?? (owes ? "wip" : "done")
         t.updatedAt = now
         t.shown = left == "read" ? nil : false
         t.counted = t.shown

@@ -227,13 +227,15 @@ final class OrgDecisionAckTests: XCTestCase {
     private func his(_ id: String, _ at: String, _ text: String, _ req: Int?, _ replies: String = "") -> String {
         #"{"id":"tm-\#(id)","at":"2026-12-23T\#(at):00.000Z","text":"\#(text)","via":"chat"\#(req.map { #","req":\#($0)"# } ?? ""),"replies":[\#(replies)]}"#
     }
-    /// Two questions wait: the card's own (Which posts?) and one before it.
-    private func questions(closed: Bool = false) throws -> OrgThread {
+    /// Two questions wait: the card's own (Which posts?) and one before it. `closed`: as the server has it once he acknowledged
+    /// that one; `again`: the agent asked it once more since, under his Acknowledge.
+    private func questions(closed: Bool = false, again: Bool = false) throws -> OrgThread {
+        let closed = closed || again
         let acted = closed ? #","acted":{"at":"2026-12-23T09:30:00.000Z","how":"close","ended":true}"# : ""
-        let json = #"{"id":"th-1","title":"The rose garden","state":"\#(closed ? "answered" : "needs")","one_card":true,"askId":"ask-2","ask":"Which posts?","createdAt":"2026-12-23T08:00:00.000Z","#
-            + #""updatedAt":"2026-12-23T09:50:00.000Z","options":[{"id":"o1","label":"Oak"},{"id":"o2","label":"Chestnut","recommended":true}],"status5":{"thread":"decide","messages":{"rp-1":"decide","rp-2":"\#(closed ? "acknowledged" : "decide")"}},"#
+        let json = #"{"id":"th-1","title":"The rose garden","state":"\#(closed && !again ? "answered" : "needs")","one_card":true,"askId":"ask-\#(again ? 4 : 2)","ask":"\#(again ? "Which posts, now that it rained?" : "Which posts?")","createdAt":"2026-12-23T08:00:00.000Z","#
+            + #""updatedAt":"2026-12-23T09:50:00.000Z","options":[{"id":"o1","label":"Oak"},{"id":"o2","label":"Chestnut","recommended":true}],"status5":{"thread":"decide","messages":{"rp-1":"decide","rp-2":"\#(closed ? "acknowledged" : "decide")"\#(again ? #","rp-4":"decide""# : "")}},"#
             + #""messages":[\#(his("1", "09:00", "How often?", 1, reply("1", "09:05", "Morning or evening?", #""Morning","Evening""#))),"#
-            + #"\#(his("2", "09:10", "And the posts?", 2, reply("2", "09:15", "Which posts?", #""Oak","Chestnut""#, more: acted)))\#(closed ? "," + his("3", "09:30", OrgDecisionAck.text, nil) : "")]}"#
+            + #"\#(his("2", "09:10", "And the posts?", 2, reply("2", "09:15", "Which posts?", #""Oak","Chestnut""#, more: acted)))\#(closed ? "," + his("3", "09:30", OrgDecisionAck.text, again ? 3 : nil, again ? reply("4", "09:40", "Which posts, now that it rained?", #""Oak","Chestnut""#) : "") : "")]}"#
         return try JSONDecoder().decode(OrgThread.self, from: Data(json.utf8))
     }
     private func light(_ t: OrgThread, sent: [OrgThreadSent] = [], look: OrgLightCard.Visit = .init(), _ stay: OrgLightCard.Stay = .init()) -> OrgLightCard {
@@ -277,6 +279,60 @@ final class OrgDecisionAckTests: XCTestCase {
         let all = after.rows + after.past.flatMap(\.rows)
         XCTAssertFalse(all.flatMap(\.box.messages).contains { OrgDecisionAck.reads($0.text) })
         XCTAssertEqual(all.first { $0.box.text == "Which posts?" }?.state.ended?.word, "Acknowledged")
+    }
+
+    func testDrawnAgainItIsNoMessageOfHisOnAnyCard() throws {
+        for t in [try questions(closed: true), try questions(again: true)] {
+            for byReply in [true, false] {
+                let b = OrgThreadBoxes.of(t, shared: [], decision: t.state == "needs", now: Date(), byReply: byReply, aside: true)
+                let all = b.open + b.earlier + [b.decision].compactMap { $0 }
+                XCTAssertFalse(all.flatMap(\.drawn.messages).contains { OrgDecisionAck.reads($0.text) })
+                for name in all.map(OrgThreadBoxes.questionName) { XCTAssertFalse(name.hasPrefix("I acknowledged"), name) }
+                XCTAssertFalse(b.open.contains { $0.kind == .waiting && $0.waits && !$0.messages.contains { !OrgDecisionAck.reads($0.text) } }, "nothing waits for an answer to it")
+            }
+            let card = light(t)
+            for r in card.rows + card.past.flatMap(\.rows) {
+                XCTAssertFalse(r.name.hasPrefix("I acknowledged"), r.name)
+                XCTAssertFalse(r.box.messages.contains { OrgDecisionAck.reads($0.text) })
+            }
+            XCTAssertEqual(OrgThreadModel.numbers(t), ["tm-1": 1, "tm-2": 2], "it is counted as no message of his")
+            let his = try XCTUnwrap(t.messages.last)
+            XCTAssertEqual(OrgCardStream.liveSlot(open: [], shown: [], his: his), .own(key: his.id, messages: []), "nor drawn over the answer being written")
+            // What he writes later under it names no words of his.
+            var later = t
+            later.messages.append(OrgThreadMessage(id: "tm-9", at: "2026-12-23T10:00:00.000Z", text: "Oak after all.", via: "follow-up", re: his.id))
+            let own = OrgThreadBoxes.Box(key: "tm-9", kind: .waiting, messages: [later.messages.last!], text: nil, at: "2026-12-23T10:00:00.000Z")
+            XCTAssertNil(OrgKeysBelow.repliesTo(later.messages.last!, in: later, drawn: [own]))
+        }
+        let again = light(try questions(again: true)).rows.first { $0.state == .decides && $0.decision?.asked.id == "ask-4" }
+        XCTAssertEqual(again?.box.messages, [], "the question asked again stands alone")
+    }
+
+    func testAnAcknowledgedQuestionSaysSoAndIsNoWorkOfTheAgents() throws {
+        for t in [try questions(closed: true), try questions(again: true)] {
+            let b = OrgThreadBoxes.of(t, shared: [], decision: t.state == "needs", now: Date(), byReply: true, aside: true)
+            let it = try XCTUnwrap((b.open + b.earlier).first { $0.text == "Which posts?" })
+            XCTAssertNil(it.did, "neither Replied nor Chose")
+            XCTAssertEqual(OrgKeysBelow.status(it, earlier: false, closed: false, served: t.status5?.boxes).word, "Acknowledged")
+        }
+        func head(_ served: String, decision: Bool = true) -> OrgKeysBelow.Status? {
+            let own = OrgThreadBoxes.Box(key: "decision", kind: .decision, messages: [], text: "Which posts?", at: "")
+            return OrgKeysBelow.headStatus(served: served, boxes: .init(decision: decision ? own : nil, open: [], earlier: []), closed: false, snoozed: false, cardKey: false, decided: true, acked: true)
+        }
+        XCTAssertEqual(head("decide"), .acknowledged, "from his press on")
+        XCTAssertEqual(head("done", decision: false), .done, "as the server says it then")
+        // The phone's own guess, with nothing left to decide, and with a question of his that has no answer.
+        let one = OrgThreadModel.optimistic(try questions(), .decisionAck(ask: "ask-1"), now: Date())
+        XCTAssertEqual(OrgThreadModel.optimistic(one, .decisionAck(ask: "ask-2"), now: Date()).status5?.thread, "done")
+        var owed = one
+        owed.messages.append(OrgThreadMessage(id: "tm-8", at: "2026-12-23T09:40:00.000Z", text: "And the gate?", via: "chat", req: 8))
+        XCTAssertEqual(OrgThreadModel.optimistic(owed, .decisionAck(ask: "ask-2"), now: Date()).status5?.thread, "wip")
+    }
+
+    func testTheSecondTapOfADoubleTapTakesNothingBack() {
+        let came = Date()
+        XCTAssertFalse(OrgAckStay.undoTakes(cameAt: came, now: came.addingTimeInterval(0.2)))
+        XCTAssertTrue(OrgAckStay.undoTakes(cameAt: came, now: came.addingTimeInterval(0.5)))
     }
 
     func testThePhonesOwnGuessClosesThatQuestionAlone() throws {

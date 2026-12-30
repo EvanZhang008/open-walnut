@@ -225,7 +225,7 @@ struct OrgLightBox: View {
     }
 
     private func undoKey(_ undo: OrgLightCard.Undo) -> some View {
-        Button(OrgAckStay.undoWord) { acts.undo(row, undo) }
+        OrgAckUndoPress { acts.undo(row, undo) } key: { Button(OrgAckStay.undoWord, action: $0) }
             .buttonStyle(.orgLight(.tinted))
             .fixedSize()
             .allowsHitTesting(!busy)

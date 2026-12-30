@@ -1741,7 +1741,7 @@ struct OrgThreadCard: View {
     /// The card's status: the server's, agreeing with its conversations. Nil when the server serves none.
     private var cardStatus: OrgKeysBelow.Status? {
         OrgKeysBelow.headStatus(served: t.status5?.thread, boxes: boxes, closed: closed, snoozed: snoozed, cardKey: keyBesideBoxes,
-                                decided: keysBelow && choiceHeld, whole: t.status5?.boxes != nil, followed: followedAll)
+                                decided: keysBelow && choiceHeld, acked: [ackChoseWord, ackChoseBoxWord].contains(OrgStatusWords.acknowledged), whole: t.status5?.boxes != nil, followed: followedAll)
     }
     /// A key that ends "Needs you" outside its boxes: the card's own Acknowledge, an approval's, and with the card drawn without boxes an entry's.
     private var keyBesideBoxes: Bool {
@@ -2331,7 +2331,7 @@ struct OrgThreadCard: View {
     /// `atEnd`: the second toggle under a long open conversation (its own id, so the two are told apart).
     @ViewBuilder
     private func conversationToggle(atEnd: Bool = false) -> some View {
-        let count = t.messages.count + (t.opener == nil ? 0 : 1)
+        let count = OrgThreadModel.numbers(t).count + (t.opener == nil ? 0 : 1)
         if count > 0 {
             Button {
                 withAnimation(.snappy) { conversation.toggle() }
@@ -2807,24 +2807,27 @@ struct OrgThreadConversation: View {
     }
 
     private var messages: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        let numbers = OrgThreadModel.numbers(thread)
+        return VStack(alignment: .leading, spacing: 12) {
             ForEach(OrgThreadModel.exchanges(thread, replyIsCard: replyIsCard)) { x in
                 VStack(alignment: .leading, spacing: 6) {
-                    ForEach(Array(x.messages.enumerated()), id: \.element.id) { i, m in
+                    ForEach(x.messages) { m in
+                        let number = numbers[m.id]
                         HStack(alignment: .firstTextBaseline, spacing: 8) {
-                            Text("\(x.n + i)")
+                            Text(number.map(String.init) ?? "")
                                 .font(.caption.monospacedDigit().weight(.semibold))
                                 .foregroundStyle(.secondary)
                                 .frame(minWidth: 16, alignment: .trailing)
                             VStack(alignment: .leading, spacing: 2) {
-                                if m.via == "follow-up" {
+                                if number != nil, m.via == "follow-up" {
                                     Text("Follow up").font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
-                                } else if m.via == "letter" {
+                                } else if number != nil, m.via == "letter" {
                                     Text("Answering \u{201C}\(m.about ?? "a letter")\u{201D}").font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
                                 }
                                 if !m.text.isEmpty {
                                     Text(OrgDecisionAck.said(m.text))
                                         .font(.subheadline)
+                                        .foregroundStyle(number == nil ? .secondary : .primary)
                                         .fixedSize(horizontal: false, vertical: true)
                                 }
                                 // Pictures render as the chat renders them (the web card does the same).

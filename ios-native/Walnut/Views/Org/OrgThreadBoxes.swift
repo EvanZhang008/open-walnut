@@ -154,9 +154,9 @@ enum OrgThreadBoxes {
         return waiting.filter { $0.answer != nil || $0.messages.contains(where: asksAnswer) }
     }
 
-    /// His message asks an answer: not one of a letter, not a plain reaction (server asksAnswer).
+    /// His message asks an answer: not one of a letter, not a plain reaction (server asksAnswer), nor his Acknowledge of a decision.
     static func asksAnswer(_ m: OrgThreadMessage) -> Bool {
-        m.via != "letter" && !OrgPlainReaction.reads(m.text)
+        m.via != "letter" && !OrgPlainReaction.reads(m.text) && !OrgDecisionAck.reads(m.text)
     }
 
     // MARK: - The boxes

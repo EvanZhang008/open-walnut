@@ -35,6 +35,9 @@ extension OrgAckStay {
 
     /// The key beside the word of a card or box his Acknowledge greyed (web stay-words.ts UNDO_WORD).
     static let undoWord = "Undo"
+    /// The second tap of a quick double tap lands on the Undo that came under his finger: for this long it takes nothing back.
+    static let undoDeaf: TimeInterval = 0.5
+    static func undoTakes(cameAt: Date, now: Date = Date()) -> Bool { now.timeIntervalSince(cameAt) >= undoDeaf }
     /// What the card says when that press can no longer be taken back (`409 undo_gone`; web
     /// thread-write-failure.tsx TOO_LATE_WORDS).
     static let tooLateWords = "Too late to undo."

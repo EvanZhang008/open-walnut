@@ -556,6 +556,11 @@ enum OrgThreadModel {
         return o.isHis ? "You opened this" : "\(name) opened this \u{00B7} \(fromLabel(o))"
     }
 
+    /// The messages of `t` that say something, by their number in its conversation: his Acknowledge of a decision is an act, no message of his. Pure.
+    static func numbers(_ t: OrgThread) -> [String: Int] {
+        Dictionary(t.messages.filter { !OrgDecisionAck.reads($0.text) }.enumerated().map { ($1.id, $0 + 1) }, uniquingKeysWith: { a, _ in a })
+    }
+
     /// His words an answer replies to, one line. Never a code or a password (CredentialText), judged
     /// message by message: a message of nothing but a code stays a bare line.
     static func quote(_ x: Exchange, max: Int = 72) -> String {

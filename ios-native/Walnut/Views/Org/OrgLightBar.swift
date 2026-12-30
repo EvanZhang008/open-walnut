@@ -232,7 +232,7 @@ private struct OrgLightFloatingKey: View {
                 if case .ended(let word, let undo, _) = key {
                     OrgLightStatus(words: word, asks: false).foregroundStyle(OrgLightLook.quiet).accessibilityHidden(covered).accessibilityIdentifier("org.threads.ended")
                     if undo, let id = look.present {
-                        Button(OrgAckStay.undoWord) { onUndo(id) }.buttonStyle(.orgLight(.tinted)).fixedSize().accessibilityHidden(covered).accessibilityIdentifier("org.threads.undo")
+                        OrgAckUndoPress { onUndo(id) } key: { Button(OrgAckStay.undoWord, action: $0) }.id(id).buttonStyle(.orgLight(.tinted)).fixedSize().accessibilityHidden(covered).accessibilityIdentifier("org.threads.undo")
                     }
                 }
                 Spacer(minLength: 0)

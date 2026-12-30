@@ -7,7 +7,7 @@ import UIKit
 enum OrgDecisionAck {
     /// What his press sends, letter for letter (tests/web/ios-decision-ack-text-guard.test.ts).
     static let text = "I acknowledged this question and closed it without choosing. This approves none of its options, the recommended one included. Ask me again only if you still need it and have something new to say."
-    /// What a letter, and a conversation told line by line, say where that message would stand.
+    /// What a letter, a task's ask, and a conversation told line by line, say where that message would stand.
     static let outcome = "You acknowledged this without choosing."
     /// What `sendCapabilities` holds when the server closes a question by it.
     static let capability = "decision-ack-v1"

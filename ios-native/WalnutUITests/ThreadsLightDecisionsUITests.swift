@@ -116,7 +116,8 @@ extension ThreadsLightUITests {
         XCTAssertTrue(data.sends.isEmpty, "taken back, it went: \(data.sends)")
         XCTAssertFalse(acknowledged(D.counter, within: 1))
 
-        key.tap()
+        // A quick double tap: the second lands on the Undo that came there, and takes nothing back.
+        key.doubleTap()
         XCTAssertTrue(pollUntil(timeout: 20) { data.sends.count == 1 }, "it did not go")
         let sent = data.sends[0]
         XCTAssertTrue((sent["text"] as? String)?.hasPrefix("I acknowledged this question and closed it without choosing.") == true, "\(sent)")

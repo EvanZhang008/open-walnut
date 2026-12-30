@@ -467,7 +467,7 @@ struct ActionNeededView: View {
                     // On the words: on the row it would take the arrows' own names.
                     Group {
                         if OrgDecisionAck.reads(done.said) {
-                            Text(OrgStatusWords.acknowledged)
+                            Text(OrgDecisionAck.outcome)
                         } else if let said = done.said {
                             Text("Answered: ").foregroundStyle(.secondary) + Text(said).foregroundStyle(.primary)
                         } else {

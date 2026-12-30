@@ -98,7 +98,7 @@ extension OrgThreadBoxes {
     /// The question a box follows, cut to 40 characters at a word with an ellipsis; "" for a
     /// question of pictures alone. Pure.
     static func questionName(_ b: Box) -> String {
-        let flat = (b.messages.first?.text ?? b.text ?? "")
+        let flat = (b.drawn.messages.first?.text ?? b.text ?? "")
             .components(separatedBy: .whitespacesAndNewlines).filter { !$0.isEmpty }.joined(separator: " ")
         guard flat.count > questionMax else { return flat }
         let head = String(flat.prefix(questionMax))

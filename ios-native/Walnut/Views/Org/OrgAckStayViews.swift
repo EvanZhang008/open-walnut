@@ -130,6 +130,15 @@ extension EnvironmentValues {
     @Entry var orgAckRestoreFocus: String? = nil
 }
 
+/// Every Undo that comes where the key he pressed stood is drawn in this: `key` gets the press to use, which does nothing at
+/// first (`OrgAckStay.undoTakes`).
+struct OrgAckUndoPress<Key: View>: View {
+    let action: () -> Void
+    @ViewBuilder let key: (@escaping () -> Void) -> Key
+    @State private var cameAt = Date()
+    var body: some View { key { if OrgAckStay.undoTakes(cameAt: cameAt) { action() } } }
+}
+
 /// The Undo beside the word of a card or box his Acknowledge greyed: the phone's one small grey key
 /// (the button family's secondary small, as Reopen), the one control of the greyed card that works.
 struct OrgAckUndoKey: View {
@@ -137,14 +146,14 @@ struct OrgAckUndoKey: View {
     var small = false
     let action: () -> Void
     var body: some View {
-        Group {
+        OrgAckUndoPress(action: action) { press in
             if small {
-                Button(action: action) {
+                Button(action: press) {
                     Text(OrgAckStay.undoWord).font(.footnote.weight(.semibold)).foregroundStyle(Theme.secondaryOnCard).walnutTouchTarget()
                 }
                 .buttonStyle(.plain)
             } else {
-                Button(action: action) { Text(OrgAckStay.undoWord).lineLimit(1) }
+                Button(action: press) { Text(OrgAckStay.undoWord).lineLimit(1) }
                     .buttonStyle(.walnut(.secondary, size: .small))
             }
         }
