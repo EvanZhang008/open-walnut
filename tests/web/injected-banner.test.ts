@@ -229,7 +229,7 @@ describe('splitLeadingBanners: the note a task fork\'s first message opens with'
 
   it('the fork door writes its first message from these words (a reworded note would show in the bubble again)', () => {
     const door = fs.readFileSync(path.resolve(__dirname, '../../src/core/sessions/session-controls.ts'), 'utf8');
-    expect(door).toContain('`${handoffNotice}${FORK_FOCUS_NOTE}\\n\\n${imageContext ?? \'\'}${FORK_REQUEST_LINE}\\n${userRequest}`');
+    expect(door).toContain('`${handoffNotice}${FORK_FOCUS_NOTE}\\n\\n${imageContext ?? \'\'}${FORK_REQUEST_LINE}\\n${(await import(\'../hints/hint-format.js\')).escapeHintTags(userRequest)}`');
   });
 
   it('reads the note as one block of Walnut\'s and leaves the person\'s words as the body', () => {
