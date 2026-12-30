@@ -16,11 +16,11 @@
  *
  * The flip is then only which endpoint the link dials (service-set-move-link.ts netEndpoint); the
  * endpoint dialled before stays a member until the move is confirmed. After it, this leader takes
- * itself off the shared walnut-net's list (`net-forget`, only its own entry) and drops that endpoint
- * from its own. Leaving the host (a Remove) forgets the set's endpoint on the companion first, then
+ * itself off the shared walnut-net's list (`net-forget`, only its own entry; the whole network there
+ * when nobody else is on it and its relay is this leader's) and drops that endpoint from its own. Leaving the host (a Remove) forgets the set's endpoint on the companion first, then
  * the host's whole record here (forgetSetNet).
  */
-import { NET_FORGET_ACTION, NET_ID_ACTION, NET_ID_BUDGET_MS, encodeNetRequest } from './service-set-net.js'
+import { NET_FORGET_ACTION, NET_ID_ACTION, NET_ID_BUDGET_MS, encodeNetRequest, relaysWords } from './service-set-net.js'
 import { hostServiceSets, markServiceSetNetLeft, markServiceSetNetPaired, movedToSet, serviceSetWords, setNetMemberName, unmarkServiceSetNetPaired, type SetAsk } from './service-set-leader.js'
 import { parseServiceSetLine } from './service-set.js'
 import { moveStoreFor } from './service-set-move-store.js'
@@ -83,14 +83,15 @@ export async function pairServiceSetNet(d: NetPairDeps): Promise<{ endpoint: str
 /**
  * After the move is confirmed: this leader dials the shared endpoint no more (its own list), and the
  * shared walnut-net lets this leader in no more (`net-forget`: only its own entry, never the other
- * Walnut's key, members or process). Once; a step that fails is tried at the next look.
+ * Walnut's key, members or process), and is turned off when only this leader was on it, on this leader's
+ * own relay (service-set-net.ts). Once; a step that fails is tried at the next look.
  */
-export async function leaveSharedNet(d: Pick<NetPairDeps, 'place' | 'set' | 'runSetCli' | 'apply'> & { me: string | null }): Promise<void> {
+export async function leaveSharedNet(d: Pick<NetPairDeps, 'place' | 'set' | 'runSetCli' | 'apply' | 'list'> & { me: string | null }): Promise<void> {
   const r = await hostServiceSets.read(d.place).catch(() => null)
   if (!movedToSet(r) || r.set !== d.set || !r.netShared || r.netSharedLeftAt !== undefined) return
   await d.apply()
   if (!d.me || !NET_ID.test(d.me)) return
-  const a = jsonAnswer(await d.runSetCli(`${NET_FORGET_ACTION} --member ${d.me}`, 30_000))
+  const a = jsonAnswer(await d.runSetCli(`${NET_FORGET_ACTION} --member ${d.me}${relaysWords(d.list().relays)}`, 30_000))
   if (a?.ok !== true) throw new Error(`the machine's walnut-net still lets this leader in: ${why(a)}`)
   await markServiceSetNetLeft(d.place, d.set)
 }

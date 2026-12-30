@@ -28,7 +28,7 @@ import { WebSocketServer } from 'ws'
 import { createNetSupervisor, type NetDeps, type NetSupervisor } from '../../src/providers/net-core.js'
 import { netStateDir, netStateDirOf } from '../../src/providers/net-config-core.js'
 import { netControlPath } from '../../src/providers/net-control.js'
-import { decodeNetRequest, encodeNetRequest, forgetDefaultNetMember, serviceSetNetId } from '../../src/providers/service-set-net.js'
+import { decodeNetRequest, decodeRelays, encodeNetRequest, forgetDefaultNetMember, relaysWords, serviceSetNetId } from '../../src/providers/service-set-net.js'
 import { serviceSet, serviceSetBase } from '../../src/providers/service-set.js'
 import { netKey } from '../helpers/net-keys.js'
 
@@ -334,6 +334,119 @@ describe('walnut daemon net-id and net-forget (host side)', () => {
     const kept = snapshot(n2.dir)[path.join(n2.dir, 'config.last-good.json')]
     expect(await forgetDefaultNetMember(macA.id, n2.home)).toMatchObject({ ok: true, changed: true })
     expect(snapshot(n2.dir)[path.join(n2.dir, 'config.last-good.json')]).toBe(kept)
+  })
+
+  describe('net-forget by the last one on the list: the network a leaver set up there does not outlive it', () => {
+    const RELAY = 'https://relay.leaver.test'
+    const other = { id: netKey('set-net-other-mac'), name: 'other-mac', accept: true }
+    const phone = { id: netKey('set-net-phone'), name: 'phone' }
+    let closers: Array<() => Promise<void>> = []
+    afterEach(async () => { for (const c of closers) await c(); closers = [] })
+
+    /** The machine's default daemon: a real supervisor on its walnut-net (a stand-in process), behind a loopback door. */
+    async function shared(name: string, cfg: Record<string, unknown>, o: { hello?: Record<string, unknown>; door?: 'refuses' } = {}) {
+      const home = path.join(root, name)
+      const dir = dirOf(home)
+      const portFile = path.join(home, 'rt', 'daemon.port')
+      const s = supervisor(dir, portFile, fakeNet().spawn)
+      expect(await s.configure({ relays: [RELAY], relayRoots: [], members: [macA], ...cfg })).toMatchObject({ running: true })
+      fs.writeFileSync(path.join(dir, 'net.key'), 'secret')
+      const got: string[] = []
+      const wss = new WebSocketServer({ port: 0, host: '127.0.0.1' })
+      await new Promise<void>((r) => wss.once('listening', () => r()))
+      wss.on('connection', (ws) => ws.on('message', (raw) => {
+        const m = JSON.parse(raw.toString()) as Record<string, unknown>
+        got.push(m.enabled === false ? `${String(m.cmd)} off` : String(m.cmd))
+        void (async () => {
+          const answer = m.cmd === 'hello' ? { ok: true, ...o.hello }
+            : o.door === 'refuses' ? { ok: false, error: 'busy' } : { ok: true, ...await s.configure(m) }
+          ws.send(JSON.stringify({ id: m.id, ...answer }))
+        })()
+      }))
+      fs.writeFileSync(portFile, `${(wss.address() as net.AddressInfo).port}\n`)
+      const close = () => new Promise<void>((r) => { for (const c of wss.clients) c.terminate(); wss.close(() => r()) })
+      closers.push(close)
+      return { home, dir, portFile, s, got, close, config: () => JSON.parse(fs.readFileSync(path.join(dir, 'config.json'), 'utf8')) as { members: unknown[]; relays: string[] } }
+    }
+
+    it('its own daemon turns it off, and no file there names the leaver\'s relay any more (the machine\'s key stays)', async () => {
+      const d = await shared('off', {})
+      expect(await forgetDefaultNetMember(macA.id, d.home, { relays: [`${RELAY}/`] })).toEqual({ ok: true, changed: true, off: true })
+      expect(d.got).toEqual(['hello', 'net.configure off'])
+      expect(await d.s.status()).toMatchObject({ enabled: false, running: false })
+      const files = Object.entries(snapshot(d.dir)).map(([f, v]) => [path.basename(f), Buffer.from(v.slice(v.indexOf(':') + 1), 'base64').toString()] as const)
+      expect(files.filter(([, text]) => text.includes('relay.leaver.test')).map(([f]) => f)).toEqual([])
+      expect(files.find(([f]) => f === 'net.key')?.[1]).toBe('secret')
+      // Asked again (the leader's next look): nothing left to do.
+      expect(await forgetDefaultNetMember(macA.id, d.home, { relays: [RELAY] })).toEqual({ ok: true, changed: false })
+    })
+
+    it('stays on, with only the leaver\'s entry gone, while anything there may be another Walnut\'s', async () => {
+      const webSocket = '/tmp/connect.sock'
+      const cases: Array<[string, Record<string, unknown>, string[]]> = [
+        ['another member', { members: [macA, other] }, [RELAY]],
+        ['a phone', { phones: [phone], webSocket }, [RELAY]],
+        ['another relay', { relays: ['https://relay.other.test'] }, [RELAY]],
+        ['a relay beside the leaver\'s', { relays: [RELAY, 'https://relay.other.test'] }, [RELAY]],
+        ['public relays', { relayMode: 'public', relays: [] }, [RELAY]],
+        ['a leaver that names no relay', {}, []],
+      ]
+      for (const [i, [why, cfg, relays]] of cases.entries()) {
+        const d = await shared(`on-${i}`, cfg)
+        const was = d.config()
+        expect(await forgetDefaultNetMember(macA.id, d.home, { relays }), why).toEqual({ ok: true, changed: true, reloaded: true })
+        expect(d.config(), why).toEqual({ ...was, members: was.members.filter((m) => (m as { id: string }).id !== macA.id) })
+        expect(d.got, why).toEqual([])
+        expect(await d.s.status(), why).toMatchObject({ enabled: true, running: true })
+      }
+    })
+
+    it('a daemon that refuses, is a set\'s, or does not answer while walnut-net runs: nothing changes, and the leader asks again', async () => {
+      const cases: Array<[string, Parameters<typeof shared>[2], boolean, string]> = [
+        ['refuses', { door: 'refuses' }, false, 'still_on'],
+        ['a set\'s daemon', { hello: { serviceSet: SET } }, false, 'not_default_daemon'],
+        ['no door', {}, true, 'no_answer'],
+      ]
+      for (const [i, [why, o, down, code]] of cases.entries()) {
+        const d = await shared(`kept-${i}`, {}, o)
+        if (down) await d.close()
+        const before = snapshot(d.dir)
+        expect(await forgetDefaultNetMember(macA.id, d.home, { relays: [RELAY] }), why).toMatchObject({ ok: false, code })
+        expect(snapshot(d.dir), why).toEqual(before)
+        expect(await d.s.status(), why).toMatchObject({ running: true })
+      }
+    })
+
+    it('with no daemon and no walnut-net running, its config goes, so the next start brings none up', async () => {
+      const n = defaultNet('off-down', [macA])
+      const text = JSON.stringify({ ...n.cfg, relays: [RELAY] })
+      fs.writeFileSync(n.file, text)
+      fs.writeFileSync(path.join(n.dir, 'config.last-good.json'), text)
+      fs.writeFileSync(path.join(n.dir, 'net.key'), 'secret')
+      expect(await forgetDefaultNetMember(macA.id, n.home, { relays: [RELAY] })).toEqual({ ok: true, changed: true, off: true })
+      expect(fs.readdirSync(n.dir)).toEqual(['net.key'])
+    })
+
+    it('a member that joins between the read and the write keeps the network', async () => {
+      const d = await shared('joined', {})
+      const file = path.join(d.dir, 'config.json')
+      const answer = await forgetDefaultNetMember(macA.id, d.home, {
+        relays: [RELAY],
+        beforeReplace: (attempt) => { if (attempt === 0) fs.writeFileSync(file, JSON.stringify({ ...d.config(), members: [macA, other] })) },
+      })
+      expect(answer).toMatchObject({ ok: true, changed: true, reloaded: true })
+      expect(d.config().members).toEqual([other])
+      expect(d.got).toEqual(['hello'])
+    })
+
+    it('the leader\'s words carry its own relay, and nothing with public relays or none', () => {
+      const words = relaysWords([RELAY])
+      expect(words).toMatch(/^ --relays [A-Za-z0-9_-]+$/)
+      expect(decodeRelays(words.split(' ').pop())).toEqual([RELAY])
+      expect(relaysWords([])).toBe('')
+      expect(relaysWords(undefined)).toBe('')
+      for (const bad of [undefined, 'not base64 !', Buffer.from('{}').toString('base64url'), Buffer.from('x').toString('base64url')]) expect(decodeRelays(bad)).toEqual([])
+    })
   })
 
   it('N-L6: a `cmd` key in the leader\'s request never changes the command the set\'s daemon is sent', async () => {

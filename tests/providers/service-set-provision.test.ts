@@ -10,6 +10,7 @@ import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { provisionWith, setCliCommand, setRuntimeDirFrom } from '../../src/providers/service-set-provision.js'
 import { ServiceSetLink, type SetLinkConn } from '../../src/providers/service-set-move-link.js'
+import { relaysWords } from '../../src/providers/service-set-net.js'
 import { hostServiceSets } from '../../src/providers/service-set-leader.js'
 import { serviceSetMoves } from '../../src/providers/service-set-move.js'
 import type { SetProvision } from '../../src/providers/service-set-provision.js'
@@ -156,7 +157,7 @@ describe('ServiceSetLink', () => {
     fs.rmSync(dir, { recursive: true, force: true })
   })
 
-  function conn(kind: 'ssh' | 'net', provision: SetProvision, o: { netId?: string; setAnswers?: boolean } = {}) {
+  function conn(kind: 'ssh' | 'net', provision: SetProvision, o: { netId?: string; setAnswers?: boolean; relays?: string[] } = {}) {
     let hello = ''
     let held = false
     const calls: string[] = []
@@ -175,7 +176,7 @@ describe('ServiceSetLink', () => {
       workUnderWay: () => 0,
       drained: async () => true,
       run: async (command) => {
-        const words = /walnut daemon (net-id|net-forget)( --member [0-9a-f]+)?/.exec(command)
+        const words = /walnut daemon (net-id|net-forget)( --member [0-9a-f]+(?: --relays [\w-]+)?)?/.exec(command)
         if (!words) { calls.push(command); return '{"ok":true}' }
         calls.push(words[1] === 'net-id' ? 'net-id' : `net-forget${words[2]}`)
         if (words[1] === 'net-forget') return '{"ok":true,"changed":true}'
@@ -209,7 +210,7 @@ describe('ServiceSetLink', () => {
       stop: async (id) => { calls.push(`stop:${id}`); return { ok: true } },
       endpointId: async () => ME,
       net: {
-        list: () => ({ relayMode: 'public', relays: [], relayRoots: [], members: [{ id: ME, name: 'mac', accept: true }] }),
+        list: () => ({ ...(o.relays ? { relays: o.relays } : { relayMode: 'public', relays: [] }), relayRoots: [], members: [{ id: ME, name: 'mac', accept: true }] }),
         register: async (ep, name) => { calls.push(`register:${ep.slice(0, 4)}:${name}`) },
         unregister: async (ep) => { calls.push(`unregister:${ep.slice(0, 4)}`) },
         apply: async () => { calls.push('apply') },
@@ -293,6 +294,13 @@ describe('ServiceSetLink', () => {
     // A later look on the moved host does not leave the shared list again.
     await t.link.check()
     expect(t.calls.filter((x) => x.startsWith('net-forget'))).toHaveLength(1)
+  })
+
+  it('net (option B): a leader on its own relay names it as it leaves, so a network only it used there is turned off', async () => {
+    const t = conn('net', { set: SET, installed: true, ok: true }, { relays: ['https://relay.mine.test'] })
+    await t.link.check()
+    expect(t.calls.filter((x) => x.startsWith('net-forget'))).toEqual([`net-forget --member ${ME}${relaysWords(['https://relay.mine.test'])}`])
+    expect(typeof (await hostServiceSets.read('net:h'))?.netSharedLeftAt).toBe('number')
   })
 
   it('net (option B): pairing not done means the move does not start and nothing is touched', async () => {

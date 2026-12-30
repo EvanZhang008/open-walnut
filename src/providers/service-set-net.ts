@@ -9,11 +9,15 @@
  *     the set) takes the request as its `net.configure`: the leader's member list, the one every
  *     joined machine is handed (core/net/net-mac.ts). That writes the set's config by the daemon's
  *     own rules and starts the set's walnut-net. Prints {"ok":true,"endpointId","addrs"}.
- *   walnut daemon net-forget --member <endpointId>
+ *   walnut daemon net-forget --member <endpointId> [--relays <base64url JSON list>]
  *     The default set's walnut-net (today's ~/.local/state/open-walnut/net, maybe another Walnut's)
  *     no longer lets that one endpoint in: its entry leaves config.json and the running walnut-net
  *     reloads. Nothing else in the file changes; with no such entry nothing is written. The leader
  *     sends it only for itself, after its move is confirmed.
+ *     `--relays` names the leader's own relay. When its entry was the last and the list's relay is
+ *     that one, the whole network there was this leader's (a push replaces the list whole), so it is
+ *     turned off by its own daemon (`net.configure {enabled:false}`): 2026-12-30, a machine moved on
+ *     11-25 still kept a walnut-net on the leaver's relay, letting nobody in.
  *
  * Every answer is one JSON line on stdout ({"ok":false,"code","message"} when not done).
  */
@@ -29,6 +33,7 @@ import { chooseServiceSet } from './service-set-choice.js'
 import { serviceSetIdOf, serviceSetLine } from './service-set.js'
 import { accountInfo } from '../lib/account.js'
 import { localProductionDaemonDir } from '../lib/daemon-dir.js'
+import { nothingListens } from '../lib/nothing-listens.js'
 
 export const NET_ID_ACTION = 'net-id'
 export const NET_FORGET_ACTION = 'net-forget'
@@ -187,8 +192,69 @@ function replaceIfUnchanged(file: string, was: string, text: string): boolean {
 
 const FORGET_TRIES = 5
 
-/** `net-forget`: the default set's walnut-net lets `member` in no longer (only that entry; nothing else changes). */
-export async function forgetDefaultNetMember(member: string, home = os.homedir(), t: { beforeReplace?: (attempt: number) => void } = {}): Promise<Answer> {
+/** The leaver's own relays, as `--relays` carries them; empty when it names none or it does not read. */
+export function decodeRelays(b64: string | undefined): string[] {
+  if (!b64 || !/^[A-Za-z0-9_-]{1,8192}$/.test(b64)) return []
+  try {
+    const v = JSON.parse(Buffer.from(b64, 'base64url').toString('utf8')) as unknown
+    return Array.isArray(v) ? v.filter((r): r is string => typeof r === 'string' && r.length > 0) : []
+  } catch { return [] }
+}
+
+/** The leader's words for it: ` --relays …`, or nothing with no relay of its own (public relays or none name nobody). */
+export function relaysWords(relays: unknown): string {
+  const own = Array.isArray(relays) ? relays.filter((r): r is string => typeof r === 'string' && r.length > 0) : []
+  return own.length ? ` --relays ${Buffer.from(JSON.stringify(own), 'utf8').toString('base64url')}` : ''
+}
+
+/** With the leaver's entry gone (`text`), nobody is left on this list, and its relay is the leaver's own: all of it was the leaver's. */
+function onlyTheLeavers(text: string, relays: readonly string[]): boolean {
+  const cfg = JSON.parse(text) as { members?: unknown[]; phones?: unknown; relays?: unknown }
+  if (cfg.members?.length || (Array.isArray(cfg.phones) && cfg.phones.length)) return false
+  const at = (r: unknown) => String(r).replace(/\/+$/, '')
+  const own = new Set(relays.map(at))
+  return Array.isArray(cfg.relays) && cfg.relays.length > 0 && cfg.relays.every((r) => own.has(at(r)))
+}
+
+/** Each wait of turning the network off, all within the leader's 30 s for the line. */
+const OFF_ASK_MS = 5_000
+const OFF_CONFIGURE_MS = 15_000
+
+/**
+ * The default's walnut-net, all the leaver's, is turned off by the daemon that runs it (its config
+ * names that daemon's port file). With no daemon and no walnut-net running, its config goes here.
+ * Null: the config changed meanwhile, read it again. A refusal leaves everything, and the leader asks
+ * again at its next look.
+ */
+async function turnDefaultNetOff(dir: string, file: string, before: string): Promise<Answer | null> {
+  const same = () => { try { return fs.readFileSync(file, 'utf8') === before } catch { return false } }
+  const cfg = JSON.parse(before) as { daemonPortFile?: unknown; control?: unknown }
+  const portFile = typeof cfg.daemonPortFile === 'string' && path.isAbsolute(cfg.daemonPortFile) ? cfg.daemonPortFile : ''
+  const port = portFile ? await doorPort(path.dirname(portFile), 0) : null
+  const hello = port === null ? null : (await askDoor(port, [{ cmd: 'hello' }], OFF_ASK_MS))?.[0]
+  if (port !== null && hello) {
+    if (hello.serviceSet) return refuse('not_default_daemon', `the Walnut server on ${portFile} is not the machine's default one; its walnut-net is left as it is`)
+    if (!same()) return null
+    const off = (await askDoor(port, [{ cmd: 'net.configure', enabled: false }], OFF_CONFIGURE_MS))?.[0]
+    return off?.ok === true ? { ok: true, changed: true, off: true } : refuse('still_on', `the machine's walnut-net was not turned off: ${String(off?.error ?? 'no answer')}`)
+  }
+  const control = typeof cfg.control === 'string' && path.isAbsolute(cfg.control) ? cfg.control : netControlPath(dir)
+  try {
+    await netControlCall(control, { op: 'hello' }, OFF_ASK_MS)
+    return refuse('no_answer', 'the machine\'s walnut-net runs, and its Walnut server did not answer on its door')
+  } catch (err) {
+    if (!nothingListens(err)) return refuse('no_answer', `the machine's walnut-net did not answer: ${(err as Error).message}`)
+  }
+  if (!same()) return null
+  for (const f of [file, path.join(dir, 'config.last-good.json')]) fs.rmSync(f, { force: true })
+  return { ok: true, changed: true, off: true }
+}
+
+/**
+ * `net-forget`: the default set's walnut-net lets `member` in no longer (only that entry; nothing else
+ * changes), and is turned off when all of it was the leaver's (`relays`, the header).
+ */
+export async function forgetDefaultNetMember(member: string, home = os.homedir(), t: { beforeReplace?: (attempt: number) => void; relays?: readonly string[] } = {}): Promise<Answer> {
   if (!ID_RE.test(member)) return refuse('bad_member', 'the member must be an endpoint id')
   const dir = netStateDir({ serviceStateDir: null, prodDaemon: true, daemonDir: '/', home })
   const file = path.join(dir, 'config.json')
@@ -200,7 +266,10 @@ export async function forgetDefaultNetMember(member: string, home = os.homedir()
     text = withoutMember(before, member)
     if (text === null) return { ok: true, changed: false }
     t.beforeReplace?.(attempt)
-    if (replaceIfUnchanged(file, before, text)) break
+    if (onlyTheLeavers(text, t.relays ?? [])) {
+      const off = await turnDefaultNetOff(dir, file, before)
+      if (off) return off
+    } else if (replaceIfUnchanged(file, before, text)) break
     if (attempt + 1 >= FORGET_TRIES) return refuse('busy', `${file} kept changing while this member was taken off; it is left as it is`)
   }
   // The config its walnut-net last came up on: its supervisor puts that back on a failed start or a
@@ -237,7 +306,7 @@ function flag(args: string[], name: string): string | undefined {
 /** `walnut daemon net-id|net-forget …` (daemon-service-cli.ts): one JSON line; exit 0 when ok. */
 export async function runServiceSetNetArgs(args: string[]): Promise<number> {
   const print = (a: Answer): number => { process.stdout.write(JSON.stringify(a) + '\n'); return a.ok ? 0 : 1 }
-  if (args[0] === NET_FORGET_ACTION) return print(await forgetDefaultNetMember((flag(args, '--member') ?? '').toLowerCase()))
+  if (args[0] === NET_FORGET_ACTION) return print(await forgetDefaultNetMember((flag(args, '--member') ?? '').toLowerCase(), undefined, { relays: decodeRelays(flag(args, '--relays')) }))
   const walnutId = flag(args, '--walnut') ?? ''
   serviceSetIdOf(walnutId)
   const walnutHome = flag(args, '--walnut-home')
