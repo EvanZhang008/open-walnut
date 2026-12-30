@@ -473,7 +473,8 @@ describe('every kind of thread card folds through the one fold', () => {
     const fold = read(`${ORG}/thread-fold.tsx`)
     // The fold holds from his message filed, running or not (2026-12-12 review F2); the head's room is the turn's, as the groups read it.
     expect(fold).toMatch(/const holding = inTurn\(t, live, true\)/)
-    expect(fold).toMatch(/const running = useSessionRunning\(sid\);\n\s*const roomNow = cardStreamIn\(useExperimentalFlags\(\)\) && inTurn\(t, live, running\)/)
+    // Read as this card's own answer: a card that keeps whether the session runs is drawn at every turn of its node (threads-session-status-draws.test.ts).
+    expect(fold).toMatch(/const streams = cardStreamIn\(useExperimentalFlags\(\)\);\n\s*const roomNow = useSessionStatusOf\(sid, \(s\) => streams && inTurn\(t, live, runningOf\(s\)\)\)/)
     // The own card keeps its live height past the swap (a Watching copy passes its own ref).
     expect(read(`${ORG}/OrgThreads.tsx`)).toMatch(/<li ref=\{copy \? copy\.setNodeRef : fold\.cardRef\}/)
     // One field of the status, so a card never draws again for every status write of a turn.

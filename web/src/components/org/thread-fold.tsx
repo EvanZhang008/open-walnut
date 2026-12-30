@@ -213,9 +213,10 @@ export function useThreadFold(t: OrgThread, badge: ThreadBadge, on: boolean, { f
   const head = useHeadKept(t.id, drawnFolded);
   const foldIt = useLeanCallback(() => { head.hold(); if (link.current === 'open') link.current = 'over'; if (id) turnHolds.delete(id); setWas(true); fold.fold(); holdFold?.(t.id, show); }, [id]);
   const showIt = useLeanCallback(() => { head.hold(); show(); }, [show]);
-  // Both hooks run on every render: a hook on the right of && is skipped when the left is false.
-  const running = useSessionRunning(sid);
-  const roomNow = cardStreamIn(useExperimentalFlags()) && inTurn(t, live, running);
+  // Asked for this card, never whether the session runs: every card of a node's list reads that one session, so a turn's
+  // start and its end drew them all, for the few his message waits on (2026-12-30: 42 cards at each send).
+  const streams = cardStreamIn(useExperimentalFlags());
+  const roomNow = useSessionStatusOf(sid, (s) => streams && inTurn(t, live, runningOf(s)));
   const kept = useKeptRoom(t, roomNow, useLiveSwapped(t), !below);
   const had = useLineAtStart(latest, kept, roomNow, !inList);
   const room = kept && had;
