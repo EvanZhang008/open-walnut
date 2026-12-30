@@ -2,12 +2,11 @@
  * The top of the Notes page lines up: the tab strip's keys on one line, the tab's name over the
  * breadcrumb, and nothing in the note's header row drawn over anything else.
  *
- * Until 2026-11-29 these rows did not line up. Measured
- * then: the open tab sat at the 42 px strip's top edge, 8 px above "+" and AI; the tab's left edge
- * was 16 px off the breadcrumb's; and the Open in new window key floated over the header row
- * (position: absolute), drawn over the last 20 x 16 px of the time ("PM").
+ * What this guards against: an open tab at the strip's top edge, above "+" and AI; a tab whose left
+ * edge is off the breadcrumb's; and an Open in new window key that floats over the header row
+ * (position: absolute) and is drawn over the end of the time ("PM").
  *
- * Measured at three window widths (1512, the user's; 1312; 1024, a narrow note pane), with two tabs
+ * Measured at three window widths (1512, wide; 1312, medium; 1024, a narrow note pane), with two tabs
  * open, one of them a long name; the AI key and Open in new window end on one right edge. The source half: tests/web/strip-and-header-keys-guard.test.ts.
  * Real clicks only. Chromium by default; WebKit with `PW_WEBKIT=1 ... --project=webkit`.
  */

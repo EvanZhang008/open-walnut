@@ -2,14 +2,13 @@
  * E2E: `![[foo.pdf]]` embeds in a vault note must respect the browser's PDF
  * viewer setting.
  *
- * Regression guard (user-reported): with the browser set to download PDFs
- * instead of rendering them (Firefox "Save File" / "Open in Preview…", Chrome
- * "Download PDFs" / AlwaysOpenPdfExternally policy), every <iframe src=…pdf>
- * fires a download + external-app launch the moment the note opens — a note
- * with 3 embedded PDFs popped 3 Preview windows and littered ~/Downloads on
- * every open. The embed view (WikiEmbedView) and the tree attachment preview
- * (AttachmentPreview) now check navigator.pdfViewerEnabled and fall back to
- * the click-to-open card when inline rendering isn't available.
+ * With the browser set to download PDFs instead of rendering them (Firefox
+ * "Save File" / "Open in Preview…", Chrome "Download PDFs" /
+ * AlwaysOpenPdfExternally policy), every <iframe src=…pdf> fires a download and
+ * can launch an external app the moment the note opens, once per embedded PDF.
+ * The embed view (WikiEmbedView) and the tree attachment preview
+ * (AttachmentPreview) must therefore check navigator.pdfViewerEnabled and fall
+ * back to the click-to-open card when inline rendering isn't available.
  */
 import { test, expect, type Page } from '@playwright/test'
 
@@ -23,7 +22,7 @@ async function seedNote() {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
-      content: 'lease docs\n\n![[agreement.pdf]]\n\n![[form-k.pdf]]\n',
+      content: 'garden docs\n\n![[seed-list.pdf]]\n\n![[shed-plan.pdf]]\n',
     }),
   })
 }
@@ -41,15 +40,15 @@ async function openSeededNote(page: Page) {
 
   const editor = page.locator('.notes-editor-pane .notes-editor .tiptap').first()
   await expect(editor).toBeVisible({ timeout: 5000 })
-  await expect(editor).toContainText('lease docs')
+  await expect(editor).toContainText('garden docs')
   return editor
 }
 
 test('PDF viewer available → embeds render as inline iframes', async ({ page }) => {
   await seedNote()
 
-  // Headless Chromium has NO built-in PDF viewer (pdfViewerEnabled=false —
-  // exactly the download-mode this fix guards against), so simulate a normal
+  // Headless Chromium has NO built-in PDF viewer (pdfViewerEnabled=false,
+  // the same signal as download mode), so simulate a normal
   // headed browser where the viewer is on.
   await page.addInitScript(() => {
     Object.defineProperty(Navigator.prototype, 'pdfViewerEnabled', {
@@ -81,11 +80,11 @@ test('PDF viewer disabled (download mode) → click-to-open cards, no iframe, no
 
   await openSeededNote(page)
 
-  // Both embeds degrade to the click-to-open card — no iframe means nothing
+  // Both embeds degrade to the click-to-open card: no iframe means nothing
   // for the browser's download flow to trigger on note open.
   await expect(page.locator('.notes-wikiembed-card')).toHaveCount(2)
   await expect(page.locator('.notes-wikiembed-pdf-frame')).toHaveCount(0)
-  await expect(page.locator('.notes-wikiembed-card-name').first()).toHaveText('agreement.pdf')
+  await expect(page.locator('.notes-wikiembed-card-name').first()).toHaveText('seed-list.pdf')
 
   // Give any stray iframe-triggered download a beat to fire, then assert none.
   await page.waitForTimeout(1000)

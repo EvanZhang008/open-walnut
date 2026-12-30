@@ -336,20 +336,20 @@ test('signed out: the card says how to sign in, and reading again clears it', as
 
 test('another person\'s pull request says whose it is and offers no switches; the keyboard reaches the card', async ({ page, browserName }) => {
   const repo = `other-${browserName}-${Date.now().toString(36)}`
-  await writePr(repo, 9, prNode(repo, 9, { checks: RED, author: 'kim' }))
+  await writePr(repo, 9, prNode(repo, 9, { checks: RED, author: 'bob' }))
   const { task } = await api<{ task: { id: string } }>('/api/tasks', 'POST', {
     title: 'Review the export change', source: 'local', pinned: false, project: `PR pill ${repo}`, tags: [`pr:https://github.com/acme/${repo}/pull/9`],
   })
   litter.push(task.id)
   await presetPanelView(page, { section: 'all', project: '' })
-  // The side-list width these window sizes fold at: alone on Home's row the panel now grows (d670f86000).
+  // The side-list width these window sizes fold at: alone on Home's row the panel grows.
   await pinTaskPanelWidth(page, 25)
   await page.goto('/')
   await page.waitForLoadState('networkidle')
   const pill = row(page, task.id).locator('[data-testid="pr-pill"]')
-  await expect(pill).toHaveText('#9 · 1 check failed · by kim', { timeout: 20_000 })
+  await expect(pill).toHaveText('#9 · 1 check failed · by bob', { timeout: 20_000 })
   // Folded in a tight column it keeps the state as a word.
-  await expect(pill).toHaveAttribute('data-short', '#9 kim 1 check failed')
+  await expect(pill).toHaveAttribute('data-short', '#9 bob 1 check failed')
   await expect(pill).toHaveAttribute('data-theirs', 'true')
 
   // Enter opens the card and puts the focus in it, not on the row behind.
@@ -358,7 +358,7 @@ test('another person\'s pull request says whose it is and offers no switches; th
   const card = page.locator('[data-testid="pr-card"]')
   await expect(card).toBeVisible()
   await expect.poll(() => page.evaluate(() => !!document.activeElement?.closest('[data-testid="pr-card"]'))).toBe(true)
-  await expect(card.locator('[data-testid="pr-card-not-mine"]')).toContainText('Opened by kim')
+  await expect(card.locator('[data-testid="pr-card-not-mine"]')).toContainText('Opened by bob')
   await expect(card.locator('[data-testid="pr-switch-wake"], [data-testid="pr-switch-complete"]')).toHaveCount(0)
   await shot(page, `card-not-mine-${browserName}`)
   await page.keyboard.press('Escape')
@@ -408,7 +408,7 @@ test('in the list by project, every row with a pull request has its title on one
     return task.id
   }
   const short = await make('Fix', [`pr:https://github.com/acme/${repo}/pull/61`])
-  const long = await make('Move the invoice totals to the new tax rate table', [`pr:https://github.com/acme/${repo}/pull/62`])
+  const long = await make('Move the seed list totals to the new garden table', [`pr:https://github.com/acme/${repo}/pull/62`])
   const later = await make('Tidy', [])
   await page.addInitScript(() => localStorage.setItem('walnut-todo-panel-design', 'project'))
   await presetPanelView(page, { section: 'all', project })
@@ -477,7 +477,7 @@ test('the card quotes what a reviewer asked, links the comments, and closes a ta
   const repo = `quote-${browserName}-${Date.now().toString(36)}`
   const project = `PR pill ${repo}`
   const asked = 'Please rename the helper before this lands.'
-  await writePr(repo, 71, prNode(repo, 71, { checks: GREEN, review: 'CHANGES_REQUESTED', reviews: [{ id: 'PRR_71', author: 'kim', state: 'CHANGES_REQUESTED', body: asked, at: new Date().toISOString() }], comments: [{ id: 'IC_71', author: 'lee', body: 'Agreed, the old name reads oddly.', at: new Date().toISOString() }] }))
+  await writePr(repo, 71, prNode(repo, 71, { checks: GREEN, review: 'CHANGES_REQUESTED', reviews: [{ id: 'PRR_71', author: 'bob', state: 'CHANGES_REQUESTED', body: asked, at: new Date().toISOString() }], comments: [{ id: 'IC_71', author: 'carol', body: 'Agreed, the old name reads oddly.', at: new Date().toISOString() }] }))
   await writePr(repo, 72, prNode(repo, 72, { checks: GREEN, state: 'MERGED' }))
   const make = async (title: string, n: number) => {
     const { task } = await api<{ task: { id: string } }>('/api/tasks', 'POST', { title, source: 'local', pinned: false, project, tags: [`pr:https://github.com/acme/${repo}/pull/${n}`] })

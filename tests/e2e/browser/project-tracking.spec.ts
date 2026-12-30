@@ -38,22 +38,22 @@ const API = `http://localhost:${process.env.PW_TEST_PORT ?? 3457}`
 const HOSTILE_NOTE = `---
 project: PLACEHOLDER
 kind: project-tracking
-updated: 2026-09-21T14:10Z
+updated: 2026-01-02T10:00Z
 ---
 
 ## Status
 
-Waiting on the design review, then the migration window.
+Waiting on the seed list, then watering the beds.
 
 ## Workstreams
 
 | Item | State | Owner task | Last update | Source |
 | --- | --- | --- | --- | --- |
-| Design review | in progress | [[task:ab12cd34]] | Sep 21 | mail: RFC v3 from the platform list |
+| Seed list | in progress | [[task:ab12cd34]] | Jan 2 | mail: second draft from Alice |
 
 ## Open questions
 
-<!-- format example: - Who owns the migration window? (raised in mail, Sep 20) -->
+<!-- format example: - Who waters the beds? (raised in mail, Jan 1) -->
 
 <script>window.__trackingPwned = 'script'</script>
 <img src="x" onerror="window.__trackingPwned = 'onerror'">
@@ -62,7 +62,7 @@ Waiting on the design review, then the migration window.
 
 ## Log
 
-- 2026-09-21 14:10 triage: RFC v3 arrived (mail)
+- 2026-01-02 10:00 triage: second draft arrived (mail)
 `
 
 /** Create the project row, write its note, and point the registry at it. */
@@ -113,10 +113,10 @@ test('the tracking note renders in the pane, and its markup is inert', async ({ 
   // Rendered markdown, not a raw dump: the Status prose and a real table.
   const body = section.locator('.project-tracking-note')
   await expect(body).toBeVisible()
-  await expect(body).toContainText('Waiting on the design review')
+  await expect(body).toContainText('Waiting on the seed list')
   await expect(body.locator('table')).toBeVisible()
   await expect(body.locator('th', { hasText: 'Owner task' })).toBeVisible()
-  await expect(body.locator('td', { hasText: 'Design review' })).toBeVisible()
+  await expect(body.locator('td', { hasText: 'Seed list' })).toBeVisible()
 
   // PINNED: a task ref is plain text. No link, no chip, no invented markup.
   await expect(body).toContainText('[[task:ab12cd34]]')
@@ -162,7 +162,7 @@ test('Open in Notes navigates to the note', async ({ page, request }) => {
   // Scoped to the editor, not the page: the task pane this click came from stays
   // mounted (hidden) behind the route, so an unscoped `.first()` finds ITS copy of
   // the same sentence and reports the note as never opened.
-  await expect(page.locator('.notes-editor-pane').getByText('Waiting on the design review').first())
+  await expect(page.locator('.notes-editor-pane').getByText('Waiting on the seed list').first())
     .toBeVisible({ timeout: 15_000 })
 })
 

@@ -1,6 +1,6 @@
 /**
  * The tasks a reply in a VP's chat is about, under it as live pills (src/core/org/message-about.ts).
- * 2026-10-31, the user decided it: the node's session ends its message with a hidden
+ * A reply must show which tasks it is about, so the node's session ends its message with a hidden
  * `<walnut-about tasks="…"/>` line; Walnut takes it off and draws the tasks under the message.
  *   - the reply's text never shows the line; the pills read as the tasks' live names
  *   - a click on a pill opens that task beside the page
@@ -17,7 +17,7 @@ const STAMP = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5
 const PROJECT = `Org about ${STAMP}`
 const NODE = `project:${PROJECT.toLowerCase()}`
 const made: string[] = []
-const ids = { lead: '', move: '', boxes: '', leadSid: '' }
+const ids = { lead: '', beds: '', seeds: '', leadSid: '' }
 let cwd = ''
 
 async function post<T>(request: APIRequestContext, url: string, data: unknown): Promise<T> {
@@ -32,7 +32,7 @@ test.setTimeout(120_000)
 test.beforeAll(async ({ request }) => {
   const { fixtureRoot } = await discoverBrowserFixture(TEST_PORT)
   cwd = `${fixtureRoot}/projects/walnut`
-  for (const [k, title] of [['move', `Book the movers ${STAMP}`], ['boxes', `Pack the boxes ${STAMP}`]] as const) {
+  for (const [k, title] of [['beds', `Water the beds ${STAMP}`], ['seeds', `Sort the seeds ${STAMP}`]] as const) {
     const { task } = await post<{ task: { id: string } }>(request, '/api/tasks', { title, project: PROJECT, source: 'local' })
     ids[k] = task.id
     made.push(task.id)
@@ -40,14 +40,14 @@ test.beforeAll(async ({ request }) => {
   const contact = await post<{ task: { id: string } }>(request, '/api/v1/org/contact', { to: PROJECT })
   ids.lead = contact.task.id
   made.push(ids.lead)
-  const message = `How is the move going ${STAMP}?\n<walnut-about tasks="${ids.move},${ids.boxes}"/>`
+  const message = `How is the garden going ${STAMP}?\n<walnut-about tasks="${ids.beds},${ids.seeds}"/>`
   ids.leadSid = (await post<{ sessionId: string }>(request, '/api/sessions/quick-start', { cwd, message, taskId: ids.lead })).sessionId
   // The reply is in the history, with its tasks on the row and the line off its text.
   await expect.poll(async () => {
     const body = await (await request.get(`/api/v1/sessions/${ids.leadSid}/history?tail=40`)).json() as { messages?: Array<{ role: string; text: string; about?: string[] }> }
     const reply = (body.messages ?? []).find((m) => m.role === 'assistant' && m.text.includes(STAMP))
     return reply ? { about: reply.about ?? [], tag: reply.text.includes('<walnut-about') } : null
-  }, { timeout: 60_000 }).toEqual({ about: [ids.move, ids.boxes], tag: false })
+  }, { timeout: 60_000 }).toEqual({ about: [ids.beds, ids.seeds], tag: false })
 })
 
 test.afterAll(async ({ request }) => {
@@ -65,19 +65,19 @@ test('a VP\'s reply shows the tasks it is about as live pills, and the line neve
   await expect(chat).toBeVisible({ timeout: 30_000 })
   const about = chat.getByTestId('msg-about')
   await expect(about).toHaveCount(1, { timeout: 30_000 })
-  await expect(about).toHaveAttribute('data-ids', `${ids.move},${ids.boxes}`)
+  await expect(about).toHaveAttribute('data-ids', `${ids.beds},${ids.seeds}`)
   // The thread line's arrow, then the tasks, visible at once: nothing to open first.
   await expect(about.getByTestId('msg-reply-thread-arc')).toHaveCount(1)
   await expect(about.getByRole('button', { name: /About \d+ tasks?/ })).toHaveCount(0)
   // The pills read as the tasks' names, not their ids.
-  await expect(about).toContainText(`Book the movers ${STAMP}`, { timeout: 30_000 })
-  await expect(about).toContainText(`Pack the boxes ${STAMP}`)
+  await expect(about).toContainText(`Water the beds ${STAMP}`, { timeout: 30_000 })
+  await expect(about).toContainText(`Sort the seeds ${STAMP}`)
   // The reply's own words carry no line (the user's own message, echoed as typed, may).
   const reply = chat.locator('.session-msg').filter({ has: page.getByTestId('msg-about') })
   await expect(reply).not.toContainText('walnut-about')
   await about.screenshot({ path: `test-results/org-message-about-${test.info().project.name}.png` })
   // A pill opens its task beside the page. A real press and release, as a person clicks: the pill must still be there at the release.
-  await about.locator(`[data-testid="msg-reply-thread-task"][data-task-id="${ids.move}"]`).click()
+  await about.locator(`[data-testid="msg-reply-thread-task"][data-task-id="${ids.beds}"]`).click()
   await expect(page.getByTestId('org-side')).toBeVisible({ timeout: 30_000 })
-  await expect(page.getByTestId('org-side-title')).toHaveText(`Book the movers ${STAMP}`)
+  await expect(page.getByTestId('org-side-title')).toHaveText(`Water the beds ${STAMP}`)
 })

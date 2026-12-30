@@ -194,7 +194,7 @@ test('task dependency references show current display names and preserve real ti
     return (await response.json()).task as { id: string }
   }
   const placeholder = await make('Ask Walnut', 'Ask Walnut')
-  const real = await make('Ask Bob about the lease', 'Ask Walnut')
+  const real = await make('Ask Bob about the seeds', 'Ask Walnut')
   const parent = await make(`Dependency display ${STAMP}`, 'Garden')
   const linked = await request.patch(`/api/tasks/${parent.id}`, { data: { add_depends_on: [real.id] } })
   expect(linked.ok()).toBe(true)
@@ -223,9 +223,9 @@ test('task dependency references show current display names and preserve real ti
   const dependencies = modal.getByTestId('task-detail-dependency')
   await expect(dependencies).toHaveCount(2)
   await expect(dependencies.filter({ hasText: 'Quick question' })).toHaveCount(1)
-  await expect(dependencies.filter({ hasText: 'Ask Bob about the lease' })).toHaveCount(1)
+  await expect(dependencies.filter({ hasText: 'Ask Bob about the seeds' })).toHaveCount(1)
   // A dependency is a task reference: its click closes the details and opens that task on Home,
-  // here only selecting it, as it has no session (178667afb: one action for every task chip).
+  // here only selecting it, as it has no session (one action for every task chip).
   await pointAt(page, dependencies.getByRole('button', { name: 'Quick question', exact: true }))
   await expect(modal).toHaveCount(0)
   // Selected where it is listed: a pinned card here (it was made pinned), else its list row.

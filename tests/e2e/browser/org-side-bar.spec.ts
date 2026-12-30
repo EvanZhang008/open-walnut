@@ -1,12 +1,12 @@
 /**
- * The Org node's one header and the side bar beside its chat (2026-11-02). Changed, Files, Terminal
+ * The Org node's one header and the side bar beside its chat. Changed, Files, Terminal
  * and Board are not relevant enough for the header's top right, so they are all in its kebab.
  * web/src/components/org/OrgNodeDetail.tsx, OrgTaskRail.tsx, SessionPanel's headerSlot.
  *
  * Scenario matrix:
  *  1. one header: the node's name once (the chat draws no header of its own), no Chat / Team / Board
  *     tabs; on its right the chat's labels, its kebab and the side bar's switch, nothing else: Watch,
- *     Locate, Minimize and the Tags list are the kebab's first rows (since 2026-11-23), each doing
+ *     Locate, Minimize and the Tags list are the kebab's first rows, each doing
  *     what its key did;
  *  2. the kebab holds Changed, Files, Terminal and Board: Files opens beside the chat (the chat
  *     stays), Board opens the side bar's Tasks on the lead's Board;
@@ -23,7 +23,7 @@
  *  9. Minimize in the header's kebab puts the node's chat on the app's taskbar; its chip selects the node again;
  * 10. a narrow node (640 px or less) keeps only the kebab and the side bar's switch at its right: the
  *     chat's state pills (Leader here) are the kebab's first row, each still opening what it opens
- *     (2026-11-23, the user's pick of ten header layouts, design 2); wide, they are back on the line.
+ *     (the name needs that room); wide, they are back on the line.
  * The fixture is shared, so this file makes its own projects and removes what it made.
  */
 import fs from 'node:fs'
@@ -203,7 +203,7 @@ test('one header: the name once, the chat\'s labels and kebab on its right, its 
   await expect(detail.locator('.org-detail-head').getByText('Files', { exact: true })).toHaveCount(0)
   await expect(detail.getByTestId('org-rail-toggle')).toHaveAttribute('aria-pressed', 'true')
   await expect(chat.getByText('I processed your message: snapshot-clean-turn:Started.').or(chat.getByText('Started.')).first()).toBeVisible({ timeout: 60_000 })
-  // One row on the avatar's centre line (the user's pick of 2026-11-23, design 4): the name, every
+  // One row on the avatar's centre line: the name, every
   // count and every key at the right share the avatar's centre, at each width that keeps one row.
   for (const width of [1440, 1280, 1100]) {
     await page.setViewportSize({ width, height: 900 })
@@ -242,7 +242,7 @@ test('a narrow node keeps only the kebab and the side bar\'s switch at its right
     // The name keeps its room: it is not cut.
     const title = detail.getByTestId('org-detail-title')
     expect(await title.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true)
-    // Two lines (the user's pick, design 2): the name's line holds the keys at the right on one centre;
+    // Two lines: the name's line holds the keys at the right on one centre;
     // the counts stand under the name, starting where it starts; the avatar is centred on both lines.
     const parts = await headParts(detail)
     expect(parts.tools.length, 'the kebab and the side bar\'s switch').toBe(2)
@@ -393,7 +393,7 @@ test('the kebab\'s Open group holds Changed, Files, Terminal and Board: Files op
   await shot(page, 'files')
   await chat.locator('.session-header-tool[data-header-id="files"]').click()
   await expect(chat).not.toHaveClass(/is-changed-open/)
-  // Its view closed, it stays full screen on the chat (the user's 2026-10-27 rule); Esc leaves it,
+  // Its view closed, it stays full screen on the chat; Esc leaves it,
   // and the node's header holds the chat's controls again.
   await page.keyboard.press('Escape')
   await expect(chat).toHaveClass(/has-host-header/)
@@ -659,11 +659,11 @@ test('a narrow window stacks the side bar above the chat, with no widen; a link 
 
 test('Quote on an ask in the side bar puts it into the chat beside it', async ({ page, request }) => {
   const { fixtureRoot } = await discoverBrowserFixture(TEST_PORT)
-  const id = await createTask(request, `Side lease ${STAMP}`, LED)
+  const id = await createTask(request, `Side shed ${STAMP}`, LED)
   const { sessionId } = await post<{ sessionId: string }>(request, '/api/sessions/quick-start', { cwd: `${fixtureRoot}/projects/walnut`, message: 'snapshot-clean-turn:Ready.', taskId: id })
   const sent = await request.post('/api/v1/human-inbox', {
     headers: { 'x-walnut-caller-sid': sessionId },
-    data: { subject: `Sign the side lease ${STAMP}`, type: 'action_required', user_kind: 'user_own', user_kind_why: 'The spec plays a decision only the user makes', markdown: 'Pick one. Both choices were tested and cost the same; the work waits on this pick.', actions: [{ id: 'yes', label: 'Yes', description: 'Sign the lease as drafted' }] },
+    data: { subject: `Repaint the side shed ${STAMP}`, type: 'action_required', user_kind: 'user_own', user_kind_why: 'The spec plays a decision only the user makes', markdown: 'Pick one. Both choices were tested and cost the same; the work waits on this pick.', actions: [{ id: 'yes', label: 'Yes', description: 'Repaint the shed as sketched' }] },
   })
   expect(sent.status(), await sent.text()).toBe(201)
   await expect.poll(async () => ((await (await request.get(`/api/tasks/${id}`)).json()).task?.user_status?.source ?? ''), { timeout: 60_000 }).toBe('letter')
@@ -681,14 +681,14 @@ test('Quote on an ask in the side bar puts it into the chat beside it', async ({
   const composer = detail.locator(`[data-testid="org-chat"] .session-panel[data-session-id="${ids.leadSid}"] .chat-input-textarea`)
   await expect(composer).toBeVisible({ timeout: 30_000 })
   await row.getByTestId('org-alert-quote').click()
-  await expect(composer).toHaveValue(new RegExp(`^> Side lease ${STAMP}: `), { timeout: 30_000 })
+  await expect(composer).toHaveValue(new RegExp(`^> Side shed ${STAMP}: `), { timeout: 30_000 })
   await expect(composer).toBeFocused()
   await expect(detail.getByTestId('org-rail')).toBeVisible()
 })
 
 test('What it reads from the node\'s kebab: Escape gives the focus back to that kebab, in the node\'s header', async ({ page }) => {
-  // The Org page draws the chat's kebab in its own header, outside the session panel: the dialog took the
-  // focus back to nowhere (2026-12-17, a walk on the user's data). It goes back to the menu that opened it.
+  // The Org page draws the chat's kebab in its own header, outside the session panel, so a dialog that
+  // looks for it only in the panel loses the focus. The focus goes back to the menu that opened it.
   await isolateUiPrefs(page)
   await pinPageFlags(page, { session_context_layers: true })
   await page.setViewportSize({ width: 1440, height: 900 })

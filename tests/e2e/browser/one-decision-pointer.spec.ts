@@ -4,7 +4,7 @@ import { isolateUiPrefs } from './todo-panel-helpers';
 import { discoverBrowserFixture } from './codex-test-audit';
 import { nodeSays } from './thread-reply-card-helpers';
 
-// An Org row draws only its avatar, its name and a dot (2026-11-22); its line is in its hover.
+// An Org row draws only its avatar, its name and a dot; its line is in its hover.
 const hoverHas = (text: string) => new RegExp(text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
 
 test.setTimeout(180_000);
@@ -20,20 +20,20 @@ test('a linked review decision has one task ask and a lead-thread pointer that r
     const id = (await res.json()).task.id as string;
     made.push(id); return id;
   };
-  const ask = 'Submit the Talos security review for public and private thread access?';
+  const ask = 'Submit the library shelf label plan for front and back rooms?';
   try {
     const leadRes = await request.post('/api/v1/org/projects', { data: { name: project } });
     expect(leadRes.ok(), await leadRes.text()).toBe(true);
     const lead = (await leadRes.json()).task.id as string; made.push(lead);
-    const owner = await create('Security review owner');
+    const owner = await create('Shelf label owner');
     const { fixtureRoot } = await discoverBrowserFixture(Number(process.env.PW_TEST_PORT ?? 3457));
     const start = await request.post('/api/sessions/quick-start', { data: { cwd: `${fixtureRoot}/projects/walnut`, message: 'snapshot-clean-turn:Ready.', taskId: lead } });
     expect(start.ok(), await start.text()).toBe(true);
-    // Seed a thread before its task asks: exactly the order that bypassed the old write check.
-    const thRes = await request.post(`/api/v1/tasks/${lead}/threads/open`, { data: { title: 'Thread read permission review', text: 'The request needs a security review.', from: 'task', state: 'needs', tasks: [owner] } });
+    // Seed a thread before its task asks: a check made only when the thread is written misses this order.
+    const thRes = await request.post(`/api/v1/tasks/${lead}/threads/open`, { data: { title: 'Library room label plan', text: 'The request needs a shelf label plan.', from: 'task', state: 'needs', tasks: [owner] } });
     expect(thRes.ok(), await thRes.text()).toBe(true);
     const thread = (await thRes.json()).thread.id as string;
-    await nodeSays(request, lead, thread, { ask, reply: `${ask} The review covers both channel kinds.`, tasks: [owner] });
+    await nodeSays(request, lead, thread, { ask, reply: `${ask} The plan covers both room kinds.`, tasks: [owner] });
     const set = await request.put(`/api/v1/tasks/${owner}/report`, { data: { state: 'needs', ask, user_kind: 'outward', user_kind_why: 'The person decides this submission.' } });
     expect(set.ok(), await set.text()).toBe(true);
     await expect.poll(async () => (await (await request.get(`/api/tasks/${owner}`)).json()).task?.user_status?.state).toBe('needs');
@@ -46,12 +46,12 @@ test('a linked review decision has one task ask and a lead-thread pointer that r
     await page.locator(`[data-testid="org-channel"][data-key="project:${project.toLowerCase()}"]`).click();
     const card = page.locator(`[data-testid="org-thread"][data-thread-id="${thread}"]`);
     await expect(card).toBeVisible();
-    await expect(card).toContainText('Security review owner');
+    await expect(card).toContainText('Shelf label owner');
     await expect(card.getByTestId('org-thread-state')).not.toHaveText('Needs you');
     await expect(card.getByTestId('org-thread-reply')).toHaveCount(0);
     await expect(card.getByTestId('org-thread-task')).toHaveCount(0);
     await expect(card).not.toContainText(ask);
-    await expect(page.locator(`[data-testid="org-channel"][data-key="project:${project.toLowerCase()}"]`)).toHaveAttribute('title', hoverHas('Asked in Security review owner'));
+    await expect(page.locator(`[data-testid="org-channel"][data-key="project:${project.toLowerCase()}"]`)).toHaveAttribute('title', hoverHas('Asked in Shelf label owner'));
     // Ordinary user navigation, scrolling and opening the conversation keep the owning task intact.
     await card.scrollIntoViewIfNeeded();
     await page.setViewportSize({ width: 1100, height: 800 });
@@ -66,7 +66,7 @@ test('a linked review decision has one task ask and a lead-thread pointer that r
     await expect.poll(async () => (await (await request.get(`/api/tasks/${owner}`)).json()).task?.user_status?.state).toBe('needs');
     await page.getByTestId('sidebar-org').click();
     await page.locator(`[data-testid="org-channel"][data-key="project:${project.toLowerCase()}"]`).click();
-    const changed = await request.put(`/api/v1/tasks/${owner}/report`, { data: { state: 'needs', ask: 'Choose the launch date for another feature?', ask_id: 'new', user_kind: 'user_own', user_kind_why: 'A separate scheduling choice.' } });
+    const changed = await request.put(`/api/v1/tasks/${owner}/report`, { data: { state: 'needs', ask: 'Choose the start time for the paper-boat race?', ask_id: 'new', user_kind: 'user_own', user_kind_why: 'A separate scheduling choice.' } });
     expect(changed.ok(), await changed.text()).toBe(true);
     await expect.poll(async () => (await (await request.get(`/api/v1/tasks/${lead}/threads/${thread}`)).json()).thread?.askedIn).toBeUndefined();
     await expect(card.getByTestId('org-thread-state')).toHaveText('Needs you');
@@ -129,9 +129,9 @@ test('a lead entry distinguishes a worker decision from a result, an answer and 
       await expect(channel).toHaveAttribute('title', hoverHas(line));
     }
     statuses.set(owner, quiet);
-    statuses.set(lead, { state: 'needs', source: 'session', ask: 'Choose the garden budget?', at: new Date().toISOString() });
+    statuses.set(lead, { state: 'needs', source: 'session', ask: 'Choose the garden layout?', at: new Date().toISOString() });
     await page.reload();
-    await expect(channel).toHaveAttribute('title', hoverHas('Decide: Choose the garden budget?'));
+    await expect(channel).toHaveAttribute('title', hoverHas('Decide: Choose the garden layout?'));
     await expect(channel).not.toHaveAttribute('title', hoverHas('Asked in'));
     await channel.click();
     await page.screenshot({ path: testInfo.outputPath('own-decision.png') });

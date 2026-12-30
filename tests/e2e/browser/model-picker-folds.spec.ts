@@ -1,11 +1,11 @@
 /**
- * The model picker's fold bar (PickerFoldBar), since 2026-11-21: model on the left, effort on
+ * The model picker's fold bar (PickerFoldBar): model on the left, effort on
  * the right, and under them only "Cost $X", "Speed N tok/s" and "Details", so the picker does not
  * show too much at once. Each opens its own part (the budget is under Cost), one at a time, and
  * every open starts with all of them closed. Speed is a rate in tokens per second, not a duration.
  *
- * The session is a Codex one shaped like the user's own screenshot (GPT-6.2-Sol at Max, $102,
- * context 767.6K of 828.4K); its last turn is a real Codex turn's numbers (137 output tokens of
+ * The session is a synthetic Codex fixture with a large cost and a nearly full context (GPT-6.2-Sol
+ * at Max, $102, context 767.6K of 828.4K); its last turn has made-up numbers (137 output tokens of
  * the last model call in 573 ms, so 239 tok/s; first token 2.6 s; the turn 52.9 s). Its Speed toggle
  * reads the session's average on GPT-6.2-Sol (12,800 tokens over 100 s of generation in 42 turns:
  * 128 tok/s).

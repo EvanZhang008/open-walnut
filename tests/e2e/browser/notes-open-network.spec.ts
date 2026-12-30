@@ -1,10 +1,10 @@
 /**
- * E2E: what opening a note costs on the wire (the "clicking a note takes
- * seconds" fix, 2026-09-24).
+ * E2E: what opening a note costs on the wire. Opening a note must stay fast,
+ * so it may not trigger redundant requests.
  *
  *  1. Switching notes fetches that note's CONTENT and nothing vault-wide: the
  *     note list and tag corpora are fetched once per page and then reused
- *     (they used to be refetched twice per click, ~600 KB on a real vault).
+ *     (refetching them per click is costly on a large vault).
  *  2. Re-opening a note never writes it back. The editor's normalization pass on
  *     open emits an update for many notes; once the disk holds the normalized
  *     bytes every later open used to PUT those same bytes again, and each such
@@ -31,7 +31,7 @@ const FOLDER = 'NetProbe'
 // A nested numbered list: tiptap re-emits an update when it normalizes it on open,
 // which is exactly the case that used to write the note straight back.
 const NOTE_A = `${FOLDER}/Nested List.md`
-const NOTE_A_BODY = '1. Walnut promotion\n   1. Hook\n      1. Lost session during restart\n      2. Want to quickly find the old session\n   2. Central agent to manage it\n'
+const NOTE_A_BODY = '1. Garden plan\n   1. Beds\n      1. Water the beds at noon\n      2. Sort the seed list by color\n   2. Repaint the shed door\n'
 const NOTE_B = `${FOLDER}/Plain Note.md`
 const NOTE_B_BODY = '# Plain\n\nA short note with the word sentinel-b in it.\n'
 // Never opened by a click before the hover test: a page restores its last active
@@ -114,7 +114,7 @@ test('a note switch fetches only its content; re-opening never writes back; an e
   // indentation, fence info strings) and write that once; what must never happen
   // is a write whose bytes equal the disk, which is every open after this one.
   await openFromTree(page, FOLDER, 'Nested List')
-  await expect(page.locator('.notes-editor-pane .notes-editor .tiptap').first()).toContainText('Lost session during restart')
+  await expect(page.locator('.notes-editor-pane .notes-editor .tiptap').first()).toContainText('Water the beds at noon')
   // Long enough for the 500 ms autosave window AND the corpora's debounced
   // refresh after a save (1.5 s): a normalization write here legitimately
   // refreshes the list/tags once, and that must not be mistaken for a per-switch
@@ -126,7 +126,7 @@ test('a note switch fetches only its content; re-opening never writes back; an e
   expect(only(hits, 'GET', '/api/notes-v2/list').length).toBeLessThanOrEqual(1 + normalizationWrites)
   expect(only(hits, 'GET', '/api/notes-v2/tags').length).toBeLessThanOrEqual(1 + normalizationWrites)
   const settledBytes = await readNote(NOTE_A)
-  expect(settledBytes).toContain('Lost session during restart')
+  expect(settledBytes).toContain('Water the beds at noon')
 
   // Switch: one content fetch, no corpora, no write.
   let mark = hits.length
@@ -186,7 +186,7 @@ test('a note the page already holds paints from cache before the server answers'
   await gotoNotes(page)
   const editor = page.locator('.notes-editor-pane .notes-editor .tiptap').first()
   await openFromTree(page, FOLDER, 'Nested List')
-  await expect(editor).toContainText('Lost session during restart')
+  await expect(editor).toContainText('Water the beds at noon')
   await openFromTree(page, FOLDER, 'Plain Note')
   await expect(editor).toContainText('sentinel-b')
   await page.waitForTimeout(1500) // the first open's normalization write settles
@@ -206,7 +206,7 @@ test('a note the page already holds paints from cache before the server answers'
   })
 
   await page.locator('.notes-tree-file', { hasText: 'Nested List' }).first().click()
-  await expect(editor, 'painted from the cache while every read is held').toContainText('Lost session during restart')
+  await expect(editor, 'painted from the cache while every read is held').toContainText('Water the beds at noon')
   expect(await page.evaluate(() => (window as unknown as { __spinnerSeen: boolean }).__spinnerSeen)).toBe(false)
   await page.unroute('**/api/notes-v2/content/**')
   assertNoCrash()
@@ -230,7 +230,7 @@ test('an edit made right before switching notes is saved by the departing editor
   await page.keyboard.press('End')
   await page.keyboard.type(' quick-switch-probe')
   await page.locator('.notes-tree-file', { hasText: 'Nested List' }).first().click()
-  await expect(editor).toContainText('Lost session during restart')
+  await expect(editor).toContainText('Water the beds at noon')
   await expect.poll(async () => (await readNote(NOTE_B)).includes('quick-switch-probe'), { timeout: 5000 }).toBe(true)
 
   // Coming back shows the saved text at once (the cache learned the write too).

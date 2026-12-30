@@ -1,5 +1,5 @@
 /**
- * The Org page's "Needs you" rows (since 2026-10-26; Snooze added 2026-10-31):
+ * The Org page's "Needs you" rows:
  *   - each row is the task's name (a link to it), Quote, Answer and Snooze, nothing else
  *   - Answer renders in the row itself, in a form that fits the question: yes/no or multiple choice
  *   - after a click, Snooze shows the time the row is snoozed until
@@ -134,10 +134,10 @@ test.beforeAll(async ({ request }) => {
   const { fixtureRoot } = await discoverBrowserFixture(TEST_PORT)
   cwd = `${fixtureRoot}/projects/walnut`
   ids.q = await createTask(request, `Pick a stage ${STAMP}`)
-  ids.letter = await createTask(request, `Lease ${STAMP}`)
+  ids.letter = await createTask(request, `Race form ${STAMP}`)
   ids.choice = await createTask(request, `Plan ${STAMP}`)
   ids.open = await createTask(request, `Venue ${STAMP}`)
-  ids.words = await createTask(request, `Budget ${STAMP}`)
+  ids.words = await createTask(request, `Seed list ${STAMP}`)
   const contact = await post<{ task: { id: string } }>(request, '/api/v1/org/contact', { to: PROJECT })
   ids.lead = contact.task.id
   made.push(ids.lead)
@@ -145,10 +145,10 @@ test.beforeAll(async ({ request }) => {
   // A live question in its session.
   ids.qSid = await startSession(request, ids.q, 'status-permission-test:AskUserQuestion', 'default')
   // A decision letter with two actions.
-  const letterSid = await startSession(request, ids.letter, `Lease ready ${STAMP}`)
+  const letterSid = await startSession(request, ids.letter, `Race form ready ${STAMP}`)
   const sent = await request.post('/api/v1/human-inbox', {
     headers: { 'x-walnut-caller-sid': letterSid },
-    data: { subject: `Sign the lease ${STAMP}?`, type: 'action_required', user_kind: 'user_own', user_kind_why: 'The spec plays a decision only the user makes', markdown: 'Pick one. Both choices were tested and cost the same; the work waits on this pick.', actions: [{ id: 'sign', label: 'Sign it' }, { id: 'wait', label: 'Not yet' }] },
+    data: { subject: `Sign the paper-boat race form ${STAMP}?`, type: 'action_required', user_kind: 'user_own', user_kind_why: 'The spec plays a decision only the user makes', markdown: 'Pick one. Both choices were tested and cost the same; the work waits on this pick.', actions: [{ id: 'sign', label: 'Sign it' }, { id: 'wait', label: 'Not yet' }] },
   })
   expect(sent.status(), await sent.text()).toBe(201)
   // A choice on the VP's Board about one of its project's tasks (not its subtask).
@@ -189,9 +189,9 @@ test.afterAll(async ({ request }) => {
 test('each row is its summary, its task, the answer and small Quote and Snooze; the rows hold still under the pointer; the name opens the task', async ({ page, request }) => {
   await openTeam(page)
   const row = alertRow(page, ids.letter)
-  await expect(row.getByTestId('org-alert-link')).toHaveText(`Lease ${STAMP}`, { timeout: 60_000 })
+  await expect(row.getByTestId('org-alert-link')).toHaveText(`Race form ${STAMP}`, { timeout: 60_000 })
   await expect(row.getByTestId('org-alert-link')).toHaveAttribute('href', `/tasks/${ids.letter}`)
-  await expect(row.getByTestId('org-ask-summary')).toHaveText(`Sign the lease ${STAMP}?`)
+  await expect(row.getByTestId('org-ask-summary')).toHaveText(`Sign the paper-boat race form ${STAMP}?`)
   await page.getByTestId('org-alerts').screenshot({ path: `test-results/org-alert-rows-${test.info().project.name}.png` })
   // Under the pointer the rows hold their order: a new ask joins at the end.
   const order = () => page.getByTestId('org-alert').evaluateAll((els) => els.map((e) => e.getAttribute('data-task-id')))
@@ -357,7 +357,7 @@ test('a decision letter: its two actions in the row, one click answers it, the r
   await expect.poll(async () => {
     const res = await request.get('/api/v1/human-inbox')
     const list = ((await res.json()).letters ?? []) as Array<{ subject: string; answered?: { actionId: string; freeText?: string } }>
-    return list.find((l) => l.subject === `Sign the lease ${STAMP}?`)?.answered ?? null
+    return list.find((l) => l.subject === `Sign the paper-boat race form ${STAMP}?`)?.answered ?? null
   }, { timeout: 30_000 }).toMatchObject({ actionId: 'sign' })
 })
 
@@ -518,7 +518,7 @@ test('Quote puts the ask in this VP\'s chat, ahead of what was typed, not in its
   // Quote puts the ask into the chat beside the side bar.
   const composer = () => page.locator(`[data-testid="org-chat"] .session-panel[data-session-id="${ids.leadSid}"] .chat-input-textarea`)
   await alertRow(page, ids.words).getByTestId('org-alert-quote').click()
-  await expect(composer()).toHaveValue(new RegExp(`^> Budget ${STAMP}: Quote me ${STAMP}`), { timeout: 30_000 })
+  await expect(composer()).toHaveValue(new RegExp(`^> Seed list ${STAMP}: Quote me ${STAMP}`), { timeout: 30_000 })
   // This chat's panel took it: focus is in it and the page stays on the Org page. The Home column
   // of the same session shows the same words, since a session keeps one draft (utils/drafts.ts).
   await expect(composer()).toBeFocused()

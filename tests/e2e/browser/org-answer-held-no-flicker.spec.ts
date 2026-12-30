@@ -1,15 +1,14 @@
 /**
  * An ask answered from its Org row stays answered on the page while the answer is on its way, however
- * long that takes (2026-11-19: the page predicted Working for 10 s; an answer that reached its session
- * later than that put the row back under Needs you, and a moment later the server's Working took it
- * away again, a visible flicker).
+ * long that takes. A prediction of Working that ends after a fixed 10 s would put the row of a slower
+ * answer back under Needs you until the server's Working takes it away again, a visible flicker.
  *
- * The prediction is now held while the answer is on its way (OrgPage answers.start: predictStatus
+ * The prediction is held while the answer is on its way (OrgPage answers.start: predictStatus
  * with `holds` and a 60 s `keepMs`, web/src/components/org/org-answered.ts), and the server derives
  * a turn that starts on its fast lane (src/core/user-status-sync.ts sessionMovesNow).
  *
  * Scenario matrix (a lead's Tasks, a decision letter's two actions in its row):
- *  1. Answered with the answer POST held for 12 s (past the old 10 s): the row goes on the click and
+ *  1. Answered with the answer POST held for 12 s (past a fixed 10 s): the row goes on the click and
  *     is drawn in no frame while the answer is held; the Home row of the task reads no Needs you
  *     either; after the release the answer is on record.
  *  2. A refused answer bringing the row back with its reason is org-alert-answer.spec.ts's.
@@ -43,20 +42,20 @@ async function post<T>(request: APIRequestContext, url: string, data: unknown, h
 test.beforeAll(async ({ request }) => {
   const { fixtureRoot } = await discoverBrowserFixture(TEST_PORT)
   const cwd = `${fixtureRoot}/projects/walnut`
-  const { task } = await post<{ task: { id: string } }>(request, '/api/tasks', { title: `Lease ${STAMP}`, project: PROJECT, source: 'local' })
+  const { task } = await post<{ task: { id: string } }>(request, '/api/tasks', { title: `Shelf labels ${STAMP}`, project: PROJECT, source: 'local' })
   ids.letter = task.id
   made.push(task.id)
   // A second task: a project of one task has no lead (its contact is the task itself).
-  const other = await post<{ task: { id: string } }>(request, '/api/tasks', { title: `Deposit ${STAMP}`, project: PROJECT, source: 'local' })
+  const other = await post<{ task: { id: string } }>(request, '/api/tasks', { title: `Returns box ${STAMP}`, project: PROJECT, source: 'local' })
   made.push(other.task.id)
   const contact = await post<{ task: { id: string } }>(request, '/api/v1/org/contact', { to: PROJECT })
   ids.lead = contact.task.id
   made.push(ids.lead)
   await post(request, '/api/sessions/quick-start', { cwd, message: `Held lead ready ${STAMP}`, taskId: ids.lead })
-  const { sessionId } = await post<{ sessionId: string }>(request, '/api/sessions/quick-start', { cwd, message: `Lease ready ${STAMP}`, taskId: ids.letter })
+  const { sessionId } = await post<{ sessionId: string }>(request, '/api/sessions/quick-start', { cwd, message: `Shelf labels ready ${STAMP}`, taskId: ids.letter })
   const sent = await request.post('/api/v1/human-inbox', {
     headers: { 'x-walnut-caller-sid': sessionId },
-    data: { subject: `Sign the lease ${STAMP}?`, type: 'action_required', user_kind: 'user_own', user_kind_why: 'The spec plays a decision only the user makes', markdown: 'Pick one. Both choices were tested and cost the same; the work waits on this pick.', actions: [{ id: 'sign', label: 'Sign it' }, { id: 'wait', label: 'Not yet' }] },
+    data: { subject: `Print the shelf labels ${STAMP}?`, type: 'action_required', user_kind: 'user_own', user_kind_why: 'The spec plays a decision only the user makes', markdown: 'Pick one. Both choices were tested and work the same; the work waits on this pick.', actions: [{ id: 'print', label: 'Print them' }, { id: 'wait', label: 'Not yet' }] },
   })
   expect(sent.status(), await sent.text()).toBe(201)
   expect((await request.patch(`/api/tasks/${ids.letter}`, { data: { phase: 'NEED_ACTION' } })).ok()).toBe(true)
@@ -104,7 +103,7 @@ test('an answer held past ten seconds never puts its row back under Needs you', 
   const held: Route[] = []
   await page.route('**/api/v1/human-inbox/*/answer', (route) => { sent += 1; held.push(route) })
   const inline = page.locator(`[data-testid="org-answer-inline"][data-answer-task="${ids.letter}"]`)
-  await inline.getByTestId('org-answer-letter').getByTestId('org-answer-option').filter({ hasText: 'Sign it' }).click()
+  await inline.getByTestId('org-answer-letter').getByTestId('org-answer-option').filter({ hasText: 'Print them' }).click()
   await expect(row).toHaveCount(0, { timeout: 700 })
   const seen = await watchRow(page, ids.letter)
   await page.waitForTimeout(HOLD_MS)
@@ -117,6 +116,6 @@ test('an answer held past ten seconds never puts its row back under Needs you', 
   await page.unroute('**/api/v1/human-inbox/*/answer')
   await expect.poll(async () => {
     const list = ((await (await request.get('/api/v1/human-inbox')).json()).letters ?? []) as Array<{ subject: string; answered?: { actionId: string } }>
-    return list.find((l) => l.subject === `Sign the lease ${STAMP}?`)?.answered?.actionId ?? ''
-  }, { timeout: 30_000 }).toBe('sign')
+    return list.find((l) => l.subject === `Print the shelf labels ${STAMP}?`)?.answered?.actionId ?? ''
+  }, { timeout: 30_000 }).toBe('print')
 })

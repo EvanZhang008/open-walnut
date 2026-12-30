@@ -1,7 +1,7 @@
 /**
  * A send from the chat of an Org node draws each big component only the few times it must.
  *
- * The complaint (2026-12-02, task 9bceb9f2): on the Mac app 21 of 41 sends on /org missed the
+ * The complaint (2026-12-02): on the Mac app 21 of 41 sends on /org missed the
  * send budget (client-budgets.ts `send`, 200 ms), against 20 of 80 on Home, though the server
  * answered in 50 to 130 ms. The main-thread blocks 0.1 to 1.3 s after those sends drew
  * SessionPanelBody and SessionChatHistory 6 to 14 times and OrgThreads 4 to 10 times, and the page
@@ -201,7 +201,7 @@ async function quiet(page: Page): Promise<void> {
  * A count that the next minute could fall into (or that starts within 3 s after one, whose tick
  * may still be on its way: a late timer) first waits for a draw of the list after that minute (or
  * for the minute to be 3 s past, should the list draw nothing for it), then for the page to go quiet.
- * Before (2026-12-13, task 9bceb9f2): a write whose window held the minute counted that draw as
+ * Before (2026-12-13): a write whose window held the minute counted that draw as
  * the write's, OrgThreads 1 in 2 of 20 runs; started 500 ms before a minute, in 4 of 4.
  * Every count of this spec starts here: it runs on the wall clock (a send's ack is timed), so a
  * count that skips this takes the minute's draw one run in about ten.

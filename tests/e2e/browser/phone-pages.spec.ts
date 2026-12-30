@@ -22,7 +22,7 @@ import {
 import { reservePort } from './fixture-port'
 
 const SHOTS = '/tmp/mobile-web/phone-pages'
-const SESSION_TASK_TITLE = 'Quarterly invoice reconciliation'
+const SESSION_TASK_TITLE = 'Quarterly orchard watering'
 const SESSION_TASK_ID = 'mpwidref-7c2e'
 const SESSION_ID = 'pw-idref-target-session'
 const SIZES = [{ width: 390, height: 844 }, { width: 375, height: 667 }, { width: 320, height: 568 }]
@@ -274,19 +274,19 @@ for (const size of SIZES) {
   })
 }
 
-/** Search answers: the three groups for "invoice", nothing for anything else. */
+/** Search answers: the three groups for "orchard", nothing for anything else. */
 async function stubSearch(page: Page): Promise<void> {
   await page.route('**/api/search?**', async (route) => {
     const q = new URL(route.request().url()).searchParams.get('q') ?? ''
-    const results = /invoice/i.test(q) ? [
-      { type: 'task', title: SESSION_TASK_TITLE, snippet: 'invoice totals for the quarter', taskId: SESSION_TASK_ID, score: 0.9, matchField: 'title' },
-      { type: 'session', title: 'Invoice reconciliation run', snippet: 'matched the invoice rows', taskId: SESSION_TASK_ID, sessionId: SESSION_ID, score: 0.8, matchField: 'transcript' },
+    const results = /orchard/i.test(q) ? [
+      { type: 'task', title: SESSION_TASK_TITLE, snippet: 'orchard rows to water in the garden', taskId: SESSION_TASK_ID, score: 0.9, matchField: 'title' },
+      { type: 'session', title: 'Orchard watering run', snippet: 'matched the orchard rows', taskId: SESSION_TASK_ID, sessionId: SESSION_ID, score: 0.8, matchField: 'transcript' },
     ] : []
     await route.fulfill({ json: { results } })
   })
   await page.route('**/api/notes-v2/search**', async (route) => {
     const q = new URL(route.request().url()).searchParams.get('q') ?? ''
-    const results = /invoice/i.test(q) ? [{ path: 'Finance/invoice-checklist.md', title: 'Invoice checklist', snippet: 'steps for an invoice' }] : []
+    const results = /orchard/i.test(q) ? [{ path: 'Garden/orchard-checklist.md', title: 'Orchard checklist', snippet: 'steps for an orchard' }] : []
     await route.fulfill({ json: { results } })
   })
 }
@@ -323,7 +323,7 @@ test('C76: the home search opens a full-screen layer with Tasks, Sessions and No
   await expect(field).toHaveAttribute('enterkeyhint', 'search')
   const cancel = page.locator('.phone-topbar').getByRole('button', { name: 'Cancel' })
   expect((await cancel.boundingBox())!.height).toBeGreaterThanOrEqual(44)
-  await field.fill('invoice')
+  await field.fill('orchard')
   const layer = page.getByTestId('phone-search-layer')
   for (const group of ['Tasks', 'Sessions', 'Notes']) await expect(layer.getByRole('heading', { name: group })).toBeVisible({ timeout: 10_000 })
   for (const box of await Promise.all((await layer.locator('.phone-search-row').all()).map((r) => r.boundingBox()))) {
@@ -344,7 +344,7 @@ test('C76: the home search opens a full-screen layer with Tasks, Sessions and No
 
 test('N26: search has Cancel and no Back, and a snippet reads as plain words', async ({ page }) => {
   await page.route('**/api/search?**', (route) => route.fulfill({ json: { results: [
-    { type: 'session', title: 'Invoice **reconciliation** run', snippet: '## Totals\n- <mark>invoice</mark> rows &amp; the [ledger](https://example.test/l) `matched`', taskId: SESSION_TASK_ID, sessionId: SESSION_ID, score: 0.8, matchField: 'transcript' },
+    { type: 'session', title: 'Orchard **watering** run', snippet: '## Totals\n- <mark>orchard</mark> rows &amp; the [seed list](https://example.test/l) `matched`', taskId: SESSION_TASK_ID, sessionId: SESSION_ID, score: 0.8, matchField: 'transcript' },
   ] } }))
   await page.route('**/api/notes-v2/search**', (route) => route.fulfill({ json: { results: [] } }))
   const errors = await boot(page)
@@ -352,11 +352,11 @@ test('N26: search has Cancel and no Back, and a snippet reads as plain words', a
   const bar = page.locator('.phone-topbar')
   await expect(bar.getByRole('button', { name: 'Cancel' })).toBeVisible()
   await expect(bar.getByRole('button', { name: 'Back' })).toHaveCount(0)
-  await page.locator('.phone-search-input').fill('invoice')
+  await page.locator('.phone-search-input').fill('orchard')
   const row = page.getByTestId('phone-search-layer').locator('.phone-search-row').first()
   await expect(row).toBeVisible({ timeout: 10_000 })
-  await expect(row.locator('.phone-search-row-title')).toHaveText('Invoice reconciliation run')
-  await expect(row.locator('.phone-search-row-snippet')).toHaveText('Totals invoice rows & the ledger matched')
+  await expect(row.locator('.phone-search-row-title')).toHaveText('Orchard watering run')
+  await expect(row.locator('.phone-search-row-snippet')).toHaveText('Totals orchard rows & the seed list matched')
   await page.screenshot({ path: `${SHOTS}/${test.info().project.name}-n26-search.png` })
   await bar.getByRole('button', { name: 'Cancel' }).tap()
   await expect(page.getByTestId('phone-search-layer')).toHaveCount(0)
@@ -383,7 +383,7 @@ for (const size of SIZES) {
     await stubSearch(page)
     const errors = await boot(page)
     await openSearch(page)
-    await page.locator('.phone-search-input').fill('invoice')
+    await page.locator('.phone-search-input').fill('orchard')
     await expect(page.getByTestId('phone-search-layer').getByRole('heading', { name: 'Notes' })).toBeVisible({ timeout: 10_000 })
     expect(await page.evaluate(() => window.visualViewport?.scale ?? 1)).toBe(1)
     await scan(page, '[data-testid="phone-search-layer"]', `search-${size.width}`)

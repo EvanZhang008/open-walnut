@@ -28,8 +28,8 @@ interface Fixture { port: number }
 const SHOTS = process.env.PLUGIN_MIC_SHOTS ?? '/tmp/plugin-mic'
 const APP_PATH = '/apps/plugin-mic-fixture~main'
 /** What the engine hears while recording, and in the whole clip once stopped. */
-const DRAFTED = 'why does phase'
-const FULL = 'why does phase two matter so much'
+const DRAFTED = 'when does the'
+const FULL = 'when does the oven timer ring next'
 let fixture: Fixture
 let child: ChildProcessWithoutNullStreams | null = null
 

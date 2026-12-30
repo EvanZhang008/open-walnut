@@ -1,9 +1,9 @@
 /**
  * Folder picker: what plain Enter does, and Quick access for a user with no history.
  *
- * The fresh-install walk found two gaps: a user typed a folder and pressed Enter,
- * and nothing happened (only ⇧Enter or a small button worked); and the first open
- * showed every home subfolder (Library, Music, ...) with no starting point.
+ * Plain Enter must act on a typed folder, so that ⇧Enter or the small button is not
+ * the only way to use it. With no history, the first open must offer a starting point
+ * instead of only listing every home subfolder (Library, Music, ...).
  *
  *   (i)   a typed folder that exists: Enter uses it (exact name, and trailing slash,
  *         where the listing highlights no child so Enter cannot open one)

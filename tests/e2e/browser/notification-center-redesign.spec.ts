@@ -792,7 +792,7 @@ test('a multi-question, multi-select, free-text ask is answered entirely in the 
   // closed on an unpinned toast, so the toast still being here IS the assertion.
   await page.waitForTimeout(16_000)
   await expect(toast).toHaveCount(1)
-  await questions.nth(2).locator('.nfc-answer-input').fill('deploy after the 5pm freeze lifts')
+  await questions.nth(2).locator('.nfc-answer-input').fill('open after the paper boats dry')
   await expect(submit).toBeEnabled()
   await page.screenshot({ path: `${SCREENSHOT_DIR}/toast-full-answer-form.png`, fullPage: true })
 
@@ -806,7 +806,7 @@ test('a multi-question, multi-select, free-text ask is answered entirely in the 
     answers: {
       [RICH_QUESTIONS.target]: 'staging, prod-west',
       [RICH_QUESTIONS.reviewers]: 'The on-call',
-      [RICH_QUESTIONS.window]: 'deploy after the 5pm freeze lifts',
+      [RICH_QUESTIONS.window]: 'open after the paper boats dry',
     },
   })
   await page.screenshot({ path: `${SCREENSHOT_DIR}/toast-full-answer-submitted.png`, fullPage: true })

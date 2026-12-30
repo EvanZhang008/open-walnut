@@ -1,10 +1,9 @@
 /**
- * A question with one answer is one button (src/core/ask-choice-count.ts; 2026-11-30: a task asking
- * the user "I am ready" had to add a made-up second answer, "not today, try tomorrow", because a
- * single choice took 2 to 5 options).
+ * A question with one answer is one button (src/core/ask-choice-count.ts): a single choice accepts
+ * one option, so a task that only needs a go-ahead does not have to add a made-up second answer.
  *   1. A task's ask set from outside its turn (task_report_set) with ONE option: its thread card
  *      shows that one button, no Acknowledge, and a click puts it in the task's chat.
- *   2. The task's own thread waiting on him with ONE option (thread_update): the same, and the
+ *   2. The task's own thread waiting on the user with ONE option (thread_update): the same, and the
  *      thread leaves needs.
  * Proof video: PROOF_VIDEO_DIR=<dir> (proof-video.ts).
  */
@@ -18,7 +17,7 @@ import { startProofVideo } from './proof-video'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const STAMP = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`
-const ASK = `Start the device session test now ${STAMP}?`
+const ASK = `Start the paper boat race now ${STAMP}?`
 const READY = `I am ready ${STAMP}`
 const made: string[] = []
 let taskId = ''
@@ -27,7 +26,7 @@ let oneCardWas: OneCardWas | null = null
 
 test.describe.configure({ mode: 'serial' })
 test.setTimeout(240_000)
-// His window (a 14-inch MacBook's default).
+// A common laptop window size.
 test.use({ viewport: { width: 1512, height: 945 } })
 
 async function call<T>(request: APIRequestContext, method: 'post' | 'patch' | 'put', url: string, data: unknown, headers?: Record<string, string>): Promise<T> {
@@ -62,11 +61,11 @@ test.beforeAll(async ({ request }) => {
   if (TEST_PORT === 3456) throw new Error('These checks write tasks and threads: run them on a test server, never production')
   const { fixtureRoot } = await discoverBrowserFixture(TEST_PORT)
   oneCardWas = await setOneCard(request, true)
-  const { task } = await call<{ task: { id: string } }>(request, 'post', '/api/tasks', { title: `Device session test ${STAMP}`, project: `Lab ${STAMP}`, source: 'local' })
+  const { task } = await call<{ task: { id: string } }>(request, 'post', '/api/tasks', { title: `Paper boat race ${STAMP}`, project: `Pond ${STAMP}`, source: 'local' })
   taskId = task.id
   made.push(taskId)
-  ;({ sessionId: sid } = await call<{ sessionId: string }>(request, 'post', '/api/sessions/quick-start', { cwd: `${fixtureRoot}/projects/walnut`, message: `Lab ready ${STAMP}`, taskId }))
-  await expect.poll(() => historyOf(request), { timeout: 90_000 }).toContain(`Lab ready ${STAMP}`)
+  ;({ sessionId: sid } = await call<{ sessionId: string }>(request, 'post', '/api/sessions/quick-start', { cwd: `${fixtureRoot}/projects/walnut`, message: `Pond ready ${STAMP}`, taskId }))
+  await expect.poll(() => historyOf(request), { timeout: 90_000 }).toContain(`Pond ready ${STAMP}`)
   await call(request, 'patch', `/api/tasks/${taskId}`, { threads_on: true })
 })
 
@@ -89,14 +88,14 @@ test('a one-option ask and a one-option thread each show one button, and a click
   const video = await startProofVideo(page)
 
   // ── 1. task_report_set with one option ──
-  const filed = await call<{ thread: { id: string } }>(request, 'post', `/api/v1/tasks/${taskId}/threads`, { text: 'Run the device session test with me' })
+  const filed = await call<{ thread: { id: string } }>(request, 'post', `/api/v1/tasks/${taskId}/threads`, { text: 'Run the paper boat race with me' })
   const asked = filed.thread.id
   await call(request, 'patch', `/api/v1/tasks/${taskId}/threads/${asked}`,
-    { title: `Device session test ${STAMP}`, reply: 'The build is on the device and the script is ready; it starts when you say so.', state: 'answered' },
+    { title: `Paper boat race ${STAMP}`, reply: 'The boats are on the pond and the course is ready; it starts when you say so.', state: 'answered' },
     { 'x-walnut-caller-sid': sid })
   expect((await request.patch(`/api/tasks/${taskId}`, { data: { phase: 'NEED_ACTION' } })).ok()).toBe(true)
   await call(request, 'put', `/api/v1/tasks/${taskId}/report`, {
-    state: 'needs', ask: ASK, ask_more: 'It takes ten minutes at the device; nothing runs until you click.',
+    state: 'needs', ask: ASK, ask_more: 'It takes ten minutes at the pond; nothing starts until you click.',
     ask_kind: 'single', ask_options: [{ id: 'ready', label: READY, recommended: true }],
   })
   await expect.poll(() => askIdOf(request), { timeout: 60_000 }).toMatch(/^ask-/)
@@ -114,20 +113,20 @@ test('a one-option ask and a one-option thread each show one button, and a click
   await card.scrollIntoViewIfNeeded()
   await video.caption('A question with one answer (task_report_set): one button, no made-up second one')
   await video.hold(2200)
-  await video.caption('He clicks it')
+  await video.caption('The user clicks it')
   await choices.first().click()
   await expect.poll(() => historyOf(request), { timeout: 60_000 }).toContain(READY)
   await expect.poll(async () => (await threadsOf(request)).find((t) => t.id === asked)?.heldAsk?.id ?? '', { timeout: 60_000 }).toBe('')
   await expect(card.locator('[data-testid="action-item"]')).toHaveCount(0, { timeout: 30_000 })
-  await video.caption('His answer reached the task\'s chat and the ask left the card')
+  await video.caption('The answer reached the task\'s chat and the ask left the card')
   await video.hold(1800)
 
-  // ── 2. The task's own thread waiting on him with one option ──
-  const own = (await call<{ thread: { id: string } }>(request, 'post', `/api/v1/tasks/${taskId}/threads`, { text: `Second run on the device ${STAMP}` })).thread.id
-  const again = `Start the second run ${STAMP}`
+  // ── 2. The task's own thread waiting on the user with one option ──
+  const own = (await call<{ thread: { id: string } }>(request, 'post', `/api/v1/tasks/${taskId}/threads`, { text: `Second race on the pond ${STAMP}` })).thread.id
+  const again = `Start the second race ${STAMP}`
   await call(request, 'patch', `/api/v1/tasks/${taskId}/threads/${own}`, {
-    title: `Second device run ${STAMP}`, reply: 'The second run needs the device unlocked at your desk; it starts when you click.', state: 'needs',
-    user_kind: 'user_own', user_kind_why: 'Only he can be at the device', options: [{ id: 'go', label: again, recommended: true }],
+    title: `Second boat race ${STAMP}`, reply: 'The second race needs you at the pond with your boat; it starts when you click.', state: 'needs',
+    user_kind: 'user_own', user_kind_why: 'Only the user can be at the pond', options: [{ id: 'go', label: again, recommended: true }],
   }, { 'x-walnut-caller-sid': sid })
   const ownCard = pane.locator(`[data-testid="org-thread"][data-thread-id="${own}"]`)
   await expect(ownCard).toHaveAttribute('data-state', 'needs', { timeout: 30_000 })
@@ -135,7 +134,7 @@ test('a one-option ask and a one-option thread each show one button, and a click
   await expect(ownChoices).toHaveText([again])
   await expect(ownCard.getByTestId('org-thread-ack')).toHaveCount(0)
   await ownCard.scrollIntoViewIfNeeded()
-  await video.caption('A thread waiting on him with one option (thread_update): one button too')
+  await video.caption('A thread waiting on the user with one option (thread_update): one button too')
   await video.hold(2200)
   await ownChoices.first().click()
   await expect.poll(() => historyOf(request), { timeout: 60_000 }).toContain(again)

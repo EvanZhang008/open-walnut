@@ -1,8 +1,8 @@
 /**
- * The notification center joins the one notice card (2026-11-21 UI audit of the user's real feed:
- * the center's rows were a third card of their own). With the kinds his feed holds (this computer's
- * Claude Code not installed, a Rhythm break notice from 23 hours ago, letters from tasks with long
- * titles and a fork's machine name for a session, an error), the open panel is checked for:
+ * The notification center uses the one notice card, so its rows are not a separate card design.
+ * With a feed that mixes the notice kinds (Claude Code not installed on this computer, a Rhythm
+ * break notice whose break is over, letters from tasks with long titles and a fork's machine name
+ * for a session, an error), the open panel is checked for:
  *   - every row a NoticeCard; an unread row the same fill and frame as a read one (its status says
  *     "New"); the Claude Code notice the same card, its x at its top right, ONE main action, the
  *     manual command whole under "Other ways to set up";
@@ -13,7 +13,7 @@
  *   - the header's Clear and Quiet as tool buttons saying what they do;
  *   - a scrim over the page beside the panel, a click on which closes it;
  *   - the bell: one count badge, no dot on it.
- * And (2026-11-22 review) with a break that is still on, a pending ask on another computer and an
+ * And with a break that is still on, a pending ask on another computer and an
  * AI provider that does not answer:
  *   - a break's buttons render while it runs and leave the open panel when it ends;
  *   - the host of an ask on another computer is on its source line;
@@ -38,7 +38,7 @@ const INSTALL = 'curl -fsSL https://claude.ai/install.sh | bash'
 test.use({ viewport: { width: 1512, height: 920 }, deviceScaleFactor: 1 })
 test.describe.configure({ mode: 'serial', timeout: 120_000 })
 
-/** The feed as his Walnut wrote it on 2026-11-21 (neutral names), newest first. */
+/** An invented feed with one or more notices of each kind under test, in the stored format. */
 function feed(now: number): Array<Record<string, unknown>> {
   const breakEnds = now - 23 * HOUR + 10 * 60_000
   return [
@@ -55,7 +55,7 @@ function feed(now: number): Array<Record<string, unknown>> {
       id: 'pc-letter-1', kind: 'letter', severity: 'info', letterId: 'pc-l1', dedupKey: 'letter:pc-l1',
       title: 'Task “Garden planner for the spring beds”: the watering chart is redrawn',
       body: 'The watering chart is redrawn with the new bed sizes. Three pictures are attached here; reply "ok" and I print it on Friday.',
-      sessionId: 'cffc7f02-9b1e-4c55-8d0a-111111111111', taskId: 'pc-task-demo',
+      sessionId: 'ab0211cd-9b1e-4c55-8d0a-111111111111', taskId: 'pc-task-demo',
       sessionTitle: 'Fork of Session: garden — the chart draft', host: 'local',
       timestamp: now - 23 * HOUR + 60_000, read: false,
     },
@@ -155,8 +155,8 @@ for (const scheme of ['light', 'dark'] as const) {
     const fork = panel.locator('.notification-feed-item', { hasText: 'watering chart' })
     await expect(fork.locator('.nfc-row-source')).toHaveText('garden \u2014 the chart draft')
     await expect(fork).not.toContainText('Fork of Session')
-    await expect(fork).not.toContainText('cffc7f02')
-    await expect(fork.locator('.notification-feed-item-time')).toHaveAttribute('title', /Fork of Session[\s\S]*Session id: cffc7f02[\s\S]*Host: /)
+    await expect(fork).not.toContainText('ab0211cd')
+    await expect(fork.locator('.notification-feed-item-time')).toHaveAttribute('title', /Fork of Session[\s\S]*Session id: ab0211cd[\s\S]*Host: /)
     const image = panel.locator('.notification-feed-item', { hasText: 'soup chapter' })
     // Another computer stays on the line (a phone has no hover); this computer is no news.
     await expect(image.locator('.nfc-row-source')).toHaveText('Recipe book: soup chapter · Home · on Dev box')

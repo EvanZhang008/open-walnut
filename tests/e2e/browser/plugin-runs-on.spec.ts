@@ -1,6 +1,6 @@
 /**
- * A plugin's one "Runs on" row (experiment plugin_backend_on_host; the design the user picked on
- * 2026-11-29, option A), walked in Chromium as a person uses it: the mouse and the keyboard (Tab to
+ * A plugin's one "Runs on" row (experiment plugin_backend_on_host; one row holds the whole choice
+ * of machine), walked in Chromium as a person uses it: the mouse and the keyboard (Tab to
  * the key, Enter, the arrows, Escape), every state of the row, the calendar while its machine is
  * away, and the page with the experiment off.
  *
@@ -50,8 +50,8 @@ function viewOf(over: Partial<RunsOnInput> = {}): RunsOnView {
 /** A machine for the long lists (a menu capped by the window's height). */
 const macNamed = (i: number): RunsOnHost => ({ key: `mac-${i}`, label: `Studio Mac ${i}`, local: false, os: 'macos', tags: ['macos'], unknown: [], connected: i % 2 === 0 })
 
-const LONG_LEFT = 'The Mac mini in the back office upstairs, left desk'
-const LONG_RIGHT = 'The Mac mini in the back office upstairs, right desk'
+const LONG_LEFT = 'Sample machine with a long name for menus, left end'
+const LONG_RIGHT = 'Sample machine with a long name for menus, right end'
 
 const STATES = {
   /** 1b: Automatic, placed on Home Mac, where Walnut ran before it moved. */

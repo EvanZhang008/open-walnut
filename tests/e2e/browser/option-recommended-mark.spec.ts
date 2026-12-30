@@ -1,7 +1,7 @@
 /**
  * A question option an agent marked "(Recommended)" shows its words without the mark and
  * "Recommended" at the row's right end, as the phone and the Threads card show it; the answer
- * sent back is still the label as the agent wrote it (2026-11-26).
+ * sent back is still the label as the agent wrote it.
  *
  * Two of the web's question renderers: the session's question card (PromptCards) and the
  * notification center's answer form (PermissionAnswerForm). The prompt is dispatched on the
@@ -374,14 +374,14 @@ test("the notification center's rules list keeps each choice's words in its midd
 
 /**
  * Each kind of recommended row, drawn by the page's own CSS at the width of the Home rail's ask
- * card (174 px, 2026-11-26: a short label was squeezed into four lines beside its mark): the words
+ * card (174 px, where a mark beside a short label would squeeze it into four lines): the words
  * keep the row's width (at most two lines) and the mark is not beside a column of them.
  */
 test('a narrow recommended row keeps its words whole and puts the mark under them', async ({ page }) => {
   await isolateUiPrefs(page)
   await page.goto('/')
   await expect(page.locator('.main-page')).toBeVisible({ timeout: 30_000 })
-  const label = 'Renewed it on the dev box'
+  const label = 'Labeled it on the top row'
   const rows = await page.evaluate((words) => {
     const host = document.createElement('div')
     host.id = 'pw-narrow-rows'

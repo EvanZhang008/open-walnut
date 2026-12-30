@@ -1,7 +1,7 @@
 /**
  * Phone review fixes (nitpicks N3, N5, N14, N17, N21, N22, N24 and others):
- * each test pins one thing a reviewer found on a phone that the earlier specs
- * let through. WebKit with devices['iPhone 15'] first, chromium too.
+ * each test pins one phone layout requirement that the other specs do not
+ * cover. WebKit with devices['iPhone 15'] first, chromium too.
  */
 import fs from 'node:fs/promises'
 import { expect, test, type Page } from '@playwright/test'
@@ -265,12 +265,12 @@ async function emojiProneText(page: Page, root = 'body'): Promise<string[]> {
 
 test('C73, N13: home rows, the session menu and the center draw no emoji-prone glyph', async ({ page }) => {
   // The longest walk in this file (home, a session and its menu, Back, the center's
-  // four sections): 17 s on a warm fixture. As a worker's first test its first load
-  // compiles the SPA on the dev server while three other workers do the same, and
-  // page.goto alone took 24 s of the default 30 (clouddev, 4 workers).
+  // four sections). As a worker's first test its first load compiles the SPA on the
+  // dev server while other workers do the same, so page.goto alone can use most of
+  // the default 30 s timeout.
   test.setTimeout(60_000)
   const errors = await bootHome(page)
-  await openHomeRow(page, 'Walnut', 'Quarterly invoice reconciliation')
+  await openHomeRow(page, 'Walnut', 'Quarterly orchard watering')
   await expect(page.locator('.phone-topbar').getByRole('button', { name: 'Back' })).toBeVisible({ timeout: 15_000 })
   const more = page.locator('.phone-topbar').getByRole('button', { name: /more|actions/i }).first()
   await more.tap()

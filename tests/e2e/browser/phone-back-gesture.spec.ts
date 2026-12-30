@@ -9,7 +9,7 @@ import { expect, test, type Page } from '@playwright/test'
 import { isolateUiPrefs } from './todo-panel-helpers'
 import { PHONE, backButton, menuButton, openDrawer, openHomeRow } from './phone-helpers'
 
-const SESSION_TASK_TITLE = 'Quarterly invoice reconciliation'
+const SESSION_TASK_TITLE = 'Quarterly orchard watering'
 
 test.use({
   viewport: PHONE.viewport,

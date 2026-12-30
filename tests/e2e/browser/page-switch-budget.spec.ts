@@ -1,9 +1,9 @@
 /**
- * Every page of the rail shows within 300 ms of its click, at the user's page weight, in both engines.
+ * Every page of the rail shows within 300 ms of its click, at a heavy page weight, in both engines.
  *
  * Switching pages in the Mac app (WebKit) must take under about 0.3 s; even 1 s is too slow. Every
- * click must go to the new page first. On 2026-12-10 a Mac logged Home to Org
- * at 382 to 913 ms (client `pageSwitch` lines). The budget is the app's own (CLIENT_BUDGETS.pageSwitch,
+ * click must go to the new page first. The app logs each switch in its client `pageSwitch` lines.
+ * The budget is the app's own (CLIENT_BUDGETS.pageSwitch,
  * src/core/usage-watch/client-budgets.ts): from the click to the first frame that shows the new page,
  * drawn. The parts of a page that take longer (a chat's history, a list's rows) fill in after it.
  *
@@ -11,7 +11,7 @@
  * org of Main and six VPs with Main's chat and two chats pinned beside it. Each page of the rail is
  * visited once first (its data read, its code warm, as for a person who has used the app a while), then
  * timed from Home and back to Home, three times; all of it with the experiments as they ship and
- * with every experiment on, as the user's own Mac app runs (his config has every_experiment;
+ * with every experiment on (every_experiment;
  * quiet_rail, which moves four of these pages to the Apps page, stays off so each is a rail click);
  * in WebKit also with every experiment on but chat_glass_edges, the run judged there
  * (GLASS_DRAWN_IN_SOFTWARE: the glass is drawn in software on a dev host, on the GPU on a Mac).
@@ -56,12 +56,12 @@ const ROUNDS = Number(process.env.PW_PAGE_SWITCH_ROUNDS ?? 3)
  * Steps timed and printed but not judged here: Org's own three chats. Going there it mounts its
  * node's chat and the two pinned beside it in the page's first commit, one block of 1.2 to 2 s on
  * a dev host; coming back the commit that shows Home takes all three down (1.4 to 1.7 s in WebKit
- * there, 2026-12-11). The change that mounts them after the page is drawn, and lets them go after
+ * there). The change that mounts them after the page is drawn, and lets them go after
  * Home is, takes these entries out, and Org is judged both ways.
  */
 const NOT_JUDGED = new Set(['home>org', 'org>home'])
-/** The user's list on 2026-12-09: about 1,169 tasks, 84% of them completed. */
-const TASKS = 1169
+/** A large, long-used list: about 1,200 tasks, most of them completed. */
+const TASKS = 1200
 
 interface PageSpec { name: string; click: string; shown: string; filled: string }
 
@@ -202,15 +202,15 @@ async function idle(page: Page): Promise<void> {
   }))
 }
 
-// With the experiments as they ship (off), and every one on, as the user runs the Mac app (his
-// config, 2026-12-11). WebKit here names itself as the Mac app does (the Desktop Safari device's
+// With the experiments as they ship (off), and every one on, so both ends of the configuration
+// are covered. WebKit here names itself as the Mac app does (the Desktop Safari device's
 // Macintosh agent: webkit-engine.ts isMacDesktopWebKit), so its own paths run too. Every one on but
 // chat_glass_edges as well, in WebKit, where that run is the one judged (GLASS_DRAWN_IN_SOFTWARE).
 interface Mode { name: string; tag: string; flags?: Record<string, boolean>; webkitOnly?: boolean }
 const MODES: Mode[] = [
   { name: 'experiments as shipped', tag: '' },
   // All but quiet_rail, set off on its own: it takes Calendar, Tasks, Routines and Passwords off the
-  // rail to the Apps page (the user's Mac has it on), and each page here is timed by its click on the rail.
+  // rail to the Apps page, and each page here is timed by its click on the rail.
   { name: 'every experiment on', tag: '+every', flags: { every_experiment: true, quiet_rail: false } },
   { name: 'every experiment on but chat_glass_edges', tag: '+every-noglass', flags: { every_experiment: true, quiet_rail: false, chat_glass_edges: false }, webkitOnly: true },
 ]
@@ -218,7 +218,7 @@ const MODES: Mode[] = [
  * Playwright's WebKit on a Linux dev host draws in software, and chat_glass_edges (on with every
  * experiment: a backdrop blur on each chat's header, top strip and composer) makes any frame that
  * moves a chat under those bands cost 1.0 to 1.8 s there, against 130 to 350 ms with it off and 33
- * to 50 ms in Chromium (2026-12-11). The Mac app blurs on the GPU. So in WebKit the run with every
+ * to 50 ms in Chromium. The Mac app blurs on the GPU. So in WebKit the run with every
  * experiment on is timed and printed, not judged, and the one with every experiment but the glass
  * is judged.
  */

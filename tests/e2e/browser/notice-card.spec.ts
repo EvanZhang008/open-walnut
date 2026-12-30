@@ -28,7 +28,7 @@ const SESSION_ID = 'pw-vscode-session'
 const TASK_ID = 'pw-task-vscode'
 const NONCE = Date.now().toString(36)
 
-// NOTICE_SCHEME=light runs the first test in the light theme (the user's Mac app).
+// NOTICE_SCHEME=light runs the first test in the light theme.
 test.use({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2, colorScheme: process.env.NOTICE_SCHEME === 'light' ? 'light' : 'dark' })
 test.describe.configure({ mode: 'serial', timeout: 180_000 })
 
@@ -40,18 +40,18 @@ async function shot(page: Page, name: string): Promise<void> {
   await page.screenshot({ path: path.join(SHOTS, `${BEFORE ? 'before' : 'after'}-${name}.png`) })
 }
 
-/** The records as his Walnut wrote them (feed of 2026-11-20), each with its own key for this run. */
+/** Invented records in the shape the server sends, each with its own key for this run. */
 const DISK = {
   kind: 'operation-error', severity: 'error', audience: 'user', needsYou: 'disk-full', category: 'Data & Sync',
   recoveryKey: 'health:disk.free', title: 'Disk space low',
-  body: 'Free space on the disk that holds Walnut\'s data. Walnut frees what it can rebuild first. 3 of 3 periods crossed < 30 GB Walnut tried: ran the task-directory sweep: 0 directories removed, 0.0 GB freed',
+  body: 'Free space on the disk that holds Walnut\'s data. Walnut frees what it can rebuild first. 2 of 2 periods crossed < 10 GB Walnut tried: ran the task-directory sweep: 0 directories removed, 0.0 GB freed',
   dedupKey: `error:health:disk.free-${NONCE}`, timestamp: Date.now(),
 }
 const ASK = {
   kind: 'permission', severity: 'warning', title: 'mcp__walnut__mail_read', body: 'Needs permission approval',
   dedupKey: `perm:req-notice-${NONCE}`, requestId: `req-notice-${NONCE}`, toolName: 'mcp__walnut__mail_read',
   input: { id: 'mail-1' }, sessionId: SESSION_ID, taskId: TASK_ID, sessionTitle: 'Editor fixture session',
-  host: 'clouddev', project: 'Walnut', timestamp: Date.now(),
+  host: 'box-one', project: 'Walnut', timestamp: Date.now(),
 }
 const REMINDER = {
   kind: 'reminder', severity: 'info', title: 'Break over. Start the next block?', body: 'Rhythm stays off until you start one.',
@@ -91,7 +91,7 @@ async function frames(page: Page) {
   }))
 }
 
-test('the notices he sees every day are one card at the bottom left; a click on an ask opens its session', async ({ page }) => {
+test('notices of common kinds are one card at the bottom left; a click on an ask opens its session', async ({ page }) => {
   // The switch in this page only (quick-bar-helpers.ts pinFlag): the shared server's stays as it is.
   await pinFlag(page, true)
   await isolateUiPrefs(page)
@@ -176,7 +176,7 @@ test('the notices he sees every day are one card at the bottom left; a click on 
 
   if (!BEFORE) {
     // A click on what it asks, under its head (a question form's words, the gaps between its
-    // choices), stays: it is answered there (review 2026-11-20: a picked answer was lost).
+    // choices), stays: it is answered there, and opening the session would lose a picked answer.
     await ask.locator('.wn-notice-body').getByText('Needs permission approval').click()
     await page.waitForTimeout(500)
     await expect(ask).toBeVisible()
@@ -217,7 +217,7 @@ test('in the light theme the card reads the same', async ({ page }) => {
   if (!BEFORE) {
     for (const card of await frames(page)) {
       expect(new Set(card.sides)).toEqual(new Set(['1px']))
-      // A dark hairline in the light theme: a white one vanished on a white page (2026-11-20).
+      // A dark hairline in the light theme: a white one would vanish on a white page.
       expect(card.colours[0], `${card.cls}: an edge that shows on white`).toMatch(/^rgba\(0, 0, 0, 0\.\d+\)$/)
     }
   }

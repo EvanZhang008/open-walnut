@@ -1,13 +1,12 @@
 /**
  * Choice strips on a phone (390 px): a TabList or a SegmentedControl that is wider than its room
  * scrolls, and it must never hide that, nor draw its items over each other.
- * 2026-11-26 audit: the Home tab bar's names shrank under each other ("Satellite 10" over the
- * next tab's icon: a desktop give-way rule outranked the phone's whole-name rule), and Usage's
- * "Started by" and "Break down by" stopped at "Outside Walnut $0.0(" and "Toke" with nothing
- * saying the row went on.
+ * A desktop give-way rule must not outrank the phone's whole-name rule, or the Home tab bar's
+ * names shrink under each other (a name drawn over the next tab's icon). Usage's "Started by" and
+ * "Break down by" must not stop in the middle of a label with nothing saying the row goes on.
  * `stripProblems` checks every `.wn-tabs` and `.wn-seg` on the page and every other row of choices
- * that scrolls sideways (the bell panel's sections were one: their first entry was cut to "u" with
- * no sign of more), so a new strip, a new page or a narrower rule that brings it back fails here.
+ * that scrolls sideways (the bell panel's sections are one: their first entry must not be cut with
+ * no sign of more), so a new strip, a new page or a narrower rule that breaks this fails here.
  */
 import { expect, test, type Page } from '@playwright/test'
 import { isolateUiPrefs } from './todo-panel-helpers'
@@ -100,11 +99,10 @@ test('Bell: the panel sections say they scroll and keep the picked one whole', a
   await expect.poll(() => stripProblems(page)).toEqual([])
   // Each section, picked by a script click while it is out of view (so neither Playwright nor the
   // focus scrolls the rail): one in the middle, the first, then the last (All, where the first entry
-  // was cut to "u"). Each must be a new pick: a click on the section already picked changes nothing,
-  // so nothing brings it back. The panel lands on Needs you (the first) when something needs him and
-  // on All (the last) otherwise, so the middle goes first (CI 45816478315: six open permission asks
-  // left on the shared fixture landed it on Needs you, and a first pick of Needs you stayed
-  // scrolled away).
+  // can be cut). Each must be a new pick: a click on the section already picked changes nothing,
+  // so nothing brings it back. The panel lands on Needs you (the first) when something needs the
+  // user and on All (the last) otherwise, so the middle goes first: permission asks left open on the
+  // shared fixture land it on Needs you, and a first pick of Needs you would stay scrolled away.
   const sections = rail.locator('.nfc-rail-btn')
   expect(await sections.count(), 'a middle section that is neither end').toBeGreaterThanOrEqual(4)
   for (const at of [2, 0, -1]) {
@@ -130,7 +128,7 @@ test('Usage: Started by and Break down by say they scroll and keep the pick in v
   await expect(page.getByTestId('usage-total-cost')).toBeVisible({ timeout: 30_000 })
   await expect.poll(() => page.locator('.settings-pane .wn-seg').count()).toBeGreaterThan(1)
   expect(await stripProblems(page)).toEqual([])
-  // The headline figures sit two to a row here and each shows whole ("$15,..." on all four before).
+  // The headline figures sit two to a row here and each shows whole, never cut to an ellipsis.
   await expect(page.locator('.settings-addons-stat')).toHaveCount(4)
   expect(await usageFigureProblems(page)).toEqual([])
   expect(await cutLargeText(page)).toEqual([])

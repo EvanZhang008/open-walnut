@@ -1,8 +1,8 @@
 /**
  * A thread card's header row (web/src/components/org/OrgThreads.tsx, styles/org-threads.css): the
- * state, then "Watched by <node>", "Opened by <node>" and the time. 2026-11-09: in WebKit (the Mac
- * app's engine) the right-hand part overflowed to the left over "Needs you" when the node's name
- * was long, because an end-aligned grid item took its full text width. The pieces must never
+ * state, then "Watched by <node>", "Opened by <node>" and the time. In WebKit (the Mac
+ * app's engine) an end-aligned grid item takes its full text width, so with a long node name the
+ * right-hand part can overflow to the left over "Needs you". The pieces must never
  * overlap or leave the card at any width the Org side bar takes (its 300px floor, wider drags, the
  * stacked layout of a narrow window, full screen): the node's name gives way, the state and the
  * time stay whole. The thread's id the developer switch shows (ThreadIdMark) is outside the head,
@@ -89,7 +89,7 @@ test('a card header never overlaps itself, whatever the side bar width or the no
   made.push(node)
   const { walnutHome } = await discoverBrowserFixture(TEST_PORT)
   const at = (min: number) => new Date(Date.now() - min * 60_000).toISOString()
-  // Every state his view shows, each with the node's own first post ("Opened by"), one watched by
+  // Every state the view shows, each with the node's own first post ("Opened by"), one watched by
   // the node ("Watched by", drawn in Watching too), one plain, and the in-progress ones (the line below starts open).
   const thread = (n: string, title: string, state: string, extra: Record<string, unknown> = {}) => ({
     id: `th-00000000e00${n}`, title, titled: true, state, reply: `${title}: the summary`, createdAt: at(90), updatedAt: at(5),
@@ -97,8 +97,8 @@ test('a card header never overlaps itself, whatever the side bar width or the no
   })
   fs.mkdirSync(`${walnutHome}/org/threads`, { recursive: true })
   fs.writeFileSync(`${walnutHome}/org/threads/${node}.json`, JSON.stringify({ version: 1, taskId: node, threads: [
-    thread('1', 'Yearly learning budget', 'needs', { watched: { at: at(4), by: `task:${node}` } }),
-    thread('2', 'Mail: the meetup asks about the talk', 'answered'),
+    thread('1', 'Order the garden seeds', 'needs', { watched: { at: at(4), by: `task:${node}` } }),
+    thread('2', 'Mail: the library asks about the box', 'answered'),
     thread('3', 'Working on the routing', 'working'),
     { id: 'th-00000000e004', title: 'Plain ask', titled: true, state: 'needs', reply: 'Plain: the summary', createdAt: at(30), updatedAt: at(3), messages: [{ id: 'tm-00000000e004', at: at(30), text: 'Plain ask?', via: 'chat' }] },
   ] }))

@@ -1,7 +1,7 @@
 /**
  * A thread moved by hand, as the user sees it on the Org page (src/core/org/thread-follow.ts
  * moveThreadTo, web/src/components/org/OrgThreads.tsx). Walnut moves no thread after its work any
- * more (2026-12-22: a thread is global); thread_move by choice still does.
+ * more (a thread is global); thread_move by choice still does.
  *
  *  1. his request on one VP's Threads, answered and handed to a task; he moves it to another VP: the
  *     thread leaves the first VP's open list for its closed list, reading "Moved to <the other VP>",
@@ -63,7 +63,7 @@ async function shot(page: Page, name: string): Promise<void> {
 
 test.beforeAll(async ({ request }) => {
   test.setTimeout(150_000)
-  const { task } = await post<{ task: { id: string } }>(request, '/api/tasks', { title: `Research the bot ${STAMP}`, project: FROM, source: 'local' })
+  const { task } = await post<{ task: { id: string } }>(request, '/api/tasks', { title: `Compare the seeds ${STAMP}`, project: FROM, source: 'local' })
   ids.work = task.id
   made.push(task.id)
   // A project with two or more teams gets a lead (org_contact): two tasks in each.
@@ -78,9 +78,9 @@ test.beforeAll(async ({ request }) => {
   await startNode(request, ids.fromLead)
   await startNode(request, ids.toLead)
   // His request on the first VP's Threads, handed to the research task and answered there.
-  const filed = await post<{ thread: { id: string; messages: Array<{ id: string }> } }>(request, `/api/v1/tasks/${ids.fromLead}/threads`, { text: `What can our org learn from this open-source bot? ${STAMP}` })
+  const filed = await post<{ thread: { id: string; messages: Array<{ id: string }> } }>(request, `/api/v1/tasks/${ids.fromLead}/threads`, { text: `Which seeds should go on the garden seed list? ${STAMP}` })
   ids.thread = filed.thread.id
-  await nodeSays(request, ids.fromLead, ids.thread, { title: `Bot lessons ${STAMP}`, reply: 'A research task is on it; the report comes here.', state: 'answered', tasks: [ids.work] })
+  await nodeSays(request, ids.fromLead, ids.thread, { title: `Seed list ${STAMP}`, reply: 'A research task is on it; the report comes here.', state: 'answered', tasks: [ids.work] })
 })
 
 test.afterAll(async ({ request }) => {
@@ -91,7 +91,7 @@ test('moving his thread by hand takes it to the other VP, and he follows it up t
   await isolateUiPrefs(page)
   await loadHome(page)
   await openNode(page, FROM)
-  await expect(card(page, ids.thread).getByTestId('org-thread-title')).toHaveText(`Bot lessons ${STAMP}`)
+  await expect(card(page, ids.thread).getByTestId('org-thread-title')).toHaveText(`Seed list ${STAMP}`)
   await shot(page, '1-before')
 
   // The user moves the thread to the other VP (thread_move's route).
@@ -110,7 +110,7 @@ test('moving his thread by hand takes it to the other VP, and he follows it up t
   // On the other VP: the same thread, whole, saying where it came from.
   await openNode(page, TO)
   const there = card(page, ids.thread)
-  await expect(there.getByTestId('org-thread-title')).toHaveText(`Bot lessons ${STAMP}`)
+  await expect(there.getByTestId('org-thread-title')).toHaveText(`Seed list ${STAMP}`)
   // While he can take the move back, its one line says where from and by whom, with its Undo (ThreadUndoLine.tsx), never a second line beside it.
   const line = there.getByTestId('org-thread-undo-line')
   await expect(line).toHaveText(`Moved here from ${FROM} VP by you \u00b7 Undo`)
@@ -118,7 +118,7 @@ test('moving his thread by hand takes it to the other VP, and he follows it up t
   await expect(there.getByTestId('org-thread-moved-from')).toHaveCount(0)
   await expect(there.getByTestId('org-thread-reply')).toContainText('A research task is on it')
   await there.getByTestId('org-thread-history').click()
-  await expect(there.getByTestId('org-thread-message').first()).toContainText(`What can our org learn from this open-source bot? ${STAMP}`)
+  await expect(there.getByTestId('org-thread-message').first()).toContainText(`Which seeds should go on the garden seed list? ${STAMP}`)
   await shot(page, '3-arrived')
 
   // He follows it up from the card: filed under this thread, on this VP.

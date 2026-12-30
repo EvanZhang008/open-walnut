@@ -1,10 +1,9 @@
 /**
  * A model pick shows in the composer pill at once, before the server answers.
- * Until 2026-12-08 a switch to Fable could take about 30 s to show.
  *
- * The cause: the pill named the live usage stream's model ahead of the
- * session's own, so after a reply had reported "Opus" a pick of Fable stayed
- * hidden until the CLI next reported usage. Here a reply's usage frame names
+ * The pill must not name the live usage stream's model ahead of the session's
+ * own: after a reply has reported "Opus", a pick of Fable would stay hidden
+ * until the CLI next reports usage. Here a reply's usage frame names
  * Opus, the switch request is held until the test releases it, and the pill must
  * name Fable while it is held; a repeat of the old usage frame (a turn in flight) must
  * not undo the pick, and a failed switch goes back to Opus.
@@ -24,8 +23,8 @@ const CATALOG = {
 };
 
 const HISTORY = [
-  { role: 'user', text: 'MS_ASK how much does the standby cost?', timestamp: '2026-12-08T01:00:00.000Z' },
-  { role: 'assistant', text: 'MS_DONE About a third of the bill.', msgId: 'ms-a1', timestamp: '2026-12-08T01:00:30.000Z', model: 'claude-opus-5-5' },
+  { role: 'user', text: 'MS_ASK how many beds need water today?', timestamp: '2026-01-01T01:00:00.000Z' },
+  { role: 'assistant', text: 'MS_DONE About a third of the beds.', msgId: 'ms-a1', timestamp: '2026-01-01T01:00:30.000Z', model: 'claude-opus-5-5' },
 ];
 
 async function setup(page: Page, answer: 'ok' | 'fail' | 'kept') {

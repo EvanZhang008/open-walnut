@@ -1,17 +1,17 @@
 /**
  * Machine-wide admission control for Playwright browser runs.
  *
- * 2026-07-25 incident: the Mac wedged (load avg 225 on 14 cores, 1210 processes)
- * while several agent sessions each ran `npx playwright test`. Two independent
- * causes of unbounded fan-out — neither was a process leak:
+ * Several agent sessions that each run `npx playwright test` can overload one
+ * machine. There are two independent causes of unbounded fan-out, and neither is
+ * a process leak:
  *
- *   1. `workers: undefined` locally → Playwright defaults to HALF THE CORES
- *      (7 here), and each worker holds its own Chromium. Measured on this box:
- *      7 workers = 28 chromium processes, 2.7 GB RSS (~385 MB per browser).
- *   2. Nothing coordinated between *runs*. CLAUDE.md tells every agent to verify
- *      with Playwright, so K concurrent sessions meant K × 28 browsers.
+ *   1. `workers: undefined` locally → Playwright defaults to HALF THE CORES,
+ *      and each worker holds its own Chromium: about 4 processes and roughly
+ *      400 MB RSS per worker.
+ *   2. Without a gate nothing coordinates between *runs*. CLAUDE.md tells every
+ *      agent to verify with Playwright, so K concurrent sessions multiply that by K.
  *
- * Concurrent runs were never actually safe: most specs hardcode `localhost:3457`,
+ * Concurrent runs are not safe in any case: most specs hardcode `localhost:3457`,
  * and `reuseExistingServer` makes a second run piggyback on the first run's
  * fixture server — one shared dataset, and whichever run finishes first tears the
  * server out from under the other. So the gate is an EXCLUSIVE lease on the
@@ -244,13 +244,12 @@ export function leaseWaitMs(env: NodeJS.ProcessEnv = process.env): number {
  *
  * Never runs beside a live holder: a holder that died or stopped its heartbeat is
  * reclaimed by tryAcquire, and a live one is waited for until timeoutMs, then this
- * throws and the run does not start. It used to proceed after 20 minutes, and a
- * WebKit run then started beside a live run's fixture server at load 294
- * (2026-11-07); two runs on one port stop each other's server.
+ * throws and the run does not start. It must not proceed after the timeout,
+ * because two runs on one port stop each other's server.
  */
 export function acquireSync(port: number, timeoutMs = leaseWaitMs()): string {
-  // Hand-written review scripts take the lease without a config (2026-11-09: they drove WebKit
-  // on a held Mac at night): a held machine gives no lease.
+  // Hand-written scripts can take the lease without loading a config, so the hold is checked
+  // here too: a held machine gives no lease and no browser starts on it.
   assertNoMachineHold()
   const deadline = Date.now() + timeoutMs
   let announced = false

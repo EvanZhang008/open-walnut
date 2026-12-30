@@ -1,7 +1,7 @@
 /**
  * The Org page and Home draw only what changed, at the user's density, on the production bundle.
  *
- * The complaint (2026-11-23, task 9bceb9f2): the Mac app's main thread blocked 100 to 470 ms in
+ * The complaint (2026-11-23): the Mac app's main thread blocked 100 to 470 ms in
  * 27 React render passes, 20 of them on /org, each set off by a task update over the socket, and
  * the chat beside the Org page logged 195 slow commits (p50 540 ms). The app's list held about
  * 1,169 tasks, 84% complete. Two causes: a task update drew the whole page (its root, the list,
@@ -16,7 +16,7 @@
  * Each step's draws (web/src/utils/render-count.ts) and its main-thread CPU (Chrome's trace) are
  * printed on a `REDRAW` line.
  *
- * The open session panels themselves (2026-11-25, task 9bceb9f2: 119 main-thread blocks in a day
+ * The open session panels themselves (2026-11-25: 119 main-thread blocks in a day
  * on the Mac app, p50 300 ms, each drawing SessionPanelBody and SessionChatHistory up to 21
  * times): a panel draws its body (over a thousand hooks) for every new copy of something it
  * reads, and its pollers and re-reads handed it new copies of the same answer. On Home with two

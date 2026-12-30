@@ -21,7 +21,7 @@ const SHOTS = '/tmp/phone-layout'
 const PHONE = devices['iPhone 15']
 const TOPBAR_H = 44
 /** The fixture session opened from the board (read only: nothing is sent to it). */
-const SESSION_TASK_TITLE = 'Quarterly invoice reconciliation'
+const SESSION_TASK_TITLE = 'Quarterly orchard watering'
 
 test.use({
   viewport: PHONE.viewport,
@@ -218,7 +218,7 @@ test('a task opens its session full screen with the composer in view, and closin
   await homeSearch.click()
   const search = page.locator('.phone-search-input')
   await expect(search).toBeFocused()
-  await search.fill('Quarterly invoice')
+  await search.fill('Quarterly orchard')
   const row = page.locator('.phone-search-row', { hasText: SESSION_TASK_TITLE }).first()
   await expect(row).toBeVisible({ timeout: 15_000 })
   await row.click()

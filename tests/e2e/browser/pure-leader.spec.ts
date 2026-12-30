@@ -41,12 +41,12 @@ async function openHome(page: Page): Promise<void> {
 async function startTask(page: Page, fixtureRoot: string): Promise<{ taskId: string; panel: Locator }> {
   await openDraftOnCwd(page, `${fixtureRoot}/projects/walnut`, { engine: 'Claude' })
   const response = page.waitForResponse((r) => r.request().method() === 'POST' && new URL(r.url()).pathname === '/api/sessions/quick-start')
-  await draftComposer(page).fill('snapshot-clean-turn:Fleet cost review ready')
+  await draftComposer(page).fill('snapshot-clean-turn:Garden seed list ready')
   await draftComposer(page).press('Enter')
   const out = (await (await response).json()) as { taskId: string; sessionId: string }
   litter.push(out.taskId)
   const panel = page.locator(`${REAL_PANEL}[data-session-id="${out.sessionId}"]`)
-  await expect(panel.getByText('Fleet cost review ready', { exact: true }).first()).toBeVisible({ timeout: 60_000 })
+  await expect(panel.getByText('Garden seed list ready', { exact: true }).first()).toBeVisible({ timeout: 60_000 })
   return { taskId: out.taskId, panel }
 }
 
@@ -170,7 +170,7 @@ test('the New task draft offers Pure leader, and On rides the create', async ({ 
   // The pick is about the task: the draft's engine and model are as they were.
   await expect(draft.locator('.draft-model-select').first()).toHaveText(modelBefore ?? '')
   const response = page.waitForResponse((r) => r.request().method() === 'POST' && new URL(r.url()).pathname === '/api/sessions/quick-start')
-  await draftComposer(page).fill('snapshot-clean-turn:Lead the audit ready')
+  await draftComposer(page).fill('snapshot-clean-turn:Water the beds ready')
   await draftComposer(page).press('Enter')
   const res = await response
   expect((res.request().postDataJSON() as { taskMeta?: { pure_leader?: boolean } }).taskMeta?.pure_leader).toBe(true)

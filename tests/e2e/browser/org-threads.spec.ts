@@ -1,14 +1,14 @@
 /**
  * Threads beside Task and Brief on an Org node (web/src/components/org/OrgThreads.tsx): the user's
- * own requests to a lead, one thread per subject (2026-11-01). Each request becomes a thread the
+ * own requests to a lead, one thread per subject. Each request becomes a thread the
  * user can acknowledge or follow up on; further requests about the same subject are added to
  * that thread.
  *
  * The lead's writes go through the route its thread_update op calls, as its session would
  * (x-walnut-caller-sid). A thread reads as its conversation, in the style of a Slack
- * thread (2026-11-01); the answers Walnut reads from the node's chat are proven against a real
+ * thread; the answers Walnut reads from the node's chat are proven against a real
  * transcript in tests/e2e/org-threads.test.ts and tests/core/org/thread-answers.test.ts, so case 5
- * seeds a node's threads file with answers in the shape of the user's own thread. Scenario matrix:
+ * seeds a node's threads file with several messages and answers in one thread. Scenario matrix:
  *  1. a request the user types to the lead (the composer under the Team view) shows as a new thread
  *     at once, waiting for its answer; the lead titles it, sets it working with a reply and a task:
  *     the card shows each, the task's live status dot; a second ask about the same subject is
@@ -298,10 +298,10 @@ test('a reaction survives split and an answered flip; only new words bring the c
   let reply = 'Threads are grouped by subject. The conversation stays available after you react.'
   let title = 'Thread grouping explanation'
   let messages: unknown[] = [{ id: message, at: at(5), text: 'How do the threads work?', via: 'chat', answer: { text: reply, at: at(2) } }]
-  // An optional private copy of the reported data is replayed only on the isolated fixture.
+  // An optional threads file, with the id of one thread in it, is replayed only on the isolated fixture.
   if (process.env.WALNUT_THREAD_REPLAY_FILE) {
     const real = JSON.parse(fs.readFileSync(process.env.WALNUT_THREAD_REPLAY_FILE, 'utf8')).threads
-      .find((t: { id: string }) => t.id === 'th-92426251ca02')
+      .find((t: { id: string }) => t.id === process.env.WALNUT_THREAD_REPLAY_ID)
     reply = real.reply
     title = real.title
     messages = real.messages.slice(0, 2).map((m: { text: string; answer?: { text: string } }, i: number) => ({
@@ -352,14 +352,14 @@ test('a reaction survives split and an answered flip; only new words bring the c
 })
 
 test('a long Unicode request reads in full; an Acknowledge the server refuses puts the card back', async ({ page, request }) => {
-  const long = [`微信的 org 非常乱 ${STAMP}`, ...Array.from({ length: 12 }, (_, i) => `Paragraph ${i + 1}: ${'detail '.repeat(30)}`)].join('\n\n')
+  const long = [`花园的 org 种子单 ${STAMP}`, ...Array.from({ length: 12 }, (_, i) => `Paragraph ${i + 1}: ${'detail '.repeat(30)}`)].join('\n\n')
   const { thread } = await post<{ thread: Thread }>(request, `/api/v1/tasks/${ids.lead}/threads`, { text: long })
   await openThreads(page)
   const c = card(page, thread.id)
-  await expect(c.getByTestId('org-thread-title')).toHaveText(`微信的 org 非常乱 ${STAMP}`)
-  // Not answered yet: under its title one line with the start of it; the conversation holds it, whole (no Show more: 2026-12-04).
+  await expect(c.getByTestId('org-thread-title')).toHaveText(`花园的 org 种子单 ${STAMP}`)
+  // Not answered yet: under its title one line with the start of it; the conversation holds it, whole (no Show more).
   const asked = c.getByTestId('org-thread-asked')
-  await expect(asked).toContainText(`You asked today: \u5fae\u4fe1\u7684 org \u975e\u5e38\u4e71 ${STAMP}`)
+  await expect(asked).toContainText(`You asked today: \u82b1\u56ed\u7684 org \u79cd\u5b50\u5355 ${STAMP}`)
   const line = await asked.evaluate((el) => ({ h: el.getBoundingClientRect().height, lh: parseFloat(getComputedStyle(el).lineHeight) }))
   expect(line.h, 'one line').toBeLessThanOrEqual(line.lh * 1.5)
   await expect(c).not.toContainText('Paragraph 2:')
@@ -394,7 +394,7 @@ test('a long Unicode request reads in full; an Acknowledge the server refuses pu
 
 test('a thread the lead opens itself shows its post as the lead\'s, and his Follow up lands under it', async ({ page, request }) => {
   const res = await request.post(`/api/v1/tasks/${ids.lead}/threads/open`, {
-    data: { title: `Mail: the meetup asks about the talk ${STAMP}`, text: 'The organizer wrote: **confirm the slot by Friday?**', state: 'answered', from: 'mail', ref: 'Talk slot', user_kind: 'user_info', user_kind_why: 'It is his mail and his calendar' },
+    data: { title: `Mail: the library asks about the shelf labels ${STAMP}`, text: 'The library wrote: **confirm the label size by Friday?**', state: 'answered', from: 'mail', ref: 'Shelf labels', user_kind: 'user_info', user_kind_why: 'It is mail for the user to answer' },
     headers: { 'x-walnut-caller-sid': ids.leadSid },
   })
   expect(res.status(), await res.text()).toBe(201)
@@ -405,8 +405,8 @@ test('a thread the lead opens itself shows its post as the lead\'s, and his Foll
   // The post is the card: whole, under the mail it came from, with nothing to unfold and no line of Walnut's over it.
   await expect(entriesOf(c)).toHaveCount(1)
   await expect(entriesOf(c)).toHaveAttribute('data-kind', 'opener')
-  await expect(entriesOf(c).getByTestId('org-thread-entry-head')).toHaveText('Mail: Talk slot')
-  await expect(entriesOf(c).locator('strong')).toHaveText('confirm the slot by Friday?')
+  await expect(entriesOf(c).getByTestId('org-thread-entry-head')).toHaveText('Mail: Shelf labels')
+  await expect(entriesOf(c).locator('strong')).toHaveText('confirm the label size by Friday?')
   await expect(c.getByTestId('org-thread-stand-in')).toHaveCount(0)
   await expect(c.getByTestId('org-thread-history')).toHaveCount(0)
   await c.getByTestId('org-thread-follow-input').fill(`yes, confirm it ${STAMP}`)
@@ -460,23 +460,23 @@ test('a long thread\'s card is its summary and the answer he has not seen; the c
   const t0 = Date.now() - 10 * 60_000
   const at = (s: number) => new Date(t0 + s * 1000).toISOString()
   const long = [
-    'You are right, these are one subject and I split them wrongly. **Where the small model runs**:',
+    'In short, these are one subject and they share one answer. **Where the small model runs**:',
     ...Array.from({ length: 10 }, (_, i) => `- Background job ${i + 1}: titles, summaries and other small work`),
     '',
     `<walnut-about tasks="${work}"/>`,
   ].join('\n')
-  const stopped = `Nobody did. I stopped all of it. <walnut-turn status="agent-ack"/>\n\n<walnut-about tasks="${work}"/>`
+  const stopped = `In the settings file. It can be turned off there. <walnut-turn status="agent-ack"/>\n\n<walnut-about tasks="${work}"/>`
   const msg = (id: string, s: number, text: string, answer?: [number, string]) => ({ id, at: at(s), text, via: 'chat', ...(answer ? { answer: { at: at(answer[0]), text: answer[1] } } : {}) })
   const file = {
     version: 1, taskId: node, threads: [{
-      id: 'th-0297973b5725', title: '\u672c\u5730\u6a21\u578b\uff1a\u5c0f\u6a21\u578b\u7528\u5728\u54ea\u3001\u8c01\u8981\u505a\u7684\u3001\u505c\u6389', titled: true, state: 'answered',
-      reply: 'Explained, and every part of it stopped', createdAt: at(0), updatedAt: at(400),
+      id: 'th-00000000ab01', title: '\u672c\u5730\u6a21\u578b\uff1a\u5c0f\u6a21\u578b\u7528\u5728\u54ea\u3001\u505a\u4ec0\u4e48\u7528\u3001\u8bbe\u7f6e', titled: true, state: 'answered',
+      reply: 'Explained, and every setting listed', createdAt: at(0), updatedAt: at(400),
       messages: [
         msg('tm-000000000001', 0, 'what is the small model?', [40, 'The fast model in the local config.']),
-        msg('tm-000000000002', 60, 'who asked you to do this?', [180, stopped]),
-        msg('tm-000000000003', 80, 'do not do this, why do this?', [180, stopped]),
-        msg('tm-000000000004', 220, 'which part of Walnut, the titles?', [300, long]),
-        msg('tm-000000000005', 245, 'this is the same thread, why split it?', [300, long]),
+        msg('tm-000000000002', 60, 'where is the small model set?', [180, stopped]),
+        msg('tm-000000000003', 80, 'can it be turned off, and how?', [180, stopped]),
+        msg('tm-000000000004', 220, 'which jobs use it, the titles?', [300, long]),
+        msg('tm-000000000005', 245, 'which other jobs use it, the summaries?', [300, long]),
       ],
     }],
   }
@@ -493,18 +493,18 @@ test('a long thread\'s card is its summary and the answer he has not seen; the c
   await expect(detail).toHaveAttribute('data-key', rowKey(project))
   await detail.getByTestId('org-top-threads').click()
   await expect(detail.getByTestId('org-top')).toHaveAttribute('data-view', 'threads')
-  const c = card(page, 'th-0297973b5725')
+  const c = card(page, 'th-00000000ab01')
   await expect(c).toBeVisible()
   // The card: the title, his first words, and only the answer he has not read. Messages before
   // his latest reply are already dealt with, so the card does not show them again.
   await expect(c.getByTestId('org-thread-asked')).toContainText('You asked today: what is the small model?')
   await expect(c.getByTestId('org-thread-earlier')).toHaveCount(0)
   await expect(c).not.toContainText('The fast model in the local config.')
-  await expect(c).not.toContainText('Nobody did.')
+  await expect(c).not.toContainText('In the settings file.')
   // Whole at once, under the two questions it answers: nothing to unfold.
   const entry = entriesOf(c)
   await expect(entry).toHaveCount(1)
-  await expect(entry.getByTestId('org-thread-message')).toHaveText([/^4\s*which part of Walnut, the titles\?\s*$/, /^5\s*this is the same thread, why split it\?\s*$/])
+  await expect(entry.getByTestId('org-thread-message')).toHaveText([/^4\s*which jobs use it, the titles\?\s*$/, /^5\s*which other jobs use it, the summaries\?\s*$/])
   const body = entry.getByTestId('org-thread-reply')
   await expect(body.locator('strong')).toHaveText('Where the small model runs')
   await expect(c).not.toContainText('<walnut-')
@@ -523,7 +523,7 @@ test('a long thread\'s card is its summary and the answer he has not seen; the c
   await expect(talk.locator('.org-thread-n')).toHaveText(['1', '2', '3'])
   await expect(talk.getByTestId('org-thread-answer')).toHaveCount(2)
   const known = talk.getByTestId('org-thread-answer').nth(1)
-  await expect(known).toContainText('Nobody did.')
+  await expect(known).toContainText('In the settings file.')
   await expect(known).toHaveAttribute('data-known', 'true')
   await expect(known.getByTestId('msg-about').locator(`a[data-task-id="${work}"]`)).toContainText(`Small model task ${STAMP}`)
   await expect(c).not.toContainText('<walnut-')
@@ -564,7 +564,7 @@ test('his view shows only threads with something for him; his reply sends one ou
         [{ id: 'tm-0000000000a3', at: at(10), text: 'who pushed this to the tracker?', via: 'chat', answer: one }]),
       thread('th-0000000000a4', 'A source button in the new task form', 'answered', { reply: 'The button is in', replyAt: at(14) },
         [{ id: 'tm-0000000000a4', at: at(11), text: 'also in the new task form, a button to pick the source', via: 'chat', answer: one }]),
-      // 2026-11-07: the node's chat answer on a working thread (only who took it) is no reply yet.
+      // The node's chat answer on a working thread (only who took it) is no reply yet.
       thread('th-0000000000a5', 'Answered in chat, still working', 'working', { reply: 'Looking at the phone next' },
         [{ id: 'tm-0000000000a5', at: at(13), text: 'does the phone get it too?', via: 'chat', answer: { at: at(14), text: 'Handed to the phone team.' } }]),
       thread('th-0000000000a6', 'Just asked', 'working', { reply: 'On it' },
@@ -572,14 +572,14 @@ test('his view shows only threads with something for him; his reply sends one ou
       // His message an hour and a half ago, nothing from the node since: overdue, so it shows saying so.
       thread('th-0000000000a7', 'Asked long ago', 'working', { createdAt: at(-60), updatedAt: at(-60), by: 'human' },
         [{ id: 'tm-0000000000a7', at: at(-60), text: 'why is it still queued?', via: 'chat' }]),
-      // A summary written after the answer replaces it on the card (2026-11-07, the user's third card).
+      // A summary written after the answer replaces it on the card.
       thread('th-0000000000a8', 'Summary after the answer', 'answered', { reply: 'iOS allows it; the next build ships both.', replyAt: at(14), by: 'task:node' },
         [{ id: 'tm-0000000000a8', at: at(12), text: 'can it skip opening the app?', via: 'chat', answer: { at: at(13), text: 'Both went to the action button team.' } }]),
-      // His later message outdated the summary, and the node set a state without rewriting it
-      // (2026-11-08: the card still showed the old summary after the reply).
-      thread('th-0000000000a9', 'Summary before his reply', 'answered', { reply: 'Is it you on the home PC?', replyAt: at(5), by: 'task:node' },
-        [{ id: 'tm-0000000000a9', at: at(4), text: 'who signed in on the home PC?', via: 'chat', answer: { at: at(5), text: 'Is it you?' } },
-          { id: 'tm-0000000000b9', at: at(6), text: 'yes, it is me', via: 'follow-up', answer: { at: at(7), text: 'Noted, starting the check.' } }]),
+      // A later message outdates the summary, and the node sets a state without rewriting it:
+      // the card must not show the old summary after the newer reply.
+      thread('th-0000000000a9', 'Summary before his reply', 'answered', { reply: 'Is it the spring seed list?', replyAt: at(5), by: 'task:node' },
+        [{ id: 'tm-0000000000a9', at: at(4), text: 'which seed list is on the shed door?', via: 'chat', answer: { at: at(5), text: 'Is it the spring one?' } },
+          { id: 'tm-0000000000b9', at: at(6), text: 'yes, the spring one', via: 'follow-up', answer: { at: at(7), text: 'Noted, starting the check.' } }]),
     ],
   }
   const dir = `${walnutHome}/org/threads`
@@ -604,7 +604,7 @@ test('his view shows only threads with something for him; his reply sends one ou
   // A summary older than his latest message never stands on the card as the news: his message does, with its answer.
   const behind = entriesOf(card(page, 'th-0000000000a9'))
   await expect(behind).toHaveCount(1)
-  await expect(behind.getByTestId('org-thread-message')).toContainText('yes, it is me')
+  await expect(behind.getByTestId('org-thread-message')).toContainText('yes, the spring one')
   await expect(behind.getByTestId('org-thread-reply')).toHaveText('Noted, starting the check.')
   await expect(card(page, 'th-0000000000a9')).not.toContainText('Is it you')
   await expect(card(page, 'th-0000000000a7').getByTestId('org-thread-overdue')).toHaveText(/^No reply from .+ · last activity .+ ago$/)
@@ -982,11 +982,11 @@ test('Watch puts a thread on his Watching list and leaves it in its place; the n
   await expect.poll(async () => (await stored('th-00000000d002'))?.watched, { timeout: 15_000 }).toBeUndefined()
 })
 
-// On 2026-11-07 a 72-character message (not a short ok) told the VP to close a thread it had opened about
-// a yearly budget, and both of the VP's closes were refused.
+// A message longer than a short ok can ask the lead to close a thread the lead opened: a close that
+// quotes the message must be accepted, or the thread could never be closed from the chat.
 test('he asks the lead in its chat to close a thread it opened: the lead closes it quoting him, and the card goes', async ({ page, request }) => {
   const res = await request.post(`/api/v1/tasks/${ids.lead}/threads/open`, {
-    data: { title: `Yearly learning budget ${STAMP}`, text: 'Decide: the yearly learning budget lapses on Dec 31. My pick: let it lapse unless there is a course you want.', from: 'node', user_kind: 'user_info', user_kind_why: 'His own benefit and his own call', separate_reason: 'A budget decision of its own, not the header pick.' },
+    data: { title: `Paper-boat race flag ${STAMP}`, text: 'Decide: the paper-boat race flag is blue by default. My pick: keep it blue unless there is a color you want.', from: 'node', user_kind: 'user_info', user_kind_why: 'His own boat and his own call', separate_reason: 'A flag decision of its own, not the header pick.' },
     headers: { 'x-walnut-caller-sid': ids.leadSid },
   })
   expect(res.status(), await res.text()).toBe(201)
@@ -996,7 +996,7 @@ test('he asks the lead in its chat to close a thread it opened: the lead closes 
   await expect(c).toBeVisible()
   // His words, typed into the lead's chat (a real send): filed as a thread of their own.
   // Its turn still runs as he looks: a message no thread takes by the turn's end is chat again.
-  const ask = `snapshot-long-turn:15000:don't want to use it, can we not ask me every day, close this thread ${STAMP}`
+  const ask = `snapshot-long-turn:15000:don't need a new flag, the blue one stays as it is, close this thread ${STAMP}`
   await sendToLead(page, ask)
   await expect.poll(async () => (await threads(request)).some((t) => t.messages.some((m) => m.text === ask)), { timeout: 30_000 }).toBe(true)
   const filed = (await threads(request)).find((t) => t.messages.some((m) => m.text === ask))!

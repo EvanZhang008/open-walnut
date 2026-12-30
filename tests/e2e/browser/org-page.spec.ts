@@ -360,16 +360,16 @@ async function letterFrom(request: APIRequestContext, taskId: string, subject: s
 
 test('a task waiting on a decision letter needs the user: its name opens the letter beside the page', async ({ page, request }) => {
   // A row with no VP yet, of one task or several: its tasks are not the row's own node, so a letter
-  // opens beside the page (2026-11-25: the one task is never the row's node).
+  // opens beside the page (even a single task is never the row's node).
   const project = `Org page letter ${STAMP}`
-  const id = await createTask(request, `Lease ${STAMP}`, project)
-  await letterFrom(request, id, `Sign the lease ${STAMP}`)
+  const id = await createTask(request, `Paint ${STAMP}`, project)
+  await letterFrom(request, id, `Choose the paint ${STAMP}`)
   const other = `Org page letters ${STAMP}`
-  const deposit = await createTask(request, `Deposit ${STAMP}`, other)
-  await createTask(request, `Movers ${STAMP}`, other)
-  await letterFrom(request, deposit, `Send the deposit ${STAMP}`)
+  const labels = await createTask(request, `Labels ${STAMP}`, other)
+  await createTask(request, `Returns ${STAMP}`, other)
+  await letterFrom(request, labels, `Send the labels ${STAMP}`)
 
-  for (const [name, title, subject] of [[project, `Lease ${STAMP}`, `Sign the lease ${STAMP}`], [other, `Deposit ${STAMP}`, `Send the deposit ${STAMP}`]] as const) {
+  for (const [name, title, subject] of [[project, `Paint ${STAMP}`, `Choose the paint ${STAMP}`], [other, `Labels ${STAMP}`, `Send the labels ${STAMP}`]] as const) {
     await openOrg(page)
     await page.getByTestId('org-search').fill(name)
     const r = row(page, name)

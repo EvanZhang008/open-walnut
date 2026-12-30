@@ -2,8 +2,8 @@
  * The quick bar's send Walnut never confirmed goes out by itself once Walnut is back
  * (web/src/components/quickbar/useQuickReceipts.ts, the rule hooks/send-auto-retry.ts), in Chromium.
  *
- * 2026-11-22: a receipt said "Not sent · Walnut could not be reached. Nothing was sent." and
- * stayed, with no × to close it. Now:
+ * A receipt must not stay at "Not sent · Walnut could not be reached. Nothing was sent." with no
+ * × to close it, so:
  *   - the first POST never reaches Walnut (the fetch fails), or its answer breaks off or ends
  *     before the line that says it was sent (Walnut restarted mid-send): the receipt says "Waiting
  *     for Walnut · sends when it is back"; once Walnut answers, the bar sends it again under the
@@ -97,7 +97,7 @@ test('a send that never reached Walnut waits, then goes out once under the same 
   await voiceOff(page)
   const wire = await stubResend(page, 1)
   await openApp(page)
-  await sendFromBar(page, 'so for this one, why it just keep showing')
+  await sendFromBar(page, 'water the beds and check the seed list')
   const receipt = page.locator('.qb-receipt').first()
   await expect(receipt.locator('.qb-receipt-status')).toHaveText('Waiting for Walnut · sends when it is back')
   await shot(page, 'resend-1-waiting')
@@ -108,7 +108,7 @@ test('a send that never reached Walnut waits, then goes out once under the same 
   const [first, again] = wire.bodies
   expect(first.userUuid).toMatch(UUID_V4)
   expect(first.resend).toBeUndefined()
-  expect(again).toMatchObject({ text: 'so for this one, why it just keep showing', userUuid: first.userUuid, resend: 'auto', follow: true })
+  expect(again).toMatchObject({ text: 'water the beds and check the seed list', userUuid: first.userUuid, resend: 'auto', follow: true })
   // Never a third: it went out.
   await page.waitForTimeout(3_000)
   expect(wire.bodies).toHaveLength(2)
@@ -189,7 +189,7 @@ test('an answer that ended before its sent line is not confirmed either: never "
   // Every try ends early: the first, then each of its three tries by itself.
   const wire = await stubResend(page, 99, 'ended')
   await openApp(page)
-  await sendFromBar(page, 'move standup to ten')
+  await sendFromBar(page, 'repaint the garden shed')
   const receipt = page.locator('.qb-receipt').first()
   await expect(receipt.locator('.qb-receipt-status')).toHaveText('Waiting for Walnut · sends when it is back')
   await expect(receipt.locator('.qb-receipt-status')).toHaveText('Not confirmed · Walnut ended its answer before saying it was sent', { timeout: 45_000 })

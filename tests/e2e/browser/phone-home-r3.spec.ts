@@ -3,7 +3,7 @@
  * the notification panel, the only place they live) and the task rows take a
  * finger and read at 12 px or more at every phone size; a needs-you row opens
  * its task and Back gives the list back. (N2-13, the first screen under a host
- * card, went with the card on 2026-11-16.)
+ * card, went with the card.)
  * WebKit with devices['iPhone 15'] first, chromium too.
  */
 import fs from 'node:fs/promises'
@@ -114,7 +114,7 @@ test.describe('task rows', () => {
     await page.addInitScript(() => { try { localStorage.setItem('open-walnut-home-chat-visible', 'false') } catch { /* storage off */ } })
     const tag = info.project.name
     const project = `Phone pills ${tag}`
-    const leader = await createTask(page, { title: `Weekly garden inventory review for the north beds ${tag}`, project, tags: ['ticket-48201937', 'north-beds'], due_date: '2030-01-15' })
+    const leader = await createTask(page, { title: `Weekly garden inventory review for the north beds ${tag}`, project, tags: ['ticket-10000001', 'north-beds'], due_date: '2030-01-15' })
     const worker = await createTask(page, { title: `Water the north beds before noon ${tag}`, project, parent_task_id: leader })
     // A worker's bare NEED_ACTION reads Waiting on its lead (src/core/user-status.ts): its own line
     // names an ask, which moves it to NEED_ACTION and reads Needs you.
@@ -188,9 +188,9 @@ test.describe('opening from the needs-you rows', () => {
   /**
    * The strip shows only `own` of the work that needs the user. The fixture server is shared:
    * other tests (N2-14 in this file, the phone specs' probes) make a task that needs the user
-   * and delete it seconds later, and the strip lists it newest first, at once, live. On
-   * 2026-11-03 (CI run 41604915386) N2-14's worker was the row this test tapped and was gone
-   * after Back, and on the retry a probe's row arrived over the row as it was tapped.
+   * and delete it seconds later, and the strip lists it newest first, at once, live. Without
+   * this filter the tapped row can be another test's task that is gone after Back, or another
+   * row can arrive over the row as it is tapped.
    */
   async function stripShowsOnly(page: Page, own: string): Promise<void> {
     await page.route('**/api/tasks*', async (route) => {

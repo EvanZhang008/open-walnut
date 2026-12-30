@@ -19,7 +19,7 @@ import {
 } from './phone-helpers'
 
 const SHOTS = '/tmp/mobile-web/phone-home'
-const SESSION_TASK_TITLE = 'Quarterly invoice reconciliation'
+const SESSION_TASK_TITLE = 'Quarterly orchard watering'
 const SESSION_ID = 'pw-idref-target-session'
 
 test.use({

@@ -1,6 +1,6 @@
 /**
  * The new task panel's folder picker always shows every remote host that is not connected, with
- * Connect (since 2026-11-11).
+ * Connect.
  *
  *   found   a host found in ~/.ssh/config and not added has a tab of its own; its note says so
  *           and Connect is the person's yes (one POST found-answer), after which the tab is the
@@ -44,7 +44,7 @@ interface Fake {
 async function serve(page: Page): Promise<Fake> {
   const fake: Fake = {
     hosts: [{ alias: 'idlebox', label: 'Idle box' }],
-    found: [{ alias: 'labbox', label: 'labbox' }],
+    found: [{ alias: 'box-one', label: 'box-one' }],
     statuses: { idlebox: statusOf('idlebox', 'Idle box') },
     yes: [], connects: [], foundListed: [],
   }
@@ -53,7 +53,7 @@ async function serve(page: Page): Promise<Fake> {
     const body = await res.json() as { dirs: Array<{ host?: string | null }> }
     const dirs = [
       ...body.dirs.filter((d) => !d.host),
-      { cwd: '/home/sam/lab-notes', host: 'labbox', project: '', count: 3, lastUsed: new Date().toISOString() },
+      { cwd: '/home/alice/seed-list', host: 'box-one', project: '', count: 3, lastUsed: new Date().toISOString() },
     ]
     await route.fulfill({ json: { dirs, hosts: fake.hosts, found: fake.found } })
   })
@@ -63,7 +63,7 @@ async function serve(page: Page): Promise<Fake> {
     const host = new URL(route.request().url()).searchParams.get('host')
     if (!host) { await route.fallback(); return }
     if (fake.found.some((f) => f.alias === host)) fake.foundListed.push(host)
-    await route.fulfill({ json: { dirs: ['projects'], parent: '/home/sam/', exists: true } })
+    await route.fulfill({ json: { dirs: ['projects'], parent: '/home/alice/', exists: true } })
   })
   await page.route('**/api/hosts/*/found-answer', async (route: Route) => {
     const host = decodeURIComponent(route.request().url().split('/api/hosts/')[1].split('/')[0])
@@ -105,23 +105,23 @@ test('a host found in ~/.ssh/config has its own tab in the new task panel, and C
   const fake = await serve(page)
   await openPicker(page)
 
-  const tab = hostTab(page, 'labbox')
+  const tab = hostTab(page, 'box-one')
   await expect(tab).toBeVisible({ timeout: 20_000 })
   await expect(tab).toHaveAttribute('data-found', '')
-  expect(await tab.getAttribute('title')).toBe('labbox: Found in your SSH config, not added yet')
+  expect(await tab.getAttribute('title')).toBe('box-one: Found in your SSH config, not added yet')
   // Its folders wait for the yes: not under All either.
-  await expect(picker(page).locator('.sps-path-item', { hasText: 'lab-notes' })).toHaveCount(0)
+  await expect(picker(page).locator('.sps-path-item', { hasText: 'seed-list' })).toHaveCount(0)
 
   await tab.click()
   await expect(tab).toHaveAttribute('aria-pressed', 'true')
-  const note = picker(page).locator('.sps-host-note[data-host="labbox"]')
+  const note = picker(page).locator('.sps-host-note[data-host="box-one"]')
   await expect(note).toHaveAttribute('data-type', 'found')
   await expect(note.locator('.sps-host-note-text')).toHaveText(
-    'Walnut found labbox in your SSH config. It is not added yet; Connect adds it and connects now.')
+    'Walnut found box-one in your SSH config. It is not added yet; Connect adds it and connects now.')
   await expect(picker(page).locator('.sps-path-item')).toHaveCount(0)
   // Shift+Enter on a typed path starts nothing on a host that is not added.
   const input = picker(page).locator('.sps-search-input')
-  await input.fill('/home/sam/lab-notes')
+  await input.fill('/home/alice/seed-list')
   await input.press('Shift+Enter')
   await expect(picker(page)).toBeVisible()
   await input.fill('')
@@ -129,13 +129,13 @@ test('a host found in ~/.ssh/config has its own tab in the new task panel, and C
   await page.screenshot({ path: `${SHOTS}/found-tab.png`, clip: await picker(page).boundingBox() ?? undefined })
 
   await note.getByTestId('sps-note-connect').click()
-  await expect.poll(() => fake.yes).toEqual(['labbox'])
+  await expect.poll(() => fake.yes).toEqual(['box-one'])
   // Now an added host: the tab is its own, the found note is gone, and it reads Connected.
   await expect(tab).not.toHaveAttribute('data-found', '', { timeout: 10_000 })
   await expect(tab).toHaveAttribute('aria-pressed', 'true')
   await expect(picker(page).locator('.sps-host-note[data-type="found"]')).toHaveCount(0)
   await expect(tab.locator('.sps-host-dot')).toHaveAttribute('data-kind', 'connected', { timeout: 10_000 })
-  expect(fake.yes).toEqual(['labbox'])
+  expect(fake.yes).toEqual(['box-one'])
   await page.screenshot({ path: `${SHOTS}/found-added.png`, clip: await picker(page).boundingBox() ?? undefined })
 })
 
@@ -161,7 +161,7 @@ test('an added host that is not connected says so on its tab, with Connect', asy
 })
 
 test('a host still connecting is one line above the folders on All, and the whole chain on its own tab', async ({ page }) => {
-  // Until 2026-11-12 the chain sat under the local folders, so upload progress showed last.
+  // The line sits above the local folders, so upload progress is not the last thing shown.
   const fake = await serve(page)
   fake.statuses.idlebox = statusOf('idlebox', 'Idle box', {
     phase: 'upload', phaseLabel: 'Uploading the session daemon to Idle box', phaseElapsedMs: 65_000, connectElapsedMs: 80_000,

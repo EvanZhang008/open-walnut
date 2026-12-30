@@ -1,6 +1,6 @@
 /**
- * Phone review fixes, round 2 (nitpicks N2-xx and checklist items C19, C55,
- * C62, C63, C88): each test pins one defect a reviewer found on a phone.
+ * Phone layout fixes, round 2 (N2-xx and checklist items C19, C55, C62, C63,
+ * C88): each test pins one requirement of the phone layout.
  * WebKit with devices['iPhone 15'] first, chromium too.
  */
 import fs from 'node:fs/promises'
@@ -272,7 +272,7 @@ test('N2-23: the jump button is round glass and sits about 8 px above the compos
   const gap = composer.y - (p.y + p.height)
   expect(gap, `gap ${gap}`).toBeGreaterThanOrEqual(4)
   expect(gap, `gap ${gap}`).toBeLessThanOrEqual(16)
-  // 2026-11-22: the shared frosted circle (scroll-jump.css), centred in the timeline.
+  // The pill is the shared frosted circle (scroll-jump.css), centred in the timeline.
   expect(Math.abs(p.width - p.height)).toBeLessThanOrEqual(1)
   expect(await pill.evaluate((el) => getComputedStyle(el).backdropFilter)).toMatch(/blur/)
   const s = (await scroller.boundingBox())!
