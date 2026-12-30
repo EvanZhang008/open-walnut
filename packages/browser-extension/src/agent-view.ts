@@ -3,8 +3,8 @@
  * server: GET /api/v1/browser/view/frame): pictures of an agent's tab, only while the person has
  * the view open.
  *
- * A stream (`view_watch`, 2026-11-08, the user: "very laggy like it doesn't show in real time, it
- * takes so long to screenshot, and very bad"): while a viewer watches, this background takes the
+ * A stream (`view_watch`, added 2026-11-08 because the view lagged behind the page and each
+ * picture took long to arrive): while a viewer watches, this background takes the
  * next picture as soon as the browser allows one (two a second) and posts it to Walnut itself
  * (POST /browser/view/push), at the screen's own pixels, never shrunk; a picture the same as the
  * last is posted without its bytes. Walnut's answer to each post says whether anyone still

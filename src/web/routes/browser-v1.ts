@@ -833,7 +833,7 @@ async function uploadGate(req: Request, res: Response, b: Record<string, unknown
   if (need.length) {
     if (!taskId) throw new h.BrowserError('A trusted upload of a file on the browser\'s machine is for a task\'s session, which the person can see asking: this caller is no task\'s.', 403, 'path_not_allowed')
     // Approvals off (the default): the upload goes ahead, recorded where the person reads what went
-    // ahead unasked (2026-11-17, the user: "don't ask me ... Only as me for payment, that is it.").
+    // ahead unasked (since 2026-11-17 only a payment needs the person's yes).
     const askMe = await import('../../core/approvals/ask-me.js')
     if (!(await askMe.asksPerson())) {
       const words = ug.askWords(need, site, at.requester.taskTitle)

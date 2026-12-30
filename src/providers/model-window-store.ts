@@ -3,11 +3,11 @@
  * (`WALNUT_HOME/cache/model-windows.json`), so a restart does not send every session back to the
  * name rule until its first turn ends.
  *
- * 2026-11-07, the user: "how to find the actual model context window for the current model ... not
- * by string matching which is flaky". The CLI gives its window only at a turn END
- * (`result.modelUsage[model].contextWindow`) or, when no setting clamps it, in `get_context_usage`;
- * the cache in context-window.ts held both in memory only, so each deploy emptied it and a
- * reloaded Opus 5.5 session read its 200K name guess again.
+ * The window must come from what the CLI reports, because a guess from the model's name can be
+ * wrong. The CLI gives its window only at a turn END
+ * (`result.modelUsage[model].contextWindow`) or, when no setting clamps it, in `get_context_usage`.
+ * Until 2026-11-07 the cache in context-window.ts held both in memory only, so each deploy emptied
+ * it and a reloaded Opus 5.5 session read its 200K name guess again.
  *
  * Only exact readings are kept (context-window.ts refuses anything else). A session's own reading
  * always wins over the file, and every new reading rewrites it.

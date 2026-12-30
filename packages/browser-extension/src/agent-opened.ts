@@ -5,10 +5,9 @@
  * The step that opened one names it in its answer (openedSince).
  *
  * Only while one of the opener's steps runs or just ran (stepLive): a tab the person opens from an
- * agent's tab (a link, Ctrl+T, which names the front tab as its opener) is theirs. 2026-12-15, the
- * user's Chrome: "why the walnut show in every page, it shodl be in a group tag or specific page
- * htatar e monotor right?" A task's tab left in a window that became his made every tab he opened
- * from it the task's, and each of those the next one's: eleven of his pages wore the agent's pill.
+ * agent's tab (a link, Ctrl+T, which names the front tab as its opener) is theirs. Seen 2026-12-15:
+ * a task's tab left in a window that became the person's made every tab they opened from it the
+ * task's, and each of those the next one's: eleven of the person's pages wore the agent's pill.
  *
  * A window a page asks for opens as a background tab of the agent window (chrome.tabs.create with
  * active false never shows a window; a page's own window.open would: agent-popups.ts), only for an

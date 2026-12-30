@@ -16,9 +16,9 @@
  *   - The time cap: the person did not press stop, so they may not be there. The words
  *     go to the clipboard only, never typed into whatever app is in front.
  *   - Their own stop press: their delivery settings, as before.
- *   - Their press on the pill's close button (2026-12-04, the user: "should have some button
- *     for me to close"): the take ends and the pill goes, with nothing typed or copied and no
- *     notice. Closing is not sending; the audio still goes to the voice history.
+ *   - Their press on the pill's close button: the take ends and the pill goes, with nothing
+ *     typed or copied and no notice. Closing is not sending; the audio still goes to the
+ *     voice history.
  *
  * Foundation only, so tests/desktop/dictation-guard-tests.swift runs it as a plain binary (no
  * window, no microphone).

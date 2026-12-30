@@ -3,7 +3,7 @@
  * buys. So an agent's accept is judged by the dialog's words with the same rules as a click
  * (page-agent-outward.ts), and only one that buys or pays waits for the person's yes
  * (routes/browser-v1.ts asks): every other dialog is the agent's to decide, "Delete this draft?"
- * and "Send it now?" included (2026-11-17, the user: "Only ask me for payment, that is it"). An
+ * and "Send it now?" included (since 2026-11-17). An
  * alert has only OK, and Cancel never acts: neither is judged. Here in the background, apart from
  * any page: the page is held by its dialog.
  */

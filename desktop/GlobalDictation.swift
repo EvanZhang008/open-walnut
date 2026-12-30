@@ -117,8 +117,7 @@ final class GlobalDictation: NSObject {
         set { UserDefaults.standard.set(newValue, forKey: "dictationCopyClipboard") }
     }
     /// Local polish pass (strip 呃/嗯, stutters, false starts). OFF by default
-    /// since 2026-11-09: the words the engine heard are what goes out, unedited
-    /// (the user: "just what ever we said it should send it, without modify").
+    /// since 2026-11-09: the words the engine heard are what goes out, unedited.
     /// A user who turned it on keeps it on.
     static var polishEnabled: Bool {
         get { UserDefaults.standard.object(forKey: "dictationPolish") as? Bool ?? false }

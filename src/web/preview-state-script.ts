@@ -1,10 +1,10 @@
 /**
  * A page in the Files preview keeps what a browser keeps for it, and its place.
  *
- * 2026-11-17, the user, reading an agent's step-by-step HTML page in the preview when the agent
- * wrote the file again: "all the progress i have in that page is lost ... like I am in 3rd tab".
- * 2026-11-18, the user again: "how about regular browser storage like cache etc, these should be
- * same as well right". The page runs in an opaque origin (untrusted-doc.ts: it must never read
+ * Until 2026-11-17 an agent's step-by-step HTML page open in the preview lost all its progress,
+ * such as the selected tab, when the agent wrote the file again. Browser storage (the cache and
+ * the like) has to survive that too, as it does in a browser.
+ * The page runs in an opaque origin (untrusted-doc.ts: it must never read
  * Walnut's sign-in, cookies or storage), where every storage API of the browser throws. So this
  * script, put into the page before its own first script (preview-bridge.ts), gives it each one
  * (src/web/preview-storage-apis.ts lists them, and the ones it cannot have, with why):

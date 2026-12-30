@@ -357,8 +357,8 @@ routerV1Router.post('/router/route', async (req: Request, res: Response, next: N
     const areas = await routerAccess(source, callerSid(req));
     const reason = typeof b.reason === 'string' ? b.reason.trim() : '';
     if (!reason || reason.length > 500) throw new RouterError('reason_required', 'Give a routing reason of 1 to 500 characters.');
-    // The router never makes tasks or waits on the person to clear a hand-off (2026-11-14, the user:
-    // "it does not need to create a triage in between, it just asks the VP or that task").
+    // The router never makes tasks or waits on the person to clear a hand-off: it asks the VP or the
+    // task concerned directly, with no triage created in between (decided 2026-11-14).
     if (b.new_task_title !== undefined) {
       throw new RouterError('no_new_work', 'The router does not create tasks. Search all tasks for the one whose matter this item is and hand it over with task_id, or send it to the person (for_user).');
     }

@@ -440,7 +440,7 @@ devicesRouter.get('/', async (req: Request, res: Response, next: NextFunction) =
     // Tell the console WHAT each credential is. Everything in auth.json is a
     // "device", but only some are phones — this Mac's own cloud credential and
     // the iOS simulator sit in the same list, and rendering all three
-    // identically read as "3 phones I don't own" (reported 2026-07-29).
+    // identically made the others look like unknown phones (seen 2026-07-29).
     const tailscale = isFollower() ? null : await tailscaleSummary()
     if (tailscale) void keepTailscale(tailscale)
     // While the first probe after a restart is still out, the last one it gave, marked with its time.

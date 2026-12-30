@@ -5,7 +5,7 @@
  * the debugger permission (required in the manifest) unless the person turned "Let agents use real
  * mouse and keys" off (trusted-switch.ts).
  *
- *   - By default (2026-11-09, the user: "fully capable using debug"): an agent's click, type, press
+ *   - By default (since 2026-11-09): an agent's click, type, press
  *     and hover in its own tab in Walnut's agent window go through the debugger without `trusted`
  *     (trustedByDefault). They fall back to the page's events, as before, in a frame, in a tab of
  *     the person's (handed over or taken: real input there only when the agent asks for it by name,

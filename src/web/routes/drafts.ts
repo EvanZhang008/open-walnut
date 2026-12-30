@@ -4,9 +4,9 @@
  * The browser keeps each draft in localStorage under its `draft:` key, and
  * mirrors it here (web/src/utils/drafts.ts), so a draft survives cleared
  * browser data and reaches every other browser and window of this Walnut: typed
- * in Chrome, it is there in the Mac app. 2026-10-27, the user: "all the input
- * boxes must save permanently"; a reply typed into the Ask here card was gone
- * after they came back to it.
+ * in Chrome, it is there in the Mac app. Every input box must keep its draft:
+ * until 2026-10-27 a reply typed into the Ask here card was gone when the
+ * person came back to it.
  *
  * Storage is key → { v, ts } in WALNUT_HOME/local/drafts.json: machine-local
  * (local/ is gitignored and untracked), because a draft changes on every pause

@@ -420,7 +420,7 @@ approvalsV1Router.post('/approvals/:id/answer', (req: Request, res: Response, ne
     if (!target || !visibleTo(target, ambientTestRun())) throw new ApprovalError(404, 'not_found', 'No such approval.')
     // An agent's ask for a locked note: a yes needs the master password, so Passwords unlocked in
     // this window (docs/reference/locked-notes.md). A no needs nothing.
-    // "ai can also do it with my password" (2026-11-24): the yes goes with the master password typed for it.
+    // An agent is allowed this too, given the master password (2026-11-24): the yes carries the one typed for it.
     if (body.decision === 'approve' && target.needsPasswords && !(await passwordJustTypedHere(req))) {
       throw new ApprovalError(401, 'master_password_needed', 'Approving this needs your Passwords master password, typed for this approval: approve it in Walnut on your Mac or in the web console, where it asks for it.')
     }

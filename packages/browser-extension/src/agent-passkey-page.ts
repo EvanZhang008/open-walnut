@@ -7,8 +7,8 @@
  * browser puts its prompt on the tab that asked, in that tab's own window. In an agent's tab behind
  * the person's window nothing shows in front of them: Chromium refuses a new passkey at once ("the
  * page does not have focus": its delegate asks for a visible tab), and a sign-in's dialog stays
- * unopened while the tab is hidden or opens in the window behind theirs (2026-12-03, the user, after
- * a task told him to press Touch ID: "I didn't get any prompt to do touch id"). So in a tab an agent holds, a page's
+ * unopened while the tab is hidden or opens in the window behind theirs (seen 2026-12-03: a task
+ * said to press Touch ID and no prompt showed). So in a tab an agent holds, a page's
  * passkey request first asks the extension (agent-passkey.ts pagePasskey). In front of the person
  * already: it goes to the browser at once. Else it is held, Walnut asks the person (the task's
  * Browser view and a notification), and it goes to the browser the moment they take the tab over,

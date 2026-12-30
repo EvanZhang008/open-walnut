@@ -1,5 +1,5 @@
 /**
- * Open in Chrome (2026-11-17, the user: "any time it can jump there"): the person's click in the
+ * Open in Chrome, available at any time: the person's click in the
  * task's Browser view brings the task's tab to the front in Chrome, the agent window and all. It
  * comes only from a person's request (the server's POST /browser/view/reveal refuses a session's),
  * and the window comes forward only through `revealForPerson` (agent-window.ts), the one place a

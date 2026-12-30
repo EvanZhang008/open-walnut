@@ -8,8 +8,8 @@
  * debugger stays on the tab (at most HOLD_MS) until the agent answers it. A tab that records
  * (agent-net.ts) has Page on all along, so a page action there sees its dialogs too.
  *
- * The agent decides every dialog; nobody asks the person (2026-11-17, the user: "Only ask me for
- * payment, that is it": dialog-outward.ts). One nobody answered within the hold is answered by
+ * The agent decides every dialog; the person is asked only about a payment (decided 2026-11-17:
+ * dialog-outward.ts). One nobody answered within the hold is answered by
  * Walnut the safe way (answerSafely): OK on an alert, Cancel on a confirm or prompt, Stay on a
  * "Leave site?", so the tab never stays stuck and nothing typed is lost.
  */

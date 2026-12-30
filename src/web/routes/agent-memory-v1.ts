@@ -24,7 +24,7 @@
  *
  * Anyone may read it (the agent, a view that shows it folded). Its own session writes it, and so
  * may a person (no caller header) and another task's session, a lead noting a deadline for its
- * worker, say (2026-10-27, the user: "all human action can be done by agent also"). A write by
+ * worker, say (since 2026-10-27: an agent may do whatever a person can do here). A write by
  * anyone but its own session records its writer on the file (`by`, `by_name`, `by_at`), so the
  * owner reading it back is told who else wrote in it; the owner's appends keep that, only its
  * replacing the whole file clears it. A write from another task's session is logged too. A write

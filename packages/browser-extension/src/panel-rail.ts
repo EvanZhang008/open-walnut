@@ -1,7 +1,6 @@
 /**
- * The side bar of the side panel and the toolbar popup (design C, 2026-11-07; the user: "please
- * have a side bar that has different functions like chat, password, browser control (some setting
- * for browser control but mainly want to show we can do this), setting"): a narrow column of four
+ * The side bar of the side panel and the toolbar popup (design C, 2026-11-07), which gives each
+ * function its own entry and shows that Walnut can control the browser: a narrow column of four
  * entries on the left, each an icon with a short name under it, the one on show marked.
  *
  * - Chat: Walnut's first page in the frame (the task list, New task, a task's conversation, Ask).

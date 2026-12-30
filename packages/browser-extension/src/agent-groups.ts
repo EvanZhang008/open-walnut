@@ -1,7 +1,6 @@
 /**
  * Each task's own tabs in Walnut's agent window sit in one Chrome tab group named after the task,
- * `walnut-<task name>` (2026-11-08, the user: "in the chrome it should show walnut-xxx-task-name in
- * a chrome group"), so the person sees at a glance which task works in which tabs. Only tabs an
+ * `walnut-<task name>`, so the person sees at a glance which task works in which tabs. Only tabs an
  * agent opened in the agent window. A tab the agent holds in a window of the person's (one they
  * handed over with Act in tab, or one it took) joins that task's group of that window while the
  * agent holds it, and goes back where it was after (agent-groups-person.ts). A browser without tab
@@ -113,9 +112,9 @@ export function groupAgentTab(api: GroupApi, tabId: number, owner: string, who: 
 // ── folding ──
 
 /**
- * A task's group folds to its one chip once no agent used its tabs for FOLD_IDLE_MS (2026-11-08,
- * the user: the group should be "collapsed so it takes no room", and stay so while the agent
- * works). Chrome opens a folded group by itself when one of its tabs comes in front (a screenshot,
+ * A task's group folds to its one chip once no agent used its tabs for FOLD_IDLE_MS, to keep the
+ * tab strip clear, and it stays folded while the agent works. Chrome opens a folded group by
+ * itself when one of its tabs comes in front (a screenshot,
  * a picture for the Browser view), and the next quiet spell folds it again. A folded group may not
  * hold the window's front tab (Chrome would open a New Tab for it), so the agent window's own page
  * (agent-window.html, AGENT_PAGE) comes in front first.

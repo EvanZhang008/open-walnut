@@ -1,8 +1,7 @@
 /**
  * Does a remote host's daemon come back by itself after the machine reboots,
- * and if not, can Walnut make it so without root? (2026-10-31, the user: "without
- * root, how does the daemon come back after a reboot by itself ... a public
- * feature, not a fix for our own box".)
+ * and if not, can Walnut make it so without root? This is a public feature for
+ * any host, not a fix for one machine.
  *
  * One shell probe answers the first question for any runtime and any daemon
  * version: which service config is on the host, whether systemd would start it

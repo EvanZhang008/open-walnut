@@ -9,9 +9,9 @@ import Cocoa
  * It is a non-activating panel on purpose: dictation is used while another app
  * has focus, and stealing focus to say "Listening…" would defeat the point.
  *
- * The recording pill carries one control, a round close button at its right end (2026-12-04,
- * the user: "should have some button for me to close"). A click on it reaches the app without
- * bringing it forward and without taking the keyboard from the app in front; `onClose` is what
+ * The recording pill carries one control, a round close button at its right end. A click on
+ * it reaches the app without bringing it forward and without taking the keyboard from the
+ * app in front; `onClose` is what
  * it does (GlobalDictation ends the take with nothing typed). Every other click on the pill
  * goes through to the app under it, and the message card takes no clicks at all.
  */

@@ -1,7 +1,7 @@
 /**
- * Walnut closes the tabs a task opened once the task no longer uses them (2026-11-08, the user:
- * "the app shows only 2 open, but in browser so many open and keep there, please be consistent
- * also clean up after used, unless wait for human"). Every minute, while a browser is connected:
+ * Walnut closes the tabs a task opened once the task no longer uses them, unless the task waits for
+ * the person. Until 2026-11-08 such tabs stayed open in the browser, many more than the 2 the app
+ * showed as open; the two must agree. Every minute, while a browser is connected:
  *
  *   - a task that is done (COMPLETE, or gone) has its tabs closed at once;
  *   - a task whose tabs no agent used for IDLE_MS has them closed, unless it waits for the person

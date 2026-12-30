@@ -6,13 +6,12 @@
  *   POST /api/v1/content/ceo { item, note, images?, to? } → { taskId, sessionId, started, noted?, held?, testRun?, to? }
  *   POST /api/v1/content/draft { item, sent? } → { text }
  *
- * `to` names one of the targets by its task id (2026-11-16, the user: "a button to talk to router,
- * talk to CEO, create new task, or talk to any VP by selection"); absent, or the CEO's id, it is the
+ * `to` names one of the targets by its task id; absent, or the CEO's id, it is the
  * CEO, as before. Only the org's own nodes are offered or taken: this is the box that hands content
  * to the org, not a way to write into any task's chat. The answer names the node it reached (`to`).
  *
- * The person wrote `note` in the Talk to CEO box and pressed Send (2026-11-03, the user: "I
- * definitely have something to say ... at least give me an input box"), so the message goes into
+ * The person wrote `note` in the Talk to CEO box and pressed Send (the box needs a text field, so
+ * that an item can be handed over with a message about it), so the message goes into
  * the main agent's chat as their own message (the same send the Org page's Ask Main and Quick
  * Input make): their words, then the item as attached context. The notice's title is Walnut's words
  * alone (`Attached Mail item`): the item's own title is the sender's, so it rides inside the frame

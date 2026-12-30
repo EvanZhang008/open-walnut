@@ -1,5 +1,5 @@
 /**
- * Take over (2026-11-08, the user: "I want it to be able to take over if needed"): from the task's
+ * Take over, for when the person needs to step in: from the task's
  * Browser view in Walnut the person takes an agent's tab for a while (to sign in, solve a check,
  * look around), uses it with their own mouse and keys in Chrome, and hands it back.
  *

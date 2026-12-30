@@ -16,8 +16,8 @@
  *      (src/lib/kept-log-dir.ts: a reboot keeps it; never enters version control);
  *   2. opens a durable incident (trigger 'client', deduped per sid+kind within
  *      the store's window) so divergences surface on the bell and in
- *      /api/incidents WITHOUT anyone grepping — the user's "emit issue data
- *      points we can query later" requirement. The incident's bundle capture
+ *      /api/incidents WITHOUT anyone grepping: each issue must leave a data
+ *      point that can be queried later. The incident's bundle capture
  *      then freezes server logs alongside, and captureBundle picks the evidence
  *      file up as client-evidence.json.
  *

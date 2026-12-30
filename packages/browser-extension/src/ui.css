@@ -502,7 +502,7 @@ html.askpop.wide, html.askpop.wide body.sidepanel, html.askpop.wide body.sidepan
 /* ── the side bar (panel-rail.ts, design C): Chat, Passwords, Browser control, Settings ── */
 .panel-shell.has-rail { flex-direction: row; }
 .panel-shell.has-rail > .panel-body { flex: 1; min-width: 0; height: 100%; }
-/* 2026-11-09, the user: "the side bar seems not designed right" (48px clipped "Passwords", the marked entry
+/* Until 2026-11-09 the side bar was laid out badly (48px clipped "Passwords", the marked entry
    was a box of another size than the others, and every entry sat crowded at the top). Now: 68px, so every
    name fits on one line; one size of entry, the marked one with an accent bar on its left edge; Settings
    at the foot, apart from the three things the panel does. */

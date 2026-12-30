@@ -103,7 +103,7 @@ async function buildConfigProjection(res?: Response): Promise<Record<string, unk
       ...(config.session?.enabled_modes ? { enabled_modes: config.session.enabled_modes } : {}),
     },
     // Whether the chat always shows what Walnut added to a message (additive, 2026-10-29).
-    // On unless the person turned it off (2026-10-31, the user: they should be visible).
+    // On unless the person turned it off (since 2026-10-31), so the additions are visible by default.
     // Whether the chat shows, folded under a reply, the lines Walnut hid from it (additive,
     // 2026-11-25), resolved: unset, on where this Walnut runs from its own source checkout (a
     // developer; GET /api/config's `installDir`, which the web reads the same way), off elsewhere.

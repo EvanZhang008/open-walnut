@@ -1,6 +1,6 @@
 /**
- * Task groups never pile up (2026-11-29, the user: "can we make sure the tag is cleaned after used?
- * have some kind of ttl? ... or if not even opened let's close them clean them"). Chrome keeps every
+ * Task groups never pile up (since 2026-11-29): a group ends once it is no longer used, and one
+ * that is not even open must not be left behind as a saved group. Chrome keeps every
  * tab group as a saved group once its window closes or its last tab is closed while still grouped,
  * and an extension cannot reach a saved group that is no longer open (chrome.tabGroups sees only
  * open groups). So a group must end while it is still open: its tabs leave it first.

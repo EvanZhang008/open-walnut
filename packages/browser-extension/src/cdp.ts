@@ -86,7 +86,7 @@ export const holdersOf = (tabId: number): string[] => [...(held.get(tabId)?.by ?
 /**
  * How long a tab's session stays attached after an agent's last step there (a click, a key, a
  * screenshot through the debugger), so Chrome's "started debugging" bar does not come and go on
- * every step while the agent works (2026-11-09, the user: the bar flashed on each click). Each new
+ * every step while the agent works (until 2026-11-09 the bar flashed on each click). Each new
  * step starts it again; the agent letting the tab go, the person taking it over, or their Cancel on
  * the bar ends it at once.
  */

@@ -433,8 +433,8 @@ export async function handlePrimaryChatModelRelay(
 //
 // The GET above stays read-only, and this is why it can be: minting is now an
 // explicit request. The old shape ("sessionId is null until the first turn") left
-// the pill permanently disabled on every new conversation — the user's report was
-// exactly that: the model control works in tasks and not in the ordinary chat.
+// the pill permanently disabled on every new conversation, so the model control
+// worked in tasks and not in the ordinary chat.
 //
 // Why minting here is not a new side effect: the WEB console already mints on
 // MOUNT (the chat surface resolves eagerly, deliberately, so the CLI is warm by

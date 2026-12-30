@@ -64,12 +64,12 @@ const AgentIcon = () => (
 )
 
 /**
- * The header pill (the user, 2026-10-26: "a pill like human icon: 2h, and agent icon: 8h").
+ * The header pill: the human's time and the agent's time, side by side.
  * Each lane is its icon, its name and one whole unit, "You 0m · Agent 9h" (2026-11-22 words audit:
  * icons alone did not say whose time each was). The names are `[data-fit-label]`: where the header
  * row has no room for them (a second column at 1280 px) the host folds the pill to its icons before
- * it would put it into "..." (session-header-fit.ts). Hovering grows nothing (2026-11-23, the user, on
- * what widens on hover outside a narrow list: "所有东西都放大真的是不太舒服"): the exact numbers
+ * it would put it into "..." (session-header-fit.ts). Hovering grows nothing (since 2026-11-23:
+ * outside a narrow list, content that widens on hover is jarring): the exact numbers
  * are its native tooltip, and for a screen reader its label; a click opens the day by day page.
  * The button's own text reads "You 2h · Agent 8h" (folded or not), which is what an
  * older host's "..." row prints; `data-header-value` gives a newer host the exact line.

@@ -1,7 +1,7 @@
 /**
  * Finds a view choice kept only in component state: the guard behind "Walnut remembers what was
- * open" (2026-11-02, the user: "it keep lost my state like the open state of the session, like
- * full screen, file ... make it default feature in walnut no matter where include plugin").
+ * open" (2026-11-02: view state such as an open session, full screen or an open file kept getting
+ * lost). Remembering it is the default everywhere in Walnut, plugins included.
  *
  * The class: a `useState` whose name says it holds what the user picked to see (a tab, a
  * filter, a mode, a section, a pane shown or hidden, the item open or selected), started from a

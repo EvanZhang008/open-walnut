@@ -6,8 +6,8 @@
  *
  * A browser keeps its device token in localStorage. Safari removes a site's
  * script storage after 7 days of browsing without a visit to it, and keeps a
- * cookie the page's script wrote 7 days at most (2026-11-04, the user: "if
- * cookie is cleared need another code"; "how long will cookie usually last"). So
+ * cookie the page's script wrote 7 days at most; a browser that lost both would
+ * need a new sign-in code. So
  * at every open the page asks this route with its token, and the answer sets the
  * token in the server's own HttpOnly `walnut_signin` cookie for 400 days
  * (deviceCookieHeader), which neither rule touches. A page that finds its

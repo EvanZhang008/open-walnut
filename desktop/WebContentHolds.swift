@@ -109,9 +109,9 @@ struct UnsavedHold {
 /// for is a page process that no longer paints: a notice in the page would be
 /// as blank as the rest of it.
 ///
-/// It is the last resort, never the way memory is handled (2026-11-11, the user,
-/// after it came back every ten minutes: "you cannot make the user reload all the
-/// time"). The quiet swap at the person's next short pause is the way: it keeps
+/// It is the last resort, never the way memory is handled: on 2026-11-11 it was seen
+/// to come back every ten minutes, and a person must not have to reload that
+/// often. The quiet swap at the person's next short pause is the way: it keeps
 /// the URL and every draft, so a critical page whose swap only waits for a pause
 /// (or for its process to come of age) shows nothing. The notice shows only when
 /// the swap needs the person (text a reload would lose, a page that does not
@@ -198,7 +198,7 @@ struct MemoryNoticeState {
 
     /// The app loaded the page again in its own process (a server found again). The
     /// process and its memory are the same, so a notice already shown in it is not shown again
-    /// at that tier (2026-11-29, the user: "this keep showing"): only a new process, or a page
+    /// at that tier (on 2026-11-29 it was seen to keep coming back): only a new process, or a page
     /// grown past another forceBytes, makes it news again.
     mutating func pageLoadedAgain() {
         shown = false

@@ -1,6 +1,6 @@
 /**
- * The extension closes the tabs it opened for agents once no agent holds them (2026-11-08, the
- * user: "in browser so many open and keep there ... clean up after used"). Walnut closes a task's
+ * The extension closes the tabs it opened for agents once no agent holds them, so used tabs do
+ * not pile up in the browser. Walnut closes a task's
  * tabs when the task is done or leaves them unused (browser-tab-tidy.ts on the server); what is
  * left is a tab no agent holds any more that the person did not take (Stop, the side panel and
  * agents off make it theirs: forgetAgentMade), which this closes LEFT_MS after it was let go.

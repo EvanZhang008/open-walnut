@@ -2,8 +2,8 @@ import AppKit
 
 /// The one card every Walnut notice is drawn as, here in AppKit: the web app's NoticeCard
 /// (web/src/components/common/NoticeCard.tsx, web/src/styles/notice-card.css) for what the Mac
-/// app draws itself, so a notice reads the same wherever it comes from (2026-11-20, the user:
-/// "整个 system 就那么一个 notification system"). Frosted glass (NSVisualEffectView), a 14 pt
+/// app draws itself, so a notice reads the same wherever it comes from: Walnut has a single
+/// notification system (since 2026-11-20). Frosted glass (NSVisualEffectView), a 14 pt
 /// radius, one hairline all round and never a bar down one side, an avatar tile, a bold title,
 /// a status as a dot and a word, and up to two lines of preview; buttons go below in `accessory`.
 class NoticeCardView: NSVisualEffectView {

@@ -6,8 +6,8 @@
  *                                 { off: true }                                     ends it
  *
  * The watcher is `for`, else the caller's own task, else (a person) the VP or Main that follows the
- * task. Anyone may set one, a person or any task (2026-10-27, the user: "all human action can be
- * done by agent also"). A completed task takes none (409 task_complete: the write would announce
+ * task. Anyone may set one, a person or any task: an agent can do every action a person can
+ * (since 2026-10-27). A completed task takes none (409 task_complete: the write would announce
  * the completion again).
  *
  * On the cloud companion while the Mac is away (a host's session through its gateway, or the phone):

@@ -1,7 +1,7 @@
 /**
  * The Browser replay's pictures (server: src/core/browser-control/replay-store.ts; web:
- * components/sessions/SessionBrowserReplay.tsx). 2026-11-14, the user: "can we make sure the
- * browser action screenshot or video is saved for 7 days (configurable), and can be played back".
+ * components/sessions/SessionBrowserReplay.tsx). Pictures of an agent's browser actions are kept
+ * for 7 days (configurable) and can be played back.
  *
  * After an agent's acting step whose command carries `allow.record` (a one-use token: only a step
  * Walnut sent, only while the person keeps replays), this background takes one picture of the

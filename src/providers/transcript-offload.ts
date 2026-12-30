@@ -1,6 +1,6 @@
 /**
- * Session history in remote storage, the tier after the archive (2026-11-10, the user:
- * "do it s3, or other"). A session the archive compressed (transcript-archive.ts) whose
+ * Session history in remote storage (S3 or another store), the tier after the archive.
+ * A session the archive compressed (transcript-archive.ts) whose
  * files are all older than the remote cutoff (default 180 days) has its `.gz` files
  * uploaded to an S3-compatible bucket and, once checked again, removed here. Opening it
  * brings them back (transcript-archive.ts restoreLocked, through its fetcher) and then

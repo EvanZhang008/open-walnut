@@ -1,7 +1,7 @@
 /**
  * The Browser view's picture stream (browser-view-v1.ts mounts it; the extension's side is
- * packages/browser-extension/src/agent-view.ts). 2026-11-08, the user: "very laggy like it doesn't
- * show in real time, it takes so long to screenshot, and very bad". Before, every picture was one
+ * packages/browser-extension/src/agent-view.ts). Until 2026-11-08 the view lagged far behind the
+ * tab and each picture took too long to arrive. Before, every picture was one
  * command on the extension's long poll and one small JPEG made in its background: none came back on
  * a busy Mac in two days (319 asks, 0 pictures, 5.3 s each on average).
  *

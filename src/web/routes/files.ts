@@ -841,7 +841,7 @@ filesRouter.get('/list', async (req: Request, res: Response, next: NextFunction)
  * connections per origin, so a 7-level remote tree pinned 6 of them for as long
  * as the SSH round trips took (~1.4s cold, measured) and everything else in the
  * app — the next keystroke's autosave, a status poll — queued behind it. That is
- * the app-wide "opening Files makes Walnut slow" report, and no amount of
+ * the cause of the app-wide slowdown seen when opening Files, and no amount of
  * per-request speed fixes it: the fan-out itself is the bug.
  *
  * Three properties this has to keep, each one a rule this repo already learned:

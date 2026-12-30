@@ -1,8 +1,8 @@
 /**
- * Finds a plugin making a Walnut task itself: the guard behind content actions (2026-11-02, the
- * user, on a mail reminder that became a task titled with its subject and the raw mail pasted in:
- * every plugin offers the same two choices, "talk to ceo, and create a new task ... I can put init
- * promot").
+ * Finds a plugin making a Walnut task itself: the guard behind content actions (2026-11-02, after
+ * a mail reminder became a task titled with its subject and the raw mail pasted in). Every plugin
+ * offers the same two choices for its content: Talk to CEO, and New task, which can start with an
+ * initial prompt.
  *
  * The class: any call that creates a task from plugin code, whatever it was handed: the server
  * SDK's `walnut.tasks.create`, the `task_create` op through `walnut.ops.call`, a POST to the task

@@ -1,7 +1,6 @@
 /**
  * Pictures of an agent's tab through Chrome's debugger, whenever captureVisibleTab cannot give
- * that tab's real picture (2026-11-09, the user: "why still no picture", "we need make it fully
- * capable using debug"):
+ * that tab's real picture:
  *   - other windows cover all of Walnut's agent window, or Chrome itself is hidden: on macOS Chrome
  *     stops drawing an occluded window, and captureVisibleTab fails (capture-gate.ts WindowCovered);
  *   - the agent window is minimized;

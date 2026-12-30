@@ -2,8 +2,7 @@ import Cocoa
 
 /**
  * The recording pill of the dictation HUD (DictationHUD.swift): a dark, fully round pill with
- * a red dot, the live waveform, and a round close button at its right end (2026-12-04, the
- * user: "should have some button for me to close").
+ * a red dot, the live waveform, and a round close button at its right end that ends the take.
  *
  * A view of its own, with no window in it, so tests/desktop/dictation-pill-tests.swift lays it
  * out, presses its button and draws it to a picture without putting anything on a screen.

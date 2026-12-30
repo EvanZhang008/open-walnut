@@ -16,7 +16,7 @@
  * `fresh` says what moved since it was written (brief-fresh.ts); `sections` are the team's open
  * work by section from the live statuses, the lists the letter is written from, and `rules` how to
  * write it (brief.ts briefRules). Any session may
- * write it, as may a person (2026-10-27, the user: "all human action can be done by agent also").
+ * write it, as may a person: an agent can do every action a person can.
  *
  * On the cloud companion while the Mac is away, a PUT writes its copy and goes to the Mac by field,
  * only while the Mac said it merges the field (offline-merge/companion-task-fields.ts); else 501 as on

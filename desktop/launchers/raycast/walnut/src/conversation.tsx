@@ -170,8 +170,8 @@ export function Conversation(props: { mode: Mode; first?: string; selection?: st
 
   return (
     // Raycast filters a List by the search text unless told not to: a follow-up typed there hid
-    // every earlier turn that did not contain its words (2026-10-31, "why can't it ask the follow
-    // up"). The search bar here is only the next question.
+    // every earlier turn that did not contain its words (seen 2026-10-31). The search bar here is
+    // only the next question.
     <List
       filtering={false}
       isShowingDetail={turns.length > 0}

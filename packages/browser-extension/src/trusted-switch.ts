@@ -5,8 +5,8 @@
  *   - real input for agents (agent-trusted.ts): the permission AND `realInput`;
  *   - live pictures (agent-live.ts): the permission AND `livePictures` not turned off.
  *
- * Since 2026-11-09 the Chrome manifest lists `debugger` as a REQUIRED permission (the user: "we
- * need make it fully capable using debug"). Walnut's extension is always loaded unpacked from the
+ * Since 2026-11-09 the Chrome manifest lists `debugger` as a REQUIRED permission, so that every use
+ * of the debugger is available. Walnut's extension is always loaded unpacked from the
  * folder Walnut sets up (extension-install.ts), and Chrome grants an unpacked extension's new
  * permissions on reload with no prompt (chrome_extension_registrar_delegate.cc
  * CheckPermissionsIncrease: an unpacked location is trusted), so every copy holds it after its next

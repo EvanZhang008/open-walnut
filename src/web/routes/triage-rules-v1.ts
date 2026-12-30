@@ -7,7 +7,7 @@
  *   DELETE /triage/routing-rules/:id         → { deleted }
  *   POST   /triage/routing-rules/:id/route   { item, text, source? } → 202 { rule, delivered }
  *
- * Writers (the brief, 2026-11-05: "a person and any VP or Main"): a request with no
+ * Writers are a person, Main and any VP (decided 2026-11-05): a request with no
  * `x-walnut-caller-sid` is a person's; a session's is Main's or a VP's (its task's `org_role` is
  * main or lead), anyone else gets 403 `routing_rule_writer` naming who can. `route` is the run's
  * hand-off, open to any session: it sends to the rule's task through the one send path

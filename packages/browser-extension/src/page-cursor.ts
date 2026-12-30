@@ -1,6 +1,6 @@
 /**
- * The agent's cursor, drawn in the page (2026-11-09, the user: "it doesn't show the cursor, can we
- * ideally show the cursor icon to let people know where is it clicking?"). An agent never moves the
+ * The agent's cursor, drawn in the page so the person can see where the agent is clicking (until
+ * 2026-11-09 no cursor was shown). An agent never moves the
  * person's own mouse: this is a picture (one of Walnut's own looks, cursor-looks.ts, never shaped
  * like the person's pointer) in a closed shadow root at the highest z-index,
  * which takes no pointer events, changes no layout, scroll or focus, and is drawn only where an
@@ -19,8 +19,8 @@
  *   - Gone when the agent lets the tab go (every release deletes the tab's holding, and that
  *     sends `agent-cursor {off}` to every frame: agent-shared.ts letGo), and when the person takes
  *     the tab over.
- *   - Gone by itself IDLE_MS after the agent's last step here (2026-11-15, the user: "if the task is
- *     finished, u can remove it riht it jsut keeo showing and block the view"). A holding outlives
+ *   - Gone by itself IDLE_MS after the agent's last step here (until 2026-11-15 it stayed after the
+ *     task was finished and covered part of the page). A holding outlives
  *     the work: a task that waits for the person keeps its tabs (browser-tab-tidy.ts), and a turn
  *     that ends, a session that dies, a background the browser stopped or a lost link to Walnut send
  *     nothing at all. So the cursor is a lease each step renews, not a picture something must
@@ -53,7 +53,7 @@ const TILT_MIN_PX = 24
 /**
  * With no new step here for this long the agent is not working in this page now (its turn ended,
  * it waits for the person, it went away): the cursor fades out. Long enough to stay through the
- * agent's think between steps (2026-11-16, the user: "10s is not enoght at least 40s"); a step
+ * agent's think between steps, which can pass 10 s, so it is kept at 40 s or more; a step
  * after a longer think draws it again where it acts.
  */
 export const IDLE_MS = 40_000

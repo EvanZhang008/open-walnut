@@ -1,7 +1,7 @@
 /**
  * A message the phone sends while its conversation's turn runs goes into that turn
  * (`POST /api/v1/conversations/:id/messages` with `join: true`), as a session's
- * message does on the web (2026-11-09, the owner: "不要queue了 就像网页版也一样直接发出去").
+ * message does on the web, instead of waiting in a queue (since 2026-11-09).
  *
  * The running v1 lane turn opens its door here once its own message is with the
  * CLI (runLaneTurn `onJoinable`), and closes it when it ends. The route asks with no

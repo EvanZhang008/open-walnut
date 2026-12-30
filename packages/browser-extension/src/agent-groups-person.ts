@@ -1,7 +1,7 @@
 /**
  * A tab the person handed over (Act in tab) sits in its task's group of their window while the
- * agent holds it, and goes back where it was when the agent lets it go (2026-11-09, the user, on a
- * tab he handed over with Act in tab: "why is it not in a chrome group tab called Walnut-taskname").
+ * agent holds it, and goes back where it was when the agent lets it go. Until 2026-11-09 a tab
+ * handed over with Act in tab was not put in a `walnut-<task name>` group.
  *
  *   - One group per task per window, named as the agent window's (`walnut-<task name>`), made the
  *     first time a tab of the task is held there. The agent window keeps its own rules

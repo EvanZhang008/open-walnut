@@ -233,11 +233,11 @@ final class QuickBarPanel: NSObject {
             p.takesKeys = false
             // The notice card's frame (web/src/styles/notice-card.css): a 14 pt radius and one
             // hairline all round. And its place: the bottom left, where every Walnut notice shows
-            // (2026-11-20, the user: "所有的 notification 都应该在左下角").
+            // (since 2026-11-20).
             effect?.layer?.cornerRadius = 14
             effect?.layer?.borderWidth = 1
             // The receipts are a notice: the notice card's clearer material (NoticeCardView.swift),
-            // not the bar's near-white popover (2026-11-20, the user: "not glass, I want glass").
+            // not the bar's near-white popover, which did not look like glass (2026-11-20).
             effect?.material = .menu
             effect?.layer?.borderColor = NSColor.separatorColor.cgColor
             p.setFrame(NSRect(x: area.minX + 16, y: area.minY + 16, width: Self.receiptsWidth, height: h), display: true)

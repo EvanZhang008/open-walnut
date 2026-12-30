@@ -41,8 +41,8 @@
  *      1M window for a 200K model.
  *   4. The model string: `[1m]` → 1M, a recognized Anthropic family → 200K.
  *
- * 2026-11-07 (the user: "find the actual model context window for the current model ... not by
- * string matching which is flaky"): every answer now says whether it is the CLI's own number or an
+ * Since 2026-11-07, because guessing the window from the model name is unreliable,
+ * every answer says whether it is the CLI's own number or an
  * estimate (`estimate`), the host+model cache is kept on disk (src/providers/model-window-store.ts),
  * so a restart no longer sends every session back to the name rule until its first turn ends, and
  * `get_context_usage.maxTokens` counts as exact when the CLI says nothing clamped it

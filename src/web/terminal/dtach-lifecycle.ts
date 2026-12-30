@@ -257,7 +257,7 @@ export async function killDtachSession(record: TerminalRef): Promise<StopOutcome
  *
  * The viewing check exists because task completion is a data-model event that
  * says nothing about the user's screen: marking a task done while its terminal
- * tab is open used to vaporize the shell mid-look ("terminal randomly dies").
+ * tab is open used to kill the shell while it was being viewed.
  * An idle viewed terminal is later collected by the periodic reaper / orphan
  * sweep once the session record itself is deleted.
  */

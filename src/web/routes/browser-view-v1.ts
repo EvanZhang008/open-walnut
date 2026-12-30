@@ -1,7 +1,7 @@
 /**
- * The task's Browser view (web: components/sessions/SessionBrowserCard.tsx; 2026-11-07, the user:
- * "if this task is using browser ... we also show a browser screen in the task, it can be a bit
- * slow it is fine, but at least we know"):
+ * The task's Browser view (web: components/sessions/SessionBrowserCard.tsx; since 2026-11-07): a task
+ * whose agent uses a browser shows that browser's screen, so the person can tell it is in use.
+ * The picture may lag a little:
  *
  *   GET  /api/v1/browser/view?task=<id>              the task's agent tabs (title, address, window), or why its last one went
  *   GET  /api/v1/browser/view/frame?task=<id>&tab=N&device=D  a picture of the tab now (a person's request only)
@@ -432,7 +432,7 @@ export function mountBrowserView(r: Router, d: ViewDeps): void {
 
   // Open in Chrome (the extension's agent-reveal.ts): the person's own click brings the task's tab
   // to the front in their browser, the one way besides Take over that the agent window comes forward
-  // (2026-11-17, the user: "any time it can jump there"). Unlike Take over the agent keeps the tab.
+  // (since 2026-11-17), and it works at any time. Unlike Take over the agent keeps the tab.
   // With no tab left (the agent closed it), the page of a replay step opens again in the agent
   // window as the task's tab, then comes forward. The address is read here from the task's own
   // replay, never taken from the request.

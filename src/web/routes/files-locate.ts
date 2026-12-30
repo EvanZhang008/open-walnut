@@ -23,9 +23,8 @@
  * Words whose writer Walnut did not record (`anywhere`) have no session host: every
  * machine is asked, the hosts of the task the words or the path name first
  * (`taskId`, a task directory's `<id>`), and the file opens from the one that has it.
- * The person is never asked to pick a machine (2026-11-23, Evan: "Why walnut not
- * auto pic the host it need me to pick", "or which task it is ... then walnut will
- * take care find it").
+ * The person is never asked to pick a machine: Walnut finds the host itself, and at
+ * most needs to know which task the file belongs to (decided 2026-11-23).
  */
 
 import { withoutOwnRows } from '../../core/hosts/this-machine-row.js'

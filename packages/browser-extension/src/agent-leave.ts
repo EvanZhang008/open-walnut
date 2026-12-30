@@ -15,7 +15,7 @@
  * and the server gave up after 30 s with a 504 that said nothing about a dialog (an agent posting
  * on a forum, its video still uploading); its holding was already gone, so the tab read as the
  * person's. Walnut never answers Leave by itself and never asks the person: the agent decides
- * (2026-11-17, the user: "Only ask me for payment, that is it").
+ * (only a payment is put to the person).
  */
 import { ext } from './ext'
 import { AgentError, agentTabs, agentWindowId, checkPage, frameOp, loaded, mark, ownTab, personsTab, sleep, where, type AgentTab, type WireCommand } from './agent-shared'

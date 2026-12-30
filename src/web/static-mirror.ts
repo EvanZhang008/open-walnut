@@ -7,9 +7,9 @@
  * the moment a `.go` path is clicked, the office previewer, an API module) the
  * request 404s. Vite reports that as `vite:preloadError`, and the client's
  * stale-build recovery reloads the whole page — right under the user's click.
- * Reported 2026-09-03 from the Mac app as "clicking a path flashes the page and
- * opens nothing; the second click works": the Mac app is the one window that
- * lives across every deploy.
+ * Seen 2026-09-03 in the Mac app: the first click on a path reloaded the page
+ * without opening the file, and only a second click opened it. The Mac app is
+ * the one window that lives across every deploy.
  *
  * So old chunks must stay fetchable. This mirror already existed to survive the
  * deploy stage being deleted under a live server (2026-09-02, twice); it now

@@ -1,10 +1,10 @@
 /**
  * An agent's holding outside the agent window that no agent used for IDLE_MS is let go where it is
- * (2026-12-15, the user: "why the walnut show in every page, it shodl be in a group tag or specific
- * page htatar e monotor right?"). Walnut's own tidy (browser-tab-tidy.ts) runs only while this
- * browser answers the server, and keeps a task's tabs while it reads Needs you: a task's tab left
- * in a window that became the person's then wore the agent's pill for a day, and the tabs he opened
- * from it with it (agent-opened.ts now adopts only during a step).
+ * so that the agent's pill does not stay on pages no agent works in. Walnut's own tidy
+ * (browser-tab-tidy.ts) runs only while this browser answers the server, and keeps a task's tabs
+ * while it reads Needs you: a task's tab left in a window that became the person's then wore the
+ * agent's pill for a day (seen 2026-12-15), and the tabs the person opened from it with it
+ * (agent-opened.ts now adopts only during a step).
  *
  *   - Only outside the agent window: what is in it is Walnut's tidy's (and this extension's, agent-tidy.ts).
  *   - Never the person's own tab (handed or taken), nor one they drive (Take over), nor one a step runs in.
