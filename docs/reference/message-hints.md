@@ -213,6 +213,19 @@ session works. From 2026-12-22 to 2026-12-28 a small model wrote that first sent
 not to (`arg: 'acked'`); it was fast and often wrong, since only the session knows what it will do (the user,
 2026-12-28). It is gone; older blocks are still recognized (`voiceReplyBlocks`).
 
+`voice-state` (Main, on a voice message only; experiment `voice_central`, 2026-12-29): the phone's Chat
+voice key opens voice mode in Main's session, and "what needs me" must be answered in the first
+sentence, with no lookup. So each voice message to Main carries the team's three lists as they stand
+(needs the user, working, waiting), from the same rows the Brief is written from (`briefSectionRows`
+in `src/core/sessions/brief.ts`; the text is `src/core/sessions/voice-state.ts`), at most 15 tasks a
+list and "and N more". Whole the first time and after a compaction (`session_start`,
+`after_compaction`); on a later voice message only the lists that moved (`on_change`: its identity is
+a digest of each list), and nothing when none did, so a line holds nothing that moves by itself, such
+as an age. Its bytes are bounded a list: 3,600 for the three in all, plus one sentence. Measured on a
+made-up team of 12 open tasks: 822 bytes the first time, 220 when one list moved; with 20 tasks
+on each list, 2,434. A typed message,
+another session, and a message an agent sent carry none. Guard: `tests/core/sessions/voice-state.test.ts`.
+
 `voice-interrupted` (every session; since 2026-12-20, so that the session knows where its spoken
 answer was interrupted): voice mode reads an answer aloud, and the person
 can cut the reading short by talking over it or by a tap. The client then says what was read before

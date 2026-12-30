@@ -59,14 +59,18 @@ export function briefNeedsDecisions(owner: Task, tasks: readonly Task[]): Record
   return out;
 }
 
-export function briefSectionLines(owner: Task, tasks: readonly Task[], now = Date.now()): Record<BriefSectionKey, string[]> {
-  const flat = (v: string) => v.replace(/\s+/g, ' ').trim().replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-  const ref = (t: { id: string; title: string }) => `<task-ref id="${t.id}" label="${flat(t.title).replace(/"/g, '&quot;')}"/>`;
+/** One task of a section: what its line is made of. `more` on a section counts the ones past SECTION_LIST_MAX. */
+export interface BriefRow { task: Task; vp?: { id: string; title: string }; at: number }
+export type BriefRows = Record<BriefSectionKey, { rows: BriefRow[]; more: number }> & { toLook: number };
+
+/** Which tasks each section holds, newest move first and at most SECTION_LIST_MAX of them: the one choice behind
+ *  the Brief's lists and the ones a voice message to Main carries (voice-state.ts). */
+export function briefSectionRows(owner: Task, tasks: readonly Task[]): BriefRows {
   const main = owner.org_role === 'main';
   // The team is read on every task (a chain may pass through any), then kept to the owner's area.
   const team = sameAreaTasks(owner, briefTeam(owner, tasks));
   const org = main ? sameAreaTasks(owner, tasks.filter((t) => !t.plugin_only && t.id !== owner.id)) : team;
-  const out: Record<BriefSectionKey, Array<{ line: string; at: number }>> = { needs: [], working: [], waiting: [] };
+  const found: Record<BriefSectionKey, BriefRow[]> = { needs: [], working: [], waiting: [] };
   const inTeam = new Set(team.map((t) => t.id));
   // A task with only something to read asks nothing: counted in one line, never listed (briefToRead).
   let toLook = 0;
@@ -74,6 +78,24 @@ export function briefSectionLines(owner: Task, tasks: readonly Task[], now = Dat
     const section = briefSectionOf(t);
     if (!section || (section !== 'needs' && !inTeam.has(t.id))) continue;
     if (briefToRead(t)) { toLook++; continue; }
+    const at = t.phase_changed_at ? Date.parse(t.phase_changed_at) : 0;
+    found[section].push({ task: t, at: Number.isFinite(at) ? at : 0 });
+  }
+  const area = main ? sameAreaTasks(owner, tasks) : [];
+  const out = { toLook } as BriefRows;
+  for (const { state } of BRIEF_SECTIONS) {
+    const rows = found[state].sort((a, b) => b.at - a.at);
+    const shown = rows.slice(0, SECTION_LIST_MAX);
+    if (main) for (const row of shown) row.vp = briefVpOf(row.task, area);
+    out[state] = { rows: shown, more: rows.length - shown.length };
+  }
+  return out;
+}
+
+export function briefSectionLines(owner: Task, tasks: readonly Task[], now = Date.now()): Record<BriefSectionKey, string[]> {
+  const flat = (v: string) => v.replace(/\s+/g, ' ').trim().replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  const ref = (t: { id: string; title: string }) => `<task-ref id="${t.id}" label="${flat(t.title).replace(/"/g, '&quot;')}"/>`;
+  const lineOf = (section: BriefSectionKey, { task: t, vp }: BriefRow): string => {
     const s = t.user_status;
     let words = '';
     if (section === 'needs') {
@@ -87,7 +109,7 @@ export function briefSectionLines(owner: Task, tasks: readonly Task[], now = Dat
       words = `${s?.ask ? `"${flat(wholeAskOf(s)).slice(0, 200)}"` : 'needs the user'} (${when})`;
     } else if (section === 'waiting') {
       // Snoozed (src/core/snooze.ts, on the status itself): its date, and the ask it holds back.
-      const snoozed = (s as { snoozed?: { until?: string; ask?: string } } | undefined)?.snoozed;
+      const snoozed = snoozedOf(t);
       const on = s?.waitingOn ?? s?.now;
       if (snoozed?.until) words = `snoozed until ${snoozed.until}${snoozed.ask ? ` (then asks: "${flat(snoozed.ask).slice(0, 160)}")` : ''}`;
       else {
@@ -98,18 +120,22 @@ export function briefSectionLines(owner: Task, tasks: readonly Task[], now = Dat
       words = s?.now ? flat(s.now).slice(0, 160) : 'working';
     }
     if (resultIsPartial(t.result_report)) words += `; Partial, not done: ${flat(t.result_report!.not_done!.join('; ')).slice(0, 200)}`;
-    const vp = main ? briefVpOf(t, sameAreaTasks(owner, tasks)) : undefined;
-    const at = t.phase_changed_at ? Date.parse(t.phase_changed_at) : 0;
-    out[section].push({ line: `- ${ref(t)}${vp ? ` (VP ${ref(vp)})` : ''}: ${words}`, at: Number.isFinite(at) ? at : 0 });
-  }
+    return `- ${ref(t)}${vp ? ` (VP ${ref(vp)})` : ''}: ${words}`;
+  };
+  const found = briefSectionRows(owner, tasks);
   const lines = {} as Record<BriefSectionKey, string[]>;
   for (const { state } of BRIEF_SECTIONS) {
-    const rows = out[state].sort((a, b) => b.at - a.at);
-    lines[state] = rows.slice(0, SECTION_LIST_MAX).map((r) => r.line);
-    if (rows.length > SECTION_LIST_MAX) lines[state].push(`- and ${rows.length - SECTION_LIST_MAX} more`);
+    lines[state] = found[state].rows.map((r) => lineOf(state, r));
+    if (found[state].more) lines[state].push(`- and ${found[state].more} more`);
   }
+  const { toLook } = found;
   if (toLook) lines.needs.push(`- (${toLook} ${toLook === 1 ? 'task has' : 'tasks have'} only something to read, nothing asked: Walnut writes them as one count line; no line of yours)`);
   return lines;
+}
+
+/** Put aside until a time (src/core/snooze.ts), read off the status. */
+export function snoozedOf(t: Pick<Task, 'user_status'>): { until?: string; ask?: string } | undefined {
+  return (t.user_status as { snoozed?: { until?: string; ask?: string } } | undefined)?.snoozed;
 }
 
 /** How to write the Brief, returned with it by brief_read (GET /api/v1/tasks/:id/brief) for Main

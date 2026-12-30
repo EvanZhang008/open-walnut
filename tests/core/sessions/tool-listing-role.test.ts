@@ -191,10 +191,12 @@ describe('every op a message hint names is listed for the roles that get it', ()
   const tidy = { items: (['reacted', 'untitled', 'state', 'summary'] as const).map((why, i) => ({ id: `th${i}`, title: `T${i}`, state: 'working', why })), key: 'k' }
   const held = { node: 'n1', own: [{ id: 'th-aaaaaaaaaaaa', title: 'T1', state: 'needs', updatedAt: '2026-11-29T00:00:00Z' }], below: [], closedDay: 0, openedBy: {}, endedBy: {} }
   const guidance = { node: 'Walnut VP', lines: ['Keep changes small.'], file: 'team-guidance.md', skills: [{ name: 'deploy', description: 'How to deploy' }] }
+  const voiceState = [{ key: 'needs' as const, text: 'Needs the user (1):\n- Paint the gate [gate-1]: green or blue?', digest: 'd1' }, { key: 'working' as const, text: 'Working: nothing.', digest: 'd2' }]
   /** Each built-in kind: the inputs that make it speak (each branch), and the roles that get it. */
   const HINTS: Record<string, { roles: readonly ListingRole[]; inputs: HintContentInput[] }> = {
     question: { roles: ALL_ROLES, inputs: [{ config: null, record: null, request: { arg: '6.1' }, message: 'why is it slow?' }] },
     'rich-output': { roles: ALL_ROLES, inputs: [{ config: null, record: { output_mode: 'rich' } }, { config: null, record: { output_mode: 'markdown' }, toldHash: 'rich' }] },
+    'voice-state': { roles: ['main'], inputs: [{ config: null, record: null, voiceState: voiceState }, { config: null, record: null, voiceState: voiceState, toldHash: 'needs:old|working:d2' }] },
     'voice-reply': { roles: ALL_ROLES, inputs: [{ config: null, record: null, request: {} }] },
     'sent-from': { roles: ALL_ROLES, inputs: [{ config: null, record: null, request: { arg: 'iphone.voice' } }, { config: null, record: null, request: { arg: 'web' } }] },
     'voice-interrupted': { roles: ALL_ROLES, inputs: [{ config: null, record: null, voiceCut: { id: 'vc-0123456789abcdef', heard: 'The build passed.' } }, { config: null, record: null, voiceCut: { id: 'vc-0123456789abcdef', heard: '' } }] },

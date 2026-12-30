@@ -29,6 +29,7 @@ import {
 } from '../sessions/output-mode.js';
 import { VOICE_REPLY_TEXT } from '../sessions/voice-reply.js';
 import { voiceCutText, type VoiceCut } from '../sessions/voice-cut.js';
+import { voiceStateIdentity, voiceStateText, type VoiceState } from '../sessions/voice-state.js';
 import { sentFromArg, sentFromOfArg, sentFromText } from '../sessions/sent-from.js';
 import { getHintContext, hintContextText } from './hint-context.js';
 import { ASK_THREAD_RE, askHintText, askNameOf } from '../sessions/ask-thread.js';
@@ -96,6 +97,8 @@ export interface HintContentInput {
   userWords?: string | null;
   /** The reading of this session's last spoken answer was cut, and it was not told yet (sessions/voice-cut.ts). */
   voiceCut?: Pick<VoiceCut, 'id' | 'heard' | 'unheard'> | null;
+  /** On a voice message to Main: the team's lists now (sessions/voice-state.ts). Absent on every other message. */
+  voiceState?: VoiceState | null;
 }
 
 /** `part`: this text is only what changed; the whole statement keeps its place in the schedule (hint-schedule.ts). */
@@ -177,6 +180,16 @@ const BUILT_IN: readonly HintSpec[] = [
       const from = sentFromOfArg(i.request?.arg);
       return from ? { arg: sentFromArg(from), text: sentFromText(from) } : null;
     },
+  },
+  {
+    kind: 'voice-state',
+    label: 'The team, on a voice message to Main',
+    description: 'On a message the user says to Main in voice mode (experiment voice_central): the team\'s three lists as they stand now, what needs the user, what is being worked on and what waits, at most 15 tasks each, so Main answers in its first sentence. All of it the first time and after a compaction, then only the lists that moved, and nothing when none did.',
+    // Only a voice message has the lists to say (hint-send.ts), so its triggers never put them on another one.
+    allowed: ['session_start', 'after_compaction', 'on_change'],
+    defaults: { enabled: true, triggers: ['session_start', 'after_compaction', 'on_change'], placement: 'after' },
+    identity: (i) => (i.voiceState ? voiceStateIdentity(i.voiceState) : null),
+    render: (i, reasons) => (i.voiceState ? { text: voiceStateText(i.voiceState, [...reasons].every((r) => r === 'on_change') ? i.toldHash : undefined) } : null),
   },
   {
     kind: 'voice-reply',
@@ -543,7 +556,7 @@ export function hintApplies(hint: EffectiveHint, target: HintTarget): boolean {
 /** Does any enabled hint restrict by role or agent (so the send must read the task)? */
 export function needsTaskForAudience(hints: readonly EffectiveHint[]): boolean {
   // user-away reads the task to know it is Main or a lead (org/user-away.ts).
-  return hints.some((h) => h.enabled && (h.audience.roles.length > 0 || h.audience.agents.length > 0 || h.kind === USER_WORDS_HINT || h.kind === ROLE_RULES_HINT || h.kind === 'user-away' || h.kind === 'user-focus' || h.kind === 'brief' || h.kind === 'threads' || h.kind === 'threads-tidy' || h.kind === 'threads-held' || h.kind === 'hand-on' || h.kind === 'still-lead' || h.kind === 'team-guidance' || h.kind === 'org-rules'));
+  return hints.some((h) => h.enabled && (h.audience.roles.length > 0 || h.audience.agents.length > 0 || h.kind === USER_WORDS_HINT || h.kind === ROLE_RULES_HINT || h.kind === 'user-away' || h.kind === 'voice-state' || h.kind === 'user-focus' || h.kind === 'brief' || h.kind === 'threads' || h.kind === 'threads-tidy' || h.kind === 'threads-held' || h.kind === 'hand-on' || h.kind === 'still-lead' || h.kind === 'team-guidance' || h.kind === 'org-rules'));
 }
 
 export class HintSettingsError extends Error {

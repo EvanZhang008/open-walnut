@@ -255,6 +255,15 @@ export const EXPERIMENTAL_FEATURES = [
     ownSwitchOnly: true,
   },
   {
+    id: 'voice_central',
+    category: 'voice',
+    name: 'Talk to the CEO from Chat',
+    description: 'On the phone, the voice key of the Chat page opens voice mode in the CEO\'s own session, which knows every task, instead of starting a new Ask Walnut. Each thing you say carries what needs you, what is being worked on and what waits, so the CEO answers at once. While the CEO is busy the phone says it got your words. A task\'s report is read aloud when it finishes with Walnut in front of you; one that came while you were away waits for your tap. Needs Voice conversation on. Off, or with no CEO session yet: the key starts an Ask Walnut as before.',
+    summary: 'The phone\'s Chat voice key talks to the CEO, who answers from what every task is doing and reads you their reports.',
+    default: false,
+    ownSwitchOnly: true,
+  },
+  {
     id: 'voice_wait_repeats',
     category: 'voice',
     name: 'Repeat the waiting sound in voice mode',

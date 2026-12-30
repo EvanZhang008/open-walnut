@@ -40,6 +40,7 @@ import type { ThreadCapture, ThreadHintState, ThreadsTidyState } from '../org/th
 import type { ThreadsHeldState } from '../org/threads-held.js';
 import type { UserAskCapture } from '../sessions/user-asks.js';
 import { pendingVoiceCut, settleVoiceCut, type VoiceCut } from '../sessions/voice-cut.js';
+import { voiceStateFor, type VoiceState } from '../sessions/voice-state.js';
 import { hearsAway, keepsThreads } from '../org/keeps-threads.js';
 import { reserveFiling } from '../org/thread-filings.js';
 import { noteTasksDoneSaid, type TasksDoneSaid } from '../org/thread-tasks-done.js';
@@ -158,6 +159,8 @@ export function planHints(input: {
   userWords?: string | null;
   /** The cut of this session's last spoken answer it was not told yet (sessions/voice-cut.ts). */
   voiceCut?: Pick<VoiceCut, 'id' | 'heard' | 'unheard'> | null;
+  /** A voice message to Main: the team's lists now (sessions/voice-state.ts). */
+  voiceState?: VoiceState | null;
 }): HintPlan {
   const state = seededState(input.record);
   const send = state.sends + 1;
@@ -183,6 +186,7 @@ export function planHints(input: {
       ...(input.roleRules ? { roleRules: input.roleRules } : {}),
       ...(input.userWords ? { userWords: input.userWords } : {}),
       ...(input.voiceCut ? { voiceCut: input.voiceCut } : {}),
+      ...(input.voiceState ? { voiceState: input.voiceState } : {}),
       ...(input.target.role ? { role: input.target.role } : {}),
       ...(input.target.pureLeader ? { pureLeader: true } : {}),
     };
@@ -702,6 +706,9 @@ async function hintedSendInScope(
     // The reading of its last answer was cut (voice mode): whatever message comes next says so, asked
     // for or not (the phone's send through the companion asks for nothing).
     const voiceCut = voiceCutOf(sessionId, record, now());
+    // Said in voice mode (asked for here, or composed by the companion that relays it) by a person, to Main.
+    const spoken = opts.sentBy === 'person' && (!!requested?.['voice-reply'] || !!upstream?.kinds.includes('voice-reply'));
+    const voiceState = spoken && hints.some((h) => h.kind === 'voice-state' && h.enabled) ? await voiceStateFor(task) : null;
     const threadHint = usersWords ? await threadHintWithPress(thread, task, words, opts) : undefined;
     const plan = planHints({
       hints, target, record, config, away, brief, threadsTidy, threadsHeld, teamGuidance, orgRules, userWords, roleRules, inChat: opts.inChat ?? opts.sentBy === 'person', message: words,
@@ -712,6 +719,7 @@ async function hintedSendInScope(
       // Absent too for a filing with no threads hint (an ask thread of a task with no Threads of its own: org/ask-threads.ts).
       ...(threadHint ? { thread: threadHint } : {}),
       ...(voiceCut ? { voiceCut } : {}),
+      ...(voiceState ? { voiceState } : {}),
     });
     const carriesHints = plan.before.length + plan.after.length + (upstream ? upstream.before.length + upstream.after.length : 0) > 0;
     const body = carriesHints && !words.trim() ? (opts.emptyBodyLine ?? EMPTY_BODY_LINE) : words;
