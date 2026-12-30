@@ -525,7 +525,7 @@ export function useHostStatus(host: string | null | undefined): HostStatus | und
 /**
  * One thing a view reads from a host's status (a flag, a sentence), redrawing it only when that
  * changes. A frame that changes any field of a host is a new object, and a view that keeps the
- * whole status draws again for it (2026-11-25, task 9bceb9f2: every open session panel and its
+ * whole status draws again for it (2026-11-25: every open session panel and its
  * chat, on every frame of every host); a frame that changes only the clock keeps the object
  * (keptAsSame). `select` must return a primitive or a value it keeps.
  */

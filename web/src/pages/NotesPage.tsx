@@ -222,8 +222,8 @@ function findTextInDom(root: HTMLElement, needles: string[]): HTMLElement | null
   // A context needle routinely CROSSES a block boundary (the snippet window
   // doesn't know where the note's heading ends and its paragraph begins), so
   // no single block can contain the whole thing. Shrink from the right one
-  // word at a time until it fits inside one block — e.g. "Non-Resident Rental
-  // Income (Section 216) Non-residents can elect…" shrinks to exactly the
+  // word at a time until it fits inside one block, e.g. "Spring Seed List
+  // (Bed 12) Seedlings can move…" shrinks to exactly the
   // heading's own text and lands on the heading. Without this, a cross-block
   // needle fell through to a single-word fallback whose FIRST occurrence in
   // the document is usually an unrelated early paragraph.

@@ -55,13 +55,13 @@ export const READ_FAILURE_GRACE_MS = 8_000;
 const READ_RETRY_MS = 1_500;
 /**
  * A send changes a session's status three or four times within a second (queued, running,
- * idle), and each change was a read of its own (2026-11-16, task 9bceb9f2: four a send). One read
+ * idle), and each change was a read of its own (2026-11-16: four a send). One read
  * for the burst, once it has gone quiet this long.
  */
 const EVENT_REREAD_MS = 250;
 /**
  * The poll: a read this long after the last read ended, whatever asked for that one. A fixed
- * interval also read in the middle of a send's own reads (2026-12-12, task 9bceb9f2: a third read
+ * interval also read in the middle of a send's own reads (2026-12-12: a third read
  * in a send's window, on a loaded runner).
  */
 const POLL_MS = 15_000;
@@ -82,7 +82,7 @@ function entryFor(sid: string): Entry {
 }
 
 /** A read that answers what the panel already shows (the 15 s poll, mostly) tells no one: each
- *  open session panel drew again for every poll of every session (2026-11-25, task 9bceb9f2). */
+ *  open session panel drew again for every poll of every session (2026-11-25). */
 function publish(entry: Entry, patch: Partial<SupervisionSnapshot>): void {
   const next = keepEqual(entry.snapshot, { ...entry.snapshot, ...patch });
   if (next === entry.snapshot) return;
@@ -197,7 +197,7 @@ function shownStopState(snapshot: SupervisionSnapshot): string | null {
  * A read for a session event: one for a burst of them (EVENT_REREAD_MS), only while someone reads.
  * Asked by what the event says, never by when it comes:
  * - `stopState`, the session's stop request state the event carries (null: none; undefined: the
- *   event says nothing of a stop): one other than the shown answer's always asks. 2026-12-13 (task 9bceb9f2): a stop asked, withdrawn or failed
+ *   event says nothing of a stop): one other than the shown answer's always asks. 2026-12-13: a stop asked, withdrawn or failed
  *   from another device comes as a status event whose process status did not change.
  * - `status`, the process status: one of the class the last asking event's was says nothing new
  *   (statusClass), however long after it comes. 2026-12-12: a send's end came as `idle` then

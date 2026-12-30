@@ -94,7 +94,7 @@ export function useSlashCommands(cwd?: string, host?: string, sessionId?: string
   const applyResult = useCallback((key: string, result: SlashCommandsResult) => {
     if (keyRef.current !== key) return;
     // A retry or revalidation that answers the same list sets nothing. Each new copy drew the
-    // whole session panel again (2026-11-25, task 9bceb9f2), and a set of what is already held is
+    // whole session panel again (2026-11-25), and a set of what is already held is
     // no better: React drops it at once, yet keeps it in the hook's queue with the lane it was
     // made in, and the caller's next draw in another lane (a store's word, drawn at once) passes
     // over it and draws once more for it alone (react-dom's updateReducerImpl). 2026-12-18: a

@@ -48,8 +48,8 @@ export function useFavorites(): UseFavoritesReturn {
   }), [fetchAll]);
 
   // Project identity is case-INSENSITIVE server-side (task_projects is NOCASE),
-  // so every project comparison here folds case — a favorite stored as "HomeLab"
-  // must also match a task on "homelab". The server answers with the full
+  // so every project comparison here folds case: a favorite stored as "Garden"
+  // must also match a task on "garden". The server answers with the full
   // post-write list under the registry's CANONICAL spelling; adopt that instead
   // of appending the requested spelling.
   const toggleFavoriteProject = useCallback(async (name: string) => {

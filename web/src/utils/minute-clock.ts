@@ -2,7 +2,7 @@
  * One clock for every label that moves with the minute ("5m ago", "in 12m", a deferred task's
  * start, a relative time window), read with useSyncExternalStore.
  *
- * Why one, and why at the leaves (2026-11-23, task 9bceb9f2): the Org page, Home's task list,
+ * Why one, and why at the leaves (2026-11-23): the Org page, Home's task list,
  * the Tasks table, the Dashboard and the task views each kept a minute tick in their own state at
  * the page or list root, so every minute the whole page drew again to move a few labels: on the
  * Mac app with about 1,169 tasks those passes held the main thread 100 to 470 ms. Here the small

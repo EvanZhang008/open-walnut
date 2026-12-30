@@ -3,10 +3,10 @@
  * heard. Nothing else has their audio until the whole clip reaches the server,
  * so a reload or a page recycle in between throws the take away.
  *
- * 2026-11-20, the user's 11-minute mock interview: a deploy made the tab's bundle
- * stale and the Mac app recycled the page process (`stale_bundle`) while he was
- * still talking. The take was never transcribed and no recording was saved. Every
- * reload and recycle asks unsaved-work.ts first, which counts these takes.
+ * A deploy can make the tab's bundle stale, and the Mac app then recycles the page
+ * process (`stale_bundle`). During a take that would leave no transcript and no
+ * saved recording, so every reload and recycle asks unsaved-work.ts first, which
+ * counts these takes.
  */
 
 const live = new Set<symbol>();
@@ -25,9 +25,9 @@ export function liveTakeCount(): number {
 
 /**
  * Where a dictation is running now: recording, or its words still arriving. Each mic key says so
- * while it is busy (MicButton.tsx), by its own place on the page, so a list can tell that he is
- * writing into one of its fields with his voice (components/org/shows-new-at-top.ts: dictating
- * counts as typing). Never read from the focus: it can leave the field while he speaks.
+ * while it is busy (MicButton.tsx), by its own place on the page, so a list can tell that the user is
+ * writing into one of its fields by voice (components/org/shows-new-at-top.ts: dictating
+ * counts as typing). Never read from the focus: it can leave the field during speech.
  */
 const places = new Set<() => Element | null>();
 const listeners = new Set<() => void>();
@@ -56,8 +56,8 @@ export const dictatingIn = (root: Pick<Element, 'contains'>): boolean => dictati
  * its stream is closed), and a camera recording with sound,
  * whose words go in the message the same way (useClipRecorder.ts). The page has one microphone: a
  * voice conversation open on it hears the same sound, so it stands aside while one of these runs
- * (useVoiceConversation.ts). 2026-12-28: a sentence dictated into the box with voice mode on went
- * to the session as a message of its own, a pause after it was said. Whatever else opens the
+ * (useVoiceConversation.ts). Otherwise a sentence dictated into the box with voice mode on would
+ * also go to the session as a message of its own after a pause. Whatever else opens the
  * microphone for words holds this too (tests/web/voice/dictation-mic-guard.test.ts), and so does a
  * dictation elsewhere on this machine while a conversation is open (voice/machine-dictation.ts).
  */

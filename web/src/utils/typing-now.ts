@@ -1,7 +1,7 @@
 /**
  * The person is typing: from a key pressed in a text box until they pause or leave the text.
  *
- * What it is for (2026-12-17, task 9bceb9f2): what the page draws in the background for a server
+ * What it is for (2026-12-17): what the page draws in the background for a server
  * write (the task list lands in a transition, useTasks.ts) is dropped by React when a key is
  * typed and started again once the key is on screen, so each key of a burst runs the bodies of
  * the list's readers once more, ahead of the frame that shows the key. Shown in vitest on a

@@ -208,9 +208,9 @@ export const WAITING_COLOR = 'var(--error, #ef4444)';
  *  exists only at the display layer: the CLI reported requires_action (paused
  *  on a permission / plan-approval prompt) — without this derivation the badge
  *  showed a green "Running" while the CLI sat blocked on a human click
- *  (incident 7e26389d: 15h of fake Running on an unapproved ExitPlanMode).
+ *  (incident ab0045cd: 15h of fake Running on an unapproved ExitPlanMode).
  *  'running' AND 'idle' both derive to waiting: turn-lifecycle races routinely
- *  leave the record 'idle' while a question sits unanswered (incident 67b22d72:
+ *  leave the record 'idle' while a question sits unanswered (incident ab0205cd:
  *  a 2h-pending AskUserQuestion showed a calm amber "Idle"). Staleness is now
  *  handled at the SOURCE (control_cancel_request handler + attach cross-check
  *  + startup heal), so a pendingPermission on a live record is trustworthy.

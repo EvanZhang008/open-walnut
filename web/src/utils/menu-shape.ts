@@ -3,10 +3,9 @@
  * runs it over every ContextMenu item builder, tests/e2e/browser/big-menu-shape.spec.ts over the
  * hand-built menus as drawn (the task and session ⋮ menus, the composer + menu).
  *
- * 2026-11-22, the UI audit (Sol, on a copy of the user's data at 1512x920): the session ⋮ menu mixed
- * layout, task state, dates, moves, team, Delete and session tools in one list cut by seven thin
- * rules, with Delete above the session's own group; the task row menu had five rules and no order
- * of importance; the + menu cut five kinds of row apart with four rules.
+ * Why: a long menu that mixes layout, task state, dates, moves, team, Delete and session tools in
+ * one list cut by many thin rules shows no order of importance, and a danger row such as Delete in
+ * the middle of it is easy to hit by mistake. Bare rules separate rows but do not name them.
  *
  * The shape: the everyday rows first, then the rest as collapsed groups or under a named heading,
  * and the danger rows (Delete…) last, alone under one rule.

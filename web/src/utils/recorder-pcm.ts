@@ -4,10 +4,9 @@
  * MediaRecorder is the one capture in the Mac app that keeps every word: the mic
  * pushes its samples to it. The Web Audio side capture (pcm-stream.ts) instead
  * pulls them on the audio thread and gets zeros whenever it reads ahead, so a
- * draft built from it heard holes the recording never had (2026-11-08: the
- * whole recording said "这个和它 overlap 和不 overlap 是没有关系", the draft said
- * "德莱和波文"). Decoding the recorder's bytes makes the draft hear exactly
- * what the final pass hears.
+ * draft built from it would hear holes the recording does not have and turn
+ * whole phrases into unrelated words. Decoding the recorder's bytes makes the
+ * draft hear exactly what the final pass hears.
  *
  * Every refresh decodes the chunks so far from the start (a WebM only decodes
  * with its header) at 16 kHz mono, the rate the engines use, so slices need no
@@ -15,9 +14,9 @@
  * mixed and measured again, so a tick costs one decode plus the new audio.
  *
  * With some headsets the Mac app's recorder writes every 10 ms twice
- * (src/lib/audio-block-repeat.ts): the draft heard speech at half its tempo and
- * came back empty. The decode is read once as spoken, decided from the sound
- * itself as soon as there is enough of it.
+ * (src/lib/audio-block-repeat.ts): undecided, the draft would hear speech at
+ * half its tempo and come back empty. The decode is read once as spoken, decided
+ * from the sound itself as soon as there is enough of it.
  */
 
 import { findSilenceCommitPoint, type PcmBlockInfo, type CommitPointOptions } from './stt-segments';

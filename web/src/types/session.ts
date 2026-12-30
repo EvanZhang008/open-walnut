@@ -250,7 +250,7 @@ export interface SessionRecord {
   folderMoved?: { from: string; to: string; at: string; by: string; told?: boolean; why?: 'gone' | 'own-folder' | 'leader-switch' | 'task-dir' | 'workspace'; detail?: string; fromMachine?: string; toMachine?: string };
   /** Pending permission prompt (control_request) the CLI is PAUSED on. The CLI's
    *  session state is 'requires_action' — process_status stays 'running', so the
-   *  badge derives an amber "Waiting" from this field (incident 7e26389d: a plan
+   *  badge derives an amber "Waiting" from this field (incident ab0045cd: a plan
    *  session sat on an unapproved ExitPlanMode for 15h showing a green Running). */
   pendingPermission?: {
     requestId: string;

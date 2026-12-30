@@ -3,11 +3,11 @@
  * more than a few minutes long.
  *
  * The draft decodes its recorder's WebM from the start on every tick (a WebM only
- * decodes with its header), so a tick costs the whole take so far. It used to
- * stop at 5 minutes (2026-11-20, the user's mock interview: the text froze
- * mid-sentence while he went on talking). Now a second recorder on the same mic
- * starts halfway through a lane's length, and once the lane is full the draft
- * moves onto it, keeping its place by the clock. The take's own recorder, whose
+ * decodes with its header), so a tick costs the whole take so far. One recorder
+ * alone would force the draft to stop after a few minutes, with the text frozen
+ * while speech continues. So a second recorder on the same mic starts halfway
+ * through a lane's length, and once the lane is full the draft moves onto it,
+ * keeping its place by the clock. The take's own recorder, whose
  * whole clip is the text, is never touched: lanes are for the preview only.
  */
 

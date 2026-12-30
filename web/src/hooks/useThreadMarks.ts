@@ -402,7 +402,7 @@ export function useThreadMarks(args: UseThreadMarksArgs): ThreadMarkTipStore {
     // The chat's first derive waits for the frame after this commit: right after its rows mount
     // the page's styles are not computed yet, and the highlight's visibility check
     // (highlight-visibility.ts) computed them all inside the commit's task, a second time when
-    // that commit's own re-render changed them again (2026-11-16, task 9bceb9f2: 330 ms of a
+    // that commit's own re-render changed them again (2026-11-16: 330 ms of a
     // 1.0 s task on a 4x slower CPU). After the frame's own style pass the check reads them as is.
     // Only the first: a later run derives before the next paint. What the run before it painted
     // stands till then, so no mark blinks, also when a commit inside a frame leaves it one late.

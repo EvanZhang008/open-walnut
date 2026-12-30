@@ -4,7 +4,7 @@
  * turns, in a frame of its own. `useSecondNow` is the hook for a label; tests/web/second-clock-
  * ratchet.test.ts refuses a new one-second interval anywhere else in web/src.
  *
- * Why (2026-12-11, task 9bceb9f2): each working line kept its own one-second interval from when it
+ * Why (2026-12-11): each working line kept its own one-second interval from when it
  * mounted. Home's columns mount together, so their intervals ran in step and all four lines changed
  * their text in the same frame. In WebKit, the Mac app's engine, a page lays out one layout root at
  * a time (styles/layout-roots.css): four dirty columns in one frame made it lay out the whole page,

@@ -311,8 +311,8 @@ function cleanPage(raw: unknown): PanelPage | null {
 /**
  * The tabs this panel handed to one of its conversations, and the conversation's key. While the tab
  * is still that conversation's, it is this panel's own, never "another one acting in this tab",
- * also while the conversation is still loading (`otherOwnerOf`; 2026-11-04, the person's Gmail with
- * one conversation in the panel).
+ * also while the conversation is still loading (`otherOwnerOf`): with a single conversation in the
+ * panel there is no other owner to report.
  */
 export interface HandedTab { key: string; taskId: string; at: number }
 const HANDED_KEY = 'walnut.ext-panel.handed';

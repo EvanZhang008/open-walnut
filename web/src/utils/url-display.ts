@@ -8,12 +8,12 @@
  * is wrong for a literal note. This module keeps the text literal and returns
  * TOKENS the caller renders as React nodes.
  *
- * Two jobs, both from the same 2026-07-29 report: a link inside the text must
- * be clickable, and it must be shown shortened, because a full URL is too long
- * to display (Slack shortens links the same way):
+ * Two jobs: a link inside the text must be clickable, and it must be shown
+ * shortened, because a full URL is too long to display (Slack shortens links
+ * the same way):
  *  1. `tokenizeUrls` — find the http(s) runs so they can become real anchors.
  *  2. `shortenUrl`   — render a long URL as a short LABEL (host + the meaningful
- *     path tail + the query's key) so one deploy link can't consume the whole
+ *     path tail + the query's key) so one long link can't consume the whole
  *     row. The anchor's href stays the full URL; only the label shrinks.
  */
 
@@ -43,8 +43,8 @@ function middleTruncate(s: string, max: number): string {
 }
 
 /**
- * Default label budget. Sized so a typical deploy link keeps `host` + its LAST
- * path segment (`pipelines.…/…/change_history_v2`) — the two halves a human
+ * Default label budget. Sized so a typical long link keeps `host` + its LAST
+ * path segment (`library.example.com/…/shelf_labels`), the two halves a human
  * recognizes. Callers in narrower slots can pass less.
  */
 const DEFAULT_MAX = 56;
@@ -53,11 +53,10 @@ const DEFAULT_MAX = 56;
  * Shorten a URL to a readable label of at most `max` chars.
  *
  * The value ordering matters and is NOT obvious: the LAST path segment outranks
- * the query string. A first attempt kept `?changes=…` and elided the path tail,
- * which produced `pipelines.example.com/…?changes=…` — technically short, but it
- * no longer told you what the link WAS (caught by the E2E). The last segment is
- * the human-readable name; the query is usually an opaque sha/blob and is what
- * made the URL huge in the first place.
+ * the query string. Keeping `?changes=…` and eliding the path tail would give
+ * `library.example.com/…?changes=…`, which is short but does not tell the
+ * reader what the link is. The last segment is the human-readable name; the
+ * query is usually an opaque sha/blob and is what makes the URL huge.
  *
  * So, longest form first: full → elide MIDDLE path segments → drop the query →
  * middle-truncate the last segment itself → drop the path. The final fallback

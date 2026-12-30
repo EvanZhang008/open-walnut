@@ -5,10 +5,10 @@
  * host-fleet.css).
  */
 
-/* ── Opaque menus. Linux WebKit drew the glass menus' backdrop blur as nothing, so "Refresh"
-   and "$362" read through "An SSH host" (2026-11-04 review). A possibly translucent surface
+/* Opaque menus. Linux WebKit can draw the glass menus' backdrop blur as nothing, so the page's
+   text would read through the menu's items. A possibly translucent surface
    is laid over the page colour, which is always solid. Outweighs overlay-glass.css. The kind
-   picker (a task settings flyout) is opaque everywhere already (overlay-glass.css). ── */
+   picker (a task settings flyout) is opaque everywhere already (overlay-glass.css). */
 html body .wn-context-menu.rh-add-menu {
   background: linear-gradient(var(--bg-elevated), var(--bg-elevated)), var(--bg);
   -webkit-backdrop-filter: none;

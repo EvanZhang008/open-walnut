@@ -34,8 +34,8 @@ import type {
 
 /**
  * The shared choice controls for a plugin's page (standard.md, "Choice controls"): the components
- * themselves, so a plugin's segmented track, tabs and checkbox can never drift from the console's
- * (2026-11-27 UI audit: the Time page drew all three of its own).
+ * themselves, so a plugin's segmented track, tabs and checkbox can never drift from the console's,
+ * as they would if a page drew its own.
  */
 function SegmentedView(props: SegmentedViewProps) {
   return <SegmentedControl {...props} />
@@ -116,8 +116,8 @@ export function createPluginViews(pluginId: string): PluginViews {
     // The panel is memo'd and a plugin re-renders its page often (an editor on every keystroke, a
     // clock every second), passing fresh callbacks each time. Hand the panel callbacks that never
     // change and call the plugin's latest ones, so those renders stop at the panel: a new closure
-    // per render re-rendered the whole session panel, about 0.3 MB of garbage a keystroke
-    // (2026-11-08, the Interview Practice page's memory growth).
+    // per render re-renders the whole session panel, and that garbage on every keystroke makes the
+    // page's memory grow.
     const latest = useRef({ onClose, onToggleLock })
     latest.current = { onClose, onToggleLock }
     const close = useCallback(() => latest.current.onClose(), [])

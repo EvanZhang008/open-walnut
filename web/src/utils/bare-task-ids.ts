@@ -5,7 +5,7 @@
  * talks about another task mostly writes the id itself: "`mpwidref-7c2e`
  * confirmed it", "written into task mpwidrf2-9b10's report" (often inside CJK
  * prose), `walnut task show mpwidref-7c2e`, or only the id's first segment
- * ("Ask here is being changed by mvkghc5v", "the Chat order task (2ac88910)").
+ * ("Ask here is being changed by mab115cd", "the Chat order task").
  * Each of those rendered as plain text, so the user could neither tell which
  * task it was nor open it (seen 2026-09-29 and 2026-10-31). This pass fixes the output
  * instead of the prompt: whatever the model writes, a task it names is a pill

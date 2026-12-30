@@ -1,17 +1,17 @@
 /**
  * Page vitals: every few minutes the page logs how much it holds, so a page that grows in the
- * window someone really uses can be read from the server log next to the Mac app's own memory
+ * window in active use can be read from the server log next to the Mac app's own memory
  * lines (`[webcontent] page process footprint`, subsystem desktop).
  *
- * 2026-11-10: the Mac app's page process grew from about 0.9 GB to 2.3 GB in half an hour of
- * active use, in both WebKit malloc and graphics, while a headless probe of the same layout
- * stayed flat. Nothing in a test browser shows what grows in that window, so the page says it.
+ * The Mac app's page process can grow a lot during active use, in both WebKit malloc and
+ * graphics, while a headless probe of the same layout stays flat. Nothing in a test browser
+ * shows what grows in that window, so the page says it.
  *
  * Cheap reads only (a few DOM counts, the running animations, image and canvas sizes, the
  * scroll heights of the chat columns), one line every SAMPLE_MS, hidden or not, and one more
- * RETURN_SAMPLE_MS after the page shows again from a long hidden stretch: the person's return is
- * when a page catches up (2026-12-04 18:45 UTC: back after 12 hidden hours, the Mac app's page went
- * from 1.7 to 2.5 GB in a minute and the watchdog reloaded it, with no sample of what it showed).
+ * RETURN_SAMPLE_MS after the page shows again from a long hidden stretch: that is when a page
+ * catches up, and its memory can grow fast enough for the watchdog to reload it before the next
+ * periodic sample says what it showed.
  */
 import { log } from './log';
 import { collectLayerCandidates } from './page-layer-candidates';
@@ -138,8 +138,8 @@ export function initPageVitals(): void {
     // Its reads wait for a press being served (press-served.ts), as each chunk of the pass below does.
     await pressServed('layer census');
     // Hidden too: a hidden WKWebView holds every frame callback asked for meanwhile, so what a
-    // hidden page keeps is read while it is hidden (2026-11-30: 2.5 GB of JS memory over three
-    // hidden hours, with no sample to say what held it).
+    // hidden page keeps is read while it is hidden (JS memory can pile up over a long hidden
+    // stretch, and only a sample taken then says what holds it).
     const hidden = document.visibilityState !== 'visible';
     const vitals = { ...readPageVitals(), ...readCanvasCensus(), ...readFrameCensus(), hidden };
     // What WebKit may draw as layers of its own (page-layer-candidates.ts), read in chunks; not

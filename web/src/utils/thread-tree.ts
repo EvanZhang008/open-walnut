@@ -145,7 +145,7 @@ const shapes = new WeakMap<ThreadTree, string>();
  * The same tree: every thread and every row's place equal. The timeline rebuilds the tree from
  * its rows on each render that moves them and published each one; a rebuild after its own
  * publish (the same rows) handed the threads context a new value again and redrew the chat
- * history once more for every message sent (2026-11-16, task 9bceb9f2).
+ * history once more for every message sent (2026-11-16).
  */
 export function sameThreadTree(a: ThreadTree, b: ThreadTree): boolean {
   if (a === b) return true;

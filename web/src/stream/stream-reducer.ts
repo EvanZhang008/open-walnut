@@ -4,8 +4,8 @@
  * Three frontend mirrors used to re-implement these rules independently
  * (useSessionStream's rAF path, its synchronous flush path, and session-cache's
  * global WS listeners). Every new CLI stream format had to be fixed three
- * times, and missing one mirror produced the "split main text / vanished
- * blocks" incident family (inc-1783547185298). All mirrors now call these pure
+ * times, and missing one mirror splits main text or makes blocks
+ * vanish. All mirrors now call these pure
  * functions. The server-side buffer (src/web/session-stream-buffer.ts) remains
  * a language-boundary twin whose semantics must stay aligned with these rules.
  *
@@ -336,10 +336,9 @@ export function flushMainTextBuffer(
  *
  * Returns the blocks plus what must STAY in the accumulator: an unfinished markup
  * construct belongs to the text that continues it, not to the text before the
- * card. Leaving it behind is how one sentence became an empty coloured pill above
- * the card plus `px">全部降级为基线…` below it (inc-1788209680147) — the flushed
- * block ended one character into an attribute, and the sanitizer closed the tag it
- * was handed.
+ * card. Flushing it would turn one sentence into an empty coloured pill above the
+ * card plus `px">water the beds…` below it: the flushed block would end partway
+ * into an attribute, and the sanitizer closes any tag it is handed.
  *
  * `safe + carry` is always the original buffer, so nothing is dropped: the carried
  * fragment renders as soon as its `>` arrives. Turn-end flushes deliberately do

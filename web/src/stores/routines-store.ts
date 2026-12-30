@@ -166,7 +166,7 @@ const readSeq = new Map<string, number>();
 /**
  * A push that carries its job puts it in place with no read: a read for every quiet trigger
  * check was about 50 requests a minute from the Mac app, each holding one of the page's six
- * request slots and reloading the server's whole routine store (2026-11-16, task 9bceb9f2).
+ * request slots and reloading the server's whole routine store (2026-11-16).
  * Only over a loaded list with no write or list read under way, for a job the list holds; the
  * rest are read as before. The pushed job has no derived fields: the held row's owner stays.
  */

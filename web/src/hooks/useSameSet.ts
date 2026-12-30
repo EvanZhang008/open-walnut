@@ -13,7 +13,7 @@ export function sameMembers<T>(a: ReadonlySet<T>, b: ReadonlySet<T>): boolean {
  * members. A set derived from a list (open column ids, the projects the tasks name) is a new
  * object on every recompute; handed to a memo'd component or an effect's deps, that alone
  * re-ran them. On Home it re-drew the whole task list for every task update
- * and every column change, Cmd+N included (2026-11-16, task 9bceb9f2).
+ * and every column change, Cmd+N included (2026-11-16).
  */
 export function useSameSet<S extends ReadonlySet<unknown>>(next: S): S {
   const kept = useRef(next);

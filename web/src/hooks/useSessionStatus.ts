@@ -31,7 +31,7 @@ export function useSessionStatus(
  * One thing a view reads from a session's status (its process status, say), redrawing it only
  * when that changes. Every status write is a new snapshot (a new revision and time), so a view
  * that keeps the whole snapshot draws again for each; the chat beside a running session drew its
- * whole history for every one (2026-11-25, task 9bceb9f2). `select` must return a primitive or a
+ * whole history for every one (2026-11-25, task ab0143cd). `select` must return a primitive or a
  * value it keeps.
  */
 export function useSessionStatusOf<T>(

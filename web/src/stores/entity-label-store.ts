@@ -331,8 +331,8 @@ function markObservedSessions(task: TaskLike, changed: Changed): void {
   }
 }
 
-/** The id itself when it was read, and each rendered prefix token (`mvkghc5v` of
- *  `mvkghc5v-278c`) that this id's arrival, rename or removal settles or unsettles.
+/** The id itself when it was read, and each rendered prefix token (`mab115cd` of
+ *  `mab115cd-a115`) that this id's arrival, rename or removal settles or unsettles.
  *  `cameOrWent`: the list gained or lost the id, so a first segment of letters alone
  *  (`mpwidref`), read as a word until now or from now, changes too. */
 function markObservedId(id: string, changed: Changed, cameOrWent = false): void {
@@ -364,7 +364,7 @@ function uniquePrefixId(token: string): string | undefined {
 
 /**
  * Render-path resolution of a WRITTEN token: a full id, or an id's first
- * segment(s) (`mvkghc5v`, `2ac88910`) that exactly one task id starts with.
+ * segment(s) (`mab115cd`, `ab0020cd`) that exactly one task id starts with.
  * Records the token as observed and, when the list cannot settle it, queues a
  * lookup (flushed later by a timer, never synchronously); never notifies.
  *
@@ -595,7 +595,7 @@ function uniqueByPrefix(ref: string, keys: Iterable<string>, owner: (k: string) 
 
 /**
  * A task by its id or a unique id prefix (6+ characters), as a send's answer
- * prints it ("Message delivered on this host to 2536be97-277f-53"). Observing,
+ * prints it ("Message delivered on this host to ab0310cd-1111-41"). Observing,
  * like `lookupTaskLabel`; an ambiguous prefix names nothing.
  */
 export function lookupTaskByRef(ref: string): { id: string; label: TaskLabel } | undefined {

@@ -1659,7 +1659,7 @@ export function useTasks(filter?: tasksApi.TaskQuery): UseTasksReturn {
   }, [guardEcho, onOpError]);
 
   // Lean: it reads the tasks at the call, so a task update does not hand Home's task list a new
-  // function and draw it again (2026-11-16, task 9bceb9f2: every agent status write did).
+  // function and draw it again (2026-11-16: every agent status write did).
   const reparentTask = useLeanCallback((
     taskId: string,
     newParentId: string | null,

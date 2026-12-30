@@ -82,9 +82,9 @@ const doubleTildeDelTokenizer: NonNullable<MarkedExtension['tokenizer']> = {
  * renderer here, same pattern as the del retune above.
  *
  * marked's url rule only stops at whitespace, but Chinese/Japanese prose puts
- * no space around punctuation, so "打开 https://a.com/x,个人账户,enroll CSCA"
- * rendered with half the sentence inside the link — a repeatedly-reported bug
- * (2026-08-12). The cut rules live in url-display.ts (`trimUrlCjkTail`), shared
+ * no space around punctuation, so "打开 https://a.com/x,给花坛浇水,repaint shed"
+ * would render with half the sentence inside the link.
+ * The cut rules live in url-display.ts (`trimUrlCjkTail`), shared
  * with the plain-text tokenizer so both surfaces agree on where a URL ends.
  *
  * Mechanics: run the DEFAULT url tokenizer first (it owns mailto/www./backpedal
@@ -236,12 +236,12 @@ marked.setOptions({
 });
 
 // Task ID pattern with human-readable title: [<id>|<title>]
-// e.g. [m1k5q7zr8-a3f1|HomeLab / Fix tax filing] — renders as a clickable pill showing the title
+// e.g. [m1k5q7zr8-a3f1|Garden / Water the beds] — renders as a clickable pill showing the title
 const TASK_ID_TITLED_RE = /\[([a-z0-9]{7,10}-[a-f0-9]{4})\|([^\]]+)\]/;
 // ⚠ PERF: marked calls each inline extension's start() once per inline token
 // with src = the ENTIRE remaining text. An unbounded scan there is quadratic
-// in message size (a 15KB transcript message costs seconds; this froze page
-// boot for 10-16s on 2026-07-23). Two rules keep it linear:
+// in message size (a long transcript message costs seconds and can freeze
+// page boot). Two rules keep it linear:
 //   1. tokenizer() only accepts matches at index 0 → use a ^-anchored twin
 //      (O(1) reject instead of scanning the tail).
 //   2. start() scans a BOUNDED WINDOW of the tail. When nothing matches in
@@ -319,7 +319,7 @@ marked.use({ extensions: [bareLoopbackUrlExtension] });
 // 1. /api/images/<hash>.ext — uploaded images served by the app
 // 2. /api/local-image?path=... — already-proxied local image URLs
 // 3. Absolute Unix paths with 2+ segments (/dir/file.png) — local files proxied via /api/local-image
-//    Allows spaces in paths (common in macOS screenshots like "Screenshot 2026-02-17 at 11.12.47 PM.png")
+//    Allows spaces in paths (common in macOS screenshots like "Screenshot 2026-01-01 at 10.00.00 AM.png")
 const IMAGE_PATH_RE = /(\/api\/(?:images|local-image\?path=)[\w./%?=&-]+\.(?:png|jpe?g|gif|webp)|\/[\w. /-]+\/[\w. -]+\.(?:png|jpe?g|gif|webp))/i;
 // Anchored twin for tokenizer() (see PERF note above). The `\/[\w. /-]+\/…`
 // alternative backtracks heavily on long path-ish runs (dir listings, file
@@ -599,7 +599,7 @@ function resolveSourceRefDisplay(id: string, label?: string): string {
   return label ? decodeRefAttr(label) : decodeRefAttr(id);
 }
 
-/** Legacy bracket ref: [mr9i88ys-87a4|Some Label] → Some Label. */
+/** Legacy bracket ref: [mab094cd-a094|Some Label] → Some Label. */
 const LEGACY_REF_RE = /\[([a-z0-9]{7,10}-[a-f0-9]{4})\|([^\]]+)\]/g;
 
 /**
@@ -1198,12 +1198,12 @@ function positionAttrs(suffix: string | undefined): string {
 
 // ── Markdown links whose destination is a LOCAL path ──
 //
-// `[eventprocessor.go:58-75](/repo/pkg/eventprocessor.go#L58)` is how a model
+// `[seedcatalog.go:58-75](/repo/pkg/seedcatalog.go#L58)` is how a model
 // cites a file when it wants a label of its own: the path is the destination.
-// Two things went wrong with that shape (2026-09-15 report, both markdown and
-// rich mode). First, the absolute-path pass below saw the path inside the
-// parentheses and wrapped it in an anchor, so marked received
-// `[label](<a …>/repo/…</a>#L58)`, no longer link syntax, and printed the
+// That shape needs its own handling, in both markdown and rich mode, for two
+// reasons. First, the absolute-path pass below would see the path inside the
+// parentheses and wrap it in an anchor, so marked would receive
+// `[label](<a …>/repo/…</a>#L58)`, no longer link syntax, and print the
 // brackets, the parentheses and `#L58` as literal text around a bare path link.
 // Second, even had marked parsed it, the result would have been a plain
 // `<a href="/repo/…">`, which the click handler does not know; clicking one is a
@@ -2378,7 +2378,7 @@ export function resolveImagePath(path: string, cwd?: string): string | null {
  * Isolated marked instance for note rendering. Task NOTEs are agent-written
  * technical prose full of literal `~`, `<tag>`, and URL fragments, so two GFM
  * behaviors are retuned (matching how GitHub itself renders):
- * - del (strikethrough) requires DOUBLE tildes: a lone `~100 commits … ~25 CRs`
+ * - del (strikethrough) requires DOUBLE tildes: a lone `~100 seeds … ~25 labels`
  *   pair otherwise strikes everything between them across the whole paragraph.
  * - raw inline HTML is escaped to visible text instead of parsed: an example
  *   `<a href="…">` in prose otherwise swallows the rest of the line as a live

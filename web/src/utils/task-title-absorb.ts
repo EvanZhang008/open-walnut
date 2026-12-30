@@ -1,6 +1,6 @@
 /**
  * A task pill shows the task's title, so a title the model ALSO wrote beside
- * the mention would read twice: `**"Home task panel: Flat layout"**(mvu0ubnq-a02d)`
+ * the mention would read twice: `**"Home task panel: Flat layout"**`
  * became "Home task panel: Flat layout(Home task panel: Flat layout and status
  * sections)". This pass runs on the markdown SOURCE, before rendering, and drops
  * the written title when it names the same task, so the pill alone carries it

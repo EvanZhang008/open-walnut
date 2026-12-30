@@ -4566,7 +4566,7 @@ html .notification-feed-item.wn-notice:focus-visible { outline: 2px solid var(--
   background: var(--accent-subtle);
   color: var(--accent);
 }
-/* The source's name leads the pill ("Slack · Bob Stone"), drawn from data-source-name
+/* The source's name leads the pill ("Slack · Bob"), drawn from data-source-name
    so a copy of the message keeps only the row's own words. */
 .markdown-body span.source-link[data-source-name]::before {
   content: attr(data-source-name) ' · ';
@@ -18397,7 +18397,7 @@ html .notes-chat-switcher-group-first.wn-menu-heading {
   max-width: 100%;
 }
 
-/* Folder path of a search hit ("trips/2025-kyoto") — the disambiguator between
+/* Folder path of a search hit ("recipes/soups") — the disambiguator between
    same-named notes. Slightly dimmer than the snippet so title > path > snippet. */
 .notes-search-path {
   font-size: var(--font-size-xs);

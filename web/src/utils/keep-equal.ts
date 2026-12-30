@@ -3,7 +3,7 @@
  * same part of `prev` is replaced by `prev`'s own object, so a memoized child handed an unchanged
  * part sees the same reference and does not draw again.
  *
- * Why (2026-11-23, task 9bceb9f2): the Org page rebuilds its rows from the whole list on every
+ * Why (2026-11-23): the Org page rebuilds its rows from the whole list on every
  * task update (about 13 a minute from agents' status writes); each rebuild made every row a new
  * object, so every row, the list and the node beside them drew again for one task's new words.
  *

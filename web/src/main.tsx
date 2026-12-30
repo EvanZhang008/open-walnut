@@ -445,8 +445,8 @@ function bootApp(start: BootStart): void {
     );
     let generation = 0;
     // A transition: React draws the whole tree in slices of a few ms, so a key or a click during
-    // the mount goes first. Drawn at once it was one task of 1.2 to 1.3 s on a 4x slower CPU at
-    // the user's density (2026-11-16, task 9bceb9f2). The late-prefs remount below stays urgent.
+    // the mount goes first. Drawn at once, a dense layout is one task of over a second on a 4x
+    // slower CPU. The late-prefs remount below stays urgent.
     watchMountPopstate();
     startTransition(() => renderApp(generation));
     // The prefs answered after the render started (ui-prefs-sync.ts): mount once more on them
