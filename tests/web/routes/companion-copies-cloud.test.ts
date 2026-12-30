@@ -121,6 +121,8 @@ function macKinds(): CopyKind<any>[] {
     'stt-vocab': async () => [{ key: 'vocab', words: ['Acme'] }],
     notifications: async () => [{ id: 'n-acme-1', kind: 'cron', severity: 'info', title: 'Acme digest sent', dedupKey: 'cron:acme', timestamp: 1_000, read: false }],
     'push-targets': async () => [],
+    // No task of this test's Mac runs on the companion's machine.
+    threads: async () => [],
   }
   return copyKinds().map((k) => ({
     ...k,
@@ -235,7 +237,7 @@ describe('the Mac away, before any round: the old answers', () => {
 })
 
 describe('a round of every kind from the Mac', () => {
-  it('sends the fourteen kinds the companion keeps, and leaves the box\'s own files as they were', async () => {
+  it('sends every kind the companion keeps, and leaves the box\'s own files as they were', async () => {
     macRequests = [request('rq-acac01', 'pending'), request('rq-acac02', 'replied')]
     await writeMacRoutines([job('rt-acme-digest', 'Acme digest'), job('rt-acme-watch', 'Acme watch')])
     const before = await ownFiles()
@@ -243,9 +245,9 @@ describe('a round of every kind from the Mac', () => {
     expect(results.map((r) => `${r.target}:${r.kind}:${r.action}`).sort()).toEqual([
       'companion:boards:synced', 'companion:config:synced', 'companion:conversation-bodies:synced', 'companion:conversations:synced', 'companion:inbox-bodies:synced', 'companion:inbox:synced',
       'companion:model-catalogs:synced', 'companion:notifications:synced', 'companion:personas:synced', 'companion:prefs:synced', 'companion:push-targets:synced', 'companion:requests:synced', 'companion:routines:synced', 'companion:sessions:synced',
-      'companion:stt-vocab:synced',
+      'companion:stt-vocab:synced', 'companion:threads:synced',
     ])
-    expect([...new Set(read)].sort()).toEqual(['boards', 'config', 'conversation-bodies', 'conversations', 'inbox', 'inbox-bodies', 'model-catalogs', 'personas', 'prefs', 'push-targets', 'requests', 'routines', 'sessions', 'stt-vocab', 'notifications'].sort())
+    expect([...new Set(read)].sort()).toEqual(['boards', 'config', 'conversation-bodies', 'conversations', 'inbox', 'inbox-bodies', 'model-catalogs', 'personas', 'prefs', 'push-targets', 'requests', 'routines', 'sessions', 'stt-vocab', 'notifications', 'threads'].sort())
     expect(await ownFiles()).toEqual(before)
     // (The box's own engine rewrote its file at boot, in its own layout: still its one job.)
     expect(before[0]).toEqual(BOX_REQUESTS)
