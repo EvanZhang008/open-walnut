@@ -167,7 +167,7 @@ export function createEnvelopeKit(): EnvelopeKit {
   const ATTR_ORDER = [
     'from', 'from-session', 'from-task', 'host', 'title',
     'about', 'about-session', 'about-task',
-    'request', 'asked', 'outcome', 'anonymous', 'app', 'note',
+    'request', 'asked', 'outcome', 'closed-by', 'anonymous', 'app', 'note',
     // Words said aloud (sessions/voice-aside.ts): the message they answer, and the one whose words they stand for, which were never said.
     'answers', 'instead',
     // A body for the model only: every view a person reads shows the fold (lib/ai-only-envelope.ts).

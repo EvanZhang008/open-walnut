@@ -24,7 +24,7 @@ const kit = createEnvelopeKit();
 export type WalnutMessageAttrName =
   | 'from' | 'from-session' | 'from-task' | 'host' | 'title'
   | 'about' | 'about-session' | 'about-task'
-  | 'request' | 'asked' | 'outcome' | 'anonymous' | 'note' | 'answers' | 'instead';
+  | 'request' | 'asked' | 'outcome' | 'closed-by' | 'anonymous' | 'note' | 'answers' | 'instead';
 export type WalnutMessageAttrs = Partial<Record<WalnutMessageAttrName, string | undefined>>;
 /** `topic`: a topic's wake (core/topics/topic-text.ts), built on the server only (the daemons never write one). */
 export type WalnutMessageKind = 'peer-note' | 'reply' | 'notification' | 'trigger' | 'topic';
