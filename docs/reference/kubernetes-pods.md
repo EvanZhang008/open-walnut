@@ -15,7 +15,7 @@ A task pod is such a host too, made and removed by Walnut, and left out of every
 
 | Part | Where | What it does |
 |---|---|---|
-| The leader's side | `src/core/pods/` | Which start gets a pod (`start.ts`), open, wake and sleep (`manager.ts`), the pod as a host and its copy of the repository (`host.ts`, `scripts.ts`), save and delete (`saved.ts`, `closing.ts`), reading what was kept once a pod is gone (`saved-link.ts`), the clock (`watch.ts`) |
+| The leader's side | `src/core/pods/` | Which start gets a pod (`start.ts`), open, wake and sleep (`manager.ts`), an open that failed in one cluster and goes to the next (`another-cluster.ts`), the pod as a host and its copy of the repository (`host.ts`, `scripts.ts`), save and delete (`saved.ts`, `closing.ts`), reading what was kept once a pod is gone (`saved-link.ts`), the clock (`watch.ts`) |
 | The protocol | `src/pods/protocol.ts` | What the leader and a controller say: `open`, `sleep`, `wake`, `recover`, `close`, and the list |
 | Test pods | `src/core/pods/test-pods.ts` | Pods lent to a queue of test runs, one borrower at a time |
 | The controller | `src/pods/controller.ts`, `http.ts`, `main.ts` | The one program that may touch pods: the caps, the month's estimate, the token. It runs in the cluster and runs no agent |
@@ -36,13 +36,22 @@ Claude Code, it needs no Mac's tools, and the folder it would run in is a checko
 in `pods.repos`. Then the first backend with room takes it. With none (every place in use, or the
 month's amount reached) the start goes where it would have gone before.
 
-`host: "pod:<backend>"` in a start asks for a pod by name; any real host overrides the default.
+`host: "pod:<backend>"` in a start asks for that cluster first; when it has no room, the others are asked
+like for any start. Any real host overrides the default.
 
 The start waits in the start queue (`wait_for_pod`) while the pod opens, so a restart, **Cancel**
 and **Start now** (which starts it on its usual machine) work as for any queued start. A pod that is
-not ready 15 minutes after the cluster has it is dropped, and the task starts on its usual machine and
-says why. Many asked for together wait for each other before that, at most 45 minutes: eight are asked of
+not ready 15 minutes after the cluster has it is given up. Many asked for together wait for each other before that, at most 45 minutes: eight are asked of
 the cluster at once, and one the companion gives no invite yet waits for the next.
+
+An open that fails, for whatever reason of that cluster's, goes to the next cluster with room, whichever
+came first; a controller that cannot be reached is waited for 3 minutes when there is another. Only when
+none opened it does the task start on its usual machine, and it says why of each. The start stays queued
+all the while, so its message is sent once. What failed is deleted first. When that cannot be done then (its
+controller is away), its invite is called back, so it can no longer join under the name the next pod gets,
+and the minute's pass deletes it; if the invite cannot be called back either, no other cluster is tried.
+`task.pod.tried` keeps where it failed and why. A pod opened again for a message (below) stays in its own
+cluster, whose bucket may hold its copy: when that fails, the next message tries again.
 
 The task's working copy is `<task folder>/<repository>` on the branch `walnut/<task id>`, at the
 newest commit of `source` (or the folder's own HEAD, when that branch has commits of its own from the

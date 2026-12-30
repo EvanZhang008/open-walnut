@@ -13,6 +13,7 @@ const w = vi.hoisted(() => ({
   joins: true, runs: [] as string[] | null, sessions: [] as Array<Record<string, unknown>>, pending: [] as string[],
   work: { alive: false, working: false, inTurn: false, outliving: [] as string[] } as object | null,
   beingClosed: false, copied: [] as object[], keptFiles: 2, away: 0, told: [] as string[], dropped: [] as string[], restored: [] as string[], sent: [] as string[], poked: 0, copyFails: false, slept: 0, refused: [] as Error[],
+  steps: [] as string[], dropFails: '', freeFails: false,
 }))
 vi.mock('../../../src/lib/sleep-ledger.js', async (orig) => ({ ...await orig<object>(), awakeBetween: (from: number, to: number) => Math.max(0, to - from - w.slept) }))
 vi.mock('../../../src/core/config-manager.js', () => ({ getConfig: async () => ({ ...w.config, hosts: Object.fromEntries([...w.rows].map(([n, r]) => [n, { enabled: r.on, pod: { backend: 'one', task: n.slice(4) } }])) }) }))
@@ -25,14 +26,24 @@ vi.mock('../../../src/core/pods/host.js', () => ({
   expectPod: () => {}, describePod: async () => {}, learnPod: async () => {}, unlistPodInPlugins: async () => false, markPodRow: async () => {}, bringFiles: async () => [], claudeNotReady: async () => null, whatRunsIn: async () => w.runs,
   podRowThere: async (n: string) => { if (w.joins && !w.rows.has(n)) w.rows.set(n, { on: true }); return w.rows.has(n) },
   connectPod: async (n: string) => w.rows.get(n)?.on === true,
+  freePodName: async (n: string, invites: Array<{ id: string }>, gone: boolean) => { if (w.freeFails) throw new Error('its invite could not be called back'); w.steps.push(`free ${invites.length} ${gone}`); w.rows.delete(n) },
   setPodRowOn: async (n: string, on: boolean) => { const r = w.rows.get(n); if (r) r.on = on },
   removePodHost: async (n: string) => { w.rows.delete(n) },
   makeCopy: async () => { if (w.copyFails) throw new Error('Its copy of marina could not be made: disk full'); return { cwd: '/home/w/t/marina', sha: 'abc' } },
 }))
-vi.mock('../../../src/core/net/net-invites.js', () => ({ makeInvite: async () => { const no = w.refused.shift(); if (no) throw no; return { id: 'i', link: 'https://join.example/x', command: '' } } }))
+vi.mock('../../../src/core/net/net-invites.js', () => ({ makeInvite: async () => { const no = w.refused.shift(); if (no) throw no; return { id: 'i', expiresAt: Date.now() + 600_000, link: 'https://join.example/x', command: '' } } }))
 vi.mock('../../../src/core/net/net-mac.js', () => ({ syncNet: async () => ({}) }))
 vi.mock('../../../src/core/sessions/start-queue.js', () => ({ pokeStarts: () => { w.poked++ } }))
-vi.mock('../../../src/core/pods/closing.js', () => ({ beingClosed: () => w.beingClosed, dropLostPod: async (_b: unknown, n: string) => { w.dropped.push(n); cluster.pods.delete(n) }, dropUnusedPod: async (_b: unknown, n: string) => { w.dropped.push(n) } }))
+vi.mock('../../../src/core/pods/closing.js', () => ({ beingClosed: () => w.beingClosed, dropLostPod: async (_b: unknown, n: string) => { w.dropped.push(n); cluster.pods.delete(n) }, dropUnusedPod: async (b: { id: string }, n: string) => {
+    if (w.dropFails === b.id) throw new Error('the controller is away')
+    w.dropped.push(n); w.steps.push(`drop ${b.id}`)
+    if (w.config.two) clusterOf(b.id).pods.delete(n)
+  },
+  dropTriedPod: async (b: { id: string }, id: string) => {
+    if (w.dropFails === b.id) throw new Error('the controller is away')
+    if (!podOf(id).tried?.some((t) => t.backend === b.id && t.left)) throw new Error('left nothing there')
+    w.steps.push(`drop left ${b.id}`); clusterOf(b.id).pods.delete(`pod-${id}`)
+  } }))
 vi.mock('../../../src/core/pods/bucket.js', () => ({ keepsCopies: async () => false, saveCopy: async () => null, restoreCopy: async (_b: unknown, _p: string, _c: string, copy: object) => { w.copied.push(copy); return 'the branch of demo' } }))
 vi.mock('../../../src/core/pods/saved.js', () => ({ restoreSaved: async (n: string) => { w.restored.push(n); return w.keptFiles } }))
 vi.mock('../../../src/core/event-bus.js', () => ({ EventNames: { SESSION_SEND: 'send' }, bus: { emit: (_e: string, d: { sessionId: string }) => { w.sent.push(d.sessionId) } } }))
@@ -58,20 +69,22 @@ class Cluster implements PodDriver {
   async loadNote() { return this.note }
   async saveNote(t: string) { this.note = t }
 }
-let cluster: Cluster
+let cluster: Cluster, second: Cluster
+const clusterOf = (id: string) => (id === 'two' ? second : cluster)
 const podOf = (id = 't1') => (w.tasks.get(id) as unknown as Task).pod!
 const ASK = { repo: { name: 'marina', url: 'u' } }
 const put = (pod: object, id = 't1') => w.tasks.set(id, { id, title: id, phase: 'TODO', ...('wants' in pod && pod.wants === 'open' ? { start_queue: { wait_for_pod: true } } : {}), pod: { backend: 'one', name: `pod-${id}`, at: new Date().toISOString(), ...pod } })
 
 beforeEach(() => {
-  cluster = new Cluster(); forgetPolled('one'); forgetPolled('two')
-  Object.assign(w, { joins: true, beingClosed: false, keptFiles: 2, away: 0, told: [], runs: [], sessions: [], pending: [], work: { alive: false, working: false, inTurn: false, outliving: [] }, dropped: [], restored: [], sent: [], poked: 0, copyFails: false, slept: 0, refused: [] })
+  cluster = new Cluster(); second = new Cluster(); second.backend = 'two'; forgetPolled('one'); forgetPolled('two')
+  Object.assign(w, { joins: true, beingClosed: false, keptFiles: 2, away: 0, told: [], runs: [], sessions: [], pending: [], work: { alive: false, working: false, inTurn: false, outliving: [] }, dropped: [], restored: [], sent: [], poked: 0, copyFails: false, slept: 0, refused: [], steps: [], dropFails: '', freeFails: false })
   w.tasks.clear(); w.rows.clear()
   w.config = { experimental: { task_pods: true }, pods: { backends: [{ id: 'one', host: 'ctl', idle_sleep_minutes: 0 }] } }
-  const c = new PodController(cluster, { maxAwake: 1, monthUsd: 100, awakeUsdPerHour: 1, keptUsdPerGbMonth: 0.1 })
+  const [c1, c2] = [cluster, second].map((x) => new PodController(x, { maxAwake: 1, monthUsd: 100, awakeUsdPerHour: 1, keptUsdPerGbMonth: 0.1 }))
   setPodsTransportForTest({
     token: async () => 'x'.repeat(40),
-    http: async (_h, req) => {
+    http: async (h, req) => {
+      const c = h === 'ctl2' ? c2 : c1
       if (w.away > 0) { w.away--; throw new Error('the link stopped answering') }
       const [, , , name, verb] = new URL(req.url).pathname.split('/')
       const body = req.body ? JSON.parse(req.body) as never : {} as never
@@ -370,5 +383,127 @@ describe('the month over every cluster', () => {
     expect(w.told).toEqual([])
     await tellMonth({ month, usd: 3, stop_usd: 5, tell_usd: 2 })
     expect(w.told).toEqual([`pods-month:${month}:2`])
+  })
+})
+
+describe('an open that fails in one cluster', () => {
+  const LABEL: Record<string, string> = { one: 'Cluster One', two: 'Cluster Two' }
+  const setUp = (from: string, extra: object[] = []) => {
+    w.config = { experimental: { task_pods: true }, two: true, pods: { prefer: from, backends: [{ id: 'one', label: LABEL.one, host: 'ctl' }, { id: 'two', label: LABEL.two, host: 'ctl2' }, ...extra] } }
+    put({ state: 'wanted', wants: 'open', backend: from })
+  }
+  const FAILS: Array<[string, (from: string) => void, string]> = [
+    ['cannot start it', (from) => { clusterOf(from).failOpen = 'ErrImagePull: no such image' }, 'ErrImagePull'],
+    ['refuses the open', (from) => { clusterOf(from).open = async () => { throw new Error('the api server said no') } }, 'said no'],
+    ['filled up since it was picked', (from) => { clusterOf(from).pods.set('pod-x', { name: 'pod-x', taskId: 'x', state: 'awake' }) }, '1 pods are awake'],
+    ['cannot make its copy', () => { w.copyFails = true }, 'disk full'],
+  ]
+  it.each(['one', 'two'].flatMap((from) => FAILS.map(([n, arrange, said]) => [from, n, arrange, said] as const)))('%s, which %s: the other one opens it, and its start is told once, when it is ready', async (from, name, arrange, said) => {
+    const to = from === 'one' ? 'two' : 'one'
+    setUp(from); arrange(from)
+    if (name === 'cannot make its copy') { const open = clusterOf(to).open.bind(clusterOf(to)); clusterOf(to).open = async (n, r) => { w.copyFails = false; await open(n, r) } }
+    await driveOpen('t1', ASK)
+    expect(podOf()).toMatchObject({ backend: to, state: 'awake', ready_at: expect.any(String), tried: [{ backend: from, why: expect.stringContaining(said) }] })
+    expect(podOf().tried![0].left).toBeUndefined()
+    expect(podOf().invites).toBeUndefined()
+    // Nothing is left there, and the name was free before the other cluster got it.
+    expect(clusterOf(from).pods.has('pod-t1')).toBe(false)
+    expect(clusterOf(to).pods.get('pod-t1')).toMatchObject({ state: 'awake' })
+    expect(w.steps).toEqual([`drop ${from}`, 'free 1 true'])
+    await vi.waitFor(() => expect(w.poked).toBe(1))
+  })
+  it('never reads as failed on the way, which would let its start go', async () => {
+    setUp('one'); cluster.failOpen = 'no'
+    const seen: string[] = []
+    const set = w.tasks.set.bind(w.tasks)
+    const spy = vi.spyOn(w.tasks, 'set').mockImplementation((k, t) => { seen.push((t.pod as { state: string }).state); return set(k, t) })
+    await driveOpen('t1', ASK)
+    spy.mockRestore()
+    expect(seen).not.toContain('failed')
+    expect(podOf().state).toBe('awake')
+  })
+  it('goes to an ordinary machine once both failed, and says why of each', async () => {
+    setUp('two'); second.failOpen = 'no machine'; cluster.failOpen = 'ErrImagePull'
+    await driveOpen('t1', ASK)
+    expect(podOf()).toMatchObject({ backend: 'one', state: 'failed', message: 'Cluster Two: no machine; Cluster One: ErrImagePull' })
+    expect(cluster.pods.size + second.pods.size).toBe(0)
+    await vi.waitFor(() => expect(w.poked).toBe(1))
+  })
+  it.each([['is full', () => { second.pods.set('pod-x', { name: 'pod-x', taskId: 'x', state: 'awake' }) }, /^Cluster One: no; no other cluster could take it: 1 pods are awake/], ['opens no new pods', () => { (w.config.pods as { backends: Array<{ open?: boolean }> }).backends[1].open = false }, /^no$/]])('fails when the other one %s', async (_n, arrange, said) => {
+    setUp('one'); cluster.failOpen = 'no'; arrange()
+    await driveOpen('t1', ASK)
+    expect(podOf()).toMatchObject({ backend: 'one', state: 'failed', message: expect.stringMatching(said) })
+  })
+  it('one that cannot be deleted then is remembered, never mistaken for the new one, and deleted by a later pass', async () => {
+    setUp('one'); cluster.failOpen = 'no'; w.dropFails = 'one'
+    await driveOpen('t1', ASK)
+    expect(podOf()).toMatchObject({ backend: 'two', state: 'awake', tried: [{ backend: 'one', left: true }] })
+    expect(w.steps).toEqual(['free 1 false'])
+    // It came up after all: asleep at least, and the row of the task's real pod is left alone.
+    cluster.pods.get('pod-t1')!.state = 'awake'
+    w.runs = ['node server.js']
+    await sweepPods()
+    expect(cluster.pods.get('pod-t1')!.state).toBe('asleep')
+    expect(second.pods.get('pod-t1')!.state).toBe('awake')
+    expect(w.rows.get('pod-t1')).toEqual({ on: true })
+    w.dropFails = ''
+    await sweepPods()
+    expect(cluster.pods.size).toBe(0)
+    expect(podOf()).toMatchObject({ backend: 'two', state: 'awake', tried: [{ backend: 'one' }] })
+    expect(podOf().tried![0].left).toBeUndefined()
+  })
+  it('one that went to another cluster while a pass was under way is not called lost by the first one\'s list', async () => {
+    setUp('one')
+    const ready = { state: 'awake', wants: undefined, at: new Date(Date.now() - 60_000).toISOString(), ready_at: 'T', cwd: '/x' }
+    Object.assign(podOf(), ready)
+    w.rows.set('pod-t1', { on: true })
+    second.pods.set('pod-t1', { name: 'pod-t1', taskId: 't1', state: 'awake' })
+    cluster.list = async () => { Object.assign(podOf(), { backend: 'two' }); return [] }
+    w.runs = ['node server.js']
+    await sweepPods()
+    expect(podOf()).toMatchObject({ backend: 'two', state: 'awake' })
+    expect(w.rows.has('pod-t1')).toBe(true)
+  })
+  it('stays where it is while its name may still be taken by the first one', async () => {
+    setUp('one'); cluster.failOpen = 'no'; w.dropFails = 'one'; w.freeFails = true
+    await driveOpen('t1', ASK)
+    expect(podOf()).toMatchObject({ backend: 'one', state: 'failed', message: expect.stringContaining('could not be called back') })
+    expect(second.pods.size).toBe(0)
+  })
+  it('a start cancelled after the move leaves only the word of what is still to be deleted, then nothing', async () => {
+    setUp('one')
+    Object.assign(w.tasks.get('t1')!, { start_queue: null, pod: { ...podOf(), backend: 'two', state: 'opening', opened_at: new Date(Date.now() - 120_000).toISOString(), tried: [{ backend: 'one', why: 'no', left: true }] } })
+    cluster.pods.set('pod-t1', { name: 'pod-t1', taskId: 't1', state: 'opening' })
+    second.pods.set('pod-t1', { name: 'pod-t1', taskId: 't1', state: 'opening' })
+    w.dropFails = 'one'
+    await sweepPods()
+    expect(second.pods.size).toBe(0)
+    expect(podOf()).toMatchObject({ state: 'closed', tried: [{ backend: 'one', left: true }] })
+    expect(podOf().wants).toBeUndefined()
+    w.dropFails = ''
+    await sweepPods()
+    expect(cluster.pods.size).toBe(0)
+    expect(podOf()).toBeNull()
+  })
+  it('one left by an earlier start is deleted before the same cluster opens it again', async () => {
+    setUp('one')
+    cluster.pods.set('pod-t1', { name: 'pod-t1', taskId: 't1', state: 'failed', message: 'the old one' })
+    podOf().tried = [{ backend: 'one', why: '', left: true }]
+    await driveOpen('t1', ASK)
+    expect(podOf()).toMatchObject({ backend: 'one', state: 'awake' })
+    expect(podOf().tried).toBeUndefined()
+  })
+  it.each([['no cluster would help', () => { w.refused = [new NetError(400, 'no_companion', 'Pair a companion first')] }], ['nobody waits for it any more', () => { cluster.failOpen = 'no'; Object.assign(w.tasks.get('t1')!, { start_queue: null }); podOf().opened_at = new Date(Date.now() - 120_000).toISOString() }]])('opens in no other one when %s', async (_n, arrange) => {
+    setUp('one'); arrange()
+    await driveOpen('t1', ASK)
+    expect(second.pods.size).toBe(0)
+    expect(podOf()?.backend ?? 'one').toBe('one')
+  })
+  it('one asked for by name that is full leaves it to the other', async () => {
+    setUp('one')
+    cluster.pods.set('pod-x', { name: 'pod-x', taskId: 'x', state: 'awake' })
+    expect((await backendWithRoom('one')).backend?.id).toBe('two')
+    expect((await backendWithRoom('two')).backend?.id).toBe('two')
+    expect((await backendWithRoom('nowhere')).why).toContain('no nowhere backend')
   })
 })

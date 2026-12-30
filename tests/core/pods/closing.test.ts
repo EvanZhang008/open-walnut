@@ -16,7 +16,7 @@ vi.mock('../../../src/core/server-role.js', async (orig) => ({ ...await orig<obj
 vi.mock('../../../src/lib/leader-clocks.js', async (orig) => ({ ...await orig<object>(), homeWritesStopped: () => at.stopped }))
 vi.mock('../../../src/constants.js', async (orig) => ({ ...await orig<object>(), IS_EPHEMERAL: false }))
 
-const { closePodIfSafe, closeVerdict, dropUnusedPod, onPodTaskCompleted, onPodTaskReopened, parseScan, setClosingDepsForTest, sweepPodClosing, CHECK_EVERY_MS } = await import('../../../src/core/pods/closing.js')
+const { closePodIfSafe, closeVerdict, dropTriedPod, dropUnusedPod, onPodTaskCompleted, onPodTaskReopened, parseScan, setClosingDepsForTest, sweepPodClosing, CHECK_EVERY_MS } = await import('../../../src/core/pods/closing.js')
 const { REMOTE_SCRIPT } = await import('../../../src/core/pods/closing-scripts.js')
 const { namedPathsIn, readManifest, savedRoot } = await import('../../../src/core/pods/saved.js')
 const { savedLink } = await import('../../../src/core/pods/saved-link.js')
@@ -365,6 +365,24 @@ describe('a pod nothing ran in', () => {
     sessions = []
     task.pod.state = 'asleep'
     await expect(dropUnusedPod(b, POD)).rejects.toThrow(/neither opening nor failed/)
+    expect(closed).toEqual([])
+  })
+})
+
+describe('a pod left in a cluster its open failed in', () => {
+  const other = { id: 'other', host: 'ctl2' }
+  it('is dropped there, and the host row of the task\'s own pod stays', async () => {
+    task.pod.tried = [{ backend: 'other', why: 'no', left: true }]
+    await dropTriedPod(other, task.id)
+    expect(closed).toEqual([POD])
+    expect(events).not.toContain('host removed')
+  })
+  it('is refused when none was left there, or the task\'s own pod was ready there', async () => {
+    await expect(dropTriedPod(other, task.id)).rejects.toThrow(/left no pod/)
+    task.pod.tried = [{ backend: 'other', why: 'no' }]
+    await expect(dropTriedPod(other, task.id)).rejects.toThrow(/left no pod/)
+    task.pod.tried = [{ backend: task.pod.backend, why: 'no', left: true }]
+    await expect(dropTriedPod({ id: task.pod.backend, host: 'ctl' }, task.id)).rejects.toThrow(/may hold work/)
     expect(closed).toEqual([])
   })
 })

@@ -424,6 +424,20 @@ export async function dropUnusedPod(b: PodBackendConfig, name: string): Promise<
   await deps.removeHost(name)
 }
 
+/**
+ * The pod an open left in a cluster it failed in, once its task went on elsewhere (`pod.tried`, manager.ts):
+ * it was never ready, so nothing ran in it. The task's own pod has the same name: its host row is not touched.
+ */
+export async function dropTriedPod(b: PodBackendConfig, taskId: string): Promise<void> {
+  if (!mayClose()) throw new Error('This server closes no pods')
+  const pod = (await deps.task(taskId))?.pod
+  if (!pod?.tried?.some((t) => t.backend === b.id && t.left)) throw new Error(`the task left no pod in ${b.id}`)
+  if (pod.backend === b.id && pod.ready_at) throw new Error(`${pod.name} was ready there: it may hold work`)
+  await deps.client(b).close(pod.name)
+  forgetPolled(b.id)
+  log.session.info('pods: a pod left by an open that failed was dropped', { taskId, pod: pod.name, backend: b.id })
+}
+
 /** What the cluster still lists of a pod it says is lost for good (`lost`): nothing of it was kept there. */
 export async function dropLostPod(b: PodBackendConfig, name: string): Promise<void> {
   if (!mayClose()) throw new Error('This server closes no pods')

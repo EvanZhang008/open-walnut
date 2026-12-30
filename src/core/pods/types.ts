@@ -36,6 +36,13 @@ export interface TaskPod {
   /** Why it was not deleted when its time came; asked again at `next_check`. */
   kept_reason?: string
   next_check?: string
+  /**
+   * Clusters this open failed in before the one in `backend`, and why. `left`: its pod there may still exist;
+   * the minute's pass deletes it (with no `why`: left by an earlier start).
+   */
+  tried?: Array<{ backend: string; why: string; left?: true }>
+  /** The invites its open may have handed out (ids, no secret): called back before another cluster gets the same name. */
+  invites?: Array<{ id: string; until: number }>
   /** Opened again for a session whose pod was deleted: what was kept of it is put back first. */
   again?: true
   /** The copy outside the cluster (bucket.ts): when it was last made, and what each part's file was then. */

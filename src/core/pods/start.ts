@@ -12,6 +12,7 @@ import type { SessionEngine, Task } from '../types.js'
 import type { SessionStartParams } from '../sessions/task-start.js'
 import { podNameFor } from '../../pods/protocol.js'
 import { backendLabel, openingBackends, podBackend, podRepo, podsOn } from './config.js'
+import { leftOf } from './another-cluster.js'
 import { backendWithRoom, driveOpen, editTaskPod, type OpenAsk } from './manager.js'
 import type { PodRepoConfig } from './types.js'
 
@@ -133,7 +134,7 @@ export async function podStart(task: Task, params: SessionStartParams, engine: S
     return { how: 'none', ...(asked ? { lead: `No pod could open for this task (${room.why}), so it runs here.` } : {}) }
   }
   const name = podNameFor(task.id)
-  await editTaskPod(task.id, () => ({ backend: room.backend!.id, name, state: 'wanted', at: new Date().toISOString(), wants: 'open', message: 'Asking the cluster for a pod.' }))
+  await editTaskPod(task.id, (p) => ({ ...leftOf(p), backend: room.backend!.id, name, state: 'wanted', at: new Date().toISOString(), wants: 'open', message: 'Asking the cluster for a pod.' }))
   void driveOpen(task.id, found.ask)
   return { how: 'wait', host: name, reason: 'its pod is opening' }
 }

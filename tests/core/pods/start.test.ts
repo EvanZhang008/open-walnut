@@ -8,6 +8,7 @@ const state = vi.hoisted(() => ({
   room: { backend: { id: 'one', host: 'ctl' } } as { backend?: { id: string; host: string }; why?: string },
   opened: [] as string[],
   pod: null as Task['pod'],
+  before: null as Task['pod'],
   place: undefined as string | undefined,
   placeHost: 'devbox',
   asks: [] as unknown[],
@@ -21,7 +22,7 @@ vi.mock('../../../src/core/server-role.js', async (orig) => ({ ...(await orig<ob
 vi.mock('../../../src/core/pods/manager.js', () => ({
   backendWithRoom: async () => state.room,
   driveOpen: async (id: string, ask?: unknown) => { state.opened.push(id); state.asks.push(ask) },
-  editTaskPod: async (_id: string, edit: (p: Task['pod']) => Task['pod']) => (state.pod = edit(null)),
+  editTaskPod: async (_id: string, edit: (p: Task['pod']) => Task['pod']) => (state.pod = edit(state.before)),
 }))
 
 const { podStart, PodNotReadyError, podPromptLines, podChoiceFor } = await import('../../../src/core/pods/start.js')
@@ -35,7 +36,7 @@ beforeEach(() => {
   state.config = { experimental: { task_pods: true }, pods: { backends: [{ id: 'one', host: 'ctl' }], repos: [{ name: 'marina', url: 'git@git.example:acme/marina', instructions: 'Send a bundle.' }] } } satisfies Partial<Config>
   state.origin = 'https://git.example/acme/marina.git'
   state.room = { backend: { id: 'one', host: 'ctl' } }
-  state.opened = []; state.pod = null; state.place = undefined
+  state.opened = []; state.pod = null; state.before = null; state.place = undefined
 })
 afterEach(() => { vi.clearAllMocks() })
 
@@ -88,6 +89,13 @@ describe('podStart', () => {
       .toEqual({ how: 'place', host: 'pod-t-1', cwd: '/home/w/t/marina' })
     expect(await podStart(task({ pod: pod({ state: 'failed', wants: undefined, message: 'no machine' }) }), ask({ queuedAt: 'Q' }), undefined))
       .toMatchObject({ how: 'none', lead: expect.stringContaining('no machine') })
+  })
+
+  it('a new start keeps the word of a pod an earlier one left in a cluster', async () => {
+    const before = pod({ state: 'failed', wants: undefined, backend: 'one', tried: [{ backend: 'two', why: 'no', left: true }, { backend: 'three', why: 'no' }] })
+    state.before = before
+    expect(await podStart(task({ pod: before }), ask(), undefined)).toMatchObject({ how: 'wait' })
+    expect(state.pod).toMatchObject({ backend: 'one', wants: 'open', tried: [{ backend: 'two', left: true }] })
   })
 
   it('Start now by the person does not wait for the pod', async () => {

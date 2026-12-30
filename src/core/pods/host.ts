@@ -251,6 +251,23 @@ export async function unlistPodInPlugins(name: string): Promise<boolean> {
   return changed
 }
 
+/**
+ * Before the same name opens in another cluster: no machine holds it or can still join under it. Two
+ * pods of one name would be taken for each other. `gone`: the first one is known to be deleted, so an
+ * invite nobody can use any more is no reason to stop.
+ */
+export async function freePodName(name: string, invites: Array<{ id: string; until: number }>, gone: boolean): Promise<void> {
+  const [{ endInvite }, { syncNet }] = await Promise.all([import('../net/net-invites.js'), import('../net/net-mac.js')])
+  for (const i of invites) {
+    if (i.until > Date.now()) await endInvite(i.id).catch((err: unknown) => { if (!gone) throw err })
+  }
+  // One that joined a moment ago has no row yet, and would keep the name.
+  const { error } = invites.length ? await syncNet({ fresh: true }) : {}
+  if (error && !gone) throw new Error(error)
+  await removePodHost(name)
+  if (await podRowThere(name)) throw new Error(`${name} is still one of your machines`)
+}
+
 /** Its host is gone for good: the network, the plugins' settings and grants forget the machine, and its row goes. */
 export async function removePodHost(name: string): Promise<void> {
   joining.delete(name)

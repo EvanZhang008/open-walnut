@@ -10,7 +10,15 @@ vi.mock('../../../src/core/config-store.js', () => ({
     return r.result
   },
 }))
-const { unlistPodInPlugins, markPodRow, setPodRowOn } = await import('../../../src/core/pods/host.js')
+const net = vi.hoisted(() => ({ steps: [] as string[], endFails: false, syncError: '', joins: false }))
+vi.mock('../../../src/core/net/net-invites.js', () => ({ endInvite: async (id: string) => { net.steps.push(`end ${id}`); if (net.endFails) throw new Error('no answer'); return 'ended' } }))
+vi.mock('../../../src/core/net/net-mac.js', () => ({
+  // A machine that joined a moment ago gets its row from the sync.
+  syncNet: async () => { net.steps.push('sync'); if (net.joins) (doc.now.hosts as Record<string, unknown>)['pod-a'] = { transport: 'net', endpoint: 'e1' }; return net.syncError ? { error: net.syncError } : {} },
+  removeMachine: async (n: string) => { net.steps.push(`remove ${n}`); delete (doc.now.hosts as Record<string, unknown>)[n] },
+}))
+vi.mock('../../../src/core/config-manager.js', async (orig) => ({ ...await orig<object>(), getConfig: async () => doc.now }))
+const { freePodName, unlistPodInPlugins, markPodRow, setPodRowOn } = await import('../../../src/core/pods/host.js')
 
 beforeEach(() => { doc.writes = 0 })
 
@@ -69,5 +77,30 @@ describe('what a pod is, before it joins', () => {
     expect((await readHostProfile(name)).probed).toBeUndefined()
     await describePod(name)
     expect((await readHostProfile(name)).probed!.os.release).toBe('')
+  })
+})
+
+describe('its name, before another cluster opens a pod of the same name', () => {
+  const soon = { id: 'i1', until: Date.now() + 600_000 }, past = { id: 'i0', until: 1 }
+  beforeEach(() => { doc.now = { hosts: {} }; Object.assign(net, { steps: [], endFails: false, syncError: '', joins: false }) })
+  it('is free once its invites are ended and a machine that had just joined is out', async () => {
+    net.joins = true
+    await freePodName('pod-a', [past, soon], false)
+    expect(net.steps).toEqual(['end i1', 'sync', 'remove pod-a'])
+    expect(doc.now.hosts).toEqual({})
+  })
+  it('is not free while a pod that may still be there could join under it', async () => {
+    net.endFails = true
+    await expect(freePodName('pod-a', [soon], false)).rejects.toThrow('no answer')
+    Object.assign(net, { endFails: false, syncError: 'the companion is away' })
+    await expect(freePodName('pod-a', [soon], false)).rejects.toThrow('the companion is away')
+  })
+  it('is free when the pod is known to be deleted, though its invite could not be ended', async () => {
+    net.endFails = true
+    await freePodName('pod-a', [soon], true)
+  })
+  it('asks nothing of the network when no invite was ever made', async () => {
+    await freePodName('pod-a', [], false)
+    expect(net.steps).toEqual([])
   })
 })

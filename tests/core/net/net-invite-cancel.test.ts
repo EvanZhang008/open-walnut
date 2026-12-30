@@ -30,7 +30,7 @@ vi.mock('../../../src/core/net/net-mac.js', async () => {
 })
 vi.mock('../../../src/core/net/join-ps1-published.js', () => ({ windowsAppPublished: async () => false }))
 
-const { cancelInvite, inviteStatus, makeInvite, resetInvitesForTest } = await import('../../../src/core/net/net-invites.js')
+const { cancelInvite, endInvite, inviteStatus, makeInvite, resetInvitesForTest } = await import('../../../src/core/net/net-invites.js')
 
 const made = { id: 'ni-1', link: 'https://c.example/join/X', command: 'curl -fsSL https://c.example/join/X | sh', expiresAt: Date.now() + 600_000 }
 
@@ -92,5 +92,21 @@ describe('calling a link back', () => {
     companion.answer = () => ({ status: 404, body: { error: { code: 'unknown_invite', message: 'No such invite' } } })
     expect((await cancelInvite(inv.id)).state).toBe('expired')
     await expect(cancelInvite('ni-none')).rejects.toMatchObject({ status: 404, code: 'unknown_invite' })
+  })
+
+  it.each([
+    ['called back', { status: 200, body: { state: 'cancelled' } }, 'ended'],
+    ['used before', { status: 200, body: { state: 'joined' } }, 'joined'],
+    ['forgotten there', { status: 404, body: { error: { code: 'unknown_invite' } } }, 'ended'],
+  ])('one nobody watches here (a pod\'s, or from before a restart) is ended by its id: %s', async (_n, answer, want) => {
+    companion.answer = () => answer
+    expect(await endInvite('ni-9')).toBe(want)
+    expect(companion.calls).toEqual([{ path: '/net/invites/ni-9', method: 'DELETE' }])
+  })
+  it('and one that may still take a machine in is never called ended', async () => {
+    companion.answer = () => ({ status: 502, body: {} })
+    await expect(endInvite('ni-9')).rejects.toThrow()
+    companion.answer = () => ({ status: 404, body: {} })
+    await expect(endInvite('ni-9')).rejects.toMatchObject({ code: 'companion_too_old' })
   })
 })

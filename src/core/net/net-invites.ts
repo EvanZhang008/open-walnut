@@ -153,6 +153,22 @@ export async function cancelInvite(id: string): Promise<InviteState> {
   return view(inv)
 }
 
+/**
+ * End an invite by its id, one no longer watched here too (`watch: false`, or made before a restart).
+ * 'joined': a machine used it before. Throws when that is not known: it may still take one in.
+ */
+export async function endInvite(id: string): Promise<'ended' | 'joined'> {
+  if (invites.has(id)) {
+    const { state } = await cancelInvite(id)
+    if (state === 'waiting') throw new NetError(502, 'net_unavailable', 'The link could not be called back')
+    return state === 'joined' ? 'joined' : 'ended'
+  }
+  const { status, body } = await companionCall(`/net/invites/${encodeURIComponent(id)}`, { method: 'DELETE' })
+  if (status === 404) return 'ended'
+  if (status !== 200) { const e = errorOf(body); throw new NetError(status, e.code, e.message) }
+  return body.state === 'joined' ? 'joined' : 'ended'
+}
+
 export function inviteStatus(id: string): InviteState | null {
   const i = invites.get(id)
   return i ? view(i) : null
