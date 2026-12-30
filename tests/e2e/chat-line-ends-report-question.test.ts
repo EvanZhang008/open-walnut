@@ -221,6 +221,11 @@ describe.each([['keeps Threads', true], ['keeps none', false]] as const)('a line
     expect(await told(w, WORDS, from), 'the question waited until this line').toContain(endedWith(HEDGE, id))
   })
 
+  it('words from the box of a question the report asks no more, on a page drawn before, are a line in the chat: they end the one it asks now, and say so', async () => {
+    const w = await node(threads), id = await report(w, HEDGE)
+    expect(await told(w, `Answer to "${PAINT}": ${WORDS}`, 'web', { threadAsk: 'ask-0lder1' })).toContain(endedWith(HEDGE, id))
+  })
+
   it('what a task asked before a close that stood is over already; after a close undone at once it still stands', async () => {
     const closedFor = async (hours: number): Promise<{ said: string; id: string }> => {
       const w = await node(threads), id = await report(w, HEDGE)

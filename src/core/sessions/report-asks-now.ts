@@ -19,6 +19,7 @@ import type { OrgThread } from '../org/threads-model.js';
 import { reportAfterReopen } from '../org/ask-taken-report.js';
 import type { Task } from '../types.js';
 import { leftQuestion } from './hold-box.js';
+import { isItemBox } from './hold-items.js';
 import { asksByName, personInputAtOf, reportQuestionIds } from './person-inputs.js';
 
 /** A question the report asks him: its decision id, its words, and the labels of its choices. */
@@ -53,7 +54,9 @@ export async function reportAsksWaiting(task: AskingTask, threads?: readonly Org
  * already: this send opens the task again without it (reportAfterReopen).
  */
 export async function reportAsksLineEnds(task: AskingTask & Pick<Task, 'phase' | 'completed_at' | 'result_report'>, box?: string): Promise<ReportAsk[]> {
-  if (box !== undefined ? !asksByName(task.status_report, box) : leftQuestion(task)) return [];
+  // A box of a question the report asks no more (an old page's) says nothing of which: his words are a line in the chat, as hold-box.ts saidInHoldBox takes them.
+  const ofIts = box !== undefined && asksByName(task.status_report, box);
+  if (!ofIts && (leftQuestion(task) || (box !== undefined && isItemBox(box)))) return [];
   if (task.phase === 'COMPLETE' && reportAfterReopen(task.status_report, task.completed_at, new Date().toISOString())) return [];
   return reportAsksWaiting(task, undefined, leftQuestion(task));
 }
