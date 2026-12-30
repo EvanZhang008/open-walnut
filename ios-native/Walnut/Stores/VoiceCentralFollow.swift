@@ -91,6 +91,7 @@ extension VoiceModeController {
             // No view is made with Walnut left, and an answer to words that wait for the Mac is far: it listens on
             // here, and the page follows later.
             awaitNoMore()
+            if !receipt.queued { central.followsTo = now }
             let (line, language) = receipt.queued ? VoiceCentral.held(for: words) : VoiceCentral.sentElsewhere(for: words)
             if isPresent, !notAloud, !speaker.isSpeaking {
                 speakingSoon = true
@@ -101,14 +102,31 @@ extension VoiceModeController {
         return true
     }
 
-    /// Go on in Main's session if it has a new one, unless something is going on: the next send does it then.
+    /// Go on in Main's session if it has a new one, once nothing is going on: a send before that does it too.
     func followMain() async {
-        guard let central, !isClosed, isAppActive(), let now = await central.elsewhere() else { return }
-        let isIdle = !awaitingAnswer && sendsOut == 0 && !speaker.isSpeaking && !speakingSoon && heldAnswer == nil && !takeOpens && !retrying
-            && recorder.state != .transcribing && (recorder.state != .recording || !takeMayHoldWords)
-        guard isIdle, !isClosed else { return }
-        AppLog.info("voice-mode", "Main has a new session, following", ["sessionId": now])
-        await goOn(in: now)
+        guard let central, !isClosed, isAppActive() else { return }
+        if let now = await central.elsewhere() { central.followsTo = now }
+        await followOn(central)
+    }
+
+    /// The page asks once, as Walnut comes back, often in the middle of the line that asked them to open it.
+    /// True: this voice mode ends for the new session, so it opens no microphone here.
+    func followMainOnceQuiet() -> Bool {
+        guard let central, central.followsTo != nil, mayFollowMain else { return false }
+        Task { await followOn(central) }
+        return true
+    }
+
+    private func followOn(_ central: VoiceCentral) async {
+        guard mayFollowMain, let session = central.followsTo else { return }
+        central.followsTo = nil
+        AppLog.info("voice-mode", "Main has a new session, following", ["sessionId": session])
+        await goOn(in: session)
+    }
+
+    private var mayFollowMain: Bool {
+        !isClosed && isAppActive() && !awaitingAnswer && sendsOut == 0 && !speaker.isSpeaking && !speakingSoon && heldAnswer == nil
+            && !takeOpens && !retrying && recorder.state != .transcribing && (recorder.state != .recording || !takeMayHoldWords)
     }
 
     /// As when the first words start a session (`VoiceAskPage`): this voice mode ends, and what it kept goes along.

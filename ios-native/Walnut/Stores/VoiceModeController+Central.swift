@@ -66,6 +66,8 @@ final class VoiceCentral {
     @ObservationIgnored var looking: Task<String?, Never>?
     @ObservationIgnored var posting: (words: String, id: String)?
     @ObservationIgnored var sentElsewhere: [String] = []
+    /// Main's new session, seen while something was going on here: the page goes there once it is quiet.
+    @ObservationIgnored var followsTo: String?
     /// Set once this voice mode ended for another session: the page opens it.
     var movedTo: Moved?
     /// Messages sent here before the page was: they are theirs too.

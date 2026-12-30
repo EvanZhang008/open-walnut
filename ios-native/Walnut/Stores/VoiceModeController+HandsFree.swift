@@ -61,6 +61,7 @@ extension VoiceModeController {
         closeIfPaused()
         sayBeside()
         sayReports()
+        if followMainOnceQuiet() { return }
         // A card that came while an answer was read, or while they talked.
         if handsFree, hasCardToSay, isPresent, !pausedForAway, !speaker.isSpeaking, !speakingSoon,
            recorder.state == .idle, !takeOpens, !isClosed {

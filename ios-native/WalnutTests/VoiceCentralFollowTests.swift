@@ -59,15 +59,35 @@ final class VoiceCentralFollowTests: VoiceCentralCase {
     func testWithWalnutLeftTheyAreSentThereAndThePageFollowsOnReturn() async {
         let (page, posted) = await moving { "s-new" }
         defer { page.phone.end() }
+        page.phone.sendsToMain = true
         page.phone.leave()
-        _ = await page.phone.voice.sendToMain("what needs me?") { _ in true }
-        XCTAssertEqual(posted().count, 1)
-        XCTAssertFalse(page.phone.voice.isClosed, "it stopped listening on a walk")
+        page.phone.room.talk(SilentRoom.words(seconds: 1))
+        await waitUntil("sent there") { posted().count == 1 }
+        XCTAssertEqual(page.phone.sent, [], "sent to a session that answers nobody")
         await waitUntil("it says so") { self.said(page) == ["Sent. Open Walnut for the answer."] }
         await waitUntil("listening again") { page.phone.voice.phase == .listening }
+        XCTAssertFalse(page.phone.voice.isClosed, "it stopped listening on a walk")
+        page.phone.comeBack()
+        page.phone.voice.central?.pageMayBeOld()
+        await waitUntil("the page follows") { page.phone.voice.central?.movedTo != nil }
+        XCTAssertEqual(page.phone.voice.central?.movedTo?.sent.count, 1)
+    }
+
+    /// Walnut is opened while it still says to open it, and the page looks only then.
+    func testOpenedInTheMiddleOfThatLineThePageFollowsAfterIt() async {
+        let (page, posted) = await moving { "s-new" }
+        defer { page.phone.end() }
+        page.phone.sendsToMain = true
+        page.phone.leave()
+        page.phone.room.talk(SilentRoom.words(seconds: 1))
+        await waitUntil("it says so") { page.phone.voice.speaker.isSpeaking }
         page.phone.comeBack()
         await page.phone.voice.followMain()
-        XCTAssertEqual(page.phone.voice.central?.movedTo?.sent.count, 1)
+        XCTAssertNil(page.phone.voice.central?.movedTo, "it cut its own line")
+        await waitUntil("the page follows") { page.phone.voice.central?.movedTo != nil }
+        XCTAssertEqual(page.phone.voice.central?.movedTo, .init(session: "s-new", sent: page.phone.voice.central?.sentElsewhere ?? []))
+        XCTAssertEqual(posted().count, 1)
+        XCTAssertTrue(page.phone.voice.isClosed, "two voice modes on one microphone")
     }
 
     func testWordsKeptForAMacThatIsAwayAreSaidToWait() async {

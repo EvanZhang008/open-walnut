@@ -33,6 +33,8 @@ final class SilentPhone {
     let center = NotificationCenter()
     var active = true
     var delivers = true
+    /// What is said goes to the session Main talks in, as on a session page (`sessionPage`).
+    var sendsToMain = false
     var sent: [String] = []
     var takes: [Data] = []
     /// What the server hears in each take, in turn; then always the same.
@@ -92,6 +94,7 @@ final class SilentPhone {
             }
         ) { [weak self] words in
             guard let self else { return false }
+            if self.sendsToMain { return await self.voice.sendToMain(words) { self.sent.append($0); return true } }
             while self.holdsSends { try? await Task.sleep(for: .milliseconds(10)) }
             if self.delivers { self.sent.append(words) }
             return self.delivers

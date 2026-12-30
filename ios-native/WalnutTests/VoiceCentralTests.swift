@@ -157,6 +157,8 @@ final class VoiceCentralTests: VoiceCentralCase {
         page.theySent("m1")
         page.turn("m1", "Two things need you.")
         await waitUntil("the answer") { self.said(page).contains { $0.contains("Two things") } }
+        // The key is not shown over an answer being read.
+        await waitUntil("listening again") { page.phone.voice.phase == .listening }
         await settle()
         XCTAssertFalse(said(page).contains { $0.contains("painted") }, "\(said(page))")
         XCTAssertEqual(page.phone.voice.reportsKey, "1 report. Tap to read.")
