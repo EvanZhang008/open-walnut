@@ -232,7 +232,7 @@ struct ChatCardField: View {
 
     var body: some View {
         OrgBoxFieldRow(writing: true) {
-            TimelineCardFootLine(foot: drawn, writing: true)
+            TimelineCardFootWords(foot: drawn, writing: true)
         } stand: {
             EmptyView()
         } field: {

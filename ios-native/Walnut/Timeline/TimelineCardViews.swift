@@ -108,7 +108,7 @@ struct TimelineCardFootView: View {
         Group {
             if foot.takesWords {
                 OrgBoxFieldRow(writing: false) {
-                    TimelineCardFootLine(foot: foot)
+                    TimelineCardFootWords(foot: foot)
                 } stand: {
                     Button { act(.write(foot)) } label: { OrgBoxFieldStand() }
                         .buttonStyle(.plain)
@@ -123,7 +123,7 @@ struct TimelineCardFootView: View {
                 }
             } else {
                 VStack(alignment: .leading, spacing: TimelineCardLook.rowGap) {
-                    TimelineCardFootLine(foot: foot).frame(minHeight: TimelineCardLook.line)
+                    TimelineCardFootWords(foot: foot).frame(minHeight: TimelineCardLook.line)
                     TimelineCardKey(foot: foot, act: act)
                 }
             }
@@ -134,7 +134,7 @@ struct TimelineCardFootView: View {
 }
 
 /// The small line over the box: when the words were written or how his press went; words he left unsent say so.
-struct TimelineCardFootLine: View {
+struct TimelineCardFootWords: View {
     let foot: TimelineCardFoot
     /// The field is on screen: his words stand in it.
     var writing = false
