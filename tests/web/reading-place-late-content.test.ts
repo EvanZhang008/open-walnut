@@ -16,7 +16,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import { parseHTML } from 'linkedom'
 import { createElement, act } from '../../web/node_modules/react/index.js'
 import { createRoot } from '../../web/node_modules/react-dom/client.js'
-import { clearPlacesForTest, setPlace } from '../../web/src/components/sessions/reading-place'
+import { clearPlacesForTest, getPlace, setPlace } from '../../web/src/components/sessions/reading-place'
 import { useReadingPlace, type ReadingPlaceApi } from '../../web/src/components/sessions/useReadingPlace'
 import { READER_SCROLL_EVENT } from '../../web/src/components/sessions/phone-session-layer'
 
@@ -261,5 +261,144 @@ describe('a kept place landing and what lands late above it', () => {
     expect(over).toHaveLength(1)
     expect(over[0]! - began).toBeGreaterThan(9_900)
     expect(over[0]! - began).toBeLessThan(10_200)
+  })
+})
+
+/** A frame's layout: every ResizeObserver of the page is told of what it watches anew or finds another height. */
+function layouts() {
+  const all = new Set<{ cb: () => void; els: Map<Element, number | null> }>()
+  vi.stubGlobal('ResizeObserver', class {
+    me: { cb: () => void; els: Map<Element, number | null> }
+    constructor(cb: () => void) { this.me = { cb, els: new Map() }; all.add(this.me) }
+    observe(el: Element) { this.me.els.set(el, null) }
+    unobserve(el: Element) { this.me.els.delete(el) }
+    disconnect() { this.me.els.clear() }
+  })
+  vi.stubGlobal('MutationObserver', window.MutationObserver)
+  const laidOut = () => {
+    for (const o of all) {
+      const due = [...o.els].filter(([el, was]) => was !== el.getBoundingClientRect().height)
+      for (const [el] of due) o.els.set(el, el.getBoundingClientRect().height)
+      if (due.length) o.cb()
+    }
+  }
+  return { laidOut, watched: (el: Element) => [...all].some((o) => o.els.has(el)) }
+}
+
+describe('while a kept place holds the box, its row is back before what moved it is painted', () => {
+  it.each([60, 5876, 31_862, -400])('rows above it that change by %i px leave the row where it was, with no frame between', async (by) => {
+    const { laidOut } = layouts()
+    const { c, landing } = await landed()
+    laidOut()
+    await pass(200)
+    expect(landing()).toBe(true)
+    c.state.late = by
+    laidOut()
+    expect(c.topOf('a')).toBe(-150)
+  })
+
+  it('a line above it that goes, or one that comes, is told of too', async () => {
+    const { laidOut, watched } = layouts()
+    const { c } = await landed()
+    const line = document.createElement('div')
+    line.getBoundingClientRect = () => rect(0, 17)
+    c.state.late = 17
+    await act(async () => { c.box.insertBefore(line, c.box.firstChild) })
+    laidOut()
+    expect(c.topOf('a')).toBe(-150)
+    c.state.late = 0
+    await act(async () => { line.remove() })
+    laidOut()
+    expect(c.topOf('a')).toBe(-150)
+    expect(watched(line)).toBe(false)
+  })
+
+  it('the room over the rows that changes (a header a line shorter) is told of by the box itself', async () => {
+    const { laidOut } = layouts()
+    const { c } = await landed()
+    laidOut()
+    c.state.late = -17
+    // No row has another height: the box has more room inside.
+    c.box.children[0]!.getBoundingClientRect = () => rect(0, 1000)
+    c.box.getBoundingClientRect = () => rect(c.state.boxTop, 817)
+    laidOut()
+    expect(c.topOf('a')).toBe(-150)
+  })
+
+  it('once the hold is over nothing of it is left: no row is watched, and nothing is measured', async () => {
+    const { laidOut, watched } = layouts()
+    const { c, landing } = await landed()
+    expect(watched(c.box.children[0]!)).toBe(true)
+    await pass(1700)
+    expect(landing()).toBe(false)
+    for (const row of c.box.children) expect(watched(row)).toBe(false)
+    let reads = 0
+    for (const el of [c.box, ...c.box.children] as HTMLElement[]) { const at = el.getBoundingClientRect.bind(el); el.getBoundingClientRect = () => { reads++; return at() } }
+    c.state.late = 90
+    laidOut()
+    await pass(500)
+    expect(reads).toBe(0)
+    // And the row is no longer this hold's to put back.
+    expect(c.topOf('a')).toBe(-150 + 90)
+  })
+})
+
+describe('time in which the page drew no frame is none of the hold\'s', () => {
+  it('a tab loaded while hidden and seen minutes later still holds the row through what it draws only then', async () => {
+    const { c, over, landing } = await landed()
+    clock += 8 * 60_000
+    await pass(600)
+    expect(landing()).toBe(true)
+    // A lazy picture loads once the tab is seen, between his row's top and the middle of the box.
+    c.state.late = 260
+    await pass(32)
+    expect(c.topOf('a')).toBe(-150)
+    await pass(1700)
+    expect(over).toHaveLength(1)
+  })
+})
+
+describe('the place kept as the page leaves is what he sees then', () => {
+  /** His key scrolled the box: his place is written once the scroll rests. */
+  const scrolls = async (c: ReturnType<typeof chat>, to: number) => {
+    document.dispatchEvent(new window.Event('keydown'))
+    c.box.scrollTop = to
+    c.box.dispatchEvent(new window.Event('scroll'))
+    await pass(200)
+  }
+  const leaves = () => window.dispatchEvent(new window.Event('pagehide'))
+
+  it('his line kept under a row that grew after his last scroll: that row\'s new top', async () => {
+    const { c, landing } = await landed()
+    await pass(1700)
+    expect(landing()).toBe(false)
+    await scrolls(c, 1300)
+    expect(getPlace('s', '')!.rows[0]).toMatchObject({ id: 'a', top: -300 })
+    // The reader anchor keeps the middle line: the rows above it go up by what grew.
+    c.state.scrollTop += 45
+    c.box.dispatchEvent(new window.Event('scroll'))
+    await pass(1200)
+    leaves()
+    expect(getPlace('s', '')!.rows[0]).toMatchObject({ id: 'a', top: -345 })
+  })
+
+  it('a chat that followed its end after his scroll near it: its end', async () => {
+    const { c } = await landed()
+    await pass(1700)
+    await scrolls(c, 4700 - 800 - 50)
+    expect(getPlace('s', '')!.atBottom).toBe(false)
+    await pass(1200)
+    c.box.scrollTop = 99_999
+    c.box.dispatchEvent(new window.Event('scroll'))
+    leaves()
+    expect(getPlace('s', '')!.atBottom).toBe(true)
+  })
+
+  it('a box he did not scroll leaves the place as it is: another box of the same page may have it', async () => {
+    const { c } = await landed()
+    await pass(1700)
+    c.state.scrollTop += 45
+    leaves()
+    expect(getPlace('s', '')!.rows[0]).toMatchObject({ id: 'a', top: -150 })
   })
 })

@@ -85,7 +85,7 @@ const unknown = (part: string): Moved => ({ part, lost: false });
 function shifted(box: HTMLElement, by: number, part: string): Moved | null {
   if (Math.abs(by) <= SAME_PX) return null;
   const left = by > 0 ? box.scrollHeight - box.clientHeight - box.scrollTop : box.scrollTop;
-  return left <= 1 ? unknown(part) : lost(part);
+  return { ...(left <= 1 ? unknown(part) : lost(part)), px: Math.round(by) };
 }
 
 function chatMoved(was: ReadingPlace, box: HTMLElement): Moved | null {

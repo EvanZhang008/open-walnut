@@ -73,7 +73,7 @@ export interface SelfMovePage<Look = unknown> {
 }
 
 /** `lost`: it is on the page, elsewhere. Else it cannot be said: it is gone, changed meanwhile, or not drawn yet. */
-export interface Moved { part: string; lost: boolean }
+export interface Moved { part: string; lost: boolean; /** How far it stands from where it stood, px, where that is known. */ px?: number }
 
 export interface SelfMoveDeps {
   hidden: () => boolean;
@@ -258,6 +258,8 @@ export function checkSelfMove(d: CheckDeps): () => void {
     note = JSON.parse(raw) as typeof note;
   } catch { drop(d.session, SELF_MOVE_NOTE_KEY); return () => {}; }
 
+  /** This page began about now. */
+  const loadedAt = d.now();
   let timer: unknown = null;
   let done = false;
   let shownAt: number | null = null;
@@ -272,7 +274,7 @@ export function checkSelfMove(d: CheckDeps): () => void {
     if (done) return;
     stop();
     drop(d.session, SELF_MOVE_NOTE_KEY);
-    const data = { from: note.from, to: note.to, afterMs: d.now() - shownAt!, ...(moved ? { moved: moved.part } : {}) };
+    const data = { from: note.from, to: note.to, afterMs: d.now() - shownAt!, hiddenAfterMs: shownAt! - loadedAt, ...(moved ? { moved: moved.part } : {}), ...(moved?.px !== undefined ? { px: moved.px } : {}) };
     if (early || (moved && !moved.lost)) { d.say('info', 'moved to a newer build by itself; whether everything stands where it stood cannot be said', { ...data, early }); return; }
     if (!moved) { d.say('info', 'moved to a newer build by itself; everything stands where it stood', data); return; }
     const kept = keep(d.local, SELF_MOVE_OFF_KEY, JSON.stringify({ at: new Date(d.now()).toISOString(), why: moved.part, build: d.running() ?? note.to, from: note.from }));

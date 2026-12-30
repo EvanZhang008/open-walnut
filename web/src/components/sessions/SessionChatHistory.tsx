@@ -1798,8 +1798,8 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
   const scrollIntentAt = useRef(0);
   /** How many times the reader turned following off (readerLeaves): a card's hold reads whether he left while its row was open. */
   const readerLeftSeq = useRef(0);
-  /** What turned following off on a card he acted on, his choice or a row he opened, while he has not moved the view since (holdAtCard, follow-resume.ts `atCard`). */
-  const atCard = useRef<false | 'choice' | 'row'>(false);
+  /** What turned following off with no scroll of his: a card he acted on, his choice or a row he opened, or a kept place over the end; while he has not moved the view since (holdAtCard, follow-resume.ts `atCard`). */
+  const atCard = useRef<false | 'choice' | 'row' | 'place'>(false);
 
   // A scroll write was suppressed for an active selection. While the gap is
   // still small, keep isAtBottom=true (seamless resume). Once the suppressed
@@ -2080,8 +2080,9 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
     loaded: !loading && !phase2Pending && messages.length > 0,
     older: (olderHidden > 0 || olderWindowed) && !olderUnavailable, loadOlder: loadFullHistory,
     loading: () => writtenUnread.current,
-    // From here on what grows above the reader is the anchor's to put back (reader-anchor.ts).
-    onLanded: () => readerAnchor.landed(),
+    // From here on what grows above the reader is the anchor's to put back (reader-anchor.ts). Its scrolls bring
+    // him to no end: read 50 px over it, a chat followed its end once one was heard late (2026-12-30).
+    onLanded: () => { readerAnchor.landed(); if (!isAtBottom.current) atCard.current ||= 'place'; },
   });
   // The reading pane never lets go of its place: a send, a bubble or "to the end"
   // below is the chat's, and a release would write "at the bottom" under its key.

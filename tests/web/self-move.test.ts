@@ -45,7 +45,7 @@ function page(before?: Page): Page {
     clearTimeout: (id: unknown) => { timers.delete(id as number) },
     session: () => session, local: () => local,
     served: async () => { at.asked++; at.whileAsked(); if (at.served instanceof Error) throw at.served; return at.served },
-    page: { holds: () => at.holds, look: () => at.look, moved: (was: unknown) => (was === at.look ? null : { part: 'thread card', lost: !at.gone }) },
+    page: { holds: () => at.holds, look: () => at.look, moved: (was: unknown): { part: string; lost: boolean; px?: number } | null => (was === at.look ? null : { part: 'thread card', lost: !at.gone }) },
     running: () => at.running,
     count: () => at.budget,
     reload: () => { at.reloads++ },
@@ -430,6 +430,18 @@ describe('once it is looked at again, it checks that everything stands where it 
     p.at.served = 'NEWER'
     await p.pass(DAY)
     expect(p.at.reloads).toBe(0)
+  })
+
+  it('the line says how far it stands off and how long the page it loaded was hidden first', async () => {
+    const p = page()
+    p.at.hidden = true
+    p.session.held.set(SELF_MOVE_NOTE_KEY, JSON.stringify({ at: p.at.t - 60_000, from: 'OLD', to: 'NEW', look: 'card 7' }))
+    p.deps.page.moved = () => ({ part: 'chat row', lost: true, px: -17 })
+    checkSelfMove(p.deps)
+    await p.pass(3_000)
+    p.show(false)
+    await p.pass(CHECK_MS)
+    expect(p.lines[0]!.data).toMatchObject({ moved: 'chat row', px: -17, hiddenAfterMs: 3_000 })
   })
 
   it('off for the build that did it alone: the next one, loaded at his press, moves itself again', async () => {

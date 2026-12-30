@@ -156,7 +156,7 @@ describe('what counts as having come back', () => {
     ['the view was chosen in another window', 'threads view', { view: 'org-threads-view-time' }],
     ['the header has no room for the tool now', 'panel view', { tools: '' }],
   ])('%s: it says it does not know, and nothing is lost', (_name, part, now, was = {}) => {
-    expect(judged(before(was), now)).toEqual({ part, lost: false })
+    expect(judged(before(was), now)).toMatchObject({ part, lost: false })
   })
 
   it.each<[string, Shape]>([
@@ -168,18 +168,18 @@ describe('what counts as having come back', () => {
     ['chat row', { chat: { top: 4500, rows: [{ id: 'm4', y: -300 }, { id: 'm12', y: 300 }] } }],
     ['panel view', { tools: '<button data-header-id="threads" aria-pressed="false"></button>' }],
   ])('put back elsewhere, the %s is lost', (part, now) => {
-    expect(judged(before(), now)).toEqual({ part, lost: true })
+    expect(judged(before(), now)).toMatchObject({ part, lost: true })
   })
 
   it('a card that got shorter over what he reads in it is judged by that, as the list comes back by it', () => {
     const was = before({ cards: [{ id: 't1', y: -900, h: 1400, entry: 100 }] })
     expect(was.lists['n1@s1']!.parts).toEqual([{ id: 't1', key: 'e-t1', offset: 100 }])
     expect(judged(was, { cards: [{ id: 't1', y: -200, h: 700, entry: 100 }] })).toBeNull()
-    expect(judged(was, { cards: [{ id: 't1', y: -900, h: 1400, entry: 400 }] })).toEqual({ part: 'thread card', lost: true })
+    expect(judged(was, { cards: [{ id: 't1', y: -900, h: 1400, entry: 400 }] })).toMatchObject({ part: 'thread card', lost: true })
   })
 
   it('a loss is said over what is not known beside it, and another page is lost', () => {
-    expect(judged(before(), { view: 'org-threads-view-time', chat: { rows: [{ id: 'm4', y: 90 }] } })).toEqual({ part: 'chat row', lost: true })
+    expect(judged(before(), { view: 'org-threads-view-time', chat: { rows: [{ id: 'm4', y: 90 }] } })).toEqual({ part: 'chat row', lost: true, px: 120 })
     expect(movedFrom(before(), home(), '/org')).toEqual({ part: 'page', lost: true })
   })
 

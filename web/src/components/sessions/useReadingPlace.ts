@@ -15,6 +15,8 @@
  * when the box itself leaves a page for another (`keep`, the stack's capture,
  * right before the rows swap): a reader scroll still to be written is written, and a
  * page with no place yet keeps what the box shows of it, as last seen on screen.
+ * As the page leaves (`leave`), the box that wrote the place writes what it shows now: after the last
+ * reader scroll the chat may have followed its end, or the reader anchor kept the line under rows that grew.
  *
  * Restores: before paint whenever the box shows a page (mount, another page, the
  * other view). A page with a kept place goes back there: the first kept row it
@@ -23,8 +25,10 @@
  * that place against late layout (row heights, pictures, the map gutter, a new width) until
  * the reader moves, at most HOLD_MS, and owns the landing meanwhile: the
  * initial-load bottom pin and the forced load scrolls stand down (`held`).
+ * The row goes back each frame, and in the frame that draws a row anew, before its paint (late-rows.ts).
  */
 import { useCallback, useContext, useEffect, useLayoutEffect, useRef, type MutableRefObject, type RefObject } from 'react';
+import { NO_FRAME_MS, whenRowsChange } from './late-rows';
 import { isShown, RouteShownSignalContext, whileShown } from '@/contexts/RouteShownContext';
 import { afterLayout } from '@/utils/after-layout';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
@@ -155,8 +159,10 @@ export function useReadingPlace(a: UseReadingPlaceArgs): ReadingPlaceApi {
     stopHold();
     let raf = 0;
     let first = true;
-    const startedAt = performance.now();
+    const heardFrom = performance.now();
+    let startedAt = heardFrom;
     let until = startedAt + HOLD_MS;
+    let frameAt = startedAt;
     let lastTop = Math.round(el.getBoundingClientRect().top);
     // A new size while it holds rewraps the rows: the hold puts the kept row back at its
     // share in the new width itself, at once from the box's ResizeObserver (`resized`,
@@ -170,6 +176,7 @@ export function useReadingPlace(a: UseReadingPlaceArgs): ReadingPlaceApi {
     let width = el.clientWidth;
     const stop = () => {
       cancelAnimationFrame(raf);
+      rowsEnd();
       for (const t of READER_HOLD_INPUTS) el.removeEventListener(t, onInput);
       el.removeEventListener(READER_SCROLL_EVENT, onMoved);
       if (hold.current?.stop !== stop) return;
@@ -178,7 +185,7 @@ export function useReadingPlace(a: UseReadingPlaceArgs): ReadingPlaceApi {
     };
     // The key or press that brought this page back is still being dispatched
     // (a listener added now hears it): only input after the hold began is his.
-    function onInput(e: Event) { if (e.timeStamp > startedAt) stop(); }
+    function onInput(e: Event) { if (e.timeStamp > heardFrom) stop(); }
     for (const t of READER_HOLD_INPUTS) el.addEventListener(t, onInput, { passive: true });
     // Someone moved the reader on purpose and told the box (the find bar going to its match, the
     // phone's turn start): the box is theirs. Not this hold's own tell, which only ends the load's pin.
@@ -203,7 +210,11 @@ export function useReadingPlace(a: UseReadingPlaceArgs): ReadingPlaceApi {
       }
       leftAt = el.scrollTop;
     };
+    const rowsEnd = whenRowsChange(el, follow);
     const tick = () => {
+      const at = performance.now();
+      if (at - frameAt > NO_FRAME_MS) { startedAt += at - frameAt; until += at - frameAt; }
+      frameAt = at;
       if (first) {
         first = false;
         // Stop the initial bottom pin even if this hold was hidden before its first frame.
@@ -398,7 +409,12 @@ export function useReadingPlace(a: UseReadingPlaceArgs): ReadingPlaceApi {
       // A page leaving runs no timer: his last scroll is written before it goes (flushPlaces).
       // A phone hides a page before it throws it away and seldom says pagehide, and a hidden
       // page's timers stop: hidden is a leave too.
-      const leave = () => { if (recordTimer.current !== undefined && !moved.current) record(); flushPlaces(); };
+      // And what he sees as he goes is his place, where this box keeps it: his scroll may be old by now.
+      const leave = () => {
+        const key = keyRef.current;
+        if ((recordTimer.current !== undefined && !moved.current) || (key !== null && getPlace(argsRef.current.sessionId, key)?.box === boxId)) record();
+        flushPlaces();
+      };
       const onHidden = () => { if (document.visibilityState === 'hidden') leave(); };
       window.addEventListener('pagehide', leave);
       document.addEventListener('visibilitychange', onHidden);
@@ -417,7 +433,7 @@ export function useReadingPlace(a: UseReadingPlaceArgs): ReadingPlaceApi {
         for (const t of PAGE_INPUTS) document.removeEventListener(t, onInput, { capture: true });
       };
     }, { afterCommit: true });
-  }, [containerRef, record, sessionId, shownSignal]);
+  }, [containerRef, record, sessionId, shownSignal, boxId]);
 
   // Unmounting (Main leaving the left page, a remount): its rows are still drawn.
   useLayoutEffect(() => () => {
