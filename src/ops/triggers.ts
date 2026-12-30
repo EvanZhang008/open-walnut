@@ -10,6 +10,7 @@
 
 import { z } from 'zod'
 import { defineOp, type HttpBinding } from './registry.js'
+import type { OpCall } from './core.js'
 import { awayAnswer, withOutcome } from './outcome.js'
 import { namesDefaultWalnutData } from '../providers/own-walnut-first.js'
 import { framedTemplateCheck, framedTestRun, testedRun } from './trigger-test-frame.js'
@@ -339,6 +340,28 @@ function fittedList(result: unknown, max = LIST_ANSWER_MAX): unknown {
   }
 }
 
+/** Up to this many triggers are read whole one by one; more take one read of the whole list. */
+const WHOLE_ONE_BY_ONE_MAX = 10
+
+/**
+ * These routines with all their text. The whole list is 3.8 MB for some 370 routines, and a script
+ * that debugs or follows one trigger by name read it about a hundred times a day (2026-12-30).
+ */
+async function wholeJobs(shown: ListedJob[], call: OpCall): Promise<ListedJob[]> {
+  if (shown.length <= WHOLE_ONE_BY_ONE_MAX) {
+    const one = async (job: ListedJob): Promise<ListedJob | undefined> => {
+      const got = await call('GET', `/routines/${encodeURIComponent(String(job.id))}`).catch(() => undefined) as { job?: ListedJob } | undefined
+      return got?.job
+    }
+    const whole = await Promise.all(shown.map(one))
+    if (whole.every((job) => job !== undefined)) return whole as ListedJob[]
+  }
+  // Too many, or one could not be read by itself (just deleted, an older server): from the whole list.
+  const body = await call('GET', '/routines?includeDisabled=true') as { jobs?: unknown[] } | undefined
+  const byId = new Map(((Array.isArray(body?.jobs) ? body.jobs : []) as ListedJob[]).map((job) => [String(job.id), job] as const))
+  return shown.flatMap((job) => byId.get(String(job.id)) ?? [])
+}
+
 defineOp({
   name: 'trigger_list',
   title: 'List Walnut triggers',
@@ -381,15 +404,17 @@ defineOp({
     const limit = pageLimit(args.limit, full)
     // includeDisabled is pinned rather than exposed: a trigger that was
     // auto-disabled for check errors is exactly what a caller needs to see.
-    // Short rows take the routines without their long text (leanForRow); an older server answers them whole.
-    const body = await call('GET', `/routines?includeDisabled=true${full ? '' : '&view=row'}`) as { jobs?: unknown[] } | undefined
+    // Found among the routines without their long text (leanForRow; an older server answers them
+    // whole): full:true then reads the ones it shows whole (wholeJobs).
+    const body = await call('GET', '/routines?includeDisabled=true&view=row') as { jobs?: unknown[] } | undefined
     const jobs = (Array.isArray(body?.jobs) ? body.jobs : []) as ListedJob[]
     const matched = byActivity(jobs
       // A task's view lists its plain routines too: they wake it just the same.
       // Named, a scheduled routine that starts a session is found too: its prompt is what trigger_update changes.
       .filter((job) => aimed ? aimed.has(String(job.id)) : (!!job.check && typeof job.check.run === 'string') || (!!filter.name && isSessionRoutine(job)))
       .filter((job) => matchesFilter(job, filter)))
-    const triggers = matched.slice(0, limit).map((job) => {
+    const firstPage = matched.slice(0, limit)
+    const triggers = (full ? await wholeJobs(firstPage, call) : firstPage).map((job) => {
       const extra = aimed ? { kind: aimed.get(String(job.id))?.kind, target: aimed.get(String(job.id))?.target } : {}
       return full ? fullRow(job, extra) : compactRow(job, extra)
     })

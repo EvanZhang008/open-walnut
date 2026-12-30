@@ -273,6 +273,30 @@ describe('trigger_list filters, limit and compact rows', () => {
     expect(one.triggers.map((t) => t.id)).toEqual(['t77'])
   })
 
+  it('full reads whole only the triggers it shows: one named trigger never costs the whole list', async () => {
+    const calls: string[] = []
+    const by = (one: (id: string) => unknown) => async (_m: string, path: string) => {
+      calls.push(path)
+      const id = /^\/routines\/([^/?]+)$/.exec(path)?.[1]
+      return id ? one(id) : routines(path, many)
+    }
+    const whole = (id: string) => ({ job: many.find((j) => (j as { id: string }).id === id) })
+    const one = await op().handler!({ name: 'reflection', full: true, limit: 500 }, by(whole)) as Out
+    expect(calls).toEqual(['/routines?includeDisabled=true&view=row', '/routines/t77'])
+    expect(one).toEqual(await list({ name: 'reflection', full: true, limit: 500 }))
+    expect(String(one.triggers[0].run)).toContain('check.sh')
+
+    // Many at once, or one that cannot be read by itself: one read of the whole list, the same rows.
+    calls.length = 0
+    const all = await op().handler!({ full: true, limit: 500 }, by(whole)) as Out
+    expect(calls).toEqual(['/routines?includeDisabled=true&view=row', '/routines?includeDisabled=true'])
+    expect(all.triggers).toHaveLength(120)
+    calls.length = 0
+    const gone = await op().handler!({ name: 'reflection', full: true }, by(() => { throw new Error('not found') })) as Out
+    expect(gone).toEqual(await list({ name: 'reflection', full: true }))
+    expect(calls.at(-1)).toBe('/routines?includeDisabled=true')
+  })
+
   it('combines with task: only what wakes the task, filtered and limited the same way', async () => {
     const calls: string[] = []
     const out = await op().handler!({ task: 'lead', state: 'armed', limit: 1 }, async (_m: string, path: string) => {
