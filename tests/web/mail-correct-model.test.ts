@@ -38,9 +38,9 @@ import {
 const CATALOG: MailCatalogItem[] = [
   { id: 'important', label: 'Important', source: 'reserved' },
   { id: 'not-important', label: 'Not important', source: 'reserved' },
-  { id: 'u:ticket-updates', label: 'Tickets', source: 'group' },
-  { id: 'u:pager-alerts', label: 'Pager alerts', source: 'group' },
-  { id: 'u:on-call-tickets', label: 'On-call & tickets', source: 'rule' },
+  { id: 'u:seed-updates', label: 'Seeds', source: 'group' },
+  { id: 'u:oven-timers', label: 'Oven timers', source: 'group' },
+  { id: 'u:rye-bread-seeds', label: 'Rye-bread & seeds', source: 'rule' },
 ];
 
 function draft(kind: MailProposeResponse['drafts'][number]['kind'], moves: number, extra: Partial<MailProposeResponse['drafts'][number]> = {}) {
@@ -54,48 +54,48 @@ describe('step 1: where', () => {
   it('offers Important, Not important and every group for mail in Important, with Keep in Important', () => {
     const choices = correctChoices(CATALOG, 'important');
     expect(choices.map((one) => one.label)).toEqual([
-      'Keep in Important', 'Not important', 'Tickets', 'Pager alerts', 'On-call & tickets',
+      'Keep in Important', 'Not important', 'Seeds', 'Oven timers', 'Rye-bread & seeds',
     ]);
     expect(choices.map((one) => one.value)).toEqual([
-      'important', 'not-important', 'u:ticket-updates', 'u:pager-alerts', 'u:on-call-tickets',
+      'important', 'not-important', 'u:seed-updates', 'u:oven-timers', 'u:rye-bread-seeds',
     ]);
   });
 
   it('offers no Not important for mail already in a group, and keeps it where it is by its shown name', () => {
-    const choices = correctChoices(CATALOG, 'u:ticket-updates');
-    expect(choices.map((one) => one.label)).toEqual(['Important', 'Keep in Tickets', 'Pager alerts', 'On-call & tickets']);
-    expect(choices.find((one) => one.keep)?.target).toBe('Tickets');
-    expect(whereSentence(groupLabelOf(CATALOG, 'u:ticket-updates'))).toBe('This mail is in Tickets. Where should it go?');
+    const choices = correctChoices(CATALOG, 'u:seed-updates');
+    expect(choices.map((one) => one.label)).toEqual(['Important', 'Keep in Seeds', 'Oven timers', 'Rye-bread & seeds']);
+    expect(choices.find((one) => one.keep)?.target).toBe('Seeds');
+    expect(whereSentence(groupLabelOf(CATALOG, 'u:seed-updates'))).toBe('This mail is in Seeds. Where should it go?');
   });
 
   it('gives a sender\'s own group (not in the catalog) its keep option under the row\'s name', () => {
-    const choices = correctChoices(CATALOG, 's:issues@tickets.example.invalid', 'Ticket Board');
-    expect(choices.map((one) => one.label)).toEqual(['Important', 'Keep in Ticket Board', 'Tickets', 'Pager alerts', 'On-call & tickets']);
-    expect(groupLabelOf(CATALOG, 's:issues@tickets.example.invalid', 'Ticket Board')).toBe('Ticket Board');
-    expect(groupLabelOf(CATALOG, 's:issues@tickets.example.invalid')).toBe('issues@tickets.example.invalid');
+    const choices = correctChoices(CATALOG, 's:beds@garden.example.invalid', 'Garden Board');
+    expect(choices.map((one) => one.label)).toEqual(['Important', 'Keep in Garden Board', 'Seeds', 'Oven timers', 'Rye-bread & seeds']);
+    expect(groupLabelOf(CATALOG, 's:beds@garden.example.invalid', 'Garden Board')).toBe('Garden Board');
+    expect(groupLabelOf(CATALOG, 's:beds@garden.example.invalid')).toBe('beds@garden.example.invalid');
   });
 
   it('focuses the preset the menu named, else the first option that is not the current group', () => {
     expect(initialFocusIndex(correctChoices(CATALOG, 'important'))).toBe(1);
     expect(initialFocusIndex(correctChoices(CATALOG, 'important'), 'not-important')).toBe(1);
-    expect(initialFocusIndex(correctChoices(CATALOG, 'u:pager-alerts'), 'important')).toBe(0);
-    expect(initialFocusIndex(correctChoices(CATALOG, 'u:pager-alerts'))).toBe(0);
-    expect(initialFocusIndex(correctChoices(CATALOG, 'u:pager-alerts'), 'u:gone')).toBe(0);
+    expect(initialFocusIndex(correctChoices(CATALOG, 'u:oven-timers'), 'important')).toBe(0);
+    expect(initialFocusIndex(correctChoices(CATALOG, 'u:oven-timers'))).toBe(0);
+    expect(initialFocusIndex(correctChoices(CATALOG, 'u:oven-timers'), 'u:gone')).toBe(0);
   });
 
   it('resolves a target by its shown (renamed) name first, then by slug', () => {
-    expect(idForTarget(CATALOG, 'tickets')).toBe('u:ticket-updates');
+    expect(idForTarget(CATALOG, 'seeds')).toBe('u:seed-updates');
     expect(idForTarget(CATALOG, 'Not important')).toBe('not-important');
     expect(idForTarget(CATALOG, 'Harbour club')).toBe('u:harbour-club');
   });
 
   it('refuses a new group name that exists, collides by id, or is too long', () => {
     expect(newGroupProblem('', CATALOG)).toBe('');
-    expect(newGroupProblem('tickets', CATALOG)).toBe(COPY.groupExists);
+    expect(newGroupProblem('seeds', CATALOG)).toBe(COPY.groupExists);
     expect(newGroupProblem('Important', CATALOG)).toBe(COPY.groupExists);
     expect(newGroupProblem('not important', CATALOG)).toBe(COPY.groupExists);
-    expect(newGroupProblem('On-call  tickets', CATALOG)).toBe('"On-call & tickets" and "On-call  tickets" are too similar. Rename one of them.');
-    expect(newGroupProblem('Ticket updates', CATALOG)).toBe('"Tickets" and "Ticket updates" are too similar. Rename one of them.');
+    expect(newGroupProblem('Rye-bread  seeds', CATALOG)).toBe('"Rye-bread & seeds" and "Rye-bread  seeds" are too similar. Rename one of them.');
+    expect(newGroupProblem('Seed updates', CATALOG)).toBe('"Seeds" and "Seed updates" are too similar. Rename one of them.');
     expect(newGroupProblem('x'.repeat(41), CATALOG)).toBe('A group name is at most 40 characters.');
     expect(newGroupProblem('Harbour club', CATALOG)).toBeNull();
     // Unicode letters count as letters, the same as the server's slug (test data as escapes).
@@ -109,7 +109,7 @@ describe('step 2: drafts', () => {
   const response = {
     drafts: [
       draft('sender', 40),
-      draft('message', 0, { summary: 'Only this mail', label: 'Only the mail "Window 14" from Change Desk, Sep 28' }),
+      draft('message', 0, { summary: 'Only this mail', label: 'Only the mail "Seed list" from Garden Club, Jan 2' }),
       draft('sender-subject', 12),
       draft('sender-not-direct', 3),
       draft('sender-direct', 2),
@@ -146,7 +146,7 @@ describe('step 2: drafts', () => {
 
   it('writes the matches line with scope, moves only when fewer than matches, bold over 50, at least when partial', () => {
     expect(matchesLine({ matches: 8, moves: 8 }, false)).toEqual({ head: 'Matches 8 mails in this inbox', moves: null, bold: false });
-    expect(matchesLine({ matches: 169, moves: 161 }, true)).toEqual({ head: 'Matches 169 mails in your inboxes', moves: '161 would move, 8 already there', bold: true });
+    expect(matchesLine({ matches: 120, moves: 110 }, true)).toEqual({ head: 'Matches 120 mails in your inboxes', moves: '110 would move, 10 already there', bold: true });
     expect(matchesLine({ matches: 1, moves: 1 }, false).head).toBe('Matches 1 mail in this inbox');
     expect(matchesLine({ matches: 1200, moves: 30, partial: true }, false)).toEqual({ head: 'Matches at least 1,200 mails in this inbox', moves: '30 would move, 1,170 already there', bold: false });
   });
@@ -155,40 +155,40 @@ describe('step 2: drafts', () => {
     expect(recipientsSentence({ thisMail: 'known', known: 2, of: 20 })).toBe('Walnut knows the recipients of 2 of 20 mails from this sender.');
     expect(recipientsSentence({ thisMail: 'known', known: 20, of: 20 })).toBeNull();
     expect(recipientsSentence({ thisMail: 'unknown', known: 0, of: 20 })).toBe(COPY.recipientsUnknown);
-    expect(shadowSentence({ ruleId: 'r-aaaaaa', summary: 'Change Desk goes to Notifications', mails: 14 }))
-      .toBe('This overrides your rule "Change Desk goes to Notifications" for 14 mails.');
+    expect(shadowSentence({ ruleId: 'r-aaaaaa', summary: 'Garden Club goes to Notifications', mails: 14 }))
+      .toBe('This overrides your rule "Garden Club goes to Notifications" for 14 mails.');
   });
 });
 
 describe('step 4: what Save rule writes, and Undo', () => {
   const current = docOf({
-    groups: ['On-call & tickets'],
+    groups: ['Rye-bread & seeds'],
     rules: [
-      { id: 'r-111111', when: { from: 'issues@*' }, then: 'On-call & tickets', source: 'learned', summary: 'x' },
-      { id: 'r-222222', when: { from: 'payroll', account: 'ferry' }, then: 'Notifications', source: 'user', summary: 'y' },
+      { id: 'r-111111', when: { from: 'beds@*' }, then: 'Rye-bread & seeds', source: 'learned', summary: 'x' },
+      { id: 'r-222222', when: { from: 'library', account: 'ferry' }, then: 'Notifications', source: 'user', summary: 'y' },
     ],
   });
-  const option: Pick<RuleOption, 'when' | 'then' | 'label'> = { when: { from: 'Change Desk', addressedToMe: true, account: 'ferry' }, then: 'Important' };
+  const option: Pick<RuleOption, 'when' | 'then' | 'label'> = { when: { from: 'Garden Club', addressedToMe: true, account: 'ferry' }, then: 'Important' };
 
   it('puts the learned rule first with the note verbatim, and strips view-only summaries', () => {
-    const next = withLearnedRule(current, { rule: option, note: '  sent to me directly  ', id: 'r-abcdef', created: '2026-09-28' });
+    const next = withLearnedRule(current, { rule: option, note: '  sent to me directly  ', id: 'r-abcdef', created: '2026-01-02' });
     expect(next.rules[0]).toEqual({
-      id: 'r-abcdef', when: option.when, then: 'Important', source: 'learned', note: '  sent to me directly  ', created: '2026-09-28',
+      id: 'r-abcdef', when: option.when, then: 'Important', source: 'learned', note: '  sent to me directly  ', created: '2026-01-02',
     });
     expect(next.rules.slice(1).every((one) => !('summary' in one))).toBe(true);
-    expect(next.groups).toEqual(['On-call & tickets']);
-    const bare = withLearnedRule(current, { rule: option, note: '   ', id: 'r-abcdef', created: '2026-09-28' });
+    expect(next.groups).toEqual(['Rye-bread & seeds']);
+    const bare = withLearnedRule(current, { rule: option, note: '   ', id: 'r-abcdef', created: '2026-01-02' });
     expect('note' in bare.rules[0]!).toBe(false);
   });
 
   it('inserts under an earlier rule kept first, and appends a new group once', () => {
-    const next = withLearnedRule(current, { rule: { ...option, then: 'Harbour club' }, note: '', id: 'r-abcdef', created: '2026-09-28', insertAt: 1, newGroup: 'Harbour club' });
+    const next = withLearnedRule(current, { rule: { ...option, then: 'Harbour club' }, note: '', id: 'r-abcdef', created: '2026-01-02', insertAt: 1, newGroup: 'Harbour club' });
     expect(next.rules.map((one) => one.id)).toEqual(['r-111111', 'r-abcdef', 'r-222222']);
-    expect(next.groups).toEqual(['On-call & tickets', 'Harbour club']);
+    expect(next.groups).toEqual(['Rye-bread & seeds', 'Harbour club']);
   });
 
   it('undo removes exactly the saved rules, and the created group only when nothing else uses it', () => {
-    const saved = withLearnedRule(current, { rule: { ...option, then: 'Harbour club' }, note: '', id: 'r-abcdef', created: '2026-09-28', newGroup: 'Harbour club' });
+    const saved = withLearnedRule(current, { rule: { ...option, then: 'Harbour club' }, note: '', id: 'r-abcdef', created: '2026-01-02', newGroup: 'Harbour club' });
     const undone = withoutRules(saved, ['r-abcdef'], 'Harbour club');
     expect(undone).toEqual(current);
     const stillUsed = withoutRules(saved, ['r-111111'], 'Harbour club');
@@ -206,7 +206,7 @@ describe('step 4: what Save rule writes, and Undo', () => {
         return { fileRev: 'disk3' };
       },
     };
-    const saved = withLearnedRule(current, { rule: option, note: '', id: 'r-abcdef', created: '2026-09-28' });
+    const saved = withLearnedRule(current, { rule: option, note: '', id: 'r-abcdef', created: '2026-01-02' });
     const outcome = await undoLearnedRules(api, { doc: saved, fileRev: 'disk1', ruleIds: ['r-abcdef'] });
     expect(outcome).toEqual({ ok: true, fileRev: 'disk3' });
     expect(puts).toEqual([
@@ -228,6 +228,6 @@ describe('step 4: what Save rule writes, and Undo', () => {
   it('makes r- + 6 hex ids and local dates', () => {
     expect(newRuleId(() => 0.5)).toBe('r-888888');
     expect(newRuleId()).toMatch(/^r-[0-9a-f]{6}$/);
-    expect(todayIso(new Date(2026, 8, 28, 23, 59))).toBe('2026-09-28');
+    expect(todayIso(new Date(2026, 0, 2, 23, 59))).toBe('2026-01-02');
   });
 });

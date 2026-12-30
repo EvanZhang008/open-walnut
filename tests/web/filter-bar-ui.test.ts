@@ -365,7 +365,7 @@ describe('FilterValuesPage: the second page', () => {
 
 describe('FilterBar: the filter row', () => {
   // Shown or hidden: the scroll box is read in an effect after the commit (2026-11-16, task
-  // 9bceb9f2: read in the render, it laid the page out mid-render on every draw of the bar).
+  // ab0143cd: read in the render, it laid the page out mid-render on every draw of the bar).
   it('the task panel never reads its list geometry while rendering, hidden or shown', () => {
     const root = dom('<div></div>').querySelector('div')! as HTMLElement
     let reads = 0

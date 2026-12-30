@@ -163,7 +163,7 @@ describe('org names in labels', () => {
       { id: 't', title: 'Fix the lead pipe' },
     ]);
     expect(['m', 'l', 'r', 't'].map((id) => peekTaskLabel(id)?.title)).toEqual(['CEO', 'Walnut VP', 'My own lead name', 'Fix the lead pipe']);
-    for (const t of [{ title: 'Main', org_role: 'main' }, { title: 'Marina lead', org_role: 'lead' }, { title: 'Marina lead', org_role: 'lead', org_name: 'Docs' }, { title: 'Ask Walnut', project: 'Ask Walnut' }, { title: 'Ask Mentor', project: 'Ask Mentor' }, { title: 'Ask Bob about the lease', project: 'Ask Walnut' }, { title: 'Garden lead' }, { title: 'x' }]) {
+    for (const t of [{ title: 'Main', org_role: 'main' }, { title: 'Marina lead', org_role: 'lead' }, { title: 'Marina lead', org_role: 'lead', org_name: 'Docs' }, { title: 'Ask Walnut', project: 'Ask Walnut' }, { title: 'Ask Mentor', project: 'Ask Mentor' }, { title: 'Ask Bob about the seeds', project: 'Ask Walnut' }, { title: 'Garden lead' }, { title: 'x' }]) {
       expect(shownTaskTitle(t)).toBe(orgDisplayTitle(t));
     }
   });
@@ -230,7 +230,7 @@ describe('org names in labels', () => {
   it('old ask placeholder titles read as Quick question without changing a user title', () => {
     expect(shownTaskTitle({ title: 'Ask Walnut', project: 'Ask Walnut' })).toBe('Quick question');
     expect(shownTaskTitle({ title: 'Ask Mentor', project: 'Ask Mentor' })).toBe('Quick question · Mentor');
-    expect(shownTaskTitle({ title: 'Ask Bob about the lease', project: 'Ask Walnut' })).toBe('Ask Bob about the lease');
+    expect(shownTaskTitle({ title: 'Ask Bob about the seeds', project: 'Ask Walnut' })).toBe('Ask Bob about the seeds');
   });
 
   it('a dependency token gets the display title and stays live when its stored title changes', () => {
@@ -241,11 +241,11 @@ describe('org names in labels', () => {
     const version = getEntityLabelsVersion();
     const listener = vi.fn();
     const unsubscribe = subscribeEntityLabels(listener);
-    syncTasks([{ ...task, title: 'Ask Bob about the lease' }]);
+    syncTasks([{ ...task, title: 'Ask Bob about the seeds' }]);
     unsubscribe();
     expect(getEntityLabelsVersion()).toBe(version + 1);
     expect(listener).toHaveBeenCalledOnce();
-    expect(resolveTaskToken(task.id)?.label.title).toBe('Ask Bob about the lease');
+    expect(resolveTaskToken(task.id)?.label.title).toBe('Ask Bob about the seeds');
     expect(task.title).toBe('Ask Walnut');
   });
 

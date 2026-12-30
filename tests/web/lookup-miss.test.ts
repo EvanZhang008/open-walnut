@@ -22,8 +22,8 @@ import { LOOKUP_MISS_WARN, noteLookupMiss, resetLookupMissesForTest } from '../.
 import { CALLER_KIND_HEADER } from '../../src/lib/cli-sender.js'
 import { log } from '../../src/logging/index.js'
 
-const AGENT_A = '5f99d2dc-3ee3-41c9-902b-f8955adcb256'
-const AGENT_B = 'fe01eb83-f12f-4c4b-ad64-e58a6150fe63'
+const AGENT_A = 'ab0038cd-1111-4111-9111-000000000038'
+const AGENT_B = 'ab0087cd-1111-4111-a111-000000000087'
 const HELD = '11111111-2222-4333-8444-555555555555'
 
 function app() {

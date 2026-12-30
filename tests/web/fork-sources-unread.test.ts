@@ -8,11 +8,11 @@
  * and takes from it only the fork's rows that follow the last row both hold; when the two share no
  * row (a fork that ran no turn answers none), the answer is the fork's part below what it inherited.
  *
- * 2026-12-24: such an answer replaced the rows held, so an open fork lost what it inherited and
- * its divider while its source's host was away; a fork opened meanwhile showed its own rows with
- * nothing to say that an earlier part exists. The first rule against that kept the rows held and
- * took nothing of the answer: a fork showed no new turn until its sources could be read again.
- * The second let an answer that shared no row with the page stand: a fork that had not run yet lost
+ * Why each part of the rule is needed: if such an answer replaced the rows held, an open fork would
+ * lose what it inherited and its divider while its source's host is away, and a fork opened meanwhile
+ * would show its own rows with nothing to say that an earlier part exists. If the rows held were kept
+ * and nothing of the answer taken, a fork would show no new turn until its sources can be read again.
+ * If an answer that shares no row with the page were to stand, a fork that has not run yet would lose
  * what it inherited, on screen and in the copy kept.
  *
  * The real useSessionHistory, rendered the way tests/web/turn-end-read-hook.test.ts renders it.
@@ -95,7 +95,7 @@ const row = (id: string, minute: number): Row => ({
 })
 const inherited = [row('p1', 1), row('p2', 2)]
 const own = [row('f10', 10), row('f11', 11)]
-const AWAY = 'Reconnecting to devbox'
+const AWAY = 'Reconnecting to box-one'
 
 beforeAll(() => {
   const dom = parseHTML('<html><body></body></html>')
@@ -217,10 +217,10 @@ describe('a fork opened while its sources cannot be read', () => {
     expect(shown).toMatchObject({ ids: idsOf(own), unread: AWAY, stale: null })
 
     // Now the fork's own transcript cannot be read either: the answer is the copy the server kept.
-    fake.whole = 'Reconnecting to devbox'
+    fake.whole = 'Reconnecting to box-one'
     await pass(1_600)
     await pass(STALE_BANNER_GRACE_MS)
-    expect(shown).toMatchObject({ ids: idsOf(own), unread: AWAY, stale: 'Reconnecting to devbox' })
+    expect(shown).toMatchObject({ ids: idsOf(own), unread: AWAY, stale: 'Reconnecting to box-one' })
 
     fake.whole = null
     fake.unread = null
@@ -461,7 +461,7 @@ describe('keptOverUnreadSources', () => {
     const held = { messages: [p1, f10], forkBoundaryIndex: 1 }
     const good = { messages: [p1, f10, f11], forkBoundaryIndex: 1 }
     const delta = { messages: [f11], delta: true, cursor: 3 }
-    const stale = { messages: [], stale: true, staleReason: 'Reconnecting to devbox', earlierNotReadable: AWAY }
+    const stale = { messages: [], stale: true, staleReason: 'Reconnecting to box-one', earlierNotReadable: AWAY }
     for (const answer of [good, delta, stale]) expect(keptOverUnreadSources(answer, held)).toBe(answer)
   })
 })

@@ -13,7 +13,7 @@ type C = Pick<KanbanCardVM, 'needsYou' | 'sev' | 'laneKind' | 'foot' | 'changed'
   | 'title' | 'ticket' | 'summary' | 'waiting'>;
 const card = (p: Partial<C> = {}): C => ({
   needsYou: false, laneKind: 'active', foot: { activeText: '', activeTooltip: '', unread: false }, changed: false,
-  running: false, isComplete: false, loading: false, title: 'Checkout latency', ...p,
+  running: false, isComplete: false, loading: false, title: 'Bakery oven timer', ...p,
 });
 
 describe('chips', () => {
@@ -59,16 +59,16 @@ describe('chips', () => {
 
 describe('search', () => {
   it('matches title, ticket value, the shown summary and the shown waiting on, ignoring case', () => {
-    const c = card({ ticket: { tag: 'ticket:ISSUE-107', value: 'ISSUE-107' }, summary: { text: 'Retry storm in checkout', plain: 'Retry storm in checkout', source: 'task', textSource: { unknownSource: true }, tooltip: '' },
-      waiting: { kind: 'text', text: 'CR-48213' } });
+    const c = card({ ticket: { tag: 'ticket:ISSUE-107', value: 'ISSUE-107' }, summary: { text: 'Paper boat race in garden', plain: 'Paper boat race in garden', source: 'task', textSource: { unknownSource: true }, tooltip: '' },
+      waiting: { kind: 'text', text: 'CR-100001' } });
     expect(matchesSearch(c, 'issue-107')).toBe(true);
-    expect(matchesSearch(c, 'STORM')).toBe(true);
-    expect(matchesSearch(c, 'cr-48213')).toBe(true);
-    expect(matchesSearch(c, 'latency')).toBe(true);
+    expect(matchesSearch(c, 'BOAT')).toBe(true);
+    expect(matchesSearch(c, 'cr-100001')).toBe(true);
+    expect(matchesSearch(c, 'timer')).toBe(true);
     expect(matchesSearch(c, '  ')).toBe(true);
     expect(matchesSearch(c, 'nothing like it')).toBe(false);
     // A card moved out of a wait lane keeps the value but does not show it, so search does not find it.
-    expect(matchesSearch({ ...c, waiting: undefined }, 'CR-48213')).toBe(false);
+    expect(matchesSearch({ ...c, waiting: undefined }, 'CR-100001')).toBe(false);
   });
 });
 

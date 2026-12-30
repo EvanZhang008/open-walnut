@@ -253,22 +253,22 @@ const D = (d: string) => `2026-12-${d}:00.000Z`
 const rp = (name: string, when: string, kind: string, text: string, more: Raw = {}): Raw => ({ name, at: D(when), filedAt: D(when), kind, from: kind === 'ask' ? 'ask' : 'answer', placed: true, id: `rp-${name}`, by: BY, text, ...more })
 const ack = (when: string, how = 'ack', more: Raw = {}) => ({ acted: { at: D(when), how, ...more } })
 const opts = (...l: string[]) => ({ choices: l.map((label, i) => ({ id: `o${i + 1}`, label })), options: l })
-SHAPES[UNDER_ANSWER] = { t: () => ({ id: ID, title: 'Garden access', titled: true, by: 'agent', state: 'needs', createdAt: D('01T21:42'), updatedAt: D('28T16:33'), latest: 'Waits', ask: 'Ask D?', askId: 'ask-d', needsAt: D('28T16:33'), reply: 'Four accounts are left.', replyAt: D('28T16:33'),
+SHAPES[UNDER_ANSWER] = { t: () => ({ id: ID, title: 'Garden seeds', titled: true, by: 'agent', state: 'needs', createdAt: D('01T21:42'), updatedAt: D('28T16:33'), latest: 'Waits', ask: 'Ask D?', askId: 'ask-d', needsAt: D('28T16:33'), reply: 'Four packets are left.', replyAt: D('28T16:33'),
   options: [{ id: 'o1', label: 'Agent asks' }, { id: 'o2', label: 'Do it later' }],
   messages: [
-    { id: 'tm-1', at: D('01T21:42'), text: 'please sync the accounts', via: 'chat', req: 35, round: 'A', n: 1, asks: 'Sync the accounts', readAt: D('01T22:35'), replies: [rp('A1', '01T21:43', 'answer', 'It is planned.', ack('01T22:35', 'legacy')), rp('A2', '24T06:13', 'answer', 'This is what is left.', ack('24T17:08', 'reply'))] },
-    { id: 'tm-2', at: D('24T17:08'), text: 'and what about the access', via: 'follow-up', inBox: true, notLive: true, readsNothing: true, re: 'description', replyTo: { thread: ID, id: 'rp-A2' }, req: 692, round: 'B', n: 4, asks: 'Find the access to be cleaned', readAt: D('24T17:29'), replies: [
-      rp('B1', '24T17:09', 'update', 'I am looking.', { said: true, ...ack('28T16:32', 'done') }), rp('B2', '24T17:27', 'ask', 'Thirty six have it.', { ask: 'Ask B?', askId: 'ask-b', ...opts('Clean later', 'Clean all now'), ...ack('24T17:28', 'legacy') })] },
-    { id: 'tm-3', at: D('24T17:28'), text: 'why not do it now, tell me', via: 'follow-up', took: { ask: 'Ask B?', askId: 'ask-b', options: ['Clean later', 'Clean all now'] }, chose: true, notLive: true, readsNothing: true, req: 700, round: 'C', n: 7, asks: 'Say why', readAt: D('24T17:29'), replies: [
+    { id: 'tm-1', at: D('01T21:42'), text: 'please update the seed list', via: 'chat', req: 35, round: 'A', n: 1, asks: 'Update the seed list', readAt: D('01T22:35'), replies: [rp('A1', '01T21:43', 'answer', 'It is planned.', ack('01T22:35', 'legacy')), rp('A2', '24T06:13', 'answer', 'This is what is left.', ack('24T17:08', 'reply'))] },
+    { id: 'tm-2', at: D('24T17:08'), text: 'and what about the old seeds', via: 'follow-up', inBox: true, notLive: true, readsNothing: true, re: 'description', replyTo: { thread: ID, id: 'rp-A2' }, req: 692, round: 'B', n: 4, asks: 'Find the seeds to be sorted', readAt: D('24T17:29'), replies: [
+      rp('B1', '24T17:09', 'update', 'I am looking.', { said: true, ...ack('28T16:32', 'done') }), rp('B2', '24T17:27', 'ask', 'Some packets are old.', { ask: 'Ask B?', askId: 'ask-b', ...opts('Sort later', 'Sort all now'), ...ack('24T17:28', 'legacy') })] },
+    { id: 'tm-3', at: D('24T17:28'), text: 'please add the reason for sorting later', via: 'follow-up', took: { ask: 'Ask B?', askId: 'ask-b', options: ['Sort later', 'Sort all now'] }, chose: true, notLive: true, readsNothing: true, req: 700, round: 'C', n: 7, asks: 'Say why', readAt: D('24T17:29'), replies: [
       rp('C1', '24T17:29', 'update', 'I check each.', { told: true, said: true, ...ack('24T17:29') }), rp('C2', '24T17:35', 'ask', 'One can go.', { ask: 'Ask C?', askId: 'ask-c', ...opts('All but one', 'Only one', 'All'), ...ack('24T17:37', 'choice', { pick: { id: 'o2', label: 'Only one' } }) }),
       rp('C3', '24T17:38', 'update', 'Doing it.', { told: true, said: true, ...ack('24T18:20') }), rp('C4', '24T17:41', 'ask', 'It is frozen.', { ask: 'Ask C4?', askId: 'ask-c4', ...opts('None now', 'On the 28th'), ...ack('24T17:51', 'legacy') }), rp('C5', '24T17:44', 'answer', 'It is scheduled.', { replaces: 'C3', ...ack('24T18:20') })] },
     { id: 'tm-4', at: D('24T17:37'), text: 'Only one', via: 'follow-up', took: { ask: 'Ask C?', askId: 'ask-c', options: ['All but one', 'Only one', 'All'] }, reactsTo: { req: 700 }, picked: true, chose: true, notLive: true, readsNothing: true, n: 10, readAt: D('24T17:38'), replies: [] },
-    { id: 'tm-5', at: D('24T17:51'), text: 'ask when the freeze ends and do it then', via: 'follow-up', took: { ask: 'Ask C4?', askId: 'ask-c4', options: ['None now', 'On the 28th'] }, chose: true, notLive: true, readsNothing: true, req: 713, round: 'D', n: 14, asks: 'After the freeze', readAt: D('24T17:52'), replies: [
-      rp('D1', '24T17:52', 'update', 'I read the calendar.', { told: true, said: true, ...ack('24T19:56') }), rp('D2', '24T17:54', 'update', 'The freeze ends on the 27th.', { told: true, said: true, ...ack('24T19:56') }), rp('D3', '24T18:23', 'answer', 'It goes on the 28th.', ack('24T19:56')),
-      rp('D4', '28T16:33', 'ask', 'Four accounts are left.', { ask: 'Ask D?', askId: 'ask-d', ...opts('Agent asks', 'Do it later') })] },
+    { id: 'tm-5', at: D('24T17:51'), text: 'sow the seeds once the frost is over', via: 'follow-up', took: { ask: 'Ask C4?', askId: 'ask-c4', options: ['None now', 'On the 28th'] }, chose: true, notLive: true, readsNothing: true, req: 713, round: 'D', n: 14, asks: 'After the frost', readAt: D('24T17:52'), replies: [
+      rp('D1', '24T17:52', 'update', 'I read the almanac.', { told: true, said: true, ...ack('24T19:56') }), rp('D2', '24T17:54', 'update', 'The frost ends on the 27th.', { told: true, said: true, ...ack('24T19:56') }), rp('D3', '24T18:23', 'answer', 'It goes on the 28th.', ack('24T19:56')),
+      rp('D4', '28T16:33', 'ask', 'Four packets are left.', { ask: 'Ask D?', askId: 'ask-d', ...opts('Agent asks', 'Do it later') })] },
   ] }) } as never
 
-// 2026-12-29: all five were drawn nowhere, the one he had not read among them.
+// All five must be drawn or counted, the unread one among them.
 for (const beside of ['a Request of his', 'nothing']) SHAPES[`the agent raised with a question that is over, five more kept with it, beside ${beside}`] = { t: () => ({ id: ID, title: 'Garden bench', titled: true, by: 'agent', state: 'needs', createdAt: D('01T21:42'), updatedAt: D('28T16:33'), latest: 'Waits', ask: 'Which bench goes?', askId: 'ask-d', needsAt: D('28T16:33'), reply: 'It stands in the way.', replyAt: D('28T16:33'),
   options: [{ id: 'o1', label: 'Agent asks' }, { id: 'o2', label: 'Do it later' }],
   opener: { id: 'op-1', text: 'Paint the fence?', at: D('01T21:42'), from: 'node', by: BY, req: 1, round: 'A', replies: [
@@ -396,12 +396,12 @@ describe.each(['the List', 'By thread', 'popped out', 'By conversation'] as cons
 
 it.each(['the List', 'By conversation'] as const)('%s: a decision asked under words that answered another question is drawn in their Request, with what he handled there in one line', async (v) => {
   await show(v, UNDER_ANSWER)
-  const box = [...host.querySelectorAll('[data-testid="org-thread-entry"]')].find((x) => words(x.querySelector('[data-testid="org-request-asks"]')) === 'Find the access to be cleaned')!
+  const box = [...host.querySelectorAll('[data-testid="org-thread-entry"]')].find((x) => words(x.querySelector('[data-testid="org-request-asks"]')) === 'Find the seeds to be sorted')!
   expect(words(box), words(host)).toMatch(/12 handled.*Ask D\?.*Agent asks.*Do it later/)
   expect(says('I am looking.')).toBe(0)
-  // The twelfth is his own answer to the frozen one: a result came between the two, so his words stand at their own time, once (2026-12-29).
+  // The twelfth is his own answer to the frozen one: a result came between the two, so his words stand at their own time, once.
   await openAll()
-  const order = ['Ask C4?', 'It is scheduled.', 'ask when the freeze ends and do it then', 'It goes on the 28th.', 'Ask D?']
+  const order = ['Ask C4?', 'It is scheduled.', 'sow the seeds once the frost is over', 'It goes on the 28th.', 'Ask D?']
   expect(order.map(says), words(host)).toEqual([1, 1, 1, 1, 1])
   expect(order.map((x) => words(host).indexOf(x)), words(host)).toEqual(order.map((x) => words(host).indexOf(x)).sort((x, y) => x - y))
 })

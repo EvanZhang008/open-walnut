@@ -1,6 +1,6 @@
 /**
- * The lighter card draws a decision inside the Request it was asked in (web/src/components/org/light-request.ts;
- * 2026-12-27): under his words, by its time, in the list and By conversation. The decision's box is still the one box of it.
+ * The lighter card draws a decision inside the Request it was asked in (web/src/components/org/light-request.ts):
+ * under his words, by its time, in the list and By conversation. The decision's box is still the one box of it.
  */
 import { describe, expect, it } from 'vitest'
 import type { OrgThread } from '../../web/src/api/org-threads'
@@ -14,22 +14,22 @@ import type { CardBox } from '../../web/src/components/org/thread-card-boxes-mod
 
 type Box = CardBox<OrgThread['messages'][number]>
 const at = (min: number) => new Date(Date.UTC(2026, 0, 5, 8) + min * 60_000).toISOString()
-const ASK = 'Does the plumber come on Tuesday?'
+const ASK = 'Does the paper-boat race start on Tuesday?'
 const reply = (id: string, min: number, extra: object) => ({ id: `rp-${id}`, name: 'A1', at: at(min), filedAt: at(min), placed: true, ...extra })
 const his = (id: string, req: number, min: number, asks: string, replies: object[]) => ({ id, at: at(min), text: `words ${id}`, via: 'chat', req, round: 'A', asks, readsNothing: true, replies })
 /** Two Requests; the first asks him to decide, after an answer he has (`acted`) or has not read. */
 const thread = (o: { acted?: boolean; answered?: boolean } = {}) => ({
-  id: 'th-1', title: 'Kitchen', createdAt: at(0), updatedAt: at(40), latest: 'Pipes', state: o.answered ? 'working' : 'needs',
+  id: 'th-1', title: 'Boat race', createdAt: at(0), updatedAt: at(40), latest: 'Boats', state: o.answered ? 'working' : 'needs',
   ...(o.answered ? {} : { ask: ASK, askId: 'ak-1', needsAt: at(20), options: [{ id: 'o1', label: 'Tuesday', recommended: true }, { id: 'o2', label: 'Later' }] }),
   messages: [
-    his('m1', 1, 1, 'The pipes', [
-      reply('1', 5, { kind: 'answer', from: 'answer', text: 'The pipes are 18 years old.', ...(o.acted === false ? {} : { acted: { how: 'ack', at: at(6) } }) }),
-      reply('2', 20, { kind: 'ask', from: 'ask', text: 'All pipes cost 2600.', ask: ASK, askId: 'ak-1', options: ['Tuesday', 'Later'], ...(o.answered ? { acted: { how: 'choice', at: at(30), pick: { id: 'o1', label: 'Tuesday' } } } : {}) }),
+    his('m1', 1, 1, 'The boats', [
+      reply('1', 5, { kind: 'answer', from: 'answer', text: 'The boats are made of blue paper.', ...(o.acted === false ? {} : { acted: { how: 'ack', at: at(6) } }) }),
+      reply('2', 20, { kind: 'ask', from: 'ask', text: 'All boats are folded.', ask: ASK, askId: 'ak-1', options: ['Tuesday', 'Later'], ...(o.answered ? { acted: { how: 'choice', at: at(30), pick: { id: 'o1', label: 'Tuesday' } } } : {}) }),
     ]),
-    his('m2', 2, 10, 'The stone', [reply('3', 12, { kind: 'answer', from: 'answer', text: 'Quartz.', acted: { how: 'ack', at: at(13) } })]),
+    his('m2', 2, 10, 'The flag', [reply('3', 12, { kind: 'answer', from: 'answer', text: 'Green.', acted: { how: 'ack', at: at(13) } })]),
   ],
 }) as unknown as OrgThread
-const decision = (more: Partial<Box> = {}): Box => ({ key: 'decision', ackId: 'description', kind: 'decision', messages: [], text: 'All pipes cost 2600.', at: at(20), ack: null, ...more }) as Box
+const decision = (more: Partial<Box> = {}): Box => ({ key: 'decision', ackId: 'description', kind: 'decision', messages: [], text: 'All boats are folded.', at: at(20), ack: null, ...more }) as Box
 
 describe('the Request a decision stands in', () => {
   const t = thread(), heads = requestHeads(t)
@@ -64,7 +64,7 @@ describe('the Request a decision stands in', () => {
   it('what he was answered before it goes with his words, with its own key; the question goes with the decision', () => {
     const b = decision({ messages: [t.messages[0]!], more: [{ kind: 'answer', text: 'one', at: at(5) }, { kind: 'answer', text: 'two', at: at(6) }] as Box['more'] })
     expect(saidBefore(b)).toMatchObject({ key: 'm1', kind: 'answer', text: 'two', at: at(6), more: [{ text: 'one' }] })
-    expect(asksAlone(b)).toMatchObject({ kind: 'decision', text: 'All pipes cost 2600.', messages: [] })
+    expect(asksAlone(b)).toMatchObject({ kind: 'decision', text: 'All boats are folded.', messages: [] })
     expect(asksAlone(b).more).toBeUndefined()
   })
 })
@@ -86,27 +86,27 @@ describe('By conversation', () => {
   const items = (t: OrgThread, aside: boolean) => itemsOfThread({ ...t, status5: status5Of(t as never, NOW) } as never, NONE, NOW, { decision: (x) => ({ stored: x, decides: x.state === 'needs' }), everyAck: true, once: true, status: true, aside })
   const of = (list: ReturnType<typeof items>, title: string) => list.filter((c) => c.title === title || c.b?.kind === 'decision')
   it('the decision is what the item of its Request asks, in either look', () => {
-    const [on, ...rest] = of(items(thread(), true), 'The pipes')
+    const [on, ...rest] = of(items(thread(), true), 'The boats')
     expect(rest).toEqual([])
-    expect(on).toMatchObject({ title: 'The pipes', read: false, b: { kind: 'decision' } })
+    expect(on).toMatchObject({ title: 'The boats', read: false, b: { kind: 'decision' } })
     expect(boxesIn(on!).filter((b) => b.kind !== 'decision').flatMap((b) => b.messages.map((m) => m.id))).toEqual(['m1'])
-    expect(of(items(thread(), false), 'The pipes')).toHaveLength(1)
+    expect(of(items(thread(), false), 'The boats')).toHaveLength(1)
   })
   it('answered, it stays in that item, by the same name, while the list holds his press', () => {
     const before = items(thread(), true), was = new Map(), t = thread({ answered: true })
     withAnswered(before, was, [thread()], () => true, () => true)
     const after = withAnswered(items(t, true), was, [t], () => false, () => true)
-    expect(of(after, 'The pipes').map((c) => c.id)).toEqual(of(before, 'The pipes').map((c) => c.id))
-    expect(of(after, 'The pipes')[0]).toMatchObject({ past: true, b: { kind: 'decision' } })
+    expect(of(after, 'The boats').map((c) => c.id)).toEqual(of(before, 'The boats').map((c) => c.id))
+    expect(of(after, 'The boats')[0]).toMatchObject({ past: true, b: { kind: 'decision' } })
   })
   it('his answer greys the item only once nothing else in it is his to read', () => {
     const press = { stays: new Map([['th-1', { boxes: new Set([DECISION_BOX]), row: thread() }]]) } as unknown as AckStays
-    const grey = (acted: boolean) => greyedIn(press, of(items(thread({ acted }), true), 'The pipes')[0]!)
+    const grey = (acted: boolean) => greyedIn(press, of(items(thread({ acted }), true), 'The boats')[0]!)
     expect([grey(true), grey(false)]).toEqual([true, false])
   })
 })
 
-// A decision an agent raises on a card of its own must have a request (2026-12-28).
+// A decision an agent raises on a card of its own must have a request.
 describe('a decision no message of his holds', () => {
   const post = (o: { his?: boolean } = {}) => ({
     id: 'th-2', title: 'Rose bed', createdAt: at(0), updatedAt: at(40), state: 'needs', ask: ASK, askId: 'ak-9', needsAt: at(20), options: [{ id: 'o1', label: 'Tuesday', recommended: true }, { id: 'o2', label: 'Later' }],

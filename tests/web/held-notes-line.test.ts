@@ -17,11 +17,11 @@ import { HeldNotesView, heldNotesGoesWords, heldNotesWords } from '../../web/src
 import { pointInTime } from '../../src/core/time-words'
 import type { HeldNote } from '../../web/src/api/held-notes'
 
-const LONG = 'Alex: tomorrow 9am Efficiency Offsite, first session on capacity, then the review of the fleet plan for the 12/15 cut, all in the big room'
+const LONG = 'Alice: tomorrow 9am paper-boat race, first round on the pond, then the drying of the boats on the long rack for the 12/15 final, all by the old shed'
 const notes: HeldNote[] = [
-  { key: 'quiet-note:a', mid: 'm1', title: LONG, from: 'CRON - Monitor Slack', by: 'script', at: '2026-12-10T04:22:00.000Z' },
-  { key: 'quiet-note:a', mid: 'm2', title: 'Sam: the old alert topic is being turned off, the batch cluster next Mon-Tue', from: 'CRON - Monitor Slack', by: 'script', at: '2026-12-10T05:10:00.000Z' },
-  { key: 'quiet-note:a', mid: 'm3', title: 'Sam wrote the handover note in DOC-1234', from: 'CRON - Monitor Slack', by: 'script', at: '2026-12-10T06:01:00.000Z' },
+  { key: 'quiet-note:a', mid: 'm1', title: LONG, from: 'CRON - Water the beds', by: 'script', at: '2026-12-10T04:22:00.000Z' },
+  { key: 'quiet-note:a', mid: 'm2', title: 'Bob: the old oven timer is being swapped out, the rye order next Mon-Tue', from: 'CRON - Water the beds', by: 'script', at: '2026-12-10T05:10:00.000Z' },
+  { key: 'quiet-note:a', mid: 'm3', title: 'Bob wrote the seed list in T-100001', from: 'CRON - Water the beds', by: 'script', at: '2026-12-10T06:01:00.000Z' },
 ]
 
 let win: Window & typeof globalThis
@@ -82,7 +82,7 @@ describe('HeldNotesView', () => {
     const items = [...host.querySelectorAll('.held-notes-item')]
     expect(items).toHaveLength(3)
     expect(items[0].querySelector('.held-notes-title')?.textContent).toBe(LONG)
-    expect(items[0].querySelector('.held-notes-meta')?.textContent).toContain('CRON - Monitor Slack')
+    expect(items[0].querySelector('.held-notes-meta')?.textContent).toContain('CRON - Water the beds')
     expect(items[0].querySelector('time')?.getAttribute('dateTime') ?? items[0].querySelector('time')?.getAttribute('datetime')).toBe('2026-12-10T04:22:00.000Z')
     expect(host.querySelector('[data-testid="held-notes-toggle"]')?.getAttribute('aria-expanded')).toBe('true')
 
@@ -163,7 +163,7 @@ describe('HeldNotesView', () => {
     await click(host.querySelector('[data-testid="held-notes-toggle"]'))
     const item = host.querySelector('.held-notes-item')!
     expect(item.querySelector('.held-notes-title')?.classList.contains('wn-title')).toBe(true)
-    expect(item.querySelector('.held-notes-meta .wn-meta')?.textContent).toBe('CRON - Monitor Slack')
+    expect(item.querySelector('.held-notes-meta .wn-meta')?.textContent).toBe('CRON - Water the beds')
     expect(item.querySelector('.held-notes-meta time')?.classList.contains('wn-fixed')).toBe(true)
     // The shared disclosure, not the 16 px inline one: a phone gives it its 44 px.
     expect(host.querySelector('[data-testid="held-notes-toggle"]')?.classList.contains('wn-disclosure-inline')).toBe(false)

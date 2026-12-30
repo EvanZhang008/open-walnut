@@ -35,7 +35,7 @@ function board(cards: KanbanCardVM[], stillOpen = 0): Pick<KanbanBoardVM, 'cards
   return { cards: byId, chips: chipCounts(cards), rollup: { stillOpen } as KanbanBoardVM['rollup'] };
 }
 
-const T = (n: number) => `V${1000000100 + n}`;
+const T = (n: number) => `T-${100000 + n}`;
 
 describe('kanban filter: frozen membership (G13)', () => {
   it('a handled card stays visible and is marked handled until the chip changes', () => {
@@ -98,18 +98,18 @@ describe('kanban filter: frozen membership (G13)', () => {
 
 describe('kanban filter: search and the other chips', () => {
   const cards = [
-    card('a', `${T(7)} payout mismatch`, { ticket: { tag: `ticket:${T(7)}`, value: T(7) }, needsYou: true }),
-    card('b', `${T(8)} ledger export lag`, { summary: { text: 'Rolled the retry budget back', plain: 'Rolled the retry budget back', source: 'task', textSource: { unknownSource: true }, tooltip: '' } }),
-    card('w', `${T(9)} card auth declines`, { laneKind: 'wait', waiting: { kind: 'text', text: 'CR-48213' }, stale: true }),
-    card('d', `${T(10)} settled`, { laneKind: 'done', isComplete: false }),
+    card('a', `${T(7)} seed list`, { ticket: { tag: `ticket:${T(7)}`, value: T(7) }, needsYou: true }),
+    card('b', `${T(8)} shelf labels`, { summary: { text: 'Moved the returns box back', plain: 'Moved the returns box back', source: 'task', textSource: { unknownSource: true }, tooltip: '' } }),
+    card('w', `${T(9)} oven timer`, { laneKind: 'wait', waiting: { kind: 'text', text: 'CR-100001' }, stale: true }),
+    card('d', `${T(10)} painted`, { laneKind: 'done', isComplete: false }),
   ];
   const b = board(cards, 1);
 
   it('matches the title, the ticket, the summary shown and the waiting on shown, case blind', () => {
     const none = filterMembers(null, null, new Set());
     expect([...filterView(b, none, new Set(), T(7).toLowerCase()).visible]).toEqual(['a']);
-    expect([...filterView(b, none, new Set(), 'RETRY budget').visible]).toEqual(['b']);
-    expect([...filterView(b, none, new Set(), 'cr-48213').visible]).toEqual(['w']);
+    expect([...filterView(b, none, new Set(), 'RETURNS box').visible]).toEqual(['b']);
+    expect([...filterView(b, none, new Set(), 'cr-100001').visible]).toEqual(['w']);
     expect(filterView(b, none, new Set(), '   ').visible.size).toBe(4);
   });
 
@@ -135,23 +135,23 @@ describe('kanban filter: search and the other chips', () => {
 });
 
 describe('kanban filter: one board project', () => {
-  const dns = { id: 'dns', title: 'DNS timeouts', status: null };
-  const quota = { id: 'quota', title: 'Quota alarms', status: null };
-  const projectOf = new Map([['a', dns], ['b', dns], ['c', quota]]);
+  const garden = { id: 'garden', title: 'Garden beds', status: null };
+  const bakery = { id: 'bakery', title: 'Bakery orders', status: null };
+  const projectOf = new Map([['a', garden], ['b', garden], ['c', bakery]]);
   const b = board([card('a', T(1), { needsYou: true }), card('b', T(2)), card('c', T(3), { needsYou: true }), card('d', T(4))]);
 
   it('shows only the cards the board places in that project', () => {
     const none = filterMembers(null, null, new Set());
-    expect([...filterView(b, none, new Set(), '', 'dns', projectOf).visible].sort()).toEqual(['a', 'b']);
-    expect([...filterView(b, none, new Set(), '', 'quota', projectOf).visible]).toEqual(['c']);
+    expect([...filterView(b, none, new Set(), '', 'garden', projectOf).visible].sort()).toEqual(['a', 'b']);
+    expect([...filterView(b, none, new Set(), '', 'bakery', projectOf).visible]).toEqual(['c']);
     expect([...filterView(b, none, new Set(), '', null, projectOf).visible].sort()).toEqual(['a', 'b', 'c', 'd']);
   });
 
   it('intersects with a chip and the search', () => {
     const matching = matchingIds(b, 'needs');
     const state = filterMembers(null, 'needs', matching);
-    expect([...filterView(b, state, matching, '', 'dns', projectOf).visible]).toEqual(['a']);
-    expect([...filterView(b, filterMembers(null, null, new Set()), new Set(), T(2), 'dns', projectOf).visible]).toEqual(['b']);
+    expect([...filterView(b, state, matching, '', 'garden', projectOf).visible]).toEqual(['a']);
+    expect([...filterView(b, filterMembers(null, null, new Set()), new Set(), T(2), 'garden', projectOf).visible]).toEqual(['b']);
   });
 
   it('a project with no cards on this board shows none', () => {
@@ -166,7 +166,7 @@ describe('kanban seen: what the browser writes as shown (8.4)', () => {
 
   it('a card shown without a summary is left to the server, the others are taken as shown', () => {
     const shown = {
-      a: { lane: 'investigating', summaryHash: summaryHash('Queue drained') },
+      a: { lane: 'investigating', summaryHash: summaryHash('Beds watered') },
       b: { lane: 'mitigating', summaryHash: summaryHash(''), unread: true },
     };
     expect(splitSnapshot(shown)).toEqual({ snapshot: { a: shown.a }, unsure: ['b'] });

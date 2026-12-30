@@ -72,14 +72,14 @@ describe('once per host until it heals', () => {
     let toasts = 0;
     const kinds = ['daemon', 'timeout', 'unknown', 'daemon', 'unreachable', 'timeout', 'daemon', 'unknown', 'daemon', 'timeout'];
     for (const kind of kinds) {
-      const d = decideHostToasts([row('chrismac', { kind })], memory, all, none);
+      const d = decideHostToasts([row('box-one', { kind })], memory, all, none);
       toasts += d.toast.length;
       memory = new Map(d.known);
     }
     expect(toasts).toBe(1);
     // It heals (no problem row, the host healthy), then breaks again: a new time.
     memory = new Map(decideHostToasts([], memory, all, all).known);
-    expect(decideHostToasts([row('chrismac', { kind: 'daemon' })], memory, all, none).toast).toHaveLength(1);
+    expect(decideHostToasts([row('box-one', { kind: 'daemon' })], memory, all, none).toast).toHaveLength(1);
   });
 
   it('sameToasted compares entries and hosts', () => {
@@ -127,7 +127,7 @@ describe('hostToastText', () => {
 
 describe("the 'host' toast kind", () => {
   it('toasts only a problem the person must clear, stays out of the feed (the panel lists the live problem), and quiet mode holds it', () => {
-    // audience.ts: a host Walnut reconnects by itself is Walnut Health's (2026-11-17).
+    // audience.ts: a host Walnut reconnects by itself is Walnut Health's.
     expect(SHOULD_TOAST({ kind: 'host', severity: 'error' })).toBe(false);
     expect(SHOULD_TOAST({ kind: 'host', severity: 'error', needsYou: 'sign-in' })).toBe(true);
     expect(IS_PERSISTENT.host).toBe(false);

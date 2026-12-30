@@ -1,11 +1,10 @@
 /**
  * Rich paste → markdown for the plain-textarea composers.
  *
- * A wiki page copied into the session composer arrived as a flat run of lines
- * with every list marker and every level of nesting gone (2026-09-03). The
- * converter walks the clipboard's text/html instead; these pin the shapes real
- * editors put on the clipboard, and the gate that leaves prose-only HTML to the
- * browser's native paste.
+ * The plain-text flavour of a copied wiki page is a flat run of lines with no
+ * list markers and no nesting, so the converter walks the clipboard's text/html
+ * instead. These pin the shapes rich editors put on the clipboard, and the gate
+ * that leaves prose-only HTML to the browser's native paste.
  */
 import { describe, it, expect } from 'vitest';
 import { parseHTML } from 'linkedom';
@@ -42,54 +41,54 @@ describe('lists: the shape a ProseMirror-style wiki editor copies', () => {
   // empty paragraphs and an empty trailing item pad the selection.
   const wiki = `<meta charset='utf-8'>
 <p></p><p></p>
-<p>AI</p>
+<p>Garden</p>
 <ol>
-  <li><p>CFS - can we use CFS, the proxy routes each namespace to a different one.</p></li>
-  <li><p>Why EKS over SFN</p>
+  <li><p>Seeds - sort the seed list, each packet goes to a different bed.</p></li>
+  <li><p>Why raised beds over pots</p>
     <ol>
-      <li><p>My thinking is</p>
+      <li><p>Good points</p>
         <ol>
-          <li><p>SFN is hard to test; the whole workflow runs locally as a component test.</p></li>
-          <li><p>More flexible: the plugin can be an API or read from a queue.</p></li>
+          <li><p>Pots dry out quickly; a raised bed stays damp after one watering.</p></li>
+          <li><p>More flexible: a bed can hold herbs or a row of beans.</p></li>
         </ol>
       </li>
-      <li><p>The downside is EKS maintenance: OOM, observability.</p>
+      <li><p>The downside is bed upkeep: weeds, slugs.</p>
         <ol>
-          <li><p>Mitigated: we already run on EKS, so we have the confidence.</p></li>
-          <li><p>I haven't had time to</p></li>
+          <li><p>Easier: a layer of straw covers the soil, so fewer weeds grow.</p></li>
+          <li><p>The shed's rake is enough</p></li>
         </ol>
       </li>
     </ol>
   </li>
-  <li><p>Permission</p></li>
-  <li><p>Migration and find the correct owner</p></li>
-  <li><p>Estimation, and head count</p></li>
+  <li><p>Watering</p></li>
+  <li><p>Repaint the shed and label the shelves</p></li>
+  <li><p>Compost, and plant markers</p></li>
   <li><p></p></li>
 </ol>
 <p></p>
-<p>Non goal :</p>
-<ol><li><p>20h</p></li><li><p>Deprecate api is solved in separate design</p></li></ol>`;
+<p>Not included :</p>
+<ol><li><p>Pond</p></li><li><p>The lighthouse model is covered on a separate page</p></li></ol>`;
 
   it('keeps numbering, nesting and drops the empty padding blocks', () => {
     expect(md(wiki)).toBe([
-      'AI',
+      'Garden',
       '',
-      '1. CFS - can we use CFS, the proxy routes each namespace to a different one.',
-      '2. Why EKS over SFN',
-      '   1. My thinking is',
-      '      1. SFN is hard to test; the whole workflow runs locally as a component test.',
-      '      2. More flexible: the plugin can be an API or read from a queue.',
-      '   2. The downside is EKS maintenance: OOM, observability.',
-      '      1. Mitigated: we already run on EKS, so we have the confidence.',
-      "      2. I haven't had time to",
-      '3. Permission',
-      '4. Migration and find the correct owner',
-      '5. Estimation, and head count',
+      '1. Seeds - sort the seed list, each packet goes to a different bed.',
+      '2. Why raised beds over pots',
+      '   1. Good points',
+      '      1. Pots dry out quickly; a raised bed stays damp after one watering.',
+      '      2. More flexible: a bed can hold herbs or a row of beans.',
+      '   2. The downside is bed upkeep: weeds, slugs.',
+      '      1. Easier: a layer of straw covers the soil, so fewer weeds grow.',
+      "      2. The shed's rake is enough",
+      '3. Watering',
+      '4. Repaint the shed and label the shelves',
+      '5. Compost, and plant markers',
       '',
-      'Non goal :',
+      'Not included :',
       '',
-      '1. 20h',
-      '2. Deprecate api is solved in separate design',
+      '1. Pond',
+      '2. The lighthouse model is covered on a separate page',
     ].join('\n'));
   });
 
@@ -168,15 +167,15 @@ describe('blocks', () => {
 
 /**
  * Excel/Word/PowerPoint put a PICTURE of the selection on the clipboard next to
- * the real HTML, and the composer's image branch ran first, so copying cells
- * pasted a screenshot instead of the cells (2026-09-04). These pin the sniff
- * that makes the text win, and the cases that must still paste as an image.
+ * the real HTML. Copied cells must paste as cells, not as a screenshot, so the
+ * text has to win over the composer's image branch. These pin the sniff that
+ * makes it win, and the cases that must still paste as an image.
  */
 describe('isOfficeClipboardHtml', () => {
   // The shape Excel for Mac actually puts on the clipboard, trimmed.
   const excel = `<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel">
 <head><meta name=Generator content="Microsoft Excel 15"><style>.xl65 { mso-number-format:General; }</style></head>
-<body><table><tr><td class=xl65>Region</td><td class=xl65>Cost</td></tr><tr><td>us-west-2</td><td>412</td></tr></table></body></html>`;
+<body><table><tr><td class=xl65>Bed</td><td class=xl65>Seeds</td></tr><tr><td>herb-bed-2</td><td>120</td></tr></table></body></html>`;
 
   const word = `<html xmlns:w="urn:schemas-microsoft-com:office:word"><head><meta name=ProgId content=Word.Document>
 <meta name=Generator content="Microsoft Word 15"></head><body><p class=MsoNormal>A sentence from Word.</p></body></html>`;
@@ -201,6 +200,6 @@ describe('isOfficeClipboardHtml', () => {
   });
 
   it('an Excel range becomes a markdown table, not a screenshot', () => {
-    expect(md(excel)).toBe('| Region | Cost |\n| --- | --- |\n| us-west-2 | 412 |');
+    expect(md(excel)).toBe('| Bed | Seeds |\n| --- | --- |\n| herb-bed-2 | 120 |');
   });
 });

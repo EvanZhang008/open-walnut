@@ -80,7 +80,7 @@ describe('one fetch, many surfaces', () => {
     expect(listLetters).toHaveBeenCalledTimes(1);
   });
 
-  // 2026-11-25 (task 9bceb9f2): every focus and show re-reads the list, and each answer equal to
+  // 2026-11-25: every focus and show re-reads the list, and each answer equal to
   // the last handed every open session panel a new snapshot to draw its whole body again for.
   it('a re-read that answers the same list wakes nobody and keeps the snapshot', async () => {
     listLetters.mockImplementation(async () => structuredClone(LIVE));

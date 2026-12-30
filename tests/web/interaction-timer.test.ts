@@ -129,7 +129,7 @@ describe('traceInteraction', () => {
     expect(h.reports[0].payload.stalledMs as number).toBeLessThan(2000);
   });
 
-  // 2026-11-16 (task 9bceb9f2): a file opened from a clicked path is timed from the click, and
+  // 2026-11-16: a file opened from a clicked path is timed from the click, and
   // the path's lookup on the server comes first. That wait is the network, not a stuck thread.
   it('an earlier start counts in the time but not as a silence', () => {
     const h = harness(5000);

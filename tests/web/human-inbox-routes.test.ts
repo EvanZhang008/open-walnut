@@ -1002,8 +1002,8 @@ describe('a letter is never judged for the reply language (the reminder was remo
 
   it('an English letter and reply under a Chinese rule get no note', async () => {
     const english = await executeOp('human_inbox_send', {
-      subject: 'Recruiter replied about interview timing', type: 'review',
-      markdown: "The recruiter replied to your own question about interview timing; only you can reply or pick the times. The reschedule request is still waiting on you.",
+      subject: 'Librarian replied about shelf label timing', type: 'review',
+      markdown: "The librarian replied to your own question about shelf label timing; only you can reply or pick the colors. The returns box request is still waiting on you.",
     }, { apiBase: apiBase(), callerSid: SENDER_SID })
     expect(english.ok).toBe(true)
     const instruction = (english as { result: { instruction: string; letterId: string } }).result.instruction
@@ -1011,7 +1011,7 @@ describe('a letter is never judged for the reply language (the reminder was remo
     expect(instruction).not.toContain(RULE)
 
     const reply = await post(`/api/v1/human-inbox/${(english as { result: { letterId: string } }).result.letterId}/reply`,
-      { text: 'One more thing: the second interview slot on Thursday afternoon was taken by someone else.' }, SENDER_SID)
+      { text: 'One more thing: the second paper boat on the lower shelf was painted green by someone else.' }, SENDER_SID)
     expect(reply.status).toBe(200)
     expect(await reply.json()).not.toHaveProperty('replyLanguage')
   })

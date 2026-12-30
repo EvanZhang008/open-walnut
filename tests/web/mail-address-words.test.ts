@@ -1,9 +1,9 @@
 /**
  * An address in a mail row or the reader breaks as a unit: after its "@" and nowhere else unless
- * one half is longer than the line (2026-11-22 review: "noreply@longmeadowgardensupply.org" in a
- * list row wrapped a lone ".org" under the subject). Every place that prints a sender or recipient
- * as a row's or the reader's name goes through AddressWords; a new one that prints the bare label
- * fails here.
+ * one half is longer than the line. Otherwise a long address such as "notices@bakery.example.org"
+ * in a list row can wrap a lone ".org" under the subject. Every place that prints a sender or
+ * recipient as a row's or the reader's name goes through AddressWords; a new one that prints the
+ * bare label fails here.
  */
 import { describe, expect, it } from 'vitest';
 import fs from 'node:fs';

@@ -167,7 +167,7 @@ describe('useExperimental: the newest read wins', () => {
     expect(shown()).toBe(true);
   });
 
-  // 2026-11-25 (task 9bceb9f2): every config change and reconnect handed each reader a new flags
+  // 2026-11-25: every config change and reconnect handed each reader a new flags
   // object, and every open session panel (six readers) drew its whole body again for it.
   it('an answer equal to the shown one, or a change to another experiment, draws no view', async () => {
     await mount(2);

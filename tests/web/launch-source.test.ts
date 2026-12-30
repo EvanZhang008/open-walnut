@@ -64,7 +64,7 @@ describe('defaultEngineRuns', () => {
     expect(defaultEngineRuns('codex', '', catalog)).toBe(true);
     expect(defaultEngineRuns('codex', '__local__', catalog)).toBe(true);
     // On another host an ACP engine runs only when that host said it has it, whatever the connection.
-    for (const host of ['clouddev', 'net-mac', '__cloudbox__']) {
+    for (const host of ['clouddev', 'box-two', '__cloudbox__']) {
       expect(defaultEngineRuns('codex', host, catalog, has('codex')), host).toBe(true);
       expect(defaultEngineRuns('codex', host, catalog), `${host}: no answer yet`).toBe(false);
     }

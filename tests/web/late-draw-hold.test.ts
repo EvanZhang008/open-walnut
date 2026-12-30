@@ -213,7 +213,7 @@ describe('useLateDrawHold', () => {
     expect(c.state.scrolls).toBe(1);
   });
 
-  // Review of 9bceb9f2 round 2 (F1): the line anchor was told the shift asked for, not the one the
+  // Review of ab0143cd round 2 (F1): the line anchor was told the shift asked for, not the one the
   // box made, so a clamped write moved its books past the box.
   it('says what the box really moved when the write is clamped at its top', async () => {
     const c = chat([0, 1, 2, 3, 4, 5].map(six), 10, 100, true);

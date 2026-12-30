@@ -21,8 +21,8 @@ import { readAboutTag, stripAboutTag } from '../../src/core/org/message-about'
 
 const CARD = '<walnut-card thread="th-00000000be01" state="done" summary="x"/>'
 const FINDING_1 = `Working.\n${CARD}\nThe beds are dug.`
-const FINDING_2 = 'Here is the tag:\n```\n<walnut-about\ntasks="mvm0n3bu-6910"\nmore code\n```\nThe beds are dug.'
-const FINDING_3 = 'Done.\n<walnut-about\ntasks="mvm0n3bu-6910"\n/>'
+const FINDING_2 = 'Here is the tag:\n```\n<walnut-about\ntasks="mab116cd-a116"\nmore code\n```\nThe beds are dug.'
+const FINDING_3 = 'Done.\n<walnut-about\ntasks="mab116cd-a116"\n/>'
 
 /** A live row as the chat reads it: the stream's strip (StreamingBlockView streamReplyText), then the row's own. */
 const liveShown = (soFar: string) => stripTurnMarker(stripTurnMarker(soFar, true), false)
@@ -85,7 +85,7 @@ describe('finding 2: a tasks line inside a code block is code, never held', () =
     expect(stripAboutTag('Code:\n```\n<walnut-about\nline a\nline b', true)).toBe('Code:\n```\n<walnut-about\nline a\nline b')
     // Outside a fence it is held as before, and after a fence that closed.
     expect(stripAboutTag('Code:\n<walnut-ab', true)).toBe('Code:')
-    expect(stripAboutTag('```\nx\n```\n<walnut-about\ntasks="mvm0n3bu-69', true)).toBe('```\nx\n```')
+    expect(stripAboutTag('```\nx\n```\n<walnut-about\ntasks="mab116cd-69', true)).toBe('```\nx\n```')
   })
 
   it('character by character, every code line stays once drawn', () => {
@@ -99,25 +99,25 @@ describe('finding 2: a tasks line inside a code block is code, never held', () =
 
 describe('finding 3: a tasks line written over several lines never reaches the fold', () => {
   it('held while it is written, and left out once closed, as the saved row leaves it out', () => {
-    expect(liveFold('Done.\n<walnut-about\ntasks="mvm0n3bu-69')).toBe('')
+    expect(liveFold('Done.\n<walnut-about\ntasks="mab116cd-69')).toBe('')
     expect(liveFold(FINDING_3)).toBe('')
     expect(savedFold(FINDING_3)).toBe('')
   })
 
   it('a tasks line above the report is never in the fold, while written or once saved (review round 2)', () => {
-    const above = 'The beds are dug.\n<walnut-about tasks="mvm0n3bu-6910"/>\nFOR_USER_STATE: done\nFOR_USER_NOW: nothing\nFOR_USER_BRIEF: the beds'
-    expect(linesOf(liveFold(above))).not.toContain('<walnut-about tasks="mvm0n3bu-6910"/>')
+    const above = 'The beds are dug.\n<walnut-about tasks="mab116cd-a116"/>\nFOR_USER_STATE: done\nFOR_USER_NOW: nothing\nFOR_USER_BRIEF: the beds'
+    expect(linesOf(liveFold(above))).not.toContain('<walnut-about tasks="mab116cd-a116"/>')
     walk(above)
-    walk('The beds are dug.\n<walnut-about tasks="mvm0n3bu-6910"/>\n\nth-1b2c3d4e5f60: done | the beds\nFOR_USER_STATE: done')
+    walk('The beds are dug.\n<walnut-about tasks="mab116cd-a116"/>\n\nth-1b2c3d4e5f60: done | the beds\nFOR_USER_STATE: done')
   })
 
   it('character by character, alone and after a report', () => {
     walk(FINDING_3)
-    walk('The beds are dug.\nFOR_USER_STATE: working\n<walnut-about\ntasks="mvm0n3bu-6910"\n/>')
+    walk('The beds are dug.\nFOR_USER_STATE: working\n<walnut-about\ntasks="mab116cd-a116"\n/>')
   })
 
   it('the held end of a reply takes a tasks line over several lines whole off a hidden text that has it', () => {
-    expect(withoutHeldLines('FOR_USER_STATE: working\n<walnut-about\ntasks="mvm0n3bu-69', 'Done.\nFOR_USER_STATE: working\n<walnut-about\ntasks="mvm0n3bu-69')).toBe('FOR_USER_STATE: working')
+    expect(withoutHeldLines('FOR_USER_STATE: working\n<walnut-about\ntasks="mab116cd-69', 'Done.\nFOR_USER_STATE: working\n<walnut-about\ntasks="mab116cd-69')).toBe('FOR_USER_STATE: working')
   })
 })
 

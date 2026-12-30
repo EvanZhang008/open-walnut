@@ -1,6 +1,5 @@
 /**
- * Settings > Hosts gives every kind of host the same features, whatever the connection
- * (required since 2026-11-18):
+ * Settings > Hosts gives every kind of host the same features, whatever the connection:
  *
  *   profile   "What Walnut knows" (GET/PATCH /api/v1/hosts/:host/profile takes any host) is
  *             in the Details of an SSH host, a host-network machine, This Mac and the cloud box
@@ -54,7 +53,7 @@ afterEach(async () => {
 describe('"What Walnut knows" on every kind of host row', () => {
   it.each([
     ['ssh', 'devbox', 'devbox'],
-    ['net', 'studio', 'studio'],
+    ['net', 'box-two', 'box-two'],
     ['fleet', '__cloudbox__', '__cloudbox__'],
     ['local', '__local__', '__local__'],
   ])('%s: its Details read the host\'s profile and show the part', async (kind, alias, profileOf) => {

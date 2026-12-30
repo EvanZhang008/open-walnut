@@ -1,5 +1,5 @@
 /**
- * The extension's first page (design option A, 2026-11-07; web/src/popout/ext-home-model.ts,
+ * The extension's first page (web/src/popout/ext-home-model.ts,
  * ext-relay-model.ts, and the words ext-panel-model.ts reads for it):
  *   . Send is Home's New task draft (never Ask Walnut), with the page as a hint beside the words and
  *     the task's own directory when no folder is picked (the extension has no folder picker);
@@ -25,13 +25,13 @@ import { HOME_PLACE_KEY, homePlaceOf, launchPlaceOf, parseHomePlace, readHomePla
 
 const TIERS = makeTierKnown([], true);
 const draft = () => leaveWalnutDraft(initialAskDraft('ext-home'));
-const PAGE = { url: 'https://accounts.example.test/orders', title: 'Lab Accounts' };
+const PAGE = { url: 'https://garden.example.test/orders', title: 'Seed Orders' };
 
 describe('Send on the first page', () => {
   it('starts a task (not an ask), in its own directory, with the page as a hint', () => {
-    const body = homeLaunchBody({ draft: draft(), message: 'Find the receipt', tierKnown: TIERS, catalog: DEFAULT_ENGINE_CATALOG, hints: { 'object-context': { arg: 'ctx-1' } } });
+    const body = homeLaunchBody({ draft: draft(), message: 'Find the seed list', tierKnown: TIERS, catalog: DEFAULT_ENGINE_CATALOG, hints: { 'object-context': { arg: 'ctx-1' } } });
     expect(body.walnut).not.toBe(true);
-    expect(body.message).toBe('Find the receipt');
+    expect(body.message).toBe('Find the seed list');
     expect(body.ownTaskDir).toBe(true);
     expect(body.cwd ?? '').toBe('');
     expect(body.hints).toEqual({ 'object-context': { arg: 'ctx-1' } });
@@ -130,21 +130,21 @@ describe('Where the first page starts its next task: the folder can be chosen (2
 
 describe('Save as task on the first page', () => {
   it('names the page in the description while the chip is on', () => {
-    const input = homeTodoInput({ draft: draft(), text: 'Renew the parking permit\nbefore Friday', page: PAGE, withPage: true, tierKnown: TIERS });
-    expect(input?.title).toBe('Renew the parking permit');
-    expect(input?.description).toContain('From the browser: Lab Accounts (https://accounts.example.test/orders)');
+    const input = homeTodoInput({ draft: draft(), text: 'Repaint the garden shed\nbefore Friday', page: PAGE, withPage: true, tierKnown: TIERS });
+    expect(input?.title).toBe('Repaint the garden shed');
+    expect(input?.description).toContain('From the browser: Seed Orders (https://garden.example.test/orders)');
   });
   it('leaves the page out with the chip off, and files nothing for empty words', () => {
-    const input = homeTodoInput({ draft: draft(), text: 'Renew the parking permit', page: PAGE, withPage: false, tierKnown: TIERS });
-    expect(input?.description ?? '').not.toContain('accounts.example.test');
+    const input = homeTodoInput({ draft: draft(), text: 'Repaint the garden shed', page: PAGE, withPage: false, tierKnown: TIERS });
+    expect(input?.description ?? '').not.toContain('garden.example.test');
     expect(homeTodoInput({ draft: draft(), text: '   ', page: PAGE, withPage: true, tierKnown: TIERS })).toBeNull();
   });
 });
 
 describe('a task\'s name on its page', () => {
   it('is its title, or its first question while it wears the placeholder', () => {
-    expect(taskPageTitle('Rotate the expired API key', 'Find the receipt')).toBe('Rotate the expired API key');
-    expect(taskPageTitle('Session: mw5tno2s-9b3f', 'Find the receipt')).toBe('Find the receipt');
+    expect(taskPageTitle('Rotate the expired API key', 'Find the seed list')).toBe('Rotate the expired API key');
+    expect(taskPageTitle('Session: mw5tno2s-9b3f', 'Find the seed list')).toBe('Find the seed list');
     expect(taskPageTitle('Session: mw5tno2s-9b3f', '')).toBe('Session: mw5tno2s-9b3f');
     expect(taskPageTitle(undefined, 'Find it')).toBe('Find it');
     expect(taskPageTitle(undefined, '')).toBe('Task');
@@ -192,8 +192,8 @@ describe('the browser relay word', () => {
   const word = {
     on: true,
     tabs: [
-      { tab: 4, owner: 'task:t-refund', who: 'Walnut task', title: 'Lab Accounts', url: 'https://accounts.example.test/orders', handed: true },
-      { tab: 9, owner: 'task:t-hotel', title: 'Denver hotels', url: 'https://hotels.example.test/' },
+      { tab: 4, owner: 'task:t-garden', who: 'Walnut task', title: 'Seed Orders', url: 'https://garden.example.test/orders', handed: true },
+      { tab: 9, owner: 'task:t-shelf', title: 'Shelf labels', url: 'https://library.example.test/' },
       { tab: 11, owner: 'someone-else', title: 'Bad owner' },
       { tab: -1, owner: 'task:t-x' },
       { tab: 12, owner: 'task:t-y', url: 'javascript:alert(1)', title: 'Script page' },
@@ -217,15 +217,15 @@ describe('the browser relay word', () => {
     // Only the extension page that frames the view is heard.
     expect(readInbound({ walnut: 'ext-panel', type: 'relay', ...word }, 'https://evil.example.test', true)).toBeNull();
     expect(readInbound({ walnut: 'ext-panel', type: 'relay', ...word }, EXT, false)).toBeNull();
-    const hand = readInbound({ walnut: 'ext-panel', type: 'hand', open: { taskId: 't-refund', sessionId: 's-1', task: true } }, EXT, true);
-    expect(hand).toMatchObject({ type: 'hand', open: { taskId: 't-refund', sessionId: 's-1', task: true } });
+    const hand = readInbound({ walnut: 'ext-panel', type: 'hand', open: { taskId: 't-garden', sessionId: 's-1', task: true } }, EXT, true);
+    expect(hand).toMatchObject({ type: 'hand', open: { taskId: 't-garden', sessionId: 's-1', task: true } });
     const ask = readInbound({ walnut: 'ext-panel', type: 'hand', ask: { text: 'Find it', page: true, act: false, task: true } }, EXT, true);
     expect(ask).toMatchObject({ type: 'hand', ask: { text: 'Find it', task: true } });
   });
 
   it('the pill: an agent in this tab, else on or off', () => {
     const r = readRelay(word)!;
-    expect(relayPillOf(r, { agents: false, owner: 'task:t-refund' })).toEqual({ kind: 'tab', label: 'Agent in tab' });
+    expect(relayPillOf(r, { agents: false, owner: 'task:t-garden' })).toEqual({ kind: 'tab', label: 'Agent in tab' });
     expect(relayPillOf(r, { agents: false })).toEqual({ kind: 'on', label: 'Relay on' });
     expect(relayPillOf({ on: false, tabs: [] }, { agents: true })).toEqual({ kind: 'off', label: 'Relay off' });
     // A tab shared from the panel lets agents in with the switch off.
@@ -237,7 +237,7 @@ describe('the browser relay word', () => {
 
   it('the panel lists the tab here and working tasks first, then the rest', () => {
     const r: RelayState = readRelay(word)!;
-    const g = relayGroups(r, 9, (id) => id === 't-refund');
+    const g = relayGroups(r, 9, (id) => id === 't-garden');
     expect(g.now.map((t) => t.tab)).toEqual([9, 4, 12]);
     expect(g.earlier).toEqual([]);
     expect(relayGroups(null, 9, () => true)).toEqual({ now: [], earlier: [] });
@@ -290,15 +290,15 @@ describe('the browser relay word', () => {
 
   it('a row names its page and site, or this tab', () => {
     const r = readRelay(word)!;
-    expect(relayTabName(r.tabs[0], 4)).toBe('Lab Accounts · this tab');
-    expect(relayTabName(r.tabs[1], 4)).toBe('Denver hotels · hotels.example.test');
+    expect(relayTabName(r.tabs[0], 4)).toBe('Seed Orders · this tab');
+    expect(relayTabName(r.tabs[1], 4)).toBe('Shelf labels · library.example.test');
     expect(relayTabName({ tab: 3, owner: 'task:a' }, 4)).toBe('Tab 3');
-    expect(taskOfOwner('task:t-refund')).toBe('t-refund');
+    expect(taskOfOwner('task:t-garden')).toBe('t-garden');
     expect(taskOfOwner('other')).toBe('');
   });
 });
 
-describe('Act in this tab on a task the first page started (review round 5, #1)', () => {
+describe('Act in this tab on a task the first page started', () => {
   it('hands over the tab Send was pressed in, and only while it is still on show', () => {
     expect(actCarriesTo({ act: true, actTab: 11 }, 11)).toBe('carry');
     // Moved to another tab while the task started: that tab was never allowed.

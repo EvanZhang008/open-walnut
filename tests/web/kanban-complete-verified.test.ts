@@ -1,5 +1,5 @@
 /**
- * A completed task counts as verified (since 2026-10-27), because a task is mostly closed by the
+ * A completed task counts as verified, because a task is mostly closed by the
  * user, after checking the result: its kanban card never reads as needing the user, whatever it
  * still carries (an unanswered choice, a live prompt, the last open user_status), and it rolls up
  * no need to its parent.
@@ -14,7 +14,7 @@ const LANES = templateLanes('triage');
 
 function mkTask(p: Partial<Task> = {}): Task {
   return {
-    id: 'c0000000-0000-4000-8000-000000000000', title: 'Phone video', status: 'done', priority: 'none', category: '',
+    id: 'c0000000-0000-4000-8000-000000000000', title: 'Lighthouse model', status: 'done', priority: 'none', category: '',
     session_ids: ['s-done-full-session-id'], session_id: 's-done-full-session-id', description: '', summary: '', note: '',
     phase: 'COMPLETE', source: 'local', created_at: '2026-10-20T00:00:00Z', updated_at: '2026-10-27T10:00:00Z',
     completed_at: '2026-10-27T10:00:00Z', phase_changed_at: '2026-10-27T10:00:00Z', ...p,
@@ -30,7 +30,7 @@ function vm(task: Task, live: KanbanLive | null = null, extra: Partial<KanbanCar
 
 describe('a completed task on the kanban', () => {
   it('reads Done, never Needs you', () => {
-    const stale = mkTask({ user_status: { state: 'needs', ask: 'Install TestFlight 127 and check the video' } } as Partial<Task>);
+    const stale = mkTask({ user_status: { state: 'needs', ask: 'Open the lighthouse model and check the lamp' } } as Partial<Task>);
     const cases = [
       vm(stale),
       vm(stale, { process_status: 'idle', pendingPermissionTool: 'Bash' }),

@@ -11,7 +11,7 @@ const t = (id: string, extra: Record<string, unknown> = {}) => ({ id, title: id,
 describe('focus model', () => {
   it('says what a space holds', () => {
     expect(scopeLine({ projects: ['Walnut', ''], tasks: ['a', 'b'] })).toBe('Walnut, Inbox · 2 tasks')
-    expect(scopeLine({ tasks: ['a'] }, () => 'Question bank practice')).toBe('Question bank practice')
+    expect(scopeLine({ tasks: ['a'] }, () => 'Water the beds')).toBe('Water the beds')
   })
 
   it('counts open tasks outside, and those that need the person', () => {
@@ -27,8 +27,8 @@ describe('focus model', () => {
     expect(durationWords(90)).toBe('1 h 30 min')
   })
 
-  // 2026-11-21 review: a drag on Home in a focus sent only the shown ids, and the server put the
-  // project's hidden tasks after them, rewriting the whole project's manual order.
+  // A drag on Home in a focus knows only the shown ids. Sent alone, they make the server put the
+  // project's hidden tasks after them, which rewrites the whole project's manual order.
   it('merges a new order of the shown rows back into the whole order, hidden rows in their slots', () => {
     const full = ['h1', 'a', 'h2', 'b', 'h3', 'c']
     expect(mergeVisibleOrder(full, ['c', 'a', 'b'])).toEqual(['h1', 'c', 'h2', 'a', 'h3', 'b'])
@@ -36,14 +36,13 @@ describe('focus model', () => {
     expect(mergeVisibleOrder(['a', 'b'], ['b', 'a'])).toEqual(['b', 'a'])
   })
 
-  // Review r3 S1 (2026-12-18): a shown row the whole order lacks was given the slot of the next
-  // shown row, which pushed the last shown row behind rows nobody drew. The assertion that stood
-  // here pinned that (`['h1', 'a']` with `['n', 'a']` gave `['h1', 'n', 'a']`, `a` last, under a
-  // comment that said the row the order lacks goes last). The list on screen can hold such a row:
-  // one the server deleted or moved away while the list waited for the typing.
+  // A shown row the whole order lacks must not take the slot of the next shown row, because that
+  // pushes the last shown row behind hidden rows (`['h1', 'a']` with `['n', 'a']` must not give
+  // `['h1', 'n', 'a']`). The list on screen can hold such a row: one the server deleted or moved
+  // away while the list waited for the typing.
   it('leaves out a shown row the whole order lacks, and a row named twice, before it fills the slots', () => {
     expect(mergeVisibleOrder(['h1', 'a'], ['n', 'a'])).toEqual(['h1', 'a'])
-    // He sees [gone, a, b] and drags b to the top; the store holds [a, b, made].
+    // The screen shows [gone, a, b] and b is dragged to the top; the store holds [a, b, made].
     expect(mergeVisibleOrder(['a', 'b', 'made'], ['b', 'gone', 'a'])).toEqual(['b', 'a', 'made'])
     expect(mergeVisibleOrder(['a', 'h1', 'b', 'h2'], ['gone', 'b', 'gone-too', 'a'])).toEqual(['b', 'h1', 'a', 'h2'])
     expect(mergeVisibleOrder(['a', 'b', 'c'], ['c', 'c', 'a', 'b'])).toEqual(['c', 'a', 'b'])

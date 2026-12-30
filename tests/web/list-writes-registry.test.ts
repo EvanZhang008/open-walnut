@@ -1,7 +1,7 @@
 /**
  * A write is never worked out from the list on screen.
  *
- * The class (2026-12-18, task 9bceb9f2; review r1 N1 and N4, review r2 R2-2, R2-6 and R2-8): the
+ * The class (2026-12-18; review r1 N1 and N4, review r2 R2-2, R2-6 and R2-8): the
  * list a surface draws can be older than the one the task store holds. It waits while the person
  * types, Home's waits while Home is away, and a focus hides rows. A handler that works a write out
  * from the drawn list (a whole order, a toggle, "the rows of this project") leaves out, moves or

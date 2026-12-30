@@ -21,8 +21,8 @@ describe('R3-19: the lanes row says which edge hides lanes', () => {
 
 describe('R3-24: the composer names the worker, cut at 30', () => {
   it('a title that starts with its ticket keeps the words after it', () => {
-    expect(`Message ${cutTitle('V1000000102 settlement batch stuck in the ledger export', 30)}`)
-      .toBe('Message V1000000102 settlement batch s\u2026');
+    expect(`Message ${cutTitle('T-100000102 lighthouse model stands on the library shelf', 30)}`)
+      .toBe('Message T-100000102 lighthouse model s\u2026');
     expect(`Message ${cutTitle('Short title', 30)}`).toBe('Message Short title');
   });
 });

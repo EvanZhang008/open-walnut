@@ -2,13 +2,12 @@
  * The live draft hears the recorder's own audio, and every place the web app
  * taps the mic through Web Audio is listed here.
  *
- * 2026-11-08, the Mac app: the live draft's text came out wrong.
- * The draft was built from a Web Audio side capture. In WebKit
+ * A live draft built from a Web Audio side capture gets wrong text. In WebKit
  * a MediaStreamAudioSourceNode pulls the mic's samples on the audio thread and
  * outputs zeros whenever the read gets ahead of the mic's writes, so the capture
- * kept time while holes opened in it; the recording (MediaRecorder, which the
- * mic pushes to) kept every word. A new Web Audio tap feeding speech to an
- * engine would bring that back, so this test lists every one.
+ * keeps time while holes open in it; the recording (MediaRecorder, which the
+ * mic pushes to) keeps every word. A new Web Audio tap feeding speech to an
+ * engine would have the same holes, so this test lists every one.
  */
 import { describe, it, expect } from 'vitest';
 import { readFileSync, readdirSync, statSync } from 'node:fs';
@@ -78,11 +77,11 @@ describe('ratchet: Web Audio taps of the mic', () => {
   });
 
   it('the recorder\'s draft has no byte cap, the first draft comes near a second, and every engine reads repaired audio', () => {
-    // Until 2026-11-20 live drafts could stop appearing partway through a long
-    // take. A headset take doubled its bytes (src/lib/audio-block-repeat.ts) and
-    // hit the 4 MB cap 76 s in: no drafts for the rest of the take. The recorder's
-    // path uploads only its open window, and moves onto a fresh draft recorder
-    // instead of a time cap (the test below).
+    // A byte cap would stop the live drafts partway through a long take, and
+    // sooner when repeated audio blocks double its bytes
+    // (src/lib/audio-block-repeat.ts). The recorder's path uploads only its open
+    // window, and moves onto a fresh draft recorder instead of a time cap (the
+    // test below).
     const hook = readFileSync(join(ROOT, 'web/src/hooks/useSpeechToText.ts'), 'utf8');
     const rec = hook.slice(hook.indexOf('const liveDraftSource = async'), hook.indexOf('const webmDraftTick = async'));
     expect(rec).toMatch(/lanes\.advance\(/);
@@ -117,9 +116,9 @@ describe('ratchet: Web Audio taps of the mic', () => {
     }
   });
 
-  it('every take that comes back logs its timing for the daily voice review', () => {
-    // 2026-11-20, the user asked for two weeks of daily checks on accuracy and
-    // time; the review reads this line from the forwarded browser log.
+  it('every take that comes back logs its timing', () => {
+    // Transcription speed is measured from this line in the forwarded browser
+    // log, so every take must write it with all its fields.
     const hook = readFileSync(join(ROOT, 'web/src/hooks/useSpeechToText.ts'), 'utf8');
     const stop = hook.slice(hook.indexOf('const handleStop = async'), hook.indexOf('recorder.onerror ='));
     expect(stop).toMatch(/log\.info\('stt', 'take timing', \{/);
@@ -129,8 +128,8 @@ describe('ratchet: Web Audio taps of the mic', () => {
   });
 
   it('a take has no time limit and never stops silently', () => {
-    // 2026-11-20, the user's mock interview: the live text froze at 5 minutes with
-    // nothing on screen, and the page was recycled under the recording at 11.
+    // In a long take the live text must not freeze without a notice on screen,
+    // and the page must not be recycled under the recording.
     const hook = readFileSync(join(ROOT, 'web/src/hooks/useSpeechToText.ts'), 'utf8');
     // No time cap ends the draft: a long take moves onto a fresh draft recorder,
     // and only a browser that refuses one pauses it.

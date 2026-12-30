@@ -2,10 +2,9 @@
  * The human's reply to a letter, and the option they pick on it, on the cloud companion
  * while the Mac is away (journal kind `inbox-reply`).
  *
- * 2026-11-05: the user replied by voice to a letter on the phone while the Mac was away;
- * `POST /human-inbox/:id/human-reply` on the companion only relayed, answered `503
- * bridge_offline` in 1 ms, and the reply reached the Mac 1h45m later when the phone resent
- * its draft. Pinned here:
+ * If `POST /human-inbox/:id/human-reply` on the companion only relayed, it would answer
+ * `503 bridge_offline` while the Mac is away, and the reply would reach the Mac only when
+ * the client resends its draft. So the companion keeps the reply itself. Pinned here:
  *
  *  - the Mac not reachable (provably not sent) and draining `inbox-reply`: the reply and the
  *    answer are journal records, answered `202 {letter, delivery: pending, queued}` with the
@@ -18,7 +17,7 @@
  *    Mac keeps one turn per clientId) and an answer (the Mac's drain finds the same answer on
  *    its letter and does not answer twice);
  *  - a turn kept here says so: `delivery.held` on the answer and on the turn until the Mac
- *    takes the record (2026-11-20: replies sat on "Sending" while the Mac slept), and while
+ *    takes the record (without it a reply stays on "Sending" while the Mac sleeps), and while
  *    this box knows the Mac is away the relay gets 2 s, not the route's 10;
  *  - pictures (inline from the phone, or uploaded here) go with the turn once the Mac drains
  *    `inbox-reply-pictures`: saved in this box's images folder, shown on the turn at once,

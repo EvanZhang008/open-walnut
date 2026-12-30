@@ -1,6 +1,6 @@
 /**
  * An Inbox letter's email item offers Talk to CEO and New task, never a task button of its own
- * (2026-11-02, the user: a mail became a task with the raw mail pasted in). An older letter still
+ * because such a button would create a task with the raw mail pasted in. An older letter still
  * carries create/find/attach actions; the row shows none of them, whichever it holds.
  */
 import { describe, expect, it } from 'vitest';
@@ -14,8 +14,8 @@ const source = { kind: 'mail' as const, account: 'account-a', message: 'message-
 
 function letterItem(actions: InboxItemAction[], extra: Partial<InboxLetterItem> = {}): InboxLetterItem {
   return {
-    id: 'item-a', subject: 'Benefits enrollment closes Nov 15', summary: 'Pick a plan by Friday.', source, actions,
-    display: { sender: { name: 'HR Benefits', address: 'benefits@example.com' }, sentAt: '2026-11-02T17:14:00Z', accountLabel: 'Work' },
+    id: 'item-a', subject: 'Seed list closes May 15', summary: 'Pick the seeds by Friday.', source, actions,
+    display: { sender: { name: 'Garden Club', address: 'garden@example.com' }, sentAt: '2026-05-04T09:00:00Z', accountLabel: 'Work' },
     ...extra,
   };
 }
@@ -41,16 +41,16 @@ describe('inbox item content actions', () => {
     const content = itemContent(letterItem([]));
     expect(content).toEqual({
       source: 'Mail',
-      title: 'Benefits enrollment closes Nov 15',
-      summary: 'Pick a plan by Friday.',
-      from: 'HR Benefits <benefits@example.com>',
-      at: '2026-11-02T17:14:00Z',
+      title: 'Seed list closes May 15',
+      summary: 'Pick the seeds by Friday.',
+      from: 'Garden Club <garden@example.com>',
+      at: '2026-05-04T09:00:00Z',
       where: 'Work',
       open: '/mail?account=account-a&message=message-a',
     });
     const draft = contentDraftText(content);
-    expect(draft.split('\n')[0]).toBe('Benefits enrollment closes Nov 15');
-    expect(draft).toContain('Summary: Pick a plan by Friday.');
+    expect(draft.split('\n')[0]).toBe('Seed list closes May 15');
+    expect(draft).toContain('Summary: Pick the seeds by Friday.');
   });
 
   it('leaves out a summary the digest could not make', () => {

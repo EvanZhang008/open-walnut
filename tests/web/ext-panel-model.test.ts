@@ -209,7 +209,7 @@ describe('a question the popup hands over carries the mode, model and engine pic
     expect(hand({ mode: 'plan', model: 'sonnet', engine: 'claude' })).toMatchObject({ type: 'hand', ask: { text: 'Compare rooms', launch: { mode: 'plan', model: 'sonnet', engine: 'claude' } } })
   })
   it('carries where the task starts: folder, host, project, Sync and Create folder (2026-11-10)', () => {
-    const place = { cwd: '/work/new-trip', host: 'devbox', hostLabel: 'Dev box', project: 'Travel', projectSource: 'user', createCwd: true }
+    const place = { cwd: '/work/seed-list', host: 'box-one', hostLabel: 'Box one', project: 'Garden', projectSource: 'user', createCwd: true }
     expect(hand({ sync: 'project', place })).toMatchObject({ ask: { launch: { sync: 'project', place } } })
     // No folder: its own one, with the Inbox or a picked project.
     expect(hand({ place: { cwd: '', host: null } })).toMatchObject({ ask: { launch: { place: { cwd: '', host: null } } } })

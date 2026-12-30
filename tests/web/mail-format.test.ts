@@ -99,15 +99,15 @@ describe('hasBodyContent', () => {
   });
 });
 
-// 2026-12-08: on an account whose organization stamps mail from outside, every row's preview was
-// the same sentence. Behind the experiment `mail_preview_skips_warning`.
+// An organization can stamp all mail from outside with the same warning, which would make every
+// row's preview identical. Behind the experiment `mail_preview_skips_warning`.
 describe('previewText', () => {
   const WARNING = 'CAUTION: This email originated from outside of the organization. Do not click links or open attachments unless you can confirm the sender and know the content is safe.';
 
   it('starts at the mail\'s own words when the preview opens with an outside-sender warning', async () => {
     const { previewText } = await import('../../web/src/apps/mail/mail-format');
-    expect(previewText(`${WARNING} Dear Robin, After reviewing your booking we found one thing missing.`, true))
-      .toBe('Dear Robin, After reviewing your booking we found one thing missing.');
+    expect(previewText(`${WARNING} Dear Alice, After sorting your seed list we found one packet missing.`, true))
+      .toBe('Dear Alice, After sorting your seed list we found one packet missing.');
     // Other common shapes of the same warning.
     expect(previewText('[EXTERNAL] This message came from outside your organization. Hello, your berth is ready.', true))
       .toBe('Hello, your berth is ready.');
@@ -129,12 +129,12 @@ describe('previewText', () => {
     // An alarm word that is not about outside mail.
     const notice = 'Notice: the dock closes at noon. Do not open gate 4 unless the harbour master says it is safe.';
     expect(previewText(notice, true)).toBe(notice);
-    // An alarm word that opens a mail's own sentence: the word alone is never the warning (review, 2026-12-08).
+    // An alarm word that opens a mail's own sentence: the word alone is never the warning.
     for (const own of [
-      'External audit report attached. Please review by Friday.',
+      'External paint report attached. Please read it by Friday.',
       '[EXTERNAL] Lunch tomorrow? See you at noon.',
       'External email policy update attached. Please review it.',
-      'Warning: your parcel was sent from outside the harbour zone. Fees apply.',
+      'Warning: the seed list was printed from outside the shed. Read it at noon.',
       'I sent this email from outside the office. The meeting moved to three.',
     ]) expect(previewText(own, true), own).toBe(own);
     // Nothing but the warning: better the warning than an empty line.
@@ -153,8 +153,8 @@ describe('previewText', () => {
 
   it('never shows a tag a sender left in its plain text', async () => {
     const { previewText } = await import('../../web/src/apps/mail/mail-format');
-    expect(previewText('Quarterly update <img title="7559" alt="7559" src="https://img.example.invalid/a.png"> Your berth report is ready', false))
-      .toBe('Quarterly update Your berth report is ready');
+    expect(previewText('Garden update <img title="0000" alt="0000" src="https://img.example.invalid/a.png"> Your berth report is ready', false))
+      .toBe('Garden update Your berth report is ready');
     expect(previewText('<p>Hello <b>Robin</b>,</p> the ferry leaves at 9', false)).toBe('Hello Robin , the ferry leaves at 9');
     // A tag the snippet's end cut in half goes too.
     expect(previewText('See the chart <img alt="tide table" src="https://img.example.invalid/ti', false)).toBe('See the chart');
@@ -194,10 +194,10 @@ describe('previewText', () => {
       .toBe("Marina news Berth 14 is free");
     expect(previewText("View online <https://news.example.invalid/v/123> ____ Tide tables", false)).toBe("View online Tide tables");
     // A tracking address nobody can read goes; the words around it stay.
-    expect(previewText("Marina logo https://t.example.invalid/L0/https:%2F%2Fmarina.example.invalid%2F/1/010101a2577eefb9-bba8c130 Your bill is ready", false))
-      .toBe("Marina logo Your bill is ready");
-    expect(previewText("You have an upcoming event Wednesday 12:15 ~~//~~ Invitation from the marina calendar", false))
-      .toBe("You have an upcoming event Wednesday 12:15 Invitation from the marina calendar");
+    expect(previewText("Marina logo https://t.example.invalid/L0/https:%2F%2Fmarina.example.invalid%2F/1/0000aaaa0000bbbb-cccc0000 Your seed list is ready", false))
+      .toBe("Marina logo Your seed list is ready");
+    expect(previewText("The paper-boat race starts Saturday 10:00 ~~//~~ Invitation from the marina calendar", false))
+      .toBe("The paper-boat race starts Saturday 10:00 Invitation from the marina calendar");
     expect(previewText("Marina news [----------] Berth 14 is free ( ) today", false)).toBe("Marina news Berth 14 is free today");
     // An address cut by the end of the snippet goes too.
     expect(previewText("Tide tables [https://img.example.invalid/ti", false)).toBe("Tide tables");

@@ -213,7 +213,7 @@ describe('a full read never takes away rows already shown (2026-11-17)', () => {
 });
 
 describe('a cached copy behind the click\'s own screen is not what the open shows (2026-11-17)', () => {
-  // 3cad5ec9: the IndexedDB copy ended 5 h before the open, its last rows machine turns folded out
+  // ab0028cd: the IndexedDB copy ended 5 h before the open, its last rows machine turns folded out
   // of sight; it won the race at 77 ms and the chat showed nothing until the 5.8 s full read.
   it('the screen\'s newest row missing from the copy means the copy is behind', () => {
     const copy = range(0, 400);
@@ -264,7 +264,7 @@ describe('a cached copy behind the click\'s own screen is not what the open show
 });
 
 describe('a windowed fork\'s refresh (2026-11-17)', () => {
-  // fe01eb83, 2f146a91: an older server answered [parent][4 MB window], the fix answers the window.
+  // ab0087cd, ab0021cd: an older server answered [parent][4 MB window], the fix answers the window.
   it('rows held from the older [ancestors][window] answer are not kept above the fork\'s own window', () => {
     const fresh = { windowed: true, forkedFromSessionId: 'parent' };
     expect(heldForkPrefixIsStale(fresh, 3, false)).toBe(true);

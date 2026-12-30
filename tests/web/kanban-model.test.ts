@@ -21,14 +21,14 @@ describe('status line (C15, C57)', () => {
     expect([q.status.text, q.status.tone, q.needsYou]).toEqual(['Needs you: question', 'red', true]);
     // N24: the tooltip says what it is and how to answer; with the question's text, the text.
     expect(q.status.tooltip).toBe('Needs you: a worker asked a question. Click to read it and answer.');
-    const qd = vm(t, { process_status: 'running', pendingPermissionTool: 'AskUserQuestion', pendingPermissionDetail: 'Roll back the gateway config?' });
-    expect(qd.status.tooltip).toBe('Question: Roll back the gateway config?');
+    const qd = vm(t, { process_status: 'running', pendingPermissionTool: 'AskUserQuestion', pendingPermissionDetail: 'Repaint the shed door green?' });
+    expect(qd.status.tooltip).toBe('Question: Repaint the shed door green?');
     expect(vm(t, { process_status: 'idle', pendingPermissionTool: 'ExitPlanMode' }).status.text).toBe('Needs you: approve plan');
-    const b = vm(t, { process_status: 'running', pendingPermissionTool: 'Bash', pendingPermissionDetail: 'kubectl get pods -n checkout',
+    const b = vm(t, { process_status: 'running', pendingPermissionTool: 'Bash', pendingPermissionDetail: 'ls -l garden/seed-list',
       pendingPermissionRequestId: 'req-1', sessionId: 's-live' });
     expect(b.status.text).toBe('Needs you: approve Bash');
-    expect(b.status.tooltip).toBe('Bash: kubectl get pods -n checkout');
-    expect(b.status.prompt).toEqual({ sessionId: 's-live', requestId: 'req-1', toolName: 'Bash', detail: 'kubectl get pods -n checkout' });
+    expect(b.status.tooltip).toBe('Bash: ls -l garden/seed-list');
+    expect(b.status.prompt).toEqual({ sessionId: 's-live', requestId: 'req-1', toolName: 'Bash', detail: 'ls -l garden/seed-list' });
   });
 
   it('error: the first line, or the fallback', () => {
@@ -217,10 +217,10 @@ describe('summary, plain text, waiting on (C70, C94, C35, C77)', () => {
     expect(vm(t).waiting).toEqual({ kind: 'parked', until: 'Fri 9:00' });
     const placed = vm(withSession(), null, { card: { lane: 'waiting-cr', lane_at: ago(MIN), lane_by: 'human' } });
     expect(placed.waiting).toEqual({ kind: 'add-who' });
-    const text = vm(withSession(), null, { card: { lane: 'waiting-cr', lane_at: ago(MIN), lane_by: 'human', waiting_on: 'CR-48213' } });
+    const text = vm(withSession(), null, { card: { lane: 'waiting-cr', lane_at: ago(MIN), lane_by: 'human', waiting_on: 'CR-100001' } });
     // No writer stored with it (an older server): its paths open nowhere, not in the task's session.
-    expect(text.waiting).toEqual({ kind: 'text', text: 'CR-48213', textSource: { unknownSource: true } });
-    const moved = vm(withSession(), null, { card: { lane: 'mitigating', lane_at: ago(MIN), lane_by: 'human', waiting_on: 'CR-48213' } });
+    expect(text.waiting).toEqual({ kind: 'text', text: 'CR-100001', textSource: { unknownSource: true } });
+    const moved = vm(withSession(), null, { card: { lane: 'mitigating', lane_at: ago(MIN), lane_by: 'human', waiting_on: 'CR-100001' } });
     expect(moved.waiting).toBeUndefined();
   });
 });
@@ -254,7 +254,7 @@ describe('stale (C29, C87)', () => {
 describe('the board view model: rollup, workers, chips (C31, C66, C93, C14)', () => {
   const OWNER = 'own00000-0000-4000-8000-000000000000';
   function team() {
-    const owner = withSession({ id: OWNER, title: 'Payments queue triage' });
+    const owner = withSession({ id: OWNER, title: 'Library shelf labels' });
     const kid = (p: Partial<Task>) => mkTask({ parent_task_id: OWNER, tags: ['ticket:T-101', 'sev:2'], ...p });
     const kidS = (p: Partial<Task>) => withSession({ parent_task_id: OWNER, tags: ['sev:2'], ...p });
     const running = [0, 1, 2].map(() => kidS({}));
@@ -456,11 +456,11 @@ describe('the leader counts on the board exactly when it asks the user (C39)', (
       { ...asked(ago(MIN)), report: { state: 'done', at } },
       { ...asked(ago(MIN)), report: { state: 'needs', at, answered_person: true } },
       { ...asked(ago(MIN)), report: { state: 'waiting', at, waiting_kind: 'lead', waiting_on: 'Pick one?', kindless_ask: true } },
-      { ...asked(ago(MIN)), triggers: ['Pipeline watch'] },
+      { ...asked(ago(MIN)), triggers: ['Oven timer watch'] },
     ];
     const realAsk: UserStatusInput[] = [
-      { ...asked(ago(MIN)), report: { state: 'needs', at, ask: 'Approve the rollout to the second region?' } },
-      { ...asked(ago(MIN)), openLetter: 'Approve the vendor contract' },
+      { ...asked(ago(MIN)), report: { state: 'needs', at, ask: 'Approve the new shelf labels?' } },
+      { ...asked(ago(MIN)), openLetter: 'Approve the seed list' },
       { ...asked(ago(MIN)), processStatus: 'error', errorMessage: 'The CLI exited' },
     ];
     const idle: KanbanLive = { process_status: 'idle', sessionId: SID };

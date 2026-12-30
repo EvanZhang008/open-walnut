@@ -1,5 +1,5 @@
 /**
- * The extension's ask and task rows, review 2026-11-06 round 4 (web/src/popout/ask-words-read.ts,
+ * The extension's ask and task rows (web/src/popout/ask-words-read.ts,
  * ext-tasks-model.ts, ext-panel-model.ts, ExtApprovals.tsx):
  *
  * - #1: an ask whose chat lives in chat history (a phone chat opened again: its lane session never
@@ -19,8 +19,8 @@ import { askRowDetail, extTaskLists, needsCount, readHere, rowLine } from '../..
 import { composerPlaceholderOf, selectionLeftOutOnSwitch, selectionOfferedTo } from '../../web/src/popout/ext-panel-model'
 import { alikeLines } from '../../web/src/popout/ExtApprovals'
 
-const at = '2026-11-06T00:00:00Z'
-/** A quick ask answered: Walnut's To read, as the lab's asks are. */
+const at = '2026-01-05T00:00:00Z'
+/** A quick ask answered: Walnut's To read. */
 const readAsk = (id: string, extra: Record<string, unknown> = {}) => ({
   id, title: `Ask ${id}`, project: 'Ask Walnut', walnut_agent: true, phase: 'NEED_ACTION', created_at: at, updated_at: at,
   session_id: `s-${id}`, user_status: { state: 'read', waitingOn: 'Its turn ended without asking you anything', toRead: 'turn', category: 'look' }, ...extra,
@@ -153,7 +153,7 @@ describe('#3 an answer the person read in the panel', () => {
   })
 
   it('a real ask of the person, or a task that is not an ask, is never read away', () => {
-    const asking = readAsk('a3', { unread: false, user_status: { state: 'needs', source: 'session', ask: 'Pick the 3 pm slot?', category: 'decide' } })
+    const asking = readAsk('a3', { unread: false, user_status: { state: 'needs', source: 'session', ask: 'Paint the shed green?', category: 'decide' } })
     expect(askRowDetail(asking as never).needs).toBe(true)
     expect(needsCount([asking as never])).toBe(1)
     const work = { ...readAsk('w1', { unread: false }), project: 'Website', walnut_agent: false }
@@ -192,7 +192,7 @@ describe('#7 approvals that read the same', () => {
     requester: { host: '__local__', command: 'walnut browser click' },
   })
   it('each says which of them it is, oldest first, and when it was asked; one of a kind says nothing', () => {
-    const list = [a('x3', '2026-11-06T10:00:03Z'), a('x1', '2026-11-06T10:00:01Z'), a('x2', '2026-11-06T10:00:02Z'), a('y', '2026-11-06T10:00:04Z', 'Let a Walnut agent click button "Send" on mail.example.test? It sends or posts.')]
+    const list = [a('x3', '2026-01-05T10:00:03Z'), a('x1', '2026-01-05T10:00:01Z'), a('x2', '2026-01-05T10:00:02Z'), a('y', '2026-01-05T10:00:04Z', 'Let a Walnut agent click button "Send" on mail.example.test? It sends or posts.')]
     const lines = alikeLines(list as never, (iso) => iso.slice(11, 19))
     expect(lines.get('x1')).toBe('1 of 3 alike · asked 10:00:01')
     expect(lines.get('x2')).toBe('2 of 3 alike · asked 10:00:02')

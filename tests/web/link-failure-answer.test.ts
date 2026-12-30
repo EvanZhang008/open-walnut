@@ -69,12 +69,12 @@ describe('a host link failure through the app error handler', () => {
   })
 
   it.each(sourceKinds())('%s answers 503 host_reconnecting in plain words and makes no card', async (kind) => {
-    const web = await request(app(kind)).get('/api/sessions/196f0068-85a7-4f59-ad82-873caaae8a3b/supervision')
+    const web = await request(app(kind)).get('/api/sessions/ab0012cd-1111-4111-a111-000000000012/supervision')
     expect(web.status).toBe(503)
     expect(web.body).toMatchObject({ error: linkFailureAnswer(markLinkFailure(new Error('x'), kind))!.message, code: 'host_reconnecting' })
     expect(web.body.detail).toContain('daemon command timeout')
     expect(web.body.error).not.toMatch(/traceId|daemon command/)
-    const v1 = await request(app(kind)).get('/api/v1/sessions/196f0068-85a7-4f59-ad82-873caaae8a3b/thing')
+    const v1 = await request(app(kind)).get('/api/v1/sessions/ab0012cd-1111-4111-a111-000000000012/thing')
     expect(v1.status).toBe(503)
     expect(v1.body.error.code).toBe('host_reconnecting')
     expect(typeof v1.body.error.message).toBe('string')
@@ -83,7 +83,7 @@ describe('a host link failure through the app error handler', () => {
   })
 
   it.each(sourceKinds())('a write that met %s: 503 when it never went out, else 504 that says it may have run', async (kind) => {
-    const res = await request(app(kind)).post('/api/v1/sessions/196f0068-85a7-4f59-ad82-873caaae8a3b/thing')
+    const res = await request(app(kind)).post('/api/v1/sessions/ab0012cd-1111-4111-a111-000000000012/thing')
     if (kind === 'no-link') {
       expect(res.status).toBe(503)
       expect(res.body.error.code).toBe('host_reconnecting')
@@ -123,10 +123,10 @@ describe('a host link failure through the app error handler', () => {
       server.get('/api/sessions/:id/thing', (_req, _res, next) => { next(err) })
       server.post('/api/v1/sessions/:id/thing', (_req, _res, next) => { next(err) })
       server.use(errorHandler)
-      const web = await request(server).get('/api/sessions/196f0068-85a7-4f59-ad82-873caaae8a3b/thing')
+      const web = await request(server).get('/api/sessions/ab0012cd-1111-4111-a111-000000000012/thing')
       expect(web.status, err.name).toBe(503)
       expect(web.body.code).toBe('host_reconnecting')
-      const write = await request(server).post('/api/v1/sessions/196f0068-85a7-4f59-ad82-873caaae8a3b/thing')
+      const write = await request(server).post('/api/v1/sessions/ab0012cd-1111-4111-a111-000000000012/thing')
       expect(write.status, err.name).toBe(mayHaveGone ? 504 : 503)
       expect(write.body.error.code).toBe(mayHaveGone ? 'host_no_answer' : 'host_reconnecting')
       expect(handsToAppErrorHandler(err)).toBe(true)
