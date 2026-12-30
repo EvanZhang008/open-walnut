@@ -141,12 +141,14 @@ function fillTo(box: HTMLElement, card: HTMLElement, at: number): void {
 
 /** What each box was last brought to. */
 const landed = new WeakMap<HTMLElement, Element>();
-/** What of the card in `box` he reads now: what it was brought to, while that is in sight, else the first message there; null: the card stands at its top. */
+/** What of the card in `box` he reads now: what it was opened for, while that is in sight (a card that fits whole does not move for it), else the
+ * first message there; null: opened for nothing of its own, it stands at its top. */
 export function landedAt(box: HTMLElement): Element | null {
   const view = box.getBoundingClientRect(), card = box.querySelector<HTMLElement>('.org-thread'), at = landed.get(box);
-  if (!card || box.scrollTop <= 1) return null;
+  if (!card) return null;
   const top = view.top + pinnedOf(card).under, shows = (el: Element) => { const r = el.getBoundingClientRect(); return r.height > 0 && r.bottom > top && r.top < view.bottom; };
   if (at && box.contains(at) && shows(at)) return at;
+  if (box.scrollTop <= 1) return null;
   return [...card.querySelectorAll<HTMLElement>(SAID)].find(shows) ?? null;
 }
 

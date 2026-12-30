@@ -308,11 +308,26 @@ for (const light of [false, true]) test(`an answer filed after it was said is wh
   await expect(words).toBeInViewport()
 })
 
+// Its card stands at its top: nothing had to move for the new words, and the first Tab went to the card's close key.
+test('a card that fits whole has its first Tab on the new words too', async ({ page, request }) => {
+  await open(page, 1568)
+  await nodeSays(request, look!.lead, FENCE, { state: 'answered', reply: 'The second coat is on.' })
+  await expect.poll(() => lit(page, FENCE)).toBe(true)
+  await openAt(page, 1568, FENCE, 'Paint the fence')
+  const float = page.getByTestId('thread-watch-card')
+  await expect(float.getByText('The second coat is on.').last()).toBeInViewport({ ratio: 0.99 })
+  expect(await float.evaluate((el) => el.scrollTop), 'it fits').toBeLessThanOrEqual(1)
+  await page.keyboard.press('Tab')
+  await framesDrawn(page, 6)
+  await expect(float.locator('[data-said-at], .org-thread-box').filter({ has: page.locator(':focus') }).last()).toContainText('The second coat is on.')
+  expect(await float.evaluate((el) => el.scrollTop), 'and nothing moved').toBeLessThanOrEqual(1)
+})
+
 test('the folded Watching group has the dot when a key in the bar has it, never for what he has not read alone', async ({ page, request }) => {
   await open(page, 2300, 'threads_fold_by_state')
   const group = page.locator(`${RAIL} [data-testid="org-thread-group"][data-group="watching"]`), dot = group.getByTestId('org-thread-group-unread')
   await expect(group).toHaveAttribute('data-open', 'false')
-  for (const id of [LONG, ASKS, SHORT, BEANS, LATE]) await request.patch(`/api/v1/tasks/${look!.lead}/threads/${id}`, { data: { watch_seen: true } })
+  for (const id of [LONG, ASKS, SHORT, BEANS, LATE, FENCE]) await request.patch(`/api/v1/tasks/${look!.lead}/threads/${id}`, { data: { watch_seen: true } })
   await expect(page.locator(`${RAIL} [data-testid="thread-watch-open"][data-news]`)).toHaveCount(0)
   await expect(dot).toHaveCount(0)
   await nodeSays(request, look!.lead, ASKS, { latest: 'The new alarm is on the wall' })
