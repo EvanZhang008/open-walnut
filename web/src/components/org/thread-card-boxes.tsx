@@ -633,7 +633,7 @@ function BoxesGround({ t, boxes: given, description: described, now, state, leav
     const { b, earlier } = back.find((x) => !x.earlier && !!x.b.ack) ?? back.find((x) => { const s = conv && cardBoxStatus(conv, boxes, x.b, { earlier: x.earlier, below }); return !!s && needsHimBy(s.status); }) ?? back.find((x) => ownWords(x.b).answered ?? x.b.more?.some((r) => r.answered)) ?? back.find((x) => !!x.b.decided) ?? back[0]!;
     // Nothing was said to him in it and it waits for nothing: no word, never "Acknowledged" over nothing (2026-12-26).
     const none = run.every((x) => x.b.waits === false && !x.b.text?.trim() && !x.b.live && !x.b.more?.length && !x.b.handedTo) && !!conv && cardBoxStatus(conv, boxes, b, { earlier, below })?.status === 'acknowledged';
-    const status = none ? null : wordOf(b, earlier), s = conv && cardBoxStatus(conv, boxes, b, { earlier, below }), asksHim = !!s && needsHimBy(s.status);
+    const status = none ? null : wordOf(b, earlier), s = conv && cardBoxStatus(conv, boxes, b, { earlier, below, ...(stayGreys ? { greyed: stayGreys } : {}) }), asksHim = !!s && needsHimBy(s.status);
     const done = doneRun(all), rests = drawnDone(all);
     // One card, so grey only when he has done his part on every message in it (greyBox), and then it is one he is done with.
     const grey = !waitsHere(all) && run.every((x) => greyOf(x.b, x.earlier)) && asks.every(({ b }) => did(b));
