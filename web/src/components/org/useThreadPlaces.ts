@@ -7,7 +7,7 @@
  * stands; and under "To decide" or "To read" a card that was shown stays shown until he chooses again, whatever he
  * presses on it.
  */
-import { useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { OrgThread } from '@/api/org-threads';
 import { useExperimental } from '@/hooks/useExperimental';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
@@ -15,7 +15,7 @@ import { usePageViewOf } from '@/utils/view-memory';
 import type { ThreadGroup } from '@open-walnut/thread-groups';
 import type { ServedStatus5 } from './conversation-status';
 import type { ThreadOriginPick } from './ThreadOriginFilter';
-import { NO_CHOICE, choiceShowing, hiddenHere, isPlaceChoice, placeOf, placeShows, placeSteps, placeTree, type Place, type PlaceChoice, type PlaceStep, type PlaceViewer, type PlacedThread } from './thread-places';
+import { NO_CHOICE, choiceShowing, hiddenHere, isPlaceChoice, kidsOf, placeOf, placeShows, placeSteps, placeTree, type Place, type PlaceChoice, type PlaceStep, type PlaceViewer, type PlacedThread } from './thread-places';
 
 export interface ThreadPlaces extends Omit<ThreadOriginPick, 'choices' | 'setPick'> {
   viewer: PlaceViewer;
@@ -34,17 +34,35 @@ export interface ThreadPlaces extends Omit<ThreadOriginPick, 'choices' | 'setPic
 const decides = (t: OrgThread): boolean => { const said = (t as ServedStatus5).status5?.thread; return said === undefined ? t.state === 'needs' : said === 'decide'; };
 const keyOf = (t: OrgThread): string => `${t.owner?.task_id ?? ''}/${t.id}`;
 
+/** The page is not on his screen now. */
+function useAway(on: boolean): boolean {
+  const [away, setAway] = useState(false);
+  useEffect(() => {
+    if (!on) return undefined;
+    const read = () => setAway(document.visibilityState === 'hidden');
+    read();
+    document.addEventListener('visibilitychange', read);
+    return () => document.removeEventListener('visibilitychange', read);
+  }, [on]);
+  return away;
+}
+
 export function placeViewer(owner: { org_role?: string } | undefined): PlaceViewer {
   return owner?.org_role === 'main' ? 'main' : owner?.org_role === 'lead' ? 'lead' : 'task';
 }
 
-/** null while the switch is off, or every thread is of one place and nothing is chosen: there is nothing to choose. */
+/**
+ * null while the switch is off, or there is nothing to choose: every thread is of one place and nothing is chosen.
+ * Whether there is, is settled when he comes to the node: a second place that comes up while he reads brings no column
+ * that pushes his cards aside. It stands there once he looked away.
+ */
 export function useThreadPlaces(node: string, name: string, viewer: PlaceViewer, threads: readonly OrgThread[] | null, needs: ReadonlySet<string>): ThreadPlaces | null {
   const on = useExperimental('threads_by_place');
   const [kept, setChoice] = usePageViewOf('org', 'threads.places', node, NO_CHOICE, isPlaceChoice);
   const choice = useMemo<PlaceChoice>(() => (viewer === 'main' && kept.kind !== 'all' ? { ...kept, kind: 'all' } : kept), [viewer, kept]);
   // This visit's memory of the node: where each thread sat last, and the order its places stand in.
-  const memory = useMemo(() => ({ node, where: new Map<string, OrgThread['where']>(), rank: new Map<string, number>(), seen: new Map<string, PlaceStep>() }), [node]);
+  const memory = useMemo(() => ({ node, where: new Map<string, OrgThread['where']>(), rank: new Map<string, number>(), seen: new Map<string, PlaceStep>(), offered: null as boolean | null }), [node]);
+  const away = useAway(on);
   const placed = useMemo(() => {
     const by = new Map<string, PlacedThread & { decides: boolean }>();
     if (!on) return by;
@@ -58,8 +76,8 @@ export function useThreadPlaces(node: string, name: string, viewer: PlaceViewer,
   }, [on, threads, needs, viewer, name, memory]);
   const rows = useMemo(() => [...placed.values()], [placed]);
   const tree = useMemo(() => placeTree(rows, choice.hidden, memory.rank, memory.seen), [rows, choice.hidden, memory]);
-  // Shown since he chose this kind: such a card stays (above).
-  const stayed = useMemo(() => ({ kind: choice.kind, of: node, ids: new Set<string>() }), [choice.kind, node]);
+  // Shown since he chose: such a card stays (above).
+  const stayed = useMemo(() => ({ choice, of: node, ids: new Set<string>() }), [choice, node]);
   const showsUnder = useLeanCallback((t: OrgThread, c: PlaceChoice): boolean => {
     const p = placed.get(keyOf(t));
     if (!p) return true;
@@ -80,7 +98,13 @@ export function useThreadPlaces(node: string, name: string, viewer: PlaceViewer,
   const showOne = useLeanCallback((t: OrgThread): void => { const p = placed.get(keyOf(t)); if (p) setChoice(choiceShowing(choice, p.at)); }, [placed, choice, setChoice]);
   return useMemo(() => {
     const chosen = choice.only !== null || choice.hidden.length > 0 || choice.kind !== 'all';
-    if (!on || (tree.length < 2 && !(tree[0]?.kids.length ?? 0) && !chosen)) return null;
+    if (!on || !threads) return null;
+    const fits = chosen || tree.length > 1 || (tree.length === 1 && kidsOf(tree[0]!).length > 1);
+    // A list kept from before the server said where its threads sit settles nothing.
+    const told = memory.where.size > 0 || !threads.some((t) => t.owner);
+    if (told && memory.offered === null) memory.offered = fits;
+    if (fits && (chosen || away)) memory.offered = true;
+    if (!memory.offered) return null;
     const only = <T extends OrgThread>(xs: T[]): T[] => (chosen ? xs.filter(shows) : xs);
     const open = rows.filter((p) => p.needs && !p.closed && placeShows(p.at, { only: null, hidden: choice.hidden }));
     return {
@@ -90,5 +114,5 @@ export function useThreadPlaces(node: string, name: string, viewer: PlaceViewer,
       hiddenHere: hiddenHere(rows, choice),
       pick: chosen ? JSON.stringify([choice.only, choice.kind, choice.hidden]) : 'all',
     };
-  }, [on, viewer, choice, tree, rows, choose, shows, showOne]);
+  }, [on, threads, viewer, choice, tree, rows, memory, away, choose, shows, showOne]);
 }

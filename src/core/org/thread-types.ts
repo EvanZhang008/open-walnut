@@ -24,6 +24,18 @@ import type { TurnWrite } from './turn-write-mark.js';
 export const THREAD_CLOSE_HOWS = ['acked', 'dropped'] as const;
 export type ThreadCloseHow = typeof THREAD_CLOSE_HOWS[number];
 
+/** Where in the org the work of a thread sits, as a list read serves it (thread-where.ts). */
+export interface WhereNamed { id: string; title: string }
+
+export interface ThreadWhere {
+  /** The project of the work; '' is the Inbox. Absent on a VP's own threads, which are of no single project. */
+  project?: string;
+  /** The VP the project is under. */
+  vp?: WhereNamed;
+  /** The top task of the team that does it (below the viewer): the task itself when it has none above it. Absent on an Org node's own threads. */
+  leader?: WhereNamed;
+}
+
 /** Where a thread the node opened came from. */
 export const THREAD_SOURCES = ['mail', 'task', 'letter', 'trigger', 'node'] as const;
 export type ThreadSource = typeof THREAD_SOURCES[number];

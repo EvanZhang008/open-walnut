@@ -216,7 +216,8 @@ describe('source guard: every place that shows the number reads the one count', 
     expect(src('OrgTaskRail.tsx')).toMatch(/<span className="org-top-count"[^>]*>\{threadsCount\}<\/span>/)
     const list = src('OrgThreads.tsx')
     expect(list).toMatch(/const needs = useNeedsHim\(\{ node: owner\?\.id, place, rows: given\.threads, groups: allGroups, stays: greyed\.stays, listed: listedIds, triage: triageIds, shared, now: clock \}\)/)
-    expect(list).toMatch(/useThreadOrigin\(foldNode, all, needs \?\? forHimIds\)/)
+    expect(list).toMatch(/useThreadOrigin\(foldNode, byPlace \? null : all, needs \?\? forHimIds\)/)
+    expect(list).toMatch(/useThreadPlaces\(foldNode, name, placeViewer\(owner\), all, needs \?\? forHimIds\)/)
     expect(list).toMatch(/<OrgThreadsByState [^\n]*\bneeds=\{needs\}/)
     // The bar reads the same rows, stays and groups through the same count (the filter's pick applied to the groups).
     // The Time view draws no groups, so nothing holds them: the bar counts the same ones, unheld.

@@ -84,7 +84,7 @@ test.afterAll(async ({ request }) => {
 
 const shot = async (page: Page, file: string) => { if (SHOTS) await page.screenshot({ path: `${SHOTS}/${file}.png` }) }
 const card = (page: Page, title: string) => page.locator(cardSel(threadId[title]!))
-const place = (page: Page, label: string) => page.getByTestId('thread-place').filter({ has: page.locator('.thread-place-name', { hasText: label }) })
+const place = (page: Page, label: string) => page.getByTestId('thread-place').filter({ has: page.locator('.thread-place-label', { hasText: label }) })
 const GAS = ORG.Garden!.Kitchen![0]!, PLUM = ORG.Garden!.Orchard![0]!, SLATE = ORG.House!.Roof![0]!
 
 async function openCeo(page: Page): Promise<void> {

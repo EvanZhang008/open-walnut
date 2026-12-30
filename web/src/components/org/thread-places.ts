@@ -112,6 +112,20 @@ const find = (tree: readonly Place[], id: string): Place | undefined => {
 };
 export const placeAt = find;
 
+/** The first places below that differ, past every level that holds only one: with two or more, the place opens. */
+export function kidsOf(p: Place): Place[] {
+  let kids = p.kids;
+  while (kids.length === 1) kids = kids[0]!.kids;
+  return kids;
+}
+
+/** How many places he hid that are here now. One whose last thread left stays hidden and is no row to count. */
+export const hiddenPlaces = (tree: readonly Place[], hidden: readonly string[]): number => hidden.filter((h) => find(tree, h)).length;
+
+/** What he hid of the place he looks at shown again; the rest stays hidden. */
+export const showHiddenHere = (c: PlaceChoice): PlaceChoice =>
+  ({ ...c, hidden: c.only === null ? [] : c.hidden.filter((h) => !covers(c.only!, h) && !covers(h, c.only!)) });
+
 /** Shown whole, in part, or not at all (his ticks). */
 export function placeTick(p: Place, hidden: readonly string[]): 'all' | 'some' | 'none' {
   if (isHidden(p.id, hidden)) return 'none';

@@ -50,6 +50,7 @@ const OWN_WORDS: Record<string, string> = {
   'components/org/OrgRouterSettings.tsx#staleLinkLabel(row)': 'a closed or missing VP still linked, in the same picker: taken only by Save',
   'components/org/OrgRouterSettings.tsx#one.words': 'a kind of chat message a router takes from one chat account ("Direct messages", "Muted chats"): fixed text from CHAT_FILTER_KINDS_BY_SOURCE, taken only by Save',
   'components/org/RouterFolderPicker.tsx#option.label': 'a mail folder in the router\'s folder picker: taken only by Save',
+  'components/org/ThreadPlaces.tsx#place.label': 'a checklist of the places a Threads list shows: the place\'s name is the option, and showing it is all the tick does',
   'components/passwords/GeneratorPanel.tsx#label': 'a character class the password generator uses (A-Z, 0-9): the option\'s own name',
   'components/sessions/SessionRewindDialog.tsx#fileStats': 'how many files the option restores, part of its sentence; taken only by Rewind',
   'components/sessions/SessionRewindDialog.tsx#filesReason': 'why the option is off, part of its sentence',

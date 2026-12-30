@@ -600,6 +600,7 @@
     "components/org/OrgThreadsByState.tsx": 1,
     "components/org/OrganizeAct.tsx": 1,
     "components/org/PoppedThreadCard.tsx": 1,
+    "components/org/ThreadPlaces.tsx": 1,
     "components/org/ThreadTaskChips.tsx": 1,
     "components/org/TopThread.tsx": 2,
     "components/org/thread-words-edit.tsx": 1,

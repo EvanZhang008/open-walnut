@@ -928,7 +928,7 @@ function OrgThreadsCards({ name, owner, state: given, tasks, onFollowUp, now: no
   // every list shows the pick's threads, read after the lists are made, so no card changes its group.
   // Its chips count the cards that still need him (thread-needs-him.ts: the tab's number, the bar's cards), a greyed one left out;
   // with the sweep off, the cards drawn for him (forHimInList), as before.
-  const fromTasks = useThreadOrigin(foldNode, all, needs ?? forHimIds);
+  const byPlace = useExperimental('threads_by_place'), fromTasks = useThreadOrigin(foldNode, byPlace ? null : all, needs ?? forHimIds);
   // By VP, project and leader in its place (threads_by_place, ThreadPlaces.tsx): the same reading, chosen level by level.
   const places = useThreadPlaces(foldNode, name, placeViewer(owner), all, needs ?? forHimIds), seat = usePlacesSeat(rootRef, !!places);
   const origin = places ?? fromTasks;
@@ -1090,7 +1090,7 @@ function OrgThreadsCards({ name, owner, state: given, tasks, onFollowUp, now: no
       {state.error && <p className="org-thread-error" data-testid="org-threads-error">{state.error}</p>}
       {all === null && !state.error && <LoadingState size="section" title="Loading threads…" />}
       {/* His pick draws at once the cards it brings back (an empty list read as nothing); a new card held behind the feed's dot stays there (thread-origin.ts pickBrings). */}
-      {!places && fromTasks.choices && <ThreadOriginFilter choices={fromTasks.choices} counts={time !== 'conversation'} pick={fromTasks.pick} onPick={(p) => { hold.feed?.land(pickBrings(all ?? [], fromTasks.pick, p)); fromTasks.setPick(p); }} />}
+      {fromTasks.choices && <ThreadOriginFilter choices={fromTasks.choices} counts={time !== 'conversation'} pick={fromTasks.pick} onPick={(p) => { hold.feed?.land(pickBrings(all ?? [], fromTasks.pick, p)); fromTasks.setPick(p); }} />}
       {/* The Tree is these same lists, each family together, every card as its row (thread-cards-tree.tsx TreeFrame). There, no Watching and no card lifted to the top: one row per thread, in its own group. */}
       <DrawnSinceContext.Provider value={since}><InTimeContext.Provider value={turn.visit}><ByTimeContext.Provider value={time ? clock : null}>
       {time === 'conversation' && all !== null && byTime && <ConversationList key={`${owner?.id ?? ''}/${origin.pick}`} name={`${owner?.id ?? ''}/${origin.pick}`} threads={byTime} root={rootRef} waiting={waitingOn(byTime, waiting)} onNeeds={setTimeNeeds} handle={timeList} from={cardsTree.readAt} shared={shared} owner={owner} state={cardsState} onFollowUp={onFollowUp} tasks={tasks} now={clock} whole={(t) => card(t)} toCard={(t, from) => { cardsTree.toList(from); if (owner) askThreadFocus(owner.id, t.id); }} />}
@@ -1103,7 +1103,7 @@ function OrgThreadsCards({ name, owner, state: given, tasks, onFollowUp, now: no
       )}
       </>)}
       </ByTimeContext.Provider></InTimeContext.Provider></DrawnSinceContext.Provider>
-      {places && all !== null && <PlacesFoot p={places} empty={!all.some((t) => !t.closed && places.shows(t))} onPlaces={onPlaces} />}
+      {places && all !== null && <PlacesFoot p={places} empty={!all.some(places.shows)} onPlaces={onPlaces} />}
     </div>
     <ThreadsFound node={owner?.id} threads={all} card={(t) => card(t, undefined, true)} onClick={onEntityClick} />
     </CardClockContext.Provider>

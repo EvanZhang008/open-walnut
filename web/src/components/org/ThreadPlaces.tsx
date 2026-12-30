@@ -11,15 +11,16 @@
  * its place for as long as he is on the page (thread-places.ts placeTree).
  */
 import { useLayoutEffect, useRef, useState, type RefObject } from 'react';
-import { createPortal } from 'react-dom';
+import { createPortal, flushSync } from 'react-dom';
 import { ICON_CLOSE, ICON_FILTER, ICON_PANEL_LEFT, ICON_PANEL_LEFT_FILLED } from '@/components/common/Icons';
 import { Checkbox, DisclosureChevron } from '@/components/controls';
+import { ListMoreRow } from '@/components/common/ListMoreRow';
 import { menuPlacementStyle, useMenuPlacement } from '@/hooks/useMenuPlacement';
 import { useOverlayLayer } from '@/hooks/useOverlayLayer';
 import { usePhoneLayout } from '@/hooks/usePhoneLayout';
 import { isBoolean, usePageView, usePageViewOf } from '@/utils/view-memory';
 import { scrollBoxOf } from '@/utils/open-at-newest';
-import { NO_CHOICE, covers, placeAt, placeTick, tickPlace, type Place, type PlaceChoice } from './thread-places';
+import { NO_CHOICE, covers, hiddenPlaces, kidsOf, placeAt, placeTick, showHiddenHere, tickPlace, type Place, type PlaceChoice } from './thread-places';
 import type { ThreadPlaces } from './useThreadPlaces';
 import '@/styles/thread-places.css';
 
@@ -34,19 +35,27 @@ export type OnPlaces = (next: PlaceChoice) => void;
 
 const LEVEL_WORDS = { main: 'By VP', lead: 'By project', task: 'By task' } as const;
 
+/** A row he presses: the shared nav item, its name, how many there need him. */
+function RowKey({ label, count, testId, onPress, ...current }: { label: string; count: number; testId: string; onPress: () => void; 'aria-current'?: 'page' }) {
+  return (
+    <button type="button" {...current} className="wn-nav-item thread-place-key" aria-label={count ? `${label}, ${count} need you` : label} data-testid={testId} onClick={onPress}>
+      <span className="thread-place-label">{label}</span><span className="thread-place-count">{count || ''}</span>
+    </button>
+  );
+}
+
 function PlaceRow({ place, depth, open, ticks, p, onPlaces, onOpen }: { place: Place; depth: number; open: boolean; ticks: boolean; p: ThreadPlaces; onPlaces: OnPlaces; onOpen: (id: string) => void }) {
   const { choice, tree } = p;
   const tick = placeTick(place, choice.hidden);
-  const on = choice.only === place.id;
+  const on = choice.only === place.id, opens = kidsOf(place).length > 1;
   return (
-    <div className="thread-place" data-testid="thread-place" data-place={place.id} data-depth={Math.min(depth, 3)} data-on={on ? '' : undefined} data-off={tick === 'none' ? '' : undefined}>
-      {place.kids.length > 1
+    <div className="thread-place" data-testid="thread-place" data-place={place.id} data-depth={Math.min(depth, 3)} data-off={tick === 'none' ? '' : undefined}>
+      {opens
         ? <button type="button" className="btn btn-icon btn-sm thread-place-open" aria-expanded={open} aria-label={`${open ? 'Fold' : 'Open'} ${place.label}`} data-testid="thread-place-open" onClick={() => onOpen(place.id)}><DisclosureChevron open={open} /></button>
         : <span className="thread-place-open" aria-hidden="true" />}
       {ticks
-        ? <Checkbox checked={tick === 'all'} indeterminate={tick === 'some'} label={place.label} rowClassName="thread-place-name" data-testid="thread-place-tick" onChange={() => onPlaces(tickPlace(choice, tree, place.id))} />
-        : <button type="button" className="thread-place-name" aria-current={on || undefined} data-testid="thread-place-name" onClick={() => { if (!on && place.kids.length > 1 && !open) onOpen(place.id); onPlaces({ ...choice, only: on ? null : place.id }); }}>{place.label}</button>}
-      <span className="thread-place-count">{place.count || ''}</span>
+        ? <><Checkbox checked={tick === 'all'} indeterminate={tick === 'some'} label={place.label} rowClassName="thread-place-label" data-testid="thread-place-tick" onChange={() => onPlaces(tickPlace(choice, tree, place.id))} /><span className="thread-place-count">{place.count || ''}</span></>
+        : <RowKey label={place.label} count={place.count} testId="thread-place-name" aria-current={on ? 'page' : undefined} onPress={() => { if (!on && opens && !open) onOpen(place.id); onPlaces({ ...choice, only: on ? null : place.id }); }} />}
     </div>
   );
 }
@@ -58,6 +67,13 @@ function PlaceList({ node, p, onPlaces }: { node: string; p: ThreadPlaces; onPla
   const [ticks, setTicks] = useState(false);
   const [whole, setWhole] = useState<ReadonlySet<string>>(() => new Set());
   const onOpen = (id: string) => setOpen((was) => (was.includes(id) ? was.filter((x) => x !== id) : [...was, id]));
+  // The rows it brings stand where it stood: the keyboard goes on at the first of them.
+  const showWhole = (parent: string, key: HTMLElement) => {
+    const last = key.closest('.thread-place-more')?.previousElementSibling;
+    flushSync(() => setWhole((was) => new Set([...was, parent])));
+    last?.nextElementSibling?.querySelector<HTMLElement>('.thread-place-key, input')?.focus({ preventScroll: true });
+  };
+  const hides = hiddenPlaces(tree, choice.hidden);
   const level = (all: readonly Place[], parent: string, depth: number) => {
     // A place he hid is out of the list at rest, but for the one he looks at or into.
     const list = ticks ? all : all.filter((x) => placeTick(x, choice.hidden) !== 'none' || (choice.only !== null && covers(x.id, choice.only)));
@@ -71,15 +87,12 @@ function PlaceList({ node, p, onPlaces }: { node: string; p: ThreadPlaces; onPla
           return (
             <div key={x.id} role="group" aria-label={x.label} className="thread-place-branch">
               <PlaceRow place={x} depth={depth} open={open} ticks={ticks} p={p} onPlaces={onPlaces} onOpen={onOpen} />
-              {open && x.kids.length > 1 && level(x.kids, x.id, depth + 1)}
+              {open && kidsOf(x).length > 1 && level(x.kids, x.id, depth + 1)}
             </div>
           );
         })}
         {long && (
-          <div className="thread-place" data-depth={Math.min(depth, 3)}>
-            <span className="thread-place-open" aria-hidden="true" />
-            <button type="button" className="thread-place-name thread-place-more" data-testid="thread-place-more" onClick={() => setWhole((was) => new Set([...was, parent]))}>{list.length - rows.length} more</button>
-          </div>
+          <div className="thread-place-more" data-depth={Math.min(depth, 3)}><ListMoreRow data-testid="thread-place-more" onClick={(e) => showWhole(parent, e.currentTarget)}>{list.length - rows.length} more</ListMoreRow></div>
         )}
       </>
     );
@@ -87,19 +100,13 @@ function PlaceList({ node, p, onPlaces }: { node: string; p: ThreadPlaces; onPla
   const everything = choice.only === null && choice.kind === 'all';
   return (
     <div className="thread-places-list" data-testid="thread-places-list">
-      <div className="thread-place is-top" data-on={everything ? '' : undefined}>
-        <button type="button" className="thread-place-name" aria-current={everything || undefined} data-testid="thread-place-all" onClick={() => onPlaces({ ...choice, only: null, kind: 'all' })}>All</button>
-        <span className="thread-place-count">{p.total || ''}</span>
-      </div>
+      <RowKey label="All" count={p.total} testId="thread-place-all" aria-current={everything ? 'page' : undefined} onPress={() => onPlaces({ ...choice, only: null, kind: 'all' })} />
       {viewer !== 'main' && !ticks && ([['decide', 'To decide', p.decide], ['read', 'To read', p.total - p.decide]] as const).map(([kind, words, n]) => (
-        <div key={kind} className="thread-place is-top" data-on={choice.kind === kind ? '' : undefined}>
-          <button type="button" className="thread-place-name" aria-pressed={choice.kind === kind} data-testid={`thread-place-${kind}`} onClick={() => onPlaces({ ...choice, kind: choice.kind === kind ? 'all' : kind })}>{words}</button>
-          <span className="thread-place-count">{n || ''}</span>
-        </div>
+        <RowKey key={kind} label={words} count={n} testId={`thread-place-${kind}`} aria-current={choice.kind === kind ? 'page' : undefined} onPress={() => onPlaces({ ...choice, kind: choice.kind === kind ? 'all' : kind })} />
       ))}
       <div className="thread-places-head">
         <span>{ticks ? 'Untick what you do not want' : LEVEL_WORDS[viewer]}</span>
-        <button type="button" className="btn btn-link btn-sm" aria-pressed={ticks} data-testid="thread-places-ticks" onClick={() => setTicks(!ticks)}>{ticks ? 'Done' : choice.hidden.length ? `${choice.hidden.length} hidden` : 'Hide some'}</button>
+        <button type="button" className="btn btn-link btn-sm" aria-pressed={ticks} data-testid="thread-places-ticks" onClick={() => setTicks(!ticks)}>{ticks ? 'Done' : hides ? `${hides} hidden` : 'Hide some'}</button>
       </div>
       {level(tree, '', 0)}
     </div>
@@ -115,7 +122,7 @@ export function usePlacesSeat(root: RefObject<HTMLElement | null>, on: boolean):
     const pane = on && el && typeof getComputedStyle === 'function' ? scrollBoxOf(el) : null;
     if (!el || !pane) { setRoom(false); return undefined; }
     const read = () => {
-      setRoom(pane.clientWidth >= PLACES_ROOM_PX);
+      setRoom(pane.offsetWidth >= PLACES_ROOM_PX);
       el.style.setProperty('--places-pane', `${pane.clientHeight - (parseFloat(getComputedStyle(pane).scrollPaddingTop) || 0)}px`);
     };
     read();
@@ -134,8 +141,9 @@ export function PlacesColumn({ node, p, onPlaces }: { node: string; p: ThreadPla
 
 /** What the key says: the place he looks at, else what he left out. */
 function keyWords({ choice, tree }: ThreadPlaces): string {
+  const hides = hiddenPlaces(tree, choice.hidden);
   const kind = choice.kind === 'all' ? [] : [choice.kind === 'decide' ? 'To decide' : 'To read'];
-  const place = choice.only !== null ? [placeAt(tree, choice.only)?.label ?? 'One place'] : choice.hidden.length && !kind.length ? [`${choice.hidden.length} hidden`] : [];
+  const place = choice.only !== null ? [placeAt(tree, choice.only)?.label ?? 'One place'] : hides && !kind.length ? [`${hides} hidden`] : [];
   return [...place, ...kind].join(', ') || 'Filter';
 }
 
@@ -149,12 +157,16 @@ export function PlacesKey({ node, p, seat, onPlaces }: { node: string; p: Thread
   const placement = useMenuPlacement(open && !seat.column, holder, box, { align: 'right', minHeight: 240, onAnchorLost: () => close(false) });
   useOverlayLayer({ open: open && !seat.column, refs: [box, holder], onClose: (reason) => close(reason === 'escape') });
   const showing = open && !seat.column;
+  // The key he pressed gives its seat to the other one: the keyboard stays there.
+  const swapped = useRef(false);
+  const setColumn = (to: boolean) => { swapped.current = true; setOpen(false); seat.setColumn(to); };
+  useLayoutEffect(() => { if (swapped.current) holder.current?.querySelector('button')?.focus({ preventScroll: true }); swapped.current = false; }, [seat.column]);
   useLayoutEffect(() => { if (showing) box.current?.focus({ preventScroll: true }); }, [showing]);
   if (seat.column) {
-    return <span className="thread-places-key" ref={holder}><button type="button" className="btn btn-icon" aria-label="Hide the column of places" title="Hide the column of places" data-testid="thread-places-away" onClick={() => { setOpen(false); seat.setColumn(false); }}>{ICON_PANEL_LEFT_FILLED}</button></span>;
+    return <span className="thread-places-key" ref={holder}><button type="button" className="btn btn-icon" aria-label="Hide the column of places" title="Hide the column of places" data-testid="thread-places-away" onClick={() => setColumn(false)}>{ICON_PANEL_LEFT_FILLED}</button></span>;
   }
   const { choice } = p;
-  const picked = choice.only !== null || choice.kind !== 'all', chosen = picked || choice.hidden.length > 0;
+  const picked = choice.only !== null || choice.kind !== 'all', chosen = picked || hiddenPlaces(p.tree, choice.hidden) > 0;
   const words = keyWords(p), clear = picked ? 'Show every place again' : 'Show what is hidden';
   return (
     <span className={`thread-places-key${chosen ? ' is-chosen' : ''}`} ref={holder}>
@@ -167,7 +179,7 @@ export function PlacesKey({ node, p, seat, onPlaces }: { node: string; p: Thread
           <PlaceList key={node} node={node} p={p} onPlaces={onPlaces} />
           {(phone || seat.room) && (
             <div className="thread-places-menu-foot">
-              {seat.room && <button type="button" className="btn btn-sm btn-ghost" data-testid="thread-places-column-on" onClick={() => { setOpen(false); seat.setColumn(true); }}>{ICON_PANEL_LEFT}Keep it at the side</button>}
+              {seat.room && <button type="button" className="btn btn-sm btn-ghost" data-testid="thread-places-column-on" onClick={() => setColumn(true)}>{ICON_PANEL_LEFT}Keep it at the side</button>}
               {phone && <button type="button" className="btn btn-sm" data-testid="thread-places-close" onClick={() => close(true)}>Close</button>}
             </div>
           )}
@@ -184,7 +196,7 @@ export function PlacesFoot({ p, empty, onPlaces }: { p: ThreadPlaces; empty: boo
   return (
     <p className="thread-places-foot" data-testid="thread-places-foot">
       {p.hiddenHere > 0
-        ? <><span>{p.hiddenHere} hidden by you.</span><button type="button" className="btn btn-link btn-sm" data-testid="thread-places-show-hidden" onClick={() => onPlaces({ ...choice, hidden: [] })}>Show them</button></>
+        ? <><span>{p.hiddenHere} hidden by you.</span><button type="button" className="btn btn-link btn-sm" data-testid="thread-places-show-hidden" onClick={() => onPlaces(showHiddenHere(choice))}>Show them</button></>
         : <><span>Nothing from there now.</span><button type="button" className="btn btn-link btn-sm" onClick={() => onPlaces({ ...choice, only: null, kind: 'all' })}>Show all</button></>}
     </p>
   );

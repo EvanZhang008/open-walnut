@@ -8,9 +8,9 @@
  */
 import { orgDisplayTitle } from './org-tree.js';
 import { isNode, type FollowTask, type OrgPlaces } from './thread-follow.js';
-import type { ThreadWhere, WhereNamed } from './thread-where-types.js';
+import type { ThreadWhere, WhereNamed } from './thread-types.js';
 
-export type { ThreadWhere, WhereNamed } from './thread-where-types.js';
+export type { ThreadWhere, WhereNamed } from './thread-types.js';
 
 const named = (t: FollowTask): WhereNamed => ({ id: t.id, title: orgDisplayTitle(t) });
 /** A lead that answers for projects besides its own. */

@@ -4,7 +4,7 @@ import { errorBodyCode } from './coming-back-codes';
 import { keepWrite, type KeptOpts } from './kept-writes';
 import { draftKey } from '@/utils/drafts';
 import { ownerField } from './thread-owner';
-import type { ThreadWhere } from '../../../src/core/org/thread-where-types';
+import type { ThreadWhere } from '../../../src/core/org/thread-types';
 import { asStored, onThreads } from '../../../src/core/org/kept-served';
 import type { ImageAttachment } from './chat';
 import type { AckPlaced, AckWaits, BranchVia, LayerParent, ThreadBranchOf, ThreadGroup } from '@open-walnut/thread-groups';
