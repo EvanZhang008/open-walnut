@@ -42,6 +42,8 @@ const his = (n: number, req: number, replies: Raw[] = [], over: Raw = {}): Raw =
   const a = replies.filter((r) => r.kind === 'answer').at(-1)
   return { id: tm(n), at: at(n), text: `Is bed ${n} planted?`, via: 'follow-up', req, round: String.fromCharCode(64 + req), ownAnswer: true, ...(replies.length ? { replies } : {}), ...(a ? { answer: { text: a.text, at: a.at }, answerFiled: 'made-up', ...(a.acted ? { readAt: a.acted.at } : {}) } : {}), ...over }
 }
+/** The last two digits of a reply made here; one a write made keeps its whole id, whose end may be any two characters. */
+const short = (id: string): string => (id.startsWith('rp-0000000000') ? id.slice(-2) : id)
 const READ = { acted: { at: at(12), how: 'ack' } }
 const ASK = { state: 'needs', ask: 'Medlar or quince?', askId: 'ask-trees1', options: [{ label: 'Medlar' }, { label: 'Quince' }], needsAt: at(33) }
 const asked = (n: number, name: string, min: number): Raw => reply(n, name, min, { kind: 'ask', askId: ASK.askId, ask: ASK.ask, text: ASK.ask, options: ['Medlar', 'Quince'] })
@@ -58,9 +60,9 @@ describe.each([['files', false], ['the database', true]] as const)('his words in
   }
   const type = async (over: Raw) => { await fileThreadMessage(N, { text: 'And the gate?', via: 'follow-up', threadId: T, at: at(60), ...over } as never); return card() }
   /** Each reply of the thread: how he handled it. */
-  const acts = (t: Raw) => Object.fromEntries(t.messages.flatMap((m: Raw) => validReplies(m.replies) as Raw[]).map((r: Raw) => [r.id.slice(-2), r.acted?.how ?? 'unread']))
+  const acts = (t: Raw) => Object.fromEntries(t.messages.flatMap((m: Raw) => validReplies(m.replies) as Raw[]).map((r: Raw) => [short(r.id), r.acted?.how ?? 'unread']))
   /** And what the card says of each, by the one rule of the page. */
-  const says = (t: Raw) => { const s = status5Of(t as never, Date.now()).messages as Raw; return Object.fromEntries(Object.entries(s).filter(([id]) => id.startsWith('rp-')).map(([id, x]) => [id.slice(-2), x])) }
+  const says = (t: Raw) => { const s = status5Of(t as never, Date.now()).messages as Raw; return Object.fromEntries(Object.entries(s).filter(([id]) => id.startsWith('rp-')).map(([id, x]) => [short(id), x])) }
   /** The answers the older count still has him read (thread-view.ts). */
   const unreadOld = (t: Raw) => (cardView(t as never, new Set(), { reply: true }).entries ?? []).map((x: Raw) => x.ackId?.slice(-2))
   beforeEach(async () => {
