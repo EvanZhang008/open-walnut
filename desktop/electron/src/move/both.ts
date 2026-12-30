@@ -33,6 +33,8 @@ export const endOf = (version: string): string => versionOf(`ended ${version}`)
  */
 export function takenBack(file: Line[], here: Line[]): { versions: string[]; asides: Aside[] } {
   const out = { versions: [] as string[], asides: [] as Aside[] }
+  // Always so in the Swift app, where a kept picture could not even be read: there is no File there.
+  if (file.length === 0) return out
   const locals = (lines: Line[]): Line[] => lines.filter((l) => l.kind === 'local')
   const times = (lines: Line[]): Record<string, number> => timesIn(locals(lines).filter((l) => isTimes(String(l.key))).map((l) => String(l.value)))
   const [was, is] = [times(file), times(here)]

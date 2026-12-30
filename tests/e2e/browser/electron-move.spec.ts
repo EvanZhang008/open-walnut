@@ -207,8 +207,8 @@ test('writes that never reached the disk are made again; a broken file changes n
   // As after a power cut: the app believes the words are in, the store is empty.
   fs.rmSync(path.join(data, 'Local Storage'), { recursive: true })
   const again = await open()
-  // One line for each address; the three lists count for themselves and for the one thing in each.
-  expect(events('drafts_lost_since').map((e) => e.versions)).toEqual([20, 1])
+  // One line for each address; the three lists count for themselves and for the one thing in each, the three drafts with their time and without.
+  expect(events('drafts_lost_since').map((e) => e.versions)).toEqual([23, 1])
   expect(again.first.get('draft:session:aaaa-1111')).toBe('Please look at the log first')
   await quit()
 

@@ -156,6 +156,19 @@ describe('the script the Swift app carries', () => {
     for (const f of ['moved.log', 'state.json', 'export.jsonl']) expect(fs.statSync(path.join(a.back, f)).mode & 0o777, f).toBe(0o600)
   })
 
+  it('takes words in beside a picture kept in a database, which it cannot read itself: there is no Blob there', async () => {
+    const a = app()
+    const r = a.idb.open('made-up-kept-files', 1)
+    await new Promise<void>((yes, no) => {
+      r.onupgradeneeded = () => { r.result.createObjectStore('files').put({ picture: new Blob(['made up']) }, 7) }
+      r.onsuccess = () => { r.result.close(); yes() }
+      r.onerror = () => no(r.error!)
+    })
+    leave(a.userData, [local('draft:a', 'words'), meta({ 'draft:a': 1 })])
+    const { said, log } = await runWordsBack(script, a)
+    expect([said.failed, log.find((l) => l.startsWith('drafts_moved')), a.store.getItem('draft:a')]).toEqual([undefined, expect.stringContaining('"problems":[]'), 'words'])
+  })
+
   it('a page that hangs ends at the deadline, and counts as one of three tries; then it is said', async () => {
     const a = app()
     leave(a.userData, [local('draft:a', 'words'), meta({ 'draft:a': 1 })])
