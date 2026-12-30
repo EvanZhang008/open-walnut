@@ -159,6 +159,30 @@ describe('the task\'s own files come from wherever they are', () => {
     expect(work.summary.join('\n')).toMatch(/1 file this task changed under dot folders .*\.config\/tool\.json/);
   }, 60_000);
 
+  it('of a folder others may work in, only the files the task wrote go, the session continues beside them, and another task\'s stay unread', async () => {
+    const notes = path.join(W.root, 'code/one/notes');
+    write(path.join(notes, 'plans/mine.md'), 'mine\n'); write(path.join(notes, 'theirs.md'), 'another task\n'); write(path.join(notes, 'plans/theirs.md'), 'another task\n');
+    const theirs = path.join(notes, 'their-repo');
+    write(path.join(theirs, 'r.txt'), 'r\n'); git(theirs, 'init', '-q'); commit(theirs, 'theirs'); write(path.join(theirs, 'open.txt'), 'open\n');
+    const ours = path.join(notes, 'our-repo');
+    write(path.join(ours, 'o.txt'), 'o\n'); git(ours, 'init', '-q'); commit(ours, 'ours'); write(path.join(ours, 'new.txt'), 'new\n'); write(path.join(ours, 'not-ours.txt'), 'x\n');
+    W.changes = [wrote(notes, 'plans/mine.md'), wrote(ours, 'new.txt')];
+    const s = session(notes);
+    const looked = planFiles(await planWork({ client, session: s, sourceHost: 'one', targetHost: 'two', moveId: 'look', sourceTaskDir: W.taskDir('one'), targetTaskDir: 'the task directory', existing: [], targetMoves: true, canInto: false, look: true }));
+    const work = await move(s, 'two');
+    expect(looked).toEqual(work.files);
+    expect(files(W.taskDir('two'))).toEqual(['notes/plans/mine.md', 'our-repo/new.txt', 'our-repo/o.txt']);
+    expect(work).toMatchObject({ cwd: path.join(W.taskDir('two'), 'notes'), held: 'shared' });
+    expect(work.files.stays).toContainEqual(expect.objectContaining({ code: 'folder', names: [notes], why: expect.stringContaining('others may work there too') }));
+    expect(work.summary.join('\n')).toMatch(/notes: not copied \(a folder outside the task directory.*only what this task's record says it wrote there.*If a command of this task made one of them, copy it from there\./);
+    expect(files(notes)).toContain('plans/mine.md');
+    // One whose record names nothing there: nothing rides, and the session goes on in the task directory.
+    W.changes = [];
+    const none = await move(session(notes), 'three');
+    expect(none.cwd).toBe(W.taskDir('three'));
+    expect(files(W.taskDir('three'))).toEqual([]);
+  }, 60_000);
+
   it('an edit in a submodule of the shared checkout is no part of it, and still comes', async () => {
     const lib = path.join(shared, 'lib');
     fs.mkdirSync(lib); git(lib, 'init', '-q'); write(path.join(lib, 'l.txt'), 'l\n'); commit(lib, 'lib'); write(path.join(lib, 'mine.txt'), 'mine\n');

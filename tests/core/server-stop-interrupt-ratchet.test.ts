@@ -218,7 +218,7 @@ describe('a long transfer waits out a dropped link', () => {
   const CALLERS: Record<string, { count: number; way: string }> = {
     'src/core/sessions/engine-switch.ts': { count: 1, way: 'task_move: runEngineSwitch runs a move under the link wait up to its start' },
     'src/core/transfer/task-work.ts': { count: 2, way: 'inside moveWork, which moveTaskWork runs under withLinkWait' },
-    'src/core/transfer/work-plan.ts': { count: 4, way: 'planWork: called from moveWork (under withLinkWait), and from the look before a move (work-look.ts), whose route has a deadline and says the host is away' },
+    'src/core/transfer/work-plan.ts': { count: 3, way: 'planWork: called from moveWork (under withLinkWait), and from the look before a move (work-look.ts), whose route has a deadline and says the host is away' },
     'src/core/transfer/held-folder.ts': { count: 3, way: 'lookAtFolder and ownOf: called from moveWork and from work-copy\'s place, each under withLinkWait' },
     'src/core/transfer/move-unstarted.ts': { count: 2, way: 'moveTaskWork waits itself; the look at a shared checkout, and its clone, run under withLinkWait (2 min)' },
     'src/core/transfer/fetch-left-work.ts': { count: 1, way: 'moveTaskWork waits itself; one that fails is tried again, and at the host\'s next connect' },

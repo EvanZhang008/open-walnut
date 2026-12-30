@@ -317,7 +317,7 @@ async function carryDurableCrons(io: RecordsIo, i: CarryRecordsInput, out: Engin
   if (!i.sourceCwd || !i.targetCwd) return;
   const from = join(i.sourceCwd, CRON_FILE);
   if (!await io.exists(i.sourceHost, from).catch((e: unknown) => { if (interruptedByShutdown(e)) throw e; return false; })) return;
-  // So does every session that ran in a home, a temp folder or Walnut's data folder.
+  // So does every session that ran in a folder others share (a home, notes, Walnut's data).
   if (i.sharedCwd || heldOf(i)) {
     miss(out, `The scheduled tasks of ${i.sourceCwd} (${from}) stay on the old host and run there: other sessions share them. Recreate here (CronCreate) only one this task made for itself.`, { kind: 'scheduled' });
     return;

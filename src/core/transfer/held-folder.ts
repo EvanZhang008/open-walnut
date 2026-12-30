@@ -8,7 +8,7 @@
  *   lookAtFolder   what the session's folder is, asked before anything is packed. The folder is judged
  *                  here first: asking a home folder's daemon for a pack was refused, so no task that
  *                  ran in one could move.
- *   ownOf          what of it is this task's, by the session's record of what it changed:
+ *   ownOf          what of it, or of any other folder outside the task directory, is this task's, by the session's record of what it changed:
  *                    loose files            → one piece of just those files
  *                    a checkout inside it   → that repository with only those files' changes and its
  *                                             own branch, as a shared checkout the session ran in
@@ -74,7 +74,7 @@ export function heldByPath(dir: string, host: string): Held | null {
 /** `root` is the folder's real path: a home is often a link (/home to /local/home), and a session's files are named by either. */
 export type FolderLook =
   | { kind: 'held'; root: string; held: Held }
-  /** A plain folder of its own. */
+  /** Any other plain folder: others may work in it too, so of it a move takes only what `ownOf` answers. */
   | { kind: 'plain'; root: string }
   | { kind: 'git'; root: string; meta: PackMeta };
 

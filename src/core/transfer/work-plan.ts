@@ -11,7 +11,8 @@
  *   - its isolated workspace (`ownRoots`), whole, whether or not the session ran in it;
  *   - of a checkout others may share: only the files the session itself changed there and its own
  *     branch, never another writer's (2026-11-12: a move shipped 2,240 commits of a shared main);
- *   - of a home, system or temp folder: only the files the session wrote there (held-folder.ts);
+ *   - of any other folder outside those (notes, ~/projects, a home, a temp folder), which others may work in
+ *     too: only the files the session wrote there (held-folder.ts), whoever else's are beside them;
  *   - what the session wrote anywhere else: those files, from wherever they are.
  * A key or a sign-in never rides (lib/secret-names.ts).
  *
@@ -35,10 +36,8 @@ import { cloneUrlOf, sameRepoUrl, TaskWorkError } from './work-words.js';
 
 type Client = typeof import('./daemon-transfer-client.js');
 
-/** Files of one piece together: the task directory's loose files, a plain folder, a repository's untracked files. */
+/** Files of one piece together: the task directory's loose files, those of a folder others share, a repository's untracked files. */
 export const MAX_PIECE_BYTES = 200 * 1024 * 1024;
-/** A plain folder outside the task directory that holds more repositories than this is where people keep their checkouts, not one task's work. */
-const MAX_REPOS_IN_FOLDER = 5;
 /** Repositories inside others that ride in one move, and clean ones cloned again: past these they are named. */
 const MAX_INNER = 40;
 const MAX_CLEAN = 10;
@@ -231,7 +230,8 @@ export async function planWork(o: PlanWorkOptions): Promise<WorkPlan> {
     }
   }
 
-  const takeOwnOf = async (root: string, from: string, elsewhere: boolean): Promise<boolean> => {
+  /** Of a folder others may work in, what the session's record says it wrote. `rel`: the name its loose files' folder gets. */
+  const takeOwnOf = async (root: string, from: string, elsewhere: boolean, rel: string): Promise<{ some: boolean; loose?: Packed }> => {
     const own = await ownOf({
       client, host: sourceHost, session, root, cwd: from, taskDir: sourceTaskDir, maxBytes: MAX_PIECE_BYTES, outDir: () => outDir(n++),
       covered: elsewhere ? (p) => coveredItself.has(p) || packed.some((x) => x.piece.kind === 'checkout' && x.piece.source === p)
@@ -239,41 +239,37 @@ export async function planWork(o: PlanWorkOptions): Promise<WorkPlan> {
       packWith: wholly, outsideIsAskedApart: whole,
       packCheckout: (meta, opts) => packAgainstTarget(against(rootsOf(meta)), { ...opts, outDir: outDir(n++), ...wholly }),
     });
-    if (own.loose) packed.push({ piece: { kind: 'files', source: root, rel: nameFor(elsewhere ? 'files-elsewhere' : `${path.posix.basename(root) || 'root'}-files`), own: own.loose.own }, pack: own.loose.pack });
+    const loose: Packed | undefined = own.loose && { piece: { kind: 'files', source: root, rel: nameFor(rel), own: own.loose.own }, pack: own.loose.pack };
+    if (loose) packed.push(loose);
     for (const c of own.checkouts) {
       packed.push({ piece: { kind: 'checkout', source: c.root, rel: nameFor(path.posix.basename(c.root)) }, pack: c.pack });
       // A checkout the session only reached into keeps its files: the copy is the task's.
       if (!elsewhere && c.clear) noteClearable(c.root, c.pack);
     }
     for (const s of own.stayed) stayed(s, 'folder', s, 'not carried');
-    return !!own.loose || own.checkouts.length > 0;
+    return { some: !!loose || own.checkouts.length > 0, ...(loose ? { loose } : {}) };
   };
 
   if (!cwdPiece && cwd && !inTaskDir) {
     const at = await lookAtFolder(client, sourceHost, cwd, outDir(n++), wholly);
-    plan.held = at.kind === 'held' ? at.held : null;
+    // The folder's own records (its scheduled tasks, its memory) are the others' too, and stay with it (engine-records.ts).
+    plan.held = at.kind === 'held' ? at.held : at.kind === 'plain' ? 'shared' : null;
     if (at.kind === 'git') for (const p of [at.root, at.meta.relCwd ? cwd.slice(0, -at.meta.relCwd.length) : cwd]) coveredItself.add(trimDir(p));
     else for (const p of [at.root, cwd]) covered.add(p);
     if (at.kind === 'git') cwdPiece = await takeShared(at.meta);
     else if (at.kind === 'held' && at.held === 'data') {
       notes.push(`${at.root}: Walnut's data folder; nothing of it was copied and nothing in it changed. The session reads and writes what is in it through Walnut's tools (memory_read, note_read, task_get, ...).`);
-    } else if (at.kind === 'held') {
-      const some = await takeOwnOf(at.root, cwd, false);
-      stayed(`${at.root}: not copied (a home, system or temp folder, or one that holds Walnut's data)${some ? ', only what this task\'s record says it wrote there' : '; its record names no file it wrote there that could ride'}. Every other file there stayed. The session continues in the task directory.`, 'folder', at.root, 'a home, system or temp folder is never copied');
     } else {
-      // A plain folder outside the task directory (notes, a scratch dir): it moves whole, up to the size cap.
-      const pack = await client.packWorkspace(sourceHost, { cwd, outDir: outDir(n++), asDir: true, maxTarBytes: MAX_PIECE_BYTES, ...wholly });
-      const repos = pack.meta.inner?.length ?? 0;
-      const big = pack.meta.tooLarge || pack.meta.stays?.some((s) => s.why === 'large');
-      if (!big && repos <= MAX_REPOS_IN_FOLDER) {
-        cwdPiece = { piece: { kind: 'files', source: at.root, rel: nameFor(path.posix.basename(at.root)) }, pack };
-        packed.push(cwdPiece);
-        await takeInner(cwdPiece, takeInside(cwdPiece));
-      } else {
-        const why = big ? `over ${MAX_PIECE_BYTES / 1024 ** 2} MB` : `it holds ${repos} repositories`;
-        const some = whole ? await takeOwnOf(at.root, cwd, false) : false;
-        stayed(`${at.root}: not copied whole, ${why}${some ? '; only what this task\'s record says it wrote there came along' : ''}. The session continues in the task directory.`, big ? 'large' : 'folder', at.root, why);
-      }
+      // A home is everyone's by its nature; any other folder may be: another task's files lie beside this one's,
+      // and nothing but the record tells them apart.
+      const base = path.posix.basename(at.root) || 'root';
+      const own = await takeOwnOf(at.root, cwd, false, at.kind === 'held' ? `${base}-files` : base);
+      // The files keep their places under it, so the session goes on beside them; of a home, in the task directory.
+      if (at.kind === 'plain' && own.loose) { cwdPiece = own.loose; plan.relCwd = ''; }
+      const [what, why] = at.kind === 'held'
+        ? ['a home, system or temp folder, or one that holds Walnut\'s data', 'a home, system or temp folder is never copied']
+        : ['a folder outside the task directory, where others may work too', 'others may work there too, so only the files this task is known to have written move'];
+      stayed(`${at.root}: not copied (${what})${own.some ? ', only what this task\'s record says it wrote there' : '; its record names no file it wrote there that could ride'}. Every other file there stayed. ${FETCH_OWN} The session continues in ${cwdPiece ? 'the folder with its files' : 'the task directory'}.`, 'folder', at.root, why);
     }
   }
 
@@ -380,7 +376,7 @@ export async function planWork(o: PlanWorkOptions): Promise<WorkPlan> {
   }
   // What the session wrote in none of these: another checkout, a script in a temp folder.
   // One with no session yet (move-unstarted.ts) wrote nothing.
-  if (whole && session.claudeSessionId) await takeOwnOf('/', '/', true);
+  if (whole && session.claudeSessionId) await takeOwnOf('/', '/', true, 'files-elsewhere');
   plan.cwdPiece = cwdPiece;
   return plan;
 }
