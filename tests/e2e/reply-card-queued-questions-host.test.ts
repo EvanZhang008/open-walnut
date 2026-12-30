@@ -153,6 +153,22 @@ describe('a host-run session: questions queued while a turn runs each get their 
     oven = id
   }, 120_000)
 
+  it('three typed in the chat, each line naming the message before: each is on the card with the end of its own turn', async () => {
+    const asks = ['How long does the rye rise?', 'And the spelt?', 'Who feeds the starter?']
+    let before = (await thread(oven)).messages.at(-1)!.req!
+    forgetHostJudged(SID)
+    const held: QueuedMessage[][] = []
+    for (const q of asks) { await say(q); const rows = await cliTakes(); await handToHost(rows); held.push(rows) }
+    noteHostJudged(SID, HOST)
+    hostLineStarts(held[0]!)
+    for (const [i, rows] of held.entries()) {
+      const next = held[i + 1]
+      await hostTurnEnds(rows, said(oven, `Answer number ${i + 1}.`).replace('/>', ` continues="#${before}"/>`), next ? { next: () => hostLineStarts(next) } : {})
+      await vi.waitFor(async () => { expect((await mineOf(oven, asks)).map((m) => m.text)).toEqual(asks.slice(0, i + 1)) }, { timeout: 15_000, interval: 200 })
+      before = Number(/his message \(#(\d+)\)/.exec(rows[0]!.message)![1])
+    }
+  }, 120_000)
+
   it('a leader restart after the hand-over: the ledger is read back, each answer still under its own question', async () => {
     const asks = ['Which tray for the rye?', 'And for the spelt?', 'How hot is the oven?']
     const answers = ['The rye goes on the top tray.', 'The spelt goes on the middle tray.', 'The oven runs at 230 degrees.']

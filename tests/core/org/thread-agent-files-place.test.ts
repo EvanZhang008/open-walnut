@@ -61,8 +61,8 @@ describe('placeTurn: the turn\'s lines alone place his messages', () => {
     expect(place([line('th-p1', { title: 'Tomato label' })])).toEqual({ 'th-p1': { how: 'opened' }, 'th-p2': { how: 'join', into: 'th-p1' } })
   })
 
-  it('lines for two threads and none for P: chat; a merge line on P puts it on its target', () => {
-    expect(place([line('th-compost'), line('th-acme')], [p1])).toEqual({ 'th-p1': { how: 'chat' } })
+  it('lines for two threads and none for P: the last of them; a merge line on P puts it on its target', () => {
+    expect(place([line('th-compost'), line('th-acme')], [p1])).toEqual({ 'th-p1': { how: 'join', into: 'th-acme' } })
     expect(place([line('th-compost'), line('th-acme'), { thread: 'th-p1', merge: 'th-acme' }], [p1])).toEqual({ 'th-p1': { how: 'opened' } })
   })
 

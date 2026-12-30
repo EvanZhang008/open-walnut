@@ -92,28 +92,23 @@ export function placementLines(file: Pick<ThreadsFile, 'threads'>, reads: readon
  *  1. A line names it in any form: the node's word already, `opened` (its marks go, it is a card).
  *  2. Else a line's continues names it: it `join`s that line's thread, however many the lines write (2026-12-28: a reply on two
  *     threads left his question on neither, and its answer went under his older one). Named by two lines, the first whose thread can take it has it.
- *  3. Else, where a line there has words and names no message of his (or none there names one), the turn's lines write exactly one thread (a merge line writes its target; a thread merged
- *     away by a line writes none), open here and not waiting on a decision his words could answer (one
- *     asked after them, as by this turn's own line, they cannot; with every message read on its own, none can by joining,
- *     asked-answer.ts): it `join`s that one.
- *  4. Else (no line, or lines for two or more threads, or the one waits on his decision): `chat`.
+ *  3. Else the thread of the last line that can take it (open here, and not waiting on a decision his words could answer): what he
+ *     wrote in the turn goes where the turn wrote, also when its lines name other messages of his (where each line names the
+ *     message before, quick questions would else each stand one answer early, and the last one would be chat). A merge
+ *     line writes its target; a thread merged away by a line writes none.
+ *  4. Else (no line, or none that can): `chat`.
  * No clock and no reading of his words: the node's lines, and through joinable one order alone (whether
  * a decision was asked after his words, thread-one-matter.ts waitsOnHisDecisionFor). Pure but for the switches.
  */
 export function placeTurn(threads: readonly OrgThread[], lines: readonly CardTag[], marked: readonly Pick<OrgThread, 'id'>[]): Map<string, TurnPlace> {
   const byId = new Map(threads.map((t) => [t.id, t] as const));
   const away = new Set(lines.filter((c) => c.merge && c.merge !== c.thread).map((c) => c.thread));
-  const takers = [...new Set(lines.map(writtenBy))].filter((id) => !away.has(id));
-  // A line that says which of his lines it is for takes those alone (2026-12-28: his question about another matter came with them, and
-  // stood there with no answer). Words beside it on a line that names none are for what he asks now: that comes, with its answer.
-  const its = lines.filter((c) => writtenBy(c) === takers[0]), takesTurn = !its.some(namesHis) || its.some((c) => !namesHis(c) && !onlyTells(c) && !!c.part?.trim());
-  const one = takers.length === 1 && takesTurn ? byId.get(takers[0]!) : undefined;
   const out = new Map<string, TurnPlace>();
   for (const p of marked) {
-    const said = lines.find((c) => !away.has(writtenBy(c)) && namesHisLine(c, byId.get(p.id)) && joinable(byId.get(writtenBy(c)), byId.get(p.id))), to = said ? byId.get(writtenBy(said)) : one;
-    const into = joinable(to, byId.get(p.id)) ? to : undefined;
+    const his = byId.get(p.id), can = (c: CardTag): boolean => !away.has(writtenBy(c)) && joinable(byId.get(writtenBy(c)), his);
+    const by = lines.find((c) => namesHisLine(c, his) && can(c)) ?? [...lines].reverse().find(can), into = by && writtenBy(by);
     if (lines.some((c) => namesIt(c, p.id))) out.set(p.id, { how: 'opened' });
-    else if (into && into.id !== p.id) out.set(p.id, { how: 'join', into: into.id });
+    else if (into) out.set(p.id, { how: 'join', into });
     else out.set(p.id, { how: 'chat' });
   }
   return out;

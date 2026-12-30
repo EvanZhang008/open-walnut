@@ -86,12 +86,12 @@ describe('a reply on two threads, his newest line only in the chat', () => {
     await ends(next.rows, two([pond, 'Dry until noon.', line(pond, 'Dry until noon')], [compost, 'The heap is covered.', line(compost, 'Covered')]))
   }, 120_000)
 
-  it('(d) named by neither', async () => {
+  it('(d) named by neither: on the card the last line writes', async () => {
     const q = await asks('Is the hose long enough?')
     expect(q.rows[0]!.message, 'no refusal of the number (c) named').not.toContain('was not applied')
     await ends(q.rows, two([pond, 'The fish come on Friday.', line(pond, 'Fish on Friday')], [compost, 'The heap is warm.', line(compost, 'The heap is warm')]))
-    await vi.waitFor(async () => expect(await on('Is the hose long enough?')).toEqual([]), { timeout: 20_000, interval: 100 })
+    await vi.waitFor(async () => expect(await on('Is the hose long enough?')).toEqual([compost]), { timeout: 20_000, interval: 100 })
     const next = await asks('Thanks')
-    expect(next.rows[0]!.message).toContain(`On no thread, kept as chat: #${q.n} "Is the hose long enough?"`)
+    expect(next.rows[0]!.message).toContain(`Put on ${compost}: #${q.n} "Is the hose long enough?"`)
   }, 90_000)
 })

@@ -184,8 +184,9 @@ function saidOfRequests(on: readonly TurnPiece[]): Partial<CardTag> {
  * names one, as nearly always. A turn is one line per thread, its last one's, so an earlier line's continues was lost and its
  * words went where the last line's did (2026-12-26: a late result for #28, then the answer to #80, were one reply under
  * neither; and a result named for #36, then a plain line, went to his newest question). The last group is the line's own.
- *  - A line that names none and has a result is for his newest question, with a line that names that one.
- *  - One that only tells, or says again what a named line said, goes with that line.
+ *  - A line that names none is for his newest question, with a line that names that one, also one that only tells (joined
+ *    to the answer to an older question, such words would leave his newest with none).
+ *  - One that says again what a named line said goes with that line.
  *  - A decision holds the words that name none, as one message that says it all and asks; never an answer that names its Request.
  * A close and a merge's words are never taken apart: they are the line's own, which is the turn's last. Pure.
  */
@@ -195,7 +196,7 @@ function byRequest(on: readonly TurnPiece[], t: OrgThread | undefined, endedAt?:
   const asked = t && !t.movedTo && endedAt ? new Edit(t).askedBy(endedAt) : undefined, newest = asked ? JSON.stringify({ key: asked }) : '';
   const same = (a: string, b: string) => a === b || (!!newest && ((!a && b === newest) || (!b && a === newest)));
   type Group = { key: string; on: TurnPiece[]; corrects?: true };
-  let groups: Group[] = [], lead: TurnPiece[] = [];
+  let groups: Group[] = [];
   for (const p of on) {
     // Each correction is a message of its own, and so is what is said of its Request after it, in the order they were said
     // (2026-12-27: two corrections were joined into one that said both). The same words twice are one.
@@ -207,18 +208,15 @@ function byRequest(on: readonly TurnPiece[], t: OrgThread | undefined, endedAt?:
     if (corrects || (newestOf?.corrects && !decides(p) && (key || !onlyTells(p.c)))) {
       const again = newestOf && !newestOf.corrects === !corrects && newestOf.on.some((x) => says(x.text, p.text) || says(p.text, x.text));
       if (again) newestOf.on.push(p);
-      else { groups.push({ key, on: [...lead, p], ...(corrects ? { corrects } : {}) }); lead = []; }
+      else groups.push({ key, on: [p], ...(corrects ? { corrects } : {}) });
       continue;
     }
-    const last = groups.at(-1);
     const again = groups.find((g) => (!key || !g.key) && g.on.some((x) => says(x.text, p.text) || says(p.text, x.text)));
-    const its = again ?? (key || !onlyTells(p.c) ? open.filter((g) => decides(p) ? !key && !g.key : same(g.key, key)).at(-1) : last);
-    if (!its && !key && onlyTells(p.c)) { lead.push(p); continue; }
+    const its = again ?? open.filter((g) => decides(p) ? !key && !g.key : same(g.key, key)).at(-1);
     if (its) groups = [...groups.filter((g) => g !== its), { key: its.key || key, on: [...its.on, p] }];
-    else { groups.push({ key, on: [...lead, p] }); lead = []; }
+    else groups.push({ key, on: [p] });
   }
   if (!groups.length || groups.slice(0, -1).some((g) => g.on.some(decides))) return null;
-  groups.at(-1)!.on.push(...lead);
   return groups.map((g) => g.on);
 }
 
