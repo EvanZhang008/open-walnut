@@ -47,7 +47,7 @@ import { letterOriginOf } from './letter-origin.js';
 import { awaitsUserDecision } from './open-decision.js';
 import { INFO_NOT_INBOX_MESSAGE, passesInfoRule } from './info-letter-rule.js';
 import { kindOfLetter } from './walnut-letters/registry.js';
-import { letterJoinedBy, matterLetterFor, noteJoinedOp, alertLettersAbout, adoptLetterInto } from './letter-fold.js';
+import { letterJoinedBy, noteJoinedOp } from './letter-fold.js';
 import { credentialAskBeyond, credentialAskWithin, credentialFullNote } from './credential-full.js';
 import { foldKeepOf, readFoldKeep, restoreFold, restoreFolds, writeFoldKeep, type FoldKeep } from './fold-keep.js';
 import { walnutLetterLanguage, type LetterLang } from './walnut-letters/languages.js';
@@ -805,9 +805,8 @@ export async function narrowSignIn(id: string, done: RenewedSignIn | undefined, 
  * Close the letter an alert sent or joined once its matter is over (op `opKey`; `letterId` when the
  * alert holds one; `done`: the machine and credential kinds it saw renewed). Every alert closes its
  * letters here, one rule for all (2026-12-21 reviews):
- *   - Another sender's letter, when the alert names no `done` (a matter, not a sign-in): kept, it
- *     may say more; one a matter fold joined (letter-fold.ts) is told, once, that the alert's part
- *     of it is over (`joinedNote`).
+ *   - Another sender's letter, when the alert names no `done` (not a sign-in; an older Walnut let one
+ *     join): kept, it may say more.
  *   - A letter that still asks for something else (credentialAskLeft: another machine, another kind
  *     of this one) is narrowed to what is left and stays open, whoever sent it: nobody else is told
  *     to ask again. An alert that cannot say what it saw done keeps another sender's such letter.
@@ -817,7 +816,7 @@ export async function narrowSignIn(id: string, done: RenewedSignIn | undefined, 
  */
 export async function archiveAlertLetter(
   ref: { letterId?: string; opKey: string },
-  opts: { done?: { host: string; kinds?: readonly CredentialKind[] }; reason: string; joinedNote?: string },
+  opts: { done?: { host: string; kinds?: readonly CredentialKind[] }; reason: string },
 ): Promise<'archived' | 'settled' | 'narrowed' | 'kept' | 'none'> {
   let letter = ref.letterId ? await getLetter(ref.letterId, { deferBodies: true }) : await findLetterByOp(ref.opKey);
   // Its letter is gone or closed while a letter that took its op (letter-fold.ts) is open: that one is
@@ -831,14 +830,7 @@ export async function archiveAlertLetter(
   const ask = letter.credentialAsk;
   // Not its own, and it cannot say what it saw done: never its to close, whatever the letter asks
   // (2026-12-21 review: a battery close settled an agent's letter that also asked a sign-in).
-  if (!own && !opts.done) {
-    if (opts.joinedNote && letter.joinedOps?.includes(ref.opKey)) {
-      try { await agentReply(letter.id, { text: opts.joinedNote }, { sender: { sessionId: 'external', host: 'local' }, quiet: true }); } catch (err) {
-        log.notif.warn('human-inbox: an alert could not say its part is over in a letter it joined', { letterId: letter.id, opKey: ref.opKey, error: errMsg(err) });
-      }
-    }
-    return 'kept';
-  }
+  if (!own && !opts.done) return 'kept';
   if (ask) {
     const did = await narrowSignIn(letter.id, opts.done, (l) => (own && !l.joinedOps?.length ? { archive: true } : { settle: opts.reason }));
     if (did !== 'gone') return did === 'unchanged' ? 'narrowed' : did;
@@ -972,7 +964,7 @@ export async function sendLetterOnce(
   let first: LetterRecord | null = null;
   // Set when `first` is not this op's own letter but one this ask joined.
   let joined: JoinedLetter | null = null;
-  // This send's words went into `first` as a new turn (a sign-in or matter fold).
+  // This send's words went into `first` as a new turn (the sign-in fold).
   let turnAdded = false;
   let stopsChanged = false;
   const addTurn = (kept: LetterRecord, text = record.textPreview) => {
@@ -991,7 +983,7 @@ export async function sendLetterOnce(
       const took = letterJoinedBy(opKey, store.letters);
       if (took) {
         first = { ...took };
-        joined = joinedLetterOf(took, record.sender, false, took.credentialAsk ? 'same_sign_in' : 'same_matter');
+        joined = joinedLetterOf(took, record.sender, false);
         return;
       }
       const credentialLetter = credentialAsk ? findCredentialLetter(credentialAsk, store.letters.map(l => ({
@@ -1028,30 +1020,7 @@ export async function sendLetterOnce(
         }
         noteJoinedOp(kept, opKey);
         first = { ...kept };
-        joined = joinedLetterOf(kept, record.sender, turnAdded, 'same_sign_in', credentialAsk?.host);
-        return;
-      }
-      // A letter Walnut writes itself goes into an open letter about the same matter, from any
-      // sender (letter-fold.ts, kind.ts `matter`), as a turn: one letter per matter.
-      const matterLetter = matterLetterFor(opKey, store.letters);
-      if (matterLetter) {
-        addTurn(matterLetter);
-        noteJoinedOp(matterLetter, opKey);
-        first = { ...matterLetter };
-        joined = joinedLetterOf(matterLetter, record.sender, true, 'same_matter');
-        return;
-      }
-      // The other way round: a letter from anyone else about the matter of Walnut's open alert letter
-      // goes into that letter, which becomes its ask and keeps its id (letter-fold.ts adoptLetterInto).
-      const alert = alertLettersAbout(record, store.letters)[0];
-      if (alert) {
-        const alertSubject = alert.subject;
-        adoptLetterInto(alert, record);
-        // The alert's own subject stays readable in the thread; the agent's words follow it.
-        addTurn(alert, `${alertSubject}\n\n${record.textPreview}`.trim());
-        alert.origin = letterOriginOf(alert, !!kindOfLetter(alert));
-        first = { ...alert };
-        joined = joinedLetterOf(alert, record.sender, true, 'same_matter');
+        joined = joinedLetterOf(kept, record.sender, turnAdded, credentialAsk?.host);
         return;
       }
       if (opts.refuseDuplicate && !opKey) {

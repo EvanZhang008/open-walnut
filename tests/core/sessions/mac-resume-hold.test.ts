@@ -1,11 +1,11 @@
 /**
  * A resume Walnut makes by itself (auto-recover, recovery, a folder that moved, a leader switch's
- * restart or delivery) of a session whose task strongly needs a Mac's tools, on the server's own
+ * restart or delivery) of a session whose task needs a Mac's tools, on the server's own
  * machine where that is no Mac, is held as the task's start_queue entry (src/core/sessions/
  * mac-resume-hold.ts): the task reads waiting for a Mac with why, every send but a person's waits,
  * a Mac that can take it takes the task (a move), a person's message or Restart goes on here saying
  * what it lacks, Start now and Cancel end the wait, and after 12 hours it ends. A person's Restart
- * starts no hold (2026-11-30 review). A Mac leader reads nothing; words alone, a `host:local` tag
+ * starts no hold (2026-11-30 review). A Mac leader reads nothing; a brief that names a Mac command, a `host:local` tag
  * and a session on another host go on as before.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -46,12 +46,12 @@ import { queuedWaitingOn } from '../../../src/core/user-status.js'
 import { taskExecution } from '../../../src/ops/task-execution.js'
 import type { MacHostsDeps } from '../../../src/core/hosts/mac-tools-place.js'
 
-const view = (host: string, known: boolean) => ({ host, label: host === 'studio' ? 'Studio' : host, known, running: 0, runningLimit: 7, busy: false, reasons: [], full: false, fullReasons: [], score: 1, weight: 50 })
-let studioUp = false
+const view = (host: string, known: boolean) => ({ host, label: host === 'home-pc' ? 'Home PC' : host, known, running: 0, runningLimit: 7, busy: false, reasons: [], full: false, fullReasons: [], score: 1, weight: 50 })
+let homeUp = false
 const macs: MacHostsDeps = {
-  hosts: async () => [['studio', { label: 'Studio' }]],
+  hosts: async () => [['home-pc', { label: 'Home PC' }]],
   tags: async () => ['macos'],
-  loads: async () => [view('studio', studioUp)],
+  loads: async () => [view('home-pc', homeUp)],
   weight: async () => 50,
 }
 let clock = Date.parse('2026-11-30T10:00:00Z')
@@ -61,7 +61,7 @@ const deps: HoldDeps = {
   macs,
   move: async (taskId, host, reason) => {
     moves.push({ taskId, host, reason })
-    if (moveFails) throw new Error('the engine is not signed in on studio')
+    if (moveFails) throw new Error('the engine is not signed in on home-pc')
     // The move made a new session on the Mac: the task's conversation is it now.
     h.sessions.set('s-mac', { claudeSessionId: 's-mac', taskId, host })
     h.current.set(taskId, 's-mac')
@@ -75,10 +75,10 @@ const kicks = () => h.events.filter((e) => e.name === EventNames.SESSION_SEND)
 
 beforeEach(() => {
   h.tasks.clear(); h.sessions.clear(); h.current.clear(); h.events.length = 0; h.recordReads = 0
-  moves.length = 0; moveFails = false; studioUp = false; clock = Date.parse('2026-11-30T10:00:00Z')
+  moves.length = 0; moveFails = false; homeUp = false; clock = Date.parse('2026-11-30T10:00:00Z')
   resetMacHoldsForTest()
-  h.tasks.set('t-ios', { id: 't-ios', title: 'Run xcodebuild for the share sheet', phase: 'IN_PROGRESS' })
-  h.tasks.set('t-words', { id: 't-words', title: 'Share card layout', description: 'Check it on the iOS app after it lands.', phase: 'IN_PROGRESS' })
+  h.tasks.set('t-ios', { id: 't-ios', title: 'Run the share sheet tests', tags: ['mac-only'], phase: 'IN_PROGRESS' })
+  h.tasks.set('t-words', { id: 't-words', title: 'Share card layout', description: 'Run xcodebuild, then check it on the iOS app.', phase: 'IN_PROGRESS' })
   h.tasks.set('t-here', { id: 't-here', title: 'Tidy the notes', tags: ['host:local'], phase: 'IN_PROGRESS' })
   h.sessions.set('s-ios', { claudeSessionId: 's-ios', taskId: 't-ios', host: '__local__' })
   h.sessions.set('s-words', { claudeSessionId: 's-words', taskId: 't-words', host: '__local__' })
@@ -96,14 +96,14 @@ describe('a resume Walnut makes by itself, of Mac-tools work, on a server that i
   it('is held as the task\'s wait for a Mac: the status and task_get say why, the session says it once', async () => {
     expect(await macToolsResumeHeld('s-ios', 'auto-recover', deps)).toBe(true)
     const entry = h.tasks.get('t-ios')!.start_queue!
-    expect(entry).toMatchObject({ held_session: 's-ios', host: '@macos', reason: 'studio is out of reach', wait_for_host: true, mac_why: 'it mentions "xcodebuild"', params: {} })
-    expect(queuedWaitingOn(entry)).toBe('Waiting for a machine with macos because it mentions "xcodebuild" (studio is out of reach): Walnut starts it automatically when one is back')
+    expect(entry).toMatchObject({ held_session: 's-ios', host: '@macos', reason: 'home-pc is out of reach', wait_for_host: true, mac_why: 'it is tagged mac-only', params: {} })
+    expect(queuedWaitingOn(entry)).toBe('Waiting for a machine with macos because it is tagged mac-only (home-pc is out of reach): Walnut starts it automatically when one is back')
     // Its session's CLI may be up (a leader switch restarts it idle): task_get still reads it queued.
     expect(taskExecution({ start_queue: entry, session_id: 's-ios', session_status: { process_status: 'idle' } })).toMatchObject({
-      state: 'queued', waiting_for: 'a machine with macos to come back (studio is out of reach), because it mentions "xcodebuild"', waits_for_host: '@macos',
+      state: 'queued', waiting_for: 'a machine with macos to come back (home-pc is out of reach), because it is tagged mac-only', waits_for_host: '@macos',
     })
-    expect(said()).toEqual(['Walnut did not resume this on this computer by itself: it needs a Mac\'s tools (it mentions "xcodebuild"), and this computer, where Walnut runs now, is not a Mac. '
-      + 'It waits for a Mac (studio is out of reach) and goes there when one can take it, for up to 12 hours; a message of yours goes on with it here.'])
+    expect(said()).toEqual(['Walnut did not resume this on this computer by itself: it needs a Mac\'s tools (it is tagged mac-only), and this computer, where Walnut runs now, is not a Mac. '
+      + 'It waits for a Mac (home-pc is out of reach) and goes there when one can take it, for up to 12 hours; a message of yours goes on with it here.'])
     // Another resume of the same session: held, nothing said again, the entry kept.
     expect(await macToolsResumeHeld('s-ios', 'leader-switch-restart', deps)).toBe(true)
     expect(said()).toHaveLength(1)
@@ -122,7 +122,7 @@ describe('a resume Walnut makes by itself, of Mac-tools work, on a server that i
     await macToolsResumeHeld('s-ios', 'auto-recover', deps)
     expect(await macToolsResumeHeld('s-ios', 'ui', deps)).toBe(false)
     expect(h.tasks.get('t-ios')!.start_queue).toBeNull()
-    expect(said().at(-1)).toBe('Walnut runs this on this computer, which is not a Mac, though it mentions "xcodebuild" (a person continues it here): a Mac\'s tools (Xcode, simulators, the Keychain) are not there.')
+    expect(said().at(-1)).toBe('Walnut runs this on this computer, which is not a Mac, though it is tagged mac-only (a person continues it here): a Mac\'s tools (Xcode, simulators, the Keychain) are not there.')
     // Its send is on its way already: no second kick.
     expect(kicks()).toEqual([])
     // Nothing holds it now: an agent's send goes on too.
@@ -140,10 +140,10 @@ describe('a resume Walnut makes by itself, of Mac-tools work, on a server that i
   })
 
   it('a Mac that can take it now takes the task at once (a move), and the entry goes once it is there', async () => {
-    studioUp = true
+    homeUp = true
     expect(await macToolsResumeHeld('s-ios', 'auto-recover', deps)).toBe(true)
     await vi.waitFor(() => expect(h.tasks.get('t-ios')!.start_queue).toBeNull())
-    expect(moves).toEqual([{ taskId: 't-ios', host: 'studio', reason: 'it needs a Mac\'s tools (it mentions "xcodebuild"), and Studio is a Mac that can take it' }])
+    expect(moves).toEqual([{ taskId: 't-ios', host: 'home-pc', reason: 'it needs a Mac\'s tools (it is tagged mac-only), and Home PC is a Mac that can take it' }])
   })
 
   it('a Mac that comes back takes it on the queue\'s pass; a move that fails waits MOVE_RETRY_MS, then tries again', async () => {
@@ -152,7 +152,7 @@ describe('a resume Walnut makes by itself, of Mac-tools work, on a server that i
     const entry = () => h.tasks.get('t-ios')!.start_queue!
     expect(await serveMacHold(h.tasks.get('t-ios') as never, entry(), deps)).toBe('held')
     expect(moves).toEqual([])
-    studioUp = true; moveFails = true
+    homeUp = true; moveFails = true
     expect(await serveMacHold(h.tasks.get('t-ios') as never, entry(), deps)).toBe('moving')
     await vi.waitFor(() => expect(moves).toHaveLength(1))
     await flush(); await flush()
@@ -166,7 +166,7 @@ describe('a resume Walnut makes by itself, of Mac-tools work, on a server that i
   })
 
   it('a move refused for good ends the wait at once with its reason, never 12 hours on no Mac', async () => {
-    studioUp = true
+    homeUp = true
     let tries = 0
     const refusing = { ...deps, move: async () => { tries++; throw Object.assign(new Error('This conversation is too long to go along whole.'), { code: 'conversation_too_long' }) } }
     expect(await macToolsResumeHeld('s-ios', 'auto-recover', refusing)).toBe(true)
@@ -181,7 +181,7 @@ describe('a resume Walnut makes by itself, of Mac-tools work, on a server that i
     expect(await serveMacHold(h.tasks.get('t-ios') as never, h.tasks.get('t-ios')!.start_queue!, deps)).toBe('ended')
     expect(h.tasks.get('t-ios')!.start_queue).toBeNull()
     await vi.waitFor(() => expect(said()).toHaveLength(2))
-    expect(said().at(-1)).toMatch(/^It waited 12 hours for a Mac and did not resume: it needs a Mac's tools \(it mentions "xcodebuild"\), .* No Mac can take it now: Studio \(studio\): not connected now\..* Its messages still wait; a message of yours goes on with it here, or task_move takes it to a Mac\.$/)
+    expect(said().at(-1)).toMatch(/^It waited 12 hours for a Mac and did not resume: it needs a Mac's tools \(it is tagged mac-only\), .* No Mac can take it now: Home PC \(home-pc\): not connected now\..* Its messages still wait; a message of yours goes on with it here, or task_move takes it to a Mac\.$/)
     expect(kicks()).toEqual([])
   })
 
@@ -199,7 +199,7 @@ describe('a resume Walnut makes by itself, of Mac-tools work, on a server that i
 
   it('Start now goes on here as the person\'s word; Cancel ends the wait and leaves its messages queued', async () => {
     await macToolsResumeHeld('s-ios', 'auto-recover', deps)
-    expect(await personEndsHold(h.tasks.get('t-ios')!, true)).toEqual({ taskId: 't-ios', title: 'Run xcodebuild for the share sheet', started: true, sessionId: 's-ios' })
+    expect(await personEndsHold(h.tasks.get('t-ios')!, true)).toEqual({ taskId: 't-ios', title: 'Run the share sheet tests', started: true, sessionId: 's-ios' })
     expect(kicks().map((k) => k.source)).toEqual(['mac-hold-continue'])
     expect(await macToolsResumeHeld('s-ios', 'mac-hold-continue', deps)).toBe(false)
     await macToolsResumeHeld('s-ios', 'auto-recover', deps)
@@ -209,7 +209,7 @@ describe('a resume Walnut makes by itself, of Mac-tools work, on a server that i
     expect(kicks()).toHaveLength(1)
   })
 
-  it('goes on as before: words alone, a host:local tag, a session on another host, a completed task', async () => {
+  it('goes on as before: a brief that names a Mac command, a host:local tag, a session on another host, a completed task', async () => {
     expect(await macToolsResumeHeld('s-words', 'auto-recover', deps)).toBe(false)
     expect(await macToolsResumeHeld('s-here', 'auto-recover', deps)).toBe(false)
     expect(await macToolsResumeHeld('s-remote', 'auto-recover', deps)).toBe(false)

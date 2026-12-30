@@ -28,7 +28,7 @@ export function updateRefusalHere(body: unknown): string | null {
 }
 
 /** Row fields a create may set that a journal's `task-create` record does not carry. */
-export const WHOLE_ROW_CREATE_FIELDS = ['sync_hold', 'director', 'pure_leader', 'plugin_only', 'walnut_agent', 'agent_id', 'org_role', 'router_area_id'] as const satisfies ReadonlyArray<keyof Task>
+export const WHOLE_ROW_CREATE_FIELDS = ['sync_hold', 'director', 'pure_leader', 'role', 'plugin_only', 'walnut_agent', 'agent_id', 'org_role', 'router_area_id'] as const satisfies ReadonlyArray<keyof Task>
 
 export function rowNeedsWholeCreate(task: Task): boolean {
   return WHOLE_ROW_CREATE_FIELDS.some((f) => task[f] !== undefined && task[f] !== null)

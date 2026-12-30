@@ -801,7 +801,7 @@ describe('ships and the unwatched close', () => {
     const now = Date.now()
     recordShip({ taskId: 't2', key: 'tu2', at: now - 60_000, how: 'npm publish', state: 'done' })
     const ctx = { callerTask: 't2', taskInfo: async (id: string) => ({ id, title: id, complete: false }) }
-    await expect(runUsageWatchAction({ action: 'exempt', kind: 'copy', reason: 'short' }, ctx)).rejects.toThrow('20 to 500')
+    await expect(runUsageWatchAction({ action: 'exempt', kind: 'copy', reason: ' ' }, ctx)).rejects.toThrow('at most 500')
     await runUsageWatchAction({ action: 'exempt', kind: 'copy', reason: 'Only two button labels changed, no behaviour.' }, ctx)
     expect(noteClosedUnwatched('t2', now)).toBeNull()
     // A ship watched outside Walnut (another repo's pipeline alarm) is an exemption of its own kind.

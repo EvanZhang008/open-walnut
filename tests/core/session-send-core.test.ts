@@ -472,9 +472,6 @@ describe('performSessionSend — who is speaking decides the envelope', () => {
     expect(env.attrs).toMatchObject({ kind: 'notification', from: 'Walnut', outcome: 'quiet-notes' });
     expect(env.body).toContain('3 notes from automation: load-watchdog (on local, not your user)');
     for (const pid of [101, 202, 303]) expect(env.body).toContain(`pid ${pid}`);
-    // The sentences every note repeats are said once.
-    expect(env.body.split('No reply needed.').length - 1).toBe(1);
-    expect(env.body.split('It resumes by itself').length - 1).toBe(1);
     // In front of a person's message it is a rider: the person's words stay theirs.
     const split = splitLeadingRiders(`${held.text}\n\nhello from Evan`);
     expect(split?.riders).toHaveLength(1);

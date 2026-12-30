@@ -18,7 +18,7 @@
 import { CARD_SHOW_READ, cardSpans, readCardTags } from '@open-walnut/card-tag';
 import { isCardLinesOnly } from '../../../../src/lib/card-lines-out';
 import { outsideFence } from '@open-walnut/message-about';
-import { threadLineForm } from '@open-walnut/turn-end-marker';
+import { isWalnutTagStart } from '@open-walnut/turn-end-marker';
 import { apartOutTo, sentOnThread, threadOfHintText, type ReplyThread } from '@open-walnut/reply-thread';
 import { TRIAGE_MAX_MS } from '@open-walnut/thread-groups';
 
@@ -156,16 +156,13 @@ export function hiddenItems(text: string): string[] {
  * Hidden items cut into runs (experiment chat_hidden_parts): items in a row that are Walnut's own
  * lines are one folded run, which replyDrawn gathers with every other folded run of the reply into
  * its one closed line, so no bare tag stands in a reply (2026-12-10: an opening card line at the top of every reply and three merge lines at the
- * end of one read as raw text; 2026-12-14: a status block a session wrote, its wrapper tag and the
- * card lines after it, each a pink line of its own; 2026-12-15: the tasks line drawn raw between two
+ * end of one read as raw text; 2026-12-15: the tasks line drawn raw between two
  * folded card lines). Folded: a thread line, which is a card tag (whole, refused or still being
  * written, any id, one Walnut never gave too, or a line that starts as one with words after its
- * close: the shared parser's rule, src/lib/card-lines-out.ts isCardLinesOnly, says so) or a line of
- * a thread block the strip takes out with
- * it (internal-lines.ts threadLineForm: a thread's status line, a list item naming one, the wrapper
- * tag around them, their heading or a rule, or a line of an agent's own thread list), a line indented
+ * close: the shared parser's rule, src/lib/card-lines-out.ts isCardLinesOnly, says so), a line indented
  * under one, and every other line that
- * is one of Walnut's tags (`<walnut-...>`: the tasks line, the turn-end marker). Every other item (the
+ * is one of Walnut's tags (`<walnut-...>`: the tasks line, the turn-end marker, a tag around some words) or
+ * the start of one still being written. Every other item (the
  * status report, a version tag) is a run of marks, as before. Pure.
  */
 export interface HiddenRun { folded: boolean; items: string[] }
@@ -176,7 +173,7 @@ const WALNUT_TAG = /^\s*<\/?(walnut-[a-z0-9-]+)/iu;
 
 /** Whether one hidden item is a thread line (hiddenRuns), past a thread line when `after`. */
 export const isThreadLine = (item: string, after = false): boolean =>
-  isCardLinesOnly(item) || threadLineForm(item) !== null || (after && CARRIED_ON.test(item));
+  isCardLinesOnly(item) || (after && CARRIED_ON.test(item));
 
 /** The name of the Walnut tag a hidden item is (`walnut-about`), or null for any other line. */
 export const walnutTagOf = (item: string): string | null => WALNUT_TAG.exec(item)?.[1]?.toLowerCase() ?? null;
@@ -187,7 +184,7 @@ export function hiddenRuns(items: readonly string[]): HiddenRun[] {
   for (const item of items) {
     const last = out[out.length - 1];
     const thread = isThreadLine(item, afterThread);
-    const folded = thread || walnutTagOf(item) !== null;
+    const folded = thread || walnutTagOf(item) !== null || isWalnutTagStart(item);
     afterThread = thread;
     if (last && last.folded === folded) last.items.push(item);
     else out.push({ folded, items: [item] });
@@ -206,8 +203,7 @@ export interface ReplyDrawn { parts: DrawnPart[]; fold: string[] }
 /**
  * A reply cut where Walnut hides something (reply-parts.ts replyPartsOf), as the chat draws it
  * with hidden parts shown (experiment chat_hidden_parts). Everything Walnut hid of its own lines
- * (every run hiddenRuns folds: thread lines in every form, the ids cut off kept list lines, Walnut's
- * tags of every kind), wherever in the reply it was written, is gathered into ONE closed line at
+ * (every run hiddenRuns folds: card lines and Walnut's tags of every kind), wherever in the reply it was written, is gathered into ONE closed line at
  * the reply's end, its items in the order written (2026-12-15: a reply that updated two threads
  * drew six closed lines, a kept list of four lines eight rows, the last one jumped in at the turn's
  * end). Every other hidden item (the status report, a version tag) stays a mark where it was
@@ -288,7 +284,7 @@ export function foldKindOf(item: string): FoldKind {
 
 /** Each kind's name in the fold line, one and many, and what it is in the about sentence. */
 const KIND_WORDS: Readonly<Record<FoldKind, { one: string; many: string; about: string }>> = {
-  thread: { one: 'thread line', many: 'thread lines', about: 'card lines, status lines, and the tags, headings, rules and thread ids around them' },
+  thread: { one: 'thread line', many: 'thread lines', about: 'the card lines, which say where each thread stands' },
   tasks: { one: 'task line', many: 'task lines', about: 'the line that names the tasks the reply is about' },
   turn: { one: 'turn-end line', many: 'turn-end lines', about: 'the line that tells Walnut the turn needs no answer from you' },
   tag: { one: 'other Walnut line', many: 'other Walnut lines', about: 'other lines for Walnut alone' },
@@ -297,7 +293,7 @@ const KIND_ORDER: readonly FoldKind[] = ['thread', 'tasks', 'turn', 'tag'];
 
 /** The fold line's count of a run of thread lines (HiddenMarks: "Walnut hid 6 thread lines"): never a tag, an id or a `|`. */
 export const threadLinesCount = (n: number): string => `${n} ${n === 1 ? KIND_WORDS.thread.one : KIND_WORDS.thread.many}`;
-/** True of every line a run of thread lines holds (THREAD_LINE_FORMS and card lines): none of them is said to be read by Walnut. */
+/** True of every line a run of thread lines holds (card lines): none of them is said to be read by Walnut. */
 export const THREAD_RUN_ABOUT = `Lines the agent wrote about its threads that Walnut keeps out of the reply: ${KIND_WORDS.thread.about}.`;
 
 const listed = (words: readonly string[]): string => (words.length < 2 ? words.join('') : `${words.slice(0, -1).join(', ')} and ${words[words.length - 1]}`);

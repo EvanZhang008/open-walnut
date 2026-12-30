@@ -1,42 +1,27 @@
 /**
  * Lines of Walnut's own formats that a session's reply must never show the user.
  *
- * Walnut talks to a session in formats meant for Walnut alone: the status report a side question
- * asks right after each turn (FOR_USER_STATE, FOR_USER_NOW, FOR_USER_ASK, ...: session-hooks/
- * builtins.ts FOR_USER_PROMPT, sessions/status-question.ts), and until 2026-11-19 a version tag in
- * front of every line of a versioned rule block ("[v16908844] ", sessions/instruction-diff.ts).
- * Models copy both into their own replies:
- *   - 2026-10-29: after a compaction a lead's answer ended with a bare FOR_USER_BRIEF block.
- *   - 2026-11-19: replies began with "[v16908844]" after a compaction summary turned the tag into
- *     a rule for every line.
- *   - 2026-11-20: replies of several tasks ended with "FOR_USER_STATE: working" / FOR_USER_NOW /
- *     FOR_USER_NEXT lines, after op answers and a built-in skill told them to write FOR_USER_ASK
- *     "at the end of your turn" (the user: "why it show?").
- *   - 2026-11-24: replies of many sessions ended with one line per open thread ("th-0a1b2c3d4e5f:
- *     answered · ...", in about ten shapes, some inside a tag they made up, `<walnut-status>`), after
- *     the Threads rule said each turn ends with a line for each thread (the user: "why u keep show
- *     all the therd at bottom"; "Why itkeep show the thread info in the normal conversaiton"). A
- *     Claude Code session never sees the status side question in its own conversation, so it
- *     wrote the lines itself.
- * The status side question is how Walnut takes the report; in a reply those lines only print it
- * twice. So the text as the screen shows it (turn-end-marker.ts stripTurnMarker, used by the web
- * chat, the thread cards and the session find) leaves them out, and no text Walnut gives a session
- * tells it to write them in a reply (STATUS_REPORT_CHANNEL;
+ * Walnut talks to a session in formats meant for Walnut alone, and models copy them into their replies: the
+ * status report a side question asks right after each turn (FOR_USER_STATE, FOR_USER_NOW, FOR_USER_ASK, ...:
+ * session-hooks/builtins.ts FOR_USER_PROMPT, sessions/status-question.ts), the version tag that stood in front of
+ * every line of a versioned rule block until 2026-11-19 ("[v16908844] ", sessions/instruction-diff.ts), and tags
+ * named walnut-... on a line of their own. So the text as every screen shows it (turn-end-marker.ts stripTurnMarker)
+ * leaves them out, and no text Walnut gives a session tells it to write them in a reply (STATUS_REPORT_CHANNEL;
  * tests/lib/internal-lines.test.ts).
+ *
+ * Only what is in one of those formats goes. Every other line is the agent's words to the user and shows as written,
+ * a line naming a thread and its state too: whether such a line asks something, or is the answer, cannot be told from
+ * its words (tests/lib/internal-lines-idempotent.test.ts).
  *
  * Pure and shared with the web client. Outside code blocks only: a fenced or indented block shows
  * as written, and a mention of a field name inside a sentence is not a line of the report.
  */
 import { ABOUT_TAG_NAME, aboutStart } from '../core/org/message-about.js';
 import { stripCardTags } from './card-tag.js';
-import { ENDS_WITH_COLON, EVIDENCE, EVIDENCE_TAIL, ID_FIRST, ID_SO_FAR_END, LEAD_IN, RULE_LINE, TABLE_OR_QUOTE, THREAD_AFTER_ID,
-  THREAD_HEADING, THREAD_ID, THREAD_ID_SO_FAR, THREAD_STATE, THREAD_TAG_LINE, TITLE_FIRST, TITLE_ID_CLOSE, WALNUT_TAG_LINE,
-  WALNUT_WRAPPER_LINE, SELF_CLOSING, MADE_UP_WRAPPER_LINE, isWrapperOpen, TAG_START_SO_FAR, wrapperPairs, isClientReadTagLine } from './thread-line-patterns.js';
-import { isThreadListLine } from './thread-list-lines.js';
 import { hiddenLinesOf } from './reply-parts.js';
 
 /**
- * Where a thread's line goes, named by every text that asks for one or says Walnut writes threads from
+ * Where a thread's state goes, named by every text that asks for one or says Walnut writes threads from
  * it (tests/core/sessions/status-threads-kept.test.ts): the status side question, which a Claude Code
  * session never sees in its own chat (2026-11-24). No text puts those lines at "the turn's end"
  * (tests/lib/internal-lines.test.ts).
@@ -65,9 +50,33 @@ const CONTINUATION = /^(?:\s+\S|\s{0,3}(?:[-*+]|[0-9]+[.)])\s)/u;
 const FIELD_START = /^\s{0,3}(?:\*\*)?F(?:O(?:R(?:_(?:U(?:S(?:E(?:R(?:_[A-Z0-9_]*)?)?)?)?)?)?)?)?$/u;
 const BRIEF_FIELD = /FOR_USER_BRIEF(?![A-Za-z0-9_])/u;
 
-const TAG_NAME = /<(walnut-[a-z0-9-]+)/iu;
+/** A line of Walnut's own tags (the turn-end marker, the tasks line): others read them, so kept. */
+const WALNUT_TAG_LINE = /^\s{0,3}<\/?walnut-/u;
+const TAG_NAME = /<(walnut-[a-z0-9-]+)/u;
+const RULE_LINE = /^\s{0,3}(?:-{3,}|\*{3,}|_{3,})\s*$/u;
+/** A line that is only an opening or closing tag of Walnut's, never a self-closing one. */
+const WALNUT_WRAPPER_LINE = /^\s{0,3}<\/?walnut-[a-z0-9-]+(?![A-Za-z0-9_])[^>]*>\s*$/u;
+const SELF_CLOSING = /\/>\s*$/u;
+/**
+ * Walnut's paired tags a client reads back from the reply's text as it is served: never a wrapper to
+ * take out (2026-12-16: without `<walnut-ask-answer>` in the served text an Ask here card waited for its
+ * answer forever). web/src/utils/ask-answer.ts reads walnut-ask-answer; the board reads walnut-choice
+ * (src/lib/board-summary-text.ts) and walnut-task (board-items.frame.js).
+ * A new tag a client reads joins here (tests/core/client-read-tags-guard.test.ts).
+ */
+export const CLIENT_READ_TAGS = ['walnut-ask-answer', 'walnut-choice', 'walnut-task'] as const;
+const CLIENT_READ_LINE = new RegExp(`^\\s{0,3}<\\/?(?:${CLIENT_READ_TAGS.join('|')})(?![A-Za-z0-9_-])`, 'u');
+/**
+ * An opening or closing tag line of Walnut's around some words (`<walnut-turn-status>`), which goes wherever it
+ * stands; the words it holds stay. Kept, it starts a raw-HTML block in the markdown step, which runs to the next blank
+ * line: the sanitizer drops the unknown element and keeps its text, so the lines read as one paragraph (2026-12-14).
+ */
+const isWrapper = (line: string) => WALNUT_WRAPPER_LINE.test(line) && !SELF_CLOSING.test(line) && !CLIENT_READ_LINE.test(line);
+
 /** While a reply streams in, a last line that is so far a tag of Walnut's still coming in (no ">" yet). */
-const TAG_SO_FAR = /^\s{0,3}<\/?(?:w(?:a(?:l(?:n(?:u(?:t(?:-[^>\n]*)?)?)?)?)?)?)?$/iu;
+const TAG_SO_FAR = /^\s{0,3}<\/?(?:w(?:a(?:l(?:n(?:u(?:t(?:-[^>\n]*)?)?)?)?)?)?)?$/u;
+/** A line that is so far only the start of a tag of Walnut's (`<`, `<wal`): held out of a reply that streams in. Pure. */
+export const isWalnutTagStart = (line: string): boolean => TAG_SO_FAR.test(line);
 /**
  * The tags whose starts another layer holds while a reply streams in: turn-end-marker.ts TAGS (it
  * imports this file, so they are written out here; tests/lib/internal-lines.test.ts keeps them
@@ -100,136 +109,6 @@ const tagComing = (line: string) => {
   return TAG_SO_FAR.test(line) && !HELD_ELSEWHERE.some((h) => h.startsWith(t))
     && !(t.length >= 2 && (ABOUT_START.startsWith(t) || t.startsWith(ABOUT_START)));
 };
-/** A wrapper tag line of Walnut's (opening or closing, never self-closing), never a tag a client reads back (CLIENT_READ_TAGS). */
-const isWrapper = (line: string) => WALNUT_WRAPPER_LINE.test(line) && !SELF_CLOSING.test(line) && !isClientReadTagLine(line);
-/** A wrapper tag line a session made up (`<thread-status>`, MADE_UP_WRAPPER_LINE), never self-closing. */
-const isMadeUpWrapper = (line: string) => MADE_UP_WRAPPER_LINE.test(line) && !SELF_CLOSING.test(line);
-/** While a reply streams in, a text that may end with a thread heading (THREAD_HEADING; its lines still to come). */
-const STREAMING_HEADING_END = /(?:threads?|status(?:es)?|updates?|\u7ebf\u7a0b|\u72b6\u6001)[^A-Za-z0-9_]*$/iu;
-/**
- * A list item naming a thread, an optional title in brackets, then a colon, whatever its state words
- * say ("- th-...\uff08title\uff09\uff1awaits for your review"): a thread's line only in a block that is
- * plainly one (a heading over it, a tag of Walnut's around it, or a line with a known state word in
- * it), never a list of thread ids written as content ("the ones merged are:", review 2026-11-25).
- */
-const THREAD_ITEM = /^\s{0,3}(?:[-*+]|[0-9]+[.)])\s+(?:\*\*)?`?th-[0-9a-f]{6,32}`?(?:\*\*)?\s*(?:(?:\uff08[^\uff09\n]{0,160}\uff09|\([^)\n]{0,160}\)|\u300c[^\u300d\n]{0,160}\u300d|\u3010[^\u3011\n]{0,160}\u3011|\[[^\]\n]{0,160}\])\s*)?(?:\*\*)?\s*[:\uff1a]/u;
-const LIST_ITEM = /^\s*(?:[-*+]|[0-9]+[.)])\s/u;
-const LEADING_SPACE = /^\s*/u;
-/**
- * Where a sentence ends inside a line: \u3002\uff01\uff1f anywhere; ".", "!" or "?" only before a space or the
- * line's end (so never the dots of "1.0.267.0" or "x.test.ts:242", nor a "?" in a URL), closing
- * marks after it included.
- */
-const SENTENCE_END = /(?:[\u3002\uff01\uff1f]+|[.!?]+(?=[)"'\u201d\u300d\uff09*_`]*(?:\s|$)))[)"'\u201d\u300d\uff09*_`]*/gu;
-/**
- * A line that waits on him: its state is needs or new, or its words ask him ("waits for your review",
- * "your call", a question; the Chinese ones, escaped: wait for you to decide, review, pick, nod, reply;
- * needs you to; please answer me; please decide), once the words saying he is not needed are taken
- * out. A block with one stays (review 2026-11-25: 39 real replies hid a decision of his, some on
- * threads in waiting, which his Threads view does not show).
- */
-const ASKING_STATE = /^(?:needs|new)$/iu;
-const TAG_STATE = /(?<![A-Za-z0-9_-])state=["']?([A-Za-z]+)/u;
-const ASKS_HIM = /\u7b49\u4f60(?:\u51b3\u5b9a|\u5b9a|\u5ba1|\u9009|\u70b9\u5934|\u56de|\u6279|\u786e\u8ba4|\u770b)|\u8981\u4f60(?:\u70b9\u5934|\u51b3\u5b9a|\u5b9a|\u786e\u8ba4|\u5ba1|\u9009|\u6279\u51c6|\u56de)|\u9700\u8981\u4f60(?:\u56de|\u51b3\u5b9a|\u786e\u8ba4|\u5ba1|\u9009|\u6279\u51c6|\u70b9\u5934|\u770b|\u5904\u7406)|\u8bf7\u56de\u6211|\u8bf7\u4f60(?:\u5b9a|\u9009|\u786e\u8ba4|\u51b3\u5b9a|\u56de)|\u4f60\u6765\u5b9a|\u7531\u4f60(?:\u5b9a|\u51b3\u5b9a)|(?<![A-Za-z])(?:your call|up to you|wait(?:s|ing)? (?:on|for) your?|needs? (?:you|your (?:decision|review|approval|answer|ok|yes|input))|for your (?:review|approval|decision|answer|ok|yes))(?![A-Za-z])|[?\uff1f]/iu;
-const NOT_ASKING = /\u4e0d\u9700\u8981\u4f60|\u4e0d\u7528\u4f60|\u65e0\u9700\u4f60|\u4e0d\u7b49\u4f60|no need for you|nothing (?:for|from) you|not waiting (?:on|for) you/giu;
-
-/**
- * How many sentences the words before a thread block hold: two lines or more count as two; in one
- * line, its sentence ends, and one more for words after the last end (a lead-in ending in a colon,
- * "Here is where they stand:", is one sentence). Pure.
- */
-export function sentenceCount(lines: readonly string[]): number {
-  if (lines.length !== 1) return lines.length === 0 ? 0 : 2;
-  const line = lines[0].trim();
-  let ends = 0;
-  let after = 0;
-  for (const m of line.matchAll(SENTENCE_END)) { ends++; after = m.index + m[0].length; }
-  return ends + (line.slice(after).trim() ? 1 : 0);
-}
-
-/**
- * True when the line is a thread's line of the status question (outside code: the caller tracks
- * fences): a thread's id, then its state word, with at most a title and separators between them, or
- * a short title, the id in brackets, a colon and the state; or a line of a Walnut tag that names a
- * thread. Never a table row, a quote, or prose that names a thread. Pure.
- */
-export function isThreadStatusLine(line: string): boolean {
-  return threadStateOf(line) !== null;
-}
-
-/** A thread's line's state word (a tag's state attribute, '' for a tag without one); null for no thread line. */
-function threadStateOf(line: string): string | null {
-  const m = THREAD_ID.exec(line);
-  if (!m || TABLE_OR_QUOTE.test(line)) return null;
-  if (THREAD_TAG_LINE.test(line)) return TAG_STATE.exec(line)?.[1] ?? '';
-  const before = line.slice(0, m.index);
-  const rest = line.slice(m.index + m[0].length);
-  let after: string;
-  if (ID_FIRST.test(before)) after = rest.slice(THREAD_AFTER_ID.exec(rest)?.[0].length ?? 0);
-  else {
-    const close = TITLE_FIRST.test(before) ? TITLE_ID_CLOSE.exec(rest) : null;
-    if (!close) return null;
-    after = rest.slice(close[0].length);
-  }
-  return THREAD_STATE.exec(after)?.[0] ?? null;
-}
-
-/**
- * The forms of a line the strip below takes out of a reply as a thread's line (stripReportLines): a thread's
- * line (its id and state, or a tag of Walnut's naming a thread), a list item naming a thread, a wrapper
- * tag line around them (`<walnut-turn-status>`, a tag a session made up), the heading over them and a
- * rule above it; and a line of an agent's own thread list (thread-list-lines.ts isThreadListLine), which
- * pairs a wrapper around a kept block. One list, read
- * by the chat that draws hidden lines in place (web hidden-card-lines-model.ts hiddenRuns, experiment
- * chat_hidden_parts), which folds every form into one closed line and never draws one bare
- * (2026-12-14: a run of them read as broken rendering). A card line is card-tag.ts's own
- * (hasCardLine). tests/web/hidden-thread-lines-guard.test.ts fails when the strip or the list rule
- * tests a line with a pattern that is neither here nor listed there with its reason.
- */
-export const THREAD_LINE_FORMS = {
-  list: isThreadListLine,
-  status: isThreadStatusLine,
-  item: (line: string) => THREAD_ITEM.test(line),
-  wrapper: (line: string) => isWrapper(line) || isMadeUpWrapper(line) || TAG_START_SO_FAR.test(line),
-  heading: (line: string) => THREAD_HEADING.test(line),
-  rule: (line: string) => RULE_LINE.test(line),
-} as const;
-export type ThreadLineForm = keyof typeof THREAD_LINE_FORMS;
-
-/** Which form of a thread block's line this one is (THREAD_LINE_FORMS), or null for none. Pure. */
-export function threadLineForm(line: string): ThreadLineForm | null {
-  for (const [form, is] of Object.entries(THREAD_LINE_FORMS) as [ThreadLineForm, (l: string) => boolean][]) if (is(line)) return form;
-  return null;
-}
-
-/** A line that waits on him (ASKS_HIM): its words, without the proof in them (a "?" of a URL). */
-const asksHim = (line: string) => {
-  const state = threadStateOf(line);
-  return (state !== null && ASKING_STATE.test(state)) || ASKS_HIM.test(line.replace(EVIDENCE, ' ').replace(NOT_ASKING, ' '));
-};
-
-/** While a reply streams in, a last line that may still become a thread's line (its id is in, its state not yet). */
-const threadLineSoFar = (line: string) => {
-  if (TABLE_OR_QUOTE.test(line)) return false;
-  const m = THREAD_ID.exec(line) ?? ID_SO_FAR_END.exec(line);
-  if (m && line.length - m.index < 200) {
-    const before = line.slice(0, m.index);
-    if (ID_FIRST.test(before) || TITLE_FIRST.test(before)) return true;
-  }
-  return line.trim() !== '' && THREAD_ID_SO_FAR.test(line);
-};
-/** The headings sessions wrote over thread lines, lowercase, for a heading still coming in ("Thre"). */
-const HEADINGS = ['thread status', 'thread statuses', 'thread updates', 'threads', 'open threads',
-  '\u5404 thread \u7684\u72b6\u6001', '\u5404 thread \u72b6\u6001', '\u5404\u7ebf\u7a0b\u72b6\u6001', '\u7ebf\u7a0b\u72b6\u6001', '\u672c\u8f6e\u53d8\u4e86\u7684\u7ebf\u7a0b'];
-const HEADING_LEAD = /^\s{0,3}(?:#{1,4}\s*)?\**\s*/u;
-const HEADING_TRAIL = /\s*[:\uff1a]?\**\s*$/u;
-const SPACES = /\s+/gu;
-const RULE_SO_FAR = /^\s{0,3}-{2,}\s*$/u;
-/** While a reply streams in, a last line that is so far the start of one of those headings, or of a rule above them. */
-export const headingSoFar = (line: string): boolean => {
-  const t = line.replace(HEADING_LEAD, '').replace(HEADING_TRAIL, '').replace(SPACES, ' ').toLowerCase();
-  return (t !== '' && HEADINGS.some((h) => h.startsWith(t))) || RULE_SO_FAR.test(line);
-};
 
 export const FENCE = /^\s{0,3}(`{3,}|~{3,})([^\n\r\u2028\u2029]*)$/u;
 /** Four spaces (or a tab) in: an indented code block, whose lines are code. */
@@ -254,273 +133,91 @@ export function codeLinesOf(lines: readonly string[]): boolean[] {
   });
 }
 
-/** True when the line is a line of the status report (outside code: the caller tracks fences). */
-export function isStatusReportLine(line: string): boolean {
-  return STATUS_FIELD_LINE.test(line);
-}
-
-/** True when the line starts with an old version tag. */
-export function hasVersionTag(line: string): boolean {
-  return VERSION_TAG.test(line);
-}
-
 const TRAILING_SPACE = /\s+$/u;
-const STREAMING_TAIL = /[Ft<]\S*$/u;
-/** How much of a streaming reply's end the tail check reads: every test below is about its end. */
-const STREAMING_TAIL_WINDOW = 4096;
 /**
- * While a reply streams in, whether its last line that is not blank may still be held back. It runs
- * on every delta of the reply, so it reads only the reply's end: on the whole text, each delta of a
- * long reply copied and scanned all of it again (2026-11-30, the Org page soak: about 370 KB
- * allocated per stream event, a quarter of it this check's replace).
+ * The last line of a text that is not blank. The strip asks for it on every delta of a reply that streams in, so it
+ * walks back from the end and never copies or scans the whole text.
  */
-export const streamingTailMayHold = (whole: string) => {
-  const end = whole.length > STREAMING_TAIL_WINDOW ? whole.slice(-STREAMING_TAIL_WINDOW) : whole;
-  // The whole text when the window may not hold what a test needs: a last line longer than the
-  // window (the line and the newline before it), or a window with no ASCII word character (the
-  // heading test's trailing run of other characters may start before it).
-  const text = end.length < whole.length && (!end.replace(TRAILING_SPACE, '').includes('\n') || !/[A-Za-z0-9_]/u.test(end)) ? whole : end;
-  const said = text.replace(TRAILING_SPACE, '');
-  const tail = said.slice(said.lastIndexOf('\n') + 1);
-  return STREAMING_TAIL.test(text) || STREAMING_HEADING_END.test(text) || threadLineSoFar(tail) || headingSoFar(tail) || (LIST_ITEM.test(tail) && said.includes('\n'));
-};
-
-/** The URLs and paths in some lines, without the sentence mark a line may end them with. */
-const evidenceIn = (lines: readonly string[]) => lines.flatMap((l) => [...l.matchAll(EVIDENCE)].map((m) => m[0].replace(EVIDENCE_TAIL, '')));
+function lastLineOf(text: string): string {
+  let end = text.length;
+  while (end > 0 && /\s/u.test(text[end - 1]!)) end--;
+  return text.slice(text.lastIndexOf('\n', end - 1) + 1, end);
+}
 
 /**
  * The text without Walnut's internal lines: the status report at its END (from a field line to the
  * end of the text, holding only field lines, the lines that carry a field's value on, blank lines
- * and Walnut's own tag lines, which stay) is dropped, and a version tag at the start of a line is
- * cut off. Only at the end: a field line with the session's words after it is the session
- * explaining the format, and stays. The Brief's block runs to the end whatever its lines are. A text
- * that opens with the report is left as it is: that is a session answering Walnut's own question,
- * which no chat shows as a reply.
- *
- * Thread lines (2026-11-24) go the same way, with their heading, a rule above them and a tag of
- * Walnut's around them, and only when they are strictly the end of the reply: a list item, a
- * paragraph, a table row or a quote after one ends the block, and then nothing goes; only a line
- * indented under a thread's list item carries it on. Precision first (review 2026-11-25): the rule's
- * words keep new replies clean, so this only cleans what older habits still write, and it never
- * hides what he may need. So the block also stays when it is the whole reply, when it follows one
- * sentence outside a tag a session made up, or a lead-in ("Here is where they stand:", "as
- * follows", a sentence naming the threads), when it holds a URL, a path, a letter or a task the
- * reply keeps nowhere else, when a line of it waits on him (a decision, a question, news he must
- * answer), and when it is the tail of a longer list. Sentences, not lines: a real answer is often one
- * line of several. `streaming`: a last line that is only the start of a field name, a thread's line,
- * its heading or a tag around them is held back, so it never flashes up while it is being written.
- * The strip's switch is an options object (StripOptions).
+ * and Walnut's own tag lines, which stay) is dropped, a version tag at the start of a line is
+ * cut off, and an opening or closing tag line of Walnut's goes (isWrapper). The report only at the end: a field
+ * line with the session's words after it is the session explaining the format, and stays. The Brief's block runs to
+ * the end whatever its lines are. A text that opens with the report is left as it is: that is a session answering
+ * Walnut's own question, which no chat shows as a reply. `streaming`: a last line that is only the start of a field
+ * name or of a tag is held back, so it never flashes up while it is being written.
  */
-export function stripInternalLines(text: string, streaming = false, opts: StripOptions = {}): string {
-  // A thread's card line (card-tag.ts) never shows: taken off first, so it is no line of a thread
-  // block below, and again after, when a report stood between it and the reply's end.
-  return stripCardTags(stripReportLines(stripCardTags(text, streaming), streaming, opts), streaming);
+export function stripInternalLines(text: string, streaming = false): string {
+  // A thread's card line (card-tag.ts) never shows: taken off first, and again after, when a report
+  // stood between it and the reply's end.
+  return stripCardTags(stripReportLines(stripCardTags(text, streaming), streaming), streaming);
 }
 
-/** How the strip runs (stripInternalLines); nothing passed is today's rule byte for byte. */
-export interface StripOptions {
-  /**
-   * 'drop': when a thread block stays (the keep rules above), the wrapper tag lines around it (a
-   * `<walnut-...>` open or close tag on a line of its own, one a session made up) go all the same.
-   * Kept, such a tag starts a raw-HTML block in the markdown step, which runs to the next blank line:
-   * the sanitizer drops the unknown element and keeps its text, so the block's lines read as one
-   * paragraph and the tag is gone anyway (2026-12-14). Without the tag each line is drawn as a line.
-   * The text every screen is served (splitInternalLines, stripTurnMarker) drops them; the shared cases
-   * both clients run (tests/fixtures/internal-lines/cases.json) keep the default, 'keep'.
-   */
-  keptBlockWrappers?: 'keep' | 'drop';
-}
-
-/** Everything the comment above describes: the report, the version tags, a trailing thread block. */
-function stripReportLines(text: string, streaming: boolean, opts: StripOptions): string {
-  const dropKeptWrappers = opts.keptBlockWrappers === 'drop';
-  if (!text.includes('FOR_USER_') && !text.includes('[v') && !text.includes('th-') && !(dropKeptWrappers && text.includes('</')) && !(streaming && streamingTailMayHold(text))) return text;
+/** Everything the comment above describes but the card lines. */
+function stripReportLines(text: string, streaming: boolean): string {
+  const mayHold = () => { const tail = lastLineOf(text); return FIELD_START.test(tail) || TAG_SO_FAR.test(tail); };
+  if (!text.includes('FOR_USER_') && !text.includes('[v') && !text.includes('walnut-') && !(streaming && mayHold())) return text;
   const lines = text.split('\n');
-  const bare = (l: string) => l.replace(/\r$/u, '');
   // Which lines are code (a fence or an indented block), and the version tags cut off the rest.
   const code = codeLinesOf(lines);
   const out = lines.map((raw, i) => (code[i] ? raw : raw.replace(VERSION_TAG, '$1')));
-  const isField = (i: number) => !code[i] && STATUS_FIELD_LINE.test(bare(out[i]));
-  const first = out.findIndex((l) => bare(l).trim());
-  // Nothing but blank lines once the version tags are cut (a reply that was only a tag): no report to look for,
-  // and every scan below walks down to `first`, which would read past the start.
+  const bare = out.map((l) => l.replace(/\r$/u, ''));
+  const isField = (i: number) => !code[i] && STATUS_FIELD_LINE.test(bare[i]!);
+  const first = bare.findIndex((l) => l.trim());
+  // Nothing but blank lines once the version tags are cut (a reply that was only a tag): no report to look for.
   if (first < 0) return '';
   // A text that opens with the report: the answer to Walnut's own question, left whole.
-  if (isField(first)) return out.join('\n') === text ? text : out.join('\n');
+  if (isField(first)) return out.join('\n');
   const last = out.length - 1;
-  // The lines of a tag of Walnut's that names a thread, to its closing tag (one that spans lines).
-  const inThreadTag: boolean[] = [];
-  let closing: string | null = null;
-  for (let i = 0; i < out.length; i++) {
-    const line = bare(out[i]);
-    if (closing === null && !code[i] && THREAD_TAG_LINE.test(line)) {
-      const name = TAG_NAME.exec(line)![1];
-      if (!line.includes(`</${name}>`) && !SELF_CLOSING.test(line)) closing = `</${name}>`;
-      inThreadTag[i] = true;
-    } else if (closing !== null) {
-      inThreadTag[i] = true;
-      if (line.includes(closing)) closing = null;
-    }
-  }
-  const strict = out.map((l, i) => !code[i] && (inThreadTag[i] === true || isThreadStatusLine(bare(l))));
-  const item = out.map((l, i) => !code[i] && THREAD_ITEM.test(bare(l)));
-  // While it streams in, the last line as far as it has come (its id, not yet its state).
-  let end = last;
-  while (end > first && !bare(out[end]).trim()) end--;
-  const soFar = streaming && end >= first && !code[end] && threadLineSoFar(bare(out[end]));
-  const indent = (i: number) => LEADING_SPACE.exec(bare(out[i]))![0].length;
   const aboutAt = aboutTagLines(out, code);
-  // The line above, past blank lines and a tasks line, which every screen takes off (message-about.ts readAboutTag):
-  // the rules below read the lines as they will stand, so a second read, without it, reads them the same (2026-12-16
-  // review: a heading, a wrapper or a field over a block was the block's once, then not, with a tasks line between).
-  // With dropKeptWrappers, a wrapper pair (pairGone) goes whatever this read decides: passed too.
-  const gone = (j: number) => !bare(out[j]).trim() || aboutAt[j] || pairGone.has(j);
-  const above = (i: number) => { let j = i - 1; while (j >= 0 && gone(j)) j--; return j; };
-  // For a field's value, also past a wrapper line of Walnut's in drop mode: it goes whenever the block it stands by
-  // stays.
-  const passed = (j: number) => gone(j) || (!code[j] && dropKeptWrappers && isWrapper(bare(out[j])));
-  const aboveValue = (i: number) => { let j = i - 1; while (j >= 0 && passed(j)) j--; return j; };
-  // A list item or an indented line carries a field's value on when nothing but such lines stand
-  // between it and the field: a thread's line ends that (what follows one is not a field's value).
+  const wrapperAt = bare.map((l, i) => !code[i] && isWrapper(l));
+  // The report is read as the lines will stand: past blank lines, a tasks line, which every screen takes off
+  // (message-about.ts readAboutTag), and a wrapper, so a second read, without them, reads it the same.
+  const gone = (i: number) => !bare[i]!.trim() || aboutAt[i] || wrapperAt[i];
+  // A list item or an indented line carries a field's value on when nothing but such lines stand between them.
   const carriesField = (i: number) => {
-    for (let j = aboveValue(i); j >= 0; j = aboveValue(j)) {
-      const l = bare(out[j]);
+    for (let j = i - 1; j >= first; j--) {
+      if (gone(j)) continue;
       if (isField(j)) return true;
-      if (strict[j] || item[j] || (code[j] && !INDENTED_CODE.test(l)) || !CONTINUATION.test(l)) return false;
+      if ((code[j] && !INDENTED_CODE.test(bare[j]!)) || !CONTINUATION.test(bare[j]!)) return false;
     }
     return false;
   };
-  // A line carries a thread's list item on only when it is indented deeper than the item.
-  const carriesThread = (i: number, isBlock: (j: number) => boolean) => {
-    const own = indent(i);
-    if (own === 0) return false;
-    for (let j = above(i); j >= 0; j = above(j)) {
-      if (indent(j) < own) return isBlock(j) && LIST_ITEM.test(bare(out[j]));
-    }
-    return false;
-  };
-  /**
-   * The report's start: the earliest line from which, to the end, nothing but the report follows.
-   * `threadLines`: which lines count as thread lines (none: the report's fields alone). With thread
-   * lines, their heading, a rule above them and a wrapper tag go too.
-   */
-  // With dropKeptWrappers, the pairs of wrapper tag lines that go whatever the report is (below): found first, so the
-  // report's scan reads past them as it reads past Walnut's own tags. Read as lines, they hid a report or a block
-  // above them that a second pass, without them, found at the end.
-  const pairGone = new Set<number>();
-  if (dropKeptWrappers) {
-    const inBlock = (i: number) => !code[i] && (strict[i] || item[i] || isThreadListLine(bare(out[i])));
-    const tagAt = (i: number) => i >= first && i <= last && !code[i] && !inThreadTag[i] && (isWrapper(bare(out[i])) || isMadeUpWrapper(bare(out[i])));
-    wrapperPairs(out.map(bare), tagAt).forEach((at, i) => {
-      if (at >= 0 && (isWrapper(bare(out[i])) || out.slice(at + 1, i).some((_l, k) => inBlock(at + 1 + k)))) { pairGone.add(at); pairGone.add(i); }
-    });
+  // The report's start: the earliest line from which, to the end, nothing but the report follows. From the Brief's
+  // field on, everything is the Brief, whatever came after it.
+  const briefAt = bare.findIndex((l, i) => i > first && isField(i) && BRIEF_FIELD.test(l));
+  let start = briefAt;
+  for (let i = briefAt < 0 ? last : briefAt - 1; i >= first; i--) {
+    const line = bare[i]!;
+    if (gone(i) || WALNUT_TAG_LINE.test(line)) continue;
+    if (isField(i)) { start = i; continue; }
+    // A rule between two parts of the report is the report's too.
+    if (start >= 0 && !code[i] && RULE_LINE.test(line)) continue;
+    // While it streams in, the next field's name as far as it has come ("F", "FOR"): part of the report.
+    // So is a tag line of Walnut's as far as it has come ("<walnut-ab", "</"): it stays out until whole.
+    if (streaming && i === last && !code[i] && (FIELD_START.test(line) || TAG_SO_FAR.test(line))) continue;
+    // A value carried on, indented four spaces deep too (that is not code inside the report).
+    if ((!code[i] || INDENTED_CODE.test(line)) && CONTINUATION.test(line) && carriesField(i)) continue;
+    // The session's own words: the report, if any, started after them.
+    break;
   }
-  // From the Brief's field on, everything is the Brief, whatever came after it: read as the report's end before
-  // anything looks for a block above it, so a block a later pass finds at the end is found by this one too.
-  const briefAt = out.findIndex((l, i) => i > first && isField(i) && BRIEF_FIELD.test(bare(l)));
-  const reportStart = (isBlock: (i: number) => boolean) => {
-    const withThreads = isBlock !== NONE;
-    let start = -1;
-    let threads = false;
-    let heading = false;
-    for (let i = last; i >= first; i--) {
-      const line = bare(out[i]);
-      if (briefAt > first && i >= briefAt) { start = i; continue; }
-      if (!line.trim() || pairGone.has(i) || aboutAt[i]) continue;
-      if (isBlock(i)) { start = i; threads = true; continue; }
-      // A heading over thread lines below it is part of the block (the one at its top is added below).
-      if (threads && !code[i] && THREAD_HEADING.test(line)) { heading = true; continue; }
-      if (WALNUT_TAG_LINE.test(line)) continue;
-      // A rule between parts of the report (a field above it, a thread block below) is the report's too: the scan
-      // stopped there, the part below went with the rule, and a second pass found the part above at the end.
-      if (start >= 0 && !code[i] && RULE_LINE.test(line)) continue;
-      if (isField(i)) { start = i; continue; }
-      // While it streams in, a thread's line as far as it has come.
-      if (withThreads && soFar && i === end) continue;
-      // While it streams in, the next field's name as far as it has come ("F", "FOR"): part of the report.
-      // So is a tag line of Walnut's as far as it has come ("<walnut-ab", "</"): it stays out until whole.
-      if (streaming && i === last && !code[i] && (FIELD_START.test(line) || TAG_SO_FAR.test(line))) continue;
-      // A value carried on, indented four spaces deep too (that is not code inside the report).
-      if ((!code[i] || INDENTED_CODE.test(line)) && CONTINUATION.test(line) && (carriesField(i) || (withThreads && carriesThread(i, isBlock)))) continue;
-      // The session's own words: the report, if any, started after them.
-      break;
-    }
-    if (!withThreads) return { start, threads, heading };
-    // While it streams in: a last line that may still become a thread's line, a heading over thread
-    // lines that have not come yet, or a tag of Walnut's that may wrap them, stays out until they show
-    // what they are. So does the first item under a thread heading while its title comes in before its id.
-    const tail = end >= first ? bare(out[end]) : '';
-    const up = above(end);
-    const underHeading = up >= first && !code[up] && THREAD_HEADING.test(bare(out[up])) && LIST_ITEM.test(tail) && !THREAD_ID.test(tail) && tail.length <= 90;
-    if (streaming && start < 0 && end >= first && !code[end] && (soFar || THREAD_HEADING.test(tail) || headingSoFar(tail) || tagComing(tail) || isWrapperOpen(tail) || underHeading)) {
-      start = end;
-      threads = true;
-    }
-    if (!threads) return { start, threads, heading };
-    let top = false;
-    for (let k = above(start); k >= first; k = above(k)) {
-      const line = bare(out[k]);
-      if (code[k]) break;
-      if (isWrapper(line)) { start = k; continue; }
-      if (!top && THREAD_HEADING.test(line)) { start = k; top = true; heading = true; continue; }
-      if (RULE_LINE.test(line)) start = k;
-      break;
-    }
-    return { start, threads, heading };
-  };
-  const NONE = () => false;
-  const wrappedFrom = (start: number) => out.some((l, i) => i >= start && !code[i] && (inThreadTag[i] === true || isWrapper(bare(l))
-    // While it streams in, a tag still coming in may be such a tag.
-    || (streaming && i === end && tagComing(bare(l)))));
-  // Items whose state is said in free words count only in a block that is plainly one.
-  let block = reportStart((i) => strict[i] || item[i]);
-  if (block.threads && !block.heading && !wrappedFrom(block.start) && !strict.some((s, i) => s && i >= block.start)) block = reportStart((i) => strict[i]);
-  let { start, threads } = block;
-  // The wrapper tag lines of a block that stays, when they go too (dropKeptWrappers).
-  const wrapperGone = new Set<number>();
-  if (threads) {
-    const words = out.slice(0, start).map(bare).filter((l, j) => l.trim() && !aboutAt[j] && !WALNUT_TAG_LINE.test(l));
-    const wrapped = wrappedFrom(start);
-    const lead = words[words.length - 1] ?? '';
-    const keptTags = out.slice(start).map(bare).filter((l, j) => aboutAt[start + j] || (WALNUT_TAG_LINE.test(l) && !inThreadTag[start + j] && !isWrapper(l)));
-    const shown = [...out.slice(0, start), ...keptTags].join('\n');
-    // The list is the answer itself: the whole reply, after one sentence outside a made-up tag, or after a lead-in.
-    const isTheAnswer = !words.length || (!wrapped && (ENDS_WITH_COLON.test(lead) || LEAD_IN.test(lead) || sentenceCount(words) <= 1));
-    // The tail of a longer list: the list stays whole.
-    const up = above(start);
-    const tailOfList = up >= 0 && !code[up] && LIST_ITEM.test(bare(out[start])) && CONTINUATION.test(bare(out[up]));
-    // Proof in it the reply keeps nowhere else, or a line that waits on him.
-    // Only the lines that stay if the block stays: the report's fields after it (and the Brief) go either way, so
-    // what they hold decides nothing (a second pass, which no longer has them, decides the same).
-    const goesAnyway = reportStart(NONE).start;
-    const blockLines = out.slice(start, goesAnyway > start ? goesAnyway : undefined).map(bare);
-    const keeps = evidenceIn(blockLines).some((e) => !shown.includes(e)) || blockLines.some(asksHim);
-    // They stay then, and only the report's field lines after them go; with dropKeptWrappers, the
-    // wrapper tag lines around them go too (StripOptions).
-    if (isTheAnswer || tailOfList || keeps) {
-      if (dropKeptWrappers) for (let i = start; i <= last; i++) if (!code[i] && !inThreadTag[i] && isWrapper(bare(out[i]))) wrapperGone.add(i);
-      ({ start, threads } = reportStart(NONE));
-    }
-  }
-  // With dropKeptWrappers, a pair of wrapper tag lines anywhere goes too: around a block with more words
-  // after it, which is no block of the end at all (2026-12-15 review: its `<walnut-turn-status>` lines
-  // read as text, the list switch on or off). So does a pair of tags a session made up around thread
-  // lines (`<thread-status>`, 2026-12-15 QA: kept, it glued the kept lines into one paragraph). An
-  // opening line with no closing one stays where it is.
-  // (The pairs are found before the report is looked for: pairGone, above.)
-  for (const i of pairGone) wrapperGone.add(i);
-  if (briefAt > first && (start < 0 || briefAt < start)) start = briefAt;
-  // Walnut's own self-closing tags after the report stay (the turn marker); a wrapper or a thread's tag
-  // goes with the thread lines it holds. While it streams in, a tag still coming in after them waits
-  // until it shows whether it is one. A bare `<walnut-` (no name yet, TAG_NAME) is no tag anyone reads: it
-  // goes with the report, so the closed line that held `<walnut` holds it until its name comes in.
-  // A tag line in code stays only as code: with the report gone, its fence may be gone too.
-  const keepTag = (l: string, i: number) => aboutAt[i] || (!code[i] && WALNUT_TAG_LINE.test(l) && TAG_NAME.test(l) && (!threads || (!inThreadTag[i] && !isWrapper(l) && !(streaming && i === end && tagComing(l)))));
-  // What shows before the report: a kept block's wrapper tag lines out (dropKeptWrappers).
-  const before = start < 0 ? out.length : start;
-  const head = wrapperGone.size ? [...out.keys()].filter((i) => i < before && !wrapperGone.has(i)).map((i) => out[i]) : out.slice(0, before);
-  let kept = start < 0 ? head : [...head, ...out.slice(start).filter((l, j) => !wrapperGone.has(start + j) && keepTag(bare(l), start + j))];
-  if (streaming && kept.length > 1 && FIELD_START.test(bare(kept[kept.length - 1])) && kept[kept.length - 1].trim().length >= 4) kept = kept.slice(0, -1);
+  // While it streams in, the last line when it is a tag still coming in.
+  let end = last;
+  while (end > first && !bare[end]!.trim()) end--;
+  const held = streaming && !code[end] && tagComing(bare[end]!) ? end : -1;
+  // Walnut's own self-closing tags after the report stay (the turn marker). A bare `<walnut-` (no name yet, TAG_NAME)
+  // is no tag anyone reads. A tag line in code stays only as code: with the report gone, its fence may be gone too.
+  const keepTag = (i: number) => aboutAt[i] || (!code[i] && WALNUT_TAG_LINE.test(bare[i]!) && TAG_NAME.test(bare[i]!));
+  const kept = out.filter((_l, i) => !wrapperAt[i] && i !== held && (start < 0 || i < start || keepTag(i)));
+  const tail = kept[kept.length - 1] ?? '';
+  if (streaming && kept.length > 1 && FIELD_START.test(tail.replace(/\r$/u, '')) && tail.trim().length >= 4) kept.pop();
   const joined = kept.join('\n');
   return joined === text ? text : joined.replace(TRAILING_SPACE, '');
 }
@@ -531,7 +228,7 @@ function stripReportLines(text: string, streaming: boolean, opts: StripOptions):
  * calls this, so a developer's chat can show them folded (tests/lib/hidden-lines.test.ts).
  */
 export function splitInternalLines(text: string): { text: string; hidden?: string } {
-  const shown = stripInternalLines(text, false, { keptBlockWrappers: 'drop' });
+  const shown = stripInternalLines(text);
   if (shown === text) return { text };
   const hidden = hiddenLinesOf(text, shown);
   return hidden ? { text: shown, hidden } : { text: shown };

@@ -9,8 +9,8 @@
  *
  * Who is woken: an open task whose current status report (the one of its latest turn) says it waits
  * on the machine, and that is parked or handed back (a running task hears nothing extra), and whose
- * wait is on this cause (WAITS_ON): for the disk, a session of it had a write refused with the 507
- * in this episode, or its report names the disk. "The machine" is any machine: a host down, a reader
+ * wait is on this cause: for the disk, a session of it had a write refused with the 507 in this
+ * episode (disk-refused.ts), never what its report says. "The machine" is any machine: a host down, a reader
  * to reconnect (2026-12-12 and 12-15: a WeChat task waiting on its reader was woken by the disk's
  * recovery twice). One
  * message each, through the normal queue, a few seconds apart; the source is not an interruption
@@ -36,23 +36,6 @@ export type MachineRecovery = 'disk';
 const RECOVERED_WORDS: Record<MachineRecovery, string> = {
   disk: 'The Walnut server\'s data disk has room again, and writes work (no more 507).',
 };
-
-/**
- * The report names the Walnut server's own disk: the 507, its status text, its guard's words, or the
- * wording the 507's hint asks for (ops/executor.ts DISK_FULL_HINT: "free disk on the Walnut server").
- * Never a bare "disk": another host's full disk is not this one (review 2026-12-15).
- */
-const NAMES_DISK = /\b507\b|insufficient storage|writes (?:are )?paused|data disk|disk on the walnut server|walnut server'?s? (?:data )?disk|数据盘|服务器(?:的)?(?:数据)?(?:磁盘|硬盘)/i;
-
-/** Evidence a task waits on this cause, for each cause: a new cause must say how it knows. */
-const WAITS_ON: Record<MachineRecovery, (task: Task, sessionIds: readonly string[], refused: ReadonlySet<string>) => boolean> = {
-  disk: (task, sessionIds, refused) => sessionIds.some((sid) => refused.has(sid)) || NAMES_DISK.test(workReportOf(task.status_report)?.waiting_on ?? ''),
-};
-
-/** Whether `task` waits on `cause` (WAITS_ON). Pure, for tests. */
-export function waitsOnCause(cause: MachineRecovery, task: Task, sessionIds: readonly string[], refused: ReadonlySet<string>): boolean {
-  return WAITS_ON[cause](task, sessionIds, refused);
-}
 
 /** The open tasks whose latest turn reported it waits on the machine (any machine). Pure, for tests. */
 export function machineWaiters(tasks: readonly Task[], nowMs: number): Task[] {
@@ -108,7 +91,7 @@ export async function wakeMachineWaiters(cause: MachineRecovery, nowMs = Date.no
     for (const task of candidates) {
       const sessions = await getSessionsForTask(task.id).catch(() => []);
       sessionsOf.set(task.id, sessions);
-      if (waitsOnCause(cause, task, sessions.map((s) => s.claudeSessionId), refused)) waiters.push(task);
+      if (sessions.some((s) => refused.has(s.claudeSessionId))) waiters.push(task);
       else log.task.info('machine fixed: a task waits on another machine, left alone', { taskId: task.id, cause, waitingOn: workReportOf(task.status_report)?.waiting_on?.slice(0, 120) });
     }
     const text = machineWakeText(cause);

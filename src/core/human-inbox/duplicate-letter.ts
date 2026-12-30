@@ -21,8 +21,6 @@ import { awaitsUserDecision } from './open-decision.js';
 
 /** A repeat inside this window is a duplicate, not a new question. */
 export const DUPLICATE_WINDOW_MS = 10 * 60_000;
-/** A deliberate resend says why in at least this many characters. */
-export const RESEND_REASON_MIN = 10;
 
 /** Who sent it, for this check: its task, else its session; null for external and plugin senders. */
 export function senderKey(sender: Pick<LetterSender, 'sessionId' | 'taskId' | 'pluginId'> | undefined): string | null {
@@ -75,11 +73,10 @@ export function findDuplicateReply(
   return normalizeText(text) === normalizeText(last.text) ? { at: last.at, text: last.text } : null;
 }
 
-/** The resend reason as given (one line), or '' when absent or too short to count. */
+/** The resend reason as given (one line), or '' when absent. */
 export function resendReasonOf(input: { resendReason?: unknown; resend_reason?: unknown }): string {
   const raw = input.resendReason ?? input.resend_reason;
-  const reason = typeof raw === 'string' ? raw.replace(/\s+/g, ' ').trim() : '';
-  return reason.length >= RESEND_REASON_MIN ? reason : '';
+  return typeof raw === 'string' ? raw.replace(/\s+/g, ' ').trim() : '';
 }
 
 const ago = (ms: number) => (ms < 60_000 ? `${Math.max(1, Math.round(ms / 1000))} s` : `${Math.round(ms / 60_000)} min`);
@@ -91,7 +88,7 @@ export function duplicateLetterMessage(first: Pick<LetterRecord, 'id' | 'subject
     + (first.answered
       ? 'The user already answered it: read the answer (human_inbox_get) and go on. '
       : `To add to it, reply in its thread (human_inbox_reply with letter "${first.id}"); otherwise wait for the answer. `)
-    + `Send it again only if it must be a new letter, with resend_reason: one line (at least ${RESEND_REASON_MIN} characters) saying why.`;
+    + `Send it again only if it must be a new letter, with resend_reason: one line saying why.`;
 }
 
 /** The refusal's words for a reply posted twice. */

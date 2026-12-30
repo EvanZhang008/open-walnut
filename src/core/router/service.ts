@@ -2,7 +2,7 @@ import { plainTextOf } from '../../lib/message-text.js';
 import { frameOutsideText } from '../outside-content.js';
 import { bus } from '../event-bus.js';
 import { routerLetterContent } from './letter-content.js';
-import { KEEP_IN_MAIL_KINDS, neverForPerson, personLetterVerdict, withheldPrefix, type PersonCard, type PersonOption } from './person-gate.js';
+import { personLetterVerdict, withheldPrefix, type PersonCard, type PersonOption } from './person-gate.js';
 import { routerStore } from './runtime.js';
 import { handleRouterNoise, hasRouterNoise, readRouterItemForDelivery, resolveRouterItem, type RouterItemContent, type RouterNoiseOutcome } from './source-registry.js';
 import { routerLeads } from './leads.js';
@@ -73,7 +73,7 @@ export interface RouteItemInput {
    * notice, a bill, a promotion or a calendar invitation; anything else is left in Mail.
    */
   forUser?: boolean;
-  /** not_routed only: the person may still read it in Mail, so Walnut never marks it read or archives it. */
+  /** not_routed only: false, said by the router, is the one word that lets Walnut mark the mail read and archive it; left out, it stays in Mail. */
   keepInMail?: boolean;
   deadline?: string;
   onlyPerson?: string;
@@ -375,13 +375,9 @@ export function noiseActionPrefix(outcome: RouterNoiseOutcome): string | undefin
 async function tidyNoise(input: RouteItemInput, result: RouteItemResult, store: RouterStore,
   deps: RouterDeliveryDeps): Promise<void> {
   // An item left in Mail (a withheld letter) stays as it is: the person may still read it there.
-  if (!result.fresh || result.route.status !== 'not_routed' || input.forUser || input.keepInMail || input.retry || result.withheld) return;
+  if (!result.fresh || result.route.status !== 'not_routed' || input.forUser || input.keepInMail !== false || input.retry || result.withheld) return;
   const noise = deps.noise === undefined ? noiseByChoice : deps.noise;
   if (!noise) return;
-  // A bill, a security notice or a calendar invitation stays where the person may read it, even
-  // when a router (one started before keep_in_mail existed) called it noise.
-  const kind = neverForPerson([result.route.subject]);
-  if (kind && KEEP_IN_MAIL_KINDS.has(kind)) return;
   // The ledger's own source: the exact delivery the router decided, version included.
   const outcome = await noise({ ...result.route.source }).catch(() => undefined);
   const prefix = outcome ? noiseActionPrefix(outcome) : undefined;
@@ -411,7 +407,6 @@ async function routeItemLocked(input: RouteItemInput, deps: RouterDeliveryDeps, 
   let withheld: string | undefined;
   if (input.forUser) {
     const verdict = personLetterVerdict({
-      subject: item.subject, preview: item.preview, reason: input.reason, text: input.text,
       deadline: input.deadline, onlyPerson: input.onlyPerson, ask: input.ask, options: input.options,
     });
     if (verdict.send) card = verdict.card;

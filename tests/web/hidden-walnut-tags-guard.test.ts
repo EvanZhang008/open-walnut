@@ -46,6 +46,9 @@ const KINDS: Readonly<Record<string, string>> = { ...FOLD_TAG_KINDS, [CARD_TAG_N
 const NOT_A_REPLY_TAG: Record<string, string> = {
   'walnut-c': 'the first letters of walnut-card while it streams (card-tag.ts OWN_START): held back, never drawn',
   'walnut-message': 'the envelope of a message he or a peer sent (message-about.ts reads its from-task): never a line of a reply',
+  'walnut-ask-answer': 'a tag around words that a client reads back from the text as served (internal-lines.ts CLIENT_READ_TAGS): it stays in the words',
+  'walnut-choice': 'a tag around words that a client reads back from the text as served (internal-lines.ts CLIENT_READ_TAGS): it stays in the words',
+  'walnut-task': 'a tag around words that a client reads back from the text as served (internal-lines.ts CLIENT_READ_TAGS): it stays in the words',
 }
 
 /** Each named tag as a session writes it in a reply, and where in a reply its reader reads it. */

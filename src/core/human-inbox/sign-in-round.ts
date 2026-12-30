@@ -54,13 +54,15 @@ export function inSignInRound(letter: Pick<LetterRecord, 'createdAt' | 'sender' 
 
 /**
  * The machines a sign-in letter asks for now, by the names the user sees, each with what runs out there
- * and the step `stepOf` knows for it. `togetherOf`: the one command that renews it with others (sign-in-together.ts).
+ * and its step: the one `stepOf` knows, else the command its ask gives (`run`). `togetherOf`: the one command that renews it with others (sign-in-together.ts).
  */
 export function signInMachines(lang: LetterLang, ask: CredentialAsk, nameOf: (host: string) => string, stepOf?: (host: string) => SignInStep | undefined, togetherOf?: (host: string) => SignInTogether | undefined): SignInMachine[] {
   const { also, ...first } = ask;
   return [first, ...(also ?? [])].map((s) => {
     const own = isOwnMachineHost(s.host);
-    const step = stepOf?.(s.host);
+    // Two asks of one machine may each have a command of its own: he runs both, in one line.
+    const run = [...new Set([s, ...(s.folded ?? [])].flatMap((k) => (k.run ? [k.run] : [])))].join(' && ');
+    const step = stepOf?.(s.host) ?? (run ? { command: run } : undefined);
     const together = togetherOf?.(s.host);
     return {
       name: machineLabel(lang, own ? yourMachine() : nameOf(s.host)),

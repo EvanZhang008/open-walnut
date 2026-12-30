@@ -6,26 +6,19 @@ import XCTest
 /// and the phone strips the saved text again, so a line a second pass takes out showed while the reply
 /// streamed and went when the turn ended. The guard over the class: the server's generated replies (the
 /// same seeded generator, two seeds, the same replies every run) through every strip the timeline uses;
-/// and no word a first pass shows is taken by a second. With the thread list hidden
-/// (threads_list_hidden) the list rule's own residue remains, as on the server: a ratchet, never more.
+/// and no word a first pass shows is taken by a second.
 /// Invented garden data.
 final class InternalLinesIdempotentTests: XCTestCase {
-    /// The list rule's residue with the thread list hidden, over the replies below (the server's `LIST_RESIDUE_MAX`).
-    private static let listResidueMax = 34
     private static let replies = Replies.replies(seed: 1216, count: 10000) + Replies.replies(seed: 7, count: 10000)
     /// The same shapes with the tasks tag written over three lines, its own set as on the server
-    /// (`SPAN_REPLIES`), with its own residue ratchet (`SPAN_LIST_RESIDUE_MAX`).
+    /// (`SPAN_REPLIES`).
     private static let spanReplies = Replies.replies(seed: 1216, count: 5000, shapes: Replies.shapes.map { $0.hasPrefix("<walnut-about") ? Replies.spanTag : $0 })
         + Replies.replies(seed: 7, count: 5000, shapes: Replies.shapes + [Replies.spanTag])
-    private static let spanListResidueMax = 19
     private static let wordsLine = try! NSRegularExpression(pattern: #"^(?:Watered|The hedge|Mulch|See /home|Here is|Two things|All good|- compost|1\. dig)"#)
 
-    private static let strips: [(name: String, listHidden: Bool, strip: (String) -> String)] = [
-        ("InternalLines.strip", false, { InternalLines.strip($0, listHidden: false) }),
-        ("InternalLines.strip, kept wrappers dropped", false, { InternalLines.strip($0, listHidden: false, keptBlockWrappers: .drop) }),
-        ("InternalLines.strip, list hidden", true, { InternalLines.strip($0, listHidden: true, keptBlockWrappers: .drop) }),
-        ("TimelineTurnMarker.strip", false, { TimelineTurnMarker.strip($0, listHidden: false) }),
-        ("TimelineTurnMarker.strip, list hidden", true, { TimelineTurnMarker.strip($0, listHidden: true) }),
+    private static let strips: [(name: String, strip: (String) -> String)] = [
+        ("InternalLines.strip", { InternalLines.strip($0, listHidden: false) }),
+        ("TimelineTurnMarker.strip", { TimelineTurnMarker.strip($0, listHidden: false) }),
     ]
 
     func testTheGeneratorIsTheServers() {
@@ -53,11 +46,7 @@ final class InternalLinesIdempotentTests: XCTestCase {
             }
             let changed = replies.indices.filter { found[$0].changed }.map { replies[$0] }
             let taken = replies.indices.filter { found[$0].taken }.map { replies[$0] }
-            if s.listHidden {
-                XCTAssertLessThanOrEqual(changed.count, Self.listResidueMax, s.name)
-            } else {
-                XCTAssertEqual(Array(changed.prefix(3)), [], s.name)
-            }
+            XCTAssertEqual(Array(changed.prefix(3)), [], s.name)
             XCTAssertEqual(Array(taken.prefix(3)), [], s.name)
         }
     }
@@ -71,11 +60,7 @@ final class InternalLinesIdempotentTests: XCTestCase {
         for s in Self.strips {
             let found = onEveryCore(replies.count) { let once = s.strip(replies[$0]); return s.strip(once) != once }
             let changed = replies.indices.filter { found[$0] }.map { replies[$0] }
-            if s.listHidden {
-                XCTAssertLessThanOrEqual(changed.count, Self.spanListResidueMax, s.name)
-            } else {
-                XCTAssertEqual(Array(changed.prefix(3)), [], s.name)
-            }
+            XCTAssertEqual(Array(changed.prefix(3)), [], s.name)
         }
     }
 

@@ -261,7 +261,7 @@ describe('the hourly check finds what every other way lost', () => {
     expect((await mail.check()).row).toMatchObject({ saw: 3, had: 3, missed: 0, entered: 0 });
   });
 
-  it('a late newsletter or meeting summary is recorded as not routed at once, and wakes nobody', async () => {
+  it('a late mailing-list mail the labeler sorted as not important is recorded as not routed at once, and wakes nobody', async () => {
     const mail = await rig();
     await mail.tick();
     await mail.decide();
@@ -271,7 +271,7 @@ describe('the hourly check finds what every other way lost', () => {
     await mail.service.ingestPage(ACCOUNT, [talk(1, sent)]);
     const recent = mailRouterRecent({
       listMailboxes: (account) => mail.store.listMailboxes(account),
-      messagesArrivedIn: async (...args) => (await mail.store.messagesArrivedIn(...args)).map((row) => (row.message_id === 'inbox:talk-1' ? { ...row, sort_label: 'Meeting summaries' } : row)),
+      messagesArrivedIn: async (...args) => (await mail.store.messagesArrivedIn(...args)).map((row) => (row.message_id === 'inbox:talk-1' ? { ...row, sort_reason: 'ai', sort_group: 'u:newsletters', payload: JSON.stringify({ listUnsubscribe: { listId: 'dock.example.invalid' } }) } : row)),
     }, mail.home);
     const kicks: string[] = [];
     const report = await reconcileArea('personal', {
@@ -283,7 +283,7 @@ describe('the hourly check finds what every other way lost', () => {
     expect(await mail.pending()).toEqual([]);
     const row = (await mail.store.getMessage(ACCOUNT, 'inbox:talk-1'))!;
     const route = await mail.ledger.getSource({ kind: 'mail', account: ACCOUNT, message: row.message_id, version: mailRowDeliveryVersion(row) });
-    expect(route).toMatchObject({ status: 'not_routed', byTaskId: 'router-p', reason: expect.stringContaining('Meeting summaries') });
+    expect(route).toMatchObject({ status: 'not_routed', byTaskId: 'router-p', reason: expect.stringContaining('mailing-list mail') });
   });
 
   it('a reply a topic took stays in that topic', async () => {
@@ -309,16 +309,20 @@ describe('the hourly check finds what every other way lost', () => {
     expect(mailSentAt({ sent_at: 400, received_at: null })).toBe(400);
   });
 
-  it('only a late mail of a plain-news label is noise: a fresh one, a bill or an unlabeled one goes to the router', () => {
+  it('late noise takes both records: the labeler said not important, and a list or bulk header', () => {
     const now = Date.now();
-    const row = (sort_label: string | null, age: number) => ({ sort_label, received_at: now - age, sent_at: now - age });
-    for (const label of ['Marketing', 'Announcements', 'Out-of-office replies', 'Meeting summaries', 'Newsletters']) {
-      expect(lateNoiseReason(row(label, LATE_MAIL_MS), now), label).toContain(label);
-      expect(lateNoiseReason(row(label, LATE_MAIL_MS - 1), now), label).toBeUndefined();
-    }
-    for (const label of ['Meeting invitations', 'Meeting updates', 'Meeting cancellations', 'Billing alerts', 'Important', 'Task reminders', 'Account alerts', null]) {
-      expect(lateNoiseReason(row(label, 5 * LATE_MAIL_MS), now), String(label)).toBeUndefined();
-    }
+    const list = { listUnsubscribe: { listId: 'dock.example.invalid' } };
+    const row = (over: Record<string, unknown> = {}, payload: unknown = list, age = LATE_MAIL_MS) => ({
+      sort_reason: 'ai', sort_group: 'u:anything', payload: JSON.stringify(payload), received_at: now - age, sent_at: now - age, ...over,
+    });
+    expect(lateNoiseReason(row(), now)).toContain('mailing-list mail');
+    expect(lateNoiseReason(row({}, { bulkHeaders: { precedence: 'bulk' } }), now)).toContain('mailing-list mail');
+    expect(lateNoiseReason(row({}, list, LATE_MAIL_MS - 1), now)).toBeUndefined();
+    // Not important, with no such header (a bill, an invitation, an alert): its router reads it.
+    expect(lateNoiseReason(row({}, { bulkHeaders: { autoSubmitted: 'auto-generated' } }), now)).toBeUndefined();
+    // A list mail the labeler found important, or never read.
+    expect(lateNoiseReason(row({ sort_group: 'important' }), now)).toBeUndefined();
+    expect(lateNoiseReason(row({ sort_reason: 'builtin:list' }), now)).toBeUndefined();
   });
 });
 

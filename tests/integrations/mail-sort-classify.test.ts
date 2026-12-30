@@ -1,5 +1,5 @@
 /**
- * The inbox classifier, pure: features (spec 5.1, 5.2), sender kind (5.3), the eight built-ins
+ * The inbox classifier, pure: features (spec 5.1, 5.2), sender kind (5.3), the seven built-ins
  * (5.4), user rule conditions (5.5) and the why line (8.4).
  *
  * There are no built-in groups (design v2): a built-in only answers Important or Not important, the
@@ -112,112 +112,49 @@ describe('onlyCc', () => {
   })
 })
 
-describe('senderKind (spec 5.3)', () => {
-  const kind = (fromAddr: string, fromName = '', extra: Partial<Parameters<typeof senderKindOf>[0]> = {}) =>
-    senderKindOf({ fromAddr, fromName, ...extra })
-
-  it('0: the provider category wins over everything', () => {
-    expect(kind('carol.pier@friend.example.invalid', '', { gmailCategory: 'promotions' })).toBe('bulk')
-    expect(kind('carol.pier@friend.example.invalid', '', { gmailCategory: 'social' })).toBe('transactional')
+describe('senderKind (spec 5.3): records only', () => {
+  it('the provider category, then list and bulk headers, then Auto-Submitted, then who the person wrote to', () => {
+    expect(senderKindOf({ gmailCategory: 'promotions', correspondent: true })).toBe('bulk')
+    expect(senderKindOf({ gmailCategory: 'social' })).toBe('transactional')
+    for (const precedence of ['bulk', 'LIST', 'junk']) expect(senderKindOf({ precedence, correspondent: true })).toBe('bulk')
+    expect(senderKindOf({ list: true, autoSubmitted: 'auto-generated' })).toBe('bulk')
+    expect(senderKindOf({ autoSubmitted: 'auto-generated', correspondent: true })).toBe('transactional')
+    expect(senderKindOf({ autoSubmitted: 'no', correspondent: true })).toBe('person')
+    expect(senderKindOf({})).toBe('unknown')
   })
-  it('1a: marketing local parts (prefix words included)', () => {
-    for (const local of ['hello', 'news', 'newsletter', 'newsletter-weekly', 'marketing', 'promo', 'promotions', 'offers', 'deals', 'info', 'digest', 'updates']) {
-      expect(kind(`${local}@shop.example.invalid`)).toBe('bulk')
+  it('the words of an address or a name decide nothing', () => {
+    for (const shape of [{ from: 'noreply@em.shop.example.invalid' }, { from: 'team@crew.example.invalid' }, { account: FERRY, name: 'Survey Desk' }, { account: FERRY, name: 'Pier, Dana' }]) {
+      expect(features(shape).senderKind).toBe('unknown')
     }
-  })
-  it('1b: automated-notice local parts, and any local part containing noreply', () => {
-    for (const local of ['no-reply', 'noreply', 'no.reply', 'donotreply', 'do-not-reply', 'do_not_reply', 'notifications',
-      'notification', 'notify', 'alerts', 'alert', 'mailer-daemon', 'postmaster', 'bounces', 'issues', 'tickets',
-      'statements', 'receipts', 'orders', 'calendar', 'invites', 'security', 'support', 'help', 'service', 'team',
-      'admin', 'account', 'accounts', 'survey', 'feedback', 'noreply-oncall-notifications']) {
-      expect(kind(`${local}@example.invalid`)).toBe('transactional')
-    }
-  })
-  it('1a comes before 1b, and 1b before a marketing subdomain', () => {
-    expect(kind('news@notifications.shop.example.invalid')).toBe('bulk')
-    expect(kind('noreply@em.shop.example.invalid')).toBe('transactional')
-  })
-  it('2: marketing and notice subdomains, only as the first of three or more labels', () => {
-    for (const sub of ['digital', 'email', 'e', 'em', 'mail', 'mkt', 'news', 'info', 'hello', 'mailer', 'reply', 'bounce']) {
-      expect(kind(`tidewear@${sub}.shop.example.invalid`)).toBe('bulk')
-    }
-    expect(kind('tidewear@notifications.shop.example.invalid')).toBe('transactional')
-    expect(kind('tidewear@alerts.shop.example.invalid')).toBe('transactional')
-    expect(kind('carol@mail-host.invalid')).toBe('unknown')
-    expect(kind('carol@mail.invalid')).toBe('unknown')
-  })
-  it('3: Precedence bulk/list/junk and Auto-Submitted beat a person-shaped address', () => {
-    expect(kind('carol.pier@friend.example.invalid', '', { precedence: 'bulk' })).toBe('bulk')
-    expect(kind('carol.pier@friend.example.invalid', '', { precedence: 'LIST' })).toBe('bulk')
-    expect(kind('carol.pier@friend.example.invalid', '', { precedence: 'junk' })).toBe('bulk')
-    expect(kind('carol.pier@friend.example.invalid', '', { autoSubmitted: 'auto-generated' })).toBe('transactional')
-    expect(kind('carol.pier@friend.example.invalid', '', { autoSubmitted: 'no' })).toBe('person')
-  })
-  it('4: display-name-only senders', () => {
-    expect(kind('', 'Weekly Newsletter')).toBe('bulk')
-    expect(kind('', 'Harbour Deals')).toBe('bulk')
-    expect(kind('', 'payroll')).toBe('transactional')
-    expect(kind('', 'Survey Desk')).toBe('transactional')
-    expect(kind('', 'System Alerts')).toBe('transactional')
-    expect(kind('', 'Ferry Notifications')).toBe('transactional')
-    expect(kind('', 'Do Not Reply')).toBe('transactional')
-    expect(kind('', 'Brand Tide to Shore')).toBe('unknown')
-    expect(kind('', 'Change Desk')).toBe('unknown')
-    expect(kind('', 'Robin Harbour')).toBe('unknown')
-  })
-  it('4 does not apply when the row has an address', () => {
-    expect(kind('tidewear@shop.example.invalid', 'payroll')).toBe('unknown')
-  })
-  it('5: a `Last, First` display name is a person, Unicode included', () => {
-    expect(kind('', 'Pier, Dana')).toBe('person')
-    expect(kind('', 'Harbour, Robin')).toBe('person')
-    expect(kind('', '\u00d8st, \u00c5se')).toBe('person')
-    expect(kind('', 'Van Pier, Dana Lee')).toBe('person')
-    expect(kind('', 'pier, dana')).toBe('unknown')
-  })
-  it('6: a first.last local part is a person; one word is not decided', () => {
-    expect(kind('carol.pier@friend.example.invalid')).toBe('person')
-    expect(kind('carol_pier@friend.example.invalid')).toBe('person')
-    expect(kind('carol-m-pier@friend.example.invalid')).toBe('person')
-    expect(kind('a.b.c.d@friend.example.invalid')).toBe('unknown')
-    expect(kind('carol2.pier@friend.example.invalid')).toBe('unknown')
-    expect(kind('carol@friend.example.invalid')).toBe('unknown')
-    expect(kind('harbourclub@club.example.invalid')).toBe('unknown')
   })
 })
 
 describe('built-in rules (spec 5.4)', () => {
-  it('has eight built-ins, in order, at revision 3', () => {
-    expect(BUILTIN_REV).toBe(3)
+  it('has seven built-ins, in order, at revision 4', () => {
+    expect(BUILTIN_REV).toBe(4)
     expect(BUILTIN_RULES.map((rule) => rule.id)).toEqual([
-      'b-correspondent', 'b-bulk', 'b-transactional', 'b-list', 'b-group-alias', 'b-direct', 'b-person', 'b-unknown',
+      'b-correspondent', 'b-list', 'b-bulk', 'b-transactional', 'b-group-alias', 'b-direct', 'b-unknown',
     ])
   })
-  it('b-correspondent needs addressedToMe=true', () => {
+  it('b-correspondent: someone the person has written to, unless it is known to be sent to others', () => {
     const who = ['tidewear@shop.example.invalid']
     expect(groupOf({ from: who[0], to: toMe, correspondents: who })).toEqual({ group: 'important', reason: 'builtin:correspondent' })
-    expect(groupOf({ from: who[0], correspondents: who })).toEqual({ group: 'not-important', reason: 'builtin:unsure' })
+    expect(groupOf({ from: who[0], correspondents: who })).toEqual({ group: 'important', reason: 'builtin:correspondent' })
+    expect(groupOf({ from: who[0], to: [{ address: 'crew@marina.example.invalid' }], correspondents: who }).reason).toBe('builtin:group-alias')
   })
-  it('b-transactional beats b-list (a statement with List-Unsubscribe is a notice)', () => {
-    expect(groupOf({ from: 'statements@bank.example.invalid', to: toMe, listUnsubscribe: { oneClick: true, https: ['https://bank.example.invalid/u'] } }))
-      .toEqual({ group: 'not-important', reason: 'builtin:transactional' })
-  })
-  it('b-list catches an unplaced sender that carries list headers', () => {
-    expect(groupOf({ from: 'tidewear@shop.example.invalid', listUnsubscribe: { oneClick: false, listId: 'Tide.List.example.invalid' } }))
+  it('b-list: a List-Id or a List-Unsubscribe header', () => {
+    expect(groupOf({ from: 'tidewear@shop.example.invalid', to: toMe, listUnsubscribe: { oneClick: false, listId: 'Tide.List.example.invalid' } }))
       .toEqual({ group: 'not-important', reason: 'builtin:list' })
-    expect(groupOf({ from: 'tidewear@shop.example.invalid', listUnsubscribe: { oneClick: false, mailto: ['u@shop.example.invalid'] } }).reason)
+    expect(groupOf({ from: 'tidewear@shop.example.invalid', to: toMe, listUnsubscribe: { oneClick: false, mailto: ['u@shop.example.invalid'] } }).reason)
       .toBe('builtin:list')
   })
-  it('b-group-alias, b-direct and b-person split people by what the recipients say', () => {
-    expect(groupOf({ from: 'carol.pier@friend.example.invalid', to: [{ address: 'crew@marina.example.invalid' }] }))
-      .toEqual({ group: 'not-important', reason: 'builtin:group-alias' })
-    expect(groupOf({ from: 'carol.pier@friend.example.invalid', to: toMe })).toEqual({ group: 'important', reason: 'builtin:direct' })
-    expect(groupOf({ from: 'carol.pier@friend.example.invalid' })).toEqual({ group: 'important', reason: 'builtin:person' })
-  })
-  it('an unknown sender is never Important, whatever the recipients, and is said to be unsure', () => {
-    expect(groupOf({ from: 'carol@friend.example.invalid', to: toMe })).toEqual({ group: 'not-important', reason: 'builtin:unsure' })
-    expect(groupOf({ from: 'carol@friend.example.invalid', to: [{ address: 'crew@marina.example.invalid' }] }).reason).toBe('builtin:unsure')
-    expect(groupOf({ account: FERRY, name: 'Brand Tide to Shore' }).reason).toBe('builtin:unsure')
+  it('mail no header marks is split by what the recipients say, and stays under its sender when they say nothing', () => {
+    for (const from of ['carol@friend.example.invalid', 'no-reply@review.example.invalid']) {
+      expect(groupOf({ from, to: [{ address: 'crew@marina.example.invalid' }] })).toEqual({ group: 'not-important', reason: 'builtin:group-alias' })
+      expect(groupOf({ from, to: toMe })).toEqual({ group: 'important', reason: 'builtin:direct' })
+      expect(groupOf({ from })).toEqual({ group: 'not-important', reason: 'builtin:unsure' })
+    }
+    expect(groupOf({ account: FERRY, name: '\u6e2f\u53e3' })).toEqual({ group: 'not-important', reason: 'builtin:unsure' })
   })
   it('a row with no recipients is never taken for group mail (C8)', () => {
     for (const shape of [{ account: FERRY, name: 'Pier, Dana' }, { from: 'carol.pier@friend.example.invalid' }, { account: FERRY, name: 'Change Desk' }]) {
@@ -229,11 +166,8 @@ describe('built-in rules (spec 5.4)', () => {
 describe('the fixture table (spec 14.1), as pure features', () => {
   const oneClick = { oneClick: true, https: ['https://em.shop.example.invalid/u'] }
   const rows: Array<[string, Shape, string, string]> = [
-    ['no-reply review tool, To me, [Action Required]', { from: 'no-reply@review.example.invalid', to: toMe, subject: '[Action Required] Review 42' }, 'not-important', 'builtin:transactional'],
-    ['pager address', { from: 'noreply-oncall-notifications@page.example.invalid', to: toMe }, 'not-important', 'builtin:transactional'],
-    ['ticket system', { from: 'issues@tickets.example.invalid' }, 'not-important', 'builtin:transactional'],
-    ['code host notifications@', { from: 'notifications@code.example.invalid', to: toMe }, 'not-important', 'builtin:transactional'],
-    ['hello@ on a marketing subdomain, one-click', { from: 'hello@em.shop.example.invalid', to: toMe, listUnsubscribe: oneClick }, 'not-important', 'builtin:bulk'],
+    ['no-reply review tool, To me, [Action Required]', { from: 'no-reply@review.example.invalid', to: toMe, subject: '[Action Required] Review 42', bulkHeaders: { autoSubmitted: 'auto-generated' } }, 'not-important', 'builtin:transactional'],
+    ['hello@ on a marketing subdomain, one-click', { from: 'hello@em.shop.example.invalid', to: toMe, listUnsubscribe: oneClick }, 'not-important', 'builtin:list'],
     ['mailto List-Unsubscribe + List-Id', { from: 'tidings@lists.example.invalid', listUnsubscribe: { oneClick: false, mailto: ['leave@lists.example.invalid'], listId: 'tidings.lists.example.invalid' } }, 'not-important', 'builtin:list'],
     ['link-only List-Unsubscribe', { from: 'harbourmaster@club.example.invalid', listUnsubscribe: { oneClick: false, https: ['https://club.example.invalid/leave'] } }, 'not-important', 'builtin:list'],
     ['Precedence: bulk, person-shaped address', { from: 'dana.pier@friend.example.invalid', to: toMe, bulkHeaders: { precedence: 'bulk' } }, 'not-important', 'builtin:bulk'],
@@ -242,32 +176,27 @@ describe('the fixture table (spec 14.1), as pure features', () => {
     ['a person writing to a group alias', { from: 'carol.pier@friend.example.invalid', to: [{ address: 'crew@marina.example.invalid' }] }, 'not-important', 'builtin:group-alias'],
     ['a person, me only in Cc', { from: 'carol.pier@friend.example.invalid', to: [{ address: 'crew@marina.example.invalid' }], cc: toMe }, 'important', 'builtin:direct'],
     ['someone I have written to', { from: 'tidewear@shop.example.invalid', to: toMe, correspondents: ['tidewear@shop.example.invalid'] }, 'important', 'builtin:correspondent'],
-    ['ferry: name-only payroll', { account: FERRY, name: 'payroll' }, 'not-important', 'builtin:transactional'],
     ['ferry: name-only organisation', { account: FERRY, name: 'Brand Tide to Shore' }, 'not-important', 'builtin:unsure'],
     ['ferry: Last, First to my display name', { account: FERRY, name: 'Pier, Dana', to: toMeByName }, 'important', 'builtin:direct'],
     ['ferry: out-of-office to two aliases', { account: FERRY, name: 'Pier, Dana', to: [{ name: 'crew-leads', address: '' }, { address: 'dock-team@' }] }, 'not-important', 'builtin:group-alias'],
-    ['ferry: Last, First with no recipients (old row)', { account: FERRY, name: 'Pier, Dana' }, 'important', 'builtin:person'],
-    ['ferry: Survey Desk', { account: FERRY, name: 'Survey Desk' }, 'not-important', 'builtin:transactional'],
-    ['news@ (marketing local), To me, no list headers', { from: 'news@shop.example.invalid', to: toMe }, 'not-important', 'builtin:bulk'],
-    ['offers@ on e. subdomain', { from: 'offers@e.shop.example.invalid', to: toMe }, 'not-important', 'builtin:bulk'],
-    ['statements@ with one-click', { from: 'statements@bank.example.invalid', to: toMe, listUnsubscribe: oneClick }, 'not-important', 'builtin:transactional'],
+    ['ferry: Last, First with no recipients (old row)', { account: FERRY, name: 'Pier, Dana' }, 'not-important', 'builtin:unsure'],
+    ['notices@ with one-click', { from: 'notices@garden.example.invalid', to: toMe, listUnsubscribe: oneClick }, 'not-important', 'builtin:list'],
     ['brand word, To me, provider says promotions', { from: 'tidewear@shop.example.invalid', to: toMe, gmailCategory: 'promotions' }, 'not-important', 'builtin:bulk'],
-    ['brand word, To me, no category', { from: 'harbourclub@club.example.invalid', to: toMe }, 'not-important', 'builtin:unsure'],
-    ['single-word local part, To me', { from: 'carol@friend.example.invalid', to: toMe }, 'not-important', 'builtin:unsure'],
-    ['news@lists before its headers are fetched', { from: 'news@lists.example.invalid', to: toMe }, 'not-important', 'builtin:bulk'],
+    ['brand word, To me, no category', { from: 'harbourclub@club.example.invalid', to: toMe }, 'important', 'builtin:direct'],
+    ['single-word local part, To me', { from: 'carol@friend.example.invalid', to: toMe }, 'important', 'builtin:direct'],
+    ['news@lists before its headers are fetched', { from: 'news@lists.example.invalid', to: toMe }, 'important', 'builtin:direct'],
   ]
   it.each(rows)('%s', (_name, shape, group, reason) => {
     expect(groupOf(shape)).toEqual({ group, reason })
   })
   it('the why line matches each built-in reason', () => {
     expect(whyOf('builtin:direct')).toBe('To you directly')
-    expect(whyOf('builtin:person')).toBe('From a person')
     expect(whyOf('builtin:group-alias')).toBe('Sent to a group, not to you')
-    expect(whyOf('builtin:bulk')).toBe('Marketing sender')
+    expect(whyOf('builtin:bulk')).toBe('Bulk mail')
     expect(whyOf('builtin:transactional')).toBe('Automated notice')
     expect(whyOf('builtin:list')).toBe('Mailing list')
     expect(whyOf('builtin:correspondent')).toBe('You have written to this sender')
-    expect(whyOf('builtin:unsure')).toBe("Walnut can't tell who sent this")
+    expect(whyOf('builtin:unsure')).toBe("Walnut can't tell who this was sent to")
     expect(whyOf(null)).toBe('Sorting\u2026')
     expect(whyOf('ai:pending')).toBe('Sorting\u2026')
     expect(whyOf('ai', undefined, 'Automated ticket status change')).toBe('Automated ticket status change')
@@ -275,30 +204,12 @@ describe('the fixture table (spec 14.1), as pure features', () => {
   })
 })
 
-describe('real cache shapes (a)-(c), as pure features', () => {
-  it('(a) name-only automated senders and org names are never Important', () => {
-    for (const name of ['payroll', 'Brand A to Z', 'Harbour Club', 'Change Desk', 'Survey Desk']) {
-      expect(groupOf({ account: FERRY, name }).group).not.toBe('important')
-    }
-  })
-  it('(a) a colleague with no recipients stays Important; with only aliases is not important', () => {
-    expect(groupOf({ account: FERRY, name: 'Last, First' }).group).toBe('important')
+describe('real cache shapes, as pure features', () => {
+  it('(a) an old row with no recipients stays under its sender, one from someone written to is Important; with only aliases is not important', () => {
+    expect(groupOf({ account: FERRY, name: 'Last, First' }).group).toBe('not-important')
+    expect(groupOf({ account: FERRY, name: 'Last, First', correspondents: ['name:last, first'] }).group).toBe('important')
     expect(groupOf({ account: FERRY, name: 'Last, First', to: [{ name: 'dock-team', address: '' }, { address: 'crew-leads@' }] }))
       .toEqual({ group: 'not-important', reason: 'builtin:group-alias' })
-  })
-  it('(b) automated senders with addresses are automated notices', () => {
-    for (const from of ['issues@tickets.example.invalid', 'noreply-oncall-notifications@paging.example.invalid', 'no-reply@review.example.invalid', 'alerts@cost.example.invalid']) {
-      expect(groupOf({ from, to: toMe })).toEqual({ group: 'not-important', reason: 'builtin:transactional' })
-    }
-  })
-  it('(c) Gmail bulk shapes: marketing subdomains and noreply-style locals', () => {
-    for (const sub of ['digital', 'email', 'hello', 'news', 'info', 'e', 'em', 'mail', 'mkt']) {
-      expect(groupOf({ from: `tide@${sub}.store.example.invalid`, to: toMe }).reason).toBe('builtin:bulk')
-    }
-    expect(groupOf({ from: 'tide@notifications.store.example.invalid', to: toMe }).reason).toBe('builtin:transactional')
-    for (const local of ['no.reply', 'donotreply', 'noreply', 'calendar-notification', 'notifications']) {
-      expect(groupOf({ from: `${local}@store.example.invalid`, to: toMe }).group).not.toBe('important')
-    }
   })
 })
 
@@ -316,24 +227,24 @@ describe('user and learned rules (spec 5.5)', () => {
   it('from: an @domain pattern matches the domain; a name pattern matches the display name', () => {
     expect(groupOf({ from: 'x@page.example.invalid' }, [rule({ from: '@page.example.invalid' }, 'Important')]).group).toBe('important')
     expect(groupOf({ from: 'x@sub.page.example.invalid' }, [rule({ from: '*@*.page.example.invalid' }, 'Important')]).group).toBe('important')
-    expect(groupOf({ account: FERRY, name: 'payroll' }, [rule({ from: 'PAYROLL' }, 'Important')]).group).toBe('important')
+    expect(groupOf({ account: FERRY, name: 'printshop' }, [rule({ from: 'PRINTSHOP' }, 'Important')]).group).toBe('important')
     expect(groupOf({ account: FERRY, name: 'Brand  Tide to Shore' }, [rule({ from: 'brand tide*' }, 'Important')]).group).toBe('important')
     // A name pattern never matches the address, and an address pattern never matches a name-only row.
-    expect(groupOf({ from: 'payroll@example.invalid' }, [rule({ from: 'payroll' }, 'Important')]).group).not.toBe('important')
-    expect(groupOf({ account: FERRY, name: 'payroll' }, [rule({ from: 'payroll@*' }, 'Important')]).group).not.toBe('important')
+    expect(groupOf({ from: 'printshop@example.invalid' }, [rule({ from: 'printshop' }, 'Important')]).reason).toBe('builtin:unsure')
+    expect(groupOf({ account: FERRY, name: 'printshop' }, [rule({ from: 'printshop@*' }, 'Important')]).reason).toBe('builtin:unsure')
   })
   it('subject: text contains (case-insensitive) or a safe regex on the first 300 characters', () => {
     const shape = { account: FERRY, name: 'Change Desk', subject: '[Action Required] window 14' }
     expect(groupOf(shape, [rule({ subject: 'action required' }, 'Important')]).group).toBe('important')
     expect(groupOf(shape, [rule({ subject: { re: 'window \\d+' } }, 'Important')]).group).toBe('important')
     const late = { ...shape, subject: `${'x'.repeat(310)}needle` }
-    expect(groupOf(late, [rule({ subject: { re: 'needle' } }, 'Important')]).group).not.toBe('important')
-    expect(groupOf(late, [rule({ subject: 'needle' }, 'Important')]).group).not.toBe('important')
+    expect(groupOf(late, [rule({ subject: { re: 'needle' } }, 'Important')]).reason).toBe('builtin:unsure')
+    expect(groupOf(late, [rule({ subject: 'needle' }, 'Important')]).reason).toBe('builtin:unsure')
   })
   it('listId matches only rows that carry one', () => {
     const rules = [rule({ listId: 'tidings.*' }, 'Important')]
     expect(groupOf({ from: 'a@lists.example.invalid', listUnsubscribe: { oneClick: false, listId: 'Tidings.Lists.example.invalid' } }, rules).group).toBe('important')
-    expect(groupOf({ from: 'a@lists.example.invalid' }, rules).group).not.toBe('important')
+    expect(groupOf({ from: 'a@lists.example.invalid' }, rules).reason).toBe('builtin:unsure')
   })
   it('addressedToMe only compares known values; unknown rows match neither', () => {
     const direct = [rule({ from: 'Change Desk', addressedToMe: true }, 'Important')]
@@ -347,19 +258,19 @@ describe('user and learned rules (spec 5.5)', () => {
     const ccRow = { from: 'carol.pier@friend.example.invalid', to: [{ address: 'crew@marina.example.invalid' }], cc: toMe }
     expect(groupOf(ccRow, [rule({ cc: true }, 'Group mail')]).group).toBe('u:group-mail')
     expect(groupOf({ account: FERRY, name: 'Pier, Dana', to: toMeByName }, [rule({ cc: true }, 'Group mail')]).group).toBe('important')
-    expect(groupOf({ from: 'hello@em.shop.example.invalid' }, [rule({ sender: 'automated' }, 'Important')]).group).toBe('important')
-    expect(groupOf({ from: 'issues@tickets.example.invalid' }, [rule({ sender: 'automated' }, 'Important')]).group).toBe('important')
-    expect(groupOf({ from: 'carol.pier@friend.example.invalid' }, [rule({ sender: 'automated' }, 'Notifications')]).group).toBe('important')
+    expect(groupOf({ from: 'hello@em.shop.example.invalid', gmailCategory: 'promotions' }, [rule({ sender: 'automated' }, 'Offers')]).group).toBe('u:offers')
+    expect(groupOf({ from: 'issues@tickets.example.invalid', bulkHeaders: { autoSubmitted: 'auto-generated' } }, [rule({ sender: 'automated' }, 'Tickets')]).group).toBe('u:tickets')
+    expect(groupOf({ from: 'carol.pier@friend.example.invalid' }, [rule({ sender: 'automated' }, 'Notifications')]).group).toBe('not-important')
     expect(groupOf({ account: FERRY, name: 'Brand Tide to Shore' }, [rule({ sender: 'unknown' }, 'Notifications')]).group).toBe('u:notifications')
     expect(groupOf({ from: 'carol@friend.example.invalid', rfc: '<only@example.invalid>' }, [rule({ message: '<only@example.invalid>' }, 'Important')]).group).toBe('important')
   })
   it('a display-name rule scoped to one account leaves the same name on another account alone (C89)', () => {
-    const rules = [rule({ from: 'payroll', account: FERRY }, 'Important')]
-    expect(groupOf({ account: FERRY, name: 'payroll' }, rules).group).toBe('important')
-    expect(groupOf({ account: MARINA, name: 'payroll' }, rules).group).toBe('not-important')
+    const rules = [rule({ from: 'printshop', account: FERRY }, 'Important')]
+    expect(groupOf({ account: FERRY, name: 'printshop' }, rules).group).toBe('important')
+    expect(groupOf({ account: MARINA, name: 'printshop' }, rules).reason).toBe('builtin:unsure')
   })
   it('a disabled rule is skipped', () => {
-    expect(groupOf({ from: 'issues@tickets.example.invalid' }, [rule({ from: 'issues@*' }, 'Important', { enabled: false })]).group).toBe('not-important')
+    expect(groupOf({ from: 'issues@tickets.example.invalid' }, [rule({ from: 'issues@*' }, 'Important', { enabled: false })]).reason).toBe('builtin:unsure')
   })
   it('a rule without an id gets a stable derived id', () => {
     const noId: Rule = { when: { from: 'issues@*' }, then: 'Important', source: 'user' }
@@ -391,9 +302,8 @@ describe('names, globs, keys and labels', () => {
     expect(senderKey('', '  Pier,  Dana ')).toBe('name:pier, dana')
     expect(senderKey('', '')).toBe('unknown')
   })
-  it('labels: display name first; machine addresses read as brand (local)', () => {
-    expect(senderLabel('no-reply@review.example.invalid', '')).toBe('review (no-reply)')
-    expect(senderLabel('hello@em.shop.example.invalid', '')).toBe('shop (hello)')
+  it('labels: display name first, else the address', () => {
+    expect(senderLabel('no-reply@review.example.invalid', '')).toBe('no-reply@review.example.invalid')
     expect(senderLabel('carol.pier@friend.example.invalid', '')).toBe('carol.pier@friend.example.invalid')
     expect(senderLabel('', 'Pier, Dana')).toBe('Pier, Dana')
     expect(senderLabel('', '')).toBe('Unknown sender')
@@ -421,8 +331,8 @@ describe('rule summaries (Settings, GET /rules, the propose drafts)', () => {
       .toBe('From noreply-oncall-notifications@* or issues@* \u2192 On-call & tickets')
   })
   it('an account condition shows the display name, never the id', () => {
-    const text = summarizeRule({ when: { from: 'payroll', account: FERRY }, then: 'Notifications' }, ctx)
-    expect(text).toBe('From payroll in Ferry work \u2192 Notifications')
+    const text = summarizeRule({ when: { from: 'printshop', account: FERRY }, then: 'Notifications' }, ctx)
+    expect(text).toBe('From printshop in Ferry work \u2192 Notifications')
     expect(text).not.toContain(FERRY)
   })
   it('recipients, Cc, subject and sender kind each add their phrase', () => {
@@ -447,12 +357,12 @@ describe('rule summaries (Settings, GET /rules, the propose drafts)', () => {
     expect(summarizeRule({ when: { message: '<0123456789abcdef@example.invalid>' }, then: 'Important' }))
       .toBe('Only one mail (id <0123456789a) \u2192 Important')
   })
-  it('lists the eight built-ins in order, each with its destination label', () => {
+  it('lists the seven built-ins in order, each with its destination label', () => {
     const all = builtinSummaries()
     expect(all.map((one) => one.id)).toEqual(BUILTIN_RULES.map((rule) => rule.id))
     expect(all.map((one) => one.then)).toEqual([
       'Important', 'Not important', 'Not important', 'Not important',
-      'Not important', 'Important', 'Important', 'Not important',
+      'Not important', 'Important', 'Not important',
     ])
   })
 })

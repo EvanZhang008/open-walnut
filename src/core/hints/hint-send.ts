@@ -704,8 +704,7 @@ async function hintedSendInScope(
     const voiceCut = voiceCutOf(sessionId, record, now());
     const threadHint = usersWords ? await threadHintWithPress(thread, task, words, opts) : undefined;
     const plan = planHints({
-      // His words just turned this task's Threads off (org/threads-word-switch.ts): no cleanup line rides with them.
-      hints, target, record, config, away, brief, threadsTidy: thread?.hint.switched === 'off' ? null : threadsTidy, threadsHeld, teamGuidance, orgRules, userWords, roleRules, inChat: opts.inChat ?? opts.sentBy === 'person', message: words,
+      hints, target, record, config, away, brief, threadsTidy, threadsHeld, teamGuidance, orgRules, userWords, roleRules, inChat: opts.inChat ?? opts.sentBy === 'person', message: words,
       ...(focus !== undefined ? { focus } : {}),
       ...(requested ? { requested } : {}),
       ...(upstream ? { skip: new Set(upstream.kinds) } : {}),

@@ -40,7 +40,7 @@ export const CLOSE_OP_INPUTS: Readonly<Record<CloseOp, CloseInput>> = {
   task_update: {
     keys: [
       'id', 'phase', 'wait_until', 'waiting_on', 'priority', 'due_date', 'start_date', 'project', 'user_words', 'title',
-      'description', 'tags', 'force', 'reason', 'parent_task_id', 'watched_at', 'background_at', 'director', 'report',
+      'description', 'tags', 'force', 'reason', 'parent_task_id', 'watched_at', 'background_at', 'threads_on', 'director', 'report',
     ],
     retiredInput: ['wait_report'],
     renamedInput: [{ from: 'wait_report', to: 'waiting_on', max: 300 }],

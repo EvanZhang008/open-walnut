@@ -138,7 +138,7 @@ function toOf(features: SortFeatures): 'you' | 'cc' | 'group' | 'unknown' {
 function senderWord(features: SortFeatures): string {
   switch (features.senderKind) {
     case 'person': return 'person'
-    case 'bulk': return 'marketing'
+    case 'bulk': return 'bulk or a mailing list'
     case 'transactional': return 'automated'
     default: return 'unknown'
   }

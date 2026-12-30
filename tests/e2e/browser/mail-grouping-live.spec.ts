@@ -62,7 +62,7 @@ test.describe('the ordinary fixture', () => {
     const pay = (await getGroups(fixture, ALL_INBOXES)).groups.find((one: { label: string }) => one.label === 'Pay & statements')
     expect(order.indexOf(pay.id)).toBeGreaterThan(0)
     const headY = (await page.getByTestId('mail-important-head').boundingBox())!.y
-    // ferry's delivered mail is a payroll notice: the model files it under Pay & statements.
+    // ferry's delivered mail is a print shop receipt: the model files it under Pay & statements.
     const made = (await deliver(fixture, 1, { account: 'ferry' })).delivered[0]!
     await waitLabeled(fixture, ALL_INBOXES)
     await expect.poll(() => groupOfMessage(fixture, FERRY, made.messageId), { timeout: 30_000 }).toBe(pay.id)

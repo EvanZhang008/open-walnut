@@ -28,7 +28,6 @@ vi.mock('../../../src/core/config-manager.js', async (orig) => {
 import { WALNUT_HOME } from '../../../src/constants.js';
 import { choosePlacement } from '../../../src/core/hosts/placement.js';
 import { DEFAULT_PLACE_MIN_DISK_GB, DEFAULT_PLACE_MIN_FREE_INODES, MAX_HOST_SLOTS, inodeFloors, placeMinFreeInodes, __setHostLoadProberForTesting, hostLoads, hostSlots, judgeHost, localLoadPerCpu, placeMinDiskBytes, placementCaps, placementWeight, CLOUD_BOX_MOVE_NOTE } from '../../../src/core/hosts/host-loads.js';
-import { macOnlyReason, needsMacTools } from '../../../src/core/hosts/mac-tools-place.js';
 import os from 'node:os';
 import { HostsFullError, __resetHostAdmissionForTesting, __setWaitStepForTesting, admitHostStart, holdSlotFor, isAutomaticStart, slotHoldersOn } from '../../../src/core/sessions/host-admission.js';
 import type { HostLoad } from '../../../src/providers/host-facts-core.js';
@@ -202,107 +201,65 @@ describe('localLoadPerCpu (restart recovery reads it)', () => {
   });
 });
 
-describe('macOnlyReason', () => {
-  it.each([
-    ['Fix the iOS share sheet', undefined],
-    ['Check the Mac app window on WebKit', undefined],
-    ['Take a look at my screen', undefined],
-    ['Rebuild the simulator lane', undefined],
-    ['Check the load watchdog on the Mac', undefined],
-    ['Free disk on macOS', undefined],
-    ['Parser speedup', '/Users/me/walnut/ios-native/Sources'],
-  ])('%s stays on the Mac', (text, cwd) => {
-    expect(macOnlyReason(text, cwd)).toBeTruthy();
-  });
-  it('ordinary server work does not', () => {
-    expect(macOnlyReason('Speed up the task search ranking\nrun the vitest suite', '/Users/me/walnut')).toBeNull();
-    // "ios" inside a word is not iOS.
-    expect(macOnlyReason('Fix the bios clock and the radios list', undefined)).toBeNull();
-  });
-  it('a tag pins it', () => {
-    expect(macOnlyReason('anything', undefined, ['mac-only'])).toBeTruthy();
-  });
-});
-
-describe('needsMacTools (where a first start runs)', () => {
-  it.each([
-    'Fix the iOS share sheet',
-    'Rebuild the simulator lane with xcodebuild',
-    'Change the macOS Focus shortcut',
-    'Take a look at my screen',
-  ])('%s needs the Mac', (text) => {
-    expect(needsMacTools(text, undefined)).toBe(true);
-  });
-  // 2026-11-12: four web tasks whose briefs named only where the result is checked stayed on a Mac
-  // at load 150, their tests held by its load watchdog.
-  it.each([
-    'Redesign the note above the composer; check it in the Mac app (WebKit)',
-    'The panel scrolls wrong in the Mac app WKWebView',
-    'A layout bug that shows in Safari',
-  ])('%s does not: a place the result is checked in is no tool the work runs', (text) => {
-    expect(needsMacTools(text, '/Users/me/walnut')).toBe(false);
-  });
-});
-
 describe('choosePlacement', () => {
   it('the Mac overloaded and clouddev idle: the start goes to clouddev, saying why with the numbers', async () => {
     loads = { __local__: load({ load1: 600 }), cloud: load({ cpus: 48, load1: 3 }), spare: load({ cpus: 8, load1: 2 }) };
-    const d = await choosePlacement({ defaultHost: '', text: 'Speed up the parser', cwd: '/work/marina' });
+    const d = await choosePlacement({ defaultHost: '', cwd: '/work/marina' });
     expect(d).toMatchObject({ host: 'cloud', moved: true, from: '__local__' });
     expect(d!.reason).toMatch(/^this Mac is overloaded \(load 600 on 14 CPUs .*\); cloud has room \(load 3 on 48 CPUs, 0 of 16 sessions in a turn, 200 GB free\)$/);
   });
   it('the default host with room keeps it, even when another has more', async () => {
     loads = { __local__: load({ load1: 10 }), cloud: load({ cpus: 48, load1: 1 }) };
-    expect(await choosePlacement({ defaultHost: '', text: 'x', cwd: '/w' })).toMatchObject({ host: '', moved: false, reason: 'this Mac has room' });
+    expect(await choosePlacement({ defaultHost: '', cwd: '/w' })).toMatchObject({ host: '', moved: false, reason: 'this Mac has room' });
   });
   it('never past a cap when another host is free; when none is, it stays and says so', async () => {
     loads = { __local__: load({ load1: 600 }), cloud: load({ load1: 900 }), spare: new Error('no answer') };
-    const d = await choosePlacement({ defaultHost: '', text: 'x', cwd: '/w' });
+    const d = await choosePlacement({ defaultHost: '', cwd: '/w' });
     expect(d).toMatchObject({ host: '', moved: false });
     expect(d!.reason).toContain('and no other host has room');
   });
   it('a host that cannot take the work is skipped for the next one', async () => {
     loads = { __local__: load({ load1: 600 }), cloud: load({ cpus: 48, load1: 1 }), spare: load({ cpus: 8, load1: 1 }) };
-    const d = await choosePlacement({ defaultHost: '', text: 'x', cwd: '/w', eligible: async (h) => (h === 'cloud' ? 'codex is not installed' : null) });
+    const d = await choosePlacement({ defaultHost: '', cwd: '/w', eligible: async (h) => (h === 'cloud' ? 'codex is not installed' : null) });
     expect(d).toMatchObject({ host: 'spare', moved: true });
     expect(d!.hosts.find((h) => h.host === 'cloud')!.reasons).toContain('not eligible: codex is not installed');
     // None can: the reason names the hosts with room and why they cannot, never "no other host has room" (review round 6).
-    const none = await choosePlacement({ defaultHost: '', text: 'x', cwd: '/w', eligible: async (h) => (h === 'cloud' ? 'codex is not installed' : 'it has no checkout of /w') });
+    const none = await choosePlacement({ defaultHost: '', cwd: '/w', eligible: async (h) => (h === 'cloud' ? 'codex is not installed' : 'it has no checkout of /w') });
     expect(none).toMatchObject({ host: '', moved: false });
     expect(none!.reason).toMatch(/^this Mac is overloaded \(.*\); cloud has room but codex is not installed; spare has room but it has no checkout of \/w$/);
   });
   it('Mac-only work stays on the overloaded Mac', async () => {
     loads = { __local__: load({ load1: 600 }), cloud: load({ cpus: 48, load1: 1 }) };
-    const d = await choosePlacement({ defaultHost: '', text: 'Ship the iOS build to TestFlight', cwd: '/w' });
+    const d = await choosePlacement({ defaultHost: '', cwd: '/w/ios-native' });
     expect(d).toMatchObject({ host: '', moved: false });
-    expect(d!.reason).toMatch(/^stays on this Mac: it mentions "iOS"/);
+    expect(d!.reason).toBe('stays on this Mac: it needs this Mac\'s tools (its folder /w/ios-native is iOS or Xcode work)');
   });
   it('a host:local tag keeps it on the server\'s machine: on a Mac as always, on a leader that is no Mac saying what it lacks', async () => {
     loads = { __local__: load({ load1: 600 }), cloud: load({ cpus: 48, load1: 1 }) };
-    const mac = await choosePlacement({ defaultHost: '', text: 'x', cwd: '/w', tags: ['host:local'] });
-    expect(mac).toMatchObject({ host: '', moved: false, reason: 'stays on this Mac: it is tagged to stay on the Mac' });
+    const mac = await choosePlacement({ defaultHost: '', cwd: '/w', tags: ['host:local'] });
+    expect(mac).toMatchObject({ host: '', moved: false, reason: 'stays on this Mac: it needs this Mac\'s tools (it is tagged host:local)' });
     vi.stubEnv('WALNUT_LEADER_PLATFORM', 'linux');
     try {
-      const linux = await choosePlacement({ defaultHost: '', text: 'Run xcodebuild', cwd: '/w', tags: ['host:local'], launch: 'Run xcodebuild' });
+      const linux = await choosePlacement({ defaultHost: '', cwd: '/w', tags: ['host:local'] });
       expect(linux).toMatchObject({ host: '', moved: false });
       expect(linux!.reason).toBe('Walnut runs this on this computer, which is not a Mac, though it is tagged host:local (that tag keeps it on the machine Walnut runs on): a Mac\'s tools (Xcode, simulators, the Keychain) are not there.');
     } finally { vi.unstubAllEnvs(); process.env.WALNUT_LEADER_PLATFORM = 'darwin'; }
   });
   it('a remote default host that is overloaded hands work to the Mac when it has room', async () => {
     loads = { __local__: load({ load1: 2 }), cloud: load({ cpus: 48, load1: 400 }), spare: load({ load1: 300 }) };
-    expect(await choosePlacement({ defaultHost: 'cloud', text: 'x', cwd: '/w' })).toMatchObject({ host: '', moved: true, from: 'cloud' });
+    expect(await choosePlacement({ defaultHost: 'cloud', cwd: '/w' })).toMatchObject({ host: '', moved: true, from: 'cloud' });
   });
   it('the running-session limit is a cap too, and a host marked place:false is never chosen', async () => {
     cfg.hosts = { cloud: { hostname: 'cloud', enabled: true, place: false }, spare: { hostname: 'spare', enabled: true } };
     cfg.session_limits = { spare: 1 };
     loads = { __local__: load({ load1: 600 }), cloud: load({ cpus: 48, load1: 1 }), spare: load({ cpus: 8, load1: 1 }) };
     // spare has room (no session in a turn in this store); cloud is out by config.
-    expect(await choosePlacement({ defaultHost: '', text: 'x', cwd: '/w' })).toMatchObject({ host: 'spare', moved: true });
+    expect(await choosePlacement({ defaultHost: '', cwd: '/w' })).toMatchObject({ host: 'spare', moved: true });
   });
   it('WALNUT_PLACE_BY_LOAD=0 turns it off', async () => {
     loads = { __local__: load({ load1: 600 }), cloud: load({ cpus: 48, load1: 1 }) };
     process.env.WALNUT_PLACE_BY_LOAD = '0';
-    try { expect(await choosePlacement({ defaultHost: '', text: 'x', cwd: '/w' })).toBeNull(); } finally { delete process.env.WALNUT_PLACE_BY_LOAD; }
+    try { expect(await choosePlacement({ defaultHost: '', cwd: '/w' })).toBeNull(); } finally { delete process.env.WALNUT_PLACE_BY_LOAD; }
   });
 });
 
@@ -321,7 +278,7 @@ describe('choosePlacement with the files a task names', () => {
   it('2026-11-05: the Mac overloaded, the brief on clouddev only: clouddev takes it, not the roomier Mac without it', async () => {
     loads = { __local__: load({ load1: 116.5 }), cloud: load({ cpus: 48, load1: 30 }), spare: load({ cpus: 10, load1: 1.4 }) };
     on = { cloud: [BRIEF] };
-    const d = await choosePlacement({ defaultHost: '', text: `Read the brief at ${BRIEF}`, cwd: '/w', paths: [BRIEF], checkPaths });
+    const d = await choosePlacement({ defaultHost: '', cwd: '/w', paths: [BRIEF], checkPaths });
     expect(d).toMatchObject({ host: 'cloud', moved: true, forFiles: true });
     expect(d!.reason.startsWith(`this Mac does not have ${BRIEF}, which the task names; cloud has it (load 30 on 48 CPUs`)).toBe(true);
     expect(d!.hosts.find((h) => h.host === 'spare')!.reasons).toContain(`it does not have ${BRIEF}, which the task names`);
@@ -329,19 +286,19 @@ describe('choosePlacement with the files a task names', () => {
   it('the host the start would use has room but not the file: it goes where the file is', async () => {
     loads = { __local__: load({ load1: 2 }), cloud: load({ cpus: 48, load1: 3 }), spare: load({ cpus: 8, load1: 1 }) };
     on = { cloud: [BRIEF] };
-    expect(await choosePlacement({ defaultHost: '', text: 'x', cwd: '/w', paths: [BRIEF], checkPaths })).toMatchObject({ host: 'cloud', moved: true, forFiles: true });
+    expect(await choosePlacement({ defaultHost: '', cwd: '/w', paths: [BRIEF], checkPaths })).toMatchObject({ host: 'cloud', moved: true, forFiles: true });
   });
   it('a busy host with the file still beats hosts without it; an unknown one never', async () => {
     loads = { __local__: load({ load1: 2 }), cloud: load({ cpus: 48, load1: 400 }), spare: new Error('no answer') };
     on = { cloud: [BRIEF], spare: [BRIEF] };
-    const d = await choosePlacement({ defaultHost: '', text: 'x', cwd: '/w', paths: [BRIEF], checkPaths });
+    const d = await choosePlacement({ defaultHost: '', cwd: '/w', paths: [BRIEF], checkPaths });
     expect(d).toMatchObject({ host: 'cloud', moved: true });
     expect(d!.reason).toContain('; busy: load 400 on 48 CPUs');
   });
   it('the file only where the start would run: an overloaded host keeps the work rather than send it without it', async () => {
     loads = { __local__: load({ load1: 600 }), cloud: load({ cpus: 48, load1: 1 }), spare: load({ cpus: 8, load1: 1 }) };
     on = { __local__: [BRIEF] };
-    const d = await choosePlacement({ defaultHost: '', text: 'x', cwd: '/w', paths: [BRIEF], checkPaths });
+    const d = await choosePlacement({ defaultHost: '', cwd: '/w', paths: [BRIEF], checkPaths });
     expect(d).toMatchObject({ host: '', moved: false });
     expect(d!.reason).toContain('and no other host has room');
   });
@@ -349,28 +306,28 @@ describe('choosePlacement with the files a task names', () => {
     const B = '/srv/data/b.csv';
     loads = { __local__: load({ load1: 600 }), cloud: load({ cpus: 48, load1: 1 }), spare: load({ cpus: 8, load1: 1 }) };
     on = { __local__: [BRIEF, B], cloud: [BRIEF], spare: [BRIEF, B] };
-    expect(await choosePlacement({ defaultHost: '', text: 'x', cwd: '/w', paths: [BRIEF, B], checkPaths })).toMatchObject({ host: 'spare', moved: true });
+    expect(await choosePlacement({ defaultHost: '', cwd: '/w', paths: [BRIEF, B], checkPaths })).toMatchObject({ host: 'spare', moved: true });
   });
   it('a path no host has asks for nothing (a file still to be written)', async () => {
     loads = { __local__: load({ load1: 600 }), cloud: load({ cpus: 48, load1: 1 }) };
-    expect(await choosePlacement({ defaultHost: '', text: 'x', cwd: '/w', paths: ['/x/new/file.md'], checkPaths })).toMatchObject({ host: 'cloud', moved: true });
-    expect((await choosePlacement({ defaultHost: '', text: 'x', cwd: '/w', paths: ['/x/new/file.md'], checkPaths }))!.forFiles).toBeUndefined();
+    expect(await choosePlacement({ defaultHost: '', cwd: '/w', paths: ['/x/new/file.md'], checkPaths })).toMatchObject({ host: 'cloud', moved: true });
+    expect((await choosePlacement({ defaultHost: '', cwd: '/w', paths: ['/x/new/file.md'], checkPaths }))!.forFiles).toBeUndefined();
   });
   it('a host that could not be asked has none of them; the start\'s own host keeps what it could not check', async () => {
     loads = { __local__: load({ load1: 600 }), cloud: load({ cpus: 48, load1: 1 }), spare: load({ cpus: 8, load1: 1 }) };
     on = { __local__: null, cloud: null, spare: [BRIEF] };
-    expect(await choosePlacement({ defaultHost: '', text: 'x', cwd: '/w', paths: [BRIEF], checkPaths })).toMatchObject({ host: 'spare', moved: true });
+    expect(await choosePlacement({ defaultHost: '', cwd: '/w', paths: [BRIEF], checkPaths })).toMatchObject({ host: 'spare', moved: true });
     // Only its own host unchecked and nobody else with it: no reason to move for the file.
     on = { __local__: null, cloud: [], spare: [] };
     loads.__local__ = load({ load1: 2 });
     __setHostLoadProberForTesting(async (host) => loads[host] as never);
-    expect(await choosePlacement({ defaultHost: '', text: 'x', cwd: '/w', paths: [BRIEF], checkPaths })).toMatchObject({ host: '', moved: false, reason: 'this Mac has room' });
+    expect(await choosePlacement({ defaultHost: '', cwd: '/w', paths: [BRIEF], checkPaths })).toMatchObject({ host: '', moved: false, reason: 'this Mac has room' });
   });
   it('the file host that cannot take the work is skipped; none left, the start stays and says why', async () => {
     loads = { __local__: load({ load1: 2 }), cloud: load({ cpus: 48, load1: 3 }) };
     on = { cloud: [BRIEF] };
     const asked: Array<[string, boolean]> = [];
-    const d = await choosePlacement({ defaultHost: '', text: 'x', cwd: '/w', paths: [BRIEF], checkPaths, eligible: async (h, why) => { asked.push([h, why.forFiles]); return 'codex is not installed'; } });
+    const d = await choosePlacement({ defaultHost: '', cwd: '/w', paths: [BRIEF], checkPaths, eligible: async (h, why) => { asked.push([h, why.forFiles]); return 'codex is not installed'; } });
     expect(asked).toEqual([['cloud', true]]);
     expect(d).toMatchObject({ host: '', moved: false });
     expect(d!.reason).toBe(`this Mac does not have ${BRIEF}, which the task names, and no host that has it and every file it has can take the work; it stays`);
@@ -380,12 +337,12 @@ describe('choosePlacement with the files a task names', () => {
     const APP = '/Applications/Walnut.app';
     loads = { __local__: load({ load1: 2 }), cloud: load({ cpus: 48, load1: 3 }), spare: load({ cpus: 8, load1: 1 }) };
     on = { __local__: [APP], spare: [APP] };
-    expect(await choosePlacement({ defaultHost: 'cloud', text: 'x', cwd: '/w', paths: [APP], checkPaths })).toMatchObject({ host: 'cloud', moved: false, reason: 'cloud has room' });
+    expect(await choosePlacement({ defaultHost: 'cloud', cwd: '/w', paths: [APP], checkPaths })).toMatchObject({ host: 'cloud', moved: false, reason: 'cloud has room' });
     // Overloaded, it may go, but never to a host with fewer of them than it has.
     on = { cloud: [APP] };
     loads.cloud = load({ cpus: 48, load1: 400 });
     __setHostLoadProberForTesting(async (host) => loads[host] as never);
-    const d = await choosePlacement({ defaultHost: 'cloud', text: 'x', cwd: '/w', paths: [APP], checkPaths });
+    const d = await choosePlacement({ defaultHost: 'cloud', cwd: '/w', paths: [APP], checkPaths });
     expect(d).toMatchObject({ host: 'cloud', moved: false });
     expect(d!.hosts.find((h) => h.host === 'spare')!.reasons).toContain(`it does not have ${APP}, which the task names`);
   });
@@ -394,24 +351,24 @@ describe('choosePlacement with the files a task names', () => {
     loads = { __local__: load({ load1: 2 }), cloud: load({ cpus: 48, load1: 3 }), spare: load({ cpus: 8, load1: 1 }) };
     // The brief only on cloud, the data only on spare: neither has both, so it stays.
     on = { cloud: [BRIEF], spare: [DATA] };
-    const d = await choosePlacement({ defaultHost: '', text: 'x', cwd: '/w', paths: [BRIEF, DATA], checkPaths });
+    const d = await choosePlacement({ defaultHost: '', cwd: '/w', paths: [BRIEF, DATA], checkPaths });
     expect(d).toMatchObject({ host: '', moved: false });
     expect(d!.reason).toMatch(/every file it lacks and every file it has can take the work; it stays$/);
     expect(d!.hosts.find((h) => h.host === 'cloud')!.reasons).toContain(`it does not have ${DATA}, which the task names`);
     // Any other named path it lacks counts too: spare has the brief and the app, cloud only the brief.
     const APP = '/Applications/Tool.app';
     on = { cloud: [BRIEF], spare: [BRIEF, APP] };
-    expect(await choosePlacement({ defaultHost: '', text: 'x', cwd: '/w', paths: [BRIEF, APP], checkPaths })).toMatchObject({ host: 'spare', moved: true, forFiles: true });
+    expect(await choosePlacement({ defaultHost: '', cwd: '/w', paths: [BRIEF, APP], checkPaths })).toMatchObject({ host: 'spare', moved: true, forFiles: true });
   });
   it('a document the task names that only another host has takes the work there, even from a host with room (review round 5)', async () => {
     const PLAN = '/srv/projects/repo/docs/plan.md';
     loads = { __local__: load({ load1: 2 }), cloud: load({ cpus: 48, load1: 3 }), spare: load({ cpus: 8, load1: 1 }) };
     on = { cloud: [PLAN] };
-    expect(await choosePlacement({ defaultHost: '', text: `Follow ${PLAN}`, cwd: '/w', paths: [PLAN], checkPaths })).toMatchObject({ host: 'cloud', moved: true, forFiles: true });
+    expect(await choosePlacement({ defaultHost: '', cwd: '/w', paths: [PLAN], checkPaths })).toMatchObject({ host: 'cloud', moved: true, forFiles: true });
     // A folder, an app or source code is a place, not a file the work reads: it moves nothing.
     for (const p of ['/srv/projects/repo/docs', '/Applications/Walnut.app', '/srv/projects/repo/src/a.ts', '/usr/share/doc/x.md']) {
       on = { cloud: [p] };
-      expect(await choosePlacement({ defaultHost: '', text: `See ${p}`, cwd: '/w', paths: [p], checkPaths })).toMatchObject({ host: '', moved: false, reason: 'this Mac has room' });
+      expect(await choosePlacement({ defaultHost: '', cwd: '/w', paths: [p], checkPaths })).toMatchObject({ host: '', moved: false, reason: 'this Mac has room' });
     }
   });
   it('the host the start would use has every file and room: no other host is asked', async () => {
@@ -419,14 +376,14 @@ describe('choosePlacement with the files a task names', () => {
     on = { __local__: [BRIEF], cloud: [BRIEF] };
     const asked: string[] = [];
     const counting = async (host: string, paths: string[]) => { asked.push(host); return checkPaths(host, paths); };
-    expect(await choosePlacement({ defaultHost: '', text: 'x', cwd: '/w', paths: [BRIEF], checkPaths: counting })).toMatchObject({ host: '', moved: false });
+    expect(await choosePlacement({ defaultHost: '', cwd: '/w', paths: [BRIEF], checkPaths: counting })).toMatchObject({ host: '', moved: false });
     expect(asked).toEqual(['__local__']);
   });
   it('a host that will never take work (weight 0) does not count as having the files', async () => {
     cfg.placement_weights = { cloud: 0 };
     loads = { __local__: load({ load1: 2 }), cloud: load({ cpus: 48, load1: 3 }), spare: load({ cpus: 8, load1: 1 }) };
     on = { cloud: [BRIEF] };
-    const d = await choosePlacement({ defaultHost: '', text: 'x', cwd: '/w', paths: [BRIEF], checkPaths });
+    const d = await choosePlacement({ defaultHost: '', cwd: '/w', paths: [BRIEF], checkPaths });
     expect(d).toMatchObject({ host: '', moved: false });
   });
   it('another file never makes up for one the host leaves behind (review round 1, Sol)', async () => {
@@ -436,30 +393,30 @@ describe('choosePlacement with the files a task names', () => {
     // Overloaded, it has A; cloud has only B (as many files, not the same): no move for load.
     loads = { __local__: load({ load1: 600 }), cloud: load({ cpus: 48, load1: 1 }) };
     on = { __local__: [A], cloud: [B, C] };
-    const d = await choosePlacement({ defaultHost: '', text: 'x', cwd: '/w', paths: [A, B, C], checkPaths });
+    const d = await choosePlacement({ defaultHost: '', cwd: '/w', paths: [A, B, C], checkPaths });
     expect(d).toMatchObject({ host: '', moved: false });
     // No host has every file it names: it stays (no move for load either).
     expect(d!.reason).toMatch(/it stays$/);
     expect(d!.hosts.find((h) => h.host === 'cloud')!.reasons).toContain(`it does not have ${A}, which the task names`);
     // With A as well, cloud takes it for B.
     on = { __local__: [A], cloud: [A, B] };
-    expect(await choosePlacement({ defaultHost: '', text: 'x', cwd: '/w', paths: [A, B], checkPaths })).toMatchObject({ host: 'cloud', moved: true, forFiles: true });
+    expect(await choosePlacement({ defaultHost: '', cwd: '/w', paths: [A, B], checkPaths })).toMatchObject({ host: 'cloud', moved: true, forFiles: true });
     // A plain file the host has, the other lacks: never a load move there.
     on = { __local__: [C], cloud: [] };
-    expect(await choosePlacement({ defaultHost: '', text: 'x', cwd: '/w', paths: [C], checkPaths })).toMatchObject({ host: '', moved: false });
+    expect(await choosePlacement({ defaultHost: '', cwd: '/w', paths: [C], checkPaths })).toMatchObject({ host: '', moved: false });
   });
   it('the start\'s own host could not be asked: no host that lacks a named file takes it (review round 2, Sol)', async () => {
     const OUT = '/srv/brief/outside.md';
     loads = { __local__: load({ load1: 600 }), cloud: load({ cpus: 48, load1: 1 }) };
     on = { __local__: null, cloud: [] };
-    expect(await choosePlacement({ defaultHost: '', text: 'x', cwd: '/w', paths: [OUT], checkPaths })).toMatchObject({ host: '', moved: false });
+    expect(await choosePlacement({ defaultHost: '', cwd: '/w', paths: [OUT], checkPaths })).toMatchObject({ host: '', moved: false });
     on = { __local__: null, cloud: [OUT] };
-    expect(await choosePlacement({ defaultHost: '', text: 'x', cwd: '/w', paths: [OUT], checkPaths })).toMatchObject({ host: 'cloud', moved: true });
+    expect(await choosePlacement({ defaultHost: '', cwd: '/w', paths: [OUT], checkPaths })).toMatchObject({ host: 'cloud', moved: true });
   });
   it('no host with its brief can take it: it stays, never to a host without the brief (review round 4, Sol)', async () => {
     loads = { __local__: load({ load1: 600 }), cloud: load({ cpus: 48, load1: 1 }), spare: load({ cpus: 8, load1: 1 }) };
     on = { cloud: [BRIEF] };
-    const d = await choosePlacement({ defaultHost: '', text: 'x', cwd: '/w', paths: [BRIEF], checkPaths, eligible: async (h) => (h === 'cloud' ? 'codex is not installed' : null) });
+    const d = await choosePlacement({ defaultHost: '', cwd: '/w', paths: [BRIEF], checkPaths, eligible: async (h) => (h === 'cloud' ? 'codex is not installed' : null) });
     expect(d).toMatchObject({ host: '', moved: false });
     expect(d!.reason).toMatch(/and no host that has it and every file it has can take the work; it stays$/);
   });
@@ -467,14 +424,14 @@ describe('choosePlacement with the files a task names', () => {
     const B2 = '/home/u/.local/state/open-walnut/tasks/parent/second.md';
     loads = { __local__: load({ load1: 2 }), cloud: load({ cpus: 48, load1: 1 }), spare: load({ cpus: 8, load1: 1 }) };
     on = { cloud: [BRIEF], spare: [B2] };
-    expect(await choosePlacement({ defaultHost: '', text: 'x', cwd: '/w', paths: [BRIEF, B2], checkPaths })).toMatchObject({ host: '', moved: false });
+    expect(await choosePlacement({ defaultHost: '', cwd: '/w', paths: [BRIEF, B2], checkPaths })).toMatchObject({ host: '', moved: false });
     on = { cloud: [BRIEF, B2], spare: [B2] };
-    expect(await choosePlacement({ defaultHost: '', text: 'x', cwd: '/w', paths: [BRIEF, B2], checkPaths })).toMatchObject({ host: 'cloud', moved: true, forFiles: true });
+    expect(await choosePlacement({ defaultHost: '', cwd: '/w', paths: [BRIEF, B2], checkPaths })).toMatchObject({ host: 'cloud', moved: true, forFiles: true });
   });
   it('Mac-only work stays on the Mac whatever files it names', async () => {
     loads = { __local__: load({ load1: 2 }), cloud: load({ cpus: 48, load1: 3 }) };
     on = { cloud: [BRIEF] };
-    expect(await choosePlacement({ defaultHost: '', text: 'Ship the iOS build', cwd: '/w', paths: [BRIEF], checkPaths })).toMatchObject({ host: '', moved: false });
+    expect(await choosePlacement({ defaultHost: '', cwd: '/w', tags: ['mac-only'], paths: [BRIEF], checkPaths })).toMatchObject({ host: '', moved: false });
   });
 });
 
@@ -511,10 +468,10 @@ describe('placement weights', () => {
   it('a preferred host wins over a roomier one, and the weight is in the host list', async () => {
     loads = { __local__: load({ load1: 600 }), cloud: load({ cpus: 48, load1: 3 }), spare: load({ cpus: 16, load1: 1 }) };
     // Unweighted, cloud has the most room.
-    expect(await choosePlacement({ defaultHost: '', text: 'x', cwd: '/w' })).toMatchObject({ host: 'cloud', moved: true });
+    expect(await choosePlacement({ defaultHost: '', cwd: '/w' })).toMatchObject({ host: 'cloud', moved: true });
     cfg.placement_weights = { spare: 100, cloud: 25 };
     __setHostLoadProberForTesting(async (host) => loads[host] as never);
-    expect(await choosePlacement({ defaultHost: '', text: 'x', cwd: '/w' })).toMatchObject({ host: 'spare', moved: true });
+    expect(await choosePlacement({ defaultHost: '', cwd: '/w' })).toMatchObject({ host: 'spare', moved: true });
     const views = await hostLoads();
     expect(views.find((h) => h.host === 'spare')).toMatchObject({ weight: 100 });
     expect(views.find((h) => h.host === '__local__')).toMatchObject({ weight: 50 });
@@ -522,7 +479,7 @@ describe('placement weights', () => {
   it('weight 0 is never a place to go, even when it is the only host with room', async () => {
     loads = { __local__: load({ load1: 600 }), cloud: load({ cpus: 48, load1: 3 }), spare: load({ load1: 900 }) };
     cfg.placement_weights = { cloud: 0 };
-    const d = await choosePlacement({ defaultHost: '', text: 'x', cwd: '/w' });
+    const d = await choosePlacement({ defaultHost: '', cwd: '/w' });
     expect(d).toMatchObject({ host: '', moved: false });
     expect(d!.reason).toContain('no other host has room');
   });
@@ -695,7 +652,7 @@ describe('each host\'s slots', () => {
     cfg.session_limits = { local: 1 };
     loads = { __local__: load({ load1: 1 }), cloud: load({ cpus: 48, load1: 3, memTotalBytes: 184 * GB }), spare: load({ cpus: 8, load1: 2 }) };
     const held = await admitHostStart('holds-the-mac', '__local__', { automatic: true });
-    const d = await choosePlacement({ defaultHost: '', text: 'Speed up the parser', cwd: '/work/marina' });
+    const d = await choosePlacement({ defaultHost: '', cwd: '/work/marina' });
     expect(d).toMatchObject({ host: 'cloud', moved: true });
     expect(d!.reason).toMatch(/^this Mac is overloaded \(1 sessions in a turn \(limit 1\)\); cloud has room/);
     held();

@@ -13,8 +13,14 @@
  * Raising one alone breaks it: change them together.
  */
 
-/** Characters of the `team-guidance` hint text (team-guidance-hint.ts), head and skills included. */
+/** Characters the `team-guidance` hint text aims at, head and skills included: the node is told what its lines leave of it (nightly.ts). */
 export const GUIDANCE_TEXT_ROOM = 1800;
+/**
+ * Characters of that text a session reads at most (team-guidance-hint.ts); lines past it are cut with a pointer to the
+ * file. The room over the aim is for lines nobody but the user may say shorter: which those are is the node's
+ * to know, so no line is measured by how it is written.
+ */
+export const GUIDANCE_READ_MAX = 3000;
 /** With org skills to name, the guidance leaves them at least this much of the room: lessons come first. */
 export const GUIDANCE_SKILLS_ROOM_MIN = 300;
 /** A usual line, one sentence of a general rule: what the rooms here are measured by. */
@@ -26,24 +32,3 @@ export const GUIDANCE_LINE_MAX = 160;
 export const GUIDANCE_WAITING_ROOM = 320;
 /** Lines of that length the hint shows. */
 export const GUIDANCE_LINES_MAX = 15;
-
-/**
- * Characters of the hint the lines quoting the user's own words have to themselves, beside GUIDANCE_TEXT_ROOM
- * (2026-12-19, Walnut VP: "引他原话的行不算进 1,800 字的上限", with a cap of their own so a node that keeps quoting
- * him does not grow the hint without end). His words are never said shorter by anyone but him, and on a lead's live
- * file three such lines, 891 characters, left the other eight 453 over: the last lesson, line 11, reached no session.
- * A quoted line past this room is cut from the hint and the node is told (nightly.ts), never cut silently.
- */
-export const GUIDANCE_QUOTED_ROOM = 1200;
-
-/**
- * A line quoting someone's words: a span of QUOTED_MIN characters or more in quote marks (the user's words always
- * come quoted). A short quoted label ("Needs you") is none, nor a line that only says "when the user asked" (review). Pure.
- */
-export const quotesSomeone = (text: string): boolean => [...text.matchAll(QUOTE_SPAN_RE)].some((m) => m[0].length - 2 >= QUOTED_MIN);
-const QUOTED_MIN = 12;
-/**
- * Quoted spans, each from its own opening mark: straight quotes pair in order, so two short labels are no long quote. A
- * straight mark right after a digit (13" wide) opens none: it took the opening mark of the quote after it.
- */
-export const QUOTE_SPAN_RE = /(?<!\d)"[^"\n]*"|\u201c[^\u201d\n]*\u201d|\u300c[^\u300d\n]*\u300d|\u300e[^\u300f\n]*\u300f/g;

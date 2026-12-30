@@ -18,7 +18,6 @@
  * question is no word of the chat's, so its merge is a proposal the chat answers (2026-12-16).
  */
 import { mergeThreads, ThreadError, type OrgThread, type ThreadsFile, type ThreadWriter } from '../org/threads-model.js';
-import { candidatesIn, subjectIndex, type SubjectIndex } from '../org/thread-same-subject.js';
 import { markerRe } from './status-marker.js';
 import { walnutMayMerge } from '../org/thread-one-reply.js';
 import { hasHisMessage } from '../org/thread-agent-files.js';
@@ -46,49 +45,34 @@ export function heldTitleOf(file: ThreadsFile, t: OrgThread): HeldTitle | undefi
 }
 
 /** Threads he wrote in last before an untitled one opened, listed beside it, and how far back. */
-export const NEAR_RECENT = 2;
+export const NEAR_RECENT = 3;
 const NEAR_WINDOW_MS = 24 * 3600_000;
-/** Telling title words a thread shares with an untitled one's first message to be listed beside it. */
-const NEAR_WORDS = 2;
 
 /**
  * The open threads an untitled thread of his may be the subject of, listed beside it so the answer
  * can merge it there (2026-11-24, the threads inspection, item 5: a message of his more than three
  * minutes after his last opens a thread, and only a listed thread could take it, so on his VP about
- * nine subjects had two or three threads each). Title words found 1 of 11 such repeats: his short
- * follow-ups share none. The threads he wrote in last before it found 6 (2 of them): the
- * NEAR_RECENT he wrote in last within NEAR_WINDOW_MS, then the one his first words read most like.
+ * nine subjects had two or three threads each): the NEAR_RECENT he wrote in last within
+ * NEAR_WINDOW_MS, by time alone. Which one it belongs to, if any, is the agent's to say.
  * Only a thread his message opened, not one the node opened. Pure.
  */
-export function nearThreads(file: ThreadsFile, t: OrgThread, now: number, index?: SubjectIndex): string[] {
+export function nearThreads(file: ThreadsFile, t: OrgThread): string[] {
   const first = t.messages[0];
   // One kept apart (by anyone) is no merge of the answer's: nothing is listed beside it.
   if (t.titled || t.closed || t.movedTo || t.opener || t.apart || !first) return [];
   const inPool = (x: OrgThread) => x.id !== t.id && !x.closed && !x.movedTo && x.createdAt <= first.at;
   const pool = file.threads.filter(inPool);
   const lastBefore = (x: OrgThread) => x.messages.reduce((a, m) => (m.at < first.at && m.at > a ? m.at : a), '');
-  const recent = pool.map((x) => ({ id: x.id, at: lastBefore(x) }))
+  return pool.map((x) => ({ id: x.id, at: lastBefore(x) }))
     .filter((r) => r.at && Date.parse(first.at) - Date.parse(r.at) <= NEAR_WINDOW_MS)
     .sort((a, b) => b.at.localeCompare(a.at)).slice(0, NEAR_RECENT).map((r) => r.id);
-  const ids = new Set(pool.map((x) => x.id));
-  const like = candidatesIn(index ?? openIndex(file, now), first.text)
-    .find((c) => c.shared >= NEAR_WORDS && ids.has(c.id) && !recent.includes(c.id))?.id;
-  return like ? [...recent, like] : recent;
 }
 
-/** The node's open threads with their telling words, read once for every untitled thread (nearAll). Pure. */
-function openIndex(file: ThreadsFile, now: number): SubjectIndex {
-  return subjectIndex([{ task: { id: file.taskId, title: '' }, threads: file.threads.filter((x) => !x.closed && !x.movedTo) }], now);
-}
-
-/** nearThreads of each untitled thread of `threads` that has any, the index built once. Pure. */
-export function nearAll(file: ThreadsFile, threads: readonly OrgThread[], now: number): Map<string, string[]> {
+/** nearThreads of each untitled thread of `threads` that has any. Pure. */
+export function nearAll(file: ThreadsFile, threads: readonly OrgThread[]): Map<string, string[]> {
   const out = new Map<string, string[]>();
-  const todo = threads.filter((t) => !t.titled && !t.opener);
-  if (!todo.length) return out;
-  const index = openIndex(file, now);
-  for (const t of todo) {
-    const near = nearThreads(file, t, now, index);
+  for (const t of threads) {
+    const near = nearThreads(file, t);
     if (near.length) out.set(t.id, near);
   }
   return out;

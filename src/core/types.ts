@@ -904,6 +904,11 @@ export interface StartQueueEntry {
   };
 }
 
+/** The roles a subtask can be made with (Task.role). */
+export const TASK_ROLES = ['reviewer'] as const;
+export type TaskRole = (typeof TASK_ROLES)[number];
+export const isTaskRole = (v: unknown): v is TaskRole => (TASK_ROLES as readonly unknown[]).includes(v);
+
 export interface Task {
   id: string;
   title: string;
@@ -1191,6 +1196,9 @@ export interface Task {
    *  the persona drift repair (which persona to rebuild). Same storage rules as
    *  walnut_agent: payload blob, local-only. */
   agent_id?: string;
+  /** What a subtask is to its parent, said by whoever makes it (task_create `role`): 'reviewer' checks
+   *  the parent's work (agents/reviewer-task.ts). Absent = work of its own. Payload blob, local-only. */
+  role?: TaskRole;
   /** The task is a node of the org above the work (src/core/org/org-tree.ts):
    *  'main' is the user's one main agent (an Ask Walnut task), 'lead' a project's
    *  lead (its VP), made by Walnut on the project's first contact. Both are hidden

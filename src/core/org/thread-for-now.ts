@@ -10,7 +10,7 @@
  *      cut-off one too; one that ends while a helper still runs too: 2026-12-09, production), and so
  *      does a message of his he files into that thread by name (he chose it: that places it).
  *   B. At the turn end (settleForNow) the session's lines alone place it: its line with a reason to keep
- *      it apart (apart="<why>", 10+ characters, not the form's own words or filler), or the turn's lines
+ *      it apart (apart="<why>", any reason it gives), or the turn's lines
  *      open it, join it to the one thread they write, or leave his message as chat and remove the thread
  *      (thread-chat-first.ts). One whose messages the end never read keeps its mark for the turn that does.
  *   C. The candidate threads are one function (joinCandidates), so a thread Walnut closed as settled
@@ -33,8 +33,6 @@ import type { ReplyTurn } from './thread-question.js';
 import type { OrgThread, ThreadApart, ThreadsFile } from './threads-model.js';
 import { closedToday, settledByWalnut } from './thread-closed-by.js';
 
-/** The shortest reason a line may give for keeping his message's thread apart. */
-export const APART_MIN = 10;
 /**
  * C: the threads `t` could belong to, newest first: open on this node, not `t`, not one waiting on
  * his decision. The one place the list is made: a thread Walnut closed as settled joins it here,
@@ -92,17 +90,13 @@ const markedInTurn = (t: Pick<OrgThread, 'forNow'>, after?: string): boolean => 
 /** A thread holding a message of his from this session. Pure. */
 const hisIn = (t: Pick<OrgThread, 'messages'>, sid: string): boolean => t.messages.some((m) => m.sid === sid);
 
-/** Words that say only that it is another subject, never which: a reason made of these alone is no reason. */
-const FILLER = new Set(['a', 'an', 'another', 'other', 'different', 'separate', 'new', 'own', 'its', 'it', 'is', 'not', 'the', 'same', 'this', 'that', 'one', 'subject', 'topic', 'matter', 'thing', 'question', 'thread', 'unrelated', 'related', 'to', 'of', 'and', 'why']);
 /**
- * A line's reason for keeping its thread apart: 10+ characters that say something, never the form's
- * placeholder (apart="<why>") nor only filler ("another subject"). Null otherwise. Pure.
+ * A line's reason for keeping its thread apart: giving one is the session's word, however short or
+ * plain. Null when it gives none, or left the form's own placeholder (apart="<why>") in place. Pure.
  */
 export function apartOf(c: Pick<CardTag, 'apart'> | undefined): string | null {
   const why = c?.apart?.trim() ?? '';
-  if (why.length < APART_MIN || /[<>]/.test(why)) return null;
-  const words = why.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
-  return words.some((w) => !FILLER.has(w)) ? why : null;
+  return why && why !== '<why>' ? why : null;
 }
 
 /**

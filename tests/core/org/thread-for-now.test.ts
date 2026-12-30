@@ -18,7 +18,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { emptyThreads, fileMessage, normalizeThreads, type OrgThread, type ThreadsFile } from '../../../src/core/org/threads-model.js'
-import { APART_MIN, apartOf, joinCandidates, keptApartPair } from '../../../src/core/org/thread-for-now.js'
+import { apartOf, joinCandidates, keptApartPair } from '../../../src/core/org/thread-for-now.js'
 import { readCardTags } from '../../../src/lib/card-tag.js'
 import { releaseThreadsReader } from '../../helpers/release-threads-reader.js'
 
@@ -126,14 +126,10 @@ describe('the candidates', () => {
 })
 
 describe('a reason to keep it apart', () => {
-  it('10+ characters that say which subject; never a short one, the form\'s placeholder or only filler', () => {
-    expect('too short'.length).toBeLessThan(APART_MIN)
-    expect(apartOf({ apart: 'too short' })).toBeNull()
-    for (const filler of ['<why>', '<why it is another subject>', 'why it is another subject', 'a different subject', 'Not the same topic', 'unrelated question']) {
-      expect(apartOf({ apart: filler }), filler).toBeNull()
-    }
-    expect(apartOf({ apart: 'the grafting history, not the cut' })).toBe('the grafting history, not the cut')
-    expect(apartOf({ apart: 'another subject: who invented grafting' })).toBe('another subject: who invented grafting')
+  it('any reason it gives, short or plain, in any language; none only when it gives none or left the form\'s placeholder', () => {
+    for (const why of ['another topic', 'new', '\u53e6\u4e00\u4ef6\u4e8b', 'if x < y holds', 'the grafting history, not the cut']) expect(apartOf({ apart: ` ${why} ` })).toBe(why)
+    for (const none of ['<why>', '  ', '']) expect(apartOf({ apart: none })).toBeNull()
+    expect(apartOf(undefined)).toBeNull()
   })
 })
 

@@ -96,6 +96,7 @@ corpus:
   - kind: task
     ref: t-junk-echo
     title: "Burst message echo test"
+    project: E2E-Test
     note: "fixture task created by an automated test run"
     updated_at: 2026-08-18
   - kind: task

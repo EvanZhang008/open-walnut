@@ -479,7 +479,6 @@ const MASKERS: Record<string, string> = {
   'src/core/org/thread-requests-replies.ts': 'exit: his words the agent asked over, quoted in the note the session reads, cut as it is written',
   'src/core/org/thread-return.ts': 'exit: the choice he picked, named in the refusal the session reads when it asks him that question again',
   'src/core/org/team-asks.ts': 'exit: a team digest',
-  'src/core/org/title-said.ts': 'exit: only compares two lines, on each read; the masked words go nowhere',
   'src/core/org/thread-went-words.ts': "exit: a closed record's head line words, cut on each list read; the last ones kept in memory only",
   'src/core/sessions/last-words.ts': 'exit: a session list line',
   'src/core/sessions/held-notes-list.ts': 'exit: a held note line in the chat, cut on each read',

@@ -73,8 +73,6 @@ const CASES: Kind[] = [
     drawn: drawnOnNodeCard({ boxes: { decision: null, open: [{ text: `Mulch the rose beds\n\n${mulch}` }] } }), boxes: [`Mulch the rose beds\n\n${mulch}`], line: only },
   { kind: 'node card, boxed, a bold first sentence', t: thread(`**${only}** The third waits for rain.`),
     drawn: drawnOnNodeCard({ boxes: { decision: null, open: [{ text: `**${only}** The third waits for rain.` }] } }), boxes: [`**${only}** The third waits for rain.`], line: only },
-  { kind: 'node card, boxed, a heading that holds the latest and more', t: thread(`## ${mulch}`),
-    drawn: drawnOnNodeCard({ boxes: { decision: null, open: [{ text: `## ${mulch}` }] } }), boxes: [`## ${mulch}`], line: only },
   { kind: 'node card, boxed, a latest of two sentences the box opens with', t: thread(`${mulch} Straw is left over.`, { latest: mulch }),
     drawn: drawnOnNodeCard({ boxes: { decision: null, open: [{ text: `${mulch} Straw is left over.` }] } }), boxes: [`${mulch} Straw is left over.`], line: mulch },
   // A box that is nothing but the line keeps it: the head takes the next of its chain.
@@ -201,6 +199,9 @@ describe('bodyWithoutHead: only a leading run of whole sentences, never more', (
     ['the line later in the reply', `The third waits. ${only}`, only],
     ['nothing but the line', only, only],
     ['no head line', mulch, null],
+    ['bold that runs on past the line', `**${only} The third waits.**`, only],
+    ['a heading that goes on past the line', `## ${mulch}`, only],
+    ['the line in other case or marks', 'two beds ARE mulched! The third waits for rain.', only],
   ])('%s stays whole', (_n, text, head) => {
     expect(bodyWithoutHead(text, head)).toBe(text)
   })
@@ -211,9 +212,8 @@ describe('bodyWithoutHead: only a leading run of whole sentences, never more', (
   it.each([
     ['plain', mulch, 'The third waits for rain.'],
     ['the next paragraph', `${only}\n\nThe third waits for rain.`, 'The third waits for rain.'],
-    ['bold that runs on', `**${only} The third waits.**`, '**The third waits.**'],
-    ['a heading', `## ${mulch}`, '## The third waits for rain.'],
-    ['case and marks aside', `two beds ARE mulched! The third waits for rain.`, 'The third waits for rain.'],
+    ['a bold first sentence', `**${only}** The third waits for rain.`, 'The third waits for rain.'],
+    ['a heading of its own', `## ${only}\nThe third waits for rain.`, 'The third waits for rain.'],
   ])('%s draws from the next sentence on', (_n, text, want) => {
     expect(bodyWithoutHead(text, only)).toBe(want)
   })

@@ -106,33 +106,14 @@ describe('splitApplies', () => {
     expect(splitApplies({ ...plain, walnut_agent: true }, {})).toBe(false);
     expect(splitApplies({ ...plain, routine_start: {} }, {})).toBe(false);
     expect(splitApplies({ ...plain, plugin_only: 'x' }, {})).toBe(false);
-    // A reviewer subtask takes no turn; a top-level task titled "Review ..." is work and does.
-    expect(splitApplies({ ...plain, parent_task_id: 'p', title: 'Review round 2: settings (GPT)' }, {})).toBe(false)
-    expect(splitApplies({ ...plain, title: 'Review the onboarding flow' }, {})).toBe(true)
-    expect(isReviewerTask({ parent_task_id: 'p', title: 'Fix review comments' })).toBe(false)
-    // A verifier is a reviewer too (the user's rules call them verifier tasks).
-    expect(isReviewerTask({ parent_task_id: 'p', title: 'Final verify: engine split (Sol)' })).toBe(true)
-    expect(isReviewerTask({ parent_task_id: 'p', title: 'Verifier round 2' })).toBe(true)
-    expect(isReviewerTask({ parent_task_id: 'p', title: 'Fix the verifier crash' })).toBe(false)
-    // Work that verifies something is work, not a review: only "Verify:" names one.
-    expect(isReviewerTask({ parent_task_id: 'p', title: 'Verify the iOS build on device' })).toBe(false)
-    // Titles follow the user's reply language: the Chinese review titles his teams really use (Usage data, 2026-11/12:
-    // 139 of 342 reviewer subtasks) are reviewers too, and a title that goes on into "review comments" is work.
-    for (const title of [
-      '\u8bc4\u5ba1\uff1aLeader \u624b\u52a8\u5207\u6362 B2a',              // review: ...
-      '\u8bc4\u5ba1\u7b2c 2 \u8f6e\uff1a\u7b54\u5b8c\u5373\u53d8\u5df2\u56de\u7b54', // review round 2: ...
-      '\u8bc4\u5ba1\u7b2c\u4e8c\u8f6e\uff1aask_threads \u7684\u4fee\u590d',       // review round two: ...
-      'B3 \u72ec\u7acb\u8bc4\u5ba1\uff1a\u65e7 leader',                          // B3 independent review: ...
-      '\u8bc4\u5ba1 Threads \u65b0\u5361',                                   // review <space> ...
-      '\u590d\u5ba1: settings',                                           // re-review: ...
-      '\u8bc4\u5ba1',                                                     // a bare "review"
-      '\u8bc4\u5ba1\u7b2c2\u8f6e',                                           // a bare "review round 2"
-    ]) expect(isReviewerTask({ parent_task_id: 'p', title }), title).toBe(true)
-    for (const title of [
-      '\u8bc4\u5ba1\u610f\u89c1\u4fee\u590d',            // review comments fix
-      '\u4fee\u590d\u8bc4\u5ba1\u53d1\u73b0\u7684\u95ee\u9898', // fix what the review found
-    ]) expect(isReviewerTask({ parent_task_id: 'p', title }), title).toBe(false)
-    expect(splitApplies({ ...plain, parent_task_id: 'p', title: '\u8bc4\u5ba1\uff1aengine split' }, {})).toBe(false)
+    // A reviewer subtask takes no turn. Whoever made it says it is one (Task.role), never its title.
+    expect(splitApplies({ ...plain, parent_task_id: 'p', role: 'reviewer' }, {})).toBe(false)
+    expect(splitApplies({ ...plain, role: 'reviewer' }, {})).toBe(true)
+    const titled = { ...plain, parent_task_id: 'p', title: 'Review round 2: settings' }
+    expect(isReviewerTask(titled)).toBe(false)
+    // One made before the field: the score its review filed says it.
+    expect(isReviewerTask({ parent_task_id: 'p', review_score: { function: 8, at: '2026-12-01T00:00:00.000Z', via: 'reply' } as never })).toBe(true)
+    expect(splitApplies(titled, {})).toBe(true)
     for (const source of ['engine-switch', 'transfer', 'auto-recover', 'restart', 'folder-gone', 'start-queue']) {
       expect(splitApplies(plain, { source })).toBe(false);
     }

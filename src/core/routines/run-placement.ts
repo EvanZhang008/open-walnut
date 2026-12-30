@@ -33,11 +33,10 @@
  * covered without it (Inbox Triage: its batch, notes and letters are Walnut API calls, so the
  * routine already stored moves as it is). Even then a run keeps its host when its folder is not
  * Walnut's home, or its instructions (requirementsText, not the batch it carries) name files on
- * its machine or the Mac's tools. Everything else keeps its host too: an org start, a task that
+ * its machine. Everything else keeps its host too: an org start, a task that
  * already has a session (its conversation, or a spawn whose outcome is unknown).
  */
 
-import { MAC_TAG, macToolsMustLeave, macToolsNeed, needsMacTools } from '../hosts/mac-tools-place.js';
 import { normalizeTag, type HostCapabilities } from '../hosts/capabilities.js';
 import { namedPaths, namesTooManyPaths } from '../hosts/named-paths.js';
 import type { PlacementDecision, choosePlacement } from '../hosts/placement.js';
@@ -197,13 +196,12 @@ export async function requirementsOf(launch: RoutineLaunch): Promise<string> {
 }
 
 /**
- * The portable work a launch is and the text its needs were read from, or why it keeps its host.
- * Work that needs a Mac's tools stays on its Mac; on a server that is no Mac it needs a host tagged
- * macos, unless `macTried` (no Mac could take it, and its words alone asked for one: run-admission.ts).
+ * The portable work a launch is, or why it keeps its host. Work that needs a Mac's tools declares
+ * the `macos` capability tag, so only a host that has it takes the run.
  */
 export async function portableWorkOf(
-  launch: RoutineLaunch, from: string, deps: Pick<RunPlacementDeps, 'localHome' | 'remoteHome'>, opts: { macTried?: boolean } = {},
-): Promise<{ work: PortableWork; text: string } | { stays: string }> {
+  launch: RoutineLaunch, from: string, deps: Pick<RunPlacementDeps, 'localHome' | 'remoteHome'>,
+): Promise<{ work: PortableWork } | { stays: string }> {
   if (launch.source === 'org-autostart') return { stays: 'an org start keeps its host' };
   const agent = launch.walnutAgent && launch.agentId ? PORTABLE_AGENT_WORK[launch.agentId] : undefined;
   // A stored launch (a capacity wait, a retry) is read again: one not valid now declares nothing.
@@ -219,13 +217,6 @@ export async function portableWorkOf(
   const home = await walnutHomeOn(from, deps);
   if (!home || !under(trim(launch.cwd), home)) return { stays: `its folder ${launch.cwd} is not Walnut's home` };
   const text = await requirementsOf(launch);
-  if (!macToolsMustLeave(from)) {
-    // Its Mac keeps it, as a Mac leader always has.
-    if (needsMacTools(text, launch.cwd)) return { stays: 'it needs this Mac\'s tools' };
-  } else if (!opts.macTried && macToolsNeed(text, launch.cwd)) {
-    // A server that is no Mac sends it only to a host that is one (mac-tools-place.ts).
-    work.tags = [...new Set([...work.tags, MAC_TAG])];
-  }
   // Walnut's own files (a note, the batch's state) are its API's, reached from any host. A note
   // named as `notes/Walnut/...` is no path at all (named-paths.ts counts only absolute ones). Any
   // other absolute path the run names is a file on its machine it may read.
@@ -233,7 +224,7 @@ export async function portableWorkOf(
   const homes = [home, trim(await deps.localHome()), `~/${REMOTE_HOME_DIR}`];
   const local = namedPaths(text, (p) => !homes.some((h) => under(trim(p), h)), { cwd: launch.cwd });
   if (local.length) return { stays: `it names ${local.slice(0, 3).join(', ')}, which may be only on its host` };
-  return { work, text };
+  return { work };
 }
 
 /** Why `host` cannot take the work, or null. */

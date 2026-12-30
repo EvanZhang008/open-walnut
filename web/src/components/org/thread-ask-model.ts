@@ -11,7 +11,6 @@ import { orderedForHim, snoozedNow } from '@open-walnut/thread-view';
 import type { OrgThread } from '@/api/org-threads';
 import { asksDecision } from '../../../../src/core/org/undecided';
 
-export { titleSaysQuestion } from '../../../../src/core/org/title-said';
 
 /** The task's own open threads that wait on him now (not snoozed), in his Threads' order. */
 export function waitingThreads(list: readonly OrgThread[] | null, now: number): OrgThread[] {

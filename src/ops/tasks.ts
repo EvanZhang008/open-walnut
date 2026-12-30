@@ -15,7 +15,7 @@ import { taskRefTag } from '../utils/entity-refs.js'
 import { awayAnswer, dispatchHint, withOutcome } from './outcome.js'
 import { startFailureKind, startFailureOf, startNeedsLeaderWords, startRefusedByDesign, startRunsOnMacWords, startTask, TASK_START_INPUT, taskView, type StartFailure } from './task-execution.js'
 import { PHASE_ORDER } from '../core/phase-order.js'
-import { VALID_PRIORITIES } from '../core/types.js'
+import { TASK_ROLES, VALID_PRIORITIES } from '../core/types.js'
 import { commaList, textOrList, valueList } from './value-list.js'
 import { KEPT_ENTRIES_HEADER, NOTE_LEFT_OUT_FILE, splitNote } from '../core/note-sections.js'
 import { NOTE_REORG_CAP } from '../core/note-budget.js'
@@ -712,6 +712,7 @@ defineOp({
     tags: z.array(z.string()).max(LIST_MAX).optional().describe('Initial task tags'),
     director: z.enum(['yes', 'no']).optional().describe(`${DIRECTOR_DESCRIPTION}; omit for auto`),
     pure_leader: z.boolean().optional().describe(PURE_LEADER_DESCRIPTION),
+    role: z.enum(TASK_ROLES).optional().describe('reviewer: this subtask reviews your work (it is asked for a score, and is not counted as work you lead)'),
     local: z.boolean().optional().describe('true keeps the task out of the outside service its project syncs to (a private matter: the user\'s own promotion or performance, feedback on a colleague, pay, health, immigration, money, family, a job search, a personal side project). Default: the project\'s service, after Walnut checks it is not private'),
     pinned: z.boolean().optional().describe('Join the pinned board. Default: your task\'s (from inside a task), otherwise true. false keeps the task off the board'),
     // Exact ids only — this rides straight to the server, which validates
@@ -1010,6 +1011,7 @@ defineOp({
     parent_task_id: z.string().optional().describe('Adopt or release: set to your own task id to make an existing task a worker of yours (it keeps its project and folder; its stops, completions, errors and waits then reach you), or "" to release it.'),
     watched_at: z.string().nullable().optional().describe(WATCHED_AT_DESCRIPTION),
     background_at: z.string().nullable().optional().describe(BACKGROUND_AT_DESCRIPTION),
+    threads_on: z.boolean().optional().describe('Threads for this task, when the user asks: false stops them, true brings them back'),
     director: z.enum(['auto', 'yes', 'no']).optional().describe(DIRECTOR_DESCRIPTION),
     report: REPORT_CHANGE.optional().describe(`What it waits on next (task_report_set): ${REPORT_SET_TEXT}`),
   },

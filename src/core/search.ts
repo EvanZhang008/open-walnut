@@ -9,7 +9,7 @@ import { taskStoreSnapshot } from './task-manager.js';
 import { sessionRowsWhere, isLaneSession } from './session-tracker.js';
 import { matchIdQuery, parseIdQuery } from './search/id-lookup.js';
 import { isMainAgentTask } from './org/main-stays-active.js';
-import { isLedgerJunk, isSearchArtifact } from './task-junk.js';
+import { isJunkProject, isSearchArtifact } from './task-junk.js';
 import type { SessionRecord, Task } from './types.js';
 import type { QuerySegments } from '../lib/hybrid-search/index.js';
 import { foldWidth } from '../lib/hybrid-search/tokenizer.js';
@@ -1265,13 +1265,12 @@ async function searchInner(
 
   const hybridLane = await mergedLanes(searchEnabled ? types : [], oneLane);
 
-  // The index holds no probe's row (isLedgerJunk, serializers.ts), but the title lanes read the stores,
-  // so "Red crane echo test" took the page of "crane test". A real task can wear such a title
-  // too ("fix the deploy smoke test") and the title lane is then all that finds it: these rows sink
-  // below what covers the query as well, never out of the answer, unless the query is their title.
+  // The index holds no row of a test project (isJunkProject, serializers.ts), but the title lanes read
+  // the stores: these rows sink below what covers the query as well, never out of the answer, unless
+  // the query is their title. The project says it, never the row's own words.
   const probeRows = new Set<SearchResult>();
   const titleRow = (row: SearchResult, project: string | undefined): SearchResult => {
-    if (row.score < 1 && isLedgerJunk({ project: project ?? '', title: row.title })) probeRows.add(row);
+    if (row.score < 1 && isJunkProject(project)) probeRows.add(row);
     return row;
   };
 

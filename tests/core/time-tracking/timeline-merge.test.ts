@@ -6,7 +6,7 @@
 
 import { describe, expect, it } from 'vitest'
 import { dayBoundsMs } from '../../../src/core/time-tracking/blocks.js'
-import { mergeDay, titleTokens } from '../../../src/core/time-tracking/timeline/merge.js'
+import { mergeDay } from '../../../src/core/time-tracking/timeline/merge.js'
 import type { SourcedSegment } from '../../../src/core/time-tracking/timeline/types.js'
 import { DEFAULT_WORK_HOURS } from '../../../src/core/time-tracking/work-hours.js'
 import { systemTz } from '../../../src/core/health/day-key.js'
@@ -80,49 +80,32 @@ describe('mergeDay', () => {
     expect(out.places.map((p) => p.label)).toEqual(['Office', 'Office -> Home'])
   })
 
-  it('checks each planned block: kept, partly (by task id in the title), not on screen, other work', () => {
+  it('checks each planned block: kept or partly by the task id in its title, not on screen, unlinked, other work', () => {
     const out = merge(MON, [
-      seg('calendar', 'plan', 'Marina rollout plan', t(5, 14), t(5, 15)),
-      walnut('t1', 'Marina rollout checklist', t(5, 14), t(5, 14, 40)),
+      seg('calendar', 'plan', 'Rollout ef012345-6789', t(5, 14), t(5, 15)),
+      walnut('ef012345-6789', 'Marina checklist', t(5, 14), t(5, 14, 40)),
       seg('calendar', 'plan', 'Finish abcd1234-5678', t(5, 16), t(5, 17)),
       walnut('abcd1234-5678', 'Other title', t(5, 16), t(5, 16, 20)),
       seg('calendar', 'plan', 'Gym', t(5, 18), t(5, 19)),
       seg('calendar', 'plan', 'Read paper', t(5, 20), t(5, 21)),
-      walnut('t3', 'Unrelated thing', t(5, 20), t(5, 20, 40)),
+      // The same words are no link: the block says what was on screen, and claims no task.
+      walnut('t3', 'Read paper on tides', t(5, 20), t(5, 20, 40)),
+      seg('calendar', 'plan', 'Draft 0a1b2c3d-4e5f', t(5, 21), t(5, 22)),
+      walnut('t3', 'Read paper on tides', t(5, 21), t(5, 21, 40)),
       seg('calendar', 'plan', 'Short hold', t(5, 22), t(5, 22, 5)),
     ])
     const byTitle = Object.fromEntries(out.plan.map((p) => [p.title, p]))
-    expect(byTitle['Marina rollout plan']).toMatchObject({ verdict: 'kept', matched: { taskId: 't1', minInBlock: 40, by: 'title' } })
+    expect(byTitle['Rollout ef012345-6789']).toMatchObject({ verdict: 'kept', matched: { taskId: 'ef012345-6789', minInBlock: 40, by: 'id' } })
     expect(byTitle['Finish abcd1234-5678']).toMatchObject({ verdict: 'partly', matched: { taskId: 'abcd1234-5678', minInBlock: 20, by: 'id' } })
     expect(byTitle.Gym).toMatchObject({ verdict: 'not_on_screen', screenMin: 0 })
-    expect(byTitle['Read paper']).toMatchObject({ verdict: 'other_work', screenMin: 40 })
+    expect(byTitle['Read paper']).toMatchObject({ verdict: 'unlinked', screenMin: 40, topTasks: [{ taskId: 't3', min: 40 }] })
+    expect(byTitle['Draft 0a1b2c3d-4e5f']).toMatchObject({ verdict: 'other_work', screenMin: 40 })
     expect(byTitle['Read paper']!.matched).toBeUndefined()
     expect(byTitle['Short hold']).toBeUndefined()
     // The plan block nobody was on screen for is still on the timeline, as planned.
     expect(out.blocks.find((b) => b.label === 'Gym')).toMatchObject({ kind: 'plan', confidence: 'planned', min: 60 })
-    // Off-screen remainders: 20 (rollout) + 40 (finish) + 60 (gym) + 20 (paper) + 5 (hold).
-    expect(out.summary.wholeDay).toMatchObject({ plannedNotOnScreenMin: 145 })
-  })
-
-  it('matches a planned block to its task on short names and CJK words too', () => {
-    // Test data: "\u6536\u53e3" and "\u8bbe\u8ba1\u6587\u6863" are CJK words (escaped on purpose).
-    const out = merge(MON, [
-      seg('calendar', 'plan', '\u2605CIS Design 1 \u6536\u53e3: ship the commit', t(5, 11), t(5, 12)),
-      walnut('t9', 'Feedback on CIS Design 1', t(5, 11), t(5, 11, 40)),
-      // Shares more words with the block, but had only 5 minutes in it.
-      walnut('t7', 'CIS Design 1 commit data', t(5, 11, 40), t(5, 11, 45)),
-      seg('calendar', 'plan', '\u5199\u8bbe\u8ba1\u6587\u6863', t(5, 15), t(5, 16)),
-      walnut('t8', '\u8bbe\u8ba1\u6587\u6863 draft', t(5, 15), t(5, 15, 50)),
-    ])
-    const [cis, cjk] = out.plan
-    expect(cis).toMatchObject({ verdict: 'kept', matched: { taskId: 't9', by: 'title', minInBlock: 40 } })
-    expect(cjk).toMatchObject({ verdict: 'kept', matched: { taskId: 't8', by: 'title' } })
-  })
-
-  it('reads title words: 3+ letters, short all-caps names, CJK pairs, no filler', () => {
-    expect([...titleTokens('EKS Q4 plan for the API run, TBD')].sort()).toEqual(['api', 'eks', 'plan', 'q4', 'run'])
-    expect([...titleTokens('\u5199\u8bbe\u8ba1')]).toEqual(['\u5199\u8bbe', '\u8bbe\u8ba1'])
-    expect([...titleTokens('a b 1 x')]).toEqual([])
+    // Off-screen remainders: 20 (rollout) + 40 (finish) + 60 (other) + 20 (paper) + 20 (draft) + 5 (hold).
+    expect(out.summary.wholeDay).toMatchObject({ plannedNotOnScreenMin: 165 })
   })
 
   it('counts a room booking that repeats a meeting once', () => {

@@ -128,4 +128,4 @@ export const MESSAGE_TEXT_HINT = 'Send it only if the receiver must act on it, a
   + 'covers, a fact only they have); undoing what an agent broke, choosing between reasonable options and anything reversible are '
   + `never theirs: decide it and say what you chose (walnut-session-messaging skill). ${DELEGATE_WORDS_SHORT} `
   + 'Pass the JSON in single quotes, or on stdin from a quoted heredoc (<<\'EOF\'): in double quotes '
-  + 'the shell turns "$14.99" into ".99".'
+  + 'the shell turns "$100" into "00".'

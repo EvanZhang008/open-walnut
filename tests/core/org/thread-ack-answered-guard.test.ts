@@ -1,10 +1,10 @@
 /**
- * Guard: what holds a card at his Acknowledge is only work on its own subject, whatever its state
+ * Guard: what holds a card at his Acknowledge is the open work it lists, whatever its state
  * (src/core/org/thread-ack-outcome.ts ackOutcome via thread-ack.ts ackWaitsOf): an acknowledged card
  * goes to Closed, Working or Waiting by the work left on it, and closes when nothing holds it.
  * Every kind of wait is enumerated from its own answer: each, alone and all together,
- * holds a thread in every state, an answered one (its result delivered) included, and a task off
- * its subject never does. A new kind of wait with no case here fails the test.
+ * holds a thread in every state, an answered one (its result delivered) included, and a listed task
+ * holds it whatever either is titled. A new kind of wait with no case here fails the test.
  *
  * Also: every group the server draws by is one the web and the phone name, in the same words.
  */
@@ -17,8 +17,8 @@ import { THREAD_GROUPS, THREAD_GROUP_LABELS } from '../../../src/core/org/thread
 
 const AT = '2026-11-20T06:00:00.000Z'
 const OPEN_TASKS = new Map<string, AckTask>([['t-oven', { id: 't-oven', title: 'Fix the oven timer', phase: 'IN_PROGRESS' }]])
-/** The same task, now titled for another subject. */
-const OFF_SUBJECT = new Map<string, AckTask>([['t-oven', { id: 't-oven', title: 'Paint the garden shed', phase: 'IN_PROGRESS' }]])
+/** The same task under a title that shares no word with the thread's. */
+const OTHER_TITLE = new Map<string, AckTask>([['t-oven', { id: 't-oven', title: 'Paint the garden shed', phase: 'IN_PROGRESS' }]])
 
 function thread(state: ThreadState, extra: Partial<OrgThread> = {}): OrgThread {
   return {
@@ -39,7 +39,7 @@ const all = (Object.values(WAIT_MAKERS) as Partial<OrgThread>[]).reduce((a, b) =
 /** Every state, answered (its result delivered) included. */
 const STATES: ThreadState[] = ['new', 'working', 'pending', 'needs', 'answered']
 
-describe('only work on its own subject holds an acknowledged thread', () => {
+describe('open work it lists holds an acknowledged thread', () => {
   it('every kind of wait is listed here', () => {
     const kinds = Object.keys(ackWaitsOf(thread('working', all), OPEN_TASKS) ?? {}).sort()
     expect(kinds.length).toBeGreaterThan(0)
@@ -56,8 +56,13 @@ describe('only work on its own subject holds an acknowledged thread', () => {
     })
   }
 
-  it('a task it lists that moved on to another subject holds nothing: the card closes', () => {
-    for (const state of STATES) expect(ackWaitsOf(thread(state, WAIT_MAKERS.tasks), OFF_SUBJECT), state).toBeNull()
+  it('a task it lists holds it whatever either is titled; unlinked or complete, it holds nothing', () => {
+    const done = new Map([...OTHER_TITLE].map(([id, t]) => [id, { ...t, phase: 'COMPLETE' }]))
+    for (const state of STATES) {
+      expect(ackWaitsOf(thread(state, WAIT_MAKERS.tasks), OTHER_TITLE)?.tasks.map((t) => t.id), state).toEqual(['t-oven'])
+      expect(ackWaitsOf(thread(state), OTHER_TITLE), state).toBeNull()
+      expect(ackWaitsOf(thread(state, WAIT_MAKERS.tasks), done), state).toBeNull()
+    }
   })
 })
 

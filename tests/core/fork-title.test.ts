@@ -19,8 +19,8 @@ vi.mock('../../src/core/config-manager.js', () => ({
 
 import { normalizeLabel, summarizeForkPrompt, summarizeGroupLabel, parseForkTitle, titleCoversLabel } from '../../src/core/fork-title.js';
 
-function textResult(text: string) {
-  return { content: [{ type: 'text', text }], stopReason: 'end_turn' };
+function textResult(title: string) {
+  return { content: [{ type: 'text', text: `<title>${title}</title>` }], stopReason: 'end_turn' };
 }
 
 describe('normalizeLabel', () => {

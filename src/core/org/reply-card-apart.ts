@@ -6,7 +6,7 @@
  * apart="<why>"` (under= a parent, or none), and the tangent stayed one more box on that card.
  *
  * The signal (apartAsks, apartStays), all of it, so a line that restates the card's own placement
- * never splits: a real reason (apartOf), no merge, an open card, a reason other than its stored one
+ * never splits: a reason (apartOf), no merge, an open card, a reason other than its stored one
  * (a line's under= with apart= stores it on the card it places), and either a title other than the
  * card's on a card the node titled, or no title on a card with no reason of its own (QA r27). What leaves (apartRunOf): his first message of this turn there,
  * when it was filed by timing and every message before it is an earlier turn's, and the messages

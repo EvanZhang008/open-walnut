@@ -37,7 +37,7 @@ export interface DecisionStay { attrs: Record<`data-${string}`, string | undefin
 
 /** What a card gives its decision box: each part drawn in the box's order. */
 export interface DecisionParts {
-  /** The question, when the card's title does not say it (thread-decision-words.ts questionSaidByTitle). */
+  /** The question, unless the card's title is that question (thread-decision-words.ts). */
   question?: ReactNode;
   /** The description: the node's reply for the decision, else the ask's detail, drawn as a box's answer is. None: the box's own words (its model text). */
   description?: string;

@@ -238,7 +238,7 @@ describe('a synthetic credential message through every pure writer', () => {
     expect(leaks(placeholderTitle(MESSAGE, ''))).toEqual([])
     expect(leaks(cleanThreadTitle(`staging password ${PASSWORD}`))).toEqual([])
     expect(screenTitle(CODE)).toBeNull()
-    expect(leaks(cleanTitleAnswer(`Staging password ${PASSWORD}`))).toEqual([])
+    expect(leaks(cleanTitleAnswer(`<title>Staging password ${PASSWORD}</title>`))).toEqual([])
   })
 
   it('previews, snippets, status lines, takeaways and pushes', async () => {

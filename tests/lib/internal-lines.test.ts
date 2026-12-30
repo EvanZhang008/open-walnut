@@ -7,7 +7,7 @@
 import { describe, expect, it } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
-import { HELD_ELSEWHERE, sentenceCount, splitInternalLines, stripInternalLines, threadLineForm } from '../../src/lib/internal-lines.js'
+import { HELD_ELSEWHERE, splitInternalLines, stripInternalLines } from '../../src/lib/internal-lines.js'
 import { LEGACY_NO_ACTION_TAG, NO_ACTION_TAG, readTurnMarker, stripTurnMarker } from '../../src/lib/turn-end-marker.js'
 import { parseSessionMessages } from '../../src/core/history-parse.js'
 import { shownAcpMessages } from '../../src/providers/acp-journal-projector.js'
@@ -117,70 +117,40 @@ describe('the text as the screen shows it leaves Walnut\'s lines out', () => {
     expect(stripTurnMarker('Done.\n\nFOR_', false)).toBe('Done.\n\nFOR_')
   })
 
-  // 2026-11-24: replies ended with one line per open thread. Every screen leaves that block out when
-  // it is strictly the reply's end, unless the words before it are one sentence or none, or lead into
-  // it: then the list is the answer (he asked). Precision first (review, 2026-11-25).
+  // A line naming a thread and its state is the agent's words, whatever it says and wherever it stands: only a tag
+  // line of Walnut's around such lines goes.
   const BLOCK = 'th-0a1b2c3d4e5f: answered \u00b7 posted\nth-1b2c3d4e5f60: waiting \u00b7 in review'
   const WORDS = 'Done: the report is on the board.\nIt names both delays, with their logs.'
-  const ANSWER = `Here is where they stand:\n\n**Thread status:**\n- ${BLOCK.replace('\n', '\n- ')}`
+  const HEADED = `Here is where they stand:\n\n**Thread status:**\n- ${BLOCK.replace('\n', '\n- ')}`
   const THREAD_CASES: Array<[string, string, string]> = [
-    ['thread lines after the words go', `${WORDS}\n\n${BLOCK}`, WORDS],
-    ['under a heading, in a made-up tag', `${WORDS}\n\n**Thread status:**\n<walnut-status>\n${BLOCK}\n</walnut-status>`, WORDS],
-    ['one lead-in line, a heading and the list: the list is the answer', ANSWER, ANSWER],
-    ['one sentence, then the block: kept too', `Done.\n\n${BLOCK}`, `Done.\n\n${BLOCK}`],
+    ['thread lines after the words', `${WORDS}\n\n${BLOCK}`, `${WORDS}\n\n${BLOCK}`],
+    ['under a heading', HEADED, HEADED],
+    ['in a tag of Walnut\'s: the tag goes', `${WORDS}\n\n<walnut-status>\n${BLOCK}\n</walnut-status>`, `${WORDS}\n\n${BLOCK}`],
   ]
   for (const [fn, show] of SHOWN) {
-    it.each(THREAD_CASES)(`${fn}: %s`, (_label, text, shown) => expect(show(text)).toBe(shown))
+    it.each(THREAD_CASES)(`${fn} shows thread lines: %s`, (_label, text, shown) => expect(show(text)).toBe(shown))
   }
 
-  it('while a reply streams in, a thread block after the words never flashes up, and a list that is the answer always shows', () => {
-    const ONE_LINE = 'Done: the report is on the board. It names both delays.'
-    // "Thread status:", items whose state is said in free words ("tests are running", "waits for one
-    // approval"), then one with a known state.
-    const ITEMS = '\u7ebf\u7a0b\u72b6\u6001\uff1a\n- th-0a1b2c3d4e5f\uff08Fence review\uff09\uff1a\u5728\u8dd1\u6d4b\u8bd5\n- th-1b2c3d4e5f60 (Seed list): waits for one approval\n- th-2c3d4e5f6071: answered \u00b7 posted'
-    for (const [words, hidden] of [
-      [WORDS, `${WORDS}\n\n${BLOCK}`],
-      // Two sentences on one line; a tag the session made up around the lines after one sentence;
-      // free-word items under a heading (2026-11-25, the 834 real replies).
-      [ONE_LINE, `${ONE_LINE}\n\n${BLOCK}`],
-      ['Done.', `Done.\n\n<walnut-turn-status>\n${BLOCK}\n</walnut-turn-status>`],
-      [ONE_LINE, `${ONE_LINE}\n\n${ITEMS}`],
-    ]) {
-      for (let end = words.length; end <= hidden.length; end++) {
-        expect(stripTurnMarker(hidden.slice(0, end), true).replace(/\s+$/, ''), `at ${end}: ${hidden.slice(0, end)}`).toBe(words)
-      }
-      expect(stripTurnMarker(hidden)).toBe(words)
+  it('while a reply streams in, a tag of Walnut\'s never flashes up, and thread lines show as they come', () => {
+    const wrapped = `Done.\n\n<walnut-turn-status>\n${BLOCK}\n</walnut-turn-status>\n\nNext I water them.`
+    let longest = 0
+    for (let end = 1; end <= wrapped.length; end++) {
+      const live = stripTurnMarker(wrapped.slice(0, end), true)
+      expect(live.includes('<') || live.includes('walnut'), `at ${end}: ${live}`).toBe(false)
+      // Nothing shown is taken back, but blank lines at the end.
+      expect(live.length, `at ${end}: ${live}`).toBeGreaterThanOrEqual(longest)
+      longest = live.trimEnd().length
     }
+    for (let end = 1; end <= HEADED.length; end++) expect(stripTurnMarker(HEADED.slice(0, end), true), `at ${end}`).toBe(HEADED.slice(0, end))
     // The tag starts another hold takes are left to it (turn-end-marker.ts keeps them as written).
     expect(HELD_ELSEWHERE).toEqual([NO_ACTION_TAG, LEGACY_NO_ACTION_TAG])
-    expect(stripTurnMarker(`${ONE_LINE}\n<walnut-turn st`, true)).toBe(ONE_LINE)
-    expect(stripTurnMarker(`${ONE_LINE}\n${NO_ACTION_TAG}`, true)).toBe(ONE_LINE)
-    for (let end = 1; end <= ANSWER.length; end++) {
-      const text = ANSWER.slice(0, end)
-      expect(stripTurnMarker(text, true), `at ${end}`).toBe(text)
-    }
+    expect(stripTurnMarker('Done.\n<walnut-turn st', true)).toBe('Done.')
+    expect(stripTurnMarker(`Done.\n${NO_ACTION_TAG}`, true)).toBe('Done.')
   })
 })
 
 // The rules as cases both clients run: the phone's port (ios-native/Walnut/Timeline/InternalLines.swift,
 // WalnutTests/InternalLinesTests.swift) reads the same file, so the two never drift apart.
-describe('sentences, not lines (sentenceCount)', () => {
-  // 2026-11-25: on 834 real replies, 149 kept their block when lines were counted: a real answer is
-  // often one line of several sentences. A version, a file and line, a time or a URL never end one.
-  it.each([
-    ['no words', [], 0],
-    ['a lead-in ending in a colon', ['Here is where they stand:'], 1],
-    ['one sentence', ['Done.'], 1],
-    ['words with no end', ['Still on it'], 1],
-    ['two sentences', ['Done. Shipped.'], 2],
-    ['a sentence and a lead-in', ['Done. Here they are:'], 2],
-    // "Is live. Waiting for review": a full-width end, then more words.
-    ['a Chinese sentence end, then more words (escaped)', ['\u5df2\u4e0a\u7ebf\u3002\u7b49\u8bc4\u5ba1'], 2],
-    ['a version, a file and line, a time and a URL in one sentence', ['Shipped 1.0.267.0; x.test.ts:242 passed at 19:14Z (https://example.com/run?id=7).'], 1],
-    ['two lines', ['one', 'two'], 2],
-  ] as Array<[string, string[], number]>)('%s', (_label, lines, n) => expect(sentenceCount(lines)).toBe(n))
-})
-
 describe('the shared cases (tests/fixtures/internal-lines/cases.json)', () => {
   const cases: Array<{ label: string; text: string; streaming?: boolean; shown: string; mustShow?: boolean }> =
     JSON.parse(fs.readFileSync(path.join(__dirname, '../fixtures/internal-lines/cases.json'), 'utf8'))
@@ -189,87 +159,15 @@ describe('the shared cases (tests/fixtures/internal-lines/cases.json)', () => {
     expect(stripInternalLines(c.text, c.streaming ?? false)).toBe(c.shown)
   })
 
-  // Precision first (review of 2026-11-25: a filter that hid his content). Each shape here is the
-  // session's own words and shows whole on every screen. A change that widens the filter keeps every
-  // one; a new false positive adds its shape to the file and to this list, never takes one out.
-  const MUST_SHOW = [
-    'kept: a field line with words after it',
-    'kept: a list explaining the fields',
-    'kept: a wrapped value with words after it',
-    'kept: a field in a fenced block, Windows line ends',
-    'kept: a field in a fenced block at the end',
-    'kept: a mention in a sentence',
-    'a reply that is only a list of his threads stays: he asked where they stand',
-    'a thread named in a sentence, and lines in a code block, stay',
-    'thread lines with the session\'s words after them stay',
-    'the exception: one lead-in line, then the list: the list is the answer and stays',
-    'the exception: a lead-in line, a heading and the list stay',
-    'the exception: the list alone stays',
-    'one item with free words alone is no thread line: it stays',
-    'items naming a thread with no colon after the id stay',
-    'must show: a lead-in ending in a colon keeps the list, after other sentences too',
-    'must show: free-word items with no heading, tag or known state are content',
-    'must show: a list item after a thread line ends the block (escaped)',
-    'must show: a numbered item after a thread line ends the block (escaped)',
-    'must show: a bold item after a closed thread asks him something',
-    'must show: a paragraph indented under a bare thread line',
-    'must show: a table row is never a thread line (escaped)',
-    'must show: a quote is never a thread line (escaped)',
-    'must show: a sentence that names a thread in brackets is prose (escaped)',
-    'must show: a sentence that names a thread in brackets is prose',
-    'must show: a list of thread ids written as content (escaped)',
-    'must show: the list he asked for after two sentences and a lead-in (escaped)',
-    'must show: the list after sentences that name the threads (escaped)',
-    'must show: "as follows" before a heading and the list (escaped)',
-    'must show: a block with a link the reply keeps nowhere else',
-    'must show: a block with a path the reply keeps nowhere else',
-    'must show: thread lines at the end of a longer list',
-    'full-width digits are no list mark: the lines stay',
-    // A line that waits on him, and proof that is no URL or path (review 2026-11-25, round 2).
-    'must show: a decision of his on a waiting thread, in a made-up tag (escaped)',
-    'must show: a line in needs that asks him to answer (escaped)',
-    'must show: news he must answer on a new thread (escaped)',
-    'must show: a line in needs',
-    'must show: a tag whose state is needs',
-    'must show: a review that waits for him, under a heading (escaped)',
-    'must show: "for your review" in a thread line',
-    'must show: "your call" in a thread line',
-    'must show: a question in a thread line',
-    'must show: a letter link the reply keeps nowhere else (escaped)',
-    'must show: a bare letter id the reply keeps nowhere else',
-    'must show: a task ref the reply keeps nowhere else',
-    'must show: a relative image the reply keeps nowhere else',
-    // A thread's card line (lib/card-tag.ts, 2026-11-25) goes only as a line of its own outside code.
-    'must show: a card line quoted in a code block',
-    'must show: a card line quoted in a block that never closed',
-    'must show: a card line named in a sentence',
-    'must show: an opening line named in a sentence, in inline code (bare, it is an opening there: tests/lib/card-open-inline.test.ts)',
-    'must show: a card line in an indented block',
-    'must show: a tag of another name',
-    'streaming: a card line coming in on a line indented four spaces shows, as code',
-    'streaming: a card line coming in after a tab shows, as code',
-    // 2026-12-05 review: the phone finds the last line end literally.
-    'must show: a sentence starting with the tag name, then a line end and a combining mark, streaming (the phone finds the line end literally)',
-  ]
-  it('every must-show shape is still in the file, marked, and shown as written', () => {
-    const marked = cases.filter((c) => c.mustShow)
-    expect(marked.map((c) => c.label).sort()).toEqual([...MUST_SHOW].sort())
-    for (const c of marked) expect(c.shown, c.label).toBe(c.text)
+  // Each shape marked `mustShow` is the session's own words, and shows whole on every screen.
+  const mustShow = cases.filter((c) => c.mustShow)
+  it('the must-show shapes are in the file, shown as written', () => {
+    expect(mustShow.length).toBeGreaterThanOrEqual(24)
+    for (const c of mustShow) expect(c.shown, c.label).toBe(c.text)
   })
-  // A block that stays in a tag a session made up: every screen is served it without the tag's own
-  // lines, which ran its lines together (StripOptions keptBlockWrappers, 2026-12-14); every word stays.
-  const WRAPPED = new Set(['must show: a decision of his on a waiting thread, in a made-up tag (escaped)'])
-  const WRAPPER_LINE = /^<\/?walnut-turn-status>$/u
-  const finished = SHOWN.filter(([fn]) => !fn.includes('streaming'))
-  for (const [fn, show] of finished) {
-    it.each(cases.filter((c) => c.mustShow).map((c) => [c.label, c] as const))(`${fn} shows it whole: %s`, (_label, c) => {
-      const drawn = fn !== 'stripInternalLines' && WRAPPED.has(c.label) ? c.text.split('\n').filter((l) => !WRAPPER_LINE.test(l)).join('\n') : c.text
-      expect(show(c.text)).toBe(drawn)
-    })
+  for (const [fn, show] of SHOWN.filter(([name]) => !name.includes('streaming'))) {
+    it.each(mustShow.map((c) => [c.label, c] as const))(`${fn} shows it whole: %s`, (_label, c) => expect(show(c.text)).toBe(c.text))
   }
-  it('the made-up tags that go are in the file, around a block that stays', () => {
-    for (const label of WRAPPED) expect(cases.find((c) => c.label === label)?.text.split('\n').filter((l) => WRAPPER_LINE.test(l))).toHaveLength(2)
-  })
 })
 
 describe('no text Walnut gives a session tells it to write the report in a reply', () => {
@@ -390,78 +288,29 @@ describe('no text Walnut gives a session tells it to write the report in a reply
   })
 })
 
-describe('a thread block the keep rules leave in a reply is served as lines, its made-up tag taken out (2026-12-14)', () => {
-  // Made-up replies: the words, then a status block in a tag a session made up. It stays: it holds a
-  // path the words do not, or it is the whole reply. Kept, its tag started a raw-HTML block in the
-  // markdown step and its lines read as one paragraph.
-  const A = 'th-0a1b2c3d4e5f'
-  const B = 'th-1b2c3d4e5f60'
-  const PATH_LINE = `${A}: done | the seed list is saved to /srv/garden/seeds.txt | known`
-  const PLAIN_LINE = `${B}: done | the hedge is cut | known`
-  const wrapped = (lines: string[], tag = 'walnut-turn-status') => [`<${tag}>`, ...lines, `</${tag}>`]
+describe('a tag line of Walnut\'s around some words is never served', () => {
+  // Kept, the tag starts a raw-HTML block in the markdown step, and the lines it holds read as one paragraph.
+  const LINES = ['th-0a1b2c3d4e5f: done | the seed list is saved to /srv/garden/seeds.txt', 'th-1b2c3d4e5f60: needs | oak or pine for the bed edge?']
   const WORDS = 'The seed list is saved. The hedge is cut.'
-  const replies: Array<[string, string, string]> = [
-    ['a kept block with a path, in a made-up tag', [WORDS, '', ...wrapped([PATH_LINE, PLAIN_LINE])].join('\n'), [WORDS, '', PATH_LINE, PLAIN_LINE].join('\n')],
-    ['a kept block with a path, no tag', [WORDS, '', PATH_LINE, PLAIN_LINE].join('\n'), [WORDS, '', PATH_LINE, PLAIN_LINE].join('\n')],
-    ['a reply that is only a block, in a made-up tag', wrapped([PLAIN_LINE, PATH_LINE]).join('\n'), [PLAIN_LINE, PATH_LINE].join('\n')],
-    ['a reply that is only a block, another tag name', wrapped([PLAIN_LINE, PATH_LINE], 'walnut-status').join('\n'), [PLAIN_LINE, PATH_LINE].join('\n')],
-    ['a reply that is only a block, no tag', [PLAIN_LINE, PATH_LINE].join('\n'), [PLAIN_LINE, PATH_LINE].join('\n')],
-  ]
-  it.each(replies)('%s: served with no tag of Walnut\'s, one status line per line, the tag in the hidden part', (_label, text, served) => {
-    const split = splitInternalLines(text)
-    expect(split.text).toBe(served)
-    expect(split.text).not.toMatch(/<\/?walnut-/u)
-    for (const line of [PATH_LINE, PLAIN_LINE]) expect(split.text.split('\n')).toContain(line)
-    expect(split.hidden ?? '').toBe(text.split('\n').filter((l) => l.startsWith('<')).join('\n'))
-    // The chat's own strip agrees, finished and while it streams.
-    expect(stripTurnMarker(text)).toBe(served)
-  })
-  it('the shared strip both clients run keeps the tag, as the phone does (its default)', () => {
-    expect(stripInternalLines(replies[0][1])).toBe(replies[0][1])
-  })
-  it('a block that goes takes its tag with it, as before', () => {
-    const text = [WORDS, '', ...wrapped([PLAIN_LINE])].join('\n')
-    expect(splitInternalLines(text)).toEqual({ text: WORDS, hidden: wrapped([PLAIN_LINE]).join('\n') })
-  })
-  it('a tag in a code block stays as written', () => {
-    const text = [WORDS, '', '```', ...wrapped([PATH_LINE]), '```'].join('\n')
-    expect(splitInternalLines(text).text).toBe(text)
-  })
-  // 2026-12-15 review: a block with more words after it is no block of the reply's end, so no keep rule
-  // ran and its tag stayed as text. Its pair goes all the same; its lines stay.
   const MORE = 'The bulbs go in next week.'
   it.each([
-    ['a block that waits on him', [`${A}: needs | oak or pine for the bed edge? | known`]],
-    ['a block with a path', [PATH_LINE, PLAIN_LINE]],
-    ['a block in a tag of another name', [PLAIN_LINE], 'walnut-status'],
-  ] as Array<[string, string[], string?]>)('%s, with more words after it: served with no tag of Walnut\'s', (_label, lines, tag) => {
-    const text = [WORDS, '', ...wrapped(lines, tag), '', MORE].join('\n')
-    for (const served of [splitInternalLines(text).text, stripTurnMarker(text, false), stripTurnMarker(text, true)]) {
-      expect(served).not.toMatch(/<\/?walnut-/u)
-      expect(served.split('\n')[0]).toBe(WORDS)
-      expect(served.split('\n').at(-1)).toBe(MORE)
-    }
-    expect(splitInternalLines(text).hidden ?? '').toContain(`<${tag ?? 'walnut-turn-status'}>`)
-    // Every line of the block stays as written.
-    for (const line of lines) expect(splitInternalLines(text).text.split('\n')).toContain(line)
+    ['at the reply\'s end', ['<walnut-turn-status>', ...LINES, '</walnut-turn-status>']],
+    ['another tag name, more words after it', ['<walnut-status>', ...LINES, '</walnut-status>', '', MORE]],
+    ['an opening one that never closes', ['<walnut-turn-status>', ...LINES, MORE]],
+  ] as Array<[string, string[]]>)('%s: the tag is in the hidden part, every line it holds stays', (_label, rest) => {
+    const text = [WORDS, '', ...rest].join('\n')
+    const served = [WORDS, '', ...rest.filter((l) => !l.startsWith('<'))].join('\n')
+    const split = splitInternalLines(text)
+    expect(split.text).toBe(served)
+    expect(split.hidden).toBe(rest.filter((l) => l.startsWith('<')).join('\n'))
+    // The chat's own strip agrees, finished and while it streams.
+    for (const streaming of [false, true]) expect(stripTurnMarker(text, streaming)).toBe(served)
   })
-  // 2026-12-15 QA: a kept list in a tag the session made up (`<thread-status>`): kept, the tag opened a raw-HTML
-  // block and its lines read as one paragraph. Its pair goes; every line stays a line.
-  it('a kept list in a tag a session made up is served without the tag, one line per line', () => {
-    const made = (lines: string[]) => [WORDS, '', '<thread-status>', ...lines, '</thread-status>']
-    const text = made([PATH_LINE, PLAIN_LINE]).join('\n')
-    expect(splitInternalLines(text).text).toBe([WORDS, '', PATH_LINE, PLAIN_LINE].join('\n'))
-    expect(stripTurnMarker(text, false)).not.toMatch(/thread-status/u)
-    // Its tag lines are thread lines for the chat's closed line.
-    expect(threadLineForm('<thread-status>')).toBe('wrapper')
-    expect(threadLineForm('</thread-status>')).toBe('wrapper')
-    // A tag of HTML, or a made-up pair around words with no thread line, stays as written.
-    for (const kept of [[WORDS, '<details>', PLAIN_LINE, '</details>'], [WORDS, '<garden-note>', 'The beds are dug.', '</garden-note>']]) {
-      expect(splitInternalLines(kept.join('\n')).text).toBe(kept.join('\n'))
-    }
-  })
-  it('an opening tag line with no closing one stays where it is, as before', () => {
-    const text = [WORDS, '<walnut-turn-status>', MORE].join('\n')
+  it.each([
+    ['in a code block', ['```', '<walnut-turn-status>', ...LINES, '</walnut-turn-status>', '```']],
+    ['a tag that is not Walnut\'s', ['<details>', ...LINES, '</details>']],
+  ] as Array<[string, string[]]>)('%s it stays as written', (_label, rest) => {
+    const text = [WORDS, '', ...rest].join('\n')
     expect(splitInternalLines(text).text).toBe(text)
   })
 })

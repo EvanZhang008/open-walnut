@@ -217,8 +217,6 @@ describe('host-bound work keeps its full host: the caller gets the named host\'s
     ['a triage run whose folder was changed to a repository', triage({ cwd: '/Users/me/repo' })],
     ['a folder that only shares the home\'s prefix', triage({ cwd: `${MAC_HOME}-old` })],
     ['a run whose instructions name a file on this Mac', triage(needs('Also read /Users/me/Documents/brief.md'))],
-    ['a run whose instructions need the Mac\'s tools', triage(needs('Then run xcodebuild test.'))],
-    ['an ordinary run with no instructions of its own that needs the Mac\'s tools', { message: 'Run xcodebuild test', cwd: MAC_HOME, source: 'routine', placement: { portable: true } }],
     ['an org start (Main), even with a portable agent', triage({ source: 'org-autostart' })],
     ['a run the caller pins', triage(), { keepHost: true }],
   ]
@@ -425,7 +423,6 @@ describe('an unreachable named host is unavailable, the same as a full one', () 
   const pinned: Array<[string, RoutineLaunch, Partial<Parameters<typeof admitRoutineLaunch>[1]>?]> = [
     ['an ordinary claude-code routine in a repository', { message: 'Write the nightly report', cwd: '/home/me/repo', host: CLOUD, source: 'routine', project: 'Routines' }],
     ['another console agent\'s run', onCloud({ agentId: 'mentor' })],
-    ['a run whose instructions need the Mac\'s tools', onCloud(needs('Then run xcodebuild test.'))],
     ['an org start', onCloud({ source: 'org-autostart' })],
     ['a spawn retry the caller pins', onCloud(), { keepHost: true }],
     ['a task whose spawn outcome is unknown (it has a session)', onCloud(), { existingTaskId: 'task-with-session' }],
@@ -516,12 +513,12 @@ describe('an unreachable named host is unavailable, the same as a full one', () 
 describe('a run that needs a Mac\'s tools on a server that is no Mac (hosts/mac-tools-place.ts)', () => {
   afterEach(() => { vi.unstubAllEnvs() })
   const MAC = 'studio'
-  const xcode = () => triage(needs('Then run xcodebuild on the app.'))
+  const onMac = () => triage({ placement: { portable: true, capabilities: ['macos'] } })
 
   it('never starts here: it goes to a Mac host, in that host\'s Walnut home, though this machine has room', async () => {
     vi.stubEnv('WALNUT_LEADER_PLATFORM', 'linux')
     const f = fleet({ __local__: {}, [CLOUD]: {}, [MAC]: { tags: ['macos', 'ios'] } })
-    const got = await run(xcode(), f.deps)
+    const got = await run(onMac(), f.deps)
     expect(got).toMatchObject({ moved: true, host: MAC })
     expect(got.launch).toMatchObject({ host: MAC, cwd: `${CLOUD_HOME}/.open-walnut` })
     // Asked of the Linux box too, and refused there for want of the macos tag; never admitted here.
@@ -532,9 +529,9 @@ describe('a run that needs a Mac\'s tools on a server that is no Mac (hosts/mac-
   it('no Mac can take it: a NoMacHostError, never a slot here, and nothing admitted', async () => {
     vi.stubEnv('WALNUT_LEADER_PLATFORM', 'linux')
     const f = fleet({ __local__: {}, [CLOUD]: {} })
-    const err = await run(xcode(), f.deps).catch((e: unknown) => e)
+    const err = await run(onMac(), f.deps).catch((e: unknown) => e)
     expect(err).toBeInstanceOf(NoMacHostError)
-    expect((err as NoMacHostError).message).toBe('Not started: it needs a Mac\'s tools (it mentions "xcodebuild"), and this computer, where Walnut runs now, is not a Mac. No Mac could take it now.')
+    expect((err as NoMacHostError).message).toBe('Not started: it needs a Mac\'s tools (its placement asks for macos), and this computer, where Walnut runs now, is not a Mac. No Mac could take it now.')
     // No Mac out of reach to wait for: run-start-deps.ts lets it fail.
     expect((err as NoMacHostError).outOfReach).toEqual([])
     expect(f.admitted).toEqual([])
@@ -544,54 +541,32 @@ describe('a run that needs a Mac\'s tools on a server that is no Mac (hosts/mac-
     vi.stubEnv('WALNUT_LEADER_PLATFORM', 'linux')
     const away = new NoMacHostError('it needs a Mac\'s tools ... No Mac can take it now: studio: not connected now.', [{ host: MAC, label: MAC, why: 'not connected now' }])
     const f = fleet({ __local__: {}, [CLOUD]: {} }, { placeThrows: away })
-    const err = await run(xcode(), f.deps).catch((e: unknown) => e)
+    const err = await run(onMac(), f.deps).catch((e: unknown) => e)
     expect(err).toBe(away)
     expect(away.outOfReach).toEqual([MAC])
     expect(f.admitted).toEqual([])
   })
 
-  it('words alone (the instructions mention iOS, run no Mac command): to a Mac that takes it, else here, saying so', async () => {
+  it('instructions that name iOS or a Mac command are no such need: the run starts here as any run', async () => {
     vi.stubEnv('WALNUT_LEADER_PLATFORM', 'linux')
-    const words = () => triage(needs('Then note what the iOS release changed.'))
-    const toMac = fleet({ __local__: {}, [CLOUD]: {}, [MAC]: { tags: ['macos'] } })
-    expect(await run(words(), toMac.deps)).toMatchObject({ moved: true, host: MAC })
-    const here = fleet({ __local__: {}, [CLOUD]: {} })
-    const got = await run(words(), here.deps)
+    const f = fleet({ __local__: {}, [MAC]: { tags: ['macos'] } })
+    const launch = triage(needs('Then note what the iOS release changed in xcodebuild.'))
+    const got = await run(launch, f.deps)
     expect(got).toMatchObject({ moved: false, host: '__local__' })
-    const said = 'Walnut runs this on this computer, which is not a Mac, though it mentions "iOS" (no host Walnut knows is a Mac): a Mac\'s tools (Xcode, simulators, the Keychain) are not there.'
-    expect(got.reason).toBe(said)
-    expect(got.launch.message).toBe(`${said}\n\n${words().message}`)
-    expect(here.admitted).toEqual(['__local__'])
-  })
-
-  it('its instructions not read in time: its message is read as words only, and it never stays here unsaid', async () => {
-    vi.stubEnv('WALNUT_LEADER_PLATFORM', 'linux')
-    vi.stubEnv('WALNUT_ROUTINE_PLACE_MS', '50')
-    // A stored launch with no instructions of its own: they are read from the message, and that read hangs.
-    const spy = vi.spyOn(PORTABLE_AGENT_WORK.triage!, 'instructionsOf').mockImplementation(() => new Promise(() => {}))
-    try {
-      const f = fleet({ __local__: {}, [CLOUD]: {} })
-      const launch = { ...triage(), requirementsText: undefined }
-      const got = await run(launch, f.deps)
-      expect(got).toMatchObject({ moved: false, host: '__local__' })
-      // The batch names "iOS" and "xcodebuild": words only, so it is not refused, and it says so.
-      expect(got.launch.message).toMatch(/^Walnut runs this on this computer, which is not a Mac, though it mentions "iOS" \(no Mac could be chosen within the placement budget\)/)
-    } finally {
-      spy.mockRestore()
-    }
+    expect(got.launch.message).toBe(launch.message)
   })
 
   it('work bound to this machine may neither stay nor move: it fails with both reasons', async () => {
     vi.stubEnv('WALNUT_LEADER_PLATFORM', 'linux')
     const f = fleet({ __local__: {}, [MAC]: { tags: ['macos'] } })
-    const bound: RoutineLaunch = { message: 'Run xcodebuild in the repository.', cwd: '/work/marina', project: 'Marina', source: 'routine', jobId: 'nightly' }
-    await expect(run(bound, f.deps)).rejects.toThrow('Not started: it needs a Mac\'s tools (it mentions "xcodebuild"), and this computer, where Walnut runs now, is not a Mac. It cannot move to a Mac: it is not declared portable.')
+    const bound: RoutineLaunch = { message: 'Run the UI tests.', cwd: '/work/marina/ios-native', project: 'Marina', source: 'routine', jobId: 'nightly' }
+    await expect(run(bound, f.deps)).rejects.toThrow('Not started: it needs a Mac\'s tools (its folder /work/marina/ios-native is iOS or Xcode work), and this computer, where Walnut runs now, is not a Mac. It cannot move to a Mac: it is not declared portable.')
     expect(f.admitted).toEqual([])
   })
 
   it('on a Mac it starts here as before', async () => {
     const f = fleet({ __local__: {}, [MAC]: { tags: ['macos'] } })
-    const got = await run(xcode(), f.deps)
+    const got = await run(onMac(), f.deps)
     expect(got).toMatchObject({ moved: false, host: '__local__' })
     expect(f.placements).toHaveLength(0)
   })
@@ -832,13 +807,10 @@ describe('a routine declares its runs portable: placement { portable, capabiliti
 })
 
 describe('what a run needs is read from its instructions, not from the batch in front of them', () => {
-  it('a batch naming iOS, xcodebuild and "my Mac" does not pin Triage; placement is handed the instructions', async () => {
+  it('a batch that names files on the Mac does not pin Triage', async () => {
     const f = fleet({ __local__: { full: true }, [CLOUD]: {} })
-    const texts: string[] = []
-    const place = f.deps.place
-    f.deps.place = async (input) => { texts.push(input.text); return place(input) }
-    expect((await run(triage(), f.deps)).host).toBe(CLOUD)
-    expect(texts).toEqual([TRIAGE_RUN_INSTRUCTIONS])
+    const launch = triage()
+    expect((await run({ ...launch, message: `See /Users/me/Documents/brief.md\n${launch.message}` }, f.deps)).host).toBe(CLOUD)
   })
 
   it('a Triage launch stored before requirementsText existed is read from its instructions too', async () => {

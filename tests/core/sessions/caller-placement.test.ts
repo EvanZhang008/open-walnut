@@ -441,7 +441,7 @@ describe('against the real store', () => {
     expect(await plan('sid-mac-worker')).toMatchObject({ cwd: '/Users/me/marina' })
     expect((await plan('sid-mac-worker')).host || '').toBe('')
     // Mac-only work keeps the lead's Mac folder (review round 1).
-    const { task: ios } = await addTask({ title: 'Run the iOS build on the simulator', project: 'marina', parent_task_id: worker.id } as Parameters<typeof addTask>[0])
+    const { task: ios } = await addTask({ title: 'Run the build', tags: ['mac-only'], project: 'marina', parent_task_id: worker.id } as Parameters<typeof addTask>[0])
     const iosPlan = await resolveTaskLaunchReadOnly(ios, { taskIdPrefix: ios.id, source: 'test', expectReply: false, callerSid: 'sid-cloud-worker' })
     expect([iosPlan.host || '', iosPlan.cwd]).toEqual(['', '/Users/me/marina'])
     // A server that is no Mac (a leader switch) has no Mac tools: its folder gives way like any other.
@@ -451,8 +451,8 @@ describe('against the real store', () => {
     } finally {
       vi.unstubAllEnvs()
     }
-    // Plain words about the Mac are no Mac tools: it still yields (review round 2).
-    const { task: lands } = await addTask({ title: 'Review the change', description: 'The change lands on the Mac and runs in WebKit.', project: 'marina', parent_task_id: worker.id } as Parameters<typeof addTask>[0])
+    // A brief's words about the Mac or iOS are no Mac need: it still yields (review round 2).
+    const { task: lands } = await addTask({ title: 'Review the change', description: 'The change runs on the iOS simulator and in WebKit.', project: 'marina', parent_task_id: worker.id } as Parameters<typeof addTask>[0])
     expect(await resolveTaskLaunchReadOnly(lands, { taskIdPrefix: lands.id, source: 'test', expectReply: false, callerSid: 'sid-cloud-worker' })).toMatchObject({ host: 'clouddev', cwd: workerCwd })
     // A task about a file in the lead's folder keeps that folder.
     const { task: cfgFix } = await addTask({ title: 'Fix the config', description: 'Inspect /Users/me/marina/config/x.yaml and fix it.', project: 'marina', parent_task_id: worker.id } as Parameters<typeof addTask>[0])

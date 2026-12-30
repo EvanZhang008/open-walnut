@@ -103,7 +103,7 @@ All v1 errors use one shape (plus optional endpoint-specific extras):
 | `main_session` | 409 | Retired 2026-10-27, no longer sent: a session may stop or restart Main's session, as a person may |
 | `session_exists` | 409 | `POST /tasks/:id/start` refused: the task already has a live session (`existing_session_id`); message it with `POST /messages` |
 | `project_elsewhere` | 409 | `POST /tasks` from a session: `project` names a project other than the caller task's own (and not one the caller leads) that sends its tasks to an outside service (a name with no project yet counts when a plugin claims it), and `user_words` does not quote the user naming it. Nothing is created; the body also carries `callerProject` and `requestedProject` |
-| `task_snoozed` | 409 | `POST /human-inbox` from a session: the sender's task or a task in `task_refs` is snoozed (a start date still to come, its own or an ancestor's) and the body has no `snooze_reason` of 10+ characters. Nothing is sent; with a reason, the reason leads the letter. `user_asked: true` skips the check |
+| `task_snoozed` | 409 | `POST /human-inbox` from a session: the sender's task or a task in `task_refs` is snoozed (a start date still to come, its own or an ancestor's) and the body has no `snooze_reason`. Nothing is sent; with a reason, the reason leads the letter. `user_asked: true` skips the check |
 | `info_not_inbox` | 409 | `POST /human-inbox` from a session (and the same letter through a replica's relay or a host's journal): an `info` letter without `user_asked: true`. An info letter is only for a report the user asked for; progress or an FYI goes in the task's thread or note. Nothing is sent. A task that keeps Threads still has the update filed to its thread first. A caller with no session gets a notice instead (`201 { outcome: "notice" }`, below) |
 | `user_kind` | 409 | `PUT /tasks/:id/report` with `state: needs` set by a task, `POST /human-inbox` (an `action_required` letter) from a task session, or `POST`/`PATCH /tasks/:id/threads/...` by an agent that opens a thread waiting on the user or moves one to `needs`: the body has no `user_kind` (`outward`, `spending`, `credentials`, `permissions`, `cloud_delete`, `irreversible`, `user_info` or `user_own`) with a `user_kind_why`; or (an explicit call, not the turn-end line) `user_kind_about` names an id the question does not. Nothing is sent or changed; with them, the kind leads the letter. Only an `action_required` letter from a task session is judged; a plugin's, a triage run's and a report letter are not |
 | `same_ask` | 409 | `PUT /tasks/:id/report` with `state: needs` set by a task, `POST /human-inbox` (an `action_required` letter) from a task session, when another team already asks the user about the same ticket or reported on it, when a letter comes from a task whose own status asks him, when one above the task answered it for him, or, once, when a report names (`ask_id`) a decision he answered in the last 7 days. The words of two asks are never compared. The message names the place and what stands there. Nothing is sent or changed; `same_ask_reason` (10+ characters, never stored) saying why it is a different decision lets it through. A person's own writes and a host's journaled letters are never checked |
@@ -1228,8 +1228,7 @@ reconcile, `NOTES_UPDATED` events) with the web UI's `/api/notes-v2`.
     session, onto a task not already waiting, needs a trigger of the task's own
     (not one with `watches`), an unanswered request from its session, a subtask
     at work (`IN_PROGRESS` or `WAITING`), the caller being the task's lead, or
-    `waiting_on` (a string of 10+ characters naming the outside thing, not
-    stored). Otherwise `409 wait_on_user` and nothing is applied; a `waiting_on`
+    `waiting_on` (a string naming the outside thing, not stored). Otherwise `409 wait_on_user` and nothing is applied; a `waiting_on`
     that names the user (`you: ...`, `the user to ...`, `your call`) is refused
     the same way. `POST /tasks/batch/phase` lists such ids under `failed`, and
     the replay of a session's queued park meets the same check. People (no
@@ -1537,7 +1536,7 @@ reconcile, `NOTES_UPDATED` events) with the web UI's `/api/notes-v2`.
   answers `{ on, days: [{ date, totals, nodes: { [taskId]: row } }], totals }`, newest day first (N from 1 to 90,
   default 7), where row = `{ at, counts, open?, audit?, complaints?, verdict, final?, backfilled? }`, counts =
   `{ messages, chat, opened, merged, mergedFast, mergeMsMedian?, kept, keptUntitled, keptOneMessage, nodeOpened, nodeMerged,
-  splits, closed: { himself, asked, his_word, walnut, node, reacted }, hisMerges, agentMerges, upsetWords }` (`chat`, 2026-12-17: of `messages`, the ones kept as chat on no thread; a row written before it reads 0), verdict one of `quiet`, `reasonable`, `too_many`, `too_few`, `mixed`, and
+  splits, closed: { himself, his_word, walnut, node, reacted }, hisMerges, agentMerges }` (`chat`, 2026-12-17: of `messages`, the ones kept as chat on no thread; a row written before it reads 0), verdict one of `quiet`, `reasonable`, `too_many`, `too_few`, `mixed`, and
   totals = `{ counts, complaints, verdict }`. Since 2026-12-18 no model reads the day: a row written before then may still
   carry `read` (that older model read, as written, counted in nothing), and totals and the run's answer no longer carry
   `read` or `calls`. `POST /api/v1/thread-benchmark/run { task }` counts one node now and

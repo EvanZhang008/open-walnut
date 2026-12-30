@@ -95,7 +95,7 @@ export function threadQuestionOf(whole: ThreadsFile, task: Pick<Task, 'org_role'
   if ((carded.length || byOp.length) && !open.length) return { block: '', refs: new Map() };
   // An untitled thread's possible subjects come with it, a decision waiting on him too (no line is
   // asked for it), listed only right after it (review 2026-11-24: never for a rank of its own).
-  const near = nearAll(file, open, now);
+  const near = nearAll(file, open);
   const beside = new Set([...near.values()].flat());
   for (const t of open) beside.delete(t.id);
   const { listed, his } = listForQuestion(file, [...open, ...sorted.filter((t) => beside.has(t.id))], near, beside, mem.queued);

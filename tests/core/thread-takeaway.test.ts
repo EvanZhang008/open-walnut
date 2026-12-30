@@ -80,15 +80,14 @@ afterEach(async () => {
 });
 
 describe('fallbackTakeaway', () => {
-  it('skips a "Good question." preamble and short sentences', () => {
+  it('is the whole last paragraph, no sentence of it judged', () => {
     expect(fallbackTakeaway(ANSWER)).toBe(FALLBACK);
-    expect(fallbackTakeaway('Sure, here it is. Let me explain how the loader primes every shard.')).toBe('Sure, here it is.');
-    expect(fallbackTakeaway('Intro.\n\nOK, so. The loader primes every shard before the first request.')).toBe('The loader primes every shard before the first request.');
+    expect(fallbackTakeaway('Intro.\n\nOK, so. The loader primes every shard.')).toBe('OK, so. The loader primes every shard.');
   });
 
   it('reads the last prose paragraph: no heading, code fence, table or markdown mark', () => {
     expect(fallbackTakeaway('The loader fills **every** `shard` before the first request.\n\n```\ncode block\n```\n\n| a | b |\n|---|---|')).toBe('The loader fills every shard before the first request.');
-    expect(fallbackTakeaway('One. Two. Three.')).toBe('One.');
+    expect(fallbackTakeaway('One. Two. Three.')).toBe('One. Two. Three.');
     // The tag an answer stands in, as a turn's raw text carries it.
     expect(fallbackTakeaway('<walnut-ask-answer thread="3" name="flash">\nA long flash lasts about two seconds.\n</walnut-ask-answer>')).toBe('A long flash lasts about two seconds.');
     expect(fallbackTakeaway(`${'word '.repeat(60)}end.`)).toMatch(/^(word )+word\u2026$/);

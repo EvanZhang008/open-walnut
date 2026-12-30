@@ -26,7 +26,7 @@ import type { PackReply } from '../transfer/daemon-transfer-client.js';
 import { clause } from '../../utils/format.js';
 import { TASK_DIR_MARKER } from '../../lib/task-dir.js';
 import { keepStoreWork } from '../../lib/kept-work.js';
-import { HERE_TAG_WORDS, macLackSentence, macToolsHead, macToolsMustLeave, macToolsNeed, needsMacTools, NoMacHostError, type MacToolsNeed } from '../hosts/mac-tools-place.js';
+import { HERE_TAG_WORDS, macLackSentence, macToolsHead, macToolsMustLeave, macToolsNeed, NoMacHostError, type MacToolsNeed } from '../hosts/mac-tools-place.js';
 
 export interface StartPlacement {
   /** Where the start runs ('' = this Mac). */
@@ -80,8 +80,8 @@ async function within<T>(work: Promise<T>, deadline: number, what: string): Prom
  *   - 'says': the choice stays (a person named the host or the folder or tagged it `host:local`, or the
  *     project's settings put it there), and its first message says plainly the Mac's tools are not there;
  *   - 'session': it continues or replaces a session, which keeps its own host, as today;
- *   - 'mac': Walnut chose the host itself, so strong evidence takes the work to a Mac or the start
- *     waits or is refused, as a first start's; words alone keep it, saying so.
+ *   - 'mac': Walnut chose the host itself, so the work goes to a Mac or the start waits or is
+ *     refused, as a first start's.
  * tests/core/hosts/mac-tools-place-ratchet.test.ts holds every skip to this table.
  */
 export const PLACEMENT_SKIPS = {
@@ -150,24 +150,24 @@ export async function placeStartByLoad(
 ): Promise<StartPlacement | null> {
   const sourceHost = launch.host || '__local__';
   const text = [task.title, task.description ?? '', params.message ?? ''].join('\n');
-  // Work that needs a Mac's tools, on a server that is no Mac (hosts/mac-tools-place.ts): strong for a
-  // tag, an iOS folder or a Mac-only command its launch (title and start message) names. Null on a Mac.
-  const need = macToolsMustLeave(sourceHost)
-    ? macToolsNeed(text, launch.cwd || undefined, task.tags ?? [], [task.title, params.message ?? ''].join('\n'))
-    : null;
+  // Work that needs a Mac's tools, by its tags or its folder (hosts/mac-tools-place.ts); `need`: it is
+  // on a server that is no Mac.
+  const macNeed = macToolsNeed(launch.cwd || undefined, task.tags ?? []);
+  const need = macToolsMustLeave(sourceHost) ? macNeed : null;
   // It stays where it is, and its first message says so: once, whichever way it stays.
-  const says = (because: Parameters<typeof macLackSentence>[2], placed?: StartPlacement, where: string = thisMachine()): StartPlacement => {
+  const says = (because: string): StartPlacement => {
+    const where = thisMachine();
     const sentence = macLackSentence(need!.why, where, because);
     launch.message = [sentence, '', launch.message].join('\n');
     log.session.info('placement: Mac-tools work runs on a server that is no Mac, saying so', { taskId: task.id, where, sentence });
-    return placed ?? { host: launch.host ?? '', from: sourceHost, moved: false, reason: sentence };
+    return { host: launch.host ?? '', from: sourceHost, moved: false, reason: sentence };
   };
   const skip = await skipOf(task, params, launch, opts.skip, need);
   if (skip) {
     const way: 'says' | 'session' | 'mac' = PLACEMENT_SKIPS[skip];
     if (!need || way === 'session') return null;
-    if (way === 'says' || !need.strong) return says(SKIP_WORDS[skip]);
-    // 'mac' with strong evidence: placed for the Mac only, below (never by load).
+    if (way === 'says') return says(SKIP_WORDS[skip]);
+    // 'mac': placed for the Mac only, below (never by load).
   }
   if (!launch.cwd) return need ? says(SKIP_WORDS['no-folder']) : null;
   const deadline = Date.now() + setupBudgetMs();
@@ -175,9 +175,8 @@ export async function placeStartByLoad(
   let probe: PackReply | null | undefined;
   const moveId = `xf-place-${task.id.slice(0, 8)}-${Date.now().toString(36)}`;
   // Its Mac keeps it (a Mac leader, or a host that is not this server), exactly as before.
-  if (!need && needsMacTools(text, launch.cwd, task.tags ?? [])) return { host: launch.host ?? '', from: sourceHost, moved: false, reason: 'it needs this Mac\'s tools' };
-  // Strong evidence never stays on a server that is no Mac: a Mac, a wait, or a refusal.
-  const mustLeave = !!need?.strong;
+  if (macNeed && !need) return { host: launch.host ?? '', from: sourceHost, moved: false, reason: 'it needs this Mac\'s tools' };
+  // It never stays on a server that is no Mac: a Mac, a wait, or a refusal.
   const refuse = (detail: string) => noMacStart(task.id, need!.why, detail);
   const { namedPaths, namesTooManyPaths, isUnder, pathsOnHost, dirEntries } = await import('../hosts/named-paths.js');
   let ownDirEntries: Promise<string[] | null> | undefined;
@@ -186,15 +185,14 @@ export async function placeStartByLoad(
   // it with a new one of its own there, nothing carried.
   let ownDirAsked: Promise<boolean> | undefined;
   const isOwnDir = () => (ownDirAsked ??= isFallbackFolder(launch.cwd, sourceHost).catch(() => false));
-  let genericFolder = false;
   // The files the task names inside the repository it works in ride with its committed
   // state (as they are now, committed or not); every other file must already be on the
   // host that takes it. A task directory carries nothing, so all of its are checked.
   // More than placement checks: what it did not check could be anywhere, so the start stays.
   if (namesTooManyPaths(text, launch.cwd)) {
-    if (mustLeave) throw await refuse('It names more files than placement checks, so where they are is not known.');
+    if (need) throw await refuse('It names more files than placement checks, so where they are is not known.');
     log.session.info('placement: the task names more files than placement checks; it stays', { taskId: task.id });
-    return need ? says('it names more files than placement checks') : null;
+    return null;
   }
   let inside = namedPaths(text, (p) => isUnder(p, launch.cwd), { cwd: launch.cwd });
   if (inside.length && await isOwnDir()) inside = [];
@@ -221,8 +219,7 @@ export async function placeStartByLoad(
   };
   // Every check shares the placement budget: past it the start stays where it was.
   const decision = await within(choosePlacement({
-    defaultHost: launch.host ?? '', cwd: launch.cwd, tags: task.tags ?? [], text, paths, toolsOnly: true,
-    launch: [task.title, params.message ?? ''].join('\n'),
+    defaultHost: launch.host ?? '', cwd: launch.cwd, tags: task.tags ?? [], paths,
     eligible: async (host, { forFiles, forMac }) => {
       const { switchHostBlocker } = await import('./engine-switch.js');
       const blocked = await switchHostBlocker(host, engine ?? 'claude');
@@ -249,10 +246,6 @@ export async function placeStartByLoad(
       const p = await probeSource();
       if (!p) return 'its folder could not be read on its host';
       if (p.meta.kind !== 'git') {
-        // An inherited folder is not a requirement for research or mail reading. A task's own
-        // folder, or any named file, still binds the work to what is there.
-        if (!forFiles && !task.cwd && inside.length === 0 && paths.length === 0
-          && /\b(research|read (?:the )?mail|reading mail|read release mail|mail triage)\b/i.test(text)) { genericFolder = true; return null; }
         return `${launch.cwd} is not a git repository another host can set up`;
       }
       const { cloneUrlOf } = await import('../transfer/task-work.js');
@@ -272,22 +265,19 @@ export async function placeStartByLoad(
   });
   // The source's probe pack is copied (or not needed) by the time this returns.
   const dropProbe = () => { if (probe) void dropDir(sourceHost, `${probe.outDir.replace(/\/0\/pack$/, '')}`); };
-  // Placed nowhere: the start stays where it was, never for work that may not stay; work whose
-  // words alone ask for a Mac stays saying so.
+  // Placed nowhere: the start stays where it was, never for work that may not stay.
   const stay = async (reason: string): Promise<StartPlacement> => {
-    if (mustLeave) throw await refuse(`It was to go to ${decision?.host || 'a Mac'}: ${clause(reason)}.`);
-    const kept = { host: launch.host ?? '', from: decision?.from ?? sourceHost, moved: false, reason };
-    return need ? says(decision?.noMac ?? reason, kept) : kept;
+    if (need) throw await refuse(`It was to go to ${decision?.host || 'a Mac'}: ${clause(reason)}.`);
+    return { host: launch.host ?? '', from: decision?.from ?? sourceHost, moved: false, reason };
   };
   if (!decision) {
     dropProbe();
-    if (mustLeave) throw await refuse('No Mac could be chosen within the placement budget.');
-    return need ? says('no Mac could be chosen within the placement budget') : null;
+    if (need) throw await refuse('No Mac could be chosen within the placement budget.');
+    return null;
   }
   if (!decision.moved) {
     dropProbe();
-    const kept = { host: decision.host, from: decision.from, moved: false, reason: decision.reason };
-    return need ? says(decision.noMac ?? decision.reason, kept) : kept;
+    return { host: decision.host, from: decision.from, moved: false, reason: decision.reason };
   }
 
   const target = decision.host || '__local__';
@@ -308,7 +298,7 @@ export async function placeStartByLoad(
   const { hostDisplayNameFor } = await import('../hosts/host-display-name.js');
   const names = new Map(await Promise.all([target, sourceHost].map(async (h) => [h, h === '__local__' ? thisMachine() : await hostDisplayNameFor(h)] as const)));
   const name = (h: string) => names.get(h) ?? h;
-  if (genericFolder || await isOwnDir()) {
+  if (await isOwnDir()) {
     dropProbe();
     const { ensureTaskDirOnHost } = await import('./task-dir-place.js');
     const made = await within(ensureTaskDirOnHost(task.id, target), deadline, 'making the task directory').catch((err: unknown) => ({ error: err instanceof Error ? err.message : String(err) }));
@@ -320,8 +310,7 @@ export async function placeStartByLoad(
     launch.host = decision.host;
     launch.cwd = made.path;
     launch.message = [`Walnut placed this task on ${name(target)}: ${clause(decision.reason)}.`, '', launch.message].join('\n');
-    const placed = { host: decision.host, from: decision.from, moved: true, reason: decision.reason, cwd: made.path, setUp: true };
-    return decision.noMac ? says(decision.noMac, placed, name(target)) : placed;
+    return { host: decision.host, from: decision.from, moved: true, reason: decision.reason, cwd: made.path, setUp: true };
   }
   const p = (await probeSource())!;
   const setupBy = decision.forFiles ? Math.max(deadline, Date.now() + filesSetupBudgetMs()) : deadline;
@@ -356,9 +345,7 @@ export async function placeStartByLoad(
     '',
     launch.message,
   ].join('\n');
-  const placed = { host: decision.host, from: decision.from, moved: true, reason: decision.reason, cwd: setup.cwd, setUp: setup.setUp };
-  // Words alone asked for a Mac, and none could take it: moved for load, saying so.
-  return decision.noMac ? says(decision.noMac, placed, label) : placed;
+  return { host: decision.host, from: decision.from, moved: true, reason: decision.reason, cwd: setup.cwd, setUp: setup.setUp };
 }
 
 /**

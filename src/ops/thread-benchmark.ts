@@ -10,7 +10,7 @@ import { badInput } from './own-refusal.js'
 
 interface Counts {
   messages?: number; chat?: number; opened?: number; merged?: number; mergedFast?: number; mergeMsMedian?: number; kept?: number; keptUntitled?: number
-  nodeOpened?: number; nodeMerged?: number; splits?: number; hisMerges?: number; agentMerges?: number; walnutMerges?: number; sessionMerges?: number; chatOpened?: number; chatJoins?: number; upsetWords?: number; closed?: Record<string, number>
+  nodeOpened?: number; nodeMerged?: number; splits?: number; hisMerges?: number; agentMerges?: number; walnutMerges?: number; sessionMerges?: number; chatOpened?: number; chatJoins?: number; closed?: Record<string, number>
 }
 interface Totals { counts?: Counts; complaints?: number; verdict?: string }
 
@@ -34,19 +34,19 @@ export function benchSentence(t: Totals, span = false): string {
   const chat = c.chat ? ` (${c.chat} of them kept as chat, on no thread)` : ''
   return `${VERDICT_WORDS[t.verdict ?? ''] ?? t.verdict ?? 'no verdict'}: his ${c.messages ?? 0} message(s)${chat} opened ${opened} thread(s); ${merged}${pct(merged, opened)} were merged into another${median}, `
     + `${c.kept ?? 0} stayed (${c.keptUntitled ?? 0} still untitled); agents and Walnut opened ${c.nodeOpened ?? 0} more (${c.nodeMerged ?? 0} merged away); ${c.splits ?? 0} split(s). `
-    + `Closed: ${closed.himself ?? 0} by him in the list, ${closed.asked ?? 0} by an agent he asked, ${closed.his_word ?? 0} by an agent on his word otherwise, `
+    + `Closed: ${closed.himself ?? 0} by him in the list, ${closed.his_word ?? 0} by an agent on his word, `
     + `${closed.walnut ?? 0} by Walnut as settled, ${closed.node ?? 0} by an agent on its own, ${closed.reacted ?? 0} by a reaction of his elsewhere. `
     + `Merges made: ${c.hisMerges ?? 0} by him in the list, ${c.agentMerges ?? 0} by an agent or Walnut (${c.walnutMerges ?? 0} by Walnut, ${c.sessionMerges ?? 0} by a session). `
     + `Sessions made ${c.chatOpened ?? 0} of the threads his messages opened a thread with thread_create from chat, and joined ${c.chatJoins ?? 0} of his chat messages to an open thread with no merge record. `
-    + `${c.upsetWords ?? 0} of his messages may read upset by their words (a word list, with false hits); ${t.complaints ?? 0} complaint(s) kept by the reflection.`
+    + `${t.complaints ?? 0} complaint(s) kept by the reflection.`
 }
 
 defineOp({
   name: 'thread_benchmark',
   title: 'Threads benchmark',
   description: 'The Threads benchmark (experiment threads_benchmark): per day and per node that keeps Threads, what the user\'s messages opened and what became of those threads '
-    + '(merged into another and how fast, kept, split), who closed threads (he in the list, an agent he asked in words, an agent on his word otherwise, Walnut as settled, an agent on its own) '
-    + 'and who merged them (he in the list, or an agent), and how many of his messages may read upset by their words. Everything is counted from the threads: no model reads them. '
+    + '(merged into another and how fast, kept, split), who closed threads (he in the list, an agent on his word, Walnut as settled, an agent on its own) '
+    + 'and who merged them (he in the list, or an agent), and his complaints the reflection kept. Everything is counted from the threads: no model reads them. '
     + 'Each day has a verdict: quiet, reasonable, too_many, too_few or mixed. days (default 7, at most 90), task: one node. run: true with task counts that node now.',
   input: {
     days: z.number().int().min(1).max(90).optional().describe('How many days back (default 7)'),

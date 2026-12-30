@@ -618,9 +618,7 @@ struct TimelineInput: Equatable {
     /// The server's `ui.show_hidden_lines`: a reply shows what Walnut hid from it as one
     /// closed "Hidden by Walnut" row under it (a developer switch). Defaulted off.
     var showHiddenLines: Bool = false
-    /// The server's experiment threads_list_hidden (`ThreadListLines`): an agent's own thread list
-    /// leaves every reply. Read on the main actor where the chat reads its experiments, carried
-    /// here so a flip lays the chat out again. No default: whoever builds the input says it.
+    /// The switch of a retired experiment (threads_list_hidden), which changes nothing (`InternalLines.strip`).
     var listHidden: Bool
     /// How the lines voice mode read aloud here open (`ReadAloudRows`): their rows never fold.
     var readAloud: [String] = []

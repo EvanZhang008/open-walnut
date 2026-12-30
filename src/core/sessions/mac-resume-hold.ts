@@ -1,7 +1,7 @@
 /**
  * A resume Walnut makes by itself (WALNUT_RESUME_SOURCES: a restart's recovery, a folder that moved,
  * a leader switch settling its sessions) of a session on the server's own machine, which is no Mac,
- * whose task strongly needs a Mac's tools (hosts/mac-tools-place.ts macToolsNeed): Walnut does not
+ * whose task needs a Mac's tools (hosts/mac-tools-place.ts macToolsNeed): Walnut does not
  * make it there. It is held as the task's start_queue entry (`held_session`), so the task reads
  * "Waiting for a machine with macos because ...: Walnut starts it automatically when one is back"
  * (user-status.ts queuedWaitingOn), task_get reads it queued, and its line on the task's page offers
@@ -78,10 +78,10 @@ export function heldEntry(task: Pick<Task, 'start_queue'>, sessionId: string): S
   return task.start_queue?.held_session === sessionId ? task.start_queue : null;
 }
 
-/** Why the task strongly needs a Mac's tools, or null (words alone, a `host:local` tag: it goes on here). */
-function strongNeed(task: Task, cwd: string | null | undefined): string | null {
-  const need = macToolsNeed([task.title, task.description ?? ''].join('\n'), cwd ?? task.cwd ?? undefined, task.tags ?? [], task.title);
-  return need?.strong ? need.why : null;
+/** Why the task needs a Mac's tools, or null (a `host:local` tag too: it goes on here). */
+function whyMac(task: Task, cwd: string | null | undefined): string | null {
+  const need = macToolsNeed(cwd ?? task.cwd ?? undefined, task.tags ?? []);
+  return need && !need.stays ? need.why : null;
 }
 
 /** Which Macs a hold waits for, in words that stay the same while it waits. */
@@ -101,7 +101,7 @@ function say(sessionId: string, taskId: string, message: string): void {
 /**
  * The session runner asks this before it delivers anything (claude-code-session.ts SESSION_SEND and
  * its leader delivery): true when the send waits. A held session's send waits unless a person's ends
- * the hold; a resume Walnut makes by itself of strong Mac-tools work starts one.
+ * the hold; a resume Walnut makes by itself of Mac-tools work starts one.
  */
 export async function macToolsResumeHeld(sessionId: string, source: string | undefined, deps?: HoldDeps): Promise<boolean> {
   // A Mac never pays for this: its own platform first, before any read.
@@ -122,7 +122,7 @@ export async function macToolsResumeHeld(sessionId: string, source: string | und
     return true;
   }
   if (!source || !WALNUT_RESUME_SOURCES.has(source)) return false;
-  const why = strongNeed(task, record.cwd);
+  const why = whyMac(task, record.cwd);
   return why ? holdResume(task, sessionId, why, source, deps ?? defaultHoldDeps()) : false;
 }
 

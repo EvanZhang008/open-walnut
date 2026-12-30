@@ -33,10 +33,10 @@ describe('the three sections', () => {
 
   it('puts a task to read under Needs you, and a To read heading an earlier letter has folds into it', () => {
     const done = t('rd', { phase: 'NEED_ACTION', user_status: { state: 'read', toRead: 'result', waitingOn: 'The result is ready' } })
-    const text = structureBrief('### Needs you\n- nothing\n### Working\n- nothing\n### Waiting\n- <task-ref id="rd">x</task-ref> finished', lead.id, [done]).text
+    const text = structureBrief('### Needs you\n- None\n### Working\n- None\n### Waiting\n- <task-ref id="rd">x</task-ref> finished', lead.id, [done]).text
     expect(text).toMatch(/### Needs you\n- <task-ref id="rd">/)
     expect(text).not.toContain('To read')
-    const older = structureBrief('### Needs you\n- nothing\n### To read\n- <task-ref id="rd">x</task-ref> finished\n### Working\n- nothing\n### Waiting\n- nothing', lead.id, [done]).text
+    const older = structureBrief('### Needs you\n- None\n### To read\n- <task-ref id="rd">x</task-ref> finished\n### Working\n- None\n### Waiting\n- None', lead.id, [done]).text
     expect(older).toMatch(/### Needs you\n- <task-ref id="rd">/)
     expect(older).not.toContain('To read')
   })

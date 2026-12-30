@@ -1291,12 +1291,12 @@ and refuses it while those machines are still away.
 #### Work that needs a Mac's tools
 
 On a leader that is no Mac, work that needs a Mac's tools (Xcode, simulators, the Keychain, the user's
-screen) goes to a Mac host by how sure Walnut is (`src/core/hosts/mac-tools-place.ts` `macToolsNeed`):
-strong evidence (a `mac-only` or `host:mac` tag, an iOS or Xcode folder, a Mac-only command its title
-or first message names) goes to a Mac that can take it, waits for one (an automatic start, as above,
-with `mac_why` on the entry so its status says why), or does not start; words alone go to a Mac
-that can take it now, else run where placement puts them with one sentence saying the Mac's tools
-are not there. A `host:local` tag keeps the work on the machine Walnut runs on: on a Mac leader
+screen) goes to a Mac host that can take it, waits for one (an automatic start, as above, with
+`mac_why` on the entry so its status says why), or does not start. What needs one is read from what is
+recorded about the work (`src/core/hosts/mac-tools-place.ts` `macToolsNeed`), never from the words of
+its title or brief: a `mac-only` or `host:mac` tag, an iOS or Xcode folder, or `macos` in a routine's
+`placement.capabilities`. Whoever writes a brief that needs a Mac says so with the start's host (an
+alias, `"@macos"` or `"@ios"`) or a tag. A `host:local` tag keeps the work on the machine Walnut runs on: on a Mac leader
 that is a Mac (as always); on any other leader it stays there all the same, with that sentence.
 
 A resume Walnut makes by itself (a restart's recovery, a folder that moved, a leader switch

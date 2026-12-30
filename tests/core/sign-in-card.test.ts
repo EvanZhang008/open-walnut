@@ -50,7 +50,7 @@ const sendMac = async (expiresAt: number) => (await sendLetterOnce({
 }, { opKey: `ssh-cert-expiry:${expiresAt}`, quiet: true })).letter
 const sendBox = async (expiresAt: number) => (await sendLetterOnce({ subject: 'cloudbox runs out tonight', type: 'review',
   markdown: 'Checked.\n\n- cloudbox: on cloudbox run `acmelogin -o -s` once.\n- Mac: on the Mac run acmelogin.',
-  credentialAsk: { host: 'cloudbox', kind: 'ssh-certificate', expiresAt, also: [{ host: '__local__', kind: 'ssh-certificate' }] }, sender: { sessionId: 'external' } }, { quiet: true })).letter
+  credentialAsk: { host: 'cloudbox', kind: 'ssh-certificate', expiresAt, run: 'acmelogin -o -s', also: [{ host: '__local__', kind: 'ssh-certificate' }] }, sender: { sessionId: 'external' } }, { quiet: true })).letter
 /** A sign-in of another kind on another machine: a letter of its own. */
 const sendOther = async () => (await sendLetterOnce({ subject: 'Sign in on cloudbox', type: 'review', markdown: '- cloudbox: run `acmelogin -o -s`', credentialAsk: { host: 'cloudbox', kind: 'login', expiresAt: Date.now() + 4 * HOUR }, sender: { sessionId: 'external' } }, { quiet: true })).letter
 /** The words his card's boxes hold, as stored. */
@@ -106,7 +106,7 @@ describe('the sign-ins he owes, one card on the main agent\'s Threads', () => {
   it('two letters of one round share the card', async () => {
     const soon = Date.now() + 3 * HOUR
     await sendMac(soon)
-    await sendLetterOnce({ subject: 'Sign in on cloudbox', type: 'review', markdown: '- cloudbox: run `acmelogin -o -s`', credentialAsk: { host: 'cloudbox', kind: 'login', expiresAt: soon + HOUR }, sender: { sessionId: 'external' } }, { quiet: true })
+    await sendLetterOnce({ subject: 'Sign in on cloudbox', type: 'review', markdown: '- cloudbox: run `acmelogin -o -s`', credentialAsk: { host: 'cloudbox', kind: 'login', expiresAt: soon + HOUR, run: 'acmelogin -o -s' }, sender: { sessionId: 'external' } }, { quiet: true })
     await syncSignInCard()
     expect(await cards()).toHaveLength(1)
     expect((await cards())[0]!.reply).toMatch(/`acmelogin`[\s\S]+`acmelogin -o -s`/)

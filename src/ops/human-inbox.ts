@@ -144,11 +144,13 @@ defineOp({
       kind: z.enum(['ssh-certificate', 'login-cookie', 'login']),
       expiresAt: z.number().finite().positive().optional().describe('Credential expiry as epoch milliseconds, when known'),
       stops: z.string().max(120).optional().describe('What stops when it runs out, as a noun phrase in the user\'s language ("the nightly backups"): the sign-in card says it first, with the time from expiresAt, and so does a letter Walnut wrote; say it in your own body too. Send the ask again to change it ("" removes it): no new turn.'),
+      run: z.string().max(160).optional().describe('The renewal command to run on host: the letter and the card show it as the step.'),
       also: z.array(z.object({
         host: z.string().min(1).max(200),
         kind: z.enum(['ssh-certificate', 'login-cookie', 'login']),
         expiresAt: z.number().finite().positive().optional(),
         stops: z.string().max(120).optional(),
+        run: z.string().max(160).optional(),
       })).max(ALSO_MAX).optional().describe('Another credential of the same machine, or other machines this same letter asks the user to renew in the same sign-in round, each with the step for it in the body; Walnut sends no separate letter for them while this one is open.'),
     }).optional().describe('For a credential renewal letter: identify its machine and kind, and state where to run the exact renewal command in the body. Same credential requests from any task or from Walnut itself reuse the open letter about that machine.'),
     user_asked: z.boolean().optional().describe(
@@ -166,7 +168,7 @@ defineOp({
     user_kind_about: z.string().max(200).optional().describe(USER_KIND_ABOUT_PARAM),
     resend_reason: z.string().optional().describe(
       'Only to send again a letter with the same subject as one you sent in the last 10 minutes: one line '
-      + '(10+ characters) saying why it must be a new letter. Never stored'),
+      + 'saying why it must be a new letter. Never stored'),
     same_ask_reason: z.string().optional().describe(
       'Only after a 409 same_ask, when this really is a different decision from the one that task (or your own status) asks: one line '
       + '(10+ characters) saying why. Never stored'),

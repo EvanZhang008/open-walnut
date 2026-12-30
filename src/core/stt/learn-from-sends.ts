@@ -1,26 +1,23 @@
 /**
  * The correction list learns from the user's own edits: when a message the user
- * sends is a dictation they fixed by hand (a misheard "泰普" replaced with
+ * sends is a dictation they fixed by hand (a misheard "taipu" replaced with
  * "typo"), the changed span is a mishearing of the term they typed.
  * Each dictation's text is held here for WINDOW_MS (noteDictation, called where a
  * transcript lands: the voice archive and web dictation). A person's send that
  * mostly matches one of them (MIN_SHARE of its tokens in place) and changes at
- * most MAX_PAIRS short spans into English words yields those pairs; the dictation
- * is then used up. A grammar edit ("is" to "was", "PR" to "PRs") is not a
- * mishearing and is skipped. The term joins the speech context at once
- * (user-terms.ts, a soft bias); the pair is written into config stt_corrections,
- * whose terms the context also carries (the text itself is never rewritten), only
- * once it was seen on SIGHTING_DAYS different days, and only on the leader, whose
- * config the followers copy.
- * 2026-10-28: of 35 phone takes the user sent on in a month, 2 were fixed by hand,
- * one of them exactly 泰普 -> typo; a spoken correction is not learned.
+ * most MAX_PAIRS short spans yields those pairs; the dictation is then used up.
+ * One edit never says whether a word was misheard or the person changed their
+ * mind, and no word list can tell: a pair is only counted, and it is used once
+ * the same change was made on SIGHTING_DAYS different days. It is then written
+ * into config stt_corrections, where the user sees and edits it and whose terms
+ * the speech context carries (user-terms.ts; the text itself is never rewritten),
+ * only on the leader, whose config the followers copy.
  */
 
 import { join } from 'node:path'
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
 import { log } from '../../logging/index.js'
 import { homeWritesStopped } from '../../lib/leader-clocks.js'
-import { STOP } from './stop-words.js'
 import { dictationOf, type SentDictation } from './dictation-ids.js'
 
 const WINDOW_MS = 15 * 60_000
@@ -28,6 +25,8 @@ const MAX_HELD = 20
 const MAX_TOKENS = 800
 const MIN_SHARE = 0.6
 const MAX_PAIRS = 3
+/** Characters of a span kept as a term or a mishearing: a longer one is a rewritten sentence, no entry of a vocabulary. */
+const MAX_SPAN = 40
 const SIGHTING_DAYS = 2
 const MAX_LEARNED = 500
 const SEEN_IDS = 200
@@ -66,28 +65,6 @@ function tokens(s: string): Token[] {
     out.push({ text: m[0].toLowerCase(), from: m.index!, to: m.index! + m[0].length })
   }
   return out
-}
-
-const CJK = /[㐀-鿿]/u
-
-/** "is" -> "was", "PR" -> "PRs", "run" -> "running": an English edit, not a mishearing. */
-function isWordEdit(heard: string, term: string): boolean {
-  if (CJK.test(heard)) return false
-  const h = heard.toLowerCase()
-  const t = term.toLowerCase()
-  return STOP.has(h) || STOP.has(t) || t.startsWith(h) || h.startsWith(t)
-}
-
-/**
- * A term is a word or a short name ("typo", "cloud companion"), never a phrase
- * rewritten by hand: on 2026-11-05 an edit of a short Chinese span into a
- * five-word English phrase was learned, and with it in the context Qwen3-ASR
- * wrote a Chinese take in English.
- */
-export function termShaped(term: string): boolean {
-  const words = term.trim().split(/\s+/)
-  if (words.length === 1) return true // "Go", "Notes": a single word is a term
-  return words.length <= 3 && !words.some((w) => STOP.has(w.toLowerCase().replace(/[^a-z0-9]/g, '')))
 }
 
 /**
@@ -164,9 +141,8 @@ export function editPairs(dictated: string, sent: string): EditPair[] | null {
     if (!r.a.length || !r.b.length) continue // an added or a dropped word is not a mishearing
     const heard = dictated.slice(r.a[0]!.from, r.a[r.a.length - 1]!.to).trim()
     const term = sent.slice(r.b[0]!.from, r.b[r.b.length - 1]!.to).trim()
-    if (!/[A-Za-z]{2,}/.test(term) || term.length > 40 || heard.length < 2 || heard.length > 12) continue
+    if (term.length > MAX_SPAN || heard.length > MAX_SPAN) continue
     if (heard.replace(/\s+/g, '').toLowerCase() === term.replace(/\s+/g, '').toLowerCase()) continue
-    if (isWordEdit(heard, term) || !termShaped(term)) continue
     pairs.push({ heard, term })
   }
   return pairs.length <= MAX_PAIRS ? pairs : null
@@ -216,13 +192,6 @@ function save(pairs: Learned[]): Promise<void> {
     await rename(tmp, path)
   }).catch((err) => log.stt.warn(`learned corrections not saved: ${err instanceof Error ? err.message : String(err)}`))
   return writing
-}
-
-/** Terms learned from the user's edits, newest first, for the speech context (empty until the store is read). */
-export function learnedTerms(): string[] {
-  if (!learned) void load().catch(() => {})
-  // A phrase learned before termShaped existed stays in the store but not in the context.
-  return [...new Set((learned ?? []).map((p) => p.term).filter(termShaped))]
 }
 
 const day = (ms: number) => new Date(ms).toISOString().slice(0, 10)

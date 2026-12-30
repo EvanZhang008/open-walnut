@@ -14,8 +14,8 @@
  *   letter  a decision letter: its question unless the title says it, the letter's buttons and field
  *   choice  a Board choice: its question unless the title says it, the choice's buttons and field
  *
- * With the head naming the thread (threads_conversation_status, `head`), "the title says it" reads by
- * whole words, a question reworded too (thread-tldr.ts questionSaysTitle). The head's line never stands
+ * With the head naming the thread (threads_conversation_status, `head`), "the title says it" means the
+ * title is that question (thread-tldr.ts questionSaysTitle). The head's line never stands
  * in for the question: it is one plain line cut short, the question is drawn whole with its links.
  *
  * A boxed card that asks no decision (kind null) draws its boxes alone, through the same door: every
@@ -41,8 +41,8 @@ import { ThreadCardBoxes } from './thread-card-boxes';
 import { boxesWithDecision, repeatsTitle, type CardBoxes } from './thread-card-boxes-model';
 import type { DecisionParts } from './thread-decision-box';
 import { asAsked, boxQuestionOf, keptQuestionOf } from './kept-question';
-import { saysQuestion, type HeldDecision } from './thread-decision-words';
-import { questionSaysTitle } from './thread-tldr';
+import type { HeldDecision } from './thread-decision-words';
+import { questionSaysTitle, sameWords } from './thread-tldr';
 import { ThreadLetterAnswer, useAnswersLetter } from './ThreadLetterAnswer';
 import { ThreadChoiceAnswer } from './ThreadChoiceAnswer';
 import { threadSummarySource } from './thread-text-source';
@@ -103,7 +103,7 @@ export function CardDecisionBoxes({ kind: put, t: given, owner, boxes, heldItem,
   // What the card already says: its title and the decision's question (P8).
   const said = { title: t.title, question: t.heldAsk?.ask ?? (keptQuestionOf(t)?.unasked ? undefined : t.ask) };
   const held = t.heldAsk;
-  // The question says what the card's title says already (thread-tldr.ts questionSaysTitle): no question line.
+  // The question is the card's title (thread-tldr.ts questionSaysTitle): no question line.
   const repeats = (q: string | null | undefined): boolean => !!head && questionSaysTitle(q, t.title);
   const heldAbove = !!heldWords?.questionInTitle || repeats(heldItem?.summary ?? held?.ask);
   // The held ask's own parts (its question, answer row, status and Snooze), from its ask card's
@@ -117,7 +117,7 @@ export function CardDecisionBoxes({ kind: put, t: given, owner, boxes, heldItem,
     ...(heldAbove ? { questionAbove: true } : {}), ...(askSlot?.tools ? { tools: askSlot.tools } : {}),
   } : null);
   // The one door to the boxes, for every kind: the decision's parts when it asks one, the foot after them.
-  const askedAbove = saysQuestion(saidAbove, said.question);
+  const askedAbove = sameWords(saidAbove, said.question);
   const trimmed = ({ description, question, ...rest }: DecisionParts): DecisionParts => ({ ...rest, ...(question && !askedAbove ? { question } : {}), ...(description && !repeatsTitle(description, said) ? { description } : {}) });
   const draw = (drawn?: DecisionParts, foot?: ReactNode) => {
     const parts = drawn && trimmed(drawn);

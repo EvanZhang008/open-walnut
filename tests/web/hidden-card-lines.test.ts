@@ -228,18 +228,18 @@ describe('Walnut\'s own lines in place are one closed fold per run, never a bare
     const writing = `<walnut-card thread="${B}" sta`
     expect(hiddenRuns([refused, writing])).toEqual([{ folded: true, items: [refused, writing] }])
   })
-  it('a status block a session wrote, its wrapper tag, the card lines and the marker after it are one run', () => {
-    const block = ['<walnut-turn-status>', `${A}: waiting | the seed order is placed | known`, `${B}: done | the hedge is cut | known`, '</walnut-turn-status>']
+  it('a tag of Walnut\'s around some words, the card lines and the marker after it are one run', () => {
+    const tags = ['<walnut-turn-status>', '</walnut-turn-status>']
     const cards = [line(`thread="${B}" merge="${A}"`), line(`thread="${A}" state="waiting" title="Seed order"`)]
-    expect(hiddenRuns([...block, ...cards])).toEqual([{ folded: true, items: [...block, ...cards] }])
-    expect(hiddenRuns([...block, ACK])).toEqual([{ folded: true, items: [...block, ACK] }])
+    expect(hiddenRuns([...tags, ...cards, ACK])).toEqual([{ folded: true, items: [...tags, ...cards, ACK] }])
+    // The start of a tag of Walnut's, as far as it has come while a reply is written, folds too.
+    for (const start of ['<', '</', '<wal']) expect(hiddenRuns([start]), start).toEqual([{ folded: true, items: [start] }])
   })
-  it('a heading, a rule, an item naming a thread and a line carried on under it are thread lines too', () => {
-    const items = ['---', 'Thread status:', `- ${A} (Seed order): placed with the nursery`, '  the bulbs come next week']
-    expect(hiddenRuns(items)).toEqual([{ folded: true, items }])
-    // An indented line with no thread line right before it is no thread line.
-    expect(hiddenRuns(['  the bulbs come next week'])).toEqual([{ folded: false, items: ['  the bulbs come next week'] }])
-    expect(hiddenRuns([ABOUT, '  the bulbs come next week'])).toEqual([{ folded: true, items: [ABOUT] }, { folded: false, items: ['  the bulbs come next week'] }])
+  it('a line carried on under a card line is a thread line too, and one under any other line is none', () => {
+    const card = line(`thread="${A}" state="working"`), under = '  the bulbs come next week'
+    expect(hiddenRuns([card, under])).toEqual([{ folded: true, items: [card, under] }])
+    expect(hiddenRuns([under])).toEqual([{ folded: false, items: [under] }])
+    expect(hiddenRuns([ABOUT, under])).toEqual([{ folded: true, items: [ABOUT] }, { folded: false, items: [under] }])
   })
   it('the fold line counts its lines by kind, true for each, and never shows a tag, an id or a bar', () => {
     expect(threadLinesCount(1)).toBe('1 thread line')
@@ -252,7 +252,8 @@ describe('Walnut\'s own lines in place are one closed fold per run, never a bare
     expect(mixed.about).toMatch(/card lines.*; the line that names the tasks the reply is about\.$/u)
     expect(foldWords([ABOUT]).label).toBe('Walnut hid 1 task line')
     expect(foldWords([ACK]).label).toBe('Walnut hid 1 turn-end line')
-    expect(foldWords(['<walnut-turn-status>', `${A}: done | the hedge is cut | known`, '</walnut-turn-status>', ABOUT, ACK]).label).toBe('Walnut hid 3 thread lines, 1 task line and 1 turn-end line')
+    expect(foldWords([end, next, ABOUT, ACK]).label).toBe('Walnut hid 2 thread lines, 1 task line and 1 turn-end line')
+    expect(foldWords(['<walnut-turn-status>', '</walnut-turn-status>']).label).toBe('Walnut hid 2 other Walnut lines')
     // A tag of Walnut's no reader names yet still folds, under words that claim nothing about it.
     expect(foldWords(['<walnut-pond depth="2"/>']).label).toBe('Walnut hid 1 other Walnut line')
     for (const w of [mixed, foldWords([ACK]), foldWords(['<walnut-pond depth="2"/>'])]) expect(w.label).not.toMatch(/<|th-|\|/u)

@@ -172,6 +172,23 @@ describe('Pure leader on a task', () => {
     expect(defaultInstructions(await getTask(auto))).not.toContain(HEAD)
   })
 
+  it('a task says what it is to its parent when it is made: role, a known one only', async () => {
+    const parent = await addTask({ title: 'Lead the harvest', project: 'Orchard' })
+    const post = async (route: string, body: Record<string, unknown>) => {
+      const res = await fetch(`${base}${route}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ project: 'Orchard', parent_task_id: parent.task.id, ...body }) })
+      const json = await res.json() as { task?: { id: string }; id?: string }
+      return { status: res.status, id: json.task?.id ?? json.id }
+    }
+    for (const route of ['/api/tasks', '/api/v1/tasks']) {
+      const made = await post(route, { title: 'Read the plan', role: 'reviewer' })
+      expect(made.status, route).toBeLessThan(300)
+      expect((await getTask(made.id!)).role, route).toBe('reviewer')
+      expect((await post(route, { title: 'x', role: 'boss' })).status, route).toBe(400)
+      const plain = await post(route, { title: 'Review: a title says nothing' })
+      expect((await getTask(plain.id!)).role, route).toBeUndefined()
+    }
+  })
+
   it('a task is made with its setting: POST /api/tasks and a quick start\'s taskMeta', async () => {
     const made = await fetch(`${base}/api/tasks`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ title: 'Lead the audit', project: 'Orchard', pure_leader: true }) })
     expect(made.status).toBeLessThan(300)

@@ -261,6 +261,13 @@ describe('turn-complete self-report (notify lookup)', () => {
     expect(decideNotify(engaged, 'k1:t1')).toBeNull();
   });
 
+  it('a blocker that only begins with the word none is a blocker', async () => {
+    const { decideNotify } = await import('../../src/core/session-hooks/builtins.js');
+    const report = 'PHASE_SIGNAL: implement-done\nSTATUS: succeeded\nWHAT_I_DID: Built it.\nBLOCKERS: None of the tests ran';
+    expect(decideNotify(report, 'sid-none-words:task')).toContain('Blocker: None of the tests ran');
+    expect(decideNotify(report.replace('None of the tests ran', 'none'), 'sid-none-token:task')).toBeNull();
+  });
+
   it('blocked STATUS/BLOCKERS notifies even without a notify-worthy PHASE_SIGNAL', async () => {
     const { decideNotify } = await import('../../src/core/session-hooks/builtins.js');
     const blocked = SAMPLE_REPORT

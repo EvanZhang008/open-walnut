@@ -15,7 +15,7 @@
 import { describe, expect, it } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
-import { tldrOf, tldrSaid } from '../../web/src/components/org/thread-tldr'
+import { tldrOf } from '../../web/src/components/org/thread-tldr'
 
 const ROOT = path.resolve(__dirname, '../..')
 const read = (f: string) => fs.readFileSync(path.join(ROOT, f), 'utf8')
@@ -38,13 +38,6 @@ describe('the TLDR', () => {
     expect(tldrOf({ reply: '## The tulips are in. They went in at 15 cm, pointed end up.' })).toBe('The tulips are in.')
     expect(tldrOf({ ask: '  ', reply: 'Mulched the whole bed' })).toBe('Mulched the whole bed')
   })
-  it('a TLDR the card draws whole right under its head is said already: the summary\'s first sentence, or the question row\'s first line', () => {
-    const summary = '## The tulips are in. They went in at 15 cm, pointed end up.'
-    expect(tldrSaid(tldrOf({ reply: summary })!, 'Tulip bed', [summary])).toBe(true)
-    expect(tldrSaid('Net the berries fine or coarse?', 'Berry nets', ['**Net the berries fine or coarse?**\nThe birds came back.'])).toBe(true)
-    expect(tldrSaid('The tulips are in.', 'Tulip bed', ['Mulched the whole bed.'])).toBe(false)
-    expect(tldrSaid('The tulips are in.', 'Tulip bed', [null])).toBe(false)
-  })
   it('never carries a code or a password (src/core/credential-text.ts): an ask that held nothing else gives way to the summary', () => {
     // Invented values: a one-time code on its own line, a named password.
     const code = '739204', password = 'Qz7#vR2!mk'
@@ -54,9 +47,6 @@ describe('the TLDR', () => {
     expect(tldrOf({ state: 'needs', ask: code, reply: 'Watered the seedlings.' })).toBe('Watered the seedlings.')
     expect(leaks(tldrOf({ reply: `The shed password is ${password}. The hose is inside.` }))).toEqual([])
     expect(tldrOf({ reply: code })).toBeNull()
-    // The whole words beside it are read the same way, so a masked TLDR still matches them.
-    const ask = `${code}\nUse it to open the greenhouse app?`
-    expect(tldrSaid(tldrOf({ state: 'needs', ask })!, 'Greenhouse app', [ask])).toBe(true)
   })
   it('none with neither', () => {
     expect(tldrOf({})).toBeNull()

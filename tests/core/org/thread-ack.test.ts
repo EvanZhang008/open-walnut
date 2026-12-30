@@ -28,15 +28,15 @@ function running(state: 'working' | 'pending' | 'answered' = 'working'): { f: Th
 const oven = (over: Partial<AckTask> = {}): Map<string, AckTask> => new Map([['t-oven', { id: 't-oven', title: 'Oven timer', phase: 'IN_PROGRESS', ...over }]])
 
 describe('what still holds a thread at his Acknowledge', () => {
-  it('a card that holds the result (answered) closes unless a task it lists still works on its subject', () => {
+  it('a card that holds the result (answered) closes unless a task it lists is still at work, whatever that task is titled', () => {
     const t = running('answered').f.threads[0]
     expect(ackWaitsOf(t, oven())).toEqual({ tasks: [{ id: 't-oven', title: 'Oven timer' }], replies: false, letter: false })
     // Handed back: its stored status says its result is in (the status decides, never the phase).
     expect(ackWaitsOf(t, oven({ phase: 'NEED_ACTION', user_status: { state: 'read' } }))).toBeNull()
-    expect(ackWaitsOf(t, oven({ title: 'Paint the garden shed' }))).toBeNull()
+    expect(ackWaitsOf(t, oven({ title: 'Paint the garden shed' }))?.tasks.map((x) => x.id)).toEqual(['t-oven'])
   })
 
-  it('a task it lists on its subject, by title; none and nothing else is null', () => {
+  it('a task it lists, by title; none and nothing else is null', () => {
     const { f } = running()
     const t = f.threads[0]
     expect(ackWaitsOf(t, oven())).toEqual({ tasks: [{ id: 't-oven', title: 'Oven timer' }], replies: false, letter: false })

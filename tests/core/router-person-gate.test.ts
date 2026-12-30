@@ -3,13 +3,11 @@
  * already has. Until 2026-11-21 the router sent a row of "For you:" letters for a bill, a form, a beta
  * invitation, a password reset and two login codes, all of them already in the person's mailbox, so
  * the letters added nothing.
- *
- * The subjects below are the shapes of those letters, with neutral names.
  */
 import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { neverForPerson, personLetterVerdict, validDeadline, PERSON_DEADLINE_MAX_DAYS } from '../../src/core/router/person-gate.js'
+import { personLetterVerdict, validDeadline, PERSON_DEADLINE_MAX_DAYS } from '../../src/core/router/person-gate.js'
 
 const NOW = Date.parse('2026-11-21T12:00:00Z')
 const CARD = {
@@ -19,64 +17,16 @@ const CARD = {
   options: [{ label: 'I will sign it today' }, { label: 'Not renewing' }],
 }
 
-describe('kinds that never become a letter, whatever the router says', () => {
-  const cases: Array<[string, string, ReturnType<typeof neverForPerson>]> = [
-    ['Verification for Library Member Portal', 'Second one-time login code from the library portal today', 'code'],
-    ['Here\'s the code', 'A sign-in code, valid for only 15 minutes', 'code'],
-    ['Your sign-in code is 482913', '', 'code'],
-    ['123456 is your photo app code', '', 'code'],
-    ['Your ride code: 1234', '', 'code'],
-    ['Use 482913 to sign in', '', 'code'],
-    ['Your login link', '', 'code'],
-    ['Two-step verification turned on', '', 'account_security'],
-    ['Verify your email address', '', 'code'],
-    ['你的验证码', '', 'code'],
-    ['Password Reset from Your Library Account', 'The account password was just changed', 'account_security'],
-    ['You shared some Google Account data with a game', '', 'account_security'],
-    ['New sign-in on your account', '', 'account_security'],
-    ['You have a new statement', 'Utility bill: $30.00 due by Dec 6', 'bill'],
-    ['Monthly Statement', '', 'bill'],
-    ['Alex requests $66.70', '', 'bill'],
-    ['Cost Management: Cost anomaly summary for account', '', 'bill'],
-    ['Problem during shipping: your order', 'Your receipt and order details', 'bill'],
-    ['Invitation: Round 1 - Video Interview', '', 'calendar'],
-    ['Join Backstage, a music app\'s Beta Program', 'Invitation to join the confidential beta', 'promotion'],
-    ['Time to Order Supplies from a garden shop', '', 'promotion'],
-    ['Our November newsletter', '', 'promotion'],
-  ]
-  it.each(cases)('%s', (subject, brief, kind) => {
-    expect(neverForPerson([subject, brief])).toBe(kind)
-    // A whole question card does not carry it through.
-    const verdict = personLetterVerdict({ subject, preview: brief, reason: 'Only the person can act on it', ...CARD }, NOW)
-    expect(verdict).toMatchObject({ send: false, kind })
-  })
-
-  it.each([
-    'Complete and sign the questionnaire and consent forms',
-    'Statement of Work signature needed by Nov 25',
-    'Bill of materials for the dock rebuild',
-    'Your billion-dollar idea',
-    'Code review requested',
-    'Your code is ready for review',
-    'Invitation to interview',
-    'You are invited to sign a document',
-    'Promotion to Senior Engineer',
-    '一次性付清的报价',
-  ])('a plain matter is not one of them: %s', (subject) => {
-    expect(neverForPerson([subject])).toBeUndefined()
-  })
-
-  it('the router\'s own words count for codes and security notices only, and the sender\'s name never', () => {
-    expect(neverForPerson(['Library portal'], ['A second one-time login code'])).toBe('code')
-    expect(neverForPerson(['Dock lease'], ['The old receipt does not count'])).toBeUndefined()
-    expect(neverForPerson(['Lunch on Friday?'])).toBeUndefined()
-  })
-})
-
 describe('a letter is a whole question card', () => {
   it('passes with a deadline, why only the person, one question and two to four options', () => {
-    const verdict = personLetterVerdict({ subject: 'Quote request: dock slot', reason: 'The harbour office needs the signed forms', ...CARD }, NOW)
+    const verdict = personLetterVerdict(CARD, NOW)
     expect(verdict).toEqual({ send: true, card: { ...CARD } })
+  })
+
+  it('a short reason and a long question, in any language, are filled fields: the card goes', () => {
+    const onlyPerson = '\u53ea\u6709\u4ed6\u80fd\u7b7e' // "only he can sign"
+    const ask = `Paint the fence green and move the bench? ${'x'.repeat(200)}`
+    expect(personLetterVerdict({ ...CARD, onlyPerson, ask }, NOW)).toMatchObject({ send: true, card: { onlyPerson, ask } })
   })
 
   it.each([
@@ -84,13 +34,12 @@ describe('a letter is a whole question card', () => {
     ['a deadline in the past', { deadline: '2026-11-01' }],
     ['a deadline too far ahead', { deadline: '2027-06-01' }],
     ['a date that is no date', { deadline: 'Friday' }],
-    ['no reason only the person can act', { onlyPerson: 'Only them.' }],
+    ['no reason only the person can act', { onlyPerson: ' ' }],
     ['no question', { ask: '' }],
     ['no option', { options: [] }],
     ['five options', { options: ['a', 'b', 'c', 'd', 'e'].map((label) => ({ label })) }],
   ])('is left in Mail with %s', (_name, change) => {
-    expect(personLetterVerdict({ subject: 'Quote request', reason: 'The harbour office needs it', ...CARD, ...change }, NOW))
-      .toMatchObject({ send: false, kind: 'not_a_question' })
+    expect(personLetterVerdict({ ...CARD, ...change }, NOW)).toMatchObject({ send: false })
   })
 
   it('takes deadlines from today to the cap', () => {

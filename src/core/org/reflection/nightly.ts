@@ -23,11 +23,11 @@ import { nodeArtifactsDir } from '../../artifacts/paths.js';
 import { messageOf, renderWords, type Asking, wordsOfTeam, type TaskWords, type WordsDeps } from './day-words.js';
 import { guidanceFileOf, keepLeftOut, leftOutFileOf, linesGone, readGuidance, readWaitingKept, waitingFileOf } from './guidance-file.js';
 import { forgetPutBack, hisDeletedOf, olderKey } from './guidance-user-edit.js';
-import { GUIDANCE_QUOTED_ROOM, GUIDANCE_TEXT_ROOM } from './guidance-budget.js';
+import { GUIDANCE_READ_MAX, GUIDANCE_TEXT_ROOM } from './guidance-budget.js';
 import { painsFileOf, painsNightlyText, painsReport } from './pains.js';
 import { readGuardRun, readPainsFile } from './pains-store.js';
 import { localDate, readReflectionState, updateReflectionState } from './state.js';
-import { guidanceRoomLeft, quotedLinesCut } from './team-guidance-hint.js';
+import { guidanceRoomLeft } from './team-guidance-hint.js';
 
 /** Minutes after local midnight: before the leads' evening routines. One of the slots (slotOf). */
 export const NIGHTLY_AT_MIN = 19 * 60 + 45;
@@ -51,10 +51,10 @@ export interface NightlyDeps extends WordsDeps {
 /** What the node is told of its guidance file, in facts. Pure. */
 export function guidanceFacts(nodeId: string, nodeName: string, lines: readonly string[], waiting: number, hisDeleted: readonly string[], leftOut: number): string {
   const left = guidanceRoomLeft(nodeName, lines);
-  const cut = quotedLinesCut(lines);
+  const lost = guidanceRoomLeft(nodeName, lines, GUIDANCE_READ_MAX) < 0;
   return [
     `Your team guidance (${guidanceFileOf(nodeId)}), which every session of your team reads when it starts: ${lines.length} line${lines.length === 1 ? '' : 's'}.`,
-    `- Room: ${GUIDANCE_TEXT_ROOM} characters in all, ${left >= 0 ? `${left} still free` : `${-left} too many now, so the last lines reach no session`}. Lines quoting him have ${GUIDANCE_QUOTED_ROOM} of their own${cut.length ? `; line ${cut.join(', ')} no longer fit${cut.length === 1 ? 's' : ''} there and reach${cut.length === 1 ? 'es' : ''} no session` : ''}.`,
+    `- Room: ${GUIDANCE_TEXT_ROOM} characters in all, ${left >= 0 ? `${left} still free` : `${-left} too many now`}. A session reads ${GUIDANCE_READ_MAX} at most, for lines only he may shorten${lost ? ': the last lines reach no session now' : ''}.`,
     ...(waiting ? [`- ${waiting} older lesson${waiting === 1 ? ' waits' : 's wait'} under "New lessons" in ${waitingFileOf(nodeId)}: give each its place in the guidance, then take it out there (Walnut writes that file no more, whatever its head says; leave its other parts).`] : []),
     ...(leftOut ? [`- ${leftOut} line${leftOut === 1 ? '' : 's'} left the guidance since you were last told, kept word for word in ${leftOutFileOf(nodeId)}: put back any rule still needed.`] : []),
     ...(hisDeleted.length ? ['- The user deleted these himself, so never write them again:', ...hisDeleted.map((l) => `  - ${l}`)] : []),

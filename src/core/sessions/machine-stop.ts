@@ -36,7 +36,7 @@ import { bus, EventNames, type BusEvent } from '../event-bus.js'
 import { homeWritesStopped } from '../../lib/leader-clocks.js'
 import { letterOpKey } from '../human-inbox/walnut-letters/kind.js'
 import type { LetterLang } from '../human-inbox/walnut-letters/languages.js'
-import { MACHINE_STOPPED, MACHINE_STOPPED_DONE, MACHINE_STOPPED_JOINED_OVER } from '../human-inbox/walnut-letters/machine-stopped.js'
+import { MACHINE_STOPPED, MACHINE_STOPPED_DONE } from '../human-inbox/walnut-letters/machine-stopped.js'
 import { hostWords } from '../own-machine.js'
 import type { SessionRecord } from '../types.js'
 import {
@@ -594,7 +594,7 @@ function defaultDeps(): MachineStopDeps {
     archive: async ({ letterId, opKey }) => {
       const [{ archiveAlertLetter }, { walnutLetterLanguage }] = await Promise.all([import('../human-inbox/store.js'), import('../human-inbox/walnut-letters/languages.js')])
       const lang = await walnutLetterLanguage()
-      await archiveAlertLetter({ ...(letterId ? { letterId } : {}), opKey }, { reason: MACHINE_STOPPED_DONE[lang], joinedNote: MACHINE_STOPPED_JOINED_OVER[lang] })
+      await archiveAlertLetter({ ...(letterId ? { letterId } : {}), opKey }, { reason: MACHINE_STOPPED_DONE[lang] })
     },
     language: async () => (await import('../human-inbox/walnut-letters/languages.js')).walnutLetterLanguage(),
     statePath: path.join(WALNUT_HOME, 'local', 'machine-stops.json'),

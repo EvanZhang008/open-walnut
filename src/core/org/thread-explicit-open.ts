@@ -32,7 +32,6 @@ import { THREAD_DESCRIPTION_MAX, THREAD_TITLE_MAX } from './threads-model-facts.
 import { applyDescription, applyLatest } from './thread-latest-write.js';
 import { stillChat } from './thread-chat-first.js';
 import { heldAsChat, joinWords } from './thread-agent-files-switch.js';
-import { SEPARATE_REASON_MIN } from './thread-supersede.js';
 import { cutToWidth } from '../../lib/thread-latest.js';
 import { cardOpenLine } from '../../lib/card-tag.js';
 import { cutEnd } from '../text-cut.js';
@@ -133,8 +132,8 @@ const QUOTE_MAX = 40;
 const CHOICE_TITLE_MAX = 32;
 const CHOICE_TLDR_MAX = 48;
 
-/** A separate_reason that says something: SEPARATE_REASON_MIN characters or more. Pure. */
-export const separateReasonGiven = (reason: unknown): boolean => typeof reason === 'string' && reason.trim().length >= SEPARATE_REASON_MIN;
+/** A separate_reason was given: any words in it are the session's word that the thread is apart. Pure. */
+export const separateReasonGiven = (reason: unknown): boolean => typeof reason === 'string' && !!reason.trim();
 
 /** The node's open threads his chat could go on, newest first: open here, not his chat held as chat (heldAsChat). Pure. */
 export function chatOpenChoices(threads: readonly OrgThread[]): OrgThread[] {

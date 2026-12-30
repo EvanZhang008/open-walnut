@@ -29,7 +29,7 @@ import path from 'node:path'
 import { WALNUT_HOME } from '../../constants.js'
 import { log } from '../../logging/index.js'
 import { readJsonFile, writeJsonFile } from '../../utils/fs.js'
-import { LOCAL_NETWORK_BLOCKED, LOCAL_NETWORK_DONE, LOCAL_NETWORK_JOINED_OVER } from '../human-inbox/walnut-letters/local-network-blocked.js'
+import { LOCAL_NETWORK_BLOCKED, LOCAL_NETWORK_DONE } from '../human-inbox/walnut-letters/local-network-blocked.js'
 import { letterOpKey } from '../human-inbox/walnut-letters/kind.js'
 import type { LetterLang } from '../human-inbox/walnut-letters/languages.js'
 import type { LocalNetworkProbeResult, LocalNetworkVerdict } from './local-network-probe.js'
@@ -318,7 +318,7 @@ export async function startLocalNetworkAlert(opts: {
     // Its own letter only: an open letter its send joined (letter-fold.ts) is its sender's to close.
     archive: async ({ letterId, opKey }) => {
       const lang = await walnutLetterLanguage()
-      await archiveAlertLetter({ ...(letterId ? { letterId } : {}), opKey }, { reason: LOCAL_NETWORK_DONE[lang], joinedNote: LOCAL_NETWORK_JOINED_OVER[lang] })
+      await archiveAlertLetter({ ...(letterId ? { letterId } : {}), opKey }, { reason: LOCAL_NETWORK_DONE[lang] })
     },
     language: walnutLetterLanguage,
     program: serverLocalNetworkName,

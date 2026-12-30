@@ -1,18 +1,18 @@
 /**
  * A decision's words on its card, each written once (web/src/components/org/thread-decision-words.ts):
- * the question only where the title does not say it, the description once above the choices (the
+ * the question unless the title is that very question, the description once above the choices (the
  * node's reply for the decision, whole, the ask's detail then not drawn), and nothing of the
  * decision under the answer field.
  *
- * Fails when the question line comes back under a title that says it, when a question the title does
- * not say is dropped, when the ask's detail is drawn beside a reply, when a thread's own reply (no
+ * Fails when the question line comes back under a title that is it, when a question worded otherwise than
+ * the title is dropped, when the ask's detail is drawn beside a reply, when a thread's own reply (no
  * summary the task asked with) is left out, or when a follow-up's answer or an earlier update is
  * taken for the decision's words.
  */
 import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { heldDecisionOf, questionSaidByTitle } from '../../web/src/components/org/thread-decision-words'
+import { heldDecisionOf, ownQuestionOf } from '../../web/src/components/org/thread-decision-words'
 import { drawnOnNodeCard, headTldrOf, type Drawn } from '../../web/src/components/org/thread-tldr'
 import type { OrgThread } from '../../web/src/api/org-threads'
 
@@ -25,7 +25,7 @@ const MORE = 'The left bin has sat since August at 60 degrees; see notes/compost
 const REPLY = 'The compost in the left bin is ready: it sat since August and held 60 degrees for weeks (notes/compost.md has the log). Spreading this week feeds the beds before the frost; waiting keeps both bins full until March, and the new clippings have nowhere to go.'
 
 const card = (extra: Partial<OrgThread> = {}): OrgThread => ({
-  id: 'th-0a1b2c3d4e5f', title: FIRST, state: 'needs', createdAt: at(90), updatedAt: at(5), replyAt: at(20), replyIs: 'reply',
+  id: 'th-0a1b2c3d4e5f', title: REWORDED, state: 'needs', createdAt: at(90), updatedAt: at(5), replyAt: at(20), replyIs: 'reply',
   ask: REWORDED, reply: `${REWORDED}\n\n${MORE}\n\n${REPLY}`, reportAsk: { id: 'as-1', ask: FIRST, at: at(20) },
   heldAsk: { id: 'as-1', ask: REWORDED, more: MORE, reply: REPLY, was: 'pending' }, messages: [],
   ...extra,
@@ -41,18 +41,13 @@ describe('what else a close left him', () => {
 })
 
 describe('the question, once', () => {
-  it('a title that is the question, or the question the task first asked, says it', () => {
-    expect(questionSaidByTitle(REWORDED, REWORDED)).toBe(true)
-    expect(questionSaidByTitle(FIRST, REWORDED, FIRST)).toBe(true)
-  })
-  it('the same decision in other words is said by the title', () => {
-    expect(questionSaidByTitle('Spread compost on the vegetable beds this week?', REWORDED)).toBe(true)
-  })
-  it('a title that is a subject of its own keeps the question line', () => {
-    expect(questionSaidByTitle('Compost bins', REWORDED)).toBe(false)
-    // The same words as a subject, asking nothing: the question says what he decides.
-    expect(questionSaidByTitle('Compost on the vegetable beds this week', 'Spread the compost on the vegetable beds this week?')).toBe(false)
-    expect(questionSaidByTitle('Garden plan for the winter', 'Order the seed trays from the farm shop?')).toBe(false)
+  it('is left out only under a title that is that very question', () => {
+    expect(ownQuestionOf(card())).toBeUndefined()
+    // The words the task first asked it in, a rewording, a subject of its own: each keeps the question he decides on.
+    for (const title of [FIRST, 'Spread compost on the vegetable beds this week?', 'Compost bins']) {
+      expect(ownQuestionOf(card({ title }))).toBe(REWORDED)
+      expect(heldDecisionOf(card({ title }), REWORDED).questionInTitle).toBe(false)
+    }
   })
 })
 

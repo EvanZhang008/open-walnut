@@ -7,7 +7,7 @@
  * One line per task: id | one-liner | project | phase | last activity.
  * The one-liner is `ledger_desc` (a cheap-model "what this task is about"
  * label, generated once at creation by task-ledger-desc.ts), falling back to
- * the title. Junk/test tasks are filtered (isLedgerJunk).
+ * the title. Junk/test tasks are filtered (isJunkTask).
  *
  * Freshness: derived on demand from the task store and cached; any TASK_*
  * bus event invalidates the cache (subscribed in server startup). The render
@@ -15,7 +15,7 @@
  * turn, so it must never sit inside the cacheable stable prefix.
  */
 import { listTasks } from './task-manager.js';
-import { isLedgerJunk } from './task-junk.js';
+import { isJunkTask } from './task-junk.js';
 import { log } from '../logging/index.js';
 import type { Task } from './types.js';
 
@@ -78,7 +78,7 @@ export async function buildTaskLedger(): Promise<string> {
     const entries = tasks
       .filter((t) => !t.title.startsWith('.metadata') && !t.plugin_only)
       .filter((t) => !t.parent_task_id) // children ride their parent's line of work
-      .filter((t) => !isLedgerJunk(t))
+      .filter((t) => !isJunkTask(t))
       .filter((t) => {
         if (t.status !== 'done') return true;
         const ts = new Date(lastActivity(t)).getTime();

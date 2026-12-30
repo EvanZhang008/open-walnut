@@ -164,18 +164,18 @@ const byKind: Answer = (mail) => {
 async function seed(): Promise<void> {
   await client.run('DELETE FROM messages')
   const rows: unknown[][] = []
-  const add = (id: string, from: string, name: string, subject: string, opts: { to?: string; seen?: number; age?: number } = {}) => {
-    const payload = { from: { address: from, name }, to: [{ address: opts.to ?? ME }] }
+  const add = (id: string, from: string, name: string, subject: string, opts: { to?: string; seen?: number; age?: number; auto?: boolean } = {}) => {
+    const payload = { from: { address: from, name }, to: [{ address: opts.to ?? ME }], ...(opts.auto ? { bulkHeaders: { autoSubmitted: 'auto-generated' } } : {}) }
     const at = now - (opts.age ?? 60_000) - rows.length
     rows.push([MARINA, id, `<${id}@example.invalid>`, 'INBOX', from, subject, at, JSON.stringify(payload), opts.seen ?? 0, at])
   }
-  for (let i = 0; i < 6; i += 1) add(`t${i}`, 'issues@tickets.example.invalid', 'Ticket Board', `Ticket ${8800 + i} was updated`)
-  for (let i = 0; i < 4; i += 1) add(`b${i}`, 'noreply@builds.example.invalid', 'Build Robot', `Build ${i} passed`)
+  for (let i = 0; i < 6; i += 1) add(`t${i}`, 'issues@tickets.example.invalid', 'Ticket Board', `Ticket ${8800 + i} was updated`, { auto: true })
+  for (let i = 0; i < 4; i += 1) add(`b${i}`, 'noreply@builds.example.invalid', 'Build Robot', `Build ${i} passed`, { auto: true })
   add('p0', 'carol.pier@friend.example.invalid', 'Carol Pier', 'Lunch on the quay?')
   add('p1', 'bo.tiller@marina.example.invalid', 'Bo Tiller', 'Crew rota', { to: 'crew@marina.example.invalid' })
   // Read mail and old unread mail are never asked about.
-  add('r0', 'issues@tickets.example.invalid', 'Ticket Board', 'Ticket 7000 closed', { seen: 1 })
-  add('o0', 'issues@tickets.example.invalid', 'Ticket Board', 'Ticket 6000 closed', { age: 30 * 24 * 3600_000 })
+  add('r0', 'issues@tickets.example.invalid', 'Ticket Board', 'Ticket 7000 closed', { seen: 1, auto: true })
+  add('o0', 'issues@tickets.example.invalid', 'Ticket Board', 'Ticket 6000 closed', { auto: true, age: 30 * 24 * 3600_000 })
   await client.run(
     'INSERT INTO messages (account_id, message_id, rfc_message_id, mailbox_id, from_addr, subject, sent_at, payload, seen, received_at, flags_json, updated_at)'
     + " SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]'), json_extract(value, '$[2]'), json_extract(value, '$[3]'),"

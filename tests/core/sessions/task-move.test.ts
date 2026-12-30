@@ -1086,17 +1086,15 @@ describe('task_move', () => {
         expect(stays, why).toEqual({ host: '', cwd: shared, message: 'x' });
       }
       cloudClaude({});
-      // General work needs neither an inherited non-repository folder nor the Mac mentioned
-      // only as its eventual deploy destination. Its own remote directory is enough.
+      // A folder the launch carries that is no repository cannot be set up elsewhere, so the start
+      // stays, whatever the task's words are about.
       const researchId = (await addTask({ title: 'Read release mail', project: task.project })).task.id;
       const research = { ...task, id: researchId, cwd: undefined, title: 'Read release mail', description: 'Research the release. It deploys on the Mac later.' };
       const notesDir = `${W.homes.__local__}/notes`;
       fs.mkdirSync(notesDir, { recursive: true });
-      const generic = { host: '', cwd: notesDir, message: 'Read the release mail.' };
-      expect(await placeStartByLoad(research, {}, generic, 'claude')).toMatchObject({ host: 'cloud', moved: true, setUp: true });
-      expect(generic.cwd).toBe(`${W.homes.cloud}/tasks/${researchId}`);
-      const namedFolder = { ...research, cwd: notesDir };
-      expect(await placeStartByLoad(namedFolder, {}, { host: '', cwd: notesDir, message: 'Read the release mail.' }, 'claude')).toMatchObject({ host: '', moved: false });
+      const inherited = { host: '', cwd: notesDir, message: 'Read the release mail.' };
+      expect(await placeStartByLoad(research, {}, inherited, 'claude')).toMatchObject({ host: '', moved: false });
+      expect(inherited).toEqual({ host: '', cwd: notesDir, message: 'Read the release mail.' });
       // Review round 3: the slot on the target is taken before anything is set up there, so a
       // full target leaves nothing behind (each refused try once made a new clone). Moved for
       // load, the start then stays where it was, over a cap but with room (review round 4).
@@ -1128,9 +1126,9 @@ describe('task_move', () => {
       expect(git(dest, ['rev-parse', 'HEAD'])).toBe(git(shared, ['rev-parse', 'HEAD']));
       expect(fs.readFileSync(`${dest}/.git/objects/info/alternates`, 'utf8').trim()).toBe(`${targetBase}/.git/objects`);
 
-      // A start that names its host, or Mac-only work, is never placed.
+      // A start that names its host, or work tagged Mac-only, is never placed.
       expect(await placeStartByLoad(task, { host: '' }, { host: '', cwd: shared, message: 'x' }, 'claude')).toBeNull();
-      const ios = await placeStartByLoad({ ...task, title: 'Fix the iOS share sheet' }, {}, { host: '', cwd: shared, message: 'x' }, 'claude');
+      const ios = await placeStartByLoad({ ...task, title: 'Fix the share sheet', tags: ['mac-only'] }, {}, { host: '', cwd: shared, message: 'x' }, 'claude');
       expect(ios).toMatchObject({ host: '', moved: false });
       // A task with an isolated workspace runs in it.
       expect(await placeStartByLoad({ ...task, workspace: { state: 'preparing' } as never }, {}, { host: '', cwd: shared, message: 'x' }, 'claude')).toBeNull();
@@ -3215,7 +3213,7 @@ describe('task_move on a server that is not a Mac (a leader switch moved it to L
   const iosTask = async () => {
     const { taskId, clone } = await taskInSharedCheckout();
     fs.rmSync(path.dirname(clone), { recursive: true, force: true });
-    return { ...(await getTask(taskId)), title: 'Run the xcodebuild UI tests' };
+    return { ...(await getTask(taskId)), title: 'Run the UI tests', tags: ['mac-only'] };
   };
 
   it('placement: work that needs a Mac\'s tools goes to the Mac host, its repository set up there, and never stays here', async () => {
@@ -3229,7 +3227,7 @@ describe('task_move on a server that is not a Mac (a leader switch moved it to L
       const placed = await placeStartByLoad(task, {}, launch, 'claude');
       const dest = `${W.homes.cloud}/tasks/${task.id}/marina`;
       expect(placed).toMatchObject({ host: 'cloud', moved: true, from: '__local__', cwd: dest, setUp: true });
-      expect(placed!.reason).toBe('it needs a Mac\'s tools (it mentions "xcodebuild"), and this computer is not a Mac; cloud is a Mac');
+      expect(placed!.reason).toBe('it needs a Mac\'s tools (it is tagged mac-only), and this computer is not a Mac; cloud is a Mac');
       expect(launch).toMatchObject({ host: 'cloud', cwd: dest });
       expect(launch.message).toContain('Walnut placed this task on cloud: it needs a Mac\'s tools');
       expect(fs.readFileSync(`${dest}/a.txt`, 'utf8')).toBe('a1\n');
@@ -3247,7 +3245,7 @@ describe('task_move on a server that is not a Mac (a leader switch moved it to L
       const unknown = { host: '', cwd: shared, message: 'x' };
       const none = await placeStartByLoad(task, {}, unknown, 'claude').catch((e: unknown) => e);
       expect(none).toMatchObject({ statusCode: 409, body: { code: 'no_capable_host' } });
-      expect((none as Error).message).toBe(`Task ${task.id} did not start: it needs a Mac's tools (it mentions "xcodebuild"), and this computer, where Walnut runs now, is not a Mac. No host Walnut knows is a Mac. Not known yet whether cloud is a Mac (no system reported). host_list shows each host's system.`);
+      expect((none as Error).message).toBe(`Task ${task.id} did not start: it needs a Mac's tools (it is tagged mac-only), and this computer, where Walnut runs now, is not a Mac. No host Walnut knows is a Mac. Not known yet whether cloud is a Mac (no system reported). host_list shows each host's system.`);
       expect(unknown).toEqual({ host: '', cwd: shared, message: 'x' });
       // A Mac whose Claude Code is signed out, then one out of reach.
       await recordProbedFacts('cloud', MAC_FACTS as never);
@@ -3281,7 +3279,7 @@ describe('task_move on a server that is not a Mac (a leader switch moved it to L
     }
   }, 60_000);
 
-  it('placement: words alone (a brief that names the phone it is checked on) go to a Mac that takes it, else stay here saying so', async () => {
+  it('placement: a brief that names the phone it is checked on is no Mac need: it stays here, nothing said', async () => {
     const { taskId, clone } = await taskInSharedCheckout();
     fs.rmSync(path.dirname(clone), { recursive: true, force: true });
     const task = { ...(await getTask(taskId)), title: 'Share card layout', description: 'Fix the share card in the web console. Check it on the iOS app after it lands.' };
@@ -3290,14 +3288,9 @@ describe('task_move on a server that is not a Mac (a leader switch moved it to L
     cloudClaude({});
     try {
       roomy();
-      expect(await placeStartByLoad(task, {}, { host: '', cwd: shared, message: 'x' }, 'claude')).toMatchObject({ host: 'cloud', moved: true });
-      fs.rmSync(`${W.homes.cloud}/tasks/${task.id}`, { recursive: true, force: true });
-      roomy(['cloud']);
       const launch = { host: '', cwd: shared, message: 'x' };
-      const kept = await placeStartByLoad(task, {}, launch, 'claude');
-      const said = 'Walnut runs this on this computer, which is not a Mac, though it mentions "iOS" (no Mac can take it now (cloud: not connected now (the daemon is not connected))): a Mac\'s tools (Xcode, simulators, the Keychain) are not there.';
-      expect(kept).toMatchObject({ host: '', moved: false });
-      expect(launch).toEqual({ host: '', cwd: shared, message: `${said}\n\nx` });
+      expect(await placeStartByLoad(task, {}, launch, 'claude')).toMatchObject({ host: '', moved: false });
+      expect(launch).toEqual({ host: '', cwd: shared, message: 'x' });
     } finally {
       __setHostLoadProberForTesting(null);
     }
@@ -3313,7 +3306,7 @@ describe('task_move on a server that is not a Mac (a leader switch moved it to L
       // A person named the host: it stays, and its first message says the Mac's tools are not there.
       const named = { host: '', cwd: shared, message: 'x' };
       expect(await placeStartByLoad(task, { host: '' }, named, 'claude')).toMatchObject({ host: '', moved: false });
-      expect(named.message).toBe('Walnut runs this on this computer, which is not a Mac, though it mentions "xcodebuild" (the start names this host): a Mac\'s tools (Xcode, simulators, the Keychain) are not there.\n\nx');
+      expect(named.message).toBe('Walnut runs this on this computer, which is not a Mac, though it is tagged mac-only (the start names this host): a Mac\'s tools (Xcode, simulators, the Keychain) are not there.\n\nx');
       // A session's own continuation keeps its host, as today.
       const switched = { host: '', cwd: shared, message: 'x' };
       expect(await placeStartByLoad(task, { source: 'engine-switch' }, switched, 'claude')).toBeNull();
@@ -3340,16 +3333,12 @@ describe('task_move on a server that is not a Mac (a leader switch moved it to L
       const launch = { host: '', cwd: shared, message: 'x' };
       expect(await placeStartByLoad(task, {}, launch, 'claude')).toEqual({ host: '', from: '__local__', moved: false, reason: 'it needs this Mac\'s tools' });
       expect(launch).toEqual({ host: '', cwd: shared, message: 'x' });
-      // Words alone, and every skip, the same: kept here with no sentence added (as before).
-      const words = { ...task, title: 'Share card layout', description: 'Check it on the iOS app after it lands.' };
-      const plain = { host: '', cwd: shared, message: 'x' };
-      expect(await placeStartByLoad(words, {}, plain, 'claude')).toEqual({ host: '', from: '__local__', moved: false, reason: 'it needs this Mac\'s tools' });
+      // Every skip the same: kept here with no sentence added (as before).
       for (const params of [{ host: '' }, { source: 'restart' }, { source: 'engine-switch' }]) {
         const skipped = { host: '', cwd: shared, message: 'x' };
         expect(await placeStartByLoad(task, params, skipped, 'claude')).toBeNull();
         expect(skipped.message).toBe('x');
       }
-      expect(plain.message).toBe('x');
     } finally {
       __setHostLoadProberForTesting(null);
     }

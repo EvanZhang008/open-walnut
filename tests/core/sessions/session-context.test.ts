@@ -241,8 +241,8 @@ describe('buildSessionContext (identity note)', () => {
 
   it('asks a reviewer subtask for its verdict as a score, and no other subtask', async () => {
     const { task: parent } = await addTask({ title: 'Checkout page', project: 'acme' })
-    const { task: review } = await addTask({ title: 'Review: checkout page (UX)', project: 'acme', parent_task_id: parent.id })
-    const { task: worker } = await addTask({ title: 'Build the cart', project: 'acme', parent_task_id: parent.id })
+    const { task: review } = await addTask({ title: 'Review: checkout page (UX)', project: 'acme', parent_task_id: parent.id, role: 'reviewer' })
+    const { task: worker } = await addTask({ title: 'Review the cart copy, then build it', project: 'acme', parent_task_id: parent.id })
     expect((await buildSessionContext(review.id)).systemPrompt).toMatch(/Your task is a review: when you reply with your verdict, also give it as `score`/)
     expect((await buildSessionContext(worker.id)).systemPrompt).not.toContain('Your task is a review')
   })

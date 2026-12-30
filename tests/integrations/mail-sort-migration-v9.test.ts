@@ -42,7 +42,7 @@ function envelopeFor(i: number): MailEnvelope {
     { from: { address: 'issues@tickets.example.invalid' }, to: [{ address: 'crew@marina.example.invalid' }] },
     { from: { address: 'carol.pier@friend.example.invalid' }, to: [{ name: 'crew-leads', address: '' }, { address: 'dock-team@' }] },
     { from: { address: 'tidewear@shop.example.invalid' }, to: [me], listUnsubscribe: { oneClick: true, https: ['https://shop.example.invalid/u'] } },
-    { from: { address: '', name: 'payroll' } },
+    { from: { address: '', name: 'printshop' } },
   ]
   const shape = shapes[i % shapes.length]!
   return {
@@ -130,14 +130,14 @@ describe('migrations v9 and v10', () => {
     const missing = await client.get<{ n: number }>('SELECT COUNT(*) AS n FROM messages WHERE sort_group IS NULL OR sort_rev IS NOT ?', [rev])
     expect(missing?.n).toBe(0)
     const groups = await client.all<{ g: string; n: number }>('SELECT sort_group AS g, COUNT(*) AS n FROM messages GROUP BY g ORDER BY g')
-    // No model in this test: people's mail stays in Important, every other mail is its sender's group.
+    // No model in this test: mail to Robin directly is Important, every other mail is its sender's group.
     expect(Object.fromEntries(groups.map((row) => [row.g, row.n]))).toEqual({
       important: 300,
-      's:carol.pier@friend.example.invalid': 150,
-      's:hello@em.shop.example.invalid': 150,
-      's:issues@tickets.example.invalid': 150,
+      's:name:pier, dana': 150,
       's:name:brand tide to shore': 150,
-      's:name:payroll': 150,
+      's:name:printshop': 150,
+      's:carol.pier@friend.example.invalid': 150,
+      's:issues@tickets.example.invalid': 150,
       's:tidewear@shop.example.invalid': 150,
     })
     const keys = await client.get<{ n: number }>('SELECT COUNT(*) AS n FROM messages WHERE sender_key IS NULL')
@@ -184,7 +184,7 @@ describe('ingest after v10', () => {
       'SELECT sort_group, sort_rev, sender_key, sort_reason FROM messages WHERE message_id = ?', ['INBOX:1:99999'],
     )
     expect(row).toEqual({
-      sort_group: 's:issues@tickets.example.invalid', sort_rev: engine.rulesRev, sender_key: 'issues@tickets.example.invalid', sort_reason: 'builtin:transactional',
+      sort_group: 's:issues@tickets.example.invalid', sort_rev: engine.rulesRev, sender_key: 'issues@tickets.example.invalid', sort_reason: 'builtin:group-alias',
     })
   })
 

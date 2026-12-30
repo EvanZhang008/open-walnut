@@ -44,13 +44,11 @@ vi.mock('../../src/core/stt/engine-mlx.js', async (importOriginal) => ({
 
 import { _resetLanguageMemoryForTest, transcribeAudio } from '../../src/core/stt/index.js'
 import { chineseHearingWins, cjkShare, longestEnglishRun, mayBeTranslated, readAsChinese, readAsEnglish, TRANSLATED_RUN_WORDS } from '../../src/core/stt/context-language.js'
-import { _setTitleTermsForTest } from '../../src/core/stt/user-terms.js'
-import { editPairs, termShaped } from '../../src/core/stt/learn-from-sends.js'
 import type { Config } from '../../src/core/types.js'
 import { log } from '../../src/logging/index.js'
 
 const CONTEXT = 'Marina, Acme, Walnut, cloud companion, daemon, bun, custom, UI, AI'
-const config = { stt: { engine: 'mlx', mlx_python_path: '/nonexistent/python' } } as unknown as Config
+const config = { agent: { language: 'zh-CN' }, stt: { engine: 'mlx', mlx_python_path: '/nonexistent/python' } } as unknown as Config
 
 describe('reading the language of a transcription', () => {
   it('counts a Chinese character and an English word as one unit each', () => {
@@ -97,7 +95,7 @@ describe('a take translated only in part', () => {
   })
 })
 
-describe('transcribeAudio for a speaker who writes Chinese', () => {
+describe('transcribeAudio for a user whose language setting is Chinese', () => {
   beforeEach(() => {
     calls.length = 0
     forced.length = 0
@@ -107,7 +105,6 @@ describe('transcribeAudio for a speaker who writes Chinese', () => {
     plainFails = false
     readsHint = true
     _resetLanguageMemoryForTest()
-    _setTitleTermsForTest(['Walnut'], Date.now(), true)
   })
 
   it('an English answer is heard again as Chinese, and its Chinese answer is the text', async () => {
@@ -232,9 +229,8 @@ describe('transcribeAudio for a speaker who writes Chinese', () => {
     expect(r.text).toBe(EN)
   })
 
-  it('a speaker who writes no Chinese is never heard twice', async () => {
-    _setTitleTermsForTest(['Walnut'], Date.now(), false)
-    const r = await transcribeAudio(config, { audio: 'AAAA', format: 'wav', prompt: CONTEXT })
+  it('a user whose language setting is not Chinese is never heard twice', async () => {
+    const r = await transcribeAudio({ ...config, agent: undefined } as Config, { audio: 'AAAA', format: 'wav', prompt: CONTEXT })
     expect(calls).toEqual(['auto'])
     expect(r.text).toBe(EN)
   })
@@ -264,20 +260,6 @@ describe('transcribeAudio for a speaker who writes Chinese', () => {
     } finally {
       warn.mockRestore()
     }
-  })
-})
-
-describe('learned terms are words, never rewritten phrases', () => {
-  it('termShaped keeps words and short names and drops phrases of common words', () => {
-    for (const t of ['typo', 'cloud companion', 'T3 Code', 'Tailscale', 'Go']) expect(termShaped(t), t).toBe(true)
-    for (const t of ['gor go it has to', 'it has to', 'one two three four']) expect(termShaped(t), t).toBe(false)
-  })
-
-  it('an edit that rewrote a span into a phrase teaches nothing', () => {
-    // "slightly enough" in Chinese, rewritten by hand into an English phrase.
-    const heard = '我们这个稍微够一下就好了吧'
-    const sent = '我们这个 gor go it has to 一下就好了吧'
-    expect(editPairs(heard, sent)).toEqual([])
   })
 })
 

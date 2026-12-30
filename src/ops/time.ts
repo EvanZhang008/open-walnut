@@ -216,7 +216,7 @@ defineOp({
     + 'visits, with the user\'s own labels such as home/office/gym and inferred travel), and any plugin source. Each block has '
     + 'kind (screen, sleep, workout, meeting, plan, gap…), source and confidence (measured / planned / inferred); a screen block '
     + 'lists its top tasks and apps and the meeting it sat in. `plan` compares each calendar block with what was measured in it '
-    + '(kept / partly / other_work / meeting_on_screen / not_on_screen). A meeting gets `attendance` from the calls on this Mac: '
+    + '(kept / partly / other_work / unlinked: no task id in its title / meeting_on_screen / not_on_screen). A meeting gets `attendance` from the calls on this Mac: '
     + 'attended (attendedMin = time on the call, past its end too as overrunMin; meetingMin = the part with nothing else on '
     + 'screen), not_attended (a recurring meeting never on a call, or other work on screen), needs_confirmation (no call and '
     + 'nothing recorded, or two meetings on one call: ASK the user, never guess; record the answer with '

@@ -2,7 +2,7 @@
  * Pure leader's Auto rule, in ONE module the server (org/leads-others.ts, a prompt input) and the
  * browser's + menu row (alias `@open-walnut/pure-leader-auto`, web/src/components/sessions/
  * pure-leader-choice.ts) share, so the row's "Auto · On" says what the server does. Browser-safe:
- * it imports only reviewer-task.ts, which imports nothing.
+ * it imports only reviewer-task.ts and types.
  *
  * Decided 2026-12-12: a task on Auto leads, and only leads, once it has
  * PURE_LEADER_AUTO_SUBTASKS or more direct subtasks, one still open: done ones
@@ -11,11 +11,12 @@
  * a Pure leader when the 13th opened and handed its last five lines to a subagent): it checks the
  * task's own work, it does none of it.
  */
+import type { TaskRole } from '../types.js';
 import { isReviewerTask } from '../agents/reviewer-task.js';
 
 export const PURE_LEADER_AUTO_SUBTASKS = 3;
 
-type Row = { parent_task_id?: string; phase?: string; title?: string };
+type Row = { parent_task_id?: string; phase?: string; role?: TaskRole };
 export type SubtaskCount = { all: number; open: number };
 
 /** Each task's direct subtasks among `rows` that are not reviewers, and how many of them are open (not COMPLETE). */

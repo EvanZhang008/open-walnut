@@ -17,7 +17,7 @@
  *   - backend gate closed → placeholder survives untouched, and a later sweep
  *     (gate reopened) still titles it — the whole point of being durable
  *   - model answers are cleaned (markdown/quote wrappers) and refusals rejected
- *   - message pick prefers the first SUBSTANTIVE message (nudges skipped), and
+ *   - message pick prefers the first message a person sent, by its sender, and
  *     falls back to the disk message queue when no JSONL exists yet
  *   - codex sessions read ACP journal history, never the native JSONL reader
  *   - passes never overlap; one bad task never starves the rest of the pass
@@ -119,8 +119,12 @@ function userHistory(text: string) {
   ];
 }
 
-function modelAnswer(text: string) {
+function rawAnswer(text: string) {
   return { content: [{ type: 'text', text }] };
+}
+
+function modelAnswer(title: string) {
+  return rawAnswer(`<title>${title}</title>`);
 }
 
 function promptAt(call: number): string {
@@ -183,7 +187,6 @@ describe('sweepPlaceholderTitles', () => {
     await updateTask(task.id, { cwd: CWD }, { source: 'test' });
     await createSessionRecord(sid, task.id, 'Ask Walnut', CWD, { title: 'Ask Walnut' });
     historyTailMock.mockResolvedValue(userHistory('where is my interview prep?'));
-    // An answer read off these words: one sharing none of them is refused (title-answer.ts).
     sendMessageMock.mockResolvedValue(modelAnswer('Interview prep location'));
 
     const stats = await sweepPlaceholderTitles();
@@ -353,7 +356,7 @@ describe('sweepPlaceholderTitles', () => {
     const task = await makeTaskAndSession(sid);
     historyTailMock.mockResolvedValue(userHistory(IMAGE_PREFIXED));
     sendMessageMock.mockResolvedValue(
-      modelAnswer('I cannot determine a title for this session.'));
+      rawAnswer('I cannot determine a title for this session.'));
 
     const stats = await sweepPlaceholderTitles();
 
@@ -373,11 +376,11 @@ describe('sweepPlaceholderTitles', () => {
     expect((await getTask(task.id)).title).toBe('Docx preview support');
   });
 
-  it('titles from the first SUBSTANTIVE message, not an automation nudge', async () => {
+  it('titles from the first message a person sent, not an automatic nudge before it', async () => {
     const sid = nextSid();
     const task = await makeTaskAndSession(sid);
     historyTailMock.mockResolvedValue([
-      { role: 'user', text: 'continue', timestamp: 't1' },
+      { role: 'user', text: 'continue', timestamp: 't1', agentOrigin: true },
       { role: 'user', text: 'fix the docx preview renderer in the file viewer', timestamp: 't2' },
     ]);
 

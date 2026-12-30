@@ -2778,6 +2778,8 @@ export interface AddTaskInput {
   /** Born a Director ('yes') or a leader that is not one ('no'); omitted = auto (Task.director).
    *  An org node takes none (OrgNodeDirectorError). */
   director?: import('./types.js').DirectorChoice;
+  /** What this subtask is to its parent (Task.role). */
+  role?: import('./types.js').TaskRole;
   /** Pure leader from the start (Task.pure_leader): true On, false Off; left out, Auto. */
   pure_leader?: boolean;
   /** The plugin whose own view is the only place the task shows (see Task.plugin_only). Such a
@@ -4944,6 +4946,7 @@ export async function addTask(input: AddTaskInput): Promise<{ task: Task; syncRe
       ...(input.router_area_id ? { router_area_id: input.router_area_id } : {}),
       ...(input.director === 'yes' || input.director === 'no' ? { director: input.director } : {}),
       ...(typeof input.pure_leader === 'boolean' ? { pure_leader: input.pure_leader } : {}),
+      ...(input.role ? { role: input.role } : {}),
       ...(keptBy ? { plugin_only: keptBy } : {}),
       ...(input.program_owner ? { program_owner: input.program_owner } : {}),
       ...(syncHold ? { sync_hold: syncHold } : {}),

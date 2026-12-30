@@ -94,10 +94,10 @@ describe('no card head shows a raw reply sentence as its line', () => {
     { kind: 'node card, boxed decision', drawn: () => drawnOnNodeCard({ boxes: { decision: {}, open: [] }, decision: {} }) },
     { kind: 'popped card, boxed decision', drawn: () => drawnOnPoppedCard({ ask: null, boxes: { decision: {}, open: [] } }) },
     { kind: 'folded row', drawn: () => drawnOnFoldedRow() },
-  ])('$kind: a needs card keeps its ask\'s line though it nearly says the title', ({ drawn }) => {
+  ])('$kind: a needs card keeps its ask\'s line though it nearly says the title, and never the title itself', ({ drawn }) => {
     const t: HeadThread = { title: 'Mulch the rose beds', state: 'needs', ask: 'Mulch the rose beds, shall I go ahead?', messages: [] }
     expect(headTldrOf(t, { drawn: drawn() })).toBe('Mulch the rose beds, shall I go ahead?')
-    expect(headTldrOf({ ...t, ask: 'Mulch the rose beds?' }, { drawn: drawn() })).toBe(null)
+    expect(headTldrOf({ ...t, ask: 'Mulch the rose beds' }, { drawn: drawn() })).toBe(null)
     // The held ask a card passes, the same rule.
     expect(headTldrOf({ title: t.title, state: 'answered', messages: [] }, { drawn: drawn(), ask: 'So, mulch the rose beds now?' })).toBe('So, mulch the rose beds now?')
   })

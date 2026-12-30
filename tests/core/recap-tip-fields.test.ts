@@ -113,11 +113,13 @@ describe('readRecapTipFields', () => {
     expect(patch).not.toHaveProperty('overview');
   });
 
-  it('`unchanged` (which the prompt forbids), bare or hedged, never overwrites stored text; nothing usable gives null', () => {
+  it('`unchanged` (which the prompt forbids), alone never overwrites stored text; nothing usable gives null', () => {
     expect(readRecapTipFields('OVERVIEW: unchanged\nRECAP: New text.', now))
       .toEqual({ recap: 'New text.', recapAt: now.toISOString() });
     expect(readRecapTipFields('OVERVIEW: unchanged.\nRECAP: Unchanged', now)).toBeNull();
-    expect(readRecapTipFields('OVERVIEW: Unchanged from last turn.\nRECAP: unchanged - still the scrollbar work', now)).toBeNull();
+    // More words than the token are what the session wrote: shown.
+    expect(readRecapTipFields('OVERVIEW: unchanged\nRECAP: unchanged - still the scrollbar work', now))
+      .toEqual({ recap: 'unchanged - still the scrollbar work', recapAt: now.toISOString() });
     // A sentence that merely starts with the letters is not the sentinel.
     expect(readRecapTipFields('RECAP: Unchangedness is not a word, but this is a recap.', now))
       .toEqual({ recap: 'Unchangedness is not a word, but this is a recap.', recapAt: now.toISOString() });

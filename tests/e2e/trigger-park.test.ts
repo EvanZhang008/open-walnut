@@ -377,7 +377,7 @@ describe('a session parks only on a wait outside Walnut and the user', () => {
 
   it('a park that names the outside thing goes through; a person is never checked', async () => {
     const { sid, taskId } = await startSession('deploy once CI is green')
-    const named = await req('PATCH', `/api/v1/tasks/${taskId}`, { phase: 'WAITING', waiting_on: 'the CI run on main', wait_until: '45m' }, { 'x-walnut-caller-sid': sid })
+    const named = await req('PATCH', `/api/v1/tasks/${taskId}`, { phase: 'WAITING', waiting_on: 'CI', wait_until: '45m' }, { 'x-walnut-caller-sid': sid })
     expect(named.status, JSON.stringify(named.json)).toBe(200)
     expect((await task(taskId)).phase).toBe('WAITING')
     // waiting_on is not stored on the task.

@@ -32,7 +32,7 @@ const KINDS: Record<string, string> = {
   'a card line before the words': `${card(`thread="${BEDS}" state="answered"`)}\n${BODY}`,
   'a status report at the end': `${BODY}\n\nFOR_USER_STATE: working\nFOR_USER_NOW: watering the beds`,
   'a version tag': `[v16908844] ${BODY}`,
-  'a thread status block at the end': `${BODY}\n\n${BEDS}: answered · beds dug\n${SEEDS}: answered · seeds ordered`,
+  'words in a tag of Walnut\'s at the end': `${BODY}\n\n<walnut-status>\n${BEDS}: answered · beds dug\n</walnut-status>`,
   // Main and every lead end each reply with an about line (session-context.ts MESSAGE_ABOUT_LINE), the
   // chats that carry card lines; the parse takes it off the row's text too (markMessageAbout).
   'an about line alone': `${BODY}\n\n${ABOUT}`,

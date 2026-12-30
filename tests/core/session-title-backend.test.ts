@@ -49,6 +49,7 @@ import {
 } from '../../src/core/session-title-backend.js';
 
 const textResult = (text: string) => ({ content: [{ type: 'text', text }] });
+const titleResult = (title: string) => textResult(`<title>${title}</title>`);
 
 beforeEach(() => {
   sendMessage.mockReset();
@@ -62,7 +63,7 @@ describe('titleViaBackendModel — a failure must look like a failure', () => {
     // The adapter's abort path: resolved, not thrown, and usually with no text.
     sendMessage
       .mockResolvedValueOnce({ content: [], aborted: true })
-      .mockResolvedValueOnce(textResult('Provisioner CloudFormation handler'));
+      .mockResolvedValueOnce(titleResult('Provisioner CloudFormation handler'));
 
     await expect(titleViaBackendModel('why does the provisioner handler need bind()', 'why does…', null))
       .resolves.toBe('Provisioner CloudFormation handler');
@@ -72,7 +73,7 @@ describe('titleViaBackendModel — a failure must look like a failure', () => {
   it('retries an EMPTY answer (a fast model returning no text is a transport hiccup)', async () => {
     sendMessage
       .mockResolvedValueOnce({ content: [] })
-      .mockResolvedValueOnce(textResult('Step function quota throttling'));
+      .mockResolvedValueOnce(titleResult('Step function quota throttling'));
 
     await expect(titleViaBackendModel('throttling on the quota', 'throttling…', null))
       .resolves.toBe('Step function quota throttling');
@@ -91,15 +92,15 @@ describe('titleViaBackendModel — a failure must look like a failure', () => {
     expect(sendMessage).toHaveBeenCalledTimes(1);
   });
 
-  it('an answer with none of the words it names is no title (a CLI error, a reply, another subject)', async () => {
-    for (const answer of ['Not logged in · Please run /login', 'Hello! I processed your message: why', 'Garden fence paint schedule']) {
+  it('an answer with no title tag is no title (a CLI error, a reply)', async () => {
+    for (const answer of ['Not logged in · Please run /login', 'Hello! I processed your message: why']) {
       sendMessage.mockResolvedValueOnce(textResult(answer));
       await expect(titleViaBackendModel('why does the provisioner handler need bind()', 'why does…', null)).resolves.toBeNull();
     }
   });
 
   it('returns a usable title on the first try without retrying', async () => {
-    sendMessage.mockResolvedValue(textResult('Architecture diagram redraw'));
+    sendMessage.mockResolvedValue(titleResult('Architecture diagram redraw'));
     await expect(titleViaBackendModel('q', 'placeholder', null))
       .resolves.toBe('Architecture diagram redraw');
     expect(sendMessage).toHaveBeenCalledTimes(1);
@@ -119,10 +120,10 @@ describe('titleBudgetMs — the deadline fits the channel, not the model', () =>
 });
 
 describe('cleanTitleAnswer', () => {
-  it('rejects nothing-answers and refusals, strips wrappers', () => {
+  it('takes only the tag, and strips wrappers', () => {
     expect(cleanTitleAnswer('')).toBeNull();
     expect(cleanTitleAnswer('  ')).toBeNull();
     expect(cleanTitleAnswer("I'm sorry, I can't help with that")).toBeNull();
-    expect(cleanTitleAnswer('**Title: Fork prefix cache**')).toBe('Fork prefix cache');
+    expect(cleanTitleAnswer('<title>**Title: Fork prefix cache**</title>')).toBe('Fork prefix cache');
   });
 });

@@ -33,7 +33,7 @@ export function leadsOthers(task: LeaderTask, hasOpenSubtask: boolean): boolean 
   return hasOpenSubtask;
 }
 
-type Row = { parent_task_id?: string; phase?: string; title?: string };
+type Row = { parent_task_id?: string; phase?: string; role?: import('../types.js').TaskRole };
 
 export { PURE_LEADER_AUTO_SUBTASKS } from './pure-leader-auto.js';
 

@@ -65,32 +65,34 @@ beforeEach(async () => { await fs.rm(WALNUT_HOME, { recursive: true, force: true
 describe('the threads an untitled one may belong to', () => {
   it('the ones he wrote in last before it, newest first', () => {
     const { f, leak, posts, again } = orchard()
-    expect(NEAR_RECENT).toBe(2)
-    expect(nearThreads(f, f.threads.find((t) => t.id === again)!, Date.now())).toEqual([posts, leak])
+    expect(NEAR_RECENT).toBe(3)
+    expect(nearThreads(f, f.threads.find((t) => t.id === again)!)).toEqual([posts, leak])
   })
 
-  it('then one whose title reads like his first words, outside the recent ones', () => {
-    let { f, posts } = orchard()
+  it('by time alone, at most NEAR_RECENT of them: a title that shares every word brings none', () => {
+    let { f } = orchard()
     const late = said(f, 'when do the larch fence posts arrive?', 62 + 25 * 60); f = late.f
-    // Over a day since he wrote in the posts thread: only the title words bring it.
-    const near = nearThreads(f, f.threads.find((t) => t.id === late.id)!, Date.parse(at(62 + 25 * 60)))
-    expect(near).toEqual([posts])
+    expect(nearThreads(f, f.threads.find((t) => t.id === late.id)!)).toEqual([])
+    let g = emptyThreads(TASK)
+    for (let i = 0; i < NEAR_RECENT + 2; i++) g = said(g, `orchard chore ${i}`, i * 10, `Chore ${i}`).f
+    const next = said(g, 'and that one?', 100)
+    expect(nearThreads(next.f, next.f.threads.find((t) => t.id === next.id)!)).toEqual(g.threads.slice(-NEAR_RECENT).reverse().map((t) => t.id))
   })
 
   it('none for a titled thread, one the node opened, or one he wrote in over a day before; never a closed, moved or later one', () => {
     const { f, leak, posts, again } = orchard()
     const t = f.threads.find((x) => x.id === again)!
-    expect(nearThreads(f, { ...t, titled: true }, Date.now())).toEqual([])
-    expect(nearThreads(f, { ...t, opener: { by: NODE, from: 'task', at: at(60), text: 'x' } } as OrgThread, Date.now())).toEqual([])
+    expect(nearThreads(f, { ...t, titled: true })).toEqual([])
+    expect(nearThreads(f, { ...t, opener: { by: NODE, from: 'task', at: at(60), text: 'x' } } as OrgThread)).toEqual([])
     const closed = put(f, posts, { closed: { how: 'acked', at: at(30), by: 'human' } })
-    expect(nearThreads(closed, t, Date.now())).toEqual([leak])
+    expect(nearThreads(closed, t)).toEqual([leak])
     const moved = put(f, leak, { movedTo: { taskId: 't-x', threadId: 'th-x', at: at(30) } } as never)
-    expect(nearThreads(moved, t, Date.now())).toEqual([posts])
+    expect(nearThreads(moved, t)).toEqual([posts])
     const later = put(f, posts, { createdAt: at(61) })
-    expect(nearThreads(later, t, Date.now())).toEqual([leak])
+    expect(nearThreads(later, t)).toEqual([leak])
     const old = said(emptyThreads(TASK), 'the sprinkler in bed three leaks again', 0, 'Sprinkler leak in bed three')
     const next = said(old.f, 'why is it still dripping?', 25 * 60)
-    expect(nearThreads(next.f, next.f.threads.find((x) => x.id === next.id)!, Date.parse(at(25 * 60)))).toEqual([])
+    expect(nearThreads(next.f, next.f.threads.find((x) => x.id === next.id)!)).toEqual([])
   })
 })
 
@@ -117,16 +119,16 @@ describe('the status question lists them beside it, and its merge line puts it t
   })
 
   it('a decision brought only beside it never takes a place of its own (review 2026-11-24)', async () => {
-    // A decision on the leak, a day and a half quiet (overdue on him: a need of its own, were it ranked),
-    // brought by the words of his new untitled thread; that one has its summary (no need but its title),
+    // A decision on the leak he wrote in last (a need of its own, were it ranked), brought by his new
+    // untitled thread; that one has its summary (no need but its title),
     // and twelve newer threads need a title too.
-    let f = said(emptyThreads(TASK), 'the sprinkler in bed three leaks again', -36 * 60, 'Sprinkler leak in bed three').f
+    let f = said(emptyThreads(TASK), 'the sprinkler in bed three leaks again', -10 * 60, 'Sprinkler leak in bed three').f
     const leak = f.threads[0].id
-    f = put(f, leak, { state: 'needs', needsAt: at(-36 * 60 + 1) })
+    f = put(f, leak, { state: 'needs', needsAt: at(-10 * 60 + 1) })
     const again = said(f, 'the sprinkler in bed three is still leaking', 60); f = again.f
     f = updateThread(f, again.id, { state: 'pending', reply: 'Checking the drip in bed three.' }, NODE, at(61)).file
     f = { ...f, threads: [...f.threads, ...Array.from({ length: 12 }, (_, i) => nodeOpened(i, 70 + i, { state: 'pending', title: `Please pick the orchard chore ${i} option` }))] }
-    expect(nearThreads(f, f.threads.find((t) => t.id === again.id)!, Date.now())).toEqual([leak])
+    expect(nearThreads(f, f.threads.find((t) => t.id === again.id)!)).toEqual([leak])
     await seed(f)
     const order = [...(await ask()).refs.values()].map((r) => r.id)
     const li = order.indexOf(leak)

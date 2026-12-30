@@ -13,7 +13,6 @@
  */
 import type { CredentialKind } from '../letter-types.js';
 import { MAC_WORDS, OTHER_WORDS } from '../../own-machine.js';
-import { loginCommandWords } from '../../sign-in-ask.js';
 import { clock24, clockTime, dayDate, pointInTime } from '../../time-words.js';
 import { cutToWidth, LATEST_MAX, widthUnits } from '../../../lib/thread-latest.js';
 import type { ByLang, LetterLang } from './languages.js';
@@ -103,40 +102,14 @@ export function machineLabel(lang: LetterLang, name: string): string {
  * The step in config `ssh_login_hint`: the command when the hint is no more than "run <command> on this
  * Mac", so the letter says the rest in its own language; else the user's words as written. Without
  * backticks only flags may follow the command ("run <command> and touch your key" is no command), and a
- * place that is not this machine stays in the words.
+ * place that is not this machine stays in the words. A hint in any other form or language is shown as written.
  */
 export function hintStep(hint: string | undefined): SignInStep | undefined {
   const words = (hint ?? '').trim().replace(/[.。\s]+$/, '');
   if (!words) return undefined;
   const m = /^(?:please\s+)?run\s+(?:`([^`]+)`|(\S+(?:\s+-\S+)*))(?:\s+on\s+(?:the|this|your|my)\s+(?:mac|computer|machine|laptop))?$/i.exec(words);
   const command = (m?.[1] ?? m?.[2])?.trim();
-  return command && loginCommandWords(hint).includes(firstWord(command)) ? { command } : { words };
-}
-
-const firstWord = (command: string) => command.trim().split(/\s+/)[0]!.toLowerCase();
-
-/**
- * The login command a sender's message gives for a machine, or nothing when a line leaves any doubt. The
- * line is the step and no other sentence about a command ("`x` failed on cloudbox" is none): it starts
- * "<name>: run `x`", "on <name> run `x`" or "run `x` on <name>", what follows is a new clause, and it
- * names no other machine (`others`) and no other login command. A wrong command is worse than none:
- * with none, the letter points at the message.
- */
-export function stepIn(text: string, names: readonly string[], others: readonly string[], loginWords: readonly string[]): SignInStep | undefined {
-  const esc = (n: string) => n.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const name = `(?:\\*\\*)?(?:${names.map(esc).join('|')})(?:\\*\\*)?`;
-  const on = `(?:(?:on|在)\\s*(?:the\\s+)?${name}\\s*上?[,，]?\\s*)`;
-  const run = '(?:please\\s+|请\\s*)?(?:run|sign in again with|跑|运行|执行)\\s*(?:一次|一下)?\\s*`([^`]{2,160})`';
-  const rest = '(?=\\s*(?:once|again|一次|一下)?\\s*(?:$|[.。,，;；(（]))';
-  const forms = [`(?:${name}\\s*[:：]\\s*${on}?|${on})${run}(?:\\s+on\\s+(?:the\\s+)?${name})?${rest}`, `${run}\\s*on\\s+(?:the\\s+)?${name}${rest}`]
-    .map((f) => new RegExp(`^[\\s>*-]*(?:\\d+[.)]\\s*)?${f}`, 'iu'));
-  const elsewhere = new RegExp(`(?<![a-z0-9_.-])(?:${[...others, 'laptop', 'computer', 'locally'].map(esc).join('|')})(?![a-z0-9_-])|本机|本地|电脑`, 'iu');
-  for (const line of text.split('\n')) {
-    const command = forms.map((f) => f.exec(line)?.[1]?.trim()).find((c) => c && loginWords.includes(firstWord(c)));
-    const all = new Set([...line.matchAll(/`([^`]+)`/g)].map((m) => m[1]!.trim()).filter((c) => c && loginWords.includes(firstWord(c))));
-    if (command && all.size === 1 && !elsewhere.test(line)) return { command };
-  }
-  return undefined;
+  return command ? { command } : { words };
 }
 
 /** A step as a clause of its own sentence, `code` on: "run `x` on your Mac". */

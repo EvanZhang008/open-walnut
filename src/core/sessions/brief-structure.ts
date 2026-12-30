@@ -221,7 +221,7 @@ export function briefWalnutLines(
  * The writer's own share of a letter, the part BRIEF_MAX_CHARS holds (brief-write.ts): every line
  * but Walnut's (`walnut`, from briefWalnutLines or a write's record, each excused once and only
  * word for word: a Walnut line its writer edited is the writer's), the count past the cap, the
- * section headings and a section's "nothing" line, each counted without its list marker or
+ * section headings and Walnut's line for an empty section, each counted without its list marker or
  * indent, which Walnut may add when it shapes the letter. So shaping a letter never makes its
  * writer's share larger (tests/core/sessions/brief-own-chars.test.ts).
  */
@@ -234,24 +234,25 @@ export function briefOwnChars(text: string, walnut: readonly string[] = []): num
     if (!t) continue;
     const k = left.get(t);
     if (k) { left.set(t, k - 1); continue; }
-    if (ADDED_MORE_RE.test(t) || headingSection(t) || saysNothing(t)) continue;
+    if (ADDED_MORE_RE.test(t) || headingSection(t) || isEmptySectionLine(t)) continue;
     n += t.replace(/^(?:[-*+]|\d+[.)])\s+/, '').length + 1;
   }
   return n;
 }
 
-/** "- Nothing", "- None", "- 无", "- 暂无": a whole line that only says the section is empty.
- *  Anchored: a real line that merely contains such a word ("对方还没有回复") is the writer's. */
-function saysNothing(line: string): boolean {
-  if (line.includes('<task-ref') || /^\s{2,}/.test(line)) return false;
-  const bare = line.replace(/[*_`]/g, '').replace(/^\s*[-*+]\s+/, '').trim();
-  return /^(?:nothing(?:\s+(?:here|now|right\s+now|needs\s+you(?:\s+right\s+now)?))?|none(?:\s+now)?|n\/a|无|暂无|没有|目前没有)[.。!！]?$/i.test(bare);
+/** The line an empty section gets, by language. */
+const EMPTY_LINE = { en: '- None', zh: '- \u65e0' } as const;
+
+/** Walnut's own line for an empty section, word for word: any other line there is its writer's. */
+export function isEmptySectionLine(line: string): boolean {
+  const t = line.trim();
+  return t === EMPTY_LINE.en || t === EMPTY_LINE.zh;
 }
 
 /** The line an empty section gets, in the Brief's language (given, else read from the letter). */
 export function emptySectionLine(language?: string, text = ''): string {
   const words = text.replace(/<task-ref\b[^>]*>/g, '');
-  return /chinese|中文|^zh/i.test(language ?? '') || (!language && /[\u4e00-\u9fff]/.test(words)) ? '- 无' : '- None';
+  return /chinese|\u4e2d\u6587|^zh/i.test(language ?? '') || (!language && /[\u4e00-\u9fff]/.test(words)) ? EMPTY_LINE.zh : EMPTY_LINE.en;
 }
 
 function askedAt(t: BriefSectionTask): number {
@@ -451,11 +452,11 @@ export function structureBrief(
   if (head.length) out.push(...head, layout(''));
   for (const s of BRIEF_SECTIONS) {
     let lines = trim(body[s.state]);
-    const items = lines.filter((l) => l.text.trim() && !saysNothing(l.text) && !headingSection(l.text));
-    // A "nothing" line next to real items is stale (a task moved in); an empty section says so.
-    if (items.length) lines = lines.filter((l) => !saysNothing(l.text));
+    const items = lines.filter((l) => l.text.trim() && !isEmptySectionLine(l.text) && !headingSection(l.text));
+    // Walnut's empty line next to real items is stale (a task moved in); an empty section gets it.
+    if (items.length) lines = lines.filter((l) => !isEmptySectionLine(l.text));
     else if (s.optional) continue;
-    else if (!lines.some((l) => saysNothing(l.text))) lines = [layout(emptySectionLine(opts.language, text))];
+    else if (!lines.some((l) => isEmptySectionLine(l.text))) lines = [layout(emptySectionLine(opts.language, text))];
     out.push(layout(`### ${s.heading}`), ...lines, layout(''));
   }
   const joined = out.map((l) => l.text).join('\n');
@@ -485,4 +486,4 @@ export function briefSectionsBlock(sections: Record<BriefSectionKey, readonly st
 }
 
 /** The rule every Brief follows: the three headings, each task under its own live status. */
-export const BRIEF_STRUCTURE_RULE = `It has exactly these sections, always all of them, in this order, under these exact Markdown headings: ${BRIEF_SECTIONS.filter((s) => !s.optional).map((s) => `"### ${s.heading}"`).join(', ')}. A task with only something to read (finished, or it answered the user, asking nothing) asks nothing: never give it a line of its own (Walnut adds one line in Needs you counting those, and the Task view lists them); name one only when the user really must look at it, saying why. A task goes in the section of its own live status in Walnut's lists below, never in another one; an empty section gets one line saying there is nothing. Finished work leaves the Brief. Nothing before the first heading. Walnut moves a line to its task's section and adds a missing heading.`;
+export const BRIEF_STRUCTURE_RULE = `It has exactly these sections, always all of them, in this order, under these exact Markdown headings: ${BRIEF_SECTIONS.filter((s) => !s.optional).map((s) => `"### ${s.heading}"`).join(', ')}. A task with only something to read (finished, or it answered the user, asking nothing) asks nothing: never give it a line of its own (Walnut adds one line in Needs you counting those, and the Task view lists them); name one only when the user really must look at it, saying why. A task goes in the section of its own live status in Walnut's lists below, never in another one; leave an empty section empty (Walnut writes its line). Finished work leaves the Brief. Nothing before the first heading. Walnut moves a line to its task's section and adds a missing heading.`;

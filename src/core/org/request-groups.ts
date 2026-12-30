@@ -21,7 +21,7 @@
  * because a title came. Pure, browser-safe.
  */
 import { answeredAsk, headsOf, placeOf, saidAgain, typedAt, wroteOnAsk } from './same-question.js';
-import { tldrSaid } from './title-said.js';
+import { sameWords } from './title-said.js';
 import { eachMessageRead } from './reads-nothing.js';
 import { requestKey, requestsOf, validReplies, type RequestFields, type RequestThread, type ThreadReply } from './thread-requests.js';
 
@@ -137,7 +137,7 @@ export function titledIn<M extends { id: string; asks?: string }>(g: RequestGrou
 }
 
 /**
- * What a group is called: its title and the one line about it, which is left out where it only says the title again. Empty:
+ * What a group is called: its title and the one line about it, which is left out where it is the title itself. Empty:
  * no agent has titled it, so it is no Request. The one rule of the card (web request-runs.ts requestHeads) and of what the
  * server serves the phone (requests-served.ts). Pure.
  */
@@ -148,7 +148,7 @@ export function namedAs(g: RequestGroup, byId: ReadonlyMap<string, { id: string;
 interface Titled { asks?: string; asksAbout?: string }
 function calledBy(m: Titled | undefined): { title?: string; about?: string } {
   const title = m?.asks?.trim(), about = m?.asksAbout?.trim();
-  return title ? { title, ...(about && !tldrSaid(about, title) ? { about } : {}) } : {};
+  return title ? { title, ...(about && !sameWords(about, title) ? { about } : {}) } : {};
 }
 
 /** What names a thread's first post wherever a card, a status or a client keys it (thread-status5.ts OPENER_KEY). */

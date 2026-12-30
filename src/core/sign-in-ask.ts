@@ -45,23 +45,6 @@ export interface SignInStateFile {
   certificateWarning?: { expiresAt: number; letterId: string };
 }
 
-/** Words of a login hint that are not the command itself. */
-const HINT_FRAME = new Set([
-  'run', 'the', 'your', 'my', 'on', 'this', 'that', 'mac', 'machine', 'host', 'box', 'laptop', 'computer', 'in', 'a', 'an',
-  'terminal', 'shell', 'then', 'and', 'again', 'to', 'renew', 'refresh', 'login', 'log', 'sign', 'credentials', 'credential',
-  'command', 'please', 'with', 'from', 'here', 'there', 'it', 'or', 'type', 'enter', 'open', 'use',
-]);
-
-/**
- * The command of the user's login hint: its first word that names one ("run <command> -o on this
- * Mac" gives <command>; an argument after it, "--profile work", is never taken for it).
- */
-export function loginCommandWords(hint: string | undefined | null): string[] {
-  const words = (hint ?? '').toLowerCase().replace(/`/g, ' ').split(/\s+/).filter(Boolean);
-  const first = words.find((w) => /^[a-z][a-z0-9_.-]{2,}$/.test(w) && !HINT_FRAME.has(w));
-  return first ? [first] : [];
-}
-
 async function readJson(file: string): Promise<unknown> {
   try { return JSON.parse(await fs.readFile(file, 'utf-8')); } catch { return null; }
 }

@@ -7,7 +7,7 @@
  *
  * Each question is the predicate the view used before, at the time given:
  *   held     a result a linked task's own thread may hold (thread-subject-pairs.ts heldCandidate: 7 days)
- *   recent   a thread the subject index keeps (thread-same-subject.ts openAndRecent: 14 days)
+ *   recent   a card a task's own threads may be paired with (thread-same-subject.ts openAndRecent: 14 days)
  *   shown    a thread he sees now (thread-view.ts shownToHim: snoozes, overdue, unread replies)
  *   snoozed  a thread he put aside until a time (thread-view.ts snoozedNow)
  *   answer   the answer given for him that still holds for an ask (same-ask.ts answerFor)

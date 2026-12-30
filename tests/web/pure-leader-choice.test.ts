@@ -51,9 +51,9 @@ describe('the Pure leader row', () => {
   it('reads the stored setting, and Auto leads with the server\'s rule: 3 or more direct subtasks, one open', () => {
     setPureLeaderSwitch(true)
     expect([true, false, undefined].map((pure_leader) => pureLeaderSettingOf({ pure_leader }))).toEqual(['on', 'off', 'auto'])
-    const kid = (parent_task_id: string | undefined, phase: string) => ({ parent_task_id, phase, title: 'Count east' })
-    const rev = (parent_task_id: string, phase: string) => ({ parent_task_id, phase, title: 'Review: send hold of a card' })
-    const cases: Array<[string, Array<{ parent_task_id?: string; phase: string; title: string }>]> = [
+    const kid = (parent_task_id: string | undefined, phase: string) => ({ parent_task_id, phase })
+    const rev = (parent_task_id: string, phase: string) => ({ parent_task_id, phase, role: 'reviewer' as const })
+    const cases: Array<[string, Array<{ parent_task_id?: string; phase: string; role?: 'reviewer' }>]> = [
       ['two open', [kid('t1', 'TODO'), kid('t1', 'IN_PROGRESS')]],
       ['three open', [kid('t1', 'TODO'), kid('t1', 'TODO'), kid('t1', 'TODO')]],
       ['two done, one open', [kid('t1', 'COMPLETE'), kid('t1', 'COMPLETE'), kid('t1', 'TODO')]],

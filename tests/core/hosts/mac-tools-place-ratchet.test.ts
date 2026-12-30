@@ -1,14 +1,14 @@
 /**
  * Work that needs a Mac's tools stays on its Mac, and on a server that is no Mac (a leader switch moved
- * the leader to a Linux box) it goes to a Mac host, waits for one, or does not start; words alone go
- * to a Mac when one takes them, else run where they are, saying so: src/core/hosts/mac-tools-place.ts.
+ * the leader to a Linux box) it goes to a Mac host, waits for one, or does not start:
+ * src/core/hosts/mac-tools-place.ts.
  * Until 2026-11-29 every place that read "it needs the Mac's tools" kept the work on the server's own
  * machine, which after a switch is no Mac (a start, a routine run, choosePlacement's pin, an ancestor's
  * folder, a detached run), and every way a start skipped placement (a recovery, the fallback engine, a
  * named host) kept it there unsaid (review round 2).
  *
  * Three classes, each enumerated from the source so a new member fails until it says which way it goes:
- *   1. a call of needsMacTools / macToolsNeed / macOnlyReason in src/: each file is listed with the
+ *   1. a call of macToolsNeed in src/: each file is listed with the
  *      file that asks the platform for it (macToolsMustLeave);
  *   2. every way a start skips load placement (start-placement.ts PLACEMENT_SKIPS, the early returns of
  *      placeStartByLoad, task-start.ts's call): each says 'says', 'session' or 'mac';
@@ -26,18 +26,16 @@ import { endsHold, WALNUT_RESUME_SOURCES } from '../../../src/core/sessions/mac-
 
 const ROOT = path.resolve(import.meta.dirname, '..', '..', '..')
 const read = (rel: string) => fs.readFileSync(path.join(ROOT, rel), 'utf8')
-const CALL = /\b(needsMacTools|macToolsNeed|macOnlyReason)\(/
+const CALL = /\bmacToolsNeed\(/
 const ASKS = /\bmacToolsMustLeave\(/
 
 /** Each caller, the file that asks the platform for it, and what it decides. */
 const CALLERS: Record<string, { asks?: string; why: string }> = {
-  'src/core/hosts/placement.ts': { why: 'choosePlacement: the pin goes to a Mac (macToolsDecision) where the server is no Mac; words alone fall back to load, saying so' },
+  'src/core/hosts/placement.ts': { why: 'choosePlacement: the pin goes to a Mac (macToolsDecision) where the server is no Mac' },
   'src/core/sessions/start-placement.ts': { why: 'a first start and every skip: stays on its Mac, else goes to a Mac, waits, is refused, or stays saying so' },
   'src/core/sessions/task-launch-plan.ts': { asks: 'src/core/sessions/launch-place.ts', why: 'an ancestor\'s folder on the server keeps Mac-tools work only where the server is a Mac (ancestorFolderYields)' },
   'src/core/pods/start.ts': { asks: 'src/core/sessions/start-placement.ts', why: 'work that needs a Mac\'s tools never gets a pod: its start goes on to placement, which asks the platform' },
-  'src/core/routines/run-placement.ts': { why: 'a routine run\'s portable work needs a host tagged macos where the server is no Mac' },
-  'src/core/routines/run-admission.ts': { why: 'a routine run: never admitted on a server that is no Mac on strong evidence; goes to a Mac, waits for one, or fails' },
-  'src/core/routines/offline-run.ts': { why: 'a detached run: refused where the leader is a Mac (as before), else only for a host tagged macos' },
+  'src/core/routines/run-admission.ts': { why: 'a routine run: never admitted on a server that is no Mac; goes to a Mac, waits for one, or fails' },
   'src/core/sessions/mac-resume-hold.ts': { why: 'a resume Walnut makes by itself is held on a server that is no Mac, and goes to a Mac that is back' },
 }
 
@@ -113,12 +111,12 @@ describe('every way a start skips placement says which way Mac-tools work goes',
   it('placeStartByLoad leaves before placement only by these returns (a new one is a new skip: a row in PLACEMENT_SKIPS, through skipOf)', () => {
     const returns = head.split('\n').map((l) => l.trim()).filter((l) => /\breturn\b/.test(l) && !l.startsWith('//') && !l.startsWith('*'))
     expect(returns).toEqual([
-      'return placed ?? { host: launch.host ?? \'\', from: sourceHost, moved: false, reason: sentence };',
+      'return { host: launch.host ?? \'\', from: sourceHost, moved: false, reason: sentence };',
       'if (!need || way === \'session\') return null;',
-      'if (way === \'says\' || !need.strong) return says(SKIP_WORDS[skip]);',
+      'if (way === \'says\') return says(SKIP_WORDS[skip]);',
       'if (!launch.cwd) return need ? says(SKIP_WORDS[\'no-folder\']) : null;',
-      'if (!need && needsMacTools(text, launch.cwd, task.tags ?? [])) return { host: launch.host ?? \'\', from: sourceHost, moved: false, reason: \'it needs this Mac\\\'s tools\' };',
-      'return need ? says(\'it names more files than placement checks\') : null;',
+      'if (macNeed && !need) return { host: launch.host ?? \'\', from: sourceHost, moved: false, reason: \'it needs this Mac\\\'s tools\' };',
+      'return null;',
       'if (probe !== undefined) return probe;',
       'return probe;',
     ])

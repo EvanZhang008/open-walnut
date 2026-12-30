@@ -76,9 +76,4 @@ extension InternalLines {
     static func test(_ re: NSRegularExpression, _ s: String) -> Bool {
         re.firstMatch(in: s, range: NSRange(location: 0, length: (s as NSString).length)) != nil
     }
-
-    /// The length (UTF-16, as the server's string indexes) of the match at the start, 0 for none.
-    static func matchLength(_ re: NSRegularExpression, _ s: String) -> Int {
-        re.firstMatch(in: s, range: NSRange(location: 0, length: (s as NSString).length))?.range.length ?? 0
-    }
 }

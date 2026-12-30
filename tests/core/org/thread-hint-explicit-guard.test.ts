@@ -25,20 +25,19 @@ describe('only an explicit send reads as sent on a thread', () => {
     let n = 0
     for (const followUp of [false, true]) for (const duplicate of [false, true]) for (const created of [false, true])
       for (const joined of [undefined, 'reopened', 'recent', 'reaction'] as const) for (const move of ['none', 'moved', 'popped'] as const)
-        for (const card of [false, true]) for (const question of [false, true]) for (const switched of [undefined, 'off', 'on'] as const) {
+        for (const card of [false, true]) for (const question of [false, true]) {
           const state: ThreadHintState = {
             ...base, followUp, duplicate, created, card, question,
             open: [{ id: 'th-111111111111', title: 'Seeds', state: 'needs' }],
             ...(joined ? { joined } : {}),
             ...(move !== 'none' ? { movedTo: { task: 'task-below-1', title: 'Fence builder' } } : {}),
             ...(move === 'popped' ? { popped: true } : {}),
-            ...(switched ? { switched } : {}),
           }
-          const explicit = !switched && (move !== 'none' || (followUp && !duplicate))
-          expect(sentOnThread(threadHintText(state)), JSON.stringify({ followUp, duplicate, created, joined, move, card, question, switched })).toBe(explicit)
+          const explicit = move !== 'none' || (followUp && !duplicate)
+          expect(sentOnThread(threadHintText(state)), JSON.stringify({ followUp, duplicate, created, joined, move, card, question })).toBe(explicit)
           n++
         }
-    expect(n).toBe(2 * 2 * 2 * 4 * 3 * 2 * 2 * 3)
+    expect(n).toBe(2 * 2 * 2 * 4 * 3 * 2 * 2)
   })
 
   it('thread-capture.ts sets followUp only from the thread the send named', () => {

@@ -92,8 +92,8 @@ async function notForAPod(task: Task, params: SessionStartParams, engine: Sessio
   if (params.byPerson && params.queuedAt) return 'the person asked it to start now'
   const { resolveEngine } = await import('../agents/engine-registry.js')
   if (resolveEngine(engine) !== 'claude') return 'pods have Claude Code only'
-  const { needsMacTools } = await import('../hosts/mac-tools-place.js')
-  if (needsMacTools([task.title, task.description ?? '', params.message ?? ''].join('\n'), task.cwd ?? '', task.tags ?? [])) return 'it needs a Mac\'s tools'
+  const { macToolsNeed } = await import('../hosts/mac-tools-place.js')
+  if (macToolsNeed(task.cwd, task.tags ?? [])) return 'it needs a Mac\'s tools'
   return null
 }
 

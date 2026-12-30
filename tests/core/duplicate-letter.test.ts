@@ -75,7 +75,8 @@ describe('duplicate letters: the pure rules', () => {
   });
 
   it('a resend reason counts from ten characters, either spelling', () => {
-    expect(resendReasonOf({ resend_reason: 'too short' })).toBe('');
+    expect(resendReasonOf({ resend_reason: 'redo' })).toBe('redo');
+    expect(resendReasonOf({ resend_reason: '  ' })).toBe('');
     expect(resendReasonOf({ resend_reason: '  The first one had the wrong account id  ' })).toBe('The first one had the wrong account id');
     expect(resendReasonOf({ resendReason: 'The user asked for it again' })).toBe('The user asked for it again');
   });

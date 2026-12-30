@@ -15,7 +15,7 @@ import { WALNUT_HOME } from '../../src/constants.js'
 import { sendLetterOnce, listLetters, getLetter, archiveAlertLetter } from '../../src/core/human-inbox/store.js'
 import { ALSO_MAX, LETTER_ALSO_MAX, type CredentialAsk } from '../../src/core/human-inbox/credential-ask.js'
 import { letterOpKey } from '../../src/core/human-inbox/walnut-letters/kind.js'
-import { MAC_BATTERY_LOW as macBatteryLow } from '../../src/core/human-inbox/walnut-letters/mac-battery-low.js'
+import { HOST_SIGN_IN } from '../../src/core/human-inbox/walnut-letters/host-sign-in.js'
 import { wipeInbox } from '../helpers/wipe-inbox.js'
 
 const ROOT = path.resolve(__dirname, '../..')
@@ -83,11 +83,9 @@ describe('a full sign-in letter never drops a machine without a word', () => {
 describe('an older Walnut rewriting the index loses no fold', () => {
   it('a round letter keeps its other machines, and an alert that joined a letter is still found there', async () => {
     const round = await signIn('cloudbox', ['__local__'], 'round')
-    const agent = await sendLetterOnce({ subject: macBatteryLow.matter && 'same' in macBatteryLow.matter ? macBatteryLow.matter.samples[0]! : '', type: 'review', markdown: 'Details below.',
-      sender: { sessionId: 'session-agent', taskId: 'task-agent' } }, { quiet: true })
-    const r = macBatteryLow.render('en', macBatteryLow.samples[0])
-    const opKey = letterOpKey(macBatteryLow.id, 'episode-1')
-    const alert = () => sendLetterOnce({ subject: r.subject, type: macBatteryLow.type, markdown: r.markdown, sender: { sessionId: 'external', host: 'local' } }, { opKey, quiet: true })
+    const agent = await signIn('gpubox', [], 'gpu')
+    const opKey = letterOpKey(HOST_SIGN_IN.id, 'episode-1')
+    const alert = () => sendLetterOnce({ subject: 'gpubox refused the sign-in', type: 'review', markdown: 'Sign in again.', credentialAsk: { host: 'gpubox', kind: 'ssh-certificate' }, sender: { sessionId: 'external', host: 'local' } }, { opKey, quiet: true })
     expect((await alert()).letter.id).toBe(agent.letter.id)
     expect((await getLetter(agent.letter.id))?.thread).toHaveLength(1)
 

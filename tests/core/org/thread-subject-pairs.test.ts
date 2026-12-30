@@ -26,9 +26,9 @@ const askedCard = (over: Partial<OrgThread> = {}): OrgThread => ({
   messages: [{ id: 'tm-lead0101', at: iso(30), text: 'the panel flashes every time I open it', via: 'chat' }],
   createdAt: iso(30), updatedAt: iso(29), by: 'task:lead-1', ...over,
 }) as OrgThread
-/** Another request of his handed to the same task. */
+/** Another request of his, handed to another task (`other`). */
 const asked = askedCard
-const other = (over: Partial<OrgThread> = {}): OrgThread => asked({ id: 'th-lead02', title: 'Spring seed budget for the orchard rows', state: 'pending', ...over })
+const other = (over: Partial<OrgThread> = {}): OrgThread => asked({ id: 'th-lead02', title: 'Spring seed budget for the orchard rows', state: 'pending', tasks: ['t-seeds'], ...over })
 /** The task's own card: its result, written two hours ago, not read yet. */
 const fixed = (over: Partial<OrgThread> = {}): OrgThread => ({
   id: 'th-fix001', title: 'Threads panel flash when opened: fixed and live', titled: true, state: 'answered',
@@ -76,14 +76,12 @@ describe('a task\'s result on the subject of its lead\'s own thread', () => {
     expect(pairs([later], [fixed()])).toEqual({ held: new Map(), carried: [] })
   })
 
-  it('words decide which card: a tie, fewer than three shared words, or one place pairs none', () => {
-    const twin = asked({ id: 'th-lead03' })
-    expect(pairs([asked(), twin], [fixed()]).carried).toEqual([])
-    expect(pairs([asked({ title: 'Threads panel colour' })], [fixed()]).carried).toEqual([])
-    // A four-character area name is three pairs in one place ("the model proxy: pay for one more
-    // machine?" is not "the model proxy's usage table is live, one row per account").
-    const area = asked({ title: '\u6a21\u578b\u4ee3\u7406\uff1a\u8981\u4e0d\u8981\u82b1\u94b1\u52a0\u4e00\u53f0\u673a\u5668' })
-    expect(pairs([area], [fixed({ title: '\u6a21\u578b\u4ee3\u7406\u7528\u91cf\u8868\u5df2\u4e0a\u7ebf\uff0c\u6309\u8d26\u53f7\u4e00\u884c' })]).carried).toEqual([])
+  it('the link decides which card, never a title: the one card naming the task, none when two do', () => {
+    expect(pairs([asked({ title: 'Quarterly budget' })], [fixed()]).carried.map((c) => c.carries)).toEqual(['th-lead01'])
+    expect(pairs([asked(), other({ tasks: [FIX] })], [fixed()])).toEqual({ held: new Map(), carried: [] })
+    // A closed one, or one past the window, is no card of that task any more.
+    expect(pairs([asked(), other({ tasks: [FIX], closed: { how: 'acked', at: iso(3), by: 'human' } as never })], [fixed()]).carried).toHaveLength(1)
+    expect(pairs([asked(), other({ tasks: [FIX], updatedAt: iso(15 * 24) })], [fixed()]).carried).toHaveLength(1)
     // Not linked to the task: not read for it.
     expect(pairs([asked({ tasks: ['t-else'] })], [fixed()]).carried).toEqual([])
   })
@@ -138,12 +136,15 @@ describe('a task\'s result on the subject of its lead\'s own thread', () => {
     expect(pairs([asksAgain], [fixed()]).carried).toHaveLength(1)
   })
 
-  it('a task\'s ask outranks its result for the same card, and a result after his answer there is carried', () => {
+  it('a task\'s ask holds a lead\'s unread result only when it is the task\'s one open thread, and with a second one nothing is listed above the lead; a result after his answer there is carried', () => {
     const card = asked({ state: 'answered', reply: 'The task is on it.', replyAt: iso(3), updatedAt: iso(3) })
-    const askHim = fixed({ id: 'th-fix002', title: 'Threads panel flash when opened: which fix do you want', state: 'needs', needsAt: iso(4), reply: 'Two fixes are possible.', replyAt: iso(4) })
-    const r = pairs([card], [fixed(), askHim], { tasks: [task(FIX, { user_status: { state: 'needs', source: 'thread', ask: 'Answer the thread' } as never })] })
-    expect(r.held.get('th-lead01')).toEqual({ task: FIX, title: `Task ${FIX}`, ask: askHim.title, via: 'thread', thread: 'th-fix002' })
-    expect(r.carried.map((c) => c.thread.id)).toEqual(['th-fix001'])
+    const askHim = fixed({ id: 'th-fix002', title: 'Which fix do you want', state: 'needs', needsAt: iso(4), reply: 'Two fixes are possible.', replyAt: iso(4) })
+    const asking = { tasks: [task(FIX, { user_status: { state: 'needs', source: 'thread', ask: 'Answer the thread' } as never })] }
+    expect(pairs([card], [askHim], asking).held.get('th-lead01')).toEqual({ task: FIX, title: `Task ${FIX}`, ask: askHim.title, via: 'thread', thread: 'th-fix002' })
+    const r = pairs([card], [fixed(), askHim], asking)
+    expect(r.held.size).toBe(0)
+    // No record says which of the two is about the lead's card: each stays on the task's own page.
+    expect(r.carried).toEqual([])
     // He answered the task's ask there; its result came after: the result is news, carried.
     const answeredThen = fixed({ needsAt: iso(6), messages: [{ id: 'tm-fix00201', at: iso(5), text: 'take the first fix', via: 'thread' }] as never })
     expect(pairs([asked()], [answeredThen]).carried).toHaveLength(1)

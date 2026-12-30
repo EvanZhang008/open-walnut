@@ -97,7 +97,7 @@ export function followUpJoinTarget(file: Pick<ThreadsFile, 'threads'>, threadId:
   return joinCandidates(file.threads, t, Date.now(), true).find((x) => x.id === want) ?? null;
 }
 
-/** A separate_reason that names the separate piece of work: the branch stands. The same check as a line's apart= (apartOf), so both doors read one rule. Pure. */
+/** A separate_reason was given: the branch stands, as a separate piece of work. The same check as a line's apart= (apartOf), so both doors read one rule. Pure. */
 export const namesSeparateWork = (reason: unknown): boolean => typeof reason === 'string' && !!apartOf({ apart: reason });
 
 /**

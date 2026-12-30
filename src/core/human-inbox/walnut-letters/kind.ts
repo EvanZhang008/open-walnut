@@ -35,23 +35,12 @@ export type StillNeededRule =
   | { none: string };
 
 /**
- * What makes another open letter the same matter as this kind's (the same machine, the same cause),
- * from Walnut or any sender, an agent's included: the store writes this kind's send into that letter
- * as a turn instead of a second letter (store.ts sendLetterOnce, letter-fold.ts). 2026-12-21: an
- * agent wrote "the Mac's battery is at 5%, change the charger", and 17 minutes later the battery
- * alert wrote "the Mac's battery is at 6%, plug it in" as a letter of its own.
- *   - `same`: whether an open letter (its subject and preview) is about this matter; `samples` are
- *     words another sender writes about it, for the guard (tests/core/walnut-letter-matter.test.ts).
- *   - `signIn`: its letter is a sign-in ask; the sign-in fold takes it (credential-ask.ts).
- *   - `none`: why no other letter can be about its matter.
+ * Whether this kind's send may go into another open letter instead of making its own:
+ *   - `signIn`: its letter is a sign-in ask; the sign-in fold takes it by its machine (credential-ask.ts).
+ *   - `none`: it is always a letter of its own, and why. Another sender's letter is never matched by its
+ *     words: two letters about one thing cost less than one told inside a letter about something else.
  */
 export type MatterRule =
-  /**
-   * `same` reads a letter's subject alone, what its sender says the letter is about: a report that
-   * names the battery in its body is no battery letter (2026-12-22: a guard's report took a battery
-   * alert in by its body).
-   */
-  | { same: (subject: string) => boolean; samples: readonly string[] }
   | { signIn: string }
   | { none: string };
 

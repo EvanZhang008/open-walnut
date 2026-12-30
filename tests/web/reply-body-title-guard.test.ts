@@ -1,7 +1,6 @@
 /**
  * A card's reply body never says the card's title again (web/src/components/org/thread-tldr.ts
- * bodyWithoutTitle: a block is left out only when its words ARE the title's, stricter than the head
- * line's tldrSaid, review r1: that rule cut real answers to a question title). 2026-12-18,
+ * bodyWithoutTitle: only a first paragraph that is the title itself, on one line, is left out). 2026-12-18,
  * QA on the user's data: three threads a task opened (answered, pending, closed) drew their title in
  * the head and then again as the first paragraph of the reply, the opener having started with it.
  * The user's rule: the title is never shown twice on a card; nothing is read twice.
@@ -13,10 +12,9 @@
  * summary) and the chat card (its words, full, folded and light). The browser step is tests/e2e/browser/thread-card-headline.spec.ts
  * (titleLeaves: a task-opened card draws its title once).
  *
- * Fails when the rule draws the title again (a first paragraph that is the title, a heading equal to
- * it, one reworded only in case and punctuation, a bold first line), when it takes out a body that
- * only names the title in a longer sentence, a list, a quote or code, an answer that rewords a question
- * title, a paragraph that goes on past a cut title, or a soft-wrapped first line, when a body that was only the
+ * Fails when the rule draws the title again (a first paragraph that is the title, plain, bold or a
+ * heading), when it takes out any other words: the title in other words, case or punctuation, inside a longer
+ * sentence, a list, a quote or code, later in the reply, or a soft-wrapped first line, when a body that was only the
  * title leaves anything to draw; and when a surface draws its body without the rule (the wiring
  * below). Invented garden data.
  */
@@ -31,21 +29,12 @@ const code = (rel: string) => fs.readFileSync(path.join(ROOT, rel), 'utf8').repl
 const TITLE = 'Mulch the rose beds before the frost'
 const REST = 'The bark came on Friday, four bags. Two went under the climbing roses.'
 
-/** The reader's own check: the body's paragraphs, case and marks aside, none of them the title. */
-const words = (s: string) => (s.toLowerCase().match(/[\p{L}\p{N}']+/gu) ?? []).join(' ')
-const saysTitleAlone = (body: string) => [...body.split(/\n\s*\n/), ...body.split('\n')].map(words).includes(words(TITLE))
-
 /** Bodies that say the title as a block of their own: drawn without it, the rest as it was. */
 const SAYS: { kind: string; body: string; left: string }[] = [
   { kind: 'its first paragraph is the title', body: `${TITLE}\n\n${REST}`, left: REST },
   { kind: 'a heading equal to the title', body: `## ${TITLE}\n\n${REST}`, left: REST },
-  { kind: 'a heading glued to its words', body: `# ${TITLE}\n${REST}`, left: REST },
-  { kind: 'the title reworded only in case and punctuation', body: `MULCH the rose-beds, before the frost!\n\n${REST}`, left: REST },
-  { kind: 'a bold first line over its words', body: `**${TITLE}**\n${REST}`, left: REST },
-  { kind: 'a lone first line ending in a full stop', body: `${TITLE}.\n${REST}`, left: REST },
-  { kind: 'the title again after the words', body: `${REST}\n\n**${TITLE}**`, left: REST },
+  { kind: 'a bold first paragraph', body: `**${TITLE}**\n\n${REST}`, left: REST },
   { kind: 'blank lines before the title', body: `\n\n${TITLE}\n\n\n${REST}\n`, left: REST },
-  { kind: 'the title with filler around it', body: `So, mulch the rose beds before the frost?\n\n${REST}`, left: REST },
   { kind: 'only the title', body: TITLE, left: '' },
   { kind: 'only the title, bold, with blank lines', body: `\n**${TITLE}**\n\n`, left: '' },
 ]
@@ -61,6 +50,10 @@ const KEEPS: { kind: string; body: string }[] = [
   { kind: 'a second line that is the title, under a first that is not', body: `${REST}\n${TITLE}` },
   { kind: 'a short word the title happens to use', body: 'Frost.\n\nIt came on Tuesday night.' },
   { kind: 'no title at all', body: REST },
+  { kind: 'the title in other case and punctuation', body: `MULCH the rose-beds, before the frost!\n\n${REST}` },
+  { kind: 'the title with a word around it', body: `So, mulch the rose beds before the frost?\n\n${REST}` },
+  { kind: 'the title again after the words', body: `${REST}\n\n**${TITLE}**` },
+  { kind: 'the title glued to the words under it', body: `**${TITLE}**\n${REST}` },
 ]
 
 /** Each surface, the file that draws it, and its drawing as it hands its body to the rule. */
@@ -80,9 +73,7 @@ const SURFACES: { surface: string; file: string; wired: RegExp[] }[] = [
 describe('the rule: a reply body never says its title again', () => {
   for (const c of SAYS) {
     it(`${c.kind}: left out, the rest as it was`, () => {
-      const out = bodyWithoutTitle(c.body, TITLE)
-      expect(out).toBe(c.left)
-      expect(saysTitleAlone(out), out).toBe(false)
+      expect(bodyWithoutTitle(c.body, TITLE)).toBe(c.left)
     })
   }
   for (const c of KEEPS) {
@@ -92,10 +83,6 @@ describe('the rule: a reply body never says its title again', () => {
   }
   it('with no title it draws the body as it is', () => {
     for (const t of [null, undefined, '', '  ']) expect(bodyWithoutTitle(`${TITLE}\n\n${REST}`, t)).toBe(`${TITLE}\n\n${REST}`)
-  })
-  it('a title cut short says the words before its cut', () => {
-    expect(bodyWithoutTitle(`Mulch the rose beds\n\n${REST}`, 'Mulch the rose beds befo…')).toBe(REST)
-    expect(bodyWithoutTitle(`Mulch the rose beds before\n\n${REST}`, 'Mulch the rose beds befo…')).toBe(REST)
   })
   // Review r1 of 2026-12-18: the head line's looser rule (a reworded question, a cut title's prefix, a
   // soft-wrapped first line) cut real answers. Each keeps every word under its own title.
@@ -112,9 +99,8 @@ describe('the rule: a reply body never says its title again', () => {
       expect(bodyWithoutTitle(c.body, c.title)).toBe(c.body)
     })
   }
-  it('the question title itself, and the cut title itself, are still left out', () => {
+  it('the question title itself is left out', () => {
     expect(bodyWithoutTitle(`${QUESTION}\n\nThe north bed gets more sun.`, QUESTION)).toBe('The north bed gets more sun.')
-    expect(bodyWithoutTitle('Order compost for the raised bed\n\nTwo bags by Friday.', CUT)).toBe('Two bags by Friday.')
   })
 })
 

@@ -105,9 +105,10 @@ describe('what is served', () => {
     expect(servedRequests(thread(his(1), his(2, { sameAs: 'tm-000001', asks: ' Depth in pots ' })))).toEqual([{ ids: ['tm-000001', 'tm-000002'], title: 'Depth in pots' }])
   })
 
-  it('leaves out a line that only says the title again', () => {
+  it('leaves out a line that is the title itself, and no other', () => {
     const about = (asksAbout: string) => servedRequests(thread(his(1, { asks: 'Move the roses', asksAbout })))[0]
-    expect(about('Move the roses.')).not.toHaveProperty('about')
+    expect(about('Move the roses')).not.toHaveProperty('about')
+    expect(about('Move the roses?')).toHaveProperty('about', 'Move the roses?')
     expect(about('To the sunny side, before the frost')).toHaveProperty('about', 'To the sunny side, before the frost')
   })
 

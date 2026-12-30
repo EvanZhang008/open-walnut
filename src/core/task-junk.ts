@@ -4,14 +4,13 @@
  *
  * Used by BOTH the search index (the task serializer skips junk at insert time
  * and the sweep removes already-indexed junk) and the recent-task ledger
- * (task-ledger.ts). Evidence for why this exists: pure-title probe tasks from
- * E2E runs ("Burst message echo test", "V6 unread dot probe") and test
- * projects kept outranking real tasks in task_search (0.875 vs 0.4 on
- * 2026-08-12 "which task did X" queries).
+ * (task-ledger.ts). Evidence for why this exists: test projects kept
+ * outranking real tasks in task_search (on "which task did
+ * X" queries).
  *
- * Deliberately conservative: project-level rules only for the search index
- * (an exact BM25 hit on a real task must never be filtered), plus a
- * title-level probe heuristic that ONLY the ledger applies (isLedgerJunk).
+ * A task's own words never make it junk: a real task can be named "fix the
+ * deploy smoke test". A task a test run made carries its stamp
+ * (`plugin_only`, test-run.ts), which the index and the ledger leave out.
  */
 import { isInboxProject } from './inbox-project.js';
 import type { Task } from './types.js';
@@ -40,9 +39,8 @@ export function isJunkProject(project: string | undefined | null): boolean {
 }
 
 /** Task-level junk check for ranked surfaces (search index, ledger base). */
-export function isJunkTask(task: Pick<Task, 'project' | 'title'>): boolean {
-  if (isJunkProject(task.project)) return true;
-  return false;
+export function isJunkTask(task: Pick<Task, 'project'>): boolean {
+  return isJunkProject(task.project);
 }
 
 /**
@@ -64,25 +62,7 @@ export const SEARCH_ASK_TAG = 'walnut:ai-search-ask';
  *
  * Keyed on the tag, not the project: the project name is user-visible and
  * renameable, and `source` is plain 'local' like any other local task.
- *
- * Deliberately separate from isLedgerJunk, whose contract is scoped to the
- * recent-task ledger — this one must apply to the search index too.
  */
 export function isSearchArtifact(task: Pick<Task, 'tags'>): boolean {
   return task.tags?.includes(SEARCH_ASK_TAG) ?? false;
-}
-
-/**
- * Stricter check applied ONLY to the ledger (never the search index): recent
- * E2E probe tasks land in Inbox with test-ish titles and, being the newest
- * tasks, would sit at the very top of a recency-sorted ledger.
- */
-export function isLedgerJunk(task: Pick<Task, 'project' | 'title'>): boolean {
-  if (isJunkTask(task)) return true;
-  const title = (task.title ?? '').trim();
-  // Probe-style titles: "Burst message echo test", "V6 unread dot probe",
-  // "Response and command compliance tests". Word-bounded so a real task like
-  // "Fix test:quick pipeline" (has a colon-qualified token) still passes — the
-  // heuristic is only about bare trailing/leading probe words.
-  return /\b(probe|echo test|e2e[- ]test|smoke test|compliance tests?)\b/i.test(title);
 }

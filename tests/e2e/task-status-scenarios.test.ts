@@ -210,7 +210,7 @@ describe('every surface shows the same state after every step', () => {
     const refused = await send({})
     expect(refused.status).toBe(409)
     expect(JSON.stringify(await refused.json())).toContain('task_snoozed')
-    expect((await send({ snooze_reason: 'short' })).status).toBe(409)
+    expect((await send({ snooze_reason: '  ' })).status).toBe(409)
     const raised = await send({ snooze_reason: 'The vendor deadline moved to tomorrow morning' })
     expect(raised.status, await raised.clone().text()).toBe(201)
     // The reason leads the letter, so the user reads why it came before the date.

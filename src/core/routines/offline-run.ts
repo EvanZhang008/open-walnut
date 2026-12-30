@@ -25,7 +25,7 @@
  *
  * Which routines (offlinePortability, item by item): enabled; no check, wake counter
  * or init batch; a `session` routine with a target or a `main-agent` one; instructions
- * that ride a start, name no task card, no Mac tool and no file but notes; and either
+ * that ride a start, name no task card and no file but notes; and either
  * declared portable (`placement.portable` on its config) or owned by the org's Main or
  * a lead. The owner's own folder (a repo, its task dir) never pins it: the run is in
  * the host's Walnut home. A routine whose owner's conversation is on that host already
@@ -45,7 +45,6 @@ import { START_CONTEXT_MAX, START_MESSAGE_MAX, START_TASK_TOKEN, validateClockSt
 import { listEntityRefs } from '../../utils/entity-refs.js';
 import type { CronJob } from '../cron/types.js';
 import { isUnder, namedPaths, namesTooManyPaths } from '../hosts/named-paths.js';
-import { MAC_TAG, macToolsMustLeave, needsMacTools } from '../hosts/mac-tools-place.js';
 import { AGENT_MEMORY_MAX_CHARS, agentMemoryHead } from '../sessions/agent-memory.js';
 import { routinePlacementOf, walnutHomeOn } from './run-placement.js';
 import { pickDeliverySession, type DeliverySessionCandidate } from './session-target.js';
@@ -131,10 +130,6 @@ export function offlinePortability(
   if (!message.trim()) return { ok: false, why: 'its instructions are empty' };
   if (message.length > START_MESSAGE_MAX) return { ok: false, why: 'its instructions are too long to carry' };
   if (listEntityRefs(message).length > 0) return { ok: false, why: 'it names a card (a task or project pill) this server expands' };
-  // A detached run has a Mac's tools only on a Mac: a Mac that leads keeps such a routine for its own
-  // runs (as before); a leader that is no Mac never runs it itself, so it may go to a host that is one.
-  const needsMac = needsMacTools(message, undefined);
-  if (needsMac && !macToolsMustLeave('__local__')) return { ok: false, why: 'it needs the Mac\'s tools' };
   if (namesTooManyPaths(message)) return { ok: false, why: 'it names more files than are checked' };
   const notesDir = env.notesDir.replace(/\/+$/, '');
   const notes: NoteRef[] = [];
@@ -146,7 +141,7 @@ export function offlinePortability(
   const checked = routinePlacementOf(config.placement);
   if (!checked.ok) return { ok: false, why: `its placement is not valid (${checked.error})` };
   const declared = !!checked.placement;
-  const capabilities = needsMac ? [...new Set([...(checked.placement?.capabilities ?? []), MAC_TAG])] : checked.placement?.capabilities ?? [];
+  const capabilities = checked.placement?.capabilities ?? [];
   if (owner && owner.phase === 'COMPLETE') return { ok: false, why: 'its owner task is complete' };
   if (declared || type === 'main-agent') return { ok: true, notes, declared, needsOrgOwner: false, capabilities };
   if (!owner) return { ok: true, notes, declared, needsOrgOwner: true, capabilities };

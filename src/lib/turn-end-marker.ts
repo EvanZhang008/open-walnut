@@ -27,7 +27,7 @@ import { readAboutTag, stripAboutTag } from '../core/org/message-about.js';
 import { stripCardTags } from './card-tag.js';
 import { FENCE, INDENTED_CODE, stripInternalLines } from './internal-lines.js';
 // The web client reads the hidden lines of a reply through this module (@open-walnut/turn-end-marker).
-export { threadLineForm, type ThreadLineForm } from './internal-lines.js';
+export { isWalnutTagStart } from './internal-lines.js';
 export { hiddenLinesOf, replyPartsOf, type ReplyPart } from './reply-parts.js';
 
 export const NO_ACTION_TAG = '<walnut-turn status="agent-ack"/>';
@@ -133,8 +133,7 @@ export function stripTurnMarker(text: string, streaming = false): string {
   // and go first, as in the history parse: the tasks line of an Org chat (message-about.ts) is
   // read among the last lines, which a report after it would push out. The tasks line goes
   // next: it may follow the marker.
-  // A kept thread block's wrapper tag goes too (StripOptions): kept, it ran the block's lines together.
-  text = stripAboutTag(stripInternalLines(text, streaming, { keptBlockWrappers: 'drop' }), streaming);
+  text = stripAboutTag(stripInternalLines(text, streaming), streaming);
   const read = readTurnMarker(text);
   if (read.noAction) return read.text;
   if (!streaming) return text;

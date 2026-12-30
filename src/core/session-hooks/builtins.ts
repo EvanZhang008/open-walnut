@@ -14,7 +14,7 @@ import { bus, EventNames } from '../event-bus.js';
 import { log } from '../../logging/index.js';
 import { hostTryLevel } from '../session-channel/leader-links.js';
 import { buildTitleQuestion } from '../session-title-backend.js';
-import { cleanTitleAnswer, screenTitle } from '../title-answer.js';
+import { cleanTitle, cleanTitleAnswer, screenTitle } from '../title-answer.js';
 import { configuredUiLanguage, nonEnglishUiLanguage, uiLanguageName } from '../ui-language.js';
 import { cutEnd, cutStart } from '../text-cut.js';
 import { NOT_THE_USERS_DECISION, USER_KINDS, USER_KIND_WORDS, userKindFromLine } from '../org/user-kind.js';
@@ -549,6 +549,12 @@ function extractLabeledField(report: string, labelPattern: string): string {
   return m ? m[1].trim() : '';
 }
 
+/** Whether a report field says nothing: missing, or exactly a token that means an empty field
+ *  (`none`, `n/a`, `unchanged`). A value that only begins with one of them ("None of the tests ran") is a value. */
+function saysNothing(text: string): boolean {
+  return !text || /^[`"']?(none|n\/a|unchanged)[`"']?\.?$/i.test(text.trim());
+}
+
 /** 300-char cap per tip field: the recap tip (web/src/components/sessions/
  *  SessionRecapTip.tsx) renders the FULL text with wrapping — this server-side
  *  cap is what bounds each row to ~5 lines worst case. */
@@ -566,9 +572,8 @@ export function readRecapTipFields(
 ): Pick<SessionRecord, 'recap' | 'recapAt' | 'overview' | 'overviewAt'> | null {
   const read = (label: string): string | undefined => {
     const text = extractField(report, label).replace(/\s+/g, ' ').trim();
-    // A prefix match: "unchanged from last turn." is the same non-answer, and a
-    // hedged one is worse shown than dropped. cutEnd keeps a surrogate pair whole.
-    if (!text || /^unchanged\b/i.test(text)) return undefined;
+    if (saysNothing(text)) return undefined;
+    // cutEnd keeps a surrogate pair whole.
     return text.slice(0, cutEnd(text, RECAP_TIP_FIELD_MAX));
   };
   const recap = read('RECAP');
@@ -599,7 +604,7 @@ const OTHERS_KINDS = new Set(['lead', 'task', 'outside', 'machine', 'own']);
 export function readStatusReport(report: string, now: Date = new Date()): StatusReport | null {
   const read = (label: string): string | undefined => {
     const text = extractField(report, label).replace(/\s+/g, ' ').trim();
-    if (!text || /^(none|n\/a|unchanged)\b\.?$/i.test(text)) return undefined;
+    if (saysNothing(text)) return undefined;
     return text.slice(0, cutEnd(text, STATUS_FIELD_MAX));
   };
   const stateWord = (read('FOR_USER_STATE') ?? '').toLowerCase();
@@ -689,9 +694,9 @@ function readAskShape(report: string, read: (label: string) => string | undefine
     : kindWord.startsWith('text') ? 'text' : undefined;
   const raw = extractField(report, 'FOR_USER_ASK_OPTIONS').trim();
   // A yes-no ask that names its options is a single choice: its options are its keys.
-  const kind = kind0 === 'yes_no' && raw && !/^(none|n\/a)\b\.?$/i.test(raw) ? 'single' : kind0;
+  const kind = kind0 === 'yes_no' && !saysNothing(raw) ? 'single' : kind0;
   if (kind) out.ask_kind = kind;
-  if ((kind === 'single' || kind === 'multi') && raw && !/^(none|n\/a)\b\.?$/i.test(raw)) {
+  if ((kind === 'single' || kind === 'multi') && !saysNothing(raw)) {
     // " | " as the prompt asks; a list written one option per line is read the same way.
     const parts = raw.includes('|') ? raw.split('|') : raw.split(/\r?\n/);
     const options = parts.map((part, i) => {
@@ -705,7 +710,7 @@ function readAskShape(report: string, read: (label: string) => string | undefine
     if (kind === 'multi' && options.length === 1) out.ask_kind = 'single';
   }
   const more = extractField(report, 'FOR_USER_ASK_MORE').replace(/[^\S\n]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim();
-  if (more && !/^(none|n\/a|unchanged)\b\.?$/i.test(more)) out.ask_more = more.slice(0, cutEnd(more, 2000));
+  if (!saysNothing(more)) out.ask_more = more.slice(0, cutEnd(more, 2000));
   return out;
 }
 
@@ -860,7 +865,7 @@ export function decideNotify(report: string, dedupKey: string): string | null {
   const signal = extractField(report, 'PHASE_SIGNAL').toLowerCase();
   const status = extractField(report, 'STATUS').toLowerCase();
   const blockers = extractField(report, 'BLOCKERS').trim();
-  const isBlocked = /^blocked/.test(status) || (!!blockers && !/^none\b/i.test(blockers));
+  const isBlocked = /^blocked/.test(status) || !saysNothing(blockers);
 
   let kind: string | null = null;
   if (signal.startsWith('plan-written')) kind = 'plan-written';
@@ -880,7 +885,7 @@ export function decideNotify(report: string, dedupKey: string): string | null {
   const did = extractField(report, 'WHAT_I_DID').replace(/\s+/g, ' ').trim();
   const next = extractField(report, 'NEXT_STEPS').replace(/\s+/g, ' ').trim();
   let msg = did ? `${NOTIFY_SIGNALS[kind]}: ${did}` : NOTIFY_SIGNALS[kind];
-  if (kind === 'blocked' && blockers && !/^none\b/i.test(blockers)) {
+  if (kind === 'blocked' && !saysNothing(blockers)) {
     msg += ` Blocker: ${blockers.replace(/\s+/g, ' ').trim()}`;
   }
   if (next) msg += ` Next: ${next}`;
@@ -943,7 +948,7 @@ export async function applyTitleDirective(taskId: string, directive: string, exp
     if (!m) return; // malformed → treat as unchanged (never guess)
     const kind = m[1].toLowerCase() === 'rewrite' ? 'rewrite' : 'topic';
     // A rewrite names what the work turned out to be, so it is not held to the first words;
-    // it is still never an error line or reply prose (title-answer.ts), and its masked words are the ones written.
+    // it is still never an error line (title-answer.ts), and its masked words are the ones written.
     const value = screenTitle(m[2].replace(/\s+/g, ' ').trim());
     if (!value) return;
 
@@ -1789,7 +1794,7 @@ async function titleViaSideQuestion(
       await new Promise((r) => setTimeout(r, autoTitleRetryDelayMs));
       answer = (await live.askSideQuestion(question, 60_000)).trim();
     }
-    return cleanTitleAnswer(answer, { words: message });
+    return cleanTitleAnswer(answer);
   } catch (err) {
     log.session.warn('session-auto-title: side-question title failed', {
       errorKind: err instanceof Error ? err.name : typeof err,
@@ -1818,7 +1823,7 @@ async function titleViaAcpSelfReport(
   try {
     const answer = (await acp.requestTurnCompleteSelfReport(
       buildTitleQuestion(message, placeholder, requirement), 60_000)).trim();
-    return cleanTitleAnswer(answer, { words: message });
+    return cleanTitleAnswer(answer);
   } catch (err) {
     log.session[hostTryLevel(err)]('session-auto-title: acp self-report title failed', {
       errorKind: err instanceof Error ? err.name : typeof err,
@@ -1850,8 +1855,8 @@ async function titleViaCliTitler(
     await new Promise((r) => setTimeout(r, autoTitleRetryDelayMs));
     title = await live.generateSessionTitle(description, 10_000);
   }
-  // The CLI's titler answers in prose too (an error line when the CLI cannot reach its model).
-  return title ? cleanTitleAnswer(title, { words: message }) : null;
+  // Its answer is the title itself, or an error line when the CLI cannot reach its model.
+  return title ? cleanTitle(title) : null;
 }
 
 /**

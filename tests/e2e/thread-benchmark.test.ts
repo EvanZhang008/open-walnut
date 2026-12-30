@@ -92,7 +92,7 @@ describe('the Threads benchmark', () => {
     expect(await fileExists()).toBe(false)
   })
 
-  it('counts a day: what his messages opened, the merge, his own close and the close he asked an agent for', async () => {
+  it('counts a day: what his messages opened, the merge, his own close and the closes an agent made on his word', async () => {
     await setSwitch(true)
     const [timetable, timetableAgain, rope, crane, boat] = ids
     const session = { apiBase: root, origin: '__local__', callerMode: 'session', callerSid: LEAD_SID } as const
@@ -124,8 +124,8 @@ describe('the Threads benchmark', () => {
     const counts = summed(run.json.rows.map((r) => r.row))
     // Five chat messages and the two follow-ups; five threads opened, one merged by the lead's session within the minute, four of their own.
     expect(counts).toMatchObject({ messages: 7, opened: 5, merged: 1, mergedFast: 1, kept: 4, nodeOpened: 0, splits: 0, hisMerges: 0, agentMerges: 1, walnutMerges: 0, sessionMerges: 1, chatOpened: 0, chatJoins: 0 })
-    // His own close, the close he asked the agent for, and the close the agent made on his reaction: three classes.
-    expect(counts.closed).toMatchObject({ himself: 1, asked: 1, his_word: 1, walnut: 0, node: 0, reacted: 0 })
+    // His own close, and the two the agent made quoting him: a request to close and a reaction alike.
+    expect(counts.closed).toMatchObject({ himself: 1, his_word: 2, walnut: 0, node: 0, reacted: 0 })
     const newest = run.json.rows[0].row
     expect(newest.open).toMatchObject({ total: 1 })
     // Counts only: no model read on a row, no count of model calls in the answer.
@@ -147,7 +147,7 @@ describe('the Threads benchmark', () => {
     expect(op.ok, JSON.stringify(op)).toBe(true)
     const outcome = JSON.stringify(op)
     expect(outcome).toContain('his 7 message(s) opened 5 thread(s); 1 (20%) were merged into another')
-    expect(outcome).toContain('1 by him in the list, 1 by an agent he asked, 1 by an agent on his word otherwise')
+    expect(outcome).toContain('1 by him in the list, 2 by an agent on his word')
     expect(outcome).toContain('Merges made: 0 by him in the list, 1 by an agent or Walnut (0 by Walnut, 1 by a session)')
     expect(outcome).not.toMatch(/model read/i)
     expect((await api('GET', '/api/v1/thread-benchmark?days=0')).status).toBe(400)

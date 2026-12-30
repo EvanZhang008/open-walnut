@@ -134,11 +134,11 @@ describe('a card split out is its own matter; one rule for a separate piece of w
     const file = await readThreads(taskId)
     const split = { ...file, threads: file.threads.map((t) => (t.id === fresh ? { ...t, splitOut: at(41) } : t)) }
     expect(followUpJoinTarget(split, fresh, hedge)).toBeNull()
-    for (const why of ['another separate thing', 'a different subject', '<why> of it all', 'short']) {
+    for (const why of ['<why>', ' ']) {
       expect(namesSeparateWork(why), why).toBe(false)
       expect(apartOf({ apart: why }), why).toBeNull()
     }
-    for (const why of ['ordering new beech whips for the gap', 'the compost bin rebuild']) {
+    for (const why of ['ordering new beech whips for the gap', 'a different subject', 'short']) {
       expect(namesSeparateWork(why), why).toBe(true)
       expect(apartOf({ apart: why }), why).toBe(why)
     }

@@ -1453,9 +1453,7 @@ final class SessionConversationStore {
     ///    after it;
     ///  - never, unless it holds everything, a run whose message is still a bubble on the
     ///    page, nor anything after that run: the bubble's place is the run's.
-    /// `listHidden`: the experiment threads_list_hidden as the phone reads it now, standing in for the
-    /// leader's parse-time value, which a read does not carry: a flip between the parse and this read
-    /// can leave a drawn reply unmatched, which keeps the drawn copy until the next read.
+    /// `listHidden`: the switch of a retired experiment, which changes nothing (`InternalLines.strip`).
     static func carried(_ drawn: [StreamDrawn], brought: [ChatMessage], merged: [ChatMessage],
                         leaderBuilt: Bool, listHidden: Bool) -> Int {
         guard !drawn.isEmpty else { return 0 }

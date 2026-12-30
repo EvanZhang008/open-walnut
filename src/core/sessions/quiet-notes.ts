@@ -4,12 +4,10 @@
  * one task got 24 in a night, three in the same minute, and every one woke its session to re-read
  * its whole context and answer with an agent-ack).
  *
- * A send that asks for no reply and says it needs none (`wake: false` on task_send, or a script's
- * note that ends "No reply needed") is held (held-notices.ts) and rides in front of the target's
- * next message instead. Every such note from the same sender waits under one key, so a burst
- * reads as ONE notice: each note's time and title, and its words without the sentences an earlier
- * note in the same notice already said. A task's own note (`whole`, the sender is a session) is
- * quoted whole instead: every line and sentence as sent, never cut, never pushed out by newer ones
+ * A send that says so in its `wake: false` field (never in its words) is held (held-notices.ts) and
+ * rides in front of the target's next message instead. Every such note from the same sender waits
+ * under one key, so a burst reads as ONE notice: each note's time, title and words. A task's own
+ * note (`whole`, the sender is a session) is quoted as sent, never cut, never pushed out by newer ones
  * (2026-11-23, the user: a task's message is never lost). Kept on disk like every held notice
  * (held-notices-store.ts): a restart keeps what waits, and each note is written there before its
  * send is answered. A note is held once by its message id, so a replay of the same send holds
@@ -37,20 +35,6 @@ import { QUIET_NOTE_KEY, WHOLE_HELD_MAX_BYTES, keptWhole, storeLoading, storeOpe
 export { QUIET_NOTES_OUTCOME };
 const NOTE = 'notes that asked for no reply, held instead of starting a turn each: not a request';
 
-/** A script's note that says it needs no answer: its last sentence says so. */
-const NO_REPLY_RE = /\bno (?:reply|answer|response)(?: is)? needed\.?\s*$/i;
-
-/**
- * Does this send ask nothing of its reader? Explicit `wake: false` always; a script's own note
- * (an anonymous sender that named itself) when its last words say no reply is needed. A session's
- * note only by `wake: false`: a task's words that end that way may still carry work.
- */
-export function asksNothing(input: { wake?: boolean; text: string; automation?: boolean }): boolean {
-  if (input.wake === false) return true;
-  if (input.wake === true) return false;
-  return input.automation === true && NO_REPLY_RE.test(input.text.trim());
-}
-
 export type QuietNoteBy = 'session' | 'script' | 'walnut';
 
 export interface QuietNotePart {
@@ -71,34 +55,21 @@ export interface QuietNotePart {
   /** The sending session's task: where its sender is told when that session is gone. */
   fromTask?: string;
   /**
-   * A task's own words (the sender is a session): quoted as sent, no cut and no sentence left out,
+   * A task's own words (the sender is a session): quoted as sent, no cut,
    * never pushed out by the fold cap nor expired by age (held-notices-store.ts keptWhole).
    */
   whole?: boolean;
 }
 
-/** A sentence this long said again is a repeat; a short one ("Done.") is news in its own note. */
-const REPEAT_MIN = 16;
 /** The most of one note's words a held notice keeps (a `whole` note is kept as sent). */
 export const QUIET_NOTE_TEXT_MAX = 2000;
 
-/** One line's sentences without the long ones already said; `said` learns this line's. */
-function freshSentences(line: string, said: Set<string>): string {
-  const parts = line.trim().split(/(?<=[.!?])\s+(?=\S)/).filter(Boolean);
-  return parts.filter((s) => {
-    if (s.length < REPEAT_MIN) return true;
-    if (said.has(s)) return false;
-    said.add(s);
-    return true;
-  }).join(' ');
-}
-
 /**
- * The lines a part's block quotes: a `whole` part's every line as sent, else cut and without repeats.
+ * The lines a part's block quotes: a `whole` part's every line as sent, else cut and without blank lines.
  * A task's note held before notes were kept whole (no marker) was stored cut to one character past
  * QUIET_NOTE_TEXT_MAX: it reads with the ellipsis, and a line saying it was cut then.
  */
-function quotedLines(p: QuietNotePart, said: Set<string>): string[] {
+function quotedLines(p: QuietNotePart): string[] {
   if (keptWhole(p)) {
     const chars = [...p.text];
     const cutBefore = p.whole === undefined && chars.length === QUIET_NOTE_TEXT_MAX + 1;
@@ -107,20 +78,15 @@ function quotedLines(p: QuietNotePart, said: Set<string>): string[] {
     return cutBefore ? [...lines, `(cut to ${QUIET_NOTE_TEXT_MAX} characters when it was held, by an earlier Walnut that did not keep notes whole)`] : lines;
   }
   const text = [...p.text].length > QUIET_NOTE_TEXT_MAX ? `${[...p.text].slice(0, QUIET_NOTE_TEXT_MAX).join('')}…` : p.text;
-  return text.split('\n').map((l) => freshSentences(l, said)).filter((l) => l.trim()).map(quoteLine);
+  return text.split('\n').map((l) => l.trim()).filter(Boolean).map(quoteLine);
 }
 
 /**
- * The words of each part, line by line, without a long sentence an earlier part of the same notice
- * already said (a `whole` part, a task's, is quoted as sent); every quoted line starts with ">", so
- * no line of the sender's reads as Walnut's.
+ * The words of each part, line by line; every quoted line starts with ">", so no line of the
+ * sender's reads as Walnut's.
  */
 export function renderQuietNotes(from: string, parts: readonly QuietNotePart[], dropped = 0): string {
-  const said = new Set<string>();
-  const blocks = parts.map((p) => {
-    const lines = quotedLines(p, said);
-    return [noteHead(p.at, p.title), ...lines].join('\n');
-  });
+  const blocks = parts.map((p) => [noteHead(p.at, p.title), ...quotedLines(p)].join('\n'));
   const count = parts.length === 1 ? 'A note' : `${parts.length} notes`;
   return buildWalnutMessage({
     kind: 'notification',

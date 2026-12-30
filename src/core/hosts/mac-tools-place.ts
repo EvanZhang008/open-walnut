@@ -2,18 +2,14 @@
  * Work that needs a Mac's tools (Xcode, simulators, Keychain, the user's screen) runs on a Mac. While a
  * Mac led, the server's own machine was one, so such work stayed on it. After a leader switch to a
  * box that is no Mac (docs/reference/leader-switch.md) it goes to a Mac host Walnut reaches (the old
- * leader, through its door or its daemon link), by how sure Walnut is that it needs one
- * (macToolsNeed):
- *   - strong (a `mac-only` or `host:mac` tag, an iOS or Xcode folder or project, a Mac-only command
- *     its launch names): to a Mac, or it waits for one in the start queue (an automatic start or a
- *     routine run, while a Mac it knows is out of reach: capable-host-wait.ts, one clock for both),
- *     or it does not start, and says which Macs Walnut knows and why none can take it now. A resume
- *     Walnut would make by itself waits the same way (sessions/mac-resume-hold.ts). It never runs on
- *     the box that is no Mac by Walnut's own choice;
- *   - words alone (a brief that mentions iOS or the Keychain): to a Mac that can take it now, else
- *     where placement puts it, with one plain sentence saying it is no Mac (macLackSentence).
- * A host or a folder a person named, or a `host:local` tag, keeps the work there, with that
- * sentence. On a Mac leader nothing here changes anything.
+ * leader, through its door or its daemon link), or it waits for one in the start queue (an automatic
+ * start or a routine run, while a Mac it knows is out of reach: capable-host-wait.ts, one clock for
+ * both), or it does not start, and says which Macs Walnut knows and why none can take it now. A
+ * resume Walnut would make by itself waits the same way (sessions/mac-resume-hold.ts). It never runs
+ * on the box that is no Mac by Walnut's own choice. What needs a Mac is read from records
+ * (macToolsNeed: a tag, an iOS or Xcode folder, a declared capability), never from a brief's words.
+ * A host or a folder a person named, or a `host:local` tag, keeps the work there, with one plain
+ * sentence saying it is no Mac (macLackSentence). On a Mac leader such work stays on its Mac.
  *
  * Which hosts are Macs: what Walnut already records of each (the platform its daemon reported, kept
  * in the host's profile, or the `macos` tag the person declared: hosts/capability-reader.ts), never
@@ -70,7 +66,7 @@ export function macToolsHead(why: string): string {
 /**
  * Why Mac-tools work did not start, as a clause after "Task <id> did not start: " or "Not started: ":
  * what it needs, that this machine is no Mac, and each Mac Walnut knows with why it cannot take it.
- * `why`: macToolsWhy's words ("it mentions \"xcodebuild\""); `unknown`: hosts with no system on record.
+ * `why`: macToolsNeed's words ("it is tagged mac-only"); `unknown`: hosts with no system on record.
  */
 export function noMacSentence(why: string, candidates: MacCandidate[], unknown: string[] = []): string {
   const head = macToolsHead(why);
@@ -165,93 +161,46 @@ export async function macToolsDecision(
   return { host: pick.host, moved: true, from, reason, hosts: views, forFiles: true };
 }
 
-/** Words that say the work needs the Mac itself (or its user's screen): macOnlyReason, a Mac leader's pin. */
-const MAC_ONLY = /\b(ios|ipados|iphone|ipad|xcode|xcodebuild|xcrun|simulators?|testflight|swiftui|app store connect|mac app|macos|wkwebview|webkit|safari|peekaboo|osascript|browser[- ]relay|keychain|launchctl|launchd|touch id|(?:on|this|the|my|his|her|their) mac|mac's|my screen|his screen|her screen|their screen|the user's screen|screen recording)\b/i;
-
 /**
- * The Mac's own tools by name: work that needs them runs on a Mac whatever else it says. A place
- * the result is checked in ("the Mac app", "WKWebView", "Safari") is no tool the work runs: a web
- * or server change builds and tests on any host, and its WebKit check runs on the Mac from there
- * (2026-11-12: four web tasks whose briefs said "check it in the Mac app" stayed on a Mac at load
- * 150, their test runs held by its load watchdog).
+ * The tags put on a task to say where it runs. `mac-only` and `host:mac`: it needs a Mac.
+ * `host:local`: it stays on the machine Walnut runs on; where that is a Mac both read the same, and
+ * where it is not the work stays there all the same, saying what it lacks (macToolsNeed `stays`).
+ * A plain word is stored as a label (tag-model.ts): `mac-only` reads `label:mac-only` on a task.
+ * Documented in docs/reference/leader-switch.md ("Work that needs a Mac's tools").
  */
-const MAC_TOOLS = /\b(ios|ipados|iphone|ipad|xcode|xcodebuild|xcrun|simulators?|testflight|swiftui|app store connect|macos|peekaboo|osascript|keychain|launchctl|launchd|touch id|browser[- ]relay|my screen|his screen|her screen|their screen|the user's screen|screen recording)\b/i;
-const THIS_MAC = /\b(?:on this|on my|this) mac\b/i;
-
-/**
- * Commands that exist only on macOS, and an Xcode project by its file: named in what a start or a
- * run is told to do (its launch), the work runs them. A word about iOS or the Keychain in a brief is
- * not: a web change's brief names the phone it is checked on (2026-11-29 review: such a brief was
- * refused on a Linux leader while the Mac slept).
- */
-const MAC_COMMANDS = /\b(xcodebuild|xcrun|simctl|xcode-select|xctest|notarytool|altool|codesign|osascript|peekaboo)\b|[\w./-]+\.(?:xcodeproj|xcworkspace)\b/i;
-/**
- * The tags a person puts on a task to say where it runs. `mac-only` and `host:mac`: it needs a Mac
- * (strong evidence on any leader). `host:local`: it stays on the machine Walnut runs on; on a Mac
- * leader that machine is a Mac, so both read the same there (needsMacTools, macOnlyReason, as
- * always); on a leader that is no Mac it stays there all the same, saying what it lacks (macToolsNeed
- * `stays`). Documented in docs/reference/leader-switch.md ("Work that needs a Mac's tools").
- */
-const MAC_PIN_TAG = /^(mac-only|host:mac)$/i;
+const MAC_PIN_TAG = /^((?:label:)?mac-only|host:mac)$/i;
 const HERE_PIN_TAG = /^host:local$/i;
-const pinnedTag = (tags: readonly string[]) => tags.some((t) => MAC_PIN_TAG.test(t) || HERE_PIN_TAG.test(t));
 const IOS_FOLDER = /(^|\/)(ios-native|[^/]+\.xcodeproj|[^/]+\.xcworkspace)(\/|$)/;
 
 /**
- * Why work needs a Mac's tools, in words for a sentence ("it mentions \"xcodebuild\""), and how sure
- * that is. `stays`: a `host:local` tag keeps it on the machine Walnut runs on, which is no Mac.
+ * Why work needs a Mac's tools, in words for a sentence ("it is tagged mac-only"). `stays`: a
+ * `host:local` tag keeps it on the machine Walnut runs on.
  */
-export interface MacToolsNeed { why: string; strong: boolean; stays?: true }
+export interface MacToolsNeed { why: string; stays?: true }
 
 /** Why a `host:local` task stays where it is, in a clause for macLackSentence. */
 export const HERE_TAG_WORDS = 'that tag keeps it on the machine Walnut runs on';
 
 /**
- * Whether the work needs a Mac's tools: strong for a tag, an iOS or Xcode folder, or a Mac-only
- * command or Xcode project `launch` names (its title and the message it starts with; `text` when no
- * launch is given); words alone (MAC_TOOLS, "this Mac") anywhere in `text` are weak. Plain words
- * about the Mac ("it lands on the Mac", "WebKit") are in most briefs and say nothing about where the
- * work runs (task-launch-plan.ts).
+ * Whether the work needs a Mac's tools, from what is recorded about it: its tags, the iOS or Xcode
+ * folder it runs in, the capability tags its routine declares (`placement.capabilities`). Never from
+ * the words of its title or brief: a brief names Xcode, an iPhone or "this Mac" for many reasons, in
+ * any language, and none of them says where the work runs. Whoever writes the brief says that with
+ * the start's host (an alias, or "@macos", "@ios") or a tag.
  */
-export function macToolsNeed(text: string, cwd: string | undefined, tags: readonly string[] = [], launch: string = text): MacToolsNeed | null {
+export function macToolsNeed(cwd: string | undefined, tags: readonly string[] = [], capabilities: readonly string[] = []): MacToolsNeed | null {
   const tag = tags.find((t) => MAC_PIN_TAG.test(t));
-  if (tag) return { why: `it is tagged ${tag}`, strong: true };
+  if (tag) return { why: `it is tagged ${tag.replace(/^label:/, '')}` };
   const here = tags.find((t) => HERE_PIN_TAG.test(t));
-  if (here) return { why: `it is tagged ${here}`, strong: false, stays: true };
-  if (cwd && IOS_FOLDER.test(cwd)) return { why: `its folder ${cwd} is iOS or Xcode work`, strong: true };
-  const cmd = MAC_COMMANDS.exec(launch);
-  if (cmd) return { why: `it mentions "${cmd[0]}"`, strong: true };
-  const m = MAC_TOOLS.exec(text) ?? THIS_MAC.exec(text);
-  return m ? { why: `it mentions "${m[0]}"`, strong: false } : null;
-}
-
-/**
- * Whether the work needs this Mac's tools, as a Mac leader has always read it (a tag, an iOS or Xcode
- * folder, MAC_TOOLS or "this Mac" in the text): such work stays on its Mac. Kept apart from
- * macToolsNeed so a Mac leader's placement is exactly as before.
- */
-export function needsMacTools(text: string, cwd: string | undefined, tags: readonly string[] = []): boolean {
-  if (pinnedTag(tags)) return true;
-  if (cwd && IOS_FOLDER.test(cwd)) return true;
-  return MAC_TOOLS.test(text) || THIS_MAC.test(text);
-}
-
-/** Why a task's work must stay on the Mac, or null: wider than needsMacTools, for a placement that is not toolsOnly. */
-export function macOnlyReason(text: string, cwd: string | undefined, tags: readonly string[] = []): string | null {
-  if (pinnedTag(tags)) return 'it is tagged to stay on the Mac';
-  if (cwd && IOS_FOLDER.test(cwd)) return `its folder ${cwd} is iOS or Xcode work`;
-  const m = MAC_ONLY.exec(text);
-  return m ? `it mentions "${m[0]}", which needs the Mac` : null;
+  if (here) return { why: `it is tagged ${here}`, stays: true };
+  if (cwd && IOS_FOLDER.test(cwd)) return { why: `its folder ${cwd} is iOS or Xcode work` };
+  return capabilities.includes(MAC_TAG) ? { why: `its placement asks for ${MAC_TAG}` } : null;
 }
 
 /**
  * The one plain sentence for Mac-tools work that runs on `where`, which is no Mac: why it would want
- * one, why it is not on one (each Mac and why, or the reason it kept its host), and what it may lack.
+ * one, why it kept its host, and what it may lack.
  */
-export function macLackSentence(why: string, where: string, because: string | { candidates: MacCandidate[]; unknown?: string[] }): string {
-  const reason = typeof because === 'string' ? because
-    : because.candidates.length
-      ? `no Mac can take it now (${because.candidates.map((c) => `${c.label === c.host ? c.host : `${c.label} (${c.host})`}: ${c.why ?? 'it can take it'}`).join('; ')})`
-      : 'no host Walnut knows is a Mac';
-  return `Walnut runs this on ${where}, which is not a Mac, though ${why} (${reason}): a Mac's tools (Xcode, simulators, the Keychain) are not there.`;
+export function macLackSentence(why: string, where: string, because: string): string {
+  return `Walnut runs this on ${where}, which is not a Mac, though ${why} (${because}): a Mac's tools (Xcode, simulators, the Keychain) are not there.`;
 }

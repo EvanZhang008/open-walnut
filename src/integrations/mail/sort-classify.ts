@@ -7,7 +7,7 @@
  * model has not labeled yet (read history, a model that is down) falls back on. The engine composes
  * the final verdict (sort-engine.ts `verdictOf`).
  *
- * User and learned rules always run first (file order, first match wins), then the eight built-ins.
+ * User and learned rules always run first (file order, first match wins), then the seven built-ins.
  * `unknown` recipients are never evidence: no rule treats a missing recipient list as "not addressed
  * to me".
  */
@@ -16,7 +16,7 @@ import { compileSubjectPattern, ruleOffReason } from './sort-regex-safety.js'
 import type { ClassifyResult, CompiledRule, GroupId, SortFeatures } from './sort-types.js'
 
 /** Bump when the built-in table below changes: every cached verdict is then recomputed. */
-export const BUILTIN_REV = 3
+export const BUILTIN_REV = 4
 
 export const IMPORTANT = 'important'
 /** A rule's "not important, let Walnut pick the group" (and every built-in's no). Never stored. */
@@ -80,10 +80,14 @@ export const BUILTIN_RULES: ReadonlyArray<BuiltinRule> = [
   {
     id: 'b-correspondent', reason: 'builtin:correspondent', important: true,
     why: 'You have written to this sender',
-    test: (f) => f.correspondent && f.addressedToMe === true,
+    test: (f) => f.correspondent && f.addressedToMe !== false,
   },
   {
-    id: 'b-bulk', reason: 'builtin:bulk', important: false, why: 'Marketing sender',
+    id: 'b-list', reason: 'builtin:list', important: false, why: 'Mailing list',
+    test: (f) => f.hasListUnsubscribe || !!f.listId,
+  },
+  {
+    id: 'b-bulk', reason: 'builtin:bulk', important: false, why: 'Bulk mail',
     test: (f) => f.senderKind === 'bulk',
   },
   {
@@ -91,23 +95,16 @@ export const BUILTIN_RULES: ReadonlyArray<BuiltinRule> = [
     test: (f) => f.senderKind === 'transactional',
   },
   {
-    id: 'b-list', reason: 'builtin:list', important: false, why: 'Mailing list',
-    test: (f) => f.hasListUnsubscribe || !!f.listId,
-  },
-  {
     id: 'b-group-alias', reason: 'builtin:group-alias', important: false, why: 'Sent to a group, not to you',
-    test: (f) => f.senderKind === 'person' && f.addressedToMe === false,
+    test: (f) => f.addressedToMe === false,
   },
   {
     id: 'b-direct', reason: 'builtin:direct', important: true, why: 'To you directly',
-    test: (f) => f.senderKind === 'person' && f.addressedToMe === true,
+    test: (f) => f.addressedToMe === true,
   },
+  // Nothing on record says who sent it or to whom: it stays under its sender, unread mail counted there.
   {
-    id: 'b-person', reason: 'builtin:person', important: true, why: 'From a person',
-    test: (f) => f.senderKind === 'person' && f.addressedToMe === 'unknown',
-  },
-  {
-    id: 'b-unknown', reason: 'builtin:unsure', important: false, why: "Walnut can't tell who sent this",
+    id: 'b-unknown', reason: 'builtin:unsure', important: false, why: "Walnut can't tell who this was sent to",
     test: () => true,
   },
 ]

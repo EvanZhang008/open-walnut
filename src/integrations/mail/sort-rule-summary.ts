@@ -12,8 +12,8 @@ export interface SummaryContext {
 }
 
 const SENDER_WORDS: Record<string, string> = {
-  person: 'from a person',
-  bulk: 'from a marketing sender',
+  person: 'from someone you have written to',
+  bulk: 'from a bulk sender',
   transactional: 'from an automated notice sender',
   automated: 'from an automated sender',
   unknown: "from a sender Walnut can't place",
@@ -67,17 +67,16 @@ export function summarizeRule(rule: Pick<Rule, 'when' | 'then' | 'label'> & Pick
 
 /** What Walnut does before (and without) the model: these decide only whether mail needs you. */
 const BUILTIN_SUMMARIES: Record<string, string> = {
-  'b-correspondent': 'From someone you have written to, sent to you directly',
-  'b-bulk': 'From a marketing sender (marketing address, bulk mail header, or the provider says promotions)',
-  'b-transactional': 'From an automated sender (no-reply and notice addresses, auto-generated mail)',
+  'b-correspondent': 'From someone you have written to, unless it was sent to others',
   'b-list': 'Mail from a mailing list',
-  'b-group-alias': 'From a person, sent to a group you are not named in',
-  'b-direct': 'From a person, sent to you directly',
-  'b-person': 'From a person, recipients unknown',
-  'b-unknown': "Everything else: Walnut can't tell who sent it",
+  'b-bulk': 'Bulk mail (its header says so, or the provider says promotions)',
+  'b-transactional': 'Auto-generated mail (its header says so, or the provider says social)',
+  'b-group-alias': 'Sent to a group you are not named in',
+  'b-direct': 'Sent to you directly',
+  'b-unknown': "Everything else: Walnut can't tell who it was sent to",
 }
 
-/** The eight built-ins as Settings lists them. */
+/** The seven built-ins as Settings lists them. */
 export function builtinSummaries(): Array<{ id: string; summary: string; then: string }> {
   return BUILTIN_RULES.map((rule) => ({
     id: rule.id,

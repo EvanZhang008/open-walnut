@@ -188,25 +188,16 @@ describe('titles', () => {
 });
 
 describe('fallbackTakeaway (spec 7.5)', () => {
-  it('skips the preamble sentence of the dense fixture answer', () => {
+  it('is the closing paragraph of the dense fixture answer', () => {
     const { s } = dense();
     const answer = s.rows[s.rows.findIndex((r) => r.uuid === s.ids.head[DENSE_PREAMBLE_QUESTION]) + 1].text;
-    expect(answer.startsWith('Good question.')).toBe(true);
     expect(fallbackTakeaway(answer)).toBe(DENSE_PREAMBLE_TAKEAWAY);
   });
-  it('reads the LAST paragraph, skips short sentences, strips markdown and caps at 160', () => {
-    const md = 'First paragraph is ignored here entirely.\n\nOK. **Short** one. The last paragraph carries the real finding about `flush` order today.';
-    expect(fallbackTakeaway(md)).toBe('The last paragraph carries the real finding about flush order today.');
-    const long = `Sure, ${'word '.repeat(60)}end.`;
-    expect(fallbackTakeaway(long).length).toBeLessThanOrEqual(160);
-    expect(fallbackTakeaway('Tiny. Also tiny.')).toBe('Tiny.');
+  it('reads the whole LAST paragraph, strips markdown and caps at 160', () => {
+    const md = 'First paragraph is ignored here entirely.\n\nOK. **Short** one, about `flush` order today.';
+    expect(fallbackTakeaway(md)).toBe('OK. Short one, about flush order today.');
+    expect(fallbackTakeaway(`Sure, ${'word '.repeat(60)}end.`).length).toBeLessThanOrEqual(160);
     expect(fallbackTakeaway('')).toBe('');
-  });
-  it('a sentence that opens with a preamble is skipped, however long', () => {
-    const real = 'The flush order is what keeps the index right.';
-    for (const s of ['Good question, really', 'great question here', 'Short answer: yes', 'Sure, fine', "I'll check", 'Let me see', 'OK, then']) {
-      expect(fallbackTakeaway(`${s} and a few more words here. ${real}`), s).toBe(real);
-    }
   });
 });
 

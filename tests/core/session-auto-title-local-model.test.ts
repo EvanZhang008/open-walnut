@@ -35,7 +35,7 @@ async function acpTask() {
   const { task } = await addTask({ title: PLACEHOLDER })
   await updateTask(task.id, { cwd: CWD }, { source: 'test' })
   await createSessionRecord(sid, task.id, 'Quick Start', CWD, { title: PLACEHOLDER })
-  const fake = { sessionId: sid, runtimeId: `rt-${sid}`, activity: 'idle', requestTurnCompleteSelfReport: vi.fn(async () => 'Fix the word count in count.py') }
+  const fake = { sessionId: sid, runtimeId: `rt-${sid}`, activity: 'idle', requestTurnCompleteSelfReport: vi.fn(async () => '<title>Fix the word count in count.py</title>') }
   ;(sessionRunner as unknown as { acpSessions: Map<string, unknown> }).acpSessions.set(sid, fake)
   const run = () => sessionAutoTitleHook.handler({
     sessionId: sid, taskId: task.id, task: taskRef(task.id), timestamp: new Date().toISOString(), traceId: 't',

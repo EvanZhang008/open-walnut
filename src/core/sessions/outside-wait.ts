@@ -105,9 +105,6 @@ export const LEAD_PARK_MESSAGE =
   + 'user\'s messages wake it on their own. Leave the phase as it is. To be woken by something outside Walnut '
   + '(a pipeline, a review, a reply), arm a trigger on it (trigger_create with wait:true parks the task).';
 
-/** Shortest `waiting_on` that names a wait (the `project_reason` floor). */
-export const WAITING_ON_MIN = 10;
-
 /**
  * Whether a session caller's write of phase=WAITING on `taskId` may go through (PATCH /tasks/:id,
  * task_update and task_update_bulk). People (no caller) are never checked, nor a task already
@@ -137,7 +134,7 @@ export async function admitSessionPark(
   });
   if (evidence) return { ok: true, evidence };
   if (parksOnlyOnTrigger(task)) return { ok: false, code: 'wait_on_user', message: LEAD_PARK_MESSAGE };
-  if (words.length >= WAITING_ON_MIN) return { ok: true, evidence: 'named' };
+  if (words) return { ok: true, evidence: 'named' };
   return { ok: false, code: 'wait_on_user', message: WAIT_ON_USER_MESSAGE };
 }
 

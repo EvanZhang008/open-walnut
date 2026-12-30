@@ -39,7 +39,7 @@ import { companionNoteWrites } from '../../replica/companion-note-writes.js'
 import type { MessageParam } from '../../model/model.js'
 import type { ProjectedTranscriptMessage } from '../../core/session-projection.js'
 import { ASIDE_ROLE } from '../../core/sessions/said-aloud-row.js'
-import { VALID_PRIORITIES, type ChatEntry, type TaskPhase, type TaskPriority } from '../../core/types.js'
+import { TASK_ROLES, VALID_PRIORITIES, isTaskRole, type ChatEntry, type TaskPhase, type TaskPriority } from '../../core/types.js'
 import { focusTierMatches } from '../../core/task-query.js'
 import { parseSearchPromptMessage } from '../../core/task-search-transcript.js'
 import { VALID_PHASES } from '../../core/phase.js'
@@ -2883,7 +2883,8 @@ apiV1Router.post('/tasks', async (req: Request, res: Response, next: NextFunctio
     const { title, project, priority, due_date: dueDate, start_date: startDate,
       end_date: endDate, description, pinned, focus_tier: focusTier, group_id: groupId,
       launch_cwd: launchCwd, launch_host: launchHost, user_words: userWords, idempotency_key: idempotencyKey, tags,
-      local, director: directorRaw, pure_leader: pureLeaderRaw } = (req.body ?? {}) as {
+      local, director: directorRaw, pure_leader: pureLeaderRaw, role } = (req.body ?? {}) as {
+      role?: unknown
       local?: unknown
       director?: unknown
       pure_leader?: unknown
@@ -2932,6 +2933,8 @@ apiV1Router.post('/tasks', async (req: Request, res: Response, next: NextFunctio
     if (pureLeaderRaw !== undefined && pureLeaderRaw !== null && typeof pureLeaderRaw !== 'boolean') {
       sendError(res, 400, 'bad_request', 'pure_leader must be true, false or null'); return
     }
+    // role (additive, 2026-12-30; task_create): Task.role, what the new subtask is to its parent.
+    if (role !== undefined && !isTaskRole(role)) { sendError(res, 400, 'bad_request', `role must be one of: ${TASK_ROLES.join(', ')}`); return }
     const { addTaskIdempotently, validateIdempotencyKey, TaskCreateConflict } = await import('../../core/task-create-idempotency.js')
     if (idempotencyKey !== undefined) {
       try { validateIdempotencyKey(idempotencyKey) }
@@ -3115,6 +3118,7 @@ apiV1Router.post('/tasks', async (req: Request, res: Response, next: NextFunctio
         ...(local === true ? { source: 'local' as const } : {}),
         ...(director ? { director } : {}),
         ...(typeof pureLeaderRaw === 'boolean' ? { pure_leader: pureLeaderRaw } : {}),
+        ...(role ? { role } : {}),
         // An outside program that named its sender key owns what it creates (core/program-owner.ts):
         // read off the request's credential, never the body; a replay that reuses a task changes nothing.
         ...(programOwner ? { program_owner: programOwner } : {}),

@@ -1,17 +1,15 @@
 /**
  * The class guard of Walnut's own lines in a reply drawn with hidden parts shown (experiment
- * chat_hidden_parts; 2026-12-15: a reply that updated two threads drew six closed lines, a kept status
- * list of four lines read as eight rows, its cut-off ids each a closed line between its lines, and the
+ * chat_hidden_parts; 2026-12-15: a reply that updated two threads drew six closed lines, and the
  * last closed line of a reply jumped in after the turn ended). For ONE reply, everything Walnut hid of
  * its own lines is ONE closed line at the end of the reply's text (hidden-card-lines-model.ts
  * replyDrawn, drawn by ReplyOwnLines), there from the first line hidden while the reply streams.
  *
- * Over every reply of the shared cases (tests/fixtures/internal-lines/cases.json, list-hidden-cases.json,
- * the replies the two other hidden-line guards read), with the thread list switch off and on, as a
+ * Over every reply of the shared cases (tests/fixtures/internal-lines/cases.json) and the ones below, as a
  * saved row (before and after the chat's raw read) and as a live row at every streaming cut (every
  * line), the reply goes the way SessionMessage takes it and:
  *   - at most one closed line is drawn, and it is the last thing of the reply;
- *   - no line Walnut hid of its own (a thread line, a cut-off id, a tag of Walnut's) is drawn outside it;
+ *   - no line Walnut hid of its own (a card line, a tag of Walnut's) is drawn outside it;
  *   - words with only Walnut's own lines between them are one part: the reply's words, unbroken;
  *   - once a live reply has its closed line, it keeps it at every later cut, and the saved row has it.
  * The drawers are read too: one closed line per reply, after the reply's parts.
@@ -21,7 +19,6 @@ import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { splitInternalLines } from '../../src/lib/internal-lines'
 import { foldWords, hiddenRuns, walnutTagOf, type ReplyDrawn } from '../../web/src/components/sessions/hidden-card-lines-model'
-import { threadLineForm } from '../../src/lib/internal-lines'
 import { drawReply, trimmed } from './hidden-draw-reply'
 
 const ROOT = path.resolve(import.meta.dirname, '../..')
@@ -37,7 +34,7 @@ function faultsOf(drawn: ReplyDrawn & { words: string }): string[] {
   for (const p of drawn.parts) {
     if (p.kind !== 'marks') continue
     for (const item of p.items) {
-      if (hiddenRuns([item])[0]?.folded || walnutTagOf(item) !== null || threadLineForm(item) === 'id') out.push(`a line of Walnut's own drawn outside the closed line: ${item}`)
+      if (hiddenRuns([item])[0]?.folded || walnutTagOf(item) !== null) out.push(`a line of Walnut's own drawn outside the closed line: ${item}`)
     }
   }
   const words = drawn.parts.filter((p) => p.kind === 'words')
@@ -48,13 +45,12 @@ function faultsOf(drawn: ReplyDrawn & { words: string }): string[] {
   return out
 }
 
-/** The replies the two other hidden-line guards read: the shared cases, the list rule's, a wrapped block, card lines. */
+/** The replies read: the shared cases, thread lines in a tag of Walnut's, card lines. */
 function replies(): Array<{ text: string; streaming?: boolean }> {
   const cases: Array<{ text: string; streaming?: boolean }> = JSON.parse(read('tests/fixtures/internal-lines/cases.json'))
-  const listCases: Array<{ text: string }> = JSON.parse(read('tests/fixtures/internal-lines/list-hidden-cases.json'))
   const WRAPPED = ['The beds are dug.\n\n<walnut-turn-status>\nth-0a1b2c3d4e5f: done | the plan is in /srv/garden/plan.txt | known\nth-1b2c3d4e5f60: done | the hedge is cut | known\n</walnut-turn-status>']
   const CARDS = ['<walnut-card open="th-0a1b2c3d4e5f"/>\nThe beds are dug.\n<walnut-card thread="th-0a1b2c3d4e5f" state="answered" latest="beds dug"/>\n\n<walnut-card open="th-1b2c3d4e5f60"/>\nThe hedge is cut.\n<walnut-card thread="th-1b2c3d4e5f60" state="working"/>\n<walnut-about tasks="abc-123"/>\n<walnut-turn status="agent-ack"/>']
-  return [...cases, ...listCases, ...[...WRAPPED, ...CARDS].map((text) => ({ text }))]
+  return [...cases, ...[...WRAPPED, ...CARDS].map((text) => ({ text }))]
 }
 
 /**
@@ -67,7 +63,7 @@ const cuts = (raw: string, streaming?: boolean) => raw.split('\n').flatMap((_l, 
 })
 
 describe('one closed line per reply holds everything Walnut hid of its own lines (experiment chat_hidden_parts)', () => {
-  it('a reply that updates two threads, and an agent\'s own kept list, each draw one closed line after unbroken words', () => {
+  it('a reply that updates two threads, and an agent\'s own list of threads, are each drawn with unbroken words', () => {
     const two = replies().at(-1)!.text
     const drawn = drawReply(two, 'ready')
     expect(faultsOf(drawn)).toEqual([])
@@ -89,8 +85,7 @@ describe('one closed line per reply holds everything Walnut hid of its own lines
       for (const cut of cuts(raw, streaming)) {
         const live = drawReply(cut, 'live')
         for (const f of faultsOf(live)) bad.push(`${f}\n  live cut of: ${cut.slice(0, 160)}`)
-        // Once there, the closed line stays at every later cut, unless the strip shows its lines
-        // again (a block that turns out to ask him stays in the words: not this guard's rule).
+        // Once there, the closed line stays at every later cut, unless the strip shows its lines again.
         const words = new Set(trimmed(live.words))
         if (had.length && !live.fold.length && !had.every((l) => trimmed(l).every((x) => words.has(x)))) bad.push(`the closed line went away at a later cut: ${cut.slice(0, 160)}`)
         had = live.fold
@@ -119,7 +114,7 @@ describe('one closed line per reply holds everything Walnut hid of its own lines
         const cut = raw.slice(0, n)
         const live = drawReply(cut, 'live')
         for (const f of faultsOf(live)) bad.push(`${f}\n  live cut of: ${JSON.stringify(cut.slice(-80))}`)
-        // Unless the strip shows its lines again (a tag that turns out to ask him, one it keeps): the
+        // Unless the strip shows its lines again (a tag it keeps): the
         // line it held so far has grown into a line of the words.
         const words = trimmed(live.words)
         if (had.length && !live.fold.length && !had.every((l) => trimmed(l).every((x) => words.some((w) => w.startsWith(x))))) bad.push(`the closed line went away at character ${n}: ${JSON.stringify(cut.slice(-80))}`)
@@ -155,18 +150,15 @@ describe('one closed line per reply holds everything Walnut hid of its own lines
     expect(about).toBeGreaterThan(2)
   })
 
-  // 2026-12-15 QA: a kept list in a tag a session made up was glued into one paragraph (the tag, kept in the words,
-  // opened a raw-HTML block once the words around the cut ids were one part).
-  it('a kept list in a made-up tag: the words hold no tag, each kept line its own line, the tag lines in the closed line', () => {
-    const raw = ['<walnut-card open="th-0a1b2c3d4e5f"/>', 'Turn the compost every two weeks.', '', '<thread-status>', 'th-0a1b2c3d4e5f: answered | water the tomatoes every 2 days | known', 'th-1b2c3d4e5f60: answered | the plan is in /srv/garden/beds.md | known', '</thread-status>', '<walnut-card thread="th-0a1b2c3d4e5f" state="answered"/>'].join('\n')
+  it('a list of threads in a tag of Walnut\'s: the words hold no tag, each line its own line, the tag lines in the closed line', () => {
+    const raw = ['<walnut-card open="th-0a1b2c3d4e5f"/>', 'Turn the compost every two weeks.', '', '<walnut-status>', 'th-0a1b2c3d4e5f: answered | water the tomatoes every 2 days', 'th-1b2c3d4e5f60: answered | the plan is in /srv/garden/beds.md', '</walnut-status>', '<walnut-card thread="th-0a1b2c3d4e5f" state="answered"/>'].join('\n')
     for (const row of ['live', 'saved', 'ready'] as const) {
       const drawn = drawReply(raw, row)
       const words = drawn.parts.flatMap((p) => (p.kind === 'words' ? [p.text] : [])).join('\n')
-      expect(words, row).not.toMatch(/thread-status/u)
-      // Each kept line as written, on a line of its own.
+      expect(words, row).not.toMatch(/walnut-status/u)
       expect(words.split('\n').filter((l) => /tomatoes|beds\.md/u.test(l)), row).toHaveLength(2)
       expect(faultsOf(drawn)).toEqual([])
-      if (row === 'ready') expect(drawn.fold).toEqual(expect.arrayContaining(['<thread-status>', '</thread-status>']))
+      if (row === 'ready') expect(drawn.fold).toEqual(expect.arrayContaining(['<walnut-status>', '</walnut-status>']))
     }
   })
 

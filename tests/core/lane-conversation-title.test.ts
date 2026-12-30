@@ -31,7 +31,7 @@ import {
 const AGENT = 'general';
 
 function llmReplies(title: string): void {
-  sendMessageMock.mockResolvedValue({ content: [{ type: 'text', text: title }] });
+  sendMessageMock.mockResolvedValue({ content: [{ type: 'text', text: `<title>${title}</title>` }] });
 }
 
 describe('lane conversation auto-title', () => {

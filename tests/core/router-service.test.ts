@@ -556,7 +556,7 @@ describe('an item its source no longer has', () => {
 })
 
 describe('noise the router decides', () => {
-  const noiseInput = (extra: Partial<RouteItemInput> = {}) => input({ notRouted: true, taskId: undefined, text: undefined, reason: 'Newsletter, nobody owns it', ...extra })
+  const noiseInput = (extra: Partial<RouteItemInput> = {}) => input({ notRouted: true, keepInMail: false, taskId: undefined, text: undefined, reason: 'Newsletter, nobody owns it', ...extra })
 
   it('tidies a fresh noise decision once, and its reason says what was done', async () => {
     const f = fakes()
@@ -603,31 +603,30 @@ describe('noise the router decides', () => {
     expect(await store().get(routerKey(mail(SHARED, 'INBOX:1:13')))).toMatchObject({ status: 'not_routed', reason: 'Newsletter, nobody owns it' })
   })
 
-  it('a for_user that only repeats the mail (a code, a bill) or lacks its card is left in Mail: no letter, no tidy', async () => {
+  it('a for_user that lacks its card is left in Mail: no letter, no tidy', async () => {
     const f = fakes()
     const noise = vi.fn(async () => ({ read: true, archived: true }))
     const letter = vi.fn(async () => 'lt-fixture')
     const d = deps(f, { noise, letter, awaitNoise: true })
-    // A whole card does not carry a code through: the item's kind wins.
-    const code = await routeItem({ source: P_ITEM, ...CARD, reason: 'A second one-time login code from the library portal', text: 'Use the code within 5 minutes.', byTaskId: 'task-p-router' }, d)
-    expect(code.withheld).toMatch(/code/)
-    expect(code.route).toMatchObject({ status: 'not_routed' })
-    expect(code.route.reason).toMatch(/^Left in Mail, no letter \(a one-time or sign-in code/)
-    // No card at all (the old for_user call): left in Mail too.
     const bare = await routeItem({ source: P_ITEM_2, forUser: true, reason: 'Only the person can reply to the dock', text: 'Reply to the dock.', byTaskId: 'task-p-router' }, d)
     expect(bare.withheld).toMatch(/question with options/)
+    expect(bare.route.status).toBe('not_routed')
+    expect(bare.route.reason).toMatch(/^Left in Mail, no letter \(no deadline/)
     expect(letter).not.toHaveBeenCalled()
     expect(noise).not.toHaveBeenCalled()
-    expect((await store().get(routerKey(P_ITEM)))?.letterPending).toBeFalsy()
+    expect((await store().get(routerKey(P_ITEM_2)))?.letterPending).toBeFalsy()
   })
 
-  it('not_routed with keep_in_mail is never tidied; plain not_routed is', async () => {
+  it('not_routed is tidied only when the router says keep_in_mail: false; left out, the mail stays', async () => {
     const f = fakes()
     const noise = vi.fn(async () => ({ read: true, archived: true }))
     const d = deps(f, { noise, awaitNoise: true })
     await routeItem({ ...noiseInput(), keepInMail: true, reason: 'A statement nobody owns; the person may read it in Mail' }, d)
     expect(noise).not.toHaveBeenCalled()
     await routeItem(noiseInput({ source: P_ITEM_2 }), d)
+    expect(noise).toHaveBeenCalledTimes(1)
+    const { keepInMail: _said, ...unsaid } = noiseInput({ source: { ...P_ITEM, id: `${P_ITEM.id}-unsaid` } })
+    await routeItem(unsaid, d)
     expect(noise).toHaveBeenCalledTimes(1)
   })
 

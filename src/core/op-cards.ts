@@ -124,7 +124,7 @@ export const OP_CARDS: Record<string, OpCardSpec> = {
     toLabel: (a, result) => {
       const letter = result && typeof result === 'object' ? (result as { letter?: unknown }).letter : undefined
       if (a.for_user === true) return letter === 'withheld' ? 'Left in Mail' : 'Question to you'
-      return a.not_routed === true ? (a.keep_in_mail === true ? 'Left in Mail' : 'Not routed') : undefined
+      return a.not_routed === true ? (a.keep_in_mail === false ? 'Not routed' : 'Left in Mail') : undefined
     },
     title: (a) => s(a.new_task_title) ?? s(a.reason), detail: (a) => s(a.text) ?? s(a.reason),
   },

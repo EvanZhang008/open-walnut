@@ -17,13 +17,17 @@ export const LETTER_ALSO_MAX = 31
 
 /** The longest `stops` (letter-check.ts says the same). */
 export const STOPS_MAX = 120
+/** The longest `run` (letter-check.ts says the same). */
+export const RUN_MAX = 160
 
 /** One credential as it is kept; an empty `stops` is kept too: it takes the words away (partAfterFold). */
-function partOf(k: { kind: CredentialKind; expiresAt?: unknown; stops?: unknown }): CredentialPart {
+function partOf(k: { kind: CredentialKind; expiresAt?: unknown; stops?: unknown; run?: unknown }): CredentialPart {
+  const run = typeof k.run === 'string' ? k.run.replace(/[`\s]+/g, ' ').trim().slice(0, RUN_MAX) : ''
   return {
     kind: k.kind,
     ...(typeof k.expiresAt === 'number' && Number.isFinite(k.expiresAt) && k.expiresAt > 0 ? { expiresAt: k.expiresAt } : {}),
     ...(typeof k.stops === 'string' ? { stops: k.stops.replace(/\s+/g, ' ').trim().slice(0, STOPS_MAX) } : {}),
+    ...(run ? { run } : {}),
   }
 }
 
@@ -128,8 +132,9 @@ function partAfterFold(asked: CredentialPart, held: CredentialPart | undefined):
   // An older expiry is an old reading, sent beside something new: it moves no time back.
   if (held?.expiresAt !== undefined && asked.expiresAt !== undefined && asked.expiresAt < held.expiresAt) return held
   const stops = asked.stops ?? held?.stops
+  const run = asked.run ?? held?.run
   const expiresAt = asked.expiresAt ?? held?.expiresAt
-  return { kind: asked.kind, ...(expiresAt !== undefined ? { expiresAt } : {}), ...(stops ? { stops } : {}) }
+  return { kind: asked.kind, ...(expiresAt !== undefined ? { expiresAt } : {}), ...(stops ? { stops } : {}), ...(run ? { run } : {}) }
 }
 
 function scopeAfterFold(asked: CredentialScope, first: CredentialScope): CredentialScope {
@@ -142,7 +147,7 @@ function scopeAfterFold(asked: CredentialScope, first: CredentialScope): Credent
 }
 
 /**
- * `asked` says other words of what stops for a credential the open letter asks already, of the same
+ * `asked` says other words of what stops, or another command, for a credential the open letter asks already, of the same
  * expiry: the letter takes them with no turn and no news (2026-12-27: a card named the certificate that had
  * run out, and not the cookie due at 9:40 whose monitors would stop).
  */
@@ -150,7 +155,7 @@ export function credentialStopsChanged(asked: CredentialAsk, first: CredentialAs
   const held = credentialScopes(first)
   return credentialScopes(asked).some((s) => credentialParts(s).some((k) => {
     const h = held.filter((x) => x.host === s.host).flatMap(credentialParts).find((x) => x.kind === k.kind)
-    return !!h && k.stops !== undefined && k.stops !== (h.stops ?? '') && (k.expiresAt === undefined || k.expiresAt === h.expiresAt)
+    return !!h && ((k.stops !== undefined && k.stops !== (h.stops ?? '')) || (!!k.run && k.run !== h.run)) && (k.expiresAt === undefined || k.expiresAt === h.expiresAt)
   }))
 }
 

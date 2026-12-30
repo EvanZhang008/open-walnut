@@ -33,6 +33,8 @@ import { bootPolicy } from './boot-policy.js';
 import { backgroundAiDisabled } from './cheap-model.js';
 import { engineCaps } from './agents/engine-registry.js';
 import { ownWordsOf } from './sessions/own-words.js';
+import { personWordsOf } from './sessions/transcript-sent-by.js';
+import { splitHisLine } from './sessions/his-rows-own.js';
 import { homeWritesStopped } from '../lib/leader-clocks.js';
 import { withBackgroundTurn } from './background-turns.js';
 
@@ -57,12 +59,6 @@ const MAX_ATTEMPTS_PER_SWEEP = 10;
  *  pass ~20 minutes long and the in-flight guard then eats whole ticks. What
  *  the deadline drops is logged — never a silent cap. */
 const PASS_SOFT_DEADLINE_MS = 4 * 60_000;
-
-/** Automation nudges that sometimes lead a transcript — useless as a title
- *  source. The sweep prefers the first message that is NOT one of these (and
- *  not a slash command / not sub-8-chars), falling back to the first non-empty
- *  message when nothing better exists: a vague real title beats a placeholder. */
-const NUDGE_RE = /^(continue|go on|proceed|resume|retry|ok(ay)?|yes|y|do it|next)[.!]?$/i;
 
 /** Per-task pacing: 5min → 10 → 20 → 40 → capped 60min between attempts.
  *  In-memory on purpose — after a restart the sweep just retries sooner, and
@@ -225,29 +221,22 @@ export async function sweepPlaceholderTitles(now = Date.now()): Promise<{
   return stats;
 }
 
-/** Pick the title source from candidate user texts (in transcript order):
- *  the first SUBSTANTIVE one — not a slash command, not an automation nudge,
- *  ≥8 chars after the image-prefix strip — falling back to the first non-slash
- *  message so a terse-but-real request still gets a (vague) title rather than
- *  none. Slash commands are excluded even from the fallback:
- *  autoTitleFromObservedMessage hard-rejects them anyway, so returning one
- *  would only burn an attempt per backoff cycle for the whole 48h window. */
-function pickTitleSource(texts: string[]): string {
-  const notSlash = (t: string) => {
-    // Walnut's notices in front of the words (place note, org digest…) carry no
-    // titling signal either.
-    // Walnut's own blocks around them (an Ask agent's profile, a recap, hints) neither.
-    const stripped = ownWordsOf(t);
-    return stripped && !/^\/[a-z][\w-]*(\s|$)/i.test(stripped) ? stripped : '';
+/** Pick the title source from the session's user lines (in transcript order): the first words a
+ *  person typed (`his`, by the row's own record of its sender), else the first line there is (a task another agent
+ *  started has only that). So an automatic "continue" in front of the words is passed over, and a
+ *  short request still titles its task. Slash commands never count: autoTitleFromObservedMessage
+ *  hard-rejects them, so returning one would only burn an attempt per backoff cycle. */
+function pickTitleSource(rows: Array<{ text: string; his: string }>): string {
+  const usable = (t: string) => {
+    // Walnut's notices in front of the words (place note, org digest) and its own blocks around
+    // them (an Ask agent's profile, a recap, hints) carry no titling signal.
+    const own = ownWordsOf(t);
+    return !!own && !/^\/[a-z][\w-]*(\s|$)/i.test(own);
   };
-  const substantive = texts.find((t) => {
-    const stripped = notSlash(t);
-    return stripped.length >= 8 && !NUDGE_RE.test(stripped);
-  });
-  return substantive ?? texts.find((t) => !!notSlash(t)) ?? '';
+  return rows.find((r) => usable(r.his))?.his ?? rows.find((r) => usable(r.text))?.text ?? '';
 }
 
-/** First substantive user message from the session's history (host-aware,
+/** First user message a person sent, from the session's history (host-aware,
  *  delivery-path independent). Raw text — autoTitleFromObservedMessage owns
  *  the image-prefix strip and the final slash-command gate.
  *  Provider-shaped read: ACP (codex) history lives in the worker journal —
@@ -273,10 +262,9 @@ async function firstUserMessage(
       history = await readSessionHistoryTail(
         session.claudeSessionId, session.cwd ?? taskCwd, session.host, session.outputFile);
     }
-    const userTexts = (history ?? [])
+    return pickTitleSource((history ?? [])
       .filter((m) => m.role === 'user' && m.text.trim())
-      .map((m) => m.text.trim());
-    return pickTitleSource(userTexts);
+      .map((m) => ({ text: m.text.trim(), his: personWordsOf(m) })));
   } catch (err) {
     // Visible, not silent: a wedged daemon read looks identical to "no message
     // yet" from the stats — this warn is the ops signal that distinguishes them.
@@ -290,16 +278,19 @@ async function firstUserMessage(
 }
 
 /** Queued (pending/processing) messages for a session — the message source of
- *  last resort, for launches whose CLI never wrote a JSONL. Same substantive
- *  picker as the history path: the stranded queue can just as easily lead with
- *  an auto-continue "continue" that must not become the title. */
+ *  last resort, for launches whose CLI never wrote a JSONL. Same picker as the
+ *  history path: the stranded queue can just as easily lead with an
+ *  auto-continue, which its `sentBy` tells apart. */
 async function firstQueuedMessage(sessionId: string): Promise<string> {
   try {
     const { getQueue } = await import('./session-message-queue.js');
     const { toDisplayedUserText } = await import('./sessions/reference-cards.js');
     const rows = (await getQueue(sessionId)).filter((m) => m.status !== 'parked');
     // The words, never the hint blocks the model receives with them.
-    return pickTitleSource(rows.map((m) => toDisplayedUserText(m.message ?? '').trim()).filter(Boolean));
+    return pickTitleSource(rows.map((m) => {
+      const text = toDisplayedUserText(m.message ?? '').trim();
+      return { text, his: m.sentBy === 'person' ? splitHisLine(text).his : '' };
+    }));
   } catch {
     return '';
   }

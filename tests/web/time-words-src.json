@@ -32,7 +32,7 @@
     "why": "agent: \"## 2026-11-27 14:05\" headings of the project memory log agents write and read"
   },
   "src/core/quick-task-parse.ts": {
-    "n": 6,
+    "n": 5,
     "why": "machine: parsing a typed due date and its default zone"
   },
   "src/core/routines/draft.ts": {

@@ -127,7 +127,7 @@ const MARINA_SHAPES: Array<Partial<MailEnvelope>> = [
 function ferryShape(i: number): Partial<MailEnvelope> {
   const recent = i < 100 && i % 2 === 0
   if (i % 10 < 4) return { from: { address: '', name: 'Brand Tide to Shore' } }
-  if (i % 10 === 4) return { from: { address: '', name: 'payroll' } }
+  if (i % 10 === 4) return { from: { address: '', name: 'printshop' }, bulkHeaders: { autoSubmitted: 'auto-generated' } }
   if (i % 10 === 5) return { from: { address: '', name: 'Survey Desk' } }
   if (i % 10 === 6) return { from: { address: '', name: 'Change Desk' }, subject: `Action Required: window ${i}`, ...(i < 30 ? { to: [meByName] } : {}) }
   if (i % 10 === 7) return { from: { address: '', name: '\u00d8st, \u00c5se' }, to: [{ name: 'crew-leads', address: '' }, { address: 'dock-team@' }] }
@@ -148,6 +148,7 @@ function envelopesFor(account: string): MailEnvelope[] {
       sentAt: NOW - (i + 1) * 60_000,
       flags: i % 7 === 0 ? [] : ['\\Seen'],
       ...(shape.listUnsubscribe ? { listUnsubscribe: shape.listUnsubscribe } : {}),
+      ...(shape.bulkHeaders ? { bulkHeaders: shape.bulkHeaders } : {}),
     }
   })
 }
@@ -367,10 +368,10 @@ describe('GET /groups/summary and the scope checks', () => {
 
 describe('/messages group and sender filters', () => {
   it('a sender group\'s id (address or name, with spaces) is a valid filter; sender narrows a group', async () => {
-    // Read payroll mail the model never saw sits in its sender's group.
-    const payroll = await pageAll(`${inbox(FERRY)}&group=${encodeURIComponent('s:name:payroll')}`)
-    expect(payroll.length).toBeGreaterThan(0)
-    for (const row of payroll) expect(row.sort!.group).toBe('s:name:payroll')
+    // Read print shop mail the model never saw sits in its sender's group.
+    const printshop = await pageAll(`${inbox(FERRY)}&group=${encodeURIComponent('s:name:printshop')}`)
+    expect(printshop.length).toBeGreaterThan(0)
+    for (const row of printshop) expect(row.sort!.group).toBe('s:name:printshop')
     const groups = (await get<GroupsResponse>(`/groups?${ALL}`)).body
     const withSenders = groups.groups.find((group) => group.topSenders.length > 1)!
     const key = withSenders.topSenders[0]!.key
@@ -390,12 +391,11 @@ describe('/messages group and sender filters', () => {
     const rows = await pageAll(`${inbox(MARINA)}&group=${encodeURIComponent(model.id)}&unread=1`)
     expect(rows[0]!.sort).toMatchObject({ group: model.id, reason: 'ai' })
     expect(rows[0]!.sort!.why.length).toBeGreaterThan(0)
-    // Read mail the model never saw falls back to the built-ins: a person writing to Robin is Important.
+    // Read mail the model never saw falls back to the built-ins: mail sent to Robin directly is Important.
     const important = await pageAll(`${inbox(FERRY)}&group=important`)
     const reasons = new Set(important.map((row) => row.sort!.reason))
-    expect([...reasons].every((one) => ['ai', 'builtin:direct', 'builtin:person'].includes(one))).toBe(true)
-    const person = important.find((row) => row.sort!.reason === 'builtin:person')!
-    expect(person.sort!.why).toBe('From a person')
+    expect([...reasons].every((one) => ['ai', 'builtin:correspondent', 'builtin:direct'].includes(one))).toBe(true)
+    expect(important.find((row) => row.sort!.reason === 'builtin:direct')!.sort!.why).toBe('To you directly')
   })
 })
 
@@ -443,7 +443,7 @@ describe('read flags move the group counts', () => {
 describe('the rules routes', () => {
   const rulesFile = () => path.join(WALNUT_HOME, 'plugin-data', 'mail', 'sort-rules.yaml')
 
-  it('GET /rules names the real absolute path, the eight built-ins and the catalog', async () => {
+  it('GET /rules names the real absolute path, the seven built-ins and the catalog', async () => {
     const { status, body } = await get<RulesResponse>('/rules')
     expect(status).toBe(200)
     expect(body.path).toBe(rulesFile())
@@ -451,7 +451,7 @@ describe('the rules routes', () => {
     expect(body.exists).toBe(false)
     expect(body.fileRev).toBe('missing')
     expect(body.rules).toEqual([])
-    expect(body.builtins.map((one) => one.id)).toHaveLength(8)
+    expect(body.builtins.map((one) => one.id)).toHaveLength(7)
     expect(body.builtins.at(-1)).toMatchObject({ id: 'b-unknown', then: 'Not important' })
     // The two reserved places first, then the model's groups that hold unread mail.
     expect(body.catalog.slice(0, 2)).toEqual([

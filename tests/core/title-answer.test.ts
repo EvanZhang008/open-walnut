@@ -1,76 +1,58 @@
 /**
- * The model-title rule (src/core/title-answer.ts): a model may refine the person's words into a
- * title, but its error lines, reply prose and text with none of the person's words never become one.
- * 2026-11-11 review: "Not logged in · Please run /login" named a new user's first task for good,
- * and with a mock model every task read "Hello! I processed your message:".
+ * The model-title rule (src/core/title-answer.ts): a plain-text answer names a title only inside
+ * the title tag its prompt asks for, so a reply, a refusal or the echoed question never becomes
+ * one, in any language; an error line, Walnut's placeholder and a bare secret are refused there too.
  */
 import { describe, expect, it } from 'vitest';
-import { cleanTitleAnswer, screenTitle, sharesUserContent, titleRefusal } from '../../src/core/title-answer.js';
+import { TITLE_TAG_ASK, cleanTitle, cleanTitleAnswer, screenTitle, titleRefusal } from '../../src/core/title-answer.js';
 import { isCliErrorText } from '../../src/core/sessions/cli-error-reply.js';
-import { cleanThreadTitle } from '../../src/core/sessions/thread-title.js';
+import { buildTitleQuestion } from '../../src/core/session-title-backend.js';
 
-const WORDS = 'Summarize what is in my home folder';
+const tag = (s: string) => `<title>${s}</title>`;
 
-describe('title answers that are no title', () => {
+describe('a plain-text title answer', () => {
   it.each([
-    ['Not logged in · Please run /login', 'cli_error'],
-    ['Claude Code: Prompt is too long', 'cli_error'],
-    ['Invalid API key · Please run /login', 'cli_error'],
-    ['API Error: 529 {"type":"overloaded_error"}', 'cli_error'],
-    ['Claude AI usage limit reached|1762000000', 'cli_error'],
-    ['Hello! I processed your message: Generate a title for this session', 'question_echo'],
-    ['Hello! I processed your message:', 'reply_prose'],
-    ["Sure, here's a title: Home folder summary", 'reply_prose'],
-    ["I'll summarize your home folder", 'reply_prose'],
-    ["Here's what is in your home folder", 'reply_prose'],
-    ["I'm sorry, I can't help with that", 'refusal'],
-    ['Session: projects', 'placeholder'],
-    ['Garden fence paint schedule', 'no_user_content'],
-  ])('%s is refused (%s)', (answer, reason) => {
-    expect(titleRefusal(answer, { words: WORDS })).toBe(reason);
-    expect(cleanTitleAnswer(answer, { words: WORDS })).toBeNull();
+    ['Hello! I processed your message:'],
+    ["I'm sorry, I can't help with that"],
+    ['\u62b1\u6b49\uff0c\u6211\u65e0\u6cd5\u786e\u5b9a\u6807\u9898'], // a refusal in Chinese
+    ['Not logged in \u00b7 Please run /login'],
+    [TITLE_TAG_ASK],
+    [''],
+  ])('outside the tag is no title: %s', (answer) => {
+    expect(cleanTitleAnswer(answer)).toBeNull();
   });
 
-  it('a refused answer leaves no title on a conversation question either', () => {
-    expect(cleanThreadTitle('Not logged in · Please run /login', 'Passage: x\nWhat does this function return?')).toBeNull();
-    expect(cleanThreadTitle('Hello! I processed your message:', 'What does this function return?')).toBeNull();
+  it('the question echoed back carries only an empty tag', () => {
+    expect(cleanTitleAnswer(buildTitleQuestion('fix the login redirect', 'Session: demo', null))).toBeNull();
+  });
+
+  it('is what the tag holds, whatever its words and whatever stands around it', () => {
+    expect(cleanTitleAnswer(tag('Garden fence paint schedule'))).toBe('Garden fence paint schedule');
+    expect(cleanTitleAnswer(`Sure! ${tag('**"Hello world app"**')} Hope this helps.`)).toBe('Hello world app');
+    expect(cleanTitleAnswer(tag('Here is the thing we ship'))).toBe('Here is the thing we ship');
+    expect(cleanTitleAnswer(tag('\u5929\u6c14\u9884\u62a5'))).toBe('\u5929\u6c14\u9884\u62a5');
   });
 });
 
-describe('title answers that are titles', () => {
+describe('what Walnut itself can tell is no title', () => {
   it.each([
-    ['Home folder summary', WORDS],
-    ['**Title: Summarizing the home folder**', WORDS],
-    ['Hello world app scaffold', 'Build a hello world app in Swift'],
-    ['Fix OOM in stream parser', 'the stream parser keeps running out of memory, OOM at 2GB'],
-    ['Ticket 4821 regression', 'look into 4821 please'],
-    ['Mock title: Summarize what is in', WORDS],
-    ['Rate limit backoff', 'add backoff when we hit the rate limit'],
-    ['Error 500 on login page', 'the login page throws error 500'],
-  ])('%s is kept', (answer, words) => {
-    expect(cleanTitleAnswer(answer, { words })).not.toBeNull();
-  });
-
-  it('a title in another script (a translation the task system asked for) is not compared', () => {
-    expect(sharesUserContent('Home folder summary', '总结我的主目录')).toBe(true);
-    expect(screenTitle('主目录总结', { words: '总结我的主目录' })).not.toBeNull();
-    expect(screenTitle('天气预报', { words: '总结我的主目录' })).toBeNull();
-  });
-
-  it('words with nothing to compare refuse nothing but reply prose', () => {
-    expect(screenTitle('Greeting exchange', { words: 'hi' })).not.toBeNull();
-    expect(screenTitle('Hi there! How can I help?', { words: 'hi' })).toBeNull();
-  });
-
-  it('no words: only the shape rules apply (a self-report rewrite names new subjects)', () => {
-    expect(screenTitle('CoreDNS OOM thread')).toBe('CoreDNS OOM thread');
-    expect(screenTitle('Not logged in · Please run /login')).toBeNull();
+    ['Not logged in \u00b7 Please run /login', 'cli_error'],
+    ['Claude Code: Prompt is too long', 'cli_error'],
+    ['Invalid API key \u00b7 Please run /login', 'cli_error'],
+    ['API Error: 529 {"type":"overloaded_error"}', 'cli_error'],
+    ['Claude AI usage limit reached|1762000000', 'cli_error'],
+    ['Session: projects', 'placeholder'],
+  ])('%s is refused (%s)', (text, reason) => {
+    expect(titleRefusal(text)).toBe(reason);
+    expect(cleanTitle(text)).toBeNull();
+    expect(cleanTitleAnswer(tag(text))).toBeNull();
+    expect(screenTitle(text)).toBeNull();
   });
 });
 
 describe('isCliErrorText', () => {
   it('reads the CLI error lines, never an answer that discusses one', () => {
-    expect(isCliErrorText('Not logged in · Please run /login')).toBe(true);
+    expect(isCliErrorText('Not logged in \u00b7 Please run /login')).toBe(true);
     expect(isCliErrorText('Why the login page says not logged in')).toBe(false);
     expect(isCliErrorText(`API Error: ${'x'.repeat(400)}`)).toBe(false);
   });

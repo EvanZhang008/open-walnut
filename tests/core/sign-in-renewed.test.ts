@@ -228,7 +228,7 @@ describe('a renewed sign-in leaves the open letters', () => {
   it('a sender whose ask joined another letter is told how to say its machine is done', () => {
     const joined = { id: 'lt-1', why: 'same_sign_in' as const, yours: false, sentBy: 'Walnut itself', turnAdded: true, answerHere: false, machine: 'cloudbox' }
     expect(joinedInstruction(joined)).toContain('human_inbox_mark {"id":"lt-1","renewed":{"host":"cloudbox"}}')
-    expect(joinedInstruction({ ...joined, why: 'same_matter', machine: undefined })).not.toContain('renewed')
+    expect(joinedInstruction({ ...joined, machine: undefined })).not.toContain('renewed')
   })
 })
 

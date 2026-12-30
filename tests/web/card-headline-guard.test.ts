@@ -88,9 +88,9 @@ describe('every card head: its title and a line under it', () => {
     const his = SHAPES[0]!
     expect(headTldrOf(thread(his), { drawn: drawnOnPoppedCard({ ask: null, boxes: { decision: { text: his.reply }, open: [{ text: his.opener }] } }) })).toBe('Two nets fit the bed: a fine 2 cm mesh at 18 euros and a coarse 5 cm one at 9 euros.')
   })
-  it('a decision question is dropped only when its title says it, never for the head\'s line (review r1, 2)', () => {
+  it('a decision question is dropped only when it is the title, never for the head\'s line (review r1, 2)', () => {
     expect(questionSaysTitle('Net the beds fine or coarse?', 'Net the beds fine or coarse?')).toBe(true)
-    expect(questionSaysTitle('Should we net the beds fine or coarse?', 'Net the beds fine or coarse')).toBe(true)
+    expect(questionSaysTitle('Should we net the beds fine or coarse?', 'Net the beds fine or coarse')).toBe(false)
     // The head's line is this very question (no latest): the box keeps its question whole, its links with it.
     const t = { title: 'Berry nets', state: 'needs', ask: 'Net the beds [fine or coarse](https://example.com/nets)?' }
     expect(headTldrOf(t, { drawn: drawnOnNodeCard({ boxes: { decision: {}, open: [] }, decision: {} }) })).toBe('Net the beds [fine or coarse](https://example.com/nets)?')

@@ -134,8 +134,8 @@ enum SessionSinceRead {
 
     /// What a row reads as, worked out once: its role and kind; for a tool call or a
     /// line of reasoning its name and detail; for text the words as drawn
-    /// (`SessionOwedRows.words`: a replica's copy keeps the lines Walnut hides; `listHidden`: the
-    /// experiment threads_list_hidden as the phone reads it now, both rows compared under it).
+    /// (`SessionOwedRows.words`: a replica's copy keeps the lines Walnut hides).
+    /// `listHidden`: the switch of a retired experiment, which changes nothing (`InternalLines.strip`).
     private struct Words {
         let role: String
         let kind: ChatMessage.Kind?

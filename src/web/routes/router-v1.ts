@@ -400,7 +400,7 @@ routerV1Router.post('/router/route', async (req: Request, res: Response, next: N
         ...(str(b.ask) ? { ask: str(b.ask) } : {}),
         ...(options ? { options } : {}),
       } : {}),
-      ...(!forUser && b.keep_in_mail === true ? { keepInMail: true } : {}),
+      ...(!forUser && typeof b.keep_in_mail === 'boolean' ? { keepInMail: b.keep_in_mail } : {}),
       ...(caller?.kind === 'session' && caller.record.taskId ? { byTaskId: caller.record.taskId } : {}),
       ...(typeof b.text === 'string' ? { text: b.text } : {}),
     });

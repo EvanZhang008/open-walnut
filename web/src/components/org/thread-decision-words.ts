@@ -3,10 +3,8 @@
  * the question three times, in its title, its question line and its summary, and its background
  * twice, the ask's detail and the summary flat under the answer field). Pure.
  *
- *  - The question: the card's title says it when it is the question, or the question the task first
- *    asked (`reportAsk.ask`, the words Walnut titled the thread with), or the same decision in other
- *    words (questionSaidByTitle). Then the question line is not drawn; a title that is a subject of
- *    its own (a title that asks nothing) keeps the question line.
+ *  - The question: not drawn a second time where the card's title is that very question (title-said.ts
+ *    sameWords). Worded otherwise, both are drawn.
  *  - The description, above the choices: the node's reply for the decision (its summary, when it is
  *    no follow-up's answer and was not written before an answer on the card), the same text the chat
  *    shows, whole, drawn as a box's answer is; then the ask's detail (`more`) is not drawn (the reply
@@ -22,16 +20,15 @@ import { exchangesOf } from '@open-walnut/thread-view';
 import { withoutLeftToo } from '@open-walnut/user-status';
 import { anothersWords, questionMessage } from '../../../../src/core/org/choice-reads';
 import { heldReplyHost } from '../../../../src/core/org/thread-reply-view';
-import { bare, standsIn } from '../../../../src/core/org/thread-text-stands';
+import { standsIn } from '../../../../src/core/org/thread-text-stands';
 import type { OrgThread } from '@/api/org-threads';
-import { questionSaidByTitle } from '../../../../src/core/org/title-said';
-export { questionSaidByTitle };
+import { sameWords } from '../../../../src/core/org/title-said';
 
 const flat = (s: string | undefined): string => (s ?? '').replace(/\s+/g, ' ').trim().toLowerCase();
 
-/** The thread's own question for its decision box, unless its title says it. Pure. */
-export function ownQuestionOf(t: Pick<OrgThread, 'title' | 'ask' | 'reportAsk'>): string | undefined {
-  return t.ask?.trim() && !questionSaidByTitle(t.title, t.ask, t.reportAsk?.ask) ? t.ask : undefined;
+/** The thread's own question for its decision box, unless its title is that question. Pure. */
+export function ownQuestionOf(t: Pick<OrgThread, 'title' | 'ask'>): string | undefined {
+  return t.ask?.trim() && !sameWords(t.title, t.ask) ? t.ask : undefined;
 }
 
 /** The newest answer on the card written by `upTo` (when the task asked), or none. */
@@ -40,7 +37,7 @@ function newestAnswerAt(t: Pick<OrgThread, 'messages'>, upTo?: string): string |
 }
 
 export interface HeldDecision {
-  /** The title says the question: its question line is not drawn. */
+  /** The title is the question: its question line is not drawn. */
   questionInTitle: boolean;
   /** The decision's background, above its choices (none: nothing under the question). */
   detail?: string;
@@ -74,7 +71,7 @@ function decisionReplyOf(t: OrgThread): string | undefined {
  */
 export function heldDecisionOf(t: OrgThread, question: string, shared: ReadonlySet<string> = new Set()): HeldDecision {
   const held = t.heldAsk!;
-  const reply = decisionReplyOf(t), questionInTitle = questionSaidByTitle(t.title, question, t.reportAsk?.ask);
+  const reply = decisionReplyOf(t), questionInTitle = sameWords(t.title, question);
   // Asked by a message of its own on the card, that is what explains it; what the node said since stays in its box.
   const own = questionMessage(t, held.id, held.ask)?.text;
   if (own) {
@@ -104,7 +101,3 @@ export function heldDecisionOf(t: OrgThread, question: string, shared: ReadonlyS
 
 /** The words the decision's own field shows while empty (its decision box's, thread-card-answer.tsx DecisionChoices). */
 export const DECISION_FIELD = 'Reply to this decision…';
-
-const unmarked = (s: string): string => bare(s).replace(/\s+/g, ' ').trim();
-/** The words `said` hold the question `ask`, whole: a card that draws them asks it already. Pure. */
-export const saysQuestion = (said: string | null | undefined, ask: string | null | undefined): boolean => !!said && !!ask && !!unmarked(ask) && unmarked(said).includes(unmarked(ask));

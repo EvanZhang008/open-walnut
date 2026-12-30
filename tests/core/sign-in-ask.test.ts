@@ -1,21 +1,12 @@
 /**
  * What Walnut knows of the user's sign-in now (src/core/sign-in-ask.ts), read from the checker's file.
- * The login command is invented; it comes from config ssh_login_hint.
  */
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { loginCommandWords, readSignInOwner, readSignInOwnerLetter, readSignInWorks, signInWorksRefusal, SIGN_IN_OK_FRESH_MS } from '../../src/core/sign-in-ask.js'
+import { readSignInOwner, readSignInOwnerLetter, readSignInWorks, signInWorksRefusal, SIGN_IN_OK_FRESH_MS } from '../../src/core/sign-in-ask.js'
 import { certLetterHandedOff } from '../../src/core/hosts/ssh-cert-expiry-alert.js'
-
-it('loginCommandWords reads the command out of the login hint, never its frame', () => {
-  expect(loginCommandWords('run acmelogin -o on this Mac')).toEqual(['acmelogin'])
-  expect(loginCommandWords('renew your login credentials')).toEqual([])
-  expect(loginCommandWords(undefined)).toEqual([])
-  // An argument after the command is never taken for it.
-  expect(loginCommandWords('run cloudctl login --profile work on this Mac')).toEqual(['cloudctl'])
-})
 
 describe('readSignInWorks', () => {
   let dir: string

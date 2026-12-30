@@ -55,23 +55,15 @@ final class InternalLinesTests: XCTestCase {
         }
     }
 
-    /// Precision first (review 2026-11-25): the shapes the file marks `mustShow` are the session's own
-    /// words, and every place that draws a finished reply shows them whole. The server's test keeps the
-    /// list of them, so a widening that drops one fails on both sides.
+    /// The shapes the file marks `mustShow` are the session's own words, and every place that draws a
+    /// finished reply shows them whole.
     func testTheMustShowShapesShowWhole() throws {
         let marked = try cases().filter { $0.mustShow == true }
-        XCTAssertGreaterThanOrEqual(marked.count, 45)
-        // A block that stays in a tag a session made up: the screen draws it without the tag's own
-        // lines (keptBlockWrappers .drop), every word kept, as the server's internal-lines.test.ts reads it.
-        let wrapped: Set<String> = ["must show: a decision of his on a waiting thread, in a made-up tag (escaped)"]
-        let wrapperLine = try NSRegularExpression(pattern: #"^</?walnut-turn-status>\z"#)
-        func isWrapper(_ l: Substring) -> Bool { wrapperLine.firstMatch(in: String(l), range: NSRange(location: 0, length: (String(l) as NSString).length)) != nil }
-        XCTAssertEqual(wrapped.filter { label in marked.contains { $0.label == label } }.count, wrapped.count)
+        XCTAssertGreaterThanOrEqual(marked.count, 24)
         for c in marked {
             XCTAssertEqual(c.shown, c.text, c.label)
             XCTAssertEqual(InternalLines.strip(c.text, listHidden: false), c.text, c.label)
-            let drawn = wrapped.contains(c.label) ? c.text.split(separator: "\n", omittingEmptySubsequences: false).filter { !isWrapper($0) }.joined(separator: "\n") : c.text
-            XCTAssertEqual(TimelineTurnMarker.strip(c.text, listHidden: false), drawn, c.label)
+            XCTAssertEqual(TimelineTurnMarker.strip(c.text, listHidden: false), c.text, c.label)
         }
     }
 
@@ -129,50 +121,26 @@ final class InternalLinesTests: XCTestCase {
         }
     }
 
-    /// Thread lines after the words (2026-11-24) never flash up while they stream in, whatever their
-    /// shape: after two lines, after two sentences on one line, in a tag the session made up after one
-    /// sentence, as items whose state is said in free words under a heading (2026-11-25, the 834 real
-    /// replies). A list that is the answer (one lead-in line, a heading, the list) shows at every step.
-    func testAThreadBlockNeverFlashesUpAndTheListThatIsTheAnswerShows() {
-        let words = "Done: the report is on the board.\nIt names both delays, with their logs."
-        let oneLine = "Done: the report is on the board. It names both delays."
+    /// While a reply streams in, a tag of Walnut's around some words never flashes up, and lines naming a
+    /// thread and its state, which are the agent's words, show as they come.
+    func testATagNeverFlashesUpAndThreadLinesShowAsTheyCome() {
         let block = "th-0a1b2c3d4e5f: answered \u{00B7} posted\nth-1b2c3d4e5f60: waiting \u{00B7} in review"
-        // "Thread status:", items whose state is said in free words, then one with a known state.
-        let items = "\u{7EBF}\u{7A0B}\u{72B6}\u{6001}\u{FF1A}\n- th-0a1b2c3d4e5f\u{FF08}Fence review\u{FF09}\u{FF1A}\u{5728}\u{8DD1}\u{6D4B}\u{8BD5}\n"
-            + "- th-1b2c3d4e5f60 (Seed list): waits for one approval\n- th-2c3d4e5f6071: answered \u{00B7} posted"
-        let shapes: [(String, String)] = [
-            (words, words + "\n\n" + block),
-            (oneLine, oneLine + "\n\n" + block),
-            ("Done.", "Done.\n\n<walnut-turn-status>\n" + block + "\n</walnut-turn-status>"),
-            (oneLine, oneLine + "\n\n" + items),
-        ]
-        for (said, full) in shapes {
-            let hidden = full as NSString
-            for end in (said as NSString).length...hidden.length {
-                let live = TimelineTurnMarker.stripLive(hidden.substring(to: end), listHidden: false)
-                XCTAssertEqual(live.trimmingCharacters(in: .whitespacesAndNewlines), said, "at \(end): \(hidden.substring(to: end))")
-            }
-            XCTAssertEqual(TimelineTurnMarker.strip(full, listHidden: false), said)
+        let wrapped = "Done.\n\n<walnut-turn-status>\n" + block + "\n</walnut-turn-status>\n\nNext I water them."
+        let ns = wrapped as NSString
+        for end in 1...ns.length {
+            let live = TimelineTurnMarker.stripLive(ns.substring(to: end), listHidden: false)
+            XCTAssertFalse(live.contains("<") || live.contains("walnut"), "at \(end): \(live)")
         }
+        XCTAssertEqual(TimelineTurnMarker.strip(wrapped, listHidden: false), "Done.\n\n" + block + "\n\nNext I water them.")
         // A tag start the turn marker's own hold takes is left to it.
-        XCTAssertEqual(TimelineTurnMarker.stripLive(oneLine + "\n<walnut-turn st", listHidden: false), oneLine)
-        XCTAssertEqual(TimelineTurnMarker.stripLive(oneLine + "\n" + TimelineTurnMarker.tag, listHidden: false), oneLine)
-        let answer = ("Here is where they stand:\n\n**Thread status:**\n- th-0a1b2c3d4e5f: answered \u{00B7} posted\n"
+        XCTAssertEqual(TimelineTurnMarker.stripLive("Done.\n<walnut-turn st", listHidden: false), "Done.")
+        XCTAssertEqual(TimelineTurnMarker.stripLive("Done.\n" + TimelineTurnMarker.tag, listHidden: false), "Done.")
+        let headed = ("Here is where they stand:\n\n**Thread status:**\n- th-0a1b2c3d4e5f: answered \u{00B7} posted\n"
             + "- th-1b2c3d4e5f60: waiting \u{00B7} in review") as NSString
-        for end in 1...answer.length {
-            let text = answer.substring(to: end)
+        for end in 1...headed.length {
+            let text = headed.substring(to: end)
             XCTAssertEqual(InternalLines.strip(text, streaming: true, listHidden: false), text, "at \(end)")
         }
-    }
-
-    /// Sentences, not lines: a version, a file and line, a time or a URL never end one.
-    func testSentenceCount() {
-        XCTAssertEqual(InternalLines.sentenceCount([]), 0)
-        XCTAssertEqual(InternalLines.sentenceCount(["Here is where they stand:"]), 1)
-        XCTAssertEqual(InternalLines.sentenceCount(["Done."]), 1)
-        XCTAssertEqual(InternalLines.sentenceCount(["Done. Shipped."]), 2)
-        XCTAssertEqual(InternalLines.sentenceCount(["Shipped 1.0.267.0; x.test.ts:242 passed at 19:14Z (https://example.com/run?id=7)."]), 1)
-        XCTAssertEqual(InternalLines.sentenceCount(["one", "two"]), 2)
     }
 
     /// The agent-ack line after the report still folds the turn away.

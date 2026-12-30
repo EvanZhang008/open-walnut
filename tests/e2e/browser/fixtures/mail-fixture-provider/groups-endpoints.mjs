@@ -60,8 +60,8 @@ export function deliver({ count = 1, people = 0, accountId = MARINA, kind = '', 
           listUnsubscribe: { mailto: ['mailto:leave@almanac.example.invalid'], oneClick: false, listId: 'almanac.example.invalid' },
         }
       : accountId === MARINA
-        ? { from: { name: 'Build Robot', address: 'noreply@builds.example.invalid' }, to: ME_A, subject: `Build 9${n} passed` }
-        : { from: nameOnly('payroll'), subject: `Payroll notice ${n}` };
+        ? { from: { name: 'Build Robot', address: 'noreply@builds.example.invalid' }, to: ME_A, subject: `Build 9${n} passed`, bulkHeaders: { autoSubmitted: 'auto-generated' } }
+        : { from: nameOnly('printshop'), subject: `Print shop receipt ${n}`, bulkHeaders: { autoSubmitted: 'auto-generated' } };
     const one = row(accountId, messageId, { ...fields, ...(subject ? { subject } : {}), ...(from ? { from } : {}), sentAt: Date.now() + i });
     rows.push(one);
     made.push({ accountId, messageId, subject: one.subject });

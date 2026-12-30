@@ -70,13 +70,12 @@ enum TimelineTurnMarker {
 
     /// The text as the screen shows it: the marker line never prints, nor the
     /// tasks line of an Org chat (`MessageAboutTag`), nor Walnut's own lines (the
-    /// status report, an old version tag: `InternalLines`; an agent's own thread list while
-    /// threads_list_hidden is on, `listHidden`: the caller reads the switch and passes it).
+    /// status report, an old version tag, a tag around some words: `InternalLines`).
+    /// `listHidden`: the switch of a retired experiment, which changes nothing (`InternalLines.strip`).
     static func strip(_ text: String, listHidden: Bool) -> String {
         // Walnut's own lines go first, as in the history parse: a report after the tasks
         // line would push it out of the last lines its read looks at.
-        // A kept thread block's wrapper tag goes too (`keptBlockWrappers`): kept, it ran the block's lines together.
-        let text = MessageAboutTag.strip(InternalLines.strip(text, listHidden: listHidden, keptBlockWrappers: .drop))
+        let text = MessageAboutTag.strip(InternalLines.strip(text, listHidden: listHidden))
         let reading = read(text)
         return reading.ack ? reading.text : text
     }
@@ -85,7 +84,7 @@ enum TimelineTurnMarker {
     /// START of the marker is held back too, so the tag never flashes up character
     /// by character (`stripTurnMarker(text, true)` on the web).
     static func stripLive(_ text: String, listHidden: Bool) -> String {
-        let text = MessageAboutTag.strip(InternalLines.strip(text, streaming: true, listHidden: listHidden, keptBlockWrappers: .drop), streaming: true)
+        let text = MessageAboutTag.strip(InternalLines.strip(text, streaming: true, listHidden: listHidden), streaming: true)
         let reading = read(text)
         if reading.ack { return reading.text }
         let cut = text.lastIndex(of: "\n")

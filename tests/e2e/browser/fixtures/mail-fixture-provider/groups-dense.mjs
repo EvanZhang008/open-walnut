@@ -19,7 +19,7 @@ export const MARINA_TO_ME_SHARE = 90;
 
 /** ferry's prolific non-person names: three with 150 or more mails each, then a tail. */
 export const FERRY_ORG_NAMES = [
-  ['Harbour Supplies Co', 170], ['Crossing Operations Centre', 160], ['payroll', 150],
+  ['Harbour Supplies Co', 170], ['Crossing Operations Centre', 160], ['printshop', 150],
   ['Ferry Line Updates', 22], ['Brand Tide to Shore', 20], ['Terminal Services', 20], ['Quayside Facilities', 20],
   ['Fleet Office', 20], ['Berth Planning', 20], ['Timetable Office', 20], ['Cargo Desk', 20], ['Pier Canteen', 20],
 ];
@@ -59,6 +59,9 @@ function prng(seed) {
   };
 }
 
+/** The header an automated sender puts on its mail. */
+const AUTO = { autoSubmitted: 'auto-generated' };
+
 function shuffle(list, seed) {
   const random = prng(seed);
   for (let i = list.length - 1; i > 0; i -= 1) {
@@ -85,7 +88,7 @@ export function denseFerry(row, _me, _aliases) {
   while (shapes.length < PER_ACCOUNT) shapes.push({ kind: 'other', name: OTHER_NAMES[shapes.length % OTHER_NAMES.length] });
   shuffle(shapes, 31);
   return shapes.map((shape, i) => {
-    const automated = shape.kind === 'machine' || shape.name === 'payroll';
+    const automated = shape.kind === 'machine' || shape.name === 'printshop';
     return row('ferry:robin.harbour@ferry.example.invalid', `INBOX:31:${10000 + i}`, {
       kind: shape.kind,
       from: { name: shape.name, address: shape.address ?? '' },
@@ -93,6 +96,7 @@ export function denseFerry(row, _me, _aliases) {
       sentAt: START - (6 + i * 2.8) * HOUR,
       // Automated mail is almost all unread (the 1,200-mail bulk case); people and orgs about half.
       unread: automated ? i % 240 !== 7 : i % 2 === 0,
+      ...(automated ? { bulkHeaders: AUTO } : {}),
     });
   });
 }
@@ -126,6 +130,7 @@ export function denseMarina(row, me) {
       subject: `${titleOf(local)} message ${i + 1}`,
       sentAt: START - (21 + i * 2.8) * HOUR,
       unread: shape.kind === 'machine' ? i % 240 !== 7 : i % 2 === 0,
+      ...(shape.kind === 'machine' ? { bulkHeaders: AUTO } : {}),
       ...(shape.category ? { category: shape.category } : {}),
       ...(listed ? { listUnsubscribe: { https: [`https://leave.example.invalid/u/dense-${i}`], oneClick: true } } : {}),
     });

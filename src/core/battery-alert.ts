@@ -56,7 +56,7 @@ import type { BatteryReading, PowerNumbers } from './battery.js'
 import { FALL_AGAIN_MS, FALL_DONE_PCT, FALL_PCT, isFalling, nextTrend, trendFrom, type PowerTrend } from './battery-falling.js'
 import { letterOpKey } from './human-inbox/walnut-letters/kind.js'
 import type { LetterLang } from './human-inbox/walnut-letters/languages.js'
-import { MAC_BATTERY_DONE, MAC_BATTERY_JOINED_OVER, MAC_BATTERY_LOW, batteryPushWords, type BatteryLevel } from './human-inbox/walnut-letters/mac-battery-low.js'
+import { MAC_BATTERY_DONE, MAC_BATTERY_LOW, batteryPushWords, type BatteryLevel } from './human-inbox/walnut-letters/mac-battery-low.js'
 
 export const FIRST_CHECK_MS = 30_000
 export const ON_BATTERY_EVERY_MS = 60_000
@@ -559,7 +559,7 @@ async function defaultBatteryAlertDeps(): Promise<BatteryAlertDeps> {
     // Its own letter only: an open letter its send joined (letter-fold.ts) is its sender's to close.
     archive: async ({ letterId, opKey }) => {
       const lang = await walnutLetterLanguage()
-      await archiveAlertLetter({ ...(letterId ? { letterId } : {}), opKey }, { reason: MAC_BATTERY_DONE[lang], joinedNote: MAC_BATTERY_JOINED_OVER[lang] })
+      await archiveAlertLetter({ ...(letterId ? { letterId } : {}), opKey }, { reason: MAC_BATTERY_DONE[lang] })
     },
     language: walnutLetterLanguage,
   }

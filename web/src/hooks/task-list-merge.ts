@@ -38,7 +38,7 @@ export const UNCOMPARED_TASK_FIELDS: Readonly<Record<string, string>> = {
   // The engine comparison's facts: the server reads them for Usage & Costs; no task row draws them.
   engine_pick: 'not drawn (Usage & Costs reads it on the server)', start_failures: 'not drawn (Usage & Costs)',
   reopens: 'not drawn (Usage & Costs)', first_completed_at: 'not drawn (Usage & Costs)', completions: 'not drawn (Usage & Costs)',
-  review_score: 'not drawn (Usage & Costs)',
+  review_score: 'not drawn (Usage & Costs)', role: 'not drawn (the engine split and Pure leader read it)',
   completed_by_person: 'not drawn (the health monitor reads it on the server)',
   person_closed_at: 'not drawn (the away drain reads it on the server)', person_wrote: 'not drawn (the away drain)', person_parked_at: 'not drawn (the away drain)',
   needs_marked_at: 'drawn through user_status (a person\'s own Needs you)',

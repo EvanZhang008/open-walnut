@@ -9,12 +9,12 @@
  * held on and off; on, the lines are inside the "Hidden by Walnut" fold, closed.
  *
  * Then with it on (the switch that draws hidden lines on purpose): every run of thread lines Walnut
- * hid from a reply (card lines, a status block a session wrote with its wrapper tag, both mixed, and
+ * hid from a reply (card lines, a tag line around some words, both mixed, and
  * the lines of a cards-only reply joined to the row) is ONE closed fold line where it was written,
  * that opens on a click to the lines as written and stays open over a rerender (2026-12-14: each line
  * stood bare, a pink line of its own). Closed, nothing of a tag, an id or a `|` shows: while it
- * streams, saved, and after a reload. And a status block the server kept (it holds a path the words
- * do not) is drawn as lines, its wrapper tag taken out by the server's split. The tasks line
+ * streams, saved, and after a reload. And lines a session wrote about its threads in a tag of its own
+ * are drawn as lines, the tag taken out by the server's split. The tasks line
  * (`<walnut-about .../>`) is never drawn bare either (2026-12-15: it stood raw between two closed card
  * lines): next to card lines it joins their closed line, alone it is one of its own.
  *
@@ -114,13 +114,14 @@ for (const showHiddenLines of [false, true]) {
 
 // ── Hidden parts shown (experiment chat_hidden_parts on) ──
 const WRAP = ['<walnut-turn-status>', '</walnut-turn-status>'];
-const S_SEED = `${BED}: waiting | the seed order is placed | known`;
 const S_HEDGE = `${SHED}: waiting | the hedge waits for rain | known`;
-const BLOCK = [WRAP[0], S_SEED, S_HEDGE, WRAP[1]];
+/** Words in a tag of Walnut's: the tag goes, the words stay. */
+const HELD = 'RF_HELD the seeds are in.';
+const BLOCK = [WRAP[0], HELD, WRAP[1]];
 /** A cards-only reply after the turn's Stop refusal: its lines join the row before it (history-parse.ts). */
 const JOINED = [`<walnut-card thread="${SHED}" merge="${BED}"/>`, `<walnut-card thread="${BED}" state="waiting" title="Seed order"/>`];
 const RF_WORDS = 'RF_WORDS the beds are dug.\n\nRF_MORE the shed is next.';
-const SIX = 'Walnut hid 6 thread lines';
+const FOUR = 'Walnut hid 2 thread lines and 2 other Walnut lines';
 
 /** Text of the chat a reader sees: no tag start, thread id or field bar of a thread line in it. */
 const bare = (page: Page) => page.locator('.session-history').evaluate((el) => {
@@ -151,16 +152,16 @@ async function openOn(page: Page, rows: unknown[], written: Record<string, strin
   return { hist, errors };
 }
 
-test('on: a status block with its wrapper and the card lines of a joined reply are one closed line that opens to them, kept open over a rerender', async ({ page }) => {
+test('on: a tag line around some words and the card lines of a joined reply are one closed line that opens to them, kept open over a rerender', async ({ page }) => {
   const rows: unknown[] = [
     { role: 'user', text: 'RF_ASK how are the beds?', timestamp: at(0), msgId: 'rf-u1' },
-    { role: 'assistant', text: RF_WORDS, timestamp: at(1), msgId: 'rf-1', hidden: [...BLOCK, ...JOINED].join('\n') },
+    { role: 'assistant', text: `${RF_WORDS}\n\n${HELD}`, timestamp: at(1), msgId: 'rf-1', hidden: [...WRAP, ...JOINED].join('\n') },
   ];
   const { hist, errors } = await openOn(page, rows, { 'rf-1': `${RF_WORDS}\n\n${BLOCK.join('\n')}` });
   const reply = hist.locator('.session-msg', { hasText: 'RF_WORDS' });
   await expect(reply.getByTestId('hidden-thread-run')).toHaveCount(1, { timeout: 30_000 });
   // One line, after the words, where the block was written; the joined lines are in it, not a second line.
-  await expect.poll(() => sequence(reply)).toEqual(['words:RF_WORDS the', `threads:${SIX}`]);
+  await expect.poll(() => sequence(reply)).toEqual(['words:RF_WORDS the', `threads:${FOUR}`]);
   const fold = reply.getByTestId('hidden-thread-fold');
   await expect(fold).toHaveAttribute('data-open', 'false');
   await expect(reply.getByTestId('hidden-mark')).toHaveCount(0);
@@ -171,8 +172,8 @@ test('on: a status block with its wrapper and the card lines of a joined reply a
   // A click opens it to the lines as written, each a line of its own.
   await fold.locator('.tool-run-toggle').click();
   await expect(fold).toHaveAttribute('data-open', 'true');
-  await expect(fold.getByTestId('hidden-mark')).toHaveText([...BLOCK, ...JOINED]);
-  await expect(fold.getByTestId('hidden-about')).toContainText('about its threads');
+  await expect(fold.getByTestId('hidden-mark')).toHaveText([...WRAP, ...JOINED]);
+  await expect(fold.getByTestId('hidden-about')).toContainText('for Walnut');
   await reply.screenshot({ path: `${SHOTS}/thread-run-open.png` }).catch(() => {});
 
   // A new row and the chat's read again: the row is drawn again, the line stays open.
@@ -193,35 +194,35 @@ test('on: a status block with its wrapper and the card lines of a joined reply a
   expect(errors).toEqual([]);
 });
 
-test('on: a reply streaming a status block, then a cards-only reply: never a bare thread line, one closed line once saved', async ({ page }) => {
+test('on: a reply streaming words in a tag of Walnut\'s, then a cards-only reply: never a bare thread line, one closed line once saved', async ({ page }) => {
   const rows: unknown[] = [{ role: 'user', text: 'RF_ASK where do the threads stand?', timestamp: at(0), msgId: 'rf-u1' }];
   const written: Record<string, string> = {};
   const { hist, errors } = await openOn(page, rows, written, false);
   await waitForStream(page);
   const send = (delta: string, msgId = 'rf-live') => injectEvent(page, 'session:text-delta', { sessionId: MOCK_SESSION_ID, delta, msgId });
   const live = hist.locator('.session-msg', { hasText: 'RF_LIVE' });
-  const steps = ['RF_LIVE the beds are dug. The shed is next.\n\n', '<walnut-turn-st', 'atus>\n', `${S_SEED}\n`, S_HEDGE.slice(0, 20), `${S_HEDGE.slice(20)}\n`, `${WRAP[1]}\n`];
+  const steps = ['RF_LIVE the beds are dug. The shed is next.\n\n', '<walnut-turn-st', 'atus>\n', HELD.slice(0, 12), `${HELD.slice(12)}\n`, `${WRAP[1]}\n`];
   for (const [i, step] of steps.entries()) {
     await send(step);
     if (i === 0) await expect(live).toBeVisible({ timeout: 30_000 });
     expect(await bare(page), `after step ${i}`).toEqual([]);
   }
   await expect(live.getByTestId('hidden-thread-run')).toHaveCount(1);
-  await expect(live.getByTestId('hidden-thread-fold').locator('.tool-run-label')).toHaveText('Walnut hid 4 thread lines');
+  await expect(live.getByTestId('hidden-thread-fold').locator('.tool-run-label')).toHaveText('Walnut hid 2 other Walnut lines');
   // The cards-only reply after the Stop refusal streams as a row of its own: its lines are a closed line too.
   for (const line of JOINED) {
     await send(`${line}\n`, 'rf-live-2');
     expect(await bare(page), line).toEqual([]);
   }
 
-  // The turn ends: the saved row holds the block and the joined lines, one closed line of six.
+  // The turn ends: the saved row holds the tag's lines and the joined ones, one closed line of four.
   written['rf-live'] = `RF_LIVE the beds are dug. The shed is next.\n\n${BLOCK.join('\n')}`;
-  rows.push({ role: 'assistant', timestamp: at(2), msgId: 'rf-live', text: 'RF_LIVE the beds are dug. The shed is next.', hidden: [...BLOCK, ...JOINED].join('\n') });
+  rows.push({ role: 'assistant', timestamp: at(2), msgId: 'rf-live', text: `RF_LIVE the beds are dug. The shed is next.\n\n${HELD}`, hidden: [...WRAP, ...JOINED].join('\n') });
   await injectEvent(page, 'session:result', { sessionId: MOCK_SESSION_ID, result: 'done', isError: false });
   await injectEvent(page, 'session:batch-completed', { sessionId: MOCK_SESSION_ID, count: 1 });
   const saved = hist.locator('[data-msg-index] .session-msg', { hasText: 'RF_LIVE' });
   await expect(saved).toHaveCount(1, { timeout: 30_000 });
-  await expect.poll(() => sequence(saved), { timeout: 30_000 }).toEqual(['words:RF_LIVE the ', `threads:${SIX}`]);
+  await expect.poll(() => sequence(saved), { timeout: 30_000 }).toEqual(['words:RF_LIVE the ', `threads:${FOUR}`]);
   for (let n = 0; n < 4; n++) {
     expect(await bare(page), `saved, look ${n}`).toEqual([]);
     await page.waitForTimeout(200);
@@ -230,8 +231,8 @@ test('on: a reply streaming a status block, then a cards-only reply: never a bar
 });
 
 for (const hiddenParts of [false, true]) {
-  test(`a status block the server keeps is drawn as lines, its wrapper tag never drawn (hidden parts ${hiddenParts ? 'on' : 'off'})`, async ({ page }) => {
-    // It holds a path the words do not: the keep rule leaves it in the reply; the server's split takes the wrapper out.
+  test(`lines about threads in a tag of Walnut's are drawn as lines, its wrapper tag never drawn (hidden parts ${hiddenParts ? 'on' : 'off'})`, async ({ page }) => {
+    // The server's split takes the wrapper out, and only that.
     const S_PATH = `${BED}: done | the seed list is saved to /srv/garden/seeds.txt | known`;
     const raw = `RF_KEPT the seed list is saved. The hedge is cut.\n\n${[WRAP[0], S_PATH, S_HEDGE, WRAP[1]].join('\n')}`;
     const served = splitInternalLines(raw);

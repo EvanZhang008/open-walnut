@@ -14,7 +14,7 @@ defineOp({
     + '`checks` ({max_answer_chars, max_fail_pct, no_new_codes, max_p95_ms, min_uses}; defaults the tool\'s own answer limit, 5, true, 2000, 20 (a page: 1 visit); a target with no use is never Passed; failures and new codes are Walnut\'s own errors and timeouts, while bad arguments and designed refusals come apart as caller_side, of the calls sessions made: a script\'s are under no_session), `who` ("this task" or an open task id), '
     + '`check_after` ("24h", 1h to 14d), or a `trigger` aimed at another open task for a check only a script can make. Until then an alarm on a target '
     + 'comes to that task, and at the check time each target is judged (Passed, Failed, Unknown: told; Too little use: only kept). Without one it closes as unwatched. '
-    + '`exempt`: no watch, with `kind` (copy, colour, docs, tests, not_shipped, or watched_elsewhere: real use is watched outside Walnut, a pipeline alarm or a dashboard) and a `reason` of 20+ characters saying why (for watched_elsewhere: what watches it, who reads it, when). '
+    + '`exempt`: no watch, with `kind` (copy, colour, docs, tests, not_shipped, or watched_elsewhere: real use is watched outside Walnut, a pipeline alarm or a dashboard) and a `reason` saying why (for watched_elsewhere: what watches it, who reads it, when). '
     + '`report`: the numbers of a `target` or the 15 names with the most problems (`range` 24h, 48h or 7d). `get` (`id`: one watch, its verdict), `list`, `drop` (`id`), '
     + '`errors`: failed Walnut tool calls as sessions read them, every host, grouped `by` op, code, session or host (`session`: one session or task, its failures one by one; `op`: one tool\'s; `code`: one error code\'s; `range`). '
     + '`ship` (record a ship from another release tool, `how`), `probe` (an answer of `chars` filler characters, for testing the alarms), `help` (each action with an example).',
@@ -31,7 +31,7 @@ defineOp({
     trigger: z.string().max(80).optional().describe('set: a trigger id that checks what the checks cannot'),
     task: z.string().max(80).optional().describe('The task the watch, exemption or ship is for (default: the calling session\'s)'),
     kind: z.enum(['copy', 'colour', 'docs', 'tests', 'not_shipped', 'watched_elsewhere']).optional().describe('exempt: what kind of change needs no watch'),
-    reason: z.string().max(500).optional().describe('exempt: why nothing in real use can show this change (20+ characters)'),
+    reason: z.string().max(500).optional().describe('exempt: why nothing in real use can show this change'),
     id: z.string().max(80).optional().describe('get, drop: the watch id'),
     target: z.string().max(200).optional().describe('report: one target (errors: op:<tool>, the same as op)'),
     range: z.enum(['24h', '48h', '7d']).optional().describe('report, errors: the time span (default 7d)'),

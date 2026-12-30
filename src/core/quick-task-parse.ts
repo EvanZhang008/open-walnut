@@ -103,49 +103,6 @@ function upcomingWeekdays(now: Date, timeZone: string): string {
   return entries.join(', ');
 }
 
-/** Weekday tokens (en names incl. common abbreviations + zh) → JS day index
- *  (0=Sunday). Abbreviations matter for COUNTING mentions: "start wed, due
- *  friday" must register as two weekdays (ambiguous → no snap). */
-const WEEKDAY_TOKENS: Array<[RegExp, number]> = [
-  [/\bsun(?:day)?\b|(?:周|星期|礼拜)[日天]/i, 0],
-  [/\bmon(?:day)?\b|(?:周|星期|礼拜)一/i, 1],
-  [/\btue(?:s(?:day)?)?\b|(?:周|星期|礼拜)二/i, 2],
-  [/\bwed(?:nesday)?\b|(?:周|星期|礼拜)三/i, 3],
-  [/\bthu(?:r(?:s(?:day)?)?)?\b|(?:周|星期|礼拜)四/i, 4],
-  [/\bfri(?:day)?\b|(?:周|星期|礼拜)五/i, 5],
-  [/\bsat(?:urday)?\b|(?:周|星期|礼拜)六/i, 6],
-];
-
-/** The single weekday the note names, or undefined (none, or ambiguous). */
-function mentionedWeekday(note: string): number | undefined {
-  const hits = WEEKDAY_TOKENS.filter(([re]) => re.test(note)).map(([, dow]) => dow);
-  return hits.length === 1 ? hits[0] : undefined;
-}
-
-/**
- * Deterministic backstop for model weekday slips: when the note names exactly
- * one weekday but the model's date falls on a different weekday, shift the date
- * to the CLOSEST calendar day with the named weekday (±3 days keeps the model's
- * intended week), never landing before today. The lookup table in the prompt
- * makes this rare, but small models still occasionally copy the wrong row.
- */
-function snapToMentionedWeekday(dateStr: string, targetDow: number, now: Date, timeZone: string): string {
-  const [datePart, timePart] = dateStr.split('T');
-  const [y, m, d] = datePart.split('-').map(Number);
-  const asUtc = (yy: number, mm: number, dd: number) => new Date(Date.UTC(yy, mm - 1, dd));
-  let date = asUtc(y, m, d);
-  if (date.getUTCDay() !== targetDow) {
-    let delta = (targetDow - date.getUTCDay() + 7) % 7; // 0..6 forward
-    if (delta > 3) delta -= 7; // prefer the closest occurrence, allow backward
-    date = new Date(date.getTime() + delta * 86_400_000);
-    // Never correct into the past — "friday" in a task always means an upcoming one.
-    const todayParts = new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(now);
-    if (date.toISOString().slice(0, 10) < todayParts) date = new Date(date.getTime() + 7 * 86_400_000);
-  }
-  const fixed = date.toISOString().slice(0, 10);
-  return timePart ? `${fixed}T${timePart}` : fixed;
-}
-
 function stripJsonFence(value: string): string {
   const match = value.trim().match(/^```(?:json)?\s*([\s\S]*?)\s*```$/i);
   return (match?.[1] ?? value).trim();
@@ -481,21 +438,14 @@ export async function parseQuickTask(
       : {};
 
     // The person's own words stand unless the model's cleanup is still a title of them.
-    const parsedTitle = typeof parsed.title === 'string' ? screenTitle(parsed.title.trim(), { words: trimmed }) ?? '' : '';
+    const parsedTitle = typeof parsed.title === 'string' ? screenTitle(parsed.title.trim()) ?? '' : '';
     const output: QuickTaskParse = { title: parsedTitle || credentialFreeText(trimmed).slice(0, 200) };
 
-    // Weekday backstop: if the note names exactly one weekday, model dates on a
-    // different weekday get snapped to it (closest occurrence, never past).
-    const noteDow = mentionedWeekday(trimmed);
-    const snap = (value: string | undefined) =>
-      value !== undefined && noteDow !== undefined
-        ? snapToMentionedWeekday(value, noteDow, now, timeZone)
-        : value;
-    const dueDate = snap(validLocalDueDate(parsed.due_date));
+    const dueDate = validLocalDueDate(parsed.due_date);
     if (dueDate) output.due_date = dueDate;
-    const startDate = snap(validLocalDueDate(parsed.start_date));
+    const startDate = validLocalDueDate(parsed.start_date);
     if (startDate) output.start_date = startDate;
-    const endDate = snap(validLocalDueDate(parsed.end_date));
+    const endDate = validLocalDueDate(parsed.end_date);
     // An end without a start is meaningless — drop it rather than invent a block.
     // Same for an end at or before the start: "team dinner friday 6pm" sometimes
     // comes back with end === start, a zero-length calendar block the user then

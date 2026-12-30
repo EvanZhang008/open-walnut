@@ -5,14 +5,12 @@
  */
 import { keepStoreWork } from '../../lib/kept-work.js';
 import type { LetterRecord } from './types.js';
-import { credentialScopes } from './credential-ask.js';
 import { openLettersShared, rewriteOpenLetter } from './store.js';
 import { signInMachines } from './sign-in-round.js';
 import { kindOfLetter } from './walnut-letters/registry.js';
 import { walnutLetterLanguage } from './walnut-letters/languages.js';
-import { hintStep, signInSteps, signInTitle, stepIn, STEPS_END, withSteps, type LetterClock, type SignInStep } from './walnut-letters/sign-in-words.js';
+import { hintStep, signInSteps, signInTitle, STEPS_END, withSteps, type LetterClock, type SignInStep } from './walnut-letters/sign-in-words.js';
 import { togetherReader } from './walnut-letters/sign-in-together.js';
-import { loginCommandWords } from '../sign-in-ask.js';
 import { isOwnMachineHost } from '../own-machine.js';
 import { ownRowsOf } from '../hosts/this-machine-row.js';
 import { mirrorLetterTitle } from '../notifications/letter-bridge.js';
@@ -24,26 +22,11 @@ function ownSignIn(letter: LetterRecord): boolean {
   return !!kind && 'signIn' in kind.matter && !!letter.credentialAsk && letter.bodyFormat === 'markdown';
 }
 
-/**
- * The step for a machine: this one's own from Settings (config `ssh_login_hint`), another's as `said`
- * (the senders' words, the newest first) names it. `asked`: every machine the ask names.
- */
-export function stepReader(config: Config, said: readonly string[], asked: readonly string[]): (host: string) => SignInStep | undefined {
-  const hosts = config.hosts ?? {};
-  const nameOf = (host: string) => hosts[host]?.label || host;
-  const words = loginCommandWords(config.ssh_login_hint);
+/** The step for this machine, from Settings (config `ssh_login_hint`). Another's is in its ask (CredentialPart.run). */
+export function stepReader(config: Config): (host: string) => SignInStep | undefined {
   // A leader switch leaves this machine its own row in config.hosts: that name is this machine too.
   const ownRows = ownRowsOf(config);
-  const isOwn = (h: string) => isOwnMachineHost(h) || ownRows.includes(h);
-  const own = ['Mac', 'MacBook', 'this computer', 'this machine', ...ownRows.flatMap((h) => [h, nameOf(h)])];
-  const known = [...new Set([...Object.keys(hosts), ...asked])].filter((h) => !isOwn(h));
-  return (host) => {
-    if (isOwn(host)) return hintStep(config.ssh_login_hint);
-    const names = [host, nameOf(host)];
-    const others = [...own, ...known.filter((h) => h !== host).flatMap((h) => [h, nameOf(h)])].filter((n) => !names.includes(n));
-    for (const text of said) { const step = stepIn(text, names, others, words); if (step) return step; }
-    return undefined;
-  };
+  return (host) => (isOwnMachineHost(host) || ownRows.includes(host) ? hintStep(config.ssh_login_hint) : undefined);
 }
 
 /** The letter's title now, or null when it is not one of Walnut's own open sign-in letters. */
@@ -60,11 +43,7 @@ export async function refreshSignInLetter(id: string, clock: LetterClock = { now
     // A failed sign-in's letter names the host that refused it; with no other machine in it and no time to
     // tell, its own words say more than these.
     if (!body.includes(STEPS_END) && !ask.also?.length && !ask.folded?.length && ask.expiresAt === undefined) return null;
-    // A sender's own step for its machine is in the message it joined with, the newest first.
-    const said = await Promise.all(letter.thread.filter((t) => t.from === 'agent').reverse()
-      .map(async (t) => (t.bodyFile ? await read(t.bodyFile).catch(() => '') : '') || t.text));
-    const stepOf = stepReader(config, said, credentialScopes(ask).map((x) => x.host));
-    const machines = signInMachines(lang, ask, nameOf, stepOf, await togetherReader(config, lang));
+    const machines = signInMachines(lang, ask, nameOf, stepReader(config), await togetherReader(config, lang));
     title = signInTitle(lang, machines, clock);
     return { subject: title, body: withSteps(body, signInSteps(lang, machines, clock)) };
   });

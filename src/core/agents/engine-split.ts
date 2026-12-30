@@ -165,12 +165,12 @@ export function builderLabel(b: Pick<SplitBuilder, 'engine' | 'model' | 'subagen
 }
 
 // A reviewer subtask (reviewer-task.ts, shared with the browser and the Pure leader Auto rule).
-import { REVIEW_RE, isReviewerTask } from './reviewer-task.js';
-export { REVIEW_RE, isReviewerTask };
+import { isReviewerTask } from './reviewer-task.js';
+export { isReviewerTask };
 
 /** Does this task's start take part in the split at all? */
 export function splitApplies(
-  task: { org_role?: string; walnut_agent?: boolean; project?: string; routine_start?: unknown; plugin_only?: string; parent_task_id?: string; title?: string },
+  task: { org_role?: string; walnut_agent?: boolean; project?: string; routine_start?: unknown; plugin_only?: string; parent_task_id?: string; role?: import('../types.js').TaskRole },
   params: { engine?: string; model?: string; effort?: string; source?: string },
 ): boolean {
   if (params.engine !== undefined || params.effort) return false;

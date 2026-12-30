@@ -51,7 +51,3 @@ export function snoozeEndedMs(task: Snoozable, byId?: ReadonlyMap<string, Snooza
   const at = startDateMs(effectiveStartDate(task, byId));
   return Number.isFinite(at) && at <= nowMs ? at : NaN;
 }
-
-/** Shortest `snooze_reason` a letter about a snoozed task takes (the `project_reason` floor). */
-export const SNOOZE_REASON_MIN = 10;
-

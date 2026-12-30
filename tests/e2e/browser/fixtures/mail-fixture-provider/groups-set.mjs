@@ -53,7 +53,7 @@ export const ROW = {
   harbourClub: 'INBOX:21:119',
   carol: 'INBOX:21:120',
   lateHeaders: 'INBOX:21:121',
-  payroll: 'INBOX:31:201',
+  printshop: 'INBOX:31:201',
   brand: 'INBOX:31:202',
   ferryDirect: 'INBOX:31:203',
   outOfOffice: 'INBOX:31:204',
@@ -76,19 +76,19 @@ export const ROW = {
  */
 export const EXPECTED_BUILTIN = {
   [ROW.review]: 'transactional', [ROW.oncall]: 'transactional', [ROW.issues]: 'transactional',
-  [ROW.codeHost]: 'transactional', [ROW.oneClick]: 'bulk', [ROW.mailtoA]: 'list',
+  [ROW.codeHost]: 'transactional', [ROW.oneClick]: 'list', [ROW.mailtoA]: 'list',
   [ROW.mailtoB]: 'list', [ROW.linkOnly]: 'list', [ROW.precedence]: 'bulk',
   [ROW.autoSubmitted]: 'transactional', [ROW.direct]: 'direct', [ROW.groupAlias]: 'group-alias',
   [ROW.ccOnly]: 'direct', [ROW.correspondent]: 'correspondent', [ROW.news]: 'bulk',
-  [ROW.offers]: 'bulk', [ROW.statements]: 'transactional', [ROW.tidewear]: 'bulk',
-  [ROW.harbourClub]: 'unsure', [ROW.carol]: 'unsure', [ROW.lateHeaders]: 'bulk',
-  [ROW.payroll]: 'transactional', [ROW.brand]: 'unsure', [ROW.ferryDirect]: 'direct',
-  [ROW.outOfOffice]: 'group-alias', [ROW.noRecipients]: 'person', [ROW.survey]: 'transactional',
-  [ROW.changeDirect]: 'unsure', [ROW.changeAlias]: 'unsure', [ROW.changeOld]: 'unsure',
+  [ROW.offers]: 'bulk', [ROW.statements]: 'list', [ROW.tidewear]: 'bulk',
+  [ROW.harbourClub]: 'direct', [ROW.carol]: 'direct', [ROW.lateHeaders]: 'direct',
+  [ROW.printshop]: 'transactional', [ROW.brand]: 'unsure', [ROW.ferryDirect]: 'direct',
+  [ROW.outOfOffice]: 'group-alias', [ROW.noRecipients]: 'unsure', [ROW.survey]: 'transactional',
+  [ROW.changeDirect]: 'direct', [ROW.changeAlias]: 'group-alias', [ROW.changeOld]: 'unsure',
 };
 
 /** The built-in reasons that answer Important; every other one answers Not important. */
-export const IMPORTANT_BUILTINS = ['correspondent', 'direct', 'person'];
+export const IMPORTANT_BUILTINS = ['correspondent', 'direct'];
 
 /** The mailto list both `mailtoA` and `mailtoB` belong to (one ledger key for the two). */
 export const MAILTO_LIST_ID = 'bulletin.tidings.example.invalid';
@@ -140,6 +140,8 @@ export function row(accountId, messageId, fields) {
 
 export const ME_A = [{ name: OWN_NAME, address: MARINA_ADDRESS }];
 const ago = (hours) => START - hours * HOUR;
+/** The header an automated sender puts on its mail: what tells it from a person's. */
+const AUTO = { autoSubmitted: 'auto-generated' };
 const oneClick = (path) => ({ https: [`https://${UNSUB_TARGET_HOST}/${path}`], oneClick: true });
 
 /** marina's named rows (A in the spec's table). */
@@ -147,13 +149,13 @@ function marinaNamed() {
   const m = (id, fields) => row(MARINA, id, fields);
   return [
     m(ROW.review, { from: { name: 'Review Desk', address: 'no-reply@review.example.invalid' }, to: ME_A,
-      subject: '[Action Required] Review the dock schedule change 4471', sentAt: ago(1) }),
+      subject: '[Action Required] Review the dock schedule change 4471', sentAt: ago(1), bulkHeaders: AUTO }),
     m(ROW.oncall, { from: { name: 'Pager', address: 'noreply-oncall-notifications@page.example.invalid' }, to: ME_A,
-      subject: 'Page: berth sensor 12 offline', sentAt: ago(2) }),
+      subject: 'Page: berth sensor 12 offline', sentAt: ago(2), bulkHeaders: AUTO }),
     m(ROW.issues, { from: { name: 'Ticket Board', address: 'issues@tickets.example.invalid' }, to: ME_A,
-      subject: 'Ticket 8812 was assigned to you', sentAt: ago(3) }),
+      subject: 'Ticket 8812 was assigned to you', sentAt: ago(3), bulkHeaders: AUTO }),
     m(ROW.codeHost, { from: { name: 'Code Host', address: 'notifications@code.example.invalid' }, to: ME_A,
-      subject: 'New comment on pull request 77', sentAt: ago(4) }),
+      subject: 'New comment on pull request 77', sentAt: ago(4), bulkHeaders: AUTO }),
     m(ROW.oneClick, { from: { name: 'Shop Deals', address: 'hello@em.shop.example.invalid' }, to: ME_A,
       subject: 'Your weekend picks are here', sentAt: ago(5), listUnsubscribe: oneClick('u/one-click') }),
     m(ROW.mailtoA, { from: { name: 'Tidings Bulletin', address: 'bulletin@tidings.example.invalid' }, to: ME_A,
@@ -179,9 +181,9 @@ function marinaNamed() {
     m(ROW.correspondent, { from: { name: 'Jo Quay', address: 'jo.quay@harbourmaster.example.invalid' }, to: ME_A,
       subject: 'Re: slip 14 paperwork', sentAt: ago(13) }),
     m(ROW.news, { from: { name: 'Shop News', address: 'news@shop.example.invalid' }, to: ME_A,
-      subject: 'New arrivals in the chandlery', sentAt: ago(14) }),
+      subject: 'New arrivals in the chandlery', sentAt: ago(14), bulkHeaders: { precedence: 'bulk' } }),
     m(ROW.offers, { from: { name: 'Shop Offers', address: 'offers@e.shop.example.invalid' }, to: ME_A,
-      subject: 'Twenty percent off rope this week', sentAt: ago(15) }),
+      subject: 'Twenty percent off rope this week', sentAt: ago(15), bulkHeaders: { precedence: 'bulk' } }),
     m(ROW.statements, { from: { name: 'Harbour Bank', address: 'statements@bank.example.invalid' }, to: ME_A,
       subject: 'Your September statement is ready', sentAt: ago(16), listUnsubscribe: oneClick('u/statements') }),
     m(ROW.tidewear, { from: { name: 'Tidewear', address: 'tidewear@shop.example.invalid' }, to: ME_A,
@@ -206,12 +208,12 @@ export const nameOnly = (name) => ({ name, address: '' });
 function ferryNamed() {
   const f = (id, fields) => row(FERRY, id, fields);
   const named = [
-    f(ROW.payroll, { from: nameOnly('payroll'), subject: 'Your payslip for September is ready', sentAt: ago(1.5) }),
+    f(ROW.printshop, { from: nameOnly('printshop'), subject: 'Your print shop receipt is ready', sentAt: ago(1.5), bulkHeaders: AUTO }),
     f(ROW.brand, { from: nameOnly('Brand Tide to Shore'), subject: 'Tide to Shore autumn collection', sentAt: ago(2.5) }),
     f(ROW.ferryDirect, { from: nameOnly('Pier, Dana'), to: ME_B, subject: 'Can you cover the late crossing?', sentAt: ago(3.5) }),
     f(ROW.outOfOffice, { from: nameOnly('Wren, Ash'), to: ALIASES_B, subject: 'Automatic reply: out of the office', sentAt: ago(4.5) }),
     f(ROW.noRecipients, { from: nameOnly('Pier, Dana'), subject: 'Notes from the crossing review', sentAt: ago(400), unread: true }),
-    f(ROW.survey, { from: nameOnly('Survey Desk'), subject: 'Tell us about your last crossing', sentAt: ago(5.5) }),
+    f(ROW.survey, { from: nameOnly('Survey Desk'), subject: 'Tell us about your last crossing', sentAt: ago(5.5), bulkHeaders: AUTO }),
   ];
   for (let i = 0; i < CHANGE_DESK_MAILS; i += 1) {
     const id = `INBOX:31:${301 + i}`;

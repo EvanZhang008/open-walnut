@@ -81,12 +81,6 @@ export const MACHINE_STOPPED_DONE: ByLang<string> = {
   zh: '那台机器上的会话已经恢复，这封信不用再处理了。',
 };
 
-/** The watcher's one turn in another sender's letter its send joined, once the fault is over. */
-export const MACHINE_STOPPED_JOINED_OVER: ByLang<string> = {
-  en: "Walnut's warning in this letter about stopped sessions is over: they work again.",
-  zh: 'Walnut 在这封信里关于会话停住的提醒已结束：它们已经恢复。',
-};
-
 export const MACHINE_STOPPED = letterKind<MachineStoppedParams>({
   id: 'machine-stopped',
   type: 'review',

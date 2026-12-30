@@ -8,9 +8,9 @@
  * left 11 wrong with no list applied, 9 with it, at the same speed; 150 words
  * made two takes come back empty. So the context is short and built from what
  * the user already wrote: the vocab file, the terms of the correction list
- * (stt_corrections), up to LEARNED_TERMS learned from the user's own edits, then
- * the English words of their mixed zh/en task titles, most used first, MAX_TERMS
- * in all.
+ * (stt_corrections, which also learns from the user's own edits:
+ * learn-from-sends.ts), then the English words of their mixed zh/en task titles,
+ * most used first, MAX_TERMS in all.
  *
  * The title scan runs off the transcription path: the newest list is cached and
  * refreshed in the background at most once per REFRESH_MS, so a take never waits
@@ -19,17 +19,12 @@
 
 import { log } from '../../logging/index.js'
 import type { Config } from '../types.js'
-import { learnedTerms } from './learn-from-sends.js'
 import { STOP } from './stop-words.js'
 
 export const MAX_TERMS = 40
 export const TITLE_TERMS = 30
-const LEARNED_TERMS = 10
 const REFRESH_MS = 60 * 60_000
 const MIN_USES = 3
-// A user who writes at least this share of their titles in Chinese speaks it too
-// (2026-11-20: the maintainer writes 24% of 7,883 titles in Chinese; agents write the rest).
-const CJK_TITLE_SHARE = 0.1
 
 const CJK = /[一-鿿]/
 const WORD = /[A-Za-z][A-Za-z0-9.+-]*[A-Za-z0-9]/g
@@ -76,17 +71,13 @@ export function mergeTerms(lists: Iterable<string>[], max = MAX_TERMS): string[]
 }
 
 let titleTerms: string[] = []
-let writesCjk = false
 let refreshedAt = 0
 let refreshing: Promise<void> | null = null
 
 async function refreshTitleTerms(): Promise<void> {
   try {
     const { listTaskTitles } = await import('../task-manager.js')
-    const titles = await listTaskTitles()
-    titleTerms = termsFromTitles(titles)
-    const cjk = titles.filter((t) => CJK.test(t)).length
-    writesCjk = cjk >= MIN_USES && cjk >= CJK_TITLE_SHARE * titles.length
+    titleTerms = termsFromTitles(await listTaskTitles())
   } catch (err) {
     log.stt.warn(`speech context: task titles not read (${err instanceof Error ? err.message : String(err)})`)
   } finally {
@@ -107,20 +98,12 @@ export function speechContext(config: Pick<Config, 'stt' | 'stt_corrections'>, v
   const corrections = config.stt_corrections && typeof config.stt_corrections === 'object' && !Array.isArray(config.stt_corrections)
     ? Object.keys(config.stt_corrections) : []
   const titles = config.stt?.auto_context === false ? [] : cachedTitleTerms()
-  // Learned terms are capped so a run of edits never pushes the title words out.
-  return mergeTerms([vocabWords, corrections, learnedTerms().slice(0, LEARNED_TERMS), titles]).join(', ')
-}
-
-/** True when the user writes their own task titles in Chinese, so their speech is Chinese too (cached like the title words). */
-export function userWritesCjk(now = Date.now()): boolean {
-  cachedTitleTerms(now)
-  return writesCjk
+  return mergeTerms([vocabWords, corrections, titles]).join(', ')
 }
 
 /** Test hook. */
-export function _setTitleTermsForTest(terms: string[], at = Date.now(), cjk = terms.length > 0): void {
+export function _setTitleTermsForTest(terms: string[], at = Date.now()): void {
   titleTerms = terms
-  writesCjk = cjk
   refreshedAt = at
   refreshing = null
 }

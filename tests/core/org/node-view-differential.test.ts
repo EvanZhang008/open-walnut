@@ -142,6 +142,8 @@ async function seedBoard(): Promise<void> {
     row('orchard-f', {}),
     ...ids.millBelow.map((id) => row(id, { project: 'Mill', parent_task_id: ids.mill })),
     ...ids.far.map((id) => row(id, { project: 'Elsewhere' })),
+    // Each has one open thread, and the VP one card that names it alone (seedPairs): the only shape a card is paired in.
+    ...['pair-ask', 'pair-result'].map((id) => row(id, { parent_task_id: ids.vp })),
     // The per-input cases' own tasks under the VP: no random write touches them.
     ...['scene-b', 'scene-c', 'scene-d', 'scene-e', 'scene-f'].map((id) => row(id, { parent_task_id: ids.vp })),
     row('scene-far', { project: 'Elsewhere' }),
@@ -176,6 +178,17 @@ function newThread(r: ReturnType<typeof rng>, node: string): OrgThread {
 
 async function setThreads(node: string, edit: (threads: OrgThread[]) => OrgThread[]): Promise<void> {
   await writeThreadsFor(node, (cur) => ({ file: { ...cur, threads: edit(cur.threads.map((t) => ({ ...t }))) }, out: null }))
+}
+
+/** The VP's card on a task that asks him now, and its card behind a newer result of a task, each beside that task's one thread. */
+async function seedPairs(): Promise<void> {
+  const card = (id: string, state: OrgThread['state'], task: string, days: number, extra: Partial<OrgThread> = {}): OrgThread => ({
+    id, title: `Pair ${id}`, state, tasks: [task], messages: [], opener: { text: 'The pair', at: iso(now() - 9 * DAY), from: 'node' }, createdAt: iso(now() - 9 * DAY),
+    updatedAt: iso(now() - days * DAY), reply: `Said ${days} days ago.`, replyAt: iso(now() - days * DAY), ...extra,
+  } as unknown as OrgThread)
+  await setThreads(ids.vp, (cur) => [...cur, card('th-aaaa01', 'answered', 'pair-ask', 1), card('th-aaaa02', 'pending', 'pair-result', 3)])
+  await setThreads('pair-ask', () => [card('th-aaaa03', 'needs', 'pair-ask', 2, { needsAt: iso(now() - 2 * DAY), ask: 'Which pear?' })])
+  await setThreads('pair-result', () => [card('th-aaaa04', 'answered', 'pair-result', 1)])
 }
 
 /** One random write; its name, for the step's message. */
@@ -388,6 +401,7 @@ describe('the shared view always equals a fresh computation', () => {
       const r = rng(seed)
       setThreadsPopUp(true); setOneCard(true)
       for (const node of NODES) await setThreads(node, () => Array.from({ length: 4 }, () => newThread(r, node)))
+      await seedPairs()
       const s0 = nodeViewStats()
       const seen = { askedIn: 0, heldAsk: 0, carried: 0 }
       const did: string[] = []
@@ -453,6 +467,7 @@ describe('only the view\'s clock reads the time while a view is computed', () =>
     const r = rng(99)
     setThreadsPopUp(true); setOneCard(true)
     for (const node of NODES) await setThreads(node, () => Array.from({ length: 6 }, () => newThread(r, node)))
+    await seedPairs()
     for (let i = 0; i < 60; i++) await step(r)
     setThreadsPopUp(true); setOneCard(true)
     const RealDate = Date
@@ -524,7 +539,7 @@ describe('each input: a change of it makes the view again, a change of anything 
       { id: 'th-pointer', title: 'Supplier pick', state: 'needs', ask: ASKS[0], tasks: ['scene-b'], askOwner: { task: 'scene-b', ask: ASKS[0], at, by: `task:${ids.vp}` }, messages: m('pointer', at), createdAt: at, updatedAt: at },
       { id: 'th-carry', title: TITLES[0], state: 'pending', tasks: ['scene-c'], messages: m('carry', at), createdAt: at, updatedAt: at },
       { id: 'th-held', title: TITLES[3], state: 'answered', reply: 'The roof is repaired.', reply_by: `task:${ids.vp}`, replyAt: heldAt, tasks: ['scene-d'], messages: m('held', at), createdAt: heldAt, updatedAt: heldAt },
-      { id: 'th-old', title: TITLES[4], state: 'working', tasks: ['scene-c'], messages: m('old', oldAt), createdAt: oldAt, updatedAt: oldAt },
+      { id: 'th-old', title: TITLES[4], state: 'working', tasks: [near === 'recent' ? 'scene-c' : 'scene-old'], messages: m('old', oldAt), createdAt: oldAt, updatedAt: oldAt },
       { id: 'th-snoozed', title: TITLES[2], state: 'needs', ask: ASKS[2], tasks: ['scene-f'], snoozed: { until: iso(now() + 30 * DAY), at, by: 'human' }, messages: m('snoozed', at), createdAt: at, updatedAt: at },
       { id: 'th-quiet', title: 'Budget sign-off', state: 'needs', ask: ASKS[1], tasks: ['scene-e'], askOwner: { task: 'scene-e', ask: ASKS[1], at, by: `task:${ids.vp}` }, messages: m('quiet', at), createdAt: at, updatedAt: at },
     ] as never)
@@ -533,9 +548,9 @@ describe('each input: a change of it makes the view again, a change of anything 
     expect(await read(), 'the first read computes').toBe(true)
     expect(await read(), 'the second is kept').toBe(false)
     const view = await fresh(ids.vp, true)
-    // The scene reaches what each input feeds.
+    // The scene reaches what each input feeds ('recent': a second card of that task holds the pairing until it is past the window).
     expect(view.threads.find((t) => t.id === 'th-pointer')?.askedIn?.task).toBe('scene-b')
-    expect(view.carried.map((c) => c.thread.id)).toEqual(near === 'snooze' ? [] : ['th-result'])
+    expect(view.carried.map((c) => c.thread.id)).toEqual(near === 'snooze' || near === 'recent' ? [] : ['th-result'])
   }
   let flip = 0
   const cases: Array<[string, () => Promise<unknown>, () => Promise<unknown>, ('held' | 'recent' | 'snooze')?]> = [

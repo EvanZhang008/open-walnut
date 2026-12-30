@@ -89,11 +89,11 @@ beforeAll(async () => {
   ids.ten = (await addTask({ title: 'Ten panel designs', project: 'Orchard', parent_task_id: ids.vp })).task.id
   ids.three = (await addTask({ title: 'Three panel designs', project: 'Orchard', parent_task_id: ids.vp })).task.id
   for (const id of [ids.ten, ids.three]) await updateTaskRaw(id, { threads_on: true, phase: 'IN_PROGRESS' } as never, { emitEvent: true })
-  const result = (title: string, text: string) => openNodeThread(ids.vp, { title, text, from: 'node', state: 'answered', reply: text, tasks: [ids.ten] }, `task:${ids.vp}`)
+  const result = (title: string, text: string, task = ids.ten) => openNodeThread(ids.vp, { title, text, from: 'node', state: 'answered', reply: text, tasks: [task] }, `task:${ids.vp}`)
   // His own request to the VP, handed to a task, its result in (Done): no ask of the VP's.
   ids.result = (await result(HIS_REQUEST, 'Ten designs are on one page: /tmp/panel/ten.html')).id
-  // Another result of the VP linked to the same task, on another subject.
-  ids.other = (await result('Spring seed budget for the orchard: 40 trays ordered', 'Forty trays are ordered for the east rows.')).id
+  // Another result of the VP, handed to another task.
+  ids.other = (await result('Spring seed budget for the orchard: 40 trays ordered', 'Forty trays are ordered for the east rows.', ids.three)).id
 }, 120_000)
 
 afterAll(async () => {

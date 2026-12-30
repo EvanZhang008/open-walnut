@@ -66,7 +66,6 @@ describe('every door takes a one-button question', () => {
 
   it('the router\'s question card', () => {
     const v = personLetterVerdict({
-      subject: 'Lease renewal', preview: 'Sign by Dec 10', reason: 'only he signs', text: 'only he signs',
       ask: 'Sign the dock lease renewal before it lapses?', deadline: '2026-12-10',
       onlyPerson: 'Only he can sign the lease, and the landlord writes nowhere else.', options: [{ label: 'I will sign it today' }],
     }, NOW)

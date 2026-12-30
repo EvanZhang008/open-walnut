@@ -1,13 +1,12 @@
 /**
  * A node's own thread and a thread of a task it names, on one subject: one card for him, never two
- * (2026-11-24, the user: "why the fuck there are so many dupciated thread"; the threads inspection,
- * item 4: his VP held 22 open threads naming six tasks below it, those six held 29 of their own, and
- * a result on a task below never reached the VP where he had asked, since only Needs you pops up).
+ * (a result on a task below must reach the node where he asked, though only Needs you pops up).
  *
  * For each task the node's open threads name (and a task under one of them that asks him on a thread
- * of its own), each of that task's own threads is paired with the node's thread naming that task
- * whose title is nearest (nearestCard: the same telling words as the same-subject rule, at least
- * RESULT_SHARED, more than any other, standing in RESULT_PLACES places of the title). Then:
+ * of its own), each of that task's own threads is paired with the node's one open thread naming that
+ * task (cardOf), and only where the two can be about nothing else (oneToOne): the card names that task alone and
+ * the task has no other open thread. Else nothing is paired: no record says which one it is about, titles are
+ * never compared, and a task with several matters would list each of them above the node. Then:
  *   asking    the task's thread asks him now (needs): the node's result on that subject waits
  *             behind it (`askedIn` via thread), only a result the node wrote while it asked;
  *   answered  he answered there: the node's result stays quiet until the node writes it again;
@@ -19,9 +18,7 @@
  * Asking outranks a carried result, which outranks a quiet one. A node's thread he sees now (news
  * of its own unread, his word unanswered past the reminder), or with a word of his newer than the
  * task's result, never waits behind it: the
- * result is listed beside it, so a pairing on a few shared words can add a card, never hide one
- * (2026-11-24 review: "mark the margins live + revert the status icon" paired with "status icon:
- * reverted" would have hidden the margins). Pure.
+ * result is listed beside it, so a pairing can add a card, never hide news of the node's own. Pure.
  */
 import { isFrozenList } from '../../lib/frozen-list.js';
 import { PartById, tasksByIdOf } from '../tasks-by-id.js';
@@ -29,7 +26,6 @@ import { sameTaskArea, type AreaScoped } from '../router/same-area.js';
 import { threadReactionAt, type ThreadAskedIn } from './thread-view.js';
 import { hisLastAt } from './thread-reply-standing.js';
 import type { OrgThread } from './threads-model.js';
-import { candidatesIn, sharedPlaces, subjectIndex, type SubjectIndex } from './thread-same-subject.js';
 import type { AskPointerFacts, AskTask, OwnThread } from './thread-task-ask.js';
 import { clockAt, type ViewClock } from './view-clock.js';
 import { cardSays } from './thread-said.js';
@@ -154,21 +150,15 @@ const readThere = (x: OwnThread): boolean => !!cardSays(x)?.text.trim() && seenT
  */
 const waitsBehind = (t: OrgThread, after: string, clock: ViewClock): boolean => !clock.shown(t) && hisLastAt(t) < after;
 
-/** A result is paired on this many shared telling words with the task's thread, standing in this many places of its title. */
-const RESULT_SHARED = 3;
-const RESULT_PLACES = 2;
-
-/**
- * The node's thread among `mine` (its threads naming that task) whose title is nearest `title`:
- * the most shared telling words, RESULT_SHARED at least and more than any other (a tie pairs none),
- * standing in RESULT_PLACES places of the title (the area's name alone is one place). Pure.
- */
-export function nearestCard<T extends OrgThread>(index: SubjectIndex, title: string, mine: ReadonlyMap<string, T>): T | undefined {
-  const [best, next] = candidatesIn(index, title, { only: mine });
-  const t = best ? mine.get(best.id) : undefined;
-  if (!best || !t || best.shared < RESULT_SHARED || next?.shared === best.shared) return undefined;
-  return sharedPlaces(title, t.title) >= RESULT_PLACES ? t : undefined;
+/** The node's card a task's own threads are paired with: its one recent open thread naming that task; none when several do. Pure. */
+function cardOf<T extends OrgThread>(mine: readonly T[], clock: ViewClock): T | undefined {
+  const recent = mine.filter((t) => clock.recent(t));
+  return recent.length === 1 ? recent[0] : undefined;
 }
+
+/** The card names no other task, and that task has no other open thread than `x`: the two are about one thing by the records alone. Pure. */
+const oneToOne = (t: Pick<OrgThread, 'tasks'>, x: OwnThread, theirs: readonly OwnThread[]): boolean =>
+  t.tasks?.length === 1 && theirs.every((o) => o.id === x.id || !!o.closed || !!o.movedTo);
 
 /** A result of a task below listed above the node on the subject of the node's own thread `carries`. */
 export interface CarriedResult { thread: OwnThread; task: AskTask; carries: string }
@@ -188,8 +178,7 @@ export function subjectPairs<T extends OrgThread>(node: AreaScoped, threads: rea
     const was = held.get(id);
     if (!was || rankOf(p) > rankOf(was)) held.set(id, p);
   };
-  // Per task a paired thread names: every open thread of the node linked to it. The nearest of them
-  // is the task's subject, whatever its state.
+  // Per task a paired thread names: every open thread of the node linked to it, whatever its state.
   const byTask = new Map<string, { task: AskTask; mine: Map<string, T> }>();
   for (const t of pairedThreads(threads, clock, carry)) {
     for (const task of ownThreadTasks(t, node, byId)) {
@@ -202,28 +191,25 @@ export function subjectPairs<T extends OrgThread>(node: AreaScoped, threads: rea
     if (t.closed) continue;
     for (const id of t.tasks ?? []) byTask.get(id)?.mine.set(t.id, t);
   }
-  // The index keeps what the clock calls recent; it reads no time of its own (`now` unused with `keep`).
-  const index = subjectIndex([{ task: { id: node.id, title: '' }, threads }], Number.NaN, { keep: (t) => clock.recent(t) });
   for (const { task, mine } of byTask.values()) {
-    // Only his words newer than a result linked to this task can hold one: older threads are not scored.
-    const oldest = [...mine.values()].filter((t) => clock.held(t)).map(lastWrittenAt).sort()[0];
+    const t = cardOf([...mine.values()], clock);
+    if (!t) continue;
     const open = task.phase !== 'COMPLETE' && task.status !== 'done';
-    for (const x of facts.threadsOf(task.id) ?? []) {
-      if (x.movedTo) continue;
+    const theirs = facts.threadsOf(task.id) ?? [];
+    for (const x of theirs) {
+      // Two cards are paired only when the records leave no other reading: a task with several matters lists none of them above it.
+      if (x.movedTo || !oneToOne(t, x, theirs)) continue;
       const asking = open && !x.closed && x.state === 'needs';
       // A result for him there outranks his answer there: it is news since.
       const result = carry && !x.closed && x.state === 'answered' && clock.shown(x);
-      const answered = !asking && !result && oldest !== undefined && answeredThere(x) && hisLastAt(x) > oldest;
+      const answered = !asking && !result && clock.held(t) && answeredThere(x) && hisLastAt(x) > lastWrittenAt(t);
       const read = !asking && !answered && !result && carry && readThere(x);
       if (!asking && !answered && !result && !read) continue;
-      const t = nearestCard(index, x.title, mine);
-      if (!t) continue;
       const p: ThreadAskedIn = { task: task.id, title: task.title, ask: x.title, via: 'thread', thread: x.id };
       if (asking || answered) {
         // A result written before the task asked is not about its ask: it was in his view then and stays there.
         if (!clock.held(t) || !x.needsAt || lastWrittenAt(t) < x.needsAt) continue;
-        if (asking) hold(t.id, p);
-        else if (hisLastAt(x) > lastWrittenAt(t)) hold(t.id, { ...p, answered: true });
+        hold(t.id, asking ? p : { ...p, answered: true });
         continue;
       }
       // A result older than what the node wrote on its own thread is not news over it.

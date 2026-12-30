@@ -200,11 +200,11 @@ export function sendFieldsForPrimary(args: Record<string, unknown>): string[] {
 
 /**
  * What a task write may name that the primary never takes from this box: the task merge carries no
- * `director`, and a task's report is set on the primary alone. A write naming one is refused whole,
+ * `director` or `threads_on`, and a task's report is set on the primary alone. A write naming one is refused whole,
  * else it is answered as saved and lost when the primary is back (2026-12-27 review). Every input of
  * task_update is merged, a word of the call itself, or listed here (tests/core/backup-gateway-task-fields.test.ts).
  */
-export const TASK_FIELDS_FOR_PRIMARY = ['director', 'report'] as const
+export const TASK_FIELDS_FOR_PRIMARY = ['director', 'report', 'threads_on'] as const
 
 function taskFieldsForPrimary(name: string, args: Record<string, unknown>): string[] {
   if (name !== 'task_update' && name !== 'task_update_bulk') return []

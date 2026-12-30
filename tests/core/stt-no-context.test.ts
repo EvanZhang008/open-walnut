@@ -22,7 +22,6 @@ vi.mock('../../src/core/stt/engine-mlx.js', async (importOriginal) => ({
 vi.mock('../../src/core/stt/user-terms.js', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   speechContext: () => 'Walnut, daemon, bun',
-  userWritesCjk: () => false,
 }))
 
 import { transcribeAudio } from '../../src/core/stt/index.js'

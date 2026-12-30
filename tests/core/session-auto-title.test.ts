@@ -48,6 +48,9 @@ function nextSid(): string {
   return `auto-title-sid-${++sidCounter}`;
 }
 
+/** A model's answer to a title prompt: the title in the tag the prompt asks for. */
+const tagged = (title: string) => `<title>${title}</title>`;
+
 function registerFakeSession(
   sid: string,
   impl: (desc: string) => Promise<string | null>,
@@ -56,7 +59,7 @@ function registerFakeSession(
   const fake = {
     sessionId: sid,
     generateSessionTitle: vi.fn(impl),
-    ...(sideQuestionImpl ? { askSideQuestion: vi.fn(sideQuestionImpl) } : {}),
+    ...(sideQuestionImpl ? { askSideQuestion: vi.fn(async (q: string) => tagged(await sideQuestionImpl(q))) } : {}),
     detach: () => {},
     kill: () => {},
   };
@@ -350,7 +353,7 @@ describe('sessionAutoTitleHook', () => {
         sessionId: sid,
         runtimeId: `rt-${sid}`,
         activity,
-        requestTurnCompleteSelfReport: vi.fn(impl),
+        requestTurnCompleteSelfReport: vi.fn(async (p: string) => tagged(await impl(p))),
       };
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       (sessionRunner as any).acpSessions.set(sid, fake);
@@ -490,7 +493,7 @@ describe('sessionAutoTitleHook', () => {
       const task = await makePluginTaskAndSession(sid);
       const fake = registerFakeSession(
         sid,
-        // Titles of the message's own words (title-answer.ts keeps them), in the script the rule forbids.
+        // Titles in the script the rule forbids.
         async () => '登录页面重定向问题', // fallback ignores the rule too
         async () => '登录页面重定向', // side question ignores the shipped rule
       );

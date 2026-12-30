@@ -3,13 +3,13 @@
  * holds back reminders unless something specific justifies one (core/snooze.ts).
  *
  * The letter's own task (the sender's) and every task it names (`task_refs`) count. When one of them
- * is snoozed, the letter needs `snooze_reason` (SNOOZE_REASON_MIN characters or more): what makes it
+ * is snoozed, the letter needs `snooze_reason`: what makes it
  * worth the user's attention before the date they chose. Without one it is refused (409
  * `task_snoozed`). With one, the reason leads the letter's body, so the user reads why. Never throws
  * on a read it cannot make: a task that cannot be read counts as not snoozed.
  */
 import { log } from '../../logging/index.js';
-import { SNOOZE_REASON_MIN, snoozedUntil } from '../snooze.js';
+import { snoozedUntil } from '../snooze.js';
 import type { Task } from '../types.js';
 import { LetterError } from './store.js';
 import type { LetterSender, NewLetter } from './types.js';
@@ -33,7 +33,7 @@ export function snoozedLetterTask(
 export function snoozedLetterMessage(hit: { id: string; title: string; until: string }): string {
   return `Not sent: "${hit.title}" (${hit.id}) is snoozed until ${hit.until}, and the user asked not to be reminded of a `
     + 'snoozed task before its date. Send it only if it cannot wait, with snooze_reason: one line the user reads '
-    + `(at least ${SNOOZE_REASON_MIN} characters) saying why it matters before ${hit.until}. Otherwise keep it for that date.`;
+    + `saying why it matters before ${hit.until}. Otherwise keep it for that date.`;
 }
 
 function escapeHtml(s: string): string {
@@ -56,7 +56,7 @@ export async function admitSnoozedLetter(input: LetterInput, sender: LetterSende
   if (!hit) return input;
   const raw = input.snoozeReason ?? input.snooze_reason;
   const reason = typeof raw === 'string' ? raw.replace(/\s+/g, ' ').trim() : '';
-  if (reason.length < SNOOZE_REASON_MIN) {
+  if (!reason) {
     log.notif.info('human-inbox: letter about a snoozed task refused', { taskId: hit.id, until: hit.until, senderTaskId: sender.taskId });
     throw new LetterError(snoozedLetterMessage(hit), 'task_snoozed', 409);
   }

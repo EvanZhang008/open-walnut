@@ -156,36 +156,6 @@ function placeFor(startMs: number, endMs: number, places: readonly SourcedSegmen
   return best && bestMs >= (endMs - startMs) / 2 ? best.label : undefined
 }
 
-const STOPWORDS = new Set([
-  'with', 'from', 'that', 'this', 'into', 'for', 'and', 'the', 'via', 'not', 'all', 'new', 'get', 'set', 'out', 'off',
-  'per', 'our', 'you', 'your', 'are', 'was', 'has', 'its', 'one', 'two', 'now', 'day', 'task', 'work', 'todo',
-  'booked', 'block', 'meeting', 'review', 'sync', 'weekly', 'daily', 'tbd',
-])
-
-const CJK = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]+/gu
-
-/**
- * The words a title is matched on: Latin words of 3+ letters, short all-caps names
- * ("CIS", "Q4"), and every two-character piece of a CJK run (CJK has no spaces).
- * 2026-10-10: a block "<star>CIS Design 1 <CJK>: ..." never matched the task "Feedback on
- * CIS Design 1" because only words of 4+ letters counted and CJK counted as one word.
- */
-export function titleTokens(text: string): Set<string> {
-  const out = new Set<string>()
-  for (const raw of text.split(/[^\p{L}\p{N}]+/u)) {
-    if (!raw) continue
-    for (const run of raw.match(CJK) ?? []) for (let i = 0; i + 1 < run.length; i++) out.add(run.slice(i, i + 2))
-    for (const word of raw.replace(CJK, ' ').split(' ')) {
-      if (!word) continue
-      const lower = word.toLowerCase()
-      const acronym = word.length >= 2 && word === word.toUpperCase() && /\p{L}/u.test(word)
-      if ((lower.length >= 3 || acronym) && !STOPWORDS.has(lower)) out.add(lower)
-    }
-  }
-  return out
-}
-const tokens = titleTokens
-
 const MEETING_APP = /zoom|chime|teams|webex|facetime|meet\.google|meetings\./i
 
 export interface PlanCheck {
@@ -198,9 +168,10 @@ export interface PlanCheck {
   screenMin: number
   topTasks: Array<{ taskId: string; title: string; min: number }>
   topApps: Array<{ app: string; min: number }>
-  /** The task the block names (by id, or by shared title words), with its minutes. */
-  matched?: { taskId: string; title: string; minInBlock: number; minThatDay: number; by: 'id' | 'title' }
-  verdict: 'kept' | 'partly' | 'other_work' | 'meeting_on_screen' | 'not_on_screen'
+  /** The task whose id the block's title names, with its minutes. */
+  matched?: { taskId: string; title: string; minInBlock: number; minThatDay: number; by: 'id' }
+  /** `unlinked`: on screen, and the title names no task id: `topTasks` say what was worked on. */
+  verdict: 'kept' | 'partly' | 'other_work' | 'unlinked' | 'meeting_on_screen' | 'not_on_screen'
   /** Meetings: attended or not, from the call (meetings.ts), and why. */
   attendance?: Attendance
   attendanceBasis?: AttendanceBasis
@@ -253,24 +224,11 @@ function planChecks(
     }
     const blockMs = ev.endMs - ev.startMs
     const title = ev.label
-    // Match the block to a task: a task id written in the title wins; else, of the tasks
-    // sharing enough title words, the one with the most time in the block (2026-10-10: a
-    // task sharing three words but 4 minutes beat the one sharing two with 62).
-    let matched: PlanCheck['matched']
+    // A block is a task's only when its title names the task's id; words two titles share are no link.
     const idInTitle = /\b([a-z0-9]{8}-[a-z0-9]{4})\b/.exec(title)?.[1]
-    const evWords = tokens(title)
-    let best: { rank: number; ms: number } | undefined
-    for (const [taskId, t] of tasks) {
-      if (!taskId) continue
-      const by: 'id' | 'title' = idInTitle && taskId === idInTitle ? 'id' : 'title'
-      const shared = [...tokens(t.title)].filter((w) => evWords.has(w)).length
-      if (by === 'title' && !(shared > 0 && shared >= Math.min(2, evWords.size))) continue
-      const rank = by === 'id' ? 1 : 0
-      if (!best || rank > best.rank || (rank === best.rank && t.ms > best.ms)) {
-        best = { rank, ms: t.ms }
-        matched = { taskId, title: t.title, minInBlock: minutes(t.ms), minThatDay: minutes(dayTaskMs.get(taskId) ?? t.ms), by }
-      }
-    }
+    const named = idInTitle ? tasks.get(idInTitle) : undefined
+    const matched: PlanCheck['matched'] = idInTitle && named
+      ? { taskId: idInTitle, title: named.title, minInBlock: minutes(named.ms), minThatDay: minutes(dayTaskMs.get(idInTitle) ?? named.ms), by: 'id' } : undefined
     const meetingApps = [...apps.entries()].filter(([app]) => MEETING_APP.test(app)).reduce((s, [, ms]) => s + ms, 0)
     let attend: MeetingAttendance | undefined
     if (ev.kind === 'meeting') {
@@ -296,7 +254,7 @@ function planChecks(
       ? (meetingApps >= blockMs * 0.3 ? 'meeting_on_screen' : screenMs >= blockMs * 0.5 ? 'other_work' : 'not_on_screen')
       : matchedMs >= blockMs * 0.5 ? 'kept'
         : matchedMs > 0 ? 'partly'
-          : screenMs >= blockMs * 0.3 ? 'other_work' : 'not_on_screen'
+          : screenMs >= blockMs * 0.3 ? (idInTitle ? 'other_work' : 'unlinked') : 'not_on_screen'
     const check: PlanCheck = {
       title, kind: ev.kind,
       start: localIso(Math.max(ev.startMs, day.startMs), tz), end: localIso(Math.min(ev.endMs, day.endMs), tz),

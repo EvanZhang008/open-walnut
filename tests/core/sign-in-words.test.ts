@@ -17,7 +17,8 @@ import { sendLetterOnce, getLetter, listLetters, narrowSignIn, setLetterState } 
 import { refreshSignInLetter, refreshSignInLetters } from '../../src/core/human-inbox/sign-in-refresh.js'
 import { SSH_CERT_EXPIRY, sshCertExpiredTurn } from '../../src/core/human-inbox/walnut-letters/ssh-cert-expiry.js'
 import { HOST_SIGN_IN } from '../../src/core/human-inbox/walnut-letters/host-sign-in.js'
-import { hintStep, SIGN_IN_CARD_DONE, SIGN_IN_CARD_OFF, signInCardLabel, signInCardWords, signInSteps, signInTitle, stepIn, whenWords } from '../../src/core/human-inbox/walnut-letters/sign-in-words.js'
+import { credentialAfterFold, credentialStopsChanged, normalizeCredentialAsk } from '../../src/core/human-inbox/credential-ask.js'
+import { hintStep, SIGN_IN_CARD_DONE, SIGN_IN_CARD_OFF, signInCardLabel, signInCardWords, signInSteps, signInTitle, whenWords } from '../../src/core/human-inbox/walnut-letters/sign-in-words.js'
 import { signInMachines } from '../../src/core/human-inbox/sign-in-round.js'
 import { latestFits } from '../../src/lib/thread-latest.js'
 import { sshCertificateExpiry } from '../../src/providers/ssh-credential-evidence.js'
@@ -129,21 +130,16 @@ describe('the step', () => {
     expect(hintStep('open the badge app and tap Renew')).toEqual({ words: 'open the badge app and tap Renew' })
     expect(hintStep(' ')).toBeUndefined()
   })
-  it('of another machine is read from its sender\'s own line, never another machine\'s', () => {
-    const text = '- cloudbox: run `acmelogin -o -s` on cloudbox.\n- Mac: on the Mac run `acmelogin`.'
-    expect(stepIn(text, ['cloudbox'], ['Mac'], ['acmelogin'])).toEqual({ command: 'acmelogin -o -s' })
-    expect(stepIn(text, ['Mac'], ['cloudbox'], ['acmelogin'])).toEqual({ command: 'acmelogin' })
-    // Any doubt is no step: the letter then points at the message.
-    for (const line of ['Tasks on cloudbox cannot push: run `acmelogin` on your Mac.', 'cloudbox runs out: on the Mac run `acmelogin`, then on cloudbox run `acmelogin -o -s`.',
-      '- cloudbox: plain `acmelogin` is not enough, run `acmelogin -o -s`']) expect(stepIn(line, ['cloudbox'], ['Mac'], ['acmelogin']), line).toBeUndefined()
-    for (const line of ['cloudbox: run `acmelogin` on your laptop.', 'cloudbox: run `acmelogin` locally.', 'cloudbox: run `acmelogin` (on your computer).', '\u5728 cloudbox \u7684\u4eba\uff1a\u5728\u672c\u673a\u8dd1 `acmelogin`',
-      'On cloudbox `acmelogin` alone is not enough, add the -o flag', '`acmelogin` failed on cloudbox', 'cloudbox: do not run `acmelogin`', 'I ran `acmelogin` on cloudbox', 'cloudbox: run `acmelogin` on devbox2'])
-      expect(stepIn(line, ['cloudbox'], ['Mac'], ['acmelogin']), line).toBeUndefined()
-    // The forms senders use, the Chinese one as a real letter had it.
-    for (const line of ['1. **cloudbox**: run `acmelogin -o` once.', 'On cloudbox, run `acmelogin -o` (touch your key).', 'Please run `acmelogin -o` on cloudbox.',
-      '- cloudbox\uff1a\u5728 cloudbox \u4e0a\u8dd1\u4e00\u6b21 `acmelogin -o`\uff08PIN\uff09\uff0ccookie \u4e00\u8d77\u7eed\u4e0a\u3002'])
-      expect(stepIn(line, ['cloudbox'], ['Mac'], ['acmelogin']), line).toEqual({ command: 'acmelogin -o' })
-    expect(stepIn('- cloudbox: run `rm x`', ['cloudbox'], [], ['acmelogin'])).toBeUndefined()
+  it('of another machine is the command its ask names, never one read out of the message', () => {
+    const steps = (ask: object) => signInMachines('en', normalizeCredentialAsk(ask)!, (h) => h).map((x) => x.step)
+    expect(steps({ host: 'cloudbox', kind: 'login', run: '`acmelogin -o`', also: [{ host: 'gpu', kind: 'login' }] })).toEqual([{ command: 'acmelogin -o' }, undefined])
+  })
+  it('a later ask with another command replaces it', () => {
+    const first = normalizeCredentialAsk({ host: 'cloudbox', kind: 'login', run: 'acmelogin' })!
+    const next = normalizeCredentialAsk({ host: 'cloudbox', kind: 'login', run: 'acmelogin -o' })!
+    expect(credentialStopsChanged(next, first)).toBe(true)
+    expect(credentialAfterFold(next, first).run).toBe('acmelogin -o')
+    expect(credentialAfterFold({ host: 'cloudbox', kind: 'login' }, next).run).toBe('acmelogin -o')
   })
 })
 
@@ -188,7 +184,7 @@ describe('an open letter is written again for what it asks now', () => {
   }, { opKey: `ssh-cert-expiry:${expiresAt}`, quiet: true })
   const joinBox = (expiresAt: number) => sendLetterOnce({ subject: 'cloudbox runs out tonight', type: 'review',
     markdown: 'Checked.\n\n- cloudbox: on cloudbox run `acmelogin -o -s` once.\n- Mac: on the Mac run acmelogin.',
-    credentialAsk: { host: 'cloudbox', kind: 'login-cookie', expiresAt, also: [{ host: '__local__', kind: 'ssh-certificate' }] }, sender: { sessionId: 'external' } }, { quiet: true })
+    credentialAsk: { host: 'cloudbox', kind: 'login-cookie', expiresAt, run: 'acmelogin -o -s', also: [{ host: '__local__', kind: 'ssh-certificate' }] }, sender: { sessionId: 'external' } }, { quiet: true })
 
   it('a second machine joins: the document starts with both steps; once run out, it says so; nothing goes unread or gains a turn', async () => {
     const soon = Date.now() + 3 * HOUR

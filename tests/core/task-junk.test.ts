@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  isJunkProject, isJunkTask, isLedgerJunk, isSearchArtifact, SEARCH_ASK_TAG,
+  isJunkProject, isJunkTask, isSearchArtifact, SEARCH_ASK_TAG,
 } from '../../src/core/task-junk.js';
 import { taskToDoc, sessionToDoc } from '../../src/core/search/serializers.js';
 import type { SessionRecord, Task } from '../../src/core/types.js';
@@ -30,22 +30,12 @@ describe('isJunkProject', () => {
 
 describe('isJunkTask', () => {
   it('is project-driven — a real-project task with a test-ish title survives', () => {
-    expect(isJunkTask({ project: 'Walnut', title: 'Fix test:quick pipeline' })).toBe(false);
-    expect(isJunkTask({ project: 'VerifyCat', title: 'Anything' })).toBe(true);
-  });
-});
-
-describe('isLedgerJunk', () => {
-  it('additionally drops probe-style Inbox titles', () => {
-    expect(isLedgerJunk({ project: '', title: 'Burst message echo test' })).toBe(true);
-    expect(isLedgerJunk({ project: '', title: 'V6 unread dot probe' })).toBe(true);
-    expect(isLedgerJunk({ project: '', title: 'Response and command compliance tests' })).toBe(true);
-  });
-
-  it('keeps real Inbox tasks', () => {
-    expect(isLedgerJunk({ project: '', title: '打开并试用最新编辑器代码' })).toBe(false);
-    expect(isLedgerJunk({ project: '', title: 'Q3b' })).toBe(false);
-    expect(isLedgerJunk({ project: 'Walnut', title: 'Fix test:quick pipeline' })).toBe(false);
+    for (const title of ['Fix test:quick pipeline', 'Fix the deploy smoke test']) {
+      const task = { project: 'Walnut', title };
+      expect(isJunkTask(task)).toBe(false);
+      expect(isJunkTask({ ...task, project: '' })).toBe(false);
+    }
+    expect(isJunkTask({ project: 'VerifyCat' })).toBe(true);
   });
 });
 

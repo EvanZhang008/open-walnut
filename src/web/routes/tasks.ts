@@ -75,7 +75,7 @@ import {
   type TaskQuery,
   type TaskQueryTime,
 } from '../../core/task-query.js'
-import { VALID_PRIORITIES, type Task, type ProcessStatus, type SessionMode } from '../../core/types.js'
+import { TASK_ROLES, VALID_PRIORITIES, isTaskRole, type Task, type ProcessStatus, type SessionMode } from '../../core/types.js'
 import { applyPinPatch, checkPinPatch, parsePinPatch } from './task-pin-patch.js'
 import { parseQuickTask, quickParseEnabled, unparsedTask } from '../../core/quick-task-parse.js'
 import { buildProjectDigest, type ProjectDigest } from '../../core/quick-task-digest.js'
@@ -970,6 +970,7 @@ tasksRouter.post('/', async (req: Request, res: Response, next: NextFunction) =>
       res.status(400).json({ error: 'pure_leader must be true, false or null' }); return
     }
     body.pure_leader = typeof req.body.pure_leader === 'boolean' ? req.body.pure_leader : undefined
+    if (req.body.role !== undefined && !isTaskRole(req.body.role)) { res.status(400).json({ error: `role must be one of: ${TASK_ROLES.join(', ')}` }); return }
     // This is the web console's create, which sends no caller. A session that reaches
     // it anyway (the `api` op, a raw request) is told the related open tasks as by
     // POST /api/v1/tasks (related-open-tasks.ts), and a worker files in a project

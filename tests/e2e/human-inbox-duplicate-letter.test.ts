@@ -128,10 +128,10 @@ describe('duplicate letters from one sender', () => {
     expect((await run('human_inbox_send', decision('Ship the beta tonight?'), done.sid)).openAsk).toBeUndefined();
   });
 
-  it('resend_reason sends it again on purpose; a short one does not count', async () => {
+  it('resend_reason sends it again on purpose; an empty one does not count', async () => {
     const { taskId, sid } = await sessionTask('Resend');
     await run('human_inbox_send', decision(DELETE), sid);
-    await expect(run('human_inbox_send', decision(DELETE, { resend_reason: 'again' }), sid)).rejects.toThrow(/duplicate_letter/);
+    await expect(run('human_inbox_send', decision(DELETE, { resend_reason: '  ' }), sid)).rejects.toThrow(/duplicate_letter/);
     const resent = await run('human_inbox_send', decision(DELETE, { resend_reason: 'The first one named the wrong account' }), sid);
     expect(resent.letterId).toMatch(/^lt-/);
     const stored = (await getLetter(resent.letterId))! as unknown as Record<string, unknown>;

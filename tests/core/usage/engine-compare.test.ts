@@ -44,9 +44,9 @@ describe('aggregateEngineCompare', () => {
       // Claude Code running a GPT model is its own row.
       done('g', 3),
       // Two reviewer subtasks of "a", one of "x": counted as reviews, not as rows.
-      task({ id: 'r1', parent_task_id: 'a', title: 'Review round 1', session_id: 's-r1', phase: 'COMPLETE', completed_at: '2026-11-02T01:00:00Z' }),
-      task({ id: 'r2', parent_task_id: 'a', title: 'UI reviewer', session_id: 's-r2', phase: 'COMPLETE', completed_at: '2026-11-02T01:00:00Z' }),
-      task({ id: 'r3', parent_task_id: 'x', title: 'Code review', session_id: 's-r3' }),
+      task({ id: 'r1', role: 'reviewer', parent_task_id: 'a', title: 'Review round 1', session_id: 's-r1', phase: 'COMPLETE', completed_at: '2026-11-02T01:00:00Z' }),
+      task({ id: 'r2', role: 'reviewer', parent_task_id: 'a', title: 'UI reviewer', session_id: 's-r2', phase: 'COMPLETE', completed_at: '2026-11-02T01:00:00Z' }),
+      task({ id: 'r3', role: 'reviewer', parent_task_id: 'x', title: 'Code review', session_id: 's-r3' }),
     ];
     const out = aggregateEngineCompare(input(tasks, {
       a: { costUsd: 10, tokens: 100 }, b: { costUsd: 20, tokens: 200 }, c: { costUsd: 60, tokens: 600 },
@@ -118,7 +118,7 @@ describe('aggregateEngineCompare', () => {
   it('knows reviewer subtasks by their title only, and adds their cost per task', () => {
     const tasks = [
       done('p', 1), task({ id: 'fix', parent_task_id: 'p', title: 'Fix review comments', session_id: 's-fix' }),
-      task({ id: 'rv', parent_task_id: 'p', title: '[UI] Review: settings row', session_id: 's-rv' }),
+      task({ id: 'rv', role: 'reviewer', parent_task_id: 'p', title: '[UI] Review: settings row', session_id: 's-rv' }),
     ];
     const out = aggregateEngineCompare(input(tasks, { rv: { costUsd: 4 } }));
     expect(out.tasks.map((t) => t.taskId).sort()).toEqual(['fix', 'p']);
@@ -149,7 +149,7 @@ describe('aggregateEngineCompare', () => {
   });
 
   it('marks a review cost that leaves out unpriced reviewer requests, and remembers an error past the last ten moves', () => {
-    const tasks = [done('p2', 1), task({ id: 'rv2', parent_task_id: 'p2', title: 'Review the fix', session_id: 's-rv2' })];
+    const tasks = [done('p2', 1), task({ id: 'rv2', role: 'reviewer', parent_task_id: 'p2', title: 'Review the fix', session_id: 's-rv2' })];
     const inp = input(tasks, { p2: { costUsd: 2 }, rv2: { costUsd: 0, tokens: 1e6, unpriced: 10 } });
     (inp.sessions as Map<string, object>).set('s-p2', { startedAt: '2026-11-02T00:00:00.000Z', errorCount: 1, status_history: [{ process_status: 'idle' }] });
     const out = aggregateEngineCompare(inp);
@@ -187,7 +187,7 @@ describe('aggregateEngineCompare', () => {
   });
 
   it('a task with no usage recorded has an unknown cost and tokens, never a zero that wins', () => {
-    const tasks = [done('pi', 1), task({ id: 'rvpi', parent_task_id: 'pi', title: 'Review the change', session_id: 's-rvpi' })];
+    const tasks = [done('pi', 1), task({ id: 'rvpi', role: 'reviewer', parent_task_id: 'pi', title: 'Review the change', session_id: 's-rvpi' })];
     const out = aggregateEngineCompare(input(tasks, {}));
     expect(out.tasks[0]).toMatchObject({ noUsage: true, partialCost: true, reviewPartialCost: true });
     expect(out.rows[0]).toMatchObject({ noUsage: 1, partialCost: 1, reviewPartialCost: 1 });
@@ -281,7 +281,7 @@ describe('round-6 counting', () => {
 
   it('a title that only mentions a reviewer is work; one that starts with "Reviewer" is a reviewer', () => {
     const tasks = [done('p', 1), task({ id: 'fix', parent_task_id: 'p', title: 'Fix the reviewer assignment bug', session_id: 's-fix' }),
-      task({ id: 'rv', parent_task_id: 'p', title: 'Independent reviewer: engine split', session_id: 's-rv' })];
+      task({ id: 'rv', role: 'reviewer', parent_task_id: 'p', title: 'Independent reviewer: engine split', session_id: 's-rv' })];
     const out = aggregateEngineCompare(input(tasks, {}));
     expect(out.tasks.map((t) => t.taskId).sort()).toEqual(['fix', 'p']);
     expect(out.tasks.find((t) => t.taskId === 'p')?.reviews).toBe(1);
@@ -649,8 +649,8 @@ describe('final round', () => {
   it('counts the finished tasks a reviewer on another company\'s model checked', () => {
     const tasks = [
       done('w1', 1), done('w2', 1), done('w3', 1),
-      task({ id: 'r1', title: 'Review: w1', parent_task_id: 'w1', session_id: 's-r1', phase: 'COMPLETE', completed_at: at }),
-      task({ id: 'r2', title: 'Review: w2', parent_task_id: 'w2', session_id: 's-r2', phase: 'COMPLETE', completed_at: at }),
+      task({ id: 'r1', role: 'reviewer', title: 'Review: w1', parent_task_id: 'w1', session_id: 's-r1', phase: 'COMPLETE', completed_at: at }),
+      task({ id: 'r2', role: 'reviewer', title: 'Review: w2', parent_task_id: 'w2', session_id: 's-r2', phase: 'COMPLETE', completed_at: at }),
     ];
     const inp = input(tasks, { w1: { costUsd: 1 }, w2: { costUsd: 1 }, w3: { costUsd: 1 }, r1: { costUsd: 1, model: 'gpt-6.1-sol' }, r2: { costUsd: 1 } });
     const out = aggregateEngineCompare(inp);
@@ -664,7 +664,7 @@ describe('final round', () => {
     const tasks = [
       done('w1', 1),
       // A Codex reviewer: the start was recorded, the session erred, no turn, no usage, no verdict; then closed.
-      task({ id: 'r1', title: 'Review: w1', parent_task_id: 'w1', session_id: 's-r1', phase: 'COMPLETE', completed_at: at,
+      task({ id: 'r1', role: 'reviewer', title: 'Review: w1', parent_task_id: 'w1', session_id: 's-r1', phase: 'COMPLETE', completed_at: at,
         last_start: { engine: 'codex', state: 'failed', at } as Task['last_start'] }),
     ];
     const inp = input(tasks, { w1: { costUsd: 1 } });
@@ -679,7 +679,7 @@ describe('final round', () => {
   it('a reviewer on Claude Code running a model of no known company is an unknown company, never Claude', () => {
     const tasks = [
       done('w1', 1),
-      task({ id: 'r1', title: 'Review: w1', parent_task_id: 'w1', session_id: 's-r1', phase: 'COMPLETE', completed_at: at,
+      task({ id: 'r1', role: 'reviewer', title: 'Review: w1', parent_task_id: 'w1', session_id: 's-r1', phase: 'COMPLETE', completed_at: at,
         review_score: { function: 9, ux: 9, ui: 9, at, via: 'reply' } }),
     ];
     const out = aggregateEngineCompare(input(tasks, { w1: { costUsd: 1 }, r1: { costUsd: 1, engine: 'claude', model: 'qwen3-coder-480b' } }));
@@ -691,7 +691,7 @@ describe('final round', () => {
   it('reviewers of no known company make the share unknown, never 0%; review cost of all-unknown reviewers is counted only over reviewed tasks', () => {
     const tasks = [
       done('w1', 1), done('w2', 1), done('w3', 1),
-      task({ id: 'r1', title: 'Review: w1', parent_task_id: 'w1', session_id: 's-r1', phase: 'COMPLETE', completed_at: at,
+      task({ id: 'r1', role: 'reviewer', title: 'Review: w1', parent_task_id: 'w1', session_id: 's-r1', phase: 'COMPLETE', completed_at: at,
         review_score: { function: 9, ux: 9, ui: 9, at, via: 'reply' } }),
     ];
     // The reviewer has no usage and its session names no model: its company is not known.
@@ -704,7 +704,7 @@ describe('final round', () => {
 describe('reviewer scores', () => {
   const at = (h: number) => new Date(Date.parse('2026-11-02T00:00:00Z') + h * 3600_000).toISOString();
   const reviewer = (id: string, parent: string, score: Record<string, number> | undefined, h: number, model: string) => ({
-    t: task({ id, title: `Final verify: ${parent}`, parent_task_id: parent, session_id: `s-${id}`, phase: 'COMPLETE', completed_at: at(h),
+    t: task({ id, role: 'reviewer', title: `Final verify: ${parent}`, parent_task_id: parent, session_id: `s-${id}`, phase: 'COMPLETE', completed_at: at(h),
       ...(score ? { review_score: { ...score, at: at(h), via: 'reply' as const } } : {}) }),
     spend: { [id]: { costUsd: 1, model } },
   });

@@ -57,6 +57,8 @@ function normalizeCounts(raw: unknown): BenchCounts {
   // A count an older row lacks (`chat`, the merges by writer, `chatOpened`, `chatJoins`) reads 0.
   for (const k of COUNT_KEYS) out[k] = num(r[k]);
   for (const k of CLOSE_CLASSES) out.closed[k] = num(closedRaw[k]);
+  // An older row counted the closes that quoted a request of his apart (`asked`): both are a close on his word.
+  out.closed.his_word += num(closedRaw.asked);
   if (typeof r.mergeMsMedian === 'number' && Number.isFinite(r.mergeMsMedian) && r.mergeMsMedian >= 0) out.mergeMsMedian = r.mergeMsMedian;
   return out;
 }

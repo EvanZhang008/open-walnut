@@ -162,7 +162,6 @@ describe('offlinePortability: which routines a detached worker may run, item by 
       ['a session routine with no target', sessionJob(VP_REFLECTION, { config: { target: '' } }), undefined, /target/],
       ['empty instructions', sessionJob('   '), VP, /instructions/],
       ['instructions too long to carry', sessionJob('x'.repeat(40 * 1024)), VP, /long/],
-      ['a Mac tool', sessionJob('Use the browser-relay skill to read reddit.'), VP, /Mac's tools/],
       ['a file outside the notes vault', sessionJob('Read /Users/me/.claude/skills/walnut-promotion/SKILL.md and report.'), VP, /\/Users\/me\/\.claude\/skills/],
       ['a Walnut data file that is not a note', sessionJob(`Read ${MAC_HOME}/tasks/abc/brief.md`), VP, /tasks\/abc/],
       ['a task card pill the Mac expands', sessionJob('Look at <task-ref id="t1" label="x"/>'), VP, /card|pill|ref/],
@@ -179,19 +178,11 @@ describe('offlinePortability: which routines a detached worker may run, item by 
     expect(offlinePortability(sessionJob(VP_REFLECTION), { ...VP, phase: 'COMPLETE' }, env).ok).toBe(false)
   })
 
-  describe('a Mac tool where the leader is no Mac', () => {
-    afterEach(() => { vi.unstubAllEnvs() })
-    it('portable only to a host tagged macos: the leader never runs it itself', () => {
-      vi.stubEnv('WALNUT_LEADER_PLATFORM', 'linux')
-      const r = offlinePortability(sessionJob('Use the browser-relay skill to read reddit.'), VP, env)
-      expect(r).toMatchObject({ ok: true, capabilities: ['macos'] })
-      const declared = offlinePortability(sessionJob('Use the browser-relay skill to read reddit.', { config: { placement: { portable: true, capabilities: ['always-on'] } } }), WORKER, env)
-      expect(declared).toMatchObject({ ok: true, capabilities: ['always-on', 'macos'] })
-    })
-
-    it('a host that is no Mac starts no such run; a Mac does', async () => {
-      vi.stubEnv('WALNUT_LEADER_PLATFORM', 'linux')
-      const job = sessionJob('Use the browser-relay skill to read reddit.')
+  describe('a routine that declares it needs a Mac', () => {
+    const job = sessionJob('Read the front page.', { config: { placement: { portable: true, capabilities: ['macos'] } } })
+    it('goes only to a host tagged macos; its instructions\' words ask for nothing', async () => {
+      expect(offlinePortability(job, WORKER, env)).toMatchObject({ ok: true, capabilities: ['macos'] })
+      expect(offlinePortability(sessionJob('Use the browser-relay skill to read reddit.'), VP, env)).toMatchObject({ ok: true, capabilities: [] })
       expect(await offlineRoutineStartOf(job, HOST, deps())).toBeNull()
       expect(await offlineRoutineStartOf(job, HOST, deps({ hostTags: async () => ['macos', 'always-on'] }))).not.toBeNull()
     })

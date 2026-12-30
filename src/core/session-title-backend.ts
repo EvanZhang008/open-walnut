@@ -18,7 +18,7 @@ import { withoutCredentials } from './credential-text.js';
 import { log } from '../logging/index.js';
 import { backgroundAiDisabled, fastCallBudgetMs, fastModelFor } from './cheap-model.js';
 import type { Config } from './types.js';
-import { cleanTitleAnswer } from './title-answer.js';
+import { cleanTitleAnswer, TITLE_TAG_ASK } from './title-answer.js';
 
 /** The shared "hidden main-model prompt" question. One prompt for every
  *  channel — session-delivered (side_question / ACP) and backend alike. */
@@ -35,11 +35,11 @@ export function buildTitleQuestion(message: string, placeholder: string, require
     `Current placeholder title: ${placeholder}`,
     // The titler never sees a code or a password (credential-text.ts).
     `User's first message: ${withoutCredentials(message.slice(0, 2000))}`,
-    'Reply with ONLY the title — no quotes, no commentary.',
+    `${TITLE_TAG_ASK}: no quotes, no commentary.`,
   ].join('\n');
 }
 
-// The answer rule (cleaning, CLI errors, reply prose, the words it names) lives in
+// The answer rule (the title tag, cleaning, CLI errors) lives in
 // title-answer.ts, shared by every path that writes a model's title.
 export { cleanTitleAnswer } from './title-answer.js';
 
@@ -94,7 +94,7 @@ export async function titleViaBackendModel(
       // maxTokens stays small: Haiku catalog default (64K) trips the SDK's
       // "streaming required" guard on the non-streaming path.
       result = await sendMessage({
-        system: 'You title coding sessions for a task list. Reply with ONLY the title — no quotes, no markdown, no commentary.',
+        system: `You title coding sessions for a task list. ${TITLE_TAG_ASK}: no quotes, no markdown, no commentary.`,
         messages: [{ role: 'user', content: buildTitleQuestion(message, placeholder, requirement) }],
         config: { maxTokens: 128, ...(model ? { model } : {}) },
         signal: controller.signal,
@@ -115,11 +115,10 @@ export async function titleViaBackendModel(
       .map((block) => (block.type === 'text' && 'text' in block ? (block as { text: string }).text : ''))
       .join('')
       .trim();
-    // Read off the words it names: an answer with none of them is no title of theirs.
-    const cleaned = cleanTitleAnswer(text, { words: message });
+    const cleaned = cleanTitleAnswer(text);
     // Empty output is also a failure worth ONE retry — a fast model that returns no
     // text at all is a transport hiccup, not a considered refusal (a refusal arrives
-    // as prose and is rejected by cleanTitleAnswer below, with the raw text logged).
+    // as prose with no title tag, and its raw text is logged below).
     if (!text) throw new Error('model returned no text');
     if (!cleaned) {
       log.session.warn('session-auto-title: answer unusable as a title (keeping placeholder)', {

@@ -221,8 +221,8 @@ describe('the same answer can merge an untitled thread (review: no wait for the 
     await applyThreadLines(TASK, readThreadLines(`FOR_USER_THREAD_MERGE: ${refOf(q.refs, second)} | ${refOf(q.refs, first)}\nFOR_USER_THREAD_TITLE: ${refOf(q.refs, second)} | Bakery ovens rollout`, q.refs))
     expect((await readThreads(TASK)).threads.find((t) => t.id === second)).toMatchObject({ title: 'Bakery ovens rollout', titled: true })
     const t = f.threads.find((x) => x.id === second)!
-    expect(nearThreads(f, t, Date.parse(at(50)))).toEqual([first])
-    expect(nearThreads(f, { ...t, apart: { reason: 'the ovens rollout, not the review', at: at(43), by: 'agent', from: [first] } }, Date.parse(at(50)))).toEqual([])
+    expect(nearThreads(f, t)).toEqual([first])
+    expect(nearThreads(f, { ...t, apart: { reason: 'the ovens rollout, not the review', at: at(43), by: 'agent', from: [first] } })).toEqual([])
   })
 
   it('settleHeldTitles: one holding his words is proposed, never merged; a pair kept apart, by Walnut\'s own check too, is neither', () => {

@@ -359,11 +359,10 @@ describe('GET /api/search structured references', () => {
     );
   });
 
-  // The index holds no probe (isLedgerJunk) but the title lanes read the stores: on production two
-  // "echo test" probes and their sessions took places 3 to 6 of a two-word search (2026-12-24).
-  it('sinks a probe the title lane found below what covers the query, and keeps it in the answer', async () => {
-    const { task: probe } = await addTask({ title: 'Red crane echo test', project: 'Inbox', source: 'local', _skipPluginOps: true });
-    listSessionsMock.mockResolvedValue([{ claudeSessionId: 'probe-session', title: 'Red crane echo test' }]);
+  // The index holds no row of a test project (isJunkProject) but the title lanes read the stores.
+  it('sinks a test project\'s row the title lane found below what covers the query, and keeps it in the answer', async () => {
+    const { task: probe } = await addTask({ title: 'Red crane echo test', project: 'E2E-Test', source: 'local', _skipPluginOps: true });
+    listSessionsMock.mockResolvedValue([{ claudeSessionId: 'probe-session', project: 'E2E-Test', title: 'Red crane echo test' }]);
     searchLaneMock.mockImplementation(async (_q: string, o: { kinds: string[] }) =>
       (o.kinds[0] === 'note' || o.kinds.includes('note')
         ? [laneHit({ kind: 'note', ref: '/notes/plan.md', title: 'Crane test plan', text: 'crane test', score: 0.3 })]

@@ -15,7 +15,7 @@
 import { projectOrInbox } from '../inbox-project.js';
 import type { SessionEngine, Task } from '../types.js';
 import { SCORE_DIMENSIONS, type ReviewScore } from '../peers/structured-reply.js';
-import { builderLabel, engineName, REVIEW_RE, splitBuilders } from '../agents/engine-split.js';
+import { builderLabel, engineName, isReviewerTask, splitBuilders } from '../agents/engine-split.js';
 import { resolveEngine } from '../agents/engine-registry.js';
 import type { CostRollup } from './cost-rollup.js';
 import { CostPricer } from './cost-report.js';
@@ -340,7 +340,7 @@ export function aggregateEngineCompare(input: CompareInput): EngineCompare {
   // Each company's latest reviewer score per task.
   const scoresOf = new Map<string, Map<string, CompanyScore>>();
   for (const t of input.tasks) {
-    if (!t.parent_task_id || !REVIEW_RE.test(t.title)) continue;
+    if (!t.parent_task_id || !isReviewerTask(t)) continue;
     const spend = input.spend.get(t.id);
     const rsid = taskSessionId(t);
     const rs = rsid ? input.sessions.get(rsid) : undefined;
@@ -384,8 +384,8 @@ export function aggregateEngineCompare(input: CompareInput): EngineCompare {
   const entryLabel = entryLabels(splitBuilders(input.config));
   const candidates: Candidate[] = [];
   for (const t of input.tasks) {
-    // A reviewer subtask counts toward its parent; a top-level task titled "Review ..." is work of its own.
-    if (!counted(t) || (t.parent_task_id && REVIEW_RE.test(t.title))) continue;
+    // A reviewer subtask counts toward its parent; a top-level task is work of its own.
+    if (!counted(t) || isReviewerTask(t)) continue;
     const sid = taskSessionId(t);
     const session = sid ? input.sessions.get(sid) : undefined;
     // Never ran a session (its start failed before one, and it was closed): not work the engine finished.

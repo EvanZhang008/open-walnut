@@ -31,7 +31,7 @@ function payloadFor(i: number): { from: string; payload: Record<string, unknown>
     case 2: return { from: 'noreply-oncall-notifications@page.example.invalid', payload: { from: { address: 'noreply-oncall-notifications@page.example.invalid' } } }
     case 3: return { from: 'hello@em.shop.example.invalid', payload: { from: { address: 'hello@em.shop.example.invalid' }, to: [{ address: 'robin@marina.example.invalid' }] } }
     case 4: return { from: 'carol.pier@friend.example.invalid', payload: { from: { address: 'carol.pier@friend.example.invalid', name: 'Carol Pier' }, to: [{ address: 'crew@marina.example.invalid' }] } }
-    default: return { from: '', payload: { from: { address: '', name: 'payroll' } } }
+    default: return { from: '', payload: { from: { address: '', name: 'printshop' } } }
   }
 }
 
@@ -128,15 +128,16 @@ describe('the engine backfill', () => {
     expect(counts.reduce((sum, row) => sum + row.total, 0)).toBe(ROWS)
     const byGroup = new Map<string, number>()
     for (const row of counts) byGroup.set(row.grp, (byGroup.get(row.grp) ?? 0) + row.total)
-    // No model here: the built-ins keep people's mail in Important, and every other mail goes to
-    // its sender's own group.
+    // No model here: mail that names Robin in To is Important, and every other mail goes to its sender's
+    // own group.
     expect(Object.fromEntries(byGroup)).toEqual({
-      important: 500,
+      important: 250,
       's:name:brand tide to shore': 500,
-      's:noreply-oncall-notifications@page.example.invalid': 500,
+      's:name:pier, dana': 250,
       's:hello@em.shop.example.invalid': 500,
+      's:noreply-oncall-notifications@page.example.invalid': 500,
       's:carol.pier@friend.example.invalid': 500,
-      's:name:payroll': 500,
+      's:name:printshop': 500,
     })
   })
 })

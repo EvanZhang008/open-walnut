@@ -1,6 +1,6 @@
 /**
  * Guard: Walnut's paired tags a client reads back from a reply's served text (CLIENT_READ_TAGS,
- * src/lib/thread-line-patterns.ts) stay in that text through splitInternalLines, which the history read
+ * src/lib/internal-lines.ts) stay in that text through splitInternalLines, which the history read
  * runs on every assistant message (src/core/history-parse.ts). 2026-12-16: the wrapper-pair drop took
  * `<walnut-ask-answer>` out and every Ask here card waited for its answer. Also a ratchet: every
  * paired Walnut tag the web client's code matches by its closing tag is on the list. Invented data.
@@ -8,8 +8,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { splitInternalLines, stripInternalLines } from '../../src/lib/internal-lines.js'
-import { CLIENT_READ_TAGS } from '../../src/lib/thread-line-patterns.js'
+import { CLIENT_READ_TAGS, splitInternalLines, stripInternalLines } from '../../src/lib/internal-lines.js'
 import { NO_ACTION_TAG, stripTurnMarker } from '../../src/lib/turn-end-marker.js'
 import { readAboutTag, stripAboutTag } from '../../src/core/org/message-about.js'
 import { parseAskAnswers } from '../../web/src/utils/ask-answer.js'
@@ -26,7 +25,7 @@ describe('a tag a client reads stays in the served text', () => {
       expect(out.text).toContain(close)
       expect(out.hidden ?? '').not.toContain(tag)
     })
-    it(`${tag}: beside a thread block that goes`, () => {
+    it(`${tag}: beside thread lines`, () => {
       const text = `${open}\nThe beds are dug.\n${close}\n\nThreads:\n- th-00000000ab01 answered`
       const out = splitInternalLines(text)
       expect(out.text).toContain(open)
@@ -41,7 +40,7 @@ describe('a tag a client reads stays in the served text', () => {
  * display, a reply's tie to its question survives it. Paths: the history read (splitInternalLines, then
  * the about tag read off), the chat's draw (stripTurnMarker, streaming or saved) and the bare strip
  * with the kept wrappers dropped or kept, each with the thread list hidden or shown. Shapes: no about
- * tag, one on a line, one over several lines, beside a thread block, a wrapper pair with words after
+ * tag, one on a line, one over several lines, beside thread lines, a wrapper pair with words after
  * it, the turn marker. Each listed tag keeps both its lines; the ask answer still names its question and
  * holds its words (web/src/utils/ask-answer.ts); a `[Qn]` reply still opens with its tag.
  */
@@ -50,16 +49,13 @@ describe('a reply keeps its tie to its question through every strip path', () =>
   paths['history read'] = (t) => readAboutTag(splitInternalLines(t).text).text
   for (const streaming of [false, true]) {
     paths[`chat draw, streaming ${streaming}`] = (t) => stripTurnMarker(t, streaming)
-    for (const kept of ['keep', 'drop'] as const) {
-      paths[`strip, streaming ${streaming}, kept wrappers ${kept}`] = (t) =>
-        stripAboutTag(stripInternalLines(t, streaming, { keptBlockWrappers: kept }), streaming)
-    }
+    paths[`strip, streaming ${streaming}`] = (t) => stripAboutTag(stripInternalLines(t, streaming), streaming)
   }
   const after: Record<string, string> = {
     'nothing': '',
     'an about tag on one line': '\n\n<walnut-about tasks="t-garden01"/>',
     'an about tag over several lines': '\n\n<walnut-about\n  tasks="t-garden01"\n/>',
-    'a thread block': '\n\nThreads:\n- th-00000000ab01 answered',
+    'thread lines': '\n\nThreads:\n- th-00000000ab01 answered',
     'a wrapper pair with words after it': '\n\n<walnut-turn-status>\nThe beds are dug.\n</walnut-turn-status>\nThe hose is coiled.',
     'the turn marker': `\n\n${NO_ACTION_TAG}`,
   }

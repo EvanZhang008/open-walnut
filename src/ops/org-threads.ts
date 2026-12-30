@@ -95,8 +95,8 @@ const ASK_INPUT = {
 }
 /** Every thread op that hands a thread to the user while its task asks him something else (thread-supersede.ts). */
 const SUPERSEDES_ARG = z.array(z.string().regex(/^(th|lt)-[\w-]{4,40}$/)).max(12).optional().describe('The asks (th-, lt-) it replaces: yours, or a card that names your task')
-const SEPARATE_REASON_ARG = z.string().max(300).optional().describe('Why it stands apart from an open thread it would join (10+)')
-const CREATE_SEPARATE_REASON_ARG = z.string().max(300).optional().describe('Optional: why it is apart from the other open ones (10+), kept on it')
+const SEPARATE_REASON_ARG = z.string().max(300).optional().describe('Why it stands apart from an open thread it would join')
+const CREATE_SEPARATE_REASON_ARG = z.string().max(300).optional().describe('Optional: why it is apart from the other open ones, kept on it')
 
 const THREAD_ID = z.string().regex(/^th-[a-f0-9]{6,32}$/)
 /** A thread's title as thread_update, thread_create and thread_split take it (the store clips to the same). */

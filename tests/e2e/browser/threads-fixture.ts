@@ -145,7 +145,7 @@ const AI_TITLES: Record<string, string> = {
   Q1: 'Buffer flush order', Q2: 'Checksum per page', Q6: 'Late flush risk', Q9: 'Version skip rule',
   Q10: 'Batching writes', Q12: 'Slot race outcome', Q15: 'Stale copy detection', Q17: 'Reader skip cost',
 };
-/** The preamble answer: one paragraph opening with `Good question.` */
+/** The preamble answer: a paragraph opening with `Good question.`, then the one it closes with. */
 export const DENSE_PREAMBLE_QUESTION = 'Q22';
 export const DENSE_PREAMBLE_TAKEAWAY = 'The reader compares the page version with the index before it trusts any cached copy of the entry.';
 
@@ -199,7 +199,7 @@ export function buildDenseSession(nowMs: number): ThreadsFixtureSession & { ids:
     const question = `What does point ${i} change for the reader?`;
     const words = i <= 10 ? 1500 : 300;
     const answer = q === DENSE_PREAMBLE_QUESTION
-      ? `Good question. ${DENSE_PREAMBLE_TAKEAWAY} ${filler(900 + i, 60).replace(/\n\n/g, ' ')}`
+      ? `Good question. ${filler(900 + i, 60).replace(/\n\n/g, ' ')}\n\n${DENSE_PREAMBLE_TAKEAWAY}`
       : answerFor(q, 100 + i, words);
     const t = turn(`> ${passage}\n\n${question}`, answer);
     ids.head[q] = t.u;

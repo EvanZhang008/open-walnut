@@ -20,7 +20,7 @@
 import path from 'node:path';
 import type { Doc } from '../../lib/hybrid-search/index.js';
 import type { SessionRecord, Task } from '../types.js';
-import { isLedgerJunk, isSearchArtifact } from '../task-junk.js';
+import { isJunkProject, isJunkTask, isSearchArtifact } from '../task-junk.js';
 import { isLaneSession } from '../session-tracker.js';
 import { parseFrontmatter } from '../parse-frontmatter.js';
 import { readableNoteText } from '../notes/locked-note.js';
@@ -39,16 +39,12 @@ function joinParts(parts: Array<string | undefined | null>): string {
   return parts.filter((p): p is string => Boolean(p && p.trim())).join('\n\n');
 }
 
-/** Task → Doc. Returns null for junk/test tasks (they must not enter).
- *
- *  Uses the STRICTER isLedgerJunk (probe-title heuristic included), unlike
- *  the old QMD sync which stopped at project-level rules: echo-test probes
- *  live in Inbox with no project and kept leaking into ranked results (golden
- *  junk family failed on both engines). "An exact hit must stay findable"
- *  still holds — the reference lane resolves task IDs from tasks.json, not
- *  from this index. */
+/** Task → Doc. Returns null for a test project's tasks and for one a test run
+ *  made (`plugin_only`, test-run.ts): they must not enter. A title never keeps
+ *  a task out. "An exact hit must stay findable" still holds — the reference
+ *  lane resolves task IDs from tasks.json, not from this index. */
 export function taskToDoc(task: Task, personWords?: string, spellingFixes?: readonly string[]): Doc | null {
-  if (isLedgerJunk(task)) return null;
+  if (isJunkTask(task)) return null;
   // A task that exists only because someone ran a search must never be indexed:
   // it is titled with the query, so it wins the 10x title field for that exact
   // query and evicts the real answer.
@@ -104,12 +100,11 @@ export interface SessionDocInput {
 }
 
 /** Session → Doc. Returns null for chat-lane sessions (never indexed) and
- *  for sessions spawned by junk/probe tasks (same title heuristic as tasks —
- *  the probe SESSION leaked into results right beside the probe task). */
+ *  for a test project's sessions, as its tasks. */
 export function sessionToDoc(input: SessionDocInput): Doc | null {
   const { session, task } = input;
   if (isLaneSession(session)) return null;
-  if (isLedgerJunk({ project: session.project, title: session.title ?? '' })) return null;
+  if (isJunkProject(session.project)) return null;
   // The session adopted for an AI search wears the query as its title too, so it
   // is the same self-pollution one layer down. The owning task carries the tag.
   if (task && (isSearchArtifact(task) || task.plugin_only)) return null;

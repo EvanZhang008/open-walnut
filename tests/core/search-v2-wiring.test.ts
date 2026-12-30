@@ -96,7 +96,7 @@ describe('event-bus incremental sync', () => {
     await wiring?.stop();
   });
 
-  it('indexes a created task and removes it when it turns junk-titled', async () => {
+  it('indexes a created task and removes it when it moves to a test project', async () => {
     bus = new EventBus();
     wiring = startSearchV2Wiring(bus, { firstPassDelayMs: null });
     const index = getSearchV2Index();
@@ -106,8 +106,8 @@ describe('event-bus incremental sync', () => {
     await waitFor(() => index.getDoc('task', task.id) !== null);
     expect(index.getDoc('task', task.id)?.title).toContain('flux capacitor');
 
-    // Junk-classified title → serializer returns null → doc leaves the index.
-    const { task: junked } = await updateTask(task.id, { title: 'Burst message echo test 7' });
+    // A task in a test project → serializer returns null → doc leaves the index.
+    const { task: junked } = await updateTask(task.id, { project: 'E2E-Test' });
     bus.emit(EventNames.TASK_UPDATED, { task: junked }, ['*'], { source: 'test' });
     await waitFor(() => index.getDoc('task', task.id) === null);
   });
@@ -117,7 +117,6 @@ describe('event-bus incremental sync', () => {
     wiring = startSearchV2Wiring(bus, { firstPassDelayMs: null });
     const index = getSearchV2Index();
 
-    // Title must NOT trip isLedgerJunk (no "probe"/"echo test" words).
     const { task } = await addTask({ title: 'Deletable v2 sync target', project: 'marina' });
     bus.emit(EventNames.TASK_CREATED, { task }, ['*'], { source: 'test' });
     await waitFor(() => index.getDoc('task', task.id) !== null);

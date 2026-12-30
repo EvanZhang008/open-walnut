@@ -171,21 +171,13 @@ function newCard(id: string, letters: readonly string[], words: CardWords, at: s
 
 /** What the card says for `letters`: their machines together, each with the step its sender gave. */
 async function cardWords(letters: readonly LetterRecord[], clock: LetterClock): Promise<CardWords> {
-  const [{ getConfig }, { getLetter }, { stepReader }, { togetherReader }, lang] = await Promise.all([
-    import('../config-manager.js'), import('./store.js'), import('./sign-in-refresh.js'), import('./walnut-letters/sign-in-together.js'), walnutLetterLanguage().catch(() => 'en' as const),
+  const [{ getConfig }, { stepReader }, { togetherReader }, lang] = await Promise.all([
+    import('../config-manager.js'), import('./sign-in-refresh.js'), import('./walnut-letters/sign-in-together.js'), walnutLetterLanguage().catch(() => 'en' as const),
   ]);
   const config = await getConfig();
   const ask = letters.slice(1).reduce<CredentialAsk>((all, l) => credentialAfterFold(l.credentialAsk!, all), letters[0]!.credentialAsk!);
-  // Every word a sender wrote, the newest first: a letter's turns, then its own document.
-  const said: string[] = [];
-  for (const l of [...letters].reverse()) {
-    const full = await getLetter(l.id).catch(() => null);
-    if (!full) continue;
-    for (const t of [...full.thread].reverse()) if (t.from === 'agent') said.push((t as { body?: string }).body || t.text);
-    if (full.body && full.bodyFormat !== 'html') said.push(full.body);
-  }
   const nameOf = (host: string) => config.hosts?.[host]?.label || host;
-  const machines = signInMachines(lang, ask, nameOf, stepReader(config, said, credentialScopes(ask).map((s) => s.host)), await togetherReader(config, lang));
+  const machines = signInMachines(lang, ask, nameOf, stepReader(config), await togetherReader(config, lang));
   return { title: signInTitle(lang, machines, clock), reply: signInCardWords(lang, machines, clock), ...signInCardLabel(lang, machines, clock) };
 }
 

@@ -108,9 +108,8 @@ final class ServerClientSettings {
     var threadsOn: Bool { experimental[Self.threadsExperimentID] ?? true }
     nonisolated static let threadsExperimentID = "threads"
 
-    /// The thread list hide (`ThreadListLines`), passed down where a view reads its settings. Off: the
-    /// server retired its experiment (`threads_list_hidden`), so an agent's own thread list shows as the
-    /// server shows it, whatever an older choice left in the server's config says.
+    /// The switch of a retired experiment (`threads_list_hidden`), still passed down where a view reads its
+    /// settings: it changes nothing (`InternalLines.strip`), whatever an older choice in the server's config says.
     var listHidden: Bool { false }
 
     /// The pure thread rules that read a switch with its recorded moment take it from here

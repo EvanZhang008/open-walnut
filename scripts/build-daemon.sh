@@ -295,8 +295,6 @@ SOURCES=(
   src/lib/history-session-envelope.ts
   src/lib/history-turn-window.ts
   src/lib/internal-lines.ts
-  src/lib/thread-line-patterns.ts
-  src/lib/thread-list-lines.ts
   src/lib/reply-parts.ts
   src/lib/card-tag.ts
   src/lib/card-only-reply.ts

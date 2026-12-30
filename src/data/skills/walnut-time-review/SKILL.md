@@ -278,8 +278,9 @@ that happened.
    `kept` (the named task had at least half the block), `partly`,
    `other_work` (on screen, on something else), `meeting_on_screen`,
    `not_on_screen` (away, or doing something the Mac cannot see).
-   A planned block is matched to a task by a task id in its title, or by two
-   shared title words (short names such as "CIS" and CJK words count).
+   A planned block is matched to a task only by a task id in its title.
+   `unlinked` (on screen, no id in the title): judge from its `topTasks`
+   whether that was the planned work.
    For a meeting, read `attendance` (section 3b), not the verdict: the verdict
    only says what the screen showed.
 3. Report kept blocks, moved blocks and what took their place, then the

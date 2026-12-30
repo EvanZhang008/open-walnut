@@ -110,7 +110,7 @@ describe('the engine split', () => {
 
   it("a reviewer subtask takes no turn of the split, so work tasks still alternate", async () => {
     const work = await op('task_create', { title: 'Work before review', project: 'Marina', cwd: WALNUT_HOME, message: 'Ready' })
-    const review = await api('POST', '/api/tasks', { title: 'Review the change', priority: 'none', project: 'Marina', parent_task_id: work.id })
+    const review = await api('POST', '/api/tasks', { title: 'Review the change', role: 'reviewer', priority: 'none', project: 'Marina', parent_task_id: work.id })
     const started = await startSessionForTask({ taskIdPrefix: review.body.task.id, cwd: WALNUT_HOME, message: 'Ready', expectReply: false })
     expect(started.enginePick).toBeUndefined()
     const next = await op('task_create', { title: 'Work after review', project: 'Marina', cwd: WALNUT_HOME, message: 'Ready' })
@@ -273,7 +273,7 @@ describe('the engine split', () => {
     expect((await api('PATCH', `/api/tasks/${done.id}`, { phase: 'IN_PROGRESS' })).status).toBe(200)
     expect((await task(done.id)).reopens).toBe(1)
     expect((await api('PATCH', `/api/tasks/${done.id}`, { phase: 'COMPLETE' })).status).toBe(200)
-    const review = await api('POST', '/api/tasks', { title: 'Review the change', priority: 'none', project: 'Marina', parent_task_id: done.id })
+    const review = await api('POST', '/api/tasks', { title: 'Review the change', role: 'reviewer', priority: 'none', project: 'Marina', parent_task_id: done.id })
     expect(review.status).toBe(201)
 
     const r = await api('GET', '/api/usage/engines?project=Marina')

@@ -3,10 +3,9 @@
  * 166 of 40,000 replies changed on a second pass). The server strips a reply once when it parses history and a client
  * strips the saved text again, so a line a second pass takes out showed while the reply streamed and went when the
  * turn ended. Each cause is fixed in the rule that had it (internal-lines.ts, message-about.ts, turn-end-marker.ts):
- * a kept block judged by the report's fields that go anyway; the Brief cut after the block search; a rule line between
- * parts of the report; wrapper pairs that go read as lines; a tasks line or a wrapper between a field and the list
- * under it; a tag kept in code whose fence went; every tasks line and a run of markers taken in one read. No loop: a
- * second pass would hide a new cause (the owner, 2026-12-16).
+ * a rule line between parts of the report; a tag around some words read as a line; a tasks line or such a tag between a
+ * field and the list under it; a tag kept in code whose fence went; every tasks line and a run of markers taken in one
+ * read. No loop: a second pass would hide a new cause.
  *
  * The guard over the class: generated replies (two seeds, the same every run) of every line shape the strip reads,
  * through every entry point a screen uses, each option of it; and no word a first pass shows is taken by a second.
@@ -18,12 +17,9 @@ import { describe, expect, it } from 'vitest'
 import { splitInternalLines, stripInternalLines } from '../../src/lib/internal-lines'
 import { stripTurnMarker } from '../../src/lib/turn-end-marker'
 
-const ASK = 'Watered the beds. The hedge is cut.\n\nth-1b2c3d4e5f60: working | the beds\nFOR_USER_ASK: wire or wood?'
-const NOW = 'Watered the beds. The hedge is cut.\n\nth-1b2c3d4e5f60: working | the beds\nFOR_USER_NOW: /home/garden/plan.md'
-const BRIEF = 'Watered the beds. The hedge is cut.\n\nth-1b2c3d4e5f60: done | the beds\n\nFOR_USER_BRIEF: the beds\nAll good.'
 const WORDS = 'Watered the beds. The hedge is cut.'
 
-/** Every shape of line the strip reads: words, thread lines and items, headings, report fields, tags, wrappers, code. */
+/** Every shape of line the strip reads, and words that look like them: thread lines and items, headings, report fields, tags, code. */
 const SHAPES = [
   'Watered the beds.', 'The hedge is cut.', 'Mulch goes on next week?', 'See /home/garden/beds.md for the plan.',
   'Here is where they stand:', 'Two things. Both done.', WORDS, 'All good.', '', '', '',
@@ -50,11 +46,10 @@ function replies(seed: number, count: number, shapes: readonly string[] = SHAPES
 
 const STRIPS: Array<[string, (x: string) => string]> = [
   ['stripInternalLines', (x) => stripInternalLines(x)],
-  ['stripInternalLines, kept wrappers dropped', (x) => stripInternalLines(x, false, { keptBlockWrappers: 'drop' })],
   ['stripTurnMarker', (x) => stripTurnMarker(x, false)],
   ['splitInternalLines', (x) => splitInternalLines(x).text],
 ]
-const REPLIES = [ASK, NOW, BRIEF, ...replies(1216, 10000), ...replies(7, 10000)]
+const REPLIES = [...replies(1216, 10000), ...replies(7, 10000)]
 /**
  * The same shapes with the tasks tag written over three lines (2026-12-16, the phone's review: a field's value carried
  * on under such a tag stayed on the first pass and went on the second; REPLIES holds only the one-line tag). Its own
@@ -66,18 +61,13 @@ const SPAN_REPLIES = [...replies(1216, 5000, SHAPES.map((x) => (x.startsWith('<w
 const WORDS_LINE = /^(?:Watered|The hedge|Mulch|See \/home|Here is|Two things|All good|- compost|1\. dig)/
 
 describe('the strip is idempotent in one pass (finding 4 of the phone review, 2026-12-16)', () => {
-  it('a thread block is not kept for a question or a path in the report\'s fields, which go anyway: hidden in both passes', () => {
-    expect(stripInternalLines(ASK)).toBe(WORDS)
-    expect(stripInternalLines(NOW)).toBe(WORDS)
-  })
-
-  it('the Brief is the report\'s end before a block is looked for: the block above it goes in the first pass', () => {
-    expect(stripInternalLines(BRIEF)).toBe(WORDS)
-  })
-
-  it('a block that waits on him in its own lines still stays (the keep rule reads the block, not the fields)', () => {
-    const asks = 'Watered the beds. The hedge is cut.\n\nth-1b2c3d4e5f60: needs | oak or pine?\nFOR_USER_STATE: working'
-    expect(stripInternalLines(asks)).toBe('Watered the beds. The hedge is cut.\n\nth-1b2c3d4e5f60: needs | oak or pine?')
+  it('every line that is in no format of Walnut\'s is shown as written, whatever it says, over generated replies', () => {
+    const formatted = /^(?:<\/?walnut-|\[v[0-9a-f]{8}\])/
+    const lost = REPLIES.filter((x) => !x.includes('FOR_USER_') && !x.includes('```')).filter((x) => {
+      const words = (t: string) => t.replaceAll('[v16908844] ', '').split('\n').filter((l) => l.trim() && !formatted.test(l)).join('\n')
+      return words(stripInternalLines(x)) !== words(x)
+    })
+    expect(lost.slice(0, 3)).toEqual([])
   })
 
   it('every tasks line and a run of markers go in one read', () => {

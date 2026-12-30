@@ -5,8 +5,8 @@
  *
  * The rule, decided on the leader (one answer for every surface, never a different one
  * per client):
- *   - a start that names a host, a task that already has a session, and Mac-only work
- *     (iOS, the Mac app, the user's screen) are never placed;
+ *   - a start that names a host, a task that already has a session, and work that needs a Mac's
+ *     tools are never placed;
  *   - otherwise the host the start would use keeps it while it is under every cap;
  *   - over a cap, the eligible host with the most room takes it, when one is under
  *     every cap; when none is, the start stays where it was (no worse place to go).
@@ -25,7 +25,7 @@ import { thisMachine } from '../own-machine.js';
 import { log } from '../../logging/index.js';
 import { isWorkFile, pathsOnHost, type PathsOnHost } from './named-paths.js';
 import { DEFAULT_WEIGHT, hostLoads, LOCAL, placementWeight, type HostLoadView } from './host-loads.js';
-import { HERE_TAG_WORDS, macLackSentence, macOnlyReason, macToolsDecision, macToolsMustLeave, macToolsNeed, needsMacTools, NoMacHostError } from './mac-tools-place.js';
+import { HERE_TAG_WORDS, macLackSentence, macToolsDecision, macToolsMustLeave, macToolsNeed } from './mac-tools-place.js';
 
 export interface PlacementDecision {
   /** The host the start goes to ('' = this Mac, as task-launch-plan spells it). */
@@ -37,11 +37,6 @@ export interface PlacementDecision {
   hosts: HostLoadView[];
   /** Moved because the files the task names are there, not on the host it would have used. */
   forFiles?: boolean;
-  /**
-   * Work whose words alone say it needs a Mac's tools, which no Mac could take now
-   * (mac-tools-place.ts): placed as any work, and why it is not on a Mac (macLackSentence).
-   */
-  noMac?: NoMacHostError;
 }
 
 interface FileView {
@@ -103,44 +98,28 @@ function pathList(paths: string[]): string {
  * the start would use lacks takes the work to a host that has it.
  */
 export async function choosePlacement(input: {
-  defaultHost: string; text: string; cwd?: string; tags?: readonly string[];
-  /** Briefs mentioning a later Mac deploy are not Mac-only work; actual tools still pin them. */
-  toolsOnly?: boolean;
+  defaultHost: string; cwd?: string; tags?: readonly string[];
+  /** The capability tags the work declares it needs (a routine's `placement.capabilities`). */
+  capabilities?: readonly string[];
   /** `forMac`: asked of a Mac that work needing a Mac's tools goes to (mac-tools-place.ts). */
   eligible?: (host: string, why: { forFiles: boolean; forMac?: boolean }) => Promise<string | null>;
   paths?: readonly string[];
   checkPaths?: (host: string, paths: string[]) => Promise<PathsOnHost | null>;
   /** Why the default host cannot take the work now (asleep, unreachable): it is never kept there. */
   unavailable?: string;
-  /** What its launch names (its title and start message): a Mac-only command there is strong (macToolsNeed). */
-  launch?: string;
-  /** A Mac was looked for already and none could take it (its words alone asked for one): placed by load only. */
-  macTried?: boolean;
 }): Promise<PlacementDecision | null> {
   const from = input.defaultHost || LOCAL;
-  if (input.macTried) return placeByLoad(input, from, true);
-  // Work that needs a Mac's tools on a server that is no Mac goes to a Mac that can take it, whatever
-  // placement by load says (mac-tools-place.ts). Strong evidence: a Mac or a NoMacHostError (its
-  // caller waits or refuses). Words alone: with no Mac, placed as any work, saying why (noMac).
-  const need = macToolsMustLeave(from) ? macToolsNeed(input.text, input.cwd, input.tags, input.launch) : null;
-  if (!need) return placeByLoad(input, from, false);
-  // A `host:local` tag keeps it on the server's own machine, saying what it lacks there.
-  if (need.stays) return { host: '', moved: false, from, reason: macLackSentence(need.why, thisMachine(), HERE_TAG_WORDS), hosts: [] };
-  try {
-    return await macToolsDecision(from, need.why, input.eligible ? (h) => input.eligible!(h, { forFiles: true, forMac: true }) : undefined);
-  } catch (err) {
-    if (need.strong || !(err instanceof NoMacHostError)) throw err;
-    const placed = await placeByLoad(input, from, true);
-    return { ...(placed ?? { host: input.defaultHost, moved: false, from, reason: err.message, hosts: [] }), noMac: err };
+  const mustLeave = macToolsMustLeave(from);
+  // A declared capability binds no work to this Mac: another Mac has it too (`eligible` checks it).
+  const need = macToolsNeed(input.cwd, input.tags, mustLeave ? input.capabilities : []);
+  // On a server that is no Mac it goes to a Mac that can take it, whatever placement by load says
+  // (mac-tools-place.ts), or a NoMacHostError says why none does: its caller waits or refuses.
+  if (need && mustLeave) {
+    // A `host:local` tag keeps it on the server's own machine, saying what it lacks there.
+    if (need.stays) return { host: '', moved: false, from, reason: macLackSentence(need.why, thisMachine(), HERE_TAG_WORDS), hosts: [] };
+    return macToolsDecision(from, need.why, input.eligible ? (h) => input.eligible!(h, { forFiles: true, forMac: true }) : undefined);
   }
-}
-
-/** choosePlacement by load and files; `macTried`: a Mac was looked for already, so nothing pins the work here as Mac work. */
-async function placeByLoad(input: Parameters<typeof choosePlacement>[0], from: string, macTried: boolean): Promise<PlacementDecision | null> {
   if (process.env.WALNUT_PLACE_BY_LOAD === '0') return null;
-  const pinned = macTried ? null : input.toolsOnly
-    ? (needsMacTools(input.text, input.cwd, input.tags) ? 'it needs this Mac\'s tools' : null)
-    : macOnlyReason(input.text, input.cwd, input.tags);
   const { getConfig } = await import('../config-manager.js');
   const config = await getConfig();
   const { pickableHosts } = await import('./joined-twins.js');
@@ -156,8 +135,8 @@ async function placeByLoad(input: Parameters<typeof choosePlacement>[0], from: s
     here.reasons.push(input.unavailable);
   }
   const name = (h: HostLoadView) => h.label;
-  if (pinned) {
-    return from === LOCAL ? { host: '', moved: false, from, reason: `stays on ${thisMachine()}: ${pinned}`, hosts } : null;
+  if (need) {
+    return from === LOCAL ? { host: '', moved: false, from, reason: `stays on ${thisMachine()}: it needs this Mac's tools (${need.why})`, hosts } : null;
   }
   const files = await fileHosts(hosts, here, input.paths ?? [], input.checkPaths ?? pathsOnHost);
   const eligible = (h: HostLoadView, forFiles: boolean) => (input.eligible

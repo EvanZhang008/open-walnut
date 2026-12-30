@@ -2,18 +2,15 @@
  * A note that asks nothing never starts a turn (src/core/sessions/quiet-notes.ts, 2026-11-12, the
  * org reflection: the Mac load watchdog's "No reply needed" notes, 24 in one night for one task,
  * three in the same minute, each a turn). Pinned here:
- *  - which sends ask nothing: wake=false always; a script's note whose last words say no reply is
- *    needed; never a session's words by their wording alone, never a send that asks for a reply;
- *  - the route reads a script's "No reply needed" as wake=false (so a new sender of such notes
- *    cannot wake sessions by leaving the flag off);
- *  - a burst folds into one notice that says each repeated sentence once;
+ *  - which sends ask nothing: those with wake=false, whatever their words say;
+ *  - a burst folds into one notice that holds every sentence of every note;
  *  - a task's own notes (`whole`) are kept as sent however many fold: no cut, no sentence left
  *    out, none pushed out (2026-11-23, the user: a task's message is never lost).
  */
 import { describe, it, expect, beforeEach } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
-import { asksNothing, holdQuietNote, renderQuietNotes, QUIET_NOTES_OUTCOME, QUIET_NOTE_TEXT_MAX } from '../../../src/core/sessions/quiet-notes.js';
+import { holdQuietNote, renderQuietNotes, QUIET_NOTES_OUTCOME, QUIET_NOTE_TEXT_MAX } from '../../../src/core/sessions/quiet-notes.js';
 import { _clearHeldNotices, FOLD_PARTS_MAX, pendingHeldNotices } from '../../../src/core/sessions/held-notices.js';
 import { WHOLE_HELD_MAX_BYTES } from '../../../src/core/sessions/held-notices-store.js';
 import { parseWalnutMessage } from '../../../src/core/peers/walnut-message-tag.js';
@@ -24,30 +21,13 @@ const WATCHDOG = 'The Mac load watchdog paused your job pid 98373 (build/test: b
 
 beforeEach(() => { _clearHeldNotices(); });
 
-describe('which notes ask nothing', () => {
-  it('wake=false always, wake=true never; a script\'s "No reply needed" note; never a session\'s by its words', () => {
-    expect(asksNothing({ wake: false, text: 'anything' })).toBe(true);
-    expect(asksNothing({ wake: true, text: WATCHDOG, automation: true })).toBe(false);
-    expect(asksNothing({ text: WATCHDOG, automation: true })).toBe(true);
-    expect(asksNothing({ text: 'Build done. No response needed', automation: true })).toBe(true);
-    // A task's words may still carry work, whatever they end with: only its own wake=false holds them.
-    expect(asksNothing({ text: WATCHDOG })).toBe(false);
-    // Only the last words count: a note that asks something after saying so is a request.
-    expect(asksNothing({ text: 'No reply needed. But rerun the test now.', automation: true })).toBe(false);
-  });
-
-  it('the send route turns a script\'s "No reply needed" into wake=false, but never for a reply, a request or an answer', () => {
-    const src = fs.readFileSync(path.resolve(__dirname, '../../../src/web/routes/messages-v1.ts'), 'utf8');
-    // A local script, or a program on another host whose link relays its label (messages-v1.ts relayedAutomation).
-    expect(src).toMatch(/asksNothing\(\{ wake: [^}]*automation: automationCaller \|\| relayedAutomation \}\)/);
-    for (const guard of ['!b.in_reply_to', 'b.expect_reply !== true', '!b.hands_on', 'b.force !== true', 'b.answers_ask !== true']) {
-      expect(src).toContain(guard);
-    }
-  });
+it('the send route reads only the wake field, never the words of the note', () => {
+  const src = fs.readFileSync(path.resolve(__dirname, '../../../src/web/routes/messages-v1.ts'), 'utf8');
+  expect(src).toContain("...(typeof b.wake === 'boolean' ? { wake: b.wake } : {}),");
 });
 
 describe('a burst reads as one notice', () => {
-  it('three notes from one sender in a minute: one rider, each note\'s own news, each shared sentence once', async () => {
+  it('three notes from one sender in a minute: one rider, each note\'s words whole', async () => {
     const t = Date.now() - (Date.now() % 3_600_000) + 42 * 60_000 + 5_000 - 3_600_000;
     for (const pid of [1, 2, 3]) {
       holdQuietNote('sid-1', { key: 'automation: load-watchdog@local', label: 'automation: load-watchdog (on local, not your user)' },
@@ -58,14 +38,13 @@ describe('a burst reads as one notice', () => {
     expect(env.attrs).toMatchObject({ kind: 'notification', from: 'Walnut', outcome: QUIET_NOTES_OUTCOME });
     expect(RIDER_NOTICE_OUTCOMES).toContain(QUIET_NOTES_OUTCOME);
     expect(env.body.match(/\d\d:42 UTC · Load watchdog paused your job \(pid \d\)/g)).toHaveLength(3);
-    expect(env.body.match(/No reply needed\./g)).toHaveLength(1);
-    expect(env.body.match(/It resumes by itself/g)).toHaveLength(1);
+    expect(env.body.match(/It resumes by itself/g)).toHaveLength(3);
     // Smaller than the three peer-notes it replaces, envelopes and all.
     const kit = createEnvelopeKit();
     const before = [1, 2, 3].map((pid) => kit.buildPeerWrapper(WATCHDOG.replace('98373', String(pid)),
       { title: '', shortId: '', host: 'local', anonymous: true, automation: 'load-watchdog' },
       { title: `Load watchdog paused your job (pid ${pid})` }).length).reduce((a, b) => a + b, 0);
-    expect(held.text.length).toBeLessThan(before * 0.7);
+    expect(held.text.length).toBeLessThan(before);
   });
 
   it('two senders stay two notices; a long burst keeps the newest parts', async () => {

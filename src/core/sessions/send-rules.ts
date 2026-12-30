@@ -64,7 +64,6 @@ export function createSendRules() {
     lead: { asked: 2 * 60 * 60, implicit: 12 * 60 * 60 },
     start: { asked: 12 * 60 * 60, implicit: 12 * 60 * 60 },
   }
-  const RETIRED_LEAD_REASON_MIN = 10
 
   /** The route body's (or an op's args') fields as these rules read them. */
   function ruleInputOf(b: Record<string, unknown>): SendRuleInput {
@@ -131,7 +130,7 @@ export function createSendRules() {
 
   /**
    * A message to a lead that handed its project over: refused with the lead that took it, unless the
-   * old lead itself must act (force with a reason of 10 or more characters, which then leads the
+   * old lead itself must act (force with a reason, which then leads the
    * text; a COMPLETE lead's reason is the complete-target check's to lead). The text to deliver, or the refusal.
    */
   function admitRetiredLeadRule(refusal: RetiredLeadFacts, input: SendRuleInput, text: string): { text: string } | { error: SendRuleRefusal } {
@@ -140,11 +139,11 @@ export function createSendRules() {
     }
     const reason = (input.reason ?? '').replace(/\s+/g, ' ').trim()
     const lead = refusal.retired.lead
-    if (reason.length < RETIRED_LEAD_REASON_MIN) {
+    if (!reason) {
       return {
         error: {
           code: 'bad_request', status: 400,
-          message: `force:true needs a reason (at least ${RETIRED_LEAD_REASON_MIN} characters) saying why "${lead.title}" `
+          message: `force:true needs a reason saying why "${lead.title}" `
             + `(${lead.id}), which no longer leads ${refusal.detail.project}, must act rather than the lead that took over.`,
         },
       }

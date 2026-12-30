@@ -58,5 +58,7 @@ export function sideQuestionAnswer(q) {
   // envelope (the same word logic as the titler).
   const msgLine = q.match(/User's first message: ([\s\S]*?)(?:\nReply with|$)/);
   const src = (msgLine ? msgLine[1] : q).trim().replace(/^(?:(?:slow|chunk-delay):\d+\s+)+/, '');
-  return `Side title: ${src.split(/\s+/).slice(0, 5).join(' ')}`;
+  const title = `Side title: ${src.split(/\s+/).slice(0, 5).join(' ')}`;
+  // A title question asks for the title in a tag (src/core/title-answer.ts).
+  return msgLine ? `<title>${title}</title>` : title;
 }

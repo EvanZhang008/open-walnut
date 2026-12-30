@@ -275,11 +275,12 @@ export interface AwayThreadMark {
   since: number | null;
 }
 
-/** One credential of a machine. `stops`: what stops once it runs out, in its sender's words; the letter and the card say it with the time. */
+/** One credential of a machine. `stops`: what stops once it runs out, in its sender's words; the letter and the card say it with the time. `run`: the command to renew it on that machine. */
 export interface CredentialPart {
   kind: CredentialKind
   expiresAt?: number
   stops?: string
+  run?: string
 }
 
 /** One machine's part of a sign-in ask: the machine holding the credential, not the remote machine it signs in to. */

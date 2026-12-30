@@ -152,7 +152,6 @@ struct SessionTimelineBody: View {
                 showMessageAbout: showMessageAbout,
                 // The developer switch (Settings > Advanced): what Walnut hid, folded under a reply.
                 showHiddenLines: ServerClientSettings.shared.showHiddenLines,
-                // Experiment threads_list_hidden: an agent's own thread list leaves every reply.
                 listHidden: ServerClientSettings.shared.listHidden,
                 readAloud: ReadAloudRows.shared.openings(in: TimelineScope.sanitize(previewSessionID)),
                 cards: cards?.cards(messages: messages, liveText: store.streaming ? store.liveText : ""),

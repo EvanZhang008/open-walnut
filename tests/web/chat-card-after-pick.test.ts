@@ -51,7 +51,6 @@ const { lineBeforeReply, rowPlacesOf } = await import('../../web/src/components/
 const { ChatCardReplyRow } = await import('../../web/src/components/sessions/chat-card-reply-row')
 const { DrawnCardsContext, drawnCardsStore } = await import('../../web/src/components/sessions/chat-card-fold')
 const { ReplyThreadContext } = await import('../../web/src/components/sessions/reply-thread-line')
-const { saysQuestion } = await import('../../web/src/components/org/thread-decision-words')
 
 const NOW = Date.parse('2026-12-25T12:00:00.000Z'), ROW = NOW - 60 * 60_000
 const iso = (min: number) => new Date(ROW + min * 60_000).toISOString()
@@ -114,18 +113,18 @@ async function drawn(said: string, how: 'choice' | 'reply' = 'choice', latest = 
 }
 
 describe('a chat card that asked him, drawn anew once he answered', () => {
-  it.each([['as his message names it', false], ['as the question keeps it', true]])('an option he picked, %s: head and foot say it, the line that asked is gone, the question stands once', async (_name, pick) => {
+  it.each([['as his message names it', false], ['as the question keeps it', true]])('an option he picked, %s: head and foot say it, the line that asked is gone, its words and the question stand as written', async (_name, pick) => {
     const c = await drawn('15 November', 'choice', LINE, pick)
     expect(c.head).toMatch(/^Chose/)
     expect(c.foot).toContain('Chose 15 November')
-    expect([c.line, c.asked]).toEqual([null, 1])
+    expect([c.line, c.asked]).toEqual([null, 2])
     expect(c.text).not.toMatch(/WIP|Replied|Needs you/)
   })
 
   it('words he typed: it says Replied, and asks no more either', async () => {
     const c = await drawn('Neither yet, after the frost', 'reply')
     expect(c.head).toBe('Replied')
-    expect([c.line, c.asked]).toEqual([null, 1])
+    expect([c.line, c.asked]).toEqual([null, 2])
   })
 
   it('a line its thread wrote since stands there', async () => {
@@ -207,9 +206,3 @@ describe('the other cards of the thread, which asked nothing', () => {
   })
 })
 
-describe('whether words ask a question already', () => {
-  it.each([
-    [WORDS, true], ['**Which day** do we\nplant the bulbs?', true], ['The soil is ready on both days.', false], ['', false], [null, false],
-  ])('%s', (said, is) => { expect(saysQuestion(said, ASK)).toBe(is) })
-  it('no question is asked by no words', () => { expect(saysQuestion(WORDS, ' ')).toBe(false) })
-})

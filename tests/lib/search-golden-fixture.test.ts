@@ -11,7 +11,7 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 import { createSearchIndex, type SearchIndex } from '../../src/lib/hybrid-search/index.js';
 import { SEARCH_V2_KIND_WEIGHTS } from '../../src/core/search/wiring.js';
-import { isLedgerJunk } from '../../src/core/task-junk.js';
+import { isJunkProject } from '../../src/core/task-junk.js';
 
 /** The clock every search here reads. The rows carry fixed dates and ranking adds a recency term
  *  computed from `now`, so an order or score asserted below must not move as the calendar does
@@ -36,7 +36,7 @@ function fixtureIndex(): SearchIndex {
   index = createSearchIndex({ dbPath: ':memory:', kinds: SEARCH_V2_KIND_WEIGHTS });
   for (const doc of golden.corpus) {
     // Production drops junk before it is indexed (serializers.ts); the eval does the same.
-    if ((doc.kind === 'task' || doc.kind === 'session') && isLedgerJunk({ project: doc.project ?? '', title: doc.title ?? '' } as never)) continue;
+    if ((doc.kind === 'task' || doc.kind === 'session') && isJunkProject(doc.project)) continue;
     index.upsert({
       kind: doc.kind, ref: doc.ref, title: doc.title ?? '', summary: doc.summary ?? '', note: doc.note ?? '',
       meta: doc.meta ?? '', updatedAt: Date.parse(String(doc.updated_at ?? '')) || 0, identifiers: doc.identifiers,

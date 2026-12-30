@@ -369,33 +369,28 @@ describe('a result waiting to be read, beside the card of the task it was handed
     expect(threadAskedIn(result({ state: 'needs' }), NODE, byId(asker('t-owner')), { threadsOf: () => [pick()] })).toBeNull()
   })
 
-  it('of two results handed to one task, only the one nearest the task\'s ask is held; a tie holds none', () => {
+  it('titles pair nothing: two results handed to one task hold neither, and one on its own waits whatever it is called', () => {
     const table = result({ id: 'th-000003', title: 'Model proxy usage table, one row per account' })
-    const stats = result({ id: 'th-000004', title: 'Model proxy stats by model, time range adjustable' })
-    const asks = pick({ title: 'Model proxy stats by model with an adjustable time range: the design waits for your yes' })
-    expect(read([table, stats], [asker('t-owner')], asks).map((t) => t.state)).toEqual(['answered', 'pending'])
-    const twin = result({ id: 'th-000005', title: 'Model proxy stats by model, time range adjustable' })
-    expect(read([stats, twin], [asker('t-owner')], asks).map((t) => t.state)).toEqual(['answered', 'answered'])
-    // The area's name alone is not a subject: fewer than three shared words hold nothing.
-    expect(read([table], [asker('t-owner')], asks)[0].state).toBe('answered')
-    // Nearest is one of the node's own asks: the task's ask is about that one, and the result stays.
-    const myAsk = thread({ id: 'th-000006', title: 'Model proxy stats by model with an adjustable time range: pick the design', state: 'needs' })
-    expect(read([stats, myAsk], [asker('t-owner')], asks).find((t) => t.id === 'th-000004')?.state).toBe('answered')
+    const stats = result({ id: 'th-000004', title: PICK_ONE })
+    expect(read([table, stats], [asker('t-owner')], pick()).map((t) => t.state)).toEqual(['answered', 'answered'])
+    expect(read([table], [asker('t-owner')], pick())[0].state).toBe('pending')
   })
 
-  it('a result written before the task asked, or sharing only the area\'s name with its ask, stays in his view', () => {
+  it('a result he has not read stays in his view where the records leave another subject possible', () => {
+    // The task holds another open thread, or the result names another task too: it may be about that one.
+    expect(read([result()], [asker('t-owner')], pick(), pick({ id: 'th-0000bb', state: 'working' }))[0].state).toBe('answered')
+    expect(read([result({ tasks: ['t-owner', 't-other'] })], [asker('t-owner')], pick())[0].state).toBe('answered')
+    // One of the task's that is closed is no other subject.
+    expect(read([result()], [asker('t-owner')], pick(), pick({ id: 'th-0000bb', closed: { how: 'acked', at: iso(1), by: 'human' } } as never))[0].state).toBe('pending')
+  })
+
+  it('a result written before the task asked stays in his view', () => {
     // It was in his view before the task asked: nothing takes it out, and nothing keeps it out after his answer.
     const earlier = result({ replyAt: iso(6), updatedAt: iso(6) })
     expect(read([earlier], [asker('t-owner')], pick())[0].state).toBe('answered')
     expect(read([earlier], [quiet()], pick({ state: 'working', messages: hisAnswer() }))[0].state).toBe('answered')
     // No record of when the task's thread was handed to him: nothing proves the result came after it.
     expect(read([result()], [asker('t-owner')], pick({ needsAt: undefined }))[0].state).toBe('answered')
-    // Review 2026-11-24: a four-character area name is three pairs, in one place. "The model proxy's usage
-    // table is live, one row per account" is not "The model proxy: pay for one more machine?".
-    const live = result({ title: '\u6a21\u578b\u4ee3\u7406\u7528\u91cf\u8868\u5df2\u4e0a\u7ebf\uff0c\u6309\u8d26\u53f7\u4e00\u884c' })
-    const pay = pick({ title: '\u6a21\u578b\u4ee3\u7406\uff1a\u8981\u4e0d\u8981\u82b1\u94b1\u52a0\u4e00\u53f0\u673a\u5668' })
-    expect(read([live], [asker('t-owner')], pay)[0].state).toBe('answered')
-    expect(read([live], [quiet()], { ...pay, state: 'working', messages: hisAnswer() } as OrgThread)[0].state).toBe('answered')
   })
 
   it('not linked, the task complete, older than a week, or no file read: as stored', () => {

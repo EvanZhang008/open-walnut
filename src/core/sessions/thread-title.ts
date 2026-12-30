@@ -57,8 +57,8 @@ const keyOf = (sessionId: string, headId: string) => `${sessionId}:${headId}`;
 
 /** A title the UI can show: label echo and wrappers off, whitespace collapsed,
  *  cut at a word boundary to the stored cap. `null` when nothing usable is left,
- *  or when it is no title of `words` (the passage and question): title-answer.ts. */
-export function cleanThreadTitle(raw: string | null | undefined, words?: string): string | null {
+ *  or when it is no title (title-answer.ts). */
+export function cleanThreadTitle(raw: string | null | undefined): string | null {
   const line = (raw ?? '').split('\n').map((l) => l.trim()).find(Boolean) ?? '';
   const text = screenTitle(line
     .replace(/^[#>*`_\s]+|[*`_\s]+$/g, '')
@@ -66,7 +66,7 @@ export function cleanThreadTitle(raw: string | null | undefined, words?: string)
     .replace(/^["'“”]+|["'“”]+$/g, '')
     .replace(/[\s.;:,|]+$/, '')
     .replace(/\s+/g, ' ')
-    .trim(), { words });
+    .trim());
   if (!text) return null;
   if (text.length <= MAX_THREAD_TITLE_CHARS) return text;
   const cut = text.slice(0, MAX_THREAD_TITLE_CHARS);
@@ -133,14 +133,14 @@ function buildMessage(rawPassage: string, rawQuestion: string, rawAnswer?: strin
   ].join('\n');
 }
 
-function patchFor(job: TitleJob, entry: SessionThreadMeta, raw: string | null, words: string): SessionThreadMetaPatch {
+function patchFor(job: TitleJob, entry: SessionThreadMeta, raw: string | null): SessionThreadMetaPatch {
   if (job.kind === 'title') {
-    const title = cleanThreadTitle(raw, words);
+    const title = cleanThreadTitle(raw);
     return title
       ? { headId: job.headId, title, titleSource: 'ai', titleState: 'done' }
       : { headId: job.headId, titleState: 'failed' };
   }
-  const title = cleanThreadTitle(raw, words);
+  const title = cleanThreadTitle(raw);
   const patch: SessionThreadMetaPatch = { headId: job.headId, refinedAt: new Date().toISOString() };
   if (title) Object.assign(patch, { title, titleSource: 'ai', titleState: 'done' });
   else if (entry.titleState === 'pending') patch.titleState = 'failed';
@@ -166,7 +166,7 @@ async function runJob(job: TitleJob): Promise<void> {
       placeholder: placeholderTitle(passage, question),
       requirement: THREAD_TITLE_REQUIREMENT,
     });
-    const patch = patchFor(job, entry, raw, `${passage}\n${question}`);
+    const patch = patchFor(job, entry, raw);
     await writeThreadMetaAsAi(sessionId, [patch]);
     const fields = {
       sessionId, headId, kind, durationMs: Date.now() - started,

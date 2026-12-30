@@ -54,7 +54,6 @@ messagesV1Router.post('/messages', async (req: Request, res: Response, next: Nex
     }
 
     const { performSessionSend, SendError } = await import('../../core/sessions/session-send-core.js')
-    const { asksNothing } = await import('../../core/sessions/quiet-notes.js')
     const { requestCaller } = await import('../../core/sessions/request-caller.js')
     const trust = requestCaller(req)
     // No session and no person behind it (a script, a LaunchAgent, cron: the CLI's rule,
@@ -90,11 +89,8 @@ messagesV1Router.post('/messages', async (req: Request, res: Response, next: Nex
         force: b.force === true,
         reason: str(b.reason),
         messageId: str(b.messageId),
-        // A note that asks nothing starts no turn at once (sessions/quiet-notes.ts): wake=false, or a
-        // script's note that ends "No reply needed".
-        ...(asksNothing({ wake: typeof b.wake === 'boolean' ? b.wake : undefined, text: str(b.text) ?? '', automation: automationCaller || relayedAutomation })
-          && !b.in_reply_to && b.expect_reply !== true && !b.hands_on && b.force !== true && b.answers_ask !== true
-          ? { wake: false } : typeof b.wake === 'boolean' ? { wake: b.wake } : {}),
+        // wake=false: a note that asks nothing starts no turn at once (sessions/quiet-notes.ts).
+        ...(typeof b.wake === 'boolean' ? { wake: b.wake } : {}),
         // A reply's structured fields (core/peers/structured-reply.ts); absent on a plain send.
         ...(b.result !== undefined || b.evidence !== undefined || b.not_done !== undefined || b.score !== undefined
           ? { reply: { result: b.result, evidence: b.evidence, not_done: b.not_done, score: b.score } } : {}),

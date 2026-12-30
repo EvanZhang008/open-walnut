@@ -91,9 +91,9 @@ describe('readStatusReport', () => {
     expect(FOR_USER_PROMPT).toContain('<outside | task | lead | machine | own>')
   })
 
-  it('an ask outside needs-you is dropped; none and n/a are no line', () => {
-    const r = readStatusReport('FOR_USER_STATE: working\nFOR_USER_ASK: Approve?\nFOR_USER_NOW: n/a\nFOR_USER_NEXT: none', AT)
-    expect(r).toEqual({ state: 'working', at: AT.toISOString() })
+  it('an ask outside needs-you is dropped; the token none is no line, a value that begins with it is', () => {
+    const r = readStatusReport('FOR_USER_STATE: working\nFOR_USER_ASK: Approve?\nFOR_USER_NOW: None of the tests ran\nFOR_USER_NEXT: none', AT)
+    expect(r).toEqual({ state: 'working', at: AT.toISOString(), now: 'None of the tests ran' })
   })
 
   it('no state line, or a word that is not a state, is no report', () => {

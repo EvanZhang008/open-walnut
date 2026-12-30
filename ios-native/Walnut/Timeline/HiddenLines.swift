@@ -29,8 +29,7 @@ enum HiddenLines {
     /// `raw` and `shown` walked together, line by line, in the reply's order (the server's
     /// `replySteps`): every line of `shown`, and between them the lines of `raw` it leaves out. A line
     /// is hidden when no line of `shown` stands for it in the longest run they share; a line whose
-    /// start alone was cut gives that start, and a kept thread list line read as its words gives what
-    /// it lost (its id, its state, the fields he never reads).
+    /// start alone was cut gives that start.
     static func steps(_ raw: String, _ shown: String) -> [Step] {
         let rawLines = InternalLines.lines(raw)
         let shownLines = shown.isEmpty ? [] : InternalLines.lines(shown)
@@ -52,20 +51,13 @@ enum HiddenLines {
         let midB = Array(b[head..<(b.count - tail)])
         var steps = (0..<head).map(kept)
         // What a raw line loses when a shown line stands for it ("" for nothing), nil when it does not:
-        // the same line, a kept list line as its words (its open form too), or one the hiding cut only
-        // the start of. The list reading comes first. Each raw line's list reading and each shown line's
-        // blankness are read once: the table below asks every pair.
-        let lists: [(words: [String], lost: [String])?] = midA.map { r in
-            guard ThreadListLines.isThreadListLine(r) else { return nil }
-            let f = [ThreadListLines.listLineCut(r), ThreadListLines.listLineCut(r, open: true)]
-            return (f.map { InternalLines.trimmedEnd($0.words) }, f.map(\.lost))
-        }
+        // the same line, or one the hiding cut only the start of. Each shown line's
+        // blankness is read once: the table below asks every pair.
         let blankB = midB.map { InternalLines.trimmed($0).isEmpty }
         func standsFor(_ i: Int, _ j: Int) -> String? {
             let r = au[head + i], sh = bu[head + j]
             if ah[head + i] == bh[head + j], r == sh { return "" }
             if blankB[j] { return nil }
-            if let list = lists[i], let at = list.words.firstIndex(of: midB[j]) { return list.lost[at] }
             // The cheap test first: a line ending in another ends in its last unit.
             guard r.count >= sh.count, r.last == sh.last, r[(r.count - sh.count)...].elementsEqual(sh) else { return nil }
             return InternalLines.trimmed(String(decoding: r[..<(r.count - sh.count)], as: UTF16.self))

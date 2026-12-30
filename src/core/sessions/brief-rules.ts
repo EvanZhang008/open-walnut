@@ -11,16 +11,15 @@
  *      its work; the steps done into its task note): said in the prompt; Walnut cannot judge detail.
  *
  * A Brief whose lines name no task (or, Main's, no VP) is stored with those issues (the page says
- * so), and its writer is answered with them (brief_write) and reads them again in brief_read; a
- * line holding a list of asks is noted too. The checks are kept narrow on purpose: a false hit
- * nags Main and every lead at each write.
+ * so), and its writer is answered with them (brief_write) and reads them again in brief_read. Only
+ * the refs are checked: whether a line holds one thing or several is its writer's to judge.
  */
 import type { BriefTask, TaskBrief } from '../user-status.js';
-import { ADDED_MORE_RE, briefVpOf } from './brief-structure.js';
+import { ADDED_MORE_RE, briefVpOf, isEmptySectionLine } from './brief-structure.js';
 import { matchIdRef } from '../../lib/id-ref.js';
 export { briefVpOf };
 
-/** One line that breaks a rule: no task, no VP (Main), several things. */
+/** One line that breaks a rule: no task, or no VP (Main). */
 export type BriefIssue = NonNullable<TaskBrief['issues']>[number];
 
 const REF_RE = /<task-ref\b[^>]*\bid="([^"]+)"[^>]*\/?>/g;
@@ -34,32 +33,15 @@ function isLabel(line: string): boolean {
   return /[:\uff1a]$/.test(bare) || /^(\*\*|__)[^*_]+(\*\*|__)[:\uff1a]?$/.test(line);
 }
 
-/** "Nothing needs you right now": says no task needs naming. */
-function saysNothing(line: string): boolean {
-  if (line.includes('<task-ref')) return false;
-  const bare = line.replace(/[*_`]/g, '').replace(/^[-*+]\s+/, '').trim();
-  return bare.length <= 80 && /\b(?:nothing|none|n\/a)\b|\u6ca1\u6709|\u6682\u65e0|\u65e0\u9700|^\u65e0/i.test(bare);
-}
-
-/** The lines that say something: not blank, a label, a rule, or a "nothing" line. */
+/** The lines that say something: not blank, a label, a rule, or Walnut's line for an empty section. */
 export function briefItemLines(text: string): string[] {
-  return text.split('\n').map((l) => l.trim()).filter((l) => l && !isLabel(l) && !saysNothing(l));
+  return text.split('\n').map((l) => l.trim()).filter((l) => l && !isLabel(l) && !isEmptySectionLine(l));
 }
 
 function refsOf(line: string): string[] {
   return [...line.matchAll(REF_RE)].map((m) => m[1]!);
 }
 
-/** A list of independent actions in one line: four or more clauses separated by semicolons.
- *  \u3001 enumerates nouns within one thing; content inside parentheses is detail, not a separate item. */
-function severalThings(line: string): string | null {
-  const stripped = line.replace(REF_RE, '').replace(/[\uff08(][^\uff09)]*[\uff09)]/g, '');
-  const parts = stripped.split(/[;\uff1b]/).map(p => p.trim()).filter(Boolean);
-  if (parts.length < 4) return null;
-  return parts[1] || null;
-}
-
-/** The VP over a task for Main's Brief: its project's open lead, never the task itself. */
 /**
  * Each <task-ref/> whose id is only the head of a task's id, written out in full (2026-10-27:
  * Main wrote `id="65c5766d"`, and the page drew that pill with no live status: pills, clicks and
@@ -86,8 +68,6 @@ export function briefIssues(text: string, owner: BriefTask, tasks: readonly Brie
     if (ADDED_MORE_RE.test(line)) continue;
     const refs = refsOf(line);
     if (!refs.length) { issues.push({ kind: 'no_task', line }); continue; }
-    const detail = severalThings(line);
-    if (detail) issues.push({ kind: 'several_things', line, detail });
     if (owner.org_role !== 'main') continue;
     // Main's line about a worker names that worker's VP too.
     const work = byId.get(refs[0]!);
@@ -99,13 +79,13 @@ export function briefIssues(text: string, owner: BriefTask, tasks: readonly Brie
 
 const quote = (s: string) => s.replace(/"/g, '&quot;');
 
-/** One line per issue, in the words the writer is asked to fix them with. */
+/** One line per issue, in the words the writer is asked to fix them with. A Brief an older version
+ *  stored may hold a kind no longer checked: it has no VP to add, and is left out. */
 export function formatBriefIssues(issues: readonly BriefIssue[]): string[] {
-  return issues.map((i) => {
+  return issues.flatMap((i) => {
     const line = i.line.length > 200 ? `${i.line.slice(0, 197)}...` : i.line;
-    if (i.kind === 'no_task') return `- names no task (start it with the <task-ref/> of the task it is about): ${line}`;
-    if (i.kind === 'several_things') return `- holds several things — "${i.detail}" looks like a separate item (one line each, each with its task): ${line}`;
-    return `- names no VP (add <task-ref id="${i.vp!.id}" label="${quote(i.vp!.title)}"/> after the task): ${line}`;
+    if (i.kind === 'no_task') return [`- names no task (start it with the <task-ref/> of the task it is about): ${line}`];
+    return i.vp ? [`- names no VP (add <task-ref id="${i.vp.id}" label="${quote(i.vp.title)}"/> after the task): ${line}`] : [];
   });
 }
 

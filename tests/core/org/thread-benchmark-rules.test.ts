@@ -7,10 +7,9 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { closeQuoteOf, updateThread, type OrgThread, type ThreadsFile, type ThreadClosed, type ThreadMessage } from '../../../src/core/org/threads-model.js'
 import {
-  CLOSE_CLASSES, DAY_MS, FAST_MERGE_MS, TOO_MANY_SHARE, VERDICT_MIN_MESSAGES, addCounts, closeClass, dayCounts, dayVerdict, messagesById, openNow, zeroCounts,
+  CLOSE_CLASSES, DAY_MS, FAST_MERGE_MS, TOO_MANY_SHARE, VERDICT_MIN_MESSAGES, addCounts, closeClass, dayCounts, dayVerdict, openNow, zeroCounts,
   type CloseClass,
 } from '../../../src/core/org/thread-benchmark-rules.js'
-import { asksToClose, quotedSentences } from '../../../src/core/org/thread-close-ask.js'
 import { wordsKey } from '../../../src/core/org/thread-question.js'
 import { DAYS_KEPT, benchView, normalizeBench, totalsOf, trimBench, withRows, type BenchRow } from '../../../src/core/org/thread-benchmark-store.js'
 import { BACKFILL_DAYS, benchDates, emptyDay, nodeDates } from '../../../src/core/org/thread-benchmark.js'
@@ -76,18 +75,6 @@ describe('the day\'s counts', () => {
     expect(dayCounts(threads, DAY)).toMatchObject({ hisMerges: 1, agentMerges: 1, opened: 2, merged: 2 })
     expect(dayCounts(threads, '2026-03-11')).toMatchObject({ hisMerges: 0, agentMerges: 1, opened: 0 })
   })
-
-  it('counts the messages whose words may read upset by his own words, never by the ask a card answer quotes', () => {
-    const threads: OrgThread[] = [
-      thread('g1', at('09:00'), [
-        msg('why did you open three cards for one thing???', at('09:00')),
-        msg('thanks, that works', at('09:05')),
-        // The quoted ask is the agent's: "again" in it is no word of his.
-        msg('Answer to "Run the import again?": yes', at('09:10')),
-      ], { titled: true }),
-    ]
-    expect(dayCounts(threads, DAY).upsetWords).toBe(1)
-  })
 })
 
 /** Where `words` are in a message of his, as a node's close keeps it (ThreadClosed.quoted). */
@@ -103,8 +90,7 @@ describe('who closed a thread', () => {
     thread('h1', at('09:00'), [msg('when does the rye order ship', at('09:00')), last], { closed: { how: 'acked', at: at('10:00'), by: 'agent', ...c }, ...extra })
   const cases: Record<CloseClass, OrgThread> = {
     himself: closed({ by: 'human' }),
-    asked: closed({ by: 'agent', onHisWord: true, quoted: span(asks, 'close this one') }),
-    his_word: closed({ by: 'task:t-1', onHisWord: true }),
+    his_word: closed({ by: 'task:t-1', onHisWord: true, quoted: span(asks, 'close this one') }),
     walnut: closed({ by: 'agent', settled: 'chat' }),
     node: closed({ by: 'agent', why: 'the order shipped' }),
     reacted: closed({ by: 'human', reacted: true }),
@@ -117,35 +103,16 @@ describe('who closed a thread', () => {
     expect(dayCounts([cases[k]], DAY).closed).toEqual({ ...Object.fromEntries(CLOSE_CLASSES.map((x) => [x, 0])), [k]: 1 })
   })
 
-  it('calls a close that quotes a plain reaction of his no request: an agent closed it on his word', () => {
-    // "looks good, thanks" quoted by the agent: he reacted, he did not ask for the close.
-    expect(closeClass(closed({ by: 'agent', onHisWord: true, quoted: span(reacts, 'looks good, thanks') }, {}, reacts))).toBe('his_word')
-    // The quoted message is no longer on the node's threads, or the quote is not where it was: on his word, never guessed a request.
+  it('calls a close that quotes him one on his word, whatever the words say', () => {
+    for (const m of [asks, reacts]) expect(closeClass(closed({ by: 'agent', onHisWord: true, quoted: span(m, m.text) }, {}, m))).toBe('his_word')
+    // The quoted message is no longer on the node's threads, or no quote was kept: still on his word.
     expect(closeClass(closed({ by: 'agent', onHisWord: true, quoted: { message: 'tm-00dead', from: 0, to: 5 } }))).toBe('his_word')
-    expect(closeClass(closed({ by: 'agent', onHisWord: true, quoted: { message: asks.id, from: 20, to: 900 } }))).toBe('his_word')
-    // A shape this build does not write (a bare message id): the same.
-    expect(closeClass(closed({ by: 'agent', onHisWord: true, quoted: asks.id as never }))).toBe('his_word')
+    expect(closeClass(closed({ by: 'agent', onHisWord: true }))).toBe('his_word')
     // His own close in the list stays his, whatever the thread says.
     expect(closeClass(closed({ by: 'human', quoted: span(asks, 'close this one') }))).toBe('himself')
   })
 
-  it('reads the sentences the quote is in, never the rest of the message', () => {
-    const cls = (text: string, words: string) => { const m = msg(text, at('09:30')); return closeClass(closed({ by: 'agent', onHisWord: true, quoted: span(m, words) }, {}, m)) }
-    // A thanks, then new work with a verb the rule knows: the thanks was quoted.
-    expect(cls('looks good, thanks. Next, remove the debug flag', 'looks good, thanks')).toBe('his_word')
-    // The agent quoted the half of the sentence before the request: the sentence asks.
-    expect(cls('that order shipped, close this one', 'that order shipped')).toBe('asked')
-    // The question mark after the quote is read with it.
-    expect(cls('ok. is the rye order done?', 'is the rye order done')).toBe('his_word')
-    expect(cls('ok. the rye order is done. what about the buns?', 'the rye order is done')).toBe('asked')
-    // A card answer: the ask the agent wrote is none of his words.
-    expect(cls('Answer to "Shall I mark this done": no', 'no')).toBe('his_word')
-    expect(cls('Answer to "Keep the rye order open": no, close it', 'no, close it')).toBe('asked')
-    expect(quotedSentences('one. two three. four', 5, 8)).toBe('two three.')
-    expect(quotedSentences('one two', 4, 9)).toBeUndefined()
-  })
-
-  it('counts one message of his that closes three threads as three closes he asked for', () => {
+  it('counts one message of his that closes three threads as three closes on his word', () => {
     // Three notices the agent opened; he answers all three in one message, filed on a thread of its own.
     const notice = (id: string, title: string, i: number): OrgThread =>
       thread(id, at(`09:0${i}`), [], { title, state: 'working', opener: { text: `The ${title.toLowerCase()} is late.`, at: at(`09:0${i}`), from: 'node', by: 'agent' } })
@@ -158,38 +125,7 @@ describe('who closed a thread', () => {
     for (const t of notices) expect(t.closed).toMatchObject({ onHisWord: true, quoted: { message: said.id, from: 0 } })
     expect(JSON.stringify(notices.map((t) => t.closed))).not.toContain('delivery notices')
     expect(closeQuoteOf(file, notices[0], 'words he never said')).toBeNull()
-    // On its own thread the message is not found; over the node's threads it is.
-    expect(closeClass(notices[1])).toBe('his_word')
-    expect(closeClass(notices[1], messagesById(file.threads))).toBe('asked')
-    expect(dayCounts(file.threads, DAY).closed).toMatchObject({ asked: 3, his_word: 0, node: 0 })
-  })
-
-  it('reads a request to close in his words, English and Chinese, and none in a thanks, a question, a negation or work he asks for', () => {
-    for (const yes of [
-      'close this thread', 'that one is done', 'we are finished here', 'archive it', 'please clean this up', 'clean them up', 'drop it', 'no longer needed',
-      'never mind', 'you can delete that', 'mark it resolved', 'ok, close', 'can you close this one?', 'we\'re good here', 'done',
-      '\u8fd9\u4e2a\u5173\u6389\u5427', // zhe ge guan diao ba (close this one)
-      '\u53ef\u4ee5\u5173', // ke yi guan (you can close)
-      '\u5df2\u7ecf\u5b8c\u6210\u4e86', // yi jing wan cheng le (already finished)
-      '\u4e0d\u7528\u4e86', // bu yong le (not needed any more)
-      '\u628a\u8fd9\u4e9b\u6e05\u7406\u6389', // ba zhe xie qing li diao (clean these up)
-      '\u8fd9\u4e2a\u53ef\u4ee5\u4e86', // zhe ge ke yi le (this one is fine now)
-      '\u5e2e\u6211\u5173\u6389\u597d\u5417', // bang wo guan diao hao ma (close it for me, will you)
-    ]) expect(asksToClose(yes), yes).toBe(true)
-    for (const no of [
-      'looks good, thanks', 'ok', 'why is the oven still cold', 'the door will not shut', 'what about the rye order',
-      // The review's list (2026-12-17): work he asks for, questions, negations.
-      'looks good, thanks. Next, remove the debug flag', 'is it done?', 'is it all done', 'how close are we', 'so close to done', 'close enough', 'not done yet, don\'t close it',
-      'what have you done', 'delete the old price list', 'no need to close it', 'we need to close the gap with the supplier',
-      '\u5b8c\u6210\u4e86\u5417', // wan cheng le ma (is it finished?)
-      '\u5220\u9664\u90a3\u4e2a\u5b57\u6bb5', // shan chu na ge zi duan (delete that field)
-      '\u4e0d\u9700\u8981\u6539 UI', // bu xu yao gai UI (no need to change the UI)
-      '\u6e05\u7406\u4e00\u4e0b', // qing li yi xia (tidy up a bit: no object)
-      '\u8fd8\u6ca1\u5b8c\u6210', // hai mei wan cheng (not finished yet)
-      '\u4e0d\u7528\u5173\u6389', // bu yong guan diao (no need to close it)
-      '\u5173\u4e8e\u8fd9\u4e2a\u8ba2\u5355', // guan yu zhe ge ding dan (about this order)
-      '\u8c22\u8c22', // xie xie (thanks)
-    ]) expect(asksToClose(no), no).toBe(false)
+    expect(dayCounts(file.threads, DAY).closed).toMatchObject({ his_word: 3, node: 0 })
   })
 
   // The class guard: every field a close can carry is either read by closeClass or named here as no closer.
@@ -199,7 +135,7 @@ describe('who closed a thread', () => {
     const body = /export interface ThreadClosed \{([\s\S]*?)\n\}/.exec(src)?.[1] ?? ''
     const fields = [...body.matchAll(/^  (\w+)\??:/gm)].map((m) => m[1]).sort()
     const KNOWN: Record<string, string> = {
-      reacted: 'class reacted', by: 'himself when human', quoted: 'asked or his_word by the quoted message', onHisWord: 'his_word', settled: 'walnut, with by agent',
+      reacted: 'class reacted', by: 'himself when human', quoted: 'his_word', onHisWord: 'his_word', settled: 'walnut, with by agent',
       how: 'acked or dropped: no closer', at: 'when: the day it counts on', told: 'the node was told: no closer', why: 'a node\'s own close: node', unread: 'what he had not read when a node closed it: no closer',
       pressedBy: 'who pressed the Organize key: no closer (that close is by agent, settled organize: walnut)',
     }
@@ -265,6 +201,9 @@ describe('the stored rows', () => {
     const file = withRows(normalizeBench(null), [{ date: DAY, taskId: 't-1', row: row({ complaints: 2, final: true }) }], now)
     expect(normalizeBench(JSON.parse(JSON.stringify(file)))).toEqual(file)
     expect(normalizeBench('nonsense')).toEqual({ version: 1, days: {} })
+    // A row of an older version counted some closes on his word apart (`asked`): one class now, none lost.
+    const old = { at: at('12:00'), counts: { messages: 9, closed: { himself: 1, asked: 2, his_word: 3 }, upsetWords: 4 } }
+    expect(normalizeBench({ days: { [DAY]: { 't-1': old } } }).days[DAY]['t-1'].counts.closed).toMatchObject({ himself: 1, his_word: 5 })
     expect(normalizeBench({ days: { 'not-a-day': { 't-1': row() }, [DAY]: { 't-1': { at: 5 }, 't-2': row() } } }).days).toEqual({ [DAY]: { 't-2': row() } })
   })
 
@@ -330,12 +269,12 @@ describe('the stored rows', () => {
   })
 
   it('adds counts class by class', () => {
-    const a = { ...zeroCounts(), messages: 1, closed: { ...zeroCounts().closed, himself: 2, asked: 1 }, mergeMsMedian: 5 }
-    const b = { ...zeroCounts(), messages: 2, closed: { ...zeroCounts().closed, asked: 3 } }
+    const a = { ...zeroCounts(), messages: 1, closed: { ...zeroCounts().closed, himself: 2, his_word: 1 }, mergeMsMedian: 5 }
+    const b = { ...zeroCounts(), messages: 2, closed: { ...zeroCounts().closed, his_word: 3 } }
     const sum = addCounts(a, b)
     expect(sum.messages).toBe(3)
-    expect(sum.closed).toMatchObject({ himself: 2, asked: 4, node: 0 })
-    expect(addCounts({ ...zeroCounts(), hisMerges: 1, agentMerges: 2, upsetWords: 3 }, { ...zeroCounts(), hisMerges: 4, agentMerges: 5, upsetWords: 6 })).toMatchObject({ hisMerges: 5, agentMerges: 7, upsetWords: 9 })
+    expect(sum.closed).toMatchObject({ himself: 2, his_word: 4, node: 0 })
+    expect(addCounts({ ...zeroCounts(), hisMerges: 1, agentMerges: 2 }, { ...zeroCounts(), hisMerges: 4, agentMerges: 5 })).toMatchObject({ hisMerges: 5, agentMerges: 7 })
     expect(sum.mergeMsMedian).toBe(5)
     expect(addCounts(zeroCounts(), zeroCounts()).mergeMsMedian).toBeUndefined()
   })
@@ -368,6 +307,6 @@ describe('the days a node is counted for', () => {
     expect(emptyDay(zeroCounts())).toBe(true)
     expect(emptyDay({ ...zeroCounts(), agentMerges: 1 })).toBe(false)
     expect(emptyDay({ ...zeroCounts(), hisMerges: 1 })).toBe(false)
-    expect(emptyDay({ ...zeroCounts(), closed: { ...zeroCounts().closed, asked: 1 } })).toBe(false)
+    expect(emptyDay({ ...zeroCounts(), closed: { ...zeroCounts().closed, his_word: 1 } })).toBe(false)
   })
 })

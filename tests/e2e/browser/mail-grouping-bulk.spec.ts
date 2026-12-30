@@ -102,7 +102,7 @@ test.describe('the ordinary fixture', () => {
 
   test('the watermark: mail that arrived after the line drew stays unread', async ({ page }) => {
     await openGrouped(page, fixture, FERRY)
-    // ferry's delivered mail is `payroll` notices: the fixture's model names them Pay & statements.
+    // ferry's delivered mail is `printshop` receipts: the fixture's model names them Pay & statements.
     const groups = await getGroups(fixture, FERRY_INBOX)
     const pay = groups.groups.find((one: { label: string }) => one.label === 'Pay & statements')
     expect(pay, 'a Pay & statements group').toBeTruthy()

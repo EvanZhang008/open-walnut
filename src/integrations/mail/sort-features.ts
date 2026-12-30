@@ -98,22 +98,24 @@ export function featuresOf(
   const autoRaw = lower(payload.bulkHeaders?.autoSubmitted) ?? lower(late?.autoSubmitted)
   const autoSubmitted = autoRaw === 'no' ? undefined : autoRaw
   const gmailCategory = hints?.gmailCategory
+  const hasListUnsubscribe = offers(stored) || offers(late?.listUnsubscribe)
+  const correspondent = !!correspondents && correspondents.has(senderKey(fromAddr, fromName))
   const features: SortFeatures = {
     accountId: row.account_id,
     rfcMessageId: row.rfc_message_id ?? '',
     fromAddr,
     fromName,
     subject: row.subject ?? '',
-    hasListUnsubscribe: offers(stored) || offers(late?.listUnsubscribe),
+    hasListUnsubscribe,
     addressedToMe: addressedToMeOf(payload.to, payload.cc, me),
     onlyCc: onlyCcOf(payload.to, payload.cc, me),
     senderKind: senderKindOf({
-      fromAddr, fromName,
+      list: hasListUnsubscribe || !!listId, correspondent,
       ...(precedence ? { precedence } : {}),
       ...(autoSubmitted ? { autoSubmitted } : {}),
       ...(gmailCategory ? { gmailCategory } : {}),
     }),
-    correspondent: !!correspondents && correspondents.has(senderKey(fromAddr, fromName)),
+    correspondent,
     ...(listId ? { listId } : {}),
     ...(precedence ? { precedence } : {}),
     ...(autoSubmitted ? { autoSubmitted } : {}),

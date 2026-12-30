@@ -57,8 +57,8 @@ SHAPES.push(
   ['an attribute the parser does not know', tag(`thread="${BEDS}" color="green" state="done"`)],
   ['a tag closed with ">" alone', `${HEAD} thread="${BEDS}" state="done">`],
   ['a tag over several lines', `${HEAD}\n  thread="${BEDS}"\n  state="answered"\n  summary="Beds dug.\nMulch next."\n/>`],
-  // Review rawline r2 M2: words after the close (a stray full stop); the line split hides it whole, so the hidden view must too.
-  ['a state line with words after its close', `${tag(`thread="${BEDS}" state="done"`)}.`],
+  // Not here: a tag with words after its close on its line is a sentence by the shared rule (tests/lib/card-tag-span.test.ts),
+  // so it stays in the reply's words and never reaches hidden text.
   ['a tag that never closes', `${HEAD} thread="${BEDS}" state="answered" summary="the beds are`],
   // 2026-12-14 amendment 1 (QA, a real session): one thread named twice, a working line, then a second working line
   // with a title and apart. (How the tasks line between them is drawn is the lead's: amendment 2.)
@@ -126,7 +126,8 @@ describe('every Walnut tag a reply\'s lines hold has its place in the hidden vie
   // A tag name the readers of a reply's lines know: in the reply's closed line ('folded': since the lead's one
   // closed line per reply, 2026-12-15, every tag of Walnut's is). A new name fails here until placed.
   const PLACE: Record<string, 'folded' | 'not a reply line'> = {
-    'walnut-card': 'folded', 'walnut-turn-status': 'folded', 'walnut-about': 'folded', 'walnut-turn': 'folded', 'walnut-status': 'folded',
+    'walnut-card': 'folded', 'walnut-turn-status': 'folded', 'walnut-about': 'folded', 'walnut-turn': 'folded',
+    'walnut-ask-answer': 'not a reply line', // stays in the words: the Ask here card reads it back (internal-lines.ts CLIENT_READ_TAGS)
     'walnut-message': 'not a reply line', // the envelope of a delivered message (message-about.ts envelopeFromTask)
   }
   const READERS = ['src/lib/card-tag.ts', 'src/core/org/message-about.ts', 'src/lib/turn-end-marker.ts', 'src/lib/internal-lines.ts']

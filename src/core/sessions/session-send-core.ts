@@ -164,7 +164,7 @@ export interface SessionSendInput {
   callerProgram?: ProgramCaller;
   /** false: the note asks nothing, so it starts no turn at once; it rides the target's next message,
    *  or goes on its own once the oldest held for that target waited 15 minutes or 10 wait
-   *  (sessions/quiet-notes.ts). A script's note that ends "No reply needed" is read so too.
+   *  (sessions/quiet-notes.ts).
    *  true: it goes now, also to a session whose prompt cache expired, where a note that asks for
    *  no reply otherwise waits for that session's next wake (sessions/cold-hold.ts). */
   wake?: boolean;

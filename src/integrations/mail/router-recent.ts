@@ -11,22 +11,26 @@ import { ROUTER_RECENT_MAX, type RouterSourceAdapter } from '../../core/router/s
 import { MAIL_ROUTER_DEFAULT_FOLDERS, watchesFolder } from './router-intake.js'
 import { mailRouterKey, mailRowDeliveryVersion, mailSentAt } from './router-source.js'
 import { readTopicMailSeen, topicMailSeenKey } from '../../core/topics/topic-mail-state.js'
+import { parseJson, type MessagePayload } from './service-dto.js'
+import { AI_REASON, IMPORTANT } from './sort-classify.js'
+import { senderKindOf } from './sort-sender.js'
 import type { MailStore, MessageRow } from './store.js'
 
 /** A mail found this long after it arrived is late: what only told him something that day no longer does. */
 export const LATE_MAIL_MS = 6 * 60 * 60_000
 
 /**
- * The sorting labels (the label the mail list shows) whose mail is worth nobody's time once it is
- * late. Never an invitation or a change of one: the meeting may still be ahead.
+ * Why a missed mail is recorded as not routed at once, with nobody woken; undefined = its router reads
+ * it. Two records must agree: the labeler's own answer that it does not need the person, and the
+ * mailing-list or bulk header the mail came with. Either alone is no noise: an alert, a bill or an
+ * invitation is "not important" too, and its task may still need it.
  */
-const LATE_NOISE_LABEL = /^(marketing|promotions?|newsletters?|announcements?|surveys?|social|out[ -]of[ -]office( replies| notices)?|meeting (summary|summaries|notes))$/i
-
-/** Why a missed mail is recorded as not routed at once, with nobody woken; undefined = its router reads it. */
-export function lateNoiseReason(row: Pick<MessageRow, 'sort_label' | 'received_at' | 'sent_at'>, now: number): string | undefined {
-  const label = row.sort_label?.trim()
-  if (!label || !LATE_NOISE_LABEL.test(label) || now - (row.received_at ?? row.sent_at) < LATE_MAIL_MS) return undefined
-  return `Found late by the missed-mail check and labeled "${label}": it stays in Mail and nobody is woken for it.`
+export function lateNoiseReason(row: Pick<MessageRow, 'sort_group' | 'sort_reason' | 'payload' | 'received_at' | 'sent_at'>, now: number): string | undefined {
+  if (now - (row.received_at ?? row.sent_at) < LATE_MAIL_MS) return undefined
+  if (row.sort_reason !== AI_REASON || !row.sort_group || row.sort_group === IMPORTANT) return undefined
+  const { listUnsubscribe: list, bulkHeaders } = parseJson<MessagePayload>(row.payload, {})
+  if (senderKindOf({ list: !!(list?.https?.length || list?.mailto?.length || list?.listId), precedence: bulkHeaders?.precedence }) !== 'bulk') return undefined
+  return 'Found late by the missed-mail check, mailing-list mail Walnut sorted as not important: it stays in Mail and nobody is woken for it.'
 }
 
 export function mailRouterRecent(

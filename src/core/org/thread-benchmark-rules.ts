@@ -15,8 +15,7 @@
  *   nodeOpened the threads the node opened itself that day, and `nodeMerged` of them;
  *   splits     threads made by taking one message out of the thread it was filed on;
  *   closed     the threads closed that day, by who closed them (CLOSE_CLASSES): he in the list, an
- *              agent he asked in words, an agent on his word otherwise, Walnut as settled, a node
- *              on its own, a reaction of his elsewhere;
+ *              agent on his word, Walnut as settled, a node on its own, a reaction of his elsewhere;
  *   hisMerges  the merges made that day by him in the list, and `agentMerges` by an agent or Walnut
  *              (he asked whether he cleans up himself or the agents do), split by the writer the
  *              merge record keeps (ThreadMerged.by): `walnutMerges` by Walnut itself ('agent'),
@@ -24,9 +23,7 @@
  *   chatOpened the threads his messages of the day opened that a session made a thread of with
  *              thread_create from "chat" (OrgThread.chatOpenedBy, thread-explicit-open.ts);
  *   chatJoins  his chat-only threads the node's session joined into another with no record left
- *              (thread-chat-first.ts joinTurn, `record: false`): read from the target's `wasBy`;
- *   upsetWords his messages of the day whose words may read upset (frustration-words.ts: a word
- *              list that picks candidates, false hits among them).
+ *              (thread-chat-first.ts joinTurn, `record: false`): read from the target's `wasBy`.
  * `open` is the node's open threads at the time of the count. The verdict (dayVerdict) says in one
  * word whether the day's threads were too many, too few, both or reasonable, from these numbers
  * alone: no model reads the day.
@@ -38,10 +35,6 @@
 import type { OrgThread, ThreadMessage } from './threads-model.js';
 import type { ChatKept } from './thread-chat-kept.js';
 import { openedOf } from './thread-merged-record.js';
-import { isFrustrated } from './frustration-words.js';
-import { parseCardAnswer } from '../user-status.js';
-import { wordsKey } from './thread-question.js';
-import { asksToClose, quotedSentences } from './thread-close-ask.js';
 
 export const DAY_MS = 24 * 3_600_000;
 /** A thread merged this soon after it was made was on his list for a moment only. */
@@ -53,47 +46,27 @@ export const OPEN_OLD_MS = DAY_MS;
  * Who closed a thread, as the benchmark tells them apart (2026-12-16, the user: "how many thread I
  * ask to ai to clean and close, instead of I actually go there and close"):
  *   himself   he closed it in the list;
- *   asked     an agent closed it quoting words of his that ask for it (ThreadClosed.quoted, and
- *             thread-close-ask.ts asksToClose on the sentences the quote is in: "close this", "that
- *             one is done", "no longer needed"); one message that closes several threads counts on each;
- *   his_word  an agent closed it on his word otherwise: it quoted a reaction of his that asks for no
- *             close ("looks good, thanks"), his Acknowledge covered its result, or the close was
- *             written before `quoted` was kept (onHisWord alone);
+ *   his_word  an agent closed it on his word: it quoted a message of his (ThreadClosed.quoted; one
+ *             message that closes several threads counts on each), or his Acknowledge covered its
+ *             result (onHisWord). What the quoted words ask for is not read: no record says it;
  *   walnut    Walnut closed it by itself as settled;
  *   node      an agent closed it on its own (finished, no longer valid);
  *   reacted   closed for him by a reaction of his elsewhere (a choice or letter answered, a split).
  */
-export const CLOSE_CLASSES = ['himself', 'asked', 'his_word', 'walnut', 'node', 'reacted'] as const;
+export const CLOSE_CLASSES = ['himself', 'his_word', 'walnut', 'node', 'reacted'] as const;
 export type CloseClass = typeof CLOSE_CLASSES[number];
 
-type Closable = Pick<OrgThread, 'closed' | 'movedTo' | 'mergedInto' | 'messages'>;
-
-/** A message of his on the node's threads by its id: the one a close quoted may be on another thread than the one closed. */
-export type MessageOf = (id: string) => Pick<ThreadMessage, 'text'> | undefined;
-
-/** The node's messages by id, for closeClass over many threads. Pure. */
-export function messagesById(threads: readonly Pick<OrgThread, 'messages'>[]): MessageOf {
-  const by = new Map<string, ThreadMessage>();
-  for (const t of threads) for (const m of t.messages) by.set(m.id, m);
-  return (id) => by.get(id);
-}
+type Closable = Pick<OrgThread, 'closed' | 'movedTo' | 'mergedInto'>;
 
 /**
  * Who closed `t`; null while it is open, moved to another node or merged away (neither is a close of
- * its matter). `messageOf` finds the message a close quoted: on the thread itself by default, on any
- * thread of the node with messagesById. Pure.
+ * its matter). Pure.
  */
-export function closeClass(t: Closable, messageOf: MessageOf = messagesById([t])): CloseClass | null {
+export function closeClass(t: Closable): CloseClass | null {
   const c = t.closed;
   if (!c || t.movedTo || t.mergedInto) return null;
   if (c.reacted) return 'reacted';
   if (c.by === 'human') return 'himself';
-  // The words of his the close quoted: a request to close, or a plain reaction. A quote that is no
-  // longer where it was (an older shape, a message gone) is never guessed a request.
-  const q = c.quoted && typeof c.quoted === 'object' ? c.quoted : undefined;
-  const from = q ? messageOf(q.message) : undefined;
-  const said = q && from ? quotedSentences(wordsKey(from.text), q.from, q.to, ownWordsFrom(from.text)) : undefined;
-  if (said && asksToClose(said)) return 'asked';
   if (c.onHisWord || c.quoted) return 'his_word';
   if (c.by === 'agent' && c.settled) return 'walnut';
   return 'node';
@@ -125,7 +98,6 @@ export interface BenchCounts {
   chatOpened: number;
   /** His chat-only threads joined into another with no merge record (chat-first's turn join). A row written before it reads 0. */
   chatJoins: number;
-  upsetWords: number;
 }
 
 /** The node's open threads at one moment. */
@@ -134,13 +106,13 @@ export interface OpenNow { total: number; needs: number; answered: number; untit
 export const zeroClosed = (): Record<CloseClass, number> => Object.fromEntries(CLOSE_CLASSES.map((k) => [k, 0])) as Record<CloseClass, number>;
 export const zeroCounts = (): BenchCounts => ({
   messages: 0, chat: 0, opened: 0, merged: 0, mergedFast: 0, kept: 0, keptUntitled: 0, keptOneMessage: 0, nodeOpened: 0, nodeMerged: 0, splits: 0, closed: zeroClosed(),
-  hisMerges: 0, agentMerges: 0, walnutMerges: 0, sessionMerges: 0, chatOpened: 0, chatJoins: 0, upsetWords: 0,
+  hisMerges: 0, agentMerges: 0, walnutMerges: 0, sessionMerges: 0, chatOpened: 0, chatJoins: 0,
 });
 
 /** The plain number fields of BenchCounts: what a stored row reads (missing: 0) and what two rows add. */
 export const COUNT_KEYS = [
   'messages', 'chat', 'opened', 'merged', 'mergedFast', 'kept', 'keptUntitled', 'keptOneMessage', 'nodeOpened', 'nodeMerged', 'splits',
-  'hisMerges', 'agentMerges', 'walnutMerges', 'sessionMerges', 'chatOpened', 'chatJoins', 'upsetWords',
+  'hisMerges', 'agentMerges', 'walnutMerges', 'sessionMerges', 'chatOpened', 'chatJoins',
 ] as const satisfies ReadonlyArray<keyof BenchCounts>;
 
 /** The UTC day `date` (YYYY-MM-DD) as [from, to) in ms. */
@@ -153,15 +125,6 @@ const inWindow = (at: string | undefined, w: { from: number; to: number }): bool
   const ms = Date.parse(at ?? '');
   return ms >= w.from && ms < w.to;
 };
-
-/** His own words of a message: a card answer's quoted ask is the agent's. */
-const saidOf = (m: Pick<ThreadMessage, 'text'>): string => parseCardAnswer(m.text)?.words ?? m.text;
-
-/** Where his own words begin in a message's words as keyed: after the ask a card answer quotes, else the start. */
-function ownWordsFrom(text: string): number {
-  const own = parseCardAnswer(text)?.words;
-  return own ? Math.max(0, wordsKey(text).lastIndexOf(wordsKey(own))) : 0;
-}
 
 /** His messages of the window on live threads (a merged thread's are on the thread it went into), an import left out. Pure. */
 function hisMessagesIn(threads: readonly OrgThread[], w: { from: number; to: number }): Array<{ thread: OrgThread; message: ThreadMessage }> {
@@ -235,11 +198,9 @@ export function dayCounts(threads: readonly OrgThread[], date: string, kept: rea
   const said = hisMessagesIn(threads, w);
   out.chat = chatKeptIn(threads, kept, w);
   out.messages = said.length + out.chat;
-  out.upsetWords = said.filter(({ message }) => isFrustrated(saidOf(message))).length;
   out.chatJoins = chatJoinsIn(threads, w, node);
-  const messageOf = messagesById(threads);
   for (const t of threads) {
-    const cls = closeClass(t, messageOf);
+    const cls = closeClass(t);
     if (cls && inWindow(t.closed?.at, w)) out.closed[cls]++;
     // A merge of the day, whatever day the merged thread was made: by him in the list, by Walnut, or by a session.
     if (t.mergedInto && inWindow(t.mergedInto.at, w)) countMerge(out, t.mergedInto.by);

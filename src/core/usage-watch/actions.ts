@@ -230,7 +230,7 @@ export async function runUsageWatchAction(body: Record<string, unknown>, ctx: Ac
       const kind = String(body.kind ?? '') as ExemptKind
       if (!(EXEMPT_KINDS as readonly string[]).includes(kind)) throw new UsageWatchError(400, 'bad_kind', `kind is one of ${EXEMPT_KINDS.join(', ')}.`)
       const reason = typeof body.reason === 'string' ? body.reason.replace(/\s+/g, ' ').trim() : ''
-      if (reason.length < 20 || reason.length > 500) throw new UsageWatchError(400, 'bad_reason', 'reason says in 20 to 500 characters why nothing in real use can show this change.')
+      if (!reason || reason.length > 500) throw new UsageWatchError(400, 'bad_reason', 'reason says in at most 500 characters why nothing in real use can show this change.')
       const w = newWatch({ taskId: task, targets: [], checks: {}, who: 'this task', checkAt: now, createdAt: now, state: 'exempt', exempt: { kind, reason }, by: ctx.callerTask ? `task:${ctx.callerTask}` : 'human' })
       putWatch(w)
       return { watch: watchView(w), outcome: `Recorded: no watch for this ship (${kind}): ${reason}`, next: 'Complete the task again.' }

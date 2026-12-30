@@ -22,14 +22,14 @@ import { withoutCredentials } from './credential-text.js';
 import { sendMessage } from '../model/model.js';
 import { log } from '../logging/index.js';
 import { fastCallBudgetMs, fastModelFor, fastCallText } from './cheap-model.js';
-import { screenTitle } from './title-answer.js';
+import { screenTitle, taggedTitle, TITLE_TAG_ASK } from './title-answer.js';
 
 const MAX_WORDS = 4;
 const MAX_LABEL_LEN = 40; // keep the prefix short; the full title also carries "- fork of <parent>"
 
 const SUMMARIZE_SYSTEM =
   'You label coding tasks. Given a prompt, reply with a 2-4 word English title in ' +
-  'Title Case. No quotes, no punctuation, no trailing period, English only. ' +
+  `Title Case. ${TITLE_TAG_ASK}: no quotes, no punctuation, no trailing period, English only. ` +
   'Examples: "Fix Login Redirect", "Add Retry Backoff", "Refactor Stream Parser".';
 
 /**
@@ -93,7 +93,7 @@ export async function summarizeForkPrompt(prompt: string, timeoutMs?: number): P
     try {
       result = await sendMessage({
         system: SUMMARIZE_SYSTEM,
-        messages: [{ role: 'user', content: `Prompt:\n${trimmed.slice(0, 2000)}\n\nTitle:` }],
+        messages: [{ role: 'user', content: `Prompt:\n${trimmed.slice(0, 2000)}` }],
         // maxTokens MUST be small: the output is a 2-4 word label, and more
         // importantly the catalog default for Haiku is 64K, which makes the SDK
         // reject the NON-streaming request with "Streaming is required for
@@ -111,8 +111,7 @@ export async function summarizeForkPrompt(prompt: string, timeoutMs?: number): P
 
     const text = fastCallText(result);
 
-    // English by contract, so a prompt in another script is not compared (title-answer.ts).
-    const label = screenTitle(normalizeLabel(text), { words: trimmed });
+    const label = screenTitle(normalizeLabel(taggedTitle(text)));
     if (label) return label;
     log.web.debug('summarizeForkPrompt: empty label from model, falling back to heuristic');
     return heuristicLabel(trimmed);
@@ -127,7 +126,7 @@ export async function summarizeForkPrompt(prompt: string, timeoutMs?: number): P
 const GROUP_LABEL_SYSTEM =
   'You name a group of related coding tasks. Given several task titles, reply ' +
   'with a 2-4 word English group name in Title Case that captures their common ' +
-  'theme. No quotes, no punctuation, no trailing period, English only. ' +
+  `theme. ${TITLE_TAG_ASK}: no quotes, no punctuation, no trailing period, English only. ` +
   'Examples: "Login Flow", "Stream Parser Forks", "Onboarding Polish".';
 
 /**
@@ -161,7 +160,7 @@ export async function summarizeGroupLabel(titles: string[], timeoutMs?: number):
     try {
       result = await sendMessage({
         system: GROUP_LABEL_SYSTEM,
-        messages: [{ role: 'user', content: `Task titles:\n${joined.slice(0, 2000)}\n\nGroup name:` }],
+        messages: [{ role: 'user', content: `Task titles:\n${joined.slice(0, 2000)}` }],
         config: { maxTokens: 64, ...(model ? { model } : {}) },
         signal: controller.signal,
         // A helper nobody waits on: the utility band when the server was raised.
@@ -174,7 +173,7 @@ export async function summarizeGroupLabel(titles: string[], timeoutMs?: number):
 
     const text = fastCallText(result);
 
-    const label = screenTitle(normalizeLabel(text), { words: cleaned.join('\n') });
+    const label = screenTitle(normalizeLabel(taggedTitle(text)));
     if (label) return label;
     return groupHeuristicLabel(cleaned);
   } catch (err) {

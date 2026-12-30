@@ -201,7 +201,7 @@ test('C33 C65: a hand edit applies; a broken file keeps the last rules and names
   await waitRulesCount(3)
   await openRules(page)
   // A valid hand edit: one more rule, picked up within 7 s.
-  await writeRulesFile(fixture, THREE_RULES.replace('rules:\n', 'rules:\n  - id: r-aaaa00\n    when: { from: "payroll", account: "' + FERRY + '" }\n    then: Group mail\n    source: user\n'))
+  await writeRulesFile(fixture, THREE_RULES.replace('rules:\n', 'rules:\n  - id: r-aaaa00\n    when: { from: "printshop", account: "' + FERRY + '" }\n    then: Group mail\n    source: user\n'))
   await expect(ruleRows(page)).toHaveCount(4, { timeout: 7_000 })
   // Broken: `then: 3`. Its line in the file, counted from 1.
   const broken = THREE_RULES.replace('    then: Group mail', '    then: 3')
@@ -550,7 +550,7 @@ test('C74: an account condition shows the account name, never its id', async ({ 
   const ferry = accounts.find((one) => one.accountId === FERRY)!
   await writeRulesFile(fixture, [
     'version: 1', 'groups: []', 'rules:',
-    '  - id: r-bbbb01', `    when: { from: "payroll", account: "${FERRY}" }`, '    then: Group mail', '    source: learned', '    created: 2026-09-28', '',
+    '  - id: r-bbbb01', `    when: { from: "printshop", account: "${FERRY}" }`, '    then: Group mail', '    source: learned', '    created: 2026-09-28', '',
   ].join('\n'))
   await waitRulesCount(1)
   await openRules(page)

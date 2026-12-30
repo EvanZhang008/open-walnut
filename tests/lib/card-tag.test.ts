@@ -475,7 +475,7 @@ describe('he never sees the line', () => {
     ['a value with a ">" in it', `${WORDS}\n<walnut-card thread="${FENCE}" state="answered" summary="a -> b"/>`, WORDS],
     ['before the tasks line', `${WORDS}\n${cardTagLine(FENCE)}\n<walnut-about tasks="abc-123"/>`, `${WORDS}\n<walnut-about tasks="abc-123"/>`],
     ['after a status report older habits still write', `${WORDS}\n${cardTagLine(FENCE)}\nFOR_USER_STATE: working\nFOR_USER_NOW: a\nFOR_USER_NEXT: b\nFOR_USER_WAITING_ON: c`, WORDS],
-    ['before a thread line older habits still write', `Done. It is on the board.\n${cardTagLine(FENCE)}\n${SEEDS}: working \u00b7 comparing`, 'Done. It is on the board.'],
+    ['before a line of its own words naming a thread, which stays', `Done. It is on the board.\n${cardTagLine(FENCE)}\n${SEEDS}: working \u00b7 comparing`, `Done. It is on the board.\n${SEEDS}: working \u00b7 comparing`],
     ['one line of words, then the line: the words are the whole reply', `Done.\n${cardTagLine(FENCE)}`, 'Done.'],
     ['alone', cardTagLine(FENCE), ''],
   ]

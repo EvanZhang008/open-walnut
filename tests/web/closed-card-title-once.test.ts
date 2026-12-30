@@ -49,7 +49,7 @@ const at = (h: number) => new Date(NOW - h * 3600_000).toISOString()
 const TITLE = 'Mulch the rose beds'
 const base = (id: string, extra: Record<string, unknown> = {}) => ({
   id, title: TITLE, titled: true, state: 'answered', createdAt: at(30), updatedAt: at(20),
-  messages: [{ id: 'tm-00000000a001', at: at(30), text: 'Mulch the rose beds?', via: 'chat', answer: { text: 'Mulch the rose beds.\n\nBark mulch, five centimetres deep, after the rain.', at: at(29) } }],
+  messages: [{ id: 'tm-00000000a001', at: at(30), text: 'Mulch the rose beds', via: 'chat', answer: { text: 'Mulch the rose beds\n\nBark mulch, five centimetres deep, after the rain.', at: at(29) } }],
   reply: 'Mulch the rose beds\n\nBark mulch went down on both beds.', replyAt: at(28),
   ...extra,
 })
@@ -58,7 +58,7 @@ const KINDS: Record<string, unknown> = {
   dropped: base('th-0000000000a2', { closed: { how: 'dropped', at: at(20), by: 'human' } }),
   finished: base('th-0000000000a3', { closed: { how: 'acked', at: at(20), by: 'agent', why: 'Mulch the rose beds' } }),
   archived: base('th-0000000000a4', { closed: { how: 'acked', at: at(24 * 9), by: 'human' }, updatedAt: at(24 * 9) }),
-  merged: { id: 'th-0000000000a5', title: TITLE, state: 'answered', createdAt: at(30), updatedAt: at(20), messages: [], closed: { how: 'acked', at: at(20), by: 'human' }, mergedInto: { id: 'th-0000000000b5', title: 'Mulch the rose beds.', at: at(20), by: 'human' }, went: { reply: 'Mulch the rose beds', description: 'Mulch the rose beds.' } },
+  merged: { id: 'th-0000000000a5', title: TITLE, state: 'answered', createdAt: at(30), updatedAt: at(20), messages: [], closed: { how: 'acked', at: at(20), by: 'human' }, mergedInto: { id: 'th-0000000000b5', title: 'Mulch the rose beds', at: at(20), by: 'human' }, went: { reply: 'Mulch the rose beds', description: 'Mulch the rose beds' } },
   moved: { id: 'th-0000000000a6', title: TITLE, state: 'answered', createdAt: at(30), updatedAt: at(20), messages: [], closed: { how: 'dropped', at: at(20), by: 'agent' }, movedTo: { task: 'task-roses', title: 'Mulch the rose beds', at: at(20), by: 'agent' }, went: { reply: 'Mulch the rose beds' } },
   read: base('th-0000000000a7', { reactedAt: at(19), known: { through: 'tm-00000000a001', by: 'human', at: at(19) } }),
   latestIsTitle: base('th-0000000000a8', { latest: 'Mulch the rose beds', latest_at: at(27), closed: { how: 'acked', at: at(20), by: 'human' } }),

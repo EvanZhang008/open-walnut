@@ -107,12 +107,12 @@ describe('an open letter', () => {
     await wipeInbox(WALNUT_HOME)
     await saveConfig({ ssh_login_hint: 'run acmelogin on the Mac', session: { reply_language: 'Talk to the user in English.' }, hosts: HOSTS, sign_in_together: [GROUP] } as never)
   })
-  it('is written again with the one step as the other machine joins, each machine\'s step read from its sender', async () => {
+  it('is written again with the one step as the other machine joins, each machine\'s step from its ask', async () => {
     const soon = Date.now() + 3 * 3_600_000
     const { letter } = await sendLetterOnce({ ...SSH_CERT_EXPIRY.render('en', { hosts: ['GPU box'], expiresAt: soon, now: Date.now() }), type: 'review',
       credentialAsk: { host: '__local__', kind: 'ssh-certificate', expiresAt: soon }, sender: { sessionId: 'external', host: 'local' } }, { opKey: `ssh-cert-expiry:${soon}`, quiet: true })
     const joined = await sendLetterOnce({ subject: 'cloudbox', type: 'review', markdown: '- cloudbox: run `acmelogin -o -s`', sender: { sessionId: 'external' },
-      credentialAsk: { host: 'cloudbox', kind: 'login-cookie', expiresAt: soon, also: [{ host: '__local__', kind: 'ssh-certificate' }] } }, { quiet: true })
+      credentialAsk: { host: 'cloudbox', kind: 'login-cookie', expiresAt: soon, run: 'acmelogin -o -s', also: [{ host: '__local__', kind: 'ssh-certificate' }] } }, { quiet: true })
     const after = (await getLetter(joined.letter.id))!
     expect(after.id).toBe(letter.id)
     expect(after.subject).toContain('acmelogin-all')

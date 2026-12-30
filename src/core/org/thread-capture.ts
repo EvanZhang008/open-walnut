@@ -24,7 +24,6 @@ import { heldAsChat, joinWords } from './thread-agent-files-switch.js';
 import { cardTagLine } from '../../lib/card-tag.js';
 import { letterThreadId } from './letter-thread-model.js';
 import { cardAnswerFit, cardAnswerThread, pickedLabel } from './card-answer-thread.js';
-import { threadsSwitchedText, threadsSwitchIn, type ThreadsWordSwitch } from './threads-word-switch.js';
 import { threadsLayersNow } from './thread-layers-switch.js';
 import { asksDecision, endsUndecided } from './undecided.js';
 import { endedWait } from './asked-answer.js';
@@ -80,8 +79,6 @@ export interface ThreadHintState {
   popped?: boolean;
   /** It went to a thread it did not name (threads-model.ts FileMessageResult.joined). */
   joined?: 'reopened' | 'reaction';
-  /** His words switched this task's Threads off or back on (threads-word-switch.ts): nothing was filed. */
-  switched?: ThreadsWordSwitch;
   /** His words ended the decision that waited on him there (threads_answer_before_ask, thread-return.ts). */
   endedAsk?: true;
   /** He acknowledged the question instead, and chose nothing (decision-ack.ts): `endedQuestion` says which. */
@@ -256,22 +253,17 @@ export async function prepareThreadCapture(input: {
   press?: PressRef;
 }): Promise<ThreadCapture | null> {
   const task = input.task;
-  // Off as a whole (the experiment threads): no message is filed, and his words switch no task's Threads.
+  // Off as a whole (the experiment threads): no message is filed.
   if (!task || !threadsOnNow()) return null;
-  // "别回 thread" turns this task's Threads off, "开回 thread" back on: only his own chat words,
-  // only a task that is no Org node (Main's and a lead's Threads are the org's).
   const keeps = keepsThreads(task);
   // ask_threads: a task with no Threads of its own holds the threads opened for its questions (ask-threads.ts).
   const holder = !keeps && !task.org_role && holdsAskThreadsOnly(task, await askThreadsOn());
-  const words = keeps || holder || task.threads_on === false ? userWordsOf(input.message, { inChat: input.inChat }) : null;
+  const words = keeps || holder ? userWordsOf(input.message, { inChat: input.inChat }) : null;
   if (!words) return null;
-  const turn = !task.org_role && words.via === 'chat' && !input.threadId ? threadsSwitchIn(words.text) : null;
-  if (!keeps && turn !== 'on') return holder ? askThreadCapture(task.id, input, words) : null;
+  if (!keeps) return askThreadCapture(task.id, input, words);
   // Every replica keeps no Threads: the leader files his message when it gets it.
   const { isFollower } = await import('../server-role.js');
   if (isFollower()) return null;
-  if (turn === 'off' && keeps) return threadsSwitch(task.id, 'off');
-  if (turn === 'on' && !keeps) return threadsSwitch(task.id, 'on');
   const store = await import('./threads-store.js');
   const cur = await store.readThreads(task.id);
   const at = new Date(input.now ?? Date.now()).toISOString();
@@ -416,30 +408,6 @@ export async function prepareThreadCapture(input: {
   };
 }
 
-/** His words switch the task's Threads: the same write as its ⋮ menu's Turn off / Turn on Threads, nothing filed. */
-function threadsSwitch(taskId: string, to: ThreadsWordSwitch): ThreadCapture {
-  return {
-    hint: { threadId: '', title: '', created: false, duplicate: false, followUp: false, open: [], closed: [], switched: to },
-    async commit() {
-      // The agent is already told it switched: a busy task file (its lock) gets two more tries.
-      const { updateTask } = await import('../task-manager.js');
-      for (let attempt = 0; ; attempt++) {
-        try {
-          await updateTask(taskId, { threads_on: to === 'on' }, { source: 'threads-word-switch' });
-          log.session.info('org threads: his words switched threads', { taskId, to });
-          return;
-        } catch (err) {
-          if (attempt >= 2) {
-            log.session.error('org threads: switch not saved', { taskId, to, error: err instanceof Error ? err.message : String(err) });
-            return;
-          }
-          await new Promise((r) => setTimeout(r, 250 * (attempt + 1)));
-        }
-      }
-    },
-  };
-}
-
 function q(s: string): string { return JSON.stringify(s); }
 
 /** A window from the environment in seconds (0 turns it off), else its default. */
@@ -513,7 +481,6 @@ export function threadHintText(s: ThreadHintState): string {
   if (s.endedOnly) return endedQuestionWords(s.endedQuestion);
   if (s.pressedOnly && s.pressed) return pressedButtonLine(s.pressed);
   let text: string;
-  if (s.switched) return threadsSwitchedText(s.switched);
   if (s.movedTo && s.popped) return `his reply in thread ${s.threadId} ${q(s.title)} of ${s.movedTo.title} (${s.movedTo.task}), a task below you: filed there, and it goes to that task. Not yours to act on.`;
   if (s.movedTo) return `a follow-up in thread ${s.threadId} ${q(s.title)}, which moved to ${s.movedTo.title} (${s.movedTo.task}) with its work: filed there, and ${s.movedTo.title} reads it. Not yours to act on; at most tell him it is with ${s.movedTo.title} now.`;
   // the number his message takes, right after where it went ('' with it off: today's words).

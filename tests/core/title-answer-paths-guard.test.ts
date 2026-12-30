@@ -18,7 +18,7 @@ const MODEL_ANSWER = /\bsendMessage\(|titleViaBackendModel\(|askSideQuestion\(|g
 /** The file writes or returns a title. */
 const TITLE_WRITE = /\btitle\s*[:=]|\{ title \}|\{ title,/;
 /** The rule, or a helper that applies it. */
-const RULE = /\bcleanTitleAnswer\(|\bscreenTitle\(|\btitleViaBackendModel\(|\bcleanThreadTitle\(/;
+const RULE = /\bcleanTitleAnswer\(|\bcleanTitle\(|\bscreenTitle\(|\btitleViaBackendModel\(|\bcleanThreadTitle\(/;
 
 /** Files with both markers that write no model title, and why. */
 const NOT_A_MODEL_TITLE: Record<string, string> = {
@@ -75,16 +75,22 @@ describe('every model title goes through the title rule', () => {
     }
   });
 
-  it('every session title channel screens its answer against the words it names', () => {
-    const builtins = fs.readFileSync(path.join(SRC, 'core/session-hooks/builtins.ts'), 'utf8');
-    for (const fn of ['titleViaSideQuestion', 'titleViaAcpSelfReport', 'titleViaCliTitler']) {
-      const body = builtins.slice(builtins.indexOf(`async function ${fn}(`));
-      const end = body.indexOf('\n}\n');
-      expect(body.slice(0, end), fn).toMatch(/cleanTitleAnswer\([^)]*\{ words: message \}\)/);
+  it('every plain-text title channel asks for the title tag and reads only it', () => {
+    const read = (rel: string) => fs.readFileSync(path.join(SRC, rel), 'utf8');
+    const builtins = read('core/session-hooks/builtins.ts');
+    const body = (fn: string) => {
+      const from = builtins.slice(builtins.indexOf(`async function ${fn}(`));
+      return from.slice(0, from.indexOf('\n}\n'));
+    };
+    for (const fn of ['titleViaSideQuestion', 'titleViaAcpSelfReport']) expect(body(fn), fn).toMatch(/cleanTitleAnswer\(answer\)/);
+    // The CLI's own titler answers with the title itself.
+    expect(body('titleViaCliTitler')).toMatch(/cleanTitle\(title\)/);
+    expect(body('applyTitleDirective')).toMatch(/screenTitle\(/);
+    expect(read('core/session-title-backend.ts')).toMatch(/cleanTitleAnswer\(text\)/);
+    for (const rel of ['core/session-title-backend.ts', 'core/conversation-title.ts', 'core/fork-title.ts']) {
+      const text = read(rel);
+      expect(text, rel).toMatch(/\$\{TITLE_TAG_ASK\}/);
+      expect(text, rel).toMatch(/taggedTitle\(text\)|cleanTitleAnswer\(text\)/);
     }
-    const directive = builtins.slice(builtins.indexOf('export async function applyTitleDirective('));
-    expect(directive.slice(0, directive.indexOf('\n}\n'))).toMatch(/screenTitle\(/);
-    const backend = fs.readFileSync(path.join(SRC, 'core/session-title-backend.ts'), 'utf8');
-    expect(backend).toMatch(/cleanTitleAnswer\(text, \{ words: message \}\)/);
   });
 });

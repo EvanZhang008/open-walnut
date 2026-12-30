@@ -7,7 +7,7 @@
  * summary, never a sentence cut out of a message (headTldrOf); with none of them, no line. The card draws it whole in body text, the
  * one line under the title (org-threads.css .org-thread-tldr). Pure.
  *
- * It never says the title again, and a decision box never says the title again as its question
+ * It is never the title itself, and a decision box never draws the title again as its question
  * (questionSaysTitle). A line some box also starts with stays on the head, which sums the card up; that
  * box draws from its next sentence on (bodyWithoutHead), and a box that is only the line keeps it while
  * the head gives way (tests/web/card-head-tldr-repeat.test.ts, card-headline-guard.test.ts,
@@ -18,7 +18,7 @@ import { nothingLeft, withoutCredentials } from '../../../../src/core/credential
 import { firstSentence } from '../../../../src/core/org/ask-card';
 import { sentenceEnds } from '../../../../src/lib/sentence-ends';
 import { descriptionOf, summaryIsMessage, type Described } from '../../../../src/core/org/thread-reply-view';
-import { ELLIPSIS, FILLER, HELD_WORDS, fillerAround, same, tldrSaid, weight, wordsIn } from '../../../../src/core/org/title-said';
+import { sameWords } from '../../../../src/core/org/title-said';
 import { freshLatest } from './thread-reply-card-model';
 import { lastDecided, lineOver } from '../../../../src/core/org/thread-line-over';
 import { pickLabelOf } from '../../../../src/core/org/thread-repick';
@@ -26,7 +26,8 @@ import { choseWord } from './stay-words';
 import { ownDescriptionOf } from './thread-description';
 import type { WentWords } from '../../../../src/core/org/thread-went-words';
 
-export { tldrSaid };
+/** Two texts are one and the same (title-said.ts): the only repeat this file leaves out. */
+export { sameWords };
 
 /** The words of the line: one line, Markdown's leading marks off, its emphasis marks off. */
 const plain = (s: string): string => firstSentence(s).replace(/\*\*|__|`/g, '').replace(/\s+/g, ' ').trim();
@@ -78,82 +79,18 @@ const cardDrawn = (x: Drawn[], { decisionWords, descriptionWords, replyWords = [
 
 /** A fenced code block's fence line. */
 const FENCE = /^\s{0,3}(`{3,}|~{3,})/;
-/** A heading line: a block of its own. */
-const HEADING = /^\s{0,3}#{1,6}(\s|$)/;
 /** A block that is no paragraph (a list, a quote, a table, HTML, an indented code line): never taken out. */
 const NOT_PROSE = /^(\s{0,3}([-*+]\s|\d+[.)]\s|>|\||<)|\s{4,}|\t)/;
 
 /**
- * A block of a reply's body IS the title, stricter than tldrSaid (the head line's rule, which also
- * reads a reworded question and a text the title only starts as its own): its words are the title's
- * words (sameWords: case, punctuation and Markdown marks aside), or the title with at most a few filler
- * words around it ("So, mulch the beds?"). A title cut short (an ellipsis) is its whole words before
- * the cut, the last one maybe cut in half; a block that goes on past the cut says more than the head
- * drew and stays. An answer that rewords the question ("No, do not move the tomatoes") always stays.
- */
-function blockIsTitle(block: string, title: string): boolean {
-  const x = wordsIn(block);
-  const cut = ELLIPSIS.test(title);
-  const named = wordsIn(title.replace(ELLIPSIS, ''));
-  if (!x.length || !named.length) return false;
-  if (same(x, named)) return true;
-  if (!cut) return weight(named) >= HELD_WORDS && fillerAround(x, named);
-  const whole = named.slice(0, -1), half = named[named.length - 1]!;
-  if (weight(whole) >= HELD_WORDS && same(x, whole)) return true;
-  return x.length === named.length && same(x.slice(0, -1), whole) && x[x.length - 1]!.startsWith(half);
-}
-
-/**
- * A first line that is a line of its own (the renderer draws a newline as a break): a whole bold line,
- * or one that ends its sentence. A line that runs on into the next is part of a longer sentence.
- */
-const lineOfItsOwn = (line: string): boolean => {
-  const t = line.trim();
-  return /^(\*\*|__)[^*_]+(\*\*|__)$/.test(t) || /[.!?\u3002\uff01\uff1f]$/u.test(t.replace(/(\*\*|__|`)+$/, ''));
-};
-
-/**
- * A reply's body as a card draws it under its title: each paragraph or heading that IS the title
- * (blockIsTitle) left out, and so is the body's first line when it is the title and a line of its own
- * (a bold line, or a sentence, over its words). The rest is the text as it was; a body that was only
- * its title is ''. Code, lists and quotes stay whole; a longer sentence, a reworded answer to a question
- * title, a paragraph that goes on past a cut title and a soft-wrapped first line keep every word.
- * 2026-12-18 (QA, three task-opened cards): the opener's first paragraph was the title, drawn a second
- * time in the reply; review r1: the head's looser rule cut real answers. Guard:
- * tests/web/reply-body-title-guard.test.ts. Pure.
+ * A reply's body as a card draws it under its title: a first paragraph that is the title itself, on one
+ * line of its own, is not drawn a second time (a task-opened card's first post opens with it); '' for a
+ * body that was only its title. Every other word is drawn as written, one that says the title in other
+ * words or a longer sentence too. Guard: tests/web/reply-body-title-guard.test.ts. Pure.
  */
 export function bodyWithoutTitle(text: string, title: string | null | undefined): string {
-  if (!text) return '';
-  if (!title?.trim()) return text;
-  const lines = text.split('\n');
-  const out: string[] = [];
-  let changed = false;
-  let first = true;
-  for (let i = 0; i < lines.length;) {
-    const line = lines[i]!;
-    if (!line.trim()) { out.push(line); i++; continue; }
-    if (FENCE.test(line)) {
-      const mark = FENCE.exec(line)![1]!;
-      let j = i + 1;
-      while (j < lines.length && !lines[j]!.trimStart().startsWith(mark)) j++;
-      out.push(...lines.slice(i, j + 1));
-      i = j + 1; first = false; continue;
-    }
-    if (HEADING.test(line)) {
-      if (blockIsTitle(line, title)) changed = true; else out.push(line);
-      i++; first = false; continue;
-    }
-    let j = i + 1;
-    while (j < lines.length && lines[j]!.trim() && !HEADING.test(lines[j]!) && !FENCE.test(lines[j]!)) j++;
-    const block = lines.slice(i, j);
-    if (NOT_PROSE.test(line)) out.push(...block);
-    else if (blockIsTitle(block.join('\n'), title)) changed = true;
-    else if (first && block.length > 1 && lineOfItsOwn(line) && blockIsTitle(line, title)) { out.push(...block.slice(1)); changed = true; }
-    else out.push(...block);
-    i = j; first = false;
-  }
-  // Blank lines left at its start or end go; a first line's own indent (code) stays.
-  return changed ? out.join('\n').replace(/^\s*\n/, '').trimEnd() : text;
+  const [, first, rest] = /^\s*(\S[^\n]*)(?:\n[ \t]*(?:\n([\s\S]*))?)?$/.exec(text) ?? [];
+  return sameWords(first, title) ? (rest ?? '').replace(/^([ \t]*\n)+/, '').trimEnd() : text;
 }
 
 /**
@@ -170,34 +107,28 @@ function* openingEnds(text: string): Generator<number> {
   }
 }
 
-/** Emphasis the cut part opened and did not close: the rest opens it again, so its words keep their look. */
-const reopened = (cut: string): string => ['**', '__'].filter((m) => cut.split(m).length % 2 === 0).join('');
-
 /**
- * A reply's body as drawn under a head that says `head`: its leading sentence or sentences that say the
- * head's line word for word (sameWords: case, punctuation and Markdown marks aside) left out, the rest
- * drawn from the next sentence on (2026-12-19, QA on his data: a card's `latest` was the first sentence
- * of its newest reply, read under the title and again in the box). A body that is nothing but the line
+ * A reply's body as drawn under a head that says `head`: its leading sentence or sentences that are the
+ * head's line (sameWords) left out, the rest drawn from the next sentence on (a card's `latest` that is the first sentence
+ * of its newest reply would read under the title and again in the box). A body that is nothing but the line
  * keeps every word (the head gives way instead: headTldrOf), and so does one that opens with a list, a
  * quote, a table or code, or says the line inside a longer sentence. Only what is drawn: copy, Show all
  * and Split read the stored reply. Guard: tests/web/head-line-box-echo-guard.test.ts. Pure.
  */
 export function bodyWithoutHead(text: string, head: string | null | undefined): string {
-  const line = head ? wordsIn(head) : [];
-  if (!text || !line.length) return text;
+  const line = head?.trim() ?? '';
+  if (!text || !line) return text;
   const first = text.replace(/^\s+/, '');
   if (FENCE.test(first) || NOT_PROSE.test(first)) return text;
   for (const end of openingEnds(first)) {
     const cut = first.slice(0, end);
-    const said = wordsIn(cut);
-    if (said.length > line.length) break;
-    if (!same(said, line)) continue;
-    let rest = first.slice(end);
-    if (!wordsIn(rest).length) return text;
-    // Cut inside its first line: a heading's mark stays with its rest; else the rest starts on its next line.
-    const sameLine = !cut.includes('\n') && !/^[ \t]*\n/.test(rest);
-    rest = sameLine ? (/^#{1,6}[ \t]+/.exec(first)?.[0] ?? '') + rest.trimStart() : rest.replace(/^([ \t]*\n)+/, '');
-    return reopened(cut) + rest;
+    // Cut inside bold words or a heading that go on, the rest would lose their look: the body stays whole.
+    const inside = cut.split('**').length % 2 === 0 || (/^#/.test(first) && !cut.includes('\n') && !/^\s*\n/.test(first.slice(end)));
+    if (inside || !sameWords(cut, line)) continue;
+    const rest = first.slice(end);
+    if (!rest.trim()) return text;
+    // Cut inside its first line, the rest starts there; else on its next line, whose indent (code) stays.
+    return !cut.includes('\n') && !/^[ \t]*\n/.test(rest) ? rest.trimStart() : rest.replace(/^([ \t]*\n)+/, '');
   }
   return text;
 }
@@ -217,41 +148,8 @@ function lineSentences(s: string | null | undefined): string[] {
   return out;
 }
 
-/** The line is the whole of a text the card draws (the same words, nothing more): a box that says more keeps it under the head. */
-const wholeOf = (line: string, drawn: readonly Drawn[]): boolean => { const x = wordsIn(line); return drawn.some((d) => !!d && same(wordsIn(d), x)); };
-
-/** Two texts say the same words, whole words, case and marks aside. Pure. */
-export const sameWords = (a: string | null | undefined, b: string | null | undefined): boolean => !!a && !!b && same(wordsIn(a), wordsIn(b));
-
-/**
- * Words that close a line as an ask and say nothing of their own (", ok?", "shall I go ahead?", "what do
- * you think?"). Never a word that answers (review of 2026-12-18: "yes", "no", "not now", a time, a reason
- * under the title is the answer, never filler), and a tail counts only on a line that asks (nearTitle).
- */
-const ASK_TAIL = new Set(['go', 'ahead', 'confirm', 'agree', 'fine', 'sound', 'sounds', 'good', 'what', 'think', 'thoughts', 'proceed', 'approve', 'or', 'let', 'me', 'know', 'that', 'this']);
-/** The line ends as a question: only then is its tail an ask ("Mulch the beds: go ahead." is his yes). */
-const ASKS = /[?\uff1f]\s*$/u;
-/** At most this many such words close the line. */
-const ASK_TAIL_MAX = 5;
-
-/**
- * The line says the title again, nearly (2026-12-18, QA on his data: merged records' folded rows read
- * almost the same sentence twice, their title and a line from the thread they went into): tldrSaid's
- * title rule, or the title's words in the same order with only case, punctuation and filler words
- * apart, and at its end at most a short ask ("Mulch the rose beds, shall I go ahead?" under "Mulch the
- * rose beds"). A line that adds a word of its own ("before Friday"), or answers ("not now", "? No.",
- * "go ahead." said as his yes), stays. Pure.
- */
-export function nearTitle(line: string | null | undefined, title: string): boolean {
-  if (!line?.trim() || !title.trim()) return false;
-  if (tldrSaid(line, title)) return true;
-  const named = wordsIn(title.replace(ELLIPSIS, '')).filter((w) => !FILLER.has(w));
-  if (weight(named) < HELD_WORDS) return false;
-  const x = wordsIn(line).filter((w) => !FILLER.has(w));
-  let end = x.length;
-  if (ASKS.test(line)) while (end > named.length && ASK_TAIL.has(x[end - 1]!)) end--;
-  return x.length - end <= ASK_TAIL_MAX && same(x.slice(0, end), named);
-}
+/** The line is the whole of a text the card draws: a box that says more keeps it under the head. */
+const wholeOf = (line: string, drawn: readonly Drawn[]): boolean => drawn.some((d) => sameWords(d, line));
 
 /**
  * A thread as the head line reads it: its title, ask, state, own `latest`, opener and messages (with the
@@ -286,16 +184,15 @@ function wentThread(t: HeadThread): { t: HeadThread; desc: { at?: string } } | n
  * src/core/org/thread-latest-write.ts) whenever it has one written for the current description
  * (freshLatest, the folded row's own rule: `desc` is the description the card draws, its time); a box
  * that opens with it draws from its next sentence on (bodyWithoutHead). It gives way only when it is
- * nearly the title, or the whole of a reply, answer or summary the card draws (that box keeps its words;
+ * the title itself, or the whole of a reply, answer or summary the card draws (that box keeps its words;
  * the folded row, drawing none, keeps the line). A thread with none, or
  * a stale one, takes the approved fallback ("while the thread waits on your decision, it says what you
- * decide; otherwise the first sentence of its summary"), never its title again (tldrSaid's whole-word
- * title rule). The candidates, in order: the ask's first line while it waits on him (or the held ask
+ * decide; otherwise the first sentence of its summary"), never its title again. The candidates, in order: the ask's first line while it waits on him (or the held ask
  * the card passes), kept unless it is word for word the title (a row waiting on his decision always
  * says what he decides: "Mulch the rose beds, shall I go ahead?" stays under "Mulch the rose beds");
  * the decision box's own words, the summary (never one that is a message filed again: summaryIsMessage,
  * its reply drawn below), its own description field, each by sentence, then an ask it no longer waits
- * on, each never nearly the title (nearTitle); the first that is not a text the card draws whole (a
+ * on, each never the title itself; the first that is not a text the card draws whole (a
  * drawn text whole only when nothing else is left), so a folded row (drawing nothing) and its open
  * card say the same line; never a sentence of the card's Description row (`drawn.descriptionWords`)
  * while another is left. Never a sentence cut out of a
@@ -325,7 +222,7 @@ function chainLine(given: HeadThread, { ask, drawn = [], desc: drawnDesc }: Head
   // The replies, answers and summary the card draws, as drawn under its title.
   const replies = ((drawn as Partial<CardDrawn>).replyWords ?? []).map((d) => bodyWithoutTitle(d ?? '', t.title));
   const latest = said(withoutCredentials(freshLatest(t, desc) ?? '').replace(/\s+/g, ' ').trim());
-  const kept = latest && !nearTitle(latest, t.title) ? latest : null;
+  const kept = latest && !sameWords(latest, t.title) ? latest : null;
   // A reply that is nothing but its latest keeps its words (bodyWithoutHead): the head takes the next line of its chain then.
   const echoed = !!kept && wholeOf(kept, replies);
   if (kept && !echoed) return kept;
@@ -356,7 +253,7 @@ function chainLine(given: HeadThread, { ask, drawn = [], desc: drawnDesc }: Head
       // Never one he has decided: what he chose says that.
       ...(own || decided ? [] : lineSentences(t.ask)),
       ...(chose ? [chose] : []),
-    ].filter((x) => !nearTitle(x, t.title)),
+    ].filter((x) => !sameWords(x, t.title)),
   ];
   const lines = pool.filter((x) => !described.some((d) => sameWords(d, x)));
   // Its latest gave way to a reply drawn whole (2026-12-19): the next line is neither a reply drawn
@@ -373,15 +270,10 @@ function chainLine(given: HeadThread, { ask, drawn = [], desc: drawnDesc }: Head
 }
 
 /**
- * A decision box's question says again what the card's title says (tldrSaid's whole-word rule, a
- * question reworded too): then the box draws no question line (2026-12-18, the user's card read its
- * title a second time as its question). The head's line never stands in for it: that is one plain line
- * cut short, the box's question is whole with its links (review r1). Pure.
+ * A decision box's question is the card's title itself: then the box draws no question line. One in
+ * other words is drawn, whole with its links. Pure.
  */
-export function questionSaysTitle(question: string | null | undefined, title: string): boolean {
-  const q = question?.trim();
-  return !!q && tldrSaid(q, title);
-}
+export const questionSaysTitle = (question: string | null | undefined, title: string): boolean => sameWords(question, title);
 
 /** The TLDR line a head last drew, whether it was held then (heldTldrOf), and the words of the decision's box that left that line out, as the head says it. */
 export interface HeldTldr { held: boolean; line: string | null; leftOut?: string | null }

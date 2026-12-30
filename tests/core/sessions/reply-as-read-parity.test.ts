@@ -144,7 +144,7 @@ afterAll(() => {
 
 describe('a reply row is the reply as a person reads it, whichever parser built it', () => {
   it('the conversation holds the kinds of line Walnut takes out: the module\'s own cases, and the ones written out here', () => {
-    expect(CASES.length).toBeGreaterThan(100)
+    expect(CASES.length).toBeGreaterThan(70)
     // Cases that really take something out, not only ones that stay whole.
     expect(CASES.filter((c) => c.shown !== c.text).length).toBeGreaterThan(40)
     expect(leader.filter((r) => r.role === 'user')).toHaveLength(REPLIES.length)

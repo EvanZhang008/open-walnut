@@ -10,6 +10,7 @@ import { readFile, rename, copyFile, rm, mkdir } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { WALNUT_HOME, STT_VOCAB_FILE } from '../../constants.js';
 import type { Config } from '../types.js';
+import { normalizeLang } from '../ui-language.js';
 import type { SttEngine, SttRequest, SttResult } from './types.js';
 import { resolveSecret } from '../../model/providers/secret.js';
 import { log } from '../../logging/index.js';
@@ -432,7 +433,8 @@ export async function transcribeAudio(config: Config, req: SttRequest, opts: Tra
     } else if (QWEN_ENGINES.has(engine.name) && engine.readsLanguageHint && (!req.language || req.language === 'auto')
       && result.durationMs <= LANGUAGE_RECHECK_MAX_MS && mayBeTranslated(result.text)
       && !(req.preview && !opts.comparison && Date.now() < englishPreviewsUntil)
-      && (await import('./user-terms.js')).userWritesCjk()) {
+      && normalizeLang(config.agent?.language) === 'zh') {
+      // The user's language setting is Chinese (config agent.language).
       // Qwen3-ASR can write a Chinese speaker's take, or a stretch of it, as an
       // English translation (context-language.ts). Heard again as Chinese it
       // writes what was said; a take spoken in English stays English and the
@@ -450,8 +452,8 @@ export async function transcribeAudio(config: Config, req: SttRequest, opts: Tra
         // ~10 s take-ahead piece spoken in English logs it every time (2026-11-30:
         // 31 in an hour of an English call raised a log-spike alarm).
         log.stt.info(chinese
-          ? 'Language recheck: an English answer for a speaker who writes Chinese came back in Chinese, kept that'
-          : 'Language recheck: an English answer for a speaker who writes Chinese stayed English, kept the first');
+          ? 'Language recheck: an English answer for a user whose language is Chinese came back in Chinese, kept that'
+          : 'Language recheck: an English answer for a user whose language is Chinese stayed English, kept the first');
         result = chinese
           ? { ...zh, durationMs: result.durationMs + zh.durationMs }
           : { ...result, durationMs: result.durationMs + zh.durationMs };

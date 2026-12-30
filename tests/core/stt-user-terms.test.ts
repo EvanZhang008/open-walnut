@@ -26,7 +26,7 @@ const role = vi.hoisted(() => ({ follower: false }));
 vi.mock('../../src/core/server-role.js', () => ({ isFollower: () => role.follower }));
 
 import { termsFromTitles, mergeTerms, speechContext, _setTitleTermsForTest, MAX_TERMS } from '../../src/core/stt/user-terms.js';
-import { editPairs, noteDictation, learnFromSend, learnedTerms, _resetLearningForTest } from '../../src/core/stt/learn-from-sends.js';
+import { editPairs, noteDictation, learnFromSend, _resetLearningForTest } from '../../src/core/stt/learn-from-sends.js';
 import type { Config } from '../../src/core/types.js';
 
 describe('terms from task titles', () => {
@@ -69,22 +69,16 @@ describe('learning from edited dictations', () => {
   });
   afterEach(async () => { await rm(home.dir, { recursive: true, force: true }); });
 
-  it('finds the span the user replaced with an English term', () => {
+  it('finds the span the user replaced, in any language', () => {
     expect(editPairs('我说泰文，我说泰普。', '我说泰文，我说typo')).toEqual([{ heard: '泰普', term: 'typo' }]);
     expect(editPairs('现在哪些任务在 Cloud Deep 上面跑', '现在哪些任务在 clouddev 上面跑')).toEqual([{ heard: 'Cloud Deep', term: 'clouddev' }]);
+    expect(editPairs('花园里种了一排风树', '花园里种了一排枫树')).toEqual([{ heard: '风', term: '枫' }]);
   });
 
-  it('learns nothing from a rewrite, a change into Chinese, an addition or the same words', () => {
+  it('finds nothing in a rewrite, an addition or the same words', () => {
     expect(editPairs('我们明天再看这个问题吧', '完全不同的一句话 about something else')).toBeNull();
-    expect(editPairs('这个是一线的问题', '这个是胰腺的问题')).toEqual([]);
     expect(editPairs('把它放到上面', '把它放到 clouddev 上面')).toEqual([]);
     expect(editPairs('我们用 Cloud Dev 跑这个测试', '我们用 clouddev 跑这个测试')).toEqual([]);
-  });
-
-  it('an English grammar edit is not a mishearing', () => {
-    expect(editPairs('so this is broken on the phone today', 'so this was broken on the phone today')).toEqual([]);
-    expect(editPairs('please open the PR now for review', 'please open the PRs now for review')).toEqual([]);
-    expect(editPairs('我们在 Cloud Deep 上面跑这个测试', '我们在 clouddev 上面跑这个测试')).toEqual([{ heard: 'Cloud Deep', term: 'clouddev' }]);
   });
 
   const DAY = 86_400_000;
@@ -95,17 +89,16 @@ describe('learning from edited dictations', () => {
     return learnFromSend(`${n}又是一个typo的问题`, at);
   };
 
-  it('a hand-fixed dictation adds its term to the context at once and to the list on a second day', async () => {
+  it('one hand-fixed dictation is only counted; the same fix on a second day joins the list, and with it the context', async () => {
     noteDictation('我说泰文，我说泰普。');
     expect(await learnFromSend('我说泰文，我说typo')).toEqual([{ heard: '泰普', term: 'typo' }]);
-    expect(learnedTerms()).toEqual(['typo']);
     expect(config.writes).toEqual([]);
-    expect(speechContext({} as Config, [])).toBe('typo');
 
-    await fixOn(0, '今天'); // the same day again: still only a soft bias
+    await fixOn(0, '今天'); // the same day again: still only counted
     expect(config.writes).toEqual([]);
     await fixOn(1, '明天');
     expect(config.writes).toEqual([{ stt_corrections: { typo: ['泰普'] } }]);
+    expect(speechContext(config.value as Config, [])).toBe('typo');
     const stored = JSON.parse(await readFile(join(home.dir, 'local', 'stt-learned-corrections.json'), 'utf8'));
     expect(stored.pairs).toMatchObject([{ term: 'typo', heard: '泰普', count: 3 }]);
 

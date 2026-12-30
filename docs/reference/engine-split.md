@@ -93,7 +93,7 @@ Settings, Usage & Costs, "Engines compared" (`GET /api/usage/engines?start&end&p
 per engine and model line (Claude Code on Opus and on Sonnet apart; a task whose usage names no
 line joins its engine's one line when there is only one), the tasks finished in the period, still open, assigned by the
 split, median time to done, median and total cost, median tokens, review subtasks per task and their cost (counts, never ranked: fewer reviews is not better work)
-(subtasks whose title starts with "Review", "Reviewer", "Verifier", "Verify:" or "Verification:"; a top-level task so named is work of its own),
+(subtasks made with `role: "reviewer"` on `task_create`; a top-level task is work of its own),
 the share of finished tasks a reviewer on another company's model checked and gave a verdict on (Claude
 work reviewed by a GPT model or the other way round: its usage's model, else its session's; only tasks
 with a reviewer of a known company count, and none reads "-", never 0%), the reviewer score
