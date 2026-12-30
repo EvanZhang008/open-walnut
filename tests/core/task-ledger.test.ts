@@ -83,17 +83,18 @@ describe('buildTaskLedger', () => {
     expect(out.indexOf('`chatted`')).toBeLessThan(out.indexOf('`edited`'));
   });
 
-  it('filters junk projects, probe titles, children, and .metadata rows', async () => {
+  it('filters junk projects, children, and .metadata rows, and never a task by its title', async () => {
     mocks.listTasks.mockResolvedValue([
       task({ id: 'keep', title: 'Real work' }),
       task({ id: 'junk1', project: 'VerifyCat' }),
-      task({ id: 'junk2', project: '', title: 'Flood message echo test' }),
+      task({ id: 'named', project: '', title: 'Test which seeds sprout' }),
       task({ id: 'child', parent_task_id: 'keep' }),
       task({ id: 'meta', title: '.metadata_project' }),
     ]);
     const out = await buildTaskLedger();
     expect(out).toContain('`keep`');
-    for (const gone of ['junk1', 'junk2', 'child', 'meta']) {
+    expect(out).toContain('`named`');
+    for (const gone of ['junk1', 'child', 'meta']) {
       expect(out).not.toContain(`\`${gone}\``);
     }
   });

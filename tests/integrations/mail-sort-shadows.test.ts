@@ -41,7 +41,7 @@ function rows(): unknown[][] {
   }
   for (let i = 0; i < 3; i += 1) push(FERRY, 200 + i, '', 'Library Desk', `Returns box ${i} emptied`)
   for (let i = 0; i < 400; i += 1) push(FERRY, 1_000 + i, '', i % 2 ? 'Pier, Dana' : 'Paper Boat Race News', `Note ${i}`)
-  for (let i = 0; i < 400; i += 1) push(MARINA, 5_000 + i, 'noreply@builds.example.invalid', 'Build Robot', `Build ${i} passed`, { to: [{ address: 'robin@marina.example.invalid' }] })
+  for (let i = 0; i < 400; i += 1) push(MARINA, 5_000 + i, 'noreply@builds.example.invalid', 'Build Robot', `Build ${i} passed`, { to: [{ address: 'robin@marina.example.invalid' }], bulkHeaders: { autoSubmitted: 'auto-generated' } })
   return out
 }
 
