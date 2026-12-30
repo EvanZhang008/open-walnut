@@ -61,6 +61,7 @@ describe('daemon clock passes never walk a dir with the sync fs', () => {
  * site goes; never raise one for a listing that runs on a clock over a dir that grows with data.
  */
 const LISTING_BASELINE: Record<string, { count: number; why: string }> = {
+  'src/providers/daemon-older-release-door.ts': { count: 2, why: 'leftTheSharedDir (its io type and its call): the top level of the daemon dir, once, at the start' },
   'src/providers/daemon-core.ts': { count: 3, why: 'keepRuntimeFiles (1 h, its io type and its call): the top level of the daemon dir and bin/, names only, then utimes on a fixed handful; the startup FIFO sweep' },
   'src/providers/daemon-standalone.ts': { count: 5, why: 'startup only: owner-only storage (2), the legacy streams move, the shim reap; daemonPorts list per command' },
   'src/providers/daemon-agent-subs.ts': { count: 1, why: 'per subscription (10 s): one session\'s subagents dir, names only' },
