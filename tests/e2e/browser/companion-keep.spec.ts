@@ -187,14 +187,14 @@ test.describe('Settings → Phones & Cloud: what the cloud companion keeps', () 
     ])
     expect(await bridge(page)).toMatchObject({ enabled: false, url: BRIDGE_URL })
 
-    // Notes off hides the leave-out row and the pictures switch; back on, both are as they were.
+    // Notes off hides the leave-out row and the pictures switch; back on (written as on, as for a host), both are as they were.
     await sw(page, 'notes').click()
     await expect(page.getByTestId('companion-keep-exclude')).toHaveCount(0)
     await expect(page.locator('#companion-keep-attachments')).toHaveCount(0)
     await expect.poll(async () => ((await keepOf(page)) as Record<string, unknown>)?.notes, { timeout: 15_000 }).toBe(false)
     await sw(page, 'notes').click()
     await expect(page.getByTestId('companion-keep-exclude')).toHaveValue('garden, bakery/orders.md, library/labels')
-    await expect.poll(async () => ((await keepOf(page)) as Record<string, unknown>)?.notes, { timeout: 15_000 }).toBeUndefined()
+    await expect.poll(async () => ((await keepOf(page)) as Record<string, unknown>)?.notes, { timeout: 15_000 }).toBe(true)
     await shot(page, 'chosen', group)
     expect(errors).toEqual([])
   })

@@ -127,15 +127,16 @@ test('the host keeps its own work always, and the user picks the rest', async ({
   await expect(section.locator('#rh-keep-exclude-0')).toHaveCount(0)
   await expect(section.locator('#rh-keep-attachments-0')).toHaveCount(0)
   await expect.poll(() => keepOf(page), { timeout: 15_000 }).toEqual({ notes: false, notes_exclude: ['garden', 'bakery'], memory: false, attachments: false })
-  // Notes back on: the folders and the pictures choice are still there.
+  // Notes back on, written as on: a new host may keep none unless its row says so. The folders and the
+  // pictures choice are still there.
   await section.getByRole('switch', { name: `Keep notes on ${ALIAS}` }).click()
   await expect(section.locator('#rh-keep-exclude-0')).toHaveValue('garden, bakery')
   await expect(pictures).not.toBeChecked()
-  await expect.poll(() => keepOf(page), { timeout: 15_000 }).toEqual({ notes_exclude: ['garden', 'bakery'], memory: false, attachments: false })
+  await expect.poll(() => keepOf(page), { timeout: 15_000 }).toEqual({ notes: true, notes_exclude: ['garden', 'bakery'], memory: false, attachments: false })
   // Pictures back on: nothing written for them again.
   await pictures.click()
   await expect(pictures).toBeChecked()
-  await expect.poll(() => keepOf(page), { timeout: 15_000 }).toEqual({ notes_exclude: ['garden', 'bakery'], memory: false })
+  await expect.poll(() => keepOf(page), { timeout: 15_000 }).toEqual({ notes: true, notes_exclude: ['garden', 'bakery'], memory: false })
 
   // The rest of the host survived every keep write.
   const host = (await readHosts(page))[ALIAS]
@@ -148,32 +149,32 @@ test('the host keeps its own work always, and the user picks the rest', async ({
 })
 
 test('a reload opens with the saved choice', async ({ page }) => {
-  expect(await keepOf(page)).toEqual({ notes_exclude: ['garden', 'bakery'], memory: false })
+  expect(await keepOf(page)).toEqual({ notes: true, notes_exclude: ['garden', 'bakery'], memory: false })
   const section = await openEditor(page)
   await expect(section.getByRole('switch', { name: `Keep notes on ${ALIAS}` })).toBeChecked()
   await expect(section.getByRole('switch', { name: `Keep memory on ${ALIAS}` })).not.toBeChecked()
   await expect(section.getByRole('switch', { name: `Keep skills on ${ALIAS}` })).toBeChecked()
   await expect(section.getByRole('switch', { name: `Keep attachments on ${ALIAS}` })).toBeChecked()
   await expect(section.locator('#rh-keep-exclude-0')).toHaveValue('garden, bakery')
-  // Clearing the folders and turning memory back on writes no keep at all.
+  // Clearing the folders and turning memory back on leaves only the notes turned on by hand.
   await section.locator('#rh-keep-exclude-0').fill('')
   await section.getByRole('switch', { name: `Keep memory on ${ALIAS}` }).click()
-  await expect.poll(() => keepOf(page), { timeout: 15_000 }).toBeUndefined()
+  await expect.poll(() => keepOf(page), { timeout: 15_000 }).toEqual({ notes: true })
 })
 
 test('a pictures choice survives a reload, and a save of another field keeps it', async ({ page }) => {
   let section = await openEditor(page)
   await section.getByRole('switch', { name: `Keep attachments on ${ALIAS}` }).click()
-  await expect.poll(() => keepOf(page), { timeout: 15_000 }).toEqual({ attachments: false })
+  await expect.poll(() => keepOf(page), { timeout: 15_000 }).toEqual({ notes: true, attachments: false })
   // Another kind's save writes the whole host again: the pictures choice stays.
   await section.getByRole('switch', { name: `Keep skills on ${ALIAS}` }).click()
-  await expect.poll(() => keepOf(page), { timeout: 15_000 }).toEqual({ skills: false, attachments: false })
+  await expect.poll(() => keepOf(page), { timeout: 15_000 }).toEqual({ notes: true, skills: false, attachments: false })
   section = await openEditor(page)
   await expect(section.getByRole('switch', { name: `Keep attachments on ${ALIAS}` })).not.toBeChecked()
   await expect(section.getByRole('switch', { name: `Keep skills on ${ALIAS}` })).not.toBeChecked()
   await section.getByRole('switch', { name: `Keep attachments on ${ALIAS}` }).click()
   await section.getByRole('switch', { name: `Keep skills on ${ALIAS}` }).click()
-  await expect.poll(() => keepOf(page), { timeout: 15_000 }).toBeUndefined()
+  await expect.poll(() => keepOf(page), { timeout: 15_000 }).toEqual({ notes: true })
 })
 
 test('a host may not take the alias companion: the row says why, nothing saves', async ({ page }) => {
