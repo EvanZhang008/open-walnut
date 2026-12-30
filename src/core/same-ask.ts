@@ -1,13 +1,11 @@
 /**
- * One decision, asked once (2026-11-04, a VP's daily reflection: a lead and its subtask both
- * sat in Needs you asking the user whether to create three alpha test accounts, and Main had the VP
- * merge them by hand; the user, 11-01: "why need me").
+ * One decision, asked once. Without this, a lead and its subtask can both sit in Needs you with the
+ * same question, and someone has to merge them by hand, though one answer settles both.
  *
  * When two tasks of one team ask the user the same decision, the user sees it once. A task and a task
  * above or below it: from the task closest to the work (the deepest). Two tasks side by side under
- * one lead or VP (siblings, cousins; 2026-11-04, a VP's reflection again: a lead and the review task
- * beside it asked the same design decision with opposite picks): from the one that asked first. Two
- * halves:
+ * one lead or VP (siblings, cousins, which can ask the same decision with opposite picks): from the
+ * one that asked first. Two halves:
  *  - the shown status (user-status-sync.ts statusOf): an ancestor whose own ask is the same decision as one
  *    its subtree carries up (rollUpAsks) reads Waiting on that subtask (`sameAsk` on its status), so
  *    every surface reading `user_status` (Home's Needs you rows, the Org Task view, a VP's or Main's
@@ -19,7 +17,7 @@
  * Two tasks' asks are one decision only when both hold the same decision id, or when a session says so
  * itself (FOR_USER_ASK_SAME: <id>, `same_as`). Their words are never compared, by code or by a model: equal
  * words of two tasks are often two decisions ("Merge it now?"), and a question hidden or refused for them is
- * one he never sees (2026-12-27). With no id and no word, he sees both. The word readings below
+ * one the user never sees. With no id and no word, the user sees both. The word readings below
  * (askWords, sameAskText, sameAskReworded) are for ONE task's own ask over time: whether its id is kept
  * and whether it is news. They never say that an ask is answered (answerHolds). Only a session's
  * own question and a Board choice fold; the fold outlives the deeper ask only while that task still
@@ -399,11 +397,11 @@ export function foldWords(f: Pick<SameAskFold, 'title' | 'ask' | 'answered' | 't
  * there (a message from a person to it after the fold) and only while this task holds the same
  * report; anything else (the subtask moved away, snoozed, asks something else) brings this task's
  * own ask back, so an ask is never hidden on a guess. While the deeper task asks another question
- * (`ownerAsksOther`), the pointed one is answered only by a record of an answer to it: his words in that
- * chat may be to the other one, or may have asked back (2026-12-24, a review: he asked "which office?", the
- * task asked again in other words, and the one waiting on it was told "answered, do not ask again").
+ * (`ownerAsksOther`), the pointed one is answered only by a record of an answer to it: the user's words in
+ * that chat may be to the other one, or may ask back. When the user asks back and the task asks again in
+ * other words, the one waiting on it must not be told that the ask is answered.
  *
- * What a task left for him at its close (heldAsk) neither folds nor is folded under: user-status-sync.ts shownStatusOf.
+ * What a task left for the user at its close (heldAsk) neither folds nor is folded under: user-status-sync.ts shownStatusOf.
  */
 export function foldSameAsk(selfId: string, derived: UserStatus, asks: readonly RolledAsk[], ctx: FoldContext = {}): UserStatus {
   if (derived.state !== 'needs' || !derived.ask || derived.heldAsk || !derived.source || !FOLDABLE_SOURCES.has(derived.source)) return derived;

@@ -125,8 +125,8 @@ async function routerLetter(areaId: string, item: RouterItem, route: RouterRoute
 export const LATE_ITEM_MS = 6 * 60 * 60_000;
 
 /**
- * A late item never wakes a finished owner (2026-12-23: five weeks of missed mail went in at once,
- * and November's alarms reopened tasks that had closed their tickets). It is refused with the two
+ * A late item never wakes a finished owner: when a backlog of missed items goes in at once, old
+ * items would reopen tasks whose matter has already ended. It is refused with the two
  * ways on, and stays undecided until the router, who has read it, takes one: nothing left to do, or
  * a matter for whoever is above the task, which never got it. Guessing that here from its words
  * files live mail as old ("by Friday", "any update?"), so Walnut does not.

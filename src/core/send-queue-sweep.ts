@@ -579,7 +579,7 @@ async function deliverBankedDirect(
     return 'dropped';
   }
   // What kept it out is this session's (another Walnut's session, a prompt): the host's
-  // other sessions go on (2026-11-25: a CEO note held for the Mac held the whole dev box).
+  // other sessions go on, since one message held for the Mac must not hold the whole host.
   if (outcome.sessionOnly) return 'hold-session';
   return 'hold-host';
 }

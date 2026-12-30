@@ -32,9 +32,9 @@
  *
  * Why this exists (incident-driven — see plan session-process-status-reconcile.md):
  * every status write is one-directional and event-driven. Losing a single result
- * event (daemon tailer freeze — 6c8428ac; server restart landing in the result
- * window — ed81e36d), or swallowing a replayed real result behind a boolean guard
- * (10e7df54), wedges the record at 'running' or the task at IN_PROGRESS forever —
+ * event (daemon tailer freeze — ab0139cd; server restart landing in the result
+ * window — ab0153cd), or swallowing a replayed real result behind a boolean guard
+ * wedges the record at 'running' or the task at IN_PROGRESS forever —
  * no path ever re-checks them against ground truth. This function is that path.
  *
  * R1 evidence rule (all must hold to converge; missing evidence = no-op, never
@@ -195,7 +195,7 @@ export function isPostTurnBookkeeping(parsed: Record<string, unknown>, type: str
       // gatingBgCount, exactly like the anchored fold.
       case 'task_started': case 'task_updated': case 'task_notification':
       case 'background_tasks_changed':
-      // Between-turns chatter observed in real post-turn windows (57b125ab):
+      // Between-turns chatter observed in real post-turn windows:
       // skill/command reloads, status pings, and progress lines for
       // walnut-initiated control reads (recap/settings polling). A vcs change
       // reports a git step that already ran, so it proves no new turn.
@@ -215,7 +215,7 @@ export function isPostTurnBookkeeping(parsed: Record<string, unknown>, type: str
   if (type === 'result') return true
   // CLI's replies to WALNUT-initiated control reads (get_settings /
   // get_context_usage / recap generation). Walnut polls these between turns —
-  // observed in the 57b125ab post-watermark window alongside the companion
+  // observed in the ab0138cd post-watermark window alongside the companion
   // idle. NOT the inverse direction: a `control_request` (CLI asking walnut
   // for permission) is a live paused turn and stays classified as activity.
   if (type === 'control_response') return true
@@ -271,7 +271,7 @@ export function foldSessionTail(
      *  (_advanceConsumedOffset — result processed / withheld-turn idle), so
      *  everything in the window is positionally-unconsumed post-turn evidence.
      *  This is what lets a WHALE turn (last user line further back than the
-     *  tail-window cap) still reach a verdict: incident 57b125ab sat at a
+     *  tail-window cap) still reach a verdict: incident ab0138cd sat at a
      *  false 'running' for 15h because every fold returned
      *  'tail-window-exhausted' on its 55MB stream while the 19KB after the
      *  watermark held the clean turn-end. The stale-result danger the anchor
@@ -643,7 +643,7 @@ const TAIL_WINDOW_MAX_BYTES = 2 * 1024 * 1024
 
 /** Daemon stream-file candidate paths for a session, PRIMARY FIRST. Mirrors the
  *  daemon's derivation (daemon-standalone.ts): prod streams now live under
- *  `~/.open-walnut/tmp/streams` (reboot-surviving; incident 019a7fe5), with the
+ *  `~/.open-walnut/tmp/streams` (reboot-surviving; incident ab0001cd), with the
  *  legacy `/tmp/open-walnut-streams` still a valid fallback — a live session
  *  spawned before the move keeps appending to its legacy-path file until that
  *  CLI dies (registry absolute paths; startup migration skips live pgids).
@@ -691,7 +691,7 @@ export function daemonStreamPath(sessionId: string, host?: string | null): strin
  *  (last real user line further back than 2 MB — a 37-min turn easily streams
  *  more), fold the region AFTER the watermark with a synthetic anchor instead.
  *  Without this, a whale turn's stuck-'running' record was unreconcilable
- *  forever (incident 57b125ab: 55 MB stream, verdict sat in the 19 KB after
+ *  forever (incident ab0138cd: 55 MB stream, verdict sat in the 19 KB after
  *  the watermark, every tick returned 'tail-window-exhausted' for 15h). */
 /**
  * The session's daemon stream file as it is now: its path, size and file-incarnation identity
@@ -983,8 +983,8 @@ export type ReconcileOutcome =
  * toward 'running', never regresses a task phase past IN_PROGRESS.
  *
  * Handles two debt shapes:
- *   record debt — process_status stuck 'running' (incidents 6c8428ac / ed81e36d / 07fffbe5)
- *   phase debt  — record settled but task stuck IN_PROGRESS (incident 10e7df54:
+ *   record debt — process_status stuck 'running' (incidents ab0139cd / ab0153cd / ab0132cd)
+ *   phase debt  — record settled but task stuck IN_PROGRESS (incident ab0007cd:
  *                 the real result was swallowed by the replay guard, so the phase
  *                 never advanced even though the record reached 'idle')
  */

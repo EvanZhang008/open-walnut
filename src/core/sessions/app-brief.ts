@@ -3,7 +3,7 @@
  *
  * App state (app-state.ts) is a status the App shows, and the person sees every
  * note of it. Some things an App knows are for the AI and not for the person
- * yet: the rubric an interviewer grades by, the notes behind a quiz, a reference
+ * yet: the answer key of a garden quiz, the notes behind a puzzle, a reference
  * the AI should guide toward without showing. The plugin sets that as one text
  * per task (`walnut.appState.setBrief`, server side only: the App in the browser
  * can neither set nor read it), and Walnut tells it:

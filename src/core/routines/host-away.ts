@@ -1,6 +1,6 @@
 /**
  * A trigger or routine that runs on a host Walnut cannot reach is told to its team (2026-12-17: the
- * "TestFlight from main" trigger ran on a laptop host that went offline at 12-15 00:04Z; for two and a
+ * trigger ran on a laptop host that went offline; for two and a
  * half days no build reached TestFlight, 13 iOS commits piled up on main, and nobody was told until
  * another task wanted a build).
  *

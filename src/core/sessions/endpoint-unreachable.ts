@@ -1,7 +1,7 @@
 /**
- * A turn that ended because its machine could not reach the model endpoint at all (2026-11-03: the
- * Mac's local model proxy went down with its login session, and eight sessions ended on "API Error:
- * Connection refused — a firewall or proxy may be blocking it (ECONNREFUSED)" and read Needs you).
+ * A turn that ended because its machine could not reach the model endpoint at all (for example, a
+ * local model proxy is down, and the CLI ends the turn on "API Error: Connection refused" with
+ * ECONNREFUSED). Without this class such a session would read Needs you.
  * The request never reached the model, so it cost nothing, and the same turn goes through once the
  * endpoint answers again: the task waits on its machine (sessions/endpoint-wait.ts), not on the user.
  *
@@ -13,10 +13,9 @@
  * that first, so a text that is also terminal is never one of these.
  *
  * A second class, DROPPED: the connection to the endpoint was reset or cut while the request went
- * (2026-11-08: the home network damaged uploads, so a laptop's tunnel to its model proxy died on
- * every multi-megabyte request; three sessions ended on "API Error: Connection dropped (ECONNRESET)"
- * after the CLI's own retries, auto-continue's two nudges an hour ran out, and the tasks read Needs
- * you with "Retry it or open it"). The waiter takes it too, but a probe cannot tell it is over (a
+ * (for example, a network path that cuts large requests: the turn ends on "API Error: Connection
+ * dropped (ECONNRESET)" after the CLI's own retries, and auto-continue's two nudges an hour can run
+ * out before the path recovers). The waiter takes it too, but a probe cannot tell it is over (a
  * small probe goes through a path that cuts large requests), so each try waits 3, 15, then 60 minutes after
  * the latest drop (ENDPOINT_BLIND_TRIES_MS) while the probe answers or cannot be asked, and the wait
  * gives up at the drop after the ENDPOINT_WAIT_MAX_RESUMES-th try.

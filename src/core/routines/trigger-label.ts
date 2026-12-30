@@ -1,14 +1,13 @@
 /**
  * A trigger's name is a short label: a few plain words saying what it watches
- * ("PR 123 review comments", "Session cookie watch"). It is what every surface
+ * ("PR 123 review comments", "Shelf label watch"). It is what every surface
  * calls the trigger: the task's waiting line, the trigger card, trigger_list,
  * the Routines page, notices.
  *
  * It is never the prompt's opening words. The prompt is an instruction to the
- * session that receives a fire, so its first words read as news: trigger
- * mw4cbqgj-bcdc was named "The session-cookie-watch check fired. Never print
- * cookie...", a task's waiting line copied that, and its lead read it as "the
- * cookie was deleted again", which was false (2026-11-06).
+ * session that receives a fire, so its first words read as news: a name like
+ * "The shelf-label-watch check fired. Never print...", copied into a task's
+ * waiting line, says that the check has fired when it is still waiting.
  *
  * A self-contained factory: the server names triggers with it, and so does a
  * host's daemon creating one while the server is away (offline-host-core.ts).
@@ -59,7 +58,7 @@ export function createTriggerLabel(): TriggerLabels {
   // A CJK character: a break between two of them is as good as a space.
   const CJK = /[\u2E80-\uA4CF\uAC00-\uD7A3\uF900-\uFAFF\uFE30-\uFE4F\uFF00-\uFF60]/
 
-  /** `s` cut to `max` columns at a break, never inside a word or an id like "ce39140c-9661-..."; cut where it stands only when it has no break at all. */
+  /** `s` cut to `max` columns at a break, never inside a word or an id like "00000000-0000-..."; cut where it stands only when it has no break at all. */
   function clamp(s: string, max: number): string {
     if (width(s) <= max) return s
     const chars = [...s]
@@ -120,7 +119,7 @@ export function createTriggerLabel(): TriggerLabels {
       .trim()
   }
 
-  /** The check script's own name ("session-cookie-watch" for `bash .../session-cookie-watch/check.sh`). */
+  /** The check script's own name ("shelf-label-watch" for `bash .../shelf-label-watch/check.sh`). */
   function fromRun(run: string): string {
     const paths = flat(run).match(/[^\s'"]*\/[^\s'"]+\.(?:sh|py|js|mjs|ts|rb)\b/g) ?? []
     const parts = (paths[paths.length - 1] ?? '').split('/').filter(Boolean)

@@ -136,7 +136,7 @@ function noteUnbacked(sessionId: string, v: number, running: boolean, nowMs: num
  * RUNNING_UNBACKED_MS ago, refused at that same v for as long (`since`, noteUnbacked), and no work
  * of the live runner's outlives its turn (a background command, a subagent, a team, a wakeup: the
  * runner's running stands for it even where the daemon's fold disagrees). 2026-12-15, a host-run
- * session (task 91a84d0e): the host replayed two turns that had ended while nothing read the CLI;
+ * session: the host replayed two turns that had ended while nothing read the CLI;
  * the replayed turn start wrote running (message_sent passes the gate), the replayed end's idle was
  * the gate's to drop, and the runner a restart attached adopted running from the row, so the row read
  * running for 3 h 45 min and a held note waited past its 15 minutes. Pure.
@@ -372,7 +372,7 @@ export async function applySnapshot(
   // (reboot wiped /tmp, fresh same-sid spawn), offsets restart at 0 while the
   // record still holds the previous incarnation's watermark — without this, the
   // v-gate below silently vetoes EVERY snapshot of the new file forever
-  // (incident 019a7fe5: 85 MB stale watermark vs a 16 MB successor file; the
+  // (incident ab0001cd: 85 MB stale watermark vs a 16 MB successor file; the
   // record showed Running for a CLI that had been idle for a day, and not one
   // divergence line was logged because the drop happened before the compare).
   // A changed epoch invalidates BOTH coordinates: the in-memory appliedV and
@@ -381,7 +381,7 @@ export async function applySnapshot(
   const bothEpochsDiffer = typeof snapshot.streamEpoch === 'string' && snapshot.streamEpoch.length > 0
     && typeof record.streamEpoch === 'string' && record.streamEpoch.length > 0
     && !sameStreamEpoch(snapshot.streamEpoch, record.streamEpoch)
-  // EPOCH-LESS RECORD + PROVABLY-STALE WATERMARK (incident 267a4b68): records
+  // EPOCH-LESS RECORD + PROVABLY-STALE WATERMARK (incident ab0018cd): records
   // that predate epoch stamping have streamEpoch NULL, so the two-sided compare
   // above can never fire — and stamping only happens on an enforce WRITE, which
   // the v-gate below blocks because the stale watermark IS the gate. Chicken
@@ -871,7 +871,7 @@ export async function applySnapshot(
   // the summary hook folds this second call into the same turn). Turn-end hooks
   // derive from session:result, so tell them separately; a session the server
   // reattaches later skips replay and would otherwise never self-report this
-  // turn (session 145318ca, 2026-09-19: detached 02:13, settled 02:18, tip and
+  // turn (session ab0009cd, 2026-09-19: detached 02:13, settled 02:18, tip and
   // note stayed one turn behind).
   if (actual === 'running' && updated.process_status === 'idle') {
     bus.emit(EventNames.SESSION_TURN_SETTLED, {
@@ -891,7 +891,7 @@ export async function applySnapshot(
       liveSession.setProcessStatusFromReconciler(projected)
       // Epoch reset: the live CCS's in-memory _consumedOffset is the SAME dead
       // coordinate the record held — and it is what the replay guards actually
-      // read ("suppressing replayed result", incident 267a4b68: the record was
+      // read ("suppressing replayed result", incident ab0018cd: the record was
       // healed but the live instance kept swallowing real results until a
       // restart). This is the one sanctioned regression path, mirroring the
       // record-side epoch arbitration.

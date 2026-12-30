@@ -163,7 +163,7 @@ const HOME_ROOT_RE = /^\/(?:Users|home|local\/home)\/[^/]+(?=\/|$)/;
 
 /**
  * Folder label for a working directory: the last two path segments of the
- * home-collapsed path ("myCode/walnut", "src/server", "~/.claude").
+ * home-collapsed path ("projects/example-app", "src/server", "~/.claude").
  * Two segments keep sibling dirs with the same basename tellable apart; the
  * folder's identity is its members' full cwd, so a label collision never merges
  * two directories. `homeDir` is the scanning host's home when known (local).

@@ -214,12 +214,12 @@ export function extractSnippet(
 /**
  * Title-paraphrase lane: a deterministic score for "the query is a reworded
  * title". Humans and agents overwhelmingly query by paraphrasing what they
- * remember of the title, one or two synonyms off ("Photo gallery album *upload
- * handling* in iCloud" for the title "Photo album *sync behavior* in iCloud") — and
- * a pure keyword lane loses exactly this shape: a strict AND annihilates on
+ * remember of the title, one or two synonyms off ("Garden seed list *label
+ * printing* in the shed" for the title "Garden list *sorting order* in the shed"),
+ * and a pure keyword lane loses exactly this shape: a strict AND annihilates on
  * the synonym, and the relaxed lane ranks the true hit behind longer documents
- * that happen to repeat one common word (2026-08-20 eval: A08-A10 all MISS
- * despite 4+ of the title's words appearing verbatim).
+ * that happen to repeat one common word, even when 4+ of the title's words
+ * appear verbatim in the query.
  *
  * Fires only when the query has >= 2 terms and at least half of them (and
  * >= 2 absolute) appear in the title. Returns a score in the 0.6..1.0 band —

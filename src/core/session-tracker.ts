@@ -521,7 +521,7 @@ export function emitSessionStatusChanged(
   const data: SessionStatusChangedEvent = {
     ...legacyFields,
     // Additive, outside the status snapshot: what an open panel would otherwise read the record or
-    // its recovery state again for (2026-12-13, task 9bceb9f2). The model the CLI's init wrote,
+    // its recovery state again for (2026-12-13). The model the CLI's init wrote,
     // always (null: none yet, a quick start before init), so a panel tells this build's "none yet"
     // from an older host's event, which has no field and still gets a record read (model-backfill.ts).
     // The stop request's state only when there is one (a record's stop request is never removed,
@@ -2376,7 +2376,7 @@ export async function listSessionsForHealthScan(): Promise<SessionRecord[]> {
 }
 
 /**
- * One-shot startup heal (incident a172ce49): clear pendingPermission left on
+ * One-shot startup heal (incident ab0054cd): clear pendingPermission left on
  * TERMINAL records. A permission request dies with its CLI process — the CLI
  * withdraws it (control_cancel_request) or it simply can't be answered once the
  * process is gone — but before the cancel handler existed nothing ever cleared
@@ -3303,7 +3303,7 @@ function applyUpdateToSession(
       || next < 0 || next >= Number.MAX_SAFE_INTEGER;
     // Monotonicity holds WITHIN one stream-file incarnation. A patch that also
     // changes `streamEpoch` is the sanctioned epoch-reset (the file was
-    // recreated, offsets restarted at 0 — incident 019a7fe5): the regression
+    // recreated, offsets restarted at 0 — incident ab0001cd): the regression
     // check must yield or the stale watermark from the dead file is permanent.
     // Validity still applies — an epoch change never excuses NaN/negative/
     // MAX_SAFE_INTEGER.
@@ -3401,7 +3401,7 @@ function applyUpdateToSession(
     delete (session as EndedPidRow).endedPid;
   }
 
-  // Terminal-TRANSITION pendingPermission clear (incident d9df1a86, 2026-08-15).
+  // Terminal-TRANSITION pendingPermission clear (incident ab0078cd, 2026-08-15).
   // Invariant: a permission prompt cannot outlive its CLI, and the CLI never
   // sends control_cancel_request when it dies — death IS the cancel. A stop
   // ends the CLI as surely as a death: a session moving to 'stopped' (a person's

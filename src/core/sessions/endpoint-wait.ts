@@ -1,8 +1,9 @@
 /**
  * A turn that ended because its machine could not reach the model endpoint waits for that endpoint
- * and continues by itself once it answers (2026-11-03, the user's lead: the Mac's local model proxy
- * stopped with its login session, eight sessions ended on "Connection refused", and every task read
- * Needs you for the user to press Retry). Which errors count: sessions/endpoint-unreachable.ts.
+ * and continues by itself once it answers. An endpoint such as a local model proxy can stop for a
+ * while, which ends every session on that machine with "Connection refused"; without this wait each
+ * task would read Needs you until someone pressed Retry. Which errors count:
+ * sessions/endpoint-unreachable.ts.
  *
  *   turn ends unreachable ──► record.endpointWait {waiting}       the task reads Waiting on its machine
  *        │                      │                                  (user-status.ts), no error card, its

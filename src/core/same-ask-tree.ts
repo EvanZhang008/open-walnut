@@ -153,9 +153,9 @@ export interface MatterReport { taskId: string; title: string; matter: string; s
  * Other teams' tasks about the matter `keys` (their own matter, never one their words only name)
  * that said something on it within MATTER_REPORT_MS and do not ask the user about it: their status
  * line now, or their result when they finished. A new ask must read these first: that task may
- * have done what the ask wants of the user, or found it is not needed. 2026-11-18: a leader asked
- * the user to switch traffic back by hand while the task imported for that alarm was watching the
- * automatic switch back, which finished an hour later. The newest first. Pure.
+ * have done what the ask wants of the user, or found it is not needed. Without this, one team can
+ * ask the user to do by hand what another team's task is already seeing through. The newest first.
+ * Pure.
  */
 export function matterReportsOf(
   taskId: string, keys: ReadonlySet<string>, everything: readonly Task[], own: (taskId: string) => readonly string[], nowMs = Date.now(),
@@ -313,8 +313,7 @@ export async function refuseSameAsk(
   }
   const self = everything.find((t) => t.id === taskId);
   // Its own ask on his Needs you: a decision letter from a task whose status already asks the user is
-  // that ask again in a second place, whatever its words (2026-11-30: a task asked for a sign-in code
-  // on its Needs you, then sent a decision letter for it while he was away; he read it twice).
+  // that ask again in a second place, whatever its words, and the user would read one decision twice.
   // Answered on its card and not read yet: another decision goes out.
   const shown = what === 'letter' && self ? await ownAskNow(self) : null;
   if (shown && !shown.answeredOn) {
@@ -408,9 +407,9 @@ export function matterReportMessage(r: MatterReport, what: AskOutlet): string {
 
 /**
  * A letter that names this Mac's sign-in in its `credential_ask` field is not sent while a checker
- * says sign-in works (sign-in-ask.ts). Read from the field, never from the letter's words (the
- * owner, 2026-12-23). An open letter that asks it already takes this one as a turn before this is
- * read (letter-ops.ts findLetterForCredential). `same_ask_reason` lets it through.
+ * says sign-in works (sign-in-ask.ts). Read from the field, never from the letter's words, because
+ * words can mention a sign-in without asking for one. An open letter that asks it already takes this
+ * one as a turn before this is read (letter-ops.ts findLetterForCredential). `same_ask_reason` lets it through.
  */
 export async function refuseSignInLetter(
   taskId: string | undefined, credentialAsk: import('./human-inbox/letter-types.js').CredentialAsk | undefined, input?: { same_ask_reason?: unknown; sameAskReason?: unknown } | null,

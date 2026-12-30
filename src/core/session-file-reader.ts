@@ -351,14 +351,14 @@ export async function readSessionJsonlContent(
     // Individual operations have their own timeouts, but getDaemonConnection() may wait in
     // connectingPromises with no timeout — this outer race is the safety net for the API request.
     // Remote gets 120s: a whale session JSONL (>10MB) is read in 1MB fs.readRange
-    // chunks (see DaemonFileReader), each a separate RPC — legitimate multi-MB
-    // transfers through a slow corp tunnel need more than the old 30s, which
-    // aborted them mid-chunking and made big remote histories unloadable
-    // (inc-1783532915925). Local daemon is in-process — 30s stays.
+    // chunks (see DaemonFileReader), each a separate RPC. Legitimate multi-MB
+    // transfers over a slow network link need more than 30s, which would abort
+    // them mid-chunking and make big remote histories unloadable.
+    // Local daemon is in-process, so 30s is enough.
     // For a remote host the 120s are IDLE time: 120s without bytes from the host
-    // (remote-read-bound.ts boundByProgress). As a total, they cut a 4MB tail at
-    // 32KB/s (about 170s) every time, so the next request started over and
-    // never got it; a read still arriving now finishes, up to 10 minutes.
+    // (remote-read-bound.ts boundByProgress). As a total, they would cut any large
+    // tail on a slow link every time, so each request would start over and never
+    // get it; a read that is still arriving may finish, up to 10 minutes.
     const READ_TIMEOUT = host ? 120_000 : 30_000;
     const READ_CEILING = 600_000;
     const { DaemonFileReader } = await import('./daemon-file-reader.js');

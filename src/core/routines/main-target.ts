@@ -6,7 +6,7 @@
  * session bound to that chat's conversation id. The org's Main is a task now
  * (org_role 'main'), and that lane session stayed behind with no task.
  * 2026-10-27: "Main daily reflection", which Main had made for itself, ran in
- * the old lane session 87fc68ba (no task, no longer Main) as well as in Main;
+ * the old lane session ab0049cd (no task, no longer Main) as well as in Main;
  * two earlier one-off routines had run only there.
  *
  * The target is resolved at every run, never remembered: the Main task the org

@@ -5,10 +5,9 @@
  * language from the config, a task's Threads rules from the task_threads switch. Before the server
  * read that source, or where it holds no copy of it (a host replica has no USER.md and no Reply
  * language), the block is missing from its default instructions without the user having removed
- * anything. Read as gone, that told 39 sessions in one night that the user's whole profile (never
- * make sound, reply in Chinese, ...) "is gone; none of its lines apply any more", and 42 that their
- * Threads rules were, while neither had changed (2026-11-24: the host replica on the dev box told
- * them, and the Mac in the seconds after a restart).
+ * anything. Read as gone, that would tell running sessions that the whole user profile or their
+ * Threads rules "is gone; none of its lines apply any more" while neither has changed. Both a host
+ * replica and a server in the seconds after a restart can be in this state.
  *
  * So a block is told gone only where its source was read and is this server's to read. Every kind
  * of versioned block names its source here (tests/core/sessions/block-sources.test.ts).
@@ -26,8 +25,8 @@ export const BLOCK_SOURCE_READ: Record<string, () => boolean> = {
   // A replica's config has the Reply language only in the leader's user_languages row
   // (config-allowlist.ts): without the row its absence says nothing (an older leader).
   'reply-language': () => (!isFollower() || languagesCopied()) && replyLanguageRead(),
-  // The language of words for other people, read with the Reply language from the same row
-  // (2026-11-25: the dev box's host replica, with no such row, told two sessions it was gone).
+  // The language of words for other people, read with the Reply language from the same row:
+  // on a host replica with no such row its absence says nothing.
   'outward-language': () => (!isFollower() || languagesCopied()) && replyLanguageRead(),
   // The task_threads switch is read by the leader's status sync; a follower's copy of it may lag.
   'task-threads': () => !isFollower() && threadsForEveryTaskRead(),
@@ -39,8 +38,8 @@ export const BLOCK_SOURCE_READ: Record<string, () => boolean> = {
 
 /**
  * Whether a block missing from this server's default instructions is gone. A kind not named here
- * is never: its source is unknown, so its absence says nothing (2026-11-25: a new block, "Language
- * for other people", had no kind yet and was told gone from a replica that holds no copy of it).
+ * is never: its source is unknown, so its absence says nothing (a new block with no kind yet must
+ * not be told gone from a replica that holds no copy of it).
  */
 export function goneKnownHere(id: string): boolean {
   const read = BLOCK_SOURCE_READ[id]

@@ -44,7 +44,7 @@ function refsOf(line: string): string[] {
 
 /**
  * Each <task-ref/> whose id is only the head of a task's id, written out in full (2026-10-27:
- * Main wrote `id="65c5766d"`, and the page drew that pill with no live status: pills, clicks and
+ * Main wrote `id="ab0204cd"`, and the page drew that pill with no live status: pills, clicks and
  * the VP check all match whole ids). A head two tasks share, or none, is left as written.
  */
 export function completeBriefRefs<T extends { text: string }>(brief: T, tasks: readonly { id: string }[]): T {

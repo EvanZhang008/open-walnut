@@ -19,13 +19,11 @@
  * snapshot-projected error therefore failed the prose test and was treated as "a
  * real user-visible error, don't auto-recover".
  *
- * 2026-08-22 (incident inc-1787439819342): a remote dev host took its weekly
- * patch reboot mid-build. Walnut saw it correctly (`remote_unreachable`), but
- * that write was a category-① pair, so the gate dropped it whole; the snapshot
- * then projected a message-less 'error'; both recovery loops skipped the session
- * for the next 3.5 hours even though the daemon had been back for over an hour.
- * 51 sessions were sitting in exactly that state. A classification that lives in
- * a string is not a classification.
+ * The failure this prevents: a remote host reboots mid-turn. Walnut sees it
+ * correctly (`remote_unreachable`), but that write is a category-① pair, so the
+ * gate drops it whole; the snapshot then projects a message-less 'error', and
+ * both recovery loops skip the session forever, even after the daemon is back.
+ * A classification that lives in a string is not a classification.
  *
  * Two tiers, deliberately different bars:
  *   isRecoverableSessionError  — infra OR unknown. Cheap: re-probe, relabel,
@@ -55,9 +53,9 @@ export const INFRA_STATUS_REASONS: ReadonlySet<string> = new Set<StatusReason>([
   // A reconnect/retry path that was already mid-recovery.
   'retry_reconnect',
   // A spawn's daemon `start` timed out / hit a dead connection: the command may
-  // still execute daemon-side after the connection recovers (inc-1787511363340:
-  // the "failed" start spawned 15s later and ran for hours behind a terminal
-  // record). Unknown outcome is an infra condition — probe, never a verdict.
+  // still execute daemon-side after the connection recovers, and the session
+  // would then run behind a terminal record. Unknown outcome is an infra
+  // condition: probe, never a verdict.
   'spawn_outcome_unknown',
 ])
 
@@ -125,8 +123,8 @@ const REACHABILITY_CLAIM_REASONS: ReadonlySet<string> = new Set<StatusReason>([
  * point of this module is that a classification living in a string is not a
  * classification. The reason is also what pins the claim's lifetime — a
  * projection that overwrites `status_reason` orphans the prose that belonged to
- * it, which is exactly how "Connection lost — unable to reach remote host"
- * outlived its outage by hours on a host that had been answering the whole time.
+ * it, and a "Connection lost" message would then outlive its outage on a host
+ * that is answering again.
  */
 export function assertsHostUnreachable(record: Pick<SessionRecord,
   'status_reason' | 'errorMessage'>): boolean {
@@ -167,8 +165,8 @@ export function classifySessionError(record: Pick<SessionRecord,
 
 /**
  * Worth re-probing and relabelling. Includes 'unknown': a message-less error is
- * exactly the shape the incident produced, and refusing to look at it is what
- * stranded 51 sessions. Only a positively TERMINAL cause is left alone.
+ * exactly the shape a snapshot projection produces, and refusing to look at it
+ * would strand the session. Only a positively TERMINAL cause is left alone.
  */
 export function isRecoverableSessionError(record: Pick<SessionRecord,
   'errorKind' | 'status_reason' | 'errorMessage'>): boolean {
@@ -193,11 +191,11 @@ export const RESCUABLE_STOPPED_WINDOW_MS = 24 * 60 * 60 * 1000
 /**
  * A 'stopped' record that is worth re-probing against the daemon registry.
  *
- * 'stopped' used to be an unconditional dead end: every recovery loop skipped
- * it, so a record wedged at 'stopped' while the CLI lived on was invisible
- * forever (inc-1787511363340: a spawn whose daemon `start` timed out was
- * marked 'stopped', the command executed 15s later anyway, and the session ran
- * for 1.6h behind a "Stopped" badge). The skip is only safe when the stop is
+ * 'stopped' must not be an unconditional dead end: if every recovery loop skips
+ * it, a record wedged at 'stopped' while the CLI lives on is invisible forever
+ * (a spawn whose daemon `start` timed out is marked 'stopped', the command
+ * executes later anyway, and the session runs behind a "Stopped" badge).
+ * The skip is only safe when the stop is
  * POSITIVELY intentional — a user action or a terminal-class reason. Anything
  * else (infra reasons, un-stamped writes, unknown causes) is a claim about
  * process death that the daemon can cheaply confirm or refute.
@@ -229,8 +227,8 @@ export function isRescuableStoppedRecord(record: Pick<SessionRecord,
  *
  * This is the user status's test (src/core/user-status.ts) for "stopped by the
  * machine": Walnut resumes such a session itself, and its lead restarts it when
- * that fails, so it never reads Needs you on its own (2026-10-28: two sessions
- * on a host that dropped were listed under "Needs the user now").
+ * that fails, so it never reads Needs you on its own: a dropped host is not
+ * something the user has to act on.
  */
 export type InfraStopCause = 'host' | 'restart' | 'process'
 

@@ -4,10 +4,10 @@
  * Every event-driven title trigger (launch kick, onMessageSend hook,
  * observed-message tail, turn-complete safety net) lives in process memory and
  * needs a live session wrapper or a healthy daemon control pipe at the moment
- * it fires. The 2026-08-23 repro (task mt65k8x5): a local daemon that stopped
- * answering hello at launch failed every channel once, the CLI then ran the
- * whole session fine with no wrapper attached, and nothing ever retried — the
- * task wore `Session: walnut` through 49 minutes of real work.
+ * it fires. If a local daemon stops answering hello at launch, every channel
+ * fails once, yet the CLI can still run the whole session with no wrapper
+ * attached. Without a retry, the task would keep its placeholder title
+ * (`Session: walnut`) for the entire session.
  *
  * This sweep re-derives "still untitled" from DISK every tick (tasks store +
  * session registry + session JSONL), so it survives server restarts, dead

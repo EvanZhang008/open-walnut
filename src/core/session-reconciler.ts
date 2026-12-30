@@ -126,7 +126,7 @@ export async function reconcileSessions(opts: ReconcileOptions = {}): Promise<Re
       // task's phase (`taskPhase === 'IN_PROGRESS' ? 'running' : 'idle'`) —
       // but phase is a TASK lifecycle field, not process state, and the CLI
       // process is long-running BETWEEN turns, so "alive" says nothing about
-      // "currently executing a turn". Incident 57b125ab: a session finished
+      // "currently executing a turn". Incident ab0138cd: a session finished
       // its turn (record correctly 'idle', task back at IN_PROGRESS via a
       // later send), then a dev:prod restart ran this sweep and the phase
       // proxy revived the record to 'running' — it stayed a false "Running"

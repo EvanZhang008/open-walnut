@@ -53,7 +53,7 @@ export function carriesRecords(state: Pick<EngineSwitchState, 'move' | 'carry_re
  * Claude Code versions checked to continue a moved session's own transcript (the second tier, design: leader
  * switch, section 11): a copy of `<old id>.jsonl` placed under the new folder's engine name, then
  * `--resume <old id> --fork-session --session-id <new id>` in the new folder (evidence: the move's real-CLI proof
- * with fake data, and b6fd2d93's home-cwd resume proof, both on 2.1.322; on 2.1.355 and 2.1.356 the CLI alone, with a compacted
+ * with fake data, and ab0066cd's home-cwd resume proof, both on 2.1.322; on 2.1.355 and 2.1.356 the CLI alone, with a compacted
  * conversation of fake data: a fork with a first prompt, a later turn on it, and an idle fork over stream input).
  * Not the transfer's file resume (transfer/planner.ts CLI_RESUME_FILE_VERSIONS, `--resume <path>`), which no version
  * passed yet.

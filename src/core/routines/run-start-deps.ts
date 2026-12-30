@@ -196,7 +196,7 @@ export function defaultRunStartDeps(): RunStartDeps {
         }
         started = true;
         // Its session has its record now, counted by its task; the hold covers one not yet
-        // marked running, under the task it made (review round 5, Sol: a new run's slot was let go).
+        // marked running, under the task it made, so a new run's slot is not let go early.
         if (!opts.existingTaskId && task?.id) holdSlotFor(host, task.id, SLOT_HOLD_MS);
         return { task, launch, ...(continued ? { continued } : {}) };
       } catch (error) {

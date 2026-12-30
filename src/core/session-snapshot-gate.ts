@@ -15,7 +15,7 @@ function readModeFromEnv(): SnapshotStatusMode {
   const raw = process.env.WALNUT_SNAPSHOT_STATUS
   // Default flipped shadow → enforce (C4, 2026-08-13) after the shadow soak:
   // 4 days, 1880 divergence logs across 28 sessions, and in EVERY investigated
-  // incident (019a7fe5, 936b0a44, a172ce49, 176935b9) the snapshot side was
+  // incident (ab0001cd, ab0052cd, ab0054cd, ab0011cd) the snapshot side was
   // correct while the record was stale — shadow could see it but not write it,
   // so "finished but still shows Running" kept recurring. Enforce is bounded:
   // it gates legacy writers ONLY for sessions actively covered by snapshots

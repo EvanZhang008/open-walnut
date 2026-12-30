@@ -3,9 +3,8 @@
  * that tells a task so (card-answered.ts a pointer's notes, standing-asks.ts a mark's, and
  * pointerEndLine for a task whose own ask came back on him).
  *
- * 2026-12-24, the user, paraphrased: an open thread was merged into another one, nobody tracked the
- * matter any more, and a colleague waited over two days. A task waiting on a card had the same hole:
- * the card closed, moved or was merged, and nothing told it.
+ * A task that waits on a card must be told when that card closes, moves or is merged into another one:
+ * otherwise nobody tracks the matter any more, and the task waits for an answer that cannot come.
  *
  * The end is read from what the card, its task and the record it left SHOW, never from who wrote it:
  * a new way to close, merge or move a card ends it here too (tests/core/sessions/card-end.test.ts).
@@ -85,7 +84,7 @@ export const cardName = (card: Pick<OrgThread, 'id' | 'title'>, node: string, al
 export const cardFor = (card: Pick<OrgThread, 'id' | 'title'>, node: string, all: readonly Task[], told: boolean): string =>
   (told ? cardName(card, node, all) : `card ${card.id} of the task ${node}`);
 
-/** He replied there since the task pointed at it, or was told (`ref.at`), to none of what it waits on: the card asked in other words, and nobody read whether that was its decision (2026-12-25, a review: such a task was told that he wrote nothing to it). `apart`: read, and another decision. */
+/** He replied there since the task pointed at it, or was told (`ref.at`), to none of what it waits on: the card asked in other words, and nobody read whether that was its decision, so such a task must not be told that he wrote nothing to it. `apart`: read, and another decision. */
 export function repliedUnread(card: OrgThread, ref: DecisionPointer, apart: DecisionPointer['apart']): boolean {
   const its = hisRepliesSince(card, ref);
   return apart !== 'other' && card.messages.some((m) => repliesToDecision(card, m) && m.at > (ref.at ?? '') && !m.repick && !its.includes(m));
@@ -149,8 +148,8 @@ function asLeft(now: OrgThread | undefined, threadId: string, left: OrgThread | 
  * Whether a note may tell `task` the words of the place `node` whose card lists `tasks` (null: nothing says
  * which, so no): the one rule of every note (tests/core/told-card-one-rule-guard.test.ts). A task of the
  * holder's own project may, whatever mark the card carries: the private mark says that a task is not sent
- * to the service its project syncs to, never that the team beside it may not read it (2026-12-25: a lead's
- * own team was told of its cards by ids alone). The Inbox is no project here. An area is a wall of its own
+ * to the service its project syncs to, never that the team beside it may not read it (else a lead's
+ * own team would be told of its cards by ids alone). The Inbox is no project here. An area is a wall of its own
  * (router/same-area.ts): so only where the holder and every task the card lists are known and of the
  * reader's area. Any other task may where privacyAllows does. Pure.
  */

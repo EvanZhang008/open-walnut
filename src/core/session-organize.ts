@@ -103,8 +103,8 @@ async function placeViaJev(
 
     const answer = readChoice(answers.project);
     if (!answer) {
-      // Loud, and a fallback — the silent version of this branch once turned
-      // auto-organize off forever on a renamed answer key, with zero log lines.
+      // Loud, and a fallback: a silent return here would turn auto-organize off
+      // for good on a renamed answer key, with nothing in the log.
       log.web.warn('jev placement answer malformed — falling back to fast model', {
         answerKeys: Object.keys(answers),
       });
@@ -231,11 +231,10 @@ export async function organizeQuickStartTask(
 
   // No claim guard needed anymore: updateTask keeps a LOCAL task local on a
   // move into a provider-claimed project (the project is just a folder; nothing
-  // is pushed). The guard that used to sit here protected against the old
-  // behavior where this move flipped the source and PUSHED the task — which is
-  // how "Session: walnut" noise tasks multiplied in the user's real MS To-Do
-  // (19 copies by 2026-08-20). Now the placement is safe by construction, so
-  // the unattended pass may file the task anywhere the model suggests.
+  // is pushed). A move that flipped the source would PUSH the task and fill the
+  // external provider with duplicate auto-created session tasks. Because the
+  // source stays local, the placement is safe by construction, so the
+  // unattended pass may file the task anywhere the model suggests.
   await updateTask(taskId, {
     project: suggestion.project,
   }, { source: 'session-auto-organize' });

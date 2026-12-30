@@ -3,8 +3,8 @@
  * the session's CLI channels can't. Every other title channel (side_question,
  * the CLI's generate_session_title, the ACP self-report) rides the session's
  * control pipe, so a wedged daemon or a dead wrapper kills them all at once
- * (2026-08-23 repro: a local daemon that stopped answering hello at launch left
- * a task wearing `Session: walnut` through 49 minutes of real work). This
+ * (a local daemon that stops answering hello at launch would leave a task
+ * wearing its `Session: walnut` placeholder for the whole session). This
  * channel needs nothing from the session process — only the user's message
  * text — so it stays available in exactly those failure modes.
  *
@@ -26,7 +26,7 @@ export function buildTitleQuestion(message: string, placeholder: string, require
   return [
     'Generate a title for this session (it appears in the user\'s session list).',
     'Concise, 2-6 words, sentence case. Name the SPECIFIC subject — the thing being worked on — not the activity around it.',
-    'NEVER use filler verbs that restate that work is happening: "Handle", "Process", "Address", "Work on", "Look into", "Deal with". "Handle Slack thread request" says nothing; "CoreDNS OOM Slack thread" says which one.',
+    'NEVER use filler verbs that restate that work is happening: "Handle", "Process", "Address", "Work on", "Look into", "Deal with". "Handle Slack thread request" says nothing; "Seed list sorting Slack thread" says which one.',
     'Pull the most identifying nouns from the message (component, error, feature, ticket). If the message is only a pointer ("check this thread") with no identifiable subject yet, keep whatever concrete nouns exist and stay SHORT — a vague 3-word title beats a vague 7-word one.',
     ...(requirement ? [
       `MANDATORY RULE from the task system: ${requirement}`,
@@ -56,10 +56,10 @@ export function backendTitleAvailable(): boolean {
 /**
  * How long one title call may take. The deadline has to fit the CHANNEL, not just the
  * model: a direct API call answers in a second or two, but the default provider is now
- * the `claude` CLI, where one turn is a process spawn (measured 5-9s warm on an idle
- * Mac) that can also QUEUE behind up to MAX_CONCURRENT_CLI other background calls. At
- * a flat 15s that budget expired mid-spawn often enough that side-thread chips kept
- * their truncated label roughly half the time (observed on prod, 2026-09-04).
+ * the `claude` CLI, where one turn is a process spawn (several seconds even when warm)
+ * that can also QUEUE behind up to MAX_CONCURRENT_CLI other background calls. A flat
+ * 15s budget can expire mid-spawn, which leaves side-thread chips with their
+ * truncated label.
  */
 export async function titleBudgetMs(config: Config): Promise<number> {
   // 60 s on the CLI, LOCAL_FAST_CALL_BUDGET_MS on a model server the user hosts

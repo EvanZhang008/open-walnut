@@ -155,7 +155,7 @@ export function createWatcherTools(ctx: WatcherToolContext, deps: WatcherToolDep
       type: 'object',
       properties: {
         key: { type: 'string', description: 'Stable id of the source item this task is for.' },
-        title: { type: 'string', description: 'Short imperative title, e.g. "Reply to Dana about the invoice".' },
+        title: { type: 'string', description: 'Short imperative title, e.g. "Reply to Alice about the seed list".' },
         description: { type: 'string', description: 'What and why, including where it came from. A few lines.' },
         pin: {
           type: 'string',

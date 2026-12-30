@@ -239,7 +239,7 @@ const WILL_REAP_WARN_WINDOW_MS = 5 * 60 * 1000
 
 /**
  * How long a live session has been quiet since `from`, as its idle stop counts it: this machine's
- * awake time for a session it runs (the hours a Mac slept are no idle time: 2026-12-12 06:13Z), the
+ * awake time for a session it runs (the hours the machine slept are no idle time), the
  * wall clock for a host's, whose host was awake and held it all along (an always-on host; one that
  * sleeps counts its own sleep in its own idle scan, daemon-idle-scan.ts).
  */
@@ -1484,10 +1484,10 @@ export class SessionHealthMonitor {
         continue  // No manager and no output file (or remote sentinel) — skip
       }
 
-      // This machine's awake time only (quietMsOf): a Mac asleep is no session left idle. 2026-12-12 06:13Z, 15 s after a wake
-      // from 123 min of sleep, eight sessions were stopped as idle 126 to 235 min, three to twelve
-      // of those minutes awake (the Walnut VP among them: the user's next messages waited 96 to 123 s
-      // each for it to start again). Guard: tests/core/sessions/idle-clock-awake-ratchet.test.ts.
+      // This machine's awake time only (quietMsOf): a machine asleep is no session left idle.
+      // Counting wall clock would stop sessions as idle right after a wake, though they were quiet for
+      // only a few awake minutes, and the next message to each would wait for its process to start
+      // again. Guard: tests/core/sessions/idle-clock-awake-ratchet.test.ts.
       const idleDurationMs = quietMsOf(session, lastActiveMs, now)
 
       // ── session:will-reap (pre-death warning) ────────────────────────────
@@ -2229,7 +2229,7 @@ export class SessionHealthMonitor {
    * The event-driven status paths can all be defeated by ONE lost result event
    * (remote: daemon tailer freeze; local: server restart landing in the result
    * window) or a swallowed one (replay guard fed by a wrong resultEmitted seed —
-   * incident 10e7df54). This check re-derives the truth from the daemon STREAM
+   * incident ab0007cd). This check re-derives the truth from the daemon STREAM
    * file tail via reconcileProcessStatus() and converges the record AND the
    * task phase when the turn provably ended. It is deliberately conservative:
    *   - only debt shapes: process_status==='running', OR a settled record whose
@@ -2267,7 +2267,7 @@ export class SessionHealthMonitor {
     for (const session of sessions) {
       if (picked.length >= MAX_PER_TICK) break
       const recordDebt = session.process_status === 'running'
-      // Phase debt (incident 10e7df54): record settled but the linked task never
+      // Phase debt (incident ab0007cd): record settled but the linked task never
       // saw the (swallowed) result — stuck IN_PROGRESS with nothing to advance it.
       const settled = session.process_status === 'idle' || session.process_status === 'stopped'
         || session.process_status === 'error'
@@ -2699,7 +2699,7 @@ export class SessionHealthMonitor {
     // then cold-resumes the CLI, which for a whale session takes minutes before
     // any liveness signal (manager registration / snapshot) is visible — the
     // 30s tick landing inside that window flipped a 19-second-old IN_PROGRESS
-    // back to NEED_ACTION while the CLI was booting (incident 0dc8352f,
+    // back to NEED_ACTION while the CLI was booting (incident ab0006cd,
     // 2026-08-18: "Running but Agent Complete"). Anything written within the
     // grace window is in flight, not stuck; a genuinely stuck task ages past
     // this in one tick cycle.
@@ -2751,7 +2751,7 @@ export class SessionHealthMonitor {
       // still says 'stopped' (enforce mode suppresses the legacy running write
       // until the daemon snapshot lands) while a live manager is already
       // registered and its CLI is booting/streaming. For the reconciler that
-      // stale flag must not count as a death (incident 0dc8352f, 2026-08-18).
+      // stale flag must not count as a death (incident ab0006cd, 2026-08-18).
       if (!processAlive) {
         try {
           const { getRegisteredSessionManager } = await import('../providers/session-manager.js')
@@ -2785,7 +2785,7 @@ export class SessionHealthMonitor {
       // GUARD: if ALL dead sessions are remote and the daemon is currently disconnected
       // (status_reason === 'remote_unreachable'), liveness is UNKNOWN — a tunnel flap
       // causes isAlive→false but the CLI is likely still running on the remote host.
-      // Do NOT force WAIT from connectivity loss alone (inc-311a517d).
+      // Do NOT force WAIT from connectivity loss alone (inc-ab0301cd).
       //
       // NO Rule B (alive → force IN_PROGRESS): if process_status is accurate, Layer 1
       // already set IN_PROGRESS on session:input. If process_status is wrong (e.g. stuck

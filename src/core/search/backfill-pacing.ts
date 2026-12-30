@@ -8,11 +8,10 @@
  * (wiring.ts personWaitMs), so its 1 to 2 GB are his. Once he is away the batches run back to back.
  * A doc changed meanwhile waits for its vectors; keyword search finds it at once.
  *
- * Why not a slow walk beside him (2026-12-19 to 12-24: a 15 s batch every 135 s): the gap was under the
- * worker's 5 min idle stop, so the worker stayed for it. On the maintainer's Mac that kept it up for
- * 8.8 h of 2026-12-23, and those batches embedded 215 of the day's 2,821 passages; the rest came from
- * 3.4 h of runs while he was away. With two minutes the same day has 2.8 h of runs and 37 model loads
- * of about 20 s, and 2,258 of the passages; with five minutes 1.4 h and 982.
+ * Why not a slow walk beside him (say a 15 s batch every 135 s): the gap is under the worker's 5 min
+ * idle stop, so the worker stays up and holds its memory all the while, for few passages embedded. Why
+ * two minutes: a longer wait (five minutes) misses many of the short breaks and leaves far more passages
+ * without vectors; a shorter one costs more model loads, of about 20 s each.
  *
  * Someone who never leaves still gets a batch every VEC_PERSON_MAX_HOLD_MS.
  */
@@ -45,13 +44,13 @@ export function personActiveWaitMs(now: number, lastActivity: number | null, las
  *
  * A pause saves no work: the batches after it are the same, and the passage worker holds its 1 to 2 GB
  * through it. So it is short, enough for the loop and for others to get a turn (the worker runs two
- * threads, and only while the person is away). Until 2026-12-26 a busy CPU made it 10 s, and less than
- * 3 % free memory 15 s; on macOS that is every moment, since the kernel keeps free memory near zero and
- * counts its file cache as used (0.3 to 0.6 % read on a Mac under no pressure). Of the 9.5 h a day the
- * worker was up there, 3.3 h were these pauses. Pressure on macOS is the kernel's own level, which stops
- * the walk before this is asked (memory-pressure.ts); elsewhere little free memory still means little.
+ * threads, and only while the person is away). Less than 3 % free memory makes it 15 s, but not on macOS:
+ * there that is every moment, since the kernel keeps free memory near zero and counts its file cache as
+ * used (under 1 % reads as free even under no pressure). Pressure on macOS is the kernel's own level,
+ * which stops the walk before this is asked (memory-pressure.ts); elsewhere little free memory still
+ * means little.
  *
- * On a machine of few cores those two threads are most of it, so there a busy CPU still gets the 10 s.
+ * On a machine of few cores those two threads are most of it, so there a busy CPU gets a pause of 10 s.
  * After a batch that gave way to a query (`forQuery`) the next would give way too until the search has
  * been quiet for BACKFILL_QUERY_QUIET_MS, reading its docs each time for nothing.
  */

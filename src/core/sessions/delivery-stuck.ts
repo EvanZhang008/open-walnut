@@ -4,11 +4,10 @@
  * (health-monitor/alarms.ts) rings while any is, so none waits unseen; an agent settles each one
  * (settleHeldNote: deliver it now, or close it with a reason its sender hears).
  *
- * 2026-12-11 (the org reflection's delivery audit): a note "给 Evan 的聊天更新请用中文" held for a
- * stopped task waited 230 hours. Its sender was told once on day one; after that nobody looked, and
- * the only trace was a log warning a day. A no-reply note to a stopped session rides its next run by
- * design (held-notices-sweep.ts QUIET_WAITS.stopped), but a wait with no end and no owner is the
- * silent loss that delivery must never allow. Every waiting state
+ * A no-reply note to a stopped session rides its next run by design (held-notices-sweep.ts
+ * QUIET_WAITS.stopped), and that run may never come. Telling the sender once and logging a warning
+ * does not end the wait: one with no end and no owner is the silent loss that delivery must never
+ * allow. Every waiting state
  * of the delivery ledger (web/routes/delivery.ts DELIVERY_WAITING_STATES) has a counter here
  * (STUCK_SOURCES; tests/core/sessions/delivery-stuck.test.ts fails on a new one without).
  */
@@ -62,8 +61,8 @@ function stuckHeld(now: number): StuckMessage[] {
 /**
  * Why a parked row that waits for a person (delivery-retry.ts waitsForAPerson) is not stuck, or null
  * when it is:
- *  - a person's own (`sentBy: person`): his, in his chat with Retry and Discard;
- *  - one a person's Stop set aside (setAsideByStop): he decided it waits for his Retry;
+ *  - a person's own (`sentBy: person`): theirs, in their chat with Retry and Discard;
+ *  - one a person's Stop set aside (setAsideByStop): they decided it waits for their Retry;
  *  - a row of nobody known (no `sentBy`: written before it was kept, or a start's first line) in a
  *    session left alone (archived, its task complete): nothing waits on it, and Walnut never drops
  *    words it cannot tell are an agent's. In a session still in use it is counted, so it is seen;
@@ -83,8 +82,7 @@ function spareReason(r: QueuedMessage, rule: PersonWaitRule, retireAfterMs: numb
  * In a session's queue (session-queue-store.ts): pending, being sent or parked, less the parked rows
  * that wait for a person and are spared (spareReason), which come back in `spared`. An agent's row a
  * failure set aside is retired at 3 days (delivery-retry.ts SET_ASIDE_RETIRE_MS), before this limit.
- * 2026-12-11: nine set-aside rows (five in finished or archived sessions, the oldest from August)
- * kept this alarm ringing.
+ * Counting the spared rows would keep the alarm ringing with nothing for an agent to settle.
  */
 async function stuckQueued(now: number): Promise<{ stuck: StuckMessage[]; spared: StuckMessage[] }> {
   const [{ readQueueFileFresh }, { personWaitRule, RETIRE_AFTER_MS }] = await Promise.all([import('../session-queue-store.js'), import('./delivery-retry.js')]);
@@ -222,7 +220,7 @@ export async function settleHeldNote(mid: string, action: 'deliver' | 'close', w
     log.session.info('a held note was closed by hand', { messageId: mid, sessionId: hit.sid, why: reason });
     return { sessionId: hit.sid, settled: 1 };
   }
-  // A snoozed task is kept off his board until its snooze ends: a wake would put it back.
+  // A snoozed task is kept off the board until its snooze ends: a wake would put it back.
   const { getSessionByClaudeId } = await import('../session-tracker.js');
   const taskId = (await getSessionByClaudeId(sid).catch(() => null))?.taskId;
   if (taskId) {

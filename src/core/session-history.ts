@@ -2766,7 +2766,7 @@ export interface RecoveredSessionState {
   /** Task ids the CLI flagged `is_backgrounded:true` (task_updated patch). The CLI's own
    *  turn-end does NOT wait for these (it emits result+idle while they run), so they are
    *  excluded from `bgTasksInFlight` gating — but kept here so the live session can rebuild
-   *  its full set (UI still shows them). Incident 07fffbe5: dropping this field made a
+   *  its full set (UI still shows them). Incident ab0132cd: dropping this field made a
    *  16-min backgrounded grep hold a finished turn "Running". */
   bgBackgroundedIds?: string[];
   /** DERIVED count of still-running background tasks (non-terminal entries in `bgTasks`,
@@ -2797,7 +2797,7 @@ export interface RecoveredSessionState {
 /** Count background tasks whose status is non-terminal (still running). Derived view over
  *  the rebuilt task set — mirrors ClaudeCodeSession._runningBgCount so the replay and live
  *  paths agree by construction. `backgrounded` tasks (CLI's is_backgrounded flag) are
- *  excluded: the CLI's own turn-end doesn't wait for them (incident 07fffbe5). */
+ *  excluded: the CLI's own turn-end doesn't wait for them (incident ab0132cd). */
 function runningBgCount(bgTasks: Map<string, string>, terminal: Set<string>, backgrounded: Set<string>): number {
   let n = 0;
   for (const [id, status] of bgTasks) {
@@ -2904,7 +2904,7 @@ export async function recoverStateFromJsonl(sessionId: string, cwd?: string, hos
           const patch = (parsed as Record<string, unknown>).patch as Record<string, unknown> | undefined;
           const patchStatus = patch?.status as string | undefined;
           if (patchStatus) bgTasks.set(taskId, patchStatus);
-          // is_backgrounded → exclude from gating (see runningBgCount / incident 07fffbe5).
+          // is_backgrounded → exclude from gating (see runningBgCount / incident ab0132cd).
           if (patch?.is_backgrounded === true) bgBackgrounded.add(taskId);
         } else if (subtype === 'task_progress' && taskId != null) {
           if (!bgTasks.has(taskId)) bgTasks.set(taskId, 'running');
@@ -3039,7 +3039,7 @@ export async function recoverStateFromJsonl(sessionId: string, cwd?: string, hos
       if (type === 'control_cancel_request') {
         // The CLI WITHDREW the request (turn abort / restart) — it is no longer
         // answerable. Without this, recovery resurrects a request the CLI has
-        // already discarded (incident a172ce49: permanent Waiting badge).
+        // already discarded (incident ab0054cd: permanent Waiting badge).
         const cancel = parsed as { request_id?: string };
         if (cancel.request_id && state.pendingControlRequest?.request_id === cancel.request_id) {
           state.pendingControlRequest = undefined;

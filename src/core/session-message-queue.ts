@@ -14,12 +14,11 @@
  *
  * A pending row is retried forever: on every server boot (startup recovery) and
  * on every daemon reconnect. That is right for a transient failure (host asleep,
- * ssh down) and catastrophic for a permanent one. Observed: user messages sat
- * pending for 12 DAYS targeting sessions whose cwd had been deleted, so each
- * boot/reconnect ran the same doomed cycle — redeliver → cwd pre-flight aborts
- * the spawn → revert to pending — and published two error notifications per
- * session per cycle. Every deploy lit up the Errors rail with the same 12-day-old
- * failure.
+ * ssh down) and catastrophic for a permanent one. If a message targets a session
+ * whose cwd has been deleted, each boot/reconnect runs the same doomed cycle
+ * (redeliver → cwd pre-flight aborts the spawn → revert to pending) and publishes
+ * error notifications for that session every time. Without a parked state, every
+ * deploy would fill the Errors rail with the same old failure.
  *
  * Parking ends that loop AT THE SOURCE: the row stays on disk and visible, and no
  * boot or reconnect picks it up again. A person's Retry (unparkMessage) puts it back
@@ -531,10 +530,10 @@ export async function sendMessageToSession(
     const heldForMove = movingFrom({ sessionId }) ? switchHeldReason(sessionId) : heldBySwitch(areaRecord) ? MOVE_HELD_REASON : undefined;
     // A message lined up for after the running turn waits in the queue, parked, until that turn ends.
     const { AFTER_TURN_REASON, holdsForRunningTurn, noteAfterTurnHold } = await import('./sessions/queue-after-turn.js');
-    // His own words from the console (a chat line, a card reply) never wait for a turn's end: the
-    // session reads them at its next step, as it reads his chat. 2026-12-02: his card reply "need to
-    // wait after i alignwiht design" was held 936 s while the session wrote code for 15 minutes. A
-    // wait he asks for himself comes from his phone's send (source mobile, afterTurn), and is kept.
+    // The user's own words from the console (a chat line, a card reply) never wait for a turn's end:
+    // the session reads them at its next step. A card reply can change or stop the work in progress,
+    // so holding it through a long turn lets the session continue on outdated instructions. A wait
+    // the user asks for comes from the phone's send (source mobile, afterTurn), and is kept.
     // Its answer to an open prompt, and a move's hold, are another matter: the row goes with those.
     const heldForStop = personStop && !heldForMove ? PERSON_STOP_REASON : undefined;
     const heldForTurn = !heldForMove && !heldForStop && opts?.afterTurn === true && opts?.interrupt !== true && opts?.source !== 'ui' && await holdsForRunningTurn(sessionId)

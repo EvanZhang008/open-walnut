@@ -43,7 +43,7 @@ export interface TriggerTemplateOption {
 /** What `prepare` returns: the params to store, plus the words the trigger is shown with. */
 export interface TriggerTemplatePrepared {
   params: Record<string, string>
-  /** Short name for the routine card ("#eng-oncall: new messages"). */
+  /** Short name for the routine card ("#bakery-news: new messages"). */
   label: string
   /** One or two sentences for the user: what is watched, when it fires, what the session does. */
   description: string

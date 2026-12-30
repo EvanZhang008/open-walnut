@@ -1050,8 +1050,8 @@ export function targetClockCapMs(r: Pick<SessionRequest, 'createdAt' | 'pausedMs
 /**
  * Its target parked itself until a time past this deadline (WAITING with a wait_until): a pending
  * request past its deadline waits for that clock (plus TARGET_CLOCK_GRACE_MS) instead of its asker
- * hearing "no reply" now (2026-11-23, the org reflection: a lead got one notice of 7 requests whose
- * workers had each written they could only act at 9 am Seattle). Never past MAX_REPLY_TIMEOUT_SECS
+ * hearing "no reply" now: a target that has said when it can act is not silent, so a notice before
+ * that time would be a false alarm. Never past MAX_REPLY_TIMEOUT_SECS
  * from the ask. Atomic; the row with its new deadline, or null when it is no longer pending, not
  * overdue, the clock is not later, or that longest wait is reached (then its asker hears).
  */

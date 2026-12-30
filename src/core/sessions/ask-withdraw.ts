@@ -1,8 +1,7 @@
 /**
- * An answer given in the user's place can be taken back (2026-11-08, the Personal VP's reflection: it
- * answered a task's ask for the user on his words of the day before, found the task's email was one
- * he had since asked for, withdrew the answer in words, and Walnut still kept it: the ask never came
- * back to his Needs you, and only a letter was left).
+ * An answer given in the user's place can be taken back. The answer may rest on something the user has
+ * since changed, and withdrawing it in words alone would leave the stored answer in place: the ask
+ * would never come back to the user's Needs you.
  *
  * `task_ask_answer_withdraw` (POST /api/v1/tasks/:id/ask-answer/withdraw, and the Withdraw button
  * where the answer shows) removes one answer from Task.asks_answered / ask_answered, so answeredAbove

@@ -1,7 +1,7 @@
 /**
  * A lead, VP or Main answers a task's question to the user in the user's place (task_send
- * `answers_ask`; 2026-11-04, a VP's reflection: Main had decided six questions for the user and
- * written them into the lead's record, and the lead still sat in Needs you with them).
+ * `answers_ask`). Without it, a question decided for the user and only written into the asker's record
+ * would leave the asker in Needs you with it.
  *
  * Before the send: the caller must stand above the asking task (a task it is under, its lead or VP,
  * Main, or the person), and the task must hold an ask of the user now; the message is led by one
@@ -10,16 +10,15 @@
  * status (same-ask.ts answeredAbove) is no longer Needs you while it asks the same, whatever its
  * next report repeats.
  *
- * An answer never starts work the task is not doing (2026-11-06, the org reflection: a VP answered
- * the ask of a task whose session had stopped, and within 90 s it woke, pushed two commits and armed
- * a second trigger the VP then had to clean up). Only an open task whose session's CLI is alive takes
+ * An answer never starts work the task is not doing: a message to a task whose session has stopped
+ * would wake it, and it could change files or arm triggers nobody asked for. Only an open task whose session's CLI is alive takes
  * the answer as a message (`answerReach`); a COMPLETE task, or one with no session running, has it
  * recorded and taken off the user's Needs you, and nothing more: work there needs a task_start.
  *
- * An answer in the user's place never goes against what he already wrote in that task unseen
- * (2026-11-07, Main's reflection: Main said "local only" after his "submit the cr"): the answering
- * task is shown his words there, and one he wrote after the ask appeared refuses the answer until
- * it passes them back in user_words (user-spoke.ts).
+ * An answer in the user's place never goes against what the user already wrote in that task unseen,
+ * since it could contradict a direct instruction: the answering task is shown the user's words there,
+ * and any written after the ask appeared refuse the answer until it passes them back in user_words
+ * (user-spoke.ts).
  */
 import { taskIsOpen, tasksByIdOf } from '../task-tree-index.js';
 import { log } from '../../logging/index.js';
@@ -259,13 +258,13 @@ export async function prepareAskAnswer(
     ? target.status_report?.ask_own?.kind : undefined;
   const askMe = await asksPerson();
   const words = (userWords ?? '').replace(/\s+/g, ' ').trim();
-  // His words are checked in Walnut's own record, written after the ask, however short (2026-11-17:
-  // his "cahneg" in the VP's thread was refused as under 10 characters, and the ask stayed on his
-  // Needs you). Found, they go to the task with the answer; not found, the refusal says what to do.
+  // The user's words are checked in Walnut's own record, written after the ask, however short: a
+  // minimum length would refuse a valid one-word or mistyped reply and leave the ask in Needs you.
+  // Found, they go to the task with the answer; not found, the refusal says what to do.
   let usersWords: Extract<UsersWordsCheck, { ok: true }> | undefined;
   // A close hold this answer settles (answeredHold) is judged by its own kind (owed-kind.ts): one only
-  // the user decides, or one written before kinds were kept that names none, needs his words since it
-  // was put to him (2026-11-19, the Walnut VP).
+  // the user decides, or one written before kinds were kept that names none, needs the user's words
+  // written since it was put to the user.
   const hold = openOwed(target.result_report);
   const decision = decisionOfAsk(target, ask);
   const heldKind = hold && heldItems(hold, questionOf({ ask, ...decision })).length && holdNeedsUsersWords(hold, askMe) ? holdKind(hold) : undefined;
@@ -285,8 +284,8 @@ export async function prepareAskAnswer(
     if (!verdict.ok) throw new AskAnswerError('user_words', `${verdict.refusal} Or answer it without withdraw_ask.`);
     usersWords = verdict;
   }
-  // His words in the task come first: an answer in his place never goes against what he already
-  // wrote there unseen (2026-11-07, Main's reflection: "local only" after his "submit the cr").
+  // The user's words in the task come first: an answer in the user's place never goes against what
+  // the user already wrote there unseen.
   const check = caller ? await settleCheck(target, caller.id, userWords, 'sent', everything, { anyAsk: true }) : null;
   if (check?.refusal) throw new AskAnswerError('user_spoke_since', check.refusal);
   const userSaid = check?.said;

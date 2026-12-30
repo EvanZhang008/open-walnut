@@ -4,9 +4,9 @@
  * take a write, and a restart ends the episode anyway (the recovery edge is this process's own,
  * disk-watermark.ts onWritesResumed), so nothing after a restart would read it.
  *
- * 2026-12-12 and 12-15: a WeChat task that waited on its reader reconnecting (a wait on a machine,
- * never on the disk) was woken by "the data disk has room again" twice: every task whose report said
- * it waits on the machine was woken, whatever machine and whatever failure it named.
+ * Only a refused write counts. A task whose report says it waits on a machine may wait on another
+ * machine or another failure (a device reconnecting, say), so that report alone must not let
+ * "the data disk has room again" wake it.
  */
 
 /** Session id -> when its last write was refused. */
