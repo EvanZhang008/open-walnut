@@ -69,6 +69,8 @@ const W = vi.hoisted(() => {
     lacks: [] as string[],
     /** Every transfer.pack the daemons ran: where, and with which of the base options. */
     packs: [] as Array<{ cwd: string; haves: boolean; noBundle: boolean }>,
+    /** Each bundle's header, kept as it is made: a finished move removes its packs in the background. */
+    bundles: [] as string[],
     /** The Claude Code version every host's probe reports (null: no answer), and the experiments the config holds. */
     claudeVersion: null as string | null,
     experimental: {} as Record<string, boolean>,
@@ -283,6 +285,9 @@ const guardedSpawn = ((cmd: string, args: string[], o: Record<string, unknown>) 
   return spawn(cmd, args, o);
 });
 
+/** The commits every bundle made so far says its reader must hold. */
+const bundlePrereqs = () => W.bundles.flatMap((h) => h.split('\n').filter((l) => l.startsWith('-')).map((l) => l.slice(1, 41)));
+
 /** One host's daemon: the real move cores over that host's home, plus fs.readRange and fs.find. */
 function daemonFor(host: string): TransferConn {
   const home = W.homes[host];
@@ -299,7 +304,11 @@ function daemonFor(host: string): TransferConn {
     hasCapability: (c: string) => !W.lacks.includes(c),
     send: async (cmd, p) => {
       switch (cmd) {
-        case 'transfer.pack': W.packs.push({ cwd: String(p.cwd), haves: Array.isArray(p.haves), noBundle: p.noBundle === true }); return answer(() => pack.pack(p));
+        case 'transfer.pack': W.packs.push({ cwd: String(p.cwd), haves: Array.isArray(p.haves), noBundle: p.noBundle === true }); return answer(async () => {
+          const made = await pack.pack(p); const bundle = path.join(expand(String(p.outDir)), 'repo.bundle');
+          if (fs.existsSync(bundle)) W.bundles.push(fs.readFileSync(bundle).subarray(0, 600).toString('latin1').split('\n\n')[0]!);
+          return made;
+        });
         case 'transfer.realpath': return answer(async () => ({ path: fs.realpathSync(expand(String(p.path))) }));
         case 'transfer.scan': return answer(() => pack.scan(p));
         case 'transfer.apply': return W.failApply ? { ok: false, error: 'clone: the network is down', code: 'apply_failed' } : answer(() => pack.apply(p));
@@ -384,7 +393,7 @@ beforeEach(async () => {
   for (const h of Object.values(W.homes)) { fs.rmSync(h, { recursive: true, force: true }); fs.mkdirSync(h, { recursive: true }); }
   W.owner.clear(); W.stopRefused.clear(); W.stopsAtStart.length = 0;
   __setOwnerViewForTesting(async (rec) => W.owner.get(rec.claudeSessionId) ?? null);
-  W.starts.length = 0; W.stops.length = 0; W.failStart = false; W.failWith = null; W.stopAtStart = false; W.history = {}; W.changes = []; W.changesFail = false; W.packs = []; W.lacks = []; W.gate = null; W.failList = false; W.failApply = false; W.failTranscript = false;
+  W.starts.length = 0; W.stops.length = 0; W.failStart = false; W.failWith = null; W.stopAtStart = false; W.history = {}; W.changes = []; W.changesFail = false; W.packs = []; W.bundles = []; W.lacks = []; W.gate = null; W.failList = false; W.failApply = false; W.failTranscript = false;
   // Claude Code's own records are a describe of their own: elsewhere a move carries the work and the conversation as text.
   W.claudeVersion = null; W.experimental = { move_carries_engine_data: false }; W.wentBack = {}; W.stopAnswer = null; W.transcripts = {}; W.streams = {}; W.pictures = {}; W.hostTold = []; W.hostKnows = []; W.onStop = null;
   await mutateStore((st) => { st.queues = {}; }, false, true);
@@ -1032,11 +1041,9 @@ describe('task_move', () => {
     // One commit rode, on the cloud's own commit; from the remote's base it would have been four.
     expect(res.moved!.join('\n')).toContain('1 commit no remote has');
     // The bundle the move shipped needs only the target's own commit: one prerequisite, sharedHead.
-    const bundles = execFileSync('find', [W.root, '-name', 'repo.bundle'], { encoding: 'utf8' }).trim().split('\n').filter(Boolean)
-    expect(bundles.length).toBeGreaterThan(0)
-    const header = fs.readFileSync(bundles.at(-1)!).subarray(0, 600).toString('latin1').split('\n\n')[0]!
-    expect(header).toContain(head)
-    expect(header.split('\n').filter((l) => l.startsWith('-')).map((l) => l.slice(1, 41))).toEqual([sharedHead])
+    expect(W.bundles).toHaveLength(1)
+    expect(W.bundles[0]).toContain(head)
+    expect(bundlePrereqs()).toEqual([sharedHead])
   }, 120_000);
 
   it('a shared checkout whose session changes cannot be read stops the move while files there changed, and moves when none did', async () => {
@@ -1118,9 +1125,7 @@ describe('task_move', () => {
     expect(fs.readFileSync(`${dest}/.git/objects/info/alternates`, 'utf8').trim()).toBe(`${renamed}/.git/objects`);
     // A look at what the clone is, then one pack based on the cloud's commit: never a second one.
     expect(W.packs.filter((p) => p.cwd === clone)).toEqual([{ cwd: clone, haves: false, noBundle: true }, { cwd: clone, haves: true, noBundle: false }]);
-    const bundles = execFileSync('find', [W.root, '-name', 'repo.bundle'], { encoding: 'utf8' }).trim().split('\n').filter(Boolean);
-    const prereqs = bundles.flatMap((b) => fs.readFileSync(b).subarray(0, 600).toString('latin1').split('\n\n')[0]!.split('\n').filter((l) => l.startsWith('-')).map((l) => l.slice(1, 41)));
-    expect(prereqs).toEqual([sharedHead]);
+    expect(bundlePrereqs()).toEqual([sharedHead]);
   }, 120_000);
 
   it('placement: a first start on an overloaded Mac goes to the cloud host, in the task directory, from the cloud\'s own checkout', async () => {
@@ -1234,9 +1239,7 @@ describe('task_move', () => {
       expect(git(dest, ['rev-parse', 'HEAD'])).toBe(git(shared, ['rev-parse', 'HEAD']));
       // The probe carried no commit; the one pack after the choice is based on the cloud's commit.
       expect(W.packs.map((p) => [p.haves, p.noBundle])).toEqual([[false, true], [true, false]]);
-      const bundles = execFileSync('find', [W.root, '-name', 'repo.bundle'], { encoding: 'utf8' }).trim().split('\n').filter(Boolean);
-      const prereqs = bundles.flatMap((b) => fs.readFileSync(b).subarray(0, 600).toString('latin1').split('\n\n')[0]!.split('\n').filter((l) => l.startsWith('-')).map((l) => l.slice(1, 41)));
-      expect(prereqs).toEqual([cloudHas]);
+      expect(bundlePrereqs()).toEqual([cloudHas]);
     } finally {
       __setHostLoadProberForTesting(null);
     }
