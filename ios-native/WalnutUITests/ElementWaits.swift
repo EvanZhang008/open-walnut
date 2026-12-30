@@ -85,6 +85,14 @@ func waitForReachable(_ query: XCUIElementQuery, first: Bool = false, timeout: T
 /// is there reads it once, through this; `tests/web/ios-ui-test-predicate-wait-guard.test.ts` holds it.
 func readOnce(_ element: XCUIElement) -> XCUIElementSnapshot? { try? element.snapshot() }
 
+/// How long a wait for words just typed goes on, one limit for every such wait.
+///
+/// The simulator can hold the keys back for seconds and then deliver them all: a comment box still
+/// read "Is" more than 5 s after 53 characters were sent, and held the whole sentence in the
+/// snapshot taken 13 s later (2026-12-30, CI run 52507673243, SessionChangesUITests). A wait with a
+/// shorter limit of its own fails there though nothing was lost. It returns the moment the words are in.
+let typedWordsTimeout: TimeInterval = 15
+
 /// True once `element` reads `value`, within `timeout`.
 ///
 /// A field's value follows what was typed into it a moment later: `typeText` returns once the keys
@@ -92,13 +100,13 @@ func readOnce(_ element: XCUIElement) -> XCUIElementSnapshot? { try? element.sna
 /// (2026-11-16, CI on iOS 26.5: "Ty" for "Typed without voice", "Q" for "Quick question"). A
 /// count or a fold state read after a tap lags the same way. Every such read waits here;
 /// `tests/web/ios-ui-test-typed-value-guard.test.ts` fails on a typed field read at once again.
-func waitForValue(_ element: XCUIElement, _ value: String, timeout: TimeInterval = 15) -> Bool {
+func waitForValue(_ element: XCUIElement, _ value: String, timeout: TimeInterval = typedWordsTimeout) -> Bool {
     pollUntil(timeout: timeout) { (readOnce(element)?.value as? String) == value }
 }
 
 /// True once `element`'s value contains `text`, within `timeout`: `waitForValue` for a box that
 /// holds more than what was typed (a comment box, an editor that already had words).
-func waitForValueContaining(_ element: XCUIElement, _ text: String, timeout: TimeInterval = 15) -> Bool {
+func waitForValueContaining(_ element: XCUIElement, _ text: String, timeout: TimeInterval = typedWordsTimeout) -> Bool {
     pollUntil(timeout: timeout) { (readOnce(element)?.value as? String)?.contains(text) == true }
 }
 
@@ -169,7 +177,7 @@ extension XCUIElement {
     /// PermissionOptionsUITests), and that is what was sent. A secure field shows a dot for each letter, and a field may correct
     /// a word, so as many letters as were typed count too. It only waits: the test's own check says what is wrong when the text never came.
     /// `tests/web/ios-ui-test-typing-guard.test.ts` fails on a tap that comes right after a bare `typeText`.
-    func typeWhole(_ text: String, timeout: TimeInterval = 5) {
+    func typeWhole(_ text: String, timeout: TimeInterval = typedWordsTimeout) {
         let hint = placeholderValue ?? ""
         typeText(text)
         _ = pollUntil(timeout: timeout) {

@@ -71,7 +71,7 @@ final class SessionChangesUITests: XCTestCase {
         field.typeText(text)
         let typedAt = Date()
         var reads: [String] = []
-        let holds = pollUntil(timeout: 5) {
+        let holds = pollUntil(timeout: typedWordsTimeout) {
             let now = field.value as? String ?? ""
             reads.append(String(format: "%.1fs:%ld", Date().timeIntervalSince(typedAt), now.count))
             return now.contains(text)
