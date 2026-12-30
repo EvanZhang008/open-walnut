@@ -29,6 +29,7 @@ import { heuristicShortTitle } from './task-title-brake.js';
 import { ownWordsOf } from './own-words.js';
 import { ASK_WALNUT_PROJECT, GENERAL_AGENT_ID, askProjectFor, resolveAskAgent, stampedAgentId, type AskAgentRef } from './ask-agent.js';
 import { folderRecord } from './folder-record.js';
+import { refNamesId } from '../../lib/id-ref.js';
 import { namedModeFields } from './imported-mode.js';
 
 export interface QuickStartTaskMeta {
@@ -358,7 +359,7 @@ async function projectDefaultsLaunch(params: QuickStartParams, model: string | u
 
 /** The existing tasks a quick start is starting now: a move of one waits for its session instead (transfer/move-unstarted.ts). */
 const quickStarting = new Map<string, number>();
-export const isQuickStarting = (taskId: string): boolean => [...quickStarting.keys()].some((k) => taskId.startsWith(k));
+export const isQuickStarting = (taskId: string): boolean => [...quickStarting.keys()].some((k) => refNamesId(k, taskId, false));
 
 export async function quickStartSession(params: QuickStartParams): Promise<Task> {
   // As it was given (a prefix may do): the task itself is read only behind the host gate.

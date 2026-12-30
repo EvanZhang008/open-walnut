@@ -17,6 +17,7 @@ import { readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { SWEEP_OPTION } from '../../web/src/components/org/thread-sweep-frame'
+import { callsNamed } from '../helpers/source-calls'
 
 const ORG = join(__dirname, '../../web/src/components/org')
 const STYLES = join(__dirname, '../../web/src/styles')
@@ -39,7 +40,10 @@ describe('the sweep jumps in its own list only', () => {
     expect(hook).toMatch(/\breveal\(t, id\)/)
     expect(hook).toMatch(/scrollCardToTop\(root\.current, id, true\)/)
     const list = readFileSync(join(ORG, 'OrgThreads.tsx'), 'utf8')
-    expect(list).toMatch(/useThreadSweep\(\{[^}]*\breveal: \(t, stop\) => showCard\(t, undefined, stop\)/)
+    // The whole call: what else it is given may hold braces of its own.
+    const calls = callsNamed(list, ['useThreadSweep'], 'OrgThreads.tsx')
+    expect(calls).toHaveLength(1)
+    expect(calls[0]).toMatch(/\breveal: \(t, stop\) => showCard\(t, undefined, stop\)/)
     expect(list).toMatch(/useFocusedThread\(owner\?\.id, all, rootRef, showCard\)/)
   })
 })

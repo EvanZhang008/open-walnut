@@ -9,6 +9,7 @@
  */
 import type { EngineSwitchResult } from './engine-switch.js';
 import { MOVE_HELD_REASON, SWITCH_HELD_REASON } from '../relay-fates.js';
+import { matchIdRef } from '../../lib/id-ref.js';
 
 /** The code of a move refused because part of the conversation would be lost (engine-switch-loss.ts): the same try again fares no better. */
 export const CONVERSATION_LOSS_CODE = 'conversation_too_long';
@@ -68,9 +69,8 @@ export function isSwitching(taskId: string): boolean {
 
 /** A move of a task with no session is copying its files (transfer/move-unstarted.ts): it has no session to hold words for it. */
 export function isPlacing(idOrPrefix: string): boolean {
-  for (const [id, sw] of inFlight) if (sw.from === '' && id.startsWith(idOrPrefix)) return true;
-  for (const [id, from] of cutMoves) if (from === '' && id.startsWith(idOrPrefix)) return true;
-  return false;
+  const ids = new Set([...inFlight.keys(), ...cutMoves.keys()]);
+  return matchIdRef(ids, idOrPrefix, (id) => id).some((id) => inFlight.get(id)?.from === '' || cutMoves.get(id) === '');
 }
 
 /** The task whose running switch replaces `sessionId`, if any: that session takes no new turn meanwhile. */
