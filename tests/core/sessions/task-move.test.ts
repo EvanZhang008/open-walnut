@@ -71,6 +71,8 @@ const W = vi.hoisted(() => {
     experimental: {} as Record<string, boolean>,
     /** fs.writePart of the move's transcript.md fails (a full disk on the target). */
     failTranscript: false,
+    /** Its host's answer to a stop, waited for: the stop then runs through the real session-stop.ts (null: stopped at once). */
+    stopAnswer: null as Promise<Record<string, unknown>> | null,
     /** Sessions that went back in place and wrote no line since: the point each went back to (copy-source.ts pendingCutOf). */
     wentBack: {} as Record<string, { rewoundAtMessageUuid: string; rewoundAtRowId?: string }>,
   };
@@ -144,6 +146,12 @@ vi.mock('../../../src/core/sessions/session-lifecycle.js', () => ({
     W.stops.push(sid);
     // A stop its owner does not confirm (a CLI that will not end): the real result shape.
     if (W.stopRefused.has(sid)) return { status: 'pending', sessionId: sid };
+    if (W.stopAnswer) {
+      const { sessionStops } = await import('../../../src/core/sessions/session-stop.js');
+      const r = await sessionStops.request(sid, { by: 'walnut', why: 'session_replaced' });
+      if (r.state === 'confirmed') W.owner.delete(sid);
+      return { status: r.state === 'confirmed' ? 'terminated' : 'pending', sessionId: sid, stopRequest: r };
+    }
     const { updateSessionRecord } = await import('../../../src/core/session-tracker.js');
     await updateSessionRecord(sid, { process_status: 'stopped' } as never);
     // The CLI ended: its owner holds no live process of it any more.
@@ -207,7 +215,7 @@ const cloudClaude = (claude: Record<string, unknown> = {}) => setHostReadinessFo
 import { placeStartByLoad } from '../../../src/core/sessions/start-placement.js';
 import { HostsFullError } from '../../../src/core/sessions/host-admission.js';
 import { __setPathsCheckerForTesting } from '../../../src/core/hosts/named-paths.js';
-import { sendMessageToSession } from '../../../src/core/session-message-queue.js';
+import { enqueueMessage, sendMessageToSession } from '../../../src/core/session-message-queue.js';
 import { performSessionSend } from '../../../src/core/sessions/session-send-core.js';
 import { MOVE_HELD_REASON } from '../../../src/core/sessions/engine-switch-io.js';
 import { __setHostProbeForTesting } from '../../../src/core/sessions/host-lost.js';
@@ -337,7 +345,7 @@ beforeEach(async () => {
   W.owner.clear(); W.stopRefused.clear(); W.stopsAtStart.length = 0;
   __setOwnerViewForTesting(async (rec) => W.owner.get(rec.claudeSessionId) ?? null);
   W.starts.length = 0; W.stops.length = 0; W.failStart = false; W.failWith = null; W.stopAtStart = false; W.history = {}; W.changes = []; W.changesFail = false; W.packs = []; W.lacks = []; W.gate = null; W.failList = false; W.failApply = false; W.failTranscript = false;
-  W.claudeVersion = null; W.experimental = {}; W.wentBack = {};
+  W.claudeVersion = null; W.experimental = {}; W.wentBack = {}; W.stopAnswer = null;
   await mutateStore((st) => { st.queues = {}; }, false, true);
   _resetSwitchFlightForTesting();
   __setTransferConnectionResolverForTesting(async (host) => (W.homes[host] ? [daemonFor(host)] : []));
@@ -1230,6 +1238,29 @@ describe('task_move', () => {
     expect(parseNotSignedIn(failed?.error)).toMatchObject({ engine: 'antigravity', hostName: 'cloud', line: expect.stringContaining('the copied work is kept at') });
   }, 120_000);
 
+  it('a move whose old session cannot be stopped gives it back what came meanwhile, free to be sent', async () => {
+    const { taskId, sid } = await taskInSharedCheckout();
+    const { sessionStops } = await import('../../../src/core/sessions/session-stop.js');
+    const deps = (sessionStops as unknown as { deps: { connection: unknown } }).deps;
+    const real = deps.connection;
+    let answer!: (r: Record<string, unknown>) => void;
+    W.stopAnswer = new Promise((r) => { answer = r; });
+    W.owner.set(sid, { alive: true, hold: 'idle' } as never);
+    deps.connection = async () => ({ connected: true, hasCapability: () => true, send: () => W.stopAnswer });
+    try {
+      const moving = requestEngineSwitch({ taskId, engine: 'claude', host: 'cloud', message: 'Carry on.', source: 'test' }).catch((e: unknown) => e);
+      await vi.waitFor(async () => expect((await getSessionByClaudeId(sid))?.stopRequest?.state).toBe('pending'), { timeout: loadScaled(60_000), interval: 20 });
+      const row = await sendMessageToSession(sid, 'Also add a test.', { source: 'ui', taskId });
+      // One held before the stop was asked carries the fence of that moment.
+      await mutateStore((s) => { s.queues[sid]!.push({ ...s.queues[sid]![0]!, id: 'qm-earlier', stopFence: undefined }); }, true, true);
+      answer({ ok: false, error: 'not now' });
+      expect(await moving).toMatchObject({ code: 'old_session_live' });
+      const fence = await sessionStops.fence(sid);
+      const rows = (await getStore()).queues[sid] ?? [];
+      expect(rows.map((r) => [r.id, r.status, r.stopFence])).toEqual([[row.id, 'pending', fence], ['qm-earlier', 'pending', fence]]);
+    } finally { deps.connection = real; }
+  }, 120_000);
+
   it('a message sent while the task moves is held at once (never waits for the copy) and goes with the task', async () => {
     const { taskId, sid } = await taskInSharedCheckout();
     let open!: () => void;
@@ -1273,9 +1304,24 @@ describe('task_move', () => {
    * Every way words reach a task, while it moves. 2026-12-29: a trigger fired 22 s into a move, found no
    * session that was not archived, queued a second start behind a full host, and the queue dropped it
    * with its words once the move's own session came up. Each door is held on the old session and goes
-   * into the new one, once.
+   * into the new one, once. 2026-12-30: in the seconds before, while the old session's stop waited for its
+   * host, every door was refused ("Session stop is awaiting host confirmation") and nobody sent it again.
    */
-  describe('while it moves, whatever comes for the task goes into its new session once', () => {
+  describe.each(['the old session\'s stop waits for its host', 'its work is copied'] as const)('while it moves (%s), whatever comes for the task goes into its new session once', (when) => {
+    const stopping = when !== 'its work is copied';
+    // The real stop (session-stop.ts) on both sides of its host's answer, so the fences are the real ones.
+    let answerStop!: () => void;
+    let deps: { connection: unknown };
+    let connection: unknown;
+    beforeEach(async () => {
+      const { sessionStops } = await import('../../../src/core/sessions/session-stop.js');
+      deps = (sessionStops as unknown as { deps: { connection: unknown } }).deps;
+      connection = deps.connection;
+      W.stopAnswer = new Promise((r) => { answerStop = () => r({ ok: true, stopped: true }); });
+      deps.connection = async () => ({ connected: true, hasCapability: () => true, send: () => W.stopAnswer });
+      if (!stopping) answerStop();
+    });
+    afterEach(() => { answerStop(); deps.connection = connection; });
     const FIRE = { check: { host: '__local__', run: 'true' }, executor: { type: 'session', config: { target: '', prompt: 'Look.' } }, id: 'watch-1', name: 'Pier watch', state: {} };
     const fireText = (words: string) => `<walnut-message kind="trigger" from="Trigger: Pier watch">\n${words}\n</walnut-message>`;
     const midMove = async (during: (at: { taskId: string; sid: string }) => Promise<void>) => {
@@ -1283,8 +1329,9 @@ describe('task_move', () => {
       let open!: () => void;
       W.gate = new Promise<void>((r) => { open = r; });
       const moving = requestEngineSwitch({ taskId, engine: 'claude', host: 'cloud', message: 'Carry on.', source: 'test' });
-      await vi.waitFor(() => expect(W.starts).toHaveLength(1), { timeout: loadScaled(60_000), interval: 50 });
-      try { await during({ taskId, sid }); } finally { open(); await moving.catch(() => {}); }
+      if (stopping) await vi.waitFor(async () => expect((await getSessionByClaudeId(sid))?.stopRequest?.state).toBe('pending'), { timeout: loadScaled(60_000), interval: 20 });
+      else await vi.waitFor(() => expect(W.starts).toHaveLength(1), { timeout: loadScaled(60_000), interval: 50 });
+      try { await during({ taskId, sid }); } finally { answerStop(); open(); await moving.catch(() => {}); }
       const res = await moving;
       expect(res.state).toBe('done');
       // The move's own start is the only one: nothing brought up a second session beside it.
@@ -1306,6 +1353,16 @@ describe('task_move', () => {
       return createSessionExecutor().run(job, (job as { executor: never }).executor, fireText(words), { messageId } as never);
     };
 
+    /** The phone's words as the leader's link takes them from the companion, sent under `stopFence`. */
+    const relayed = async (sessionId: string, stopFence: string | null) => {
+      const { DaemonConnection } = await import('../../../src/providers/daemon-connection.js');
+      const conn = new DaemonConnection('__local__', null) as unknown as { send: unknown; handleMessageRequest(e: unknown): Promise<void> };
+      const sent: Array<Record<string, unknown>> = [];
+      conn.send = async (_cmd: string, params: Record<string, unknown>) => { sent.push(params); return { ok: true }; };
+      await conn.handleMessageRequest({ relayId: 1, sessionId, message: 'HERON', messageId: 'qm-mobile-heron', stopFence });
+      return sent[0];
+    };
+
     it.each([
       ['a trigger fire', async (taskId: string) => { await fire(taskId, 'HERON', 'qm-trigger-fheron'); }],
       ['a start of the task with words (Start, a routine launch)', async (taskId: string) => {
@@ -1313,6 +1370,19 @@ describe('task_move', () => {
         await quickStartSession({ message: 'HERON', cwd: shared, existingTaskId: taskId, source: 'routine-trigger' } as never);
       }],
       ['a message to the task', async (taskId: string) => { await performSessionSend({ to: taskId, text: 'HERON', expectReply: false }); }],
+      ['his words in the web console', async (taskId: string, sid: string) => { await sendMessageToSession(sid, 'HERON', { source: 'ui', taskId }); }],
+      ['his words from the phone, sent before it knew of any stop', async (_taskId: string, sid: string) => { expect(await relayed(sid, null)).toMatchObject({ result: { messageId: 'qm-mobile-heron' } }); }],
+      ['his words from the phone, sent under the move\'s own stop', async (_taskId: string, sid: string) => {
+        expect(await relayed(sid, (await getSessionByClaudeId(sid))!.stopRequest!.id)).toMatchObject({ result: { messageId: 'qm-mobile-heron' } });
+      }],
+      ['a row queued as it is (his answer to a letter while a prompt waits)', async (_taskId: string, sid: string) => { await enqueueMessage(sid, 'HERON', { sentBy: 'person' }); }],
+      ['an answer Walnut delivers only to a live session', async (taskId: string, sid: string) => {
+        const { answerReach, liveDelivery } = await import('../../../src/core/sessions/ask-answer.js');
+        const { deliverToSession } = await import('../../../src/core/sessions/session-send-core.js');
+        const rec = (await getSessionByClaudeId(sid))!;
+        expect(answerReach({ phase: 'IN_PROGRESS' }, [rec])).toEqual({ wakes: true });
+        await deliverToSession(rec, { busText: 'HERON', enqueueText: 'HERON', source: 'peer', taskId, liveOnly: await liveDelivery(sid) });
+      }],
       ['an answer to what it asked, or a notice from its team', async (taskId: string, sid: string) => {
         const { resolveReplyDestination } = await import('../../../src/core/sessions/reply-routing.js');
         const { resolveParentDestination } = await import('../../../src/core/sessions/subtask-notices.js');

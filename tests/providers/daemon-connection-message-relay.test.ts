@@ -207,6 +207,24 @@ describe('handleMessageRequest', () => {
     expect(await getQueue(SID)).toEqual([])
   })
 
+  // A switch's or a move's own stop (switch-stop.ts) says nothing about his words: kept and asked again while
+  // it waits, taken once it is over, whichever stop the phone knew of.
+  it('a stop that makes room for another session refuses nothing for good', async () => {
+    const stop = { id: 'move-stop', why: 'session_replaced', over: 'older-stop' }
+    getSessionMock.mockResolvedValue({ taskId: 'task-9', stopRequest: { ...stop, state: 'pending' } })
+    const { conn, sent } = makeConn()
+    const words = { sessionId: SID, message: 'on its way', messageId: 'qm-under-move', stopFence: 'older-stop' }
+    await fire(conn, { relayId: 26, ...words })
+    expect(sent[0].params.errorKind).toBe('not_stored')
+    getSessionMock.mockResolvedValue({ taskId: 'task-9', stopRequest: { ...stop, state: 'confirmed' } })
+    await fire(conn, { relayId: 27, ...words })
+    expect(sent[1].params.result).toEqual({ messageId: 'qm-under-move' })
+    expect(await getQueue(SID)).toHaveLength(1)
+    // From before a person's stop the move came after: refused, as ever.
+    await fire(conn, { relayId: 28, ...words, messageId: 'qm-before-his-stop', stopFence: 'much-older-stop' })
+    expect(sent[2].params.errorKind).toBe('session_stopped')
+  })
+
   it('unknown session answers errorKind not_found', async () => {
     getSessionMock.mockResolvedValue(null)
     const { conn, sent } = makeConn()

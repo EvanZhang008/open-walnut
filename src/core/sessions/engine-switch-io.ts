@@ -70,16 +70,33 @@ export function releaseMoveHeld(r: HeldRow): HeldRow {
   return { ...leftParked(r), status: 'pending' };
 }
 
+/** The stop a row put in line on `sessionId` now is fenced by (null: none); undefined while one is pending: the row keeps its own. */
+async function fenceNow(sessionId: string): Promise<string | null | undefined> {
+  const { getSessionByClaudeId } = await import('../session-tracker.js');
+  const stop = (await getSessionByClaudeId(sessionId).catch(() => null))?.stopRequest;
+  return stop?.state === 'pending' ? undefined : (stop?.id ?? null);
+}
+
+function withFence<T extends { stopFence?: string }>(row: T, fence: string | null | undefined): T {
+  if (fence === undefined) return row;
+  const { stopFence: _own, ...rest } = row;
+  return { ...rest, ...(fence ? { stopFence: fence } : {}) } as T;
+}
+
 /** Release the rows held for a move on `sessionId`, in place. How many were released. */
 export async function releaseMoveHeldRows(sessionId: string): Promise<number> {
   const { mutateStore } = await import('../session-queue-store.js');
+  // Under the session's stop now (putQueuedRows): one held before the move asked for its stop would read as
+  // from before it, and be set aside.
+  const fence = await fenceNow(sessionId);
   const released = await mutateStore((s) => {
     const rows = s.queues[sessionId];
     const ids: string[] = [];
     if (rows) s.queues[sessionId] = rows.map((r) => {
       const out = releaseMoveHeld(r);
-      if (out !== r) ids.push(r.id);
-      return out;
+      if (out === r) return r;
+      ids.push(r.id);
+      return withFence(out, fence);
     });
     return ids;
   }, false, true);
@@ -120,17 +137,14 @@ export async function putQueuedRows(sessionId: string, rows: HeldRow[], switchId
   // session it goes to now, so a delivery does not park it as one a stop came ahead of (a
   // restored session's stop that was withdrawn, a new session with no stop yet). Under a
   // pending stop the row keeps its own and waits for that stop like the rest.
-  const { getSessionByClaudeId } = await import('../session-tracker.js');
-  const stop = (await getSessionByClaudeId(sessionId).catch(() => null))?.stopRequest;
-  const fence = stop?.state === 'pending' ? undefined : (stop?.id ?? null);
+  const fence = await fenceNow(sessionId);
   const now = Date.now();
   return landTransit(switchId, sessionId, {
     rows,
     prepare: (row) => {
       const r = opts?.release ? releaseMoveHeld(row) : row;
-      const { lineUuid: _l, lineTries: _t, lineTracked: _k, stopFence: own, ...rest } = closeTaken(r, now);
-      const f = fence === undefined ? own : fence;
-      return { ...rest, ...(f ? { stopFence: f } : {}), sessionId };
+      const { lineUuid: _l, lineTries: _t, lineTracked: _k, ...rest } = closeTaken(r, now);
+      return { ...withFence(rest, fence), sessionId };
     },
   });
 }

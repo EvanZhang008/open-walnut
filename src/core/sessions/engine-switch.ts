@@ -677,7 +677,9 @@ export function runEngineSwitch(taskId: string, state: EngineSwitchState, opts: 
   // From the start on, and a step with its own deadline, leave the wait (noLinkWait).
   const work = (state.move ? withLinkWait(MOVE_LINK_WAIT_MS, () => execute(taskId, state, opts)) : execute(taskId, state, opts)).then(async (r) => {
     inFlight.delete(taskId);
-    if (state.move && r.state === 'done' && r.fromSessionId && r.sessionId) await carryLateRows(taskId, r.fromSessionId, r.sessionId);
+    if (r.state === 'done' && r.fromSessionId && r.sessionId) await carryLateRows(taskId, r.fromSessionId, r.sessionId);
+    // It waits for the session's turn: that session takes messages meanwhile, one held at this look included.
+    else if (r.state === 'pending') await releaseToOldSession(taskId, state.from_session_id);
     return r;
   }, (err: unknown) => { inFlight.delete(taskId); throw err; }).finally(() => clearSwitchRunning(taskId, marker));
   cutMoveDecided(taskId);
@@ -710,8 +712,8 @@ export async function runLine(line: ReadonlyArray<{ taskId: string; switchId: st
 }
 
 /**
- * A message whose send resolved to the old session while the move was handing over lands there
- * after the move took its rows: it goes to the new session too, never stays on an archived one.
+ * A message whose send resolved to the old session while the switch or the move ran lands there
+ * after its rows were taken: it goes to the new session too, never stays on an archived one.
  */
 export async function carryLateRows(taskId: string, from: string, to: string, attempt = 0): Promise<void> {
   try {

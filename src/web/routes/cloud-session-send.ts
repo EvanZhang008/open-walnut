@@ -195,18 +195,23 @@ async function cloudSendOnce(
   const hostName = cloudSessionHostName(projected)
   // The latest stop this companion knows of: the session list's, or the one the
   // Mac named when the phone's stop through here finished (the list lags it).
-  // A stop the Mac has not confirmed yet holds every path, the direct one too.
+  // A stop the Mac has not confirmed yet holds every path, the direct one too: but for a switch's or a
+  // move's (switch-stop.ts), whose messages the Mac takes and carries to the task's next session.
   const { latestKnownStop } = await import('../../core/sessions/cloud-stop-fence.js')
   const latestStop = await latestKnownStop(sessionId, projected.stopRequest)
   if (latestStop?.state === 'pending') {
-    // Stopped because its host could not be reached (sessions/host-lost.ts): no confirmation is coming soon.
+    // Stopped because its host could not be reached (sessions/host-lost.ts): no confirmation is coming soon,
+    // and no relay goes through that host.
     const { isHostLostStopError } = await import('../../core/sessions/host-lost.js')
     if (isHostLostStopError((latestStop as { error?: string }).error)) {
       sendError(res, 409, 'stop_pending', `${hostName} could not be reached, so this session was stopped. Move its task to another host to carry on.`)
       return
     }
-    sendError(res, 409, 'stop_pending', `Wait for ${hostName} to confirm the stop before sending a new message.`)
-    return
+    const { isSwitchStop } = await import('../../core/sessions/switch-stop.js')
+    if (!isSwitchStop(latestStop)) {
+      sendError(res, 409, 'stop_pending', `Wait for ${hostName} to confirm the stop before sending a new message.`)
+      return
+    }
   }
   const bridges = await import('../ws/bridge-registry.js')
   const { bridgeRequest, BridgeOfflineError } = bridges

@@ -4764,7 +4764,7 @@ export interface SessionRecord {
    *  status_reason 'expected_teardown'; gone once the session moves on. A person's end is 'user_terminated'. */
   endCause?: EndCause;
   /** The newest stop asked of it. `by`, `why`: who asked and why (EndCause); absent on one from before 2026-12-29. */
-  stopRequest?: { id: string; requestedAt: string; state: 'pending' | 'confirmed' | 'failed'; by?: string; why?: EndCause['why']; error?: string; /** Failed because the host refused it (sessions/stop-refusals.ts): nothing was stopped. */ refused?: true };
+  stopRequest?: { id: string; requestedAt: string; state: 'pending' | 'confirmed' | 'failed'; by?: string; why?: EndCause['why']; error?: string; /** The stop before it, on one an engine switch or a move asked (sessions/switch-stop.ts); null: there was none. */ over?: string | null; /** Failed because the host refused it (sessions/stop-refusals.ts): nothing was stopped. */ refused?: true };
   /** The stop its completed task decided that has not reached its CLI yet (sessions/task-complete-stop.ts):
    *  'turn_end', it completed its own task mid-turn and is stopped when that turn ends (watched again
    *  after a restart, deadline from `at`); 'undelivered', its host's daemon was not connected, so the

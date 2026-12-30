@@ -151,6 +151,24 @@ describe('durable relay path', () => {
     expect(bridgeRequestMock).not.toHaveBeenCalled()
   })
 
+  it('a switch\'s or a move\'s own pending stop refuses nothing: the primary carries the message on', async () => {
+    stopRequest = { id: 'stop-4', state: 'pending', why: 'session_replaced', over: null } as never
+    bridgeRequestMock.mockResolvedValue({ ok: true })
+    const res = await request(createApp()).post(`/api/v1/sessions/${SID}/messages`).send({ text: 'on its way' })
+    expect(res.status).toBe(202)
+    expect(callsByCmd()).toEqual(['session.message'])
+  })
+
+  it('a message held here while a move stops the session waits for the primary, never goes to the host directly', async () => {
+    stopRequest = { id: 'stop-5', state: 'pending', why: 'session_replaced', over: null } as never
+    // The host answers that no primary is behind it: the one case that opens the direct path.
+    bridgeRequestMock.mockImplementation(async (_host: string, cmd: string) => (cmd === 'session.message' ? { ok: false, error: 'no primary server connected' } : { ok: true }))
+    const res = await request(createApp()).post(`/api/v1/sessions/${SID}/messages`).send({ text: 'on its way' })
+    expect(res.status).toBe(202)
+    expect(res.body.queued).toBe(true)
+    expect(callsByCmd().filter((cmd) => cmd !== 'session.message')).toEqual([])
+  })
+
   it('maps a stale-fence rejection to a domain error without fallback', async () => {
     bridgeRequestMock.mockResolvedValue({ ok: false, errorKind: 'session_stopped', error: 'Message predates the latest stop' })
     const res = await request(createApp()).post(`/api/v1/sessions/${SID}/messages`).send({ text: 'old' })

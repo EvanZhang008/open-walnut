@@ -15,8 +15,9 @@ type StopRequest = NonNullable<SessionRecord['stopRequest']>
 /** Who asked for `request` and why; undefined on one recorded before stops kept it. */
 const causeOf = (request: StopRequest): EndCause | undefined => (request.by ? { by: request.by, why: request.why ?? 'unknown' } : undefined)
 /** What a settled request keeps of the one that was asked. */
-const asked = (request: StopRequest): Pick<StopRequest, 'id' | 'requestedAt' | 'by' | 'why'> => ({
+const asked = (request: StopRequest): Pick<StopRequest, 'id' | 'requestedAt' | 'by' | 'why' | 'over'> => ({
   id: request.id, requestedAt: request.requestedAt, ...(request.by ? { by: request.by, why: request.why } : {}),
+  ...(request.over !== undefined ? { over: request.over } : {}),
 })
 
 export class SessionStopSupersededError extends Error {
@@ -133,9 +134,9 @@ export class SessionStopCoordinator {
     return record?.stopRequest?.id ?? null
   }
 
-  /** The newest stop's id, one still waiting for its host included: the fence of a row that stop itself sets aside. */
-  async lastStopId(sid: string): Promise<string | null> {
-    return (await this.deps.get(sid))?.stopRequest?.id ?? null
+  /** The newest stop, one still waiting for its host included. Its id fences a row that no send of this session waits on: one that stop sets aside, or one that goes on with the task (switch-stop.ts). */
+  async lastStop(sid: string): Promise<StopRequest | null> {
+    return (await this.deps.get(sid))?.stopRequest ?? null
   }
 
   async dispatch<T>(sid: string, fence: string | null, send: () => Promise<T>): Promise<T> {
@@ -155,9 +156,12 @@ export class SessionStopCoordinator {
       // task's stop does over one of Walnut's own.
       const held = waiting && causeOf(waiting)
       const theirs = !!held && !!cause && outranks(cause, held)
+      // A switch's stop names the one before it (switch-stop.ts): one still waiting is the switch's from here
+      // on. A person's Stop over a switch's is a Stop again.
+      const over = cause?.why !== 'session_replaced' ? undefined : waiting ? (waiting.over !== undefined ? waiting.over : waiting.id) : current.stopRequest?.id ?? null
       const stopRequest: StopRequest = waiting
-        ? { ...waiting, ...(theirs ? { by: cause.by, why: cause.why } : {}) }
-        : { id: randomUUID(), requestedAt: new Date().toISOString(), state: 'pending', ...(cause ? { by: cause.by, why: cause.why } : {}) }
+        ? { ...waiting, ...(theirs ? { by: cause.by, why: cause.why, over: undefined } : {}), ...(over !== undefined ? { over } : {}) }
+        : { ...(over !== undefined ? { over } : {}), id: randomUUID(), requestedAt: new Date().toISOString(), state: 'pending', ...(cause ? { by: cause.by, why: cause.why } : {}) }
       if (current.stopRequest?.id !== stopRequest.id) this.asides.set(stopRequest.id, { from: current.stopRequest?.id ?? null, ids: [] })
       const record = await this.deps.save(sid, { stopRequest })
       this.deps.changed(record)
@@ -288,7 +292,7 @@ export class SessionStopCoordinator {
       this.retries.get(sid)?.cancel()
       this.retries.delete(sid)
       this.asides.delete(id)
-      const withdrawn: StopRequest = { id, requestedAt: request.requestedAt, state: 'failed', error: `Withdrawn: ${why}` }
+      const withdrawn: StopRequest = { id, requestedAt: request.requestedAt, state: 'failed', error: `Withdrawn: ${why}`, ...(request.over !== undefined ? { over: request.over } : {}) }
       const updated = await this.deps.confirm(sid, withdrawn)
       if (!updated) return false
       await this.deps.unpark?.(sid, request.requestedAt, id)

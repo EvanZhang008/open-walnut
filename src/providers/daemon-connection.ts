@@ -399,10 +399,13 @@ async function relayedRowOvertakenByStop(messageId: string): Promise<boolean> {
   const { findQueuedMessage } = await import('../core/session-message-queue.js')
   const row = await findQueuedMessage(messageId)
   if (!row || (row.status !== 'pending' && row.status !== 'parked')) return false
-  const { STOP_PARKED_REASON } = await import('../core/relay-fates.js')
+  const { MOVE_HELD_REASON, STOP_PARKED_REASON } = await import('../core/relay-fates.js')
   if (row.status === 'parked' && row.parkedReason === STOP_PARKED_REASON) return true
+  // It goes on with its task to the next session, whatever stop ended this one.
+  if (row.status === 'parked' && row.parkedReason === MOVE_HELD_REASON) return false
   const { sessionStops } = await import('../core/sessions/session-stop.js')
-  return (row.stopFence ?? null) !== await sessionStops.fence(row.sessionId)
+  const { overtakenByStop } = await import('../core/sessions/switch-stop.js')
+  return overtakenByStop(await sessionStops.lastStop(row.sessionId), row.stopFence ?? null)
 }
 
 // ── OS-service takeover on a remote host ──
@@ -4810,10 +4813,14 @@ export class DaemonConnection {
     } catch (err) {
       const message2 = err instanceof Error ? err.message : String(err)
       log.session.warn('DaemonConnection: message relay failed', { host: this.hostKey, relayId, message: message2 })
-      const { isSessionStopSuperseded } = await import('../core/sessions/session-stop.js')
+      const { isSessionStopSuperseded, sessionStops } = await import('../core/sessions/session-stop.js')
       const { QueueNotStoredError } = await import('../core/session-queue-store.js')
-      // not_stored: the queue write failed, so the companion keeps it and asks again.
-      const errorKind = isSessionStopSuperseded(err) ? 'session_stopped' : err instanceof QueueNotStoredError ? 'not_stored' : 'internal'
+      const { isSwitchStop } = await import('../core/sessions/switch-stop.js')
+      // not_stored: the queue write failed, or another session is taking this one's place, so the
+      // companion keeps it and asks again. A person's Stop refuses it for good.
+      const stop = isSessionStopSuperseded(err) && typeof sessionId === 'string' ? await sessionStops.lastStop(sessionId).catch(() => null) : null
+      const errorKind = isSessionStopSuperseded(err) ? (stop?.state === 'pending' && isSwitchStop(stop) ? 'not_stored' : 'session_stopped')
+        : err instanceof QueueNotStoredError ? 'not_stored' : 'internal'
       reply = { relayId, error: message2, errorKind }
     }
     try {
@@ -4966,7 +4973,8 @@ export class DaemonConnection {
   ): Promise<Record<string, unknown> | null> {
     const { messageId, stopFence } = relayed
     const { sessionStops, SessionStopSupersededError } = await import('../core/sessions/session-stop.js')
-    const stopped = async () => stopFence !== await sessionStops.fence(sessionId)
+    const { overtakenByStop } = await import('../core/sessions/switch-stop.js')
+    const stopped = async () => overtakenByStop(await sessionStops.lastStop(sessionId), stopFence)
     if (await stopped()) throw new SessionStopSupersededError('Message predates the latest stop; send a new message to continue')
     const answer = await (await import('../core/org/follow-up-answer.js')).answerFollowUp({
       taskId, text: message, person: true, clientId: messageId, ...(threadId ? { threadId, ...(box ? { box } : {}) } : {}), relayed,

@@ -865,7 +865,7 @@ export interface TerminateResult {
    * next phone message by it at once, rather than by the older stop its copy
    * of the session list shows for a few seconds more.
    */
-  stopRequest?: { id: string; requestedAt: string; state: string; error?: string; refused?: true }
+  stopRequest?: { id: string; requestedAt: string; state: string; over?: string | null; error?: string; refused?: true }
 }
 
 /** What the process's own object is told it ends for (markExpectedTeardown): a stop someone or Walnut asked for, never a crash. */
@@ -953,7 +953,7 @@ export async function terminateSession(
       }
       return {
         status: confirmed ? 'terminated' : 'pending', sessionId, tookMs: Date.now() - startedAt,
-        stopRequest: { id: request.id, requestedAt: request.requestedAt, state: request.state, ...(request.refused ? { refused: true as const, error: request.error } : {}) },
+        stopRequest: { id: request.id, requestedAt: request.requestedAt, state: request.state, ...(request.over !== undefined ? { over: request.over } : {}), ...(request.refused ? { refused: true as const, error: request.error } : {}) },
         ...(lost ? { hostLost: { host: lost.host, at: lost.at } } : {}),
       };
     } finally {

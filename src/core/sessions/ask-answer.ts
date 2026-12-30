@@ -36,6 +36,7 @@ import { answersOf, answersToDecision, askAnswerLine, askKey, keptAnswers, recor
 import { awaitsUserDecision } from '../human-inbox/open-decision.js';
 import { openOwed } from '../peers/structured-reply.js';
 import { holdKind, holdNeedsUsersWords, OWED_KIND_UNKNOWN } from './owed-kind.js';
+import { switchingFrom } from './switch-flight.js';
 import { endHeld, heldAgain, heldItems, sameHeld, type HeldQuestion, type HoldChange } from './hold-items.js';
 
 export class AskAnswerError extends Error {
@@ -143,12 +144,17 @@ export type AnswerReach = { wakes: true } | { wakes: false; why: 'complete' | 's
  */
 export function answerReach(
   task: Pick<Task, 'phase'>,
-  sessions: ReadonlyArray<Pick<SessionRecord, 'process_status' | 'archived'>>,
+  sessions: ReadonlyArray<Pick<SessionRecord, 'process_status' | 'archived'> & { claudeSessionId?: string }>,
   opts: { force?: boolean } = {},
 ): AnswerReach {
   if (opts.force === true) return { wakes: true };
   if (task.phase === 'COMPLETE') return { wakes: false, why: 'complete' };
-  return sessions.some((s) => !s.archived && isLiveSessionStatus(s.process_status)) ? { wakes: true } : { wakes: false, why: 'stopped' };
+  return sessions.some(runsOrMoves) ? { wakes: true } : { wakes: false, why: 'stopped' };
+}
+
+/** A live session, or one its task is leaving for the next now: what comes for it is held and goes on with the task (switch-flight.ts). */
+function runsOrMoves(s: Pick<SessionRecord, 'process_status' | 'archived'> & { claudeSessionId?: string }): boolean {
+  return (!s.archived && isLiveSessionStatus(s.process_status)) || (!!s.claudeSessionId && switchingFrom(s.claudeSessionId) !== undefined);
 }
 
 /** The one live session an answer was checked against, and its stop fence when it was checked. */
@@ -162,7 +168,8 @@ export class AnswerNotLiveError extends Error {
 /** The gate's check, read again where the row is stored (sendMessageToSession's stillWanted, stopFence). */
 export async function liveDelivery(sid: string): Promise<LiveDelivery> {
   const { sessionStops } = await import('./session-stop.js');
-  return { sid, stopFence: await sessionStops.fence(sid) };
+  // The stop a switch or a move waits for is no word on the answer (switch-stop.ts).
+  return { sid, stopFence: switchingFrom(sid) !== undefined ? (await sessionStops.lastStop(sid))?.id ?? null : await sessionStops.fence(sid) };
 }
 
 /** The send options that keep an answer from going into a session that stopped since it was checked. */
@@ -174,7 +181,7 @@ export async function liveSendGuard(live: LiveDelivery): Promise<{ stopFence: st
     // Read synchronously right before the row is stored: no await between it and the write.
     stillWanted: () => {
       const rec = getSessionByClaudeIdSync(live.sid);
-      return !!rec && !rec.archived && isLiveSessionStatus(rec.process_status);
+      return !!rec && runsOrMoves(rec);
     },
   };
 }
