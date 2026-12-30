@@ -1,11 +1,10 @@
 /**
  * A task that asks the user is never parked by Walnut or by its own session (src/core/user-ask-park.ts).
  *
- * 2026-12-02, the org reflection for the Walnut VP: task mvbddhrq-6617 waited on the user's Touch ID
- * with a thread in needs and a 3-minute trigger armed. Its 4-hour clock woke it at 04:28, 08:33 and
- * 12:56 UTC; each time its turn moved it to NEED_ACTION, and minutes later a restart's stored-report
- * pass (report-phase.ts applyStoredReports) parked it again with a new clock, from a report whose
- * state its other thread's wait had turned into "waiting" (status-threads.ts settleStateFromThreads).
+ * A task can wait on the user with a thread in needs while a trigger is armed. When its clock wakes it,
+ * its turn moves it to NEED_ACTION. A restart's stored-report pass (report-phase.ts applyStoredReports)
+ * must not park it again with a new clock, from a report whose state another thread's wait has turned
+ * into "waiting" (status-threads.ts settleStateFromThreads): the ask would be hidden from the user.
  *
  * The class is every write that parks a task, so the rule sits in the two phase writes every writer
  * goes through (task-manager.ts updateTask, updateTaskRaw), and only a person's own pick is let
@@ -30,12 +29,12 @@ import type { StatusReport, UserStatus } from '../../src/core/user-status.js'
 import type { Task } from '../../src/core/types.js'
 
 const ROOT = path.resolve(__dirname, '../..')
-const threadNeeds: UserStatus = { state: 'needs', source: 'thread', ask: 'Press Touch ID on the Mac', threads: { shown: 1, needs: 1, title: 'Old passwords in the browser' } }
+const threadNeeds: UserStatus = { state: 'needs', source: 'thread', ask: 'Press the button on the oven timer', threads: { shown: 1, needs: 1, title: 'Oven timer in the bakery' } }
 const ago = (s: number) => new Date(Date.now() - s * 1000).toISOString()
 
 describe('parkOnUserAsk: what a park of a task becomes', () => {
   const base = { phase: 'IN_PROGRESS' as const, org_role: undefined }
-  it('a thread waiting on him turns any writer\'s park into Needs you; only his own pick parks it', () => {
+  it('a thread waiting on the user turns any writer\'s park into Needs you; only a pick by the user parks it', () => {
     const t = { ...base, user_status: threadNeeds }
     expect(parkOnUserAsk(t, 'WAITING', {})).toBe('NEED_ACTION')
     expect(parkOnUserAsk(t, 'WAITING', { session: true })).toBe('NEED_ACTION')
@@ -126,16 +125,16 @@ describe('the phase writes', () => {
     expect(t.wait_until).toBeTruthy()
   })
 
-  it('the incident: a restart\'s stored-report pass no longer parks it again', async () => {
+  it('a restart\'s stored-report pass does not park it again', async () => {
     const id = await asking()
-    // Its thread that waits on his Touch ID, in the thread store the report's writers read.
+    // Its thread that waits on the user, in the thread store the report's writers read.
     const { openNodeThread } = await import('../../src/core/org/threads-store.js')
     await openNodeThread(id, {
-      title: 'Old passwords in the browser', text: 'Press Touch ID on the Mac', reply: 'The browser asks for Touch ID before it shows the saved passwords.', from: 'node', state: 'needs',
-      ask: 'Press Touch ID on the Mac', options: [{ label: 'I pressed it', recommended: true }], user_kind: 'user_own', user_kind_why: 'only his finger can pass the Touch ID check',
+      title: 'Oven timer in the bakery', text: 'Press the button on the oven timer', reply: 'The timer asks for a button press before it shows the saved times.', from: 'node', state: 'needs',
+      ask: 'Press the button on the oven timer', options: [{ label: 'I pressed the button', recommended: true }], user_kind: 'user_own', user_kind_why: 'only the user can reach the button on the timer',
     }, `task:${id}`)
-    // As on 12-02: its session set NEED_ACTION at 12:56:03, its turn ended at 12:56:07, its report came at 12:56:17.
-    const report = { state: 'waiting', at: ago(50), turn_ended_at: ago(60), from_threads: true, waiting_kind: 'outside', waiting_on: 'The password extension saves passkeys' } as StatusReport
+    // The order that matters: its session sets NEED_ACTION, then its turn ends, then its report comes.
+    const report = { state: 'waiting', at: ago(50), turn_ended_at: ago(60), from_threads: true, waiting_kind: 'outside', waiting_on: 'The rye order arrives at the bakery' } as StatusReport
     await updateTaskRaw(id, { status_report: report, phase_changed_at: ago(64) }, { source: 'test' })
     await applyStoredReports()
     const t = await getTask(id)
@@ -147,7 +146,7 @@ describe('the phase writes', () => {
     const old = ago(3600)
     const id = await asking()
     // As an older build stored it: parked by its turn's own report (the report as new as the park).
-    const report = { state: 'waiting', at: ago(3590), waiting_kind: 'outside', waiting_on: 'The password extension saves passkeys' } as StatusReport
+    const report = { state: 'waiting', at: ago(3590), waiting_kind: 'outside', waiting_on: 'The rye order arrives at the bakery' } as StatusReport
     await updateTaskRaw(id, { status_report: report, phase: 'WAITING', wait_until: '2026-12-02T16:59:00.000Z' }, { source: 'test', byPerson: true })
     const t = await getTask(id)
     const check = (x: Task) => findStatusMismatches([{ ...x, updated_at: old, phase_changed_at: old }], { derive: (y) => y.user_status!, outside: async () => true })
@@ -163,7 +162,7 @@ describe('the phase writes', () => {
 })
 
 describe('a needs-you whose ask a thread carries stays needs-you', () => {
-  const lines = [{ id: 'th-wait', title: 'The password extension saves passkeys', state: 'waiting' as const }]
+  const lines = [{ id: 'th-wait', title: 'The rye order arrives at the bakery', state: 'waiting' as const }]
   it('another thread\'s wait never turns it into Waiting', () => {
     const report = { state: 'needs', at: '2026-12-02T12:56:17.502Z', threads: lines } as StatusReport
     expect(settleStateFromThreads(report, { asksUser: true }).state).toBe('needs')

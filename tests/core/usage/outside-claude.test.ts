@@ -86,8 +86,8 @@ describe('Claude Code sessions outside Walnut', () => {
   });
 
   it('names the task whose folder an outside session worked in', () => {
-    const owners = classify([{ sessionId: 'in-task', entrypoint: 'sdk-cli', cwd: '/home/u/.local/state/open-walnut/tasks/mv96n5cs-5181/repo' }]);
-    expect(owners).toEqual([{ sessionId: 'in-task', taskId: 'mv96n5cs-5181' }]);
+    const owners = classify([{ sessionId: 'in-task', entrypoint: 'sdk-cli', cwd: '/home/u/.local/state/open-walnut/tasks/mab113cd-a113/repo' }]);
+    expect(owners).toEqual([{ sessionId: 'in-task', taskId: 'mab113cd-a113' }]);
   });
 
   it('counts under Outside Walnut with the filter, and the amounts agree whichever origin is picked', async () => {

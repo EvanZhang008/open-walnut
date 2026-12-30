@@ -1,12 +1,12 @@
 /**
- * A task's status never reads Waiting on the user: a task waiting on them is Needs you. Until
- * 2026-11-01 two finished tasks sat parked three days on "You, to read the result and close it",
- * off the user's list. Only Main and a lead wait on them, in their chat (they are never
+ * A task's status never reads Waiting on the user: a task waiting on them is Needs you, since a
+ * finished task parked on "You, to read the result and close it" would drop off the user's list.
+ * Only Main and a lead wait on them, in their chat (they are never
  * Needs you), and a team the user stopped waits for their resume, as a snooze does.
  *
  * And the other side of the line: a wait whose next move is its lead's or another task's is
- * Waiting on it, whatever its words say of the user (a worker wrote "lead: ... it waits for your
- * call" and read Needs you while its lead held the same questions).
+ * Waiting on it, whatever its words say of the user (a worker's "lead: ... it waits for your
+ * call" must not read Needs you while its lead holds the same questions).
  *
  * Guard for the class: every input shape below, and every `kind: 'you'` the derive can return is
  * listed in the source scan with why it is allowed; a new one fails here.
@@ -87,9 +87,9 @@ describe('a wait on its lead or another task is Waiting on it', () => {
 })
 
 describe('a task with no lead above it that waits on "lead" waits on another task', () => {
-  // 2026-12-25: a top-level task said "waiting, lead: the platform lead swaps the plugin, nothing for you
-  // to do". It stood in Needs you, and the re-check and its VP reminded it five times that day.
-  const said = (over: Partial<StatusReport> = {}): StatusReport => ({ state: 'waiting', at: iso(NOW - 60_000), waiting_kind: 'lead', waiting_on: 'the platform lead swaps the plugin; nothing for you to do', ...over })
+  // A top-level task can report "waiting, lead: ... nothing for you to do". It must not stand in
+  // Needs you, where the re-check and its lead would keep reminding it of a move that is not the user's.
+  const said = (over: Partial<StatusReport> = {}): StatusReport => ({ state: 'waiting', at: iso(NOW - 60_000), waiting_kind: 'lead', waiting_on: 'the garden lead repaints the shed; nothing for you to do', ...over })
 
   it('never the user, in any phase, whatever wakes it', () => {
     for (const input of inputs()) {

@@ -402,7 +402,7 @@ describe('2026-11-25 audit: every client of a session keeps its failures in one 
   const told = (r: unknown) => (r as { no_answer: Array<{ op: string; code: string; client: string }> }).no_answer.map((n) => `${n.client}:${n.op}:${n.code}`)
 
   it('a report the host daemon answered for an away server (its offline catalog) is kept, and told once the server is back', async () => {
-    // task_get cffc7f02, 22:05:24: no_daemon, then a call answered 4 s later, and no row.
+    // task_get ab0211cd, 22:05:24: no_daemon, then a call answered 4 s later, and no row.
     let back = false
     const reports: unknown[] = []
     let first = true

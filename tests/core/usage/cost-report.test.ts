@@ -277,7 +277,7 @@ describe('cost report', () => {
     response({ source: 'chat', session_id: 'c1', task_id: null, input_tokens: 1 * M });                  // chat $4
     call({ source: 'title', input_tokens: 1 * M });                                                       // $4
     call({ source: 'task-search-agent', model: 'house-model', input_tokens: 500, cost_usd: 0.3 });        // no list price: its own reported cost
-    call({ source: 'jev', model: 'internal/jev', input_tokens: 0, output_tokens: 0, external_cost_usd: 0.05 }); // cost only
+    call({ source: 'jev', model: 'example/check-model', input_tokens: 0, output_tokens: 0, external_cost_usd: 0.05 }); // cost only
     call({ source: 'plugin', agent_id: 'plugin:mail', input_tokens: 100_000 });                           // $0.40
     call({ source: 'session', input_tokens: 10 * M });                                                   // a coding session: not here
     call({ source: 'chat', input_tokens: 10 * M });                                                      // chat's old turn records: not here

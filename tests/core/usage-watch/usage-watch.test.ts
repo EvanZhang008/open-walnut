@@ -41,7 +41,7 @@ afterEach(() => {
 })
 
 /** A session's own call, as the gateway names its caller. */
-const AGENT = { sid: '5f852e1b-0000-4ebb-b45f-05ed25fdefb9', host: 'devbox' }
+const AGENT = { sid: 'ab0304cd-0000-4ebb-b45f-05ed25fdefb9', host: 'devbox' }
 
 describe('what is kept', () => {
   it('reads Claude Code\'s own cut notes, MCP and Bash', () => {
@@ -87,7 +87,7 @@ describe('what is kept', () => {
     const server = await new Promise<import('node:http').Server>((r) => { const s = app.listen(0, () => r(s)) })
     try {
       const port = (server.address() as { port: number }).port
-      for (const u of ['/api/v1/tasks/c17c6e79-7681-5286-a134-23cacdb988eb', '/api/plugins/acme-sync/items/mwr1najx-c816', '/api/nothing']) await fetch(`http://127.0.0.1:${port}${u}`)
+      for (const u of ['/api/v1/tasks/ab0070cd-1111-5111-a111-000000000070', '/api/plugins/acme-sync/items/mab127cd-a127', '/api/nothing']) await fetch(`http://127.0.0.1:${port}${u}`)
       // `finish` can come just after the client has its answer: wait for the three, not a clock.
       await vi.waitFor(() => expect(seen).toHaveLength(3))
     } finally { await new Promise((r) => server.close(r)) }

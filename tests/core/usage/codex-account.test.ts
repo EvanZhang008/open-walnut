@@ -11,8 +11,8 @@ describe('codex account', () => {
   });
 
   it('reads a task from a Walnut task directory only', () => {
-    expect(taskIdOfCwd('/home/u/.local/state/open-walnut/tasks/cfab9e60-eec0-59f6-af8b-c971916cf846/work')).toBe('cfab9e60-eec0-59f6-af8b-c971916cf846');
-    expect(taskIdOfCwd('/Users/u/.local/state/open-walnut/tasks/mv96n5cs-5181')).toBe('mv96n5cs-5181');
+    expect(taskIdOfCwd('/home/u/.local/state/open-walnut/tasks/ab0076cd-1111-5111-a111-000000000076/work')).toBe('ab0076cd-1111-5111-a111-000000000076');
+    expect(taskIdOfCwd('/Users/u/.local/state/open-walnut/tasks/mab113cd-a113')).toBe('mab113cd-a113');
     expect(taskIdOfCwd('/home/u/projects/tasks/abc12345')).toBeUndefined();
     expect(taskIdOfCwd('/home/u/open-walnut/tasks/x')).toBeUndefined();
     expect(taskIdOfCwd('C:\\Users\\u\\open-walnut\\tasks\\abc12345-def6\\x')).toBe('abc12345-def6');

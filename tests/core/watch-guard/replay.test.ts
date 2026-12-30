@@ -1,6 +1,6 @@
 /**
- * The two real days the watch guard was made for, replayed with their real times (2026-12-20 and
- * 2026-12-22, names made up): when would someone have known?
+ * Two timelines the watch guard must handle, run on a fake clock with invented times and names: a
+ * trigger that stops, and an early reminder that never goes out. Each checks who is told, and when.
  */
 import { describe, expect, it } from 'vitest';
 import { noteTold } from '../../../src/core/watch-guard/ledger.js';
@@ -10,8 +10,8 @@ import { trigger, world } from './fixtures.js';
 
 const at = (iso: string): number => Date.parse(iso);
 
-describe('a trigger that stopped on 12-20 12:36Z and was found 64 hours later', () => {
-  const STOPPED = at('2026-12-20T12:36:36.461Z');
+describe('a trigger that stopped and stays stopped for 64 hours', () => {
+  const STOPPED = at('2026-12-20T12:36:00.000Z');
   const stopped = () => trigger('cr-watch', { enabled: false, state: { consecutiveErrors: 5, lastCheck: { atMs: STOPPED, outcome: 'error', error: 'timed out after 90s' } as never } });
 
   // The owner heard it that second and only acknowledged it.
@@ -25,7 +25,7 @@ describe('a trigger that stopped on 12-20 12:36Z and was found 64 hours later', 
     await w.runTo(at('2026-12-23T04:44:00Z'));
     expect(w.sent.map((s) => [s.at, s.to])).toEqual([['2026-12-20T14:40:00.000Z', 'lead']]);
     expect(w.sent[0]!.text).toContain('timed out after 90s');
-    expect(w.sent[0]!.text).toContain('heard this at 2026-12-20T12:36:36.523Z and nothing changed since');
+    expect(w.sent[0]!.text).toContain('heard this at 2026-12-20T12:36:00.062Z and nothing changed since');
   });
 
   it('an owner that repairs it in the two hours is the end of it', async () => {
@@ -47,21 +47,21 @@ describe('a trigger that stopped on 12-20 12:36Z and was found 64 hours later', 
   });
 });
 
-describe('an early reminder that never went out on 12-22 17:44Z', () => {
-  const EXPIRES = '2026-12-22T19:14:48.000Z';
+describe('an early reminder that never goes out', () => {
+  const EXPIRES = '2026-12-22T19:14:00.000Z';
   // What the check prints on every quiet run: what it must say, by when, about which sign-in.
-  const line = JSON.stringify({ fire: false, due: [{ id: 'devbox-login', at: '2026-12-22T17:44:48Z', what: 'the SSH sign-in of devbox runs out at 19:14Z', sign_in: { host: 'devbox', expires: EXPIRES } }] });
+  const line = JSON.stringify({ fire: false, due: [{ id: 'devbox-login', at: '2026-12-22T17:44:00Z', what: 'the SSH sign-in of devbox runs out at 19:14Z', sign_in: { host: 'devbox', expires: EXPIRES } }] });
   const parsed = parseCheckStdout(line);
   if (!parsed.ok) throw new Error(parsed.error);
   const watching = () => trigger('login-watch', { state: { due: parsed.output.due } });
-  // The letter the check took for its own: another sign-in of that host, asked at 16:31Z, its known expiry long past.
+  // A letter that must not count as the reminder: it names the same host, but a different sign-in whose expiry is already past.
   const otherAsk: AskedSignIn = { credentialAsk: { host: 'laptop', kind: 'other', also: [{ host: 'devbox', kind: 'login-cookie', expiresAt: at('2026-12-22T07:12:00Z'), folded: [{ kind: 'ssh-certificate' }] }] } as never };
 
   it('its owner hears by 17:55Z and the task above by 18:25Z, before the sign-in runs out', async () => {
     const w = world(at('2026-12-22T16:30:00Z'), { jobs: [watching()], reads: { letters: async () => [otherAsk] } });
     await w.runTo(at('2026-12-22T19:10:00Z'));
     expect(w.sent.map((s) => [s.at, s.to])).toEqual([['2026-12-22T17:55:00.000Z', 'owner'], ['2026-12-22T18:25:00.000Z', 'lead']]);
-    expect(w.sent[0]!.text).toContain("no letter to the user asked for devbox's sign-in that runs out at 2026-12-22T19:14:48.000Z");
+    expect(w.sent[0]!.text).toContain("no letter to the user asked for devbox's sign-in that runs out at 2026-12-22T19:14:00.000Z");
   });
 
   it('a letter that asks for this very sign-in, in time, is the reminder: nobody is told', async () => {

@@ -16,24 +16,24 @@ import { deriveUserStatus, PROGRAM_RUN_WAIT, type StatusReport, type UserStatusI
 import { PHASE_ORDER, TERMINAL_PHASES } from '../../src/core/phase.js'
 
 const ROOT = path.resolve(__dirname, '../..')
-const NOW = Date.parse('2026-11-19T20:30:00Z')
+const NOW = Date.parse('2026-01-15T20:30:00Z')
 const ago = (ms: number) => new Date(NOW - ms).toISOString()
 const later = (ms: number) => new Date(NOW + ms).toISOString()
 const rep = (r: Partial<StatusReport>): StatusReport => ({ state: 'working', at: ago(60_000), ...r } as StatusReport)
 
 /** Every kind of open ask of the user, each alone. */
 const ASKS: Record<string, Partial<UserStatusInput>> = {
-  'its current report asks': { report: rep({ state: 'needs', ask: 'May I post the question to the team channel?' }) },
-  // The case: the phase moved after the ask (a wake that ran no turn), and nobody wrote since.
-  'its report asked before the phase moved': { phaseChangedAt: ago(10 * 60_000), report: rep({ state: 'needs', ask: 'May I post the question to the team channel?', at: ago(30 * 60_000) }) },
+  'its current report asks': { report: rep({ state: 'needs', ask: 'May I post the question to the garden channel?' }) },
+  // The phase moved after the ask (a wake that ran no turn), and nobody wrote since.
+  'its report asked before the phase moved': { phaseChangedAt: ago(10 * 60_000), report: rep({ state: 'needs', ask: 'May I post the question to the garden channel?', at: ago(30 * 60_000) }) },
   'its report waits on the user': { report: rep({ state: 'waiting', waiting_kind: 'you', waiting_on: 'Your yes to post the question' }) },
-  'an unanswered decision letter': { openLetter: 'Approve the quota raise' },
-  'an unanswered Board choice': { openChoice: 'Which region first?' },
+  'an unanswered decision letter': { openLetter: 'Approve the rye order' },
+  'an unanswered Board choice': { openChoice: 'Which bed first?' },
 }
 
 /** Every input that makes a task read Waiting on its own, with a value that does. */
 const WAIT_SOURCES: Record<string, Partial<UserStatusInput>> = {
-  triggers: { triggers: ['Rollout pipeline watch'] },
+  triggers: { triggers: ['Oven timer watch'] },
   ownWorkTriggers: { ownWorkTriggers: ['Results of my test run'] },
   schedules: { schedules: [{ name: 'Nightly digest', nextAt: later(3_600_000) }] },
   waitUntil: { waitUntil: later(3_600_000) },
@@ -48,13 +48,13 @@ const WAIT_SOURCES: Record<string, Partial<UserStatusInput>> = {
   endpointWait: { endpointWait: { state: 'waiting', url: 'https://model.example', since: ago(60_000) } as UserStatusInput['endpointWait'] },
   autoRetryAt: { processStatus: 'error', errorMessage: 'overloaded', autoRetryAt: later(60_000) },
   restartLoss: { restartLoss: { state: 'resuming' } },
-  hostDown: { hostDown: 'clouddev' },
+  hostDown: { hostDown: 'box-one' },
   undeliveredMessage: { undeliveredMessage: 'Not delivered: the host is away' },
   hasLeader: { hasLeader: true },
   processStatus: { processStatus: 'stopped' },
-  lastWords: { lastWords: 'Checked the pipeline; nothing new.' },
+  lastWords: { lastWords: 'Checked the oven timer; nothing new.' },
   // A start waiting for a host slot (a wake that could not run yet), or one that did not happen.
-  startQueue: { startQueue: { host: 'clouddev', reason: 'no free start slot' } },
+  startQueue: { startQueue: { host: 'box-one', reason: 'no free start slot' } },
   startFailed: { startFailed: 'no host had room' },
   // An imported program's run (PROGRAM_RUN_TAG): waits on that program, unless it really asks.
   programRun: { programRun: true },
@@ -93,7 +93,7 @@ const NOT_A_WAIT: Record<string, string> = {
   outlivingUnknown: 'part of outliving: read only with a claim of its own work, which an ask is not',
   checkRanAt: 'when a watch last checked: a stamp on an ask',
   askCheckedAt: 'when a watch last checked the ask: a stamp on it',
-  // The person chose to put it away until later (2026-10-27, snooze is a real state).
+  // The person chose to put it away until later: snooze is a real state.
   snoozedUntil: 'the person\'s own snooze, their choice over the ask',
   openLetter: 'crossed in the asks above',
   openChoice: 'crossed in the asks above',
@@ -117,7 +117,7 @@ describe('an open ask of the user is Needs you, whatever else wakes the task', (
     expect(wrong).toEqual([])
   })
 
-  // The same day, its next trigger turn reported "needs you" with no question: something to read.
+  // A trigger turn can report "needs you" with no question: that is something to read.
   it('a current report that needs the user but asks nothing is theirs to read in every open phase but its own park, never a wait', () => {
     const wrong: string[] = []
     for (const phase of open.filter((p) => p !== 'WAITING')) {
@@ -136,36 +136,36 @@ describe('an open ask of the user is Needs you, whatever else wakes the task', (
     expect(wrong).toEqual([])
   })
 
-  // 2026-11-22: a ticket task its wait clock woke for a check that found nothing new reported
-  // needs-you with no question, and read "something to read" with a Take a look chip when it should
-  // have stayed Waiting. Its own park speaks.
+  // A wait clock can wake a parked task for a check that finds nothing new and reports needs-you with
+  // no question. It must stay Waiting, not read "something to read" with a Take a look chip: its own
+  // park speaks.
   it('a task parked on its own wait whose check reports needs-you with no question waits; a real ask is still Needs you', () => {
     const base = { phase: 'WAITING' as const, hasSession: true, processStatus: 'idle' as const, waitUntil: new Date(NOW + 86_400_000).toISOString() }
     const s = deriveUserStatus({ ...base, report: rep({ state: 'needs' }) }, NOW)
     expect(s.state).toBe('waiting')
     expect(s.until).toBe(base.waitUntil)
-    expect(deriveUserStatus({ ...base, report: rep({ state: 'needs', ask: 'Approve the paid plan for the orchard team?' }) }, NOW).state).toBe('needs')
+    expect(deriveUserStatus({ ...base, report: rep({ state: 'needs', ask: 'Approve the seed list for the garden?' }) }, NOW).state).toBe('needs')
   })
 
-  it('the case that showed it: a watch, a trigger wake that ran no turn, and the ask from before it', () => {
+  it('a watch, a trigger wake that ran no turn, and an ask from before it read Needs you with that ask', () => {
     const s = deriveUserStatus({
       phase: 'IN_PROGRESS', hasSession: true, processStatus: 'idle', hasLeader: true,
-      triggers: ['WSS ListBucket rollout'], phaseChangedAt: ago(60 * 60_000),
-      report: rep({ state: 'needs', ask: 'May I ask a colleague in the team channel why the test keeps failing?', at: ago(78 * 60_000) }),
+      triggers: ['Seed list watch'], phaseChangedAt: ago(60 * 60_000),
+      report: rep({ state: 'needs', ask: 'May I ask Alice in the garden channel why the seed list keeps changing?', at: ago(90 * 60_000) }),
     }, NOW)
-    expect(s).toMatchObject({ state: 'needs', source: 'session', ask: 'May I ask a colleague in the team channel why the test keeps failing?' })
+    expect(s).toMatchObject({ state: 'needs', source: 'session', ask: 'May I ask Alice in the garden channel why the seed list keeps changing?' })
   })
 
   it('a person\'s message after an older ask answers it: the watch speaks again', () => {
     const s = deriveUserStatus({
-      phase: 'IN_PROGRESS', hasSession: true, processStatus: 'idle', triggers: ['Rollout pipeline watch'],
+      phase: 'IN_PROGRESS', hasSession: true, processStatus: 'idle', triggers: ['Oven timer watch'],
       phaseChangedAt: ago(10 * 60_000), personSpokeAt: ago(12 * 60_000),
       report: rep({ state: 'needs', ask: 'May I post the question?', at: ago(30 * 60_000) }),
     }, NOW)
-    expect(s).toMatchObject({ state: 'waiting', waitingOn: 'A watch: Rollout pipeline watch' })
+    expect(s).toMatchObject({ state: 'waiting', waitingOn: 'A watch: Oven timer watch' })
   })
 
-  // Review round 1: a wait on a clock, a check or a build is no ask, in any phase but NEED_ACTION
+  // A wait on a clock, a check or a build is no ask, in any phase but NEED_ACTION
   // (where the phase itself says it is the user's turn).
   it('a waiting report that does not name the user stays a wait outside NEED_ACTION, with or without a watch', () => {
     const waits: Partial<StatusReport>[] = [
@@ -188,7 +188,7 @@ describe('an open ask of the user is Needs you, whatever else wakes the task', (
   })
 
   it('an ask standing from before the phase move reads as checked when it was said, not at the move', () => {
-    const s = deriveUserStatus({ ...ASKS['its report asked before the phase moved'], phase: 'IN_PROGRESS', hasSession: true, processStatus: 'idle', triggers: ['Rollout pipeline watch'] }, NOW)
+    const s = deriveUserStatus({ ...ASKS['its report asked before the phase moved'], phase: 'IN_PROGRESS', hasSession: true, processStatus: 'idle', triggers: ['Oven timer watch'] }, NOW)
     expect(s).toMatchObject({ state: 'needs', checkedAt: ago(30 * 60_000), checkedBy: 'session' })
   })
 

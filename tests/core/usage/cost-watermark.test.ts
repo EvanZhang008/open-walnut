@@ -5,8 +5,8 @@ import { costIncrement, CostWatermark } from '../../../src/core/usage/cost-water
  * Regression tests for the session-cost inflation bug.
  *
  * The CLI/SDK report `total_cost_usd` as a RUNNING TOTAL for one process. Walnut
- * used to record that cumulative value every turn, re-billing the whole history
- * each turn — a real ~$36K of session spend showed as $223K (6–13× inflated).
+ * must not record that cumulative value every turn: doing so re-bills the whole
+ * history each turn and inflates the reported spend several times over.
  * The watermark bills only the per-result increment and ignores replays.
  */
 describe('costIncrement (pure)', () => {
@@ -41,11 +41,11 @@ describe('costIncrement (pure)', () => {
 describe('CostWatermark (stateful)', () => {
   it('seeds a resumed process from the cost-state restored by the CLI', () => {
     const wm = new CostWatermark();
-    wm.reset(690.6778897);
-    expect(wm.bill(690.9278897)).toBeCloseTo(0.25, 8);
-    expect(wm.bill(690.9278897)).toBe(0);
-    wm.reset(690.9278897);
-    expect(wm.bill(691.0278897)).toBeCloseTo(0.1, 8);
+    wm.reset(100.1234567);
+    expect(wm.bill(100.3734567)).toBeCloseTo(0.25, 8);
+    expect(wm.bill(100.3734567)).toBe(0);
+    wm.reset(100.3734567);
+    expect(wm.bill(100.4734567)).toBeCloseTo(0.1, 8);
   });
   it('a single long session bills the final total ONCE, not once per turn', () => {
     const wm = new CostWatermark();
@@ -61,7 +61,7 @@ describe('CostWatermark (stateful)', () => {
     expect(wm.bill(5)).toBeCloseTo(5, 6);   // real turn
     expect(wm.bill(5)).toBe(0);             // exact replay
     expect(wm.bill(5)).toBe(0);             // exact replay again
-    // a whole ascending series replayed (the 2026-06 burst pattern)
+    // a whole ascending series replayed in one burst
     expect(wm.bill(2)).toBe(0);
     expect(wm.bill(3)).toBe(0);
     expect(wm.bill(4)).toBe(0);
@@ -82,34 +82,34 @@ describe('CostWatermark (stateful)', () => {
     // total real cost across both processes = 6 + 4 = 10
   });
 
-  it('reconstructs the real cost of a multi-process session (the prod pattern)', () => {
-    // Mirrors session 14224539: climbs to ~28, resumes (reset) to a small value,
-    // climbs again, with replay bursts mixed in.
+  it('reconstructs the real cost of a multi-process session with replays', () => {
+    // The total climbs, resumes (reset) at a small value, then climbs again,
+    // with a replay burst mixed in.
     const wm = new CostWatermark();
     let real = 0;
     // run 1: cumulative climbs
-    for (const t of [2.2, 6.9, 10.1, 28.8]) real += wm.bill(t);
-    // replay burst of run 1 (same ascending values re-sent in <5min) → all 0
-    for (const t of [2.2, 6.9, 10.1, 28.8]) real += wm.bill(t);
+    for (const t of [2.5, 7.5, 10.5, 30.5]) real += wm.bill(t);
+    // replay burst of run 1 (same ascending values re-sent) → all 0
+    for (const t of [2.5, 7.5, 10.5, 30.5]) real += wm.bill(t);
     // resume → new process
     wm.reset();
-    for (const t of [5.8, 16.3, 28.8]) real += wm.bill(t);
-    expect(real).toBeCloseTo(28.8 + 28.8, 6); // run1 final + run2 final
+    for (const t of [5.5, 15.5, 30.5]) real += wm.bill(t);
+    expect(real).toBeCloseTo(30.5 + 30.5, 6); // run1 final + run2 final
   });
 
   it('a re-attached instance seeded with the persisted watermark bills only the new turn', () => {
     // Instance A bills the first turn of a live process and persists its watermark.
     const a = new CostWatermark();
-    expect(a.bill(0.15)).toBeCloseTo(0.15, 6);
-    expect(a.value).toBeCloseTo(0.15, 6);
+    expect(a.bill(0.2)).toBeCloseTo(0.2, 6);
+    expect(a.value).toBeCloseTo(0.2, 6);
     // Instance B re-attaches to the SAME process (the queue re-created the runner)
     // and continues from the persisted value: the second result is the increment,
     // not the whole cumulative total again.
     const b = new CostWatermark();
     expect(b.seed(a.value)).toBe(true);
-    expect(b.bill(0.178)).toBeCloseTo(0.028, 6);
-    // Without the seed it would have charged the full 0.178 (the readout bug).
-    expect(new CostWatermark().bill(0.178)).toBeCloseTo(0.178, 6);
+    expect(b.bill(0.25)).toBeCloseTo(0.05, 6);
+    // Without the seed it would charge the full 0.25.
+    expect(new CostWatermark().bill(0.25)).toBeCloseTo(0.25, 6);
   });
 
   it('seed() refuses anything that could hide real spend and reset() clears it', () => {

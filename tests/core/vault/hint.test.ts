@@ -10,7 +10,7 @@ describe('hintProblem', () => {
   const pw = 'Correct Horse Battery'
 
   it('lets a hint that only reminds pass, and an empty one', () => {
-    expect(hintProblem('the poster in my first flat', pw)).toBeNull()
+    expect(hintProblem('the paper boat race slogan', pw)).toBeNull()
     expect(hintProblem('', pw)).toBeNull()
     expect(hintProblem('   ', pw)).toBeNull()
   })
@@ -45,7 +45,7 @@ describe('readHint', () => {
     expect(readHint(undefined)).toBeUndefined()
     expect(readHint(42)).toBeUndefined()
     expect(readHint('')).toBe('')
-    expect(readHint('  my\n first   dog ')).toBe('my first dog')
+    expect(readHint('  the\n rye   order ')).toBe('the rye order')
   })
 })
 
@@ -58,6 +58,6 @@ describe('hintIsPasswordKey', () => {
     expect(await hintIsPasswordKey('Blue Moon River', key, kdf)).toBe(true)
     const squashed = toB64(await derivePasswordKey('bluemoonriver', kdf))
     expect(await hintIsPasswordKey('Blue Moon River', squashed, kdf)).toBe(true)
-    expect(await hintIsPasswordKey('a song my mother sang', key, kdf)).toBe(false)
+    expect(await hintIsPasswordKey('a paper boat race day', key, kdf)).toBe(false)
   }, 30_000)
 })

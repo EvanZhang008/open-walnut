@@ -3,12 +3,11 @@
  * user's own explicit yes, whatever the Approvals switch says (src/core/approval-kinds.ts
  * USERS_OWN_YES_RULE).
  *
- * 2026-11-17: with approvals off, every lead's default instructions said "An outward message or post
- * is not the user's decision now: do it, or settle a teammate's outward ask without user_words". A VP
- * did just that: it signed the user up for a team event and replied "I am signing up" in
- * the user's name, and the user found it on the list in the meeting. A step that is irreversible or
- * involves other people needs the user's approval, and a decision made on the user's behalf must be
- * reported to them.
+ * Standing instructions must never say that, with approvals off, an outward message or post stops
+ * being the user's decision, or that a teammate's outward ask can be settled without user_words. An
+ * agent that reads this may act in the user's name without their knowledge, for example by publishing
+ * a text under their name. A step that is irreversible or involves other people needs the user's
+ * approval, and a decision made on the user's behalf must be reported to them.
  *
  * This guard reads every text Walnut hands a session as standing instructions (the charter, the
  * approvals-off line, the org defaults, every op's live help, the bundled skills, a composed session
@@ -31,7 +30,7 @@ import type { Task } from '../../src/core/types.js'
 
 const REPO = path.resolve(__dirname, '../..')
 
-/** Wordings that hand an outward step (or the user's yes) to agents. One per way it was said or could be. */
+/** Wordings that hand an outward step (or the user's yes) to agents. One per way it could be said. */
 const Q = "['’]" // a straight or a curly apostrophe
 const NOT = `(?:is not|isn${Q}t|are not|aren${Q}t|is no longer|are no longer|no longer)`
 // Not "yours": "deleting something that is not yours" is about ownership, not a decision.
@@ -76,13 +75,13 @@ function opTexts(): Array<[string, string]> {
 }
 
 describe('the user\'s own yes stays the user\'s, whatever the Approvals switch says', () => {
-  it('the switch settles no approval kind, and outward is named among the kinds still his', () => {
+  it('the switch settles no approval kind, and outward is named among the kinds still the user\'s', () => {
     expect([...SWITCH_OFF_SETTLES]).toEqual([])
     expect(STILL_THE_USERS.outward).toMatch(/other people/)
     for (const kind of APPROVAL_KINDS) expect(needsUsersWords(kind, false), kind).toBe(true)
   })
 
-  it('the charter carries the rule, with the classes the user named', () => {
+  it('the charter carries the rule, with every class of step it covers', () => {
     expect(TEAM_CHARTER).toContain(USERS_OWN_YES_RULE)
     for (const words of ['sign-up', 'office hour', 'invite', 'a reply or a ping', 'manager', 'in their name', 'public release',
       'whatever the Approvals switch says', 'a decision a lead or Main passes on is not that yes',
@@ -100,7 +99,7 @@ describe('the user\'s own yes stays the user\'s, whatever the Approvals switch s
 
   it('every session prompt carries it once, through the charter, for Main, a lead and a worker', async () => {
     for (const role of [undefined, 'main', 'lead'] as const) {
-      const t = { id: 'mt-yes-2', title: 'Fix the flaky auth test', project: 'marina', phase: 'IN_PROGRESS', ...(role ? { org_role: role } : {}) } as Task
+      const t = { id: 'mt-yes-2', title: 'Print the new shelf labels', project: 'library', phase: 'IN_PROGRESS', ...(role ? { org_role: role } : {}) } as Task
       const prompt = (await buildSessionContext(t.id, '/x', 'h', { task: t })).systemPrompt
       expect(prompt.split(USERS_OWN_YES_RULE).length - 1, role ?? 'worker').toBe(1)
     }
@@ -118,7 +117,7 @@ describe('the user\'s own yes stays the user\'s, whatever the Approvals switch s
       ...markdownUnder('docs/reference'),
     ]
     for (const role of [undefined, 'main', 'lead'] as const) {
-      const t = { id: 'mt-yes-1', title: 'Fix the flaky auth test', project: 'marina', phase: 'IN_PROGRESS', ...(role ? { org_role: role } : {}) } as Task
+      const t = { id: 'mt-yes-1', title: 'Print the new shelf labels', project: 'library', phase: 'IN_PROGRESS', ...(role ? { org_role: role } : {}) } as Task
       texts.push([`session prompt ${role ?? 'worker'}`, (await buildSessionContext(t.id, '/x', 'h', { task: t })).systemPrompt])
     }
     expect(texts.length).toBeGreaterThan(50)
@@ -126,14 +125,14 @@ describe('the user\'s own yes stays the user\'s, whatever the Approvals switch s
     expect(found).toEqual([])
   })
 
-  it('each wording it refuses is one the old prompt really used', () => {
-    const old = 'An outward message or post is not the user\'s decision now: do it, or settle '
+  it('it refuses each wording that hands an outward step to agents, and accepts the rule itself', () => {
+    const handsOff = 'An outward message or post is not the user\'s decision now: do it, or settle '
       + 'a teammate\'s outward ask (task_send answers_ask) without user_words, and say what you did.'
-    expect(offending(old).length).toBeGreaterThanOrEqual(3)
+    expect(offending(handsOff).length).toBeGreaterThanOrEqual(3)
     for (const reworded of [
       'A post isn’t the user’s decision while approvals are off.',
       'Outward steps are yours to decide now.',
-      'Reply to the colleague without asking the user.',
+      'Reply to Alice without asking the user.',
       'Settle a teammate\'s outward ask, it needs no user_words.',
     ]) expect(offending(reworded), reworded).not.toEqual([])
     for (const fine of [

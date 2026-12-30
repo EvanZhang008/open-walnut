@@ -1,18 +1,16 @@
 /**
  * A watch reads Unknown only for time the server was awake and not recording (watches.ts recordedShare).
  *
- * 2026-11-25: 15 watches in three days ended "Unknown: the server was not recording for more than a tenth
- * of the time". Checked at the source on the Mac: every gap was the Mac asleep (the sleep ledger: 05:12 to
- * 08:37 UTC, and three naps of 47 minutes in all from 18:15 to 19:20), while its 117 restarts since the day
- * before cost 13 minutes, and a restart's own minute is recorded twice (hours read 61 to 64). Asleep, no
- * server runs and no one uses it: those minutes are left out.
+ * While the machine sleeps, no server runs and no one uses it: those minutes are left out, or a normal
+ * night would end a watch "Unknown: the server was not recording for more than a tenth of the time".
+ * Restarts cost little, and a restart's own minute is recorded twice, so an hour can read more than 60.
  *
- * Pinned, on the real day of uw-78012f21-67d (op:open_items, op:task_send, 24 h from 2026-11-24 21:24):
+ * Pinned, on an invented day (op:open_items, op:task_send, 24 h, one long sleep and three short ones):
  *   - with its sleep left out it passes; counted as not recording (as before) it read Unknown;
  *   - a server down three hours while awake still reads Unknown;
  *   - a watch that ended Unknown is judged again at its own check time; one still Unknown stays so;
  *   - a 14-day watch over nightly sleep passes once the ledger has forgotten its first week: the hours
- *     keep their sleep (2026-11-25 review);
+ *     keep their sleep;
  *   - the server's pass that judges them again: once a start, only the last week, its own row id, and
  *     a lead told the Unknown hears the new verdict.
  */
@@ -29,14 +27,14 @@ import { __resetSleepLedgerForTest, noteSleepSinceLastLook, sleptBetween as slep
 
 const MIN = 60_000
 const T = (iso: string) => Date.parse(iso)
-const START = T('2026-11-24T21:24:27Z')
+const START = T('2030-01-01T20:30:00Z')
 const END = START + 24 * 60 * MIN
-/** The Mac's sleep that day, as its sleep ledger has it (over ten minutes each). */
+/** The machine's sleep in the invented day (over ten minutes each). */
 const SLEPT: Array<[string, string]> = [
-  ['2026-11-25T05:12:29Z', '2026-11-25T08:37:44Z'],
-  ['2026-11-25T18:15:25Z', '2026-11-25T18:31:48Z'],
-  ['2026-11-25T18:45:29Z', '2026-11-25T19:03:25Z'],
-  ['2026-11-25T19:07:25Z', '2026-11-25T19:20:32Z'],
+  ['2030-01-02T02:10:00Z', '2030-01-02T05:40:00Z'],
+  ['2030-01-02T15:10:00Z', '2030-01-02T15:25:00Z'],
+  ['2030-01-02T15:40:00Z', '2030-01-02T15:55:00Z'],
+  ['2030-01-02T16:10:00Z', '2030-01-02T16:25:00Z'],
 ]
 let dir = ''
 const clock = { wall: START, mono: 0 }
@@ -83,12 +81,12 @@ function liveTheDay(opts: { downFrom?: number; downTo?: number } = {}): void {
 const watch = () => newWatch({ taskId: 't1', targets: ['op:open_items', 'op:task_send'], checks: {}, who: 'this task', checkAt: END, createdAt: START })
 
 describe('a watch reads Unknown only for time the server was awake and not recording', () => {
-  it('the Mac\'s sleep is no time unrecorded: the day of uw-78012f21-67d passes', () => {
+  it('the machine\'s sleep is no time unrecorded: a day with sleep in it passes', () => {
     liveTheDay()
     expect(recordedShare(START, END)).toBeGreaterThan(0.99)
-    // The hours kept it too: about 252 minutes (the day is lived a minute at a time), as the ledger saw.
+    // The hours kept it too: about 255 minutes (the day is lived a minute at a time), as the ledger saw.
     const kept = [...readSlept(Math.floor(START / 3_600_000) * 3_600_000).values()].reduce((a, b) => a + b, 0)
-    expect(Math.abs(kept - 252)).toBeLessThanOrEqual(2)
+    expect(Math.abs(kept - 255)).toBeLessThanOrEqual(2)
     const v = judgeWatch(watch(), END)
     expect(v.state).toBe('passed')
   })
@@ -111,7 +109,7 @@ describe('a watch reads Unknown only for time the server was awake and not recor
   }, 60_000)
 
   it('a server down three hours while the machine was awake still reads Unknown', () => {
-    liveTheDay({ downFrom: T('2026-11-25T10:00:00Z'), downTo: T('2026-11-25T13:00:00Z') })
+    liveTheDay({ downFrom: T('2030-01-02T10:00:00Z'), downTo: T('2030-01-02T13:00:00Z') })
     expect(recordedShare(START, END)).toBeLessThan(0.9)
     expect(judgeWatch(watch(), END).summary).toContain('Unknown: the server was not recording')
   })
@@ -126,7 +124,7 @@ describe('a watch reads Unknown only for time the server was awake and not recor
   })
 
   it('a watch still Unknown when judged again is left as it is', () => {
-    liveTheDay({ downFrom: T('2026-11-25T10:00:00Z'), downTo: T('2026-11-25T13:00:00Z') })
+    liveTheDay({ downFrom: T('2030-01-02T10:00:00Z'), downTo: T('2030-01-02T13:00:00Z') })
     expect(rejudgeEnded({ ...watch(), state: 'unknown', checkedAt: END + MIN })).toBeNull()
   })
 
@@ -138,8 +136,8 @@ describe('a watch reads Unknown only for time the server was awake and not recor
     const saved = { ...routeDeps }
     Object.assign(routeDeps, {
       enabled: async () => true,
-      taskInfo: async (id: string) => ({ id, title: 'shipped it', complete: id !== 'lead-1' || leadDone }),
-      leadOf: async () => ({ id: 'lead-1', title: 'Walnut VP' }),
+      taskInfo: async (id: string) => ({ id, title: 'water the beds', complete: id !== 'lead-1' || leadDone }),
+      leadOf: async () => ({ id: 'lead-1', title: 'Garden lead' }),
       deliver: async (to: string, text: string, rowId: string) => { told.push({ to, text, rowId }); return { ok: true } },
     })
     try {

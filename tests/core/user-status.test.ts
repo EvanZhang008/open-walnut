@@ -1,8 +1,8 @@
 /**
  * The one user-facing status (src/core/user-status.ts): the state is the task's own phase, and
- * the facts and the session's report only give the words. 2026-10-26: one surface said
- * 5 "need you" while the tasks' phases said 1, from letters, Board choices and reports read on
- * their own. The task system already holds a status, so every surface reads that one.
+ * the facts and the session's report only give the words. A surface that counts letters, Board
+ * choices and reports on its own can disagree with the tasks' phases. The task system already
+ * holds a status, so every surface reads that one.
  */
 import { describe, it, expect, vi } from 'vitest'
 // The words a Mac server writes ("this Mac"), on any machine the test runs on (src/core/own-machine.ts).
@@ -17,8 +17,8 @@ const report = (r: Partial<StatusReport>): StatusReport => ({ at: ago(60_000), .
 const PHASES = ['TODO', 'IN_PROGRESS', 'WAITING', 'NEED_ACTION', 'COMPLETE'] as const
 
 describe('the state is the phase', () => {
-  // 2026-11-19: a done report stopped moving a worker to WAITING (report-phase.ts), and one left
-  // IN_PROGRESS read "It stopped, and nothing will wake it". A done report reads the same in every
+  // A done report does not move a worker to WAITING (report-phase.ts), and one left IN_PROGRESS
+  // must not read "It stopped, and nothing will wake it". A done report reads the same in every
   // open phase, the phases enumerated from the source so a new one is covered too.
   it('a done report reads finished in every open phase: its lead checks it, else the user reads it', () => {
     const open = PHASE_ORDER.filter((p) => !TERMINAL_PHASES.has(p))
@@ -382,7 +382,7 @@ describe('a start queued for a free host slot', () => {
     // Started (a session runs it) or completed: the queue says nothing any more.
     expect(deriveUserStatus({ phase: 'TODO', hasSession: true, processStatus: 'running', startQueue }, NOW).kind).not.toBe('machine')
     expect(deriveUserStatus({ phase: 'COMPLETE', hasSession: false, startQueue }, NOW).state).toBe('done')
-    // A retry after a failed start, and a parked task started again: the queue speaks (review round 3, Sol).
+    // A retry after a failed start, and a parked task started again: the queue speaks.
     expect(deriveUserStatus({ phase: 'NEED_ACTION', hasSession: true, processStatus: 'error', errorMessage: 'spawn failed', startQueue }, NOW))
       .toMatchObject({ state: 'waiting', kind: 'machine' })
     expect(deriveUserStatus({ phase: 'WAITING', hasSession: false, startQueue }, NOW)).toMatchObject({ state: 'waiting', kind: 'machine' })

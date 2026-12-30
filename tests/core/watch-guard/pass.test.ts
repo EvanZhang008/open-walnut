@@ -27,7 +27,7 @@ const BROKEN: Record<WatchKind, (w: World) => void> = {
   },
   'routine-failing': (w) => { w.jobs = [trigger('a', { check: undefined, state: { consecutiveErrors: 6, lastRunAtMs: T0, lastError: 'boom' } })]; },
   'clock-late': (w) => { w.jobs = [trigger('a', { check: undefined, schedule: { kind: 'at', at: '2026-12-21T23:00:00Z' } as never })]; },
-  'due-missed': (w) => { w.jobs = [trigger('a', { state: { due: [{ id: 'x', atMs: T0 - HOUR, what: 'the lease ends' }] } })]; },
+  'due-missed': (w) => { w.jobs = [trigger('a', { state: { due: [{ id: 'x', atMs: T0 - HOUR, what: 'the seed list closes' }] } })]; },
   'task-watch-unheard': (w) => { w.tasks.push(task('watched', { watch: { by: 'owner', every_ms: HOUR, set_at: '2026-12-20T00:00:00Z', unheard_since: new Date(T0 - 7 * HOUR).toISOString() } })); },
   'health-monitor-down': (w) => { w.reads = { loops: () => [{ id: 'health-monitor', kind: 'hung', sinceMs: T0 - HOUR, words: 'one pass has been running since then' }] }; },
   'health-metric-blind': (w) => { w.reads = { blindMetrics: () => [{ id: 'q', title: 'Queue wait', taskId: 'owner', sinceMs: T0 - 2 * HOUR, error: 'exit 127' }] }; },

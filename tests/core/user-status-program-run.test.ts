@@ -3,12 +3,10 @@
  * is no one's to read while it asks the user nothing: it waits on the program that runs it
  * (src/core/user-status.ts programRun, PROGRAM_RUN_WAIT).
  *
- * 2026-11-21: the first run a plugin's job started in Walnut ended "The result is ready", in the
- * user's To read, where every imported run reads Waiting. Walnut asks each turn of its own sessions
- * for a report, that session said done, and a done report was read before the program-run rule,
- * which until then only a run with no report at all (an imported one) ever reached.
- * 2026-11-22: the third real run reported needs-you with no ask and read "It answered your question":
- * that report was listed here as the one exception, which real data showed to be the same class.
+ * A run a plugin's job starts in Walnut must read Waiting, as an imported run does. Walnut asks each
+ * turn of its own sessions for a report, so such a run can carry one where an imported run has none:
+ * the program-run rule has to come before a done report is read as "The result is ready". A report of
+ * needs-you with no ask is in the same class: it must not read "It answered your question".
  *
  * The class: every report a session can leave that asks the user nothing, in every open phase. A new
  * report state, or a new kind of wait, fails the enumeration until it is listed here with what a
@@ -28,20 +26,20 @@ import {
 } from '../../src/core/user-status.js'
 import { PHASE_ORDER, TERMINAL_PHASES } from '../../src/core/phase.js'
 
-const NOW = Date.parse('2026-11-21T21:30:00Z')
+const NOW = Date.parse('2030-01-15T12:00:00Z')
 const ago = (ms: number) => new Date(NOW - ms).toISOString()
 const rep = (r: Partial<StatusReport>): StatusReport => ({ state: 'working', at: ago(60_000), ...r } as StatusReport)
 
 /** A report in each state that asks nothing: none of them is the user's to read for a program's run. */
 const ASKS_NOTHING: Record<UserState, { report: StatusReport }> = {
-  done: { report: rep({ state: 'done', now: 'The report is on the ticket.' }) },
-  working: { report: rep({ state: 'working', now: 'Reading the alarm history.' }) },
-  waiting: { report: rep({ state: 'waiting', waiting_kind: 'outside', waiting_on: 'The on-call engineer, to close the ticket' }) },
+  done: { report: rep({ state: 'done', now: 'The seed list is on the shelf.' }) },
+  working: { report: rep({ state: 'working', now: 'Reading the seed list.' }) },
+  waiting: { report: rep({ state: 'waiting', waiting_kind: 'outside', waiting_on: 'The librarian, to empty the returns box' }) },
   read: { report: rep({ state: 'read', now: 'Nothing new.' }) },
-  // 2026-11-22, the third real ticket run: its session reported needs-you with no ask ("nothing for
-  // you to decide") and read "It answered your question". For a regular task those words are the
-  // user's to read (tests/core/user-status-ask-first.test.ts); nobody asked a program's run anything.
-  needs: { report: rep({ state: 'needs', now: 'The report is on the ticket.', next: 'Nothing for you to decide.' }) },
+  // A needs-you report with no ask. For a regular task those words are the user's to read, as
+  // "It answered your question" (tests/core/user-status-ask-first.test.ts); nobody asked a program's
+  // run anything.
+  needs: { report: rep({ state: 'needs', now: 'The seed list is on the shelf.', next: 'Nothing for you to decide.' }) },
 }
 
 /** A waiting report of each kind, on words that name no one: whose it is for a program's run. */
@@ -55,7 +53,7 @@ const WAITS: Record<WaitKind, 'the program' | 'the user'> = {
 }
 
 /** An ask Walnut took no kind of the user's own for: no ask of theirs, in any report state. */
-const KINDLESS: StatusReport = rep({ state: 'waiting', waiting_kind: 'lead', waiting_on: 'Should the ticket be closed?', kindless_ask: true })
+const KINDLESS: StatusReport = rep({ state: 'waiting', waiting_kind: 'lead', waiting_on: 'Should the shed be repainted?', kindless_ask: true })
 
 const run = (over: Partial<UserStatusInput>): UserStatusInput => ({
   phase: 'NEED_ACTION', hasSession: true, processStatus: 'idle', programRun: true, ...over,
@@ -109,21 +107,21 @@ describe('a program\'s run that asks nothing is never the user\'s to read', () =
     }
     expect(wrong).toEqual([])
     // The "you:" prefix is an ask of theirs under any kind.
-    expect(deriveUserStatus(run({ report: rep({ state: 'waiting', waiting_on: 'You: say whether to page the owner' }) }), NOW).state).toBe('needs')
+    expect(deriveUserStatus(run({ report: rep({ state: 'waiting', waiting_on: 'You: say whether to repaint the shed' }) }), NOW).state).toBe('needs')
     // A regular task on NEED_ACTION keeps the old rule: any wait it names is the user's.
     expect(deriveUserStatus(run({ programRun: false, report: rep({ state: 'waiting', waiting_on: 'The next check at 21:00' }) }), NOW))
       .toMatchObject({ state: 'needs', ask: 'The next check at 21:00' })
   })
 
-  it('the case that showed it: its turn ended and its session reported done', () => {
+  it('waits on its program when its turn ended and its session reported done', () => {
     const s = deriveUserStatus(run({ report: ASKS_NOTHING.done.report }), NOW)
-    expect(s).toMatchObject({ state: 'waiting', kind: 'outside', waitingOn: PROGRAM_RUN_WAIT, now: 'The report is on the ticket.' })
+    expect(s).toMatchObject({ state: 'waiting', kind: 'outside', waitingOn: PROGRAM_RUN_WAIT, now: 'The seed list is on the shelf.' })
     expect(s.toRead).toBeUndefined()
   })
 
-  it('the second case: its session reported needs-you and asked nothing', () => {
+  it('waits on its program when its session reported needs-you and asked nothing', () => {
     const s = deriveUserStatus(run({ report: ASKS_NOTHING.needs.report }), NOW)
-    expect(s).toMatchObject({ state: 'waiting', kind: 'outside', waitingOn: PROGRAM_RUN_WAIT, now: 'The report is on the ticket.' })
+    expect(s).toMatchObject({ state: 'waiting', kind: 'outside', waitingOn: PROGRAM_RUN_WAIT, now: 'The seed list is on the shelf.' })
     expect(s.toRead).toBeUndefined()
     // A regular task's same report is still the user's answer to read.
     expect(deriveUserStatus(run({ programRun: false, report: ASKS_NOTHING.needs.report }), NOW)).toMatchObject({ state: 'read', toRead: 'answer' })
@@ -134,8 +132,8 @@ describe('a program\'s run that asks nothing is never the user\'s to read', () =
   })
 
   it('a real ask still wins', () => {
-    const s = deriveUserStatus(run({ report: rep({ state: 'needs', ask: 'May I page the service owner?' }) }), NOW)
-    expect(s).toMatchObject({ state: 'needs', ask: 'May I page the service owner?' })
+    const s = deriveUserStatus(run({ report: rep({ state: 'needs', ask: 'May I change the rye order?' }) }), NOW)
+    expect(s).toMatchObject({ state: 'needs', ask: 'May I change the rye order?' })
   })
 
   it('one a person filed under a leader is that leader\'s to check, as before', () => {
@@ -153,8 +151,8 @@ describe('isProgramRunWait: the one test of a finished program run (the idle swe
   it('is true for the program-run wait only: never a real ask, a watch, a regular task\'s result, or work going on', () => {
     expect(isProgramRunWait(deriveUserStatus(run({ report: ASKS_NOTHING.done.report }), NOW))).toBe(true)
     expect(isProgramRunWait(deriveUserStatus(run({}), NOW))).toBe(true)
-    expect(isProgramRunWait(deriveUserStatus(run({ report: rep({ state: 'needs', ask: 'May I page the service owner?' }) }), NOW))).toBe(false)
-    expect(isProgramRunWait(deriveUserStatus(run({ triggers: ['the ticket watch'] }), NOW))).toBe(false)
+    expect(isProgramRunWait(deriveUserStatus(run({ report: rep({ state: 'needs', ask: 'May I change the rye order?' }) }), NOW))).toBe(false)
+    expect(isProgramRunWait(deriveUserStatus(run({ triggers: ['the oven timer watch'] }), NOW))).toBe(false)
     expect(isProgramRunWait(deriveUserStatus(run({ programRun: false, report: ASKS_NOTHING.done.report }), NOW))).toBe(false)
     expect(isProgramRunWait(deriveUserStatus(run({ processStatus: 'running' }), NOW))).toBe(false)
     expect(isProgramRunWait({ state: 'waiting', kind: 'other', waitingOn: PROGRAM_RUN_WAIT })).toBe(false)

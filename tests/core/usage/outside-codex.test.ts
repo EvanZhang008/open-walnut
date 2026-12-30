@@ -77,7 +77,7 @@ afterEach(() => { store.close(); fs.rmSync(dir, { recursive: true, force: true }
 describe('codex runs outside Walnut', () => {
   it('stores a codex exec run, attributes it to its folder or task, and tells its account', async () => {
     rollout('exec1', [meta('exec1'), ctx, count(1_000, 1 * M, 0, 0, '2026-11-04T18:00:00.000Z')]);
-    rollout('task1', [meta('task1', { cwd: '/home/u/.local/state/open-walnut/tasks/mv96n5cs-5181/work', model_provider: 'bp' }), ctx,
+    rollout('task1', [meta('task1', { cwd: '/home/u/.local/state/open-walnut/tasks/mab113cd-a113/work', model_provider: 'bp' }), ctx,
       count(500, 1 * M, 0, 0, '2026-11-04T19:00:00.000Z')]);
     const result = await collect();
     expect(result).toMatchObject({ hosts: 1, runs: 2, failed: 0 });
@@ -86,7 +86,7 @@ describe('codex runs outside Walnut', () => {
     expect(report.groups.find(g => g.id === 'account')!.lines.map(l => [l.label, l.costUsd])).toEqual(expect.arrayContaining([['Bedrock account', 2], ['Proxy: bp', 2]]));
     expect(report.accounts!.map(a => [a.key, a.direct, a.outsideRequests])).toEqual([['amazon-bedrock', true, 1], ['bp', false, 1]]);
     const lines = Object.fromEntries(report.tasks!.map(t => [t.key, t]));
-    expect(lines['task:mv96n5cs-5181']).toMatchObject({ label: 'Task mv96n5cs-5181' });
+    expect(lines['task:mab113cd-a113']).toMatchObject({ label: 'Task mab113cd-a113' });
     const folder = report.tasks!.find(t => t.key.startsWith('dir:'))!;
     expect(folder.label).toBe('Codex exec in marina/src');
     expect(report.groups.find(g => g.id === 'kind')!.lines.map(l => l.key)).toEqual(['outside']);
@@ -99,7 +99,7 @@ describe('codex runs outside Walnut', () => {
     await store.rollup.replaceSession({ sessionId: 'walnut-codex', host: '__local__', engine: 'codex', taskId: 't1', source: 'session' }, [day]);
     rollout('walnut-codex', [meta('walnut-codex', { originator: 'open-walnut' }), ctx, count(1_000, 1 * M, 0, 0, '2026-11-04T18:00:00.000Z')]);
     // A child thread Codex made inside a Walnut run: no session record, so its rows come from here.
-    rollout('child', [meta('child', { originator: 'open-walnut', model_provider: 'local-proxy', cwd: '/home/u/open-walnut/tasks/mv96n5cs-5181' }), ctx,
+    rollout('child', [meta('child', { originator: 'open-walnut', model_provider: 'local-proxy', cwd: '/home/u/open-walnut/tasks/mab113cd-a113' }), ctx,
       count(1_000, 1 * M, 0, 0, '2026-11-04T18:00:00.000Z')]);
     rollout('exec1', [meta('exec1'), ctx, count(1_000, 1 * M, 0, 0, '2026-11-04T18:00:00.000Z')]);
     await collect();

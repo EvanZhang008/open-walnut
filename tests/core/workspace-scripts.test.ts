@@ -628,14 +628,14 @@ describe('teardown at completion', () => {
     expect(ws(f, 'c1')).toMatchObject({ state: 'removed', teardown: { state: 'done', for_completion: '2026-11-04T10:00:00Z' } })
   })
 
-  it('a session whose record says stopped but which still runs on the host holds the teardown, on every path, until it really ends (2026-11-19)', async () => {
-    // The incident: the task completed itself mid-turn; a restart lost its "stop at turn end",
-    // the boot migration marked the session stopped (its stop never reached the host) and
-    // announced it, and the cleanup ran the teardown under the running session.
+  it('a session whose record says stopped but which still runs on the host holds the teardown, on every path, until it really ends', async () => {
+    // A task can complete itself mid-turn, and a restart can lose its "stop at turn end": the
+    // boot migration then marks the session stopped (no stop reaches the host) and announces
+    // it. The teardown must not run under a session that is still running.
     f.meta.Acme = { scripts: [{ name: 'Release', command: 'walnut-dev release', teardown: true }] }
-    completed('c9', '2026-11-18T23:46:37Z')
-    f.sessions = [{ claudeSessionId: 'e5989ff5-sess', taskId: 'c9', process_status: 'stopped', host: 'clouddev', lastActiveAt: '2026-11-19T00:06:26Z' } as SessionRecord]
-    f.hostSays.set('e5989ff5-sess', true)
+    completed('c9', '2026-11-18T23:00:00Z')
+    f.sessions = [{ claudeSessionId: '00000001-sess', taskId: 'c9', process_status: 'stopped', host: 'box-one', lastActiveAt: '2026-11-19T00:00:00Z' } as SessionRecord]
+    f.hostSays.set('00000001-sess', true)
     await onTaskSessionStopped('c9') // the stop the migration announced
     await onTaskCompleted('c9', { grace: false }) // the boot pass
     await onTaskCompleted('c9') // a completion event
@@ -648,19 +648,19 @@ describe('teardown at completion', () => {
     // It looks again later, once (a stop the record missed announces nothing).
     expect(f.later).toEqual([{ key: 'workspace-recheck:c9', fn: expect.any(Function), ms: RECHECK_MS }])
     // A host that cannot say is not a "no".
-    f.hostSays.set('e5989ff5-sess', null)
+    f.hostSays.set('00000001-sess', null)
     f.later.shift()!.fn()
     await __settleCompletionCheck('c9')
     expect(runCall(f)).toEqual([])
     expect(f.later).toHaveLength(1)
     // The session really ended: the next look runs the teardown, then removes the workspace.
-    f.hostSays.set('e5989ff5-sess', false)
+    f.hostSays.set('00000001-sess', false)
     f.later.shift()!.fn()
     await until(() => runCall(f).length === 1, 'teardown started')
     f.jobs.set(String(runCall(f)[0].params.jobId), { state: 'done', result: { exitCode: 0, ms: 5 } })
     await __settleCompletionCheck('c9')
     await __settleWorkspaceDriver('c9')
-    expect(ws(f, 'c9')).toMatchObject({ state: 'removed', teardown: { state: 'done', for_completion: '2026-11-18T23:46:37Z' } })
+    expect(ws(f, 'c9')).toMatchObject({ state: 'removed', teardown: { state: 'done', for_completion: '2026-11-18T23:00:00Z' } })
     expect(f.later).toEqual([])
   })
 

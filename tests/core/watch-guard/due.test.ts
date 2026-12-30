@@ -13,7 +13,7 @@ const parse = (due: unknown) => {
 describe('the due list a check prints', () => {
   it('keeps what it can read and warns about the rest, never failing the check', () => {
     const out = parse([
-      { id: 'a', at: '2026-12-22T17:44:00Z', what: 'the lease ends' },
+      { id: 'a', at: '2026-12-22T17:44:00Z', what: 'the oven timer ends' },
       { id: 'b', at: 'soon', what: 'x' }, { at: '2026-12-22T17:44:00Z' }, 'nonsense',
       { id: 'seconds', at: 1_797_900_000, what: 'x' }, { id: 'nanos', at: '2026-12-22T17:44:00Z', what: 'x', sign_in: { host: 'devbox', expires: 1_797_900_000_000_000_000 } },
       { id: 'c', at: '2026-12-22T17:44:00Z', what: 'sign in', sign_in: { host: 'devbox', expires: '2026-12-22T19:14:00Z' } },
