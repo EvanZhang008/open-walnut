@@ -481,6 +481,7 @@ describe('task_move', () => {
   }, 120_000);
 
   describe('a move that would lose part of the conversation', () => {
+    beforeEach(() => { W.experimental = { move_writes_summary: false }; });
     const rounds = (n: number, words: number) => Array.from({ length: n }, (_, i) => [
       { role: 'user', text: `Round ${i + 1}: check the parser`, timestamp: `2026-10-31T05:${String(i).padStart(2, '0')}:00Z` },
       { role: 'assistant', text: `Round ${i + 1} done. ${'word '.repeat(words)}`, timestamp: `2026-10-31T05:${String(i).padStart(2, '0')}:30Z` },
@@ -564,12 +565,12 @@ describe('task_move', () => {
       expect(await carryShortfall(ctx, { from: 'claude', to: 'claude', windowTokens: 200_000, unread: 'word '.repeat(100_000) })).toMatchObject({ why: 'unread' });
     });
 
-    describe('with the summary on', () => {
+    describe('with a summary, as nobody chose otherwise', () => {
       const SUMMARY = `## Goal\nMake the parser faster (SUMMARY-MARK).\n${'A decision and why. '.repeat(20)}`;
       let asked: string[] = [];
       const summaryDeps = async (d: Parameters<typeof import('../../../src/core/sessions/handoff-summary.js')['__setSummaryDepsForTesting']>[0]) =>
         (await import('../../../src/core/sessions/handoff-summary.js')).__setSummaryDepsForTesting(d);
-      beforeEach(async () => { asked = []; W.experimental = { move_writes_summary: true }; });
+      beforeEach(async () => { asked = []; W.experimental = {}; });
       afterEach(async () => { await summaryDeps(null); });
       const move = (taskId: string, extra: Record<string, unknown> = {}) => requestEngineSwitch({ taskId, engine: 'claude', host: 'cloud', message: 'Carry on.', source: 'test', ...extra });
 
@@ -651,7 +652,7 @@ describe('task_move', () => {
         expect(await plan()).toEqual({ carries: 'whole' });
         W.history[sid] = rounds(40, 4_000);
         expect(await plan()).toEqual({ carries: 'summary', why: 'too_long' });
-        W.experimental = {};
+        W.experimental = { move_writes_summary: false };
         expect(await plan()).toEqual({ carries: 'refused', why: 'too_long' });
         expect(W.stops).toEqual([]);
       }, 60_000);
@@ -1952,8 +1953,9 @@ describe('task_move from a host that cannot be reached', () => {
     writeHistoryCache(sid, long as never);
     flushHistoryCacheWrites();
     await vi.waitFor(async () => expect((await readHistoryCache(sid))?.messages).toHaveLength(80), { timeout: loadScaled(1_000) });
+    W.experimental = { move_writes_summary: false };
     expect(await plan()).toEqual({ carries: 'part', why: 'too_long' });
-    W.experimental = { move_writes_summary: true };
+    W.experimental = {};
     expect(await plan()).toEqual({ carries: 'summary', why: 'too_long' });
   }, 60_000);
 
@@ -2735,7 +2737,8 @@ describe('task_move carrying Claude Code\'s own records (an org node following a
     expect(fs.existsSync(path.join(W.homes.__local__, '.claude', 'projects', enc(taskDir), 'memory', 'codename.md'))).toBe(true);
   }, 120_000);
 
-  it('asked to continue the same conversation, one too long to go as text moves whole, with no experiment on', async () => {
+  it('asked to continue the same conversation, one too long to go as text moves whole, and no summary is written for it', async () => {
+    W.experimental = { move_writes_summary: false };
     W.claudeVersion = '2.1.322 (Claude Code)';
     const { taskId } = await vpInTaskDir();
     W.history[SID] = Array.from({ length: 40 }, (_, i) => [
@@ -2744,7 +2747,7 @@ describe('task_move carrying Claude Code\'s own records (an org node following a
     ]).flat() as never;
     await expect(requestEngineSwitch({ taskId, engine: 'claude', host: 'cloud', source: 'test' })).rejects.toMatchObject({ code: 'conversation_too_long' });
     // The summary a long conversation may go as is never taken here: asked for both, nothing starts.
-    W.experimental = { move_writes_summary: true };
+    W.experimental = {};
     const { __setSummaryDepsForTesting } = await import('../../../src/core/sessions/handoff-summary.js');
     let summaries = 0;
     __setSummaryDepsForTesting({ ask: async () => { summaries++; return 'a summary'; }, own: async () => { summaries++; return 'a summary'; } });
@@ -2940,7 +2943,6 @@ describe('task_move carrying Claude Code\'s own records (an org node following a
   }, 120_000);
 
   it('a move that must continue the conversation and finds only after the stop that it cannot: refused, never sent on as text, and the old session goes on', async () => {
-    W.experimental = { move_writes_summary: true };
     const { taskId } = await vpInTaskDir();
     // The host's Claude Code changes under the move, once the old session is stopped.
     Object.defineProperty(W, 'claudeVersion', { configurable: true, get: () => (W.stops.length ? '2.1.999 (Claude Code)' : '2.1.322 (Claude Code)'), set: () => {} });

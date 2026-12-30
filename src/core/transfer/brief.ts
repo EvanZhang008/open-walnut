@@ -8,7 +8,7 @@ import type { SessionHistoryMessage } from '../session-history.js';
 import { renderTranscriptSeed } from './transcript.js';
 import { log } from '../../logging/index.js';
 import { fastCallText } from '../cheap-model.js';
-import { estimateTokens } from '../sessions/engine-switch-context.js';
+import { estimateTokens } from '../sessions/token-estimate.js';
 
 const BRIEF_INPUT_CHARS = 160_000;
 const BRIEF_TIMEOUT_MS = 120_000;

@@ -25,6 +25,7 @@ import { engineCaps, isAcpEngine, resolveEngine } from '../agents/engine-registr
 import { log } from '../../logging/index.js';
 import { noteTranscriptLinesParsed } from '../../providers/line-parse-count.js';
 import { readChainBackwards, transcriptLinesOf, type BackLine } from './transcript-back-read.js';
+import { estimateTokens } from './token-estimate.js';
 import { fileSizeText, transcriptPointer, withoutFullTranscriptClaim } from './transcript-pointer.js';
 import { parseHinted } from '../hints/hint-format.js';
 import { viaJudgingHost } from './host-history-reads.js';
@@ -76,6 +77,20 @@ async function withinAnswer(ctx: ActiveContext): Promise<ActiveContext> {
 
 /** Yield to the event loop every so often: a long transcript is tens of MB. */
 const tick = () => new Promise<void>((r) => setImmediate(r));
+/** The tokens weighed between two ticks: a conversation of millions of characters takes tens of milliseconds each time. */
+const WEIGH_PER_TICK = 100_000;
+
+/** What `parts` weigh together, off the loop in between. */
+async function weigh(parts: readonly string[]): Promise<number> {
+  let tokens = 0;
+  let since = 0;
+  for (const part of parts) {
+    const cost = estimateTokens(part) + 1; // the blank line after it
+    tokens += cost;
+    if ((since += cost) > WEIGH_PER_TICK) { since = 0; await tick(); }
+  }
+  return tokens;
+}
 
 /**
  * The old session's active context as history rows. A CLI chain that cannot be
@@ -241,16 +256,6 @@ function midTurnTake(line: BackLine['line'], takenAt: Set<string>): string | und
 }
 
 // ── Rendering ──
-
-/** A token estimate that does not undercount: CJK is about a token a character, the rest about 3.5 characters. */
-export function estimateTokens(text: string): number {
-  let cjk = 0;
-  for (const ch of text) {
-    const c = ch.codePointAt(0)!;
-    if ((c >= 0x3000 && c <= 0x9fff) || (c >= 0xac00 && c <= 0xd7af) || (c >= 0xf900 && c <= 0xfaff) || c >= 0x20000) cjk++;
-  }
-  return Math.ceil(cjk + (text.length - cjk) / 3.5);
-}
 
 function cut(text: string, max: number): string {
   return text.length > max ? `${text.slice(0, max)}\n[... ${text.length - max} more characters cut]` : text;
@@ -478,11 +483,13 @@ export async function renderCarriedContext(
     budget = 0;
   }
   let first = rest.length;
+  let since = 0;
   while (first > 0) {
     const cost = estimateTokens(rest[first - 1].text) + 1;
     if (cost > budget) break;
     budget -= cost;
     first--;
+    if ((since += cost) > WEIGH_PER_TICK) { since = 0; await tick(); }
   }
   const kept = rest.slice(first);
   // The message that did not fit goes in part: the newest one always, so the new engine knows where things stand.
@@ -564,8 +571,8 @@ export async function renderCarriedContext(
   }
   const body = [headKept, ...(meta.missing ? ['[What came before this could not be read]'] : []), ...(trimmedTurns > 0 ? [`[${trimmedTurns} older turn${trimmedTurns === 1 ? '' : 's'} left out here]`] : []), ...kept.map((p) => p.text)]
     .filter((p) => p.trim());
-  const text = `${lines.join(' ')}\n\n${body.length ? body.join('\n\n') : '[The earlier session held no conversation yet.]'}`;
-  return { text, carriedTurns, trimmedTurns, ...(partial ? { partial: true as const } : {}), tokens: estimateTokens(text), budgetTokens };
+  const parts = [lines.join(' '), ...(body.length ? body : ['[The earlier session held no conversation yet.]'])];
+  return { text: parts.join('\n\n'), carriedTurns, trimmedTurns, ...(partial ? { partial: true as const } : {}), tokens: await weigh(parts), budgetTokens };
 }
 
 /**

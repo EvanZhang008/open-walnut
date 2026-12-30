@@ -15,9 +15,10 @@ import { thisMachine } from '../own-machine.js';
 import { resolveEngine } from '../agents/engine-registry.js';
 import { LOCAL_HOST } from '../transfer/planner.js';
 import type { EngineSwitchState, SessionEngine, SessionRecord } from '../types.js';
-import { CARRY_WINDOW_SHARE, estimateTokens, readActiveContext, readCachedContext, renderCarriedContext, targetWindowTokens, type ActiveContext } from './engine-switch-context.js';
+import { CARRY_WINDOW_SHARE, readActiveContext, readCachedContext, renderCarriedContext, targetWindowTokens, type ActiveContext } from './engine-switch-context.js';
 import { carriesRecords, continuesOn } from './engine-switch-records.js';
 import { CONVERSATION_LOSS_CODE } from './switch-flight.js';
+import { estimateTokens } from './token-estimate.js';
 
 /** What the header and the move's own lines around the turns may take. */
 const HEADER_TOKENS = 2_000;

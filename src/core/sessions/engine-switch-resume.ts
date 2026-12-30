@@ -29,8 +29,9 @@ import { isSupersededSession } from './engine-switch-marker.js';
 import { takeoverPlace } from './engine-switch-place.js';
 import { transcriptPointer } from './transcript-pointer.js';
 import {
-  CARRY_WINDOW_SHARE, ENGINE_SWITCH_HINT, estimateTokens, readActiveContext, renderOwnTurns, type ActiveContext,
+  CARRY_WINDOW_SHARE, ENGINE_SWITCH_HINT, readActiveContext, renderOwnTurns, type ActiveContext,
 } from './engine-switch-context.js';
+import { estimateTokens } from './token-estimate.js';
 
 const tick = () => new Promise<void>((r) => setImmediate(r));
 

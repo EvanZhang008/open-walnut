@@ -74,9 +74,10 @@ import { FIRST_STEP_LINK_WAIT_MS, MOVE_LINK_WAIT_MS, noLinkWait, withLinkWait } 
 import { errClause, clause } from '../../utils/format.js';
 import { homeWritesStopped } from '../../lib/leader-clocks.js';
 import {
-  CARRY_WINDOW_SHARE, ENGINE_SWITCH_HINT, estimateTokens, readActiveContext, readCachedContext, renderCarriedContext, toolWords, renderResumedMoveContext, targetWindowTokens,
+  CARRY_WINDOW_SHARE, ENGINE_SWITCH_HINT, readActiveContext, readCachedContext, renderCarriedContext, toolWords, renderResumedMoveContext, targetWindowTokens,
   owedLine, unansweredPersonWords,
 } from './engine-switch-context.js';
+import { estimateTokens } from './token-estimate.js';
 import { transcriptPointer } from './transcript-pointer.js';
 import { releaseMoveLater } from '../transfer/release-later.js';
 

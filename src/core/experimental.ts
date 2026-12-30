@@ -753,7 +753,8 @@ export const EXPERIMENTAL_FEATURES = [
     name: 'A long conversation moves as a summary',
     description: 'When a task moves to another machine and its conversation is too long to go along whole, its session writes a summary first and the new session starts from that, the newest messages and the whole transcript as a file. When the session cannot write it, Walnut does. A conversation that fits still goes whole. "Start from a brief", on another machine or the same one, gets its brief written the same way. Off: a move that would leave part of the conversation behind does not happen, and says why.',
     summary: 'A conversation too long to move whole is summarised by its own session first.',
-    default: false,
+    // On by default since a long made-up conversation moved to another machine and back with nothing of it lost; a stored false keeps it off.
+    default: true,
   },
   {
     id: 'move_resumes_transcript',

@@ -5,7 +5,8 @@
  */
 import fs from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
-import { estimateTokens, renderCarriedContext, renderResumedMoveContext, targetWindowTokens, ENGINE_SWITCH_HINT } from '../../src/core/sessions/engine-switch-context.js';
+import { renderCarriedContext, renderResumedMoveContext, targetWindowTokens, ENGINE_SWITCH_HINT } from '../../src/core/sessions/engine-switch-context.js';
+import { estimateTokens } from '../../src/core/sessions/token-estimate.js';
 import type { SessionHistoryMessage } from '../../src/core/session-history.js';
 import { composeHinted, parseHinted, renderHintBlock } from '../../src/core/hints/hint-format.js';
 
@@ -250,11 +251,6 @@ describe('engine switch carried context', () => {
         .filter((f) => /`[^`\n]*(?<!Not the )(?:full|whole|entire|complete) (?:transcript|conversation|record)[^`\n]*\$\{[^`\n]*`/i.test(fs.readFileSync(f, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')));
       expect(claims, 'say it through transcriptPointer(path, gaps), which knows whether the file is whole').toEqual([]);
     });
-  });
-
-  it('counts CJK as about a token a character', () => {
-    expect(estimateTokens('你好世界')).toBe(4);
-    expect(estimateTokens('a'.repeat(35))).toBe(10);
   });
 });
 
