@@ -10,7 +10,7 @@
  * rows into ticks. Only the first level shows until he opens one, and a long level shows its first few. Nothing here moves by itself: a row keeps
  * its place for as long as he is on the page (thread-places.ts placeTree).
  */
-import { useLayoutEffect, useRef, useState, type RefObject } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { createPortal, flushSync } from 'react-dom';
 import { ICON_CLOSE, ICON_FILTER, ICON_PANEL_LEFT, ICON_PANEL_LEFT_FILLED } from '@/components/common/Icons';
 import { Checkbox, DisclosureChevron } from '@/components/controls';
@@ -21,6 +21,7 @@ import { useOverlayLayer } from '@/hooks/useOverlayLayer';
 import { usePhoneLayout } from '@/hooks/usePhoneLayout';
 import { keepAt, placeInList, type Place as StoodAt } from '@/hooks/scroll-jump';
 import { isBoolean, usePageView, usePageViewOf } from '@/utils/view-memory';
+import { frameLater } from '@/utils/frame-later';
 import { scrollBoxOf } from '@/utils/open-at-newest';
 import { NO_CHOICE, covers, hiddenPlaces, kidsOf, placeAt, placeTick, showHiddenHere, tickPlace, type Place, type PlaceChoice } from './thread-places';
 import type { ThreadPlaces } from './useThreadPlaces';
@@ -144,9 +145,9 @@ export function usePlacesSeat(root: RefObject<HTMLElement | null>, on: boolean):
     };
     read();
     if (typeof ResizeObserver === 'undefined') return undefined;
-    const ro = new ResizeObserver(read);
+    const later = frameLater(read), ro = new ResizeObserver(later);
     ro.observe(pane, { box: 'border-box' });
-    return () => { ro.disconnect(); el.style.removeProperty('--places-pane'); };
+    return () => { ro.disconnect(); later.cancel(); el.style.removeProperty('--places-pane'); };
   }, [root, on]);
   const column = on && room && kept;
   useLayoutEffect(() => { const was = read.current; read.current = null; if (was?.el.isConnected) keepAt(was.el, was.at); }, [column]);
@@ -166,20 +167,28 @@ export function keyWords({ choice, tree }: ThreadPlaces): string {
   return [...place, ...kind].join(', ') || 'Filter';
 }
 
+/** The key's box, and the side the popover hangs from: its left edge where it begins its line, else its right one. */
+function standsAt(key: HTMLElement | null) {
+  const line = key?.closest('.thread-list-bar')?.getBoundingClientRect(), k = key?.getBoundingClientRect();
+  return k && line ? { x: k.left, y: k.top, bottom: k.bottom, right: k.right, align: k.left - line.left < 12 ? 'start' as const : 'right' as const } : null;
+}
+
 /** The seat among the bar's keys: Filter with its popover, or, beside the column, the key that puts the column away. */
 export function PlacesKey({ node, p, seat, onPlaces }: { node: string; p: ThreadPlaces; seat: ReturnType<typeof usePlacesSeat>; onPlaces: OnPlaces }) {
   const [open, setOpen] = useState(false);
   const holder = useRef<HTMLSpanElement>(null), box = useRef<HTMLDivElement>(null), key = useRef<HTMLButtonElement>(null);
   const phone = usePhoneLayout();
   const close = (back: boolean) => { setOpen(false); if (back) key.current?.focus({ preventScroll: true }); };
-  // By the end of its seat that stands still whatever the key says: the left one where the key begins its line.
-  const [align, setAlign] = useState<'left' | 'right'>('right');
-  const press = () => {
-    const at = holder.current, line = at?.closest('.thread-list-bar');
-    if (at && line) setAlign(at.getBoundingClientRect().left - line.getBoundingClientRect().left < 12 ? 'left' : 'right');
-    setOpen(!open);
-  };
-  const placement = useMenuPlacement(open && !seat.column, holder, box, { align, minHeight: 240, onAnchorLost: () => close(false) });
+  // Where the key stood as it was pressed: a longer name moves the key, and the popover stays under his pointer.
+  const [at, setAt] = useState<{ x: number; y: number; bottom: number; right: number; align: 'start' | 'right' } | null>(null);
+  const press = () => { setAt(standsAt(holder.current)); setOpen(!open); };
+  useEffect(() => {
+    if (!open) return undefined;
+    const again = () => setAt(standsAt(holder.current));
+    window.addEventListener('resize', again);
+    return () => window.removeEventListener('resize', again);
+  }, [open]);
+  const placement = useMenuPlacement(open && !seat.column, holder, box, { anchorPoint: at, align: at?.align, minHeight: 240 });
   useOverlayLayer({ open: open && !seat.column, refs: [box, holder], onClose: (reason) => close(reason === 'escape') });
   const showing = open && !seat.column;
   // The key he pressed gives its seat to the other one: the keyboard stays there.

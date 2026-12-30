@@ -195,6 +195,23 @@ test('a press on a place chooses in every view of the list', async ({ page }) =>
   }
 })
 
+/** The popover stands where it opened while the key above it says a longer and a shorter name. */
+async function stillAsItIsPressed(page: Page, width: number): Promise<void> {
+  await page.getByTestId('thread-places-key').click()
+  const menu = page.getByTestId('thread-places-menu')
+  const at = async () => { const b = (await menu.boundingBox())!; return [b.x, b.y] as const }
+  let was: readonly [number, number] = [-1, -1]
+  await expect.poll(async () => { const before = was; was = await at(); return Math.hypot(was[0] - before[0], was[1] - before[1]) < 0.1 }, { timeout: 10_000 }).toBe(true)
+  for (const p of [`${name('Garden')} VP`, `${name('House')} VP`]) {
+    await place(page, p).getByTestId('thread-place-name').click()
+    await expect(page.getByTestId('thread-places-key')).toContainText(p)
+    const now = await at()
+    expect(now.map((v, i) => Math.round(v - was[i]!)), `the popover at ${width}, ${p} pressed`).toEqual([0, 0])
+  }
+  await page.keyboard.press('Escape')
+  await page.getByTestId('thread-places-clear').click()
+}
+
 for (const theme of ['light', 'dark'] as const) {
   test(`the CEO on a phone (${theme}): one Filter key, its list, the pick named on it`, async ({ page }) => {
     await preparePage(page, { width: 1256, height: 775, theme }, FLAGS)
@@ -202,8 +219,13 @@ for (const theme of ['light', 'dark'] as const) {
     await expect(page.getByTestId('thread-places-column')).toHaveCount(0)
     await shot(page, `mid-1-${theme}`)
     // The side pane as it opens: a long name leaves the key that clears it under his pointer.
+    for (const width of [1256, 1100, 1400, 1520]) {
+      await page.setViewportSize({ width, height: 775 })
+      await stillAsItIsPressed(page, width)
+    }
+    await page.setViewportSize({ width: 1256, height: 775 })
     await page.getByTestId('thread-places-key').click()
-    await place(page, name('Garden')).getByTestId('thread-place-name').click()
+    await place(page, `${name('Garden')} VP`).getByTestId('thread-place-name').click()
     await place(page, name('Orchard')).getByTestId('thread-place-name').click()
     await page.keyboard.press('Escape')
     await shot(page, `mid-2-${theme}`)
@@ -224,7 +246,7 @@ for (const theme of ['light', 'dark'] as const) {
     let at = -1
     await expect.poll(async () => { const was = at; at = await menuX(); return Math.abs(at - was) < 0.1 }, { timeout: 10_000 }).toBe(true)
     const before = at
-    await place(page, name('House')).getByTestId('thread-place-name').click()
+    await place(page, `${name('House')} VP`).getByTestId('thread-place-name').click()
     expect(Math.abs((await menuX()) - before), 'the popover stays under the pointer when the key says a longer name').toBeLessThan(1)
     expect((await place(page, name('Roof')).getByTestId('thread-place-name').boundingBox())!.height, 'a finger high').toBeGreaterThanOrEqual(44)
     await shot(page, `phone-2-${theme}`)
