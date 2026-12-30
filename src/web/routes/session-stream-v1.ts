@@ -7,9 +7,9 @@
  *        thinking / tool / tool-result / status / turn-end / error /
  *        bridge-offline / bridge-online
  *
- * Primary box (!CLOUD_MODE): direct — sendMessageToSession() for sends (full
- * queue + resume fallback semantics), ONE global bus subscriber with an
- * interest set for streaming.
+ * Primary box (!CLOUD_MODE): direct. Sends are session-send-v1.ts's (the durable
+ * queue, with its resume fallback); streaming is ONE global bus subscriber with
+ * an interest set.
  *
  * Cloud box: proxied over the daemon bridge (ws/bridge-registry.ts). The
  * session's host comes from core/sessions/cloud-session-host.ts (synced

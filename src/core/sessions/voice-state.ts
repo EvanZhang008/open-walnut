@@ -104,7 +104,7 @@ export function voiceStateIdentity(state: VoiceState): string {
 /** The list with the count it had when the session last heard it, when that is another one. */
 function movedText({ text, count }: VoiceStateList, was: string | undefined): string {
   if (!was || was === String(count)) return text;
-  return count || text.includes('\n') ? text.replace(`(${count})`, `(${count}, was ${was})`) : text.replace(/\.$/, ` (was ${was}).`);
+  return count || text.includes('\n') ? text.replace(`(${count})`, () => `(${count}, was ${was})`) : text.replace(/\.$/, () => ` (was ${was}).`);
 }
 
 /** The hint's text: every list, or with `told` (its identity as the session last heard it) the ones that moved. */

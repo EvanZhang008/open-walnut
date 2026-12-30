@@ -165,7 +165,7 @@
 .session-top[data-field]:is([data-room="lean"], [data-room="min"], [data-room="box"]) .top-thread-list .org-thread-box.is-decision[data-ack-key] { position: relative; }
 .session-top[data-field]:is([data-room="lean"], [data-room="min"], [data-room="box"]) .top-thread-list .org-thread-box.is-decision[data-ack-key] > .org-thread-entry-meta { position: absolute; inset: auto 18px 8px auto; min-height: var(--input-line); margin: 0; padding: 0; background: none; }
 .session-top[data-field]:is([data-room="lean"], [data-room="min"], [data-room="box"]) .top-thread-list .org-thread-box.is-decision[data-ack-key] > .org-thread-box-choices :is(.org-thread-follow, .org-answer-words) { padding-inline-end: 102px; }
-@media (max-width: 768px) { .session-top[data-field]:is([data-room="lean"], [data-room="min"], [data-room="box"]) .top-thread-list .org-thread-box.is-decision[data-ack-key] > .org-thread-entry-meta { inset-inline-end: 14px; } }
+@media (max-width: 768px), (pointer: coarse) and (max-height: 500px) { .session-top[data-field]:is([data-room="lean"], [data-room="min"], [data-room="box"]) .top-thread-list .org-thread-box.is-decision[data-ack-key] > .org-thread-entry-meta { inset-inline-end: 14px; } }
 /* Greyed, its choices are hidden with their room kept: the stay's word and key stand there, over the last of them (stay-label.tsx),
    so the box is as tall as it was. With less room still the choices are not drawn: they take a row under the question, never lost. */
 .session-top:is([data-room="lean"], [data-room="min"], [data-room="box"]) .top-thread-list .org-thread-box.is-decision > .org-thread-entry-meta:has(> .org-thread-box-end > .thread-ack-stay-label) { display: flex; align-items: center; margin: 0; padding-inline: 14px; background: none; }

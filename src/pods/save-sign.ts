@@ -21,7 +21,7 @@ export function signedUrl(o: { method: 'PUT' | 'GET'; config: SaveConfig; key: s
   const { config: c, creds } = o
   // A store's address names the bucket as `{bucket}` in its host, or takes it as the first part of the path.
   const virtual = !c.endpoint || c.endpoint.includes('{bucket}')
-  const base = new URL((c.endpoint ?? `https://{bucket}.s3.${c.region}.amazonaws.com`).replace('{bucket}', c.bucket))
+  const base = new URL((c.endpoint ?? `https://{bucket}.s3.${c.region}.amazonaws.com`).replace('{bucket}', () => c.bucket))
   const path = `${base.pathname.replace(/\/+$/, '')}/${[...(virtual ? [] : [c.bucket]), ...o.key.split('/')].map(enc).join('/')}`
   const at = o.now.toISOString().replace(/[-:]|\.\d{3}/g, '')
   const scope = `${at.slice(0, 8)}/${c.region}/s3/aws4_request`
