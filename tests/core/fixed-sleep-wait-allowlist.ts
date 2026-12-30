@@ -492,6 +492,7 @@ export const FIXED_SLEEP_ALLOWLIST: readonly FixedSleepAllowed[] = [
   { file: "tests/providers/daemon-restart-ride-twins-e2e.test.ts", sleep: "await new Promise((r) => setTimeout(r, 1_500))", reason: "time under test: the call waits between daemons (asserts ms >= 1500)" },
   { file: "tests/providers/daemon-restart-ride-twins-e2e.test.ts", sleep: "await new Promise((res) => setTimeout(res, 1_500))", reason: "negative: the next daemon never gets a call that may have run" },
   { file: "tests/providers/daemon-runtime-keep-twins-e2e.test.ts", sleep: "await new Promise((r) => setTimeout(r, 1200))", reason: "negative: another daemon's pid file is never written over and the port file not rewritten" },
+  { file: "tests/providers/daemon-runtime-keep-twins-e2e.test.ts", sleep: "await new Promise((r) => setTimeout(r, 1200))", reason: "negative: a dir another daemon's pid file is in gets no walnut command from this one" },
   { file: "tests/providers/daemon-runtime-timers.test.ts", sleep: "await sleep(25)", reason: "negative: a timeout, an interval and an immediate cleared before they ran never fire (past their 5 ms)" },
   { file: "tests/providers/daemon-runtime-timers.test.ts", sleep: "await sleep(30)", reason: "negative: clearAll ends every pending timer, so none fires past its 3 to 10 ms" },
   { file: "tests/providers/daemon-send-dedupe-twins-e2e.test.ts", sleep: "await new Promise((r) => setTimeout(r, 300))", reason: "negative: a duplicate resend is not written again" },
