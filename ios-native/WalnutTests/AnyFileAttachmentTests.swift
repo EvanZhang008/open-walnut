@@ -1141,14 +1141,14 @@ final class AnyFileAttachmentTests: XCTestCase {
         XCTAssertEqual(SentFileSizes.sentFilePaths(in: [sent, reply]), ["/h/up-1/a.log"])
     }
 
-    // MARK: - Third review (the iOS UI gate)
+    // MARK: - Card text wrapping and row height
 
     /// A card wraps a long name and a failure's whole reason instead of cutting them
     /// to one line, and its row is measured that tall.
     @MainActor
     func testALongNameAndAFailureReasonWrapAndTheRowGrows() {
         let short = TimelineFileChip.sent(path: "/h/up-1/a.log")
-        let long = TimelineFileChip.sent(path: "/h/up-1/deployment-rollout-2026-11-07-us-west-2-canary-stage-6.log")
+        let long = TimelineFileChip.sent(path: "/h/up-1/lighthouse-model-2026-11-07-paper-boat-race-lantern-part-6.log")
         let failed = TimelineFileChip.sent(path: "/h/up-1/a.log",
                                            copyFailure: "the host has no room left on its disk for this file, free some space and send it again")
         XCTAssertGreaterThan(long.height(rowWidth: 390), short.height(rowWidth: 390))

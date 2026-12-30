@@ -6,7 +6,7 @@ import Foundation
 /// the same protocol, so a model writes ONE island for both surfaces
 /// (`walnut-rich-output` skill, "Keep the island's state" and "Hand a result back").
 ///
-/// 2026-10-27, the user, halfway through a 15-question quiz: it went back to question 1.
+/// An island must keep its progress (a checklist half ticked) when its page is rebuilt.
 /// An island's web view has a non-persistent data store and an opaque origin, so the
 /// page has no storage of its own, and its document is rebuilt on every cell reuse, the
 /// live row settling, a light/dark flip, leaving the session and a relaunch. This

@@ -1,9 +1,8 @@
 import XCTest
 @testable import Walnut
 
-/// UNIT layer for the two things the calendar was missing (dogfood R18: "the
-/// calendar view is not useable basically, not able to create, not able to
-/// click, or filter"): the FILTER rules and the tap→draft→wire create math.
+/// UNIT layer for the two things that make the calendar interactive: the
+/// FILTER rules and the tap→draft→wire create math.
 /// Both are pure and calendar-parameterized, so a fixed zone drives the exact
 /// production code without a simulator.
 final class CalendarFilterCreateTests: XCTestCase {
@@ -70,7 +69,7 @@ final class CalendarFilterCreateTests: XCTestCase {
         f.projects = ["Walnut"]
         let kept = f.apply(toTasks: [
             task(id: "a", project: "Walnut"),
-            task(id: "b", project: "Stock Analyzer"),
+            task(id: "b", project: "Garden Planner"),
             task(id: "c", project: ""),
         ])
         XCTAssertEqual(kept.map(\.id), ["a"])
@@ -333,9 +332,9 @@ final class CalendarFilterCreateTests: XCTestCase {
         // makes that necessary is real.
         var f = CalendarFilter()
         f.projects = ["Walnut"]
-        let created = task(id: "new", project: "Stock Analyzer", due: "2026-08-23")
+        let created = task(id: "new", project: "Garden Planner", due: "2026-08-23")
         XCTAssertTrue(f.apply(toTasks: [created]).isEmpty)
-        f.projects.insert("Stock Analyzer")
+        f.projects.insert("Garden Planner")
         XCTAssertEqual(f.apply(toTasks: [created]).count, 1)
     }
 
@@ -343,8 +342,8 @@ final class CalendarFilterCreateTests: XCTestCase {
 
     @MainActor
     func testCalendarCardCountsDatedOpenTasksNotZero() {
-        // The card read "0" above a grid full of dots, because it counted the
-        // calendar's (deliberately empty) flat list slice (dogfood R18).
+        // The card must count dated open tasks. Counting the calendar's
+        // (deliberately empty) flat list slice shows "0" above a full grid.
         let store = TasksStore(transport: MockTaskTransport())
         store.tasks = [
             task(id: "due", due: "2026-08-25"),

@@ -3,9 +3,9 @@ import SwiftUI
 import UIKit
 @testable import Walnut
 
-/// The 2026-09-12 gate's remaining findings on the activity drawer and its chips:
-/// a 21pt tap target with a 14pt dead zone, a drag-to-dismiss-only sheet, and a
-/// drawer that could only ever show the server's clipped excerpt.
+/// Requirements for the activity drawer and its chips: a full-size tap target with
+/// no dead zone, a sheet that can be dismissed without a drag, and a drawer that can
+/// show more than the server's clipped excerpt.
 ///
 /// Pure logic and real UIKit hit testing — no simulator UI driving.
 @MainActor
@@ -150,9 +150,9 @@ final class ActivityDrawerPolishTests: XCTestCase {
 
     /// THE VISIBLE CHARACTERS HAVE TO BE THE INFORMATIVE ONES. Stacking gave the detail
     /// its own line, and on the phone at XXXL that line still only fits about a dozen
-    /// glyphs — so a middle ellipsis spent them on both ends at once and the gate read
-    /// "Chec…sk note" off a chip whose detail is "Check walnut CLI session tools and
-    /// latest CMES task note".
+    /// glyphs, so a middle ellipsis would spend them on both ends at once and show
+    /// "Chec…nt note" for a chip whose detail is "Check garden seed list labels and
+    /// latest shed paint note".
     ///
     /// Measured, not asserted against a literal: rasterise the clipped line and the
     /// same string with no width limit, then count how many leading pixel columns the
@@ -164,7 +164,7 @@ final class ActivityDrawerPolishTests: XCTestCase {
     /// `.middle` figure and fails the first assertion.
     @MainActor
     func testTheStackedDetailShowsItsHeadRatherThanBothEnds() {
-        let detail = "Check walnut CLI session tools and latest CMES task note"
+        let detail = "Check garden seed list labels and latest shed paint note"
         let lineWidth: CGFloat = 256   // the stacked line's width on the phone, measured
         let scale = 2
 

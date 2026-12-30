@@ -174,7 +174,7 @@ enum CredentialText {
         "version", "release", "floor"].map(asciiCaseless).joined(separator: "|") + #"|[nN][oO]\.?|#)\s*$"#)
     private static let nearStrong = re(strongSource, true)
     private static let nearCode = re(notSecretCode + latin(codeWords), true)
-    /// Words between a credential's name and an "is" before its value: at most this many (`pin code for the door is 4821`).
+    /// Words between a credential's name and an "is" before its value: at most this many (`pin code for the lighthouse model is 0000`).
     private static let nearWords = 6
     private static func asciiCaseless(_ word: String) -> String {
         word.map { c in c.isLetter ? "[\(c.lowercased())\(c.uppercased())]" : String(c) }.joined()
@@ -407,7 +407,7 @@ enum CredentialText {
                 if strong, push(0, { nearValue($0, glued: false) }) { continue }
                 guard let glue = words.indices.first(where: { $0 <= nearWords && has(#"^(?:[iI][sS]|[wW][aA][sS])$|:$"#, words[$0].word) }) else { continue }
                 if glue + 1 < words.count, value(words[glue + 1].word) == mask { continue }
-                // Words between the name and its colon or "is" (`password field: x`, `pin code for the door is x`).
+                // Words between the name and its colon or "is" (`password field: x`, `pin code for the lighthouse model is x`).
                 let far = glue > 0 || has(#"[A-Za-z]"#, sub(#"^(?:[iI][sS]|[wW][aA][sS])$"#, sub(#":$"#, words[glue].word)))
                 _ = push(glue + 1, strong ? { nearValue($0, glued: true, far: far) } : { matches(codeShape, $0) })
             }

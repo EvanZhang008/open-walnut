@@ -7,12 +7,12 @@ import UIKit
 ///
 /// Hidden tags stay one tap away ("2 hidden") because this is the task's detail: the
 /// rule is about clutter, not secrecy, and the console's tag editor lists them the
-/// same way. Long press copies the whole tag (`ticket:V1234567890`), which is what a
+/// same way. Long press copies the whole tag (`ticket:T-100001`), which is what a
 /// person pastes into another tool.
 struct TaskTagPills: View {
     let tags: [String]
     /// The link tags as the server names them (`LinkTagView`): such a pill reads its name
-    /// ("Fix plan r5b") after its kind's icon, like the console's, never the raw path or URL.
+    /// ("Seed list") after its kind's icon, like the console's, never the raw path or URL.
     var links: [LinkTagView] = []
 
     /// Hidden tags shown: the reader's pick, kept (`ViewMemory`).
@@ -209,7 +209,7 @@ struct TaskTagPills: View {
                 in: Capsule(style: .continuous)
             )
             .contentShape(Capsule(style: .continuous))
-            // A ten-digit id plus its arrow is wider than the card at the two largest
+            // A long id plus its arrow is wider than the card at the two largest
             // sizes; the third accessibility size still reads it on one line.
             .dynamicTypeSize(...DynamicTypeSize.accessibility3)
     }

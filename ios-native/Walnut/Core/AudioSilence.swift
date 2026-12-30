@@ -2,9 +2,8 @@ import AVFoundation
 import Foundation
 import WebKit
 
-/// The app makes no sound where a test or an agent runs it (2026-11-08: a test run on
-/// someone else's Mac, with a person at it, woke its built-in speaker; a Simulator plays
-/// through the Mac's own speakers).
+/// The app makes no sound where a test or an agent runs it: a Simulator plays through the
+/// Mac's own speakers, so a test run would be heard on the machine that hosts it.
 ///
 /// Silent in the Simulator, under XCTest (the hosted unit tests), with the launch
 /// argument `-walnut.silentAudio YES` (every UI test, through `UITestLaunch`), or with
@@ -14,10 +13,9 @@ import WebKit
 /// Silent means the app opens no audio hardware at all: no audio session switched on, no
 /// recorder, player, speech or system sound started. Volume zero was not enough: a player
 /// at volume zero still runs the Mac's audio output, and the Simulator runs even a
-/// record-only take through the Mac's output (2026-11-26: a letter's mic in a UI test made
-/// the app an audio output on a Mac with a person at it). So each site takes a stand-in
-/// path instead, and its own state (recording, speaking, playing, finished) moves the
-/// same way. Nothing here touches the machine's volume or mute. Every site that can open
+/// record-only take through the Mac's output (a letter's mic in a UI test would make the
+/// app an audio output on the host Mac). So each site takes a stand-in path instead, and
+/// its own state (recording, speaking, playing, finished) moves the same way. Nothing here touches the machine's volume or mute. Every site that can open
 /// audio hardware checks `isOn` in its own function; the ratchet is
 /// tests/ios/audio-silence-sites.test.ts.
 enum AudioSilence {

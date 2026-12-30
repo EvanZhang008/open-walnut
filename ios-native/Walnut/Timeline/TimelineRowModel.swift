@@ -3,14 +3,14 @@ import UIKit
 
 /// Which conversation a row belongs to, folded into every row id.
 ///
-/// WHY THIS EXISTS (field bug): `/api/v1/conversations/:id/messages` numbers a
-/// conversation's messages POSITIONALLY — "m0", "m1", … — so two different
+/// WHY THIS EXISTS: `/api/v1/conversations/:id/messages` numbers a
+/// conversation's messages POSITIONALLY ("m0", "m1", …), so two different
 /// conversations of the same length hand the builder byte-identical message
-/// ids. Row ids were "<messageID>#<block>", so P's rows and Q's rows were
-/// identical strings; the diff found a full common prefix, reported no changes,
-/// and the controller's `if diff.isEmpty { return }` fast path bailed BEFORE
-/// swapping its data source. The previous conversation stayed on screen under
-/// the new one's title until the app was relaunched.
+/// ids. With unscoped row ids ("<messageID>#<block>"), P's rows and Q's rows are
+/// identical strings; the diff finds a full common prefix, reports no changes,
+/// and the controller's `if diff.isEmpty { return }` fast path bails BEFORE
+/// swapping its data source. The previous conversation then stays on screen
+/// under the new one's title.
 ///
 /// Scoping the id makes a conversation switch a full delete+insert, which is
 /// what it always was semantically. It also un-collides three other things that
@@ -220,16 +220,14 @@ enum TimelineRowContent {
     /// the server's collapsed reasoning line, with the FULL reasoning behind a tap
     /// (same drawer the tool row opens).
     ///
-    /// The capsule WORD is fixed and lives in the cell, not in this payload — the
-    /// live row used to print "Reasoning" while a history row printed the server's
-    /// collapsed excerpt line INSTEAD of a word, so one turn showed two different
-    /// names for one thing. A constant cannot drift.
+    /// The capsule WORD is fixed and lives in the cell, not in this payload, so
+    /// live and history rows always use the same name for reasoning. A constant
+    /// cannot drift.
     ///
     /// `line` is the row's CONTENT next to that constant, exactly the way a tool
-    /// row prints its `detail` next to its name (2026-09-12): dropping it made
-    /// five stacked reasoning rows read `Thinking ›` five times, so finding the
-    /// one you wanted meant opening all five drawers. One vocabulary, one legible
-    /// line — the two are not in tension.
+    /// row prints its `detail` next to its name. Without it, stacked reasoning
+    /// rows all read `Thinking ›`, and finding the right one means opening every
+    /// drawer. One vocabulary and one legible line are not in tension.
     ///
     ///  - `preview == nil`: one line, tap for everything. History rows and the
     ///    live turn's reasoning both draw this way (the live row closed by
@@ -808,8 +806,9 @@ enum TimelineChipAccessibility {
 /// When a tool chip's detail needs its own line.
 ///
 /// At accessibility text sizes a one-line chip cannot hold both terms: measured on
-/// the pinned simulator at accessibility XXXL, "Record permission-wall handoff
-/// principle" middle-truncated to "Re…ciple" — 8 characters, which is noise. The
+/// the pinned simulator at accessibility XXXL, a detail such as "Repaint shed, then
+/// finish lighthouse model" is middle-truncated to about 8 characters
+/// ("Re…model"), which is noise. The
 /// detail is the ONLY thing telling eight stacked `Bash` rows apart, so it gets a
 /// second line rather than being squeezed to nothing (or dropped, which would put the
 /// identical-rows problem straight back).

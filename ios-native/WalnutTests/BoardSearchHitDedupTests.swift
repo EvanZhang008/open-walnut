@@ -115,7 +115,7 @@ final class BoardSearchHitDedupTests: XCTestCase {
     /// A session with no owning task carries its own session id in `resultId`. It is
     /// still a row worth showing, and it can never pair with a task.
     func testASessionWithNoOwningTaskIsKept() {
-        let orphan = sessionHit("f47ac10b-58cc-4372-a567-0e02b2c3d479")
+        let orphan = sessionHit("f47ac10b-0000-4000-8000-000000000001")
         let kept = BoardSearchHitDedup.visibleHits([orphan, taskHit("t-1")], visibleTaskIds: [])
         XCTAssertEqual(kept.count, 2)
         XCTAssertEqual(types(kept), ["session", "task"])
@@ -242,18 +242,18 @@ final class BoardSearchHitDedupTests: XCTestCase {
         )
     }
 
-    /// THE measured duplicate. A board row whose owning task is missing from the phone's
-    /// projection used to be keyed by the CLI session UUID (`board.row.a1d81a24-…`), so
+    /// One task must draw once. A board row whose owning task is missing from the phone's
+    /// projection used to be keyed by the CLI session UUID (`board.row.00000000-…`), so
     /// the visible-id set the dedup was handed never contained the id the server answers
-    /// a task hit with (`mro772x3-1599`) — and the same task drew twice, 55pt apart.
+    /// a task hit with (`m0000abc-0001`), and the same task drew twice.
     ///
     /// Two things had to change and both are exercised here: the row is keyed by the
     /// owning task id now (`BoardRow.owningTaskId`), and the set the dedup reads
     /// (`BoardModel.searchDedupIds`) carries every id such a row answers to, so the drop
     /// no longer depends on which one that is.
     func testAVisibleRowKeyedByASessionUUIDStillSilencesItsTasksServerHit() {
-        let uuid = "a1d81a24-58cc-4372-a567-0e02b2c3d479"
-        let ownedTaskId = "mro772x3-1599"
+        let uuid = "00000000-0000-4000-8000-000000000001"
+        let ownedTaskId = "m0000abc-0001"
         let bands = BoardModel.bands(
             tasks: [task("p")],
             sessions: [session(uuid, taskId: ownedTaskId)],

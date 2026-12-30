@@ -717,12 +717,12 @@ struct TimelineChipChevron: View {
 
 /// Everything a drawer-opening step row shares: its padding, the row margins, the
 /// tap target, and the ONE accessibility element. Every step of a turn is the same
-/// quiet row, with no capsule and no fill (2026-11-11, the web's design 1: "no box,
-/// no fill"); the padding a capsule had stays, so every height formula holds.
+/// quiet row, with no capsule and no fill, matching the web; the padding a capsule
+/// had stays, so every height formula holds.
 ///
 /// It is a shared container and not two copies because the two rows must not be
-/// able to drift — the whole point of the 2026-09-11 unification. Three rules it
-/// encodes, each a gate finding:
+/// able to drift: every step must look and behave the same. Three rules it
+/// encodes:
 ///
 ///  - THE TAP TARGET IS THE WHOLE ROW, not the capsule. The capsule is ~21pt of
 ///    ink; with `.contentShape(Capsule())` a thumb landing in the 14pt between two
@@ -865,9 +865,9 @@ private struct TimelineToolChipView: View {
             //
             // …and stacked, the detail truncates at its TAIL, not its middle. On the
             // phone at XXXL its own line still only fits about a dozen glyphs, and a
-            // middle ellipsis spends them on both ends at once: "Check walnut CLI
-            // session tools and latest CMES task note" came back as "Chec…sk note",
-            // which names nothing. "Check walnu…" is the same width and is the half
+            // middle ellipsis spends them on both ends at once: "Check garden
+            // seed list against the latest task note" becomes "Chec…sk note",
+            // which names nothing. "Check garde…" is the same width and is the half
             // that identifies the call, because a command and a summary both read from
             // the left. The name keeps its middle ellipsis for the opposite reason.
             //
@@ -1448,8 +1448,7 @@ struct TimelineActivitySheet: View {
     private var toolBody: some View {
         // A send: every task it reached, each one opening its task. The chip and the
         // fold line name one or two and count the rest ("+3"); this is where the rest
-        // are read (the lead's ask, 2026-10-30: "the opened row shows each target as a
-        // task link", web and phone).
+        // are read: the opened row shows each target as a task link, on web and phone.
         if !detail.sentTo.isEmpty {
             TimelineSentToSection(targets: detail.sentTo)
         }
@@ -1790,7 +1789,7 @@ private struct TimelineNotificationView: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: 0) {
-            // No coloured bar down one side (2026-11-20: the user found it ugly and unneeded): the card has one
+            // No coloured bar down one side (it adds clutter and no information): the card has one
             // hairline all round and its colour is the header's. The bar's 3 pt stays as empty
             // room, so the builder's reserved height and text width still hold.
             Color.clear

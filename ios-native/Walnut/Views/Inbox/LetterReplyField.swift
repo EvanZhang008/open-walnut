@@ -5,13 +5,12 @@ import UIKit
 /// sending has to read and clear the words the human actually SEES, and SwiftUI's
 /// `TextField` gives no handle on the input session behind them.
 ///
-/// THE BUG THIS EXISTS FOR (TestFlight report, 2026-09-28). A reply dictated
-/// into the letter box on the Pinyin keyboard was sent and landed in the thread,
-/// yet the field still held the same words, drawn with the tan highlight of
-/// MARKED text: an input session (an IME composition, or dictation still
-/// publishing its hypothesis) was alive when Send was tapped. The reader cleared
-/// its binding, and the live session then wrote its text straight back into the
-/// field. Nothing on screen said the reply had gone.
+/// THE REQUIREMENT: a sent reply must leave the field empty, even when an input
+/// session (an IME composition, or dictation still publishing its hypothesis) is
+/// alive when Send is tapped. Clearing the binding alone is not enough: the live
+/// session writes its text straight back into the field as MARKED text
+/// (highlighted), so the field still holds the words that were sent and nothing
+/// on screen says the reply has gone.
 ///
 /// So a send is three steps, owned here (`LetterReplyFieldController`):
 ///  1. `commitAndRead()` reads the words on screen. When nothing is marked and
@@ -107,8 +106,8 @@ struct LetterReplyField: UIViewRepresentable {
         let linesHeight = (font.lineHeight * CGFloat(maxLines)).rounded(.up) + inset
         let cap = maxHeight.map { max(minHeight, min(linesHeight, $0.rounded(.down))) } ?? linesHeight
         // An empty field is its least height: text layout is asked only for words. A page of threads holds
-        // dozens of empty fields, each measured several times a layout (2026-12-23, his own list:
-        // a sixth of the main thread's time while it scrolled).
+        // dozens of empty fields, each measured several times a layout, which is costly on the main
+        // thread while the page scrolls.
         guard uiView.hasText else { return CGSize(width: width, height: min(minHeight, cap)) }
         let fitting = uiView.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude)).height
         return CGSize(width: width, height: min(max(fitting, minHeight), cap))

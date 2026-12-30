@@ -1,7 +1,7 @@
 import Foundation
 
 /// A task link shows the task's title, so a title the model ALSO wrote beside the
-/// mention would read twice: `**"Home task panel: Flat layout"**(mvu0ubnq-a02d)`.
+/// mention would read twice: `**"Home task panel: Flat layout"**(mab119cd-a119)`.
 /// This pass runs on the markdown source, before `TaskMentions.rewriteRefs`, and drops
 /// the written title when it names the same task, so the link alone carries it.
 ///

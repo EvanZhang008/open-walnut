@@ -42,7 +42,7 @@ enum RouteProbeDisplay: Equatable {
         }
     }
 
-    /// The Settings row: "Connected via Wi-Fi · 192.168.1.20:3456" while the
+    /// The Settings row: "Connected via Wi-Fi · 192.0.2.10:3456" while the
     /// server answers, "Trying Wi-Fi · …" while it does not (the Status row
     /// right below says Offline; the address row must not claim a connection).
     static func summary(route: ServerRoute, online: Bool) -> String {

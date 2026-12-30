@@ -256,7 +256,7 @@ enum PlacesNameLookup {
         return error == nil ? .nothing : .failed
     }
 
-    /// A point of interest when there is one ("Golden Gate Park"), else the
+    /// A point of interest when there is one ("Village Library"), else the
     /// placemark's own name (often the street address); the address is street and city.
     static func describe(name: String?, areaOfInterest: String?, number: String?, street: String?,
                          city: String?, region: String?) -> (name: String?, address: String?) {

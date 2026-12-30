@@ -3,32 +3,32 @@ import UIKit
 import XCTest
 @testable import Walnut
 
-/// A task row's ask card drawn in a real `List` cell at a phone's width, kept as a picture
-/// (2026-11-24: in a list cell its question was cut to one line, with no why and no keys). The
-/// picture is the review: its question whole, its why folded with Expand, Yes and No under it.
+/// A task row's ask card drawn in a real `List` cell at a phone's width, kept as a picture,
+/// because a list cell can cut the question to one line and hide the why and the keys. The
+/// picture must show the question whole, the why folded with Expand, Yes and No under it.
 @MainActor
 final class ActionNeededWholeRenderTests: XCTestCase {
     func testTheCardInAListCellShowsItsQuestionWholeItsWhyAndItsKeys() throws {
         let width = 390, height = 760
         let task = WalnutTask(
-            id: "t-render", title: "Log redaction review", status: "todo", phase: "IN_PROGRESS", priority: "none",
+            id: "t-render", title: "Library shelf labels", status: "todo", phase: "IN_PROGRESS", priority: "none",
             project: "", dueDate: nil, createdAt: nil, updatedAt: nil, completedAt: nil,
             starred: nil, pinned: false, tags: nil, summary: nil
         )
         let yesNo = WalnutActionItem(
             kind: "ask", id: "ask-render-1",
-            summary: "Push the second revision of the log redaction review (it no longer writes whole customer objects into the log)? I recommend pushing it.",
+            summary: "Print the second version of the village library shelf labels (it no longer puts the whole book summary on each label)? I recommend printing it.",
             sessionId: "s-render",
-            detail: "Review: https://example.com/reviews/1234 . I checked again on 11-22: the review still has only its first revision, nobody approved it, and auto-merge is on. The second revision logs only the object's address and the fields that changed. Without it, an approval of the first revision merges it as it is.",
+            detail: "Labels: https://example.com/labels/0000 . The print folder has only the first version of the labels, the shelf plan is not marked as final, and the printer timer is on. The second version shows only the shelf number and the first letters of the titles. Without it, the timer prints the first version of the labels as it is.",
             formKind: "yes_no")
         let pick = WalnutActionItem(
-            kind: "ask", id: "ask-render-2", summary: "Which build goes to the testers first?", sessionId: "s-render",
-            options: [.init(id: "a", label: "The staging build", recommended: true), .init(id: "b", label: "The local build")],
+            kind: "ask", id: "ask-render-2", summary: "Which boat goes in the paper-boat race first?", sessionId: "s-render",
+            options: [.init(id: "a", label: "The striped boat", recommended: true), .init(id: "b", label: "The plain boat")],
             formKind: "single")
         let view = List {
-            Text("Log redaction review").font(.body)
+            Text("Library shelf labels").font(.body)
             ActionNeededView(task: task, items: [yesNo])
-            Text("Release testing").font(.body)
+            Text("Paper-boat race").font(.body)
             ActionNeededView(task: task, items: [pick])
         }
         .listStyle(.plain)

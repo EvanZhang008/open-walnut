@@ -148,7 +148,7 @@ enum TaskPropertyLogic {
     ///
     /// A value with NO space gets ONE line, and that is the whole point: SwiftUI
     /// hyphenates a word too wide for its line, so a project called
-    /// "Immigration" rendered as "Immigra-" / "tion" at XXXL. There is no word
+    /// "Greenhouses" would render as "Green-" / "houses" at XXXL. There is no word
     /// boundary to wrap at, so one line plus `minimumScaleFactor` keeps the word
     /// whole (shrunk, then tail-truncated) instead of breaking it. A value that
     /// DOES contain a space can wrap at the space, which never breaks a word, so

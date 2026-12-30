@@ -11,7 +11,7 @@ enum TimelineHiddenLinesFixtures {
             // screen takes it out, and the fold shows it after the server's own `hidden` lines.
             text: "Yes. It landed and production serves it; replies no longer end with the list of open threads.\n\nFOR_USER_STATE: answered",
             createdAt: "2026-11-25T01:00:01Z", kind: nil)
-        answer.hidden = "th-5eb5fa81b1fd: answered \u{00B7} the fix is live, production serves it\nth-91c2aa07d3e4: working \u{00B7} the phone port is next"
+        answer.hidden = "th-000000000302: answered \u{00B7} the fix is live, production serves it\nth-91c2aa07d3e4: working \u{00B7} the phone port is next"
         return [
             ChatMessage(id: "hl-0", role: "user", text: "Is the hidden-thread-block fix live yet?",
                         createdAt: "2026-11-25T01:00:00Z", kind: nil),

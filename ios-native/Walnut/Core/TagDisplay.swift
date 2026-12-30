@@ -7,9 +7,9 @@ import Foundation
 // `GET /api/v1/tasks/meta/tag-display` (`TagDisplayStore`) and compiles them here,
 // so a pill reads the same on every surface:
 //
-//  - Every tag is key:value (`ticket:V1234567890`, `sev:2`). A plain word from an
-//    older server is a label (`oncall` is `label:oncall`).
-//  - Each tag shows WHOLE, as its VALUE only (`V1234567890`), or is HIDDEN.
+//  - Every tag is key:value (`ticket:T-100001`, `size:2`). A plain word from an
+//    older server is a label (`garden` is `label:garden`).
+//  - Each tag shows WHOLE, as its VALUE only (`T-100001`), or is HIDDEN.
 //    Strongest first: Walnut's own `walnut:*` (always hidden), the user's rules,
 //    plugin defaults (two plugins disagreeing: the quieter wins), Walnut's
 //    defaults (`label:*` value, `created:*` / `updated:*` hidden). The exact tag

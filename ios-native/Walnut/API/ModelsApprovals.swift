@@ -102,7 +102,7 @@ struct Approval: Codable, Identifiable, Equatable, Hashable {
         return (Self.prettyJSON(d), false)
     }
 
-    /// Where a Git operation acts: "~/…/meta-fresh → mainline", from its single-use context.
+    /// Where a Git operation acts: "~/…/seed-list → main", from its single-use context.
     /// Twin of approval-context.tsx gitOperation + whereLine.
     var repoLine: String? {
         guard singleUse == true, let d = detail, let env = Self.envelope(d), let ctx = env["context"] as? String,
@@ -138,13 +138,13 @@ struct Approval: Codable, Identifiable, Equatable, Hashable {
 
     var isPending: Bool { status == "pending" }
 
-    /// "Task "Ship v2" on clouddev" / "deploy.sh on build-box" / "A script on mac".
+    /// "Task "Water the beds" on box-one" / "label.sh on box-two" / "A script on box-one".
     var requesterLine: String {
         let who: String
         if let title = requester.taskTitle, !title.isEmpty { who = "Task \u{201C}\(title)\u{201D}" }
         else if let command = requester.command, !command.isEmpty { who = command }
         else { who = "A script" }
-        // A container's hash (842f578d365e) tells the person nothing: say which computer it is.
+        // A container's hash (000000000000) tells the person nothing: say which computer it is.
         return "\(who) on \(requester.local == true ? "the computer Walnut runs on" : requester.host)"
     }
 

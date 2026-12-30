@@ -1445,10 +1445,10 @@ final class SessionConversationStore {
     /// oldest first) a transcript read holds, counted from the oldest: those retire, the rest
     /// stay on screen.
     ///
-    /// 2026-12-08, the owner's phone: the computer that builds the page was asleep, the
-    /// replica answered the turn-end read from the copy synced before the turn, and the
-    /// reply the stream had drawn went away a second later. Every read with rows in it used
-    /// to retire all of it.
+    /// A read with rows in it must not retire everything by itself: when the leader that
+    /// builds the page is unreachable, a replica can answer the turn-end read from a copy
+    /// synced before the turn, and the reply the stream has drawn would vanish from the
+    /// screen.
     ///
     /// `brought` is what the read adds: its rows newer than every saved row the page held
     /// (the server's own times; the phone's clock is never read). `merged` is the saved rows

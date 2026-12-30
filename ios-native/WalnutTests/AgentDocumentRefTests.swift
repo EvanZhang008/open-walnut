@@ -28,8 +28,8 @@ final class AgentDocumentRefTests: XCTestCase {
         XCTAssertEqual(AgentDocumentRef.parse(ref("kind=file&path=/tmp/c%2B%2B.ts"), server: server),
                        .file(FilePathRef(path: "/tmp/c++.ts")))
         // The web's token form puts its parameters in the fragment.
-        let fragment = URL(string: "https://walnut.example.test/open-ref#kind=task&id=mvu0ubnq-a02d&token=t")!
-        XCTAssertEqual(AgentDocumentRef.parse(fragment, server: server), .task("mvu0ubnq-a02d"))
+        let fragment = URL(string: "https://walnut.example.test/open-ref#kind=task&id=mab119cd-a119&token=t")!
+        XCTAssertEqual(AgentDocumentRef.parse(fragment, server: server), .task("mab119cd-a119"))
     }
 
     func testHomeRelativePathRoundTripsThroughTheFileLink() {
@@ -74,28 +74,28 @@ final class AgentDocumentRefTests: XCTestCase {
             "https://walnut.example.test/open-refs", "walnut-file://walnut.example.test/open-ref",
         ]
         for base in others {
-            XCTAssertNil(AgentDocumentRef.parse(ref("kind=task&id=mvu0ubnq-a02d", base: base), server: server), base)
+            XCTAssertNil(AgentDocumentRef.parse(ref("kind=task&id=mab119cd-a119", base: base), server: server), base)
         }
         for base in ["https://WALNUT.example.test/open-ref", "https://walnut.example.test:443/open-ref"] {
-            XCTAssertEqual(AgentDocumentRef.parse(ref("kind=task&id=mvu0ubnq-a02d", base: base), server: server),
-                           .task("mvu0ubnq-a02d"), base)
+            XCTAssertEqual(AgentDocumentRef.parse(ref("kind=task&id=mab119cd-a119", base: base), server: server),
+                           .task("mab119cd-a119"), base)
         }
-        XCTAssertNil(AgentDocumentRef.parse(ref("kind=task&id=mvu0ubnq-a02d"), server: nil), "unpaired")
+        XCTAssertNil(AgentDocumentRef.parse(ref("kind=task&id=mab119cd-a119"), server: nil), "unpaired")
         let prefixed = URL(string: "https://walnut.example.test/walnut")!
-        XCTAssertEqual(AgentDocumentRef.parse(ref("kind=task&id=mvu0ubnq-a02d",
+        XCTAssertEqual(AgentDocumentRef.parse(ref("kind=task&id=mab119cd-a119",
                                                   base: "https://walnut.example.test/walnut/open-ref"), server: prefixed),
-                       .task("mvu0ubnq-a02d"))
+                       .task("mab119cd-a119"))
     }
 
     func testTaskAndLetterIdsAreWholeIdsAndOtherKindsAreRefused() {
-        XCTAssertEqual(AgentDocumentRef.appURL(for: ref("kind=task&id=mvu0ubnq-a02d"), server: server),
-                       TaskMentionLink.url(for: "mvu0ubnq-a02d"))
+        XCTAssertEqual(AgentDocumentRef.appURL(for: ref("kind=task&id=mab119cd-a119"), server: server),
+                       TaskMentionLink.url(for: "mab119cd-a119"))
         let letter = AgentDocumentRef.appURL(for: ref("kind=letter&id=lt-m9x2k1-a4f7"), server: server)
         XCTAssertEqual(letter, LetterMentionLink.url(for: "lt-m9x2k1-a4f7"))
         XCTAssertEqual(letter.flatMap(LetterMentionLink.letterID(from:)), "lt-m9x2k1-a4f7")
         for query in [
-            "kind=task&id=mvu0ubnq", "kind=task&id=../x", "kind=letter&id=not-a-letter", "kind=letter",
-            "kind=session&id=abc", "kind=command&id=run", "id=mvu0ubnq-a02d",
+            "kind=task&id=mab119cd", "kind=task&id=../x", "kind=letter&id=not-a-letter", "kind=letter",
+            "kind=session&id=abc", "kind=command&id=run", "id=mab119cd-a119",
         ] {
             XCTAssertNil(AgentDocumentRef.parse(ref(query), server: server), query)
         }
@@ -108,10 +108,10 @@ final class AgentDocumentRefTests: XCTestCase {
     }
 
     func testATappedReferenceOpensInTheApp() {
-        let url = ref("kind=task&id=mvu0ubnq-a02d")
-        XCTAssertEqual(decide(url, .linkActivated), .openInApp(TaskMentionLink.url(for: "mvu0ubnq-a02d")!))
+        let url = ref("kind=task&id=mab119cd-a119")
+        XCTAssertEqual(decide(url, .linkActivated), .openInApp(TaskMentionLink.url(for: "mab119cd-a119")!))
         // `<base target="_blank">` in the server frame: a tap with no target frame.
-        XCTAssertEqual(decide(url, .linkActivated, mainFrame: nil), .openInApp(TaskMentionLink.url(for: "mvu0ubnq-a02d")!))
+        XCTAssertEqual(decide(url, .linkActivated, mainFrame: nil), .openInApp(TaskMentionLink.url(for: "mab119cd-a119")!))
         XCTAssertEqual(decide(ref("kind=file&path=/tmp/../x"), .linkActivated), .cancel, "never Safari for our route")
     }
 
@@ -127,7 +127,7 @@ final class AgentDocumentRefTests: XCTestCase {
     func testOtherLinksKeepTheirOldRules() {
         let web = URL(string: "https://example.com/page")!
         XCTAssertEqual(decide(web, .linkActivated), .openInSafari(web))
-        let foreign = URL(string: "https://evil.example.test/open-ref?kind=task&id=mvu0ubnq-a02d")!
+        let foreign = URL(string: "https://evil.example.test/open-ref?kind=task&id=mab119cd-a119")!
         XCTAssertEqual(decide(foreign, .linkActivated), .openInSafari(foreign))
         XCTAssertEqual(decide(URL(string: "javascript:alert(1)"), .linkActivated), .cancel)
         XCTAssertEqual(decide(URL(string: "walnut-file://preview/tmp/a.ts"), .linkActivated), .cancel)
@@ -159,12 +159,12 @@ final class AgentDocumentRefTests: XCTestCase {
             URLQueryItem(name: "ref_base", value: "https://walnut.example.test/walnut/open-ref"),
         ])
         let base = try XCTUnwrap(items.last?.value)
-        XCTAssertEqual(AgentDocumentRef.parse(ref("kind=task&id=mvu0ubnq-a02d", base: base),
+        XCTAssertEqual(AgentDocumentRef.parse(ref("kind=task&id=mab119cd-a119", base: base),
                                               server: URL(string: "https://walnut.example.test/walnut")!),
-                       .task("mvu0ubnq-a02d"))
+                       .task("mab119cd-a119"))
         XCTAssertEqual(AgentDocumentRef.parse(ref("kind=letter&id=lt-m9x2k1-a4f7", base: base), server: paired),
                        .letter("lt-m9x2k1-a4f7"))
-        XCTAssertNil(AgentDocumentRef.parse(ref("kind=task&id=mvu0ubnq-a02d", base: "http://127.0.0.1:3456/open-ref"),
+        XCTAssertNil(AgentDocumentRef.parse(ref("kind=task&id=mab119cd-a119", base: "http://127.0.0.1:3456/open-ref"),
                                             server: paired), "the body's own origin is not the paired server")
     }
 

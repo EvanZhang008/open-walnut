@@ -8,8 +8,8 @@ import SwiftUI
 ///
 ///  1. `<task-ref id="X" label="Y"/>`: the server's pill markup.
 ///  2. `[X|Y]` with X a short id: the legacy bracket form.
-///  3. A bare id written in prose (`mvu0ubnq-a02d`, a UUID, or an id's first segment
-///     such as `mvkghc5v`), standing alone: not glued to a word, a longer dashed token,
+///  3. A bare id written in prose (`mab119cd-a119`, a UUID, or an id's first segment
+///     such as `mab115cd`), standing alone: not glued to a word, a longer dashed token,
 ///     a path segment, a file name or an address.
 ///
 /// Only an id the task store knows becomes a link (`TaskMentionResolver`); anything else
@@ -89,7 +89,7 @@ enum TaskMentions {
     private static let refAttrRegex = try? NSRegularExpression(
         pattern: #"(id|label)="([^"]*)""#
     )
-    /// `[mvu0ubnq-a02d|Some label]`, never the inside of a `[[wikilink|alias]]` and never
+    /// `[mab119cd-a119|Some label]`, never the inside of a `[[wikilink|alias]]` and never
     /// a markdown link's text (`[x|y](url)`).
     private static let legacyRefRegex = try? NSRegularExpression(
         pattern: #"(?<!\[)\[([a-z0-9]{7,10}-[a-f0-9]{4})\|([^\]\n]+)\](?![\]\(])"#

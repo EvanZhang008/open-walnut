@@ -91,7 +91,7 @@ final class FeedSignals {
 /// One read that many signals ask for: the first ask schedules it `delay` out, later asks before
 /// it runs ride the same one, and an ask while it runs schedules one more after it. Never per
 /// event, never lost. Reads start at least `spacing` apart: the first of a burst goes at once, the
-/// rest of it is one more (2026-12-25: a node at work had its list read about 45 times a minute).
+/// rest of it is one more, so a node with frequent signals does not have its list read constantly.
 @MainActor
 final class CoalescedRefetch {
     private let delay: Duration

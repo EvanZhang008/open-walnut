@@ -12,7 +12,7 @@ enum RecentDestination: Equatable {
 struct RecentRow: Identifiable, Equatable {
     let id: String
     let title: String
-    /// "5m ago · Marina", plus "Done" for a finished task.
+    /// "5m ago · Garden", plus "Done" for a finished task.
     let meta: String
     let isDone: Bool
     /// The conversation last opened for this task, live copy when the list has it.
@@ -93,7 +93,7 @@ struct RecentRow: Identifiable, Equatable {
 /// drawer, pushed from the board's clock button, so Back returns to the board with its
 /// scroll and search intact.
 ///
-/// Same rows as the Chat drawer on purpose (the user's own reference for it): a title over
+/// Same rows as the Chat drawer on purpose, so the two drawers read alike: a title over
 /// one quiet meta line. The board is already the busy screen; this one answers one
 /// question, "what was I just looking at".
 struct TasksRecentsPage: View {
@@ -146,9 +146,9 @@ struct TasksRecentsPage: View {
     }
 
     /// A row's line limits, title then meta. At the accessibility sizes both wrap in
-    /// full: the drawer is no wider there, and two lines of title and one of meta cut
-    /// "Fix the shared albu..." and the project after "2m ago" (App Store r7 gate,
-    /// finding 14). The list scrolls, so a taller row costs nothing.
+    /// full: the drawer is no wider there, and two lines of title and one of meta would
+    /// cut a title like "Repaint the garden sh..." and hide the project after the time.
+    /// The list scrolls, so a taller row costs nothing.
     static func rowLineLimits(_ size: DynamicTypeSize) -> (title: Int?, meta: Int?) {
         size.isAccessibilitySize ? (nil, nil) : (2, 1)
     }

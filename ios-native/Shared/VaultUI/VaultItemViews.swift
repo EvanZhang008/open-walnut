@@ -30,7 +30,7 @@ struct VaultItemIcon: View {
     }
 
     private var letter: String {
-        // The title's, as the row reads it ("Cloudflare", not its "dash." host); the host only
+        // The title's, as the row reads it ("Village Library", not its "shelf." host); the host only
         // for an item with no letter or digit in its title.
         let pick = { (s: String) in s.first(where: { $0.isLetter || $0.isNumber }).map { String($0).uppercased() } }
         return pick(item.title) ?? item.primaryHost.flatMap(pick) ?? "?"

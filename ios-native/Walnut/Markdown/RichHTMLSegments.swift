@@ -20,7 +20,7 @@ enum RichSegment: Equatable {
 ///
 /// This is a selective port of the web console's splitter
 /// (web/src/utils/rich-blocks.ts), which is the semantic source of truth. What
-/// carries over unchanged, because each rule is a shipped incident there:
+/// carries over unchanged, because each rule guards against a rendering defect:
 ///
 ///  - The ELEMENT ALLOWLIST. A `<` in prose is overwhelmingly not a tag:
 ///    `Array<T>`, `<https://example.com>`, `<user@host>` and walnut's own
@@ -158,10 +158,10 @@ enum RichHTMLSegments {
     /// `pending` is a tag with no `>`, an unterminated comment, or an unclosed
     /// `<style>`/`<script>`/`<textarea>` body. `safe + pending == text`, always.
     ///
-    /// Why withhold instead of render (inc-1788209680147, the server twin lives at
-    /// src/core/stream/pending-markup.ts): a reply flushed one character into an
-    /// attribute rendered `…padding:8` as an empty coloured pill and then
-    /// `px">全部降级…` as visible prose. One sentence, cut in half, permanently.
+    /// Why withhold instead of render (the server twin lives at
+    /// src/core/stream/pending-markup.ts): a reply flushed in the middle of an
+    /// attribute would render `…padding:8` as an empty coloured pill and then
+    /// `px">浇水…` as visible prose, leaving one sentence permanently cut in half.
     /// The fragment belongs to the text that CONTINUES it.
     static func splitPending(_ text: String) -> (safe: String, pending: String) {
         guard containsAngle(text) else { return (text, "") }

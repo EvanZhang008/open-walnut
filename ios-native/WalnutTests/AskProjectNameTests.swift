@@ -1,7 +1,7 @@
 import XCTest
 @testable import Walnut
 
-/// The user's rename (2026-11-06): asks read as "Quick question" on screen while
+/// Display names for asks: they read as "Quick question" on screen while
 /// the server keeps filing them under "Ask Walnut" / "Ask <agent>". Display only:
 /// the stored name is what every request, filter and decoder keeps.
 final class AskProjectNameTests: XCTestCase {
@@ -31,12 +31,12 @@ final class AskProjectNameTests: XCTestCase {
     func testRealTitlesAreNeverRewritten() {
         XCTAssertEqual(AskProjectName.displayTitle("Ask Walnut greeting", project: "Ask Walnut"),
                        "Ask Walnut greeting")
-        XCTAssertEqual(AskProjectName.displayTitle("Ask Bob about the lease", project: "Ask Walnut"),
-                       "Ask Bob about the lease")
-        XCTAssertEqual(AskProjectName.displayTitle("Ask Bob about the lease", project: nil),
-                       "Ask Bob about the lease")
-        XCTAssertEqual(AskProjectName.displayTitle("Compare two laptops", project: "Ask Walnut"),
-                       "Compare two laptops")
+        XCTAssertEqual(AskProjectName.displayTitle("Ask Bob about the seed list", project: "Ask Walnut"),
+                       "Ask Bob about the seed list")
+        XCTAssertEqual(AskProjectName.displayTitle("Ask Bob about the seed list", project: nil),
+                       "Ask Bob about the seed list")
+        XCTAssertEqual(AskProjectName.displayTitle("Compare two oven timers", project: "Ask Walnut"),
+                       "Compare two oven timers")
         // A task whose title is an Ask name in another project keeps it.
         XCTAssertEqual(AskProjectName.displayTitle("Ask Walnut", project: "Pebble"), "Ask Walnut")
     }

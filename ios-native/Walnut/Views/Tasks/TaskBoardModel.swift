@@ -71,8 +71,8 @@ struct BoardRow: Identifiable, Equatable {
     /// only a session with no owner at all has no answer.
     ///
     /// This exists because the board used TWO id spaces and one of them was invisible
-    /// to everything else on the screen (measured, R25): a session-only row keyed
-    /// itself by the CLI session UUID (`board.row.a1d81a24-…`) while every other row
+    /// to everything else on the screen: a session-only row keyed
+    /// itself by the CLI session UUID (`board.row.00000000-…`) while every other row
     /// keyed itself by the task id, so the search dedup's visible-id set never
     /// matched the server's hit for that same task and the task drew TWICE, 55pt
     /// apart — once as the board row and once as a "Server Search" row.

@@ -189,9 +189,9 @@ struct SessionPathPicker: View {
             }
             ForEach(sections) { section in
                 Section(section.label) {
-                    // prefix(40): the list is lazy, but a 300-entry directory
-                    // (measured: /Users/…/myCode lists 306) makes the sheet a wall
-                    // of rows with no way to see the ranked head. Typing narrows it.
+                    // prefix(40): the list is lazy, but a directory with hundreds of
+                    // entries makes the sheet a wall of rows with no way to see the
+                    // ranked head. Typing narrows it.
                     ForEach(section.items.prefix(40)) { item in
                         Button {
                             pick(item)

@@ -398,14 +398,14 @@ struct LetterReaderView: View {
             // the sender's name was squeezed into a column and hyphenated
             // ("Head-lines") while the task title kept the rest of the row.
             // Stacked, each wraps in full: two lines cut the task title off
-            // ("the kitchen counte…", App Store gate, 2026-10-05).
+            // ("Repaint the garden sh…").
             let stacked = dynamicTypeSize.isAccessibilitySize
             let line = stacked
                 ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2))
                 : AnyLayout(HStackLayout(spacing: 6))
             // A task link takes a line of its own under the sender at every size: side by side,
-            // the two cut each other ("Fork of..." beside "Walnut Demo and Promotion Campaign ·
-            // X War...", r10 review), and the link is what the row is for.
+            // the two cut each other ("Seed li..." beside "Paper boat race and lighthouse model ·
+            // Shelf la..."), and the link is what the row is for.
             let linked = letter.taskTitle != nil
             let top = stacked || linked
                 ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0))

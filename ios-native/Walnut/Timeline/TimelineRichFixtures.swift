@@ -17,10 +17,10 @@ import Foundation
 enum TimelineRichFixtures {
     /// Theme-variable callout — the single most common shape a reply uses.
     static let callout = """
-    Here is what the trace actually shows.
+    Here is what the oven timer log shows.
 
     <div style="border:1px solid var(--border);border-left:4px solid var(--accent);border-radius:10px;padding:12px 16px;background:var(--bg-secondary)">
-    <b style="color:var(--accent)">Conclusion</b><br>The retry storm is the symptom; the cache stampede is the cause.
+    <b style="color:var(--accent)">Conclusion</b><br>The late bell is the symptom; the slow oven timer is the cause.
     </div>
 
     The rest of this reply is ordinary markdown, so it stays a native text row.
@@ -63,13 +63,13 @@ enum TimelineRichFixtures {
     /// The third panel is the mirror (dark background, light transcript).
     static let unpairedBackgrounds = """
     <div style="background:#fff5f5;padding:10px;border-radius:8px">
-      Retry budget exhausted after the third attempt.
+      The oven timer stopped after the third attempt.
     </div>
 
     <div style="background:#f0f0f0;padding:10px;border-radius:8px;margin-top:8px">
-      Run <code>stat /tmp/oom-dash/ghost-file-*.log</code> before touching the queue.
-      <blockquote>The daemon owns the pipe, not the server.</blockquote>
-      <a href="https://example.com/runbook">Runbook</a>
+      Run <code>stat /tmp/garden-demo/seed-list-*.log</code> before watering the beds.
+      <blockquote>The timer rings the bell, not the oven.</blockquote>
+      <a href="https://example.com/seed-list">Seed list</a>
     </div>
 
     <div style="background:#161b22;padding:10px;border-radius:8px;margin-top:8px">

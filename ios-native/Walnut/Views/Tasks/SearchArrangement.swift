@@ -69,8 +69,8 @@ enum SearchRelevance {
     static let referenceFields: Set<String> = ["id", "session_id", "commit_sha", "external_url"]
 
     /// The coverage tier at which keyword evidence counts even when the ~80-character
-    /// snippet has no room for every term (a note saying "cron job" for
-    /// "dockhub sync cron job").
+    /// snippet has no room for every term (a note saying "oven timer" for
+    /// "ryebread bakery oven timer").
     static let fullCoverageTier: Double = 4
 
     /// Does a server row show the query: every term in its title or snippet, an
@@ -93,7 +93,7 @@ enum SearchRelevance {
     )
 
     /// The text with the separators between words removed, so a name typed as one word
-    /// shows in a row that writes it as two ("dockhub" in "Dock Hub KB sync"), and a
+    /// shows in a row that writes it as two ("seedlist" in "Seed List for the garden"), and a
     /// version typed with other separators shows ("opus-4-8" in "Opus 4.8 upgrade").
     static func joinWords(_ text: String) -> String {
         let range = NSRange(text.startIndex..., in: text)

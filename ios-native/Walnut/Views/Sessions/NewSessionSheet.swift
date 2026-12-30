@@ -501,16 +501,13 @@ struct NewSessionSheet: View {
     /// `session_launch_needs_upgrade`). Pure and static so every rule below is
     /// testable without a network or a view.
     ///
-    /// THE BUG THIS EXISTS TO CLOSE (2026-09-17 report): a user tried to create a
-    /// session on a remote host from the phone, over and over, and it failed every
-    /// time, while messages to an already-running session kept going through. Their
-    /// MacBook was asleep with the lid shut, and sessions are created ON that box.
-    /// The sheet said NOTHING: hosts and recent paths are restored from a disk
-    /// cache on purpose (a near-static list beats a spinner), so `options` was
-    /// non-nil, and the old code dropped the failure on the floor for exactly that
-    /// case (`if options == nil`). Two states existed — a working form, and a fully
-    /// unavailable sheet — and the state that actually happens is neither: the form
-    /// is usable, and Start is doomed. So there are three now.
+    /// A relay failure must be shown even when `options` is non-nil. Sessions are
+    /// created ON the primary Mac, so while it is unreachable every create fails,
+    /// even though messages to an already-running session can still go through.
+    /// Hosts and recent paths are restored from a disk cache on purpose (a
+    /// near-static list beats a spinner), so reporting the failure only when
+    /// `options == nil` would hide it. Hence three states: a working form, a fully
+    /// unavailable sheet, and a usable form whose Start is known to fail.
     ///
     /// `session_launch_needs_upgrade` earns the same warning as `bridge_offline`:
     /// the cloud relay serves the options fetch and the launch through the SAME

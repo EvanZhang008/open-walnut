@@ -329,8 +329,8 @@ actor HealthSyncEngine {
     /// Until the backfill reaches the end, what was recorded lately waits behind
     /// years of history (it reads oldest first), so the last 2 days go out again
     /// on later runs too: every `catchUpInterval`, and at once for a type a
-    /// background delivery named. 2026-10-04: mid-backfill, the Mac had no step
-    /// after midnight and not last night's sleep, both already on the phone.
+    /// background delivery named. Without this, the Mac would lack the newest
+    /// samples for the whole backfill although the phone already has them.
     private func prime(_ spec: HealthTypeSpec, _ run: Run) async throws {
         // A recording is read whole, object by object: there is no "last 7 days first".
         if spec.isRecording { return }
@@ -549,7 +549,7 @@ actor HealthSyncEngine {
     }
 
     /// A generic name in a log line keeps only its prefix (the app log reaches the
-    /// Mac's logs): that someone has, say, c.Pregnancy data is itself personal.
+    /// Mac's logs): the name of a stored type is itself personal data.
     static func logLabel(_ type: String) -> String {
         type.contains(".") ? "\(type.prefix(2))*" : type
     }

@@ -15,8 +15,8 @@ import HealthKit
 /// NSHealthUpdateUsageDescription string stays in every build all the same:
 /// App Store validation requires it whenever the binary calls
 /// `HKHealthStore.requestAuthorization(toShare:read:)`, which is also the only
-/// way to ask to read (HealthDataSource asks with `toShare: []`). Apple refused
-/// build 107 at upload when Release dropped it (2026-10-10).
+/// way to ask to read (HealthDataSource asks with `toShare: []`). An upload
+/// without the string is refused.
 ///
 /// Every sample carries a sync identifier made from its kind and day, so seeding
 /// again the same day replaces instead of duplicating.
@@ -83,11 +83,11 @@ enum HealthDebugSeed {
         }
 
         var samples: [HKSample] = []
-        // Last night: in bed 23:00 to 07:00, with core, deep, REM and awake stages.
+        // A synthetic sleep record: one in-bed span across midnight and one of each stage type.
         samples.append(HKCategorySample(type: sleep, value: HKCategoryValueSleepAnalysis.inBed.rawValue,
                                         start: at(23, 0, dayOffset: -1), end: at(7, 0), device: watch,
                                         metadata: meta("inbed")))
-        // Stages as minutes after 23:00 yesterday.
+        // Invented stages, as minutes after the start of the in-bed span.
         let bedtime = at(23, 0, dayOffset: -1)
         let stages: [(HKCategoryValueSleepAnalysis, Int, Int)] = [
             (.asleepCore, 15, 90), (.asleepDeep, 90, 150), (.asleepCore, 150, 220), (.asleepREM, 220, 260),
@@ -121,7 +121,7 @@ enum HealthDebugSeed {
             samples.append(HKQuantitySample(type: steps, quantity: HKQuantity(unit: .count(), doubleValue: Double(300 + hour * 37)),
                                             start: at(hour, 0), end: at(hour, 50), device: watch, metadata: meta("steps")))
         }
-        samples.append(HKQuantitySample(type: mass, quantity: HKQuantity(unit: .gramUnit(with: .kilo), doubleValue: 72.4),
+        samples.append(HKQuantitySample(type: mass, quantity: HKQuantity(unit: .gramUnit(with: .kilo), doubleValue: 70.0),
                                         start: at(7, 30), end: at(7, 30), metadata: meta("mass")))
         var symptom = meta("headache")
         symptom[HKMetadataKeyWasUserEntered] = true
@@ -130,7 +130,7 @@ enum HealthDebugSeed {
                                         metadata: symptom))
         try await store.save(samples)
 
-        // One 30-minute run yesterday evening, through the workout builder.
+        // A generated workout of 30 minutes, through the workout builder.
         let configuration = HKWorkoutConfiguration()
         configuration.activityType = .running
         configuration.locationType = .outdoor
@@ -156,7 +156,7 @@ enum HealthDebugSeed {
             _ = try await routeBuilder.finishRoute(with: run, metadata: meta("route"))
         }
 
-        // The beats behind last night's HRV reading: a minute, with one gap.
+        // Generated beats for the synthetic HRV sample, with one gap.
         let series = HKHeartbeatSeriesBuilder(healthStore: store, device: watch, start: at(3, 0))
         var offset = 0.0
         for beat in 0..<70 {
@@ -166,12 +166,12 @@ enum HealthDebugSeed {
         try await series.addMetadata(meta("beats"))
         _ = try await series.finishSeries()
 
-        // A hearing test from yesterday (the per-ear test API is iOS 18.1).
+        // A generated audiogram with flat levels (the per-ear test API is iOS 18.1).
         if #available(iOS 18.1, *) {
             let hz = HKUnit.hertz()
             let db = HKUnit.decibelHearingLevel()
-            let levels: [(Double, Double, Double)] = [(250, 10, 10), (500, 10, 15), (1000, 15, 15), (2000, 20, 25),
-                                                      (4000, 30, 35), (8000, 40, 45)]
+            let levels: [(Double, Double, Double)] = [(250, 10, 20), (500, 10, 20), (1000, 10, 20), (2000, 10, 20),
+                                                      (4000, 10, 20), (8000, 10, 20)]
             let points = try levels.map { freq, left, right in
                 try HKAudiogramSensitivityPoint(frequency: HKQuantity(unit: hz, doubleValue: freq), tests: [
                     try HKAudiogramSensitivityTest(sensitivity: HKQuantity(unit: db, doubleValue: left), type: .air,

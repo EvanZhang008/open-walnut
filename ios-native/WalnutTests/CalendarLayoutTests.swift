@@ -8,7 +8,7 @@ import XCTest
 /// are asserted without a simulator or the device clock.
 final class CalendarLayoutTests: XCTestCase {
 
-    /// America/Los_Angeles, Sunday-first (en_US) — the primary user's setup.
+    /// Fixed fixture: a time zone with DST changes and a Sunday-first week.
     private var la: Calendar {
         var c = Calendar(identifier: .gregorian)
         c.timeZone = TimeZone(identifier: "America/Los_Angeles")!

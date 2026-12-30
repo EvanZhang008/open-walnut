@@ -67,7 +67,7 @@ enum ClientLogWire {
     }
 
     /// JSON-quote one string. Needed because the envelope is hand-built: device
-    /// names really do contain quotes, apostrophes and emoji ("Evan's iPhone"),
+    /// names really do contain quotes, apostrophes and emoji ("Alice's iPhone"),
     /// and naive interpolation would emit invalid JSON that the server rejects
     /// with a 400 — after which the client retries the same bad batch forever
     /// and every log queued behind it is stuck.
