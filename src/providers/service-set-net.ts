@@ -14,20 +14,21 @@
  *     no longer lets that one endpoint in: its entry leaves config.json and the running walnut-net
  *     reloads. Nothing else in the file changes; with no such entry nothing is written. The leader
  *     sends it only for itself, after its move is confirmed.
- *     `--relays` names the leader's own relay. When its entry was the last and the list's relay is
- *     that one, the whole network there was this leader's (a push replaces the list whole), so it is
- *     turned off by its own daemon (`net.configure {enabled:false}`): 2026-12-30, a machine moved on
+ *     `--relays` names the leader's own relay. When its entry is the only one and the list's relay is
+ *     that one, the whole network there is this leader's (a push replaces the list whole), so its own
+ *     daemon turns it off (`net.configure {enabled:false, onlyIf}`): 2026-12-30, a machine moved on
  *     11-25 still kept a walnut-net on the leaver's relay, letting nobody in.
  *
  * Every answer is one JSON line on stdout ({"ok":false,"code","message"} when not done).
  */
 import fs from 'node:fs'
+import net from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
 import { WebSocket } from '#ws'
 import { setTimeout as delay } from 'node:timers/promises'
 import { performance } from 'node:perf_hooks'
-import { ID_RE, netStateDir } from './net-config-core.js'
+import { ID_RE, netConfigTextHash, netStateDir } from './net-config-core.js'
 import { netControlCall, netControlPath } from './net-control.js'
 import { chooseServiceSet } from './service-set-choice.js'
 import { serviceSetIdOf, serviceSetLine } from './service-set.js'
@@ -207,10 +208,15 @@ export function relaysWords(relays: unknown): string {
   return own.length ? ` --relays ${Buffer.from(JSON.stringify(own), 'utf8').toString('base64url')}` : ''
 }
 
-/** With the leaver's entry gone (`text`), nobody is left on this list, and its relay is the leaver's own: all of it was the leaver's. */
-function onlyTheLeavers(text: string, relays: readonly string[]): boolean {
-  const cfg = JSON.parse(text) as { members?: unknown[]; phones?: unknown; relays?: unknown }
-  if (cfg.members?.length || (Array.isArray(cfg.phones) && cfg.phones.length)) return false
+/**
+ * All of this network was the leaver's: its entry lets it in (`accept`: a list handed to a host; in a
+ * list of a Walnut that dials from here the others are not let in), nobody else is on it, and its
+ * relay is the leaver's own.
+ */
+function onlyTheLeavers(text: string, member: string, relays: readonly string[]): boolean {
+  const cfg = JSON.parse(text) as { members: Array<{ id?: unknown; accept?: unknown }>; phones?: unknown; relays?: unknown }
+  if (cfg.members.length !== 1 || cfg.members[0]?.id !== member || cfg.members[0].accept !== true) return false
+  if (Array.isArray(cfg.phones) && cfg.phones.length) return false
   const at = (r: unknown) => String(r).replace(/\/+$/, '')
   const own = new Set(relays.map(at))
   return Array.isArray(cfg.relays) && cfg.relays.length > 0 && cfg.relays.every((r) => own.has(at(r)))
@@ -220,33 +226,53 @@ function onlyTheLeavers(text: string, relays: readonly string[]): boolean {
 const OFF_ASK_MS = 5_000
 const OFF_CONFIGURE_MS = 15_000
 
+/** Nothing listens on this loopback port: refused at once. A port that takes the call but says nothing is a busy one. */
+async function portRefuses(port: number): Promise<boolean> {
+  return new Promise((resolve) => {
+    const sock = net.connect({ port, host: '127.0.0.1', timeout: OFF_ASK_MS })
+    const end = (v: boolean) => { sock.destroy(); resolve(v) }
+    sock.once('connect', () => end(false))
+    sock.once('timeout', () => end(false))
+    sock.once('error', (err) => end(nothingListens(err)))
+  })
+}
+
 /**
  * The default's walnut-net, all the leaver's, is turned off by the daemon that runs it (its config
- * names that daemon's port file). With no daemon and no walnut-net running, its config goes here.
- * Null: the config changed meanwhile, read it again. A refusal leaves everything, and the leader asks
- * again at its next look.
+ * names that daemon's port file), only while its config is still `before`: that daemon checks it in
+ * its own configure queue (net-off-if-v1), so another Walnut's list sent meanwhile stays on. With no
+ * daemon and no walnut-net running, the config goes here.
+ *
+ * 'again': the config changed meanwhile, read it again. 'entry': a daemon older than net-off-if-v1,
+ * so only the entry goes. A refusal leaves everything, and the leader asks again at its next look.
  */
-async function turnDefaultNetOff(dir: string, file: string, before: string): Promise<Answer | null> {
-  const same = () => { try { return fs.readFileSync(file, 'utf8') === before } catch { return false } }
+async function turnDefaultNetOff(dir: string, file: string, before: string): Promise<Answer | 'again' | 'entry'> {
   const cfg = JSON.parse(before) as { daemonPortFile?: unknown; control?: unknown }
-  const portFile = typeof cfg.daemonPortFile === 'string' && path.isAbsolute(cfg.daemonPortFile) ? cfg.daemonPortFile : ''
-  const port = portFile ? await doorPort(path.dirname(portFile), 0) : null
-  const hello = port === null ? null : (await askDoor(port, [{ cmd: 'hello' }], OFF_ASK_MS))?.[0]
-  if (port !== null && hello) {
-    if (hello.serviceSet) return refuse('not_default_daemon', `the Walnut server on ${portFile} is not the machine's default one; its walnut-net is left as it is`)
-    if (!same()) return null
-    const off = (await askDoor(port, [{ cmd: 'net.configure', enabled: false }], OFF_CONFIGURE_MS))?.[0]
-    return off?.ok === true ? { ok: true, changed: true, off: true } : refuse('still_on', `the machine's walnut-net was not turned off: ${String(off?.error ?? 'no answer')}`)
+  const runtimeDir = typeof cfg.daemonPortFile === 'string' && path.isAbsolute(cfg.daemonPortFile) ? path.dirname(cfg.daemonPortFile) : ''
+  const port = runtimeDir ? await doorPort(runtimeDir, 0) : null
+  if (port !== null && !(await portRefuses(port))) {
+    const hello = (await askDoor(port, [{ cmd: 'hello' }], OFF_ASK_MS))?.[0]
+    if (hello?.ok !== true) return refuse('no_answer', 'the machine\'s Walnut server did not answer on its door')
+    // A left-over port file may name a port another daemon listens on now (another account's, a test's): it says its own dir.
+    if (hello.serviceSet || hello.dir !== runtimeDir) return refuse('not_default_daemon', `the Walnut server on port ${port} is not the machine's default one; its walnut-net is left as it is`)
+    if (!Array.isArray(hello.capabilities) || !hello.capabilities.includes('net-off-if-v1')) return 'entry'
+    const off = (await askDoor(port, [{ cmd: 'net.configure', enabled: false, onlyIf: netConfigTextHash(before) }], OFF_CONFIGURE_MS))?.[0]
+    if (off?.ok !== true) return refuse('still_on', `the machine's walnut-net was not turned off: ${String(off?.error ?? 'no answer')}`)
+    return off.kept === true ? 'again' : { ok: true, changed: true, off: true }
   }
   const control = typeof cfg.control === 'string' && path.isAbsolute(cfg.control) ? cfg.control : netControlPath(dir)
   try {
     await netControlCall(control, { op: 'hello' }, OFF_ASK_MS)
-    return refuse('no_answer', 'the machine\'s walnut-net runs, and its Walnut server did not answer on its door')
+    return refuse('no_answer', 'the machine\'s walnut-net runs, and its Walnut server is not reached')
   } catch (err) {
     if (!nothingListens(err)) return refuse('no_answer', `the machine's walnut-net did not answer: ${(err as Error).message}`)
   }
-  if (!same()) return null
-  for (const f of [file, path.join(dir, 'config.last-good.json')]) fs.rmSync(f, { force: true })
+  let now: string | null = null
+  try { now = fs.readFileSync(file, 'utf8') } catch { /* gone */ }
+  if (now !== before) return 'again'
+  // In the same tick as the read above, so nothing is written between them.
+  fs.rmSync(file, { force: true })
+  fs.rmSync(path.join(dir, 'config.last-good.json'), { force: true })
   return { ok: true, changed: true, off: true }
 }
 
@@ -266,10 +292,9 @@ export async function forgetDefaultNetMember(member: string, home = os.homedir()
     text = withoutMember(before, member)
     if (text === null) return { ok: true, changed: false }
     t.beforeReplace?.(attempt)
-    if (onlyTheLeavers(text, t.relays ?? [])) {
-      const off = await turnDefaultNetOff(dir, file, before)
-      if (off) return off
-    } else if (replaceIfUnchanged(file, before, text)) break
+    const off = onlyTheLeavers(before, member, t.relays ?? []) ? await turnDefaultNetOff(dir, file, before) : 'entry'
+    if (typeof off === 'object') return off
+    if (off === 'entry' && replaceIfUnchanged(file, before, text)) break
     if (attempt + 1 >= FORGET_TRIES) return refuse('busy', `${file} kept changing while this member was taken off; it is left as it is`)
   }
   // The config its walnut-net last came up on: its supervisor puts that back on a failed start or a

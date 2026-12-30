@@ -3,6 +3,7 @@
  * request passes, matching what walnut-net itself reads (native/walnut-net/src/config.rs),
  * where this host's net state lives, and which walnut-net executable runs.
  */
+import crypto from 'node:crypto'
 import os from 'node:os'
 import path from 'node:path'
 import fs from 'node:fs'
@@ -43,6 +44,17 @@ export interface NetConfigureRequest {
   webSocket?: unknown
   /** The experiment net_survives_restart as the leader has it (capability net-adopt-v1); not written to walnut-net's config. */
   survivesRestart?: unknown
+  /**
+   * With `enabled: false` (capability net-off-if-v1): only while config.json still reads as this hash
+   * says (netConfigTextHash), checked in the daemon's own configure queue right before the off, so a
+   * list another Walnut sent meanwhile is never the one turned off. Else nothing is done: `kept: true`.
+   */
+  onlyIf?: unknown
+}
+
+/** What `onlyIf` names a config.json by. */
+export function netConfigTextHash(text: string): string {
+  return crypto.createHash('sha256').update(text, 'utf8').digest('hex')
 }
 
 export type ParsedNetConfig = {

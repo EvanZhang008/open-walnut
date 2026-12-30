@@ -786,6 +786,12 @@ export const ADVERTISED_DAEMON_CAPABILITIES = [
   // backoff, the answer `{restarted: true, ready}`, so the server redials its links on the next one.
   // Not bridge- or follower-reachable.
   'net-wake-check-v1',
+  // 'net-off-if-v1' — `net.configure {enabled: false, onlyIf: <hash of config.json>}` turns the network
+  // off only while its config is still that one, checked in the daemon's configure queue; else
+  // `kept: true` and nothing changed. A Walnut leaving a shared machine turns off what only it used
+  // (service-set-net.ts); an older daemon would ignore `onlyIf`, so it is never asked. Not bridge- or
+  // follower-reachable.
+  'net-off-if-v1',
   // 'net-adopt-v1' — walnut-net can outlive this daemon (experiment net_survives_restart, net-adopt.ts):
   // started on a lease (walnut-net 0.4.0, protocol 5) and held every 5 s, it keeps running across
   // the daemon's stop, and the next daemon takes it over when it runs the same binary; `net.status`

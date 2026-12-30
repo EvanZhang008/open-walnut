@@ -9,7 +9,7 @@
 import fs from 'node:fs'
 import type { ChildProcess } from 'node:child_process'
 import { nothingListens } from '../lib/nothing-listens.js'
-import { netConfigFileText, parseNetConfig, type NetConfigureRequest } from './net-config-core.js'
+import { netConfigFileText, netConfigTextHash, parseNetConfig, type NetConfigureRequest } from './net-config-core.js'
 import {
   endpointArg, inviteList, JOIN_PROTOCOL, joinRequest, NETWORK_CHANGE_PROTOCOL, NetConfigRefused, netControlCall,
   OLD_NET, OLD_NET_RELAY, OLD_NET_RELAY_RETRY, writeFileAtomic, type JoinAsk, type NetStatus,
@@ -87,6 +87,9 @@ const CONTROL_GONE_POLL_MS = 250
 
 const pause = (ms: number) => new Promise<void>((resolve) => { setTimeout(resolve, ms).unref?.() })
 
+/** `kept`: an off asked for one config only (`onlyIf`) that is not the one here any more; nothing was done. */
+export type NetConfigured = { endpointId: string; running: boolean; kept?: true }
+
 type Joined = { joined: boolean; name?: string; error?: string }
 
 export function createNetCommands(c: NetCore) {
@@ -161,12 +164,17 @@ export function createNetCommands(c: NetCore) {
     }
   }
 
-  async function applyConfig(req: NetConfigureRequest): Promise<{ endpointId: string; running: boolean }> {
+  async function applyConfig(req: NetConfigureRequest): Promise<NetConfigured> {
     if (c.taking) await c.taking
     // The leader's word on net_survives_restart (capability net-adopt-v1): kept for this daemon's
     // next shutdown and the next daemon's start; the walnut-net running now is not restarted for it.
     if (typeof req.survivesRestart === 'boolean') c.chooseSurvives(req.survivesRestart)
     if (req.enabled === false) {
+      // Asked for one config only: what runs now is another one (or none), so it stays. No wait between this read and the off.
+      const now = req.onlyIf === undefined ? null : c.readText(c.configFile)
+      if (req.onlyIf !== undefined && (now === null || netConfigTextHash(now) !== req.onlyIf)) {
+        return { endpointId: await c.identity(), running: !!c.child && c.ready, kept: true }
+      }
       // The config first: the server's link to this daemon may ride the child it stops.
       try { fs.rmSync(c.configFile, { force: true }) } catch { /* gone */ }
       try { fs.rmSync(c.goodFile, { force: true }) } catch { /* gone */ }
@@ -237,7 +245,7 @@ export function createNetCommands(c: NetCore) {
     },
 
     /** Write the config the server sent and (re)start walnut-net; `enabled: false` stops and removes it. One at a time. */
-    configure(req: NetConfigureRequest): Promise<{ endpointId: string; running: boolean }> {
+    configure(req: NetConfigureRequest): Promise<NetConfigured> {
       const run = configChain.then(() => applyConfig(req), () => applyConfig(req))
       configChain = run.catch(() => {})
       return run

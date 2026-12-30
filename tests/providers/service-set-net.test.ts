@@ -344,7 +344,7 @@ describe('walnut daemon net-id and net-forget (host side)', () => {
     afterEach(async () => { for (const c of closers) await c(); closers = [] })
 
     /** The machine's default daemon: a real supervisor on its walnut-net (a stand-in process), behind a loopback door. */
-    async function shared(name: string, cfg: Record<string, unknown>, o: { hello?: Record<string, unknown>; door?: 'refuses' } = {}) {
+    async function shared(name: string, cfg: Record<string, unknown>, o: { hello?: Record<string, unknown>; door?: 'refuses' | 'silent'; before?: (s: NetSupervisor) => void } = {}) {
       const home = path.join(root, name)
       const dir = dirOf(home)
       const portFile = path.join(home, 'rt', 'daemon.port')
@@ -357,8 +357,10 @@ describe('walnut daemon net-id and net-forget (host side)', () => {
       wss.on('connection', (ws) => ws.on('message', (raw) => {
         const m = JSON.parse(raw.toString()) as Record<string, unknown>
         got.push(m.enabled === false ? `${String(m.cmd)} off` : String(m.cmd))
+        if (o.door === 'silent') return
         void (async () => {
-          const answer = m.cmd === 'hello' ? { ok: true, ...o.hello }
+          if (m.enabled === false) o.before?.(s)
+          const answer = m.cmd === 'hello' ? { ok: true, dir: path.dirname(portFile), capabilities: ['net-off-if-v1'], ...o.hello }
             : o.door === 'refuses' ? { ok: false, error: 'busy' } : { ok: true, ...await s.configure(m) }
           ws.send(JSON.stringify({ id: m.id, ...answer }))
         })()
@@ -385,6 +387,7 @@ describe('walnut daemon net-id and net-forget (host side)', () => {
       const webSocket = '/tmp/connect.sock'
       const cases: Array<[string, Record<string, unknown>, string[]]> = [
         ['another member', { members: [macA, other] }, [RELAY]],
+        ['a list of a Walnut that dials the leaver from here', { members: [{ ...macA, accept: false }] }, [RELAY]],
         ['a phone', { phones: [phone], webSocket }, [RELAY]],
         ['another relay', { relays: ['https://relay.other.test'] }, [RELAY]],
         ['a relay beside the leaver\'s', { relays: [RELAY, 'https://relay.other.test'] }, [RELAY]],
@@ -405,6 +408,9 @@ describe('walnut daemon net-id and net-forget (host side)', () => {
       const cases: Array<[string, Parameters<typeof shared>[2], boolean, string]> = [
         ['refuses', { door: 'refuses' }, false, 'still_on'],
         ['a set\'s daemon', { hello: { serviceSet: SET } }, false, 'not_default_daemon'],
+        ['another daemon on a left-over port', { hello: { dir: '/tmp/another-daemon' } }, false, 'not_default_daemon'],
+        ['a hello that is no hello', { hello: { ok: false } }, false, 'no_answer'],
+        ['a busy daemon', { door: 'silent' }, false, 'no_answer'],
         ['no door', {}, true, 'no_answer'],
       ]
       for (const [i, [why, o, down, code]] of cases.entries()) {
@@ -427,6 +433,30 @@ describe('walnut daemon net-id and net-forget (host side)', () => {
       expect(fs.readdirSync(n.dir)).toEqual(['net.key'])
     })
 
+    it('another Walnut\'s list already in the daemon\'s queue when the off arrives stays on (the off is checked in that queue)', async () => {
+      let sent: Promise<unknown> | undefined
+      const d = await shared('queued', {}, { before: (s) => { sent ??= s.configure({ relays: ['https://relay.other.test'], members: [other] }) } })
+      expect(await forgetDefaultNetMember(macA.id, d.home, { relays: [RELAY] })).toEqual({ ok: true, changed: false })
+      await sent
+      expect(d.config()).toMatchObject({ relays: ['https://relay.other.test'], members: [other] })
+      expect(await d.s.status()).toMatchObject({ enabled: true, running: true })
+      expect(d.got).toEqual(['hello', 'net.configure off'])
+    })
+
+    it('every daemon with a door says it checks the off, and one with none does not', async () => {
+      const { ADVERTISED_DAEMON_CAPABILITIES } = await import('../../src/providers/daemon-capabilities.js')
+      const { DOOR_CAPABILITIES } = await import('../../src/providers/daemon-update-gap.js')
+      expect(ADVERTISED_DAEMON_CAPABILITIES).toContain('net-off-if-v1')
+      expect(DOOR_CAPABILITIES.has('net-off-if-v1')).toBe(true)
+    })
+
+    it('a daemon older than the checked off is never asked for one: only the entry goes', async () => {
+      const d = await shared('older', {}, { hello: { capabilities: ['net-v1'] } })
+      expect(await forgetDefaultNetMember(macA.id, d.home, { relays: [RELAY] })).toEqual({ ok: true, changed: true, reloaded: true })
+      expect(d.config().members).toEqual([])
+      expect(d.got).toEqual(['hello'])
+    })
+
     it('a member that joins between the read and the write keeps the network', async () => {
       const d = await shared('joined', {})
       const file = path.join(d.dir, 'config.json')
@@ -436,7 +466,7 @@ describe('walnut daemon net-id and net-forget (host side)', () => {
       })
       expect(answer).toMatchObject({ ok: true, changed: true, reloaded: true })
       expect(d.config().members).toEqual([other])
-      expect(d.got).toEqual(['hello'])
+      expect(d.got).toEqual(['hello', 'net.configure off'])
     })
 
     it('the leader\'s words carry its own relay, and nothing with public relays or none', () => {
