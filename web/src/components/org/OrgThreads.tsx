@@ -1081,7 +1081,13 @@ function OrgThreadsCards({ name, owner, state: given, tasks, onFollowUp, now: no
   const flatDrawn = drawn.flat;
   // His choice stands the list at its start, once its rows are the chosen ones: a card of the old rows taken for the first would hold him in the middle.
   const chose = useRef(false);
-  const onPlaces: OnPlaces = (next) => { if (!places) return; hold.feed?.land(places.choose(next)); chose.current = pickOf(next) !== places.pick; };
+  const onPlaces: OnPlaces = (next) => {
+    if (!places) return;
+    // Chosen in every view; only the ones that hold new cards back have some to land (the Tree and By conversation have no feed).
+    const brought = places.choose(next);
+    hold.feed?.land(brought);
+    chose.current = pickOf(next) !== places.pick;
+  };
   useLayoutEffect(() => { if (chose.current) listToTop(rootRef.current); chose.current = false; }, [origin.pick]);
   const nonePlaced = !!places && places.pick !== 'all' && all !== null && !all.some((t) => !t.closed && places.shows(t));
   const waitingHidden = waitingOn(flatDrawn.hidden, waiting);

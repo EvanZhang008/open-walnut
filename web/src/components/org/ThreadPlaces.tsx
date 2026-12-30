@@ -38,8 +38,8 @@ const LEVEL_WORDS = { main: 'By VP', lead: 'By project', task: 'By task' } as co
 /** A row he presses: the shared nav item, its name, how many there need him. */
 function RowKey({ label, count, testId, onPress, ...current }: { label: string; count: number; testId: string; onPress: () => void; 'aria-current'?: 'page' }) {
   return (
-    <button type="button" {...current} className="wn-nav-item thread-place-key" aria-label={count ? `${label}, ${count} need you` : label} data-testid={testId} onClick={onPress}>
-      <span className="thread-place-label">{label}</span><span className="thread-place-count">{count || ''}</span>
+    <button type="button" {...current} className="wn-nav-item thread-place-key" aria-label={count ? `${label}, ${count} need you` : label} title={label} data-testid={testId} onClick={onPress}>
+      <span className="thread-place-label"><span className="thread-place-words">{label}</span></span><span className="thread-place-count">{count || ''}</span>
     </button>
   );
 }
@@ -54,7 +54,7 @@ function PlaceRow({ place, depth, open, ticks, p, onPlaces, onOpen }: { place: P
         ? <span className="thread-place-open"><button type="button" className="btn btn-icon btn-sm" aria-expanded={open} aria-label={`${open ? 'Fold' : 'Open'} ${place.label}`} data-testid="thread-place-open" onClick={() => onOpen(place.id)}><DisclosureChevron open={open} /></button></span>
         : <span className="thread-place-open" aria-hidden="true" />}
       {ticks
-        ? <><Checkbox checked={tick === 'all'} indeterminate={tick === 'some'} label={place.label} rowClassName="thread-place-label" data-testid="thread-place-tick" onChange={() => onPlaces(tickPlace(choice, tree, place.id))} /><span className="thread-place-count">{place.count || ''}</span></>
+        ? <><Checkbox checked={tick === 'all'} indeterminate={tick === 'some'} label={<span className="thread-place-words">{place.label}</span>} title={place.label} rowClassName="thread-place-label" data-testid="thread-place-tick" onChange={() => onPlaces(tickPlace(choice, tree, place.id))} /><span className="thread-place-count">{place.count || ''}</span></>
         : <RowKey label={place.label} count={place.count} testId="thread-place-name" aria-current={on ? 'page' : undefined} onPress={() => { if (!on && opens && !open) onOpen(place.id); onPlaces({ ...choice, only: on ? null : place.id }); }} />}
     </div>
   );

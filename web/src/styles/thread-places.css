@@ -25,6 +25,8 @@
 .thread-places-list > .thread-place-key { flex: none; }
 .thread-place-label { flex: 1; min-width: 0; padding: 4px 0; overflow-wrap: anywhere; }
 .thread-place > .thread-place-label { padding-left: 8px; }
+/* A leader's whole title can be five lines of the column: two say which one it is, the rest is its title on hover. */
+.thread-place-words { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
 .thread-place[data-off] > .thread-place-label { color: var(--fg-muted); }
 .thread-place-count { flex: none; font-size: var(--font-size-sm); font-weight: 400; color: var(--fg-muted); font-variant-numeric: tabular-nums; }
 .thread-place > .thread-place-count { padding: 0 10px 0 8px; }

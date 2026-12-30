@@ -17,7 +17,7 @@ import { storedThreads } from '../../helpers/numbered-threads.js'
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const SHOTS = process.env.PLACES_SHOTS ?? ''
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
-const FLAGS = [...PROD, 'threads_compact', 'threads_organize', 'threads_cards_tree', 'threads_time_view', 'threads_sweep', 'threads_watch_bar', 'threads_keys_below', 'threads_by_place']
+const FLAGS = [...PROD, 'threads_compact', 'threads_organize', 'threads_cards_tree', 'threads_time_view', 'threads_sweep', 'threads_watch_bar', 'threads_keys_below', 'threads_card_view', 'threads_by_place']
 const SERVER_ON = { threads_reply_is_card: true, threads_reply_tag: true, threads_one_matter: true, threads_card_boxes: true, threads_compact: true, threads_organize: true, threads_pop_up: true, threads_by_place: true }
 
 const name = (p: string) => `${p} ${STAMP}`
@@ -144,6 +144,30 @@ test('the CEO in a wide pane: a column of VPs; one opens to its projects; a pick
   await shot(page, 'ceo-5-key')
   await page.getByTestId('thread-places-column-on').click()
   await expect(column).toBeVisible()
+})
+
+test('a press on a place chooses in every view of the list', async ({ page }) => {
+  page.setDefaultTimeout(30_000)
+  await preparePage(page, { width: 1680, height: 980, theme: 'light' }, FLAGS)
+  await openCeo(page)
+  await wide(page)
+  const list = page.locator(RAIL)
+  const says = (title: string) => list.getByText(title.slice(0, 40)).filter({ visible: true })
+  const view = async (id: string) => { await list.getByTestId(`org-threads-view-${id}`).click(); await framesDrawn(page, 20) }
+  for (const [at, go] of [
+    ['tree', () => view('tree')],
+    ['time', () => view('time')],
+    ['conversation', async () => { await list.getByTestId('org-threads-time-conversation').first().click(); await framesDrawn(page, 20) }],
+    ['card', () => view('card')],
+  ] as const) {
+    await go()
+    await place(page, name('House')).getByTestId('thread-place-name').first().click()
+    await expect(says(SLATE).or(says(ORG.House!.House![0]!)).first(), `${at}: the chosen VP's threads`).toBeVisible()
+    await expect(says(GAS), `${at}: no thread from elsewhere`).toHaveCount(0)
+    await shot(page, `view-${at}`)
+    await page.getByTestId('thread-place-all').click()
+    if (at !== 'card') await expect(says(GAS).first(), `${at}: everything again`).toBeVisible()
+  }
 })
 
 for (const theme of ['light', 'dark'] as const) {
