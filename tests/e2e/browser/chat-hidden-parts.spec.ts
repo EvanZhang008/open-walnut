@@ -349,7 +349,7 @@ test('on: a line still being written is never drawn as hidden; a card line is in
   // Each step: the words on screen, then no mark at all (a mark that flashed would still be there).
   const step = async (delta: string, words: string) => {
     await send(delta);
-    await expect(live.locator('.markdown-body').last()).toContainText(words);
+    await expect(live).toContainText(words);   // the row, for a rule or a list starts a chunk of its own
     await page.waitForTimeout(150);
     await expect(marks).toHaveCount(0);
   };
