@@ -1121,7 +1121,7 @@ struct OrgThreadsView: View {
     func archivedTotal(_ s: OrgThreadModel.Sections) -> Int {
         if s.part { return s.archived.count + feedWaiting(Fold.archived.rawValue) }
         // Cards waiting behind a dot are still the server's (threads_feed_stable).
-        max((store.closedCount ?? 0) - s.closed.count - feedWaiting(Fold.closed.rawValue),
+        return max((store.closedCount ?? 0) - s.closed.count - feedWaiting(Fold.closed.rawValue),
             s.archived.count + feedWaiting(Fold.archived.rawValue))
     }
 
