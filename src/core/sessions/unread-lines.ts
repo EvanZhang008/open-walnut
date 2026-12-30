@@ -162,8 +162,10 @@ export function unreadLines(lines: readonly RawLine[], o: { after?: number; cutA
   for (const w of waiting) {
     const at = w.line.timestamp;
     if (w.read || dropped(w) || w.at < lastRead || !at || Date.parse(at) < (o.after ?? -Infinity)) continue;
-    if (w.words.trim()) add(at, w.words, w.marks.map((m) => m.id), w.line);
-    else if (w.marks.length) w.marks.forEach((m) => add(at, m.text, [m.id], w.line));
+    // A CLI still starting logs its input late, all at once: a message sent meanwhile would go before these (2026-12-30).
+    const written = (...ms: WrittenMark[]) => new Date(Math.min(Date.parse(at), ...ms.map((m) => m.at))).toISOString();
+    if (w.words.trim()) add(written(...w.marks), w.words, w.marks.map((m) => m.id), w.line);
+    else if (w.marks.length) w.marks.forEach((m) => add(written(m), m.text, [m.id], w.line));
     else if (w.removedWords) add(at, w.removedWords, [], w.line);
     else lost.push(at);
   }

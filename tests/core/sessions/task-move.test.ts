@@ -742,6 +742,22 @@ describe('task_move', () => {
         expect((await getTask(taskId)).engine_switch?.carried).toEqual({ as: 'summary', by: 'session' });
       }, 120_000);
 
+      // 2026-12-30: a message from a session on the same host is written into the old session by that host itself, so no
+      // hold of this server's stops it. The summary may not know of it; the new session still reads it, and its answer.
+      it.each([['a move', true], ['a start from a brief on the same machine', false]])('what the old session read and answered while the summary was written goes along as it was: %s', async (_name, moves) => {
+        const { taskId, sid } = await taskInSharedCheckout();
+        W.history[sid] = rounds(40, 4_000);
+        await summaryDeps({ ask: async () => {
+          if (!JSON.stringify(W.history[sid]).includes('plover')) W.history[sid] = [...W.history[sid]!, { role: 'user', text: 'Also count the plover nests.' }, { role: 'assistant', text: 'Nine plover nests.' }] as never;
+          return SUMMARY;
+        } });
+        const res = moves ? await move(taskId) : await requestEngineSwitch({ taskId, engine: 'claude', brief: true, message: 'Carry on.', source: 'test' });
+        expect(res.state).toBe('done');
+        const sent = String(W.starts[0].message);
+        expect(sent.split('Also count the plover nests.')).toHaveLength(2);
+        expect(sent.indexOf('Nine plover nests.') > sent.indexOf('SUMMARY-MARK')).toBe(true);
+      }, 120_000);
+
       it('what waits for a new session on the same machine never says the task moves to another host, and lands in that session', async () => {
         const { taskId, sid } = await taskInSharedCheckout();
         W.history[sid] = rounds(5, 100);
@@ -1756,6 +1772,13 @@ describe('task_move', () => {
       expect(look([op('enqueue', -9)], [mark('m-1', -9, 'words'), { ...one, walnutMessageId: 'm-2' }]).sort()).toEqual([`${SHOT}one`, 'words'].sort());
       // The end of a log that shows neither a prompt nor a queue proves nothing.
       expect(look([said('ok', -7)], [one])).toEqual([]);
+    });
+
+    it('logged late by a CLI still starting: keeps the time its host wrote it, so what was sent after it stays behind it', async () => {
+      const { unreadLines, writtenMarks } = await import('../../../src/core/sessions/unread-lines.js');
+      const marks = writtenMarks(file(mark('m-1', -9, `${SHOT}one`), mark('m-2', -7, 'two')));
+      const { lines } = unreadLines([op('enqueue', -2), op('enqueue', -2, 'two'), op('enqueue', -1, 'marked by nobody')] as never, { marks });
+      expect(lines.map((l) => [l.text, l.at])).toEqual([[`${SHOT}one`, at(-9)], ['two', at(-7)], ['marked by nobody', at(-1)]]);
     });
 
     it('is told apart from every line that was read, or dropped on purpose', async () => {

@@ -952,7 +952,8 @@ async function execute(taskId: string, state: EngineSwitchState, opts: SwitchRun
     let refusal: ReturnType<typeof lossRefusal> | undefined;
     const flight = inFlight.get(taskId);
     // A message for the task is held from here until its rows are taken (retire), as for a move: one the old
-    // session answered now would be in neither the summary nor what is read after it.
+    // session answered now would not be in the summary. One its host writes in by itself (from a session on the
+    // same host) is not held; it goes along with its answer among the newest messages, which are read after the stop.
     if (flight) { flight.holds = true; flight.held = true; }
     const cancelled = new AbortController();
     writing.set(state.id, cancelled);
