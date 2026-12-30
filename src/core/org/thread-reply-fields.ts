@@ -3,6 +3,7 @@
  * OrgThread and ThreadMessage extend these). Types only; every field is additive: an older file reads
  * the same and an older release keeps them unread.
  */
+import type { AskChoice } from './thread-ask-choices.js';
 
 /** Added to ThreadMessage. */
 export interface ReplyCardMessageFields {
@@ -22,6 +23,18 @@ export interface ReplyCardMessageFields {
  * two. With another description it reads as absent.
  */
 export interface ReportSaid { text: string; at: string; own: string; key: string }
+
+/** What a question said till other words took their place in its message, and when it said them (ask-wordings.ts). */
+export interface AskWording {
+  text: string;
+  at: string;
+  /** Its own short line, where it had one. */
+  tldr?: string;
+  /** Its question's line and choices, where they were others than the message's now, in any part. */
+  ask?: string;
+  options?: string[];
+  choices?: AskChoice[];
+}
 
 /** Added to OrgThread. */
 export interface ReplyCardThreadFields {

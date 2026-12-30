@@ -76,10 +76,12 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
     return store.patchThread(NODE, id, { state: 'needs', ask: ASK, reply: WHOLE, options: [{ label: LABELS[0], recommended: true, detail: 'Two evenings, no cost.' }, { label: LABELS[1], detail: 'One day, all at once.' }], user_kind: 'user_own', user_kind_why: 'It is a choice about the garden.', ...patch } as ThreadPatch, `task:${NODE}`, sid ? ({ sid } as never) : undefined)
   }
   /** The decision as he reads it: up, whole, its choices with what each leads to. */
-  const whole = async (text: string, before: Array<{ text: string; acted: string }> = []) => {
+  /** What the one message that asks said before, kept in its list (ask-wordings.ts), oldest first. */
+  const before = async () => (await all(id)).filter((r) => r.kind === 'ask').flatMap((r) => (r as { wordings?: Array<{ text: string }> }).wordings ?? []).map((w) => w.text)
+  const whole = async (text: string, was: Array<{ text: string; acted: string }> = [], kept: string[] = []) => {
     const t = await read(id)
     expect({ state: t.state, ask: t.ask, reply: t.reply, details: t.options?.map((o) => o.detail) }).toEqual({ state: 'needs', ask: ASK, reply: text, details: ['Two evenings, no cost.', 'One day, all at once.'] })
-    expect(await asks(id)).toEqual([...before, { text, acted: null }])
+    expect([await asks(id), await before()]).toEqual([[...was, { text, acted: null }], kept])
     expect(await waits(id)).toEqual([text])
   }
   beforeEach(async () => {
@@ -114,7 +116,7 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
       await ends(`${words}\n\n${line(id)}`, turn)
       await whole(`${WHOLE}\n\n${words}`)
       await ends(`${words}\n\n${line(id)}`, { ...turn, prev: 1, min: 0 })
-      await whole(words, [{ text: `${WHOLE}\n\n${words}`, acted: 'legacy' }])
+      await whole(words, [], [`${WHOLE}\n\n${words}`])
     })
   })
 
@@ -154,15 +156,14 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
     const SHORTER = OLD.split('\n\n').slice(0, 2).join('\n\n'), LONG = letter(Array.from({ length: 120 }, (_x, i) => `Row ${i} stands in water.`).join(' '))
     const same = (more = ` ask="${ASK}"`) => line(id, more)
     const idOf = async () => (await read(id)).askId
-    /** Only `now` is the message he decides on, whole; each earlier draft is behind it, read, and the next asking names it. */
-    const replaced = async (now: string, ...before: string[]) => {
+    /** Only `now` is the message he decides on, whole; each earlier draft is kept with it, no message of its own. */
+    const replaced = async (now: string, ...drafts: string[]) => {
       const t = await read(id), rows = (await all(id)).filter((r) => r.kind === 'ask')
       expect(t.replyWhole ?? t.reply).toBe(now)
-      expect(rows.map((r) => [r.text, r.acted?.how ?? null])).toEqual([...before.map((text) => [text, 'legacy']), [now, null]])
-      expect(rows.slice(1).map((r) => r.replaces)).toEqual(rows.slice(0, -1).map((r) => r.name))
+      expect([rows.map((r) => [r.text, r.acted?.how ?? null]), await before()]).toEqual([[[now, null]], drafts])
       expect([t.state, t.ask, t.options?.map((o) => o.detail)]).toEqual(['needs', ASK, ['Two evenings, no cost.', 'One day, all at once.']])
     }
-    it.each([['other words', NEW], ['the first draft with its end cut off', SHORTER], ['a draft longer than the card\'s head', LONG]])('put by a thread_update, then a line with %s: the new one alone, the old one behind it', async (_n, draft) => {
+    it.each([['other words', NEW], ['the first draft with its end cut off', SHORTER], ['a draft longer than the card\'s head', LONG]])('put by a thread_update, then a line with %s: the new one alone, the old one kept with it', async (_n, draft) => {
       await put({ reply: OLD })
       const was = await idOf()
       await ends(`${draft}\n\n${same()}`, { prev: 3 })
@@ -179,13 +180,13 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
         await ends(`${NEW}\n\n${same()}`, { prev: 4, row: 'msg-2' })
       } finally { _setTranscriptReadForTesting(null) }
       const rows = (await all(id)).filter((r) => r.kind === 'ask')
-      expect(rows.map((r) => [r.text, r.acted?.how ?? null])).toEqual([[OLD, 'legacy'], [NEW, null]])
+      expect([rows.map((r) => [r.text, r.acted?.how ?? null]), await before()]).toEqual([[[NEW, null]], [OLD]])
       expect((await read(id)).reply).toBe(NEW)
     })
     it('by its decision="same" alone, with no question and no words of the first', async () => {
       await put({ reply: OLD })
       await ends(`${NEW}\n\n${same(' decision="same"')}`, { prev: 3 })
-      expect((await asks(id)).map((r) => [r.text, r.acted])).toEqual([[OLD, 'legacy'], [NEW, null]])
+      expect([(await asks(id)).map((r) => [r.text, r.acted]), await before()]).toEqual([[[NEW, null]], [OLD]])
     })
     /** The versions before it that the decision's box opens, newest first. */
     const earlier = async () => earlierAsksOf(await read(id)).map((v) => [v.text, !!v.unread])
@@ -221,11 +222,11 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
       expect((await read(id)).state).toBe('needs')
       expect(await earlier()).toEqual([])
     })
-    it('three drafts, the last one the first again: that one alone, the two before it behind it', async () => {
+    it('three drafts, the last one the first again: that one alone, the other kept with it', async () => {
       await put({ reply: OLD }, 9)
       await ends(`${NEW}\n\n${same()}`, { prev: 8, min: 6 })
       await ends(`${OLD}\n\n${same()}`, { prev: 6, min: 3 })
-      await replaced(OLD, OLD, NEW)
+      await replaced(OLD, NEW)
     })
     it('a line with no words of its own, or its question alone, changes no words', async () => {
       await put({ reply: OLD })
@@ -265,19 +266,19 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
         await held(`${OLD}\n\n${same()}`, 6, ['msg-1'])
         if (again) restart()
         await held(`${NEW}\n\n${same()}`, 3, ['msg-2'])
-        expect(await drafts()).toEqual([[OLD, 'legacy'], [NEW, null]])
+        expect([await drafts(), await before()]).toEqual([[[NEW, null]], [OLD]])
       })
       it.each([['', false], [', the server restarted between them', true]])('a draft by a thread_update in one such turn, another on the end of the next%s: the new one alone', async (_n, again) => {
         await put({ reply: OLD }, 8)
         await held('The bed is measured.\n\n' + `<walnut-card thread="th-ffffffffffff" state="working"/>`, 6, ['msg-1'])
         if (again) restart()
         await held(`${NEW}\n\n${same()}`, 3, ['msg-2'])
-        expect(await drafts()).toEqual([[OLD, 'legacy'], [NEW, null]])
+        expect([await drafts(), await before()]).toEqual([[[NEW, null]], [OLD]])
       })
       it('a draft on such an end, another at the end of the last turn: the new one alone', async () => {
         await held(`${OLD}\n\n${same()}`, 6, ['msg-1'])
         await held(`${NEW}\n\n${same()}`, 3, ['msg-2'], {})
-        expect(await drafts()).toEqual([[OLD, 'legacy'], [NEW, null]])
+        expect([await drafts(), await before()]).toEqual([[[NEW, null]], [OLD]])
       })
       it('a thread_update and the line of one such turn join, and that end read again changes nothing, a restart between or not', async () => {
         await held('The bed is measured.\n\n' + `<walnut-card thread="th-ffffffffffff" state="working"/>`, 9, ['msg-0'])
@@ -296,7 +297,7 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
         await held(`${NEW}\n\n${same()}`, 3, ['msg-2'])
         restart()
         await held(`${OLD}\n\n${same()}`, 2, ['msg-1'])
-        expect(await drafts()).toEqual([[OLD, 'legacy'], [NEW, null]])
+        expect([await drafts(), await before()]).toEqual([[[NEW, null]], [OLD]])
       })
       it('the question of another such turn under the same two choices is never read as the one that waits', async () => {
         const YES = ['Yes', 'No'], SHED = 'Shall I paint the shed green?', COMPOST = 'Shall I also order the compost? It costs 90 euros and cannot go back.'

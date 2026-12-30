@@ -317,7 +317,7 @@ for (const [s, [w, h]] of SIZES.entries()) test(`he picks on his own thread on t
 })
 
 // 2026-12-27: an older version kept the last report's words on the card's place alone, and the card went on drawing the ones before.
-for (const [s, [w, h]] of SIZES.entries()) test(`a card an older version left with the words before its last report says the last ones on read, and keeps the others behind Earlier: ${w}`, async ({ page, request }) => {
+for (const [s, [w, h]] of SIZES.entries()) test(`a card an older version left with the words before its last report says the last ones on read, the others in no row and in no answer to the page: ${w}`, async ({ page, request }) => {
   test.setTimeout(420_000)
   const n = nodes.get(`${s}left`)!, now = SAID[2]!, { walnutHome } = await discoverBrowserFixture(PORT), file = `${walnutHome}/org/threads/${n.task}.json`
   await report(request, n, FIRST)
@@ -346,16 +346,9 @@ for (const [s, [w, h]] of SIZES.entries()) test(`a card an older version left wi
     for (const x of partsOf(now)) expect(await times(its, x), `${view}: ${x}`).toBe(1)
     for (const x of partsOf(FIRST)) expect(await times(its, x), `${view}: the older words are not in sight`).toBe(0)
     await expect(box.getByTestId('org-answer-option')).toHaveText(['Larch', 'Oak'])
-    if (view !== 'list') continue
-    await expect(its.getByTestId('org-request-read')).toHaveCount(1)
-    await its.getByTestId('org-request-read').first().click()
-    await expect(its.getByText(partsOf(FIRST)[1]), 'they are read there, whole').toBeVisible()
-    await shot(page, `${w}-left-${view}-earlier`)
-    await its.getByTestId('org-request-read').first().click()
+    await expect(its.getByTestId('org-request-read'), 'no row of older words').toHaveCount(0)
   }
-  // Told at each read and never written: the older words have the time of the report that replaced them, not the time of a write.
-  const [older] = (await cardsOf(request, n.task)).find((t) => t.id === n.card)!.opener!.replies!.filter((r) => r.kind === 'update')
-  expect(older, 'nothing is written').toMatchObject({ text: FIRST, filedAt: card.reportAsk!.explainedAt })
+  expect(JSON.stringify((await cardsOf(request, n.task)).find((t) => t.id === n.card)), 'the page is served them nowhere').not.toContain(partsOf(FIRST)[1])
   // His pick answers the question he saw.
   await pane.getByTestId('org-threads-view-list').click()
   await pane.locator(`[data-testid="org-thread"][data-thread-id="${n.card}"]:not([data-copy])`).getByTestId('org-answer-option').filter({ hasText: 'Oak' }).click()

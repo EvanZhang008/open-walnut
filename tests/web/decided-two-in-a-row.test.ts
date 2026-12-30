@@ -125,9 +125,9 @@ it.each([['the agent opened the thread with', true], ['asked under words of his'
   expect(times(NEWS), host.textContent!).toBe(1)
 })
 
-it.each([['typed', OWN, 'reply', '', true], ['typed', OWN, 'reply', '', false], ['a pick', DAYS[0]!, 'choice', `Chose ${DAYS[0]}`, true], ['a pick', DAYS[0]!, 'choice', `Chose ${DAYS[0]}`, false]] as const)('a decision whose explanation was reworded is one line once he answered it: %s, %s, %s, %s, opened by the agent %s', async (_n, sent, how, end, post) => {
+it.each([true, false].flatMap((reworded) => ([['typed', OWN, 'reply', 'Replied', true], ['typed', OWN, 'reply', 'Replied', false], ['a pick', DAYS[0]!, 'choice', `Chose ${DAYS[0]}`, true], ['a pick', DAYS[0]!, 'choice', `Chose ${DAYS[0]}`, false]] as const).map((x) => [reworded, ...x] as const)))('a decision, its explanation reworded (%s) or not, is one line once he answered it: %s, %s, %s, %s, opened by the agent %s', async (reworded, _n, sent, how, end, post) => {
   const x = new Thread(post)
-  x.put({ ...x.t, reply: 'The van is free on both days, and the porter is in.', replyAt: at(40), reply_by: 'agent', updatedAt: at(40) }, 40)
+  if (reworded) x.put({ ...x.t, reply: 'Both days suit the garden, and the beds are dug.', replyAt: at(40), reply_by: 'agent', updatedAt: at(40) }, 40)
   await reload(x); await choose(x, sent, 30, how)
   // While he looks, the greyed box is the question; no line says it again over it.
   expect(lines(), host.textContent!).toEqual([])

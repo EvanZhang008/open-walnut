@@ -20,6 +20,7 @@ import type { Doc } from '../../lib/hybrid-search/index.js';
 import { isPointerThread, requestsOf, type RequestStatus, type ThreadRequestView } from '../org/thread-requests.js';
 import type { OrgThread } from '../org/threads-model.js';
 import { STATUS5_WORDS } from '../org/thread-status5.js';
+import { wordingsOf } from '../org/ask-wordings.js';
 import { cardSays } from '../org/thread-said.js';
 
 export const THREAD_DOC_KIND = 'thread';
@@ -137,7 +138,7 @@ export function threadToDocs(t: OrgThread, node: ThreadNode): Doc[] {
   for (const v of requests) {
     const head = v.messageIds[0] ?? 'opener';
     const words = v.messageIds.map((id) => byId.get(id)?.text ?? '').filter(Boolean);
-    const replies = v.replies.map((r) => r.text);
+    const replies = v.replies.flatMap((r) => [r.text, ...wordingsOf(r)]);
     // A first post with no reply for it yet (an older shape): its words are the request's.
     if (head === 'opener' && t.opener && !v.replies.some((r) => r.from === 'opener' || r.text.trim() === t.opener!.text.trim())) words.push(t.opener.text);
     if (v === summaryOwner) replies.push(summary!);

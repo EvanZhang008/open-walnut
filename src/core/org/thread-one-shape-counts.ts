@@ -22,13 +22,15 @@ import { DRY_RUN_MS, onItsOwn, ShapeRefused, SKIP_MIN, type Holds, type ShapeRep
 import { served } from './thread-copies-joined.js';
 import { messageStatus, statusItemsOf, type Status5Thread } from './thread-status5.js';
 import { notesIn, splitEarlier } from './thread-reply-view.js';
+import { validWordings, wordingsOf as wordingsOfReply } from './ask-wordings.js';
+import type { AskWording } from './thread-reply-fields.js';
 import { answerTo } from './thread-said.js';
 import { settledByWords } from './thread-answered-list.js';
 import { untitledCounts, untitledOn, type Untitled, type UntitledCounts } from './thread-requests-untitled.js';
 import { storedThreads, threadTaskIds } from './threads-store.js';
 
 export const HERE = 'cache/threads-before-wip-here';
-const STEPS = ['old_texts', 'copies_joined', 'asks_filed', 'merges_said', 'message_ids'] as const;
+const STEPS = ['old_texts', 'copies_joined', 'asks_filed', 'merges_said', 'message_ids', 'older_wordings'] as const;
 /**
  * `his_words`: his messages, in their order, to the letter. `words`: the lines of all else a card says, each once, as a step may keep a text in
  * a second place. `unread`: those he is given of what he has not read, each once too, but for those a decision that waits says: one text counted
@@ -45,15 +47,17 @@ const said = (x: unknown): string => JSON.stringify(x ?? null, inOrder);
 /** SAME of one card; `added`: its messages that `words` leaves out. */
 function factsOf(t: Raw, read: Parameters<Holds>[2], now: number, added?: ReadonlySet<unknown>): Facts {
   const its = read(t), items = its && !t.closed ? statusItemsOf(served(its) as unknown as Status5Thread).filter((x) => x.item.author === 'node') : [];
-  const [unread, asked] = ['read', 'decide'].map((status) => items.filter((x) => messageStatus(x.item, now) === status)) as [typeof items, typeof items];
-  const lines = (xs: typeof items): Set<string> => new Set(xs.flatMap((x) => (x.reply ? [x.reply.r.text, x.reply.r.ask] : x.item.decision ? [t.ask, t.reply] : [x.words]).flatMap(linesOf))), heads = headsOf(t), replies = storedReplies(t).filter((r) => !added?.has((r as Raw).id));
+  const [unread, asking] = ['read', 'decide'].map((status) => items.filter((x) => messageStatus(x.item, now) === status)) as [typeof items, typeof items];
+  // One question asked more than once, all still open, waits for one choice of his: its newest.
+  const idOf = (x: (typeof items)[number]): string | undefined => x.reply?.r.askId, asked = asking.filter((x) => !idOf(x) || !asking.some((y) => y !== x && idOf(y) === idOf(x) && y.reply!.r.filedAt > x.reply!.r.filedAt));
+  const lines = (xs: typeof items): Set<string> => new Set(xs.flatMap((x) => (x.reply ? [x.reply.r.text, x.reply.r.ask, ...wordingsOfReply(x.reply.r)] : x.item.decision ? [t.ask, t.reply] : [x.words]).flatMap(linesOf))), heads = headsOf(t), replies = storedReplies(t).filter((r) => !added?.has((r as Raw).id));
   return {
     his_words: said(heads.filter((h) => h !== t.opener).map((h) => [(h as Raw).id, h.text])),
     words: said([...new Set([
       ...[t.title, t.tldr, t.latest, t.reply, t.description, t.ask, t.replyWhole, t.replyEarlier, (t.opener as Raw | undefined)?.text].flatMap(linesOf), ...labelsOf(t.options),
-      ...heads.flatMap((h) => linesOf(answerTo(h)?.text)), ...replies.flatMap((r) => [...linesOf(r.text), ...linesOf(r.ask), ...labelsOf((r as Raw).options)]),
+      ...heads.flatMap((h) => linesOf(answerTo(h)?.text)), ...replies.flatMap((r) => [...linesOf(r.text), ...(validWordings((r as Raw).wordings) ? ((r as Raw).wordings as AskWording[]).flatMap((w) => [...linesOf(w.text), ...linesOf(w.ask), ...labelsOf(w.options)]) : []), ...linesOf(r.ask), ...labelsOf((r as Raw).options)]),
     ])].sort()),
-    news: lines(unread), asks: lines(asked), decisions: said([asked.flatMap((x) => linesOf(x.reply?.r.ask ?? t.ask ?? x.reply?.r.text)), asked.flatMap((x) => labelsOf((x.reply?.r as Raw | undefined)?.options ?? t.options))].map((xs) => [...new Set(xs)].sort())), closed: said(t.closed),
+    news: lines(unread), asks: lines(asking), decisions: said([asked.flatMap((x) => linesOf(x.reply?.r.ask ?? t.ask ?? x.reply?.r.text)), asked.flatMap((x) => labelsOf((x.reply?.r as Raw | undefined)?.options ?? t.options))].map((xs) => [...new Set(xs)].sort())), closed: said(t.closed),
     put_aside: said([t.snoozed, replies.filter((r) => (r as Raw).snoozed).map((r) => [r.id, (r as Raw).snoozed])]),
   };
 }
@@ -87,6 +91,8 @@ export interface Counts {
   old_texts: { made: number; numbered: number; decisions: number; left: number }; copies_joined: { made: number; left: number };
   asks_filed: { made: number; left: number }; merges_said: { made: number; characters: number; marked: number; left: number };
   message_ids: { made: number; left: number; /** Messages still without an id: the next ordinary write of their card gives them one. */ unnamed: number };
+  /** What questions said before (thread-older-wordings.ts): `made`, with those he had not read (`unread`) and that still asked him (`asks`) among them; `left`, by why. */
+  older_wordings: { made: number; threads: number; characters: number; unread: number; asks: number; left: Record<string, number> };
 }
 /** One of SAME; `counts`: not what the dry run said; `refused`: a card or task the steps would not take; `run`: it stopped on the way; `cut_short`: the run before this one did; `way_back`. */
 type Failed = (typeof SAME)[number] | 'counts' | 'refused' | 'run' | 'cut_short' | 'way_back';
@@ -95,6 +101,7 @@ export type CountsAnswer = { counts_only: true } & (
   | { ok: true; restored: true } | { ok: false; failed: Failed; /** None when nothing had been written. */ taken_back?: boolean; written_on?: number });
 const no = (failed: Failed, back?: Back): CountsAnswer => ({ counts_only: true, ok: false, failed, ...(back ? { taken_back: back.whole, written_on: back.written_on } : {}) });
 
+const wordingsOf = ({ moved, stays }: NonNullable<ShapeReport['older_wordings']>): Counts['older_wordings'] => ({ made: moved.messages, threads: moved.threads, characters: moved.characters, unread: moved.unread, asks: moved.asks, left: stays.why });
 const countsOf = (r: ShapeReport, tasks: number): Counts => ({
   tasks, cards: r.before.threads, unreadable: r.no_reader.count,
   old_texts: { made: r.texts!.put.count, numbered: r.texts!.numbered, decisions: r.texts!.decisions, left: r.texts!.left.count },
@@ -102,6 +109,7 @@ const countsOf = (r: ShapeReport, tasks: number): Counts => ({
   asks_filed: { made: r.asks!.put.count, left: r.asks!.left.count },
   merges_said: { made: r.merges!.written.count, characters: r.merges!.characters, marked: r.merges!.marked.count, left: r.merges!.left.count },
   message_ids: { made: r.ids!.copies, left: r.ids!.left.count, unnamed: r.ids!.unnamed },
+  older_wordings: wordingsOf(r.older_wordings!),
 });
 interface ByWordsCount { count: number; /** Those of them on open cards. */ open: number }
 /** What no step touches, on the cards of `nodes` as they stand at `now`: how many of his messages only their words settle, and the Requests with no title. */

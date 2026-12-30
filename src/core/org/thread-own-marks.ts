@@ -3,7 +3,11 @@
  * 2026-12-27) and that placed or described one (removed 2026-12-28). A card in the database keeps them until
  * it is next written.
  */
-const OWN_MARKS: ReadonlySet<string> = new Set(['describeWas', 'layersRead', 'fullTold', 'askRead']);
+const OWN_MARKS: ReadonlySet<string> = new Set(['describeWas', 'layersRead', 'fullTold', 'askRead',
+  // Kept for good and never drawn: what a question said before its words were put otherwise (ask-wordings.ts).
+  'wordings',
+  // Read by the store alone (report-said.ts worded).
+  'askedOver']);
 
 /**
  * `body` without any card's OWN_MARKS (the /api/v1 thread reads and the agents' thread_get and

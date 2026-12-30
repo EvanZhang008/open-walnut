@@ -26,6 +26,8 @@ import { exchangesOf, newsOpen, type ViewMessage, type ViewThread } from './thre
 import { descriptionOf } from './thread-reply-view.js';
 import { standsIn } from './thread-text-stands.js';
 import { REPLY_NAME } from './box-ref.js';
+import { validWordings } from './ask-wordings.js';
+import type { AskWording } from './thread-reply-fields.js';
 import { isKnown, placedSinceAck, resultOver } from './thread-known.js';
 import { validWriter, type ItemFields, type ItemThreadFields, type ReplyItemFields } from './thread-message-fields.js';
 import type { UserKind } from './user-kind.js';
@@ -189,6 +191,12 @@ export interface ThreadReply extends ReplyItemFields {
   explains?: string;
   /** Of a question left open: the end of its words is what its task's report of that time put there, so the next report takes that part's place (report-said.ts). It says nothing once the words no longer end with it. */
   reported?: { text: string; at: string };
+  /** Of a question: what it said before, each with its time, the oldest first (ask-wordings.ts). Never served to a page. An older version keeps it unread. Added 2026-12-29. */
+  wordings?: AskWording[];
+  /** Of a question put with no words of its own onto a message said before it: its words are not said for that question, till others are (report-said.ts worded). Never served. Added 2026-12-30. */
+  askedOver?: true;
+  /** With `wordings`: when its words were last put otherwise. `at` stays the time it was asked. */
+  wordedAt?: string;
   /** The decision these words of the task's report stood under till others took their place (report-said.ts keptBehind): behind Earlier, and a card he looks at does not draw them till it is drawn anew. Added 2026-12-27. */
   stoodUnder?: string;
   /** Only while a write runs: the words it puts on the card went into this message, which names it once it has its id (thread-message-numbers.ts). Never stored. */
@@ -425,6 +433,7 @@ function validReply(r: unknown): ThreadReply | null {
   if (x.reported !== undefined && !(isStr((x.reported as { text?: unknown } | null)?.text) && isStr((x.reported as { at?: unknown }).at))) { const { reported: _bad, ...rest } = out; out = rest; }
   if (x.explains !== undefined && !isStr(x.explains)) { const { explains: _bad, ...rest } = out; out = rest; }
   if (x.stoodUnder !== undefined && !isStr(x.stoodUnder)) { const { stoodUnder: _bad, ...rest } = out; out = rest; }
+  if (x.wordings !== undefined && !validWordings(x.wordings)) { const { wordings: _bad, ...rest } = out; out = rest; }
   if (x.write !== undefined && !isStr(x.write)) { const { write: _bad, ...rest } = out; out = rest; }
   if (x.said !== undefined && x.said !== true) { const { said: _bad, ...rest } = out; out = rest; }
   if (x.unread !== undefined && !(x.unread && isTime(x.unread.at) && validWriter(x.unread.by) && (x.unread.was === undefined || (!!x.unread.was && typeof x.unread.was === 'object')))) { const { unread: _bad, ...rest } = out; out = rest; }

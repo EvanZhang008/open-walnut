@@ -63,7 +63,9 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
   /** The cards that ask him, as he reads them. */
   const asking = async (): Promise<Any[]> => (withHeldAsk(await task(), (await stored()) as Any) as Any[]).filter((t) => !t.closed && t.state === 'needs')
   const replies = (t: Any): Any[] => [t.opener, ...t.messages].flatMap((m) => m?.replies ?? [])
-  const behind = (t: Any) => replies(t).filter((r) => r.stoodUnder).map((r) => [r.text, r.acted?.how])
+  /** What the card's questions said before, as it is kept (ask-wordings.ts): with their messages, and the words that stand as a message, for no message asks theirs. */
+  const wordings = (t: Any): Any[] => [...replies(t).flatMap((r) => [...(r.wordings ?? []), ...(r.stoodUnder ? [r] : [])])]
+  const behind = (t: Any): string[] => wordings(t).map((w) => w.text)
   const last = async (): Promise<Any> => (await stored()).find((x) => x.id === T)
   const unreadOf = (t: Any): number => replies(t).filter((r) => !r.acted).length
   const N = (n: number) => `Checked again at ${9 + n}:00: the yard is still shut.`
@@ -142,7 +144,8 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
     expect(page.open.filter((x) => x.includes(NEW) || x.includes(FIRST)), 'no other box says either').toEqual([])
     expect(page.open.length, 'no box more over the decision').toBeLessThanOrEqual(old.open.length)
     expect(unreadOf(now[0]), 'nothing more to read').toBeLessThanOrEqual(unreadOf(was))
-    expect(questionAt(now[0])! > questionAt(was)!, 'news').toBe(true)
+    expect(questionAt(now[0]), 'asked since it was asked: other words for it are an edit').toBe(questionAt(was))
+    expect([behind(now[0]), replies(now[0]).filter((r) => r.kind === 'ask').length], 'one message, which keeps what it said').toEqual([[FIRST], 1])
     // One question: the same words and buttons, asked by one message.
     expect([now[0].ask, now[0].options.map((o: Any) => o.label)]).toEqual([ASK, OPTIONS])
     expect(replies(now[0]).filter((r) => r.kind === 'ask' && !r.acted).length).toBeLessThanOrEqual(1)
@@ -175,7 +178,7 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
     await report(FIRST); const over = { ask_options: ['Larch', 'Oak', 'Pine'] }
     for (const words of [NEW, CODE, NEW]) { await later(); await report(words, over) }
     const [t] = await asking()
-    expect([drawn(t).says, t.options.map((o: Any) => o.label), behind(t)]).toEqual([NEW, over.ask_options, [[FIRST, 'legacy']]])
+    expect([drawn(t).says, t.options.map((o: Any) => o.label), behind(t)]).toEqual([NEW, over.ask_options, [FIRST]])
   })
   it.each(['report', 'a status answer'] as const)('a question that has no words yet takes the first explanation, and no later one: by %s', async (door) => {
     const say = (m: string) => (door === 'report' ? report(m) : turnEnds(answer(ASK, m)))
@@ -209,7 +212,7 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
   it('he is first asked in his own words, then to choose: the words for the choices come in, and then stay', async () => {
     await report(FIRST, { ask_kind: 'text', ask_options: undefined })
     for (const w of [NEW, CODE]) { await later(); await report(w, { ask_options: ['Larch', 'Oak', 'Pine'] }) }
-    expect([drawn((await asking())[0]).says, behind(await last())]).toEqual([NEW, [[FIRST, 'legacy']]])
+    expect([drawn((await asking())[0]).says, behind(await last())]).toEqual([NEW, [FIRST]])
   })
   it('he answers in words the question whose choices were others before: what it said each time is on the card', async () => {
     await report(FIRST); await later(); await report(NEW, { ask_options: ['Larch', 'Oak', 'Pine'] })
@@ -226,11 +229,11 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
     expect([t.reply, now.map((r) => r.text)]).toEqual(['The frost goes down two feet.', ['The frost goes down two feet.']])
   })
 
-  it('the agent writes a card that holds a report\'s words: they go behind Earlier, and a report that says them again writes nothing', async () => {
+  it('the agent writes a card that holds a report\'s words: they are an earlier wording, and a report that says them again writes nothing', async () => {
     await card(); await later(); await under(NEW); await later(); await card('The oak is sold out.')
     const t = await last()
     expect([t.reply, t.reportSaid]).toEqual(['The oak is sold out.', undefined])
-    expect(replies(t).filter((r) => r.text.includes(NEW))).toMatchObject([{ text: NEW, acted: { how: 'legacy' } }])
+    expect([behind(t).filter((w) => w.includes(NEW)), replies(t).filter((r) => r.text.includes(NEW))]).toEqual([[NEW], []])
     // The newest statement is the report's: no unread and no news with it.
     const unread = unreadOf(t), news = questionAt(t)
     await derive(); expect((await last()).reply, 'a pass never puts back what the agent said since').toBe('The oak is sold out.')
@@ -240,11 +243,11 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
     expect([unreadOf(now), questionAt(now)]).toEqual([unread, news])
   })
 
-  it('words of a report from before the card: the card says its own, and they are behind Earlier, once', async () => {
+  it('words of a report from before the card: the card says its own, and they are an earlier wording, once', async () => {
     await report(NEW); await later(); await card(); await derive()
     const [t] = await asking()
     expect(t).toMatchObject({ id: T, reply: FIRST })
-    expect(behind(t)).toEqual([[NEW, 'legacy']])
+    expect(behind(t)).toEqual([NEW])
     expect((await task()).status_report.ask).toBeUndefined()
   })
 
@@ -286,6 +289,33 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
     const before = JSON.stringify(await stored())
     for (const w of [NEW, CODE]) { await later(); await turnEnds(answer(ASK, w)) }
     expect(JSON.stringify(await stored())).toBe(before)
+  })
+
+  it('a question put with no words of its own over words he had not read, and left open: the first explanation comes in, once', async () => {
+    await update({ state: 'answered', reply: 'The gate is painted green.' }); await later()
+    await update({ state: 'needs', ask: ASK, options: OPTIONS.map((label) => ({ label })), ...KIND }); await later()
+    await update({ state: 'working', reply: 'The nails came.' })
+    expect(keptDecisions((await stored())[0])).toHaveLength(1)
+    for (const w of [NEW, CODE, FIRST]) { await later(); await turnEnds(answer(ASK, w)) }
+    const all = replies((await stored())[0]).map((r) => r.text).join('\n')
+    expect([NEW, CODE, FIRST].map((w) => all.split(w).length - 1)).toEqual([1, 0, 0])
+  })
+
+  it('the server starts again and again: each start puts the report\'s question back on the card, and its words leave one message when it goes, not one for each start', async () => {
+    const goes = async () => { const { writeThreadsFor } = await import('../../../src/core/org/threads-store.js'), { placeAsk } = await import('../../../src/core/org/thread-report-ask.js'); await later(); await writeThreadsFor(id, (f: Any) => ({ file: placeAsk(f, null, new Date().toISOString()), out: undefined }) as Any); await later() }
+    const rows = async () => replies(await last()).filter((r) => r.stoodUnder).map((r) => r.text)
+    await report(FIRST)
+    const held = (await last()).reportAsk?.id
+    expect(held, 'the report\'s question is on the card').toBeTruthy()
+    for (const n of [1, 2, 3]) {
+      await goes()
+      expect([n, (await last()).reportAsk?.id, await rows()]).toEqual([n, undefined, [FIRST]])
+      await derive()
+      expect((await last()).reportAsk?.id, 'a start puts it there again').toBe(held)
+    }
+    // The report says it otherwise while the question is off the card, so it comes back with other words: no message more.
+    await goes(); await report(NEW); await goes()
+    expect([await rows(), wordings(await last()).map((w) => w.text).sort()]).toEqual([[FIRST], [FIRST, NEW].sort()])
   })
 
   it('what an older version left untold on a report stays as it is: only a report from now on is told', async () => {
@@ -346,7 +376,7 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
   it.each([['the status pass', async () => { await derive() }], ['the next report, which asks nothing', async () => { await turnEnds('FOR_USER_STATE: working\nFOR_USER_NOW: measuring the posts') }]] as Array<[string, () => Promise<void>]>)('he answers before a report\'s words land, and %s finds them: they are on the card, once', async (_by, then) => {
     await card(ASK); await later(); await storedOnly(CODE); await answers(T)
     await later(); await then(); await derive(); await derive()
-    expect(behind(await last())).toEqual([[CODE, 'legacy']])
+    expect(behind(await last())).toEqual([CODE])
     expect(await asking(), 'and it is not asked again').toEqual([])
   })
   it.each(['the card opened for it', 'his own thread'])('he answers the report\'s own question before a pass on %s: what he decided on stays with it, and later words are not put there', async (where) => {
@@ -460,7 +490,7 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
     expect(drawn(was).says, 'before').not.toContain(NEW)
     expect(page.says).toBe(LEFT_BEFORE[name].join('\n\n'))
     // Its own older words are read, whole and once, where a card of today has them; nothing is newly unread.
-    expect(replies(t).filter((r) => r.text.includes(OLD)).map((r) => [r.kind, r.acted?.how])).toEqual([LEFT_BEFORE[name].length > 1 ? ['ask', undefined] : ['update', 'legacy']])
+    expect(replies(t).filter((r) => r.text.includes(OLD)).map((r) => [r.kind, r.acted?.how])).toEqual(LEFT_BEFORE[name].length > 1 ? [['ask', undefined]] : [])
     expect([unreadOf(t), page.open.filter((x) => x.includes(OLD)), page.earlier.filter((x) => x.includes(OLD))]).toEqual([unreadOf(was), [], []])
     expect([t.askId, t.needsAt, replies(t).filter((r) => r.kind === 'ask').map((r) => [r.id, r.at])]).toEqual([(servedAsking(was) as Any).askId, (servedAsking(was) as Any).needsAt, replies(was).filter((r) => r.kind === 'ask').map((r) => [r.id, r.at])])
     // Each message has an id, the same at every read, and a status by it: the page gives one with none no line.
@@ -486,10 +516,10 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
     await leftBefore(name, explained)
     for (const t of await stored()) { const now = more && t.reportAsk ? more(t) : t; expect(saidNewest(now)).toBe(now) }
   })
-  it.each(['the card Walnut opened', 'his own thread'] as const)('his Reply to the older words, and his pick on such a card, are filed as on any other: %s', async (name) => {
+  it.each(['the card Walnut opened', 'his own thread'] as const)('his Reply to the question, and his pick on such a card, are filed as on any other: %s', async (name) => {
     await leftBefore(name)
-    const [{ t }] = await served() as Any, on = [{ ...t.opener, id: 'opener' }, ...t.messages].find((m: Any) => m.replies?.some((r: Any) => r.text === OLD)), old = on.replies.find((r: Any) => r.text === OLD)
-    await fileThreadMessage(id, { threadId: t.id, text: 'Which yard is this?', via: 'follow-up', at: new Date().toISOString(), re: on.id, reReplies: [old.name] } as Any)
+    const [{ t }] = await served() as Any, asks = (r: Any) => r.kind === 'ask', on = [{ ...t.opener, id: 'opener' }, ...t.messages].find((m: Any) => m.replies?.some(asks))
+    await fileThreadMessage(id, { threadId: t.id, text: 'Which yard is this?', via: 'follow-up', at: new Date().toISOString(), re: on.id } as Any)
     expect((await stored()).find((x) => x.id === t.id).messages.at(-1)).toMatchObject({ text: 'Which yard is this?', by: 'human' })
     await later(); await answers(t.id, t.askId)
     const after = (await stored()).find((x) => x.id === t.id)
@@ -535,7 +565,7 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
     await quiet()
   })
   /** The messages and first posts that say `words`, on every card. */
-  const saying = async (words: string) => (await stored()).flatMap((t) => { const its = replies(t).filter((r) => r.text.includes(words)).map((r) => r.text); return its.length || !t.opener?.text.includes(words) ? its : [t.opener.text] })
+  const saying = async (words: string) => (await stored()).flatMap((t) => { const its = [...replies(t), ...wordings(t).filter((w) => !w.kind)].map((r) => r.text).filter((x) => x.includes(words)); return its.length || !t.opener?.text.includes(words) ? its : [t.opener.text] })
   /** What the page sends for his answer on the card `cid`: a card's answer that quotes the question, into the task's session, on that card (OrgInlineAnswer.tsx). It names no decision id. */
   const onPage = async (cid: string, words: string) => {
     await later(); const sent = await prepareThreadCapture({ task: await task(), message: askAnswerText({ summary: ASK, kind: 'single' }, { words }), inChat: true, threadId: cid, key: `qm-${cid}-${words.length}`, sid: SID } as Any)
@@ -614,7 +644,6 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
     const look = async () => { for (const t of await stored()) for (const m of [t.opener, ...t.messages]) for (const r of m?.replies ?? []) { const k = `${t.id} ${m.id} ${r.name}`; expect(given.get(k) ?? r.id, `${r.name}: ${r.text}`).toBe(r.id); given.set(k, r.id) } }
     await look(); for (const [i, w] of [Y, X, Y].entries()) { await later(); await report(w, { ask_options: [...OPTIONS, `Pine ${i}`] }); await look() }
     await later(); await patchThread(id, (await asking())[0].id, { state: 'working', reply: 'The posts are cut.' } as Any, `task:${id}` as Any); await derive(); await look()
-    expect(new Set([...given.keys()].map((k) => k.split(' ')[2])).size, 'the one that came last has a name of its own').toBeGreaterThan(2)
   })
 
   // Reports, the agent's own words, his answers, an older version's store and bare passes, one after another: two orders that failed at once.

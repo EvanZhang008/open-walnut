@@ -27,13 +27,16 @@ export const headsOf = (t: unknown): Head[] => { const x = t as { opener?: unkno
 /** A thread's messages of the node as the store holds them, whatever build wrote them. */
 export const storedReplies = (t: unknown): Raw[] => headsOf(t).flatMap((h) => (Array.isArray(h.replies) ? h.replies as Raw[] : [])).filter((r) => !!r && typeof r === 'object');
 
+/** The texts of a list of what a question said before (ask-wordings.ts): stored, so counted. */
+const earlier = (x: unknown): unknown[] => (Array.isArray(x) ? x.flatMap((w) => (isRaw(w) ? [w.text, w.ask] : [])) : []);
+
 /**
  * One thread in numbers: the texts the store holds on it (`kept`), read by nobody, so what no reader takes is counted
  * too; and what it asks of him at `now` (an open one), as a reader takes it (`t`, none when none does).
  */
 export function countThread(kept: unknown, t: OrgThread | undefined, now: number): ShapeCounts {
   const heads = headsOf(kept), replies = storedReplies(kept), top = (kept ?? {}) as Raw;
-  const texts = [...heads.flatMap((h) => [h.text, h.answer?.text]), ...replies.flatMap((r) => [r.text, r.ask]), top.reply, top.description, top.ask];
+  const texts = [...heads.flatMap((h) => [h.text, h.answer?.text]), ...replies.flatMap((r) => [r.text, r.ask, ...earlier(r.wordings)]), top.reply, top.description, top.ask];
   const items = !t || t.closed ? [] : statusItemsOf(t as unknown as Status5Thread);
   const said = (s: string): number => items.filter((x) => x.item.author === 'node' && messageStatus(x.item, now) === s).length;
   return {

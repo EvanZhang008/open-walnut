@@ -89,8 +89,8 @@ export interface WaitingAsk { q: ThreadRequestView; r: ThreadReply; own: boolean
 /** His words or his press: when, how far the card before him went (ThreadMessage.drewTo), and the message he pressed Reply on. */
 export type HisAct = Pick<ThreadMessage, 'at' | 'drewTo' | 'replyTo'>;
 
-/** When the server had all of `r`: a reply whose turn said more goes on in place, its first filing kept and its time later. */
-const wholeAt = (r: Pick<ThreadReply, 'at' | 'filedAt'>): string => (r.at > r.filedAt ? r.at : r.filedAt);
+/** When the server had all of `r`: a reply whose turn said more goes on in place, its first filing kept and its time later, and a question may be explained anew in place (`wordedAt`). */
+const wholeAt = (r: Pick<ThreadReply, 'at' | 'filedAt' | 'wordedAt'>): string => [r.at, r.filedAt, r.wordedAt ?? ''].reduce((a, b) => (b > a ? b : a));
 
 /** When a merge put `word` of the node on card `t`, a stored reply or an answer kept on his message; '' for one said here. Pure. */
 export function broughtAt(t: { messages: readonly unknown[] }, word: { id?: string; at: string; text: string }): string {

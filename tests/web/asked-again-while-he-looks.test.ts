@@ -102,7 +102,7 @@ it.each(SURFACES)('the same question with another explanation while he looks: %s
   expect([times('Oak lasts twice'), times('no oak before Monday'), boxes()], host.textContent!).toEqual([1, 0, beside])
   await draw(card(served(now, NEW, owner)))
   expect([times('Oak lasts twice'), times('no oak before Monday'), boxes()], host.textContent!).toEqual([0, 1, beside])
-  // Drawn anew, the older words are behind one line, never in sight, never in the decision.
+  // Drawn anew, the older words are in no line, never in sight, never in the decision.
   await anewPage()
   await draw(card(served(now, NEW, owner)))
   expect([times('Oak lasts twice'), times('no oak before Monday')], host.textContent!).toEqual([0, 1])
@@ -110,32 +110,35 @@ it.each(SURFACES)('the same question with another explanation while he looks: %s
 
 const openLines = async () => { for (const b of [...host.querySelectorAll('[data-testid="org-request-read"]')] as Loose[]) if (b.getAttribute('aria-expanded') !== 'true') { await act(async () => { b.dispatchEvent(new (window as Loose).Event('click', { bubbles: true })) }); await act(async () => { await new Promise((r) => { setTimeout(r, 20) }) }) } }
 const lines = (): string[] => [...host.querySelectorAll('[data-testid="org-request-fold"]')].map((x: Loose) => `${x.querySelector('[data-testid="org-request-read"] .wn-disclosure-label').textContent.trim()} (${x.getAttribute('data-holds')})`)
+/** A card a version till 2026-12-29 left: the words the report said before are a message of their own, read. */
+const older = (t: Loose, words: string, min: number): Loose => ({ ...t, opener: { ...t.opener, replies: [...t.opener.replies, { name: 'A9', id: 'rp-0c1b2c3d4e99', n: 9, at: at(min), filedAt: at(min), kind: 'update', from: 'summary', text: words, noAnswer: true, placed: true, acted: { at: at(min), how: 'legacy' }, stoodUnder: ID }] } })
 const anewPage = async () => { await leavesThePage(); root = createRoot(host) }
 
-it('the line of replaced words says what every folded line says, and opens to each once', async () => {
+it('replaced words have no line; those an older version left as a message have one, which says what every folded line says and opens to each once', async () => {
   const card = SURFACES[0]![2]
   await draw(card(served(anew(made(), NEW, 5), NEW)))
+  expect([lines(), times('Oak lasts twice')]).toEqual([[], 0])
+  await anewPage()
+  await draw(card(served(older(anew(made(), NEW, 5), FIRST, 6), NEW)))
   expect(lines()).toEqual(['Acknowledged (1)'])
   await openLines()
   expect([times('Oak lasts twice'), times('no oak before Monday')], host.textContent!).toEqual([1, 1])
   await anewPage()
   // One he pressed Acknowledge on himself says so.
-  const t = anew(made(), NEW, 5), read = { ...t, opener: { ...t.opener, replies: t.opener.replies.map((r: Loose) => (r.stoodUnder ? { ...r, acted: { at: at(2), how: 'ack' } } : r)) } }
+  const t = older(anew(made(), NEW, 5), FIRST, 6), read = { ...t, opener: { ...t.opener, replies: t.opener.replies.map((r: Loose) => (r.stoodUnder ? { ...r, acted: { at: at(2), how: 'ack' } } : r)) } }
   await draw(card(served(read, NEW)))
   expect(lines()).toEqual(['Acknowledged (1)'])
 })
 
-it('words that stand again, reported A, B, A, B: opened, each stands once', async () => {
+it('words that stand again, reported A, B, A, B: the ones he reads now stand, once', async () => {
   let t = made()
   for (const [k, w] of [NEW, FIRST, NEW].entries()) t = anew(t, w, 9 - k)
   await draw(SURFACES[0]![2](served(t, NEW)))
-  expect(lines()).toEqual(['Acknowledged (1)'])
-  await openLines()
-  expect([times('Oak lasts twice'), times('no oak before Monday')], host.textContent!).toEqual([1, 1])
+  expect([lines(), times('Oak lasts twice'), times('no oak before Monday')], host.textContent!).toEqual([[], 0, 1])
 })
 
 it.each([['folded', false], ['open', true]] as const)('words behind the line stand again while he looks: the line, %s, stays as he sees it till the page is drawn anew', async (_how, open) => {
-  const card = SURFACES[0]![2], b = anew(made(), NEW, 9), a = anew(b, FIRST, 5)
+  const card = SURFACES[0]![2], b = older(anew(made(), NEW, 9), FIRST, 10), a = anew(b, FIRST, 5)
   await draw(card(served(b, NEW)))
   if (open) await openLines()
   const beside = [lines(), boxes()]
@@ -143,12 +146,12 @@ it.each([['folded', false], ['open', true]] as const)('words behind the line sta
   expect([lines(), boxes()]).toEqual(beside)
   expect([times('Oak lasts twice'), times('no oak before Monday')], host.textContent!).toEqual([open ? 2 : 1, 0])
   await anewPage(); await draw(card(served(a, FIRST))); await openLines()
-  expect([times('Oak lasts twice'), times('no oak before Monday')], host.textContent!).toEqual([1, 1])
+  expect([times('Oak lasts twice'), times('no oak before Monday')], host.textContent!).toEqual([1, 0])
 })
 
-it('what the phone is sent, and the words kept: the new ones once, the old ones whole behind them, and none behind them that stand now', () => {
+it('what the phone is sent, and the words kept: the new ones once, the old ones whole with them, and none of those that stand now', () => {
   let t = made()
   for (const [i, words] of [NEW, FIRST, NEW, FIRST, NEW].entries()) t = anew(t, words, 9 - i)
   expect(served(t, NEW).reply).toBe(`${ASK}\n\n${NEW}`)
-  expect(t.opener.replies.map((r: Loose) => [r.kind, r.text, !!r.acted])).toEqual([['ask', NEW, false], ['update', FIRST, true]])
+  expect(t.opener.replies.map((r: Loose) => [r.kind, r.text, !!r.acted, r.wordings.map((w: Loose) => w.text)])).toEqual([['ask', NEW, false, [FIRST]]])
 })

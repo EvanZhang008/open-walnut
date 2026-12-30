@@ -134,16 +134,16 @@ describe('a thread as it opens holds one message', () => {
 })
 
 describe('later writes', () => {
-  it('a question asked again in other words: one box, the old words behind Earlier', async () => {
+  it('a question asked again in other words: one box and one message, which keeps the old words', async () => {
     const t = await open({ ...kind, options, reply: PICK })
     const next = 'The south bed flooded. Shall the tomatoes go in the north bed, or wait a week for the south one? Once you pick, I plant them there.'
     await store.patchThread(NODE, t.id, { state: 'needs', reply: next, ...kind }, BY)
     const u = await now(t.id)
-    expect([u.opener!.text, u.reply]).toEqual([PICK, next])
-    expect((u.opener as { replies?: unknown }).replies).toMatchObject([{ name: 'A1', kind: 'ask', text: PICK, acted: {} }, { name: 'A2', kind: 'ask', text: next, options: ['North bed', 'South bed'] }])
+    expect([u.opener!.text, u.reply]).toEqual([next, next])
+    expect((u.opener as { replies?: unknown }).replies).toMatchObject([{ name: 'A1', kind: 'ask', text: next, options: ['North bed', 'South bed'], wordings: [{ text: PICK }] }])
     const b = boxesOfCard(u, cardView(u, new Set(), { reply: true }), new Set(), true, Date.now())
-    expect([b.decision?.text, b.open.length, b.earlier.map((x) => x.text)]).toEqual([next, 0, [PICK]])
-    expect(look(u)).toMatchObject({ ...CLEAN, messages: 2, unread: 0, decisions: 1 })
+    expect([b.decision?.text, b.open.length, b.earlier.map((x) => x.text)]).toEqual([next, 0, []])
+    expect(look(u)).toMatchObject({ ...CLEAN, messages: 1, unread: 0, decisions: 1 })
   })
   it('a result followed by other words at once: both are kept, each his to read', async () => {
     const t = await open({ state: 'answered', reply: DONE })
