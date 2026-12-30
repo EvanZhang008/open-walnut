@@ -259,7 +259,7 @@ final class ThreadsFeedStableUITests: XCTestCase {
 
         // The group's head in view, its first card under it: where a new card's place is.
         let head = app.descendants(matching: .any)["org.threads.group.needs"].firstMatch
-        XCTAssertTrue(scrollList(app, head, band: { listBand(app) }) { distanceIntoBand($0, listBand(app)) }, "the group's head is not in sight")
+        XCTAssertTrue(scrollIntoSight(app, head, band: { listBand(app) }), "the group's head is not in sight")
         try nudgeDown(app)
         _ = try XCTUnwrap(settledTop(Self.first), "the gate hinge never came to rest")
         // Its key, not the card's own frame: that grows by the dot, which stands over the card's top.
@@ -289,7 +289,7 @@ final class ThreadsFeedStableUITests: XCTestCase {
 
         // New words on a card he sees: it stays where it is (he may be typing in it), with no dot.
         let last = app.descendants(matching: .any)["org.thread.\(Self.second)"].firstMatch
-        XCTAssertTrue(scrollList(app, last, band: { listBand(app) }) { distanceIntoBand($0, listBand(app)) }, "the shed roof is not in sight")
+        XCTAssertTrue(scrollIntoSight(app, last, band: { listBand(app) }), "the shed roof is not in sight")
         let held = try XCTUnwrap(settledTop(Self.second), "the shed roof never came to rest")
         state.add(Self.second)
         XCTAssertTrue(tellUntil { last.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "settled again")).firstMatch.exists },

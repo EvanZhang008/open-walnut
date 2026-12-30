@@ -15,7 +15,7 @@ final class ThreadsLightUITests: ThreadStagesUITestCase {
         let data = WalkData(light: true, only: false)
         try launch(data)
         menuRow("session.threads")
-        XCTAssertTrue(el("org.threads.count").waitForExistence(timeout: 30), "the page did not open")
+        XCTAssertTrue(el("org.threads.count").isThere(within: 30), "the page did not open")
         rest(2)
         shot("01-opened")
         let first = data.waits
@@ -78,7 +78,7 @@ final class ThreadsLightUITests: ThreadStagesUITestCase {
     func testTheListGoesAnywhereAndNothingMovesUnderHim() throws {
         let data = WalkData(light: true)
         try launch(data)
-        XCTAssertTrue(el("org.threads.count").waitForExistence(timeout: 30), "the page did not open")
+        XCTAssertTrue(el("org.threads.count").isThere(within: 30), "the page did not open")
         rest(3)
         shot("41-the-page-in-the-chat")
         XCTAssertFalse(el("task.threads.done").exists, "the page in the chat has a second way out")
@@ -175,7 +175,7 @@ final class ThreadsLightUITests: ThreadStagesUITestCase {
     func testHalfTypedWordsAreKeptAndNothingMovesUnderTheSheet() throws {
         let data = WalkData(light: true)
         try launch(data)
-        XCTAssertTrue(el("org.threads.count").waitForExistence(timeout: 30), "the page did not open")
+        XCTAssertTrue(el("org.threads.count").isThere(within: 30), "the page did not open")
         rest(3)
         goes(to: D.bikeTitle)
         headed("Bike repair", "gone to by the list")
@@ -228,7 +228,7 @@ final class ThreadsLightUITests: ThreadStagesUITestCase {
         // To the thread, at the foot of a card of several Requests (far up the page, where it is an empty space till he goes there).
         goes(to: "Two hinges or three for the door?")
         let foot = el(D.long, "org.thread.reply")
-        XCTAssertTrue(foot.waitForExistence(timeout: 5), "no Reply to thread on a card of many Requests")
+        XCTAssertTrue(foot.isThere(within: 5), "no Reply to thread on a card of many Requests")
         reach(foot)
         foot.tap()
         write("Hold the door open", "68-to-the-thread")
@@ -261,7 +261,7 @@ final class ThreadsLightUITests: ThreadStagesUITestCase {
     func testAPushLandsOnItsThreadAndAQuestionPutAsideMovesNothing() throws {
         let data = WalkData(light: true)
         try launch(data, push: D.bike)
-        XCTAssertTrue(el("org.threads.count").waitForExistence(timeout: 30), "the page did not open")
+        XCTAssertTrue(el("org.threads.count").isThere(within: 30), "the page did not open")
         rest(4)
         shot("71-from-a-push")
         headed("Bike repair", "from a push")
@@ -301,7 +301,7 @@ final class ThreadsLightUITests: ThreadStagesUITestCase {
     func testTheGroupsAreRowsThatOpenAndACardKeepsWhatItCanDo() throws {
         let data = WalkData(light: true)
         try launch(data)
-        XCTAssertTrue(el("org.threads.count").waitForExistence(timeout: 30), "the page did not open")
+        XCTAssertTrue(el("org.threads.count").isThere(within: 30), "the page did not open")
         rest(3)
         try tap(XCTUnwrap(topmost(["org.thread.more"]), "no three dots on the card"))
         XCTAssertTrue(app.buttons["In 1 hour"].firstMatch.waitForExistence(timeout: 5), "the card cannot be put aside")
@@ -315,7 +315,7 @@ final class ThreadsLightUITests: ThreadStagesUITestCase {
         // The groups are under the last of the cards.
         goes(to: D.bikeTitle)
         let head = el("org.threads.fold.working")
-        XCTAssertTrue(head.waitForExistence(timeout: 5), "no group for the work under way")
+        XCTAssertTrue(head.isThere(within: 5), "no group for the work under way")
         reach(head)
         let row = el("org.thread.row")
         if !row.exists { head.tap(); rest(1) }
@@ -340,7 +340,7 @@ final class ThreadsLightUITests: ThreadStagesUITestCase {
     func testTheEyeWatchesAndTheBarTakesHimToWhatIsNew() throws {
         let data = WalkData(light: true)
         try launch(data)
-        XCTAssertTrue(el("org.threads.count").waitForExistence(timeout: 30), "the page did not open")
+        XCTAssertTrue(el("org.threads.count").isThere(within: 30), "the page did not open")
         rest(3)
         XCTAssertFalse(el("org.threads.watched").exists, "an eye in the bar with nothing watched")
         goes(to: D.boatTitle)
@@ -407,7 +407,9 @@ final class ThreadsLightUITests: ThreadStagesUITestCase {
 
     func press(_ id: String) {
         let key = el(id)
-        XCTAssertTrue(key.waitForExistence(timeout: 8), "not there: \(id)")
+        XCTAssertTrue(key.isThere(within: 8), "not there: \(id)")
+        // One a finger does not reach yet (a sheet on its way out) gets a second.
+        _ = pollUntil(timeout: 1) { key.isHittable }
         key.tap()
     }
 
@@ -455,7 +457,7 @@ final class ThreadsLightUITests: ThreadStagesUITestCase {
     }
 
     func reach(_ target: XCUIElement) {
-        scrollList(app, target, tries: 16, searches: 20, band: { self.pageBand() }) { distanceIntoBand($0, self.pageBand()) }
+        scrollIntoSight(app, target, searches: 20, band: { self.pageBand() })
         XCTAssertTrue(target.exists && target.isHittable, "not under his finger: \(target)")
     }
 
@@ -481,7 +483,7 @@ final class ThreadsLightUITests: ThreadStagesUITestCase {
         XCTAssertTrue(list.waitForExistence(timeout: 5), "no list")
         let named = NSCompoundPredicate(orPredicateWithSubpredicates: names.map { NSPredicate(format: "label CONTAINS %@", $0) })
         let row = list.buttons.matching(identifier: "org.threads.list.row").matching(named).firstMatch
-        XCTAssertTrue(row.waitForExistence(timeout: 5), "not in the list: \(names)")
+        XCTAssertTrue(row.isThere(within: 5), "not in the list: \(names)")
         for _ in 0..<4 {
             let more = el("org.threads.list.more")
             guard more.exists, row.frame.maxY > more.frame.minY else { break }

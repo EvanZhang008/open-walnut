@@ -26,7 +26,7 @@ final class ThreadFollowUpKeyboardUITests: ThreadPushUITestCase {
         app = try launchPaired(["-walnut.debugThreadPush", "\(vp) \(ids[0])"] + extra)
         XCTAssertTrue(el("org.node.page").waitForExistence(timeout: 60), "no VP page", file: file, line: line)
         let input = followUpInput(ids[0])
-        XCTAssertTrue(input.waitForExistence(timeout: 15), "the card has no Follow up box", file: file, line: line)
+        XCTAssertTrue(input.isThere(within: 15), "the card has no Follow up box", file: file, line: line)
         // Brought up from below, the box stops just above the tab bar: where the keyboard comes up.
         reachFollowUp(ids[0], file: file, line: line)
         input.tap()

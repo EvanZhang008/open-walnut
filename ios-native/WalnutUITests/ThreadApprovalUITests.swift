@@ -89,7 +89,7 @@ final class ThreadApprovalUITests: ThreadPushUITestCase {
 
         // Its line is the link to the whole request: the sheet, with Approve there too.
         let open = part("org.thread.approval.open")
-        XCTAssertTrue(open.waitForExistence(timeout: 5), "the approval's line is no link")
+        XCTAssertTrue(open.isThere(within: 5), "the approval's line is no link")
         touch(open)
         XCTAssertTrue(el("approval.sheet").waitForExistence(timeout: 15), "the line opened no approval sheet")
         XCTAssertTrue(el("approval.waits").waitForExistence(timeout: 5), "the sheet shows a countdown for an ask with no clock")

@@ -71,7 +71,7 @@ class ThreadStagesUITestCase: XCTestCase {
         app = UITestLaunch.launch(["-walnut.serverUrl", try XCTUnwrap(fixture).url, "-walnut.deviceToken", token,
                                    "-walnut.debugThreadPush", "\(data.task) \(card)"])
         app.pairIfAsked(token)
-        let there = element(card).waitForExistence(timeout: 45)
+        let there = element(card).isThere(within: 45)
         if !there { shot("the-card-never-came") }
         _ = try XCTUnwrap(there ? true : nil, "the card is not on the page")
         band = listBand(app)
@@ -98,7 +98,7 @@ class ThreadStagesUITestCase: XCTestCase {
     /// Card `id`, which left Needs you for the group `fold`: the group's head opens it when it is folded, his tap a card drawn as a row.
     func brings(_ id: String, from fold: String) {
         let head = app.descendants(matching: .any)["org.threads.fold.\(fold)"].firstMatch
-        if !element(id).waitForExistence(timeout: 3) {
+        if !element(id).isThere(within: 3) {
             XCTAssertTrue(inSight(head), "the card is neither on the page nor in a group that is")
             head.tap()
         }
@@ -110,7 +110,7 @@ class ThreadStagesUITestCase: XCTestCase {
     /// Card `id`'s head just under the bar.
     func toCard(_ id: String) -> Bool {
         let el = element(id)
-        guard el.waitForExistence(timeout: 8) else { return false }
+        guard el.isThere(within: 8) else { return false }
         _ = scrollList(app, el, tries: 12, searches: 3, band: { self.band }) { frame in
             let off = self.band.lowerBound + 12 - frame.minY
             return abs(off) <= 28 ? 0 : off
@@ -119,7 +119,7 @@ class ThreadStagesUITestCase: XCTestCase {
     }
 
     func inSight(_ el: XCUIElement) -> Bool {
-        guard el.waitForExistence(timeout: 5) else { return false }
+        guard el.isThere(within: 5) else { return false }
         _ = scrollList(app, el, tries: 10, searches: 3, band: { self.band }) { distanceIntoBand($0, self.band) }
         return el.exists && el.isHittable
     }
@@ -140,7 +140,7 @@ class ThreadStagesUITestCase: XCTestCase {
         options(on: card).matching(NSPredicate(format: "label CONTAINS %@", label)).firstMatch
     }
     func says(_ words: String, on card: String) -> Bool {
-        element(card).descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", words)).firstMatch.waitForExistence(timeout: 5)
+        element(card).descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", words)).firstMatch.isThere(within: 5)
     }
 
     /// The Acknowledge of each answer on the card he has not read.

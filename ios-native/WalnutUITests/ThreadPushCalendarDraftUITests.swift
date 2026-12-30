@@ -41,7 +41,7 @@ final class ThreadPushCalendarDraftUITests: ThreadPushUITestCase {
 
         // A unique title, and the slot changed to all day.
         let title = el("calendar.create.title")
-        XCTAssertTrue(title.waitForExistence(timeout: 10), "the create sheet has no title field")
+        XCTAssertTrue(title.isThere(within: 10), "the create sheet has no title field")
         title.tap()
         let words = "Dentist \(Int(Date().timeIntervalSince1970) % 100_000)"
         title.typeText(words)

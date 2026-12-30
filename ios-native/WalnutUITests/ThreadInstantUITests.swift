@@ -28,7 +28,7 @@ final class ThreadInstantUITests: ThreadPushUITestCase {
         // The server takes the write but does not answer it yet.
         try XCTUnwrap(fixture).holdAnswers(where: isThreadWrite)
         let ack = card(ids[0]).descendants(matching: .any).matching(identifier: "org.thread.ack").firstMatch
-        XCTAssertTrue(ack.waitForExistence(timeout: 10), "the first card has no Acknowledge")
+        XCTAssertTrue(ack.isThere(within: 10), "the first card has no Acknowledge")
         // A card's button under a List row is not always hittable to XCUITest though it is on
         // screen (ThreadPushHoldUITests taps them the same way): into view, then by coordinate.
         bringIntoView(ack)

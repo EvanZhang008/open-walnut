@@ -225,6 +225,18 @@ func scrollList(_ app: XCUIApplication, _ target: XCUIElement, up: Bool = false,
     return there
 }
 
+/// Scrolls until `target` lies whole in `band` (`scrollList`), which is read once a look: how far the target must
+/// still move is worked out in the band its drag is made in. Read again for that, the band of a page with a message
+/// box cost a second or two a look (2026-12-30: 40 s of one 207 s Threads walk). After the last try it is read anew.
+@discardableResult
+func scrollIntoSight(_ app: XCUIApplication, _ target: XCUIElement, up: Bool = false, tries: Int = 16, searches: Int = 30,
+                     avoiding field: XCUIElement? = nil, band: @escaping () -> ClosedRange<CGFloat>) -> Bool {
+    var seen: ClosedRange<CGFloat>?
+    let there = scrollList(app, target, up: up, tries: tries, searches: searches,
+                           band: { let now = band(); seen = now; return now }, avoiding: field) { distanceIntoBand($0, seen ?? band()) }
+    return there || frameIfThere(target).map { distanceIntoBand($0, band()) == 0 } ?? false
+}
+
 /// Scrolls until `target` lies whole in the list band (`listBand`), moving the list as little as
 /// that takes; true when it does.
 @discardableResult

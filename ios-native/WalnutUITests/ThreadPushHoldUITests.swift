@@ -128,7 +128,7 @@ final class ThreadPushHoldUITests: ThreadPushUITestCase {
         try openBarPage("W")
         let thread = ids[2]
         let input = followUpInput(thread)
-        XCTAssertTrue(input.waitForExistence(timeout: 10), "W: the card has no Follow up box")
+        XCTAssertTrue(input.isThere(within: 10), "W: the card has no Follow up box")
         bringIntoView(followUpBox(thread))
         touch(input)
         clear(input)

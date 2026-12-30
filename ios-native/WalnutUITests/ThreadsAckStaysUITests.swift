@@ -157,7 +157,7 @@ final class ThreadsAckStaysUITests: XCTestCase {
             guard box.exists else { return list }
             return list.lowerBound...max(list.lowerBound + 1, min(list.upperBound, box.frame.minY - boxClearance))
         }
-        return scrollList(app, el, band: band) { distanceIntoBand($0, band()) } && el.isHittable
+        return scrollIntoSight(app, el, band: band) && el.isHittable
     }
 
     private func shot(_ app: XCUIApplication, _ name: String) {
@@ -290,7 +290,7 @@ final class ThreadsAckStaysUITests: XCTestCase {
             if box.exists { top = min(top, box.frame.minY - boxClearance) }
             return list.lowerBound...max(list.lowerBound + 1, top)
         }
-        return scrollList(app, el, band: band, avoiding: field) { distanceIntoBand($0, band()) } && el.isHittable
+        return scrollIntoSight(app, el, avoiding: field, band: band) && el.isHittable
     }
 
     private func hasFocus(_ el: XCUIElement) -> Bool { (el.value(forKey: "hasKeyboardFocus") as? Bool) == true }

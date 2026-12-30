@@ -178,7 +178,7 @@ final class TaskThreadsUITests: XCTestCase {
         let app = try openLeader()
         let sheet = element(app, "task.threads.sheet")
         XCTAssertTrue(sheet.waitForExistence(timeout: 20), "the push opened no Threads for the leader")
-        XCTAssertTrue(element(app, "org.thread.\(Self.threadID)").waitForExistence(timeout: 20), "the pushed thread is not shown")
+        XCTAssertTrue(element(app, "org.thread.\(Self.threadID)").isThere(within: 20), "the pushed thread is not shown")
         shot(app, "4-push-opens-threads")
         element(app, "task.threads.done").tap()
         XCTAssertTrue(sheet.waitForNonExistence(timeout: 10), "Done left the sheet up")

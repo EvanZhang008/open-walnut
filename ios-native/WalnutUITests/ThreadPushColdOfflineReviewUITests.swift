@@ -48,7 +48,7 @@ final class ThreadPushColdOfflineReviewUITests: ThreadPushUITestCase {
         shot("cold-offline-result")
         XCTAssertTrue(reachedPage,
                       "Cold offline push opened no VP Threads page despite the phone holding the target VP's session and threads; a failure banner or restoration of Design VP is not a successful open")
-        XCTAssertTrue(titled(OrgThreadsFixture.vpName).waitForExistence(timeout: 10),
+        XCTAssertTrue(titled(OrgThreadsFixture.vpName).isThere(within: 10),
                       "Cold offline push opened the wrong VP instead of Growth VP")
         XCTAssertTrue(poll(10) { segment("Threads").isSelected },
                       "Cold offline push did not bring Threads to the front")

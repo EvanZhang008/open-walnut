@@ -2,7 +2,9 @@ import XCTest
 
 /// A card that waits on him for words he has not read (`ThreadDecisionStages` 5 and 6, the real server's answers): every
 /// one of them stands on it with its own Acknowledge, also when he read a newer one first, and "Needs you" never stands
-/// on a card with nothing to press. 2026-12-27: the web's short cards drew the newest answer alone, and it was read.
+/// on a card with nothing to press (on the cards that ask a decision of him: ThreadDecisionStaysUITests). 2026-12-27: the
+/// web's short cards drew the newest answer alone, and it was read. The app is opened again where the card is another than
+/// the one it opened on; what each moment's card holds is OrgDecisionStagesTests' too, on the same answers.
 final class ThreadReadKeyUITests: ThreadStagesUITestCase {
     func testThreeAnswersToOneQuestionTheNewestReadFirst() throws {
         let two = "Two rows of beans fit", three = "Three rows fit if the path moves", seed = "The seed for three rows is 12"
@@ -48,18 +50,15 @@ final class ThreadReadKeyUITests: ThreadStagesUITestCase {
         try open(data, on: card)
         shot("7-1-only-progress")
         asksNothing(card, data, "only progress")
-        try reopen(data, on: card)
-        shot("7-2-only-progress-reopened")
-        asksNothing(card, data, "only progress, opened again")
         moves(data, to: "answered")
-        shot("7-3-answered")
+        shot("7-2-answered")
         asksToRead([reach], on: card, data, "answered")
         try reopen(data, on: card)
-        shot("7-4-answered-reopened")
+        shot("7-3-answered-reopened")
         asksToRead([reach], on: card, data, "answered, opened again")
         acknowledge(reach, named: "B2", on: card, data, to: "all-acknowledged")
-        shot("7-5-all-acknowledged")
-        try hasReadAll(on: card, data, "7-6-reopened")
+        shot("7-4-all-acknowledged")
+        try hasReadAll(on: card, data, "7-5-reopened")
     }
 
     /// Its one message says what the line under its title says: the words stand in a box too, with their Acknowledge.
@@ -69,12 +68,9 @@ final class ThreadReadKeyUITests: ThreadStagesUITestCase {
         try open(data, on: card)
         shot("8-1-the-line-alone")
         asksToRead([nets], on: card, data, "the line alone")
-        try reopen(data, on: card)
-        shot("8-2-reopened")
-        asksToRead([nets], on: card, data, "opened again")
         acknowledge(nets, named: "A1", on: card, data, to: "all-acknowledged")
-        shot("8-3-all-acknowledged")
-        try hasReadAll(on: card, data, "8-4-reopened")
+        shot("8-2-all-acknowledged")
+        try hasReadAll(on: card, data, "8-3-reopened")
     }
 
     /// Words of the task that no message of the list holds, as an older version stored them: a summary, with a message beside it that says one sentence of it.
@@ -85,17 +81,6 @@ final class ThreadReadKeyUITests: ThreadStagesUITestCase {
     /// And a first post, on a card still at work.
     func testAnOlderVersionsFirstPost() throws {
         try readsOldWords("eleven kinds are past their year", named: "opener", case: "6-old-post")
-    }
-
-    /// The cards that ask a decision of him, and one that only reports: the same rule.
-    func testNoCardAsksForHimWithNothingToPress() throws {
-        for (name, card) in [("1a", "asks"), ("2a", "other"), ("2c", "above"), ("3", "asks")] {
-            let data = try Served(name)
-            try open(data, on: try data.card(card))
-            everyNeedsYouHasAKey(data, name)
-            UITestLaunch.terminate()
-            fixture?.stop()
-        }
     }
 
     // MARK: - Steps

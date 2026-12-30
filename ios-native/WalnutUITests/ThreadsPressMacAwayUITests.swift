@@ -42,7 +42,9 @@ final class ThreadsPressMacAwayUITests: XCTestCase {
         ((try? app.snapshot())?.first(id: "org.thread.\(id)")).map(Moment.init)
     }
 
+    /// The card has its Description: what a card folds stands in one column, the arrows under each other, and the words.
     func testAPressWhileTheMacIsAwayStaysGreyedAndIsKeptAndHandledRepliesFold() throws {
+        data.described = true
         try open()
         let delivery = "The timber yard moved the delivery"
 
@@ -55,6 +57,10 @@ final class ThreadsPressMacAwayUITests: XCTestCase {
         XCTAssertTrue(before.says(delivery), "the unread reply was folded away")
         XCTAssertFalse(before.says("The slab is level and dry"), "a handled reply stands open")
         shot("1-handled-replies-are-one-line")
+        let about = card(D.long).buttons["org.thread.description"].firstMatch, handled = card(D.long).buttons["org.thread.boxes.earlier"].firstMatch
+        XCTAssertTrue(about.isThere(within: 8), "the card has no Description")
+        XCTAssertTrue(handled.isThere(within: 8), "the card has no Acknowledged line")
+        XCTAssertEqual(about.frame.minX, handled.frame.minX, accuracy: 0.5, "the two lines do not start in one column")
 
         // 2. The Mac goes away, and he acknowledges the unread reply.
         data.macIsAway(true)
@@ -94,11 +100,15 @@ final class ThreadsPressMacAwayUITests: XCTestCase {
         line.tap()
         XCTAssertTrue(pollUntil(timeout: 5) { self.moment(D.long)?.says(delivery) == true }, "the line does not open on his tap")
         shot("6-the-line-open")
+        try bring(about, "the line of the card's Description")
+        about.tap()
+        shot("7-the-description-open")
     }
 
-    /// The card's own Acknowledge, which reads both its replies in one press, through the same gap.
+    /// The card's own Acknowledge, which reads both its replies in one press, goes the same way. How long a press is held (no
+    /// length of the gap gives it up) is the walk above: here the Mac is away for three tries.
     func testAWholeCardAcknowledgedWhileTheMacIsAwayStaysGreyedAndIsKept() throws {
-        try open()
+        try open(at: D.boat)
         try toCard(D.boat)
         let all = card(D.boat).buttons["org.thread.ackAll"].firstMatch
         try bring(all, "the card's Acknowledge")
@@ -106,7 +116,7 @@ final class ThreadsPressMacAwayUITests: XCTestCase {
         data.macIsAway(true)
         all.tap()
         XCTAssertTrue(pollUntil(timeout: 20) { !all.exists && self.moment(D.boat)?.waiting == 0 }, "the press did not grey the card")
-        try staysPressed(D.boat, waiting: 0, turnedAway: 6, for: 80)
+        try staysPressed(D.boat, waiting: 0, turnedAway: 3, for: 15)
         XCTAssertFalse(all.exists, "the card's Acknowledge came back while the Mac was away")
         shot("whole-1-still-greyed-while-the-mac-is-away")
         data.macIsAway(false)
@@ -151,25 +161,11 @@ final class ThreadsPressMacAwayUITests: XCTestCase {
         shot("reply-3-with-the-mac-back")
     }
 
-    /// What a card folds stands in one column: the arrows under each other, and the words.
-    func testTheFoldedLinesOfACardStandInOneColumn() throws {
-        data.described = true
-        try open()
-        try toCard(D.long)
-        let about = card(D.long).buttons["org.thread.description"].firstMatch, handled = card(D.long).buttons["org.thread.boxes.earlier"].firstMatch
-        XCTAssertTrue(about.waitForExistence(timeout: 8), "the card has no Description")
-        XCTAssertTrue(handled.waitForExistence(timeout: 8), "the card has no Acknowledged line")
-        XCTAssertEqual(about.frame.minX, handled.frame.minX, accuracy: 0.5, "the two lines do not start in one column")
-        shot("lines-1-one-column")
-        about.tap()
-        shot("lines-2-the-description-open")
-    }
-
     // MARK: - Steps
 
     /// Until the phone was turned away `turnedAway` times and `seconds` went by, with the list read again all the
     /// while: the press shows at every look (four or more: one look takes seconds on a CI runner), and no failure
-    /// is said. Longer than a minute: a press was once given up after 62 s of the Mac away, and sprang back.
+    /// is said. One walk goes on for longer than a minute: a press was once given up after 62 s of the Mac away, and sprang back.
     private func staysPressed(_ id: String, waiting: Int, turnedAway: Int, for seconds: TimeInterval) throws {
         let start = Date()
         var looks = 0
@@ -186,13 +182,14 @@ final class ThreadsPressMacAwayUITests: XCTestCase {
         }
     }
 
-    private func open() throws {
+    /// The page, opened by a push for `thread`.
+    private func open(at thread: String = D.long) throws {
         fixture = try data.serve()
         let token = "chat-place-fixture"
         app = UITestLaunch.launch(["-walnut.serverUrl", try XCTUnwrap(fixture).url, "-walnut.deviceToken", token,
-                                   "-walnut.debugThreadPush", "\(D.taskID) \(D.long)"])
+                                   "-walnut.debugThreadPush", "\(D.taskID) \(thread)"])
         app.pairIfAsked(token)
-        XCTAssertTrue(card(D.long).waitForExistence(timeout: 45), "the Threads page did not open")
+        XCTAssertTrue(card(thread).isThere(within: 45), "the Threads page did not open")
         // The push that opened the page marks its card for a moment.
         RunLoop.current.run(until: Date().addingTimeInterval(4))
         band = listBand(app)
@@ -218,7 +215,7 @@ final class ThreadsPressMacAwayUITests: XCTestCase {
     /// Card `id`'s head just under the bar.
     private func toCard(_ id: String) throws {
         let el = card(id)
-        XCTAssertTrue(el.waitForExistence(timeout: 8), "no card \(id)")
+        XCTAssertTrue(el.isThere(within: 8), "no card \(id)")
         scrollList(app, el, tries: 12, searches: 3, band: { self.band }) { frame in
             let off = self.band.lowerBound + 12 - frame.minY
             return abs(off) <= 28 ? 0 : off
@@ -226,7 +223,7 @@ final class ThreadsPressMacAwayUITests: XCTestCase {
     }
 
     private func bring(_ el: XCUIElement, _ what: String) throws {
-        XCTAssertTrue(el.waitForExistence(timeout: 6), "\(what) is not there")
+        XCTAssertTrue(el.isThere(within: 6), "\(what) is not there")
         scrollList(app, el, tries: 10, searches: 3, band: { self.band }) { distanceIntoBand($0, self.band) }
         XCTAssertTrue(el.isHittable, "\(what) is not in sight")
     }

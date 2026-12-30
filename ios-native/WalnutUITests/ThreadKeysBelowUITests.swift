@@ -229,8 +229,7 @@ final class ThreadKeysBelowUITests: XCTestCase {
             if box.exists { end = min(end, box.frame.minY - boxClearance) }
             return list.lowerBound...max(list.lowerBound + 1, end)
         }
-        if let field { return scrollList(app, el, band: band, avoiding: field) { distanceIntoBand($0, band()) } && el.isHittable }
-        return scrollList(app, el, band: band) { distanceIntoBand($0, band()) } && el.isHittable
+        return scrollIntoSight(app, el, avoiding: field, band: band) && el.isHittable
     }
 
     private func reply(_ app: XCUIApplication, _ thread: String, to question: String) -> XCUIElement {
@@ -264,7 +263,9 @@ final class ThreadKeysBelowUITests: XCTestCase {
 
     // MARK: - The tests
 
-    func testEachConversationSaysItsStatusAndOneKeyAcknowledgesWhatHeRead() throws {
+    /// Each conversation says its own status, and one key acknowledges the two he read. Then, on the same card, he adds a
+    /// Description, and answers the newest message in the card's field.
+    func testEachConversationSaysItsStatusOneKeyAcknowledgesWhatHeReadAndTheCardTakesHisWords() throws {
         let app = try launch(at: Self.hose)
         XCTAssertTrue(poll { self.labels(app, Self.hose, "org.thread.box.status") == ["Needs you", "Needs you"] },
                       "the conversations say \(labels(app, Self.hose, "org.thread.box.status"))")
@@ -279,7 +280,7 @@ final class ThreadKeysBelowUITests: XCTestCase {
 
         // One key for the two answers.
         let all = element(app, "org.thread.ackAll")
-        XCTAssertTrue(all.waitForExistence(timeout: 8), "no key for the replies he has read")
+        XCTAssertTrue(all.isThere(within: 8), "no key for the replies he has read")
         XCTAssertTrue(bringIntoSight(app, all), "the key is not in sight")
         XCTAssertTrue(poll { all.label == "Acknowledge 2 replies" }, "the key says \(all.label)")
         let field = element(app, "org.thread.followUp.\(Self.hose).input")
@@ -298,6 +299,53 @@ final class ThreadKeysBelowUITests: XCTestCase {
         XCTAssertEqual(labels(app, Self.hose, "org.thread.box.waits"), ["No reply yet"])
         XCTAssertEqual(labels(app, Self.hose, "org.thread.box.line"), [], "his press folded one")
         XCTAssertEqual(labels(app, Self.hose, "org.thread.boxes.earlier"), [], "his press put one away")
+
+        heAddsADescription(app)
+        try theCardsFieldAnswersTheNewest(app)
+    }
+
+    /// A card with no Description offers one; his words are saved under its name, folded, and open whole.
+    private func heAddsADescription(_ app: XCUIApplication) {
+        let card = element(app, "org.thread.\(Self.hose)")
+        let add = card.buttons["org.thread.description.add"].firstMatch
+        XCTAssertTrue(bringIntoSight(app, add), "no Add description")
+        add.tap()
+        let field = card.descendants(matching: .any)["org.thread.description.input"].firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 8), "no field for it")
+        XCTAssertTrue(poll { keyboardTop(app) != nil }, "the field did not take the keyboard")
+        field.typeWhole("A hose that reaches the back beds")
+        shot(app, "4-writing-a-description")
+        card.buttons["org.thread.description.send"].firstMatch.tap()
+        let row = card.buttons["org.thread.description"].firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 8), "his words made no Description row")
+        XCTAssertTrue(poll { self.state.described == "A hose that reaches the back beds" }, "not saved: \(state.described ?? "none")")
+        XCTAssertTrue(bringIntoSight(app, row), "the row is out of sight")
+        let words = card.descendants(matching: .any)["org.thread.description.text"].firstMatch
+        XCTAssertTrue(words.isThere(within: 8), "what he just wrote folded out of his sight")
+        shot(app, "5-the-description-open")
+        row.tap()
+        XCTAssertTrue(poll { !words.exists }, "his own fold did not fold it")
+    }
+
+    /// The newest one's reply uses the card's field, and a line says where the words go.
+    private func theCardsFieldAnswersTheNewest(_ app: XCUIApplication) throws {
+        XCTAssertFalse(reply(app, Self.hose, to: "Is it rated").exists, "a Reply stands right over the field that takes it")
+        let id = "org.thread.followUp.\(Self.hose)", field = element(app, "\(id).input")
+        XCTAssertTrue(bringIntoSight(app, field), "the card's field is not in sight")
+        field.tap()
+        XCTAssertTrue(app.keyboards.element.waitForExistence(timeout: 8), "the field got no keyboard")
+        field.typeText("Up to ")
+        let line = element(app, "org.thread.fieldLine")
+        XCTAssertTrue(line.waitForExistence(timeout: 8), "nothing says where the words go")
+        XCTAssertEqual(line.label, "Reply to the newest message")
+        field.typeText("sixty degrees?")
+        XCTAssertTrue(waitForValue(field, "Up to sixty degrees?"))
+        shot(app, "6-the-cards-field")
+        element(app, "\(id).send").tap()
+        XCTAssertTrue(poll { self.state.allSends.count == 1 }, "the words were not sent once")
+        let sent = try XCTUnwrap(state.allSends.first)
+        XCTAssertEqual(sent["threadRe"] as? String, "tm-f10303")
+        XCTAssertTrue(poll { !line.exists }, "the line stays under an empty field")
     }
 
     func testAReplyNamesTheConversationItIsUnderAndAGreyedOneStillTakesIt() throws {
@@ -391,7 +439,7 @@ final class ThreadKeysBelowUITests: XCTestCase {
 
         // The question stands at the card's top, over what he sees: the dot takes him there, his words kept.
         let dot = element(app, "org.threads.feedTopDot")
-        XCTAssertTrue(dot.waitForExistence(timeout: 5), "nothing says a question came")
+        XCTAssertTrue(dot.isThere(within: 5), "nothing says a question came")
         XCTAssertEqual(dot.label, "Go to new question")
         dot.tap()
         let option = element(app, "org.thread.option.o1")
@@ -432,7 +480,7 @@ final class ThreadKeysBelowUITests: XCTestCase {
         // The question came in over what he sees, whichever field he types in: said right under the bar, at the
         // right, on a row of its own, so on no word and no key.
         let dot = element(app, "org.threads.feedTopDot"), bar = app.navigationBars.element(boundBy: 0).frame
-        XCTAssertTrue(dot.waitForExistence(timeout: 5), "nothing says a question came")
+        XCTAssertTrue(dot.isThere(within: 5), "nothing says a question came")
         XCTAssertEqual(dot.frame.midY, bar.maxY + 18, accuracy: 8, "it lies on the list")
         XCTAssertGreaterThan(dot.frame.midX, app.frame.midX, "it is not at the right")
         // Typed to the app, never to the field: a tap of the test's own would hide a lost cursor.
@@ -486,41 +534,10 @@ final class ThreadKeysBelowUITests: XCTestCase {
         shot(app, "3-folded")
     }
 
-    /// A push tapped with this task's threads already in front, and nothing new to read, did nothing (2026-12-23).
-    func testAPushForAPageAlreadyUpGoesToItsThread() throws {
-        long = true
+    /// He looks at the chat and comes back to the card where he left it; then he replies to the answer beside its decision.
+    func testTheListComesBackToTheCardHeLeftAndAReplyBesideADecisionNeverAnswersIt() throws {
         let app = try launch(at: Self.fence)
-        let last = element(app, "org.thread.lastReveal")
-        XCTAssertTrue(poll { last.exists && last.label.contains(Self.fence) }, "the first push did not land")
-        shot(app, "1-page-up")
-        XCUIDevice.shared.system.open(URL(string: "walnut://debug-thread-push?task=\(Self.taskID)&thread=\(Self.garden)&n=\(UUID().uuidString)")!)
-        XCTAssertTrue(poll { last.label.contains(Self.garden) }, "the push did nothing")
-        shot(app, "2-at-its-thread")
-    }
-
-    func testTheNewestsReplyUsesTheCardsFieldAndALineSaysWhereTheWordsGo() throws {
-        let app = try launch(at: Self.hose)
-        XCTAssertFalse(reply(app, Self.hose, to: "Is it rated").exists, "a Reply stands right over the field that takes it")
-        let id = "org.thread.followUp.\(Self.hose)", field = element(app, "\(id).input")
-        XCTAssertTrue(bringIntoSight(app, field), "the card's field is not in sight")
-        field.tap()
-        XCTAssertTrue(app.keyboards.element.waitForExistence(timeout: 8), "the field got no keyboard")
-        field.typeText("Up to ")
-        let line = element(app, "org.thread.fieldLine")
-        XCTAssertTrue(line.waitForExistence(timeout: 8), "nothing says where the words go")
-        XCTAssertEqual(line.label, "Reply to the newest message")
-        field.typeText("sixty degrees?")
-        XCTAssertTrue(waitForValue(field, "Up to sixty degrees?"))
-        shot(app, "1-the-cards-field")
-        element(app, "\(id).send").tap()
-        XCTAssertTrue(poll { self.state.allSends.count == 1 }, "the words were not sent once")
-        let sent = try XCTUnwrap(state.allSends.first)
-        XCTAssertEqual(sent["threadRe"] as? String, "tm-f10303")
-        XCTAssertTrue(poll { !line.exists }, "the line stays under an empty field")
-    }
-
-    func testAReplyBesideADecisionNeverAnswersIt() throws {
-        let app = try launch(at: Self.fence)
+        theListComesBackToTheCardHeLeft(app)
         XCTAssertTrue(poll { self.labels(app, Self.fence, "org.thread.box.status") == ["Needs you", "Needs you"] },
                       "the conversations say \(labels(app, Self.fence, "org.thread.box.status"))")
         XCTAssertEqual(labels(app, Self.fence, "org.thread.status"), ["Needs you"])
@@ -535,11 +552,31 @@ final class ThreadKeysBelowUITests: XCTestCase {
         shot(app, "3-decision-still-open")
     }
 
+    /// He looks at the chat and comes back: the list is where he left it.
+    private func theListComesBackToTheCardHeLeft(_ app: XCUIApplication) {
+        let card = element(app, "org.thread.\(Self.fence)")
+        // The push that opened the page takes the list to the card first.
+        let opened = rest(card) ?? card.frame.minY
+        app.swipeUp(velocity: .slow)
+        XCTAssertTrue(poll { card.frame.minY < opened - 40 }, "the list did not scroll")
+        shot(app, "0-where-he-was")
+        element(app, "session.menu").tap()
+        let chat = app.buttons["session.onlyChat"]
+        XCTAssertTrue(chat.waitForExistence(timeout: 10), "the menu has no Show Chat")
+        chat.tap()
+        let back = element(app, "threadsOnly.chatBack")
+        XCTAssertTrue(back.waitForExistence(timeout: 10), "Show Chat showed no chat")
+        back.tap()
+        let top = listBand(app).lowerBound
+        XCTAssertTrue(poll { card.exists && card.frame.minY < top + 80 && card.frame.maxY > top }, "the list came back at \(card.exists ? card.frame.minY : -1), not at the card he left")
+        shot(app, "0-back-at-the-same-card")
+    }
+
     /// He types a condition, then presses an option: both go as one answer, and the field empties.
     func testAnOptionTakesTheWordsHeTypedWithIt() throws {
         let app = try launch(at: Self.fence)
         let id = "org.thread.followUp.\(Self.fence)", input = element(app, "\(id).input")
-        XCTAssertTrue(input.waitForExistence(timeout: 8), "the decision card has no field")
+        XCTAssertTrue(input.isThere(within: 8), "the decision card has no field")
         XCTAssertTrue(bringIntoSight(app, input), "the card's field is not in sight")
         input.tap()
         XCTAssertTrue(app.keyboards.element.waitForExistence(timeout: 8), "the field got no keyboard")
@@ -581,7 +618,7 @@ final class ThreadKeysBelowUITests: XCTestCase {
     func testACardWithEverythingReadIsOneLineThatOpens() throws {
         let app = try launch(at: Self.shed)
         let done = element(app, "org.thread.\(Self.shed)").buttons["org.thread.boxes.earlier"].firstMatch
-        XCTAssertTrue(done.waitForExistence(timeout: 10), "no line for what he is done with")
+        XCTAssertTrue(done.isThere(within: 10), "no line for what he is done with")
         XCTAssertTrue(waitForLabelMatching(done) { $0.hasPrefix("Acknowledged") }, "it says \(done.label)")
         XCTAssertEqual(labels(app, Self.shed, "org.thread.box.text"), [], "words he acknowledged are open")
         shot(app, "1-one-line")
@@ -592,16 +629,23 @@ final class ThreadKeysBelowUITests: XCTestCase {
         shot(app, "2-opened")
     }
 
-    /// Amid a long answer its card's name, its last row and the card's field are all in sight, and they work.
-    func testTheRowsOfALongCardStayInSight() throws {
+    /// A push tapped with this task's threads already in front, and nothing new to read, did nothing (2026-12-23): it goes to
+    /// its thread. Amid the long answer there its card's name, its last row and the card's field are all in sight, and they work.
+    func testAPushForAPageAlreadyUpGoesToItsThreadAndTheRowsOfALongCardStayInSight() throws {
         long = true
-        let app = try launch(at: Self.garden, ["-walnut.debugPins", "YES"])
+        let app = try launch(at: Self.fence, ["-walnut.debugPins", "YES"])
+        let last = element(app, "org.thread.lastReveal")
+        XCTAssertTrue(poll { last.exists && last.label.contains(Self.fence) }, "the first push did not land")
+        shot(app, "0-page-up")
+        XCUIDevice.shared.system.open(URL(string: "walnut://debug-thread-push?task=\(Self.taskID)&thread=\(Self.garden)&n=\(UUID().uuidString)")!)
+        XCTAssertTrue(poll { last.label.contains(Self.garden) }, "the push did nothing")
+        shot(app, "0-at-its-thread")
         let card = element(app, "org.thread.\(Self.garden)")
         let title = card.descendants(matching: .any)["org.thread.title"].firstMatch
         let ack = card.buttons["org.thread.box.ack"].firstMatch
         let field = element(app, "org.thread.followUp.\(Self.garden).input")
         let answer = card.descendants(matching: .any)["org.thread.box.text"].firstMatch
-        XCTAssertTrue(field.waitForExistence(timeout: 10))
+        XCTAssertTrue(field.isThere(within: 10))
         // What the list shows: under the bar, over the chat's box.
         let bar = app.navigationBars.firstMatch.frame.maxY
         let end = element(app, "chat.composer").exists ? element(app, "chat.composer").frame.minY : app.frame.maxY
@@ -669,48 +713,4 @@ final class ThreadKeysBelowUITests: XCTestCase {
         shot(app, "3-shown-by-him")
     }
 
-    /// A card with no Description offers one; his words are saved under its name, folded, and open whole.
-    func testHeAddsADescription() throws {
-        let app = try launch(at: Self.hose)
-        let card = element(app, "org.thread.\(Self.hose)")
-        let add = card.buttons["org.thread.description.add"].firstMatch
-        XCTAssertTrue(bringIntoSight(app, add), "no Add description")
-        add.tap()
-        let field = card.descendants(matching: .any)["org.thread.description.input"].firstMatch
-        XCTAssertTrue(field.waitForExistence(timeout: 8), "no field for it")
-        XCTAssertTrue(poll { keyboardTop(app) != nil }, "the field did not take the keyboard")
-        field.typeWhole("A hose that reaches the back beds")
-        shot(app, "1-writing")
-        card.buttons["org.thread.description.send"].firstMatch.tap()
-        let row = card.buttons["org.thread.description"].firstMatch
-        XCTAssertTrue(row.waitForExistence(timeout: 8), "his words made no Description row")
-        XCTAssertTrue(poll { self.state.described == "A hose that reaches the back beds" }, "not saved: \(state.described ?? "none")")
-        XCTAssertTrue(bringIntoSight(app, row), "the row is out of sight")
-        let words = card.descendants(matching: .any)["org.thread.description.text"].firstMatch
-        XCTAssertTrue(words.waitForExistence(timeout: 8), "what he just wrote folded out of his sight")
-        shot(app, "2-open")
-        row.tap()
-        XCTAssertTrue(poll { !words.exists }, "his own fold did not fold it")
-    }
-
-    /// He looks at the chat and comes back: the list is where he left it.
-    func testTheListComesBackToTheCardHeLeft() throws {
-        let app = try launch(at: Self.fence)
-        let card = element(app, "org.thread.\(Self.fence)")
-        XCTAssertTrue(card.waitForExistence(timeout: 10))
-        let opened = card.frame.minY
-        app.swipeUp(velocity: .slow)
-        XCTAssertTrue(poll { card.frame.minY < opened - 40 }, "the list did not scroll")
-        shot(app, "1-where-he-was")
-        element(app, "session.menu").tap()
-        let chat = app.buttons["session.onlyChat"]
-        XCTAssertTrue(chat.waitForExistence(timeout: 10), "the menu has no Show Chat")
-        chat.tap()
-        let back = element(app, "threadsOnly.chatBack")
-        XCTAssertTrue(back.waitForExistence(timeout: 10), "Show Chat showed no chat")
-        back.tap()
-        let top = listBand(app).lowerBound
-        XCTAssertTrue(poll { card.exists && card.frame.minY < top + 80 && card.frame.maxY > top }, "the list came back at \(card.exists ? card.frame.minY : -1), not at the card he left")
-        shot(app, "2-back-at-the-same-card")
-    }
 }

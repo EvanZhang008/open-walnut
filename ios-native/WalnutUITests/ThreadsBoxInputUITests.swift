@@ -135,8 +135,7 @@ final class ThreadsBoxInputUITests: XCTestCase {
             if box.exists { top = min(top, box.frame.minY - boxClearance) }
             return list.lowerBound...max(list.lowerBound + 1, top)
         }
-        if let field { return scrollList(app, el, band: band, avoiding: field) { distanceIntoBand($0, band()) } && el.isHittable }
-        return scrollList(app, el, band: band) { distanceIntoBand($0, band()) } && el.isHittable
+        return scrollIntoSight(app, el, avoiding: field, band: band) && el.isHittable
     }
 
     private func hasFocus(_ el: XCUIElement) -> Bool { (el.value(forKey: "hasKeyboardFocus") as? Bool) == true }
@@ -249,7 +248,7 @@ final class ThreadsBoxInputUITests: XCTestCase {
         let card = element(app, "org.thread.\(Self.boxed)")
         XCTAssertTrue(card.waitForExistence(timeout: 45), "no card for the garden hose")
         let input = element(app, "org.thread.boxFollowUp.\(Self.boxed).tm-e10101.input")
-        XCTAssertTrue(input.waitForExistence(timeout: 10), "the first box has no field")
+        XCTAssertTrue(input.isThere(within: 10), "the first box has no field")
         XCTAssertTrue(bringAboveKeyboard(app, input), "the first box's field is not in sight")
         input.tap()
         XCTAssertTrue(app.keyboards.element.waitForExistence(timeout: 8), "no keyboard for the box's field")

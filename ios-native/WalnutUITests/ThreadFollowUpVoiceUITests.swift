@@ -47,10 +47,10 @@ final class ThreadFollowUpVoiceUITests: ThreadPushUITestCase {
         current = index
         XCTAssertFalse(card(ids[index]).buttons["org.thread.followUp"].exists, "no Follow up button: the box is on the card")
         let follow = box(ThreadFollowUpID.of(ids[current], "input"))
-        XCTAssertTrue(follow.waitForExistence(timeout: 15), "the card has no Follow up box")
+        XCTAssertTrue(follow.isThere(within: 15), "the card has no Follow up box")
         reachFollowUp(ids[index])
         let mic = box("voice-mic.thread-follow-up")
-        XCTAssertTrue(mic.waitForExistence(timeout: 5))
+        XCTAssertTrue(mic.isThere(within: 5))
         XCTAssertTrue(mic.isHittable)
         XCTAssertGreaterThanOrEqual(drawnPoints(mic.frame.width), 44)
         XCTAssertGreaterThanOrEqual(drawnPoints(mic.frame.height), 44)
@@ -73,7 +73,8 @@ final class ThreadFollowUpVoiceUITests: ThreadPushUITestCase {
         XCTAssertTrue(box("voice.thread-follow-up.voiceStop").isHittable)
     }
 
-    func testFollowUpDictationAppendsAndSendsOnce() throws {
+    /// Then the other two fields with this mic, on the same launch: a chat's Rename, and the search of the Tasks tab.
+    func testFollowUpDictationSendsOnceAndRenameAndTaskSearchTakeSpokenWords() throws {
         try start()
         let input = box(ThreadFollowUpID.of(ids[current], "input"))
         input.tap()
@@ -94,9 +95,15 @@ final class ThreadFollowUpVoiceUITests: ThreadPushUITestCase {
         shot("sent")
         openFollowUp()
         XCTAssertEqual(box(ThreadFollowUpID.of(ids[current], "input")).value as? String, "", "accepted words are not offered for a second Send")
+
+        back()
+        renameTakesSpokenWords()
+        taskSearchKeepsItsMicAboveTheKeyboard()
+        XCTAssertEqual(sent.count, 1, "renaming and searching never send a chat message")
     }
 
-    func testSendStopsRecordingAndWaitsForItsWords() throws {
+    /// Then a wait he cancels, in the same box.
+    func testSendStopsRecordingAndWaitsForItsWordsAndACancelledWaitKeepsThemUnsent() throws {
         try start(DictationHold.arguments)
         record()
         let send = box(ThreadFollowUpID.of(ids[current], "send"))
@@ -109,23 +116,20 @@ final class ThreadFollowUpVoiceUITests: ThreadPushUITestCase {
         XCTAssertTrue(poll(20) { self.sent.count == 1 })
         XCTAssertTrue((sent[0]["text"] as? String ?? "").contains(spoken))
         XCTAssertTrue(poll(15) { ((self.box(ThreadFollowUpID.of(ids[current], "input")).value as? String) ?? "").isEmpty })
-    }
 
-    func testCancelWaitKeepsSpokenWordsUnsent() throws {
-        try start(DictationHold.arguments)
+        openFollowUp()
         record()
-        let send = box(ThreadFollowUpID.of(ids[current], "send"))
         send.tap()
         XCTAssertTrue(poll(5) { send.label == "Waiting for your words, tap to cancel" })
         send.tap()
         DictationHold.release()
         let input = box(ThreadFollowUpID.of(ids[current], "input"))
         XCTAssertTrue(poll(20) { input.value as? String == self.spoken })
-        XCTAssertEqual(sent.count, 0)
+        XCTAssertEqual(sent.count, 1)
         // The words stay in the card's box until he sends them.
         RunLoop.current.run(until: Date().addingTimeInterval(2))
         XCTAssertEqual(input.value as? String, spoken, "a cancelled wait keeps the dictated draft")
-        XCTAssertEqual(sent.count, 0)
+        XCTAssertEqual(sent.count, 1)
     }
 
     func testFailedTranscriptionKeepsTypedDraftAndRetryRecovers() throws {
@@ -244,13 +248,9 @@ final class ThreadFollowUpVoiceUITests: ThreadPushUITestCase {
         XCTAssertEqual(sent.count, 0)
     }
 
-    func testNativeTaskSearchKeepsItsSharedMicAboveTheKeyboard() throws {
-        app = try launchPaired([
-            "-walnut.debug.dictationText", "Growth",
-            "-walnut.debug.dictationDelay", "1"
-        ])
+    private func taskSearchKeepsItsMicAboveTheKeyboard() {
         let tasks = app.tab(.tasks)
-        XCTAssertTrue(tasks.waitForExistence(timeout: 60))
+        XCTAssertTrue(tasks.isThere(within: 15))
         tasks.tap()
         let search = app.searchFields["Search tasks & sessions"]
         if !search.waitForExistence(timeout: 5) {
@@ -270,20 +270,12 @@ final class ThreadFollowUpVoiceUITests: ThreadPushUITestCase {
         XCTAssertTrue(stop.waitForExistence(timeout: 10))
         XCTAssertTrue(stop.isHittable)
         stop.tap()
-        XCTAssertTrue(poll(15) { search.value as? String == "Growth" })
-        XCTAssertEqual(sent.count, 0)
+        XCTAssertTrue(poll(15) { search.value as? String == self.spoken })
         shot("native-task-search-voice")
     }
 
-    func testRenamePromptUsesTheSameMicAndConfirmsSpokenWords() throws {
-        app = try launchPaired([
-            "-walnut.debugThreadPush", "\(vp) \(ids[0])",
-            "-walnut.debug.dictationText", spoken,
-            "-walnut.debug.dictationDelay", "1",
-            "-walnut.debug.showTouches", "YES"
-        ])
-        XCTAssertTrue(el("org.node.page").waitForExistence(timeout: 60))
-        back()
+    /// From the VP's chat: the Rename prompt has the same mic, and saves the words he spoke.
+    private func renameTakesSpokenWords() {
         sessionMenu("Session")
         let rename = app.buttons["Rename"]
         XCTAssertTrue(rename.waitForExistence(timeout: 10))
@@ -302,7 +294,6 @@ final class ThreadFollowUpVoiceUITests: ThreadPushUITestCase {
         shot("rename-spoken")
         el("session.rename.confirm").tap()
         XCTAssertTrue(input.waitForNonExistence(timeout: 15))
-        XCTAssertEqual(sent.count, 0, "renaming never sends a chat message")
     }
 
     func testDeniedMicrophoneKeepsEditingAvailable() throws {

@@ -225,7 +225,7 @@ final class ThreadCardBoxesUITests: XCTestCase {
             guard box.exists else { return list }
             return list.lowerBound...max(list.lowerBound + 1, min(list.upperBound, box.frame.minY - boxClearance))
         }
-        return scrollList(app, el, band: band) { distanceIntoBand($0, band()) } && el.isHittable
+        return scrollIntoSight(app, el, band: band) && el.isHittable
     }
 
     private func shot(_ app: XCUIApplication, _ name: String) {
@@ -246,7 +246,8 @@ final class ThreadCardBoxesUITests: XCTestCase {
 
     // MARK: - The test
 
-    func testBoxesDrawEachAnswerOnce() throws {
+    /// Then the card whose earlier note waits behind Earlier (`theEarlierUpdateWaitsBehindEarlier`), on the same page.
+    func testBoxesDrawEachAnswerOnceAndTheEarlierUpdateWaitsBehindEarlier() throws {
         try startFixture()
         let app = try launchPaired()
         let pair = element(app, "org.thread.\(Self.pairID)")
@@ -282,6 +283,8 @@ final class ThreadCardBoxesUITests: XCTestCase {
         XCTAssertEqual(inside(upd, "org.thread.box.ack").count, 2)
         shot(app, "3-answer-and-update")
 
+        // 4. The earlier note.
+        try theEarlierUpdateWaitsBehindEarlier(app)
     }
 
     /// The earlier note a write carried with the summary is never a box of its own (2026-12-06, one
@@ -289,11 +292,9 @@ final class ThreadCardBoxesUITests: XCTestCase {
     /// Earlier, "<name>'s earlier update" with "before <time>". While its summary is unread the folded
     /// Earlier row carries the one unread dot (its name says "1 unread"); opened, the entry carries it.
     /// One press on the summary's box reads both: that box alone leaves, and the dot goes.
-    func testTheEarlierUpdateWaitsBehindEarlierWithTheUnreadDot() throws {
-        try startFixture()
-        let app = try launchPaired()
+    private func theEarlierUpdateWaitsBehindEarlier(_ app: XCUIApplication) throws {
         let card = element(app, "org.thread.\(Self.noteID)")
-        XCTAssertTrue(card.waitForExistence(timeout: 45), "no card for the beds")
+        XCTAssertTrue(card.isThere(within: 10), "no card for the beds")
         XCTAssertTrue(poll(10) { inside(card, "org.thread.box.ack").count == 2 }, "the two answers do not have their Acknowledge")
         XCTAssertEqual(inside(card, "org.thread.box.history").count, 0, "the earlier update is a box of its own")
         let open = inside(card, "org.thread.box.text").allElementsBoundByIndex.map(\.label)
@@ -301,7 +302,7 @@ final class ThreadCardBoxesUITests: XCTestCase {
         let row = inside(card, "org.thread.boxes.earlier").firstMatch
         XCTAssertTrue(bringIntoSight(app, row), "the Earlier row is not in sight")
         XCTAssertEqual(row.label, "Earlier, 1 entry, 1 unread", "the folded Earlier row does not say what is unread")
-        shot(app, "1-one-box-earlier-dot")
+        shot(app, "4-one-box-earlier-dot")
 
         row.tap()
         let head = inside(card, "org.thread.box.head").matching(NSPredicate(format: "label ENDSWITH %@", "earlier message")).firstMatch
@@ -315,7 +316,7 @@ final class ThreadCardBoxesUITests: XCTestCase {
         XCTAssertTrue(times.contains { $0.hasPrefix("before ") }, "the earlier update says when it was: \(times)")
         XCTAssertEqual(inside(card, "org.thread.box.ack").count, 2, "opening Earlier changed what he can acknowledge")
         XCTAssertEqual(row.label, "Earlier, 1 entry, 1 unread", "the open Earlier row stopped naming the unread entry")
-        shot(app, "2-earlier-open")
+        shot(app, "5-earlier-open")
         row.tap()
         XCTAssertTrue(poll(3) { !head.exists }, "Earlier did not fold")
 
@@ -329,6 +330,6 @@ final class ThreadCardBoxesUITests: XCTestCase {
         let write = try XCTUnwrap(state.writes.first { $0["thread"] as? String == Self.noteID }, "the Acknowledge sent no write")
         let items = try XCTUnwrap(write["ack_answers"] as? [[String: String]])
         XCTAssertEqual(items.map { $0["id"] }, [Self.noteQuestions[1]], "the write names the summary's answer only")
-        shot(app, "4-read")
+        shot(app, "6-read")
     }
 }

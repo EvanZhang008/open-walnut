@@ -172,7 +172,7 @@ final class ThreadsChoiceStaysUITests: XCTestCase {
             guard box.exists else { return list }
             return list.lowerBound...max(list.lowerBound + 1, min(list.upperBound, box.frame.minY - boxClearance))
         }
-        return scrollList(app, el, band: band) { distanceIntoBand($0, band()) } && el.isHittable
+        return scrollIntoSight(app, el, band: band) && el.isHittable
     }
 
     private func shot(_ app: XCUIApplication, _ name: String) {
@@ -213,7 +213,7 @@ final class ThreadsChoiceStaysUITests: XCTestCase {
         let card = element(app, "org.thread.\(d)")
         XCTAssertTrue(card.waitForExistence(timeout: 45), "no card for the fence decision")
         let option = inside(card, "org.thread.option.o1").firstMatch
-        XCTAssertTrue(option.waitForExistence(timeout: 10), "the decision has no option to tap")
+        XCTAssertTrue(option.isThere(within: 10), "the decision has no option to tap")
         XCTAssertTrue(bringIntoSight(app, option), "the option is not in sight")
         let before = try moment()
         let frame = try XCTUnwrap(before.card(d)?.frame)
@@ -257,7 +257,7 @@ final class ThreadsChoiceStaysUITests: XCTestCase {
         let card = element(app, "org.thread.\(d)")
         XCTAssertTrue(card.waitForExistence(timeout: 45), "no card for the shed decision")
         let option = inside(card, "org.thread.option.o2").firstMatch
-        XCTAssertTrue(option.waitForExistence(timeout: 10), "the decision has no option to tap")
+        XCTAssertTrue(option.isThere(within: 10), "the decision has no option to tap")
         XCTAssertTrue(bringIntoSight(app, option), "the option is not in sight")
         XCTAssertTrue(poll(5) { inside(card, "org.thread.box.ack").count == 1 }, "the other answer has not its Acknowledge")
         let frame = try XCTUnwrap(try moment().card(d)?.frame)

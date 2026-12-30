@@ -47,7 +47,7 @@ class ThreadPushUITestCase: XCTestCase {
     /// The Tasks view folds Working by default (2026-11-23): open it, where the fixture's worker is.
     func openWorkingSection() {
         let head = el("org.tasks.section.working")
-        guard head.waitForExistence(timeout: 10), head.value as? String != "Open" else { return }
+        guard head.isThere(within: 10), head.value as? String != "Open" else { return }
         // A coordinate tap: XCUITest calls this header "not hittable" inside the drawer pager
         // although nothing covers it on screen; the value check below proves the tap opened it.
         head.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
@@ -199,7 +199,7 @@ class ThreadPushUITestCase: XCTestCase {
     func back() {
         let named = app.navigationBars.buttons["BackButton"]
         let b = named.waitForExistence(timeout: 5) ? named : app.navigationBars.buttons.element(boundBy: 0)
-        XCTAssertTrue(b.waitForExistence(timeout: 10), "no Back")
+        XCTAssertTrue(b.isThere(within: 10), "no Back")
         b.tap()
     }
 
@@ -207,7 +207,7 @@ class ThreadPushUITestCase: XCTestCase {
     func launchToVPChat(_ name: String, extra: [String] = []) throws {
         app = try launchPaired(["-walnut.debugThreadPush", "\(vp) \(ids[0])"] + extra)
         XCTAssertTrue(el("org.node.page").waitForExistence(timeout: 60), "the launch tap opened no VP page")
-        XCTAssertTrue(card(ids[0]).waitForExistence(timeout: 20), "the launch tap's page shows no threads")
+        XCTAssertTrue(card(ids[0]).isThere(within: 20), "the launch tap's page shows no threads")
         back()
         XCTAssertTrue(el("org.bar.threads").waitForExistence(timeout: 20), "no VP chat")
         XCTAssertTrue(el("org.node.page").waitForNonExistence(timeout: 10))
@@ -219,7 +219,7 @@ class ThreadPushUITestCase: XCTestCase {
         try launchToVPChat(name)
         el("org.bar.threads").tap()
         XCTAssertTrue(el("org.node.page").waitForExistence(timeout: 15), "Threads on the bar opened no page")
-        XCTAssertTrue(cardTitle(ids[0]).waitForExistence(timeout: 20), "the bar's page shows no threads")
+        XCTAssertTrue(cardTitle(ids[0]).isThere(within: 20), "the bar's page shows no threads")
         shot("\(name)-bar-page")
     }
 
@@ -239,7 +239,7 @@ class ThreadPushUITestCase: XCTestCase {
 
     private func menuItem(_ item: String, from button: String) {
         let menus = app.buttons.matching(identifier: button)
-        XCTAssertTrue(menus.firstMatch.waitForExistence(timeout: 10), "no \(button)")
+        XCTAssertTrue(menus.firstMatch.isThere(within: 10), "no \(button)")
         var menu = menus.firstMatch
         _ = poll(5) {
             let all = menus.allElementsBoundByIndex

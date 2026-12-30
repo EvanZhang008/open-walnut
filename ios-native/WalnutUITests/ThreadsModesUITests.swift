@@ -329,7 +329,7 @@ final class ThreadsModesUITests: XCTestCase {
             // with the field at 706 reached past the list's visible bottom at 684; its tap opened nothing).
             return list.lowerBound...max(list.lowerBound + 1, min(list.upperBound, box.frame.minY - boxClearance))
         }
-        return scrollList(app, el, band: band) { distanceIntoBand($0, band()) } && el.isHittable
+        return scrollIntoSight(app, el, band: band) && el.isHittable
     }
 
     private func shot(_ app: XCUIApplication, _ name: String) {
@@ -401,7 +401,7 @@ final class ThreadsModesUITests: XCTestCase {
         XCTAssertEqual(state.patches.last, ["threads_on": "1", "threads_only": "1"], "Threads only was not stored")
         let hotel = element(app, "org.thread.\(Self.hotelID)")
         XCTAssertTrue(hotel.waitForExistence(timeout: 20), "the hotel thread has no card")
-        XCTAssertTrue(element(app, "org.thread.\(Self.lightID)").waitForExistence(timeout: 20), "the seedling thread has no card")
+        XCTAssertTrue(element(app, "org.thread.\(Self.lightID)").isThere(within: 20), "the seedling thread has no card")
         shot(app, "1-threads-only-cards")
 
         // Filed by subject: the hotel question goes to the session for Walnut to file.
@@ -449,15 +449,17 @@ final class ThreadsModesUITests: XCTestCase {
         shot(app, "4-off-plain-chat")
     }
 
-    /// Threads only already set: a push brings its thread forward on the page; a short remark then
-    /// still goes to the session with no thread; On opens the Threads sheet beside the chat.
-    func testAShortRemarkNeverAnswersTheOpenDecisionAndOnGivesTheChatWithThreads() throws {
+    /// Threads only already set: a push brings its thread forward on the page; a card's conversation opens at its
+    /// newest message; a short remark still goes to the session with no thread; On opens the Threads sheet beside the chat.
+    func testAConversationOpensAtItsNewestMessageAndAShortRemarkNeverAnswersTheOpenDecision() throws {
+        state.long = true
         try startFixture(on: true, only: true)
         let app = try launchPaired(["-walnut.debugThreadPush", "\(Self.taskID) \(Self.hotelID)"])
         XCTAssertTrue(element(app, "threadsOnly.view").waitForExistence(timeout: 45), "the push opened no Threads only page")
         let hotel = element(app, "org.thread.\(Self.hotelID)")
         XCTAssertTrue(hotel.waitForExistence(timeout: 15), "the pushed thread has no card")
         XCTAssertTrue(hotel.isHittable, "the pushed thread is not in sight")
+        aConversationOpensAtItsNewestMessage(app)
         type(app, "ok")
         let deadline = Date().addingTimeInterval(10)
         while Date() < deadline, !state.sends.contains(where: { $0["text"] == "ok" }) { Thread.sleep(forTimeInterval: 0.25) }
@@ -501,12 +503,9 @@ final class ThreadsModesUITests: XCTestCase {
     }
 
     /// A card's Conversation opens scrolled to its newest message, at the end of the list.
-    func testAConversationOpensAtItsNewestMessage() throws {
-        state.long = true
-        try startFixture(on: true, only: true)
-        let app = try launchPaired(["-walnut.debugThreadPush", "\(Self.taskID) \(Self.hotelID)"])
+    private func aConversationOpensAtItsNewestMessage(_ app: XCUIApplication) {
         let card = element(app, "org.thread.\(Self.longID)")
-        XCTAssertTrue(card.waitForExistence(timeout: 45), "no long thread")
+        XCTAssertTrue(card.isThere(within: 15), "no long thread")
         let toggle = card.buttons["org.thread.conversation"]
         XCTAssertTrue(bringIntoSight(app, toggle), "no Conversation toggle in sight")
         toggle.tap()
@@ -529,7 +528,7 @@ final class ThreadsModesUITests: XCTestCase {
         let light = element(app, "org.thread.\(Self.lightID)")
         XCTAssertTrue(light.waitForExistence(timeout: 45), "no answered card")
         let ack = light.buttons["org.thread.ack"]
-        XCTAssertTrue(ack.waitForExistence(timeout: 10), "an answered card has no Acknowledge")
+        XCTAssertTrue(ack.isThere(within: 10), "an answered card has no Acknowledge")
         state.holdWrites = true
         let held = state.answeredWrites
         ack.tap()
@@ -542,7 +541,7 @@ final class ThreadsModesUITests: XCTestCase {
         // The write fails: the card is back, and the page says why.
         XCTAssertTrue(light.waitForExistence(timeout: 10), "the card did not come back after the write failed")
         // The reason on the card itself, so he reads it wherever the list is scrolled.
-        XCTAssertTrue(light.descendants(matching: .any)["org.thread.refused"].waitForExistence(timeout: 5), "the card that came back does not say why")
+        XCTAssertTrue(light.descendants(matching: .any)["org.thread.refused"].isThere(within: 5), "the card that came back does not say why")
         XCTAssertTrue(bringIntoSight(app, light.buttons["org.thread.ack"]), "the card that came back has no Acknowledge to try again")
         shot(app, "11-failed-write-back")
 
@@ -595,7 +594,7 @@ final class ThreadsModesUITests: XCTestCase {
         let sent = { (id: String) in self.state.changesUndone.filter { $0["on"] == id } }
         let light = element(app, "org.thread.\(Self.lightID)")
         let words = light.descendants(matching: .any)["org.thread.change.words"]
-        XCTAssertTrue(words.waitForExistence(timeout: 5) && bringIntoSight(app, words), "the move is not said on the card")
+        XCTAssertTrue(words.isThere(within: 5) && bringIntoSight(app, words), "the move is not said on the card")
         XCTAssertEqual(words.label, "Walnut moved 1 message here from \u{201C}Lamp timer\u{201D}")
         shot(app, "15-move-said")
         let tall = light.frame.height
@@ -613,7 +612,7 @@ final class ThreadsModesUITests: XCTestCase {
 
         // Under a parent: the Undo stands on the Parent line and takes it out from under it.
         let out = tiles.buttons["org.thread.change.undo"]
-        XCTAssertTrue(out.waitForExistence(timeout: 5) && bringIntoSight(app, out), "no Undo on the parent line")
+        XCTAssertTrue(out.isThere(within: 5) && bringIntoSight(app, out), "no Undo on the parent line")
         shot(app, "16-parent-undo")
         let height = tiles.frame.height
         out.tap()
@@ -640,7 +639,7 @@ final class ThreadsModesUITests: XCTestCase {
         func text(_ words: String) -> XCUIElement {
             card.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", words)).firstMatch
         }
-        XCTAssertTrue(entries.element(boundBy: 2).waitForExistence(timeout: 15), "the card does not draw three answers")
+        XCTAssertTrue(entries.element(boundBy: 2).isThere(within: 15), "the card does not draw three answers")
         XCTAssertEqual(entries.count, 3, "the card should draw a1, a2 and a3, one entry each")
         for words in ["Answer one", "Answer two", "Answer three"] { XCTAssertTrue(text(words).exists, "\(words) is not drawn whole on the card") }
         XCTAssertEqual(acks.count, 3, "each answer has its own Acknowledge, and the holding row has none")

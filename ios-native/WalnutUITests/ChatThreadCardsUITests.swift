@@ -230,8 +230,7 @@ final class ChatThreadCardsUITests: XCTestCase {
             if box.exists { top = min(top, box.frame.minY - boxClearance) }
             return list.lowerBound...max(list.lowerBound + 1, top)
         }
-        if let field { return scrollList(app, el, up: true, band: band, avoiding: field) { distanceIntoBand($0, band()) } && el.isHittable }
-        return scrollList(app, el, up: true, band: band) { distanceIntoBand($0, band()) } && el.isHittable
+        return scrollIntoSight(app, el, up: true, avoiding: field, band: band) && el.isHittable
     }
 
     /// The `+` menu's Threads row, then "On, as cards".
@@ -268,7 +267,7 @@ final class ChatThreadCardsUITests: XCTestCase {
         let hose = element(app, "chat.card.title.\(Self.hoseID)")
         let bulbs = element(app, "chat.card.title.\(Self.bulbsID)")
         XCTAssertTrue(hose.waitForExistence(timeout: 20), "the hose's part is no card")
-        XCTAssertTrue(bulbs.waitForExistence(timeout: 20), "the bulbs' part is no card")
+        XCTAssertTrue(bulbs.isThere(within: 20), "the bulbs' part is no card")
         XCTAssertFalse(element(app, "task.threads.done").exists, "the Threads page came up over the chat he picked cards for")
         XCTAssertEqual(settledLabel(hose, "Needs you, Garden hose"), "Needs you, Garden hose")
         for text in [Self.ownWords, Self.hoseWords, Self.bulbWords, Self.lastWords] {
@@ -309,7 +308,7 @@ final class ChatThreadCardsUITests: XCTestCase {
 
         // He acknowledges the other: it greys where it stands, its words still there.
         let ack = element(app, "chat.card.ack.\(Self.bulbsID)")
-        XCTAssertTrue(ack.waitForExistence(timeout: 10), "the bulbs card has no Acknowledge")
+        XCTAssertTrue(ack.isThere(within: 10), "the bulbs card has no Acknowledge")
         XCTAssertTrue(bringIntoSight(app, ack), "the bulbs card's Acknowledge is not in sight")
         ack.tap()
         XCTAssertTrue(poll { self.state.read["tm-c50202"] == Self.answered }, "Acknowledge did not read the answer the card draws")
@@ -394,7 +393,7 @@ final class ChatThreadCardsUITests: XCTestCase {
         shot(app, "10-decision-chosen")
 
         let ack = element(app, "chat.card.ack.\(Self.bulbsID)"), undo = element(app, "chat.card.undo.\(Self.bulbsID)")
-        XCTAssertTrue(ack.waitForExistence(timeout: 10), "the bulbs card has no Acknowledge")
+        XCTAssertTrue(ack.isThere(within: 10), "the bulbs card has no Acknowledge")
         XCTAssertTrue(bringIntoSight(app, ack), "the bulbs card's Acknowledge is not in sight")
         ack.tap()
         XCTAssertTrue(undo.waitForExistence(timeout: 15), "the acknowledged card has no Undo")

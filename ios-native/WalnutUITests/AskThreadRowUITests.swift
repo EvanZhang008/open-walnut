@@ -116,23 +116,6 @@ final class AskThreadRowUITests: XCTestCase {
 
     // MARK: - The two answers
 
-    func testAnOptionAnswersTheAskAndTheCardGoes() throws {
-        let app = launchOnBoard()
-        let card = askCard(app)
-        let option = card.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Metal")).firstMatch
-        XCTAssertTrue(option.waitForExistence(timeout: 10), "the ask's options are not on its row")
-        XCTAssertTrue(card.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Bamboo")).firstMatch.waitForExistence(timeout: 10),
-                      "the ask's first option is not on its row")
-        if !option.isHittable { revealInList(app, option) }
-        shot(app, "1-option-before-tap")
-        option.tap()
-
-        let sent = try waitForPost()
-        XCTAssertEqual(sent["text"] as? String, #"Answer to "Bamboo or metal for the bean trellis?": Metal"#)
-        XCTAssertNil(sent["threadId"], "the answer carried the thread: \(sent)")
-        assertCardGone(app, step: "2-option-after-fold")
-    }
-
     func testWordsTypedInTheBoxAnswerTheAsk() throws {
         let app = launchOnBoard()
         let card = askCard(app)
@@ -157,7 +140,8 @@ final class AskThreadRowUITests: XCTestCase {
         assertCardGone(app, step: "5-words-after-fold")
     }
 
-    /// Words typed, then an option pressed: one answer with both.
+    /// Words typed, then an option pressed: one answer with both, and the card goes. An option pressed with the box empty goes
+    /// the same way with its label alone (AnswerFieldsTests, ActionNeededThreadIdTests).
     func testAnOptionTakesTheWordsTypedInTheBox() throws {
         let app = launchOnBoard()
         let card = askCard(app)
@@ -170,12 +154,15 @@ final class AskThreadRowUITests: XCTestCase {
         XCTAssertTrue(waitForValue(field, "only by the north wall"), "the box does not hold the words typed")
         let option = card.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Metal")).firstMatch
         XCTAssertTrue(option.waitForExistence(timeout: 10), "the ask's options are not on its row")
+        XCTAssertTrue(card.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Bamboo")).firstMatch.isThere(within: 10),
+                      "the ask's first option is not on its row")
         if !option.isHittable { revealInList(app, option) }
         shot(app, "6-words-then-option")
         option.tap()
 
         let sent = try waitForPost()
         XCTAssertEqual(sent["text"] as? String, #"Answer to "Bamboo or metal for the bean trellis?": Metal. only by the north wall"#)
+        XCTAssertNil(sent["threadId"], "the answer carried the thread: \(sent)")
         assertCardGone(app, step: "7-words-then-option-after-fold")
     }
 
@@ -192,7 +179,7 @@ final class AskThreadRowUITests: XCTestCase {
         for (n, one) in [hose, soil].enumerated() {
             XCTAssertTrue(element(app, "action.summary.ask:\(one.hold)").waitForExistence(timeout: 10), "\(one.summary) has no box")
             let field = element(app, "action.reply.ask:\(one.hold).input")
-            XCTAssertTrue(field.waitForExistence(timeout: 10), "\(one.summary) has no words box")
+            XCTAssertTrue(field.isThere(within: 10), "\(one.summary) has no words box")
             if !field.isHittable { revealInList(app, field) }
             focus(field, app)
             clear(field)
@@ -246,12 +233,12 @@ final class AskThreadRowUITests: XCTestCase {
         let card = element(app, "board.row.actions.\(Self.taskID)")
         XCTAssertTrue(card.waitForExistence(timeout: 45), "the task's row shows no ask card")
         let summary = element(app, "action.summary.\(Self.itemID)")
-        XCTAssertTrue(summary.waitForExistence(timeout: 10), "the ask's question is not on its row")
+        XCTAssertTrue(summary.isThere(within: 10), "the ask's question is not on its row")
         XCTAssertTrue(waitForLabelMatching(summary) { $0.contains("Bamboo or metal for the bean trellis") }, "the question reads: \(summary.label)")
         let detail = element(app, "action.detail.\(Self.itemID)")
-        XCTAssertTrue(detail.waitForExistence(timeout: 10), "the ask's why is not on its row")
+        XCTAssertTrue(detail.isThere(within: 10), "the ask's why is not on its row")
         XCTAssertTrue(waitForLabelMatching(detail) { $0.hasPrefix("Bamboo is cheaper") }, "the why reads: \(detail.label)")
-        XCTAssertTrue(card.staticTexts["Ask"].waitForExistence(timeout: 5), "the item is not labelled as an ask")
+        XCTAssertTrue(card.staticTexts["Ask"].isThere(within: 5), "the item is not labelled as an ask")
         return card
     }
 

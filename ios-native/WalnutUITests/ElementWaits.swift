@@ -170,6 +170,14 @@ func waitStill(_ element: XCUIElement, timeout: TimeInterval = 5) -> Bool {
 }
 
 extension XCUIElement {
+    /// True once the element is there, within `timeout`: it looks at once, and only waits when it is not.
+    ///
+    /// `waitForExistence` first looks a full second after it is asked, also for an element that has been on screen all
+    /// along: the Threads walks alone sat out 940 such seconds in one round of CI logs (2026-12-30). For a page at rest.
+    /// Right after a tap that opens a menu, a sheet or the keyboard, `waitForExistence` stays: what comes in is in the
+    /// tree before a finger reaches it, and that second is when it settles.
+    func isThere(within timeout: TimeInterval) -> Bool { exists || waitForExistence(timeout: timeout) }
+
     /// Types `text`, then waits until the field shows all of it, as a person sees their words before they press Send.
     ///
     /// `typeText` returns once its key events are sent, and the app takes them in one by one: on a slow machine the tap after

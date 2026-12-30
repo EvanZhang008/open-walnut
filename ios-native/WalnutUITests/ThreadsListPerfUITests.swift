@@ -185,7 +185,7 @@ final class ThreadsListPerfUITests: XCTestCase {
                                        "-walnut.debugThreadPush", "\(Self.taskID) \(opened)"] + extra)
         app.pairIfAsked(token)
         XCTAssertTrue(element(app, "org.thread.\(opened)").waitForExistence(timeout: 60), "the heavy list did not show")
-        XCTAssertTrue(element(app, "debug.threadsPerf").waitForExistence(timeout: 10), "no perf probe (a DEBUG build?)")
+        XCTAssertTrue(element(app, "debug.threadsPerf").isThere(within: 10), "no perf probe (a DEBUG build?)")
         // The reveal's checks end, the reads land.
         Thread.sleep(forTimeInterval: 4)
         return app

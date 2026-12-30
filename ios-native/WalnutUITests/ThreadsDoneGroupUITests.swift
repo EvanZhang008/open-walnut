@@ -147,7 +147,7 @@ final class ThreadsDoneGroupUITests: XCTestCase {
             guard box.exists else { return list }
             return list.lowerBound...max(list.lowerBound + 1, min(list.upperBound, box.frame.minY - boxClearance))
         }
-        return scrollList(app, el, band: band) { distanceIntoBand($0, band()) } && el.isHittable
+        return scrollIntoSight(app, el, band: band) && el.isHittable
     }
 
     /// A run that stopped mid-test may have kept Needs you folded on this simulator: open it first.
