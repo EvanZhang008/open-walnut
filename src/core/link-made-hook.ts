@@ -11,6 +11,18 @@ import { log } from '../logging/index.js'
 import { commandMakesLinks, linksMadeBy } from './link-kinds.js'
 import type { OnToolResultPayload, OnToolUsePayload, SessionHookDefinition } from './session-hooks/types.js'
 
+/** gh's words for a create that found the pull request already there. */
+const ALREADY_THERE_RE = /a pull request for branch .+ already exists/i
+/** Whether the run created the link, link by link: a later command of the same line may fail after
+ *  it did. A pushed commit is proved by the line git printed. gh names a pull request without creating
+ *  it only when the branch has one already. Of another service's command a failure proves nothing, so
+ *  its link is on the task and no more. */
+function createdHere(tag: string, res: OnToolResultPayload): boolean {
+  if (tag.startsWith('commit:')) return true
+  if (tag.startsWith('pr:')) return !ALREADY_THERE_RE.test(res.result ?? '')
+  return !res.isError
+}
+
 const PENDING_MS = 30 * 60_000
 const MAX_PENDING = 200
 
@@ -49,7 +61,13 @@ export const linkMadeHook: SessionHookDefinition = {
     const tags = linksMadeBy(run.command, res.result)
     if (tags.length === 0) return
     const { addLinkTags } = await import('./link-tags-apply.js')
-    const added = await addLinkTags(res.taskId, tags, 'session-command')
+    const made = tags.filter((tag) => createdHere(tag, res))
+    const rest = tags.filter((tag) => !made.includes(tag))
+    const at = res.lineAt ? { madeAt: new Date(res.lineAt).toISOString() } : {}
+    const added = [
+      ...await addLinkTags(res.taskId, made, 'session-command', undefined, { made: true, ...at }),
+      ...await addLinkTags(res.taskId, rest, 'session-command'),
+    ]
     if (added.length) log.task.info('changes the session made linked', { taskId: res.taskId, sessionId: res.sessionId, added })
   },
 }

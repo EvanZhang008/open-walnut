@@ -154,8 +154,8 @@ const realDeps: SessionCommitDeps = {
     }
   },
   async linkPullRequest(taskId, url) {
-    const { tagLinksInText } = await import('./link-tags-apply.js')
-    await tagLinksInText(taskId, url, 'commit-pr')
+    const { tagMadeLink } = await import('./link-tags-apply.js')
+    await tagMadeLink(taskId, url, 'commit-pr')
   },
 }
 

@@ -77,6 +77,7 @@ import { isAwaitingTurnEnd } from './sessions/self-complete-stop.js';
 import { getExtIndexSpec } from './ext-index-registry.js';
 import { isDerivedTag, namesDerivedTag, normalizeTags } from './tag-model.js';
 import { linkTargetOfTag, newLinkTags, relabelLinkTags, mergeLinkNames, MAX_AUTO_LINKS } from './link-tags.js';
+import { forgetLinks, recordLinks, type LinkRecord } from './link-record.js';
 import { recordRemoteLink, findLiveClaimants, isRemoteIdBlocked } from './task-remote-links.js';
 import { decideBirth } from './private-tasks/birth.js';
 import { holdWhenProjectLocal, ownHold, projectOwnsHold, projectOwnsTaskHold, PARENT_KEPT_LOCAL_REASON, PARENT_MADE_LOCAL_REASON } from './private-tasks/hold-owner.js';
@@ -5366,6 +5367,8 @@ function rowToSlimTask(row: Record<string, any>, minimal = false): SlimTask {
   delete base.conversation_log;
   // A MEMORY.md a row still carries from before the artifacts folder (artifacts/migrate.ts takes it): no list shows it.
   delete base.agent_memory;
+  // No list draws a task's link record; a search for one link reads it on the server.
+  delete base.link_record;
   if (minimal) {
     // Heavy columns weren't SELECT'd, so rowToTask defaulted them (summary=''
     // / description='' / ext={}). Strip those empty placeholders on the Partial
@@ -5405,7 +5408,7 @@ function rowToSlimTask(row: Record<string, any>, minimal = false): SlimTask {
  * `tests/core/task-query-cache-path.test.ts` pins the two projections equal.
  */
 function taskToSlimTask(task: Task, minimal: boolean): SlimTask {
-  const { note, conversation_log, agent_memory: _oldMemory, ...rest } = task as Task & { agent_memory?: unknown };
+  const { note, conversation_log, link_record: _links, agent_memory: _oldMemory, ...rest } = task as Task & { agent_memory?: unknown };
   const slim: SlimTask = {
     ...rest,
     has_note: typeof note === 'string' && note !== '',
@@ -6242,6 +6245,11 @@ export interface UpdateTaskInput {
   /** Names a session gave its links (target to 1 to 3 words, link-tags.ts): each is kept for a
    *  link the task holds that has no name yet. */
   add_link_names?: Record<string, string>;
+  /** Link tags a command of the task's session just created (link-made-hook.ts): kept in
+   *  Task.link_record as made by this task, whether or not they find a place among its tags. */
+  made_link_tags?: string[];
+  /** When they were created (ISO), when the session said; now otherwise. */
+  made_links_at?: string;
   add_depends_on?: string[];      // Add dependency IDs (idempotent)
   remove_depends_on?: string[];   // Remove specific dependency IDs
   set_depends_on?: string[];      // Replace all dependencies (overwrite)
@@ -6924,6 +6932,7 @@ export async function updateTask(
   // agent or a plugin is the label it is stored as, so adding or removing `oncall` means
   // `label:oncall`.
   const byAgent = !!(eventOptions?.tagsByAgent || eventOptions?.actorSid);
+  const linkedBefore = new Set(linkTargetsOf(task.tags));
   const linkTargetsBefore = updates.add_tags?.length || updates.set_tags !== undefined ? new Set(linkTargetsOf(task.tags)) : null;
   const tagsBefore = task.tags ? [...task.tags] : undefined;
   if (updates.set_tags !== undefined) {
@@ -6990,6 +6999,24 @@ export async function updateTask(
   if (updates.add_link_names && Object.keys(updates.add_link_names).length) {
     const names = mergeLinkNames(task, updates.add_link_names);
     if (names) task.link_names = names;
+  }
+  // The task's link record (link-record.ts): what this write made or put on it, and, when a person
+  // took a link off, that one gone. A link a session's list drops stays on record.
+  {
+    const at = new Date().toISOString();
+    const linkedNow = new Set(linkTargetsOf(task.tags));
+    const person = !byAgent && !updates.add_link_tags?.length && !updates.remove_link_tags?.length;
+    let record: readonly LinkRecord[] = task.link_record ?? [];
+    if (person) {
+      const off = new Set([...linkedBefore].filter((target) => !linkedNow.has(target)));
+      if (off.size) record = forgetLinks(record, off);
+    }
+    // A link that was here before the record began goes on it as a session's list drops it.
+    if (updates.remove_link_tags?.length) record = recordLinks(record, updates.remove_link_tags, 'linked', undefined, 'agent');
+    if (updates.made_link_tags?.length) record = recordLinks(record, updates.made_link_tags, 'made', updates.made_links_at ?? at);
+    const put = (task.tags ?? []).filter((tag) => { const target = linkTargetOfTag(tag); return !!target && !linkedBefore.has(target); });
+    if (put.length) record = recordLinks(record, put, 'linked', at, person ? 'user' : 'agent');
+    if (record.length) { if (record !== task.link_record) task.link_record = [...record]; } else if (task.link_record) delete task.link_record;
   }
 
   // Dependency mutations (same pattern as tags)
@@ -7090,6 +7117,7 @@ export async function updateTask(
     .filter((k) => (updates as Record<string, unknown>)[k] !== undefined)
     .map((k) => (k === 'set_tags' || k === 'add_tags' || k === 'remove_tags' || k === 'add_link_tags' || k === 'remove_link_tags') ? 'tags'
       : k === 'add_link_names' ? 'link_names'
+      : (k === 'made_link_tags' || k === 'made_links_at') ? 'link_record'
       : (k === 'set_depends_on' || k === 'add_depends_on' || k === 'remove_depends_on') ? 'depends_on'
       : k)
     .flatMap((k) => (k === 'status' ? ['status', 'phase'] : [k]));

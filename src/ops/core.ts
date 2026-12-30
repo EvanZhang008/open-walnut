@@ -42,7 +42,8 @@ defineOp({
     'did X / which task changed Y" questions — task titles and summaries routinely under-describe ' +
     'the actual work. Also use this to find the task that owns a piece of work before you hand it on or create one: it covers open and ' +
     'finished tasks and matches meaning across languages. Search two or three ways (the asker\'s own words, a short restatement, the ' +
-    'other language), then judge the candidates: each task row carries its phase, `deliverable`, `first_request` and `latest` report.',
+    'other language), then judge the candidates: each task row carries its phase, `deliverable`, `first_request` and `latest` report. ' +
+    'Who made a review, pull request or commit: search its URL or id alone (CR-1042, app#57); `links` names the task whose session made it (made_by; null or [] is no record, not nobody) and those that only hold it (linked_on); results only mention it.',
   input: {
     q: z.string().min(1).describe('Search query'),
     types: z.union([z.string(), z.array(z.enum(SEARCH_TYPES)).min(1).max(SEARCH_TYPES.length)]).optional()

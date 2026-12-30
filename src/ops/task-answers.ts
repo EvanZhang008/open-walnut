@@ -264,7 +264,7 @@ const EXT_MAX = 600
 const BOOKKEEPING = new Set([
   'status', 'field_at', 'person_wrote', 'person_closed_at', 'person_parked_at', 'applied_ops', 'created_by_op', 'completions', 'session_ids', 'legacy_session_ids',
   'plan_session_id', 'exec_session_id', 'summary_session_id', 'launch_source', 'routine_start', 'start_queue',
-  'engine_pick', 'ledger_desc', 'last_session_update', '_syncedAt', '_synced_at', 'auto_links', 'link_names',
+  'engine_pick', 'ledger_desc', 'last_session_update', '_syncedAt', '_synced_at', 'auto_links', 'link_names', 'link_record',
   'family_group_id', 'org_avatar', 'brief', 'brief_refresh', 'promise_alarm', 'needs_recheck', 'letter_recheck',
   'matter_news', 'standing_asks', 'answers_listed_at', 'card_follows', 'pick_follows', 'letter_follows', 'recheck_watch', 'last_words', 'work_words', 'action_snoozes', 'asks_withdrawn', 'conversation_log',
   'has_note', 'has_summary', 'has_ext',

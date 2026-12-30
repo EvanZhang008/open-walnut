@@ -1076,6 +1076,9 @@ export interface Task {
   /** The names sessions gave the task's links (target to 1 to 3 words, link-tags.ts), which a
    *  link pill reads instead of one made from its file name. */
   link_names?: Record<string, string>;
+  /** Every link the task made or was given, with how and when (link-record.ts): kept after its tag
+   *  is dropped, so a review still says which task made it. Written by updateTask alone. */
+  link_record?: import('./link-record.js').LinkRecord[];
   /** Live status of the pull requests the task links (its `pr:` link tags a provider reads),
    *  keyed by URL: written only by the pull request watcher (core/pull-requests/pr-watch.ts). */
   pr_status?: Record<string, import('./pull-requests/model.js').PrSnapshot>;

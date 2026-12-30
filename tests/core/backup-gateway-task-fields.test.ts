@@ -75,7 +75,7 @@ describe('the companion takes a task write only when the Mac will', () => {
     const names = [...body.matchAll(/^  (\w+)\??:/gm)].map((m) => m[1]!)
     expect(names).toEqual(expect.arrayContaining(['title', 'director', 'pr_wake']))
     /** Another way to write a merged field. */
-    const WRITES_MERGED = ['add_tags', 'remove_tags', 'set_tags', 'add_link_tags', 'remove_link_tags', 'add_link_names', 'add_depends_on', 'remove_depends_on', 'set_depends_on']
+    const WRITES_MERGED = ['add_tags', 'remove_tags', 'set_tags', 'add_link_tags', 'remove_link_tags', 'add_link_names', 'made_link_tags', 'made_links_at', 'add_depends_on', 'remove_depends_on', 'set_depends_on']
     const known = new Set<string>([...QUEUEABLE_TASK_FIELDS, ...WRITES_MERGED, ...Object.keys(PRIMARY_ONLY_UPDATE_FIELDS)])
     expect(names.filter((n) => !known.has(n)), 'the Mac would never hear of it: merge it, or add it to PRIMARY_ONLY_UPDATE_FIELDS').toEqual([])
   })

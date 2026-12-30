@@ -40,8 +40,8 @@ afterEach(freshHome)
 
 const use = (taskId: string, toolUseId: string, command: string, toolName = 'Bash') =>
   linkMadeHook.handler!({ taskId, sessionId: 's1', toolName, toolUseId, input: { command } } as unknown as SessionHookContext)
-const result = (taskId: string, toolUseId: string, text: string) =>
-  linkMadeHook.handler!({ taskId, sessionId: 's1', toolUseId, result: text } as unknown as SessionHookContext)
+const result = (taskId: string, toolUseId: string, text: string, isError?: boolean) =>
+  linkMadeHook.handler!({ taskId, sessionId: 's1', toolUseId, result: text, ...(isError ? { isError } : {}) } as unknown as SessionHookContext)
 
 /** Two documents: room for one more link under the cap of three. */
 const DOCS = ['notes:/home/u/drafts/a-short.md', 'report:/home/u/eval/REPORT.md']
@@ -82,6 +82,30 @@ describe('gh pr create in a session', () => {
     await use(task.id, 'tu-2', 'gh pr create --fill')
     await result(task.id, 'tu-2', 'a pull request for branch "fix" into branch "main" already exists:\nhttps://github.com/acme/app/pull/57')
     expect((await getTask(task.id)).tags).toEqual(['pr:https://github.com/acme/app/pull/57'])
+    // On the task, but not made by it: another task may have opened it.
+    expect((await getTask(task.id)).link_record?.map((r) => r.how)).toEqual(['linked'])
+  })
+
+  it('a push that landed is made by the task though a later command of the line failed', async () => {
+    const { task } = await addTask({ title: 'Fix', project: 'Local', source: 'local' } as never)
+    await use(task.id, 'tu-2c', 'git push origin main && bun run smoke')
+    await result(task.id, 'tu-2c', 'To github.com:acme/app.git\n   1a2b3c4..5d6e7f8  main -> main\nsmoke failed', true)
+    expect((await getTask(task.id)).link_record?.map((r) => [r.key, r.how])).toEqual([['commit', 'made']])
+  })
+
+  it('a review another service named in a failed run is linked, not made', async () => {
+    registerLinkKind('acme', { ...ACME_REVIEW, id: 'acme:reviews' })
+    const { task } = await addTask({ title: 'Fix', project: 'Local', source: 'local' } as never)
+    await use(task.id, 'tu-2d', 'acme-review post')
+    await result(task.id, 'tu-2d', 'cannot post, see https://review.acme.dev/reviews/CR-1001', true)
+    expect((await getTask(task.id)).link_record?.map((r) => r.how)).toEqual(['linked'])
+  })
+
+  it('records the pull request it created as made by the task', async () => {
+    const { task } = await addTask({ title: 'Fix', project: 'Local', source: 'local' } as never)
+    await use(task.id, 'tu-2b', 'gh pr create --fill')
+    await result(task.id, 'tu-2b', 'https://github.com/acme/app/pull/61')
+    expect((await getTask(task.id)).link_record).toEqual([expect.objectContaining({ target: 'https://github.com/acme/app/pull/61', how: 'made' })])
   })
 
   it('tags nothing for another command, another tool, or a result it never saw start', async () => {

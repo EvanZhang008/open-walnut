@@ -11,6 +11,7 @@
 import { bus, eventData, EventNames } from './event-bus.js'
 import { log } from '../logging/index.js'
 import { pluginLinkPatterns } from './link-kinds.js'
+import { findLinks, linkQuery, type LinkFound } from './link-record.js'
 import { droppedLinkTags, effectiveLinkPatterns, linkEntriesFromField, linkTagsInText, linkTargetOfTag, mergeLinkNames, newLinkTags, relabelLinkTags, type LinkPattern } from './link-tags.js'
 
 /** Send sources a person typed (phase.ts REOPENING_SEND_SOURCES minus the peer and letter paths). */
@@ -33,8 +34,9 @@ async function linkPatterns(): Promise<LinkPattern[]> {
 /** Add the candidates (`key:url` link tags) the task does not hold yet, and the names a session
  *  gave them (target to name). `whole`: the candidates are the session's whole list of the task's
  *  links, so the links Walnut added that it leaves out are dropped first (droppedLinkTags) and the
- *  list takes their places. Returns the tags added. */
-export async function addLinkTags(taskId: string, candidates: readonly string[], source: string, names?: Record<string, string>, opts: { whole?: boolean } = {}): Promise<string[]> {
+ *  list takes their places. `made`: a command of the task's session just created them, which the
+ *  task's link record keeps (link-record.ts) even when no place is free. Returns the tags added. */
+export async function addLinkTags(taskId: string, candidates: readonly string[], source: string, names?: Record<string, string>, opts: { whole?: boolean; made?: boolean; madeAt?: string } = {}): Promise<string[]> {
   if (candidates.length === 0) return []
   try {
     const { getTask, updateTask } = await import('./task-manager.js')
@@ -50,11 +52,13 @@ export async function addLinkTags(taskId: string, candidates: readonly string[],
     const named = names && Object.keys(names).length
       ? mergeLinkNames({ ...current, tags: [...kept.tags, ...added] }, names)
       : undefined
-    if (added.length === 0 && dropped.length === 0 && relabelLinkTags(current, candidates).length === 0 && !named) return []
+    const madeBefore = new Set((current.link_record ?? []).filter((r) => r.how === 'made').map((r) => r.target))
+    const newlyMade = !!opts.made && candidates.some((tag) => !madeBefore.has(linkTargetOfTag(tag) ?? ''))
+    if (added.length === 0 && dropped.length === 0 && relabelLinkTags(current, candidates).length === 0 && !named && !newlyMade) return []
     const before = new Set(current.tags ?? [])
     const { task } = await updateTask(taskId, {
       ...(dropped.length ? { remove_link_tags: dropped } : {}),
-      add_link_tags: [...candidates], ...(named ? { add_link_names: names } : {}),
+      add_link_tags: [...candidates], ...(newlyMade ? { made_link_tags: [...candidates], ...(opts.madeAt ? { made_links_at: opts.madeAt } : {}) } : {}), ...(named ? { add_link_names: names } : {}),
     }, { source: 'link-tags' })
     const tagged = (task.tags ?? []).filter((tag) => !before.has(tag))
     if (dropped.length) log.task.info('link tags dropped', { taskId, source, dropped })
@@ -71,6 +75,39 @@ export async function addLinkTags(taskId: string, candidates: readonly string[],
 export async function tagLinksInText(taskId: string, text: string, source: string): Promise<string[]> {
   if (!text || !/https?:\/\//i.test(text)) return []
   return addLinkTags(taskId, linkTagsInText(text, await linkPatterns()), source)
+}
+
+/** A link Walnut itself just opened for the task (a pull request from the Changed tab). */
+export async function tagMadeLink(taskId: string, url: string, source: string): Promise<string[]> {
+  return addLinkTags(taskId, linkTagsInText(url, await linkPatterns()), source, undefined, { made: true })
+}
+
+/** The links a search names when the whole of it is one link or its id (link-record.ts), with the
+ *  task that made each. Undefined for any other search. */
+export async function linksAsked(q: string): Promise<LinkFound[] | undefined> {
+  const query = linkQuery(q, await linkPatterns())
+  if (!query) return undefined
+  const { taskStoreSnapshot } = await import('./task-manager.js')
+  const tasks = await taskStoreSnapshot()
+  const found = findLinks(tasks, query)
+  for (const f of found) {
+    const maker = f.made_by && tasks.find((t) => t.id === f.made_by!.id)
+    const threads = maker ? await threadsDoneBy(maker) : []
+    if (threads.length) f.threads = threads
+  }
+  return found
+}
+
+/** The open threads that name the task as doing their work: its own, and its lead's. */
+async function threadsDoneBy(task: { id: string; parent_task_id?: string }): Promise<NonNullable<LinkFound['threads']>> {
+  const { readThreads } = await import('./org/threads-store.js')
+  const out: NonNullable<LinkFound['threads']> = []
+  for (const node of [task.parent_task_id, task.id]) {
+    if (!node) continue
+    const threads = await readThreads(node).then((f) => f.threads, () => [])
+    for (const t of threads) if (!t.closed && t.tasks?.includes(task.id)) out.push({ id: t.id, title: t.title, node })
+  }
+  return out.slice(0, 5)
 }
 
 export async function tagLinksFromReportField(taskId: string, field: string): Promise<string[]> {

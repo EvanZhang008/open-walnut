@@ -210,7 +210,11 @@ async function searchHere(req: Request, res: Response, next: NextFunction, parti
     // over a note that this server holds no threads at all.
     const kept = await import('../../replica/search-kept.js')
     const note = recallCut && (!partial || partial === kept.THREADS_MEANING_PENDING) ? kept.THREADS_MEANING_PARTIAL : partial
-    res.json({ results: slim ? await toSlimResults(results) : results, ...(note ? { partial: { ...note } } : {}) })
+    // The whole search is one link or its id (`CR-1042`, a pull request's URL): which task made it, by
+    // record; the rows below are texts that mention it.
+    const { linksAsked } = await import('../../core/link-tags-apply.js')
+    const links = await linksAsked(q)
+    res.json({ results: slim ? await toSlimResults(results) : results, ...(links ? { links } : {}), ...(note ? { partial: { ...note } } : {}) })
   } catch (err) {
     // Nobody waits for it: nothing to answer.
     if (dropped.signal.aborted) return
