@@ -11,18 +11,19 @@
  * `older_wordings` takes the ones he is through with too. Neither deletes a text.
  *
  * A message stays, named with why, that he acted on, replied to or marked unread himself, that came to him as an answer he never acted
- * on (it may hold a result the newest words do not say), whose question no message asks, that a report said after the question and he
+ * on, or is the first asking under a message of his that told him nothing else (it may hold a result the newest words do not say), whose question no message asks, that a report said after the question and he
  * has not read, that is the first post, that another message names, that the decision's box opens (ask-earlier.ts), and one that waits
  * while the newest asking is over. Nothing else he sees changes, now or after the next ordinary write
  * (thread-step-check.ts). Pure.
  */
 import { earlierAsksOf } from './ask-earlier.js';
-import { validWordings, withWordings, wordingOf } from './ask-wordings.js';
+import { toldAlone, validWordings, withWordings, wordingOf } from './ask-wordings.js';
 import type { AskWording } from './thread-reply-fields.js';
 import { carriesWords, decisionSettled, hisOwnAct, isAnswerToHim, isPointerThread, replyPlace } from './thread-requests.js';
 import { isRaw, refOf, repliesIn, withHeads, type Joined, type Raw } from './thread-one-shape.js';
 import { namesIt, type Placed, type ReadBy } from './thread-one-shape-once.js';
 import { opened, outlastsNextWrite, seenAlike, seesOf } from './thread-step-check.js';
+import { personsReply } from './thread-answer-facts.js';
 import { norm, standsIn } from './thread-text-stands.js';
 
 export const WORDING_FOUND = ['report', 'asked_again'] as const;
@@ -75,6 +76,10 @@ function into(t: Raw, x: Placed, on: Placed): { made: Raw; twice: number } {
 }
 const same = (a: Raw, b: Raw): boolean => a.req === b.req && a.reqNode === b.reqNode;
 
+/** The asking `x` is all he was told under his message, before its question was asked there again. */
+const answersThere = (x: Placed, all: readonly Placed[]): boolean => x.head.via !== undefined && personsReply(x.head as Parameters<typeof personsReply>[0])
+  && toldAlone(x.r as never, all.flatMap((y) => (y.head === x.head && y.r !== x.r && !(((y.r.askId ?? y.r.stoodUnder ?? y.r.explains) === x.r.askId) && y.r.filedAt > x.r.filedAt) ? [y.r as never] : [])));
+
 /** Why `x` stays, by what is stored of it. */
 function staysFor(x: Placed, on: Placed | undefined, was: Was, all: readonly Placed[], heads: readonly Raw[], named: ReadonlySet<string>): Why | null {
   if (x.r.from === 'opener') return 'first_post';
@@ -84,6 +89,8 @@ function staysFor(x: Placed, on: Placed | undefined, was: Was, all: readonly Pla
   if ((x.r.explains || (x.r.stoodUnder && was !== 'read')) && x.r.at >= on.r.filedAt) return 'newer_words';
   // One he never acted on, though the page asks him for the newest alone.
   if ((was !== 'read' || !x.r.acted) && (x.r.kind !== 'ask' ? isAnswerToHim(x.r) && !x.r.explains : carriesWords(x.r)) && !standsIn(x.r.text, on.r.text)) return 'an_answer';
+  // The first asking under a message of his, which told him nothing else: its words may answer him, and he has not read them.
+  if (was !== 'read' && isAsk(x.r) && answersThere(x, all) && !standsIn(x.r.text, on.r.text)) return 'an_answer';
   // The page asks him by the newest alone, so an older one that is not over may read as nothing there.
   if ((was !== 'read' || (x.r.kind === 'ask' && !decisionSettled(x.r))) && decisionSettled(on.r)) return 'question_over';
   return namesIt(x, on, all, heads, named) ? 'named' : null;

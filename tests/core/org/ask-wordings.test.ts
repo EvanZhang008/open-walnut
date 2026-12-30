@@ -106,25 +106,38 @@ describe.each([['the JSON files', false], ['the Threads database', true]] as con
     expect([after.some((r) => r.text === ONE), after.some((r) => r.wordings)]).toEqual([true, false])
   })
 
-  // The turn's end files the same words as the answer to his message: they stand in the message that asks, and have to go on standing somewhere.
-  it.each([['the agent', false], ['the report', true]] as const)('a question that is the answer to a message of his, explained anew by %s: that answer stays a message, handled, and only the asking after it changes in place', async (_who, byReport) => {
+  // The turn's end files the same words as the answer to his message: they stand in the message that asks, or are in it alone. He has to be able to read them till he acts.
+  it.each([['the agent', false, ONE], ['the agent, with no answer kept on his message', false, undefined], ['the report', true, ONE]] as const)('a question that is the answer to a message of his, explained anew by %s: that answer stays one message, his to read till he acts, and only the asking after it changes in place', async (_who, byReport, slot) => {
     const id = (await fileThreadMessage(N, { text: 'Which bed first?', via: 'chat', at: new Date().toISOString() } as never)).thread.id; await later()
+    const keeps = async () => setThreadAnswers(N, new Map([[(await one(id)).messages[0].id, { text: slot!, at: new Date().toISOString() }]]) as never)
     if (byReport) await writeThreadsFor(N, ((c: Raw) => ({ file: { ...c, threads: c.threads.map((t: Raw) => ({ ...t, reportAsk: { id: 'ask-bed1', at: new Date().toISOString(), ask: ASK, options: ['North', 'South'], explained: ONE },
       messages: t.messages.map((m: Raw) => ({ ...m, replies: [{ name: 'A1', id: 'rp-000000000001', n: 1, at: m.at, filedAt: m.at, kind: 'ask', from: 'ask', text: ONE, ask: ASK, askId: 'ask-bed1', options: ['North', 'South'], placed: true }] })) })) }, out: undefined })) as never)
     else await say(id, ONE)
-    await setThreadAnswers(N, new Map([[(await one(id)).messages[0].id, { text: ONE, at: new Date().toISOString() }]]) as never)
+    if (slot) await keeps()
     const reworded = async (words: string, tub: string) => {
       await later(); const now = new Date().toISOString()
       if (!byReport) return say(id, words)
       return writeThreadsFor(N, ((c: Raw) => ({ file: { ...c, threads: c.threads.map((t: Raw) => sayOnPlace(t as never, { id: 'ask-bed1', ask: ASK, explained: words, choices: ['North', tub] }, now, now)) }, out: undefined })) as never)
     }
     const stand = async () => { const t = await one(id), s = status5Of((await readThreads(N)).threads.find((x) => x.id === id) as never, Date.now()).messages as Raw; return [Object.values(s).filter((w) => w === 'read').length, replies(t).map((r) => [r.text, r.acted?.how, r.wordings?.map((w: Raw) => w.text)]).sort()] }
-    await reworded(TWO, 'The tub'); expect(await stand()).toEqual([0, [[ONE, 'legacy', undefined], [TWO, undefined, undefined]].sort()])
-    await reworded(THREE, 'The pots'); expect(await stand()).toEqual([0, [[ONE, 'legacy', undefined], [THREE, undefined, [TWO]]].sort()])
+    await reworded(TWO, 'The tub'); expect(await stand()).toEqual([1, [[ONE, undefined, undefined], [TWO, undefined, undefined]].sort()])
+    await reworded(THREE, 'The pots'); expect(await stand()).toEqual([1, [[ONE, undefined, undefined], [THREE, undefined, [TWO]]].sort()])
     // His next message reads nothing new into the card: no answer comes back, and the question is still asked.
     await fileThreadMessage(N, { text: 'Is the spade back?', at: new Date(Date.now() - 1).toISOString(), via: 'chat', threadId: id } as never)
-    expect(replies(await one(id)).map((r) => [r.kind, r.text, r.acted?.how]).sort()).toEqual([[byReport ? 'update' : 'ask', ONE, 'legacy'], ['ask', THREE, undefined]].sort())
-    if (!byReport) expect(await word(id, asks(await one(id)).find((r) => !r.acted)!.id)).toBe('decide')
+    expect(replies(await one(id)).map((r) => [r.kind, r.text, r.acted?.how]).sort()).toEqual([[byReport ? 'update' : 'answer', ONE, undefined], ['ask', THREE, undefined]].sort())
+    if (byReport) return
+    const asked = asks(await one(id)).find((r) => !r.acted)!
+    expect(await word(id, asked.id)).toBe('decide')
+    // He makes the choice: he had both before him, and nothing is left to read.
+    await later(); await fileThreadMessage(N, { text: 'North', at: new Date().toISOString(), via: 'follow-up', threadId: id, re: (await one(id)).messages[0].id, drewTo: new Date().toISOString(), answers: { ask_id: asked.askId } } as never)
+    expect(replies(await one(id)).map((r) => [r.text, !!r.acted]).sort()).toEqual([[ONE, true], [THREE, true]].sort())
+  })
+
+  it('the beginning of that answer is a message by itself already: the whole words stay one too, and no word of them is in the list alone', async () => {
+    const id = (await fileThreadMessage(N, { text: 'Which bed first?', via: 'chat', at: new Date().toISOString() } as never)).thread.id; await later()
+    await setThreadAnswers(N, new Map([[(await one(id)).messages[0].id, { text: `${ONE.slice(0, 14)}\u2026`, at: new Date().toISOString() }]]) as never); await later()
+    await say(id, ONE); await later(); await say(id, TWO); await later(); await say(id, THREE)
+    expect(replies(await one(id)).map((r) => [r.kind, r.text, r.acted?.how, r.wordings?.map((w: Raw) => w.text)])).toEqual([['answer', `${ONE.slice(0, 14)}\u2026`, undefined, undefined], ['answer', ONE, undefined, undefined], ['ask', THREE, undefined, [TWO]]])
   })
 
   it('he types in the Request before his page drew the new words: they are not read, and the question asks on', async () => {
@@ -211,7 +224,7 @@ describe.each([['the JSON files', false], ['the Threads database', true]] as con
     old(300, [asked(300), under(300, 2, ONE, { acted: { at: at(9), how: 'ack', by: 'human' } }), under(300, 3, TWO, { unread: { at: at(9), by: 'human' } })]),
     old(400, [asked(400), under(400, 2, ONE, { stoodUnder: 'ask-gone' })]),
     old(500, [asked(500)]),
-    // Three askings that all wait, two left open, and an explanation he has not read.
+    // Three askings that all wait, two left open, and an explanation he has not read. The first is all he was told under his message.
     old(600, [asked(600, { name: 'A1', id: rp(609), text: ONE, keptOpen: at(3), undecided: true }), asked(600, { name: 'A2', id: rp(608), n: 2, at: at(3), filedAt: at(3), text: TWO, keptOpen: at(4), undecided: true }), under(600, 3, 'The south bed is sandy.', { ...wait, at: at(5), stoodUnder: undefined, explains: 'ask-bed600', noAnswer: undefined }), asked(600, { name: 'A4', n: 4, at: at(9), filedAt: at(9) })]),
     // An answer of the agent he has not read, which the newest words do not hold.
     old(700, [asked(700, { name: 'A1', id: rp(709), text: 'The spade is in the shed. The north bed is dug.', from: 'answer' }), asked(700, { name: 'A2', n: 2, at: at(5), filedAt: at(5) })]),
@@ -230,15 +243,15 @@ describe.each([['the JSON files', false], ['the Threads database', true]] as con
   const back = async (name: 'waiting_wordings' | 'older_wordings', written: string) => { const dry = await takeOneShapeBack('all', { step: name, dryRun: true, written }); await takeOneShapeBack('all', { step: name, dryRunAt: dry.at, written }) }
   const listOf = async (n: number) => replies(await one(th(n))).map((r) => [r.id, r.wordings?.map((w: Raw) => w.text)])
 
-  it('first those alone that wait for him: the newest is all that waits on the card, and all of it goes back', async () => {
+  it('first those alone that wait for him: beside the first words he was told the newest is all that waits on the card, and all of it goes back', async () => {
     await put(cards())
     const before = await stored(), dry = await runOneShape({ dryRun: true, step: 'waiting_wordings' })
     expect(await stored(), 'a dry run writes nothing').toEqual(before)
     expect([dry.steps, dry.not_adding_up]).toMatchObject([['waiting_wordings'], { count: 0, first: [] }])
-    expect(dry.older_wordings).toMatchObject({ moved: { messages: 3, threads: 1, questions: 1, unread: 1, asks: 2 }, stays: { messages: 1, why: { newer_words: 1 } } })
-    expect(dry.older_wordings!.by_thread.first[0]).toMatchObject({ thread: th(600), moved: 3, unread: 1, asks: 2 })
+    expect(dry.older_wordings).toMatchObject({ moved: { messages: 2, threads: 1, questions: 1, unread: 1, asks: 1 }, stays: { messages: 2, why: { newer_words: 1, an_answer: 1 } } })
+    expect(dry.older_wordings!.by_thread.first[0]).toMatchObject({ thread: th(600), moved: 2, unread: 1, asks: 1 })
     const wrote = await runOneShape({ dryRunAt: dry.at, step: 'waiting_wordings' })
-    expect(await listOf(600)).toEqual([[rp(600), [ONE, TWO, 'The south bed is sandy.']]])
+    expect(await listOf(600)).toEqual([[rp(609), undefined], [rp(600), [TWO, 'The south bed is sandy.']]])
     expect([await word(th(600), rp(600)), (await seen())[th(600)]!.slice(0, 2)]).toEqual(['decide', ['decide', 0]])
     for (const n of [100, 200, 300, 400, 500, 700, 800, 900, 1000]) expect(replies(await one(th(n)))).toEqual(replies(before.find((t) => t.id === th(n))!))
     await back('waiting_wordings', wrote.at)
@@ -249,7 +262,7 @@ describe.each([['the JSON files', false], ['the Threads database', true]] as con
     await put(cards()); const first = await runOneShape({ dryRun: true, step: 'waiting_wordings' }); await runOneShape({ dryRunAt: first.at, step: 'waiting_wordings' })
     const before = await stored(), saw = await seen(), dry = await runOneShape({ dryRun: true, step })
     expect(dry.not_adding_up).toMatchObject({ count: 0, first: [] })
-    expect(dry.older_wordings).toMatchObject({ moved: { messages: 5, threads: 3, questions: 3, unread: 0, asks: 0, characters: 3 * ONE.length + TWO.length + THREE.length }, stays: { messages: 6, why: { newer_words: 1, his_act: 2, no_question: 1, an_answer: 1, shown_earlier: 1 } } })
+    expect(dry.older_wordings).toMatchObject({ moved: { messages: 5, threads: 3, questions: 3, unread: 0, asks: 0, characters: 3 * ONE.length + TWO.length + THREE.length }, stays: { messages: 7, why: { newer_words: 1, his_act: 2, no_question: 1, an_answer: 2, shown_earlier: 1 } } })
     const wrote = await runOneShape({ dryRunAt: dry.at, step })
     expect(wrote.older_wordings).toEqual(dry.older_wordings)
     expect(await listOf(100)).toEqual([[rp(100), [ONE, TWO]]])
@@ -266,8 +279,8 @@ describe.each([['the JSON files', false], ['the Threads database', true]] as con
     await put(cards())
     const dry = await countsOnly({ tasks: [N] }) as Raw
     expect(dry).toMatchObject({ ok: true })
-    expect(dry.counts.older_wordings).toMatchObject({ made: 8, threads: 4, unread: 1, asks: 2, left: { newer_words: 1, his_act: 2, no_question: 1, an_answer: 1, shown_earlier: 1 } })
+    expect(dry.counts.older_wordings).toMatchObject({ made: 7, threads: 4, unread: 1, asks: 1, left: { newer_words: 1, his_act: 2, no_question: 1, an_answer: 2, shown_earlier: 1 } })
     expect(await countsOnly({ tasks: [N], dryRunAt: dry.at })).toMatchObject({ ok: true, counts: dry.counts })
-    expect([await listOf(100), await listOf(600)].map((x) => x.length)).toEqual([1, 1])
+    expect([await listOf(100), await listOf(600)].map((x) => x.length)).toEqual([1, 2])
   })
 })

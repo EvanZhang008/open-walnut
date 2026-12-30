@@ -11,8 +11,9 @@
  * then, read (`stoodUnder`), and the later ones go into the list of that one: one message for a question. Pure.
  */
 import type { AskWording } from './thread-reply-fields.js';
-import type { ThreadReply } from './thread-requests.js';
+import { hisOwnAct, isTold, type ThreadReply } from './thread-requests.js';
 import type { Edit } from './thread-requests-edit.js';
+import { personsReply } from './thread-answer-facts.js';
 import { norm, standsIn } from './thread-text-stands.js';
 
 const isWording = (x: unknown): x is AskWording => !!x && typeof x === 'object' && typeof (x as AskWording).text === 'string' && typeof (x as AskWording).at === 'string';
@@ -60,6 +61,24 @@ export function lastWordsOf(e: Edit, id: string): { key: string; name: string } 
 export function answersHis(e: Edit, text: string): boolean {
   const others = e.keys().flatMap((key) => e.head(key)!.replies()).filter((r) => norm(r.text) !== norm(text));
   return e.msgs.some(({ answer }) => !!answer?.text.trim() && standsIn(answer.text, text) && !others.some((r) => standsIn(answer.text, r.text)));
+}
+
+/** `r` is all he was told, of it and those `beside` it under one message: a piece of the same words, whole or cut short, is no other telling. */
+export const toldAlone = (r: Pick<ThreadReply, 'text'>, beside: ReadonlyArray<Pick<ThreadReply, 'text' | 'told' | 'mergeOf'>>): boolean =>
+  beside.every((x) => isTold(x) || !!x.mergeOf || norm(r.text).includes(norm(x.text).replace(/\u2026$/, '').trimEnd()));
+
+/** He acted on something that came on the card at `at` or later: he had the words of then before him. */
+export const actedSince = (e: Edit, at: string): boolean => e.keys().some((key) => e.head(key)!.replies().some((r) => r.at >= at && hisOwnAct(r.acted?.how) && !r.acted!.there));
+
+/**
+ * The question `r` answers a message of his: its words are all he was told under that message, or the answer stored there. They may hold more
+ * than their question's explanation, so where the question is explained anew they stay a message, his to read till he acts on it or on what
+ * came after it. Once such a message stands there the asking after it is no answer: one for a question, however often it is put otherwise.
+ */
+export function answersWithAsk(e: Edit, key: string, r: ThreadReply): boolean {
+  if (answersHis(e, r.text)) return true;
+  const head = e.head(key)!, i = head.home(r);
+  return i >= 0 && personsReply(e.msgs[i]!) && toldAlone(r, head.replies().filter((x) => x.name !== r.name && head.home(x) === i));
 }
 
 /** The message `on` says `was` no more: kept in its list. */
