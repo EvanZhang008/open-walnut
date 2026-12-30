@@ -10,9 +10,27 @@
  * `pack=<file>`; `full=<words>` instead when the pack would be the whole history and the disk has no
  * room for one more copy of it (5 GB, or a tenth of a smaller disk, stays free). The commit: the newest main, or the checkout's own HEAD when that branch has
  * commits of its own from the last 14 days (a feature branch, a lead's copy).
+ *
+ * `objects_kb`: the KB of an object folder ($1, $2 how deep) and the ones it borrows from, five deep as
+ * git follows them: its packs, and its loose files by 16 of their 256 folders, whose names are even
+ * hashes. A count of every loose file took minutes on a big pile (integrations/git-loose-space.ts). A
+ * size that cannot be read ends the script; it is never taken for no size.
  */
 export const PICK_BASE = `
 set -eu
+objects_kb() (
+  cd "$1" || exit 1
+  n=1
+  if [ -d pack ]; then n=$((n + $(du -sk pack | cut -f1))); fi
+  for d in [0-9a-f]7; do if [ -d "$d" ]; then n=$((n + 16 * $(du -sk "$d" | cut -f1))); fi; done
+  if [ -f info/alternates ] && [ "$2" -lt 5 ]; then
+    while IFS= read -r a; do
+      case "$a" in ''|'#'*) continue ;; esac
+      if [ -d "$a" ]; then n=$((n + $(objects_kb "$a" $(($2 + 1))))); fi
+    done < info/alternates
+  fi
+  echo "$n"
+)
 cd "$1"
 top=$(git rev-parse --show-toplevel); cd "$top"
 head=$(git rev-parse HEAD)
@@ -32,7 +50,7 @@ if [ -n "$3" ] && git cat-file -e "$3^{commit}" 2>/dev/null; then have=$3; fi
 if [ -n "$3" ] && [ -z "$have" ]; then echo "unknown=$3"; exit 0; fi
 if [ "$sha" = "$have" ]; then exit 0; fi
 if [ -z "$have" ]; then
-  need=$(git count-objects -v | { n=0; while read -r k v; do case "$k" in size:|size-pack:) n=$((n + v)) ;; alternate:) n=$((n + $(du -sk "$v" | cut -f1))) ;; esac; done; echo "$n"; })
+  need=$(objects_kb "$(git rev-parse --git-path objects)" 0)
   if ! df -Pk "$HOME" | awk -v need="$need" 'NR==2 { keep=$2/10; if (keep>5242880) keep=5242880; ok=($4-need>=keep) } END { exit !ok }'; then
     echo "full=its disk has no room for a copy of the history ($((need / 1024)) MB)"; exit 0
   fi

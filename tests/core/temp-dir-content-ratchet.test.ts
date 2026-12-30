@@ -99,7 +99,7 @@ const ALLOWED: Record<string, [number, string]> = {
   'src/integrations/git-maintenance.ts': [1, WHY.THROWAWAY],
   'src/integrations/git-sync.ts': [1, WHY.THROWAWAY],
   'src/lib/cli-private-tmp.ts': [2, "a private temp dir for one CLI run, with TMPDIR pointed at it, removed after it"],
-  'src/lib/daemon-dir.ts': [14, WHY.PLACES],
+  'src/lib/daemon-dir.ts': [16, WHY.PLACES],
   'src/lib/demo-terminal-dir.ts': [1, WHY.PLACES],
   'src/lib/github-commit-check.ts': [1, WHY.CACHE],
   'src/lib/tool-answer-fit.ts': [2, WHY.CACHE],

@@ -13,23 +13,18 @@
  * inside the words' row. Calls that are no step (a question, a plan, an agent's
  * card) stay on screen either way.
  */
-import { beforeAll, describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { parseHTML } from 'linkedom'
 import type { SessionHistoryMessage, SessionHistoryTool } from '../../web/src/types/session'
 
-let SM: typeof import('../../web/src/components/sessions/SessionMessage')
-let outbound: typeof import('../../web/src/components/sessions/session-outbound')
-let rows: typeof import('../../web/src/components/sessions/fold-rows')
-beforeAll(async () => {
-  const dom = parseHTML('<!DOCTYPE html><html><head></head><body></body></html>')
-  Object.assign(globalThis, { window: dom.window, document: dom.document })
-  // After the document exists: the markdown sanitizer binds to it at import.
-  SM = await import('../../web/src/components/sessions/SessionMessage')
-  outbound = await import('../../web/src/components/sessions/session-outbound')
-  rows = await import('../../web/src/components/sessions/fold-rows')
-})
+const dom = parseHTML('<!DOCTYPE html><html><head></head><body></body></html>')
+Object.assign(globalThis, { window: dom.window, document: dom.document })
+// After the document exists: the markdown sanitizer binds to it at import.
+const SM = await import('../../web/src/components/sessions/SessionMessage')
+const outbound = await import('../../web/src/components/sessions/session-outbound')
+const rows = await import('../../web/src/components/sessions/fold-rows')
 
 const done = '{"outcome":"Delivered."}'
 /** One of every kind of call: generic, the sends (MCP and the CLI's), Walnut's messaging ops, the cards. */

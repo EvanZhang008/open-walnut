@@ -1,5 +1,5 @@
 /** The scripts a pod's working copy is made with, on real git repositories: the newest commits travel, a branch of its own wins, a copy already there stays. */
-import { execFileSync } from 'node:child_process'
+import { execFileSync, spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -119,6 +119,25 @@ describe('a pod\'s working copy', () => {
     df(20_000_000)
     expect(pick(src, '').pack).toMatch(/base\.pack$/)
     expect(packs()).toHaveLength(2)
+  })
+
+  it('the history\'s size: loose files by a sample of their folders, a borrowed checkout\'s too, and one that cannot be read is no pack', () => {
+    const shared = path.join(root, 'shared')
+    execFileSync('git', ['clone', '-q', '--shared', src, shared], { env: ENV })
+    const bin = path.join(root, 'bin'); fs.mkdirSync(bin)
+    const program = (name: string, body: string) => fs.writeFileSync(path.join(bin, name), `#!/bin/sh\n${body}\n`, { mode: 0o755 })
+    const pick = (from: string) => spawnSync('/bin/sh', ['-c', PICK_BASE, 'sh', from, '', ''], { encoding: 'utf8', env: { ...ENV, HOME: home, PATH: `${bin}:${process.env.PATH}` } })
+    // 100 GB with 8 MB past what stays free: room for this small history.
+    program('df', `printf 'Filesystem 1024-blocks Used Available Capacity Mounted\\n/dev/x 104857600 1 ${5_242_880 + 8192} 1%% /\\n'`)
+    for (const from of [src, shared]) expect(linesOf(pick(from).stdout).pack, from).toMatch(/base\.pack$/)
+    // One loose megabyte in a folder of the sample stands for sixteen.
+    const folder = path.join(src, '.git', 'objects', '07'); fs.mkdirSync(folder, { recursive: true })
+    fs.writeFileSync(path.join(folder, 'a'.repeat(38)), Buffer.alloc(1024 * 1024, 1))
+    for (const from of [src, shared]) expect(linesOf(pick(from).stdout).full, from).toMatch(/no room for a copy of the history \(1[6-9] MB\)/)
+    program('du', 'exit 1')
+    const blind = pick(src)
+    expect(blind.status).not.toBe(0)
+    expect(linesOf(blind.stdout).pack).toBeUndefined()
   })
 
   it('only its own pack folder is ever dropped', () => {

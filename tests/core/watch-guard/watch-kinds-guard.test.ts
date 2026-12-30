@@ -33,6 +33,7 @@ const ARMS_NOTHING: Record<string, string> = {
   thread_file: 'at is when the user said it',
   health_alarm_set: 'muted_until ends a mute: the alarm judges again by itself',
   task_switch_engine: 'when picks now or the end of the turn',
+  task_move: 'when picks now or the end of the turn',
   team_stop: 'when picks now or the end of the turn',
   hint_set: 'every_turns is a pace of a line in a message',
   router_route: 'deadline is a day written on the question card the user reads',

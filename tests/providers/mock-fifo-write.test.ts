@@ -63,6 +63,7 @@ describe('writeFifoLine', () => {
 const OWN_FIFO_WRITERS: Record<string, string> = {
   'tests/helpers/mock-fifo-write.mjs': 'the one writer',
   'tests/helpers/fifo-epipe-proc.ts': 'a probe of acp-survive.ts, the product code, which owns that write',
+  'tests/helpers/no-temp-preload.ts': 'reads the flags of an open to refuse a write under the temp dir; it opens nothing for writing',
 }
 
 describe('mock FIFO writes go through writeFifoLine', () => {

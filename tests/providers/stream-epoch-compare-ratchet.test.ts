@@ -45,6 +45,7 @@ const UNRELATED_EPOCHS: Record<string, string> = {
   'src/providers/leader-core.ts': 'leader epoch',
   'src/providers/oneshot-client.ts': 'connection epoch',
   'src/providers/port-scan-core.ts': 'port scan epoch',
+  'src/providers/trigger-state-seed-core.ts': 'trigger state epoch',
   'src/web/routes/browser-view-stream.ts': 'browser view stream epoch',
 }
 

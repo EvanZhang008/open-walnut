@@ -13,6 +13,7 @@
  */
 import { log } from '../../logging/index.js';
 import type { SessionHistoryMessage, SessionHistoryTool } from '../session-history.js';
+import { cliHostOf } from './session-row-owner.js';
 import type { EngineSwitchState, LeftRunning, RunningItem, SessionRecord } from '../types.js';
 
 /** At most this many of each kind are named one by one; the rest are counted. */
@@ -222,7 +223,7 @@ export async function tellCutShort(taskId: string, sw: EngineSwitchState, why: s
     const { sessionCronLines } = await import('../transfer/engine-records.js');
     const messages = (await readActiveContext(rec)).messages;
     const { brief } = await describeRunning({
-      live: sw.left_running, messages, from: hostLabel(rec.host || '__local__'), commandsOf: (ids) => toolWords(rec, ids), crons: sessionCronLines(messages), toOldSession: true,
+      live: sw.left_running, messages, from: hostLabel(cliHostOf(rec)), commandsOf: (ids) => toolWords(rec, ids), crons: sessionCronLines(messages), toOldSession: true,
     });
     const turn = sw.asked_person ? 'You were waiting for the user\'s answer to a question or a permission prompt, and that prompt is gone: ask it again if the work still needs it.'
       : sw.turn_cut ? 'Your running turn was stopped for it, so its last step may not have finished: check it, then go on with what you were doing.' : '';

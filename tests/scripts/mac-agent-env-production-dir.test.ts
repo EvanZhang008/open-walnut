@@ -44,7 +44,9 @@ describe('the run\'s own environment keeps its processes off the production\'s r
       for (const d of ['machine', 'tmp', 'bin', 'run']) fs.mkdirSync(path.join(R, d), { recursive: true })
       fs.writeFileSync(path.join(R, 'spy.mjs'), SPY)
       const load = (env: Record<string, string>) => spawnSync(process.execPath, ['--preload', path.join(R, 'spy.mjs'), '-e', "await import('./scripts/leader-switch/mac-load-check.ts')"], { cwd: REPO, env, encoding: 'utf8', timeout: 120_000 })
-      const env = { ...agentEnvFor(R, false), PATH: process.env.PATH ?? '' }
+      // Code given with -e in a git checkout names its data folder (src/lib/unnamed-home.ts): the run's own, the one its HOME gives.
+      const run = agentEnvFor(R, false)
+      const env = { ...run, PATH: process.env.PATH ?? '', OPEN_WALNUT_HOME: path.join(run.HOME!, '.open-walnut') }
       const with_ = load(env)
       expect(with_.status, with_.stderr.slice(-1500)).toBe(0)
       expect(with_.stderr.split('\n').filter((l) => l.startsWith('PRODUCTION-DIR '))).toEqual([])

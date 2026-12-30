@@ -194,6 +194,7 @@ vi.mock('../../../src/core/sessions/task-start.js', async (orig) => ({
 import { WALNUT_HOME } from '../../../src/constants.js';
 import { addTask, getTask, linkSession, updateTaskRaw, _resetForTesting } from '../../../src/core/task-manager.js';
 import { bus, EventNames } from '../../../src/core/event-bus.js';
+import { keptWork } from '../../../src/lib/kept-work.js';
 import { closeDb as closeTaskDb } from '../../../src/core/task-db.js';
 import { closeDb as closeSessionDb } from '../../../src/core/session-db.js';
 import { createSessionRecord, getSessionByClaudeId, getSessionsForTask, updateSessionRecord, _resetSessionTrackerForTesting } from '../../../src/core/session-tracker.js';
@@ -2886,7 +2887,8 @@ describe('task_move takes along what was running', () => {
     W.stopRefused.add(made);
     W.owner.set(made, { alive: true, hold: 'turn' });
     await expect(requestEngineSwitch({ taskId, engine: 'claude', host: 'cloud', message: 'Carry on.', source: 'ui', when: 'now' })).rejects.toBeTruthy();
-    await new Promise((r) => { setTimeout(r, 1_500); });
+    // A notice this failure started, if any, is under way by now (engine-switch.ts fail): it ends before the queue is read.
+    await Promise.all(keptWork('moveCutNotice').running);
     const rows = (await getStore()).queues[sid] ?? [];
     expect(rows.map((r) => r.message).join('\n')).not.toContain('npm run dev -- --port 5199');
   }, 120_000);

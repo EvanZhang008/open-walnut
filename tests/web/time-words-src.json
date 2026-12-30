@@ -16,16 +16,12 @@
     "why": "machine: day keys and the system zone for Walnut Health buckets"
   },
   "src/core/hosts/cert-warning-time.ts": {
-    "n": 1,
-    "why": "machine: slot math for when the SSH certificate warning goes out"
+    "n": 2,
+    "why": "machine: slot math for when the SSH certificate warning goes out (the hour of the expiry, and the zone it is read in)"
   },
   "src/core/hosts/fleet.ts": {
     "n": 1,
     "why": "machine: the start of the fleet spend window"
-  },
-  "src/core/hosts/ssh-cert-expiry-alert.ts": {
-    "n": 1,
-    "why": "machine: the zone passed to the warning slot math"
   },
   "src/core/org/recent-work.ts": {
     "n": 1,

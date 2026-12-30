@@ -442,13 +442,16 @@ export async function patchRoutine(id: string, body: unknown, origin?: string, o
   try {
     const job = await service.update(id, patch, opts);
     log.web.info('routine updated via shared core', { jobId: id });
+    const arm = () => pushTriggersFor([before?.check?.host, job.check?.host, clockHostOf(before), clockHostOf(job)]);
     if (release) {
+      // The move pushes each host's own link; this reaches a host whose link is down through its machine's other names too.
+      const moved = moveTriggerMemory(id, from!, to!, release).then((m) => { arm(); return m; });
       // Its fires in flight may take half a minute to settle; past that the answer says it follows.
       const { withDeadline } = await import('../../lib/with-deadline.js');
-      const memory = await withDeadline<'carried' | 'nothing' | 'lost' | 'later'>(moveTriggerMemory(id, from!, to!, release), TRIGGER_MEMORY_ANSWER_MS, () => 'later');
+      const memory = await withDeadline<'carried' | 'nothing' | 'lost' | 'later'>(moved, TRIGGER_MEMORY_ANSWER_MS, () => 'later');
       return { ...owned({ job }), memory };
     }
-    pushTriggersFor([before?.check?.host, job.check?.host, clockHostOf(before), clockHostOf(job)]);
+    arm();
     return owned({ job });
   } catch (err) {
     // A push meanwhile may have dropped it from the host it stays on.
