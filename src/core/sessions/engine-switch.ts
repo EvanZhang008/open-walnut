@@ -59,7 +59,7 @@ import { writeMarksWhenHere } from './held-session-marks.js';
 import { rowsInCli, takeUnreadLines } from './unread-lines.js';
 import { pushHostSliceForSession, takeSessionFromHostCopy } from '../host-slice-sync.js';
 import { carryPersonStop, heldByPersonStop } from './person-stop.js';
-import { isSwitchStop } from './switch-stop.js';
+import { onlySwitchStop } from './end-cause.js';
 import { briefOf, hostPath, landHeldRows, putBackStopped, releaseMoveHeld, releaseToOldSession, stashSwitchContext, takeQueuedRows, untilRowHere, writeTaskTranscript, type HeldRow } from './engine-switch-io.js';
 import { newSwitchProgress, pauseForRestart, type SwitchProgress } from './engine-switch-restart.js';
 import { interruptedByShutdown, isServerStopping } from '../server-stopping.js';
@@ -1099,12 +1099,10 @@ async function handOver(
   // was to start with waits there for that (person-stop.ts). Read now, not as the switch began.
   const stoppedByPerson = async () => (state.by === 'human' ? null : heldByPersonStop(await tracker.getSessionByClaudeId(old.claudeSessionId).catch(() => null) ?? old));
   const waits = prepared.message && await stoppedByPerson() ? prepared.message : undefined;
-  if (waits) {
-    log.session.info('engine switch: a person stopped the task; the new session starts idle', { taskId, switchId: state.id, from: old.claudeSessionId });
-    // Noted first, so a restart before it is queued there queues it then (engine-switch-watch.ts).
-    await tm.updateTaskRaw(taskId, (cur) => (cur.engine_switch?.id === state.id ? { engine_switch: { ...cur.engine_switch, start_message: waits } } : null), { source: 'engine-switch', emitEvent: false });
-  }
+  if (waits) log.session.info('engine switch: a person stopped the task; the new session starts idle', { taskId, switchId: state.id, from: old.claudeSessionId });
   try {
+    // Noted first, so a restart before it is queued there queues it then (engine-switch-watch.ts).
+    if (waits) await tm.updateTaskRaw(taskId, (cur) => (cur.engine_switch?.id === state.id ? { engine_switch: { ...cur.engine_switch, start_message: waits } } : null), { source: 'engine-switch', emitEvent: false });
     // On record before anything starts: a server that dies here (no stop to write `interrupted`) must not take a session
     // nobody confirmed for the one that took over.
     if (state.move) {
@@ -1696,7 +1694,7 @@ async function stopTurnForSwitch(sessionId: string): Promise<void> {
     await new Promise((r) => setTimeout(r, 250));
   }
   // The task stays on it: the stop would end it later, and hold its messages until then (replaced-session.ts).
-  if (stopId) await (await import('./session-stop.js')).sessionStops.withdraw(sessionId, stopId, 'the turn the switch or move stopped did not end', isSwitchStop).catch(() => false);
+  if (stopId) await (await import('./session-stop.js')).sessionStops.withdraw(sessionId, stopId, 'the turn the switch or move stopped did not end', onlySwitchStop).catch(() => false);
   await putBackStopped(sessionId, waiting);
   // Never read and start over a turn that may still be changing files: the switch fails and the
   // task stays on this session (the caller restores it).

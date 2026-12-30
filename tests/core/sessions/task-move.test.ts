@@ -2002,17 +2002,24 @@ describe('task_move', () => {
       });
     }, 120_000);
 
-    it('a person stops the session while that stop waits: theirs is not withdrawn, and nothing goes back in line', async () => {
+    it.each([['before the switch asks its own', true], ['while that one waits', false]])('a person stops the session, %s: theirs is not withdrawn, and nothing goes back in line', async (_name, first) => {
       await stuckTurn({ ok: false, error: 'not now' }, async (taskId, sid) => {
         const { sessionStops } = await import('../../../src/core/sessions/session-stop.js');
-        const moving = requestEngineSwitch({ taskId, engine: 'claude', host: 'cloud', message: 'Carry on.', source: 'test', when: 'now' }).catch((e: unknown) => e);
-        await vi.waitFor(async () => expect((await getSessionByClaudeId(sid))?.stopRequest?.state).toBe('pending'), { timeout: loadScaled(30_000), interval: 20 });
-        await sessionStops.request(sid, { by: 'human', why: 'asked' });
-        expect(await moving).toMatchObject({ code: 'turn_not_stopped' });
-        const stop = (await getSessionByClaudeId(sid))?.stopRequest;
-        expect(stop).toMatchObject({ state: 'pending', by: 'human' });
-        expect((await rowsOf(sid)).filter(([, st]) => st === 'pending')).toEqual([]);
-        await sessionStops.withdraw(sid, stop!.id, 'the test is over');
+        const { markPersonStop } = await import('../../../src/core/sessions/person-stop.js');
+        const pressStop = async () => { await markPersonStop(sid, 'person', 'session'); await sessionStops.request(sid, { by: 'human', why: 'asked' }); };
+        let pressed: Promise<void> | undefined;
+        bus.subscribe('test-his-stop', (e) => { if (first && (e as { name?: string }).name === EventNames.SESSION_INTERRUPT) pressed ??= pressStop(); }, { global: true });
+        try {
+          const moving = requestEngineSwitch({ taskId, engine: 'claude', host: 'cloud', message: 'Carry on.', source: 'test', when: 'now' }).catch((e: unknown) => e);
+          await vi.waitFor(async () => expect((await getSessionByClaudeId(sid))?.stopRequest?.state).toBe('pending'), { timeout: loadScaled(30_000), interval: 20 });
+          if (!first) pressed = pressStop();
+          expect(await moving).toMatchObject({ code: 'turn_not_stopped' });
+          await pressed;
+          const stop = (await getSessionByClaudeId(sid))?.stopRequest;
+          expect(stop).toMatchObject({ state: 'pending', by: 'human' });
+          expect((await rowsOf(sid)).filter(([, st]) => st === 'pending')).toEqual([]);
+          await sessionStops.withdraw(sid, stop!.id, 'the test is over');
+        } finally { bus.unsubscribe('test-his-stop'); }
       });
     }, 120_000);
 

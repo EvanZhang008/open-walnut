@@ -23,7 +23,7 @@ import { thisMachine } from '../own-machine.js';
 import type { SessionRecord } from '../types.js';
 import { cliHostOf } from './session-row-owner.js';
 import { refusedStop } from './stop-refusals.js';
-import { isSwitchStop } from './switch-stop.js';
+import { onlySwitchStop } from './end-cause.js';
 
 export type OwnerHold = 'turn' | 'background' | 'idle';
 
@@ -145,7 +145,7 @@ export async function endReplacedSession(rec: Rec, opts: { by?: string; taskId?:
   // do not end the session later and its fence does not hold the task's next messages.
   if (stopId) {
     const { sessionStops } = await import('./session-stop.js');
-    await sessionStops.withdraw(sid, stopId, 'the switch or move it was for did not go ahead', isSwitchStop).catch(() => false);
+    await sessionStops.withdraw(sid, stopId, 'the switch or move it was for did not go ahead', onlySwitchStop).catch(() => false);
   }
   log.session.warn('replaced session: its CLI may still run; the new session does not start', { sessionId: sid, taskId: opts.taskId, host, why, ownerAnswered: !!view });
   const where = host === '__local__' ? thisMachine() : host;

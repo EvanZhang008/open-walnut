@@ -353,13 +353,13 @@ async function resumeOne(task: Pick<Task, 'id'>, sw: EngineSwitchState): Promise
       if (old) await releaseToOldSession(task.id, old.claudeSessionId);
       const error = `A restart cut this ${sw.move ? 'move' : 'switch'} short, and the session it was starting could not be stopped (${live}), so it did not run again. The task stays on its session; stop that session, then ask again.`;
       log.session.warn('engine switch: a cut start may still run; the switch does not run again', { taskId: task.id, switchId: sw.id, why: live });
-      await updateTaskRaw(task.id, { engine_switch: { ...sw, state: 'failed', error, held_rows: undefined, resume_session_id: undefined, resume_message: undefined, interrupted: undefined } }, { source: 'engine-switch', emitEvent: true });
+      await updateTaskRaw(task.id, { engine_switch: { ...sw, state: 'failed', error, held_rows: undefined, resume_session_id: undefined, resume_message: undefined, start_message: undefined, interrupted: undefined } }, { source: 'engine-switch', emitEvent: true });
       await tellSwitchAsker([endOfSwitch(task.id, sw, error)]);
       return;
     }
     // An unconfirmed start is stopped: the next run starts clean of it.
     const interrupted = sw.interrupted ? { ...sw.interrupted, unconfirmed_start: undefined } : undefined;
-    await updateTaskRaw(task.id, { engine_switch: { ...sw, state: 'pending', held_rows: undefined, resume_session_id: undefined, resume_message: undefined, interrupted } }, { source: 'engine-switch', emitEvent: true });
+    await updateTaskRaw(task.id, { engine_switch: { ...sw, state: 'pending', held_rows: undefined, resume_session_id: undefined, resume_message: undefined, start_message: undefined, interrupted } }, { source: 'engine-switch', emitEvent: true });
   }
   // The watch looks at once and keeps the deadlines (counted from `sw.at`, kept on the task).
   watchPendingSwitch(task.id, sw.from_session_id);
