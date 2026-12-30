@@ -98,9 +98,9 @@ describe('causeKeyForError — host connectivity signatures', () => {
       .toBeUndefined();
   });
 
-  it('groups the start-failure wordings the live feed held ungrouped (2026-09-29)', () => {
+  it('groups the start-failure wordings of one unreachable host', () => {
     // The WebSocket connect path says "timeout", the socket layer "timed out";
-    // seven transport-start cards for one frozen daemon shared no group.
+    // both must match, or the start cards for one frozen daemon share no group.
     expect(causeKeyForError({ text: 'transport start failed\nWebSocket connection timeout.', host: 'clouddev' }))
       .toBe('host:clouddev');
     // The remote daemon-dir probe names the host in its own sentence.
@@ -144,8 +144,8 @@ describe('hostCauseKey / hostOfCauseKey', () => {
  * Every sentence the host network's dial explainer can say about a host is a
  * link-down cause naming that host. Driven through every answer the link gives
  * (offline, online, unknown), so a new sentence there that this file does not
- * know fails here (2026-11-21: "Host network: clouddev is reachable, but the
- * Walnut daemon there did not answer" became its own start-failure card).
+ * know fails here. An unrecognised sentence would become its own start-failure
+ * card instead of joining the host's group.
  */
 describe('the host network dial sentences are host outages', () => {
   it('each answer of the link names the host as the cause', async () => {
@@ -182,7 +182,7 @@ describe('the host network dial sentences are host outages', () => {
 
   it('the cause survives the sentence being quoted inside another', () => {
     expect(causeKeyForError({
-      text: 'Could not reach clouddev: walnut: Walnut cannot reach New big clouddev right now (Host network: devbox is reachable, but the Walnut daemon there did not answer (is Walnut running there?))',
+      text: 'Could not reach box-one: walnut: Walnut cannot reach Example host box-one right now (Host network: devbox is reachable, but the Walnut daemon there did not answer (is Walnut running there?))',
     })).toBe('host:devbox');
   });
 

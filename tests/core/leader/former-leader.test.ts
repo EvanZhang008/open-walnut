@@ -25,9 +25,9 @@ describe('the machine that led before the switch', () => {
     fs.writeFileSync(path.join(dir, 'machine-facts-s1.json'), JSON.stringify({ v: 1, oldMachine: 'old-one', done: true }))
     const past = new Date(Date.now() - 60_000)
     fs.utimesSync(path.join(dir, 'machine-facts-s1.json'), past, past)
-    fs.writeFileSync(path.join(dir, 'machine-facts-s2.json'), JSON.stringify({ v: 1, oldMachine: 'evans-mac', done: true }))
+    fs.writeFileSync(path.join(dir, 'machine-facts-s2.json'), JSON.stringify({ v: 1, oldMachine: 'box-one', done: true }))
     fs.writeFileSync(path.join(dir, 'machine-facts-s3.json'), JSON.stringify({ v: 1, oldMachine: 'unfinished' }))
-    expect(await formerLeader(h)).toEqual({ hostKey: 'evans-mac', rowKey: 'evans-mac' })
+    expect(await formerLeader(h)).toEqual({ hostKey: 'box-one', rowKey: 'box-one' })
   })
 
   it('names the row\'s key apart from the credential\'s, and a record that does not read hides no other', async () => {

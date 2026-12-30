@@ -1,21 +1,20 @@
 /**
- * Four-incident replay fixtures — each 2026-07-08/09 incident's stream-file tail
- * reproduced as a fold/reconcile input, asserting the fixed pipeline converges
- * to the correct verdict. These are the permanent regression fence: if any
- * guard/fold rule regresses, the exact production wedge shape fails here.
+ * Synthetic stream-tail scenarios for the fold/reconcile pipeline. Each one
+ * builds a stream tail that disagrees with the session record and asserts the
+ * correct verdict, so a regression in any guard/fold rule fails here.
  *
- * Incidents (see memory idle_running_mismatch_two_incidents / the v3 plan):
- *   A 6c8428ac — daemon tailer offset froze (empty catch); UI idle, CLI running.
+ * Scenarios:
+ *   A: daemon tailer offset is frozen; UI idle, CLI running.
  *     Fold-side assertion: a tail with NO terminal evidence must not converge
  *     (the daemon-side self-heal is tested by the parity suite).
- *   B ed81e36d — server restart landed in the result window; record stuck
+ *   B: server restart lands in the result window; record stuck
  *     'running' while the stream tail has result+idle. Must converge.
- *   C 10e7df54 — resultEmitted seeded from a guessed task phase swallowed the
- *     real replayed result; record settled 'idle' but task wedged IN_PROGRESS.
+ *   C: resultEmitted seeded from a guessed task phase swallows the
+ *     replayed result; record settles 'idle' but task stays IN_PROGRESS.
  *     Phase-debt reconcile must advance the phase without touching the record.
- *   D 07fffbe5 — REAL sanitized event sequence from the incident stream file:
- *     an is_backgrounded full-disk grep (synth_000005) never got a terminal event;
- *     the CLI ended the turn (result turns=16 + idle). gatingBgCount must be 0
+ *   D: invented event sequence with synthetic ids, stored as a fixture:
+ *     an is_backgrounded grep (synth_000005) has no terminal event;
+ *     the CLI ends the turn (result turns=16 + idle). gatingBgCount must be 0
  *     and the verdict turnEnded.
  */
 
@@ -92,13 +91,13 @@ afterEach(async () => {
   else process.env.WALNUT_STREAMS_DIR = savedStreamsEnv
 })
 
-describe('incident A (6c8428ac) — frozen tailer: mid-turn tail must NOT converge', () => {
+describe('scenario A, frozen tailer: mid-turn tail must NOT converge', () => {
   it('a tail whose turn is visibly mid-flight (no result after anchor) refuses convergence', async () => {
     const sid = 'incident-a'
-    // The CLI was actively working when the tailer froze — the stream tail shows
+    // The CLI is still working while the tailer is frozen: the stream tail shows
     // a live turn: user → assistant output, NO result, NO idle. The reconcile
     // channel must refuse (R1: no positive terminal evidence), leaving liveness
-    // to decide — never manufacture completion for a running turn.
+    // to decide, and never manufacture completion for a running turn.
     await writeStream(sid, [user(sid), assistant(sid), assistant(sid)].join('\n') + '\n')
     await createSessionRecord(sid, '', 'proj', CWD, { pid: process.pid })
     const record = await updateSessionRecord(sid, {
@@ -112,17 +111,17 @@ describe('incident A (6c8428ac) — frozen tailer: mid-turn tail must NOT conver
   })
 })
 
-describe('incident B (ed81e36d) — restart ate the result: stuck running must converge', () => {
-  it('record wedged running + stream tail proves result(turns=14)+idle → converged', async () => {
+describe('scenario B, result lost across a restart: stuck running must converge', () => {
+  it('record stuck running + stream tail proves result(turns=3)+idle → converged', async () => {
     const sid = 'incident-b'
-    // The incident shape: turn completed overnight (result turns=14 + idle in the
-    // stream), but the server restarted exactly in the result window — the record
-    // stayed 'running' for 8.3h with nothing to pull it back.
-    await writeStream(sid, [user(sid), assistant(sid), result(sid, 14), idle(sid)].join('\n') + '\n')
+    // The turn is complete (result turns=3 + idle in the stream), but a server
+    // restart in the result window leaves the record 'running', so only the
+    // reconcile can pull it back.
+    await writeStream(sid, [user(sid), assistant(sid), result(sid, 3), idle(sid)].join('\n') + '\n')
     await createSessionRecord(sid, '', 'proj', CWD)
     const record = await updateSessionRecord(sid, {
       process_status: 'running',
-      last_status_change: new Date(Date.now() - 8.3 * 3600_000).toISOString(),
+      last_status_change: new Date(Date.now() - 2 * 3600_000).toISOString(),
     })
 
     const outcome = await reconcileProcessStatus(record, { isAlive: false })
@@ -133,7 +132,7 @@ describe('incident B (ed81e36d) — restart ate the result: stuck running must c
   })
 })
 
-describe('incident C (10e7df54) — swallowed result: task wedged IN_PROGRESS behind a settled record', () => {
+describe('scenario C, swallowed result: task stuck IN_PROGRESS behind a settled record', () => {
   it('phase debt converges the task to NEED_ACTION without touching the idle record', async () => {
     const { addTaskFull, getTask } = await import('../../src/core/task-manager.js')
     const task = await addTaskFull({
@@ -142,11 +141,11 @@ describe('incident C (10e7df54) — swallowed result: task wedged IN_PROGRESS be
     } as any)
 
     const sid = 'incident-c'
-    // Terminal state after the wedge: stream has the real turn-3 result (turns=46)
-    // + idle; the session record settled to idle (companion idle landed in the
-    // "already completed" branch); but the result event itself was swallowed by
-    // the resultEmitted guard so the task phase never advanced.
-    await writeStream(sid, [user(sid), assistant(sid), result(sid, 46), idle(sid)].join('\n') + '\n')
+    // Terminal state: the stream has a result (turns=5) + idle; the session
+    // record is settled to idle (companion idle takes the "already completed"
+    // branch); but the result event itself is swallowed by the resultEmitted
+    // guard, so the task phase does not advance.
+    await writeStream(sid, [user(sid), assistant(sid), result(sid, 5), idle(sid)].join('\n') + '\n')
     await createSessionRecord(sid, task.id, 'proj', CWD)
     const record = await updateSessionRecord(sid, {
       process_status: 'idle',
@@ -161,14 +160,14 @@ describe('incident C (10e7df54) — swallowed result: task wedged IN_PROGRESS be
   })
 })
 
-describe('incident D (07fffbe5) — REAL event sequence: backgrounded grep must not gate turn-over', () => {
-  it('fold of the actual incident tail: gatingBgCount=0, turnEnded, synth_000005 visible-but-backgrounded', async () => {
+describe('scenario D, synthetic event sequence: backgrounded grep must not gate turn-over', () => {
+  it('fold of the fixture tail: gatingBgCount=0, turnEnded, synth_000005 visible-but-backgrounded', async () => {
     const content = await fsp.readFile(
       path.join(FIXTURE_DIR, 'incident-d-backgrounded-grep.shape.jsonl'), 'utf-8')
     const fold = foldSessionTail(content)
 
     expect(fold.foundTurnAnchor).toBe(true)
-    // The full-disk grep: started + is_backgrounded, NO terminal event — ever.
+    // The backgrounded grep: started + is_backgrounded, NO terminal event.
     expect(fold.bgTasks['synth_000005']).toBeDefined()
     expect(fold.bgTasks['synth_000005'].status).toBe('running')
     expect(fold.bgTasks['synth_000005'].isBackgrounded).toBe(true)
@@ -176,9 +175,9 @@ describe('incident D (07fffbe5) — REAL event sequence: backgrounded grep must 
     for (const tid of ['synth_000002', 'synth_000003', 'synth_000004', 'synth_000006']) {
       expect(fold.bgTasks[tid]?.status).toBe('completed')
     }
-    // THE incident assertion: the CLI ended the turn (result turns=16 + idle),
-    // and the backgrounded task must not gate — pre-fix, hasActiveBackgroundWork()
-    // counted it and held the session "Running" for the grep's 16-min lifetime.
+    // Key assertion: the CLI ends the turn (result turns=16 + idle), and the
+    // backgrounded task must not gate. Counting it as gating work would hold
+    // the turn active for as long as the grep runs.
     expect(fold.gatingBgCount).toBe(0)
     expect(fold.lastResult?.numTurns).toBe(16)
     expect(fold.trailingIdle).toBe(true)
@@ -199,7 +198,7 @@ describe('incident D (07fffbe5) — REAL event sequence: backgrounded grep must 
     expect(snapshot.detachedBgCount).toBe(1)
   })
 
-  it('keeps the incident session running until its detached task finishes', async () => {
+  it('keeps the session running until its detached task finishes', async () => {
     const sid = 'incident-d'
     const content = await fsp.readFile(
       path.join(FIXTURE_DIR, 'incident-d-backgrounded-grep.shape.jsonl'), 'utf-8')
@@ -207,7 +206,7 @@ describe('incident D (07fffbe5) — REAL event sequence: backgrounded grep must 
     await createSessionRecord(sid, '', 'proj', CWD, { pid: process.pid })
     const record = await updateSessionRecord(sid, {
       process_status: 'running',
-      last_status_change: new Date(Date.now() - 738_000).toISOString(), // staleMs at capture
+      last_status_change: new Date(Date.now() - 900_000).toISOString(), // stale record
     })
 
     const outcome = await reconcileProcessStatus(record, { isAlive: true })

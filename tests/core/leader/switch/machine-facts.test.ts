@@ -196,9 +196,9 @@ describe('moveMachineFacts', () => {
   })
 
   it('the old machine\'s description goes under the key its row has; with no description in the copy, what was known stays', () => {
-    const h = home('key', { hosts: { box: { hostname: 'box', transport: 'net', endpoint: 'bbb' }, 'evans-mac': { hostname: 'evans-mac.walnut-net.invalid', transport: 'net', endpoint: 'aaa' } } })
+    const h = home('key', { hosts: { box: { hostname: 'box', transport: 'net', endpoint: 'bbb' }, 'spare-mac': { hostname: 'spare-mac.walnut-net.invalid', transport: 'net', endpoint: 'aaa' } } })
     moveMachineFacts(h, 's1', { oldMachine: 'mac', newMachine: 'box', oldEndpoint: 'aaa' })
-    expect(read(h, 'evans-mac')).toMatchObject({ host: 'evans-mac', userNote: 'The person\'s own laptop.' })
+    expect(read(h, 'spare-mac')).toMatchObject({ host: 'spare-mac', userNote: 'The person\'s own laptop.' })
     expect(fs.existsSync(path.join(h, 'hosts', 'mac.json'))).toBe(false)
 
     const e = home('none', { local_capabilities: ['gpu'] }, { mac: { ...MAC_PROFILE, host: 'mac', userNote: 'Kept.' } })
@@ -211,12 +211,12 @@ describe('moveMachineFacts', () => {
   it('finds the old machine\'s row by its network id under any name, and never adds a second one', () => {
     const h = home('ep', { local_capabilities: ['calendar'], hosts: {
       box: { hostname: 'box.walnut-net.invalid', transport: 'net', endpoint: 'bbb' },
-      'evans-mac': { hostname: 'evans-mac.walnut-net.invalid', transport: 'net', endpoint: 'aaa', capabilities: ['gpu'] },
+      'spare-mac': { hostname: 'spare-mac.walnut-net.invalid', transport: 'net', endpoint: 'aaa', capabilities: ['gpu'] },
     } })
     const r = moveMachineFacts(h, 's1', { oldMachine: 'mac', newMachine: 'box', oldEndpoint: 'AAA' })
     expect(r.addedRow).toBeUndefined()
-    expect(Object.keys(config(h).hosts).sort()).toEqual(['box', 'evans-mac'])
-    expect(config(h).hosts['evans-mac'].capabilities).toEqual(['gpu', 'calendar'])
+    expect(Object.keys(config(h).hosts).sort()).toEqual(['box', 'spare-mac'])
+    expect(config(h).hosts['spare-mac'].capabilities).toEqual(['gpu', 'calendar'])
   })
 
   it('takes an empty hosts key, leaves a hosts key that is not a map alone, and keeps the comment above a removed key', () => {

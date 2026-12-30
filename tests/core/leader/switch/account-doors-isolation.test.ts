@@ -1,12 +1,12 @@
 /**
- * Guard: a server on a copy of the person's data never writes to his real accounts.
+ * Guard: a server on a copy of the data dir never writes to the real accounts.
  *
- * 2026-11-27: an ephemeral server (`bun run dev:ephemeral`, a snapshot of the data dir) synced the
- * person's real IMAP and work mailboxes with the copy's live credentials, and a test script that
- * opened a message in its Mail page marked that message read in the real mailbox. The outward
- * doors (doors.ts OUTWARD_DOORS) already stood before every write to an account, but only the
- * leader permit closed them. Now every kind of door is placed by what it reaches (DOOR_REACH), a
- * copy closes every 'account' door at boot (closeAccountDoors, web/server.ts), and:
+ * An ephemeral server (`bun run dev:ephemeral`, a snapshot of the data dir) holds a copy of live
+ * credentials, so without a guard, opening a message in its Mail page could mark that message read
+ * in the account itself. The outward doors (doors.ts OUTWARD_DOORS) stand before every write to an
+ * account, and the leader permit alone does not close them on a copy. So every kind of door is
+ * placed by what it reaches (DOOR_REACH), a copy closes every 'account' door at boot
+ * (closeAccountDoors, web/server.ts), and:
  *  - a new kind fails to compile until it is placed, and fails here until a door names it;
  *  - each 'account' kind refuses on a copy through every act helper (assert, refusal, begin), and
  *    each 'walnut' kind still goes; the timers' "doors open" query is untouched;

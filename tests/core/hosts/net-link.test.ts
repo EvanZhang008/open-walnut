@@ -1,9 +1,9 @@
 /**
  * A host network machine whose dial failed says why in words every surface can act on.
  *
- * 2026-11-04: an offline PC read "WebSocket connection failed: ECONNRESET (host=home-pc,
- * url=ws://127.0.0.1:59788)", which the classifier filed as "daemon", so Settings said "The
- * session daemon on home-pc did not start". walnut-net opens the forward port before it dials,
+ * The dial error of an offline host reads "WebSocket connection failed: ECONNRESET (host=box-one,
+ * url=ws://127.0.0.1:59788)", which alone classifies as "daemon", so Settings would say "The
+ * session daemon on box-one did not start". walnut-net opens the forward port before it dials,
  * and drops the connection when the dial fails, so the socket only ever says "reset". The fix
  * asks walnut-net whether it holds a live link to the machine (net-link.ts).
  */
@@ -28,8 +28,8 @@ import { HUNG_HELLO_MS, HUNG_RESTART_WAIT_MS, SIGNAL_LOOK_MS } from '../../../sr
 import { netLinkUp } from '../../../src/core/net/net-link-up.js'
 import { classifyHostConnectError } from '../../../src/core/sessions/host-connect-hint.js'
 
-const ME = '9eff3d7c349c234826b2ac2449a0ba93335b2cfa'
-const RESET = new Error('WebSocket connection failed: ECONNRESET (host=home-pc, url=ws://127.0.0.1:59788)')
+const ME = '0123456789abcdef0123456789abcdef01234567'
+const RESET = new Error('WebSocket connection failed: ECONNRESET (host=box-one, url=ws://127.0.0.1:59788)')
 const peer = (link?: Record<string, unknown>) => ({ node: { peers: [{ id: 'someone-else', link: { path: 'direct' } }, { id: ME, ...(link ? { link } : {}) }] } })
 
 beforeEach(() => { net.status = null; net.throws = false; net.caps = []; net.sent = []; net.recheck = { sent: true, refreshed: 1 }; net.hold = null; _resetNetSignalLooksForTest() })
@@ -48,9 +48,9 @@ describe('netPeerLinked', () => {
     expect(await netPeerLinked(ME)).toBe(false)
   })
 
-  // 2026-12-11, a shuttle's Wi-Fi: a link whose path had died read as linked for about 30 s (QUIC's
-  // idle timeout), so a dial that failed over it was explained as "reachable, but the Walnut server
-  // there did not answer". walnut-net 0.3.3 says `live: false` once the connection hears nothing.
+  // A link whose path is dead keeps its path until QUIC's 30 s idle timeout, so the path alone would
+  // explain a dial that fails over it as "reachable, but the Walnut server there did not answer".
+  // walnut-net 0.3.3 and later says `live: false` once the connection hears nothing.
   it('a link that went quiet (live: false) is not linked; an older walnut-net that says no live is judged by its path', async () => {
     net.status = peer({ path: 'relay', live: false, quietMs: 6100, quietBoundMs: 5350 })
     expect(await netPeerLinked(ME)).toBe(false)
@@ -97,52 +97,52 @@ describe('netPeerLinked', () => {
 
 describe('explainNetDialFailure', () => {
   it('no link to the machine: it is not online, which the classifier reads as unreachable, not the daemon', async () => {
-    const err = await explainNetDialFailure(RESET, ME, 'home-pc', async () => false)
-    expect(err.message).toBe('home-pc is not online on the host network: this machine could not reach it')
+    const err = await explainNetDialFailure(RESET, ME, 'box-one', async () => false)
+    expect(err.message).toBe('box-one is not online on the host network: this machine could not reach it')
     expect(err.message).not.toContain('127.0.0.1')
-    expect(classifyHostConnectError(err.message, '', ['home-pc']).kind).toBe('unreachable')
+    expect(classifyHostConnectError(err.message, '', ['box-one']).kind).toBe('unreachable')
     // The socket's words alone were filed as the daemon's failure.
-    expect(classifyHostConnectError(RESET.message, '', ['home-pc']).kind).toBe('daemon')
+    expect(classifyHostConnectError(RESET.message, '', ['box-one']).kind).toBe('daemon')
   })
 
   it('not reached while no relay is in use: the error says so, and stays the same kind', async () => {
-    const err = await explainNetDialFailure(RESET, ME, 'home-pc', async () => false, { noRelay: async () => true })
-    expect(err.message).toBe('home-pc is not online on the host network: this machine could not reach it, and no relay is in use')
-    expect(classifyHostConnectError(err.message, '', ['home-pc'], { net: true }).kind).toBe('unreachable')
+    const err = await explainNetDialFailure(RESET, ME, 'box-one', async () => false, { noRelay: async () => true })
+    expect(err.message).toBe('box-one is not online on the host network: this machine could not reach it, and no relay is in use')
+    expect(classifyHostConnectError(err.message, '', ['box-one'], { net: true }).kind).toBe('unreachable')
   })
 
   it('a live link and a reset on the same connection: its server did not take it (the daemon), never "is Walnut running"; a socket that ran out of time is a timeout', async () => {
-    const err = await explainNetDialFailure(RESET, ME, 'home-pc', async () => true, { before: 4, connNow: async () => 4 })
-    expect(err.message).toBe('Host network: home-pc is reachable, but its Walnut server did not take the connection (it may still be starting)')
-    const c = classifyHostConnectError(err.message, '', ['home-pc'], { net: true })
+    const err = await explainNetDialFailure(RESET, ME, 'box-one', async () => true, { before: 4, connNow: async () => 4 })
+    expect(err.message).toBe('Host network: box-one is reachable, but its Walnut server did not take the connection (it may still be starting)')
+    const c = classifyHostConnectError(err.message, '', ['box-one'], { net: true })
     expect(c.kind).toBe('daemon')
     expect(`${err.message} ${c.hint}`).not.toMatch(/is Walnut running|Check that Walnut is running|not running/i)
-    // 2026-12-11: a dial over a walnut-net connection that had died out of sight waited out its
-    // 30 s, and a server running all along read "did not start" (tests/core/hosts/host-wake-words.test.ts).
-    const slow = await explainNetDialFailure(new Error('Opening handshake has timed out'), ME, 'home-pc', async () => true)
-    expect(slow.message).toBe('Host network: home-pc is reachable, but its Walnut server did not answer in time')
-    expect(classifyHostConnectError(slow.message, '', ['home-pc']).kind).toBe('timeout')
+    // A dial over a walnut-net connection that is dead but not yet closed waits out its 30 s, and a
+    // running server must not read "did not start" (tests/core/hosts/host-wake-words.test.ts).
+    const slow = await explainNetDialFailure(new Error('Opening handshake has timed out'), ME, 'box-one', async () => true)
+    expect(slow.message).toBe('Host network: box-one is reachable, but its Walnut server did not answer in time')
+    expect(classifyHostConnectError(slow.message, '', ['box-one']).kind).toBe('timeout')
   })
 
   it('says only what is shown: a connection that changed is the link\'s, a refusal is this machine\'s port, an HTTP answer is something running', async () => {
-    const moved = await explainNetDialFailure(RESET, ME, 'home-pc', async () => true, { before: 4, connNow: async () => 5 })
-    expect(moved.message).toBe('Host network: home-pc is reachable, but its connection changed while Walnut dialed; Walnut dials again')
-    expect(classifyHostConnectError(moved.message, '', ['home-pc']).kind).toBe('unreachable')
-    const refused = await explainNetDialFailure(new Error('connect ECONNREFUSED 127.0.0.1:59788'), ME, 'home-pc', async () => true)
-    expect(refused.message).toBe('Host network: home-pc is reachable, but this machine\'s port to it was closed before the dial')
-    expect(classifyHostConnectError(refused.message, '', ['home-pc']).kind).toBe('unreachable')
-    const http = await explainNetDialFailure(new Error('Unexpected server response: 502'), ME, 'home-pc', async () => true)
-    expect(http.message).toBe('Host network: home-pc is reachable, but what answered there was not its Walnut server (HTTP 502)')
-    expect(classifyHostConnectError(http.message, '', ['home-pc']).kind).toBe('unknown')
+    const moved = await explainNetDialFailure(RESET, ME, 'box-one', async () => true, { before: 4, connNow: async () => 5 })
+    expect(moved.message).toBe('Host network: box-one is reachable, but its connection changed while Walnut dialed; Walnut dials again')
+    expect(classifyHostConnectError(moved.message, '', ['box-one']).kind).toBe('unreachable')
+    const refused = await explainNetDialFailure(new Error('connect ECONNREFUSED 127.0.0.1:59788'), ME, 'box-one', async () => true)
+    expect(refused.message).toBe('Host network: box-one is reachable, but this machine\'s port to it was closed before the dial')
+    expect(classifyHostConnectError(refused.message, '', ['box-one']).kind).toBe('unreachable')
+    const http = await explainNetDialFailure(new Error('Unexpected server response: 502'), ME, 'box-one', async () => true)
+    expect(http.message).toBe('Host network: box-one is reachable, but what answered there was not its Walnut server (HTTP 502)')
+    expect(classifyHostConnectError(http.message, '', ['box-one']).kind).toBe('unknown')
     // No connection id before the dial (not read): a reset reads as the server not taking it, as before.
-    const unread = await explainNetDialFailure(RESET, ME, 'home-pc', async () => true, { connNow: async () => 5 })
-    expect(classifyHostConnectError(unread.message, '', ['home-pc']).kind).toBe('daemon')
+    const unread = await explainNetDialFailure(RESET, ME, 'box-one', async () => true, { connNow: async () => 5 })
+    expect(classifyHostConnectError(unread.message, '', ['box-one']).kind).toBe('daemon')
     for (const e of [moved, refused, http, unread]) expect(e.message).not.toMatch(/is Walnut running|not running|did not start/i)
   })
 
   it('walnut-net cannot say: the error stays as it came, the same object', async () => {
-    expect(await explainNetDialFailure(RESET, ME, 'home-pc', async () => null)).toBe(RESET)
-    const err = await explainNetDialFailure('plain text', ME, 'home-pc', async () => null)
+    expect(await explainNetDialFailure(RESET, ME, 'box-one', async () => null)).toBe(RESET)
+    const err = await explainNetDialFailure('plain text', ME, 'box-one', async () => null)
     expect(err.message).toBe('plain text')
   })
 
@@ -172,9 +172,9 @@ describe('netNetworkChanged', () => {
     expect(net.sent).toEqual(['net.recheck'])
   })
 
-  // Round-2 review: after a wake the address often changes in two steps 10 s apart (Wi-Fi not up yet,
-  // then the new address); a rate limit dropped the second cue, the one that mattered, and walnut-net
-  // kept a dead path until QUIC's 30 s idle timeout. A network cue is never dropped.
+  // After a wake the address can change in two steps 10 s apart (network not up yet, then the new
+  // address). A rate limit would drop the second cue, the one that matters, and walnut-net would
+  // keep a dead path until QUIC's 30 s idle timeout. A network cue is never dropped.
   it('two network changes 10 s apart both reach walnut-net, and one during a cue in flight goes once it answers', async () => {
     net.caps = ['net-v1', 'net-recheck-v1', 'net-wake-check-v1']
     vi.useFakeTimers({ toFake: ['Date'] })

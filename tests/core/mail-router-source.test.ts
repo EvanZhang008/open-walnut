@@ -68,8 +68,8 @@ function envelope(over: Partial<MessageWrite> = {}): MessageWrite {
     mailboxId: 'INBOX',
     threadId: 'thread-a',
     fromAddr: 'pat@marina.example.invalid',
-    subject: 'Invoice for October',
-    snippet: 'Please review the invoice',
+    subject: 'Seed list for October',
+    snippet: 'Please review the seed list',
     sentAt: SENT,
     receivedAt: SENT,
     flagsJson: '[]',
@@ -149,8 +149,8 @@ describe('mail router source: exact cached message', () => {
       scopeKey: mailRouterKey(ACCOUNT_A, 'INBOX:1:10', '<a-10@marina.example.invalid>'),
       threadKey: 'thread-a',
       sender: 'pat@marina.example.invalid',
-      subject: 'Invoice for October',
-      preview: 'Please review the invoice',
+      subject: 'Seed list for October',
+      preview: 'Please review the seed list',
     });
 
     const content = await readRouterItem(seeded.source);
@@ -263,7 +263,7 @@ describe('mail router source: mutable message handles', () => {
     const current = (await resolveRouterItem(unversioned(ACCOUNT_A, 'INBOX:1:10'))).source;
     const row = await cache.store.getMessage(ACCOUNT_A, 'INBOX:1:10');
     // Only the body ref moved: same times, same RFC id, same metadata.
-    expect(row).toMatchObject({ sent_at: SENT, received_at: SENT, rfc_message_id: RFC_A, subject: 'Invoice for October', body_ref: fresh });
+    expect(row).toMatchObject({ sent_at: SENT, received_at: SENT, rfc_message_id: RFC_A, subject: 'Seed list for October', body_ref: fresh });
     expect(current.version).toBe(mailRowDeliveryVersion(row!));
     expect(current.version).not.toBe(old.source.version);
     await expect(readRouterItem(old.source)).rejects.toMatchObject({ code: 'source_changed' });
@@ -284,9 +284,9 @@ describe('mail router source: mutable message handles', () => {
     const fields = [...dto.split('export interface MessagePayload {')[1]!.split('\n}')[0]!.matchAll(/^  (\w+)\??:/gm)]
       .map(match => match[1]!).filter(field => !['bodyBytesHint', 'bodyFormat', 'bodyTruncated', 'listUnsubscribe', 'bulkHeaders'].includes(field));
     const changes: Array<Partial<MessageWrite>> = [
-      { subject: 'Invoice for October, corrected' },
+      { subject: 'Seed list for October, corrected' },
       { fromAddr: 'lee@marina.example.invalid' }, { threadId: 'thread-b' },
-      { attachmentsJson: JSON.stringify([{ filename: 'invoice.pdf' }]) },
+      { attachmentsJson: JSON.stringify([{ filename: 'seed-list.pdf' }]) },
       ...[...fields, 'futureContentField'].map((field) => ({ payload: JSON.stringify({ [field]: 'changed' }) })),
       { payload: '{"v":2}' }, { payload: 'invalid-json' },
     ];
@@ -307,7 +307,7 @@ describe('mail router source: mutable message handles', () => {
 
   it('keeps a stored delivery through derived previews, cache fields and JSON object ordering', async () => {
     const cache = await openCache();
-    const attachments = [{ filename: 'invoice.pdf', mimeType: 'application/pdf', bytes: 10 }];
+    const attachments = [{ filename: 'seed-list.pdf', mimeType: 'application/pdf', bytes: 10 }];
     const content = { from: { address: 'pat@marina.example.invalid', name: 'Pat' }, references: ['ref-a', 'ref-b'] };
     const seeded = await seed(cache, { attachmentsJson: JSON.stringify(attachments) }, { text: 'STABLE_BODY_CANARY' });
     await cache.store.updateMessage(seeded.rowid, envelope({ payload: JSON.stringify(content), attachmentsJson: JSON.stringify(attachments) }), NOW);
@@ -319,7 +319,7 @@ describe('mail router source: mutable message handles', () => {
     for (const [field, value] of Object.entries(cacheChanges)) {
       await cache.store.updateMessage(seeded.rowid, envelope({
         snippet: `Short envelope preview ${field}`, flagsJson: '["\\\\Seen"]',
-        attachmentsJson: '[{ "bytes": 10, "mimeType": "application/pdf", "filename": "invoice.pdf" }]',
+        attachmentsJson: '[{ "bytes": 10, "mimeType": "application/pdf", "filename": "seed-list.pdf" }]',
         payload: JSON.stringify({ [field]: value, references: ['ref-a', 'ref-b'], from: { name: 'Pat', address: 'pat@marina.example.invalid' } }),
       }), NOW + 1000);
       expect(await versionNow(cache, ACCOUNT_A, 'INBOX:1:10')).toBe(confirmed.version);
@@ -431,7 +431,7 @@ describe('mail router source: cache only, no provider', () => {
     const content = await readRouterItem(seeded.source);
     expect(content.body).toBeNull();
     expect(content.bodyAvailable).toBe(false);
-    expect(content.item.subject).toBe('Invoice for October');
+    expect(content.item.subject).toBe('Seed list for October');
   });
 
   it('a delivery read fetches a body the cache does not hold yet and hands it over, though the version moved', async () => {
@@ -476,7 +476,7 @@ describe('mail router source: cache only, no provider', () => {
     const seeded = await seed(cache, {});
     const failed = await readRouterItemForDelivery(seeded.source);
     expect(failed.bodyAvailable).toBe(false);
-    expect(failed.item.subject).toBe('Invoice for October');
+    expect(failed.item.subject).toBe('Seed list for October');
     mode = 'other';
     // The confirmed copy is gone from the cache (a later delivery replaced it): no content is handed over as its.
     await expect(readRouterItemForDelivery(seeded.source)).rejects.toMatchObject({ code: 'source_changed' });
@@ -564,14 +564,14 @@ describe('mail router source: attachments and flags', () => {
     const cache = await openCache();
     const seeded = await seed(cache, {
       attachmentsJson: JSON.stringify([
-        { id: 'part-2', filename: 'invoice.pdf', mimeType: 'application/pdf', bytes: 1234, content: 'ATTACHMENT_CONTENT_CANARY' },
+        { id: 'part-2', filename: 'seed-list.pdf', mimeType: 'application/pdf', bytes: 1234, content: 'ATTACHMENT_CONTENT_CANARY' },
         { id: 'part-3', filename: 42, mimeType: 'image/png', data: 'ATTACHMENT_DATA_CANARY' },
         { bytes: '9' },
       ]),
     }, { text: 'see attached' });
     const content = await readRouterItem(seeded.source);
     expect(content.attachments).toEqual([
-      { filename: 'invoice.pdf', mimeType: 'application/pdf', bytes: 1234 },
+      { filename: 'seed-list.pdf', mimeType: 'application/pdf', bytes: 1234 },
       { mimeType: 'image/png' },
       {},
     ]);

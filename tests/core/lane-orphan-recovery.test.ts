@@ -3,17 +3,15 @@
  * (src/core/sessions/lane-orphan-recovery.ts + the chat-history primitives it
  * writes through).
  *
- * The confirmed instance this suite is built from: a deploy SIGTERMed the server
- * mid lane turn, the CLI finished and wrote a 437-char answer to its stream
- * JSONL, and nothing persisted it — the conversation was left with two
- * consecutive user messages, the second being the user retyping the SAME
- * question and getting a DIFFERENT (shorter) answer that did persist.
+ * The base scenario: the server gets a SIGTERM mid lane turn, the CLI finishes
+ * and writes its answer to the stream JSONL, and nothing persists it. The
+ * conversation is left with two consecutive user messages, the second repeating
+ * the SAME question and getting a DIFFERENT (shorter) answer that does persist.
  *
- * The `ADVERSARIAL` block below encodes an independent review's constructions
- * (labelled A-G) against an earlier version that matched an orphan to ANY
- * similar-looking slot. Every one of them wrote a neighbouring turn's answer
- * into the user's conversation. The contract now under test is ordinal
- * alignment: the answer comes from the orphan's OWN slot or from nowhere.
+ * The `ADVERSARIAL` block below holds constructions (labelled A-G) that defeat
+ * matching an orphan to ANY similar-looking slot: each would write a
+ * neighbouring turn's answer into the conversation. The contract under test is
+ * ordinal alignment: the answer comes from the orphan's OWN slot or from nowhere.
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import fsp from 'node:fs/promises';
@@ -46,18 +44,18 @@ import { getActiveConversationId } from '../../src/core/conversations.js';
 import type { MessageParam } from '../../src/model/model.js';
 
 const AGENT = 'general';
-const SESSION_ID = 'bb7aa950-lane-session';
+const SESSION_ID = '00000000-lane-session';
 let convId: string;
 
-/** The stranded turn, in shape from the real stream file. */
+/** The stranded turn, in the shape of a stream file. */
 const Q = 'which one is better';
-const STRANDED_ANSWER = 'B (do nothing) — you already failed at A once, and A is the one that scores you.';
-const RETYPED_ANSWER = 'B, do nothing. One-line reason: A makes you grade yourself.';
+const STRANDED_ANSWER = 'B (the rye order): you already set the oven timer for A once, and A is the one that takes longer.';
+const RETYPED_ANSWER = 'B, the rye order. One-line reason: A keeps the oven busy.';
 
-const T0 = '2026-08-31T08:19:01.709Z'; // store persist of the stranded turn
-const M0 = '2026-08-31T08:19:01.812Z'; // its delivery marker in the stream (+103ms, real)
-const T1 = '2026-08-31T08:26:51.829Z'; // store persist of the retyped turn
-const M1 = '2026-08-31T08:26:52.587Z'; // its delivery marker (+470878ms from T0, real)
+const T0 = '2026-08-31T08:19:00.000Z'; // store persist of the stranded turn
+const M0 = '2026-08-31T08:19:00.100Z'; // its delivery marker in the stream (+100ms)
+const T1 = '2026-08-31T08:26:50.000Z'; // store persist of the retyped turn
+const M1 = '2026-08-31T08:26:50.800Z'; // its delivery marker (+470800ms from T0)
 
 function userLine(text: string, timestamp?: string): string {
   return JSON.stringify({
@@ -147,20 +145,20 @@ async function seedStore(entries: unknown[]): Promise<void> {
   }, null, 2), 'utf-8');
 }
 
-/** The exact conversation the incident left behind. Note the FIRST turn has no
+/** The conversation a stranded turn leaves behind. Note the FIRST turn has no
  *  stream slot (the lane's first message rides the spawn, which writes no
- *  delivery marker) — the window floor must exclude it or every ordinal shifts. */
+ *  delivery marker), so the window floor must exclude it or every ordinal shifts. */
 async function seedIncidentStore(): Promise<void> {
   await seedStore([
-    fixtureUser('how do I start meditating', 'turn-first', '2026-08-31T02:22:54.971Z'),
-    fixtureAssistant('Sixty minutes a day, doing nothing.', '2026-08-31T02:23:35.347Z'),
-    fixtureUser('what about walking', 'turn-earlier', '2026-08-31T08:05:52.591Z'),
-    fixtureAssistant('Walking is the better entry point for you.', '2026-08-31T08:06:08.566Z'),
+    fixtureUser('how do I label shelves', 'turn-first', '2026-08-31T02:22:00.000Z'),
+    fixtureAssistant('One label per shelf, sorted by title.', '2026-08-31T02:23:00.000Z'),
+    fixtureUser('what about colors', 'turn-earlier', '2026-08-31T08:05:00.000Z'),
+    fixtureAssistant('Colors are the simpler choice for the shelf labels.', '2026-08-31T08:06:00.000Z'),
     fixtureUser(Q, 'turn-stranded', T0),                       // ← orphan, mid-list
     fixtureUser(Q, 'turn-retyped', T1),
-    fixtureAssistant(RETYPED_ANSWER, '2026-08-31T08:26:59.019Z'),
-    fixtureUser('any better method', 'turn-later', '2026-08-31T08:27:16.325Z'),
-    fixtureAssistant('Changing method matters less than doing it daily.', '2026-08-31T08:27:41.712Z'),
+    fixtureAssistant(RETYPED_ANSWER, '2026-08-31T08:26:55.000Z'),
+    fixtureUser('any other label', 'turn-later', '2026-08-31T08:27:10.000Z'),
+    fixtureAssistant('The returns box needs a label with larger letters.', '2026-08-31T08:27:40.000Z'),
   ]);
 }
 

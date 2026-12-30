@@ -1,6 +1,6 @@
 /**
- * Every letter says who it is from, on every inbox surface (2026-11-04: a Walnut task's decision
- * letter named an outside company in its subject and was taken for that company's new mail).
+ * Every letter says who it is from, on every inbox surface: a task's letter can name an outside
+ * sender in its subject, and without its origin it reads as new mail from that sender.
  *
  * The class: a letter shown, pushed or announced without its origin. This file fails when
  *  - a letter type, a sender shape or a kind of letter Walnut writes itself resolves to no origin;
@@ -27,18 +27,18 @@ const LETTER_TYPES: LetterType[] = ['completion', 'action_required', 'review', '
 
 function record(sender: LetterSender, extra: Partial<LetterRecord> = {}): LetterRecord {
   return {
-    id: 'lt-test-0001', subject: 'Decide on the Acme offer', type: 'action_required', bodyFormat: 'markdown',
+    id: 'lt-test-0001', subject: 'Decide on the seed list', type: 'action_required', bodyFormat: 'markdown',
     textPreview: '', sender, createdAt: 1, read: false, pinned: false, archived: false, thread: [], ...extra,
   };
 }
 
 const SENDERS: Record<string, { sender: LetterSender; kind: LetterOriginKind; name: string }> = {
-  task: { sender: { sessionId: 's-1', taskId: 't-1', taskTitle: 'Offer review', sessionTitle: 'offer', host: 'local' }, kind: 'task', name: 'Offer review' },
+  task: { sender: { sessionId: 's-1', taskId: 't-1', taskTitle: 'Seed list review', sessionTitle: 'seed list', host: 'local' }, kind: 'task', name: 'Seed list review' },
   'task, no title': { sender: { sessionId: 's-1', taskId: 't-1', host: 'local' }, kind: 'task', name: 'Walnut task' },
-  'triage, stamped': { sender: { sessionId: 's-2', taskId: 't-2', taskTitle: 'Triage · 21:38 · 2 items', agentId: 'triage', host: 'local' }, kind: 'triage', name: 'Inbox Triage' },
+  'triage, stamped': { sender: { sessionId: 's-2', taskId: 't-2', taskTitle: 'Triage · 10:00 · 2 items', agentId: 'triage', host: 'local' }, kind: 'triage', name: 'Inbox Triage' },
   'triage, by project (older letter)': { sender: { sessionId: 's-2', taskId: 't-2', project: 'Ask Inbox Triage', host: 'local' }, kind: 'triage', name: 'Inbox Triage' },
   'session, no task': { sender: { sessionId: 's-3', sessionTitle: 'hand-started', host: 'local' }, kind: 'session', name: 'hand-started' },
-  plugin: { sender: { sessionId: 'external', pluginId: 'acme-crm', pluginName: 'Acme CRM', host: 'local' }, kind: 'plugin', name: 'Acme CRM' },
+  plugin: { sender: { sessionId: 'external', pluginId: 'northwind-workshop', pluginName: 'Northwind workshop', host: 'local' }, kind: 'plugin', name: 'Northwind workshop' },
   script: { sender: { sessionId: 'external', host: 'local', via: 'api' }, kind: 'script', name: 'A script' },
   'Walnut itself': { sender: { sessionId: 'external', host: 'local' }, kind: 'walnut', name: 'Walnut' },
 };
@@ -68,7 +68,7 @@ const WALNUT_KIND_SENDERS: Record<string, LetterSender> = {
   'mail-approval': { sessionId: 'external', host: 'local', pluginId: 'mail', pluginName: 'Mail' },
   'mail-unsubscribe': { sessionId: 'external', host: 'local', pluginId: 'mail', pluginName: 'Mail' },
   'mail-digest': { sessionId: 'external', host: 'local', pluginId: 'mail', pluginName: 'Mail' },
-  'offline-conflict': { sessionId: 'external', host: 'devbox' },
+  'offline-conflict': { sessionId: 'external', host: 'box-one' },
   'local-network-blocked': { sessionId: 'external', host: 'local' },
   'ssh-cert-expiry': { sessionId: 'external', host: 'local' },
   'mail-no-router': { sessionId: 'external', host: 'local' },
@@ -136,11 +136,11 @@ describe('every inbox surface leads a letter with its origin', () => {
 
   it('the phone push leads with the origin, the subject in its body', () => {
     const push = letterPushContent({
-      letterId: 'lt-test-0001', subject: 'Decide on the Acme offer', type: 'action_required',
-      textPreview: 'Two options.', kind: 'new', origin: { kind: 'task', name: 'Offer review' },
+      letterId: 'lt-test-0001', subject: 'Decide on the seed list', type: 'action_required',
+      textPreview: 'Two options.', kind: 'new', origin: { kind: 'task', name: 'Seed list review' },
     });
-    expect(push.title).toBe('Task “Offer review”');
-    expect(push.body).toBe('Decide on the Acme offer\nTwo options.');
+    expect(push.title).toBe('Task “Seed list review”');
+    expect(push.body).toBe('Decide on the seed list\nTwo options.');
     const reply = letterPushContent({
       letterId: 'lt-test-0001', subject: 'S', type: 'info', textPreview: '', kind: 'reply',
       origin: { kind: 'triage', name: 'Inbox Triage' },

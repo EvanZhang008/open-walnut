@@ -44,11 +44,11 @@ import {
 import { getLetter, humanInboxPaths, sendLetter } from '../../src/core/human-inbox/store.js';
 import type { LetterSender, NewLetter } from '../../src/core/human-inbox/types.js';
 
-const SENDER: LetterSender = { sessionId: 'sess-origin-7', host: 'workstation', taskTitle: 'Promotion check-in' };
+const SENDER: LetterSender = { sessionId: 'sess-origin-7', host: 'workstation', taskTitle: 'Seed list check-in' };
 
 function letterInput(overrides: Partial<NewLetter> = {}): NewLetter {
   return {
-    subject: 'Promotion check-in',
+    subject: 'Seed list check-in',
     type: 'review',
     markdown: 'Three items need your read.',
     sender: SENDER,

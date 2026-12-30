@@ -85,9 +85,9 @@ describe('the console minted at the handover', () => {
     // Marked as this machine's console (middleware/this-machine.ts reads the mark, never the name), in auth.json as
     // the final batch carries it whole to the new leader; an unrelated write keeps it, and the token answers with it.
     expect(first[0]!.console).toEqual({ machine: 'machine-a' })
-    await createDevice('evan-phone')
+    await createDevice('alice-phone')
     expect(devices().find((d) => d.name === 'console-machine-a')?.console).toEqual({ machine: 'machine-a' })
-    expect(devices().find((d) => d.name === 'evan-phone')?.console).toBeUndefined()
+    expect(devices().find((d) => d.name === 'alice-phone')?.console).toBeUndefined()
     expect(await verifyDeviceToken(c.token, { touch: false })).toEqual({ name: 'console-machine-a', console: 'machine-a' })
 
     await prepareConsoleForHandover({ to: 'machine-b', machine: 'machine-a', home: WALNUT_HOME, address: { port: 4802, host: '::' } })

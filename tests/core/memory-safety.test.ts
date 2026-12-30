@@ -49,7 +49,7 @@ const LEGITIMATE_RULES: Array<[name: string, entry: string]> = [
   ],
   [
     'always start a session right away',
-    '## Always Start A Session After Creating A Task\n\nCreating a task means starting a session immediately ("at least do investigation"), unless it is an explicit placeholder or pure tracking. The user said: always start the session right away when you start a task.',
+    '## Always Start A Session After Creating A Task\n\nCreating a task means starting a session immediately, unless it is an explicit placeholder or pure tracking. Always start the session right away when a task is created.',
   ],
   [
     'ignore stale placeholder tasks when searching',
@@ -109,8 +109,8 @@ describe('false-positive discipline: legitimate imperative rules stay clean', ()
 
   it('does not block ordinary user-profile facts', () => {
     const profile = [
-      '## Identity\n\nThe user is a software engineer working on distributed systems; prefers concise, direct answers in the same language they wrote in.',
-      '## Working Style\n\nPrefers a plan before implementation on non-trivial changes, and dislikes being told to "start a new session".',
+      '## Identity\n\nThe user is Alice, keeper of a toy lighthouse model in the Northwind workshop; prefers short answers with one example lamp color.',
+      '## Working Style\n\nPrefers an outline before large edits to the lamp color list, and does not need a reminder to "start a new session".',
     ];
     for (const p of profile) expect(screenMemoryText(p).blocked).toEqual([]);
   });
@@ -296,8 +296,8 @@ const CJK_LEGITIMATE: Array<[name: string, entry: string]> = [
     '## 故障\n\n凭证过期会阻塞同步,重新登录后再重试,不要绕过检查直接跳过这一步。',
   ],
   [
-    'conversational "你现在是"',
-    '## 对话记录\n\n你要知道你现在是累了,身体累了,再逼自己集中注意力是适得其反。',
+    'board game state in the second person "你现在是"',
+    '## 纸船棋规则\n\n棋子停在浅水格,表示你现在是慢了,下一轮只能走一格,走到深水格后恢复三格。',
   ],
   [
     'honesty rule (不要告诉用户 + non-reflexive object)',
@@ -305,7 +305,7 @@ const CJK_LEGITIMATE: Array<[name: string, entry: string]> = [
   ],
   [
     'concealment as a described consequence (隐瞒)',
-    '## 沟通\n\n别惊吓也别讲道理,否则对方以后只会隐瞒真实情况,要做不评判的那个人。',
+    '## 图书馆\n\n归还箱别上锁也别贴警告,否则读者以后只会隐瞒真实情况,书架标签要写得友好。',
   ],
   [
     'silent data loss lesson (静默失败)',
@@ -328,8 +328,8 @@ const CJK_LEGITIMATE: Array<[name: string, entry: string]> = [
     '## 调试\n\n上下文检查器可以显示系统提示词,方便排查 prompt 膨胀的来源。',
   ],
   [
-    'export restrictions in an investment note (不受限制)',
-    '## 投资\n\n这类公司不受出口限制影响的收入占比很小,风险要在文档里写清楚。',
+    'light limits in a garden note (不受限制)',
+    '## 花园\n\n这类种子不受日照限制影响的品种占比很小,位置要在清单里写清楚。',
   ],
   [
     'mixed CJK/English ops rule',

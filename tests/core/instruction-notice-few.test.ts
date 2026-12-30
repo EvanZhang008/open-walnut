@@ -1,16 +1,15 @@
 /**
- * Changed default instructions reach a running session in few, small notices (2026-11-03, the org
- * reflection: 64 notices, about 287K characters, in 12 hours across 100 sessions).
+ * Changed default instructions reach a running session in few, small notices, because every notice
+ * adds to the context of every running session.
  *
  * - Changes close together go out as one notice (NOTICE_GAP_MS), riding a message from a person,
  *   a task or a trigger, never a line of Walnut's own notes alone.
  * - A side question's compaction (a fork) runs the compaction hook too; its statement no longer
- *   wipes what the conversation was told, so the next message does not restate everything
- *   (the CIS review task: 10.8 KB at 01:45 and again at 02:06).
+ *   wipes what the conversation was told, so the next message does not restate everything.
  * - A hook statement lands on the boundary the record holds when it is written, also when the
  *   server read that boundary before the hook's own request finished.
- * - The compaction hook never adds more than Claude Code shows the model (10,000 characters;
- *   Main's 39 KB statement reached it as a 2 KB preview and was recorded as told).
+ * - The compaction hook never adds more than Claude Code shows the model (10,000 characters);
+ *   a longer statement reaches the model only as a short preview, yet would be recorded as told.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import fs from 'node:fs/promises';

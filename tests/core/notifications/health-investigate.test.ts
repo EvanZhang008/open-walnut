@@ -59,7 +59,7 @@ describe('which errors an agent looks into', () => {
     rec({ dedupKey: 'h', category: 'Sessions', occurrences: 9, fix: { taskId: 't-fix' } as never }),
   ], now)
 
-  // 2026-12-23: "k8stest-1 does not run as one Walnut service", said once and open for 40 minutes, rang the alarm.
+  // An info item, such as an offer to run a host as one Walnut service, can stay open for long without any fault, so it must not ring the alarm.
   it('never a state an item only informs of, however long it is open; a warning still counts', () => {
     const open = { category: 'Sessions', timestamp: now - KEEPS_HAPPENING_MS - 60_000, lastTimestamp: now - 60_000 }
     const said = rec({ ...open, dedupKey: 'one-service-offer:devbox', severity: 'info', occurrences: 9 })
@@ -67,7 +67,7 @@ describe('which errors an agent looks into', () => {
     expect(keepHappeningByCategory([said, warned], now).map(g => g.rows.map(r => r.dedupKey))).toEqual([['w']])
   })
 
-  // 2026-12-24: a message waited for a laptop that was off; three server starts each told the outage, and this alarm rang.
+  // Each server start can report the same host outage again, so those repeats must not ring this alarm as well as host.down.
   it('never the outage of a host the host.down alarm watches; one nobody else looks into, or a session\'s own error, still counts', () => {
     const outage = (host: string, over: Partial<NotificationRecord> = {}) => rec({
       category: 'Sessions', occurrences: 3, causeKey: hostCauseKey(host), recoveryKey: hostCauseKey(host),
@@ -128,10 +128,10 @@ describe('the alarm and its brief', () => {
 
 describe('a remote host that stays down is looked into (host-down-gauge.ts)', async () => {
   const { walnutHostDown, hostDownReading } = await import('../../../src/core/hosts/host-down-gauge.js')
-  const s = (over: Record<string, unknown>) => ({ host: 'chrismac', connected: false, phase: 'failed', ...over }) as never
+  const s = (over: Record<string, unknown>) => ({ host: 'box-one', connected: false, phase: 'failed', ...over }) as never
 
   it('counts a host down for a reason Walnut has to clear', () => {
-    // 2026-11-17: a Mac on the host network that is off ("Is it on, with Walnut running?").
+    // A host on the host network whose daemon does not answer has the kind `daemon`.
     expect(walnutHostDown(s({ kind: 'daemon' }))).toBe(true)
     expect(walnutHostDown(s({ phase: 'reconnecting', lastKind: 'timeout' }))).toBe(true)
   })
@@ -144,8 +144,8 @@ describe('a remote host that stays down is looked into (host-down-gauge.ts)', as
   })
 
   it('a host already down stays down through every phase of a dial that is still running', () => {
-    // 2026-12-04: home-pc, away for a day, was dialled every 3 minutes, 30 s in `tunnel` each time;
-    // a count inside one read 0 and the alarm cleared while the PC was still away.
+    // An unreachable host is dialled again and again and spends part of each dial in `tunnel`;
+    // a count taken during a dial must not read 0, or the alarm clears while the host is still down.
     const prev = s({ kind: 'unreachable' })
     // Every connect phase, read from the union, so a new phase is held to this too.
     const src = readFileSync(join(process.cwd(), 'src/providers/daemon-connection.ts'), 'utf8')
@@ -177,7 +177,7 @@ describe('a remote host that stays down is looked into (host-down-gauge.ts)', as
   })
 
   it('never a laptop that is simply asleep or off, and every failure kind is sorted into sleep or fault', async () => {
-    // 2026-11-18 and 11-23: a remote MacBook asleep overnight opened a fix task each time.
+    // A sleeping laptop is not a fault, so it must not open a fix task.
     const { mayBeAsleep, MAY_SLEEP_KINDS } = await import('../../../src/core/hosts/host-down-gauge.js')
     const laptop = { kind: 'laptop', alwaysOn: null }
     expect(mayBeAsleep({ kind: 'unreachable' }, laptop)).toBe(true)
@@ -228,11 +228,11 @@ describe('a remote host that stays down is looked into (host-down-gauge.ts)', as
   })
 
   it('a laptop kept always on sleeps through Power Nap links without ringing, and rings once it really stopped', async () => {
-    // 2026-12-05 and 12-13: a MacBook kept always on, lid closed on AC, opened a fix task each night.
+    // A MacBook kept always on still sleeps with its lid closed on AC; that must not open a fix task.
     const { mayBeAsleep, wokeFromSleep, watchStart, SLEEP_CYCLE_MS, FIRST_NAP_MS } = await import('../../../src/core/hosts/host-down-gauge.js')
     const MIN = 60_000
-    const t0 = Date.UTC(2026, 11, 13, 20, 48)
-    // Its links as the Mac's log read them that night, in minutes after the lid closed (start, end).
+    const t0 = Date.UTC(2026, 0, 1, 0, 48)
+    // Example Power Nap links of uneven length and spacing, in minutes after the lid closed (start, end).
     const night: Array<[number, number]> = [[42, 53], [77, 83], [113, 115], [144, 146], [167, 177], [202, 207], [260, 268]]
     /** The longest run of minutes the gauge reads down. `slept` says what the ledger read at each link. */
     const replay = (minutes: number, links: Array<[number, number]>, slept: boolean, watchedSince: number | null = null) => {

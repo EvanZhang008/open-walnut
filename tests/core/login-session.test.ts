@@ -1,9 +1,9 @@
 /**
  * src/core/login-session.ts: a process that lives on in a login session macOS
- * ended, or in a working directory that was deleted (2026-11-03: ssh said "No
- * user exists for uid 503", names did not resolve, and the voice model's Python
- * died with FileNotFoundError, all in one server a deploy started during a
- * logout). The outputs below are the ones that server's children printed.
+ * ended, or in a working directory that was deleted. In such a process the user
+ * lookup fails (ssh: "No user exists for uid"), names do not resolve, and a
+ * Python child dies with FileNotFoundError. The outputs below have the shape
+ * the probe script prints in each state.
  */
 import { describe, expect, it } from 'vitest'
 import fs from 'node:fs'
@@ -17,7 +17,7 @@ import {
 const UID = 503
 /** The child runs the TypeScript module directly, which bun does. */
 const BUN = process.versions.bun ? process.execPath : 'bun'
-const ok = '--walnut-id--\nevan\n--walnut-dns--\nDNS configuration\n\nresolver #1\n'
+const ok = '--walnut-id--\nalice\n--walnut-dns--\nDNS configuration\n\nresolver #1\n'
 const ended = '--walnut-id--\n503\n--walnut-dns--\nNo DNS configuration available\n'
 
 describe('judgeLoginSession', () => {
@@ -32,7 +32,7 @@ describe('judgeLoginSession', () => {
   it('reads each signal on its own', () => {
     expect(judgeLoginSession({ uid: UID, probeOutput: '--walnut-id--\n503\n--walnut-dns--\nDNS configuration\n', cwdExists: true })).toEqual(['user_lookup'])
     expect(judgeLoginSession({ uid: UID, probeOutput: '--walnut-id--\nid: 503: no such user\n--walnut-dns--\n', cwdExists: true })).toEqual(['user_lookup'])
-    expect(judgeLoginSession({ uid: UID, probeOutput: '--walnut-id--\nevan\n--walnut-dns--\nNo DNS configuration available\n', cwdExists: true })).toEqual(['dns_config'])
+    expect(judgeLoginSession({ uid: UID, probeOutput: '--walnut-id--\nalice\n--walnut-dns--\nNo DNS configuration available\n', cwdExists: true })).toEqual(['dns_config'])
     expect(judgeLoginSession({ uid: UID, probeOutput: ok, cwdExists: false })).toEqual(['cwd_gone'])
   })
 
@@ -139,7 +139,7 @@ describe('confirmedProblems', () => {
     const outs = [`--walnut-id--\n${UID}\n--walnut-dns--\nNo DNS configuration available\n`, `--walnut-id--\n${UID}\n--walnut-dns--\nDNS configuration\n`]
     let i = 0
     expect(await confirmedProblems(async () => outs[i++], UID, 1)).toEqual(['user_lookup'])
-    expect(await confirmedProblems(async () => '--walnut-id--\nevan\n--walnut-dns--\n', UID, 1)).toEqual([])
+    expect(await confirmedProblems(async () => '--walnut-id--\nalice\n--walnut-dns--\n', UID, 1)).toEqual([])
     expect(await confirmedProblems(async () => null, UID, 1)).toEqual([])
   })
 })

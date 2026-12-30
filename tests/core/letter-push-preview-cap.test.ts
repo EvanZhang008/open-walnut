@@ -6,8 +6,8 @@
  * The number is a promise to the user (the privacy text says "up to 300
  * characters of preview"), so it is pinned as a literal here, not read from
  * LETTER_PREVIEW_MAX_CHARS: raising the constant must fail this file. Two caps
- * hold it: the store bounds the preview it emits (a reply's too, which once
- * passed its full text), and letter-push.ts bounds the body again at the push
+ * hold it: the store bounds the preview it emits (a reply's too, never
+ * its full text), and letter-push.ts bounds the body again at the push
  * boundary. Both are checked, the event and the push, so neither can go alone.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -76,7 +76,7 @@ it('the preview cap is the promised 300 characters', () => {
 describe('a long letter on the push path', () => {
   it('a new letter: the event and the push carry at most 300 characters, cut on a word edge', async () => {
     initLetterPush()
-    await sendLetter({ subject: 'Marina trip plan', type: 'review', markdown: LONG, text: LONG, sender: SENDER })
+    await sendLetter({ subject: 'Garden seed list', type: 'review', markdown: LONG, text: LONG, sender: SENDER })
     await vi.waitFor(() => expect(sendApns).toHaveBeenCalledTimes(1), { timeout: 5_000, interval: 25 })
     const [event] = letterEvents
     expect(event.kind).toBe('new')
@@ -85,11 +85,11 @@ describe('a long letter on the push path', () => {
     expect(LONG.startsWith(event.textPreview)).toBe(true)
     const [body] = pushedBodies()
     // Who it is from is the title (letter-origin.ts); the subject leads the body, then the preview.
-    expect(body).toBe(`Marina trip plan\n${event.textPreview}`)
+    expect(body).toBe(`Garden seed list\n${event.textPreview}`)
   })
 
   it('a reply: the event and the push carry at most 300 characters of the reply text', async () => {
-    const letter = await sendLetter({ subject: 'Marina trip plan', type: 'review', markdown: 'Short.', text: 'Short.', sender: SENDER })
+    const letter = await sendLetter({ subject: 'Garden seed list', type: 'review', markdown: 'Short.', text: 'Short.', sender: SENDER })
     initLetterPush()
     await agentReply(letter.id, { text: LONG })
     await vi.waitFor(() => expect(sendApns).toHaveBeenCalledTimes(1), { timeout: 5_000, interval: 25 })
@@ -98,7 +98,7 @@ describe('a long letter on the push path', () => {
     expect(reply.textPreview.length).toBeGreaterThan(PREVIEW_PROMISE - 40)
     expect(LONG.startsWith(reply.textPreview)).toBe(true)
     const [body] = pushedBodies()
-    expect(body).toBe(`Marina trip plan\n${reply.textPreview}`)
+    expect(body).toBe(`Garden seed list\n${reply.textPreview}`)
     // The sender has a task but no title stamped: the banner still says it is a Walnut task's.
     expect((sendApns.mock.calls[0] as unknown as [unknown, { aps: { alert: PushedAlert } }])[1].aps.alert.title).toBe('Reply · Task “Walnut task”')
   })
@@ -106,20 +106,20 @@ describe('a long letter on the push path', () => {
 
 describe('the push boundary caps on its own', () => {
   it('a preview over 300 characters from any producer is cut to 300 in the push body', () => {
-    const content = letterPushContent({ letterId: 'lt-m9x2k1-a4f7', subject: 'Marina', type: 'info', textPreview: LONG, kind: 'reply' })
+    const content = letterPushContent({ letterId: 'lt-m9x2k1-a4f7', subject: 'Garden', type: 'info', textPreview: LONG, kind: 'reply' })
     expect(content.body.length).toBeLessThanOrEqual(PREVIEW_PROMISE)
     expect(LONG.startsWith(content.body)).toBe(true)
   })
 
   it('an empty preview still says something', () => {
-    const content = letterPushContent({ letterId: 'lt-m9x2k1-a4f7', subject: 'Marina', type: 'info', textPreview: '', kind: 'new' })
+    const content = letterPushContent({ letterId: 'lt-m9x2k1-a4f7', subject: 'Garden', type: 'info', textPreview: '', kind: 'new' })
     expect(content.body).toBe('Open Walnut to read it')
   })
 })
 
 it('a long task name is cut inside its quotes, so the banner still closes them', () => {
-  const name = 'Plan the whole kitchen remodel with every contractor quote and the permit paperwork and the schedule';
-  const out = letterPushContent({ kind: 'new', subject: 'Pick a contractor', origin: { kind: 'task', name } } as never);
+  const name = 'Plan the whole garden layout with every seed packet and the watering order and the labels for the beds';
+  const out = letterPushContent({ kind: 'new', subject: 'Pick a seed packet', origin: { kind: 'task', name } } as never);
   expect(out.title.length).toBeLessThanOrEqual(100);
-  expect(out.title).toMatch(/^Task “Plan the whole kitchen.*…”$/);
+  expect(out.title).toMatch(/^Task “Plan the whole garden.*…”$/);
 });

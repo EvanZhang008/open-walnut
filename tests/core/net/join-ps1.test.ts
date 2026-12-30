@@ -129,9 +129,9 @@ withPwsh('the Windows invite, run by PowerShell against a stand-in WSL', () => {
     expect(joinScriptWindows({ ticket: true })).toContain(`-Value @'\n${startScriptWindows().trimEnd()}\n'@`)
   })
 
-  // 2026-11-02: over SSH, Windows ends every process of the session when it closes (home-pc:
-  // a Start-Process child was gone after the disconnect, a WMI one lived), so a join run over
-  // SSH left nothing holding the Linux, and WSL stopped Walnut until the next sign-in.
+  // Over SSH, Windows ends every process of the session when it closes: a Start-Process child
+  // ends at the disconnect, a WMI one lives on. Without the WMI start, a join run over SSH
+  // leaves nothing holding the Linux, and WSL stops Walnut until the next sign-in.
   it.each([
     ['in a window', undefined, 'Start-Process'],
     ['over SSH', '192.0.2.5 51234 192.0.2.9 22', 'Invoke-CimMethod'],

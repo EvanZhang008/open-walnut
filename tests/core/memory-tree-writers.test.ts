@@ -2,11 +2,10 @@
  * Ratchet: nothing outside the memory stores themselves names the project memory tree
  * (`memory/projects/`).
  *
- * 2026-10-31, the Memory page: the tree held an empty folder for every project a session
- * ever started in with no folder of its own ("imported from devbox", "routines", three
- * "zz test heron <time>" folders from a test run's Org leads), because four start paths
- * used `memory/projects/<project>/` as the fallback working directory and made it. The
- * fallback is now the task's own directory (task-dir-place.ts `localFallbackFolder`).
+ * A start path that uses `memory/projects/<project>/` as the fallback working directory
+ * creates it, so the Memory page fills with an empty folder for every project whose
+ * session has no folder of its own, including projects made by test runs. The fallback
+ * is the task's own directory (task-dir-place.ts `localFallbackFolder`).
  *
  * A NEW file that reaches for PROJECTS_MEMORY_DIR fails here: a session's folder, a
  * scratch dir or a test run's output does not belong in the user's memory tree. Add a

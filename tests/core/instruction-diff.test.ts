@@ -1,6 +1,6 @@
 /**
  * Versioned blocks in the default instructions are told as changes, never whole again
- * (2026-10-30: a one-line USER.md save re-sent the 4.9 KB profile to about 25 sessions).
+ * (a one-line USER.md save must not re-send the whole profile to every open session).
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import fs from 'node:fs/promises'
@@ -372,19 +372,19 @@ describe('a one-line change is told in about one line (2026-11-03)', () => {
   })
 })
 
-describe('a reworded line is told once, as its new wording (2026-11-11)', () => {
-  // Three USER.md saves that each added at most one rule reworded 8 to 10 others to stay under the
-  // budget; each reworded line went out twice (new wording, and again under "Removed"), and a renamed
-  // sub-heading sent every unchanged line under it again: 84 notices, 2.6 to 9 KB, to 70 sessions.
+describe('a reworded line is told once, as its new wording', () => {
+  // A USER.md save that adds one rule may reword many others to stay under the budget. A reworded
+  // line must not go out twice (new wording, and again under "Removed"), and a renamed sub-heading
+  // must not send every unchanged line under it again: each repeat costs context in every session.
   const task: InstructionTask = { id: 'w', project: 'marina' }
   const profile = (p: { standing: string; lines: string[]; extra?: string[] }) => `---\nname: User Profile\n---\n\n# USER.md\n\n`
-    + `## Identity\nAlex, a designer who builds a personal planning app in the evenings and on weekends.\n\n`
+    + `## Identity\nAlice, a sample profile for a garden project with a seed list and a watering plan.\n\n`
     + `## ${p.standing}\n${[...p.lines, ...(p.extra ?? [])].map((l) => `- ${l}`).join('\n')}\n\n`
     + `## Replies\n- Answer the exact question first, then the details, in plain words with one real example.\n`
   const LINES = [
     'Never post to the shared calendar on a weekend: no invites, no reminders, no time changes at all.',
-    'Sort every photo in the family albums yourself, and ask him only for the ones that need his own memory, like a name.',
-    'Bring him only the trips worth taking, two lines on where and when, plus the cheapest date and the reason for it.',
+    'Sort every photo in the lighthouse albums yourself, and ask him only for the ones that need his own memory, like a name.',
+    'Bring him only the seeds worth planting, two lines on where and when, plus the earliest date and the reason for it.',
     'Archive only notes that are older than a year and were never opened, never the ones he pinned.',
     'A recipe he asks for again goes to the one list that already holds it, and gets updated in place.',
     'Tell him a price only once it was read on the shop page itself, not remembered and fixed a minute later.',
@@ -392,7 +392,7 @@ describe('a reworded line is told once, as its new wording (2026-11-11)', () => 
   /** The same rules said shorter, as a save that makes room under the budget writes them. */
   const SHORTER = [
     'Never post to the shared calendar on weekends: no invites, no reminders, no time changes.',
-    'Sort every photo in the family albums yourself; ask him only for the ones that need his memory, like a name.',
+    'Sort every photo in the lighthouse albums yourself; ask him only for the ones that need his memory, like a name.',
     LINES[2],
     'Archive only notes over a year old and never opened, never the ones he pinned.',
     'A recipe asked for again goes to the one list already holding it, updated in place.',

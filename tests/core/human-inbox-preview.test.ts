@@ -27,7 +27,7 @@ describe('letter card summaries', () => {
   });
 
   it('handles wrapped paragraphs, tables, rules and both code fence styles', () => {
-    expect(derivePreview({ markdown: 'Please confirm the interview\ntime before Friday.\n\nDetails.' })).toBe('Please confirm the interview time before Friday.');
+    expect(derivePreview({ markdown: 'Please confirm the boat race\ntime before Friday.\n\nDetails.' })).toBe('Please confirm the boat race time before Friday.');
     expect(derivePreview({ markdown: '---\n\n| a | b |\n| --- | --- |\n\n~~~txt\nnoise\n~~~\n\nConfirm Friday.' })).toBe('Confirm Friday.');
     expect(derivePreview({ markdown: '```txt\nunfinished code' })).toBe('');
     expect(derivePreview({ markdown: '**From:** pat@example.invalid\n**Subject:** Reminder\n\nConfirm Friday.' })).toBe('Confirm Friday.');

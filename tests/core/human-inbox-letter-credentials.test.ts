@@ -1,10 +1,10 @@
 /**
  * A letter never carries a credential (src/core/human-inbox/letter-credentials.ts).
  *
- * The 2026-11-12 case: a task wrote a Google OAuth client secret into its letter, the
- * letter was accepted, and the data-folder sync held its body file back (it scans for
- * credentials). Now sending runs the sync's own scan and refuses, and a letter written
- * before that can have the lines taken out. The class guard: for every kind of fake
+ * The data-folder sync scans for credentials and holds back any file that has one, so a
+ * letter with a secret in its body would never sync. Sending therefore runs the sync's own
+ * scan and refuses, and a stored letter that already holds a credential can have the
+ * lines taken out. The class guard: for every kind of fake
  * credential below, a letter is refused exactly when the sync's scan flags its text, so
  * a rule added to the scan is refused at send time with no change here.
  *
@@ -30,7 +30,7 @@ import { REDACTED_LINE, redactLetterLines } from '../../src/core/human-inbox/let
 import { findSecretsInText } from '../../src/integrations/git-sync-secrets.js'
 import type { LetterSender, NewLetter } from '../../src/core/human-inbox/types.js'
 
-const SENDER: LetterSender = { sessionId: 'sess-cred1', sessionTitle: 'Backup', taskId: 'task-cred', taskTitle: 'Backup to Drive', host: 'workstation' }
+const SENDER: LetterSender = { sessionId: 'sess-cred1', sessionTitle: 'Seed list', taskId: 'task-cred', taskTitle: 'Copy the seed list to Drive', host: 'box-one' }
 
 let seed = 7
 const rand = () => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648 }
@@ -47,14 +47,14 @@ const FAKES: Record<string, () => string> = {
   'private-key': () => ['-----BEGIN ', 'RSA PRIVATE', ' KEY-----\n', pick(ALNUM + '+/', 64), '\n-----END RSA PRIVATE KEY-----'].join(''),
   jwt: () => ['ey', 'J', pick(B64URL, 30), '.ey', 'J', pick(B64URL, 60), '.', pick(B64URL, 43)].join(''),
   'oauth-token-field': () => `"client_${'secret'}": "${pick(ALNUM, 40)}"`,
-  'url-credentials': () => `https://bot:${pick(ALNUM, 24)}@git.example-host.org/repo.git`,
+  'url-credentials': () => `https://bot:${pick(ALNUM, 24)}@git.example.com/repo.git`,
 }
 
 /** Mentions that are not credentials: these letters go out. */
 const CLEAN = [
-  'The client ID and secret are in /home/me/.state/google-oauth-client.json (0600).',
+  'The client ID and secret are in /home/alice/.example/google-oauth-client.json (0600).',
   ['Set ', 'GOC', 'SPX-', '... in Settings'].join(''),
-  'Client ID: 652270390918-abcdefghijklmnopqrstuvwxyz012345.apps.googleusercontent.com',
+  'Client ID: 000000000000-abcdefghijklmnopqrstuvwxyz012345.apps.googleusercontent.com',
   `"refresh_token": "${'a'.repeat(60)}"`,
 ]
 
@@ -73,8 +73,8 @@ beforeEach(() => {
 })
 
 describe('a letter with a credential is refused when it is sent', () => {
-  it('the 2026-11-12 letter: a client secret in the body is refused, and nothing is written', async () => {
-    const body = ['Fill in:', `- Client ID: \`652270390918-x.apps.googleusercontent.com\``, `- Client secret: \`${FAKES['google-oauth-secret']()}\``].join('\n')
+  it('a client secret in the body is refused, and nothing is written', async () => {
+    const body = ['Fill in:', `- Client ID: \`000000000000-x.apps.googleusercontent.com\``, `- Client secret: \`${FAKES['google-oauth-secret']()}\``].join('\n')
     const err = await refusal(sendLetter(letter({ markdown: body })))
     expect(err.code).toBe('credential')
     expect(err.status).toBe(400)
@@ -123,7 +123,7 @@ describe('a letter with a credential is refused when it is sent', () => {
 describe('a letter written before the check: its credential lines are taken out', () => {
   it('replaces the flagged lines in the body, records the new size, keeps the rest', async () => {
     const sent = await sendLetter(letter({ markdown: 'Step 1\n\nStep 2: paste the secret\n\nStep 3' }))
-    // As the letter of 2026-11-12 was written: the body on disk holds the secret.
+    // A letter stored without the check: the body on disk holds the secret.
     const file = path.join(humanInboxPaths.bodiesDir, `${sent.id}.md`)
     const secret = FAKES['google-oauth-secret']()
     fs.writeFileSync(file, `Step 1\n- Client secret: \`${secret}\`\nStep 3`)

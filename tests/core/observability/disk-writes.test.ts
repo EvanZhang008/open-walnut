@@ -52,8 +52,8 @@ describe('processDiskBytesWrittenSinceLast', () => {
 describe('which files', () => {
   it('a kind of file is its last two segments with ids taken out', () => {
     expect(diskWriteKind('/home/u/.open-walnut/cache/projections/tasks.json')).toBe('projections/tasks.json');
-    expect(diskWriteKind('/home/u/.open-walnut/cache/history/views/37d2d0b2-494d-4e66-b771-136a20a38378.json')).toBe('views/<id>.json');
-    expect(diskWriteKind('/home/u/.open-walnut/org/threads/mszd2bes-d426.json')).toBe('threads/<id>.json');
+    expect(diskWriteKind('/home/u/.open-walnut/cache/history/views/ab0026cd-1111-4111-b111-000000000026.json')).toBe('views/<id>.json');
+    expect(diskWriteKind('/home/u/.open-walnut/org/threads/mab099cd-a099.json')).toBe('threads/<id>.json');
     expect(diskWriteKind('/home/u/.open-walnut/tmp/offline-host/slice-a26217e859f01fe9.json')).toBe('offline-host/slice-<id>.json');
     expect(diskWriteKind('/home/u/.open-walnut/local/health-monitor/minutes-2026-12-09.jsonl')).toBe('health-monitor/minutes-<date>.jsonl');
     expect(diskWriteKind('/home/u/.open-walnut/sessions.sqlite')).toBe('.open-walnut/sessions.sqlite');
@@ -73,8 +73,8 @@ describe('which files', () => {
   });
 
   it('sums bytes and writes per kind, most bytes first', () => {
-    noteDiskWrite('/h/cache/history/views/37d2d0b2-494d-4e66-b771-136a20a38378.json', 1000);
-    noteDiskWrite('/h/cache/history/views/4e26aa5a-88f5-477e-900d-10ee96638599.json', 2000);
+    noteDiskWrite('/h/cache/history/views/ab0026cd-1111-4111-b111-000000000026.json', 1000);
+    noteDiskWrite('/h/cache/history/views/ab0034cd-1111-4111-9111-000000000034.json', 2000);
     noteDiskWrite('/h/x/cron-state.json', 500);
     noteDiskWrite('/h/x/cron-state.json', 0);
     expect(diskWritesSince()).toEqual([

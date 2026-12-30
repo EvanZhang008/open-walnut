@@ -57,8 +57,8 @@ describe('namedPaths, review round 1', () => {
     expect(namedPaths(`Read \`${B}:42\`, "${B}:42:7", ${B}#L42 and ${B}#L10-L20.`)).toEqual([B]);
   });
   it('a file in a task directory', () => {
-    expect(isTaskDirPath('/home/me/.local/state/open-walnut/tasks/dc666739/review-brief.md')).toBe(true);
-    expect(isTaskDirPath('/home/me/.local/state/open-walnut/tasks/dc666739')).toBe(false);
+    expect(isTaskDirPath('/home/me/.local/state/open-walnut/tasks/ab0148cd/review-brief.md')).toBe(true);
+    expect(isTaskDirPath('/home/me/.local/state/open-walnut/tasks/ab0148cd')).toBe(false);
     expect(isTaskDirPath('/Applications/Walnut.app')).toBe(false);
   });
 });

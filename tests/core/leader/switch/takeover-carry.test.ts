@@ -25,10 +25,10 @@ import { CARRY_MAX_BEHIND_MS } from '../../../../src/core/leader/switch/takeover
 
 const SID = '11111111-2222-4333-8444-555555555555'
 const SUB_SID = '66666666-7777-4888-8999-aaaaaaaaaaaa'
-// The old machine ran its home at /home/u/.open-walnut, a link to /local/home/u/.open-walnut: Claude Code named the
+// The old machine ran its home at /home/u/.open-walnut, a link to /data/disk/u/.open-walnut: Claude Code named the
 // folders by the real path.
 const OLD_HOME = '/home/u/.open-walnut'
-const HOME_FOLDER = '-local-home-u--open-walnut'
+const HOME_FOLDER = '-data-disk-u--open-walnut'
 const until = async (what: string, fn: () => boolean, ms: number) => {
   const end = Date.now() + ms
   while (!fn()) {

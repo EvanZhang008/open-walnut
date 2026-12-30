@@ -5,7 +5,7 @@ import { netHostname } from '../../../src/core/net/net-rows.js'
 
 const { peek, targets } = vi.hoisted(() => ({ peek: vi.fn(), targets: vi.fn(() => true) }))
 vi.mock('../../../src/providers/daemon-connection.js', () => ({ peekDaemonConnection: peek, pooledConnectionTargets: targets }))
-const endpoint = '60d53783dcf0c6e95fe6c2ff390fd3131d42a167eecee7eac15e57e69ed36f5b'
+const endpoint = 'b'.repeat(64)
 const rows = {
   devbox: { hostname: 'devbox.example.test', enabled: true },
   'devbox-net': { hostname: netHostname('devbox-net'), transport: 'net', endpoint },

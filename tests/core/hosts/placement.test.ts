@@ -12,9 +12,9 @@ import { createMockConstants } from '../../helpers/mock-constants.js';
 const cfg = vi.hoisted(() => ({ hosts: {} as Record<string, unknown>, session_limits: undefined as Record<string, number> | undefined, placement_weights: undefined as Record<string, number> | undefined }));
 vi.mock('../../../src/constants.js', () => createMockConstants('placement'));
 // The session runner as this server's would read with no session of its own (isInTurn null: unknown,
-// so counted). hostLoads and the admission import the real one lazily, and that first import (about
-// 20,000 lines and their graph) was the whole of the first hostLoads test's 6 to 8 s, past its 15 s at
-// load 100 (2026-12-20). A test that needs a session in a turn spies on this one.
+// so counted). hostLoads and the admission import the real one lazily, and that first import (a large
+// module and its graph) would count against the first hostLoads test's timeout on a loaded machine.
+// A test that needs a session in a turn spies on this one.
 vi.mock('../../../src/providers/claude-code-session.js', () => ({
   sessionRunner: { isInTurn: (_sid: string): boolean | null => null },
 }));
@@ -77,7 +77,7 @@ describe('judgeHost', () => {
     expect(big.score).toBeGreaterThan(small.score);
   });
   it('reports the cores idle now beside the load, which counts threads, not CPU used', () => {
-    // 2026-11-07 on the Mac: load 53 on 14 CPUs with 45% of the CPU idle.
+    // A high load can leave CPU idle: load 53 on 14 CPUs with 45% of the CPU idle.
     expect(judgeHost('m', 'm', load({ load1: 53, cpuBusy: 0.55 }), 0, 20, caps).freeCpus).toBe(6.3);
     expect(judgeHost('m', 'm', load({ cpuBusy: null }), 0, 20, caps).freeCpus).toBeNull();
   });
@@ -85,8 +85,7 @@ describe('judgeHost', () => {
     expect(judgeHost('c', 'c', undefined, 0, 20, caps, 'no answer in 4 s')).toMatchObject({ known: false, busy: true, score: 0, reasons: ['its load is unknown (no answer in 4 s)'] });
   });
   it('over the cap, the load is judged by our own share of it; other apps alone never fill a host', () => {
-    // 2026-11-08 on the Mac: load 98 on 14 CPUs, mostly a music app and a security agent; our
-    // processes held 10 of 50 runnable threads.
+    // Load 98 on 14 CPUs, mostly from other apps; our processes hold 10 of 50 runnable threads.
     const mac = judgeHost('__local__', 'this Mac', load({ load1: 98, cpuBusy: 0.6, ownThreads: { ours: 10, others: 40 } }), 0, 7, caps);
     expect(mac).toMatchObject({ busy: false, full: false, loadPerCpu: 7, ownLoadPerCpu: 1.4 });
     expect(mac.score).toBeGreaterThan(0);
@@ -202,7 +201,7 @@ describe('localLoadPerCpu (restart recovery reads it)', () => {
 });
 
 describe('choosePlacement', () => {
-  it('the Mac overloaded and clouddev idle: the start goes to clouddev, saying why with the numbers', async () => {
+  it('the Mac overloaded and boxone idle: the start goes to boxone, saying why with the numbers', async () => {
     loads = { __local__: load({ load1: 600 }), cloud: load({ cpus: 48, load1: 3 }), spare: load({ cpus: 8, load1: 2 }) };
     const d = await choosePlacement({ defaultHost: '', cwd: '/work/marina' });
     expect(d).toMatchObject({ host: 'cloud', moved: true, from: '__local__' });
@@ -265,7 +264,7 @@ describe('choosePlacement', () => {
 
 // The files a task names (hosts/named-paths.ts): a host without them never takes the work.
 describe('choosePlacement with the files a task names', () => {
-  const BRIEF = '/home/me/.local/state/open-walnut/tasks/dc666739/review-brief-codex.md';
+  const BRIEF = '/home/me/.local/state/open-walnut/tasks/ab0148cd/review-brief-codex.md';
   /** Which named paths each host has. */
   let on: Record<string, string[] | null> = {};
   const checkPaths = async (host: string, paths: string[]) => {
@@ -275,7 +274,7 @@ describe('choosePlacement with the files a task names', () => {
   };
   beforeEach(() => { on = {}; });
 
-  it('2026-11-05: the Mac overloaded, the brief on clouddev only: clouddev takes it, not the roomier Mac without it', async () => {
+  it('2026-11-05: the Mac overloaded, the brief on boxone only: boxone takes it, not the roomier Mac without it', async () => {
     loads = { __local__: load({ load1: 116.5 }), cloud: load({ cpus: 48, load1: 30 }), spare: load({ cpus: 10, load1: 1.4 }) };
     on = { cloud: [BRIEF] };
     const d = await choosePlacement({ defaultHost: '', cwd: '/w', paths: [BRIEF], checkPaths });
@@ -333,7 +332,7 @@ describe('choosePlacement with the files a task names', () => {
     expect(d!.reason).toBe(`this Mac does not have ${BRIEF}, which the task names, and no host that has it and every file it has can take the work; it stays`);
   });
   it('any other named file only keeps a move off a host without it: a host with room keeps the work', async () => {
-    // Review round 1: "/Applications/Walnut.app" on both Macs, not on clouddev, must not pull clouddev's work to a Mac.
+    // Review round 1: "/Applications/Walnut.app" on both Macs, not on boxone, must not pull boxone's work to a Mac.
     const APP = '/Applications/Walnut.app';
     loads = { __local__: load({ load1: 2 }), cloud: load({ cpus: 48, load1: 3 }), spare: load({ cpus: 8, load1: 1 }) };
     on = { __local__: [APP], spare: [APP] };
@@ -490,16 +489,16 @@ describe('placement weights', () => {
 describe('each host\'s slots', () => {
   const dflt = (k: string) => (k === 'local' ? 7 : 20);
   it('one per two CPUs and per 3 GB of memory, whichever is fewer, 2 to 32; the host\'s setting wins', () => {
-    // The user's hosts on 2026-11-05: this Mac, clouddev, olddev, home-pc.
+    // Example hosts of different sizes: this Mac, boxone, boxtwo, box-three.
     expect(hostSlots('local', { cpus: 14, memTotalBytes: 36 * GB }, undefined, dflt)).toBe(7);
-    expect(hostSlots('clouddev', { cpus: 48, memTotalBytes: 184 * GB }, undefined, dflt)).toBe(24);
-    expect(hostSlots('olddev', { cpus: 16, memTotalBytes: 64 * GB }, undefined, dflt)).toBe(8);
-    expect(hostSlots('home-pc', { cpus: 4, memTotalBytes: 16 * GB }, undefined, dflt)).toBe(2);
+    expect(hostSlots('boxone', { cpus: 48, memTotalBytes: 184 * GB }, undefined, dflt)).toBe(24);
+    expect(hostSlots('boxtwo', { cpus: 16, memTotalBytes: 64 * GB }, undefined, dflt)).toBe(8);
+    expect(hostSlots('box-three', { cpus: 4, memTotalBytes: 16 * GB }, undefined, dflt)).toBe(2);
     // Memory is the smaller one: 16 CPUs with 12 GB.
     expect(hostSlots('small', { cpus: 16, memTotalBytes: 12 * GB }, undefined, dflt)).toBe(4);
     expect(hostSlots('tiny', { cpus: 1, memTotalBytes: 2 * GB }, undefined, dflt)).toBe(2);
     expect(hostSlots('huge', { cpus: 256, memTotalBytes: 2048 * GB }, undefined, dflt)).toBe(32);
-    expect(hostSlots('clouddev', { cpus: 48, memTotalBytes: 184 * GB }, { clouddev: 40 }, dflt)).toBe(40);
+    expect(hostSlots('boxone', { cpus: 48, memTotalBytes: 184 * GB }, { boxone: 40 }, dflt)).toBe(40);
     expect(hostSlots('local', { cpus: 14, memTotalBytes: 36 * GB }, { local: 0 }, dflt)).toBe(1);
     // Numbers unknown: the old default.
     expect(hostSlots('local', undefined, undefined, dflt)).toBe(7);

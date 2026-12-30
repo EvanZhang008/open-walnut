@@ -1,11 +1,10 @@
 /**
- * Route-error identity — the nine-cards bug, pinned.
+ * Route-error identity: one broken endpoint gives one card.
  *
- * The live feed held NINE unresolved `GET/PUT /api/ui-prefs → 500` cards for ONE
- * broken endpoint, because the log message the bridge fingerprints embedded the
- * request latency and the full query string. These tests pin both halves of the
- * fix: the message is stable across occurrences, and the condition key is stable
- * across entity ids.
+ * The bridge fingerprints the log message, so a message that embeds the request
+ * latency or the full query string would open a new card per request. These tests
+ * pin both halves of the contract: the message is stable across occurrences, and
+ * the condition key is stable across entity ids.
  *
  * The other half of the contract — collapsing must not go so far that two
  * genuinely different routes share a card — is why the id heuristic is stricter
@@ -20,14 +19,14 @@ import {
 describe('isIdSegment', () => {
   it('recognizes the id shapes that would otherwise split one card per entity', () => {
     // UUID (both cases)
-    expect(isIdSegment('7cc9e8ce-1a2b-4c3d-8e9f-0123456789ab')).toBe(true);
-    expect(isIdSegment('7CC9E8CE-1A2B-4C3D-8E9F-0123456789AB')).toBe(true);
+    expect(isIdSegment('0a1b2c3d-1a2b-4c3d-8e9f-0123456789ab')).toBe(true);
+    expect(isIdSegment('0A1B2C3D-1A2B-4C3D-8E9F-0123456789AB')).toBe(true);
     // long hex (session ids, sha-ish)
     expect(isIdSegment('0123456789abcdef')).toBe(true);       // exactly 16
     expect(isIdSegment('0123456789abcdef0123456789abcdef')).toBe(true);
     // pure numeric
     expect(isIdSegment('42')).toBe(true);
-    expect(isIdSegment('1784686852150')).toBe(true);
+    expect(isIdSegment('1700000000000')).toBe(true);
   });
 
   it('leaves ROUTE WORDS intact, including the version-suffixed ones', () => {
@@ -51,15 +50,15 @@ describe('isIdSegment', () => {
   });
 
   it('collapses the entity ids Walnut mints itself (one card per ROUTE, not per entity)', () => {
-    // Keeping these as route words put `PATCH /api/tasks/mu0s3x7c-cbd8 → 507`
-    // and `GET /api/v1/human-inbox/lt-mumtlrw4-9c39f4 → 503` in the live feed
+    // Keeping these as route words would put `PATCH /api/tasks/mb0c1d2e-abc3 → 507`
+    // and `GET /api/v1/human-inbox/lt-mcdefgh4-0a12b3 → 503` in the feed
     // as one card per entity, each keyed to a URL nobody requests twice.
-    expect(isIdSegment('ms4utt4g-1bc6')).toBe(true);   // generateId(): base36 ms + 4 hex
-    expect(isIdSegment('mu0s3x7c-cbd8')).toBe(true);
-    expect(isIdSegment('lt-mumtlrw4-9c39f4')).toBe(true); // human-inbox item
+    expect(isIdSegment('ma1bcd2e-1a2b')).toBe(true);   // generateId(): base36 ms + 4 hex
+    expect(isIdSegment('mb0c1d2e-abc3')).toBe(true);
+    expect(isIdSegment('lt-mcdefgh4-0a12b3')).toBe(true); // human-inbox item
     // A percent-encoded segment is an escaped entity key (a mail message id).
-    expect(isIdSegment('mail-outlook%3A15f7f5bb83ef')).toBe(true);
-    expect(isIdSegment('inbox%3AAAQkAGY2NDA5OWUwLTM3ZWEtNGNj%3D')).toBe(true);
+    expect(isIdSegment('mail-outlook%3A00aa11bb22cc')).toBe(true);
+    expect(isIdSegment('inbox%3AAAAABBBBCCCCDDDDEEEEFFFF0000%3D')).toBe(true);
   });
 
   it('still leaves hyphenated route words with digits alone', () => {
@@ -81,8 +80,8 @@ describe('normalizeRoutePath', () => {
   });
 
   it('collapses id segments to :id, keeping the rest of the path', () => {
-    expect(normalizeRoutePath('/api/tasks/1784686852150/phase')).toBe('/api/tasks/:id/phase');
-    expect(normalizeRoutePath('/api/sessions/7cc9e8ce-1a2b-4c3d-8e9f-0123456789ab/history'))
+    expect(normalizeRoutePath('/api/tasks/1700000000000/phase')).toBe('/api/tasks/:id/phase');
+    expect(normalizeRoutePath('/api/sessions/0a1b2c3d-1a2b-4c3d-8e9f-0123456789ab/history'))
       .toBe('/api/sessions/:id/history');
     expect(normalizeRoutePath('/api/sessions/0123456789abcdef0123/messages'))
       .toBe('/api/sessions/:id/messages');
@@ -106,10 +105,10 @@ describe('normalizeRoutePath', () => {
 
 describe('routeLogMessage — the dedup surface', () => {
   it('is IDENTICAL for two occurrences that differ only in latency and query', () => {
-    // This is the whole bug: the old line was
-    //   `GET /api/ui-prefs?keys=a → 500 (23ms)`
-    //   `GET /api/ui-prefs?keys=b → 500 (1204ms)`
-    // …two different strings, therefore two different cards, nine times over.
+    // A line that embeds the query and latency, such as
+    //   `GET /api/ui-prefs?keys=a → 500 (10ms)`
+    //   `GET /api/ui-prefs?keys=b → 500 (20ms)`
+    // gives two different strings, therefore two different cards.
     const a = routeLogMessage('GET', '/api/ui-prefs?keys=a', 500);
     const b = routeLogMessage('GET', '/api/ui-prefs?keys=b', 500);
     expect(a).toBe(b);
@@ -153,11 +152,11 @@ describe('routeRecoveryKey', () => {
 
 describe('canonicalRecoveryKey', () => {
   it('rewrites a stored route key into the current id rules', () => {
-    // Keys the live feed held from before Walnut ids, inbox ids and percent-
-    // encoded mail ids were collapsed; each is a route today's logger can reach.
-    expect(canonicalRecoveryKey('route:PATCH /api/tasks/mu0s3x7c-cbd8')).toBe('route:PATCH /api/tasks/:id');
-    expect(canonicalRecoveryKey('route:GET /api/v1/human-inbox/lt-mumtlrw4-9c39f4')).toBe('route:GET /api/v1/human-inbox/:id');
-    expect(canonicalRecoveryKey('route:POST /api/plugins/mail/messages/mail-outlook%3A15f7/inbox%3AAAQk%3D/read'))
+    // Stored keys can hold uncollapsed Walnut ids, inbox ids and percent-encoded
+    // mail ids; each is a route the current logger can reach.
+    expect(canonicalRecoveryKey('route:PATCH /api/tasks/mb0c1d2e-abc3')).toBe('route:PATCH /api/tasks/:id');
+    expect(canonicalRecoveryKey('route:GET /api/v1/human-inbox/lt-mcdefgh4-0a12b3')).toBe('route:GET /api/v1/human-inbox/:id');
+    expect(canonicalRecoveryKey('route:POST /api/plugins/mail/messages/mail-outlook%3A0000/inbox%3AAAAA%3D/read'))
       .toBe('route:POST /api/plugins/mail/messages/:id/:id/read');
   });
 

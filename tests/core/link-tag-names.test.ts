@@ -10,7 +10,7 @@ const NAMES: [string, string][] = [
   ['plan:/tmp/rich-live/fix/FIX-PLAN-r5b.md', 'Fix plan r5b'],
   ['report:/tmp/alpha/result.html', 'Alpha result'],
   ['notes:/Users/me/repo/CLAUDE.md', 'Repo CLAUDE.md'],
-  ['resume:/Users/me/Claude-Resume-2026-10.pdf', 'Claude resume 2026'],
+  ['report:/Users/me/Garden-Seeds-2026-10.pdf', 'Garden seeds 2026'],
   ['notes:/Users/me/linkTagsDesignNotes.md', 'Link tags design'],
   ['plan:/tmp/iOS_api-plan.md', 'iOS API plan'],
   ['pr:https://github.com/acme/app/pull/12', 'app#12'],
@@ -38,7 +38,7 @@ describe('linkTagName', () => {
 describe('linkTagNames', () => {
   const names = (tags: string[], given?: Record<string, string>) => [...linkTagNames(tags, given).values()]
 
-  it('tells apart the three plans the user saw as "plan +2"', () => {
+  it('tells apart three plans that would otherwise collapse to "plan +2"', () => {
     expect(names([
       'plan:/tmp/rich-live/fix/MATRIX-r5.md', 'plan:/tmp/rich-live/fix/FIX-PLAN-r5b.md', 'plan:/tmp/rich-live/fix/FIX-PLAN-r5c.md',
     ])).toEqual(['Matrix r5', 'Fix plan r5b', 'Fix plan r5c'])

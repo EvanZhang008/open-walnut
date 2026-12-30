@@ -18,10 +18,10 @@ describe('a task answering for the user', () => {
   })
 
   it('his own words read from the card: a yes picks only the recommended option, a name only its option', () => {
-    // 2026-11-20: a one-letter yes on a card recommending a release. Test data: \u53d1\u65b0\u7248 is "release it", \u53d1 its verb.
+    // A one-letter yes is enough only when the card recommends the option. Test data: \u53d1\u65b0\u7248 is "release it", \u53d1 its verb.
     const release = { id: 'release', label: '\u53d1\u65b0\u7248', recommended: true }
     const hold = { id: 'hold', label: 'Not yet' }
-    // Verified on that card, the yes picks the option it recommends, a release (outward) included.
+    // Verified on the card, the yes picks the option it recommends, a release (outward) included.
     expect(checkTaskAnswer({ action: release, userWords: 'K', verified: true })).toEqual({ ok: true })
     expect(checkTaskAnswer({ action: { id: 'r', label: 'Release it', recommended: true }, userWords: 'ok', verified: true })).toEqual({ ok: true })
     // ...and no other option; with none recommended it picks nothing, and says to ask him.
@@ -54,19 +54,19 @@ describe('a task answering for the user', () => {
     expect(checkTaskAnswer({ action: { id: 'a', label: 'Plan A' }, userWords: 'A please' })).toEqual({ ok: true })
   })
 
-  it('the 10-29 replay: a broad request to clean up approves no rewrite, unpublish or delete', () => {
-    // Main's text replies on the two letters, in the user's place.
+  it('a broad request to clean up approves no rewrite, unpublish or delete', () => {
+    // Text replies a task sends in the user's place: each step needs words that ask for it.
     const first = checkTaskAnswer({
-      text: 'The user \u53e3\u5934\u56de\u590d\uff1a\u6539\u5199\u5386\u53f2\uff0c\u80fd\u64a4\u56de\u7684 npm \u7248\u672c\u5c31\u64a4\u56de\uff0c\u65e7\u90e8\u7f72\u5220\u9664',
-      userWords: '\u6240\u6709\u5173\u4e8e\u4ed6\u7684\u4e1c\u897f\u90fd\u8981\u6e05\u6389',
+      text: '\u82b1\u56ed\u7f51\u7ad9\uff1a\u6539\u5199\u5386\u53f2\uff0c\u80fd\u64a4\u56de\u7684 npm \u7248\u672c\u5c31\u64a4\u56de\uff0c\u65e7\u90e8\u7f72\u5220\u9664',
+      userWords: '\u82b1\u56ed\u7684\u65e7\u4e1c\u897f\u90fd\u8981\u6e05\u6389',
     })
     expect(first).toMatchObject({ ok: false, code: 'human_approval', steps: ['history', 'unpublish', 'delete'] })
-    expect(checkTaskAnswer({ text: 'Clear it. The history rewrite goes to the Walnut VP.', userWords: 'clear it' }))
+    expect(checkTaskAnswer({ text: 'Clear it. The history rewrite goes to the garden task.', userWords: 'clear it' }))
       .toMatchObject({ ok: false, steps: ['history'] })
-    // His correction names both steps, so the corrected answer goes through.
+    // An answer that declines both steps, with words that decline them too, goes through.
     expect(checkTaskAnswer({
-      text: '\u4e0d\u6539\u5199\u5386\u53f2\uff0cnpm \u4e0d\u64a4\u56de',
-      userWords: '\u6ca1\u6709\u5fc5\u8981\u6539\u5199\u5386\u53f2\uff0c\u4e5f\u6ca1\u6709\u5fc5\u8981\u6536\u56de',
+      text: '\u4e0d\u6539\u5199\u5386\u53f2\uff0c\u4e5f\u4e0d\u64a4\u56de',
+      userWords: '\u4e0d\u8981\u6539\u5199\u5386\u53f2\uff0c\u4e5f\u4e0d\u8981\u64a4\u56de',
     })).toEqual({ ok: true })
   })
 
@@ -87,11 +87,11 @@ describe('a task answering for the user', () => {
   })
 
   it('a bare yes is read with what the letter asks', () => {
-    const letter = { subject: 'Rewrite public history and unpublish 0.6.20?', preview: 'Two steps, both public.' }
+    const letter = { subject: 'Rewrite public history and unpublish 1.2.3?', preview: 'Two steps, both public.' }
     const yes = { id: 'yes', label: 'Yes' }
     expect(checkTaskAnswer({ action: yes, userWords: 'yes clear everything', letter })).toMatchObject({ ok: false, steps: ['history', 'unpublish'] })
     expect(checkTaskAnswer({ text: 'Yes, go ahead with both', userWords: 'go ahead', letter })).toMatchObject({ ok: false })
-    expect(checkTaskAnswer({ action: yes, userWords: 'yes, rewrite it and unpublish 0.6.20', letter })).toEqual({ ok: true })
+    expect(checkTaskAnswer({ action: yes, userWords: 'yes, rewrite it and unpublish 1.2.3', letter })).toEqual({ ok: true })
     // A specific answer is judged on its own words, not the subject.
     expect(checkTaskAnswer({ action: { id: 'keep', label: 'Keep as is' }, userWords: 'keep it', letter })).toEqual({ ok: true })
     expect(isBareYes('Yes, go ahead with both')).toBe(true)
@@ -116,7 +116,7 @@ describe('a task answering for the user', () => {
     expect(stepsIn('git push --force origin main').map((s) => s.id)).toEqual(['history'])
     expect(stepsIn('push -f').map((s) => s.id)).toEqual(['history'])
     expect(stepsIn('reset --hard and squash all commits').map((s) => s.id)).toEqual(['history'])
-    expect(stepsIn('publish 0.6.20 to npm').map((s) => s.id)).toEqual(['outward'])
+    expect(stepsIn('publish 1.2.3 to npm').map((s) => s.id)).toEqual(['outward'])
     expect(stepsIn('buy the domain').map((s) => s.id)).toEqual(['spend'])
     expect(stepsIn('rotate the API key').map((s) => s.id)).toEqual(['access'])
     expect(stepsIn('Use the wide layout')).toEqual([])
@@ -128,25 +128,25 @@ describe('a task answering for the user', () => {
 
 describe('a completed task\'s decision letters', () => {
   const letter: LetterRecord = {
-    id: 'lt-a-1', subject: 'Accept the agreement', type: 'action_required', bodyFormat: 'markdown', textPreview: '',
-    createdAt: Date.parse('2026-10-29T03:42:00Z'), sender: { sessionId: 's', host: 'h', taskId: 't1' },
-    read: false, pinned: false, archived: false, actions: [{ id: 'ok', label: 'Accepted' }],
-    thread: [{ from: 'human', text: 'done try again', at: Date.parse('2026-10-29T05:31:00Z') }, { from: 'agent', text: 'Uploading', at: Date.parse('2026-10-29T06:43:00Z') }],
+    id: 'lt-a-1', subject: 'Water the beds', type: 'action_required', bodyFormat: 'markdown', textPreview: '',
+    createdAt: Date.parse('2026-01-15T09:00:00Z'), sender: { sessionId: 's', host: 'h', taskId: 't1' },
+    read: false, pinned: false, archived: false, actions: [{ id: 'ok', label: 'Watered' }],
+    thread: [{ from: 'human', text: 'the beds are ready', at: Date.parse('2026-01-15T10:00:00Z') }, { from: 'agent', text: 'Watering', at: Date.parse('2026-01-15T11:00:00Z') }],
   }
-  const task = { id: 't1', title: 'TestFlight 140', completed_at: '2026-10-29T06:50:00Z' }
+  const task = { id: 't1', title: 'Garden plan 12', completed_at: '2026-01-15T12:00:00Z' }
 
-  it('the 10-29 letter is settled, with the task and when it completed', () => {
+  it('an unanswered letter is settled, with the task and when it completed', () => {
     expect(isLeftBehindDecision(letter)).toBe(true)
-    expect(completionSettleReason(letter, task)).toBe('Its task "TestFlight 140" was completed on 2026-10-29 06:50 UTC with this unanswered, so nothing waits on the answer.')
+    expect(completionSettleReason(letter, task)).toBe('Its task "Garden plan 12" was completed on 2026-01-15 12:00 UTC with this unanswered, so nothing waits on the answer.')
   })
 
   it('keeps what still has a reason to stay', () => {
     expect(completionSettleReason({ ...letter, pinned: true }, task)).toBeNull()
-    expect(completionSettleReason({ ...letter, answered: { actionId: 'ok', label: 'Accepted', at: 1 } }, task)).toBeNull()
+    expect(completionSettleReason({ ...letter, answered: { actionId: 'ok', label: 'Watered', at: 1 } }, task)).toBeNull()
     expect(completionSettleReason({ ...letter, sender: { ...letter.sender, pluginId: 'mail' } }, task)).toBeNull()
     expect(completionSettleReason({ ...letter, archivedAt: 5 }, task)).toBeNull()
     expect(completionSettleReason({ ...letter, thread: [letter.thread[0]] }, task)).toBeNull()
-    expect(completionSettleReason({ ...letter, createdAt: Date.parse('2026-10-29T07:00:00Z'), thread: [] }, task)).toBeNull()
+    expect(completionSettleReason({ ...letter, createdAt: Date.parse('2026-01-15T13:00:00Z'), thread: [] }, task)).toBeNull()
     expect(completionSettleReason({ ...letter, type: 'info' }, task)).toBeNull()
     expect(completionSettleReason(letter, { ...task, id: 't2' })).toBeNull()
     // An Inbox Triage run completes at its end and leaves its decisions: an answer resumes it.

@@ -1,8 +1,8 @@
 /**
- * A project move never gives a task an outside service it was not on (2026-11-01: a move into
- * a project that synced to a work tracker pushed the user's personal tasks there, and that
- * project had become a tracker project only because a tracker task was the first one moved
- * into its brand-new name).
+ * A project move never gives a task an outside service it was not on. Otherwise a local task
+ * moved into a synced project would be pushed to a service other people read, and a brand-new
+ * project name would become a synced project only because a synced task was the first one
+ * moved into it.
  *
  * Every kind of task is moved into every kind of destination, and every pair must keep the
  * invariant: after the move the task's source is the one it had or `local`, and no service it
@@ -179,16 +179,16 @@ describe('a project move never gives a task a new outside service', () => {
   });
 
   it('a brand-new project a synced task is moved into does not take its service', async () => {
-    // 2026-06-24: the first task moved into a new name was a tracker task, the new project
-    // became a tracker project, and personal tasks moved there later were pushed.
-    const { task: work } = await addTask({ title: 'Work item', project: 'A-land' });
-    await updateTask(work.id, { project: 'Ideas' });
+    // If the new project took the service of the first task moved into it, tasks moved there
+    // later would be pushed to that service.
+    const { task: first } = await addTask({ title: 'Shelf labels', project: 'A-land' });
+    await updateTask(first.id, { project: 'Ideas' });
     expect((await getProjectRecord('Ideas'))?.source).toBe('local');
 
-    const { task: personal } = await addTask({ title: 'Personal idea', project: 'Self-land' });
+    const { task: second } = await addTask({ title: 'Seed list', project: 'Self-land' });
     clearPushes();
-    await updateTask(personal.id, { project: 'Ideas' });
-    expect((await getTask(personal.id)).source).toBe('local');
+    await updateTask(second.id, { project: 'Ideas' });
+    expect((await getTask(second.id)).source).toBe('local');
     expect(pushedIds('svc-a')).toEqual([]);
   });
 

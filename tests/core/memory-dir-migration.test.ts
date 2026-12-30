@@ -55,7 +55,7 @@ describe('migrateProjectMemoryDirs', () => {
   it('flattens two-level dirs and carries sibling subdirs with them', async () => {
     await writeMemory('passion/walnut', memoryDoc('Walnut', 'the Personal AI'));
     await writeMemory('passion/walnut/triage', memoryDoc('Walnut triage', 'triage state'));
-    await writeMemory('life/tax', memoryDoc('Tax', 'filings'));
+    await writeMemory('life/bakery', memoryDoc('Bakery', 'rye order'));
 
     const result = await migrateProjectMemoryDirs();
     expect(result).toMatchObject({ ran: true, moved: 2, merged: 0 });
@@ -63,7 +63,7 @@ describe('migrateProjectMemoryDirs', () => {
     expect(await read('walnut')).toContain('name: Walnut');
     // The nested `triage/` sub-store travelled with the project dir.
     expect(await read('walnut/triage')).toContain('name: Walnut triage');
-    expect(await read('tax')).toContain('name: Tax');
+    expect(await read('bakery')).toContain('name: Bakery');
     // Empty legacy category dirs are removed.
     expect(await exists('passion')).toBe(false);
     expect(await exists('life')).toBe(false);
@@ -93,18 +93,18 @@ describe('migrateProjectMemoryDirs', () => {
     const older = new Date(Date.now() - 60_000);
     const newer = new Date();
     // Same project name under two categories.
-    await writeMemory('work/marina', memoryDoc('Marina (work)', 'work notes', '## log\nwork body\n'), newer);
-    await writeMemory('life/marina', memoryDoc('Marina (life)', 'life notes', '## log\nlife body\n'), older);
+    await writeMemory('work/garden', memoryDoc('Garden (work)', 'work notes', '## log\nwork body\n'), newer);
+    await writeMemory('life/garden', memoryDoc('Garden (life)', 'life notes', '## log\nlife body\n'), older);
 
     const result = await migrateProjectMemoryDirs();
     expect(result).toMatchObject({ ran: true, moved: 1, merged: 1 });
 
-    const merged = await read('marina');
+    const merged = await read('garden');
     // The newest copy's frontmatter (a stateful agent's carry-forward) survives verbatim.
-    expect(merged).toContain('name: Marina (work)');
+    expect(merged).toContain('name: Garden (work)');
     expect(merged).toContain('work body');
     // The older body is preserved under an explicit legacy heading.
-    expect(merged).toMatch(/## Merged from (life\/marina|marina) \(legacy\)/);
+    expect(merged).toMatch(/## Merged from (life\/garden|garden) \(legacy\)/);
     expect(merged).toContain('life body');
     // Nothing left behind at the old locations.
     expect(await exists('work')).toBe(false);
@@ -114,28 +114,28 @@ describe('migrateProjectMemoryDirs', () => {
   it('merges into an EXISTING top-level project when one already has that name', async () => {
     const older = new Date(Date.now() - 60_000);
     const newer = new Date();
-    await writeMemory('marina', memoryDoc('Marina', 'already flat', '## log\nflat body\n'), older);
-    await writeMemory('work/marina', memoryDoc('Marina (work)', 'legacy', '## log\nlegacy body\n'), newer);
+    await writeMemory('garden', memoryDoc('Garden', 'already flat', '## log\nflat body\n'), older);
+    await writeMemory('work/garden', memoryDoc('Garden (work)', 'legacy', '## log\nlegacy body\n'), newer);
 
     const result = await migrateProjectMemoryDirs();
     expect(result).toMatchObject({ ran: true, merged: 1 });
 
-    const merged = await read('marina');
-    expect(merged).toContain('name: Marina (work)'); // newer wins as base
+    const merged = await read('garden');
+    expect(merged).toContain('name: Garden (work)'); // newer wins as base
     expect(merged).toContain('legacy body');
     expect(merged).toContain('flat body');
   });
 
   it('is idempotent: a second run is a marker-guarded no-op and does not re-merge', async () => {
-    await writeMemory('work/marina', memoryDoc('Marina', 'work notes', '## log\nwork body\n'));
-    await writeMemory('life/marina', memoryDoc('Marina', 'life notes', '## log\nlife body\n'));
+    await writeMemory('work/garden', memoryDoc('Garden', 'work notes', '## log\nwork body\n'));
+    await writeMemory('life/garden', memoryDoc('Garden', 'life notes', '## log\nlife body\n'));
 
     await migrateProjectMemoryDirs();
-    const afterFirst = await read('marina');
+    const afterFirst = await read('garden');
 
     const second = await migrateProjectMemoryDirs();
     expect(second).toEqual({ ran: false, moved: 0, merged: 0 });
-    expect(await read('marina')).toBe(afterFirst);
+    expect(await read('garden')).toBe(afterFirst);
   });
 
   it('writes the marker even when there is nothing to move', async () => {
@@ -151,16 +151,16 @@ describe('mergeMemoryContents', () => {
     const out = mergeMemoryContents(
       memoryDoc('Base', 'base desc', '## log\nbase body\n'),
       memoryDoc('Legacy', 'legacy desc', '## log\nlegacy body\n'),
-      'work/marina',
+      'work/garden',
     );
     expect(out).toContain('name: Base');
     expect(out).not.toContain('name: Legacy');
-    expect(out).toContain('## Merged from work/marina (legacy)');
+    expect(out).toContain('## Merged from work/garden (legacy)');
     expect(out).toContain('legacy body');
   });
 
   it('returns the base unchanged when the legacy file has no body', () => {
     const base = memoryDoc('Base', 'base desc', '## log\nbase body\n');
-    expect(mergeMemoryContents(base, memoryDoc('Legacy', 'legacy desc'), 'work/marina')).toBe(base);
+    expect(mergeMemoryContents(base, memoryDoc('Legacy', 'legacy desc'), 'work/garden')).toBe(base);
   });
 });

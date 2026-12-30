@@ -16,8 +16,8 @@ const receipt = (over: Record<string, unknown> = {}) => ({
   attempts: [{ requestId: 'rq1', status: 'success', updatedAt: '2026-10-22T12:30-00:00' }], ...over,
 })
 const item = (over: Record<string, unknown> = {}) => ({
-  id: 'it1', subject: 'Invoice', summary: 'A bill from the gym', source,
-  display: { sender: { name: 'Gym', address: 'billing@example.com' }, sentAt: '2026-10-22T12:30Z' },
+  id: 'it1', subject: 'Seed list', summary: 'A seed list from the garden', source,
+  display: { sender: { name: 'Garden', address: 'garden@example.com' }, sentAt: '2026-10-22T12:30Z' },
   readObservation: { read: false, observedAt: '2024-02-29T23:59+05:30' },
   actions: [{ id: 'it1-read', kind: 'op', intent: 'mark_read' }], ...over,
 })

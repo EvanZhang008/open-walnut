@@ -180,10 +180,10 @@ describe('moveCheckHosts: a check that runs a script from the data home with its
   const OLD = '/srv/a/home'
   it('is listed when its folder does not exist here, and nothing else is (the check is neither moved nor changed)', () => {
     const home = path.join(root, 'home')
-    const here = path.join(root, 'workplace', 'repo')
+    const here = path.join(root, 'projects', 'repo')
     fs.mkdirSync(here, { recursive: true })
     const jobs = [
-      job('gone-cwd', { run: `sh ${OLD}/triggers/x.sh`, cwd: '/Users/a/workplace/repo', host: '__local__' }),
+      job('gone-cwd', { run: `sh ${OLD}/triggers/x.sh`, cwd: '/Users/a/projects/repo', host: '__local__' }),
       job('task-dir', { run: `sh ${OLD}/triggers/x.sh`, cwd: '/Users/a/.local/state/open-walnut/tasks/t1', host: '' }),
       job('exists-here', { run: `sh ${OLD}/triggers/x.sh`, cwd: here, host: '__local__' }),
       job('cwd-in-home', { run: 'make', cwd: `${OLD}/work`, host: '__local__' }),
@@ -194,10 +194,10 @@ describe('moveCheckHosts: a check that runs a script from the data home with its
     writeJobs(home, jobs)
     const before = fs.readFileSync(path.join(home, 'cron-jobs.json'), 'utf8')
     const r = moveCheckHosts(home, 's1', { oldMachine: 'machine-a', homeFrom: OLD })
-    expect(r.cwdMissing).toEqual([{ id: 'gone-cwd', cwd: '/Users/a/workplace/repo' }, { id: 'task-dir', cwd: '/Users/a/.local/state/open-walnut/tasks/t1' }])
+    expect(r.cwdMissing).toEqual([{ id: 'gone-cwd', cwd: '/Users/a/projects/repo' }, { id: 'task-dir', cwd: '/Users/a/.local/state/open-walnut/tasks/t1' }])
     // Not changed: only the moved check's host differs from what the copy held.
     const after = readJobs(home)
-    expect(after.find((j) => j.id === 'gone-cwd')!.check).toEqual({ run: `sh ${OLD}/triggers/x.sh`, cwd: '/Users/a/workplace/repo', host: '__local__' })
+    expect(after.find((j) => j.id === 'gone-cwd')!.check).toEqual({ run: `sh ${OLD}/triggers/x.sh`, cwd: '/Users/a/projects/repo', host: '__local__' })
     expect(after.find((j) => j.id === 'moved-to-old')!.check!.host).toBe('machine-a')
     expect(before).not.toBe('')
   })
@@ -215,13 +215,13 @@ describe('moveCheckHosts: a check that runs a script from the data home with its
     const copy = path.join(standby, 'copy')
     fs.mkdirSync(copy, { recursive: true })
     fs.writeFileSync(path.join(copy, 'config.yaml'), YAML.stringify({ experimental: { switchable_leader: true }, standby: { dir: '/old/target' } }))
-    writeJobs(copy, [job('gone-cwd', { run: `sh ${OLD}/triggers/x.sh`, cwd: '/Users/a/workplace/repo', host: '__local__' })])
+    writeJobs(copy, [job('gone-cwd', { run: `sh ${OLD}/triggers/x.sh`, cwd: '/Users/a/projects/repo', host: '__local__' })])
     const input = { switchId: 's1', standbyDir: standby, home: path.join(root, 'b', 'home'), previousHome: OLD, reverseStandbyDir: '/old/standby', reverseStandbyHost: 'machine-a', ownHostKey: 'machine-b' }
     await promoteCopy(input)
     // The first run's step finished; the run is repeated (a kill after it, before the switch moved on).
     const again = await promoteCopy(input)
     expect(again.checkHosts?.alreadyDone).toBe(true)
-    expect(describePromotion(again)).toMatch(/gone-cwd \(\/Users\/a\/workplace\/repo\)/)
+    expect(describePromotion(again)).toMatch(/gone-cwd \(\/Users\/a\/projects\/repo\)/)
   })
 
   it('promoteCopy hands the list to the switch log', async () => {
@@ -229,10 +229,10 @@ describe('moveCheckHosts: a check that runs a script from the data home with its
     const copy = path.join(standby, 'copy')
     fs.mkdirSync(copy, { recursive: true })
     fs.writeFileSync(path.join(copy, 'config.yaml'), YAML.stringify({ experimental: { switchable_leader: true }, standby: { dir: '/old/target' } }))
-    writeJobs(copy, [job('gone-cwd', { run: `sh ${OLD}/triggers/x.sh`, cwd: '/Users/a/workplace/repo', host: '__local__' })])
+    writeJobs(copy, [job('gone-cwd', { run: `sh ${OLD}/triggers/x.sh`, cwd: '/Users/a/projects/repo', host: '__local__' })])
     const r = await promoteCopy({ switchId: 's1', standbyDir: standby, home: path.join(root, 'b', 'home'), previousHome: OLD, reverseStandbyDir: '/old/standby', reverseStandbyHost: 'machine-a', ownHostKey: 'machine-b' })
-    expect(r.checkHosts?.cwdMissing).toEqual([{ id: 'gone-cwd', cwd: '/Users/a/workplace/repo' }])
-    expect(describePromotion(r)).toMatch(/gone-cwd \(\/Users\/a\/workplace\/repo\)/)
+    expect(r.checkHosts?.cwdMissing).toEqual([{ id: 'gone-cwd', cwd: '/Users/a/projects/repo' }])
+    expect(describePromotion(r)).toMatch(/gone-cwd \(\/Users\/a\/projects\/repo\)/)
   })
 })
 

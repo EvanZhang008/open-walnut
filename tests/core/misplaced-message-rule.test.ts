@@ -1,12 +1,11 @@
 /**
  * A message of the user's that belongs to another task (src/core/misplaced-message.ts).
  *
- * 2026-12-01, the org reflection: the user pasted an account's address, password and the utility's name
- * into the main-CI task, answering a question the bill task had open minutes before, and said nothing about
- * a wrong chat. The charter's old line covered only a message he SAID was in the wrong chat, so the task
- * asked him what to do, its VP told it to ignore the message, and the bill task kept asking him. Pinned:
- *  - the rule covers both cases (he says so; the message names another task or answers its open question),
- *    has the receiver find the owner itself, and asks him only when no task fits;
+ * A message can answer a question another task has open without saying it is in the wrong chat. A rule that
+ * covers only a message the user SAYS is misplaced leaves the receiver asking what to do or ignoring it,
+ * while the task that needs the answer keeps waiting. Pinned:
+ *  - the rule covers both cases (the user says so; the message names another task or answers its open question),
+ *    has the receiver find the owner itself, and asks the user only when no task fits;
  *  - a secret is never copied into another chat, only where it is;
  *  - every session prompt (worker, subtask, lead, Main, ask) and the operating contract carry it once;
  *  - no source file keeps the old, narrower wording, so no reader holds only that.
@@ -28,11 +27,11 @@ const REPO = path.resolve(__dirname, '../..')
 const count = (hay: string, needle: string) => hay.split(needle).length - 1
 
 function task(over: Partial<Task>): Task {
-  return { id: 'mt-misplaced-1', title: 'Fix the main CI run', project: 'marina', phase: 'IN_PROGRESS', ...over } as Task
+  return { id: 'mt-misplaced-1', title: 'Label the library shelves', project: 'library', phase: 'IN_PROGRESS', ...over } as Task
 }
 
 describe('the rule', () => {
-  it('covers a message he says is misplaced and one that only shows it', () => {
+  it('covers a message the user says is misplaced and one that only shows it', () => {
     for (const mark of MISPLACED_MESSAGE_MARKS) expect(MISPLACED_MESSAGE_RULE).toContain(mark)
     expect(MISPLACED_MESSAGE_RULE).toMatch(/they say it reached the wrong chat, or it names that task or its subject, or it answers a question that task has open/)
     expect(MISPLACED_MESSAGE_RULE).toMatch(/Find the owner yourself \(search, task_list, open_items\)/)

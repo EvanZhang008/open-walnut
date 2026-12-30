@@ -316,7 +316,7 @@ describe('expireStaleErrorNotifications', () => {
   it('SEEDING: unresolvedErrorRecoveryKeys lists each live key once, routes in today\'s normalization', async () => {
     // A card written under an older id rule carries `route:PATCH /api/tasks/<id>`;
     // today's request logger can only ever publish `route:PATCH /api/tasks/:id`.
-    await seedError('error:old-route', { recoveryKey: 'route:PATCH /api/tasks/mu0s3x7c-cbd8' });
+    await seedError('error:old-route', { recoveryKey: 'route:PATCH /api/tasks/mab106cd-a106' });
     await seedError('error:new-route', { recoveryKey: 'route:PATCH /api/tasks/:id' });
     await seedError('error:sess', { recoveryKey: 'session:s-1' });
     await seedError('error:git', { recoveryKey: 'git' });

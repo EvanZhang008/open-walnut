@@ -1,8 +1,8 @@
 /**
- * A letter's thread holds only that letter's own news, never a line pointing at another letter
- * (2026-11-03 org reflection: the thread of a letter about a deadline carried three "needs
- * your answer: ..., in its own letter" lines about unrelated decisions, written
- * by the away thread for every decision the same lead sent during the user's absence).
+ * A letter's thread holds only that letter's own news, never a line pointing at another letter.
+ * A "needs your answer: ..., in its own letter" line about an unrelated decision buries the news
+ * of the letter it lands in, so the away thread must not write one for decisions the same lead
+ * sends during an absence.
  *
  * Every path that adds a turn to a letter's thread is listed here with whose news it writes. A new
  * path fails until it is listed, and the away thread, the one path that ever wrote about another
@@ -39,11 +39,11 @@ function sources(dir: string): string[] {
 }
 const read = (f: string) => fs.readFileSync(path.join(ROOT, f), 'utf8');
 
-const NOW = Date.parse('2026-11-03T15:00:00Z');
+const NOW = Date.parse('2030-01-01T12:00:00Z');
 const SID = 'sid-lead';
 const mark = { taskId: 't-lead', since: NOW - 60 * 60_000 };
 const letter = (over: Partial<LetterRecord>): LetterRecord => ({
-  id: 'lt-1', subject: 'Resubmit the form today', type: 'review', bodyFormat: 'markdown', textPreview: '',
+  id: 'lt-1', subject: 'Repaint the shed today', type: 'review', bodyFormat: 'markdown', textPreview: '',
   sender: { sessionId: SID, host: 'local', taskId: 't-lead' }, createdAt: NOW - 10 * 60_000, read: false,
   bodyBytes: 1, pinned: false, archived: false, thread: [], awayThread: mark, ...over,
 } as LetterRecord);
