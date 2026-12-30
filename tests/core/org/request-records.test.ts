@@ -16,6 +16,7 @@ import { recordsPut, withoutRecords } from '../../../src/core/org/request-record
 import { drawnRequests } from '../../../src/core/org/request-groups.js'
 import { _resetThreadsBackendForTesting } from '../../../src/core/org/threads-backend.js'
 import { closeThreadsDb } from '../../../src/core/org/threads-db.js'
+import { noteHandedOn } from '../../../src/core/org/thread-handed-on.js'
 import * as store from '../../../src/core/org/threads-store.js'
 import { refreshPromptInputs } from '../../../src/core/sessions/prompt-inputs.js'
 
@@ -62,6 +63,20 @@ describe.each([['the JSON files', false], ['the Threads database', true]] as con
     await agent(node, id, { state: 'working', reply: 'One side is painted, the other dries.', news: true })
     const t = await read(node, id); holds(t)
     expect(t.reqs.filter((r: Any) => r.said === 'wip').map((r: Any) => r.sawTo)).toEqual([second.id])
+  })
+
+  it('a reply that hands his request on leaves it at work, with the task, until the agent says done', async () => {
+    const node = `garden-req-${++n}`, f = await his(node, 'How many seeds are left?'), id = f.thread.id, m = f.message.id
+    noteHandedOn(f.thread, ['task-seeds'], now())
+    later()
+    await store.setThreadAnswers(node, new Map([[m, { text: 'The seed task counts them.', at: now() }]]), { upTo: now() }); later()
+    let t = await read(node, id); holds(t)
+    expect(t.messages[0].answer).toMatchObject({ interim: true, handedTo: ['task-seeds'] })
+    expect(t.reqs).toMatchObject([{ said: 'wip', with: ['task-seeds'], sawTo: m }])
+    await agent(node, id, { state: 'answered', reply: 'There are forty packets left.' })
+    t = await read(node, id); holds(t)
+    expect(t.reqs).toMatchObject([{ said: 'done', sawTo: m }])
+    expect(t.reqs[0].with).toBeUndefined()
   })
 
   it('a card merged into another brings its Requests, each as the agent left it', async () => {

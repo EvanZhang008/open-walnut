@@ -7,9 +7,10 @@
  *
  * recordsNow reads them off a card stored before there were any: the Requests are those the card draws (request-groups.ts). A question of his
  * that waits by the rules of then, with no words of the agent after it in its Request, still waits; any other the agent has seen, so nothing
- * old begins to wait. Pure.
+ * old begins to wait. One whose result is still to come (it went to a task, or got holding words) is at work, whatever was said since. His pick
+ * is in the Request of the decision it answered, and words of his no Request was drawn for are in the one that went on then. Pure.
  */
-import { drawnRequests, FIRST_POST } from './request-groups.js';
+import { drawnRequests, FIRST_POST, newestRequestAt } from './request-groups.js';
 import { isTold, validReplies, type ThreadReply } from './thread-requests.js';
 import { unreadByNode } from './thread-requests-edit.js';
 import { nodeStands, pickedOf, unansweredOf, withOthers, type Status5Thread } from './thread-status5.js';
@@ -19,17 +20,28 @@ import type { OrgThread } from './thread-types.js';
 /** `id`: that of its first message, his or the agent's, kept when another comes before it. `with`: the tasks it went to, whose result has not come. */
 export interface RequestRecord { id: string; n: number; title?: string; about?: string; said: 'wip' | 'done' | 'snoozed'; sawTo?: string; with?: string[] }
 /** The same with its messages, in order: his, and the agent's. */
-export interface RequestRead extends RequestRecord { his: string[]; replies: string[] }
+export interface RequestRead extends RequestRecord { his: string[]; replies: string[]; /** Of `his`, those the agent gave holding words or handed on, whose result has not come. */ held?: string[] }
 export interface Records { requests: RequestRead[]; /** Which Request each message is in, his and the agent's. */ in: ReadonlyMap<string, string>; /** Messages in none. */ none: string[] }
 
-type His = { id: string; at: string; arrivedAt?: string; replies?: unknown; answer?: { handedTo?: readonly string[] } };
+type His = { id: string; at: string; arrivedAt?: string; replies?: unknown; req?: number; reqNode?: string; re?: string; answers?: { ask_id: string }; onQuestion?: { askId?: string; under?: string }; reactsTo?: { req: number; reqNode?: string }; answer?: { interim?: boolean; handedTo?: readonly string[]; handedSettledAt?: string } };
+
+/** Where a message of his is that the card draws in no Request: with the decision it answered, else with what it acted on, else in the Request that went on as he wrote. */
+function placeLess(m: His, msgs: readonly His[], post: { req?: number; reqNode?: string; replies?: unknown } | undefined, home: ReadonlyMap<string, number>, t: Status5Thread): number | undefined {
+  const heads = [...(post ? [{ ...post, id: FIRST_POST }] : []), ...msgs], ask = m.onQuestion?.askId ?? m.answers?.ask_id, on = m.reactsTo;
+  const asked = heads.find((h) => ask !== undefined && validReplies(h.replies).some((r) => r.askId === ask)), acted = heads.find((h) => !!on && h.id !== m.id && h.req === on.req && h.reqNode === on.reqNode);
+  for (const id of [asked?.id, m.onQuestion?.under, m.re, acted?.id]) { const i = id === undefined ? undefined : home.get(id); if (i !== undefined) return i; }
+  const then = newestRequestAt(t as never, m.at, (id) => { const i = id === m.id ? undefined : home.get(id); return i === undefined ? undefined : 1; });
+  return then === undefined ? undefined : home.get(then);
+}
 
 export function recordsNow(t: Status5Thread, now: number): Records {
   const msgs = t.messages as unknown as readonly His[], post = t.opener as { id?: string; replies?: unknown } | undefined;
   const drawn = drawnRequests(t as never), home = new Map<string, number>(), at = new Map<string, number>();
   drawn.forEach((r, i) => { for (const id of r.ids) home.set(id, i); });
+  const drawnIn = new Map(home);
   const requests = drawn.map((r): RequestRead => ({ id: r.ids[0] === FIRST_POST ? post?.id ?? FIRST_POST : r.ids[0]!, n: r.n, ...(r.title ? { title: r.title } : {}), ...(r.about ? { about: r.about } : {}), his: [], replies: [], said: 'done' }));
   const none: string[] = [], words = requests.map((): ThreadReply[] => []);
+  for (const m of msgs) if (!home.has(m.id)) { const i = placeLess(m, msgs, post as never, drawnIn, t); if (i !== undefined) home.set(m.id, i); }
   msgs.forEach((m) => { const i = home.get(m.id); if (i === undefined) none.push(m.id); else { requests[i]!.his.push(m.id); at.set(m.id, i); } });
   const put = (r: ThreadReply, under: number | undefined): void => {
     // The first post's copy is the post, and one that opened a Request is that Request's first.
@@ -39,14 +51,19 @@ export function recordsNow(t: Status5Thread, now: number): Records {
   };
   for (const r of validReplies(post?.replies)) put(r, home.get(FIRST_POST));
   for (const m of msgs) for (const r of validReplies(m.replies)) put(r, home.get(m.id));
-  const waits = new Set(t.closed ? [] : [...unansweredOf(t), ...pickedOf(t)]), out = new Set(withOthers(t)), byId = new Map(msgs.map((m) => [m.id, m]));
+  // A pick on a card that is over was taken up. What waits in no Request a card draws wakes none now.
+  const waits = new Set(t.closed ? [] : [...unansweredOf(t), ...(t.state === 'answered' || nodeStands(t, {}) === 'done' ? [] : pickedOf(t))]), out = new Set(withOthers(t)), byId = new Map(msgs.map((m) => [m.id, m]));
   // A card its agent put aside, with what he asked there: the agent has it, and it is put aside, not at work.
   const aside = t.state === 'pending' && nodeStands(t, {}) === 'wait';
   requests.forEach((q, i) => {
-    const after = (id: string): boolean => { const m = byId.get(id)!, came = m.arrivedAt && m.arrivedAt > m.at ? m.arrivedAt : m.at; return words[i]!.some((r) => !isTold(r) && r.by !== 'human' && r.at > came); };
-    const open = q.his.findIndex((id) => waits.has(id) && !after(id)), saw = open < 0 || aside ? q.his.at(-1) : q.his[open - 1], to = [...new Set(q.his.filter((id) => out.has(id)).flatMap((id) => byId.get(id)?.answer?.handedTo ?? []))];
+    const since = (at: string): boolean => words[i]!.some((r) => !isTold(r) && r.by !== 'human' && r.at > at);
+    const after = (id: string): boolean => { const m = byId.get(id)!; return since(m.arrivedAt && m.arrivedAt > m.at ? m.arrivedAt : m.at); };
+    // Its result is still to come: what was said since is not that.
+    const held = q.his.filter((id) => { const a = byId.get(id)?.answer; return waits.has(id) && a?.interim === true && !(a.handedSettledAt && since(a.handedSettledAt)); });
+    const open = q.his.findIndex((id) => waits.has(id) && drawnIn.has(id) && !after(id)), saw = open < 0 || aside ? q.his.at(-1) : q.his[open - 1], to = [...new Set(q.his.filter((id) => out.has(id)).flatMap((id) => byId.get(id)?.answer?.handedTo ?? []))];
     if (saw !== undefined) q.sawTo = saw;
-    if (open >= 0) q.said = aside ? 'snoozed' : 'wip';
+    if (held.length) q.held = held;
+    if (open >= 0 || held.length) q.said = aside ? 'snoozed' : 'wip';
     if (to.length) q.with = to;
   });
   if (!t.closed && snoozedNow(t as never, now)) for (const q of requests) q.said = 'snoozed';
@@ -54,7 +71,7 @@ export function recordsNow(t: Status5Thread, now: number): Records {
 }
 
 /** A write as the records take it. `moves`: it only moves things, or is a press of his, so nobody said anything. `line`: its card line for this card, with the numbers it named. `earlier`: the records of the task's cards before it, by id. */
-export interface RecordsWrite { was?: OrgThread; at: string; moves: boolean; line?: { reqs?: readonly number[] } | null; earlier: ReadonlyMap<string, RequestRecord> }
+export interface RecordsWrite { was?: OrgThread; at: string; moves: boolean; line?: { reqs?: readonly number[]; kind?: string; done?: true } | null; earlier: ReadonlyMap<string, RequestRecord> }
 
 type Msg = OrgThread['messages'][number] & { in?: string; req?: number };
 const repliesOf = (h: object | undefined): Array<ThreadReply & { in?: string }> => validReplies((h as { replies?: unknown } | undefined)?.replies);
@@ -64,6 +81,7 @@ const repliesOf = (h: object | undefined): Array<ThreadReply & { in?: string }> 
  *   - A record goes on under its id while a message that was in it is in the Request, on this card or on the one it came from.
  *   - Where the agent wrote, the Requests it is about stand as the card does by its word: those its line names and those its words went
  *     into, else the one going on (that of his newest message it had). `sawTo` is then his newest message there that has reached the agent.
+ *   - Words that hand his message on, or hold it, leave its Request at work until the result comes, unless a line of the agent said done after it.
  *   - What he writes changes nothing the agent said: his message is newer than `sawTo`, and that is all.
  * The same object where nothing changes. Pure.
  */
@@ -79,13 +97,17 @@ export function withRecords(t: OrgThread, w: RecordsWrite): OrgThread {
     if (going) about.push(going);
   }
   const stands: RequestRecord['said'] = snoozedNow(t as never, nowMs) ? 'snoozed' : t.state === 'answered' || t.state === 'needs' ? 'done' : 'wip';
+  // Handed on or held in this write, and no line of the agent said done of it.
+  const wasHeld = new Set((w.was?.messages ?? []).flatMap((m) => (m.answer?.interim ? [m.id] : []))), lineDone = w.line?.kind === 'answer' || !!w.line?.done;
+  const heldNow = (id: string): boolean => !wasHeld.has(id) && !lineDone && !(t.state === 'answered' && (t.lineState ?? '') > byId.get(id)!.at);
   const given = new Map<string, string>(), taken = new Set<string>();
   const kept = requests.map((q): RequestRecord => {
-    const { his, replies, said, sawTo, ...rest } = q, before = [...his, ...replies].flatMap((id) => w.earlier.get(inWas.get(id) ?? '') ?? []).find((r) => !taken.has(r.id));
+    const { his, replies, said, sawTo, held, with: to, ...rest } = q, before = [...his, ...replies].flatMap((id) => w.earlier.get(inWas.get(id) ?? '') ?? []).find((r) => !taken.has(r.id));
     const id = before?.id ?? q.id, asked = his.length > 0 && his.every(isNew) && !before;
     taken.add(id); given.set(q.id, id);
     const is = about.includes(q) ? { said: stands, sawTo: his.filter(reached).at(-1) } : before ? { said: before.said, sawTo: before.sawTo && his.includes(before.sawTo) ? before.sawTo : undefined } : asked && !w.moves ? { said: 'done' as const, sawTo: undefined } : { said, sawTo };
-    return { ...rest, id, said: is.said, ...(is.sawTo ? { sawTo: is.sawTo } : {}) };
+    if (!w.moves && is.said === 'done' && held?.some(heldNow)) Object.assign(is, { said: 'wip', sawTo: his.filter(reached).at(-1) });
+    return { ...rest, id, said: is.said, ...(is.sawTo ? { sawTo: is.sawTo } : {}), ...(to && is.said !== 'done' ? { with: to } : {}) };
   });
   const inOf = (id: string | undefined): string | undefined => given.get(place.get(id ?? '') ?? '');
   const put = <T extends { id?: string; in?: string }>(x: T): T => { const to = inOf(x.id); if (x.in === to) return x; const { in: _in, ...r } = x; return (to ? { ...r, in: to } : r) as T; };

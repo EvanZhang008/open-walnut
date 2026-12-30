@@ -449,6 +449,12 @@ install with Threads on has it (`threads_requests` ended on, 2026-12-25).
   moved in from another node keeps its numbers with `reqNode` (that node's) and gets a thread number
   here. The high-water marks are `WALNUT_HOME/org/thread-numbers.json` (each node's next request and
   thread number); a write also reads the highest number its threads hold, so a lost file only starts higher.
+- **Which Request a message is in** is stored too (`request-records.ts` `withRecords`, last in every write; the step `in_request` for
+  older cards): the thread's `reqs` holds one record for each Request the card draws, and each message and reply holds its record's id in
+  `in`. A record says what the agent said of it: `said` (`wip`, `done`, `snoozed`), `sawTo` (the user's newest message there the agent had
+  before it as it wrote) and `with` (the tasks it was handed to). What the user writes changes no record: his message is newer than
+  `sawTo`, and that is all. Words that hand his message on, or hold it, leave its Request `wip` until the result comes or a line says
+  done. A record keeps its id through a merge, a split and a move. Written beside the older fields; no reader asks it yet.
 - **Who writes**: one pure layer, `src/core/org/thread-requests-write.ts` `withRequests`, inside the
   one threads write (`threads-store.ts` `mutateThreads`; guard
   `tests/core/org/thread-requests-funnel-guard.test.ts`). It reads what the write changed: a message
