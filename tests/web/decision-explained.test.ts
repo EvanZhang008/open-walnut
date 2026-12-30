@@ -171,7 +171,7 @@ it('the decision alone says the newest explanation, never the one of an asking i
 })
 
 it('a task\'s own ask on the thread, put again under another id: its words are what it is explained by', () => {
-  const c = new Card().opens(FIRST).again(why(1, 0)), held = { id: 'ask-0c1b2c3d77', ask: ASK, was: 'answered' }
+  const c = new Card().opens(FIRST).again(why(1, 0)), held = { id: 'ask-0c1b2c3d77', ask: ASK, reply: (c.t as { reply?: string }).reply, was: 'answered' }
   const t = { ...c.t, heldAsk: held, reportAsk: { id: held.id, ask: ASK, at: at(12_000) } }
   expect(heldDecisionOf(t as never, ASK)).toMatchObject({ detail: why(1, 0), summaryHere: true })
   // No message of its own is left on it: a summary that holds the question, in bold, is no other message's words.

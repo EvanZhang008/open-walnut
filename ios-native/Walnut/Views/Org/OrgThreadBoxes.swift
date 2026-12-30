@@ -56,7 +56,7 @@ enum OrgThreadBoxes {
         var asked: String?
         /// What its Acknowledge reads (`ack_answers`' item); nil: no Acknowledge on this box.
         var ack: OrgThreadAckSeen?
-        /// Holding words for him he has not read: marked seen once the box was on his screen.
+        /// Holding words for him he has not read, with no Acknowledge on this box.
         var seen: OrgThreadAckSeen?
         /// The tasks a reply handed his request to.
         var handedTo: [String]?
@@ -169,7 +169,7 @@ enum OrgThreadBoxes {
 
     /// An exchange of his messages as a box. `open`: among the open boxes of an open card: a real
     /// answer he has not read gets its Acknowledge, and holding words for him he has not read
-    /// (unreadReplyOf) are marked seen once read, or with threads_holding_ack in force
+    /// (unreadReplyOf) are named (`seen`), or with threads_holding_ack in force
     /// (`OrgHoldingAck`) get their own Acknowledge, as an answer does (web plainBox).
     private static func plainBox(_ x: OrgThreadModel.Exchange, shared: Bool, open: Bool, waits: Bool = true) -> Box {
         let asked = x.messages.first?.at ?? ""
@@ -315,8 +315,8 @@ enum OrgThreadBoxes {
             let k = keyOf(w)
             guard !drawn.contains(k) else { continue }
             drawn.insert(k)
-            // A question still waiting has no Acknowledge; holding words for him are marked seen once
-            // read, or with threads_holding_ack in force keep their own Acknowledge.
+            // A question still waiting has no Acknowledge; holding words for him wait for
+            // an act of his, or with threads_holding_ack in force keep their own Acknowledge.
             var b = plainBox(w, shared: false, open: !x.closed, waits: x.toldWaits?(w) ?? true)
             if b.kind == .answer { b.ack = nil }
             open.append(whole(b, x.wholeOf))

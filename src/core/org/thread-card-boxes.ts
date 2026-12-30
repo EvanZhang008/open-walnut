@@ -282,7 +282,7 @@ export function cardBoxesOf<M extends ViewMessage>(x: BoxesInput<M>): CardBoxes<
     const k = keyOf(w);
     if (drawn.has(k)) continue;
     drawn.add(k);
-    // A question still waiting has no Acknowledge; holding words for him are marked seen once on his screen.
+    // A question still waiting has no Acknowledge; holding words for him are read by an act of his.
     const box = plainBox(w, false, !x.closed, waits(w));
     open.push(box.kind === 'answer' ? { ...box, ack: null } : box);
   }

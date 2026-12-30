@@ -10,7 +10,9 @@ import { asAsked } from './kept-question';
 
 export function sameAsk(t: OrgThread, row: string | undefined): boolean {
   const { askId } = asAsked(t);
-  if (!row || !askId) return false;
+  // A row split for a question keeps its message's id before the "~".
+  const from = row?.split('~')[0];
+  if (!from || !askId) return false;
   const heads = [...(t.opener ? [t.opener] : []), ...t.messages] as ReadonlyArray<{ replies?: readonly ThreadReply[] }>;
-  return heads.some((m) => m.replies?.some((r) => r.kind === 'ask' && r.askId === askId && (r.write === row || r.msgId === row)));
+  return heads.some((m) => m.replies?.some((r) => r.kind === 'ask' && r.askId === askId && (r.write === from || r.msgId === from)));
 }

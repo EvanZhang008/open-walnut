@@ -64,8 +64,12 @@ test.beforeAll(async ({ request }) => {
   lead.task = (await send<{ task: { id: string } }>(request, 'post', '/api/v1/org/contact', { to: PROJECT })).task.id
   made.push(lead.task)
   const thread = (id: string, title: string, words: string, more: object) => ({ id, title: `${title} ${STAMP}`, titled: true, state: 'answered', reply: words, replyAt: FILED_AT, createdAt: at(60), updatedAt: FILED_AT, messages: [{ id: `tm-${id.slice(3, -2)}${id.slice(-2)}`, at: at(60), text: 'CD_OLD a question from before', via: 'chat', sid: MOCK_SESSION_ID, readAt: at(50), answer: { text: 'CD_OLD an answer from before', at: at(59), sid: MOCK_SESSION_ID } }], ...more })
+  // The question as the thread stored it: the reply `cd-2` put it, by the id the thread waits with.
+  const asked = { id: `tm-${PRICE.slice(3)}`, at: at(60), text: 'CD_OLD a question from before', via: 'chat', sid: MOCK_SESSION_ID, req: 1, round: 'A', readAt: at(50), answer: { text: 'CD_OLD an answer from before', at: at(59), sid: MOCK_SESSION_ID },
+    replies: [{ name: 'A1', id: 'rp-00000000ce01', at: at(59), filedAt: at(59), kind: 'answer', text: 'CD_OLD an answer from before', from: 'answer', acted: { how: 'ack', at: at(50) } },
+      { name: 'A2', id: 'rp-00000000ce02', at: FILED_AT, filedAt: FILED_AT, kind: 'ask', text: PRICE_NOW, ask: QUESTION, askId: 'ak-00000000ce01', options: CHOICES, from: 'summary', write: 'cd-2' }] }
   writeLeadThreads(walnutHome, lead.task, [
-    thread(PRICE, 'Winter price', PRICE_NOW, { state: 'needs', ask: QUESTION, askId: 'ak-00000000ce01', needsAt: FILED_AT, options: CHOICES.map((label, k) => ({ id: `o-${k}`, label, ...(k === 1 ? { recommended: true } : {}) })) }),
+    thread(PRICE, 'Winter price', PRICE_NOW, { state: 'needs', ask: QUESTION, askId: 'ak-00000000ce01', needsAt: FILED_AT, messages: [asked], options: CHOICES.map((label, k) => ({ id: `o-${k}`, label, ...(k === 1 ? { recommended: true } : {}) })) }),
     thread(FENCE, 'Fence', FENCE_WORDS, {}),
     thread(OLD0, 'Old gutter', GUTTER_WORDS, { closed: { how: 'dropped', at: at(8), by: 'agent' }, mergedInto: { id: ROOF, title: `Roof ${STAMP}`, at: at(8), by: 'agent' } }),
     thread(OLD, 'Old roof', ROOF_WORDS, { closed: { how: 'dropped', at: at(8), by: 'agent' }, mergedInto: { id: ROOF, title: `Roof ${STAMP}`, at: at(8), by: 'agent' } }),
