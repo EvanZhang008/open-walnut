@@ -322,4 +322,22 @@ describe('what is dragged, recorded or added', () => {
     // Nothing recorded, and he is not in it: with the next word from elsewhere it may go, never before.
     voice.remove()
   })
+  it('is back at the height of an empty field in the draw that brings his words in, never a step after it', async () => {
+    // On its way yet: a send that settled lets the box go too.
+    await drawThread(beds(), () => new Promise(() => {}))
+    await fire(box(), 'click')
+    await type(box(), 'And the gate')
+    // Nine lines of words, as a browser would draw them: the composer keeps that height from his press on.
+    const words = box().querySelector<HTMLElement>('[data-testid="reply-composer"]')!
+    words.getBoundingClientRect = () => ({ height: 114, width: 300, top: 0, left: 0, right: 300, bottom: 114, x: 0, y: 0 }) as DOMRect
+    // The composer hears the key on its way in, the field on its way out. This DOM calls them the other way round, so each is given it in a browser's order.
+    const heard = (el: Element, on: 'onKeyDownCapture' | 'onKeyDown') => act2(() => (el as unknown as Record<string, Record<string, (e: unknown) => void>>)[Object.keys(el).find((x) => x.startsWith('__reactProps$'))!]![on]!({ key: 'Enter', target: el, currentTarget: el, nativeEvent: {}, preventDefault() {}, stopPropagation() {} }))
+    await heard(words, 'onKeyDownCapture')
+    expect(words.style.minHeight, 'held from his press').toBe('114px')
+    await heard(box().querySelector(FIELD)!, 'onKeyDown')
+    expect(count(request(2), '.org-request-sent'), 'his words are drawn').toBe(1)
+    expect(words.isConnected).toBe(true)
+    expect(words.style.minHeight).toBe('')
+    await later()
+  })
 })
