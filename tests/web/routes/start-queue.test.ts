@@ -180,6 +180,17 @@ describe('a worker\'s start on each host\'s slots', () => {
     expect(startsAdmittedOn('__local__')).toBe(0)
   })
 
+  it('a lead and the main agent start on a full host, asked by a worker too', async () => {
+    const { parent, sid } = await worker('Asks two leads')
+    for (const role of ['lead', 'main'] as const) {
+      const [node] = await children(parent.id, ['TODO'])
+      await updateTaskRaw(node, { org_role: role } as never)
+      const res = await startAs(sid, node, { message: 'go' })
+      expect({ role, status: res.status, started: res.json.started }).toEqual({ role, status: 202, started: true })
+      expect(spawned).toContain(node)
+    }
+  })
+
   it('the start answers once the session is up (a sync call, 2026-11-06)', async () => {
     mac(false)
     const { parent, sid } = await worker('Lead on a free Mac')

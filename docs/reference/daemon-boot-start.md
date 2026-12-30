@@ -105,12 +105,15 @@ Its own files are in `launcher/` in the install root:
 | `request` | `walnut daemon update` | a switch to `exe` (`prepared=0` until the old daemon prepared) or a put-back |
 | `result` | the launcher | the answer to a request: committed, rolledback, refused, failed |
 | `heartbeat` | the daemon, every 5 s | `<epoch> <busy until> <pid>` |
+| `beat-dir` | the launcher | the folder in memory (`/dev/shm`, Linux) where the daemon writes the same beat: a disk that takes no write for a minute is no stall |
 | `ready` | the daemon | its pid, once its sessions are adopted, its port listens and it asked itself over that port (hello as itself, status of a session it adopted) and got the right answers |
 | `leaving` | the daemon | its pid, just before a planned exit (it prepared for an update an older Walnut runs): no crash |
 | `rollback`, `bad` | the launcher | the last put-back and why; the versions it refuses for a day |
 
 The launcher restarts the daemon when it exits (1 s after a clean exit, then 1 to 30 s), and ends and
-restarts one whose heartbeat is over 60 s old unless the daemon said it is busy (at most an hour).
+restarts one whose heartbeat is over 60 s old unless the daemon said it is busy (at most an hour). The
+newer of the two beats counts, memory's for at most 5 minutes past the disk's; a quiet daemon whose main
+thread runs or waits for the disk gets 3 minutes.
 An update stages and proves the new daemon as before, writes the request, asks the old daemon to
 prepare, and waits: the launcher writes the new version as a trial, stops the old daemon, starts the
 new one and commits it when `ready` comes. A trial that exits or is not ready in 90 s, or a second

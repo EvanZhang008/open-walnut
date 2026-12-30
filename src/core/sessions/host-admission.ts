@@ -14,19 +14,21 @@
  * Admissions on one host run one at a time.
  *
  * Who is limited: an automatic start only, that is a worker session's task_start or
- * task_create, the run of a start an older Walnut queued (start-queue.ts), the org's own start of a lead or a VP
- * (org-autostart.ts), and a routine's run (routines/run-start-deps.ts). A person's start (the
+ * task_create, the run of a start an older Walnut queued (start-queue.ts), the org's own start of a mail
+ * router (org-autostart.ts), and a routine's run
+ * (routines/run-start-deps.ts). Never the session of Main or of a lead (`org_role`), whoever starts it: the
+ * user talks to it and its team waits on it, so a host its workers filled must not keep it out. A person's start (the
  * board, the phone, a chat), a Personal AI ask's, a start that quotes the user's words
  * (`user_request`), and Walnut's own moves (an engine switch, a transfer, a recovery, a mail
  * router's idle start of itself or of its receiver) start at once. Not limited either: a start that continues a task's conversation (a message, no new
  * session), and `walnut start` typed in a shell (no caller session: it reads as a person's).
  * The org's Retry and Start now on a queued start are a person's clicks: they never wait. A
- * worker's start and the org's start of a lead fail with HostsFullError, which their caller reads
- * (the agent's tool answer, the Org page's Retry); a routine's run asks again here for up to a
+ * worker's start fails with HostsFullError, which its caller reads (the agent's tool answer); a routine's run asks again here for up to a
  * minute, inside its trigger's delivery, and fails retryable after (routines/run-start-deps.ts).
  */
 
 import type { HostLoadView } from '../hosts/host-loads.js';
+import type { Task } from '../types.js';
 import { isServerStopping } from '../server-stopping.js';
 
 export const LOCAL_HOST = '__local__';
@@ -118,8 +120,11 @@ export class HostsFullError extends Error {
   }
 }
 
-/** Whether a start waits for a free slot: see the header. */
-export async function isAutomaticStart(p: { callerSid?: string; source?: string; userRequest?: string; ownMove?: boolean; byPerson?: boolean }): Promise<boolean> {
+/** Whether a start waits for a free slot: see the header. `started`: the task it starts, where that is known. */
+export async function isAutomaticStart(
+  p: { callerSid?: string; source?: string; userRequest?: string; ownMove?: boolean; byPerson?: boolean }, started?: Pick<Task, 'org_role'>,
+): Promise<boolean> {
+  if (started?.org_role === 'main' || started?.org_role === 'lead') return false;
   // `byPerson`: a person's click that runs through an automatic path (the Org page's Retry, Start now on a queued start).
   if (p.userRequest?.trim() || p.ownMove || p.byPerson) return false;
   if (p.source && OWN_MOVES.has(p.source)) return false;

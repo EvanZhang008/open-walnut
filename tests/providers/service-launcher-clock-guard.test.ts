@@ -43,7 +43,7 @@ describe('the launcher judges elapsed time only on a clock read that noticed a s
     const lines = loop.split('\n').map((l) => l.trim())
     expect(lines[1]).toBe('l_follow')
     const trial = lines.findIndex((l) => l.startsWith('if [ "$s_phase" = trial ]'))
-    const beat = lines.findIndex((l) => l.startsWith('hb_t=; hb_b=; hb_p=; read -r hb_t hb_b hb_p'))
+    const beat = lines.lastIndexOf('l_beat') // the first one is the trial's
     const follows = lines.map((l, i) => (l === 'l_follow' ? i : -1)).filter((i) => i >= 0)
     expect(follows.some((i) => i > 1 && i < trial)).toBe(true)
     expect(lines[beat - 1]).toBe('l_follow')

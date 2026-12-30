@@ -3,8 +3,9 @@
  * (WALNUT_LAUNCHER_DIR set) writes and reads in that dir. Both daemon twins use it (the JS twin
  * through daemon-cron-runtime.cjs), and so will the merged service.
  *
- *  - `heartbeat`: `<epoch s> <busy until, epoch s> <pid>` every BEAT_MS, written whole (temp, rename)
- *    and async. A blocked event loop writes none, which is what the launcher's stall check catches;
+ *  - `heartbeat`: `<epoch s> <busy until, epoch s> <pid>` every BEAT_MS, written whole (temp, rename),
+ *    async to the disk, and at once to the folder in memory the launcher made (`beat-dir`): with the disk
+ *    stuck for a minute the beat on it stood still and a service that answered was ended (2026-12-30). A blocked event loop writes none, which is what the launcher's stall check catches;
  *    busy(seconds) says one long thing is under way (a migration, a big adoption) so it waits.
  *  - `ready`: written once the service serves (sessions adopted, port listening): the launcher
  *    commits a trial only then.
@@ -27,6 +28,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { pruneDaemonServiceVersions, type ExecFileLike } from './daemon-service-artifact.js'
 import { launcherEndDecided, leavingText, writeLeavingMarkSync } from './launcher-leaving.js'
+import { BEAT_DIR_FILE, BEAT_MEMORY_ROOT } from './service-launcher-script.js'
 import { serviceRolesFrom } from './service-roles.js'
 import { parseServiceRoleFallback, SERVICE_ROLE_FALLBACK_FILE, type ServiceRole } from '../binary/service-mode.js'
 
@@ -110,6 +112,32 @@ async function writeWhole(file: string, text: string): Promise<void> {
   const tmp = `${file}.${process.pid}.t`
   await fs.promises.writeFile(tmp, text, { mode: 0o600 })
   await fs.promises.rename(tmp, file)
+}
+
+/** The launcher's folder in memory for the beat (`beat-dir`), or null: none, or not a folder of this user's there. */
+export async function beatMemoryDir(dir: string, root = BEAT_MEMORY_ROOT): Promise<string | null> {
+  const named = (await fs.promises.readFile(path.join(dir, BEAT_DIR_FILE), 'utf8').catch(() => '')).trim()
+  if (!named || path.dirname(named) !== root || !path.basename(named).startsWith('walnut-beat.')) return null
+  const s = await fs.promises.lstat(named).catch(() => null)
+  return s?.isDirectory() && s.uid === process.getuid?.() ? named : null
+}
+
+/** The beat of the service `pid`, the newer of the disk's and memory's; '' with none. */
+export async function readBeat(dir: string, pid: number, root?: string): Promise<string> {
+  const memory = await beatMemoryDir(dir, root)
+  const texts = await Promise.all([dir, ...(memory ? [memory] : [])].map((d) => fs.promises.readFile(path.join(d, 'heartbeat'), 'utf8').catch(() => '')))
+  const at = (text: string) => Number(text.split(' ')[0]) || 0
+  return texts.filter((t) => Number(t.trim().split(' ')[2]) === pid).sort((a, b) => at(b) - at(a))[0] ?? ''
+}
+
+/** Sync on purpose: memory answers in microseconds, and an async write waits behind the ones stuck on the disk. */
+function beatInMemory(memory: string | null, text: string): void {
+  if (!memory) return
+  try {
+    const tmp = path.join(memory, `heartbeat.${process.pid}.t`)
+    fs.writeFileSync(tmp, text, { mode: 0o600 })
+    fs.renameSync(tmp, path.join(memory, 'heartbeat'))
+  } catch { /* the folder went: the disk's beat stands, and refresh() finds the new one */ }
 }
 
 /**
@@ -203,6 +231,8 @@ export function startLauncherBeat(opts: {
   dir: string | undefined; pid?: number; everyMs?: number; warn?: (message: string) => void; onPruned?: (removed: string[]) => void
   /** The runtime's child runner (its env and umask): on macOS the prune asks ps what runs (daemon-service-artifact.ts). */
   execFile?: ExecFileLike
+  /** Where the launcher makes the beat's folder in memory (tests). */
+  memoryRoot?: string
 }): LauncherBeat | null {
   const dir = opts.dir
   if (!dir || !path.isAbsolute(dir)) return null
@@ -212,7 +242,9 @@ export function startLauncherBeat(opts: {
   let facts: LauncherFacts | null = null
   let warned = false
   let writing = false
+  let memory: string | null = null
   const beat = async (): Promise<void> => {
+    beatInMemory(memory, `${Math.floor(Date.now() / 1000)} ${busyUntil} ${pid}\n`)
     if (writing) return
     writing = true
     try {
@@ -226,6 +258,7 @@ export function startLauncherBeat(opts: {
   let stopped = false
   let prunedFor = ''
   const refresh = async (): Promise<void> => {
+    memory = await beatMemoryDir(dir, opts.memoryRoot)
     facts = await readLauncherFacts(dir).catch(() => facts)
     // A version became the good one: the staged versions it no longer needs go, once per good version.
     if (facts && facts.phase === 'committed' && facts.current === facts.good && prunedFor !== facts.good) {
@@ -238,7 +271,7 @@ export function startLauncherBeat(opts: {
       if (removed.length) opts.onPruned?.(removed)
     }
   }
-  void beat(); void refresh()
+  void beat(); void refresh().then(() => { if (memory && !stopped) void beat() })
   const beats = setInterval(() => void beat(), opts.everyMs ?? BEAT_MS)
   const reads = setInterval(() => void refresh(), FACTS_MS)
   beats.unref?.(); reads.unref?.()

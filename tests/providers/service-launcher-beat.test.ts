@@ -6,13 +6,13 @@
  *  - once a version is the good one, the staged versions it no longer needs go: kept are the current,
  *    the good, the one a pending switch asks for, any a process runs, and any staged in the last hour.
  */
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { spawn, type ChildProcess } from 'node:child_process'
 import { WebSocket, WebSocketServer } from 'ws'
-import { askOwnPort, daemonServesCheck, launcherKeeps, startLauncherBeat } from '../../src/providers/service-launcher-beat.js'
+import { askOwnPort, beatMemoryDir, daemonServesCheck, launcherKeeps, startLauncherBeat } from '../../src/providers/service-launcher-beat.js'
 import { _resetLauncherEndForTest, decideLauncherEnd } from '../../src/providers/launcher-leaving.js'
 
 const dirs: string[] = []
@@ -66,6 +66,25 @@ describe('ready only after the core flow answers', () => {
     // Busy no more: the launcher's plain trial time applies to it.
     expect(fs.readFileSync(path.join(dir, 'heartbeat'), 'utf8').split(' ')[1]).toBe('0')
     beat.stop()
+  })
+
+  it('beats in the folder in memory the launcher named, though the disk takes no write', async () => {
+    const dir = tmp()
+    const memoryRoot = tmp()
+    const memory = path.join(memoryRoot, 'walnut-beat.x1')
+    fs.mkdirSync(memory)
+    fs.writeFileSync(path.join(dir, 'beat-dir'), `${memory}\n`)
+    // The disk's beat cannot land: its temp name is a folder.
+    fs.mkdirSync(path.join(dir, `heartbeat.${process.pid}.t`))
+    const beat = startLauncherBeat({ dir, everyMs: 50, memoryRoot })!
+    await vi.waitFor(() => expect(fs.readFileSync(path.join(memory, 'heartbeat'), 'utf8')).toMatch(new RegExp(`^\\d+ 0 ${process.pid}\\n$`)), 5_000)
+    beat.stop()
+    expect(fs.existsSync(path.join(dir, 'heartbeat'))).toBe(false)
+    // Only a folder of the launcher's own naming there: never a path someone wrote into the file.
+    for (const named of [tmp(), path.join(memoryRoot, 'other'), `${memoryRoot}/walnut-beat.x1/..`]) {
+      fs.writeFileSync(path.join(dir, 'beat-dir'), `${named}\n`)
+      expect(await beatMemoryDir(dir, memoryRoot), named).toBeNull()
+    }
   })
 
   it('a version that answers right writes ready with its pid', async () => {

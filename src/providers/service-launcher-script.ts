@@ -9,7 +9,10 @@
  *    clean exit, after a failure 1, 2, 4 ... 30 s (never gives up);
  *  - ends and restarts a service whose heartbeat (`launcher/heartbeat`, `<epoch> <busy until> <pid>`,
  *    written by the service every few seconds) is older than STALL_SECONDS, unless the service said
- *    it is doing one long thing (busy until a time, at most BUSY_MAX_SECONDS ahead of its beat);
+ *    it is doing one long thing (busy until a time, at most BUSY_MAX_SECONDS ahead of its beat). The beat
+ *    is also written to memory (`launcher/beat-dir` names a folder on /dev/shm), and the newer of the two
+ *    counts: a disk that takes no write for a minute says nothing about the service. One whose main thread
+ *    waits for the disk or uses the CPU is slow, not stuck, and gets STALL_WORKING_TIMES as long;
  *  - is the only writer of `launcher/state` (current, good, phase), atomically (temp file, rename);
  *  - takes a switch asked in `launcher/request` (written by `walnut daemon update`): writes the new
  *    version as a trial first, stops the old one, starts the new one, and commits it only when the
@@ -53,6 +56,13 @@ export const LAUNCHER_SCRIPT_NAME = 'walnut-launcher.sh'
 /** Its own files, in the install root. */
 export const LAUNCHER_DIR_NAME = 'launcher'
 export const STALL_SECONDS = 60
+/** How many STALL_SECONDS a quiet service gets while its main thread runs or waits for the disk. */
+export const STALL_WORKING_TIMES = 3
+/** How many STALL_SECONDS the beat in memory counts past the last one on the disk: one whose writes never come back is started again. */
+export const STALL_DISK_TIMES = 5
+/** Where the beat is kept in memory (Linux; a machine without it has the disk's beat alone). */
+export const BEAT_MEMORY_ROOT = '/dev/shm'
+export const BEAT_DIR_FILE = 'beat-dir'
 export const BUSY_MAX_SECONDS = 3600
 export const TRIAL_SECONDS = 90
 /** A trial that beats and says it is busy (a long adoption) gets up to this long before it must be ready. */
@@ -92,6 +102,8 @@ export interface LauncherScriptOptions {
   self: string
   /** Shorter clocks (tests), or a longer trial (the Mac's own server boots slower on a loaded machine: serve-launcher-script-cli.ts). */
   clocks?: Partial<{ stall: number; trial: number; probation: number; tick: number; stopWait: number }>
+  /** Where the beat's folder in memory is made (tests); BEAT_MEMORY_ROOT by default. */
+  memoryRoot?: string
 }
 
 /** The text of the launcher for `config` (config.executable is the seed: the version it runs when it has no state yet). */
@@ -116,6 +128,7 @@ export function renderLauncherScript(config: DaemonServiceConfig, o: LauncherScr
     `export WALNUT_DAEMON_SUPERVISOR=${o.backend === 'cron' ? 'cron' : 'launcher'}`,
     `L="$STATE"/${LAUNCHER_DIR_NAME}`,
     'export WALNUT_LAUNCHER_DIR="$L"',
+    `MEM=${shq(o.memoryRoot ?? BEAT_MEMORY_ROOT)}`,
     `K_STALL=${k.stall}; K_TRIAL=${k.trial}; K_PROB=${k.probation}; K_TICK=${k.tick}; K_STOP=${k.stopWait}`,
     'umask 077',
     'cd "$HOME" || exit 1',
@@ -151,6 +164,33 @@ l_alive() {
 }
 # A process's start time, its blanks folded (macOS pads ps columns), to tell a pid used again.
 l_start_of() { lso=$(LC_ALL=C ps -ww -o lstart= -p "$1" 2>/dev/null); set -f; set -- $lso; set +f; printf '%s' "$*"; }
+# The folder in memory the service beats in: the one written down while it is still ours, else a new one.
+l_mem() {
+  M=; [ -f "$L/${BEAT_DIR_FILE}" ] && read -r M < "$L/${BEAT_DIR_FILE}"
+  case $M in "$MEM"/walnut-beat.*) [ -d "$M" ] && [ ! -L "$M" ] && [ -O "$M" ] && return 0;; esac
+  M=; [ -d "$MEM" ] && [ -w "$MEM" ] || return 0
+  M=$(mktemp -d "$MEM/walnut-beat.XXXXXX" 2>/dev/null) || { M=; return 0; }
+  printf '%s\n' "$M" > "$L/${BEAT_DIR_FILE}.tmp" && mv -f "$L/${BEAT_DIR_FILE}.tmp" "$L/${BEAT_DIR_FILE}" || { rmdir "$M"; M=; }
+}
+# The newest beat of $c_pid, from the disk or memory: hb_t (when), hb_b (busy until); hb_t is empty with none.
+l_beat() {
+  hb_t=; hb_b=0
+  for lb_f in "$L/heartbeat" ${"$"}{M:+"$M/heartbeat"}; do
+    [ -f "$lb_f" ] || continue
+    lb_t=; lb_b=; lb_p=; read -r lb_t lb_b lb_p < "$lb_f" 2>/dev/null
+    [ "$lb_p" = "$c_pid" ] && l_num "$lb_t" || continue
+    if [ -z "$hb_t" ] || { [ "$lb_t" -ge "$hb_t" ] && [ $((lb_t - hb_t)) -le $((K_STALL * ${STALL_DISK_TIMES})) ]; }; then hb_t=$lb_t; hb_b=$lb_b; fi
+  done
+  l_num "$hb_b" || hb_b=0
+}
+# Its main thread runs, or waits for the disk, right now. One stuck on anything else sleeps.
+l_working() {
+  if [ -r "/proc/$1/task/$1/stat" ]; then
+    lw_s=; read -r lw_s < "/proc/$1/task/$1/stat" 2>/dev/null || return 1
+    lw_s=${"$"}{lw_s##*") "}
+  else lw_s=$(ps -o state= -p "$1" 2>/dev/null); fi
+  case $lw_s in R*|D*|U*) return 0;; esac; return 1
+}
 # One launcher per state dir. fd 9 stays open across a re-exec (L_LOCKED), and never reaches the service.
 l_lock() {
   if command -v flock >/dev/null 2>&1; then flock -n 9; return; fi
@@ -568,7 +608,8 @@ fi
 if [ -n "$c_pid" ] && [ "$c_exe" != "$s_cur" ]; then l_log "pid $c_pid runs $c_exe, not $s_cur: replacing it"; l_stop "$K_STOP"; fi
 # A launcher just up cannot tell how long nobody looked (a re-run in place, a machine that slept
 # while it started): the service it finds gets one stall period before its beat is judged.
-l_sum=$(cksum < "$SELF" 2>/dev/null); l_tick=0; w_p=$(l_now); hb_grace=$((w_p + K_STALL))
+l_sum=$(cksum < "$SELF" 2>/dev/null); l_tick=0; w_p=$(l_now); hb_grace=$((w_p + K_STALL)); hb_work=0; hb_said=
+l_mem
 l_log "launcher up (current $s_cur, phase $s_phase)"
 
 while :; do
@@ -598,8 +639,8 @@ while :; do
       elif [ $((w_n - s_since)) -gt "$K_TRIAL" ] && [ "$w_n" -ge "$hb_grace" ]; then
         # (Inside the grace after a wake its beat and its busy time are not judged: they were asleep.)
         # Still beating and saying it is busy (a long adoption): it gets up to TRIAL_BUSY_MAX_SECONDS.
-        tb_t=; tb_b=; tb_p=; read -r tb_t tb_b tb_p < "$L/heartbeat" 2>/dev/null
-        if [ "$tb_p" = "$c_pid" ] && l_num "$tb_t" && l_num "$tb_b" && [ $((w_n - tb_t)) -le "$K_STALL" ] && [ "$tb_b" -gt "$w_n" ] \
+        l_beat
+        if [ -n "$hb_t" ] && [ $((w_n - hb_t)) -le "$K_STALL" ] && [ "$hb_b" -gt "$w_n" ] \
           && [ $((w_n - s_since)) -le ${TRIAL_BUSY_MAX_SECONDS} ]; then :
         else
           l_rollback "the new version was not ready within $K_TRIAL s (it ran $((w_n - s_since)) s)"; continue
@@ -626,12 +667,16 @@ while :; do
     if [ -f "$L/putback" ] && [ "$(l_get "$L/ready" pid)" = "$c_pid" ]; then
       rm -f "$L/putback"; l_log "the put-back version $s_cur is ready: a later start of it is a plain start"
     fi
-    if [ -f "$L/heartbeat" ]; then
-      l_follow
-      hb_t=; hb_b=; hb_p=; read -r hb_t hb_b hb_p < "$L/heartbeat" 2>/dev/null
-      if [ "$hb_p" = "$c_pid" ] && l_num "$hb_t"; then
-        l_num "$hb_b" || hb_b=0; [ "$hb_b" -gt $((hb_t + ${BUSY_MAX_SECONDS})) ] && hb_b=$((hb_t + ${BUSY_MAX_SECONDS}))
-        if [ $((w_n - hb_t)) -gt "$K_STALL" ] && [ "$w_n" -ge "$hb_b" ] && [ "$w_n" -ge "$hb_grace" ]; then
+    l_follow
+    l_beat
+    if [ -n "$hb_t" ]; then
+      [ "$hb_b" -gt $((hb_t + ${BUSY_MAX_SECONDS})) ] && hb_b=$((hb_t + ${BUSY_MAX_SECONDS}))
+      # Looked at each tick from half the period on: a main thread seen working in the last sixth of it counts.
+      if [ $((w_n - hb_t)) -gt $((K_STALL / 2)) ] && l_working "$c_pid"; then hb_work=$w_n; fi
+      if [ $((w_n - hb_t)) -gt "$K_STALL" ] && [ "$w_n" -ge "$hb_b" ] && [ "$w_n" -ge "$hb_grace" ]; then
+        if [ $((w_n - hb_work)) -le $((K_STALL / 6)) ] && [ $((w_n - hb_t)) -le $((K_STALL * ${STALL_WORKING_TIMES})) ]; then
+          if [ "$hb_said" != "$hb_t" ]; then hb_said=$hb_t; l_log "no heartbeat from pid $c_pid for $((w_n - hb_t)) s, but it works (the CPU or the disk is slow): it gets $((K_STALL * ${STALL_WORKING_TIMES})) s"; fi
+        else
           l_log "no heartbeat from pid $c_pid for $((w_n - hb_t)) s: ending it"
           l_stop 10; l_exited stalled
         fi
@@ -640,7 +685,7 @@ while :; do
   fi
   l_tick=$((l_tick + 1))
   if [ $((l_tick % 60)) = 0 ]; then
-    l_selfcheck
+    l_selfcheck; l_mem
     [ $((l_tick % 3600)) = 0 ] && l_rotate
   fi
   # fd 9 closed: a sleep that outlives a killed launcher must not hold its lock. l_follow first: the

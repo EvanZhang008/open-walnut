@@ -590,6 +590,12 @@ describe('each host\'s slots', () => {
     hold(0);
     __setWaitStepForTesting(null);
     expect(await isAutomaticStart({ source: 'org-autostart' })).toBe(true);
+    // The session of Main or a lead is never held by the slots its workers took, whoever starts it.
+    for (const org_role of ['main', 'lead'] as const) {
+      expect(await isAutomaticStart({ source: 'org-autostart' }, { org_role })).toBe(false);
+      expect(await isAutomaticStart({ source: 'start-queue' }, { org_role })).toBe(false);
+    }
+    expect(await isAutomaticStart({ source: 'org-autostart' }, {})).toBe(true);
     expect(await isAutomaticStart({ source: 'engine-switch' })).toBe(false);
     // A mail router's idle start of itself or of its receiver: the delivery right after it needs it now.
     expect(await isAutomaticStart({ source: 'router-runtime', callerSid: 'sid-router' })).toBe(false);

@@ -15,7 +15,7 @@ import {
   BAD_SECONDS, LAUNCHER_DIR_NAME, LAUNCHER_SCRIPT_NAME, STALL_SECONDS, STOP_WAIT_SECONDS, TRIAL_BUSY_MAX_SECONDS, TRIAL_SECONDS,
   isLauncherScript, renderLauncherScript,
 } from './service-launcher-script.js'
-import { readLauncherFacts, type LauncherFacts } from './service-launcher-beat.js'
+import { readBeat, readLauncherFacts, type LauncherFacts } from './service-launcher-beat.js'
 import { daemonFileSays } from './service-roles.js'
 import { withServiceSetExport } from './service-set.js'
 
@@ -107,9 +107,9 @@ export function createLauncherControl(o: {
   const trialStillBusy = async (id: string): Promise<boolean> => {
     const s = keyValues(await fs.readFile(path.join(dir, 'state'), 'utf8').catch(() => ''))
     if (s.phase !== 'trial' || s.request !== id) return false
-    const [t, busy, pid] = (await fs.readFile(path.join(dir, 'heartbeat'), 'utf8').catch(() => '')).trim().split(' ').map(Number)
     // The trial's own beat, not one the old daemon left.
     const trialPid = Number((await fs.readFile(path.join(dir, 'service.pid'), 'utf8').catch(() => '')).split('\n')[0])
+    const [t, busy, pid] = (await readBeat(dir, trialPid)).trim().split(' ').map(Number)
     const nowS = Date.now() / 1000
     return pid! > 1 && pid === trialPid && t! > 0 && nowS - t! <= STALL_SECONDS && busy! > nowS
   }

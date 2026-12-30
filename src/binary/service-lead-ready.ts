@@ -25,6 +25,7 @@
  */
 import fs from 'node:fs'
 import path from 'node:path'
+import { readBeat as readServiceBeat } from '../providers/service-launcher-beat.js'
 import { writeServiceRoleFallback, type ServiceRole } from './service-mode.js'
 
 /** Seconds a leading service has to get ready: a value, read once per start. */
@@ -205,7 +206,7 @@ export function armRoleReady(
   }
   const seconds = follower ? serveReadySeconds(d.serverEnv) : leadReadySeconds(d.serverEnv)
   const pid = deps.pid ?? (Number(d.serverEnv.WALNUT_LAUNCHER_SERVICE_PID) || process.pid)
-  const readBeat = deps.readBeat ?? ((f: string) => fs.promises.readFile(f, 'utf8'))
+  const readBeat = deps.readBeat ?? (() => readServiceBeat(launcherDir, pid))
   const beatFile = path.join(launcherDir, 'heartbeat')
   return watchLeadReady({
     launcherDir, pid, seconds, now, ...(deps.readReady ? { readReady: deps.readReady } : {}),

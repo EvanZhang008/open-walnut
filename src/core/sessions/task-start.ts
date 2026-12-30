@@ -575,7 +575,7 @@ async function startSessionForTaskNow(params: SessionStartParams, picked: { spli
   if (pending !== undefined) throw alreadyStarted(task, pending);
   if (task.start_queue?.wait_for_slot && !params.queuedAt && params.host === undefined && params.cwd === undefined) {
     const { isAutomaticStart } = await import('./host-admission.js');
-    if (await isAutomaticStart(params)) {
+    if (await isAutomaticStart(params, task)) {
       const { queuedStartResult } = await import('./start-queue.js');
       return queuedStartResult(task);
     }
@@ -661,7 +661,7 @@ async function startSessionForTaskNow(params: SessionStartParams, picked: { spli
       let resumeSlot: ((holdMs?: number) => void) | undefined;
       if (!LIVE_STATUSES.has(conversation.process_status)) {
         const { admitHostStart, isAutomaticStart } = await import('./host-admission.js');
-        if (await isAutomaticStart(params)) resumeSlot = await admitHostStart(task.id, conversation.host, { automatic: true,
+        if (await isAutomaticStart(params, task)) resumeSlot = await admitHostStart(task.id, conversation.host, { automatic: true,
           respectWaiting: !params.queuedAt && params.host === undefined && params.cwd === undefined });
       }
       const sent = await continueTaskConversation(conversation, {
@@ -721,7 +721,7 @@ async function startSessionForTaskNow(params: SessionStartParams, picked: { spli
     // round 3: a refused start left a new clone behind on every try). Nothing waits here, so
     // nothing holds the task while a person's own start goes at once (review round 5).
     const { admitHostStart, isAutomaticStart, HostsFullError } = await import('./host-admission.js');
-    const automatic = await isAutomaticStart(params);
+    const automatic = await isAutomaticStart(params, task);
     const slotOpts = { automatic, respectWaiting: automatic && !params.queuedAt && params.host === undefined && params.cwd === undefined && !params.workspace && !(task.workspace && !task.workspace.left) && !params.startAttemptId };
     let moveSlot: ((holdMs?: number) => void) | undefined;
     const { placeStartByLoad } = await import('./start-placement.js');
@@ -1303,7 +1303,7 @@ async function startInDefaultWorkspace(task: Task, params: SessionStartParams, n
     const auto = await defaultWorkspaceFor(task, params, () => resolveTaskLaunchReadOnly(task, params));
     if (!auto) return null;
     const { admitHostStart, isAutomaticStart, HostsFullError } = await import('./host-admission.js');
-    if (await isAutomaticStart(params)) {
+    if (await isAutomaticStart(params, task)) {
       try {
         slot = await admitHostStart(task.id, auto.host, { automatic: true });
       } catch (err) {

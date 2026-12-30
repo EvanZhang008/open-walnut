@@ -346,7 +346,7 @@
   "src/providers/screen-gate.ts": 1,
   "src/providers/secrets-core.ts": 1,
   "src/providers/served-walnuts-core.ts": 1,
-  "src/providers/service-launcher-beat.ts": 1,
+  "src/providers/service-launcher-beat.ts": 2,
   "src/providers/service-launcher-control.ts": 1,
   "src/providers/service-log-trim.ts": 1,
   "src/providers/service-set-choice.ts": 1,

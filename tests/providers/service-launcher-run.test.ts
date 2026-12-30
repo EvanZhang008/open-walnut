@@ -50,7 +50,8 @@ function stub(name: string, mode = 'good'): string {
     // A stub whose test dir is gone ends: nothing it reports to exists any more.
     '  [ -d "$d" ] || exit 0',
     '  m=$(cat "$d/$n.mode"); now=$(date +%s); [ "$m" = hangterm ] && trap "" TERM',
-    '  case $m in hang|hangterm) ;; *) b=$(cat "$d/$n.busy" 2>/dev/null || echo 0); echo "$now $b $$" > "$WALNUT_LAUNCHER_DIR/hb.$$" && mv -f "$WALNUT_LAUNCHER_DIR/hb.$$" "$WALNUT_LAUNCHER_DIR/heartbeat";; esac',
+    // mem: it beats in memory alone (a disk that takes no write); spin: no beat, its one thread works without a pause.
+    '  case $m in mem) hm=$(cat "$WALNUT_LAUNCHER_DIR/beat-dir"); echo "$now 0 $$" > "$hm/hb.$$" && mv -f "$hm/hb.$$" "$hm/heartbeat";; spin) i=0; while [ $i -lt 300000 ]; do i=$((i + 1)); done; continue;; hang|hangterm) ;; *) b=$(cat "$d/$n.busy" 2>/dev/null || echo 0); echo "$now $b $$" > "$WALNUT_LAUNCHER_DIR/hb.$$" && mv -f "$WALNUT_LAUNCHER_DIR/hb.$$" "$WALNUT_LAUNCHER_DIR/heartbeat";; esac',
     // <name>.adopts: the version says what it takes over (detached/adopts) before it is ready.
     '  if [ $r = 0 ] && [ "$m" != noready ]; then [ -f "$d/$n.adopts" ] && cat "$d/$n.adopts" > "$WALNUT_LAUNCHER_DIR/../detached/adopts"; printf "pid=%s\\n" $$ > "$WALNUT_LAUNCHER_DIR/ready"; r=1; fi',
     // crash:N, quit:N and leave:N count from the launcher's commit (its state leaves trial), not from
@@ -72,7 +73,7 @@ function stub(name: string, mode = 'good'): string {
 function writeLauncher(seed: string, file = path.join(state, 'walnut-launcher.sh'), searchPath = '/usr/bin:/bin', clocks: Partial<typeof CLOCKS> = {}): string {
   const text = renderLauncherScript({
     platform: 'linux', home, executable: seed, args: ['--service'], runtimeDir: path.join(dir, 'runtime'), stateDir: state, path: searchPath,
-  }, { backend: 'systemd', self: file, clocks: { ...CLOCKS, ...clocks } })
+  }, { backend: 'systemd', self: file, clocks: { ...CLOCKS, ...clocks }, memoryRoot: path.join(dir, 'mem') })
   fs.writeFileSync(`${file}.tmp`, text, { mode: 0o700 })
   fs.renameSync(`${file}.tmp`, file)
   return file
@@ -241,6 +242,33 @@ describe.each(SHELLS)('the service launcher under %s', (_label, bin) => {
     await until(() => live('v1').length === 1, 'restart after the stall')
     expect(read(path.join(L, 'launcher.log'))).toMatch(/no heartbeat from pid \d+ for \d+ s: ending it/)
   })
+
+  it('leaves a service alone that beats in memory while the disk takes no write', async () => {
+    fs.mkdirSync(path.join(dir, 'mem'))
+    const v1 = stub('v1')
+    launch(writeLauncher(v1))
+    await until(() => live('v1').length === 1, 'first start')
+    const pid = live('v1')[0]!.pid
+    fs.writeFileSync(path.join(dir, 'v1.mode'), 'mem\n')
+    await sleep((CLOCKS.stall * 3 + 1) * 1000)
+    expect(alive(pid)).toBe(true)
+    expect(read(path.join(L, 'launcher.log'))).not.toMatch(/no heartbeat/)
+    // The beat in memory stops too: a stall.
+    fs.writeFileSync(path.join(dir, 'v1.mode'), 'hang\n')
+    await until(() => !alive(pid), 'stalled service ended')
+  }, 60_000)
+
+  it('gives a quiet service whose thread works longer, and ends it in the end', async () => {
+    const v1 = stub('v1')
+    launch(writeLauncher(v1, undefined, undefined, { stall: stretch(6) }))
+    await until(() => live('v1').length === 1, 'first start')
+    const pid = live('v1')[0]!.pid
+    fs.writeFileSync(path.join(dir, 'v1.mode'), 'spin\n')
+    await until(() => /for \d+ s, but it works/.test(read(path.join(L, 'launcher.log'))), 'the longer time')
+    expect(alive(pid)).toBe(true)
+    await until(() => !alive(pid), 'ended past the longer time')
+    expect(Number(/no heartbeat from pid \d+ for (\d+) s: ending it/.exec(read(path.join(L, 'launcher.log')))![1])).toBeGreaterThan(stretch(6) + 2)
+  }, 180_000)
 
   it('kills a stalled service that ignores SIGTERM', async () => {
     const v1 = stub('v1')
