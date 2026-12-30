@@ -272,7 +272,7 @@ const PERSON_ENQUEUES: Record<string, { n: number; arrival: true } | { n: number
   'src/core/org/thread-follow.ts': { n: 1, why: 'his Follow up on a moved thread, sent on to the node that holds it after the arrival judged it' },
   'src/providers/claude-code-session.ts': { n: 3, why: 'the runner starting a session and taking rows already queued: it only stamps when he typed' },
   'src/web/routes/task-v1.ts': { n: 1, why: 'a task start: its first message, before any thread' },
-  'src/web/routes/sessions.ts': { n: 1, why: 'a quick start: its first message, before any thread' },
+  'src/web/routes/sessions.ts': { n: 2, why: 'a quick start, and one whose pod is opened first: its first message, before any thread' },
   'src/core/session-message-queue.ts': { n: 2, why: 'the queue itself, under every send' },
 }
 const JUDGES_PERSON = /\b(routeIsPerson|socketIsPerson|rpcCallerIsPerson|isPersonSendSource|noSessionIsPerson)\(/

@@ -174,7 +174,7 @@ export function sameAskLine(status: UserStatus): string {
 }
 
 /** A queued or refused start's words (src/core/user-status.ts queuedWaitingOn), read whole: never "Waiting on waiting for ...". */
-const QUEUED_WHOLE = /^(Queued|Did not start|Waiting for a (machine|free slot))\b/;
+const QUEUED_WHOLE = /^(Queued|Did not start|Opening a pod|Waiting for a (machine|free slot))\b/;
 
 /** The whole sentence of what a waiting row waits on, for its hover text. */
 export function waitingSentence(status: UserStatus): string {

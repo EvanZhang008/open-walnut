@@ -49,6 +49,7 @@ const SENDERS: Record<string, { calls: number; kind: Kind; why: string }> = {
   'src/core/hosts/host-exec-jobs.ts': { calls: 3, kind: 'checks', why: 'job reads and kills go through dial()' },
   'src/core/hosts/host-http.ts': { calls: 1, kind: 'checks', why: 'the request goes through dial()' },
   'src/core/hosts/host-script.ts': { calls: 1, kind: 'checks', why: 'a plugin script run goes through dialDaemon() (dial\'s check, on the daemon link only)' },
+  'src/core/pods/client.ts': { calls: 1, kind: 'checks', why: 'every call to a pod controller goes through dialDaemon() (dial\'s check, on the daemon link only)' },
   'src/core/hosts/host-terminal.ts': { calls: 1, kind: 'checks', why: 'a terminal over the link opens through dialDaemon() (dial\'s check, on the daemon link only)' },
   'src/core/hosts/host-mcp.ts': { calls: 3, kind: 'checks', why: 'every MCP list and call goes through dial()' },
   'src/core/session-service-preview.ts': { calls: 2, kind: 'checks', why: 'hostLinkAnswers asks the link before a port forward is opened on it; the machines\' own names come from the hellos of links that are up (a peek, nothing sent)' },

@@ -201,6 +201,7 @@
   "ProjectSettingsError",
   "QueryParamError",
   "QueueNotStoredError",
+  "PodNotReadyError",
   "QueuedStartGoneError",
   "QuickStartError",
   "RacedError",

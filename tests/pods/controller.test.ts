@@ -1,0 +1,172 @@
+/** The pod controller: its caps, its estimate, its refusals, and the agent-sandbox driver against a stand-in cluster. */
+import crypto from 'node:crypto'
+import type { AddressInfo } from 'node:net'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { AgentSandboxDriver, stateOf } from '../../src/pods/agent-sandbox.js'
+import { PodController } from '../../src/pods/controller.js'
+import type { DriverPod, PodDriver } from '../../src/pods/driver.js'
+import { podServer } from '../../src/pods/http.js'
+import type { Kube } from '../../src/pods/kube.js'
+import { PodsError, podNameFor, POD_NAME_RE } from '../../src/pods/protocol.js'
+
+const HOUR = 3_600_000
+
+class FakeDriver implements PodDriver {
+  backend = 'fake'
+  capabilities: PodDriver['capabilities'] = []
+  pods = new Map<string, DriverPod>()
+  note: string | null = null
+  constructor(private readonly now: () => number) {}
+  async list() { return [...this.pods.values()].map((p) => ({ ...p })) }
+  async open(name: string, req: { taskId: string }) { this.pods.set(name, { name, taskId: req.taskId, state: 'awake', createdAt: new Date(this.now()).toISOString(), keptGb: 40 }) }
+  async sleep(name: string) { this.pods.get(name)!.state = 'asleep' }
+  async wake(name: string) { this.pods.get(name)!.state = 'awake' }
+  async close(name: string) { this.pods.delete(name) }
+  async loadNote() { return this.note }
+  async saveNote(t: string) { this.note = t }
+}
+
+describe('PodController', () => {
+  let t: number
+  let d: FakeDriver
+  const make = (o: Partial<ConstructorParameters<typeof PodController>[1]> = {}) => new PodController(d, { maxAwake: 2, monthUsd: 10, awakeUsdPerHour: 1, keptUsdPerGbMonth: 0.08, tailMinutes: 0, now: () => t, ...o })
+  beforeEach(() => { t = Date.parse('2026-03-10T00:00:00Z'); d = new FakeDriver(() => t) })
+  const open = (c: PodController, id: string) => c.open(`pod-${id}`, { taskId: id, invite: 'x' })
+
+  it('opens up to the cap, and refuses the next with full; a sleeping pod frees its place', async () => {
+    const c = make()
+    await open(c, 'a'); await open(c, 'b')
+    await expect(open(c, 'c')).rejects.toMatchObject({ status: 409, code: 'full' })
+    await c.sleep('pod-a')
+    await open(c, 'c')
+    await expect(c.wake('pod-a')).rejects.toMatchObject({ code: 'full' })
+  })
+
+  it('two opens at once never pass the cap together', async () => {
+    const c = make({ maxAwake: 1 })
+    const r = await Promise.allSettled([open(c, 'a'), open(c, 'b')])
+    expect(r.filter((x) => x.status === 'fulfilled')).toHaveLength(1)
+    expect(d.pods.size).toBe(1)
+  })
+
+  it('counts awake hours, kept disks and the fixed amount, and keeps the sum over its own restart', async () => {
+    const c = make({ fixedUsdPerMonth: 73 })
+    await open(c, 'a')
+    t += 2 * HOUR
+    const s = await c.status()
+    expect(s.month).toEqual({ month: '2026-03', usd: Math.round((2 + 40 * 0.08 * (2 / 730) + 73 * (2 / 730)) * 100) / 100 })
+    await c.sleep('pod-a')
+    t += 10 * HOUR
+    const again = await make().status()
+    expect(again.month.usd).toBeGreaterThan(2)
+    expect(again.month.usd).toBeLessThan(3)
+  })
+
+  it('at the month\'s amount no new pod opens, while a wake still works; a new month starts from zero', async () => {
+    const c = make()
+    await open(c, 'a')
+    t += 11 * HOUR
+    await expect(open(c, 'b')).rejects.toMatchObject({ code: 'budget' })
+    await c.sleep('pod-a')
+    await expect(c.wake('pod-a')).resolves.toMatchObject({ state: 'awake' })
+    await c.sleep('pod-a')
+    t = Date.parse('2026-04-02T00:00:00Z')
+    expect((await c.status()).month.month).toBe('2026-04')
+    await open(c, 'b')
+  })
+
+  it('a note it cannot read holds new pods back, never lifts the cap, and sleep and close still work', async () => {
+    await open(make(), 'a')
+    d.note = '{broken'
+    const c = make()
+    await expect(open(c, 'b')).rejects.toMatchObject({ code: 'budget' })
+    await expect(c.sleep('pod-a')).resolves.toMatchObject({ state: 'asleep' })
+    await expect(c.close('pod-a', 'pod-a')).resolves.toEqual({ closed: true })
+  })
+
+  it('every call is idempotent, a close needs the name again, and another task\'s name is refused', async () => {
+    const c = make()
+    await open(c, 'a')
+    await expect(open(c, 'a')).resolves.toMatchObject({ name: 'pod-a' })
+    await expect(c.open('pod-a', { taskId: 'other', invite: 'x' })).rejects.toMatchObject({ code: 'bad_request' })
+    await expect(c.close('pod-a', 'pod-b')).rejects.toMatchObject({ code: 'bad_request' })
+    expect(d.pods.size).toBe(1)
+    await c.close('pod-a', 'pod-a')
+    await expect(c.close('pod-a', 'pod-a')).resolves.toEqual({ closed: true })
+    await expect(c.recover('pod-a')).rejects.toMatchObject({ code: 'unsupported' })
+  })
+
+  it('with no word from the leader for the limit, awake pods go to sleep; with it, they stay', async () => {
+    const c = make({ leaderGoneMinutes: 120 })
+    await open(c, 'a')
+    t += 1 * HOUR; await c.tick()
+    expect(d.pods.get('pod-a')!.state).toBe('awake')
+    c.heard(); t += 1.5 * HOUR; await c.tick()
+    expect(d.pods.get('pod-a')!.state).toBe('awake')
+    t += 1 * HOUR; await c.tick()
+    expect(d.pods.get('pod-a')!.state).toBe('asleep')
+  })
+})
+
+describe('its HTTP', () => {
+  const token = crypto.randomBytes(32).toString('hex')
+  const sha = crypto.createHash('sha256').update(token).digest('hex')
+  const d = new FakeDriver(Date.now)
+  const server = podServer(new PodController(d, { maxAwake: 1, monthUsd: 10, awakeUsdPerHour: 1, keptUsdPerGbMonth: 0 }), sha)
+  let base = ''
+  beforeEach(async () => { if (!server.listening) await new Promise<void>((r) => server.listen(0, '127.0.0.1', r)); base = `http://127.0.0.1:${(server.address() as AddressInfo).port}` })
+  afterEach(() => { d.pods.clear() })
+  const call = (method: string, p: string, body?: unknown, auth = `Bearer ${token}`) => fetch(base + p, { method, headers: { authorization: auth }, ...(body ? { body: JSON.stringify(body) } : {}) })
+
+  it('answers nothing without the token, the hash itself included', async () => {
+    for (const auth of ['', 'Bearer x', `Bearer ${sha}`, token]) expect((await call('GET', '/v1/pods', undefined, auth)).status).toBe(401)
+    expect((await call('GET', '/v1/pods')).status).toBe(200)
+  })
+  it('refuses a name that is no pod\'s, and says a cap as 409 with its code', async () => {
+    expect((await call('POST', '/v1/pods/..%2Fsecrets/open', { taskId: 'a', invite: 'x' })).status).toBe(400)
+    expect((await call('POST', '/v1/pods/pod-a/open', { taskId: 'a', invite: 'x' })).status).toBe(200)
+    const r = await call('POST', '/v1/pods/pod-b/open', { taskId: 'b', invite: 'x' })
+    expect([r.status, ((await r.json()) as { code: string }).code]).toEqual([409, 'full'])
+  })
+})
+
+describe('agent-sandbox', () => {
+  const pod = (o: Record<string, unknown> = {}) => ({ metadata: { name: 'pod-a' }, status: { phase: 'Running', conditions: [{ type: 'PodScheduled', status: 'True' }, { type: 'Ready', status: 'True', lastTransitionTime: 'T' }] }, ...o })
+  const sb = (mode: string, annotations: Record<string, string> = {}) => ({ metadata: { name: 'pod-a', annotations: { 'openwalnut.dev/task': 'a', ...annotations } }, spec: { operatingMode: mode } })
+
+  it('reads each state off the object and its pod', () => {
+    expect(stateOf(sb('Running'), undefined).state).toBe('opening')
+    expect(stateOf(sb('Running', { 'openwalnut.dev/woken': 'T' }), undefined).state).toBe('waking')
+    expect(stateOf(sb('Running'), pod()).state).toBe('awake')
+    expect(stateOf(sb('Suspended'), pod()).state).toBe('sleeping')
+    expect(stateOf(sb('Suspended'), undefined).state).toBe('asleep')
+    expect(stateOf(sb('Running'), pod({ status: { phase: 'Pending', conditions: [{ type: 'PodScheduled', status: 'False' }] } }))).toMatchObject({ state: 'opening', message: 'Waiting for a machine.' })
+    expect(stateOf(sb('Running'), pod({ status: { phase: 'Pending', conditions: [{ type: 'PodScheduled', status: 'True' }], containerStatuses: [{ state: { waiting: { reason: 'ErrImagePull', message: 'no such image' } } }] } }))).toMatchObject({ state: 'failed' })
+  })
+
+  it('opens with the invite in a secret only the pod mounts, sleeps and wakes by the mode, and closes with its disk', async () => {
+    const calls: Array<[string, string, unknown?]> = []
+    const kube: Kube = {
+      async get<T>(p: string) { calls.push(['GET', p]); if (p.endsWith('/persistentvolumeclaims')) return { items: [{ metadata: { name: 'home-pod-a' } }, { metadata: { name: 'home-pod-x-pod-a' } }] } as T; if (p.includes('/configmaps/')) throw new PodsError(404, 'not_found', 'none'); return { items: [] } as T },
+      async post<T>(p: string, b: unknown) { calls.push(['POST', p, b]); return {} as T },
+      async patch<T>(p: string, b: unknown) { calls.push(['PATCH', p, b]); return {} as T },
+      async del(p: string) { calls.push(['DELETE', p]) },
+    }
+    const drv = new AgentSandboxDriver(kube, { namespace: 'tasks', spec: { volumeClaimTemplates: [{ metadata: { name: 'home' } }], podTemplate: { spec: { containers: [], volumes: [{ name: 'tmp', emptyDir: {} }] } } } })
+    await drv.open('pod-a', { taskId: 'a', invite: 'https://join.example/x' })
+    const made = calls.find(([m, p]) => m === 'POST' && p.endsWith('/sandboxes'))![2] as { spec: { operatingMode: string; podTemplate: { spec: { volumes: unknown[] } } } }
+    expect(made.spec.operatingMode).toBe('Running')
+    expect(made.spec.podTemplate.spec.volumes).toContainEqual({ name: 'join', secret: { secretName: 'join-pod-a', optional: true } })
+    expect(JSON.stringify(made)).not.toContain('join.example')
+    await drv.sleep('pod-a'); await drv.wake('pod-a')
+    expect(calls.filter(([m]) => m === 'PATCH').map(([, , b]) => (b as { spec: { operatingMode: string } }).spec.operatingMode)).toEqual(['Suspended', 'Running'])
+    calls.length = 0
+    await drv.close('pod-a')
+    expect(calls.filter(([m]) => m === 'DELETE').map(([, p]) => p.split('/').pop())).toEqual(['pod-a', 'home-pod-a', 'join-pod-a'])
+    expect(await drv.loadNote()).toBeNull()
+  })
+
+  it('a pod\'s name is a name everywhere it is used, for every shape of task id', () => {
+    for (const id of ['my9mslfj-1045', '3ba6894e-03e6-53c7-adf4-4ae3401128ea', 'ABC_def.9']) expect(podNameFor(id)).toMatch(POD_NAME_RE)
+  })
+})

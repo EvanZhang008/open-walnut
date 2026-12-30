@@ -4,6 +4,7 @@
  * cloud companion the machines that joined this Mac (`net.joined`, the list itself).
  */
 import type { NetMember } from './net-mac.js'
+import { podMarkFor } from '../pods/host.js'
 import { adoptHostRows, type HostAdoption } from './net-adopt.js'
 
 /**
@@ -81,7 +82,10 @@ export async function reconcileHosts(members: NetMember[], opts: { drop?: string
         continue
       }
       const alias = freeAlias(m.name, hosts)
-      hosts[alias] = { hostname: netHostname(alias), label: m.name, transport: 'net', endpoint: m.id, enabled: true }
+      // A pod Walnut opened itself is marked as one from its first row (core/pods/host.ts). This leader runs
+      // its sessions over the link: a message for one must wake it, which only the leader's own queue does.
+      const pod = podMarkFor(m.name)
+      hosts[alias] = { hostname: netHostname(alias), label: m.name, transport: 'net', endpoint: m.id, enabled: true, ...(pod ? { pod, server: { enabled: false } } : {}) }
       byEndpoint.set(m.id, alias)
       added.push(alias)
     }

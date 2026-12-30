@@ -59,7 +59,7 @@ export function ClaudeDefaultModeRow({ config }: { config: Config }) {
       <select id="claude-default-mode-host" aria-label="Default mode host" className="settings-select" value={host} disabled={busy}
         onChange={e => setHost(e.target.value)}>
         <option value="__local__">This machine</option>
-        {Object.keys(config.hosts ?? {}).map(id => <option key={id} value={id}>{id}</option>)}
+        {Object.entries(config.hosts ?? {}).filter(([, h]) => !h.pod).map(([id]) => <option key={id} value={id}>{id}</option>)}
       </select>
       <label className="settings-field-caption" htmlFor="claude-default-mode">Mode</label>
       <select id="claude-default-mode" data-testid="claude-default-mode" className="settings-select"

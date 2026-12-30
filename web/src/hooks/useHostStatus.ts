@@ -145,7 +145,8 @@ function setHydration(next: HostStatusHydration): void {
 }
 
 function rebuildAll(): void {
-  allCache = Array.from(statuses.values());
+  // A task's own pod is no machine of a list (getHostStatus and useHostStatus still have it, for its session).
+  allCache = Array.from(statuses.values()).filter((s) => !s.pod);
 }
 
 /** One notify, for a page that asked to record them (`globalThis.__hostStatusTrace`, an array). */

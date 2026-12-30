@@ -19,6 +19,7 @@ import { sendOwnAnswer } from '../middleware/coded-refusal-answer.js'
 import { NetError, netState, relayNow, removeMachine, setRelay, syncNet } from '../../core/net/net-mac.js'
 import { cancelInvite, inviteStatus, makeInvite } from '../../core/net/net-invites.js'
 import { joinedTwins } from '../../core/hosts/joined-twins.js'
+import { isPodRow } from '../../core/pods/rows.js'
 import { netEndpointDialled } from '../../providers/service-set-leader.js'
 import { netLinkUp } from '../../core/net/net-link-up.js'
 
@@ -65,7 +66,7 @@ hostsNetRouter.get('/', async (req, res) => {
     ])
     const config = await getConfig()
     const hosts = config.hosts ?? {}
-    const netHosts = Object.entries(hosts).filter(([, h]) => h.transport === 'net' && typeof h.endpoint === 'string')
+    const netHosts = Object.entries(hosts).filter(([, h]) => h.transport === 'net' && typeof h.endpoint === 'string' && !isPodRow(h))
     // A host this Walnut moved into its own service set there is reached at the set's walnut-net.
     const dialled = new Map(await within(STATUS_DEADLINE_MS, Promise.all(netHosts.map(async ([name, h]) =>
       [name, await netEndpointDialled(name, h.endpoint as string)] as const))).catch(() => []))

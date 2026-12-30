@@ -19,6 +19,7 @@
  */
 
 import { noteProtection, readableNoteText } from '../../core/notes/locked-note.js'
+import { savedFile } from '../../core/pods/saved.js'
 import { fileProtection } from '../../core/notes/locked-note-moves.js'
 import { Router, type Request, type Response, type NextFunction } from 'express'
 import path from 'node:path'
@@ -645,6 +646,10 @@ export async function readFileContentPayload(
 
   const ext = path.extname(filePath).slice(1).toLowerCase()
 
+  // A pod that is gone: the copy kept of it here (core/pods/saved.ts).
+  const kept = isRemote ? await savedFile(host, filePath) : null
+  if (kept) return readFileContentPayload(kept, undefined, meta)
+
   if (isRemote) {
     // Remote file via its host's daemon, within the host-read deadline
     // (core/hosts/remote-read-bound.ts): a host that is not answering is said at
@@ -1181,6 +1186,8 @@ export async function serveRawFileContent(
   download: boolean,
 ): Promise<void> {
   const { filePath, isRemote } = assertPathAllowed(rawPath, rawHost, 'read')
+  const kept = isRemote ? await savedFile(rawHost, filePath) : null
+  if (kept) { await serveRawFileContent(req, res, kept, undefined, download); return }
   const ext = path.extname(filePath).slice(1).toLowerCase()
 
   // A hidden note's bytes never leave here, as a download either: its frontmatter and stub, as the JSON read gives.

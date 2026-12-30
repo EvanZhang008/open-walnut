@@ -800,6 +800,8 @@ images/
 media/
 # Private original recordings use their own durable archive, not git history.
 /voice-archive/
+# What was kept from task pods (whole conversations, videos): in backups, too large for git.
+/pods-saved/
 timeline/
 sessions/streams/
 # Ephemeral working area — daemon stream files (multi-MB, constantly appended).
@@ -1127,7 +1129,7 @@ const CRITICAL_IGNORE_FILES = [
   'triage-state.json', 'session-requests.json', 'code-server/instance.json',
 ];
 /** Repo-relative dir prefixes: what the untrack pass matches `ls-files` output against. */
-const CRITICAL_IGNORE_DIRS = ['health/', 'models/', 'places/', 'voice-archive/', 'plugin-data/', 'secrets/', 'local/', 'components/', 'vault/', 'router/', 'kept-asks/', 'stt-compare/'];
+const CRITICAL_IGNORE_DIRS = ['health/', 'models/', 'places/', 'voice-archive/', 'pods-saved/', 'plugin-data/', 'secrets/', 'local/', 'components/', 'vault/', 'router/', 'kept-asks/', 'stt-compare/'];
 /**
  * The .gitignore LINE for a dir when it differs from the prefix. `models/` is
  * root-anchored: a `models` folder inside notes/ is user content, and an
@@ -1136,7 +1138,7 @@ const CRITICAL_IGNORE_DIRS = ['health/', 'models/', 'places/', 'voice-archive/',
  * (and git would take a leading `/` in that pathspec literally).
  */
 const CRITICAL_IGNORE_LINES: Record<string, string> = {
-  'health/': '/health/', 'models/': '/models/', 'places/': '/places/', 'voice-archive/': '/voice-archive/', 'local/': '/local/',
+  'health/': '/health/', 'models/': '/models/', 'places/': '/places/', 'voice-archive/': '/voice-archive/', 'pods-saved/': '/pods-saved/', 'local/': '/local/',
   'components/': '/components/', 'vault/': '/vault/', 'router/': '/router/', 'kept-asks/': '/kept-asks/', 'stt-compare/': '/stt-compare/',
 };
 const CRITICAL_IGNORES = [

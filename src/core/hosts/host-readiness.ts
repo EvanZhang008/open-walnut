@@ -16,6 +16,7 @@
  */
 
 import { log } from '../../logging/index.js'
+import { isPodRow } from '../pods/rows.js'
 import {
   autofixDisabledReason, countsAsAttempt, describeFixOutcome, isAgentFix, nextFixAction, runHostAutofix,
   type DtachProvisionOutcome, type HostFixAction, type HostFixing, type HostFixRecord,
@@ -163,7 +164,9 @@ async function defaultProvisionDtach(host: string): Promise<DtachProvisionOutcom
 async function defaultHostSettings(host: string): Promise<{ autofix?: unknown } | undefined> {
   const { getConfig } = await import('../config-manager.js')
   const hosts = (await getConfig()).hosts ?? {}
-  return Object.hasOwn(hosts, host) ? hosts[host] : undefined
+  const def = Object.hasOwn(hosts, host) ? hosts[host] : undefined
+  // A task's pod gets its tools from its image: nothing is installed on it, and no fix task is made for it.
+  return def && isPodRow(def) ? { ...def, autofix: false } : def
 }
 
 async function defaultDtachSources(): Promise<Record<string, string>> {

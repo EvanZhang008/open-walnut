@@ -1,0 +1,151 @@
+# The pod controller (docs/reference/kubernetes-pods.md): the one program that opens, sleeps, wakes
+# and closes task pods. install.sh fills in LINK_IMAGE and makes the config maps and the invite's secret.
+#
+# Two containers: `controller` holds the cluster permission, runs no agent and
+# listens on this pod's loopback only; `link` is an ordinary Walnut host, so the leader can reach
+# that loopback over the host network. `link` mounts no permission, and a call
+# needs a token that is not in the cluster at all, so an agent that gets a shell on `link` has no
+# way to a pod.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: walnut-pods
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: pod-controller
+  namespace: walnut-pods
+automountServiceAccountToken: false
+---
+# Everything the controller may do, all of it in walnut-tasks. It writes and deletes the join
+# secrets and cannot read any.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: pod-controller
+  namespace: walnut-tasks
+rules:
+  - apiGroups: ["agents.x-k8s.io"]
+    resources: ["sandboxes"]
+    verbs: ["get", "list", "create", "patch", "delete"]
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["get", "list"]
+  - apiGroups: [""]
+    resources: ["persistentvolumeclaims"]
+    verbs: ["get", "list", "delete"]
+  - apiGroups: [""]
+    resources: ["secrets"]
+    verbs: ["create", "delete"]
+  - apiGroups: [""]
+    resources: ["configmaps"]
+    verbs: ["create"]
+  - apiGroups: [""]
+    resources: ["configmaps"]
+    resourceNames: ["walnut-pods-estimate"]
+    verbs: ["get", "patch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: pod-controller
+  namespace: walnut-tasks
+subjects:
+  - kind: ServiceAccount
+    name: pod-controller
+    namespace: walnut-pods
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: pod-controller
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: link-home
+  namespace: walnut-pods
+spec:
+  accessModes: ["ReadWriteOnce"]
+  storageClassName: walnut-home
+  resources:
+    requests:
+      storage: 10Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: pod-controller
+  namespace: walnut-pods
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: pod-controller
+  template:
+    metadata:
+      labels:
+        app: pod-controller
+      annotations:
+        karpenter.sh/do-not-disrupt: "true"
+    spec:
+      # The name it joins with, and so its host alias in Walnut.
+      hostname: LINK_NAME
+      serviceAccountName: pod-controller
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: 60
+      nodeSelector:
+        karpenter.sh/nodepool: walnut
+      tolerations:
+        - key: walnut-host
+          operator: Exists
+          effect: NoSchedule
+      containers:
+        - name: controller
+          image: public.ecr.aws/docker/library/node:24-bookworm-slim
+          command: ["node", "/app/controller.mjs"]
+          env:
+            # Of the token the leader keeps on its own machine; the token itself is nowhere here.
+            - { name: WALNUT_PODS_TOKEN_SHA256, value: "TOKEN_SHA256" }
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1000
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests: { cpu: 20m, memory: 96Mi }
+            limits: { memory: 256Mi }
+          volumeMounts:
+            - { name: app, mountPath: /app, readOnly: true }
+            - { name: config, mountPath: /etc/walnut-pods, readOnly: true }
+            - { name: cluster, mountPath: /var/run/secrets/kubernetes.io/serviceaccount, readOnly: true }
+        - name: link
+          image: LINK_IMAGE
+          resources:
+            requests: { cpu: 50m, memory: 384Mi }
+            limits: { memory: 1536Mi }
+          volumeMounts:
+            - { name: link-home, mountPath: /home/walnut }
+            - { name: join, mountPath: /etc/walnut-join, readOnly: true }
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - name: app
+          configMap: { name: pod-controller-app }
+        - name: config
+          configMap: { name: pod-controller-config }
+        - name: cluster
+          projected:
+            sources:
+              - serviceAccountToken: { path: token, expirationSeconds: 3600 }
+              - configMap: { name: kube-root-ca.crt, items: [{ key: ca.crt, path: ca.crt }] }
+        - name: link-home
+          persistentVolumeClaim: { claimName: link-home }
+        - name: join
+          secret: { secretName: walnut-join, optional: true }
+        - name: tmp
+          emptyDir: { sizeLimit: 5Gi }

@@ -76,6 +76,8 @@ export interface HostStatusReadiness {
 export interface HostStatus {
   /** Config alias: the key every surface uses. */
   host: string;
+  /** A task's own Kubernetes pod: its session reads this status; no list of machines shows it. */
+  pod?: true;
   label: string;
   hostname: string;
   user?: string;

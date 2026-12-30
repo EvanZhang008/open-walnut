@@ -1,0 +1,181 @@
+/** The leader's side against a real controller core with a stand-in cluster: open, wake, sleep, and what each leaves on the task. */
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { PodController } from '../../../src/pods/controller.js'
+import type { DriverPod, PodDriver } from '../../../src/pods/driver.js'
+import { PodsError } from '../../../src/pods/protocol.js'
+import type { Task } from '../../../src/core/types.js'
+
+const w = vi.hoisted(() => ({
+  config: {} as Record<string, unknown>,
+  tasks: new Map<string, Record<string, unknown>>(),
+  rows: new Map<string, { on: boolean }>(),
+  joins: true, runs: [] as string[] | null, sessions: [] as Array<Record<string, unknown>>, pending: [] as string[],
+  work: { alive: false, working: false, inTurn: false, outliving: [] as string[] } as object | null,
+  dropped: [] as string[], poked: 0, copyFails: false,
+}))
+vi.mock('../../../src/core/config-manager.js', () => ({ getConfig: async () => ({ ...w.config, hosts: Object.fromEntries([...w.rows].map(([n, r]) => [n, { enabled: r.on, pod: { backend: 'one' } }])) }) }))
+vi.mock('../../../src/core/task-manager.js', () => ({
+  getTask: async (id: string) => { const t = w.tasks.get(id); if (!t) throw new Error('No task'); return structuredClone(t) },
+  taskStoreSnapshot: async () => [...w.tasks.values()],
+  updateTaskRaw: async (id: string, edit: (t: unknown) => object | null) => { const t = w.tasks.get(id)!; const p = edit(t); if (p) w.tasks.set(id, { ...t, ...structuredClone(p) }); return { changed: !!p } },
+}))
+vi.mock('../../../src/core/pods/host.js', () => ({
+  expectPod: () => {}, unlistPodInPlugins: async () => false, markPodRow: async () => {}, bringFiles: async () => [], claudeNotReady: async () => null, whatRunsIn: async () => w.runs,
+  podRowThere: async (n: string) => { if (w.joins && !w.rows.has(n)) w.rows.set(n, { on: true }); return w.rows.has(n) },
+  connectPod: async (n: string) => w.rows.get(n)?.on === true,
+  setPodRowOn: async (n: string, on: boolean) => { const r = w.rows.get(n); if (r) r.on = on },
+  removePodHost: async (n: string) => { w.rows.delete(n) },
+  makeCopy: async () => { if (w.copyFails) throw new Error('Its copy of marina could not be made: disk full'); return { cwd: '/home/w/t/marina', sha: 'abc' } },
+}))
+vi.mock('../../../src/core/net/net-invites.js', () => ({ makeInvite: async () => ({ id: 'i', link: 'https://join.example/x', command: '' }) }))
+vi.mock('../../../src/core/net/net-mac.js', () => ({ syncNet: async () => ({}) }))
+vi.mock('../../../src/core/sessions/start-queue.js', () => ({ pokeStarts: () => { w.poked++ } }))
+vi.mock('../../../src/core/pods/closing.js', () => ({ dropUnusedPod: async (_b: unknown, n: string) => { w.dropped.push(n) } }))
+vi.mock('../../../src/core/session-tracker.js', () => ({ listSessionsWhere: async (k: (s: unknown) => boolean) => w.sessions.filter(k) }))
+vi.mock('../../../src/core/session-message-queue.js', () => ({ getAllSessionsWithPending: async () => w.pending }))
+vi.mock('../../../src/core/sessions/host-work.js', () => ({ hostWorkOf: async () => w.work }))
+
+const { driveOpen, driveWake, wakeForHost, sweepPods, sleepPod, backendWithRoom } = await import('../../../src/core/pods/manager.js')
+const { setPodsTransportForTest } = await import('../../../src/core/pods/client.js')
+
+class Cluster implements PodDriver {
+  backend = 'one'; capabilities: PodDriver['capabilities'] = []
+  pods = new Map<string, DriverPod>(); note: string | null = null; failOpen = ''
+  async list() { return [...this.pods.values()].map((p) => ({ ...p })) }
+  async open(name: string, r: { taskId: string }) { this.pods.set(name, { name, taskId: r.taskId, state: this.failOpen ? 'failed' : 'awake', ...(this.failOpen ? { message: this.failOpen } : {}), createdAt: new Date().toISOString(), keptGb: 40 }) }
+  async sleep(n: string) { this.pods.get(n)!.state = 'asleep' }
+  async wake(n: string) { this.pods.get(n)!.state = 'awake' }
+  async recover(n: string) { this.pods.get(n)!.state = 'awake' }
+  async close(n: string) { this.pods.delete(n) }
+  async loadNote() { return this.note }
+  async saveNote(t: string) { this.note = t }
+}
+let cluster: Cluster
+const podOf = (id = 't1') => (w.tasks.get(id) as unknown as Task).pod!
+const ASK = { repo: { name: 'marina', url: 'u' } }
+const put = (pod: object, id = 't1') => w.tasks.set(id, { id, title: id, phase: 'TODO', ...('wants' in pod && pod.wants === 'open' ? { start_queue: { wait_for_pod: true } } : {}), pod: { backend: 'one', name: `pod-${id}`, at: new Date().toISOString(), ...pod } })
+
+beforeEach(() => {
+  cluster = new Cluster()
+  Object.assign(w, { joins: true, runs: [], sessions: [], pending: [], work: { alive: false, working: false, inTurn: false, outliving: [] }, dropped: [], poked: 0, copyFails: false })
+  w.tasks.clear(); w.rows.clear()
+  w.config = { experimental: { task_pods: true }, pods: { backends: [{ id: 'one', host: 'ctl', idle_sleep_minutes: 0 }] } }
+  const c = new PodController(cluster, { maxAwake: 1, monthUsd: 100, awakeUsdPerHour: 1, keptUsdPerGbMonth: 0.1 })
+  setPodsTransportForTest({
+    token: async () => 'x'.repeat(40),
+    http: async (_h, req) => {
+      const [, , , name, verb] = new URL(req.url).pathname.split('/')
+      const body = req.body ? JSON.parse(req.body) as never : {} as never
+      try {
+        const v = !verb ? await c.status() : verb === 'open' ? await c.open(name, body) : verb === 'close' ? await c.close(name, (body as { confirm: string }).confirm) : await c[verb as 'sleep' | 'wake' | 'recover'](name)
+        return { status: 200, body: JSON.stringify(v) }
+      } catch (e) { const err = e as PodsError; return { status: err.status, body: JSON.stringify({ error: err.message, code: err.code }) } }
+    },
+  })
+})
+
+describe('opening', () => {
+  it('ends ready, with the folder its session starts in, and the start queue is told', async () => {
+    put({ state: 'wanted', wants: 'open' })
+    await driveOpen('t1', ASK)
+    expect(podOf()).toMatchObject({ state: 'awake', cwd: '/home/w/t/marina', ready_at: expect.any(String) })
+    expect(podOf().wants).toBeUndefined()
+    await vi.waitFor(() => expect(w.poked).toBe(1))
+  })
+  it.each([['the cluster cannot start it', () => { cluster.failOpen = 'ErrImagePull: no such image' }, 'ErrImagePull'], ['its copy cannot be made', () => { w.copyFails = true }, 'disk full']])('that fails since %s says so, drops the pod and frees the start', async (_n, arrange, said) => {
+    arrange(); put({ state: 'wanted', wants: 'open' })
+    await driveOpen('t1', ASK)
+    expect(podOf()).toMatchObject({ state: 'failed', message: expect.stringContaining(said) })
+    expect(w.dropped).toEqual(['pod-t1'])
+    await vi.waitFor(() => expect(w.poked).toBe(1))
+  })
+  it('asked twice opens one pod', async () => {
+    put({ state: 'wanted', wants: 'open' })
+    const open = vi.spyOn(cluster, 'open')
+    await Promise.all([driveOpen('t1', ASK), driveOpen('t1', ASK)])
+    expect(open).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('a pod nobody waits for any more', () => {
+  it('is dropped and leaves no word on the task, once its start was cancelled or went elsewhere', async () => {
+    put({ state: 'opening', wants: 'open', opened_at: new Date(Date.now() - 120_000).toISOString() })
+    cluster.pods.set('pod-t1', { name: 'pod-t1', taskId: 't1', state: 'opening' })
+    w.tasks.get('t1')!.start_queue = null
+    await sweepPods()
+    expect(w.dropped).toEqual(['pod-t1'])
+    expect(podOf()).toBeNull()
+  })
+})
+
+describe('a pod being deleted', () => {
+  it('holds a message for its session', async () => {
+    put({ state: 'closing', ready_at: 'T' }); w.rows.set('pod-t1', { on: true })
+    expect(await wakeForHost('pod-t1', 'm')).toBe(true)
+    expect(podOf().state).toBe('closing')
+  })
+})
+
+describe('room', () => {
+  it('none at the cap, and the reason is a sentence\'s part', async () => {
+    expect((await backendWithRoom()).backend?.id).toBe('one')
+    cluster.pods.set('pod-x', { name: 'pod-x', taskId: 'x', state: 'awake' })
+    expect(await backendWithRoom()).toEqual({ why: 'all 1 pods are in use' })
+  })
+})
+
+describe('waking', () => {
+  beforeEach(() => { put({ state: 'asleep', ready_at: 'T' }); cluster.pods.set('pod-t1', { name: 'pod-t1', taskId: 't1', state: 'asleep' }); w.rows.set('pod-t1', { on: false }) })
+  it('a message for its session wakes it; the caller keeps the message queued', async () => {
+    expect(await wakeForHost('pod-t1', 'm')).toBe(true)
+    await driveWake('t1')
+    expect(podOf()).toMatchObject({ state: 'awake' })
+    expect(w.rows.get('pod-t1')!.on).toBe(true)
+    expect(await wakeForHost('pod-t1', 'm')).toBe(false)
+  })
+  it('an ordinary host is never held', async () => { expect(await wakeForHost('devbox', 'm')).toBe(false); expect(await wakeForHost(undefined, 'm')).toBe(false) })
+  it('at the cap it waits, says so, and the sweep wakes it once a place is free', async () => {
+    put({ state: 'awake', ready_at: 'T' }, 'x'); cluster.pods.set('pod-x', { name: 'pod-x', taskId: 'x', state: 'awake' }); w.rows.set('pod-x', { on: true }); w.runs = ['make']
+    await wakeForHost('pod-t1', 'm'); await driveWake('t1')
+    expect(podOf()).toMatchObject({ state: 'wanted', wants: 'wake', message: expect.stringContaining('Waiting for a free place') })
+    cluster.pods.get('pod-x')!.state = 'asleep'
+    await sweepPods(); await driveWake('t1')
+    expect(podOf().state).toBe('awake')
+  })
+  it('a crashed pod is brought back by itself', async () => {
+    cluster.capabilities = ['recover']; cluster.pods.get('pod-t1')!.state = 'crashed'
+    await sweepPods(); await driveWake('t1')
+    expect(podOf().state).toBe('awake')
+  })
+})
+
+describe('sleeping', () => {
+  beforeEach(() => { put({ state: 'awake', ready_at: 'T' }); cluster.pods.set('pod-t1', { name: 'pod-t1', taskId: 't1', state: 'awake' }); w.rows.set('pod-t1', { on: true }) })
+  const twice = async () => { await sweepPods(); await sweepPods() }
+  it('with nothing in it, it sleeps and nothing dials it', async () => {
+    await twice()
+    expect(cluster.pods.get('pod-t1')!.state).toBe('asleep')
+    expect(w.rows.get('pod-t1')!.on).toBe(false)
+    expect(podOf().state).toBe('asleep')
+  })
+  it.each([
+    ['a command runs', () => { w.runs = ['bun run test'] }],
+    ['it does not say what runs', () => { w.runs = null }],
+    ['a message waits', () => { w.sessions = [{ claudeSessionId: 's', host: 'pod-t1', process_status: 'stopped' }]; w.pending = ['s'] }],
+    ['its session is open', () => { w.sessions = [{ claudeSessionId: 's', host: 'pod-t1', process_status: 'idle' }]; w.work = { alive: true, working: false, inTurn: false, outliving: [] } }],
+    ['its session does not answer', () => { w.sessions = [{ claudeSessionId: 's', host: 'pod-t1', process_status: 'running' }]; w.work = null }],
+  ])('stays awake while %s', async (_n, arrange) => {
+    arrange(); await twice()
+    expect(cluster.pods.get('pod-t1')!.state).toBe('awake')
+    await expect(sleepPod('pod-t1')).rejects.toMatchObject({ statusCode: 409 })
+  })
+  it('one that vanished from the cluster is said to be gone', async () => {
+    cluster.pods.clear(); await sweepPods()
+    expect(podOf()).toMatchObject({ state: 'closed', message: expect.stringContaining('gone') })
+    expect(w.rows.has('pod-t1')).toBe(false)
+  })
+  it('a pod whose task was deleted sleeps and is never closed', async () => {
+    w.tasks.clear(); await sweepPods()
+    expect(cluster.pods.get('pod-t1')!.state).toBe('asleep')
+  })
+})

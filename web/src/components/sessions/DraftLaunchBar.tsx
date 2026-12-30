@@ -87,6 +87,7 @@ import { draftProjectChip, draftProjectIsNew, draftProjectProvenance } from './d
 import { SyncChoiceChip } from '@/components/tasks/SyncChoice';
 import { Chip, ChipGroup } from '@/components/controls';
 import { ICON_CLOSE } from '@/components/common/Icons';
+import { POD_HOST_PREFIX, podOptionLine, useDraftPod, type PodPick } from './draft-pod';
 
 /** `host::cwd`: one directory's identity (same as draft-column's dirKey). */
 function chipKey(d: { cwd: string; host: string | null }): string {
@@ -206,6 +207,11 @@ export function DraftLaunchBar({
   const currentKey = chipKey({ cwd: draft.cwd, host: draft.host ?? null });
   const chipHostLabel = useQuickChipHostLabels(chips);
   const isAi = (field: DraftAiField) => !!draft.aiFields?.has(field);
+  // A Kubernetes pod of its own, for a repository set up for it (draft-pod.ts): in the picker after the
+  // machines, and on the pill while it is where the task runs.
+  const machineName = hostDisplayLabel(draft.host, undefined, draft.hostLabel);
+  const pod = useDraftPod({ id: draft.id, cwd: draft.cwd, host: draft.host ?? null, project: draft.project }, isFork || isWalnut || isRepair || !!draft.orgLead || !workspaces);
+  const podTabs = useMemo(() => pod.options.map((o) => ({ key: `${POD_HOST_PREFIX}${o.backend}`, label: o.label, kind: 'pod' as const, line: podOptionLine(o, machineName) })), [pod.options, machineName]);
 
   return (
     <div className="draft-launch-bar">
@@ -285,7 +291,7 @@ export function DraftLaunchBar({
       {/* The "Isolated workspace" body, right above the folder it isolates: nothing
           while off (the switch is in More), so a folder pick never grows the bar.
           A bound draft has no More: its inline toggle shows from the first paint. */}
-      {!isWalnut && !isFork && workspaces && <DraftWorkspaceRow draftId={draft.id} cwd={draft.cwd} host={draft.host ?? null} boundTaskId={draft.taskId} project={draft.project} />}
+      {!isWalnut && !isFork && workspaces && !pod.current && <DraftWorkspaceRow draftId={draft.id} cwd={draft.cwd} host={draft.host ?? null} boundTaskId={draft.taskId} project={draft.project} />}
 
       {!isWalnut && (
         <div className="draft-launch-pills draft-composer-bar">
@@ -296,6 +302,7 @@ export function DraftLaunchBar({
             ai={isAi('cwd')}
             onOpenPicker={onOpenPicker}
             {...(emptyFolder ? { emptyFolder } : {})}
+            {...(pod.current ? { pod: { label: pod.current.label, line: podOptionLine(pod.current, machineName), full: !!pod.current.full } } : {})}
           />
           {emptyFolder && onClearFolder && draft.cwd && !isFork && (
             <button
@@ -307,7 +314,7 @@ export function DraftLaunchBar({
               onClick={() => { onClearFolder(draft.id); onAfterQuickPick?.(); }}
             >{ICON_CLOSE}</button>
           )}
-          {!isFork && workspaces && draft.cwd && <DraftWorkspaceAutoChip draftId={draft.id} />}
+          {!isFork && workspaces && draft.cwd && !pod.current && <DraftWorkspaceAutoChip draftId={draft.id} />}
           <DraftPillsBreak />
           {projectChip && (
             <DraftProjectChip
@@ -356,7 +363,12 @@ export function DraftLaunchBar({
       <SessionPathSelector
         open={pickerOpen}
         onClose={onClosePicker}
+        {...(podTabs.length ? { pods: {
+          tabs: podTabs, selected: pod.current ? `${POD_HOST_PREFIX}${pod.current.backend}` : null,
+          onPick: (key: string) => { pod.pick(key as PodPick); onClosePicker(); },
+        } } : {})}
         onSelect={(path, meta) => {
+          if (path.machinePicked) pod.pick('machine');
           onPathChange(draft.id, path, meta, pickerOpenMetaRef.current ?? undefined);
           onClosePicker();
         }}

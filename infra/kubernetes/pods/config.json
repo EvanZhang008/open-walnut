@@ -1,0 +1,48 @@
+{
+  "backend": "agent-sandbox",
+  "maxAwake": 10,
+  "monthUsd": 600,
+  "awakeUsdPerHour": 0.26,
+  "keptUsdPerGbMonth": 0.08,
+  "tailMinutes": 3,
+  "leaderGoneMinutes": 120,
+  "namespace": "walnut-tasks",
+  "spec": {
+    "failedPodPolicy": "Recreate",
+    "shutdownPolicy": "Retain",
+    "persistentVolumeClaimRetentionPolicy": { "whenDeleted": "Delete" },
+    "volumeClaimTemplates": [
+      {
+        "metadata": { "name": "home" },
+        "spec": { "accessModes": ["ReadWriteOnce"], "storageClassName": "walnut-task-home", "resources": { "requests": { "storage": "40Gi" } } }
+      }
+    ],
+    "podTemplate": {
+      "metadata": { "annotations": { "karpenter.sh/do-not-disrupt": "true" } },
+      "spec": {
+        "automountServiceAccountToken": false,
+        "enableServiceLinks": false,
+        "terminationGracePeriodSeconds": 60,
+        "nodeSelector": { "karpenter.sh/nodepool": "walnut-tasks" },
+        "tolerations": [{ "key": "walnut-task", "operator": "Exists", "effect": "NoSchedule" }],
+        "containers": [
+          {
+            "name": "host",
+            "image": "TASK_IMAGE",
+            "resources": { "requests": { "cpu": "3", "memory": "12Gi" }, "limits": { "memory": "14Gi" } },
+            "readinessProbe": {
+              "exec": { "command": ["test", "-s", "/home/walnut/.local/state/open-walnut/net/config.json"] },
+              "periodSeconds": 3, "failureThreshold": 100
+            },
+            "volumeMounts": [
+              { "name": "home", "mountPath": "/home/walnut" },
+              { "name": "join", "mountPath": "/etc/walnut-join", "readOnly": true },
+              { "name": "tmp", "mountPath": "/tmp" }
+            ]
+          }
+        ],
+        "volumes": [{ "name": "tmp", "emptyDir": { "sizeLimit": "20Gi" } }]
+      }
+    }
+  }
+}

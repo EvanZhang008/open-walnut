@@ -212,6 +212,7 @@ import { useConfirm } from '@/hooks/useConfirm';
 import { setActiveSession } from '@/stores/active-session';
 import { markDeniedByMessage } from '@/stores/permission-request-store';
 import { useTaskUndo } from '@/undo/TaskUndoContext';
+import { PodWakingLine } from '@/components/pods/PodWakingLine';
 import { COMPOSER_FOCUS_EVENT, COMPOSER_INSERT_EVENT, leadStoredDraft, sessionDraftKey, type ComposerFocusDetail, type ComposerInsertDetail } from '@/utils/composer-insert';
 import { ROOT_THREAD_KEY } from '@/utils/thread-tree';
 import { startsWithWaitUntil, waitUntilPrefix, WAIT_UNTIL_LABEL, WAIT_UNTIL_TITLE } from '@/utils/wait-until';
@@ -4745,6 +4746,7 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
             taskId={session?.taskId}
             onUndo={engineSwitch.clear}
           />
+          <PodWakingLine taskId={session?.taskId} />
           <SessionBudgetStatus data={budgetUsage.data} onOpen={openUsageDialog} />
           {/* A host replica's console with the Mac away: a session the Mac runs gets
               the line, and its composer stays mounted with the send controls hidden,

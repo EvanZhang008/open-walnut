@@ -28,6 +28,7 @@ import { useIsReplicaServer } from '@/hooks/useServerRole';
 import { RemoteHostSshRow } from './RemoteHostSshRow';
 import { HostJoinClosed, HostJoinError, HostJoinLink, HostJoinMaking } from './HostJoinLink';
 import { NetMachineRow } from './NetMachineRow';
+import { PodClusterRows } from './PodClusterRows';
 import { FleetHostRow } from './FleetHostRow';
 import { HostFleetOverview } from './HostFleetOverview';
 import { HostNeedsLook, type LookAt } from './HostNeedsLook';
@@ -335,6 +336,7 @@ function RemoteHostsBody({ config, onSave, store }: Props & { store: ReturnType<
               <FleetHostRow key={h.host} card={h} now={fleet.now} {...detailsOf(`fleet:${h.host}`, h.host)} boot={fleet.boot[h.host]} onBootStart={() => fleet.bootStart(h.host)} />
             ))}
             {empty && <NoHostsYet />}
+            <PodClusterRows />
             {network.loadError && !network.net && <SettingsRow state="warning" label="Could not read the machines that joined with a link" help={network.loadError} />}
             {network.net?.error && <SettingsRow state="warning" data-testid="host-network-sync-error" label="Machines that joined with a link" help={network.net.error} />}
           </LeaderHostsGroup>

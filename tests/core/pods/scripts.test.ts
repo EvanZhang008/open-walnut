@@ -1,0 +1,129 @@
+/** The scripts a pod's working copy is made with, on real git repositories: the newest commits travel, a branch of its own wins, a copy already there stays. */
+import { execFileSync } from 'node:child_process'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { beforeEach, describe, expect, it } from 'vitest'
+import { DROP_PACK, linesOf, MAKE_COPY, PICK_BASE, SEED_HEAD, WHAT_RUNS } from '../../../src/core/pods/scripts.js'
+
+let root: string
+let src: string
+let home: string
+const ENV = { ...process.env, GIT_AUTHOR_NAME: 'T', GIT_AUTHOR_EMAIL: 't@example.com', GIT_COMMITTER_NAME: 'T', GIT_COMMITTER_EMAIL: 't@example.com', GIT_CONFIG_GLOBAL: '/dev/null' }
+const git = (cwd: string, ...a: string[]) => execFileSync('git', ['-C', cwd, ...a], { encoding: 'utf8', env: ENV }).trim()
+const sh = (script: string, args: string[], h = home) => execFileSync('/bin/sh', ['-c', script, 'sh', ...args], { encoding: 'utf8', env: { ...ENV, HOME: h } })
+const commit = (cwd: string, name: string, when?: string) => {
+  fs.writeFileSync(path.join(cwd, name), name)
+  git(cwd, 'add', '.')
+  execFileSync('git', ['-C', cwd, 'commit', '-q', '-m', name], { env: { ...ENV, ...(when ? { GIT_COMMITTER_DATE: when, GIT_AUTHOR_DATE: when } : {}) } })
+  return git(cwd, 'rev-parse', 'HEAD')
+}
+
+beforeEach(() => {
+  root = fs.mkdtempSync(path.join(os.tmpdir(), 'pod-scripts-'))
+  src = path.join(root, 'src'); home = path.join(root, 'home')
+  fs.mkdirSync(home); fs.mkdirSync(src)
+  execFileSync('git', ['init', '-q', '-b', 'main', src], { env: ENV })
+  commit(src, 'one')
+  // The image's checkout: a clone from before the newest commits.
+  execFileSync('git', ['clone', '-q', `file://${src}`, path.join(home, 'repos', 'marina')], { env: ENV })
+})
+
+/** What makeCopy does over the links, on one machine. */
+function copy(ref: string, from = src, setup = ''): Record<string, string> {
+  const have = sh(SEED_HEAD, ['marina']).trim()
+  const picked = linesOf(sh(PICK_BASE, [from, ref, have]))
+  const task = path.join(home, 'tasks', 't1')
+  let pack = ''
+  if (picked.pack) { fs.mkdirSync(task, { recursive: true }); pack = path.join(task, 'base.pack'); fs.copyFileSync(picked.pack, pack); sh(DROP_PACK, [picked.pack]); expect(fs.existsSync(picked.pack)).toBe(false) }
+  return { ...linesOf(sh(MAKE_COPY, ['marina', 'https://git.example/marina', picked.sha, pack, task, 'walnut/t1', setup])), picked: picked.sha }
+}
+
+describe('a pod\'s working copy', () => {
+  it('starts from the newest main, with commits the image does not have', () => {
+    commit(src, 'two'); const newest = commit(src, 'three')
+    const r = copy('main')
+    expect(r.sha).toBe(newest)
+    expect(fs.readFileSync(path.join(r.cwd, 'three'), 'utf8')).toBe('three')
+    expect(git(r.cwd, 'rev-parse', '--abbrev-ref', 'HEAD')).toBe('walnut/t1')
+    expect(git(r.cwd, 'config', 'walnut.base')).toBe(newest)
+    expect(git(r.cwd, 'config', 'remote.origin.url')).toBe('https://git.example/marina')
+    expect(git(src, 'for-each-ref', '--format=%(refname)')).toBe('refs/heads/main')
+  })
+
+  it('works from an image whose checkout has a cut history', () => {
+    commit(src, 'two'); commit(src, 'three')
+    fs.rmSync(path.join(home, 'repos'), { recursive: true })
+    execFileSync('git', ['clone', '-q', '--depth', '1', `file://${src}`, path.join(home, 'repos', 'marina')], { env: ENV })
+    const newest = commit(src, 'four')
+    const r = copy('main')
+    expect(r.sha).toBe(newest)
+    expect(fs.readdirSync(r.cwd).sort()).toEqual(['.git', 'four', 'one', 'three', 'two'])
+    expect(git(r.cwd, 'for-each-ref', 'refs/remotes')).toBe('')
+  })
+
+  it('with nothing newer sends no pack', () => {
+    const r = copy('main')
+    expect(r.sha).toBe(git(src, 'rev-parse', 'main'))
+  })
+
+  it('a folder on a branch with recent commits of its own keeps them; one left behind for weeks gives way to main', () => {
+    const base = git(src, 'rev-parse', 'main')
+    git(src, 'checkout', '-q', '-b', 'feature'); const own = commit(src, 'own')
+    git(src, 'checkout', '-q', 'main'); const main = commit(src, 'later')
+    git(src, 'checkout', '-q', 'feature')
+    expect(copy('main').picked).toBe(own)
+    git(src, 'checkout', '-q', '-B', 'stale', base); commit(src, 'old', '2020-01-01T00:00:00Z')
+    expect(linesOf(sh(PICK_BASE, [src, 'main', base])).sha).toBe(main)
+  })
+
+  it('a copy that is there keeps the task\'s own work, and setup runs once', () => {
+    const r = copy('main', src, 'echo run >> ../ran')
+    expect(r.setup).toBe('0')
+    fs.writeFileSync(path.join(r.cwd, 'one'), 'changed'); commit(src, 'newer')
+    const again = copy('main', src, 'echo run >> ../ran')
+    expect(again.sha).toBe(r.sha)
+    expect(fs.readFileSync(path.join(r.cwd, 'one'), 'utf8')).toBe('changed')
+    expect(fs.readFileSync(path.join(path.dirname(r.cwd), 'ran'), 'utf8')).toBe('run\n')
+  })
+
+  it('a setup that fails says its code and leaves the copy usable', () => {
+    const r = copy('main', src, 'exit 7')
+    expect(r.setup).toBe('7')
+    expect(git(r.cwd, 'status', '--porcelain')).toBe('')
+  })
+
+  it('a pod commit the source does not know is said, never guessed', () => {
+    const r = linesOf(sh(PICK_BASE, [src, 'main', 'a'.repeat(40)]))
+    expect(r.unknown).toBe('a'.repeat(40))
+    expect(r.pack).toBeUndefined()
+  })
+
+  it('only its own pack folder is ever dropped', () => {
+    const other = path.join(root, 'keep.pack'); fs.writeFileSync(other, 'x')
+    sh(DROP_PACK, [other])
+    expect(fs.existsSync(other)).toBe(true)
+  })
+})
+
+describe('what runs in a pod', () => {
+  /** The script's awk, on a process list made here. */
+  const said = (rows: string[]) => {
+    const bin = path.join(root, 'bin'); fs.mkdirSync(bin, { recursive: true })
+    fs.writeFileSync(path.join(root, 'ps.txt'), rows.join('\n') + '\n')
+    fs.writeFileSync(path.join(bin, 'ps'), `#!/bin/sh\ncat ${path.join(root, 'ps.txt')}\necho "$PPID 900 /bin/sh -c this script"\necho "900 91 /bin/sh -c IFS= read -r gate"\n`, { mode: 0o755 })
+    return execFileSync('/bin/sh', ['-c', WHAT_RUNS], { encoding: 'utf8', env: { ...process.env, PATH: `${bin}:${process.env.PATH}` } }).trim()
+  }
+  const OWN = [
+    '25 24 /bin/sh -c /bin/sh \'/home/w/.local/share/open-walnut/daemon/daemon-boot.sh\' >/dev/null 2>&1 # open-walnut-daemon',
+    '26 25 /bin/sh /home/w/.local/share/open-walnut/daemon/daemon-boot.sh', '27 26 sleep 1',
+    '89 1 /home/w/.local/state/open-walnut/net/bin/walnut-net-0.4.3 run --config x',
+    '90 1 /home/w/.local/share/coderelay/bin/coderelay serve', '91 1 /home/w/.local/share/open-walnut/daemon/versions/abc/daemon --service', '92 91 bash', '93 91 -bash', '94 91 /bin/bash -l',
+  ]
+  it('Walnut\'s own programs and idle shells are nothing', () => { expect(said(OWN)).toBe('') })
+  it('a session and a command are seen, whatever Walnut paths their arguments name', () => {
+    expect(said([...OWN, '200 91 /home/w/.local/share/claude/versions/2.1/claude -p --settings /home/w/.local/share/open-walnut/hooks.json'])).toContain('claude')
+    expect(said([...OWN, '201 91 bash -c cd ~/open-walnut && bun run test'])).toContain('bun run test')
+    expect(said([...OWN, '202 92 sleep 600'])).toContain('sleep 600')
+  })
+})

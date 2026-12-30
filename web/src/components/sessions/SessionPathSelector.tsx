@@ -37,7 +37,7 @@ import { useWorkingDirs } from './path-selector/useWorkingDirs';
 import { buildHomeFolderSections, homeSearchHostStates } from './path-selector/home-folders';
 import { hydrateHostStatus } from '@/hooks/useHostStatus';
 import { openHostSettings } from '@/utils/host-settings-nav';
-import { ALL_TAB, REMOVED_TAB, buildHostTabs, confirmedHistoryRow, historyForTab, hostOfTab, tabInfersHost, usePickerHostView, type TakenRow } from './path-selector/host-tabs';
+import { ALL_TAB, REMOVED_TAB, buildHostTabs, confirmedHistoryRow, historyForTab, hostOfTab, tabInfersHost, usePickerHostView, withPodTabs, type HostTab, type TakenRow } from './path-selector/host-tabs';
 import { FoundHostNote, HostNote, HostTabBar, RemoteOffNote, RemovedHostsNote } from './path-selector/HostNote';
 import { capHistorySections, isMoreRow } from './path-selector/history-cap';
 import { useHistoryCap } from './path-selector/useHistoryCap';
@@ -57,6 +57,8 @@ export interface QuickStartPath {
   intent?: 'fix-walnut';
   /** User opted into "create & start": quick-start mkdirs the cwd first. */
   createCwd?: boolean;
+  /** A machine's tab was pressed for it: that machine wins over a pod (draft-pod.ts). */
+  machinePicked?: boolean;
   /** The user picked this folder in the draft (not a seed, the task's folder or the last
    *  launch's): sent as `cwdChosen` (server: sessions/org-own-folder.ts). */
   cwdChosen?: boolean;
@@ -138,11 +140,13 @@ interface Props {
    *  simply escapes the ~300px column that can't contain it. Must be
    *  referentially stable. Omit → the classic `bottom: 100%` popover. */
   popoutAnchor?: RefObject<HTMLElement | null>;
+  /** The Kubernetes clusters the draft may run in, each a tab after the machines (draft-pod.ts): a press picks it, a folder confirmed on a machine's tab picks that machine. */
+  pods?: { tabs: HostTab[]; selected: string | null; onPick: (key: string) => void };
 }
 
 
 export function SessionPathSelector({
-  open, onClose, onSelect, initialMeta, lockLaunchMemory = false, initialPath, confirmOnDismiss = true, popoutAnchor,
+  open, onClose, onSelect, initialMeta, lockLaunchMemory = false, initialPath, confirmOnDismiss = true, popoutAnchor, pods,
 }: Props) {
   const navigate = useNavigate();
   const platform = useServerPlatform();
@@ -157,6 +161,10 @@ export function SessionPathSelector({
   // selection shows the full multi-line path.
   const [selectionByHover, setSelectionByHover] = useState(false);
   const [hostFilter, setHostFilter] = useState<string>('all');
+  // A machine's tab was pressed in this opening: a confirm then picks that machine over a pod. Closing
+  // the picker on the folder it opened with picks nothing.
+  const [machineTab, setMachineTab] = useState(false);
+  const podShown = !machineTab ? pods?.selected ?? null : null;
   const [editMode, setEditMode] = useState(false);
   const [editingPath, setEditingPath] = useState('');
 
@@ -227,6 +235,7 @@ export function SessionPathSelector({
     setQuery('');
     setSelectedIdx(0);
     takenRowRef.current = null;
+    setMachineTab(false);
     setMeta(initialMetaRef.current ?? freshLauncherMeta());
     // Re-opening to edit a confirmed selection: open straight into edit mode with the
     // path pre-filled and its host tab active — an "edit this selection" view. Without
@@ -610,9 +619,9 @@ export function SessionPathSelector({
 
   const handleSelect = useCallback((d: RankedItem) => {
     onSelect({
-      cwd: d.cwd, host: d.host, hostLabel: d.hostLabel,
+      cwd: d.cwd, host: d.host, hostLabel: d.hostLabel, ...(machineTab ? { machinePicked: true } : {}),
     }, withLaunchMemory(d.history?.lastLaunch));
-  }, [onSelect, withLaunchMemory]);
+  }, [onSelect, withLaunchMemory, machineTab]);
 
   // Confirm the current editingPath (Shift+Enter or the Start-session button).
   // The explicitly selected tab is the HOST AUTHORITY: a history row with the
@@ -635,8 +644,9 @@ export function SessionPathSelector({
       host: anyTab ? (match?.host ?? null) : currentHost,
       hostLabel: anyTab ? match?.hostLabel : currentHostLabel,
       ...(opts?.createCwd ? { createCwd: true } : {}),
+      ...(machineTab ? { machinePicked: true } : {}),
     }, withLaunchMemory(match?.lastLaunch));
-  }, [editingPath, fieldHome, onFoundTab, dirs, onSelect, hostFilter, currentHost, currentHostLabel, withLaunchMemory, tabsModel.removedHosts, tabsModel.foundHosts]);
+  }, [machineTab, editingPath, fieldHome, onFoundTab, dirs, onSelect, hostFilter, currentHost, currentHostLabel, withLaunchMemory, tabsModel.removedHosts, tabsModel.foundHosts]);
 
   // "Create & start" row: confirm the missing path with the createCwd flag.
   // Host comes from createTarget (not hostFilter) so All-tab-with-one-host works.
@@ -724,6 +734,7 @@ export function SessionPathSelector({
       e.preventDefault();
       const idx = hostTabs.findIndex(t => t.key === hostFilter);
       const nextIdx = (idx + 1) % hostTabs.length;
+      setMachineTab(!tabInfersHost(hostTabs[nextIdx].key));
       setHostFilter(hostTabs[nextIdx].key);
       return;
     }
@@ -952,8 +963,10 @@ export function SessionPathSelector({
 
       {/* A host pick hands the keys back to the search box: WebKit never focuses a
           clicked button, so focus fell to <body> and typing or Escape did nothing. */}
-      {hostTabs.length > 2 && (
-        <HostTabBar tabs={hostTabs} selected={hostFilter} dots={hostView.dots} onSelect={(key) => {
+      {(hostTabs.length > 2 || !!pods?.tabs.length) && (
+        <HostTabBar tabs={pods?.tabs.length ? withPodTabs(hostTabs, pods.tabs) : hostTabs} selected={podShown ?? hostFilter} dots={hostView.dots} onSelect={(key) => {
+          if (pods?.tabs.some((t) => t.key === key)) { pods.onPick(key); return; }
+          setMachineTab(key !== ALL_TAB && key !== REMOVED_TAB);
           setHostFilter(key);
           searchRef.current?.focus({ preventScroll: true });
         }} />

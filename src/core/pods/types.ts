@@ -1,0 +1,106 @@
+/**
+ * A task's own pod in a Kubernetes cluster (docs/reference/kubernetes-pods.md): what a task keeps
+ * of it, and the settings. The words between the leader and the cluster are src/pods/protocol.ts.
+ */
+import type { PodState, PodsStatus } from '../../pods/protocol.js'
+
+/** Where the start or the wake of a task's pod stands, as its task keeps it. */
+export interface TaskPod {
+  /** config.pods.backends[].id. */
+  backend: string
+  /** The pod's name: also its host alias. */
+  name: string
+  /**
+   * The cluster's word (PodState), or the leader's own:
+   * 'wanted' (its open or its wake waits, `message` says for what) and 'closed' (gone with all it kept).
+   */
+  state: PodState | 'wanted' | 'closed'
+  /** When `state` last changed (ISO). */
+  at: string
+  /** One plain sentence: what it waits for, or what failed. */
+  message?: string
+  opened_at?: string
+  /** Its repository and tools are set up: a session can start in `cwd`. */
+  ready_at?: string
+  cwd?: string
+  /** Said once in the start's first message: what about the copy is not as asked. */
+  note?: string
+  /** Files the task names that were copied in from another machine. */
+  brought?: Array<{ from: string; to: string }>
+  /** What is on its way: a first open, or a wake asked by a message or a person. Absent: nothing. */
+  wants?: 'open' | 'wake'
+  /** The month's estimate for it, US dollars, as last read. */
+  month_usd?: number
+  /** Its task is done: when the pod and its disk may go (ISO). A reopen clears it. */
+  delete_at?: string
+  /** Why it was not deleted when its time came; asked again at `next_check`. */
+  kept_reason?: string
+  next_check?: string
+  /** What was copied to this machine before it went. */
+  saved?: { at: string; sessions: number; files: number; bytes: number }
+}
+
+export interface PodBackendConfig {
+  id: string
+  /** How the picker and Settings name it ("k8s cluster"). */
+  label?: string
+  /** The host alias of the backend's controller, and its port there. */
+  host: string
+  port?: number
+  /** Minutes with nothing running before a pod sleeps (default 30). */
+  idle_sleep_minutes?: number
+  /** false: no new pod opens here (the pods it has go on). */
+  open?: boolean
+}
+
+/** A repository whose new coding tasks get a pod. */
+export interface PodRepoConfig {
+  /** Its folder name in a pod: ~/repos/<name> in the image, <task folder>/<name> for the task. */
+  name: string
+  /** Its remote URL: a task whose folder is a checkout of it is one of its coding tasks. */
+  url: string
+  /** Where the newest commits come from when the remote does not have them: a checkout on another host and a ref there. */
+  source?: { host: string; path: string; ref: string }
+  /** Run in the task's new copy before its session starts, such as an install (at most 10 minutes). */
+  setup?: string
+  /** Lines every session in such a pod is told: how to hand its commits back, what is not there. */
+  instructions?: string
+}
+
+export interface PodsConfig {
+  backends?: PodBackendConfig[]
+  repos?: PodRepoConfig[]
+  /** The backend new tasks use; default: the first with room. */
+  prefer?: string
+  /** Days after its task is done that a pod and its disk go (default 2). */
+  delete_after_days?: number
+}
+
+/** Every backend and pod as Settings and the pods_list op show them (core/pods/manager.ts podsOverview). */
+export interface PodsOverview {
+  /** The experiment is on and a backend is set up. */
+  on: boolean
+  backends: Array<{ id: string; label: string; opens: boolean; error?: string; status?: PodsStatus }>
+  pods: PodOverviewRow[]
+}
+export interface PodOverviewRow {
+  name: string
+  backend: string
+  state: TaskPod['state']
+  at?: string
+  message?: string
+  kept_gb?: number
+  month_usd?: number
+  task?: { id: string; title: string; phase: string; project?: string }
+  delete_at?: string
+  kept_reason?: string
+}
+/** Can a new task with this project and folder run in a pod (GET /api/v1/pods/choice). */
+export interface PodChoice {
+  backend: string
+  label: string
+  /** A start that names no host goes there. */
+  byDefault: boolean
+  /** Why none opens right now ("10 of 10 pods are awake"): such a start runs on its usual machine. */
+  full?: string
+}

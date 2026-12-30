@@ -26,7 +26,9 @@ export const REMOVED_TAB_LABEL = 'Removed hosts';
 export interface HostTab {
   key: string;
   label: string;
-  kind: 'all' | 'local' | 'host' | 'found' | 'removed';
+  kind: 'all' | 'local' | 'host' | 'found' | 'removed' | 'pod';
+  /** A pod tab's one sentence (draft-pod.ts podOptionLine). */
+  line?: string;
   /** Auto-discovered FQDN-only entry: the "give it a name" nudge. */
   rawName?: boolean;
 }
@@ -70,6 +72,12 @@ export function buildHostTabs(input: {
   for (const d of input.dirs) if (d.host && !live.has(d.host) && !foundHosts.has(d.host)) removedHosts.add(d.host);
   if (removedHosts.size > 0) tabs.push({ key: REMOVED_TAB, label: REMOVED_TAB_LABEL, kind: 'removed' });
   return { tabs, removedHosts, liveHosts, foundHosts };
+}
+
+/** The tabs with a draft's clusters after the machines, before Removed hosts (a history, not a place). */
+export function withPodTabs(tabs: readonly HostTab[], pods: readonly HostTab[]): HostTab[] {
+  const at = tabs.findIndex((t) => t.kind === 'removed');
+  return at < 0 ? [...tabs, ...pods] : [...tabs.slice(0, at), ...pods, ...tabs.slice(at)];
 }
 
 /** The history rows a tab shows. Removed hosts' rows live only under their own tab. */
@@ -128,6 +136,7 @@ export function foundHostDot(label: string): HostDot {
 /** The tab button's one title: the dot's sentence, e.g. 'Build box: Claude Code on Build box is 2.1.220...'. */
 export function tabTitle(tab: HostTab, dot: HostDot | undefined): string | undefined {
   if (tab.kind === 'removed') return 'Hosts no longer in Settings';
+  if (tab.kind === 'pod') return tab.line;
   if (tab.kind === 'found') return foundHostDot(tab.label).title;
   return tab.kind === 'host' ? dot?.title : undefined;
 }

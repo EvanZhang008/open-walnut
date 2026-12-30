@@ -30,7 +30,7 @@ function AiBadge({ on }: { on: boolean }) {
   return on ? <span className="draft-ai-badge" aria-label="AI suggested">✦</span> : null;
 }
 
-export function DraftFolderPill({ draft, pillRef, pickerOpen, ai, onOpenPicker, emptyFolder }: {
+export function DraftFolderPill({ draft, pillRef, pickerOpen, ai, onOpenPicker, emptyFolder, pod }: {
   draft: DraftColumn;
   pillRef: RefObject<HTMLButtonElement | null>;
   pickerOpen: boolean;
@@ -39,6 +39,8 @@ export function DraftFolderPill({ draft, pillRef, pickerOpen, ai, onOpenPicker, 
   /** What the pill says with no folder picked, where a start without one is fine (the browser
    *  extension's New task runs in the task's own directory). Absent: a folder is asked for. */
   emptyFolder?: string;
+  /** It runs in a Kubernetes pod of its own made from this folder's repository (draft-pod.ts). `full`: none opens now, so it starts on the folder's machine. */
+  pod?: { label: string; line: string; full: boolean };
 }) {
   const isFork = !!draft.forkOf;
   useServerPlatform();
@@ -63,6 +65,7 @@ export function DraftFolderPill({ draft, pillRef, pickerOpen, ai, onOpenPicker, 
     const lines = [`Folder: ${draft.cwd}`, `Host: ${draft.host ? hostName : localHostLabel()}${alias}`];
     if (ai) lines.push('Walnut picked this folder from what you typed.');
     // A host with something to say: the same one sentence as its picker tab.
+    if (pod) lines.push(`Runs in: ${pod.label}. ${pod.line}. Pick a machine in the picker to run it there instead.`);
     title = saysSomething ? hostDot!.title : lines.join('\n');
   }
   return (
@@ -78,14 +81,14 @@ export function DraftFolderPill({ draft, pillRef, pickerOpen, ai, onOpenPicker, 
       aria-haspopup={isFork ? undefined : 'dialog'}
       aria-expanded={isFork ? undefined : pickerOpen}
       title={title}
-      aria-label={draft.cwd ? `Folder and host: ${draft.cwd} on ${hostName}. Change` : emptyFolder ? `Folder: ${emptyFolder}. Choose folder and host` : 'Choose folder and host'}
+      aria-label={draft.cwd ? `Folder and host: ${draft.cwd} on ${pod?.label ?? hostName}. Change` : emptyFolder ? `Folder: ${emptyFolder}. Choose folder and host` : 'Choose folder and host'}
     >
       {draft.cwd ? (
         <>
           {/* The spaces are text for copy and specs; flex drops them visually. */}
           <span className="draft-pill-key">Folder/Host:</span>{' '}
           <span className="draft-pill-name btn-value">{homeFolderWords(shownFolderName(draft.cwd, draft.host))}</span>{' '}
-          <span className="draft-pill-host">· {hostName}</span>
+          <span className="draft-pill-host" data-testid={pod ? 'draft-pill-pod' : undefined}>· {!pod ? hostName : pod.full ? `${pod.label} is full, starts on ${hostName}` : pod.label}</span>
           {saysSomething && <HostStatusDot dot={hostDot!} host={draft.host ?? undefined} className="draft-pill-dot" />}
         </>
       ) : emptyFolder ? (

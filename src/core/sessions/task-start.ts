@@ -54,6 +54,8 @@ export interface SessionStartParams {
   userRequest?: string;
   /** "Create folder & start": make `cwd` on its host first (ensureCwd, as quick-start's createCwd). */
   createCwd?: boolean;
+  /** With `host: 'pod:…'`: the folder the draft named and the machine it is on (core/pods/start.ts). */
+  podFrom?: { host: string; cwd: string };
   /** An isolated workspace for the start (core/workspaces), as the draft's workspace row. */
   workspace?: { provider: string; inputs?: unknown };
   /** Opt out of the code task's default workspace (task_start `workspace: false`): run in the folder itself. */
@@ -570,6 +572,18 @@ async function startSessionForTaskNow(params: SessionStartParams, picked: { spli
   if (params.startAttemptId) requireFrozenWorkspaceReady(task, params);
   // A start that waits for a workspace replays these later; a bad one fails now.
   validateLaunchChoices(params);
+  // A pod of its own (core/pods/start.ts), before a workspace or placement by load is thought of.
+  if (!area) {
+    const { podStart } = await import('../pods/start.js');
+    const pod = await podStart(task, params, engine);
+    if (pod.how === 'wait') {
+      const { queueStart } = await import('./start-queue.js');
+      return queueStart(asked, task.id, { host: pod.host, reason: pod.reason, wait: 'pod' });
+    }
+    if (pod.how === 'place') params = { ...params, host: pod.host, cwd: pod.cwd, noWorkspace: true, workspace: undefined };
+    else if (params.host?.startsWith('pod:')) params = { ...params, host: undefined };
+    if (pod.lead) params = { ...params, message: [pod.lead, '', params.message?.trim() || task.description || `Working on task: ${task.title}`].join('\n') };
+  }
   if (params.workspace) {
     const made = await startInNewWorkspace(task, asked, params.workspace);
     if (made) return made;

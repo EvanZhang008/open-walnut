@@ -92,6 +92,7 @@ export const TOP_LEVEL_ENTRIES: readonly HomeEntry[] = [
   lead('host-exec-grants', 'host-exec-grants.json', 'file', 'The user\'s grants for running commands on hosts'),
   lead('host-history-readers', 'host-history-readers.json', 'file', 'Hosts that read their own sessions\' transcripts, so this leader never parses one of them itself'),
   lead('browser-control', 'browser-control.json', 'file', 'Sites the user approved for agents in the browser'),
+  lead('pods-saved', 'pods-saved', 'dir', 'Conversations and files kept from task pods whose disks were deleted', { sensitive: true }),
   lead('workspaces', 'workspaces', 'dir', 'Which workspace scripts the user trusts'),
   lead('sync', 'sync', 'dir', 'Sync state (children with another class are listed)', { sensitive: true, listsChildren: true }),
   lead('triage', 'triage', 'dir', 'Inbox Triage\'s standing routing rules'),

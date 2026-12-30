@@ -1,0 +1,376 @@
+/**
+ * Deleting a done task's pod (src/core/pods/closing.ts): real git repositories under a made-up home
+ * go through the real scripts, and the pod is deleted only when nothing on it would be lost.
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { execFileSync, spawnSync } from 'node:child_process'
+import crypto from 'node:crypto'
+import fs from 'node:fs'
+import path from 'node:path'
+import type { Task } from '../../../src/core/types.js'
+import type { TaskPod } from '../../../src/core/pods/types.js'
+
+const at = vi.hoisted(() => ({ follower: false, stopped: false }))
+vi.mock('../../../src/core/server-role.js', async (orig) => ({ ...await orig<object>(), isFollower: () => at.follower }))
+vi.mock('../../../src/lib/leader-clocks.js', async (orig) => ({ ...await orig<object>(), homeWritesStopped: () => at.stopped }))
+vi.mock('../../../src/constants.js', async (orig) => ({ ...await orig<object>(), IS_EPHEMERAL: false }))
+
+const { closePodIfSafe, closeVerdict, dropUnusedPod, onPodTaskCompleted, onPodTaskReopened, parseScan, setClosingDepsForTest, sweepPodClosing, CHECK_EVERY_MS } = await import('../../../src/core/pods/closing.js')
+const { REMOTE_SCRIPT } = await import('../../../src/core/pods/closing-scripts.js')
+const { namedPathsIn, readManifest, savedSubagents, savedTranscript, savedRoot } = await import('../../../src/core/pods/saved.js')
+
+const POD = 'pod-demo-1'
+const SID = '11111111-2222-4333-8444-555555555555'
+const NOW = Date.parse('2030-05-10T12:00:00Z')
+let root: string, home: string, source: string, remote: string
+let task: Task & { pod: TaskPod }
+let closed: string[], notices: string[], events: string[], failOn: string | null, inCluster: boolean, busy: string | null
+let sessions: Array<{ id: string; taskId?: string; ran: boolean }>
+/** The world the tests give closing.ts; one that changes a part spreads it. */
+let world: Parameters<typeof setClosingDepsForTest>[0] & object
+
+const env = () => ({
+  PATH: process.env.PATH!, HOME: home, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1',
+  GIT_AUTHOR_NAME: 'Ada', GIT_AUTHOR_EMAIL: 'ada@example.com', GIT_COMMITTER_NAME: 'Ada', GIT_COMMITTER_EMAIL: 'ada@example.com',
+})
+const raw = (...args: string[]) => execFileSync('git', args, { env: env(), encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim()
+const git = (dir: string, ...args: string[]) => raw('-C', dir, ...args)
+const write = (file: string, text: string) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, text) }
+function commit(dir: string, file: string, text: string, message = `change ${file}`): string {
+  write(path.join(dir, file), text)
+  git(dir, 'add', '-A')
+  git(dir, 'commit', '-qm', message)
+  return git(dir, 'rev-parse', 'HEAD')
+}
+const run = async (_host: string, script: string, args: string[]) => {
+  if (failOn && script.includes(failOn)) throw new Error('the link was lost')
+  const r = spawnSync('sh', ['-c', script, 'sh', ...args], { env: env(), encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 })
+  if (r.status !== 0) throw new Error(`exit ${r.status}: ${r.stderr}`)
+  return r.stdout
+}
+
+const seed = () => path.join(home, 'repos', 'demo')
+const taskDir = () => path.join(home, '.local', 'state', 'open-walnut', 'tasks', 'demo-1')
+const copy = () => path.join(taskDir(), 'demo')
+
+beforeEach(() => {
+  at.follower = false
+  at.stopped = false
+  // A made-up home of a fixed name: nobody's conversations are under it.
+  fs.rmSync('/tmp/pod-closing-test', { recursive: true, force: true })
+  fs.mkdirSync('/tmp/pod-closing-test/home', { recursive: true })
+  root = fs.realpathSync('/tmp/pod-closing-test')
+  home = path.join(root, 'home')
+  source = path.join(root, 'source')
+  remote = path.join(root, 'remote.git')
+  fs.mkdirSync(path.dirname(seed()), { recursive: true })
+  fs.mkdirSync(taskDir(), { recursive: true })
+  raw('init', '-q', '-b', 'main', source)
+  commit(source, 'a.txt', 'one\n')
+  commit(source, 'b.txt', 'two\n')
+  raw('clone', '-q', '--bare', source, remote)
+  raw('clone', '-q', `file://${source}`, seed())
+  raw('clone', '-q', '--shared', seed(), copy())
+  git(copy(), 'checkout', '-qb', 'walnut/demo-1')
+  // One made-up conversation with one subagent.
+  write(`/tmp/pod-closing-test/home/.claude/projects/-demo/${SID}.jsonl`, `${JSON.stringify({ type: 'assistant', message: { content: [{ type: 'text', text: `The report is at ${home}/out/report.html, the clip in ~/out/clip.mp4.` }] } })}\n`)
+  write(`/tmp/pod-closing-test/home/.claude/projects/-demo/${SID}/subagents/agent-abc.jsonl`, '{"type":"user"}\n')
+  write(path.join(home, 'out', 'report.html'), '<p>done</p>')
+  write(path.join(home, 'out', 'clip.mp4'), 'clip')
+  write(path.join(home, 'out', 'other.txt'), 'nobody named it')
+  write(path.join(taskDir(), 'notes.md'), 'a note')
+
+  closed = []
+  notices = []
+  events = []
+  failOn = null
+  inCluster = true
+  busy = null
+  sessions = [{ id: SID, taskId: 'demo-1', ran: true }]
+  task = {
+    id: 'demo-1', title: 'Demo', phase: 'COMPLETE', completed_at: '2030-05-08T11:00:00Z',
+    pod: { backend: 'k', name: POD, state: 'asleep', at: '2030-05-08T11:00:00Z', ready_at: '2030-05-07T00:00:00Z', delete_at: '2030-05-10T11:00:00Z' },
+  } as never
+  world = {
+    now: () => NOW,
+    config: async () => ({
+      experimental: { task_pods: true },
+      pods: { backends: [{ id: 'k', host: 'ctl' }], repos: [{ name: 'demo', url: 'https://example.com/demo', source: { host: 'dev', path: source, ref: 'refs/heads/main' } }] },
+    }) as never,
+    task: async (id) => (id === task.id ? structuredClone(task) : id === 'other' ? { id, title: 'Other', phase: 'IN_PROGRESS' } as never : null),
+    tasks: async () => [structuredClone(task)],
+    edit: async (_id, edit) => {
+      const next = edit(structuredClone(task.pod), task)
+      if (next) { task.pod = next; events.push(next.state) }
+      return next ?? null
+    },
+    client: () => ({
+      status: async () => ({ pods: inCluster ? [{ name: POD, taskId: 'demo-1', state: 'asleep' }] : [] }),
+      close: async (n: string) => { closed.push(n) },
+    }) as never,
+    ensureAwake: async () => { task.pod.state = 'awake'; return true },
+    sleep: async () => { task.pod.state = 'asleep'; events.push('slept') },
+    removeHost: async () => { events.push('host removed') },
+    busy: async () => busy,
+    sessionsOn: async () => sessions,
+    run,
+    relay: async (_h, from, to) => {
+      fs.copyFileSync(from, to)
+      return { sha256: crypto.createHash('sha256').update(fs.readFileSync(from)).digest('hex') }
+    },
+    notify: async (n) => { notices.push(n.body) },
+  }
+  setClosingDepsForTest(world)
+})
+afterEach(() => {
+  setClosingDepsForTest(null)
+  fs.rmSync('/tmp/pod-closing-test', { recursive: true, force: true })
+  fs.rmSync(savedRoot(POD), { recursive: true, force: true })
+})
+
+const kept = async (why: RegExp) => {
+  expect(await closePodIfSafe('demo-1')).toBe('kept')
+  expect(closed).toEqual([])
+  expect(task.pod.kept_reason).toMatch(why)
+  expect(Date.parse(task.pod.next_check!)).toBe(NOW + CHECK_EVERY_MS)
+}
+
+describe('a done task\'s pod whose work is all elsewhere', () => {
+  it('goes, and its conversation, subagents and named files are here', async () => {
+    const out = await closePodIfSafe('demo-1')
+    expect(task.pod.kept_reason).toBeUndefined()
+    expect(out).toBe('closed')
+    expect(closed).toEqual([POD])
+    expect(task.pod.state).toBe('closed')
+    expect(task.pod.delete_at).toBeUndefined()
+    expect(events).toContain('host removed')
+    const files = (await readManifest(POD))!.files.map((f) => f.path)
+    expect(files).toEqual(expect.arrayContaining(['out/report.html', 'out/clip.mp4', '.local/state/open-walnut/tasks/demo-1/notes.md']))
+    expect(files).not.toContain('out/other.txt')
+    expect(files.some((f) => f.includes('demo/a.txt'))).toBe(false)
+    expect(await savedTranscript(POD, SID)).toContain('The report is at')
+    expect([...(await savedSubagents(POD, SID)).keys()]).toEqual(['abc'])
+    expect(await savedTranscript('devbox', SID)).toBeNull()
+  })
+
+  it('goes when its commit landed under another hash', async () => {
+    const mine = commit(copy(), 'c.txt', 'three\n', 'mine')
+    commit(source, 'd.txt', 'someone else\n')
+    expect(commit(source, 'c.txt', 'three\n', 'landed: mine')).not.toBe(mine)
+    expect(await closePodIfSafe('demo-1')).toBe('closed')
+  })
+
+  it('a real remote is fetched, and what it holds then is elsewhere', async () => {
+    commit(copy(), 'c.txt', 'three\n')
+    const sha = git(copy(), 'rev-parse', 'HEAD')
+    git(copy(), 'remote', 'add', 'hub', 'https://example.com/demo.git')
+    git(copy(), 'config', `url.file://${remote}.insteadOf`, 'https://example.com/demo.git')
+    // No network in a test: the address is judged as written, and git's rewrite takes it to a folder.
+    const script = REMOTE_SCRIPT.replace('remote get-url "$m"', 'config "remote.$m.url"')
+    expect(await run('', script, [copy(), sha])).toContain(`left\t${sha}`)
+    git(copy(), 'push', '-q', `file://${remote}`, 'HEAD:refs/heads/topic')
+    const out = await run('', script, [copy(), sha])
+    expect(out).toContain('fetched\thub')
+    expect(out).not.toContain('left\t')
+  })
+})
+
+describe('a pod is kept, with its reason, for', () => {
+  it('an uncommitted change', async () => {
+    write(path.join(copy(), 'a.txt'), 'changed\n')
+    await kept(/demo-1\/demo has 1 uncommitted/)
+  })
+  it('an untracked file, and not for an ignored one', async () => {
+    write(path.join(copy(), '.git', 'info', 'exclude'), 'skip.log\n')
+    write(path.join(copy(), 'skip.log'), 'x')
+    write(path.join(copy(), 'new file.txt'), 'x')
+    await kept(/has 1 uncommitted or untracked file/)
+  })
+  it('a stash', async () => {
+    write(path.join(copy(), 'a.txt'), 'changed\n')
+    git(copy(), 'stash')
+    await kept(/has a stash/)
+  })
+  it('an unfinished operation', async () => {
+    write(path.join(copy(), '.git', 'MERGE_HEAD'), `${git(copy(), 'rev-parse', 'HEAD')}\n`)
+    await kept(/unfinished git operation \(MERGE_HEAD\)/)
+  })
+  it('a change git was told to overlook', async () => {
+    git(copy(), 'update-index', '--assume-unchanged', 'a.txt')
+    await kept(/told to overlook/)
+  })
+  it('a commit nowhere else, though the checkout beside it holds it', async () => {
+    commit(copy(), 'c.txt', 'three\n')
+    git(copy(), 'push', '-q', 'origin', 'HEAD:refs/heads/topic')
+    await kept(/1 commit found nowhere else/)
+  })
+  it('a commit whose twin differs only in whitespace', async () => {
+    commit(copy(), 'c.txt', 'if x:\n  y\n')
+    commit(source, 'c.txt', 'if x:\n    y\n')
+    await kept(/1 commit found nowhere else/)
+  })
+  it('a commit on no branch', async () => {
+    git(copy(), 'checkout', '-q', '--detach')
+    commit(copy(), 'c.txt', 'three\n')
+    await kept(/1 commit found nowhere else/)
+  })
+  it('a commit made in the image\'s own checkout', async () => {
+    commit(seed(), 'c.txt', 'three\n')
+    await kept(/~\/repos\/demo has 1 commit found nowhere else/)
+  })
+  it('a bare repository', async () => {
+    raw('clone', '-q', '--bare', source, path.join(home, 'mirror.git'))
+    await kept(/bare repository/)
+  })
+  it('a source that does not answer', async () => {
+    failOn = 'REF=$2'
+    await kept(/found nowhere else/)
+  })
+  it('a look that fails', async () => {
+    failOn = 'walk()'
+    await kept(/could not be checked/)
+  })
+  it('files that could not be listed', async () => {
+    failOn = 'ALL=$1'
+    await kept(/could not be checked/)
+  })
+  it('a file that did not arrive as it was', async () => {
+    setClosingDepsForTest({ ...world, relay: async (_h, _from, to) => { fs.writeFileSync(to, 'cut'); return { sha256: '0'.repeat(64) } } })
+    await kept(/changed while it was copied/)
+  })
+  it('a conversation that is not on it', async () => {
+    sessions.push({ id: 'aaaaaaaa-0000-4000-8000-000000000000', taskId: 'demo-1', ran: true })
+    await kept(/conversation of session aaaaaaaa/)
+  })
+  it('something still running, and an open task with a session on it', async () => {
+    busy = 'its session is still open'
+    await kept(/still open/)
+    busy = null
+    delete task.pod.next_check
+    sessions.push({ id: 'x', taskId: 'other', ran: true })
+    await kept(/"Other", which is not done/)
+  })
+  it('and it is told once, looked at 6 hours later, and put back to sleep', async () => {
+    write(path.join(copy(), 'a.txt'), 'changed\n')
+    await kept(/uncommitted/)
+    expect(events).toContain('slept')
+    expect(await closePodIfSafe('demo-1')).toBe('skipped')
+    task.pod.next_check = '2030-05-10T11:59:00Z'
+    await kept(/uncommitted/)
+    expect(notices).toHaveLength(1)
+  })
+})
+
+describe('when it is looked at', () => {
+  it('two days after its completion; a reopen calls it off', async () => {
+    delete task.pod.delete_at
+    await onPodTaskCompleted('demo-1')
+    expect(task.pod.delete_at).toBe('2030-05-10T11:00:00.000Z')
+    task.pod.kept_reason = 'x'
+    task.pod.next_check = '2030-05-11T00:00:00Z'
+    task.phase = 'IN_PROGRESS'
+    await onPodTaskReopened('demo-1')
+    for (const k of ['delete_at', 'kept_reason', 'next_check']) expect(task.pod).not.toHaveProperty(k)
+    expect(await closePodIfSafe('demo-1')).toBe('skipped')
+  })
+  it('a reopen while it is being checked wins', async () => {
+    let calls = 0
+    setClosingDepsForTest({ ...world, busy: async () => { if (++calls === 2) task.phase = 'IN_PROGRESS'; return null } })
+    expect(await closePodIfSafe('demo-1')).toBe('skipped')
+    expect(calls).toBeGreaterThanOrEqual(2)
+    expect(closed).toEqual([])
+  })
+  it('not before its time, nor by a follower or a server whose home was handed over', async () => {
+    task.pod.delete_at = '2030-05-10T13:00:00Z'
+    expect(await closePodIfSafe('demo-1')).toBe('skipped')
+    task.pod.delete_at = '2030-05-10T11:00:00Z'
+    at.follower = true
+    expect(await sweepPodClosing()).toBe(0)
+    expect(await closePodIfSafe('demo-1')).toBe('skipped')
+    at.follower = false
+    at.stopped = true
+    expect(await sweepPodClosing()).toBe(0)
+    at.stopped = false
+    expect(await sweepPodClosing()).toBe(1)
+    expect(closed).toEqual([POD])
+  })
+  it('the sweep dates a completion nobody heard; a pod gone from the cluster is closed with no delete', async () => {
+    delete task.pod.delete_at
+    inCluster = false
+    expect(await sweepPodClosing()).toBe(1)
+    expect(task.pod.state).toBe('closed')
+    expect(task.pod.message).toMatch(/gone from the cluster/)
+    expect(closed).toEqual([])
+  })
+})
+
+describe('a pod nothing ran in', () => {
+  const b = { id: 'k', host: 'ctl' }
+  it('is dropped at once when it failed to open', async () => {
+    sessions = []
+    delete task.pod.ready_at
+    task.pod.state = 'failed'
+    await dropUnusedPod(b, POD)
+    expect(closed).toEqual([POD])
+    expect(events).toContain('host removed')
+  })
+  it('is refused when it was ready, had a session, or is neither opening nor failed', async () => {
+    sessions = []
+    task.pod.state = 'failed'
+    await expect(dropUnusedPod(b, POD)).rejects.toThrow(/may hold work/)
+    delete task.pod.ready_at
+    sessions = [{ id: 's', ran: false }]
+    await expect(dropUnusedPod(b, POD)).rejects.toThrow(/may hold work/)
+    sessions = []
+    task.pod.state = 'asleep'
+    await expect(dropUnusedPod(b, POD)).rejects.toThrow(/neither opening nor failed/)
+    expect(closed).toEqual([])
+  })
+})
+
+describe('the verdict', () => {
+  const ok = { ok: true as const, sessions: 1, files: 1, bytes: 1 }
+  const a = 'a'.repeat(40), b = 'b'.repeat(40), id = 'f'.repeat(40)
+  const scan = (body: string) => parseScan(`home\t/h\nrepo\t/h/r\n${body}end\ndone\n`)
+  const none = { held: new Set<string>(), patches: new Set<string>() }
+  it.each([
+    ['nothing on it', 'home\t/h\ndone\n', ok, true],
+    ['no end', 'home\t/h\n', ok, false],
+    ['a repository cut short', 'home\t/h\nrepo\t/h/r\ndone\n', ok, false],
+    ['a record nobody knows', 'home\t/h\nrepo\t/h/r\nnew\t1\nend\ndone\n', ok, false],
+    ['nothing kept', 'home\t/h\ndone\n', null, false],
+    ['a copy that failed', 'home\t/h\ndone\n', { ok: false as const, why: 'no' }, false],
+  ])('%s', (_n, out, saved, want) => { expect(closeVerdict(parseScan(out), none, saved).ok).toBe(want) })
+  it('a landed twin covers itself, never what is below it', () => {
+    const s = scan(`tip\t${a}\ncommit\t${a}\t${b}\ncommit\t${b}\npatch\t${a}\t${id}\n`)
+    expect(closeVerdict(s, { held: new Set(), patches: new Set([id]) }, ok).ok).toBe(false)
+    expect(closeVerdict(s, { held: new Set([b]), patches: new Set([id]) }, ok).ok).toBe(true)
+  })
+  it('a history longer than was read is not taken as covered', () => {
+    const s = scan(`tip\t${a}\ncommit\t${a}\t${b}\nmore\npatch\t${a}\t${id}\n`)
+    expect(closeVerdict(s, { held: new Set(), patches: new Set([id]) }, ok)).toMatchObject({ ok: false, reasons: [expect.stringContaining('not every commit')] })
+    expect(closeVerdict(s, { held: new Set([a]), patches: new Set() }, ok).ok).toBe(true)
+  })
+})
+
+it('paths are read from words as people write them', () => {
+  const got = namedPathsIn('See `~/out/a b.png`, /home/w/x.md:12, $HOME/y.txt. Not /etc/z or /home/w2/q.', '/home/w')
+  expect(got).toEqual(expect.arrayContaining(['/home/w/out/a b.png', '/home/w/x.md', '/home/w/y.txt']))
+  expect(namedPathsIn('/home/w2/q /srv/home/w/k', '/home/w')).toEqual([])
+})
+
+it('closing.ts alone deletes a pod', () => {
+  const src = path.resolve(__dirname, '../../../src')
+  const hits: string[] = []
+  const walk = (d: string) => {
+    for (const e of fs.readdirSync(d, { withFileTypes: true })) {
+      const p = path.join(d, e.name)
+      if (e.isDirectory()) { walk(p); continue }
+      if (!/\.tsx?$/.test(e.name)) continue
+      const text = fs.readFileSync(p, 'utf8')
+      if (/podsClient|PodsClient/.test(text) && /\.close\(/.test(text)) hits.push(path.relative(src, p))
+    }
+  }
+  walk(src)
+  expect(hits).toEqual(['core/pods/closing.ts'])
+})

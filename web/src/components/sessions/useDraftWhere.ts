@@ -26,6 +26,7 @@ import { useWorkingDirs } from './path-selector/useWorkingDirs';
 import { useFolderGone } from './useFolderGone';
 import type { QuickStartPath, QuickStartTaskMeta } from './SessionPathSelector';
 import { applyLaunchMemory, type DraftColumn } from './draft-column';
+import { useDraftPod, type DraftPod } from './draft-pod';
 import {
   draftProjectStart, moveDraftHost, pickProjectForStart, pickStartHost, restoreFolderPlace, startReadsDraftWorkspace, startSourceOf,
   type DraftProjectStartState,
@@ -82,6 +83,8 @@ export interface DraftWhere {
   hostKey: string;
   hostName: (key: string) => string;
   hosts: WhereHost[];
+  /** The Kubernetes clusters it may run in, after the machines, and the one it does (draft-pod.ts). */
+  pod: DraftPod;
   dirs: readonly WorkingDirEntry[];
   roots: readonly WorkspaceRoot[];
   /** Auto is the current choice (a start from the source, or the project's own folder or home). */
@@ -167,6 +170,10 @@ export function useDraftWhere(draft: DraftColumn, opts: {
   const blocked = cannot ?? (offHost ? `This folder is on ${hostName(offHost)}, not on ${hostName(hostKey)}.` : null)
     ?? (gone ? `The folder ${tildePath(gone, home)} is gone on ${hostName(hostKey)}. Pick another folder.` : null);
 
+  // A start from the project's source names no folder of its own: its copy comes from the source's.
+  const podFolder = ps.mode === 'source' ? ps.source?.anchor ?? row?.defaultCwd ?? '' : draft.cwd;
+  const pod = useDraftPod({ id: draft.id, cwd: podFolder, host: draft.host ?? null, project }, !!draft.walnut || !!draft.intent || !!draft.orgLead);
+
   const remember = (name: string, place: WherePlace) => {
     if (!name) return;
     let m = localPlaces.get(draft.id);
@@ -222,6 +229,7 @@ export function useDraftWhere(draft: DraftColumn, opts: {
   };
 
   const pickHost = (key: string) => {
+    pod.pick('machine');
     if (key === hostKey) return;
     if (autoCurrent && project) {
       onUpdate(draft.id, (d) => (ps.mode === 'source' ? pickStartHost(d, draftHostFor(key), labelOf(key)) : autoWrite(d, project, row, key)));
@@ -245,7 +253,7 @@ export function useDraftWhere(draft: DraftColumn, opts: {
   };
 
   return {
-    ps, rows, row, project, hostKey, hostName, hosts, dirs, roots, autoCurrent, readsWorkspace: startReadsDraftWorkspace(ps), sourceGone, verdict, what, offHost, detected, line, blocked,
+    ps, rows, row, project, hostKey, hostName, hosts, pod, dirs, roots, autoCurrent, readsWorkspace: startReadsDraftWorkspace(ps), sourceGone, verdict, what, offHost, detected, line, blocked,
     pickProject, placeOf, pickAuto, pickFolder, pickHost, backToAuto, keepFolder, useFresh,
   };
 }

@@ -36,6 +36,7 @@ import { OFF_PHASE_LABEL, hostWokeSentence } from './host-problem.js'
 import { thisMachineLabel } from '../own-machine.js'
 import { foundHostUnadopted } from './found-hosts.js'
 import { ownRowsOf } from './this-machine-row.js'
+import { isPodRow } from '../pods/rows.js'
 import { NO_RELAY_WORDS } from '../net/net-relay.js'
 
 export type { HostWarmupState }
@@ -85,10 +86,14 @@ export interface HostDef {
   transport?: 'ssh' | 'net' | 'door'
   /** The user's capability tags for it (core/hosts/capabilities.ts). */
   capabilities?: string[]
+  /** A task's own pod, or a pod backend's controller (core/pods/rows.ts). */
+  pod?: { backend: string; task?: string; controller?: boolean }
 }
 
 export interface HostStatus {
   host: string
+  /** A task's own pod (or a controller): its session shows its state, no list of machines does. */
+  pod?: true
   label: string
   hostname: string
   user?: string
@@ -246,6 +251,7 @@ export function buildHostStatus(
     at: now,
     serverNow: now,
     ...hostRouteFields(hostDef),
+    ...(isPodRow(hostDef) ? { pod: true as const } : {}),
   }
   if (hostDef.user) status.user = hostDef.user
   // Waiting in the warmup's line, and the connection itself has nothing newer
@@ -465,12 +471,18 @@ export function hostHasSshRoute(def: Pick<HostDef, 'cloud_box' | 'transport'> | 
  * configured host (it is the Mac itself and has no ssh/daemon-install story). Nor is the leading
  * machine's own row (hosts/own-host-row.ts): the row a switch left for the switch back is
  * this machine, so it is no host that could be unreachable (the host.down gauge, the diagnostics
- * probes, the fix record and the fleet all read this list).
+ * probes, the fix record and the fleet all read this list). Nor a task's own pod or a pod backend's
+ * controller: a pod that sleeps is no host that is down (podStatusHosts has them, for their sessions).
  */
 export function listStatusHosts(config: Config): Array<{ key: string; def: HostDef }> {
   const hosts = config.hosts ?? {}
   const own = ownRowsOf(config)
   return Object.entries(hosts)
-    .filter(([key, def]) => key !== '__local__' && def.enabled !== false && !own.includes(key))
+    .filter(([key, def]) => key !== '__local__' && def.enabled !== false && !own.includes(key) && !isPodRow(def))
     .map(([key, def]) => ({ key, def: def as HostDef }))
+}
+
+/** The pods and controllers that are on (core/pods/rows.ts): a session's own dot needs its pod's status. */
+export function podStatusHosts(config: Config): Array<{ key: string; def: HostDef }> {
+  return Object.entries(config.hosts ?? {}).filter(([, def]) => def.enabled !== false && isPodRow(def)).map(([key, def]) => ({ key, def: def as HostDef }))
 }

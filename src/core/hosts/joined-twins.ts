@@ -31,6 +31,7 @@ import { foundHostWaits } from './found-hosts.js'
 import { notOfferedStands, type OfferRow } from './found-host-offer.js'
 import { daemonTwins, type NetSwitch, type TwinRows } from './daemon-twins.js'
 import { ownHostRowsOf, type OwnRowConfig } from './own-host-row.js'
+import { isPodRow } from '../pods/rows.js'
 
 type HostRows = Record<string, { hostname?: unknown; discovered?: unknown; transport?: unknown; endpoint?: unknown; label?: unknown; enabled?: unknown } | undefined>
 
@@ -122,7 +123,8 @@ export function pickableHosts<T extends { enabled?: unknown }>(hosts: Record<str
   // and a part that goes through the list to reach each host (usage, loads, plugin jobs) would count this machine twice.
   //
   const own = ownHostRowsOf(config)
-  return Object.entries(hosts).filter((e): e is [string, T] => !!e[1] && e[1].enabled !== false && !twins.has(e[0]) && !own.includes(e[0]))
+  // Nor a task's own pod or a pod backend's controller (core/pods/rows.ts): no machine anyone picks.
+  return Object.entries(hosts).filter((e): e is [string, T] => !!e[1] && e[1].enabled !== false && !twins.has(e[0]) && !own.includes(e[0]) && !isPodRow(e[1] as { pod?: unknown }))
 }
 
 /**

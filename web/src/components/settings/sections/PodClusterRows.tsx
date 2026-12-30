@@ -1,0 +1,96 @@
+/**
+ * Settings > Remote Hosts: one row per Kubernetes cluster coding tasks run in (docs/reference/kubernetes-pods.md),
+ * after the machines and closed until opened, so its pods never read as machines. Inside, one line per pod:
+ * its task, how it stands, what it keeps and costs, and when it goes. Nothing while no cluster is set up.
+ * A pod has no Delete here: it goes by itself once its task is done and nothing on it would be lost.
+ */
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { fetchPods, sleepPod, wakePod, type PodOverviewRow, type PodsOverview } from '@/api/pods';
+import { useExperimental } from '@/hooks/useExperimental';
+import { SettingsDisclosure } from '../SettingsSection';
+import { dayDate } from '@/utils/time';
+import { useOpenTask } from '@/hooks/useOpenTask';
+import { log } from '@/utils/log';
+import '@/styles/pods.css';
+
+const POLL_MS = 10_000;
+
+const STATE_WORDS: Record<PodOverviewRow['state'], string> = {
+  wanted: 'Waiting', opening: 'Opening', awake: 'Awake', sleeping: 'Going to sleep', asleep: 'Asleep',
+  waking: 'Waking', crashed: 'Stopped by itself', failed: 'Failed', closing: 'Being deleted', closed: 'Deleted',
+};
+
+const usd = (n: number) => `$${n < 10 ? n.toFixed(2) : Math.round(n).toLocaleString('en-US')}`;
+
+/** The row's summary: pods awake of how many may be, and the month against its limit. Pure. */
+export function clusterSummary(b: PodsOverview['backends'][number]): string {
+  if (!b.status) return b.error ? 'Cannot be read' : 'Not read yet';
+  const { awake, limits, month } = b.status;
+  return `${awake} of ${limits.maxAwake} pods awake, ${usd(month.usd)} of ${usd(limits.monthUsd)} this month (estimate)`;
+}
+
+/** What a pod keeps, costs and when it goes, in one line. Pure. */
+export function podFacts(p: PodOverviewRow, day: (iso: string) => string = dayDate): string {
+  return [
+    p.kept_gb ? `${Math.round(p.kept_gb)} GB disk` : '',
+    p.month_usd !== undefined ? `${usd(p.month_usd)} this month` : '',
+    p.kept_reason ? `Kept: ${p.kept_reason.replace(/[.\s]+$/, '')}` : p.delete_at ? `Goes ${day(p.delete_at)}` : '',
+  ].filter(Boolean).join(', ');
+}
+
+export function PodClusterRows() {
+  const on = useExperimental('task_pods');
+  const [data, setData] = useState<PodsOverview | null>(null);
+  const alive = useRef(true);
+  const load = useCallback(() => fetchPods().then((d) => { if (alive.current) setData(d); }, (err: unknown) => {
+    log.warn('pods', 'the pods could not be read', { error: String(err) });
+  }), []);
+  useEffect(() => {
+    alive.current = true;
+    if (!on) return () => { alive.current = false; };
+    void load();
+    const timer = setInterval(() => { if (document.visibilityState === 'visible') void load(); }, POLL_MS);
+    return () => { alive.current = false; clearInterval(timer); };
+  }, [on, load]);
+  if (!on || !data?.on) return null;
+  return <>{data.backends.map((b) => (
+    <SettingsDisclosure key={b.id} id={`pods-${b.id}`} label={b.label} summary={clusterSummary(b)} data-testid={`pods-cluster-${b.id}`}
+      help={b.error ?? (b.opens ? 'Each new coding task gets a pod of its own here.' : 'No new pod opens here; the ones it has go on.')}>
+      <PodLines rows={data.pods.filter((p) => p.backend === b.id)} onChanged={load} />
+    </SettingsDisclosure>
+  ))}</>;
+}
+
+function PodLines({ rows, onChanged }: { rows: PodOverviewRow[]; onChanged: () => Promise<void> }) {
+  if (!rows.length) return <div className="settings-row settings-row-indent pods-empty">No pods now.</div>; // empty-state-ok: a line inside an opened row
+  return <>{rows.map((p) => <PodLine key={p.name} pod={p} onChanged={onChanged} />)}</>;
+}
+
+function PodLine({ pod, onChanged }: { pod: PodOverviewRow; onChanged: () => Promise<void> }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const act = async (work: () => Promise<unknown>) => {
+    setBusy(true);
+    setError(null);
+    try { await work(); await onChanged(); } catch (err) { setError(err instanceof Error ? err.message : String(err)); } finally { setBusy(false); }
+  };
+  const openTask = useOpenTask();
+  const facts = podFacts(pod);
+  const taskId = pod.task?.id;
+  return (
+    <div className="settings-row settings-row-indent pods-row" data-indent="true" data-testid={`pods-row-${pod.name}`} data-state={pod.state}>
+      <span className="settings-row-copy">
+        {taskId
+          ? <span className="settings-row-label"><button type="button" className="btn btn-link btn-link-inline" onClick={() => openTask(taskId)}>{pod.task!.title}</button></span>
+          : <span className="settings-row-label">A pod with no task</span>}
+        <span className="settings-row-help">{STATE_WORDS[pod.state]}{pod.message ? `: ${pod.message}` : ''}</span>
+        {facts && <span className="settings-row-help">{facts}</span>}
+        {error && <span className="settings-row-help pods-row-error" role="alert">{error}</span>}
+      </span>
+      <span className="settings-row-actions">
+        {pod.state === 'awake' && <button type="button" className="btn btn-ghost btn-sm" disabled={busy} aria-busy={busy || undefined} aria-label={`Put the pod of ${pod.task?.title ?? pod.name} to sleep`} onClick={() => { void act(() => sleepPod(pod.name)); }}>{busy ? 'Stopping...' : 'Sleep'}</button>}
+        {pod.state === 'asleep' && <button type="button" className="btn btn-ghost btn-sm" disabled={busy} aria-busy={busy || undefined} aria-label={`Wake the pod of ${pod.task?.title ?? pod.name}`} onClick={() => { void act(() => wakePod(pod.name)); }}>{busy ? 'Waking...' : 'Wake'}</button>}
+      </span>
+    </div>
+  );
+}

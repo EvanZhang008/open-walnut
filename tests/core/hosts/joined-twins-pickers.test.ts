@@ -28,6 +28,23 @@ describe('pickableHosts', () => {
     expect(pickableHosts(hosts, net, {}).map(([a]) => a)).toEqual(['Studio-MacBook', 'devbox'])
   })
 
+  it('leaves out a task\'s own pod and a pod backend\'s controller, awake or asleep: no list of machines shows one', async () => {
+    const rows = {
+      devbox: { hostname: 'dev.example.com' },
+      'pod-t1': { hostname: 'pod-t1.walnut-net.invalid', transport: 'net', endpoint: 'b'.repeat(64), pod: { backend: 'east', task: 't1' } },
+      'pod-t2': { hostname: 'pod-t2.walnut-net.invalid', transport: 'net', endpoint: 'c'.repeat(64), enabled: false, pod: { backend: 'east', task: 't2' } },
+      'k8s-pods': { hostname: 'k8s-pods.walnut-net.invalid', transport: 'net', endpoint: 'd'.repeat(64), pod: { backend: 'east', controller: true } },
+    }
+    expect(pickableHosts(rows, net, {}).map(([a]) => a)).toEqual(['devbox'])
+    const { listStatusHosts, podStatusHosts, buildHostStatus } = await import('../../../src/core/hosts/host-status.js')
+    expect(listStatusHosts({ hosts: rows } as never).map((h) => h.key)).toEqual(['devbox'])
+    // Its session still reads its status, marked, while it is awake.
+    expect(podStatusHosts({ hosts: rows } as never).map((h) => h.key)).toEqual(['pod-t1', 'k8s-pods'])
+    const state = { host: 'pod-t1', connected: true, phase: 'connected', phaseElapsedMs: 0, connectElapsedMs: 0 } as never
+    expect(buildHostStatus('pod-t1', rows['pod-t1'], state).pod).toBe(true)
+    expect(buildHostStatus('devbox', rows.devbox, state).pod).toBeUndefined()
+  })
+
   it('with no joined machine, every enabled row', () => {
     expect(pickableHosts(hosts, undefined, {}).map(([a]) => a)).toEqual(['studio-mac', 'Studio-MacBook', 'devbox'])
   })

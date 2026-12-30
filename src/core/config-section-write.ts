@@ -129,6 +129,7 @@ export const CONFIG_SECTION_WRITE: { readonly [K in keyof Required<Config>]: Con
   ui: 'merge',
   pull_requests: 'merge',
   workspaces: 'merge',
+  pods: 'merge',
   audio: 'merge',
   stt: 'merge',
   tts: 'merge',

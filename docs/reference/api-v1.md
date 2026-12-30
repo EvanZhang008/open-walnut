@@ -2926,6 +2926,27 @@ session instead.
   or `""`); clients show `error` and need nothing else from it. A move cut short this way also
   answers `503 server_restarting` with the same words.
 
+### Pods of a Kubernetes cluster (additive, 2026-12): `/pods`, `/pods/choice`, `/pods/:name/wake`, `/pods/:name/sleep`
+
+The pods coding tasks run in, one per task ([Kubernetes pods](./kubernetes-pods.md), experiment
+`task_pods`). A pod is its task's host and no machine: `/hosts` leaves it out. The leader alone
+answers (`503 needs_leader` on a follower). Nothing here deletes a pod.
+
+- `GET /api/v1/pods` → `200 { on, backends: [{ id, label, opens, error?, status? }], pods: [{ name,
+  backend, state, at?, message?, kept_gb?, month_usd?, task?: { id, title, phase, project? },
+  delete_at?, kept_reason? }] }`. `on: false` (the experiment off or no cluster set up) has both lists
+  empty. `status` is the cluster's own answer: `awake`, `limits { maxAwake, monthUsd }`, `month { month,
+  usd }` (an estimate), and `error` says why there is none. `state`: `wanted`, `opening`, `awake`,
+  `sleeping`, `asleep`, `waking`, `crashed`, `failed`, `closing`.
+- `GET /api/v1/pods/choice?project=&cwd=&host=` → `200 { choice: { backend, label, byDefault, full? } |
+  null, options: [{ backend, label, full? }] }`: whether a new task with that project and folder can run in a pod, whether a start that names
+  no host goes there, and in `full` why none opens right now (such a start runs on its usual machine). A
+  start asks for a pod by `host: "pod:<backend>"`; `options` lists the clusters it may name.
+- `POST /api/v1/pods/:name/wake` → `200 { name, state, message? }` at once (`wanted` while it waits for a
+  free place); `404` for an unknown pod.
+- `POST /api/v1/pods/:name/sleep` → `200 { name, state }`; `409` while a turn, a background command or a
+  terminal runs in it.
+
 ### Commands on another host (additive, 2026-10): `/hosts/:host/exec`, `/host-exec/grants`
 
 A task's session runs one command on ANOTHER host (ops `host_exec`, `host_exec_read`,

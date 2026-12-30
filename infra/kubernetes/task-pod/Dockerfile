@@ -1,0 +1,59 @@
+# A task pod: a Walnut host of its own for one coding task (docs/reference/kubernetes-pods.md).
+#
+# The host image (../Dockerfile) with the tools a coding task needs, root through sudo inside
+# the pod, and a seed: what a new home is filled with once, so a pod's first start copies
+# files instead of downloading them. Build it with ./build.sh, which prepares the seed.
+#
+# BASE is the host image, built from ../ first (build.sh does it).
+ARG BASE=walnut-host:latest
+FROM docker.io/library/node:22-bookworm-slim AS node
+
+FROM ${BASE}
+ENV DEBIAN_FRONTEND=noninteractive
+
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends \
+      bc build-essential file ffmpeg fonts-liberation fonts-noto-cjk fonts-noto-color-emoji \
+      lsof psmisc python3-pil python3-pip python3-venv rsync sqlite3 sudo zstd \
+ && rm -rf /var/lib/apt/lists/*
+
+# The task may change its own machine: the pod is its boundary, and it is thrown away.
+RUN printf 'walnut ALL=(ALL) NOPASSWD:ALL\n' > /etc/sudoers.d/walnut && chmod 0440 /etc/sudoers.d/walnut
+
+COPY --from=node /usr/local/bin/node /usr/local/bin/node
+COPY --from=node /usr/local/lib/node_modules /usr/local/lib/node_modules
+RUN ln -sf ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm \
+ && ln -sf ../lib/node_modules/npm/bin/npx-cli.js /usr/local/bin/npx
+
+ARG BUN_VERSION=1.4.4
+RUN curl -fsSL https://bun.sh/install | BUN_INSTALL=/usr/local/bun bash -s "bun-v${BUN_VERSION}" \
+ && ln -sf /usr/local/bun/bin/bun /usr/local/bin/bun && ln -sf /usr/local/bun/bin/bun /usr/local/bin/bunx
+
+# Chromium's libraries and the browser itself, outside the home so every pod shares the layer.
+ARG PLAYWRIGHT_VERSION=1.58.2
+ENV PLAYWRIGHT_BROWSERS_PATH=/opt/ms-playwright
+RUN npx -y "playwright@${PLAYWRIGHT_VERSION}" install --with-deps chromium \
+ && chmod -R a+rwX /opt/ms-playwright && rm -rf /var/lib/apt/lists/* /root/.npm
+
+# The seed's home is the user's: Walnut and Claude Code installed there, the repositories
+# (build context `seed`, may be empty) checked out in ~/repos with their packages installed.
+COPY --from=seed --chown=walnut:walnut / /opt/walnut-seed/in/
+RUN mkdir -p /opt/walnut-seed/home && chown walnut:walnut /opt/walnut-seed /opt/walnut-seed/home
+USER walnut
+ENV HOME=/opt/walnut-seed/home
+RUN curl -fsSL https://claude.ai/install.sh | bash
+RUN set -e; mkdir -p "$HOME/repos"; \
+    for b in /opt/walnut-seed/in/*.git; do \
+      [ -d "$b" ] || continue; n="$(basename "$b" .git)"; d="$HOME/repos/$n"; \
+      git clone -q "file://$b" "$d"; cd "$d"; \
+      if [ -s "/opt/walnut-seed/in/$n.origin" ]; then git remote set-url origin "$(cat "/opt/walnut-seed/in/$n.origin")"; fi; \
+      if [ -f bun.lock ]; then bun install --frozen-lockfile; [ ! -f web/bun.lock ] || (cd web && bun install --frozen-lockfile); fi; \
+    done; rm -rf /opt/walnut-seed/in/*
+USER root
+ENV HOME=/root
+# The installers write the seed's own path into links; a new home needs them relative.
+RUN find /opt/walnut-seed/home/.local/bin -type l | while read -r l; do t="$(readlink "$l")"; case "$t" in /opt/walnut-seed/home/*) ln -sfn "/home/walnut/${t#/opt/walnut-seed/home/}" "$l"; chown -h walnut:walnut "$l";; esac; done
+# Every way a process gets its environment here: cron's jobs and the entrypoint read this file,
+# login shells the other. Node sizes its heap to a quarter of the pod, which a type check outgrows.
+RUN printf '%s\n' 'PLAYWRIGHT_BROWSERS_PATH=/opt/ms-playwright' 'NODE_OPTIONS=--max-old-space-size=6144' > /etc/environment \
+ && sed 's/^/export /' /etc/environment > /etc/profile.d/task-pod.sh

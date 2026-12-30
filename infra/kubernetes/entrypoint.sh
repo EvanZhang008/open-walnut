@@ -2,11 +2,13 @@
 # The main process of a Walnut host container (docs/reference/kubernetes-hosts.md).
 #
 # Runs as root only to do what cron needs, then everything Walnut does runs as the user:
-#   1. the home volume belongs to the user, and a new one gets the shell's start files;
+#   1. the home volume belongs to the user, and a new one gets the shell's start files and
+#      what the image keeps for a new home ($WALNUT_POD_SEED, a task pod's tools and checkouts);
 #   2. the crontab directory lives on the volume, so the daemon's @reboot line (written by
 #      `walnut daemon install`) is there on every start;
 #   3. cron starts, which runs that line: the daemon comes back with everything the volume holds;
-#   4. a home that never joined joins once, with the invite mounted at $WALNUT_POD_JOIN_FILE;
+#   4. a home that never joined joins once, with the invite mounted at $WALNUT_POD_JOIN_FILE
+#      or given in $WALNUT_POD_INVITE (a runtime that mounts no secret);
 #   5. the user's own start scripts run ($HOME/.config/walnut-pod/boot.d/*);
 #   6. it then waits on cron: cron ending ends the container, and Kubernetes starts it again.
 # A stop (the pod deleted, its node drained) is a shutdown: every process gets TERM and the
@@ -25,9 +27,12 @@ JOIN_FILE="${WALNUT_POD_JOIN_FILE:-/etc/walnut-join/invite}"
 STOP_SECONDS="${WALNUT_POD_STOP_SECONDS:-45}"
 POD_DIR="$H/.walnut-pod"
 NET_CONFIG="$H/.local/state/open-walnut/net/config.json"
+SEED="${WALNUT_POD_SEED:-/opt/walnut-seed/home}"
+SEEDED="$H/.walnut-seeded"
 
 log() { printf '%s walnut-pod: %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$*"; }
 as_user() { runuser -u "$U" -- env -i HOME="$H" USER="$U" LOGNAME="$U" SHELL=/bin/bash \
+  $(grep -E '^[A-Z_]+=[^[:space:]]+$' /etc/environment 2>/dev/null) \
   LANG="${LANG:-C.UTF-8}" PATH="$H/.local/bin:/usr/local/bin:/usr/bin:/bin" bash -lc "$1"; }
 # A directory root must own, as root made it: a link, a file, or a directory of anyone else's
 # (the user can rename root's away and make their own) is moved aside, never followed or kept.
@@ -42,6 +47,14 @@ if [ "$(stat -c %U "$H")" != "$U" ]; then chown -h "$U:$U" "$H"; log "gave $H to
 for f in .bashrc .profile .bash_logout; do
   if [ ! -e "$H/$f" ] && [ ! -L "$H/$f" ] && [ -e "/etc/skel/$f" ]; then runuser -u "$U" -- cp -n "/etc/skel/$f" "$H/$f"; fi
 done
+# The image's seed, once per home: copied as the user, never over a file already there. The mark
+# is written last, so a copy the pod's end cut short runs again.
+if [ -d "$SEED" ] && [ ! -e "$SEEDED" ]; then
+  t0=$(date +%s)
+  if runuser -u "$U" -- cp -a --update=none "$SEED/." "$H/" 2>/dev/null || runuser -u "$U" -- cp -a -n "$SEED/." "$H/"; then
+    runuser -u "$U" -- touch "$SEEDED"; log "filled the new home from the image in $(( $(date +%s) - t0 ))s"
+  else log "the image's seed could not be copied whole; the next start tries again"; fi
+fi
 
 # 2. cron reads /var/spool/cron/crontabs; keep it on the volume. cron refuses a crontab that is
 # not its user's own file with mode 0600, and the directory must be root:crontab 1730.
@@ -87,8 +100,8 @@ if [ -f "$CRONTAB" ]; then log "cron started; it starts the Walnut daemon from $
 # with a new one (Settings > Remote Hosts > Add a machine makes it).
 if [ -s "$NET_CONFIG" ]; then
   log "joined before: this host keeps its network key in $H"
-elif [ -s "$JOIN_FILE" ]; then
-  invite="$(tr -d '[:space:]' < "$JOIN_FILE")"
+elif [ -s "$JOIN_FILE" ] || [ -n "${WALNUT_POD_INVITE:-}" ]; then
+  if [ -s "$JOIN_FILE" ]; then invite="$(tr -d '[:space:]' < "$JOIN_FILE")"; else invite="$WALNUT_POD_INVITE"; JOIN_FILE='$WALNUT_POD_INVITE'; fi
   # Only the characters a link or a ticket has: the value goes into a shell line.
   case "$invite" in
     *[!A-Za-z0-9._~:/?=\&%+-]*) cmd="" ;;

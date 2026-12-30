@@ -1,0 +1,199 @@
+/**
+ * A pod as a host of this Walnut: its config row, its link, and its repository. The row is made by
+ * the network's own sync when the pod joins (core/net/net-rows.ts), marked here before anyone lists
+ * it, turned off while the pod sleeps (so nothing dials it) and removed with it.
+ */
+import { log } from '../../logging/index.js'
+import type { Config } from '../types.js'
+import type { PodRepoConfig } from './types.js'
+import { DROP_PACK, linesOf, MAKE_COPY, PICK_BASE, SEED_HEAD, WHAT_RUNS } from './scripts.js'
+
+/** Pods on their way in, by the name they join with: the row's mark (net-rows.ts asks). */
+const joining = new Map<string, { backend: string; task: string }>()
+export function expectPod(name: string, mark: { backend: string; task: string }): void { joining.set(name, mark) }
+/** The `pod` mark and label of a machine that joins under `name`, or null: it is no pod of ours. */
+export function podMarkFor(name: string): { backend: string; task?: string; controller?: boolean } | null { return joining.get(name) ?? null }
+
+type Row = Record<string, unknown> & { pod?: { backend: string; task?: string; controller?: boolean }; enabled?: boolean }
+
+async function editRow(name: string, edit: (row: Row) => Row | null): Promise<boolean> {
+  const { modifyConfigDoc } = await import('../config-store.js')
+  const changed = await modifyConfigDoc((doc) => {
+    const hosts = doc.hosts && typeof doc.hosts === 'object' ? { ...(doc.hosts as Record<string, Row>) } : {}
+    if (!Object.hasOwn(hosts, name)) return { write: false, result: false }
+    const next = edit({ ...hosts[name] })
+    if (!next) return { write: false, result: false }
+    hosts[name] = next
+    doc.hosts = hosts
+    return { write: true, result: true }
+  })
+  if (changed) {
+    const [{ bus, EventNames }, { forgetLinkTarget }] = await Promise.all([import('../event-bus.js'), import('../hosts/link.js')])
+    forgetLinkTarget(name)
+    bus.emit(EventNames.CONFIG_CHANGED, { key: 'hosts' }, ['web-ui'], { source: 'pods' })
+  }
+  return changed
+}
+
+export async function markPodRow(name: string, mark: { backend: string; task?: string; controller?: boolean }): Promise<void> {
+  await editRow(name, (r) => (JSON.stringify(r.pod) === JSON.stringify(mark) ? null : { ...r, pod: mark }))
+}
+
+/** Off: nothing dials it, and its link ends. On: dialled now. Only a pod's own row. */
+export async function setPodRowOn(name: string, on: boolean): Promise<void> {
+  const changed = await editRow(name, (r) => (!r.pod || r.pod.controller || (r.enabled !== false) === on ? null : { ...r, enabled: on }))
+  if (!on && changed) {
+    const { endHostLink } = await import('../hosts/host-link-end.js')
+    await endHostLink(name, undefined, { removed: false })
+  }
+}
+
+export async function podRowThere(name: string): Promise<boolean> {
+  const { getConfig } = await import('../config-manager.js')
+  return Object.hasOwn((await getConfig() as Config).hosts ?? {}, name)
+}
+
+/** Dial it and wait until it answers; false at the deadline. */
+export async function connectPod(name: string, deadlineMs: number): Promise<boolean> {
+  const { isDaemonConnected } = await import('../../providers/daemon-connection.js')
+  const until = Date.now() + deadlineMs
+  while (Date.now() < until) {
+    if (isDaemonConnected(name)) return true
+    const { connectHostNow } = await import('../hosts/host-connect-action.js')
+    await connectHostNow(name, { deadlineMs: Math.min(15_000, Math.max(1_000, until - Date.now())) }).catch(() => null)
+    if (isDaemonConnected(name)) return true
+    await new Promise((r) => setTimeout(r, 2_000))
+  }
+  return false
+}
+
+/** Why Claude Code cannot start there yet, asked now; null: it can. */
+export async function claudeNotReady(name: string): Promise<string | null> {
+  const { refreshHostReadiness, claudeSessionBlocker } = await import('../hosts/host-readiness.js')
+  await refreshHostReadiness(name, { force: true }).catch(() => null)
+  return claudeSessionBlocker(name)
+}
+
+async function run(host: string, script: string, args: string[], timeoutMs: number): Promise<{ code: number | null; stdout: string; stderr: string }> {
+  const { runScriptOnHost } = await import('../hosts/host-script.js')
+  return runScriptOnHost(host, { script, args, timeoutMs, maxOutputBytes: 64 * 1024 })
+}
+
+/** What runs in it besides Walnut itself (at most 5 lines); null: it did not say. */
+export async function whatRunsIn(name: string): Promise<string[] | null> {
+  try {
+    const r = await run(name, WHAT_RUNS, [], 15_000)
+    return r.code === 0 ? r.stdout.split('\n').map((l) => l.trim()).filter(Boolean) : null
+  } catch { return null }
+}
+
+export interface CopyPlace { host: string; cwd: string }
+
+/**
+ * The task's own copy of its repository in the pod, from the newest commit its source has: the
+ * folder the start would have used, or the repository's configured source. The commits the image's
+ * checkout lacks travel as one pack.
+ */
+export async function makeCopy(input: { pod: string; taskId: string; repo: PodRepoConfig; from?: CopyPlace }): Promise<{ cwd: string; sha: string; setup?: number; note?: string }> {
+  const { pod, repo, taskId } = input
+  const { ensureTaskDirOnHost } = await import('../sessions/task-dir-place.js')
+  const made = await ensureTaskDirOnHost(taskId, pod)
+  if ('error' in made) throw new Error(made.error)
+  const have = (await run(pod, SEED_HEAD, [repo.name], 20_000)).stdout.trim()
+  let sha = ''
+  let pack = ''
+  let note: string | undefined
+  const src = repo.source
+  const places: Array<{ host: string; path: string; ref: string }> = []
+  if (input.from) places.push({ host: input.from.host || '__local__', path: input.from.cwd, ref: src && src.host === (input.from.host || '__local__') ? src.ref : '' })
+  if (src && !places.some((p) => p.host === src.host)) places.push(src)
+  for (const p of places) {
+    try {
+      const r = await run(p.host, PICK_BASE, [p.path, p.ref, have], 120_000)
+      const out = linesOf(r.stdout)
+      if (r.code !== 0 || !out.sha || out.unknown) { log.session.info('pods: no base from here', { pod, host: p.host, code: r.code, unknown: out.unknown, stderr: r.stderr.slice(-300) }); continue }
+      if (out.pack) {
+        const { relayFile } = await import('../transfer/daemon-transfer-client.js')
+        const to = `${made.path}/base.pack`
+        try { await relayFile(p.host, out.pack, pod, to, {}) } finally { void run(p.host, DROP_PACK, [out.pack], 15_000).catch(() => {}) }
+        pack = to
+      }
+      sha = out.sha
+      break
+    } catch (err) {
+      log.session.warn('pods: the source of its code did not answer', { pod, host: p.host, error: (err as Error).message })
+    }
+  }
+  if (!sha && places.length) note = `The newest commits could not be read from ${places.map((p) => p.host).join(' or ')}, so this copy starts from the remote's main.`
+  const r = await run(pod, MAKE_COPY, [repo.name, repo.url, sha, pack, made.path, `walnut/${taskId}`, repo.setup ?? ''], 600_000)
+  const out = linesOf(r.stdout)
+  if (r.code !== 0 || !out.cwd) throw new Error(`Its copy of ${repo.name} could not be made: ${(r.stderr || r.stdout).trim().split('\n').slice(-2).join(' ').slice(0, 300) || `exit ${r.code}`}`)
+  return { cwd: out.cwd, sha: out.sha, ...(out.setup !== undefined ? { setup: Number(out.setup) } : {}), ...(note ? { note } : {}) }
+}
+
+/** Files a task names that are not in its repository: copied in, so a brief written elsewhere can be read. */
+export async function bringFiles(input: { pod: string; taskId: string; from: string; paths: string[] }): Promise<Array<{ from: string; to: string }>> {
+  const MAX_FILES = 20, MAX_BYTES = 50 * 1024 * 1024
+  const out: Array<{ from: string; to: string }> = []
+  if (!input.paths.length) return out
+  const listed = await run(input.from, 'for p in "$@"; do if [ -f "$p" ] && [ -r "$p" ]; then printf "%s\\t%s\\n" "$(wc -c < "$p" | tr -d " ")" "$p"; fi; done', input.paths.slice(0, 60), 20_000).catch(() => null)
+  const files = (listed?.stdout ?? '').split('\n').map((l) => l.split('\t')).filter((f) => f.length === 2 && Number(f[0]) <= MAX_BYTES).slice(0, MAX_FILES)
+  const { taskDirForHost } = await import('../sessions/task-dir-place.js')
+  const dir = await taskDirForHost(input.taskId, input.pod)
+  if (!dir || !files.length) return out
+  const { relayFile } = await import('../transfer/daemon-transfer-client.js')
+  const taken = new Set<string>()
+  for (const [, from] of files) {
+    const base = from.split('/').pop()!.replace(/[^\w.@+-]+/g, '_') || 'file'
+    let name = base
+    for (let i = 2; taken.has(name); i++) name = `${i}-${base}`
+    taken.add(name)
+    const to = `${dir}/brought/${name}`
+    try {
+      await run(input.pod, 'mkdir -p "$1"', [`${dir}/brought`], 10_000)
+      await relayFile(input.from, from, input.pod, to, {})
+      out.push({ from, to })
+    } catch (err) { log.session.warn('pods: a file the task names could not be brought', { pod: input.pod, from, error: (err as Error).message }) }
+  }
+  return out
+}
+
+/**
+ * A plugin that sets up each new machine may list it in its settings, one entry per host. Pods come
+ * and go by the dozen, and such a list is for machines a person looks at: the pod's entries leave it
+ * once the pod is set up, and what the plugin installed on the pod works on. True when one was there.
+ */
+export async function unlistPodInPlugins(name: string): Promise<boolean> {
+  const { modifyConfigDoc } = await import('../config-store.js')
+  const changed = await modifyConfigDoc((doc) => {
+    const plugins = doc.plugins && typeof doc.plugins === 'object' && !Array.isArray(doc.plugins) ? { ...(doc.plugins as Record<string, unknown>) } : {}
+    let dropped = false
+    for (const [id, settings] of Object.entries(plugins)) {
+      if (!settings || typeof settings !== 'object' || Array.isArray(settings)) continue
+      for (const [key, list] of Object.entries(settings as Record<string, unknown>)) {
+        if (!Array.isArray(list)) continue
+        const next = list.filter((e) => !(e && typeof e === 'object' && (e as { host?: unknown }).host === name))
+        if (next.length === list.length) continue
+        plugins[id] = { ...(plugins[id] as object), [key]: next }
+        dropped = true
+      }
+    }
+    if (dropped) doc.plugins = plugins
+    return { write: dropped, result: dropped }
+  })
+  if (changed) {
+    const { bus, EventNames } = await import('../event-bus.js')
+    bus.emit(EventNames.CONFIG_CHANGED, { key: 'plugins' }, ['web-ui'], { source: 'pods' })
+  }
+  return changed
+}
+
+/** Its host is gone for good: the network, the plugins' settings and grants forget the machine, and its row goes. */
+export async function removePodHost(name: string): Promise<void> {
+  joining.delete(name)
+  await unlistPodInPlugins(name).catch(() => false)
+  await (await import('../hosts/hub-port-grants.js')).dropHubGrantsOfHost(name).catch(() => 0)
+  if (!await podRowThere(name)) return
+  const { removeMachine } = await import('../net/net-mac.js')
+  await removeMachine(name)
+}

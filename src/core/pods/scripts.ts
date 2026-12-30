@@ -1,0 +1,111 @@
+/**
+ * The scripts the leader runs on a pod and on the machine its code comes from (POSIX sh, run by
+ * hosts/host-script.ts). Nothing here writes to the source checkout: the commits a pod lacks
+ * leave it as a pack, with no ref made.
+ */
+
+/**
+ * On the source host. $1 its checkout, $2 the ref of its newest main ('' : none known), $3 the
+ * commit the pod already has ('' : none). Prints `sha=<commit>` and, when the pod lacks commits,
+ * `pack=<file>`. The commit: the newest main, or the checkout's own HEAD when that branch has
+ * commits of its own from the last 14 days (a feature branch, a lead's copy).
+ */
+export const PICK_BASE = `
+set -eu
+cd "$1"
+top=$(git rev-parse --show-toplevel); cd "$top"
+head=$(git rev-parse HEAD)
+main=''
+if [ -n "$2" ]; then main=$(git rev-parse -q --verify "$2^{commit}" || true); fi
+sha=$head
+if [ -n "$main" ]; then
+  if git merge-base --is-ancestor "$head" "$main" 2>/dev/null; then sha=$main
+  else
+    age=$(( $(date +%s) - $(git log -1 --format=%ct "$head") ))
+    if [ "$age" -gt 1209600 ]; then sha=$main; fi
+  fi
+fi
+echo "sha=$sha"
+have=''
+if [ -n "$3" ] && git cat-file -e "$3^{commit}" 2>/dev/null; then have=$3; fi
+if [ -n "$3" ] && [ -z "$have" ]; then echo "unknown=$3"; exit 0; fi
+if [ "$sha" = "$have" ]; then exit 0; fi
+d=$(mktemp -d "\${HOME}/.walnut-pod-pack.XXXXXX")
+if [ -n "$have" ]; then printf '%s\\n^%s\\n' "$sha" "$have"; else printf '%s\\n' "$sha"; fi | git pack-objects --revs --thin --stdout -q > "$d/base.pack"
+echo "pack=$d/base.pack"
+`
+
+/** On the source host, afterwards: drop the pack file ($1), only one this script's sibling made. */
+export const DROP_PACK = `
+case "$1" in "$HOME"/.walnut-pod-pack.*/base.pack) rm -f "$1"; rmdir "$(dirname "$1")" ;; esac
+`
+
+/** On a pod: the commit its image's checkout ~/repos/$1 is at, or nothing. */
+export const SEED_HEAD = `git -C "$HOME/repos/$1" rev-parse -q --verify HEAD 2>/dev/null || true`
+
+/**
+ * On a pod. $1 repository name, $2 its URL, $3 the commit to work from ('' : the remote's default
+ * branch), $4 a pack with it ('' : none), $5 the task's folder, $6 its branch, $7 a setup command.
+ * Idempotent: a copy already there is kept as it is. Prints `cwd=`, `sha=` and `setup=<exit code>`.
+ */
+export const MAKE_COPY = `
+set -eu
+seed="$HOME/repos/$1"; dest="$5/$1"
+mkdir -p "$5" "$HOME/repos"
+if [ ! -d "$dest/.git" ]; then
+  if [ ! -d "$seed/.git" ]; then git clone -q "$2" "$seed"; fi
+  sha=$3
+  if [ -n "$4" ]; then git -C "$seed" index-pack --stdin --fix-thin < "$4" >/dev/null; rm -f "$4"; fi
+  if [ -z "$sha" ] || ! git -C "$seed" cat-file -e "$sha^{commit}" 2>/dev/null; then
+    git -C "$seed" fetch -q origin
+    sha=$(git -C "$seed" rev-parse -q --verify origin/HEAD 2>/dev/null || git -C "$seed" rev-parse FETCH_HEAD)
+  fi
+  # A branch for it: a later cleanup of the seed never drops what the copies borrow from it, and a
+  # clone of a seed with a cut history, which git copies instead of sharing, takes branches only.
+  git -C "$seed" update-ref "refs/heads/walnut-base-$sha" "$sha"
+  rm -rf "$dest.tmp"
+  git clone -q --shared --no-checkout "$seed" "$dest.tmp"
+  git -C "$dest.tmp" remote remove origin
+  git -C "$dest.tmp" remote add origin "$2"
+  git -C "$dest.tmp" checkout -q -b "$6" "$sha"
+  # Where its own commits begin: what a hand-over of them (a bundle) starts after.
+  git -C "$dest.tmp" config walnut.base "$sha"
+  mv "$dest.tmp" "$dest"
+fi
+echo "cwd=$dest"
+echo "sha=$(git -C "$dest" rev-parse HEAD)"
+if [ -n "$7" ] && [ ! -e "$5/.setup-done" ]; then
+  code=0; (cd "$dest" && bash -lc "$7") > "$5/setup.log" 2>&1 || code=$?
+  if [ "$code" = 0 ]; then touch "$5/.setup-done"; fi
+  echo "setup=$code"
+fi
+`
+
+/**
+ * On a pod: what runs there besides Walnut's own programs, one line each (none: it may sleep).
+ * Idle shells do not count; a shell's child does.
+ */
+export const WHAT_RUNS = `
+me=$$
+ps -u "$(id -u)" -o pid=,ppid=,args= | awk -v me="$me" '
+  { pid=$1; par[pid]=$2; exe[pid]=$3; $1=""; $2=""; sub(/^ +/, ""); a[pid]=$0 }
+  END {
+    # This very run: its shell, and what started it.
+    for (x=me; x in par && !(x in up); x=par[x]) up[x]=1
+    for (p in a) {
+      s=a[p]; e=exe[p]
+      if (p in up || par[p]==me) continue
+      if (e ~ /\\/(walnut-net|coderelay)[^\\/]*$/ || e ~ /\\/\\.?open-walnut(-host)?\\// || e ~ /(^|\\/)(tini|dtach|cron)$/) continue
+      if (e ~ /(^|\\/)-?(ba|z|da)?sh$/ && (s ~ /daemon-boot\\.sh|walnut-pod-entrypoint/ || s !~ / [^-]/)) continue
+      if (e=="sleep" && a[par[p]] ~ /daemon-boot\\.sh/) continue
+      print substr(s, 1, 120)
+    }
+  }' | head -5
+`
+
+/** The `key=value` lines of a script's output. */
+export function linesOf(stdout: string): Record<string, string> {
+  const out: Record<string, string> = {}
+  for (const l of stdout.split('\n')) { const m = /^([a-z]+)=(.*)$/.exec(l.trim()); if (m) out[m[1]] = m[2] }
+  return out
+}

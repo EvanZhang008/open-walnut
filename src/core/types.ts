@@ -866,6 +866,9 @@ export interface StartQueueEntry {
    *  (sessions/capable-host-wait.ts): `host` and `params.host` hold the selector. An older Walnut
    *  replays it once, and refuses it while those machines are still away. */
   wait_for_host?: true;
+  /** It waits for its own pod to be ready (core/pods/start.ts); the pod's own words are on `task.pod`.
+   *  An older Walnut replays it once, on an ordinary host. */
+  wait_for_pod?: true;
   /** Why the work waits for a Mac in particular (hosts/mac-tools-place.ts macToolsNeed: "it is tagged
    *  mac-only"): the status and task_get's execution say it. An older Walnut ignores it. */
   mac_why?: string;
@@ -1396,6 +1399,8 @@ export interface Task {
   /** The task's isolated workspace, when it asked for one (src/core/workspaces/).
    *  Records its host. Local-only, payload blob; never pushed to sync backends. */
   workspace?: import('./workspaces/types.js').TaskWorkspace;
+  /** The Kubernetes pod made for this task (core/pods/types.ts). */
+  pod?: import('./pods/types.js').TaskPod | null;
   /** ISO timestamp — server-side lastModified from last successful push response.
    *  Used for echo detection on pull. Local-only, never pushed to remote. */
   _syncedAt?: string;
@@ -1966,6 +1971,9 @@ export interface Config {
     /** Set only on the row config-manager injects for the paired cloud box
      *  (core/hosts/cloud-box-host.ts). Never written to config.yaml. */
     cloud_box?: boolean;
+    /** This row is a task's own pod, or the controller of a pod backend: the pickers, placement and the
+     *  host lists leave it out (core/pods/rows.ts), and Walnut alone turns it on and off. */
+    pod?: { backend: string; task?: string; controller?: boolean };
     /** What this host keeps a read copy of, for its sessions to read while this
      *  Mac cannot answer (core/host-replica.ts). Each is on unless set false; a
      *  kind turned off is removed from the host. Its own work (sessions, their
@@ -2530,6 +2538,8 @@ export interface Config {
      */
     merge_recheck?: boolean;
   };
+  /** Pods of a Kubernetes cluster that coding tasks run in, one each (core/pods/types.ts, docs/reference/kubernetes-pods.md). */
+  pods?: import('./pods/types.js').PodsConfig;
   /** Audio capture configuration (system audio recording) */
   audio?: {
     /** Bundle IDs of apps to exclude from recording (e.g. 'com.spotify.client') */

@@ -20266,6 +20266,11 @@ export class SessionRunner {
       log.session.info('processNext: held while a leader switch hands its data home over', { sessionId })
       return
     }
+    // Its host is a pod that sleeps (core/pods/manager.ts): the wake starts, and the rows go once it is linked.
+    if (stopRecord?.host?.startsWith('pod-') && await (await import('../core/pods/manager.js')).wakeForHost(stopRecord.host, 'a message for its session')) {
+      log.session.info('processNext: its pod is asleep; the rows wait for it to wake', { sessionId, host: stopRecord.host })
+      return
+    }
     const stopFence = stopRecord?.stopRequest?.id ?? null
     // Its folder was in its task's own directory and is gone: moved there first, whichever engine or
     // host starts it, so the rows go straight out instead of failing once (session-folder-prep.ts).

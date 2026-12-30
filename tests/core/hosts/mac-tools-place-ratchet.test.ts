@@ -34,6 +34,7 @@ const CALLERS: Record<string, { asks?: string; why: string }> = {
   'src/core/hosts/placement.ts': { why: 'choosePlacement: the pin goes to a Mac (macToolsDecision) where the server is no Mac; words alone fall back to load, saying so' },
   'src/core/sessions/start-placement.ts': { why: 'a first start and every skip: stays on its Mac, else goes to a Mac, waits, is refused, or stays saying so' },
   'src/core/sessions/task-launch-plan.ts': { asks: 'src/core/sessions/launch-place.ts', why: 'an ancestor\'s folder on the server keeps Mac-tools work only where the server is a Mac (ancestorFolderYields)' },
+  'src/core/pods/start.ts': { asks: 'src/core/sessions/start-placement.ts', why: 'work that needs a Mac\'s tools never gets a pod: its start goes on to placement, which asks the platform' },
   'src/core/routines/run-placement.ts': { why: 'a routine run\'s portable work needs a host tagged macos where the server is no Mac' },
   'src/core/routines/run-admission.ts': { why: 'a routine run: never admitted on a server that is no Mac on strong evidence; goes to a Mac, waits for one, or fails' },
   'src/core/routines/offline-run.ts': { why: 'a detached run: refused where the leader is a Mac (as before), else only for a host tagged macos' },

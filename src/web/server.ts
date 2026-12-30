@@ -193,6 +193,7 @@ import { triggerTemplatesV1Router } from './routes/trigger-templates-v1.js'
 import { projectsV1Router } from './routes/projects-v1.js'
 import { taskExtrasV1Router } from './routes/task-extras-v1.js'
 import { transferV1Router } from './routes/transfer-v1.js'
+import { podsV1Router } from './routes/pods-v1.js'
 import { hostsFleetV1Router } from './routes/hosts-fleet-v1.js'
 import { hostExecV1Router } from './routes/host-exec-v1.js'
 import { subagentsV1Router } from './routes/subagents-v1.js'
@@ -3294,6 +3295,14 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
     startWorkspaceWatch()
   }
 
+  // ── Task pods: wake, sleep and what a restart left on its way (src/core/pods/).
+  if (bootPolicy('task-pods')) {
+    const { startPodWatch } = await import('../core/pods/watch.js')
+    startPodWatch()
+    const { startPodClosing } = await import('../core/pods/closing.js')
+    startPodClosing()
+  }
+
   // ── Task Boards: a deleted task takes its board with it, and the reminders
   // clock (src/core/boards/board-reminders.ts) runs; both primary only.
   {
@@ -3919,6 +3928,7 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
   // (tests/web/v1-route-shadow-ratchet.test.ts).
   app.use('/api/v1', taskMoveV1Router)
   app.use('/api/v1', hostsFleetV1Router)
+  app.use('/api/v1', podsV1Router)
   app.use('/api/v1', hostExecV1Router)
   app.use('/api/v1', subagentsV1Router)
   app.use('/api/v1', hostCopyV1Router)

@@ -188,6 +188,14 @@ export function dropHubGrantsNotDeclared(declared: ReadonlyMap<string, ReadonlyS
   })
 }
 
+/** The host is gone for good: its grants go with it, whoever made them. */
+export function dropHubGrantsOfHost(host: string): Promise<number> {
+  return mutate((list) => {
+    const next = list.filter((g) => g.host !== host)
+    return next.length === list.length ? { next: null, result: 0 } : { next, result: list.length - next.length }
+  })
+}
+
 /** Tests: point the store at a temp file (null = back to WALNUT_HOME); forgets what was read. */
 export function setHubPortGrantsFileForTest(f: string | null): void {
   fileOverride = f

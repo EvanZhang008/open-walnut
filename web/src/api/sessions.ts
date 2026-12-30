@@ -1461,7 +1461,7 @@ export interface QuickStartTaskMeta {
 /** The quick-start route's answer. `sessionId` is present when the engine takes a preassigned id
  *  (an ACP engine's provider issues its own and omits it); `continued` when the task already had a
  *  conversation and the message went on in that session (src/web/routes/sessions.ts). */
-export type QuickStartResult = { taskId: string; task: unknown; sessionId?: string; continued?: boolean; preparing?: boolean; workspaceError?: string };
+export type QuickStartResult = { taskId: string; task: unknown; sessionId?: string; continued?: boolean; preparing?: boolean; workspaceError?: string; /** Its own Kubernetes pod opens first; the session starts in it. */ opening_pod?: boolean };
 
 export async function quickStartSession(opts: {
   cwd: string;
@@ -1469,7 +1469,9 @@ export async function quickStartSession(opts: {
    *  client filled in (the task's, the last launch's), which a VP or lead does not keep: it runs
    *  in its own task directory (server: sessions/org-own-folder.ts). */
   cwdChosen?: boolean;
+  /** A machine, or `pod:<cluster>`: a Kubernetes pod of the task's own (`podFrom`: the machine `cwd` is on). */
   host?: string;
+  podFrom?: string;
   message: string;
   model?: string;
   mode?: string;

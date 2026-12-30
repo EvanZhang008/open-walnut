@@ -28,6 +28,7 @@ import { DraftProjectMenu } from './DraftProjectMenu';
 import type { DraftColumn } from './draft-column';
 import { sourceArrayFields } from './draft-project-start';
 import type { DraftWhere } from './useDraftWhere';
+import { podOptionLine } from './draft-pod';
 import { hostLine, lastUsedParts, type LinePart } from './draft-work-in';
 
 export type RowMenu = null | { kind: 'where'; query: string } | { kind: 'host' } | { kind: 'project' };
@@ -150,10 +151,12 @@ function FieldOpen({ testId, label, open, onClick }: { testId: string; label: st
 
 function HostCrumb({ where, hostRef, onClick, open }: { where: DraftWhere; hostRef: RefObject<HTMLButtonElement | null>; onClick?: () => void; open: boolean }) {
   const key = where.hostKey;
-  const name = where.hostName(key);
+  // In a pod of its own the row names the cluster; its folder stays the one the pod's copy is made from.
+  const pod = where.pod.current;
+  const name = pod?.label ?? where.hostName(key);
   const content = (
     <>
-      {key === '__local__' ? <span className="draft-v6-dot is-on" aria-hidden="true" /> : <HostStatusDot host={key} label={name} className="draft-v6-host-dot" />}
+      {pod || key === '__local__' ? <span className="draft-v6-dot is-on" aria-hidden="true" /> : <HostStatusDot host={key} label={name} className="draft-v6-host-dot" />}
       <span className="draft-v6-host-name wn-meta">{name}</span>
     </>
   );
@@ -275,7 +278,7 @@ function HostMenu({ where, onDone }: { where: DraftWhere; onDone: () => void }) 
     <div role="listbox" aria-label="Runs on">
       <div className="draft-v6-menu-title">Runs on</div>
       {where.hosts.map((h) => {
-        const current = h.key === where.hostKey;
+        const current = !where.pod.current && h.key === where.hostKey;
         return (
           <button key={h.key} type="button" role="option" aria-selected={current} className="draft-v6-option wn-pick-row"
             data-testid={`draft-v6-host-${h.key}`} title={h.title} onClick={() => { where.pickHost(h.key); onDone(); }}>
@@ -287,6 +290,16 @@ function HostMenu({ where, onDone }: { where: DraftWhere; onDone: () => void }) 
           </button>
         );
       })}
+      {where.pod.options.map((o) => (
+        <button key={o.backend} type="button" role="option" aria-selected={where.pod.current?.backend === o.backend} className="draft-v6-option wn-pick-row"
+          data-testid={`draft-v6-pod-${o.backend}`} title={podOptionLine(o, where.hostName(where.hostKey))} onClick={() => { where.pod.pick(`pod:${o.backend}`); onDone(); }}>
+          <span className="draft-v6-dot is-on" aria-hidden="true" />
+          <span className="draft-v6-option-text">
+            <span className="draft-v6-option-name wn-title wn-pick-name">{o.label}</span>
+            <span className="draft-v6-option-line">{podOptionLine(o, where.hostName(where.hostKey))}</span>
+          </span>
+        </button>
+      ))}
     </div>
   );
 }

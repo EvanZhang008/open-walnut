@@ -369,6 +369,10 @@ sessionsRouter.post('/quick-start', async (req: Request, res: Response, next: Ne
     const fromProject = await quickStartBodyFromProject(req.body as Record<string, unknown>)
     if (fromProject && 'refuse' in fromProject) { res.status(fromProject.refuse.status).json(fromProject.refuse.body); return }
     if (fromProject) req.body = fromProject.body
+    // `host: 'pod:<backend>'`: the task gets a pod of its own (core/pods/start.ts). Until then it is
+    // filed where its folder is (`podFrom`, the machine the draft's folder is on), and it starts there if no pod opens.
+    const podHost = typeof req.body?.host === 'string' && req.body.host.startsWith('pod:') ? req.body.host as string : undefined
+    if (podHost) req.body = { ...req.body, host: typeof req.body.podFrom === 'string' && req.body.podFrom !== '__local__' ? req.body.podFrom : undefined, workspace: undefined }
     const { cwd: rawCwdIn, host, message, model: rawModel, mode, effort: rawEffort, images, taskId: existingTaskId, taskMeta, project, projectFromFolder, intent, createCwd, engine, walnutAgent, agentId, overrideReadiness, ownTaskDir } = req.body as {
       cwd: string
       host?: string
@@ -826,7 +830,7 @@ sessionsRouter.post('/quick-start', async (req: Request, res: Response, next: Ne
         // Resolved above, the project's default and the global one included.
         engineDecided: true,
         preassignedSessionId,
-        ...(wsPlan?.defer ? { deferStart: true, preassignedSessionId: undefined } : {}),
+        ...(wsPlan?.defer || podHost ? { deferStart: true, preassignedSessionId: undefined } : {}),
         ...(overrideReadiness === true ? { overrideReadiness: true } : {}),
         hostGate: { checked: true },
         // Client project seed (project-header "+ → Add session"). fixWalnutExtras
@@ -872,6 +876,18 @@ sessionsRouter.post('/quick-start', async (req: Request, res: Response, next: Ne
       const continuedSid = continuedSessionOf(updatedTask)
       if (continuedSid) {
         res.json({ taskId: updatedTask.id, task: updatedTask, sessionId: continuedSid, continued: true })
+        return
+      }
+      if (podHost) {
+        const { startSessionForTask } = await import('../../core/sessions/task-start.js')
+        const started = await startSessionForTask({
+          taskIdPrefix: updatedTask.id, host: podHost, podFrom: { host: host ?? '__local__', cwd }, message: sessionMessage,
+          ...(model ? { model } : {}), ...(launchMode ? { mode: launchMode } : {}), ...(launchEffort ? { effort: launchEffort as never } : {}),
+          ...(effectiveEngine ? { engine: effectiveEngine as never } : {}), byPerson: true, expectReply: false,
+          source: startRouteSource('quick-start', req), requestedAt: new Date(requestTs).toISOString(),
+        })
+        const { getTask } = await import('../../core/task-manager.js')
+        res.json({ taskId: updatedTask.id, task: await getTask(updatedTask.id), ...(started.sessionId ? { sessionId: started.sessionId } : { opening_pod: true }) })
         return
       }
       if (wsPlan?.begin) {

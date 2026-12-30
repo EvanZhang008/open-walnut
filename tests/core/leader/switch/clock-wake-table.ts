@@ -151,6 +151,8 @@ export const WAKE_CLOCKS: Record<string, Wake[]> = {
   'src/core/usage-watch/record.ts': [UNREAD],
   'src/core/usage-watch/runtime.ts': [UNREAD],
   'src/core/user-status-sync.ts': [UNREAD],
+  'src/core/pods/watch.ts': [['turn', 'runPeriodic(\'task-pods\')']],
+  'src/core/pods/closing.ts': [['turn', 'runPeriodic(\'pod-closing\')']],
   'src/core/workspaces/watch.ts': [['turn', 'runPeriodic(\'workspace-merge-recheck\'), last in the order']],
   'src/integrations/calendar/service.ts': [UNREAD],
   'src/integrations/git-sync-apply-journal.ts': [UNREAD],

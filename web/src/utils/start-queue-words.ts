@@ -6,6 +6,6 @@
 import { queuedWaitingOn } from '@open-walnut/user-status';
 import { localHostWords } from '@/utils/host-display-label';
 
-export function startQueueWords(q: { host?: string; reason?: string; mac_why?: string }): string {
+export function startQueueWords(q: { host?: string; reason?: string; mac_why?: string; wait_for_pod?: true }): string {
   return queuedWaitingOn(q, localHostWords());
 }

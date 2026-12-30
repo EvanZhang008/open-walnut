@@ -141,6 +141,15 @@ export const EXPERIMENTAL_FEATURES = [
     default: false,
   },
   {
+    id: 'task_pods',
+    category: 'code',
+    name: 'Coding tasks run in your Kubernetes cluster',
+    description: 'A new coding task on a repository you chose gets a pod of its own in a cluster you set up, instead of sharing one machine with the others. The pod sleeps when nothing runs on it, wakes when you or an agent write to the task, and goes, with its disk, two days after the task is done, once nothing on it would be lost. At most as many pods as you allow are awake, and none opens past your monthly amount. Machines in a cluster cost money.',
+    summary: 'A new coding task on a chosen repository runs in a pod of its own, which sleeps when idle. Costs money.',
+    default: false,
+    ownSwitchOnly: true,
+  },
+  {
     id: 'workspace_fresh_base',
     category: 'code',
     name: 'New code tasks start from the newest main',

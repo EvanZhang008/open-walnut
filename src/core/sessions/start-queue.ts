@@ -94,7 +94,7 @@ export async function waitForHostSlot(params: SessionStartParams, detail: HostsF
  * for a Mac that placement chose (capable-host-wait.ts waitForMac) keeps no host, so the replay
  * is placed again.
  */
-export async function queueStart(params: SessionStartParams, taskId: string, what: { host: string; reason: string; wait: 'slot' | 'host'; placed?: boolean; macWhy?: string }, detail?: HostsFullDetail): Promise<SessionStartResult> {
+export async function queueStart(params: SessionStartParams, taskId: string, what: { host: string; reason: string; wait: 'slot' | 'host' | 'pod'; placed?: boolean; macWhy?: string }, detail?: HostsFullDetail): Promise<SessionStartResult> {
   const { getTask, updateTaskRaw } = await import('../task-manager.js');
   const { getSessionByClaudeId } = await import('../session-tracker.js');
   const caller = params.callerSid ? await getSessionByClaudeId(params.callerSid).catch(() => null) : null;
@@ -105,7 +105,7 @@ export async function queueStart(params: SessionStartParams, taskId: string, wha
     // The outside program that asked it (core/program-owner.ts): the hash of its key, never the key.
     ...(params.callerProgram ? { caller_program: { label: params.callerProgram.label, host: params.callerProgram.host, key_hash: params.callerProgram.keyHash } } : {}),
     ...(!caller ? { source: params.source } : {}),
-    host: what.host, reason: what.reason, ...(what.wait === 'slot' ? { wait_for_slot: true as const } : { wait_for_host: true as const }),
+    host: what.host, reason: what.reason, ...(what.wait === 'slot' ? { wait_for_slot: true as const } : what.wait === 'pod' ? { wait_for_pod: true as const } : { wait_for_host: true as const }),
     ...(what.macWhy ? { mac_why: what.macWhy } : {}),
     params: {
       // A wait for a machine keeps where it asked to run: the selector and its folder as chosen.
@@ -114,6 +114,8 @@ export async function queueStart(params: SessionStartParams, taskId: string, wha
         ...(params.cwd !== undefined ? { cwd: params.cwd } : {}),
         ...(params.createCwd ? { createCwd: true } : {}), ...(params.cwdChosen ? { cwdChosen: true } : {}),
       } : {}),
+      // A pod asked for by name is asked for again by the replay (core/pods/start.ts).
+      ...(what.wait === 'pod' && params.host !== undefined ? { host: params.host } : {}),
       ...(params.message !== undefined ? { message: params.message } : {}),
       ...(params.model !== undefined ? { model: params.model } : {}),
       ...(params.mode !== undefined ? { mode: params.mode } : {}),
@@ -467,6 +469,9 @@ async function drainNow(opts: { notBefore?: number }): Promise<DrainResult> {
       if (entry.wait_for_slot && err instanceof HostsFullError) { out.held.push(t.id); continue; }
       // A wait for a machine that has what it asks for: held while one is out of reach (or full).
       if (entry.wait_for_host && err instanceof HostsFullError) { out.held.push(t.id); continue; }
+      // Its pod is still opening (core/pods/start.ts); one that failed starts elsewhere instead of throwing.
+      if (entry.wait_for_pod && (err as Error | null)?.name === 'PodNotReadyError') { out.held.push(t.id); continue; }
+      if (entry.wait_for_pod && err instanceof HostsFullError) { out.held.push(t.id); continue; }
       const hostWait = entry.wait_for_host ? await import('./capable-host-wait.js') : null;
       if (hostWait && await hostWait.stillWaitingForHost(entry, err, t.id)) { out.held.push(t.id); continue; }
       // The user cancelled it while it was placed: nothing started, the cancel is on the task.
@@ -503,6 +508,9 @@ function drainLogged(): Promise<void> {
       log.session.warn('start queue: pass failed', { error: err instanceof Error ? err.message : String(err) });
     });
 }
+
+/** Something a queued start waits for is there: a pass now, not at the next tick. */
+export function pokeStarts(): void { if (live) void drainLogged(); }
 
 /** On the primary, after boot. */
 export async function startStartQueue(opts: { ephemeral?: boolean; cloud?: boolean } = {}): Promise<{ stop(): void }> {

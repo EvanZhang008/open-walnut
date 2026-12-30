@@ -12,6 +12,7 @@
  */
 import { getConfig } from '../core/config-manager.js'
 import { withoutOwnRows } from '../core/hosts/this-machine-row.js'
+import { isPodRow } from '../core/pods/rows.js'
 import { getDaemonPoolStatus } from '../providers/daemon-connection.js'
 
 export interface DaemonHealthRow {
@@ -22,7 +23,7 @@ export interface DaemonHealthRow {
   bridgeConnected: boolean | null
 }
 
-/** Every configured host but the leading machine's own row (hosts/this-machine-row.ts), with its link now. */
+/** Every configured host but the leading machine's own row (hosts/this-machine-row.ts) and pods, which sleep (core/pods/rows.ts), with its link now. */
 export async function daemonHealthRows(): Promise<DaemonHealthRow[]> {
   const config = await getConfig()
   const hosts = config.hosts ?? {}
@@ -30,7 +31,7 @@ export async function daemonHealthRows(): Promise<DaemonHealthRow[]> {
   try {
     active = new Map(getDaemonPoolStatus().map((d) => [d.host, d]))
   } catch { /* pool not ready */ }
-  return withoutOwnRows(config, Object.entries(hosts)).map(([key, def]) => ({
+  return withoutOwnRows(config, Object.entries(hosts)).filter(([, def]) => !isPodRow(def)).map(([key, def]) => ({
     host: key,
     label: def.label ?? def.hostname,
     connected: active.get(key)?.connected ?? false,

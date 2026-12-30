@@ -146,6 +146,8 @@ import { keptChatKey, useKeptChatScrollers } from '@/components/common/KeptBox';
 import { draftProjectStart, leaveForFolderPick, projectStartEligible, projectStartRequest, projectStartRefusalWords, settleProjectStart, startReadsDraftWorkspace, startSourceOf, type ProjectStartRequest } from '@/components/sessions/draft-project-start';
 import { sendsFolderProject, stampFolderDetection, withDetectedOwner } from '@/components/sessions/draft-work-in';
 import { forgetDraftWhere } from '@/components/sessions/useDraftWhere';
+import { forgetDraftPod, podLaunchOf } from '@/components/sessions/draft-pod';
+import { LaunchWaitPanel } from '@/components/pods/PodOpeningPanel';
 import { knownHomeOf } from '@/utils/home-folder';
 import { withHomeFolder } from '@/components/sessions/draft-home-default';
 import { withFixWalnutPrev } from '@/components/sessions/draft-fix-walnut';
@@ -158,7 +160,6 @@ import {
 import { deriveRepairTarget, type WalnutRepairTarget } from './repair-target';
 import { useAutoAnimate } from '@formkit/auto-animate/react';
 import { columnMotion, reorderOf, slideReorderedColumns } from './session-columns-motion';
-import { WorkspacePreparingPanel } from '@/components/workspaces/WorkspacePreparingPanel';
 import { draftWorkspaceRequest, setDraftWorkspace } from '@/components/workspaces/draft-workspace-store';
 import { useCleanupNotices } from '@/components/workspaces/useCleanupNotices';
 import { rememberWorkspaceLaunch, waitingStartColumnOf, workspaceLaunchInfo, workspacePendingColumnId, workspacePendingTaskId } from '@/components/workspaces/preparing-columns';
@@ -1611,6 +1612,7 @@ export function MainPage({ visible = true, navigateRef }: MainPageProps) {
     setFocusDraftId(prev => (prev === draftId ? null : prev));
     discardDraft(draftComposerKey(draftId));
     forgetDraftWhere(draftId);
+    forgetDraftPod(draftId);
     // The borrow ends with the draft (both exits funnel here, so it can never
     // outlive it); a borrow the user already cancelled (ref cleared on explicit
     // re-open) is left alone. A ✕ gives the main chat its spot back: nothing was
@@ -2259,16 +2261,17 @@ export function MainPage({ visible = true, navigateRef }: MainPageProps) {
       ...(meta.workspace ? { workspace: meta.workspace } : {}),
       // A start from a project names a host only when the person picked one for it (the project's own otherwise).
       ...(meta.fromProject ? { fromProject: true, project: meta.fromProject.project, host: meta.fromProject.host, workspaceInputs: meta.fromProject.workspaceInputs } : {}),
+      ...(meta.pod ? { ...meta.pod, fromProject: undefined, workspaceInputs: undefined, workspace: undefined } : {}),
     }).then((result) => {
       // Update refs with (possibly new) taskId
       if (pendingQuickStartRef.current) {
         pendingQuickStartRef.current = result.taskId;
       }
       // The host makes the task's workspace first: the launch waits in a column of its own, as a first Start does.
-      if (result.preparing || result.workspaceError) {
+      if (result.preparing || result.opening_pod || result.workspaceError) {
         if (pendingQuickStartRef.current === result.taskId) pendingQuickStartRef.current = null;
         if (pendingQuickStartMetaRef.current?.id === meta.id) pendingQuickStartMetaRef.current = null;
-        rememberWorkspaceLaunch(result.taskId, { task: result.task as never, message: meta.message ?? '', error: result.workspaceError });
+        rememberWorkspaceLaunch(result.taskId, { task: result.task as never, message: meta.message ?? '', error: result.workspaceError, ...(result.opening_pod ? { pod: true } : {}) });
         setSessionColumns(prev => replaceSessionColumn(prev, meta.id, workspacePendingColumnId(result.taskId)));
         return;
       }
@@ -2304,7 +2307,7 @@ export function MainPage({ visible = true, navigateRef }: MainPageProps) {
   // Quick-start: track pending taskId, auto-open session panel when it starts
   const pendingQuickStartRef = useRef<string | null>(null);
   // Metadata for the pending session panel (cwd, host, etc.)
-  const pendingQuickStartMetaRef = useRef<{ id: string; cwd: string; host?: string; hostLabel?: string; realTaskId?: string; message?: string; httpError?: string; walnutAgent?: boolean; gated?: boolean; mode?: SessionMode; engine?: SessionEngine; model?: string; effort?: SessionEffort; fromProject?: ProjectStartRequest; intent?: 'fix-walnut'; images?: ImageAttachment[]; taskMeta?: Parameters<typeof quickStartSession>[0]['taskMeta']; workspace?: Parameters<typeof quickStartSession>[0]['workspace'] } | null>(null);
+  const pendingQuickStartMetaRef = useRef<{ id: string; cwd: string; host?: string; hostLabel?: string; realTaskId?: string; message?: string; httpError?: string; walnutAgent?: boolean; gated?: boolean; mode?: SessionMode; engine?: SessionEngine; model?: string; effort?: SessionEffort; fromProject?: ProjectStartRequest; intent?: 'fix-walnut'; images?: ImageAttachment[]; taskMeta?: Parameters<typeof quickStartSession>[0]['taskMeta']; workspace?: Parameters<typeof quickStartSession>[0]['workspace']; pod?: ReturnType<typeof podLaunchOf> } | null>(null);
 
   // Fork: pending panel metadata (same pattern as quick-start)
   const pendingForkMetaRef = useRef<{ id: string; cwd: string; host?: string; realTaskId?: string; httpError?: string } | null>(null);
@@ -3220,6 +3223,8 @@ export function MainPage({ visible = true, navigateRef }: MainPageProps) {
       fromFolder?: boolean;
       /** Start from the project's code source: the server resolves the folder and the workspace. */
       fromProject?: ProjectStartRequest;
+      /** It runs in a Kubernetes pod of its own (draft-pod.ts): this replaces the folder, the host and the workspace. */
+      pod?: ReturnType<typeof podLaunchOf>;
     },
   ) => {
       // Set pending ref BEFORE the async call so WS events that arrive
@@ -3261,6 +3266,7 @@ export function MainPage({ visible = true, navigateRef }: MainPageProps) {
         ...(metaSnapshot?.mode ? { mode: metaSnapshot.mode } : {}),
         // Retry starts from the project again, never in the source's folder itself.
         ...(opts?.fromProject ? { fromProject: opts.fromProject } : {}),
+        ...(opts?.pod ? { pod: opts.pod } : {}),
         // And a Fix Walnut launch stays one: without the intent a retry would skip the clone of
         // Walnut's source and lose the repair briefing.
         ...(qsp.intent ? { intent: qsp.intent } : {}),
@@ -3348,6 +3354,7 @@ export function MainPage({ visible = true, navigateRef }: MainPageProps) {
         // A start from a project names a host only when the person picked one for it (the project's
         // own otherwise): this replaces the draft's host above, absent included.
         ...(opts?.fromProject ? { fromProject: true, project: opts.fromProject.project, host: opts.fromProject.host, workspaceInputs: opts.fromProject.workspaceInputs } : {}),
+        ...(opts?.pod ? { ...opts.pod, fromProject: undefined, workspaceInputs: undefined, workspace: undefined } : {}),
       }).then((result) => {
         // Update ref with real taskId (WS events use this to match)
         if (pendingQuickStartRef.current === tempTaskId) {
@@ -3355,10 +3362,10 @@ export function MainPage({ visible = true, navigateRef }: MainPageProps) {
         }
         // The host is making the task's isolated workspace: this launch waits in a
         // column of its own (WorkspacePreparingPanel), freeing the one in-flight slot.
-        if (result.preparing || result.workspaceError) {
+        if (result.preparing || result.opening_pod || result.workspaceError) {
           if (pendingQuickStartRef.current === result.taskId) pendingQuickStartRef.current = null;
           if (pendingQuickStartMetaRef.current?.id === pendingColId) pendingQuickStartMetaRef.current = null;
-          rememberWorkspaceLaunch(result.taskId, { task: result.task as never, message: text, error: result.workspaceError });
+          rememberWorkspaceLaunch(result.taskId, { task: result.task as never, message: text, error: result.workspaceError, ...(result.opening_pod ? { pod: true } : {}) });
           setSessionColumns(prev => replaceSessionColumn(prev, pendingColId, workspacePendingColumnId(result.taskId)));
           void fetchWorkingDirs().catch(() => { /* chips stay hidden until the next launch */ });
           return;
@@ -3555,7 +3562,8 @@ export function MainPage({ visible = true, navigateRef }: MainPageProps) {
     // required field empty): the Start waits and the row says why.
     // A start from a project makes its workspace from the source: the draft's own choice is not read.
     // A folder start under the Work in pill isolates exactly as it does without it (the defaults, More's switch).
-    const wsRequest = startReadsDraftWorkspace(projectStart) ? draftWorkspaceRequest(draftId) : null;
+    const pod = podLaunchOf(draftId);
+    const wsRequest = !pod && startReadsDraftWorkspace(projectStart) ? draftWorkspaceRequest(draftId) : null;
     // The detection was recorded on the draft when its folder set the project (stampFolderDetection).
     const sendFolderProject = sendsFolderProject(draft, projectStartRef.current.on);
     if (wsRequest && 'error' in wsRequest) {
@@ -3612,6 +3620,7 @@ export function MainPage({ visible = true, navigateRef }: MainPageProps) {
         ...(launchChoice.choice.from.engine === 'project' ? { expectEngine: launchChoice.choice.engine ?? 'claude' } : {}),
         ...(launchChoice.choice.from.model === 'folder' ? { fromFolder: true } : {}),
         ...(fromProject ? { fromProject } : {}),
+        ...(pod ? { pod } : {}),
       },
     );
     return true;
@@ -4212,7 +4221,8 @@ export function MainPage({ visible = true, navigateRef }: MainPageProps) {
                   />
                 ) : null
               ) : workspacePendingTaskId(sid) ? (
-                <WorkspacePreparingPanel key={sid}
+                <LaunchWaitPanel key={sid}
+                  pod={workspaceLaunchInfo(workspacePendingTaskId(sid)!).pod}
                   taskId={workspacePendingTaskId(sid)!}
                   initialTask={workspaceLaunchInfo(workspacePendingTaskId(sid)!).task}
                   message={workspaceLaunchInfo(workspacePendingTaskId(sid)!).message}

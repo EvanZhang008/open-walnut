@@ -10,6 +10,7 @@
  * the server's twin rule (core/hosts/host-display-name.ts).
  */
 import { thisMachine, thisMachineLabel, type MachineWords } from '../../../src/core/own-machine';
+import { POD_NAME_RE } from '../../../src/pods/protocol';
 
 /** The words for a machine of a known platform (a host's own reading): core/own-machine.ts. */
 export { thisMachine, thisMachineLabel, type MachineWords };
@@ -79,6 +80,8 @@ export function serverMachineOr(words: string): string {
 /** The cloud companion's host alias (core/hosts/cloud-box-host.ts), and its name when nothing else is known. */
 export const CLOUD_BOX_ALIAS = '__cloudbox__';
 export const CLOUD_BOX_LABEL = 'Cloud';
+/** The cluster of a pod whose host row is not here (it sleeps), as the server names one with no label (core/pods/config.ts). */
+export const POD_CLUSTER_LABEL = 'k8s cluster';
 
 export function hostDisplayLabel(
   alias: string | null | undefined,
@@ -86,7 +89,10 @@ export function hostDisplayLabel(
   fallbackLabel?: string,
 ): string {
   if (!alias || alias === '__local__') return localHostLabel();
-  return liveLabel || fallbackLabel || (alias === CLOUD_BOX_ALIAS ? CLOUD_BOX_LABEL : alias);
+  // A task's own pod (src/pods/protocol.ts podNameFor) is named after its cluster, never by its alias.
+  const label = liveLabel || fallbackLabel;
+  if (POD_NAME_RE.test(alias) && (!label || label === alias)) return POD_CLUSTER_LABEL;
+  return label || (alias === CLOUD_BOX_ALIAS ? CLOUD_BOX_LABEL : alias);
 }
 
 /**

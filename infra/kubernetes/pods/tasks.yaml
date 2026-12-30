@@ -1,0 +1,87 @@
+# Where task pods live (docs/reference/kubernetes-pods.md): a namespace of their own, with a hard
+# count, machines and disks of their own, and no way from a pod to the rest of the cluster.
+# Written for EKS Auto Mode; on another cluster change the StorageClass's provisioner and leave
+# out the NodePool with the pods' nodeSelector and toleration (config.json's spec).
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: walnut-tasks
+---
+# The controller keeps the cap; this holds even if it is wrong. A pod being stopped still counts.
+apiVersion: v1
+kind: ResourceQuota
+metadata:
+  name: task-pods
+  namespace: walnut-tasks
+spec:
+  hard:
+    pods: "11"
+---
+# Delete: a pod's disk goes when the controller closes it, which Walnut asks only once nothing on
+# it would be lost. A suspended pod keeps its claim, so its disk stays.
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: walnut-task-home
+provisioner: ebs.csi.eks.amazonaws.com
+parameters:
+  type: gp3
+  encrypted: "true"
+reclaimPolicy: Delete
+volumeBindingMode: WaitForFirstConsumer
+allowVolumeExpansion: true
+---
+# One machine per awake pod, given back a minute after the pod is gone.
+apiVersion: karpenter.sh/v1
+kind: NodePool
+metadata:
+  name: walnut-tasks
+spec:
+  template:
+    spec:
+      nodeClassRef:
+        group: eks.amazonaws.com
+        kind: NodeClass
+        name: default
+      expireAfter: 480h
+      taints:
+        - key: walnut-task
+          effect: NoSchedule
+      requirements:
+        - key: karpenter.sh/capacity-type
+          operator: In
+          values: ["on-demand"]
+        - key: eks.amazonaws.com/instance-family
+          operator: In
+          values: ["m7a", "m8a"]
+        - key: eks.amazonaws.com/instance-cpu
+          operator: In
+          values: ["4"]
+        - key: kubernetes.io/arch
+          operator: In
+          values: ["amd64"]
+  disruption:
+    consolidationPolicy: WhenEmpty
+    consolidateAfter: 1m
+  limits:
+    cpu: "48"
+---
+# Nothing reaches a task pod; it reaches the internet and the cluster's DNS, not the machine's
+# metadata address, other pods, or the private networks around it.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: task-pods
+  namespace: walnut-tasks
+spec:
+  podSelector: {}
+  policyTypes: ["Ingress", "Egress"]
+  ingress: []
+  egress:
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except: ["10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "169.254.0.0/16", "100.64.0.0/10"]
+    - ports:
+        - { port: 53, protocol: UDP }
+        - { port: 53, protocol: TCP }

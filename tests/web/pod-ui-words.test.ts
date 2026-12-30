@@ -1,0 +1,83 @@
+/**
+ * A task's own Kubernetes pod in the web app (docs/reference/kubernetes-pods.md): where a new task draft
+ * goes, the words of its start and its wake, and Settings' one row per cluster.
+ */
+import { beforeEach, describe, expect, it } from 'vitest'
+import { pickDraftPod, podLaunchOf, podOf, podOptionLine, resetDraftPodsForTest, setDraftPodAnswerForTest } from '../../web/src/components/sessions/draft-pod'
+import { withPodTabs, type HostTab } from '../../web/src/components/sessions/path-selector/host-tabs'
+import { podWakingWords } from '../../web/src/components/pods/PodWakingLine'
+import { clusterSummary, podFacts } from '../../web/src/components/settings/sections/PodClusterRows'
+import { startQueueWords } from '../../web/src/utils/start-queue-words'
+import { hostDisplayLabel } from '../../web/src/utils/host-display-label'
+import { waitingStartColumnOf } from '../../web/src/components/workspaces/preparing-columns'
+import { queuedWaitingOn } from '../../src/core/user-status'
+
+const answer = { choice: { backend: 'east', label: 'k8s cluster', byDefault: true }, options: [{ backend: 'east', label: 'k8s cluster' }, { backend: 'west', label: 'West' }] }
+const place = { cwd: '/srv/marina', host: 'devbox' }
+
+describe('where a new task draft runs', () => {
+  beforeEach(() => resetDraftPodsForTest())
+
+  it('goes to a pod by default, from the draft\'s folder on its machine', () => {
+    setDraftPodAnswerForTest('d1', answer, place)
+    expect(podLaunchOf('d1')).toEqual({ host: 'pod:east', podFrom: 'devbox', cwd: '/srv/marina' })
+  })
+  it('names this machine when the folder is on it', () => {
+    setDraftPodAnswerForTest('d1', answer, { ...place, host: null })
+    expect(podLaunchOf('d1')?.podFrom).toBe('__local__')
+  })
+  it('a machine the person picked wins, and another cluster can be picked', () => {
+    setDraftPodAnswerForTest('d1', answer, place)
+    pickDraftPod('d1', 'machine')
+    expect(podLaunchOf('d1')).toBeNull()
+    pickDraftPod('d1', 'pod:west')
+    expect(podLaunchOf('d1')?.host).toBe('pod:west')
+  })
+  it('asks for no pod when the folder cannot run in one, or was never asked about', () => {
+    setDraftPodAnswerForTest('d1', { choice: null, options: [] }, place)
+    expect(podLaunchOf('d1')).toBeNull()
+    expect(podLaunchOf('never')).toBeNull()
+  })
+  it('a cluster that is not the default waits for a pick', () => {
+    expect(podOf({ pick: 'auto', answer: { ...answer, choice: { ...answer.choice, byDefault: false } } })).toBeNull()
+  })
+  it('says a full cluster starts it on its machine', () => {
+    expect(podOptionLine({ backend: 'east', label: 'k8s cluster', full: 'all 10 pods are in use.' }, 'Dev box')).toBe('all 10 pods are in use: it starts on Dev box')
+    expect(podOptionLine({ backend: 'east', label: 'k8s cluster' }, 'Dev box')).toBe('A pod of its own for this task')
+  })
+  it('lists the clusters after the machines, before Removed hosts', () => {
+    const tab = (key: string, kind: HostTab['kind']): HostTab => ({ key, label: key, kind })
+    expect(withPodTabs([tab('all', 'all'), tab('devbox', 'host'), tab('gone', 'removed')], [tab('pod:east', 'pod')]).map((t) => t.key)).toEqual(['all', 'devbox', 'pod:east', 'gone'])
+  })
+})
+
+describe('words', () => {
+  it('a start that waits for its pod says the pod\'s words, never a slot or a host name', () => {
+    const q = { host: 'pod-abc', reason: 'Waiting for a machine.', wait_for_pod: true as const }
+    expect(queuedWaitingOn(q)).toBe('Opening a pod: Waiting for a machine. Walnut starts it there once the pod is ready')
+    expect(startQueueWords(q)).toBe(queuedWaitingOn(q))
+    expect(startQueueWords({ wait_for_pod: true })).toBe('Opening a pod. Walnut starts it there once the pod is ready')
+  })
+  it('a pod being woken says so, and one that simply sleeps says nothing', () => {
+    expect(podWakingWords({ wants: 'wake', message: 'Waiting for a machine.' })).toBe('Waking its pod: Waiting for a machine. Your message goes in once it is awake.')
+    expect(podWakingWords({ wants: 'open' })).toBeNull()
+    expect(podWakingWords(null)).toBeNull()
+  })
+  it('a pod is named after its cluster, never its alias', () => {
+    expect(hostDisplayLabel('pod-my9mslfj-1045')).toBe('k8s cluster')
+    expect(hostDisplayLabel('pod-my9mslfj-1045', 'pod-my9mslfj-1045')).toBe('k8s cluster')
+    expect(hostDisplayLabel('pod-my9mslfj-1045', 'East')).toBe('East')
+    expect(hostDisplayLabel('podium', undefined)).toBe('podium')
+  })
+  it('Settings sums a cluster up in one line, and a pod in one', () => {
+    const status = { awake: 3, limits: { maxAwake: 10, monthUsd: 600 }, month: { month: '2026-12', usd: 41.4 } } as never
+    expect(clusterSummary({ id: 'east', label: 'k8s cluster', opens: true, status })).toBe('3 of 10 pods awake, $41 of $600 this month (estimate)')
+    expect(clusterSummary({ id: 'east', label: 'k8s cluster', opens: true, error: 'not connected' })).toBe('Cannot be read')
+    expect(podFacts({ name: 'pod-a', backend: 'east', state: 'asleep', kept_gb: 40, month_usd: 1.5, delete_at: '2026-12-30T00:00:00Z' }, () => 'Dec 30')).toBe('40 GB disk, $1.50 this month, Goes Dec 30')
+    expect(podFacts({ name: 'pod-a', backend: 'east', state: 'asleep', delete_at: 'x', kept_reason: 'marina has 1 uncommitted change.' }, () => '')).toBe('Kept: marina has 1 uncommitted change')
+  })
+  it('the task\'s row opens the column of a start that waits for its pod', () => {
+    expect(waitingStartColumnOf({ id: 't1', start_queue: { wait_for_pod: true } } as never)).toBe('pending:ws-t1')
+    expect(waitingStartColumnOf({ id: 't1' } as never)).toBeUndefined()
+  })
+})

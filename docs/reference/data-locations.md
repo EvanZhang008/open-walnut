@@ -113,6 +113,7 @@ so data an upgrade left there is still copied or skipped right, but they have no
 | `~/.open-walnut/host-exec-grants.json` | leader-data | no | The user's grants for running commands on hosts |
 | `~/.open-walnut/host-history-readers.json` | leader-data | no | Hosts that read their own sessions' transcripts, so this leader never parses one of them itself |
 | `~/.open-walnut/browser-control.json` | leader-data | no | Sites the user approved for agents in the browser |
+| `~/.open-walnut/pods-saved/` | leader-data | yes | Conversations and files kept from task pods whose disks were deleted |
 | `~/.open-walnut/workspaces/` | leader-data | no | Which workspace scripts the user trusts |
 | `~/.open-walnut/sync/` | leader-data | yes | Sync state (children with another class are listed) |
 | `~/.open-walnut/triage/` | leader-data | no | Inbox Triage's standing routing rules |
@@ -249,6 +250,7 @@ so data an upgrade left there is still copied or skipped right, but they have no
 | `~/.open-walnut/local/backup/` | leader-data | yes | Backup settings: recovery key and storage sign-in |
 | `~/.open-walnut/local/backup/machine-id` | machine | no | This machine's backup writer id |
 | `~/.open-walnut/local/backup/run.lock` | machine | no | This machine's backup run lock |
+| `~/.open-walnut/local/pods/` | leader-data | yes | The leader's tokens for its pod controllers, one file per cluster |
 | `~/.open-walnut/local/ai/` | leader-data | no | In-app AI conversations and spend |
 | `~/.open-walnut/local/drafts.json` | leader-data | no | Unsent message drafts |
 | `~/.open-walnut/local/led-asks.json` | machine | yes | Approvals this server asked for a host it led while the leader was away (the cloud companion); only this server answers them, so they never move with the leader's data |

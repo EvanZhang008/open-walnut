@@ -1,0 +1,460 @@
+/**
+ * Deleting a task's pod with its disk (docs/reference/kubernetes-pods.md, "When it goes"), and the
+ * only place that does: `config.pods.delete_after_days` (2) after its task is done, and only when
+ * nothing on it would be lost. That is, all of:
+ *   - no repository on it holds uncommitted or untracked work, a stash or an unfinished operation;
+ *   - every commit of its branches is elsewhere: on a real remote after a fresh fetch, or on the
+ *     branch its repository's configured source names, as itself or as the very same change under
+ *     another hash (a land re-hashes commits);
+ *   - every conversation on it and every file its tasks delivered are here, checked (saved.ts);
+ *   - nothing runs in it, no message waits for it, and no open task has a session on it.
+ * Whatever is not known counts as not so: the pod stays, `task.pod.kept_reason` says why, and it is
+ * looked at again every 6 hours. A reopened task calls it all off.
+ *
+ * Leader only, never a test server or one whose home was handed over: a copy of the task list must
+ * not delete the real pods. The times are on the task's own row, so a restart picks them up.
+ */
+import { IS_EPHEMERAL } from '../../constants.js'
+import { homeWritesStopped } from '../../lib/leader-clocks.js'
+import { log } from '../../logging/index.js'
+import { bus, EventNames, type BusEvent } from '../event-bus.js'
+import { runPeriodic, type PeriodicHandle } from '../periodic-task.js'
+import { isFollower } from '../server-role.js'
+import type { Config, Task } from '../types.js'
+import { DEFAULT_DELETE_AFTER_DAYS, podBackend, podsOn } from './config.js'
+import { podsClient, type PodsClient } from './client.js'
+import { COMMITS_MAX, PATCHES_MAX, REMOTE_SCRIPT, REPOS_MAX, SCAN_SCRIPT, SOURCE_SCRIPT, TWIN_DAYS } from './closing-scripts.js'
+import { savePod, type SaveResult, type ScriptRunner } from './saved.js'
+import type { PodBackendConfig, TaskPod } from './types.js'
+
+export const CHECK_EVERY_MS = 6 * 60 * 60_000
+const SWEEP_MS = 15 * 60_000
+const SWEEP_BUDGET_MS = 30 * 60_000
+const FIRST_SWEEP_MS = 4 * 60_000
+const WAKE_MS = 8 * 60_000
+const DAY_MS = 24 * 60 * 60_000
+const PATHS_MAX = 400
+const SUBSCRIBER = 'pod-closing'
+const DELETED = 'Its pod and disk were deleted after its task was done. Its conversations and files are kept in Walnut.'
+
+// ── What the scan said ──
+
+export interface RepoScan {
+  path: string
+  /** What keeps it, each said of the repository ("has a stash"). */
+  problems: string[]
+  tips: string[]
+  /** Newest first, at most COMMITS_MAX: a commit and its parents. */
+  commits: Array<{ sha: string; parents: string[] }>
+  more: boolean
+  patches: Map<string, string>
+  files: Map<string, string[]>
+  ended: boolean
+}
+export interface PodScan { home: string; repos: RepoScan[]; bad: string[]; done: boolean }
+
+export function parseScan(out: string): PodScan {
+  const scan: PodScan = { home: '', repos: [], bad: [], done: false }
+  let cur: RepoScan | null = null
+  for (const line of out.split('\n')) {
+    if (!line) continue
+    if (scan.done) { scan.bad.push('its answer went on past its end'); break }
+    const [kind, a = '', ...rest] = line.split('\t')
+    const b = rest.join('\t')
+    if (kind === 'home') scan.home = a
+    else if (kind === 'done') scan.done = true
+    else if (kind === 'repo') { cur = { path: a, problems: [], tips: [], commits: [], more: false, patches: new Map(), files: new Map(), ended: false }; scan.repos.push(cur) }
+    else if (kind === 'bare') scan.bad.push(`${a} is a bare repository`)
+    else if (!cur || cur.ended) scan.bad.push(kind === 'bad' ? a : 'an answer that could not be read')
+    else if (kind === 'end') cur.ended = true
+    else if (kind === 'bad') cur.problems.push(`could not be checked: ${a}`)
+    else if (kind === 'dirty') cur.problems.push(`has ${a} uncommitted or untracked ${a === '1' ? 'file' : 'files'}`)
+    else if (kind === 'hidden') cur.problems.push(`has ${a} ${a === '1' ? 'file' : 'files'} git was told to overlook`)
+    else if (kind === 'stash') cur.problems.push('has a stash')
+    else if (kind === 'op') cur.problems.push(`has an unfinished git operation (${a})`)
+    else if (kind === 'tip') cur.tips.push(a)
+    else if (kind === 'commit') cur.commits.push({ sha: a, parents: b.split(' ').filter(Boolean) })
+    else if (kind === 'more') cur.more = true
+    else if (kind === 'patch') cur.patches.set(a, b)
+    else if (kind === 'file') cur.files.set(a, [...(cur.files.get(a) ?? []), b])
+    else if (kind !== 'remote') cur.problems.push('gave an answer that could not be read')
+  }
+  return scan
+}
+
+/** What is elsewhere: commits as themselves, and changes by the exact id of their patch. */
+export interface Elsewhere { held: Set<string>; patches: Set<string>; notes?: string[] }
+
+/**
+ * The commits of a repository that are nowhere else as far as is known, walking from its branches:
+ * a held commit holds everything below it, a landed twin only itself. `unknown`: the list ended
+ * before the walk did.
+ */
+export function onlyHere(repo: RepoScan, e: Elsewhere): { shas: string[]; unknown: boolean } {
+  const byId = new Map(repo.commits.map((c) => [c.sha, c]))
+  const seen = new Set<string>()
+  const todo = [...repo.tips]
+  const shas: string[] = []
+  let unknown = false
+  while (todo.length) {
+    const sha = todo.pop()!
+    if (seen.has(sha) || e.held.has(sha)) continue
+    seen.add(sha)
+    const c = byId.get(sha)
+    if (!c) { unknown = true; continue }
+    const id = repo.patches.get(sha)
+    if (!id || !e.patches.has(id)) shas.push(sha)
+    todo.push(...c.parents)
+  }
+  return { shas, unknown }
+}
+
+export function closeVerdict(scan: PodScan, elsewhere: Elsewhere, saved: SaveResult | null): { ok: boolean; reasons: string[] } {
+  const reasons: string[] = []
+  if (!scan.done || !scan.home) reasons.push('the look at its disk did not finish')
+  reasons.push(...scan.bad)
+  for (const r of scan.repos) {
+    const name = r.path.startsWith(`${scan.home}/`) ? `~/${r.path.slice(scan.home.length + 1)}` : r.path
+    if (!r.ended) reasons.push(`${name} was not read whole`)
+    for (const p of r.problems) reasons.push(`${name} ${p}`)
+    const { shas, unknown } = onlyHere(r, elsewhere)
+    if (shas.length) reasons.push(`${name} has ${shas.length} ${shas.length === 1 ? 'commit' : 'commits'} found nowhere else (${shas.slice(0, 3).map((s) => s.slice(0, 10)).join(', ')})`)
+    else if (unknown) reasons.push(`not every commit of ${name} could be compared`)
+  }
+  if (reasons.length && elsewhere.notes?.length) reasons.push(...elsewhere.notes)
+  if (!saved) { if (!reasons.length) reasons.push('its conversations and files were not kept here') } else if (!saved.ok) reasons.push(saved.why)
+  return { ok: reasons.length === 0, reasons }
+}
+
+// ── The world ──
+
+export interface ClosingDeps {
+  now(): number
+  config(): Promise<Config>
+  task(id: string): Promise<Task | null>
+  tasks(): Promise<Task[]>
+  edit(id: string, edit: (pod: TaskPod, task: Readonly<Task>) => TaskPod | undefined): Promise<TaskPod | null>
+  client(b: PodBackendConfig): PodsClient
+  ensureAwake(name: string, why: string, deadlineMs: number): Promise<boolean>
+  sleep(name: string): Promise<void>
+  removeHost(name: string): Promise<void>
+  busy(name: string): Promise<string | null>
+  /** Every session a record places on the pod. */
+  sessionsOn(name: string): Promise<Array<{ id: string; taskId?: string; ran: boolean }>>
+  run: ScriptRunner
+  relay(host: string, from: string, to: string): Promise<{ sha256: string }>
+  notify(n: { title: string; body: string; taskId: string; dedupKey: string }): Promise<void>
+}
+
+const real: ClosingDeps = {
+  now: () => Date.now(),
+  config: async () => (await import('../config-manager.js')).getConfig(),
+  task: async (id) => (await import('../task-manager.js')).getTask(id).catch(() => null),
+  tasks: async () => (await (await import('../task-manager.js')).listTasks()).filter((t) => t.pod),
+  edit: async (id, edit) => {
+    const { updateTaskRaw } = await import('../task-manager.js')
+    const box: { pod: TaskPod | null } = { pod: null }
+    await updateTaskRaw(id, (cur) => {
+      if (!cur.pod) return null
+      const next = edit(cur.pod, cur)
+      if (!next) return null
+      box.pod = next
+      return { pod: next }
+    }, { emitEvent: true, push: false, source: 'pod-closing' })
+    return box.pod
+  },
+  client: podsClient,
+  ensureAwake: async (...a) => (await import('./manager.js')).ensureAwake(...a),
+  sleep: async (name) => (await import('./manager.js')).sleepPodQuiet(name),
+  removeHost: async (name) => (await import('./manager.js')).removePodHost(name),
+  busy: async (name) => (await import('./manager.js')).busyReason(name, false),
+  sessionsOn: async (name) => {
+    const { listSessionsWhere } = await import('../session-tracker.js')
+    return (await listSessionsWhere((s) => s.host === name)).map((s) => ({
+      id: s.claudeSessionId, ...(s.taskId ? { taskId: s.taskId } : {}),
+      ran: !['awaiting_spawn', 'spawn_outcome_unknown'].includes(s.status_reason ?? ''),
+    }))
+  },
+  run: async (host, script, args, timeoutMs) => {
+    const { runScriptOnHost } = await import('../hosts/host-script.js')
+    const r = await runScriptOnHost(host, { script, args, timeoutMs, maxOutputBytes: 8 * 1024 * 1024 })
+    if (r.code !== 0 || r.timedOut || r.truncated) throw new Error(r.timedOut ? 'it took too long' : r.truncated ? 'its answer was too long' : `it failed (exit ${r.code}): ${r.stderr.trim().slice(-200)}`)
+    return r.stdout
+  },
+  relay: async (host, from, to) => {
+    const { relayFile } = await import('../transfer/daemon-transfer-client.js')
+    return relayFile(host, from, '__local__', to, {})
+  },
+  notify: async (n) => {
+    const { addNotification } = await import('../notifications/store.js')
+    await addNotification({ kind: 'cron', severity: 'info', ...n })
+  },
+}
+let deps: ClosingDeps = real
+export function setClosingDepsForTest(d: Partial<ClosingDeps> | null): void { deps = d ? { ...real, ...d } : real }
+
+const iso = (ms: number) => new Date(ms).toISOString()
+const errText = (e: unknown) => (e instanceof Error ? e.message : String(e)).slice(0, 240)
+
+/** May this server delete pods at all: the leader itself, on its own home. */
+function mayClose(): boolean { return !IS_EPHEMERAL && !isFollower() && !homeWritesStopped() }
+
+// ── Its task is done, or open again ──
+
+function afterDays(config: Pick<Config, 'pods'>): number {
+  const d = config.pods?.delete_after_days
+  return typeof d === 'number' && Number.isFinite(d) && d >= 0 ? d : DEFAULT_DELETE_AFTER_DAYS
+}
+
+export async function onPodTaskCompleted(taskId: string): Promise<void> {
+  if (!mayClose()) return
+  const days = afterDays(await deps.config())
+  await deps.edit(taskId, (pod, task) => {
+    if (task.phase !== 'COMPLETE' || pod.state === 'closed' || pod.delete_at) return undefined
+    const done = Date.parse(task.completed_at ?? '')
+    return { ...pod, delete_at: iso((Number.isFinite(done) ? done : deps.now()) + days * DAY_MS) }
+  })
+}
+
+export async function onPodTaskReopened(taskId: string): Promise<void> {
+  if (!mayClose()) return
+  await deps.edit(taskId, (pod, task) => {
+    if (task.phase === 'COMPLETE' || !(pod.delete_at || pod.kept_reason || pod.next_check)) return undefined
+    const { delete_at: _d, kept_reason: _k, next_check: _n, ...rest } = pod
+    return rest
+  })
+}
+
+/** Completions and reopens this server did not see. */
+export async function catchUpPodClosing(): Promise<void> {
+  if (!mayClose()) return
+  for (const t of await deps.tasks()) {
+    if (!t.pod || t.pod.state === 'closed') continue
+    if (t.phase === 'COMPLETE' && !t.pod.delete_at) await onPodTaskCompleted(t.id)
+    else if (t.phase !== 'COMPLETE' && t.pod.delete_at) await onPodTaskReopened(t.id)
+  }
+}
+
+// ── The look, and the delete ──
+
+const words = (t: Task | null) => [t?.note, t?.summary, t?.description].filter((x): x is string => typeof x === 'string').join('\n')
+
+/** Ask the configured sources, then the repositories' own remotes, for what only the pod seems to have. */
+async function findElsewhere(pod: string, scan: PodScan, config: Config): Promise<Elsewhere> {
+  const e: Elsewhere = { held: new Set(), patches: new Set(), notes: [] }
+  const all = [...new Set(scan.repos.flatMap((r) => [...r.tips, ...r.commits.map((c) => c.sha)]))]
+  if (!all.length) return e
+  for (const repo of config.pods?.repos ?? []) {
+    const src = repo?.source
+    if (!src?.host || !src.path || !src.ref) continue
+    try {
+      const ask = async (paths: string[]) => {
+        const lines = (await deps.run(src.host, SOURCE_SCRIPT, [src.path, src.ref, String(TWIN_DAYS), String(all.length), ...all, ...paths.map((p) => `:(literal)${p}`)], 5 * 60_000)).split('\n').filter(Boolean)
+        if (lines.at(-1) !== 'done') throw new Error(lines.find((l) => l.startsWith('bad\t'))?.slice(4) ?? 'its answer did not finish')
+        for (const l of lines) {
+          const [kind, v] = l.split('\t')
+          if (kind === 'held') e.held.add(v)
+          else if (kind === 'patch' && /^[0-9a-f]{40,64}$/.test(v)) e.patches.add(v)
+        }
+      }
+      await ask([])
+      // What it does not hold may have landed there under another hash: looked for in the files it changed.
+      const left = scan.repos.flatMap((r) => onlyHere(r, e).shas.map((s) => r.files.get(s) ?? []))
+      const paths = [...new Set(left.flat())]
+      if (paths.length && paths.length <= PATHS_MAX && !paths.some((p) => p.startsWith('"'))) await ask(paths)
+    } catch (err) { e.notes!.push(`${src.ref} on ${src.host} could not be read (${errText(err)})`) }
+  }
+  for (const r of scan.repos) {
+    const { shas, unknown } = onlyHere(r, e)
+    if (!shas.length && !unknown) continue
+    const ask = [...new Set([...r.tips, ...r.commits.map((c) => c.sha)])]
+    try {
+      const lines = (await deps.run(pod, REMOTE_SCRIPT, [r.path, ...ask], 9 * 60_000)).split('\n').filter(Boolean)
+      if (lines.at(-1) !== 'done') throw new Error('its answer did not finish')
+      if (!lines.some((l) => l.startsWith('fetched\t'))) continue
+      const left = new Set(lines.filter((l) => l.startsWith('left\t')).map((l) => l.slice(5)))
+      for (const s of ask) if (!left.has(s)) e.held.add(s)
+    } catch (err) { e.notes!.push(`its remotes could not be asked (${errText(err)})`) }
+  }
+  return e
+}
+
+export type CloseOutcome = 'closed' | 'kept' | 'skipped'
+const closing = new Map<string, Promise<CloseOutcome>>()
+
+/** Look at one pod whose time has come; delete it when nothing would be lost. */
+export function closePodIfSafe(taskId: string): Promise<CloseOutcome> {
+  const running = closing.get(taskId)
+  if (running) return running
+  const job = closeNow(taskId).finally(() => { closing.delete(taskId) })
+  closing.set(taskId, job)
+  return job
+}
+
+function due(task: Task | null, now: number): task is Task & { pod: TaskPod } {
+  const at = Date.parse(task?.pod?.delete_at ?? '')
+  const next = Date.parse(task?.pod?.next_check ?? '')
+  return !!task?.pod && task.phase === 'COMPLETE' && task.pod.state !== 'closed' && Number.isFinite(at) && at <= now && !(next > now)
+}
+
+async function closeNow(taskId: string): Promise<CloseOutcome> {
+  if (!mayClose()) return 'skipped'
+  const config = await deps.config()
+  const task = await deps.task(taskId)
+  if (!await podsOn(config) || !due(task, deps.now())) return 'skipped'
+  const name = task.pod.name
+
+  const keep = async (why: string): Promise<CloseOutcome> => {
+    const reason = why.slice(0, 600)
+    const was = (await deps.task(taskId))?.pod
+    const kept = await deps.edit(taskId, (pod, t) => (t.phase === 'COMPLETE' && pod.state !== 'closed' ? { ...pod, kept_reason: reason, next_check: iso(deps.now() + CHECK_EVERY_MS) } : undefined))
+    log.session.info('pods: a done task\'s pod is kept', { taskId, pod: name, why: reason })
+    if (kept && !was?.kept_reason) {
+      await deps.notify({
+        taskId, title: `Pod kept: ${task.title}`, dedupKey: `pod-kept:${taskId}:${kept.opened_at ?? name}`,
+        body: `This task is done, but its pod and disk were not deleted: ${reason}. Walnut looks again every 6 hours. Its disk costs money while it is kept.`,
+      }).catch((err: unknown) => log.session.warn('pods: the notice of a kept pod was not sent', { taskId, error: errText(err) }))
+    }
+    return 'kept'
+  }
+  const gone = async (message: string): Promise<CloseOutcome> => {
+    await deps.removeHost(name).catch((err: unknown) => log.session.warn('pods: the host of a closed pod could not be removed', { taskId, pod: name, error: errText(err) }))
+    await deps.edit(taskId, (pod) => {
+      const { delete_at: _d, kept_reason: _k, next_check: _n, wants: _w, ...rest } = pod
+      return { ...rest, state: 'closed', at: iso(deps.now()), message }
+    })
+    return 'closed'
+  }
+
+  const b = podBackend(config, task.pod.backend)
+  if (!b) return keep(`its cluster (${task.pod.backend}) is no longer set up`)
+  const client = deps.client(b)
+  let state: string | undefined
+  try { state = (await client.status()).pods.find((p) => p.name === name)?.state } catch (err) { return keep(`the cluster did not answer (${errText(err)})`) }
+  if (!state) return gone(task.pod.state === 'closing' ? DELETED : 'Its pod is gone from the cluster, and its disk with it.')
+
+  /** Who still needs it, asked first and once more right before the delete. */
+  const needed = async (): Promise<string | null> => {
+    for (const s of await deps.sessionsOn(name)) {
+      if (!s.taskId || s.taskId === taskId) continue
+      const other = await deps.task(s.taskId)
+      if (other && other.phase !== 'COMPLETE') return `"${other.title}", which is not done, has its session on it`
+    }
+    return null
+  }
+  let why = await needed()
+  if (why) return keep(why)
+
+  const slept = state !== 'awake'
+  try {
+    if (!await deps.ensureAwake(name, 'its task is done: Walnut checks what is on it before deleting it', WAKE_MS)) {
+      // Not left asked for: nobody waits for this wake, and the next look asks again.
+      if (slept) await deps.edit(taskId, (pod) => { if (pod.wants !== 'wake') return undefined; const { wants: _w, message: _m, ...rest } = pod; return { ...rest, state: 'asleep', at: iso(deps.now()) } })
+      return await keep('it could not be woken to be checked')
+    }
+    why = await deps.busy(name)
+    if (why) return await keep(why)
+    let verdict: { ok: boolean; reasons: string[] }
+    let saved: SaveResult | null = null
+    try {
+      const scan = parseScan(await deps.run(name, SCAN_SCRIPT, [String(COMMITS_MAX), String(PATCHES_MAX), String(REPOS_MAX)], 9 * 60_000))
+      const elsewhere = await findElsewhere(name, scan, config)
+      const sessions = await deps.sessionsOn(name)
+      const tasks = await Promise.all([...new Set([taskId, ...sessions.flatMap((s) => (s.taskId ? [s.taskId] : []))])].map((id) => deps.task(id)))
+      // Kept here even when its repositories hold it back: the conversations are safe from then on.
+      saved = scan.home ? await savePod(name, taskId, scan.home, { sessions: sessions.filter((s) => s.ran).map((s) => s.id), words: tasks.map(words).join('\n') }, { run: deps.run, relay: deps.relay }) : null
+      verdict = closeVerdict(scan, elsewhere, saved)
+    } catch (err) { return await keep(`it could not be checked (${errText(err)})`) }
+    if (!verdict.ok) return await keep(verdict.reasons.slice(0, 4).join('; '))
+
+    why = await deps.busy(name) ?? await needed()
+    if (why) return await keep(why)
+    // One locked write decides against a reopen that came meanwhile.
+    const mine = await deps.edit(taskId, (pod, t) => (t.phase === 'COMPLETE' && pod.name === name && !pod.wants && due(t as Task, deps.now())
+      ? { ...pod, state: 'closing', at: iso(deps.now()), ...(saved?.ok ? { saved: { at: iso(deps.now()), sessions: saved.sessions, files: saved.files, bytes: saved.bytes } } : {}) } : undefined))
+    if (!mine) return 'skipped'
+    // From here a message for its session is held, not delivered (manager.ts wakeForHost). One that came just before keeps the pod.
+    why = await deps.busy(name)
+    if (why) {
+      await deps.edit(taskId, (pod) => ({ ...pod, state: 'awake', at: iso(deps.now()) }))
+      return await keep(why)
+    }
+    try { await client.close(name) } catch (err) {
+      await deps.edit(taskId, (pod) => ({ ...pod, state: 'awake', at: iso(deps.now()) }))
+      return await keep(`the cluster did not delete it (${errText(err)})`)
+    }
+    log.session.info('pods: closed, its disk deleted', { taskId, pod: name, saved })
+    return await gone(DELETED)
+  } finally {
+    const now = (await deps.task(taskId))?.pod
+    if (slept && now && now.name === name && now.state === 'awake') {
+      await deps.busy(name).then((w) => (w ? undefined : deps.sleep(name))).catch((err: unknown) => log.session.info('pods: a checked pod was not put back to sleep; the idle sweep does it', { pod: name, error: errText(err) }))
+    }
+  }
+}
+
+/**
+ * Drop a pod no session ever ran in: one that failed to open, or never joined. Anything that could
+ * hold work throws. At once, with no look at its disk: nothing was ever put on it.
+ */
+export async function dropUnusedPod(b: PodBackendConfig, name: string): Promise<void> {
+  if (!mayClose()) throw new Error('This server closes no pods')
+  const task = (await deps.tasks()).find((t) => t.pod?.name === name && t.pod.state !== 'closed')
+  const pod = task?.pod
+  if (!pod || pod.backend !== b.id) throw new Error(`${name} is no task's pod there`)
+  if (pod.ready_at) throw new Error(`${name} was ready before: it may hold work`)
+  if (pod.wants !== 'open' && pod.state !== 'failed') throw new Error(`${name} is neither opening nor failed`)
+  if ((await deps.sessionsOn(name)).length) throw new Error(`${name} had a session: it may hold work`)
+  await deps.client(b).close(name)
+  log.session.info('pods: a pod nothing ran in was dropped', { taskId: task.id, pod: name })
+  await deps.removeHost(name)
+}
+
+// ── The clock ──
+
+export async function sweepPodClosing(ctx?: { overBudget(): boolean }): Promise<number> {
+  if (!mayClose() || !await podsOn(await deps.config())) return 0
+  await catchUpPodClosing()
+  const now = deps.now()
+  let looked = 0
+  for (const t of (await deps.tasks()).filter((x) => due(x, now)).sort((a, z) => (a.pod?.delete_at ?? '').localeCompare(z.pod?.delete_at ?? ''))) {
+    if (ctx?.overBudget()) break
+    try { if (await closePodIfSafe(t.id) !== 'skipped') looked++ } catch (err) { log.session.warn('pods: a done task\'s pod could not be looked at', { taskId: t.id, error: errText(err) }) }
+  }
+  return looked
+}
+
+function onEvent(event: BusEvent): void {
+  if (event.name !== EventNames.TASK_PHASE_CHANGED) return
+  const d = event.data as { task?: Task; newPhase?: string; oldPhase?: string } | undefined
+  if (!d?.task?.id || d.newPhase === d.oldPhase) return
+  const id = d.task.id
+  const fail = (err: unknown) => log.session.warn('pods: a task\'s change of phase was not taken in; the sweep does it', { taskId: id, error: errText(err) })
+  // The event's copy of the task may be from before its pod: the row is read under the write's lock.
+  if (d.newPhase === 'COMPLETE') void onPodTaskCompleted(id).catch(fail)
+  else if (d.oldPhase === 'COMPLETE') void onPodTaskReopened(id).catch(fail)
+}
+
+let clock: PeriodicHandle | null = null
+let kick: ReturnType<typeof setTimeout> | null = null
+
+/** At boot, on the leader (web/server.ts, beside the workspaces' watch). */
+export function startPodClosing(): void {
+  if (clock || !mayClose()) return
+  bus.subscribe(SUBSCRIBER, onEvent, { global: true, interest: [EventNames.TASK_PHASE_CHANGED] })
+  clock = runPeriodic('pod-closing', SWEEP_MS, SWEEP_BUDGET_MS, async (ctx) => {
+    if (homeWritesStopped()) return
+    const looked = await sweepPodClosing(ctx)
+    if (looked) log.session.info('pods: closing pass', { looked })
+  })
+  kick = setTimeout(() => clock?.kick(), FIRST_SWEEP_MS)
+  kick.unref?.()
+}
+
+export function stopPodClosing(): void {
+  bus.unsubscribe(SUBSCRIBER)
+  clock?.stop()
+  clock = null
+  if (kick) clearTimeout(kick)
+  kick = null
+}

@@ -45,6 +45,7 @@ export const NET_ROW_FIELD_WRITER = {
   connect_by: 'own-path',
   not_offered: 'own-path',
   cloud_box: 'own-path',
+  pod: 'own-path',
   server: 'own-path',
   server_program: 'own-path',
 } as const satisfies { readonly [K in keyof Required<HostDef>]: Writer }

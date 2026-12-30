@@ -1,0 +1,145 @@
+/**
+ * The agent-sandbox backend (kubernetes-sigs/agent-sandbox): one Sandbox object per task, its
+ * home a disk of its own. Asleep is `operatingMode: Suspended`: the pod is gone, the disk stays;
+ * Running brings a new pod up on that disk, on any machine. Close deletes the object, and its
+ * disk with it (the claim is the Sandbox's own).
+ *
+ * The invite rides in a Secret only the pod mounts; this program can write and delete those, not
+ * read them, and drops one as soon as its pod is ready.
+ */
+import { PodsError, type OpenRequest, type PodState } from './protocol.js'
+import type { DriverPod, PodDriver } from './driver.js'
+import type { Kube } from './kube.js'
+
+const API = '/apis/agents.x-k8s.io/v1beta1'
+const TASK = 'openwalnut.dev/task'
+const WOKEN = 'openwalnut.dev/woken'
+const NOTE = 'walnut-pods-estimate'
+
+export interface AgentSandboxConfig {
+  namespace: string
+  /** The Sandbox's `spec` for a new pod (podTemplate, volumeClaimTemplates), as the install wrote it. */
+  spec: Record<string, unknown>
+}
+
+interface Meta { name: string; creationTimestamp?: string; deletionTimestamp?: string; labels?: Record<string, string>; annotations?: Record<string, string> }
+interface Condition { type: string; status: string; reason?: string; message?: string; lastTransitionTime?: string }
+interface Sandbox { metadata: Meta; spec?: { operatingMode?: string }; status?: { conditions?: Condition[] } }
+interface ContainerState { waiting?: { reason?: string; message?: string }; terminated?: { reason?: string } }
+interface Pod { metadata: Meta & { ownerReferences?: Array<{ name: string }> }; status?: { phase?: string; conditions?: Condition[]; containerStatuses?: Array<{ state?: ContainerState }> } }
+interface Claim { metadata: Meta; spec?: { resources?: { requests?: { storage?: string } } }; status?: { capacity?: { storage?: string } } }
+
+export function gb(q: string | undefined): number | undefined {
+  const m = /^(\d+(?:\.\d+)?)(Gi|G|Ti|T|Mi|M)?$/.exec(q ?? '')
+  if (!m) return undefined
+  const n = Number(m[1])
+  switch (m[2]) { case 'Ti': case 'T': return n * 1024; case 'Mi': case 'M': return n / 1024; case undefined: return n / 1024 ** 3; default: return n }
+}
+
+/** What a Sandbox and its pod say together. */
+export function stateOf(sb: Sandbox, pod: Pod | undefined): { state: PodState; since?: string; message?: string } {
+  if (sb.metadata.deletionTimestamp) return { state: 'closing', since: sb.metadata.deletionTimestamp }
+  if (sb.spec?.operatingMode === 'Suspended') return pod ? { state: 'sleeping' } : { state: 'asleep', since: sb.status?.conditions?.find((c) => c.type === 'Ready')?.lastTransitionTime }
+  const woken = sb.metadata.annotations?.[WOKEN]
+  const coming: PodState = woken ? 'waking' : 'opening'
+  const since = woken ?? sb.metadata.creationTimestamp
+  if (!pod || pod.metadata.deletionTimestamp) return { state: coming, since, message: 'The cluster is making its pod.' }
+  const cond = (t: string) => pod.status?.conditions?.find((c) => c.type === t)
+  const ready = cond('Ready')
+  if (ready?.status === 'True') return { state: 'awake', since: ready.lastTransitionTime }
+  const waiting = pod.status?.containerStatuses?.[0]?.state?.waiting
+  if (waiting?.reason && /ErrImagePull|ImagePullBackOff|InvalidImageName|CreateContainer\w*Error|CrashLoopBackOff/.test(waiting.reason)) return { state: 'failed', since, message: `${waiting.reason}: ${waiting.message ?? 'the pod cannot start'}`.slice(0, 300) }
+  if (cond('PodScheduled')?.status !== 'True') return { state: coming, since, message: 'Waiting for a machine.' }
+  if (pod.status?.phase !== 'Running') return { state: coming, since, message: 'Its machine is up; the image and the disk are being made ready.' }
+  return { state: coming, since, message: woken ? 'It is starting.' : 'It is filling its home and joining your machines.' }
+}
+
+export class AgentSandboxDriver implements PodDriver {
+  readonly backend = 'agent-sandbox'
+  readonly capabilities = []
+  constructor(private readonly kube: Kube, private readonly cfg: AgentSandboxConfig) {}
+
+  /** Its own disks, by their exact names (`<template>-<sandbox>`): one pod's name can end another's. */
+  private claimOf(c: Claim, name: string): boolean {
+    const templates = (this.cfg.spec.volumeClaimTemplates ?? []) as Array<{ metadata?: { name?: string } }>
+    return templates.some((t) => !!t.metadata?.name && c.metadata.name === `${t.metadata.name}-${name}`)
+  }
+
+  private get ns(): string { return `/namespaces/${this.cfg.namespace}` }
+
+  async list(): Promise<DriverPod[]> {
+    const [sbs, pods, claims] = await Promise.all([
+      this.kube.get<{ items: Sandbox[] }>(`${API}${this.ns}/sandboxes`),
+      this.kube.get<{ items: Pod[] }>(`/api/v1${this.ns}/pods`),
+      this.kube.get<{ items: Claim[] }>(`/api/v1${this.ns}/persistentvolumeclaims`),
+    ])
+    const mine = sbs.items.filter((s) => s.metadata.labels?.[TASK] || s.metadata.annotations?.[TASK])
+    return mine.map((s) => {
+      const name = s.metadata.name
+      const pod = pods.items.find((p) => p.metadata.name === name || p.metadata.ownerReferences?.some((o) => o.name === name))
+      const kept = claims.items.filter((c) => this.claimOf(c, name))
+        .reduce((n, c) => n + (gb(c.status?.capacity?.storage ?? c.spec?.resources?.requests?.storage) ?? 0), 0)
+      const st = stateOf(s, pod)
+      if (st.state === 'awake') void this.dropInvite(name)
+      return { name, taskId: s.metadata.annotations?.[TASK] ?? s.metadata.labels?.[TASK] ?? '', createdAt: s.metadata.creationTimestamp, keptGb: kept, ...st }
+    })
+  }
+
+  private readonly dropped = new Set<string>()
+  /** Used (it is one use) or over: nothing needs it once the pod is ready. */
+  private async dropInvite(name: string): Promise<void> {
+    if (this.dropped.has(name)) return
+    this.dropped.add(name)
+    await this.kube.del(`/api/v1${this.ns}/secrets/join-${name}`).catch(() => { this.dropped.delete(name) })
+  }
+
+  async open(name: string, req: OpenRequest): Promise<void> {
+    const secret = `join-${name}`
+    this.dropped.delete(name)
+    await this.kube.del(`/api/v1${this.ns}/secrets/${secret}`)
+    await this.kube.post(`/api/v1${this.ns}/secrets`, { apiVersion: 'v1', kind: 'Secret', metadata: { name: secret }, stringData: { invite: req.invite } })
+    const spec = structuredClone(this.cfg.spec) as { podTemplate: { metadata?: { labels?: Record<string, string> }; spec: { volumes?: Array<{ name: string }> } } }
+    const volumes = (spec.podTemplate.spec.volumes ?? []).filter((v) => v.name !== 'join')
+    spec.podTemplate.spec.volumes = [...volumes, { name: 'join', secret: { secretName: secret, optional: true } } as { name: string }]
+    spec.podTemplate.metadata = { ...spec.podTemplate.metadata, labels: { ...spec.podTemplate.metadata?.labels, 'openwalnut.dev/pod': 'task' } }
+    try {
+      await this.kube.post(`${API}${this.ns}/sandboxes`, {
+        apiVersion: 'agents.x-k8s.io/v1beta1', kind: 'Sandbox',
+        metadata: { name, annotations: { [TASK]: req.taskId } },
+        spec: { ...spec, operatingMode: 'Running' },
+      })
+    } catch (err) {
+      await this.kube.del(`/api/v1${this.ns}/secrets/${secret}`).catch(() => {})
+      throw err
+    }
+  }
+
+  private mode(name: string, operatingMode: 'Running' | 'Suspended', woken: string | null): Promise<unknown> {
+    return this.kube.patch(`${API}${this.ns}/sandboxes/${name}`, { metadata: { annotations: { [WOKEN]: woken } }, spec: { operatingMode } })
+  }
+  async sleep(name: string): Promise<void> { await this.mode(name, 'Suspended', null) }
+  async wake(name: string): Promise<void> { await this.mode(name, 'Running', new Date().toISOString()) }
+
+  async close(name: string): Promise<void> {
+    await this.kube.del(`${API}${this.ns}/sandboxes/${name}`)
+    const claims = await this.kube.get<{ items: Claim[] }>(`/api/v1${this.ns}/persistentvolumeclaims`)
+    for (const c of claims.items) if (this.claimOf(c, name)) await this.kube.del(`/api/v1${this.ns}/persistentvolumeclaims/${c.metadata.name}`)
+    await this.kube.del(`/api/v1${this.ns}/secrets/join-${name}`)
+  }
+
+  async loadNote(): Promise<string | null> {
+    try {
+      const cm = await this.kube.get<{ data?: { note?: string } }>(`/api/v1${this.ns}/configmaps/${NOTE}`)
+      return cm.data?.note ?? null
+    } catch (err) {
+      if (err instanceof PodsError && err.code === 'not_found') return null
+      throw err
+    }
+  }
+  async saveNote(text: string): Promise<void> {
+    try { await this.kube.patch(`/api/v1${this.ns}/configmaps/${NOTE}`, { data: { note: text } }) } catch (err) {
+      if (!(err instanceof PodsError && err.code === 'not_found')) throw err
+      await this.kube.post(`/api/v1${this.ns}/configmaps`, { apiVersion: 'v1', kind: 'ConfigMap', metadata: { name: NOTE }, data: { note: text } })
+    }
+  }
+}

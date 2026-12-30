@@ -656,6 +656,11 @@ export async function composeSessionContext(
         const { setupPromptLine } = await import('../workspaces/scripts.js')
         taskLine += setupPromptLine(task.workspace)
       }
+      // Its own pod (core/pods/start.ts): what kind of machine it is on.
+      if (task.pod) {
+        const { podPromptLines } = await import('../pods/start.js')
+        taskLine += await podPromptLines(task, host)
+      }
       // A task with no leader reports to the VP of its project, or Main (sessions/org-follow.ts).
       if (!task.parent_task_id && !task.org_role && !task.walnut_agent && !task.plugin_only) {
         const { listTasks } = await import('../task-manager.js')

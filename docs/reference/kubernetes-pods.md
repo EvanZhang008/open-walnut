@@ -1,0 +1,132 @@
+# Task pods
+
+A new coding task can run in a Kubernetes pod of its own instead of sharing one machine with every
+other task: it has its own CPU, may install anything, and is gone when the work is done. Walnut
+opens the pod, puts it to sleep when nothing runs in it, wakes it on the next message, and deletes
+it with its disk two days after the task completed, once nothing on it would be lost.
+
+Off until the experiment **Coding tasks run in your Kubernetes cluster** (`task_pods`) is on and a
+backend is set up (`pods` in `config.yaml`). Machines in a cluster cost money.
+
+A pod you keep as an ordinary machine is something else: [Kubernetes hosts](./kubernetes-hosts.md).
+A task pod is such a host too, made and removed by Walnut, and left out of every list of machines.
+
+## The parts
+
+| Part | Where | What it does |
+|---|---|---|
+| The leader's side | `src/core/pods/` | Which start gets a pod (`start.ts`), open, wake and sleep (`manager.ts`), the pod as a host and its copy of the repository (`host.ts`, `scripts.ts`), save and delete (`saved.ts`, `closing.ts`), the clock (`watch.ts`) |
+| The protocol | `src/pods/protocol.ts` | What the leader and a controller say: `open`, `sleep`, `wake`, `recover`, `close`, and the list |
+| The controller | `src/pods/controller.ts`, `http.ts`, `main.ts` | The one program that may touch pods: the caps, the month's estimate, the token. It runs in the cluster and runs no agent |
+| A backend | `src/pods/driver.ts`, `agent-sandbox.ts` | What one kind of cluster does for the five verbs |
+| The cluster | `infra/kubernetes/pods/` | The namespace, quota, machines, network policy, the controller and its permissions |
+| The image | `infra/kubernetes/task-pod/` | The host image with a coding task's tools and your repositories checked out |
+
+A cluster is one backend with one controller, its own caps and its own price; a task remembers
+which backend its pod is in. A second kind of cluster is a new `PodDriver` and an entry in
+`main.ts`: nothing on the leader's side changes.
+
+## Which start gets one
+
+`podStart` (`src/core/pods/start.ts`), asked once per first start, before a default workspace and
+before placement by load. All of these hold: the experiment is on, the task never ran, it is an
+ordinary task (no org node, routine or plugin task), its start names no host and no folder, it runs
+Claude Code, it needs no Mac's tools, and the folder it would run in is a checkout of a repository
+in `pods.repos`. Then the first backend with room takes it. With none (every place in use, or the
+month's amount reached) the start goes where it would have gone before.
+
+`host: "pod:<backend>"` in a start asks for a pod by name; any real host overrides the default.
+
+The start waits in the start queue (`wait_for_pod`) while the pod opens, so a restart, **Cancel**
+and **Start now** (which starts it on its usual machine) work as for any queued start. A pod that is
+not ready in 15 minutes is dropped, and the task starts on its usual machine and says why.
+
+The task's working copy is `<task folder>/<repository>` on the branch `walnut/<task id>`, at the
+newest commit of `source` (or the folder's own HEAD, when that branch has commits of its own from the
+last 14 days). Commits the image does not have travel from there as a pack; nothing is written to the
+source checkout. Files the task names outside the repository are copied to `brought/` beside it.
+
+## Sleep and wake
+
+Once a minute the leader looks at each awake pod. It sleeps after `idle_sleep_minutes` with no
+session open, no message waiting and no program of the task running (an idle session ends itself
+first, `session.local_idle_exit_minutes`). Not knowing keeps it awake. Asleep, there is no machine:
+the home stays on its disk, `/tmp` and running programs do not.
+
+A message to its session, from anyone, wakes it: the message stays in the session's queue and goes
+once the pod is linked. At the cap a wake waits for a free place, and the task says so. History reads
+never wake a pod.
+
+A controller that hears nothing from the leader for `leaderGoneMinutes` puts every awake pod to
+sleep, so a computer that is off costs no machines.
+
+## What is deleted, and when
+
+`closing.ts` is the only code that deletes a pod. `pods.delete_after_days` (default 2) after its task
+completed, and only when all of these hold:
+
+- no checkout on it has an uncommitted change, a stash or an unfinished operation;
+- every commit on it is elsewhere: on its remote after a fetch, or at `source`, by hash or by exact
+  content;
+- every transcript, and the files the task delivered, are copied to the leader
+  (`pods-saved/` in its data folder) and match by SHA-256.
+
+One that does not hold keeps the pod, says why on the task and in Settings, and is looked at again
+every 6 hours. Reopening the task cancels the deletion. Deleting a task never deletes its pod's disk:
+the pod only goes to sleep.
+
+## Permissions
+
+The controller's service account may, in the namespace `walnut-tasks` only, create, list, change and
+delete sandboxes, list pods and claims, delete claims, and write and delete join secrets (it cannot
+read one). It has no cloud credentials. It listens on its own pod's loopback; the leader reaches that
+through a second container, an ordinary Walnut host, which mounts neither the permission nor the
+token. The token is made on the leader's machine (`local/pods/<backend>.token` in its data folder) and
+the cluster holds only its SHA-256, so a shell anywhere in the cluster cannot open or close a pod.
+
+A task pod has no cluster token (`automountServiceAccountToken: false`), nothing reaches it, and it
+reaches the internet and DNS but not the machine's metadata address, other pods or private networks
+(the network policy in `tasks.yaml`; the cluster must enforce network policies). Inside, the task is
+root through `sudo`.
+
+## Setting it up
+
+1. Install [agent-sandbox](https://github.com/kubernetes-sigs/agent-sandbox) in the cluster
+   (Kubernetes 1.25 or later).
+2. Build and push the images: `infra/kubernetes/task-pod/build.sh <registry>/walnut-task-pod:<tag>
+   <name>=<checkout>[@<ref>]`. It also builds the host image, `<tag>-host`, for the controller's link.
+3. Make the token on the leader's machine:
+
+       umask 077; mkdir -p ~/.open-walnut/local/pods
+       head -c 32 /dev/urandom | od -An -vtx1 | tr -d ' \n' > ~/.open-walnut/local/pods/<backend>.token
+       shasum -a 256 ~/.open-walnut/local/pods/<backend>.token
+
+4. Settings > Remote Hosts > Add a machine, named `k8s-pods`, and within its 10 minutes
+   `TASK_IMAGE=... LINK_IMAGE=... INVITE=... TOKEN_SHA256=... infra/kubernetes/pods/install.sh`.
+   The caps and prices are in `infra/kubernetes/pods/config.json` (`CONFIG` names your own).
+5. In `config.yaml`:
+
+       pods:
+         backends:
+           - { id: agent-sandbox, label: k8s cluster, host: k8s-pods, idle_sleep_minutes: 15 }
+         repos:
+           - name: marina
+             url: https://github.com/acme/marina
+             source: { host: devbox, path: /src/marina, ref: refs/heads/main }
+             setup: npm ci
+             instructions: Hand your commits back with ...
+
+   and turn the experiment on.
+
+`config.json` of the controller:
+
+| Key | Meaning |
+|---|---|
+| `maxAwake`, `monthUsd` | At most this many awake; no new pod from this month's estimate on. A pod that exists still wakes, and its disk is still paid for, so a month can end above it |
+| `awakeUsdPerHour`, `keptUsdPerGbMonth`, `fixedUsdPerMonth` | What the estimate is made from: your prices |
+| `tailMinutes` | How long a machine is paid for after its pod left |
+| `leaderGoneMinutes` | Above; 0 turns it off |
+| `spec` | The Sandbox a new pod is made from: image, size, disk |
+
+The estimate is the controller's own count of time at these prices, kept in the cluster (the config map
+`walnut-pods-estimate`). It is no bill: traffic and models are not in it.

@@ -1,0 +1,98 @@
+/**
+ * What the Walnut leader and a pod controller say to each other (docs/reference/kubernetes-pods.md).
+ *
+ * A pod controller is a small program in a cluster that opens a pod for one task, puts it to
+ * sleep, wakes it and closes it. It runs no agent, and it alone may touch the cluster, in one
+ * namespace. The leader reaches it on the loopback of the controller's own host, over the host
+ * network, with a token. One cluster is one backend: each has its own controller, caps and
+ * price, and a task remembers which backend its pod is in.
+ *
+ *   GET  /v1/pods                  -> PodsStatus
+ *   POST /v1/pods/<name>/open      OpenRequest  -> PodView
+ *   POST /v1/pods/<name>/sleep     {}           -> PodView
+ *   POST /v1/pods/<name>/wake      {}           -> PodView
+ *   POST /v1/pods/<name>/recover   {}           -> PodView   (only when capabilities has 'recover')
+ *   POST /v1/pods/<name>/close     CloseRequest -> { closed: true }
+ *
+ * Every call answers at once with the state it began (`opening`, `waking`, ...): the caller reads
+ * GET /v1/pods until it holds. Every call is idempotent: open of a pod that exists, sleep of one
+ * asleep, wake of one awake and close of one gone answer as if they had just done it.
+ * A refusal is a PodsError with a status (409 for the caps).
+ */
+
+export const PODS_PROTOCOL = 1
+export const DEFAULT_CONTROLLER_PORT = 18490
+
+/**
+ * opening  : asked for, not ready yet (a machine starts, the image is pulled, the home is filled)
+ * awake    : the pod runs; whether its Walnut is linked is the host's own status
+ * sleeping : being put to sleep
+ * asleep   : no machine; what it had is kept (a disk, or a snapshot)
+ * waking   : being woken, not ready yet
+ * crashed  : gone by itself and it does not come back alone; recover brings back the last state kept
+ * failed   : could not open or wake; `message` says why
+ * closing  : being deleted with everything it kept
+ */
+export type PodState = 'opening' | 'awake' | 'sleeping' | 'asleep' | 'waking' | 'crashed' | 'failed' | 'closing'
+export const AWAKE_STATES: ReadonlySet<PodState> = new Set<PodState>(['opening', 'awake', 'waking', 'sleeping'])
+
+export interface PodView {
+  name: string
+  taskId: string
+  state: PodState
+  /** When this state began (ISO), as near as the cluster says. */
+  since?: string
+  createdAt?: string
+  /** One plain sentence: why it is not ready, or why it failed. */
+  message?: string
+  /** What it keeps while asleep, in GB (a disk's size, or a snapshot's). */
+  keptGb?: number
+  /** Estimated cost of this pod in the current month, US dollars. */
+  monthUsd?: number
+}
+
+export interface PodsStatus {
+  protocol: number
+  backend: string
+  /** Of this backend: 'recover' (crashed pods go back to their last snapshot), 'live-sleep' (programs go on after a wake). */
+  capabilities: PodCapability[]
+  limits: { maxAwake: number; monthUsd: number }
+  awake: number
+  /** The month the estimate is for (YYYY-MM, UTC) and what it came to so far. */
+  month: { month: string; usd: number }
+  rates: { awakeUsdPerHour: number; keptUsdPerGbMonth: number }
+  pods: PodView[]
+}
+export type PodCapability = 'recover' | 'live-sleep'
+
+export interface OpenRequest {
+  taskId: string
+  /** One use, ten minutes: what the new pod joins the host network with. Never logged or stored after the join. */
+  invite: string
+}
+
+/** The caller checked that nothing would be lost; naming the pod again keeps a wrong path from closing another. */
+export interface CloseRequest { confirm: string }
+
+export type PodsErrorCode =
+  | 'full'        // 409: maxAwake pods are awake
+  | 'budget'      // 409: the month's estimate reached its cap, so no new pod is opened (a wake still works)
+  | 'not_found'   // 404
+  | 'bad_request' // 400
+  | 'unauthorized'// 401
+  | 'unsupported' // 400: this backend has no such action
+  | 'cluster'     // 502: the cluster refused or did not answer
+
+export class PodsError extends Error {
+  constructor(readonly status: number, readonly code: PodsErrorCode, message: string) {
+    super(message)
+    this.name = 'PodsError'
+  }
+}
+
+/** A pod's name for a task: also its host alias, its object's name and its host name in the cluster. */
+export function podNameFor(taskId: string): string {
+  const id = taskId.toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/^-+|-+$/g, '')
+  return `pod-${id}`.slice(0, 50).replace(/-+$/, '')
+}
+export const POD_NAME_RE = /^pod-[a-z0-9]([a-z0-9-]{0,48}[a-z0-9])?$/

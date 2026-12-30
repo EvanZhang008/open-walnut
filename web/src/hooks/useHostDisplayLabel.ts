@@ -41,7 +41,7 @@ export function useHostDisplayLabels(): (alias: string | null | undefined) => st
   const all = useSyncExternalStore(subscribeHostStatus, getAllHostStatus, getAllHostStatus);
   const platform = useServerPlatform();
   return useCallback(
-    (alias: string | null | undefined) => hostDisplayLabel(alias, alias ? all.find((s) => s.host === alias)?.label : undefined),
+    (alias: string | null | undefined) => hostDisplayLabel(alias, alias ? (all.find((s) => s.host === alias) ?? getHostStatus(alias))?.label : undefined),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `platform`: the local name reads it
     [all, platform],
   );
