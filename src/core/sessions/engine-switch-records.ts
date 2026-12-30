@@ -153,8 +153,10 @@ export async function stopInDoubtStart(taskId: string, state: EngineSwitchState,
       return 'stopped';
     }
     if (stopping()) throw new ServerStoppingError();
-    if (Date.now() >= until && await oweUnconfirmedStarts(taskId, probe, why, MAX_WAIT_MS)) {
-      log.session.warn('task move: its new session\'s start was never confirmed and its host does not confirm the stop; the old session is the task\'s again, and the stop stays owed to the host', { taskId, switchId: state.id, sessionId: sid, why, tries: n });
+    // A stop that cannot even be recorded as owed gets as long again to become so; then the old session goes on all the same.
+    const last = Date.now() >= until + doubtMaxMs;
+    if (Date.now() >= until && await oweUnconfirmedStarts(taskId, probe, why, MAX_WAIT_MS, last).catch((err: unknown) => { if (interruptedByShutdown(err)) throw err; return last; })) {
+      log.session.warn('task move: its new session\'s start was never confirmed and its host does not confirm the stop; the old session is the task\'s again, and the stop stays owed to the host', { taskId, switchId: state.id, sessionId: sid, why, tries: n, ...(last ? { unrecorded: true } : {}) });
       return 'owed';
     }
     if (n === 1 || n % 10 === 0) {

@@ -208,7 +208,7 @@ async function carryMemory(io: RecordsIo, i: CarryRecordsInput, from: string, to
 }
 
 async function carrySidecar(io: RecordsIo, i: CarryRecordsInput, from: string, to: string, out: EngineRecordsCarry, by: number): Promise<void> {
-  const found = await walk(io, i.sourceHost, from, SIDECAR_FILES_MAX).catch((e: unknown) => { if (interruptedByShutdown(e)) throw e; return null; });
+  const found = await walk(io, i.sourceHost, from, SIDECAR_FILES_MAX).catch((e: unknown) => { if (interruptedByShutdown(e)) throw e; miss(out, `The subagent transcripts and tool results could not be listed on the old host (${errClause(e)}): they stayed at ${from}.`, { kind: 'subagents' }); return null; });
   if (!found || !found.files.length) return;
   let bytes = 0;
   let files = 0;

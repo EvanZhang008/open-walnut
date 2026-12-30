@@ -3085,6 +3085,24 @@ describe('task_move carrying Claude Code\'s own records (an org node following a
     await expect(sessionStops.fence(next)).rejects.toThrow();
   }, 120_000);
 
+  it('a stop that cannot even be recorded as owed: the wait still ends, and the old session is the task\'s again', async () => {
+    __setInDoubtWaitForTesting(20, 200);
+    const { taskId } = await vpInTaskDir();
+    const next = `moved-sid-${W.nextSid + 1}`;
+    W.failStart = true;
+    W.stopRefused.add(next);
+    W.owner.set(next, { alive: true, hold: 'idle' });
+    const { sessionStops } = await import('../../../src/core/sessions/session-stop.js');
+    const owe = vi.spyOn(sessionStops, 'owe').mockResolvedValue(false);
+    try {
+      await expect(requestEngineSwitch({ taskId, engine: 'claude', host: 'cloud', source: 'leader-follow', carryRecords: true })).rejects.toMatchObject({ code: 'start_failed' });
+      expect(owe).toHaveBeenCalled();
+    } finally { owe.mockRestore(); }
+    expect((await taskConversation(taskId))?.claudeSessionId).toBe(SID);
+    expect((await getSessionByClaudeId(SID))?.archived).toBeFalsy();
+    expect((await getSessionByClaudeId(next))?.taskId).toBeFalsy();
+  }, 120_000);
+
   it('the same for a session its host runs and judges: the old one is linked to the task again, the other is its history', async () => {
     __setInDoubtWaitForTesting(20, 200);
     const { taskId } = await vpInTaskDir();

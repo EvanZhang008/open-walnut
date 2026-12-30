@@ -100,6 +100,14 @@ describe('carryEngineRecords', () => {
     } finally { now.mockRestore(); }
   });
 
+  it('tool results that cannot be listed are named as left behind, never passed over', async () => {
+    seedSource();
+    const io = folderRecordsIo(hosts);
+    const { carry } = await carryEngineRecords({ ...input(), io: { ...io, list: async (host, dir) => { if (dir.endsWith(`/${SID}`) && dir.includes('/projects/')) throw new Error('the link dropped'); return io.list(host, dir); } } });
+    expect(carry.sidecar).toBeUndefined();
+    expect(carry.missed.join('\n')).toContain('could not be listed on the old host (the link dropped)');
+  });
+
   it('never writes over a memory file already there: the target\'s is set aside, and MEMORY.md keeps its own lines', async () => {
     seedSource();
     const mem = path.join(projects(B, dstCwd), 'memory');

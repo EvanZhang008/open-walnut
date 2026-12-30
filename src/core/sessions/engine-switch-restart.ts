@@ -136,9 +136,9 @@ export async function endUnconfirmedStarts(taskId: string, sw: EngineSwitchState
 /**
  * The wait for those stops is over and a host still has not confirmed: each is let go of by the task with its stop
  * owed to its host (session-stop.ts owe), so the old session may be the task's again, and asked for again in the
- * background until that host confirms. False when one could not be let go of.
+ * background until that host confirms. False when one could not be let go of; `last`: let go of it all the same.
  */
-export async function oweUnconfirmedStarts(taskId: string, sw: EngineSwitchState, why: string, everyMs: number): Promise<boolean> {
+export async function oweUnconfirmedStarts(taskId: string, sw: EngineSwitchState, why: string, everyMs: number, last = false): Promise<boolean> {
   const [{ sessionStops }, { judgedByHost }, { takeStartBack }] = await Promise.all([
     import('./session-stop.js'), import('./session-row-owner.js'), import('../../providers/host-handover.js')]);
   for (const rec of await unconfirmedStarts(taskId, sw)) {
@@ -146,7 +146,7 @@ export async function oweUnconfirmedStarts(taskId: string, sw: EngineSwitchState
     // One its host runs and judges is this server's from here: what it owes is written on a row that keeps it, over a
     // restart too, and that host's later word on it is refused.
     if (judgedByHost(rec)) await takeStartBack(sid, rec.host!, true);
-    if (!await sessionStops.owe(sid, { by: 'walnut', why: 'start_failed' }, why)) return false;
+    if (!await sessionStops.owe(sid, { by: 'walnut', why: 'start_failed' }, why) && !last) return false;
     await letGoOfStart(taskId, sid, sw);
     void askOwedStop(taskId, rec, everyMs);
   }
