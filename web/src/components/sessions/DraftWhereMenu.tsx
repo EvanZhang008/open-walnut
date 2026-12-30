@@ -29,6 +29,7 @@ import { DraftWhereLevels } from './DraftWhereLevels';
 import { DraftWhereColumns, columnChain, lastColumnFolders, useFolderListings, useHomeFolders } from './DraftWhereColumns';
 import type { DraftColumn } from './draft-column';
 import type { DraftRowUpdate, DraftWhere } from './useDraftWhere';
+import { placeNamesMachine } from './draft-pod';
 import { detectProjectForFolder, draftHostFor } from './draft-work-in';
 import { projectDisplayName } from '@/utils/project-display';
 import {
@@ -74,6 +75,8 @@ export function DraftWhereMenu({ draft, where, initialQuery, onClose, onPicked, 
   const [sel, setSel] = useState(-1);
   const [keyed, setKeyed] = useState('');
   const [listKind, setListKind] = usePlaceOrder();
+  // A machine pressed on the left names where the task runs, over a pod of its own (draft-pod.ts).
+  const machinePressed = useRef(false);
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   // Whole rows under the list's last shown one, said in its title (more to scroll to).
@@ -162,10 +165,12 @@ export function DraftWhereMenu({ draft, where, initialQuery, onClose, onPicked, 
   const saveFolder = (onHost: string, cwd: string) => {
     const u = used.find((x) => x.host === onHost && x.cwd === trim(cwd));
     where.pickFolder(trim(cwd), onHost, u?.hostLabel, u?.lastLaunch);
+    where.pod.pick('machine');
     onPicked();
   };
   const commit = (p: Pending) => {
     if (p.kind === 'none') return;
+    if (placeNamesMachine(p, machinePressed.current)) where.pod.pick('machine');
     if (p.kind === 'auto') { if (!p.saved) where.pickAuto(p.host); onPicked(); return; }
     if (p.verb === 'keep') { onPicked(); return; }
     saveFolder(p.host, p.cwd);
@@ -244,7 +249,7 @@ export function DraftWhereMenu({ draft, where, initialQuery, onClose, onPicked, 
       <div className="draft-v6-wp-body">
         <DraftWhereSide hosts={where.hosts} host={host} hostName={where.hostName} listOn={!browsing && !searching}
           browsing={browsing ?? ''} places={places} onList={toList}
-          onHost={(k) => goBrowse('~', k)} onPlace={(p) => goBrowse(p)} />
+          onHost={(k) => { machinePressed.current = true; goBrowse('~', k); }} onPlace={(p) => goBrowse(p)} />
         <div className="draft-v6-wp-main" data-testid="draft-v6-where-main">
           {browsing ? (
             <DraftWhereColumns host={host} hostName={hostName} dir={browsing} filter={filter} listings={listings} keyed={keyed}

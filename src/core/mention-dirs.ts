@@ -59,7 +59,8 @@ function writeStore(store: MentionDirsStore): void {
 
 /** All folders recorded from the "@" picker. */
 export async function getMentionDirs(): Promise<MentionDirEntry[]> {
-  return readStore().directories
+  const { withoutPodFolders } = await import('./pods/rows.js')
+  return withoutPodFolders(readStore().directories)
 }
 
 /** Record a folder the user browsed/selected in the "@" picker. */

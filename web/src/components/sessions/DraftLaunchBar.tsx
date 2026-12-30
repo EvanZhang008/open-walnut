@@ -87,6 +87,7 @@ import { draftProjectChip, draftProjectIsNew, draftProjectProvenance } from './d
 import { SyncChoiceChip } from '@/components/tasks/SyncChoice';
 import { Chip, ChipGroup } from '@/components/controls';
 import { ICON_CLOSE } from '@/components/common/Icons';
+import '@/styles/pods.css';
 import { POD_HOST_PREFIX, podOptionLine, useDraftPod, type PodPick } from './draft-pod';
 
 /** `host::cwd`: one directory's identity (same as draft-column's dirKey). */
@@ -293,6 +294,9 @@ export function DraftLaunchBar({
           A bound draft has no More: its inline toggle shows from the first paint. */}
       {!isWalnut && !isFork && workspaces && !pod.current && <DraftWorkspaceRow draftId={draft.id} cwd={draft.cwd} host={draft.host ?? null} boundTaskId={draft.taskId} project={draft.project} />}
 
+      {/* The pill names the cluster; that it has no room, and what happens then, reads whole over it. */}
+      {pod.current?.full && <div className="draft-pod-full" role="status" data-testid="draft-pod-full">{podOptionLine(pod.current, machineName)}.</div>}
+
       {!isWalnut && (
         <div className="draft-launch-pills draft-composer-bar">
           <DraftFolderPill
@@ -302,7 +306,7 @@ export function DraftLaunchBar({
             ai={isAi('cwd')}
             onOpenPicker={onOpenPicker}
             {...(emptyFolder ? { emptyFolder } : {})}
-            {...(pod.current ? { pod: { label: pod.current.label, line: podOptionLine(pod.current, machineName), full: !!pod.current.full } } : {})}
+            {...(pod.current ? { pod: { label: pod.current.label, line: podOptionLine(pod.current, machineName) } } : {})}
           />
           {emptyFolder && onClearFolder && draft.cwd && !isFork && (
             <button

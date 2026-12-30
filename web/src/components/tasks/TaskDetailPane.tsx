@@ -41,6 +41,7 @@ import { TaskFieldEditor } from './TaskFieldEditor';
 import { TeamUnlinkButton, leaveTitle, releaseTitle } from './TeamUnlinkButton';
 import { log } from '@/utils/log';
 import { TaskDependencies, TaskDetailActions, TaskNoteAdd } from './TaskDetailEdits';
+import { PodStaysLine } from '@/components/pods/PodStaysLine';
 import { StartQueueLine, refusedStartWords } from './StartQueueLine';
 import { AnsweredForLine } from './AnsweredForLine';
 import { badge, priorityTone } from '@/components/common/badge';
@@ -247,6 +248,7 @@ export function TaskDetailPane({ task, allTasks, onClose, onOpenTriageForTask, o
         <div className="tdp-main">
           <TransferLinks task={task} className="tdp-transfer" />
           <StartQueueLine task={task} onError={reportError} />
+          <PodStaysLine task={task} />
           <AnsweredForLine task={task} onError={reportError} />
 
           <Section label="Description" className="tdp-doc" testId="task-detail-description">

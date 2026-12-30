@@ -45,6 +45,14 @@ export function pickDraftPod(draftId: string, pick: PodPick): void {
   log.info('draft', 'pod pick', { draftId, pick });
 }
 
+/**
+ * Whether what the Where picker saves names a machine, which then wins over a pod: a folder used there, or
+ * a machine pressed on its left, whatever is saved with it. Keeping what was there names none. Pure.
+ */
+export function placeNamesMachine(saved: { kind: 'auto' | 'folder'; verb?: 'use' | 'keep' }, machinePressed: boolean): boolean {
+  return machinePressed || (saved.kind === 'folder' && saved.verb === 'use');
+}
+
 export function forgetDraftPod(draftId: string): void {
   states.delete(draftId);
 }
@@ -92,7 +100,8 @@ export function useDraftPod(draft: { id: string; cwd: string; host: string | nul
 
 /** The option's one line: that the task gets a pod of its own, or why it starts on its machine now. */
 export function podOptionLine(o: PodOption, machine: string): string {
-  return o.full ? `${o.full.replace(/[.\s]+$/, '')}: it starts on ${machine}` : 'A pod of its own for this task';
+  const why = o.full?.trim().replace(/[.\s]+$/, '');
+  return why ? `${why.charAt(0).toUpperCase()}${why.slice(1)}: it starts on ${machine}` : 'A pod of its own for this task';
 }
 
 /** Tests. */

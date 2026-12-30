@@ -37,16 +37,23 @@ async function askFor(task: Task, params: SessionStartParams): Promise<{ ask: Op
   const config = await getConfig()
   const { resolveTaskLaunchReadOnly } = await import('../sessions/task-launch-plan.js')
   const named = params.host !== undefined && POD_HOST.test(params.host)
-  const place = params.podFrom ?? await resolveTaskLaunchReadOnly(task, { ...params, ...(named ? { host: undefined } : {}) }).catch(() => null)
+  let place: { cwd: string; host?: string } | null = params.podFrom ?? await resolveTaskLaunchReadOnly(task, { ...params, ...(named ? { host: undefined } : {}) }).catch(() => null)
+  // A lead with no checkout works in its own task directory, and its workers inherit that folder: what
+  // they work on is then the project's repository.
+  if (place && !params.podFrom && params.cwd === undefined && /\/open-walnut\/tasks\/[^/]+\/?$/.test(place.cwd) && !podRepo(config, await originOf(place.host || '__local__', place.cwd))) {
+    const { getProjectMetadata } = await import('../task-manager.js')
+    const meta = await getProjectMetadata(task.project || '').catch(() => null)
+    if (meta?.default_cwd) place = { cwd: meta.default_cwd, host: meta.default_host }
+  }
   if (!place?.cwd) return null
+  const { cwd } = place
   const host = place.host || '__local__'
-  const url = await originOf(host, place.cwd)
-  const repo = podRepo(config, url)
+  const repo = podRepo(config, await originOf(host, cwd))
   if (!repo) return null
   const { namedPaths, isUnder } = await import('../hosts/named-paths.js')
   const text = [task.title, task.description ?? '', params.message ?? ''].join('\n')
-  const paths = namedPaths(text, (p) => !isUnder(p, place.cwd), { cwd: place.cwd })
-  return { ask: { repo, from: { host, cwd: place.cwd }, paths }, cwd: place.cwd, host }
+  const paths = namedPaths(text, (p) => !isUnder(p, cwd), { cwd })
+  return { ask: { repo, from: { host, cwd }, paths }, cwd, host }
 }
 
 const origins = new Map<string, { at: number; url: string }>()
@@ -106,7 +113,7 @@ export async function podStart(task: Task, params: SessionStartParams, engine: S
     if (params.queuedAt) throw new PodNotReadyError(pod.name)
     return { how: 'wait', host: pod.name, reason: 'its pod is opening' }
   }
-  if (pod?.state === 'failed' && params.queuedAt) return { how: 'none', lead: `Walnut could not open a pod for this task (${pod.message ?? 'no reason given'}), so it runs here.` }
+  if (pod?.state === 'failed' && params.queuedAt) return { how: 'none', lead: `Walnut could not open a pod for this task (${pod.message?.trim().replace(/[.!?\s]+$/, '') || 'no reason given'}), so it runs here.` }
   if (!asked) {
     if (!on || !openingBackends(config).length || !(config.pods?.repos?.length)) return { how: 'none' }
     const no = await notForAPod(task, params, engine)

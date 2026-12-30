@@ -3,8 +3,9 @@
  * goes, the words of its start and its wake, and Settings' one row per cluster.
  */
 import { beforeEach, describe, expect, it } from 'vitest'
-import { pickDraftPod, podLaunchOf, podOf, podOptionLine, resetDraftPodsForTest, setDraftPodAnswerForTest } from '../../web/src/components/sessions/draft-pod'
+import { pickDraftPod, placeNamesMachine, podLaunchOf, podOf, podOptionLine, resetDraftPodsForTest, setDraftPodAnswerForTest } from '../../web/src/components/sessions/draft-pod'
 import { withPodTabs, type HostTab } from '../../web/src/components/sessions/path-selector/host-tabs'
+import { podStaysWords } from '../../web/src/components/pods/PodStaysLine'
 import { podWakingWords } from '../../web/src/components/pods/PodWakingLine'
 import { clusterSummary, podFacts } from '../../web/src/components/settings/sections/PodClusterRows'
 import { startQueueWords } from '../../web/src/utils/start-queue-words'
@@ -33,6 +34,13 @@ describe('where a new task draft runs', () => {
     pickDraftPod('d1', 'pod:west')
     expect(podLaunchOf('d1')?.host).toBe('pod:west')
   })
+  it('a folder used or a machine pressed in the Where picker names a machine; keeping what was there does not', () => {
+    expect(placeNamesMachine({ kind: 'folder', verb: 'use' }, false)).toBe(true)
+    expect(placeNamesMachine({ kind: 'folder', verb: 'keep' }, true)).toBe(true)
+    expect(placeNamesMachine({ kind: 'auto' }, true)).toBe(true)
+    expect(placeNamesMachine({ kind: 'folder', verb: 'keep' }, false)).toBe(false)
+    expect(placeNamesMachine({ kind: 'auto' }, false)).toBe(false)
+  })
   it('asks for no pod when the folder cannot run in one, or was never asked about', () => {
     setDraftPodAnswerForTest('d1', { choice: null, options: [] }, place)
     expect(podLaunchOf('d1')).toBeNull()
@@ -42,7 +50,7 @@ describe('where a new task draft runs', () => {
     expect(podOf({ pick: 'auto', answer: { ...answer, choice: { ...answer.choice, byDefault: false } } })).toBeNull()
   })
   it('says a full cluster starts it on its machine', () => {
-    expect(podOptionLine({ backend: 'east', label: 'k8s cluster', full: 'all 10 pods are in use.' }, 'Dev box')).toBe('all 10 pods are in use: it starts on Dev box')
+    expect(podOptionLine({ backend: 'east', label: 'k8s cluster', full: 'all 10 pods are in use.' }, 'Dev box')).toBe('All 10 pods are in use: it starts on Dev box')
     expect(podOptionLine({ backend: 'east', label: 'k8s cluster' }, 'Dev box')).toBe('A pod of its own for this task')
   })
   it('lists the clusters after the machines, before Removed hosts', () => {
@@ -75,6 +83,13 @@ describe('words', () => {
     expect(clusterSummary({ id: 'east', label: 'k8s cluster', opens: true, error: 'not connected' })).toBe('Cannot be read')
     expect(podFacts({ name: 'pod-a', backend: 'east', state: 'asleep', kept_gb: 40, month_usd: 1.5, delete_at: '2026-12-30T00:00:00Z' }, () => 'Dec 30')).toBe('40 GB disk, $1.50 this month, Goes Dec 30')
     expect(podFacts({ name: 'pod-a', backend: 'east', state: 'asleep', delete_at: 'x', kept_reason: 'marina has 1 uncommitted change.' }, () => '')).toBe('Kept: marina has 1 uncommitted change')
+  })
+  it('a done task\'s details say when its pod goes, or why it stays; an open task\'s say neither', () => {
+    const pod = { backend: 'east', name: 'pod-a', state: 'asleep' as const, at: '' }
+    expect(podStaysWords({ phase: 'COMPLETE', pod: { ...pod, delete_at: 'x' } } as never, () => 'Dec 30')).toBe('Its pod and disk go Dec 30, once nothing on them would be lost. Reopening the task keeps them.')
+    expect(podStaysWords({ phase: 'COMPLETE', pod: { ...pod, delete_at: 'x', kept_reason: 'marina has 1 uncommitted change.' } } as never)).toBe('Its pod is kept: marina has 1 uncommitted change.')
+    expect(podStaysWords({ phase: 'IN_PROGRESS', pod } as never)).toBeNull()
+    expect(podStaysWords({ phase: 'COMPLETE', pod: { ...pod, state: 'closed' } } as never)).toBeNull()
   })
   it('the task\'s row opens the column of a start that waits for its pod', () => {
     expect(waitingStartColumnOf({ id: 't1', start_queue: { wait_for_pod: true } } as never)).toBe('pending:ws-t1')

@@ -191,9 +191,10 @@ function WhereField({ draft, where, fieldRef, hostRef, narrow, menu, setMenu }: 
       <FieldOpen testId="draft-v6-where-open" label={`${label}. Change where it runs`} open={menu?.kind === 'where'} onClick={() => openWhere('')} />
       <span className="draft-v6-field-key">Where</span>
       <span className="draft-v6-field-value draft-v6-crumbs">
-        {/* Narrow: the whole field opens Where (the spec); the host part is a button only when wide. */}
+        {/* Narrow: the whole field opens Where (the spec); the host part is a button only when wide, or
+            when it may be a pod, which only the Host menu offers. */}
         <HostCrumb where={where} hostRef={hostRef} open={menu?.kind === 'host'}
-          {...(narrow ? {} : { onClick: () => setMenu(menu?.kind === 'host' ? null : { kind: 'host' }) })} />
+          {...(narrow && !where.pod.options.length ? {} : { onClick: () => setMenu(menu?.kind === 'host' ? null : { kind: 'host' }) })} />
         <span className="draft-v6-sep" aria-hidden="true">{ICONS.ICON_CHEVRON_RIGHT}</span>
         {where.autoCurrent ? <AutoValue where={where} off={off} gone={gone} picked={draft.fromProjectInputs} /> : (
           <FolderCrumbs path={shown} narrow={narrow} offHost={where.offHost ? where.hostName(where.hostKey) : null} gone={gone}
@@ -310,7 +311,8 @@ function Parts({ parts }: { parts: LinePart[] }) {
 
 /** The one line under the row: words, then at most two actions. */
 function WhereLineView({ where, narrow, startError, onPickFolder }: { where: DraftWhere; narrow: boolean; startError?: string; onPickFolder: () => void }) {
-  const l = where.line;
+  // In a pod, a line about the machine it would use without one says the wrong place.
+  const l = where.pod.current && (where.line?.kind === 'last-used' || where.line?.kind === 'moved') ? null : where.line;
   const hostName = where.hostName(where.hostKey);
   const act = (label: string, onClick: () => void, testId: string) => (
     <button type="button" className="btn btn-link draft-v6-line-act" data-testid={testId}
@@ -318,6 +320,8 @@ function WhereLineView({ where, narrow, startError, onPickFolder }: { where: Dra
   );
   let body: ReactNode = null;
   let tone = '';
+  // No pod opens now, so it starts on its machine: said where a tip would be, never over a line that stops Start.
+  const podFull = where.pod.current?.full && (!l || l.kind === 'suggest') ? podOptionLine(where.pod.current, hostName) : null;
   if (startError) {
     // The server's refusal, as every other state line: an icon, its words, the way out.
     tone = ' is-error';
@@ -325,6 +329,12 @@ function WhereLineView({ where, narrow, startError, onPickFolder }: { where: Dra
       <WhereIcon kind="ban" />
       <span className="draft-v6-line-text" data-testid="draft-project-start-error">{startError}</span>
       {act(`Pick a folder on ${hostName}`, onPickFolder, 'draft-v6-line-pick')}
+    </>);
+  } else if (podFull) {
+    tone = ' is-warn';
+    body = (<>
+      <WhereIcon kind="ban" />
+      <span className="draft-v6-line-text" data-testid="draft-v6-pod-full">{podFull}.</span>
     </>);
   } else if (l?.kind === 'no-source') {
     tone = ' is-warn';
@@ -384,7 +394,7 @@ function WhereLineView({ where, narrow, startError, onPickFolder }: { where: Dra
     </>);
   }
   return (
-    <div className={`draft-v6-line${tone}`} role="status" data-testid="draft-v6-line" data-kind={startError ? 'error' : l?.kind ?? 'none'}>
+    <div className={`draft-v6-line${tone}`} role="status" data-testid="draft-v6-line" data-kind={startError ? 'error' : podFull ? 'pod-full' : l?.kind ?? 'none'}>
       {body}
     </div>
   );

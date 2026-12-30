@@ -8,10 +8,12 @@ const state = vi.hoisted(() => ({
   room: { backend: { id: 'one', host: 'ctl' } } as { backend?: { id: string; host: string }; why?: string },
   opened: [] as string[],
   pod: null as Task['pod'],
+  place: undefined as string | undefined,
 }))
 vi.mock('../../../src/core/config-manager.js', () => ({ getConfig: async () => state.config }))
-vi.mock('../../../src/core/hosts/host-script.js', () => ({ runScriptOnHost: async () => ({ code: 0, stdout: `${state.origin}\n`, stderr: '', timedOut: false, truncated: false }) }))
-vi.mock('../../../src/core/sessions/task-launch-plan.js', () => ({ resolveTaskLaunchReadOnly: async () => ({ cwd: `/src/marina-${Math.random()}`, host: 'devbox' }) }))
+vi.mock('../../../src/core/hosts/host-script.js', () => ({ runScriptOnHost: async (_h: string, i: { args: string[] }) => ({ code: 0, stdout: i.args[0].includes('/open-walnut/tasks/') ? '' : `${state.origin}\n`, stderr: '', timedOut: false, truncated: false }) }))
+vi.mock('../../../src/core/sessions/task-launch-plan.js', () => ({ resolveTaskLaunchReadOnly: async () => ({ cwd: state.place ?? `/src/marina-${Math.random()}`, host: 'devbox' }) }))
+vi.mock('../../../src/core/task-manager.js', () => ({ getProjectMetadata: async () => ({ default_cwd: '/src/marina', default_host: 'devbox' }) }))
 vi.mock('../../../src/core/server-role.js', async (orig) => ({ ...(await orig<object>()), isFollower: () => false }))
 vi.mock('../../../src/core/pods/manager.js', () => ({
   backendWithRoom: async () => state.room,
@@ -29,7 +31,7 @@ beforeEach(() => {
   state.config = { experimental: { task_pods: true }, pods: { backends: [{ id: 'one', host: 'ctl' }], repos: [{ name: 'marina', url: 'git@git.example:acme/marina', instructions: 'Send a bundle.' }] } } satisfies Partial<Config>
   state.origin = 'https://git.example/acme/marina.git'
   state.room = { backend: { id: 'one', host: 'ctl' } }
-  state.opened = []; state.pod = null
+  state.opened = []; state.pod = null; state.place = undefined
 })
 afterEach(() => { vi.clearAllMocks() })
 
@@ -62,6 +64,16 @@ describe('podStart', () => {
     const r = await podStart(task(), ask({ host: 'pod:one' }), undefined)
     expect(r).toMatchObject({ how: 'none' })
     expect((r as { lead: string }).lead).toContain('all 10 pods are in use')
+  })
+
+  it('a worker of a lead that works in its own task directory gets a pod for the project\'s repository', async () => {
+    state.place = '/home/w/.local/state/open-walnut/tasks/lead-1'
+    expect(await podStart(task(), ask(), undefined)).toMatchObject({ how: 'wait' })
+  })
+
+  it('a folder of another kind that is no checkout gets none', async () => {
+    state.place = '/home/w/open-walnut/tasks/lead-1/notes'
+    expect(await podStart(task(), ask(), undefined)).toEqual({ how: 'none' })
   })
 
   it('a replay stays queued while the pod opens, runs in it once ready, and elsewhere when it failed', async () => {

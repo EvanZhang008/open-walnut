@@ -172,6 +172,13 @@ export function queuedOutcome(taskId: string, queued: { position?: number; host?
         + '"queued" until it starts; if the wait ends first, you are told why.',
     ]
   }
+  // Its own pod is being opened (core/pods/start.ts): no line to wait in.
+  if (typeof queued.host === 'string' && queued.host.startsWith('pod-')) {
+    return [
+      `Task ${taskId} gets a pod of its own in the user's Kubernetes cluster, which is opening now (about 4 minutes). Walnut starts it there by itself, or on its usual host when the pod does not open.`,
+      'Do not retry the start, and do not do its work yourself: it runs as its own task. pods_list shows how far the pod is.',
+    ]
+  }
   // An older server's queue said how many of the caller's subtasks ran, against its cap.
   const host = typeof queued.host === 'string' && queued.host ? queued.host === '__local__' ? thisMachine(answerPlatform()) : queued.host : ''
   const why = host ? `${host} has no room${typeof queued.reason === 'string' && queued.reason ? ` (${queued.reason})` : ''}`

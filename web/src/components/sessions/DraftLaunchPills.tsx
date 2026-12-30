@@ -39,8 +39,8 @@ export function DraftFolderPill({ draft, pillRef, pickerOpen, ai, onOpenPicker, 
   /** What the pill says with no folder picked, where a start without one is fine (the browser
    *  extension's New task runs in the task's own directory). Absent: a folder is asked for. */
   emptyFolder?: string;
-  /** It runs in a Kubernetes pod of its own made from this folder's repository (draft-pod.ts). `full`: none opens now, so it starts on the folder's machine. */
-  pod?: { label: string; line: string; full: boolean };
+  /** It runs in a Kubernetes pod of its own made from this folder's repository (draft-pod.ts). */
+  pod?: { label: string; line: string };
 }) {
   const isFork = !!draft.forkOf;
   useServerPlatform();
@@ -88,7 +88,7 @@ export function DraftFolderPill({ draft, pillRef, pickerOpen, ai, onOpenPicker, 
           {/* The spaces are text for copy and specs; flex drops them visually. */}
           <span className="draft-pill-key">Folder/Host:</span>{' '}
           <span className="draft-pill-name btn-value">{homeFolderWords(shownFolderName(draft.cwd, draft.host))}</span>{' '}
-          <span className="draft-pill-host" data-testid={pod ? 'draft-pill-pod' : undefined}>· {!pod ? hostName : pod.full ? `${pod.label} is full, starts on ${hostName}` : pod.label}</span>
+          <span className="draft-pill-host" data-testid={pod ? 'draft-pill-pod' : undefined}>· {pod?.label ?? hostName}</span>
           {saysSomething && <HostStatusDot dot={hostDot!} host={draft.host ?? undefined} className="draft-pill-dot" />}
         </>
       ) : emptyFolder ? (

@@ -16,6 +16,7 @@ import { isLocalFallbackFolder } from './sessions/task-dir-place.js'
 import type { SessionEngine } from './types.js'
 import { log } from '../logging/index.js'
 import { isInboxProject } from './inbox-project.js'
+import { withoutPodFolders } from './pods/rows.js'
 
 /** A project a folder use votes for: never the Inbox, the unfiled pile ('' or 'Inbox'), which names no repository. */
 function votable(project: string | undefined): project is string {
@@ -144,7 +145,8 @@ export async function getFrequentDirs(): Promise<FrequentDirEntry[]> {
     await compileFromSessions()
     store = readStore()
   }
-  return store?.directories ?? []
+  // A folder in a task's own pod is that task's alone (core/pods/rows.ts): no place for another task.
+  return withoutPodFolders(store?.directories ?? [])
 }
 
 /**

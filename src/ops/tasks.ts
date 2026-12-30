@@ -534,6 +534,8 @@ defineOp({
         ? dispatchHint(id)
         : execution.state === 'queued' && execution.waits_for_host?.startsWith('@')
         ? `This task waits for a machine that is away (execution.waiting_for says which and why). Walnut takes it there automatically when one is back. Do not retry, duplicate it or do its work yourself.`
+        : execution.state === 'queued' && execution.waits_for_host?.startsWith('pod-')
+        ? `Its own pod is opening (pods_list shows how far); Walnut starts it there by itself, or on its usual host when the pod does not open. Do not retry, duplicate it or do its work yourself.`
         : execution.state === 'queued'
         ? `This task is waiting for a free slot, not started yet (execution.waiting_for says why, waits_for_host where). Walnut starts it automatically when a suitable host has room. Do not retry, duplicate it or do its work yourself.`
         : `Read task_history for its result. Continue the same deliverable with task_send '${JSON.stringify({ to: id, text: '...', ...(phase === 'COMPLETE' ? { force: true, reason: 'What changed in this deliverable' } : {}) })}'; an independent goal needs task_create.`,

@@ -15,6 +15,7 @@ import { PendingHeader } from '@/components/sessions/PendingSessionPanel';
 import { WorkspacePreparingPanel } from '@/components/workspaces/WorkspacePreparingPanel';
 import { refusedStartWords } from '@/components/tasks/StartQueueLine';
 import { POD_CLUSTER_LABEL } from '@/utils/host-display-label';
+import '@/styles/pods.css';
 
 const POLL_MS = 3_000;
 /** The start left the queue: its session's record is there within moments, or it did not start. */
@@ -115,9 +116,9 @@ function PodOpeningPanel({ taskId, initialTask, message, onClose, onSessionReady
           : <div className="pending-session-spinner-wrap"><span className="wn-spinner wn-spinner-lg" /></div>}{/* empty-state-ok: the panel's own words stand right below it */}
         <div className="pending-session-info">
           <span className="pending-session-label" data-testid="pod-opening-label">{label}</span>
-          {detail && <span className="pending-session-path" data-testid="pod-opening-detail">{detail}</span>}
-          {queued && !failed && <span className="pending-session-path">It takes a few minutes. You can close this; the task starts by itself.</span>}
-          {error && <span className="pending-session-path" role="alert">{error}</span>}
+          {detail && <span className="pod-opening-words" data-testid="pod-opening-detail">{detail}</span>}
+          {queued && !failed && <span className="pod-opening-words">It takes a few minutes. You can close this; the task starts by itself.</span>}
+          {error && <span className="pod-opening-words" role="alert">{error}</span>}
         </div>
         {queued && !failed && (
           <div className="pending-session-actions">

@@ -20,6 +20,11 @@ const STATE_WORDS: Record<PodOverviewRow['state'], string> = {
   waking: 'Waking', crashed: 'Stopped by itself', failed: 'Failed', closing: 'Being deleted', closed: 'Deleted',
 };
 
+/** The row's key, by state: what a press does, or that it is under way. */
+const KEYS: Partial<Record<PodOverviewRow['state'], { words: string; act?: 'sleep' | 'wake' }>> = {
+  awake: { words: 'Sleep', act: 'sleep' }, sleeping: { words: 'Sleeping...' }, asleep: { words: 'Wake', act: 'wake' }, waking: { words: 'Waking...' }, wanted: { words: 'Waking...' },
+};
+
 const usd = (n: number) => `$${n < 10 ? n.toFixed(2) : Math.round(n).toLocaleString('en-US')}`;
 
 /** The row's summary: pods awake of how many may be, and the month against its limit. Pure. */
@@ -55,7 +60,7 @@ export function PodClusterRows() {
   if (!on || !data?.on) return null;
   return <>{data.backends.map((b) => (
     <SettingsDisclosure key={b.id} id={`pods-${b.id}`} label={b.label} summary={clusterSummary(b)} data-testid={`pods-cluster-${b.id}`}
-      help={b.error ?? (b.opens ? 'Each new coding task gets a pod of its own here.' : 'No new pod opens here; the ones it has go on.')}>
+      help={b.error ?? (b.opens ? 'New coding tasks on the repositories you chose run here, one pod each.' : 'No new pod opens here; the ones it has go on.')}>
       <PodLines rows={data.pods.filter((p) => p.backend === b.id)} onChanged={load} />
     </SettingsDisclosure>
   ))}</>;
@@ -81,15 +86,21 @@ function PodLine({ pod, onChanged }: { pod: PodOverviewRow; onChanged: () => Pro
     <div className="settings-row settings-row-indent pods-row" data-indent="true" data-testid={`pods-row-${pod.name}`} data-state={pod.state}>
       <span className="settings-row-copy">
         {taskId
-          ? <span className="settings-row-label"><button type="button" className="btn btn-link btn-link-inline" onClick={() => openTask(taskId)}>{pod.task!.title}</button></span>
+          ? <span className="settings-row-label"><button type="button" className="btn btn-link btn-link-title" onClick={() => openTask(taskId)}>{pod.task!.title}</button></span>
           : <span className="settings-row-label">A pod with no task</span>}
         <span className="settings-row-help">{STATE_WORDS[pod.state]}{pod.message ? `: ${pod.message}` : ''}</span>
         {facts && <span className="settings-row-help">{facts}</span>}
         {error && <span className="settings-row-help pods-row-error" role="alert">{error}</span>}
       </span>
       <span className="settings-row-actions">
-        {pod.state === 'awake' && <button type="button" className="btn btn-ghost btn-sm" disabled={busy} aria-busy={busy || undefined} aria-label={`Put the pod of ${pod.task?.title ?? pod.name} to sleep`} onClick={() => { void act(() => sleepPod(pod.name)); }}>{busy ? 'Stopping...' : 'Sleep'}</button>}
-        {pod.state === 'asleep' && <button type="button" className="btn btn-ghost btn-sm" disabled={busy} aria-busy={busy || undefined} aria-label={`Wake the pod of ${pod.task?.title ?? pod.name}`} onClick={() => { void act(() => wakePod(pod.name)); }}>{busy ? 'Waking...' : 'Wake'}</button>}
+        {/* One key through sleep and wake, so the focus stays on it while the pod changes under it. */}
+        {KEYS[pod.state] && (
+          <button type="button" className="btn btn-sm" aria-disabled={busy || !KEYS[pod.state]!.act || undefined} aria-busy={busy || !KEYS[pod.state]!.act || undefined}
+            aria-label={`${KEYS[pod.state]!.words}: the pod of ${pod.task?.title ?? pod.name}`}
+            onClick={() => { const what = KEYS[pod.state]?.act; if (what && !busy) void act(() => (what === 'sleep' ? sleepPod : wakePod)(pod.name)); }}>
+            {KEYS[pod.state]!.words}
+          </button>
+        )}
       </span>
     </div>
   );
