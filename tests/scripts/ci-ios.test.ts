@@ -66,6 +66,8 @@ function jobLimit(layer: 'unit' | 'ui'): number {
   return Number(layer === 'ui' ? m[1] : m[2])
 }
 
+/** The unit leg's one step. */
+const unitTestStep = () => job.steps.find((s) => s.name === 'Unit tests (WalnutTests)' && s.if === "matrix.layer == 'unit'")!
 /** The UI shard's test step, and the step before it that builds when the run's build is missing. */
 const uiTestStep = () => job.steps.find((s) => s.name === 'UI tests (WalnutUITests, offline pairing)')!
 const uiBuildStep = () => job.steps.find((s) => s.name === "This shard's own build (no build of the run in the cache)")!
@@ -196,7 +198,7 @@ describe('the iOS job in ios-app.yml', () => {
     expect(step.if).toBe('failure()')
     expect(step.run).toContain('--path "$RUNNER_TEMP/ios-${{ matrix.layer }}.xcresult"')
     expect(step.run).toContain('failed-tests.py "${{ matrix.layer }}"')
-    const unit = job.steps.find((s) => s.if === "matrix.layer == 'unit'" && s.run?.includes('xcodebuild test'))!
+    const unit = unitTestStep()
     expect(unit.run).toContain('-resultBundlePath "$RUNNER_TEMP/ios-unit.xcresult"')
     const ui = job.steps.find((s) => s.if === "matrix.layer == 'ui'" && !!s.run?.includes('run-ui-tests.sh'))!
     expect(ui.run).toContain('WALNUT_UITEST_RESULT_BUNDLE="$RUNNER_TEMP/ios-ui.xcresult"')
@@ -227,7 +229,7 @@ describe('the iOS job in ios-app.yml', () => {
   })
 
   it('runs WalnutTests with xcodebuild and WalnutUITests through run-ui-tests.sh', () => {
-    const unit = job.steps.find((s) => s.if === "matrix.layer == 'unit'" && s.run?.includes('xcodebuild test'))!
+    const unit = unitTestStep()
     expect(unit.run).toContain('xcodegen generate')
     expect(unit.run).toContain('-only-testing:WalnutTests')
     // Unsigned, the app has no entitlements and the keychain tests read -34018.
@@ -255,7 +257,7 @@ describe('the iOS job in ios-app.yml', () => {
     for (const c of classes.filter(isTiming)) {
       expect(skippedNames.has(c.name) !== holdsOnARunner.includes(c.name), `${c.name} (${c.file}): skip it in IOS_CI_SKIP_UNIT or list it as holding its budget`).toBe(true)
     }
-    const unit = job.steps.find((s) => s.if === "matrix.layer == 'unit'" && s.run?.includes('xcodebuild test'))!
+    const unit = unitTestStep()
     expect(unit.run).toContain('$IOS_CI_SKIP_UNIT')
   })
 
@@ -491,14 +493,14 @@ describe('the one build of the app and its UI tests a run makes', () => {
     const used = job.steps.find((s) => s.id === 'xcode')!
     expect(made.run).toContain('xcodebuild -version')
     expect(used.run).toBe(made.run)
-    expect(used.if).toBe("matrix.layer == 'ui'")
+    expect(used.if).toBeUndefined() // the unit leg runs the run's build too
     expect(build.steps.indexOf(made)).toBeLessThan(build.steps.findIndex((s) => s.id === 'kept'))
     expect(job.steps.indexOf(used)).toBeLessThan(job.steps.findIndex((s) => s.uses?.startsWith('actions/cache/restore@')))
   })
 
   it('every UI shard runs that build, unpacked before its tests; one without it builds for itself in a step of its own and says so', () => {
     const restore = job.steps.find((s) => s.uses?.startsWith('actions/cache/restore@'))!
-    expect(restore.if).toBe("matrix.layer == 'ui'")
+    expect(restore.if).toBeUndefined()
     expect(restore.id).toBe('run-build')
     expect(restore.with).toEqual({ path: tar, key: `ios-ui-build-${key}` })
     const own = uiBuildStep()
@@ -541,6 +543,44 @@ describe('the one build of the app and its UI tests a run makes', () => {
     }
     // And no step of the job runs a UI build of its own outside run-ui-tests.sh.
     expect(job.steps.filter((x) => /xcodebuild build(?:-for-testing)?\b/.test(x.run ?? '')).map((x) => x.name)).toEqual([])
+  })
+
+  it('the unit leg runs that build too, and builds for itself without it, or when it does not name WalnutTests', () => {
+    // Run 52689279362 (2026-12-30): the leg built what ios-build had built, and its 55 minutes ran
+    // out with no test failed. Its script runs here against a stub xcodebuild and plutil.
+    const unit = unitTestStep()
+    expect(job.steps.indexOf(unit)).toBeGreaterThan(job.steps.findIndex((s) => s.id === 'run-build'))
+    expect(unit.env?.RUN_BUILD_KEPT).toBe('${{ steps.run-build.outputs.cache-hit }}')
+    const run = (bundle: string | null, runs = 1, cut = false) => {
+      const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ios-unit-'))
+      try {
+        const bin = path.join(tmp, 'bin')
+        fs.mkdirSync(bin)
+        const stub = (name: string, body: string) => fs.writeFileSync(path.join(bin, name), `#!/bin/bash\n${body}\n`, { mode: 0o755 })
+        stub('xcodegen', ':')
+        stub('plutil', 'cat "$2"')
+        stub('xcodebuild', `printf '%s\\n' "$@" > "${tmp}/args"`)
+        if (bundle !== null) {
+          fs.mkdirSync(path.join(tmp, 'made/Products'), { recursive: true })
+          for (let i = 0; i < runs; i++) fs.writeFileSync(path.join(tmp, `made/Products/Walnut${i}.xctestrun`), `"TestBundlePath" => "__TESTHOST__/PlugIns/${bundle}.xctest"\n`)
+          execFileSync('tar', ['-C', path.join(tmp, 'made'), '-cf', path.join(tmp, 'ios-ui-build.tar'), 'Products'])
+          if (cut) fs.writeFileSync(path.join(tmp, 'ios-ui-build.tar'), 'not an archive')
+        }
+        execFileSync('bash', ['--noprofile', '--norc', '-eo', 'pipefail', '-c', unit.run!], {
+          env: { PATH: `${bin}:${process.env.PATH}`, RUNNER_TEMP: tmp, SIM_UDID: 'SIM', RUN_BUILD_KEPT: bundle === null ? '' : 'true', IOS_CI_SKIP_UNIT: '-skip-testing:WalnutTests/A -skip-testing:WalnutTests/B' }, stdio: 'pipe',
+        })
+        return fs.readFileSync(path.join(tmp, 'args'), 'utf8').replaceAll(tmp, 'T').trim().split('\n')
+      } finally { fs.rmSync(tmp, { recursive: true, force: true }) }
+    }
+    const rest = ['-destination', 'platform=iOS Simulator,id=SIM', '-resultBundlePath', 'T/ios-unit.xcresult', '-only-testing:WalnutTests', '-skip-testing:WalnutTests/A', '-skip-testing:WalnutTests/B']
+    const builds = ['test', '-project', 'Walnut.xcodeproj', '-scheme', 'Walnut', '-derivedDataPath', 'T/dd', ...rest]
+    expect(run('WalnutTests')).toEqual(['test-without-building', '-xctestrun', 'T/kept/Products/Walnut0.xctestrun', ...rest])
+    expect(run(null)).toEqual(builds)
+    expect(run('WalnutUITests')).toEqual(builds)
+    expect(run('WalnutTests', 2)).toEqual(builds)
+    expect(run('WalnutTests', 1, true)).toEqual(builds)
+    // The scheme both build is the one that tests WalnutTests.
+    expect(fs.readFileSync(path.join(ROOT, 'ios-native/project.yml'), 'utf8')).toMatch(/\n {4}scheme:\n {6}testTargets:\n(?: {8}- \w+\n)* {8}- WalnutTests\n/)
   })
 
   it('run-ui-tests.sh builds only or runs a build it was given, never both, and a build only runs no test', () => {

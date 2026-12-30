@@ -53,8 +53,8 @@ jobs:
     timeout-minutes: ${{ matrix.layer == 'ui' && 105 || 55 }}
     continue-on-error: ${{ matrix.layer == 'ui' }}
     needs: ios-build
-    # Whatever ios-build concluded: the unit leg needs none of it, and a shard without the run's
-    # build (it failed, or ran on another Xcode) builds for itself, as every shard did before.
+    # Whatever ios-build concluded: a leg without the run's build (it failed, or ran on another
+    # Xcode) builds for itself, as every leg did before.
     if: ${{ !cancelled() }}
     strategy:
       fail-fast: false
@@ -140,30 +140,46 @@ jobs:
         run: |
           xcodegen generate
           bash tests/wait-sim-visible.sh "$SIM_UDID"
-      - name: Unit tests (WalnutTests)
-        if: matrix.layer == 'unit'
-        shell: bash
-        working-directory: ios-native
-        run: |
-          xcodegen generate
-          xcodebuild test -project Walnut.xcodeproj -scheme Walnut \
-            -destination "platform=iOS Simulator,id=$SIM_UDID" \
-            -derivedDataPath "$RUNNER_TEMP/dd" -resultBundlePath "$RUNNER_TEMP/ios-unit.xcresult" \
-            -only-testing:WalnutTests $IOS_CI_SKIP_UNIT
       # The build ios-build made for this run on this Xcode (a runner image can move between the
       # two jobs), from the run's cache.
       - name: This runner's Xcode
-        if: matrix.layer == 'ui'
         id: xcode
         shell: bash
         run: echo "version=$(xcodebuild -version | tr -cs 'A-Za-z0-9.' '-')" >> "$GITHUB_OUTPUT"
-      - name: This run's build of the app and its UI tests
-        if: matrix.layer == 'ui'
+      - name: This run's build of the app and its tests
         id: run-build
         uses: actions/cache/restore@v4
         with:
           path: ${{ runner.temp }}/ios-ui-build.tar
           key: ios-ui-build-${{ github.run_id }}-${{ steps.xcode.outputs.version }}
+      # On the run's build when it is here: the scheme's build for testing holds WalnutTests too, and
+      # building again took 13 of the leg's 55 minutes and ran it out with no test failed (run
+      # 52689279362). A build that does not name them, or none, and the leg builds for itself.
+      - name: Unit tests (WalnutTests)
+        if: matrix.layer == 'unit'
+        shell: bash
+        working-directory: ios-native
+        env:
+          RUN_BUILD_KEPT: ${{ steps.run-build.outputs.cache-hit }}
+        run: |
+          xcodegen generate
+          what=(test -project Walnut.xcodeproj -scheme Walnut -derivedDataPath "$RUNNER_TEMP/dd")
+          if [ "$RUN_BUILD_KEPT" = true ]; then
+            mkdir -p "$RUNNER_TEMP/kept"
+            tar -C "$RUNNER_TEMP/kept" -xf "$RUNNER_TEMP/ios-ui-build.tar" || rm -rf "$RUNNER_TEMP/kept"
+            kept=("$RUNNER_TEMP"/kept/Products/*.xctestrun)
+            names=$(plutil -p "${kept[0]}" || true)
+            if [ "${#kept[@]}" = 1 ] && [[ "$names" == *'WalnutTests.xctest"'* ]]; then
+              what=(test-without-building -xctestrun "${kept[0]}")
+            else
+              echo "::warning title=iOS unit::the build of this run is unreadable or has no WalnutTests: this leg builds for itself"
+            fi
+          fi
+          echo "xcodebuild ${what[*]}"
+          xcodebuild "${what[@]}" \
+            -destination "platform=iOS Simulator,id=$SIM_UDID" \
+            -resultBundlePath "$RUNNER_TEMP/ios-unit.xcresult" \
+            -only-testing:WalnutTests $IOS_CI_SKIP_UNIT
       # A shard with no build of the run (ios-build failed, got no runner, or ran on another
       # Xcode) builds for itself, in this step of its own, never in the test step's 45 minutes:
       # on CI run 49497896566 ios-build got no runner, and the eight shards that built inside

@@ -117,7 +117,9 @@ describe('the iOS job waits until xcodebuild sees its simulator', () => {
     expect(boot).toBeGreaterThanOrEqual(0)
     expect(wait).toBeGreaterThan(boot)
     expect(steps[wait]!.if).toBeUndefined()
-    for (const s of steps.filter((x) => x.run?.includes('xcodebuild test') || x.run?.includes('run-ui-tests.sh'))) {
+    const tests = steps.filter((x) => x.run?.includes('xcodebuild "${what[@]}"') || x.run?.includes('run-ui-tests.sh'))
+    expect(tests.map((s) => s.if)).toEqual(expect.arrayContaining(["matrix.layer == 'unit'", "matrix.layer == 'ui'"]))
+    for (const s of tests) {
       expect(steps.indexOf(s)).toBeGreaterThan(wait)
     }
   })
