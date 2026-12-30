@@ -593,8 +593,7 @@ struct OrgThreadsView: View {
         let sent = OrgKeysBelow.inForce(ServerClientSettings.shared.isOn) ? store.sent(on: t) : []
         // The card asks one question: with its own put aside, the one that waits beside it. The lighter page draws each by itself.
         let (asks, asked) = light == nil ? OrgThreadItems.asking(t) : (t, OrgThreadAsked(id: t.askId))
-        let ackKey = self.ackKey(t, asked, asks.ask)
-        let ack = light == nil && sessionId != nil ? OrgDecisionAckKeys.of(ackKey) { await ackDecision(t, asked: asked) } : nil, acked = ack?.stage != nil
+        let ack = light == nil ? decisionAck(t, asked) : nil, acked = ack?.stage != nil
         let drawnCard = OrgThreadCard(
             thread: OrgThreadSent.drawn(asks, sent), all: store.threads ?? [], shared: shared, name: name, now: now, snoozed: snoozed,
             busy: store.busyThreadId == t.id, canFollowUp: sessionId != nil,

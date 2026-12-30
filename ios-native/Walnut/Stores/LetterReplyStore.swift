@@ -220,6 +220,8 @@ final class LetterReplyStore {
         let words = text.trimmingCharacters(in: .whitespacesAndNewlines)
         let pictures = Array(images.prefix(ComposerBar.maxImages)).map(\.jpegData)
         guard !words.isEmpty || !pictures.isEmpty else { return nil }
+        // His answer to the letter: an Acknowledge of it that has not gone yet goes no more.
+        OrgDecisionAcks.shared.undo(OrgDecisionAck.letterKey(letterId))
         let reply = PendingReply(
             id: Self.newClientId(), text: words, createdAt: Date(), state: .sending, afterTurns: afterTurns,
             imageCount: pictures.isEmpty ? nil : pictures.count
@@ -270,6 +272,7 @@ final class LetterReplyStore {
     func beginRetry(letterId: String, clientId: String, afterTurns: Int? = nil) -> Bool {
         guard var reply = pendingReply(letterId, clientId), case .failed = reply.state,
               !isAttempting(clientId) else { return false }
+        OrgDecisionAcks.shared.undo(OrgDecisionAck.letterKey(letterId))
         reply.state = .sending
         if !reply.mayHaveArrived {
             reply.createdAt = Date()

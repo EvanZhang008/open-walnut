@@ -88,19 +88,27 @@ enum ActionNeededModel {
         }
     }
 
-    /// A decision he can close without choosing (`OrgDecisionAck`): never an approval, a tool's permission or its question.
-    static func takesAck(_ item: WalnutActionItem, hasSession: Bool) -> Bool {
+    /// What his Acknowledge of a decision he can close without choosing waits under (`OrgDecisionAck`). Nil: it has none, an
+    /// approval, a tool's permission or its question, and one that does not say enough to tell. A letter is asked itself
+    /// (`Letter.takesAck`), as on its own page: the item does not say which letters only their own keys end.
+    static func ackKey(_ item: WalnutActionItem, taskId: String, hasSession: Bool, letter: Letter?, replyEnds: Bool) -> String? {
         switch item.kind {
-        case "letter": return true
-        case "ask": return hasSession
-        case "choice": return hasSession || item.board != nil
-        default: return false
+        case "letter": return letter?.id == item.id && letter?.takesAck(replyEnds: replyEnds) == true ? OrgDecisionAck.letterKey(item.id) : nil
+        case "ask": return hasSession ? OrgDecisionAck.askKey(item.id, in: taskId) : nil
+        case "choice": return item.board.map { OrgDecisionAck.boardKey($0, item.id) }
+        default: return nil
         }
     }
 
-    /// What his Acknowledge of it waits under: a letter's on its own page too.
-    static func ackKey(_ item: WalnutActionItem, taskId: String) -> String {
-        item.kind == "letter" ? OrgDecisionAck.letterKey(item.id) : OrgDecisionAck.key(taskId, "ask", item.id)
+    /// The decision `item` asks, as its card draws it.
+    static func question(_ item: WalnutActionItem) -> OrgDecisionAck.Question? {
+        .init(item.summary, (item.kind == "ask" ? askOptions(item) : item.options ?? []).map(\.label))
+    }
+
+    /// Where the pages stand once an answer to another one than the page shown came back: on the page shown.
+    static func stays(_ ids: [String], at: (id: String, index: Int)?) -> (id: String, index: Int)? {
+        let i = pageIndex(ids, at: at)
+        return ids.indices.contains(i) ? (ids[i], i) : at
     }
 
     /// The why's width before Expand (`OrgThreadModel.width`: a CJK character counts two): about
@@ -251,6 +259,7 @@ struct ActionNeededView: View {
     var onOpenSession: () -> Void = {}
 
     @Environment(TasksStore.self) private var store: TasksStore?
+    @Environment(InboxStore.self) private var inbox: InboxStore?
 
     /// Answered from here: kept, marked with what was said, until no open ask is left.
     @State private var answered: [String: ActionNeededModel.Answered] = [:]
@@ -350,19 +359,20 @@ struct ActionNeededView: View {
         let pages = self.pages
         let i = pages.firstIndex { $0.id == item.id } ?? 0
         let words = said?.trimmingCharacters(in: .whitespacesAndNewlines)
+        // An answer that comes back late leaves him on the page he went to since.
+        at = ActionNeededModel.stays(pages.map(\.id), at: at)
         answered[item.id] = .init(item: item, said: (words?.isEmpty ?? true) ? nil : words, index: i,
                                   peers: pages.map(\.id).filter { $0 != item.id })
-        at = (item.id, i)
     }
 
     /// One answer's words to its session, under one message id until the server took them: a retry
     /// after a lost answer is the same send (the server runs an id once), never a second one, also
     /// after the page was left (`SendAttemptIds`, on disk). Other words or pictures on the same ask
-    /// go as a send of their own.
+    /// go as a send of their own. `ack`: his Acknowledge of it, under that decision's own id (`OrgDecisionAck.send`).
     private func sendToSession(_ sid: String, _ item: WalnutActionItem, _ text: String,
-                               images: [ImagePayload]) async throws -> SessionSendReceipt {
-        let key = "ask-send:\(task.id):\(item.id)"
-        let messageId = SendAttemptIds.id(key, fingerprint: SendAttemptIds.fingerprint(text, images: images))
+                               images: [ImagePayload], ack: String? = nil) async throws -> SessionSendReceipt {
+        let key = ack ?? "ask-send:\(task.id):\(item.id)"
+        let messageId = SendAttemptIds.id(key, fingerprint: ack == nil ? SendAttemptIds.fingerprint(text, images: images) : "")
         do {
             let receipt = try await WalnutAPI().sendSessionMessage(id: sid, text: text, images: images, messageId: messageId, hold: item.hold)
             SendAttemptIds.taken(key, id: messageId)
@@ -379,11 +389,10 @@ struct ActionNeededView: View {
         answered[item.id]?.held = true
     }
 
-    /// Its send failed: open again, and shown.
+    /// Its send failed: open again, where he is.
     private func reopen(_ item: WalnutActionItem) {
-        let i = pages.firstIndex { $0.id == item.id } ?? 0
+        at = ActionNeededModel.stays(pages.map(\.id), at: at)
         answered.removeValue(forKey: item.id)
-        at = (item.id, i)
     }
 
     private func until(_ item: WalnutActionItem) -> Date? {
@@ -618,12 +627,55 @@ struct ActionNeededView: View {
 
     /// Its Acknowledge, which goes as words typed in its box go, with nothing he typed or picked there. Nil: it has none.
     private func ackKeys(_ item: WalnutActionItem) -> OrgDecisionAckKeys? {
-        let sid = sessionID(item)
-        guard ActionNeededModel.takesAck(item, hasSession: sid != nil) else { return nil }
-        return .of(ActionNeededModel.ackKey(item, taskId: task.id)) {
-            let went = await sendWords(item, words: ActionNeededModel.words(item, hasSession: sid != nil), sessionID: sid, text: OrgDecisionAck.text, images: [])
-            if !went { error = OrgDecisionAck.notSent }
+        guard let key = ackKey(item) else { return nil }
+        return .of(key, on: ActionNeededModel.question(item), now: {
+            // As the task asks it now: this card holds the items it was drawn with.
+            store?.tasks.first { $0.id == task.id }?.userStatus?.actions?.first { $0.id == item.id && $0.kind == item.kind }.flatMap(ActionNeededModel.question)
+        }) { await acknowledge(item, key) }
+    }
+
+    private func ackKey(_ item: WalnutActionItem) -> String? {
+        ActionNeededModel.ackKey(item, taskId: task.id, hasSession: sessionID(item) != nil, letter: item.kind == "letter" ? inbox?.letter(id: item.id) : nil,
+                                 replyEnds: ServerClientSettings.shared.isOn("threads_answer_before_ask"))
+    }
+
+    private func acknowledge(_ item: WalnutActionItem, _ key: String) async {
+        notes[item.id] = nil
+        let receipt: OrgDecisionAck.Receipt
+        switch item.kind {
+        case "letter":
+            let went = await OrgDecisionAck.sendToLetter(item.id)
+            if let result = went.result { inbox?.adopt(result) }
+            receipt = went.receipt
+        case "choice":
+            // On that Board: a message to the session would leave it open there.
+            receipt = await OrgDecisionAck.send(key) { id in
+                let held = try await OrgThreadHeld.send(.board(owner: item.board ?? "", id: item.id, option: nil, text: OrgDecisionAck.text), images: [], messageId: id,
+                                                        pressedAgo: OrgDecisionAcks.shared.pressedAgo(key))
+                return held ? .queued : .taken
+            }
+        default:
+            guard let sid = sessionID(item) else { return }
+            receipt = await OrgDecisionAck.send(key) { _ in
+                try await sendToSession(sid, item, ActionNeededModel.sessionMessage(.sessionAnswer, summary: item.summary, text: OrgDecisionAck.text), images: [], ack: key).queued ? .queued : .taken
+            }
         }
+        if receipt.closes {
+            markAnswered(item, said: OrgDecisionAck.text)
+            markHeld(item, receipt == .queued)
+        } else if receipt == .failed {
+            notes[item.id] = OrgDecisionAck.notSent
+            AccessibilityNotification.Announcement(OrgDecisionAck.notSent).post()
+        } else {
+            // Answered in the meantime: the task says what became of it.
+            if item.kind == "letter" { _ = try? await inbox?.detail(id: item.id) }
+            await store?.refreshBoard(origin: .poll)
+        }
+    }
+
+    /// He answers it another way: his Acknowledge of it that has not gone yet goes no more.
+    private func dropAck(_ item: WalnutActionItem) {
+        if let key = item.kind == "letter" ? OrgDecisionAck.letterKey(item.id) : ackKey(item) { OrgDecisionAcks.shared.undo(key) }
     }
 
     /// Answer an item in words. True once the server took them; false keeps them in the box.
@@ -633,17 +685,12 @@ struct ActionNeededView: View {
             error = "Add a few words to go with the picture."
             return false
         }
+        dropAck(item)
         var payloads: [ImagePayload] = []
         if !images.isEmpty { payloads = await SelectedImage.buildPayloads(images.map(\.jpegData)) }
         let api = WalnutAPI()
         error = nil
         do {
-            // A Board's own question is closed on that Board: a message to the session would leave it open there.
-            if item.kind == "choice", let board = item.board, OrgDecisionAck.reads(text) {
-                _ = try await OrgThreadHeld.send(.board(owner: board, id: item.id, option: nil, text: text), images: [], messageId: "")
-                markAnswered(item, said: text)
-                return true
-            }
             switch words {
             case .none:
                 return false
@@ -693,6 +740,7 @@ struct ActionNeededView: View {
     }
 
     private func answerLetter(_ item: WalnutActionItem, _ o: WalnutAskOption, _ words: String, _ images: [ImagePayload]) async -> Bool {
+        dropAck(item)
         markAnswered(item, said: o.label)
         do {
             let result = try await WalnutAPI().answerLetter(id: item.id, actionId: o.id, freeText: words, images: images)
@@ -709,6 +757,7 @@ struct ActionNeededView: View {
     /// An ask's key: its session hears `Answer to "<summary>": <label>. <his words>`, as from the web.
     private func answerAsk(_ item: WalnutActionItem, _ o: WalnutAskOption, _ words: String, _ images: [ImagePayload]) async -> Bool {
         guard let sid = sessionID(item) else { onOpenSession(); return false }
+        dropAck(item)
         markAnswered(item, said: o.label)
         do {
             let receipt = try await sendToSession(sid, item, ActionNeededModel.answerMessage(summary: item.summary, words: AnswerFields.optionWithWords(o.label, words, joined: ". ")), images: images)

@@ -58,8 +58,8 @@ enum OrgThreadHeld: Equatable {
         }
     }
 
-    /// Sends it. True: the companion keeps it for the Mac. A refusal says why in the words the card shows (`Not sent: ...`).
-    static func send(_ way: Way, images: [ImagePayload], messageId: String) async throws -> Bool {
+    /// Sends it. `pressedAgo`: how long ago he pressed it, for one that waited here. True: the companion keeps it for the Mac. A refusal says why in the words the card shows (`Not sent: ...`).
+    static func send(_ way: Way, images: [ImagePayload], messageId: String, pressedAgo: Int? = nil) async throws -> Bool {
         do {
             switch way {
             case .letterOption(let id, let action, let words):
@@ -71,7 +71,7 @@ enum OrgThreadHeld: Equatable {
                 return r.delivery?.isHeldForMac == true
             case .board(let owner, let id, let option, let text):
                 guard option != nil || text != nil else { throw refusal("Not sent: add a few words to go with the picture.") }
-                try await WalnutAPI().answerBoardChoice(owner: owner, choiceId: id, option: option, text: text, images: images)
+                try await WalnutAPI().answerBoardChoice(owner: owner, choiceId: id, option: option, text: text, images: images, pressedAgo: pressedAgo)
                 return false
             }
         } catch let error as APIError {

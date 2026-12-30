@@ -531,6 +531,7 @@ final class InboxStore {
     func answer(
         id: String, actionId: String, freeText: String?, images: [SelectedImage] = []
     ) async -> Result<LetterActionResult, Error> {
+        OrgDecisionAcks.shared.undo(OrgDecisionAck.letterKey(id))
         do {
             let payloads = await SelectedImage.buildPayloads(images.map(\.jpegData))
             let result = try await api.answerLetter(id: id, actionId: actionId, freeText: freeText, images: payloads)

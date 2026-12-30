@@ -22,6 +22,13 @@ final class OrgDecisionAckTests: XCTestCase {
         ServerClientSettings.shared.adopt(try JSONDecoder().decode(ServerConfigInfo.self, from: Data(json.utf8)))
     }
 
+    private func on(_ words: String = "Which?", _ options: [String] = ["Oak", "Chestnut"]) -> OrgDecisionAck.Question { OrgDecisionAck.Question(words, options)! }
+    /// A press that goes on what it was pressed on, unless `now` says another.
+    private func press(_ acks: OrgDecisionAcks, _ key: String, now: OrgDecisionAck.Question?? = .none, send: @escaping @MainActor () async -> Void) {
+        let asked = on()
+        acks.press(key, .init(on: asked, now: { now ?? asked }, send: send))
+    }
+
     private func until(_ done: () -> Bool) async { for _ in 0..<300 where !done() { try? await Task.sleep(for: .milliseconds(10)) } }
 
     // MARK: - The words
@@ -41,14 +48,14 @@ final class OrgDecisionAckTests: XCTestCase {
     func testUndoInsideTheTimeSendsNothing() async throws {
         let one = OrgDecisionAcks(wait: 0.06)
         var went = 0
-        one.press("a") { went += 1 }
+        press(one, "a") { went += 1 }
         XCTAssertEqual(one.stages["a"], .undoable)
         one.undo("a")
         XCTAssertNil(one.stages["a"])
         try await Task.sleep(for: .milliseconds(200))
         XCTAssertEqual(went, 0)
-        one.press("a") { went += 1 }
-        one.press("a") { went += 10 }
+        press(one, "a") { went += 1 }
+        press(one, "a") { went += 10 }
         await until { one.stages["a"] == nil }
         XCTAssertEqual(went, 1, "pressed again it goes once")
     }
@@ -56,7 +63,7 @@ final class OrgDecisionAckTests: XCTestCase {
     func testLeavingWalnutSendsItAtOnceAndItCanBeTakenBackNoMore() async {
         let one = OrgDecisionAcks(wait: 600)
         var went = 0, comesBack: CheckedContinuation<Void, Never>?
-        one.press("a") { went += 1; await withCheckedContinuation { comesBack = $0 } }
+        press(one, "a") { went += 1; await withCheckedContinuation { comesBack = $0 } }
         one.suspendForBackground()
         XCTAssertEqual(one.stages["a"], .sending)
         await until { comesBack != nil }
@@ -71,9 +78,99 @@ final class OrgDecisionAckTests: XCTestCase {
     }
 
     func testNoKeyOnAServerThatDoesNotKnowIt() throws {
-        XCTAssertNotNil(OrgDecisionAckKeys.of("a") {})
+        XCTAssertNotNil(OrgDecisionAckKeys.of("a", on: on(), now: { nil }) {})
+        XCTAssertNil(OrgDecisionAckKeys.of("a", on: nil, now: { nil }) {}, "a decision whose words are not known")
         try knows(false)
-        XCTAssertNil(OrgDecisionAckKeys.of("a") {})
+        XCTAssertNil(OrgDecisionAckKeys.of("a", on: on(), now: { nil }) {})
+    }
+
+    /// It goes only on what he pressed on.
+    func testADecisionThatAsksSomethingElseNowIsNotClosed() async {
+        let one = OrgDecisionAcks(wait: 600)
+        var went: [String] = []
+        press(one, "same") { went.append("same") }
+        press(one, "words", now: on("Which of these?")) { went.append("words") }
+        press(one, "options", now: on("Which?", ["Oak"])) { went.append("options") }
+        press(one, "gone", now: .some(nil)) { went.append("gone") }
+        one.suspendForBackground()
+        await until { one.stages.isEmpty }
+        XCTAssertEqual(went, ["same"])
+    }
+
+    func testAPressIsAsOldAsItIsWhenItGoes() async {
+        let one = OrgDecisionAcks(wait: 0.06)
+        var ago: Int?
+        press(one, "a") { ago = one.pressedAgo("a") }
+        await until { one.stages.isEmpty }
+        XCTAssertGreaterThanOrEqual(ago ?? 0, 50)
+        XCTAssertNil(one.pressedAgo("a"))
+        XCTAssertTrue(OrgDecisionAcks(wait: 600).stages.isEmpty, "Walnut opened again knows of none: the question asks as before")
+    }
+
+    // MARK: - One decision, on every screen
+
+    private func ask(_ id: String, _ held: String = "") throws -> OrgThread {
+        let json = #"{"id":"th-1","title":"The posts","state":"needs","one_card":true,"askId":"\#(id)","ask":"Which posts?","options":[{"id":"o1","label":"Oak"}],"createdAt":"2026-12-23T08:00:00.000Z","updatedAt":"2026-12-23T09:50:00.000Z","messages":[]\#(held)}"#
+        return try JSONDecoder().decode(OrgThread.self, from: Data(json.utf8))
+    }
+    private func letter(_ more: String = "", actions: String = #"{"id":"a","label":"Oak"}"#) throws -> Letter {
+        let json = #"{"id":"lt-1","subject":"The counter","type":"action_required","bodyFormat":"markdown","createdAt":1766480000000,"read":true,"pinned":false,"archived":false,"taskRefs":[],"actions":[\#(actions)]\#(more)}"#
+        return try JSONDecoder().decode(Letter.self, from: Data(json.utf8))
+    }
+    private func cardKey(_ kind: String, _ id: String, board: String? = nil, session: Bool = true, letter: Letter? = nil, replyEnds: Bool = true) -> String? {
+        ActionNeededModel.ackKey(.init(kind: kind, id: id, summary: "Which?", board: board), taskId: "t-1", hasSession: session, letter: letter, replyEnds: replyEnds)
+    }
+
+    func testEveryScreenHoldsOneDecisionUnderOneKey() throws {
+        let asks = OrgDecisionAck.key(.init(id: "ask-k3j9x2"), on: try ask("ask-k3j9x2"))
+        XCTAssertEqual(asks, cardKey("ask", "ask-k3j9x2"))
+        let inThread = try ask("d1", #","letter":{"id":"lt-1","task":"t-1","options":[{"id":"a","label":"Oak"}]}"#)
+        XCTAssertEqual(OrgDecisionAck.key(.init(id: "d1"), on: inThread), cardKey("letter", "lt-1", letter: try letter()))
+        XCTAssertEqual(OrgDecisionAck.key(.init(id: "d1"), on: inThread), OrgDecisionAck.letterKey("lt-1"))
+        let choice = try ask("d1", #","choice":{"board":"t-7","id":"c-1","options":[{"value":"o","label":"Oak"}]}"#)
+        XCTAssertEqual(OrgDecisionAck.key(.init(id: "d1"), on: choice), cardKey("choice", "c-1", board: "t-7"))
+        // An older question of the same card is another decision, and an id of no server's making is one of its own thread.
+        XCTAssertNotEqual(OrgDecisionAck.key(.init(id: nil, to: .init(re: "tm-1", at: nil, reply: "A1")), on: choice), OrgDecisionAck.key(.init(id: "d1"), on: choice))
+        XCTAssertNotEqual(OrgDecisionAck.askKey("d1", in: "th-1"), OrgDecisionAck.askKey("d1", in: "th-2"))
+    }
+
+    func testItGoesUnderOneIdUntilTheServerTookIt() async {
+        let key = OrgDecisionAck.letterKey("lt-\(UUID().uuidString)")
+        var ids: [String] = []
+        for receipt in [OrgDecisionAck.Receipt.failed, .taken, .taken] { _ = await OrgDecisionAck.send(key) { ids.append($0); return receipt } }
+        let lost = await OrgDecisionAck.send(key) { ids.append($0); throw APIError.network(underlying: URLError(.timedOut)) }
+        XCTAssertEqual(lost, .failed)
+        _ = await OrgDecisionAck.send(key) { ids.append($0); return .taken }
+        XCTAssertEqual(ids[0], ids[1], "one the server could not hand on")
+        XCTAssertNotEqual(ids[1], ids[2], "a question asked again later")
+        XCTAssertEqual(ids[3], ids[4], "one whose answer never came back")
+    }
+
+    func testAnAnswerOfHisGoesInsteadOfTheAcknowledgeThatWaits() {
+        let key = OrgDecisionAck.letterKey("lt-9"), replies = LetterReplyStore()
+        var went = 0
+        press(acks, key) { went += 1 }
+        XCTAssertNotNil(replies.beginSend(letterId: "lt-9", text: "Oak, please."))
+        XCTAssertNil(acks.stages[key])
+        acks.suspendForBackground()
+        XCTAssertEqual(went, 0)
+    }
+
+    /// The server closes nothing that was answered meanwhile, and says so: no failure, and no second try.
+    func testOneAnsweredElsewhereMeanwhileIsNoFailure() async {
+        func refused(_ status: Int, _ code: String) -> APIError { .server(status: status, code: code, message: "It was answered a moment ago.", serverHash: nil, serverContent: nil) }
+        let key = OrgDecisionAck.boardKey("t-7", "c-\(UUID().uuidString)")
+        for code in ["choice_answered", "already_answered"] {
+            var ids: [String] = []
+            let receipt = await OrgDecisionAck.send(key) { ids.append($0); throw refused(409, code) }
+            XCTAssertEqual(receipt, .elsewhere, code)
+            XCTAssertFalse(receipt.closes)
+            _ = await OrgDecisionAck.send(key) { ids.append($0); return .taken }
+            XCTAssertNotEqual(ids[0], ids[1], "its id is spent")
+        }
+        let other = await OrgDecisionAck.send(key) { _ in throw refused(409, "not_sent") }
+        XCTAssertEqual(other, .failed)
+        XCTAssertFalse(OrgThreadsStore.FollowUpOutcome.elsewhere.went, "the card takes its grey back")
     }
 
     // MARK: - The lighter page
@@ -100,7 +197,7 @@ final class OrgDecisionAckTests: XCTestCase {
 
     func testOnlyTheQuestionHeAcknowledgedReadsSoFromHisPressOn() throws {
         let t = try questions()
-        for (name, at) in [("ask-1", 0), ("ask-2", 1)] {
+        for (name, at) in [(OrgDecisionAck.askKey("ask-1", in: "th-1"), 0), (OrgDecisionAck.askKey("ask-2", in: "th-1"), 1)] {
             for (stage, undo) in [(OrgDecisionAcks.Stage.undoable, OrgLightCard.Undo.decision as OrgLightCard.Undo?), (.sending, nil)] {
                 let rows = light(t, OrgLightCard.Stay(acks: [name: stage])).rows
                 XCTAssertEqual(rows[at].state, .ended(.init(word: "Acknowledged", undo: undo)))
@@ -118,7 +215,7 @@ final class OrgDecisionAckTests: XCTestCase {
         XCTAssertNil(own.to)
         XCTAssertNil(older.press(nil), "one before it goes to the reply that asks it")
         XCTAssertEqual(older.to, .init(re: "tm-1", at: nil, reply: "A1"))
-        XCTAssertNotEqual(OrgDecisionAck.name(own, nil), OrgDecisionAck.name(older, nil))
+        XCTAssertNotEqual(OrgDecisionAck.key(own, on: try questions()), OrgDecisionAck.key(older, on: try questions()))
     }
 
     func testOnceItWentTheCardSaysAcknowledgedAndNeverDrawsItsWords() throws {
@@ -148,9 +245,11 @@ final class OrgDecisionAckTests: XCTestCase {
     }
 
     func testAQuestionAnsweredElsewhereMeanwhileIsClosedNoSecondTime() throws {
-        XCTAssertTrue(OrgDecisionAck.waits(.init(id: "ask-2"), on: try questions()))
-        XCTAssertTrue(OrgDecisionAck.waits(.init(id: "ask-1", to: .init(re: "tm-1", at: nil, reply: "A1")), on: try questions()))
-        XCTAssertFalse(OrgDecisionAck.waits(.init(id: "ask-2"), on: try questions(closed: true)))
+        XCTAssertEqual(OrgDecisionAck.question(.init(id: "ask-2"), on: try questions()), on("Which posts?"))
+        XCTAssertEqual(OrgDecisionAck.question(.init(id: "ask-1", to: .init(re: "tm-1", at: nil, reply: "A1")), on: try questions()), on("Morning or evening?", ["Morning", "Evening"]))
+        XCTAssertNil(OrgDecisionAck.question(.init(id: "ask-2"), on: try questions(closed: true)))
+        XCTAssertNil(OrgDecisionAck.question(.init(id: "ask-9"), on: try questions()), "another question of its card")
+        XCTAssertNil(OrgDecisionAck.question(.init(id: "ask-2"), on: nil), "a list that does not hold it cannot tell")
     }
 
     // MARK: - A letter's, and a Board's
@@ -162,10 +261,6 @@ final class OrgDecisionAckTests: XCTestCase {
     }
 
     func testALetterHeAcknowledgedSaysSoAndOneOnlyAKeySettlesHasNone() throws {
-        func letter(_ more: String) throws -> Letter {
-            let json = #"{"id":"lt-1","subject":"The counter","type":"action_required","bodyFormat":"markdown","createdAt":1766480000000,"read":true,"pinned":false,"archived":false,"taskRefs":[],"actions":[{"id":"a","label":"Oak"}]\#(more)}"#
-            return try JSONDecoder().decode(Letter.self, from: Data(json.utf8))
-        }
         XCTAssertTrue(try letter("").takesAck(replyEnds: true))
         XCTAssertFalse(try letter("").takesAck(replyEnds: false), "words written back end none there")
         XCTAssertFalse(try letter(#","sender":{"pluginId":"p"}"#).takesAck(replyEnds: true))
@@ -176,16 +271,50 @@ final class OrgDecisionAckTests: XCTestCase {
 
     // MARK: - The ask on a task
 
-    func testOnlyADecisionOfATaskHasTheKey() {
-        func takes(_ kind: String, board: String? = nil, session: Bool = true) -> Bool {
-            ActionNeededModel.takesAck(.init(kind: kind, id: "i", summary: "Which?", board: board), hasSession: session)
-        }
-        XCTAssertTrue(takes("letter", session: false))
-        XCTAssertTrue(takes("ask"))
-        XCTAssertFalse(takes("ask", session: false))
-        XCTAssertTrue(takes("choice", board: "t-7", session: false))
-        for kind in ["approval", "permission", "question"] { XCTAssertFalse(takes(kind), kind) }
+    func testOnlyADecisionOfATaskHasTheKey() throws {
+        XCTAssertNotNil(cardKey("ask", "i"))
+        XCTAssertNil(cardKey("ask", "i", session: false))
+        XCTAssertNotNil(cardKey("choice", "i", board: "t-7", session: false))
+        XCTAssertNil(cardKey("choice", "i"), "it does not say on which Board")
+        for kind in ["approval", "permission", "question"] { XCTAssertNil(cardKey(kind, "i"), kind) }
         XCTAssertTrue(OrgDecisionAck.reads(ActionNeededModel.sessionMessage(.sessionAnswer, summary: "Which?", text: OrgDecisionAck.text)))
+    }
+
+    /// The task's card says of a letter what its own page says, and nothing of one it does not know.
+    func testALetterHasTheKeyOnItsTasksCardAsOnItsOwnPage() throws {
+        XCTAssertNil(cardKey("letter", "lt-1"), "the letter is not here to tell")
+        XCTAssertNil(cardKey("letter", "lt-2", letter: try letter()))
+        for one in [try letter(), try letter(#","sender":{"pluginId":"p"}"#), try letter(#","items":[{"id":"m1"}]"#), try letter(actions: ""), try letter(#","answered":{"actionId":"a"}"#)] {
+            for ends in [true, false] { XCTAssertEqual(cardKey("letter", "lt-1", letter: one, replyEnds: ends) != nil, one.takesAck(replyEnds: ends)) }
+        }
+        XCTAssertNil(cardKey("letter", "lt-1", letter: try letter(#","sender":{"pluginId":"p"}"#)), "only its own approval ends it")
+    }
+
+    func testOnlyAnAnswerThatWentIsMarkedOnTheTasksCard() {
+        func receipt(_ status: String, held: Bool? = nil) -> OrgDecisionAck.Receipt { OrgDecisionAck.receipt(.init(status: status, reason: nil, sessionId: nil, messageId: nil, held: held)) }
+        XCTAssertEqual(receipt("queued"), .taken)
+        XCTAssertEqual(receipt("pending", held: true), .queued, "kept for a Mac that is away: the card says it waits")
+        XCTAssertEqual(receipt("failed"), .failed)
+        XCTAssertTrue(OrgDecisionAck.Receipt.taken.closes && OrgDecisionAck.Receipt.queued.closes)
+        XCTAssertFalse(OrgDecisionAck.Receipt.failed.closes, "it asks him again")
+    }
+
+    func testALateAnswerLeavesHimOnThePageHeIsOn() {
+        let on = ActionNeededModel.stays(["a", "b", "c"], at: ("b", 1))
+        XCTAssertEqual(on?.id, "b")
+        XCTAssertEqual(on?.index, 1)
+        XCTAssertEqual(ActionNeededModel.stays(["a", "b"], at: nil)?.id, "a", "the first page, never one he did not open")
+        XCTAssertNil(ActionNeededModel.stays([], at: nil))
+    }
+
+    // MARK: - A session's queue
+
+    func testInAQueueItSaysWhatItIsAndCanOnlyBeTakenBack() {
+        let ask = SessionQueuedMessage(id: "q1", message: ActionNeededModel.answerMessage(summary: "Which posts?", words: OrgDecisionAck.text), status: "pending")
+        let bare = SessionQueuedMessage(id: "q2", message: OrgDecisionAck.text, status: "pending"), words = SessionQueuedMessage(id: "q3", message: "Oak", status: "pending")
+        XCTAssertEqual([ask, bare, words].map(\.rowText), ["Acknowledged: Which posts?", "Acknowledged", "Oak"])
+        XCTAssertEqual([ask, bare, words].map(\.canEdit), [false, false, true])
+        XCTAssertTrue([ask, bare].allSatisfy(\.canWithdraw))
     }
 
     // MARK: - The chat

@@ -170,7 +170,7 @@ final class ChatCardsModel {
     private func ackKey(_ threadId: String) -> (key: String, ask: String)? {
         guard let held = thread(threadId) else { return nil }
         let (t, asked) = OrgThreadItems.asking(held)
-        return (OrgDecisionAck.key(taskId, t.id, OrgDecisionAck.name(asked, t.ask)), Self.askKey(asked, t))
+        return (OrgDecisionAck.key(asked, on: t), Self.askKey(asked, t))
     }
 
     /// Acknowledge on the question `foot` asks: it goes as his words for it go, with nothing he typed there.
@@ -180,20 +180,17 @@ final class ChatCardsModel {
         var said = choice
         said.word = OrgStatusWords.acknowledged
         let at = aim(foot).cardAt
-        OrgDecisionAcks.shared.press(key) { [self] in
-            await OrgThreadFollowUpSends.shared.turn(foot.cardKey)
-            defer { OrgThreadFollowUpSends.shared.end(foot.cardKey) }
-            guard OrgDecisionAck.waits(asked, on: thread(t.id) ?? t) else { return }
+        OrgDecisionAckKeys.of(key, on: OrgDecisionAck.question(asked, on: t), now: { [self] in OrgDecisionAck.question(asked, on: thread(t.id)) }, lock: foot.cardKey) { [self] in
             let outcome = await answers(t, foot.threadId, card: foot.foldKey, said, OrgDecisionAck.text, [], asked: asked, pick: nil,
-                                        draftKey: OrgDecisionAck.key(taskId, t.id, OrgDecisionAck.name(asked, nil)), cardAt: at)
+                                        draftKey: key, cardAt: at)
             switch outcome {
             case .notSent(let why):
                 notes[foot.foldKey] = why ?? OrgDecisionAck.notSent
                 AccessibilityNotification.Announcement(why ?? OrgDecisionAck.notSent).post()
             case .queued: notes[foot.foldKey] = Self.queued
-            case .taken: break
+            case .taken, .elsewhere: break
             }
-        }
+        }?.press()
     }
 
     /// His Undo of the Acknowledge he pressed on this card, as on the Threads page: the server puts it back. One of a
@@ -242,7 +239,7 @@ final class ChatCardsModel {
             switch outcome {
             case .notSent(let why): notes[row.foldKey] = why ?? Self.choiceRefused
             case .queued: notes[row.foldKey] = Self.queued
-            case .taken: break
+            case .taken, .elsewhere: break
             }
             if outcome.went, let draft { went[draft, default: 0] += 1 }
             return outcome.went
@@ -425,6 +422,7 @@ final class ChatCardsModel {
         case .notSent(let words): refusals[aim.foot.draftKey] = words
         case .taken: notes[key] = Self.sent
         case .queued: notes[key] = Self.queued
+        case .elsewhere: break
         }
         return outcome.went
     }

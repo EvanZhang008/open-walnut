@@ -903,11 +903,11 @@ extension WalnutAPI {
         return sessionSendReceipt(session: sessionId, text: text, pictures: !images.isEmpty, messageId: accepted.messageId, queued: accepted.queued)
     }
     /// His answer to a choice on the Board of `owner`: an option, words, or both.
-    func answerBoardChoice(owner: String, choiceId: String, option: String?, text: String?, images: [ImagePayload]) async throws {
-        struct Body: Encodable { let option: String?; let text: String?; let images: [ImagePayload]? }
+    func answerBoardChoice(owner: String, choiceId: String, option: String?, text: String?, images: [ImagePayload], pressedAgo: Int? = nil) async throws {
+        struct Body: Encodable { let option: String?; let text: String?; let images: [ImagePayload]?; let pressed_ago: Int? }
         struct Taken: Decodable {}
         let _: Taken = try await send("PUT", "/tasks/\(escape(owner))/board/choices/\(escape(choiceId))",
-                                      body: Body(option: option, text: text, images: images.isEmpty ? nil : images), timeout: 45)
+                                      body: Body(option: option, text: text, images: images.isEmpty ? nil : images, pressed_ago: pressedAgo), timeout: 45)
     }
     struct ThreadFollowUpBody: Encodable {
         let text: String; let images: [ImagePayload]?; let messageId: String; let threadId: String

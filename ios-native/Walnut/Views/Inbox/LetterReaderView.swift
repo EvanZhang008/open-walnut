@@ -160,7 +160,10 @@ struct LetterReaderView: View {
         .task { await load() }
         .task(id: sessionsToLookUp) { await lookUpSessions(sessionsToLookUp) }
         .onAppear { attachVoice() }
+        .onChange(of: noteLeft) { _, left in if left { keepNote() } }
         .onDisappear {
+            // His Acknowledge goes without this page, and the box with it.
+            if OrgDecisionAcks.shared.stages[OrgDecisionAck.letterKey(letterId)] != nil { keepNote() }
             threadReread?.cancel()
             // Opening a reply's session pushes over the reader, which stays in the
             // stack: its streamed document must still be on disk on the way back.
@@ -459,7 +462,9 @@ struct LetterReaderView: View {
     /// One tap and the human is done. The optional note rides WITH the choice so
     /// "option B, but only after the tests pass" doesn't need a second message.
     private func decisionCard(_ letter: Letter) -> some View {
-        let ack = letter.takesAck(replyEnds: replyEnds) ? OrgDecisionAckKeys.of(OrgDecisionAck.letterKey(letterId)) { await sendAck() } : nil
+        let ack = Self.asks(letter, replyEnds: replyEnds).flatMap { on in
+            OrgDecisionAckKeys.of(OrgDecisionAck.letterKey(letterId), on: on, now: { inbox.letter(id: letterId).flatMap { Self.asks($0, replyEnds: replyEnds) } }) { await sendAck() }
+        }
         let choice = VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .center, spacing: 6) {
                 Label("Ask AI decision", systemImage: "hand.raised")
@@ -538,18 +543,39 @@ struct LetterReaderView: View {
         }
     }
 
+    /// The decision `letter` asks, while it can be closed without choosing. Nil: it has no Acknowledge.
+    private static func asks(_ letter: Letter, replyEnds: Bool) -> OrgDecisionAck.Question? {
+        letter.takesAck(replyEnds: replyEnds) ? .init(letter.subject, letter.openActions(replyEnds: replyEnds).map(\.label)) : nil
+    }
+
     /// His Acknowledge of the decision goes as a reply goes, and leaves the reply he was writing in its box.
     private func sendAck() async {
-        let key = "letter-ack:\(letterId)", id = SendAttemptIds.id(key, fingerprint: "", mint: { UUID().uuidString })
         deliveryNote = nil
-        do {
-            let result = try await WalnutAPI().replyToLetter(id: letterId, text: OrgDecisionAck.text, clientId: id, images: [])
-            SendAttemptIds.taken(key, id: id)
-            adopt(result)
-        } catch {
-            SendAttemptIds.settle(key, id: id, after: error)
-            deliveryNote = OrgDecisionAck.notSent
+        let went = await OrgDecisionAck.sendToLetter(letterId)
+        if let result = went.result { adopt(result) }
+        switch went.receipt {
+        case .taken, .queued: break
+        case .failed: deliveryNote = OrgDecisionAck.notSent
+        case .elsewhere: await load(markingRead: false)
         }
+    }
+
+    /// The decision's box is gone with a note of his still in it: the note is a reply he has not sent.
+    private var noteLeft: Bool {
+        letter.map { choices($0).isEmpty } == true && busyActionId == nil && !(decisionNote.isEmpty && decisionPictures.isEmpty)
+    }
+
+    /// Moves the note and its pictures after what stands in the reply's own box. Nothing is sent.
+    private func keepNote() {
+        replies.appendToDraft(decisionNote, for: letterId)
+        if !decisionPictures.isEmpty {
+            let kept = ComposerBar.attach(decisionPictures.map { .ok($0) }, to: replies.images(for: letterId))
+            replies.setImages(kept.images, for: letterId)
+            replyPictureNotice = kept.notice ?? replyPictureNotice
+        }
+        decisionNote = ""
+        decisionPictures = []
+        decisionPictureNotice = nil
     }
 
     private func answeredCard(_ letter: Letter, _ answer: LetterAnswer) -> some View {

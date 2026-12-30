@@ -461,21 +461,26 @@ struct SessionQueuedMessageSheet: View {
         NavigationStack {
             VStack(alignment: .leading, spacing: 14) {
                 if let row {
-                    // Walnut's mic under the box: spoken words land after what is typed and are
-                    // never saved or sent by themselves.
-                    VoiceDictationField(
-                        text: $text, surface: "queued-message:\(rowID)", box: "queued-message",
-                        placement: .below, blocked: !row.canEdit || saving, refocus: { focused = true }
-                    ) {
-                        TextEditor(text: $text)
-                            .focused($focused)
-                            .font(.body)
-                            .scrollContentBackground(.hidden)
-                            .padding(10)
-                            .frame(minHeight: 120, maxHeight: 220)
-                            .background(MessageBox.ground, in: MessageBox.shape)
-                            .disabled(!row.canEdit || saving)
-                            .accessibilityIdentifier("session.queue.edit.text")
+                    if row.isDecisionAck {
+                        // A press, no words of his: there is nothing to change.
+                        Text(row.rowText).font(.body).accessibilityIdentifier("session.queue.ack")
+                    } else {
+                        // Walnut's mic under the box: spoken words land after what is typed and are
+                        // never saved or sent by themselves.
+                        VoiceDictationField(
+                            text: $text, surface: "queued-message:\(rowID)", box: "queued-message",
+                            placement: .below, blocked: !row.canEdit || saving, refocus: { focused = true }
+                        ) {
+                            TextEditor(text: $text)
+                                .focused($focused)
+                                .font(.body)
+                                .scrollContentBackground(.hidden)
+                                .padding(10)
+                                .frame(minHeight: 120, maxHeight: 220)
+                                .background(MessageBox.ground, in: MessageBox.shape)
+                                .disabled(!row.canEdit || saving)
+                                .accessibilityIdentifier("session.queue.edit.text")
+                        }
                     }
 
                     Text(caption(for: row))
@@ -659,10 +664,10 @@ struct SessionQueuedMessageSheet: View {
         switch row.status {
         case "pending":
             return turnRunning
-                ? "It sends by itself when the agent finishes this turn. Tap the words to change them until then."
+                ? "It sends by itself when the agent finishes this turn." + (row.isDecisionAck ? "" : " Tap the words to change them until then.")
                 : "About to go out."
         case "processing": return "This message is with the agent now."
-        case "parked": return "Not sent: the agent was stopped or interrupted first. Edit it if you like, then send it."
+        case "parked": return "Not sent: the agent was stopped or interrupted first. " + (row.isDecisionAck ? "Send it, or withdraw it." : "Edit it if you like, then send it.")
         case "held": return "Waiting for your Mac to come back online."
         default: return ""
         }

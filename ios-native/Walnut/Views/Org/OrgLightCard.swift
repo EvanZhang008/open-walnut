@@ -147,7 +147,7 @@ struct OrgLightCard: Equatable {
         var undo: Set<String> = []
         /// What he answered the card's decision with.
         var chose: String? = nil
-        /// The questions he acknowledged that the server has not answered for yet, by name (`OrgDecisionAcks.of`).
+        /// The questions he acknowledged that the server has not answered for yet (`OrgDecisionAcks.stages`).
         var acks: [String: OrgDecisionAcks.Stage] = [:]
     }
 
@@ -314,7 +314,7 @@ struct OrgLightCard: Equatable {
             let one = all.first { $0.id == took?.id } ?? all.first { OrgAckStay.choseWord($0.label) == word }
             return .ended(Ended(word: took.map { OrgAckStay.choseWord($0.label) } ?? word, chosen: one?.id ?? took?.id, refused: x.visit.refused.contains(drawn(b, x.thread))))
         }
-        if !x.stay.acks.isEmpty, let d = b.kind == .decision ? cards(x.thread) : older(b, x), let stage = x.stay.acks[OrgDecisionAck.name(d.asked, d.question)] {
+        if !x.stay.acks.isEmpty, let d = b.kind == .decision ? cards(x.thread) : older(b, x), let stage = x.stay.acks[OrgDecisionAck.key(d.asked, on: x.thread)] {
             return .ended(Ended(word: OrgStatusWords.acknowledged, undo: stage == .undoable ? .decision : nil))
         }
         if b.kind == .decision, !again, let word = x.stay.chose {

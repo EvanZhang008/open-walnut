@@ -504,7 +504,10 @@ struct SessionQueuedMessage: Codable, Identifiable, Equatable {
 
     /// What a queued row's line shows: `shownText` without a code or a password (CredentialText).
     /// The row is a preview of the message; the message itself (its bubble, its edit box) keeps every word.
-    var rowText: String { CredentialText.credentialFreeHead(shownText) }
+    /// His Acknowledge of a decision says that, and the question it closes where its message names it.
+    var rowText: String { CredentialText.credentialFreeHead(OrgDecisionAck.line(shownText) ?? shownText) }
+    /// That press: it can be taken back, and has no words to change.
+    var isDecisionAck: Bool { OrgDecisionAck.reads(shownText) }
 
     /// What a queued row shows: the words the person wrote, without the Walnut
     /// notes that ride in front of them (a changed-instructions notice, a peer's

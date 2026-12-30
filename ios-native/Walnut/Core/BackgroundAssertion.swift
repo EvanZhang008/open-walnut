@@ -32,6 +32,24 @@ enum BackgroundAssertion {
         application?.beginBackgroundTask(withName: name) ?? .invalid
     }
 
+    /// Held till the returned call, or till iOS wants it back: then it is let go at once, as Walnut would be ended for keeping it.
+    @MainActor
+    static func hold(_ name: String) -> @MainActor () -> Void {
+        let held = Held()
+        held.id = application?.beginBackgroundTask(withName: name) { held.end() } ?? .invalid
+        return { held.end() }
+    }
+
+    @MainActor
+    private final class Held {
+        var id = UIBackgroundTaskIdentifier.invalid
+        func end() {
+            let mine = id
+            id = .invalid
+            BackgroundAssertion.end(mine)
+        }
+    }
+
     static func end(_ identifier: UIBackgroundTaskIdentifier) {
         guard identifier != .invalid else { return }
         application?.endBackgroundTask(identifier)

@@ -857,8 +857,10 @@ final class OrgThreadsStore {
     /// `queued`: the companion holds it for the Mac, which has not filed it yet (nothing is read).
     enum FollowUpOutcome: Equatable {
         case taken, queued, notSent(String?)
+        /// His Acknowledge of a decision that was answered in the meantime: nothing went, and the list was read again.
+        case elsewhere
         /// His words left the box (taken, or held by the companion for the Mac).
-        var went: Bool { if case .notSent = self { return false } else { return true } }
+        var went: Bool { self == .taken || self == .queued }
     }
 
     /// A Follow up from one box's own field (threads_box_input): it names the box (`box`), and
@@ -901,6 +903,8 @@ final class OrgThreadsStore {
         // box's reads that box alone (`boxFollowUp`), once the server took it: the box keeps its
         // place while it sends, as on the web.
         let acks = OrgDecisionAck.reads(words)
+        // An answer of his: his Acknowledge of the same decision that has not gone yet goes no more.
+        if !acks, let was { OrgDecisionAcks.shared.undo(OrgDecisionAck.key(.init(id: press?.ask ?? question ?? (box == nil ? was.askId : nil), to: box), on: was)) }
         let change = box == nil ? begin(threadId, acks ? .decisionAck(ask: press?.ask) : .answered(ask: press?.ask, reach: reach)) : nil
         if refusedThreadId == threadId { refusedThreadId = nil; refusedWhy = nil }
         let unpredict = box == nil ? predictNode() : {}
@@ -908,14 +912,16 @@ final class OrgThreadsStore {
         let payloads = await SelectedImage.buildPayloads(images.map(\.jpegData))
         // The same words and pictures sent again (Send after an answer that never came back) are the
         // same send, under the id the first try had: never a second message (`SendAttemptIds`).
-        let attempt = OrgThreadAsked.attempt(draft: draftKey, question: question, to: typedIn == nil ? box : nil)
-        let messageId = SendAttemptIds.id(attempt, fingerprint: SendAttemptIds.fingerprint(words, images: payloads))
+        // His Acknowledge comes with its decision's key, whose one id every screen sends it under (`OrgDecisionAck.send`).
+        let attempt = acks ? draftKey : OrgThreadAsked.attempt(draft: draftKey, question: question, to: typedIn == nil ? box : nil)
+        let messageId = SendAttemptIds.id(attempt, fingerprint: acks ? "" : SendAttemptIds.fingerprint(words, images: payloads))
         let (row, rows) = OrgThreadSent.named(sent[threadId] ?? [], row: said, key: messageId)
         if row != nil { sent[threadId] = rows }
         let receipt: SessionSendReceipt
         do {
             if let asks {
-                receipt = .init(messageId: messageId, queued: try await OrgThreadHeld.send(asks.way(words, pick: press?.pick), images: payloads, messageId: messageId))
+                receipt = .init(messageId: messageId, queued: try await OrgThreadHeld.send(asks.way(words, pick: press?.pick), images: payloads, messageId: messageId,
+                                                                                                  pressedAgo: acks ? OrgDecisionAcks.shared.pressedAgo(draftKey) : nil))
             } else {
                 receipt = try await fileInChat(threadId, sessionId: sessionId, text: words, images: payloads, messageId: messageId, box: box, press: press, drew: drew,
                                                draftKey: draftKey, drawn: rows.first { $0.row == row }?.message)
@@ -931,6 +937,10 @@ final class OrgThreadsStore {
             if let change { settle(change, saved: false) }
             refused(unpredict, threadId: threadId)
             AppLog.warn("org", "thread follow-up failed", ["taskId": taskId, "threadId": threadId, "error": error.localizedDescription])
+            if acks, OrgDecisionAck.isElsewhere(error) {
+                await load()
+                return .elsewhere
+            }
             if marksCard { refuses(threadId, Self.notSentWords(error)) }
             return .notSent(Self.notSentWords(error))
         }

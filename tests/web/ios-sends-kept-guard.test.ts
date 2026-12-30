@@ -56,7 +56,7 @@ const KEPT: Record<string, Kept> = {
   'startTask Walnut/Views/Chat/ChatView.swift': { count: 1, how: 'the same per-node first words (orgFirstMessageKey)' },
   'replyToLetter Walnut/Stores/LetterReplyStore.swift': { count: 2, how: 'pending replies on disk with Retry under the same clientId; the companion holds them for the Mac' },
   'replyToLetter Walnut/Views/Tasks/ActionNeededView.swift': { count: 1, how: 'the reply box keeps its words on a failure (failureNote), same clientId on the next try' },
-  'replyToLetter Walnut/Views/Inbox/LetterReaderView.swift': { count: 1, how: 'Acknowledge on its decision, a fixed sentence and no words of his: on a failure the decision waits again and says "Not sent", same clientId on the next press' },
+  'replyToLetter Walnut/Views/Org/OrgDecisionAck.swift': { count: 1, how: 'Acknowledge on a letter\'s decision, a fixed sentence and no words of his: on a failure the decision waits again and says "Not sent", same client id on the next try from any screen' },
   'answerLetter Walnut/Stores/InboxStore.swift': { count: 1, how: 'an option tapped: on a failure the buttons stay armed to tap again' },
   'answerLetter Walnut/Views/Tasks/ActionNeededView.swift': { count: 1, how: 'an option tapped: the item reopens with "Not sent. Try again."' },
   'sendSessionMessage Walnut/Views/Tasks/ActionNeededView.swift': { count: 1, how: 'one helper (sendToSession) for words and options: the reply box keeps the words (failureNote); an option: the item reopens with "Not sent. Try again."; the same message id on the next try (SendAttemptIds)' },

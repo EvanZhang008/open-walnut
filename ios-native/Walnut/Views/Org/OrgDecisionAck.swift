@@ -21,47 +21,137 @@ enum OrgDecisionAck {
         return flat == text || (flat.hasPrefix("Answer to \"") && flat.hasSuffix("\": \(text)"))
     }
 
+    /// What the line of one that waits in a session's queue says: the word, and the question where its message names it. Nil: other words. Pure.
+    static func line(_ words: String) -> String? {
+        guard reads(words) else { return nil }
+        let head = "Answer to \"", tail = "\": \(text)", flat = words.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        guard flat.hasPrefix(head), flat.hasSuffix(tail) else { return OrgStatusWords.acknowledged }
+        return "\(OrgStatusWords.acknowledged): \(flat.dropFirst(head.count).dropLast(tail.count))"
+    }
+
     /// `words` of his as a list of what was said draws them.
     static func said(_ words: String) -> String { reads(words) ? outcome : words }
 
-    /// One question of a thread, by its id, else by the reply that asks it, else by its words. Pure.
-    static func name(_ asked: OrgThreadAsked, _ question: String?) -> String {
-        asked.id ?? asked.to.map { "\($0.re) \($0.reply ?? "")" } ?? question ?? ""
+    // MARK: - Which decision
+
+    /// A decision as he pressed on it: its words and its choices. Nil without words: such a one cannot be told from another.
+    struct Question: Equatable {
+        let words: String
+        let options: [String]
+        init?(_ words: String?, _ options: [String]) {
+            guard let words = words?.trimmingCharacters(in: .whitespacesAndNewlines), !words.isEmpty else { return nil }
+            self.words = words
+            self.options = options
+        }
     }
-    /// What a press on that question waits under, on every screen that draws it. Pure.
-    static func key(_ taskId: String, _ threadId: String, _ name: String) -> String { "\(taskId)\n\(threadId)\n\(name)" }
 
-    /// The same for a letter, on its own page and on its task's card.
+    /// What one decision goes by on every screen that draws it, and what its one send id is kept under (`send`): the letter's
+    /// or the Board's choice where one asks, else the question's own id.
     static func letterKey(_ id: String) -> String { "letter\n\(id)" }
+    static func boardKey(_ board: String, _ id: String) -> String { "choice\n\(board)\n\(id)" }
+    /// An id the server minted (`ask-...`) is one question everywhere; any other is one of `scope`, its thread or its task.
+    static func askKey(_ id: String, in scope: String) -> String { id.hasPrefix("ask-") ? "ask\n\(id)" : "ask\n\(scope)\n\(id)" }
+    /// The question `asked` of thread `t`: by its id, else by the reply that asks it, else by its words. Pure.
+    static func key(_ asked: OrgThreadAsked, on t: OrgThread) -> String {
+        if asked.to == nil {
+            switch OrgThreadHeld.answered(by: asked.id, on: t) {
+            case .letter(let l): return letterKey(l.id)
+            case .choice(let c): return boardKey(c.board, c.id)
+            case nil: break
+            }
+        }
+        return askKey(asked.id ?? asked.to.map { "\($0.re) \($0.reply ?? "")" } ?? t.ask ?? "", in: t.id)
+    }
 
-    /// `asked` still waits on `t`: one answered elsewhere in the meantime is closed no second time. Pure.
-    static func waits(_ asked: OrgThreadAsked, on t: OrgThread) -> Bool {
-        guard t.closed == nil else { return false }
-        guard let id = asked.id, t.state != "needs" || t.askId != id, let all = OrgThreadItems.of(t) else { return true }
-        return all.contains { $0.reply?.askId == id && ["decide", "wait"].contains($0.status) }
+    /// The question `asked` of `t` as it waits for him now. Nil: it waits no more, or `t` cannot tell. Pure.
+    static func question(_ asked: OrgThreadAsked, on t: OrgThread?) -> Question? {
+        guard let t, t.closed == nil else { return nil }
+        if asked.to == nil, t.state == "needs", t.askId == asked.id { return Question(t.ask, (t.options ?? []).map(\.label)) }
+        let asks = OrgThreadItems.of(t)?.last {
+            guard let r = $0.reply, ["decide", "wait"].contains($0.status) else { return false }
+            return asked.id.map { r.askId == $0 } ?? (asked.to != nil && $0.head == asked.to?.re && r.name == asked.to?.reply)
+        }?.reply
+        return asks.flatMap { Question($0.ask ?? $0.text, OrgThreadItems.offered($0).map(\.label)) }
+    }
+
+    // MARK: - Its send
+
+    /// What came of it. `elsewhere`: the decision was answered in the meantime, so the screen reads it again and says no failure.
+    enum Receipt {
+        case taken, queued, failed, elsewhere
+        /// It is over: the server has it, or keeps it for a Mac that is away (which the card then says).
+        var closes: Bool { self == .taken || self == .queued }
+    }
+
+    static func receipt(_ d: LetterDelivery?) -> Receipt { d?.isHeldForMac == true ? .queued : d?.status == "failed" ? .failed : .taken }
+
+    /// The server closed nothing: a letter or a Board choice he answered in the meantime. Pure.
+    static func isElsewhere(_ error: Error) -> Bool {
+        guard case .server(409, let code, _, _, _)? = error as? APIError else { return false }
+        return code == "already_answered" || code == "choice_answered"
+    }
+
+    /// Sends it (`go`) under the one id decision `key` has until the server took it: whichever screens try, it goes once.
+    @MainActor
+    static func send(_ key: String, _ go: @MainActor (String) async throws -> Receipt) async -> Receipt {
+        let id = SendAttemptIds.id(key, fingerprint: "")
+        do {
+            let receipt = try await go(id)
+            // On record and not handed on: the next try is the same send.
+            if receipt != .failed { SendAttemptIds.taken(key, id: id) }
+            return receipt
+        } catch {
+            SendAttemptIds.settle(key, id: id, after: error)
+            AppLog.warn("org", "decision acknowledge not sent", ["decision": key, "error": String(describing: error)])
+            return isElsewhere(error) ? .elsewhere : .failed
+        }
+    }
+
+    /// A letter's, as a reply to it goes. `result`: the letter as the server has it then.
+    @MainActor
+    static func sendToLetter(_ letterId: String) async -> (receipt: Receipt, result: LetterActionResult?) {
+        var result: LetterActionResult?
+        let receipt = await send(letterKey(letterId)) {
+            let r = try await WalnutAPI().replyToLetter(id: letterId, text: text, clientId: $0, images: [])
+            result = r
+            return Self.receipt(r.delivery)
+        }
+        return (receipt, result)
     }
 }
 
-/// Those presses for as long as they can be taken back: each waits ten seconds, then goes. Undo in that time sends nothing.
-/// Walnut left meanwhile, it goes at once. The question reads as acknowledged till its send came back, wherever it is drawn.
+/// Those presses for as long as they can be taken back: each waits ten seconds, then goes, if the decision still asks what he
+/// pressed on. Undo in that time sends nothing, and so does an answer of his from any screen (`undo`, by the same key). Walnut
+/// left meanwhile, it goes at once. The question reads as acknowledged till its send came back, wherever it is drawn. Nothing is
+/// on disk: one that never went asks him again.
 @Observable
 @MainActor
 final class OrgDecisionAcks: LifecycleSuspendable {
     static let shared = OrgDecisionAcks()
     enum Stage: Equatable { case undoable, sending }
 
+    /// One press: what he pressed on, what that decision asks now (nil: it cannot be told), and how it goes. `lock`: the sends
+    /// of its card, one at a time.
+    struct Press {
+        let on: OrgDecisionAck.Question
+        let now: @MainActor () -> OrgDecisionAck.Question?
+        var lock: String? = nil
+        /// Says by itself that it did not go: the question waits again once it returns.
+        let send: @MainActor () async -> Void
+        let at = Date()
+    }
+
     private(set) var stages: [String: Stage] = [:]
-    @ObservationIgnored private var sends: [String: @MainActor () async -> Void] = [:]
+    @ObservationIgnored private var presses: [String: Press] = [:]
     @ObservationIgnored private var timers: [String: Task<Void, Never>] = [:]
     @ObservationIgnored private let wait: Double
 
     init(wait: Double = 10) { self.wait = wait }
 
-    /// `send` says by itself that it did not go: the question waits again once it returns.
-    func press(_ key: String, send: @escaping @MainActor () async -> Void) {
+    func press(_ key: String, _ press: Press) {
         guard stages[key] == nil else { return }
         stages[key] = .undoable
-        sends[key] = send
+        presses[key] = press
         timers[key] = NoticeTiming.after(wait) { [self] in go(key) }
         LifecycleHub.shared.register(self)
         AccessibilityNotification.Announcement(OrgStatusWords.acknowledged).post()
@@ -70,35 +160,30 @@ final class OrgDecisionAcks: LifecycleSuspendable {
     func undo(_ key: String) {
         guard stages[key] == .undoable else { return }
         stages[key] = nil
-        sends[key] = nil
+        presses[key] = nil
         timers.removeValue(forKey: key)?.cancel()
     }
 
+    /// How long ago he pressed the one that goes now, in milliseconds: an answer given since then wins (server `pressed_ago`).
+    func pressedAgo(_ key: String) -> Int? { presses[key].map { max(0, Int(Date().timeIntervalSince($0.at) * 1000)) } }
+
     private func go(_ key: String) {
-        guard stages[key] == .undoable, let send = sends.removeValue(forKey: key) else { return }
+        guard stages[key] == .undoable, let press = presses[key] else { return }
         timers.removeValue(forKey: key)?.cancel()
         stages[key] = .sending
-        let assertion = BackgroundAssertion.begin("walnut.decision-ack")
-        // Let go before iOS ends Walnut for holding it (about 30 seconds): a send still out then goes on when he is back.
-        let hold = Task {
-            try? await Task.sleep(for: .seconds(25))
-            BackgroundAssertion.end(assertion)
-        }
+        let letGo = BackgroundAssertion.hold("walnut.decision-ack")
         Task {
-            await send()
+            if let lock = press.lock { await OrgThreadFollowUpSends.shared.turn(lock) }
+            if press.now() == press.on { await press.send() } else { AppLog.info("org", "decision acknowledge dropped: it asks something else now", ["decision": key]) }
+            if let lock = press.lock { OrgThreadFollowUpSends.shared.end(lock) }
             stages[key] = nil
-            hold.cancel()
+            presses[key] = nil
+            letGo()
         }
     }
 
     func suspendForBackground() { for (key, stage) in stages where stage == .undoable { go(key) } }
     func resumeForForeground() {}
-
-    /// The questions of a thread that read as acknowledged, by `OrgDecisionAck.name`.
-    func of(_ taskId: String, _ threadId: String) -> [String: Stage] {
-        let head = OrgDecisionAck.key(taskId, threadId, "")
-        return stages.reduce(into: [:]) { out, one in if one.key.hasPrefix(head) { out[String(one.key.dropFirst(head.count))] = one.value } }
-    }
 }
 
 /// How the key stands on one decision, and what it does. Two are alike when they read alike: what a press does is of the
@@ -110,11 +195,14 @@ struct OrgDecisionAckKeys: Equatable {
     let undo: () -> Void
     static func == (a: Self, b: Self) -> Bool { a.stage == b.stage }
 
-    /// The key of the press `key`, which `send` sends; nil on a server that does not know it.
+    /// The key of decision `key`, which asks `on` as it is drawn, `now` when it is to go, and goes by `send`. Nil on a server
+    /// that does not know it, and for a decision whose words are not known.
     @MainActor
-    static func of(_ key: String, send: @escaping @MainActor () async -> Void) -> OrgDecisionAckKeys? {
-        guard ServerClientSettings.shared.takesDecisionAck else { return nil }
-        return .init(stage: OrgDecisionAcks.shared.stages[key], press: { OrgDecisionAcks.shared.press(key, send: send) }, undo: { OrgDecisionAcks.shared.undo(key) })
+    static func of(_ key: String, on: OrgDecisionAck.Question?, now: @escaping @MainActor () -> OrgDecisionAck.Question?, lock: String? = nil,
+                   send: @escaping @MainActor () async -> Void) -> OrgDecisionAckKeys? {
+        guard ServerClientSettings.shared.takesDecisionAck, let on else { return nil }
+        let acks = OrgDecisionAcks.shared
+        return .init(stage: acks.stages[key], press: { acks.press(key, .init(on: on, now: now, lock: lock, send: send)) }, undo: { acks.undo(key) })
     }
 }
 

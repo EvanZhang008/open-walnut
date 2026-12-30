@@ -427,7 +427,8 @@ final class SessionQueueModel {
             try await api.deleteQueuedMessage(sessionId: sessionId, messageId: row.id)
             onWithdrawn?(row.id)
             let behind = original.drop(while: { $0.id != row.id }).dropFirst().filter { $0.status == "pending" }
-            offerUndo(of: row, followers: Array(behind))
+            // An Acknowledge taken back asks him again: there are no words to put back in line.
+            if !row.isDecisionAck { offerUndo(of: row, followers: behind.filter { !$0.isDecisionAck }) }
             AppLog.info("session", "queued message withdrawn", ["sessionId": sessionId, "messageId": row.id])
         } catch let error as APIError where error.isConflict {
             notice = "That message already started delivering."
@@ -748,8 +749,9 @@ extension SessionQueuedMessage {
     /// puts a set-aside row back in line). A row being delivered or held on the companion
     /// can be none of them (the server answers 409). A row the session's own computer keeps
     /// (`onHost`) is sent or withdrawn there, and its words are never changed from here: the
-    /// server refuses that edit every time, so the sheet does not offer it.
-    var canEdit: Bool { (status == "pending" || status == "parked") && onHost != true }
+    /// server refuses that edit every time, so the sheet does not offer it. Nor has his Acknowledge
+    /// of a decision any.
+    var canEdit: Bool { (status == "pending" || status == "parked") && onHost != true && !isDecisionAck }
     var canWithdraw: Bool { status == "pending" || status == "parked" }
     var canSendNow: Bool { status == "pending" || status == "parked" }
 
