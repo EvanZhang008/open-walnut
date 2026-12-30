@@ -368,12 +368,13 @@ for (const notice of [true, false]) {
           }
           return right
         }
-        const wider = [...el.querySelectorAll('*')].filter((e) => e.getBoundingClientRect().width > 0 && shownRight(e) > r + 0.5)
-          .map((e) => `${e.tagName}.${e.className} "${(e.textContent || '').trim().slice(0, 20)}"`)
-        return { scroll: el.scrollWidth - el.clientWidth, overflowX: getComputedStyle(el).overflowX, wider }
+        const past = (by: number) => [...el.querySelectorAll('*')].filter((e) => e.getBoundingClientRect().width > 0 && shownRight(e) > r + by)
+          .map((e) => `${e.tagName}.${e.getAttribute('class')} "${(e.textContent || '').trim().slice(0, 20)}" +${(shownRight(e) - r).toFixed(2)}px`)
+        const wider = past(0.5)
+        return { any: past(0), scroll: el.scrollWidth - el.clientWidth, overflowX: getComputedStyle(el).overflowX, wider }
       })
       expect(overflow.wider, `collapsed=${collapsed}`).toEqual([])
-      expect(overflow.scroll, `collapsed=${collapsed}`).toBeLessThanOrEqual(0)
+      expect(overflow.scroll, `collapsed=${collapsed}, past the edge by any part of a pixel: ${overflow.any.join('; ') || 'nothing'}`).toBeLessThanOrEqual(0)
       expect(overflow.overflowX).toBe('hidden')
     }
   })

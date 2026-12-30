@@ -275,7 +275,7 @@ async function expectDimmed(page: Page, selector: string) {
   await expect(el).toBeVisible()
   await expect(el).toHaveAttribute('aria-disabled', 'true')
   expect(Number(await el.evaluate((n) => getComputedStyle(n).opacity))).toBe(1)
-  const look = await el.evaluate((n) => {
+  const read = () => el.evaluate((n) => {
     const probe = document.createElement('span')
     probe.style.color = 'var(--btn-off-text)'
     document.body.append(probe)
@@ -289,9 +289,11 @@ async function expectDimmed(page: Page, selector: string) {
       keys: shown('.btn').map((c) => getComputedStyle(c).color),
     }
   })
+  const look = await read()
   expect(look.opacities.length).toBeGreaterThan(0)
   for (const op of look.opacities) expect(op).toBe(1)
-  for (const c of [...look.words, ...look.keys]) expect(c).toBe(look.offText)
+  // The words and keys change colour over a transition, so their colours are read until they are there.
+  await expect.poll(async () => { const now = await read(); return [...now.words, ...now.keys].filter((c) => c !== now.offText) }).toEqual([])
   expect(await el.evaluate((n) => (n as HTMLElement).inert === true || n.hasAttribute('inert'))).toBe(true)
 }
 
