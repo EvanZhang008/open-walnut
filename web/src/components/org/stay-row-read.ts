@@ -21,6 +21,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { fetchOrgThread, type OrgThread } from '@/api/org-threads';
 import { useEvent } from '@/hooks/useWebSocket';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
+import { asLeftHere } from './gone-stay';
 import { keepEqual } from '@/utils/keep-equal';
 import { orgDisplayTitle } from '@open-walnut/org-tree';
 import { storedLater } from '../../../../src/core/org/thread-order';
@@ -44,7 +45,7 @@ export function missingStays(m: AckStays, live: readonly OrgThread[] | null): st
  */
 export function withHeldRows(live: OrgThread[] | null, read: ReadonlyMap<string, OrgThread>, m: AckStays): OrgThread[] | null {
   if (!live || !read.size) return live;
-  const extra = [...read].filter(([id, t]) => { const s = m.stays.get(id); return t.id === id && !!s && !rowOf(live, s.row); }).map(([, t]) => t);
+  const extra = [...read].filter(([id, t]) => { const s = m.stays.get(id); return t.id === id && !!s && !rowOf(live, s.row); }).map(([id, t]) => { const s = m.stays.get(id)!; return s.gone ? asLeftHere(s.row, t) : t; });
   return extra.length ? [...live, ...extra] : live;
 }
 

@@ -135,6 +135,24 @@ describe('a card of a task below that left the list', () => {
     expect(drawnIds()).toEqual([BELOW.id, PEAS.id])
   })
 
+  it('moved to a task of another lead while it asks him: greyed where it stands with where it went, never live again on this list', async () => {
+    const ASKS = { ...BELOW, state: 'needs', needsAt: iso(-5), ask: 'Which side do we trim first?', options: [{ label: 'The left' }] } as unknown as Thread
+    const ORCHARD = { task_id: 'task-orchard-001', title: 'Orchard' }
+    await serve([ASKS, PEAS])
+    // Its own read follows it to where it lives, open and asking.
+    reads.set(BELOW.id, { ...ASKS, updatedAt: iso(1), owner: ORCHARD, movedFrom: { task: HEDGE.task_id, title: HEDGE.title, at: iso(1), by: 'task:node-garden' } })
+    const after = [PEAS]
+    await serve(after)
+    for (let i = 0; i < 3; i++) await serve([...after])
+    expect(greyed()).toBe(true)
+    const gone = out!.greyed.stays.get(BELOW.id)!.gone!
+    expect(gone.movedTo).toMatchObject({ task: ORCHARD.task_id, title: 'Orchard' })
+    expect(goneWords(gone, { node: { id: NODE, name: 'Garden' } } as never, T0, ASKS)).toContain('Moved to Orchard')
+    await pass(ACK_STAY_MS + 1_000)
+    await serve(after)
+    expect(drawnIds()).toEqual([PEAS.id])
+  })
+
   it('acknowledged by him on another device, it is let go once its own read says so', async () => {
     await serve([BELOW, PEAS])
     reads.set(BELOW.id, closedBy('human'))

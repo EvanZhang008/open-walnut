@@ -78,6 +78,18 @@ export function stayGone(m: AckStays, cards: ReadonlyArray<readonly [OrgThread, 
   return { stays, deadline: Math.max(deadline, m.deadline ?? 0), presses };
 }
 
+/**
+ * The own read of a card that left the list (`read`), as the task it stood on has it now: moved to another task, it is read where it
+ * lives, open and with its keys, and is no card of this list any more. Drawn from that row, the card said it was gone, a second later
+ * asked him again, and stood there with live choices till he left the page (2026-12-29). So it reads as the pointer the move left. Pure.
+ */
+export function asLeftHere(held: OrgThread, read: OrgThread): OrgThread {
+  const to = read.owner, by = read.movedFrom?.by ?? read.by;
+  if (read.closed || !to || !held.owner || to.task_id === held.owner.task_id) return read;
+  const at = read.movedFrom?.at ?? read.updatedAt;
+  return { ...read, owner: held.owner, closed: { how: 'dropped', at, by }, movedTo: { task: to.task_id, title: to.title, at, by } } as OrgThread;
+}
+
 /** Closed where it is: neither merged into another thread nor moved to another task. Pure. */
 export const closedHere = (t: OrgThread): boolean => !!t.closed && !t.mergedInto && !t.movedTo;
 
