@@ -1,4 +1,4 @@
-# The smallest EKS cluster Substrate runs on: one machine, no NAT gateway, and its API reachable
+# An EKS cluster for Substrate: one machine for its own programs, no NAT gateway, and its API reachable
 # from your own addresses only. Fill in ${...}, then: eksctl create cluster -f cluster.yaml
 apiVersion: eksctl.io/v1alpha5
 kind: ClusterConfig
@@ -16,7 +16,8 @@ addonsConfig:
   disableDefaultAddons: true
 addons:
 - name: vpc-cni
-  configurationValues: '{"enableNetworkPolicy":"true"}'
+  # A machine runs about 8 pods. By default it holds 30 addresses for them: 130 machines empty a /20 subnet.
+  configurationValues: '{"enableNetworkPolicy":"true","env":{"WARM_IP_TARGET":"1","MINIMUM_IP_TARGET":"8"}}'
 - name: coredns
   configurationValues: '{"replicaCount":1}'
 - name: kube-proxy
@@ -26,7 +27,9 @@ addons:
   configurationValues: '{"controller":{"replicaCount":1}}'
 managedNodeGroups:
 - name: main
-  instanceType: m6a.large
+  # The tasks run on machines of their own (nodes.yaml). With 2 CPUs here, Substrate's API stopped
+  # answering for moments while 200 tasks opened at once.
+  instanceType: m6a.2xlarge
   amiFamily: AmazonLinux2023 # its kernel is new enough; Substrate needs 6.7 or later
   minSize: 1
   maxSize: 1

@@ -32,8 +32,9 @@ helm upgrade --install karpenter oci://public.ecr.aws/karpenter/karpenter --vers
   --set "settings.clusterName=$CLUSTER_NAME" --set "settings.interruptionQueue=$CLUSTER_NAME" --set replicas=1 \
   --set controller.resources.requests.cpu=100m --set controller.resources.requests.memory=512Mi --set controller.resources.limits.memory=1Gi --wait
 
-# The public ones where there are any: a cluster without NAT (cluster.yaml) has private ones nothing gets out of.
-subnets="$(describe resourcesVpcConfig.subnetIds)"
+# The cluster's own subnets, or SUBNETS="subnet-... subnet-..." for more room and more zones. Only the
+# public ones where there are any: a cluster without NAT (cluster.yaml) has private ones nothing gets out of.
+subnets="${SUBNETS:-$(describe resourcesVpcConfig.subnetIds)}"
 public="$(aws ec2 describe-subnets --subnet-ids $subnets --query 'Subnets[?MapPublicIpOnLaunch].SubnetId' --output text)"
 SUBNET_TERMS="[$(tr '\t' '\n' <<< "${public:-$subnets}" | sed 's/.*/{id: &}/' | paste -sd,)]"
 SECURITY_GROUP="$(describe resourcesVpcConfig.clusterSecurityGroupId)"

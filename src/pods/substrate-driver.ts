@@ -61,6 +61,8 @@ const HAS_WORKER = new Set(['ACTOR_STATE_RUNNING', 'ACTOR_STATE_RESUMING', 'ACTO
 
 const UPLOAD_WAIT_MS = 5 * 60_000
 const WARM_UP = 'warm-up'
+const AWAY_RE = /code = Unavailable/
+const NEVER_SENT_RE = /no children to pick from|connection refused/
 /** A new pod's invite ends after ten minutes. */
 const ROOM_WAIT_MS = 8 * 60_000
 /** What Substrate says when no worker can take the actor now: they are full, or a bigger one is on its way. */
@@ -395,11 +397,12 @@ function message(err: unknown): string {
 /**
  * `kubectl-ate` as a function. Its arguments are ours, never a shell line. Each call is a process that
  * waits until its change is done, so only `atOnce` of them run together; reads never wait for those.
+ * Substrate's API may be away for a moment (it restarts, or its machine is busy): asked again for a while.
  */
-export function ateCli(bin: string, base: string[], timeoutMs = 10 * 60_000, atOnce = 24): SubstrateOptions['ate'] {
+export function ateCli(bin: string, base: string[], { timeoutMs = 10 * 60_000, atOnce = 100, againMs = 3_000 } = {}): SubstrateOptions['ate'] {
   let running = 0
   const waiting: Array<() => void> = []
-  const run = (args: string[], input?: string) => new Promise<string>((resolve, reject) => {
+  const once = (args: string[], input?: string) => new Promise<string>((resolve, reject) => {
     const child = execFile(bin, [...base, ...args], { timeout: timeoutMs, maxBuffer: 32 * 1024 * 1024 }, (err, stdout, stderr) => {
       if (err) reject(new Error(stderr.trim().split('\n').pop() || err.message))
       else resolve(stdout)
@@ -408,6 +411,16 @@ export function ateCli(bin: string, base: string[], timeoutMs = 10 * 60_000, atO
     child.stdin?.on('error', () => {})
     child.stdin?.end(input ?? '')
   })
+  const run = async (args: string[], input?: string): Promise<string> => {
+    for (let tries = 1; ; tries++) {
+      try { return await once(args, input) } catch (err) {
+        // A create that may have arrived is not sent twice; every other call is the same one again.
+        const again = AWAY_RE.test(message(err)) && (args[0] !== 'create' || NEVER_SENT_RE.test(message(err)))
+        if (!again || tries >= 10) throw err
+        await new Promise((r) => setTimeout(r, againMs))
+      }
+    }
+  }
   return async (args, input) => {
     if (args[0] === 'get') return run(args, input)
     if (running >= atOnce) await new Promise<void>((r) => waiting.push(r))

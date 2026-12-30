@@ -36,7 +36,7 @@ spec:
       - {key: karpenter.k8s.aws/instance-family, operator: In, values: [m7a]}
       - {key: karpenter.k8s.aws/instance-cpu, operator: In, values: ["4"]}
       - {key: kubernetes.io/arch, operator: In, values: [amd64]}
-  # Never moved to save money: a worker holds a task.
-  disruption: {consolidationPolicy: WhenEmpty, consolidateAfter: 1m}
+  # Never moved to save money: a worker holds a task. Every empty one may go at once (10% is the default).
+  disruption: {consolidationPolicy: WhenEmpty, consolidateAfter: 1m, budgets: [{nodes: "100%"}]}
   # Our own guard against a runaway, not Karpenter's or Substrate's limit.
   limits: {cpu: "${MAX_WORKER_CPUS}"}

@@ -72,7 +72,10 @@ spec:
   template:
     metadata:
       labels: {app: pod-controller}
-      annotations: {openwalnut.dev/config: "${CONFIG_SUM}"}
+      annotations:
+        openwalnut.dev/config: "${CONFIG_SUM}"
+        # The bucket's credentials (EKS Pod Identity) go to the controller only: the link is a host agents reach.
+        eks.amazonaws.com/skip-containers: link
     spec:
       # The name it joins with, and so its host alias in Walnut.
       hostname: ${LINK_NAME}
@@ -95,8 +98,8 @@ spec:
           capabilities: {drop: ["ALL"]}
         resources:
           requests: {cpu: 50m, memory: 128Mi}
-          # Each change under way is a kubectl-ate process of about 40 MB.
-          limits: {memory: 2Gi}
+          # Each change under way is a kubectl-ate process, and 100 may run at once.
+          limits: {memory: 3Gi}
         volumeMounts:
         - {name: app, mountPath: /app, readOnly: true}
         - {name: config, mountPath: /etc/walnut-pods, readOnly: true}
