@@ -31,7 +31,7 @@ const ways: Record<string, string[]> = {
 };
 
 describe('an option pressed on the phone takes the words typed for it', () => {
-  const drawn = files.filter((f) => source(f) !== undefined && f !== shared && (source(f).includes('.buttonStyle(.walnut(.option(') || source(f).includes('OrgOptionButtons(')));
+  const drawn = files.filter((f) => f !== shared && (source(f).includes('.buttonStyle(.walnut(.option(') || source(f).includes('OrgOptionButtons(')));
 
   it('every screen with option rows says how the words beside them go', () => {
     expect(drawn.sort()).toEqual(Object.keys(ways).sort());
