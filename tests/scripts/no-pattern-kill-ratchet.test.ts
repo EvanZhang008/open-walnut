@@ -80,6 +80,18 @@ const ALLOWLIST: Array<{ file: string; rule: KillRule; text: string; reason: str
     text: "out = execFileSync('lsof', ['-t', '-a', '-d', '^cwd', '+D', work], { encoding: 'utf8', timeout: 30_000 })",
   },
   {
+    file: 'tests/fixtures/published-apply-update/0.6.33.sh',
+    rule: 'search-kill',
+    reason: 'the script exactly as the published app 0.6.33 carries it, so it cannot be edited; its search takes only a command that starts with the full path of the executable it replaces, and apply-update.test.ts runs it on an app of its own in a temp folder',
+    text: `old_hosts="$(app_processes | awk '$2 == "host" { print $1 }')"`,
+  },
+  {
+    file: 'tests/fixtures/published-apply-update/0.6.38.sh',
+    rule: 'search-kill',
+    reason: 'the script exactly as the published app 0.6.38 carries it, so it cannot be edited; its search takes only a command that starts with the full path of the executable it replaces, and apply-update.test.ts runs it on an app of its own in a temp folder',
+    text: `old_hosts="$(app_processes | awk '$2 == "host" { print $1 }')"`,
+  },
+  {
     file: 'tests/live/provider-matrix/matrix.live.test.ts',
     rule: 'search-kill',
     reason: 'the provider process is started by the ephemeral server\'s daemon, so the test has no pid of its own; a pgrep hit is signalled only when `lsof -p <pid> | grep -c <journal basename>` finds this session\'s ACP journal file name among its open files, or `lsof -a -p <pid> -d cwd -Fn | grep -c <cwd>` finds this test\'s mkdtemp dir as a substring of its cwd',
