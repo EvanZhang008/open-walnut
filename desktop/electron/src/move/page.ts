@@ -11,7 +11,8 @@ export type Entry =
   | { at: string; kind: 'local'; key: string; value: string }
   | { at: string; kind: 'database'; name: string; version: number; stores: StoreShape[] }
   | { at: string; kind: 'record'; name: string; store: string; key: Encoded; value: Encoded }
-  | { at: string; kind: 'unreadable'; what: string; why: string }
+  /** `name`: of the database, and with `store` and `key` of one record in it. */
+  | { at: string; kind: 'unreadable'; what: string; why: string; name: string; store?: string; key?: Encoded }
   | { at: string; kind: 'both'; both: Both }
 
 /** Copies of what the server or a disk holds, made again by themselves. Every other database moves. */
@@ -65,15 +66,17 @@ export async function send(post: (text: string) => unknown, wordsOnly = false): 
   for (const { name, version } of await indexedDB.databases()) {
     if (!name || isCache(name)) continue
     let db: IDBDatabase
-    try { db = await openDatabase(name) } catch (err) { await put({ at, kind: 'unreadable', what: `the database ${name}`, why: String(err) }, 'unreadable'); continue }
+    try { db = await openDatabase(name) } catch (err) { await put({ at, kind: 'unreadable', what: `the database ${name}`, why: String(err), name }, 'unreadable'); continue }
     const stores = shapes(db)
     await put({ at, kind: 'database', name, version: version ?? db.version, stores }, 'database')
     for (const { name: store } of stores) {
-      for (const key of await wait(db.transaction(store).objectStore(store).getAllKeys())) {
+      let keys: IDBValidKey[]
+      try { keys = await wait(db.transaction(store).objectStore(store).getAllKeys()) } catch (err) { await put({ at, kind: 'unreadable', what: `the database ${name}`, why: String(err), name }, 'unreadable'); continue }
+      for (const key of keys) {
         try {
           const value: unknown = await wait(db.transaction(store).objectStore(store).get(key))
           await put({ at, kind: 'record', name, store, key: await encode(key), value: await encode(value) }, name)
-        } catch (err) { await put({ at, kind: 'unreadable', what: `an entry of ${name}${typeof key === 'string' ? ` (${key})` : ''}`, why: String(err) }, 'unreadable') }
+        } catch (err) { await put({ at, kind: 'unreadable', what: `an entry of ${name}${typeof key === 'string' ? ` (${key})` : ''}`, why: String(err), name, store, key: await encode(key) }, 'unreadable') }
       }
     }
     db.close()

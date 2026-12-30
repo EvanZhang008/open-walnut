@@ -31,6 +31,8 @@ export function exportText(head: { from: string; addresses?: Record<string, Addr
 }
 
 export interface MoveState {
+  /** When this app's own last file was last set aside, to hold its store against it (steps.ts). */
+  setAside?: number
   /** The export this is about. */
   id?: string
   /** How long the other app's own record was when this export was made. */

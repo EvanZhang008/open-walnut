@@ -10,9 +10,10 @@ import { app, powerMonitor, session, type BrowserWindow } from 'electron'
 import { REPLACES_INSTALLED_APP } from '../flavor'
 import { log } from '../shell-state'
 import { openEmptyPage, pageScript, withEmptyPages } from './empty-page'
-import type { Address } from './file'
+import { folder, type Address } from './file'
 import { keepFile } from './kept-file'
 import type { Kept } from './page'
+import { readRecord } from './record'
 
 const EVERY_MS = 60_000
 /** A page that does not answer in this time is left alone, and an empty one is asked. */
@@ -24,10 +25,10 @@ const WORLD = 1871
 /** On average no more than 100 kB a second, however much the page holds. */
 export const restOf = (bytes: number): number => Math.max(EVERY_MS, bytes / 100)
 
-/** The window that shows the console now. */
-interface Deps { page(): BrowserWindow | null }
+/** `page`: the window that shows the console now. `port`: where a console is looked for before one was found. */
+interface Deps { page(): BrowserWindow | null; port(): number }
 let deps: Deps | null = null
-/** Where the last console was, also while its server is away; null: none ran since the start, and nothing was typed here. */
+/** Where the last console was, also while its server is away; null: none ran since the start. */
 let here: string | null = null
 const left = new Set<string>()
 let notBefore = 0
@@ -73,22 +74,32 @@ async function ask(origin: string, last: Address, calm: boolean): Promise<Kept |
 }
 
 async function save(calm: boolean, over: () => boolean): Promise<void> {
-  if (here === null) return
+  if (calm && here === null) return
   busy++
   try {
     const from = performance.now()
     // What the file says was sent stays sent here, should the power fail.
     session.defaultSession.flushStorageData()
-    const wrote = await keepFile({ userData: app.getPath('userData'), here, calm, left, over, ask: (origin, last) => ask(origin, last, calm), failed: (err) => log('words_address_not_asked', { error: err.message }) })
-    if (!wrote) return
-    notBefore = Date.now() + restOf(wrote.bytes)
-    log('words_kept', { ...wrote, ms: Math.round(performance.now() - from), calm })
+    const userData = app.getPath('userData')
+    // Words of an earlier start may be at any address one was at, and in no file yet.
+    const also = here !== null ? [] : [`http://localhost:${deps!.port()}`, ...readRecord(folder(userData)).origins]
+    const { wrote, unread } = await keepFile({ userData, here, calm, left, also, over, ask: (origin, last) => ask(origin, last, calm) })
+    if (wrote) {
+      notBefore = Date.now() + restOf(wrote.bytes)
+      log('words_kept', { ...wrote, ms: Math.round(performance.now() - from), calm })
+    }
+    // After all that could be written.
+    if (unread.length > 0) throw new Error(`What was typed at ${unread.map(([o]) => o.replace('http://', '')).join(' and ')} could not be read (${unread[0]![1].message}).`)
   } finally { busy-- }
 }
 
-/** Whole and on the disk when it resolves; rejects when it is not. Nothing changed since the last one: nothing is written. */
+/**
+ * Every word this app holds is in the file, whole and on the disk, when it resolves; it rejects when one may not be, with a reason
+ * the person is told (server/change.ts). Nothing changed since the last one: nothing is written.
+ */
 export async function keepWords(): Promise<void> {
-  if (!REPLACES_INSTALLED_APP || !deps) return
+  if (!REPLACES_INSTALLED_APP) return
+  if (!deps) throw new Error('Walnut is still starting.')
   asked++
   turn = turn.catch(() => {}).then(() => save(false, () => false))
   await turn

@@ -32,9 +32,17 @@ export class BothWays extends World {
     this.old.local.setItem('open-walnut-theme', 'dark')
   }
 
-  protected override host(): Host { return { ...super.host(), other: off.records ? null : this.back } }
+  protected override host(): Host { return { ...super.host(), other: off.records ? null : this.back, own: exportFile(this.back), rebooted: (setAside) => setAside < this.cut } }
+  /** When the last power cut was, if no file was written since. */
+  private cut = 0
+  override async powerCut(back: number): Promise<void> {
+    this.cut = Date.now() + 1
+    await super.powerCut(back)
+    // Sent, and the power went before a file said so: what has no time of its own may come back once (README, accepted).
+    for (const t of this.typed) if (t.endedNew && !this.gone.has(t) && !(boxOf(t.box).stamped && boxOf(t.box).kind === 'text')) t.mayReturn = true
+  }
   private backHost(): Host {
-    return { ...super.host(this.old), dir: this.back, other: off.records ? null : this.dir, from: 'chromium', store: null, sign: () => null, exportStore: () => Promise.reject(new Error('no store')) }
+    return { ...super.host(this.old), dir: this.back, own: null, rebooted: () => false, other: off.records ? null : this.dir, from: 'chromium', store: null, sign: () => null, exportStore: () => Promise.reject(new Error('no store')) }
   }
 
   /** The Electron app closes, and leaves its words in the file. `at`: the process ends at that step of it. */
@@ -51,9 +59,11 @@ export class BothWays extends World {
   /** As the Electron app leaves its words (keep-words.ts): only where something changed. */
   private async keep(calm: boolean): Promise<void> {
     const ask = (_origin: string, last: Address): Promise<Kept | null> => (this.load(this.new).walnutMove.keep as (last: Address, calm: boolean) => Promise<Kept | null>)(off.longerRecord && last.words === undefined ? addressesOf(exportFile(this.back))[_origin] ?? {} : last, calm)
-    await keepFile({ userData: path.dirname(this.back), here: 'http://localhost:3456', calm, left: new Set(), ask })
+    const wrote = await keepFile({ userData: path.dirname(this.back), here: 'http://localhost:3456', calm, left: new Set(), ask })
+    if (wrote.wrote) this.cut = 0
+    if (wrote.unread[0]) throw wrote.unread[0][1]
     // It is known outside from now on that these were sent: a power cut here does not take that back.
-    for (const t of this.typed) if (t.endedNew) this.gone.add(t)
+    for (const t of this.typed) if (t.endedNew) this.gone.add(t); else if (t.by === 'new') this.handed.add(t)
   }
   /** By itself, while the person works in it. */
   async keepByItself(): Promise<void> { this.trace.push('  the new app keeps its words'); await this.keep(true) }
@@ -63,7 +73,16 @@ export class BothWays extends World {
   protected override end(who: Who, box: string, texts: string[]): Typed[] {
     const ended = super.end(who, box, texts)
     if (who === 'other') for (const t of ended) this.elsewhere.add(t)
+    // Not one start could look at the file from before the power cut yet: the next one takes this for lost, once.
+    if (who === 'new' && fs.existsSync(path.join(this.dir, 'own-before-start.jsonl'))) for (const t of ended) t.mayReturn = true
     return ended
+  }
+  /** Files that were sent or taken out before, and lay there still as newer words came beside them: they were not lost with those. */
+  protected override rewritten(who: Who, box: string, texts: string[]): void {
+    const were = this.typed.filter((t) => t.box === box && (t.endedOld || t.endedNew)).map((t) => t.text)
+    const from = this.typed.length
+    super.rewritten(who, box, texts)
+    for (const t of this.typed.slice(from)) if (were.includes(t.text)) t.exempt = true
   }
   protected override notEnded(ended: Typed[], heard: boolean): void { for (const t of ended) super.notEnded([t], heard || this.gone.has(t)) }
 
@@ -136,6 +155,8 @@ export class BothWays extends World {
       if (t.box !== box.key || !before.includes(t.text) || now.includes(t.text) || t.endedNew || t.endedOld || t.exempt) continue
       // Its own console had them open: the later writer wins there, as in any browser.
       if (this.knownOld.has(`${box.key} ${t.text}`) || this.typed.some((x) => x.by === 'old' && x.box === t.box && x.text === t.text)) t.exempt = true
+      // The time was up in the middle of it: they are still in the file, and the next start brings them (nothingIsLost asks for them at the end).
+      else if (!settled(this.back) && fs.readFileSync(exportFile(this.back), 'latin1').includes(t.text)) continue
       else if (!this.files().some((f) => f.includes(t.text))) throw new Error(`wiped by the server in the Swift app: ${t.text} of ${box.key}`)
     }
   }
@@ -143,14 +164,16 @@ export class BothWays extends World {
   /** Nothing sent, cleared or typed over in this app is in a box of it, and nothing that was in the other one, once this one heard of that. */
   private async check(who: 'old' | 'new', clean: boolean): Promise<void> {
     // Where the move gave up and said so, this app hears again once the other one's store changes.
-    const heard = clean && !this.gaveUp && this.old.local.getItem(MARK) !== null
+    const heard = clean && !this.gaveUp && this.app(who === 'old' ? 'new' : 'old').local.getItem(MARK) !== null
     for (const box of BOXES) {
+      // Files beside words may be part of a new message, whatever went over there (README).
+      const beside = box.key.startsWith('walnut.attachments:') && !!this.app(who).local.getItem(box.key.slice('walnut.attachments:'.length))
       for (const text of await this.shown(this.app(who), box)) {
         const those = this.typed.filter((t) => t.box === box.key && t.text === text)
         if (those.some((t) => t.mayReturn || t.exempt || this.elsewhere.has(t))) continue
         const [here, there] = who === 'old' ? ['endedOld', 'endedNew'] as const : ['endedNew', 'endedOld'] as const
-        if (!those.some((t) => !t[here])) throw new Error(`back in ${box.key} of the ${who} app: ${text}`)
-        if (heard && !those.some((t) => !t[there])) throw new Error(`still in ${box.key} of the ${who} app, though it went in the other: ${text}`)
+        if (!beside && !those.some((t) => !t[here])) throw new Error(`back in ${box.key} of the ${who} app: ${text}`)
+        if (heard && !beside && !those.some((t) => !t[there])) throw new Error(`still in ${box.key} of the ${who} app, though it went in the other: ${text}`)
       }
     }
   }
@@ -165,6 +188,19 @@ export class BothWays extends World {
     }
   }
   protected override toldTexts(): string[] { return [...super.toldTexts(), ...[...this.toldBack].map((f) => fs.readFileSync(path.join(otherVersions(this.back), f), 'utf8'))] }
+  /** What is in each box of both apps, with its time, for a trace. */
+  async stores(): Promise<string> {
+    const one = async (a: 'old' | 'new'): Promise<string> => {
+      const app = this.app(a)
+      const at = this.meta(app)
+      const out: string[] = []
+      // A look must not make the database it looks into.
+      const files = (await app.idb.databases()).length > 0
+      for (const b of BOXES) for (const t of [b.kind === 'file' && !files ? '' : (await this.shown(app, b)).join(' ')]) if (t || at[b.key]) out.push(`${b.key}=${t.replace(/<words (\d+)>( \?token=made-up-1)?/g, '$1')}@${at[b.key] === undefined ? '' : at[b.key]! % 1_000_000}`)
+      return `${a}{${out.join(' ')}}`
+    }
+    return `${await one('old')} ${await one('new')} ${JSON.stringify(Object.fromEntries(Object.entries(this.server).map(([k, e]) => [k, [e.v, e.ts % 1_000_000]])))}`
+  }
   bothStores(): string { return JSON.stringify([[...this.new.local.map], [...this.old.local.map]]) }
 }
 

@@ -11,7 +11,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { line } from '../../desktop/electron/src/move/codec.js'
-import { compare } from '../../desktop/electron/src/move/both.js'
+import { compare, takenBack } from '../../desktop/electron/src/move/both.js'
 import { readEntries, type Line } from '../../desktop/electron/src/move/entries.js'
 import { exportFile, exportText, otherVersions, readMoveState, writePrivate } from '../../desktop/electron/src/move/file.js'
 import { planLocal } from '../../desktop/electron/src/move/plan.js'
@@ -31,7 +31,7 @@ const meta = (t: Record<string, number>): string => local(META, JSON.stringify(t
 
 describe('what the two records say', () => {
   const read = (...lines: string[]): Line[] => readEntries({ lines }).get(SITE) ?? []
-  const record = (...lines: Line[]): MoveRecord => ({ moved: new Set(lines.flatMap((l) => [l.version, ...l.items, ...l.bare])), tried: new Set(), lost: new Set(), pending: new Map() })
+  const record = (...lines: Line[]): MoveRecord => ({ moved: new Set(lines.flatMap((l) => [l.version, ...l.items, ...l.bare])), tried: new Set(), lost: new Set(), origins: new Set(), pending: new Map() })
   const QUESTION = 'walnut:thread-question-unsaved.v1:q'
   const COMMENTS = 'open-walnut-diff-review:s'
 
@@ -45,6 +45,13 @@ describe('what the two records say', () => {
     expect(compare(there, read(local('draft:a', 'mine'), meta({ 'draft:a': 300 })), { mine: record(), theirs: record(), mark: 'x' }).both.gone).toEqual([])
     const plan = planLocal([[META, '{"draft:a":200}']], (k) => ({ 'draft:a': 'mine', [META]: '{"draft:a":100}' })[k] ?? null, 900, undefined, compare(there, here, { mine: record(), theirs: record(), mark: 'x' }).both)
     expect([plan.ends, plan.asides, plan.times(META)]).toEqual([[['draft:a', null]], [{ label: 'draft:a', text: 'mine' }], '{"draft:a":200}'])
+  })
+
+  it('the base of a note that a stop left without its time gets it, or the server\'s later one would lose to it', () => {
+    const NOTE = 'draft:board-mark:t:m'
+    const store = (k: string): string | null => ({ [`${NOTE}:base`]: 'base' })[k] ?? null
+    const plan = planLocal([[NOTE, 'words'], [`${NOTE}:base`, 'base'], [META, JSON.stringify({ [NOTE]: 100, [`${NOTE}:base`]: 100 })]], store, 900)
+    expect(JSON.parse(plan.times(META)!)).toEqual({ [NOTE]: 100, [`${NOTE}:base`]: 100 })
   })
 
   it('an earlier state of the words that stay is no second version', () => {
@@ -83,8 +90,42 @@ describe('what the two records say', () => {
     expect(compare(there, [], { mine: { ...record(), lost: new Set([there[0]!.version]) }, theirs, mark: 'x' }).versions).toEqual([])
     // The same in both is here, whatever a start before this one tried and did not finish.
     expect(compare(there, there, { mine: { ...record(), tried: new Set([there[0]!.version]) }, theirs, mark: 'x' }).versions).toEqual([there[0]!.version])
+    // Of a list each thing counts for itself, and so does what it was before its draft's time moved on.
+    const [files] = read(local('walnut.attachments:draft:a', '[{"id":"one"},{"id":"two"}]'), meta({ 'draft:a': 200 }))
+    const two = compare([files!], [], { mine: { ...record(), lost: new Set([files!.bare[0]!]) }, theirs: record(files!), mark: 'x' }).versions
+    expect(two).toEqual([files!.items[1]])
     // It was killed between the word and its record.
     expect(compare(there, [], { mine: record(), theirs: { ...record(), tried: new Set([there[0]!.version]) }, mark: 'x' }).versions).toContain(there[0]!.version)
+  })
+})
+
+describe('what this app wrote into its file and does not hold any more', () => {
+  const read = (...lines: string[]): Line[] => readEntries({ lines }).get(SITE) ?? []
+  const back = (file: Line[], here: Line[]): unknown => takenBack(file, here).asides
+  const FILES = 'walnut.attachments:draft:a'
+  it('was taken by a power cut, unless a later time here says that it went', () => {
+    const file = read(local('draft:a', 'words'), local(FILES, '[{"id":"one"},{"id":"two"}]'), meta({ 'draft:a': 200 }))
+    expect(back(file, file)).toEqual([])
+    expect(back(file, read(meta({ 'draft:a': 300 })))).toEqual([])
+    expect(back(file, read(local('draft:a', 'wor'), local(FILES, '[{"id":"two"}]'), meta({ 'draft:a': 100 })))).toEqual([{ label: 'draft:a', text: 'words' }, { label: FILES, text: '[{"id":"one"}]' }])
+    expect(takenBack(file, []).versions).toEqual(expect.arrayContaining(file.filter((l) => l.key !== META).flatMap((l) => [l.version, ...l.items, ...l.bare])))
+  })
+  it('nor is a later text of the same file a loss of the earlier one', () => {
+    const stash = (text: string, updatedAt: number): string => local('walnut-file-draft-stash:/a.md', JSON.stringify({ path: '/a.md', text, updatedAt }))
+    expect(back(read(stash('one', 1)), read(stash('two', 2)))).toEqual([])
+    expect(back(read(stash('two', 2)), read(stash('one', 1)))).toEqual([{ label: '/a.md', text: 'two' }])
+  })
+  it('is never read as sent by the other app', () => {
+    const mine = read(local('walnut:thread-question-unsaved.v1:q', 'why'))
+    const both = (theirs: MoveRecord): unknown => compare([], mine, { mine: record(...mine), theirs, mark: 'x' }).both.gone
+    const record = (...lines: Line[]): MoveRecord => ({ moved: new Set(lines.map((l) => l.version)), tried: new Set(), lost: new Set(), origins: new Set(), pending: new Map() })
+    expect(both(record())).toEqual([{ key: 'walnut:thread-question-unsaved.v1:q' }])
+    expect(both({ ...record(), lost: new Set([mine[0]!.version]) })).toEqual([])
+  })
+  it('a draft whose time did not get written is still known, and goes when it went over there', () => {
+    const there = read(local('draft:a', 'words'), meta({ 'draft:a': 100 }))
+    const mine = { moved: new Set<string>(), tried: new Set(there.flatMap((l) => [l.version, ...l.bare])), lost: new Set<string>(), origins: new Set<string>(), pending: new Map() }
+    expect(compare(read(meta({ 'draft:a': 300 })), read(local('draft:a', 'words')), { mine, theirs: null, mark: 'x' }).both.gone).toEqual([{ key: 'draft:a', file: false }])
   })
 })
 
@@ -108,7 +149,7 @@ describe('the script the Swift app carries', () => {
     const asked = await first.beforeConsole(3456, JSON.stringify({ drafts: { [key]: { v: null, ts: Date.now() } } }))
     expect(asked).toMatchObject({ holds: false, notice: { message: '1 unsent draft was kept as text files.' } })
     expect(fs.readdirSync(otherVersions(a.back))).toHaveLength(1)
-    expect(await first.seen()).toEqual({ after: 'seen', holds: false, ports: [], settled: false })
+    expect(await first.seen(asked.notice!.id)).toEqual({ after: 'seen', holds: false, ports: [], settled: false })
     // The next start finds the mark on the disk, and nothing is left.
     const second = await runWordsBack(script, a)
     expect([second.said, second.opened]).toEqual([{ after: 'begin', holds: false, ports: [], settled: true }, 1])
@@ -135,7 +176,9 @@ describe('the script the Swift app carries', () => {
     expect(asked).toMatchObject({ holds: false, settled: false, notice: { message: '1 unsent draft was kept as text files.' } })
     // Its window opens at another port while the notice is on the screen.
     await first.beforeConsole(4567, null)
-    await first.seen()
+    // The OK on another notice is not the one for these.
+    expect(await first.seen(99)).toMatchObject({ settled: false })
+    await first.seen(asked.notice!.id)
     const second = await runWordsBack(script, a)
     expect(second.said).toEqual({ after: 'begin', holds: false, ports: [], settled: true })
   })

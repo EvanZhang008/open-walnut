@@ -12,10 +12,11 @@
  */
 import { app, dialog, session, shell, type BrowserWindow } from 'electron'
 import fs from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 import { BACKGROUND, log } from '../shell-state'
 import { openEmptyPage, withEmptyPages } from './empty-page'
-import { backFolder, folder } from './file'
+import { backFolder, exportFile, folder } from './file'
 import type { Notice } from './notice'
 import { exportOldStore, storeSign } from './old-store'
 import type { ServerDrafts } from './server-check'
@@ -23,6 +24,8 @@ import { Start } from './start'
 import type { Host } from './steps'
 
 const oldStore = (): string => path.join(app.getPath('home'), 'Library/WebKit/com.local.walnut-desktop')
+/** The Mac was started after this file was written, and after `then`. */
+const startedSince = (file: string, then: number): boolean => { try { return Math.max(then, fs.statSync(file).mtimeMs) < Date.now() - os.uptime() * 1000 } catch { return false } }
 /** A page that hangs must not keep the console from opening. */
 const DEADLINE_MS = 180_000
 /** The window waits this long for the server's drafts, once after each move. */
@@ -44,7 +47,7 @@ export async function moveDraftsIn(replaces: boolean): Promise<Notice> {
   const dir = folder(userData)
   if (!(replaces && fs.existsSync(oldStore())) && !fs.existsSync(dir)) return null
   const h: Host = {
-    dir, other: replaces ? backFolder(userData) : null, from: 'swift', store: replaces ? oldStore() : null, openPage: (origin) => openEmptyPage(origin, stop.signal), log, sign: () => storeSign(oldStore()), stopped: () => stop.signal.aborted, flush: () => session.defaultSession.flushStorageData(),
+    dir, other: replaces ? backFolder(userData) : null, own: replaces ? exportFile(backFolder(userData)) : null, rebooted: (setAside) => startedSince(exportFile(backFolder(userData)), setAside), from: 'swift', store: replaces ? oldStore() : null, openPage: (origin) => openEmptyPage(origin, stop.signal), log, sign: () => storeSign(oldStore()), stopped: () => stop.signal.aborted, flush: () => session.defaultSession.flushStorageData(),
     // The tool cannot look into the app's archive, so the page's code is also a file beside it.
     exportStore: () => exportOldStore(path.join(process.resourcesPath, 'old-app-store'), dir, path.join(process.resourcesPath, 'move-page.js'), stop.signal),
   }

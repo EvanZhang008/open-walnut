@@ -470,7 +470,7 @@ else {
     startDictation({ fromConsole, menuChanged: menu })
     menu()
     createMain()
-    startKeepingWords({ page: () => (main && isOwnPage(main.webContents.getURL(), true, port) ? main : null) })
+    startKeepingWords({ page: () => (main && isOwnPage(main.webContents.getURL(), true, port) ? main : null), port: () => port })
     tell(moved, main)
     // Another app can still call a logout off: then the questions come back.
     powerMonitor.on('shutdown', () => { shutdown = true; setTimeout(() => { shutdown = false }, 60_000) })

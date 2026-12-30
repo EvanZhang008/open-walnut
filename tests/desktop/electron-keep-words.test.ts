@@ -95,7 +95,7 @@ type Keep = typeof import('../../desktop/electron/src/move/keep-words.js')
 /** A start of the app; `shown`: the address whose console is on the screen, null while its server is away. */
 async function start(shown: { now: string | null }): Promise<Keep> {
   const k = await import('../../desktop/electron/src/move/keep-words.js')
-  k.startKeepingWords({ page: () => (shown.now ? consoleAt(shown.now) : null) })
+  k.startKeepingWords({ page: () => (shown.now ? consoleAt(shown.now) : null), port: () => 3456 })
   return k
 }
 /** Later, when the next save by itself is due. */
@@ -209,9 +209,10 @@ describe('the file the Electron app leaves', () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
     const keeping = keepWords()
     while (loading.length === 0) await new Promise((r) => setImmediate(r))
+    const said = expect(keeping).rejects.toThrow('What was typed at localhost:4567 could not be read (the page did not answer).')
     await vi.advanceTimersByTimeAsync(10_000)
     vi.useRealTimers()
-    await keeping
+    await said
     expect([valueOf('draft:a'), valueOf('draft:b', OTHER), addressesOf(file())[OTHER]!.record, closed]).toEqual(['here', 'there', 0, [OTHER]])
     trouble = {}
     await keepWords()
@@ -242,6 +243,59 @@ describe('the file the Electron app leaves', () => {
     expect([valueOf('draft:a'), readExport(file()).lines.some((l) => l.includes('"unreadable"') && l.includes('made-up-words'))]).toEqual(['here', true])
   }, 60_000)
 
+  it('a database that cannot be opened any more keeps what the last file had of it: that may be the only copy', async () => {
+    const { idb } = site()
+    const put = async (name: string, key: string, value: string): Promise<void> => {
+      const r = idb.open(name, 1)
+      r.onupgradeneeded = () => { r.result.createObjectStore('drafts') }
+      await new Promise((yes) => { r.onsuccess = yes })
+      const t = r.result.transaction('drafts', 'readwrite')
+      t.objectStore('drafts').put({ path: key, text: value, updatedAt: 1 }, key)
+      await new Promise((yes) => { t.oncomplete = yes })
+      r.result.close()
+    }
+    await put('walnut-file-drafts', '/a.md', 'text of a file')
+    await put('made-up-other', '/b.md', 'something else')
+    const { keepWords, consoleOpens } = await start({ now: SITE })
+    consoleOpens(3456)
+    await keepWords()
+    const rows = (): string[] => readExport(file()).lines.map((l) => JSON.parse(l) as { kind: string; name?: string }).filter((l) => l.name).map((l) => `${l.kind} ${l.name}`).sort()
+    expect(rows()).toEqual(['database made-up-other', 'database walnut-file-drafts', 'record made-up-other', 'record walnut-file-drafts'])
+    const open = idb.open.bind(idb)
+    idb.open = ((name: string, v?: number) => { if (name === 'walnut-file-drafts') throw new DOMException('damaged', 'UnknownError'); return open(name, v) }) as never
+    await put('made-up-other', '/b.md', 'changed')
+    for (const words of ['here', 'here again']) {
+      site().local.setItem('draft:a', words)
+      await keepWords()
+      expect(rows()).toEqual(['database made-up-other', 'database walnut-file-drafts', 'record made-up-other', 'record walnut-file-drafts', 'unreadable walnut-file-drafts'])
+      expect(readExport(file()).lines.filter((l) => l.includes('text of a file'))).toHaveLength(1)
+    }
+  }, 60_000)
+
+  it('before any server answered, it has the words of every address one was at, or says that it has not', async () => {
+    const dir = path.join(userData, 'moved-in')
+    const FAR = 'http://localhost:5678'
+    writePrivate(file(), exportText({ from: 'chromium', addresses: { [OTHER]: { words: 'x', all: 'x', record: 0 } } }, []))
+    addToRecord(dir, readRecord(dir), [`moved ${FAR} b1 ${'a'.repeat(64)}`])
+    for (const [i, at] of [SITE, OTHER, FAR].entries()) site(at).local.setItem('draft:a', `words ${i}`)
+    const { keepWords } = await start({ now: null })
+    await keepWords()
+    expect([valueOf('draft:a'), valueOf('draft:a', OTHER), valueOf('draft:a', FAR)]).toEqual(['words 0', 'words 1', 'words 2'])
+    trouble[FAR] = 'no answer'
+    site().local.setItem('draft:a', 'more')
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const said = expect(keepWords()).rejects.toThrow('localhost:5678 could not be read')
+    while (loading.filter((o) => o === FAR).length < 2) await new Promise((r) => setImmediate(r))
+    await vi.advanceTimersByTimeAsync(10_000)
+    await said
+    expect([valueOf('draft:a'), valueOf('draft:a', FAR)]).toEqual(['more', 'words 2'])
+  }, 60_000)
+
+  it('says so when it is asked before this app is ready', async () => {
+    const { keepWords } = await import('../../desktop/electron/src/move/keep-words.js')
+    await expect(keepWords()).rejects.toThrow('Walnut is still starting.')
+  })
+
   it('a quit does not wait for a save under way, and that one writes nothing any more', async () => {
     const shown = { now: SITE as string | null }
     const k = await start(shown)
@@ -261,8 +315,6 @@ describe('the file the Electron app leaves', () => {
   it('has the words of a console whose server went away before the first save', async () => {
     const shown = { now: SITE as string | null }
     const { keepWords, consoleOpens } = await start(shown)
-    await keepWords()
-    expect(fs.existsSync(file()), 'no console ran yet').toBe(false)
     consoleOpens(3456)
     site().local.setItem('draft:a', 'words')
     shown.now = null

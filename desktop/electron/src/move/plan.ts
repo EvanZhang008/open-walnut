@@ -223,7 +223,11 @@ export function planLocal(old: ReadonlyArray<readonly [string, string]>, store: 
 
   const base = (key: string, value: string, draft: string): Outcome => {
     const mine = here(key)
-    if (mine === value) return 'settled'
+    if (mine === value) {
+      // A stop right after it was written left it without its time: the server's own, later one would lose to it.
+      if ((oldTimes[key] ?? 0) > (myTimes[key] ?? 0)) set[key] = oldTimes[key]!
+      return 'settled'
+    }
     const its = outcomes.get(draft)
     // A key that only ends like one.
     if (its === undefined && here(draft) === null) return one(key, value)

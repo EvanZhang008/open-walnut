@@ -12,7 +12,7 @@ import { IDBFactory } from 'fake-indexeddb'
 import { createHash } from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
-import { otherVersions } from '../../desktop/electron/src/move/file.js'
+import { otherVersions, readMoveState } from '../../desktop/electron/src/move/file.js'
 import { toTell, type Notice } from '../../desktop/electron/src/move/notice.js'
 import { askServer, heldWords, type ServerDrafts } from '../../desktop/electron/src/move/server-check.js'
 import { failedStart, runMove, type Host, type MovePage } from '../../desktop/electron/src/move/steps.js'
@@ -139,7 +139,7 @@ export class World {
   /** The move into this app; into the other one it is electron-both-ways-world.ts. */
   protected host(into: App = this.new): Host {
     return {
-      dir: this.dir, other: null, from: 'swift', store: '/made-up', sign: () => String(this.saves), stopped: () => this.stopped, flush: () => {},
+      dir: this.dir, other: null, own: null, rebooted: () => false, from: 'swift', store: '/made-up', sign: () => String(this.saves), stopped: () => this.stopped, flush: () => {},
       log: (event, d) => {
         this.trace.push(`    ${event} ${JSON.stringify(d ?? {})}`)
       },
@@ -198,7 +198,11 @@ export class World {
     this.disk.push(new Map(this.new.local.map))
     if (this.dead || this.stopped || how.server === 'away') return false
     try { await askServer(host, held, Number(new URL(ORIGIN).port), async () => (how.server ? null : structuredClone(this.server))) } catch (e) { if (!this.dead) throw e }
-    if (this.dead || this.stopped) return false
+    if (this.dead || this.stopped) {
+      // It ended in the instant between the server's answer and its console: what comes there before the next start wins, and no file says so (README).
+      if (Object.keys(readMoveState(this.dir).unasked ?? {}).length === 0) await this.note()
+      return false
+    }
     const notice = toTell(host, heading)
     this.how = {}
     this.online = how.server !== 'no drafts'
@@ -338,6 +342,8 @@ export class World {
   }
   /** A power cut undoes it here. What the server heard of stays sent, though the box may have it again until the console asks. */
   protected notEnded(ended: Typed[], heard: boolean): void { for (const t of ended) if (heard) t.mayReturn = true; else t.endedNew = false }
+  /** In a file the other app reads: a power cut here takes these from this app only. */
+  protected handed = new Set<Typed>()
   /** Everything of a list is written again when its stamp moves. */
   protected rewritten(who: Who, box: string, texts: string[]): void {
     for (const text of texts) this.typed.push({ by: who, text, box, inNew: who === 'new', endedOld: false, endedNew: false, exempt: this.typed.some((t) => t.box === box && t.text === text && t.exempt), mayReturn: false })
@@ -371,7 +377,7 @@ export class World {
     if (BOXES.some((b) => b.key === files)) this.rewritten(who, files, await this.shown(a, boxOf(files)))
     this.typed.push({ by: who, text, box: key, inNew: who === 'new', endedOld: false, endedNew: false, exempt: who === 'other', mayReturn: false })
     const made = this.typed.slice(from)
-    this.did(who, () => { for (const t of made) t.exempt = true; this.notEnded(ended, heard) })
+    this.did(who, () => { for (const t of made) if (!this.handed.has(t)) t.exempt = true; this.notEnded(ended, heard) })
     if (who === 'old') this.changed = true
     if (who === 'new') await this.note()
   }

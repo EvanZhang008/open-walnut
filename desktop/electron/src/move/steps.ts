@@ -8,13 +8,13 @@
 import { randomUUID } from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
-import { compare } from './both'
+import { compare, takenBack } from './both'
 import { isMoved, knownFiles, lineToMove, lostWords, marksOf, notMoved, readEntries, wanted, type Line } from './entries'
-import { dropAsides, dropDamaged, exportFile, giveUpDamaged, keepAsides, lastExport, readExport, readMoveState, saveMoveState } from './file'
+import { dropAsides, dropDamaged, exportFile, giveUpDamaged, keepAsides, lastExport, readExport, readMoveState, saveMoveState, writePrivate } from './file'
 import { notMovedYet, OLD_APP_OPEN, STARTS, type Notice } from './notice'
 import type { Exported } from './old-store'
 import type { Report } from './page'
-import { isSettled, nameOf, timesIn, TIMES } from './plan'
+import { isSettled, nameOf, timesIn, TIMES, type Aside } from './plan'
 import { addToRecord, readRecord, recordSize, type MoveRecord } from './record'
 import { oweCheck } from './server-check'
 
@@ -29,6 +29,10 @@ export interface Host {
   dir: string
   /** The folder where the other app keeps the record of what it took in from this one; null: it takes nothing in. */
   other: string | null
+  /** The file this app leaves for the other one, which it wrote itself; null: it leaves none. */
+  own: string | null
+  /** Whether the Mac was started since that file was written, and since `setAside`: a power cut may have taken what this app's store had then. */
+  rebooted(setAside: number): boolean
   /** Which app the words come from: it is called by its name (notice.ts). */
   from: 'swift' | 'chromium'
   /** The old app's store, when this app took its place; null beside it, where only an export put into the folder by hand moves. */
@@ -69,11 +73,54 @@ async function checkMark(h: Host, page: MovePage, origin: string, all: Line[], r
   if (lost.length > 0) h.log('drafts_lost_since', { versions: lost.length })
   await page.call('walnutMove.unmark()')
 }
-async function checkMarks(h: Host, entries: Map<string, Line[]>, record: MoveRecord): Promise<void> {
-  for (const origin of new Set([...record.pending.values()].map((p) => p.origin))) {
+/** Both looks at what is in the store. What went from it since this app's own last file, and nothing says why, counts as lost, and is a file until it is back. */
+async function lookHere(h: Host, page: MovePage, origin: string, all: Line[], record: MoveRecord, own: Own): Promise<{ here: Line[]; files: Aside[] }> {
+  await checkMark(h, page, origin, all, record)
+  const here = readEntries({ lines: await page.call<string[]>('walnutMove.hold()') }).get(origin) ?? []
+  // In the store after all (a database is on the disk at once), whatever the mark says: what goes from here later was sent.
+  const back = h.other === null ? [] : here.flatMap((l) => [l.version, ...l.items]).filter((v) => record.lost.has(v))
+  addToRecord(h.dir, record, back.map((v) => `had ${v}`))
+  const { versions, asides } = takenBack(own.get(origin) ?? [], here)
+  const lost = [...new Set(versions)].filter((v) => !record.lost.has(v))
+  if (lost.length > 0) {
+    keepAsides(h.dir, asides)
+    addToRecord(h.dir, record, lost.map((v) => `lost ${v}`))
+    h.log('words_taken_back', { versions: lost.length })
+  }
+  // Once for each start of the Mac. With an address that did not open, the next start looks again.
+  own.toLookAt.delete(origin)
+  if (own.size > 0 && own.toLookAt.size === 0) fs.rmSync(path.join(h.dir, SET_ASIDE), { force: true })
+  return { here, files: lost.length > 0 ? asides : [] }
+}
+/**
+ * The entries of an address in the file this app wrote last, and nothing unless a power cut may have come after it: the store is put on
+ * the disk before each file (keep-words.ts), so after a mere crash what is missing in it was sent.
+ */
+class Own extends Map<string, Line[]> { readonly toLookAt = new Set(this.keys()) }
+const SET_ASIDE = 'own-before-start.jsonl'
+function ownFile(h: Host): Own {
+  const aside = path.join(h.dir, SET_ASIDE)
+  try {
+    // Set aside first: this start may not get to look at it, and the next save takes its place.
+    if (h.own !== null && h.rebooted(readMoveState(h.dir).setAside ?? 0)) {
+      writePrivate(aside, fs.readFileSync(h.own, 'utf8'))
+      saveMoveState(h.dir, { ...readMoveState(h.dir), setAside: Date.now() })
+    }
+    const own = new Own(fs.existsSync(aside) ? readEntries(readExport(aside)) : [])
+    if (own.size === 0) fs.rmSync(aside, { force: true })
+    return own
+  } catch (err) {
+    if (h.stopped()) throw err
+    h.log('own_file_not_read', { error: (err as Error).message })
+    return new Own()
+  }
+}
+
+async function checkMarks(h: Host, entries: Map<string, Line[]>, record: MoveRecord, own: Own): Promise<void> {
+  for (const origin of new Set([...[...record.pending.values()].map((p) => p.origin), ...own.keys()])) {
     try {
       const page = await h.openPage(origin)
-      try { await checkMark(h, page, origin, entries.get(origin) ?? [], record) } finally { page.close() }
+      try { await lookHere(h, page, origin, entries.get(origin) ?? [], record, own) } finally { page.close() }
     } catch (err) { if (h.stopped()) throw err } // Its batch stays unchecked, or its entries lost: both in the record.
   }
 }
@@ -81,22 +128,24 @@ async function checkMarks(h: Host, entries: Map<string, Line[]>, record: MoveRec
 interface Tally { counts: Record<string, number>; problems: string[]; left: Map<string, string>; unchecked: boolean }
 
 /** The other app's side of an address: its record as it was when its export was made, and the mark in its store. */
-interface There { record(origin: string): MoveRecord | null; mark(origin: string): string | null }
+interface There { record(origin: string): MoveRecord | null; mark(origin: string): string | null; own: Own }
 
 async function moveOrigin(h: Host, origin: string, all: Line[], record: MoveRecord, tally: Tally, there: There): Promise<void> {
   const batch = randomUUID()
   const run = (page: MovePage, write: boolean): Promise<Report> => page.call<Report>(`walnutMove.moveIn(${write}, ${JSON.stringify(batch)})`)
   let page = await h.openPage(origin)
   let texts: string[]
+  let files: Aside[]
   /** The entries the page answers for, and which versions of each this batch put into the record. */
   let counted: Line[]
   const mine = new Map<Line, string[]>()
   try {
-    await checkMark(h, page, origin, all, record)
-    const here = readEntries({ lines: await page.call<string[]>('walnutMove.hold()') }).get(origin) ?? []
+    const look = await lookHere(h, page, origin, all, record, there.own)
+    const { here } = look
+    files = look.files
     const theirs = there.record(origin)
     const { both, versions, ends } = compare(all, here, { mine: record, theirs, mark: there.mark(origin) })
-    const known = knownFiles(all, { ...record, moved: new Set([...record.moved, ...theirs?.moved ?? []]) }, timesIn([here.find((l) => l.key === TIMES[0])?.value as string | undefined]))
+    const known = knownFiles(all, { ...record, moved: new Set([...record.moved, ...[...theirs?.moved ?? []].filter((v) => !record.lost.has(v))]) }, timesIn([here.find((l) => l.key === TIMES[0])?.value as string | undefined]))
     keepAsides(h.dir, known.asides)
     addToRecord(h.dir, record, [...versions, ...known.versions].map((v) => `had ${v}`))
     const lines = wanted(all, record)
@@ -124,6 +173,12 @@ async function moveOrigin(h: Host, origin: string, all: Line[], record: MoveReco
     addToRecord(h.dir, record, counted.filter((_l, i) => !isSettled(back.outcomes[i]!)).flatMap((l) => (mine.get(l) ?? []).map((v) => `lost ${v}`)))
     if (back.timesLeft) tally.problems.push('times not written')
     tally.problems.push(...back.problems)
+    if (files.length > 0) {
+      // Of what counted as lost, some is here again, and needs no file.
+      const still = takenBack(there.own.get(origin) ?? [], readEntries({ lines: await page.call<string[]>('walnutMove.hold()') }).get(origin) ?? []).asides
+      keepAsides(h.dir, still)
+      dropAsides(h.dir, files.filter((a) => !still.some((b) => b.label === a.label && b.text === a.text)))
+    }
   } finally { page.close() }
 }
 
@@ -178,7 +233,8 @@ export async function runMove(h: Host, begin: () => void): Promise<Notice> {
   const last = lastExport(dir, (error) => h.log('export_damaged', { error }))
   let { e } = last
   let entries = e ? readEntries(e) : new Map<string, Line[]>()
-  await checkMarks(h, entries, record)
+  const own = ownFile(h)
+  await checkMarks(h, entries, record, own)
   let state = readMoveState(dir)
   const told = new Set(state.told)
   let again = state.tries !== undefined || (e !== null && (e.id !== state.id || notMoved(entries.values(), record).some((l) => !told.has(l.version))))
@@ -213,7 +269,7 @@ export async function runMove(h: Host, begin: () => void): Promise<Notice> {
     const marks = marksOf(e)
     const { addresses } = e
     const theirs = (origin: string): MoveRecord | null => (h.other === null ? null : readRecord(h.other, (addresses ? addresses[origin]?.record : state.theirRecord) ?? 0))
-    finish(h, await moveAll(h, entries, record, { record: theirs, mark: (origin) => marks.get(origin) ?? null }))
+    finish(h, await moveAll(h, entries, record, { record: theirs, mark: (origin) => marks.get(origin) ?? null, own }))
   } else if (state.at !== undefined && Date.now() - state.at > KEPT_MS && record.pending.size === 0 && [...entries.values()].flat().every((l) => l.kind === 'database' || isMoved(l, record))) {
     dropDamaged(dir)
     fs.rmSync(exportFile(dir))

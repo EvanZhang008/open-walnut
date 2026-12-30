@@ -227,7 +227,8 @@ app takes them in before its console opens. There is one set of rules, `src/move
    itself when words changed, at most once a minute, less often when the file is large, and only while the page is idle.
    So the words are there also when this app does not open any more and the Swift one is installed by hand.
    `src/move/kept-file.ts` says what goes in: every address a console ran at, each with the length of this
-   app's record as it was read. An address that does not answer keeps what the file had of it. Nothing is written
+   app's record as it was read. An address that does not answer, and a database that cannot be opened, keep what the
+   file had of them. `keepWords()` rejects when an address could not be read, and the person is told. Nothing is written
    when nothing changed, neither the page nor the record: words that came in, and were sent before anyone
    looked, leave the page as it was, and only the record says so.
 2. `desktop/build-words-back.mjs` makes `words-back.js` of `src/move/swift/app.ts` for the Swift app's Resources. The
@@ -243,14 +244,22 @@ app takes them in before its console opens. There is one set of rules, `src/move
    words written on in the other app is no second version. Without a time of its own a thing goes only
    while the other store still has the mark of a move (`walnut.moved-in`): an empty new store says nothing of what was
    sent. An export names how long the record of its app was then, so an old file is not read with a newer record.
-4. A Swift app older than this has no such script. It finds its own store as it left it, and what it sent
+4. A power cut can take back what this app's store had when the file was written. At the first start after the Mac
+   was started, this app holds its store against its own last file. What is missing, with no later time to say why,
+   is recorded as `lost`: neither app reads it as sent. It comes in again if the Swift app has it, and is a text
+   file the person is told of if not. That file is set aside first (`moved-in/own-before-start.jsonl`), for the next save
+   takes its place, and goes once it was looked at.
+5. A Swift app older than this has no such script. It finds its own store as it left it, and what it sent
    stays here as long as no time says so.
 
 What it does not do:
 
 - A logout or a crash is not waited for: the file is then that of the last save. Something with no time of its own
-  (a review comment, a question that was not saved) that was sent in that last minute can come back once in the Swift app.
+  (a review comment, a question that was not saved) that was sent in that last minute can come back once in the Swift app,
+  and here when a power cut came right after. Sent and lost look the same then, and lost would be worse.
   So can one that the 10 seconds, or a crash, caught between its place in the store and its line in the record.
+- An app that ends between the server's answer and its console has asked already: what another browser writes in the
+  same box before the next start wins there, as in any browser, and no text file is made of the earlier words.
 - The file holds what the browser store holds, a draft with a credential in it included. It is in the same folder
   as that store, readable by this person only (mode 0600), and goes nowhere else. The Swift app removes it a month
   after all of it is in. For a person who stays with this app it stays, and is written anew as they type.

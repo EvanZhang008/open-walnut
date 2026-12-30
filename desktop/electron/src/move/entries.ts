@@ -11,7 +11,7 @@ import type { MoveRecord } from './record'
 
 /**
  * One line of the export. `items`: the version of each thing in a list, which can be moved without the
- * rest (a draft moves whole). `bare`: of the files beside a draft, the same without the draft's time. `wordsAt`: when the
+ * rest (a draft moves whole). `bare`: the same without the draft's time, of the files beside a draft and of a draft itself. `wordsAt`: when the
  * words beside those files were written there, 0 with none.
  */
 export interface Line { text: string; version: string; items: string[]; bare: string[]; wordsAt: number; at: string; kind: string; key?: unknown; value?: unknown; name?: string; store?: string; what?: string }
@@ -52,6 +52,8 @@ export function readEntries(e: Pick<Export, 'lines'>): Map<string, Line[]> {
       const key = l.kind === 'local' ? String(l.key) : null
       const stamp = key === null ? undefined : times[stampKey(key)]
       l.version = versionOf(fileText(l) ?? l.text, stamp)
+      // A write that ends between a draft and its time leaves it without one.
+      if (key !== null && isDraft(key) && stamp !== undefined) l.bare = [versionOf(l.text)]
       const list = key !== null && isWords(key) && !isDraft(key) ? parse(String(l.value)) : undefined
       if (isList(list)) l.items = list.map((v) => versionOf(line([l.at, key, contentOf(v)]), stamp))
       if (isList(list) && stampKey(key!) !== key) {
