@@ -12,10 +12,8 @@ export function audienceLine(audience: Audience | undefined): string {
   return audience === 'self' ? 'Only you can see what syncs there.' : 'Other people can see what syncs there.';
 }
 
-/** The sentence under the chips: what the chosen option is and who reads it. */
+/** The sentence under the chips: what the chosen option is (its own description), then who reads it, always from its `audience` field. */
 export function sourceExplanation(id: string, plugin: { name: string; description?: string; audience?: Audience } | undefined): string {
   if (id === 'local' || !plugin) return 'Local: tasks stay in Walnut and are never sent to another service.';
-  const what = plugin.description?.trim() || `Tasks sync to ${plugin.name}.`;
-  // A description that already says who reads it needs no second clause.
-  return /\b(only you|can see|everyone|your team|others?)\b/i.test(what) ? what : `${what} ${audienceLine(plugin.audience)}`;
+  return `${plugin.description?.trim() || `Tasks sync to ${plugin.name}.`} ${audienceLine(plugin.audience)}`;
 }

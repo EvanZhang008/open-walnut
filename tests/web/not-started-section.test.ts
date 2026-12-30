@@ -11,7 +11,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import type { Task } from '../../src/core/types';
-import type { UserStatus } from '../../src/core/user-status';
+import { NOT_STARTED_YET, type UserStatus } from '../../src/core/user-status';
 import {
   STATUS_SECTION_LABELS,
   STATUS_SECTION_ORDER,
@@ -42,7 +42,7 @@ const task = (patch: Partial<Task> & { us?: UserStatus } = {}): Task => {
 
 // Every way the server says nobody started a task (src/core/user-status.ts).
 const NOT_STARTED: UserStatus[] = [
-  { state: 'waiting', kind: 'not-started', waitingOn: 'Not started yet' },
+  { state: 'waiting', kind: 'not-started', waitingOn: NOT_STARTED_YET },
   { state: 'waiting', kind: 'not-started', waitingOn: 'Marked in progress; no session runs it' },
   { state: 'waiting', kind: 'not-started', waitingOn: 'Did not start: the host is offline' },
 ];
@@ -79,6 +79,7 @@ describe('Not started: Home (Flat)', () => {
 
   it('its row line says only what the heading does not', () => {
     expect(notStartedReason(task({ us: NOT_STARTED[0] }))).toBe('');
+    expect(notStartedReason(task({ us: NOT_STARTED[1] }))).toBe('Marked in progress; no session runs it');
     expect(notStartedReason(task({ us: NOT_STARTED[2] }))).toBe('Did not start: the host is offline');
   });
 

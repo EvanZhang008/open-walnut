@@ -64,6 +64,9 @@ export type UserState = 'needs' | 'read' | 'working' | 'waiting' | 'done';
  */
 export type WaitKind = 'task' | 'time' | 'machine' | 'outside' | 'own' | 'you' | 'lead' | 'not-started' | 'stuck' | 'other';
 
+/** What a task nobody started waits on, when nothing else is to say (deriveUserStatus writes it): its label says the same. */
+export const NOT_STARTED_YET = 'Not started yet';
+
 /** In the order every surface draws them: what needs the user first, finished work last. */
 export const USER_STATES: readonly UserState[] = ['needs', 'read', 'working', 'waiting', 'done'];
 
@@ -1804,7 +1807,7 @@ function derive(input: UserStatusInput, nowMs: number): UserStatus {
   // Its start is on the way (the CLI comes up next): Working, never Not started.
   if (input.phase === 'TODO' && input.hasSession && input.startInFlight) return strip({ state: 'working', ...w });
   // Only a TODO no session ever ran reaches here (startedPhaseOf).
-  if (input.phase === 'TODO') return strip({ state: 'waiting', kind: 'not-started', waitingOn: 'Not started yet', ...w });
+  if (input.phase === 'TODO') return strip({ state: 'waiting', kind: 'not-started', waitingOn: NOT_STARTED_YET, ...w });
 
   // WAITING (and any phase an older writer left): on what, from the facts first, then its words.
   const tasks = (input.waitingOnTasks ?? []).map(clean).filter(Boolean);

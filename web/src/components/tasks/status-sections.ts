@@ -40,7 +40,7 @@
 import type { Task } from '@open-walnut/core';
 import { projectGroupKey } from '../../utils/project-display';
 import { taskUserState } from '@/utils/session-status';
-import { NEEDS_CATEGORY_LABELS, USER_STATE_LABELS, USER_STATE_MEANINGS, limitedLine, needsLineOf, shownState, type NeedsCategory } from '@open-walnut/user-status';
+import { NEEDS_CATEGORY_LABELS, NOT_STARTED_YET, USER_STATE_LABELS, USER_STATE_MEANINGS, limitedLine, needsLineOf, shownState, type NeedsCategory } from '@open-walnut/user-status';
 import { sameAskLine, waitingLine, waitingSentence } from '../board/board-status-model';
 import { recentActivityTime } from './recent-activity-time';
 
@@ -171,8 +171,8 @@ export function drawnSectionOf(task: Task, snoozed?: (task: Task) => boolean): D
 /** A Not started row's line: only what the heading does not say already (a start that
  *  failed, a task marked in progress that nothing runs). */
 export function notStartedReason(task: Task): string {
-  const on = (task.user_status?.waitingOn ?? '').trim();
-  return /^not started( yet)?\.?$/i.test(on) ? '' : on;
+  const on = task.user_status?.waitingOn ?? '';
+  return on === NOT_STARTED_YET ? '' : on;
 }
 
 /** Why a row under Waiting waits, in the Board's words (not started, stopped, a watch...).

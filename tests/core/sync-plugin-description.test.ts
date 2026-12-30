@@ -2,8 +2,8 @@
  * Every plugin that syncs tasks says what its service is and who can see it (2026-11-01: the
  * service picker of a new project showed bare plugin names, so neither the user nor an agent
  * could tell a personal list from a tracker the user's team reads, and private tasks were filed
- * into the tracker). The manifest's `description` is the sentence the picker and agents show;
- * `syncAudience` is who reads the service. A new sync plugin without both fails here.
+ * into the tracker). The manifest's `description` says what the service is, `syncAudience` who reads
+ * it; the picker and agents show both. A new sync plugin without both fails here.
  */
 import { describe, expect, it } from 'vitest'
 import fs from 'node:fs'
@@ -43,11 +43,7 @@ describe('every task sync plugin says what it is and who can see it', () => {
   for (const { file, m } of sync) {
     it(`${m.id} (${file})`, () => {
       expect(m.syncAudience, 'syncAudience: "self" (only the user reads it) or "shared"').toMatch(/^(self|shared)$/)
-      expect(m.description?.trim(), 'description: what the service is and who can see it').toBeTruthy()
-      expect(m.description, 'the description names who can see what syncs there').toMatch(/\b(only you|can see|everyone|your team)\b/i)
-      // The audience the words state matches the field.
-      if (m.syncAudience === 'self') expect(m.description).toMatch(/only you/i)
-      else expect(m.description).not.toMatch(/only you/i)
+      expect(m.description?.trim(), 'description: what the service is').toBeTruthy()
     })
   }
 })
@@ -56,11 +52,9 @@ describe('the new project picker explains the chosen service', () => {
   it('says Local keeps tasks in Walnut', () => {
     expect(sourceExplanation('local', undefined)).toMatch(/never sent to another service/)
   })
-  it('uses the plugin\'s own sentence when it already says who can see it', () => {
-    expect(sourceExplanation('ms-todo', { name: 'Microsoft To-Do', description: 'Your lists. Only you can see them.', audience: 'self' }))
-      .toBe('Your lists. Only you can see them.')
-  })
-  it('adds who can see it when the plugin\'s sentence does not, and treats unknown as shared', () => {
+  it('says who can see it from the audience field, whatever the description says, and treats unknown as shared', () => {
+    expect(sourceExplanation('lists', { name: 'Lists', description: 'Your lists, in any language.', audience: 'self' }))
+      .toBe('Your lists, in any language. Only you can see what syncs there.')
     expect(sourceExplanation('x', { name: 'X', description: 'Two-way sync with X.', audience: undefined }))
       .toBe('Two-way sync with X. Other people can see what syncs there.')
     expect(sourceExplanation('y', { name: 'Y', audience: 'self' })).toBe('Tasks sync to Y. Only you can see what syncs there.')
