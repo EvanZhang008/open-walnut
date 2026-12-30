@@ -70,8 +70,8 @@ export const TOOLS_LIST_PLUGIN_WAIT_MS = 2_000;
 /**
  * Whether the plugin set is still changing after a short wait: the server answers gateway calls
  * while its boot walks the plugins (about 20 s on a busy Mac), and a plugin's ops are listed only
- * once it is loaded. 2026-11-22 09:49: sessions resumed by a restart read their catalog before
- * Slack, a practice plugin and notes import were loaded, and lived without those 37 tools.
+ * once it is loaded. A session resumed by a restart can read its catalog before every plugin is
+ * loaded, and would then live without the tools of the plugins that load later.
  */
 async function pluginsStillLoading(): Promise<boolean> {
   const { registry } = await import('../integration-registry.js');

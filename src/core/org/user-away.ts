@@ -8,7 +8,7 @@
  *
  * The user was last in a node's chat at the latest of:
  *  - a message a person typed into its chat (`SessionRecord.chatInputAt`, persisted; an answer from
- *    the inbox is not one: he can tap a decision at 3am and still be away);
+ *    the inbox is not one: a decision can be tapped there without opening the chat);
  *  - an attention heartbeat of the web console or the phone naming the task or one of its sessions
  *    (`time:banked`, kept here in memory: the chat was open and in use);
  * and is in it now while the phone streams one of its sessions (an open session screen).
@@ -35,7 +35,7 @@ const SUBSCRIBER = 'org-user-away';
 /**
  * Any human heartbeat, with or without a task: the phone app open on its Inbox or Home tab, the
  * console's inbox or chat. Only "seen anywhere" (userActivityAnywhere) reads it, never a node's own
- * away state (2026-11-25: a held approval waited for him while the phone app was open on Inbox).
+ * away state: a held approval must not wait for a user whose phone app is open on Inbox.
  */
 const ANY = 'any';
 
@@ -111,7 +111,7 @@ export async function userAwayFrom(task: (Pick<Task, 'id' | 'org_role'> & { thre
 /**
  * Whether a person is in this task's chat now or was within `withinMs`, for ANY task, org node or
  * not (sessions/live-sessions.ts keeps such a session's process alive). The same signals as
- * userAwayFrom: what he typed there, the attention heartbeats, a phone streaming one of its sessions.
+ * userAwayFrom: what was typed there, the attention heartbeats, a phone streaming one of its sessions.
  */
 export async function userInTaskChat(
   taskId: string | undefined, sessions: readonly Pick<SessionRecord, 'claudeSessionId' | 'chatInputAt'>[],
@@ -124,7 +124,7 @@ export async function userInTaskChat(
 export type HereSignal = 'typed' | 'heartbeat' | 'streaming';
 
 /**
- * userInTaskChat's signals, each that holds (empty: he is away from it). The same rule as
+ * userInTaskChat's signals, each that holds (empty: the user is away from it). The same rule as
  * awayStateOf: a signal counts while its latest moment is under `withinMs` old; streaming counts now.
  */
 export async function userInTaskChatBy(
@@ -152,9 +152,9 @@ export async function userInTaskChatBy(
 }
 
 /**
- * The person's latest activity anywhere in Walnut, from the same signals: what he typed in any chat
+ * The user's latest activity anywhere in Walnut, from the same signals: what was typed in any chat
  * (`chatInputAt` of `sessions`) and any attention heartbeat; `streaming` = a phone streams one of
- * `sessions` now (he is looking, though not doing anything new).
+ * `sessions` now (the user is looking, though not doing anything new).
  */
 export async function userActivityAnywhere(
   sessions: readonly Pick<SessionRecord, 'claudeSessionId' | 'chatInputAt'>[], now = Date.now(),

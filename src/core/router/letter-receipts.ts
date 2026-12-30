@@ -1,7 +1,7 @@
 /**
  * Which not_routed items the router sent the person as an inbox letter, so the item's line says
- * "Letter to you" instead of "Not routed" (2026-11-16: a workshop invitation the router
- * had sent the person read as a grey "Not routed", as if nobody had it).
+ * "Letter to you" instead of "Not routed": an item the person already has as a letter must not
+ * read as if nobody had it.
  *
  * A letter's id is written on its row once it is sent (service.ts). A row an older build wrote has
  * no answer yet: the inbox is asked once, by the letter's own op key (`router-letter:<area>:<key>`,

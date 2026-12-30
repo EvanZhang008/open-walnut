@@ -1,6 +1,6 @@
 /**
- * Which boxes a thread card has (experiment threads_card_boxes; 2026-12-05, the user's pick of option
- * 1: "every follow-up has a question I asked and its answer, that is all"). Pure, and read by both
+ * Which boxes a thread card has (experiment threads_card_boxes): each follow-up is one box with the
+ * question and its answer, so the two are always read together. Pure, and read by both
  * sides: the page draws them (web/src/components/org/thread-card-boxes-model.ts re-exports this file
  * and adds what only the drawing needs: a box's time line, its field, its counts), and the server
  * reads the same boxes to tell which replies of a thread he has not read (thread-compact.ts), so the
@@ -211,9 +211,9 @@ function plainBox<M extends ViewMessage>(x: ThreadExchange<M>, shared: boolean, 
 
 /**
  * The boxes by time (byTime), but a question of his still waiting is drawn after the box of his message
- * before it, never above that one's answer. A question he sent while the turn ran, queued behind it,
- * was sent before that turn's answer to the one before it was filed, and its box jumped above that
- * answer the moment it was filed (2026-12-06). Each box keeps its own `at`; only the order moves. Pure.
+ * before it, never above that one's answer. A question sent while a turn runs is queued behind it, so
+ * its time is before that turn's answer is filed, and by time alone its box would jump above that
+ * answer once it is filed. Each box keeps its own `at`; only the order moves. Pure.
  */
 function byTimeWaitingAfter<M extends ViewMessage>(open: CardBox<M>[], exchanges: readonly ThreadExchange<M>[]): CardBox<M>[] {
   const order = new Map(exchanges.map((ex, i) => [keyOf(ex), i] as const));

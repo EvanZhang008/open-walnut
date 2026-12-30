@@ -112,7 +112,7 @@ export const NO_TLDR = '(no TL;DR yet)';
  * An own thread whose label lacks a description (opened before thread_create asked for one, or by
  * thread_file or thread_split, which take none) or whose TL;DR was cut to fit his card (2026-12-21: his
  * card showed a sentence ending in an ellipsis): its row carries one mark and a line of the list asks for
- * each, so every thread gets a whole label and keeps it (2026-12-19, #213 and #215 as relayed by e7d47ac7).
+ * each, so every thread gets a whole label and keeps it (2026-12-19, #213 and #215 as relayed by ab0151cd).
  */
 export const NO_DESCRIPTION = labelMark(['description']);
 /**

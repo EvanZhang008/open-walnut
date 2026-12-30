@@ -1,7 +1,7 @@
 /**
  * The user's own names for places: "home", "office", "gym". The phone's lookup
  * gives a street address, which is right but says nothing about what the place
- * IS, and a time report needs "at the office 9:20-18:05", not an address.
+ * IS, and a time report needs a label with a time range, not an address.
  *
  * The user names a place once (an agent calls places_label_set with a visit id or
  * the place name it saw); every later visit within `radius_m` of that point reads

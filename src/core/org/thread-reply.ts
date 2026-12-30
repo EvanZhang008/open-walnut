@@ -1,10 +1,9 @@
 /**
- * His reply on a thread that popped up from a task below (thread-popup.ts; experiment
- * `threads_pop_up`; 2026-11-20, the user: "if we reply I think it should go directly to that
- * thread, also send a buffer message to the main agent"). Wherever he answers, the reply is
- * written into the one record on the owner's Threads and goes to the owner's session as his own
- * message; the leaders above get one line riding their next message (thread-answered-notes.ts),
- * never a wake.
+ * The user's reply on a thread that popped up from a task below (thread-popup.ts; experiment
+ * `threads_pop_up`). A reply goes straight to the thread it answers, and the leaders above only
+ * need to know of it. Wherever the user answers, the reply is written into the one record on the
+ * owner's Threads and goes to the owner's session as the user's own message; the leaders above get
+ * one line riding their next message (thread-answered-notes.ts), never a wake.
  *
  * Each reply keeps its way there on the message (`delivery`, threads-model.ts):
  *
@@ -14,8 +13,8 @@
  *
  * One wake per owner: a burst of replies to one task's cards gathers for GATHER_MS and goes as one
  * message. At the wake the owner's threads are read again under the lock: an agent's reply whose
- * thread settled meanwhile is dropped; his own still goes (2026-12-01 review: a task that closed
- * the thread after a read must never lose words he wrote). With no session (or the task closed) the replies
+ * thread settled meanwhile is dropped; the user's own still goes (a task that closes the thread
+ * after a read must never lose words the user wrote). With no session (or the task closed) the replies
  * stay pending and go when a session of the task starts (SESSION_STARTED) or at the sweep.
  */
 import crypto from 'node:crypto';
@@ -411,10 +410,10 @@ async function takeBackSpent(owner: string, settled: ReadonlyArray<{ message: Th
  *
  * A read never takes his words out of the queue: the row still goes as his own message (a task's after the
  * running turn), and stays his message's unread mark (reply-queued.ts queuedLines) until it does.
- * 2026-11-30: a thread_list of ONE other thread marked his reply on a second thread read and
- * withdrew its row; the session never saw "re-cut the video ending", a status line rewrote that
- * thread's summary as if it had answered him, and the miss surfaced 9.5 hours later. Reading his
- * words twice costs a line; never reading them costs his request (tests/core/org/person-row-takeback-guard.test.ts).
+ * If a read withdrew the row, a thread_list of one thread could mark a reply on another thread read,
+ * the session would never see its words, and a status line could rewrite that thread's summary as if
+ * it had been answered. Reading the words twice costs a line; never reading them costs the user's
+ * request (tests/core/org/person-row-takeback-guard.test.ts).
  * So the row says it was read (hints/thread-seen-note.ts), when it still waits in this server's queue.
  */
 export async function repliesSeenByOwner(owner: string, threadId: string, messageIds: readonly string[]): Promise<number> {

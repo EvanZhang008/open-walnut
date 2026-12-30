@@ -100,7 +100,7 @@ export function peerNoteSender(enqueued: string): { taskId: string; from: string
   if (!open || !/\bkind="peer-note"/.test(open)) return null;
   const attr = (name: string) => unescapeAttr(ATTR(name).exec(open)?.[1] ?? '');
   const taskId = attr('from-task');
-  // "Main [3ea08ceb]": the handle without its short id.
+  // "Main [ab0030cd]": the handle without its short id.
   const from = attr('from').replace(/\s*\[[0-9a-f]{6,}\]\s*$/i, '').trim();
   const request = attr('request');
   return { taskId, from: from || 'another task', title: attr('title').trim(), ...(request ? { request } : {}) };

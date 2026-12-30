@@ -21,8 +21,8 @@ export const openAndRecent = (t: OrgThread, now: number): boolean => !t.closed &
 /**
  * The task's own threads and those of the tasks above, below and beside it (its team) that keep
  * threads: the ones `named` (a thread's tasks) always, then up to TREE_TASKS_MAX by relation and newest
- * change. 2026-11-24, the thread monitor's [copy]: his VP has 59 open tasks below it, and the one its
- * thread named came 47th in tree order, past the cap, so the copy rule never read it.
+ * change. The named ones are exempt from the cap because a lead can have more open tasks below it than
+ * the cap allows, and a task its thread names must still be read.
  */
 export async function treeOpenThreads(taskId: string, named: readonly string[] = []): Promise<TreeThreads[]> {
   const { listTasks } = await import('../task-manager.js');
@@ -33,10 +33,9 @@ export async function treeOpenThreads(taskId: string, named: readonly string[] =
   const self = everything.find((t) => t.id === taskId);
   if (!self) return [];
   // Above and below it first, then its team (a lead's team, a task's teammates): one subject may be
-  // opened by the lead, a task and its subtask (2026-11-23, the user: "it should be maintained by a
-  // single task ... it wouldn't cause a single thread to appear in all different places").
+  // opened by the lead, a task and its subtask, and only one task should keep it.
   const rank = { ancestor: 0, descendant: 1, team: 2 } as Record<string, number>;
-  // A finished task's leftover threads hold no subject open any more (review 2026-11-23).
+  // A finished task's leftover threads hold no subject open any more.
   const wanted = new Set(named);
   const live = treeAround(taskId, everything).filter((a) => a.task.phase !== 'COMPLETE' && (keepsThreads(a.task) || (!!a.task.org_role && !leaderThreadsOff(a.task))));
   const around = [

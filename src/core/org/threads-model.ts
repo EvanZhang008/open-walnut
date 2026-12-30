@@ -663,8 +663,8 @@ function validMove(m: unknown): m is ThreadMove {
  * first write after (threads-store.ts mutateThreads, before the write itself): the node's last
  * change when it made the last one, else the node's latest words before his last message, else the
  * thread's start. Never later than the truth can be once he wrote after it, so a state-only write of
- * the node afterwards never makes an old summary read current (review 2026-11-08: "Is it you?" stayed
- * on the card after he answered, once the node set a state). Pure; the same file when none lacks it.
+ * the node afterwards never makes an old summary read current (else a question the user has already
+ * answered would stay on the card once the node sets a state). Pure; the same file when none lacks it.
  */
 export function stampLegacyReplyAt(file: ThreadsFile): ThreadsFile {
   let changed = false;

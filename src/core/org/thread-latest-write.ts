@@ -4,10 +4,10 @@
  * writes a thread (a card line, a status answer, the thread_update op) keeps one rule:
  *  - `latest`, the one line of what is newest, is written cut to LATEST_MAX width units (a card
  *    line's own over-long one is told so after the turn: reply-card-told.ts `latest`), with its time; a
- *    write that only moves it is no news (its change time and its writer stay, so his list does not
+ *    write that only moves it is no news (its change time and its writer stay, so the list does not
  *    re-sort each turn); a write that changes the description and gives none keeps it and takes off only its time
  *    (threads-model.ts setReply), and no write removes one but the node's own empty line;
- *  - the subject (`title`) is any writer's to change, as often as it likes (2026-12-21: freedom first).
+ *  - the subject (`title`) is any writer's to change, as often as it likes (freedom first).
  * Off: nothing here writes, and every title goes on as before. Pure but for the switch.
  */
 import { cutToWidth, LATEST_MAX, oneLineOf } from '../../lib/thread-latest.js';
@@ -23,8 +23,8 @@ export function applyLatest(next: OrgThread, cur: OrgThread, latest: string | un
   const line = latest.trim() ? cutToWidth(latest, LATEST_MAX) : '';
   // The same line again: it stays. Over new words (a new description took it off: setReply) it is said
   // of them, so it takes this write's time, or the card reads it as older than they are and drops it
-  // (thread-reply-card-model.ts latestLine; 2026-12-10 live slot review, M3b). Nor is one said again after a decision
-  // of his the line from before it (lineOver): the node means it now. Else it keeps its own time.
+  // (thread-reply-card-model.ts latestLine). Nor is one said again after a human decision
+  // the line from before it (lineOver): the node means it now. Else it keeps its own time.
   if (line === (cur.latest ?? '')) {
     if (!line) return;
     next.latest = line;
@@ -47,8 +47,8 @@ export function applyDescription(next: OrgThread, description: string | undefine
 /**
  * threads_explicit_open: a node's write of a closed thread's TL;DR and description alone (`latest`,
  * `description`, nothing else) goes on whoever closed it, as the thread's own label: it reopens
- * nothing, moves no state, says nothing new to him (2026-12-18: of 56 closed threads of one task,
- * 1 held its own line, and every rule of a closed card refused the node's write of one). A thread
+ * nothing, moves no state, says nothing new to the user. Without this, the rules of a closed card
+ * would refuse the node's write and leave closed threads with no line of their own. A thread
  * merged or moved away lives on elsewhere and is written there. Pure.
  */
 export function closedLabelOnly(cur: OrgThread, patch: { latest?: unknown; description?: unknown } & Record<string, unknown>, by: ThreadWriter): boolean {
@@ -61,10 +61,10 @@ const labelKeysOnly = (patch: Record<string, unknown>): boolean => {
 };
 
 /**
- * The thread a node's write of only a TL;DR or description names: a thread merged into another is its own card in his
+ * The thread a node's write of only a TL;DR or description names: a thread merged into another is its own card in the
  * closed list ("Merged into ..."), so the write is its own label, never the thread it went into, which every other
- * write of a merged id reaches (threadIdNow). Undefined: resolve the id as usual. mug2hgcj-8252 2026-12-18: 22 such
- * writes for merged threads overwrote 8 open parents' TL;DRs. Pure.
+ * write of a merged id reaches (threadIdNow). Undefined: resolve the id as usual. Otherwise a
+ * label written for a merged thread would overwrite its open parent's TL;DR. Pure.
  */
 export function labelOwnId(file: Pick<ThreadsFile, 'threads'>, id: string, body: Record<string, unknown>, by: ThreadWriter): string | undefined {
   if (by === 'human' || !labelKeysOnly(body)) return undefined;
@@ -113,5 +113,5 @@ function onlyThese(cur: OrgThread, next: OrgThread, keys: readonly string[]): bo
 /** Whether `next` differs from `cur` only in its latest line, or in when it was said (and who wrote last). Pure. */
 export const onlyLatestMoved = (cur: OrgThread, next: OrgThread): boolean => ((cur.latest ?? '') !== (next.latest ?? '') || cur.latest_at !== next.latest_at) && onlyThese(cur, next, LATEST_KEYS);
 
-/** Whether `next` is `cur` with only its title or description in his words, or only its description in a node's: the card is tidied, nothing on it is news. Pure. */
+/** Whether `next` is `cur` with only its title or description in the user's words, or only its description in a node's: the card is tidied, nothing on it is news. Pure. */
 export const onlyWordsMoved = (cur: OrgThread, next: OrgThread, by: ThreadWriter): boolean => onlyThese(cur, next, by === 'human' ? WORDS_KEYS : ['description']);

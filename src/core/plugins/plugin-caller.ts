@@ -1,15 +1,15 @@
 /**
  * Who a plugin's own op call is: an App the user installed, named as such, never "an unidentified
  * process". A session reading a message from it (a role change, a move to another problem) must
- * know it is the App the person works in, not some program on the host (2026-11-07: a practice
- * App's "you are now the interviewer" note read as unidentified, and the session refused the role).
+ * know it is the App the person works in, not some program on the host: a session may refuse a role
+ * change that reads as coming from an unidentified process.
  *
  * Two kinds of call are an App's:
  *   - its server half (server-api.ts callPluginOp stamps `plugin:<id>` as its caller): pluginCallerName;
  *   - its background job on a host, once that host's daemon vouched for it (plugin-jobs/job-caller.ts
  *     vouchedPluginJob; the call itself stays the anonymous `external`): jobAppSender. A job only named
- *     by its headers is not one: anyone can write them (2026-11-23: a vouched job's task_send still read
- *     as an unidentified process, and a session followed its "post the report now" only "with caution").
+ *     by its headers is not one: anyone can write them. A vouched job's task_send must
+ *     name its App too, or a session treats its message as one from an unidentified process.
  */
 
 const PREFIX = 'plugin:'

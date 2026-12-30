@@ -17,13 +17,12 @@ import { WALNUT_HOME } from '../constants.js';
  * Why this server must NOT activate a plugin that writes to the user's real
  * provider account — or null when it may.
  *
- * The 2026-09-02 leak: a temp-home test server copied the user's REAL
- * config.yaml (for its `hosts` block) and thereby handed its sync plugins the
- * user's live provider credentials. A fixture task created against that server
- * was pushed to the user's actual account, which created a remote list there;
- * days later a full reconcile on the PRODUCTION server pulled that list back and
- * re-created a project the user had deleted, with the fixture task inside it.
- * Nothing in the plugin loader refused remote writes from a throwaway server.
+ * A temp-home test server may copy a real config.yaml (for its `hosts` block),
+ * which also hands its sync plugins live provider credentials. Without this
+ * check, a fixture task created against that server is pushed to the live
+ * account and creates a remote list there; a later full reconcile on the
+ * production server then pulls that list back and creates a project with the
+ * fixture task inside it. So remote writes from a throwaway server are refused.
  *
  * Two signals, both meaning "this process is not the user's real Walnut":
  *   - a test runner (VITEST / NODE_ENV=test), and
@@ -42,7 +41,7 @@ export function remoteSyncIsolationReason(): string | null {
  * Why this process is not the user's real Walnut (a test runner, an ephemeral or temp-home server),
  * or null when it is. The one test both outward opt-ins read: task sync above, and the topics mail
  * bridge (core/topics/topic-mail.ts, WALNUT_TOPICS_MAIL_IN_TEST=1), since an ephemeral copy of the
- * user's data holds his real mail accounts and real people.
+ * user's data can hold live mail accounts and contacts.
  */
 export function throwawayServerReason(): string | null {
   const copy = dataCopyReason()
@@ -57,7 +56,7 @@ export function throwawayServerReason(): string | null {
 /**
  * The file the ephemeral launcher writes into every snapshot of the person's data
  * (commands/web-ephemeral.ts): whatever later serves that directory, and however it is
- * started, it is a copy and never writes to his accounts (accountIsolationReason).
+ * started, it is a copy and never writes to the user's accounts (accountIsolationReason).
  */
 export const DATA_COPY_MARKER = 'data-copy.json'
 
@@ -80,8 +79,8 @@ export const OWN_ACCOUNTS_FLAG = '--_own-accounts'
  * Anything else is not taken for a copy: a test runner's or a test cluster's server on a home it made
  * under the temp dir holds fake accounts (plugin sync stays off there by remoteSyncIsolationReason),
  * and a copy of the data dir made by hand is served with `bun run dev:ephemeral`, which marks it.
- * 2026-11-27: an ephemeral server's Mail page marked the person's real Gmail messages read when a
- * test script opened them.
+ * Reason for the rule: opening a message on an ephemeral server's Mail page sets its read flag, so
+ * without closed doors a test script would change the mailbox the copied account points at.
  */
 export function accountIsolationReason(): string | null {
   const copy = dataCopyReason()
@@ -112,10 +111,9 @@ export function dataCopyReason(home: string = WALNUT_HOME): string | null {
  * test alone misses half the real paths.
  *
  * Answered once per path for the process: where the temp dirs and the data dir
- * resolve to does not change while it runs, and the answer took three
+ * resolve to does not change while it runs, and an uncached answer takes three
  * realpathSync calls on the event loop at each ask (the topics mail bridge asks
- * every minute; 2026-11-30, a memory burst profile of the live server held the
- * loop in them for about 0.7 s).
+ * every minute), which can block the loop noticeably under memory pressure.
  */
 const underTempDir = new Map<string, boolean>()
 export function isUnderTempDir(inputPath: string): boolean {

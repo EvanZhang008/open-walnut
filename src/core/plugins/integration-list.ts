@@ -1,9 +1,9 @@
 /**
  * The plugin list the console and agents read (GET /api/integrations and /api/v1/integrations):
  * each plugin's display metadata, its one sentence (`description`), whether a project can sync
- * to it (`syncsTasks`), and for those who reads what Walnut sends there (`audience`). 2026-11-01: the new project picker and agents saw
- * bare plugin names, and private tasks were filed into a tracker the user's team reads. One
- * builder, so the two routes cannot drift apart.
+ * to it (`syncsTasks`), and for those who reads what Walnut sends there (`audience`). A bare
+ * plugin name does not tell the project picker or an agent who can read a synced task, so the
+ * list must say it. One builder, so the two routes cannot drift apart.
  */
 import { registry } from '../integration-registry.js'
 import { getConfig } from '../config-manager.js'

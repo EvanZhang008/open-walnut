@@ -1,20 +1,20 @@
 /**
- * An answer under a message of his that the node has since corrected in the requests layer
- * (thread-requests.ts ThreadReply `replaces`). The card that draws his
+ * An answer under a user's message that the node has since corrected in the requests layer
+ * (thread-requests.ts ThreadReply `replaces`). The card that draws the user's
  * messages and their answers (thread-view.ts exchangesOf) reads
  * it as history, as it reads holding words a later result replaced (thread-answer-facts.ts
  * holdReplaced): the request view folds it under the newer reply's Earlier, and the card never draws
  * it beside that reply.
  *
- * QA 2026-12-10 (a real session): after a line with replaces="#2" the
- * store kept A1 under A2, but the card drew A1's answer box beside the corrected one, before and after
- * a reload. A run with replaces="#1" drew one only because he had read A1 before the correction.
+ * After a line with replaces="#2" the store keeps A1 under A2, so the card must not draw A1's answer
+ * box beside the corrected one, before or after a reload. This must hold whether or not A1 was read
+ * before the correction.
  *
  * Read only while Threads are on (the web hands its own reader in, setAnswerReplacedRead:
  * reads-nothing-switch.ts).
  *
  * What is replaced is the reply THIS slot was filed as, never any reply that happens to hold the same
- * words (review r1, B1):
+ * words:
  *  - the slot is filed with the words it holds now (its `answerFiled` mark is the mark of its answer);
  *  - the reply it was filed as: the one carrying the slot's own time and words, else the one the
  *    write layer marked it held by (a reply holding its words whole: thread-requests-replies.ts, Held);
@@ -25,13 +25,13 @@
  *    for every request the reply it replaces answers. A correction filed from an answer slot
  *    (`from: 'answer'`: one answer filed for two messages, the later slot rewritten, once or more) is
  *    that sibling's new answer, never this message's. Decided by where it came from, never by words:
- *    a sibling rewritten twice leaves no slot holding the middle words (review r2, M1-r2).
+ *    a sibling rewritten twice leaves no slot holding the middle words.
  *
  * A slot whose words were a decision's too, one message with its choices, is history as well once that decision was put again
- * with other words (2026-12-28: a letter's first draft stood in full above the second, the one he was asked to approve): the
- * asking it was filed as ended by no act of his, and a later asking of the same decision, by its id or its very question (ask-earlier.ts), stands on the thread.
+ * with other words (a first draft must not stand in full above the second, the one now up for approval): the
+ * asking it was filed as ended by no act of the user, and a later asking of the same decision, by its id or its very question (ask-earlier.ts), stands on the thread.
  *
- * Read from the raw records (the replies on his messages and on the first post), so this file imports
+ * Read from the raw records (the replies on the user's messages and on the first post), so this file imports
  * nothing of the requests layer (thread-requests.ts imports thread-view.ts). Pure but for the reader.
  */
 import { answerMark } from './answer-mark.js';
@@ -58,8 +58,8 @@ interface Holder { r: RawReply; rs: RawReply[]; head: RawReq }
 
 /**
  * Words with their spaces folded, folded once per text. Every card asks this of each answer it draws,
- * against every reply of the thread, on every draw (2026-12-11, his data: 2 minutes of the Org page
- * under live traffic spent 3.2 s folding the same replies again). Bounded by the length it holds,
+ * against every reply of the thread, on every draw, so without this the same replies are folded again
+ * and again on a page under live traffic. Bounded by the length it holds,
  * the words and their folded copies both.
  */
 const FOLDED_MAX_CHARS = 2_000_000;
@@ -85,15 +85,15 @@ function rawReplies(x: object | undefined): RawReply[] {
 /** Words `x` hold words `w` (both normalized): the same words, or longer words holding them whole. */
 const holdsWords = (x: string, w: string): boolean => x === w || (w.length >= HOLDS_MIN && x.includes(w));
 
-/** The request a slot's message belongs to: its own number, or the one his reaction acts on. */
+/** The request a slot's message belongs to: its own number, or the one the user's reaction acts on. */
 const requestOf = (m: RawSlot): RawReq | undefined => (m.req !== undefined ? m : m.reactsTo);
 const sameReq = (a: RawReq, b: RawReq): boolean => a.req === b.req && (a.reqNode ?? '') === (b.reqNode ?? '');
 
 /**
  * Each slot's verdict per thread object, across reads, for a thread handed out read only
  * (thread-kept.ts): pure on the thread with the switch in force. Every card, count and list asks it
- * of every answered message on every read (2026-12-14, Main's Threads read on his data: 860 asks a
- * read, 28 ms of 120, the same answers each time).
+ * of every answered message on every read, and gets the same answers each time, which is a large
+ * share of the read on a long list of threads.
  */
 const verdicts = new WeakMap<object, Map<object, boolean>>();
 let verdictsWorked = 0;

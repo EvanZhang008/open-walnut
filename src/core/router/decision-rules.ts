@@ -3,16 +3,14 @@
  * router_context answer, every wake and the router_route tool carry, so no router and no text
  * drifts from it. Mail, chat and any later source use the same words.
  *
- * Why (2026-11-16/17): the router sent the person a workshop invitation as a letter while
- * another task owned the matter. The router once saw only the VPs, Main and the tasks an
- * earlier item of the same thread went to, and was told to prefer a VP. Now it searches every task
- * alike, with no preference for a VP, checks each candidate, and keeps looking until one is the
- * item's matter.
+ * Why: a router that sees only the VPs, Main and the tasks an earlier item of the same thread
+ * went to can miss the task that owns the matter and send the person a needless letter. So it
+ * searches every task alike, with no preference for a VP, checks each candidate, and keeps
+ * looking until one is the item's matter.
  *
- * Until 2026-11-21 the router sent a row of "给你:" letters (a bill, a form, a beta invitation, a
- * password reset, two login codes) that only repeated mail the person already had. Rule 4 once told
- * the router to send the person "a bill, a code"; now an item no task owns stays in Mail, and a
- * letter is a rare question card that person-gate.ts checks in code.
+ * A "给你:" letter must not repeat an item the person already has in the mailbox or chat app. So
+ * an item no task owns stays in Mail (rule 4), and a letter is a rare question card that
+ * person-gate.ts checks in code.
  */
 
 /** The read-only lookups a router may make beside its two routing tools: Walnut's own search and one task's details. */

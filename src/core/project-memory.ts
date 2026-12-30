@@ -1,15 +1,15 @@
 /**
  * Legacy project memory (`memory/projects/<category>/<project>/MEMORY.md`).
  *
- * STATUS (audited 2026-07-29) — READS ARE LIVE. Of the writes, only
+ * STATUS: READS ARE LIVE. Of the writes, only
  * `updateProjectSummary` is reachable (see the write-half note below).
  *
- * The 2026-07 unification moved project knowledge to the skills system
+ * Project knowledge now belongs to the skills system
  * (`skills/<category>/<project>/SKILL.md` + `history/log.md`), and `init.ts`
- * deliberately stops recreating this directory. But the migration was NOT
- * completed for existing data: most projects that have a legacy MEMORY.md
- * still have no corresponding SKILL.md, so the readers below are the only
- * source for that content and are genuinely load-bearing:
+ * deliberately does not recreate this directory. But existing data is not
+ * migrated automatically: a project that has a legacy MEMORY.md may have no
+ * corresponding SKILL.md, so the readers below can be the only source for
+ * that content and are genuinely load-bearing:
  *
  *   - `getProjectSummary`   → categories route (project "Memory" block in the
  *                             UI) and the Personal AI's task_query/task_get output.
@@ -212,11 +212,11 @@ export function appendProjectMemory(
  * Strip a frontmatter block a model wrapped around its own summary.
  *
  * The summary written here comes from a MODEL (a stateful agent's
- * `<memory_update>` block), and models re-emit the shape they were shown. The
- * live `life/tracker` store proves it: its `description` contains a COMPLETE
- * nested `---\nname: …\ndescription: |` document, i.e. the whole file folded
- * into its own header, once per write. The prompt now says not to, but a prompt
- * is a request — this is the guarantee. Unwraps repeatedly, because a nested
+ * `<memory_update>` block), and models re-emit the shape they were shown. Without
+ * this step a `description` can end up containing a COMPLETE nested
+ * `---\nname: …\ndescription: |` document, i.e. the whole file folded into its
+ * own header, once per write. The prompt says not to, but a prompt is only a
+ * request; this is the guarantee. Unwraps repeatedly, because a nested
  * wrap can itself be nested.
  */
 function unwrapNestedFrontmatter(description: string): string {

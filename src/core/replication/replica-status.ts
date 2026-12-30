@@ -175,9 +175,9 @@ export function forgetTarget(id: string): void {
 
 /**
  * A target that left one replication (unregistered): that replication's kinds go with it. Only
- * those: another replication's kinds on the same target are kept (2026-11-20: the task replica's
- * rounds dropped every host copy's state, the companion's and home-pc's among them, so the half
- * rule's refusals never counted past one and Settings never offered their confirm).
+ * those: another replication's kinds on the same target are kept. If one replication's rounds
+ * dropped every target's state, the half rule's refusals would never count past one and Settings
+ * would never offer the confirm.
  */
 export function dropTargetsNotIn(ids: readonly string[], kinds: readonly string[]): void {
   const keep = new Set(ids)

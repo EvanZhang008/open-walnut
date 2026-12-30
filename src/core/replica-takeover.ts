@@ -1,6 +1,6 @@
 /**
  * May a replica hand a letter turn straight to its session while the Mac is away? The experiment
- * `replica_takeover` (experimental.ts; the design: task mval96lc-975c's takeover-design.html,
+ * `replica_takeover` (experimental.ts; the design: task mab114cd-a114's takeover-design.html,
  * decided 2026-11-21).
  *
  * Without it, a letter reply and an option picked on a letter while the Mac is away wait in the

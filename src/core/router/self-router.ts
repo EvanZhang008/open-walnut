@@ -1,8 +1,7 @@
 /**
- * A task that routes or watches by itself, listed among the Org page's routers (2026-11-11, the
- * user asked for a pipeline watch lead and a Slack channel monitor with its own agent loop to
- * show as routers). Such a task already runs its own loop (its triggers, a
- * Slack loop, its tracker) on its own host, so it is no area router (org_role 'router', which
+ * A task that routes or watches by itself, listed among the Org page's routers so that every task
+ * doing routing work is visible in one place. Such a task already runs its own loop (its triggers,
+ * a message loop, its tracker) on its own host, so it is no area router (org_role 'router', which
  * reads assigned mail under a router profile and starts paused): converting it would replace its
  * session. The mark only lists it beside the routers with the VPs it works with. Walnut starts,
  * stops, pauses and changes nothing of its session, triggers or work, and it stays work of its

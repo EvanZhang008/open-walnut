@@ -14,8 +14,8 @@
  *                        when the send came from a human or a peer task
  *                        (REOPENING_SEND_SOURCES): someone deliberately gave the
  *                        task more work and the agent is working again, so
- *                        "completed" would be a lie on the board (decided
- *                        2026-09-23). Automated sends (auto-continue
+ *                        "completed" would be a lie on the board.
+ *                        Automated sends (auto-continue
  *                        nudges, routines, hook actions, side threads) never
  *                        reopen — a routine bound to a finished task would
  *                        otherwise reopen it on every tick and it could never
@@ -431,7 +431,7 @@ export function sendSourceReopensTerminal(source: string | undefined): boolean {
 /**
  * A message a person typed into the session's chat (the console, the phone, the CLI, a chat surface):
  * the user is IN that chat (org/user-away.ts). An answer from the inbox or a Board thread is a person
- * too, but read elsewhere: he can answer a letter at 3am and still be away from the chat.
+ * too, but read elsewhere: answering there does not show that the user is present in the chat.
  */
 export function isChatSendSource(source: string | undefined): boolean {
   return source === 'ui' || source === 'mobile' || source === 'cli' || source === 'api-v1' || source === 'chat'
@@ -454,7 +454,7 @@ export function isPersonSendSource(source: string | undefined): boolean {
  * turn-start signal) and an `init` that arrives after this turn's result was
  * already emitted. The second exists because the CLI can start a queued
  * mid-turn send WITHOUT ever going idle — no running state event is emitted at
- * all, and the init is the only evidence (incident ed347bde, 2026-08-05).
+ * all, and the init is the only evidence (incident ab0152cd, 2026-08-05).
  *
  * The missing half of the result↔turn symmetry: turn-END has an authoritative
  * phase driver (session:result → NEED_ACTION) but turn-START only had
@@ -464,7 +464,7 @@ export function isPersonSendSource(source: string | undefined): boolean {
  * PREVIOUS turn's result flips the phase to NEED_ACTION (triage may push it
  * on to WAIT), and when the queued message finally starts
  * running NOTHING pulls the phase back: the task shows completed/red while
- * the CLI is visibly streaming (incidents 46f42871 + 1f11596b, 2026-08-03).
+ * the CLI is visibly streaming (incidents ab0033cd + ab0134cd, 2026-08-03).
  * Trigger: session_state_changed{running} — the CLI's own turn-start signal —
  * with the replay guard applied at the call site (a replayed running event
  * describes the past and must not flip the present phase).
@@ -498,8 +498,8 @@ export function sessionStreamingPhase(_current: TaskPhase): TaskPhase | null {
 /** Agent blocked on a human decision (permission / AskUserQuestion / plan
  *  approval) → NEED_ACTION. Unconditional. Same handed-back semantics as a
  *  finished turn: the agent cannot make progress until the human acts, so the
- *  row must go red NOW, not when the turn eventually ends (2026-08-18 user
- *  call). The session's red "Waiting" badge (pendingPermission-derived)
+ *  row must go red NOW, not when the turn eventually ends.
+ *  The session's red "Waiting" badge (pendingPermission-derived)
  *  carries the WHY; the phase only says "look at it". */
 export function sessionAwaitingHumanPhase(current: TaskPhase): TaskPhase | null {
   if (TERMINAL_PHASES.has(current) || current === 'NEED_ACTION') return null
@@ -929,12 +929,12 @@ async function movePhase(
             return false
           }
           // WAITING ends on the NEXT turn, never inside the one that set it,
-          // whoever set it (the user's rule, 2026-10-04). A turn-start with no
+          // whoever set it. A turn-start with no
           // generation is a reconcile (the 30s snapshot pull saw the CLI
           // running), never a new turn; an edge is a new turn only when its turn
-          // began after the WAITING was stamped. That day a session armed its
-          // trigger, the task parked, and six seconds later the snapshot pull
-          // moved it to In Progress, so the turn's end handed it back.
+          // began after the WAITING was stamped. Otherwise a snapshot pull right
+          // after a session arms its trigger and parks the task would move it
+          // to In Progress, and the turn's end would hand it back.
           if (trigger === 'session:turn-start' && HELD_PHASES.has(current.phase)) {
             if (opts?.turnGen === undefined) skipReason = 'held-reconcile'
             else {

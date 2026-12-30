@@ -56,9 +56,9 @@ export function sidecarPathFor(mirrorPath: string): string {
  * transcript; a basename key makes the second silently serve the first's bytes
  * (and its sidecar then revalidates against the WRONG remote source forever).
  *
- * Bare-basename legacy slots (pre-hash mirrors + the EKS-MCP "identical path on
- * both hosts" convention in local-image.ts) still resolve — this is only for
- * NEW slots minted by the rewrite paths.
+ * Bare-basename legacy slots (pre-hash mirrors + the "identical path on both
+ * hosts" convention in local-image.ts) still resolve; this is only for NEW
+ * slots minted by the rewrite paths.
  */
 export function sessionMirrorPath(sessionId: string, remotePath: string): string {
   const hash = crypto.createHash('sha256').update(remotePath).digest('hex').slice(0, 16)

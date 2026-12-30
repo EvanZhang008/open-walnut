@@ -2,9 +2,9 @@
  * A quiet hold that follows a state outside Walnut stops holding the phone's pushes
  * OPEN_HOLD_PUSH_MS after that state began.
  *
- * 2026-12-17: the person turned Do Not Disturb on from the Mac's Control Center on Dec 11 and
- * left it on. Rhythm mirrors a macOS Focus into Walnut's quiet (correctly: macOS really had it
- * on), and that hold has no end, so for six days not one push reached the phone and 171 waited.
+ * A macOS Focus such as Do Not Disturb can be turned on outside Walnut and left on. Rhythm mirrors
+ * it into Walnut's quiet (correctly: macOS really has it on), and that hold has no end, so without
+ * a limit no push would reach the phone until the Focus is turned off.
  * Such a hold says when the outside state began (`outsideSince`, the Focus's own start), and with
  * no `until` it holds pushes for at most 12 hours from then: longer than a working day's Focus or
  * a night's Sleep, far shorter than a Focus left on by mistake. Then the one push after quiet goes
@@ -48,7 +48,7 @@ export function nextLapseAt(state: QuietState, now = Date.now()): number | null 
   return next
 }
 
-/** "macOS Focus: Do Not Disturb has been on since Dec 11" (or "since yesterday"): what the push after a lapse says first. */
+/** "macOS Focus: Do Not Disturb has been on since Jan 1" (or "since yesterday"): what the push after a lapse says first. */
 export function lapseLine(lapsed: readonly QuietHold[]): string | null {
   const first = [...lapsed].sort((a, b) => a.outsideSince! - b.outsideSince!)[0]
   if (!first) return null

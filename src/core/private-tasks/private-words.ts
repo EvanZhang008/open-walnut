@@ -4,8 +4,8 @@
  * whoever makes it, and an edit that adds one stops the task before its next push (sync-gate.ts,
  * sync-guard.ts). The list lives in the user's own config, never in the repo.
  *
- * One entry per line. A plain entry matches as a whole word, case-insensitively (`pay` matches
- * "Pay review" but not "repay"); an entry holding CJK text matches anywhere, since CJK has no
+ * One entry per line. A plain entry matches as a whole word, case-insensitively (`shed` matches
+ * "Shed paint" but not "washed"); an entry holding CJK text matches anywhere, since CJK has no
  * word breaks. `/pattern/flags` is a regular expression (case-insensitive unless it says
  * otherwise). An entry that does not compile, or an empty one, is skipped, never an error: a
  * typo in the list must not stop every task from being created.

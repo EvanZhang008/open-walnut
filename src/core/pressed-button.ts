@@ -3,12 +3,11 @@
  * a Board choice, the options of its report's question): that it was a press, and every button that stood
  * there. The press itself reaches it as the button's label, in words the session wrote and he sent.
  *
- * 2026-12-24: a card offered "raise it to Level 1, I do it" and "raise it to Level 1, you click it yourself".
- * He pressed the first, meaning the session does it; it read the bare label as his own words, took "I" for him,
- * and waited for him for six days. With the card out of the conversation (after a compaction) a press of
- * "I do it" was carried out 0 of 20 times on a real model; with the card's own buttons beside it, 119 of
- * 120 presses were read right, in either voice. So the line never says whose voice a label is in: three
- * tried lines that did each broke the labels written in the other one.
+ * A label can be in either voice: a card may offer "repaint the shed, I do it" and "repaint the shed, you do
+ * it yourself". A press of the first means the session does it, but a session that reads the bare label as the
+ * user's own words takes "I" for the user and waits. This is worst with the card out of the conversation (after
+ * a compaction); with the card's own buttons beside the press, a model reads it right in either voice. The line
+ * never says whose voice a label is in: a line that does breaks the labels written in the other one.
  *
  * And it never says something false: a line that calls typed words a press makes the session read his own "I"
  * as its label. Only a message that is exactly a label is a press. A label with more words after it is what a

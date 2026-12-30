@@ -9,8 +9,7 @@
  * quiet ends: the Mac about to stop on a flat battery): what needs the person waits in the inbox, the bell and its
  * thread. A hold that follows a state outside Walnut (the mirrored macOS Focus) holds pushes for at
  * most 12 hours from when that state began (open-hold.ts). When quiet ends, ONE push says what still waits (the item itself when it is one),
- * never one per item, and never for what was answered meanwhile (until 2026-11-17 notifications
- * still went out in focus mode). What is held is kept on disk
+ * never one per item, and never for what was answered meanwhile. What is held is kept on disk
  * (machine-local), so a restart in the middle of a focus block, a deploy, loses none of it.
  * The web app's notices outside the window follow the same rule
  * (web/src/contexts/notifications/system-notice.ts).
@@ -42,7 +41,7 @@ export interface HeldPush {
  * still decides whether it rings (it goes out time-sensitive).
  */
 export const THROUGH_QUIET = {
-  'mac-battery': 'the Mac is about to stop on a flat battery: held for after quiet, it would come once the Mac had stopped, and a stopped Mac sends nothing (2026-12-17: 3.5 hours on battery to a 75 minute stop, under a Do Not Disturb that had held every push for 5 days)',
+  'mac-battery': 'the Mac is about to stop on a flat battery: held for after quiet, it would come once the Mac had stopped, and a stopped Mac sends nothing, and a Do Not Disturb left on for days would hold it all that time',
 } as const
 
 export type ThroughQuiet = keyof typeof THROUGH_QUIET

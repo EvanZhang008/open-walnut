@@ -4,9 +4,8 @@
  * that area as an open item: the router is woken for it like any confirmed item, and no reader is
  * restricted by it, so Main, a VP or any task reads that mail as before.
  *
- * Every new mail has to pass through this router for triage. Before 2026-11-12, an item entered an
- * area only through a person's confirmation or a confirmed rule, so a router with neither (the prod
- * Personal router) was never woken.
+ * Every new mail has to pass through this router for triage. If an item could enter an area only
+ * through a person's confirmation or a confirmed rule, a router with neither would never be woken.
  */
 import { WALNUT_HOME } from '../../constants.js';
 import {
@@ -437,8 +436,8 @@ export interface FollowOpenDeps {
 /**
  * An open arrival no route settled yet follows its mail when the exact cached copy is no longer
  * current: a filter moved it to another folder within seconds of arriving, or its cached delivery
- * changed (2026-11-12: a CI notice arrived in the inbox and the person's "keep out of the inbox"
- * rule moved it before the router's next wake, so the router never saw it and it had no receipt).
+ * changed. Without this, a mail that a mailbox rule moves before the router's next wake is never
+ * seen by the router and gets no receipt.
  * Its current copy (same scope key) takes its place; one the cache holds no copy of leaves the list.
  * Returns how many open items changed.
  */

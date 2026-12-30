@@ -137,12 +137,12 @@ export function closedWhy(t: Pick<OrgThread, 'id' | 'closed'>, reader?: string):
 /**
  * Why a line names no thread a line can write here, or null. A thread another node holds is written
  * where it lives before this is asked (card-line-below.ts linesForBelow; the Stop check alike): any
- * task may write any thread (2026-12-19, the user: "every task can change the thread status"), so
+ * task may write any thread (a thread's status is not reserved to the task that holds it), so
  * what reaches here as missing is an id no node holds. Pure.
  */
 export function notOpenReason(file: ThreadsFile, id: string): string | null {
   const t = file.threads.find((x) => x.id === id);
-  // 2026-12-18 (a line's words went on another thread the hint had named, which then took his next messages): say where they never go.
+  // Words put on another thread would make that thread take his next messages: say where they never go.
   if (!t) return `${id} is no thread Walnut holds: a card line names a thread by the id you were given, never another thread's id for its words`;
   if (t.movedTo) return `${id} moved to ${t.movedTo.title} (${t.movedTo.task}) with its work, and no node holds it now: your line was not written`;
   // One Walnut or an agent closed takes a line with news: it opens again (thread-closed-by.ts opensForNews).
@@ -164,13 +164,13 @@ export const saysTheDecision = (t: DecisionThread | undefined, line: Pick<CardTa
 
 /**
  * A decision line as the thread_update it stands for. Its question is never the card's summary
- * (2026-11-29, the user, on two cards that showed their question twice and nothing else: a line
- * with no summary had written its question over the full summary a thread_update or thread_create
+ * (a card would show its question twice and nothing else if a line
+ * with no summary wrote its question over the full summary a thread_update or thread_create
  * of the same turn gave): a line with no summary of its own leaves the summary of a thread that
  * already waits on him as it stands (it was written for that decision). So does the summary of a decision he wrote on and
  * the node asks again (his words moved it out of needs; the summary is still that decision's:
  * summaryIsTheDecisions), not when he made that decision and the line asks something else, nor under a question of another text that takes its place. Any other summary is an earlier result's:
- * it never stands under the new question (review 2026-11-29), so such a line carries no summary into the store's check, which
+ * it never stands under the new question, so such a line carries no summary into the store's check, which
  * refuses a card with nothing but its question, what was done since his words included. Choices the line names again as the thread keeps
  * them, its pick still first, stay as stored, with the line each has under it. A line that asks the
  * decision the card asks already (asksStanding) puts no second one: that one's question, words, choices
@@ -258,8 +258,8 @@ export function passedOverBy(threads: readonly OrgThread[], needs: readonly Card
  * another choice. Nothing: the card says it all. Words of the same turn as those that stand go after them. In a later turn the
  * line's words are the decision's, whole, as the agents are told ("It replaces the last one"), and the ones before stay on the
  * thread as the asking it replaces (thread-requests-replies.ts fileOne), one press behind them on the decision's box
- * (ask-earlier.ts). 2026-12-28: two drafts of one letter stood in one
- * message, so he read the old one and approved the new. How alike the two are is never asked.
+ * (ask-earlier.ts). Two drafts of one text never stand in one
+ * message: he could read the old one and approve the new. How alike the two are is never asked.
  */
 function standingNews(t: DecisionThread, c: CardTag, op?: TurnBound): Pick<ThreadPatch, 'reply' | 'reply_is' | 'options'> {
   // The card's own words, never its report's part: what a line says goes with them, and is newer than the report (report-said.ts).

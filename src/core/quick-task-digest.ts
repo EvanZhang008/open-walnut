@@ -6,13 +6,12 @@ import { INBOX_PROJECT, isInboxProject } from './inbox-project.js';
 const MAX_PROJECTS = 20;
 const MAX_TITLES_PER_LINE = 3;
 const MAX_TITLE_CHARS = 40;
-// Budgets, retuned 2026-09-23: at 4000/200 the real store (52 projects) sat
-// AGAINST the cap — tail projects fell out of the digest entirely and the
-// summary's "current focus" sentence was cut mid-clause. Sized from the
-// window itself: 20 project rows (~90 chars) each carrying a full 2-3
-// sentence summary (~350 chars) is ~9000. The extra ~5000 chars cost ~1.2K
-// input tokens on cheap classification models (haiku / Jev), which is noise
-// next to the misfiles they prevent.
+// Budgets: a smaller cap (such as 4000/200) drops the tail projects of a large
+// store from the digest entirely and cuts the summary's "current focus"
+// sentence mid-clause. Sized from the window itself: 20 project rows
+// (~90 chars) each carrying a full 2-3 sentence summary (~350 chars) is ~9000.
+// The extra ~5000 chars cost ~1.2K input tokens on cheap classification models
+// (haiku / Jev), which is noise next to the misfiles they prevent.
 const MAX_DIGEST_CHARS = 9500;
 const MAX_SUMMARY_CHARS = 350;
 /** Per-project summary budget when riding inside a choice-question criteria. */
@@ -29,9 +28,9 @@ export interface ProjectDigest {
    * Canonical name → flattened summary, for EVERY registry project — unlike
    * the digest text, which lists only the top-{@link MAX_PROJECTS} by open
    * count. A Jev choice question offers all projects as options, so an option
-   * outside the digest window used to be a bare name with zero evidence (the
-   * "Fun" failure: a hobby task stayed Inbox because the model knew nothing
-   * about a project called Fun). Criteria builders append these.
+   * outside the digest window would be a bare name with zero evidence, and a
+   * task that belongs there would stay in the Inbox ("water the beds" with a
+   * project called Garden). Criteria builders append these.
    */
   summaries: Record<string, string>;
 }
@@ -44,8 +43,8 @@ interface ProjectDetails {
 
 /**
  * Every task's part of the digest, worked out once per state of the task store (derivedFromTasks)
- * instead of a slim projection and sort of every task per digest (30 to 60 ms of JS on the user's
- * 8.9k tasks, 2026-12-12): per project (by its trimmed lower-case name, spelled as its most recently
+ * instead of a slim projection and sort of every task per digest (tens of ms of JS on a store with
+ * thousands of tasks): per project (by its trimmed lower-case name, spelled as its most recently
  * updated task spells it) the open count and the most recently updated titles, and the Inbox's.
  */
 const TASK_DIGEST = Symbol('quick-task digest: projects of the tasks');

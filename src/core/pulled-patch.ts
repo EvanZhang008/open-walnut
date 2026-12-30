@@ -10,7 +10,7 @@
  * Links: task links a sync plugin carries as id PREFIXES, resolved back to full ids. The Microsoft To Do
  * body stores `Parent: <first 8 chars>` and `DependsOn: <8-char prefixes>`, and the pull wrote
  * those prefixes over the local full ids (2026-10-26: a dozen tasks, one lead's whole team, whose
- * `parent_task_id` was "mvm0n3bu" instead of "mvm0n3bu-6910"). Every reader compares ids exactly
+ * `parent_task_id` was "mab116cd" instead of "mab116cd-a116"). Every reader compares ids exactly
  * (the Board's team, the open worker counts, the Org tree, subtask notices), so those tasks
  * dropped out of their teams and their statuses lost their lead.
  *

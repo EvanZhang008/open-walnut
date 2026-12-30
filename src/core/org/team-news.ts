@@ -7,9 +7,9 @@
  *
  * The words are each task's status (src/core/user-status.ts): what it asks the user, else where
  * it stands now, else what it waits on, and when its session wrote them. So the card follows the
- * team's real state by itself and no one has to write a summary for it. Until 2026-10-26 it could
- * fall behind: a VP card read "1 waiting" while its team's task had passed an identity check and
- * asked the user to sign.
+ * team's real state by itself and no one has to write a summary for it. A separately written
+ * summary could fall behind: a VP card could read "1 waiting" while its team's task already asks
+ * the user to pick a color for the shed.
  */
 
 import type { TaskPhase } from '../types.js';
@@ -61,7 +61,7 @@ const PLAIN_WAITS: ReadonlySet<string> = new Set(['you', 'lead', 'not-started', 
 export function statusWords(s: TeamNewsTask['user_status'], state: UserState): string {
   if (!s || s.state !== state) return '';
   if (state === 'needs') return clean(wholeAskOf(s) || s.now);
-  // What to do with it: "Can close: The result is ready" (needsLineText, 2026-11-03).
+  // What to do with it: "Can close: The result is ready" (needsLineText).
   if (state === 'read') return clean(needsLineText(s as UserStatus));
   const waits = state === 'waiting' && !PLAIN_WAITS.has(s.kind ?? '') ? s.waitingOn : '';
   return clean(s.now || waits);
@@ -103,7 +103,7 @@ export function shortTitle(title: string, max = 36): string {
  *  what the task is doing. The task it is about goes beside it (newsSubject). */
 export function newsLine(item: TeamNewsItem): string {
   if (item.state === 'needs') return `Needs you: ${item.words || item.title}`;
-  // To read is drawn under Needs you (shownState, 2026-11-03).
+  // To read is drawn under Needs you (shownState).
   if (item.state === 'read') return `Needs you: ${item.words || item.title}`;
   if (item.words) return item.words;
   return item.state === 'working' ? `Working on: ${item.title}` : `Waiting: ${item.title}`;

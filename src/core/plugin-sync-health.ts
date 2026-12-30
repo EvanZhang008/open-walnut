@@ -8,9 +8,9 @@
  *
  * The decision is the point of this module. Before it, every failure was "one
  * more consecutive failure" and the fifth one produced a card saying "run the
- * auth command", whether the cause was a revoked token or Microsoft's token
- * endpoint being down for twenty minutes (2026-09-11: eighteen such cards from a
- * transient outage, with a valid refresh token the whole time). A plugin that
+ * auth command", whether the cause was a revoked token or the provider's token
+ * endpoint being down for a while (a transient outage would raise card after
+ * card although the refresh token stayed valid). A plugin that
  * classifies its errors (`authKind`, see PluginAuthFailure) now gets:
  *   - 'sign-in-required' → tell the human ONCE, immediately, with a Sign in
  *     button; retrying cannot fix a dead credential.
@@ -355,9 +355,9 @@ export function decideConnectionNotice(
  *
  * A failing sync republishes its card every time the 60 s absorber window
  * opens, so a line logged at warn whenever a publish went through was one warn
- * a minute for as long as the condition lasted (2026-11-15: an expired work
- * sign-in logged "sync: repeating" about 60 times an hour all morning, beside
- * the plugin's own lines that raised a log-spike alarm). The card already
+ * a minute for as long as the condition lasted (an expired sign-in would log
+ * "sync: repeating" on every publish, beside the plugin's own lines, enough to
+ * look like a log spike). The card already
  * carries the condition; the log needs it once, when the streak starts, and
  * the repeats are debug. A kind warns again only after its streak ends.
  *

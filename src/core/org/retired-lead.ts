@@ -1,10 +1,9 @@
 /**
  * A lead whose project the user put under another VP is on its way out: handover-close.ts closes
- * it after the turn that hands over. Two things kept such a lead at work anyway (2026-10-26: Main
- * sent the user's go to delete six stacks to the old lead 85 minutes after it had handed over, and
- * both leads then followed the same deletions, each counted as needing the user): a message its
- * host delivered while this Mac was away, which reopened it when the host's journal came back, and
- * a send to it by its old task id. So:
+ * it after the turn that hands over. Two things could keep such a lead at work anyway, so that both
+ * leads follow the same work and each counts as needing the user: a message its host delivered
+ * while the server was away, which would reopen it when the host's journal comes back, and a send
+ * to it by its old task id. So:
  *  - a session's send or start for it is refused with a pointer to the lead that took over
  *    (session-send-core.ts, task-start.ts; a host answering while the server is away says the
  *    same, offline-host-core.ts), and a session's org_send by its id reaches that lead

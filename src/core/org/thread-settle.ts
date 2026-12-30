@@ -1,8 +1,7 @@
 /**
- * A thread with nothing left for him closes by itself (2026-11-30,
- * the user, paraphrased: a card whose question was answered in the chat hours ago, its summary saying
- * nothing is left, still waited for his Acknowledge; do not be afraid of closing these when there is
- * really nothing on the thread for him, do not overload him; for every node).
+ * A thread with nothing left for the user ("him" below) closes by itself, on every node. A card whose
+ * question is answered and whose summary says nothing is left must not keep waiting for an
+ * Acknowledge: each such card adds load and asks for nothing.
  *
  * The earlier rule stays true: an answer he never reacted to is not known (silence is not knowing),
  * and a card does not vanish while he chats elsewhere. This is the narrow case where there is no
@@ -14,8 +13,8 @@
  *   3. he reacted to every answer on it (reactedOnCard): his words on or about this card, his
  *      Acknowledge, a read mark, or a thanks the node's reply added nothing to. His message about something
  *      else reads nothing here, so an answer he has not reacted to, or a question under it, waits for him
- *      (2026-12-23: "On it, I will report back" and "Should I send it to her?" were closed by his next
- *      question on another subject). A summary is seen by its own read mark;
+ *      (a promise to report back, or a question that needs his yes or no, must not be closed by his
+ *      next question on another subject). A summary is seen by its own read mark;
  *   4. it is his own request: never a thread the node opened (thread_create, news, a mail).
  * Closed: the ordinary close, by Walnut (`agent`), `settled: 'chat'` for the closed row's reason
  * (web closed-reason.ts), its answers marked known in the same write. It reopens by his words: a

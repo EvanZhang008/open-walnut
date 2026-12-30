@@ -1,7 +1,7 @@
 /**
  * Store plugins keep themselves current: the primary's own clock pulls a git plugin source
- * that is behind, without anyone opening the Apps page or pressing Update (2026-11-03, the
- * user: a coworker's store plugin sat 50 commits behind because nobody clicked).
+ * that is behind, without anyone opening the Apps page or pressing Update. An update that
+ * waits for a click leaves a plugin out of date for as long as nobody clicks.
  *
  * Each round, one source at a time:
  *

@@ -5,16 +5,15 @@
  * A round whose target cannot be reached right now (its stream lane is not up,
  * the host is not connected, the companion's name does not resolve) fails with
  * nothing sent, and the next round sends it once the target is back: that is a
- * wait, not a fault. Rounds run on every store write, so a host that stayed away
- * for five hours wrote a warn per kind per round, about a thousand an hour
- * (2026-11-14: clouddev's SSH key was refused from 07:00 to 12:00 UTC and
- * "copies: round failed" spiked to 1,191 lines an hour). The link's own log
+ * wait, not a fault. Rounds run on every store write, so a warn per kind per
+ * round would flood the log for as long as a host stays away (for example while
+ * its SSH key is refused). The link's own log
  * already says why it is down ("stream lane: dial failed"), so here an outage is
  * one info line when it starts and one when the target answers again, per round
  * kind and target. Any other failure is still a warn on every round.
  *
  * The same holds for a background push lane to the companion (cloud-ingest.ts):
- * 2026-11-17 the Mac's DNS was down and each push wrote "cloud ingest: push failed".
+ * while the leader's DNS is down, each push would otherwise write "cloud ingest: push failed".
  *
  * A refusal by the half rule (`manifest_removes_most_rows`) is not a fault either: the
  * target was reached and keeps its copy on purpose until the leader's list changes enough,
@@ -30,15 +29,14 @@
  * alarm of that name reads, and an info line when the target takes a write again
  * (noteWriteTaken: only a write proves room; a read such as a status step answers on a full
  * disk too). The round skips that target's other kinds, which write to the same disk
- * (2026-12-07: clouddev ran out of inodes, and "copies: round failed" logged 32 warns in an hour).
+ * (a host out of inodes would otherwise log "copies: round failed" for every kind).
  *
  * A target that did not answer in time (a deadline, or the connection closed before its
  * answer) is a fault, but also one standing state of that target, not one per round: the
  * round's own warn when it starts, a warn once an hour while it lasts, nothing between, and
- * an info line when the target answers again (noteRoundReached). A Mac whose own network
- * goes bad meets it on every target at once (2026-12-16 02:00 to 02:40 UTC: clouddev,
- * olddev, the pod and the companion all timed out, and "cloud ingest: push failed" wrote a
- * warn per push, 40 an hour, a health alarm). Unlike an unreachable target, the round does
+ * an info line when the target answers again (noteRoundReached). A leader whose own network
+ * goes bad meets it on every target at once (each host and the companion), and a warn per
+ * push ("cloud ingest: push failed") would be enough to raise a health alarm. Unlike an unreachable target, the round does
  * not skip the target's other kinds: one slow kind must not hold back the rest.
  */
 

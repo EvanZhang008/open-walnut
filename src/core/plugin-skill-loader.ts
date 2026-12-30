@@ -8,7 +8,7 @@
  *   2. each marketplace's .claude-plugin/marketplace.json → plugin name → source dir
  *
  * Marketplace install locations:
- *   - directory marketplaces (e.g. aim): the directory path itself
+ *   - directory marketplaces (e.g. garden-tools): the directory path itself
  *   - github marketplaces:   ~/.claude/plugins/marketplaces/<marketplace>/
  *
  * A plugin's skills live at <plugin-dir>/skills/<skill>/SKILL.md.
@@ -26,7 +26,7 @@ import { mapLimit } from '../utils/map-limit.js';
 import { CLAUDE_SETTINGS_FILE, CLAUDE_PLUGINS_DIR } from '../constants.js';
 
 export interface PluginSkillMeta {
-  /** Skill directory name (e.g. "eks-investigate-ticket"). */
+  /** Skill directory name (e.g. "water-garden-beds"). */
   dirName: string;
   name: string;
   description: string;
@@ -110,7 +110,7 @@ async function readMarketplaceRoots(
 
   for (const [name, entry] of Object.entries(parsed)) {
     const src = entry?.source;
-    // Directory marketplaces point at a real local path (e.g. aim → ~/.aim/cc-plugins).
+    // Directory marketplaces point at a real local path (e.g. garden-tools → ~/garden-tools/plugins).
     // installLocation in the file is unreliable (cross-machine /home/...), so for
     // directory sources prefer source.path, and for github sources use the canonical
     // marketplaces/<name>/ checkout dir.
