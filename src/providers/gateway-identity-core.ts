@@ -2,13 +2,11 @@
  * Which Walnut a server socket speaks for, and which socket a session's relayed
  * `walnut` call may go to (the daemon's gateway).
  *
- * 2026-11-10: a host shared by two people's Walnuts. The owner's link to it dropped
- * three times in ten minutes, and each time the gateway's "any trusted client that
- * never identified itself" fallback sent the owner's sessions' calls to the OTHER
- * person's Walnut: its bulk socket, which opens beside its main socket and never
- * names a Walnut. The calls stayed there until the link came back; reads answered
- * "No task found", and a write that did not name an id would have landed in the
- * wrong Walnut.
+ * One host may serve several Walnuts. When the link of one drops, its sessions' calls
+ * must not fall back to "any trusted client that never identified itself": that can be
+ * ANOTHER Walnut's bulk socket, which opens beside its main socket and never names a
+ * Walnut. Reads there would answer "No task found", and a write that does not name an
+ * id would land in the wrong Walnut.
  *
  * The rules, for every call:
  * - A socket speaks for the Walnut it is bound to (`leader.configure`, `host.slice`),
@@ -29,15 +27,14 @@
  * - With no target, the pick counts the sockets passed over that may say whose they are
  *   in a moment (`identifying`): a pending one, or one that opened moments ago and has
  *   named no run yet (`fresh`). The daemon lets a call that named no wait of its own (an
- *   older client) wait for them a little, within its time, instead of failing it at once
- *   (2026-11-23: a task_create failed 13 s after the server started, its socket connected
- *   and not yet bound).
+ *   older client) wait for them a little, within its time, instead of failing it at once:
+ *   just after a server starts, its socket can be connected and not yet bound.
  * - Of the sockets of the call's Walnut, the one picked (the newest bound, else the first of its
  *   run) gives way to the newest socket of the same server run that answers now (`tier` fresh; a
  *   bound one, its main link, before its bulk channel)
  *   when it has itself missed a beat (`tier` suspect): a link left from before its server's sleep,
- *   open on the host's side with nobody behind it (2026-12-17: a task_send sat on such a link while
- *   the server's new link was up). Only the same run: the same server, which answers on all of them.
+ *   open on the host's side with nobody behind it, where a call would sit while the server's new
+ *   link is up. Only the same run: the same server, which answers on all of them.
  * - A result for a call whose Walnut is known is taken only from a socket of that
  *   Walnut (`mayAnswer`).
  *
@@ -100,10 +97,10 @@ export interface GatewayIdentity {
    * undefined when nothing says which. `held`: the Walnuts whose copy this host holds;
    * `fresh`: those a server of which was bound here lately or whose copy is recent. A
    * copy nothing refreshed for weeks (a test run's, a Walnut gone from this host) never
-   * makes the call nobody's (2026-11-12: five test copies from October beside the real
-   * one made every trigger script's call wait 90 s and fail "no server connected").
+   * makes the call nobody's: stale copies beside a live one would make every trigger
+   * script's call wait out its time and fail "no server connected".
    * Two fresh copies stay nobody's: which server is connected says nothing about whose
-   * script calls, and a call sent to the other person's Walnut is worse than a refusal.
+   * script calls, and a call sent to the wrong Walnut is worse than a refusal.
    */
   externalOwner<S>(held: string[], fresh: string[], candidates: Array<GatewaySocketFacts<S>>): string | undefined
 }

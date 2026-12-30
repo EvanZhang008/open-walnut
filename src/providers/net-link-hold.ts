@@ -6,9 +6,9 @@
  * connection while walnut-net keeps it, so a close only helps when walnut-net has another
  * connection by now (it dialled fresh after a sleep) or none (the link is gone anyway). While it
  * still holds the very connection the link rode, a close only adds a redial, a handshake and the
- * resync after it on top of the outage (2026-12-11 on a shuttle's Wi-Fi: at 17:59:04Z and
- * 18:01:32Z a 3 s probe closed the link in a 19 to 20 s outage that walnut-net's connection rode
- * out on both machines, and the link came back 11 s and 9 s after the network did).
+ * resync after it on top of the outage: on an unstable network, a short probe would close the link
+ * in an outage that walnut-net's connection rides out, and the link would come back well after the
+ * network does.
  *
  * So the link is held while walnut-net holds that connection, looked at every NET_HOLD_POLL_MS,
  * and closed as before once walnut-net holds another one or none, cannot say, or the link has
@@ -18,8 +18,8 @@
  * The probe's callers are told "no answer" at once either way: a read still fails fast. After a wake
  * or a network change, a host op's dial (host-exec.ts dialOn) hears 'holding' from its check and
  * waits within its own time, at most NET_HOLD_CALL_WAIT_MS of the hold, for the hold's end: the link
- * answered, or closed and redialled (2026-12-17 03:09Z: two host_exec calls refused at once during
- * a 10 s hold, the link back 2 s after it). A hold with no such signal is refused at once.
+ * answered, or closed and redialled. Refusing at once would fail host_exec calls that a short wait
+ * lets through. A hold with no such signal is refused at once.
  */
 
 export const NET_HOLD_POLL_MS = 2_000
@@ -39,9 +39,9 @@ export const NET_HOLD_CALL_WAIT_MS = 12_000
  * bytes on its other sockets no longer keep it, and no hold outlasts it. walnut-net dials every member
  * fresh after a sleep, so the connection the link rode is the old one. A network change while awake
  * keeps the rules above. Two probe windows and a margin: a healthy path with a 3.5 s round trip
- * still answers in time. 2026-12-15 03:19Z: after a wake the main socket answered nothing for 30 s
- * while a lane on the fresh walnut-net connection heard bytes, so five checks kept it until QUIC's
- * idle timeout closed it; the redial then took 0.6 s.
+ * still answers in time. Without this bound, bytes heard by a lane on the fresh walnut-net
+ * connection would keep a dead main socket until QUIC's idle timeout closes it, though a redial
+ * is quick.
  */
 export const NET_WAKE_SILENT_MAX_MS = 8_000
 

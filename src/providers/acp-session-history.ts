@@ -34,13 +34,14 @@ interface JournalReader {
 const ACP_TAIL_WINDOW_BYTES = 4 * 1024 * 1024
 
 /** Per-RPC range size for the streaming fold — matches DaemonFileReader's
- *  internal chunking so no single WS frame can trip the corp-proxy kill. */
+ *  internal chunking so no single WS frame is large enough for an
+ *  intermediary proxy to drop the connection. */
 const STREAM_CHUNK_BYTES = 1024 * 1024
 
 /** Legacy journals (command-accepted {op:'prompt'} era) need the positional
  *  recoverLegacyUserPrompts pre-pass, which requires the whole record list in
- *  memory. Bound that materialization; every observed legacy journal is <10MB
- *  (they predate the replay-bloat era). Over the bound we keep the streamed
+ *  memory. Bound that materialization; legacy journals are expected to be small
+ *  (they predate replay bloat). Over the bound we keep the streamed
  *  fold — losing legacy-era user prompts, which the old 4MB tail window lost
  *  anyway along with everything else. Note: this bounds parsed OBJECTS, not
  *  just a string, so keep it well under the 32MB reader ceiling. */

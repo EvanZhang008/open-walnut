@@ -2,13 +2,13 @@
  * The SSH ControlMaster a host's DaemonConnection multiplexes through, kept
  * across server restarts.
  *
- * Why it must outlive the server process (2026-10-07): the user's SSH
- * certificate expired at 04:45, but the master the server had authenticated at
- * 04:38 kept the host working, as an established SSH connection does. A deploy at
- * 05:09 restarted the server, and the old process sent `-O exit` on the way out;
- * the new one built its socket path from its own pid, so it had to authenticate
- * again, could not, and every session on that host stopped answering. An agent
- * deploys many times a day; none of them should cost the user a login.
+ * Why it must outlive the server process: an established SSH connection keeps
+ * working after the credential that opened it (a short-lived certificate, for
+ * example) has expired, but a new one cannot authenticate. If a stopping server
+ * sent `-O exit`, or a starting one built its socket path from its own pid, each
+ * restart would need a fresh authentication, and when that fails every session on
+ * the host stops answering. Restarts can be frequent; none of them should cost
+ * the user a login.
  *
  * So the socket path is stable for one data dir and one SSH target, a server that
  * stops leaves the master running (ControlPersist ends it once nothing uses it),

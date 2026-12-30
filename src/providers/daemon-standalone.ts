@@ -466,7 +466,7 @@ function ownOrDaemon(env: Record<string, string | null | undefined> | undefined,
 }
 // Streams live under the user's HOME so they SURVIVE REBOOTS — /tmp is wiped on
 // macOS/Linux restarts, which vaporized every stream file mid-session and left
-// walnut's stored byte watermarks pointing into dead files (incident 019a7fe5:
+// walnut's stored byte watermarks pointing into dead files (incident ab0001cd:
 // the stale 85 MB watermark silently vetoed every snapshot of the recreated
 // file). Isolated daemons (tests/sandbox/demo — any non-prod WALNUT_DAEMON_DIR)
 // keep the sibling-dir derivation so their streams stay in the throwaway area.
@@ -1315,7 +1315,7 @@ const { passwdReady, sessionShell, shellSetupStore, shellSetupOfStart, buildSpaw
 function spawnFallbackPath(): string {
   return (
     // APPEND (not prepend) common tool dirs as a fallback. Prepending used to
-    // shadow a user's RC-ordered `claude` (e.g. ~/.toolbox/bin/claude, which is
+    // shadow a user's RC-ordered `claude` (e.g. ~/tools/bin/claude, which is
     // logged in) with ~/.local/bin/claude (a separate, NOT-logged-in install),
     // causing "Not logged in · Please run /login". The sourced RC above already
     // sets the user's intended PATH order; these dirs only fill gaps when claude

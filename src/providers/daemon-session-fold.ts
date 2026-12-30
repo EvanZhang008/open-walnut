@@ -57,7 +57,7 @@ export function createDaemonSessionFold(deps: DaemonSessionFoldDeps) {
   // GATING count: tasks the CLI flagged is_backgrounded are excluded — the CLI's own
   // turn-end does not wait for them (it emits result+idle while they run), so a daemon
   // derivedRunning that counted one would veto Walnut's turn-over convergence for the
-  // task's whole lifetime (incident 07fffbe5: a 16-min backgrounded grep).
+  // task's whole lifetime (incident ab0132cd: a 16-min backgrounded grep).
   function runningTaskCount(ts: TaskState): number {
     let n = 0
     for (const id in ts.tasks) {

@@ -58,7 +58,7 @@ export interface OutputEvent {
    *  daemon's append-only stream file. Monotonic per session, identical live vs
    *  replay. Consumers use it as the consumed-offset watermark (a result whose
    *  v exceeds the persisted watermark was NEVER processed, whatever any boolean
-   *  guard claims — incident 10e7df54). Absent on old daemons. */
+   *  guard claims — incident ab0007cd). Absent on old daemons. */
   v?: number
   /** The line already parsed on its way here (RemoteSessionManager): handleStreamLine reads it instead of parsing again. */
   parsed?: Record<string, unknown>

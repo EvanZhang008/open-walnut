@@ -13,8 +13,8 @@
  * than an hour. A skip the person chose (a host's setting, the switch that turns these updates off)
  * and a steady fact of the host (a shared daemon that lacks nothing, a daemon Walnut cannot update, no
  * build for its system) stay a grey line for their own sake; but a host behind this server's build for
- * a day (BEHIND_HEALTH_MS), whatever it waits for, reaches Health too (2026-12-03: home-pc, held by
- * its setting, ran a build a week old and nothing said so). That item clears when the host runs the build.
+ * a day (BEHIND_HEALTH_MS), whatever it waits for, reaches Health too (otherwise a host held by its
+ * setting could run an old build and nothing would say so). That item clears when the host runs the build.
  *
  * Since when: one clock per host, build and kind of wait (WAIT_CLOCKS), kept on disk with the other
  * update hold clocks (acp-upgrade-hold.ts), because every deploy restarts the leader. Within a kind
@@ -33,10 +33,10 @@
  * stay check, daemon-connection.ts STAY_MS) is the host's. The build this server would put there ends the wait;
  * another build drops the behind clocks of every other build (the host did update; a newer build since is
  * its own wait). Each build has its own behind clock and the host is behind since the oldest of them, so a
- * build that answers and is rolled back never starts the count over. 2026-12-08: newdev's swap landed the
- * current build, but only the update decision's own probe ended the wait and the reconnect after a swap skips
- * it; the clock from a day before kept counting, and the next deploy raised "behind for over a day" on a host
- * updated an hour earlier.
+ * build that answers and is rolled back never starts the count over. The update decision's own probe is not
+ * enough to end the wait: the reconnect after a swap skips it, so an old clock would keep counting after the
+ * swap landed the current build, and the next deploy would raise "behind for over a day" on a host that was
+ * just updated.
  */
 import type { NetUpdatePhase, NetUpdateSkip } from './daemon-net-update.js'
 import { dropHoldClocks, holdClockKeys, moveHoldClock, readHoldClock, upgradeHoldClock } from './acp-upgrade-hold.js'

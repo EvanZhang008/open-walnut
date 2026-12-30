@@ -36,7 +36,7 @@ export interface SessionSnapshot {
   /** Non-backgrounded, non-terminal background tasks (#870 semantics). */
   gatingBgCount: number
   /** Backgrounded (is_backgrounded:true), non-terminal tasks — detached from
-   *  turn-over gating (incident 07fffbe5: the CLI's own turn-end does not wait
+   *  turn-over gating (incident ab0132cd: the CLI's own turn-end does not wait
    *  for them) but still REAL WORK IN FLIGHT. The status projection maps
    *  count>0 to 'running' (user decision 2026-08-28: a session with a live
    *  background command is running, not idle). Optional so snapshots from
@@ -85,7 +85,7 @@ export interface SessionSnapshot {
    *  wiped it, manual delete), byte offsets restart at 0 and every stored
    *  watermark from the previous incarnation is garbage — the consumer must
    *  reset its bookkeeping, not "win" with the stale higher offset
-   *  (incident 019a7fe5: an 85 MB watermark from a dead file silently vetoed
+   *  (incident ab0001cd: an 85 MB watermark from a dead file silently vetoed
    *  every snapshot of its 16 MB successor). null/absent = epoch unknown
    *  (stat failed, or the snapshot came from a pre-epoch daemon). */
   streamEpoch?: string | null

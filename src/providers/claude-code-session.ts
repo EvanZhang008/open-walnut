@@ -1397,7 +1397,7 @@ export class ClaudeCodeSession {
   private _lifecyclePidSaved: number | null = null
   /** Monotonic counter of OBSERVED TURN-START EDGES. Stamped onto every SESSION_RESULT
    *  so a LATE consumer can tell "this result is still the current turn" from "a newer
-   *  turn has already started" (incident ed347bde, 2026-08-05: the result's ~800ms-late
+   *  turn has already started" (incident ab0152cd, 2026-08-05: the result's ~800ms-late
    *  NEED_ACTION flip landed AFTER the next turn's start and repainted a visibly
    *  streaming session as Idle/completed for 44s).
    *
@@ -1472,7 +1472,7 @@ export class ClaudeCodeSession {
   /** Consumed-offset watermark: `v` of the last RESULT this instance processed to
    *  turn completion. The positional twin of `resultEmitted`: a result whose v is
    *  ABOVE this watermark was never processed, no matter what the boolean claims
-   *  (incident 10e7df54 — the boolean was seeded from a lying task-phase proxy and
+   *  (incident ab0007cd — the boolean was seeded from a lying task-phase proxy and
    *  swallowed a real result forever). Persisted to SessionRecord.consumedOffset
    *  (monotonic) so it survives restarts; seeded from the record on attach.
    *  -1 = no watermark (old daemon / never seen a v). */
@@ -2328,7 +2328,7 @@ export class ClaudeCodeSession {
   /** Number of background tasks still running. DERIVED from the authoritative task set on
    *  every read — never an accumulated counter, so no event can desync it.
    *
-   *  GATING semantics (incident 07fffbe5): a task the CLI marked `is_backgrounded:true`
+   *  GATING semantics (incident ab0132cd): a task the CLI marked `is_backgrounded:true`
    *  (via task_updated patch) is excluded — the CLI's OWN turn-end does not wait for
    *  backgrounded tasks (it emits result+idle while they run), so neither may we.
    *  Counting one here held a finished turn "Running" for the 16-min lifetime of a
@@ -2349,7 +2349,7 @@ export class ClaudeCodeSession {
   }
 
   /** Backgrounded (is_backgrounded:true) tasks still non-terminal — real work in
-   *  flight that deliberately does NOT gate turn-over (incident 07fffbe5: the CLI's
+   *  flight that deliberately does NOT gate turn-over (incident ab0132cd: the CLI's
    *  own turn-end doesn't wait for them, so the reply must still deliver). But the
    *  SESSION is not idle while one runs (user decision 2026-08-28,
    *  inc-1787893885321: an idle badge over a live 40-min background STT bench):
@@ -2550,7 +2550,7 @@ export class ClaudeCodeSession {
       }
     }
     this._publishLive()
-    // ── Turn-start phase pullback (incidents 46f42871 + 1f11596b + ed347bde) ──
+    // ── Turn-start phase pullback (incidents ab0033cd + ab0134cd + ab0152cd) ──
     // session:input only fires at SEND time — for a queued/mid-turn send the phase was
     // already IN_PROGRESS then (no-op), after which the PREVIOUS turn's result flipped
     // it to NEED_ACTION (and triage possibly to AWAIT) with nothing pulling it back
@@ -3441,7 +3441,7 @@ export class ClaudeCodeSession {
    * arbitration in applyUpdateToSession): a stream-file incarnation change
    * makes the old coordinate meaningless, and the live replay guards
    * (_isReplayedByOffset) read THIS field — a healed record alone leaves a
-   * live instance swallowing every real result (incident 267a4b68: turn ended
+   * live instance swallowing every real result (incident ab0018cd: turn ended
    * at v=115M, watermark from the pre-move file said 134M, result + idle both
    * "suppressed as replay", record stuck Running until the next user message).
    */
@@ -5085,7 +5085,7 @@ export class ClaudeCodeSession {
     // triage dispatch) before the restart — flooding the user with stale notifications.
     //
     // The old recovery used the linked task's phase ALONE as the proxy for "server
-    // already handled this result". Incident 10e7df54 proved the proxy lies: a
+    // already handled this result". Incident ab0007cd proved the proxy lies: a
     // phase-drift reconciler had GUESSED the phase to AWAIT during a disconnect, the
     // proxy then seeded resultEmitted=true, and the daemon replay's REAL (never
     // processed) result was swallowed by the :resultEmitted guard — task wedged.
@@ -5113,7 +5113,7 @@ export class ClaudeCodeSession {
       } catch { /* task not found — assume non-terminal */ }
     }
     // The stream tail's fold, read above with the cost state (readAttachEvidence).
-    // consumedOffset armed its whale-turn watermark fallback (incident 57b125ab: a
+    // consumedOffset armed its whale-turn watermark fallback (incident ab0138cd: a
     // 37-min turn pushed the anchor beyond the tail-window cap, so every attach
     // returned 'tail-window-exhausted' and the stuck record never healed).
     // A session this host judges itself: what its CLI wrote while no runner read it is read on from
@@ -5146,7 +5146,7 @@ export class ClaudeCodeSession {
       // A line is written into this process right after the attach: what it
       // reports next is that line's turn, never a processed one replayed (the
       // transport subscribes to future events only), so nothing is held back for
-      // the phase proxy's sake (incident 10e7df54: a guessed phase swallowed a real result).
+      // the phase proxy's sake (incident ab0007cd: a guessed phase swallowed a real result).
       log.session.info('attachToExisting: stream evidence missed the send budget — a line follows, results stay open', {
         sessionId: record.claudeSessionId, taskPhasePastInProgress,
       })
@@ -5389,7 +5389,7 @@ export class ClaudeCodeSession {
           gatingBgCount: fold.gatingBgCount,
         })
       }
-      // ── Authoritative DOWNGRADE (incidents ed81e36d + 10e7df54) ──
+      // ── Authoritative DOWNGRADE (incidents ab0153cd + ab0007cd) ──
       // Every recovery _processStatus write is upward-only (→ 'running'). When the
       // true result landed exactly in the restart window, the record stays 'running'
       // forever — and the task can stay IN_PROGRESS — while the stream file proves
@@ -5549,7 +5549,7 @@ export class ClaudeCodeSession {
         // The daemon tracks control_request state and returns it on attach.
         // Single slot: the `claude -p` protocol has at most one outstanding
         // can_use_tool at a time, so pendingCtrl carries at most one request.
-        // Authoritative cross-check (incident a172ce49): the daemon's pendingCtrl
+        // Authoritative cross-check (incident ab0054cd): the daemon's pendingCtrl
         // is the live truth for "is the CLI actually blocked on a permission?".
         // The CLI withdraws requests on abort/restart (control_cancel_request),
         // and record.pendingPermission historically never learned about it — so
@@ -5598,7 +5598,7 @@ export class ClaudeCodeSession {
             request: pcReq as ClaudeCanUseToolRequest,
           })
           session._startPermissionReEmitTimer(pc.reqId, pcReq as ClaudeCanUseToolRequest)
-          // Persist to the record too (incident fd089463, 2026-08-15): the
+          // Persist to the record too (incident ab0086cd, 2026-08-15): the
           // arrival-time persist lives in the control_request stream handler,
           // which never ran if the request landed while walnut was down or
           // restarting (deploy window). In-memory-only recovery left
@@ -5726,7 +5726,7 @@ export class ClaudeCodeSession {
   }
 
   /**
-   * The attach's authoritative downgrade (incidents ed81e36d + 10e7df54): the stream proves the turn
+   * The attach's authoritative downgrade (incidents ab0153cd + ab0007cd): the stream proves the turn
    * ended while the record says running. Skipped when the attach reads on from a floor (the replay
    * ends that turn itself); run after an attach that read on failed, as an attach with no floor does.
    */
@@ -5952,7 +5952,7 @@ export class ClaudeCodeSession {
       this._foregroundEvidenceV = Math.max(this._foregroundEvidenceV, transport.fileSize + 1)
       this.setForegroundActive(true)
       this._expectedTeardown = false   // Live turn on this process — a stale teardown mark must not mask a real crash
-      // ── THE QUEUED-SEND turn-start edge (incident ed347bde, 2026-08-05) ──
+      // ── THE QUEUED-SEND turn-start edge (incident ab0152cd, 2026-08-05) ──
       // This FIFO write is a genuine idle→running turn-start, and for the most
       // common shape it is the EARLIEST evidence of the new turn: walnut queues
       // the message while turn A runs (processNext → writeMessage) and delivers
@@ -9007,7 +9007,7 @@ export class ClaudeCodeSession {
             this._turnResultEmitted = false
             // A team still holds this turn: its failed command stays the verdict (daemon-fold keeps it across init too).
             if (!this._commandFailureHeld) this._failedLocalCommandThisTurn = false
-            // ── init-after-result IS a turn-start edge (incident ed347bde, 2026-08-05) ──
+            // ── init-after-result IS a turn-start edge (incident ab0152cd, 2026-08-05) ──
             // The CLI can pick up a queued mid-turn send the instant the previous
             // turn's result lands (128ms in that incident) WITHOUT ever going idle,
             // so it emits NO session_state_changed{running} — the state-running
@@ -9519,7 +9519,7 @@ export class ClaudeCodeSession {
             // rendering each as a UI system block shreds the live thinking view:
             // each system block lands after the current thinking block, so the
             // NEXT thinking-delta sees "last block is not thinking" and starts a
-            // brand-new thinking fragment. Verified on prod session 0b303a59 —
+            // brand-new thinking fragment. Verified on prod session ab0133cd —
             // one turn produced 194 thinking fragments, 0 clean appends, with
             // 181 system blocks landing directly on a thinking block. Swallowing
             // the event here lets thinking-delta keep appending to one block.
@@ -9759,7 +9759,7 @@ export class ClaudeCodeSession {
               const prev = updatedPrev ?? { status: 'running' }
               const patchStatus = patch.status as string | undefined
               const nextStatus = patchStatus ?? prev.status
-              // is_backgrounded (incident 07fffbe5): the CLI detaches this task from its
+              // is_backgrounded (incident ab0132cd): the CLI detaches this task from its
               // turn — it will emit result+idle without waiting for it, and the task may
               // NEVER get a terminal event. Dropping this field made hasActiveBackgroundWork()
               // gate turn-over on a task the CLI itself doesn't wait for → stuck "Running".
@@ -10714,7 +10714,7 @@ export class ClaudeCodeSession {
           // The boolean claims "already complete" AND the position doesn't refute it
           // (either genuinely at/below the watermark, or no positions available).
           //
-          // The `!== false` clause is the incident-10e7df54 fix: when the event's v
+          // The `!== false` clause is the incident-ab0007cd fix: when the event's v
           // is ABOVE the persisted watermark, this result was provably NEVER
           // processed — the boolean is lying (it was seeded from a task-phase proxy
           // that a disconnected-window reconciler had guessed wrong). Positional
@@ -11238,7 +11238,7 @@ export class ClaudeCodeSession {
             taskId: this.taskId,
             // Stamped at emit time; the server's phase flip compares it against the
             // live instance's CURRENT gen so a late flip can't repaint a newer turn
-            // (incident ed347bde — see _turnGen).
+            // (incident ab0152cd — see _turnGen).
             turnGen: this._turnGen,
             result: resultText,
             ...this._takeAnswerBefore(effectiveIsError),
@@ -11483,7 +11483,7 @@ export class ClaudeCodeSession {
       // process restart re-planning). Before this handler existed the cancel fell
       // into the control_* swallow below, so the pending permission NEVER cleared:
       // permanent Waiting badge, 60s re-emit loop, and a stale card whose
-      // allow/deny 404s (incident a172ce49 — two ExitPlanMode requests each
+      // allow/deny 404s (incident ab0054cd — two ExitPlanMode requests each
       // cancelled by the CLI, session stuck "Waiting" for days).
       case 'control_cancel_request': {
         const cc = event as unknown as { type: 'control_cancel_request'; request_id?: string }

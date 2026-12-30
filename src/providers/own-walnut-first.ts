@@ -6,11 +6,11 @@
  * places (the `walnut` its install put on PATH, the user shim in ~/.local/bin that defers to it,
  * :3456, /tmp/open-walnut, ~/.open-walnut), and a later one runs as a service SET under
  * ~/.open-walnut-host/walnuts/<id16>. For a set's daemon every default place is the OTHER
- * Walnut's. 2026-11-28, a shared Mac: a trigger check of the set's Walnut ran
- * `walnut tools call walnut_status` and the PATH it inherited found the other Walnut's CLI, which
- * sent the call to that Walnut's server on :3456 (it answered LIVE, leader, while its own Walnut
- * was a replica with the leader away); a host_exec run's `walnut` did the same. Sessions were
- * already safe (daemon-session-shell.ts walnutThroughGateway).
+ * Walnut's. With an inherited PATH, a trigger check of the set's Walnut that runs
+ * `walnut tools call walnut_status` would find the other Walnut's CLI, which sends the call to
+ * that Walnut's server on :3456 and answers with the wrong Walnut's state (leader instead of
+ * replica, for example); the same holds for a host_exec run's `walnut`. Sessions are covered
+ * separately (daemon-session-shell.ts walnutThroughGateway).
  *
  * So a set's daemon puts its own gateway shim FIRST on every PATH it hands out, and the shim pins
  * that daemon (gateway-core.ts gatewayShimScript `daemonDir`). The default set's daemon keeps each
@@ -45,8 +45,8 @@ export const HOST_EXEC_PATH_FIRST_PREFIX =
 /**
  * Whether a check's command or folder names the account's default Walnut data dir
  * (`~/.open-walnut`, never `~/.open-walnut-host`), which on a service set's host is the other
- * Walnut's data: its sync takes in what is put there (2026-11-28: 28 check scripts of one Walnut
- * sat in the other's data, because Walnut's own docs said to write them there).
+ * Walnut's data: its sync takes in what is put there, so one Walnut's check scripts must not be
+ * written into the other's data.
  */
 export function namesDefaultWalnutData(text: string, home: string | undefined): boolean {
   const escaped = (home ?? '').replace(/\/+$/, '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
@@ -81,7 +81,7 @@ export function pathFirstScript(command: string, pathFirst: string | undefined):
 /**
  * The service set a Walnut CLI binary belongs to, by where it sits: `<set's runtime dir>/bin/<file>`
  * (the gateway shim's walnut-core, service-set.ts serviceSetRuntimeDir), or null for any other place.
- * `realpath`: a home reached through a link (HOME /home/x, the binary at /local/home/x/...) is the
+ * `realpath`: a home reached through a link (HOME /home/x, the binary at /data/home/x/...) is the
  * same home; each spelling of both sides is tried.
  */
 export function setOfExecutable(
@@ -104,7 +104,7 @@ export function setOfExecutable(
  * A set's CLI run with no daemon named (its walnut-core called by its path from a host_exec run,
  * whose env never carries the daemon's WALNUT_*): it carries its own set, so it asks its own daemon's
  * gateway and never the default places, which are the other Walnut's (/tmp/open-walnut's gateway,
- * :3456). 2026-11-29: the leader-away e2e and a host_exec run's env on a shared Mac. The binary's own
+ * :3456). This also holds while the leader is away. The binary's own
  * set wins over one the env names; a session's own socket, or a daemon dir already named (the shim
  * pins its own), is kept as it is.
  */

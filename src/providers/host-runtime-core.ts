@@ -1,7 +1,7 @@
 /**
  * Host runtime discovery, shared by both daemon twins: which PATH the daemon runs
  * with, whether `claude` is installed, whether it is the npm build that needs
- * Node.js, and where a node that actually RUNS lives (an AL2-class host keeps
+ * Node.js, and where a node that actually RUNS lives (an old-glibc host keeps
  * nvm nodes that die with "GLIBC_2.27 not found", so presence is not enough).
  *
  * How each consumer gets it:
@@ -110,7 +110,7 @@ export function createHostRuntime(deps: HostRuntimeDeps) {
     return out.filter(function (d) { if (seen[d]) return false; seen[d] = true; return true })
   }
 
-  /** The daemon's own fallback dirs. ~/.toolbox/bin leads the FALLBACKS only. */
+  /** The daemon's own fallback dirs, in priority order. The order applies among the FALLBACKS only. */
   function defaultExtraPaths(homeDir: string): string[] {
     return [
       homeDir + '/.toolbox/bin', homeDir + '/.local/bin', homeDir + '/.npm-global/bin',
@@ -397,7 +397,7 @@ export function createHostRuntime(deps: HostRuntimeDeps) {
   /**
    * PATH the daemon should run with, plus where the user part came from (for the
    * boot log). Decision: a session sees the PATH the user's own terminal sees.
-   * Trade-off: ~/.toolbox/bin no longer beats a user rc that puts ~/.local/bin
+   * Trade-off: the first fallback dir does not beat a user rc that puts ~/.local/bin
    * first, so a not-logged-in ~/.local/bin/claude can win there, exactly as it
    * would in that user's terminal.
    */

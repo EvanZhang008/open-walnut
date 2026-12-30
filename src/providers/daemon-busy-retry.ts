@@ -3,17 +3,15 @@
  * host (daemon-connection.ts), a host network machine (daemon-net-update.ts) and this Mac
  * (local-daemon.ts). Ratchet: tests/providers/daemon-busy-retry.test.ts.
  *
- * 2026-11-25: clouddev's daemon, reached under two names (newdev over SSH, clouddev over the host
- * network), refused 266 tries of its update in 38 minutes after the leader woke, and about 8,500
- * in the two days before. Each try is one `walnut daemon update` on the host that asks the daemon
- * every 2 s for 30 s (the host network's runner runs up to 8 of them). The SSH path counted its
- * busy refusals in the connection's memory, so every deploy of the leader (every 10 to 20 minutes)
- * started the count over at "ask again in a minute", and each new server tried again at once on
- * connect; this Mac asked every minute for good.
+ * Tries must stay few while a daemon is busy, also when it is reached under two names (box-one over
+ * SSH, box-two over the host network). Each try is one `walnut daemon update` on the host that asks
+ * the daemon every 2 s for 30 s (the host network's runner runs up to 8 of them). A count of busy
+ * refusals kept in a connection's memory starts over with every restart of the leader, so each new
+ * server would try again at once on connect, and a fixed wait of a minute would never grow.
  *
  * So the clock is on disk beside the other hold clocks (acp-upgrade-hold.ts), per Walnut server (its
  * one name for every host name of it, daemon-update-server.ts updateServerName: a refusal one name
- * met holds the others too, 2026-12-10) and the build that runs there, and the wait grows with how long the refusals have lasted
+ * met holds the others too) and the build that runs there, and the wait grows with how long the refusals have lasted
  * (BUSY_RETRY_STEPS, at most DAEMON_BUSY_RETRY_MAX_MS). A path starts no try while the clock says
  * wait (busyRetryLeftMs), a new server included. It ends by itself once the host runs another build
  * (an update went through) or after BUSY_RETRY_STALE_MS with no refusal. Overdue

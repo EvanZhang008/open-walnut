@@ -1,7 +1,7 @@
 /**
- * Which Walnuts a daemon serves, kept beside daemon.version (2026-11-03: a host shared by
- * two people's Walnuts of different builds; each server replaced the daemon with its own
- * build whenever it connected, because a daemon's version is a content hash with no order).
+ * Which Walnuts a daemon serves, kept beside daemon.version. Walnuts of different builds can
+ * share one host, and a daemon's version is a content hash with no order, so without this
+ * record each server would replace the daemon with its own build whenever it connects.
  *
  * The daemon notes every Walnut a server socket speaks for: a bound home
  * (`leader.configure`, `host.slice`) or a named push, and `-` for a server older than
@@ -10,9 +10,9 @@
  * not noted.
  *
  * A server this daemon runs for a leader is that leader's Walnut, not another one
- * (2026-11-23: a host's replica pushed `turns.configure` naming its own data dir from its
- * own-sessions link, so its leader read "another Walnut uses it" and kept an old daemon for
- * four hours). So a home is filed under the Walnut it is (`walnutOf`: a server's data dir is
+ * (a host's replica pushes `turns.configure` naming its own data dir from its own-sessions
+ * link; filed as another Walnut, it would make the leader keep an old daemon that it should
+ * replace). So a home is filed under the Walnut it is (`walnutOf`: a server's data dir is
  * its leader's), and a key an older build filed such a data dir under (`followerHomes`) is
  * dropped from the record. Every note goes through `keyFor`, so no call site can skip it
  * (tests/providers/served-walnuts-follower-guard.test.ts).

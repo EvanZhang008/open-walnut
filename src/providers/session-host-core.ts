@@ -54,7 +54,7 @@ export function desktopAppCandidates(home: string): string[] {
   return [
     '/Applications/Walnut.app',
     path.join(home, 'Applications', 'Walnut.app'),
-    path.join(home, 'workplace', 'myCode', 'walnut', 'desktop', 'Walnut.app'),
+    path.join(home, 'walnut', 'desktop', 'Walnut.app'),
   ];
 }
 

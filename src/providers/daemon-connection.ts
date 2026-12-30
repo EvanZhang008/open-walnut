@@ -4598,17 +4598,17 @@ export class DaemonConnection {
   /**
    * The one rule for "this Mac is still sending on this link's path, so its silence is a queue, not
    * a dead far side" (every liveness closer asks it: the read probe, the quiet check, the ping loop;
-   * tests/providers/daemon-link-busy-rule.test.ts holds them to it). 2026-11-23: a host_exec quiet
-   * check closed clouddev 2 s after the read probe kept it for an upload in flight, and a read probe
-   * closed clouddev while olddev's 34 MB daemon update went up through the same relay connection.
+   * tests/providers/daemon-link-busy-rule.test.ts holds them to it). Without one shared rule, a
+   * host_exec quiet check can close a link the read probe just kept for an upload in flight, and a read
+   * probe can close one host's link while another host's daemon update goes up through the same relay connection.
    * Bytes of every host network link count for each of them: on this Mac they all leave through its
    * one walnut-net. Only for CROSS_LINK_BUSY_MAX_MS after this link last heard anything, though: a
    * machine that went away while another link uploads for minutes is closed, not kept up by bytes
-   * that never were its own (2026-11-23 review). A check after a wake or a network change (not
+   * that never were its own. A check after a wake or a network change (not
    * answered since) never counts them: bytes sent then went into the old path and say nothing of the new one.
    * Beside what was sent in the last PROBE_SENDING_LOOKBACK_MS, bytes sent earlier that no reply or
    * pong has confirmed count too (link-backlog.ts), within the same CROSS_LINK_BUSY_MAX_MS bound
-   * (2026-12-02: ten of clouddev's 27 counted drops closed a link 3 s after the window passed).
+   * (otherwise a link with a queue still draining is closed just after the lookback window passes).
    */
   /** busySending as a read's probe asks it: true while a probe on this link would keep it up for this Mac's own sending. */
   isBusySending(): boolean { return this.busySending('read') }
@@ -5091,8 +5091,8 @@ export class DaemonConnection {
   private async handoverConnection(): Promise<import('../core/offline-handover.js').HandoverConnection> {
     // One journal per daemon, whichever of its names reaches it: the drain runs once at a time for
     // it (journalKey), and its ledger and remap count a row any of its names recorded
-    // (aliases, noteSameJournal). This link still acts as itself (hostKey). 2026-11-23: `newdev` and
-    // `clouddev`, one machine, drained its journal each under its own name, twice at once.
+    // (aliases, noteSameJournal). This link still acts as itself (hostKey). Otherwise `box-one` and
+    // `box-two`, two names of one machine, would each drain its journal, twice at once.
     const { keeper, aliases } = await this.daemonNames()
     this.lastJournalKeeper = keeper
     return {
@@ -6365,12 +6365,11 @@ export class DaemonConnection {
 
   /**
    * Args for a FRESH SSH connection that never rides a shared master, for every
-   * upload. A corporate proxy kills a connection that carries a few MB, and on the
-   * master that took every session on the host down with it. Worse, once the
-   * user's SSH credential has expired the master is the only connection that can
-   * still log in: on 2026-10-14 a 9.6 MB host-server upload over it ended it four
-   * hours after the certificate expired, and the host stayed unreachable until the
-   * user renewed it. A fresh connection the proxy kills costs only itself, and with
+   * upload. A proxy on the path may kill a connection that carries a few MB, and on
+   * the master that takes every session on the host down with it. Worse, once an
+   * SSH credential has expired the master is the only connection that still works:
+   * if an upload ends it, the host stays unreachable until the credential is
+   * renewed. A fresh connection the proxy kills costs only itself, and with
    * an expired credential it simply fails to log in (`ControlPath=none` also keeps
    * it off any master the user's own ssh config keeps).
    */
@@ -7761,8 +7760,8 @@ export class DaemonConnection {
    * one starts). Until the reconnect to the new daemon, at most
    * HANDOVER_WINDOW_MS, the host reads as connected (getDaemonConnectState,
    * getDaemonPoolStatus) and a read waits for the new daemon instead of
-   * answering "Reconnecting" (remote-read-bound.ts): the user asked for a deploy
-   * that shows no break (2026-11-03).
+   * answering "Reconnecting" (remote-read-bound.ts), so that a deploy shows no
+   * break.
    */
   private beginHandover(): void {
     if (!this._connected) return
@@ -9439,14 +9438,12 @@ export class DaemonConnection {
 
       if (needsDeploy) {
         // Strategy: stream the whole gzipped binary in one SSH connection (mux'd
-        // through ControlMaster). Empirically ~5s on success for our 37MB binary,
-        // sha256-verified end-to-end. some corporate SSH proxies kill large
-        // transfers *probabilistically* — at 37MB roughly 60% succeed; at 40MB+
-        // success rate drops sharply (measured 0/2 at 40MB, 0/2 at 45MB). The
-        // proxy decision isn't deterministic on size alone, so we always try
-        // single-stream first (huge win when it works), then fall back to a
-        // chunked path (256KB × N over individual SSH connections) which
-        // survives proxy interference at the cost of being ~10x slower.
+        // through ControlMaster), sha256-verified end-to-end. A long transfer can
+        // be cut on some network paths, and the chance grows with its size. A cut
+        // is not deterministic on size alone, so we always try single-stream
+        // first (much faster when it works), then fall back to a chunked path
+        // (256KB × N over individual SSH connections) which survives such cuts
+        // but is much slower.
         const remotePath = await this.getRemoteDaemonPath()
         // Built once per build of the binary (daemon-gz-cache.ts).
         const gzPath = await ensureDaemonGz(localBinaryPath)
@@ -9494,16 +9491,13 @@ export class DaemonConnection {
     opts: { resume?: { sha256: string }; onProgress?: (sent: number, total: number) => void; pacer?: UploadPacer | null } = {},
   ): Promise<{ chunks: number; totalFailures: number; sent: number }> {
     const pacer = opts.pacer ?? null
-    // 256KB — deep under the corporate proxy’s ~5MB kill threshold AND any per-connection
-    // byte-rate throttling. Larger chunks (1MB) were the main failure mode
-    // pre-2026-05-05: corp proxies would kill ~half the chunks on a ~40MB
-    // binary, blowing past MAX_RETRIES=2, falling back to source deploy,
-    // which then failed on old-glibc hosts — leaving the daemon dead.
+    // 256KB: small enough to finish before a connection is cut or throttled on
+    // an unreliable network path. Larger chunks risk using up the retries and
+    // falling back to source deploy, which fails on old-glibc hosts and leaves
+    // the daemon dead.
     //
-    // Tune by observation, not theory — too small wastes SSH setup overhead
-    // (per-chunk connection cost dominates); too large hits proxy kills.
-    // 256KB was chosen after observing proxy kills consistently at ~1MB and
-    // confirming 256KB survives reliably across proxy variants.
+    // Tune by observation, not theory: too small wastes SSH setup overhead
+    // (per-chunk connection cost dominates); too large risks cut connections.
     const CHUNK_SIZE = CHUNK_BYTES
     const totalChunks = Math.ceil(data.length / CHUNK_SIZE)
     const resume = opts.resume

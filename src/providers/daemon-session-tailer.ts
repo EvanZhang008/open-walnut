@@ -209,7 +209,7 @@ export function createDaemonSessionTailer<W extends { data: WsData; readyState: 
     }
 
     const stderrPath = session.jsonlPath + '.err'
-    // Tailer self-heal (incident 6c8428ac): a per-read error (EMFILE, ...) once froze the read
+    // Tailer self-heal (incident ab0139cd): a per-read error (EMFILE, ...) once froze the read
     // cursor while the CLI kept writing, and Walnut showed idle for a running session. Sustained
     // failure = a stalled tailer: logged (rate-limited), then rebuilt from the last complete line.
     let lastErrorLogTs = 0
@@ -441,7 +441,7 @@ export function createDaemonSessionTailer<W extends { data: WsData; readyState: 
             } else if (parsed.type === 'control_cancel_request' && s.pendingCtrl) {
               // CLI withdrew the request (turn aborted / restart). Without this
               // branch pendingCtrl stays set forever → snapshot waiting=true and
-              // the UI shows a permanent Waiting badge (incident a172ce49).
+              // the UI shows a permanent Waiting badge (incident ab0054cd).
               if (parsed.request_id === s.pendingCtrl.reqId) {
                 s.pendingCtrl = null
                 try { persistRegistry() } catch {}

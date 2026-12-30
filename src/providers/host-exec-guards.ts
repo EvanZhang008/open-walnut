@@ -8,10 +8,10 @@
  *    the wrappers that run another command (`sudo`, `env`, `timeout`, `xargs`).
  *
  * 2. On macOS, places the system asks the person at the Mac about before a
- *    program reads them (TCC). 2026-11-03: `du -sk ~/Library/Caches` through
- *    host_exec on someone else's Mac put a permission dialog on her screen
- *    (tccd AUTHREQ_PROMPTING kTCCServiceMediaLibrary, for this daemon) and du sat
- *    in it at 0.01 s of CPU for 6 minutes. `permissionRisk` names a command that
+ *    program reads them (TCC). `du -sk ~/Library/Caches` through host_exec can
+ *    put a permission dialog on that Mac's screen (tccd AUTHREQ_PROMPTING
+ *    kTCCServiceMediaLibrary, for this daemon), and du then waits in it, using
+ *    almost no CPU, until it is answered. `permissionRisk` names a command that
  *    reads such a place, or walks a tree holding one (`du ~`, `find ~/Library`).
  *    A small table, false negatives accepted: `ls ~`, `cat ~/x`, `du -sh ~/proj`
  *    must never be refused.

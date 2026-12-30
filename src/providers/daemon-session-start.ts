@@ -445,7 +445,7 @@ export function createDaemonSessionStart<W extends object>(deps: DaemonSessionSt
 
     // The FIFO, the stream and the stderr log the CLI starts on (session-spawn-files.ts): made and
     // opened asynchronously, the stream O_APPEND (the daemon appends its marker lines too), a fresh
-    // start's stream a new inode (a new streamEpoch: the 019a7fe5 class).
+    // start's stream a new inode (a new streamEpoch: the ab0001cd class).
     const { pipeFd, outputFd, stderrFd, cronStartOffset, stderrStartOffset } = await prepareSpawnFiles({
       fs,
       execFile: (file, args, options, callback) => execFile(file, args, options, (error) => callback(error)),

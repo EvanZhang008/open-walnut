@@ -3,14 +3,13 @@
  * other adapters advertise models through an ACP session/new handshake.
  *
  * The live path discovers models the same way, but only after establish; a
- * draft has no session to ask, and "models are discovered at session start"
- * rendered as an empty picker (user report 2026-08-31). This probe is the
- * missing read: same adapter argv (resolveAcpArtifacts), same operator env
+ * draft has no session to ask, so without a separate read its picker would be
+ * empty. This probe is that read: same adapter argv (resolveAcpArtifacts), same operator env
  * overlay (engines.<id>.env + mergeAcpSpawnEnv), so what it lists is exactly
  * what the launched session will offer.
  *
  * Request-path safety: the probe carries its own deadline and answers from a
- * cache (successes 10 min, failures 45 s) with in-flight dedupe — an open
+ * cache (successes 10 min, failures 45 s) with in-flight dedupe, so an open
  * picker can never stack adapter spawns or hang a route.
  */
 
@@ -48,16 +47,16 @@ export interface EngineModelCatalog {
   source: 'probe' | 'mock'
 }
 
-// 15s: opencode's cold start measured 2-4s idle but >10s while the machine is
-// under endpoint-agent load — a deadline that only holds on an idle box turns
-// every busy-hour picker open into a cached failure + manual Retry.
+// 15s: opencode's cold start takes a few seconds on an idle machine but can
+// exceed 10s under heavy load. A deadline that only holds on an idle machine
+// turns every picker open under load into a cached failure + manual Retry.
 const PROBE_TIMEOUT_MS = 15_000
 const SUCCESS_TTL_MS = 10 * 60_000
 /** Failures stay cached briefly: a misconfigured engine (no creds) must not
  *  re-spawn its adapter on every picker open, but must recover fast after the
  *  operator fixes the config. */
 const FAILURE_TTL_MS = 45_000
-/** Hard bound on concurrent adapter spawns across ALL keys — see the check
+/** Hard bound on concurrent adapter spawns across ALL keys; see the check
  *  in getEngineModelCatalog. */
 const MAX_INFLIGHT_PROBES = 8
 

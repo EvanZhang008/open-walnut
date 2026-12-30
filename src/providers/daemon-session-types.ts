@@ -137,7 +137,7 @@ export interface SessionData<W = unknown> {
   lastWatcherHealAt?: number
   // Identity of the stream FILE (dev:ino:birthtimeMs, computed at spawn/adopt).
   // Rides every snapshot so walnut can tell "same file, higher v" from "the
-  // file was recreated and v restarted at 0" (incident 019a7fe5). null when
+  // file was recreated and v restarted at 0" (incident ab0001cd). null when
   // stat failed; recomputed lazily by streamEpochOf.
   streamEpoch?: string | null
   // foldState.v of the last fold checkpoint written for this session.

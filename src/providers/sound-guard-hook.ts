@@ -7,10 +7,10 @@
  * sound-rules.ts, shared with the TypeScript twin host_exec runs on the server
  * (sound-guard.ts); one case table runs through both.
  *
- * Why (2026-11-07, at night): a voice test on someone else's Mac ran
- * `ssh mac "osascript -e 'set volume output volume 70 without output muted'"`,
- * then spoke and played music through its speakers. A standing rule in the
- * user's profile did not stop it.
+ * Why: a command can reach the speakers of any machine, also a remote one, as in
+ * `ssh box-one "osascript -e 'set volume output volume 50 without output muted'"`,
+ * and disturb whoever is near it. An instruction in the prompt is only advice to
+ * the model, so the refusal has to be enforced in a hook.
  *
  * What counts as run: every simple command (after `;`, `&`, `|`, `(`, a newline,
  * shell keywords, wrappers such as sudo, env, timeout, xargs), the inside of a

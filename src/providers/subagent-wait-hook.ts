@@ -3,7 +3,7 @@
  * run while a background command it started still runs is asked, once per command, to wait for it
  * in the foreground instead, so the session that launched it is woken once, by its final report.
  *
- * Why (2026-11-19, task mulhj6ie, session f9a5c542): a background subagent ran its tests with
+ * Why (2026-11-19): a background subagent ran its tests with
  * `run_in_background` and ended its run seconds later each time. Claude Code then sends its caller
  * a task-notification "Agent ... is waiting on its own background work" (the result "may be
  * interim"), and starts a turn of the caller for it; when the command ends the subagent resumes,

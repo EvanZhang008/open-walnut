@@ -210,8 +210,8 @@ async function stageRemoteDaemonBinary(
  * The blocks of `gz`'s file that differ from `base` on the host (walnut-file-delta.ts),
  * as a payload whose build reads the rest from `base`; null when it does not fit (no
  * such file, no sha256 tool, an answer cut short, most blocks changed, a JS daemon's
- * runtime). Two builds of one Walnut share most blocks at the same offsets (2026-11-19,
- * home-pc: 415 of 625, so 33 MB of gz to send instead of 85 MB over a link of 30 KB/s).
+ * runtime). Two builds of one Walnut share most blocks at the same offsets, so a delta
+ * sends far less gz than the whole file, which matters most over a slow link.
  */
 async function planHostDelta(io: RemoteDaemonUpdateIo, base: string, gz: () => Buffer | Promise<Buffer>, gzSha256: string): Promise<StagePayload | null> {
   // A JS daemon's service runs node or bun: nothing of a walnut file to share.

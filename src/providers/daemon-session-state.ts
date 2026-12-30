@@ -203,7 +203,7 @@ export function createDaemonSessionState<W extends { data: WsData }>(deps: Daemo
     // C1: disk-rebuild snapshot. No live process backs this sid (it would be in
     // the map), so it is dead, with no pendingCtrl and unknown pid/exitCode. The
     // epoch is stamped from the on-disk file so a pull against a dead session
-    // still lets walnut detect a recreated file (incident 019a7fe5: this IS the
+    // still lets walnut detect a recreated file (incident ab0001cd: this IS the
     // reconcile path).
     const snapshot = assembleSnapshot({
       foldState: coldFold.state,

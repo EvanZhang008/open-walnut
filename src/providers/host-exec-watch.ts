@@ -1,8 +1,8 @@
 /**
  * A host_exec job on a Mac found waiting at a dialog (host-exec-core.ts stops it and says
- * `blocked`). 2026-11-03, on a user's Mac: `security show-keychain-info` sat at a SecurityAgent
- * password dialog, and `du -sk ~/Library/Caches` sat for 7 minutes at 0.01 s of CPU while tccd
- * showed a permission dialog (AUTHREQ_PROMPTING kTCCServiceMediaLibrary) on her screen.
+ * `blocked`). A command such as `security show-keychain-info` can wait at a SecurityAgent password
+ * dialog, and one that reads a protected folder, such as `du -sk ~/Library/Caches`, can wait with
+ * almost no CPU use while tccd shows a permission dialog (AUTHREQ_PROMPTING kTCCServiceMediaLibrary).
  * host-exec-guards.ts refuses what it can see in the line; this catches the rest at run time.
  *
  * ONE watcher per daemon looks at every watched job each IDLE_WINDOW_MS, with one `ps` for all
@@ -11,10 +11,10 @@
  *   - a SecurityAgent that started after the job while a program that can ask for a keychain
  *     item or a password runs in its group (`security`, `codesign`, `sudo`, ...), or
  *   - a tccd prompt whose AUTHREQ_ATTRIBUTION names one of its processes as the accessor.
- * 2026-11-03 review: any SecurityAgent stopped any idle job (the owner unlocking a System Settings
- * pane stopped `python3 -m http.server` and `ssh -N`), and every job read `ps -A` and the log on
- * its own. Never a keychain read. The probes are injected (tests use fakes); the defaults are
- * bounded, asynchronous `ps` and `/usr/bin/log show` calls.
+ * A SecurityAgent alone is not evidence: unlocking a System Settings pane also starts one, and must
+ * not stop an idle `python3 -m http.server` or `ssh -N`. Jobs share the `ps -A` and log reads to
+ * keep the cost bounded. Never a keychain read. The probes are injected (tests use fakes); the
+ * defaults are bounded, asynchronous `ps` and `/usr/bin/log show` calls.
  */
 import path from 'node:path'
 import { execFile } from 'node:child_process'

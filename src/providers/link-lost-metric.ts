@@ -6,14 +6,14 @@
  * (with why) when it was planned:
  *   - 'server-stopping': this server closed it on its own way out. A deploy or an update stops
  *     the server, and on the Mac the server's in-process daemon holds the host network
- *     (walnut-net), so every host it reaches went down with it. 2026-11-24: about one loss an hour
- *     per host from deploys alone; with a flaky home link on top, home-pc read as broken.
+ *     (walnut-net), so every host it reaches goes down with it. Counting these would make a
+ *     healthy host read as broken after a few deploys.
  *   - 'after-signal': the link had not answered since this Mac woke or its network changed (the
- *     recheck after a signal found it gone). 2026-12-02: 9 of clouddev's 27, the Mac's sleeps and
- *     network losses. Counted once for the machine instead, under `host.links_cut`
- *     (core/hosts/links-cut-count.ts): 2026-12-23, nine sleeps in 90 minutes rang nothing.
- *   - the daemon was replaced: 2026-12-02, 7 of clouddev's 27 were swaps of its daemon, most
- *     started by newdev, its SSH name. A loss while any name of the daemon holds an update claim
+ *     recheck after a signal found it gone). The cause is the Mac's sleep or network loss, not the
+ *     host. Counted once for the machine instead, under `host.links_cut`
+ *     (core/hosts/links-cut-count.ts), so repeated sleeps can still raise an alarm.
+ *   - the daemon was replaced: an update swaps the daemon process, and it can be started under
+ *     another name of the same host (its SSH name). A loss while any name of the daemon holds an update claim
  *     (daemon-update-claim.ts) is held, not counted ('held-for-update'), and judged when the link is
  *     back (judgeHeldLoss): a new daemon process there was the update's swap; the same one means the
  *     update did not swap it (a cut upload, a refused try), and the loss counts then. A claim alone

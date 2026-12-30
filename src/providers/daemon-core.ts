@@ -2134,8 +2134,8 @@ export function buildControlResponse(requestId: string, request: Record<string, 
 // scopes the scheduler LOCK to the project directory, not the session. When
 // the creating session's PID looks dead, the current lock holder ADOPTS the
 // task and executes its prompt as a bare user message — with no marker in
-// headless mode (incident 2026-08-09: session B ran session A's multi-hour
-// production KB sync believing the human asked for it; upstream
+// headless mode, so session B can run a long job that session A scheduled
+// while believing the human asked for it (upstream
 // anthropics/claude-code#50300 / #66509, both auto-closed).
 //
 // The daemon can't prevent the adoption (upstream), but it CAN observe it:
@@ -2278,13 +2278,13 @@ export function hasDiskCronInterest(args: {
 //     killing a process is never a reliable way to stop a cron; only CronDelete is.
 //   durable:true — on disk, project-scoped. When the creator's PID looks dead, the
 //     current lock holder ADOPTS the job and its model executes the prompt as a
-//     bare user message with no provenance (lab P2 = the 2026-08-09 incident). The
+//     bare user message with no provenance (lab P2). The
 //     creator reclaims it on resume (lab P3), but every gap is an adoption window,
-//     and the weekly host patch-reboot kills all sessions at once.
-//     Refinement measured live 2026-08-11: a GRACEFUL exit self-cleans — the CLI
+//     and a host reboot kills all sessions at once.
+//     A GRACEFUL exit self-cleans: the CLI
 //     logs "released scheduler lock" and drops its own rows. So the hazard is
-//     specifically an UNGRACEFUL death (SIGKILL, panic, reboot), which is exactly
-//     what happened on 08-09 and what the weekly patch-reboot guarantees. Point 3
+//     specifically an UNGRACEFUL death (SIGKILL, panic, reboot), where no cleanup
+//     runs and the rows stay on disk for another session to adopt. Point 3
 //     below covers precisely that gap, and is a no-op after a clean stop.
 //
 // Upstream documents the opposite ("Tasks are session-scoped") and has not fixed
@@ -2500,7 +2500,7 @@ export function stripDurableTasksForSession(
  * Enforcement point 4: evict ONE orphaned cron by id, on the fire that hijacked us.
  *
  * Point 3 only covers crons created by a session Walnut itself reaps. The 2026-08-13
- * recurrence proved that is the minority case: the creator (e32173e4) was a bare CLI
+ * recurrence proved that is the minority case: the creator was a bare CLI
  * started outside Walnut, so Walnut never saw it live or die, and its durable row sat
  * in a shared monorepo directory hijacking a real session every hour, 22 times.
  *

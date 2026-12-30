@@ -85,8 +85,8 @@ export function createDaemonIdleScan<W extends object>(deps: DaemonIdleScanDeps<
   // Sessions with a running background task (local_bash / local_agent /
   // local_workflow): a wait-style bash task polls silently — its output goes to
   // the task's output_file, NOT the JSONL — so the session looks "idle" for the
-  // task's whole lifetime (incident inc-1786222771315: a "wait for QA phase"
-  // bash task was killed at the 2h mark while derivedRunning was 1).
+  // task's whole lifetime. The plain idle limit would kill such a wait-style
+  // bash task while derivedRunning is still 1.
   // PRINCIPLE: a session with running background work should never be reaped.
   // The Mac-side health monitor implements exactly that (isBackgroundWorkActive
   // → skip, unbounded). This daemon-side cap exists ONLY for the one edge case

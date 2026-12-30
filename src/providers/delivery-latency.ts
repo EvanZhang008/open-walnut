@@ -3,22 +3,20 @@
  * `message delivered {deliveryMs}` and the send.delivery health alarms.
  *
  * Waits that are not the delivery path's are left out or counted apart
- * (2026-11-10: 22 of 37 deliveries over 15 s in two days were the first, three
- * of the longest the second; 2026-11-11, the send.resume alarm: the third and
- * fourth):
+ * (each would otherwise read as a slow delivery and raise a false alarm):
  *
  *  - A line written earlier. A resend after a restart or an unanswered send
  *    (dedupe) that the daemon answers with the line's fate wrote nothing now:
  *    the line went in at its first write, which was measured then. Measuring
- *    it again from the row's enqueue time read 43 ms as 403 s. When the daemon
+ *    it again from the row's enqueue time would count the whole gap. When the daemon
  *    says when it wrote the line (`writtenAt`), that is the wait; else the wait
  *    is unknown and nothing is counted.
  *  - Time this machine slept (sleep-ledger.ts), as far as any server of this
  *    Walnut saw it, and time no server ran at all (a restart, a deploy that
- *    stopped it in a dark wake and started the next one at the lid's opening:
- *    2026-11-21, 1,633 s "slow to wake" of which about 1,600 s were that).
+ *    stopped it in a dark wake and started the next one at the lid's opening,
+ *    which would otherwise read as "slow to wake").
  *  - Time the machine spent in a dark wake (darkWakesOf): a closed laptop woken for a few
- *    seconds between two sleeps, throttled, with nobody at it (2026-12-09: 19.8 s).
+ *    seconds between two sleeps, throttled, with nobody at it.
  *  - Time the session's host link was down (host-link-ledger.ts): the rows wait
  *    for the host, which the host link's own alarm and banner report.
  *  - Time the row was held where no delivery could take it (its `heldSpans`,
@@ -227,10 +225,9 @@ export function deliveryLatency(
  * memory: from the spawn to the delivery (less sleep and a down link), when the
  * session runs on this machine, the CLI's start is most of the wait, and the
  * kernel's memory pressure read warn or critical while it started
- * (memory-pressure.ts: the level behind the stall recorder's `paging`, and what
- * the 2026-11-11 slow starts lined up with: warn from 18:09 to 18:19, normal
- * before and after). The load average is no sign of it here: endpoint agents
- * keep this Mac's load at 40 to 200 with a third of its CPU idle
+ * (memory-pressure.ts: the level behind the stall recorder's `paging`, which
+ * slow starts follow). The load average is no sign of it: background processes
+ * can keep it high while much of the CPU is idle
  * (tests/scripts/load-gate-free-cpu-ratchet.test.ts). Zero otherwise: a remote
  * host's memory is not known here, and a wait Walnut spent before the spawn (its
  * queue, its pre-spawn steps) stays the resume path's.

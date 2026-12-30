@@ -19,7 +19,7 @@
  *     from here used to leave ghost empty "Write •" cards on screen because the
  *     GenericToolCall renderer reads the full `input` dict — and the later
  *     input_json_delta fragments never made it to a renderable shape. Real bug
- *     from session a9f24f9a. We wait for the final assistant line instead.
+ *     from session ab0207cd. We wait for the final assistant line instead.
  *   - input_json_delta: the input of the call content_block_start began; there is
  *     no useful partial UI we can render without reassembling JSON ourselves.
  *   - signature_delta: Anthropic-internal crypto signature for message

@@ -1,6 +1,6 @@
 /**
- * ACP engines on a host other than the primary (2026-10-30, the user: "why clouddev no
- * codex? ... but it should have it"). The primary knows the worker bundle and the
+ * ACP engines on a host other than the primary: an engine installed on a host must be
+ * usable for sessions on that host. The primary knows the worker bundle and the
  * adapter only as paths in its own install, which do not exist on another host. So
  * for a session on another host the primary sends the adapter's DESCRIPTION
  * (`AcpHostAdapterSpec`, from the engine registry) and the host's daemon builds the

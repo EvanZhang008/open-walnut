@@ -2,12 +2,11 @@
  * One Walnut server update delta plan per new file and old file, shared by every host that asks for it
  * (walnut-file-delta.ts planDeltaAgainst).
  *
- * 2026-12-16, after a wake on the Mac: olddev, clouddev and a third host reconnected on the same
- * old build, and each planned the delta to the new linux-x64 file on its own, at the same time:
- * three identical plans (659 blocks, 244 changed, 37,153,947 bytes in 1295 pieces), each unpacking
- * the 172.5 MB file, about 0.65 GB of buffers apiece. A plan depends only on the new file's gz and
+ * After the server's machine wakes, several hosts can reconnect at once on the same old build. If each
+ * planned the delta to the new file on its own, the plans would be identical, and each would unpack the
+ * whole file and hold several times its size in buffers. A plan depends only on the new file's gz and
  * the old file's block hashes (and whether it is cut into pieces), so hosts asking for the same one
- * now wait on one computation, and the result stays PLAN_KEEP_MS for a host that asks just after
+ * wait on one computation, and the result stays PLAN_KEEP_MS for a host that asks just after
  * (at most MAX_KEPT_PLANS, none while memory is short). A plan against another old file is its own
  * computation, run one after another with every other heavy buffer job (heavy-buffers.ts).
  *

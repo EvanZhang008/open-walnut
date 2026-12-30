@@ -1,8 +1,8 @@
 /**
  * The host side of fleet secrets (src/core/secrets/fleet-secrets.ts): the copy
  * of each secret the user shared with THIS host, kept so the host's sessions
- * keep working while the Mac is away (the user, 2026-10-31: "the Mac as a
- * secret manager that replicates it, because the Mac may go down").
+ * keep working while the Mac is away. The Mac is the secret manager and
+ * replicates to hosts, because it may be offline when a session needs a value.
  *
  * Layout, under `$XDG_STATE_HOME/open-walnut/secrets` (secretsRoot):
  *   <name>          the value, exactly as given, mode 0600
@@ -17,8 +17,8 @@
  * its own command, or gets it in its environment when the user said so
  * (`env` + `sessions`), so the value never has to appear in the transcript.
  *
- * The store is per account, shared by every Walnut on the host (2026-11-03: the
- * user's Walnut and another person's on one daemon). A put records its Walnut's
+ * The store is per account, shared by every Walnut on the host (one daemon can
+ * serve more than one Walnut). A put records its Walnut's
  * home as the secret's owner; `sync` (keep these, drop the rest) only drops the
  * secrets its own Walnut wrote, so one Walnut's sync never deletes another's. A
  * row with no home was written by a server older than this: an older server's

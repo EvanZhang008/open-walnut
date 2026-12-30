@@ -57,10 +57,9 @@ export const CHECK_ITEM_ID_MAX = 200;
 export const CHECK_WARNINGS_MAX = 5;
 /**
  * The fire budget: a trigger may fire this many times in a burst, and the budget
- * refills at the same number per 24 hours (one fire back every 24h / cap). It
- * used to be a calendar-day counter, which held a busy trigger for the rest of
- * the host's day once spent (a 5-minute chat monitor on a UTC host went dark at
- * 17:00 Pacific until midnight UTC).
+ * refills at the same number per 24 hours (one fire back every 24h / cap). It is
+ * not a calendar-day counter, because that would hold a busy trigger for the rest
+ * of the host's day once spent, and the host's day may not match the user's.
  */
 export const MAX_FIRES_PER_DAY_DEFAULT = 24;
 export const FIRE_BUDGET_WINDOW_MS = 24 * 60 * 60 * 1000;

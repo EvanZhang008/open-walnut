@@ -7,10 +7,10 @@
  * - sound-guard.ts: the same judge in TypeScript, which host_exec runs on the
  *   server before it asks any host (src/core/hosts/host-exec.ts).
  *
- * Why (2026-11-07, at night): a voice test on someone else's Mac unmuted it at
- * 70% (`ssh mac "osascript -e 'set volume output volume 70 without output muted'"`)
- * and a test then spoke and played music through its speakers. A standing rule
- * in the user's profile did not stop it. Silent ways stay open: `say -o file`,
+ * Why: a command can unmute a machine and set its volume, also over ssh
+ * (`ssh box-one "osascript -e 'set volume output volume 50 without output muted'"`),
+ * and then speak or play through its speakers. An instruction in a prompt does
+ * not enforce silence, so a guard does. Silent ways stay open: `say -o file`,
  * `espeak -w file`, players with a null output, muting, and choosing an output
  * device (a virtual one is the silent way to test audio).
  *
@@ -78,16 +78,15 @@ export function soundAdvice(what: string): string {
 
 /*
  * Real foreground input: the same guard refuses a command that moves or clicks the pointer, types or
- * presses keys into whatever window is in front (2026-11-09: a task session drove cliclick on a Mac
- * while its person watched a video there; telling the session was not enough). A test drives its own
+ * presses keys into whatever window is in front (it would disturb whoever uses the machine, and an
+ * instruction in a prompt does not enforce this). A test drives its own
  * window without it: Playwright's page.click and XCUITest send their events inside the app, and a
  * simulator takes `xcrun simctl io` / idb. A command that truly must drive the screen this way names
  * why on its own line: `WALNUT_INPUT_REASON='<why, 10+ characters>' cliclick ...`. The reason covers everything that
  * command runs (its inline code, a shell line it starts) and only input: sound stays refused.
  *
- * A reason is not enough while the machine's person is using it (2026-12-02: three tasks drove a Mac
- * and its iPhone Mirroring window with a reason of their own, one while its person typed, whose keys
- * landed in the task's search field; two of them drove the same window at once). A command with a
+ * A reason is not enough while the machine's person is using it: their keys could land in the field a
+ * task is driving, and two tasks could drive the same window at once. A command with a
  * reason is "gated": it runs only once the screen gate on that machine lets it (screen-gate.ts: nobody
  * at the keyboard or mouse for a while, or their own yes, and no other task on the screen).
  */
@@ -118,8 +117,7 @@ export const INPUT_VERB_HELP_RE = '^(-h|--help|-V|--version)$'
 /**
  * Every input tool the guard knows by name. A program named after one, `<tool>-<anything>` or
  * `<tool>.<anything>` (a wrapper beside it: `agent-desktop-local`, `peekaboo-local`), is judged as that
- * tool: 2026-12-02 the first click of the incident went through such a wrapper, whose own check an
- * agent's variable switched off.
+ * tool: a wrapper's own check can be switched off by a variable the agent sets, so it is not relied on.
  */
 export const INPUT_TOOL_NAMES = [...INPUT_PROGRAMS, 'peekaboo', ...Object.keys(INPUT_VERB_TOOLS)] as const
 /** Flags of macOS `open` that keep what it opens behind the person's window: -g (background), -j (hidden). */
@@ -145,7 +143,7 @@ export const INPUT_OVER_SSH = 'over ssh: '
 export const INPUT_MODULES = ['pyautogui', 'pynput', 'autopy'] as const
 /**
  * Package runners run the program they name (`npx cliclick`, `bunx peekaboo click`, `uvx pyautogui`,
- * `pipx run ...`, `uv run python -m ...`), so the guard judges that program as if typed (2026-11-11).
+ * `pipx run ...`, `uv run python -m ...`), so the guard judges that program as if typed.
  * Key: the runner and its subcommand words. `value`: its options that take a value (the package of
  * `--package x cmd`, `--from x cmd`), `line`: options whose value is a shell line it runs (`npx -c`),
  * `module`: options whose value is the program itself (`uv run -m pyautogui`). The program word loses its

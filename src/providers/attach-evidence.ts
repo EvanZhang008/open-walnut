@@ -123,7 +123,7 @@ export async function readAttachEvidence(
     return { kind: 'timeout' }
   }
   const streamRead = async (): Promise<StreamEvidence> => {
-    // consumedOffset arms the whale-turn watermark fallback (incident 57b125ab).
+    // consumedOffset arms the whale-turn watermark fallback (incident ab0138cd).
     const read = streamOf(Promise.resolve().then(() => deps.fetchStreamTailFold(sid, record.host, { consumedOffset: record.consumedOffset })))
     const r = await until(read, deadlineAt, deps.now)
     if (r.done) return r.value

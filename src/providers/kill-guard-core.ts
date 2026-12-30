@@ -2,12 +2,11 @@
  * The kill guard: an agent signals only processes its own task started, never many at once by
  * mistake, however the command was written.
  *
- * Why (2026-12-22): a task stopping one test of its own computed "the pid and its children" with an
- * awk whose membership test created the keys it looked up, so the list was every process of the
- * machine (2480 pids). `kill -TERM $pids` ended the host's Walnut server, a model proxy, 25 test
- * runs, 5 lands and 4 sessions before it reached its own shell. Nothing on the command line showed
- * it: no pkill, no pattern, one `kill` of a variable. Only the values the shell passes to kill tell,
- * so the check runs there, right before the signal:
+ * Why: a computed list of "the pid and its children" can be wrong. An awk membership test, for
+ * example, creates the keys it looks up, so the list can grow to every process of the machine, and
+ * `kill -TERM $pids` then ends the host's Walnut server and other tasks' sessions and runs. Nothing
+ * on the command line shows it: no pkill, no pattern, one `kill` of a variable. Only the values the
+ * shell passes to kill tell, so the check runs there, right before the signal:
  *
  *  - `kill` in every bash and zsh under a session or a host_exec run is a shell function
  *    (killGuardShellFile), and `kill`, `pkill`, `killall` run as programs (xargs, find -exec, env,
@@ -210,7 +209,7 @@ if [ -n "\${WALNUT_TASK_DIR-}" ]; then wk_key="WALNUT_TASK_DIR=$WALNUT_TASK_DIR"
 elif [ -n "\${WALNUT_SESSION_ID-}" ]; then wk_key="WALNUT_SESSION_ID=$WALNUT_SESSION_ID"
 elif [ -n "\${WALNUT_HOST_EXEC_JOB-}" ]; then wk_key="WALNUT_HOST_EXEC_JOB=$WALNUT_HOST_EXEC_JOB"
 else wk_key=; fi
-# A task has one id and more than one spelling of its folder: /home and /local/home, a container's
+# A task has one id and more than one spelling of its folder: a symlinked path and its target, a container's
 # mount, a tool that names it by id. All of them are this task.
 wk_id=
 case "\${WALNUT_TASK_DIR-}" in */open-walnut/tasks/*) wk_id=\${WALNUT_TASK_DIR%/}; wk_id=\${wk_id##*/} ;; esac
