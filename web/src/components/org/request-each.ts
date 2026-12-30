@@ -17,7 +17,7 @@ import { replyOfSummary } from '../../../../src/core/org/thread-one-wording';
 import { saysSummary, STATUS5_WORDS, type MessageStatus5, type Status5, type Status5Thread } from '../../../../src/core/org/thread-status5';
 import { replyStatusOf } from './conversation-status';
 import { asksNow, endedOf, endedWord, type Ended } from './decision-ended';
-import { askedAs, gaveTo } from './kept-question';
+import { askedAs, gaveTo, questionNameOf } from './kept-question';
 import { within } from './request-more-answers';
 import { ownPart } from './request-runs';
 import { REPLIED_WORD } from './stay-words';
@@ -80,18 +80,20 @@ function heldBy(t: OrgThread): Held {
 }
 
 /** The question that still stands which the piece `p` of box `b` says (request-decided.ts withQuestionAtHome), and the message it was put under; none: it is no such piece. */
-function standsIn(b: Pick<Box, 'messages'>, p: Pick<Box, 'text' | 'asks'>, t: OrgThread, holders: readonly Holds[]): { r: ThreadReply; under: string } | undefined {
+function standsIn(b: Pick<Box, 'messages'>, p: Pick<Box, 'text' | 'asks' | 'askOf'>, t: OrgThread, holders: readonly Holds[]): { r: ThreadReply; under: string } | undefined {
   const words = flat(ownPart(p.text ?? ''));
-  return p.asks && holders.flatMap((m) => (m.replies ?? []).filter((r) => (m.id === POST || b.messages.some((x) => x.id === m.id)) && asksNow(r, m.replies!, t) && flat(ownPart(r.text).trim() || (r.ask ?? '')) === words).map((r) => ({ r, under: m.id }))).at(-1);
+  if (!p.asks) return undefined;
+  const all = holders.flatMap((m) => (m.replies ?? []).filter((r) => (m.id === POST || b.messages.some((x) => x.id === m.id) || questionNameOf(r) === p.askOf) && asksNow(r, m.replies!, t) && flat(ownPart(r.text).trim() || (r.ask ?? '')) === words).map((r) => ({ r, under: m.id })));
+  return all.find(({ r }) => questionNameOf(r) === p.askOf) ?? all.at(-1);
 }
 /** The thread as it asks the question the piece `p` of box `b` says; none: it says no question that stands. */
-export function askedIn(t: OrgThread, b: Pick<Box, 'messages'>, p: Pick<Box, 'text' | 'asks'>): OrgThread | undefined {
+export function askedIn(t: OrgThread, b: Pick<Box, 'messages'>, p: Pick<Box, 'text' | 'asks' | 'askOf'>): OrgThread | undefined {
   const x = p.asks && standsIn(b, p, t, heldBy(t).holders);
   return x ? askedAs(t, x.r, x.under) : undefined;
 }
 
 /** The piece `p` of box `b` (its own words, or one beside them) as the thread's replies have it. */
-export function eachOf(t: OrgThread, b: Pick<Box, 'messages'>, p: Pick<Box, 'text' | 'at' | 'live' | 'asks' | 'none'>): Each {
+export function eachOf(t: OrgThread, b: Pick<Box, 'messages'>, p: Pick<Box, 'text' | 'at' | 'live' | 'asks' | 'askOf' | 'none'>): Each {
   const served = (t as { status5?: Status5 }).status5?.messages;
   if (!served || p.live || !p.text?.trim()) return { acks: [] };
   const words = ownPart(p.text);

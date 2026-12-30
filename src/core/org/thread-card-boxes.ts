@@ -99,7 +99,7 @@ export interface CardBox<M extends ViewMessage = ViewMessage> {
   /** The same answer as other messages of his hold it, which show it no second time (web request-one-answer.ts): read by this box's one Acknowledge. */
   also?: Array<{ id: string; at: string; words?: string }>;
   /** What else the thread keeps as answers to its messages and no box of the card draws, each with its time (web request-more-answers.ts); `whole`: it holds this box's own words, and is drawn in their place; `note`: news on the way to an answer that he acknowledged; a long run of them takes one row (web request-updates.tsx). */
-  more?: Array<{ at: string; text: string; sid?: string; host?: string; whole?: true; note?: true; none?: true; decided?: string; chose?: Chose; answered?: readonly M[]; over?: string; asks?: true }>;
+  more?: Array<{ at: string; text: string; sid?: string; host?: string; whole?: true; note?: true; none?: true; decided?: string; chose?: Chose; answered?: readonly M[]; over?: string; asks?: true; askOf?: string }>;
   /** Its words answer no question of his (ThreadReply.noAnswer), one of `more` drawn as its own box: his question over them waits on. */
   none?: true;
   /** The question of a decision he made, over the words that asked it (web request-decided.ts). */
@@ -118,6 +118,8 @@ export interface CardBox<M extends ViewMessage = ViewMessage> {
   over?: string;
   /** Its own words (or those of one of `more`) are a question he is asked that the card draws no decision box for (web request-decided.ts withQuestionAtHome). */
   asks?: true;
+  /** Which question of the thread that is: the stored message it is, for two can be put with the same words (2026-12-29: one stood over the other's options). */
+  askOf?: string;
   /** On one of `more` as a box of its own: news on the way to an answer, read. */
   note?: true;
   /** Its answer is drawn in another box of the card: that one, by its kind, its time and his message in it (web request-answered-at.ts). */

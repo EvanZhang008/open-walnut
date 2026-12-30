@@ -54,6 +54,8 @@ export function heldAsAsked(t: OrgThread): OrgThread {
 }
 
 const keyOf = (r: Pick<ThreadReply, 'name' | 'at'>): string => `${r.name} ${r.at}`;
+/** Which question of its thread `r` is, on a thread from before messages had ids too. */
+export const questionNameOf = (r: Pick<ThreadReply, 'id' | 'name' | 'at'>): string => r.id ?? keyOf(r);
 /** Each question of a card he answered on another one while he looks at this: as it asked him, and as that answer ended it. */
 export type Gave = Readonly<Record<string, { asked: ThreadReply; ended: ThreadReply }>>;
 export const withQuestion = (gave: Gave | undefined, g: Gave[string]): Gave => ({ ...gave, [keyOf(g.asked)]: g });

@@ -100,6 +100,8 @@ const FIELDS = ['key', 'ackId', 'kind', 'messages', 'text', 'at', 'saidAt', 'ask
   // Why the agent asks that question no more, under it (request-decided.ts, card-live-words.tsx RowWords).
   'over',
   'asks',
+  // Which question of the thread that is (request-each.ts standsIn).
+  'askOf',
   // News on the way to an answer that he acknowledged; a long run of them takes one row (request-more-answers.ts, request-updates.tsx).
   'note',
   // Where its answer is drawn, when another box of the card draws it (request-answered-at.ts, request-answered-words.ts).

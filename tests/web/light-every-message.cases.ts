@@ -530,6 +530,18 @@ describe.each(VIEWS)('%s, the words of a decision', (v) => {
     try { await show(v, 'reed') } finally { delete SHAPES.reed }
     expect(words(host.querySelector(v === 'in the chat' ? '.chat-thread-card-words' : '.org-thread-decision-words'))).toBe(REED)
   })
+  // 2026-12-29: two questions put with one explanation were told apart by it, so each stood over the options of the last; and beside a decision that has his message, the others had none.
+  afterEach(() => { flags.threads_light_card = true })
+  it.skipIf(v === 'in the chat').each([true, false].flatMap((light) => [[light ? 'the lighter card' : 'today\'s card', 'the words of the others', () => WHY, light], [light ? 'the lighter card' : 'today\'s card', 'words of its own', (n: number) => `${WHY} That is ${n}.`, light]] as const))('%s, of three put under one message of his: each has its own options, with %s', async (_, _how, why, light) => {
+    flags.threads_light_card = light
+    const put = (n: number, ask: string, options: string[], own = false) => reply(n, 90 - n, why(n), { kind: 'ask', from: 'ask', ask, askId: `q${n}`, options, choices: options.map((label, i) => ({ id: `${i + 1}`, label })), ...(own ? {} : { undecided: true, keptOpen: at(30) }) })
+    const ALL = { 'Which posts?': ['Round', 'Square'], 'Which paint?': ['Green', 'White'], 'Which gate?': ['Iron', 'Reed'] }
+    SHAPES.same = { t: () => card({ ...DECIDES, reply: why(3), ask: 'Which gate?', askId: 'q3', needsAt: at(87), replyAt: at(87), options: ALL['Which gate?'].map((label, i) => ({ id: `${i + 1}`, label })), messages: [his(1, 100, 'What do we buy?', Object.entries(ALL).map(([q, options], i) => put(i + 1, q, options, i === 2)))] }) }
+    try { await show(v, 'same') } finally { delete SHAPES.same }
+    const all = words(host), of = Object.keys(ALL).map((q) => all.lastIndexOf(q)).concat(all.length)
+    expect([...host.querySelectorAll('[data-testid="org-answer-option"]')].map((x) => words(x).replace(/^\d/, ''))).toEqual(Object.values(ALL).flat())
+    Object.entries(ALL).forEach(([q, options], i) => expect(all.slice(of[i], of[i + 1]), q).toContain(options.join('')))
+  })
 })
 
 describe.each(['the List', 'By thread'] as const)('%s, the head after his act', (v) => {
