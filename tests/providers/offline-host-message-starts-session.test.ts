@@ -107,7 +107,7 @@ const WAYS: Array<{ way: string; send(w: World, args: Record<string, unknown>, c
       if (quiet) return hold(w, args, call)
       const r = await w.host.handleFollowerPeer(JHOME, {
         kind: 'send', resume: true, online: false, fromSessionId: SID_B, ...(byTask ? { toTaskId: to } : { toSessionId: to, toTaskId: TASK_C }),
-        text: `<walnut-message kind="peer-note" from="Worker">${String(args.text)}</walnut-message>`, dupText: args.text, messageId: mid,
+        text: `<walnut-message kind="peer-note" from="Worker">${String(args.text)}</walnut-message>`, messageId: mid,
         ...(args.expect_reply === false ? {} : { ask: { id: requestIdOfMessage(mid), preview: 'p', secs: 3600 } }), opId: `op-${call}`,
       })
       return !r.ok && (r.error.detail as { why?: string } | undefined)?.why === 'not_started' ? hold(w, args, call) : heard(r)

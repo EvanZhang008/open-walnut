@@ -4,7 +4,8 @@
  * Covers (plan §8):
  * - the 11th send in the rolling window is refused with a correct retryAfterMs
  * - the window sliding past old sends frees slots again
- * - duplicate (sender, target, text) suppression: hit within window, expiry after
+ * - one send tried twice: the same message id, or, with no id, the same bytes seconds apart;
+ *   the same words under a new id are a new message, held only by the window's cap
  * - different senders do not affect each other
  */
 import { describe, it, expect } from 'vitest';
@@ -15,6 +16,7 @@ import {
   PEER_DUP_WINDOW_MS,
   PEER_PENDING_CAP,
 } from '../../../src/core/peers/peer-throttle.js';
+import { RETRY_WINDOW_MS } from '../../../src/core/send-retry.js';
 
 function makeThrottle(start = 1_000_000): { throttle: PeerThrottle; tick: (ms: number) => void } {
   let now = start;
@@ -86,32 +88,37 @@ describe('PeerThrottle — per-sender rolling window', () => {
   });
 });
 
-describe('PeerThrottle — duplicate suppression', () => {
-  it('refuses an identical (sender, target, text) within the dup window', () => {
+describe('PeerThrottle — one send tried twice', () => {
+  it('with no id, the same bytes within seconds are a retry; later they are a new message', () => {
     const { throttle, tick } = makeThrottle();
     expect(throttle.admit('sender', 'target', 'same note').allowed).toBe(true);
     tick(1000);
     const dup = throttle.admit('sender', 'target', 'same note');
-    expect(dup.allowed).toBe(false);
-    if (!dup.allowed) {
-      expect(dup.retryAfterMs).toBe(PEER_DUP_WINDOW_MS - 1000);
-      // A repeat of the words, apart from a refusal for the sender's rate; with no id, never "the very message".
-      expect(dup.repeat).toBe(true);
-      expect(dup.duplicate).toBeUndefined();
-    }
+    // A repeat, apart from a refusal for the sender's rate; with no id, never "the very message".
+    expect(dup).toEqual({ allowed: false, retryAfterMs: RETRY_WINDOW_MS - 1000, repeat: true });
+    expect(throttle.admit('sender', 'target', 'Same note.').allowed).toBe(true);
+    tick(RETRY_WINDOW_MS);
+    expect(throttle.admit('sender', 'target', 'same note').allowed).toBe(true);
   });
 
-  it('marks a second copy of the very message by its id, and a repeat under another id only as a repeat', () => {
+  it('the same id is the very message; the same words under another id are a second message', () => {
     const { throttle, tick } = makeThrottle();
-    expect(throttle.admit('sender', 'target', 'same note', 'qm-1').allowed).toBe(true);
-    tick(1000);
-    expect(throttle.admit('sender', 'target', 'same note', 'qm-1')).toMatchObject({ allowed: false, repeat: true, duplicate: true });
-    const other = throttle.admit('sender', 'target', 'same note', 'qm-2');
-    expect(other).toMatchObject({ allowed: false, repeat: true });
-    expect((other as { duplicate?: true }).duplicate).toBeUndefined();
-    // A send taken back leaves no id behind: the same id is admitted again.
-    throttle.forget('sender', 'target', 'same note');
-    expect(throttle.admit('sender', 'target', 'same note', 'qm-1').allowed).toBe(true);
+    expect(throttle.admit('sender', 'target', 'go on', 'qm-1').allowed).toBe(true);
+    tick(RETRY_WINDOW_MS + 1);
+    expect(throttle.admit('sender', 'target', 'go on', 'qm-1')).toMatchObject({ allowed: false, repeat: true, duplicate: true });
+    expect(throttle.admit('sender', 'target', 'go on', 'qm-2').allowed).toBe(true);
+    expect(throttle.admit('sender', 'target', 'go on').allowed).toBe(true);
+    // Remembered for its window, whatever went after it.
+    expect(throttle.admit('sender', 'target', 'go on', 'qm-1')).toMatchObject({ allowed: false, duplicate: true });
+    tick(PEER_DUP_WINDOW_MS);
+    expect(throttle.admit('sender', 'target', 'go on', 'qm-1').allowed).toBe(true);
+  });
+
+  it('a loop of the same words, each under a new id, stops at the cap', () => {
+    const { throttle } = makeThrottle();
+    const said = Array.from({ length: PEER_SEND_MAX_PER_WINDOW + 5 }, (_, i) => throttle.admit('sender', 'target', 'go on', `qm-${i}`));
+    expect(said.filter((d) => d.allowed).length).toBe(PEER_SEND_MAX_PER_WINDOW);
+    expect(said.at(-1)).toMatchObject({ allowed: false, retryAfterMs: PEER_SEND_WINDOW_MS });
   });
 
   it('a repeat is refused as a repeat even when the sender\'s window is full, and takes no slot', () => {
@@ -122,48 +129,34 @@ describe('PeerThrottle — duplicate suppression', () => {
     expect((throttle.admit('sender', 'target-x', 'new words') as { repeat?: true }).repeat).toBeUndefined();
   });
 
-  it('allows the identical message again after the dup window expires', () => {
-    const { throttle, tick } = makeThrottle();
-    expect(throttle.admit('sender', 'target', 'same note').allowed).toBe(true);
-    tick(PEER_DUP_WINDOW_MS + 1);
-    expect(throttle.admit('sender', 'target', 'same note').allowed).toBe(true);
-  });
-
-  it('treats a different target or text as a distinct message', () => {
+  it('another target or another sender is another message', () => {
     const { throttle } = makeThrottle();
-    expect(throttle.admit('sender', 'target-a', 'note').allowed).toBe(true);
-    expect(throttle.admit('sender', 'target-b', 'note').allowed).toBe(true);
-    expect(throttle.admit('sender', 'target-a', 'other note').allowed).toBe(true);
-  });
-
-  it('scopes duplicates per sender', () => {
-    const { throttle } = makeThrottle();
-    expect(throttle.admit('sender-a', 'target', 'note').allowed).toBe(true);
-    expect(throttle.admit('sender-b', 'target', 'note').allowed).toBe(true);
+    expect(throttle.admit('sender-a', 'target-a', 'note').allowed).toBe(true);
+    expect(throttle.admit('sender-a', 'target-b', 'note').allowed).toBe(true);
+    expect(throttle.admit('sender-b', 'target-a', 'note').allowed).toBe(true);
   });
 });
 
 describe('PeerThrottle — a send that was never delivered', () => {
-  // A failed send must stay retryable, or its message would be lost. A send whose delivery
-  // threw is taken back, so the sender's retry of the same words is not refused as a repeat.
-  it('forget lets the same words in again and frees their slot in the window', () => {
+  // A failed send must stay retryable, or its message would be lost: it is taken back.
+  const undoOf = (d: ReturnType<PeerThrottle['admit']>) => { if (!d.allowed) throw new Error('refused'); return d.undo; };
+
+  it('taken back, the same send goes again and its slot is free', () => {
     const { throttle } = makeThrottle();
+    undoOf(throttle.admit('sender', 'target', 'note'))();
+    undoOf(throttle.admit('sender', 'target', 'note', 'qm-1'))();
     expect(throttle.admit('sender', 'target', 'note').allowed).toBe(true);
-    const at = throttle.admittedAt('sender', 'target', 'note');
-    throttle.forget('sender', 'target', 'note', at);
-    expect(throttle.admit('sender', 'target', 'note').allowed).toBe(true);
-    for (let i = 0; i < PEER_SEND_MAX_PER_WINDOW - 1; i++) expect(throttle.admit('sender', 'target', `n${i}`).allowed).toBe(true);
+    expect(throttle.admit('sender', 'target', 'note', 'qm-1').allowed).toBe(true);
+    for (let i = 0; i < PEER_SEND_MAX_PER_WINDOW - 2; i++) expect(throttle.admit('sender', 'target', `n${i}`).allowed).toBe(true);
     expect(throttle.admit('sender', 'target', 'one more').allowed).toBe(false);
   });
 
-  it('forget never takes back a newer identical send that was delivered', () => {
+  it('a late undo never takes back a newer identical send that was delivered', () => {
     const { throttle, tick } = makeThrottle();
+    const undo = undoOf(throttle.admit('sender', 'target', 'note'));
+    tick(RETRY_WINDOW_MS + 1);
     expect(throttle.admit('sender', 'target', 'note').allowed).toBe(true);
-    const first = throttle.admittedAt('sender', 'target', 'note');
-    throttle.forget('sender', 'target', 'note', first);
-    tick(1000);
-    expect(throttle.admit('sender', 'target', 'note').allowed).toBe(true);
-    throttle.forget('sender', 'target', 'note', first);
+    undo(); undo();
     expect(throttle.admit('sender', 'target', 'note').allowed).toBe(false);
   });
 });

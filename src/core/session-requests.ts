@@ -24,6 +24,7 @@ import { WALNUT_HOME } from '../constants.js';
 import { readJsonFile, writeJsonFile } from '../utils/fs.js';
 import { buildWalnutMessage, sessionHandle } from './peers/walnut-message-tag.js';
 import { createEnvelopeKit, type EnvelopeHandedOn } from './peers/envelope-kit.js';
+import { isRetryOf } from './send-retry.js';
 import { isHeldElsewhereReason } from './sessions/undelivered-requests.js';
 import { log } from '../logging/index.js';
 // What a reply does to a request in each status (a leaf module, so copies read it without this store).
@@ -143,13 +144,13 @@ export interface SessionRequest {
   activeWhy?: string;
   /**
    * The answer that settled it, as a fingerprint (answerDigest), and the asker session it was
-   * delivered to: a later answer with the same words from the same task to the same asker is
-   * the same answer, delivered once (2026-11-04: a worker answered its lead's two open requests
-   * with one text each round, and the lead read every answer twice). Additive, 2026-11.
+   * delivered to: the same bytes again on this request, or seconds later on another one of that
+   * asker's, are the same answer, delivered once (2026-11-04: a worker answered its lead's two open
+   * requests with one text each round, and the lead read every answer twice). Additive, 2026-11.
    */
   answerDigest?: string;
   deliveredTo?: string;
-  /** When that answer went out (ISO): the window SAME_ANSWER_WINDOW_MS counts from it. */
+  /** When that answer went out (ISO): a retry is told by it (send-retry.ts). */
   answeredAt?: string;
   /** Settled by an answer already delivered for this request (sameAnswerOf): its asker read it once. */
   sameAnswerAs?: string;
@@ -202,33 +203,29 @@ export interface ReplyOutbox {
   tries?: number;
 }
 
-/** How long an answer already delivered makes the same words to the same asker a repeat: one
- *  round of answers (the 2026-11-04 pairs came seconds apart), not the same short words hours later. */
-export const SAME_ANSWER_WINDOW_MS = 30 * 60 * 1000;
-
-/** The fingerprint of an answer's words: spacing does not make two answers different. */
+/** The fingerprint of an answer's bytes. */
 export function answerDigest(text: string): string {
-  return createHash('sha256').update(text.replace(/\s+/g, ' ').trim()).digest('hex').slice(0, 24);
+  return createHash('sha256').update(text).digest('hex').slice(0, 24);
 }
 
-/** An answer about to settle a request: its fingerprint, where it goes, and who gives it. */
+/** An answer about to settle a request: which one, its fingerprint, where it goes, and who gives it. */
 export interface AnswerStamp {
+  requestId: string;
   digest: string;
   deliveredTo: string;
   by: { sessionId: string; taskId?: string };
 }
 
 /**
- * The request an answer with these words already went to this asker for, from the same task,
- * within SAME_ANSWER_WINDOW_MS (the row itself counts: an answer repeated on one request).
- * Undefined when the answer is new.
+ * The request this very answer already went to this asker for, from the same task: this one (the same
+ * bytes again change nothing), or another one seconds ago (send-retry.ts). The same words to another
+ * request later are its own answer. Undefined when the answer is new.
  */
 export function sameAnswerOf(rows: readonly SessionRequest[], stamp: AnswerStamp, now = Date.now()): SessionRequest | undefined {
   // Any status: a late answer to a request a turn end already settled (notified) went out too.
-  return rows.find((r) => !r.forwardedTo && !r.sameAnswerAs
-    && r.answerDigest === stamp.digest && r.deliveredTo === stamp.deliveredTo
+  return rows.find((r) => !r.forwardedTo && !r.sameAnswerAs && !!r.answerDigest && !!r.answeredAt && r.deliveredTo === stamp.deliveredTo
     && (r.toSessionId === stamp.by.sessionId || (!!stamp.by.taskId && r.toTaskId === stamp.by.taskId))
-    && !!r.answeredAt && now - Date.parse(r.answeredAt) <= SAME_ANSWER_WINDOW_MS);
+    && isRetryOf({ text: stamp.digest, at: r.id === stamp.requestId ? Date.parse(r.answeredAt) : now }, { text: r.answerDigest, at: Date.parse(r.answeredAt) }));
 }
 
 /** After the work a request was handed on to comes back, the asker's wait lasts this much longer. */

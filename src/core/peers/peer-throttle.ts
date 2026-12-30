@@ -6,16 +6,17 @@
  * SessionAutoContinue.firesInWindow — timestamps array, filter on read):
  *  1. per-sender send cap: max PEER_SEND_MAX_PER_WINDOW sends per
  *     PEER_SEND_WINDOW_MS, regardless of target.
- *  2. duplicate suppression: the same (sender, target, sha1(text)) triple is
- *     refused for PEER_DUP_WINDOW_MS after a successful send.
+ *  2. one send tried twice (send-retry.ts): the same message id again within PEER_DUP_WINDOW_MS, or,
+ *     where neither send has an id, the same bytes within seconds. The same words under a new id are
+ *     a new message: a loop of them is held by the cap of 1 and by PEER_PENDING_CAP, never by its words.
  *
  * `now` is injectable so L1 tests can drive the clock.
  */
-import { createHash } from 'node:crypto';
+import { isRetryOf, RETRY_WINDOW_MS, type Sent } from '../send-retry.js';
 
 export const PEER_SEND_WINDOW_MS = 60_000; // per-sender rolling window
 export const PEER_SEND_MAX_PER_WINDOW = 10;
-export const PEER_DUP_WINDOW_MS = 300_000; // same (sender, target, sha1(text)) suppressed
+export const PEER_DUP_WINDOW_MS = 300_000; // how long an admitted message id is remembered
 export const PEER_PENDING_CAP = 50; // target queue depth via getQueue()
 /**
  * Gateway `tools.call` writes (task_update, task_complete, folder_*, board_*):
@@ -29,15 +30,14 @@ export const GATEWAY_WRITE_WINDOW_MS = 60_000;
 export const GATEWAY_WRITE_MAX_PER_WINDOW = 60;
 
 /**
- * The words of a refusal of the very message that was admitted moments ago: the same sender, target
- * and words under the same message id (a second copy of one send, as a host holds when a session
- * sends twice while the leader is away). Words alone are not that: two sends of the same text under
- * different ids are two messages, refused as any repeat is. An admitted send that throws is
- * forgotten; one whose delivery could not be confirmed keeps its mark.
+ * The words of a refusal of the very message that was admitted moments ago: the same sender and target
+ * under the same message id (a second copy of one send, as a host holds when a session sends twice
+ * while the leader is away). An admitted send that throws is forgotten; one whose delivery could not
+ * be confirmed keeps its mark.
  */
 export const PEER_SAME_MESSAGE_REFUSAL = 'this very message (the same id and words) was already sent to this session';
 
-/** The words of a refusal of a repeat under another message id (or none): the same words, a different message. */
+/** The words of a refusal of a retry that carries no message id: the same bytes, seconds apart. */
 export const PEER_REPEAT_REFUSAL = 'the same words were just sent to this session';
 
 /** Whether a send's refusal, as the op executor words it, says it was the very message already sent (offline-handover.ts drops such a held copy). */
@@ -45,16 +45,16 @@ export function isSameMessageRefusal(message: string): boolean {
   return /^Walnut API error \(throttled\): /.test(message) && message.includes(PEER_SAME_MESSAGE_REFUSAL);
 }
 
-/** Whether it says the words repeat a message just sent: the server's answer for the whole repeat window, so a replay never tries it again. */
-export function isRepeatRefusal(message: string): boolean {
-  return /^Walnut API error \(throttled\): /.test(message) && message.includes(PEER_REPEAT_REFUSAL);
-}
-
 export type ThrottleDecision =
-  | { allowed: true }
   /**
-   * `repeat`: refused because the same words went to this target moments ago, not for the sender's rate.
-   * `duplicate` (with it): the very message admitted before, by its id.
+   * `undo` takes back a send that was never delivered (its delivery threw): its slot in the window and
+   * its mark go, so the sender's retry is admitted, not refused as a repeat of a message that never
+   * arrived (2026-11-23: a failed delivery must stay retryable, or it is lost).
+   */
+  | { allowed: true; undo: () => void }
+  /**
+   * `repeat`: refused as a send this target has already, not for the sender's rate.
+   * `duplicate` (with it): known by its message id.
    */
   | { allowed: false; retryAfterMs: number; repeat?: true; duplicate?: true };
 
@@ -63,10 +63,8 @@ export class PeerThrottle {
   private sends = new Map<string, number[]>();
   /** Per-sender timestamps of admitted gateway writes (its own budget). */
   private writes = new Map<string, number[]>();
-  /** dupKey → timestamp of the last admitted identical send. */
-  private dups = new Map<string, number>();
-  /** dupKey → the message id that send carried, when it had one. */
-  private dupIds = new Map<string, string>();
+  /** Sender and target → the sends admitted lately (pruned on read). */
+  private admitted = new Map<string, Sent[]>();
 
   constructor(private readonly now: () => number = Date.now) {}
 
@@ -80,14 +78,15 @@ export class PeerThrottle {
     const cutoff = t - PEER_SEND_WINDOW_MS;
     const live = (this.sends.get(senderSid) ?? []).filter((ts) => ts >= cutoff);
 
-    // 1. Duplicate suppression, before the window: a repeat takes no slot, and its refusal says what it
-    // is whatever the sender's rate (a held journal's replay reads it, offline-handover.ts).
-    const dupKey = this.dupKey(senderSid, targetSid, text);
-    const lastDup = this.dups.get(dupKey);
-    if (lastDup !== undefined && lastDup > t - PEER_DUP_WINDOW_MS) {
+    // 1. A retry, before the window: it takes no slot, and its refusal says what it is whatever the
+    // sender's rate (a held journal's replay reads it, offline-handover.ts).
+    const sent: Sent = { ...(messageId ? { id: messageId } : {}), text, at: t };
+    const lately = this.lately(senderSid, targetSid, t);
+    const first = lately.find((s) => isRetryOf(sent, s));
+    if (first) {
       this.sends.set(senderSid, live);
-      const same = messageId !== undefined && this.dupIds.get(dupKey) === messageId;
-      return { allowed: false, retryAfterMs: Math.max(1, lastDup + PEER_DUP_WINDOW_MS - t), repeat: true, ...(same ? { duplicate: true as const } : {}) };
+      const until = first.at + (first.id ? PEER_DUP_WINDOW_MS : RETRY_WINDOW_MS);
+      return { allowed: false, retryAfterMs: Math.max(1, until - t), repeat: true, ...(first.id ? { duplicate: true as const } : {}) };
     }
 
     // 2. Per-sender rolling window.
@@ -101,32 +100,20 @@ export class PeerThrottle {
 
     live.push(t);
     this.sends.set(senderSid, live);
-    this.dups.set(dupKey, t);
-    if (messageId !== undefined) this.dupIds.set(dupKey, messageId); else this.dupIds.delete(dupKey);
-    this.pruneDups(t);
-    return { allowed: true };
-  }
-
-  /**
-   * Take back an admitted send that was never delivered (its delivery threw): its slot in the
-   * window and its duplicate mark go, so the sender's retry of the same words is admitted, not
-   * refused as a repeat of a message that never arrived (2026-11-23: a failed delivery must stay
-   * retryable, or the message is lost).
-   */
-  forget(senderSid: string, targetSid: string, text: string, admittedAt?: number): void {
-    const key = this.dupKey(senderSid, targetSid, text);
-    const at = this.dups.get(key);
-    if (at === undefined || (admittedAt !== undefined && at !== admittedAt)) return;
-    this.dups.delete(key);
-    this.dupIds.delete(key);
-    const live = this.sends.get(senderSid);
-    const i = live?.lastIndexOf(at) ?? -1;
-    if (live && i >= 0) live.splice(i, 1);
-  }
-
-  /** When the last admitted identical send was recorded (forget's guard against a newer one). */
-  admittedAt(senderSid: string, targetSid: string, text: string): number | undefined {
-    return this.dups.get(this.dupKey(senderSid, targetSid, text));
+    // Told by its id, a message's words are not kept.
+    const kept: Sent = sent.id ? { ...sent, text: '' } : sent;
+    const pair = pairKey(senderSid, targetSid);
+    this.admitted.set(pair, [...lately, kept]);
+    this.prune(t);
+    const undo = (): void => {
+      const list = this.admitted.get(pair) ?? [];
+      if (!list.includes(kept)) return;
+      this.admitted.set(pair, list.filter((s) => s !== kept));
+      const slots = this.sends.get(senderSid);
+      const slot = slots?.lastIndexOf(t) ?? -1;
+      if (slots && slot >= 0) slots.splice(slot, 1);
+    };
+    return { allowed: true, undo };
   }
 
   /**
@@ -135,7 +122,7 @@ export class PeerThrottle {
    * is legitimate and must not be swallowed as a "duplicate". Its own
    * per-sender window (GATEWAY_WRITE_MAX_PER_WINDOW), apart from peer sends.
    */
-  admitWrite(senderSid: string): ThrottleDecision {
+  admitWrite(senderSid: string): { allowed: true } | Extract<ThrottleDecision, { allowed: false }> {
     const t = this.now();
     const cutoff = t - GATEWAY_WRITE_WINDOW_MS;
     const live = (this.writes.get(senderSid) ?? []).filter((ts) => ts >= cutoff);
@@ -148,17 +135,15 @@ export class PeerThrottle {
     return { allowed: true };
   }
 
-  private dupKey(senderSid: string, targetSid: string, text: string): string {
-    const hash = createHash('sha1').update(text).digest('hex');
-    return `${senderSid}\u0000${targetSid}\u0000${hash}`;
+  private lately(senderSid: string, targetSid: string, t: number): Sent[] {
+    return (this.admitted.get(pairKey(senderSid, targetSid)) ?? []).filter((s) => s.at > t - PEER_DUP_WINDOW_MS);
   }
 
-  /** Keep the dup map from accumulating one entry per message ever sent. */
-  private pruneDups(t: number): void {
-    if (this.dups.size < 256) return;
-    const cutoff = t - PEER_DUP_WINDOW_MS;
-    for (const [key, ts] of this.dups) {
-      if (ts <= cutoff) { this.dups.delete(key); this.dupIds.delete(key); }
-    }
+  /** Keep the map from holding one entry per pair that ever spoke. */
+  private prune(t: number): void {
+    if (this.admitted.size < 256) return;
+    for (const [key, list] of this.admitted) if (list.every((s) => s.at <= t - PEER_DUP_WINDOW_MS)) this.admitted.delete(key);
   }
 }
+
+const pairKey = (senderSid: string, targetSid: string): string => `${senderSid}\u0000${targetSid}`;

@@ -1524,8 +1524,8 @@ async function applyRecord(
         const { asHeldReplay } = await import('./offline-merge/held-replay-mark.js');
         const { callId } = recordCall(host, record);
         const r = await asHeldReplay(callId, record.callerSid, () => executeOp(record.op, args, { callerSid: record.callerSid, callerHost: host, origin: hostOrigin(host), ...(callId ? { callId } : {}) }), { threadId: record.newThread });
-        // A held send the server refuses as the very message it took moments ago (the same caller, target,
-        // words and message id: its earlier copy in this journal, held twice while the leader was away).
+        // A held send the server refuses as the very message it took moments ago (the same caller, target
+        // and message id: its earlier copy in this journal, held twice while the leader was away).
         // That copy was admitted, so this one is taken as done: never tried again or lettered
         // (2026-12-07: retried inside the repeat window until given up, a letter to the user for a
         // message that had arrived, and nine later records waiting three minutes behind it).
@@ -1535,7 +1535,6 @@ async function applyRecord(
           log.session.info('offline handover: a held send is a second copy of one already sent; dropped', { host, op: record.op, callerSid: record.callerSid, seq: record.seq });
           return;
         }
-        // The same words under another id are another message: the server's refusal of it stands (replayFailure).
         // A create the host ARMED (its record carries the trigger it runs) needs the host's daemon and
         // the routines engine right now: an answer that says either is away (a 5xx, a timeout) is tried
         // again, never taken as a refusal that would lift the hold of a trigger the host has run for

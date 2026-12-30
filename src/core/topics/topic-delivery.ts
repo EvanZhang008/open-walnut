@@ -163,7 +163,7 @@ export async function deliver(topic: Topic, message: TopicMessage, plan: Deliver
     }
     const text = topicWakeText({ topic, member, unread: unreadFor(topic, member, message.id), userName: opts.userName, closing: opts.closing });
     if (message.author !== 'human' && message.author !== 'walnut' && !opts.closing) {
-      const decision = throttle.admit(`topic:${topic.id}:${message.author}`, target.sessionId, text);
+      const decision = throttle.admit(`topic:${topic.id}:${message.author}`, target.sessionId, text, message.id);
       if (!decision.allowed) {
         outcome.refused.push({ member: id, why: 'throttled' });
         continue;

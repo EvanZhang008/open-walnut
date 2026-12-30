@@ -100,7 +100,7 @@ describe('ratchet: every envelope names its sender by the task', () => {
     const bad: string[] = []
     for (const file of sources()) {
       const text = fs.readFileSync(file, 'utf8')
-      const re = /\b(?:kit\.|handoff\.)?(buildPeerWrapper|buildReplyDeliveryText|buildForkHandoffNotice|wentPastLine|youDecideLine|handledByNearerLine|nearerGotItTooLine)\(/g
+      const re = /\b(?:kit\.|handoff\.)?(buildPeerWrapper|buildReplyDeliveryText|buildForkHandoffNotice|wentPastLine|youDecideLine|handledByNearerLine)\(/g
       for (let m = re.exec(text); m; m = re.exec(text)) {
         const before = text.slice(Math.max(0, m.index - 20), m.index)
         if (/function\s*$/.test(before)) continue

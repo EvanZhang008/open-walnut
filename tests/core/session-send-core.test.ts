@@ -82,7 +82,7 @@ import {
   resolveCaller,
   resolveSendTarget,
 } from '../../src/core/sessions/session-send-core.js';
-import { PEER_PENDING_CAP, PEER_REPEAT_REFUSAL, isRepeatRefusal, isSameMessageRefusal } from '../../src/core/peers/peer-throttle.js';
+import { PEER_PENDING_CAP, PEER_REPEAT_REFUSAL, isSameMessageRefusal } from '../../src/core/peers/peer-throttle.js';
 import { parseWalnutMessage } from '../../src/core/peers/walnut-message-tag.js';
 import { notePluginName } from '../../src/core/plugins/plugin-caller.js';
 import { parseSessionEnvelopes } from '../../src/lib/history-session-envelope.js';
@@ -584,7 +584,7 @@ describe('performSessionSend — who is speaking decides the envelope', () => {
     ];
 
     await performSessionSend({ to: 'sess-target-1', text: 'identical note', callerSid: 'sess-caller-3' });
-    // Same sender + same target + same text inside the dup window.
+    // Same sender, same target, same bytes, no id, at once: one send tried twice (send-retry.ts).
     const err = await expectSendError(
       performSessionSend({ to: 'sess-target-1', text: 'identical note', callerSid: 'sess-caller-3' }),
       'throttled', 429,
@@ -597,12 +597,11 @@ describe('performSessionSend — who is speaking decides the envelope', () => {
     expect(err.detail?.repeat).toBe(true);
     expect(err.detail?.duplicate).toBeUndefined();
     const asTheExecutorWordsIt = `Walnut API error (throttled): ${err.message}`;
-    expect(isRepeatRefusal(asTheExecutorWordsIt)).toBe(true);
     expect(isSameMessageRefusal(asTheExecutorWordsIt)).toBe(false);
     expect(sendMessageToSession).toHaveBeenCalledTimes(1);
   });
 
-  it('a second copy of the very message (the same id and words) is refused as that; the same words under another id as a repeat', async () => {
+  it('a second copy of the very message (the same id and words) is refused as that; the same words under another id go', async () => {
     sessions = [
       rec('sess-caller-4', { title: 'Caller' }),
       rec('sess-target-1', { title: 'Target' }),
@@ -615,18 +614,11 @@ describe('performSessionSend — who is speaking decides the envelope', () => {
     expect(copy.detail).toMatchObject({ repeat: true, duplicate: true });
     // What a held journal's replay reads (offline-handover.ts), through the executor's wording of the answer.
     expect(isSameMessageRefusal(`Walnut API error (throttled): ${copy.message}`)).toBe(true);
-    expect(isRepeatRefusal(`Walnut API error (throttled): ${copy.message}`)).toBe(false);
-    const other = await expectSendError(
-      performSessionSend({ to: 'sess-target-1', text: 'the numbers are in', callerSid: 'sess-caller-4', messageId: 'qm-numbers-2' }),
-      'throttled', 429,
-    );
-    expect(other.detail?.duplicate).toBeUndefined();
-    expect(isSameMessageRefusal(`Walnut API error (throttled): ${other.message}`)).toBe(false);
-    expect(isRepeatRefusal(`Walnut API error (throttled): ${other.message}`)).toBe(true);
+    await performSessionSend({ to: 'sess-target-1', text: 'the numbers are in', callerSid: 'sess-caller-4', messageId: 'qm-numbers-2' });
     // Neither wording on another code, or outside the executor's opening, counts.
     expect(isSameMessageRefusal(`Walnut API error (conflict): ${copy.message}`)).toBe(false);
     expect(isSameMessageRefusal(copy.message)).toBe(false);
-    expect(sendMessageToSession).toHaveBeenCalledTimes(1);
+    expect(sendMessageToSession).toHaveBeenCalledTimes(2);
   });
 });
 
@@ -708,7 +700,7 @@ describe('performSessionSend — expect_reply', () => {
       rec('sess-work', { title: 'Water the roses', taskId: 'task-work' }), rec('sess-sub', { title: 'Fix the hose', taskId: 'task-sub' }),
       rec('sess-other', { title: 'Paint the shed', taskId: 'task-other' }),
     ];
-    // Each its own words: the peer throttle drops a repeat of the same text.
+    // Each its own words: with no id, the same bytes at once are one send tried twice.
     let n = 0;
     const send = (from: string, to: string, extra: Record<string, unknown> = {}) =>
       performSessionSend({ to, text: `The page is live (${++n}).`, callerSid: from, ...extra });
@@ -970,8 +962,8 @@ describe('performSessionSend — in_reply_to', () => {
   /**
    * One answer is delivered once (2026-11-04: a worker answered its lead's two open requests
    * with the same text, one task_send each, and the lead read every answer twice, ten times
-   * overnight). Any repeat of words already delivered to the same asker by the same task
-   * settles with them and is not delivered again, whatever request it names.
+   * overnight). The very answer again, on the same request or seconds later on another one of
+   * that asker's, settles with the first and is not delivered again (send-retry.ts).
    */
   describe('the same answer to the same asker is delivered once', () => {
     const ANSWER = 'CI run 41: all green, pushed 9b20c406a.';
@@ -980,7 +972,7 @@ describe('performSessionSend — in_reply_to', () => {
       const a = await armRequest({ toTaskId: 'task-target' });
       const b = await armRequest({ toTaskId: 'task-target' });
       const first = await performSessionSend({ text: ANSWER, inReplyTo: a.id, callerSid: TARGET });
-      const second = await performSessionSend({ text: `${ANSWER}\n`, inReplyTo: b.id, callerSid: TARGET });
+      const second = await performSessionSend({ text: ANSWER, inReplyTo: b.id, callerSid: TARGET });
       expect(first.sameAnswerAs).toBeUndefined();
       expect(second).toMatchObject({ repliedTo: b.id, sameAnswerAs: a.id, targetSessionId: ASKER });
       // Only the first went into the asker's session as an answer.
@@ -1045,15 +1037,17 @@ describe('performSessionSend — in_reply_to', () => {
       expect(deliveredText(1)).not.toContain(ANSWER);
     });
 
-    it('the same words long after (past SAME_ANSWER_WINDOW_MS) are a new answer', async () => {
+    it('the same words to another request a minute later are its own answer; on the same request they change nothing', async () => {
       const a = await armRequest({ toTaskId: 'task-target' });
       const b = await armRequest({ toTaskId: 'task-target' });
       await performSessionSend({ text: ANSWER, inReplyTo: a.id, callerSid: TARGET });
       const store = JSON.parse(fs.readFileSync(REQUESTS_FILE, 'utf-8')) as { requests: Array<{ id: string; answeredAt?: string }> };
-      store.requests.find((r) => r.id === a.id)!.answeredAt = new Date(Date.now() - 31 * 60_000).toISOString();
+      store.requests.find((r) => r.id === a.id)!.answeredAt = new Date(Date.now() - 60_000).toISOString();
       fs.writeFileSync(REQUESTS_FILE, JSON.stringify(store), 'utf-8');
       const second = await performSessionSend({ text: ANSWER, inReplyTo: b.id, callerSid: TARGET });
       expect(second.sameAnswerAs).toBeUndefined();
+      expect(sendMessageToSession).toHaveBeenCalledTimes(2);
+      expect((await performSessionSend({ text: ANSWER, inReplyTo: a.id, callerSid: TARGET })).sameAnswerAs).toBe(a.id);
       expect(sendMessageToSession).toHaveBeenCalledTimes(2);
     });
 
@@ -1290,7 +1284,7 @@ describe('performSessionSend — an answer to a handed-on request goes to the or
    * The worker answered both in one task_send at 06:54Z: Main read the answer as the answer to its
    * request and the lead read it as the answer to its own, and within a minute both told the user
    * they had decided the same switch. The nearer asker (the lead) decides and tells the user;
-   * Main's copy says so. Replayed here in each order the answers can come in.
+   * Main's copy says so. Only one call is one answer: two calls are two, whatever their words.
    */
   describe('one answer reaching two askers of one chain: the nearer one decides', () => {
     const ANSWER = 'The phone plugin works. Turn the switch on or not, and who does it: your call.';
@@ -1332,34 +1326,18 @@ describe('performSessionSend — an answer to a handed-on request goes to the or
       note?.markTold();
     });
 
-    it('in two calls, the lead\'s first: the same marks', async () => {
+    it.each([['the lead\'s first', 0], ['Main\'s first', 1]])('in two calls, %s: two answers, and nobody is told the other one handles it', async (_order, first) => {
       const { b, c } = await chainAndOwn();
-      await performSessionSend({ text: ANSWER, inReplyTo: c.id, callerSid: WORKER });
-      await performSessionSend({ text: ANSWER, inReplyTo: b.id, callerSid: WORKER });
-      expect(dispatched(0).sid).toBe(LEAD);
-      expect(dispatched(1).sid).toBe(MAIN);
-      expect(deliveredText(1)).toContain(MAIN_MARK);
+      const order = first === 0 ? [c.id, b.id] : [b.id, c.id];
+      for (const inReplyTo of order) await performSessionSend({ text: 'Done.', inReplyTo, callerSid: WORKER });
+      expect([dispatched(0).sid, dispatched(1).sid].sort()).toEqual([LEAD, MAIN].sort());
       const { pendingStatusNote } = await import('../../src/core/sessions/status-push.js');
-      const note = pendingStatusNote(LEAD);
-      expect(note?.text).toContain('You decide what follows and tell the user');
-      note?.markTold();
-    });
-
-    it('in two calls, Main\'s first: the lead\'s copy says it decides, and Main is told the lead handles it', async () => {
-      const { a, b, c } = await chainAndOwn();
-      await performSessionSend({ text: ANSWER, inReplyTo: b.id, callerSid: WORKER });
-      expect(dispatched(0).sid).toBe(MAIN);
-      expect(deliveredText(0)).not.toContain('You need not decide');
-      await performSessionSend({ text: ANSWER, inReplyTo: c.id, callerSid: WORKER });
-      expect(dispatched(1).sid).toBe(LEAD);
-      expect(deliveredText(1)).toContain(`answered your ${b.id} (it carried ${a.id}) with this same answer`);
-      expect(deliveredText(1)).toContain('You decide what follows and tell the user; "Main" (task-main) does not.');
-      const { pendingStatusNote } = await import('../../src/core/sessions/status-push.js');
-      const main = pendingStatusNote(MAIN);
-      expect(main?.text).toContain(`"Personal lead" (task-lead) got the same answer from "Worker" (task-worker) as your answer to ${a.id}`);
-      expect(main?.text).toContain('You need not decide anything here or tell the user.');
-      main?.markTold();
-      pendingStatusNote(LEAD)?.markTold();
+      const lead = pendingStatusNote(LEAD);
+      const all = [deliveredText(0), deliveredText(1), lead?.text ?? '', pendingStatusNote(MAIN)?.text ?? ''].join('\n');
+      expect(all).not.toContain('You need not decide');
+      expect(all).not.toContain('You decide what follows');
+      expect(lead?.text).toContain('Nothing to relay');
+      lead?.markTold();
     });
 
     it('the lead\'s question asked before the hand-off, answered in the same call: still the lead\'s to decide', async () => {
@@ -1369,16 +1347,6 @@ describe('performSessionSend — an answer to a handed-on request goes to the or
       await performSessionSend({ text: ANSWER, inReplyTo: c.id, alsoAnswers: [b.id], callerSid: WORKER });
       expect(dispatched(1).sid).toBe(MAIN);
       expect(deliveredText(1)).toContain(MAIN_MARK);
-    });
-
-    it('in two calls, an older same-words answer to the lead from before the hand-off is not this chain\'s', async () => {
-      const { createSessionRequest } = await import('../../src/core/session-requests.js');
-      const old = await createSessionRequest({ fromSessionId: LEAD, fromTaskId: 'task-lead', toSessionId: WORKER, toTaskId: 'task-worker', text: 'status?' });
-      await performSessionSend({ text: ANSWER, inReplyTo: old.id, callerSid: WORKER });
-      const { b } = await chain();
-      await performSessionSend({ text: ANSWER, inReplyTo: b.id, callerSid: WORKER });
-      expect(dispatched(1).sid).toBe(MAIN);
-      expect(deliveredText(1)).not.toContain('You need not decide');
     });
 
     it('a group led by Main\'s own direct request still carries the mark (the answer up the chain leads it)', async () => {
@@ -1434,17 +1402,6 @@ describe('performSessionSend — an answer to a handed-on request goes to the or
       const note = pendingStatusNote(LEAD);
       expect(note?.text).toContain('You decide what follows and tell the user');
       expect(note?.text).not.toContain('Nothing to relay');
-      note?.markTold();
-    });
-
-    it('two different answers are two answers: no marks', async () => {
-      const { b, c } = await chainAndOwn();
-      await performSessionSend({ text: 'It runs on the phone.', inReplyTo: c.id, callerSid: WORKER });
-      await performSessionSend({ text: 'Done: the plugin is in.', inReplyTo: b.id, callerSid: WORKER });
-      expect(deliveredText(1)).not.toContain('You need not decide');
-      const { pendingStatusNote } = await import('../../src/core/sessions/status-push.js');
-      const note = pendingStatusNote(LEAD);
-      expect(note?.text).toContain('Nothing to relay');
       note?.markTold();
     });
   });
@@ -2093,7 +2050,7 @@ describe('routeWorkerQuestion: a worker AskUserQuestion goes to its leader', () 
 
   it('a replay of the same CLI request answers from the first route, without asking the leader twice', async () => {
     const { routeWorkerQuestion } = await import('../../src/core/sessions/worker-question.js');
-    // Its own question text: the peer throttle suppresses a duplicate send.
+    // Its own question text: with no id, the same bytes at once are one send tried twice.
     const input = { questions: [{ question: 'Is the rollout done?' }] };
     const first = await routeWorkerQuestion({ sessionId: WORKER, taskId: 'task-work-r', requestId: 'req-2', input });
     const again = await routeWorkerQuestion({ sessionId: WORKER, taskId: 'task-work-r', requestId: 'req-2', input });

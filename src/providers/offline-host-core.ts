@@ -3048,18 +3048,18 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
   const PEER_SEND_WINDOW_MS = 60_000
   const PEER_SEND_MAX = 10
   const PEER_DUP_WINDOW_MS = 300_000
-  /** Per-sender send times, and (sender, target, text) → last send: the server's own peer throttle rules. */
+  /** Per-sender send times, and (sender, target, message id) → when it went: the server's own peer throttle rules. */
   const peerSends = new Map<string, number[]>()
   const peerDups = new Map<string, number>()
 
-  function admitPeerSend(sender: string, target: string, text: string): GatewayResult | null {
+  function admitPeerSend(sender: string, target: string, mid: string): GatewayResult | null {
     const now = deps.now()
     const recent = (peerSends.get(sender) ?? []).filter((t) => now - t < PEER_SEND_WINDOW_MS)
     if (recent.length >= PEER_SEND_MAX) {
       peerSends.set(sender, recent)
       return fail('throttled', 'peer send throttled: do not retry in a loop', { retryAfterMs: Math.max(1, recent[0] + PEER_SEND_WINDOW_MS - now) })
     }
-    const dupKey = `${sender}|${target}|${deps.keyOf(text)}`
+    const dupKey = `${sender}|${target}|${mid}`
     const last = peerDups.get(dupKey)
     if (last !== undefined && now - last < PEER_DUP_WINDOW_MS) {
       return fail('throttled', 'the same message was just sent to this session: do not resend', { retryAfterMs: Math.max(1, last + PEER_DUP_WINDOW_MS - now) })
@@ -3133,7 +3133,7 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
     // A complete target (and a forced reopen of one) is the server's to decide, as is a lead that handed over.
     if (completeTask(home, target.taskId)) return null
     if (target.taskId && tasksWithOverlay(home).some((t) => t.id === target.taskId && t.handed_over_to)) return null
-    const denied = admitPeerSend(callerSid, target.sid, text) ?? roomFor(home)
+    const denied = admitPeerSend(callerSid, target.sid, mid) ?? roomFor(home)
     if (denied) return denied
     const slice = slices.get(home)!
     const me = callerIdentity(home, callerSid)
@@ -3510,7 +3510,7 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
       // The brakes the same message meets on this host's own path: the server's peer throttle while
       // it answers (handleLocal), the away write budget otherwise (opTaskSend); a full journal either way.
       // A start met them already (startForMessage).
-      const denied = start ? null : (online ? admitPeerSend(from, to, str(req.dupText) || text) : admitWrite(from)) ?? roomFor(home)
+      const denied = start ? null : (online ? admitPeerSend(from, to, mid) : admitWrite(from)) ?? roomFor(home)
       if (denied) return denied
       const toTaskId = str(req.toTaskId) || undefined
       const secs = rules.clampReplyTimeoutSecs(typeof ask?.secs === 'number' ? ask.secs : undefined)

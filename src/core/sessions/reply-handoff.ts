@@ -140,79 +140,27 @@ export function wentPastLine(opts: {
  * Main as the answer to rq-A and to the lead as the answer to rq-C; within a minute both told the
  * user they had decided the same thing. Then the asker nearest the worker (the lead) decides what
  * follows and tells the user; the farther one (Main) reads the answer marked as handled.
- * The rows below are the answers' fingerprints (session-requests.ts answerDigest), so the same
- * holds when the worker sends the two in separate calls, in either order.
+ *
+ * `answered`: the requests that one call has answered so far (performReplies answers the askers
+ * themselves first). Two calls are two answers, whatever their words: neither copy says who decides.
+ * `passed`: the asks in between, nearest first. `nearer` is the request of the nearest of their
+ * askers that got this answer itself, `nearerAsks` the asks in `passed` that asker made (by task,
+ * whichever session made them): it decides on each.
  */
-const answeredBy = (r: SessionRequest, by: { sessionId: string; taskId?: string }): boolean =>
-  r.toSessionId === by.sessionId || (!!by.taskId && r.toTaskId === by.taskId);
-const recent = (r: SessionRequest, now: number, windowMs: number): boolean =>
-  !!r.answeredAt && now - Date.parse(r.answeredAt) <= windowMs;
-
-interface MarkInput {
-  digest: string;
-  by: { sessionId: string; taskId?: string };
-  now: number;
-  windowMs: number;
-  /** Who asked, by task (a lead that moved to a new session is the same asker); its session id when it has none. */
-  askerOf: (sessionId: string) => string;
-  /** The requests one task_send answers together (performReplies): related whenever they were asked. */
-  together?: readonly string[];
-}
-
-/**
- * A direct answer with these words from this replier to the asker of one of `passed` (the
- * chain's asks in between, nearest first), asked since that ask handed the work on: the nearest
- * that read it is the one who decides. Pure.
- */
-export function sameAnswerNearer(rows: readonly SessionRequest[], passed: readonly SessionRequest[], opts: MarkInput): SessionRequest | undefined {
-  const direct = rows.filter((r) => !r.forwardedTo && !r.sameAnswerAs && r.answerDigest === opts.digest
-    && answeredBy(r, opts.by) && recent(r, opts.now, opts.windowMs));
-  for (const ask of passed) {
-    const hit = direct.find((r) => r.id !== ask.id && opts.askerOf(r.fromSessionId) === opts.askerOf(ask.fromSessionId)
-      && (!!opts.together?.includes(r.id) || Date.parse(r.createdAt) >= Date.parse(ask.createdAt)));
-    if (hit) return hit;
-  }
-  return undefined;
-}
-
-/**
- * Another request of `request`'s asker, handed on to this replier, whose answer with these
- * words already went past it to the chain's outer asker (`deliveredTo`, as the answer to
- * `forwardedTo`). Pure.
- */
-export function sameAnswerFarther(rows: readonly SessionRequest[], request: SessionRequest, opts: MarkInput): SessionRequest | undefined {
-  const asker = opts.askerOf(request.fromSessionId);
-  return rows.find((r) => r.id !== request.id && !!r.forwardedTo && !!r.deliveredTo
-    && Date.parse(request.createdAt) >= Date.parse(r.createdAt)
-    && r.answerDigest === opts.digest && opts.askerOf(r.fromSessionId) === asker && opts.askerOf(r.deliveredTo) !== asker
-    && answeredBy(r, opts.by) && recent(r, opts.now, opts.windowMs));
-}
-
-/**
- * What an answer about to go out means for a chain it is part of (performReply): going past the
- * asks in between (`passed`: up the chain, or past the asks that handed a request on to the task
- * answering it directly), the nearest of their askers that read these words itself (`nearer`);
- * going to an asker with none, its handed-on request these words already went past (`farther`).
- */
-export async function chainAnswerMarks(request: SessionRequest, passed: readonly SessionRequest[], opts: Omit<MarkInput, 'askerOf'>): Promise<{
-  nearer?: SessionRequest; farther?: SessionRequest;
-  /** The asks in `passed` the nearer asker made (by task, whichever session made them): it decides on each. */
-  nearerAsks?: string[];
-}> {
+export async function nearerAsker(passed: readonly SessionRequest[], answered: readonly string[]): Promise<{ nearer?: SessionRequest; nearerAsks?: string[] }> {
+  if (!passed.length || !answered.length) return {};
   const { listAllSessionRequests } = await import('../session-requests.js');
-  const rows = (await listAllSessionRequests()).filter((r) => r.answerDigest === opts.digest);
-  if (!rows.length) return {};
+  const direct = (await listAllSessionRequests()).filter((r) => answered.includes(r.id) && !r.forwardedTo);
+  if (!direct.length) return {};
   const { getSessionByClaudeId } = await import('../session-tracker.js');
   const tasks = new Map<string, string>();
-  for (const sid of new Set([request.fromSessionId, ...passed.map((r) => r.fromSessionId), ...rows.flatMap((r) => [r.fromSessionId, r.deliveredTo ?? ''])])) {
-    if (sid) tasks.set(sid, (await getSessionByClaudeId(sid).catch(() => undefined))?.taskId ?? sid);
+  for (const sid of new Set([...passed, ...direct].map((r) => r.fromSessionId))) tasks.set(sid, (await getSessionByClaudeId(sid).catch(() => undefined))?.taskId ?? sid);
+  const askerOf = (r: SessionRequest): string => tasks.get(r.fromSessionId)!;
+  for (const ask of passed) {
+    const nearer = direct.find((r) => r.id !== ask.id && askerOf(r) === askerOf(ask));
+    if (nearer) return { nearer, nearerAsks: passed.filter((r) => askerOf(r) === askerOf(nearer)).map((r) => r.id) };
   }
-  const input: MarkInput = { ...opts, askerOf: (sid) => tasks.get(sid) ?? sid };
-  if (!passed.length) return { farther: sameAnswerFarther(rows, request, input) };
-  const nearer = sameAnswerNearer(rows, passed, input);
-  if (!nearer) return {};
-  const who = input.askerOf(nearer.fromSessionId);
-  return { nearer, nearerAsks: passed.filter((r) => input.askerOf(r.fromSessionId) === who).map((r) => r.id) };
+  return {};
 }
 
 /** In the farther asker's copy: the nearer asker has this answer too and handles it. */
@@ -220,13 +168,6 @@ export function handledByNearerLine(nearer: Who): string {
   const who = named(nearer, 'the task you asked');
   return `${who} asked this task too and got this same answer: ${who} decides what follows and tells the user. `
     + 'You need not decide anything here or tell the user.';
-}
-
-/** To the farther asker, after the fact: the nearer asker got the same answer later and handles it. */
-export function nearerGotItTooLine(opts: { nearer: Who; replier: Who; final: string }): string {
-  const who = named(opts.nearer, 'The task you asked');
-  return `${who} got the same answer from ${named(opts.replier, 'the task it handed your request to')} as your answer to ${opts.final}: `
-    + `${who} decides what follows and tells the user. You need not decide anything here or tell the user.`;
 }
 
 /** To the nearer asker, in place of wentPastLine: it read the answer itself, so it is the one who decides. */

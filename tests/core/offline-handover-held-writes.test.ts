@@ -116,21 +116,16 @@ describe('offline handover: writes a host held for the server', () => {
     } finally { errors.mockRestore(); warns.mockRestore(); infos.mockRestore() }
   })
 
-  it('the same words under another id are another message: refused at once as online (the sender told), never retried, and what follows goes on', async () => {
-    executeOp.mockImplementation(async (_op: string, args: Record<string, unknown>) => (args.messageId === 'qm-nudge-2' ? throttled(`: ${PEER_REPEAT_REFUSAL}`) : { ok: true, result: {} }))
-    const warns = vi.spyOn(log.session, 'warn')
-    try {
-      const { result, acks } = await replay([
-        held(21, 'session_send', { to: 'mleadaaa-0001', text: 'continue', messageId: 'qm-nudge-1' }),
-        held(22, 'session_send', { to: 'mleadaaa-0001', text: 'continue', messageId: 'qm-nudge-2' }),
-        held(23, 'agent_memory_write', { content: 'nudged twice', task: 'mtaskaaa-0001' }),
-      ])
-      expect(result).toMatchObject({ records: 3, replayed: 2, failed: 1 })
-      expect(executeOp).toHaveBeenCalledTimes(3)
-      expect(acks).toEqual([23])
-      expect(warns.mock.calls.find(([m]) => String(m) === 'offline handover: queued write refused')?.[1]).toMatchObject({ op: 'session_send', seq: 22, callerSid: SID })
-      expect(warns.mock.calls.filter(([m]) => String(m) === 'drain record failed')).toEqual([])
-    } finally { warns.mockRestore() }
+  it('the same words under another id are another message: both go, and what follows goes on', async () => {
+    executeOp.mockResolvedValue({ ok: true, result: {} })
+    const { result, acks } = await replay([
+      held(21, 'session_send', { to: 'mleadaaa-0001', text: 'continue', messageId: 'qm-nudge-1' }),
+      held(22, 'session_send', { to: 'mleadaaa-0001', text: 'continue', messageId: 'qm-nudge-2' }),
+      held(23, 'agent_memory_write', { content: 'nudged twice', task: 'mtaskaaa-0001' }),
+    ])
+    expect(result).toMatchObject({ records: 3, replayed: 3, failed: 0 })
+    expect(executeOp).toHaveBeenCalledTimes(3)
+    expect(acks).toEqual([23])
   })
 
   it('a send refused for the sender\'s rate, or another op answered with a repeat\'s words, is still tried again', async () => {

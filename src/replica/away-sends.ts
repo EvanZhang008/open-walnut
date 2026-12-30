@@ -345,7 +345,7 @@ export function awaySends(deps: AwaySendsDeps): RequestHandler {
     await attachJudgeFirst(target.sid ?? null, 'away-sends')
     const raw = await w.call('follower.peer', {
       kind: 'send', online, ...(stopped !== undefined ? { resume: true } : {}), fromSessionId: sid, ...(target.sid ? { toSessionId: target.sid } : {}), ...(target.taskId ? { toTaskId: target.taskId } : {}),
-      text: envelope, dupText: text, messageId: mid, ...(ask ? { ask } : {}), ...(handOff ? { handOff } : {}),
+      text: envelope, messageId: mid, ...(ask ? { ask } : {}), ...(handOff ? { handOff } : {}),
     }, { timeoutMs: stopped !== undefined ? RESUME_TIMEOUT_MS : PEER_TIMEOUT_MS })
     if (notStarted(raw)) return hold(w, sid, b, mid, 'target_not_started')
     const r = peerAnswer(raw)

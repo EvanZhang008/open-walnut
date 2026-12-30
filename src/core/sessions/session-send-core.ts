@@ -45,7 +45,6 @@ import {
   answerDigest,
   noteAnswerDelivered,
   sameAnswerOf,
-  SAME_ANSWER_WINDOW_MS,
   type AnswerStamp,
   type ReplyOutbox,
   type SessionRequest,
@@ -1003,7 +1002,7 @@ async function settleAnswerNotDelivered(
 
 async function performPlainSend(input: SessionSendInput): Promise<DeliveredSendResult | HeldSendResult> {
   // A send the throttle admitted and that then failed before it reached the queue is taken back
-  // from it, so the sender's retry of the same words is admitted (peer-throttle.ts forget). Never
+  // from it, so the sender's retry is admitted (peer-throttle.ts undo). Never
   // once it was delivered, nor when its store is unconfirmed (it may still land). A timed-out send
   // stored nothing (lib/send-deadline.ts): it is taken back too.
   const throttled: { undo?: () => void } = {};
@@ -1073,7 +1072,7 @@ async function performPlainSendOnce(input: SessionSendInput, throttled: { undo?:
 
   // A target standing on an error (sessions/stopped-target.ts): the sender hears since when and why in
   // this answer, and a request goes instead to the nearest working task above it.
-  // The throttle counts this send on the session it names: the same words to two stopped tasks may both go up.
+  // The throttle counts this send on the session it names: one send to each of two stopped tasks may both go up.
   const sentTo = targetSid;
   const sentToTask = target.taskId ?? target.session.taskId;
   let stoppedPlan = await stoppedTargetPlan(caller, input, target, text);
@@ -1115,14 +1114,13 @@ async function performPlainSendOnce(input: SessionSendInput, throttled: { undo?:
       : `external@${input.callerHost?.trim().slice(0, 64) || 'local'}`;
     const decision = sharedThrottle.admit(senderKey, sentTo, text, input.messageId, programOwner ? OWNER_SEND_MAX_PER_WINDOW : undefined);
     if (!decision.allowed) {
-      // A repeat says what it is, apart from the sender's rate; a second copy of the very message (same id)
-      // says that: a held journal's replay drops the copy and never retries a repeat (offline-handover.ts).
+      // A retry says what it is, apart from the sender's rate: a held journal's replay drops the copy
+      // and never tries it again (offline-handover.ts).
       const why = decision.duplicate ? `: ${PEER_SAME_MESSAGE_REFUSAL}` : decision.repeat ? `: ${PEER_REPEAT_REFUSAL}` : '';
       throw new SendError('throttled', `peer send throttled${why} — do not retry in a loop`, 429,
         { retryAfterMs: decision.retryAfterMs, ...(decision.repeat ? { repeat: true } : {}), ...(decision.duplicate ? { duplicate: true } : {}) });
     }
-    const at = sharedThrottle.admittedAt(senderKey, sentTo, text);
-    throttled.undo = () => sharedThrottle.forget(senderKey, sentTo, text, at);
+    throttled.undo = decision.undo;
     const { getQueue } = await import('../session-message-queue.js');
     const queueDepth = (await getQueue(targetSid)).length;
     if (queueDepth >= PEER_PENDING_CAP) {
@@ -1513,7 +1511,7 @@ async function performReplies(
   for (const group of byDestination.values()) group.sort((a, b) => Number(b.onward) - Number(a.onward));
   // The answers to the askers themselves go first, then the ones that go up a chain past them: an
   // asker in between that reads this answer itself is then the one who decides, and the outer
-  // asker's copy says so (reply-handoff.ts sameAnswerNearer).
+  // asker's copy says so (reply-handoff.ts nearerAsker).
   const groups = [...byDestination.values()].sort((a, b) => Number(a.some((r) => r.onward)) - Number(b.some((r) => r.onward)));
   // The group of the request named first is the call's own: its delivery takes the call's message
   // id and its result is the answer, whichever order the groups go out in.
@@ -1528,7 +1526,7 @@ async function performReplies(
     const [lead, ...rest] = group;
     let sent: DeliveredSendResult;
     try {
-      sent = await performReply({ ...input, inReplyTo: lead.id, alsoAnswers: undefined, ...(group === primary ? {} : { messageId: undefined }) }, caller, text, fields, { covers: [...new Set(rest.map((r) => r.known))], together: ids });
+      sent = await performReply({ ...input, inReplyTo: lead.id, alsoAnswers: undefined, ...(group === primary ? {} : { messageId: undefined }) }, caller, text, fields, { covers: [...new Set(rest.map((r) => r.known))], answered });
     } catch (err) {
       firstError ??= err;
       failure ||= err instanceof Error ? err.message : String(err);
@@ -1540,7 +1538,7 @@ async function performReplies(
     answered.push(lead.id);
     for (const r of rest) {
       try {
-        await performReply({ ...input, inReplyTo: r.id, alsoAnswers: undefined, messageId: undefined }, caller, text, fields, { quietRepeat: true });
+        await performReply({ ...input, inReplyTo: r.id, alsoAnswers: undefined, messageId: undefined }, caller, text, fields, { quietRepeat: true, answered });
         answered.push(r.id);
       } catch (err) {
         failure ||= err instanceof Error ? err.message : String(err);
@@ -1566,26 +1564,9 @@ async function performReply(
   text: string,
   fields: import('../peers/structured-reply.js').StructuredReply | null = null,
   /** `covers`: the asker's other requests this answer settles too (named in it, performReplies).
-   *  `quietRepeat`: one of those, after the answer naming it reached the same asker: it settles, and nothing more is delivered. */
-  many: { covers?: readonly string[]; quietRepeat?: boolean; together?: readonly string[] } = {},
-): Promise<DeliveredSendResult> {
-  // One replier's same words, one at a time across askers: two calls racing (one up a chain, one
-  // to the asker in between) each see the other's mark (reply-handoff.ts chainAnswerMarks).
-  const by = caller.kind === 'session' ? (caller.record.taskId ?? caller.record.claudeSessionId) : '';
-  const release = await holdAnswer(`chain\u0000${answerDigest(text)}\u0000${by}`);
-  try {
-    return await replyOnce(input, caller, text, fields, many);
-  } finally {
-    release();
-  }
-}
-
-async function replyOnce(
-  input: SessionSendInput,
-  caller: CallerIdentity,
-  text: string,
-  fields: import('../peers/structured-reply.js').StructuredReply | null,
-  many: { covers?: readonly string[]; quietRepeat?: boolean; together?: readonly string[] },
+   *  `quietRepeat`: one of those, after the answer naming it reached the same asker: it settles, and nothing more is delivered.
+   *  `answered`: the requests this call has answered so far (reply-handoff.ts nearerAsker). */
+  many: { covers?: readonly string[]; quietRepeat?: boolean; answered?: readonly string[] } = {},
 ): Promise<DeliveredSendResult> {
   const id = String(input.inReplyTo);
   const request = await getSessionRequest(id);
@@ -1633,9 +1614,10 @@ async function replyOnce(
 
   // Settles one request with this answer, open or settled before without one; `fwd` marks one whose asker the answer went past.
   const settleOpen = async (rid: string, fwd?: string) => await settleReplied(rid, fields, fwd).catch(() => null);
-  // The same words from this task already reached this asker for another (or this) request:
-  // this one settles with it, and the asker reads one line instead of the answer again.
+  // This very answer already reached this asker (session-requests.ts sameAnswerOf): the request
+  // settles with it, and the asker reads one line instead of the answer again.
   const stamp: AnswerStamp = {
+    requestId: id,
     digest: answerDigest(replyBody), deliveredTo: origin.claudeSessionId,
     by: { sessionId: caller.record.claudeSessionId, ...(caller.record.taskId ? { taskId: caller.record.taskId } : {}) },
   };
@@ -1647,30 +1629,20 @@ async function replyOnce(
   // One answer at a time per asker and words: a second task_send with the same text waits until
   // the first is delivered (or failed), then reads it as a repeat (or as the answer, if it failed).
   const answeredFor = onward?.final ?? request;
-  // One chain, two askers reading this same answer (reply-handoff.ts): the nearer one decides.
-  // Going up past askers in between: one of them already read these words, so this copy says it
-  // handles it. Going to an asker that handed a request of the chain on: these words went past it
-  // already, so this copy says it decides, and the outer asker is told.
   const handoff = await import('./reply-handoff.js');
   // The asks this answer goes past: the chain below the outermost one, or the asks that handed
   // `request` on to the task answering it directly. Each settles, and its asker reads one line.
   const passed = onward
     ? [request, ...onward.chain.slice(0, -1)]
     : handoff.directCarriers(request, caller.record.taskId, await listAllSessionRequests().catch(() => []));
-  // A quiet member of a group still tells its asker in between who decides (the same as its lead
-  // did); only the after-the-fact line to an outer asker is for a delivered answer alone.
-  const marks = await handoff.chainAnswerMarks(request, passed, {
-    digest: stamp.digest, by: stamp.by, now: Date.now(), windowMs: SAME_ANSWER_WINDOW_MS, together: many.together,
-  }).catch(() => ({} as Awaited<ReturnType<typeof handoff.chainAnswerMarks>>));
-  const nearer = marks.nearer;
-  const farther = many.quietRepeat ? undefined : marks.farther;
+  // One chain, two askers reading this same answer: the nearer one decides, and this copy says so.
+  const { nearer, nearerAsks } = await handoff.nearerAsker(passed, many.answered ?? []).catch(() => ({} as Awaited<ReturnType<typeof handoff.nearerAsker>>));
   const whoOf = async (sid: string): Promise<{ title: string | null; taskId: string | null; sid: string }> => {
     const { getSessionByClaudeId } = await import('../session-tracker.js');
     const rec = await getSessionByClaudeId(sid).catch(() => undefined);
     return { title: rec ? (await senderTitleOf(rec)) || null : null, taskId: rec?.taskId ?? null, sid };
   };
   const nearerWho = nearer ? await whoOf(nearer.fromSessionId) : undefined;
-  const fartherWho = farther?.deliveredTo ? await whoOf(farther.deliveredTo) : undefined;
   let delivery: 'queued' | 'deferred' = 'queued';
   let messageId: string | undefined;
   // What the asker reads, known before the settle so the settle can owe it (reply-outbox.ts).
@@ -1688,9 +1660,6 @@ async function replyOnce(
     const lines = [
       ...(many.covers?.length ? [`This one answer also settles your request${many.covers.length === 1 ? '' : 's'} ${many.covers.join(', ')} to the same task: nothing more comes for ${many.covers.length === 1 ? 'it' : 'them'}.`] : []),
       ...(nearerWho ? [handoff.handledByNearerLine(nearerWho)] : []),
-      ...(farther && fartherWho ? [handoff.youDecideLine({
-        replier: { title: replierTitle || null, taskId: caller.record.taskId ?? null }, yours: farther.id, final: farther.forwardedTo!, finalAsker: fartherWho,
-      })] : []),
     ];
     if (!lines.length) return wrapped;
     // Inside the answer's envelope: loose words after it read as typed, and the send's framing then
@@ -1795,23 +1764,10 @@ async function replyOnce(
   }
   const originSid = origin.claudeSessionId;
   for (const r of passed) {
-    // The words that went past it, and where: its asker reading the same answer directly later
-    // is the one who decides (sameAnswerFarther). Only on a row this answer settled.
+    // Where the answer that went past it was delivered. Only on a row this answer settled.
     if (await settleOpen(r.id, onward?.final.id ?? id)) await noteAnswerDelivered(r.id, { digest: stamp.digest, deliveredTo: originSid }).catch(() => {});
   }
   if (onward) await settleOpen(onward.final.id);
-  const fartherAt = farther?.deliveredTo && !sameAs
-    ? await resolveReplyDestination(farther.deliveredTo, { exclude: [caller.record.claudeSessionId, originSid] }).catch(() => null)
-    : null;
-  if (farther && fartherAt) {
-    // The outer asker read these words before this asker did: it hears that this one handles them.
-    const { tellOrRide } = await import('./status-push.js');
-    await tellOrRide(fartherAt.session.claudeSessionId, `nearer-${id}`, handoff.nearerGotItTooLine({
-      nearer: { title: (await senderTitleOf(origin)) || null, taskId: origin.taskId ?? null },
-      replier: { title: replierTitle || null, taskId: caller.record.taskId ?? null },
-      final: farther.forwardedTo!,
-    }));
-  }
   if (passed.length) {
     // Where each asker reads now (never woken; the answer itself is not repeated).
     const { tellOrRide } = await import('./status-push.js');
@@ -1820,7 +1776,7 @@ async function replyOnce(
       if (!at) continue;
       const finalAsker = { title: (await senderTitleOf(origin)) || null, taskId: origin.taskId ?? null };
       // The asker that read this answer itself decides: never "nothing to relay" to it.
-      await tellOrRide(at.session.claudeSessionId, `onward-${r.id}`, marks.nearerAsks?.includes(r.id)
+      await tellOrRide(at.session.claudeSessionId, `onward-${r.id}`, nearerAsks?.includes(r.id)
         ? handoff.youDecideLine({ replier: { title: replierTitle || null, taskId: caller.record.taskId ?? null }, yours: r.id, final: answeredFor.id, finalAsker })
         : wentPastLine({ replier: { title: replierTitle || null, taskId: caller.record.taskId ?? null }, yours: r.id, final: answeredFor, finalAsker }));
     }
