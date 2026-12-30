@@ -623,10 +623,9 @@ final class DemoStoryTests: XCTestCase {
     /// what it reports), leaves daytime alone, and never moves a past time
     /// after now: checked every 7 minutes over the 12 days before each clock.
     func testWakingHoursKeepTheOrderOfEverything() {
-        // A million moments, each worked out from its clock alone: every core takes clocks.
-        let clocks = everyHourOfTheWeek
-        let moved = onEveryCore(clocks.count) { Self.movedOutOfOrder(clocks[$0]) }
-        for (c, wrong) in zip(clocks, moved) {
+        // One clock after another: the date library takes a lock, so on every core this took twice as long.
+        for c in everyHourOfTheWeek {
+            let wrong = Self.movedOutOfOrder(c)
             let at = label(c)
             for what in wrong { XCTFail("\(at): \(what)") }
             let cal = c.calendar
