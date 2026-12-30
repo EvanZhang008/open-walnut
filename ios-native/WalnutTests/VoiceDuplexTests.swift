@@ -308,6 +308,19 @@ final class VoiceDuplexTests: XCTestCase {
         }
     }
 
+    /// The new volume is told a moment after the answer began: what came back at the old one caps nothing.
+    func testALouderVolumeToldAsItIsReadIsNotHeldToTheOldOne() {
+        for known: Float? in [-28, nil] {
+            var b = knowsItsVoice()
+            for i in 0..<40 { _ = feed(&b, -58, at: Double(i) * 0.05, playing: false) }
+            _ = b.feed(level: -58, playing: true, own: -8, at: t0.addingTimeInterval(2))
+            b.outputChanged(knownLeakDB: known)
+            for i in 1..<40 { _ = b.feed(level: i < 30 ? -39 : -10, playing: true, own: -8, at: t0.addingTimeInterval(2 + Double(i) * 0.05), voiced: { true }) }
+            _ = feed(&b, -58, at: 4.1, playing: false)
+            XCTAssertNotEqual(b.leakDB, -38, "known \(String(describing: known))")
+        }
+    }
+
     /// A car or a door stopped it: that says nothing about the voice. Three in a row do: it may be the voice itself.
     func testASoundWithNoWordsForgetsNothingAtOnce() {
         var b = knowsItsVoice()

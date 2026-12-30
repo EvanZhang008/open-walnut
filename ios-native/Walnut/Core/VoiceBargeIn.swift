@@ -244,6 +244,7 @@ struct BargeIn {
     mutating func forgetLeak(itself: Bool = false) {
         stoppedItself = itself
         doubts = 0
+        leakAtStartDB = nil
         if soundingSince != nil { leakIsOld = true } else { dropLeak() }
     }
 
@@ -257,6 +258,7 @@ struct BargeIn {
     mutating func outputChanged(knownLeakDB: Float?) {
         guard let knownLeakDB else { return forgetLeak() }
         leakDB = knownLeakDB
+        leakAtStartDB = knownLeakDB
         knowsLeak = true
         leakIsOld = false
         stoppedItself = false
