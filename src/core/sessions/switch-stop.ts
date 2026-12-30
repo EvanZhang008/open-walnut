@@ -5,8 +5,8 @@
  * leader and on the companion asks here (tests/core/sessions/switch-stop-guard.test.ts), so the two
  * never answer it differently. Pure: no imports.
  *
- * 2026-12-30: a message sent in the two seconds a move waited for the old session's stop was refused
- * ("Session stop is awaiting host confirmation") and nobody sent it again.
+ * 2026-12-30: a message sent in the two seconds a move waited for the old session's stop was refused,
+ * and nobody sent it again.
  */
 export interface AskedStop {
   id: string;

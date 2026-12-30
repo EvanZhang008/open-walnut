@@ -178,6 +178,13 @@ describe('durable relay path', () => {
     listed = true
     stopRequest = { ...stopRequest!, state: 'confirmed' }
     expect(await sessionReplaced(SID)).toBe(false)
+    // The primary answers again: its relay takes the held message, once.
+    const { flushSendQueue, queuedSessionSendCount } = await import('../../../src/core/send-queue.js')
+    bridgeRequestMock.mockReset()
+    bridgeRequestMock.mockResolvedValue({ ok: true })
+    await flushSendQueue()
+    expect(await queuedSessionSendCount()).toBe(0)
+    expect(callsByCmd()).toEqual(['session.message'])
   })
 
   it('maps a stale-fence rejection to a domain error without fallback', async () => {

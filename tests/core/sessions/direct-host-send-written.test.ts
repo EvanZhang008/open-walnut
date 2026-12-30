@@ -27,7 +27,7 @@ vi.mock('../../../src/web/ws/bridge-registry.js', () => ({
 }))
 const intents = vi.hoisted(() => ({ mark: vi.fn(async () => {}), clear: vi.fn(async () => {}) }))
 vi.mock('../../../src/core/send-outcomes.js', () => ({ markDirectIntent: intents.mark, clearDirectIntent: intents.clear }))
-vi.mock('../../../src/core/sessions/cloud-stop-fence.js', () => ({ stopSupersedes: vi.fn(async () => null) }))
+vi.mock('../../../src/core/sessions/cloud-stop-fence.js', () => ({ stopSupersedes: vi.fn(async () => null), sessionReplaced: vi.fn(async () => false) }))
 
 import { deliverDirectToHost } from '../../../src/core/sessions/direct-host-send.js'
 
