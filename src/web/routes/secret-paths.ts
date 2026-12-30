@@ -21,6 +21,8 @@ export function refusedSecretPath(resolved: string, extra: { roots?: string[]; p
   const denied = [
     ...CREDENTIAL_FILES_IN_DATA_DIR.map((segments) => path.join(WALNUT_HOME, ...segments)),
     path.join(WALNUT_HOME, 'secrets'),
+    // The tokens that open and close pods (core/pods/client.ts).
+    path.join(WALNUT_HOME, 'local', 'pods'),
     // The dated full copies of config.yaml Walnut keeps (config-history.ts): the config's keys, refused like it.
     path.join(WALNUT_HOME, CONFIG_HISTORY_DIR_NAME),
     path.join(home, '.aws'),

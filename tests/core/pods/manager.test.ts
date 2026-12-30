@@ -11,7 +11,7 @@ const w = vi.hoisted(() => ({
   rows: new Map<string, { on: boolean }>(),
   joins: true, runs: [] as string[] | null, sessions: [] as Array<Record<string, unknown>>, pending: [] as string[],
   work: { alive: false, working: false, inTurn: false, outliving: [] as string[] } as object | null,
-  dropped: [] as string[], restored: [] as string[], sent: [] as string[], poked: 0, copyFails: false, slept: 0,
+  beingClosed: false, dropped: [] as string[], restored: [] as string[], sent: [] as string[], poked: 0, copyFails: false, slept: 0,
 }))
 vi.mock('../../../src/lib/sleep-ledger.js', async (orig) => ({ ...await orig<object>(), awakeBetween: (from: number, to: number) => Math.max(0, to - from - w.slept) }))
 vi.mock('../../../src/core/config-manager.js', () => ({ getConfig: async () => ({ ...w.config, hosts: Object.fromEntries([...w.rows].map(([n, r]) => [n, { enabled: r.on, pod: { backend: 'one', task: n.slice(4) } }])) }) }))
@@ -31,7 +31,7 @@ vi.mock('../../../src/core/pods/host.js', () => ({
 vi.mock('../../../src/core/net/net-invites.js', () => ({ makeInvite: async () => ({ id: 'i', link: 'https://join.example/x', command: '' }) }))
 vi.mock('../../../src/core/net/net-mac.js', () => ({ syncNet: async () => ({}) }))
 vi.mock('../../../src/core/sessions/start-queue.js', () => ({ pokeStarts: () => { w.poked++ } }))
-vi.mock('../../../src/core/pods/closing.js', () => ({ dropUnusedPod: async (_b: unknown, n: string) => { w.dropped.push(n) } }))
+vi.mock('../../../src/core/pods/closing.js', () => ({ beingClosed: () => w.beingClosed, dropUnusedPod: async (_b: unknown, n: string) => { w.dropped.push(n) } }))
 vi.mock('../../../src/core/pods/saved.js', () => ({ restoreSaved: async (n: string) => { w.restored.push(n); return 2 } }))
 vi.mock('../../../src/core/event-bus.js', () => ({ EventNames: { SESSION_SEND: 'send' }, bus: { emit: (_e: string, d: { sessionId: string }) => { w.sent.push(d.sessionId) } } }))
 vi.mock('../../../src/core/session-tracker.js', () => ({ listSessionsWhere: async (k: (s: unknown) => boolean) => w.sessions.filter(k) }))
@@ -60,7 +60,7 @@ const put = (pod: object, id = 't1') => w.tasks.set(id, { id, title: id, phase: 
 
 beforeEach(() => {
   cluster = new Cluster()
-  Object.assign(w, { joins: true, runs: [], sessions: [], pending: [], work: { alive: false, working: false, inTurn: false, outliving: [] }, dropped: [], restored: [], sent: [], poked: 0, copyFails: false, slept: 0 })
+  Object.assign(w, { joins: true, beingClosed: false, runs: [], sessions: [], pending: [], work: { alive: false, working: false, inTurn: false, outliving: [] }, dropped: [], restored: [], sent: [], poked: 0, copyFails: false, slept: 0 })
   w.tasks.clear(); w.rows.clear()
   w.config = { experimental: { task_pods: true }, pods: { backends: [{ id: 'one', host: 'ctl', idle_sleep_minutes: 0 }] } }
   const c = new PodController(cluster, { maxAwake: 1, monthUsd: 100, awakeUsdPerHour: 1, keptUsdPerGbMonth: 0.1 })
@@ -116,6 +116,17 @@ describe('a pod being deleted', () => {
     put({ state: 'closing', ready_at: 'T' }); w.rows.set('pod-t1', { on: true })
     expect(await wakeForHost('pod-t1', 'm')).toBe(true)
     expect(podOf().state).toBe('closing')
+  })
+  it('is left to its delete by the minute sweep, and read again when no delete runs (a restart in between)', async () => {
+    put({ state: 'closing', ready_at: 'T' }); w.rows.set('pod-t1', { on: true })
+    cluster.pods.set('pod-t1', { name: 'pod-t1', taskId: 't1', state: 'awake' })
+    w.config = { ...w.config, pods: { backends: [{ id: 'one', host: 'ctl', idle_sleep_minutes: 60 }] } }
+    w.beingClosed = true
+    await sweepPods()
+    expect(podOf().state).toBe('closing')
+    w.beingClosed = false
+    await sweepPods()
+    expect(podOf().state).toBe('awake')
   })
 })
 

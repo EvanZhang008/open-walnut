@@ -231,7 +231,9 @@ describe('what a restored home carries', () => {
     expect(scanned).not.toContain('local/backup/machine-id');
     expect(scanned).not.toContain('local/backup/run.lock');
     expect(scanned).toContain('local/backup/recovery-key');
-    // The plaintext mirror never carries the key.
+    await write('local/pods/one.token', 'made up');
+    // The plaintext mirror never carries the key, nor a pod controller's token.
+    expect((await scanDataDir(home, { withoutBackupSecrets: true })).map((e) => e.path)).not.toContain('local/pods/one.token');
     expect((await scanDataDir(home, { withoutBackupSecrets: true })).map((e) => e.path)).not.toContain('local/backup/recovery-key');
 
     await runRepoBackup(store, raw, { dataDir: home, writer: me });

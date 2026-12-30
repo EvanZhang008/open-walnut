@@ -286,6 +286,8 @@ async function findElsewhere(pod: string, scan: PodScan, config: Config): Promis
 
 export type CloseOutcome = 'closed' | 'kept' | 'skipped'
 const closing = new Map<string, Promise<CloseOutcome>>()
+/** A look at that task's pod runs now: its state is that look's to write. */
+export function beingClosed(taskId: string): boolean { return closing.has(taskId) }
 
 /** Look at one pod whose time has come; delete it when nothing would be lost. */
 export function closePodIfSafe(taskId: string): Promise<CloseOutcome> {
@@ -299,7 +301,7 @@ export function closePodIfSafe(taskId: string): Promise<CloseOutcome> {
 function due(task: Task | null, now: number): task is Task & { pod: TaskPod } {
   const at = Date.parse(task?.pod?.delete_at ?? '')
   const next = Date.parse(task?.pod?.next_check ?? '')
-  return !!task?.pod && task.phase === 'COMPLETE' && task.pod.state !== 'closed' && Number.isFinite(at) && at <= now && !(next > now)
+  return !!task?.pod && task.phase === 'COMPLETE' && task.pod.state !== 'closed' && task.pod.wants !== 'open' && Number.isFinite(at) && at <= now && !(next > now)
 }
 
 async function closeNow(taskId: string): Promise<CloseOutcome> {
@@ -323,6 +325,8 @@ async function closeNow(taskId: string): Promise<CloseOutcome> {
     return 'kept'
   }
   const gone = async (message: string): Promise<CloseOutcome> => {
+    // Asked to open again meanwhile (an automated message to a done task): that open owns it now.
+    if ((await deps.task(taskId))?.pod?.wants === 'open') return 'skipped'
     await deps.removeHost(name).catch((err: unknown) => log.session.warn('pods: the host of a closed pod could not be removed', { taskId, pod: name, error: errText(err) }))
     await deps.edit(taskId, (pod) => {
       const { delete_at: _d, kept_reason: _k, next_check: _n, wants: _w, ...rest } = pod

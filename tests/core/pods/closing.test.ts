@@ -291,6 +291,17 @@ describe('when it is looked at', () => {
     for (const k of ['delete_at', 'kept_reason', 'next_check']) expect(task.pod).not.toHaveProperty(k)
     expect(await closePodIfSafe('demo-1')).toBe('skipped')
   })
+  it('one asked to open again is not closed, though the cluster does not list it yet', async () => {
+    inCluster = false
+    task.pod.wants = 'open'
+    expect(await closePodIfSafe('demo-1')).toBe('skipped')
+    expect(task.pod.state).toBe('asleep')
+    delete task.pod.wants
+    // Asked while the cluster was being read.
+    setClosingDepsForTest({ ...world, client: () => ({ status: async () => { task.pod.wants = 'open'; return { pods: [] } } }) as never })
+    expect(await closePodIfSafe('demo-1')).toBe('skipped')
+    expect(events).toEqual([])
+  })
   it('a reopen while it is being checked wins', async () => {
     let calls = 0
     setClosingDepsForTest({ ...world, busy: async () => { if (++calls === 2) task.phase = 'IN_PROGRESS'; return null } })

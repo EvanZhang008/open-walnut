@@ -407,7 +407,6 @@ export async function wakePod(name: string, why: string): Promise<{ state: strin
 export async function sweepPods(): Promise<void> {
   const config = await configNow()
   const tasks = await tasksWithPods()
-  await dropLeftRows(config.hosts ?? {})
   for (const b of podBackends(config)) {
     const mine = tasks.filter((t) => t.pod!.backend === b.id)
     await markPodRow(b.host, { backend: b.id, controller: true })
@@ -431,6 +430,7 @@ export async function sweepPods(): Promise<void> {
       await podsClient(b).sleep(v.name).catch(() => null)
     }
   }
+  await dropLeftRows(config.hosts ?? {})
 }
 
 /**
@@ -453,6 +453,8 @@ async function dropLeftRows(hosts: Record<string, { pod?: { task?: string } } | 
 async function sweepOne(b: PodBackendConfig, task: Task, status: PodsStatus, live: boolean): Promise<void> {
   const pod = task.pod!
   if (driving.has(task.id)) return
+  // Its delete is under way (closing.ts): read as awake here, it would take a message it is about to lose.
+  if (pod.state === 'closing' && (await import('./closing.js')).beingClosed(task.id)) return
   if (pod.wants === 'open') {
     if (await nobodyWaits(task)) await dropWanted(task, b)
     else void driveOpen(task.id)

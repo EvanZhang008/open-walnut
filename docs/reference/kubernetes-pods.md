@@ -85,7 +85,8 @@ delete sandboxes, list pods and claims, delete claims, and write and delete join
 read one). It has no cloud credentials. It listens on its own pod's loopback; the leader reaches that
 through a second container, an ordinary Walnut host, which mounts neither the permission nor the
 token. The token is made on the leader's machine (`local/pods/<backend>.token` in its data folder) and
-the cluster holds only its SHA-256, so a shell anywhere in the cluster cannot open or close a pod.
+the cluster holds only its SHA-256, so a shell anywhere in the cluster cannot open or close a pod. The
+file views refuse it and the plaintext backup mirror leaves it out.
 
 A task pod has no cluster token (`automountServiceAccountToken: false`), nothing reaches it, and it
 reaches the internet and DNS but not the machine's metadata address, other pods or private networks
@@ -107,6 +108,8 @@ root through `sudo`.
 4. Settings > Remote Hosts > Add a machine, named `k8s-pods`, and within its 10 minutes
    `TASK_IMAGE=... LINK_IMAGE=... INVITE=... TOKEN_SHA256=... infra/kubernetes/pods/install.sh`.
    The caps and prices are in `infra/kubernetes/pods/config.json` (`CONFIG` names your own).
+   Where machines reach the internet through a paid NAT gateway, let them reach the image registry
+   without it first (on AWS a free S3 gateway endpoint: each new machine pulls about 2 GB).
 5. In `config.yaml`:
 
        pods:

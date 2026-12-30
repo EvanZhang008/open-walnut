@@ -156,6 +156,8 @@ const MACHINE_ONLY_FILES = new Set(['local/backup/machine-id', 'local/backup/run
  * S3 mirror.
  */
 export const BACKUP_SECRETS_DIR = 'local/backup';
+/** What the plaintext mirror leaves out: the backup's own secrets, and the tokens that open and close pods. */
+const PLAINTEXT_LEAVES_OUT = [BACKUP_SECRETS_DIR, 'local/pods'];
 
 export function isExcluded(relPath: string): boolean {
   if (skippedHere(relPath)) return true;
@@ -177,7 +179,7 @@ export function backupTakes(relPath: string): 'raw' | 'snapshot' | null {
 }
 
 export interface ScanOptions {
-  /** Leave out local/backup/ (the plaintext mirror). */
+  /** Leave out PLAINTEXT_LEAVES_OUT (the plaintext mirror). */
   withoutBackupSecrets?: boolean;
 }
 
@@ -202,7 +204,7 @@ async function walk(root: string, rel: string, out: ManifestEntry[], opts: ScanO
   }
   for (const entry of entries) {
     const childRel = rel ? `${rel}/${entry.name}` : entry.name;
-    if (opts.withoutBackupSecrets && (childRel === BACKUP_SECRETS_DIR || childRel.startsWith(`${BACKUP_SECRETS_DIR}/`))) continue;
+    if (opts.withoutBackupSecrets && PLAINTEXT_LEAVES_OUT.some((d) => childRel === d || childRel.startsWith(`${d}/`))) continue;
     if (entry.isDirectory()) {
       if (backupWalksInto(childRel)) await walk(root, childRel, out, opts);
     } else if (entry.isFile() && !isExcluded(childRel)) {

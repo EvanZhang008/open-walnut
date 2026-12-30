@@ -35,7 +35,7 @@ describe('a running session follows its host transport', () => {
     const ended = conn(true), now = conn(true)
     state.link.mockResolvedValueOnce(ended)
     await inside.ensureConnected()
-    inside.rebindEventListener(); inside._sid = 'sid-woken'
+    inside.rebindEventListener(); inside._sid = 'sid-woken'; (inside as unknown as { _onOutput: unknown })._onOutput = () => {}
     ended.connected = false
     // Not back yet: the line is held, and nothing is dialled for it.
     state.pooled.mockReturnValue(null)

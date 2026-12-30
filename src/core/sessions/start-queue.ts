@@ -98,10 +98,12 @@ export async function queueStart(params: SessionStartParams, taskId: string, wha
   const { getTask, updateTaskRaw } = await import('../task-manager.js');
   const { getSessionByClaudeId } = await import('../session-tracker.js');
   const caller = params.callerSid ? await getSessionByClaudeId(params.callerSid).catch(() => null) : null;
-  if (params.callerSid && !caller?.taskId) throw new Error('An automatic slot wait needs its asking task');
+  const unknownCaller = !!params.callerSid && !caller?.taskId;
+  // A pod is already on its way for the task: an outside caller's start waits for it, capped like any unproven one.
+  if (unknownCaller && what.wait !== 'pod') throw new Error('An automatic slot wait needs its asking task');
   const entry: StartQueueEntry = {
     at: new Date().toISOString(), parent_id: caller?.taskId ?? taskId, caller_sid: caller?.claudeSessionId ?? '',
-    ...(params.callerUnproven ? { caller_unproven: true as const } : {}),
+    ...(params.callerUnproven || unknownCaller ? { caller_unproven: true as const } : {}),
     // The outside program that asked it (core/program-owner.ts): the hash of its key, never the key.
     ...(params.callerProgram ? { caller_program: { label: params.callerProgram.label, host: params.callerProgram.host, key_hash: params.callerProgram.keyHash } } : {}),
     ...(!caller ? { source: params.source } : {}),

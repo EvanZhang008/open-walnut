@@ -420,7 +420,8 @@ export class RemoteSessionManager implements SessionManager {
     const now = getConnectedDaemonConnection(this.hostKey)
     if (!now || now === this.conn) return
     this.conn = now
-    this.rebindEventListener()
+    // Let go while this line waited (detach): it is written, and nobody listens.
+    if (this._onOutput) this.rebindEventListener()
   }
 
   /**

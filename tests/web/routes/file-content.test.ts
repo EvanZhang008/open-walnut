@@ -45,6 +45,7 @@ afterEach(async () => {
 describe('file-content secret paths', () => {
   it('denies every file under the Plugin secret store', () => {
     expect(isSecretPath(path.join(WALNUT_HOME, 'secrets', 'plugins', 'sample.json'))).toBe(true);
+    expect(isSecretPath(path.join(WALNUT_HOME, 'local', 'pods', 'one.token'))).toBe(true);
   });
   it('denies the fleet secrets: this machine\'s copies and the Mac\'s master', () => {
     expect(isSecretPath(path.join(os.homedir(), '.local', 'state', 'open-walnut', 'secrets', 'github-read'))).toBe(true);
