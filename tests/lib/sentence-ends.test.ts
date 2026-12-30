@@ -7,12 +7,12 @@ import { bodyWithoutHead, headTldrOf } from '../../web/src/components/org/thread
 
 /** Each with its sentences. */
 const LINES: ReadonlyArray<readonly string[]> = [
-  ['Hello Mrs. Reed, the boards came.', 'They are dry.'],
-  ['Ask Dr. Hill about the pears.', 'He knows.'],
-  ['Mr. and Mrs. Reed came.', 'We cut the lid.'],
-  ['St. Anne has No. 5 today.', 'The rest is shut.'],
+  ['Hello Mrs. Alice, the boards came.', 'They are dry.'],
+  ['Ask Dr. Bob about the pears.', 'He knows.'],
+  ['Mr. and Mrs. Alice came.', 'We cut the lid.'],
+  ['St. Carol has No. 5 today.', 'The rest is shut.'],
   ['Use soft wood, e.g. larch or fir.', 'It lasts.'],
-  ['**Hello Mrs. Reed.**', 'The boards came.'],
+  ['**Hello Mrs. Alice.**', 'The boards came.'],
   ['The bed is for Bob.', 'It is dug.'], ['We take option B.', 'It is cheaper.'], ['I checked the DNS.', 'It is fine.'],
   ['It is version 1.2.', 'Take it.'], ['Is it dry?', 'Yes.', 'No rain came.'], ['Done!', 'Next is the lid.'],
   ['\u597d\u4e86\u3002', '\u660e\u5929\u6765\u3002'],
@@ -37,5 +37,5 @@ it.each(LINES.map((s) => [spaced(s), s] as const))('the readers of a card\'s lin
   expect(bodyWithoutHead(line, bare).replace(/\*/g, '')).toBe(spaced(sentences.slice(1)))
 })
 it('a line an older reader cut in its middle takes nothing off the words', () => {
-  expect(bodyWithoutHead('Hello Mrs. Reed, the boards came. They are dry.', 'Hello Mrs.')).toBe('Hello Mrs. Reed, the boards came. They are dry.')
+  expect(bodyWithoutHead('Hello Mrs. Alice, the boards came. They are dry.', 'Hello Mrs.')).toBe('Hello Mrs. Alice, the boards came. They are dry.')
 })

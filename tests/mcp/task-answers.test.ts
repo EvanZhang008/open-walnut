@@ -1,10 +1,10 @@
 /**
  * What an agent reads back from the task ops (src/ops/task-answers.ts, the policy in answer.ts).
  *
- * 2026-11-21: a week of sessions showed task_complete answering p95 17,000 characters (the whole
- * task it had just closed, with its note, field_at and an engine switch's moved list) and task_get
- * p95 22,000, max 92,000. These tests run the real ops' result code over a task as dense as the
- * real ones and hold each answer to its size, keeping what an agent acts on.
+ * An answer must stay small, because an agent pays for every character it reads back. Without a
+ * limit, task_complete returns the whole task it just closed (its note, field_at and an engine
+ * switch's moved list) and task_get grows with the task. These tests run the ops' own result code
+ * over a dense task and hold each answer to its size, keeping what an agent acts on.
  */
 import { describe, it, expect } from 'vitest'
 import { getOp } from '../../src/ops/index.js'
@@ -19,9 +19,9 @@ const agentAnswer = (op: Parameters<typeof answerOn>[0], args: Record<string, un
 type Obj = Record<string, unknown>
 const size = (v: unknown): number => JSON.stringify(v).length
 const AT = '2026-11-21T10:00:00.000Z'
-const ID = 'mwcfs6kp-4cd8'
+const ID = 't0000001-0001'
 
-/** A note shaped like a real one: summary, request, progress, then a long work log. */
+/** A long note with every section: summary, request, progress, then a long work log. */
 const NOTE = [
   '## Executive Summary', 'Every task op answers an agent a receipt or a compact read.', '',
   '## User Request', 'Make the answers of the task ops small.', '',
@@ -230,7 +230,7 @@ describe('task_get answers an agent the task without its bookkeeping', () => {
     expect(jsonChars(task.note)).toBeLessThanOrEqual(TASK_GET_TEXT_MAX.note)
     expect(String(task.note)).toContain('## Progress')
     expect(task.note).toMatch(MARKED)
-    expect(task.note_cut).toBe('task_get {"id":"mwcfs6kp-4cd8","fields":["note"]} reads it whole')
+    expect(task.note_cut).toBe('task_get {"id":"t0000001-0001","fields":["note"]} reads it whole')
     expect(task.description).toMatch(MARKED)
     expect(task.description_cut).toBeTypeOf('string')
     expectEveryCutMarked(answer)

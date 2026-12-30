@@ -377,8 +377,8 @@ describe('a link failure that differs only in a per-call id is one cause', () =>
     for (const id of ['9a847df7', 'ebe56590', '7f930f23', 'abcdefab']) retry(`daemon command timeout: net.forward (30000ms) [traceId=${id}]`);
     retry('daemon command lost: net.configure: connection closed before devbox answered [traceId=da4b0c3a]');
     retry('daemon command lost: net.configure: connection closed before devbox answered [traceId=fbe483ad]');
-    retry('session 1aa2c800-cb49-45d0-8820-8303e51c0c89 did not answer');
-    retry('session a1932552-d3fe-438c-8092-6da4eb2d0572 did not answer');
+    retry('session ab0013cd-1111-4111-8111-000000000013 did not answer');
+    retry('session ab0055cd-1111-4111-8111-000000000055 did not answer');
     expect(tapped.map((t) => t.level)).toEqual(['warn', 'warn', 'warn']);
   });
 

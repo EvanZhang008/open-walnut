@@ -3,8 +3,8 @@
  * started it once, by its final report (src/providers/subagent-wait-hook.ts).
  *
  * The real Claude Code CLI, in the long-running stream-json mode Walnut runs it in, with the
- * session's own hooks. The caller launches one background subagent told to do what the subagent
- * of task mulhj6ie did on 2026-11-19 (start a background command, end its run right away, twice).
+ * session's own hooks. The caller launches one background subagent told to start a background
+ * command and end its run right away, twice in a row, so each wait could wake the caller.
  * Every caller turn the CLI starts for a task-notification ends in a `result` whose
  * `origin.kind` is `task-notification`; more than one of those while that one subagent runs is
  * the bug (without the hook: 3, two "is waiting on its own background work" notes and the report).

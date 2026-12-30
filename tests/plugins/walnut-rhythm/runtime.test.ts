@@ -287,7 +287,7 @@ describe('the Start form: lengths and music', () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
     try {
       const { h, runtime } = await boot({ darwin: true })
-      const LOFI = 'spotify:playlist:0vvXsWCC9xrXsKd4FyS8kM'
+      const LOFI = 'spotify:playlist:0000000000000000000001'
       const pause = 'if application "Spotify" is running then tell application "Spotify" to pause'
       const previewed = await actions.spotifyPreview(runtime, { uri: DEEP })
       expect(previewed.message).toBe('Previewing Deep Focus in Spotify on this Mac for 15 seconds.')
@@ -370,12 +370,12 @@ describe('the Start form: lengths and music', () => {
     const fetch = vi.spyOn(h.fake.api.http, 'fetch').mockResolvedValue({ ok: true, status: 200, headers: {}, text: async () => '', json: async () => ({ title: 'Lofi Beats' }) } as never)
     expect((await actions.musicTracks(runtime, { readdir: async () => [], stat: async () => ({ size: 0, isFile: false }) })).spotify)
       .toEqual({ available: true, playlists: [{ uri: DEEP, name: 'Deep Focus' }] })
-    const added = await actions.spotifyPlaylistAdd(runtime, { link: 'https://open.spotify.com/intl-de/playlist/0vvXsWCC9xrXsKd4FyS8kM?si=1' })
-    expect(fetch).toHaveBeenCalledWith('https://open.spotify.com/oembed?url=https%3A%2F%2Fopen.spotify.com%2Fplaylist%2F0vvXsWCC9xrXsKd4FyS8kM', { timeoutMs: 5000 })
-    expect(added.spotify.playlists).toEqual([{ uri: DEEP, name: 'Deep Focus' }, { uri: 'spotify:playlist:0vvXsWCC9xrXsKd4FyS8kM', name: 'Lofi Beats' }])
+    const added = await actions.spotifyPlaylistAdd(runtime, { link: 'https://open.spotify.com/intl-de/playlist/0000000000000000000001?si=1' })
+    expect(fetch).toHaveBeenCalledWith('https://open.spotify.com/oembed?url=https%3A%2F%2Fopen.spotify.com%2Fplaylist%2F0000000000000000000001', { timeoutMs: 5000 })
+    expect(added.spotify.playlists).toEqual([{ uri: DEEP, name: 'Deep Focus' }, { uri: 'spotify:playlist:0000000000000000000001', name: 'Lofi Beats' }])
     fetch.mockRejectedValue(new Error('offline'))
-    const named = await actions.spotifyPlaylistAdd(runtime, { link: 'spotify:album:1A2GTWGtFfWp7KSQTwWOyo' })
-    expect(named.spotify.playlists.at(-1)).toEqual({ uri: 'spotify:album:1A2GTWGtFfWp7KSQTwWOyo', name: 'Spotify playlist' })
+    const named = await actions.spotifyPlaylistAdd(runtime, { link: 'spotify:album:0000000000000000000002' })
+    expect(named.spotify.playlists.at(-1)).toEqual({ uri: 'spotify:album:0000000000000000000002', name: 'Spotify playlist' })
     const removed = await actions.spotifyPlaylistRemove(runtime, { uri: DEEP })
     expect(removed.spotify.playlists.map((one) => one.uri)).not.toContain(DEEP)
     await expect(actions.spotifyPlaylistAdd(runtime, { link: 'https://example.com' })).rejects.toThrow(/not a Spotify link/)

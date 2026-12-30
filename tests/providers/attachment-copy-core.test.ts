@@ -52,7 +52,7 @@ describe('a round', () => {
       'Acme/_attachment/logo.png': png('logo'),
       'Acme/brief.pdf': Buffer.from('%PDF-1.4 brief'),
       // Unicode path (escapes keep the source ASCII), and the same bytes at a second path.
-      'journal/\u65e5\u8bb0/scan.png': png('scan'),
+      'garden/\u79cd\u5b50/seeds.png': png('seeds'),
       'Gamma/logo-copy.png': png('logo'),
     }
     expect(copy.held(HOME)).toBe(false)
@@ -61,7 +61,7 @@ describe('a round', () => {
     expect(copy.held(HOME)).toBe(true)
     expect(await copy.command(HOME, 'attachments.status', {})).toMatchObject({ ok: true, entries: 4, pending: 0 })
     expect(copy.keys(HOME)).toEqual(Object.keys(files).sort())
-    expect(await copy.readFile(HOME, 'journal/\u65e5\u8bb0/scan.png')).toEqual(png('scan'))
+    expect(await copy.readFile(HOME, 'garden/\u79cd\u5b50/seeds.png')).toEqual(png('seeds'))
     // One blob per hash: the logo's bytes are on disk once.
     expect(fs.readdirSync(path.join(dirOf(HOME), 'b')).length).toBe(3)
     // An unchanged manifest needs nothing; the same bytes moved need nothing either.
@@ -132,12 +132,12 @@ describe('a round', () => {
 
   it('the folders the user leaves out go however many files they hold; the rest still counts (4f)', async () => {
     const many: Record<string, Buffer> = {}
-    for (let i = 0; i < 210; i++) many[`Health/_attachment/f${i}.png`] = png(`h${i}`)
+    for (let i = 0; i < 210; i++) many[`Garden/_attachment/f${i}.png`] = png(`g${i}`)
     for (let i = 0; i < 10; i++) many[`Work/f${i}.png`] = png(`w${i}`)
     await fill(HOME, many)
     const work = Object.entries(many).filter(([k]) => k.startsWith('Work/')).map(([k, b]) => entry(k, b))
     expect(await copy.command(HOME, 'attachments.sync', { entries: work, asOf: clock, exclude: ['elsewhere'] })).toMatchObject({ ok: false, errorKind: 'manifest_removes_most_rows' })
-    expect(await copy.command(HOME, 'attachments.sync', { entries: work, asOf: clock, exclude: ['health'] })).toMatchObject({ ok: true, removed: 210 })
+    expect(await copy.command(HOME, 'attachments.sync', { entries: work, asOf: clock, exclude: ['garden'] })).toMatchObject({ ok: true, removed: 210 })
     expect(copy.keys(HOME).length).toBe(10)
   })
 

@@ -9,14 +9,14 @@ import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { markPracticeRun, practiceLabelOf, type ParentProcess } from '../../src/lib/practice-run.js'
 
-const SID = '5f852e1b-0000-4ebb-b45f-05ed25fdefb9'
+const SID = 'ab0304cd-0000-4ebb-b45f-05ed25fdefb9'
 /** Process 90 is the practice agent's shell, 80 its `claude -p`, 70 the session's script, 60 the session. */
 const tree = (over: Record<number, ParentProcess> = {}) => async (pid: number): Promise<ParentProcess | null> =>
   ({ 90: { ppid: 80 }, 80: { ppid: 70 }, 70: { ppid: 60, sid: SID }, 60: { ppid: 1, sid: SID }, ...over })[pid] ?? null
 
 describe('a practice session', () => {
   it('is named by the session above it', async () => {
-    expect(await practiceLabelOf({ CLAUDECODE: '1' }, 90, tree())).toBe('practice-in-5f852e1b')
+    expect(await practiceLabelOf({ CLAUDECODE: '1' }, 90, tree())).toBe('practice-in-ab0304cd')
   })
 
   it.each([
@@ -52,7 +52,7 @@ describe('a practice session', () => {
     let out = ''
     child.stdout.on('data', (d) => { out += String(d) })
     await new Promise((r) => child.once('close', r))
-    expect(out).toContain('label=practice-in-5f852e1b')
+    expect(out).toContain('label=practice-in-ab0304cd')
   }, 30_000)
 
   // A start of the walnut command names its calls from its environment (cliCallerFromEnv) or runs the

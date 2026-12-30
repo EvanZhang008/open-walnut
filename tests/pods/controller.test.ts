@@ -167,6 +167,6 @@ describe('agent-sandbox', () => {
   })
 
   it('a pod\'s name is a name everywhere it is used, for every shape of task id', () => {
-    for (const id of ['my9mslfj-1045', '3ba6894e-03e6-53c7-adf4-4ae3401128ea', 'ABC_def.9']) expect(podNameFor(id)).toMatch(POD_NAME_RE)
+    for (const id of ['mab135cd-a135', 'ab0027cd-1111-5111-a111-000000000027', 'ABC_def.9']) expect(podNameFor(id)).toMatch(POD_NAME_RE)
   })
 })

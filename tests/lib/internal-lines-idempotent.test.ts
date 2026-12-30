@@ -29,7 +29,7 @@ const SHAPES = [
   'FOR_USER_STATE: working', 'FOR_USER_ASK: wire or wood?', 'FOR_USER_NOW: /home/garden/plan.md', 'FOR_USER_BRIEF: the beds',
   'FOR_USER_NEXT: mulch', '  carried on value', 'FOR_USER_STATE:', '<walnut-turn status="agent-ack"/>', '<walnut-turn-status>',
   '</walnut-turn-status>', '<garden-status>', '</garden-status>', '<walnut-card thread="th-00000000be01" state="done" summary="x"/>',
-  '<walnut-about tasks="mvm0n3bu-6910"/>', '[v16908844] Watered.', '```', '    indented code', '- compost the leaves', '1. dig', '---',
+  '<walnut-about tasks="mab116cd-a116"/>', '[v16908844] Watered.', '```', '    indented code', '- compost the leaves', '1. dig', '---',
 ]
 
 /** A seeded generator (mulberry32): the same replies every run. */
@@ -55,7 +55,7 @@ const REPLIES = [...replies(1216, 10000), ...replies(7, 10000)]
  * on under such a tag stayed on the first pass and went on the second; REPLIES holds only the one-line tag). Its own
  * set, so REPLIES (the phone runs the same seeds) stays as it is.
  */
-const SPAN_TAG = '<walnut-about\ntasks="mvm0n3bu-6910"\n/>'
+const SPAN_TAG = '<walnut-about\ntasks="mab116cd-a116"\n/>'
 const SPAN_REPLIES = [...replies(1216, 5000, SHAPES.map((x) => (x.startsWith('<walnut-about') ? SPAN_TAG : x))), ...replies(7, 5000, [...SHAPES, SPAN_TAG])]
 /** A line of the session's own words among the shapes: what no strip may take on a second pass. */
 const WORDS_LINE = /^(?:Watered|The hedge|Mulch|See \/home|Here is|Two things|All good|- compost|1\. dig)/
@@ -71,7 +71,7 @@ describe('the strip is idempotent in one pass (finding 4 of the phone review, 20
   })
 
   it('every tasks line and a run of markers go in one read', () => {
-    expect(stripTurnMarker(`${WORDS}\n<walnut-about tasks="mvm0n3bu-6910"/>\nMulch next.\n<walnut-about tasks="mvm0n3bu-6910"/>`)).toBe(`${WORDS}\nMulch next.`)
+    expect(stripTurnMarker(`${WORDS}\n<walnut-about tasks="mab116cd-a116"/>\nMulch next.\n<walnut-about tasks="mab116cd-a116"/>`)).toBe(`${WORDS}\nMulch next.`)
     expect(stripTurnMarker(`${WORDS}\n<walnut-turn status="agent-ack"/>\n\n<walnut-turn status="agent-ack"/>`)).toBe(WORDS)
   })
 
@@ -81,7 +81,7 @@ describe('the strip is idempotent in one pass (finding 4 of the phone review, 20
   })
 
   it('a field\'s value carried on under a tasks tag of three lines: one pass, as under the one-line tag', () => {
-    const x = 'Words.\nFOR_USER_NEXT: mulch\n<walnut-about\ntasks="mvm0n3bu-6910"\n/>\n  carried on value'
+    const x = 'Words.\nFOR_USER_NEXT: mulch\n<walnut-about\ntasks="mab116cd-a116"\n/>\n  carried on value'
     const once = stripTurnMarker(x)
     expect(once).toBe('Words.')
     expect(stripTurnMarker(once)).toBe(once)

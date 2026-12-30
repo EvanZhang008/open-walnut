@@ -2,7 +2,7 @@
  * Ratchet: an id reference is resolved through src/lib/id-ref.ts, never with a
  * bare prefix match.
  *
- * Ids vary in length (`muudy83e-d669`, a UUID), so one task's whole id can be
+ * Ids vary in length (`mab111cd-a111`, a UUID), so one task's whole id can be
  * the start of another's. `tasks.filter((t) => t.id.startsWith(ref))` then
  * names two tasks for an id given in full and answers "Ambiguous ID prefix"
  * (a 500 in the API); `id.startsWith(t.parent_task_id)` counts a longer id as

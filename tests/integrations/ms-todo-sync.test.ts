@@ -31,7 +31,7 @@ function createLocalTask(overrides?: Partial<Task>): Task {
     note: '',
     created_at: '2026-02-24T00:00:00Z',
     updated_at: '2026-02-25T12:00:00Z',
-    ext: { 'ms-todo': { id: 'ms-task-1', list_id: 'list-mybot' } },
+    ext: { 'ms-todo': { id: 'ms-task-1', list_id: 'list-seedlist' } },
     ...overrides,
   } as Task;
 }
@@ -72,7 +72,7 @@ describe('reconcilePulledTasks — no project rollback', () => {
 
   it('does NOT roll back local project when local is newer than remote', async () => {
     // Local: project='Walnut', _syncedAt 12:00 (NEWER)
-    // Remote: in a legacy "Passion / MyBot" list, modified 06:00 (OLDER)
+    // Remote: in a legacy "Garden / SeedList" list, modified 06:00 (OLDER)
     const localTask = createLocalTask({
       project: 'Walnut',
       updated_at: '2026-02-25T12:00:00Z',
@@ -89,7 +89,7 @@ describe('reconcilePulledTasks — no project rollback', () => {
 
     const count = await reconcilePulledTasks(
       [msTask],
-      { id: 'list-mybot', displayName: 'Passion / MyBot' },
+      { id: 'list-seedlist', displayName: 'Garden / SeedList' },
       updateSpy,
       addSpy,
     );
@@ -103,7 +103,7 @@ describe('reconcilePulledTasks — no project rollback', () => {
     // Local: updated 06:00 (OLDER)
     // Remote: updated 18:00 (NEWER) with title change
     const localTask = createLocalTask({
-      project: 'MyBot',
+      project: 'SeedList',
       updated_at: '2026-02-24T06:00:00Z',
     });
 
@@ -118,7 +118,7 @@ describe('reconcilePulledTasks — no project rollback', () => {
 
     const count = await reconcilePulledTasks(
       [msTask],
-      { id: 'list-mybot', displayName: 'Passion / MyBot' },
+      { id: 'list-seedlist', displayName: 'Garden / SeedList' },
       updateSpy,
       addSpy,
     );
@@ -132,8 +132,8 @@ describe('reconcilePulledTasks — no project rollback', () => {
   });
 
   it('does NOT roll back even when project differs significantly', async () => {
-    // Simulate: task moved from project HomeLab to project Walnut locally.
-    // Remote still sits in the "Work / HomeLab" list, but local is newer.
+    // Simulate: task moved from project PaperBoats to project Walnut locally.
+    // Remote still sits in the "Work / PaperBoats" list, but local is newer.
     const localTask = createLocalTask({
       project: 'Walnut',
       updated_at: '2026-02-25T20:00:00Z', // very recent local change
@@ -150,7 +150,7 @@ describe('reconcilePulledTasks — no project rollback', () => {
 
     const count = await reconcilePulledTasks(
       [msTask],
-      { id: 'list-homelab', displayName: 'Work / HomeLab' },
+      { id: 'list-paperboats', displayName: 'Work / PaperBoats' },
       updateSpy,
       addSpy,
     );
@@ -167,7 +167,7 @@ describe('reconcilePulledTasks — no project rollback', () => {
 
     const count = await reconcilePulledTasks(
       [msTask],
-      { id: 'list-1', displayName: 'Passion / Walnut' },
+      { id: 'list-1', displayName: 'Garden / Walnut' },
       updateSpy,
       addSpy,
     );
@@ -190,7 +190,7 @@ describe('reconcilePulledTasks — no project rollback', () => {
 
     const count = await reconcilePulledTasks(
       [msTask],
-      { id: 'list-1', displayName: 'Passion / Walnut' },
+      { id: 'list-1', displayName: 'Garden / Walnut' },
       updateSpy,
       addSpy,
       undefined,
@@ -210,7 +210,7 @@ describe('reconcilePulledTasks — no project rollback', () => {
 
     const count = await reconcilePulledTasks(
       [msTask],
-      { id: 'list-1', displayName: 'Passion / Walnut' },
+      { id: 'list-1', displayName: 'Garden / Walnut' },
       updateSpy,
       addSpy,
     );
@@ -227,7 +227,7 @@ describe('reconcilePulledTasks — no project rollback', () => {
       ext: {
         'ms-todo': {
           id: 'ms-task-new',
-          list_id: 'list-mybot',
+          list_id: 'list-seedlist',
           previous_ids: ['ms-task-old'],
         },
       },
@@ -246,7 +246,7 @@ describe('reconcilePulledTasks — no project rollback', () => {
 
     const count = await reconcilePulledTasks(
       [msTask],
-      { id: 'list-mybot', displayName: 'Passion / MyBot' },
+      { id: 'list-seedlist', displayName: 'Garden / SeedList' },
       updateSpy,
       addSpy,
       undefined,
@@ -269,10 +269,10 @@ describe('reconcilePulledTasks — [Moved] marker gate', () => {
   it('never creates a task for a [Moved]-marked remote item', async () => {
     // The cross-source migration renames the OLD remote twin to
     // "[Moved] <title> [open-walnut:<taskId>]". A pull that sees this item
-    // used to re-import it as a brand-new local task — the duplicate loop.
+    // must not import it as a new local task, or the two sides duplicate in a loop.
     const msTask = createMsTask({
       id: 'ms-task-moved',
-      title: '[Moved] Budget review follow-up [open-walnut:mszf18jd-f69a]',
+      title: '[Moved] Water the beds [open-walnut:m0000000-0000]',
       status: 'completed' as const,
       lastModifiedDateTime: '2026-02-25T18:00:00Z',
     });
@@ -283,7 +283,7 @@ describe('reconcilePulledTasks — [Moved] marker gate', () => {
 
     const count = await reconcilePulledTasks(
       [msTask],
-      { id: 'list-mybot', displayName: 'Errands' },
+      { id: 'list-seedlist', displayName: 'Errands' },
       updateSpy,
       addSpy,
     );
@@ -309,7 +309,7 @@ describe('reconcilePulledTasks — [Moved] marker gate', () => {
 
     const count = await reconcilePulledTasks(
       [msTask],
-      { id: 'list-mybot', displayName: 'Errands' },
+      { id: 'list-seedlist', displayName: 'Errands' },
       updateSpy,
       addSpy,
     );
@@ -330,7 +330,7 @@ describe('reconcilePulledTasks — [Moved] marker gate', () => {
 
     const count = await reconcilePulledTasks(
       [msTask],
-      { id: 'list-mybot', displayName: 'Errands' },
+      { id: 'list-seedlist', displayName: 'Errands' },
       vi.fn(),
       addSpy,
     );

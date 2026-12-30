@@ -248,21 +248,21 @@ describe('parsing macOS and the shortcut', () => {
     const live = parseLiveAssertions({
       data: [{
         storeAssertionRecords: [{
-          assertionUUID: 'F7E7',
-          assertionStartDateTimestamp: 815257175.798883,
+          assertionUUID: 'A001',
+          assertionStartDateTimestamp: 900000000.0006,
           assertionDetails: {
             assertionDetailsModeIdentifier: 'com.apple.donotdisturb.mode.default',
-            assertionDetailsLifetime: { assertionDetailsDateIntervalLifetimeEndDateTimestamp: 815259874.795902, assertionDetailsLifetimeType: 'date-interval' },
+            assertionDetailsLifetime: { assertionDetailsDateIntervalLifetimeEndDateTimestamp: 900003600.0006, assertionDetailsLifetimeType: 'date-interval' },
           },
         }, { assertionUUID: 'U', assertionStartDateTimestamp: 1, assertionDetails: {} }],
       }],
     })
     expect(live).toEqual([
       { id: 'U', startedAt: 978_307_201_000 },
-      { id: 'F7E7', modeId: DND_MODE_ID, startedAt: 1_793_564_375_799, endsAt: 1_793_567_074_796 },
+      { id: 'A001', modeId: DND_MODE_ID, startedAt: 1_878_307_200_001, endsAt: 1_878_310_800_001 },
     ])
-    expect(findStarted(live, 1_793_564_378_000)?.id).toBe('F7E7')
-    expect(findStarted(live, 1_793_564_390_000)).toBeUndefined()
+    expect(findStarted(live, 1_878_307_202_250)?.id).toBe('A001')
+    expect(findStarted(live, 1_878_307_214_250)).toBeUndefined()
   })
 
   it('the on shortcut is Do Not Disturb until the date in its input (the shape verified on macOS 26); off is one Set Focus off', () => {

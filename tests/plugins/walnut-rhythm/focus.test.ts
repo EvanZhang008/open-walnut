@@ -9,12 +9,12 @@ import {
 } from '../../../plugin-store/walnut-rhythm/src/server/focus'
 
 const MIN = 60_000
-const T0 = Date.UTC(2026, 8, 25, 16, 0)
+const T0 = Date.UTC(2026, 0, 1, 12, 0)
 const D: FocusDurations = { focusMinutes: 25, breakMinutes: 5, longBreakMinutes: 15, longBreakEvery: 4 }
 
 /** Run one block to its end at `start + minutes` and return the state and the event. */
 function completeBlock(state: FocusState, start: number, minutes = 25) {
-  const running = startFocus(state, { now: start, minutes, taskId: 'task-1', title: 'Write the report' })
+  const running = startFocus(state, { now: start, minutes, taskId: 'task-1', title: 'Water the beds' })
   return advanceFocus(running, start + minutes * MIN, D)
 }
 
@@ -23,7 +23,7 @@ describe('the focus run', () => {
     const { state, events } = completeBlock(IDLE_FOCUS, T0)
     expect(events).toEqual([{
       type: 'focus-completed',
-      block: { startedAt: T0, endedAt: T0 + 25 * MIN, minutes: 25, breakMinutes: 0, taskId: 'task-1', title: 'Write the report' },
+      block: { startedAt: T0, endedAt: T0 + 25 * MIN, minutes: 25, breakMinutes: 0, taskId: 'task-1', title: 'Water the beds' },
       breakKind: 'short', breakEndsAt: T0 + 30 * MIN, lateMs: 0,
     }])
     expect(state).toMatchObject({ phase: 'break', breakKind: 'short', startedAt: T0 + 25 * MIN, endsAt: T0 + 30 * MIN, runStartedAt: T0, completedInCycle: 1 })
@@ -34,7 +34,7 @@ describe('the focus run', () => {
   })
 
   it('a block keeps the break picked with it (the long break keeps its own), and its Spotify playlist', () => {
-    const uri = 'spotify:playlist:37i9dQZF1DWZeKCadgRdKQ'
+    const uri = 'spotify:playlist:0000000000000000000001'
     const running = startFocus(IDLE_FOCUS, { now: T0, minutes: 50, breakMinutes: 12, spotifyUri: uri })
     const ended = advanceFocus(running, T0 + 50 * MIN, D)
     expect(ended.events[0]).toMatchObject({ type: 'focus-completed', block: { minutes: 50, breakMinutes: 12, spotifyUri: uri }, breakEndsAt: T0 + 62 * MIN })
@@ -149,7 +149,7 @@ describe('the quiet hold union', () => {
   })
 
   it('a macOS Focus alone says when it began, so Walnut stops holding the phone\'s pushes for one left on for days; a block beside it never does', () => {
-    // 2026-12-17: a Do Not Disturb left on from Dec 11 held every push to the phone for six days.
+    // A Do Not Disturb left on for days must not hold every push to the phone for as long as it stays on.
     const since = T0 - 5 * 24 * 60 * MIN
     const alone = desiredHold({ focus: IDLE_FOCUS, focusQuietsWalnut: true, macosFocusName: 'Do Not Disturb', macosFocusSince: since })
     expect(alone).toEqual({ reason: 'macOS Focus: Do Not Disturb', outsideSince: since })
@@ -169,11 +169,11 @@ describe('the quiet hold union', () => {
   })
 
   it('a block on a task lets that task through, alone or beside a macOS Focus', () => {
-    const onTask = startFocus(IDLE_FOCUS, { now: T0, minutes: 25, taskId: 'task-interview' })
+    const onTask = startFocus(IDLE_FOCUS, { now: T0, minutes: 25, taskId: 'task-seed-list' })
     expect(desiredHold({ focus: onTask, focusQuietsWalnut: true, macosFocusName: null }))
-      .toEqual({ reason: 'Focus block', until: T0 + 25 * MIN, allowTasks: ['task-interview'] })
+      .toEqual({ reason: 'Focus block', until: T0 + 25 * MIN, allowTasks: ['task-seed-list'] })
     expect(desiredHold({ focus: onTask, focusQuietsWalnut: true, macosFocusName: 'Deep Work' }))
-      .toEqual({ reason: 'Focus block, macOS Focus: Deep Work', allowTasks: ['task-interview'] })
+      .toEqual({ reason: 'Focus block, macOS Focus: Deep Work', allowTasks: ['task-seed-list'] })
     expect(sameHold({ reason: 'Focus block', allowTasks: ['a'] }, { reason: 'Focus block' })).toBe(false)
   })
 

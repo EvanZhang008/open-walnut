@@ -9,9 +9,9 @@ import { tokenize } from '../../src/lib/hybrid-search/tokenizer.js';
 describe('hybrid-search tokenizer golden fixtures', () => {
   const cases: Array<{ input: string; orig: string[]; sub: string[] }> = [
     {
-      input: 'AcmeEventOperator',
-      orig: ['acmeeventoperator'],
-      sub: ['acme', 'event', 'operator'],
+      input: 'AcmeLabelPrinter',
+      orig: ['acmelabelprinter'],
+      sub: ['acme', 'label', 'printer'],
     },
     {
       input: 'acme-gateway-dev',
@@ -19,14 +19,14 @@ describe('hybrid-search tokenizer golden fixtures', () => {
       sub: ['acme', 'gateway', 'dev'],
     },
     {
-      input: '修复EventOperator的bug',
-      orig: ['修复', 'eventoperator', '的', 'bug'],
-      sub: ['修复', 'event', 'operator', '的'],
+      input: '修复LabelPrinter的bug',
+      orig: ['修复', 'labelprinter', '的', 'bug'],
+      sub: ['修复', 'label', 'printer', '的'],
     },
     {
-      input: 'CR-291543784',
-      orig: ['cr-291543784'],
-      sub: ['cr', '291543784'],
+      input: 'CR-100000001',
+      orig: ['cr-100000001'],
+      sub: ['cr', '100000001'],
     },
     {
       input: 'getHTTPResponseCode',

@@ -1,8 +1,8 @@
 /**
  * Walnut's own line formats never show in a reply the user reads, and no text Walnut gives a session
- * tells it to write them there (src/lib/internal-lines.ts; 2026-11-20: replies of several tasks ended
- * with "FOR_USER_STATE: working" / FOR_USER_NOW / FOR_USER_NEXT after op answers and a built-in skill
- * told them to write FOR_USER_ASK "at the end of your turn"; 2026-11-19: "[v16908844]" in front of replies).
+ * tells it to write them there (src/lib/internal-lines.ts). Op answers and built-in skills must not ask
+ * for FOR_USER_STATE / FOR_USER_NOW / FOR_USER_NEXT / FOR_USER_ASK lines at the end of a turn,
+ * because the session then writes them in its reply. Nor may a reply show a tag such as "[v10000001]" at its start.
  */
 import { describe, expect, it } from 'vitest'
 import fs from 'node:fs'
@@ -13,13 +13,13 @@ import { parseSessionMessages } from '../../src/core/history-parse.js'
 import { shownAcpMessages } from '../../src/providers/acp-journal-projector.js'
 import { transcriptRowsFromJsonl } from '../../src/core/sessions/transcript-from-jsonl.js'
 
-/** The reply in the screenshot of 2026-11-20 (mulhj6ie-48d5), in its shape: words, then the report. */
+/** A reply that leaks the report lines: words first, then the report. */
 const LEAKED = [
-  '两个子 agent 还在跑，完成后我核对、评审、上线。',
+  '两个烤箱 timer 还在走，完成后我取出、放凉、装袋。',
   '',
   'FOR_USER_STATE: working',
-  'FOR_USER_NOW: 两个子 agent 在实现第一阶段收尾',
-  'FOR_USER_NEXT: 核对、评审并上线',
+  'FOR_USER_NOW: 两个烤箱 timer 在给第一炉黑麦面包计时',
+  'FOR_USER_NEXT: 取出、放凉并装袋',
 ].join('\n')
 
 // Every way a reply reaches a screen as text goes through these (turn-end-marker.ts is the web
@@ -56,9 +56,9 @@ describe('the text as the screen shows it leaves Walnut\'s lines out', () => {
     ['any field, a new one with an id included', 'Done.\n\nFOR_USER_THREAD t1: working | still on it\nFOR_USER_THREAD_NEW: working | Title | words', 'Done.'],
     ['bold or listed field names', 'Done.\n\n**FOR_USER_STATE:** working\n- FOR_USER_NOW: tests', 'Done.'],
     ['a value that wraps onto the next lines', 'Done.\nFOR_USER_ASK: pick one\n  A) keep\n    B) drop\n- C) later', 'Done.'],
-    ['a version tag on a report line, a full-width colon, Windows line ends', 'Done.\r\n\r\n[v16908844] FOR_USER_STATE: working\r\nFOR_USER_NOW\uFF1A tests\r\n', 'Done.'],
+    ['a version tag on a report line, a full-width colon, Windows line ends', 'Done.\r\n\r\n[v10000001] FOR_USER_STATE: working\r\nFOR_USER_NOW\uFF1A tests\r\n', 'Done.'],
     ['the Brief block, blank lines and all', 'Done.\nFOR_USER_BRIEF\n- one\n\n- two', 'Done.'],
-    ['a version tag at the start of a line', '[v16908844] **进度**：好了。\n[v16908844] 第二行', '**进度**：好了。\n第二行'],
+    ['a version tag at the start of a line', '[v10000001] **进度**：好了。\n[v10000001] 第二行', '**进度**：好了。\n第二行'],
   ]
   for (const [fn, show] of SHOWN) {
     it.each(CASES)(`${fn}: %s`, (_label, text, shown) => {

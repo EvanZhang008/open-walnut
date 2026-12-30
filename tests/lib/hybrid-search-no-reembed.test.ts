@@ -1,6 +1,6 @@
 /**
  * No path of the vector backfill embeds a passage whose text the index already holds a vector for
- * (the class guard of task 9bceb9f2, 2026-12-19).
+ * (the class guard of task ab0143cd, 2026-12-19).
  *
  * The passage worker ran for much of the day, more than a core inside its batches. The question
  * was whether some path embeds text again: a full pass over docs that have vectors, a restart, a
@@ -9,7 +9,7 @@
  * the worker embedded had no vector in the index (doc_vec or vec_spare, any doc) when the step
  * began.
  *
- * Two paths are outside it, known and left as they are (task 9bceb9f2's readings found neither on
+ * Two paths are outside it, known and left as they are (task ab0143cd's readings found neither on
  * the production server): a quarantine (the zero marker) drops the doc's vectors, so the next process's retry
  * embeds the whole doc again; and a `spread` doc past the passage cap keeps the newest
  * SPARES_PER_DOC spares, so a chunk its stride shows again after more changes than that is embedded

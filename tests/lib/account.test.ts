@@ -15,20 +15,20 @@ const onBun = typeof (process.versions as { bun?: string }).bun === 'string'
 
 describe('parsePasswdLine', () => {
   it('reads the 7-field passwd form', () => {
-    expect(parsePasswdLine('quentin:x:1001:1002:Quentin,,,:/home/quentin:/bin/bash\n')).toEqual({
-      username: 'quentin', homedir: '/home/quentin', shell: '/bin/bash', uid: 1001, gid: 1002,
+    expect(parsePasswdLine('alice:x:1001:1002:Alice,,,:/home/alice:/bin/bash\n')).toEqual({
+      username: 'alice', homedir: '/home/alice', shell: '/bin/bash', uid: 1001, gid: 1002,
     })
   })
 
   it("reads macOS's 10-field form (`id -P`)", () => {
-    expect(parsePasswdLine('quentin:********:501:20::0:0:Quentin:/Users/quentin:/bin/zsh')).toEqual({
-      username: 'quentin', homedir: '/Users/quentin', shell: '/bin/zsh', uid: 501, gid: 20,
+    expect(parsePasswdLine('alice:********:501:20::0:0:Alice:/Users/alice:/bin/zsh')).toEqual({
+      username: 'alice', homedir: '/Users/alice', shell: '/bin/zsh', uid: 501, gid: 20,
     })
   })
 
   it('reads the home and shell from the end when the full name holds a colon (Directory Services allows it)', () => {
-    expect(parsePasswdLine('quentin:********:501:20::0:0:Quentin: the second:/Users/quentin:/bin/zsh')).toEqual({
-      username: 'quentin', homedir: '/Users/quentin', shell: '/bin/zsh', uid: 501, gid: 20,
+    expect(parsePasswdLine('alice:********:501:20::0:0:Alice: the second:/Users/alice:/bin/zsh')).toEqual({
+      username: 'alice', homedir: '/Users/alice', shell: '/bin/zsh', uid: 501, gid: 20,
     })
   })
 
@@ -86,9 +86,9 @@ console.log(JSON.stringify({ account: accountInfo(), envHome: os.homedir(), envU
   })
 })
 
-// 2026-11-16: on a Linux dev host's container (no USER set) a test rendered a hook for the user
-// "unknown" and the hook failed. bun's os.userInfo().username is $USER's word; every reader of the
-// account's name asks accountInfo() instead. Only the test above, showing what bun says, reads it.
+// Under bun, os.userInfo().username is $USER's word, so with no USER set (a container) it is
+// "unknown" and a hook rendered for that name fails. Every reader of the account's name asks
+// accountInfo() instead. Only the test above, showing what bun says, reads it.
 describe('every reader of the account name', () => {
   it('asks accountInfo(), never os.userInfo().username', () => {
     const out = execFileSync('git', ['grep', '-nE', String.raw`userInfo\(\)\.username|\busername\b[^}]*\}\s*=\s*(os\.)?userInfo\(\)`, '--', 'src', 'tests'], { cwd: ROOT, encoding: 'utf8' }).trim()
@@ -97,8 +97,8 @@ describe('every reader of the account name', () => {
   })
 })
 
-// 2026-11-16 review: on bun a lookup that could not run is tried again every 30 s with a
-// spawnSync of up to 5 s; callers on a request's path read only what is already known.
+// On bun a lookup that could not run is tried again every 30 s with a spawnSync of up to 5 s,
+// so callers on a request's path read only what is already known.
 describe('knownAccount', () => {
   it('never runs a lookup, and gives what accountInfo found', () => {
     const isBun = typeof (process.versions as { bun?: string }).bun === 'string'

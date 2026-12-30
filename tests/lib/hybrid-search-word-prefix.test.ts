@@ -1,15 +1,14 @@
 /**
- * A shortened word anywhere in a multi-word query (2026-10-31).
+ * A shortened word anywhere in a multi-word query.
  *
- * The reported case: a first name typed as its first three letters beside
- * "picnic" did not find the task titled with the full name and "picnic",
- * while the full name ranked it first. Only the LAST word of a query was ever
- * read as cut off, and only when the index held it in at most 20 docs. The
- * short form was the first word and a word of its own in 136 docs, so it was
- * never read as the name, and the strict lane asked for a doc holding the short
- * form and "picnic" literally. These cases pin the reading in
- * every position, the rule that picks the ending a title names beside the rest
- * of the query (not the commonest one), and the gates that keep a word as typed.
+ * A word typed as its first three letters beside "picnic" must find the task
+ * titled with the full word and "picnic". Reading only the LAST word of a query
+ * as cut off, and only when few docs hold it, is not enough: the short form can
+ * come first and be a common word of its own, and the strict lane would then ask
+ * for a doc holding the short form and "picnic" literally. These cases pin the
+ * reading in every position, the rule that picks the ending a title names beside
+ * the rest of the query (not the commonest one), and the gates that keep a word
+ * as typed.
  */
 import { afterEach, describe, expect, it } from 'vitest';
 import { createSearchIndex, type SearchIndex } from '../../src/lib/hybrid-search/index.js';
@@ -41,14 +40,14 @@ function picnicIndex(extra: (index: SearchIndex) => void = () => {}, pads = 200)
     index.upsert({ kind: 'task', ref, title, note, updatedAt: DAY });
   for (let i = 0; i < pads; i++) put(`pad-${i}`, `unrelated row ${i}`, `the crate rides the pallet ${i}`);
   for (let i = 0; i < 25; i++) {
-    put(`standup-${i}`, `Standup notes ${i}`, i < 2 ? `mar ${i} agenda, budget for the picnic` : `mar ${i} agenda`);
+    put(`standup-${i}`, `Standup notes ${i}`, i < 2 ? `mar ${i} agenda, blankets for the picnic` : `mar ${i} agenda`);
   }
   for (let i = 0; i < 40; i++) {
     put(`market-${i}`, `Weekly report ${i}`, i < 3 ? `market numbers and the picnic plan ${i}` : `market numbers ${i}`);
   }
-  for (let i = 0; i < 4; i++) put(`marina-${i}`, `Berth booking ${i}`, `marina dock fees ${i}`);
-  put('packet', 'Picnic basket review', 'basket list for Marina, due next week');
-  put('target', 'Marina Lopez picnic planning', 'collect the guest list');
+  for (let i = 0; i < 4; i++) put(`marina-${i}`, `Berth booking ${i}`, `marina dock ropes ${i}`);
+  put('packet', 'Picnic basket review', 'basket list for marina shed, next week');
+  put('target', 'Marina jetty picnic planning', 'collect the seed list');
   for (let i = 0; i < 6; i++) put(`pic-${i}`, `Picnic season notes ${i}`, `weather ${i}`);
   extra(index);
   return index;
@@ -73,11 +72,11 @@ describe('a shortened common word', () => {
   });
 
   it('reads two shortened words of one query, each through the other', () => {
-    // No title holds "marina", "lopez" and the cut-off "pic" all three, so the
+    // No title holds "marina", "jetty" and the cut-off "pic" all three, so the
     // title must hold the longer word and one of the others.
     const index = picnicIndex();
-    expect(rankOf(index, 'mar lopez pic', 'target')).toBe(0);
-    expect(hitOf(index, 'mar lopez pic', 'target')!.components.coverage).toBe(1);
+    expect(rankOf(index, 'mar jetty pic', 'target')).toBe(0);
+    expect(hitOf(index, 'mar jetty pic', 'target')!.components.coverage).toBe(1);
   });
 
   it('a doc holding every word as typed still ranks first', () => {

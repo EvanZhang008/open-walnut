@@ -93,10 +93,10 @@ describe('request log: who sent it', () => {
 
   // 2026-12-27: about 24,300 reads a day from one task's script said their task and were logged unnamed.
   it('a script that says only its task, by its header or its agent string, reads as that task\'s', () => {
-    const TASK = '3fc40625-d2a4-5b96-ad6d-04623f2455ea'
+    const TASK = 'ab0031cd-1111-5111-a111-000000000031'
     expect(callerLogFields(req({ [CALLER_TASK_HEADER]: TASK, 'user-agent': 'Python-urllib/3.14' }))).toEqual({ caller: 'task-script', ua: 'Python-urllib/3.14', task: TASK })
     expect(callerLogFields(req({ 'user-agent': `walnut-task/${TASK} (thread count, read only)` }))).toEqual({ caller: 'task-script', ua: `walnut-task/${TASK} (thread count, read only)`, task: TASK })
-    expect(callerLogFields(req({ 'user-agent': 'walnut-task/3fc40625' })).task).toBe('3fc40625')
+    expect(callerLogFields(req({ 'user-agent': 'walnut-task/ab0031cd' })).task).toBe('ab0031cd')
     // Through the companion too, which drops the agent string.
     const crossed = { [CALLER_HEADER]: 'task-script', [CALLER_TASK_HEADER]: TASK }
     expect(forwardRequestHeaders({ [CALLER_TASK_HEADER]: TASK })).toEqual(crossed)

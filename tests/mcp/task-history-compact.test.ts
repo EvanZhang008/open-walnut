@@ -1,7 +1,7 @@
 /**
- * task_history's short reads (src/ops/task-history-shape.ts, src/ops/work.ts). 2026-11-02: Main's
- * daily reflection read one task's history as about 90,000 characters, over its tool output
- * ceiling, and had to grep the saved file. `compact` folds tool calls and thinking to one line,
+ * task_history's short reads (src/ops/task-history-shape.ts, src/ops/work.ts). A busy task's full
+ * history can exceed a reader's tool output ceiling, so the read can be made shorter:
+ * `compact` folds tool calls and thinking to one line,
  * `limit` keeps the newest N messages, `since` only what came after a time; the default answer
  * stays the route's own.
  */
@@ -13,11 +13,11 @@ type Row = Record<string, unknown>
 type Call = (method: string, path: string) => Promise<unknown>
 
 const pad = (label: string, n: number) => `${label} ${'x'.repeat(Math.max(0, n - label.length - 1))}`
-const at = (i: number) => new Date(Date.UTC(2026, 10, 3, 8, 0, i)).toISOString()
+const at = (i: number) => new Date(Date.UTC(2026, 0, 1, 8, 0, i)).toISOString()
 
 /**
- * A busy task's page as the route answers it (TRANSCRIPT_TAIL, 100 rows), shaped like a real lead's
- * conversation but heavier: per turn one person message, two Walnut notices, four tool calls with
+ * A busy task's page as the route answers it (TRANSCRIPT_TAIL, 100 rows), a heavy
+ * synthetic conversation: per turn one person message, two Walnut notices, four tool calls with
  * long results, two thinking blocks, one reply.
  */
 function bigPage(turns = 10, from = 0): Row[] {
@@ -27,14 +27,14 @@ function bigPage(turns = 10, from = 0): Row[] {
     for (let n = 0; n < 2; n++) {
       rows.push({
         role: 'user', sentBy: 'agent', timestamp: at(from + t * 10 + 1 + n),
-        text: `<walnut-message kind="notification" from="Walnut" about="Some subtask title" about-session="9414f38e-e53a-4d2f-bdf1-0acc15019eea" about-task="8d26aaf4-4541-5992-afe5-15113b67e4d6" outcome="waiting" note="automated Walnut status notice">\n${pad('Your subtask set itself to WAITING', 2500)}\n</walnut-message>`,
+        text: `<walnut-message kind="notification" from="Walnut" about="Some subtask title" about-session="00000000-0000-4000-8000-000000000001" about-task="00000000-0000-5000-8000-000000000002" outcome="waiting" note="automated Walnut status notice">\n${pad('Your subtask set itself to WAITING', 2500)}\n</walnut-message>`,
       })
     }
     for (let n = 0; n < 2; n++) rows.push({ role: 'assistant', kind: 'thinking', text: pad(`thinking ${t}.${n}`, 1500), timestamp: at(from + t * 10 + 3) })
     for (let n = 0; n < 4; n++) {
       rows.push({ role: 'assistant', kind: 'tool', text: 'Bash', detail: pad(`step ${t}.${n}`, 80), resultPreview: pad('{"result"', 2000), timestamp: at(from + t * 10 + 3) })
     }
-    rows.push({ role: 'assistant', text: pad(`reply ${t}`, 1200), timestamp: at(from + t * 10 + 4), about: ['e19223d8-72c5-57dc-ac72-d5f17351c0db'], aboutTagged: true })
+    rows.push({ role: 'assistant', text: pad(`reply ${t}`, 1200), timestamp: at(from + t * 10 + 4), about: ['00000000-0000-5000-8000-000000000003'], aboutTagged: true })
   }
   return rows
 }
@@ -87,8 +87,8 @@ describe('task_history short reads', () => {
     expect(left.note).toMatch(/8 tool calls and 4 thinking blocks folded to one line each: [0-9,]+ characters left out\./)
   })
 
-  it('a row that also carries notices is two rows: the notices an agent\'s, his words alone the person\'s, kept whole', () => {
-    const personText = pad('No I mean can u read the slack star', 900)
+  it('a row that also carries notices is two rows: the notices an agent\'s, the typed words alone the person\'s, kept whole', () => {
+    const personText = pad('Please sort the seed list by garden bed', 900)
     const notice = '<walnut-message kind="notification" from="Walnut" outcome="status" note="status changes">\nA task you follow changed its status.\n</walnut-message>'
     const r = shapeHistory([{ role: 'user', sentBy: 'person', personText, text: `${notice}\n\n${personText}`, timestamp: at(0) }], { compact: true })
     expect(r.messages.map((m) => m.sentBy)).toEqual(['agent', 'person'])
@@ -96,7 +96,7 @@ describe('task_history short reads', () => {
     expect(String(r.messages[0].text)).not.toContain(personText)
     expect(r.messages[1].text).toBe(personText)
     expect(r.messages[1].personText).toBeUndefined()
-    // The person's words on both sides of an envelope: the rest is the envelope alone, his words whole.
+    // The person's words on both sides of an envelope: the rest is the envelope alone, the typed words whole.
     const both = shapeHistory([{ role: 'user', sentBy: 'person', personText: `hello\n\n${personText}`, text: `hello\n\n${notice}\n\n${personText}`, timestamp: at(0) }], { compact: true })
     expect(both.messages[0].text).toMatch(/^\[notification[^\n]*$/)
     expect(both.messages[1]).toMatchObject({ sentBy: 'person', text: `hello\n\n${personText}` })
@@ -228,7 +228,7 @@ describe('task_history short reads', () => {
     expect(input.limit.safeParse(201).success).toBe(false)
     expect(input.limit.safeParse(20).success).toBe(true)
     expect(input.since.safeParse('yesterday').success).toBe(false)
-    expect(input.since.safeParse('2026-11-03T08:00:00Z').success).toBe(true)
+    expect(input.since.safeParse('2026-01-01T08:00:00Z').success).toBe(true)
     expect(op().description).toMatch(/compact:true.*limit:N.*since/s)
   })
 })

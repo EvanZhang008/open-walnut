@@ -1,18 +1,17 @@
 /**
  * One day of a busy server's search index, made up: how many passages the vector backfill embeds, and
- * whether its passes drain (2026-12-24). Sessions and tasks change on a virtual clock; the bodies come
+ * whether its passes drain. Sessions and tasks change on a virtual clock; the bodies come
  * from the real body builder, the passages from the real splitters (chunk.ts), and the walk is a model
  * of core/search/wiring.ts and lib/hybrid-search/index.ts backfillVectors (newest first, short docs
  * first, ten minutes between passes) over an embedder that only counts.
  *
- * The shape is the maintainer's Mac on 2026-12-23: 290 sessions with a turn that day, their turns in
- * rounds after a quiet spell of 10 min (2,310), 30 min (1,114), 60 min (730) and 180 min (483); about
- * 1,060 session upserts of 24 passages (40 the commonest) and 1,500 task upserts of 14; 700 passages
- * an hour while the model is there, which is 40 % of the time. What a turn says is not known from
- * numbers, so `turnScale` sweeps it (1: a user message of about 220 characters and one to three assistant
- * messages of about 420, footers aside). At every scale tried, a session past its window embeds 5 to 8
- * of its passages again at a write under the splitter of then, as a replay of 2026-10-25 found on real
- * ones (7 of 31, session-content-indexer.ts).
+ * The shape is an assumed heavy load: hundreds of sessions with a turn in the day, their turns in
+ * rounds separated by quiet spells of different lengths; many session and task upserts of a few dozen
+ * passages or fewer; and an embedding model that is there only part of the time. The length of a turn
+ * is a free parameter, so `turnScale` sweeps it (1: a user message of about 220 characters and one to
+ * three assistant messages of about 420, footers aside). At every scale tried, a session past its
+ * window embeds 5 to 8 of its passages again at each write under the earlier splitter (see
+ * session-content-indexer.ts).
  *
  * No real conversation is read here. Run it for the table:
  *   bun tests/lib/passage-day-sim.ts
@@ -118,7 +117,7 @@ function sessionOf(r: Rng, turnScale: number): SimDoc {
     say('user', Math.min(3_000, around(r, 220 * turnScale)), at);
     for (let n = 1 + Math.floor(r() * 3); n > 0; n--) say('assistant', Math.min(4_000, around(r, 420 * turnScale)), at + 1_000);
   };
-  // A fifth of the sessions at work are past the 50 KB body cap, a third begin that day.
+  // Model mix: a fifth of the active sessions start past the 50 KB body cap, about a third start new.
   const kind = r();
   const start = kind < 0.2 ? 60_000 : kind < 0.55 ? 1 : r() * 25_000;
   let has = 0;

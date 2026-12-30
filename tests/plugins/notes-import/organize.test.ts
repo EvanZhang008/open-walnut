@@ -467,12 +467,12 @@ function expectSame(fake: ReturnType<typeof createFakeWalnut>, before: Map<strin
 
 describe('the folder picture for a plan', () => {
   it('fits one AI request for a big import with long names, and lists every folder', async () => {
-    // 2026-11-17, a real 4567-note import: the plan request was over ai.run's 200,000 characters.
-    const name = '\u4e3b\u89c2\u7684\u6211 - Idea - Feeling - My Output - Routine'
+    // The plan request must stay under ai.run's limit of 200,000 characters, even for thousands of notes.
+    const name = '\u82b1\u56ed\u79cd\u5b50 - Seed - Compost - Rye Order - Shelves'
     const entries: Array<{ path: string; type: 'folder' | 'note'; size: number }> = []
     for (let d = 0; d < 300; d++) {
       entries.push({ path: `${F}/${name} ${d}`, type: 'folder', size: 0 })
-      for (let n = 0; n < 20; n++) entries.push({ path: `${F}/${name} ${d}/Daily Review (${n}) of a long day.md`, type: 'note', size: 8000 })
+      for (let n = 0; n < 20; n++) entries.push({ path: `${F}/${name} ${d}/Seed Listing (${n}) of a long bed.md`, type: 'note', size: 8000 })
     }
     const notes = { list: async () => entries } as unknown as NotesService
     const { text, noteCount } = await describeFolder(notes, F)

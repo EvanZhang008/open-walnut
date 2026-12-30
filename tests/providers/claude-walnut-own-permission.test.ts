@@ -2,8 +2,8 @@
  * A Claude Code session answers Walnut's own CLI and MCP tools itself in every mode, as an
  * ACP session of the same task does (src/providers/acp-permission-posture.ts,
  * isWalnutOwnToolUse; hooked in ClaudeCodeSession's can_use_tool branch). A remote
- * host's session (a second Mac) sends its requests through the same handler.
- * 2026-11-05: a task's `walnut tools call ...` prompt landed on the user's list.
+ * host's session sends its requests through the same handler.
+ * A task's own `walnut tools call ...` must not add a prompt to the user's list.
  *
  * What's real: ClaudeCodeSession's stream handling and the posture rules.
  * What's stubbed: the transport write.
@@ -88,7 +88,7 @@ describe('ClaudeCodeSession: Walnut\'s own tools never prompt the user', () => {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     ;(session as any)._mode = mode
     const shown = prompts()
-    feed(session, ask('r-cli', 'Bash', { command: `walnut tools call task_send '{"in_reply_to":"rq-daf1329072fe","title":"t","text":"x"}'` }))
+    feed(session, ask('r-cli', 'Bash', { command: `walnut tools call task_send '{"in_reply_to":"rq-000000000001","title":"t","text":"x"}'` }))
     feed(session, ask('r-mcp', 'mcp__walnut__task_send', { in_reply_to: 'rq-1', text: 'x' }))
     expect(responses).toEqual([{ requestId: 'r-cli', allow: true }, { requestId: 'r-mcp', allow: true }])
     expect(session.hasPendingPermission).toBe(false)
@@ -106,7 +106,7 @@ describe('ClaudeCodeSession: Walnut\'s own tools never prompt the user', () => {
   })
 
   it('a write the CLI never got (it resolved false) becomes a normal card, never a lost request', async () => {
-    // Review round 1: the real write path, its transport answering false.
+    // The real write path, its transport answering false.
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const s = session as any
     delete s.respondToControlRequest
@@ -118,7 +118,7 @@ describe('ClaudeCodeSession: Walnut\'s own tools never prompt the user', () => {
     expect(session.hasPendingPermission).toBe(true)
   })
 
-  it('a request the CLI withdrew while the answer was being written never comes back as a card (review round 1, Sol)', async () => {
+  it('a request the CLI withdrew while the answer was being written never comes back as a card', async () => {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const s = session as any
     delete s.respondToControlRequest
@@ -134,7 +134,7 @@ describe('ClaudeCodeSession: Walnut\'s own tools never prompt the user', () => {
     expect(session.hasPendingPermission).toBe(false)
   })
 
-  it('a write whose transport was replaced before it ended becomes a card (review round 2)', async () => {
+  it('a write whose transport was replaced before it ended becomes a card', async () => {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const s = session as any
     delete s.respondToControlRequest
@@ -151,7 +151,7 @@ describe('ClaudeCodeSession: Walnut\'s own tools never prompt the user', () => {
     await vi.waitFor(() => expect(shown.map((e) => (e.data as { requestId: string }).requestId)).toEqual(['r-reconnect']))
   })
 
-  it('in bypass, Walnut answers its own tools itself, whatever auto_approve_bypass says (review round 1, Sol)', () => {
+  it('in bypass, Walnut answers its own tools itself, whatever auto_approve_bypass says', () => {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     ;(session as any)._mode = 'bypass'
     feed(session, ask('r-bypass', 'Bash', { command: 'walnut tools list' }))

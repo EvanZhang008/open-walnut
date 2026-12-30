@@ -41,7 +41,7 @@ describe('openRefHref', () => {
   it('puts a valid token in the fragment and everything else in the query form', () => {
     expect(openRefHref({ kind: 'file', path: '/a b/c&d#e.md', line: 3, endLine: 9 }, { token: TOKEN }))
       .toBe(`/open-ref#token=${TOKEN}&kind=file&path=%2Fa%20b%2Fc%26d%23e.md&line=3&endLine=9`)
-    expect(openRefHref({ kind: 'task', id: 'mvu0ubnq-a02d' })).toBe('/open-ref?kind=task&id=mvu0ubnq-a02d')
+    expect(openRefHref({ kind: 'task', id: 'mab0cdef-a00b' })).toBe('/open-ref?kind=task&id=mab0cdef-a00b')
     expect(openRefHref({ kind: 'letter', id: 'lt-abc-1234' }, { refBase: 'https://h:3456/open-ref' }))
       .toBe('https://h:3456/open-ref?kind=letter&id=lt-abc-1234')
   })
@@ -65,10 +65,10 @@ describe('reference shapes', () => {
   })
 
   it('finds absolute files with their position, never a path inside a URL or a relative one', () => {
-    const refs = findAgentTextRefs('a /repo/src/app.ts:10-20 b ~/notes/H1 2026 Overview.md c /r/x.go#L5-L9 d ../lib/x.ts e https://h/p/q/x.md f /api/images/a.png')
+    const refs = findAgentTextRefs('a /repo/src/app.ts:10-20 b ~/notes/Example 1000 Paper Boats.md c /r/x.go#L5-L9 d ../lib/x.ts e https://h/p/q/x.md f /api/images/a.png')
     expect(refs.map((r) => [r.kind, r.path, r.line, r.endLine])).toEqual([
       ['file', '/repo/src/app.ts', 10, 20],
-      ['file', '~/notes/H1 2026 Overview.md', undefined, undefined],
+      ['file', '~/notes/Example 1000 Paper Boats.md', undefined, undefined],
       ['file', '/r/x.go', 5, 9],
       ['url', undefined, undefined, undefined],
     ])
@@ -76,12 +76,12 @@ describe('reference shapes', () => {
   })
 
   it('links whole task ids and letter ids, never a bare prefix', () => {
-    expect(kinds('task mvu0ubnq-a02d, uuid 2ac88910-1111-2222-3333-444455556666, prefix mvu0ubnq, letter lt-mvx2abcd-9f3k.'))
-      .toEqual([['task', 'mvu0ubnq-a02d'], ['task', '2ac88910-1111-2222-3333-444455556666'], ['letter', 'lt-mvx2abcd-9f3k']])
+    expect(kinds('task mab0cdef-a00b, uuid 1ab00000-1111-2222-3333-444455556666, prefix mab0cdef, letter lt-mvx2abcd-9f3k.'))
+      .toEqual([['task', 'mab0cdef-a00b'], ['task', '1ab00000-1111-2222-3333-444455556666'], ['letter', 'lt-mvx2abcd-9f3k']])
   })
 
   it('honors kinds', () => {
-    const text = 'https://a.com /a/b.ts mvu0ubnq-a02d lt-mvx2abcd-9f3k'
+    const text = 'https://a.com /a/b.ts mab0cdef-a00b lt-mvx2abcd-9f3k'
     expect(refsInUnit(text, { kinds: ['file', 'letter'] }).map((r) => r.kind)).toEqual(['file', 'letter'])
   })
 })

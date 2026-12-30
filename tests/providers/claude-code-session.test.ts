@@ -273,7 +273,7 @@ describe('outputFileCheckResult', () => {
     const event = {
       type: 'result',
       is_error: true,
-      errors: ['No conversation found with session ID: adcfa486'],
+      errors: ['No conversation found with session ID: ab0059cd'],
     }
     fs.writeFileSync(tmpFile, JSON.stringify(event) + '\n')
     const result = outputFileCheckResult(tmpFile)

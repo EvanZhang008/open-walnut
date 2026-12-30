@@ -1,15 +1,14 @@
 /**
  * A short list of choices in an op's answer is never cut in part (src/ops/answer.ts isChoiceKey).
  *
- * 2026-11-30: a task asked the user a keep-or-delete question; task_get, read by an agent, answered
- * the ask with one option, "keep". Both were stored: the answer was over its cap, and the cutter took
- * rows from the tail of its lists, the options among them. A reader of a choice list takes it for the
- * whole set, so a missing option is a choice nobody knows was offered.
+ * An answer over its cap is shortened by taking rows from the tail of its lists. A list of options
+ * must be exempt: a keep-or-delete ask must not reach an agent with "keep" alone. A reader of a
+ * choice list takes it for the whole set, so a missing option is a choice nobody knows was offered.
  *
  * The class is every list of choices in every answer, so the tests are:
  *  - the rule on the cutter itself, over many shapes and budgets: a short choice list comes back
  *    whole or not at all, never in part;
- *  - the real task_get answer of a task as dense as the one that showed it, on both surfaces;
+ *  - the task_get answer of a task dense enough to be shortened, on both surfaces;
  *  - a source guard: every field typed as a list of options or choices is under a key the rule
  *    knows, so a new name for such a list fails here until the rule names it.
  */
@@ -22,7 +21,7 @@ import { agentAnswer, answerPolicy, cutToFit, isChoiceKey, CHOICES_WHOLE_MAX } f
 type Obj = Record<string, unknown>
 const size = (v: unknown): number => JSON.stringify(v).length
 const AT = '2026-11-21T10:00:00.000Z'
-const ID = 'mwcfs6kp-4cd8'
+const ID = '00000000-0001'
 
 /** Every list under a choice key in `v`, with its path. */
 function choiceLists(v: unknown, at = ''): Array<[string, unknown[]]> {
@@ -34,8 +33,8 @@ function choiceLists(v: unknown, at = ''): Array<[string, unknown[]]> {
   })
 }
 
-const KEEP = { id: 'o1', label: 'Keep the old album', detail: 'Nothing is removed; the two albums stay side by side.', recommended: true }
-const DELETE = { id: 'o2', label: 'Delete the old album', detail: 'The 412 photos in it are removed for good.' }
+const KEEP = { id: 'o1', label: 'Keep the old seed list', detail: 'Nothing is removed; the two lists stay side by side.', recommended: true }
+const DELETE = { id: 'o2', label: 'Delete the old seed list', detail: 'The 40 rows in it are removed for good.' }
 
 describe('a short list of choices is cut whole or not at all', () => {
   const words = (n: number) => Array.from({ length: n }, (_, i) => `word${i % 13}`).join(' ')
@@ -45,7 +44,7 @@ describe('a short list of choices is cut whole or not at all', () => {
     ['nested: a status, its form and its buttons', () => ({
       task: {
         id: 'a', summary: words(400),
-        status_report: { ask: 'Delete the old album?', ask_options: [KEEP, DELETE] },
+        status_report: { ask: 'Delete the old seed list?', ask_options: [KEEP, DELETE] },
         user_status: { state: 'needs', askForm: { kind: 'choice', options: [KEEP, DELETE] }, actions: [{ id: 'answer', form: { options: [KEEP, DELETE] } }, { id: 'later' }] },
       },
     })],
@@ -80,20 +79,20 @@ describe('a short list of choices is cut whole or not at all', () => {
 describe('task_get answers an ask with every option it has', () => {
   const op = getOp('task_get')!
   const task: Obj = {
-    id: ID, title: 'Tidy the photo albums', phase: 'NEED_ACTION', status: 'in_progress', priority: 'none', project: 'Garden', source: 'local',
+    id: ID, title: 'Tidy the seed lists', phase: 'NEED_ACTION', status: 'in_progress', priority: 'none', project: 'Garden', source: 'local',
     description: 'The brief the task was created with. '.repeat(120), summary: 'What the last turn did, in some detail. '.repeat(60),
-    note: Array.from({ length: 120 }, (_, i) => `- step ${i}: moved one more album and wrote down why.`).join('\n'),
+    note: Array.from({ length: 120 }, (_, i) => `- step ${i}: copied one more row and wrote down why.`).join('\n'),
     created_at: AT, updated_at: AT, phase_changed_at: AT, session_ids: ['s-1'], session_id: 's-1',
     status_report: {
-      state: 'needs', at: AT, ask: 'Delete the old album now that the new one holds every photo?',
-      ask_summary: 'Both albums hold the same 412 photos. '.repeat(12), ask_options: [KEEP, DELETE], user_kind: 'deleting_data',
+      state: 'needs', at: AT, ask: 'Delete the old seed list now that the new one holds every row?',
+      ask_summary: 'Both seed lists hold the same 40 rows. '.repeat(12), ask_options: [KEEP, DELETE], user_kind: 'deleting_data',
     },
     user_status: {
-      state: 'needs', ask: 'Delete the old album now that the new one holds every photo?', source: 'session', at: AT, checkedAt: AT, decision: 'ask-1',
+      state: 'needs', ask: 'Delete the old seed list now that the new one holds every row?', source: 'session', at: AT, checkedAt: AT, decision: 'ask-1',
       askForm: { kind: 'choice', options: [KEEP, DELETE] },
       actions: [{ id: 'answer', label: 'Answer', form: { kind: 'choice', options: [KEEP, DELETE] } }, { id: 'open', label: 'Open' }],
     },
-    children: Array.from({ length: 30 }, (_, i) => ({ id: `child-${i}`, title: `Album ${i} of the summer trip, sorted by day`, phase: 'IN_PROGRESS', status: 'in_progress', user_status: { state: 'working', now: 'Sorting the photos by day.', at: AT } })),
+    children: Array.from({ length: 30 }, (_, i) => ({ id: `child-${i}`, title: `Seed list ${i} of the garden, sorted by name`, phase: 'IN_PROGRESS', status: 'in_progress', user_status: { state: 'working', now: 'Sorting the seeds by name.', at: AT } })),
   }
   const result = op.mapResult!({ body: { task }, args: { id: ID } }) as Obj
   const stored = choiceLists(result)
@@ -102,7 +101,7 @@ describe('task_get answers an ask with every option it has', () => {
     it(`as the ${surface} surface reads it`, () => {
       expect(stored.length).toBeGreaterThan(0)
       const answer = agentAnswer(op, { id: ID }, result, false, surface) as Obj
-      // The case that showed it was a shortened answer: this one must be shortened too, or it proves nothing.
+      // Only a shortened answer can lose options: this one must be over the cap, or the test proves nothing.
       expect(size(result)).toBeGreaterThan(answerPolicy(op).max)
       const got = new Map(choiceLists(answer))
       for (const [at, list] of stored) {

@@ -2,17 +2,17 @@
  * Remote-host onboarding: the SECOND machine, end to end, zero mocks on the wire.
  *
  * The fresh-machine harness (scripts/onboarding-test/) proves the server installs.
- * Nothing proved that Walnut can take a brand-new Linux dev box and provision it.
- * A new user hit three failures at once on exactly such a box (no gcc, no node on
- * the non-interactive ssh PATH, an npm-built `claude`, ~/workplace a symlink):
- * the terminal was blocked, ~/workplace was never offered, and spawn died on node.
+ * This file proves that Walnut can take a brand-new Linux dev box and provision it.
+ * Such a box can combine several obstacles (no gcc, no node on the
+ * non-interactive ssh PATH, an npm-built `claude`, a symlinked project folder), which
+ * affect the terminal, the folder picker and the session spawn respectively.
  * This file runs the REAL DaemonConnection over REAL ssh against a container that
  * looks like that box (scripts/onboarding-test/remote-host/Dockerfile):
  *
  *   a. connect(): ssh, probe, upload (the compiled daemon), start, tunnel,
  *      handshake; the daemon runs with no runtime installed and answers a ping
- *   b. the folder picker lists ~/workplace (flagged as a symlink) and ~/workspace,
- *      and ~/workplace/ lists proj-a and proj-b (pins f0799ff8 on a Linux daemon)
+ *   b. the folder picker lists a symlinked folder (flagged as a symlink) and a plain
+ *      one, and the symlinked folder lists its subfolders (on a Linux daemon)
  *   c. the terminal probe reaches the host (never an ssh failure) and, by branch,
  *      runs persistent on the shipped prebuilt dtach or reports "no compiler"
  *   d. host.preflight (capability preflight-v1) sees no compiler, the npm build

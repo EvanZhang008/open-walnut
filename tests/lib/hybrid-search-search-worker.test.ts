@@ -3,7 +3,7 @@
  * never on the loop thread: the keyword search whole (lanes, df gate, word forms, cards, coverage
  * probes), the recall docs' cards and the hits' texts. The answer must be the one the synchronous
  * path (search, every read on this thread) gives: the same docs, in the same order, with the same
- * scores. EXPECTED was captured from the synchronous path before the probes first moved (trunk fa86f29abf).
+ * scores. EXPECTED holds the answers of the synchronous path.
  *
  * A worker that is late, dies or cannot start never sends a read to the loop: the search rejects
  * with SearchWorkerError and the caller answers without the index.
@@ -47,9 +47,9 @@ beforeAll(async () => {
   for (let i = 0; i < 20; i++) {
     index.upsert({ kind: 'task', ref: `pad-${i}`, title: `unrelated row ${i}`, note: `${FILLER}${i}`, updatedAt: Date.parse('2026-01-01') });
   }
-  // Phrase forms: "dockhub" is written as two words here (a split phrase, matched over the whole index).
-  index.upsert({ kind: 'task', ref: 'dock-hub', title: 'Walnut Trigger CRON - Dock Hub KB sync', updatedAt: Date.parse('2026-09-20') });
-  index.upsert({ kind: 'task', ref: 'dockhub', title: 'dockhub sync job', summary: 'The dockhub mirror.', updatedAt: Date.parse('2026-09-21') });
+  // Phrase forms: "seedbed" is written as two words here (a split phrase, matched over the whole index).
+  index.upsert({ kind: 'task', ref: 'seed-bed', title: 'Garden Planner WEEK - Seed Bed KB sync', updatedAt: Date.parse('2026-09-20') });
+  index.upsert({ kind: 'task', ref: 'seedbed', title: 'seedbed sync job', summary: 'The seedbed mirror.', updatedAt: Date.parse('2026-09-21') });
   // Body only: the words sit in the summary and the note, never in the title.
   index.upsert({
     kind: 'task', ref: 'about', title: 'API inventory for daemon takeover',
@@ -85,8 +85,8 @@ afterAll(() => {
 });
 
 const QUERIES = [
-  'dockhub sync',
-  'dock hub sync',
+  'seedbed sync',
+  'seed bed sync',
   'tunnel server replica redesign',
   'crate tunnel replica server',
   'the crate dock',
@@ -104,13 +104,13 @@ const shape = (hits: ScoredHit[]) => hits.map((h) => [
 ].join(' '));
 
 const EXPECTED: Record<string, string[]> = {
-  'dockhub sync': [
-    'dockhub 1.000000000 0.000000000 1.000000000 1.000000000',
-    'dock-hub 1.000000000 0.000000000 0.995104934 0.995104934',
+  'seedbed sync': [
+    'seedbed 1.000000000 0.000000000 1.000000000 1.000000000',
+    'seed-bed 1.000000000 0.000000000 0.995104934 0.995104934',
   ],
-  'dock hub sync': [
-    'dockhub 1.000000000 0.500000000 1.000000000 1.000000000',
-    'dock-hub 1.000000000 0.000000000 0.639640014 0.995104934',
+  'seed bed sync': [
+    'seedbed 1.000000000 0.666666667 1.000000000 1.000000000',
+    'seed-bed 1.000000000 0.000000000 0.993897020 0.993897020',
   ],
   'tunnel server replica redesign': [
     'titled 1.000000000 1.000000000 1.000000000 1.000000000',

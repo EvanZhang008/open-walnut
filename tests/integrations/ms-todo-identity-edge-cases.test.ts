@@ -1,5 +1,5 @@
 /**
- * Edge-case tests for ms-todo's side of the identity contract (2026-08-21).
+ * Edge-case tests for ms-todo's side of the identity contract.
  *
  * Two surfaces:
  *   1. Plugin hooks — extractRemoteId/extractRemoteIdAliases shape tolerance,
@@ -143,7 +143,7 @@ describe('parseMovedMarker corners', () => {
   });
 
   it('P4: a user task that merely STARTS with the word Moved is not a marker', () => {
-    expect(parseMovedMarker('Moved apartments — update address everywhere')).toBeNull();
+    expect(parseMovedMarker('Moved seed trays: update labels everywhere')).toBeNull();
   });
 
   it('P5: empty / whitespace titles are not markers', () => {

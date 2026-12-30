@@ -18,7 +18,7 @@ import { makeHarness, MIN } from './harness'
 
 const NINE = new Date(2026, 8, 25, 9, 0).getTime()
 const DEEP = 'spotify:playlist:37i9dQZF1DWZeKCadgRdKQ'
-const LOFI = 'spotify:playlist:0vvXsWCC9xrXsKd4FyS8kM'
+const LOFI = 'spotify:playlist:00000000000000000EXAMP'
 /** A play command (not a `player state` read). */
 const PLAYS = / to play( track "|$)/
 const PAUSE = 'if application "Spotify" is running then tell application "Spotify" to pause'

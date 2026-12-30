@@ -2,10 +2,10 @@
  * The list and run answers of trigger, health, plugin, MCP, time, approval and copy ops are
  * small for an agent, and whole for everyone else (src/ops/answer.ts).
  *
- * 2026-11-21: seven days of sessions measured trigger_list answering up to 91,700 characters,
- * health_monitor 51,700, feature_node_connections 46,800, health_alarm_set (a write) 40,000,
- * mcp_servers 36,000, health_sleep 36,000 and plugin_settings 21,000. Each op now gives its
- * own compact form (`answer.shape`). Each case below builds the op's real result from a dense
+ * Uncut, the results of trigger_list, health_monitor, feature_node_connections,
+ * health_alarm_set (a write), mcp_servers, health_sleep and plugin_settings can run to tens of
+ * thousands of characters, which would fill an agent's context. Each op gives its own compact
+ * form (`answer.shape`). Each case below builds the op's real result from a dense
  * fixture shaped like its route's answer, and checks that the agent's answer fits its cap,
  * keeps the fields an agent decides on, names what it left out with the call that reads it, and
  * that `_full` returns the result untouched.
@@ -232,23 +232,25 @@ describe('health_monitor', () => {
 
 // ── Apple Health sleep ──
 
+// Generated fixture in the tool's schema: the clock fields are a counter and the stages cycle. Only the field names and the size matter.
+const tick = (date: string, n: number): string => `${date}T00:00:0${n}.000Z`
 function night(date: string, stages: boolean): Rec {
   return {
-    date, status: 'ok', tz: 'America/Los_Angeles',
-    bedtime: `${date}T06:40:00.000Z`, wake: `${date}T14:10:00.000Z`,
+    date, status: 'ok', tz: 'Etc/UTC',
+    bedtime: tick(date, 0), wake: tick(date, 1),
     inBedMin: 450, asleepMin: 410, awakeMin: 40, stages: { deepMin: 60, coreMin: 250, remMin: 100, unspecifiedMin: 0 },
     stagesCoverage: 1, efficiency: 0.91, efficiencyBasis: 'inBed', awakenings: 3,
     sleepingHr: 54, hrvSdnn: 48, respiratoryRate: 14, spo2: 96, wristTemp: 0.1,
     primarySource: { bundleId: 'com.apple.health.watch', name: 'Apple Watch' },
     otherSources: [{ key: 'k1', bundleId: 'com.example.sleep', name: 'Sleep App', asleepMin: 400, usedMin: 0 }],
-    naps: [], hypnogram: stages ? Array.from({ length: 60 }, (_, k) => ({ start: `${date}T07:${String(k % 60).padStart(2, '0')}:00-08:00`, end: `${date}T07:${String((k + 1) % 60).padStart(2, '0')}:00-08:00`, stage: ['core', 'deep', 'rem', 'awake'][k % 4] })) : [],
+    naps: [], hypnogram: stages ? Array.from({ length: 60 }, (_, i) => ({ start: `${date}T12:${String(i % 60).padStart(2, '0')}:12+00:00`, end: `${date}T12:${String((i + 1) % 60).padStart(2, '0')}:12+00:00`, stage: ['core', 'deep', 'rem', 'awake'][i % 4] })) : [],
   }
 }
 
 describe('health_sleep', () => {
   const dates = Array.from({ length: 30 }, (_, i) => iso(NOW - (29 - i) * 86_400_000).slice(0, 10))
   const body = {
-    tz: 'America/Los_Angeles', nights: dates.map((d) => night(d, true)),
+    tz: 'Etc/UTC', nights: dates.map((d) => night(d, true)),
     averages: { n: 30, asleepMin: 410 }, baseline28: { from: '2026-09-24', to: '2026-10-21', n: 28, asleepMin: 400 },
     units: { asleepMin: 'min' }, preferredUnits: { distance: 'km' },
     caveats: ['Sleep stages come from consumer wearables; they are estimates, not a sleep study.', 'HRV here is SDNN, not RMSSD.'],
@@ -495,7 +497,7 @@ describe('approval_list and approval_wait', () => {
     const single = mapped('approval_wait', { approval: approval(1, 'approved'), used: true }) as Rec
     const s = answer('approval_wait', { id: 'ap-1', token: 't' }, single)
     expect(s).toMatchObject({ approval: { id: 'ap-1', singleUse: true, digest: 'a'.repeat(64) } })
-    // The record as Walnut keeps it: its detail whole, and the fields the asker checks (2026-11-23, apr-kCUkpVWwmbBH).
+    // The record as Walnut keeps it: its detail whole, and the fields the asker checks.
     expect((s.approval as Rec).detail).toBe((single.approval as Rec).detail)
     expect(s.approval).toEqual(single.approval)
   })

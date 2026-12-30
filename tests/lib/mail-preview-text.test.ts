@@ -18,12 +18,12 @@ describe('withoutMarkup', () => {
       'a < b and b > c, so the tide table holds.',
       'Deploy when count<max is true and the queue drains by Friday.',
       'If x<y then z, and if depth<draft then wait for the tide.',
-      'The card ending ****1234 was charged to account 55**9021.',
-      'Card **** **** **** 1234 expires in May.',
+      'The paper boat puzzle shows ****0000 on the sail and 00**0000 on the hull.',
+      'The lighthouse model puzzle has **** **** 0000 as its clue.',
       // A `<` before the name of a tag, with the words of the sentence after it.
       'Ships in <a week, and the dock opens Monday.',
       'It takes <a minute to sign in.',
-      'Score <B means a retake next term.',
+      'Label <B means a lower shelf in the library.',
       'Depth <p at low tide, so wait > an hour.',
       // Words in angle brackets.
       'Reply <yes> or <no> by Friday.',
@@ -46,8 +46,8 @@ describe('withoutMarkup', () => {
       .toBe('The gate code changed.');
     expect(withoutMarkup('TD {padding:0} A:link {color:blue} P.note{margin:0} p{margin:0 padding:0 color:#333} Berth 12 is free.'))
       .toBe('Berth 12 is free.');
-    expect(withoutMarkup('@media screen { td { padding: 0 } } @import url(sheet.css); Mooring fees are due.'))
-      .toBe('Mooring fees are due.');
+    expect(withoutMarkup('@media screen { td { padding: 0 } } @import url(sheet.css); Mooring lines are ready.'))
+      .toBe('Mooring lines are ready.');
     expect(withoutMarkup('[cid:logo@01D] Hello [https://img.example/banner.png] there -------- <https://track.example/abc> friend'))
       .toBe('Hello there friend');
     // A line drawn against its words, as a meeting invite draws its headings.
@@ -62,8 +62,8 @@ describe('withoutMarkup', () => {
     // Bare attributes, and a value after them, closed or cut by the end.
     expect(withoutMarkup('Berth <td nowrap>12</td> is <input disabled/> free <svg/> now <img alt src="https://img.example/a')).toBe('Berth 12 is free now');
     // A rule with no tag name is a rule when it declares a property of a style sheet.
-    expect(withoutMarkup('.ExternalClass{width:100%} #top , .note {-webkit-text-size-adjust:none} [lang] {mso-style-priority:99} Fees are due.'))
-      .toBe('Fees are due.');
+    expect(withoutMarkup('.ExternalClass{width:100%} #top , .note {-webkit-text-size-adjust:none} [lang] {mso-style-priority:99} Seeds are sorted.'))
+      .toBe('Seeds are sorted.');
     // What one reading drops uncovers a sheet, and brackets that are now empty.
     expect(withoutMarkup('-------- p{margin:0} The gate code changed.')).toBe('The gate code changed.');
     expect(withoutMarkup('[cid:logo@01D] td{padding:0} Sign here ( [_____] ) thanks')).toBe('Sign here thanks');
@@ -82,10 +82,10 @@ describe('withoutMarkup', () => {
       '#outlook a {padding:0;} The gate code changed. ---- [ ] ( ) ==== done',
       '[cid:a] -- -- [image: Logo] ~~//~~ Hello <b>there</b> https://track.example/' + 'x'.repeat(60),
       'a {b:c} d {e:f} <p>g</p> [-----] (====) h',
-      'x<y <b>z</b> ****1234 ---- a----b {c:d}',
+      'x<y <b>z</b> ****0000 ---- a----b {c:d}',
       '-------- p{margin:0} The gate code changed.',
       'Sign here ( [_____] ) thanks',
-      '[cid:a] ==== <!-- x --> #top{color:red} ( ( [----] ) ) **** **** 1234 <a week',
+      '[cid:a] ==== <!-- x --> #top{color:red} ( ( [----] ) ) **** **** 0000 <a week',
       '<!--[if mso]><style>td{padding:0}</style><![endif]--> Hello <yes> .env {PORT: 3000}',
     ]) {
       const once = withoutMarkup(words);
@@ -97,8 +97,8 @@ describe('withoutMarkup', () => {
   // pattern could match many ways: the work must grow with the text, never faster. Each shape is
   // cleaned once at 64 KB (the most the server hands the cleaner) and ten times at a tenth of that:
   // the same amount of text, so work in proportion costs about the same and a rescan ten times more.
-  // The first rule block doubled its work with every two characters of the `td{a:a:` shape: 55
-  // characters took 15 seconds (2026-12-09).
+  // A rule block pattern that backtracks can double its work with every two characters of the
+  // `td{a:a:` shape, so even a short text could block the event loop for seconds.
   it('does work in proportion to the text on hostile input', async () => {
     // Whole pieces at both lengths: the cleaner reads a text again while a reading changes it, and a
     // text cut in the middle of a piece can take one reading more than the same shape cut elsewhere.

@@ -42,7 +42,7 @@ const DOC = `<!DOCTYPE html>
 <body class="x" data-path="/body/attr.ts" style="background:url(data:image/png;base64,QUJD/x/y.png)">
 <!-- /c/comment.ts lt-mvx2abcd-9f3k -->
 <h1>Report *not bold* # not a heading</h1>
-<p>Built /repo/src/app.ts:10-20 and /repo/pkg/x.go#L5-L9; see https://ex.com/a?b=1&amp;c=2. Task mvu0ubnq-a02d, letter lt-mvx2abcd-9f3k.</p>
+<p>Built /repo/src/app.ts:10-20 and /repo/pkg/x.go#L5-L9; see https://ex.com/a?b=1&amp;c=2. Task mab119cd-a119, letter lt-mvx2abcd-9f3k.</p>
 <p>Escaped &lt;/repo/esc.ts:3&gt; and /repo/a&#46;ts and caf&eacute; &copy x</p>
 <pre>/repo/in/pre.md</pre><code>/repo/in/code.ts</code>
 <a href="https://e.com/p/q.md">/a/inside/anchor.ts</a>
@@ -50,7 +50,7 @@ const DOC = `<!DOCTYPE html>
 <textarea>/t/area.ts</textarea><svg viewBox="0 0 1 1"><title>/svg/t.ts</title><text>/svg/x.ts</text></svg>
 <math><mi>/m/x.ts</mi></math><template><p>/tpl/x.ts</p></template>
 <p>after /repo/after.ts</p>
-<task-ref id="mvu0ubnq-a02d" label="Fix &amp; ship"/> <task-ref id="mpwidref-0b1c"></task-ref>
+<task-ref id="mab119cd-a119" label="Fix &amp; ship"/> <task-ref id="mpwidref-0b1c"></task-ref>
 <img src="data:image/gif;base64,R0lGOD/x/z.gif" alt="/alt/x.ts"><br/>
 </body></html>`
 
@@ -80,7 +80,7 @@ describe('copies the source and only adds links', () => {
       ['file', '/repo/src/app.ts:10-20'],
       ['file', '/repo/pkg/x.go#L5-L9'],
       ['url', 'https://ex.com/a?b=1&amp;c=2'],
-      ['task', 'mvu0ubnq-a02d'],
+      ['task', 'mab119cd-a119'],
       ['letter', 'lt-mvx2abcd-9f3k'],
       ['file', '/repo/esc.ts:3'],
       ['file', '/repo/a&#46;ts'],
@@ -128,15 +128,15 @@ describe('copies the source and only adds links', () => {
   })
 
   it('writes a task-ref as a task anchor with its label, and leaves a bad or unwanted one', () => {
-    expect(linkAgentHtml('<p><task-ref id="mvu0ubnq-a02d" label="Fix &amp; ship &lt;now&gt;"/></p>'))
-      .toBe('<p><a href="/open-ref?kind=task&amp;id=mvu0ubnq-a02d" target="_blank" rel="noopener noreferrer" data-walnut-ref="task">Fix &amp; ship &lt;now&gt;</a></p>')
-    for (const html of ['<task-ref id="bad id"/>', '<task-ref label="x"/>', '<task-ref id="9c1d4e2a"/>', '<task-ref id="hello" label="H"/>', '<a href="#"><task-ref id="mvu0ubnq-a02d"/></a>']) {
+    expect(linkAgentHtml('<p><task-ref id="mab119cd-a119" label="Fix &amp; ship &lt;now&gt;"/></p>'))
+      .toBe('<p><a href="/open-ref?kind=task&amp;id=mab119cd-a119" target="_blank" rel="noopener noreferrer" data-walnut-ref="task">Fix &amp; ship &lt;now&gt;</a></p>')
+    for (const html of ['<task-ref id="bad id"/>', '<task-ref label="x"/>', '<task-ref id="9c1d4e2a"/>', '<task-ref id="hello" label="H"/>', '<a href="#"><task-ref id="mab119cd-a119"/></a>']) {
       expect(linkAgentHtml(html)).toBe(nr(html))
     }
-    const big = `<task-ref id="mvu0ubnq-a02d" label="${'x'.repeat(REF_TAG_MAX)}"/>`
+    const big = `<task-ref id="mab119cd-a119" label="${'x'.repeat(REF_TAG_MAX)}"/>`
     expect(linkAgentHtml(big)).toBe(big)
-    expect(linkAgentHtml('<task-ref id="mvu0ubnq-a02d"/> mvu0ubnq-a02d', { kinds: ['file', 'url', 'letter'] }))
-      .toBe('<task-ref id="mvu0ubnq-a02d"/> mvu0ubnq-a02d')
+    expect(linkAgentHtml('<task-ref id="mab119cd-a119"/> mab119cd-a119', { kinds: ['file', 'url', 'letter'] }))
+      .toBe('<task-ref id="mab119cd-a119"/> mab119cd-a119')
   })
 
   it('points an agent anchor to a local file or letter at /open-ref, keeping its label and attributes', () => {
@@ -153,7 +153,7 @@ describe('copies the source and only adds links', () => {
     expect(linkAgentHtml('<a data-walnut-ref="file" href="https://e.com">E</a>')).toBe(nr('<a data-walnut-ref="file" href="https://e.com">E</a>'))
     for (const html of [
       '<a href="https://e.com/x/y.md">x</a>', '<a href="#top">x</a>', '<a href="/api/images/a.png">x</a>',
-      '<a href="/tasks/mvu0ubnq-a02d">x</a>', '<a href="mailto:a@b.c">x</a>', '<a href="../up/x.md">x</a>', '<a>x</a>',
+      '<a href="/tasks/mab119cd-a119">x</a>', '<a href="mailto:a@b.c">x</a>', '<a href="../up/x.md">x</a>', '<a>x</a>',
     ]) expect(linkAgentHtml(html)).toBe(nr(html))
   })
 
@@ -340,7 +340,7 @@ describe('bounded on a large body', () => {
     ['a 12MB comment', `<!--${'c'.repeat(12 * MB)}--><p>/repo/a.ts</p>`],
     ['a 12MB word with no break', `<p>${'w'.repeat(12 * MB)} /repo/a.ts</p>`],
     ['12MB of prose with paths', `<p>${'see /repo/a.ts and https://x.dev/y. '.repeat(330_000)}</p>`],
-    ['a 12MB task-ref label', `<task-ref id="mvu0ubnq-a02d" label="${'l'.repeat(12 * MB)}"/><p>/repo/a.ts</p>`],
+    ['a 12MB task-ref label', `<task-ref id="mab119cd-a119" label="${'l'.repeat(12 * MB)}"/><p>/repo/a.ts</p>`],
   ]
   for (const [name, html] of cases) {
     it(name, () => {

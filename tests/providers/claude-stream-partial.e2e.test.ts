@@ -226,7 +226,7 @@ describe('stream_event pipeline: tool_use', () => {
     // content_block_start (with empty input) and later the input_json_delta
     // fragments filled it in, but the UI renders GenericToolCall from the
     // `input` dict only, so stale empty cards were left on screen when a
-    // subsequent write happened (real-world bug: session a9f24f9a).
+    // subsequent write happened (real-world bug: session ab0207cd).
     expect(c.toolUses).toHaveLength(1);
     expect(c.toolUses[0].toolName).toBe('Bash');
     expect(c.toolUses[0].toolUseId).toBe('toolu_mock_stream');

@@ -16,12 +16,12 @@ const EN = 'Landed and pushed; production serves the new build now and the deep 
 describe('the setting names the script', () => {
   it('reads the first language a rule asks for, and no gate for a rule of two reply languages', () => {
     expect(gateScript(RULE)).toBe('han')
-    expect(gateScript('Simplified Chinese in every line he reads; English only for code and commits.')).toBe('han')
+    expect(gateScript('Simplified Chinese in every line the user reads; English only for code and commits.')).toBe('han')
     expect(gateScript('\u7528\u4e2d\u6587\u56de\u7b54')).toBe('han')
     // Code in English, said in Chinese, asks nothing of the replies; replies in English do.
-    expect(gateScript('\u8ddf\u6211\u8bf4\u4e2d\u6587\uff0c\u4ee3\u7801\u7528\u82f1\u6587')).toBe('han')
+    expect(gateScript('\u9ed8\u8ba4\u7528\u4e2d\u6587\uff0c\u4ee3\u7801\u7528\u82f1\u6587')).toBe('han')
     expect(gateScript('\u4e2d\u6587\uff1bcommit \u7528\u82f1\u6587')).toBe('han')
-    expect(gateScript('\u8ddf\u6211\u8bf4\u4e2d\u6587\uff0c\u56de\u590d\u540c\u4e8b\u7528\u82f1\u6587')).toBeNull()
+    expect(gateScript('\u9ed8\u8ba4\u7528\u4e2d\u6587\uff0c\u56de\u590d\u8bfb\u8005\u7528\u82f1\u6587')).toBeNull()
     expect(gateScript('Answer in English.')).toBe('latin')
     expect(gateScript('Reply in Japanese, please.')).toBe('kana')
     expect(gateScript('Talk in Chinese; reply in English to reviewers.')).toBeNull()
@@ -79,7 +79,7 @@ describe('the send gate', () => {
     expect(r).toContain('code block')
   })
 
-  // 2026-12-23: a message whose reader is another agent is never sent back for its language.
+  // A message whose reader is another agent is never sent back for its language.
   it('lets a message to another agent go in any language', async () => {
     expect(await replyLanguageRefusal('task_send', { to: 'abc', title: 'Landed', text: EN, result: EN }, han)).toBeNull()
     expect(await replyLanguageRefusal('org_send', { to: 'dev', text: EN }, han)).toBeNull()
@@ -117,15 +117,15 @@ describe('the send gate', () => {
     expect(await replyLanguageRefusal('api', { method: 'GET', path: '/api/v1/messages' }, han)).toBeNull()
   })
 
-  // 2026-11-30: "[WAIT] You: restart the Mac to free about 7 GB of swap" reached his Needs you in
-  // English: a close lists a task's not_done and its note's open "You:" Progress lines.
-  it('reads what a close leaves for him: not_done, and a note\'s "You:" Progress lines', async () => {
-    const LEFT = 'Restart the Mac to free about 7 GB of swap, then check the memory graph again.'
+  // A close lists a task's not_done and its note's open "You:" Progress lines in Needs you, where the
+  // user reads them, so both are held to the Reply language setting.
+  it('reads what a close leaves for the user: not_done, and a note\'s "You:" Progress lines', async () => {
+    const LEFT = 'Repaint the shed to cover about 7 boards of bare wood, then check the seed list again.'
     expect(await replyLanguageRefusal('task_complete', { id: 't', result: CN_PLAIN, not_done: [LEFT] }, han)).toMatch(/its not_done/)
     expect(await replyLanguageRefusal('task_send', { in_reply_to: 'rq-abcdef', result: CN_PLAIN, not_done: LEFT }, han)).toMatch(/its not_done/)
     expect(await replyLanguageRefusal('task_complete', { id: 't', result: CN_PLAIN, not_done: [CN_TECH] }, han)).toBeNull()
     const note = (line: string) => `## User Request\nShip it.\n\n## Progress\n- [DONE] ${EN}\n- [WIP] ${EN}\n${line}\n\n## Work Log\n${EN}\n`
-    // Only the open line that names him is judged: the session's own English lines stay as they are.
+    // Only the open line that names the user is judged: the session's own English lines stay as they are.
     expect(await replyLanguageRefusal('task_note_write', { id: 't', content: note(`- [WAIT] You: ${LEFT}`) }, han))
       .toMatch(/^Your task note, a Progress line for the user \(task_note_write\), its Progress line,/)
     expect(await replyLanguageRefusal('task_note_write', { id: 't', content: note('- [WAIT] Ops: renew the certificate before it runs out next week') }, han)).toBeNull()

@@ -59,8 +59,8 @@ describe('hiddenLinesOf', () => {
 })
 
 describe('replyPartsOf: a reply cut where Walnut hides something, each run in its place', () => {
-  const OPEN = '<walnut-card open="th-5eb5fa81b1fd"/>'
-  const END = '<walnut-card thread="th-5eb5fa81b1fd" state="answered"/>'
+  const OPEN = '<walnut-card open="th-000000000302"/>'
+  const END = '<walnut-card thread="th-000000000302" state="answered"/>'
   const shownAgain = (raw: string, shown: string) => replyPartsOf(raw, shown).filter((p) => !p.hidden).map((p) => p.text).join('\n')
 
   it('a reply with nothing hidden is one shown run; an empty one is none', () => {

@@ -1,13 +1,13 @@
 /**
- * Word forms and rarity-weighted coverage (2026-09-28 robustness pass).
+ * Word forms and rarity-weighted coverage.
  *
- * scripts/search-robustness-eval.mjs rewrites the control query of real titles
- * the way people type: a typo, a plural, a word cut off mid-typing, a question
- * wrapped around the words. Keyword-only, 13-21% of docs the control query found
- * in the top 3 fell out of the top 8 for these rewrites, and the semantic lane
- * that was meant to rescue them loses its 150ms deadline on most interactive
- * queries. These cases pin the query-side forms that close the gap, and the
- * guarantees that keep them from reranking what already worked.
+ * scripts/search-robustness-eval.mjs rewrites the control query of a title the
+ * way people type: a typo, a plural, a word cut off mid-typing, a question
+ * wrapped around the words. Keyword-only search can drop a top result for these
+ * rewrites, and the semantic lane cannot be relied on to rescue it because it
+ * can miss its 150ms deadline on interactive queries. These cases pin the
+ * query-side forms that close the gap, and the guarantees that keep them from
+ * reranking what already works.
  */
 import { afterEach, describe, expect, it } from 'vitest';
 import { createSearchIndex, type SearchIndex } from '../../src/lib/hybrid-search/index.js';
@@ -150,8 +150,8 @@ describe('an unfinished last word', () => {
   it('a doc reached only through a word form ranks below the one holding the typed word', () => {
     // The title itself carries the rare spelling; the query types it exactly.
     const index = newIndex((i) => `take the electric kettle ${i}, pot on the stove`);
-    index.upsert({ kind: 'task', ref: 'exact', title: 'take out electic pot', updatedAt: DAY });
-    const hits = index.search('take electic pot', { now: NOW, limit: 10 });
+    index.upsert({ kind: 'task', ref: 'exact', title: 'take out the electic kettle', updatedAt: DAY });
+    const hits = index.search('take electic kettle', { now: NOW, limit: 10 });
     expect(hits[0]?.ref).toBe('exact');
   });
 
@@ -214,10 +214,10 @@ describe('a query word no doc holds', () => {
 describe('inflections that are another word in practice', () => {
   it('does not read "filing" as the far commoner "file"', () => {
     // "file" is in every pad (over the df gate, 10x "filing"): another word.
-    const index = newIndex((i) => (i < 3 ? `court filing ${i}` : `open the file list ${i}`));
-    index.upsert({ kind: 'task', ref: 'filing', title: 'Tax filing', updatedAt: DAY });
-    index.upsert({ kind: 'task', ref: 'files', title: 'Tax file export', updatedAt: DAY });
-    const hits = index.search('tax filing', { now: NOW, limit: 10 });
+    const index = newIndex((i) => (i < 3 ? `shelf filing ${i}` : `open the file list ${i}`));
+    index.upsert({ kind: 'task', ref: 'filing', title: 'Rye filing', updatedAt: DAY });
+    index.upsert({ kind: 'task', ref: 'files', title: 'Rye file export', updatedAt: DAY });
+    const hits = index.search('rye filing', { now: NOW, limit: 10 });
     expect(hits[0]?.ref).toBe('filing');
     const files = hits.find((h) => h.ref === 'files');
     expect(files?.components.coverage ?? 0).toBeLessThan(0.9);
@@ -231,18 +231,18 @@ describe('inflections that are another word in practice', () => {
   });
 
   it('reads a word the index has never seen through its commonest form', () => {
-    const index = newIndex((i) => `job failure on run ${i}`);
-    index.upsert({ kind: 'task', ref: 'target', title: 'Investigate DumpJob run failure', updatedAt: DAY });
-    expect(rank(index, 'dumpjob failuring', 'target')).toBe(0);
+    const index = newIndex((i) => `bell failure on run ${i}`);
+    index.upsert({ kind: 'task', ref: 'target', title: 'Check OvenBell run failure', updatedAt: DAY });
+    expect(rank(index, 'ovenbell failuring', 'target')).toBe(0);
   });
 });
 
 describe('a fixed spelling written apart', () => {
   it('matches the fix the way the typed word would: as one token or two words', () => {
-    // "dockhub" exists (camelCase in the pads); the target writes "Dock Hub".
-    const index = newIndex((i) => `DockHub deploy ${i}`);
-    index.upsert({ kind: 'task', ref: 'target', title: 'Dock Hub KB sync', updatedAt: DAY });
-    const hit = index.search('dockhuub sync', { now: NOW, limit: 40 }).find((h) => h.ref === 'target')!;
+    // "seedbox" exists (camelCase in the pads); the target writes "Seed Box".
+    const index = newIndex((i) => `SeedBox label ${i}`);
+    index.upsert({ kind: 'task', ref: 'target', title: 'Seed Box map sync', updatedAt: DAY });
+    const hit = index.search('seedboox sync', { now: NOW, limit: 40 }).find((h) => h.ref === 'target')!;
     expect(hit.components.coverage).toBe(1);
   });
 });

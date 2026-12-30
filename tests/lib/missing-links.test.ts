@@ -2,7 +2,7 @@
  * Words for the user that name a code review, ticket or pull request with no link to open it
  * get one note back to the writer (src/lib/missing-links.ts): every thread, letter and question
  * must carry the links needed to open what it names. The examples are written
- * the way agents write to him: linked, not linked, and only Walnut's own ids (which must stay quiet).
+ * the way agents write to the user: linked, not linked, and only Walnut's own ids (which must stay quiet).
  * The class guard: every op that hands the user words is checked or says why not.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
@@ -30,11 +30,11 @@ const REVIEW = '\u8bf7\u4f60 review'
 
 describe('ids named with a link the user can click stay quiet', () => {
   it.each([
-    ['the review URL in the same text', `CR-245678901 ${REVIEW}: https://code.example.com/reviews/CR-245678901`],
-    ['a Markdown link whose text is the id', `${REVIEW} [CR-245678901](https://code.example.com/reviews/CR-245678901/revisions/2)`],
-    ['a Markdown link whose URL does not carry the id', '[CR-245678901](https://short.example/abc) is ready'],
+    ['the review URL in the same text', `CR-100000001 ${REVIEW}: https://code.example.com/reviews/CR-100000001`],
+    ['a Markdown link whose text is the id', `${REVIEW} [CR-100000001](https://code.example.com/reviews/CR-100000001/revisions/2)`],
+    ['a Markdown link whose URL does not carry the id', '[CR-100000001](https://short.example/abc) is ready'],
     ['an HTML link (a letter body)', '<p>Merged <a href="https://github.com/acme/app/pull/4821">PR #4821</a>.</p>'],
-    ['the URL right after the id', 'CR-245678901 (https://short.example/x) is ready'],
+    ['the URL right after the id', 'CR-100000001 (https://short.example/x) is ready'],
     ['the URL right before the id', 'See https://short.example/x (PR 12)'],
     ['the URL after a bold id', '**CR-1234567**: https://short.example/x'],
     ['a links section further down', `${TICKET} V1234567890 is updated.\n\nLinks:\n- https://tickets.example.com/V1234567890`],
@@ -46,7 +46,7 @@ describe('ids named with a link the user can click stay quiet', () => {
 
 describe('ids named with no link are found, each once', () => {
   it.each([
-    ['a code review', `CR-245678901 ${REVIEW}`, ['code review:CR-245678901']],
+    ['a code review', `CR-100000001 ${REVIEW}`, ['code review:CR-100000001']],
     ['a ticket', `${TICKET} V1234567890 is updated`, ['ticket:V1234567890']],
     ['a pull request, several spellings', 'PR #4821 and PR 77 and pull request #9', ['pull request:PR #4821', 'pull request:PR 77', 'pull request:pull request #9']],
     ['owner/repo#n', 'Fixed in acme/app#77', ['pull request:acme/app#77']],
@@ -60,32 +60,32 @@ describe('ids named with no link are found, each once', () => {
 
 describe('Walnut\'s own ids and other hex stay quiet', () => {
   it.each([
-    ['a task id (UUID)', 'Task a9b9810d-2559-52fd-a831-c6f3a7501848 is done'],
-    ['a session id', 'session 3ccf06d9-dbdd-49a1-ab98-1537944f64d4'],
-    ['a short task id', 'task mvm0n3bu-6910 and 30479356'],
-    ['letter, thread and request ids', 'lt-3f9a2c1b7d, th-7d64a96ae6ff, rq-7d64a96ae6ff, tm-0e72622de1'],
-    ['a temp path and a file name', 'screenshot /tmp/x/0e72622de.png and build-0e72622de.log'],
+    ['a task id (UUID)', 'Task a1b2c3d5-2559-52fd-a831-c6f3a7501848 is done'],
+    ['a session id', 'session 1b2c3d4e-0000-4000-8000-00000000000a'],
+    ['a short task id', 'task abc0d1ef-1000 and 10000001'],
+    ['letter, thread and request ids', 'lt-1a2b3c4d5e, th-1a2b3c4d5e6f, rq-1a2b3c4d5e6f, tm-0a1b2c3de1'],
+    ['a temp path and a file name', 'screenshot /tmp/x/0a1b2c3de.png and build-0a1b2c3de.log'],
     ['a sha256 sum', 'sha256 9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08'],
-    ['a 32-hex id', 'request 0e72622de1f3a9c0b6d8e2f4a1b3c5d7'],
+    ['a 32-hex id', 'request 0a1b2c3de1f3a9c0b6d8e2f4a1b3c5d7'],
     ['a colour', 'color: #a1b2c3d4'],
     ['a plain number and a hex word', 'took 1234567 ms; deadbeef'],
-    ['a fenced log', 'See the log:\n```\n0e72622de fix(x): y\nCR-1234567\n```'],
-    ['ids inside a URL only', 'https://code.example.com/reviews/CR-245678901 and https://github.com/acme/app/commit/0e72622de'],
-    ['HTML attributes', '<span style="color:#a1b2c3d" data-id="0e72622de">ok</span>'],
+    ['a fenced log', 'See the log:\n```\n0a1b2c3de fix(x): y\nCR-1234567\n```'],
+    ['ids inside a URL only', 'https://code.example.com/reviews/CR-100000001 and https://github.com/acme/app/commit/0a1b2c3de'],
+    ['HTML attributes', '<span style="color:#a1b2c3d" data-id="0a1b2c3de">ok</span>'],
     ['words like UTF-8 and ISO-8601', 'UTF-8, ISO-8601, GPT-6'],
     ['uppercase codes', 'error E0000001, part A1234567'],
-    ['a short task or session id', 'task a9b9810d is done; session 3ccf06d9 runs; container 4f2a9c1b3d5e'],
+    ['a short task or session id', 'task a1b2c3d5 is done; session 1b2c3d4e runs; container 4f2a9c1b3d5e'],
     ['a list after "pull request"', 'Open the pull request\n1. Fix x'],
     ['"PR" and one digit of something else', 'the PR 2 days ago'],
     ['a file anchor', 'see docs/guide.md#3 and src/x.ts#12'],
-    // 2026-11-20: Walnut task ids read as commits ("is live (as 745ead8d said)", "task 2d950859 landed").
-    ['a task id after a CJK clause', '\u5df2\u7ecf\u4e0a\u7ebf\uff08745ead8d \u8bf4\u7684\uff09'],
-    ['a task id before "landed"', 'task 2d950859 landed; ask 745ead8d'],
-    ['a task id a few words after "commit"', 'the commit for it is with 2d950859 now'],
-    // 2026-11-20, the user: no one reads a commit, so a commit is never asked for a link.
-    ['a commit glued to CJK text', `${COMMIT}0e72622de${LANDED}`],
-    ['a full 40-character hash', 'fixed in 0e72622de1f3a9c0b6d8e2f4a1b3c5d7e9f0a2b4'],
-    ['a short hash after "commit"', 'commit 0e72622de is on main; landed as 9815ea32a'],
+    // A Walnut task id must not read as a commit ("is live (as 1a2b3c4d said)", "task 4d100002 landed").
+    ['a task id after a CJK clause', '\u5df2\u7ecf\u4e0a\u7ebf\uff081a2b3c4d \u8bf4\u7684\uff09'],
+    ['a task id before "landed"', 'task 4d100002 landed; ask 1a2b3c4d'],
+    ['a task id a few words after "commit"', 'the commit for it is with 4d100002 now'],
+    // A commit is not something the user needs to open, so it is never asked for a link.
+    ['a commit glued to CJK text', `${COMMIT}0a1b2c3de${LANDED}`],
+    ['a full 40-character hash', 'fixed in 0a1b2c3de1f3a9c0b6d8e2f4a1b3c5d7e9f0a2b4'],
+    ['a short hash after "commit"', 'commit 0a1b2c3de is on main; landed as 5c6d7e8f9'],
   ])('%s', (_name, text) => {
     expect(refs(text)).toEqual([])
   })
@@ -93,11 +93,11 @@ describe('Walnut\'s own ids and other hex stay quiet', () => {
 
 describe('no note asks for a commit link', () => {
   it('a commit named with a code review gets a note for the review only, and nothing hints at commit links', async () => {
-    const notes = await linkNotes(`CR-1234567 ${REVIEW}; ${COMMIT} 0e72622de`, 'Your reply', 'Fix it.')
+    const notes = await linkNotes(`CR-1234567 ${REVIEW}; ${COMMIT} 0a1b2c3de`, 'Your reply', 'Fix it.')
     expect(notes).toHaveLength(1)
     expect(notes[0]).toContain('CR-1234567 (code review)')
     expect(notes[0]).not.toMatch(/commit/i)
-    expect(await linkNotes('commit 0e72622de landed', 'Your reply', 'Fix it.')).toEqual([])
+    expect(await linkNotes('commit 0a1b2c3de landed', 'Your reply', 'Fix it.')).toEqual([])
   })
 })
 
@@ -124,15 +124,15 @@ describe('the note', () => {
     expect(note).toMatch(/^Walnut note: Your thread \(thread_update\) names CR-1234567 \(code review\), PR #12 \(pull request\) for the user with no link to open it\./)
     expect(note).toContain('full https:// URL')
     expect(note).toContain('thread_update with reply')
-    expect(opMissingLinksNote('thread_update', { id: 'th-1234567', reply: 'All done: https://code.example.com/reviews/CR-245678901 (CR-245678901)' })).toBeNull()
+    expect(opMissingLinksNote('thread_update', { id: 'th-1234567', reply: 'All done: https://code.example.com/reviews/CR-100000001 (CR-100000001)' })).toBeNull()
   })
 
   it('reads only the fields the user reads', () => {
-    // The thread id and the user's own quoted words are not the writer's words for him.
-    expect(opMissingLinksNote('thread_update', { id: 'th-0e72622de', close: 'acked', user_words: 'CR-1234567 is fine' })).toBeNull()
+    // The thread id and the user's own quoted words are not the writer's words for the user.
+    expect(opMissingLinksNote('thread_update', { id: 'th-0a1b2c3de', close: 'acked', user_words: 'CR-1234567 is fine' })).toBeNull()
     expect(opMissingLinksNote('task_report_set', { id: 't', report: { state: 'needs', ask: 'Approve CR-1234567?', ask_more: 'It is small.' } })).toContain('task_report_set')
     expect(opMissingLinksNote('human_inbox_send', { subject: 'Review', type: 'action_required', markdown: 'ok', actions: [{ label: 'Approve PR #12' }] })).toContain('PR #12')
-    expect(opMissingLinksNote('task_send', { to: 't', text: 'landed 0e72622de' })).toBeNull()
+    expect(opMissingLinksNote('task_send', { to: 't', text: 'landed 0a1b2c3de' })).toBeNull()
   })
 
   it('reads an AskUserQuestion call\'s questions, headers and options', () => {
@@ -187,19 +187,19 @@ describe('the executor adds the note to a session\'s op result', () => {
   it('for a session; never for a person, never when turned off', async () => {
     process.env.WALNUT_TASK_DIR = os.tmpdir()
     delete process.env.WALNUT_LINK_NOTE
-    const r = await executeOp('link_note_test_reply', { reply: 'CR-245678901 is up' }, { origin: LOCAL_ORIGIN })
-    expect((r as { result: { walnut_note?: string } }).result.walnut_note).toMatch(/^Walnut note: Your test reply names CR-245678901/)
-    const linked = await executeOp('link_note_test_reply', { reply: '[CR-245678901](https://code.example.com/reviews/CR-245678901)' }, { origin: LOCAL_ORIGIN })
+    const r = await executeOp('link_note_test_reply', { reply: 'CR-100000001 is up' }, { origin: LOCAL_ORIGIN })
+    expect((r as { result: { walnut_note?: string } }).result.walnut_note).toMatch(/^Walnut note: Your test reply names CR-100000001/)
+    const linked = await executeOp('link_note_test_reply', { reply: '[CR-100000001](https://code.example.com/reviews/CR-100000001)' }, { origin: LOCAL_ORIGIN })
     expect((linked as { result: Record<string, unknown> }).result.walnut_note).toBeUndefined()
-    const person = await executeOp('link_note_test_reply', { reply: 'CR-245678901 is up' }, { origin: LOCAL_ORIGIN, callerMode: 'human' })
+    const person = await executeOp('link_note_test_reply', { reply: 'CR-100000001 is up' }, { origin: LOCAL_ORIGIN, callerMode: 'human' })
     expect((person as { result: Record<string, unknown> }).result.walnut_note).toBeUndefined()
     process.env.WALNUT_LINK_NOTE = '0'
-    const off = await executeOp('link_note_test_reply', { reply: 'CR-245678901 is up' }, { origin: LOCAL_ORIGIN })
+    const off = await executeOp('link_note_test_reply', { reply: 'CR-100000001 is up' }, { origin: LOCAL_ORIGIN })
     expect((off as { result: Record<string, unknown> }).result.walnut_note).toBeUndefined()
   })
 })
 
-describe('link_check for the AskUserQuestion hook of a session started before 2026-12-24', () => {
+describe('link_check for the AskUserQuestion hook of a session that still runs the older hook', () => {
   it('takes the hook\'s input and answers nothing, so its question goes on with no note', async () => {
     await import('../../src/ops/index.js')
     const args = { hook_input: { tool_name: 'AskUserQuestion', tool_input: { questions: [{ question: 'Approve CR-1234567?' }] } } }
@@ -239,10 +239,10 @@ describe('a GitHub commit link that opens nothing', () => {
   })
 
   it('says nothing for a private repository, a rate limit or no network', async () => {
-    answers[`${API}/commit/0e72622de`] = 404
+    answers[`${API}/commit/0a1b2c3de`] = 404
     answers[API] = 404
-    answers['https://github.com/acme/limit/commit/0e72622de'] = 429
-    expect(await findDeadCommitLinks('https://github.com/acme/app/commit/0e72622de https://github.com/acme/limit/commit/0e72622de https://github.com/acme/down/commit/0e72622de')).toEqual([])
+    answers['https://github.com/acme/limit/commit/0a1b2c3de'] = 429
+    expect(await findDeadCommitLinks('https://github.com/acme/app/commit/0a1b2c3de https://github.com/acme/limit/commit/0a1b2c3de https://github.com/acme/down/commit/0a1b2c3de')).toEqual([])
     // A visible repository's 404 is a missing commit.
     answers[`${API}/commit/1f2e3d4c5`] = 404
     answers[API] = 200
