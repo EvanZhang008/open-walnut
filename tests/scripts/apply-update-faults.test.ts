@@ -38,6 +38,12 @@ type Fault = 'none' | 'fail' | 'renames-fail' | 'kill' | 'kill-after' | 'kill-sh
 const TOOLS = ['mv', 'perl', 'rm', 'ls', 'ps', 'sleep']
 const REAL = Object.fromEntries(TOOLS.map((t) => [t, ['/bin', '/usr/bin'].map((d) => `${d}/${t}`).find((f) => fs.existsSync(f))!]))
 
+/** Not one that ended and waits to be read. */
+const running = (pid: number): boolean => {
+  try { process.kill(pid, 0) } catch { return false }
+  try { return !/\) Z /.test(fs.readFileSync(`/proc/${pid}/stat`, 'utf8')) } catch { return process.platform !== 'linux' }
+}
+
 async function update(newApp: NewApp, fault: Fault, at: number, env: Record<string, string> = {}, sh = SH) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'apply-faults-'))
   dirs.push(dir)
@@ -58,6 +64,7 @@ shell() { while [ ! -s $dir/shell ]; do /bin/sleep 0.01; done; cat $dir/shell; }
 ${tool === 'mv' || tool === 'perl' ? `[ "$FAULT" = renames-fail ] && [ $n -ge $AT ] && exit 1` : ''}
 [ $n -eq $AT ] || { real "$@"; exit; }
 work=$(/usr/bin/pgrep -P $(shell) | head -1)
+echo $work > $dir/work
 case $FAULT in
   fail) exit 1 ;;
   kill) kill -9 $work; exit 1 ;;
@@ -91,14 +98,15 @@ v=$(cat "$app/Contents/version"); echo $v >> $dir/opened; mkdir $dir/opened-$v; 
   fs.renameSync(path.join(dir, 'shell.tmp'), path.join(dir, 'shell'))
   const status = await ended
   const read = (f: string): string[] => { try { return fs.readFileSync(path.join(dir, f), 'utf8').trim().split('\n').filter(Boolean) } catch { return [] } }
-  // A child whose shell was killed goes on by itself: it is done once nothing is called any more.
-  if (fault === 'kill-shell' || fault === 'kill-both') for (let last = -1; last !== read('calls').length; await wait(250)) last = read('calls').length
+  // A child whose shell was killed goes on by itself, and is done when it ends. (No pid: that call was never reached.)
+  const work = Number(read('work')[0] ?? 0)
+  if (fault === 'kill-shell' || fault === 'kill-both') while (work > 1 && running(work)) await wait(50)
   const whole = (name: string): string => {
     const parts = ['version', 'MacOS/Walnut', 'last'].map((f) => { try { return fs.readFileSync(path.join(apps, name, 'Contents', f), 'utf8') } catch { return 'missing' } })
     return new Set(parts).size === 1 && fs.readdirSync(path.join(apps, name)).join() === 'Contents' ? parts[0] : `broken: ${parts.join()}`
   }
   const names = fs.readdirSync(apps)
-  const runs = read('pids').filter((p) => { try { process.kill(Number(p), 0); return !/\) Z /.test(fs.readFileSync(`/proc/${p}/stat`, 'utf8')) } catch { return false } })
+  const runs = read('pids').filter((p) => running(Number(p)))
   for (const p of runs) process.kill(Number(p), 'SIGKILL')
   return {
     status, calls: read('calls').length, tool: read('calls')[at - 1] ?? '', target: names.includes('Walnut.app') ? whole('Walnut.app') : 'none',
