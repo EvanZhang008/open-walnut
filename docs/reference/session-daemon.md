@@ -342,7 +342,8 @@ strict start and trigger resume. What does not:
   to stop. A stop that says the replica judges the session (`judged`, `stop-provenance.ts`: exactly one
   server acts on a session) is taken when the last start was the same Walnut's or no record names one
   (2026-12-22: 14 of a host's 39 live sessions had lost that record and could not be restarted). A
-  running session's resume record is never dropped. The replica is that
+  running session's resume record is never dropped, and any other only once nothing touched it for half
+  a year, never by count (its command, most of its size, goes after 30 days). The replica is that
   Walnut everywhere else at the daemon, so the server's own guard (`replica-process-guard.ts`) is the
   fence for the rest.
 Tests: `tests/providers/host-server-own-session-owner-twins.test.ts`, `tests/e2e/host-judge-service-restart-e2e.test.ts`.

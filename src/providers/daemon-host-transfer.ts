@@ -55,7 +55,7 @@ export interface DaemonHostTransferDeps<W extends object> extends DaemonReplies<
   /** The runtime's sessions, read only: an upload's task, and the vitals' running count. */
   sessions: { get(sid: string): { spawnInfo?: { task?: string } } | undefined; values(): Iterable<{ state: string }> }
   /** The resume records: the task of a session this daemon no longer holds. */
-  hostResume: Pick<ReturnType<typeof createHostResume>, 'recall'>
+  hostResume: Pick<ReturnType<typeof createHostResume>, 'originOf'>
   /** The runtime's sockets, and which are a Walnut server's. */
   wsClients: ReadonlySet<W>
   isServerClient: (ws: W) => boolean
@@ -163,7 +163,7 @@ export function createDaemonHostTransfer<W extends object>(deps: DaemonHostTrans
   }
   async function uploadsRootFor(cmd: Record<string, unknown>, bridge: boolean): Promise<string> {
     const sid = typeof cmd.sessionId === 'string' ? cmd.sessionId : ''
-    const known = sid ? (sessions.get(sid)?.spawnInfo?.task ?? hostResume.recall(sid)?.task) : undefined
+    const known = sid ? (sessions.get(sid)?.spawnInfo?.task ?? hostResume.originOf(sid)?.task) : undefined
     const taskId = known ?? (bridge ? undefined : cmd.taskId)
     const fallback = uploadsOwnerlessRoot()
     if (cmd.offset !== 0) {

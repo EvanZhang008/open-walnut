@@ -32,7 +32,7 @@
  *            a session, so its stop is taken, the record of the last start gone or not; never for a
  *            session of another Walnut (2026-12-22: 12 live sessions could not be restarted)
  *   kept     a restart keeps the records of the sessions still running, also when a CLI that died while
- *            the daemon was down comes first in the registry and over 300 newer records are there
+ *            the daemon was down comes first in the registry and the records are over half a year old
  *   control  a session of another home stays not_found to A's follower
  *   refused  a spec whose data dir is a Walnut's own home is refused at configure
  *   layouts  D as the leader writes it now (<root>/walnuts/<id>/data) and the shared <root>/data from
@@ -338,14 +338,13 @@ for (const [n, layout] of LAYOUTS.entries()) {
       leaderB.close()
       const hellosBefore = cloud.count()
       const hellosBeforeB = cloudB.count()
-      // The aged session's resume record is gone (pruned after its 30 days) while the daemon is down.
+      // The aged session's resume record is gone (pruned for its age) while the daemon is down.
       d = await restartDaemon(dir, d, () => {
         const records = path.join(dir, 'resume-records')
         for (const sid of [AGED, JUDGED]) fs.rmSync(path.join(records, `${sid}.json`), { force: true })
-        // kept: the running sessions' records are the oldest of over 300, and the first registry entry died meanwhile.
-        const old = Date.now() / 1000 - 86_400
+        // kept: the running sessions' records are past their age, and the first registry entry died meanwhile.
+        const old = Date.now() / 1000 - 200 * 86_400
         for (const name of fs.readdirSync(records)) if (name.endsWith('.json')) fs.utimesSync(path.join(records, name), old, old)
-        for (let i = 0; i < 305; i++) fs.writeFileSync(path.join(records, `filler-${i}.json`), JSON.stringify({ v: 1, sid: `filler-${i}`, args: ['claude'], cwd, at: Date.now() }))
         if (typeof died.pid === 'number') process.kill(died.pid, 'SIGKILL')
       })
       for (const sid of [OWN, OTHER, MACS, TAKEN, SWAPPED]) expect(fs.existsSync(path.join(dir, 'resume-records', `${sid}.json`)), `the record of ${sid}, still running`).toBe(true)

@@ -77,6 +77,7 @@ export function createDaemonSessionOwner<W extends object>(deps: DaemonSessionOw
     log: (level, msg, data) => logMsg(level, msg, data),
     modeCli: MODE_CLI,
     live: (sid) => !adoptionDone || sessions.get(sid)?.state === 'running',
+    liveKnown: () => adoptionDone,
   })
 
   // ── The CLI's content arguments ride files, never its argv (cli-argv-files-core.ts) ──
@@ -168,8 +169,8 @@ export function createDaemonSessionOwner<W extends object>(deps: DaemonSessionOw
    */
   function spawnRecordOf(sid: string): { args: string[]; cwd: string; mode: string; home?: string } | null {
     const s = sessions.get(sid)
+    if (s && s.args && s.args.length > 0 && s.cwd) return { args: s.args, cwd: s.cwd, mode: s.mode || 'default', home: s.spawnInfo?.home || hostResume.originOf(sid)?.home }
     const rec = s && s.spawnInfo?.home ? null : hostResume.recall(sid)
-    if (s && s.args && s.args.length > 0 && s.cwd) return { args: s.args, cwd: s.cwd, mode: s.mode || 'default', home: s.spawnInfo?.home || rec?.home }
     return rec ? { args: rec.args, cwd: rec.cwd, mode: rec.mode || 'default', home: rec.home } : null
   }
 
@@ -187,7 +188,7 @@ export function createDaemonSessionOwner<W extends object>(deps: DaemonSessionOw
     journaledIds()
     const firstWalnut = journaledWalnuts.get(sid)
     if (spawn?.home && firstWalnut && spawn.home === journaledHomes.get(sid)) return walnutScope.canonical(firstWalnut)
-    return walnutOfHome(spawn?.home || journaledHome(sid) || hostResume.recall(sid)?.home || offlineHost.ownerOf(sid) || '')
+    return walnutOfHome(spawn?.home || journaledHome(sid) || hostResume.originOf(sid)?.home || offlineHost.ownerOf(sid) || '')
   }
 
   /**
@@ -225,7 +226,7 @@ export function createDaemonSessionOwner<W extends object>(deps: DaemonSessionOw
   /** The home of the latest spawn of `sid` here: live, else the resume record, else the journal's first line. */
   function lastSpawnHomeOf(sid: string): string | undefined {
     journaledIds()
-    return sessions.get(sid)?.spawnInfo?.home || hostResume.recall(sid)?.home || journaledHomes.get(sid)
+    return sessions.get(sid)?.spawnInfo?.home || hostResume.originOf(sid)?.home || journaledHomes.get(sid)
   }
 
   /**

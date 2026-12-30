@@ -9,7 +9,7 @@
  * resume the CLI accepts: a fresh start's `--session-id` beside `--resume` is
  * refused by the CLI unless it forks.
  */
-import { describe, it, expect, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -127,10 +127,14 @@ describe('resume records', () => {
     hr.remember('../escape', { args: ['claude'], cwd: '/x' })
     hr.remember(SID, { args: [], cwd: '/x' })
     hr.remember(SID, { args: ['claude'], cwd: '' })
-    hr.remember(SID, { args: ['claude', 'x'.repeat(600 * 1024)], cwd: '/x' })
     expect(fs.existsSync(dir) ? fs.readdirSync(dir) : []).toEqual([])
     expect(hr.recall('../escape')).toBeNull()
+    // A command too large is not kept, but who started the session is: an older start may name another Walnut.
+    hr.remember(SID, { args: ['claude'], cwd: '/x', home: '/w/first' })
+    hr.remember(SID, { args: ['claude', 'x'.repeat(600 * 1024)], cwd: '/x', home: '/w/second' })
     expect(logs.some((l) => l.msg.includes('too large'))).toBe(true)
+    expect(hr.recall(SID)).toBeNull()
+    expect(hr.originOf(SID)).toEqual({ home: '/w/second' })
   })
 
   it('a damaged or foreign record reads as none', () => {
@@ -144,51 +148,85 @@ describe('resume records', () => {
     expect(hr.recall(SID)).toBeNull()
   })
 
-  it('a record older than 30 days is not used, and pruning removes it', () => {
+  const DAY = 24 * 60 * 60 * 1000
+  /** The record's file as untouched since `days` ago. */
+  function untouched(sid: string, days: number): string {
+    const file = path.join(dir, `${sid}.json`)
+    const t = (now - days * DAY) / 1000
+    fs.utimesSync(file, t, t)
+    return file
+  }
+
+  it('a record untouched for 30 days gives up its command and goes on naming its Walnut and task', async () => {
     const hr = make()
-    hr.remember(SID, { args: ['claude'], cwd: '/x' })
-    const file = path.join(dir, `${SID}.json`)
-    now += 31 * 24 * 60 * 60 * 1000
+    hr.remember(SID, { args: ['claude', '--settings', 'x'.repeat(200_000)], cwd: '/x', home: '/w/home', task: 'mtask-1' })
+    now += 31 * DAY
+    const file = untouched(SID, 31)
+    const touched = fs.statSync(file).mtimeMs
     expect(hr.recall(SID)).toBeNull()
-    const old = (now - 31 * 24 * 60 * 60 * 1000) / 1000
-    fs.utimesSync(file, old, old)
-    expect(hr.prune()).toBe(1)
+    expect(await hr.prune()).toBe(0)
+    expect(fs.statSync(file).size).toBeLessThan(1_000)
+    // Its age goes on from its last real touch, not from the prune.
+    expect(fs.statSync(file).mtimeMs).toBeCloseTo(touched, -1)
+    expect(hr.recall(SID)).toBeNull()
+    expect(hr.originOf(SID)).toEqual({ home: '/w/home', task: 'mtask-1' })
+    // A start of it writes the command again, and a write that names no Walnut keeps the one it had.
+    hr.remember(SID, { args: ['claude'], cwd: '/x' })
+    expect(hr.recall(SID)).toMatchObject({ args: ['claude'], home: '/w/home', task: 'mtask-1' })
+  })
+
+  it('a record untouched for half a year goes', async () => {
+    const hr = make()
+    hr.remember(SID, { args: ['claude'], cwd: '/x', home: '/w/home' })
+    now += 182 * DAY
+    untouched(SID, 182)
+    expect(await hr.prune()).toBe(0)
+    expect(hr.originOf(SID)).toEqual({ home: '/w/home' })
+    now += 2 * DAY
+    const file = untouched(SID, 184)
+    expect(hr.originOf(SID)).toBeNull()
+    await hr.prune()
     expect(fs.existsSync(file)).toBe(false)
   })
 
-  it('keeps at most 300, the oldest go first', () => {
-    const hr = make()
-    fs.mkdirSync(dir, { recursive: true, mode: 0o700 })
-    for (let i = 0; i < 305; i++) {
-      const sid = `s${String(i).padStart(4, '0')}`
-      const file = path.join(dir, `${sid}.json`)
-      fs.writeFileSync(file, JSON.stringify({ v: 1, sid, args: ['claude'], cwd: '/x', at: now }))
-      const t = (now - (305 - i) * 1000) / 1000
-      fs.utimesSync(file, t, t)
-    }
-    expect(hr.prune()).toBe(5)
-    const left = fs.readdirSync(dir).sort()
-    expect(left).toHaveLength(300)
-    expect(left[0]).toBe('s0005.json')
+  // Before the boot adopted the running sessions every one counts as running: a prune then removes
+  // nothing, and must not use up the day's turn, or a host restarted daily would never prune.
+  it('the day\'s prune waits for the boot to know what runs', async () => {
+    let known = false
+    const hr = createHostResume({
+      fs, path, dir, now: () => now, log: () => {}, modeCli: MODE_CLI, live: () => !known, liveKnown: () => known,
+    })
+    hr.remember('old', { args: ['claude'], cwd: '/x' })
+    const file = untouched('old', 200)
+    hr.remember(SID, { args: ['claude'], cwd: '/x' })
+    expect(fs.existsSync(file)).toBe(true)
+    known = true
+    hr.remember(SID, { args: ['claude'], cwd: '/x' })
+    await vi.waitFor(() => expect(fs.existsSync(file)).toBe(false))
   })
 
-  // 2026-12-22: 14 of a host's 39 live sessions had lost their record to newer ones; after a daemon
-  // restart nothing said who started them last, and every stop and Restart of them was refused.
-  it('a running session keeps its record past the count and past 30 days, until it ends', () => {
+  // A count of 300 lasted five days on a busy host: sessions quiet for a week lost the record that
+  // says whose they are, and the host then refused their stop.
+  it('no record goes for how many there are', async () => {
     const hr = make()
-    live.add('s0000')
-    hr.remember('s0000', { args: ['claude'], cwd: '/x', home: '/w/home' })
-    const file = path.join(dir, 's0000.json')
-    const old = (now - 1_000_000) / 1000
-    fs.utimesSync(file, old, old)
-    for (let i = 1; i <= 305; i++) hr.remember(`s${String(i).padStart(4, '0')}`, { args: ['claude'], cwd: '/x' })
-    hr.prune()
+    for (let i = 0; i < 1_000; i++) hr.remember(`s${String(i).padStart(4, '0')}`, { args: ['claude'], cwd: '/x', home: '/w/home' })
+    untouched('s0000', 29)
+    expect(await hr.prune()).toBe(0)
+    expect(fs.readdirSync(dir)).toHaveLength(1_000)
     expect(hr.recall('s0000')).toMatchObject({ home: '/w/home' })
-    expect(fs.readdirSync(dir)).toHaveLength(301)
-    now += 31 * 24 * 60 * 60 * 1000
-    hr.prune()
-    expect(hr.recall('s0000')).toMatchObject({ home: '/w/home' })
+  })
+
+  it('a running session keeps its whole record past half a year, until it ends', async () => {
+    const hr = make()
+    live.add(SID)
+    hr.remember(SID, { args: ['claude', 'x'.repeat(10_000)], cwd: '/x', home: '/w/home' })
+    now += 200 * DAY
+    untouched(SID, 200)
+    await hr.prune()
+    expect(hr.recall(SID)).toMatchObject({ home: '/w/home' })
     live.clear()
-    expect(hr.recall('s0000')).toBeNull()
+    expect(hr.recall(SID)).toBeNull()
+    await hr.prune()
+    expect(fs.existsSync(path.join(dir, `${SID}.json`))).toBe(false)
   })
 })
