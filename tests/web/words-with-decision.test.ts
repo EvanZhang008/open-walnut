@@ -88,19 +88,20 @@ describe.each(ORDERS)('%s', (_name, made) => {
     expect(said(third).map((x) => x[1])).toEqual([BOTH, 'The straw is sold out.', 'The leaves are wet.'])
     expect(statuses(third)).toEqual(['read', 'acknowledged', 'decide'])
   })
-  it('the same decision put again with another draft of its words: the page draws the new one to decide on, the first only behind Earlier', () => {
+  it('the same decision put again with another draft of its words: the page draws the new one to decide on, and the first, all he was told under his message, stays his to read', () => {
     // The rules of a live page, which this file's other cases do without.
     setReadsNothingRead(() => true); setAnswerReplacedRead(() => true)
     onTestFinished(() => { setReadsNothingRead(() => false); setAnswerReplacedRead(() => false) })
     const t = made(), DRAFT = 'Bark is in the shed, straw is sold out.'
     const again = write(t, { ...ask(9, { reply: DRAFT, askId: t.askId }), needsAt: t.needsAt }, 9, 'r-2')
-    expect(said(again)).toEqual([['ask', BOTH, 2, 'legacy'], ['ask', DRAFT, 2, undefined]])
-    expect(statuses(again)).toEqual(['acknowledged', 'decide'])
+    // No code judges whether those words answered him, so they are a message of their own till he acts (ask-wordings.ts answersWithAsk).
+    expect(said(again)).toEqual([['answer', BOTH, 2, undefined], ['ask', DRAFT, 2, undefined]])
+    expect(statuses(again)).toEqual(['read', 'decide'])
     expect(page(again)).toMatchObject({ decision: DRAFT, open: [], earlier: [BOTH] })
-    // They were his to read and he never did: the line under the new words says so, and nothing says he read them.
+    // The line under the new words says that he has not read them.
     expect(earlierAsksOf(again as never).map((v) => [v.text, v.unread])).toEqual([[BOTH, true]])
-    expect(replies(again)[0]!.acted).toEqual({ at: at(9), how: 'legacy' })
-    expect(statusItemsOf(again as never).find((x) => x.reply?.r.text === BOTH)?.ended).toBe('history')
+    expect(replies(again)[0]!.acted).toBeUndefined()
+    expect(statusItemsOf(again as never).find((x) => x.reply?.r.text === BOTH)?.ended).toBeUndefined()
   })
   it('he read them first and wrote nothing since: no line for them', () => {
     const t = made(), read = { ...t, messages: t.messages.map((m: Loose) => ({ ...m, ...(m.replies ? { replies: m.replies.map((r: Loose) => ({ ...r, acted: { at: at(7), how: 'ack', by: 'human' } })) } : {}) })) }

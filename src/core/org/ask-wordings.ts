@@ -14,6 +14,7 @@ import type { AskWording } from './thread-reply-fields.js';
 import { hisOwnAct, isTold, type ThreadReply } from './thread-requests.js';
 import type { Edit } from './thread-requests-edit.js';
 import { personsReply } from './thread-answer-facts.js';
+import { answerTo } from './thread-said.js';
 import { norm, standsIn } from './thread-text-stands.js';
 
 const isWording = (x: unknown): x is AskWording => !!x && typeof x === 'object' && typeof (x as AskWording).text === 'string' && typeof (x as AskWording).at === 'string';
@@ -60,7 +61,7 @@ export function lastWordsOf(e: Edit, id: string): { key: string; name: string } 
  */
 export function answersHis(e: Edit, text: string): boolean {
   const others = e.keys().flatMap((key) => e.head(key)!.replies()).filter((r) => norm(r.text) !== norm(text));
-  return e.msgs.some(({ answer }) => !!answer?.text.trim() && standsIn(answer.text, text) && !others.some((r) => standsIn(answer.text, r.text)));
+  return e.msgs.map((m) => answerTo(m)?.text ?? '').some((said) => !!said.trim() && standsIn(said, text) && !others.some((r) => standsIn(said, r.text)));
 }
 
 /** `r` is the first he was told, of it and those `beside` it under one message. What was filed after it says nothing of that, and a piece of the same words, whole or cut short, is no other telling. */

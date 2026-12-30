@@ -21,7 +21,7 @@ import { LIVE_THREADS_FLAGS } from '../../helpers/live-threads-flags.js'
 const START = Date.now() - 5 * 3600_000
 let n = 0, node = '', id = '', clock = 0, lastEnd = ''
 /** Each step is a minute after the one before it. */
-const tick = (): string => { const at = START + ++clock * 60_000; vi.useFakeTimers({ toFake: ['Date'], now: at }); return new Date(at).toISOString() }
+const tick = (): string => { const at = START + ++clock * 60_000; if (!vi.isFakeTimers()) vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(at); return new Date(at).toISOString() }
 const kept = async () => (await store.readThreads(node)).threads.find((t) => t.id === id)!
 async function he(text: string): Promise<void> {
   const m = await store.fileThreadMessage(node, { text, via: 'chat', at: tick(), ...(id ? { threadId: id } : {}) })

@@ -129,8 +129,8 @@ it.each([true, false].flatMap((reworded) => ([['typed', OWN, 'reply', 'Replied',
   const x = new Thread(post)
   if (reworded) x.put({ ...x.t, reply: 'Both days suit the garden, and the beds are dug.', replyAt: at(40), reply_by: 'agent', updatedAt: at(40) }, 40)
   await reload(x); await choose(x, sent, 30, how)
-  // While he looks, the greyed box is the question; no line says it again over it.
-  expect(lines(), host.textContent!).toEqual([])
+  // While he looks, a pick's greyed box is the question and no line says it again; over his own words the question stands once.
+  if (how === 'choice') expect(lines(), host.textContent!).toEqual([]); else expect(times(ASK), host.textContent!).toBe(1)
   x.replies(NEWS, 20); await reload(x)
   expect(lines(), host.textContent!).toEqual(end ? [end] : [])
   expect(times(NEWS), host.textContent!).toBe(1)
