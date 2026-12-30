@@ -117,6 +117,15 @@ describe('the tasks below a lead, one of them kept local', () => {
     expect([lead1.status, JSON.stringify(lead1.body).includes('Handed over')]).toEqual([403, false])
   })
 
+  it('a write by the lead\'s agent on a private thread answers with its id alone', async () => {
+    const LEAD_SID = '5e55104a-0000-4000-8000-0000000b1e55'
+    const q = (await poppedThreadsFor(lead)).find((t) => t.title === 'Which pond cover')!
+    const app = express(); app.use(express.json()); app.use('/api/v1', (await import('../../../src/web/routes/org-threads-v1.js')).orgThreadsV1Router)
+    const wrote = await request(app).patch(`/api/v1/tasks/${lead}/threads/${q.id}`).set('x-walnut-caller-sid', LEAD_SID).send({ latest: 'Looked at by the lead' })
+    expect([wrote.status, wrote.body.thread, leaks(JSON.stringify(wrote.body))]).toEqual([200, { id: q.id }, []])
+    expect(wrote.body.kept_private).toContain('kept private by its task')
+  })
+
   it('a task made local later drops out at the next read of the list', async () => {
     resetThreadsHeldCacheForTests()
     expect(threadsHeldText((await threadsHeldFor(await getTask(lead) as Any))!)).toContain('"Rail wood"')

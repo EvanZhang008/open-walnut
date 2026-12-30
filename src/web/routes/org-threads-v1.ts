@@ -1237,6 +1237,11 @@ orgThreadsV1Router.patch('/tasks/:id/threads/:thread', leaderOnly, route(async (
     }
     if (titles && !titleOnly) thread = await writeRequestCalls(...titledAt)
     log.task.info('org thread updated on its owner', { taskId: task.id, owner: there.node, threadId: id, by, fields: Object.keys(patch), snoozed: snoozes?.replies.length, titled: titles?.length })
+    // Written on a thread of a task kept local from this one: the receipt names its id alone (thread-popup.ts keptFrom), unless the thread was handed to this task.
+    if (callerSidOrOutside(req) !== undefined && !(thread.tasks ?? []).includes(task.id) && (await keptFromViewer(task.id))(there.node)) {
+      res.json({ task_id: task.id, thread: { id: thread.id }, kept_private: `Written. Thread ${thread.id} is kept private by its task, so nothing of it is shown here.` })
+      return
+    }
     // Still a result carried here: its card keeps `carries` (its Acknowledge), as the list reads it.
     const carries = (await nodeThreadsView(task.id, { reader: 'web' })).carried.find((c) => c.thread.id === id)?.carries
      res.json({ task_id: task.id, thread: { ...await poppedOne({ node: there.node, thread: await projected(there.node, thread) }), ...(carries ? { carries } : {}) }, ...cardNote(unasked, beside, was ? await listedNote(was, thread, by, patch) : undefined, snoozeRaisedNote(thread, patch.snooze, by), hisSnoozeNote(thread, patch.snooze, by), snoozeStandsNote(thread, patch, by), waitNote(thread, patch, by)), ...titlesDone, ...(heard.skipped?.length ? { skipped: heard.skipped } : {}), ...(await updateToFix(by, patch, thread, places)), ...(await otherAsks(there.node, by, patch.state === 'needs', thread, patch)) })
