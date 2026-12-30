@@ -2,6 +2,7 @@ import { keepMasked, maskedPreview, type MaskedStore } from './credential-origin
 import { sealedList } from '../lib/frozen-list.js';
 import fsSync from 'node:fs';
 import path from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import { hasUnstoredRows, unstoredGeneration, unstoredTasks } from './unstored-rows.js';
 import { cloneOf, freezeCachedTask, storedFingerprint, pluginTaskCopy, noteFrozenWriteError, sameShallow, STORE_FREEZE_ENABLED, type FrozenTask, type RowFingerprint } from './task-cache-rows.js';
 import { boundRow, frozenReseedTasks, INSERT_COLS, judgeUnchanged, noIdChange, patchShadow, preservesShadowOrder, readDataVersion, rowFingerprint, sameFingerprint, sameIdsAs, shadowFromStoredRows, storedRowFingerprint, type PendingRowShadow, type RowShadow } from './task-row-shadow.js';
@@ -11840,23 +11841,54 @@ export async function listSyncErrorTasks(pluginId: string): Promise<Task[]> {
  * Used by one-shot plugin migrations at startup — the caller receives a
  * snapshot of all tasks, returns the (possibly mutated) list, and the write
  * is held under the normal write lock to serialize with other writers.
- * Returns true if anything changed (by shallow JSON compare).
+ * Returns true if anything changed.
+ *
+ * Every start and plugin reload runs it over all tasks and nearly none changes one, so the copies and the
+ * comparison go task by task and let the loop go in between: the whole list as two texts held it about 300 ms.
  */
 export async function bulkMigrateTasks(
   mutate: (tasks: Task[]) => Promise<Task[]> | Task[],
 ): Promise<boolean> {
   return withWriteLock(async () => {
     const store = await readStore();
-    const before = JSON.stringify(store.tasks);
-    // A migration changes the tasks in place: its own copies, none of them a frozen cached value
-    // (switched off, readStore's clones, as before).
-    const next = await mutate(STORE_FREEZE_ENABLED ? store.tasks.map(pluginTaskCopy) : store.tasks);
+    const rows = store.tasks;
+    // A migration changes the tasks in place: its own copies, none of them a frozen cached value. Switched
+    // off, it gets readStore's clones, as before, so what they said is kept as text.
+    const copies: Task[] = [];
+    const texts: string[] = [];
+    await inLoopSlices(rows.length, (i) => {
+      if (STORE_FREEZE_ENABLED) copies.push(pluginTaskCopy(rows[i]!));
+      else texts.push(JSON.stringify(rows[i]));
+    });
+    const next = await mutate(STORE_FREEZE_ENABLED ? copies : [...rows]);
+    let changed = next.length !== rows.length;
+    if (!changed) {
+      await inLoopSlices(next.length, (i) => {
+        changed = STORE_FREEZE_ENABLED ? !sameStoredTask(rows[i]!, next[i]!) : texts[i] !== JSON.stringify(next[i]);
+        return !changed;
+      });
+    }
+    if (!changed) return false;
     store.tasks = next;
-    const after = JSON.stringify(store.tasks);
-    if (before === after) return false;
     await writeStore(store);
     return true;
   });
+}
+
+/** `step` for 0 to `count`, with a turn of the loop after every few ms; it ends early when `step` returns false. */
+async function inLoopSlices(count: number, step: (i: number) => boolean | void): Promise<void> {
+  let since = performance.now();
+  for (let i = 0; i < count; i++) {
+    if (step(i) === false) return;
+    if (performance.now() - since < BOOT_DECODE_SLICE_MS) continue;
+    await yieldLoopTurn();
+    since = performance.now();
+  }
+}
+
+/** Whether two tasks are stored the same. The text only where they differ: a key set to undefined is not stored. */
+function sameStoredTask(a: Task, b: Task): boolean {
+  return isDeepStrictEqual(a, b) || JSON.stringify(a) === JSON.stringify(b);
 }
 
 // ── Private tasks: a task kept local in a project that syncs (src/core/private-tasks/) ──

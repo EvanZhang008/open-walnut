@@ -18,7 +18,7 @@ vi.mock('../../../src/constants.js', () => createMockConstants('walnut-test-froz
 
 import { guardSync, setSyncGuardHooksForTest, TASK_ARG_METHODS } from '../../../src/core/private-tasks/sync-guard.js'
 import { cloneOf, freezeCachedTask, ownNestedCopies } from '../../../src/core/task-cache-rows.js'
-import { addTask, bulkMigrateTasks, getTask, _resetForTesting } from '../../../src/core/task-manager.js'
+import { addTask, bulkMigrateTasks, getTask, _resetForTesting, _storeStatsForTesting } from '../../../src/core/task-manager.js'
 import type { IntegrationSync } from '../../../src/core/integration-types.js'
 import { log } from '../../../src/logging/index.js'
 import type { Task } from '../../../src/core/types.js'
@@ -125,5 +125,45 @@ describe('a migration over the whole store', () => {
     })
     expect(changed).toBe(true)
     expect((await getTask(task.id)).tags).toEqual(['label:old', 'label:new'])
+  })
+
+  it('one that changes nothing writes nothing, and neither the copies nor the comparison are made in one step', async () => {
+    _resetForTesting()
+    for (let i = 0; i < 4; i++) await addTask({ title: `leave me ${i}`, project: 'Mig', source: 'local', tags: ['label:old'] })
+    // Every task costs more than one slice (a clock that jumps), so each must be followed by a turn of the loop.
+    let clock = 0
+    const now = vi.spyOn(performance, 'now').mockImplementation(() => (clock += 20))
+    const text = vi.spyOn(JSON, 'stringify')
+    const writes = _storeStatsForTesting().wholeStoreWrites
+    let turns = 0, going = true, seen = 0, atMutate = 0, changed: boolean | undefined
+    let wholeLists: unknown[] = []
+    const count = () => { turns++; if (going) setImmediate(count) }
+    setImmediate(count)
+    try {
+      changed = await bulkMigrateTasks((tasks) => {
+        seen = tasks.length; atMutate = turns
+        ;(tasks[0] as unknown as Record<string, unknown>).left_out = undefined // not stored: no change
+        return tasks
+      })
+      wholeLists = text.mock.calls.filter(([v]) => Array.isArray(v) && v.length >= seen && (v[0] as { id?: string })?.id)
+    } finally {
+      going = false
+      text.mockRestore(); now.mockRestore()
+    }
+    expect(changed).toBe(false)
+    expect(_storeStatsForTesting().wholeStoreWrites).toBe(writes)
+    expect(seen).toBeGreaterThanOrEqual(4)
+    expect(atMutate).toBeGreaterThanOrEqual(seen - 1)
+    expect(turns - atMutate).toBeGreaterThanOrEqual(seen - 1)
+    expect(wholeLists).toEqual([])
+  })
+
+  it('a task taken out, or two tasks changing places, is a change', async () => {
+    _resetForTesting()
+    const { task: a } = await addTask({ title: 'goes', project: 'Mig', source: 'local' })
+    await addTask({ title: 'stays', project: 'Mig', source: 'local' })
+    expect(await bulkMigrateTasks((tasks) => [...tasks].reverse())).toBe(true)
+    expect(await bulkMigrateTasks((tasks) => tasks.filter((t) => t.id !== a.id))).toBe(true)
+    await expect(getTask(a.id)).rejects.toThrow()
   })
 })
