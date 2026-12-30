@@ -179,6 +179,7 @@ test('New note opens an Untitled note at once, ready to type, and the file takes
       const note = (r: import('@playwright/test').Request) => { if (r.method() === 'POST' && new URL(r.url()).pathname === '/api/v1/notes') asked.push(r.postDataJSON().path) }
       page.on('request', note)
       // The second press comes before the page is idle again, so its note has no editor waiting for it.
+      // Every letter is a key first, as from a keyboard: a change with no key before it is the editor's own.
       const words = [`Same frame ${STAMP}`, `Same frame again ${STAMP}`]
       const frames = await page.evaluate(async (texts) => {
         let drawn = 0
@@ -186,7 +187,9 @@ test('New note opens an Untitled note at once, ready to type, and the file takes
         for (const text of texts) {
           document.querySelector<HTMLElement>('button[title="New note"]')!.click()
           await null // the page's answer to the press, and nothing later: no timer, no frame
-          for (const letter of text) document.execCommand('insertText', false, letter)
+          for (const key of text) {
+            if (document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }))) document.execCommand('insertText', false, key)
+          }
         }
         cancelAnimationFrame(id)
         return drawn
@@ -237,6 +240,8 @@ test('New note opens an Untitled note at once, ready to type, and the file takes
       const given = page.waitForResponse((r) => r.request().method() === 'POST' && new URL(r.url()).pathname === '/api/v1/notes' && r.status() === 201)
       await page.getByTitle('New note', { exact: true }).click()
       const taken: string = (await asked).postDataJSON().path
+      // The name is one a note had that was deleted a moment ago: none of its text comes back.
+      await soft(editor(page)).toHaveText('')
       await page.keyboard.type('Third bird')
       expect((await request.post('/api/v1/notes', { data: { path: taken, content: 'Someone else was here.\n' } })).status()).toBe(201)
       await elsewhere()
