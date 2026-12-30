@@ -3,7 +3,7 @@
  * `transport: net` host, the removals Remove has started (`net.removing`), and with no
  * cloud companion the machines that joined this Mac (`net.joined`, the list itself).
  */
-import { newHostRow } from '../hosts/new-host-keep.js'
+import { listWithMoved, newHostRow } from '../hosts/new-host-keep.js'
 import type { NetMember } from './net-mac.js'
 import { POD_ROW, podMarkFor } from '../pods/host.js'
 import { adoptHostRows, type HostAdoption } from './net-adopt.js'
@@ -52,6 +52,8 @@ export async function reconcileHosts(members: NetMember[], opts: { drop?: string
       if (adoption.endpoint === opts.drop || !members.some((m) => m.role === 'host' && m.id === adoption.endpoint)) continue
       const next = adoptHostRows(hosts, adoption)
       if (next === hosts) continue
+      const found = listWithMoved(doc.hosts_found, hosts[adoption.host], next[adoption.host])
+      if (found !== doc.hosts_found) doc.hosts_found = found
       hosts = next
       removed.push(adoption.joined)
       changed = true

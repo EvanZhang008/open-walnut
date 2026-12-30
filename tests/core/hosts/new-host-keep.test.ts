@@ -18,6 +18,7 @@ import { answerFoundHost } from '../../../src/core/hosts/found-hosts-store.js'
 import { __setDaemonTwinsForTest } from '../../../src/core/hosts/daemon-twins.js'
 import { hostServerSettingsOf } from '../../../src/core/host-server/index.js'
 import { netHostname, reconcileHosts } from '../../../src/core/net/net-rows.js'
+import { adoptionRoute } from '../../../src/core/net/net-adopt.js'
 import type { NetMember } from '../../../src/core/net/net-mac.js'
 import type { Config } from '../../../src/core/types.js'
 
@@ -181,6 +182,49 @@ describe('a row that says nothing', () => {
       const c = { experimental: ON, hosts, hosts_found: { kept_as_before: [{ hostname: 'dev.example.test' }] } } as unknown as Config
       expect([runs(c, 'joined'), runs(c, 'box')]).toEqual([true, true])
     } finally { __setDaemonTwinsForTest(null) }
+  })
+
+  it('a second name that says off, one nobody chose included, never stands against a host from before', () => {
+    const hosts = { box: { hostname: 'dev.example.test', label: 'Box' }, joined: { hostname: 'joined.walnut-net.invalid', transport: 'net', endpoint: 'ee', keep: { notes: false }, server: { enabled: false } } }
+    __setDaemonTwinsForTest([{ aliases: ['box', 'joined'], rows: hosts }])
+    try {
+      const doc: Record<string, unknown> = { experimental: ON, hosts, hosts_found: { kept_as_before: [{ hostname: 'dev.example.test' }] } }
+      expect(gets(doc as unknown as Config, 'box')).toEqual([true, true])
+      // Nor is that off written on its own row.
+      expect(settleNewHostRows(doc, hosts)).toBe(false)
+    } finally { __setDaemonTwinsForTest(null) }
+  })
+
+  it('a found host from before whose address ~/.ssh/config moved is judged by the address in use', () => {
+    const stored = { lab: { hostname: '10.0.0.9', discovered: true, connect: 'yes' } }
+    const read = { lab: { ...stored.lab, hostname: '10.0.0.10' } }
+    const doc: Record<string, unknown> = { experimental: ON, hosts: stored }
+    expect(settleNewHostRows(doc, read)).toBe(true)
+    expect(settleNewHostRows(doc, read)).toBe(false)
+    expect(doc.hosts).toBe(stored)
+  })
+
+  it('a host from before that Walnut moves to the host network itself is still that host', async () => {
+    const endpoint = 'cd'.repeat(32)
+    await settled('version: 1\n' + SWITCH + `hosts:\n  oldbox:\n    hostname: old.example.test\n  oldbox-net:\n    hostname: ${netHostname('oldbox-net')}\n    transport: net\n    endpoint: ${endpoint}\n`)
+    // Only the ssh row was there before: the joined one goes from the list.
+    await updateConfig({ hosts_found: { kept_as_before: [{ hostname: 'old.example.test' }] } } as Partial<Config>)
+    await reconcileHosts([{ id: endpoint, name: 'oldbox', role: 'host' } as NetMember], { adopt: [{ host: 'oldbox', joined: 'oldbox-net', endpoint, hostname: 'old.example.test', route: adoptionRoute({ hostname: 'old.example.test' }) }] })
+    await settleNewHosts()
+    const config = await getConfig()
+    expect(config.hosts!.oldbox).toMatchObject({ transport: 'net', endpoint })
+    expect(gets(config, 'oldbox')).toEqual([true, true])
+  })
+
+  it('the tunnel never lands on a new machine by itself, so it never turns Walnut on there; one the person turned on, or picked, carries it', () => {
+    const def = { id: 'acme', title: 'Acme', alwaysOnHostPattern: '^always-on-' } as never
+    const at = (row: object, run_on?: string) => {
+      const c = { experimental: ON, hosts_found: { kept_as_before: [] }, expose: { enabled: true, provider: 'acme', ...(run_on ? { run_on } : {}) }, hosts: { fresh: { hostname: 'always-on-fresh.example.test', ...row } } } as unknown as Config
+      return hostServerSettingsOf('fresh', c, () => def)?.enabled
+    }
+    expect([at({}), at({ server: { enabled: true } }), at({}, 'fresh')]).toEqual([false, true, true])
+    const before = { experimental: ON, hosts_found: { kept_as_before: [{ hostname: 'always-on-fresh.example.test' }] }, expose: { enabled: true, provider: 'acme' }, hosts: { fresh: { hostname: 'always-on-fresh.example.test' } } } as unknown as Config
+    expect(hostServerSettingsOf('fresh', before, () => def)).toMatchObject({ enabled: true, carriesTunnel: true })
   })
 
   it('the experiment off: the list goes, and a row that says nothing copies as before', () => {

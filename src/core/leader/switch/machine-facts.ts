@@ -179,6 +179,11 @@ function moveConfig(home: string, o: MachineFactsInput, kept: { localCaps: strin
   }
   let addedRow: string | undefined
   let changed = false
+  // It led until now, so it holds everything already: no new machine that keeps no copy (hosts/new-host-keep.ts).
+  const keptAsBefore = (): void => {
+    const kept = doc.getIn(['hosts_found', 'kept_as_before'], true)
+    if (YAML.isSeq(kept)) kept.add(doc.createNode(addressOf(hostsJs()[o.oldMachine])))
+  }
   // The old machine's row: one already there for its network id (under any name), else its key.
   const endpoint = o.oldEndpoint?.toLowerCase()
   let oldKey: string | null = null
@@ -192,6 +197,7 @@ function moveConfig(home: string, o: MachineFactsInput, kept: { localCaps: strin
       doc.setIn(['hosts', o.oldMachine, 'hostname'], netHostname(o.oldMachine))
       doc.setIn(['hosts', o.oldMachine, 'transport'], 'net')
       doc.setIn(['hosts', o.oldMachine, 'endpoint'], endpoint)
+      keptAsBefore()
       changed = true
     }
     if (!oldKey) {
@@ -201,10 +207,8 @@ function moveConfig(home: string, o: MachineFactsInput, kept: { localCaps: strin
         ? { hostname: netHostname(o.oldMachine), label: o.oldMachine, transport: 'net', endpoint, enabled: true }
         : { hostname: doorHostname(o.oldMachine), label: o.oldMachine, transport: DOOR_TRANSPORT, enabled: true }))
       oldKey = addedRow = o.oldMachine
+      keptAsBefore()
       changed = true
-      // It led until now, so it holds everything already: no new machine that keeps no copy (hosts/new-host-keep.ts).
-      const kept = doc.getIn(['hosts_found', 'kept_as_before'], true)
-      if (YAML.isSeq(kept)) kept.add(doc.createNode(addressOf(hostsJs()[o.oldMachine])))
     }
   }
   let homeless: string[] = []

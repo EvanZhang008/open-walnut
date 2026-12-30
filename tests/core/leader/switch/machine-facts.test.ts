@@ -13,7 +13,7 @@ import path from 'node:path'
 import YAML from 'yaml'
 import { machineFactsFile, machineFactsFiles, moveMachineFacts } from '../../../../src/core/leader/switch/machine-facts.js'
 import { configuredHostKeys } from '../../../../src/core/session-channel/leader-issue.js'
-import { dialRefusal, linkTarget, reachedOnlyThroughDoor } from '../../../../src/core/hosts/link.js'
+import { dialRefusal, DOOR_TRANSPORT, doorHostname, linkTarget, reachedOnlyThroughDoor } from '../../../../src/core/hosts/link.js'
 import { promoteCopy } from '../../../../src/core/leader/switch/promote.js'
 import { offlineCheck } from '../../../../src/core/leader/switch/self-check.js'
 
@@ -50,6 +50,10 @@ describe('moveMachineFacts', () => {
     const h = home('kept', { hosts_found: { kept_as_before: [{ hostname: 'x' }] }, hosts: { box: { hostname: 'box.walnut-net.invalid', transport: 'net', endpoint: 'bbb' } } })
     expect(moveMachineFacts(h, 's1', { oldMachine: 'mac', newMachine: 'box', oldEndpoint: 'AAA' }).addedRow).toBe('mac')
     expect(config(h).hosts_found).toEqual({ kept_as_before: [{ hostname: 'x' }, { hostname: 'mac.walnut-net.invalid', endpoint: 'aaa' }] })
+    // A door row an earlier switch wrote, moved to the network address: the machine is still one from before.
+    const door = home('door', { hosts_found: { kept_as_before: [{ hostname: 'mac.walnut-door.invalid' }] }, hosts: { box: { hostname: 'box.walnut-net.invalid', transport: 'net', endpoint: 'bbb' }, mac: { hostname: doorHostname('mac'), label: 'mac', transport: DOOR_TRANSPORT, enabled: true } } })
+    moveMachineFacts(door, 's1', { oldMachine: 'mac', newMachine: 'box', oldEndpoint: 'AAA' })
+    expect(config(door).hosts_found.kept_as_before).toContainEqual({ hostname: 'mac.walnut-net.invalid', endpoint: 'aaa' })
     const none = home('unkept', { hosts: { box: { hostname: 'box.walnut-net.invalid', transport: 'net', endpoint: 'bbb' } } })
     moveMachineFacts(none, 's1', { oldMachine: 'mac', newMachine: 'box', oldEndpoint: 'AAA' })
     expect(config(none).hosts_found).toBeUndefined()

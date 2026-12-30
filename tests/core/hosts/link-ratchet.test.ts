@@ -485,9 +485,11 @@ describe('the leading machine\'s own row is never dialled or managed', () => {
       const text = read(f)
       const calls = text.match(/exposePlace(?:ment|s)\(([^)]*)\)/g) ?? []
       expect(calls.length, f).toBeGreaterThan(0)
-      for (const c of calls) expect(/hostsWithoutOwn|[ (]hosts,/.test(c), `${f}: ${c}`).toBe(true)
-      expect(text, f).toMatch(/hostsWithoutOwn/)
+      for (const c of calls) expect(/hostsForTunnel|[ (]hosts,/.test(c), `${f}: ${c}`).toBe(true)
+      expect(text, f).toMatch(/hostsForTunnel\(config\)/)
     }
+    // That one also leaves out what a new machine never said (new-host-keep.ts), from the hosts without the own row.
+    expect(read('src/core/hosts/new-host-keep.ts')).toMatch(/export function hostsForTunnel[^\n]*\n  const hosts = hostsWithoutOwn\(config\)\n/)
   })
 
   it('the link, the warmup and the manager each stop at the own row', () => {

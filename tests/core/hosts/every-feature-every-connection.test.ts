@@ -220,6 +220,7 @@ const BRANCHING_FILES: Record<string, { max: number; why: string }> = {
   'src/core/net/net-adopt.ts': { max: 4, why: 'moving a host onto the host network: connection setup' },
   'src/core/net/net-hosts.ts': { max: 3, why: 'host network bookkeeping: connection setup' },
   'src/core/net/net-mac.ts': { max: 2, why: 'host network bookkeeping: connection setup' },
+  'src/core/hosts/new-host-keep.ts': { max: 1, why: 'the list of machines there before: the cloud box is left out, it keeps what the companion keeps (host-replica.ts); every other kind is on it alike' },
   'src/core/net/net-rows.ts': { max: 1, why: 'host network rows in Settings: display' },
   'src/core/self-repair/host-fix-record.ts': { max: 1, why: 'a host problem record names the kind: display' },
   'src/core/session-tracker.ts': { max: 2, why: 'the cloud box\'s smaller default session limits (a small shared instance): session_limits wins' },

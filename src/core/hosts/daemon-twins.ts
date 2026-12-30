@@ -207,6 +207,13 @@ export function daemonTwinsReadyWithin(ms = TWINS_WAIT_MS): Promise<void> {
   return Promise.race([daemonTwinsReady().catch(() => {}), late]).finally(() => clearTimeout(timer))
 }
 
+/** The pairs read again now, waited at most `ms`: a reader about to act on a name standing alone (a pair is recorded moments before it is read). */
+export function daemonTwinsReadAgainWithin(ms = TWINS_WAIT_MS): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const late = new Promise<void>((resolve) => { timer = setTimeout(resolve, ms); timer.unref?.() })
+  return Promise.race([refreshDaemonTwins(), late]).finally(() => clearTimeout(timer))
+}
+
 /** Whether the snapshot already holds `host` with each of `others` in one group (a pair confirmed again needs no read). */
 export function daemonTwinsKnown(host: string, others: readonly string[]): boolean {
   const g = groups.find((m) => m.has(host))
