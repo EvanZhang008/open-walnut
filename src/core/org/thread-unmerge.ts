@@ -46,6 +46,7 @@ import { saysSummary, type Status5Thread } from './thread-status5.js';
 import { fallbackTitle, moveStands, ThreadError, threadIdNow, withoutMessages, type OrgThread, type ThreadMessage, type ThreadsFile, type ThreadWriter } from './threads-model.js';
 import { actedOn, FIRST_ROUND, hisOwnAct, type ThreadReply } from './thread-requests.js';
 import { Edit } from './thread-requests-edit.js';
+import { withoutWordingsOf } from './ask-wordings.js';
 import { fileCarried, repliedTo, withoutCarried } from './thread-requests-replies.js';
 import { ackedSince } from './thread-acked-since.js';
 import { waitsForAnswer } from './thread-answer-facts.js';
@@ -112,12 +113,13 @@ const nextMerge = (file: Pick<ThreadsFile, 'threads'>, record: OrgThread, intoId
 
 /**
  * `file` with the note the merge of `record` left on the kept thread off it (thread-merged-record.ts withMergeNote):
- * its replies and the merge's own message (ThreadReply.mergeOf) gone, the fields it changed as they were, each while it still reads so. A later merge's summary that
- * holds its words still says so on its record (MergeKept `notesOff`). `said`: the words of the notes that go. Pure.
+ * its replies, the merge's own message and the earlier wordings it brought (`mergeOf`) gone, the fields it changed as they were, each while it still reads so. A later merge's summary that
+ * holds its words still says so on its record (MergeKept `notesOff`). `said`: the words of the notes that go. `asksOn`: the question both
+ * held stays here (answeredThere), and what it said before stays with it. Pure.
  */
-function withoutMergeNote(file: ThreadsFile, record: OrgThread | undefined, intoId: string): { file: ThreadsFile; said: string[] } {
+function withoutMergeNote(file: ThreadsFile, record: OrgThread | undefined, intoId: string, asksOn: boolean): { file: ThreadsFile; said: string[] } {
   const { note, notesOff = [] } = record?.mergeKept ?? {};
-  const own = record ? file.threads.flatMap((t) => [t.opener, ...t.messages] as Array<WithReplies | undefined>).flatMap((h) => h?.replies ?? []).flatMap((r) => (r.id && r.mergeOf === record.id ? [r.id] : [])) : [];
+  const own = record ? file.threads.flatMap((t) => [t.opener, ...t.messages] as Array<WithReplies | undefined>).flatMap((h) => h?.replies ?? []).flatMap((r) => (r.id && r.mergeOf === record.id && !(asksOn && r.stoodUnder) ? [r.id] : [])) : [];
   if (!record || (!note && !notesOff.length && !own.length)) return { file, said: [] };
   const gone = new Set([...(note?.replies ?? []), ...own]), said = [...notesOff], changed = fieldsKept(note);
   for (const t of file.threads) for (const h of [t.opener, ...t.messages] as Array<WithReplies | undefined>) for (const r of h?.replies ?? []) if (r.id && r.text && (gone.has(r.id) || changed[`reply/${r.id}/text`])) said.push(r.text);
@@ -129,7 +131,7 @@ function withoutMergeNote(file: ThreadsFile, record: OrgThread | undefined, into
   const words = replyFieldsOf(changed), away = [...replyIdsOf(words)].some((id) => !here.has(id));
   const next = nextMerge(file, record, intoId);
   // A message it was filed under may have been taken to another thread since: it comes off wherever it is.
-  let off: ThreadsFile = { ...file, threads: file.threads.map((t) => withoutReplies(t, gone)) };
+  let off: ThreadsFile = { ...file, threads: file.threads.map((t) => withoutWordingsOf(withoutReplies(t, gone), record.id, asksOn)) };
   if (note) off = withoutStep(off, intoId, stepKeys.note(record.id));
   if (Object.keys(words).length) off = { ...off, threads: off.threads.map((t) => (t.id === intoId ? t : { ...t, messages: t.messages.map((m) => repliesAsBefore(m, words)) })) };
   return { said, file: { ...off, threads: off.threads.map((t) => {
@@ -268,7 +270,10 @@ export function unmergeThread(cur: ThreadsFile, intoRaw: string, fromId: string,
       ? `That thread went into ${title(went)}, which was merged into ${title(cur.threads.find((t) => t.id === threadIdNow(cur, went.id)))} since: split that merge back first.`
       : `That thread was not merged into this one: it went into ${title(went ?? asRead.mergedInto)}.`);
   }
-  const noted = withoutMergeNote(cur, asRead, intoId);
+  const mergedAt = asRead?.mergedInto?.at;
+  // He answered on the kept card since the merge: the task's question both held is that card's, and does not go back.
+  const answeredThere = !!mergedAt && repliedSinceAsk({ messages: found.messages.filter((m) => m.mergedFrom !== fromId) }, mergedAt);
+  const noted = withoutMergeNote(cur, asRead, intoId, answeredThere);
   const own = keptWordsStay(noted.file, intoId, fromId, asRead?.mergeKept);
   cur = own.file;
   const record = recordOf(cur);
@@ -279,7 +284,7 @@ export function unmergeThread(cur: ThreadsFile, intoRaw: string, fromId: string,
   if (!going.length && !kept?.from.opener) return null;
   // Anything else under that id (a thread open or closed here, a pointer) is not this merge's record: nothing is made over it.
   if (cur.threads.some((t) => t.id === fromId && t !== record)) throw new ThreadError('bad_input', 409, 'A thread with the merged thread\'s id is on this node already, so the merge cannot be split back.');
-  const mergedAt = record?.mergedInto?.at, notesOf = into.notesGone;
+  const notesOf = into.notesGone;
 
   // Its first post and the replies under it, filed on the kept thread by the merge, come off wherever they hang (under a
   // message that goes home, one that stays, the kept thread's own first post): each is on its own thread again, once.
@@ -344,7 +349,6 @@ export function unmergeThread(cur: ThreadsFile, intoRaw: string, fromId: string,
   };
   // A record from before it kept the thread whole: the summary stayed in the kept thread's words, so a state of
   // answered with nothing under it to read (thread-answered-readable.ts) is work still open, until the node writes.
-  const answeredThere = !!mergedAt && repliedSinceAsk({ messages: into.messages.filter((m) => m.mergedFrom !== fromId) }, mergedAt);
   const asks = kept?.asked !== undefined ? into.state === 'needs' && (!kept.asked || into.askId === kept.asked) : !answeredThere;
   const askStays = answeredThere ? ASK_PLACE : [];
   const settled = kept ? settledSince(built, into, asks, mergedAt ?? at) : answeredEmpty(built) ? { ...built, state: 'working' as const } : built;

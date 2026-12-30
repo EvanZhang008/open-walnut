@@ -25,19 +25,22 @@ export const validWordings = (x: unknown): x is AskWording[] => Array.isArray(x)
 export function withWordings<R extends Pick<ThreadReply, 'text' | 'wordings'>>(r: R, more: readonly AskWording[]): R {
   const { wordings: had = [], ...rest } = r, seen = new Set<string>();
   const beside = ({ tldr, ask, options, choices }: AskWording): Omit<AskWording, 'text' | 'at'> => ({ ...(tldr ? { tldr } : {}), ...(ask ? { ask } : {}), ...(options ? { options } : {}), ...(choices ? { choices } : {}) });
-  const all = [...had, ...more].sort((a, b) => a.at.localeCompare(b.at)).filter((w) => {
+  const older = (a: AskWording, b: AskWording): number => a.at.localeCompare(b.at);
+  // Words that stood here by themselves are no merge's.
+  const all = [...had, ...more].sort((a, b) => Number(!!a.mergeOf) - Number(!!b.mergeOf) || older(a, b)).filter((w) => {
     const its = JSON.stringify(beside(w)), key = norm(w.text) + its;
     return !!norm(w.text) && !seen.has(key) && !!seen.add(key) && (its !== '{}' || !standsIn(w.text, r.text));
-  });
-  return { ...rest, ...(all.length ? { wordings: all.map((w) => ({ text: w.text, at: w.at, ...beside(w) })) } : {}) } as R;
+  }).sort(older);
+  return { ...rest, ...(all.length ? { wordings: all.map((w) => ({ text: w.text, at: w.at, ...beside(w), ...(w.mergeOf ? { mergeOf: w.mergeOf } : {}) })) } : {}) } as R;
 }
 
 /** What the message `was` said, whole, as an earlier wording of `now`: with its own short line, and its question's line and choices where `now` has others. */
-export function wordingOf(was: ThreadReply, now: Pick<ThreadReply, 'ask' | 'options' | 'choices' | 'tldr'>): AskWording {
+export function wordingOf(was: Pick<ThreadReply, 'text' | 'at' | 'wordedAt' | 'tldr' | 'ask' | 'options' | 'choices' | 'mergeOf'>, now: Pick<ThreadReply, 'ask' | 'options' | 'choices' | 'tldr'>): AskWording {
   const other = (a: unknown, b: unknown): boolean => a !== undefined && JSON.stringify(a) !== JSON.stringify(b);
   return {
     text: was.text, at: was.wordedAt ?? was.at, ...(was.tldr && was.tldr !== now.tldr ? { tldr: was.tldr } : {}), ...(was.ask && norm(was.ask) !== norm(now.ask ?? '') ? { ask: was.ask } : {}),
     ...(was.options?.length && other(was.options, now.options) ? { options: was.options } : {}), ...(was.choices?.length && other(was.choices, now.choices) ? { choices: was.choices } : {}),
+    ...(was.mergeOf ? { mergeOf: was.mergeOf } : {}),
   };
 }
 
@@ -50,9 +53,9 @@ export function askingOf(e: Edit, id: string | undefined, waits: (r: ThreadReply
   return out;
 }
 
-/** The message on `e` that keeps the last words of the question `id`, which no message asks (`stoodUnder`): the newest one. */
+/** The message on `e` that keeps the last words of the question `id`, which no message asks (`stoodUnder`): the newest one, never one a merge made, for that goes with the merge's Undo. */
 export function lastWordsOf(e: Edit, id: string): { key: string; name: string } | null {
-  return e.keys().flatMap((key) => e.head(key)!.replies().filter((r) => r.stoodUnder === id).map((r) => ({ key, name: r.name }))).pop() ?? null;
+  return e.keys().flatMap((key) => e.head(key)!.replies().filter((r) => r.stoodUnder === id && !r.mergeOf).map((r) => ({ key, name: r.name }))).pop() ?? null;
 }
 
 /**
@@ -87,6 +90,20 @@ export function keepWording(e: Edit, on: { key: string; name: string }, was: Ask
   const head = e.head(on.key)!;
   head.set({ replies: head.replies().map((r) => (r.name === on.name ? withWordings(r, [was]) : r)) });
 }
+
+/** `t` without the earlier wordings the merge of `from` brought; `stay`: with them as its own, for the question they are of stays with it (thread-unmerge.ts), and so does a message that keeps them where none asks it. */
+export function withoutWordingsOf<T extends Held>(t: T, from: string, stay = false): T {
+  const own = <W extends { mergeOf?: string }>(w: W): W => { if (w.mergeOf !== from) return w; const { mergeOf: _m, ...rest } = w; return rest as W; };
+  const one = (r: ThreadReply): ThreadReply => { const x = stay && r.stoodUnder ? own(r) : r; return its(x) ? withWordings({ ...x, wordings: undefined }, stay ? x.wordings!.map(own) : x.wordings!.filter((w) => w.mergeOf !== from)) : x; };
+  const its = (r: ThreadReply): boolean => !!r.wordings?.some((w) => w.mergeOf === from);
+  const rest = <H extends object>(h: H): H => {
+    const replies = (h as { replies?: ThreadReply[] }).replies;
+    return replies?.some((r) => one(r) !== r) ? { ...h, replies: replies.map(one) } : h;
+  };
+  return { ...t, messages: t.messages.map(rest), ...(t.opener ? { opener: rest(t.opener) } : {}) };
+}
+/** A card as withoutWordingsOf reads it: its messages and first post, each with its replies (threads-model.ts OrgThread). */
+type Held = { messages: ReadonlyArray<object>; opener?: object };
 
 const wordsOf = (w: AskWording): string[] => [w.text, ...(w.ask ? [w.ask] : [])];
 /** Every earlier wording kept on a message, for what finds words (search). */

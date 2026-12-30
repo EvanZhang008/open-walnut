@@ -27,7 +27,7 @@ const WRITERS: Record<string, { lines: number; how: string }> = {
   'core/org/reply-card-decision.ts': { lines: 3, how: 'a card line: patchThread (the decision that stands there with words added, or its own), or openNodeThread for a card of its own' },
   'core/org/ask-on-reply.ts': { lines: 1, how: 'the question a turn\'s report asks, on the reply of that turn: patchThread' },
   'core/org/thread-report-ask.ts': { lines: 2, how: 'the task\'s own question: placeTaskAsk and the turn\'s end write (askThreadsPlaced)' },
-  'core/org/report-said.ts': { lines: 1, how: 'what the report says under the question the card holds already, on its place (sayOnPlace): the question, its time and its card stay' },
+  'core/org/report-said.ts': { lines: 2, how: 'what the report says under the question the card holds already, on its place (sayOnPlace), or what a card merged into it said there (withPlaceOf): the question, its time and its card stay' },
   'web/routes/org-threads-v1.ts': { lines: 1, how: 'only served: the place without the report\'s words, which the phone reads in the held ask' },
   'core/org/held-ask-view.ts': { lines: 1, how: 'only drawn: a thread as it reads while it holds that question (heldOn), never stored' },
   'core/org/threads-store.ts': { lines: 1, how: 'a card opened for the task\'s own question (askThreadsPlaced): new, it holds no item' },

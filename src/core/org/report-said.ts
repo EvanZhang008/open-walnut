@@ -221,6 +221,22 @@ export function settlePlace(e: Edit, before: OrgThread | undefined, elsewhere: (
   reworded(e, was.id, { text, at: was.explainedAt ?? was.at }, at);
 }
 
+/**
+ * `t`, which `from` was merged into, where both held the same question of the task and said other words under it: the card that stays
+ * goes on saying its own (those of `from` where it has none), and those of `from` are an earlier wording, for its place goes with the
+ * merge and they would stand on no card. They are marked as the merge's (`mergeOf`), so its Undo takes them off again. `t` itself
+ * where they stand on it.
+ */
+export function withPlaceOf(t: OrgThread, from: OrgThread, at: string): OrgThread {
+  const now = t.reportAsk, was = from.reportAsk, text = was?.explained?.trim();
+  if (!was || !text || now?.id !== was.id || norm(text) === norm(was.ask ?? '') || standsIn(text, now.explained ?? '')) return t;
+  const e = new Edit(t), said = was.explainedAt ?? was.at;
+  if (saidOnCard(e, text)) return t;
+  if (!now.explained?.trim()) return { ...t, reportAsk: { ...now, explained: text, explainedAt: said } };
+  reworded(e, was.id, wordingOf({ text, at: said, ask: was.ask, options: was.options, mergeOf: from.id }, now), at);
+  return e.t;
+}
+
 /** The card asks the question itself again: each message that held a report's words under it, or under one that is over, is an earlier wording of it. One he acted on or replied to stays as it is; one whose question no message asks is read. */
 function endExplaining(e: Edit, askId: string | undefined, at: string): void {
   const its = (r: ThreadReply): boolean => !!r.explains && (r.explains === askId || !headWith(e, isAsk(r.explains))), named = repliedTo([e.t]);

@@ -171,6 +171,63 @@ describe.each([['the JSON files', false], ['the Threads database', true]] as con
     await splitBack(N, a, b, 'human'); expect(await its()).toEqual(want)
   })
 
+  // The older card stays in a merge, so each of the two texts is once on the card that stays; `asks`: the cards with a message that asks it.
+  const HELD = [
+    ['no message asks it', [], ONE, TWO], ['no message asks it, the texts the other way round', [], TWO, ONE],
+    ['a message of the card that stays asks it', ['stays'], ONE, TWO], ['a message of the card that goes asks it', ['goes'], ONE, TWO], ['a message of each asks it', ['stays', 'goes'], ONE, TWO],
+  ] as const
+  /** Two cards that hold the same question, each with words of its own under it. */
+  async function twoHeld(asking: readonly string[], first: string, second: string): Promise<{ stays: string; goes: string }> {
+    const at = (m: number): string => new Date(Date.now() - m * 60_000).toISOString()
+    const [stays, goes] = [(await fileThreadMessage(N, { text: 'How are the beds?', via: 'chat', at: at(60) } as never)).thread.id, (await fileThreadMessage(N, { text: 'How is the shed?', via: 'chat', at: at(59) } as never)).thread.id]
+    const held = (t: Raw, who: 'stays' | 'goes', n: number, explained: string, options: string[]): Raw => ({
+      ...t, reportAsk: { id: 'ask-bed1', at: at(40 - n), ask: ASK, options, explained },
+      ...(asking.includes(who) ? { messages: t.messages.map((m: Raw) => ({ ...m, replies: [{ name: 'A1', id: `rp-00000000000${n}`, n: 1, at: at(50), filedAt: at(50), kind: 'ask', from: 'ask', text: `${n} said first.`, ask: ASK, askId: 'ask-bed1', options, placed: true }] })) } : {}),
+    })
+    await writeThreadsFor(N, ((c: Raw) => ({ file: { ...c, threads: c.threads.map((t: Raw) => (t.id === stays ? held(t, 'stays', 1, first, ['North', 'South']) : held(t, 'goes', 2, second, ['North', 'The pots']))) }, out: undefined })) as never)
+    return { stays, goes }
+  }
+  const card = async (id: string) => { const t = await one(id); return [t.reportAsk, t.state, replies(t)] }
+  it.each(HELD)('two cards hold the same question with other words, merged into one: %s. The words of the card that goes are an earlier wording, and the way back gives both cards as they were', async (_what, asking, first, second) => {
+    const { stays, goes } = await twoHeld(asking, first, second)
+    const before = [await card(stays), await card(goes)]
+    expect(before.map(([, , r]) => r.length)).toEqual((['stays', 'goes'] as const).map((w) => ((asking as readonly string[]).includes(w) ? 1 : 0)))
+
+    await mergeThread(N, goes, stays, 'human')
+    const t = await one(stays), all = replies(t), kept = [...all.filter((r) => r.text === second), ...all.flatMap((r) => r.wordings ?? []).filter((w: Raw) => w.text === second)]
+    expect([t.reportAsk.explained, kept.map((w) => w.options)]).toEqual([first, [['North', 'The pots']]])
+    expect(all.filter((r) => r.kind === 'ask' && r.acted)).toEqual([])
+    expect(Object.values(status5Of(t as never, Date.now()).messages).filter((w) => w === 'read')).toEqual([])
+
+    await splitBack(N, stays, goes, 'human')
+    expect([await card(stays), await card(goes)]).toEqual(before)
+  })
+
+  it.each(HELD)('the same, and he answers on it before the merge is taken back: %s. The question stays there, and what each card said about it stands once, with the message that asks it', async (_what, asking, first, second) => {
+    const { stays, goes } = await twoHeld(asking, first, second)
+    await mergeThread(N, goes, stays, 'human'); await later()
+    await fileThreadMessage(N, { text: 'The north one.', via: 'follow-up', threadId: stays, at: new Date().toISOString() } as never)
+    await splitBack(N, stays, goes, 'human')
+    const said = async (id: string): Promise<string[]> => { const t = await one(id), all = replies(t); return [t.reportAsk?.explained, ...all.map((r) => r.text), ...all.flatMap((r) => r.wordings ?? []).map((w: Raw) => w.text)].filter((x) => x === first || x === second) }
+    // Words kept on a message of the card that goes home go with it.
+    const home = (asking as readonly string[]).includes('goes')
+    expect([(await said(stays)).includes(first), (await said(stays)).filter((x) => x === second), await said(goes)]).toEqual([true, home ? [] : [second], home ? [second] : []])
+    expect((await Promise.all([stays, goes].map(one))).flatMap(replies).flatMap((r) => [r, ...(r.wordings ?? [])]).filter((w: Raw) => w.mergeOf === goes && w.kind !== 'update')).toEqual([])
+  })
+
+  it('what the card that stays said before, once more words came after a merge, is on it still when the merge is taken back', async () => {
+    const at = (m: number): string => new Date(Date.now() - m * 60_000).toISOString()
+    const [stays, goes] = [(await fileThreadMessage(N, { text: 'How are the beds?', via: 'chat', at: at(60) } as never)).thread.id, (await fileThreadMessage(N, { text: 'How is the shed?', via: 'chat', at: at(59) } as never)).thread.id]
+    const edit = (f: (t: Raw) => Raw) => writeThreadsFor(N, ((c: Raw) => ({ file: { ...c, threads: c.threads.map(f) }, out: undefined })) as never)
+    await edit((t) => ({ ...t, reportAsk: { id: 'ask-bed1', at: at(40), ask: ASK, options: ['North', 'South'], explained: t.id === stays ? ONE : TWO } }))
+    await mergeThread(N, goes, stays, 'human'); await later()
+    const now = new Date().toISOString()
+    await edit((t) => (t.id === stays ? sayOnPlace(t as never, { id: 'ask-bed1', ask: ASK, explained: THREE, choices: ['North', 'The tub'] }, now, now) : t))
+    await splitBack(N, stays, goes, 'human')
+    const said = replies(await one(stays)).flatMap((r) => [r.text, ...(r.wordings ?? []).map((w: Raw) => w.text)])
+    expect([(await one(stays)).reportAsk.explained, said, (await one(goes)).reportAsk.explained]).toEqual([THREE, [ONE], TWO])
+  })
+
   it('he wrote after the first words: those stay a message, which the decision\'s box opens', async () => {
     const id = await open(); await later()
     await fileThreadMessage(N, { text: 'Is the spade back?', at: new Date().toISOString(), via: 'follow-up', threadId: id } as never); await later()

@@ -34,6 +34,8 @@ export interface AskWording {
   ask?: string;
   options?: string[];
   choices?: AskChoice[];
+  /** The thread whose merge brought them here: taking it back takes them off again, as it does a message with this mark (ThreadReply.mergeOf). */
+  mergeOf?: string;
 }
 
 /** Added to OrgThread. */

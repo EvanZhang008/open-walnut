@@ -282,6 +282,7 @@
     "src/core/org/report-said.ts#sayUnderQuestion same",
     "src/core/org/report-said.ts#settleReport same",
     "src/core/org/report-said.ts#withoutReport same",
+    "src/core/org/report-said.ts#withPlaceOf same",
     "src/core/org/thread-answer-write.ts#earlierTurnAnswer same",
     "src/core/org/thread-closed-by.ts#closedUpdate same",
     "src/core/org/thread-message-fields.ts#reworded same",

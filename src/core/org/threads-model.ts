@@ -145,6 +145,7 @@ export type { ThreadVia };
 import { holdsForHim, type Status5Thread } from './thread-status5.js';
 import { validAckUndo } from './thread-ack-undo.js';
 import { carriedDecision, mergeCall, shareDecisionId, waitingOn, wayRefusal, type MergeRefusal } from './thread-merge-way.js';
+import { withPlaceOf } from './report-said.js';
 import { normalizeCompact } from './thread-compact.js';
 import { OUTDATED_WITH_CLOSE, outdatedHolds, outdatedWhyOf, validOutdated } from './organize/outdated.js';
 import { handledBy, type HisAct } from './request-replied.js';
@@ -2196,7 +2197,8 @@ export function mergeThreads(file: ThreadsFile, fromId: string, intoId: string, 
   if (heard) next.snoozeHeardAt = heard;
   // It stays as a closed record pointing at the thread it went into (thread-merged-record.ts).
   // Its branches hang under the thread it went into (thread-layers.ts).
-  let threads = branchesAfterMerge(threadsAfterMerge(file.threads, from, next, by, at, opts.record !== false), from, intoId);
+  // What `from` said under the question both held is an earlier wording of it (report-said.ts).
+  let threads = branchesAfterMerge(threadsAfterMerge(file.threads, from, withPlaceOf(next, from, at), by, at, opts.record !== false), from, intoId);
   const kept = threads.find((t) => t.id === intoId) ?? next;
   // Every merge can be taken back whole (thread-change-undo.ts): its record keeps what that needs and no other
   // field holds, the merged thread's own fields and the kept thread's as they were (thread-merged-record.ts MergeKept).
