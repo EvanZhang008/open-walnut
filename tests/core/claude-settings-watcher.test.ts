@@ -55,7 +55,17 @@ describe('Claude settings watcher', () => {
     const { file } = tempFile()
     let calls = 0
     stops.push(watchClaudeSettings(() => { calls++ }, { file, pollMs: 50, debounceMs: 50 }))
-    fs.writeFileSync(file, '{}')
-    expect(await until(() => calls === 1, 3_000)).toBe(true)
-  })
+    // The watcher's first look comes a moment after it starts. A file made before that look was there from the
+    // start and is no news: it is taken away (told, or never seen) and made again.
+    let told = false
+    for (let round = 0; !told && round < 10; round++) {
+      calls = 0
+      fs.writeFileSync(file, '{}')
+      told = await until(() => calls === 1, 1_000)
+      if (told) break
+      fs.rmSync(file)
+      await until(() => calls === 1, 1_000)
+    }
+    expect(told).toBe(true)
+  }, 30_000)
 })
