@@ -56,6 +56,8 @@
  *         GET /link?host=    is the Mac's daemon link to the host up (the host-server manager's link)
  *         GET /cursor?host=  the channel cursor in the Mac's sessions store
  *         GET /daemon-link?host=  is the Mac's pooled daemon connection to the host up (what a command would ride)
+ *         GET /hold-task-copy?on=1|0   the host is sent no task until `on=0`, which sends what it missed (a
+ *                            copy that follows a new task by seconds, held for as long as a test needs)
  *         GET /session-cmds?sid=  the session-process commands this process aimed at a daemon for it
  *                            (sessions/session-command-gate.ts), and every refusal by command
  *         GET /scans?sid=&host=  this process's own scans of it, each the real function: its liveness
@@ -270,6 +272,29 @@ await serveProbe({
   '/side': (q) => { const s = lb.activeLeaderSide(); return { active: !!s, linked: !!s && s.linked(q.get('host')), kind: s ? s.linkKind(q.get('host')) : null, judges: !!s && s.hostJudges(q.get('host')), startKey: s && typeof s.startKeyOf === 'function' ? s.startKeyOf(q.get('host')) : null } },
   '/link': async (q) => ({ connected: (await import(${url('src/core/host-server/index.ts')})).hostServerLink(q.get('host')) !== null }),
   '/cursor': (q) => ({ cursor: sdb.loadChannelCursor(q.get('host')) }),
+  // Every step of the tasks copy to the host fails here until on=0, which runs a round: the host reads no task made or moved there meanwhile.
+  '/hold-task-copy': async (q) => {
+    const g = globalThis.__clusterHoldTasks ??= { on: false, refused: 0 }
+    const targets = (await import(${url('src/core/replication/replica-targets.ts')})).replicaTargets().filter((t) => t.kind === 'host')
+    for (const t of targets) {
+      if (t.__holdsTasks) continue
+      const post = t.post
+      t.__holdsTasks = true
+      t.post = function (payload, opts) {
+        if (!g.on || payload.kind !== 'tasks') return post.call(this, payload, opts)
+        g.refused++
+        return Promise.resolve({ ok: false, outcome: 'failed', status: 503, error: 'held by the test' })
+      }
+    }
+    if (q.get('on') === '1') g.on = true
+    else if (q.get('on') === '0' && g.on) {
+      g.on = false
+      const tr = await import(${url('src/core/replication/task-replica.ts')})
+      tr.forgetTaskReplica()
+      await tr.syncTaskReplica()
+    }
+    return { on: g.on, refused: g.refused, targets: targets.length }
+  },
   '/session-cmds': (q) => ({ aimed: scg.sessionCommandsAimedAt(q.get('sid')), refusals: scg.sessionCommandRefusals() }),
   '/daemon-link': async (q) => ({ connected: (await import(${url('src/providers/daemon-connection.ts')})).getConnectedDaemonConnection(q.get('host')) !== null }),
   '/scans': async (q) => {

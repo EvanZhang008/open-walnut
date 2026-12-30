@@ -22,10 +22,11 @@
  *                 source, cut at that row) and after it; the source keeps its own
  *   R6 a copy of  a copy made of a copy that ran turns of its own: before its first turn and after, its
  *      a copy     history is what both rewinds kept, each row once (sessions/fork-prefix.ts inheritedRows)
- *   R7 a kept     a copy of a session whose task the Mac keeps local (the host's copy never holds it,
- *      task       so the host cannot read whether its conversation may be copied): the copy's start
- *                 goes on the Mac's word; its CLI is ended before its first line, and its first
- *                 message forks it again from its source, for which the host asks the Mac over its
+ *   R7 a task     a copy of a session whose task is not on the host yet (its copy follows a new task by
+ *      not here   seconds, held here; the task is one the Mac keeps local, which goes to the host it runs on
+ *                 like any other), so the host cannot read whether its conversation may be copied: the
+ *                 copy's start goes on the Mac's word; its CLI is ended before its first line, and its
+ *                 first message forks it again from its source, for which the host asks the Mac over its
  *                 link (sessions/copy-scope.ts). 2026-12-23: with nobody to ask, that message waited for good
  *   R5 local      the same in-place rewind on a session of the Mac's own machine (the Mac runs and
  *                 judges it): the same history, step by step, as R1 and R2 read
@@ -284,7 +285,8 @@ await tm.setTaskSyncHold(keptTask.id, { state: 'chosen', by: 'user', target: 'tr
     await hostDidIt(s.sid, copyA, copyB)
   }, 900_000)
 
-  it('R7: a copy of a kept task\'s session whose CLI ended before its first line takes its first message, on the Mac\'s word', async () => {
+  it('R7: a copy of a session whose task is not on its host yet, its CLI ended before its first line, takes its first message on the Mac\'s word', async () => {
+    expect((await h.mac('/hold-task-copy?on=1')).targets, 'the host the tasks copy is held from').toBe(1)
     const tasks = await h.c.mac('GET', '/api/tasks')
     const kept = ((Array.isArray(tasks.json) ? tasks.json : tasks.json?.tasks ?? []) as Array<{ id: string; title: string }>).find((t) => t.title === KEPT_TITLE)?.id
     expect(kept, 'the task the Mac keeps local').toBeTruthy()
@@ -317,7 +319,11 @@ await tm.setTaskSyncHold(keptTask.id, { state: 'chosen', by: 'user', target: 'tr
     const asked = (): boolean => hostServerLog().split('\n').some((l) => l.includes('the leader, asked, read it as shared') && l.includes(s.sid))
     await waitFor(async () => asked(), 30_000, 'the host\'s log line of its ask to the Mac whether the conversation may be copied').catch(failAbout(copy, s.sid))
     await offHost()
+    expect((await h.mac('/hold-task-copy')).refused, 'rounds of the tasks copy held back').toBeGreaterThan(0)
     await hostDidIt(s.sid, copy)
+    // Let go, the kept task is on the host its sessions run on, and the host reads it itself (host-private.ts keptOn).
+    await h.mac('/hold-task-copy?on=0')
+    await waitFor(async () => (await h.host(`/task?id=${kept}`)).phase !== null, 60_000, 'the kept task on the host it runs on').catch(failAbout(s.sid))
   }, 600_000)
 
   it('R5: the same rewind on a session of the Mac\'s own machine reads the same', async () => {
