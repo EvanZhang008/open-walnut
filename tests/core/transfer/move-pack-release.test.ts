@@ -260,6 +260,6 @@ describe('everything Walnut puts in a transfers folder has someone who takes it 
     const callers = fs.readdirSync(src, { recursive: true, encoding: 'utf8' })
       .filter((f) => f.endsWith('.ts') && /\btransfersDir\(/.test(fs.readFileSync(path.join(src, f), 'utf8')))
     expect(callers.sort()).toEqual(Object.keys(REMOVED_BY).sort())
-    expect(fs.readFileSync(path.join(src, 'core/sessions/engine-switch.ts'), 'utf8')).toContain('releaseMove({')
+    expect(fs.readFileSync(path.join(src, 'core/sessions/engine-switch.ts'), 'utf8')).toContain('releaseMoveLater({')
   })
 })

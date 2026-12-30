@@ -102,7 +102,6 @@ describe('an inline script of the repository', () => {
     const inline = scripts.flatMap((f) => fs.readFileSync(path.join(ROOT, f), 'utf8').split('\n').map((line, i) => ({ at: `${f}:${i + 1}`, line })))
       .filter(({ line }) => /\s(-e|--eval)\s/.test(line) && /(import|require)\(\\?['"]\.\/(src|tests|scripts)\//.test(line))
     expect(inline.length).toBeGreaterThan(1)
-    // SBX (scripts/leader-switch/real/mac/prepare.sh) starts it in an environment that names one.
-    expect(inline.filter(({ line }) => !/OPEN_WALNUT_HOME=|\bSBX /.test(line)).map(({ at }) => at)).toEqual([])
+    expect(inline.filter(({ line }) => !/OPEN_WALNUT_HOME=/.test(line)).map(({ at }) => at)).toEqual([])
   })
 })

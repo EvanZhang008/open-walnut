@@ -967,7 +967,7 @@ export interface Task {
     /** Asked for over what the look at the new host warned of (transfer/move-check.ts). */
     override_readiness?: true;
     /** What a run a server stop cut short had set up there, or was setting up (transfer/move-resume.ts). */
-    applied?: import('./transfer/task-work.js').MovedPiece[]; in_doubt?: Array<{ kind: string; source: string; dest: string }>;
+    applied?: import('./transfer/carry-types.js').MovedPiece[]; in_doubt?: Array<{ kind: string; source: string; dest: string }>;
   } | null;
   /** The engine split's pick for this task's first start (core/agents/engine-split.ts). */
   engine_pick?: { key: string; engine: SessionEngine; model?: string; subagent_model?: string; at: string };

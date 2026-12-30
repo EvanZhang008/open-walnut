@@ -71,7 +71,7 @@ sleep 2
 # bun to load a file of the account first (BUN_OPTIONS, Walnut's kill guard), which the profile denies, so no bun started and three
 # checks failed on that alone (run 6aeaf8). No try below signals a process.
 SBX() {
-  /usr/bin/env -i HOME="$ROOT/machine" TMPDIR="$ROOT/tmp" PATH="$ROOT/bin:/usr/bin:/bin" XDG_STATE_HOME="$ROOT/machine/.local/state" XDG_DATA_HOME="$ROOT/machine/.local/share" XDG_CONFIG_HOME="$ROOT/machine/.config" XDG_CACHE_HOME="$ROOT/machine/.cache" WALNUT_DAEMON_DIR="$ROOT/run/agent-daemon-dir" WALNUT_REHEARSAL_ROOT="$ROOT" OPEN_WALNUT_HOME="$ROOT/machine/.open-walnut" \
+  /usr/bin/env -i HOME="$ROOT/machine" TMPDIR="$ROOT/tmp" PATH="$ROOT/bin:/usr/bin:/bin" XDG_STATE_HOME="$ROOT/machine/.local/state" XDG_DATA_HOME="$ROOT/machine/.local/share" XDG_CONFIG_HOME="$ROOT/machine/.config" XDG_CACHE_HOME="$ROOT/machine/.cache" WALNUT_DAEMON_DIR="$ROOT/run/agent-daemon-dir" WALNUT_REHEARSAL_ROOT="$ROOT" \
     /usr/bin/sandbox-exec -f "$SB" "$@"
 }
 # A program the sandbox allows runs under it now: a denial counts only beside it, for a sandbox that does not start denies nothing.
@@ -133,7 +133,7 @@ if /usr/bin/grep -qx 'home-processes: ok' "$HP.out"; then ok "the processes in a
 # SQLite the stage packed (mac-load-check.ts, real/mac/stage-sqlite.ts): Apple's build fails it.
 cd "$ROOT/code" || exit 1
 LC="$ROOT/tmp/loadcheck"
-if SBX "$BUN" -e "await import('./scripts/leader-switch/mac-load-check.ts')" >"$LC.out" 2>"$LC.err"; then ok "the server module loads under the sandbox with the run's environment"; else no "the server module loads under the sandbox with the run's environment"; /usr/bin/grep '^mac-load-check:' "$LC.err"; head -c 600 "$LC.err"; fi
+if SBX "$BUN" -e "process.env.OPEN_WALNUT_HOME='$ROOT/machine/.open-walnut'; await import('./scripts/leader-switch/mac-load-check.ts')" >"$LC.out" 2>"$LC.err"; then ok "the server module loads under the sandbox with the run's environment"; else no "the server module loads under the sandbox with the run's environment"; /usr/bin/grep '^mac-load-check:' "$LC.err"; head -c 600 "$LC.err"; fi
 if /usr/bin/grep -qx 'sqlite file: ok' "$LC.out"; then ok "SQLite writes and reads a database file under the sandbox"; else no "SQLite writes and reads a database file under the sandbox"; fi
 kill -TERM "$LPID" 2>/dev/null
 [ $fail -eq 0 ] && echo "prepare: all passed" || echo "prepare: FAILED"

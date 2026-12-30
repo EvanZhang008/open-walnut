@@ -307,7 +307,9 @@ export function writeAppDir(app: string, mode: ClusterApp): void {
     return
   }
   fs.mkdirSync(path.join(app, 'dist'), { recursive: true })
+  // An install may use the default home; this file outside the checkout runs the checkout's modules, which want it named (src/lib/unnamed-home.ts).
   fs.writeFileSync(path.join(app, 'dist', 'cli.js'), [
+    "process.env.OPEN_WALNUT_HOME ||= `${process.env.HOME}/.open-walnut`",
     `await import(${JSON.stringify('file://' + path.join(ROOT, 'src', 'cli.ts'))})`,
     '',
   ].join('\n'))
