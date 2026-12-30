@@ -83,7 +83,13 @@ export interface Call {
 
 /** Where the function that starts at `fn` ends: its closing brace (or the end of the source). */
 function funcEnd(src: string, fn: number): number {
-  let i = src.indexOf('{', fn)
+  // Past its parameters first: one may have a closure for a default (`= { _ in }`).
+  let i = src.indexOf('(', fn)
+  for (let depth = 0; i >= 0 && i < src.length; i++) {
+    if (src[i] === '(') depth++
+    else if (src[i] === ')' && --depth === 0) break
+  }
+  i = src.indexOf('{', Math.max(i, fn))
   if (i < 0) return src.length
   for (let depth = 0; i < src.length; i++) {
     if (src[i] === '{') depth++
