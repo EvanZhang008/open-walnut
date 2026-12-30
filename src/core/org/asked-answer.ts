@@ -25,24 +25,20 @@ import { itemQuestion, settledBy, withReplies } from './thread-picked.js';
 import { labelSaid } from './thread-repick.js';
 import { decisionNamedIn, personsReply } from './thread-answer-facts.js';
 import { taskAskWaits } from './thread-decision-waits.js';
-import { decisionSettled, requestsOf, validReplies, type RequestThread, type ThreadReply } from './thread-requests.js';
+import { decisionSettled, validReplies, type ThreadReply } from './thread-requests.js';
 import { endedReportAsk } from './thread-return.js';
 import { liveHeld } from './held-marks.js';
 import type { ThreadMessage } from './thread-message-types.js';
 import { clipTo } from './thread-answer-max.js';
 import type { ThreadPatch } from './thread-patch-types.js';
 import type { OrgThread } from './thread-types.js';
-import { keptDecisions, ofItem, undecidedOn } from './undecided.js';
+import { questionsOn } from './undecided.js';
 
 /** The same message of the agent, before a write and after it. */
 export const sameReply = (a: ThreadReply, b: ThreadReply): boolean => (a.id && b.id ? a.id === b.id : a.name === b.name && a.at === b.at);
 
-/** The questions that wait on `t`, that no item ends: several may stand under one message of his (a merge, or one asked beside one left open). */
-export function questionsOn(t: OrgThread): ThreadReply[] {
-  if (t.closed) return [];
-  const asked = requestsOf(t as unknown as RequestThread).flatMap((v) => undecidedOn(t, v.replies) ?? []);
-  return [...asked, ...keptDecisions(t).filter((r) => !ofItem(r, t) && !asked.some((x) => sameReply(x, r)))];
-}
+/** The questions that wait on a card (undecided.ts, the one reading). */
+export { questionsOn };
 
 /** A decision that waits on him on a card. `r`: the message that asks it; none for one the card only shows (its task's) or an item's. */
 export interface Waiting { kind: 'own' | 'report' | 'letter' | 'choice'; id?: string; at: string; ask: string; labels: readonly string[]; r?: ThreadReply }

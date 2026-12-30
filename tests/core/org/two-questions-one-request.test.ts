@@ -21,6 +21,7 @@ import { resetToldRefusals } from '../../../src/core/org/reply-card-told.js'
 import { _forgetNumberMarks } from '../../../src/core/org/thread-numbers.js'
 import { setAnswerBeforeAsk } from '../../../src/core/org/answer-before-ask-switch.js'
 import { messageStatus, status5Of, statusItemsOf } from '../../../src/core/org/thread-status5.js'
+import { questionsOn } from '../../../src/core/org/undecided.js'
 import { LIVE_THREADS_FLAGS } from '../../helpers/live-threads-flags.js'
 
 type Raw = Record<string, any>
@@ -95,6 +96,41 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
       expect(await waits(id), 'asked again beside the other').toEqual([S, D])
       await op(id, 40, { state: 'answered', reply: 'The path is swept.' })
       expect(await waits(id)).toEqual([S, D])
+    })
+  })
+
+  // A question waits whatever state its card is in: his chat words on something else, or his Acknowledge of a reply, leave it with him.
+  describe('a question that waits on a card not in needs', () => {
+    const PATH = 'Gravel or bark for the path?', PATHS = ['Gravel', 'Bark'], P = `${PATH} ${PATHS.join('/')}`
+    const BEFORE: Record<string, (id: string) => Promise<unknown>> = {
+      'two wait, he wrote of something else in the chat, and was answered': async (id) => {
+        await op(id, 80, asks(DOOR, COLOURS, 'The paint is in.'))
+        clock(70); await store.fileThreadMessage(NODE, { text: 'Is the path dry?', via: 'chat', at: ago(70), threadId: id } as never)
+        await op(id, 66, { state: 'answered', reply: 'The path is dry.' })
+      },
+      'a plain answer, which he acknowledged': async (id) => {
+        await op(id, 70, { state: 'answered', reply: 'The bed is dug.' })
+        const t = await read(id), head = [t.opener, ...t.messages].find((h: Raw) => h?.replies?.some((r: Raw) => r.text === 'The bed is dug.'))!
+        clock(66); await store.patchThread(NODE, id, { ack_replies: [{ req: head.req, name: head.replies.find((r: Raw) => r.text === 'The bed is dug.').name }] } as never, 'human')
+      },
+    }
+    /** The write that asks, given the questions that wait, and what waits after it. */
+    const ASKS: Record<string, [(ids: string[]) => Raw, (was: string[], ids: string[]) => string[]]> = {
+      'a new question': [() => asks(PATH, PATHS, 'The path is bare.'), (was) => [...was, P]],
+      'the same matter, by decision="same"': [() => ({ ...asks(PATH, PATHS, 'The path is bare.'), decision: 'same' }), (was) => (was.length === 1 ? [P] : [...was, P])],
+      'a new question with supersedes': [(ids) => ({ ...asks(PATH, PATHS, 'The path is bare.'), supersedes: [ids[0]] }), (was) => [...was.slice(1), P]],
+    }
+    const ids = async (id: string) => questionsOn(await read(id) as never).sort((a, b) => a.at.localeCompare(b.at)).map((r) => [r.askId!, `${r.ask} ${(r.options ?? []).join('/')}`] as const)
+    it.each(Object.keys(BEFORE).flatMap((b) => Object.keys(ASKS).map((a) => [b, a] as const)))('%s, then %s: each that waited ends only where the write names it', async (before, how) => {
+      const id = await opened('Garden', 95, SOW, MONTHS)
+      await BEFORE[before]!(id)
+      const was = await ids(id)
+      expect(was.length, 'one waits at least').toBeGreaterThan(0)
+      expect(await waits(id)).toEqual(was.map(([, q]) => q).sort())
+      await op(id, 50, ASKS[how]![0](was.map(([x]) => x)))
+      expect(await waits(id)).toEqual(ASKS[how]![1](was.map(([, q]) => q), was.map(([x]) => x)).sort())
+      // The same matter keeps the id of the one it replaces.
+      if (how.includes('same') && was.length === 1) expect((await read(id)).askId).toBe(was[0]![0])
     })
   })
 

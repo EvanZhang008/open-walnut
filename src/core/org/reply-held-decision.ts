@@ -4,9 +4,11 @@
  * the turn's end writes nothing (reply-card-stop.ts `waits`): once the turn is sent on, the words he already reads in
  * the chat are the reply, so its decision lines are written here from them, through the turn end's own write. The turn's
  * end then knows they are up (reply-card-held.ts noteAskedEarly). A reply taken back to be written again is never read
- * here (web/routes/api-v1.ts); a line refused is left for the turn's end, which writes it and tells it.
+ * here (web/routes/api-v1.ts); a line refused is left for the turn's end, which writes it and tells it, and so is one with no
+ * ask=: the turn goes on, and its own thread_update or last reply may give the question, which nothing would say is this one.
  */
 import type { CardTag } from '../../lib/card-tag.js';
+import { namesNoQuestion } from '../../lib/card-question.js';
 import { readTurnBlocks } from '../../lib/card-turn-blocks.js';
 import { linesNamingChat } from './reply-card-named-chat.js';
 import { log } from '../../logging/index.js';
@@ -76,7 +78,7 @@ export function askHeldDecisions(input: { sid: string; reply: string | undefined
         // request="#57" while he wrote in this turn: whether his message joins #57 is known with all the turn's lines (request-place.ts requestLines).
         if (c?.viaRequest && was.threads.some((t) => (t.id === c.thread || (t.forNow && t.chatOnly)) && t.messages.some((m) => !prevEndedAt || m.at > prevEndedAt))) continue;
         // One that answers the question before it first (words=): the turn's end writes both, in that order.
-        if (!c || c.words || !(c.summary?.trim() || replyPartText(c.part))) continue;
+        if (!c || c.words || namesNoQuestion(c) || !(c.summary?.trim() || replyPartText(c.part))) continue;
         // He settled this very question before it was stored: the turn's end, which knows what the reply saw, decides.
         const t = file.threads.find((x) => x.id === c.thread);
         if (t && sameAskAs(t, c) && settledSince(t, t.needsAt)) continue;

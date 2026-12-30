@@ -70,7 +70,6 @@ const READS: Readonly<Record<string, number>> = {
   'src/core/org/thread-popup-rules.ts#keepThreadDecisions': 2,
   'src/core/org/thread-popup-rules.ts#stampAskIds': 6,
   'src/core/org/undecided.ts#oneWaiting': 1,
-  'src/core/org/thread-requests-replies.ts#ownWaitsOn': 2,
   'src/core/org/undecided-write.ts#endReplaced': 2,
   'src/core/org/asked-answer.ts#othersAskNote': 2,
   'src/core/org/reply-card-asks.ts#namesSame': 1,

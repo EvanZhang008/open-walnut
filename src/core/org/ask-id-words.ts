@@ -211,7 +211,6 @@ export const ASK_ID_READERS: Readonly<Record<string, { how: 'own' | 'carries' | 
   'src/core/org/thread-supersede.ts#namedOnCard': { how: 'own', why: 'the question of this very card that its write names' },
   'src/core/org/undecided-write.ts#leaveWaiting': { how: 'own', why: 'the questions of one card, before a write and after it' },
   'src/core/org/thread-requests-replies.ts#staysBeside': { how: 'own', why: 'which message asks this card\'s own question' },
-  'src/core/org/thread-requests-replies.ts#ownWaitsOn': { how: 'own', why: 'whether this card\'s own question is the one this write puts' },
   'src/core/org/undecided.ts#oneWaiting': { how: 'own', why: 'the ids of the questions that wait on this very card' },
   'src/core/org/undecided-write.ts#endReplaced': { how: 'own', why: 'the questions of this very card that a write names, all but the one it asks now' },
   'src/core/org/threads-store.ts#underItsId': { how: 'own', why: 'whether the card has the id its own write gives it already' },

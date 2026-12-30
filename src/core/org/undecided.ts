@@ -18,7 +18,7 @@
  * hand-over (thread-closed-by.ts closedUpdate), or it is history; his Undo of his own close alone brings it back. Pure but for the switch, browser-safe.
  */
 import { eachMessageRead } from './reads-nothing.js';
-import { askStands, isPointerThread, standingAsk, validReplies, type RequestThread, type ThreadReply } from './thread-requests.js';
+import { askStands, isPointerThread, requestsOf, standingAsk, validReplies, type RequestThread, type ThreadReply } from './thread-requests.js';
 
 /** The parts of a thread read here (threads-model.ts OrgThread). */
 export type AskingThread = Pick<RequestThread, 'state' | 'askId' | 'closed' | 'messages'> & {
@@ -78,10 +78,21 @@ export function endsUndecided(t: AskingThread, m: { re?: string; reReplies?: rea
   return m.re || m.inBox ? kept.some((r) => !!m.reReplies?.includes(r.name)) : kept.length === 1;
 }
 
+/**
+ * The questions that wait on `t`, that no item ends: several may stand under one message of his (a merge, or one asked beside one left
+ * open). THE one reading of what waits on a card, whatever state the card is in: oneWaiting and what a new question leaves beside it
+ * (thread-requests-replies.ts staysBeside) read it too. Pure.
+ */
+export function questionsOn(t: AskingThread): ThreadReply[] {
+  if (t.closed) return [];
+  const asked = requestsOf(t as never).flatMap((v) => undecidedOn(t, v.replies) ?? []), one = (a: ThreadReply, b: ThreadReply) => (a.id && b.id ? a.id === b.id : a.name === b.name && a.at === b.at);
+  return [...asked, ...keptDecisions(t).filter((r) => !ofItem(r, t) && !asked.some((x) => one(x, r)))];
+}
+
 /** The id of the one question that waits on `t`: which one decision="same" and `covers` name. Undefined where none or several wait, for then they name none. Pure. */
 export function oneWaiting(t: AskingThread | undefined): string | undefined {
-  if (!t) return undefined;
-  const own = t.state === 'needs' && !t.closed, waits = [...(own ? [t.askId] : []), ...keptDecisions(t).map((r) => r.askId).filter((id) => !(own && id === t.askId))];
+  if (!t || t.closed) return undefined;
+  const waits = [...new Set([...(t.state === 'needs' ? [t.askId] : []), ...questionsOn(t).map((r) => r.askId)])];
   return waits.length === 1 ? waits[0] : undefined;
 }
 
