@@ -384,6 +384,8 @@ export const DAEMON_SOURCE_FILES = [
   'src/core/org/message-about.ts',
   'src/core/org/box-ref.ts',
   'src/core/pressed-button.ts',
+  'src/core/org/decision-ack.ts',
+  'src/core/card-answer.ts',
   'src/core/org/card-note.ts',
   'src/core/sessions/cli-error-reply.ts',
   'src/core/sessions/prompt-cache.ts',
