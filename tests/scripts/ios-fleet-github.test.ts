@@ -44,6 +44,8 @@ interface Gh {
   queuedBare?: boolean
   /** What each `gh run view` answers in turn (the last one repeats); idle: its job never started a step (no runner). */
   views?: { status: string; conclusion?: string; step?: string; idle?: boolean }[]
+  /** What each list of the workflow's runs (`gh api .../runs`) says of run 7 in turn (the last one repeats); left out: no answer. */
+  listed?: string[]
   /** The run left no artifact. */
   noArtifact?: boolean
   /** The artifact's result.json (null: none). */
@@ -83,6 +85,7 @@ if (a[0] === 'run' && a[1] === 'list') {
     { databaseId: 8, displayTitle: 'iOS fleet run', createdAt: '2099-01-01T00:00:00Z' }])
   out([{ databaseId: 6, displayTitle: 'iOS fleet run another-task-run' }, ...ours])
 }
+if (a[0] === 'api' && sc.listed) { process.stdout.write('6 completed\\n7 ' + sc.listed[Math.min(turn('listed'), sc.listed.length - 1)] + '\\n'); process.exit(0) }
 if (a[0] === 'run' && a[1] === 'view') {
   if (a.includes('displayTitle')) sc.views = [{ status: 'queued' }]
   const seq = sc.views || [{ status: 'queued' }, { status: 'in_progress', step: 'Run' }, { status: 'in_progress', step: 'Run' }, { status: 'completed', conclusion: 'success' }]
@@ -168,6 +171,21 @@ describe('github-run.sh', () => {
     expect(listTgz(path.join(runDir, 'out.tgz'))).toEqual(['out', 'out/run.mp4', 'out/summary.json'])
     expect(fs.existsSync(path.join(runDir, 'art'))).toBe(false)
     expect(r.calls.some((c) => c[1] === 'cancel')).toBe(false)
+  })
+
+  it('a run in line is read from the one list every caller here shares, and asked for itself only once it left the line', () => {
+    const looks = (r: ReturnType<typeof ghRun>) => r.calls.filter((c) => c[1] === 'view' && c.some((x) => x.includes('jobs'))).length
+    const lists = (r: ReturnType<typeof ghRun>) => r.calls.filter((c) => c[0] === 'api').length
+    const views = [{ status: 'in_progress', step: 'Run' }, { status: 'completed', conclusion: 'success' }]
+    const each = ghRun([SHA, 'unit'], fakeGh({ listed: ['queued', 'queued', 'queued', 'in_progress'], views }), { IOS_FLEET_GH_LIST_SECS: '0' })
+    expect(each.status, each.stderr).toBe(0)
+    expect(each.stderr).toContain('github-run: queued\n')
+    expect([looks(each), lists(each)]).toEqual([2, 5])
+    // A list young enough serves the next look, another caller's too.
+    fs.rmSync(path.join(dir, 'gh-calls.jsonl')); fs.rmSync(path.join(dir, 'turn-view'))
+    const shared = ghRun([SHA, 'unit'], fakeGh({ listed: ['queued'], views }), { IOS_FLEET_GH_LIST_SECS: '600' })
+    expect(shared.status, shared.stderr).toBe(0)
+    expect(lists(shared)).toBe(0)
   })
 
   it('finds a run still waiting for a runner, which GitHub lists by the bare workflow name, by when it was made', () => {

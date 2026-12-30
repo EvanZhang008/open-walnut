@@ -358,14 +358,45 @@ take_run() {
   unlock_dispatch
 }
 
+# The status of run $1 in the list of the workflow's latest runs, or nothing. One list a LIST_SECS serves every
+# caller on this host: a look at one run takes 3 of the 5000 calls GitHub gives an account an hour, and runs wait
+# in line for a macOS runner for an hour or more, so ten callers with two runs each took them all by looking at
+# runs in line, and GitHub then refused everything else of the account, the check before a push included.
+LIST_SECS=${IOS_FLEET_GH_LIST_SECS:-25}
+file_age() { python3 -c 'import os, sys, time
+try: print(int(time.time() - os.stat(sys.argv[1]).st_mtime))
+except OSError: print(999999)' "$1"; }
+listed_status() {
+  local f lock age
+  f="${FOLLOW_DIR%/*}/runs-$(printf '%s' "$REPO" | tr '/' '-')"; lock="$f.lock"
+  mkdir -p "${FOLLOW_DIR%/*}" 2>/dev/null || return 0
+  age=$(file_age "$f")
+  if [ "$age" -ge "$LIST_SECS" ]; then
+    # A caller that ended with the lock held it at most a minute.
+    [ ! -d "$lock" ] || [ "$(file_age "$lock")" -lt 60 ] || rmdir "$lock" 2>/dev/null
+    if mkdir "$lock" 2>/dev/null; then
+      if "$GH" api "repos/$REPO/actions/workflows/ios-fleet.yml/runs?per_page=100" --jq '.workflow_runs[] | "\(.id) \(.status)"' > "$f.$$" 2>/dev/null && [ -s "$f.$$" ]; then
+        mv -f "$f.$$" "$f"; age=0
+      else rm -f "$f.$$"; fi
+      rmdir "$lock" 2>/dev/null
+    fi
+  fi
+  # An older list says nothing: the run itself is asked.
+  [ "$age" -lt $((LIST_SECS + 75)) ] || return 0
+  awk -v id="$1" '$1 == id { print $2; exit }' "$f" 2>/dev/null
+}
+
 # Look at the race's run $1: sets ST (its status), CO (its conclusion) and IDLE (1: no job of it ever
 # started a step, ?: it lists no job yet), and says each new state or step once. The fields are split on \x1f, never on
 # tabs: bash folds a run of tabs, so an empty conclusion moved the step into its place.
 look() {
   local view now sp="" shown
   ST=""; CO=""; IDLE=""
-  view=$("$GH" run view "${IDS[$1]}" -R "$REPO" --json status,conclusion,jobs 2>/dev/null) || view=""
-  now=$(printf '%s' "$view" | python3 -c 'import json, sys
+  if [ "$(listed_status "${IDS[$1]}")" = queued ]; then
+    now=$'queued\x1f\x1f\x1f?'
+  else
+    view=$("$GH" run view "${IDS[$1]}" -R "$REPO" --json status,conclusion,jobs 2>/dev/null) || view=""
+    now=$(printf '%s' "$view" | python3 -c 'import json, sys
 try: d = json.load(sys.stdin)
 except ValueError: sys.exit(0)
 step = ""
@@ -375,6 +406,7 @@ for j in jobs:
         if s.get("status") == "in_progress": step = s.get("name", "")
 idle = "?" if not jobs else "" if any(j.get("steps") for j in jobs) else "1"
 print("\x1f".join(x.replace("\x1f", " ").replace("\n", " ") for x in (d.get("status", ""), d.get("conclusion") or "", step, idle)))')
+  fi
   [ -n "$now" ] || return 0
   IFS=$'\x1f' read -r ST CO sp IDLE <<< "$now"
   shown="$ST${CO:+ ($CO)}${sp:+: $sp}"
