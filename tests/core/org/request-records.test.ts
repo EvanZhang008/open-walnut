@@ -83,6 +83,60 @@ describe.each([['the JSON files', false], ['the Threads database', true]] as con
     expect(t.reqs[0].with).toBeUndefined()
   })
 
+  it('what he wrote after the agent said its words is not had by it, though the words are filed later', async () => {
+    const node = `garden-req-${++n}`, f = await his(node, 'Is the pond frozen?'), id = f.thread.id, said = now()
+    later()
+    const after = (await his(node, 'Can the fish stay in?', id)).message.id
+    await store.setThreadAnswers(node, new Map([[f.message.id, { text: 'Only at the edge.', at: said }]])); later()
+    const t = await read(node, id); holds(t)
+    expect(t.reqs.map((r: Any) => r.sawTo)).not.toContain(after)
+    expect(t.reqs[0].sawTo).toBe(f.message.id)
+  })
+
+  it('his first words on a card stored before there were records are not had, also where the older reading takes them for answered', async () => {
+    const node = `garden-req-${++n}`, reply = { id: 'rp-0000000b0101', name: 'A1', kind: 'answer', at: now(), filedAt: now(), text: 'The one by the wall.', from: 'answer', for: [2] }
+    await fsp.mkdir(`${WALNUT_HOME}/org/threads`, { recursive: true })
+    await fsp.writeFile(`${WALNUT_HOME}/org/threads/${node}.json`, JSON.stringify({ version: 1, taskId: node, threads: [{ id: 'th-0000000b0101', title: 'Beds', state: 'answered', tno: 1, createdAt: now(), updatedAt: now(), messages: [
+      { id: 'tm-0000000b0101', at: now(), text: 'Which bed?', via: 'chat', req: 1, round: 'A', replies: [reply] }, { id: 'tm-0000000b0102', at: now(), text: 'What about the net?', via: 'chat', req: 2, round: 'B' }] }] }))
+    later()
+    expect((await read(node, 'th-0000000b0101')).reqs).toBeUndefined()
+    for (const text of ['And the hose?', 'ok, thanks']) {
+      const mine = (await his(node, text, 'th-0000000b0101')).message.id, t = await read(node, 'th-0000000b0101'); holds(t)
+      expect(t.reqs.map((r: Any) => r.sawTo), text).not.toContain(mine)
+    }
+  })
+
+  it('one answer to two messages of his, the second named in a later write: both were had', async () => {
+    const node = `garden-req-${++n}`, one = await his(node, 'Is the north bed watered?'), id = one.thread.id, two = (await his(node, 'And the south bed?', id)).message.id
+    const answer = { text: 'Both beds were watered this morning.', at: now() }
+    for (const m of [one.message.id, two]) { await store.setThreadAnswers(node, new Map([[m, answer]])); later() }
+    const t = await read(node, id); holds(t)
+    expect(t.reqs.find((r: Any) => r.id === t.messages.find((m: Any) => m.id === two).in).sawTo).toBe(two)
+  })
+
+  it('words that name none of two questions that wait answer none: neither is had', async () => {
+    const node = `garden-req-${++n}`, id = (await his(node, 'Where is the ladder?')).thread.id, other = (await his(node, 'Which roses did you plant?')).thread.id
+    await store.mergeThread(node, other, id, 'human')
+    await agent(node, id, { state: 'answered', reply: 'I looked at it this morning.' })
+    const t = await read(node, id); holds(t)
+    expect(t.messages.at(-1).replies.at(-1)).toMatchObject({ text: 'I looked at it this morning.', noAnswer: true })
+    expect(t.reqs.map((r: Any) => r.sawTo)).toEqual([undefined, undefined])
+  })
+
+  it('an agent that closes the card is done with every Request on it', async () => {
+    const node = `garden-req-${++n}`, id = (await his(node, 'Where is the ladder?')).thread.id
+    await agent(node, id, { state: 'answered', reply: 'In the shed.' })
+    await his(node, 'And is the fence painted?', id)
+    await agent(node, id, { state: 'answered', reply: 'One side is painted, the other dries.' })
+    await agent(node, id, { state: 'working' })
+    expect((await read(node, id)).reqs.map((r: Any) => r.said)).toContain('wip')
+    const t = await read(node, id), ack_replies = t.messages.flatMap((m: Any) => (m.replies ?? []).filter((r: Any) => !r.acted).map((r: Any) => ({ req: m.req, name: r.name })))
+    await store.patchThread(node, id, { ack_replies } as never, 'human'); later()
+    await agent(node, id, { close: 'acked', close_why: 'The fence is painted on both sides.' })
+    const over = await read(node, id); holds(over)
+    expect([over.closed?.by, over.reqs.map((r: Any) => r.said)]).toEqual([`task:${node}`, over.reqs.map(() => 'done')])
+  })
+
   it('a card merged into another brings its Requests, each as the agent left it', async () => {
     const node = `garden-req-${++n}`, a = (await his(node, 'Is the well deep?')).thread.id
     await agent(node, a, { state: 'answered', reply: 'Nine metres.' })
@@ -214,6 +268,11 @@ describe('the Requests of an older card', () => {
   beforeAll(() => { setReadsNothingRead(() => true); setEachMessageRead(() => true); setStatusReads(() => true) })
   afterAll(() => { setReadsNothingRead(() => false); setEachMessageRead(() => false); setStatusReads(() => false) })
   const handed = (hold: Any = {}, later: Any[] = []): Any => card([his(1, 1, [said('update', 5, { told: true, acted: { how: 'told', at: at(5) }, text: 'The seed task counts them.' })], { answer: { text: 'The seed task counts them.', interim: true, part: true, handedTo: ['task-seeds'], at: at(5), ...hold } }), ...later], { state: 'working' })
+
+  it('what a merge wrote on the card answers nothing: a question before it still is not had', () => {
+    const t = card([his(1, 1), his(2, 3, [said('update', 9, { from: 'summary', noAnswer: true, mergeOf: 'th-pears', acted: { how: 'done', at: at(9) } })])], { state: 'new' })
+    expect(of(t).requests.map((q) => [q.his, q.said, q.sawTo])).toEqual([[['tm-1'], 'wip', undefined], [['tm-2'], 'wip', undefined]])
+  })
 
   it('one that went to a task is at work until the result came, whatever was said there since', () => {
     const since = [his(2, 20, [said('answer', 60, read(70))], { sameAs: 'tm-1' })]
