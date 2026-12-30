@@ -31,7 +31,8 @@
  *   - Read of a whole-store file; Grep over a store folder, a glob or a whole-store file, or over a
  *     folder above one (its own folder when no path is given) unless a glob or type narrows it.
  * Allowed: one named file, a glob over one session's own subagents, listing names (ls, find without
- * -exec, du, stat, wc), agent memory notes under ~/.claude/projects/<p>/memory, a Write or Edit of a
+ * -exec, du, stat, wc), moving files without opening one, in a loop too (onlymoves),
+ * agent memory notes under ~/.claude/projects/<p>/memory, a Write or Edit of a
  * file git already tracks (source code and its tests name these paths) or of a document.
  *
  * POSIX awk only (mawk, BSD awk, busybox): no gensub, no intervals. gawk compiles a dynamic regex
@@ -54,6 +55,18 @@ const WORDS = (name: string, list: string): string => `n = split("${list}", L, "
 const READERS = 'cat tac nl head tail less more bat grep egrep fgrep zgrep rgrep rg ripgrep ag ack jq yq gron awk gawk mawk nawk sed perl ruby php lua python pypy node bun bunx deno tsx ts-node npx uv uvx sh bash zsh dash ksh fish source . sort uniq cut tr paste join comm diff cmp sdiff fold strings xxd od hexdump base64 iconv tar zip 7z gzip gunzip zcat zless bzip2 bzcat xz xzcat zstd cp ln rsync scp sftp ssh rclone curl wget dd sqlite3 duckdb split csplit vim vi nvim nano emacs code open docker podman kubectl walnut'
 /** Readers that, fed names on a pipe, only filter or count the names. */
 const NAME_FILTERS = 'head tail sort uniq cut grep egrep fgrep rg ripgrep ag ack wc nl tr less more column awk gawk mawk nawk sed tee fzf cat'
+/**
+ * The commands of a text that only moves files (onlymoves), each with the options it may have: they take
+ * names and never print what is in a file. The pipe filters among them do, so they get names by a pipe only.
+ */
+const MOVE_COMMANDS: Record<string, string> = {
+  mv: '-([nvift]+|-)', ls: '-([A-Za-z0-9]+|-time-style=[a-z-]+)', stat: '-[cfLtx]', wc: '-[lc]', mkdir: '-(p|m|v|pm)', rmdir: '-p',
+  find: '-(i?name|i?path|newer(mt)?|[mca](min|time)|size|type|empty|(max|min)depth|print0?|not|o|a)',
+  echo: '-n', printf: '--', '[': '-', fuser: '-[sv]', date: '-u', set: '-[eu]*o?', basename: '--', cd: '--', for: '--',
+  true: '--', false: '--', ':': '--', exit: '--', break: '--', continue: '--', done: '--', fi: '--', '}': '--',
+  head: '-([0-9]+|[nc][0-9]*)', tail: '-([0-9]+|[nc][0-9]*)', sort: '-[nru]+', uniq: '-[cd]', cut: '-([cf][0-9,-]+|d.)', grep: '-[viEFqc]+',
+}
+const PIPE_FILTERS = 'head tail sort uniq cut grep'
 const LOOPS = 'for while until xargs parallel foreach'
 const INTERP = 'python pypy node bun bunx deno tsx ts-node npx uv uvx perl ruby php lua sh bash zsh dash ksh fish source .'
 const PREFIXES = 'sudo doas env nice nohup time command exec builtin then do else elif if ! stdbuf ionice caffeinate unbuffer chronic timeout walnut-dev run'
@@ -291,7 +304,98 @@ function setcwd(d,   rel) {
   if (rel && inanc == 2 && d ~ STORE_TAIL) { inside = 1; inanc = 0; RELHOME = 0; return }
   inside = rank(refkind(d)) == 2; inanc = inside ? 0 : ancestor(d); RELHOME = inanc == 1
 }
+# ── A text that only moves files ── its own small grammar, not the splitter above: whole lines of
+# plain words, "..." with $name in it, '...', ; && || | > and $(...) as a whole assigned value. A
+# command counts only when it is written out and every option of it is known; the first thing outside
+# the grammar, and the text is judged as ever. A name is at most three letters, so none is special to a shell.
+function short(n) { return n ~ /^[A-Za-z][A-Za-z0-9]?[A-Za-z0-9]?$/ && n !~ /^(PS[0-9]|IFS|ENV|PWD|UID|GID)$/ }
+function onlymoves(txt,   i, n) {
+  MV = MP = 0; split("", MSUB)
+  # Each step cuts its token off the line, so a long text is not read this way (a hook out of time allows).
+  if (length(txt) > 4000 || txt !~ /mv[ \t]/ || index(txt, BT) || index(txt, "\\")) return 0
+  n = split(txt, ML, "\n")
+  for (i = 1; i <= n; i++) if (ML[i] !~ /^[ \t]*(#[^;&|<>$(]*)?$/ && !mline(ML[i])) return 0
+  return MV
+}
+function mline(t,   sub1, set1, out, w, m) {
+  MN = MIN = sub1 = set1 = out = 0
+  while (t != "") {
+    if (match(t, /^[ \t]+/)) { t = substr(t, RLENGTH + 1); continue }
+    if (match(t, /^(;|&&|[|][|]?)/)) {
+      w = substr(t, 1, RLENGTH); t = substr(t, RLENGTH + 1)
+      if (out || (!MN && !set1) || (MN && !mcmd()) || (set1 && w == "|")) return 0
+      MP = (w == "|"); MN = MIN = set1 = 0; continue
+    }
+    if (substr(t, 1, 1) == ")") {
+      t = substr(t, 2); if (!sub1 || out || !MN || !mcmd() || t !~ /^([; \t]|$)/) return 0
+      MN = MIN = MP = sub1 = 0; set1 = 1; continue
+    }
+    if (set1) return 0
+    if (match(t, /^(2>\/dev\/null|2>&1|>&2)/)) { t = substr(t, RLENGTH + 1); if (t !~ /^([; \t|)]|$)/) return 0; continue }
+    if (match(t, /^>>?[ \t]*/)) { if (out) return 0; out = 1; t = substr(t, RLENGTH + 1); continue }
+    if (match(t, /^<[ \t]*/)) { if (out || MIN) return 0; MIN = 1; t = substr(t, RLENGTH + 1); if (t ~ /^[<>&(]/) return 0; continue }
+    if (!MN && !sub1 && match(t, /^[A-Za-z0-9]+=[$][(]/)) { w = substr(t, 1, RLENGTH - 3); if (!short(w)) return 0; MSUB[w] = 1; sub1 = 1; MP = 0; t = substr(t, RLENGTH + 1); continue }
+    if (!MN && !sub1 && match(t, /^[A-Za-z0-9]+=[(][A-Za-z0-9_.\/ -]*[)]/)) {
+      w = m = substr(t, 1, RLENGTH); sub(/=.*/, "", w); t = substr(t, RLENGTH + 1)
+      if (!short(w) || m ~ /[( ]-/ || t !~ /^([; \t]|$)/) return 0
+      set1 = 1; continue
+    }
+    if (match(t, /^([{}!]|\[|\])/) || match(t, /^[$][{][(]@[)][A-Za-z]+\/#\/[$][A-Za-z]+\/[}]/) || match(t, /^("([^"$[]|[$][A-Za-z][A-Za-z0-9_]*)*"|'[^'$]*'|[A-Za-z0-9_.\/:,%+=@*?~-]|[$][A-Za-z][A-Za-z0-9_]*)+/)) {
+      w = substr(t, 1, RLENGTH); t = substr(t, RLENGTH + 1)
+      if (t !~ /^([; \t|<>)]|&&|$)/) return 0
+      if (out) { out = 0; continue }
+      MW[++MN] = w; continue
+    }
+    return 0
+  }
+  if (sub1 || out || (MN && !mcmd())) return 0
+  if (MN || set1) MP = 0
+  return 1
+}
+function mcmd(   k, c, j, w, u, np, nm, r, seen) {
+  for (k = 1; k <= MN && MW[k] ~ /^(if|then|elif|else|do|!|[{])$/; k++);
+  if (k > MN) return !MIN
+  c = MW[k]
+  if (c ~ /^[A-Za-z0-9]+=/) { nm = c; sub(/=.*/, "", nm); return k == MN && !MIN && short(nm) && c ~ /^[A-Za-z0-9]+="?[A-Za-z0-9_.\/~$][A-Za-z0-9_.\/~$-]*"?$/ && plainvars(c) }
+  if (c == "xargs") { for (k++; k <= MN && MW[k] ~ /^-[0r]+$/; k++); c = MW[k]; if (k > MN || c != "mv") return 0 }
+  if (!(c in MOPT) || (MIN && c != "wc")) return 0
+  if (c in PIPEFILTER && !MP) return 0
+  if (c == "[" && MW[MN--] != "]") return 0
+  if (c == "for" && (MN < k + 3 || !short(MW[k + 1]) || MW[k + 2] != "in")) return 0
+  if (c == "mv") MV = 1
+  np = seen = 0
+  for (j = c == "for" ? k + 3 : k + 1; j <= MN; j++) {
+    w = u = MW[j]; gsub(/["']/, "", u)
+    if (c == "[") { if (w == "]" || (u ~ /^-/ && u !~ /^-[a-zA-Z][a-z]?$/)) return 0; continue }
+    if (c != "echo" && c != "printf" && !plainvars(w)) return 0
+    if (c == "for" && (u ~ /^-/ || u ~ /[ \t]/ || held(u))) return 0
+    if (u ~ /^-/) {
+      if (u !~ ("^(" MOPT[c] ")$")) return 0
+      if (c == "find") { seen = 1; if (u !~ /^-(empty|print0?|not|o|a)$/) { if (++j > MN || !plainvars(MW[j])) return 0 } }
+      else if ((c == "head" || c == "tail") && u ~ /^-[nc]$/) { if (MW[++j] !~ /^[0-9]+$/) return 0 }
+      continue
+    }
+    if (c == "find" && seen && w != "!") return 0
+    if (c == "grep") { if (np++ || w !~ /^('[^']*'|"[^"$]*"|[A-Za-z0-9_.-]+)$/) return 0; continue }
+    if (c in PIPEFILTER) return 0
+    if (c == "date" && u !~ /^[+]/ || c == "set" && u != "pipefail" || c ~ /^(true|false|:|done|fi|[}])$/ || c ~ /^(exit|break|continue)$/ && u !~ /^[0-9]+$/) return 0
+  }
+  return 1
+}
+function held(w,   n) { for (n in MSUB) if (index(w, "$" n)) return 1; return 0 }
+# $name stands alone, or before a / or a dot: never glued to text that could turn it into an option.
+# One that holds the output of a command is one word only inside double quotes.
+function plainvars(w,   q, n) {
+  if (substr(w, 1, 2) == "$" "{") return 1
+  q = w ~ /^"[^"]*"$/; gsub(/["']/, "", w)
+  while (match(w, /[$][A-Za-z][A-Za-z0-9_]*/)) {
+    n = substr(w, RSTART + 1, RLENGTH - 1); w = substr(w, RSTART + RLENGTH)
+    if ((n in MSUB) && !q || w !~ /^([\/.]|$)/) return 0
+  }
+  return 1
+}
 function judge(txt, cwd,   s, j, w, name, val, ci, c, pat, nb, bw, k, loops, total, rec, a, n, t, ci2, c2) {
+  if (COMMAND && onlymoves(txt)) return
   split_text(txt); setcwd(cwd)
   # Variables: plain and array assignments, F=$(...), and mapfile/readarray fed in a statement that names a bulk path.
   for (s = 1; s <= NS; s++) {
@@ -352,7 +456,7 @@ BEGIN {
   RS = "\001"; BT = "\140"; LIM = ${JUDGED_MAX_CHARS}
 ` + [
   STORES_AWK,
-  WORDS('READER', READERS), WORDS('NAMEFILTER', NAME_FILTERS), WORDS('LOOP', LOOPS), WORDS('INTERP', INTERP), WORDS('PREFIX', PREFIXES), WORDS('GREP', GREPS), WORDS('PATCMD', GREPS + ' sed awk gawk mawk nawk jq'),
+  WORDS('READER', READERS), WORDS('NAMEFILTER', NAME_FILTERS), Object.entries(MOVE_COMMANDS).map(([c, o]) => `MOPT["${c}"] = "${o}"`).join('; '), WORDS('PIPEFILTER', PIPE_FILTERS), WORDS('LOOP', LOOPS), WORDS('INTERP', INTERP), WORDS('PREFIX', PREFIXES), WORDS('GREP', GREPS), WORDS('PATCMD', GREPS + ' sed awk gawk mawk nawk jq'),
   `STORE_TAIL = "${STORE_TAILS}"`,
 ].join('\n') + String.raw`
 }
@@ -360,6 +464,8 @@ BEGIN {
   HOME = strip(ENVIRON["HOME"]); CWD = strip(jstr($0, "cwd"))
   tool = jstr($0, "tool_name")
   ti = $0; if (match(ti, /"tool_input"[ \t]*:/)) ti = substr(ti, RSTART)
+  # A text an engine runs whole; a Write or an Edit may be one part of a script that reads on.
+  COMMAND = tool ~ /^(Bash|Monitor|mcp__walnut__host_exec.*)$/
   if (tool == "Bash" || tool == "Monitor") { judge(jstr(ti, "command", LIM), CWD); if (NNAMED > 3) hit("naming " NNAMED " transcripts one by one, such as", FIRSTNAMED) }
   else if (tool ~ /^mcp__walnut__host_exec/) {
     # Another host: its home is not this one, and its folder is the call's own.

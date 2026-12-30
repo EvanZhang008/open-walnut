@@ -66,6 +66,18 @@ describe('transcript read guard: Bash', () => {
     expect(await growth(input, (text) => bash(text), 400)).toBeLessThan(3)
   })
 
+  it('judges a long text of moves as fast as any other, and refuses the read in it', async () => {
+    const input = (n: number) => `for f in ${P}/-a/*.jsonl; do mv "$f" /tmp/x/; done; echo ${'a '.repeat(n)}; cat ${P}/-a/*.jsonl`
+    expect(bash(input(4000))).not.toBe('')
+    expect(await growth(input, (text) => bash(text), 4000)).toBeLessThan(3)
+  })
+
+  it('takes a text of moves only as a command: an edit may be one part of a script that reads on', () => {
+    const part = `for f in ${P}/-a/*.jsonl; do\n  mv -n "$f" /tmp/x/`
+    expect(run('Edit', { file_path: '/tmp/made-up-dir/move.sh', old_string: 'a', new_string: part })).not.toBe('')
+    expect(bash(`${part}\ndone`)).toBe('')
+  })
+
   it('lets a search of a Walnut memory folder by once it leaves out the session summaries', () => {
     expect(bash(`grep -rn x ${HOME}/.open-walnut/memory`)).not.toBe('')
     expect(bash(`grep -rn x --exclude-dir=sessions ${HOME}/.open-walnut/memory`)).toBe('')
