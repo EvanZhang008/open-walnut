@@ -228,7 +228,7 @@ describe('the answer reader keeps the rows it paged back through', () => {
     expect(ids.slice(at)).toEqual(fresh.rows.map((r) => r.msgId))
   })
 
-  it('a cut read the text cap trims keeps no cut: the next read pages again, as a fresh one does', async () => {
+  it('a cut read the text cap trimmed is joined: each later turn end pages only below the kept rows, down to where the limit stopped', async () => {
     fake.rows = []
     const words = 'x'.repeat(1000)
     for (let i = 0; i < 6000; i++) fake.rows.push({ role: 'assistant', text: `Long row ${i}. ${words}`, timestamp: iso(NOW - 2 * MIN - (5999 - i) * 30_000), msgId: `l${i}` })
@@ -237,10 +237,26 @@ describe('the answer reader keeps the rows it paged back through', () => {
     await mod.answers._rowsSinceReadForTesting(SID, since)
     const held = mod.cache.heldRows(SID)!
     expect(held.chars).toBeLessThanOrEqual(mod.cache.CHAT_CHARS_MAX)
-    expect(held.cut).toBeUndefined()
-    const before = fake.olderPages.length
-    const again = await mod.answers._rowsSinceReadForTesting(SID, since)
-    expect(fake.olderPages.length - before).toBeGreaterThan(0)
+    expect([typeof held.limit, typeof held.trimmed]).toEqual(['string', 'string'])
+    let again = await mod.answers._rowsSinceReadForTesting(SID, since)
+    for (let i = 0; i < 4; i++) {
+      const before = fake.olderPages.length
+      again = await mod.answers._rowsSinceReadForTesting(SID, since)
+      // 2026-12-30, the Mac: a chat of 5,600 rows read all eight pages again at every turn end.
+      expect(fake.olderPages.length - before, `turn end ${i}`).toBeLessThanOrEqual(3)
+      // The start does not creep back from one read to the next.
+      expect(mod.cache.heldRows(SID)!.limit, `turn end ${i}`).toBe(held.limit)
+    }
+    // A read from further back stops at the same place, cut.
+    const deeper = await mod.answers._rowsSinceReadForTesting(SID, back(49))
+    expect([deeper.reached, deeper.cut, deeper.rows[0]!.msgId]).toEqual([false, true, again.rows[0]!.msgId])
+    // A read from inside the span reaches its `since`, not cut.
+    const nearer = await mod.answers._rowsSinceReadForTesting(SID, back(39))
+    expect([nearer.reached, nearer.cut]).toEqual([true, false])
+    // And the limit is still known after it.
+    const pages = fake.olderPages.length
+    again = await mod.answers._rowsSinceReadForTesting(SID, since)
+    expect(fake.olderPages.length - pages).toBeLessThanOrEqual(3)
     mod.cache._resetHeldRowsForTesting()
     const fresh = await mod.answers._rowsSinceReadForTesting(SID, since)
     expect([again.reached, again.cut]).toEqual([fresh.reached, fresh.cut])
@@ -299,6 +315,29 @@ describe('the kept text is capped', () => {
     expect(held.covers).toBe(held.rows[0]!.timestamp)
     // Kept rows are frozen: a reader cannot change what the next one gets.
     expect(Object.isFrozen(held.rows[0])).toBe(true)
+  })
+
+  it('a kept row holds the fields the answers read and nothing else of the projected row, so a tool\'s output takes no room', async () => {
+    const { cache } = await load()
+    const now = Date.now()
+    const plain = Array.from({ length: 8 }, (_, i) => row(i, 100, now - 3 * 3600_000 + i * 60_000))
+    const heavy = plain.map((r) => ({ ...r, kind: 'tool', resultPreview: 'z'.repeat(cache.CHAT_CHARS_MAX / 4), added: [{ text: 'z'.repeat(1000) }] }))
+    cache.keepRows('tools', heavy as never, { covers: iso(now - 4 * 3600_000), startedMs: now })
+    const held = cache.heldRows('tools')!
+    expect(held.rows).toEqual(plain.map((r) => ({ ...r, kind: 'tool' })))
+    expect(held.trimmed).toBeUndefined()
+    expect(held.chars).toBeLessThan(8 * 300)
+  })
+
+  it('a kept row still says where a turn began and what a Stop hook did to the reply above: a topic\'s reader ends the turn by them', async () => {
+    const { cache } = await load()
+    const now = Date.now()
+    const rows = [
+      { ...row(0, 10, now - 3 * 3600_000), opensTurn: true },
+      { ...row(1, 10, now - 3 * 3600_000 + 60_000), opensTurn: true, afterStop: true, wholeAgain: true },
+    ]
+    cache.keepRows('turns', rows as never, { covers: iso(now - 4 * 3600_000), startedMs: now })
+    expect(cache.heldRows('turns')!.rows).toEqual(rows)
   })
 
   it('all chats together stay within the total, the least recently read going first', async () => {
@@ -384,7 +423,7 @@ describe('a read that joins kept rows reads what a fresh read reads', () => {
         mod.cache._resetHeldRowsForTesting()
         const fresh = await mod.answers._rowsSinceReadForTesting(SID, since)
         // Put back what the joined read kept: the next read joins it, as the server's would.
-        if (held) mod.cache.keepRows(SID, held.rows, { covers: held.covers, startedMs: Date.parse(held.upTo) + 30 * MIN, bornMs: held.bornMs, cut: !!held.cut })
+        if (held) mod.cache.keepRows(SID, held.rows, { covers: held.covers, startedMs: Date.parse(held.upTo) + 30 * MIN, bornMs: held.bornMs, limit: held.limit })
         const from = (rows: readonly Row[]) => rows.filter((r) => r.timestamp >= since).map((r) => r.text)
         expect(from(got.rows as Row[]), `read ${i}`).toEqual(from(fresh.rows as Row[]))
         // Each row once: a page cut by time could hold a row the next page held too.

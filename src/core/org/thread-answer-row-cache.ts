@@ -22,11 +22,11 @@ import type { AnswerRow } from './thread-row-words.js';
 /**
  * One chat's kept rows, oldest first: every row stamped from `covers` up to (not including) `upTo`.
  * `bornMs`: when the read whose oldest rows these are ran (the entry goes REACH_KEEP_MS after it).
- * `cut`: the read's page limit stopped it there, with older rows left unread: a read from further
- * back would stop at the same limit, so it is cut where these rows start.
+ * `limit`: where a read's page limit stopped, with older rows left unread. A read from further back
+ * stops there too, cut: at these rows' start when they reach it, else after paging on below them.
  */
 export interface HeldRows {
-  rows: readonly AnswerRow[]; covers: string; upTo: string; bornMs: number; usedMs: number; chars: number; cut?: true
+  rows: readonly AnswerRow[]; covers: string; upTo: string; bornMs: number; usedMs: number; chars: number; limit?: string
   /** The text cap took the read's oldest rows: that read held every row from this time on (its `covers`), and a read from there on joins these, paging only below them (thread-answers.ts rowsSinceRead). */
   trimmed?: string
 }
@@ -42,8 +42,8 @@ export interface KeepOpts {
   nowMs?: number;
   /** heldGeneration as the read began: a rewrite since then keeps nothing. */
   gen?: number;
-  /** The page limit stopped the read at `covers` (HeldRows.cut). Not kept once the cap trims the front: the rows then start later than where the limit stopped. */
-  cut?: boolean;
+  /** Where the page limit stopped this read, or the one whose rows it joined (HeldRows.limit). */
+  limit?: string;
 }
 
 /** An entry nobody read for this long goes: the chats read again soon are the ones whose turns end. */
@@ -61,7 +61,20 @@ registerMemoryHolder({
   read: () => ({ entries: held.size, chars: totalChars }),
 });
 
-/** Every string a row holds (a projected row carries more than AnswerRow names: tool details, thinking). */
+/** The fields a kept row holds: every one AnswerRow names (a new one fails to compile until it is here). */
+const KEPT_FIELDS = Object.keys({
+  role: 1, text: 1, timestamp: 1, kind: 1, sentBy: 1, textWithoutContext: 1, personText: 1, about: 1,
+  cliError: 1, hidden: 1, systemVariant: 1, msgId: 1, opensTurn: 1, afterStop: 1, wholeAgain: 1,
+} satisfies Record<keyof AnswerRow, 1>) as Array<keyof AnswerRow>;
+
+/** A frozen copy with AnswerRow's fields alone: a projected row carries more (a tool's output, what Walnut added), which filled the cap with text no reader of the answers asks for. */
+function keptRow(r: AnswerRow): AnswerRow {
+  const out: Record<string, unknown> = {};
+  for (const k of KEPT_FIELDS) if (r[k] !== undefined) out[k] = r[k];
+  return Object.freeze(out) as unknown as AnswerRow;
+}
+
+/** Every string a kept row holds. */
 function rowChars(r: AnswerRow): number {
   return stringCharsOf(r, 3) + 64;
 }
@@ -101,7 +114,7 @@ export function heldRows(sid: string, nowMs = Date.now()): HeldRows | undefined 
 
 /** Keep what a read of `sid`'s chat holds: `rows` (oldest first), as the read that began at `opts.startedMs` saw them. */
 export function keepRows(sid: string, rows: readonly AnswerRow[], opts: KeepOpts): void {
-  const { covers, startedMs, bornMs = startedMs, nowMs = Date.now(), gen, cut } = opts;
+  const { covers, startedMs, bornMs = startedMs, nowMs = Date.now(), gen, limit } = opts;
   // The transcript was rewritten while the read ran: its rows are of the abandoned turns.
   if (gen !== undefined && gen !== heldGeneration(sid)) return;
   const upToMs = startedMs - SPAN_SETTLED_MS;
@@ -109,22 +122,23 @@ export function keepRows(sid: string, rows: readonly AnswerRow[], opts: KeepOpts
   while (end > 0 && !(Date.parse(rows[end - 1]!.timestamp) < upToMs)) end--;
   let start = 0;
   let chars = 0;
-  for (let i = 0; i < end; i++) chars += rowChars(rows[i]!);
+  // A row kept before is already a frozen copy: kept again as it is.
+  const slim = rows.slice(0, end).map((r) => (Object.isFrozen(r) ? r : keptRow(r)));
+  for (const r of slim) chars += rowChars(r);
   // Too much text for one chat: its newest rows are the ones a later read joins under.
-  while (start < end && chars > CHAT_CHARS_MAX) chars -= rowChars(rows[start++]!);
+  while (start < end && chars > CHAT_CHARS_MAX) chars -= rowChars(slim[start++]!);
   // Never inside a run of rows of one time (one history message): a read paging on `before` that
   // time would leave out the whole run.
-  while (start > 0 && start < end && rows[start]!.timestamp === rows[start - 1]!.timestamp) chars -= rowChars(rows[start++]!);
+  while (start > 0 && start < end && rows[start]!.timestamp === rows[start - 1]!.timestamp) chars -= rowChars(slim[start++]!);
   drop(sid);
   if (start >= end) return;
-  // A row kept before is already a frozen copy: kept again as it is.
-  const kept = rows.slice(start, end).map((r) => (Object.isFrozen(r) ? r : Object.freeze({ ...r })));
+  const kept = slim.slice(start);
   // Rows cut off the front: the entry holds every row only from after the newest of them (one
   // stamped out of order may be newer than the first row kept).
   let from = covers;
   for (let i = 0; i < start; i++) if (from < rows[i]!.timestamp) from = rows[i]!.timestamp;
   if (start > 0 && from < kept[0]!.timestamp) from = kept[0]!.timestamp;
-  held.set(sid, { rows: kept, covers: from, upTo: new Date(upToMs).toISOString(), bornMs, usedMs: nowMs, chars, ...(cut && start === 0 ? { cut: true as const } : {}), ...(!cut && start > 0 ? { trimmed: covers } : {}) });
+  held.set(sid, { rows: kept, covers: from, upTo: new Date(upToMs).toISOString(), bornMs, usedMs: nowMs, chars, ...(limit !== undefined ? { limit } : {}), ...(start > 0 ? { trimmed: covers } : {}) });
   totalChars += chars;
   while (totalChars > TOTAL_CHARS_MAX && held.size > 1) drop(held.keys().next().value!);
 }

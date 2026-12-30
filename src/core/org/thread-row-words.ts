@@ -36,6 +36,10 @@ export interface AnswerRow {
   systemVariant?: 'compact' | 'error' | 'info';
   /** The chat message the row is drawn from (a read with `ids`): kept on the answer it gives (ThreadAnswer.msgId). */
   msgId?: string;
+  /** Where a turn begins with no row of its own, and what a Stop hook's note did to the reply above (session-projection.ts): the topics' reader ends a member's turn by them. */
+  opensTurn?: true;
+  afterStop?: true;
+  wholeAgain?: true;
 }
 
 const COMPARE_CHARS = 160;

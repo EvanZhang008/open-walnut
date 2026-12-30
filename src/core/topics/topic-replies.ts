@@ -24,10 +24,11 @@ import { holdNotice } from '../sessions/held-notices.js';
 import { buildWalnutMessage } from '../peers/walnut-message-tag.js';
 import { PENDING_TURN_MAX_MS, TOPIC_TEXT_MAX, walnutLine, type MemberId, type Topic } from './topics-model.js';
 import { TOPIC_NEWS_OUTCOME } from './topic-text.js';
+import type { AnswerRow } from '../org/thread-row-words.js';
 import { sessionTurnLive, TOPIC_TURN_SETTLE_MS, topicWakeQueued } from './topic-turn-live.js';
 
-/** A transcript row as the projection gives it (thread-answers.ts AnswerRow). */
-export interface ReplyRow { role: string; text: string; timestamp: string; kind?: string; textWithoutContext?: string; opensTurn?: true; afterStop?: true; wholeAgain?: true; cliError?: boolean }
+/** What this reader takes of a transcript row: picked from AnswerRow, for a kept row holds that type's fields alone (org/thread-answer-row-cache.ts). */
+export type ReplyRow = Pick<AnswerRow, 'role' | 'text' | 'timestamp' | 'kind' | 'textWithoutContext' | 'opensTurn' | 'afterStop' | 'wholeAgain' | 'cliError'>;
 export type ReadRows = (sessionId: string, since: string) => Promise<ReplyRow[]>;
 
 let rowsOverride: ReadRows | null = null;

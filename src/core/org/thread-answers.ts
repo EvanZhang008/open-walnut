@@ -185,9 +185,18 @@ async function rowsSinceRead(sid: string, since: string): Promise<{ rows: Answer
     const rows = page.messages as AnswerRow[];
     // An empty page that says older rows exist (a window read that failed mid-page) reached nothing.
     if (!rows.length) { reached = !page.truncated; break; }
-    pages.unshift(rows);
     const first = rows[0].timestamp;
-    if (first <= since || !page.truncated) { reached = true; break; }
+    if (first <= since || !page.truncated) { pages.unshift(rows); reached = true; break; }
+    // Below kept rows whose read the page limit stopped: this one stops at that same place. Its rows
+    // before it are left out, or each read would start a little further back than the last.
+    if (joined && kept?.limit && Date.parse(first) <= Date.parse(kept.limit)) {
+      const limit = Date.parse(kept.limit);
+      const from = rows.findIndex((r) => Date.parse(r.timestamp) >= limit);
+      if (from >= 0) pages.unshift(rows.slice(from));
+      cut = true;
+      break;
+    }
+    pages.unshift(rows);
     // Joined only when the kept rows reach `since`, or a read's page limit stopped them short of it
     // (this one would stop there too): paging on below them would cut the chat where a fresh read
     // does not. 2026-12-12, the Mac: a chat whose read the limit stopped read all eight pages again
@@ -200,8 +209,13 @@ async function rowsSinceRead(sid: string, since: string): Promise<{ rows: Answer
     // it all again. 2026-12-16, the Mac: a lead's chat of 3,583 rows read seven pages at each of 11
     // turn ends and joined none (`org-thread-answers<session:result +439MB`); `kept` on the line below
     // says which way an entry was kept.
-    const below = !!kept?.trimmed && !keptReach && !kept.cut && Date.parse(kept.trimmed) <= Date.parse(since);
-    if (!joined && kept && (keptReach || kept.cut || below) && Date.parse(first) <= Date.parse(kept.upTo)) {
+    // Kept rows of a chat the page limit stopped are joined from any `since`: at their start when they
+    // reach the limit, else paged on below, down to it. Before, the text cap dropped the mark of the
+    // limit and nothing joined them: 2026-12-30 00:55Z, the Mac, one chat of 5,600 rows read all eight
+    // pages at each of five turn ends in 90 s.
+    const atLimit = !!kept?.limit && !kept.trimmed && Date.parse(kept.covers) <= Date.parse(kept.limit);
+    const below = !!kept && !keptReach && !atLimit && (!!kept.limit || (!!kept.trimmed && Date.parse(kept.trimmed) <= Date.parse(since)));
+    if (!joined && kept && (keptReach || atLimit || below) && Date.parse(first) <= Date.parse(kept.upTo)) {
       // The pages read hold every row from this page's first on, the kept ones every row from
       // kept.covers up to kept.upTo: the rows before it come from them, found by its place there
       // (a row stamped out of order stays where the chat has it), else by its time.
@@ -213,7 +227,7 @@ async function rowsSinceRead(sid: string, since: string): Promise<{ rows: Answer
         joined = older;
         if (older.length) pages.unshift(older);
         if (below) {
-          // Page on from the oldest row held now (the kept rows' first), down to `since`.
+          // Page on from the oldest row held now (the kept rows' first), down to `since` or the kept limit.
           const floor = older[0] ?? rows[0];
           before = floor.timestamp;
           beforeId = floor.msgId;
@@ -243,9 +257,9 @@ async function rowsSinceRead(sid: string, since: string): Promise<{ rows: Answer
     // Every row from `covers` on is in `rows`: from the kept span's start when it joined one.
     const own = reached && since < rows[0].timestamp ? since : rows[0].timestamp;
     const covers = joined && kept && Date.parse(kept.covers) < Date.parse(own) ? kept.covers : own;
-    keepRows(sid, rows, { covers, startedMs, bornMs: joined && kept ? kept.bornMs : startedMs, gen, cut: cut || !!(joined && kept?.cut) });
+    keepRows(sid, rows, { covers, startedMs, bornMs: joined && kept ? kept.bornMs : startedMs, gen, limit: joined && kept?.limit ? kept.limit : cut ? rows[0].timestamp : undefined });
   }
-  if (built > 1 || joined) log.task.info('org threads: chat read back', { sessionId: sid, pages: built, keptRows: joined?.length ?? 0, rows: rows.length, reached, cut, kept: !kept ? 'none' : kept.cut ? 'cut' : kept.trimmed ? 'trimmed' : 'whole' });
+  if (built > 1 || joined) log.task.info('org threads: chat read back', { sessionId: sid, pages: built, keptRows: joined?.length ?? 0, rows: rows.length, reached, cut, kept: !kept ? 'none' : kept.limit ? 'cut' : kept.trimmed ? 'trimmed' : 'whole' });
   return { rows, cut, deep, reached };
 }
 
