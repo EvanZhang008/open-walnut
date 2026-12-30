@@ -98,6 +98,18 @@ describe.each([['every unread box has its own Acknowledge', true], ['only some d
     expect(host.querySelectorAll('[data-testid="org-answer-option"]').length).toBe(2)
   })
 
+  it.each([['the turn that asked it ended', true], ['a call asked it', false]] as const)('a question kept open while the work goes on, %s: its words stand once, over its choices, and his message stays', async (_name, ended) => {
+    const words = 'Both stand in pots at the nursery.', since = reply(3, 10, 'update', 'The poles are cut.', { told: true, said: true, acted: { at: at(10), how: 'told' } })
+    const raw = thread([asks({ undecided: true, keptOpen: at(10), choices: [{ label: 'A new net', id: 'o1' }, { label: 'Hurdles', id: 'o2' }] }), since], { state: 'working', ...ask, reply: 'The poles are cut.', replyAt: at(10) })
+    if (ended) Object.assign(raw.messages[0]!, { answer: { text: words, at: at(20), filedAt: at(20), part: true } })
+    await draw({ ...raw, id: `th-0a1b2c3d6f0${ended ? 1 : 2}` }, every)
+    expect(host.textContent!.split(words).length - 1, host.textContent!).toBe(1)
+    expect(host.querySelector('.org-thread-box.is-decision')!.textContent).toContain(words)
+    expect(host.querySelectorAll('[data-testid="org-answer-option"]').length).toBe(2)
+    expect(host.textContent).toContain('What shade do the ferns get?')
+    expect(head()).toBe(STATUS5_WORDS.decide)
+  })
+
   // Review of 2026-12-26: a question that came with no words of its own stood on its line and again under it.
   it.each([['the answer before it is the message\'s own', 'Hurdles, for a start.', 40], ['the question itself is', ask.ask, 20]])('a question with no words of its own, after an answer, is said once: %s', async (_name, text, min) => {
     const raw = thread([reply(1, 40, 'answer', 'Hurdles, for a start.'), reply(2, 20, 'ask', ask.ask, { from: 'ask', ...ask, options: ['A new net', 'Hurdles'] })], { state: 'needs', ...ask, needsAt: at(20), options: [{ label: 'A new net' }, { label: 'Hurdles' }] })
