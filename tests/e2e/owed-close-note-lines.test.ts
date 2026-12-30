@@ -13,6 +13,16 @@ import type { Server as HttpServer } from 'node:http'
 import { createMockConstants } from '../helpers/mock-constants.js'
 
 vi.mock('../../src/constants.js', () => createMockConstants('walnut-owed-close-note-lines'))
+/** While set, a note into a live session is kept here and its session stays as it is: with no CLI a delivery ends it. */
+const caught = vi.hoisted(() => ({ notes: null as null | Array<{ to: string; body: string }> }))
+vi.mock('../../src/core/sessions/ask-answer.js', async (load) => {
+  const real = await load<typeof import('../../src/core/sessions/ask-answer.js')>()
+  return { ...real, noteToLiveSession: async (...a: Parameters<typeof real.noteToLiveSession>) => {
+    if (!caught.notes) return real.noteToLiveSession(...a)
+    caught.notes.push({ to: a[0].id, body: a[2] })
+    return true
+  } }
+})
 
 import { WALNUT_HOME } from '../../src/constants.js'
 import { startServer, stopServer } from '../../src/web/server.js'
@@ -21,8 +31,8 @@ import { createSessionRecord, updateSessionRecord } from '../../src/core/session
 import { syncUserStatuses } from '../../src/core/user-status-sync.js'
 import { isPartial } from '../../src/core/peers/structured-reply.js'
 import type { Task } from '../../src/core/types.js'
+import { ENGINE_SWITCHED_PREFIX } from '../../src/core/sessions/engine-switch-marker.js'
 import { log } from '../../src/logging/index.js'
-import { __resetNoteHoldTold } from '../../src/core/sessions/owed-note-lines.js'
 
 let server: HttpServer
 let base: string
@@ -163,7 +173,7 @@ describe('a hold made only of the note\'s own lines is not his Needs you', () =>
     const peer = await worker()
     const { task, sid } = await worker()
     await updateTask(task.id, { parent_task_id: lead.task.id })
-    await updateTaskRaw(task.id, { note: NOTE('You: resubmit the permit form by tomorrow') }, { emitEvent: true })
+    await updateTaskRaw(task.id, { note: NOTE('You: choose the seeds for the tomato beds') }, { emitEvent: true })
     expect((await json('POST', `/api/v1/tasks/${task.id}/complete`, {}, sid)).status).toBe(409)
     for (const who of [sid, peer.sid]) {
       const r = await json('POST', `/api/v1/tasks/${task.id}/not-done`, { how: 'dropped', note: 'It was done already, the note was stale.' }, who)
@@ -178,28 +188,65 @@ describe('a hold made only of the note\'s own lines is not his Needs you', () =>
   }, 60_000)
 
   it('the first open lead above it with a live session is told once, never the closer itself', async () => {
-    __resetNoteHoldTold()
     const rows: Array<{ msg: string; data: Record<string, unknown> }> = []
     const info = log.task.info.bind(log.task)
     const spy = vi.spyOn(log.task, 'info').mockImplementation(((msg: string, data?: Record<string, unknown>) => { rows.push({ msg, data: data ?? {} }); info(msg, data) }) as never)
+    const notes: Array<{ to: string; body: string }> = caught.notes = []
     try {
       const lead = await worker()
       const { task, sid } = await worker()
       await updateTask(task.id, { parent_task_id: lead.task.id })
-      await updateTaskRaw(task.id, { note: NOTE('You: resubmit the permit form by tomorrow') }, { emitEvent: true })
+      await updateTaskRaw(task.id, { note: NOTE('You: choose the seeds for the tomato beds') }, { emitEvent: true })
       const r = await json('POST', `/api/v1/tasks/${task.id}/complete`, {}, sid)
       expect(JSON.stringify(await r.json())).toContain(lead.task.id)
       // Rows of this task only: an earlier case's tell may still be on its way.
       const mine = () => rows.filter((x) => x.msg.startsWith('note-lines hold:') && x.data.taskId === task.id)
       await expect.poll(() => mine()[0]?.data, { timeout: 10_000 }).toMatchObject({ taskId: task.id, lead: lead.task.id })
       expect((await json('POST', `/api/v1/tasks/${task.id}/complete`, {}, sid)).status).toBe(409)
-      await new Promise((r) => setTimeout(r, 300))
-      expect(mine().length).toBe(1)
-    } finally { spy.mockRestore() }
+      // On the hold itself, never in memory alone: a restart of Walnut between two closes woke the lead again.
+      const held = async () => (await getTask(task.id)).result_report?.owed
+      const close = async (body: Record<string, unknown> = {}) => expect((await json('POST', `/api/v1/tasks/${task.id}/complete`, body, sid)).status).toBe(409)
+      const told = (times: number) => expect.poll(() => mine().length, { timeout: 10_000 }).toBe(times)
+      const quiet = async (times: number) => { await new Promise((r) => setTimeout(r, 300)); expect(mine().length).toBe(times) }
+      await expect.poll(async () => (await held())?.lead_told, { timeout: 10_000 }).toEqual({ id: lead.task.id, sid: lead.sid, items: (await held())!.items })
+      // A close that carries a result writes the hold again: still told once.
+      await close({ result: 'The hose is ready.' })
+      await quiet(1)
+      // The record is what is read, so what a restart keeps is what decides: without it the lead is told again.
+      await updateTaskRaw(task.id, (cur) => {
+        const { lead_told: _told, ...owed } = cur.result_report!.owed!
+        return { result_report: { ...cur.result_report!, owed } }
+      })
+      await close()
+      await told(2)
+      await expect.poll(async () => !!(await held())?.lead_told, { timeout: 10_000 }).toBe(true)
+      // A new line is news once, and it alone is told.
+      await updateTaskRaw(task.id, { note: NOTE('You: choose between the red and the blue hose') }, { emitEvent: true })
+      await close()
+      await told(3)
+      expect(mine()[2]!.data.items).toBe(1)
+      expect(notes[2]!.body).toContain('the red and the blue hose')
+      expect(notes[2]!.body).not.toContain('tomato beds')
+      await expect.poll(async () => (await held())?.lead_told?.items, { timeout: 10_000 }).toEqual((await held())!.items)
+      await close()
+      await quiet(3)
+      // The session that read them is gone: the lead's new one has not read them.
+      await updateSessionRecord(lead.sid, { process_status: 'stopped', archived: true, archive_reason: `${ENGINE_SWITCHED_PREFIX}test` })
+      const next = `${lead.sid}-next`
+      await createSessionRecord(next, lead.task.id, 'NoteLines')
+      await updateSessionRecord(next, { process_status: 'idle' })
+      await close()
+      await told(4)
+      // Settled, then held again later: a new hold, which is news.
+      expect((await json('POST', `/api/v1/tasks/${task.id}/not-done`, { how: 'dropped', note: 'The seeds and the hose are chosen.' }, next)).status).toBe(200)
+      await updateTaskRaw(task.id, { note: NOTE('You: pick the colour of the new gate') }, { emitEvent: true })
+      await close()
+      await told(5)
+      expect(notes.map((x) => x.to)).toEqual(Array(5).fill(lead.task.id))
+    } finally { spy.mockRestore(); caught.notes = null }
   }, 60_000)
 
   it('a lead\'s own close is told to nobody else', async () => {
-    __resetNoteHoldTold()
     const rows: string[] = []
     const info = log.task.info.bind(log.task)
     const spy = vi.spyOn(log.task, 'info').mockImplementation(((msg: string, data?: Record<string, unknown>) => { rows.push(msg); info(msg, data) }) as never)

@@ -14,6 +14,7 @@
 import { log } from '../../logging/index.js';
 import type { Task } from '../types.js';
 import type { TaskOwed } from '../peers/structured-reply.js';
+import { isLiveSessionStatus } from '../routines/session-target.js';
 
 /** Every item is an open Progress line of the note that names him, or an item of such a hold again. */
 export function noteLinesOnly(items: ReadonlyArray<{ source: string }>, held: TaskOwed | undefined): boolean {
@@ -42,45 +43,73 @@ export async function noteHoldLead(task: Task): Promise<Task | undefined> {
   return statusFollowersOf(task, byId, vpOf, main).find((t) => t.phase !== 'COMPLETE' && t.org_role !== 'main');
 }
 
-/** Holds already told, by task and items: the same hold is told once. Bounded; a restart tells again. */
-const told = new Set<string>();
+/** Tasks whose lead is being told now, and the close that came meanwhile: its lines are looked at after. */
+const telling = new Map<string, (() => Promise<string | null>) | undefined>();
 
 /**
  * Tell the first open lead above the task with a live session (never the closer, never Main) that a close
- * of it is held by note lines naming the user, once per hold. A stopped lead is never woken for it: the
- * next one up is tried; nobody live is logged, and the task still reads Partial on the Board and Brief.
+ * of it is held by note lines naming the user. It is woken once for the same lines: who was told, which
+ * lines and in which session stands on the hold itself (TaskOwed.lead_told), so neither another close nor
+ * a restart of Walnut wakes it again. A line that is new wakes it with that line alone, and a lead whose
+ * session is gone has not read them. A stopped lead is never woken for it: the next one up is tried;
+ * nobody live is logged, and the task still reads Partial on the Board and Brief.
  */
 export async function tellLeadOfNoteHold(task: Task, items: readonly string[], closerTaskId: string): Promise<string | null> {
-  const key = `${task.id}\0${[...items].sort().join('\0')}`;
-  if (told.has(key)) return null;
-  if (told.size > 1_000) told.clear();
-  told.add(key);
-  try {
-    const { listTasks } = await import('../task-manager.js');
-    const { followContext, statusFollowersOf } = await import('./status-push.js');
-    const { noteToLiveSession } = await import('./ask-answer.js');
-    const { byId, vpOf, main } = await followContext(await listTasks());
-    const body = [
-      `A close of "${task.title}" (${task.id}) by ${closerTaskId === task.id ? 'its own session' : `task ${closerTaskId}`} was held: its note still names the user in open line(s) no one said are his:`,
-      ...items.map((t, n) => `${n + 1}) ${t.replace(/\s+/g, ' ').slice(0, 300)}`),
-      'They are not on his Needs you. You stand above it, so they are yours to settle: if a line is done or not his, settle it (task_not_done_settle with a note, or task_complete with force and a reason);',
-      'if one really is his (an outward step, spending, credentials, permissions, a delete, a hard-to-reverse step, a fact only he has), put it before him as an ask that names its kind.',
-    ].join('\n');
-    for (const lead of statusFollowersOf(task, byId, vpOf, main)) {
-      if (lead.id === closerTaskId || lead.phase === 'COMPLETE' || lead.org_role === 'main') continue;
-      if (await noteToLiveSession(lead, 'a close was held by note lines naming the user', body)) {
-        log.task.info('note-lines hold: its lead told', { taskId: task.id, lead: lead.id, items: items.length });
-        return lead.id;
-      }
-    }
-    log.task.info('note-lines hold: no open lead above it has a live session', { taskId: task.id });
+  const tell = () => tellOnce(task, items, closerTaskId);
+  if (telling.has(task.id)) {
+    telling.set(task.id, tell);
     return null;
+  }
+  telling.set(task.id, undefined);
+  try {
+    let told = await tell();
+    for (let next = telling.get(task.id); next; next = telling.get(task.id)) {
+      telling.set(task.id, undefined);
+      told = await next() ?? told;
+    }
+    return told;
   } catch (err) {
-    told.delete(key);
     log.task.warn('note-lines hold: telling its lead failed', { taskId: task.id, error: err instanceof Error ? err.message : String(err) });
     return null;
+  } finally {
+    telling.delete(task.id);
   }
 }
 
-/** Test-only. */
-export function __resetNoteHoldTold(): void { told.clear(); }
+async function tellOnce(task: Task, items: readonly string[], closerTaskId: string): Promise<string | null> {
+  const { getTask, listTasks, updateTaskRaw } = await import('../task-manager.js');
+  const { openOwed } = await import('../peers/structured-reply.js');
+  const hold = openOwed((await getTask(task.id)).result_report);
+  if (!hold?.fromNote) return null;
+  const { followContext, followerSession, statusFollowersOf } = await import('./status-push.js');
+  const { noteToLiveSession } = await import('./ask-answer.js');
+  const { getSessionsForTask } = await import('../session-tracker.js');
+  const { mayShareTaskContext } = await import('../router/context-sharing.js');
+  const { byId, vpOf, main } = await followContext(await listTasks());
+  for (const lead of statusFollowersOf(task, byId, vpOf, main)) {
+    if (lead.id === closerTaskId || lead.phase === 'COMPLETE' || lead.org_role === 'main') continue;
+    if (!await mayShareTaskContext(task.id, lead.id)) continue;
+    const before = hold.lead_told?.id === lead.id ? hold.lead_told : undefined;
+    // Read by a session that is still the lead's: only then is a line known to it.
+    const read = before && (await getSessionsForTask(lead.id).catch(() => []))
+      .some((s) => !s.archived && isLiveSessionStatus(s.process_status) && s.claudeSessionId === before.sid);
+    const fresh = read ? items.filter((t) => !before!.items.includes(t)) : items;
+    if (!fresh.length) return null;
+    const body = [
+      `A close of "${task.title}" (${task.id}) by ${closerTaskId === task.id ? 'its own session' : `task ${closerTaskId}`} was held: its note ${read ? 'names the user in open line(s) you were not told of yet' : 'still names the user in open line(s)'}, which no one said are his:`,
+      ...fresh.map((t, n) => `${n + 1}) ${t.replace(/\s+/g, ' ').slice(0, 300)}`),
+      'They are not on his Needs you. You stand above it, so they are yours to settle: if a line is done or not his, settle it (task_not_done_settle with a note, or task_complete with force and a reason);',
+      'if one really is his (an outward step, spending, credentials, permissions, a delete, a hard-to-reverse step, a fact only he has), put it before him as an ask that names its kind.',
+    ].join('\n');
+    const sid = (await followerSession(lead.id))?.claudeSessionId;
+    if (!await noteToLiveSession(lead, 'a close was held by note lines naming the user', body)) continue;
+    await updateTaskRaw(task.id, (cur) => {
+      const r = cur.result_report;
+      return r && openOwed(r)?.fromNote ? { result_report: { ...r, owed: { ...r.owed!, lead_told: { id: lead.id, ...(sid ? { sid } : {}), items: [...items] } } } } : null;
+    }, { source: 'result-report', push: false });
+    log.task.info('note-lines hold: its lead told', { taskId: task.id, lead: lead.id, items: fresh.length });
+    return lead.id;
+  }
+  log.task.info('note-lines hold: no open lead above it has a live session', { taskId: task.id });
+  return null;
+}

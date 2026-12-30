@@ -327,7 +327,9 @@ async function holdOpen(task: Task, items: OwedItem[], closer: Closer, callerSid
         not_done: [...new Set([...own, ...texts])],
         ...(mixed ? { not_done_by: 'unknown' as const } : {}),
         owed: ownedBy(same ? { ...open!, told, ...(renew ? { at } : {}), ...keptHoldKind(open!, k) } : { items: texts, ask, at, by, told, ...kindOf, ...(Object.keys(ids).length ? { ids } : {}),
-          item_ids: Object.fromEntries(texts.map((t) => [t, open?.item_ids?.[t] ?? newItemBox()])), ...(Object.keys(places).length ? { places } : {}), ...(ended.length ? { ended } : {}), ...(cur.reopens ? { round: cur.reopens } : {}) },
+          item_ids: Object.fromEntries(texts.map((t) => [t, open?.item_ids?.[t] ?? newItemBox()])), ...(Object.keys(places).length ? { places } : {}), ...(ended.length ? { ended } : {}), ...(cur.reopens ? { round: cur.reopens } : {}),
+          // Its lines changed, the hold goes on: its lead is told only the new ones (owed-note-lines.ts).
+          ...(fromNote && open?.fromNote && open.lead_told ? { lead_told: open.lead_told } : {}) },
           byLead && (!same || open!.toCloser === true), fromNote),
       },
     };

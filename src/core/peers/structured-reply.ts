@@ -128,6 +128,12 @@ export interface TaskOwed {
    */
   fromNote?: true;
   /**
+   * A `fromNote` hold: the lead that was woken to settle it, the lines it was told and the session that
+   * read them. On the record, so a restart of Walnut never wakes it again for the same lines; a new hold
+   * starts without it.
+   */
+  lead_told?: { id: string; sid?: string; items: string[] };
+  /**
    * Items an older Walnut read from the task's own conclusion (its not_done or result). Not written
    * since 2026-12-23: they hold no close. Every other item holds until it is settled.
    */
