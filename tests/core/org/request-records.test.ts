@@ -22,6 +22,7 @@ import { _resetThreadsBackendForTesting } from '../../../src/core/org/threads-ba
 import { closeThreadsDb } from '../../../src/core/org/threads-db.js'
 import { noteHandedOn } from '../../../src/core/org/thread-handed-on.js'
 import * as store from '../../../src/core/org/threads-store.js'
+import { writtenByTurn } from '../../../src/core/org/turn-wrote.js'
 import { refreshPromptInputs } from '../../../src/core/sessions/prompt-inputs.js'
 
 type Any = any
@@ -91,6 +92,16 @@ describe.each([['the JSON files', false], ['the Threads database', true]] as con
     const t = await read(node, id); holds(t)
     expect(t.reqs.map((r: Any) => r.sawTo)).not.toContain(after)
     expect(t.reqs[0].sawTo).toBe(f.message.id)
+  })
+
+  it('a line that only says done, written after he wrote again, has what stood there when its turn ended', async () => {
+    const node = `garden-req-${++n}`, f = await his(node, 'Is the shed locked?'), id = f.thread.id, ended = now()
+    later()
+    const after = (await his(node, 'Who has the key?', id)).message.id
+    await writtenByTurn({ sid: `sid-${node}`, at: ended }, () => agent(node, id, { state: 'answered', latest: 'Locked last night.' }))
+    const t = await read(node, id); holds(t)
+    expect(t.reqs.map((r: Any) => r.sawTo)).toEqual([f.message.id])
+    expect(t.messages.at(-1).id).toBe(after)
   })
 
   it('his first words on a card stored before there were records are not had, also where the older reading takes them for answered', async () => {

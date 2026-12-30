@@ -99,8 +99,8 @@ export function recordsNow(t: Status5Thread, now: number): Records {
   return { requests, in: new Map([...at].map(([id, i]) => [id, requests[i]!.id])), none };
 }
 
-/** A write as the records take it. `moves`: it only moves things, or is a press of his, so nobody said anything. `line`: its card line for this card, with the numbers it named. `earlier`: the records of the task's cards before it, by id. `seen`: the agent had this message of his before it (seenIn). `goesOn`: which card a record goes on at (recordsGoOn). */
-export interface RecordsWrite { was?: OrgThread; at: string; moves: boolean; line?: { reqs?: readonly number[]; kind?: string; done?: true } | null; earlier: ReadonlyMap<string, RequestRecord>; seen: (id: string) => boolean; goesOn?: ReadonlyMap<string, string> }
+/** A write as the records take it. `moves`: it only moves things, or is a press of his, so nobody said anything. `line`: its card line for this card, with the numbers it named. `turnEnd`: when the turn whose end writes this ended. `earlier`: the records of the task's cards before it, by id. `seen`: the agent had this message of his before it (seenIn). `goesOn`: which card a record goes on at (recordsGoOn). */
+export interface RecordsWrite { was?: OrgThread; at: string; moves: boolean; line?: { reqs?: readonly number[]; kind?: string; done?: true } | null; turnEnd?: string; earlier: ReadonlyMap<string, RequestRecord>; seen: (id: string) => boolean; goesOn?: ReadonlyMap<string, string> }
 
 type Msg = OrgThread['messages'][number] & { in?: string; req?: number };
 const repliesOf = (h: object | undefined): Array<ThreadReply & { in?: string }> => validReplies((h as { replies?: unknown } | undefined)?.replies);
@@ -127,7 +127,7 @@ export function withRecords(t: OrgThread, w: RecordsWrite): OrgThread {
   const answerOf = new Map((w.was?.messages ?? []).map((m) => [m.id, m.answer]));
   const standsFor = (m: Msg, text: string): boolean => repliesOf(m).some((r) => r.text === text) || (m.req !== undefined && msgs.some((h) => (h.reqNode ?? '') === (m.reqNode ?? '') && repliesOf(h).some((r) => r.text === text && r.for?.includes(m.req!))));
   const answers = new Map(w.moves ? [] : msgs.flatMap((m) => { const { id, answer: a } = m, old = answerOf.get(id); return a?.text && (a.text !== old?.text || a.at !== old?.at) && standsFor(m, a.text) ? [[id, a.at] as const] : []; }));
-  const saidAt = [...wrote.map((r) => r.at), ...answers.values()].sort().at(-1);
+  const saidAt = w.turnEnd ?? [...wrote.map((r) => r.at), ...answers.values()].sort().at(-1);
   // One he wrote after the agent said these words was not before it, though a turn's end files them later.
   const reached = (id: string): boolean => !unreadByNode(byId.get(id)!) && (saidAt === undefined || byId.get(id)!.at <= saidAt);
   const closes = !w.moves && !!t.closed && t.closed.by !== 'human' && t.closed.at !== w.was?.closed?.at;
