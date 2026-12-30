@@ -62,7 +62,9 @@ describe('the primary sends through its companion without SSH', () => {
     expect(res.body).toEqual({ ok: true })
     expect(h.request.mock.calls).toEqual([['devbox', 'send', {
       sid: payload.sessionId, message: payload.message, uuid: payload.uuid, markers: payload.markers, stopFence: null, dedupe: true,
-    }, 20_000]])
+    }, expect.any(Number)]])
+    // What is left of the request's own time (a slow first load takes from it), at most 20 s.
+    expect(h.request.mock.calls[0]![3]).toBeLessThanOrEqual(20_000)
   })
 
   it.each([phone, other])('refuses a valid credential that is not the primary machine', async (bearer) => {
