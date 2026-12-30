@@ -59,7 +59,6 @@ const WORDS: Record<string, string> = {
   'src/core/org/thread-agent-files-switch.ts joinWords': 'the one form of a join each door that knows the layers names (cardLineWords, proposalWords): the call; the door says the branch beside it',
   'src/core/org/reply-card-told.ts LINE_TOLD_TEXTS.merge': KNOWS,
   'src/core/org/thread-merge-left.ts leftOpenMissing': 'the merge the session chose itself, asked for what it leaves open: the way was chosen before',
-  'src/core/org/threads-model.ts mergeThreads': 'the join refusal naming the merge that states his words are that decision, for the same two cards, only once a try of it goes: never a branch, his words join the decision card',
   'src/core/org/thread-merge-way.ts mergeCall': 'the merge a refusal names for the same two cards (the same merge reversed, or saying they are one decision), tried first with the same rule: never a new place for a matter, so no branch is named',
   'src/ops/org-threads.ts UPDATE_INPUT.decision': 'decision "same" beside merge_into says two cards ask him one decision: the same pair, no new place for a matter, so no branch fits',
   'src/core/sessions/status-threads.ts threadQuestionBlock': 'the status question\'s answer has no branch field: its merge is asked only "if it is that subject"; a branch is thread_update branch_of, named in the branch paragraph of the prompt',
