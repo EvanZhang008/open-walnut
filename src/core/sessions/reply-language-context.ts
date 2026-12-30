@@ -1,7 +1,7 @@
 /**
- * The user's Reply language setting as a line of every session's system prompt (2026-11-06, the
- * user: "just remove reply language"; it rode messages as a hint, every message for a while, with
- * a correction line in a language of Walnut's own). It is a standing rule, so it lives where rules
+ * The user's Reply language setting as a line of every session's system prompt (since 2026-11-06;
+ * before that it rode messages as a hint, every message for a while, with a correction line in a
+ * language of Walnut's own). It is a standing rule, so it lives where rules
  * live: the prompt, and a change reaches a running session as a changed default instruction
  * (instruction-notice.ts). Empty setting, no line, so a fresh install says nothing about language.
  *
@@ -112,11 +112,11 @@ export function currentApprovalsAsk(): boolean {
 }
 
 /**
- * The prompt's line while approvals are off (2026-11-12, the user: "somehow AI need my approval for
- * post etc ... I want it to be off by default don't need my approval for anything"). The switch
+ * The prompt's line while approvals are off (2026-11-12: off is the default, because sessions were
+ * held up waiting for the user's yes on posts and other steps). The switch
  * changes what Walnut stops, never whose decision a step is (2026-11-17, approval-kinds.ts: a VP
- * read the old "an outward message is not the user's decision now" and signed him up for a
- * colleague's office hour in his name). On: no line, the charter as it is.
+ * read the old "an outward message is not the user's decision now" and signed the user up for a
+ * team event in the user's name). On: no line, the charter as it is.
  */
 export function approvalsLine(ask: boolean): string {
   if (ask) return ''
@@ -135,9 +135,9 @@ export function currentRealUseWatch(): boolean {
 }
 
 /**
- * The prompt's rule while the real-use watch is on (2026-11-21, the user, after a tool's answer was
- * cut three times in one day: "it need to not just complete the task, need to have some monitoring
- * to gather real world feedback ... for each task taht change these kind of thing"). Off: no line.
+ * The prompt's rule while the real-use watch is on (2026-11-21, after a tool's answer was cut three
+ * times in one day: finishing the task is not enough, a change that ships must also be watched for
+ * how it behaves in real use). Off: no line.
  */
 export function realUseLine(on: boolean): string {
   if (!on) return ''

@@ -6,7 +6,7 @@
  * session compacted. Its summary said "content as in section 1" where the paste belonged, and Walnut's
  * readback quoted the paste's first 160 characters and "...": the two sentences the summary had dropped
  * stood at characters 361 and 1,111. The session then proposed what those sentences ruled out, twice, and
- * he had to explain his own design again ("did u missi context?"). A cut that does not say what it left
+ * the design had to be explained again. A cut that does not say what it left
  * out reads as the whole message, so nothing sent the session to the original.
  *
  * So:

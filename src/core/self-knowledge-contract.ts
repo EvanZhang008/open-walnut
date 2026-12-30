@@ -80,7 +80,7 @@ import { TASK_ROUTING_CONTRACT } from './task-routing-contract.js';
 //
 // Raised to 12,000 on 2026-11-17 for the charter's USERS_OWN_YES_RULE (approval-kinds.ts): anything
 // that involves other people, speaks in the user's name or cannot be undone waits for his own yes,
-// whatever the Approvals switch says (a VP signed him up for a colleague's office hour in his name).
+// whatever the Approvals switch says (a VP signed him up for a team event in his name).
 // Raised to 12,800 on 2026-11-20 for the charter's ask-once rule (now tell-and-ask-rule.ts), and to 13,700 on
 // 2026-11-21 for its sentences on a question that reads on its own, a reviewed design and a card with its summary.
 // Raised to 14,300 on 2026-11-21 for the charter's scope rule (scope-kept.ts): a cut of what the user set is his,

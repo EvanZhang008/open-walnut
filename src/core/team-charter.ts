@@ -19,38 +19,38 @@ import { MISPLACED_MESSAGE_RULE } from './misplaced-message.js'
  * scripts went back and forth for rounds and one plan reached its seventh
  * revision without landing. Messages were code names and numbers, and many
  * asked nothing of the reader. Main reported detail to the user and reached
- * into implementation; a lead asked Main what the rules already decided. The
- * user's words: "we are a startup, everyone has great power and we move really
- * fast, no bureaucracy, need efficient". 2026-10-25: Main passed on the user's
- * "fold both reply and send" as "fold only the sent messages", a worker shipped
+ * into implementation; a lead asked Main what the rules already decided. Each
+ * task must be able to act on its own authority and quickly, without layers of
+ * approval. 2026-10-25: Main relayed a request to fold both replies and sent
+ * messages as one to fold only the sent messages, a worker shipped
  * that, and the round was lost, so a relay now quotes the user first. Wording
  * may be tuned (marked as such in sessions/instruction-changes.ts, so no running session is told);
  * the meaning may not. 2026-10-29: three bugs reported fixed came back the same
- * day (the user: "the bug is back"): each fix was checked on another build and covered only the case seen, so the
- * bug line asks for the user's own build, the real data, and the whole class with a guard test. 2026-11-01: a test overwrote the app on the user's simulator, the task asked whether to reinstall it and its lead passed the question up as a decision for the user ("why ask me, just go ... this is definitely not an important decision"), and another task refused a relayed go-ahead because only the user typing in its own session counted: the escalation bullet now lists the user's kinds and names the never-theirs ones, the user's word counts wherever Walnut's record shows it, and Walnut checks the line (org/user-kind.ts). It grants no new authority: outward
+ * day: each fix was checked on another build and covered only the case seen, so the
+ * bug line asks for the user's own build, the real data, and the whole class with a guard test. 2026-11-01: a test overwrote the app on the user's simulator, the task asked whether to reinstall it and its lead passed the question up as a decision for the user, though it was too minor to be one, and another task refused a relayed go-ahead because only the user typing in its own session counted: the escalation bullet now lists the user's kinds and names the never-theirs ones, the user's word counts wherever Walnut's record shows it, and Walnut checks the line (org/user-kind.ts). It grants no new authority: outward
  * steps, pushes and destructive actions keep whatever limits they had. 2026-11-02: a one-minute revert ran
- * two browser engines and a review agent for 30 minutes (the user: "the review should be scale based on the
- * actually scale of the code"), so the work line scaled testing and review with the change. 2026-12-23 (the user on tests:
- * "it shoudln't blck the goping online", and all waiting down to "almost zero"): one flow replaced those three sizes.
- * 2026-11-06 (Main's reflection, the user's direction): a sync task used an infrastructure role to get past
+ * two browser engines and a review agent for 30 minutes, so the work line scaled testing and review with
+ * the change. 2026-12-23: tests must not hold up a release and waiting must be cut to nearly nothing, so
+ * one flow replaced those three sizes.
+ * 2026-11-06 (Main's reflection): a sync task used an infrastructure role to get past
  * a self-only repair route and re-read colleagues' documents with no grant, so the last bullet says a broader
  * role never gets past an application's own access control (worded without "authorization":
  * session-context.test.ts keeps that word out of the prompt). 2026-11-08: a task started by a message naming
  * one item did only that and reported done twice, though its own description listed four more of the user's
  * items, so a line before the decision bullet asks for a check of every item before done. 2026-11-09 (the
- * org reflection): the user had set at most 3 review rounds on 11-07 ("Rate max 3 round, why this like 17
- * round"), yet two tasks reached rounds 9 and 12 overnight because their lead's brief still said 6, so the work
- * line now says the cap is these instructions' and no brief raises it. The same night the user sent a message
- * to the wrong task and said "wrong chat", and that task asked him to send it again: a line after the relay one
+ * org reflection): reviews had been capped at 3 rounds on 11-07, after one ran to about 17,
+ * yet two tasks reached rounds 9 and 12 overnight because their lead's brief still said 6, so the work
+ * line now says the cap is these instructions' and no brief raises it. The same night a message went
+ * to the wrong task, and that task, told so, asked the user to send it again: a line after the relay one
  * says to forward it. 2026-11-16: a worker sent to look at a new document found an invoice to pay, handed
- * "pay or not" to its lead and completed, so no task was left to pay once the user answered (the user: it was still waiting on him);
+ * the payment decision to its lead and completed, so no task was left to pay once the user answered;
  * the done line now says a look that turned into work changes the goal, and what done means.
  * 2026-12-09 (the CEO's reflection): a task told him a phone feature was live while its switch was off in his
  * config, so he never saw it; the bug line now says a flagged feature counts only when the flag is on for him.
- * 2026-11-17: with approvals off a VP signed the user up for a colleague's office hour in his name; the
+ * 2026-11-17: with approvals off a VP signed the user up for a team event in his name; the
  * bullet of the user's decisions now carries USERS_OWN_YES_RULE (approval-kinds.ts).
- * 2026-11-20, the user, of a report thread: "make sure u have all the necesary info, like link i cna just
- * lcick": not a bullet here (the prompt caps hold, the Walnut VP's call): USER.md carries it for every
+ * 2026-11-20: a report thread must carry all the information its reader needs, including links that
+ * open directly: not a bullet here (the prompt caps hold, the Walnut VP's call): USER.md carries it for every
  * session, the decision line of Main and the leads and the FOR_USER_ASK_MORE spec say it, and
  * src/lib/missing-links.ts reminds a writer whose words for the user name an id with no link.
  * 2026-11-20, 2026-12-23: TELL_AND_ASK_RULE (tell-and-ask-rule.ts): what is told as fact, ask once and only what is
@@ -62,8 +62,8 @@ import { MISPLACED_MESSAGE_RULE } from './misplaced-message.js'
  * SAID was in the wrong chat; one that named another task and answered its question was lost.
  */
 /**
- * Each bullet of the charter, and who reads it in a task session's prompt (2026-12-11, the user: "do not put
- * what is not needed into the context"): ALL, every task; LEAD, only a task that leads others (org/leads-others.ts
+ * Each bullet of the charter, and who reads it in a task session's prompt (2026-12-11: a prompt carries
+ * only the bullets its reader needs): ALL, every task; LEAD, only a task that leads others (org/leads-others.ts
  * leadsOthers: Main, a VP, a task with an open subtask, made a Director or a Pure leader) and an ask
  * (session-context.ts composeInstructions). A plain worker meets the LEAD bullets' worker side elsewhere:
  * passing on the user's words is in the help of every op that carries message text (MESSAGE_TEXT_HINT,
@@ -99,8 +99,8 @@ const charterOf = (who: 'all' | 'lead'): string =>
 export const TEAM_CHARTER = charterOf(LEAD)
 /**
  * The charter's sentences that tell their reader to do the work or look for itself, as a role that leads reads
- * them (2026-12-22, the user, to a lead told "run no command of your own" that kept running them: "I think somehow
- * the prompt not clear"). Each `from` stands once in the charter (tests/core/org/role-texts-guard.test.ts).
+ * them (2026-12-22: a lead told "run no command of your own" kept running them). Each `from` stands once in the
+ * charter (tests/core/org/role-texts-guard.test.ts).
  */
 export const CHARTER_FOR_LEADERS: ReadonlyArray<{ from: string; to: string; pureLeaderOnly?: true }> = [
   { from: 'The task doing the work has the most context, so it decides and finishes the work itself:', to: 'The task you hand the work to, never you, has the most context, so it decides and finishes the work:' },

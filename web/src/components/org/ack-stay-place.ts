@@ -194,8 +194,8 @@ function wordsOwed(row: OrgThread, s: Stay): { pressWords?: readonly string[] } 
 /**
  * A card his press holds that does not need him: greyed whole where it stands, drawn from `row` (so the words that
  * came on it are readable), saying his latest act (`word`; none: "Acknowledged"). One stay from his first press to
- * his Clear all: news and his own later acts change what it says, never where it is (the user, 2026-12-23: "what I
- * clicked is clicked, grey it out"). Pure.
+ * his Clear all: news and his own later acts change what it says, never where it is: a card he has acted on stays
+ * greyed. Pure.
  */
 export function greyedAgain(row: OrgThread, s: Stay, word: string | undefined = s.word): Stay {
   return { row, base: readBase(row), filed: s.filed, done: false, whole: true, boxes: NO_BOXES, kept: true, ...decidedOn(s), ...gaveOf(s, row), ...(word ? { word } : {}), ...(s.folded ? { folded: true } : {}), ...(s.snoozed ? { snoozed: s.snoozed } : {}), ...wordsOwed(row, s), ...(s.ownClose ? { ownClose: true as const } : {}) };

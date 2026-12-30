@@ -23,7 +23,7 @@
  * launches under the OLD model and effort — both of which are part of the
  * prompt-cache key, so the thread pays a full prefix write and the CLI also
  * strips the history's signed thinking as belonging to another model. That is the
- * 2026-09-21 "btw is slow" root cause. Authority here, most→least trusted:
+ * root cause of the slow side threads seen on 2026-09-21. Authority here, most→least trusted:
  * the live CLI's applied settings (`refreshAppliedSettings`) → the record (Walnut
  * writes it on every switch) → argv (last resort, a process nobody can reach).
  */

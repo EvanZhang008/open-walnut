@@ -1,8 +1,7 @@
 /**
  * The correction list learns from the user's own edits: when a message the user
- * sends is a dictation they fixed by hand ("我说泰文，我说泰普" sent as
- * "我说泰文，我说typo"), the changed span is a mishearing of the term they typed.
- *
+ * sends is a dictation they fixed by hand (a misheard "泰普" replaced with
+ * "typo"), the changed span is a mishearing of the term they typed.
  * Each dictation's text is held here for WINDOW_MS (noteDictation, called where a
  * transcript lands: the voice archive and web dictation). A person's send that
  * mostly matches one of them (MIN_SHARE of its tokens in place) and changes at
@@ -81,8 +80,9 @@ function isWordEdit(heard: string, term: string): boolean {
 
 /**
  * A term is a word or a short name ("typo", "cloud companion"), never a phrase
- * rewritten by hand: 2026-11-05 an edit of "稍微够" to "gor go it has to" was
- * learned, and with it in the context Qwen3-ASR wrote a Chinese take in English.
+ * rewritten by hand: on 2026-11-05 an edit of a short Chinese span into a
+ * five-word English phrase was learned, and with it in the context Qwen3-ASR
+ * wrote a Chinese take in English.
  */
 export function termShaped(term: string): boolean {
   const words = term.trim().split(/\s+/)

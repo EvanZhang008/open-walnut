@@ -17,8 +17,7 @@ description: >-
 The user keeps logins, API keys, one-time codes and cards in Walnut's password vault. You
 never open the vault yourself: you name an item and say why, and Walnut decides.
 
-**Walnut Passwords is where agents read and save credentials by default** (the user,
-2026-11-30: "it should use walnut password by default unless separately asked"). Look a login
+**Walnut Passwords is where agents read and save credentials by default.** Look a login
 up here and save a new or changed one here (`password_save`). Use Bitwarden (`bw`) or Apple
 Passwords only when the user names that store for this step; Walnut's own fill may still read
 from Bitwarden by itself while Passwords is locked, which is not you using Bitwarden.

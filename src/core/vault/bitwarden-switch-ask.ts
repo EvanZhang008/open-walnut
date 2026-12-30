@@ -4,7 +4,7 @@
  *
  * The switch is the person's: it lets agents sign in from their Bitwarden while Walnut Passwords is
  * locked, so only their own Passwords window could set it (PUT /vault/agent/policy is person-only).
- * When they had already said yes ("打开开关", 2026-11-29), the card still sent them to Settings to
+ * Until 2026-11-29, even when they had already agreed to it, the card still sent them to Settings to
  * find it. Now an agent puts the question on an approval card: the person's tap on it is their own
  * act (an approval is answered only on a device they paired), and the agent's call made again with
  * that approval turns the switch on, while the vault is open. It turns the switch on only, never

@@ -608,8 +608,8 @@ export function FileContentView({
     if (!applyingRef.current) liveRef.current?.noteUserEdit();
   }, [captureDraft]);
 
-  // Unmount is the reported failure mode ("left the panel, came back, gone"), so
-  // the last keystrokes are flushed rather than dropped with the timer.
+  // Unmounting the panel must not lose an unsaved edit (it did once), so the
+  // last keystrokes are flushed rather than dropped with the timer.
   useEffect(() => () => { void flushDraft(); }, [flushDraft]);
 
   // Leaving the page (reload, closed window, the Mac app quitting): an IndexedDB
@@ -2083,8 +2083,8 @@ export function FileContentView({
   // the next step of BAR_STEPS, folding one more tool into ⋯, and it steps back
   // only once it is clearly wider than where the name was cut. Measured, not
   // guessed from the window, because the pane's width depends on the tree and
-  // the chat beside it. Evan, 2026-11-09: fewer header buttons, the rest in the
-  // dropdown, and the tools stay out while there is room.
+  // the chat beside it. The header stays short: a tool is shown in the bar only
+  // while it fits, and ⋯ holds the others.
   const barRef = useRef<HTMLDivElement | null>(null);
   const [barStep, setBarStep] = useState(0);
   const stepRef = useRef(barStep);

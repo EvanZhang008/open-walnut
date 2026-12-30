@@ -205,7 +205,7 @@ describe('answers_ask for a kind that needs his yes', () => {
 });
 
 // 2026-11-17: with approvals off a lead read "an outward message is not the user's decision now",
-// signed the user up for a colleague's office hour and replied in his name. The switch changes what
+// signed the user up for a team event and replied in his name. The switch changes what
 // Walnut stops, never whose decision a step is: an outward ask still needs his own words.
 describe('answers_ask with approvals off', () => {
   beforeAll(async () => { await setAskMe(false, { unsigned: 'test' }); });

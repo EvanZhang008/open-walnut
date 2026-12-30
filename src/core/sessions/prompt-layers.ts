@@ -1,8 +1,8 @@
 /**
- * The layers a person reads a session's start prompt by (2026-12-11, the user, of the context each
- * layer puts into a session: "能不能ui上面也能显示要不我都不知道是啥", can the UI show it too,
- * otherwise I do not know what it is). A layer is a group of the registered prompt blocks
- * (prompt-blocks.ts PROMPT_BLOCKS), named as the user names them, with who writes it.
+ * The layers a person reads a session's start prompt by. The UI shows the context each layer puts
+ * into a session, because without it a person cannot tell what a layer holds (2026-12-11).
+ * A layer is a group of the registered prompt blocks (prompt-blocks.ts PROMPT_BLOCKS), named in
+ * the user's own terms for them, with who writes it.
  *
  * This file is the ONE place that names them: the session's context route
  * (core/sessions/session-context-layers.ts) and the web read these names, and

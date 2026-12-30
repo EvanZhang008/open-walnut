@@ -9,8 +9,8 @@
  * back as a reply) and answers the CLI's permission request with a deny whose
  * message says where the question went. 2026-10-05: a worker asked the user
  * "which of these three should I do?" right after its leader relayed the user's
- * go; the user found the prompt an hour later ("why am I asked again? what are
- * you for?"), and the leader's two follow-ups waited behind it.
+ * go; the user found the prompt an hour later, and the leader's two follow-ups
+ * waited behind it.
  *
  * Not routed (the user answers, as before): a task with no parent, a parent that
  * is COMPLETE or has no session, or a send Walnut refuses (throttled, archived).

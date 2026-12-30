@@ -1,8 +1,8 @@
 /**
  * Every Acknowledge key on the phone asks `OrgThreadTriage.showsAcknowledge` first
  * (ios-native/Walnut/Views/Org/OrgThreadTriage.swift), so a new one cannot draw Acknowledge on a
- * card whose result is not in. 2026-12-01, the user: no Acknowledge on in-progress cards
- * ("Acknowledge means I have read the result"). Read from the sources here, where a land runs it,
+ * card whose result is not in: Acknowledge records that the result was read, so an in-progress
+ * card must not offer it (decided 2026-12-01). Read from the sources here, where a land runs it,
  * rather than in a Swift test only GitHub's macOS job runs (tests/web/ios-swift-ratchet-twins.test.ts).
  */
 import fs from 'node:fs'

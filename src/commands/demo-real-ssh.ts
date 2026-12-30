@@ -117,7 +117,7 @@ export async function applyDemoRealSsh(paths: DemoPaths, realHome: string = acco
 
 /**
  * At Demo start: every generation reads the account's ~/.ssh/config on its own, so its hosts are
- * listed at once with no click (2026-11-12, the user: "the detection is automatic, no need a click").
+ * listed at once with no click (since 2026-11-12: detection is automatic).
  * Sets the flag when the account has a config, then applies it. Still nothing is dialled: each
  * found host waits for its own Add.
  */

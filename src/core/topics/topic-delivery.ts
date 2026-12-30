@@ -22,7 +22,7 @@
  * (topic-turn-live.ts): the member's delivery session still runs that turn or holds its wake. A
  * turn that no longer runs, or one in another session, is stale: the new wake replaces it.
  *
- * A member never loses a post (2026-11-23, the user: no message is ever lost). A fold moves the
+ * A member never loses a post (since 2026-11-23). A fold moves the
  * member's readUpto only once the fold is on disk, so its held part is `whole` (no age limit or fold
  * cap drops it) and it follows the member's task to its next session. Only a session gone with none
  * going on drops it, and then its posts go back to the topic as unread first (returnFoldsUnread):

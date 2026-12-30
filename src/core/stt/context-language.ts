@@ -2,9 +2,9 @@
  * Which language a transcription came back in, counted the way speech is: one
  * unit per Chinese character (or kana) and one per English word.
  *
- * Why (2026-11-20, the user's own takes, 2 of 171 in a day): Qwen3-ASR sometimes
- * writes a Chinese take as an English translation (a take that opens with "I'm
- * not blaming you" in Chinese came back as "Oh, not me. I blame you..."). It
+ * Why (2026-11-20, 2 of 171 takes in a day): Qwen3-ASR sometimes
+ * writes a Chinese take as an English translation, which can also get the
+ * meaning wrong. It
  * happens with one word of the 40-term context, and on a phone take's last piece,
  * which starts mid-sentence on English words. Heard again with the language set
  * to Chinese, each comes back as said; a take spoken in English stays English.

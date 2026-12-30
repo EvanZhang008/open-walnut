@@ -1,8 +1,8 @@
 /**
- * The session history archive's clock. The user's words, 2026-11-10 (translated):
- * "can we make a feature in Walnut: we pick 60 days, say, but what is past that gets
- * compressed, and is decompressed each time it is opened; after more days it could go
- * to S3 or the like". So 60 was an example, and both ages are settings.
+ * The session history archive's clock. A session left untouched for a set number of
+ * days is compressed to save space and decompressed whenever it is opened. Moving older
+ * archives on to remote storage such as S3 is a possible later step. Both ages are
+ * settings, not fixed numbers.
  *
  * Every SWEEP_EVERY_MS the primary asks each connected host's daemon to compress the
  * Claude Code sessions there that nobody touched for `session.history_compress_days`

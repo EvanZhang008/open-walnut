@@ -1,8 +1,8 @@
 /**
- * A reply as the chat draws it with thread cards in the chat (experiment threads_chat_cards; 2026-12-11,
- * the user, paraphrased: everything the same as the conversation, only the part of a reply that is a
- * thread's answer drawn as that thread's card): its words outside every thread's part in place, and
- * each thread's part as one card piece, the card tags themselves never drawn.
+ * A reply as the chat draws it with thread cards in the chat (experiment threads_chat_cards; 2026-12-11).
+ * Only a thread's answer changes form, the rest of the conversation is drawn as without cards: the reply's
+ * words outside every thread's part in place, and each thread's part as one card piece, the card tags
+ * themselves never drawn.
  *
  * What a part is comes from the store's own readers, never a second parser, so the chat and the
  * stored card agree on whose words are whose: cardSpans says which lines a tag holds; a reply that
@@ -29,8 +29,8 @@
  * written a card is there from its opening line on (`closed` false): the frame is there before the
  * first word, and its end line arriving changes nothing above the words, whatever that line reads as:
  * an opened part whose end line the reader refuses alone (an attribute it does not know) stays its
- * thread's card, with no line of its own (2026-12-11, the user, paraphrased: a card turned into plain
- * text all of a sudden). With no opening a refused line names no part, so its words stay words, as
+ * thread's card, with no line of its own (bug of 2026-12-11: a card already drawn was replaced by plain
+ * text). With no opening a refused line names no part, so its words stay words, as
  * they were while written. A reply that says more on a thread after its line is read block by block, as the turn's
  * end reads it (card-turn-blocks.ts). Pure, shared with the web client.
  */

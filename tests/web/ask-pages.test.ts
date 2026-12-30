@@ -1,8 +1,8 @@
 /**
- * A task's asks are pages, one shown at a time (web/src/components/actions/ask-pages.ts; 2026-11-20,
- * the user: "also should max shoudl 1 decision, and can left and right", then "each quesiton is jsut
- * left and right, and each quesiton it selse have options, and titme and descirption, don't mix
- * them"). The page logic, and the source rules that keep every place on one page at a time:
+ * A task's asks are pages, one shown at a time (web/src/components/actions/ask-pages.ts; since
+ * 2026-11-20). At most one decision is on screen, arrows move to the previous or next one, and each
+ * page holds only its own ask's title, description and options, so separate asks are never mixed.
+ * The page logic, and the source rules that keep every place on one page at a time:
  *   - the block draws ONE AskCard, never a list of them, and no "N more" expander
  *   - each page is answered on its own: no card sends several asks' answers in one go
  *   - its arrows have names, and the place is said through one live line that stays
@@ -158,7 +158,7 @@ describe('the block shows one ask at a time', () => {
 });
 
 describe('a card\'s buttons come before its box', () => {
-  // 2026-11-20, the user: "butotn shoudl be before inbox". Every place draws its ask in
+  // Since 2026-11-20 the answer buttons sit above the text box. Every place draws its ask in
   // .ask-card-answer (ask-card.css), so one order rule holds for all of them.
   const css = readFileSync(join(WEB, 'ask-card.css'), 'utf8');
   const orderOf = (sel: RegExp) => Number((css.match(sel) ?? [])[1]);
@@ -209,7 +209,7 @@ describe('the phone draws the same card, one page at a time', () => {
   });
 });
 
-describe('the phone\'s cards take the button family (2026-11-21, the user: "2 is good")', () => {
+describe('the phone\'s cards take the button family', () => {
   // The web's ask-card.css and "The button family" in walnut-ui-requirements/standard.md: options
   // as full-width rows, the recommended one blue, at most one blue key a card, every other key
   // grey, the box under the keys, then the tools (pager, Snooze, pin) at the right.

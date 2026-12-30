@@ -1,7 +1,7 @@
 /**
  * What Walnut knows of the user's sign-in now, and the ways it stops a second letter about it.
- * 2026-11-05: five tasks in three teams each asked the user to run his login command while he had
- * signed in long before ("I set it up long ago, why do you keep asking me?").
+ * 2026-11-05: five tasks in three teams each asked the user to run the login command although the
+ * sign-in had been done long before.
  *
  * A letter whose `credential_ask` field names this Mac's sign-in folds into an open letter that asks
  * it (credential-ask.ts); with none open, it is refused while a checker said sign-in works within

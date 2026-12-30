@@ -1,5 +1,5 @@
 /**
- * A transfer keeps its task (2026-12-18, the user: "the trasnfer shoudl always be the same task").
+ * A transfer keeps its task (decided 2026-12-18): it never continues in a different one.
  *
  * The Transfer dialog and task_transfer pick an engine, a host, a folder, how the
  * conversation goes and the model, effort and mode. Each pick maps onto a path that

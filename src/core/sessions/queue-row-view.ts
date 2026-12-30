@@ -17,9 +17,9 @@
  * stdin (line-consumption.ts awaitedRowIds), or as a cold resume's first line
  * that the new process reads once it has booted (resumeLineRowIds): that line is
  * reported delivered at the spawn, and a stage of `waiting` there made the web
- * and the phone flip the bubble back to Queued for those seconds (2026-11-11,
- * the user: "the new conversation take like 7 second to even get the message
- * delivered"). A row the runner cannot vouch for (an idle session, a resume
+ * and the phone flip the bubble back to Queued for those seconds (2026-11-11:
+ * a new conversation took about 7 seconds to show its message as
+ * delivered). A row the runner cannot vouch for (an idle session, a resume
  * still spawning, an engine whose lines it does not track, a row mid-delivery)
  * reads `waiting`, whatever its queue status.
  */

@@ -8,8 +8,8 @@
  * lives in notes and in the agent's standing memory file, never in a long-lived
  * session — see docs and the `walnut-inbox-triage` skill.
  *
- * NO MAIL, since 2026-11-14 (Evan: "mailbox straight to the router... the router
- * itself does the triage"). Every mailbox is bound to a mail router, which owns
+ * NO MAIL, since 2026-11-14: mail goes directly to a router that also does its
+ * triage. Every mailbox is bound to a mail router, which owns
  * each new mail end to end (src/integrations/mail/router-intake.ts), so mail is
  * not a source here: an old config's `'mail'` is ignored when read (config.ts), and
  * mail rows an older build buffered are dropped when read (state.ts).

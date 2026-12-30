@@ -1,8 +1,7 @@
 /**
- * Every session feature on every connection (the task's requirement: "every feature holds on every
- * connection: the local machine, an ssh host, and the companion (bridge); each has tests"). One
- * matrix, each cell naming the test that proves it over real processes, or why the feature is not
- * offered there (shown to the person, never a silent gap):
+ * Every session feature must work, and be tested, on each connection type: local, ssh and bridge
+ * (the companion). One matrix, each cell naming the test that proves it over real processes, or
+ * why the feature is not offered there (shown to the person, never a silent gap):
  *
  *   local   a session on the leader's own machine: the leader is its host (judge 'here')
  *   ssh     a session a host's own service runs and judges, reached over the leader's daemon link to

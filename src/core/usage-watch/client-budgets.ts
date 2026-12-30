@@ -1,7 +1,7 @@
 /**
  * The speed budgets of the app a person uses (the Mac app wraps the web UI), set 2026-11-29
- * (pageSwitch added 2026-12-09, after "from home to org it takes like 5s", at 1 s; 300 ms since
- * 2026-12-10, after "I want instant ... 0.3 second below"):
+ * (pageSwitch added 2026-12-09 at 1 s, after a move from Home to Org took about 5 s; 300 ms
+ * since 2026-12-10, so that a page switch feels immediate):
  *
  *   key       a key press shows                         under 50 ms
  *   newTask   Cmd+N opens the new-task composer         under 150 ms

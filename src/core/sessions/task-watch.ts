@@ -1,7 +1,7 @@
 /**
- * A watch on a task: "tell me where it stands at least every 30 minutes" (2026-10-31, the user:
- * a VP "can easily create a timer ... every update the task gives refreshes it ... three hours and still
- * not done? the VP asks it what its status is now ... and if it has not moved at all, no need").
+ * A watch on a task: its watcher learns where it stands at least once per interval (30 minutes, for
+ * example). It is a timer that every status from the task restarts, so a task that runs for hours
+ * without reporting gets asked for its status, and one with nothing new is left alone.
  *
  * Set in one call by anyone (task_watch, PUT /api/v1/tasks/:id/watch), usually the VP or Main
  * that follows the task; `task.watch` holds who watches and how often. Every status the task gives

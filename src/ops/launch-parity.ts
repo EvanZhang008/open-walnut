@@ -1,9 +1,8 @@
 /**
  * What a person can choose when they create and run a task in the web UI, and
- * the op argument that makes the same choice for an agent (2026-10-27, the user:
- * "did we make the AI able to ... create task using what engine, what model,
- * what effort, etc etc, same as human able to do?"; only task_transfer took an
- * effort then).
+ * the op argument that makes the same choice for an agent. An agent must be able
+ * to set every launch option a person can, such as engine, model and effort (on
+ * 2026-10-27 only task_transfer took an effort).
  *
  * Pure data. tests/mcp/launch-parity-ratchet.test.ts reads the UI's launch
  * payload (web/src/api/sessions.ts quickStartSession), the server's quick-start

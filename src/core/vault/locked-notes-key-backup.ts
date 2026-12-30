@@ -3,7 +3,7 @@
  * (docs/reference/locked-notes.md, "Backup of the key"). The vault lives on this computer only
  * (docs/reference/passwords.md, "Where it lives"), while a locked note's ciphertext goes wherever
  * the data folder syncs: without this file, losing this computer would leave every locked note
- * unreadable. The user's pick (2026-11-25): "备份钥匙和提示".
+ * unreadable. The hint is backed up together with the key (decided 2026-11-25).
  *
  * The file holds what the phone is given of the vault (passwords.md, "iPhone"), and only for the
  * key items: the vault's id, KDF settings, aukSalt and password wrap, and each key item sealed as

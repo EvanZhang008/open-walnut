@@ -1,6 +1,6 @@
 /**
- * A turn's own report moves its task's phase (2026-10-26, the user: the status is "self updated by
- * task ... task has status, we already have good task system"). The session answers FOR_USER_STATE
+ * A turn's own report moves its task's phase: the task updates its own status, through the phase
+ * the task system already has. The session answers FOR_USER_STATE
  * in its turn-end self-report (session-hooks/builtins.ts); the phase it implies is written when the
  * task still stands where that turn left it, so every surface that counts phases counts what the
  * task itself said:
@@ -12,8 +12,8 @@
  *                             trigger of its own, a request out, an open subtask); else NEED_ACTION
  *   working      IN_PROGRESS  it carries on by itself, and its process is still there
  *   waiting own  IN_PROGRESS  its own build, test run, CI run, deploy or land runs: its work going on,
- *                             never a wait (2026-11-18, the user: Waiting only when "he really waits for
- *                             something external", and the task itself puts it there)
+ *                             never a wait (WAITING is only for a real wait on something outside,
+ *                             and the task itself sets it)
  *   done         unchanged    handed back; with a leader its status reads that the lead checks and
  *                             closes it (user-status.ts LEAD_CLOSE_WAIT), never parked for that lead
  *
@@ -29,9 +29,9 @@
  * the user hears it. A park Walnut brought back at the turn end (an interrupted wait, a routine's fire
  * turn: task-wait-resume.ts isRestoredPark) is not the turn's own word, so a report naming its own
  * work as what runs ("waiting own") takes it out to IN_PROGRESS. A turn that parked its task on a wait of its own and only answered the user
- * (needs-you with no ask: their answer to read) stays parked (2026-11-18, the user: "if this task
- * already ahve a trigger and just wating wh not it self mark it as snoozed, waiting"): the park is
- * its own word that nothing else is left for them, and its answer stays unread on its row.
+ * (needs-you with no ask: their answer to read) stays parked: a task that has its trigger set and
+ * only waits for it belongs in WAITING. The park is its own word that nothing else is left for them,
+ * and its answer stays unread on its row.
  */
 import { log } from '../../logging/index.js';
 import type { Task, TaskPhase } from '../types.js';
@@ -75,14 +75,14 @@ function individualPhase(
   armed: boolean | 'unknown', onUser: boolean,
 ): TaskPhase | null {
   if (onUser) return 'NEED_ACTION';
-  // Its own build, test run, CI run, deploy or land is its work going on, never a wait (2026-11-18,
-  // the user: Waiting only when "he really waits for something external").
+  // Its own build, test run, CI run, deploy or land is its work going on, never a wait (decided
+  // 2026-11-18): Waiting is kept for tasks blocked on something outside their own work.
   if (report.state === 'waiting' && report.waiting_kind === 'own') return alive ? 'IN_PROGRESS' : null;
   switch (report.state) {
     case 'working': return alive ? 'IN_PROGRESS' : null;
     // A turn that answered the user's message is theirs to read first, whatever the task waits on
-    // next (2026-10-31, the user: "wait should be wait external"; a walkthrough he had asked for
-    // left his list while he read it, because the task also waited on a CR approval).
+    // next (2026-10-31: a walkthrough the user had requested left their list before they finished
+    // reading it, because the task also waited on a CR approval).
     case 'waiting': if (report.answered_person) return 'NEED_ACTION';
       // A wait it cannot show is outside is the user's (2026-10-30: "the meeting notes" read as "other").
       return reportNamesOutsideWait(report, task) || armed !== false ? 'WAITING' : 'NEED_ACTION';

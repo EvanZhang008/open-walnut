@@ -2,8 +2,8 @@
  * The related-tasks check's second leg (related-open-tasks.ts): tasks search finds BY MEANING for a
  * new task a lead or Main is about to create, open ones and ones finished lately.
  *
- * Why (2026-11-17, the user: find the owner by searching and reading, not by matching words or
- * formats): the first leg ranks open titles by shared words, so it never sees an owner titled in
+ * Why (2026-11-17): a task that already owns the work has to be recognized by its content, whatever
+ * its title says. The first leg ranks open titles by shared words, so it never sees an owner titled in
  * another language (an English-titled "Irrigation Contract Renewal" for a new task about the same
  * garden's watering, written in Chinese) or a finished task whose delivered work regressed (four of the week's missed owners were
  * COMPLETE). Search matches meaning across languages and covers finished tasks.

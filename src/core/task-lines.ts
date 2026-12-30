@@ -1,9 +1,9 @@
 /**
  * A task's lines: the few threads of work one task holds at once, each with its own state, and the
- * task's state as their sum (2026-11-19, the user on a deploy task that watched its pipeline, waited
- * on an engineer's reply and asked him for a yes at the same time: "它这个里面至少有几个小
- * thread……那这几个 thread 这这个 status 是什么？……那么那这个总体的 status 当然就是一个
- * aggregate……如果说其中有一个 thread，它它需要我。那就是他需要我"; Walnut VP picked design A).
+ * task's state as their sum. One task can watch its deploy pipeline, wait on an engineer's reply
+ * and need a yes from the user at the same time, so each thread needs its own status and the task's
+ * status is their aggregate: if any one thread needs the user, the task needs the user (2026-11-19,
+ * design A).
  *
  * A line is derived from facts the status already reads (no store of its own): what it asks of the
  * user (Action needed items, action-needed.ts, referenced by id, never copied), a turn running or

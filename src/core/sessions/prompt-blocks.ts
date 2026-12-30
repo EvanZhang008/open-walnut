@@ -3,11 +3,11 @@
  * system prompt), each with a cap, measured in characters (as the builders' own budgets are:
  * USER_CHAR_BUDGET, ORG_INSTRUCTIONS_MAX), so text in any script is held the same way.
  *
- * 2026-11-12, the user: "programmatically restrict the length of the always loading thing,
- * u can create some kind memory folder u can add it there, all walnut CEO / VP need to do the
- * similar". Measured the day before: Main carried 90.7 KB on every request (a 49 KB skills
- * index in XML, the task routing, the charter and where work lives twice, the whole global
- * MEMORY.md), a lead about 31 KB. A rule in a prompt does not keep a prompt short; a cap does.
+ * The length of this always-loaded text is limited in code, for Main and every lead alike; what
+ * does not fit can go in a memory folder. Measured on 2026-11-11: Main carried 90.7 KB on every
+ * request (a 49 KB skills index in XML, the task routing, the charter and where work lives twice,
+ * the whole global MEMORY.md), a lead about 31 KB. A rule in a prompt does not keep a prompt
+ * short; a cap does.
  *
  * Three kinds of block, and only one is ever cut:
  * - `rules`: Walnut's own rules. Never cut, because a rule moved out of the prompt is a rule

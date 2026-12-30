@@ -6,10 +6,9 @@
  * from deletion, and a session that files subtasks which file subtasks has no
  * natural stop. This limit is what still holds when the prompt's advice is ignored.
  *
- * How many run at once is no longer a lead's limit (2026-11-05, the user: "remove this
- * we don't want this limitation, it is more like not per vp, like per host can handle x
- * amount"): each host has its own slots for automatic starts (host-admission.ts), and a
- * start past them waits in the start queue (start-queue.ts).
+ * How many run at once is no longer a lead's limit (since 2026-11-05), because capacity belongs
+ * to the host, not to the lead: each host has its own slots for automatic starts
+ * (host-admission.ts), and a start past them waits in the start queue (start-queue.ts).
  */
 
 import type { Task } from '../types.js';

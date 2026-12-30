@@ -1,7 +1,7 @@
 /**
  * Saved messages: words a person put aside in a session's composer ("Save for later") to send
- * themselves later. 2026-11-22, the user: "queue the message, like it won't send until we click
- * send, people can queue multiple messages".
+ * themselves later. A saved message stays unsent until the person presses Send on it, and a
+ * session can hold several at once.
  *
  * They are NOT queue rows. The session's send queue (session-message-queue.ts) has many ways that
  * send a row by themselves (the delivery retry, a session Retry, a turn end, an engine switch, a

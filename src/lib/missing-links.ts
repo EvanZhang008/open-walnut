@@ -2,10 +2,9 @@
  * Ids the user would have to look up: a code review, a ticket or a pull request named in text
  * written for the user with no link to open it, and the one note that tells the writer.
  *
- * Why (2026-11-20, the user, of a report thread: "when u send this thread pelase make sure u have all
- * the necesary info, like link i cna just lcick ... make sure we shoudl do this from now one"): every
- * thread, letter and question to him carries what he needs, and everything it names is a full URL
- * he can click, never an id he must search for. The rule rides the prompt (the user's profile, the
+ * Why: a report thread that names things without links leaves the user to search for them. Every
+ * thread, letter and question to the user carries what they need, and everything it names is a full
+ * URL they can open, never a bare id. The rule rides the prompt (the user's profile, the
  * decision line in sessions/session-context.ts); this check reminds the writer at the moment it
  * slips. It only reminds and never refuses: the text has already gone out.
  * Commits are not asked for (2026-11-20, the user: no one reads a commit, so give him the rest and

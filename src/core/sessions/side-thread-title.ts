@@ -3,8 +3,8 @@
  * truncation of what the user typed.
  *
  * The chip row is the only place a thread is identified, and the client-derived label
- * is the question's first ~48 characters, so a row of asides reads
- * "another quesitons 1. Why EKS …" / "Throttling。 我去压缩前的记录里…". Those share a
+ * is the question's first ~48 characters, so a row of asides reads as a run of
+ * clipped questions. Those can share a
  * prefix, carry the typing noise, and cut mid-word: exactly the pile the user has to
  * scan. A real title ("Step function throttling") names the subject instead.
  *
@@ -108,8 +108,8 @@ export async function refineSideThreadTitle(
     const title = await titleViaBackendModel(asked, placeholder, null);
     if (!title || title === placeholder) {
       // Say WHY the chip kept its truncated label. Without this line the feature's
-      // only failure mode was invisible: "auto title still not here" with nothing in
-      // the log between "side thread: created" and the user's complaint.
+      // only failure mode was invisible: the chip kept its truncated label with nothing
+      // in the log after "side thread: created" to explain it.
       log.session.warn('side thread: no title from the fast model — keeping the truncated label', {
         parentSid, threadId, reason: title ? 'unchanged' : 'no answer',
       });

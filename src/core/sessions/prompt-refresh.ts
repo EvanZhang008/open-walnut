@@ -127,8 +127,8 @@ export function refreshPays(input: {
  * 2026-12-11 (the context audit), for every other task session too: the cost rule kept a worker and a
  * Director on their stored prompts on the reckoning that such a session lives a few compactions. They
  * did not: in 2.3 days a worker compacted 16 times and was restated 27.1K characters each time, a
- * Director 14 times at 15.8K (about 430K and 220K characters). The user: put nothing into the context
- * that is not needed.
+ * Director 14 times at 15.8K (about 430K and 220K characters). Text a session does not need must
+ * stay out of its context.
  */
 export function restatementTooLarge(debtBytes: number): boolean {
   return debtBytes >= MIN_REFRESH_DEBT_BYTES;

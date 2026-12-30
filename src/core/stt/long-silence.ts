@@ -12,14 +12,14 @@
  * times its quietest tenth, at least 0.0015 and under 0.004 RMS), and the
  * 0.3 s at each edge of it are kept, so a word's onset or tail is never touched.
  *
- * Quiet speech is speech too (2026-11-25, the user's 3 s dictation "现在给我一个
- * update 吧。现在是还有什么没有 merge 啊？" came back as "现在给我一个UP日啊！"):
+ * Quiet speech is speech too (on 2026-11-25 a 3 s dictation of two sentences
+ * came back as one short garbled one):
  * a MacBook's built-in mic in the Mac app records about the first 3 s of a take
- * some 14 dB quieter (304 of his 322 takes over 8 s, from 3.0 s on in every one;
- * 8 of 85 on AirPods), so his words there sat at 0.0005 to 0.0018 RMS, under the
+ * some 14 dB quieter (304 of 322 takes over 8 s, from 3.0 s on in every one;
+ * 8 of 85 on AirPods), so the words there sat at 0.0005 to 0.0018 RMS, under the
  * 0.0015 floor, and 1.6 s of them were cut as silence. So in a clip's first 6 s
- * a quiet 3 s stretch whose loud tenth is far above its own quiet tenth (his dimmed
- * words do that, a pause between his words does not) is judged against its own
+ * a quiet 3 s stretch whose loud tenth is far above its own quiet tenth (dimmed
+ * words do that, a pause between words does not) is judged against its own
  * floor; the rest of the clip keeps the clip's level, and zeros a capture delivers
  * never set a level.
  */

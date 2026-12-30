@@ -204,7 +204,7 @@ defineOp({
 });
 
 // The org chart's "+ New VP", "+ New project" and a node's "Name and instructions", for agents as for
-// the user (2026-10-27, the user: "all human action can be done by agent also"). The write records
+// the user: an agent must be able to do every action a person can. The write records
 // who made it; the Org page shows it, and the user may change it back.
 defineOp({
   name: 'org_node_create',
@@ -334,7 +334,7 @@ defineOp({
   tags: { readonly: false, remote: 'allow', primaryOnly: true },
 });
 
-// The report the user asks Main or a lead for (2026-10-31: "give me a report tomorrow morning"):
+// The report the user asks Main or a lead for, at once or for a set time:
 // src/core/org/morning-report.ts, POST /api/v1/org/report.
 defineOp({
   name: 'org_report',

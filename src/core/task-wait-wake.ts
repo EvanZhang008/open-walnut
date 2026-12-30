@@ -6,9 +6,9 @@
  * or the trigger watching it missed it (a wrong check, a paused trigger, the
  * event landing somewhere the check does not look). So the note names every
  * trigger on the task with its state and its last check, and asks the session
- * to look at the thing itself before it parks again. 2026-10-05, the user: keep
- * the clock short, because nobody knows yet whether a new trigger works, and
- * re-check each time it runs out.
+ * to look at the thing itself before it parks again. The clock should be short,
+ * with a re-check each time it runs out, because a new trigger is not yet
+ * known to work.
  *
  * Pure (no imports): task-wait-until.ts reads the triggers and sends the note.
  */
@@ -31,7 +31,7 @@ export interface WatchingTrigger {
 
 /** Whether a trigger watches something outside the task and the user, the only kind that may hold
  *  a park: one on the user's ask or letter is a wait on the user, one on the task's own work is that
- *  work going on (2026-11-18, the user: Waiting only when "he really waits for something external").
+ *  work going on. Waiting is only for a task held up by something external.
  *  Every reader that lets a trigger hold or restore a park asks this. Pure. */
 export function triggerHoldsPark(t: Partial<Pick<WatchingTrigger, 'watchesUser' | 'ownWork'>>): boolean {
   return !t.watchesUser && !t.ownWork;
@@ -46,9 +46,9 @@ export function triggerWatchesOwnWork(t: Partial<Pick<WatchingTrigger, 'ownWork'
 /**
  * Whether a watch of the task's own work stands for that work going on now: it watches its own work
  * and its latest check did not say, after the task's sessions last worked, that nothing is in flight
- * (`"idle": true`, trigger-check-core.ts checkIdleOf). 2026-11-23, the user, of a task that read
- * Working with its session idle and its queue empty: "I don't even know if they are actually working
- * or stopped". The Mac queue arms one such watch for every task that ever used the queue, and it
+ * (`"idle": true`, trigger-check-core.ts checkIdleOf). On 2026-11-23 a task read Working with its
+ * session idle and its queue empty, so the label did not tell whether work was going on or had
+ * stopped. The Mac queue arms one such watch for every task that ever used the queue, and it
  * stays armed until the task completes.
  *
  * `workEndedMs` is when the task's sessions last did work (sessionWorkEndedAtMs, allEndedAtMs): an

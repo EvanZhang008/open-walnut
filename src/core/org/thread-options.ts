@@ -1,7 +1,7 @@
 /**
- * A thread that waits on him carries his answers as options he clicks (2026-11-20, the user, on a
- * VP's thread whose summary listed A (recommended) and B while its card offered only Acknowledge:
- * "if you recommend this, why can I not just click it?").
+ * A thread that waits on him carries his answers as options he clicks, so a recommended answer can be
+ * picked straight from the card (2026-11-20: a VP's thread listed A (recommended) and B in its summary
+ * while its card offered only Acknowledge).
  *
  * `options` on a thread (OrgThread.options) are read by the one reader of a choice's options
  * (ask-options.ts, the report's ask_options too): 1 to ASK_OPTIONS_MAX, kept only while the thread

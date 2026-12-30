@@ -31,7 +31,7 @@ export const AGENT_SEARCH_PROMPT_V = 'v5';
 export { AGENT_SEARCH_MAX_RESULTS };
 
 // v5 (2026-09-05): the answer is a RESULTS LIST, not one pick. A live query
-// ("side quesiton ask walnut") had two genuine matches in the seed; v4's
+// with a misspelled word had two genuine matches in the seed; v4's
 // "Usually ONE result" made the model return only the one whose title shared
 // the user's misspelling, and the IN_PROGRESS task the user actually wanted
 // (a plain "side question" in its title) never showed. Rows now carry

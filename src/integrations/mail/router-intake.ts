@@ -1,5 +1,5 @@
-// Every new mail of a mailbox goes straight to its router (2026-11-14, the user: "my architecture is
-// the mailbox goes directly to the router ... the router itself does the triage"). The intake binds
+// Every new mail of a mailbox goes straight to its router, which does the triage itself
+// (decided 2026-11-14). The intake binds
 // each mailbox to its router and enters each new arrival, in the folders that router watches, as
 // one of its open items; the router's wake then hands it to its owner. Nothing else reads mail on
 // the way: there is no separate triage hop.

@@ -2,9 +2,9 @@
  * An agent saves a new login or key into Walnut Passwords, or a new password for one it already
  * holds (password_save, POST /api/v1/vault/agent/save, `walnut pass save`).
  *
- * Walnut Passwords is the store agents use by default (Evan, 2026-11-30: "it should use walnut
- * password by default unless separately asked"). Before this an agent could read and fill from it
- * but never write to it, so every new or changed login went to Bitwarden by hand (`bw create`).
+ * Walnut Passwords is the store agents use unless a request names another one. Until 2026-11-30
+ * an agent could read and fill from it but never write to it, so every new or changed login went to
+ * Bitwarden by hand (`bw create`).
  *
  *   - A new item is saved without asking: it takes nothing away, the trash undoes it, and the
  *     agent log lists it. A login for a site and username already saved is refused (`exists`,

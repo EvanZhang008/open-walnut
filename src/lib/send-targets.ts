@@ -1,8 +1,9 @@
 /**
  * Whom a session's send went to, read from the call itself.
  *
- * 2026-10-30, the user, of a lead's fold row "Sent 2" and its opened card "To
- * another session": which session? A send names its target in its arguments when
+ * Until 2026-10-30 a lead's fold row said only "Sent 2" and its opened card "To
+ * another session", so neither showed which session got the message. A send
+ * names its target in its arguments when
  * the model wrote them inline (`"to":"<task id>"`), but a model often builds the
  * arguments in a subshell (`task_send "$(python3 -c …)"`) or loops over several
  * targets (`for id in A B; do … "{\"to\":\"$id\"…}"`), and then only the server's

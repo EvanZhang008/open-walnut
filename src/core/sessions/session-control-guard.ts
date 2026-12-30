@@ -4,8 +4,8 @@
  * and are never refused here: the panel's Stop and Restart stay theirs.
  *
  * A session may stop or restart any session a person may, its own lead's and
- * Main's included (2026-10-27, the user: "all human action can be done by agent
- * also"). The one it may not act on is its own: the stop would cut the very
+ * Main's included (since 2026-10-27: every action open to a person is open to
+ * an agent too). The one it may not act on is its own: the stop would cut the very
  * tool call that asked, mid-turn, and a restart would replace the process
  * running it (it completes its task or ends its turn instead). Reads the local
  * stores only, and fails open when a record is missing (a replica's partial

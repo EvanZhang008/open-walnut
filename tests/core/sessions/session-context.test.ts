@@ -404,7 +404,7 @@ describe('buildSessionContext (identity note)', () => {
     // Sonnet and nothing moved it back, so the task woke on Sonnet hours later.
     // 11450 → 12050 (2026-11-17) for the charter's user's-own-yes rule (approval-kinds.ts): anything that
     // involves other people, speaks in the user's name or cannot be undone waits for his own yes, whatever
-    // the Approvals switch says (a lead signed him up for a colleague's office hour in his name).
+    // the Approvals switch says (a lead signed him up for a team event in his name).
     // 12050 → 12300 (2026-11-18) for the ack line's limit: a turn with work left or waiting on the
     // session's own job ends in words, never the ack line (40 of 108 overnight acks followed work). 12,240.
     // 12300 → 13000 (2026-11-20) for the charter's ask-once bullet (answered-there.ts): finish what the

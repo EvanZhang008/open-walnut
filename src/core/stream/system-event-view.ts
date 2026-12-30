@@ -5,8 +5,8 @@
  * (compaction, retries, background tasks, hooks, ...). Everything else used to reach a
  * catch-all that rendered the subtype NAME plus its JSON: `vcs_state_changed
  * {"kind":"push","cwd":"/home/sample/.claude"}` between two step rows, splitting what
- * should have been one row (2026-10-26, the user: "the vcs changes should be combined
- * also"). CLI 2.1.284 reports some thirty subtypes Walnut has no handler for, so the
+ * should have been one row (seen 2026-10-26).
+ * CLI 2.1.284 reports some thirty subtypes Walnut has no handler for, so the
  * same leak was waiting for each of them.
  *
  * The rule now: a line shows only as words the CLI wrote for a person (`content`,

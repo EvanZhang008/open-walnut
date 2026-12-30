@@ -1,10 +1,10 @@
 /**
  * Words other people read go out in the language the user set for them (config
  * `session.outward_language`), the other direction of the reply-language gate (reply-language.ts:
- * words for the user in his language). 2026-11-25, Main for the user, after three slips in one week
- * (his own rule: "English only for code, commits, ... what colleagues see"): a code review's guide
- * quoting a session's Chinese, a ticket's closing note written in Chinese because the session wrote
- * in the user's language, and an English text he was to approve rewritten into Chinese.
+ * words for the user in their language). Added 2026-11-25 after three slips in one week: a code
+ * review's guide quoting a session's Chinese, a ticket's closing note written in Chinese because the
+ * session wrote in the user's language, and an English text awaiting the user's approval rewritten
+ * into Chinese.
  *
  * Held at the send step: a PreToolUse hook (providers/reply-language-hook.ts) pipes the call to
  * reply_language_check, which asks `outwardCall` what in it other people read and refuses the call

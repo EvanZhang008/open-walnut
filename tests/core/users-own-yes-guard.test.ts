@@ -5,7 +5,7 @@
  *
  * 2026-11-17: with approvals off, every lead's default instructions said "An outward message or post
  * is not the user's decision now: do it, or settle a teammate's outward ask without user_words". A VP
- * did just that: it signed the user up for a colleague's office hour and replied "I am signing up" in
+ * did just that: it signed the user up for a team event and replied "I am signing up" in
  * the user's name, and the user found it on the list in the meeting. A step that is irreversible or
  * involves other people needs the user's approval, and a decision made on the user's behalf must be
  * reported to them.

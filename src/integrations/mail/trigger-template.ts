@@ -12,8 +12,8 @@
  * time, and the lookback never reaches behind it. A date in the future (the
  * sender sets it) counts as now, so it cannot push the cursor past real mail.
  *
- * The user's own replies ride along (2026-11-20, the user, after a task asked him for two hours
- * what he had already answered: "after u saw my reply"): mail in the Sent mailbox since the last
+ * The user's own replies ride along (since 2026-11-20, after a task kept asking for two hours
+ * about something the user had already answered by mail): mail in the Sent mailbox since the last
  * delivery comes as items marked `from_user`, so a woken task sees what he already answered there.
  * A trigger watching one correspondent or subject (`from`, `subject`) fires on his reply alone, so
  * a task waiting on his answer hears it; a whole-inbox trigger never wakes for his own mail, which

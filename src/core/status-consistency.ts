@@ -1,7 +1,7 @@
 /**
- * The standing check that every surface shows a task as its facts say (2026-10-30, the user, after a
- * snoozed task still showed as a red Needs you card on the Org page: "why is it still showing here?
- * That doesn't make sense ... fix the real root cause, the foundation").
+ * The standing check that every surface shows a task as its facts say. On 2026-10-30 a snoozed task
+ * still showed as a red Needs you card on the Org page; this checks the state all surfaces share,
+ * so the cause is caught rather than one card.
  *
  * Every surface reads one stored value, `task.user_status` (user-status.ts derives it, user-status-sync.ts
  * stores it); a surface only falls back to the phase for a task with none. So what can go wrong is the

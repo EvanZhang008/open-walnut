@@ -2,9 +2,9 @@
  * Voice recordings are kept for accuracy work, within a limit: once this
  * server holds more than `stt.keep_recordings` (count and size, both stores
  * together: phone takes in the voice archive, web/Mac dictation in
- * tmp/stt-recordings), the oldest go first (2026-10-27, the user: keep "at
- * least a part ... delete the old ones when there are too many"; the Mac's
- * disk had filled that day). Each server judges its own disk: the Mac and the
+ * tmp/stt-recordings), the oldest go first. The limit keeps some recordings
+ * available without letting them fill the disk (the Mac's disk filled on
+ * 2026-10-27). Each server judges its own disk: the Mac and the
  * companion keep their own copies and prune them apart.
  *
  * Never removed: a take still being recorded, transcribed or copied (or

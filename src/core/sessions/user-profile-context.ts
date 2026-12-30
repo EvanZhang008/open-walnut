@@ -5,8 +5,7 @@
  * 2026-10-28 (org reflection): Main is told to keep the user's lasting rules in
  * USER.md (session-context.ts MAIN_TRACKING_LINE), and only the Personal AI's
  * persona read it, frozen at spawn. Leads and workers never saw it, a running
- * session never heard a change, and the user had to repeat a rule ("didn't I
- * already tell you?").
+ * session never heard a change, and the user had to repeat a rule.
  *
  * The block rides the default instructions (session-context.ts), so a running
  * session hears a change through the instruction notice like any rule. Every line

@@ -290,7 +290,7 @@ export function SessionNotesBar({ noteState, expanded, onToggleExpanded, onColla
   // trusted here: expanding unmounts the focused collapsed row, which fires a
   // focusout with relatedTarget=null; whether that lands in the pre- or
   // post-expand render is browser timing, and in real Chrome it landed post-
-  // expand and instantly closed the editor ("it just flashes", 2026-07-30).
+  // expand and instantly closed the editor (seen 2026-07-30).
   // An outside pointerdown has no such race: the opening click already ended
   // by the time this effect registers the listener.
   useEffect(() => {

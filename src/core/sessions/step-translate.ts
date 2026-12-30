@@ -1,11 +1,11 @@
 /**
- * Progress lines in another language than the user's Reply language, translated for him before he
+ * Progress lines in another language than the user's Reply language, translated before the user
  * sees them. A progress line (the words a tool call follows) is no final reply, so the turn-end check
  * never sends it back, and the views leave such a line out (lib/reply-language-live.ts
- * stepMissesScript). 2026-12-02, Walnut VP for the user: leaving it out is only a stop-gap, he reads
- * fewer lines; show it translated instead, by a cheap model, only where he reads it; a translation
- * that fails or comes late leaves the line out as before. No reminder goes to the session (his
- * 11-20 "remove this remidner, we don't need"): only what he reads changes.
+ * stepMissesScript). Leaving it out is only a stop-gap, since the user then sees fewer lines: it is
+ * shown translated instead, by a cheap model, only where the user reads it; a translation
+ * that fails or comes late leaves the line out as before. No reminder goes to the session:
+ * only what the user reads changes.
  *
  * One call translates up to BATCH lines (a JSON array in, one out), on the fast model
  * (fast-model-call.ts), recorded under the usage source `progress-translate`. A translation is kept

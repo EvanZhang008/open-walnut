@@ -1,7 +1,6 @@
 /**
- * A snoozed task is not raised to the user until its snooze runs out (2026-10-30, the user, after
- * snoozing a task for two weeks: "if something you look at is already snoozed, don't remind me again,
- * unless you have a particular reason").
+ * A snoozed task is not raised to the user until its snooze runs out (decided 2026-10-30): the user
+ * has already seen it and put it off, so raising it again before then needs a specific cause.
  *
  * A snooze is a start date still to come (`Task.start_date`, what the task menu's Start / Snooze
  * until and `task_update start_date` write), the task's own or, when it has none, the nearest

@@ -513,7 +513,7 @@ function formatSkillsPrompt(skills: SkillMeta[], preamble: string = LOOP_SKILLS_
 /**
  * The skills index every session engine carries (the Personal AI's persona, Main's, an ask's,
  * an ACP engine's first message alike): one short line per skill, named by its directory, the
- * folder it lives in said once. 2026-11-12, the user: the always-loaded prompt must be short.
+ * folder it lives in said once. Kept small because every request carries it (2026-11-12).
  * The XML form with every whole description and absolute path measured 30 to 49 KB (56 to 60
  * skills) on every request of Main; this one is about 5 KB, held to its cap by prompt-blocks.ts,
  * and a skill's whole text (its description included) is read on demand with skill_read.

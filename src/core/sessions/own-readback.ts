@@ -1,8 +1,8 @@
 /**
  * What Main or a VP keeps across conversations, read back at the start of every new conversation
  * and after every compaction: its own MEMORY.md, the index of its skills, and its recent work in
- * its Threads. 2026-11-08, the user, after the OpenMausBot report: "we can first learn to use the
- * memory and skill system from that for each VP". A bot there sees its memory, its skills' index
+ * its Threads. Decided 2026-11-08, after the OpenMausBot report: the first step is to adopt its
+ * memory and skill system for each VP. A bot there sees its memory, its skills' index
  * and one line per other recent conversation at the start of every session and again after a
  * compaction; a Walnut node saw its MEMORY.md only after a compaction, last in a hook text of
  * 9,500 characters, where the cut took it first, and nothing of it in a new conversation.

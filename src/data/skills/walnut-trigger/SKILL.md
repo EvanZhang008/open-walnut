@@ -456,8 +456,8 @@ Write it in the language you use with the user.
 ## Parking is your call, never the default
 
 A trigger watches; it is no reason by itself to take the task off the user's
-list (2026-10-31, the user: "a trigger does not always mean it goes into wait
-... don't overuse wait"). `trigger_create` parks the task only with
+list. Creating a trigger is not by itself a reason to move a task into wait;
+use wait sparingly. `trigger_create` parks the task only with
 `"wait":true`; `task_update phase=WAITING` parks it too. Park only when the rest
 of the work truly waits on the outside thing **and nothing of this turn is for
 the user to read**. Never in the turn that answers the user's message: they
@@ -496,8 +496,7 @@ user's list. A trigger with `watches` (the user's ask or a letter) never parks.
 
 **Your own build is still your work.** A build, test run, CI run, deploy or land
 of your own change, which you act on when it ends, is not a wait: the user reads
-the task as Working (2026-11-02, the user: "wait is just actually waiting, if it
-is running it should be in progress"). One that runs in this session (a
+the task as Working while it runs. One that runs in this session (a
 `run_in_background` command, a subagent) needs no trigger and no `wait_until`:
 Claude Code wakes the session when it finishes, so just end the turn: on the agent-ack
 line alone when it brought nothing new, never a sentence that it still runs (2026-11-15:
@@ -515,9 +514,8 @@ Walnut keeps a park out of it too: a report on your own work takes
 a park Walnut restored back to In Progress, and an `"own"` trigger never holds a
 park, keeps a routine parked or counts as an outside wait.
 
-**What is a real outside wait, and what is not** (2026-11-18, the user: Waiting
-only when the task "really waits for something external", and the task puts
-itself there):
+**What is a real outside wait, and what is not** (Waiting is only for a task
+blocked on something external, and the task parks itself):
 
 | Waiting (park it yourself) | Not Waiting |
 |---|---|

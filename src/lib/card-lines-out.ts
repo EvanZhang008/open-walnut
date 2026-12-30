@@ -43,8 +43,8 @@ function cardLineMarks(lines: readonly string[], streaming: boolean): Array<'car
 }
 
 /**
- * A reply's hidden text with every card line taken out, held ones too (2026-12-14, the owner: a thread's card line
- * never shows as a raw tag). For a hidden item drawn whole, where no fold holds its card lines (a reply sent back).
+ * A reply's hidden text with every card line taken out, held ones too, so that a thread's card line
+ * never shows as a raw tag. For a hidden item drawn whole, where no fold holds its card lines (a reply sent back).
  * Pure; tests/web/hidden-no-card-lines.test.ts is the guard over the class.
  */
 export function hiddenWithoutCardLines(text: string, streaming = false): string {
