@@ -146,10 +146,12 @@ transferV1Router.post('/tasks/:id/transfer', async (req: Request, res: Response,
     const early = (job.answeredEarly ??= new Set())
     const who = callerSidOrOutside(req) ?? ''
     if ((job.state === 'running' || res.destroyed) && !early.has(who)) {
+      // One that joined another's transfer is told of its own words, not that one's.
+      const joined = early.size > 0
       early.add(who)
       void jobs.transferJobEnd(job).then(() => {
         if (job.state !== 'error') return
-        tellLateFailure(req, job.failure, {
+        tellLateFailure(req, joined && job.error?.code !== 'server_restarting' ? new Error(job.error?.message) : job.failure, {
           taskId: job.taskId, kind: 'transfer', ...(str('message') ? { text: str('message') } : {}),
         })
       })

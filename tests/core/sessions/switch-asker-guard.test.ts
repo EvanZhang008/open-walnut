@@ -36,7 +36,7 @@ describe('a switch that ends without a new session is told to its asker', () => 
       // Both wait a bounded while, then tell what comes later (session-switch-route.ts switchWithin).
       'src/web/routes/engine-switch-v1.ts': 1,
       // The second is a team's members, recorded in line after the answer: a refusal is told (tellSwitchAsker),
-      // a failed run by runInLine, or by the boot's resume after a restart.
+      // a failed run by runLine, or by the boot's resume after a restart.
       'src/web/routes/task-move-v1.ts': 2,
       // `detach`: a refusal is the send's answer, a later failure is told by engine-switch.ts.
       'src/web/routes/session-chat.ts': 1,

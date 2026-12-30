@@ -47,6 +47,9 @@ export function dropSettledCutMoves(tasks: readonly { id: string; engine_switch?
   for (const id of cutMoves.keys()) if (!cut.has(id)) cutMoves.delete(id);
 }
 
+/** The switches this server holds in a line (engine-switch.ts runLine): a resume pass leaves them to it. */
+export const inLine = new Set<string>();
+
 export function isSwitching(taskId: string): boolean {
   return inFlight.has(taskId) || cutMoves.has(taskId);
 }
@@ -83,4 +86,4 @@ export function takesMessages(s: { claudeSessionId?: string; archived?: boolean 
 }
 
 /** Tests only. */
-export function _resetSwitchFlightForTesting(): void { inFlight.clear(); cutMoves.clear(); }
+export function _resetSwitchFlightForTesting(): void { inFlight.clear(); cutMoves.clear(); inLine.clear(); }

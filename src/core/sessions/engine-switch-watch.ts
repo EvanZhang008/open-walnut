@@ -170,15 +170,18 @@ async function resumeSwitches(): Promise<number> {
   // A switch this server runs now is no restart's: the look comes 15 s after the boot, when a switch
   // asked since may still be under way (2026-11-25: its old session was made the task's again
   // under the live run, and the run's resume then met a second active session).
-  const { dropSettledCutMoves, inFlight } = await import('./switch-flight.js');
+  const { dropSettledCutMoves, inFlight, inLine } = await import('./switch-flight.js');
   const tasks = await listTasks();
   dropSettledCutMoves(tasks);
   let n = 0;
   let again = false;
+  const line: Array<{ taskId: string; switchId: string; at: string }> = [];
   for (const task of tasks) {
     const sw = task.engine_switch;
-    if (!sw || (sw.state !== 'pending' && sw.state !== 'switching') || inFlight.has(task.id)) continue;
+    if (!sw || (sw.state !== 'pending' && sw.state !== 'switching') || inFlight.has(task.id) || inLine.has(sw.id)) continue;
     n++;
+    // A team move's members its line had not reached: one after another here too.
+    if (sw.state === 'pending' && sw.in_line) { line.push({ taskId: task.id, switchId: sw.id, at: sw.at }); continue; }
     // One that fails keeps no other waiting, and is looked at again: until it is decided its messages are held and nothing starts.
     try {
       await resumeOne(task, sw);
@@ -186,6 +189,10 @@ async function resumeSwitches(): Promise<number> {
       again = true;
       log.session.warn('engine switch: resuming it after a restart failed; trying again', { taskId: task.id, switchId: sw.id, error: err instanceof Error ? err.message : String(err) });
     }
+  }
+  if (line.length) {
+    const { runLine } = await import('./engine-switch.js');
+    void runLine(line.sort((a, b) => a.at.localeCompare(b.at)));
   }
   if (again) resumeAgain(); else resumeTries = 0;
   if (n > 0) log.session.info('engine switches resumed at startup', { count: n });

@@ -57,11 +57,11 @@ import { writeMarksWhenHere } from './held-session-marks.js';
 import { carryPersonStop } from './person-stop.js';
 import { briefOf, hostPath, landHeldRows, releaseMoveHeld, releaseToOldSession, stashSwitchContext, takeQueuedRows, untilRowHere, writeTaskTranscript, type HeldRow } from './engine-switch-io.js';
 import { newSwitchProgress, pauseForRestart, type SwitchProgress } from './engine-switch-restart.js';
-import { interruptedByShutdown } from '../server-stopping.js';
+import { interruptedByShutdown, isServerStopping } from '../server-stopping.js';
 import { engineSignInOf, SIGN_IN_REQUIRED } from '../../providers/delivery-failure.js';
 import { clearSwitchRunning, markSwitchRunning } from './running-switches.js';
 import { endOfSwitch, isRecordedFailure, noteRecordedFailure, tellSwitchAsker, tellSwitchFailed, type SwitchEnd } from './switch-asker.js';
-import { cutMoveDecided, inFlight, isSwitching, movingFrom, switchingFrom } from './switch-flight.js';
+import { cutMoveDecided, inFlight, inLine, isSwitching, movingFrom, switchingFrom } from './switch-flight.js';
 export { isSwitching, movingFrom, switchingFrom };
 import { settingPreflight, settingRefusal } from './engine-switch-setting.js';
 import { carriesRecords, carryForMove, carryRecordsWanted, stopInDoubtStart } from './engine-switch-records.js';
@@ -146,7 +146,7 @@ export interface EngineSwitchRequest {
    *  the turn. Default: now for a person, turn_end for an agent. A move, and the replaced
    *  session asking for itself (it cannot cut its own turn), always wait. */
   when?: 'now' | 'turn_end';
-  /** Recorded as waiting and not run yet: a team's members move one after another (runInLine), and one
+  /** Recorded as waiting and not run yet: a team's members move one after another (runLine), and one
    *  recorded survives a restart that ends the line. */
   inLine?: boolean;
 }
@@ -507,7 +507,7 @@ async function switchFrom(req: EngineSwitchRequest, task: Task): Promise<EngineS
   const asker = by(req.callerSid, caller.kind === 'session' ? caller.record.taskId : undefined, req.source);
   // A waiting pick gives way to this one: another asker counts on it still, and the same asker's words
   // are not carried when this pick has its own.
-  if (waiting && replaced && (waiting.by !== asker || (waiting.message && message))) {
+  if (waiting && replaced && (waiting.by !== asker || (waiting.typed && message && waiting.display_text !== (req.displayText ?? message)))) {
     void tellSwitchAsker([endOfSwitch(task.id, waiting, `a newer ${move ? 'move' : 'switch'}${asker === 'human' ? ' the user asked for' : ''} took its place`)]);
   }
   // A newer pick with no message of its own replaces a waiting switch: that switch's message goes
@@ -545,8 +545,9 @@ async function switchFrom(req: EngineSwitchRequest, task: Task): Promise<EngineS
     // A switch a setting refuses is refused now, not parked until the turn ends (the run asks again).
     const setting = await settingPreflight({ engine, host }, { engine: old.engine, move }, switchError);
     if (setting) throw await fail(task.id, state, setting.words, setting.as);
+    if (req.inLine) inLine.add(switchId);
     await tm.updateTaskRaw(task.id, { engine_switch: { ...state, ...(req.inLine ? { in_line: true as const } : {}) } }, { source: 'engine-switch', emitEvent: true });
-    // Its asker runs it when its place comes (runInLine); after a restart the boot's resume does.
+    // Its asker runs it when its place comes (runLine); after a restart the boot's resume does.
     if (req.inLine) return { state: 'pending', taskId: task.id, switchId, fromSessionId: old.claudeSessionId, engine, host };
     const { watchPendingSwitch } = await import('./engine-switch-watch.js');
     watchPendingSwitch(task.id, old.claudeSessionId);
@@ -640,16 +641,27 @@ export function runEngineSwitch(taskId: string, state: EngineSwitchState, opts: 
   return work;
 }
 
-/** The place of a switch recorded `inLine` came: it runs (or waits for its turn's end). A failure is told to its asker. */
-export async function runInLine(taskId: string, switchId: string): Promise<void> {
-  const { getTask } = await import('../task-manager.js');
-  const sw = (await getTask(taskId).catch(() => null))?.engine_switch;
-  // Cancelled or replaced while it waited: told by whoever did.
-  if (sw?.id !== switchId || sw.state !== 'pending') return;
-  const state = { ...sw, in_line: undefined };
-  await runEngineSwitch(taskId, state).catch((err: unknown) => {
-    if ((err as { code?: unknown }).code !== 'switch_cancelled') return tellSwitchFailed(taskId, state, err);
-  });
+/**
+ * Switches recorded `inLine`, run one after another: a team move's members, or after a restart those its line had
+ * left. One that waits for its turn's end does not hold the rest. A failure is told to its asker. Never throws.
+ */
+export async function runLine(line: ReadonlyArray<{ taskId: string; switchId: string }>): Promise<void> {
+  for (const m of line) inLine.add(m.switchId);
+  for (const { taskId, switchId } of line) {
+    // This server stops: the boot runs the rest.
+    if (isServerStopping()) return;
+    const { getTask } = await import('../task-manager.js');
+    const sw = (await getTask(taskId).catch(() => null))?.engine_switch;
+    // Cancelled or replaced while it waited: told by whoever did.
+    if (sw?.id === switchId && sw.state === 'pending') {
+      // The wait for its turn's end is counted from now, not from when it joined the line.
+      const state = { ...sw, in_line: undefined, at: new Date().toISOString() };
+      await runEngineSwitch(taskId, state).catch((err: unknown) => {
+        if ((err as { code?: unknown }).code !== 'switch_cancelled') return tellSwitchFailed(taskId, state, err);
+      });
+    }
+    inLine.delete(switchId);
+  }
 }
 
 /**

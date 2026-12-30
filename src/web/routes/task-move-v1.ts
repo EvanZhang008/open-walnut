@@ -12,7 +12,6 @@
 import { Router, type Request, type Response, type NextFunction } from 'express'
 import { thisMachine } from '../../core/own-machine.js'
 import { isFollower } from '../../core/server-role.js'
-import { isServerStopping } from '../../core/server-stopping.js'
 import type { SessionEngine, Task } from '../../core/types.js'
 import { log } from '../../logging/index.js'
 import { endOfFailure, tellSwitchAsker, type SwitchEnd } from '../../core/sessions/switch-asker.js'
@@ -103,13 +102,9 @@ taskMoveV1Router.post('/tasks/:id/move', async (req: Request, res: Response, nex
       await tellSwitchAsker(refused)
       if (work) await work.catch(() => {})
       // A detached move (wait_ms 0) answers while it still copies: the team waits for it to end.
-      const { awaitSwitch, runInLine } = await import('../../core/sessions/engine-switch.js')
+      const { awaitSwitch, runLine } = await import('../../core/sessions/engine-switch.js')
       await awaitSwitch(task.id).catch(() => false)
-      for (const m of line) {
-        // This server stops: the boot runs the rest.
-        if (isServerStopping()) return
-        await runInLine(m.taskId, m.switchId)
-      }
+      await runLine(line)
     })() : null
     followers?.catch(() => {})
     if (!work) {

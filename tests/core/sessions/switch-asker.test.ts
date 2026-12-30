@@ -54,7 +54,7 @@ import { closeDb as closeTaskDb } from '../../../src/core/task-db.js';
 import { closeDb as closeSessionDb } from '../../../src/core/session-db.js';
 import { createSessionRecord, updateSessionRecord, _resetSessionTrackerForTesting } from '../../../src/core/session-tracker.js';
 import { getStore, mutateStore } from '../../../src/core/session-queue-store.js';
-import { cancelPendingSwitch, requestEngineSwitch, runEngineSwitch, runInLine } from '../../../src/core/sessions/engine-switch.js';
+import { cancelPendingSwitch, requestEngineSwitch, runEngineSwitch, runLine } from '../../../src/core/sessions/engine-switch.js';
 import { tellSwitchFailed } from '../../../src/core/sessions/switch-asker.js';
 import { SWITCH_PENDING_MAX_MS, resumeEngineSwitches, watchPendingSwitch } from '../../../src/core/sessions/engine-switch-watch.js';
 import { ServerStoppingError, markServerStopping, resetServerStopping } from '../../../src/core/server-stopping.js';
@@ -203,24 +203,48 @@ describe('a switch that ends after its asker was answered', () => {
     open();
   }, 20_000);
 
-  it('a team\'s member waits in line, on record: run when its place comes, and by the boot when a restart ended the line', async () => {
+  it('a team\'s members wait in line, on record: run one by one when their place comes, never by a resume pass meanwhile', async () => {
     const [a, b] = [await taskWith('worker', 'Fix the parser'), await taskWith('worker-2', 'Fix the lexer')];
-    const first = await ask(a, { inLine: true });
-    await ask(b, { inLine: true });
-    expect([first.state, (await getTask(a)).engine_switch, (await getTask(b)).engine_switch]).toMatchObject(['pending', { state: 'pending', in_line: true }, { state: 'pending', in_line: true }]);
-    await new Promise((r) => setTimeout(r, 300));
+    const line = [];
+    for (const taskId of [a, b]) line.push({ taskId, switchId: (await ask(taskId, { inLine: true })).switchId });
+    for (const id of [a, b]) expect((await getTask(id)).engine_switch).toMatchObject({ state: 'pending', in_line: true });
+    // The pass counts what it takes up: none of these.
+    expect(await resumeEngineSwitches()).toBe(0);
     expect(edges.starts).toEqual([]);
+    // Two hours in line are no wait for a turn: the count starts when its place comes.
+    await updateTaskRaw(b, (cur) => ({ engine_switch: { ...cur.engine_switch!, at: new Date(Date.now() - SWITCH_PENDING_MAX_MS - 1).toISOString() } }), { source: 'ui' });
+    await updateSessionRecord('worker-2', { process_status: 'running' } as never);
     edges.fail = new Error('the engine would not start');
-    await runInLine(a, first.switchId);
+    await runLine(line);
     expect(await inbox(ASKER)).toHaveLength(1);
-    // The line ended with its server; the next one finds the second.
-    edges.fail = undefined;
+    const waits = (await getTask(b)).engine_switch!;
+    expect(waits.state).toBe('pending');
+    expect(waits.in_line).toBeUndefined();
+    expect(Date.now() - Date.parse(waits.at)).toBeLessThan(SWITCH_PENDING_MAX_MS);
+    // One already over never runs again.
+    await runLine([line[0]]);
+    expect(edges.starts).toHaveLength(1);
+  }, 30_000);
+
+  it('a restart that ends a team\'s line leaves none behind: the next server runs them one by one, each failure told once', async () => {
+    const ids = [await taskWith('worker', 'Fix the parser'), await taskWith('worker-2', 'Fix the lexer')];
+    for (const taskId of ids) await ask(taskId, { inLine: true });
+    // The server that held the line is gone, its records are not.
+    _resetSwitchFlightForTesting();
+    let open!: () => void;
+    edges.gate = new Promise<void>((r) => { open = r; });
+    edges.fail = new Error('the engine would not start');
     await resumeEngineSwitches();
-    await vi.waitFor(async () => expect((await getTask(b)).engine_switch?.state).toBe('done'), { timeout: 10_000, interval: 50 });
-    // One already over, or cancelled, never runs again.
-    await runInLine(a, first.switchId);
+    await vi.waitFor(() => expect(edges.starts).toHaveLength(1), { timeout: 10_000, interval: 20 });
+    // Another pass while the first one runs takes nobody out of the line.
+    expect(await resumeEngineSwitches()).toBe(0);
+    expect((await getTask(ids[1])).engine_switch).toMatchObject({ state: 'pending', in_line: true });
+    open();
+    for (const id of ids) await failed(id);
+    await vi.waitFor(async () => expect(await inbox(ASKER)).toHaveLength(2), { timeout: 10_000, interval: 50 });
+    await endKeptWork();
+    expect(await inbox(ASKER)).toHaveLength(2);
     expect(edges.starts).toHaveLength(2);
-    expect(await inbox(ASKER)).toHaveLength(1);
   }, 30_000);
 
   it('cut by this server\'s stop: nothing is said, the next boot runs it again', async () => {
