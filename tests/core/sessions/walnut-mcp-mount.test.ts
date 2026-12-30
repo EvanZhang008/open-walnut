@@ -143,6 +143,7 @@ describe('a hub mount a record kept names this install at every spawn', () => {
     const builders = walk('src').filter((f) => /mcpServers:\s*\{[^;]{0,80}?\bwalnut\b/.test(fs.readFileSync(path.join(ROOT, f), 'utf-8').replace(/\/\/.*$/gm, '')))
     const KINDS: Record<string, string> = {
       'src/core/router/session-policy.ts': 'the host daemon\'s (hostWalnutMcpServer)',
+      'src/core/sessions/personal-ai-lane.ts': 'the host daemon\'s (hostWalnutMcpServer), for the persona on another host',
       'src/core/sessions/profiles.ts': 'the hub\'s (walnutMcpProfile)',
       'src/core/sessions/walnut-mcp-mount.ts': 'adds one of the two to a profile',
     }

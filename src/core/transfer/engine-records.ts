@@ -41,7 +41,7 @@ import { interruptedByShutdown } from '../server-stopping.js';
 import { errClause } from '../../utils/format.js';
 import { LOCAL_HOST } from './planner.js';
 import { transfersDir } from './workspace.js';
-import { heldByPath, type Held } from './held-folder.js';
+import { heldByPath, isWalnutDataFolder, type Held } from './held-folder.js';
 import { forEachBounded } from '../../providers/fs-find-core.js';
 import type { EngineRecordsCarry, MissedPiece } from './carry-types.js';
 export type { EngineRecordsCarry, MissedPiece } from './carry-types.js';
@@ -149,10 +149,17 @@ export function mergeMemoryIndex(carried: string, there: string): string {
   return `${carried.replace(/\n*$/, '\n')}\n${extra.join('\n')}\n`;
 }
 
-/** The setaside name of `p` for this move: `<base>.before-<move><ext>`. */
-export function setAsideName(p: string, moveId: string): string {
+/** The setaside name of `p` for this move: `<base>.before-<move><ext>` (or `.from-<move>`, see freeName). */
+export function setAsideName(p: string, moveId: string, mark: 'before' | 'from' = 'before'): string {
   const ext = path.posix.extname(p);
-  return `${p.slice(0, p.length - ext.length)}.before-${moveId}${ext}`;
+  return `${p.slice(0, p.length - ext.length)}.${mark}-${moveId}${ext}`;
+}
+
+/** A free name beside `p` for what this move sets aside (`mark`: before, what was there; from, what came). */
+async function freeName(io: RecordsIo, host: string, p: string, moveId: string, mark: 'before' | 'from' = 'before'): Promise<string> {
+  let name = setAsideName(p, moveId, mark);
+  for (let k = 2; await io.exists(host, name); k++) name = setAsideName(p, `${moveId}-${k}`, mark);
+  return name;
 }
 
 async function carryMemory(io: RecordsIo, i: CarryRecordsInput, from: string, to: string, out: EngineRecordsCarry): Promise<void> {
@@ -161,6 +168,8 @@ async function carryMemory(io: RecordsIo, i: CarryRecordsInput, from: string, to
   if (found.cut) miss(out, `The folder's memory holds more than ${MEMORY_FILES_MAX} files: only the first ${MEMORY_FILES_MAX} came.`, { kind: 'memory' });
   const m: NonNullable<EngineRecordsCarry['memory']> = { dir: to, files: found.files.length, placed: 0, same: 0, setAside: [], verified: true };
   out.memory = m;
+  // Walnut's data folder: every ask runs there, so its notes may be newer than what this session brings back.
+  const shared = isWalnutDataFolder(i.targetCwd, i.targetHost);
   for (const f of found.files) {
     const target = join(to, f.rel);
     try {
@@ -170,11 +179,18 @@ async function carryMemory(io: RecordsIo, i: CarryRecordsInput, from: string, to
       const there = await io.exists(i.targetHost, target) ? await io.read(i.targetHost, target, MEMORY_FILE_MAX) : null;
       if (there && sha(there) === sha(bytes)) { m.same++; continue; }
       let place = bytes;
+      if (there && shared && f.rel !== 'MEMORY.md') {
+        // Other sessions of that folder read and write this note too: theirs stands, what came is kept beside it.
+        const beside = await freeName(io, i.targetHost, target, i.moveId, 'from');
+        if (await io.write(i.targetHost, beside, bytes) !== sha(bytes)) throw new Error('the copy on the new host does not match');
+        (m.beside ??= []).push(beside);
+        m.placed++;
+        continue;
+      }
       if (there) {
         // The target's own copy is kept, never written over (an older one from an earlier move here, or another; a
         // rerun of this move after a restart sets its first result aside beside the original, never over it).
-        let aside = setAsideName(target, i.moveId);
-        for (let k = 2; await io.exists(i.targetHost, aside); k++) aside = setAsideName(target, `${i.moveId}-${k}`);
+        const aside = await freeName(io, i.targetHost, target, i.moveId);
         await io.rename(i.targetHost, target, aside);
         m.setAside.push(aside);
         if (f.rel === 'MEMORY.md') place = Buffer.from(mergeMemoryIndex(bytes.toString('utf8'), there.toString('utf8')), 'utf8');
@@ -397,16 +413,20 @@ async function copyBehind(io: RecordsIo, host: string, copy: { path: string; byt
 
 /**
  * The second tier's copy: the archived transcript placed where the target's CLI resumes it by id. A file already there is
- * kept and used only when it holds the same bytes (only an earlier try of this move puts this id in the new folder); any
- * other leaves the move to the first tier, as does a copy that does not check out.
+ * used when it holds the same bytes; an older one (an earlier try of a move that failed, after which the old session went
+ * on) is kept beside it under another name, or every later try would find it and be refused. A copy that does not check
+ * out leaves the move to the first tier.
  */
 async function placeForResume(io: RecordsIo, i: CarryRecordsInput, from: { path: string; bytes: number; sha256?: string }, to: string, out: EngineRecordsCarry): Promise<void> {
   try {
     if (!from.sha256) { out.resumeRefused = 'the raw transcript\'s checksum is not known'; return; }
+    let placed = false;
     if (await io.exists(i.targetHost, to)) {
       const there = await io.read(i.targetHost, to, from.bytes + 1);
-      if (!there || there.length !== from.bytes || sha(there) !== from.sha256) { out.resumeRefused = `another transcript of this session is already at ${to}`; return; }
-    } else {
+      placed = !!there && there.length === from.bytes && sha(there) === from.sha256;
+      if (!placed) await io.rename(i.targetHost, to, await freeName(io, i.targetHost, to, i.moveId));
+    }
+    if (!placed) {
       const r = await io.relay(i.targetHost, from.path, i.targetHost, to);
       if (r.sha256 !== from.sha256) { out.resumeRefused = `the copy at ${to} did not check out`; return; }
     }
@@ -496,7 +516,8 @@ export function recordsLines(c: EngineRecordsCarry): string[] {
   const lines: string[] = [];
   if (c.memory && c.memory.files) {
     lines.push(`Claude Code's memory of the old folder (${c.memory.files} file(s)) is in place for this folder at ${c.memory.dir}`
-      + `${c.memory.setAside.length ? `; what this host held there before is kept beside it (${c.memory.setAside.map((p) => path.posix.basename(p)).join(', ')})` : ''}.`);
+      + `${c.memory.setAside.length ? `; what this host held there before is kept beside it (${c.memory.setAside.map((p) => path.posix.basename(p)).join(', ')})` : ''}`
+      + `${c.memory.beside?.length ? `; where a note differs from the one here, this host's stands and the one that came is beside it (${c.memory.beside.map((p) => path.posix.basename(p)).join(', ')}): merge what is still true` : ''}.`);
   }
   if (c.transcript) {
     const beside = c.sidecar?.files ? `, with its subagents' transcripts and tool results beside it (${c.sidecar.files} file(s))` : '';

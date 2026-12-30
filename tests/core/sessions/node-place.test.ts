@@ -101,7 +101,7 @@ describe('a lead moved to another host', () => {
 });
 
 describe('recordedNodeHost', () => {
-  it('only for an own-folder node; a removed or turned-off host, or a __local__ another machine wrote, is not known', async () => {
+  it('only for a node or an ask; a removed or turned-off host, or a __local__ another machine wrote, is not known', async () => {
     const here = await readMachineId();
     const t = await lead();
     await updateTaskRaw(t.id, nodeRecord('local'), { source: 'fixture' });
@@ -112,7 +112,9 @@ describe('recordedNodeHost', () => {
     for (const host of ['off', 'retired-box']) {
       expect(await nodeHostNow({ org_role: 'lead', node_place: { host } }), host).toBeUndefined();
     }
-    expect(recordedNodeHost({ org_role: 'main', node_place: { host: 'cloud' } })).toBeUndefined();
+    // Main and an ask keep the host a move took them to, though they have no folder of their own.
+    expect(recordedNodeHost({ org_role: 'main', node_place: { host: 'cloud' } })).toBe('cloud');
+    expect(recordedNodeHost({ walnut_agent: true, node_place: { host: 'cloud' } })).toBe('cloud');
     expect(recordedNodeHost({ node_place: { host: 'cloud' } })).toBeUndefined();
     expect(recordedNodeHost({ org_role: 'router', node_place: { host: 'cloud' } })).toBe('cloud');
   });

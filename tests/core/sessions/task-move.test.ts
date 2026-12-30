@@ -2699,6 +2699,19 @@ describe('task_move carrying Claude Code\'s own records (an org node following a
     expect(fs.existsSync(path.join(W.homes.__local__, '.claude', 'projects', enc(taskDir), 'memory', 'codename.md'))).toBe(true);
   }, 120_000);
 
+  it('asked to continue the same conversation, one too long to go as text moves whole, with no experiment on', async () => {
+    W.claudeVersion = '2.1.322 (Claude Code)';
+    const { taskId } = await vpInTaskDir();
+    W.history[SID] = Array.from({ length: 40 }, (_, i) => [
+      { role: 'user', text: `Round ${i + 1}: check the parser`, timestamp: `2026-10-31T05:${String(i).padStart(2, '0')}:00Z` },
+      { role: 'assistant', text: `Round ${i + 1} done. ${'word '.repeat(4_000)}`, timestamp: `2026-10-31T05:${String(i).padStart(2, '0')}:30Z` },
+    ]).flat() as never;
+    await expect(requestEngineSwitch({ taskId, engine: 'claude', host: 'cloud', source: 'test' })).rejects.toMatchObject({ code: 'conversation_too_long' });
+    const r = await requestEngineSwitch({ taskId, engine: 'claude', host: 'cloud', source: 'test', sameConversation: true });
+    expect(r).toMatchObject({ state: 'done' });
+    expect(W.starts.at(-1)?.forkedFromSessionId).toBe(SID);
+  }, 120_000);
+
   it('the second tier: the new session forks the old transcript placed under its folder, and its context says only what came', async () => {
     W.experimental = { move_resumes_transcript: true };
     W.claudeVersion = '2.1.322 (Claude Code)';
@@ -3835,4 +3848,109 @@ describe('a team move shows where each task stands (Task.team_move)', () => {
     await followTeamMoves({ boot: true });
     expect((await recordOf(t.lead)).members[0]).toMatchObject({ state: 'failed', code: 'interrupted' });
   }, 120_000);
+});
+
+// 2026-12-30: Main runs in Walnut's data folder, a git repository. Read as a checkout others share, a
+// move would have packed what Main had edited there (memory, notes) for the other host and then
+// cleared it from the data folder; and a move back would have left Main in its task directory.
+describe('Main and an ask move off the machine that holds the data folder, and back', () => {
+  beforeEach(() => { __setHostProbeForTesting(async () => ({ reachable: true })); });
+  afterEach(() => { __setHostProbeForTesting(null); });
+
+  const PRIVATE = 'PRIVATE-LINE the user keeps here';
+  /** Every file under `dir` whose text holds `needle`. */
+  function holding(dir: string, needle: string): string[] {
+    if (!fs.existsSync(dir)) return [];
+    return fs.readdirSync(dir, { recursive: true, withFileTypes: true }).filter((e) => e.isFile())
+      .map((e) => path.join(e.parentPath, e.name)).filter((f) => fs.readFileSync(f).includes(needle));
+  }
+  const snapshot = (files: string[]) => Object.fromEntries(files.map((f) => [f, fs.readFileSync(path.join(WALNUT_HOME, f), 'utf8')]));
+
+  for (const [name, fields] of [
+    ['Main', { title: 'CEO', project: 'Ask Walnut', walnut_agent: true, org_role: 'main' }],
+    ['an ask', { title: 'Which tasks moved?', project: 'Ask Walnut', walnut_agent: true }],
+  ] as const) {
+    it(`${name}: nothing of the data folder rides or is cleared, and it comes back to the data folder with its conversation`, async () => {
+      const { task } = await addTask(fields as never);
+      const taskId = task.id;
+      const sid = 'data-folder-sid';
+      // The data folder as it is on a real install: a repository, with files the session edited by its tools.
+      write(path.join(WALNUT_HOME, 'memory', 'MEMORY.md'), 'before\n');
+      execFileSync('git', ['init', '-q', WALNUT_HOME], { env: gitChildEnv(env) });
+      git(WALNUT_HOME, ['add', 'memory/MEMORY.md']);
+      git(WALNUT_HOME, ['commit', '-q', '-m', 'data']);
+      write(path.join(WALNUT_HOME, 'memory', 'MEMORY.md'), `${PRIVATE}\n`);
+      write(path.join(WALNUT_HOME, 'artifacts', 'report.md'), `${PRIVATE} in a report\n`);
+      W.changes = [{ repoRoot: WALNUT_HOME, label: 'data', kind: 'git', files: [{ relPath: 'memory/MEMORY.md' }, { relPath: 'artifacts/report.md' }] }];
+      const before = snapshot(['memory/MEMORY.md', 'artifacts/report.md']);
+      // Its own draft, in its task directory: that is its work, and rides.
+      write(path.join(W.homes.__local__, 'tasks', taskId, 'draft.md'), 'a draft of its own\n');
+      await updateTaskRaw(taskId, { cwd: WALNUT_HOME } as never);
+      await createSessionRecord(sid, taskId, 'Ask Walnut', WALNUT_HOME);
+      await updateSessionRecord(sid, { process_status: 'idle', messageCount: 2 } as never);
+      W.owner.set(sid, { alive: true, hold: 'idle' });
+      W.history[sid] = [
+        { role: 'user', text: 'Remember the word HERON.', timestamp: '2026-12-30T01:00:00Z' },
+        { role: 'assistant', text: 'HERON it is.', timestamp: '2026-12-30T01:00:05Z' },
+      ];
+
+      const there = await requestEngineSwitch({ taskId, engine: 'claude', host: 'cloud', message: 'Carry on there.', source: 'test' });
+      expect(there).toMatchObject({ state: 'done', host: 'cloud' });
+      const cloudDir = `${W.homes.cloud}/tasks/${taskId}`;
+      expect(W.starts[0]).toMatchObject({ host: 'cloud', cwd: cloudDir });
+      expect(String(W.starts[0].message)).toContain('HERON');
+      expect(fs.readFileSync(`${cloudDir}/draft.md`, 'utf8')).toBe('a draft of its own\n');
+      // Nothing of the data folder on the other host or in the transfer files, nothing even packed from it.
+      expect(holding(W.homes.cloud, PRIVATE)).toEqual([]);
+      const { transfersDir } = await import('../../../src/core/transfer/workspace.js');
+      expect(holding(transfersDir('__local__'), PRIVATE)).toEqual([]);
+      expect(W.packs.filter((p) => p.cwd.startsWith(WALNUT_HOME))).toEqual([]);
+      // And the data folder is exactly as it was.
+      expect(snapshot(['memory/MEMORY.md', 'artifacts/report.md'])).toEqual(before);
+      expect(there.moved?.join(' ')).toContain('nothing of it was copied and nothing in it changed');
+      // Its folder is not the folder its subtasks inherit; the host it runs on is recorded.
+      let now = await getTask(taskId);
+      expect(now.cwd).toBe(WALNUT_HOME);
+      expect(now.node_place).toMatchObject({ host: 'cloud' });
+      // A fresh start that names no host goes where it runs now, in its own directory there.
+      const { resolveTaskLaunchReadOnly } = await import('../../../src/core/sessions/task-launch-plan.js');
+      expect(await resolveTaskLaunchReadOnly(now, { taskIdPrefix: taskId, source: 'test' })).toMatchObject({ host: 'cloud', cwd: cloudDir });
+      // The console sends the folder on record with that host: the rule still wins.
+      expect(await resolveTaskLaunchReadOnly(now, { taskIdPrefix: taskId, source: 'test', host: 'cloud', cwd: WALNUT_HOME })).toMatchObject({ host: 'cloud', cwd: cloudDir });
+
+      const cloudSid = there.sessionId!;
+      W.owner.set(cloudSid, { alive: true, hold: 'idle' });
+      W.changes = [];
+      W.history[cloudSid] = [
+        { role: 'user', text: 'Carry on there. And the second word is OSPREY.', timestamp: '2026-12-30T02:00:00Z' },
+        { role: 'assistant', text: 'HERON and OSPREY.', timestamp: '2026-12-30T02:00:05Z' },
+      ];
+      write(`${cloudDir}/made-there.md`, 'made on the other host\n');
+
+      const back = await requestEngineSwitch({ taskId, engine: 'claude', host: 'local', message: 'Carry on here.', source: 'test' });
+      expect(back).toMatchObject({ state: 'done', host: '__local__', fromSessionId: cloudSid });
+      // Where it ran before the move, not its task directory; what it made there came along.
+      expect(W.starts[1]).toMatchObject({ host: '__local__', cwd: WALNUT_HOME });
+      expect(String(W.starts[1].message)).toContain('OSPREY');
+      expect(fs.readFileSync(path.join(W.homes.__local__, 'tasks', taskId, 'made-there.md'), 'utf8')).toBe('made on the other host\n');
+      expect(snapshot(['memory/MEMORY.md', 'artifacts/report.md'])).toEqual(before);
+      now = await getTask(taskId);
+      expect(now.cwd).toBe(WALNUT_HOME);
+      expect(now.node_place).toMatchObject({ host: '__local__' });
+      expect(await resolveTaskLaunchReadOnly(now, { taskIdPrefix: taskId, source: 'test' })).toMatchObject({ host: '', cwd: WALNUT_HOME });
+      // Every session of the way is still the task's, oldest first: no part of the chat is lost.
+      const rows = (await getSessionsForTask(taskId)).map((r) => r.claudeSessionId);
+      expect(new Set(rows)).toEqual(new Set([sid, cloudSid, back.sessionId]));
+      expect((await taskConversation(taskId))?.claudeSessionId).toBe(back.sessionId);
+    }, 120_000);
+  }
+
+  it('a repository under the data folder (a plugin\'s) still moves as any checkout does', async () => {
+    const { isWalnutDataFolder } = await import('../../../src/core/transfer/held-folder.js');
+    expect(isWalnutDataFolder(WALNUT_HOME, '__local__')).toBe(true);
+    expect(isWalnutDataFolder('/Users/me/.open-walnut/', 'cloud')).toBe(true);
+    expect(isWalnutDataFolder('/Users/me/.open-walnut/plugins/marina', '__local__')).toBe(false);
+    expect(isWalnutDataFolder(WALNUT_HOME, 'cloud')).toBe(false);
+    expect(isWalnutDataFolder('/Users/me/.open-walnut-worktrees/marina', '__local__')).toBe(false);
+  });
 });

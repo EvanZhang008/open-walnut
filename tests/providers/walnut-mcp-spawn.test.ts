@@ -225,8 +225,10 @@ describe('a RUNNING process without the mount gets it before its next turn, with
     try {
       const profile: SessionProfile = { mcpServers: { walnut: hostWalnutMcpServer() } }
       const { config, session } = await spawnMcpConfig('t-live-blocked', { profile, message: 'snapshot-clean-turn:one' })
-      // The profile's own mount goes as it is: no list name, so its server reads no host list.
-      expect(config?.mcpServers.walnut).toEqual(hostWalnutMcpServer())
+      // The profile's own mount, with the names of its tool lists as an ordinary session's has (it starts with the
+      // host's last list while the leader cannot answer).
+      expect(config?.mcpServers.walnut).toMatchObject(hostWalnutMcpServer())
+      expect(Object.keys(config?.mcpServers ?? {})).toEqual(['walnut'])
       await waitUntil(() => results >= 1, 15000, 'first result')
       const { getSessionByClaudeId } = await import('../../src/core/session-tracker.js')
       let verdict: string | undefined

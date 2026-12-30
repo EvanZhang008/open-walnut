@@ -69,7 +69,7 @@ export { isSwitching, movingFrom, switchingFrom };
 import { settingPreflight, settingRefusal } from './engine-switch-setting.js';
 import { carryShortfall, fellThrough, guardsConversation, lossRefusal, moveShortfall, writesSummary, type Shortfall } from './engine-switch-loss.js';
 import { writeHandoffSummary, type HandoffSummary } from './handoff-summary.js';
-import { carriesRecords, carryForMove, carryRecordsWanted, stopInDoubtStart } from './engine-switch-records.js';
+import { carriesRecords, carryForMove, carryRecordsWanted, notContinuedText, resumeTranscriptOn, stopInDoubtStart } from './engine-switch-records.js';
 import { FIRST_STEP_LINK_WAIT_MS, MOVE_LINK_WAIT_MS, noLinkWait, withLinkWait } from '../transfer/link-wait.js';
 import { errClause, clause } from '../../utils/format.js';
 import { homeWritesStopped } from '../../lib/leader-clocks.js';
@@ -154,6 +154,9 @@ export interface EngineSwitchRequest {
   /** A move also carries Claude Code's own records of the session's folder (engine-switch-records.ts);
    *  unset: the `move_carries_engine_data` experiment decides. */
   carryRecords?: boolean;
+  /** A move that must continue the same conversation: its new session forks the old transcript (with the records),
+   *  and a move that cannot is refused, never sent on as text (engine-switch-records.ts resumeTranscriptOn). */
+  sameConversation?: boolean;
   /** The session's queued messages go with the switch instead of holding it for the turn they would
    *  start: they were held on purpose (a resume held for a Mac, sessions/mac-resume-hold.ts). */
   queueRides?: boolean;
@@ -498,6 +501,13 @@ async function switchFrom(req: EngineSwitchRequest, task: Task): Promise<EngineS
   if (blocker) {
     throw new EngineSwitchError(move ? `${blocker}.` : `${blocker}. A switch keeps the task on its host; to move the work, use task_move.`, 409, 'engine_not_on_host');
   }
+  // Asked before the old session is touched; the run asks again (the host's CLI may have changed by then).
+  if (move && req.sameConversation) {
+    if (req.brief) throw new EngineSwitchError('A move either continues the same conversation or starts from a summary of it: leave out same_conversation or carry', 400, 'bad_carry');
+    const can = resolveEngine(old.engine) !== 'claude' || engine !== 'claude' ? { ok: false, why: 'only a Claude Code session continues in Claude Code' }
+      : lost ? { ok: false, why: `${oldHost} cannot be reached, and its transcript is there` } : await resumeTranscriptOn(host, { asked: true });
+    if (!can.ok) throw new EngineSwitchError(notContinuedText(host, can.why), 409, 'conversation_not_continued');
+  }
   await refuseUnofferedModel(engine, req.model, host, old.cwd ?? await cwdHere(task));
   const waiting = task.engine_switch?.state === 'pending' ? task.engine_switch : undefined;
   const hold: SwitchHold = lost ? 'free' : await switchHold(old, { queue: !req.queueRides, detail: move });
@@ -557,7 +567,7 @@ async function switchFrom(req: EngineSwitchRequest, task: Task): Promise<EngineS
       ...(toCwd && (fresh || move) ? { cwd: toCwd } : {}),
     },
     ...(req.brief ? { brief: true as const } : req.carry ? { carry: req.carry } : {}),
-    ...(move ? { move: true, from_host: oldHost, ...(old.cwd ? { from_cwd: old.cwd } : {}), ...(await carryRecordsWanted(req.carryRecords) ? { carry_records: true } : {}), ...(fellThrough(task.engine_switch, old.claudeSessionId) && await writesSummary() ? { as_text: true as const } : {}) } : {}),
+    ...(move ? { move: true, from_host: oldHost, ...(old.cwd ? { from_cwd: old.cwd } : {}), ...(await carryRecordsWanted(req.carryRecords || req.sameConversation) ? { carry_records: true } : {}), ...(req.sameConversation ? { same_conversation: true as const } : fellThrough(task.engine_switch, old.claudeSessionId) && await writesSummary() ? { as_text: true as const } : {}) } : {}),
     ...(req.queueRides ? { queue_rides: true as const } : {}),
     ...(move && req.overrideReadiness ? { override_readiness: true as const } : {}),
     ...(lost ? { from_host_lost: lost } : {}),
@@ -894,6 +904,11 @@ async function execute(taskId: string, state: EngineSwitchState, opts: SwitchRun
     } catch (err) {
       throw await fail(taskId, state, err);
     }
+  }
+  // Asked again after a wait for the turn or a restart, still before the old session is touched.
+  if (state.same_conversation && !state.from_host_lost) {
+    const can = await resumeTranscriptOn(host, { asked: true });
+    if (!can.ok) throw await fail(taskId, state, new EngineSwitchError(notContinuedText(host, can.why), 409, 'conversation_not_continued'));
   }
   const plan = await planCarry(old, state, engine, host);
   if (plan.refusal) throw await fail(taskId, state, plan.refusal.words, plan.refusal.as);
@@ -1242,6 +1257,8 @@ async function handOver(
  * `summarise` when its session writes a summary first. A check that breaks judges nothing: prepare reads it again.
  */
 async function planCarry(old: SessionRecord, state: EngineSwitchState, engine: SessionEngine, host: string): Promise<{ short: Shortfall | null; summarise: boolean; refusal?: { words: Error; as: Error } }> {
+  // It goes on in the old transcript or not at all: never as a summary, whatever is found while it runs.
+  if (state.same_conversation) return { short: null, summarise: false };
   const summaries = await writesSummary();
   if (state.brief) return { short: null, summarise: summaries };
   const short = await moveShortfall(old, state, { engine, host }, async () => (await keptSettings(old, state, engine, host)).model).catch((err: unknown) => {
@@ -1380,6 +1397,20 @@ async function prepare(task: Task, old: SessionRecord, rows: SessionRecord[], st
     };
     log.session.info('task move: work moved', { taskId: task.id, switchId: state.id, from: oldHost, to: host, cwd: work.cwd, pieces: work.pieces.length, applied: work.pieces.filter((p) => p.applied).length });
   }
+  // The folder rule its start goes by (org-own-folder.ts): Main or an ask back on the machine that holds Walnut's data
+  // folder runs in that folder again, and a VP, lead, router or ask elsewhere in its own task directory, whatever
+  // repository its old session ran in. Known before the records are carried: they are placed for the folder it starts in.
+  if (state.move && moveMeta && moved && !state.to.cwd) {
+    const { ownFolderStartCwd } = await import('./org-own-folder.js');
+    const rule = await ownFolderStartCwd(task, host === LOCAL_HOST ? undefined : host, {});
+    const home = rule && rule.kind !== 'person' ? rule.cwd : null;
+    if (home && home !== cwd) {
+      const line = `The session runs in ${home}, ${rule?.kind === 'data' ? 'Walnut\'s data folder, where it runs on this machine' : 'its own task directory'}; the work that came along is in ${cwd ?? 'the task directory'}.`;
+      moved = [...moved, line];
+      moveMeta = { ...moveMeta, cwd: home, work: [...moveMeta.work, line] };
+      cwd = home;
+    }
+  }
   // A folder the asker named (a transfer to another directory): the new session runs there.
   if (state.to.cwd && state.to.cwd !== cwd) {
     const { ensureCwd } = await import('./ensure-cwd.js');
@@ -1441,6 +1472,9 @@ async function prepare(task: Task, old: SessionRecord, rows: SessionRecord[], st
     const carried = await carryForMove({ old, state, host, cwd, messages: ctx.messages, ...(sourceTaskDir ? { sourceTaskDir } : {}), ...(held !== undefined ? { held } : {}), ...(ownCwd ? {} : { sharedCwd: true }) });
     records = carried.carry;
     moveMeta.records = carried.lines;
+  }
+  if (state.same_conversation && !records?.resumed) {
+    throw new EngineSwitchError(notContinuedText(label(host), records?.resumeRefused ?? 'its transcript did not come'), 409, 'conversation_not_continued');
   }
   const running = await describeRunning({
     live: state.left_running, messages: ctx.messages, from: label(oldHost), ...(oldHost === LOCAL_HOST && host !== oldHost ? { fromThere: 'the main machine' } : {}), hostLost: !!lostHost,

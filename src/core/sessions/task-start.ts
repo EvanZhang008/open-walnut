@@ -761,8 +761,9 @@ async function startSessionForTaskNow(params: SessionStartParams, picked: { spli
       await validateInboxStartBoundary(task.id, params.startAttemptId);
     }
     // A VP, lead or router runs where this start puts it: its next start that names no host goes there too.
-    const { runsInOwnFolder } = await import('./org-own-folder.js');
-    const nodePlace = runsInOwnFolder(task) ? nodeRecord(launch.host || '__local__') : {};
+    // Main or an ask records it once it runs, or ran, on another host than the data folder's.
+    const { hasFolderRule, runsInOwnFolder } = await import('./org-own-folder.js');
+    const nodePlace = runsInOwnFolder(task) || (hasFolderRule(task) && (launch.host || task.node_place)) ? nodeRecord(launch.host || '__local__') : {};
     const claimed = await withInboxStartAuthorization(task.id, params.startAttemptId, () => updateTaskRaw(task.id, {
       last_start: attempt, launch_source: launchSource, ...nodePlace, ...(params.queuedAt ? { start_queue: null as never } : {}), }, {
       source: 'task-start', shouldUpdate: (current) => current.last_start?.id === task.last_start?.id
@@ -1439,5 +1440,9 @@ async function prepareLaunch(task: Task, params: SessionStartParams, area?: Rout
     if ('error' in made) throw new QuickStartError(`Task ${task.id} needs a cwd on host "${launch.host}": its task directory there could not be made (${made.error}). Pass cwd.`, made.status);
   }
   const { createTaskDir, cwdByPerson, ...resolved } = launch;
-  return { ...resolved, profile: undefined as SessionProfile | undefined, ...(cwdByPerson ? { cwdByPerson: resolved.cwd } : {}) };
+  // Main or an ask speaks as its Walnut agent in every session it gets: the one a move, a switch back
+  // to this engine or a fresh start makes, not only the one its first launch made (quick-start.ts).
+  const { agentProfileForStart } = await import('./personal-ai-lane.js');
+  const profile: SessionProfile | undefined = isAcpEngine(resolveEngine(params.engine)) ? undefined : await agentProfileForStart(task, launch.host || undefined);
+  return { ...resolved, profile, ...(cwdByPerson ? { cwdByPerson: resolved.cwd } : {}) };
 }

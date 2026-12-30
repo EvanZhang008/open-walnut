@@ -48,8 +48,11 @@ describe('takeoverPlace', () => {
       // A move that names a folder records that folder on the new host.
       expect(takeoverPlace({ org_role }, { move: true, to: to('/srv/marina') }, '__local__', 'cloud', '/srv/tasks/t1')).toMatchObject({ cwd: '/srv/marina', cwd_place: { host: 'cloud', cwd: '/srv/marina' } });
     }
-    // Main keeps Walnut's data folder: not an own folder, the rule for a task.
-    expect(takeoverPlace({ org_role: 'main' }, { move: true, to: to() }, '__local__', 'cloud', '/srv/main')).toMatchObject({ cwd: '/srv/main', cwd_place: { host: 'cloud', cwd: '/srv/main' } });
+    // Main and an ask: their folder is Walnut's data folder, or their task directory on another host. Neither is
+    // a folder of the task to record; the host is.
+    for (const who of [{ org_role: 'main' as const, walnut_agent: true }, { walnut_agent: true }]) {
+      expect(takeoverPlace(who, { move: true, to: to() }, '__local__', 'cloud', '/srv/main')).toEqual({ node_place: { host: 'cloud' } });
+    }
   });
 
   it('an engine switch in the same place writes nothing, whatever folder its new session reports', () => {

@@ -685,9 +685,11 @@ experiment on). The server runs from `promoted` on and the commit may land after
   `--resume <old id> --fork-session --session-id <new id>` (`startSessionForTask` `forkedFromSessionId`). Its context
   says only where it runs now and what came along, never the turns again (`renderResumedMoveContext`). Only on a
   Claude Code version checked to do it (`MOVE_RESUME_VERSIONS`: 2.1.322 and 2.1.356, read from the target host's engine probe),
-  through the CLI start path (not a host that judges its own starts, nor the SDK session server: both would start a
-  fresh session), and never for a scoped conversation; any other case, or a copy that could not be placed, moves as
-  the first tier and the log says why. Checked on the real CLI with fake data: an idle fork of a placed copy, started
+  through the CLI start path (not the SDK session server, which would start a fresh session; a host that judges its own
+  starts forks once its build takes what this server read of the old session, `StartBundle` `sourceScope`), and never
+  for a scoped conversation; any other case, or a copy that could not be placed, moves as the first tier and the log
+  says why. A move asked with `same_conversation: true` (`task_move`) takes this tier without the experiment, and where
+  it cannot it is refused (409 `conversation_not_continued`), before the old session stops when that is known by then. Checked on the real CLI with fake data: an idle fork of a placed copy, started
   the way the runner starts it, answers from the old conversation under the new id; with no copy in place the CLI ends
   at once ("No conversation found"), which is why the copy is checked before the start. The CLI writes a fork's own
   transcript only with its first line, so a moved node whose CLI ends before its first message (an idle timeout, a

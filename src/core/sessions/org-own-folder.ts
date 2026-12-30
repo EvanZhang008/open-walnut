@@ -8,7 +8,9 @@
  * auto memory, all of it for a session whose work is to hand work to teams. A lead used to start
  * where any task starts (its own recorded folder, else its project's default folder), so the
  * Walnut VP ran in the repository. Main starts as a Personal AI ask in Walnut's data folder
- * (ask-launch-plan.ts) and keeps it.
+ * (ask-launch-plan.ts) and keeps it, on the machine that holds that folder. On any other host (a
+ * move there: 2026-12-30) there is no such folder, so Main, like every ask, runs in its own task
+ * directory there, and a move back puts it in the data folder again (`dataFolderFor`).
  *
  * Two places, one rule (`runsInOwnFolder`):
  *  - every start decides the folder through `ownFolderStartCwd` (task-launch-plan.ts for
@@ -35,6 +37,8 @@ import { isOrgNode } from '../org/org-enabled.js'
 import { isPersonSource } from './send-sent-by.js'
 import { DEFAULT_ENGINE } from '../agents/engine-registry.js'
 import { cliHostOf } from './session-row-owner.js'
+import { livesInDataFolder } from './folder-record.js'
+export { livesInDataFolder }
 import { nestedToldOf } from './told-copies.js'
 
 const isLocal = (host?: string | null) => !host || host === '__local__' || host === 'local'
@@ -44,6 +48,21 @@ const ROOT_ASK_MS = 8_000
 /** A VP, lead or router node: its own folder. Main keeps Walnut's data folder. */
 export function runsInOwnFolder(task: Pick<Task, 'org_role'> | null | undefined): boolean {
   return isOrgNode(task) && task?.org_role !== 'main'
+}
+
+/**
+ * A task whose session's folder is a rule of its own, so it is never the folder its subtasks
+ * inherit: a VP, lead or router (its task directory), Main or an ask (Walnut's data folder, or its
+ * task directory on another host). The host it runs on is Task.node_place.
+ */
+export function hasFolderRule(task: Pick<Task, 'org_role' | 'walnut_agent'> | null | undefined): boolean {
+  return runsInOwnFolder(task) || livesInDataFolder(task)
+}
+
+/** Walnut's data folder, when that is where this task's session belongs on `host`; else null. */
+export async function dataFolderFor(task: Pick<Task, 'org_role' | 'walnut_agent'>, host: string | null | undefined): Promise<string | null> {
+  if (!livesInDataFolder(task) || !isLocal(host)) return null
+  return (await import('../../constants.js')).WALNUT_HOME
 }
 
 /**
@@ -90,28 +109,32 @@ export type OwnFolderStart =
   | { kind: 'own'; cwd: string | null }
   /** A person picked the folder for this start: kept, and kept by later spawns. */
   | { kind: 'person' }
+  /** Main or an ask on this machine, with no folder named: Walnut's data folder, which exists. */
+  | { kind: 'data'; cwd: string }
 
 /**
- * The folder rule of a start, for every start path. Null: not a VP/lead/router node, the plan's
- * own folder stands. Throws when the node's folder on a remote host cannot be learnt: starting it
+ * The folder rule of a start, for every start path. Null: a task with no such rule (or an ask on
+ * this machine whose start names its folder), the plan's own folder stands. Throws when the node's folder on a remote host cannot be learnt: starting it
  * in a repository instead is the thing this rule exists to stop. `preview`: a plan shown before
  * anything starts, which never waits on a host link and answers with no folder when the host has
  * not said its root.
  */
 export async function ownFolderStartCwd(
-  task: Pick<Task, 'id' | 'org_role'>,
+  task: Pick<Task, 'id' | 'org_role' | 'walnut_agent'>,
   host: string | null | undefined,
   params: { cwd?: string; cwdChosen?: boolean; callerSid?: string; source?: string },
   opts: { preview?: boolean } = {},
 ): Promise<OwnFolderStart | null> {
-  if (!runsInOwnFolder(task)) return null
+  if (!hasFolderRule(task)) return null
   const named = params.cwd !== undefined
   if (named && personNamedCwd(params)) return { kind: 'person' }
+  const data = await dataFolderFor(task, host)
+  if (data) return named ? null : { kind: 'data', cwd: data }
   const cwd = await ownDirOn(task.id, host || '__local__', !opts.preview)
   if (!cwd && opts.preview) return { kind: 'own', cwd: null }
   if (!cwd) {
     const { QuickStartError } = await import('./quick-start.js')
-    throw new QuickStartError(`Task ${task.id} is a VP or lead, which runs in its own task directory, and ${host} has not said where task directories live yet; try again once the host is connected.`, 503)
+    throw new QuickStartError(`Task ${task.id} runs in its own task directory there, and ${host} has not said where task directories live yet; try again once the host is connected.`, 503)
   }
   if (named && trimSlash(params.cwd ?? '') !== trimSlash(cwd)) {
     log.session.info('org node start: its own folder instead of the one named', { taskId: task.id, named: params.cwd, cwd, source: params.source })

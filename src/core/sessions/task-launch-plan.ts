@@ -106,7 +106,7 @@ export async function resolveTaskLaunchReadOnly(task: Task, params: SessionStart
     if (yields) cwd = undefined;
     else pair = undefined;
   }
-  // A VP, lead or router runs in its own task directory on the host it last ran on (Task.node_place:
+  // A VP, lead or router (and Main or an ask that was moved) runs on the host it last ran on (Task.node_place:
   // a move, its starts), not where its folder is, unless the start names a host or a person its folder.
   const { nodeHostNow } = await import('./folder-host.js');
   const nodeHost = !wsPlace && !params.workspace && params.host === undefined && !(params.cwd !== undefined && params.cwdChosen)
@@ -137,6 +137,8 @@ export async function resolveTaskLaunchReadOnly(task: Task, params: SessionStart
   // A preview on a host that has not said its root: no folder yet, the start learns it.
   const ownFolderPending = own?.kind === 'own' && !own.cwd;
   if (own?.kind === 'own') { cwd = own.cwd ?? undefined; createTaskDir = true; }
+  // Main or an ask on the machine that holds Walnut's data folder.
+  if (own?.kind === 'data') cwd = own.cwd;
   // A named remote host with no folder of this task's there: the task's own directory on it.
   if (!cwd && onHost && host && !ownFolderPending) {
     const { taskDirForHost } = await import('./task-dir-place.js');

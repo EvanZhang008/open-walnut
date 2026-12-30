@@ -66,8 +66,9 @@ export function recordedFolderHost(
 
 /**
  * Task.node_place: where a VP, lead or router node itself runs (its own task directory on that
- * host, org-own-folder.ts), apart from `cwd`, the folder its subtasks inherit. `machine` as for a
- * FolderPlace. Written on a move and on its starts; read only for such a node, never inherited.
+ * host, org-own-folder.ts), apart from `cwd`, the folder its subtasks inherit; also where Main or an
+ * ask runs once it was moved off the machine that holds Walnut's data folder. `machine` as for a
+ * FolderPlace. Written on a move and on its starts; read only for such a task, never inherited.
  */
 export interface NodePlace { host: string; machine?: string }
 
@@ -77,16 +78,25 @@ export function nodeRecord(host: string): { node_place: NodePlace } {
 }
 
 /**
- * The host an own-folder node (org_role lead or router: a VP is a lead) runs on, or undefined when
- * not known: no place recorded, not such a node, a host `usable` says is gone, or this machine's
+ * Main, or an ask of a Walnut agent: a session whose folder is Walnut's data folder, on the machine
+ * that holds it (ask-launch-plan.ts ASK_LAUNCH_CWD). A VP or lead is none, however it was made.
+ */
+export function livesInDataFolder(task: { org_role?: string; walnut_agent?: boolean } | null | undefined): boolean {
+  if (!task) return false;
+  return task.org_role === 'main' || (task.walnut_agent === true && task.org_role !== 'lead' && task.org_role !== 'router');
+}
+
+/**
+ * The host an own-folder node (org_role lead or router: a VP is a lead), Main or an ask runs on, or
+ * undefined when not known: no place recorded, not such a task, a host `usable` says is gone, or this machine's
  * name written on another machine (the same rules as recordedFolderHost).
  */
 export function recordedNodeHost(
-  task: { org_role?: string; node_place?: NodePlace | null },
+  task: { org_role?: string; walnut_agent?: boolean; node_place?: NodePlace | null },
   opts: { usable?: (host: string) => boolean; here?: string } = {},
 ): string | undefined {
   const place = task.node_place;
-  if (task.org_role !== 'lead' && task.org_role !== 'router') return undefined;
+  if (task.org_role !== 'lead' && task.org_role !== 'router' && !livesInDataFolder(task)) return undefined;
   if (!place || typeof place !== 'object' || typeof place.host !== 'string') return undefined;
   const host = hostKey(place.host);
   if (host === LOCAL) return !opts.here || typeof place.machine !== 'string' || place.machine === opts.here ? host : undefined;

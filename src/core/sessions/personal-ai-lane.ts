@@ -36,12 +36,13 @@ import { promptRollback } from './prompt-blocks.js';
 
 const LANE_EFFORTS: ReadonlySet<string> = new Set(['low', 'medium', 'high', 'xhigh', 'max']);
 import { buildCompactSessionSkillsPrompt, buildSessionSkillsPrompt } from '../skill-loader.js';
-import type { SessionEngine } from '../types.js';
+import type { SessionEngine, SessionProfile, Task } from '../types.js';
 import { engineCaps, isAcpEngine, resolveEngine } from '../agents/engine-registry.js';
 import { resolveDefaultEngine } from '../agents/default-engine.js';
 import { buildAskProfilePrefix } from './ask-profile-prefix.js';
 import { log } from '../../logging/index.js';
 import { execHostOf } from './session-row-owner.js';
+import { livesInDataFolder } from './folder-record.js';
 import { armWait, keepStoreWork, storeWork } from '../../lib/kept-work.js';
 
 /** The lane key a Personal AI conversation's session is bound to. */
@@ -332,7 +333,7 @@ export const LANE_MEMORY_HEADER = '## Standing memory (injected by Walnut)';
  *
  * Never throws — a missing file contributes nothing.
  */
-export async function buildLaneMemoryContext(homeDir: string = WALNUT_HOME, opts?: { omitUser?: boolean }): Promise<string> {
+export async function buildLaneMemoryContext(homeDir: string = WALNUT_HOME, opts?: { omitUser?: boolean; elsewhere?: boolean }): Promise<string> {
   const readOr = async (rel: string): Promise<string> => {
     try { return (await fs.readFile(path.join(homeDir, rel), 'utf-8')).trim(); } catch { return ''; }
   };
@@ -340,13 +341,19 @@ export async function buildLaneMemoryContext(homeDir: string = WALNUT_HOME, opts
     readOr('memory/MEMORY.md'),
     opts?.omitUser ? '' : readOr('memory/USER.md'),
   ]);
-  return laneMemoryContextOf(memoryMd, userMd);
+  return laneMemoryContextOf(memoryMd, userMd, { elsewhere: opts?.elsewhere });
 }
 
-/** The standing memory block for these two documents (buildLaneMemoryContext's text). */
-export function laneMemoryContextOf(memoryMd: string, userMd: string): string {
-  const intro = 'Walnut injects this at session start — standing context, the same role the old per-turn memory sections played. The live files under your working directory are the source of truth; your edits to them are picked up on the next session start.';
-  const daily = 'Daily activity logs live in memory/daily/<date>.md — Read recent ones on demand when the user asks "what happened / what did I do".';
+/**
+ * The standing memory block for these two documents (buildLaneMemoryContext's text). `elsewhere`: the
+ * session runs on another host than Walnut's data folder, so no file it could read there is named.
+ */
+export function laneMemoryContextOf(memoryMd: string, userMd: string, opts: { elsewhere?: boolean } = {}): string {
+  const intro = opts.elsewhere
+    ? 'Walnut injects this at session start. You run on another machine than the one that holds Walnut\'s data folder, so these documents are not files here: read them with memory_read and change them with memory_write.'
+    : 'Walnut injects this at session start — standing context, the same role the old per-turn memory sections played. The live files under your working directory are the source of truth; your edits to them are picked up on the next session start.';
+  const daily = opts.elsewhere ? 'For "what happened / what did I do", read the tasks and their conversations with search, task_list and task_history.'
+    : 'Daily activity logs live in memory/daily/<date>.md — Read recent ones on demand when the user asks "what happened / what did I do".';
   const user = userMd ? `### User profile (memory/USER.md)\n\n${userMd}` : '';
   const memory = memoryMd ? `${GLOBAL_MEMORY_HEADING}\n\n${memoryMd}` : '';
   // The rollback switch keeps the order from before the caps.
@@ -639,6 +646,55 @@ export function contextHoldsRouting(
   return personaLeftRoutingOut(record.profile?.systemPrompt);
 }
 
+/**
+ * The Walnut agent's profile for a session of `task` on `host` (undefined: this machine): the persona
+ * with its standing memory and skills index, and Walnut's MCP mount. On another host the persona names
+ * no file of the data folder, and the mount is that host's own `walnut mcp-server`: this machine's
+ * program does not exist there.
+ */
+async function agentProfileOn(
+  task: Pick<Task, 'agent_id'>, host: string | undefined,
+  beside: { userInSessionContext: boolean; routingInSessionContext: boolean },
+  servesMcp: () => Promise<boolean>,
+): Promise<SessionProfile> {
+  const config = await getConfig();
+  const agentId = task.agent_id || 'general';
+  if (!host) return (await buildLaneProfile(config, agentId, beside)).profile;
+  const [{ buildSessionSkillsPromptElsewhere }, { hostWalnutMcpServer }] = await Promise.all([import('../skill-loader.js'), import('./walnut-mcp-mount.js')]);
+  const { profile } = await buildLaneProfile(config, agentId, {
+    ...beside,
+    skillsIndex: await buildSessionSkillsPromptElsewhere().catch(() => ''),
+    memoryContext: await buildLaneMemoryContext(WALNUT_HOME, { omitUser: beside.userInSessionContext, elsewhere: true }).catch(() => ''),
+  });
+  const { mcpServers: _here, ...rest } = profile;
+  return await servesMcp() ? { ...rest, mcpServers: { walnut: hostWalnutMcpServer() } } : rest;
+}
+
+/** Whether `host`'s Walnut server serves `walnut mcp-server`; undefined while it is not linked. */
+async function hostServesWalnutMcp(host: string): Promise<boolean | undefined> {
+  const [{ getConnectedDaemonConnection }, { WALNUT_MCP_CAPABILITY }] = await Promise.all([
+    import('../../providers/daemon-connection.js'), import('./walnut-mcp-mount.js'),
+  ]);
+  return getConnectedDaemonConnection(host)?.hasCapability(WALNUT_MCP_CAPABILITY);
+}
+
+/**
+ * The profile a start of `task` on the native engine spawns with when the task is Main or an ask, else
+ * undefined. A move to another host, an engine switch back and a fresh start all make a new session
+ * through startSessionForTask, which gave it none: the session kept the task and its conversation and
+ * lost who it is (2026-12-30, read in the code before Main's first move). Never fails the start.
+ */
+export async function agentProfileForStart(task: Pick<Task, 'id' | 'org_role' | 'walnut_agent' | 'agent_id'>, host: string | undefined): Promise<SessionProfile | undefined> {
+  if (!livesInDataFolder(task)) return undefined;
+  try {
+    return await agentProfileOn(task, host, { userInSessionContext: true, routingInSessionContext: task.org_role === 'main' },
+      async () => await hostServesWalnutMcp(host!) !== false);
+  } catch (err) {
+    log.session.warn('Ask Walnut: the persona could not be built; the session starts without it', { taskId: task.id, host, error: err instanceof Error ? err.message : String(err) });
+    return undefined;
+  }
+}
+
 /** Last drift-repair attempt per session — the check reads skills + memory
  *  files, so once per TTL per session is plenty (a lane re-resolves every turn;
  *  this is the equivalent budget for quick-start walnut sessions). */
@@ -672,6 +728,10 @@ export async function refreshWalnutSessionProfile(sessionId: string): Promise<vo
     // Lanes have their own repair in resolveLane; ACP has no profile channel;
     // a record without a stamped prompt was never a persona session.
     if (!record || record.lane || !record.profile?.systemPrompt) return;
+    // A session its host runs and judges keeps the profile its start was given: the leader built it for that host,
+    // and the row's profile is the host's to write. Rebuilt on the host (an idle compaction or a timed continue
+    // sends there), it would name the host's own files and tools as Walnut's; rebuilt here, the write is dropped.
+    if (record.judge === 'host') return;
     if (isAcpEngine(resolveEngine(record.engine))) return;
     if (!record.taskId) return;
     const { getTask } = await import('../task-manager.js');
@@ -683,19 +743,16 @@ export async function refreshWalnutSessionProfile(sessionId: string): Promise<vo
     const { WALNUT_PROMPT_MARK } = await import('./session-context.js');
     const userInSessionContext = hasWalnutContext(record, WALNUT_PROMPT_MARK);
     const routingInSessionContext = userInSessionContext && contextHoldsRouting(record);
-    let { profile } = await buildLaneProfile(await getConfig(), task.agent_id || 'general', { userInSessionContext, routingInSessionContext });
-    // An ask on another host (WP12: started there while the Mac was away) takes no walnut
-    // MCP mount, as no session this Mac runs on a remote host does: its walnut tools are
-    // the `walnut` CLI there, which the host's daemon points at its gateway socket. This
-    // Mac's execPath does not exist there, and the host's own app would talk to that
-    // host's 127.0.0.1:3456. A record that holds a mount loses it here, before a cold
-    // resume reads it.
-    let mountChanged = false;
-    if (execHostOf(record)) {
-      const { mcpServers: _mac, ...rest } = profile;
-      profile = rest;
-      mountChanged = record.profile.mcpServers !== undefined;
-    }
+    // An ask on another host: one started there while the Mac was away (WP12) took no walnut MCP
+    // mount and keeps none (its tools are the `walnut` CLI there), one moved or started there by this
+    // server took the host's own (agentProfileOn). A record that holds this machine's mount, whose
+    // program does not exist there, loses it here, before a cold resume reads it.
+    const host = execHostOf(record);
+    const { isHostWalnutMount } = await import('./walnut-mcp-mount.js');
+    const held = record.profile.mcpServers?.walnut;
+    const profile = await agentProfileOn(task, host, { userInSessionContext, routingInSessionContext },
+      async () => isHostWalnutMount(held) && await hostServesWalnutMcp(host!) !== false);
+    const mountChanged = !!host && JSON.stringify(record.profile.mcpServers) !== JSON.stringify(profile.mcpServers);
     if (record.profile.systemPrompt === profile.systemPrompt && !mountChanged) return;
     // Persona only. An Ask Walnut session's effort is the user's (its launch
     // memory or the session picker — see ask-walnut-launch), never the lane

@@ -683,6 +683,16 @@ export async function buildSessionSkillsPrompt(): Promise<string> {
   return text;
 }
 
+/**
+ * The same index for a session on another host than this machine's skill folders: each skill under the
+ * name skill_read takes, no folder of this machine named.
+ */
+export async function buildSessionSkillsPromptElsewhere(): Promise<string> {
+  return formatSessionIndexNow((await getPromptSkills()).map((s) => ({ ...s, name: s.dirName, location: SKILLS_ELSEWHERE })));
+}
+/** Where the index says those skills are: read with skill_read, no file on the session's host. */
+export const SKILLS_ELSEWHERE = '(on the Walnut machine: read one with skill_read)';
+
 /** The short form an ACP engine read on its first message, for the rollback switch only (buildLaneProfile compactSkills). */
 export async function buildCompactSessionSkillsPrompt(): Promise<string> {
   if (cachedCompactPrompt !== undefined) return cachedCompactPrompt;

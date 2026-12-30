@@ -21,6 +21,7 @@ const KNOWN: Record<string, string[]> = {
     'src/core/sessions/engine-switch-watch.ts updateTaskRaw',
     'src/core/sessions/engine-switch.ts updateTaskRaw',
     'src/core/sessions/quick-start.ts updateTaskRaw',
+    'src/core/sessions/quick-start.ts updateTaskRaw',
     'src/core/sessions/task-start.ts updateTaskRaw via nodePlace',
     'src/core/transfer/move-unstarted.ts updateTaskRaw',
   ],

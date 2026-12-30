@@ -102,6 +102,7 @@ defineOp({
     team: z.boolean().optional().describe('Move every open task under this one too'),
     when: z.enum(['now', 'turn_end']).optional().describe('"now": stop its running turn and move at once (a move that already waits runs now). Default "turn_end". Your own session always waits for your turn'),
     preview: z.boolean().optional().describe('Only say what would stop or stay behind, and what holds the move; nothing moves'),
+    same_conversation: z.boolean().optional().describe('true: the new session continues the same Claude Code conversation, every turn of it, or the move is refused and the task stays. Unset: where that is not possible the conversation goes as text, which leaves out the oldest turns of a long one'),
     user_request: z.string().optional().describe('The user\'s words asking for the move, quoted (recorded with it)'),
     reason: z.string().max(200).optional().describe('Why, in a few words ("to run browser tests"): the session shows who asked and why, so the user never reads it as their own doing'),
     check_only: z.boolean().optional().describe('Move nothing: answer what the move would meet there. `blockers` refuse it (host away, engine missing or signed out, disk full), `warnings` do not (busy, or what that host lacks of the task\'s MCP servers, instructions, hooks, plugins, skills and tools: `gaps`), `unknown` could not be read'),

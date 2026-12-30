@@ -47,6 +47,9 @@
  * turns ("elsewhere ask 1", "elsewhere reply 1.") join the transcript with nothing said on this CLI's
  * output, as when a person runs the session in a terminal of their own. "<path>.written" says they are in.
  *
+ * "please recall" says what this CLI has of its conversation, the turns it was started with (its fork's
+ * copy) and those it ran since: "echo: recalled <the start of each earlier reply, as JSON, oldest first>".
+ *
  * "please plan <text>" answers "echo: planned" with an ExitPlanMode call whose plan is "# Plan" and
  * the text, as a plan turn files it in the transcript.
  *
@@ -102,6 +105,10 @@ if (argv.includes('--fork-session') && flag('--resume') && !fs.existsSync(transc
   }
 }
 let parent = null
+// What "please recall" says: the start of each earlier reply, oldest first.
+const known = []
+const learn = (reply) => { if (reply.startsWith('echo: ') && !reply.startsWith('echo: recalled')) known.push(reply.slice(6, 30)) }
+const learnRows = (lines) => { for (const l of lines) { try { const r = JSON.parse(l); if (r.type === 'assistant') for (const b of r.message.content) if (b.type === 'text') learn(b.text) } catch { /* not a reply */ } } }
 const lastUuid = (lines) => { try { return JSON.parse(lines[lines.length - 1]).uuid || null } catch { return null } }
 try { parent = lastUuid(fs.readFileSync(transcript, 'utf8').trim().split('\n')) } catch { /* a new session */ }
 // `--resume <id> --resume-session-at <uuid>` (a rewind): the conversation is loaded up to that row, as the real CLI
@@ -112,7 +119,7 @@ if (forkPending && resumeAt) {
   const at = forkPending.findIndex((l) => { try { return JSON.parse(l).uuid === resumeAt } catch { return false } })
   if (at >= 0) forkPending = forkPending.slice(0, at + 1)
 }
-if (forkPending) parent = lastUuid(forkPending)
+if (forkPending) { parent = lastUuid(forkPending); learnRows(forkPending) }
 else if (resumeAt) parent = resumeAt
 function writeFork() {
   if (!forkPending) return
@@ -301,8 +308,13 @@ function runNext() {
     setTimeout(() => { finish('echo: left'); leaveElsewhere(Number(left[1]), left[2]) }, THINK_MS)
     return
   }
+  if (/(^|\n)please recall\b/i.test(words)) {
+    setTimeout(() => finish(`echo: recalled ${JSON.stringify(known)}`), THINK_MS)
+    return
+  }
   setTimeout(() => finish(`echo: ${words}`), THINK_MS)
   function finish(reply, blocks = []) {
+    learn(reply)
     // "FILL ...": the request read a nearly full window from a one-hour cache, so an idle compaction is due (idle-compaction.ts).
     const full = /^FILL\b/.test(words.trim())
     const usage = { input_tokens: 1, output_tokens: 1, ...(full ? { cache_read_input_tokens: 172_000, cache_creation_input_tokens: 2_000, cache_creation: { ephemeral_1h_input_tokens: 2_000, ephemeral_5m_input_tokens: 0 } } : {}) }

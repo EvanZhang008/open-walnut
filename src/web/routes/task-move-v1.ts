@@ -2,13 +2,15 @@
  * Move a task to another host in one step (core/sessions/engine-switch.ts, `move`), and
  * read every host's load (core/hosts/placement.ts).
  *
- *   POST /tasks/:id/move   { host, text?, engine?, model?, carry?, team?, when?, preview?, wait_ms?, user_request?, reason?, override_readiness?, check_only? }
+ *   POST /tasks/:id/move   { host, text?, engine?, model?, carry?, team?, same_conversation?, when?, preview?, wait_ms?, user_request?, reason?, override_readiness?, check_only? }
  *                          → 200 done (same task id, its new session, what moved), 202 pending
  *                          (its turn ends first) or moving (still copying after wait_ms).
  *                          wait_ms 0: 202 switching once the move is checked and under way.
  *                          when 'now': a running turn is stopped and the new session goes on from it
  *                          (a move that already waits runs now). Default: it waits for the turn.
  *                          `preview: true`: nothing moves; what holds it, and what stops or stays behind.
+ *                          `same_conversation: true`: the new session continues the old transcript itself, or the
+ *                          move is refused (409 conversation_not_continued) and the task stays.
  *                          A task with no session yet: 200 placed (its start goes there; nothing runs now).
  *                          A finished task moves without a turn. `team: true` moves every open task under
  *                          it with it, one after another (`team`), and names the ones it leaves (`team_left`).
@@ -178,6 +180,7 @@ taskMoveV1Router.post('/tasks/:id/move', async (req: Request, res: Response, nex
     const caller = callerSid(req)
     const userWords = typeof body.user_request === 'string' ? body.user_request : undefined
     const reason = typeof body.reason === 'string' && body.reason.trim() ? body.reason : undefined
+    const same = body.same_conversation === true ? { sameConversation: true } : {}
     const waitFor = Math.min(Math.max(Number(body.wait_ms ?? 25_000) || 0, 0), 180_000)
     // wait_ms 0 answers once the move is checked and under way: a refusal still answers as one.
     const override = body.override_readiness === true ? { overrideReadiness: true } : {}
@@ -186,7 +189,7 @@ taskMoveV1Router.post('/tasks/:id/move', async (req: Request, res: Response, nex
     }
     const carry = body.carry === 'summary' ? { brief: true } : body.carry === 'whole' ? { carry: 'whole' as const } : {}
     const ask = () => requestEngineSwitch({
-      ...override, taskId: task.id, engine, host, message: textFor(task), ...carry, ...(userWords ? { userWords } : {}), ...(reason ? { reason } : {}), ...(waitFor === 0 ? { detach: true } : {}), ...(when ? { when } : {}),
+      ...override, taskId: task.id, engine, host, message: textFor(task), ...carry, ...(userWords ? { userWords } : {}), ...(reason ? { reason } : {}), ...(waitFor === 0 ? { detach: true } : {}), ...(when ? { when } : {}), ...same,
       ...(typeof body.model === 'string' && body.model ? { model: body.model } : {}),
       callerSid: caller, callerUnproven: callerUnprovenOf(req), source,
     })
@@ -221,7 +224,7 @@ taskMoveV1Router.post('/tasks/:id/move', async (req: Request, res: Response, nex
         if (teamId && !await stillNext(task.id, teamId, t.id)) continue
         try {
           const r = await requestEngineSwitch({
-            ...override, taskId: t.id, engine: resolveEngine((await taskConversation(t.id))?.engine), host, message: textFor(t), inLine: true, ...carry,
+            ...override, taskId: t.id, engine: resolveEngine((await taskConversation(t.id))?.engine), host, message: textFor(t), inLine: true, ...carry, ...same,
             ...(userWords ? { userWords } : {}), ...(reason ? { reason } : {}), callerSid: caller, callerUnproven: callerUnprovenOf(req), source,
           })
           line.push({ taskId: t.id, switchId: r.switchId })

@@ -168,7 +168,9 @@ describe('a move a server stop cuts short is paused for the next boot', () => {
       "throw await fail(taskId, state, new EngineSwitchError('The session this switch started from is gone or already replaced', 409, 'switch_stale'));",
       // execute: a setting refuses the start, right after the claim (nothing done yet).
       'if (setting) throw await fail(taskId, state, setting.words, setting.as);',
-      // execute: part of the conversation would be lost, right after it (nothing done yet).
+      // execute: a move that must continue the conversation and cannot, asked again there (nothing done yet).
+      "if (!can.ok) throw await fail(taskId, state, new EngineSwitchError(notContinuedText(host, can.why), 409, 'conversation_not_continued'));",
+      // execute: part of the conversation would be lost, right after them (nothing done yet).
       'if (plan.refusal) throw await fail(taskId, state, plan.refusal.words, plan.refusal.as);',
     ])
   })

@@ -19,6 +19,7 @@
  *                    outside it             → stays, named, unless it is asked for apart
  *                  Everything else stays and is never read.
  */
+import fs from 'node:fs';
 import path from 'node:path';
 import type { SessionRecord } from '../types.js';
 import { ownGroups } from './own-files.js';
@@ -60,11 +61,17 @@ const under = (child: string, parent: string): string | null => {
  */
 export function isWalnutDataFolder(dir: string, host: string): boolean {
   const d = dir.replace(/\/+$/, '');
-  return /\/\.open-walnut$/.test(d) || (host === LOCAL_HOST && !!d && d === WALNUT_HOME.replace(/\/+$/, ''));
+  return /\/\.open-walnut$/.test(d) || (host === LOCAL_HOST && !!d && dataFolderPaths().includes(d));
 }
 
 const inWalnutData = (dir: string, host: string): boolean =>
-  /\/\.open-walnut(\/|$)/.test(dir) || (host === LOCAL_HOST && under(dir, WALNUT_HOME.replace(/\/+$/, '')) !== null);
+  /\/\.open-walnut(\/|$)/.test(dir) || (host === LOCAL_HOST && dataFolderPaths().some((d) => under(dir, d) !== null));
+
+/** This machine's data folder as it is named, and as its real path when it is a link (a session's folder may be recorded by either). */
+function dataFolderPaths(): string[] {
+  const named = WALNUT_HOME.replace(/\/+$/, '');
+  return fs.existsSync(named) ? [named, fs.realpathSync(named)] : [named];
+}
 
 /** Why a folder is never copied whole: everyone on the machine works in it, or it is Walnut's own data (of which nothing rides at all). */
 export type Held = 'shared' | 'data';

@@ -695,7 +695,7 @@ async function startQuickly(params: QuickStartParams): Promise<Task> {
     const inWorkspace = !!updatedTask.workspace && !!cwd && belongsToWorkspace(updatedTask.workspace, cwd);
     if (!conversation && !inWorkspace) {
       // A VP or lead runs in its own task directory unless a person named this folder (org-own-folder.ts).
-      const { ownFolderStartCwd } = await import('./org-own-folder.js');
+      const { ownFolderStartCwd, livesInDataFolder } = await import('./org-own-folder.js');
       const own = await ownFolderStartCwd(updatedTask, host, { cwd, cwdChosen: params.cwdChosen, callerSid: params.callerSid, source });
       if (own?.kind === 'own') {
         const { ensureTaskDirOnHost } = await import('./task-dir-place.js');
@@ -707,6 +707,10 @@ async function startQuickly(params: QuickStartParams): Promise<Task> {
         updatedTask = (await updateTaskRaw(updatedTask.id, nodeRecord(host || '__local__'), { source })).task ?? updatedTask;
       } else if (own?.kind === 'person') {
         cwdByPerson = cwd;
+      } else if (updatedTask.node_place && livesInDataFolder(updatedTask)) {
+        // Main or an ask that once ran on another host starts here again.
+        const { nodeRecord } = await import('./folder-record.js');
+        updatedTask = (await updateTaskRaw(updatedTask.id, nodeRecord('__local__'), { source })).task ?? updatedTask;
       }
     }
     if (conversation) {

@@ -98,10 +98,10 @@ export function fellThrough(last: EngineSwitchState | undefined, sid: string): b
  * through later, prepare's own check holds, and the next try is planned as text (`as_text`, fellThrough).
  */
 export async function moveShortfall(
-  old: SessionRecord, state: Pick<EngineSwitchState, 'move' | 'carry_records' | 'from_host_lost' | 'as_text'>, to: { engine: SessionEngine; host: string }, model: () => Promise<string | undefined>,
+  old: SessionRecord, state: Pick<EngineSwitchState, 'move' | 'carry_records' | 'from_host_lost' | 'as_text' | 'same_conversation'>, to: { engine: SessionEngine; host: string }, model: () => Promise<string | undefined>,
 ): Promise<Shortfall | null> {
   if (!state.move) return null;
-  if (!state.as_text && carriesRecords(state, old.engine, to.engine) && (await resumeTranscriptOn(to.host)).ok) return null;
+  if (!state.as_text && carriesRecords(state, old.engine, to.engine) && (await resumeTranscriptOn(to.host, { asked: !!state.same_conversation })).ok) return null;
   const { getSessionByClaudeId, getSessionsForTask } = await import('../session-tracker.js');
   const [ctx, named, rows, now] = await Promise.all([
     state.from_host_lost ? readCachedContext(old) : readActiveContext(old), model(), old.taskId ? getSessionsForTask(old.taskId) : [], getSessionByClaudeId(old.claudeSessionId),

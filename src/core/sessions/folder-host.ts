@@ -21,8 +21,8 @@ export async function folderHostNow(task: Pick<Task, 'cwd' | 'cwd_place'>): Prom
   return recordedFolderHost(task, { here, usable: (h) => !!hosts?.[h] && hosts[h]!.enabled !== false });
 }
 
-/** The host an own-folder node runs on (folder-record.ts recordedNodeHost), with the same rules. */
-export async function nodeHostNow(task: Pick<Task, 'org_role' | 'node_place'>): Promise<string | undefined> {
+/** The host an own-folder node, Main or an ask runs on (folder-record.ts recordedNodeHost), with the same rules. */
+export async function nodeHostNow(task: Pick<Task, 'org_role' | 'walnut_agent' | 'node_place'>): Promise<string | undefined> {
   if (!recordedNodeHost(task)) return undefined;
   const here = await (await import('../machine-id.js')).readMachineId().catch(() => undefined);
   let hosts: Record<string, { enabled?: boolean } | undefined> | undefined;

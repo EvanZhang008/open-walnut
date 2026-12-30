@@ -12689,10 +12689,14 @@ export class ClaudeCodeSession {
     host: string | null | undefined,
   ): Promise<void> {
     try {
-      const { withWalnutMcpMount, currentHubMounts } = await sessionPort().launch.loadWalnutMcpMount()
+      const { withWalnutMcpMount, currentHubMounts, isHostWalnutMount } = await sessionPort().launch.loadWalnutMcpMount()
       const input = await this.walnutMountInput(profile, host)
       let mcpServers: Record<string, import('../core/types.js').SessionMcpServer>
-      if (profile?.mcpServers?.walnut) {
+      if (profile?.mcpServers && !profile.areaId && isHostWalnutMount(profile.mcpServers.walnut)) {
+        // A profile that names the host's own server (Main or an ask on another host): the same server, with its listing
+        // key as an ordinary session's there has. A router's area profile goes as it is.
+        mcpServers = profile.mcpServers
+      } else if (profile?.mcpServers?.walnut) {
         const current = currentHubMounts(profile.mcpServers, input)
         if (!current) return
         log.session.info('spawn: the Walnut MCP mount names this install, not the one its profile was built by', {

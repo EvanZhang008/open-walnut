@@ -123,8 +123,9 @@ async function skipOf(
   // A VP or lead is not placed by load: it runs in its own task directory (org-own-folder.ts) on the
   // host its launch plan names (task-launch-plan.ts: its task folder's recorded host when known,
   // else the project's default host).
-  const { runsInOwnFolder } = await import('./org-own-folder.js');
-  if (runsInOwnFolder(task)) return 'org-own-folder';
+  // Nor is Main or an ask: it runs in Walnut's data folder, or on the host it was moved to.
+  const { hasFolderRule, runsInOwnFolder } = await import('./org-own-folder.js');
+  if (runsInOwnFolder(task) || (hasFolderRule(task) && launch.host)) return 'org-own-folder';
   if (!launch.cwd) return 'no-folder';
   const { WALNUT_HOME } = await import('../../constants.js');
   if (launch.cwd === WALNUT_HOME || launch.cwd.startsWith(`${WALNUT_HOME.replace(/\/+$/, '')}/`)) return 'walnut-data';

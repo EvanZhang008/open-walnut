@@ -117,8 +117,11 @@ describe('ownFolderStartCwd', () => {
     expect(await ownFolderStartCwd({ id: 't-1' }, '', { source: 'org-autostart' })).toBeNull()
   })
 
-  it('Main keeps its own start (an ask in Walnut\'s data folder)', async () => {
-    expect(await ownFolderStartCwd({ id: 'main', org_role: 'main' }, '', { source: 'org-autostart' })).toBeNull()
+  it('Main and an ask start in Walnut\'s data folder on its machine, in their task directory on another host', async () => {
+    for (const who of [{ id: 'main', org_role: 'main' as const }, { id: 'ask', walnut_agent: true }]) {
+      expect(await ownFolderStartCwd(who, '', { source: 'org-autostart' })).toMatchObject({ kind: 'data' })
+      expect(await ownFolderStartCwd(who, 'devbox', { source: 'org-autostart' })).toEqual({ kind: 'own', cwd: `/state/tasks/${who.id}` })
+    }
   })
 
   it.each(['lead', 'router'] as const)('a %s with no folder named starts in its task directory on its host', async (role) => {

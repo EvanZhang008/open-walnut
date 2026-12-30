@@ -4147,6 +4147,9 @@ export interface EngineSwitchState {
   /** The move carries Claude Code's own records of the session's folder too (transfer/engine-records.ts):
    *  asked for by the move (an org node following a new leader), or the `move_carries_engine_data` experiment. */
   carry_records?: boolean;
+  /** The move continues the same conversation or does not happen (EngineSwitchRequest sameConversation). An older Walnut
+   *  ignores it: its move goes as text where it cannot continue it. */
+  same_conversation?: true;
   /** The old session's queued messages go with it instead of holding it for their turn (EngineSwitchRequest
    *  queueRides: a resume held for a Mac). An older Walnut ignores it and waits for their turn, as for any switch. */
   queue_rides?: true;

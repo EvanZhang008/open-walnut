@@ -35,7 +35,7 @@ export function isWorkspaceStartPlace(ws: TaskWorkspace | undefined): boolean {
  * the task records no folder.
  */
 export function taskStartPlace(
-  task: { cwd?: string; cwd_place?: FolderPlace; workspace?: TaskWorkspace; org_role?: string; node_place?: NodePlace },
+  task: { cwd?: string; cwd_place?: FolderPlace; workspace?: TaskWorkspace; org_role?: string; walnut_agent?: boolean; node_place?: NodePlace },
 ): { cwd?: string; host: string | null } {
   const ws = workspaceOf(task);
   if (isWorkspaceStartPlace(ws)) return { cwd: ws!.cwd, host: remoteHost(ws!.host) };

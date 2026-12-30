@@ -156,7 +156,9 @@ describe('a new ask a host started while the Mac was away', () => {
     await refreshWalnutSessionProfile(sid)
     const after = await getSessionByClaudeId(sid)
     expect(after!.profile?.mcpServers).toBeUndefined()
-    expect(after!.profile?.systemPrompt).toBe(before!.profile!.systemPrompt)
+    // The same persona, naming Walnut's tools instead of files that are on this machine only.
+    expect(after!.profile?.systemPrompt).toContain('read them with memory_read')
+    expect(after!.profile?.systemPrompt!.slice(0, 400)).toBe(before!.profile!.systemPrompt!.slice(0, 400))
   })
 
   it("a session naming one of this Mac's own tasks is refused: no record, no link, the task is not stamped as an ask", async () => {

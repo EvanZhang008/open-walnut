@@ -109,6 +109,21 @@ describe('carryEngineRecords', () => {
     expect(again.carry.memory?.verified).toBe(true);
   });
 
+  it('into Walnut\'s data folder, whose notes other sessions share, theirs stand and what came is kept beside them', async () => {
+    seedSource();
+    const home = path.join(root, 'here', '.open-walnut');
+    fs.mkdirSync(home, { recursive: true });
+    const mem = path.join(projects(B, home), 'memory');
+    put(path.join(mem, 'rule.md'), 'The answer is 43, found since.\n');
+    put(path.join(mem, 'MEMORY.md'), '# Memory\n- [Here](here.md) - only here\n');
+    const { carry, lines } = await carryEngineRecords({ ...input(), targetCwd: home });
+    expect(fs.readFileSync(path.join(mem, 'rule.md'), 'utf8')).toBe('The answer is 43, found since.\n');
+    expect(fs.readFileSync(path.join(mem, 'rule.from-xf-1.md'), 'utf8')).toBe('The answer is 42.\n');
+    expect(fs.readFileSync(path.join(mem, 'MEMORY.md'), 'utf8')).toMatch(/Rule[\s\S]*Here/);
+    expect(carry.memory?.beside?.map((p) => path.basename(p))).toEqual(['rule.from-xf-1.md']);
+    expect(lines.join('\n')).toContain('merge what is still true');
+  });
+
   it('a memory file the same on both hosts is left alone; one that cannot be written is said, and the check fails', async () => {
     seedSource();
     const mem = path.join(projects(B, dstCwd), 'memory');
@@ -254,7 +269,7 @@ describe('carryEngineRecords: the second tier (the new session forks a placed co
     expect(fs.existsSync(placedAt())).toBe(false);
   });
 
-  it('a copy an earlier try placed (the same bytes) is used again; a different file of that id is never written over', async () => {
+  it('a copy an earlier try placed (the same bytes) is used again; an older one is kept beside the new, so a retry is never stuck on it', async () => {
     seedSource();
     await carryEngineRecords({ ...input(), resume: true });
     hosts.writes.length = 0;
@@ -266,11 +281,11 @@ describe('carryEngineRecords: the second tier (the new session forks a placed co
     put(placedAt(), '{"type":"user","uuid":"other"}\n');
     carried.length = 0;
     const other = await carryEngineRecords({ ...input(), resume: true });
-    expect(other.carry.resumed).toBeUndefined();
-    // Another transcript of the id is not this server's copy: the gate hears nothing.
-    expect(carried).toEqual([]);
-    expect(other.carry.resumeRefused).toContain('another transcript of this session is already at');
-    expect(fs.readFileSync(placedAt(), 'utf8')).toContain('"other"');
+    expect(other.carry.resumed).toEqual({ path: placedAt() });
+    expect(other.carry.resumeRefused).toBeUndefined();
+    expect(carried).toEqual([['__local__', 'cloud', SID]]);
+    expect(fs.readFileSync(placedAt(), 'utf8')).toContain('"a1"');
+    expect(fs.readFileSync(setAsideName(placedAt(), 'xf-1'), 'utf8')).toContain('"other"');
   });
 
   it('a transcript that did not come, or a copy that cannot be placed, leaves the move to the first tier with why', async () => {

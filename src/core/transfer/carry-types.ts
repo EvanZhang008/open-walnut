@@ -66,7 +66,9 @@ export interface MovedPiece {
 export interface EngineRecordsCarry {
   /** The archive on the target: the raw transcript, its sidecar, the task list, pictures. */
   archive?: string;
-  memory?: { dir: string; files: number; placed: number; same: number; setAside: string[]; verified: boolean };
+  memory?: { dir: string; files: number; placed: number; same: number; setAside: string[]; verified: boolean;
+    /** Into Walnut's data folder, whose notes other sessions share: what came and differed, kept beside theirs. */
+    beside?: string[] };
   transcript?: { path: string; bytes: number; sha256?: string };
   /**
    * The second tier: the copy of the transcript the new session forks, under the new folder's engine name; `asOf`, from a

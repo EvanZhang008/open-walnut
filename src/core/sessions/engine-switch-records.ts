@@ -20,6 +20,14 @@ import type { EngineSwitchState, SessionEngine, SessionRecord } from '../types.j
 import { resolveEngine } from '../agents/engine-registry.js';
 import { interruptedByShutdown, isServerStopping, ServerStoppingError } from '../server-stopping.js';
 
+/**
+ * Refuse a move that must continue the old conversation itself (EngineSwitchState `same_conversation`) and cannot:
+ * before the old session is touched when the target says so already, else once its transcript did not come.
+ */
+export function notContinuedText(host: string, why: string): string {
+  return `The move did not happen: it was asked to continue the same conversation, and on ${host} it cannot (${why}). The task stays where it was. Without same_conversation it moves with the conversation as text, which leaves out the oldest turns of a long one.`;
+}
+
 /** Whether a move asked for now carries the records: asked by the move, or the experiment is on. */
 export async function carryRecordsWanted(asked: boolean | undefined): Promise<boolean> {
   if (asked) return true;
@@ -48,26 +56,46 @@ export function carriesRecords(state: Pick<EngineSwitchState, 'move' | 'carry_re
 export const MOVE_RESUME_VERSIONS: readonly string[] = ['2.1.322', '2.1.356'];
 
 /**
- * Whether a move to `host` continues the old transcript itself: the experiment on, the start goes through the CLI path
- * that forks (not a host that judges its own starts, nor the SDK session server: both start a fresh session, which
- * would lose the conversation), and that host's Claude Code is a checked version.
+ * Claude Code's version on `host`. This machine's probe answers "installed" at once and reads the version behind it
+ * (engine-probe.ts), so its first ask says none: asked again for a moment before the version counts as unknown.
+ */
+async function claudeVersionOn(host: string): Promise<string | null> {
+  const { hostEngineAvailability } = await import('../agents/host-engines.js');
+  for (let i = 0; i < 20; i++) {
+    const v = (await hostEngineAvailability(host, 'claude'))?.version;
+    if (v) return v;
+    await new Promise((r) => { setTimeout(r, 500); });
+  }
+  return null;
+}
+
+/**
+ * Whether a move to `host` continues the old transcript itself: the move asks for it or the experiment is on, the start
+ * goes through the CLI path that forks (not the SDK session server: it starts a fresh session, which would lose the
+ * conversation), and that host's Claude Code is a checked version. A host that runs its own sessions forks too, once
+ * its build takes what this server read of the old session (session-channel/host-api.ts StartBundle, 2026-12-23): the host holds no
+ * row of a session that ran elsewhere, so an older build refuses the start. SESSION_BIND_CAP is the first capability
+ * named by a later build than that.
  */
 export async function resumeTranscriptOn(host: string, o: {
   version?: (host: string) => Promise<string | null>; enabled?: () => Promise<boolean>; forkPath?: (host: string) => Promise<string | null>;
+  /** The move must continue the conversation (`same_conversation`): asked for, whatever the experiment says. */
+  asked?: boolean;
 } = {}): Promise<{ ok: boolean; why: string }> {
   const enabled = o.enabled ?? (async () => {
     const [{ getConfig }, { experimentalEnabled }] = await Promise.all([import('../config-manager.js'), import('../experimental.js')]);
     return experimentalEnabled((await getConfig()).experimental, 'move_resumes_transcript');
   });
-  if (!await enabled().catch(() => false)) return { ok: false, why: 'the move_resumes_transcript experiment is off' };
+  if (!o.asked && !await enabled().catch(() => false)) return { ok: false, why: 'the move_resumes_transcript experiment is off' };
   const forkPath = o.forkPath ?? (async (h: string) => {
-    const [{ startGoesToHost }, { startsThroughSessionServer }] = await Promise.all([import('../../providers/host-judged-runner.js'), import('./session-server-state.js')]);
-    if (startGoesToHost(h === '__local__' ? undefined : h)) return `${h} starts its sessions itself, which does not fork`;
+    const [{ startGoesToHost }, { startsThroughSessionServer }, { hostBindsSessions }] = await Promise.all([
+      import('../../providers/host-judged-runner.js'), import('./session-server-state.js'), import('./session-binding.js')]);
+    if (startGoesToHost(h === '__local__' ? undefined : h)) return hostBindsSessions(h) ? null : `the Walnut server on ${h} has not said it can take a copy of a session from another machine (an older build, or it has not reported since this server started)`;
     return startsThroughSessionServer() ? 'sessions start through the session server, which does not fork' : null;
   });
   const noFork = await forkPath(host).catch((e: unknown) => `the start path could not be checked (${e instanceof Error ? e.message : String(e)})`);
   if (noFork) return { ok: false, why: noFork };
-  const version = o.version ?? (async (h: string) => (await (await import('../agents/host-engines.js')).hostEngineAvailability(h, 'claude'))?.version ?? null);
+  const version = o.version ?? claudeVersionOn;
   const said = await version(host).catch(() => null);
   const v = said?.match(/\d+\.\d+\.\d+/)?.[0];
   if (!v) return { ok: false, why: `the Claude Code version on ${host} is not known` };
@@ -132,13 +160,15 @@ export async function carryForMove(o: {
   const { carryEngineRecords } = await import('../transfer/engine-records.js');
   const { normalizeHost } = await import('../transfer/planner.js');
   // The second tier, decided at this run (the target's CLI may have changed since the move was asked for).
-  let resume = await resumeTranscriptOn(o.host);
+  let resume = await resumeTranscriptOn(o.host, { asked: !!o.state.same_conversation });
   // A conversation that may not be copied is never forked (the runner refuses it: copy-scope.ts), so it goes as text.
   if (resume.ok) {
     const { copyScopeOf } = await import('./copy-scope.js');
     const scope = await copyScopeOf(o.old).catch((): { scope: 'unreadable' } => ({ scope: 'unreadable' }));
     if (scope.scope !== 'shared') resume = { ok: false, why: scope.scope === 'scoped' ? 'a scoped conversation is not forked' : 'whether the conversation may be forked could not be read' };
   }
+  // A move that must continue the conversation is refused by its caller (engine-switch.ts prepare): nothing is copied first.
+  if (!resume.ok && o.state.same_conversation) return { carry: { missed: [], resumeRefused: resume.why }, lines: [] };
   if (!resume.ok) log.session.info('task move: the conversation goes as text (first tier)', { sessionId: o.old.claudeSessionId, switchId: o.state.id, why: resume.why });
   return carryEngineRecords({
     sessionId: o.old.claudeSessionId, sourceHost: normalizeHost(o.old.host), targetHost: o.host,
