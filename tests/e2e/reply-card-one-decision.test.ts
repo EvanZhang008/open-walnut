@@ -2,20 +2,20 @@
  * One decision is shown once (experiment threads_reply_tag; src/core/org/thread-report-ask.ts
  * needsThreadOf, askOnNeedsThread, askNowOnThread).
  *
- * 2026-11-25, a real session on an isolated Walnut: its reply put a decision on a thread with a
- * card line (the thread stored needs, with its buttons), and the status question after the turn
- * then got the same decision as the task's ask, in other words. Walnut kept that ask as the task's
- * own and placed it on another open thread, the one about the compost heap: one decision on two
- * cards and on the task's own item. The tests of that day asserted the thread's state and never
- * what the status answer did next, because their session answered "working".
+ * A reply can put a decision on a thread with a card line (the thread stores needs, with its
+ * buttons), and the status question after the turn can then get the same decision as the task's
+ * ask, in other words. That ask must not be kept as the task's own and placed on another open
+ * thread: it would show one decision on two cards and on the task's own item. Asserting the
+ * thread's state alone does not cover this, nor does a session that answers "working": the test
+ * must check what the status answer does next.
  *
- * Here the session answers the status question the way the real one did, through the real turn end
+ * Here the session answers the status question with a decision, through the real turn end
  * (tests/helpers/reply-card-flow.ts: nothing called by hand), and each test reads what he reads:
  * the task's threads as his clients get them, and the task's own status. Both orders: the line
  * first and the status answer after, and the status ask first with a later line for it. With the
  * switch off, today's behaviour stays, shown on a thread a thread_update put in needs.
  *
- * Since 2026-12-15 two places are one decision only by an id (ask-id-words.ts holdsDecisionId), never
+ * Two places are one decision only by an id (ask-id-words.ts holdsDecisionId), never
  * by likeness of words: a status answer asking again a decision a card asks names the card's id
  * (FOR_USER_ASK_SAME, as the question lists it); a line in other words than the task's open ask
  * joins nothing: both show until a line naming the ask's id (decision="ask-...") makes them one.
@@ -50,11 +50,11 @@ beforeAll(async () => {
 
 afterAll(stopFlow)
 
-/** The status answer of a session that asks him a decision, as the real one writes it. */
+/** The status answer of a session that asks him a decision, in the format the status question expects. */
 const asking = (ask: string, options: string): string => [
   'FOR_USER_STATE: needs-you',
   `FOR_USER_ASK: ${ask}`,
-  'FOR_USER_ASK_OWN: spending: the dearer choice costs twice the budget he set',
+  'FOR_USER_ASK_OWN: spending: the dearer choice costs twice the garden budget',
   'FOR_USER_ASK_KIND: single',
   `FOR_USER_ASK_OPTIONS: ${options}`,
   'FOR_USER_NOW: The choice is laid out for him.',
@@ -102,11 +102,11 @@ describe('one decision is shown once: a card line and the task\'s own ask', () =
     rows = await cliTakes()
     tomatoes = await cardOf(rows[0])
     expect(tomatoes).not.toBe(compost)
-    // The session says the decision again in the status answer, reworded, as the real one did, naming the card as the question lists it.
+    // The session says the decision again in the status answer, reworded, naming the card as the question lists it.
     flow.statusAnswer = askingAgain('Pick where the tomatoes go: in a raised bed, or planted straight in the ground?', 'Raised bed (recommended) | In the ground', 'Raised bed or planting straight in the ground for the tomatoes?')
-    endedAt = await turnEnds(rows, `Both work; the raised bed warms sooner.\n\n<walnut-card thread="${tomatoes}" state="needs" title="Tomato bed" ask="Raised bed or planting straight in the ground for the tomatoes?" summary="${withAfterPick('Both work; the raised bed warms sooner and costs twice the budget.')}" options="Raised bed (recommended); In the ground" kind="spending" why="the raised bed costs twice the budget he set"/>`)
+    endedAt = await turnEnds(rows, `Both work; the raised bed warms sooner.\n\n<walnut-card thread="${tomatoes}" state="needs" title="Tomato bed" ask="Raised bed or planting straight in the ground for the tomatoes?" summary="${withAfterPick('Both work; the raised bed warms sooner and costs twice the budget.')}" options="Raised bed (recommended); In the ground" kind="spending" why="the raised bed costs twice the garden budget"/>`)
     const q = await questionAfter(endedAt)
-    // Up before the question was built, with its buttons (the mark the real session wrote is no part of a button's words).
+    // Up before the question was built, with its buttons (the "(recommended)" mark is no part of a button's words).
     expect(of(q.threads, tomatoes)).toMatchObject({ state: 'needs', ask: 'Raised bed or planting straight in the ground for the tomatoes?' })
     expect(of(q.threads, tomatoes)?.options?.map((o) => [o.label, !!o.recommended])).toEqual([['Raised bed', true], ['In the ground', false]])
 
@@ -188,7 +188,7 @@ describe('one decision is shown once: a card line and the task\'s own ask', () =
     await say('Is the heap warm yet?', compost)
     rows = await cliTakes()
     flow.statusAnswer = asking('Larch or oak for the orchard fence posts?', 'Larch (recommended) | Oak')
-    const fenceLine = (more = '') => `<walnut-card thread="${fence}" state="needs" ask="Which wood for the orchard fence posts: larch or oak?" summary="${withAfterPick('Both last ten years or more; oak costs twice as much as larch.')}" options="Larch; Oak" kind="spending" why="oak costs twice the budget he set"${more}/>`
+    const fenceLine = (more = '') => `<walnut-card thread="${fence}" state="needs" ask="Which wood for the orchard fence posts: larch or oak?" summary="${withAfterPick('Both last ten years or more; oak costs twice as much as larch.')}" options="Larch; Oak" kind="spending" why="oak costs twice the garden budget"${more}/>`
     const askId = (await task()).status_report?.ask_id
     expect(askId).toMatch(/^ask-/)
     // The line names the ask's id (decision="same" alone is thread-return.ts's: this card's own decision again, H1).
@@ -230,7 +230,7 @@ describe('one decision is shown once: a card line and the task\'s own ask', () =
     rows = await cliTakes()
     const hedge = await cardOf(rows[0])
     expect(hedge).not.toBe(apples)
-    const reply = `The hedge can go the same week.\n\n<walnut-card thread="${hedge}" state="needs" title="Hedge trim" ask="Which day should the hedge be trimmed?" summary="${withAfterPick('Both days are dry; Monday leaves Tuesday for clearing.')}" options="Monday (recommended); Tuesday" kind="spending" why="a hired trimmer costs twice the budget on Tuesday"/>`
+    const reply = `The hedge can go the same week.\n\n<walnut-card thread="${hedge}" state="needs" title="Hedge trim" ask="Which day should the hedge be trimmed?" summary="${withAfterPick('Both days are dry; Monday leaves Tuesday for clearing.')}" options="Monday (recommended); Tuesday" kind="spending" why="a hired trimmer costs twice the garden budget on Tuesday"/>`
     expect((await stopHook(reply)).decision).toBeUndefined()
     endedAt = await turnEnds(rows, reply)
     await questionAfter(endedAt)

@@ -25,7 +25,7 @@ import { PeerThrottle } from '../../src/core/peers/peer-throttle.js'
 import { LOCAL_ORIGIN, PLACES_LOCAL_ONLY_MESSAGE } from '../../src/lib/caller-origin.js'
 import { createDevice } from '../../src/core/device-auth.js'
 
-const TZ = 'Europe/Lisbon'
+const TZ = 'Etc/UTC'
 let server: HttpServer
 let port = 0
 const previousDisableSearch = process.env.WALNUT_DISABLE_SEARCH
@@ -37,7 +37,7 @@ const json = async (method: string, p: string, body?: unknown, headers: Record<s
 }
 const local = () => ({ apiBase: apiBase(), origin: LOCAL_ORIGIN })
 const hoursAgo = (h: number): string => new Date(Date.now() - h * 3_600_000).toISOString()
-const PARK = { lat: 38.7139, lon: -9.1394 }
+const PARK = { lat: 10.1234, lon: -30.1234 }
 
 beforeAll(async () => {
   process.env.WALNUT_DISABLE_SEARCH = '1'
@@ -76,14 +76,14 @@ describe('Places through a real server', () => {
     expect((await json('POST', '/api/v1/places/sync', { tz: TZ, visits: [{ id: 'v-park', arrival, ...PARK, accuracyM: 40 }] }, phone)).body)
       .toMatchObject({ accepted: 1, inserted: 1 })
     expect((await json('POST', '/api/v1/places/sync', {
-      tz: TZ, visits: [{ id: 'v-park', arrival, departure: hoursAgo(3), ...PARK, name: 'Jardim Botanico', address: 'Lisbon' }],
+      tz: TZ, visits: [{ id: 'v-park', arrival, departure: hoursAgo(3), ...PARK, name: 'Lighthouse Garden', address: '1 Example Lane' }],
     }, phone)).body).toMatchObject({ accepted: 1, inserted: 0, updated: 1 })
 
     const read = await executeOp('places_visits', { last_days: 2 }, local())
     expect(read.ok, JSON.stringify(read)).toBe(true)
     const result = (read as any).result
-    expect(result.visits).toEqual([expect.objectContaining({ id: 'v-park', status: 'ended', durationMin: 120, name: 'Jardim Botanico' })])
-    expect(result.places).toEqual([expect.objectContaining({ name: 'Jardim Botanico', visits: 1, totalMin: 120 })])
+    expect(result.visits).toEqual([expect.objectContaining({ id: 'v-park', status: 'ended', durationMin: 120, name: 'Lighthouse Garden' })])
+    expect(result.places).toEqual([expect.objectContaining({ name: 'Lighthouse Garden', visits: 1, totalMin: 120 })])
     expect(result.recording).toBe(true)
     expect(result.message).toBeUndefined()
     const st = await executeOp('places_status', {}, local())

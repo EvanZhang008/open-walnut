@@ -2,12 +2,12 @@
  * A session the model's safeguards refuse moves to another model by itself at the first refusal, through
  * the real server (mock daemon + mock CLI; src/core/sessions/safeguard-switch.ts). The mock refuses
  * every line while its model is one of MOCK_SAFEGUARD_REFUSE_MODELS, in Claude Code 2.1.322's own
- * stream shape (2026-11-11: one task got "API Error: Opus 5.5's safeguards flagged this message"
- * 19 times and stayed stuck until the user typed /model).
+ * stream shape ("API Error: Opus 5.5's safeguards flagged this message"). Without the switch, a task
+ * repeats that error and stays stuck until someone types /model.
  *
  * Pinned: the first refusal switches the live CLI to another model and one Walnut note resends the
- * person's words, with no second message from anyone (2026-12-05: a session refused once waited for
- * one that never came); the new model answers and the task is handed back with its session; the lead
+ * person's words, with no second message from anyone (a session refused once must not wait for
+ * one that may never come); the new model answers and the task is handed back with its session; the lead
  * hears it once on its next message; the refusal raised no error card.
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
@@ -137,9 +137,9 @@ describe('a session the model\'s safeguards refuse', () => {
     expect(ridingKeys(lead.sid)).toContain(`safeguard-switch:${w.taskId}`)
   }, 120_000)
 
-  // 2026-12-01: a refusal every Claude model shares ([cyber] on Opus, Fable and Sonnet within a minute).
-  // The host's Claude Code also offers GPT; the words reach it, and the user reads Walnut's lines in Chinese.
-  it('every Claude model refuses: the session reaches the GPT model on its menu, and the user reads it in his language', async () => {
+  // A refusal can be shared by every Claude model ([cyber] on Opus, Fable and Sonnet). When the host's Claude
+  // Code also offers GPT, the words must reach it, and Walnut's lines must follow the configured reply_language.
+  it('every Claude model refuses: the session reaches the GPT model on its menu, and the notes follow the reply language', async () => {
     const { updateConfig } = await import('../../src/core/config-manager.js')
     await updateConfig({ session: { reply_language: 'Talk to the user in Chinese.' } } as never)
     const notes: string[] = []

@@ -1,10 +1,10 @@
 /**
  * The rules of each task provider (src/core/private-tasks/provider-rules.ts), against a real
  * server and two fake sync plugins: one only the user reads (manifest `syncAudience: 'self'`, a
- * personal list, so its check is off by default) and one that says nothing (checked). 2026-11-01:
- * the privacy check took the user's personal Microsoft To-Do for a shared service and pulled nine
- * of his own tasks out of it, one decision letter each; then the user asked for the rules per
- * provider, hard rules and an AI rule, each answering pass or fail with a reason.
+ * personal list, so its check is off by default) and one that says nothing (checked). A
+ * personal list must not be treated as a shared service, or the privacy check pulls the user's own
+ * tasks out of it. So the rules are per provider, hard rules and an AI rule, each answering pass or
+ * fail with a reason.
  *
  *   - a provider whose check is off checks nothing: a task with a hard-rule word or one the AI
  *     fails is born synced, and its edits go out;
@@ -14,8 +14,8 @@
  *   - the user's setting wins over the manifest, both ways, and turning a check off gives back
  *     every task Walnut kept out (linked to its old copy, no second item), settles a letter an
  *     earlier version sent for it, and leaves the user's own Local choice alone;
- *   - a task kept out asks the user nothing (2026-11-02: three decision letters in four hours,
- *     all unread, though the safe choice was applied): Main hears the day's kept tasks in one line;
+ *   - a task kept out asks the user nothing, since the safe choice is already applied and a
+ *     decision letter would only be noise: Main hears the day's kept tasks in one line;
  *   - a batch letter an earlier version sent still answers for each of its tasks.
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
@@ -231,17 +231,17 @@ describe('the rules of each task provider', () => {
   it('the setting wins over the manifest, and turning the check off gives back what was kept out, linked to its old copy', async () => {
     await setProvider(MINE, { check: true, ai: true });
     // Synced first, then an edit makes it private: it is stopped, its copy kept.
-    const s = await api('/api/v1/tasks', { body: { title: 'Plan the move', project: 'Mine' } });
+    const s = await api('/api/v1/tasks', { body: { title: 'Plan the race', project: 'Mine' } });
     await settle();
     const synced = await getTask(s.json.task.id);
     expect(synced.source).toBe(MINE);
     const remote = synced.ext;
-    await api(`/api/v1/tasks/${synced.id}`, { method: 'PATCH', body: { title: 'Plan the Zephyr move' } });
+    await api(`/api/v1/tasks/${synced.id}`, { method: 'PATCH', body: { title: 'Plan the Zephyr race' } });
     await settle();
     const stopped = await getTask(synced.id);
     expect(stopped).toMatchObject({ source: 'local', sync_hold: { by: 'model', outside: { state: 'kept' } } });
     // A new one held at its create, and one the user chose to keep local.
-    const born = await api('/api/v1/tasks', { body: { title: 'Zephyr checkup', project: 'Mine' } });
+    const born = await api('/api/v1/tasks', { body: { title: 'Zephyr shelves', project: 'Mine' } });
     const chosen = await api('/api/v1/tasks', { body: { title: 'Gift ideas', project: 'Mine', local: true } });
     // The v1 route takes a parent from the calling session only: made here directly.
     const child = { json: await addTask({ title: 'Gift for the neighbours', project: 'Mine', parent_task_id: chosen.json.task.id } as never) };

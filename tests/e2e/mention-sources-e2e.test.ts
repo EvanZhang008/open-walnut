@@ -66,13 +66,13 @@ beforeAll(async () => {
     order: 20,
     async search(q) {
       const all = [
-        { ref: 'user:U1', title: 'Alice Chen', subtitle: '@alice · DM 2h ago', kind: 'person', keys: ['alice', '@alice'] },
-        { ref: 'channel:C9', title: '#deploy-alerts', subtitle: 'channel', kind: 'channel', keys: ['deploy-alerts'] },
+        { ref: 'user:U1', title: 'Alice Example', subtitle: '@alice · DM 2h ago', kind: 'person', keys: ['alice', '@alice'] },
+        { ref: 'channel:C9', title: '#shelf-labels', subtitle: 'channel', kind: 'channel', keys: ['shelf-labels'] },
       ]
       return all.filter((r) => !q || r.title.toLowerCase().includes(q.toLowerCase()))
     },
     async resolve(ref) {
-      return ref === 'user:U1' ? 'Chat person Alice Chen (@alice, user id U1). Read DMs with chat_dms user="U1".' : null
+      return ref === 'user:U1' ? 'Chat person Alice Example (@alice, user id U1). Read DMs with chat_dms user="U1".' : null
     },
   }))
   disposers.push(registerMentionSource('stuck', {
@@ -117,7 +117,7 @@ describe('GET /api/mention-sources', () => {
 
 describe('a picked source row in a launch message', () => {
   it('reaches the CLI with the source\'s own words in the reference card, the human\'s words first', async () => {
-    const message = `ping ${sourceRefTag('team-chat', 'user:U1', 'Alice Chen')} about the deploy`
+    const message = `ping ${sourceRefTag('team-chat', 'user:U1', 'Alice Example')} about the seed list`
     const res = await fetch(url('/api/sessions/quick-start'), {
       method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ cwd, message }),
     })
@@ -128,6 +128,6 @@ describe('a picked source row in a launch message', () => {
     expect(wire.startsWith(message)).toBe(true)
     const card = wire.slice(wire.indexOf(REFERENCE_CARDS_OPEN), wire.indexOf(REFERENCE_CARDS_CLOSE))
     // Core's head (source label, row kind from the search above, title, ref), then the source's words.
-    expect(card).toContain('- Team chat person "Alice Chen" (ref team-chat:user:U1): Chat person Alice Chen (@alice, user id U1).')
+    expect(card).toContain('- Team chat person "Alice Example" (ref team-chat:user:U1): Chat person Alice Example (@alice, user id U1).')
   })
 })

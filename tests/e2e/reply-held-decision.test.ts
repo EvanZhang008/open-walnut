@@ -1,6 +1,6 @@
 /**
- * A decision in a reply the Stop hook held is his to make while the turn goes on (src/core/org/reply-held-decision.ts;
- * 2026-12-23: a card said a decision was his for nine minutes with nothing to press). On a real server and the
+ * A decision in a reply the Stop hook held is his to make while the turn goes on (src/core/org/reply-held-decision.ts):
+ * a card that says a decision is his must have something to press. On a real server and the
  * real card-line path (tests/helpers/reply-card-flow.ts): the reply asks him a decision and holds a second line that
  * cannot be read, so the check sends the turn on.
  *   - the decision is on its thread before the turn ends, with the reply's words, and the end writes no second one;
@@ -29,7 +29,7 @@ import { cliTakesAndAnswers, filedUnderNow, flow, noticeTurnEnds, say, setTag, s
 
 const WORDS = 'The soil is ready on both days, and the bulbs are in the shed. Once you pick, I plant them that morning.'
 const ASK = 'Which day do we plant the bulbs?'
-const line = (id: string, ask = ASK, more = '') => `<walnut-card thread="${id}" state="needs"${more} ask="${ask}" options="1 November; 15 November" kind="user_own" why="only you know your free days" latest="Pick a planting day"/>`
+const line = (id: string, ask = ASK, more = '') => `<walnut-card thread="${id}" state="needs"${more} ask="${ask}" options="1 November; 15 November" kind="user_own" why="only you know which day you prefer" latest="Pick a planting day"/>`
 /** A line no reader takes: the check sends the turn on for it. */
 const BROKEN = (id: string) => `<walnut-card thread="${id}" state="nearly"/>`
 const open = async () => (await readThreads(flow.taskId)).threads.filter((t) => !t.closed && !t.mergedInto)
@@ -129,7 +129,7 @@ describe('a held reply\'s decision', () => {
   }, 90_000)
 
   // Its words are on its message, with his answer (src/core/org/answered-in-turn.ts); what the turn says there after it is a message of its own.
-  it.each([['picks', 'scilla', '1 November', 'choice'], ['answers in his own words', 'squill', 'Neither, ask the porter first', 'reply']])('he %s while the turn goes on and it says more on that card: the decision\'s words are stored once, the new ones on their own', async (_how, bulb, his, how) => {
+  it.each([['picks', 'scilla', '1 November', 'choice'], ['answers in his own words', 'squill', 'Neither, ask the gardener first', 'reply']])('he %s while the turn goes on and it says more on that card: the decision\'s words are stored once, the new ones on their own', async (_how, bulb, his, how) => {
     await setTag(true, { threads_requests: true, threads_answer_before_ask: true })
     const more = 'Both mornings look dry, so the soil will hold.'
     const id = await matter(`Are the ${bulb} bulbs here?`, `The ${bulb} order`)
@@ -215,8 +215,8 @@ describe('a held reply\'s decision', () => {
     await stored(id)
     await say('1 November', id)
     await answeredWith(id, '1 November')
-    const other = 'Who waters the pots in the holidays?'
-    const last = `The pots need water twice a week. Once you pick, I write to them.\n\n<walnut-card thread="${id}" state="needs" decision="new" since="Set the planting day aside, as it is his to pick." title="Holiday watering" ask="${other}" options="The neighbour; A timer" kind="user_own" why="only you know the neighbour" latest="Pick who waters"/>`
+    const other = 'Who waters the pots in the greenhouse?'
+    const last = `The pots need water twice a week. Once you pick, I write to them.\n\n<walnut-card thread="${id}" state="needs" decision="new" since="Set the planting day aside, as it is his to pick." title="Greenhouse watering" ask="${other}" options="The helper; A timer" kind="user_own" why="only you know the helper" latest="Pick who waters"/>`
     await streamMessage(last)
     await ends(rows, last)
     await vi.waitFor(async () => expect((await asking()).map(([, ask]) => ask)).toContain(other), { timeout: 10_000, interval: 50 })
@@ -226,16 +226,16 @@ describe('a held reply\'s decision', () => {
 })
 
 describe('turnDecisions', () => {
-  const t = (more: Partial<OrgThread>): OrgThread => ({ id: 'th-00000000ab01', title: 'Bulbs', state: 'working', ask: ASK, needsAt: '2026-12-23T10:00:00.000Z', createdAt: '2026-12-23T09:00:00.000Z', updatedAt: '2026-12-23T10:05:00.000Z', by: 'agent', messages: [{ id: 'tm-00000000ab01', at: '2026-12-23T10:05:00.000Z', text: '1 November' }], ...more }) as OrgThread
+  const t = (more: Partial<OrgThread>): OrgThread => ({ id: 'th-00000000ab01', title: 'Bulbs', state: 'working', ask: ASK, needsAt: '2026-01-05T10:00:00.000Z', createdAt: '2026-01-05T09:00:00.000Z', updatedAt: '2026-01-05T10:05:00.000Z', by: 'agent', messages: [{ id: 'tm-00000000ab01', at: '2026-01-05T10:05:00.000Z', text: '1 November' }], ...more }) as OrgThread
   const card = (ask: string, more: Partial<CardTag> = {}) => ({ thread: 'th-00000000ab01', state: 'needs', ask, ...more }) as CardTag
-  const early = new Map([['th-00000000ab01', '2026-12-23T10:01:00.000Z']])
+  const early = new Map([['th-00000000ab01', '2026-01-05T10:01:00.000Z']])
   const run = (thread: OrgThread, c: CardTag, saw = false, mine = { asked: new Set<string>(), early }) => {
     const told: string[] = [], answered: string[] = []
     const out = turnDecisions(mine, [c], [thread], () => saw, answered, (r) => { told.push(r.reason) })
     return { out: out.map((x) => x.decision ?? 'as it is'), answered: answered.length, told: told.length }
   }
   it('his press the reply never saw: the question this turn put up is dropped in silence; one from before it, words he typed, or another question, are told', () => {
-    const typed = (text: string, more: object = {}) => t({ messages: [{ id: 'tm-00000000ab02', at: '2026-12-23T10:05:00.000Z', text, ...more }] as OrgThread['messages'] })
+    const typed = (text: string, more: object = {}) => t({ messages: [{ id: 'tm-00000000ab02', at: '2026-01-05T10:05:00.000Z', text, ...more }] as OrgThread['messages'] })
     expect(run(typed('The first dry day', { took: { ask: ASK, options: [{ id: 'a', label: 'The first dry day' }, { id: 'b', label: 'The second dry day' }] } }), card(ASK))).toEqual({ out: [], answered: 1, told: 0 })
     // Put to him in an earlier turn, pressed while this one ran, and asked again after: both ways of the line are told.
     const before = { asked: new Set<string>(), early: new Map<string, string>() }, pressed = typed('The first dry day', { took: { ask: ASK, options: [{ id: 'a', label: 'The first dry day' }, { id: 'b', label: 'The second dry day' }] } })

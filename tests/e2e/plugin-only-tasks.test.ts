@@ -3,9 +3,8 @@
  * its own view (Task.plugin_only), through a REAL server with two real plugins installed in the
  * data home: `keeper` declares the option, `plain` does not.
  *
- * Until 2026-10-26 the tasks a practice plugin made for its AI partner showed on
- * the board, in the Org page and as three "needs you", although nobody can use them outside the
- * plugin. Checked here: the create stamp (op and direct create), every general list leaving the
+ * Such tasks must not show on the board, in the Org page or as "needs you", because nobody can
+ * use them outside the plugin. Checked here: the create stamp (op and direct create), every general list leaving the
  * row out (web list, v1 list, the phone's snapshot, Org counts, project counts, search), the
  * plugin's own reads still seeing it, keepInPlugin bringing an older task in and giving it back,
  * and a plugin without the option keeping today's behaviour. Also: a person or a session calling
@@ -31,7 +30,7 @@ let port: number
 let ws: WebSocket
 const frames: Array<{ type?: string; name?: string; data?: unknown }> = []
 
-const PROJECT = 'Practice Room'
+const PROJECT = 'Garden Shed'
 
 async function api(method: string, route: string, body?: unknown, headers: Record<string, string> = {}) {
   const r = await fetch(`http://localhost:${port}${route}`, {

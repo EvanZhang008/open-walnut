@@ -1,10 +1,10 @@
 /**
  * A refused close never makes the user a Needs you out of its task's own note lines
- * (src/core/sessions/owed-to-user.ts, owed-note-lines.ts noteLinesOnly). 2026-12-18: a peer's close of
- * a task was held because the task's note still had a "[TODO] You:" line, done a month before; the hold
- * put it on his Needs you, and a second close wrote it again. No agent said the line is his:
+ * (src/core/sessions/owed-to-user.ts, owed-note-lines.ts noteLinesOnly). A task's note can keep a
+ * "[TODO] You:" line that is already done, so a close held on that line alone must not put the task
+ * on Needs you, and a second close must not write it again. No agent said the line is the user's:
  * such a hold answers its closer as a lead's does (Partial, phase kept, its lead settles), and
- * a decision that is his reaches him only through a door that names its kind.
+ * a decision that is the user's reaches them only through a door that names its kind.
  * Only the Claude CLI is absent; session records are written directly.
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
@@ -183,7 +183,7 @@ describe('a hold made only of the note\'s own lines is not his Needs you', () =>
       expect(body).toContain(lead.task.id)
     }
     expect(isPartial((await getTask(task.id)).result_report)).toBe(true)
-    expect((await json('POST', `/api/v1/tasks/${task.id}/not-done`, { how: 'dropped', note: 'The lead checked: the permit form went in on time.' }, lead.sid)).status).toBe(200)
+    expect((await json('POST', `/api/v1/tasks/${task.id}/not-done`, { how: 'dropped', note: 'The lead checked: the seed list went up on time.' }, lead.sid)).status).toBe(200)
     expect(isPartial((await getTask(task.id)).result_report)).toBe(false)
   }, 60_000)
 

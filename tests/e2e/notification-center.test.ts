@@ -44,22 +44,22 @@ afterAll(async () => {
 describe('notification center feed', () => {
   it('serves legacy bodies with entity refs stripped and long bodies truncated', async () => {
     await addNotification({
-      kind: 'cron', severity: 'info', title: 'EKS Daily Report',
-      body: 'Created <task-ref id="mr1-0001" label="Report Task"/> in <session-ref id="sess-1" label="CLI session"/>. '
+      kind: 'cron', severity: 'info', title: 'Seed List Report',
+      body: 'Created <task-ref id="abc-0001" label="Water the beds"/> in <session-ref id="sess-1" label="CLI session"/>. '
         + 'padding '.repeat(120),
-      dedupKey: 'cron:EKS Daily Report:1',
-      sessionId: 'sess-1', taskId: 'mr1-0001',
+      dedupKey: 'cron:Seed List Report:1',
+      sessionId: 'sess-1', taskId: 'abc-0001',
     });
 
     const r = await api('GET', '/api/notifications');
     expect(r.status).toBe(200);
-    const rec = r.data.feed.find((n: { dedupKey: string }) => n.dedupKey === 'cron:EKS Daily Report:1');
+    const rec = r.data.feed.find((n: { dedupKey: string }) => n.dedupKey === 'cron:Seed List Report:1');
     expect(rec.body).not.toContain('<task-ref');
-    expect(rec.body).toContain('Report Task');
+    expect(rec.body).toContain('Water the beds');
     expect(rec.body.length).toBeLessThanOrEqual(601);
     // Deep-link targets survive alongside the stripped body.
     expect(rec.sessionId).toBe('sess-1');
-    expect(rec.taskId).toBe('mr1-0001');
+    expect(rec.taskId).toBe('abc-0001');
   });
 
   it('stamps a resolved permission so the UI can settle the card', async () => {

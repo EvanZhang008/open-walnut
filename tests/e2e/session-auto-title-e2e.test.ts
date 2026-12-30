@@ -193,14 +193,14 @@ describe('session auto-title E2E (text-first quick start)', () => {
   }, 60_000)
 
   it('titles an Ask Walnut launch from its "Ask Walnut" placeholder (launch kick)', async () => {
-    // Regression: quick-start passed the walnut placeholder gate, but
-    // autoTitleFromLaunch re-derived `Session: <basename>` from cwd and bailed
-    // silently — Ask Walnut tasks were never titled. The kick now receives the
-    // matched placeholder from quick-start.
+    // The launch kick must receive the placeholder that quick-start matched.
+    // Re-deriving `Session: <basename>` from cwd in autoTitleFromLaunch would
+    // not match "Ask Walnut", so it would bail silently and leave the task
+    // untitled.
     const res = await fetch(apiUrl('/api/sessions/quick-start'), {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ walnutAgent: true, message: 'title-test:find my interview prep notes' }),
+      body: JSON.stringify({ walnutAgent: true, message: 'title-test:find my garden seed list' }),
     })
     expect(res.status).toBe(200)
     const body = await res.json() as { taskId: string; sessionId?: string }
@@ -211,13 +211,13 @@ describe('session auto-title E2E (text-first quick start)', () => {
       (t) => t !== 'Ask Walnut',
       30_000,
     )
-    expect(title).toBe('Side title: title-test:find my interview prep notes')
+    expect(title).toBe('Side title: title-test:find my garden seed list')
 
     const recordTitle = await pollUntil(async () => {
       const recRes = await fetch(apiUrl(`/api/sessions/${body.sessionId}`))
       const rec = await recRes.json() as { session?: { title?: string }; title?: string }
       return rec.session?.title ?? rec.title
-    }, (t) => t === 'Side title: title-test:find my interview prep notes', 30_000)
-    expect(recordTitle).toBe('Side title: title-test:find my interview prep notes')
+    }, (t) => t === 'Side title: title-test:find my garden seed list', 30_000)
+    expect(recordTitle).toBe('Side title: title-test:find my garden seed list')
   }, 60_000)
 })

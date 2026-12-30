@@ -1,7 +1,7 @@
 /**
  * E2E (headline): a truncated-success turn auto-opens a forensic incident.
  *
- * This is the proof that the 2026-06-04 session 1fc886da bug would now be caught
+ * This is the proof that the 2026-06-04 session ab0016cd bug would now be caught
  * AUTOMATICALLY. That bug: the CLI emitted result subtype=success while the last
  * assistant message_delta carried stop_reason=null — the stream cut off mid-turn
  * yet reported a clean success, so nothing errored and it was only found hours

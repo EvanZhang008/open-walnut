@@ -114,14 +114,14 @@ describe('/api/v1/org', () => {
   it('a project gets one local lead on first contact, whether it has two teams or one', async () => {
     const a = (await addTask({ title: 'Fix the reconnect bug', project: 'Walnut' })).task
     const b = (await addTask({ title: 'Ship the org chart', project: 'Walnut' })).task
-    const single = (await addTask({ title: 'Book the lab recheck', project: 'Health' })).task
+    const single = (await addTask({ title: 'Water the garden beds', project: 'Flowers' })).task
 
     const tree = await api<{ tree: { projects: { project: string; needsLead: boolean; contactId?: string }[] } }>('GET', '/org')
     expect(tree.json.tree.projects.find((p) => p.project === 'Walnut')).toMatchObject({ needsLead: true })
     expect(tree.json.tree.projects.find((p) => p.project === 'Walnut')?.contactId).toBeUndefined()
-    // One team is no exception (2026-11-25): its task is never the project's contact.
-    expect(tree.json.tree.projects.find((p) => p.project === 'Health')).toMatchObject({ needsLead: true })
-    expect(tree.json.tree.projects.find((p) => p.project === 'Health')?.contactId).toBeUndefined()
+    // One team is no exception: its task is never the project's contact.
+    expect(tree.json.tree.projects.find((p) => p.project === 'Flowers')).toMatchObject({ needsLead: true })
+    expect(tree.json.tree.projects.find((p) => p.project === 'Flowers')?.contactId).toBeUndefined()
 
     const contacts = await Promise.all([1, 2, 3].map(() => api<{ task: { id: string; org_role?: string }; kind: string; started: boolean }>('POST', '/org/contact', { to: 'walnut' })))
     const leadIds = new Set(contacts.map((c) => c.json.task.id))
@@ -143,8 +143,8 @@ describe('/api/v1/org', () => {
     for (const id of [a.id, b.id]) expect((await getTask(id)).parent_task_id).toBeFalsy()
     expect((await listTasks()).filter((x) => x.org_role === 'lead')).toHaveLength(1)
 
-    const health = await api<{ task: { id: string; title: string; org_role?: string }; kind: string }>('POST', '/org/contact', { to: 'Health' })
-    expect(health.json).toMatchObject({ kind: 'lead', task: { title: 'Health VP', org_role: 'lead' } })
+    const health = await api<{ task: { id: string; title: string; org_role?: string }; kind: string }>('POST', '/org/contact', { to: 'Flowers' })
+    expect(health.json).toMatchObject({ kind: 'lead', task: { title: 'Flowers VP', org_role: 'lead' } })
     expect(health.json.task.id).not.toBe(single.id)
     expect((await getTask(single.id)).parent_task_id).toBeFalsy()
 
@@ -161,7 +161,7 @@ describe('/api/v1/org', () => {
       const direct = await api<{ task: { id: string }; kind: string; via: { id: string } }>('POST', '/org/contact', { to: 'Walnut', task: id })
       expect(direct.json).toMatchObject({ kind: 'task', task: { id }, via: { id: lead } })
     }
-    const health = (await listTasks()).find((t) => t.project === 'Health')!
+    const health = (await listTasks()).find((t) => t.project === 'Flowers')!
     const outside = await api<{ code?: string; error?: string }>('POST', '/org/contact', { to: 'Walnut', task: health.id })
     expect([outside.status, outside.json.code]).toEqual([400, 'task_outside_contact'])
     expect((await api<{ code?: string }>('POST', '/org/contact', { to: 'Walnut', task: 'no-such-task' })).json.code).toBe('task_not_found')
@@ -284,7 +284,7 @@ describe('/api/v1/org', () => {
     const main = await api<{ of: string; rows: { title: string; contact?: { id?: string; kind: string }; teams?: unknown[] }[] }>('GET', '/org/reports')
     expect(main.json.of).toBe('main')
     const titles = main.json.rows.map((r) => r.title)
-    expect(titles).toEqual(expect.arrayContaining(['Walnut', 'Health', 'Tickets', 'Inbox']))
+    expect(titles).toEqual(expect.arrayContaining(['Walnut', 'Flowers', 'Tickets', 'Inbox']))
     expect(titles.at(-1)).toBe('Inbox')
     expect(main.json.rows.find((r) => r.title === 'Walnut')?.contact).toMatchObject({ kind: 'lead' })
     expect(main.json.rows.find((r) => r.title === 'Tickets')?.contact).toMatchObject({ kind: 'lead', title: 'Tickets lead (made on first contact)' })
@@ -353,18 +353,18 @@ describe('/api/v1/org', () => {
       const first = await pendingOrgDigest(sid, Date.now())
       expect(first).not.toBeNull()
       expect(first!.text).toMatch(/- Walnut: \d+ new/)
-      expect(first!.text).toContain('- Health: 1 new')
+      expect(first!.text).toContain('- Flowers: 1 new')
       await first!.markTold()
       expect(await pendingOrgDigest(sid, Date.now() + 500)).toBeNull()
 
-      const done = (await listTasks()).find((x) => x.title === 'Book the lab recheck')!
+      const done = (await listTasks()).find((x) => x.title === 'Water the garden beds')!
       await completeTask(done.id)
       await addTask({ title: 'a new walnut task', project: 'Walnut' })
       const note = await pendingOrgDigest(sid, Date.now() + 1000)
       expect(note).not.toBeNull()
       expect(note!.text).toContain('kind="notification"')
       expect(note!.text).toContain('outcome="org-update"')
-      expect(note!.text).toContain('- Health: 1 done')
+      expect(note!.text).toContain('- Flowers: 1 done')
       expect(note!.text).toContain('- Walnut: 1 new')
       expect(note!.text).not.toContain('Tickets')
       expect(note!.text).not.toContain('Needs the user now')
@@ -386,8 +386,8 @@ describe('/api/v1/org', () => {
 
     // Any other session never gets one, and pays one indexed read to learn that.
     const other = '22222222-3333-4444-8555-666666666666'
-    const health = (await listTasks()).find((x) => x.title === 'Book the lab recheck')!
-    await createSessionRecord(other, health.id, 'Health', WALNUT_HOME)
+    const health = (await listTasks()).find((x) => x.title === 'Water the garden beds')!
+    await createSessionRecord(other, health.id, 'Flowers', WALNUT_HOME)
     expect(await pendingOrgDigest(other)).toBeNull()
   })
 
@@ -712,7 +712,7 @@ describe('/api/v1/org', () => {
       expect((await create('Garden')).status).toBe(201)
       // Since 2026-12-23 only a project that sends its tasks to an outside service needs the user's
       // words (caller-placement.ts projectElsewhereRefusal; outside-project-consent.test.ts holds that part).
-      expect((await create('Health')).status).toBe(201)
+      expect((await create('Flowers')).status).toBe(201)
     })
 
     it('a project name with a quote still makes a command the shell can run', () => {

@@ -1,8 +1,8 @@
 /**
  * A session's close of a task that still holds something for the user keeps it open as Partial and
- * Needs you, through every route a session can close by (src/core/sessions/owed-to-user.ts;
- * 2026-11-02: a task closed with its own Progress still saying the user had to resubmit a form the
- * next day, and Main told the user it was done).
+ * Needs you, through every route a session can close by (src/core/sessions/owed-to-user.ts).
+ * A task must not read as done, to the user or to Main, while its own Progress still names a step
+ * for the user.
  *
  * Every source of "the user still has this" (an open Progress item naming them, its status's ask,
  * an unanswered decision letter, an unanswered Board choice, a lead's thread waiting on him that names
@@ -65,7 +65,7 @@ async function letterTo(t: Task, sid: string, subject: string): Promise<void> {
 
 /** Each way a task holds something for the user, set up on a fresh task with an idle session. */
 const SOURCES: Record<string, (t: Task, sid: string) => Promise<void>> = {
-  progress: async (t) => { await updateTaskRaw(t.id, { note: PROGRESS('You: resubmit the form by tomorrow') }, { emitEvent: true }) },
+  progress: async (t) => { await updateTaskRaw(t.id, { note: PROGRESS('You: resubmit the seed list by tomorrow') }, { emitEvent: true }) },
   ask: async (t) => {
     // A person sets its line, so it is a Needs you with nothing else behind it.
     expect((await json('PUT', `/api/v1/tasks/${t.id}/report`, { state: 'needs', ask: 'Pick the release name' })).status).toBe(200)
@@ -76,8 +76,8 @@ const SOURCES: Record<string, (t: Task, sid: string) => Promise<void>> = {
   choice: async (t) => {
     await setBoardHtml(t.id, `<html><body><walnut-choice id="c1" title="Which host?" options="a:Mac,b:Cloud"></walnut-choice></body></html>`, { by: `task:${t.id}` })
   },
-  // 2026-11-16: its lead put "pay it?" on the user's Threads naming the task, which then closed.
-  thread: async (t) => { await leadThread(t, 'Pay the print shop invoice of $45?') },
+  // A lead can put a question on the user's Threads naming the task, which then tries to close.
+  thread: async (t) => { await leadThread(t, 'Order the seeds for the garden beds?') },
 }
 
 /** The user's own words in the task's chat (what user_words must quote). */
@@ -88,16 +88,16 @@ async function said(task: Task, text: string): Promise<void> {
   expect(capture, 'his words are filed').not.toBeNull()
   await capture!.commit()
 }
-const HIS = 'I resubmitted it on the site this morning'
+const HIS = 'I left the new seed list at the library desk'
 
-const KIND = { user_kind: 'spending', user_kind_why: 'Paying the invoice spends the user\'s money' }
+const KIND = { user_kind: 'spending', user_kind_why: 'Ordering the seeds is a purchase for the user to approve' }
 /** A lead's thread waiting on the user that names the task, asking `ask`. Only a task that keeps
  *  Threads holds its workers' closes (keepsThreads): this lead is a task with Threads on, which joins
  *  no Org team, so the matrix's workers in one project do not fold their same asks into one. */
 async function leadThread(task: Task, ask: string): Promise<{ lead: Task; thread: string }> {
   const lead = await threadsLead(task.project)
-  const th = await openNodeThread(lead.id, { title: 'Print shop invoice', text: 'A new document is an invoice.', from: 'task', state: 'needs', tasks: [task.id], ref: task.id, ...KIND, options: [{ label: 'Go ahead' }, { label: 'Hold it' }] }, `task:${lead.id}`)
-  await patchThread(lead.id, th.id, { ask, reply: 'The document the worker opened is a bill; it is due on Friday.', state: 'needs', ...KIND, options: [{ label: 'Go ahead' }, { label: 'Hold it' }] } as never, `task:${lead.id}`)
+  const th = await openNodeThread(lead.id, { title: 'Garden seed order', text: 'A new document is a seed list.', from: 'task', state: 'needs', tasks: [task.id], ref: task.id, ...KIND, options: [{ label: 'Go ahead' }, { label: 'Hold it' }] }, `task:${lead.id}`)
+  await patchThread(lead.id, th.id, { ask, reply: 'The document the worker opened is a seed list; the order is ready to send.', state: 'needs', ...KIND, options: [{ label: 'Go ahead' }, { label: 'Hold it' }] } as never, `task:${lead.id}`)
   return { lead, thread: th.id }
 }
 
@@ -171,23 +171,23 @@ describe('a session never closes a task the user still has something of', () => 
   }
 })
 
-describe('the case that showed it', () => {
+describe('a close while a step of the user is left', () => {
   it('its own session closes it mid-turn with a step of the user left; the turn-end report cannot undo the hold', async () => {
     const lead = await worker('Owed')
     const { task, sid } = await worker('Owed')
     // With a lead, a done report would move it to WAITING for the lead to check, were it not held.
     await updateTask(task.id, { parent_task_id: lead.task.id })
     // Asked of him by letter: a note line alone would be the lead's to settle (owed-close-note-lines.test.ts).
-    await letterTo(task, sid, 'Resubmit the spring order with "Order max" by tomorrow')
+    await letterTo(task, sid, 'Send the seed list again with "Shade bed" by tomorrow')
     await updateSessionRecord(sid, { process_status: 'running' })
     const res = await json('POST', `/api/v1/tasks/${task.id}/complete`, { result: 'All questions answered.', evidence: ['notes/order.md'] }, sid)
     expect(res.status).toBe(409)
-    expect(JSON.stringify(await res.json())).toContain('Order max')
+    expect(JSON.stringify(await res.json())).toContain('Shade bed')
     const after = await getTask(task.id)
     expect(after.phase).toBe('NEED_ACTION')
     expect(after.result_report).toMatchObject({ result: 'All questions answered.', evidence: ['notes/order.md'] })
-    expect(after.result_report?.not_done?.[0]).toContain('Order max')
-    expect(after.result_report?.owed?.items[0]).toContain('Order max')
+    expect(after.result_report?.not_done?.[0]).toContain('Shade bed')
+    expect(after.result_report?.owed?.items[0]).toContain('Shade bed')
 
     // The turn ends and its own report says done (status-question.ts stores it, report-phase.ts
     // applies it): still Needs you, still NEED_ACTION.
@@ -201,7 +201,7 @@ describe('the case that showed it', () => {
     const later = await getTask(task.id)
     expect(later.phase).toBe('NEED_ACTION')
     expect(later.user_status?.state, JSON.stringify(later.user_status)).toBe('needs')
-    expect(later.user_status?.ask ?? '').toContain('Order max')
+    expect(later.user_status?.ask ?? '').toContain('Shade bed')
   }, 60_000)
 
   it('a second close names the same items: the hold is not written again and its ask is not nested', async () => {
@@ -344,7 +344,7 @@ describe('what ends a hold, and what still closes', () => {
     const prefix = task.id.split('-')[0]
     expect((await json('POST', `/api/v1/tasks/${prefix}/complete`, {}, sid)).status).toBe(409)
     await said(task, HIS)
-    expect((await json('POST', `/api/v1/tasks/${prefix}/complete`, { force: true, user_words: HIS, reason: 'The user resubmitted it on the site this morning' }, sid)).status).toBe(200)
+    expect((await json('POST', `/api/v1/tasks/${prefix}/complete`, { force: true, user_words: HIS, reason: 'The user left the new seed list at the library desk' }, sid)).status).toBe(200)
     const done = await getTask(task.id)
     expect(done.phase).toBe('COMPLETE')
     expect(done.result_report?.owed?.settled?.how).toBe('dropped')
@@ -356,10 +356,10 @@ describe('what ends a hold, and what still closes', () => {
     expect((await json('POST', `/api/v1/tasks/${task.id}/complete`, { result: 'Compared both plans.' }, sid)).status).toBe(409)
     await said(task, HIS)
     expect((await getTask(task.id)).result_report).toMatchObject({ result: 'Compared both plans.', by: `task:${task.id}`, sessionId: sid })
-    const res = await json('POST', `/api/v1/tasks/${task.id}/complete`, { force: true, user_words: HIS, reason: 'The user resubmitted it on the site this morning', result: 'Resubmitted, confirmation 42.' }, sid)
+    const res = await json('POST', `/api/v1/tasks/${task.id}/complete`, { force: true, user_words: HIS, reason: 'The user left the new seed list at the library desk', result: 'Seed list handed in, copy 42.' }, sid)
     expect(res.status, await res.clone().text()).toBe(200)
     const done = (await getTask(task.id)).result_report!
-    expect(done).toMatchObject({ result: 'Resubmitted, confirmation 42.', by: `task:${task.id}`, sessionId: sid, owed: { settled: { how: 'dropped', by: `task:${task.id}` } } })
+    expect(done).toMatchObject({ result: 'Seed list handed in, copy 42.', by: `task:${task.id}`, sessionId: sid, owed: { settled: { how: 'dropped', by: `task:${task.id}` } } })
     expect(done.host).toBeUndefined()
   })
 
@@ -370,7 +370,7 @@ describe('what ends a hold, and what still closes', () => {
     await said(task, HIS)
     // A later session of the same task closes it: the result is still the first session's.
     const later = await laterSession(task, sid)
-    const res = await json('POST', `/api/v1/tasks/${task.id}/complete`, { force: true, user_words: HIS, reason: 'The user resubmitted it on the site this morning' }, later)
+    const res = await json('POST', `/api/v1/tasks/${task.id}/complete`, { force: true, user_words: HIS, reason: 'The user left the new seed list at the library desk' }, later)
     expect(res.status, await res.clone().text()).toBe(200)
     const done = (await getTask(task.id)).result_report!
     expect(done).toMatchObject({ result: 'Compared both plans.', evidence: ['notes/plans.md'], by: `task:${task.id}`, sessionId: sid })
@@ -384,7 +384,7 @@ describe('what ends a hold, and what still closes', () => {
     expect((await json('POST', `/api/v1/tasks/${task.id}/complete`, { result: 'Compared both plans.' }, sid)).status).toBe(409)
     await said(task, HIS)
     const later = await laterSession(task, sid)
-    const res = await json('POST', `/api/v1/tasks/${task.id}/complete`, { force: true, user_words: HIS, reason: 'The user resubmitted it on the site this morning', evidence: ['notes/receipt.md'] }, later)
+    const res = await json('POST', `/api/v1/tasks/${task.id}/complete`, { force: true, user_words: HIS, reason: 'The user left the new seed list at the library desk', evidence: ['notes/receipt.md'] }, later)
     expect(res.status, await res.clone().text()).toBe(200)
     const done = (await getTask(task.id)).result_report!
     expect(done).toMatchObject({ result: 'Compared both plans.', evidence: ['notes/receipt.md'], by: 'unknown', owed: { settled: { how: 'dropped', by: `task:${task.id}` } } })
@@ -398,7 +398,7 @@ describe('what ends a hold, and what still closes', () => {
     expect((await json('POST', `/api/v1/tasks/${task.id}/complete`, {}, sid)).status).toBe(409)
     expect((await json('POST', `/api/v1/tasks/${task.id}/not-done`, { how: 'dropped' }, sid)).status).toBe(409)
     expect(isPartial((await getTask(task.id)).result_report)).toBe(true)
-    expect((await json('POST', `/api/v1/tasks/${task.id}/not-done`, { how: 'taken', note: 'The user did it on the site today' }, sid)).status).toBe(200)
+    expect((await json('POST', `/api/v1/tasks/${task.id}/not-done`, { how: 'taken', note: 'The user handed in the seed list' }, sid)).status).toBe(200)
     expect(isPartial((await getTask(task.id)).result_report)).toBe(false)
   })
 
@@ -407,14 +407,14 @@ describe('what ends a hold, and what still closes', () => {
     await updateTaskRaw(task.id, { result_report: { via: 'reply', at: new Date().toISOString(), not_done: ['iOS not tested'], settled: { at: new Date().toISOString(), by: 'human', how: 'dropped' } } } as never, { emitEvent: true })
     await SOURCES.progress(task, sid)
     expect((await json('POST', `/api/v1/tasks/${task.id}/complete`, {}, sid)).status).toBe(409)
-    expect((await getTask(task.id)).result_report?.not_done).toEqual(['[TODO] You: resubmit the form by tomorrow'])
+    expect((await getTask(task.id)).result_report?.not_done).toEqual(['[TODO] You: resubmit the seed list by tomorrow'])
   })
 
   it('the not-done settle ends the hold: no longer Needs you', async () => {
     const { task, sid } = await worker('Owed')
     await SOURCES.progress(task, sid)
     expect((await json('POST', `/api/v1/tasks/${task.id}/complete`, {}, sid)).status).toBe(409)
-    expect((await json('POST', `/api/v1/tasks/${task.id}/not-done`, { how: 'taken', note: 'resubmitted it myself' })).status).toBe(200)
+    expect((await json('POST', `/api/v1/tasks/${task.id}/not-done`, { how: 'taken', note: 'handed it in myself' })).status).toBe(200)
     const after = await getTask(task.id)
     expect(after.result_report?.owed?.settled?.how).toBe('taken')
     expect(isPartial(after.result_report)).toBe(false)
@@ -441,14 +441,14 @@ describe('what ends a hold, and what still closes', () => {
   it('force works only once a hold named the items; it settles them and keeps its own not-done Partial', async () => {
     const { task, sid } = await worker('Owed')
     await SOURCES.progress(task, sid)
-    const reason = 'The user resubmitted it on the site this morning'
+    const reason = 'The user left the new seed list at the library desk'
     // A force before any hold is held first, so the items are named.
     expect((await json('POST', `/api/v1/tasks/${task.id}/complete`, { force: true, reason }, sid)).status).toBe(409)
     await said(task, HIS)
     expect((await json('POST', `/api/v1/tasks/${task.id}/complete`, { force: true, reason: 'short' }, sid)).status).toBe(409)
     const res = await json('POST', `/api/v1/tasks/${task.id}/complete`, { force: true, user_words: HIS, reason, result: 'Shipped.', evidence: ['run 42'], not_done: ['iOS not tested'] }, sid)
     expect(res.status).toBe(200)
-    expect((await res.json() as { owed_settled?: string[] }).owed_settled?.[0]).toContain('You: resubmit the form')
+    expect((await res.json() as { owed_settled?: string[] }).owed_settled?.[0]).toContain('You: resubmit the seed list')
     const done = await getTask(task.id)
     expect(done.phase).toBe('COMPLETE')
     expect(done.result_report).toMatchObject({ result: 'Shipped.', evidence: ['run 42'], not_done: ['iOS not tested'] })
@@ -460,7 +460,7 @@ describe('what ends a hold, and what still closes', () => {
   it('a force settles only what this closer was told: an item found after the hold is held again', async () => {
     const { task, sid } = await worker('Owed')
     await SOURCES.progress(task, sid)
-    const body = { force: true, user_words: HIS, reason: 'The user resubmitted it on the site this morning' }
+    const body = { force: true, user_words: HIS, reason: 'The user left the new seed list at the library desk' }
     expect((await json('POST', `/api/v1/tasks/${task.id}/complete`, {}, sid)).status).toBe(409)
     await said(task, HIS)
     await SOURCES.letter(task, sid)
@@ -554,20 +554,20 @@ describe('every way a task waits on the user holds a close', () => {
     // Its own project, with no lead in it: what its note leaves for him is his.
     const { task, sid } = await worker('Alone')
     // His first words to the task, from before the hold: they never settle what it names later.
-    await said(task, 'Please look at the new vendor document for me')
+    await said(task, 'Please look at the new garden catalog for me')
     await SOURCES.progress(task, sid)
     expect((await json('POST', `/api/v1/tasks/${task.id}/complete`, {}, sid)).status).toBe(409)
-    expect((await json('POST', `/api/v1/tasks/${task.id}/complete`, { force: true, reason: 'The user resubmitted it on the site this morning', user_words: 'Please look at the new vendor document for me' }, sid)).status).toBe(409)
-    const reason = 'The user resubmitted it on the site this morning'
+    expect((await json('POST', `/api/v1/tasks/${task.id}/complete`, { force: true, reason: 'The user left the new seed list at the library desk', user_words: 'Please look at the new garden catalog for me' }, sid)).status).toBe(409)
+    const reason = 'The user left the new seed list at the library desk'
     const bare = await json('POST', `/api/v1/tasks/${task.id}/complete`, { force: true, reason }, sid)
     expect(bare.status).toBe(409)
     expect(JSON.stringify(await bare.json())).toContain('force needs user_words')
     // Words he never wrote do not count.
     expect((await json('POST', `/api/v1/tasks/${task.id}/complete`, { force: true, reason, user_words: 'Sure, drop it' }, sid)).status).toBe(409)
     expect((await getTask(task.id)).phase).toBe('NEED_ACTION')
-    await said(task, 'Done, I resubmitted the form myself')
+    await said(task, 'Done, I handed in the seed list myself')
     // Its own session is not shown his words again: the first force quoting them closes it.
-    expect((await json('POST', `/api/v1/tasks/${task.id}/complete`, { force: true, reason, user_words: 'Done, I resubmitted the form myself' }, sid)).status).toBe(200)
+    expect((await json('POST', `/api/v1/tasks/${task.id}/complete`, { force: true, reason, user_words: 'Done, I handed in the seed list myself' }, sid)).status).toBe(200)
     expect((await getTask(task.id)).phase).toBe('COMPLETE')
   }, 60_000)
 })
@@ -588,29 +588,29 @@ describe('what does not hold, and who settles', () => {
 
   it('the words of a close hold nothing: what is not done is on its result, as Partial', async () => {
     const { task, sid } = await worker('Owed')
-    const res = await json('POST', `/api/v1/tasks/${task.id}/complete`, { result: 'Whether to pay is the user\'s decision.', not_done: ['The land is still running'] }, sid)
+    const res = await json('POST', `/api/v1/tasks/${task.id}/complete`, { result: 'Whether to order is the user\'s decision.', not_done: ['The land is still running'] }, sid)
     expect(res.status, await res.clone().text()).toBe(200)
     expect((await getTask(task.id)).result_report?.not_done).toEqual(['The land is still running'])
   })
 
   it('an item an older Walnut read from the conclusion (owed.said) still holds until it is settled: he has it on Needs you', async () => {
     const { task, sid } = await worker('Owed')
-    const items = ['Whether to renew is his decision', 'You: sign the form']
-    await updateTaskRaw(task.id, { result_report: { via: 'complete', at: new Date().toISOString(), by: 'human', result: 'An invoice.', not_done: items,
+    const items = ['Whether to repaint is his decision', 'You: pick the color']
+    await updateTaskRaw(task.id, { result_report: { via: 'complete', at: new Date().toISOString(), by: 'human', result: 'A paint list.', not_done: items,
       owed: { items, said: [items[0]], ask: `Left for you: ${items.join('; ')}`, at: new Date().toISOString(), by: 'human', told: [] } } } as never, { emitEvent: true })
-    const held = await json('POST', `/api/v1/tasks/${task.id}/complete`, { result: 'Reported the invoice.' }, sid)
+    const held = await json('POST', `/api/v1/tasks/${task.id}/complete`, { result: 'Reported the paint list.' }, sid)
     expect(held.status).toBe(409)
     expect((await held.json() as { items: Array<{ text: string }> }).items.map((i) => i.text)).toEqual(items)
   })
 
   it('the ask keeps another item of the user beside the thread\'s question', async () => {
     const { task, sid } = await worker('Mixed')
-    await leadThread(task, 'Pay the parking fine of $40?')
+    await leadThread(task, 'Order the paint for the garden shed?')
     await SOURCES.progress(task, sid)
     expect((await json('POST', `/api/v1/tasks/${task.id}/complete`, {}, sid)).status).toBe(409)
     const ask = (await getTask(task.id)).result_report?.owed?.ask ?? ''
-    expect(ask).toContain('Pay the parking fine of $40?')
-    expect(ask).toContain('resubmit the form')
+    expect(ask).toContain('Order the paint for the garden shed?')
+    expect(ask).toContain('resubmit the seed list')
   })
 
   it('another team\'s lead settles nothing of the user with a reason alone; the task\'s own lead does', async () => {
@@ -637,23 +637,23 @@ describe('what does not hold, and who settles', () => {
   }, 60_000)
 })
 
-describe('the case that showed it: a look that found an invoice to pay', () => {
-  // 2026-11-16: a worker sent to look at a new document found an invoice for $45, replied to its lead
-  // that paying was the user's decision, marked "[DONE] You: decide whether to pay (passed to the
-  // lead)", and completed, while its lead's thread asked the user "pay it?" naming that worker.
+describe('a look that found a decision for the user', () => {
+  // Passing a decision to the lead does not settle it: a worker that marks the user's step [DONE]
+  // because it was passed on must not complete while its lead's thread still asks the user that
+  // question and names the worker.
   it('its close is held, it waits on the user once, his answer lets it finish, then it closes', async () => {
     // Its own project: the matrix above asks the same words, and one team asking it folds to one ask.
-    const { task, sid } = await worker('Invoice')
-    const ask = 'Pay the print shop invoice of $45?'
+    const { task, sid } = await worker('Seeds')
+    const ask = 'Order the seeds for the garden beds?'
     const { lead, thread } = await leadThread(task, ask)
     await updateTask(task.id, { parent_task_id: lead.id })
     await updateTaskRaw(task.id, {
-      note: '## Executive Summary\nThe new document is an invoice for $45. Whether to pay it is the user\'s decision, passed to the lead.\n\n## Progress\n- [DONE] Identify the document\n- [DONE] You: decide whether to pay the $45 (passed to the lead)\n',
+      note: '## Executive Summary\nThe new document is a seed list. Whether to order it is the user\'s decision, passed to the lead.\n\n## Progress\n- [DONE] Identify the document\n- [DONE] You: decide whether to order the seeds (passed to the lead)\n',
     }, { emitEvent: true })
     await updateSessionRecord(sid, { process_status: 'running' })
     const close = await json('POST', `/api/v1/tasks/${task.id}/complete`, {
-      result: 'The new document is an invoice for $45; whether to pay is the user\'s decision (reported to the lead).',
-      not_done: ['Whether to pay the $45 is the user\'s decision'],
+      result: 'The new document is a seed list; whether to order is the user\'s decision (reported to the lead).',
+      not_done: ['Whether to order the seeds is the user\'s decision'],
     }, sid)
     expect(close.status).toBe(409)
     const why = JSON.stringify(await close.json())
@@ -674,11 +674,11 @@ describe('the case that showed it: a look that found an invoice to pay', () => {
     await patchThread(lead.id, thread, { ask_owner: task.id }, `task:${lead.id}`)
     expect(await onLead()).toMatchObject({ state: 'pending', askedIn: { task: task.id, via: 'owner' } })
     // Its own session cannot force past it without his words.
-    expect((await json('POST', `/api/v1/tasks/${task.id}/complete`, { force: true, reason: 'Handed the payment decision to the lead' }, sid)).status).toBe(409)
+    expect((await json('POST', `/api/v1/tasks/${task.id}/complete`, { force: true, reason: 'Handed the order decision to the lead' }, sid)).status).toBe(409)
     expect((await getTask(task.id)).phase).toBe('NEED_ACTION')
-    // He answers in the task; it pays and closes, quoting him.
-    await said(task, 'yes pay it')
-    const body = { force: true, reason: 'The user said pay; paid $45 online, receipt saved', user_words: 'yes pay it', result: 'Paid the $45 bill; receipt saved.', not_done: [] }
+    // He answers in the task; it sends the order and closes, quoting him.
+    await said(task, 'yes order it')
+    const body = { force: true, reason: 'The user said order; seeds ordered, list saved', user_words: 'yes order it', result: 'Ordered the seeds; list saved.', not_done: [] }
     const res = await json('POST', `/api/v1/tasks/${task.id}/complete`, body, sid)
     expect(res.status, await res.clone().text()).toBe(200)
     const done = await getTask(task.id)

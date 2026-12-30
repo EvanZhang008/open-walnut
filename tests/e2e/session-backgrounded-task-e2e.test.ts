@@ -1,5 +1,5 @@
 /**
- * E2E test for is_backgrounded task detachment (incident 07fffbe5, Fix D).
+ * E2E test for is_backgrounded task detachment (incident ab0132cd, Fix D).
  *
  * Full path: WS client → session:start → MockDaemon → mock-claude.mjs emits the
  * `backgrounded-test` sequence (task_started → task_updated{is_backgrounded:true}

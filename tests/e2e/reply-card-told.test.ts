@@ -33,7 +33,7 @@ import { ridingKeys } from '../../src/core/sessions/status-riding.js'
 import { cardOf, cardsOf, cliAnswers, cliTakes, flow, listed, questionAfter, say, setTag, startFlow, stopFlow, stopHook, turnEnds } from '../helpers/reply-card-flow.js'
 
 const SID = '5e55104a-0000-4000-8000-00000000701d'
-const KIND = 'kind="spending" why="tulips cost twice the budget he set"'
+const KIND = 'kind="spending" why="tulips need twice the order the garden plan lists"'
 const BARE_SEEDS = (id: string) => `<walnut-card thread="${id}" state="needs" ask="Which seed supplier for spring?" summary="${withAfterPick('Both were priced this week: the first costs less, the second lasts twice as long.')}" options="Larch Seeds; Oak Seeds"/>`
 
 let gate = ''

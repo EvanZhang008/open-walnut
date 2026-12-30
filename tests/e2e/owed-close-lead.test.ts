@@ -1,9 +1,7 @@
 /**
  * Who settles what a close left for the user (src/core/sessions/owed-to-user.ts), beside
- * tests/e2e/owed-close.test.ts. 2026-11-19: a VP leading an imported task's project for the user
- * (org_leads) answered the task's held ask with answers_ask and forced its close with a reason; every
- * close was refused for want of the user's own words, and the task sat on his Needs you after the work
- * was done. Now:
+ * tests/e2e/owed-close.test.ts. A VP leading a task's project for the user (org_leads) must be able to
+ * settle its held ask without the user's own words, or finished work stays on the user's Needs you:
  *   - the lead that answers_ask counts as its lead (one rule, ask-answer.ts standsAbove) settles with a
  *     reason alone, through every close route;
  *   - an answer given in his place to the held ask ends the hold, so the task's own close goes through;
@@ -44,7 +42,7 @@ const ROUTES: Route[] = [
 ]
 const BATCHES = ['/api/v1/tasks/batch/phase', '/api/tasks/batch/phase']
 
-const NOTE = (line: string) => `## Executive Summary\nThe record is deleted and the finding resolved.\n\n## Progress\n- [DONE] Delete the record\n- ${line}\n`
+const NOTE = (line: string) => `## Executive Summary\nThe old label is deleted and the shelf list is correct.\n\n## Progress\n- [DONE] Delete the old label\n- ${line}\n`
 
 /** A task with an idle session of its own, in `project`. */
 async function withSession(title: string, project: string, extra: Partial<Task> = {}): Promise<{ task: Task; sid: string }> {
@@ -99,9 +97,9 @@ describe('a VP leading the task\'s project for the user settles with a reason', 
     it(`${route.name}: held to the VP first, then its forced close with a reason closes it`, async () => {
       const project = `Imports ${route.name}`
       const vp = await vpOf(project)
-      const { task } = await withSession('Imported finding', project)
+      const { task } = await withSession('Imported shelf task', project)
       await updateTaskRaw(task.id, { note: NOTE('[WAIT] You: say the old deletion question is no longer wanted') }, { emitEvent: true })
-      const body = { force: true, reason: 'The user deleted the record himself; the finding resolved on its own.' }
+      const body = { force: true, reason: 'The user deleted the old label himself; the shelf list is correct.' }
       const first = await route.close(task, vp.sid, body)
       expect(first.status).toBe(409)
       // Answered to the VP, never put on the user's Needs you.
@@ -120,12 +118,12 @@ describe('a VP leading the task\'s project for the user settles with a reason', 
     for (const [i, url] of BATCHES.entries()) {
       const project = `Imports batch ${i}`
       const vp = await vpOf(project)
-      const { task } = await withSession('Imported finding', project)
+      const { task } = await withSession('Imported shelf task', project)
       await updateTaskRaw(task.id, { note: NOTE('[WAIT] You: confirm nothing else is needed') }, { emitEvent: true })
       const batch = await json('POST', url, { task_ids: [task.id], phase: 'COMPLETE' }, vp.sid)
       expect((await getTask(task.id)).phase, `${url}: ${await batch.text()}`).not.toBe('COMPLETE')
       expect((await getTask(task.id)).result_report?.owed?.toCloser).toBe(true)
-      const res = await json('POST', `/api/v1/tasks/${task.id}/complete`, { force: true, reason: 'Nothing is left for the user: the record is gone.' }, vp.sid)
+      const res = await json('POST', `/api/v1/tasks/${task.id}/complete`, { force: true, reason: 'Nothing is left for the user: the old label is gone.' }, vp.sid)
       expect(res.status, await res.clone().text()).toBe(200)
     }
   }, 60_000)
@@ -200,8 +198,8 @@ describe('a VP the user put the Inbox under stands above its tasks like any proj
 describe('an answer given in the user\'s place to the held ask ends the hold', () => {
   it('the VP answers it with answers_ask: off his Needs you, and the task\'s own close goes through', async () => {
     const project = 'Imports answered'
-    const { task, sid } = await withSession('Imported finding', project)
-    await updateTaskRaw(task.id, { note: NOTE('[WAIT] You: which of the two zone lists is final?') }, { emitEvent: true })
+    const { task, sid } = await withSession('Imported shelf task', project)
+    await updateTaskRaw(task.id, { note: NOTE('[WAIT] You: which of the two seed lists is final?') }, { emitEvent: true })
     const held = await heldForUser(task, project)
     const vp = await vpOf(project) // after the hold: with a lead above already, the note's lines would be its to settle
     const ask = held.user_status!.ask!
@@ -212,21 +210,21 @@ describe('an answer given in the user\'s place to the held ask ends the hold', (
     await syncUserStatuses(null)
     expect((await getTask(task.id)).user_status?.state, ask).not.toBe('needs')
     // It acts on the answer: its note no longer waits on him, and it closes itself, no force.
-    await updateTaskRaw(task.id, { note: NOTE('[DONE] Zone list: the second one is final') }, { emitEvent: true })
-    const res = await json('POST', `/api/v1/tasks/${task.id}/complete`, { result: 'The record is deleted; the finding resolved.' }, sid)
+    await updateTaskRaw(task.id, { note: NOTE('[DONE] Seed list: the second one is final') }, { emitEvent: true })
+    const res = await json('POST', `/api/v1/tasks/${task.id}/complete`, { result: 'The old label is deleted; the shelf list is correct.' }, sid)
     expect(res.status, await res.clone().text()).toBe(200)
     expect((await getTask(task.id)).phase).toBe('COMPLETE')
   }, 60_000)
 
   it('an answer taken back opens the hold again', async () => {
     const project = 'Imports withdrawn'
-    const { task, sid } = await withSession('Imported finding', project)
-    await updateTaskRaw(task.id, { note: NOTE('[WAIT] You: keep the second zone name or rename it?') }, { emitEvent: true })
+    const { task, sid } = await withSession('Imported shelf task', project)
+    await updateTaskRaw(task.id, { note: NOTE('[WAIT] You: keep the second list name or rename it?') }, { emitEvent: true })
     await heldForUser(task, project)
     const vp = await vpOf(project) // after the hold: with a lead above already, the note's lines would be its to settle
-    expect((await answerAsk(task, vp.sid, 'Keep the second zone name as it is.')).status).toBeLessThan(300)
+    expect((await answerAsk(task, vp.sid, 'Keep the second list name as it is.')).status).toBeLessThan(300)
     expect((await getTask(task.id)).result_report?.owed?.settled).toBeTruthy()
-    const back = await json('POST', `/api/v1/tasks/${task.id}/ask-answer/withdraw`, { reason: 'The user said he wants to decide this himself.' }, vp.sid)
+    const back = await json('POST', `/api/v1/tasks/${task.id}/ask-answer/withdraw`, { reason: 'This question is for the user to decide.' }, vp.sid)
     expect(back.status, await back.clone().text()).toBe(200)
     expect((await getTask(task.id)).result_report?.owed?.settled).toBeUndefined()
     expect((await json('POST', `/api/v1/tasks/${task.id}/complete`, { result: 'Kept it.' }, sid)).status).toBe(409)
@@ -234,12 +232,12 @@ describe('an answer given in the user\'s place to the held ask ends the hold', (
 
   it('a status not yet rebuilt still showing a settled hold\'s ask holds nothing', async () => {
     const project = 'Imports stale'
-    const { task, sid } = await withSession('Imported finding', project)
+    const { task, sid } = await withSession('Imported shelf task', project)
     await updateTaskRaw(task.id, { note: NOTE('[WAIT] You: confirm the old question is moot') }, { emitEvent: true })
     const held = await heldForUser(task, project)
     // The not-done settle ends the hold; the stored status still shows its ask until it is rebuilt.
     const vp = await vpOf(project)
-    expect((await json('POST', `/api/v1/tasks/${task.id}/not-done`, { how: 'dropped', note: 'Moot: the record is already deleted.' }, vp.sid)).status).toBe(200)
+    expect((await json('POST', `/api/v1/tasks/${task.id}/not-done`, { how: 'dropped', note: 'Moot: the old label is already deleted.' }, vp.sid)).status).toBe(200)
     expect((await getTask(task.id)).user_status?.ask).toBe(held.user_status?.ask)
     await updateTaskRaw(task.id, { note: NOTE('[DONE] Old question: moot') }, { emitEvent: true })
     const res = await json('POST', `/api/v1/tasks/${task.id}/complete`, { result: 'Done.' }, sid)
@@ -250,27 +248,27 @@ describe('an answer given in the user\'s place to the held ask ends the hold', (
 describe('an ask of the user nobody answered still holds', () => {
   it('the same words asked again by a status built after a settle are a new ask', async () => {
     const project = 'Imports asked again'
-    const { task, sid } = await withSession('Imported finding', project)
-    await updateTaskRaw(task.id, { note: NOTE('[WAIT] You: confirm the zone list is final') }, { emitEvent: true })
+    const { task, sid } = await withSession('Imported shelf task', project)
+    await updateTaskRaw(task.id, { note: NOTE('[WAIT] You: confirm the seed list is final') }, { emitEvent: true })
     const held = await heldForUser(task, project)
     const vp = await vpOf(project)
-    expect((await json('POST', `/api/v1/tasks/${task.id}/not-done`, { how: 'dropped', note: 'Moot: the zone list was confirmed.' }, vp.sid)).status).toBe(200)
-    await updateTaskRaw(task.id, { note: NOTE('[DONE] Zone list: confirmed'), user_status: { ...held.user_status!, at: new Date(Date.now() + 60_000).toISOString() } } as never, { emitEvent: false })
+    expect((await json('POST', `/api/v1/tasks/${task.id}/not-done`, { how: 'dropped', note: 'Moot: the seed list was confirmed.' }, vp.sid)).status).toBe(200)
+    await updateTaskRaw(task.id, { note: NOTE('[DONE] Seed list: confirmed'), user_status: { ...held.user_status!, at: new Date(Date.now() + 60_000).toISOString() } } as never, { emitEvent: false })
     expect((await json('POST', `/api/v1/tasks/${task.id}/complete`, { result: 'Done.' }, sid)).status).toBe(409)
   }, 60_000)
 
   it('its own close and another team\'s force are held; an answer to another ask changes nothing', async () => {
     const project = 'Imports open'
-    const { task, sid } = await withSession('Imported finding', project)
+    const { task, sid } = await withSession('Imported shelf task', project)
     // A person set its line: the user's own question, open.
-    expect((await json('PUT', `/api/v1/tasks/${task.id}/report`, { state: 'needs', ask: 'Delete the second zone too, or keep it?' })).status).toBe(200)
+    expect((await json('PUT', `/api/v1/tasks/${task.id}/report`, { state: 'needs', ask: 'Delete the second list too, or keep it?' })).status).toBe(200)
     await syncUserStatuses(null)
     expect((await getTask(task.id)).user_status).toMatchObject({ state: 'needs' })
     // An answer recorded for an older, different ask does not answer this one.
-    await updateTaskRaw(task.id, { asks_answered: [{ key: 'old', ask: 'Rename the release branch?', text: 'Keep the name.', by: 'x', byTitle: 'A lead', at: new Date().toISOString() }] } as never, { emitEvent: true })
-    expect((await json('POST', `/api/v1/tasks/${task.id}/complete`, { result: 'Deleted the first zone.' }, sid)).status).toBe(409)
+    await updateTaskRaw(task.id, { asks_answered: [{ key: 'old', ask: 'Rename the oven timer?', text: 'Keep the name.', by: 'x', byTitle: 'A lead', at: new Date().toISOString() }] } as never, { emitEvent: true })
+    expect((await json('POST', `/api/v1/tasks/${task.id}/complete`, { result: 'Deleted the first list.' }, sid)).status).toBe(409)
     const peer = await withSession('Peer', `Elsewhere ${n}`)
-    const body = { force: true, reason: 'I think the second zone is fine to keep.' }
+    const body = { force: true, reason: 'I think the second list is fine to keep.' }
     for (let i = 0; i < 3; i++) expect((await json('POST', `/api/v1/tasks/${task.id}/complete`, body, peer.sid)).status).toBe(409)
     const still = await getTask(task.id)
     expect(still.phase).toBe('NEED_ACTION')
@@ -281,8 +279,8 @@ describe('an ask of the user nobody answered still holds', () => {
 describe('a hold of a kind only the user decides is answered in his place only on his words', () => {
   it('every hold is written with its kind', async () => {
     const project = 'Kinds written'
-    const { task } = await withSession('Imported finding', project)
-    await updateTaskRaw(task.id, { note: NOTE('[WAIT] You: pay the $45 renewal invoice?') }, { emitEvent: true })
+    const { task } = await withSession('Imported shelf task', project)
+    await updateTaskRaw(task.id, { note: NOTE('[WAIT] You: spend $20 of play money on paper boats?') }, { emitEvent: true })
     const held = await heldForUser(task, project)
     expect(held.result_report?.owed).toMatchObject({ kind: 'spending' })
     expect(held.result_report?.owed?.kind_why).toBeTruthy()
@@ -290,24 +288,24 @@ describe('a hold of a kind only the user decides is answered in his place only o
 
   it('a spending hold: answers_ask without his words is refused and the hold stays; with them it settles', async () => {
     const project = 'Kinds spending'
-    const { task } = await withSession('Imported finding', project)
-    await updateTaskRaw(task.id, { note: NOTE('[WAIT] You: pay the $45 renewal invoice?') }, { emitEvent: true })
+    const { task } = await withSession('Imported shelf task', project)
+    await updateTaskRaw(task.id, { note: NOTE('[WAIT] You: spend $20 of play money on paper boats?') }, { emitEvent: true })
     await heldForUser(task, project)
     const vp = await vpOf(project) // after the hold: with a lead above already, the note's lines would be its to settle
-    const refused = await answerAsk(task, vp.sid, 'Yes, pay it.')
+    const refused = await answerAsk(task, vp.sid, 'Yes, spend it.')
     expect(refused.status).toBe(409)
     expect(await refused.text()).toContain('user_words')
     expect((await getTask(task.id)).result_report?.owed?.settled).toBeUndefined()
-    await said(task, 'ok pay the renewal')
-    const ok = await answerAsk(task, vp.sid, 'Yes, pay it.', { user_words: 'ok pay the renewal' })
+    await said(task, 'ok spend the play money')
+    const ok = await answerAsk(task, vp.sid, 'Yes, spend it.', { user_words: 'ok spend the play money' })
     expect(ok.status, await ok.clone().text()).toBeLessThan(300)
     expect((await getTask(task.id)).result_report?.owed?.settled).toMatchObject({ how: 'taken' })
   }, 60_000)
 
   it('a hold written before kinds were kept whose words name none needs his words; one naming none now does not', async () => {
     const project = 'Kinds old'
-    const { task } = await withSession('Imported finding', project)
-    await updateTaskRaw(task.id, { note: NOTE('[WAIT] You: which of the two zone lists is final?') }, { emitEvent: true })
+    const { task } = await withSession('Imported shelf task', project)
+    await updateTaskRaw(task.id, { note: NOTE('[WAIT] You: which of the two seed lists is final?') }, { emitEvent: true })
     const held = await heldForUser(task, project)
     const vp = await vpOf(project) // after the hold: with a lead above already, the note's lines would be its to settle
     expect(held.result_report?.owed?.kind).toBe('none')

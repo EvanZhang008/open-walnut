@@ -161,13 +161,13 @@ describe('Org Threads', () => {
   let second: OrgThread
 
   it('a message typed into the lead\'s chat is chat until a thread takes it, and the same message says so; the lead\'s thread takes it', async () => {
-    const sent = await typeIntoChat(LEAD_SID, '[Images attached — use the Read tool to view them]\n- /tmp/open-walnut/images/1-a.png\n\nThe Org page is a mess: add a Threads view, one per request')
+    const sent = await typeIntoChat(LEAD_SID, '[Images attached — use the Read tool to view them]\n- /tmp/open-walnut/images/1-a.png\n\nLighthouse model: the lamp room has windows, one per side')
     const list = await threads()
     expect(list).toHaveLength(1)
     // Held on its own while the turn runs, on no card of his.
     const held = list[0] as OrgThread & { shown?: boolean }
     expect(held.shown).toBe(false)
-    expect(held.title).toBe('The Org page is a mess: add a Threads view, one per request')
+    expect(held.title).toBe('Lighthouse model: the lamp room has windows, one per side')
     expect(held.state).toBe('new')
     expect(held.messages[0]).toMatchObject({ via: 'chat', images: ['/tmp/open-walnut/images/1-a.png'] })
     // Told in the message itself: no turn of its own, no other queue row.
@@ -183,8 +183,8 @@ describe('Org Threads', () => {
   })
 
   it('a second ask about the same subject: the thread that takes it is told the open one and how to merge; the lead merges it, and a wrong merge splits back out', async () => {
-    await typeIntoChat(LEAD_SID, 'and asks about the same thing go under one thread')
-    const took = await takeFromChat('and asks about the same thing go under one thread', 'One thread per subject')
+    await typeIntoChat(LEAD_SID, 'and panes on the same side go under one window')
+    const took = await takeFromChat('and panes on the same side go under one window', 'One thread per subject')
     second = took.thread
     expect(second.id).not.toBe(first.id)
     expect(took.open_threads?.join('\n')).toContain(first.id)
@@ -196,7 +196,7 @@ describe('Org Threads', () => {
     expect((await patch(first.id, { title: 'Org: Threads view', state: 'working', add_tasks: [workerId] }, LEAD_SID)).status).toBe(200)
     let list = await liveThreads()
     expect(list).toHaveLength(1)
-    expect(list[0].messages.map((m) => m.text)).toEqual(['The Org page is a mess: add a Threads view, one per request', 'and asks about the same thing go under one thread'])
+    expect(list[0].messages.map((m) => m.text)).toEqual(['Lighthouse model: the lamp room has windows, one per side', 'and panes on the same side go under one window'])
     expect(list[0]).toMatchObject({ title: 'Org: Threads view', titled: true, state: 'working', tasks: [workerId], by: `task:${leadId}` })
     // The user splits a message the lead merged wrongly.
     const res = await fetch(`${base}/api/v1/tasks/${leadId}/threads/${first.id}/split`, {
@@ -335,7 +335,7 @@ describe('Org Threads', () => {
   it('a thread the lead opens itself takes his reply through its Follow up; closed ones leave the open list', async () => {
     const res = await fetch(`${base}/api/v1/tasks/${leadId}/threads/open`, {
       method: 'POST', headers: { 'content-type': 'application/json', 'x-walnut-caller-sid': LEAD_SID },
-      body: JSON.stringify({ title: 'Mail: the meetup asks about the talk', text: 'Confirm the slot by Friday?', from: 'mail', ref: 'Talk slot', user_kind: 'user_own', user_kind_why: 'It is his mail and his calendar', options: [{ label: 'Go ahead' }, { label: 'Hold it' }] }),
+      body: JSON.stringify({ title: 'Mail: the village library asks about the shelf labels', text: 'Confirm the label color by Friday?', from: 'mail', ref: 'Shelf labels', user_kind: 'user_own', user_kind_why: 'The label color is his choice', options: [{ label: 'Go ahead' }, { label: 'Hold it' }] }),
     })
     expect(res.status).toBe(201)
     const opened = ((await res.json()) as { thread: OrgThread }).thread
@@ -360,7 +360,7 @@ describe('Org Threads', () => {
     const bad = await fetch(`${base}/api/v1/tasks/${leadId}/threads/open`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ title: 'x', text: 'y', from: 'fax' }) })
     expect(bad.status).toBe(400)
     await leadReads()
-    await leadAnswers(opened.id, 'Confirmed the slot with the meetup.')
+    await leadAnswers(opened.id, 'Confirmed the label color with the village library.')
     expect((await patch(opened.id, { close: 'acked' })).status).toBe(200)
     // This case supplies its own closed thread, independent of earlier cases.
     const open = await fetch(`${base}/api/v1/tasks/${leadId}/threads?open=1`)
@@ -560,19 +560,19 @@ describe('a phone Follow up sent through the companion: the relay frame carries 
 
 describe('a message from the user goes to the thread the user is on', () => {
   it('a Follow up after his acknowledge opens that thread again', async () => {
-    await typeIntoChat(LEAD_SID, 'remove the dictation button on the Mac')
-    const subject = (await takeFromChat('remove the dictation button on the Mac', 'Dictation button')).thread
-    await leadAnswers(subject.id, 'Removed the dictation button on the Mac.')
+    await typeIntoChat(LEAD_SID, 'remove the spare label on the seed list')
+    const subject = (await takeFromChat('remove the spare label on the seed list', 'Spare label')).thread
+    await leadAnswers(subject.id, 'Removed the spare label on the seed list.')
     const before = (await threads()).length
     expect((await patch(subject.id, { close: 'acked' })).status).toBe(200)
-    const fu = await typeIntoChat(LEAD_SID, 'that was fast, why not before?', subject.id)
+    const fu = await typeIntoChat(LEAD_SID, 'can the seed list keep one label?', subject.id)
     expect(hintOf(fu)).toContain(`follow-up in thread ${subject.id}`)
     expect(hintOf(fu)).toContain('open again')
     expect(hintOf(fu)).not.toContain('Closed since')
     const after = (await threads()).find((t) => t.id === subject.id)!
     expect(after.closed).toBeUndefined()
     expect(after.state).toBe('working')
-    expect(after.messages.at(-1)).toMatchObject({ text: 'that was fast, why not before?', via: 'follow-up' })
+    expect(after.messages.at(-1)).toMatchObject({ text: 'can the seed list keep one label?', via: 'follow-up' })
     expect((await threads()).length).toBe(before)
   })
 })

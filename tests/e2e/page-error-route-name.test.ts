@@ -34,7 +34,7 @@ describe('a page request the server never answered', () => {
   it('is named by the route the server would take', () => {
     expect(server.listening).toBe(true)
     const line = (url: string) => `[api] GET ${url} rejected after 20000ms in the connection queue (pool saturated)`
-    expect(pageErrorKind(line('/api/v1/tasks/mvm0n3bu-6910/threads'), '', answeredTemplates)?.kind).toBe('GET /api/v1/tasks/:id/threads rejected in the page')
+    expect(pageErrorKind(line('/api/v1/tasks/mab116cd-a116/threads'), '', answeredTemplates)?.kind).toBe('GET /api/v1/tasks/:id/threads rejected in the page')
     expect(pageErrorKind(line('/api/routines/mwo4xvsv-ec9a'), '', answeredTemplates)?.kind).toMatch(/^GET \/api\/routines\/:\w+ rejected in the page$/)
     expect(pageErrorKind(line('/api/no-such-thing/x'), '', answeredTemplates)?.kind).toBe('GET unknown request rejected in the page')
   })

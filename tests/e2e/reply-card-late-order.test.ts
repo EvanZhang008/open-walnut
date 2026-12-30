@@ -133,19 +133,19 @@ describe('M1: the older end\'s transcript read finishes after the newer end is h
       // E2, a turn later, is heard (late again, or live) while E1's read still runs.
       await apart()
       hostLineStarts(two.q)
-      const e2 = await hostTurnEnds(two.q, `Keep the shed at four degrees.\n\n<walnut-card thread="${store}" state="answered" title="Apple store" latest="Shed at four degrees"/>`, newer === 'late' ? { late: true } : {})
+      const e2 = await hostTurnEnds(two.q, `Keep the shed at four degrees.\n\n<walnut-card thread="${store}" state="answered" title="Fruit shelf" latest="Shed at four degrees"/>`, newer === 'late' ? { late: true } : {})
       if (newer === 'late') {
         // Its own read is done, but it waits for the older end's.
         await new Promise((r) => setTimeout(r, 1500))
         expect(rows('reply card lines applied')).toBe(was)
       } else {
         await written(was)
-        expect(await threadNow(store)).toMatchObject({ state: 'answered', title: 'Apple store', latest: 'Shed at four degrees' })
+        expect(await threadNow(store)).toMatchObject({ state: 'answered', title: 'Fruit shelf', latest: 'Shed at four degrees' })
       }
       gate.release()
       await written(was, 2)
       // A line's title= renames the card, one the session titled as it opened it too: the newer end's, in either order.
-      expect(await threadNow(store)).toMatchObject({ state: 'answered', title: 'Apple store', latest: 'Shed at four degrees' })
+      expect(await threadNow(store)).toMatchObject({ state: 'answered', title: 'Fruit shelf', latest: 'Shed at four degrees' })
       expect((await answerOf(`Which apples keep best (${newer})?`)).answer).toContain('Bramleys keep best')
       expect((await answerOf(`And how cold should the shed be (${newer})?`)).answer).toContain('four degrees')
       expect((await answerOf(`And how cold should the shed be (${newer})?`)).answer).not.toContain('Bramleys')

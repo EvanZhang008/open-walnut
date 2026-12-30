@@ -50,7 +50,7 @@ async function until(what: string, ok: () => Promise<boolean>): Promise<void> {
  *  outside the task: a wait on the user is Needs you in every phase (user-status.ts openAskOf). */
 async function report(taskId: string, now: string, atMs: number): Promise<void> {
   await updateTaskRaw(taskId, {
-    status_report: { state: 'waiting', waiting_kind: 'outside', waiting_on: 'The permit office', now, at: new Date(atMs).toISOString() },
+    status_report: { state: 'waiting', waiting_kind: 'outside', waiting_on: 'The label printer', now, at: new Date(atMs).toISOString() },
   }, { emitEvent: true, source: 'status-report' })
   await until(`${taskId} reads "${now}"`, async () => (await getTask(taskId)).user_status?.now === now)
 }
@@ -61,7 +61,7 @@ const ids: Record<string, string> = {}
 beforeAll(async () => {
   await fs.rm(WALNUT_HOME, { recursive: true, force: true })
   await startServer({ port: 0, dev: true })
-  for (const title of ['Renew the permit', 'Plan the beds']) ids[title] = (await addTask({ title, project: 'Garden' })).task.id
+  for (const title of ['Label the seed tins', 'Plan the beds']) ids[title] = (await addTask({ title, project: 'Garden' })).task.id
   ids['Order seeds'] = (await addTask({ title: 'Order seeds', project: 'Garden', parent_task_id: ids['Plan the beds'] })).task.id
   leadId = (await ensureProjectLead('Garden')).id
   await createSessionRecord(LEAD_SID, leadId, 'Garden', WALNUT_HOME)
@@ -78,14 +78,14 @@ afterAll(async () => {
 describe('a lead\'s team note', () => {
   it('first says where the teams stand, then only what moved, each once', async () => {
     const t0 = Date.now()
-    await report(ids['Renew the permit']!, 'Sent the form to the office.', t0 - 60_000)
+    await report(ids['Label the seed tins']!, 'Sent the label list to the printer.', t0 - 60_000)
 
     const first = await pendingOrgDigest(LEAD_SID, t0)
     expect(first).not.toBeNull()
     expect(first!.text).toContain('outcome="org-update"')
     expect(first!.text).toContain(`about-task="${leadId}"`)
     expect(first!.text).toContain('Your teams now, from their own status:')
-    expect(first!.text).toContain('"Renew the permit" (waiting, 1 min ago): Sent the form to the office.')
+    expect(first!.text).toContain('"Label the seed tins" (waiting, 1 min ago): Sent the label list to the printer.')
     await first!.markTold()
     expect(await pendingOrgDigest(LEAD_SID, t0 + 500)).toBeNull()
 
@@ -94,7 +94,7 @@ describe('a lead\'s team note', () => {
     expect(await pendingOrgDigest(LEAD_SID, t0 + 800)).toBeNull()
 
     // New words (progress, no news), a worker that needs the user, one done, one new (no news).
-    await report(ids['Renew the permit']!, 'The identity check passed; only your signature is left.', t0 + 1_000)
+    await report(ids['Label the seed tins']!, 'The first labels are printed; only the large tins are left.', t0 + 1_000)
     // Its turn ends on the user (its own status), with a decision letter that says what.
     await updateTask(ids['Order seeds']!, { phase: 'NEED_ACTION' }, { source: 'api' })
     await sendLetter({
@@ -112,7 +112,7 @@ describe('a lead\'s team note', () => {
     expect(note).not.toBeNull()
     expect(note!.text).toContain('Team update (last note 1 min ago)')
     expect(note!.text).toContain('Needs the user:\n- "Order seeds": Which supplier?')
-    expect(note!.text).not.toContain('The identity check passed')
+    expect(note!.text).not.toContain('The first labels are printed')
     // A top-level task's completion reaches the lead as its own notice (sessions/org-follow.ts),
     // riding the same message: the note does not say it again.
     expect(note!.text).not.toContain('Done: "Plan the beds"')
@@ -127,24 +127,24 @@ describe('a lead\'s team note', () => {
 
   it('rides the queued row of an ordinary send, and only that one', async () => {
     // Progress words alone: no note.
-    await report(ids['Renew the permit']!, 'Signed copy received; filing it now.', Date.now())
+    await report(ids['Label the seed tins']!, 'Last labels received; sticking them on now.', Date.now())
     _resetTeamNoteClaimsForTesting()
     const quiet = await sendMessageToSession(LEAD_SID, 'Anything new?', { source: 'peer' })
     expect((await getQueue(LEAD_SID)).find((m) => m.id === quiet.id)?.message).not.toContain('outcome="org-update"')
     for (const m of await getQueue(LEAD_SID)) await deleteMessage(LEAD_SID, m.id)
     // A worker's completion is the note's; a top-level task's rides as its own notice, once.
     await completeTask(ids['Order seeds']!)
-    await completeTask(ids['Renew the permit']!)
-    await until('the completion notice rides', async () => ridingKeys(LEAD_SID).includes(ids['Renew the permit']!))
+    await completeTask(ids['Label the seed tins']!)
+    await until('the completion notice rides', async () => ridingKeys(LEAD_SID).includes(ids['Label the seed tins']!))
     _resetTeamNoteClaimsForTesting()
     const sent = await sendMessageToSession(LEAD_SID, 'How is Garden going?', { source: 'peer' })
     const rows = await getQueue(LEAD_SID)
     const row = rows.find((m) => m.id === sent.id)!
     expect(row.message).toContain('outcome="org-update"')
     expect(row.message).toContain('Done: "Order seeds"')
-    expect(row.message).not.toContain('Done: "Renew the permit"')
-    expect(row.message.match(/A task you follow, "Renew the permit"/g)).toHaveLength(1)
-    expect(row.message).not.toContain('Signed copy received')
+    expect(row.message).not.toContain('Done: "Label the seed tins"')
+    expect(row.message.match(/A task you follow, "Label the seed tins"/g)).toHaveLength(1)
+    expect(row.message).not.toContain('Last labels received')
     // The note goes in front of the message, in the same row.
     expect(row.message.indexOf('outcome="org-update"')).toBeLessThan(row.message.indexOf('How is Garden going?'))
     const again = await sendMessageToSession(LEAD_SID, 'And the fence?', { source: 'peer' })
@@ -180,7 +180,7 @@ describe('a lead\'s team note', () => {
 
   it('any other session never gets one', async () => {
     const other = '44444444-5555-4666-8777-888888888888'
-    await createSessionRecord(other, ids['Renew the permit']!, 'Garden', WALNUT_HOME)
+    await createSessionRecord(other, ids['Label the seed tins']!, 'Garden', WALNUT_HOME)
     expect(await pendingOrgDigest(other)).toBeNull()
   })
 })
@@ -460,29 +460,29 @@ describe('what reaches the lead without a message from anyone', () => {
     const sid = '55555555-6666-4777-8888-999999999999'
     const roses = (await addTask({ title: 'Water the roses', project: 'Garden' })).task.id
     await createSessionRecord(sid, roses, 'Garden', WALNUT_HOME)
-    await sendMessageToSession(sid, 'Please also renew the parking permit.\nIt runs out in May.', { source: 'ui' })
+    await sendMessageToSession(sid, 'Please also refill the watering can.\nIt runs out by noon.', { source: 'ui' })
     await until('the ask is recorded', async () => (await pendingTeamAsks(leadId)).length === 1)
     // The lead's own message to its worker is the team working.
     const own = `<walnut-message kind="peer-note" from="Garden lead [33333333]" from-task="${leadId}" title="Next step">\nGo on\n</walnut-message>`
     await noteTeamAsk(sid, 'Go on', own, 'peer')
     // The main agent's is from outside.
-    const main = '<walnut-message kind="peer-note" from="Main [3ea08ceb]" from-task="main-task" title="Check the fence too">\nAlso the fence.\n</walnut-message>'
+    const main = '<walnut-message kind="peer-note" from="Main [0000aaaa]" from-task="main-task" title="Check the fence too">\nAlso the fence.\n</walnut-message>'
     await noteTeamAsk(sid, 'Also the fence.', main, 'peer')
     // A test run's words (a phone or browser under automation) are never the user's.
     await withTestRun('ios-uitest', () => noteTeamAsk(sid, 'Water the tulips too.', 'Water the tulips too.', 'mobile'))
     expect((await pendingTeamAsks(leadId)).map((a) => [a.from, a.gist])).toEqual([
-      ['the user', 'Please also renew the parking permit.'], ['Main', 'Check the fence too'],
+      ['the user', 'Please also refill the watering can.'], ['Main', 'Check the fence too'],
     ])
     _resetTeamNoteClaimsForTesting()
     const note = await pendingOrgDigest(LEAD_SID)
-    expect(note!.text).toContain('Asked of your teams by others:\n- "Water the roses": the user is talking with it in its own chat (just now): "Please also renew the parking permit."; Main added (just now): "Check the fence too"\n')
+    expect(note!.text).toContain('Asked of your teams by others:\n- "Water the roses": the user is talking with it in its own chat (just now): "Please also refill the watering can."; Main added (just now): "Check the fence too"\n')
     await note!.markTold()
     expect(await pendingTeamAsks(leadId)).toEqual([])
     for (const m of await getQueue(sid)) await deleteMessage(sid, m.id)
   })
 
   it('one question asked over several messages is one line, in the question\'s own words', async () => {
-    // 2026-10-27, the org's reflection: a lead's note listed "[Question Q12]" / "[Question Q13]" six times.
+    // A lead's note must not repeat a bare label such as "[Question Q1]" for each message about it.
     const sid = '66666666-7777-4888-9999-aaaaaaaaaaaa'
     const beds = (await addTask({ title: 'Plan the raised beds', project: 'Garden' })).task.id
     await createSessionRecord(sid, beds, 'Garden', WALNUT_HOME)

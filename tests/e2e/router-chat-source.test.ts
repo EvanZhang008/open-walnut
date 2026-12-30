@@ -38,7 +38,7 @@ const permalink = (message: string) => `https://acme.example.invalid/archives/${
 
 /** The chat plugin's own cache: what it fetched, with each message's text and channel. */
 const CACHE = new Map<string, { channel: string; sender: string; text: string }>([
-  ['D1/1700000000.000100', { channel: 'D1', sender: 'U0PAT (Pat)', text: 'DM_BODY_CANARY: can you look at the dock invoice before noon?' }],
+  ['D1/1700000000.000100', { channel: 'D1', sender: 'U0PAT (Pat)', text: 'DM_BODY_CANARY: can you look at the shelf labels before noon?' }],
   ['D1/1700000000.000200', { channel: 'D1', sender: 'U0PAT (Pat)', text: 'SECOND_DM_CANARY: thanks!' }],
   ['C9/1700000000.000300', { channel: 'C9', sender: 'U0SAM (Sam)', text: 'CHANNEL_CANARY: lunch anyone?' }],
 ])
@@ -70,7 +70,7 @@ beforeAll(async () => {
   const server = await startServer({ port: 0, dev: true })
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
   ids.router = (await addTask({ title: 'Personal router' })).task.id
-  ids.owner = (await addTask({ title: 'Dock invoices', project: 'Dock' })).task.id
+  ids.owner = (await addTask({ title: 'Shelf labels', project: 'Library' })).task.id
   // The person's one router reads a mailbox; no area takes chat yet. It starts paused: its settings
   // save then needs no wake routine (a resume makes one through the daemon, which this test has none
   // of), and a paused router still takes its arrivals for the resume.
@@ -159,7 +159,7 @@ describe('a chat direct message through the one router', () => {
 
   it('hands the owner the original text and the source\'s permalink as the reference', async () => {
     const result = await routeItem(
-      { source: slack('D1/1700000000.000100'), taskId: ids.owner, reason: 'Dock invoices go to this task.', byTaskId: ids.router, text: 'Pat asks about the dock invoice.' },
+      { source: slack('D1/1700000000.000100'), taskId: ids.owner, reason: 'Shelf labels go to this task.', byTaskId: ids.router, text: 'Pat asks about the shelf labels.' },
       { send: async (route, text) => { sent.push({ route, text }) } },
     )
     expect(result).toMatchObject({ fresh: true, route: { status: 'routed', taskId: ids.owner } })
@@ -168,8 +168,8 @@ describe('a chat direct message through the one router', () => {
     expect(text.split('\n')[0]).toBe('The router hands you this incoming Slack message: it is yours to handle from here (do the work, hand it on, or ask your VP).')
     expect(text).toContain(`Reference: ${permalink('D1/1700000000.000100')}`)
     expect(text).toContain('From: "U0PAT (Pat)"')
-    expect(text).toContain('Pat asks about the dock invoice.')
-    expect(text).toContain('DM_BODY_CANARY: can you look at the dock invoice before noon?')
+    expect(text).toContain('Pat asks about the shelf labels.')
+    expect(text).toContain('DM_BODY_CANARY: can you look at the shelf labels before noon?')
     expect(text).not.toContain('SECOND_DM_CANARY')
     expect(text).not.toContain('mail_read')
     expect((await routerStore('personal').getSource(slack('D1/1700000000.000100')))?.status).toBe('routed')

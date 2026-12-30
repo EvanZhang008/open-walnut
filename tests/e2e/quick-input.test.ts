@@ -252,14 +252,14 @@ describe('GET /api/v1/quick/tasks', () => {
     // Through the API, as a person makes them: the search index follows the task events.
     const make = async (title: string, project: string) =>
       ((await (await post('/tasks', { title, project })).json()) as { task: { id: string } }).task
-    const done = await make('Reply to Jordan about the venue', 'Life')
+    const done = await make('Reply to Alice about the seed list', 'Life')
     expect((await post(`/tasks/${done.id}/complete`, {})).status).toBeLessThan(300)
-    const open = await make('Reply to Jordan about the Thursday sync', 'Work')
-    await make('Renew the passport', 'Life')
+    const open = await make('Reply to Alice about the shelf labels', 'Work')
+    await make('Water the beds', 'Life')
     let rows: Array<Record<string, string>> = []
     const until = Date.now() + 10_000
     while (Date.now() < until) {
-      const res = await fetch(`http://localhost:${port}/api/v1/quick/tasks?q=${encodeURIComponent('Jordan')}`)
+      const res = await fetch(`http://localhost:${port}/api/v1/quick/tasks?q=${encodeURIComponent('Alice')}`)
       rows = (await res.json() as { tasks: Array<Record<string, string>> }).tasks
       if (rows.length >= 2) break
       await new Promise((r) => setTimeout(r, 200))
@@ -283,14 +283,14 @@ describe('GET /api/v1/quick/tasks', () => {
 
 describe('POST /api/v1/quick/task-message', () => {
   it("drops the text into the task's chat as the user's message, or starts the task with it", async () => {
-    const made = (await (await post('/tasks', { title: 'Draft the venue contract', project: 'Life' })).json()) as { task: { id: string } }
+    const made = (await (await post('/tasks', { title: 'Repaint the garden shed', project: 'Life' })).json()) as { task: { id: string } }
     const taskId = made.task.id
     starts.length = 0
 
     // No session yet: the task is started with the text as its first message.
-    const fresh = await (await post('/quick/task-message', { taskId, text: 'Use the March dates' })).json() as Record<string, unknown>
+    const fresh = await (await post('/quick/task-message', { taskId, text: 'Use the green paint' })).json() as Record<string, unknown>
     expect(fresh).toMatchObject({ taskId, started: true })
-    expect(starts).toEqual([expect.objectContaining({ taskIdPrefix: taskId, message: 'Use the March dates' })])
+    expect(starts).toEqual([expect.objectContaining({ taskIdPrefix: taskId, message: 'Use the green paint' })])
 
     // A live session: the text is queued there as the person's message, nothing is started.
     const sid = '22222222-3333-4444-8555-666666666666'
@@ -393,19 +393,19 @@ describe('the quick bar: GET /api/v1/quick/people and POST /api/v1/quick/send', 
 })
 
 describe('the same quick send again (userUuid) is that send, never a second copy', () => {
-  // 2026-11-22: the quick bar sends a message that never reached Walnut again by itself once
-  // Walnut answers, under the same user line (core/sessions/send-once.ts).
+  // The quick bar resends a message that never reached Walnut by itself once Walnut answers,
+  // under the same user line (core/sessions/send-once.ts).
   it('starts a task once, queues a message once, and after a restart finds the row it queued', async () => {
     const { resetSendOnce } = await import('../../src/core/sessions/send-once.js')
-    const made = (await (await post('/tasks', { title: 'Book the ferry', project: 'Life' })).json()) as { task: { id: string } }
+    const made = (await (await post('/tasks', { title: 'Build the lighthouse model', project: 'Life' })).json()) as { task: { id: string } }
     const taskId = made.task.id
     starts.length = 0
 
     // No session yet: two tries of one send at once start the task once, and both hear the same.
     const START = '3e1f0a9b-4c5d-4e6f-8a0b-1c2d3e4f5a6b'
     const [a, b] = await Promise.all([
-      post('/quick/send', { to: taskId, text: 'Take the 9am one', userUuid: START }),
-      post('/quick/send', { to: taskId, text: 'Take the 9am one', userUuid: START, resend: 'auto' }),
+      post('/quick/send', { to: taskId, text: 'Use the tall one', userUuid: START }),
+      post('/quick/send', { to: taskId, text: 'Use the tall one', userUuid: START, resend: 'auto' }),
     ])
     const [ja, jb] = [await a.json(), await b.json()]
     expect(ja).toMatchObject({ taskId, started: true })

@@ -1,7 +1,7 @@
 /**
  * Outside text an agent reads through the inbox ops and the generic `api` op comes back framed as
- * data, against a real server (2026-11-26, issue #23: a plugin's letter, the mail router's "For you"
- * letter and a plugin route's events reached agents with no frame).
+ * data, against a real server: a plugin's letter, the mail router's "For you" letter and a plugin
+ * route's events all carry words from outside, so none may reach an agent without a frame.
  *
  * - human_inbox_get / _list: a mail plugin's letter and the router's letter have their subject,
  *   preview, options' words, document and non-person turns under `outside`; their email items' words
@@ -57,7 +57,7 @@ function outsideFrames(value: unknown): unknown {
 }
 
 const ITEM = {
-  id: 'item-1', subject: `Invoice: ${INJECTION}`, summary: 'Pay by Friday', source: { kind: 'mail' as const, account: 'acct-1', message: 'INBOX:1:7' },
+  id: 'item-1', subject: `Seed list: ${INJECTION}`, summary: 'Water the beds by Friday', source: { kind: 'mail' as const, account: 'acct-1', message: 'INBOX:1:7' },
   display: { sender: { name: 'Mallory', address: 'mallory@example.invalid' } }, actions: [{ id: 'item-1-read', kind: 'op' as const, intent: 'mark_read' as const }],
 }
 
@@ -90,8 +90,8 @@ beforeAll(async () => {
   expect(reply.status).toBeLessThan(300)
 
   const router = await sendLetterOnce({
-    ...routerLetterContent({ subject: `Contract ${INJECTION}`, sender: 'Mallory <mallory@example.invalid>' }, { reason: 'Only you can sign it' }, 'Sign the contract by Friday.'),
-    type: 'action_required', actions: [{ id: 'option-1', label: 'Sign it' }],
+    ...routerLetterContent({ subject: `Shelf labels ${INJECTION}`, sender: 'Mallory <mallory@example.invalid>' }, { reason: 'Only you can pick the color' }, 'Pick the shelf label color by Friday.'),
+    type: 'action_required', actions: [{ id: 'option-1', label: 'Pick it' }],
     sender: { sessionId: 's-router', taskId: 't-router', taskTitle: 'Mail router', host: 'local' },
   }, { opKey: routerLetterOpKey('area-1', 'key-1') })
   routerId = router.letter.id

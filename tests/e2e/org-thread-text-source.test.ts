@@ -1,8 +1,8 @@
 /**
  * Who wrote an Org thread's summary, first post and answers, on a real server (routes
- * src/web/routes/org-threads-v1.ts, src/core/org/thread-caller.ts, thread-answers.ts; 2026-11-07:
- * a summary's path opened on the node's current machine, though an older session on another host
- * wrote it).
+ * src/web/routes/org-threads-v1.ts, src/core/org/thread-caller.ts, thread-answers.ts).
+ * A path in a summary must open on the host of the session that wrote it, which can differ from
+ * the node's current machine.
  *
  *  1. a summary written by an earlier remote writer keeps that session and host
  *     while the node runs a local session, through its watch, its state move with the same words
@@ -58,7 +58,7 @@ async function call(method: string, url: string, body: unknown, sid?: string): P
   return JSON.parse(text)
 }
 
-/** One of his messages filed the way the phone's import does (no session on it). */
+/** A user message filed the way the phone's import does (no session on it). */
 async function fileAsk(text: string): Promise<OrgThread> {
   return (await call('POST', '', { text })).thread as OrgThread
 }
@@ -99,7 +99,7 @@ describe('who wrote an Org thread\'s words', () => {
     const closed = await thread(t.id)
     expect(closed.closed?.how).toBe('acked')
     expect(replySource(closed)).toEqual(written)
-    // He opens it again (a thread he acknowledged stays closed until he does); new words take their
+    // The user reopens it (an acknowledged thread stays closed until then); new words take their
     // new writer, on this machine.
     await call('PATCH', `/${t.id}`, { reopen: true })
     await call('PATCH', `/${t.id}`, { reply: 'Moved the notes to /Users/me/notes.txt' }, NEW_LOCAL_SID)
@@ -135,7 +135,7 @@ describe('who wrote an Org thread\'s words', () => {
 
   it('a first post records its opener\'s verified session, never one in the body', async () => {
     const opened = (await call('POST', '/open', {
-      title: 'Invoice', text: 'The invoice is at /home/me/orchard/invoice.pdf', from: 'mail', state: 'answered', reply: 'The orchard invoice is filed; nothing to pay yet.', sid: 'forged-sid', host: 'evil',
+      title: 'Seeds', text: 'The seed list is at /home/me/orchard/seeds.pdf', from: 'mail', state: 'answered', reply: 'The orchard seed list is filed; nothing to plant yet.', sid: 'forged-sid', host: 'evil',
     }, OLD_REMOTE_SID)).thread as OrgThread
     expect(opened.opener).toMatchObject({ by: `task:${oldWriterId}`, sid: OLD_REMOTE_SID, host: 'devbox' })
     const unknown = (await call('POST', '/open', { title: 'Note', text: 'From somewhere', from: 'node', state: 'answered', reply: 'The note says the hedge is trimmed.' }, UNKNOWN_SID)).thread as OrgThread

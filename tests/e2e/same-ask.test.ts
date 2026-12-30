@@ -1,7 +1,7 @@
 /**
  * A parent and its subtask asking the user the same decision show it once, against a real server
- * (src/core/same-ask.ts; 2026-11-04: a lead and its subtask both sat in Needs you asking whether to
- * create three alpha test accounts, and Main had them merged by hand).
+ * (src/core/same-ask.ts). Example: a lead and its subtask both ask whether to
+ * create three paper boat labels, and nobody should have to merge the two by hand.
  *
  *  - the stored status: the subtask's ask shows, the lead reads Waiting on it, and every surface
  *    reading user_status (the web list, the v1 list the phone reads, the Org counts, a VP's Brief,
@@ -34,8 +34,8 @@ import { buildOrgTree } from '../../src/core/org/org-tree.js'
 import { sameAskQuestionFor } from '../../src/core/same-ask-tree.js'
 import { checkStatuses } from '../../src/core/status-consistency.js'
 
-const ASK_LEAD = 'Should we create three alpha test accounts?'
-const ASK_CHILD = 'Create the three alpha test accounts?'
+const ASK_LEAD = 'Should we create three paper boat labels?'
+const ASK_CHILD = 'Create the three paper boat labels?'
 /** The background an agent's needs line carries. */
 const MORE = { ask_more: 'Each test account costs $20 a month; the alpha stages start on Monday.' }
 /** The choices of ASK_LEAD: a question asking a choice carries its buttons. */
@@ -364,15 +364,15 @@ describe('answers_ask guards (2026-11-04 review)', () => {
   })
 })
 
-describe('a task\'s own Needs you and its decision letter (2026-11-30)', () => {
-  // A task asked the user for a sign-in code on its Needs you, then sent a decision letter for the
-  // same code in other words while he was away: he read it twice (letter, its thread card, the row).
-  const ASK_OWN = 'Tap "I am here" so I can ask the courier to resend the locker code, then send me the six digits'
-  const letterOf = (subject: string) => ({ type: 'action_required', subject, markdown: 'The code goes only to your phone.', actions: [{ id: 'here', label: 'I am here, resend the code' }], user_kind: 'user_info', user_kind_why: 'Only he can read the text code on his phone' })
+describe('a task\'s own Needs you and its decision letter', () => {
+  // A task that already asks the user for something on its Needs you must not also send a decision
+  // letter for it in other words: the same ask would show twice (the letter with its thread card, the row).
+  const ASK_OWN = 'Tap "I am here" so I can make the lighthouse model show a new code, then send me the six digits'
+  const letterOf = (subject: string) => ({ type: 'action_required', subject, markdown: 'The code shows only on the lighthouse model.', actions: [{ id: 'here', label: 'I am here, show a new code' }], user_kind: 'user_info', user_kind_why: 'Only the user can read the code on the lighthouse model' })
   let own: { id: string; sid: string }
 
   beforeAll(async () => {
-    own = await asking('Parcel locker message', ASK_OWN, undefined, 'Pantry')
+    own = await asking('Lighthouse model code', ASK_OWN, undefined, 'Pantry')
     await settle()
   })
 

@@ -35,7 +35,7 @@ beforeAll(async () => {
 afterAll(stopFlow)
 
 const asking = (ask: string, options: string, more = ''): string => [
-  'FOR_USER_STATE: needs-you', `FOR_USER_ASK: ${ask}`, 'FOR_USER_ASK_OWN: spending: the dearer choice costs twice the budget he set',
+  'FOR_USER_STATE: needs-you', `FOR_USER_ASK: ${ask}`, 'FOR_USER_ASK_OWN: spending: the dearer choice costs twice as much as the other one',
   'FOR_USER_ASK_KIND: single', `FOR_USER_ASK_OPTIONS: ${options}`, 'FOR_USER_NOW: The choice is laid out for him.', 'FOR_USER_NEXT: He picks, then I order.',
 ].join('\n') + more
 const WORKING = 'FOR_USER_STATE: working\nFOR_USER_NOW: Planning the garden.'
@@ -46,7 +46,7 @@ async function waitingOnHim(): Promise<OrgThread[]> {
 }
 const ownAsk = (t: Task | null | undefined) => (t?.user_status?.actions ?? []).filter((i) => i.kind === 'ask')
 const task = async (): Promise<Task> => (await getTask(taskId))!
-const line = (thread: string, ask: string, options: string) => `<walnut-card thread="${thread}" state="needs" title="${ask.slice(0, 30)}" ask="${ask}" summary="${withAfterPick('Both were priced this week.')}" options="${options}" kind="spending" why="the dearer one costs twice the budget he set"/>`
+const line = (thread: string, ask: string, options: string) => `<walnut-card thread="${thread}" state="needs" title="${ask.slice(0, 30)}" ask="${ask}" summary="${withAfterPick('Both were priced this week.')}" options="${options}" kind="spending" why="the dearer one costs twice as much as the other one"/>`
 
 describe('a decision a card asks, asked again in the status answer with no id', () => {
   it('word for word, case and spaces aside: one card, the task asks nothing of its own, nothing told', async () => {

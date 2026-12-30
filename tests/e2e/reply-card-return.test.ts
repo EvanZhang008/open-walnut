@@ -2,12 +2,11 @@
  * A decision line after his words on its thread, through a real turn end with only the CLI faked
  * (experiment threads_reply_tag; src/core/org/reply-card-decision.ts, reply-card-stop.ts).
  *
- * 2026-11-25, a live walk (turn d): a thread waited on the user with a decision; a message written on
- * it told the session to drop that decision and ask a different question instead; the session's line
- * put it in needs again with the new question. The
- * store refused it with "Pass since_you_wrote ...", the session wrote since_you_wrote into its line,
- * and the line, which had no such attribute, was dropped with only a log row: the one send-back of
- * the turn was spent, and the decision reached him only through the status answer.
+ * A message on a waiting decision can ask for a different question instead, and the session's line then
+ * puts the thread in needs again with the new question. That line must not be lost: the store can refuse
+ * it with "Pass since_you_wrote ...", so a line that carries since_you_wrote has to be read too. A line
+ * dropped with only a log row spends the one send-back of the turn, and the decision then reaches the
+ * user only through the status answer.
  *
  * Here: the line goes up with no word on his message (the card says only what it says now) or with
  * since (what was done about it stands there); a decision line the store refuses is told to the session
@@ -87,16 +86,16 @@ describe('a decision line after his words on its thread', () => {
   }, 60_000)
 
   it('the op\'s own name in a line reads the same: since_you_wrote is since', async () => {
-    await say('Hmm, and if I go away for a week, does that change it?', basil)
+    await say('Hmm, and if the pot stands in full shade, does that change it?', basil)
     const rows = await cliTakes()
-    const line = POT_LINE(` since_you_wrote="A week away is fine with the big pot." decision="same"`)
+    const line = POT_LINE(` since_you_wrote="Full shade is fine with the big pot." decision="same"`)
     expect((await stopHook(`x\n\n${line}`)).decision).toBeUndefined()
     await questionAfter(await turnEnds(rows, line))
-    expect(of(await threads(), basil)?.reply).toContain('A week away is fine with the big pot.')
+    expect(of(await threads(), basil)?.reply).toContain('Full shade is fine with the big pot.')
     expect((await waitingOnHim()).map((x) => x.id)).toEqual([basil])
   }, 60_000)
 
-  // Review 2026-11-29 (round 2): the same decision asked again with no summary in its line keeps the
+  // The same decision asked again with no summary in its line keeps the
   // decision's own summary; what was done since replaces the note of the return before.
   it('the decision asked again with no summary in its line keeps the summary it has', async () => {
     await say('And does the big pot fit on the sill?', basil)

@@ -61,7 +61,7 @@ describe('a decision he wrote back on instead of picking', () => {
   }
 
   it('the first decision goes up on its thread', async () => {
-    // As his install runs: the reply's words above a card line are the answer under his message.
+    // With these switches on, the reply's words above a card line are the answer under his message.
     await setTag(true, { threads_one_card: true, threads_one_matter: true, threads_reply_is_card: true, threads_answer_before_ask: true })
     await vi.waitFor(() => { expect(answerBeforeAskNow() && threadsOnNow()).toBe(true) }, { timeout: 5000 })
     await say('One big pot or three small ones for the basil? Put it to me as a decision.')
@@ -101,7 +101,7 @@ describe('a decision he wrote back on instead of picking', () => {
   }, 90_000)
 
   it('a decision still needed goes up with its buttons in the reply that answers him, whatever its decision attribute', async () => {
-    await say('Damn so confusing, I dont get why the small ones cost more', basil)
+    await say('The small pots cost more, and it is not clear to me why', basil)
     const rows = await cliTakes()
     // The session read his message: a reply answers only what it read.
     cliStarts(rows)
@@ -124,14 +124,14 @@ describe('a decision he wrote back on instead of picking', () => {
     expect(note).toHaveLength(1)
     expect(note[0].message).toContain('outcome="card-line-late"')
     expect(note[0].message).toMatch(/Answer him/)
-    const tail = `A week away is fine with the big pot: it holds water for about ten days.\n\n${POT_LINE()}`
+    const tail = `A week without watering is fine with the big pot: it holds water for about ten days.\n\n${POT_LINE()}`
     await questionAfter(await turnEnds(note, tail))
     isUp(of(await threads(), basil)!, 'ten days')
   }, 90_000)
 
   it('he says yes in his own words: it is over, and nothing asks him', async () => {
-    // Escaped: "approved, I will click it in the review page".
-    await say('\u6279\u51c6\uff0c\u6211\u53bb\u8bc4\u5ba1\u9875\u9762\u70b9', basil)
+    // Escaped: "approved, I will go and water the garden".
+    await say('\u6279\u51c6\uff0c\u6211\u53bb\u82b1\u56ed\u91cc\u6d47\u6c34', basil)
     const t = of(await threads(), basil)!
     expect(t.state).toBe('working')
     isOver(t)

@@ -267,18 +267,18 @@ describe('area routing on the real server', () => {
     }
   });
 
-  // Since 2026-11-17 a router may pick any task that search finds as an item's owner: the owner of
-  // an invitation is an ordinary task, not a VP, and a finished one counts too.
+  // A router may pick any task that search finds as an item's owner: the owner of an invitation
+  // is an ordinary task, not a VP, and a finished one counts too.
   it('a router session finds the ordinary task that owns an item, a finished one too, with no VP in between', async () => {
-    const interviewId = (await addTask({ title: 'Interview loop: Maple Delivery onsite', project: 'Career' })).task.id;
-    const screenId = (await addTask({ title: 'Maple Delivery recruiter screen', project: 'Career' })).task.id;
-    await updateTaskRaw(screenId, { phase: 'COMPLETE' } as Partial<Task>);
-    const found = await call('GET', `/api/v1/search?q=${encodeURIComponent('Maple Delivery')}&types=task`, personalSid);
+    const boatRaceId = (await addTask({ title: 'Race day plan: Paper Boat final', project: 'Regatta' })).task.id;
+    const entryFormId = (await addTask({ title: 'Paper Boat entry form', project: 'Regatta' })).task.id;
+    await updateTaskRaw(entryFormId, { phase: 'COMPLETE' } as Partial<Task>);
+    const found = await call('GET', `/api/v1/search?q=${encodeURIComponent('Paper Boat')}&types=task`, personalSid);
     expect(found.status).toBe(200);
     const ids = ((await found.json()).results as Array<{ taskId?: string }>).map((one) => one.taskId);
-    expect(ids).toEqual(expect.arrayContaining([interviewId, screenId]));
+    expect(ids).toEqual(expect.arrayContaining([boatRaceId, entryFormId]));
     // Each candidate is read whole, to check whether the item is its matter.
-    for (const id of [interviewId, screenId]) expect((await call('GET', `/api/tasks/${id}`, personalSid)).status, id).toBe(200);
+    for (const id of [boatRaceId, entryFormId]) expect((await call('GET', `/api/tasks/${id}`, personalSid)).status, id).toBe(200);
   });
 
   it('refuses an area session widening its own registry and leaves it unchanged', async () => {

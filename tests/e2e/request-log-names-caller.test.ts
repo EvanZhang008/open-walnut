@@ -58,7 +58,7 @@ describe('the request log names who asked', () => {
   })
 
   it('a script that says only its task: task-script and the task', async () => {
-    const TASK = '3fc40625-d2a4-5b96-ad6d-04623f2455ea'
+    const TASK = 'ab0031cd-1111-5111-a111-000000000031'
     const said = await linesOf('/api/v1/tasks', () => fetch(`${base}/api/v1/tasks?limit=1`, { headers: { 'x-walnut-caller-task': TASK } }))
     const byAgent = await linesOf('/api/v1/tasks', () => fetch(`${base}/api/v1/tasks?limit=1`, { headers: { 'user-agent': `walnut-task/${TASK} (count)` } }))
     for (const lines of [said, byAgent]) {

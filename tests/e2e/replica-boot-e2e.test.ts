@@ -256,9 +256,9 @@ const sessionDb = await import(${JSON.stringify(path.join(src, 'core/session-db.
 const put = (db, table, row) => { const cols = Object.keys(row).filter((k) => row[k] !== undefined); db.prepare('INSERT INTO ' + table + ' (' + cols.join(',') + ') VALUES (' + cols.map((c) => '@' + c).join(',') + ')').run(Object.fromEntries(cols.map((c) => [c, row[c]]))) }
 const now = Date.now()
 const t = taskDb.getDb()
-t.transaction(() => { for (let i = 0; i < ${TASKS}; i++) put(t, 'tasks', taskDb.taskToRow({ id: 'task-acme-' + i, title: 'Acme task ' + i, status: 'todo', phase: i % 3 ? 'TODO' : 'COMPLETE', priority: 'none', project: 'acme-' + (i % 40), source: 'local', created_at: new Date(now - i * 60000).toISOString(), updated_at: new Date(now - i * 30000).toISOString(), description: 'Marina notes. '.repeat(20), tags: [] })) })()
+t.transaction(() => { for (let i = 0; i < ${TASKS}; i++) put(t, 'tasks', taskDb.taskToRow({ id: 'task-acme-' + i, title: 'Acme task ' + i, status: 'todo', phase: i % 3 ? 'TODO' : 'COMPLETE', priority: 'none', project: 'acme-' + (i % 40), source: 'local', created_at: new Date(now - i * 60000).toISOString(), updated_at: new Date(now - i * 30000).toISOString(), description: 'Garden notes. '.repeat(20), tags: [] })) })()
 const s = sessionDb.getDb()
-s.transaction(() => { for (let i = 0; i < ${SESSIONS}; i++) put(s, 'sessions', sessionDb.sessionToRow({ claudeSessionId: '00000000-0000-4000-8000-' + String(i).padStart(12, '0'), taskId: 'task-acme-' + (i % ${TASKS}), project: 'acme-' + (i % 40), process_status: 'stopped', mode: 'default', startedAt: new Date(now - i * 90000).toISOString(), lastActiveAt: new Date(now - i * 45000).toISOString(), messageCount: i % 50, cwd: '/home/marina/acme', host: 'marina-box', title: 'Acme session ' + i })) })()
+s.transaction(() => { for (let i = 0; i < ${SESSIONS}; i++) put(s, 'sessions', sessionDb.sessionToRow({ claudeSessionId: '00000000-0000-4000-8000-' + String(i).padStart(12, '0'), taskId: 'task-acme-' + (i % ${TASKS}), project: 'acme-' + (i % 40), process_status: 'stopped', mode: 'default', startedAt: new Date(now - i * 90000).toISOString(), lastActiveAt: new Date(now - i * 45000).toISOString(), messageCount: i % 50, cwd: '/home/alice/acme', host: 'box-one', title: 'Acme session ' + i })) })()
 taskDb.closeDb(); sessionDb.closeDb()
 process.stdout.write('SEEDED ' + t.name + '\\n')
 `
@@ -319,7 +319,7 @@ async function bootReplica(tag: string, d: { home: string; data: string; run: st
     HOME: d.home, USERPROFILE: d.home, SHELL: '/bin/sh', TMPDIR: os.tmpdir(),
     WALNUT_HOST_DAEMON_DIR: d.hostd,
     OPEN_WALNUT_HOME: d.data, WALNUT_HOST_SERVER: '1', WALNUT_HOST_SERVER_PORT: String(at),
-    WALNUT_LEADER_HOME: '/Users/marina/.open-walnut', WALNUT_WALNUT_ID: LEADER_ID, WALNUT_HOST_LABEL: 'marina-box',
+    WALNUT_LEADER_HOME: '/Users/alice/.open-walnut', WALNUT_WALNUT_ID: LEADER_ID, WALNUT_HOST_LABEL: 'box-one',
     WALNUT_NO_AUTO_UPDATE: '1', WALNUT_FOLLOWER_TOKEN: 'follower-token-e2e',
     // The replica's own run dir and role (the WP2 spec adds these).
     WALNUT_DAEMON_DIR: d.run, WALNUT_ROLE: 'replica', WALNUT_PLACEMENT: 'host',
@@ -408,7 +408,7 @@ beforeAll(async () => {
   // empty: this boot claims it.
   await fsp.writeFile(path.join(dirs.data, MARKER), 'host replica dir\n', { mode: 0o600 })
   await fsp.mkdir(path.join(dirs.data, 'replica'), { recursive: true, mode: 0o700 })
-  await fsp.writeFile(path.join(dirs.data, 'replica', 'devices.json'), JSON.stringify({ v: 1, at: new Date().toISOString(), devices: [{ id: 'd0a1b2c3d4e5f6a7b', name: 'marina-phone', tokenHash: sha256(PHONE_TOKEN) }] }), { mode: 0o600 })
+  await fsp.writeFile(path.join(dirs.data, 'replica', 'devices.json'), JSON.stringify({ v: 1, at: new Date().toISOString(), devices: [{ id: 'd0a1b2c3d4e5f6a7b', name: 'alice-phone', tokenHash: sha256(PHONE_TOKEN) }] }), { mode: 0o600 })
   // The copies, as a leader process writes them (its own run dir, so nothing of its lands in the replica's).
   const seedRun = path.join(base, 'seed-run')
   await fsp.mkdir(seedRun, { recursive: true, mode: 0o700 })
@@ -469,7 +469,7 @@ describe('walnut web --replica boots safely', () => {
 
   it('a device round through the leader door lands 0600 in 0700, and the new token works', async () => {
     const fresh = crypto.randomBytes(16).toString('hex')
-    const body = { op: 'put', kind: 'devices', devices: [{ id: 'd0a1b2c3d4e5f6a7b', name: 'marina-phone', tokenHash: sha256(PHONE_TOKEN) }, { name: 'browser-acme', tokenHash: sha256(fresh) }] }
+    const body = { op: 'put', kind: 'devices', devices: [{ id: 'd0a1b2c3d4e5f6a7b', name: 'alice-phone', tokenHash: sha256(PHONE_TOKEN) }, { name: 'browser-acme', tokenHash: sha256(fresh) }] }
     const r = await fetch(`http://127.0.0.1:${doorPort}/bridge/replica`, { method: 'POST', headers: { 'content-type': 'application/json', connection: 'close' }, body: JSON.stringify(body) })
     expect(r.status).toBe(200)
     const file = path.join(dirs.data, 'replica', 'devices.json')
@@ -624,7 +624,7 @@ describe('a cold boot: no copy at all (no task, session, search or device copy)'
   it('answers /api/config within 15 s of the spawn, and a device round through the door then opens it', async () => {
     expect(cold!.firstAnswerMs, `first answer after ${cold!.firstAnswerMs} ms`).toBeLessThan(15_000)
     expect(fs.existsSync(path.join(d.data, 'replica', 'devices.json'))).toBe(false)
-    const body = { op: 'put', kind: 'devices', devices: [{ id: 'd0a1b2c3d4e5f6a7b', name: 'marina-phone', tokenHash: sha256(PHONE_TOKEN) }] }
+    const body = { op: 'put', kind: 'devices', devices: [{ id: 'd0a1b2c3d4e5f6a7b', name: 'alice-phone', tokenHash: sha256(PHONE_TOKEN) }] }
     const r = await fetch(`http://127.0.0.1:${cold!.doorPort}/bridge/replica`, { method: 'POST', headers: { 'content-type': 'application/json', connection: 'close' }, body: JSON.stringify(body) })
     expect(r.status).toBe(200)
     const config = await get('/api/config', PHONE_TOKEN, cold!.port)

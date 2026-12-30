@@ -341,7 +341,7 @@ describe('what he answered elsewhere, in the question at a turn\'s end', () => {
   })
 
   it('a question is whole while there is room, and cut only once the section is full, the newest keeping the most', () => {
-    const DRAFT = 'Should I send the greenhouse rebuild draft written today by mail to Dana at the farm next door, without the prices, or wait for the timber quote?'
+    const DRAFT = 'Should I send the lighthouse model outline in the file by mail to Alice at the village library, without the drawings, or wait for the paint list?'
     const two = answersSection([0, 1].map((i) => answered(i, { ask: `${i}: ${DRAFT}` })), (s) => s)
     for (const i of [0, 1]) expect(two.block).toContain(`"${i}: ${DRAFT}"`)
     expect(two.block).toContain('(each is told to you once):')

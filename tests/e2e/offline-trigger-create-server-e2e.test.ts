@@ -13,8 +13,8 @@
  *     4. the same create replayed again stores nothing new; another trigger under
  *        that id is refused.
  *
- * Why: on 2026-11-03 a lead could not arm a trigger for a review request due at
- * 9:07 the next morning while the server was down, and wrote the to-do into a file.
+ * Why: a session must be able to arm a trigger for a later time while the server is
+ * down. Otherwise the timed work is lost or has to be tracked by hand outside Walnut.
  * Only the CLI is a mock. Isolation: mock constants (temp WALNUT_HOME), a temp
  * daemon dir, the daemon killed by the pid it wrote there.
  */

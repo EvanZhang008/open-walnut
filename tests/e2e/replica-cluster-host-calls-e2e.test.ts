@@ -352,7 +352,7 @@ describe.each(TWINS)('a host\'s own service answers its sessions\' calls by both
     const project = await c.mac('POST', '/api/v1/projects', { name: 'Vault', source: SERVICE })
     expect(project.status, JSON.stringify(project.json)).toBeLessThan(300)
     // Created Local: the Mac holds it, the copy never does.
-    const born = await c.mac('POST', '/api/v1/tasks', { title: 'Appraisal notes for the review', project: 'Vault', local: true })
+    const born = await c.mac('POST', '/api/v1/tasks', { title: 'Seed list for the garden beds', project: 'Vault', local: true })
     expect(born.status, JSON.stringify(born.json)).toBe(201)
     const bornLocal = String(born.json.task.id)
     expect(born.json.task.sync_hold?.state, JSON.stringify(born.json.task)).toBe('chosen')
@@ -387,7 +387,7 @@ describe.each(TWINS)('a host\'s own service answers its sessions\' calls by both
       expect(r.error?.detail?.why, `${name}: ${JSON.stringify(r).slice(0, 1500)}`).toBe('task_kept_local')
     }
     // A message to it is held for the Mac by id (the daemon's held op), never refused or lost.
-    const held = okOf(await gatewayCall(c, b.sid, 'task_send', { to: bornLocal, text: 'please look at the appraisal', expect_reply: false }))
+    const held = okOf(await gatewayCall(c, b.sid, 'task_send', { to: bornLocal, text: 'please look at the seed list', expect_reply: false }))
     show('kept local send', held)
     expect(held.held, JSON.stringify(held)).toBe(true)
     expect(journal(c).filter((r: Record<string, any>) => r.kind === 'op' && r.op === 'task_send' && r.args?.to === bornLocal).length, 'held once').toBe(1)

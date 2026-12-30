@@ -56,8 +56,8 @@ beforeAll(async () => {
   await ensureProject('Other list', PLUGIN);
   for (let i = 0; i < 24; i++) ids[`open${i}`] = await synced(`Errand ${i}`);
   ids.done = await synced('Bought stamps', { phase: 'COMPLETE' });
-  ids.parent = await synced('Plan the move');
-  ids.child = await synced('Book the van', { parent: ids.parent });
+  ids.parent = await synced('Repaint the shed');
+  ids.child = await synced('Rinse the brushes', { parent: ids.parent });
   ids.gone = await synced('Deleted over there', { remote: GONE });
   // A local task the user kept out of the list earlier: its own hold stays once the project is local
   // (it also keeps the task off every host's copies, private-tasks/hold-owner.ts).

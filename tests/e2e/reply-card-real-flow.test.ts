@@ -145,7 +145,7 @@ describe('a real turn end on an isolated server: the line is written before the 
   it('a decision: the line puts it to him with its choices before the question is built', async () => {
     await say('Which supplier do we take?', seeds)
     const rows = await cliTakes()
-    const endedAt = await turnEnds(rows, `${PRICED}\n\n<walnut-card thread="${seeds}" state="needs" title="Spring seed order" ask="Which seed supplier?" latest="Two suppliers, your choice" options="Larch Seeds; Oak Seeds" kind="spending" why="Oak Seeds costs twice the budget he set"/>`)
+    const endedAt = await turnEnds(rows, `${PRICED}\n\n<walnut-card thread="${seeds}" state="needs" title="Spring seed order" ask="Which seed supplier?" latest="Two suppliers, your choice" options="Larch Seeds; Oak Seeds" kind="spending" why="Oak Seeds sells only packs of double size"/>`)
     const q = await questionAfter(endedAt)
     const t = of(q.threads, seeds)!
     expect(t).toMatchObject({ state: 'needs', ask: 'Which seed supplier?', title: 'Spring seed order', titled: true })

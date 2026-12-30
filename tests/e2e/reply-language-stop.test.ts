@@ -46,9 +46,9 @@ async function stop(counts?: string, again = false): Promise<{ decision?: string
   return (r as { result: { decision?: string; reason?: string } }).result
 }
 
-const TRIGGER_TURN = '<walnut-message kind="trigger" from="Trigger: fence build live" note="fired 2026-12-01T15:52:00.420Z, 1 new item">The build is live.</walnut-message>'
+const TRIGGER_TURN = '<walnut-message kind="trigger" from="Trigger: fence build live" note="fired 2026-11-30T09:00:00.000Z, 1 new item">The build is live.</walnut-message>'
 const ENGLISH_REPLY = 'The fence is up on all four sides and the gate closes properly now, so the deer stay out of the orchard this winter.'
-// Test data in his language, as escapes: "Orchard fence: replace the gate latch and check every post again".
+// A title in Chinese, as escapes: "Orchard fence: replace the gate latch and check every post again".
 const ZH_TITLE = '\u679c\u56ed\u56f4\u680f\uff1a\u6362\u6389\u95e8\u95e9\u5e76\u91cd\u65b0\u68c0\u67e5\u6bcf\u4e00\u6839\u67f1\u5b50'
 
 /** A transcript of one turn: who started it, and the reply it ended on. */
@@ -76,7 +76,7 @@ afterAll(async () => {
   await fs.rm(WALNUT_HOME, { recursive: true, force: true }).catch(() => {})
 })
 
-describe('a reply mostly in another language than his, at the turn end', () => {
+describe('a reply mostly in another language than the one set, at the turn end', () => {
   it('nothing is held while the gate is off or no language is set', async () => {
     await setConfig({ session: { reply_language: 'Talk to the user in Chinese.' }, experimental: { reply_language_gate: false } })
     expect(await stop('0:200')).toEqual({})
@@ -91,8 +91,8 @@ describe('a reply mostly in another language than his, at the turn end', () => {
   })
 
   it('a reply of words enough with little or no Chinese goes back, with a note that opens with the mark', async () => {
-    // 2026-12-01: 13 Chinese characters (a task title) beside 276 English words.
-    expect((await stop('13:276')).decision).toBe('block')
+    // A few Chinese characters (such as a task title) beside many English words do not make a Chinese reply.
+    expect((await stop('10:250')).decision).toBe('block')
     const held = await stop('0:120')
     expect(held.decision).toBe('block')
     expect(held.reason!.startsWith(HIDDEN_FROM_CHAT_MARK)).toBe(true)
@@ -129,8 +129,8 @@ describe('a reply mostly in another language than his, at the turn end', () => {
     }
   })
 
-  // 2026-12-01: a trigger started the turn; the session, held, wrote the same English reply again and
-  // the hook asked nothing more. Who started a turn is no input of the check; the rewrite is judged too.
+  // Who started a turn is no input of the check. The rewrite is judged too, since a held session can
+  // write the same English reply again.
   it('a turn a trigger started: held, its rewrite still English is held once more, never a third time', async () => {
     // The turn as the transcript has it (a trigger's line, then the English reply), read by the server.
     await writeTurn(TRIGGER_TURN, ENGLISH_REPLY)
@@ -158,23 +158,23 @@ describe('a reply mostly in another language than his, at the turn end', () => {
     expect(await stop('60:20', true)).toEqual({})
   })
 
-  // 2026-12-01: a CLI whose hook still counted tags sent 38 Chinese characters (a task title in a tag)
-  // beside 136 English words, and the reply passed.
+  // An older hook counts the text inside tags, so a Chinese task title in a tag can make an English
+  // reply pass on its counts alone.
   it('a hook count that only just passes is read again from the transcript, by today\'s rules', async () => {
     await writeTurn(TRIGGER_TURN, `<task-ref id="t1" label="${ZH_TITLE}"/> ${ENGLISH_REPLY}`)
     await vi.waitFor(async () => { expect((await stop('20:40')).decision).toBe('block') }, { timeout: 10_000, interval: 300 })
-    // A reply that is his language with English terms stays.
+    // A reply in the set language with English terms stays.
     await writeTurn(TRIGGER_TURN, `${ZH_TITLE}${ZH_TITLE} with some English terms like rebase and land and review here`)
     await vi.waitFor(async () => { expect(await stop('20:40')).toEqual({}) }, { timeout: 10_000, interval: 300 })
   })
 
-  // 2026-12-01: a CLI started before the hook counted calls with none; the server reads the turn's reply.
+  // A CLI with a hook from before the counts existed calls with none; the server reads the turn's reply.
   it('an older hook\'s call without counts: the reply the turn ended on is read from the transcript', async () => {
     const project = path.join(CLAUDE_HOME, 'projects', '-repo-garden')
     await fs.mkdir(project, { recursive: true })
     const write = (final: { role: string; text: string; tool?: boolean }) => fs.writeFile(path.join(project, `${SID}.jsonl`), [
-      { type: 'user', uuid: 'v1', parentUuid: null, timestamp: '2026-12-01T10:00:00.000Z', sessionId: SID, message: { role: 'user', content: 'How is the orchard?' } },
-      { type: 'assistant', uuid: 'v2', parentUuid: 'v1', timestamp: '2026-12-01T10:00:01.000Z', sessionId: SID,
+      { type: 'user', uuid: 'v1', parentUuid: null, timestamp: '2026-11-30T10:00:00.000Z', sessionId: SID, message: { role: 'user', content: 'How is the orchard?' } },
+      { type: 'assistant', uuid: 'v2', parentUuid: 'v1', timestamp: '2026-11-30T10:00:01.000Z', sessionId: SID,
         message: { role: 'assistant', content: final.tool ? [{ type: 'tool_use', id: 'tu1', name: 'Bash', input: { command: 'ls' } }] : [{ type: 'text', text: final.text }] } },
     ].map((l) => JSON.stringify(l)).join('\n') + '\n')
     await write({ role: 'assistant', text: 'The fence is up on all four sides and the gate closes properly now, so the deer stay out of the orchard.' })
