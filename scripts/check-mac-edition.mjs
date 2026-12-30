@@ -68,6 +68,8 @@ export function editionProblems(app, { edition, version, arch = null, bundleId =
   const electron = has('Frameworks', 'Electron Framework.framework') || has('Resources', 'app.asar')
   if (electron !== (edition === 'chromium')) problems.push(electron ? 'it holds Electron' : 'it holds no Electron')
   if (!has('Resources', 'apply-update.sh')) problems.push('it cannot update itself: no Contents/Resources/apply-update.sh')
+  // Without it the words typed in the Chromium edition stay behind when a person goes back.
+  if (edition === 'swift' && !(has('Resources', 'words-back.js') && fs.statSync(path.join(app, 'Contents', 'Resources', 'words-back.js')).size > 0)) problems.push('it takes in no unsent words: no Contents/Resources/words-back.js')
   if (arch) {
     const carried = carriedArches(app, version)
     if (carried.join() !== arch) problems.push(`the Walnut it carries is for ${carried.join(' and ') || 'no Mac'}, not ${arch}`)

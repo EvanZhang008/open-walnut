@@ -16,7 +16,7 @@ export function buildWordsBack(root: string, dir: string): string {
   return file
 }
 
-export interface Said { after: string; holds: boolean; ports: number[]; settled: boolean; failed?: boolean; notice?: { message: string; detail: string; show?: string } }
+export interface Said { after: string; holds: boolean; ports: number[]; settled: boolean; failed?: boolean; notice?: { id: number; message: string; detail: string; show?: string } }
 type Done = (error: string | null, json?: string | null) => void
 /** The web view: opens an empty page at an address, runs the page's script in it, and answers with JSON. */
 export interface PageOf { open(origin: string, script: string): Promise<void>; call(code: string): Promise<string>; close(): void }
@@ -31,7 +31,7 @@ const made = (a: AppOf): PageOf => {
   }
 }
 
-export async function runWordsBack(file: string, a: AppOf, how: { hangs?: boolean } = {}): Promise<{ said: Said; opened: number; log: string[]; beforeConsole(port: number, drafts: string | null): Promise<Said>; seen(): Promise<Said> }> {
+export async function runWordsBack(file: string, a: AppOf, how: { hangs?: boolean } = {}): Promise<{ said: Said; opened: number; log: string[]; beforeConsole(port: number, drafts: string | null): Promise<Said>; seen(id: number): Promise<Said> }> {
   const page = a.page ?? made(a)
   const log: string[] = []
   let opened = 0
@@ -63,9 +63,9 @@ export async function runWordsBack(file: string, a: AppOf, how: { hangs?: boolea
   }
   vm.runInContext('globalThis', context).walnutHost = host
   vm.runInContext(fs.readFileSync(file, 'utf8'), context)
-  const words = vm.runInContext('walnutWords', context) as { begin(userData: string): void; stop(): void; beforeConsole(port: number, drafts: string | null): void; seen(): void }
+  const words = vm.runInContext('walnutWords', context) as { begin(userData: string): void; stop(): void; beforeConsole(port: number, drafts: string | null): void; seen(id: number): void }
   const ask = (what: () => void): Promise<Said> => new Promise((yes) => { hear = yes; what() })
   const begun = ask(() => words.begin(a.userData))
   if (how.hangs) setTimeout(() => words.stop(), 20)
-  return { said: await begun, opened, log, beforeConsole: (port, drafts) => ask(() => words.beforeConsole(port, drafts)), seen: () => ask(() => words.seen()) }
+  return { said: await begun, opened, log, beforeConsole: (port, drafts) => ask(() => words.beforeConsole(port, drafts)), seen: (id) => ask(() => words.seen(id)) }
 }

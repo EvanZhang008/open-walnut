@@ -21,13 +21,13 @@ struct WordsBackDecisions {
         var message: String
         var detail: String
         var show: String?
-        /// The script has to hear of the OK. Else it is this app's own.
-        var ofScript = true
+        /// The script has to hear of the OK, by this number. nil: the notice is this app's own.
+        var id: Int?
     }
     /// The answer of the script (move/swift/app.ts).
     struct Said: Decodable {
         enum After: String, Decodable { case begin, beforeConsole, seen }
-        struct Words: Decodable { var message: String; var detail: String; var show: String? }
+        struct Words: Decodable { var id: Int; var message: String; var detail: String; var show: String? }
         var after: After
         var holds: Bool
         var ports: [Int]
@@ -45,7 +45,7 @@ struct WordsBackDecisions {
     /// A script that says nothing costs the whole wait at each start, so it is not started for one file more often than this.
     static let starts = 3
     static func left(_ folder: String) -> Notice {
-        Notice(message: "The unsent drafts of the new Walnut app could not be moved.", detail: "Walnut tried at \(starts) starts. They are kept in the folder shown here.", show: folder, ofScript: false)
+        Notice(message: "The unsent drafts of the new Walnut app could not be moved.", detail: "Walnut tried at \(starts) starts. They are kept in the folder shown here.", show: folder)
     }
 
     private(set) var saved: Saved
@@ -107,12 +107,15 @@ struct WordsBackDecisions {
         holds = said.holds
         ports = said.ports
         // It says all that was not answered yet, so it takes the place of one that waits.
-        if let n = said.notice { notice = Notice(message: n.message, detail: n.detail, show: n.show) }
+        if let n = said.notice { notice = Notice(message: n.message, detail: n.detail, show: n.show, id: n.id) }
     }
     /// Its time is up. It still says how far it came.
     mutating func tooLong() { running = false }
     /// It threw, or was not there: no word comes.
     mutating func ended() { running = false; owes = false }
+
+    /// The person quits. A script that had no time to answer did not fail; one that ends the app never comes here, and counts.
+    mutating func quits() { if owes, running { saved.tries -= 1 } }
 
     func next(port: Int) -> Next {
         if passes { return .open }
@@ -131,12 +134,12 @@ struct WordsBackDecisions {
         return now
     }
     /// The notice is gone. `pressed`: by a button; a window that closed under it is no answer, and the next start says it again.
-    /// True: the script has to hear it.
-    mutating func answered(_ shown: Notice, pressed: Bool) -> Bool {
+    /// The number the script has to hear.
+    mutating func answered(_ shown: Notice, pressed: Bool) -> Int? {
         showing = false
-        guard pressed else { return false }
-        if !shown.ofScript { saved.toldLeft = true }
-        return shown.ofScript
+        guard pressed else { return nil }
+        if shown.id == nil { saved.toldLeft = true }
+        return shown.id
     }
 
     /// Nothing more is asked of the script at this start. Not before the OK: that is written by it.

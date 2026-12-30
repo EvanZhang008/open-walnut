@@ -13,7 +13,7 @@ struct WordsBackTests {
     static func said(_ json: String) -> Decisions.Said { try! JSONDecoder().decode(Decisions.Said.self, from: Data(json.utf8)) }
     static let allIn = said(#"{"after":"begin","holds":false,"ports":[],"settled":true}"#)
     static let notYet = said(#"{"after":"begin","holds":false,"ports":[],"settled":false}"#)
-    static let words = #""notice":{"message":"1 unsent draft was kept as text files.","detail":"d","show":"/made-up"}"#
+    static let words = #""notice":{"id":7,"message":"1 unsent draft was kept as text files.","detail":"d","show":"/made-up"}"#
 
     /// The next start of the app: only what was saved is left.
     static func start(_ d: Decisions?, _ sign: String?, version: String = "1", now: Date = written) -> (Decisions, Bool) {
@@ -58,7 +58,11 @@ struct WordsBackTests {
             d.opens()
             let shown = d.toShow()!
             precondition(shown.show == "/made-up" && !d.done && d.toShow() == nil)
-            precondition(d.answered(shown, pressed: true))
+            // A later one comes while it is on the screen: the OK is this one's only.
+            d.heard(said(#"{"after":"beforeConsole","holds":false,"ports":[],"settled":false,"notice":{"id":8,"message":"m","detail":"d"}}"#))
+            precondition(d.toShow() == nil && d.answered(shown, pressed: true) == 7)
+            let later = d.toShow()!
+            precondition(!d.done && d.answered(later, pressed: true) == 8)
             d.heard(said(#"{"after":"seen","holds":false,"ports":[],"settled":true}"#))
             precondition(d.done && d.saved.taken == first && !d.saved.open && !start(d, first).1)
         }
@@ -67,7 +71,7 @@ struct WordsBackTests {
             var (d, _) = start(nil, first)
             d.heard(said(#"{"after":"begin","holds":false,"ports":[],"settled":false,\#(words)}"#))
             d.opens()
-            precondition(!d.answered(d.toShow()!, pressed: false) && d.saved.open && start(d, first).1)
+            precondition(d.answered(d.toShow()!, pressed: false) == nil && d.saved.open && start(d, first).1)
         }
 
         // The import ends before the server is there: the notice waits for the console, however late that is.
@@ -132,12 +136,23 @@ struct WordsBackTests {
             precondition(!runs && fourth.next(port: 3456) == .open)
             fourth.opens()
             let shown = fourth.toShow()!
-            precondition(!fourth.answered(shown, pressed: false) && start(fourth, first).0.notice != nil)
-            precondition(!fourth.answered(shown, pressed: true))
+            precondition(fourth.answered(shown, pressed: false) == nil && start(fourth, first).0.notice != nil)
+            precondition(fourth.answered(shown, pressed: true) == nil)
             let (fifth, again) = start(fourth, first)
             precondition(!again && fifth.notice == nil && fifth.done)
             // Another file, or another version of this app, is tried again.
             precondition(start(fourth, later).1 && start(fourth, first, version: "2").1)
+        }
+        // A quit before it answered is no failed start.
+        do {
+            var d: Decisions?
+            for _ in 1...5 {
+                var (next, runs) = start(d, first)
+                precondition(runs)
+                next.quits()
+                precondition(next.saved.tries == 0)
+                d = next
+            }
         }
         // So is one that says that it failed. One that works again is counted from the start.
         do {

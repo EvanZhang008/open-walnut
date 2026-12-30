@@ -52,6 +52,7 @@ function app(edition: 'swift' | 'chromium', change: Record<string, string | bool
   fs.mkdirSync(path.join(at, 'Contents/Resources'), { recursive: true })
   fs.writeFileSync(path.join(at, 'Contents/Info.plist'), `<?xml version="1.0"?>\n<plist version="1.0">\n<dict>\n${nested}\n${rows.join('\n')}\n</dict>\n</plist>\n`)
   fs.writeFileSync(path.join(at, 'Contents/Resources/apply-update.sh'), '')
+  if (edition === 'swift') fs.writeFileSync(path.join(at, 'Contents/Resources/words-back.js'), 'made up')
   if (electron) fs.mkdirSync(path.join(at, 'Contents/Frameworks/Electron Framework.framework'), { recursive: true })
   return at
 }
@@ -76,13 +77,14 @@ describe('the check of a finished app', () => {
   it('takes each edition under its own name, and neither under the other\'s', () => {
     expect(problems(app('swift'), 'swift')).toEqual([])
     expect(problems(app('chromium'), 'chromium')).toEqual([])
-    expect(problems(app('chromium'), 'swift')).toEqual(['WalnutEdition is chromium, not absent', 'LSMinimumSystemVersion is 13.0, not 12.0', 'it holds Electron'])
+    expect(problems(app('chromium'), 'swift')).toEqual(['WalnutEdition is chromium, not absent', 'LSMinimumSystemVersion is 13.0, not 12.0', 'it holds Electron', 'it takes in no unsent words: no Contents/Resources/words-back.js'])
     expect(problems(app('swift'), 'chromium')).toEqual(['WalnutEdition is missing, not chromium', 'LSMinimumSystemVersion is 12.0, not 13.0', 'it holds no Electron'])
   })
 
   it.each([
     ['Electron alone', app.bind(null, 'swift', {}, true)], ['a newer macOS alone', () => app('swift', { LSMinimumSystemVersion: '13.0' })],
     ['another id', () => app('swift', { CFBundleIdentifier: 'dev.openwalnut.walnut-preview' })], ['another version', () => app('swift', { CFBundleShortVersionString: '0.6.9' })],
+    ['a Swift app that leaves the unsent words of the other one behind', () => { const at = app('swift'); fs.writeFileSync(path.join(at, 'Contents/Resources/words-back.js'), ''); return at }],
     ['one that never says it started', () => app('swift', { WalnutSaysItStarted: false })],
   ])('refuses %s', (_what, make) => { expect(problems(make(), 'swift')).toHaveLength(1) })
 

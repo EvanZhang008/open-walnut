@@ -50,8 +50,9 @@ export function toTell({ dir, store, from }: { dir: string; store: string | null
     ...first, show: parts.find((p) => p.show)?.show, detail: [first.detail, ...rest.flatMap((p) => ['', p.message, p.detail])].join('\n'),
     ...(parts.length > (heading ? 1 : 0) ? {
       seen: () => {
-        const { unsaid: names = [], gaveUp: _said, ...state } = readMoveState(dir)
-        saveMoveState(dir, { ...state, unsaid: names.filter((n) => !unsaid.includes(n)), toldFiles: [...(state.toldFiles ?? []), ...files] })
+        // Only what was on the screen: more may have been written since.
+        const { unsaid: names = [], gaveUp: now, ...state } = readMoveState(dir)
+        saveMoveState(dir, { ...state, ...(now && !gaveUp ? { gaveUp: now } : {}), unsaid: names.filter((n) => !unsaid.includes(n)), toldFiles: [...(state.toldFiles ?? []), ...files] })
       },
     } : {}),
   }

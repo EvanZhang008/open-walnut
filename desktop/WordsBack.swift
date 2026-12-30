@@ -69,6 +69,11 @@ final class WordsBack: NSObject, WKNavigationDelegate {
             DesktopLogger.shared.log("words_back_not_in_app")
             return decisions.ended()
         }
+        NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: .main) { [weak self] _ in
+            guard let self else { return }
+            self.decisions.quits()
+            self.save()
+        }
         queue.async { [self] in load(url) }
         DispatchQueue.main.asyncAfter(deadline: .now() + Self.longest) { [weak self] in
             guard let self, self.decisions.running else { return }
@@ -181,7 +186,7 @@ final class WordsBack: NSObject, WKNavigationDelegate {
         alert.beginSheetModal(for: window) { [weak self] pressed in
             guard let self else { return }
             let files = pressed == .alertSecondButtonReturn
-            if self.decisions.answered(notice, pressed: files || pressed == .alertFirstButtonReturn) { self.ask("seen", []) }
+            if let id = self.decisions.answered(notice, pressed: files || pressed == .alertFirstButtonReturn) { self.ask("seen", [id]) }
             self.save()
             if files, let folder = notice.show { NSWorkspace.shared.open(URL(fileURLWithPath: folder)) }
             self.goOn()

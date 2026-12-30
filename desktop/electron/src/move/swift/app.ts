@@ -16,13 +16,15 @@ import { native } from './host'
  * `failed`: something threw that never should. WordsBackDecisions.swift reads it.
  */
 type After = 'begin' | 'beforeConsole' | 'seen'
-interface Said { after: After; holds: boolean; ports: number[]; settled: boolean; failed?: boolean; notice?: { message: string; detail: string; show?: string } }
+interface Said { after: After; holds: boolean; ports: number[]; settled: boolean; failed?: boolean; notice?: { id: number; message: string; detail: string; show?: string } }
 
 let start: Start | null = null
 let dir = ''
 let stopped = false
 let refuse: (err: Error) => void = () => {}
-let seen: (() => void) | undefined
+/** What the OK on each notice writes down, by its number. */
+const seen = new Map<number, () => void>()
+let notices = 0
 
 const page: MovePage = {
   call: <T>(js: string) => new Promise<T>((yes, no) => native().call(js, (error, json) => (error === null ? yes(JSON.parse(json ?? 'null') as T) : no(new Error(error))))),
@@ -37,9 +39,9 @@ function answer(after: After, work: Promise<Notice>): void {
   })
 }
 function say(after: After, notice: Notice): void {
-  // One that is still on the screen keeps its answer.
-  if (notice) seen = notice.seen
-  const said: Said = { after, holds: start?.holds ?? false, ports: start?.ports ?? [], settled: settled(dir), ...(notice ? { notice: { message: notice.message, detail: notice.detail, show: notice.show } } : {}) }
+  const id = ++notices
+  if (notice?.seen) seen.set(id, notice.seen)
+  const said: Said = { after, holds: start?.holds ?? false, ports: start?.ports ?? [], settled: settled(dir), ...(notice ? { notice: { id, message: notice.message, detail: notice.detail, show: notice.show } } : {}) }
   native().said(JSON.stringify(said))
 }
 
@@ -49,7 +51,7 @@ Object.assign(globalThis, {
     begin(userData: string): void {
       dir = backFolder(userData)
       const h: Host = {
-        dir, other: folder(userData), from: 'chromium', store: null, sign: () => null, exportStore: () => Promise.reject(new Error('no store to ask')),
+        dir, other: folder(userData), own: null, rebooted: () => false, from: 'chromium', store: null, sign: () => null, exportStore: () => Promise.reject(new Error('no store to ask')),
         openPage: (origin) => new Promise((yes, no) => { if (stopped) no(new Error('stopped')); else native().open(origin, (error) => (error === null ? yes(page) : no(new Error(error)))) }),
         flush: () => {}, stopped: () => stopped, log: (event, detail) => native().log(event, JSON.stringify(detail ?? {})),
       }
@@ -70,7 +72,7 @@ Object.assign(globalThis, {
       try { read = drafts === null ? null : (JSON.parse(drafts) as { drafts?: ServerDrafts }).drafts ?? null } catch { /* it did not say */ }
       answer('beforeConsole', start!.beforeConsole(port, () => Promise.resolve(read)))
     },
-    /** The person answered the notice. */
-    seen(): void { answer('seen', Promise.resolve().then(() => { seen?.(); seen = undefined; return null })) },
+    /** The person answered this notice. A later one waits for an answer of its own. */
+    seen(id: number): void { answer('seen', Promise.resolve().then(() => { seen.get(id)?.(); seen.delete(id); return null })) },
   },
 })
