@@ -523,6 +523,38 @@ for (const { how, width } of [{ how: 'press', width: 1568 }, { how: 'words', wid
   })
 }
 
+for (const width of [1568, 390]) {
+  test(`its report asks one thing and a card of its own another, at ${width}: over the chat, each names the other as a decision that waits`, async ({ page, request }) => {
+    const { walnutHome } = await discoverBrowserFixture(TEST_PORT)
+    test.setTimeout(300_000)
+    const THREADS = [...PROD, 'ask_threads', 'threads_leave_at_once', 'threads_requests']
+    const release = await holdServerFlags(request, walnutHome, { ...LIVE_THREADS_FLAGS, ...Object.fromEntries(THREADS.map((k) => [k, true])) })
+    try {
+      const task = await createTask(request, `Asters and gate ${width} ${STAMP}`), sid = await startSession(request, task, `Asters and gate ${width} ready`)
+      const headers = { 'x-walnut-caller-sid': sid }, kind = { user_kind: 'user_own', user_kind_why: 'He works in the garden himself' }
+      const opened = await request.post(`/api/v1/tasks/${task}/threads/open`, { headers, data: { title: 'The gate', text: 'The gate squeaks.', reply: 'Looking at it.', from: 'task', state: 'answered' } })
+      expect(opened.status(), await opened.text()).toBe(201)
+      const card = ((await opened.json()) as { thread: { id: string } }).thread.id
+      const put = await request.patch(`/api/v1/tasks/${task}/threads/${card}`, { headers, data: { state: 'needs', ask: 'Oil the gate or change it?', reply: 'Both take an hour.', options: [{ label: 'Oil it' }, { label: 'Change it' }], ...kind } })
+      expect(put.ok(), await put.text()).toBe(true)
+      const report = await request.put(`/api/v1/tasks/${task}/report`, { headers, data: { state: 'needs', ask: 'Which bed for the asters?', ask_kind: 'single', ask_options: ['The north bed', 'The south bed'], ...kind } })
+      expect(report.ok(), await report.text()).toBe(true)
+      await page.setViewportSize({ width, height: 900 })
+      await isolateUiPrefs(page)
+      await pinPageFlags(page, THREADS, [])
+      await seedColumns(page, [sid])
+      await loadHome(page)
+      const top = panelOf(page, sid).getByTestId('top-thread'), key = top.getByTestId('top-thread-elsewhere')
+      await expect(top.getByTestId('top-thread-pos')).toHaveText('1 / 2', { timeout: 90_000 })
+      await expect(key).toHaveText('Decision on 2 / 2')
+      await page.screenshot({ path: test.info().outputPath(`two-decisions-${width}.png`) })
+      await key.click()
+      await expect(top.getByTestId('top-thread-pos')).toHaveText('2 / 2')
+      await expect(key).toHaveText('Decision on 1 / 2')
+    } finally { await release(request) }
+  })
+}
+
 test('the switch off: no strip', async ({ page, request }) => {
   await setFlag(request, false)
   await openHome(page, ids.letterSid)

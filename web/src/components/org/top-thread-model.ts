@@ -61,7 +61,7 @@ export function stripItems(items: readonly ActionItem[], listed: readonly OrgThr
 }
 
 /**
- * The other listed threads that hold one of the task's decisions (`items`), by their place in `list`:
+ * The other listed threads that ask him for a decision, their own (decidesHere) or one of the task's (`items`), by their place in `list`:
  * what the top's bar points to while the thread on show (`i`) is another one (review 2026-11-22:
  * "1 / 2" with the ask on the second). The bar names it and steps to it; the strip above never
  * redraws it, so stepping through the threads never moves the arrows under his pointer. Pure.
@@ -69,7 +69,7 @@ export function stripItems(items: readonly ActionItem[], listed: readonly OrgThr
 export function decisionsElsewhere(list: readonly OrgThread[], i: number, items: readonly ActionItem[]): number[] {
   const out: number[] = [];
   list.forEach((t, k) => {
-    if (k !== i && items.some((it) => HELD_BY_THREAD[it.kind]?.(it, t))) out.push(k);
+    if (k !== i && (decidesHere(t) || items.some((it) => HELD_BY_THREAD[it.kind]?.(it, t)))) out.push(k);
   });
   return out;
 }

@@ -267,11 +267,12 @@ describe('Action needed items above the top thread', () => {
     const other = second === 0 ? 1 : 0
     // The strip leaves it to the listed thread whichever is on show, so stepping never moves the arrows.
     expect(actionsNotThreads([ask], list)).toEqual([])
-    // On the other thread the bar points to the one that holds it; on that one it points nowhere.
+    // Each asks him: the bar points to the other one, whether the task's status lists that thread's own decision or not.
     expect(decisionsElsewhere(list, other, [ask])).toEqual([second])
-    expect(decisionsElsewhere(list, second, [ask])).toEqual([])
-    // A live prompt is held by no thread: never pointed to (the strip draws it).
-    expect(decisionsElsewhere(list, other, [item('permission', 'req-1')])).toEqual([])
+    expect(decisionsElsewhere(list, second, [ask])).toEqual([other])
+    // Beside one that asks nothing, it points nowhere. A live prompt is held by no thread: never pointed to (the strip draws it).
+    const quiet = list.map((t, k) => (k === other ? { ...t, state: 'answered' as const } : t))
+    expect(decisionsElsewhere(quiet, second, [ask, item('permission', 'req-1')])).toEqual([])
   })
 
   it('the strip and the bar read the same cursor and the same decisions', () => {
