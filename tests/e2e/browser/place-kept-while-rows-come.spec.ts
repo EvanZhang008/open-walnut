@@ -324,7 +324,8 @@ test('what moved the chat after his last scroll is in the place the page keeps',
 // tells the chat of itself; a drag of its scrollbar and a key on the page it hears of by its scrolls alone (down-by-hand.ts).
 test('taken to its end by the scrollbar, a key or the wheel, a chat follows its end again', async ({ baseURL, storageState }) => {
   const tab = await openHome(baseURL!, visitorOf(storageState))
-  const gap = (i: number) => tab.run<number>(`(() => { const b = ${boxAt(i)}; return Math.round(b.scrollHeight - b.clientHeight - b.scrollTop) })()`)
+  // A part of a pixel past its end rounds to -0, which the browser's protocol sends as no number.
+  const gap = (i: number) => tab.run<number>(`(() => { const b = ${boxAt(i)}; return Math.round(b.scrollHeight - b.clientHeight - b.scrollTop) || 0 })()`)
   const gaps = async () => [await gap(0), await gap(1), await gap(2), await gap(3)]
   // Every row is there before he reads: what comes above a chat he just scrolled up counts for his way down (follow-resume.ts `leftAt`).
   const tall = () => tab.run<string>(`${JSON.stringify(SIDS)}.map((s) => document.querySelector('.session-panel[data-session-id="' + s + '"] .session-history').scrollHeight).join()`)

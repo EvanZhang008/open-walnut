@@ -56,7 +56,8 @@ vi.mock('../../web/src/components/sessions/line-anchor', async (importOriginal) 
   applyLineAnchor: () => {},
   followsAtResize: () => false,
 }))
-vi.mock('../../web/src/components/sessions/reading-place', () => ({
+vi.mock('../../web/src/components/sessions/reading-place', async (importOriginal) => ({
+  ...await importOriginal<typeof import('../../web/src/components/sessions/reading-place')>(),
   getPlace: () => fake.place ?? undefined,
   applyPlace: () => { fake.applied++; return 'bottom' },
   readPlace: () => null,
