@@ -62,14 +62,21 @@ function personOnly(req: Request, res: Response, what: string): boolean {
  * that keeps it does, or the refusal), then `gate` (the person check of the answer route), then
  * the work. `led`: served as a box that keeps led asks. `relay`: how the leader hands a call on an
  * ask another box keeps to that box (approvals-relay.ts), after the same gate; the leader's store
- * is not read for it.
+ * is not read for it. `away`: what the person may still do here with an ask the leader keeps, while
+ * the leader is away (core/approvals/mac-asks-away.ts), after the same gate; undefined when this box
+ * holds no copy of that ask, and the refusal stands.
  */
 function owned(
   res: Response, next: NextFunction, id: string | undefined, work: (led: boolean) => Promise<unknown>,
-  on: { gate?: () => boolean; relay?: () => RelayPlan | Promise<RelayPlan>; list?: true } = {},
+  on: { gate?: () => boolean; relay?: () => RelayPlan | Promise<RelayPlan>; list?: true; away?: () => Promise<unknown> } = {},
 ): void {
-  void approvalOwnerRule(id, on.list ? 'list' : 'ask').then((rule) => {
-    if (!rule.own && 'refusal' in rule) { res.status(rule.refusal.status).json(rule.refusal.body); return undefined }
+  void approvalOwnerRule(id, on.list ? 'list' : 'ask').then(async (rule) => {
+    if (!rule.own && 'refusal' in rule) {
+      const refuse = () => { res.status(rule.refusal.status).json(rule.refusal.body) }
+      if (!on.away) return refuse()
+      if (on.gate && !on.gate()) return undefined
+      return answer(res, next, on.away, refuse)
+    }
     if (on.gate && !on.gate()) return undefined
     return rule.own ? answer(res, next, () => work(rule.led)) : answerByRelay(res, next, on.relay)
   }).catch(next)
@@ -85,9 +92,12 @@ function param(v: unknown): string {
   return Array.isArray(v) ? String(v[0] ?? '') : String(v ?? '')
 }
 
-async function answer(res: Response, next: NextFunction, work: () => Promise<unknown>): Promise<void> {
+/** `none`: what is answered when the work found nothing to say (`away` above); without it every work answers. */
+async function answer(res: Response, next: NextFunction, work: () => Promise<unknown>, none?: () => void): Promise<void> {
   try {
-    res.json(await work())
+    const body = await work()
+    if (body === undefined && none) none()
+    else res.json(body)
   } catch (err) {
     const { ApprovalError } = await import('../../core/approvals/store.js')
     if (err instanceof ApprovalError) {
@@ -278,20 +288,25 @@ approvalsV1Router.post('/approvals', (req: Request, res: Response, next: NextFun
     // Asked again for an earlier ask of the same command (the leader went away mid-wait): the claim is kept with the ask (supersedes.ts).
     const supersedes = supersedesOf(body.supersedes, body.supersedes_proof)
     if (supersedes === 'bad') throw new ApprovalError(400, 'bad_request', 'supersedes names an approval of the Mac\'s own, with supersedes_proof (64 hex characters): the walnut approve command sends both.')
+    /** The step as the store would keep it, to compare with that ask's; words it would refuse name no step. */
+    const stepDetail = typeof body.detail === 'string' && body.detail.trim() ? wellFormed(body.detail) : undefined
+    const stepOf = () => {
+      const testRun = ambientTestRun()
+      let what = ''
+      try { what = cleanWhat(body.what) } catch { /* no step named */ }
+      return { what, ...(singleUse ? { singleUse: true as const } : {}), requester, ...(testRun ? { testRun } : {}) }
+    }
     // The leader holds that ask itself and answers again: no second ask of the step, its command waits on the one it has.
     const kept = supersedes && !led ? await getApproval(supersedes.id) : undefined
     if (supersedes && kept) {
       // The companion may have made an ask from this same write, its answer lost on the way: nobody waits on that one (supersedes.ts).
       const { opIdOf } = await import('../middleware/op-id.js')
-      const detail = typeof body.detail === 'string' && body.detail.trim() ? wellFormed(body.detail) : undefined
-      const testRun = ambientTestRun()
-      // The step as the store would keep it; words it would refuse name no step, and note nothing.
-      let what = ''
-      try { what = cleanWhat(body.what) } catch { /* no step named */ }
-      const by = { what, ...(detail ? { detail } : {}), ...(singleUse ? { singleUse: true } : {}), requester, ...(testRun ? { testRun } : {}) }
-      if (what && await noteAskIsHere(kept, supersedes, by, opIdOf(req))) void askedAgainSeenHere(kept.id)
+      const by = { ...stepOf(), ...(stepDetail ? { detail: stepDetail } : {}) }
+      if (by.what && await noteAskIsHere(kept, supersedes, by, opIdOf(req))) void askedAgainSeenHere(kept.id)
       throw new ApprovalError(409, ASK_IS_HERE, ASK_IS_HERE_WORDS)
     }
+    // He answered that earlier ask on this box before its command asked the step again: this one has his answer (mac-asks-away.ts).
+    const answered = supersedes && led ? await (await import('../../core/approvals/mac-asks-away.js')).answerToCarry(supersedes, stepOf(), stepDetail) : undefined
     const { readAskerContext } = await import('../../core/approvals/asker-context.js')
     const context = led ? ledContext(body, str(body.what, 300) ?? '') : await readAskerContext({
       ...(requester.sessionId ? { sessionId: requester.sessionId } : {}),
@@ -323,6 +338,7 @@ approvalsV1Router.post('/approvals', (req: Request, res: Response, next: NextFun
       testRun: ambientTestRun(),
       ...(asker ? { led: asker.led } : {}),
       ...(supersedes ? { supersedes } : {}),
+      ...(answered ? { answered } : {}),
     })
     // A led ask goes back to its host as the host view, and no summary is written here (approvals-led.ts ledContext).
     if (led) return hostAnswer({ approval, waitToken, ...(again ? { again: true as const } : {}) })
@@ -354,7 +370,16 @@ approvalsV1Router.get('/approvals/:id', (req: Request, res: Response, next: Next
     if (!rec || !visibleTo(rec, ambientTestRun())) throw new ApprovalError(404, 'not_found', 'No such approval.')
     // A led ask read by a host's caller is its host view, as through the leader's relay (approvals-relay.ts relayGet).
     return { approval: ledAskFor(viewOf(rec), requestOrigin(req).startsWith('host:')) }
-  }, { relay: () => relayGet(req, param(req.params.id)) })
+  }, {
+    relay: () => relayGet(req, param(req.params.id)),
+    // The leader's ask from this box's copy, for the person alone: a host's caller hears that the leader keeps it.
+    away: async () => {
+      if (!isPersonCaller(req) || ambientTestRun()) return undefined
+      const { macAskHere } = await import('../../core/approvals/mac-asks-away.js')
+      const approval = await macAskHere(param(req.params.id))
+      return approval && { approval }
+    },
+  })
 })
 
 approvalsV1Router.post('/approvals/:id/wait', (req: Request, res: Response, next: NextFunction) => {
@@ -429,5 +454,14 @@ approvalsV1Router.post('/approvals/:id/answer', (req: Request, res: Response, ne
     // His answer to an ask of the leader's own is his answer to the step: an ask asked again for it on the companion follows (supersedes.ts).
     if (!led) void askedAgainSeenHere(param(req.params.id))
     return { approval }
-  }, { gate: () => personOnly(req, res, 'answers an approval'), relay: () => relayAnswer(req, param(req.params.id)) })
+  }, {
+    gate: () => personOnly(req, res, 'answers an approval'), relay: () => relayAnswer(req, param(req.params.id)),
+    // An ask the leader keeps, the leader away: his answer is kept for it, and counts once it is back.
+    away: async () => {
+      if (ambientTestRun()) return undefined
+      const { answerMacAsk } = await import('../../core/approvals/mac-asks-away.js')
+      const approval = await answerMacAsk(param(req.params.id), answerOf((req.body ?? {}) as Record<string, unknown>, (req as Request & { deviceName?: string }).deviceName))
+      return approval && { approval, waitsForMac: true }
+    },
+  })
 })

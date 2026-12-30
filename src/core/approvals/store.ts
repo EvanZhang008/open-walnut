@@ -40,8 +40,8 @@ import { askedHereToo, mirrorsOnHisDevices } from './led-mirror-effects.js'
 import type { SupersedesClaim } from './supersedes.js'
 import {
   ANSWER_TAKE_MS, APPROVAL_DEFAULT_TIMEOUT_MS, APPROVAL_DETAIL_MAX, APPROVAL_KEEP_MAX, APPROVAL_KEEP_MS, APPROVAL_MAX_TIMEOUT_MS,
-  APPROVAL_MIN_TIMEOUT_MS, APPROVAL_WAIT_MAX_MS, APPROVAL_WHAT_MAX, isTerminal,
-  type ApprovalDecision, type ApprovalDeviceKind, type ApprovalRecord,
+  APPROVAL_MIN_TIMEOUT_MS, APPROVAL_WAIT_MAX_MS, APPROVAL_WHAT_MAX, answerHeardAt, isTerminal,
+  type ApprovalAnswer, type ApprovalDecision, type ApprovalDeviceKind, type ApprovalRecord,
   type ApprovalRequester, type ApprovalsFile, type ApprovalView,
 } from './types.js'
 
@@ -70,6 +70,11 @@ function readAsks(): Promise<Readonly<ApprovalsFile>> {
   return readJsonFileKept<ApprovalsFile>(approvalsFile(), EMPTY)
 }
 const ownCopy = <T>(v: T): T => structuredClone(v)
+
+/** Every ask of this store as stored (shared and frozen: read, never changed), for the copy of the waiting ones (replication/kinds/open-asks.ts) and mac-asks-away.ts. */
+export async function asksAsStored(): Promise<readonly ApprovalRecord[]> {
+  return (await readAsks()).approvals
+}
 const signal = new EventEmitter()
 signal.setMaxListeners(0)
 
@@ -354,6 +359,12 @@ export interface CreateInput {
    * and a leader that does hold it makes no second ask of the step (approvals-v1.ts).
    */
   supersedes?: SupersedesClaim
+  /**
+   * The person's answer to that earlier ask, given on this box before the step was asked again on it
+   * (mac-asks-away.ts answerToCarry, which proved the claim): the ask is made with it, asks nobody
+   * and rings nothing. Only for a led ask, and once per earlier ask.
+   */
+  answered?: Pick<AnswerInput, 'decision' | 'device'>
 }
 
 const fenceError = (r: FenceRefusal) => new ApprovalError(r.code === 'too_many_pending' ? 429 : 409, r.code, r.message)
@@ -436,6 +447,8 @@ export async function createApproval(input: CreateInput): Promise<{ approval: Ap
   // One owner per ask: a box that keeps led asks makes only those, and nothing else makes one.
   const owner: ApprovalOwner = input.led ? 'companion' : 'mac'
   if ((owner === 'companion') !== ledAsksBox()) throw new ApprovalError(503, 'leader_only', LEADER_ONLY_WORDS)
+  const answered = input.answered
+  if (answered && (!input.led || !input.supersedes)) throw new ApprovalError(400, 'bad_request', 'Only an ask asked again on the cloud companion carries the answer to the earlier one.')
   if (input.singleUse && detail) {
     detail = JSON.stringify({ version: 'walnut-single-use-v1', sessionId: input.requester.sessionId,
       taskId: input.requester.taskId, host: input.requester.host,
@@ -454,7 +467,8 @@ export async function createApproval(input: CreateInput): Promise<{ approval: Ap
   }
   // One single-use ask per account at a time, only to a person who is there (single-use-fence.ts).
   const subject: FenceSubject & { detail?: string } = { singleUse: input.singleUse, unasked: input.unasked, requester: input.requester, testRun: input.testRun, detail, what, ...(input.led ? { ring: false as const } : {}) }
-  const fence = fenced(subject) && !fenceSkipped()
+  // One he answered already is put before nobody: it takes no place on his devices.
+  const fence = !answered && fenced(subject) && !fenceSkipped()
   // A led ask's ring (notify.ts) does not ask presence, and "the person did something since" is a paired device's request on this box.
   const activity: UserActivity | null = !fence ? null : input.led ? await ledActivity() : await readActivity()
   const now = Date.now()
@@ -489,6 +503,10 @@ export async function createApproval(input: CreateInput): Promise<{ approval: Ap
       ...(untilBack ? { untilBack: true as const } : {}),
       ...(input.led ? { owner: 'companion' as const, led: { host: input.led.host, epoch: input.led.epoch }, stateRev: now } : {}),
       ...(input.supersedes ? { supersedes: input.supersedes.id, supersedesProof: input.supersedes.proof } : {}),
+      ...(answered ? {
+        status: answered.decision === 'approve' ? 'approved' as const : 'denied' as const,
+        answer: answerOn(answered, now, now),
+      } : {}),
       // Approvals off: nobody is asked; the record says the step went ahead and who took it.
       ...(input.unasked ? {
         unasked: input.unasked, status: 'approved' as const, readAt: createdAt,
@@ -518,6 +536,8 @@ export async function createApproval(input: CreateInput): Promise<{ approval: Ap
     // copy's token, before any fence or cap, which counted it when it was made (ask-again.ts).
     again = keyHash ? askedBefore(file.approvals, { keyHash, what, detail: givenDetail, singleUse: input.singleUse === true, requester, testRun: input.testRun }) : undefined
     if (again) { takeWaitToken(again, sha(waitToken)); return file }
+    // One tap lets a step through once: two copies of the asking command at the same time carry it once.
+    if (answered && file.approvals.some((a) => a.supersedes === input.supersedes!.id && a.answer)) throw new ApprovalError(409, 'answer_carried', 'The answer to the earlier approval was already given to another ask of this step; ask again.')
     // This task's own single-use ask still waiting is replaced by its newer one when that one may be
     // asked now: its step moved on (a rebased commit, a new session that cannot use the old one), and
     // with no clock to end the old one it would hold every later ask of the task behind it. When the
@@ -534,7 +554,7 @@ export async function createApproval(input: CreateInput): Promise<{ approval: Ap
     // Past a cap a new ask is refused (the held sweep makes this same check before a release; a
     // fenced single-use ask is one at a time in all, so the task's own cap never applies to it).
     // Counted without the asks this one replaces below, as the held sweep counts them.
-    const message = rec.unasked ? null : pendingCapMessage(counted, rec.testRun, now) ?? (fence ? null : taskCapMessage(counted, rec, now))
+    const message = rec.unasked || answered ? null : pendingCapMessage(counted, rec.testRun, now) ?? (fence ? null : taskCapMessage(counted, rec, now))
     if (message) {
       // A single-use ask of a task is "not now" here too: held until the person is back.
       if (fence) { refused = new FenceRefusal('too_many_pending', message, undefined, notHeldNow(all, subject, now)); throw fenceError(refused) }
@@ -630,6 +650,19 @@ export interface AnswerInput {
   /** The digest of the request the answering device showed: another one is refused (it changed). */
   digest?: string
   device: { name: string; kind: ApprovalDeviceKind }
+  /** When he gave it (epoch ms), for one given on the cloud companion while this leader was away (offline-merge/apply-approval-answer.ts). */
+  given?: number
+}
+
+/** The person's answer as a record keeps it. One given on another box (`given`) is never from before `from` nor from after now, whatever that box's clock said. */
+function answerOn(input: Pick<AnswerInput, 'decision' | 'device' | 'given'>, now: number, from: number): ApprovalAnswer {
+  return {
+    decision: input.decision,
+    ...(input.given === undefined ? { at: new Date(now).toISOString() }
+      : { at: new Date(Math.min(now, Math.max(from, input.given))).toISOString(), heardAt: new Date(now).toISOString() }),
+    mode: 'tap',
+    device: { name: deviceLabel(input.device.name.slice(0, 80), input.device.kind), kind: input.device.kind },
+  }
 }
 
 /**
@@ -656,12 +689,8 @@ export async function answerApproval(id: string, input: AnswerInput): Promise<Ap
       return file
     }
     rec.status = input.decision === 'approve' ? 'approved' : 'denied'
-    rec.answer = {
-      decision: input.decision,
-      at: new Date().toISOString(),
-      mode: 'tap',
-      device: { name: deviceLabel(input.device.name.slice(0, 80), input.device.kind), kind: input.device.kind },
-    }
+    const now = Date.now()
+    rec.answer = answerOn(input, now, Date.parse(rec.createdAt) || 0)
     stampLedRev(rec)
     out = rec
     return file
@@ -708,11 +737,11 @@ export async function waitApprovalByTokenHash(id: string, tokenHash: string, wai
 /** The sha256 a wait token is kept as. */
 export const waitTokenHashOf = (token: string): string => sha(token)
 
-/** A yes on an ask open until he answered, first read longer than ANSWER_TAKE_MS after his tap. */
+/** A yes on an ask open until he answered, first read longer than ANSWER_TAKE_MS after it could be read (answerHeardAt). */
 function staleYes(rec: ApprovalRecord, now: number): boolean {
   if (!rec.untilBack || rec.status !== 'approved' || rec.consumedAt) return false
-  const tapped = Date.parse(rec.answer?.at ?? '')
-  return !(Number.isFinite(tapped) && now - tapped <= ANSWER_TAKE_MS)
+  const heard = answerHeardAt(rec)
+  return !(Number.isFinite(heard) && now - heard <= ANSWER_TAKE_MS)
 }
 
 /**
@@ -838,9 +867,9 @@ export async function consumeApproval(id: string, input: ConsumeInput): Promise<
     if (rec.status !== 'approved' || rec.answer?.decision !== 'approve' || rec.answer.device.kind === 'setting') {
       throw new ApprovalError(403, 'not_approved', 'Nobody approved this operation.')
     }
-    // Open until he answered: his yes is taken within ANSWER_TAKE_MS of his tap, never weeks after.
-    const tapped = Date.parse(rec.answer.at)
-    if (rec.untilBack && !(Number.isFinite(tapped) && now - tapped <= ANSWER_TAKE_MS)) {
+    // Open until he answered: his yes is taken within ANSWER_TAKE_MS of when it could be, never weeks after.
+    const heard = answerHeardAt(rec)
+    if (rec.untilBack && !(Number.isFinite(heard) && now - heard <= ANSWER_TAKE_MS)) {
       throw new ApprovalError(409, 'approval_expired', `The person approved this more than ${Math.round(ANSWER_TAKE_MS / 60_000)} minutes ago and it was not used then; ask again.`)
     }
     const spentAt = Date.now()
@@ -1005,7 +1034,7 @@ export async function withdrawAskedAgain(id: string, earlier: { id: string; how:
  */
 export async function cancelInternal(
   id: string, reason: string, supersededBy?: string,
-  how: { marks?: Array<'deniedElsewhere' | 'earlierStands'>; refuse?: (rec: ApprovalRecord) => ApprovalError | null } = {},
+  how: { marks?: Array<'deniedElsewhere' | 'earlierStands'>; unspentYes?: true; refuse?: (rec: ApprovalRecord) => ApprovalError | null } = {},
 ): Promise<ApprovalView> {
   let out: ApprovalRecord | undefined
   let refused: ApprovalError | null = null
@@ -1015,7 +1044,8 @@ export async function cancelInternal(
     const rec = file.approvals.find((a) => a.id === id)
     if (!rec) return file
     refused = how.refuse?.(rec) ?? null
-    if (!refused && rec.status === 'pending') {
+    // `unspentYes`: a yes no command used is withdrawn too, for one that was carried to another ask of the step (supersedes.ts).
+    if (!refused && (rec.status === 'pending' || (how.unspentYes && rec.status === 'approved' && !rec.consumedAt))) {
       rec.status = 'canceled'
       rec.canceledReason = reason.slice(0, 200)
       rec.canceledAt = new Date().toISOString()

@@ -51,6 +51,7 @@ const CARRIES_NONE: Record<string, string> = {
   'start-dropped': 'such a start called off',
   'session-act': 'an interrupt, or a change of a message still queued here: the leader\'s own queue delivers it, by the online path',
   'approval-state': 'an approval ask\'s state',
+  'approval-answer': 'his tap on an approval of the leader\'s, no words of his',
 }
 
 /** A union type's members as written, however many lines each takes: split at every `|` outside brackets and strings. */

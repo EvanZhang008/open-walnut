@@ -30,7 +30,7 @@ import { setLeaderPresence } from '../../core/server-role.js'
 import { LEADER_HEARTBEAT_MS } from '../../core/leader/protocol.js'
 import { picturesGoInline } from './inline-pictures.js'
 import type { RelayFailure } from '../routes/v1-control-relay.js'
-import { MAX_FORWARD_REQUEST_BYTES, companionAnswers, forwardRequestHeaders, heldCallOf, isSpokenNowCall, isTaskCopyWrite, onlyLeaderAnswers, ownAskIdOf, parseConsoleCopyCall, parseConsoleTaskWrite, parseForwardUrl, sessionCallOf, phoneCopyReadOf, voiceCutCallOf } from './policy.js'
+import { MAX_FORWARD_REQUEST_BYTES, companionAnswers, forwardRequestHeaders, heldCallOf, isSpokenNowCall, isTaskCopyWrite, macAskAnswerOf, onlyLeaderAnswers, ownAskIdOf, parseConsoleCopyCall, parseConsoleTaskWrite, parseForwardUrl, sessionCallOf, phoneCopyReadOf, voiceCutCallOf } from './policy.js'
 import { VOICE_CUT_HEARD_MAX, noteVoiceCut } from '../../core/sessions/voice-cut.js'
 import { HELD_WHY, companionHeldFor, type HeldCall } from './held.js'
 import { refuseWhenDiskFull } from '../middleware/disk-guard.js'
@@ -95,6 +95,8 @@ export interface ForwardDeps {
    * here, the Mac up or not, for only this box has its record, its process and its transcript.
    */
   ownSession?: (sessionId: string) => boolean | Promise<boolean>
+  /** This box holds a copy of the Mac's ask `id` and can keep the person's answer to it for the Mac (core/approvals/mac-asks-away.ts). */
+  holdsMacAsk?: (id: string) => Promise<boolean>
   /** Whether the Mac answers a ping now (core/leader/mac-heard.ts), asked before a call about what is said aloud (policy.ts isSpokenNowCall). */
   answersNow?: () => Promise<boolean>
   /** Resolves true once the Mac's bridge is up (at once when it is), false after `timeoutMs`. */
@@ -431,9 +433,20 @@ export function createV1Forward(deps: ForwardDeps) {
     // It went out and no answer came: the Mac is not asked again until it is heard.
     unanswered.mark()
     if (isRead) return unanswered.read()
+    return writeUnanswered(req, res, next, method, f.kind, f.message)
+  }
+
+  /**
+   * A write that went out and got no answer. An answer to an ask of the Mac's own is taken here all the
+   * same, when this box holds the ask: one answer per ask is all the Mac takes (policy.ts macAskAnswerOf),
+   * and the minute in which a Mac falls asleep is when he is told to try again and again. Any other is told so.
+   */
+  async function writeUnanswered(req: Request, res: Response, next: NextFunction, method: string, kind: string, message: string): Promise<void> {
     // It went out: the Mac ran it, as far as anyone knows, and counted it.
     markCountedOnMac(res)
-    unansweredWrite(req, res, method, f.kind, f.message)
+    const ask = macAskAnswerOf(method, req.path)
+    if (ask && !res.closed && await deps.holdsMacAsk?.(ask).catch(() => false)) return answerHere('unanswered', req, res, next)
+    unansweredWrite(req, res, method, kind, message)
   }
 
   /**
@@ -499,8 +512,7 @@ export function createV1Forward(deps: ForwardDeps) {
     }
     unanswered.mark()
     if (isRead) return unanswered.read()
-    markCountedOnMac(res)
-    unansweredWrite(req, res, method, 'stream', o.message)
+    return writeUnanswered(req, res, next, method, 'stream', o.message)
   }
 
   return {
@@ -585,6 +597,7 @@ export function getV1Forward(): ReturnType<typeof createV1Forward> {
     rest: (ms) => new Promise((done) => { setTimeout(done, ms) }),
     ownSession: async (id) => (await (await import('../../core/cloud-owned-session.js')).cloudOwnedSession(id)) !== null,
     servesLedAsk: async (id) => (await import('../../core/approvals/led-asks.js')).servesLedAsk(id),
+    holdsMacAsk: async (id) => !!(await (await import('../../core/approvals/mac-asks-away.js')).macAskHere(id)),
     stream: {
       capable: async () => {
         if (process.env.WALNUT_COMPANION_STREAM === '0') return false

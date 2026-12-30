@@ -149,9 +149,14 @@ describe('the id\'s shape names the owner', () => {
       // An ask this box made is served while it is held, the switch on or off (servesLedAsk).
       'src/core/approvals/led-asks.ts',
       'src/core/approvals/led-mirrors.ts',
+      // The person reads and answers the leader's ask here from the copy of it; his answer waits for the leader's store.
+      'src/core/approvals/mac-asks-away.ts',
       // A claim to stand in for an earlier ask names only an ask of the leader's shape (supersedesOf).
       'src/core/approvals/supersedes.ts',
       'src/core/leader/led-asks-gateway.ts',
+      // The leader takes such an answer only for an ask of its own shape, and only its own asks are copied.
+      'src/core/offline-merge/apply-approval-answer.ts',
+      'src/core/replication/kinds/open-asks.ts',
       // A host's call on an ask already taken leaves its kept-local check with the switch off (namesLedAsk).
       'src/replica/kept-local-calls.ts',
       'src/web/routes/approvals-led.ts',
@@ -828,6 +833,21 @@ describe('the leader\'s copy of a led ask is a mirror nobody here decides', () =
     expect(src.filesWith(/\bledMirrorsFile\(/)).toEqual([MIRRORS])
     // (The home manifest names the file in the words of its directory's entry; it writes nothing.)
     expect(src.filesWith(/led-mirrors\.json/).filter((f) => f !== 'src/core/home-manifest/home-entries.ts')).toEqual([MIRRORS])
+  })
+
+  it('his answer to an ask of the leader\'s is decided by the leader\'s store alone: written on the companion by one file, applied by one, from the companion\'s journal only', async () => {
+    const src = await loadSources(ROOT, ['src'])
+    const AWAY = 'src/core/approvals/mac-asks-away.ts'
+    const ANSWER = 'src/core/offline-merge/apply-approval-answer.ts'
+    expect(src.filesWith(/kind: 'approval-answer'/)).toEqual([AWAY])
+    expect(src.filesWith(/\bapplyApprovalAnswer\(/).sort()).toEqual([ANSWER, 'src/core/offline-merge/apply-v2.ts'].sort())
+    expect(read(ANSWER).indexOf('ctx.hostKey !== COMPANION_HANDOVER_HOST')).toBeGreaterThan(-1)
+    // Only the answer route takes one, behind its person check; only the asking route carries one to a new ask.
+    expect(src.filesWith(/\banswerMacAsk\(/).sort()).toEqual([AWAY, 'src/web/routes/approvals-v1.ts'].sort())
+    expect(src.filesWith(/\banswerToCarry\(/).sort()).toEqual([AWAY, 'src/web/routes/approvals-v1.ts'].sort())
+    // On the companion only its own asks are ever decided in its store.
+    expect(read(AWAY).match(/\banswerApproval\((\w+)/g)).toEqual(['answerApproval(again'])
+    expect(read(AWAY)).not.toMatch(/\b(waitApproval|consumeApproval|cancelApproval|cancelInternal|updateJsonFile|writeJsonFile)\(/)
   })
 
   it('the state is applied only from the companion\'s journal, and the kind is written only by the box that keeps the ask', async () => {

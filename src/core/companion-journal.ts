@@ -242,10 +242,11 @@ export function journalTaskCreate(input: {
  * The kinds whose writer lives in its own module, through appendForMac: each names its kind literally at
  * its call (`start-asked`: leader/start-kept.ts journalStartAsked; `start-dropped`: start-kept.ts dropKeptStartForMac; `session-send-direct`, a person's send
  * this box delivered without the Mac: sessions/sent-without-leader.ts; `approval-state`, the state of an
- * ask this box keeps for a host it led: approvals/led-state.ts), where the class guard reads it
+ * ask this box keeps for a host it led: approvals/led-state.ts; `approval-answer`, the person's answer to
+ * an ask of the Mac's own: approvals/mac-asks-away.ts), where the class guard reads it
  * (tests/web/routes/v1-forward-held.test.ts).
  */
-export type KindWrittenElsewhere = 'start-asked' | 'start-dropped' | 'session-send-direct' | 'approval-state'
+export type KindWrittenElsewhere = 'start-asked' | 'start-dropped' | 'session-send-direct' | 'approval-state' | 'approval-answer'
 
 /**
  * The kinds this build writes for the Mac that a Mac names only once this box said so: those the
@@ -762,6 +763,9 @@ export async function ackCompanionJournal(seqs: unknown, macNow?: unknown): Prom
   // A chat list change the same way, kept on disk (4d).
   const chats = acked.filter((x) => x.kind === 'conversation-edit')
   if (chats.length) await (await import('./companion-conversations.js')).companionConversationEditsAcked(chats, at)
+  // His answer to an ask of the Mac's own shows here until a copy round from after the ack says what the ask is now.
+  const answers = acked.filter((x) => x.kind === 'approval-answer')
+  if (answers.length) (await import('./approvals/mac-asks-away.js')).macAskAnswersAcked(answers)
   const r = journalOf().ack(COMPANION_JOURNAL_HOME, { seqs })
   if (r.error) return { ok: false, remaining: r.remaining, error: r.error }
   if (r.acked.length) {

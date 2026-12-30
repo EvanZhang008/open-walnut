@@ -49,13 +49,15 @@ export { RefusedWrite, replayFailure };
  * without this Mac, filed in its Threads here (apply-session-send-direct.ts); `session-act`, a person's
  * interrupt or queue change the companion made on a host it led (apply-session-act.ts); `approval-state`, the
  * state of an ask the companion keeps for a host it led, kept here as a read-only mirror
- * (apply-approval-state.ts), named in a drain only while its experiment is on (SWITCHED_V2_KINDS).
+ * (apply-approval-state.ts), named in a drain only while its experiment is on (SWITCHED_V2_KINDS);
+ * `approval-answer`, the person's answer to an ask of this Mac's own, given on the companion while this
+ * Mac was away (apply-approval-answer.ts), named always: a switch turned off never strands an answer he gave.
  */
 /**
  * Kinds only the companion's journal writes (its own drain names them): told to hosts after every
  * kind a host writes, so an older host that keeps the first LEGACY_HOST_DRAINS_CAP drops only these.
  */
-export const COMPANION_ONLY_V2_KINDS = ['start-dropped'] as const;
+export const COMPANION_ONLY_V2_KINDS = ['start-dropped', 'approval-answer'] as const;
 
 /** How many drained kinds a host server before 2026-12-17 keeps of a configure (leader-core.ts drainsOf). */
 export const LEGACY_HOST_DRAINS_CAP = 32;
@@ -66,7 +68,7 @@ export const LEGACY_HOST_DRAINS_CAP = 32;
  */
 export const NEWER_HOST_KINDS = ['held-thread-id', 'session-act', 'task-start-companion'] as const;
 
-export const APPLIED_V2_KINDS = ['task-fields', 'task-create', 'task-move', 'board', 'device-revoke', 'note', 'session', 'session-meta', 'inbox-state', 'chat-turn', 'memory', 'note-move', 'note-attachment', 'conversation-edit', 'letter', 'inbox-reply', 'inbox-reply-pictures', 'inbox-reply-direct', 'agent-memory', 'start-asked', 'start-dropped', 'session-send-direct', 'session-act', 'approval-state'] as const;
+export const APPLIED_V2_KINDS = ['task-fields', 'task-create', 'task-move', 'board', 'device-revoke', 'note', 'session', 'session-meta', 'inbox-state', 'chat-turn', 'memory', 'note-move', 'note-attachment', 'conversation-edit', 'letter', 'inbox-reply', 'inbox-reply-pictures', 'inbox-reply-direct', 'agent-memory', 'start-asked', 'start-dropped', 'session-send-direct', 'session-act', 'approval-state', 'approval-answer'] as const;
 
 /**
  * Kinds this Mac applies only while an experiment is on in its settings (core/experimental.ts), by
@@ -654,6 +656,8 @@ export async function applyV2(ctx: V2Context, record: V2Record): Promise<void> {
     case 'session-act': return (await import('./apply-session-act.js')).applySessionAct(ctx, record);
     // The state of an ask the companion keeps for a host it led: this Mac's read-only mirror of it.
     case 'approval-state': return (await import('./apply-approval-state.js')).applyApprovalState(ctx, record);
+    // The person's answer to an ask of this Mac's own, given on the companion while this Mac was away.
+    case 'approval-answer': return (await import('./apply-approval-answer.js')).applyApprovalAnswer(ctx, record);
     default: throw new Error(`unknown journal kind ${record.kind}`);
   }
 }

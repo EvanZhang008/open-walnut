@@ -23,9 +23,11 @@
  *                        served from its store, and the list while one waits for the person
  *                        (led-asks.ts servesLedAsk, listsLedAsks); a new ask is not (`leader_only`).
  *                        An id of the leader's shape is
- *                        the leader's ask: this box holds no copy of it, so every route on it
+ *                        the leader's ask: every route on it
  *                        answers 503 `leader_only` in words that say the leader owns that ask
- *                        (LEADER_OWNS_WORDS). Never a 404, which its waiting command would read
+ *                        (LEADER_OWNS_WORDS), except that the person reads and answers one this
+ *                        box holds a copy of (approvals-v1.ts `away`, core/approvals/mac-asks-away.ts):
+ *                        his answer waits here for the leader's store. Never a 404, which its waiting command would read
  *                        as "the ask is gone", and never another ask shown in its place: an ask
  *                        here that says it was asked again for it is only a claim until the
  *                        leader checks it (core/approvals/supersedes.ts).

@@ -35,7 +35,7 @@ const reply = (status: number, value: unknown, headers: Record<string, string> =
   return { ok: true, result: { status, headers, size: buf.byteLength, data: buf.toString('base64') } }
 }
 
-function harness(opts: { primary?: () => PrimarySnapshot | null; call?: (p: Record<string, unknown>, t: number) => Promise<CallOutcome>; enabled?: boolean; ownToken?: string; bridgeBack?: (ms: number) => Promise<boolean>; ownSession?: (sessionId: string) => boolean } = {}) {
+function harness(opts: { primary?: () => PrimarySnapshot | null; call?: (p: Record<string, unknown>, t: number) => Promise<CallOutcome>; enabled?: boolean; ownToken?: string; bridgeBack?: (ms: number) => Promise<boolean>; ownSession?: (sessionId: string) => boolean; macAsks?: string[] } = {}) {
   let now = NOW
   const calls: Array<{ params: Record<string, unknown>; timeoutMs: number }> = []
   const fwd = createV1Forward({
@@ -50,6 +50,7 @@ function harness(opts: { primary?: () => PrimarySnapshot | null; call?: (p: Reco
     },
     ...(opts.bridgeBack ? { bridgeBack: opts.bridgeBack } : {}),
     ...(opts.ownSession ? { ownSession: opts.ownSession } : {}),
+    ...(opts.macAsks ? { holdsMacAsk: async (id: string) => opts.macAsks!.includes(id) } : {}),
     rest: async (ms) => { now += ms },
   })
   const app = express()
@@ -301,6 +302,24 @@ describe('the forward middleware', () => {
     expect(res.body.error.message).toMatch(/may have applied/)
     expect(res.body.from).toBeUndefined()
     expect(h.fwd.status().unanswered).toBe(1)
+  })
+
+  it('the person\'s tap on an approval of the Mac\'s that went out unanswered is taken here when this box holds that ask: the Mac keeps one answer per ask', async () => {
+    const MAC_ID = 'apr-Ab3_xYz09-Qw'
+    const failed = async (): Promise<CallOutcome> => ({ ok: false, failure: { kind: 'error', status: 504, code: 'forward_failed', message: 'timed out' } })
+    const tap = (h: ReturnType<typeof harness>, p: string) => request(h.app).post(p).send({ decision: 'deny' })
+    // The Mac fell asleep under the call: it was asked once, and the answer is not lost.
+    const held = harness({ call: failed, macAsks: [MAC_ID] })
+    const kept = await tap(held, `/api/v1/approvals/${MAC_ID}/answer`)
+    expect(kept.status).toBe(200)
+    expect(kept.body.from).toBe('companion')
+    expect(held.calls).toHaveLength(1)
+    // An ask this box holds no copy of, and every other write of an approval: may have been applied, as any write.
+    for (const p of ['/api/v1/approvals/apr-Zz3_xYz09-Qw/answer', `/api/v1/approvals/${MAC_ID}/consume`, `/api/v1/approvals/${MAC_ID}/cancel`]) {
+      const res = await tap(harness({ call: failed, macAsks: [MAC_ID] }), p)
+      expect(res.status, p).toBe(504)
+      expect(res.body.error.code, p).toBe('primary_timeout')
+    }
   })
 
   it('a reply too large to carry: a read is answered here, a write says it was applied', async () => {

@@ -39,7 +39,7 @@ type Answer =
 
 const ANSWERS: Record<string, Answer> = {
   sessions: 'slow turnover', requests: 'window', boards: 'no retention', inbox: 'no retention', 'inbox-bodies': 'no retention',
-  routines: 'no retention', conversations: 'no retention', prefs: 'no retention', 'push-targets': 'no retention', config: 'no retention',
+  routines: 'no retention', conversations: 'no retention', prefs: 'no retention', 'push-targets': 'no retention', 'open-asks': 'no retention', config: 'no retention',
   personas: 'no retention', 'conversation-bodies': 'slow turnover', 'model-catalogs': 'no retention', 'stt-vocab': 'no retention',
   notifications: 'floor above the cap', 'local-tasks': 'no retention', threads: 'window',
 }

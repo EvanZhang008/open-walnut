@@ -45,7 +45,7 @@ import { readJsonFileKept } from '../../utils/json-kept.js'
 import { hasCapability } from '../capabilities.js'
 import { isFollower } from '../server-role.js'
 import { ownerOfApprovalId } from './approval-owner.js'
-import { ANSWER_TAKE_MS, type ApprovalAnswer, type ApprovalRequester, type ApprovalView, type ApprovalsFile } from './types.js'
+import { ANSWER_TAKE_MS, answerHeardAt, type ApprovalAnswer, type ApprovalRequester, type ApprovalView, type ApprovalsFile } from './types.js'
 import type { UserActivity } from './single-use-fence.js'
 
 /** The experiment that turns led asks on (core/experimental.ts), beside the capability. */
@@ -158,7 +158,7 @@ function waitsForPerson(a: HeldAsk, now: number): boolean {
  */
 function yesNotTaken(a: HeldAsk, now: number): boolean {
   if (a.status !== 'approved' || a.consumedAt || (!a.singleUse && a.readAt)) return false
-  const tapped = Date.parse(a.answer?.at ?? '')
+  const tapped = answerHeardAt(a)
   const justTapped = Number.isFinite(tapped) && now - tapped <= ANSWER_TAKE_MS
   return justTapped || (!a.untilBack && Date.parse(a.expiresAt) > now)
 }
@@ -265,6 +265,7 @@ export const HOST_VIEW_REQUESTER_FIELDS: Readonly<Record<keyof ApprovalRequester
 /** The same for the answer (types.ts ApprovalAnswer) and its device. */
 export const HOST_VIEW_ANSWER_FIELDS: Readonly<Record<keyof ApprovalAnswer, ToHost>> = {
   decision: true, mode: true, at: true, device: true,
+  heardAt: 'only on an ask of the leader\'s own, answered on this box while the leader was away: never on a led ask',
   keyId: 'only in records an older Walnut wrote', signature: 'only in records an older Walnut wrote',
 }
 export const HOST_VIEW_DEVICE_FIELDS: Readonly<Record<keyof ApprovalAnswer['device'], ToHost>> = {

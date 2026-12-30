@@ -98,10 +98,10 @@ async function tap(ask: Ask, decision: 'approve' | 'deny'): Promise<Reply> {
 }
 
 /** The one open ask of a step on the phone's list while the Mac is away. */
-async function askOnThePhone(what: string): Promise<Ask> {
+async function askOnThePhone(what: string, notId?: string): Promise<Ask> {
   return waitFor(async () => {
     const r = await phoneList()
-    const mine = r.status === 200 ? asksOf(r, what) : []
+    const mine = r.status === 200 ? asksOf(r, what).filter((a) => a.id !== notId) : []
     return mine.length ? mine[0] : null
   }, 300_000, `the ask "${what}" on the phone's list`)
 }
@@ -271,7 +271,8 @@ describe.skipIf(!liveWallsAvailable())('approvals asked while the Mac is away re
       await macAway()
       const led = Date.now()
       // The wait that was on its way to the Mac goes to the companion the moment it leads (wait-hand-core.ts), and the step is asked again.
-      second = await askOnThePhone(WHAT)
+      // (Until then the phone lists the Mac's own ask, from the companion's copy of it.)
+      second = await askOnThePhone(WHAT, first.id)
       measured.midWaitStopToPhoneMs = since(stopped)
       measured.midWaitLeadToPhoneMs = since(led)
       expect(step.output()).toContain(`asked again on the cloud companion (id ${second.id}, in place of ${first.id})`)
@@ -291,7 +292,7 @@ describe.skipIf(!liveWallsAvailable())('approvals asked while the Mac is away re
       expect(step.output()).not.toContain('lost Walnut')
       expect(ownerOfApprovalId(second.id)).toBe('companion')
       expect(second).toMatchObject({ status: 'pending', owner: 'companion', supersedes: first.id, requester: { host: KEEPER, sessionId: S } })
-      // The phone is asked the step once: the Mac's ask cannot be read while it is away.
+      // The phone is asked the step once: the new ask stands in the list for the Mac's.
       expect(asksOf(await phoneList(), WHAT).map((a) => a.id)).toEqual([second.id])
       expect(step.exit()).toBeNull()
 
@@ -325,6 +326,71 @@ describe.skipIf(!liveWallsAvailable())('approvals asked while the Mac is away re
       expect(spends(macStore(), WHAT)).toEqual([])
       expect(macHeld(WHAT)).toEqual([])
       expect(ranTimes(NAME)).toBe(1)
+      expect(toldOfApprovals()).toEqual([])
+    }, 600_000)
+  })
+
+  describe('asked on the Mac, and answered on the phone while the Mac is away', () => {
+    /** The companion's copy of the Mac's open asks (core/replication/kinds/open-asks.ts), read as a file. */
+    const copied = (id: string): boolean => !!fileJson(path.join(world.companion.data, 'cache', 'replica', 'open-asks.json'))?.rows?.[id]
+    const macAskOf = (id: string): Ask | undefined => macStore().find((a) => a.id === id)
+
+    it('a command on the Mac itself: the phone opens the ask and approves it on the companion, and the Mac, back, lets the step through at once', async () => {
+      const what = 'Publish the bakery opening hours'
+      const made = await api(world.primary, '/api/v1/approvals', { method: 'POST', body: JSON.stringify({ what, detail: 'hours.html', timeout_ms: 600_000 }) })
+      expect(made.status, made.text.slice(0, 400)).toBe(200)
+      const { approval, waitToken } = made.json as { approval: Ask; waitToken: string }
+      expect(ownerOfApprovalId(approval.id)).toBe('mac')
+      await waitFor(() => copied(approval.id), 60_000, 'the companion to hold a copy of the ask')
+      await macAway()
+
+      const opened = await phone(`/api/v1/approvals/${approval.id}`)
+      expect(opened.status, opened.text.slice(0, 400)).toBe(200)
+      expect(opened.json.approval).toMatchObject({ id: approval.id, status: 'pending', what, digest: approval.digest })
+      const tapped = Date.now()
+      const yes = await tap(opened.json.approval, 'approve')
+      expect(yes.status, yes.text.slice(0, 400)).toBe(200)
+      expect(yes.json).toMatchObject({ waitsForMac: true, approval: { id: approval.id, status: 'approved' } })
+      const again = await tap(opened.json.approval, 'approve')
+      expect([again.status, again.json.code]).toEqual([409, 'already_approved'])
+      expect(asksOf(await phoneList(), what)).toEqual([])
+      expect(macAskOf(approval.id)?.status, 'the Mac has not heard it').toBe('pending')
+
+      const woke = Date.now()
+      await macBack()
+      const rec = await waitFor(() => { const r = macAskOf(approval.id); return r && r.status !== 'pending' ? r : null }, 240_000, 'the Mac to record the answer')
+      measured.awayAnswerToMacMs = since(woke)
+      expect(rec).toMatchObject({ status: 'approved', answer: { decision: 'approve', device: { kind: 'iphone' } } })
+      expect(Math.abs(Date.parse(rec.answer.at) - tapped), 'recorded at his tap').toBeLessThan(30_000)
+      const waited = await api(world.primary, `/api/v1/approvals/${approval.id}/wait`, { method: 'POST', body: JSON.stringify({ token: waitToken, wait_ms: 0, reader: 'reader-live-1' }) })
+      expect(waited.json, waited.text.slice(0, 400)).toMatchObject({ used: true, approval: { status: 'approved' } })
+    }, 600_000)
+
+    it('a command on a host: he taps the Mac\'s ask as soon as the companion answers, and its command goes on with that one tap', async () => {
+      const name = 'tap-first'
+      const what = 'Publish the marina changelog'
+      const step = approveThenStep(name, what)
+      const first = await waitFor(async () => asksOf(await macList(), what)[0] ?? null, 180_000, 'the ask on the Mac')
+      await waitFor(() => copied(first.id), 60_000, 'the companion to hold a copy of the ask')
+      await waitFor(() => companionHearsMac(), 120_000, 'the companion\'s own view to say the Mac answers, before it goes')
+      await macGoes('asleep')
+      const tapped = Date.now()
+      const yes = await waitFor(async () => { const r = await tap(first, 'approve'); return r.status === 200 || r.status === 409 ? r : null }, 120_000, 'the tap to be taken')
+      expect([200, 409], yes.text.slice(0, 400)).toContain(yes.status)
+      expect(await ended(step)).toEqual({ code: APPROVE_EXIT.approved, signal: null })
+      measured.tapFirstToExitMs = since(tapped)
+      expect(ranTimes(name)).toBe(1)
+      expect(asksOf(await phoneList(), what), 'nothing more is asked of him').toEqual([])
+      const used = spends(companionStore(), what)
+      expect(used).toHaveLength(1)
+      expect(used[0]).toMatchObject({ supersedes: first.id, answer: { decision: 'approve', device: { kind: 'iphone' } } })
+
+      await macBack()
+      const old = await waitFor(() => { const r = macAskOf(first.id); return r?.status === 'canceled' ? r : null }, 240_000, 'the Mac to withdraw its own ask for the one that was used')
+      expect(old).toMatchObject({ supersededBy: used[0].id })
+      expect(spends(macStore(), what)).toEqual([])
+      await markerReachesS()
+      expect(ranTimes(name)).toBe(1)
       expect(toldOfApprovals()).toEqual([])
     }, 600_000)
   })

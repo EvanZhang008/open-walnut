@@ -46,12 +46,17 @@
  *     the command that waits on X ends "denied" too;
  *   - he approved X while the command waits on Y: nobody approves Y in his place. Y stays, and X
  *     names it as the one to answer (askedAgainAs). Approved and already read by its command (so
- *     the command went on with X): an open Y nobody waits on is withdrawn.
+ *     the command went on with X): an open Y nobody waits on is withdrawn;
+ *   - he answered X on the companion while the leader was away (mac-asks-away.ts): the companion
+ *     gives that same answer to Y, and the leader hears it for X too (ApprovalAnswer heardAt). A yes
+ *     is one yes: once Y has it and its command waits on Y, X's, not used, is withdrawn. A no
+ *     stays on X, marked read, so its session is not told it a second time.
  *
  * One place reads the claim: the leader (led-mirror-effects.ts, on Y's state, on a wait on X, on
  * his answer to X, and on the 409). X is the leader's own ask; the companion's ask is changed only
- * by the companion's own store, through the relay. The box that keeps Y never checks the claim (it
- * does not hold X) and never shows Y in X's place.
+ * by the companion's own store, through the relay. The box that keeps Y acts on the claim in one
+ * case alone: while the leader is away and it holds a copy of X with X's proofs (mac-asks-away.ts),
+ * a proven Y is listed in X's place, and his answer to X there, before or after Y, is Y's.
  */
 import crypto from 'node:crypto'
 import { log } from '../../logging/index.js'
@@ -80,12 +85,17 @@ export function supersedesOf(id: unknown, proof: unknown): SupersedesClaim | 'ba
   return { id, proof }
 }
 
-/** The proof is made from one of the ask's own wait tokens; each compared in full. */
-function proofHolds(earlier: ApprovalRecord, proof: string): boolean {
+/** The proofs an asker that holds one of the ask's wait tokens can give: the leader hands them to the cloud companion with its copy of the ask (replication/kinds/open-asks.ts). */
+export function proofsOf(earlier: ApprovalRecord): string[] {
+  return waitTokenHashes(earlier).map((h) => supersedesProofOfHash(h))
+}
+
+/** The proof is one of the ask's own; each compared in full. */
+function proofHolds(proofs: readonly string[], proof: string): boolean {
   const given = Buffer.from(proof, 'hex')
   if (given.length !== 32) return false
-  return waitTokenHashes(earlier).reduce((hit, h) => {
-    const own = Buffer.from(supersedesProofOfHash(h), 'hex')
+  return proofs.reduce((hit, p) => {
+    const own = Buffer.from(p, 'hex')
     return (own.length === given.length && crypto.timingSafeEqual(own, given)) || hit
   }, false)
 }
@@ -105,11 +115,16 @@ export type ClaimProblem = 'unknown' | 'another_asker' | 'another_step' | 'wrong
  * context `by` asked with, when `by` is a request and not a record (no envelope around it yet). Pure.
  */
 export function claimProblem(earlier: ApprovalRecord | undefined, claim: SupersedesClaim, by: SupersedingAsk, byDetail: string | undefined = askedDetail(by)): ClaimProblem | null {
-  if (!earlier || earlier.id !== claim.id || earlier.id === by.id || earlier.owner) return 'unknown'
+  return earlier ? claimProblemOf(earlier, proofsOf(earlier), claim, by, byDetail) : 'unknown'
+}
+
+/** The same from the ask's view and its proofs, for the box that holds a copy of it and no token (mac-asks-away.ts). Pure. */
+export function claimProblemOf(earlier: ApprovalView, proofs: readonly string[], claim: SupersedesClaim, by: SupersedingAsk, byDetail: string | undefined = askedDetail(by)): ClaimProblem | null {
+  if (earlier.id !== claim.id || earlier.id === by.id || earlier.owner) return 'unknown'
   if (!sameAsker(earlier.requester, by.requester)) return 'another_asker'
   if (earlier.what !== by.what || askedDetail(earlier) !== byDetail
     || (earlier.singleUse === true) !== (by.singleUse === true) || (earlier.testRun ?? null) !== (by.testRun ?? null)) return 'another_step'
-  return proofHolds(earlier, claim.proof) ? null : 'wrong_proof'
+  return proofHolds(proofs, claim.proof) ? null : 'wrong_proof'
 }
 
 /** The companion's ask Y as the leader holds it: its mirror (led-mirrors.ts LedMirror). */
@@ -127,10 +142,12 @@ export interface AskedAgain {
 export type Settle =
   /** Nothing: the claim does not hold (a ClaimProblem), nothing is left to do (`ended`), or nothing says yet which ask the command waits on (`not_taken`). */
   | { do: 'nothing'; why: ClaimProblem | 'ended' | 'not_taken' }
-  /** X is withdrawn in the leader's store, bound to Y. `denied`: because he denied Y. */
-  | { do: 'withdraw_earlier'; denied?: true }
+  /** X is withdrawn in the leader's store, bound to Y. `denied`: because he denied Y. `carried`: X's yes, not used, is Y's (see the header). */
+  | { do: 'withdraw_earlier'; denied?: true; carried?: true }
   /** Y is withdrawn on the companion, through the relay. `kept`: its command waits on X. `denied`: he denied X. */
   | { do: 'withdraw_again'; how: 'kept' | 'denied' }
+  /** X, denied, was read by its command on Y (see the header). */
+  | { do: 'note_read' }
   /** X, approved, names Y as the one to answer. */
   | { do: 'name_again' }
 
@@ -152,8 +169,10 @@ export function settleOf(earlier: ApprovalRecord | undefined, y: AskedAgain, see
       if (y.view.status === 'denied') return { do: 'withdraw_earlier', denied: true }
       return open && waitsHere ? { do: 'withdraw_again', how: 'kept' } : { do: 'nothing', why: open ? 'not_taken' : 'ended' }
     case 'denied':
+      if (y.view.status === 'denied' && taken && earlier.answer?.heardAt && !earlier.readAt) return { do: 'note_read' }
       return open ? { do: 'withdraw_again', how: 'denied' } : { do: 'nothing', why: 'ended' }
     case 'approved':
+      if (y.view.status === 'approved' && taken && earlier.answer?.heardAt && !earlier.consumedAt) return { do: 'withdraw_earlier', carried: true }
       if (!open) return { do: 'nothing', why: 'ended' }
       if (taken) return earlier.askedAgainAs ? { do: 'nothing', why: 'ended' } : { do: 'name_again' }
       // Read by its command already: the command went on with X.
@@ -187,7 +206,7 @@ export function keptHereReason(earlierId: string): string {
 export async function settleAskedAgain(y: AskedAgain, seen: { waited?: boolean } = {}): Promise<Settle> {
   if (!y.supersedes) return { do: 'nothing', why: 'unknown' }
   try {
-    const { getApproval, cancelInternal, noteAskedAgain } = await import('./store.js')
+    const { getApproval, cancelInternal, noteAskedAgain, noteAskerRead } = await import('./store.js')
     const earlier = await getApproval(y.supersedes.id)
     const s = settleOf(earlier, y, seen)
     if (s.do === 'nothing') {
@@ -196,10 +215,11 @@ export async function settleAskedAgain(y: AskedAgain, seen: { waited?: boolean }
     }
     if (s.do === 'withdraw_earlier') {
       const reason = s.denied ? deniedElsewhereReason('on the cloud companion', y.id) : supersededReason(y.id)
-      const out = await cancelInternal(y.supersedes.id, reason, y.id, s.denied ? { marks: ['deniedElsewhere'] } : {})
+      const out = await cancelInternal(y.supersedes.id, reason, y.id, { ...(s.denied ? { marks: ['deniedElsewhere'] } : {}), ...(s.carried ? { unspentYes: true } : {}) })
       if (out.status !== 'canceled') return { do: 'nothing', why: 'ended' }
-      log.web.info('approvals: an ask here was asked again on the cloud companion while this leader was away; withdrawn here', { approvalId: y.supersedes.id, askedAgainAs: y.id, ...(s.denied ? { denied: true } : {}) })
+      log.web.info('approvals: an ask here was asked again on the cloud companion while this leader was away; withdrawn here', { approvalId: y.supersedes.id, askedAgainAs: y.id, ...(s.denied ? { denied: true } : {}), ...(s.carried ? { carried: true } : {}) })
     }
+    if (s.do === 'note_read') await noteAskerRead(y.supersedes.id)
     if (s.do === 'name_again') {
       await noteAskedAgain(y.supersedes.id, { askedAgainAs: y.id })
       log.web.info('approvals: an ask approved here was asked again on the cloud companion, whose ask its command waits on; it names that ask', { approvalId: y.supersedes.id, askedAgainAs: y.id })

@@ -53,9 +53,9 @@ describe('the copied kinds choice', () => {
 
   it('names a choice for every copy kind but the list of local tasks, which goes with the tasks, and the phone rows, which go with the Mac\'s experiment', () => {
     for (const k of copyKinds()) {
-      if (k.kind === 'local-tasks' || k.kind === 'push-targets') expect(k.choice).toBeUndefined()
+      if (k.kind === 'local-tasks' || k.kind === 'push-targets' || k.kind === 'open-asks') expect(k.choice).toBeUndefined()
       else expect(Object.keys(DEFAULT_COPY_CHOICE)).toContain(k.choice)
     }
-    expect(copyKinds().map((k) => k.kind)).toEqual(['sessions', 'requests', 'boards', 'inbox', 'inbox-bodies', 'routines', 'conversations', 'prefs', 'push-targets', 'config', 'personas', 'conversation-bodies', 'model-catalogs', 'stt-vocab', 'notifications', 'local-tasks', 'threads'])
+    expect(copyKinds().map((k) => k.kind)).toEqual(['sessions', 'requests', 'boards', 'inbox', 'inbox-bodies', 'routines', 'conversations', 'prefs', 'push-targets', 'open-asks', 'config', 'personas', 'conversation-bodies', 'model-catalogs', 'stt-vocab', 'notifications', 'local-tasks', 'threads'])
   })
 })

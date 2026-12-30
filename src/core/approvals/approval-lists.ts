@@ -6,10 +6,12 @@
  *
  * A mirror is listed, never decided here: an answer in the console is relayed to the companion
  * (web/routes/approvals-relay.ts). With the experiment off, or on a follower, this is the store's
- * own list, as before.
+ * own list, as before. On the cloud companion, the leader's asks it holds a copy of are listed beside
+ * its own, for the person only (mac-asks-away.ts).
  */
 import { ledAskFor } from './led-asks.js'
 import { listLedMirrors } from './led-mirrors.js'
+import { macAsksHere } from './mac-asks-away.js'
 import { listApprovals } from './store.js'
 import type { ApprovalView } from './types.js'
 
@@ -20,11 +22,13 @@ import type { ApprovalView } from './types.js'
  * mirrors) or from the box that keeps the ask (its own). The leader's own asks are listed as before.
  */
 export async function listApprovalsWithMirrors(opts: { status?: 'pending' | 'all'; limit?: number; viewer?: string; forHost?: boolean } = {}): Promise<ApprovalView[]> {
-  const [own, mirrors] = await Promise.all([listApprovals(opts), listLedMirrors({ status: opts.status, viewer: opts.viewer })])
   const forHost = opts.forHost === true
+  const [own, mirrors, leaders] = await Promise.all([
+    listApprovals(opts), listLedMirrors({ status: opts.status, viewer: opts.viewer }), forHost ? [] : macAsksHere({ status: opts.status, viewer: opts.viewer }),
+  ])
   const owned = forHost ? own.map((a) => ledAskFor(a, true)) : own
-  if (!mirrors.length) return owned
+  if (!mirrors.length && !leaders.length) return owned
   const shown = forHost ? mirrors.map((m) => ledAskFor({ ...m, owner: 'companion' }, true)) : mirrors
   // Newest first, as the store lists its own.
-  return [...owned, ...shown].sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, opts.limit ?? 200)
+  return [...owned, ...shown, ...leaders].sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, opts.limit ?? 200)
 }

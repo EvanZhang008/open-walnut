@@ -74,6 +74,10 @@ const READERS: Record<string, Reader> = {
     why: 'the Mac names the kind while it is on, or while a mirror is still open, then with the "no new ask" name beside it',
   },
   'src/core/push/push-test.ts': { reads: { LED_ASKS_EXPERIMENT: 3 }, decides: 'new', why: 'the words of the push test: which switch to turn on' },
+  'src/core/replication/kinds/open-asks.ts': {
+    reads: { LED_ASKS_EXPERIMENT: 2 }, decides: 'new',
+    why: 'whether the companion gets a copy of the Mac\'s own open asks; an answer he already gave there is in its journal and is taken whatever the switch says (mac-asks-away-handback.test.ts)',
+  },
   'src/core/replication/kinds/push-targets.ts': {
     reads: { LED_ASKS_EXPERIMENT: 3 }, decides: 'new',
     why: 'the phone rows the companion rings with: an ask rings once, when it is made',

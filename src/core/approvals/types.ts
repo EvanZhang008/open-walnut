@@ -64,7 +64,13 @@ export interface ApprovalRequester {
 
 export interface ApprovalAnswer {
   decision: ApprovalDecision
+  /** When he answered, on whatever box took it. */
   at: string
+  /**
+   * Only on an answer given on the cloud companion while the leader was away (mac-asks-away.ts): when
+   * the leader recorded it. Its asker's time to take a yes counts from here (answerHeardAt).
+   */
+  heardAt?: string
   mode: ApprovalMode
   /** The device that answered, as its client named it (an older Walnut's records also carry a key id). */
   device: { id?: string; name: string; kind: ApprovalDeviceKind }
@@ -233,6 +239,12 @@ export const APPROVAL_KEEP_MAX = 500
  * goes back to the person (the asking session is told the answer at once, and reruns then).
  */
 export const ANSWER_TAKE_MS = 60 * 60_000
+
+/** Since when the answer could be read by its asker (epoch ms; NaN with no answer): his tap, or when the leader heard of it. */
+export function answerHeardAt(a: Pick<ApprovalRecord, 'answer'>): number {
+  return Date.parse(a.answer?.heardAt ?? a.answer?.at ?? '')
+}
+
 /** One wait call holds at most this long, so it passes every relay on the way. */
 export const APPROVAL_WAIT_MAX_MS = 12_000
 

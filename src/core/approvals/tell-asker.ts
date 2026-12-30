@@ -13,7 +13,7 @@
  */
 import { log } from '../../logging/index.js'
 import type { HeldTell } from './held-asks.js'
-import type { ApprovalRecord } from './types.js'
+import { answerHeardAt, type ApprovalRecord } from './types.js'
 
 /** How long a waiting command has to read the decision itself before Walnut tells the session. */
 export const ASKER_GRACE_MS = 15_000
@@ -24,9 +24,9 @@ export const ASKER_GRACE_MS = 15_000
  */
 export const REARM_WITHIN_MS = 30 * 60_000
 
-/** When the decision was made, on the clock of the store that made it: the answer, or the end of one that ran out. NaN for no decision. */
+/** When the decision could first be read, on the clock of the store that keeps it: the answer (answerHeardAt), or the end of one that ran out. NaN for no decision. */
 export function decidedAtMs(rec: Pick<ApprovalRecord, 'status' | 'answer' | 'expiresAt'>): number {
-  return Date.parse(rec.answer?.at ?? (rec.status === 'expired' ? rec.expiresAt : ''))
+  return rec.answer ? answerHeardAt(rec) : Date.parse(rec.status === 'expired' ? rec.expiresAt : '')
 }
 
 const pending = new Set<string>()

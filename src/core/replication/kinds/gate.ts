@@ -40,15 +40,16 @@ import { NeedsLeaderError } from '../needs-leader.js'
  */
 export const COMPANION_COPY_KINDS: ReadonlySet<string> = new Set([
   'requests', 'routines', 'prefs', 'personas', 'boards', 'config', 'inbox', 'inbox-bodies', 'sessions',
-  'conversations', 'conversation-bodies', 'model-catalogs', 'stt-vocab', 'notifications', 'push-targets', 'threads'])
+  'conversations', 'conversation-bodies', 'model-catalogs', 'stt-vocab', 'notifications', 'push-targets', 'open-asks', 'threads'])
 
 /**
  * Kinds only the companion keeps: a host replica, which keeps every other kind, never takes one,
  * and the leader never sends one to a host target (copy-kind.ts keepsCopiesTarget). `push-targets`
  * holds the phones' push tokens, a send capability for each phone: only a box that may ring them
- * (the companion, with a key of its own) holds them (kinds/push-targets.ts).
+ * (the companion, with a key of its own) holds them (kinds/push-targets.ts). `open-asks` holds the
+ * asks that wait for the person, of every host: only the box he uses meanwhile (kinds/open-asks.ts).
  */
-export const COMPANION_ONLY_KINDS: ReadonlySet<string> = new Set(['push-targets'])
+export const COMPANION_ONLY_KINDS: ReadonlySet<string> = new Set(['push-targets', 'open-asks'])
 
 /**
  * The follower spec's word that this host's Walnut service keeps no copy of the leader's data

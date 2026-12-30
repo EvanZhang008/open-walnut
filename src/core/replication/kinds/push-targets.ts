@@ -259,6 +259,13 @@ export function copyInUse(o: { hasCopy: boolean; hasSettings: boolean; macExperi
   return 'in_use'
 }
 
+/** copyInUse for a copy this box read just now, against its copy of the Mac's settings (also kinds/open-asks.ts, under the same switch). */
+export async function macCopyUse(hasCopy: boolean, copyAt: number): Promise<CopyUse> {
+  const { readConfigCopy, configCopyHeardAt } = await import('./config.js')
+  const [mac, configAt] = await Promise.all([readConfigCopy().catch(() => null), configCopyHeardAt().catch(() => 0)])
+  return copyInUse({ hasCopy, hasSettings: !!mac, macExperimental: mac?.experimental, copyAt, configAt })
+}
+
 let lastUse: CopyUse | null = null
 
 const NOT_USED_WHY: Partial<Record<CopyUse, string>> = {
@@ -270,15 +277,12 @@ const NOT_USED_WHY: Partial<Record<CopyUse, string>> = {
 /** The copy's rows while it may be used here (none otherwise), and why. One log line each time that changes to a refusal. */
 async function rowsInUse(): Promise<{ use: PushTargetsUse; rows: PushCopyRow[] }> {
   if (!keepsCopies(PUSH_TARGETS)) return { use: 'not_kept', rows: [] }
-  const { readConfigCopy, configCopyHeardAt } = await import('./config.js')
-  const [rows, copyAt, mac, configAt] = await Promise.all([
-    copy.read().catch(() => null), copy.heardAt().catch(() => 0), readConfigCopy().catch(() => null), configCopyHeardAt().catch(() => 0),
-  ])
-  const use = copyInUse({ hasCopy: !!rows, hasSettings: !!mac, macExperimental: mac?.experimental, copyAt, configAt })
+  const [rows, copyAt] = await Promise.all([copy.read().catch(() => null), copy.heardAt().catch(() => 0)])
+  const use = await macCopyUse(!!rows, copyAt)
   if (use !== lastUse) {
     lastUse = use
     const why = NOT_USED_WHY[use]
-    if (why) log.notif.info('push targets copy: not used', { why, copyAt, configAt })
+    if (why) log.notif.info('push targets copy: not used', { why, copyAt })
   }
   return { use, rows: use === 'in_use' && rows ? Object.values(rows) : [] }
 }

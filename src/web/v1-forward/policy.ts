@@ -172,6 +172,8 @@ export const HELD_FOR_MAC: Readonly<Record<string, { family: HeldFamily } | { no
   'session-send-direct': { none: 'the Mac files it by its message id; a thread call meanwhile is not undone by the late record' },
   // A led ask's state for the Mac's mirror: the ask itself is never the Mac's to answer, so no forwarded call passes it.
   'approval-state': { none: 'a call on a led ask is answered here whoever leads (ownAskIdOf), and the Mac relays its own here; the record only keeps its mirror' },
+  // The person's answer to an ask of the Mac's own, given here while the Mac was away.
+  'approval-answer': { none: 'an answer forwarded meanwhile is a newer tap on the same ask: the Mac keeps the first that reaches it and reads the other as already answered' },
   'inbox-reply': { family: 'inbox' },
   'inbox-reply-pictures': { family: 'inbox' },
   'inbox-reply-direct': { family: 'inbox' },
@@ -223,6 +225,20 @@ export function ownAskIdOf(method: string, rel: string): string | null {
   let id: string
   try { id = decodeURIComponent(m[1]!) } catch { return null }
   return ownerOfApprovalId(id) === 'companion' ? id : null
+}
+
+/**
+ * A person's answer to an ask of the Mac's own (`/approvals/:id/answer`), with its id, or null. The one
+ * write that may be taken here after it went out unanswered (proxy.ts): the Mac's store keeps one
+ * answer per ask, so the one kept here for it is that same answer again, never a second one.
+ */
+export function macAskAnswerOf(method: string, rel: string): string | null {
+  const m = method.toUpperCase() === 'POST' ? /^\/approvals\/([^/]+)\/answer$/i.exec(rel) : null
+  if (!m) return null
+  try {
+    const id = decodeURIComponent(m[1]!)
+    return ownerOfApprovalId(id) === 'mac' ? id : null
+  } catch { return null }
 }
 
 /**

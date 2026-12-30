@@ -349,8 +349,9 @@ The rules, each kept by `tests/core/approvals/approval-owner-ratchet.test.ts`:
   second shape and never answers one from its own store: with the experiment on in its settings,
   or with a mirror of that very ask (it was taken while the experiment was on), it relays the call
   to the companion (below); with it off and no mirror the id is unknown to its store, 404 as
-  any unknown id, so off is the answer of before. The companion never serves or decides an id of the Mac's (503 `leader_only`,
-  as before; while it takes led asks its words say that the Mac owns that ask, with `owner: "leader"`,
+  any unknown id, so off is the answer of before. The companion never waits on, spends or decides an id of the Mac's (503 `leader_only`,
+  as before; the person can read one and answer it there while the Mac is away, and the Mac's store
+  records his answer: "An ask of the Mac's, answered while the Mac is away", below; while it takes led asks its words say that the Mac owns that ask, with `owner: "leader"`,
   never a 404 and never another ask in its place). A leader keeps the leader's store whatever capability it has: only a follower keeps
   led asks. A follower that becomes the leader with led asks still open leaves them where they
   are (`local/led-asks.json`): nobody answers or spends them while it leads (never a second
@@ -464,6 +465,41 @@ hand: the fence does not ask for presence there; one single-use ask at a time an
 stay, with "he did something since" read as the last request a paired device made on the
 companion. A refused ask is never held on the companion. The card's summary is the asker's own
 `--why`, else its request line.
+
+#### An ask of the Mac's, answered while the Mac is away
+
+An ask made on the Mac a moment before it goes to sleep rings the phone, and the person opens it when
+only the companion answers. With the experiment on he reads it there and his answer counts, whoever
+asked: a command on the Mac itself, or a session on a host.
+
+```
+Mac: a new, answered or withdrawn ask ─► a round of the `open-asks` copy ─► companion: cache/replica/open-asks.json
+phone: Approve ─► companion ─► its journal, `approval-answer` ─► the Mac, back, drains it ─► the Mac's store ─► the command goes on
+```
+
+- **The copy** (`src/core/replication/kinds/open-asks.ts`) holds the Mac's asks that wait now, as the
+  person's screens read them, with no wait token's hash. Companion only, never a host; none of a
+  test run's. It is used under the same rule as the phone rows: while the Mac's word is recent enough
+  and the switch was on in it.
+- **His answer** (`src/core/approvals/mac-asks-away.ts`) is one journal record per ask, under the id
+  `aa-<ask>`: the first answer stands, and a later press reads "already approved". The route answers
+  200 with `waitsForMac: true`. The person check of the route comes first, as everywhere. An
+  approval that needs the Passwords master password is refused there (401): only the Mac checks it.
+- **On the Mac** (`src/core/offline-merge/apply-approval-answer.ts`) it is recorded by the store's own
+  rules: the digest he saw, first answer wins, an ask that ended meanwhile stays ended. `answer.at` is
+  his tap and `answer.heardAt` the moment the Mac heard it; the hour a yes may be used counts from
+  `heardAt`, since nothing could read it before. A host's journal can never carry one.
+- **Nobody waits on it there.** A wait, consume or withdrawal of the Mac's id stays 503 on the
+  companion. A command on a host asks the step again as an ask of the companion's (`supersedes`).
+  When its claim is proven, by a proof the copy carries, that ask stands in the list in place of the
+  Mac's, and he answers the step once, in either order: his answer to the Mac's ask is given to the
+  new one, or the new one is made with the answer he gave before it existed. The Mac hears the
+  answer too, for a command that never heard of the new ask; a yes both have is used once, since
+  the Mac withdraws its own, not used, once the command waits on the new one.
+- **Not covered:** an ask the Mac could not copy before it went away (it lost its network first) is
+  refused as before. A session on the Mac, or one whose turn ended, hears the answer once the Mac is back.
+- **A tap that was already on its way to the Mac** when it stopped answering is kept on the companion
+  too, when it holds the ask (`src/web/v1-forward/proxy.ts`), instead of a 504.
 
 #### Once the Mac leads the host again: it relays
 
@@ -743,8 +779,9 @@ Mac back: takes Y's state (its claim, its proof, that mark) ─► withdraws X, 
   Y alone, saves Y in place of X for a rerun, and spends Y as any led ask. Nothing took the new ask
   (the lead moved on, no server took the call, a refusal): it goes back to waiting on X at once.
 - **Y is a led ask like any other**, with the claim on its record (`supersedes`) and the proof
-  beside it, in no view. The companion cannot check the claim (it does not hold X), so it never
-  shows Y in X's place: a read of X on the companion is the refusal above.
+  beside it, in no view. The companion acts on the claim only when it holds a copy of X that
+  proves it ("An ask of the Mac's, answered while the Mac is away"); without one it never shows Y
+  in X's place, and a read of X there is the refusal above.
 - **A claim counts only when it is proven** (`src/core/approvals/supersedes.ts` `claimProblem`),
   whatever state either ask is in: Y's asker is X's own (`sameAsker`: the task, and for a session
   known only by its host's word that very session on that host), the step is the same (request
@@ -811,7 +848,7 @@ Not built, and what happens instead:
 - **The proof on real processes** is `tests/e2e/led-asks-mac-away-live-e2e.test.ts`: a real Mac
   server stopped mid-run, a real cloud companion that leads the dev box, a real process manager
   there, and the real `walnut approve`. It covers an ask made while the Mac is away, an ask made
-  on the Mac that goes away mid-wait, a denial, the hand-back and the experiment off; its header
+  on the Mac that goes away mid-wait, one answered on the phone meanwhile, a denial, the hand-back and the experiment off; its header
   says how the experiment and the capability are turned on. Not covered there: a host that runs
   its own follower Walnut server (its server answers first, then relays), single-use asks, a Mac
   that is offline or shut down instead of stopped, a companion restart mid-ask.

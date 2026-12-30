@@ -348,7 +348,7 @@ export function _holdCopyWritesForTesting(kind: string | null): void {
 }
 
 /** Every copy kind's name (web/routes/replicas-status.ts accepts a confirm for these). */
-export const COPY_KIND_NAMES = ['sessions', 'requests', 'boards', 'inbox', 'inbox-bodies', 'routines', 'conversations', 'prefs', 'config', 'personas', 'conversation-bodies', 'model-catalogs', 'stt-vocab', 'notifications', 'push-targets', 'local-tasks', 'threads'] as const
+export const COPY_KIND_NAMES = ['sessions', 'requests', 'boards', 'inbox', 'inbox-bodies', 'routines', 'conversations', 'prefs', 'config', 'personas', 'conversation-bodies', 'model-catalogs', 'stt-vocab', 'notifications', 'push-targets', 'open-asks', 'local-tasks', 'threads'] as const
 
 /**
  * The user confirmed a removal the half rule refused three rounds in a row (the
