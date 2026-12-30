@@ -1,7 +1,7 @@
 import Foundation
 
 /// What each turn of a session is for, told from the records Walnut keeps of every line the session takes and
-/// never from its words. Voice mode in the CEO's session reads by it (VoiceModeController+Central.swift): the
+/// never from its words. Voice mode in Main's session reads by it (VoiceModeController+Central.swift): the
 /// session also answers other tasks, and those answers are only shown.
 ///
 ///   the session takes a line ──▶ `line-taken` on the page's stream (or a mark in its snapshot)
@@ -17,11 +17,25 @@ struct VoiceTurns: Equatable {
         case other, report, answer
     }
 
-    /// The `line-taken` frame, and the same fields of a snapshot's mark.
+    /// The `line-taken` frame, and the same fields of a snapshot's mark. No ids: a line of someone else's, or of
+    /// the session's own.
     struct Line: Codable, Equatable {
         var messageIds: [String]
-        var voice: Bool?
         var taskReport: Bool?
+    }
+
+    /// A line of the running turn, with the turn's words on the page as it was taken (nil: they are not known).
+    struct Took: Equatable {
+        let line: Line
+        let shown: String?
+    }
+
+    /// The row the page makes up of a turn's words as it ends, until its saved one lands.
+    struct Provisional: Equatable {
+        var purpose: Purpose
+        var ids: Set<String> = []
+        /// What of its text answers them, when the turn began for someone else; nil: all of it.
+        var words: String?
     }
 
     /// The voice messages sent from this page, by message id.
@@ -32,16 +46,23 @@ struct VoiceTurns: Equatable {
     private(set) var taken: Set<String> = []
     /// With those, what else the session took in one line with them: its row names only the first message.
     private(set) var asked: Set<String> = []
-    /// The turn being written; nil: no line of it was told.
+    /// The turn being written; nil: no line of it was told, so nothing of it is read as it is written.
     private(set) var purpose: Purpose?
     /// The messages it took that made it what it is.
     private(set) var ids: Set<String> = []
-    /// What it had written before that.
-    private(set) var shownBefore = ""
-    /// The purpose of the turn that ended last.
-    private(set) var ended: Purpose?
+    /// What it had written before that; nil: not known.
+    private var shownBefore: String? = ""
+    /// Its lines, in order.
+    private var lines: [Took] = []
     /// Messages a turn took on its way that did not change what it is for: their rows begin nothing.
     private(set) var within: Set<String> = []
+    /// Messages whose turn this page did not see whole: its start was told by a snapshot or a replay, or the
+    /// stream was lost in it.
+    private(set) var late: Set<String> = []
+    /// The page's made up rows of ended turns, by row id.
+    private(set) var provisional: [String: Provisional] = [:]
+    /// The turn that ended last: what of it is theirs is told by its rows only.
+    private(set) var endedUnknown = false
 
     mutating func said(_ messageID: String?) {
         guard let messageID else { return }
@@ -50,21 +71,17 @@ struct VoiceTurns: Equatable {
         asked.insert(messageID)
     }
 
-    /// `shown`: the turn's words on the page as the line was taken.
-    mutating func took(_ line: Line, shown: String) {
+    /// `isLate`: it happened before this page was connected.
+    mutating func took(_ line: Line, shown: String?, isLate: Bool = false) {
         let its = Set(line.messageIds)
         taken.formUnion(its.intersection(mine))
         if !its.isDisjoint(with: mine) { asked.formUnion(its) }
         // The same line told again (a snapshot, a frame sent twice).
         if purpose != nil, !its.isEmpty, its.isSubset(of: ids.union(within)) { return }
+        if isLate { late.formUnion(its) }
+        lines.append(Took(line: line, shown: shown))
         let new: Purpose = !its.isDisjoint(with: mine) ? .answer : line.taskReport == true ? .report : .other
-        guard let now = purpose else {
-            purpose = new
-            ids = its
-            shownBefore = shown
-            return
-        }
-        guard new.rawValue > now.rawValue else {
+        if let now = purpose, new.rawValue <= now.rawValue {
             within.formUnion(its)
             return
         }
@@ -73,25 +90,63 @@ struct VoiceTurns: Equatable {
         shownBefore = shown
     }
 
-    mutating func turnEnded() {
-        if let purpose { ended = purpose }
+    /// The stream says that a turn begins; `live`: the words on the page. Its line may have come just before. With
+    /// words there, the turn before ended unheard, and only the lines taken after its last word are the new one's.
+    mutating func turnStarted(after live: String) {
+        guard !live.isEmpty else { return }
+        let new = lines.filter { $0.shown == live }
+        lost()
+        for one in new {
+            late.subtract(one.line.messageIds)
+            took(one.line, shown: "")
+        }
+    }
+
+    /// `live`: its words as it ends; `row`: what the page made of them.
+    mutating func turnEnded(live: String = "", row: String? = nil) {
+        let words = words(of: live)
+        endedUnknown = purpose == nil || words == nil
+        if let row {
+            provisional[row] = endedUnknown ? Provisional(purpose: .other)
+                : Provisional(purpose: purpose ?? .other, ids: ids, words: shownBefore == "" ? nil : words)
+        }
         purpose = nil
         ids = []
         shownBefore = ""
+        lines = []
     }
 
-    /// A snapshot holds the running turn from its start.
-    mutating func started(over lines: [(line: Line, shown: String)]) {
+    /// The page is no longer sure which turn runs (it stopped, or frames were lost): nothing is read by what was
+    /// known before.
+    mutating func lost() {
+        for one in lines { late.formUnion(one.line.messageIds) }
+        forget()
+    }
+
+    private mutating func forget() {
+        // One of them may have begun a turn of its own.
+        for one in lines { within.subtract(one.line.messageIds) }
         purpose = nil
         ids = []
         shownBefore = ""
-        for one in lines { took(one.line, shown: one.shown) }
+        lines = []
     }
 
-    /// The turn's words since it became what it is. The page may show less than all of it (a message sent
-    /// during a turn starts its live words over).
-    func words(of live: String) -> String {
-        guard !shownBefore.isEmpty, live.hasPrefix(shownBefore) else { return live }
+    /// A snapshot holds the running turn from its start; no line in it: nobody told what the turn is for.
+    mutating func started(over told: [Took]) {
+        let known = lines.reduce(into: Set<String>()) { $0.formUnion($1.line.messageIds) }
+        // Of a turn that ended meanwhile.
+        late.formUnion(known.subtracting(told.flatMap(\.line.messageIds)))
+        forget()
+        for one in told { took(one.line, shown: one.shown, isLate: known.isDisjoint(with: one.line.messageIds)) }
+    }
+
+    /// The turn's words since it became what it is; nil: they can not be told from what it wrote before (the page
+    /// moved its words into rows, or shows only their end), and its rows say it once it is over.
+    func words(of live: String) -> String? {
+        guard let shownBefore else { return nil }
+        guard !shownBefore.isEmpty else { return live }
+        guard live.hasPrefix(shownBefore) else { return nil }
         return String(live.dropFirst(shownBefore.count)).trimmingCharacters(in: .newlines)
     }
 }
@@ -116,17 +171,20 @@ struct VoiceTurnRows {
     /// Voice messages of theirs that were taken, and another turn began since with nothing said to them.
     private(set) var unanswered: Set<String> = []
 
-    /// `provisional`: what a row the page made up as a turn ended is of, by its id. `readLive`: reports read as
-    /// they were written, which the engine knows as its own.
-    init(_ rows: [ChatMessage], turns: VoiceTurns, provisional: [String: VoiceTurns.Purpose], readLive: Set<String> = []) {
+    /// `readLive`: reports read as they were written, which the engine knows as its own.
+    init(_ rows: [ChatMessage], turns: VoiceTurns, readLive: Set<String> = []) {
         var purpose: VoiceTurns.Purpose?
         var began: Began?
         // Lines taken together, before a word of the answer, are of one turn.
         var wrote = false
         var waits: Set<String> = []
         for row in rows {
-            if let of = provisional[row.id] {
-                if of == .answer { answers.append(row) }
+            if VoiceModeController.isMadeUp(row) {
+                // Another turn's words, or part of one still running, unless it says it is theirs.
+                guard let of = turns.provisional[row.id] else { continue }
+                if of.purpose == .answer || of.purpose == .report && !of.ids.isDisjoint(with: readLive) {
+                    answers.append(of.words.map(row.replacingText) ?? row)
+                }
                 continue
             }
             if Self.beginsTurn(row) {

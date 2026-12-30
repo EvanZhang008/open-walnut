@@ -12,11 +12,11 @@ struct SessionConversationView: View {
     /// How the page opens: with the composer, or in voice mode waiting for the
     /// answer to the words that launched the session (`VoiceAskPage`). A new
     /// session has nothing older on the page, so its first answer is read.
-    enum VoiceModeOnOpen {
+    enum VoiceModeOnOpen: Equatable {
         case off
         case awaitingAnswer
-        /// Listening, in the CEO's session, from the Chat page's voice key (`VoiceCentralPage`).
-        case central
+        /// Listening, in Main's session, from the Chat page's voice key (`VoiceCentralPage`).
+        case central(VoiceCentral)
     }
 
     let session: WalnutSession
@@ -525,7 +525,11 @@ struct SessionConversationView: View {
             queue.start { [store] in store.streaming }
             if voiceModeOnOpen != .off, !voiceModeOnOpenDone {
                 voiceModeOnOpenDone = true
-                startVoiceMode(awaitingAnswer: voiceModeOnOpen == .awaitingAnswer, central: voiceModeOnOpen == .central)
+                if case .central(let central) = voiceModeOnOpen {
+                    startVoiceMode(awaitingAnswer: !central.sentBefore.isEmpty, central: central)
+                } else {
+                    startVoiceMode(awaitingAnswer: voiceModeOnOpen == .awaitingAnswer)
+                }
             }
             await pageOperations.refresh()
         }
@@ -810,7 +814,7 @@ struct SessionConversationView: View {
     }
 
     /// Voice mode on: what is on the page now is never read, only what comes next.
-    private func startVoiceMode(awaitingAnswer: Bool, central: Bool = false) {
+    private func startVoiceMode(awaitingAnswer: Bool, central: VoiceCentral? = nil) {
         let voice = VoiceModeController.sessionPage(store, sessionID: session.id, awaitingAnswer: awaitingAnswer, central: central)
         voice.closesInto = "session:\(session.id)"
         voiceMode = voice

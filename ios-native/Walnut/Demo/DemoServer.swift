@@ -382,7 +382,8 @@ final class DemoServer: @unchecked Sendable {
                     processStatus: session.processStatus
                 )
             }
-            return snapshot.map { [("snapshot", Self.text($0))] } ?? []
+            // This snapshot holds no turn's lines: the frames replayed after it are read as they come.
+            return snapshot.map { [("snapshot", Self.text($0)), ("replay", #"{"through":0}"#)] } ?? []
         case .conversation:
             return []
         }

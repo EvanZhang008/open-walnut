@@ -83,7 +83,7 @@ final class VoiceModeController {
     @ObservationIgnored var duplex: VoiceDuplex?
     /// Listens on its own, sends on a pause, listens again after the answer.
     let handsFree: Bool
-    /// The page is the CEO's session, which also answers others (VoiceModeController+Central.swift).
+    /// The page is Main's session, which also answers others (VoiceModeController+Central.swift).
     var central: VoiceCentral?
     /// The session's timeline scope: where what was read aloud is noted (`ReadAloudRows`).
     @ObservationIgnored let scope: String
@@ -310,6 +310,8 @@ final class VoiceModeController {
 
     /// How long a provisional row may stand in for the canonical one.
     static let provisionalGrace: TimeInterval = 4
+    /// The same for this one: a test's own is short.
+    @ObservationIgnored var grace = VoiceModeController.provisionalGrace
 
     init(
         sessionID: String,
@@ -464,6 +466,7 @@ final class VoiceModeController {
             let heldASound = takeRoseOverRoom || takePreRoll >= Self.bargeInPreRoll
             let takeID = recorder.liveTakeID
             let ended = Date()
+            central?.look()
             stopMonitor()
             // No more drafts: the engine is the take's own now. Its words stay shown.
             liveWords.freeze()
@@ -598,7 +601,8 @@ final class VoiceModeController {
             if !ownerShowsUnsent(trimmed) { keepUnsent(trimmed) }
         }
         lastWord = Date()
-        if sent {
+        // Sent to Main's new session (`sendToMain`): the one here has nothing to say of it.
+        if sent, central?.sentElsewhere.isEmpty ?? true {
             askBeside(trimmed)
             if waitsItsTurn { sayGotIt(trimmed) }
         }
@@ -800,7 +804,7 @@ final class VoiceModeController {
         let decision = Self.nextToSpeak(
             rows: latestRows, streaming: latestStreaming, baseline: baseline,
             spokenIDs: spokenIDs, provisionalTexts: provisionalTexts,
-            provisionalSince: provisionalSince, now: now, grace: Self.provisionalGrace
+            provisionalSince: provisionalSince, now: now, grace: grace
         )
         // A turn counted as being written whose rows came in: it ended while the
         // page was away. The rest is read from its rows.
@@ -841,7 +845,8 @@ final class VoiceModeController {
                 provisionalSince = (id, now)
                 provisionalTimer?.cancel()
                 provisionalTimer = Task { [weak self] in
-                    try? await Task.sleep(for: .seconds(Self.provisionalGrace + 0.2))
+                    guard let grace = self?.grace else { return }
+                    try? await Task.sleep(for: .seconds(grace + 0.2))
                     guard !Task.isCancelled else { return }
                     self?.evaluate(now: Date())
                 }

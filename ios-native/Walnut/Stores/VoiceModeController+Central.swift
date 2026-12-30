@@ -1,7 +1,7 @@
 import Foundation
 import Observation
 
-/// Voice mode in the session of Main, "the CEO" (the `voice_central` experiment): the one session that knows
+/// Voice mode in the session of Main (the `voice_central` experiment): the one session that knows
 /// every task and is woken when one is done, so it also answers people who are not here.
 ///
 ///   a turn answers what was said here ──▶ read, as in any session
@@ -19,7 +19,7 @@ final class VoiceCentral {
     typealias Report = VoiceTurnRows.Report
 
     static let experiment = "voice_central"
-    /// The Chat page's voice key opens the CEO's session: for Walnut's own agent, not for another one the page
+    /// The Chat page's voice key opens Main's session: for Walnut's own agent, not for another one the page
     /// talks to, and only with the hands-free voice mode.
     static func opens(for agent: String, isOn: ((String) -> Bool)? = nil) -> Bool {
         let isOn = isOn ?? { ServerClientSettings.shared.isOn($0) }
@@ -36,11 +36,11 @@ final class VoiceCentral {
     @ObservationIgnored fileprivate var reading: (id: String, reports: [Report])?
     /// Reports dealt with, by id.
     @ObservationIgnored fileprivate var known: Set<String> = []
-    /// Reports whose turn was seen running with Walnut in front all along.
+    /// Reports whose turn was seen from its start with Walnut in front, and all along.
     @ObservationIgnored fileprivate var seen: Set<String> = []
     /// Those turns, oldest first, until their rows land: a row that names no message is the oldest one's.
     @ObservationIgnored fileprivate var expected: [Set<String>] = []
-    /// Reports whose turn ran while Walnut was left or offline for a moment.
+    /// Reports whose turn ran while Walnut was left or offline for a moment, its start included.
     @ObservationIgnored fileprivate var missed: Set<String> = []
     /// The report being read as it is written.
     @ObservationIgnored fileprivate var live: Set<String> = []
@@ -50,14 +50,36 @@ final class VoiceCentral {
     /// The reports read that way.
     @ObservationIgnored fileprivate var readLive: Set<String> = []
     @ObservationIgnored fileprivate var turnIDs: Set<String> = []
-    @ObservationIgnored fileprivate var provisional: [String: VoiceTurns.Purpose] = [:]
+    /// The turn ends the engine was told.
+    @ObservationIgnored fileprivate var endsTold: Int?
     /// The session writes, for anyone.
     @ObservationIgnored fileprivate var works = false
     @ObservationIgnored fileprivate var linkFollow: UUID?
     /// Reports from before voice mode came on are no news.
     @ObservationIgnored let since: Date
 
-    init(since: Date = Date()) { self.since = since }
+    /// The session on the page, and what follows Main to another (VoiceCentralFollow.swift).
+    @ObservationIgnored var session = ""
+    @ObservationIgnored let current: () async -> String?
+    @ObservationIgnored let deliver: (_ session: String, _ words: String, _ id: String) async -> Bool
+    @ObservationIgnored weak var voice: VoiceModeController?
+    @ObservationIgnored var looking: Task<String?, Never>?
+    @ObservationIgnored var posting: (words: String, id: String)?
+    @ObservationIgnored var sentElsewhere: [String] = []
+    /// Set once this voice mode ended for another session: the page opens it.
+    var movedTo: Moved?
+    /// Messages sent here before the page was: they are theirs too.
+    let sentBefore: [String]
+
+    /// `after`: the voice mode this one goes on from; what it had not read is kept.
+    init(since: Date = Date(), current: @escaping () async -> String? = { nil },
+         deliver: @escaping (String, String, String) async -> Bool = VoiceCentral.postVoice, after: VoiceCentral? = nil) {
+        self.since = since
+        self.current = current
+        self.deliver = deliver
+        kept = after.map { $0.kept } ?? []
+        sentBefore = after?.movedTo?.sent ?? []
+    }
 
     fileprivate func keepWaiting() {
         guard !waiting.isEmpty else { return }
@@ -68,7 +90,7 @@ final class VoiceCentral {
     static func keyTitle(_ count: Int) -> String { count == 1 ? "1 report. Tap to read." : "\(count) reports. Tap to read." }
     static let queuedLine = "Sent. The CEO is busy, yours is queued."
 
-    /// Said at once when their words went out and the CEO is in the middle of something.
+    /// Said at once when their words went out and Main is in the middle of something.
     static func gotIt(for words: String) -> (line: String, language: String) {
         let language = SpokenText.language(of: words)
         return SpokenText.isChinese(language) ? ("\u{6536}\u{5230}\u{3002}", language) : ("Got it.", "en-US")
@@ -110,23 +132,21 @@ extension VoiceModeController {
         central.works = page.streaming
         central.turnIDs = page.streaming ? page.turns.ids : []
         noteReportTurn(page, central: central)
-        for row in page.rows where Self.isProvisional(row) && central.provisional[row.id] == nil {
-            var of = purpose ?? page.turns.ended ?? .other
-            // Its saved row is read whole, or was read as it was written.
-            if of == .report, !central.live.isEmpty, streamTurn?.read == true { of = .answer }
-            central.provisional[row.id] = of
-        }
-        let told = VoiceTurnRows(page.rows, turns: page.turns, provisional: central.provisional, readLive: central.readLive)
+        let told = VoiceTurnRows(page.rows, turns: page.turns, readLive: central.readLive)
         if let newest = page.turns.newest {
             if central.isQueued, page.turns.taken.contains(newest) || page.rows.contains(where: { $0.walnutMessageId == newest }) {
                 central.isQueued = false
             }
             if awaitingAnswer, sendsOut == 0, told.unanswered.contains(newest), purpose != .answer { awaitNoMore() }
         }
-        let reads = purpose == .answer || purpose == .report && !central.live.isEmpty
+        let readsReport = purpose == .report && !central.live.isDisjoint(with: page.turns.ids)
+        let reads = purpose == .answer || readsReport
+        // What a turn said that nobody can tell from its live words is in its rows: it ends for the engine with them.
+        let isOwed = page.turns.endedUnknown && page.turnRowsPending && !page.streaming
+        if !isOwed || central.endsTold == nil { central.endsTold = page.turnEnds }
         observe(rows: told.answers, streaming: reads, turnRowsPending: page.turnRowsPending,
-                liveText: reads ? page.turns.words(of: page.liveText) : "",
-                liveTextTruncated: reads && page.liveTextTruncated, turnEnds: page.turnEnds)
+                liveText: reads ? page.turns.words(of: page.liveText) ?? "" : "",
+                liveTextTruncated: reads && page.liveTextTruncated, turnEnds: central.endsTold)
         // Begun, or cut by them: it is not said again.
         if !central.live.isEmpty, let turn = streamTurn, turn.read || turn.cut {
             central.known.formUnion(central.live)
@@ -134,19 +154,19 @@ extension VoiceModeController {
             central.liveReading = (turn.id, central.live)
         }
         // Its rows are not read again: they are the engine's (`readLive`).
-        if !page.streaming { central.live = [] }
+        if !readsReport { central.live = [] }
         sort(told.reports, page: page, central: central)
         sayReports()
     }
 
     /// A turn that brings a report runs: read as it is written when nothing else is going on.
     private func noteReportTurn(_ page: VoicePage, central: VoiceCentral) {
-        // The page lost its stream in the middle of the report.
-        if !central.live.isEmpty, !page.streaming, let ends = page.turnEnds, ends == streamTurn?.endsAtStart { reportsStayUnread() }
+        // The page lost its stream in the middle of the report, or what the turn is for.
+        if !central.live.isEmpty, !page.streaming || page.turns.purpose == nil, let ends = page.turnEnds, ends == streamTurn?.endsAtStart { reportsStayUnread() }
         guard page.streaming, page.turns.purpose == .report else { return }
         let ids = page.turns.ids
         if !central.expected.contains(ids) { central.expected.append(ids) }
-        guard isAppActive(), link.path?.isUp != false, central.missed.isDisjoint(with: ids) else {
+        guard isAppActive(), link.path?.isUp != false, ids.isDisjoint(with: central.missed.union(page.turns.late)) else {
             central.missed.formUnion(ids)
             return
         }
@@ -185,9 +205,10 @@ extension VoiceModeController {
                 // Read as it was written.
                 if report.isNamed == false, !ids.isDisjoint(with: central.readLive) { continue }
             }
-            if !ids.isDisjoint(with: central.seen), ids.isDisjoint(with: central.missed), isAppActive() {
+            let isMissed = !ids.isDisjoint(with: central.missed.union(page.turns.late))
+            if !ids.isDisjoint(with: central.seen), !isMissed, isAppActive() {
                 central.waiting.append(report)
-            } else if isNew || !ids.isDisjoint(with: central.seen) || !ids.isDisjoint(with: central.missed) {
+            } else if isNew || !ids.isDisjoint(with: central.seen) || isMissed {
                 central.kept.append(report)
             }
         }
@@ -230,7 +251,9 @@ extension VoiceModeController {
             if central.reading?.id == id {
                 if isAppActive(), !notAloud, !isClosed {
                     await speaker.speak(prepared.text, language: prepared.language, id: id)
-                } else {
+                }
+                // Also when they went as it began.
+                if central.reading?.id == id, !speaker.isSpeaking || speaker.reading?.id != id, !isAppActive() || notAloud || isClosed {
                     central.reading = nil
                     central.kept += reports
                 }
@@ -261,7 +284,7 @@ extension VoiceModeController {
             stops = isRead
             if isHeld { heldAnswer = nil }
             if let page = central.page {
-                sort(VoiceTurnRows(page.rows, turns: page.turns, provisional: central.provisional).reports, page: page, central: central)
+                sort(VoiceTurnRows(page.rows, turns: page.turns).reports, page: page, central: central)
             }
         }
         central.keepWaiting()
@@ -278,6 +301,16 @@ extension VoiceModeController {
         speakingSoon = false
         speaker.stop(handoff: true)
         followSpeaking()
+    }
+
+    /// The earphones left in the middle of reports read whole: nothing of Main's answers waits, they do, under
+    /// their key.
+    func reportsWait(insteadOf reading: VoiceReading?) -> Bool {
+        guard let central, let now = central.reading, reading?.id == now.id else { return false }
+        central.reading = nil
+        central.kept = now.reports + central.kept
+        dropHeldCut()
+        return true
     }
 
     /// The key over the microphone, or nil: nothing is kept, or they talk, or something is being read.
@@ -306,7 +339,7 @@ extension VoiceModeController {
 
     // MARK: - Their words wait behind something else
 
-    /// The CEO also works for others, which is nothing they wait for.
+    /// Main also works for others, which is nothing they wait for.
     var worksForThem: Bool { central == nil || awaitingAnswer }
 
     /// The session is in the middle of something, and not of an answer they hear.
@@ -331,9 +364,10 @@ extension VoiceModeController {
 
     static let gotItPrefix = "walnut-got-it-"
 
-    /// Voice mode comes on in the CEO's session.
+    /// Voice mode comes on in Main's session.
     func beginCentral(_ central: VoiceCentral) {
         self.central = central
+        central.voice = self
         central.linkFollow = link.follow { [weak self] path, _ in
             if !path.isUp { self?.reportsStayUnread() }
         }

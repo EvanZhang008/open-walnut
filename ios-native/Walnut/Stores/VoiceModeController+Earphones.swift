@@ -42,11 +42,14 @@ extension VoiceModeController {
         }
         notAloud = true
         guard sound != nil || reads else { return }
+        let isReports = reportsWait(insteadOf: reading)
         // Said again once it reads aloud.
         if speaker.isSpeaking, let id = reading?.id, id.hasPrefix("needs-answer-"), !id.contains("not-sent") { announcedRequests.subtract(waitingCards) }
         // What is being read is newer than anything that waited.
-        if sound == nil, reading.map({ !Self.isOwnLine($0.id) }) ?? true { (leftForTake, leftAt, leftTurn) = (nil, nil, nil) }
-        if let turn, turn.read, reading?.id == turn.id || !turn.over && !turn.stopped {
+        if sound == nil, !isReports, reading.map({ !Self.isOwnLine($0.id) }) ?? true { (leftForTake, leftAt, leftTurn) = (nil, nil, nil) }
+        if isReports {
+            // Under their key.
+        } else if let turn, turn.read, reading?.id == turn.id || !turn.over && !turn.stopped {
             streamTurn = waiting(turn, from: reading)
             awaitNoMore()
         } else if let reading, sound != nil || speaker.isSpeaking, !reading.isDone, !Self.isOwnLine(reading.id), !Self.isBeside(reading.id), leftForTake == nil {

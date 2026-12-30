@@ -175,7 +175,7 @@ final class SessionConversationStore {
     /// Turn ends seen, so a read knows whether it started after the latest one, and
     /// voice mode tells a turn's end from the page pausing (`VoiceModeController.observe`).
     @ObservationIgnored private(set) var turnEnds = 0
-    /// What the turns of this session are for (voice mode in the CEO's session).
+    /// What the turns of this session are for (voice mode in Main's session).
     private(set) var voiceTurns = VoiceTurns()
     /// Reads left for an ended turn no read has carried yet (`loadTranscript`); filled at
     /// each turn end and when the screen comes back.
@@ -203,7 +203,10 @@ final class SessionConversationStore {
     @ObservationIgnored private var seeding = false
 
     /// Live turn accumulation (mirrors ChatStore.streamText / .activity).
-    var streaming = false
+    var streaming = false {
+        // It stopped with no turn end: what runs when it goes on may be another turn.
+        didSet { if oldValue, !streaming { voiceTurns.lost() } }
+    }
     /// Claude Code makes room in its context, which can take minutes.
     private(set) var compacting = false
     @ObservationIgnored private var compactingSeenUntil : TimeInterval = 0
@@ -606,6 +609,9 @@ final class SessionConversationStore {
     }
 
     // MARK: - Derived
+
+    /// Said in voice mode to this session before its page was open.
+    func voiceSentElsewhere(_ messageID: String) { voiceTurns.said(messageID) }
 
     /// History + still-pending optimistic bubbles, each after the part of the
     /// running turn that was on screen when it was sent (`SessionSentRuns`).
@@ -2683,7 +2689,6 @@ final class SessionConversationStore {
         var progress: Bool?
         /// `user_line`: the session took a line here (`VoiceTurns.Line`).
         var rowIds: [String]?
-        var voice: Bool?
         var taskReport: Bool?
     }
 
@@ -2695,6 +2700,10 @@ final class SessionConversationStore {
     /// Non-nil while a large snapshot decodes off-main. Internal (not
     /// private(set)-only) so WalnutTests can await deterministic completion.
     @ObservationIgnored private(set) var snapshotDecodeTask: Task<Void, Never>?
+    /// Frames up to this id happened before this connection (the `replay` frame; all of them until it came).
+    @ObservationIgnored private var replayedThrough = Int.max
+    /// Frames of the running turn were lost: its end may be one of them.
+    @ObservationIgnored private var missedFrames = false
     /// Generation gate for decode completions: a task cancelled by suspend()
     /// must not, on late completion, clear a NEWER task's pointer or replay
     /// its queue (same late-arrival-needs-a-generation lesson as turnGen).
@@ -2800,6 +2809,7 @@ final class SessionConversationStore {
             if let p = try? JSONDecoder().decode(CompactingPayload.self, from: data), p.on != compacting { compacting = p.on }
         case "snapshot":
             streamKind = .primary
+            replayedThrough = .max
             if let snap = try? JSONDecoder().decode(SnapshotPayload.self, from: data) {
                 applySeed(Self.computeSeed(snap))
             }
@@ -2814,6 +2824,9 @@ final class SessionConversationStore {
                 endReplayTwin()
             }
             awaitingFirstTurn = false // the real turn takes over the indicator
+            if startsNoTurn { break }
+            missedFrames = false
+            if !(streamKind == .primary && isReplay(event)) { voiceTurns.turnStarted(after: streaming ? liveText + pendingDelta : "") }
             setStreaming(true)
             cardStream.feedTurnStart()
             markTurnStart()
@@ -2824,9 +2837,20 @@ final class SessionConversationStore {
             clearLiveThinking()
             setActivity(nil)
         case "line-taken":
+            // Said once more after a snapshot, which held it.
+            if streamKind == .primary, isReplay(event) { break }
             if let line = try? JSONDecoder().decode(VoiceTurns.Line.self, from: data) {
                 // A new turn's line may come before its `turn-start`.
-                voiceTurns.took(line, shown: streaming ? liveText + pendingDelta : "")
+                voiceTurns.took(line, shown: streaming ? liveText + pendingDelta : "", isLate: isReplay(event))
+            }
+        case "replay":
+            if let p = try? JSONDecoder().decode(ReplayPayload.self, from: data) {
+                if let through = p.through { replayedThrough = through }
+                // The snapshot has it all; the companion has none.
+                if p.gap == true, streamKind != .primary {
+                    missedFrames = true
+                    voiceTurns.lost()
+                }
             }
         case "text-delta":
             if let p = try? JSONDecoder().decode(DeltaPayload.self, from: data) {
@@ -2855,7 +2879,10 @@ final class SessionConversationStore {
             activity = nil
             errorMessage = p?.message ?? "The session turn failed."
         case "bridge-offline":
-            if event.id == nil { streamKind = .cloud }
+            if event.id == nil {
+                streamKind = .cloud
+                replayedThrough = .max
+            }
             // Keep the SSE socket: it reaches the CLOUD fine, it is the
             // cloud-to-daemon bridge that dropped, and bridge-online arrives on
             // THIS stream. The notice waits for continuous absence (see
@@ -2863,7 +2890,10 @@ final class SessionConversationStore {
             noteBridgeDown()
         case "bridge-online":
             let attachFrame = event.id == nil
-            if attachFrame { streamKind = .cloud }
+            if attachFrame {
+                streamKind = .cloud
+                replayedThrough = .max
+            }
             let wasDown = noteBridgeUp()
             // Catch up on what the bridge gap hid. Not on the attach frame of a
             // stream's FIRST connection: open()/resume() is already reading.
@@ -2889,6 +2919,18 @@ final class SessionConversationStore {
     }
 
     private struct SentBackPayload: Codable { let text: String }
+    private struct ReplayPayload: Codable {
+        let through: Int?
+        let gap: Bool?
+    }
+
+    /// A `turn-start` in the middle of the turn that runs (a message was queued during it): no end came, and none
+    /// can have been missed, since this server says so (`replay`). Its words stay, and so does what it is for.
+    private var startsNoTurn: Bool {
+        streaming && !missedFrames && replayedThrough != .max && !(liveText.isEmpty && pendingDelta.isEmpty)
+    }
+
+    private func isReplay(_ event: SSEEvent) -> Bool { event.id.flatMap { Int($0) }.map { $0 <= replayedThrough } ?? false }
 
     /// Take the words of a reply the server sent back out of the live region. `words` is that reply
     /// as this stream sent it (the server says it once per reply). Only the end of what is drawn is
@@ -2937,7 +2979,7 @@ final class SessionConversationStore {
         /// The words after the newest tool call; nil with no call.
         let openPart: String?
         /// The lines the running turn took, each with the turn's words before it.
-        var linesTaken: [(line: VoiceTurns.Line, shown: String)] = []
+        var linesTaken: [VoiceTurns.Took] = []
         /// The live turn as the thread cards read it (threads_card_stream: OrgCardTurnFeed).
         var cardSeed = OrgCardTurnFeed.Seed()
     }
@@ -2971,15 +3013,17 @@ final class SessionConversationStore {
             $0.type == "tool_call" && $0.parentToolUseId == nil && $0.status == "calling"
         })?.name
         let lastMain = live.last { $0.parentToolUseId == nil && ($0.type == "text" || $0.type == "tool_call") }
-        let took = live.indices.compactMap { at -> (line: VoiceTurns.Line, shown: String)? in
-            guard live[at].type == "user_line", let ids = live[at].rowIds else { return nil }
-            let before = trimmed ? "" : live[..<at].filter { $0.type == "text" && $0.parentToolUseId == nil }
-                .compactMap(\.content).joined(separator: "\n\n")
-            return (.init(messageIds: ids, voice: live[at].voice, taskReport: live[at].taskReport), before)
+        let isCut = trimmed || kept.count < texts.count
+        let took = live.indices.compactMap { at -> VoiceTurns.Took? in
+            guard live[at].type == "user_line" else { return nil }
+            let before = live[..<at].filter { $0.type == "text" && $0.parentToolUseId == nil }.compactMap(\.content)
+            // Words before it that are cut here can not be told from the ones after it.
+            return .init(line: .init(messageIds: live[at].rowIds ?? [], taskReport: live[at].taskReport),
+                         shown: before.isEmpty ? "" : isCut ? nil : before.joined(separator: "\n\n"))
         }
         return SnapshotSeed(
             liveText: joined,
-            liveTextTruncated: trimmed || kept.count < texts.count,
+            liveTextTruncated: isCut,
             activityName: activityName,
             compacting: snap.isStreaming && live.contains { $0.type == "system" && $0.variant == "compact" && $0.progress == true },
             isStreaming: snap.isStreaming,
@@ -3062,6 +3106,7 @@ final class SessionConversationStore {
         // "unreachable, read-only" on a healthy session (2026-08-16 field
         // report, plain claude session).
         noteBridgeUp()
+        missedFrames = false
         if compacting != seed.compacting { compacting = seed.compacting }
         compactingSeenUntil = compacting ? clock.now() + 2 : 0
         // Snapshot content is PROOF a turn ran — retire the pre-spawn wait
@@ -3085,6 +3130,7 @@ final class SessionConversationStore {
             AppLog.info("session-chat", "turn ended unheard, ended from the attach", [
                 "sessionId": sessionId, "liveBytes": String(liveText.utf8.count),
             ])
+            voiceTurns.lost()
             finalizeTurn()
         }
         if !seed.processStatus.isEmpty { streamStatusCount += 1 }
@@ -3106,7 +3152,7 @@ final class SessionConversationStore {
         seeding = true
         setStreaming(seed.isStreaming && SessionStatus(seed.processStatus).isAlive)
         seeding = false
-        if streaming, !seed.linesTaken.isEmpty { voiceTurns.started(over: seed.linesTaken) }
+        if streaming { voiceTurns.started(over: seed.linesTaken) } else { voiceTurns.lost() }
         cardStream.feedSeed(seed.cardSeed, streaming: seed.isStreaming && SessionStatus(seed.processStatus).isAlive)
         pendingDelta = "" // snapshot resets the live region wholesale
         // Reasoning is part of that live region, and the snapshot carries none
@@ -3141,6 +3187,7 @@ final class SessionConversationStore {
             let seed = await Self.decodeSeed(json)
             guard let self, self.snapshotDecodeGen == gen else { return }
             self.streamKind = .primary
+            self.replayedThrough = .max
             self.snapshotDecodeTask = nil
             if self.isActive, !Task.isCancelled, let seed { self.applySeed(seed) }
             self.replayQueuedEvents()
@@ -3402,6 +3449,10 @@ final class SessionConversationStore {
         deltaFlushTask?.cancel()
         deltaFlushTask = nil
         let wasPinned = bottomPinned
+        // Its purpose goes with the flag: read first.
+        var ending = voiceTurns
+        let words = liveText
+        var madeUp: String?
         streaming = false
         clearStopRequest()
         activity = nil
@@ -3435,6 +3486,7 @@ final class SessionConversationStore {
             tailRow.about = finishedAbout
             tailRow.cards = finishedCards
             let tail = finished.isEmpty || shown ? [] : [tailRow]
+            madeUp = tail.first?.id
             sentRuns.endTurn(rows: (tail, [:]), tailID: "sent-run-tail-\(tailSeq)")
         } else if !finished.isEmpty {
             if !turnRowsEnd(with: finished) {
@@ -3448,6 +3500,7 @@ final class SessionConversationStore {
                 )
                 provisional.about = finishedAbout
                 provisional.cards = finishedCards
+                madeUp = provisional.id
                 historyMessages.append(provisional)
             }
         }
@@ -3455,7 +3508,8 @@ final class SessionConversationStore {
         // keep the reader glued to the end of the reply they were watching.
         if isActive && wasPinned { scrollToBottomSignal += 1 }
         turnEnds += 1
-        voiceTurns.turnEnded()
+        ending.turnEnded(live: words, row: madeUp)
+        voiceTurns = ending
         owedReadsLeft = Self.owedReads
         turnEndedAt = clock.now()
         if !turnRowsPending { turnRowsPending = true }

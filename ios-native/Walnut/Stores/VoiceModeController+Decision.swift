@@ -19,6 +19,12 @@ extension VoiceModeController {
         m.id.hasPrefix("provisional-")
     }
 
+    /// The page made this row of a turn's live words: as the turn ended, or above a message sent during it
+    /// (`SessionSentRuns`).
+    nonisolated static func isMadeUp(_ m: ChatMessage) -> Bool {
+        isProvisional(m) || m.role == "assistant" && m.id.hasPrefix("sent-run-")
+    }
+
     /// A plain assistant text row: what a session SAYS (tool and reasoning rows
     /// are not answers).
     nonisolated static func isAnswer(_ m: ChatMessage) -> Bool {
@@ -68,8 +74,10 @@ extension VoiceModeController {
     static func sessionPage(
         _ store: SessionConversationStore, sessionID: String, awaitingAnswer: Bool,
         speaker: (any VoiceSpeaker)? = nil, isAppActive: (() -> Bool)? = nil,
-        notifications: NotificationCenter = .default, handsFree: Bool? = nil, central: Bool = false
+        notifications: NotificationCenter = .default, handsFree: Bool? = nil, central: VoiceCentral? = nil
     ) -> VoiceModeController {
+        weak var its: VoiceModeController?
+        for id in central?.sentBefore ?? [] { store.voiceSentElsewhere(id) }
         let voice = VoiceModeController(
             sessionID: sessionID, rows: store.messages, awaitingAnswer: awaitingAnswer,
             ownerShowsUnsent: { store.showsFailedSend(of: $0) },
@@ -82,11 +90,16 @@ extension VoiceModeController {
             ),
             reportCut: { heard, unheard in await store.reportVoiceCut(heard: heard, unheard: unheard) }
         ) { text in
-            await store.send(text, voice: true)
+            guard let its, its.central != nil else { return await store.send(text, voice: true) }
+            return await its.sendToMain(text) { await store.send($0, voice: true) }
         }
+        its = voice
         // Only the open microphone can go on with Walnut left: iOS lets no app open one from behind.
         if voice.handsFree, voice.duplex != nil { voice.card = VoiceLiveActivity() }
-        if central, voice.handsFree { voice.beginCentral(VoiceCentral()) }
+        if let central, voice.handsFree {
+            central.session = sessionID
+            voice.beginCentral(central)
+        }
         return voice
     }
 }

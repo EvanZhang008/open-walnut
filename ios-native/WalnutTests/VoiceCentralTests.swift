@@ -1,122 +1,10 @@
 import XCTest
 @testable import Walnut
 
-/// Voice mode in the CEO's session (VoiceModeController+Central.swift): the session also answers other tasks and
-/// is woken by their reports, so what is read is told by the records of each line it takes. The real engine,
-/// speaker, take and controller in a room made of numbers (`SilentRoom`): no sound, no microphone.
+/// Voice mode in Main's session (VoiceModeController+Central.swift): the session also answers other tasks and
+/// is woken by their reports, so what is read is told by the records of each line it takes.
 @MainActor
-final class VoiceCentralTests: XCTestCase {
-    private var tempDir: URL!
-    private let gate = "The gate is painted green and the paint is dry."
-    private let hinges = "The hinges are in, and the gate hangs straight."
-
-    override func setUp() async throws {
-        try await super.setUp()
-        tempDir = FileManager.default.temporaryDirectory.appendingPathComponent("voice-central-\(UUID().uuidString)", isDirectory: true)
-        VoiceRecordingStore._testResetDrainGate()
-        VoiceModeController.notAloudGoesOnIn = nil
-    }
-
-    override func tearDown() async throws {
-        try? FileManager.default.removeItem(at: tempDir)
-        VoiceRecordingStore._testResetDrainGate()
-        try await super.tearDown()
-    }
-
-    /// The CEO's page as its store shows it, over the silent phone.
-    @MainActor
-    private final class Page {
-        let phone: SilentPhone
-        let central = VoiceCentral(since: Date().addingTimeInterval(-5))
-        var turns = VoiceTurns()
-        private var rows: [ChatMessage] = [
-            ChatMessage(id: "u0", role: "user", text: "Good morning", createdAt: "2026-12-29T08:00:00Z", kind: nil),
-            ChatMessage(id: "a0", role: "assistant", text: "Good morning.", createdAt: "2026-12-29T08:00:05Z", kind: nil),
-        ]
-        private var line: VoiceTurns.Line?
-        private var ends = 0
-        private var streaming = false
-        private var live = ""
-
-        init(_ phone: SilentPhone) {
-            self.phone = phone
-            phone.voice.beginCentral(central)
-        }
-
-        /// What they said last went out as this message.
-        func theySent(_ id: String) { turns.said(id) }
-
-        func takes(_ id: String, report: Bool = false) {
-            let line = VoiceTurns.Line(messageIds: [id], voice: nil, taskReport: report ? true : nil)
-            turns.took(line, shown: live)
-            self.line = line
-            streaming = true
-            show()
-        }
-
-        func writes(_ text: String) {
-            live = text
-            show()
-        }
-
-        /// The turn ends and its rows are read.
-        func ends(_ text: String) {
-            guard let line else { return }
-            turns.turnEnded()
-            ends += 1
-            streaming = false
-            live = ""
-            let now = ISO8601DateFormatter().string(from: Date())
-            var asked = ChatMessage(id: "u-\(line.messageIds[0])", role: "user", text: "…", createdAt: now, kind: nil)
-            asked.walnutMessageId = line.messageIds[0]
-            asked.taskReport = line.taskReport
-            asked.sentBy = line.taskReport == true ? "walnut" : "person"
-            rows.append(asked)
-            rows.append(ChatMessage(id: "a-\(line.messageIds[0])", role: "assistant", text: text, createdAt: now, kind: nil))
-            show()
-        }
-
-        /// A whole turn.
-        func turn(_ id: String, _ text: String, report: Bool = false) {
-            takes(id, report: report)
-            writes(text)
-            ends(text)
-        }
-
-        func show() {
-            phone.voice.show(VoicePage(rows: rows, streaming: streaming, liveText: live, turnEnds: ends, turns: turns))
-        }
-    }
-
-    private func waitUntil(_ what: String, seconds: Double = 20, _ condition: () -> Bool) async {
-        let deadline = Date().addingTimeInterval(seconds)
-        while Date() < deadline {
-            if condition() { return }
-            try? await Task.sleep(for: .milliseconds(10))
-        }
-        XCTFail("timed out waiting for \(what)")
-    }
-
-    private func listening() async -> Page {
-        let page = Page(SilentPhone(store: VoiceRecordingStore(baseDir: tempDir)))
-        page.phone.voice.begin()
-        page.show()
-        await waitUntil("listening") { page.phone.voice.phase == .listening }
-        return page
-    }
-
-    /// They say something and it goes out as `id`.
-    private func says(_ page: Page, as id: String, seconds: Double = 1) async {
-        let before = page.phone.sent.count
-        page.phone.room.talk(SilentRoom.words(seconds: seconds))
-        await waitUntil("sent") { page.phone.sent.count == before + 1 }
-        page.theySent(id)
-    }
-
-    private func settle(_ seconds: Double = 0.6) async { try? await Task.sleep(for: .seconds(seconds)) }
-
-    private func said(_ page: Page) -> [String] { page.phone.room.said }
-
+final class VoiceCentralTests: VoiceCentralCase {
     // MARK: - What is read
 
     func testTheAnswerToWhatTheySaidIsRead() async {
@@ -157,7 +45,146 @@ final class VoiceCentralTests: XCTestCase {
         XCTAssertFalse(said(page).contains { $0.contains("brass") }, "\(said(page))")
     }
 
+    /// The page came back in the middle of it, or it is a line of the session's own: what it says goes by its rows.
+    func testATurnNobodyNamedIsOnlyShown() async {
+        let page = await listening()
+        defer { page.phone.end() }
+        await says(page, as: "m1")
+        page.turn("m1", "Two things need you.")
+        await waitUntil("the answer") { self.said(page).count == 1 }
+        await waitUntil("listening again") { page.phone.voice.phase == .listening }
+        page.begins()
+        page.writes("Use the brass hinges.")
+        await settle()
+        page.endsUnsaved("Use the brass hinges.")
+        await settle()
+        page.phone.leave()
+        await settle()
+        page.lands()
+        await settle()
+        XCTAssertEqual(said(page).count, 1, "\(said(page))")
+    }
+
+    /// Their answer was being written, it ended with no stream, and a turn for someone else runs as the page is back.
+    func testComingBackToAnotherTurnReadsNoneOfIt() async {
+        let page = await listening()
+        defer { page.phone.end() }
+        await says(page, as: "m1")
+        page.takes("m1")
+        page.writes("Two things need you. ")
+        await waitUntil("the answer") { self.said(page).count == 1 }
+        page.comesBack(to: [.init(line: .init(messageIds: []), shown: "")], "Use the brass hinges.")
+        await settle()
+        page.endsUnsaved("Use the brass hinges.")
+        await settle()
+        page.lands()
+        await settle()
+        XCTAssertFalse(said(page).contains { $0.contains("brass") }, "\(said(page))")
+    }
+
+    /// The page lost what the turn is for in the middle of their answer: the rest is read from its row, once.
+    func testTheRestOfTheirAnswerIsReadFromItsRowAfterAGap() async {
+        let page = await listening()
+        defer { page.phone.end() }
+        await says(page, as: "m1")
+        page.takes("m1")
+        page.writes("Two things need you. ")
+        await waitUntil("the answer") { self.said(page).count == 1 }
+        page.turns.lost()
+        page.writes("Two things need you. The paint comes first. ")
+        page.endsUnsaved("Two things need you. The paint comes first.")
+        await settle()
+        XCTAssertFalse(said(page).joined().contains("paint"), "\(said(page))")
+        page.lands()
+        await waitUntil("the rest") { self.said(page).joined().contains("The paint comes first") }
+        await waitUntil("listening again") { page.phone.voice.phase == .listening }
+        XCTAssertEqual(said(page).joined(separator: " ").components(separatedBy: "Two things").count, 2, "read twice: \(said(page))")
+    }
+
+    /// Its saved row is late: the row the page made is read for them, and only their part of it.
+    func testALateRowIsReadForThemOnly() async {
+        let page = await listening()
+        defer { page.phone.end() }
+        page.takes("vp-1")
+        page.writes("Use the brass hinges.")
+        page.endsUnsaved("Use the brass hinges.")
+        await settle()
+        XCTAssertEqual(said(page), [])
+        page.lands()
+        page.takes("vp-2")
+        page.writes("Use the brass hinges.")
+        await says(page, as: "m1")
+        page.takes("m1")
+        page.writes("Use the brass hinges.\n\nTwo things need you.")
+        page.endsUnsaved("Two things need you.")
+        await waitUntil("the answer") { self.said(page).joined().contains("Two things") }
+        await settle()
+        page.lands()
+        await settle()
+        XCTAssertFalse(said(page).contains { $0.contains("brass") }, "\(said(page))")
+        XCTAssertEqual(said(page).filter { $0.contains("Two things") }.count, 1, "\(said(page))")
+    }
+
     // MARK: - Reports
+
+    func testAReportThatBeganWhileAwayWaitsForTheKeyThoughItStillRunsOnReturn() async {
+        let page = await listening()
+        defer { page.phone.end() }
+        page.phone.leave()
+        page.phone.comeBack()
+        // First heard of on return, from the snapshot.
+        page.comesBack(to: [.init(line: .init(messageIds: ["t1"], taskReport: true), shown: "")], "The gate is painted green ")
+        page.writes(gate)
+        await settle()
+        page.ends(gate)
+        await settle()
+        XCTAssertEqual(said(page), [], "a reconnect began to read it")
+        XCTAssertEqual(page.phone.voice.reportsKey, "1 report. Tap to read.")
+        await page.phone.voice.readReports()
+        await waitUntil("the report") { self.said(page).joined().contains("painted green") }
+    }
+
+    /// It ended while the page had no stream: its row says so on the way back, and nothing reads it.
+    func testAReportWhoseEndWasNotSeenWaitsForTheKey() async {
+        let page = await listening()
+        defer { page.phone.end() }
+        page.phone.room.talk(SilentRoom.words(seconds: 2))
+        await waitUntil("hearing them") { page.phone.voice.takeHeardSpeech }
+        page.takes("t1", report: true)
+        page.turns.lost()
+        page.ends(gate)
+        await waitUntil("sent") { page.phone.sent.count == 1 }
+        page.theySent("m1")
+        page.turn("m1", "Two things need you.")
+        await waitUntil("the answer") { self.said(page).contains { $0.contains("Two things") } }
+        await settle()
+        XCTAssertFalse(said(page).contains { $0.contains("painted") }, "\(said(page))")
+        XCTAssertEqual(page.phone.voice.reportsKey, "1 report. Tap to read.")
+    }
+
+    /// Earphones out in the middle of reports read whole: under their key again, also with no answer before them.
+    func testEarphonesOutInAReportLeaveItUnderTheKey() async {
+        let page = await listening()
+        defer { page.phone.end() }
+        page.phone.leave()
+        page.turn("t1", gate, report: true)
+        page.turn("t2", hinges, report: true)
+        page.phone.comeBack()
+        page.show()
+        await waitUntil("the key") { page.phone.voice.reportsKey != nil }
+        page.phone.room.earphonesOut = 1
+        await page.phone.voice.readReports()
+        await waitUntil("the earphones out") { page.phone.voice.notAloud }
+        await settle()
+        XCTAssertFalse(page.phone.voice.speaker.isSpeaking)
+        XCTAssertEqual(page.phone.voice.reportsKey, "2 reports. Tap to read.")
+        XCTAssertEqual(page.phone.cuts, [], "the session was told of a cut nobody made")
+        // Its key asks for the voice.
+        let before = said(page).count
+        await page.phone.voice.readReports()
+        await waitUntil("both") { self.said(page).dropFirst(before).joined().contains("hangs straight") }
+        XCTAssertNil(page.phone.voice.reportsKey)
+    }
 
     func testAReportInFrontIsReadOnce() async {
         let page = await listening()
@@ -270,6 +297,28 @@ final class VoiceCentralTests: XCTestCase {
         page.ends("Two things need you.")
         await waitUntil("the answer") { self.said(page).last?.contains("Two things") == true }
         XCTAssertFalse(said(page).contains { $0.contains("brass") })
+    }
+
+    /// Another task's message often reaches the session without an id, so nobody says what that turn is of.
+    func testATurnOfAnUnnamedLineIsBusyForSomeoneElse() async {
+        let page = await listening()
+        defer { page.phone.end() }
+        await says(page, as: "m1")
+        page.turn("m1", "Two things need you.")
+        await waitUntil("the answer") { self.said(page).count == 1 }
+        await waitUntil("listening again") { page.phone.voice.phase == .listening }
+        page.begins()
+        page.writes("Use the brass hinges.")
+        await says(page, as: "m2")
+        await waitUntil("got it") { self.said(page).last == "Got it." }
+        page.show()
+        XCTAssertTrue(page.central.isQueued)
+        page.ends("Use the brass hinges.")
+        XCTAssertTrue(page.central.isQueued)
+        page.turn("m2", "The gate is next.")
+        await waitUntil("the second answer") { self.said(page).last?.contains("gate is next") == true }
+        XCTAssertFalse(page.central.isQueued)
+        XCTAssertFalse(said(page).contains { $0.contains("brass") }, "\(said(page))")
     }
 
     func testIdleItSaysNothingOfItsOwn() async {
