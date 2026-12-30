@@ -657,10 +657,10 @@ export function createHostServerManager(deps: ManagerDeps) {
       // on for one more window (a thin link must not refuse a build that works, status-unanswered.ts).
       const unanswered = (statusUnansweredAt.get(host.hostKey) ?? -Infinity) >= askedAt
       if (deps.now() > until && !(unanswered && host.connected && deps.now() <= until + windowMs)) {
-        const slow = deps.now() > until + windowMs
+        const slow = unanswered && deps.now() > until + windowMs
         const within = slow ? `${inWords(2 * windowMs)} (its status reads got no answer on a slow link)` : 'a minute'
         // Its status reads got no answer: the link's failure, no word of the new process (missError tags it).
-        if (slow && unanswered) missedSlowLink.set(host.hostKey, statusQuiet.has(host.hostKey))
+        if (slow) missedSlowLink.set(host.hostKey, statusQuiet.has(host.hostKey))
         else missedSlowLink.delete(host.hostKey)
         return `the server on the host did not answer within ${within}${status?.lastError ? ` (${status.lastError})` : ''}; its log is ${logFile} on the host`
       }
