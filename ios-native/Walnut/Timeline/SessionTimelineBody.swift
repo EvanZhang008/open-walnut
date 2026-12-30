@@ -31,7 +31,11 @@ struct SessionTimelineBody: View {
     /// The messages waiting in the session's queue: they are listed above the composer, so
     /// their bubbles stay out of the conversation until they start going out.
     var queue: SessionQueueModel? = nil
+    /// The task whose threads' parts are drawn as cards in this chat ("On, as cards"); nil: drawn plain.
+    var cardsTask: String? = nil
 
+    @State private var cardsHolder = ChatCardsHolder()
+    @Environment(TasksStore.self) private var tasks: TasksStore?
     @State private var previewTarget: FilePreviewTarget?
     /// Non-HTML file taps: the text viewer, anchored to the referenced line.
     @State private var textTarget: TextFileTarget?
@@ -121,9 +125,11 @@ struct SessionTimelineBody: View {
         // `TimelineHost`'s collection view, so the AX-size degrade-to-scroll could
         // never be touched; they are painted LAST now and take touches only while they
         // are genuinely scrollable.
+        let cards = cardsHolder.model(taskId: cardsTask, sessionId: previewSessionID)
+        let messages = visibleMessages
         ZStack {
             TimelineHost(
-                messages: visibleMessages,
+                messages: messages,
                 streaming: store.streaming,
                 liveText: store.liveText,
                 liveTextTruncated: store.liveTextTruncated,
@@ -149,6 +155,10 @@ struct SessionTimelineBody: View {
                 // Experiment threads_list_hidden: an agent's own thread list leaves every reply.
                 listHidden: ServerClientSettings.shared.listHidden,
                 readAloud: ReadAloudRows.shared.openings(in: TimelineScope.sanitize(previewSessionID)),
+                cards: cards?.cards(messages: messages, liveText: store.streaming ? store.liveText : ""),
+                cardField: cards.map { cards in
+                    { foot, hooks in AnyView(ChatCardField(model: cards, foot: foot, hooks: hooks).environment(tasks)) }
+                },
                 scrollToBottomSignal: store.scrollToBottomSignal + repinSignal,
                 show: store.show,
                 onShown: { store.shown() },
@@ -183,6 +193,8 @@ struct SessionTimelineBody: View {
                         }
                     case .loadEarlier:
                         Task { await store.loadEarlier() }
+                    case .card(let act):
+                        cards?.act(act)
                     case .openActivity(let detail):
                         activityDetail = detail
                     case .openTask(let id):
@@ -251,6 +263,12 @@ struct SessionTimelineBody: View {
                 .presentationDragIndicator(.visible)
         }
         .letterReaderSheet($openedLetter)
+        // The threads are followed while their cards may show.
+        .background {
+            if let cards {
+                Color.clear.onAppear { cards.appeared() }.onDisappear { cards.left() }.id(ObjectIdentifier(cards))
+            }
+        }
         .onChange(of: showMessageAbout, initial: true) { store.showsAbout = showMessageAbout }
         .task { await ServerClientSettings.shared.refreshIfStale() }
         // The sizes of the files the messages name, for their cards, from the

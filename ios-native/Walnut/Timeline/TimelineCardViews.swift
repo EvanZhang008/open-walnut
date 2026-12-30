@@ -1,0 +1,186 @@
+import SwiftUI
+import UIKit
+
+/// The one ground behind a card's rows, drawn by the layout: what he acknowledged stands on the handled grey.
+final class TimelineCardGround: UICollectionReusableView {
+    static let kind = "threadCard"
+    static let greyedKind = "threadCard.greyed"
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        isUserInteractionEnabled = false
+        layer.cornerRadius = TimelineCardLook.corner
+        layer.cornerCurve = .continuous
+        backgroundColor = UIColor(OrgKeysBelowLook.card)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func apply(_ attributes: UICollectionViewLayoutAttributes) {
+        super.apply(attributes)
+        backgroundColor = attributes.representedElementKind == Self.greyedKind ? OrgLightLook.handled : UIColor(OrgKeysBelowLook.card)
+    }
+}
+
+/// A card's head, its foot, or the one line it folds to.
+struct TimelineCardRowView: View {
+    let row: TimelineCardRow
+    var onFold: () -> Void = {}
+    var act: (TimelineCardAct) -> Void = { _ in }
+
+    var body: some View {
+        switch row.part {
+        case .head(let folds): head(folds: folds)
+        case .line: line
+        case .foot(let foot): TimelineCardFootView(foot: foot, act: act)
+        }
+    }
+
+    private func head(folds: Bool) -> some View {
+        HStack(alignment: .top, spacing: 0) {
+            Button { act(.open(threadId: row.threadId, title: row.title)) } label: {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(row.word)
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(row.asks ? Theme.needsText : Theme.secondaryOnCard)
+                        .lineLimit(1)
+                    Text(row.title)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.primary)
+                        .multilineTextAlignment(.leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("\(row.word), \(row.title)")
+            .accessibilityHint("Opens the thread")
+            .accessibilityIdentifier("chat.card.title.\(row.threadId)")
+            if folds {
+                Button(action: onFold) {
+                    Image(systemName: "chevron.up")
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(Theme.secondaryOnCard)
+                        .frame(width: TimelineCardLook.foldKey, alignment: .trailing)
+                        .frame(maxHeight: .infinity, alignment: .top)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Fold")
+                .accessibilityIdentifier("chat.card.fold.\(row.threadId)")
+            }
+        }
+        .padding(.horizontal, TimelineMetrics.hMargin)
+        .frame(maxHeight: .infinity, alignment: .top)
+    }
+
+    private var line: some View {
+        Button(action: onFold) {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Image(systemName: "chevron.right").font(.footnote.weight(.semibold))
+                Text(TimelineRowBuilder.foldedText(row))
+                    .font(.subheadline)
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 0)
+            }
+            .foregroundStyle(Theme.secondaryOnCard)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .padding(.horizontal, TimelineMetrics.hMargin)
+        .frame(maxHeight: .infinity, alignment: .top)
+        .accessibilityLabel(TimelineRowBuilder.foldedText(row))
+        .accessibilityHint("Shows the reply")
+        .accessibilityIdentifier("chat.card.folded.\(row.threadId)")
+    }
+}
+
+/// The last row of a card at rest (`OrgBoxFieldRow`, the Threads page's own shape): the input box stands there at
+/// once, its key at its right. The real field takes the box's very place over this row once he touches it.
+struct TimelineCardFootView: View {
+    let foot: TimelineCardFoot
+    let act: (TimelineCardAct) -> Void
+
+    var body: some View {
+        Group {
+            if foot.takesWords {
+                OrgBoxFieldRow(writing: false) {
+                    TimelineCardFootLine(foot: foot)
+                } stand: {
+                    Button { act(.write(foot)) } label: { OrgBoxFieldStand() }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Reply to \(foot.title)")
+                        .accessibilityIdentifier("chat.card.reply.\(foot.threadId)")
+                } field: {
+                    EmptyView()
+                } ack: {
+                    TimelineCardKey(foot: foot, act: act)
+                } smallAck: {
+                    EmptyView()
+                }
+            } else {
+                VStack(alignment: .leading, spacing: TimelineCardLook.rowGap) {
+                    TimelineCardFootLine(foot: foot).frame(minHeight: TimelineCardLook.line)
+                    TimelineCardKey(foot: foot, act: act)
+                }
+            }
+        }
+        .padding(.horizontal, TimelineMetrics.hMargin)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }
+}
+
+/// The small line over the box: when the words were written or how his press went; words he left unsent say so.
+struct TimelineCardFootLine: View {
+    let foot: TimelineCardFoot
+    /// The field is on screen: his words stand in it.
+    var writing = false
+
+    var body: some View {
+        let words = writing ? "" : ComposerDrafts.shared.draft(foot.draftKey).trimmingCharacters(in: .whitespacesAndNewlines)
+        Text(words.isEmpty ? foot.line : "Not sent yet: \(words)")
+            .font(.footnote)
+            .foregroundStyle(Theme.secondaryOnCard)
+            .lineLimit(1)
+            .accessibilityIdentifier("chat.card.line.\(foot.threadId)")
+    }
+}
+
+/// The key beside the box: Acknowledge, or the way to the thread's options.
+struct TimelineCardKey: View {
+    let foot: TimelineCardFoot
+    /// On the line over the field while he writes: small words, the same press.
+    var small = false
+    let act: (TimelineCardAct) -> Void
+
+    var body: some View {
+        switch foot.key {
+        case .none: EmptyView()
+        case .acknowledge(let at):
+            key("Acknowledge", "chat.card.ack") { OrgThreadsPerf.tapped(); act(.acknowledge(foot, at: at)) }
+        case .openThread:
+            key("Open thread", "chat.card.open") { act(.open(threadId: foot.threadId, title: foot.title)) }
+        }
+    }
+
+    @ViewBuilder
+    private func key(_ words: String, _ id: String, press: @escaping () -> Void) -> some View {
+        if small {
+            Button(action: press) {
+                Text(words).font(.footnote.weight(.semibold)).foregroundStyle(Theme.secondaryOnCard).walnutTouchTarget()
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("\(words): \(foot.title)")
+            .accessibilityIdentifier("\(id).\(foot.threadId)")
+        } else {
+            Button(action: press) { Text(words).lineLimit(1) }
+                .buttonStyle(.walnut(.secondary, size: .small))
+                .frame(minHeight: TimelineCardLook.keyHeight)
+                .accessibilityLabel("\(words): \(foot.title)")
+                .accessibilityIdentifier("\(id).\(foot.threadId)")
+        }
+    }
+}

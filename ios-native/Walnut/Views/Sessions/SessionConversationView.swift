@@ -727,22 +727,45 @@ struct SessionConversationView: View {
         }
     }
 
-    /// The `+` menu's Threads row: Off, On or Threads only, the one picked named on the row.
+    /// The replies' parts are drawn as their threads' cards ("On, as cards").
+    private var chatCardsOn: Bool {
+        guard let taskId = session.taskId, threadsMode == .on else { return false }
+        return ServerClientSettings.shared.isOn(ChatCardsChoice.experimentID) && ChatCardsChoice.shared.isOn(taskId)
+    }
+
+    /// The lines of the `+` menu's Threads row; none: no row.
+    private var threadsPicks: [ThreadsPick] {
+        guard session.taskId != nil, tasksStore != nil, ThreadsMode.offered(modeTask) else { return [] }
+        let settings = ServerClientSettings.shared
+        return ThreadsPick.offered(modes: settings.isOn(ThreadsMode.experimentID), cards: settings.isOn(ChatCardsChoice.experimentID), mode: threadsMode)
+    }
+
+    /// The `+` menu's Threads row: Off, On, "On, as cards" or Threads only, the one picked named on the row.
     private var threadsModeAction: ComposerPlusAction {
-        let mode = threadsMode
+        let picks = threadsPicks, now = ThreadsPick.now(threadsMode, cards: chatCardsOn)
         return ComposerPlusAction(
             id: "session.threadsMode", title: "Threads", systemImage: "bubble.left.and.text.bubble.right",
             choice: .init(
-                value: mode.valueLabel,
-                options: ThreadsMode.allCases.map { .init(id: $0.rawValue, title: $0.title, hint: $0.hint, picked: $0 == mode) },
+                value: now.valueLabel,
+                options: picks.map { .init(id: $0.rawValue, title: $0.title, hint: $0.hint, picked: $0 == now) },
                 pick: { id in
-                    guard let picked = ThreadsMode(rawValue: id) else { return }
-                    Task { await pickThreadsMode(picked) }
+                    guard let picked = ThreadsPick(rawValue: id) else { return }
+                    Task { await pickThreads(picked) }
                 }))
     }
 
+    /// How the chat is drawn is this phone's own; the mode is the task's, saved when the pick changes it.
+    private func pickThreads(_ pick: ThreadsPick) async {
+        if let cards = pick.setsCards, let taskId = session.taskId { ChatCardsChoice.shared.set(taskId, cards) }
+        // On to its cards and back changes the drawing alone.
+        let settings = ServerClientSettings.shared, stays = pick.mode == .on && threadsMode == .on && settings.isOn(ChatCardsChoice.experimentID)
+        guard settings.isOn(ThreadsMode.experimentID), !stays else { return }
+        await pickThreadsMode(pick.mode, opens: pick != .cards)
+    }
+
     /// Save a Threads mode. On opens an ordinary task's Threads (a leader's are on its Org page).
-    private func pickThreadsMode(_ mode: ThreadsMode) async {
+    /// `opens` false: he picked how the chat reads, so the chat stays in front.
+    private func pickThreadsMode(_ mode: ThreadsMode, opens: Bool = true) async {
         guard let taskId = session.taskId, !modeSaving else { return }
         modeSaving = true
         defer { modeSaving = false }
@@ -753,7 +776,7 @@ struct SessionConversationView: View {
             onlyChatShown = false
             onlySends = []
             AppLog.info("threads", "threads mode set", ["taskId": taskId, "mode": mode.rawValue])
-            if mode == .on, orgNode == nil { showThreads = true }
+            if mode == .on, opens, orgNode == nil { showThreads = true }
         } catch {
             AppLog.info("threads", "threads mode did not save", ["taskId": taskId, "mode": mode.rawValue])
             threadsFailed = true
@@ -822,7 +845,7 @@ struct SessionConversationView: View {
             ComposerPlusAction(
                 id: "session.forkMenu", title: "Fork", systemImage: "arrow.triangle.branch"
             ) { showFork = true },
-        ] + (threadsChoiceOffered ? [threadsModeAction] : [])
+        ] + (threadsPicks.isEmpty ? [] : [threadsModeAction])
     }
 
     /// The folder the copy rows use: the page's session's, else the record's (an ask
@@ -1069,7 +1092,8 @@ struct SessionConversationView: View {
             repinSignal: repinSignal,
             keyboardGeometryFrozen: { keyboardGeometryFrozen || programmaticGeometryFrozen },
             onRefresh: { await pageOperations.refresh() },
-            queue: queue
+            queue: queue,
+            cardsTask: chatCardsOn ? session.taskId : nil
         )
         .modifier(KeyboardBottomRepin(
             keyboardGeometryFrozen: $keyboardGeometryFrozen,

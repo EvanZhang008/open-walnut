@@ -1,3 +1,4 @@
+import SwiftUI
 import UIKit
 
 /// The UIKit timeline: a UICollectionView over pre-measured immutable rows.
@@ -40,14 +41,18 @@ final class TimelineCollectionController: UIViewController {
     private var toldOpenClock = false
     private var refreshControl: UIRefreshControl?
 
+    /// The page's input box for a thread's card, and the one open now (`TimelineCardField`).
+    var cardField: ((TimelineCardFoot, TimelineCardField.Hooks) -> AnyView)?
+    var openField: TimelineCardField?
+
     private(set) var rows: [TimelineRow] = []
-    private let layout = TimelineLayout()
+    let layout = TimelineLayout()
     private(set) var collectionView: UICollectionView!
     private let budgeter = TimelineApplyBudgeter()
     private var appliedGeneration = 0
 
     private static let unpinThreshold: CGFloat = 200
-    private static let repinThreshold: CGFloat = 40
+    static let repinThreshold: CGFloat = 40
     /// Suppress intent sampling briefly around programmatic scrolls (mirror of
     /// the SwiftUI pages' programmaticGeometryFrozen).
     private var programmaticFreezeUntil: CFTimeInterval = 0
@@ -91,6 +96,7 @@ final class TimelineCollectionController: UIViewController {
         // cell taps (links, code copy, bubbles) still land.
         let tapAway = UITapGestureRecognizer(target: self, action: #selector(dismissKeyboard))
         tapAway.cancelsTouchesInView = false
+        tapAway.delegate = self
         collectionView.addGestureRecognizer(tapAway)
         collectionView.dataSource = self
         collectionView.delegate = self
@@ -237,7 +243,8 @@ final class TimelineCollectionController: UIViewController {
         // page's end was drawn first): slices start at the top, and a frame drawn between two
         // would show the middle of the conversation, not its end.
         let onlyAbove = diff.deletes.isEmpty && diff.inserts.last?.0 == diff.inserts.count - 1
-        let atOnce = rows.isEmpty ? openClockSession != nil : onlyAbove
+        // Nor while he types on a card: a slice without that card would close its box.
+        let atOnce = rows.isEmpty ? openClockSession != nil : onlyAbove || openField != nil
         if !atOnce, rows.isEmpty || (diff.changeCount > TimelineApplyBudgeter.sliceRows && !userScrollActive) {
             // Progressive fill: budgeted slices, reloadData per batch (cheap:
             // prefix sums + visible attach; off-screen rows cost nothing).
@@ -249,8 +256,7 @@ final class TimelineCollectionController: UIViewController {
                     self.rows.append(contentsOf: slice)
                 }
                 if slice.startIndex == 0 && slice.isEmpty { self.rows = [] }
-                self.layout.rowHeights = self.rows.map(\.height)
-                self.layout.rowIsStep = self.rows.map(\.content.isStepRow)
+                self.layOutRows()
                 TimelineRichHTMLCell.offerDocuments(of: self.collectionView.visibleCells)
                 self.collectionView.reloadData()
                 self.layout.invalidateLayout()
@@ -266,9 +272,10 @@ final class TimelineCollectionController: UIViewController {
             // slices landing after this apply would desync the data source).
             budgeter.invalidate()
             MainWork.track("timeline.diff", count: diff.changeCount) {
+                let greys = diff.inserts.isEmpty && diff.deletes.isEmpty
+                    && diff.reloads.contains { rows[$0.0].card.map { !$0.greyed } == true && $0.1.card?.greyed == true }
                 rows = snapshot.rows
-                layout.rowHeights = rows.map(\.height)
-                layout.rowIsStep = rows.map(\.content.isStepRow)
+                layOutRows()
                 if diff.deletes.isEmpty && diff.inserts.isEmpty {
                     // Reload-only tick (the streaming steady state): update
                     // touched visible cells in place — no reloadData, so text
@@ -279,6 +286,10 @@ final class TimelineCollectionController: UIViewController {
                         }
                     }
                     layout.invalidateLayout()
+                    // A card he acknowledged greys as one, where it stands.
+                    if greys, !UIAccessibility.isReduceMotionEnabled {
+                        UIView.animate(withDuration: OrgAckStayMotion.fadeSeconds) { self.collectionView.layoutIfNeeded() }
+                    }
                 } else {
                     // Structure changed. Deliberately NOT performBatchUpdates:
                     // our layout is a deterministic height array, animations
@@ -315,6 +326,7 @@ final class TimelineCollectionController: UIViewController {
     private func followOrRestore(anchor: ViewportAnchor?, holdsRow: Bool = false,
                                  gestureRow: (id: String, minY: CGFloat)? = nil) {
         collectionView.layoutIfNeeded()
+        placeCardField()
         // Rows added under a reader move the end away without a scroll: the gap is told here too.
         defer { noteEndGap(distanceFromBottom()) }
         // A live gesture (finger down OR deceleration) owns the position in
@@ -408,7 +420,7 @@ final class TimelineCollectionController: UIViewController {
         }
     }
 
-    private func distanceFromBottom() -> CGFloat {
+    func distanceFromBottom() -> CGFloat {
         max(0, collectionView.contentSize.height + collectionView.adjustedContentInset.bottom
             - collectionView.bounds.maxY)
     }
@@ -434,6 +446,8 @@ final class TimelineCollectionController: UIViewController {
 
     private func captureAnchor() -> ViewportAnchor? {
         guard let cv = collectionView, !rows.isEmpty else { return nil }
+        // The card he types in stays where it is, whatever comes above it.
+        if let row = cardFieldInSight() { return ViewportAnchor(candidates: [.init(rowID: row.id, offsetDelta: cv.contentOffset.y - row.minY)]) }
         let y = cv.contentOffset.y + cv.adjustedContentInset.top
         guard var i = layout.rowIndex(at: max(0, y)), i < rows.count else { return nil }
         // Never the Load earlier row: it is at the top before AND after the page
@@ -600,7 +614,10 @@ final class TimelineCollectionController: UIViewController {
 
     // MARK: - Cell configuration
 
-    fileprivate func configure(cell: UICollectionViewCell, row: TimelineRow) {
+    func configure(cell: UICollectionViewCell, row: TimelineRow) {
+        // The field stands over its card's foot: that row waits under it, unseen and out of touch.
+        defer { cell.contentView.isHidden = openField?.rowID == row.id }
+        let contentWidth = TimelineCardLook.width(of: row, page: self.contentWidth)
         switch row.content {
         case .text(let text):
             (cell as? TimelineTextCell)?.configure(text: text, delegate: self)
@@ -745,6 +762,8 @@ extension TimelineCollectionController: TimelineCellActionDelegate {
             } else {
                 UIApplication.shared.open(url)
             }
+        case .card(.write(let foot)):
+            writeInCard(foot)
         case .toggleExpanded(let rowID):
             pendingToggle = (rowID, CACurrentMediaTime() + Self.toggleHoldSeconds)
             onAction(action)

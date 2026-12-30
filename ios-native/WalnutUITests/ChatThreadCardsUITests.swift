@@ -1,0 +1,299 @@
+import XCTest
+
+/// "On, as cards" (experiment `threads_chat_cards`): the `+` menu's Threads row draws the part of a
+/// reply that answers a thread as that thread's card, in its place in the chat. The card's box is there
+/// at once with Acknowledge to its right, a send names the answer it stands under, a card acknowledged
+/// greys where it stands and is one line at the next visit, which opens on a tap.
+///
+/// Paired to `ChatPlaceFixtureServer` (a loopback server this runner hosts: no Walnut, nobody's data).
+final class ChatThreadCardsUITests: XCTestCase {
+
+    private var fixture: ChatPlaceFixtureServer?
+    private let state = FixtureState()
+
+    private static let taskID = ChatPlaceFixtureServer.askTaskID
+    private static let sessionID = ChatPlaceFixtureServer.askSessionID
+    private static let hoseID = "th-7c5000a1"
+    private static let bulbsID = "th-7c5000a2"
+    private static let hoseWords = "Twenty-five metres reaches the far bed."
+    private static let bulbWords = "Plant them fifteen centimetres deep."
+    private static let ownWords = "I looked at both."
+    private static let lastWords = "The rest of the plan stands."
+
+    private static func iso(_ minutesAgo: Double) -> String {
+        let f = ISO8601DateFormatter()
+        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return f.string(from: Date().addingTimeInterval(-minutesAgo * 60))
+    }
+    private static let asked = iso(30), answered = iso(28)
+
+    /// What the page wrote, and so what the fixture now says of its two threads.
+    final class FixtureState: @unchecked Sendable {
+        private let lock = NSLock()
+        private var kept: (on: Bool, sends: [[String: Any]], read: [String: String], patches: [String]) = (false, [], [:], [])
+        private func with<T>(_ body: (inout (on: Bool, sends: [[String: Any]], read: [String: String], patches: [String])) -> T) -> T {
+            lock.lock(); defer { lock.unlock() }
+            return body(&kept)
+        }
+        var on: Bool { with { $0.on } }
+        var sends: [[String: Any]] { with { $0.sends } }
+        /// The answers read, by their message: the time each was read at.
+        var read: [String: String] { with { $0.read } }
+        /// The task's own writes, as "on only".
+        var patches: [String] { with { $0.patches } }
+        func pick(_ json: [String: Any]) {
+            let on = json["threads_on"] as? Bool == true, only = json["threads_only"] as? Bool == true
+            with { $0.on = on; $0.patches.append("\(on) \(only)") }
+        }
+        func send(_ json: [String: Any]) {
+            with {
+                $0.sends.append(json)
+                if let re = json["threadRe"] as? String, let at = json["threadReAt"] as? String { $0.read[re] = at }
+            }
+        }
+        func acknowledge(_ json: [String: Any]) {
+            for seen in json["ack_answers"] as? [[String: Any]] ?? [] {
+                if let id = seen["id"] as? String, let at = seen["at"] as? String { with { $0.read[id] = at } }
+            }
+        }
+    }
+
+    // MARK: - The fixture
+
+    /// The saved reply as the server serves it: its words without the card lines, and where each thread's
+    /// part is in them, in UTF-16 units.
+    private static func reply() -> [String: Any] {
+        let text = [ownWords, hoseWords, bulbWords, lastWords].joined(separator: "\n\n")
+        var row = ChatPlaceFixtureServer.historyRow(role: "assistant", text: text, at: answered)
+        row["cards"] = [(hoseID, hoseWords), (bulbsID, bulbWords)].map { thread, words -> [String: Any] in
+            let part = (text as NSString).range(of: words)
+            return ["thread": thread, "from": part.location, "to": part.location + part.length]
+        }
+        return row
+    }
+
+    private static func thread(_ id: String, _ title: String, message: String, ask: String, answer: String, state: FixtureState) -> [String: Any] {
+        var first: [String: Any] = ["id": message, "at": asked, "text": ask, "via": "chat", "answer": ["text": answer, "at": answered]]
+        if let at = state.read[message] { first["readAt"] = at }
+        let more = state.sends.filter { $0["threadId"] as? String == id }.enumerated().map { i, sent -> [String: Any] in
+            ["id": "\(message)-f\(i)", "at": iso(0), "text": sent["text"] as? String ?? "", "via": "chat",
+             "re": message, "inBox": true, "notLive": true, "readsNothing": true]
+        }
+        return ["id": id, "title": title, "state": more.isEmpty ? "answered" : "working", "createdAt": asked, "updatedAt": answered,
+                "shown": true, "counted": more.isEmpty, "messages": [first] + more]
+    }
+
+    private static func taskRow(on: Bool) -> [String: Any] {
+        var row = ChatPlaceFixtureServer.taskRow(id: taskID, title: "Plan the spring garden", phase: "IN_PROGRESS")
+        row["session_ids"] = [sessionID]
+        row["session_id"] = sessionID
+        row["threads_on"] = on
+        return row
+    }
+
+    private func startFixture() throws {
+        var options = ChatPlaceFixtureServer.Options()
+        options.history[Self.sessionID] = [
+            ChatPlaceFixtureServer.historyRow(role: "user", text: "How long a hose, and how deep do the bulbs go?", at: Self.asked),
+            Self.reply(),
+        ]
+        let server = try ChatPlaceFixtureServer(options: options)
+        let state = self.state
+        server.extraRoutes = { method, target, body in
+            let path = String(target.split(separator: "?", maxSplits: 1).first ?? "")
+            let task = "/api/v1/tasks/\(Self.taskID)"
+            let json = (try? JSONSerialization.jsonObject(with: body)) as? [String: Any] ?? [:]
+            switch (method, path) {
+            case ("GET", "/api/v1/config"):
+                return (200, ["config": ["experimental": [
+                    "threads_modes": true, "threads_chat_cards": true, "threads_close_settled": true, "threads_done_group": true,
+                    "threads_reply_is_card": true, "threads_reply_tag": true, "threads_one_matter": true,
+                    "threads_card_boxes": true, "threads_box_input": true,
+                ]], "sendCapabilities": ["thread-box-v1"]])
+            case ("GET", "/api/v1/tasks"):
+                return (200, ["tasks": [Self.taskRow(on: state.on)], "syncedAt": Self.iso(0)])
+            case ("GET", task):
+                return (200, ["task": Self.taskRow(on: state.on)])
+            case ("PATCH", task):
+                state.pick(json)
+                return (200, ["task": Self.taskRow(on: state.on)])
+            case ("GET", "\(task)/threads"):
+                guard state.on else {
+                    return (409, ["error": ["code": "threads_off", "message": "Threads are off for this task"]])
+                }
+                return (200, ["threads": [
+                    Self.thread(Self.hoseID, "Garden hose", message: "tm-c50101", ask: "How long a hose for the back beds?",
+                                answer: Self.hoseWords, state: state),
+                    Self.thread(Self.bulbsID, "Tulip bulbs", message: "tm-c50202", ask: "How deep do the bulbs go?",
+                                answer: Self.bulbWords, state: state),
+                ], "closed_count": 0, "shown_count": 2])
+            case ("PATCH", "\(task)/threads/\(Self.bulbsID)"), ("PATCH", "\(task)/threads/\(Self.hoseID)"):
+                state.acknowledge(json)
+                return (200, ["ok": true])
+            case ("PUT", _) where path.hasPrefix("\(task)/threads/"):
+                return (200, ["ok": true])
+            case ("POST", "/api/v1/sessions/\(Self.sessionID)/messages"):
+                state.send(json)
+                return (202, ["messageId": json["messageId"] as? String ?? "m-1"])
+            default:
+                return nil
+            }
+        }
+        try server.start()
+        fixture = server
+    }
+
+    override func setUpWithError() throws {
+        try super.setUpWithError()
+        continueAfterFailure = false
+    }
+
+    override func tearDown() {
+        fixture?.stop()
+        fixture = nil
+        super.tearDown()
+    }
+
+    // MARK: - Helpers
+
+    /// The task's chat, opened the way a push tap opens it. `again`: he comes back to it, the app paired already.
+    private func openChat(again: Bool = false) throws -> XCUIApplication {
+        let server = try XCTUnwrap(fixture).url
+        let token = "chat-place-fixture"
+        let app = UITestLaunch.launch(["-walnut.serverUrl", server, "-walnut.deviceToken", token,
+                                       "-walnut.debugThreadPush", "\(Self.taskID) \(Self.hoseID)"])
+        if !again { app.pairIfAsked(token) }
+        XCTAssertTrue(element(app, "session.menu").waitForExistence(timeout: 45), "no chat opened for the task")
+        return app
+    }
+
+    private func element(_ app: XCUIApplication, _ id: String) -> XCUIElement {
+        app.descendants(matching: .any)[id].firstMatch
+    }
+
+    /// Words of a reply, which the chat draws as text views.
+    private func words(_ app: XCUIApplication, _ text: String) -> XCUIElement {
+        app.textViews.matching(NSPredicate(format: "value CONTAINS %@", text)).firstMatch
+    }
+
+    private func shot(_ app: XCUIApplication, _ name: String) {
+        let attachment = XCTAttachment(screenshot: app.screenshot())
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+
+    private func poll(_ ok: () -> Bool) -> Bool { pollUntil(timeout: 15, ok) }
+
+    /// Scroll until the element is in sight, clear of the page's box and of the keyboard. A card stands
+    /// above the chat's end, where the page opens, so the search goes up first.
+    private func bringIntoSight(_ app: XCUIApplication, _ el: XCUIElement, avoiding field: XCUIElement? = nil) -> Bool {
+        let box = element(app, "chat.composer")
+        let band = { () -> ClosedRange<CGFloat> in
+            let list = listBand(app)
+            var top = list.upperBound
+            if let keys = keyboardTop(app) { top = min(top, keys - 8) }
+            if box.exists { top = min(top, box.frame.minY - boxClearance) }
+            return list.lowerBound...max(list.lowerBound + 1, top)
+        }
+        if let field { return scrollList(app, el, up: true, band: band, avoiding: field) { distanceIntoBand($0, band()) } && el.isHittable }
+        return scrollList(app, el, up: true, band: band) { distanceIntoBand($0, band()) } && el.isHittable
+    }
+
+    /// The `+` menu's Threads row, then "On, as cards".
+    private func pickCards(_ app: XCUIApplication) {
+        let plus = element(app, "chat.plus")
+        XCTAssertTrue(plus.waitForExistence(timeout: 15), "no + key")
+        plus.tap()
+        let row = element(app, "session.threadsMode")
+        XCTAssertTrue(row.waitForExistence(timeout: 10), "the + menu has no Threads row")
+        XCTAssertTrue(waitForValue(row, "Off"), "the Threads row names the wrong mode")
+        row.tap()
+        // A menu item by its identifier, else by its name (a system menu may not carry the id).
+        var option = app.buttons["session.threadsMode.cards"]
+        if !option.waitForExistence(timeout: 4) {
+            option = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "On, as cards")).firstMatch
+        }
+        XCTAssertTrue(option.waitForExistence(timeout: 10), "the Threads row offers no cards")
+        shot(app, "2-threads-choices")
+        option.tap()
+    }
+
+    // MARK: - The walk
+
+    func testARepliesPartsAreTheirThreadsCardsToAnswerAndAcknowledgeInTheChat() throws {
+        try startFixture()
+        var app = try openChat()
+        XCTAssertTrue(words(app, Self.hoseWords).waitForExistence(timeout: 30), "the reply is not in the chat")
+        XCTAssertFalse(element(app, "chat.card.title.\(Self.hoseID)").exists, "a card showed before he picked cards")
+        shot(app, "1-plain-reply")
+
+        // On, as cards: the mode is saved, and the chat stays in front with each part its thread's card.
+        pickCards(app)
+        XCTAssertTrue(poll { self.state.patches == ["true false"] }, "the pick saved \(state.patches), not Threads on")
+        let hose = element(app, "chat.card.title.\(Self.hoseID)")
+        let bulbs = element(app, "chat.card.title.\(Self.bulbsID)")
+        XCTAssertTrue(hose.waitForExistence(timeout: 20), "the hose's part is no card")
+        XCTAssertTrue(bulbs.waitForExistence(timeout: 20), "the bulbs' part is no card")
+        XCTAssertEqual(settledLabel(hose, "Needs you, Garden hose"), "Needs you, Garden hose")
+        for text in [Self.ownWords, Self.hoseWords, Self.bulbWords, Self.lastWords] {
+            XCTAssertTrue(words(app, text).waitForExistence(timeout: 10), "words of the reply went: \(text)")
+        }
+        // The box is there with nothing pressed, Acknowledge to its right on the same row.
+        let stand = element(app, "chat.card.reply.\(Self.hoseID)")
+        XCTAssertTrue(bringIntoSight(app, stand), "the hose card's box is not in sight")
+        let root = try app.snapshot()
+        let box = try XCTUnwrap(root.first(id: "chat.card.reply.\(Self.hoseID)")).frame
+        let key = try XCTUnwrap(root.first(id: "chat.card.ack.\(Self.hoseID)"), "the hose card has no Acknowledge").frame
+        XCTAssertLessThanOrEqual(box.maxX, key.minX, "Acknowledge is not to the right of the box")
+        XCTAssertTrue(box.minY < key.midY && key.midY < box.maxY, "Acknowledge is not on the box's row: \(box) \(key)")
+        shot(app, "3-two-cards")
+
+        // He writes in the first card's box and sends: the send names that thread and that answer.
+        stand.tap()
+        let input = element(app, "chat.card.box.\(Self.hoseID).input")
+        XCTAssertTrue(input.waitForExistence(timeout: 10), "the box did not open")
+        XCTAssertTrue(app.keyboards.element.waitForExistence(timeout: 10), "no keyboard for the card's box")
+        input.typeWhole("Is it rated for hot water?")
+        XCTAssertTrue(waitForValue(input, "Is it rated for hot water?"), "his words are not in the card's box")
+        let send = element(app, "chat.card.box.\(Self.hoseID).send")
+        XCTAssertTrue(send.waitForExistence(timeout: 5), "the card's box has no Send")
+        XCTAssertTrue(bringIntoSight(app, send, avoiding: input), "Send is not in sight above the keyboard (top \(keyboardTop(app) ?? -1))")
+        shot(app, "4-writing-in-a-card")
+        send.tap()
+        XCTAssertTrue(poll { self.state.sends.count == 1 }, "the card's words were not sent")
+        let sent = try XCTUnwrap(state.sends.first)
+        XCTAssertEqual(sent["text"] as? String, "Is it rated for hot water?")
+        XCTAssertEqual(sent["threadId"] as? String, Self.hoseID)
+        XCTAssertEqual(sent["threadRe"] as? String, "tm-c50101")
+        XCTAssertEqual(sent["threadReAt"] as? String, Self.answered)
+        XCTAssertTrue(input.waitForNonExistence(timeout: 15), "the box stayed open after his words went")
+        XCTAssertTrue(waitToMatch(element(app, "chat.card.line.\(Self.hoseID)"), "label CONTAINS 'Sent'"), "the card does not say his words went")
+        shot(app, "5-card-answered")
+
+        // He acknowledges the other: it greys where it stands, its words still there.
+        let ack = element(app, "chat.card.ack.\(Self.bulbsID)")
+        XCTAssertTrue(ack.waitForExistence(timeout: 10), "the bulbs card has no Acknowledge")
+        XCTAssertTrue(bringIntoSight(app, ack), "the bulbs card's Acknowledge is not in sight")
+        ack.tap()
+        XCTAssertTrue(poll { self.state.read["tm-c50202"] == Self.answered }, "Acknowledge did not read the answer the card draws")
+        XCTAssertEqual(settledLabel(bulbs, "Acknowledged, Tulip bulbs"), "Acknowledged, Tulip bulbs")
+        XCTAssertTrue(ack.waitForNonExistence(timeout: 10), "a card acknowledged kept its key")
+        XCTAssertFalse(element(app, "chat.card.folded.\(Self.bulbsID)").exists, "the card folded under his finger")
+        XCTAssertTrue(words(app, Self.bulbWords).waitForExistence(timeout: 5), "the acknowledged card's words went")
+        shot(app, "6-card-acknowledged")
+
+        // He leaves and comes back: the choice holds, and that card is one line, which opens on a tap.
+        app.terminate()
+        app = try openChat(again: true)
+        let line = element(app, "chat.card.folded.\(Self.bulbsID)")
+        XCTAssertTrue(line.waitForExistence(timeout: 30), "the acknowledged card is not one line at the next visit")
+        XCTAssertFalse(words(app, Self.bulbWords).exists, "the folded card still shows its words")
+        XCTAssertTrue(bringIntoSight(app, line), "the folded card is not in sight")
+        shot(app, "7-back-with-one-folded")
+        line.tap()
+        XCTAssertTrue(words(app, Self.bulbWords).waitForExistence(timeout: 10), "the folded card did not open")
+        XCTAssertTrue(element(app, "chat.card.fold.\(Self.bulbsID)").waitForExistence(timeout: 10), "an opened card has no way to fold again")
+        shot(app, "8-folded-card-opened")
+    }
+}

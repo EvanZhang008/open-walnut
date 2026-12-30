@@ -1,0 +1,153 @@
+import SwiftUI
+import UIKit
+
+/// The rows of a reply whose parts are drawn as their threads' cards ("On, as cards", `TimelineInput.cards`).
+/// A card is no view of its own: its head and foot are two small rows, its words are the chat's ordinary rows
+/// laid out at the card's width between them, and the layout draws one ground behind them all.
+extension TimelineRowBuilder {
+    /// A saved reply's rows with its cards, or nil when no part of it is a thread's this chat knows: it is
+    /// then drawn as it always was.
+    func cardRows(for message: ChatMessage, namespace: String, width: CGFloat, expandedRowIDs: Set<String>,
+                  listHidden: Bool) -> (rows: [TimelineRow], threads: Set<String>)? {
+        guard let cards, let pieces = ChatCardPieces.of(message) else { return nil }
+        var rows: [TimelineRow] = []
+        var drawn: Set<String> = []
+        var next = 0
+        for (i, piece) in pieces.enumerated() {
+            switch piece {
+            case .words(let text):
+                let built = wordRows(TimelineTurnMarker.strip(text, listHidden: listHidden), width: width, namespace: namespace, from: next)
+                next += built.count
+                rows += built
+            case .card(let thread, let text, let closed):
+                let words = TimelineTurnMarker.strip(text, listHidden: listHidden)
+                guard let fact = cards.facts[thread] else {
+                    let built = wordRows(words, width: width, namespace: namespace, from: next)
+                    next += built.count
+                    rows += built
+                    continue
+                }
+                guard !words.isEmpty else { continue }
+                drawn.formUnion([thread, fact.threadId])
+                let id = "\(namespace)#card\(i)"
+                let answer = fact.part(words: words, at: message.createdAt)
+                let key = TimelineCards.foldKey(fact.threadId, answer?.key)
+                let folds = answer?.acknowledged == true && cards.folded.contains(key)
+                if folds, !expandedRowIDs.contains(id) {
+                    rows.append(foldedRow(id: id, fact: fact, width: width))
+                    continue
+                }
+                let place = TimelineCardPlace(id: id, greyed: answer?.acknowledged == true && !folds)
+                rows.append(headRow(place, fact: fact, answer: answer, folds: folds, width: width))
+                let inner = TimelineCardLook.width(width)
+                var body = wordRows(words, width: inner, namespace: namespace, from: next)
+                if answer?.decides == true, let question = answer?.question {
+                    body += wordRows(question, width: inner, namespace: namespace, from: next + body.count)
+                }
+                next += body.count
+                rows += body.map { $0.inCard(place) }
+                if closed {
+                    rows.append(footRow(place, fact: fact, answer: answer, at: message.createdAt, note: cards.notes[key]))
+                }
+            }
+        }
+        return drawn.isEmpty ? nil : (rows, drawn)
+    }
+
+    /// The live reply's rows while its card lines come in, or nil when it has none yet (or none this chat
+    /// knows). A part that is finished is laid out once and kept (`livePieces`); only the last one is laid
+    /// out again as it grows. No foot: a card gets its box once the words are all there.
+    func liveCardRows(_ raw: String, width: CGFloat, scope: String, revision: Int, listHidden: Bool) -> [TimelineRow]? {
+        guard let cards, let pieces = ChatCardPieces.read(raw, streaming: true),
+              pieces.contains(where: { if case .card(let t, _, _) = $0 { return cards.facts[t] != nil } else { return false } }) else {
+            livePieces = [:]
+            return nil
+        }
+        let namespace = TimelineScope.namespace(scope, "live")
+        let inner = TimelineCardLook.width(width)
+        var rows: [TimelineRow] = []
+        var kept: [String: [TimelineRow]] = [:]
+        var next = 0
+        for (i, piece) in pieces.enumerated() {
+            let last = i == pieces.count - 1
+            let (text, fact): (String, ChatCardFact?) = switch piece {
+            case .words(let t): (t, nil)
+            case .card(let thread, let t, _): (t, cards.facts[thread])
+            }
+            let at = fact == nil ? width : inner
+            let built: [TimelineRow]
+            if last {
+                let shown = TimelineTurnMarker.stripLive(text, listHidden: listHidden)
+                // The window a long live reply is bounded to (LiveMarkdownWindow), on the part that grows.
+                let seg = LiveMarkdownWindow.segments(shown)
+                built = wordRows(seg.omittedPrefix ? seg.head + seg.tail : shown, width: at, namespace: namespace, from: next,
+                                 cache: .skip, revision: revision)
+            } else {
+                let key = "\(next)|\(at)|\(text)"
+                built = livePieces[key] ?? wordRows(TimelineTurnMarker.strip(text, listHidden: listHidden), width: at, namespace: namespace, from: next)
+                kept[key] = built
+            }
+            next += built.count
+            guard let fact else { rows += built; continue }
+            let place = TimelineCardPlace(id: "\(namespace)#card\(i)", greyed: false)
+            rows.append(headRow(place, fact: fact, answer: nil, folds: false, width: width))
+            rows += built.map { $0.inCard(place) }
+        }
+        livePieces = kept
+        return rows
+    }
+
+    /// The chat's own rows for some of a reply's words, numbered on from the ones before them.
+    private func wordRows(_ text: String, width: CGFloat, namespace: String, from index: Int,
+                          cache: MarkdownParser.CacheMode = .shared, revision: Int = 0) -> [TimelineRow] {
+        guard !text.isEmpty else { return [] }
+        return assistantRows(ChatMessage(id: namespace, role: "assistant", text: text, createdAt: "", kind: nil),
+                             width: width, idPrefix: namespace, cache: cache, clipOversized: cache != .skip,
+                             revision: revision, firstIndex: index)
+    }
+
+    private func headRow(_ place: TimelineCardPlace, fact: ChatCardFact, answer: ChatCardFact.Answer?, folds: Bool, width: CGFloat) -> TimelineRow {
+        let asks = answer.map { $0.ackAt != nil || $0.decides } ?? false
+        let word = answer?.acknowledged == true ? OrgStatusWords.acknowledged : asks ? OrgStatusWords.needsYou : fact.word
+        let row = TimelineCardRow(part: .head(folds: folds), threadId: fact.threadId, title: fact.title, word: word, asks: asks)
+        let font = TimelineCardLook.titleFont()
+        let room = TimelineCardLook.width(width) - TimelineMetrics.hMargin * 2 - (folds ? TimelineCardLook.foldKey : 0)
+        let height = ceil(TimelineMetrics.hostedLineHeight(TimelineTextStyler.captionFont)) + 2
+            + ceil(TimelineMetrics.hostedTextHeight(lines: max(1, wrappedLineCount(fact.title, font: font, width: room)), font: font)) + 1
+        return TimelineRow(id: place.id, revision: folds ? 1 : 0, content: .threadCard(row), height: height, card: place)
+    }
+
+    private func foldedRow(id: String, fact: ChatCardFact, width: CGFloat) -> TimelineRow {
+        let row = TimelineCardRow(part: .line, threadId: fact.threadId, title: fact.title, word: OrgStatusWords.acknowledged)
+        let font = TimelineTextStyler.subheadlineFont
+        let room = TimelineCardLook.width(width) - TimelineMetrics.hMargin * 2 - font.lineHeight * 1.5
+        let lines = max(1, wrappedLineCount(Self.foldedText(row), font: TimelineCardLook.titleFont(), width: room))
+        return TimelineRow(id: id, revision: 2, content: .threadCard(row),
+                           height: max(TimelineCardLook.line, ceil(TimelineMetrics.hostedTextHeight(lines: lines, font: font)) + 1),
+                           card: TimelineCardPlace(id: id, greyed: false))
+    }
+
+    static func foldedText(_ row: TimelineCardRow) -> String { "\(row.word) \u{00B7} \(row.title)" }
+
+    private func footRow(_ place: TimelineCardPlace, fact: ChatCardFact, answer: ChatCardFact.Answer?, at: String, note: String?) -> TimelineRow {
+        let key: TimelineCardFoot.Key = answer?.decides == true || !fact.takesWords ? .openThread
+            : answer?.ackAt.map { .acknowledge(at: $0) } ?? .none
+        let foot = TimelineCardFoot(
+            card: place.id, threadId: fact.threadId, title: fact.title, answer: answer?.key,
+            line: note ?? Self.clock(at), draftKey: (cards ?? TimelineCards()).draftKey(fact.threadId, answer?.key), key: key, takesWords: fact.takesWords && answer?.decides != true,
+            stacked: OrgThreadCardLayout.actionsStack(Self.typeSize(TimelineTextStyler.adoptedCategory)))
+        return TimelineRow(id: "\(place.id)foot", revision: 0,
+                           content: .threadCard(TimelineCardRow(part: .foot(foot), threadId: fact.threadId, title: fact.title, word: "")),
+                           height: TimelineCardLook.footHeight(foot), card: place)
+    }
+
+    /// When a card's words were written: the time today, with its day before.
+    private static func clock(_ at: String) -> String {
+        guard let date = WalnutTask.parseISO(at) else { return "" }
+        let time = date.formatted(date: .omitted, time: .shortened)
+        return Calendar.current.isDateInToday(date) ? time : "\(date.formatted(.dateTime.month(.abbreviated).day())), \(time)"
+    }
+
+    /// The SwiftUI name of a text size, for the one rule that says when a card's keys stack.
+    private static func typeSize(_ category: UIContentSizeCategory) -> DynamicTypeSize { DynamicTypeSize(category) ?? .large }
+}

@@ -223,6 +223,7 @@ enum LocalDataReset {
         OrgThreadsStore.eraseAll()
         OrgTreeStore.shared.eraseLocalState()
         OrgBriefSeen.shared.eraseAll()
+        ChatCardsChoice.shared.eraseAll()
         OrgNodeLink.shared.forgetPreviews()
         ThreadLinkFacts.shared.forgetMissing()
         LetterReplyStore.shared.eraseAll()

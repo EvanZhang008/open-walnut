@@ -651,6 +651,7 @@ extension ChatMessage {
         copy.walnutAddedToggle = walnutAddedToggle
         copy.thread = thread
         copy.hidden = hidden
+        copy.cards = cards
         return copy
     }
 }

@@ -1,0 +1,181 @@
+import UIKit
+
+/// What the chat knows of a thread it draws a card of ("On, as cards"): read from the task's threads on
+/// the main actor (`ChatCardsModel`), handed to the layout actor as plain values.
+struct ChatCardFact: Hashable, Sendable {
+    /// The thread as it is now: one merged away answers under the thread it went into.
+    let threadId: String
+    let title: String
+    /// Its status word, as its card on the Threads page reads.
+    let word: String
+    /// Its answers, open and behind Earlier: which of them a reply's part is, is `part(words:at:)`.
+    var answers: [Answer] = []
+    /// Words typed under it may go as a plain reply (false: they would answer the decision it waits on).
+    var takesWords = true
+
+    /// One answer of the thread's (`OrgThreadBoxes.Box`), as far as a card in the chat needs it.
+    struct Answer: Hashable, Sendable {
+        let key: String
+        /// Its words, every run of white space one space.
+        let words: String
+        /// When it was written, in milliseconds; nil: no time.
+        let at: Int?
+        /// It answers a message of his (its time is the reply's own), not the thread's summary.
+        var answersHim = false
+        /// The list read cut its words.
+        var cut = false
+        /// What its Acknowledge reads: the time it drew. Nil: it has none.
+        var ackAt: String?
+        /// He is through with it.
+        var acknowledged = false
+        /// It is the question the thread waits on him with; the question's own words, where these do not say it.
+        var decides = false
+        var question: String?
+    }
+
+    static func milliseconds(_ iso: String?) -> Int? {
+        iso.flatMap(WalnutTask.parseISO).map { Int(($0.timeIntervalSince1970 * 1000).rounded()) }
+    }
+
+    /// Which answer the part `words` of a reply written at `at` is: the one filed at the reply's own time, else
+    /// the one with these very words (or their start, where the list cut them). An answer to a message of his
+    /// from before the reply is another reply's, the same words or not. Nil: none. Pure.
+    func part(words: String, at: String) -> Answer? {
+        let said = OrgThreadEntries.flat(words), row = Self.milliseconds(at)
+        guard !said.isEmpty else { return nil }
+        let same = answers.filter { Self.says($0, said) }
+        if let row {
+            if let timed = same.first(where: { $0.at == row }) { return timed }
+            let filed = answers.filter { $0.answersHim && $0.at == row }
+            if filed.count == 1 { return filed[0] }
+        }
+        guard let row else { return same.count == 1 ? same[0] : nil }
+        let mine = same.filter { !$0.answersHim || ($0.at ?? .min) >= row }
+        return mine.filter { ($0.at ?? .min) >= row }.min { ($0.at ?? 0) < ($1.at ?? 0) } ?? mine.max { ($0.at ?? 0) < ($1.at ?? 0) }
+    }
+
+    private static func says(_ a: Answer, _ said: String) -> Bool {
+        if a.words == said { return true }
+        guard a.cut || a.words.hasSuffix("\u{2026}") else { return false }
+        let head = a.words.hasSuffix("\u{2026}") ? String(a.words.dropLast()).trimmingCharacters(in: .whitespaces) : a.words
+        return head.count >= 12 && said.hasPrefix(head)
+    }
+}
+
+/// `TimelineInput.cards`: the choice is on. Nil there: the chat is laid out as it always was.
+struct TimelineCards: Equatable, Sendable {
+    /// The task whose threads they are.
+    var taskId = ""
+    /// By every id a reply may name the thread by, one it was merged into included. A thread with no fact
+    /// is no card: its words stay in the reply.
+    var facts: [String: ChatCardFact] = [:]
+    /// What he had acknowledged before this visit (`foldKey`): one line each. What he acknowledges now greys
+    /// where it stands and is folded only the next time he comes, never under his finger.
+    var folded: Set<String> = []
+    /// A line of a card's foot that says how his last press went, by `foldKey`.
+    var notes: [String: String] = [:]
+
+    static func foldKey(_ threadId: String, _ answer: String?) -> String { "\(threadId)|\(answer ?? "")" }
+
+    func draftKey(_ threadId: String, _ answer: String?) -> String {
+        let card = OrgThreadFollowUpDraft.key(nodeId: taskId, threadId: threadId)
+        return answer.map { OrgThreadFollowUpDraft.boxKey(card: card, box: $0) } ?? card
+    }
+
+    /// What the rows of a message with parts of `threads` were laid out with, for the row memo.
+    func digest(of threads: [String]) -> Int {
+        var h = Hasher()
+        for id in threads {
+            guard let fact = facts[id] else { h.combine(id); continue }
+            h.combine(fact)
+            for a in fact.answers.map(\.key) + [nil] {
+                let key = Self.foldKey(fact.threadId, a)
+                h.combine(folded.contains(key))
+                h.combine(notes[key])
+            }
+        }
+        return h.finalize()
+    }
+}
+
+/// The card a row of the timeline stands in: the layout insets the row and draws one ground behind them all.
+struct TimelineCardPlace: Hashable {
+    /// The id of the card's first row.
+    let id: String
+    let greyed: Bool
+}
+
+/// A card's own rows (`TimelineRowContent.threadCard`): its head, the one line it folds to, and its foot. The words
+/// between them are the chat's ordinary rows.
+struct TimelineCardRow: Hashable {
+    enum Part: Hashable {
+        /// `folds`: it was opened from its one line, and goes back to it.
+        case head(folds: Bool)
+        case line
+        case foot(TimelineCardFoot)
+    }
+    let part: Part
+    let threadId: String
+    let title: String
+    let word: String
+    /// The word asks something of him: coloured, as on the Threads page.
+    var asks = false
+}
+
+/// The last row of a card: a line that says when (or how his press went), then the input box with its key.
+struct TimelineCardFoot: Hashable {
+    enum Key: Hashable {
+        case none
+        /// `at`: the time of the words the card draws; a press reads those and no newer ones.
+        case acknowledge(at: String)
+        /// The thread waits on his decision: its options are on the Threads page.
+        case openThread
+    }
+    /// The card (`TimelineCardPlace.id`).
+    let card: String
+    let threadId: String
+    let title: String
+    /// The answer it is (`ChatCardFact.Answer.key`); nil: none is known.
+    let answer: String?
+    let line: String
+    /// Where the words he types here are kept: the same draft as that answer's box on the Threads page.
+    let draftKey: String
+    let key: Key
+    let takesWords: Bool
+    let stacked: Bool
+
+    var foldKey: String { TimelineCards.foldKey(threadId, answer) }
+}
+
+/// The measures of a card, one place for the builder, the layout and the cells.
+enum TimelineCardLook {
+    /// From the page's edge to the card's.
+    static let inset: CGFloat = 8
+    /// The ground's room above its first row and below its last.
+    static let pad: CGFloat = 12
+    /// Between two rows of one card.
+    static let gap: CGFloat = 6
+    static let corner: CGFloat = Theme.Radius.md
+    static let greyedAlpha: CGFloat = 0.55
+    /// The head's key that folds the card again.
+    static let foldKey: CGFloat = 44
+    static let line: CGFloat = 20
+    static let rowGap: CGFloat = 6
+
+    static func width(_ page: CGFloat) -> CGFloat { max(80, page - inset * 2) }
+    static func width(of row: TimelineRow, page: CGFloat) -> CGFloat { row.card == nil ? page : width(page) }
+
+    static func titleFont() -> UIFont { .systemFont(ofSize: TimelineTextStyler.subheadlineFont.pointSize, weight: .semibold) }
+
+    /// The key's height where it stands on a line of its own.
+    static let keyHeight: CGFloat = 44
+    static func boxHeight() -> CGFloat {
+        max(MessageBox.lineHeight, ceil(TimelineMetrics.hostedLineHeight(TimelineTextStyler.bodyFont)) + LetterReplyField.verticalInset * 2)
+    }
+    static func statusHeight() -> CGFloat { max(line, ceil(TimelineMetrics.hostedLineHeight(TimelineTextStyler.footnoteFont))) }
+    static func footHeight(_ foot: TimelineCardFoot) -> CGFloat {
+        let box = foot.takesWords ? boxHeight() : 0, key = foot.key == .none ? 0 : keyHeight
+        let below = foot.stacked && box > 0 && key > 0 ? box + rowGap + key : max(box, key)
+        return statusHeight() + (below > 0 ? rowGap + below : 0)
+    }
+}

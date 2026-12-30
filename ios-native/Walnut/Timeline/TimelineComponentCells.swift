@@ -122,6 +122,9 @@ enum TimelineHostedCell {
                                    onOpen: { delegate?.timelineCell(didRequest: .openActivity(step)) })
         case .peerMessage(let description):
             PeerMessageDescriptionView(description: description)
+        case .threadCard(let card):
+            TimelineCardRowView(row: card, onFold: { delegate?.timelineCell(didRequest: .toggleExpanded(rowID: row.id)) },
+                                act: { delegate?.timelineCell(didRequest: .card($0)) })
         case .chip(let icon, let text):
             HStack(spacing: 5) {
                 Image(systemName: icon).font(.caption2)

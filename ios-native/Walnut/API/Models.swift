@@ -256,6 +256,8 @@ struct ChatMessage: Codable, Identifiable, Equatable {
     /// the one the answer answers, as it is now. Drawn as a curved arrow and the title under the row.
     /// nil with the experiment off and on an older server.
     var thread: ReplyThread? = nil
+    /// Assistant text rows (additive 2026-12-29): the threads' parts of `text`. See `ReplyCardPlace`.
+    var cards: [ReplyCardPlace]? = nil
     /// Any row (additive 2026-11-19, server `history-parse.ts`): the CLI began a new turn
     /// on this row from a line no row shows (a background agent's notification). The turn
     /// shape starts a turn here as at a sent user row (`TimelineTurnShape.shape`).
@@ -305,7 +307,7 @@ struct ChatMessage: Codable, Identifiable, Equatable {
         case id, role, text, createdAt, kind, source, detail, resultPreview, agent
         case thinkingText, inputPreview, detailRef, inFlight, answeredBy, isError
         case messageId, sentBy, added, textWithoutContext, injectedAfter, injectedBefore, sentTo
-        case about, aboutTagged, walnutMessageId, saidFor, saidInstead, opensTurn, thread, hidden
+        case about, aboutTagged, walnutMessageId, saidFor, saidInstead, opensTurn, thread, hidden, cards
     }
 
     init(id: String, role: String, text: String, createdAt: String, kind: Kind?, source: String? = nil,
@@ -391,6 +393,17 @@ struct WalnutAddedItem: Codable, Equatable, Hashable {
 /// The thread a chat row belongs to (additive 2026-11-20, server `src/core/org/reply-thread.ts`).
 /// `node`: the task holding it when not the session's own; `closed`: a closed one; `gone`: no
 /// longer kept. Every field but `id` may be absent.
+/// Which of a saved reply's words are which thread's (`cards` on an assistant text row, server
+/// `src/lib/reply-card-places.ts`): UTF-16 offsets into that row's own `text`, `to` past the last unit.
+/// `also`: its later words, where other words stand between.
+struct ReplyCardPlace: Codable, Equatable, Hashable {
+    struct Run: Codable, Equatable, Hashable { var from: Int; var to: Int }
+    var thread: String
+    var from: Int
+    var to: Int
+    var also: [Run]? = nil
+}
+
 struct ReplyThread: Codable, Equatable, Hashable {
     let id: String
     var title: String? = nil
@@ -1426,6 +1439,8 @@ struct SessionTranscript: Codable {
         /// Rich reads, assistant text rows: the lines Walnut left out of the reply
         /// (additive 2026-11-25). See `ChatMessage.hidden`.
         var hidden: String? = nil
+        /// Assistant text rows: the threads' parts of `text` (additive 2026-12-29). See `ChatMessage.cards`.
+        var cards: [ReplyCardPlace]? = nil
 
         init(role: String, text: String, timestamp: String, kind: String?,
              detail: String? = nil, resultPreview: String? = nil, agent: String? = nil,
@@ -1436,7 +1451,7 @@ struct SessionTranscript: Codable {
              about: [String]? = nil, aboutTagged: Bool? = nil, cliError: Bool? = nil,
              walnutMessageId: String? = nil, saidFor: String? = nil, saidInstead: [String]? = nil,
              opensTurn: Bool? = nil, thread: ReplyThread? = nil,
-             hidden: String? = nil) {
+             hidden: String? = nil, cards: [ReplyCardPlace]? = nil) {
             self.role = role
             self.text = text
             self.timestamp = timestamp
@@ -1463,6 +1478,7 @@ struct SessionTranscript: Codable {
             self.opensTurn = opensTurn
             self.thread = thread
             self.hidden = hidden
+            self.cards = cards
         }
     }
 

@@ -199,6 +199,7 @@ actor TimelineLayoutActor {
             cacheWrappedCodeKeys = input.wrappedCodeKeys
         }
         builder.wrappedCodeKeys = input.wrappedCodeKeys
+        builder.cards = input.cards
         let statesVersion = TaskMentionResolver.shared.statesVersion
         if statesVersion != cacheStatesVersion {
             for key in aboutKeys { rowCache[key] = nil }
@@ -226,7 +227,7 @@ actor TimelineLayoutActor {
         func memoizedRows(for message: ChatMessage,
                           queued: QueuedSend.Status?) -> [TimelineRow] {
             let key = cacheKey(message, expandedRowIDs: input.expandedRowIDs,
-                               scope: input.scope, queued: queued)
+                               scope: input.scope, queued: queued) + cardsKey(message, input)
             if let cached = rowCache[key], cached.message == message { return cached.rows }
             rowBuilds += 1
             let built = builder.rows(for: message, width: input.width,
@@ -615,6 +616,16 @@ actor TimelineLayoutActor {
             if case .code(let block) = row.content { return keys.contains(block.key) }
             return false
         }
+    }
+
+    /// The rest of the bucket for a reply with cards: what its threads say now, and which card stands open.
+    /// Empty with the choice off and for every other message.
+    private func cardsKey(_ m: ChatMessage, _ input: TimelineInput) -> String {
+        guard let cards = input.cards, ChatCardPieces.mayHold(m), let pieces = ChatCardPieces.of(m) else { return "" }
+        let threads = pieces.compactMap { if case .card(let id, _, _) = $0 { return id } else { return nil } }
+        let namespace = TimelineScope.namespace(input.scope, m.id)
+        let open = pieces.indices.filter { input.expandedRowIDs.contains("\(namespace)#card\($0)") }
+        return "|c\(cards.digest(of: threads))|\(open)"
     }
 
     private func cacheKey(_ m: ChatMessage, expandedRowIDs: Set<String>,

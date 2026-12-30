@@ -79,15 +79,27 @@ struct TimelineRow {
     /// line-count product, so equal-length text gives an equal height and the
     /// row would never be handed to its cell.
     let contentKey: Int
+    /// The thread card this row stands in ("On, as cards"); nil: none.
+    let card: TimelineCardPlace?
 
     /// Same signature the memberwise init had — the key is derived, never
     /// passed, so no construction site can forget it or get it wrong.
-    init(id: String, revision: Int, content: TimelineRowContent, height: CGFloat) {
+    init(id: String, revision: Int, content: TimelineRowContent, height: CGFloat, card: TimelineCardPlace? = nil) {
         self.id = id
         self.revision = revision
         self.content = content
         self.height = height
-        self.contentKey = content.contentKey
+        self.card = card
+        guard let card else { self.contentKey = content.contentKey; return }
+        var hasher = Hasher()
+        hasher.combine(content.contentKey)
+        hasher.combine(card)
+        self.contentKey = hasher.finalize()
+    }
+
+    /// The same row, standing in a card.
+    func inCard(_ card: TimelineCardPlace) -> TimelineRow {
+        TimelineRow(id: id, revision: revision, content: content, height: height, card: card)
     }
 
     /// Row ids are "<scope>|<messageID>#<block>"; actions carry the MESSAGE id.
@@ -278,6 +290,8 @@ enum TimelineRowContent {
     /// "Load earlier messages" button above the oldest row held (the Personal
     /// AI chat, and a session transcript the server pages).
     case loadEarlier(TimelineLoadEarlierState)
+    /// A thread card's head, its foot, or the one line it folds to ("On, as cards", `TimelineCardRow`).
+    case threadCard(TimelineCardRow)
 }
 
 /// The bubble's "Show what Walnut added (N)" / "Hide what Walnut added" item: the
@@ -339,6 +353,7 @@ extension TimelineRowContent {
         case .activity: return "activity"
         case .activityRoom: return "activityRoom"
         case .loadEarlier: return "loadEarlier"
+        case .threadCard: return "threadCard"
         }
     }
 
@@ -460,6 +475,8 @@ extension TimelineRowContent {
             hasher.combine(state)
         case .activity(let label):
             hasher.combine(label)
+        case .threadCard(let row):
+            hasher.combine(row)
         }
         return hasher.finalize()
     }
@@ -489,6 +506,7 @@ extension TimelineRowContent {
     var isTappableChip: Bool {
         switch self {
         case .toolChip, .thinking, .toolRun, .liftedStep: return true
+        case .threadCard(let row): return row.part == .line
         default: return false
         }
     }
@@ -606,6 +624,9 @@ struct TimelineInput: Equatable {
     var listHidden: Bool
     /// How the lines voice mode read aloud here open (`ReadAloudRows`): their rows never fold.
     var readAloud: [String] = []
+    /// The threads this chat draws the parts of its replies as cards of ("On, as cards"). Nil: the choice
+    /// is off, and the chat is laid out as it always was.
+    var cards: TimelineCards?
     /// Keys of the code blocks wrapped in this timeline (`TimelineCodeBlock.key`).
     /// A changed key moves its block's height, so the memo drops the messages
     /// that hold one.
@@ -876,5 +897,15 @@ enum TimelineRowAction {
     /// `reply` with whether it was taken. Only ever raised by that press.
     case sendIslandResult(text: String, reply: IslandSendReply)
     case loadEarlier
+    /// A press on a thread's card in the chat.
+    case card(TimelineCardAct)
+}
+
+/// What he does on a thread's card in the chat.
+enum TimelineCardAct {
+    case open(threadId: String, title: String)
+    case acknowledge(TimelineCardFoot, at: String)
+    /// He touched the box: the real field takes its place (the timeline's own, never the page's).
+    case write(TimelineCardFoot)
 }
 

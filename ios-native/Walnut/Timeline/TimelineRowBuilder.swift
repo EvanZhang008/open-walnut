@@ -197,6 +197,10 @@ final class TimelineRowBuilder {
     /// layout actor before each build (which also drops the memo of the
     /// messages a changed key is in).
     var wrappedCodeKeys: Set<String> = []
+    /// `TimelineInput.cards` of the build in progress, set by the layout actor (nil: no card is drawn).
+    var cards: TimelineCards?
+    /// The finished parts of a live reply with cards, as laid out (`liveCardRows`).
+    var livePieces: [String: [TimelineRow]] = [:]
 
     // MARK: - Message rows
 
@@ -229,8 +233,9 @@ final class TimelineRowBuilder {
             }
             // The agent acknowledgement line never prints (TimelineTurnMarker).
             let shown = TimelineTurnMarker.strip(message.text, listHidden: listHidden)
-            var rows = assistantRows(shown == message.text ? message : message.replacingText(shown),
-                                     width: width, idPrefix: namespace)
+            let carded = cardRows(for: message, namespace: namespace, width: width, expandedRowIDs: expandedRowIDs, listHidden: listHidden)
+            var rows = carded?.rows ?? assistantRows(shown == message.text ? message : message.replacingText(shown),
+                                                     width: width, idPrefix: namespace)
             // What Walnut hid from the reply, for a developer (the server's ui.show_hidden_lines):
             // one closed row under the words, opening to the lines as the session wrote them.
             if showHiddenLines, !rows.isEmpty {
@@ -241,7 +246,10 @@ final class TimelineRowBuilder {
             // the About pills; else, in Main's or a lead's chat, the tasks a reply is about,
             // under it (MessageAboutTag): the server's, else the row's own line while fresh.
             if let thread = message.thread, !rows.isEmpty {
-                rows.append(threadRow(id: "\(namespace)#thread", thread: thread, mine: false, width: width))
+                // A thread drawn as a card above names itself there.
+                if carded?.threads.contains(thread.id) != true {
+                    rows.append(threadRow(id: "\(namespace)#thread", thread: thread, mine: false, width: width))
+                }
             } else if showAbout, !rows.isEmpty {
                 let ids = MessageAboutTag.rowAbout(message.about, text: message.text)
                 if !ids.isEmpty { rows.append(aboutRow(id: "\(namespace)#about", ids: ids, width: width)) }
@@ -572,17 +580,17 @@ final class TimelineRowBuilder {
     func assistantRows(
         _ message: ChatMessage, width: CGFloat,
         idPrefix: String? = nil, cache: MarkdownParser.CacheMode = .shared,
-        clipOversized: Bool = true, revision: Int = 0
+        clipOversized: Bool = true, revision: Int = 0, firstIndex: Int = 0
     ) -> [TimelineRow] {
         let prefix = idPrefix ?? message.id
         let text = message.text
         if RichHTMLSegments.isRich(text) {
             return richRows(text, width: width, idPrefix: prefix, cache: cache,
-                            clipOversized: clipOversized, revision: revision)
+                            clipOversized: clipOversized, revision: revision, firstIndex: firstIndex)
         }
 
         var rows: [TimelineRow] = []
-        var index = 0
+        var index = firstIndex
         func nextID() -> String { defer { index += 1 }; return "\(prefix)#\(index)" }
 
         if ChatMarkdownBody.isBlockMarkdown(text) || ChatMarkdownBody.containsImageRef(text) {
@@ -607,9 +615,9 @@ final class TimelineRowBuilder {
     /// every tick, and paying that scan twice per tick bought nothing.
     private func richRows(_ text: String, width: CGFloat, idPrefix: String,
                           cache: MarkdownParser.CacheMode, clipOversized: Bool,
-                          revision: Int) -> [TimelineRow] {
+                          revision: Int, firstIndex: Int = 0) -> [TimelineRow] {
         var rows: [TimelineRow] = []
-        var index = 0
+        var index = firstIndex
         func nextID() -> String { defer { index += 1 }; return "\(idPrefix)#\(index)" }
 
         // `cache == .skip` is this builder's existing "you are looking at the
@@ -834,7 +842,8 @@ final class TimelineRowBuilder {
                 guard Self.moved(row.id, key, changed) else { continue }
                 out[index] = TimelineRow(
                     id: row.id, revision: row.revision, content: row.content,
-                    height: richRowHeight(id: row.id, html: html, key: key, width: width))
+                    height: richRowHeight(id: row.id, html: html, key: key, width: TimelineCardLook.width(of: row, page: width)),
+                    card: row.card)
             case .richIsland(let html, let key, let complete):
                 // A building island with nothing to draw yet is a fixed-height
                 // label, never a measured document: re-banking it would hand the
@@ -842,12 +851,14 @@ final class TimelineRowBuilder {
                 // draws is a preview, measured like any card.
                 guard Self.moved(row.id, key, changed),
                       complete || RichHTMLDocument.islandPreviewDraws(html) else { continue }
+                let at = TimelineCardLook.width(of: row, page: width)
                 out[index] = TimelineRow(
                     id: row.id, revision: row.revision, content: row.content,
                     height: complete
-                        ? islandRowHeight(id: row.id, html: html, key: key, width: width)
+                        ? islandRowHeight(id: row.id, html: html, key: key, width: at)
                         : richRowHeight(id: row.id, html: RichHTMLDocument.islandPreviewBody(html),
-                                        key: key, width: width))
+                                        key: key, width: at),
+                    card: row.card)
             default:
                 continue
             }
@@ -938,7 +949,10 @@ final class TimelineRowBuilder {
             // itself whenever nothing was dropped (so an ordinary tick copies
             // nothing).
             let window = seg.omittedPrefix ? seg.head + seg.tail : liveText
-            if RichHTMLSegments.isRich(window) {
+            if let carded = liveCardRows(rawLive, width: width, scope: scope, revision: tailRevision, listHidden: listHidden) {
+                headCache = nil
+                rows.append(contentsOf: carded)
+            } else if RichHTMLSegments.isRich(window) {
                 // A rich window is segmented WHOLE, never split into head and
                 // tail. `safeBoundary` balances code fences and nothing else, so
                 // it happily cuts on a blank line at HTML depth 1. Measured on a

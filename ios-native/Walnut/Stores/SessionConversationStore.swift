@@ -1654,6 +1654,7 @@ final class SessionConversationStore {
             row.thread = m.thread
             row.opensTurn = m.opensTurn
             row.hidden = m.hidden
+            row.cards = m.cards
             return row
         }
     }
@@ -1719,6 +1720,8 @@ final class SessionConversationStore {
             var kept = row(from: m, text: longer.text)
             kept.added = longer.added ?? m.added
             kept.textWithoutContext = longer.textWithoutContext ?? m.textWithoutContext
+            // Offsets into the very text they came with.
+            kept.cards = longer.cards
             return kept
         }
     }
@@ -1815,6 +1818,7 @@ final class SessionConversationStore {
         row.thread = m.thread
         row.opensTurn = m.opensTurn
         row.hidden = m.hidden
+        row.cards = m.cards
         return row
     }
 
@@ -3387,6 +3391,8 @@ final class SessionConversationStore {
         // is acceptable; a wrong-text flash is not).
         let (finished, finishedAbout) = Self.provisionalReply(liveText, truncated: liveTextTruncated,
                                                                     listHidden: ServerClientSettings.shared.listHidden)
+        // Whose words are whose, while the card lines are still at hand: the saved row says it itself.
+        let finishedCards = ChatCardPieces.places(written: liveText, text: finished)
         liveText = ""
         liveTextTruncated = false
         FreezeContext.shared.setLiveText(chars: 0, truncated: false, on: freezeSurface)
@@ -3400,6 +3406,7 @@ final class SessionConversationStore {
                 id: "provisional-tail-\(tailSeq)", role: "assistant", text: finished,
                 createdAt: ISO8601DateFormatter().string(from: AppClock.now()), kind: nil)
             tailRow.about = finishedAbout
+            tailRow.cards = finishedCards
             let tail = finished.isEmpty || shown ? [] : [tailRow]
             sentRuns.endTurn(rows: (tail, [:]), tailID: "sent-run-tail-\(tailSeq)")
         } else if !finished.isEmpty {
@@ -3413,6 +3420,7 @@ final class SessionConversationStore {
                     text: finished, createdAt: ISO8601DateFormatter().string(from: AppClock.now()), kind: nil
                 )
                 provisional.about = finishedAbout
+                provisional.cards = finishedCards
                 historyMessages.append(provisional)
             }
         }
