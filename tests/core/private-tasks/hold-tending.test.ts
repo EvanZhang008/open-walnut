@@ -40,7 +40,7 @@ describe('holds are kept in line with the rows', () => {
     resetApprovalsForTest();
     resetKeptDigestForTest(async () => true);
     judged = [];
-    verdict = async (input) => ({ private: /pay talk/.test(input.title), reason: 'judged' });
+    verdict = async (input) => ({ private: /pay phone model/.test(input.title), reason: 'judged' });
     setPrivacyJudgeForTest(async (input) => { judged.push(input.title); return verdict(input); });
     sync = createSpySync();
     let n = 0;
@@ -72,7 +72,7 @@ describe('holds are kept in line with the rows', () => {
   };
   /** A private parent with a work subtask created under it. */
   async function family(): Promise<{ parent: Task; child: Task }> {
-    const parent = await add('Plan the pay talk');
+    const parent = await add('Plan the pay phone model');
     expect(parent.sync_hold).toMatchObject({ state: 'private' });
     const child = await add('Collect the rota', { parent_task_id: parent.id });
     expect(child).toMatchObject({ source: 'local', sync_hold: { state: 'chosen', from_parent: true } });
@@ -114,8 +114,8 @@ describe('holds are kept in line with the rows', () => {
   }
 
   it('a freed subtask that is private itself stays local with a hold of its own', async () => {
-    const parent = await add('Plan the pay talk');
-    const child = await add('Write the pay talk notes', { parent_task_id: parent.id });
+    const parent = await add('Plan the pay phone model');
+    const child = await add('Write the pay phone model notes', { parent_task_id: parent.id });
     await releaseSyncHold(parent.id, undefined, 'user');
     await tendHolds();
     const after = await getTask(child.id);
@@ -298,7 +298,7 @@ describe('holds are kept in line with the rows', () => {
   });
 
   it('a subtask whose maker\'s Local choice was lost is a person\'s to send, also under a kept parent', async () => {
-    const parent = await add('Plan the pay talk');
+    const parent = await add('Plan the pay phone model');
     const t = await add('Collect the rota', { parent_task_id: parent.id, localUnknown: true });
     expect(t.sync_hold).toMatchObject({ state: 'unjudged', asked: 'unknown' });
     await releaseSyncHold(parent.id, undefined, 'user');

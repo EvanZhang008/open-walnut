@@ -121,7 +121,7 @@ describe('reconciler remote-running guard (inc-1786691991988)', () => {
   })
 })
 
-describe('reconciler freshness grace + registry see-through (incident 0dc8352f, 2026-08-18)', () => {
+describe('reconciler freshness grace + registry see-through (incident ab0006cd, 2026-08-18)', () => {
   // The incident: a send flipped the task IN_PROGRESS and started a cold
   // --resume (86s for a whale). Mid-resume the record still said 'stopped'
   // (enforce mode suppresses the legacy running write), the probe judged it

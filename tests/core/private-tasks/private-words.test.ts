@@ -9,14 +9,14 @@ import { decideBirth } from '../../../src/core/private-tasks/birth.js';
 
 describe('private words', () => {
   it('a plain entry matches a whole word, case-insensitively', () => {
-    expect(matchPrivateWords(['pay'], ['Pay review for Q3'])).toBe('pay');
-    expect(matchPrivateWords(['pay'], ['repay the loan'])).toBeNull();
-    expect(matchPrivateWords(['pay'], ['payment page bug'])).toBeNull();
+    expect(matchPrivateWords(['rye'], ['Rye order for the bakery'])).toBe('rye');
+    expect(matchPrivateWords(['rye'], ['fryer timer'])).toBeNull();
+    expect(matchPrivateWords(['rye'], ['ryegrass seed list'])).toBeNull();
     expect(matchPrivateWords(['Marigold'], ['the marigold case'])).toBe('Marigold');
   });
 
   it('a phrase matches across any run of spaces', () => {
-    expect(matchPrivateWords(['performance review'], ['Write my performance\n  review'])).toBe('performance review');
+    expect(matchPrivateWords(['shelf labels'], ['Print the shelf\n  labels'])).toBe('shelf labels');
   });
 
   it('an entry holding CJK text matches anywhere (no word breaks)', () => {
@@ -37,7 +37,7 @@ describe('private words', () => {
   });
 
   it('checks every text given and none when the list is empty', () => {
-    expect(matchPrivateWords(['health'], ['Fix login', undefined, 'my health check'])).toBe('health');
+    expect(matchPrivateWords(['garden'], ['Fix login', undefined, 'the garden seed list'])).toBe('garden');
     expect(matchPrivateWords([], ['anything'])).toBeNull();
     expect(matchPrivateWords(undefined, ['anything'])).toBeNull();
   });
@@ -45,9 +45,9 @@ describe('private words', () => {
 
 describe('the model verdict', () => {
   it('reads pass or fail, with a reason (and the earlier private form)', () => {
-    expect(parseVerdict('{"pass": false, "reason": "own promotion"}')).toEqual({ private: true, reason: 'own promotion' });
+    expect(parseVerdict('{"pass": false, "reason": "own seed list"}')).toEqual({ private: true, reason: 'own seed list' });
     expect(parseVerdict('{"pass": true, "reason": "team work"}')).toEqual({ private: false, reason: 'team work' });
-    expect(parseVerdict('{"private": true, "reason": "health"}')).toEqual({ private: true, reason: 'health' });
+    expect(parseVerdict('{"private": true, "reason": "garden"}')).toEqual({ private: true, reason: 'garden' });
   });
 
   it('reads the JSON asked for, also inside prose', () => {
@@ -97,7 +97,7 @@ describe('a /pattern/ that could freeze the server is not used', () => {
   it('nested quantifiers and back-references are refused; ordinary patterns are kept', async () => {
     const { slowPattern } = await import('../../../src/core/private-tasks/private-words.js');
     for (const p of ['(a+)+', '(\\w+\\s?)*$', '((a+))+', '(?:x*y)+', '(a|b+){2,}', '(a)\\1']) expect(slowPattern(p), p).toBe(true);
-    for (const p of ['\\bmarigold\\b', 'pay(roll)?', '(alpha|beta) review', '[a-z]+ case', '\\(x+\\)+']) expect(slowPattern(p), p).toBe(false);
+    for (const p of ['\\bmarigold\\b', 'seed(ling)?', '(alpha|beta) review', '[a-z]+ case', '\\(x+\\)+']) expect(slowPattern(p), p).toBe(false);
     expect(invalidPrivateWords(['/(\\w+\\s?)+$/', '/marigold/'])).toEqual(['/(\\w+\\s?)+$/']);
   });
 

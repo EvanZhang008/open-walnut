@@ -12,13 +12,13 @@ const MAP: MoveMap = { exact: { 'notes/clash.md': 'notes/notes/clash.md' }, rule
 
 describe('pairMoves', () => {
   it('pairs by the map: a rule, an exact entry, and the old place of a key the record names', () => {
-    const before = byKey([e('acme/a.md', 'h1'), e('family/b.md', 'h2'), e('notes/clash.md', 'h3'), e('Old Case/c.md', 'h4')])
-    const now = [e('projects/Acme/notes/a.md', 'x1'), e('notes/family/b.md', 'x2'), e('notes/notes/clash.md', 'x3'), e('renamed/c.md', 'x4')]
-    const look = { ...vaultMoveLookups(MAP), before: (k: string) => (k === 'renamed/c.md' ? 'old case/c.md' : null) }
+    const before = byKey([e('acme/a.md', 'h1'), e('garden/b.md', 'h2'), e('notes/clash.md', 'h3'), e('Old Shed/c.md', 'h4')])
+    const now = [e('projects/Acme/notes/a.md', 'x1'), e('notes/garden/b.md', 'x2'), e('notes/notes/clash.md', 'x3'), e('renamed/c.md', 'x4')]
+    const look = { ...vaultMoveLookups(MAP), before: (k: string) => (k === 'renamed/c.md' ? 'old shed/c.md' : null) }
     expect(pairMoves(before, now, look).sort()).toEqual([
-      ['Old Case/c.md', 'renamed/c.md'],
+      ['Old Shed/c.md', 'renamed/c.md'],
       ['acme/a.md', 'projects/Acme/notes/a.md'],
-      ['family/b.md', 'notes/family/b.md'],
+      ['garden/b.md', 'notes/garden/b.md'],
       ['notes/clash.md', 'notes/notes/clash.md'],
     ])
   })

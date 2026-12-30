@@ -1,7 +1,7 @@
 /**
  * A plugin's program runs on the board (plugin API `sessionImports.include`) are that program's
- * work, not a person's outside session (2026-11-19: 89 of them sat in one user's Needs you, and the
- * project's VP was told "A task you follow ... stopped" for every one). One durable fact, the
+ * work, not a person's outside session: they must not fill Needs you, and the project's VP must not
+ * be told "A task you follow ... stopped" for each one. One durable fact, the
  * PROGRAM_RUN_TAG machine tag, and its three readers:
  *   - the importer mints a claimed run with it, filed NEED_ACTION and read, stamps the claimed runs an
  *     older build filed without it, and adoption (a person's message into the session) takes it off;
@@ -431,7 +431,7 @@ describe("a program's run a plugin's job runs in Walnut (PLUGIN_RUN_TAG)", () =>
     expect(await statusOfStored(ended, SID)).toMatchObject({ state: 'waiting', kind: 'outside', waitingOn: PROGRAM_RUN_WAIT });
     const input = statusInputOf(ended, { sessions: new Map([[SID, { processStatus: 'idle', taskId: run.id }]]), letters: new Map(), choices: new Map(), requestsFrom: new Map(), triggers: new Map(), schedules: new Map(), titles: new Map(), sessionsOf: new Map([[run.id, [SID]]]) });
     expect(input.programRun).toBe(true);
-    expect(deriveUserStatus({ ...input, openLetter: 'Approve the refund' })).toMatchObject({ state: 'needs', source: 'letter' });
+    expect(deriveUserStatus({ ...input, openLetter: 'Approve the rye order' })).toMatchObject({ state: 'needs', source: 'letter' });
     expect(deriveUserStatus({ ...input, pendingPermissionTool: 'AskUserQuestion' })).toMatchObject({ state: 'needs', source: 'prompt' });
     expect(deriveUserStatus({ ...input, markedByPerson: true })).toMatchObject({ state: 'needs' });
     // The same turn end of a regular task is the user's to read.

@@ -178,7 +178,7 @@ describe('private tasks against a sync plugin', () => {
     await new Promise((r) => setTimeout(r, 20));
     await updateTask(task.id, {}, { source: 'api' }).catch(() => {});
     const { updateDescription } = await import('../../../src/core/task-manager.js');
-    await updateDescription(task.id, 'ask about my zephyr plan');
+    await updateDescription(task.id, 'ask about the zephyr paper boat');
     releaseFirst();
     await settleSyncGates();
     const after = await getTask(task.id);
@@ -438,7 +438,7 @@ describe('private tasks against a sync plugin', () => {
 
     it('a text still changing at the last try is released on the text judged; the new text is judged at its push', async () => {
       const { updateDescription } = await import('../../../src/core/task-manager.js');
-      const next = ['second', 'third', 'about my zephyr plan'];
+      const next = ['second', 'third', 'about the zephyr paper boat'];
       // The check may start before addTask has answered with the id.
       let created!: (id: string) => void;
       const taskId = new Promise<string>((r) => { created = r; });
@@ -453,7 +453,7 @@ describe('private tasks against a sync plugin', () => {
       await settleBackgroundPushes();
       await settleEditStops();
       const after = await getTask(task.id);
-      expect(after.description).toBe('about my zephyr plan');
+      expect(after.description).toBe('about the zephyr paper boat');
       expect(after.source).toBe('local');
       expect(after.sync_hold).toMatchObject({ state: 'private', by: 'model' });
       expect(sentTexts(sync)).not.toContain('zephyr');
@@ -463,10 +463,10 @@ describe('private tasks against a sync plugin', () => {
       let release!: () => void;
       const gate = new Promise<void>((r) => { release = r; });
       verdict = async (input) => {
-        if (input.title === 'Zephyr review packet') { await gate; return { private: true, reason: 'a private matter' }; }
+        if (input.title === 'Zephyr boat sketch') { await gate; return { private: true, reason: 'a private matter' }; }
         return { private: false, reason: 'team work' };
       };
-      const { task: parent } = await addTask({ title: 'Zephyr review packet', project: PROJECT });
+      const { task: parent } = await addTask({ title: 'Zephyr boat sketch', project: PROJECT });
       const { task: child } = await addTask({ title: 'Draft the summary', project: PROJECT, parent_task_id: parent.id });
       expect(child.sync_hold?.state).toBe('checking');
       await new Promise((r) => setTimeout(r, 30));

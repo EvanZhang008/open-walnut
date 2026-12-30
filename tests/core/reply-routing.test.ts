@@ -3,7 +3,7 @@
  *
  * The address on a request row is the session that REGISTERED it, and that is
  * not the same thing as the session the human is reading. 2026-09-11:
- * `rq-8e37b02f` was registered by `c6ce9199`, the human forked it and carried on
+ * `rq-8e37b02f` was registered by `ab0210cd`, the human forked it and carried on
  * in the fork (a new task), and the answer six minutes later was filed in the
  * idle original. These tests pin the ladder that closes that gap AND the rung
  * that must never change: a live asker resolves to itself, silently.
@@ -154,16 +154,16 @@ describe('resolveReplyDestination — a live fork of the asker', () => {
   it('delivers to the fork even though the fork carries a DIFFERENT task', async () => {
     // The 2026-09-11 shape exactly.
     sessions = [
-      rec('c6ce9199', { taskId: 'msgetfbj', process_status: 'stopped', lastActiveAt: T(1) }),
-      rec('db7ba385', {
-        taskId: 'mtwcbm2m', process_status: 'idle',
-        forkedFromSessionId: 'c6ce9199', lastActiveAt: T(5),
+      rec('ab0210cd', { taskId: 'msgetfbj', process_status: 'stopped', lastActiveAt: T(1) }),
+      rec('ab0079cd', {
+        taskId: 'mab158cd', process_status: 'idle',
+        forkedFromSessionId: 'ab0210cd', lastActiveAt: T(5),
       }),
     ];
 
-    const dest = await resolveReplyDestination('c6ce9199');
+    const dest = await resolveReplyDestination('ab0210cd');
 
-    expect(dest?.session.claudeSessionId).toBe('db7ba385');
+    expect(dest?.session.claudeSessionId).toBe('ab0079cd');
     expect(dest?.reason).toBe('live-fork');
   });
 

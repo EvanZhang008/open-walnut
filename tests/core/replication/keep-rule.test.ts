@@ -16,25 +16,25 @@ const daemon = createHostReplica({
   keyOf: (v) => v.replace(/[^a-z0-9]/gi, '_'), hash: (s) => s.slice(0, 12), log: () => {},
 })
 
-const ENTRIES = ['health', 'Finance/Taxes', 'journal/2026-10-01.md', ' /work/plans/ ', './drafts', 'a\\b', '', 'Notes.md']
+const ENTRIES = ['garden', 'Bakery/Rye', 'journal/2000-01-01.md', ' /work/plans/ ', './drafts', 'a\\b', '', 'Notes.md']
 const PATHS = [
-  'health/Checkup.md', 'HEALTH/x/y.md', 'healthy/a.md', 'health.md', 'health',
-  'Finance/Taxes.md', 'finance/taxes.md', 'Finance/Taxes/2025.md', 'Finance/Taxes 2025.md',
-  'journal/2026-10-01.md', 'journal/2026-10-01.md.md', 'journal/2026-10-02.md',
-  'work/plans/q1.md', 'work/plansx.md', 'drafts/a.md', 'a/b/c.md', 'a/bc.md', 'Notes.md', 'notes.md', 'Notes.md.md',
-  'pictures/health/xray.png', 'health/xray.png',
+  'garden/Seeds.md', 'GARDEN/x/y.md', 'gardens/a.md', 'garden.md', 'garden',
+  'Bakery/Rye.md', 'bakery/rye.md', 'Bakery/Rye/1000.md', 'Bakery/Rye 1000.md',
+  'journal/2000-01-01.md', 'journal/2000-01-01.md.md', 'journal/2000-01-02.md',
+  'work/plans/a.md', 'work/plansx.md', 'drafts/a.md', 'a/b/c.md', 'a/bc.md', 'Notes.md', 'notes.md', 'Notes.md.md',
+  'pictures/garden/beds.png', 'garden/beds.png',
 ]
 
 describe('keep rule', () => {
   it('a folder and everything under it, one note with or without .md, any case', () => {
-    expect(leftOut('health/Checkup.md', ['health'])).toBe(true)
-    expect(leftOut('Health/sub/a.md', ['health'])).toBe(true)
-    expect(leftOut('healthy/a.md', ['health'])).toBe(false)
-    expect(leftOut('health.md', ['health'])).toBe(true)
-    expect(leftOut('Finance/Taxes.md', ['finance/taxes'])).toBe(true)
-    expect(leftOut('Finance/Taxes 2025.md', ['finance/taxes'])).toBe(false)
-    expect(leftOut('journal/2026-10-01.md', ['journal/2026-10-01.md'])).toBe(true)
-    expect(leftOut('journal/2026-10-01.md.md', ['journal/2026-10-01.md'])).toBe(false)
+    expect(leftOut('garden/Seeds.md', ['garden'])).toBe(true)
+    expect(leftOut('Garden/sub/a.md', ['garden'])).toBe(true)
+    expect(leftOut('gardens/a.md', ['garden'])).toBe(false)
+    expect(leftOut('garden.md', ['garden'])).toBe(true)
+    expect(leftOut('Bakery/Rye.md', ['bakery/rye'])).toBe(true)
+    expect(leftOut('Bakery/Rye 1000.md', ['bakery/rye'])).toBe(false)
+    expect(leftOut('journal/2000-01-01.md', ['journal/2000-01-01.md'])).toBe(true)
+    expect(leftOut('journal/2000-01-01.md.md', ['journal/2000-01-01.md'])).toBe(false)
     expect(leftOut('anything.md', [])).toBe(false)
   })
 
@@ -43,7 +43,7 @@ describe('keep rule', () => {
     expect(cleanKeepEntry('./drafts')).toBe('drafts')
     expect(cleanKeepEntry('a\\b')).toBe('a/b')
     expect(cleanKeepEntries(['', ' ', 'x', 3])).toEqual(['x', '3'])
-    expect(cleanKeepEntries('health')).toEqual([])
+    expect(cleanKeepEntries('garden')).toEqual([])
   })
 
   it('the daemon twin answers the same for every entry and path', () => {
@@ -56,17 +56,17 @@ describe('keep rule', () => {
 
 describe('a picture the copy does not have', () => {
   it('may be left out only where the entries reach: by its path, from the note\'s folder, or anywhere for a bare name', () => {
-    const left = ['health', 'work/review.md']
+    const left = ['garden', 'library/labels.md']
     // Nothing left out: always a plain miss.
     expect(pictureMayBeLeftOut('scan.png', 'notes/a.md', [])).toBe(false)
     // A path into a left-out folder, as written or from the note's folder.
-    expect(pictureMayBeLeftOut('health/_attachment/xray.png', 'daily/2026-10-22.md', left)).toBe(true)
-    expect(pictureMayBeLeftOut('_attachment/xray.png|300', 'Health/Checkup.md', left)).toBe(true)
-    expect(pictureMayBeLeftOut('../health/xray.png', 'daily/today.md', left)).toBe(true)
+    expect(pictureMayBeLeftOut('garden/_attachment/beds.png', 'daily/2000-01-03.md', left)).toBe(true)
+    expect(pictureMayBeLeftOut('_attachment/beds.png|300', 'Garden/Seeds.md', left)).toBe(true)
+    expect(pictureMayBeLeftOut('../garden/beds.png', 'daily/today.md', left)).toBe(true)
     // A path elsewhere: a broken link, 404.
-    expect(pictureMayBeLeftOut('_attachment/plan.png', 'work/plan.md', left)).toBe(false)
-    expect(pictureMayBeLeftOut('../work/x.png', 'daily/today.md', left)).toBe(false)
+    expect(pictureMayBeLeftOut('_attachment/plan.png', 'library/plan.md', left)).toBe(false)
+    expect(pictureMayBeLeftOut('../library/x.png', 'daily/today.md', left)).toBe(false)
     // A bare name resolves anywhere in the vault: it may be in a left-out folder.
-    expect(pictureMayBeLeftOut('xray.png', 'daily/today.md', left)).toBe(true)
+    expect(pictureMayBeLeftOut('beds.png', 'daily/today.md', left)).toBe(true)
   })
 })

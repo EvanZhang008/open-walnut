@@ -56,7 +56,7 @@ const RELAY = '3'.repeat(64)
 const ANON = '4'.repeat(64)
 const API_KEY_ROW = '5'.repeat(64)
 const REVOKED_EXPO = 'ExponentPushToken[acme-revoked]'
-const CONTENT = { title: 'New letter: Marina trip', body: 'Pack the devbox charger', data: { kind: 'letter' } }
+const CONTENT = { title: 'New letter: Garden seed list', body: 'Water the beds', data: { kind: 'letter' } }
 
 const at = (minutesAgo: number) => new Date(Date.now() - minutesAgo * 60_000).toISOString()
 /** One fixed time, so the rows the sender reads and the rows on disk match exactly. */

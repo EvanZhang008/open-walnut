@@ -90,7 +90,7 @@ describe('a kept task\'s routine keeps its clock off a host', () => {
   })
 
   it('kept fixture: triggers.configure clock: a kept task\'s routine is never handed to a host, and one it holds is given back; a kept task running there keeps its own', async () => {
-    const kept = (await addTask({ title: 'Appraisal notes', project: 'Work' })).task
+    const kept = (await addTask({ title: 'Weather notes', project: 'Work' })).task
     const open = (await addTask({ title: 'Open work', project: 'Work' })).task
     const keptHere = (await addTask({ title: 'Kept, runs here', project: 'Work' })).task
     await createSessionRecord(randomUUID(), keptHere.id, 'Work', WALNUT_HOME, { host: HOST })

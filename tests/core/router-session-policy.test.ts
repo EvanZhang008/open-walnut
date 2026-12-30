@@ -48,9 +48,9 @@ describe('routerAreaProfile', () => {
     expect(prompt).not.toMatch(/new_task_title/)
   })
 
-  // 2026-11-16: a workshop invitation went to the person as a letter while the
-  // owning task was right there, so the router must find the owning task before it writes a letter;
-  // 2026-11-17: one search for every task alike, candidates checked one by one until one owns the item.
+  // An item that belongs to an existing task must reach that task, not the person as a letter, so the
+  // router looks for the owning task before it writes one. One search covers every task alike, and
+  // candidates are checked one by one until one owns the item.
   it('tells the router to search every task, check each candidate and keep looking before a letter', () => {
     const prompt = routerAreaProfile('personal').systemPrompt ?? ''
     const search = prompt.indexOf('1) Search all of the person\'s tasks')
@@ -64,7 +64,7 @@ describe('routerAreaProfile', () => {
     expect(prompt).toMatch(/Every task counts alike, whatever its role, open or finished/)
     expect(prompt).not.toMatch(/\bVP\b/)
     expect(prompt).toMatch(/Never add a conflict, mistake or risk you have not checked/)
-    // 2026-11-21: no forward of a mail the person already has; codes and bills never become a letter.
+    // A mail the person already has is not forwarded; codes and bills never become a letter.
     expect(prompt).toMatch(/not_routed and keep_in_mail: true/)
     expect(prompt).toMatch(/Never for_user: a one-time or sign-in code/)
     expect(prompt).not.toMatch(/for_user when the person must act or know \(a bill, a code/)
@@ -114,8 +114,8 @@ describe('isRouterAreaSession', () => {
     ['another area\'s profile', record({ profile: routerAreaProfile(WORK.id) })],
     ['the area id alone changed', withProfile((p) => ({ ...p, areaId: WORK.id }))],
     ['no area id', withProfile((p) => ({ ...p, areaId: undefined }))],
-    ['a remote host', record({ host: 'devbox' })],
-    ['a local record against a remote area', record(), area('personal', 'devbox')],
+    ['a remote host', record({ host: 'box-one' })],
+    ['a local record against a remote area', record(), area('personal', 'box-one')],
     ['the codex engine', record({ engine: 'codex' })],
     ['the gemini engine', record({ engine: 'gemini' })],
   ]

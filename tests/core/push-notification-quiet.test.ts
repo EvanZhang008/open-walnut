@@ -5,7 +5,7 @@
  *     while a quiet hold is live, and sends again the moment it clears. None of
  *     its events is a permission ask, so no hold lets any of them through.
  *   - a letter push is skipped with its per-letter summary saying why, an
- *     `action_required` letter too (since 2026-11-17: a focus block must not be
+ *     `action_required` letter too (a focus block must not be
  *     interrupted by anything beyond the app itself); the end of quiet sends ONE push for what waited
  *     (src/core/push/quiet-hold.ts).
  *
@@ -264,8 +264,8 @@ describe('the one push that goes through quiet: the Mac about to stop on battery
 })
 
 describe('a hold that follows a state outside Walnut holds pushes for at most 12 hours (open-hold.ts)', () => {
-  // 2026-12-17: the Mac's Do Not Disturb, turned on from Control Center on Dec 11 and left on,
-  // was mirrored by Rhythm into a hold with no end, and the phone got no push for six days.
+  // Rhythm mirrors a macOS Focus into a hold with no end. A Focus that is switched on and never
+  // switched off would silence the phone indefinitely, so such a hold stops holding pushes after the cap.
   const HOUR = 60 * 60_000
   const RHYTHM = 'plugin:walnut-rhythm'
   const DND = 'macOS Focus: Do Not Disturb'

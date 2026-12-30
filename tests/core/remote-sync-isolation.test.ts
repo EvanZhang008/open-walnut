@@ -2,12 +2,11 @@
  * Remote-sync test isolation — a throwaway server must never write to the user's
  * REAL provider account.
  *
- * The leak this pins (2026-09-02 → 2026-09-08): a temp-home test server copied
- * the user's real config.yaml to get its `hosts` block, which also handed its
- * ms-todo plugin the user's live credentials. A fixture task created against that
- * server was pushed to the user's actual account and created a remote list there;
- * days later the PRODUCTION server's full reconcile pulled that list back and
- * re-created a project the user had deleted, with the fixture task inside it.
+ * The leak this prevents: a temp-home test server that copies a real config.yaml
+ * to get its `hosts` block also hands its ms-todo plugin live credentials. A
+ * fixture task created against that server would be pushed to the live account and
+ * create a remote list there, and a full reconcile on any other server using that
+ * account would then pull the list back as a project, fixture task included.
  *
  * Two independent layers, one per test group here:
  *   1. the predicate (`remoteSyncIsolationReason`) — what makes a process
@@ -109,7 +108,7 @@ describe('the predicate', () => {
     expect(remoteSyncIsolationReason()).toBeNull();
   });
 
-  it('resolves the data dir against the temp dirs once, not on every ask (2026-11-30: 0.7 s of realpathSync on the loop)', () => {
+  it('resolves the data dir against the temp dirs once, not on every ask (realpathSync blocks the event loop)', () => {
     expect(isUnderTempDir(WALNUT_HOME)).toBe(true);
     const calls = _realpathCallsForTesting();
     for (let i = 0; i < 5; i++) expect(isUnderTempDir(WALNUT_HOME)).toBe(true);
@@ -126,8 +125,8 @@ describe('the predicate', () => {
 
 describe('the loader gate', () => {
   it('strips sync + claim from a SHIPPED sync plugin, even fully configured', async () => {
-    // Exactly the leaked shape: real credentials present in the config.
-    pluginConfigs['ms-todo'] = { client_id: 'a-real-looking-client-id' };
+    // The shape that could leak: credentials present in the config.
+    pluginConfigs['ms-todo'] = { client_id: 'example-client-id' };
     await loadPlugins(registry);
 
     const msTodo = registry.get('ms-todo');
@@ -139,15 +138,15 @@ describe('the loader gate', () => {
   });
 
   it('so a task naming any project stays LOCAL — nothing is ever pushed', async () => {
-    pluginConfigs['ms-todo'] = { client_id: 'a-real-looking-client-id' };
+    pluginConfigs['ms-todo'] = { client_id: 'example-client-id' };
     await loadPlugins(registry);
 
     // ms-todo claims EVERY project (priority 0), so without the gate this task
     // would be born source=ms-todo and pushed. Assert the decision at both
     // layers: the registry has no ms-todo claim, and the row that lands is local.
-    expect((await registry.getForProject('Fix Walnut')).id).toBe('local');
-    // The 2026-09-02 command, verbatim in shape: task_create with a project.
-    const { task } = await addTask({ title: 'A8 probe plain', project: 'Fix Walnut' });
+    expect((await registry.getForProject('Garden Beds')).id).toBe('local');
+    // Same shape as a task_create call that names a project.
+    const { task } = await addTask({ title: 'Water the beds', project: 'Garden Beds' });
     expect(task.source).toBe('local');
     expect(task.ext).toBeUndefined();
     expect(fetch).not.toHaveBeenCalled();
@@ -165,7 +164,7 @@ describe('the loader gate', () => {
 
   it('opting in restores the shipped plugin as a task source', async () => {
     process.env.WALNUT_ALLOW_REMOTE_SYNC_IN_TEST = '1';
-    pluginConfigs['ms-todo'] = { client_id: 'a-real-looking-client-id' };
+    pluginConfigs['ms-todo'] = { client_id: 'example-client-id' };
     await loadPlugins(registry);
 
     expect(registry.get('ms-todo')?.hasSync).toBe(true);

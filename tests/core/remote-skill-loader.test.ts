@@ -34,27 +34,27 @@ describe('listRemoteSkills', () => {
   it('discovers plugin skills via remote settings + marketplace manifest', async () => {
     const files: Record<string, string> = {
       '/home/user/.claude/settings.json': JSON.stringify({
-        enabledPlugins: { 'eks-tools@aim': true },
+        enabledPlugins: { 'garden-tools@shed': true },
       }),
       '/home/user/.claude/plugins/known_marketplaces.json': JSON.stringify({
-        aim: { source: { source: 'directory', path: '/home/user/.aim/cc-plugins' } },
+        shed: { source: { source: 'directory', path: '/home/user/.shed/cc-plugins' } },
       }),
-      '/home/user/.aim/cc-plugins/.claude-plugin/marketplace.json': JSON.stringify({
-        plugins: [{ name: 'eks-tools', source: './eks-tools' }],
+      '/home/user/.shed/cc-plugins/.claude-plugin/marketplace.json': JSON.stringify({
+        plugins: [{ name: 'garden-tools', source: './garden-tools' }],
       }),
-      '/home/user/.aim/cc-plugins/eks-tools/skills/eks-investigate-ticket/SKILL.md':
-        skillMd('eks-investigate-ticket', 'Investigate EKS tickets'),
+      '/home/user/.shed/cc-plugins/garden-tools/skills/garden-plan-seeds/SKILL.md':
+        skillMd('garden-plan-seeds', 'Plan the seed list'),
     };
     const dirs: Record<string, string[]> = {
-      '/home/user/.aim/cc-plugins/eks-tools/skills': ['eks-investigate-ticket'],
+      '/home/user/.shed/cc-plugins/garden-tools/skills': ['garden-plan-seeds'],
     };
 
     const skills = await listRemoteSkills(fakeConn(files, dirs));
-    const eks = skills.find((s) => s.dirName === 'eks-investigate-ticket');
-    expect(eks).toMatchObject({
-      dirName: 'eks-investigate-ticket',
-      description: 'Investigate EKS tickets',
-      plugin: 'eks-tools@aim',
+    const planSeeds = skills.find((s) => s.dirName === 'garden-plan-seeds');
+    expect(planSeeds).toMatchObject({
+      dirName: 'garden-plan-seeds',
+      description: 'Plan the seed list',
+      plugin: 'garden-tools@shed',
     });
   });
 
@@ -72,29 +72,29 @@ describe('listRemoteSkills', () => {
   it('discovers flat ~/.claude/skills and plugin skills, keyed the way the CLI names them (flat listed first)', async () => {
     const files: Record<string, string> = {
       '/home/user/.claude/settings.json': JSON.stringify({
-        enabledPlugins: { 'p@aim': true },
+        enabledPlugins: { 'p@shed': true },
       }),
       '/home/user/.claude/plugins/known_marketplaces.json': JSON.stringify({
-        aim: { source: { source: 'directory', path: '/home/user/.aim/cc-plugins' } },
+        shed: { source: { source: 'directory', path: '/home/user/.shed/cc-plugins' } },
       }),
-      '/home/user/.aim/cc-plugins/.claude-plugin/marketplace.json': JSON.stringify({
+      '/home/user/.shed/cc-plugins/.claude-plugin/marketplace.json': JSON.stringify({
         plugins: [{ name: 'p', source: './p' }],
       }),
       // same dirName "dup" in both a flat skill and the plugin
       '/home/user/.claude/skills/dup/SKILL.md': skillMd('dup', 'flat version'),
-      '/home/user/.aim/cc-plugins/p/skills/dup/SKILL.md': skillMd('dup', 'plugin version'),
-      '/home/user/.aim/cc-plugins/p/skills/only-plugin/SKILL.md': skillMd('only-plugin', 'plugin only'),
+      '/home/user/.shed/cc-plugins/p/skills/dup/SKILL.md': skillMd('dup', 'plugin version'),
+      '/home/user/.shed/cc-plugins/p/skills/only-plugin/SKILL.md': skillMd('only-plugin', 'plugin only'),
     };
     const dirs: Record<string, string[]> = {
       '/home/user/.claude/skills': ['dup'],
-      '/home/user/.aim/cc-plugins/p/skills': ['dup', 'only-plugin'],
+      '/home/user/.shed/cc-plugins/p/skills': ['dup', 'only-plugin'],
     };
 
     const skills = await listRemoteSkills(fakeConn(files, dirs));
     // The CLI knows `dup` (flat) AND `p:dup` (plugin) as two commands, so both
     // survive; the flat one is listed first so a fold by bare name shadows the
     // plugin copy, as the discovery palette does.
-    expect(skills.map((s) => `${s.plugin}:${s.dirName}`)).toEqual(['__flat__:dup', 'p@aim:dup', 'p@aim:only-plugin']);
+    expect(skills.map((s) => `${s.plugin}:${s.dirName}`)).toEqual(['__flat__:dup', 'p@shed:dup', 'p@shed:only-plugin']);
     expect(skills.find((s) => s.dirName === 'dup')?.description).toBe('flat version');
   });
 
@@ -106,10 +106,10 @@ describe('listRemoteSkills', () => {
   it('skips plugins whose dir cannot be resolved', async () => {
     const files: Record<string, string> = {
       '/home/user/.claude/settings.json': JSON.stringify({
-        enabledPlugins: { 'ghost@aim': true },
+        enabledPlugins: { 'ghost@shed': true },
       }),
       '/home/user/.claude/plugins/known_marketplaces.json': JSON.stringify({
-        aim: { source: { source: 'directory', path: '/home/user/.aim/cc-plugins' } },
+        shed: { source: { source: 'directory', path: '/home/user/.shed/cc-plugins' } },
       }),
       // no marketplace.json, no convention dir → unresolvable
     };
@@ -120,14 +120,14 @@ describe('listRemoteSkills', () => {
 
 describe('listRemoteProjectCommands', () => {
   it('lists flat + nested project commands from {cwd}/.claude/commands', async () => {
-    const cwd = '/workplace/proj';
+    const cwd = '/srv/proj';
     const files: Record<string, string> = {
-      '/workplace/proj/.claude/commands/deploy.md': '---\ndescription: Deploy it\n---\nrun',
-      '/workplace/proj/.claude/commands/review/pr.md': '---\ndescription: Review PR\n---\nrun',
+      '/srv/proj/.claude/commands/deploy.md': '---\ndescription: Deploy it\n---\nrun',
+      '/srv/proj/.claude/commands/review/pr.md': '---\ndescription: Review PR\n---\nrun',
     };
     const dirs: Record<string, string[]> = {
-      '/workplace/proj/.claude/commands': ['deploy.md', 'review'],
-      '/workplace/proj/.claude/commands/review': ['pr.md'],
+      '/srv/proj/.claude/commands': ['deploy.md', 'review'],
+      '/srv/proj/.claude/commands/review': ['pr.md'],
     };
 
     const cmds = await listRemoteProjectCommands(fakeConn(files, dirs), cwd);
@@ -136,7 +136,7 @@ describe('listRemoteProjectCommands', () => {
   });
 
   it('returns empty when no commands dir', async () => {
-    const cmds = await listRemoteProjectCommands(fakeConn({}, {}), '/workplace/proj');
+    const cmds = await listRemoteProjectCommands(fakeConn({}, {}), '/srv/proj');
     expect(cmds).toEqual([]);
   });
 });
@@ -153,12 +153,12 @@ describe('a failed link', () => {
 
   it('a lost link fails every remote listing instead of reading as empty', async () => {
     await expect(listRemoteSkills(failing(true))).rejects.toThrow(/the link stopped answering/);
-    await expect(listRemoteProjectCommands(failing(true), '/workplace/proj')).rejects.toThrow(/the link stopped answering/);
-    await expect(listRemoteProjectSkills(failing(true), '/workplace/proj')).rejects.toThrow(/the link stopped answering/);
+    await expect(listRemoteProjectCommands(failing(true), '/srv/proj')).rejects.toThrow(/the link stopped answering/);
+    await expect(listRemoteProjectSkills(failing(true), '/srv/proj')).rejects.toThrow(/the link stopped answering/);
   });
 
   it('an error that is not the link still reads as missing', async () => {
     expect(await listRemoteSkills(failing(false))).toEqual([]);
-    expect(await listRemoteProjectCommands(failing(false), '/workplace/proj')).toEqual([]);
+    expect(await listRemoteProjectCommands(failing(false), '/srv/proj')).toEqual([]);
   });
 });

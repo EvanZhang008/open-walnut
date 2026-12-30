@@ -3,10 +3,10 @@
  * search all tasks alike, check each candidate, keep looking, and only then write to the person.
  * No VP tier: no list of VPs to pick from, no "else the VP of its project, else Main".
  *
- * Why (decision 2026-11-17): a VP tier is confusing and hides owners. Any task may own an item, so
- * the router searches for candidates and confirms that one owns the message before routing, moving on
- * to the next when it does not. What went wrong: a workshop invitation went to the person as a
- * letter while an ordinary task owned it, because the router was handed only the VPs.
+ * Why: a VP tier is confusing and hides owners. Any task may own an item, so the router searches for
+ * candidates and confirms that one owns the message before routing, moving on to the next when it
+ * does not. A router handed only the VPs would write a letter to the person about an item that an
+ * ordinary task owns.
  *
  * The class guard reads every router source file and every op a router uses: a new text that
  * brings back a VP tier fails here. All names below are invented.
@@ -82,7 +82,7 @@ describe('one way to find an owner, for every router', () => {
       routers: [{ taskId: 'router', areaId: 'cafe-one-process', paused: false }],
       items: [], openItems: [{ source, areaId: 'cafe-one-process' }],
     }
-    const context = await routerContext({ source, key: routerKey(source), sender: 'robin@maple-cafe.example.invalid', subject: 'Round 1 tasting' }, areas, true)
+    const context = await routerContext({ source, key: routerKey(source), sender: 'alice@maple-cafe.example.invalid', subject: 'Rye order' }, areas, true)
     expect(context).not.toHaveProperty('owners')
     expect(String(context.instructions)).toContain(ROUTER_DECISION_RULES)
   })

@@ -1,7 +1,7 @@
 /**
  * The leader's privacy (host-private.ts hostPrivacyNow) is worked out once per change of the task
- * and session stores: every host slice and copy round asks, and each read walked every task and
- * session (2026-11-24: a tenth of the CPU in a 5.7 GB burst after a restart). A change of either
+ * and session stores: every host slice and copy round asks, and a read that walks every task and
+ * session each time costs too much CPU when many rounds run after a restart. A change of either
  * store, a kept flag set or cleared, a new session of a kept task, is read at once.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -16,7 +16,7 @@ import { addTask, setTaskSyncHold, taskStoreForReplica } from '../../../src/core
 import { createSessionRecord } from '../../../src/core/session-tracker.js'
 import { hostPrivacyNow, _resetHostPrivacyMemoForTesting } from '../../../src/core/replication/host-private.js'
 
-const HOLD = { target: 'acme', state: 'chosen' as const, at: '2026-11-21T00:00:00.000Z' }
+const HOLD = { target: 'acme', state: 'chosen' as const, at: '2026-01-01T00:00:00.000Z' }
 
 beforeEach(() => {
   fs.rmSync(WALNUT_HOME, { recursive: true, force: true })
@@ -25,7 +25,7 @@ beforeEach(() => {
 
 describe('hostPrivacyNow follows the stores', () => {
   it('reads the same answer until a store changes, and each caller gets its own derived', async () => {
-    const kept = (await addTask({ title: 'Appraisal notes', project: 'Work' })).task
+    const kept = (await addTask({ title: 'Seed list notes', project: 'Work' })).task
     const open = (await addTask({ title: 'Open worker', project: 'Work' })).task
     expect((await hostPrivacyNow()).tasks.size).toBe(0)
 
@@ -40,7 +40,7 @@ describe('hostPrivacyNow follows the stores', () => {
     await createSessionRecord(sid, kept.id, 'Work', WALNUT_HOME)
     expect((await hostPrivacyNow()).sessions.has(sid)).toBe(true)
 
-    const child = (await addTask({ title: 'Appraisal follow-up', project: 'Work', parent_task_id: kept.id })).task
+    const child = (await addTask({ title: 'Seed list follow-up', project: 'Work', parent_task_id: kept.id })).task
     expect((await hostPrivacyNow()).tasks.has(child.id)).toBe(true)
     expect((await hostPrivacyNow()).tasks.has(open.id)).toBe(false)
 
@@ -55,9 +55,9 @@ describe('hostPrivacyNow follows the stores', () => {
 })
 
 describe('hostPrivacyNow(rows), the replica round\'s form', () => {
-  // 2026-12-05: every task replica round asked with its own copy of the list, about 5 MB each.
+  // Every task replica round asks with its own copy of the list, so the memo compares the row objects.
   it('the same row objects give the same answer; a changed row, a new session or a released hold is read at once', async () => {
-    const kept = (await addTask({ title: 'Appraisal notes', project: 'Work' })).task
+    const kept = (await addTask({ title: 'Seed list notes', project: 'Work' })).task
     await addTask({ title: 'Open worker', project: 'Work' })
     await setTaskSyncHold(kept.id, HOLD)
     const rows = async () => [...(await taskStoreForReplica()).tasks]
@@ -71,7 +71,7 @@ describe('hostPrivacyNow(rows), the replica round\'s form', () => {
     await createSessionRecord(sid, kept.id, 'Work', WALNUT_HOME)
     expect((await hostPrivacyNow(await rows())).sessions.has(sid)).toBe(true)
 
-    const child = (await addTask({ title: 'Appraisal follow-up', project: 'Work', parent_task_id: kept.id })).task
+    const child = (await addTask({ title: 'Seed list follow-up', project: 'Work', parent_task_id: kept.id })).task
     expect((await hostPrivacyNow(await rows())).tasks.has(child.id)).toBe(true)
 
     await setTaskSyncHold(kept.id, null)

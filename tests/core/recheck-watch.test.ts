@@ -10,7 +10,7 @@ import { parseTriggerWatch } from '../../src/core/routines/trigger-watches.js'
 describe('recheck watch', () => {
   it('accepts "ask", a letter id or "own", nothing else', () => {
     expect(parseTriggerWatch('ask')).toEqual({ kind: 'user', what: 'ask' })
-    expect(parseTriggerWatch(' lt-mvszyub6-c1ec46 ')).toEqual({ kind: 'user', what: 'lt-mvszyub6-c1ec46' })
+    expect(parseTriggerWatch(' lt-aaaaaaaaaaa0089 ')).toEqual({ kind: 'user', what: 'lt-aaaaaaaaaaa0089' })
     expect(parseTriggerWatch(' own ')).toEqual({ kind: 'own' })
     for (const none of ['', null, undefined]) expect(parseTriggerWatch(none)).toBeNull()
     for (const bad of ['the ask', 'rq-1234', 'lt-', 42, 'owned']) expect(parseTriggerWatch(bad)).toBe('invalid')

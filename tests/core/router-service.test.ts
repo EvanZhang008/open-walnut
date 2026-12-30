@@ -39,9 +39,9 @@ const P_ITEM_2 = mail(SHARED, 'INBOX:1:12')
 /** A whole question card (person-gate.ts): deadline a few days ahead, why only the person, one question, options. */
 const CARD = {
   forUser: true as const,
-  ask: 'Sign the dock lease renewal before it lapses?',
+  ask: 'Sign the boat race entry before it lapses?',
   deadline: new Date(Date.now() + 5 * 24 * 3600 * 1000).toISOString().slice(0, 10),
-  onlyPerson: 'The lease is in the person\'s own name and needs their signature.',
+  onlyPerson: 'The entry is in the person\'s own name and needs their signature.',
   options: [{ label: 'I will sign it today' }, { label: 'Let it lapse' }],
 }
 const W_ITEM = mail(SHARED, 'INBOX:1:20')
@@ -283,13 +283,13 @@ describe('a route inside one Area', () => {
     const letter = vi.fn(async () => 'lt-fixture')
     const d = deps(f, { letter })
     const key = routerKey(P_ITEM)
-    const decide = () => routeItem({ source: P_ITEM, ...CARD, reason: 'Only the person can sign the dock lease', text: 'Sign the dock lease by Friday.', byTaskId: 'task-p-router' }, d)
+    const decide = () => routeItem({ source: P_ITEM, ...CARD, reason: 'Only the person can sign the boat race entry', text: 'Sign the boat race entry by Friday.', byTaskId: 'task-p-router' }, d)
     const first = await decide()
     expect(first.fresh).toBe(true)
     expect(first.withheld).toBeUndefined()
-    expect(first.route).toMatchObject({ status: 'not_routed', reason: 'Only the person can sign the dock lease' })
+    expect(first.route).toMatchObject({ status: 'not_routed', reason: 'Only the person can sign the boat race entry' })
     expect(letter).toHaveBeenCalledTimes(1)
-    expect(letter.mock.calls[0]).toEqual(expect.arrayContaining(['personal', expect.objectContaining({ key }), 'Sign the dock lease by Friday.',
+    expect(letter.mock.calls[0]).toEqual(expect.arrayContaining(['personal', expect.objectContaining({ key }), 'Sign the boat race entry by Friday.',
       expect.objectContaining({ ask: CARD.ask, options: CARD.options })]))
     // The same decision again is the same row: no second letter.
     const again = await decide()
@@ -594,7 +594,7 @@ describe('noise the router decides', () => {
     const letter = vi.fn(async () => 'lt-fixture')
     const d = deps(f, { noise, letter, awaitNoise: true })
     await routeItem(input(), d)
-    await routeItem({ source: P_ITEM_2, ...CARD, reason: 'Only the person can sign the dock lease', text: 'Sign it by Friday.', byTaskId: 'task-p-router' }, d)
+    await routeItem({ source: P_ITEM_2, ...CARD, reason: 'Only the person can sign the boat race entry', text: 'Sign it by Friday.', byTaskId: 'task-p-router' }, d)
     expect(noise).not.toHaveBeenCalled()
     await updateRouterAreas(home, (file) => ({ ...file, items: [...file.items, { source: mail(SHARED, 'INBOX:1:13'), areaId: 'personal' }] }))
     areas = await readRouterAreas(home)

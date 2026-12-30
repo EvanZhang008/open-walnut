@@ -5,10 +5,10 @@ import { findSecretsInText } from '../../src/integrations/git-sync-secrets.js';
 import { REDACTED_LINE } from '../../src/core/human-inbox/letter-credentials.js';
 
 it('keeps the reason in the envelope and formats the briefing before original message metadata', () => {
-  const letter = routerLetterContent({ subject: 'Interview\n reminder', sender: 'coordinator@example.invalid' }, { reason: 'Only you can confirm the time.' }, '  - Confirm Thursday\n- Bring your notes  ');
-  expect(letter.subject).toBe('For you: Interview reminder');
-  expect(derivePreview(letter)).toBe('Only you can confirm the time.');
-  expect(letter.markdown).toBe('Only you can confirm the time.\n\n## What needs you\n\n- Confirm Thursday\n- Bring your notes\n\n## Original message\n\n**From:** coordinator@example.invalid  \n**Subject:** Interview reminder');
+  const letter = routerLetterContent({ subject: 'Seed list\n reminder', sender: 'alice@example.invalid' }, { reason: 'Only you can choose the seeds.' }, '  - Choose the bean seeds\n- Label the seed trays  ');
+  expect(letter.subject).toBe('For you: Seed list reminder');
+  expect(derivePreview(letter)).toBe('Only you can choose the seeds.');
+  expect(letter.markdown).toBe('Only you can choose the seeds.\n\n## What needs you\n\n- Choose the bean seeds\n- Label the seed trays\n\n## Original message\n\n**From:** alice@example.invalid  \n**Subject:** Seed list reminder');
 });
 
 it('keeps no-subject and unknown-sender fallbacks and bounds metadata', () => {

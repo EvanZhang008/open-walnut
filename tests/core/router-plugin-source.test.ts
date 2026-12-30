@@ -253,9 +253,9 @@ describe('the router and letters doors a chat plugin uses', () => {
     expect(await other.api.router!.intake('slack', 'T-fixture', [])).toEqual({ taken: false, reason: 'off' })
   })
 
-  it('letters.sensitiveHold holds a personal text and passes ordinary work', async () => {
+  it('letters.sensitiveHold holds a text with a listed phrase and passes a neutral one', async () => {
     const { api } = pluginApi('chat-plugin')
-    expect(await api.letters.sensitiveHold!('Can you review my promotion doc before Friday?')).toMatchObject({ reason: expect.stringContaining('promotion doc') })
+    expect(await api.letters.sensitiveHold!('Word list check: the phrase "promotion doc" is on the list.')).toMatchObject({ reason: expect.stringContaining('promotion doc') })
     expect(await api.letters.sensitiveHold!('The deploy finished, all checks green.')).toBeNull()
     expect(await api.letters.sensitiveHold!(7 as unknown as string)).toBeNull()
   })

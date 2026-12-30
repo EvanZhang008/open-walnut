@@ -202,7 +202,7 @@ describe('githubRunOwner', () => {
 })
 
 describe('the workflow is read apart from the run', () => {
-  // 2026-12-20: a fleet run titled "iOS fleet run mv1r0dds-0599-...-unit" went to another task: GitHub's
+  // 2026-12-20: a fleet run titled "iOS fleet run mab112cd-a112-...-unit" went to another task: GitHub's
   // run `name` is its run-name, so the workflow check compared the title with "iOS fleet run" and failed.
   it('a run whose name is its run-name still names its owner, the workflow read from its workflow id', async () => {
     const d = deps({ 101: ghRun('101', 'workflow_dispatch', `iOS fleet run ${SHORT}-20261220T173047Z-unit`) }, [{ id: SHORT }])

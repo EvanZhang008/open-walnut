@@ -48,8 +48,8 @@ beforeEach(async () => {
 /** A team on host `devbox`: an open lead and worker, a kept task (with a subtask) whose session is on the Mac, and a kept task running here. */
 async function team() {
   const lead = (await addTask({ title: 'Team lead', project: 'Work' })).task
-  const kept = (await addTask({ title: 'Appraisal notes', project: 'Work', parent_task_id: lead.id, description: 'private words' })).task
-  const keptChild = (await addTask({ title: 'Appraisal follow-up', project: 'Work', parent_task_id: kept.id })).task
+  const kept = (await addTask({ title: 'Lighthouse notes', project: 'Work', parent_task_id: lead.id, description: 'private words' })).task
+  const keptChild = (await addTask({ title: 'Lighthouse follow-up', project: 'Work', parent_task_id: kept.id })).task
   const open = (await addTask({ title: 'Open worker', project: 'Work', parent_task_id: lead.id })).task
   const keptHere = (await addTask({ title: 'Kept, runs here', project: 'Work', parent_task_id: lead.id })).task
   const [sLead, sOpen, sKeptHere, sKeptMac] = [randomUUID(), randomUUID(), randomUUID(), randomUUID()]
@@ -59,7 +59,7 @@ async function team() {
   await createSessionRecord(sKeptMac, kept.id, 'Work', WALNUT_HOME)
   await setBoardHtml(keptHere.id, '<html><body>kept board</body></html>', { by: `task:${keptHere.id}` })
   await setBoardHtml(lead.id, '<html><body>team board</body></html>', { by: `task:${lead.id}` })
-  const toKept = await createSessionRequest({ fromSessionId: sLead, toSessionId: sKeptMac, toTaskId: kept.id, text: 'about the appraisal' })
+  const toKept = await createSessionRequest({ fromSessionId: sLead, toSessionId: sKeptMac, toTaskId: kept.id, text: 'about the lighthouse' })
   const fromKeptHere = await createSessionRequest({ fromSessionId: sKeptHere, toSessionId: sLead, text: 'kept asks' })
   const toOpen = await createSessionRequest({ fromSessionId: sLead, toSessionId: sOpen, toTaskId: open.id, text: 'open ask' })
   return { lead, kept, keptChild, open, keptHere, sLead, sOpen, sKeptHere, sKeptMac, toKept, fromKeptHere, toOpen }
@@ -160,17 +160,17 @@ describe('the daemon\'s file copies (replica.sync, attachments.sync) leave a kep
   const write = (abs: string, body: string | Buffer) => { fs.mkdirSync(path.dirname(abs), { recursive: true }); fs.writeFileSync(abs, body) }
 
   async function setup() {
-    const kept = (await addTask({ title: 'Appraisal notes', project: 'Work' })).task
+    const kept = (await addTask({ title: 'Lighthouse notes', project: 'Work' })).task
     const open = (await addTask({ title: 'Open work', project: 'Work' })).task
     const keptSid = randomUUID()
     await createSessionRecord(keptSid, kept.id, 'Work', WALNUT_HOME)
     // The one tree: the vault holds the tasks' own folders.
     setNotesRoot(artifactsDir())
-    write(path.join(artifactsDir(), 'nodes', kept.id, 'notes', 'appraisal.md'), '# Appraisal\nprivate words')
+    write(path.join(artifactsDir(), 'nodes', kept.id, 'notes', 'lighthouse.md'), '# Lighthouse\nprivate words')
     write(path.join(artifactsDir(), 'nodes', kept.id, 'notes', 'scan.png'), Buffer.from([0x89, 0x50, 0x4e, 0x47]))
     write(path.join(artifactsDir(), 'nodes', open.id, 'notes', 'plan.md'), '# Plan')
     write(path.join(artifactsDir(), 'nodes', open.id, 'notes', 'chart.png'), Buffer.from([0x89, 0x50, 0x4e, 0x47, 1]))
-    write(path.join(MEMORY_DIR, 'sessions', 'appraisal-session.md'), `# Session: appraisal\nTask: ${kept.id}\n\n## Summary\nprivate words`)
+    write(path.join(MEMORY_DIR, 'sessions', 'lighthouse-session.md'), `# Session: lighthouse\nTask: ${kept.id}\n\n## Summary\nprivate words`)
     write(path.join(MEMORY_DIR, 'compaction', `${keptSid}.md`), '# snapshot')
     write(path.join(MEMORY_DIR, 'sessions', 'plan-session.md'), `# Session: plan\nTask: ${open.id}\n`)
     write(path.join(MEMORY_DIR, 'MEMORY.md'), '# Memory\n')
@@ -186,7 +186,7 @@ describe('the daemon\'s file copies (replica.sync, attachments.sync) leave a kep
     expect(host.manifests.notes!.some((k) => k.includes(kept.id))).toBe(false)
     const box = fakeTarget(true)
     await syncHostReplica(box)
-    expect(box.manifests.notes).toEqual(expect.arrayContaining([`nodes/${kept.id}/notes/appraisal.md`]))
+    expect(box.manifests.notes).toEqual(expect.arrayContaining([`nodes/${kept.id}/notes/lighthouse.md`]))
   })
 
   it('kept fixture: replica.sync memory: a kept task\'s session summary and its session\'s snapshot stay off a host, the companion takes them', async () => {
@@ -194,17 +194,17 @@ describe('the daemon\'s file copies (replica.sync, attachments.sync) leave a kep
     const host = fakeTarget()
     await syncHostReplica(host)
     expect(host.manifests.memory).toEqual(expect.arrayContaining(['f/sessions/plan-session.md']))
-    expect(host.manifests.memory).not.toContain('f/sessions/appraisal-session.md')
+    expect(host.manifests.memory).not.toContain('f/sessions/lighthouse-session.md')
     expect(host.manifests.memory!.some((k) => k.startsWith('f/compaction/'))).toBe(false)
     const box = fakeTarget(true)
     await syncHostReplica(box)
-    expect(box.manifests.memory).toEqual(expect.arrayContaining(['f/sessions/appraisal-session.md', 'f/sessions/plan-session.md']))
+    expect(box.manifests.memory).toEqual(expect.arrayContaining(['f/sessions/lighthouse-session.md', 'f/sessions/plan-session.md']))
     // Released: they go to the host again.
     await release(kept.id)
     _resetHostReplicaForTesting()
     const again = fakeTarget()
     await syncHostReplica(again)
-    expect(again.manifests.memory).toEqual(expect.arrayContaining(['f/sessions/appraisal-session.md']))
+    expect(again.manifests.memory).toEqual(expect.arrayContaining(['f/sessions/lighthouse-session.md']))
   })
 
   it('kept fixture: attachments.sync files: a kept task\'s pictures stay off a host', async () => {

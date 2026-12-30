@@ -113,11 +113,11 @@ describe('parseQuickTask with Jev (direct-API fast model: parallel merge)', () =
   });
 
   it('a Jev "none" keeps the LLM new-project proposal (escape hatch Jev cannot see)', async () => {
-    sendMessageMock.mockResolvedValue(textResult('{"title":"Plan the move","project":"Seattle Move","project_is_new":true}'));
+    sendMessageMock.mockResolvedValue(textResult('{"title":"Plan the race","project":"Paper Boat Race","project_is_new":true}'));
     decideMock.mockResolvedValue({ project: choice('__none__', 0.9) });
 
-    const { parse } = await parseQuickTask('plan the seattle move', { knownProjects: ['walnut'] });
-    expect(parse.project).toBe('Seattle Move');
+    const { parse } = await parseQuickTask('plan the paper boat race', { knownProjects: ['walnut'] });
+    expect(parse.project).toBe('Paper Boat Race');
     expect(parse.project_is_new).toBe(true);
   });
 
@@ -174,20 +174,20 @@ describe('parseQuickTask with Jev (direct-API fast model: parallel merge)', () =
     sendMessageMock.mockRejectedValue(new Error('model down'));
     decideMock.mockResolvedValue({ priority: choice('immediate', 0.8) });
 
-    const { parse } = await parseQuickTask('call the bank asap');
-    expect(parse).toMatchObject({ title: 'call the bank asap', priority: 'immediate' });
+    const { parse } = await parseQuickTask('water the beds asap');
+    expect(parse).toMatchObject({ title: 'water the beds asap', priority: 'immediate' });
   });
 
   it('rides project summaries into the criteria; bare names stay bare', async () => {
     sendMessageMock.mockResolvedValue(textResult('{"title":"x"}'));
     decideMock.mockResolvedValue({});
 
-    await parseQuickTask('local maple server for fun', {
+    await parseQuickTask('sort the shelf labels for fun', {
       knownProjects: ['Fun', 'walnut'],
-      projectSummaries: { Fun: 'Hobby games and side quests.' },
+      projectSummaries: { Fun: 'Sample games and puzzles.' },
     });
     const [, questions] = decideMock.mock.calls[0] as [string, Record<string, { criteria: Record<string, string> }>];
-    expect(questions.project.criteria.Fun).toBe('File it under the project named "Fun". Hobby games and side quests.');
+    expect(questions.project.criteria.Fun).toBe('File it under the project named "Fun". Sample games and puzzles.');
     // No summary → byte-identical to the pre-summaries criteria text.
     expect(questions.project.criteria.walnut).toBe('File it under the project named "walnut".');
   });

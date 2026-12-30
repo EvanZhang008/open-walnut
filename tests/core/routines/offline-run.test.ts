@@ -4,8 +4,8 @@
  * ClockStartSpec the host's daemon starts from.
  *
  * Why: the org reflections (each VP's "daily reflection" session routine, Main's
- * main-agent one) came due at 20:00/21:00 Pacific while the Mac slept, and nothing
- * ran. The run is a fresh routine-run task working for its owner through Walnut's
+ * main-agent one) can come due while the Mac sleeps, and they must still run.
+ * The run is a fresh routine-run task working for its owner through Walnut's
  * API, never a second conversation of the owner and never a file on the host that
  * only exists on the Mac. Fakes only: no config, no daemon, no model.
  */
@@ -33,7 +33,7 @@ const HOST = 'cloudbox'
 const REMOTE_ACCOUNT = '/home/me'
 const BASE = Date.UTC(2026, 10, 13, 4, 0, 0)
 
-/** The real Platform VP reflection's shape (2026-11-13 store), cut to what matters here. */
+/** A VP reflection prompt: it names a notes path on the Mac, which a detached run must handle. */
 const VP_REFLECTION = [
   'Daily Platform VP reflection. Do it now, as the Platform VP, before 21:00 Pacific.',
   '1. Evidence, today\'s Pacific date only: what bothered the user (task_history rows with sentBy "person").',
@@ -43,7 +43,7 @@ const VP_REFLECTION = [
   '4. The user: only a decision only they can make goes to them (one human_inbox_send letter).',
 ].join('\n')
 
-/** The real Main reflection's shape: a folder with a trailing colon, and a vault-relative note. */
+/** A Main reflection prompt: a folder with a trailing colon, and a vault-relative note. */
 const MAIN_REFLECTION = [
   'Daily reflection for Main.',
   `0. Gather the VPs first. Read today's four VP reflections in ${NOTES}/walnut/reflections:`,
@@ -72,11 +72,11 @@ const mainJob = (prompt = MAIN_REFLECTION): CronJob => ({
 
 const VP: OfflineOwner = {
   id: 'vp-platform', title: 'Platform', project: 'Platform', phase: 'IN_PROGRESS', org_role: 'lead', org_name: 'Platform',
-  org_instructions: { text: 'Answer the user in Chinese. Delegate code work to your teams.', at: '2026-11-10T00:00:00.000Z' },
-  memory: { text: '- CR 2 waits on the release watch go-ahead.', at: '2026-11-12T00:00:00.000Z' },
+  org_instructions: { text: 'Answer the user in short sentences. Delegate code work to your teams.', at: '2026-11-10T00:00:00.000Z' },
+  memory: { text: '- The seed list waits on the watering plan.', at: '2026-11-12T00:00:00.000Z' },
 }
 const MAIN: OfflineOwner = { id: 'main-1', title: 'Main agent', project: 'Ask Walnut', phase: 'IN_PROGRESS', org_role: 'main' }
-const WORKER: OfflineOwner = { id: 'w-1', title: 'Promotion campaign', project: 'Walnut', phase: 'IN_PROGRESS' }
+const WORKER: OfflineOwner = { id: 'w-1', title: 'Paper-boat race', project: 'Walnut', phase: 'IN_PROGRESS' }
 
 /** The owner's saved conversation: a person's long message (over the 4k a tail clips), the agent's answer, a tool row. */
 const LONG_USER = `Please look at the release notes: ${'n'.repeat(6000)} END-OF-LONG`
@@ -162,7 +162,7 @@ describe('offlinePortability: which routines a detached worker may run, item by 
       ['a session routine with no target', sessionJob(VP_REFLECTION, { config: { target: '' } }), undefined, /target/],
       ['empty instructions', sessionJob('   '), VP, /instructions/],
       ['instructions too long to carry', sessionJob('x'.repeat(40 * 1024)), VP, /long/],
-      ['a file outside the notes vault', sessionJob('Read /Users/me/.claude/skills/walnut-promotion/SKILL.md and report.'), VP, /\/Users\/me\/\.claude\/skills/],
+      ['a file outside the notes vault', sessionJob('Read /Users/me/.claude/skills/seed-list/SKILL.md and report.'), VP, /\/Users\/me\/\.claude\/skills/],
       ['a Walnut data file that is not a note', sessionJob(`Read ${MAC_HOME}/tasks/abc/brief.md`), VP, /tasks\/abc/],
       ['a task card pill the Mac expands', sessionJob('Look at <task-ref id="t1" label="x"/>'), VP, /card|pill|ref/],
       ['an invalid placement', sessionJob('Summarize.', { config: { placement: { portable: 'yes' } } }), WORKER, /placement/],
@@ -221,8 +221,8 @@ describe('offlineRoutineStartOf: the spec a host starts a detached run from', ()
     // A write that needs the server is not done.
     expect(ctx).toMatch(/needs the Walnut server[^\n]*not done/i)
     // Its standing words, quoted as reference, with the copy's date, and never as this run's role.
-    expect(ctx).toContain('<owner_instructions at="2026-11-10T00:00:00.000Z">\nAnswer the user in Chinese. Delegate code work to your teams.\n</owner_instructions>')
-    expect(ctx).toContain('<owner_memory at="2026-11-12T00:00:00.000Z">\n- CR 2 waits on the release watch go-ahead.\n</owner_memory>')
+    expect(ctx).toContain('<owner_instructions at="2026-11-10T00:00:00.000Z">\nAnswer the user in short sentences. Delegate code work to your teams.\n</owner_instructions>')
+    expect(ctx).toContain('<owner_memory at="2026-11-12T00:00:00.000Z">\n- The seed list waits on the watering plan.\n</owner_memory>')
     expect(ctx).toMatch(/not your role/i)
     // Never the owner's powers.
     expect(ctx).toMatch(/never complete/i)
@@ -346,7 +346,7 @@ describe('offlineRoutineStartOf: the spec a host starts a detached run from', ()
   })
 
   it('the owner\'s old repo folder never pins it: the run is in the host\'s Walnut home', async () => {
-    const withCwd = { ...VP, cwd: '/Users/me/workplace/repo' } as OfflineOwner
+    const withCwd = { ...VP, cwd: '/Users/me/projects/repo' } as OfflineOwner
     const spec = await offlineRoutineStartOf(sessionJob(VP_REFLECTION), HOST, deps({ tasks: [withCwd] }))
     expect(spec?.cwd).toBe(`${REMOTE_ACCOUNT}/.open-walnut`)
   })
@@ -372,7 +372,7 @@ describe('offlineRoutineStartOf: the spec a host starts a detached run from', ()
     expect(await offlineRoutineStartOf(job, HOST, deps())).toBeNull()
     expect(await offlineRoutineStartOf(job, HOST, deps({ hostTags: async () => null }))).toBeNull()
     const spec = await offlineRoutineStartOf(job, HOST, deps({ hostTags: async () => ['gpu'] }))
-    expect(spec?.context).toContain('"Promotion campaign" (id w-1)')
+    expect(spec?.context).toContain('"Paper-boat race" (id w-1)')
   })
 
   it('a note it names must be in the host\'s copy: no copy, or a note left out of it, is no run', async () => {

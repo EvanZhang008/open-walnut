@@ -1,20 +1,19 @@
 /**
  * The person gate (src/core/router/person-gate.ts): a router letter never repeats a mail the person
- * already has. Until 2026-11-21 the router sent a row of "For you:" letters for a bill, a form, a beta
- * invitation, a password reset and two login codes, all of them already in the person's mailbox, so
- * the letters added nothing.
+ * already has. The mail is in their mailbox, so a letter that only forwards it adds nothing. A letter
+ * goes out only as a question card that the person alone can answer.
  */
 import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { personLetterVerdict, validDeadline, PERSON_DEADLINE_MAX_DAYS } from '../../src/core/router/person-gate.js'
 
-const NOW = Date.parse('2026-11-21T12:00:00Z')
+const NOW = Date.parse('2026-11-22T12:00:00Z')
 const CARD = {
-  ask: 'Sign the dock lease forms before the policy renews?',
+  ask: 'Name the paper boat before the race list closes?',
   deadline: '2026-11-25',
-  onlyPerson: 'The policy is in the person\'s own name; the harbour office needs their signature.',
-  options: [{ label: 'I will sign it today' }, { label: 'Not renewing' }],
+  onlyPerson: 'The boat is the person\'s own; the race list needs the name they pick.',
+  options: [{ label: 'I will name it today' }, { label: 'Not racing' }],
 }
 
 describe('a letter is a whole question card', () => {
@@ -43,7 +42,7 @@ describe('a letter is a whole question card', () => {
   })
 
   it('takes deadlines from today to the cap', () => {
-    expect(validDeadline('2026-11-21', NOW)).toBe('2026-11-21')
+    expect(validDeadline('2026-11-22', NOW)).toBe('2026-11-22')
     const last = new Date(NOW + (PERSON_DEADLINE_MAX_DAYS - 1) * 86400000).toISOString().slice(0, 10)
     expect(validDeadline(last, NOW)).toBe(last)
   })

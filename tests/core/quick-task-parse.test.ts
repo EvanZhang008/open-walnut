@@ -36,12 +36,12 @@ describe('parseQuickTask', () => {
 
   it('returns every valid parsed field in an envelope', async () => {
     sendMessageMock.mockResolvedValue(textResult(
-      '{"title":"File my tax","due_date":"2026-07-15T10:00:00","pinTier":"focus","priority":"important"}',
+      '{"title":"Paint my shed","due_date":"2026-07-15T10:00:00","pinTier":"focus","priority":"important"}',
     ));
 
-    const result = await parseQuickTask('file my tax tomorrow at 10am pinned focus important');
+    const result = await parseQuickTask('paint my shed tomorrow at 10am pinned focus important');
     expect(result).toEqual(parseOnly({
-      title: 'File my tax',
+      title: 'Paint my shed',
       due_date: '2026-07-15T10:00:00',
       pinTier: 'focus',
       priority: 'important',
@@ -51,24 +51,24 @@ describe('parseQuickTask', () => {
 
   it('parses JSON wrapped in markdown fences', async () => {
     sendMessageMock.mockResolvedValue(textResult(
-      '```json\n{"title":"File my tax","priority":"important"}\n```',
+      '```json\n{"title":"Paint my shed","priority":"important"}\n```',
     ));
-    await expect(parseQuickTask('file my tax important')).resolves.toEqual(
-      parseOnly({ title: 'File my tax', priority: 'important' }),
+    await expect(parseQuickTask('paint my shed important')).resolves.toEqual(
+      parseOnly({ title: 'Paint my shed', priority: 'important' }),
     );
   });
 
   it('falls back to the original text for garbage model output', async () => {
     sendMessageMock.mockResolvedValue(textResult('not valid JSON'));
-    await expect(parseQuickTask('Schedule dentist visit')).resolves.toEqual(
-      parseOnly({ title: 'Schedule dentist visit' }),
+    await expect(parseQuickTask('Schedule shed repaint')).resolves.toEqual(
+      parseOnly({ title: 'Schedule shed repaint' }),
     );
   });
 
   it('falls back without rejecting when the model throws', async () => {
     sendMessageMock.mockRejectedValue(new Error('model unavailable'));
-    await expect(parseQuickTask('Prepare monthly budget')).resolves.toEqual(
-      parseOnly({ title: 'Prepare monthly budget' }),
+    await expect(parseQuickTask('Prepare seed list')).resolves.toEqual(
+      parseOnly({ title: 'Prepare seed list' }),
     );
   });
 
@@ -115,10 +115,10 @@ describe('parseQuickTask', () => {
 
   it('passes start_date through the same validation as due_date', async () => {
     sendMessageMock.mockResolvedValueOnce(textResult(
-      '{"title":"Call mom","start_date":"2026-07-17"}',
+      '{"title":"Call Alice","start_date":"2026-07-17"}',
     ));
-    await expect(parseQuickTask('call mom friday')).resolves.toEqual(
-      parseOnly({ title: 'Call mom', start_date: '2026-07-17' }),
+    await expect(parseQuickTask('call alice friday')).resolves.toEqual(
+      parseOnly({ title: 'Call Alice', start_date: '2026-07-17' }),
     );
 
     // Both fields can coexist (start defers, due deadlines).
@@ -131,10 +131,10 @@ describe('parseQuickTask', () => {
 
     // Invalid start_date is dropped, not passed through.
     sendMessageMock.mockResolvedValueOnce(textResult(
-      '{"title":"Call mom","start_date":"next friday"}',
+      '{"title":"Call Alice","start_date":"next friday"}',
     ));
-    await expect(parseQuickTask('call mom friday')).resolves.toEqual(
-      parseOnly({ title: 'Call mom' }),
+    await expect(parseQuickTask('call alice friday')).resolves.toEqual(
+      parseOnly({ title: 'Call Alice' }),
     );
   });
 
@@ -167,14 +167,14 @@ describe('parseQuickTask', () => {
 
   it('accepts a NEW project name only through the explicit project_is_new escape hatch', async () => {
     sendMessageMock.mockResolvedValue(textResult(
-      '{"title":"Book flights for Japan trip","project":"Japan Trip","project_is_new":true}',
+      '{"title":"Order rye for Bakery stall","project":"Bakery Stall","project_is_new":true}',
     ));
-    const result = await parseQuickTask('start planning the japan trip, book flights', {
+    const result = await parseQuickTask('start planning the bakery stall, order rye', {
       knownProjects: ['Errands'],
     });
     expect(result.parse).toEqual({
-      title: 'Book flights for Japan trip',
-      project: 'Japan Trip',
+      title: 'Order rye for Bakery stall',
+      project: 'Bakery Stall',
       project_is_new: true,
     });
   });
@@ -199,7 +199,7 @@ describe('parseQuickTask', () => {
 
   it('places a non-empty project digest before the Note block', async () => {
     sendMessageMock.mockResolvedValue(textResult('{"title":"Buy groceries"}'));
-    await parseQuickTask('buy groceries', { projectDigest: '- Errands (2 open tasks): "Call dentist"' });
+    await parseQuickTask('buy groceries', { projectDigest: '- Errands (2 open tasks): "Empty returns box"' });
     const content = lastCall().messages[0].content;
     expect(content).toContain('Your projects (name, open task count, summary, recent task titles):');
     expect(content.indexOf('- Errands')).toBeLessThan(content.indexOf('Note:\n'));
@@ -211,13 +211,13 @@ describe('parseQuickTask', () => {
     expect(lastCall().messages[0].content).not.toContain('Your projects');
   });
 
-  // Small models botch weekday arithmetic (a Sunday "monday" note came back as
-  // Tuesday), so the prompt carries a resolved weekday→date lookup table.
+  // Small models can get weekday arithmetic wrong (for example, resolving
+  // "monday" to a Tuesday), so the prompt carries a resolved weekday→date lookup table.
   it('injects an upcoming-weekday lookup table with correct dates', async () => {
-    sendMessageMock.mockResolvedValue(textResult('{"title":"Remind wife"}'));
+    sendMessageMock.mockResolvedValue(textResult('{"title":"Remind Bob"}'));
     // 2026-08-09 is a Sunday in America/Los_Angeles.
     const now = new Date('2026-08-09T14:00:00-07:00');
-    await parseQuickTask('monday remind wife', { now, timeZone: 'America/Los_Angeles' });
+    await parseQuickTask('monday remind bob', { now, timeZone: 'America/Los_Angeles' });
     const content = lastCall().messages[0].content;
     expect(content).toContain('Upcoming days');
     expect(content).toContain('Monday=2026-08-10');
@@ -257,8 +257,8 @@ describe('parseQuickTask', () => {
   });
 
   it('tells the model that no project means Inbox and that new projects are opt-in', async () => {
-    sendMessageMock.mockResolvedValue(textResult('{"title":"Pay invoice"}'));
-    await parseQuickTask('pay invoice');
+    sendMessageMock.mockResolvedValue(textResult('{"title":"Water beds"}'));
+    await parseQuickTask('water beds');
     const system = lastCall().system;
     expect(system).toContain('lands in Inbox');
     expect(system).toContain('project_is_new');
@@ -266,16 +266,16 @@ describe('parseQuickTask', () => {
 
   it('uses the configured fast_model override', async () => {
     config.agent.fast_model = 'custom-fast-model';
-    sendMessageMock.mockResolvedValue(textResult('{"title":"Pay invoice"}'));
-    const result = await parseQuickTask('pay invoice');
+    sendMessageMock.mockResolvedValue(textResult('{"title":"Water beds"}'));
+    const result = await parseQuickTask('water beds');
     expect(lastCall().config.model).toBe('custom-fast-model');
     expect(result.model).toBe('custom-fast-model');
   });
 
   it('lets modelOverride win over config and the provider catalog', async () => {
     config.agent.fast_model = 'custom-fast-model';
-    sendMessageMock.mockResolvedValue(textResult('{"title":"Pay invoice"}'));
-    const result = await parseQuickTask('pay invoice', { modelOverride: 'request-fast-model' });
+    sendMessageMock.mockResolvedValue(textResult('{"title":"Water beds"}'));
+    const result = await parseQuickTask('water beds', { modelOverride: 'request-fast-model' });
     expect(lastCall().config.model).toBe('request-fast-model');
     expect(result.model).toBe('request-fast-model');
   });
@@ -284,8 +284,8 @@ describe('parseQuickTask', () => {
   // picker tooltips can't drift. Assert the wiring (every offered tier's guidance
   // reaches the prompt), not the prose — editing a guidance line is allowed.
   it('builds the pinTier rule from the shared tier policy', async () => {
-    sendMessageMock.mockResolvedValue(textResult('{"title":"Pay invoice"}'));
-    await parseQuickTask('pay invoice');
+    sendMessageMock.mockResolvedValue(textResult('{"title":"Water beds"}'));
+    await parseQuickTask('water beds');
     const system = lastCall().system;
     expect(OFFERED_PIN_TIER_POLICY.map((entry) => entry.tier)).toEqual(['focus', 'satellite']);
     for (const entry of OFFERED_PIN_TIER_POLICY) {
@@ -302,8 +302,8 @@ describe('parseQuickTask', () => {
   // The Parked tier (retired 2026-11-11, leaving the focus tiers and satellite) is never
   // recommended: someday or blocked work is left unpinned. The policy and the wire keep it.
   it('never recommends the retired Parked tier, though the policy and the wire keep it', async () => {
-    sendMessageMock.mockResolvedValue(textResult('{"title":"Pay invoice"}'));
-    await parseQuickTask('pay invoice');
+    sendMessageMock.mockResolvedValue(textResult('{"title":"Water beds"}'));
+    await parseQuickTask('water beds');
     const system = lastCall().system;
     expect(PIN_TIER_POLICY.map((entry) => entry.tier)).toContain('wait');
     for (const retired of DISPLAY_RETIRED_PIN_TIERS) {
@@ -372,16 +372,16 @@ describe('parseQuickTask', () => {
   });
 
   it('renders one prompt line per custom tier', async () => {
-    sendMessageMock.mockResolvedValue(textResult('{"title":"Pay invoice"}'));
-    await parseQuickTask('pay invoice', {
+    sendMessageMock.mockResolvedValue(textResult('{"title":"Water beds"}'));
+    await parseQuickTask('water beds', {
       customTiers: [{ id: 'ct_k3x9q2ab', label: 'Icebox' }],
     });
     expect(lastCall().system).toContain('· ct_k3x9q2ab — user-defined tier "Icebox"');
   });
 
   it('uses 320 max tokens and includes a weekday in the datetime line', async () => {
-    sendMessageMock.mockResolvedValue(textResult('{"title":"Pay invoice"}'));
-    await parseQuickTask('pay invoice tomorrow', {
+    sendMessageMock.mockResolvedValue(textResult('{"title":"Water beds"}'));
+    await parseQuickTask('water beds tomorrow', {
       now: new Date('2026-07-23T21:00:00.000Z'),
       timeZone: 'America/Los_Angeles',
     });
@@ -402,31 +402,31 @@ describe('parseQuickTask legs (LLM leg only)', () => {
   });
 
   it('LLM leg answers: dates ok, classify skipped', async () => {
-    sendMessageMock.mockResolvedValue(textResult('{"title":"Pay invoice","due_date":"2026-07-24"}'));
-    const result = await parseQuickTask('pay invoice friday');
+    sendMessageMock.mockResolvedValue(textResult('{"title":"Water beds","due_date":"2026-07-24"}'));
+    const result = await parseQuickTask('water beds friday');
     expect(result.legs).toEqual({ classify: 'skipped', dates: 'ok' });
-    expect(result.parse).toEqual({ title: 'Pay invoice', due_date: '2026-07-24' });
+    expect(result.parse).toEqual({ title: 'Water beds', due_date: '2026-07-24' });
   });
 
   it('LLM leg throws: dates failed, the parse still answers with the note', async () => {
     sendMessageMock.mockRejectedValue(new Error('model unavailable'));
-    const result = await parseQuickTask('pay invoice friday');
+    const result = await parseQuickTask('water beds friday');
     expect(result.legs).toEqual({ classify: 'skipped', dates: 'failed' });
-    expect(result.parse).toEqual({ title: 'pay invoice friday' });
+    expect(result.parse).toEqual({ title: 'water beds friday' });
   });
 
   it('LLM leg times out: the abort lands in the catch and dates is failed', async () => {
     sendMessageMock.mockImplementation(({ signal }: { signal: AbortSignal }) => new Promise((_, reject) => {
       signal.addEventListener('abort', () => reject(Object.assign(new Error('aborted'), { name: 'AbortError' })));
     }));
-    const result = await parseQuickTask('pay invoice friday', { timeoutMs: 20 });
+    const result = await parseQuickTask('water beds friday', { timeoutMs: 20 });
     expect(result.legs).toEqual({ classify: 'skipped', dates: 'failed' });
-    expect(result.parse).toEqual({ title: 'pay invoice friday' });
+    expect(result.parse).toEqual({ title: 'water beds friday' });
   });
 
   it('unparseable model output counts as a failed leg, not as "no dates"', async () => {
     sendMessageMock.mockResolvedValue(textResult('not json at all'));
-    const result = await parseQuickTask('pay invoice friday');
+    const result = await parseQuickTask('water beds friday');
     expect(result.legs).toEqual({ classify: 'skipped', dates: 'failed' });
   });
 });

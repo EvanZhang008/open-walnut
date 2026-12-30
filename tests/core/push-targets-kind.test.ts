@@ -86,7 +86,7 @@ describe('the Mac\'s rows', () => {
 
   it('the Mac\'s live quiet holds ride as quiet rows: who, since, until, permissions, scope; never the reason', () => {
     const holds = [
-      { source: 'user', since: 1_000, reason: 'Deep work on the marina plan', allowPermissions: false },
+      { source: 'user', since: 1_000, reason: 'Deep work on the paper-boat plan', allowPermissions: false },
       { source: 'plugin:focus', since: 2_000, until: 9_000, scope: { tasks: ['t-acme-1'] } },
     ]
     const rows = pushTargetRowsOf({ push_tokens: [], experimental: { companion_owns_asks: true } }, holds)
@@ -95,13 +95,13 @@ describe('the Mac\'s rows', () => {
       { quiet: { source: 'plugin:focus', since: 2_000, until: 9_000, allowPermissions: true, scope: { tasks: ['t-acme-1'] } } },
     ])
     expect(rows.map((r) => PUSH_TARGETS_KIND.key(r))).toEqual(['quiet:user', 'quiet:plugin:focus'])
-    expect(JSON.stringify(rows)).not.toContain('marina plan')
+    expect(JSON.stringify(rows)).not.toContain('paper-boat plan')
     expect(pushTargetRowsOf({ push_tokens: [] }, holds), 'switch off: no quiet rows either').toEqual([])
   })
 
   it('a hold that follows a macOS Focus rides with the end the Mac\'s push gate gives it: 12 hours from when the Focus began', () => {
-    // 2026-12-17: a Do Not Disturb left on for days; with no end on the copy, the companion would hold
-    // the phone's pushes for it the whole time the Mac slept.
+    // A Focus can stay on with no end of its own. With no end on the copy, the companion would hold
+    // the phone's pushes for it the whole time the Mac sleeps.
     const began = 1_800_000_000_000
     const rows = pushTargetRowsOf({ push_tokens: [], experimental: { companion_owns_asks: true } }, [
       { source: 'plugin:walnut-rhythm', since: began + 5, outsideSince: began, reason: 'macOS Focus: Do Not Disturb' },

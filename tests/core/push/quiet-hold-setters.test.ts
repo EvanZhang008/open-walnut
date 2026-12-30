@@ -3,8 +3,9 @@
  * pushes for as long as it lasts) or one that follows a state outside Walnut, which says when that
  * state began (`outsideSince`), so it holds pushes at most 12 hours from then (push/open-hold.ts).
  *
- * 2026-12-17: Rhythm's mirror of a macOS Do Not Disturb left on from Dec 11 held every push for six
- * days. A new place that sets a hold fails here until it is listed with which kind it is.
+ * Without that limit, a plugin that mirrors an outside state nobody switches off (such as a system
+ * Do Not Disturb) would hold every push for as long as the state stays on. A new place that sets a
+ * hold fails here until it is listed with which kind it is.
  */
 import { describe, expect, it } from 'vitest'
 import fs from 'node:fs'

@@ -43,15 +43,15 @@ describe('buildProjectDigest', () => {
   it('renders one flat line per project, busiest first', async () => {
     mocks.getStoreProjects.mockResolvedValue(registry(['Errands', 'Website']));
     mocks.storeTasks.mockResolvedValue([
-      task('Pick up parcel', 'Errands'),
-      task('Call dentist', 'Errands'),
+      task('Sort seed list', 'Errands'),
+      task('Water the beds', 'Errands'),
       task('Update homepage', 'Website'),
     ]);
 
     const result = await buildProjectDigest();
 
     expect(result.digest).toBe([
-      '- Errands (2 open tasks): "Pick up parcel"; "Call dentist"',
+      '- Errands (2 open tasks): "Sort seed list"; "Water the beds"',
       '- Website (1 open tasks): "Update homepage"',
     ].join('\n'));
     expect(result.projects).toEqual(['Errands', 'Website']);
@@ -62,12 +62,12 @@ describe('buildProjectDigest', () => {
     mocks.getStoreProjects.mockResolvedValue(registry(['Website']));
     mocks.storeTasks.mockResolvedValue([task('Update homepage', 'Website')]);
     mocks.getProjectMetadata.mockImplementation(async (project: string) =>
-      project === 'Website' ? { summary: 'Marketing site revamp: new landing page and SEO.' } : null);
+      project === 'Website' ? { summary: 'Bakery site refresh: new landing page and rye order form.' } : null);
 
     const { digest } = await buildProjectDigest();
 
     expect(digest).toContain('- Website (1 open tasks): "Update homepage"');
-    expect(digest).toContain('  about: Marketing site revamp: new landing page and SEO.');
+    expect(digest).toContain('  about: Bakery site refresh: new landing page and rye order form.');
   });
 
   it('renders Inbox LAST and keeps it out of the selectable project list', async () => {
@@ -126,14 +126,14 @@ describe('buildProjectDigest', () => {
     mocks.getStoreProjects.mockResolvedValue(registry(['Personal']));
     mocks.storeTasks.mockResolvedValue([
       task('.metadata_project', 'Setup'),
-      task('Call clinic', 'Personal'),
+      task('Repaint the shed', 'Personal'),
     ]);
 
     const result = await buildProjectDigest();
 
     // The sentinel row is skipped before its project is even registered, so
     // neither the title nor the 'Setup' name reaches the digest.
-    expect(result.digest).toBe('- Personal (1 open tasks): "Call clinic"');
+    expect(result.digest).toBe('- Personal (1 open tasks): "Repaint the shed"');
     expect(result.projects).toEqual(['Personal']);
   });
 
@@ -206,12 +206,12 @@ describe('buildProjectDigest', () => {
     mocks.getStoreProjects.mockResolvedValue(registry(names));
     mocks.storeTasks.mockResolvedValue(tasks);
     mocks.getProjectMetadata.mockImplementation(async (project: string) =>
-      project === 'Project 1' ? { summary: 'Hobby games and fun side quests.' } : null);
+      project === 'Project 1' ? { summary: 'Paper boats and a lighthouse model.' } : null);
 
     const result = await buildProjectDigest();
 
     expect(result.digest).not.toContain('- Project 1 (1 open tasks)');
-    expect(result.summaries['Project 1']).toBe('Hobby games and fun side quests.');
+    expect(result.summaries['Project 1']).toBe('Paper boats and a lighthouse model.');
   });
 
   it('flattens whitespace and caps criteria summaries at 160 chars (digest about: keeps 350)', async () => {

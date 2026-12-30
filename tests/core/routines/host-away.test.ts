@@ -2,9 +2,9 @@
  * A trigger or routine whose host is out of reach tells its team once per outage
  * (src/core/routines/host-away.ts).
  *
- * 2026-12-17: the "TestFlight from main" trigger ran on a laptop host that went offline at
- * 12-15 00:04Z. Its checks stopped, nothing failed (no host, no report), and for two and a half
- * days nobody heard of it. The guard at the end reads src/core/cron/types.ts: a new field that puts
+ * When a host goes offline, the checks it runs stop and nothing fails (no host, no report), so
+ * without a notice the silence goes unseen.
+ * The guard at the end reads src/core/cron/types.ts: a new field that puts
  * a job on a host has to join JOB_HOST_FIELDS, so this sweep covers it too.
  */
 import fs from 'node:fs'
@@ -18,17 +18,17 @@ import type { CronJob } from '../../../src/core/cron/types.js'
 
 const MIN = 60_000
 const HOUR = 60 * MIN
-const DOWN = Date.UTC(2026, 11, 15, 0, 4, 0)
+const DOWN = Date.UTC(2030, 0, 1, 0, 5, 0)
 const LAST = DOWN - 2 * MIN
 const AWAY = DOWN + HOST_AWAY_TELL_MS + MIN
 
 function trigger(over: Partial<CronJob> = {}, state: Partial<CronJob['state']> = {}): CronJob {
   return {
-    id: 'trg-tf-1', name: 'TestFlight from main', enabled: true, createdAtMs: DOWN - 30 * 24 * HOUR, updatedAtMs: 0,
+    id: 'trg-beds-1', name: 'Water the beds', enabled: true, createdAtMs: DOWN - 30 * 24 * HOUR, updatedAtMs: 0,
     sessionTarget: 'isolated', wakeMode: 'now', payload: { kind: 'agentTurn', message: 'x' },
     schedule: { kind: 'every', everyMs: 2 * MIN },
     executor: { type: 'session', config: { target: 't-keeper', prompt: 'p' } },
-    check: { run: 'sh check.sh', host: 'laptop-b' },
+    check: { run: 'sh check.sh', host: 'box-two' },
     state: { lastCheck: { atMs: LAST, outcome: 'quiet', durationMs: 100 }, ...state },
     ...over,
   } as CronJob
@@ -40,15 +40,15 @@ function clockRoutine(over: Partial<CronJob> = {}, state: Partial<CronJob['state
     sessionTarget: 'isolated', wakeMode: 'now', payload: { kind: 'agentTurn', message: 'x' },
     schedule: { kind: 'cron', expr: '0 4 * * *', tz: 'UTC' },
     executor: { type: 'claude-code', config: {} },
-    ownerTaskId: 't-vp',
-    state: { clockHost: 'laptop-b', lastRunAtMs: DOWN - 20 * HOUR, ...state },
+    ownerTaskId: 't-garden',
+    state: { clockHost: 'box-two', lastRunAtMs: DOWN - 20 * HOUR, ...state },
     ...over,
   } as CronJob
 }
 
-/** The link to laptop-b down since DOWN (or the given intervals); this Walnut awake the whole time unless `awake` says less. */
+/** The link to box-two down since DOWN (or the given intervals); this Walnut awake the whole time unless `awake` says less. */
 function clock(opts: { down?: Record<string, number>; intervals?: Array<{ start: number; end: number }>; awake?: (from: number, to: number) => number } = {}): HostAwayClock {
-  const down = opts.down ?? { 'laptop-b': DOWN }
+  const down = opts.down ?? { 'box-two': DOWN }
   return {
     downSince: (h) => down[h],
     downIntervals: (h, from, to) => (down[h] === undefined ? [] : (opts.intervals ?? [{ start: down[h], end: to }]))
@@ -60,7 +60,7 @@ function clock(opts: { down?: Record<string, number>; intervals?: Array<{ start:
 describe('hostAwayOf', () => {
   it('a trigger whose host is down past the quiet span, with nothing reported since, is away', () => {
     expect(hostAwayOf(trigger(), AWAY, clock())).toEqual({
-      host: 'laptop-b', silentSinceMs: LAST, downSinceMs: DOWN, awayMs: AWAY - DOWN, kind: 'trigger',
+      host: 'box-two', silentSinceMs: LAST, downSinceMs: DOWN, awayMs: AWAY - DOWN, kind: 'trigger',
     })
   })
 
@@ -72,7 +72,7 @@ describe('hostAwayOf', () => {
   it('a link that keeps coming back for moments adds its down time up over the silence', () => {
     // Up for a minute every hour, the checks never reported: 59 of every 60 minutes count.
     const intervals = Array.from({ length: 30 }, (_, i) => ({ start: DOWN + i * HOUR, end: DOWN + (i + 1) * HOUR - MIN }))
-    const flapping = clock({ down: { 'laptop-b': DOWN + 29 * HOUR }, intervals })
+    const flapping = clock({ down: { 'box-two': DOWN + 29 * HOUR }, intervals })
     expect(hostAwayOf(trigger(), DOWN + 30 * HOUR, flapping)).toMatchObject({ silentSinceMs: LAST, awayMs: 30 * 59 * MIN })
   })
 
@@ -96,28 +96,28 @@ describe('hostAwayOf', () => {
   })
 
   it('a clock routine a host holds is away once a run came due while the host was', () => {
-    // 04:00Z on 12-15 came due 4 hours into the outage.
-    expect(hostAwayOf(clockRoutine(), AWAY, clock())).toMatchObject({ host: 'laptop-b', kind: 'routine', silentSinceMs: DOWN - 20 * HOUR })
+    // The 04:00Z run came due about 4 hours into the outage.
+    expect(hostAwayOf(clockRoutine(), AWAY, clock())).toMatchObject({ host: 'box-two', kind: 'routine', silentSinceMs: DOWN - 20 * HOUR })
     // A weekly routine (Fridays 04:00Z) that ran right before the link dropped: its next run is days away.
     const weekly = clockRoutine({ schedule: { kind: 'cron', expr: '0 4 * * 5', tz: 'UTC' } } as Partial<CronJob>, { lastRunAtMs: DOWN - MIN })
     expect(hostAwayOf(weekly, AWAY, clock())).toBeNull()
   })
 })
 
-describe('replay: the 12-15 TestFlight trigger, from its real record', () => {
-  // trigger_list mwufsh1x-d2e7 and the production link ledger, read 2026-12-17.
-  const lastCheck = 1797292955647 // 2026-12-15T00:02:35.647Z
-  const linkDown = 1797293057820 // the ledger's open interval for the laptop host
-  const real = () => trigger({ id: 'mwufsh1x-d2e7', check: { run: 'bash check.sh', host: 'laptop-b' } }, { lastCheck: { atMs: lastCheck, outcome: 'quiet', durationMs: 779 } })
-  const ledger = clock({ down: { 'laptop-b': linkDown } })
+describe('a trigger whose last check came shortly before the link dropped', () => {
+  // The last check and the start of the outage are separate times, less than one check interval apart.
+  const lastCheck = DOWN - 100_000
+  const linkDown = DOWN + 2_000 // the start of the ledger's open interval for the host
+  const sample = () => trigger({ id: 'abcd0000-0000', check: { run: 'bash check.sh', host: 'box-two' } }, { lastCheck: { atMs: lastCheck, outcome: 'quiet', durationMs: 100 } })
+  const ledger = clock({ down: { 'box-two': linkDown } })
 
-  it('was not told in its first day, and was told a day after the link dropped', () => {
-    expect(hostAwayOf(real(), linkDown + 20 * HOUR, ledger)).toBeNull()
-    expect(hostAwayOf(real(), linkDown + HOST_AWAY_TELL_MS + 5 * MIN, ledger)).toMatchObject({ host: 'laptop-b', silentSinceMs: lastCheck })
+  it('is not away in the first day, and is away a day after the link dropped', () => {
+    expect(hostAwayOf(sample(), linkDown + 20 * HOUR, ledger)).toBeNull()
+    expect(hostAwayOf(sample(), linkDown + HOST_AWAY_TELL_MS + 5 * MIN, ledger)).toMatchObject({ host: 'box-two', silentSinceMs: lastCheck })
   })
 
-  it('on 12-17, when another task found it, it is away', () => {
-    expect(hostAwayOf(real(), Date.UTC(2026, 11, 17, 10, 30), ledger)).not.toBeNull()
+  it('is still away when the outage goes on for days', () => {
+    expect(hostAwayOf(sample(), linkDown + 60 * HOUR, ledger)).not.toBeNull()
   })
 })
 
@@ -126,18 +126,18 @@ describe('hostAwayNotice', () => {
 
   it('tells the owner which host, since when, and how to keep it working', () => {
     const text = hostAwayNotice(trigger(), away(), { kind: 'owner' })
-    expect(text).toContain('The trigger "TestFlight from main" (trg-tf-1) has reported no check since')
+    expect(text).toContain('The trigger "Water the beds" (trg-beds-1) has reported no check since')
     expect(text).toContain('may still be running it')
-    expect(text).toContain('laptop-b')
+    expect(text).toContain('box-two')
     expect(text).toContain(new Date(DOWN).toISOString())
     expect(text).toContain(new Date(LAST).toISOString())
     expect(text).toContain('first task of its owner chain')
-    expect(text).toContain(`trigger_pause '{"id":"trg-tf-1"}'`)
+    expect(text).toContain(`trigger_pause '{"id":"trg-beds-1"}'`)
   })
 
   it('tells a lead whose task it is and why the lead hears it', () => {
-    const text = hostAwayNotice(trigger(), away(), { kind: 'lead', owner: { id: 't-keeper', title: 'Release Automation', phase: 'WAITING', status: 'in_progress' } as never })
-    expect(text).toContain('The trigger of task "Release Automation" (t-keeper)')
+    const text = hostAwayNotice(trigger(), away(), { kind: 'lead', owner: { id: 't-keeper', title: 'Garden Upkeep', phase: 'WAITING', status: 'in_progress' } as never })
+    expect(text).toContain('The trigger of task "Garden Upkeep" (t-keeper)')
     expect(text).toContain('cannot be reached')
   })
 })
@@ -148,7 +148,7 @@ function deps(jobs: CronJob[], opts: { now: number; reached?: (taskId: string) =
   const d: HostAwayDeps & { told: typeof told; at: { now: number }; file: () => Record<string, number>; down: Record<string, number> } = {
     told,
     at: { now: opts.now },
-    down: opts.down ?? { 'laptop-b': DOWN },
+    down: opts.down ?? { 'box-two': DOWN },
     file: () => file,
     jobs: async () => jobs,
     clock: {
@@ -161,7 +161,7 @@ function deps(jobs: CronJob[], opts: { now: number; reached?: (taskId: string) =
       told.push({ taskId, jobId: job.id })
       return opts.reached ? opts.reached(taskId) : true
     }),
-    mainTaskId: async () => 'main-ceo',
+    mainTaskId: async () => 'main-task',
     readTold: async () => ({ ...file }),
     writeTold: async (t) => { file = { ...t } },
     now: () => d.at.now,
@@ -173,8 +173,8 @@ describe('noticeHostAwayOnce', () => {
   it('tells the owner once per outage, kept across a restart', async () => {
     const d = deps([trigger({ ownerTaskId: 't-keeper' })], { now: AWAY })
     expect(await noticeHostAwayOnce(d)).toBe(1)
-    expect(d.told).toEqual([{ taskId: 't-keeper', jobId: 'trg-tf-1' }])
-    expect(d.file()).toEqual({ 'trg-tf-1': LAST })
+    expect(d.told).toEqual([{ taskId: 't-keeper', jobId: 'trg-beds-1' }])
+    expect(d.file()).toEqual({ 'trg-beds-1': LAST })
     // Later sweeps, a restart included (the record is read from disk each pass), tell nothing more.
     d.at.now = AWAY + 24 * HOUR
     expect(await noticeHostAwayOnce(d)).toBe(0)
@@ -193,7 +193,7 @@ describe('noticeHostAwayOnce', () => {
     expect(await noticeHostAwayOnce(d)).toBe(0)
     expect(d.file()).toEqual({})
     // Down again right after, for over a day.
-    d.down = { 'laptop-b': back + MIN }
+    d.down = { 'box-two': back + MIN }
     d.at.now = back + MIN + HOST_AWAY_TELL_MS + MIN
     expect(await noticeHostAwayOnce(d)).toBe(1)
     expect(d.told).toHaveLength(2)
@@ -203,16 +203,16 @@ describe('noticeHostAwayOnce', () => {
     const d = deps([trigger({ ownerTaskId: 't-keeper' })], { now: AWAY })
     d.tellTeam = vi.fn(async () => { throw new Error('session store unreadable') })
     await expect(noticeHostAwayOnce(d)).rejects.toThrow('unreadable')
-    expect(d.file()).toEqual({ 'trg-tf-1': LAST })
+    expect(d.file()).toEqual({ 'trg-beds-1': LAST })
     d.tellTeam = vi.fn(async () => true)
     expect(await noticeHostAwayOnce(d)).toBe(0)
     expect(d.tellTeam).not.toHaveBeenCalled()
   })
 
   it('walks the owner chain until one is reached: the owner, the task it wakes, then Main', async () => {
-    const d = deps([trigger({ ownerTaskId: 't-lead' })], { now: AWAY, reached: (t) => t === 'main-ceo' })
+    const d = deps([trigger({ ownerTaskId: 't-lead' })], { now: AWAY, reached: (t) => t === 'main-task' })
     expect(await noticeHostAwayOnce(d)).toBe(1)
-    expect(d.told.map((t) => t.taskId)).toEqual(['t-lead', 't-keeper', 'main-ceo'])
+    expect(d.told.map((t) => t.taskId)).toEqual(['t-lead', 't-keeper', 'main-task'])
   })
 
   it('judges nothing right after this machine woke or a server started', async () => {
@@ -224,7 +224,7 @@ describe('noticeHostAwayOnce', () => {
   it('a trigger and a clock routine on the same away host are each told', async () => {
     const d = deps([trigger(), clockRoutine()], { now: AWAY })
     expect(await noticeHostAwayOnce(d)).toBe(2)
-    expect(d.told.map((t) => t.jobId).sort()).toEqual(['rt-nightly', 'trg-tf-1'])
+    expect(d.told.map((t) => t.jobId).sort()).toEqual(['rt-nightly', 'trg-beds-1'])
   })
 })
 

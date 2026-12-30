@@ -24,8 +24,8 @@ describe('router isolation guard', () => {
     for (const types of [undefined, 'task,session', 'memory', 'session']) {
       expect(routerRequestAllowed(ROUTER_AREA_OPS, 'GET', '/v1/search', { q: 'dock', ...(types ? { types } : {}) }), String(types)).toBe(false);
     }
-    expect(routerRequestAllowed(ROUTER_AREA_OPS, 'GET', '/tasks/mvmp9g6y-27a2')).toBe(true);
-    expect(routerRequestAllowed(ROUTER_AREA_OPS, 'GET', '/tasks/376e3979-5ed8-5153-a00c-16b084148d62')).toBe(true);
+    expect(routerRequestAllowed(ROUTER_AREA_OPS, 'GET', '/tasks/mab117cd-a117')).toBe(true);
+    expect(routerRequestAllowed(ROUTER_AREA_OPS, 'GET', '/tasks/ab0025cd-1111-5111-a111-000000000025')).toBe(true);
     // A sibling route under /tasks/ is no task id.
     for (const sibling of ['enriched', 'groups', 'bulk', 'board-counts', 'suggest-accuracy']) {
       expect(routerRequestAllowed(ROUTER_AREA_OPS, 'GET', `/tasks/${sibling}`), sibling).toBe(false);

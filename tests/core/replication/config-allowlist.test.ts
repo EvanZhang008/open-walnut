@@ -239,17 +239,17 @@ describe('a secret-shaped value in an allowlisted key refuses the row', () => {
 
   it('the host refuses a row with a key the allowlist does not name, or a value that is not through the spec', () => {
     expect(configRowAdmissible({ key: 'providers', value: { acme: { type: 'openai' } } })).toBe(false)
-    expect(configRowAdmissible({ key: 'user', value: { name: 'Marina', email: 'marina@example.com' } })).toBe(false)
-    expect(configRowAdmissible({ key: 'user', value: { name: 'Marina' } })).toBe(true)
+    expect(configRowAdmissible({ key: 'user', value: { name: 'Alice', email: 'alice@example.com' } })).toBe(false)
+    expect(configRowAdmissible({ key: 'user', value: { name: 'Alice' } })).toBe(true)
   })
 })
 
 describe('ordinary values are not secrets', () => {
   it('model ids, paths, uuids, hashes, plain URLs, dates, words and \\u text pass', () => {
     for (const v of [
-      'global.acme.model-large-20261001-v1:0', '/Users/marina/workplace/acme/src', '550e8400-e29b-41d4-a716-446655440000',
+      'global.acme.model-large-20261001-v1:0', '/Users/alice/projects/garden/src', '550e8400-e29b-41d4-a716-446655440000',
       'a3f5c9e1b2d4f6a8c0e2b4d6f8a0c2e4b6d8f0a2', 'https://tickets.example.com/{value}', '2026-10-16T08:00:00.000Z',
-      'session-only', 'America/Los_Angeles', 'Bearer of good news', '\u4f60\u597d marina', 'open-walnut-sidebar-width',
+      'session-only', 'America/Los_Angeles', 'Bearer of good news', '\u4f60\u597d alice', 'open-walnut-sidebar-width',
     ]) expect([v, secretShapedValue(v)]).toEqual([v, null])
   })
 

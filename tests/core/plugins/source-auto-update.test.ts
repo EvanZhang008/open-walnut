@@ -113,7 +113,7 @@ afterEach(async () => {
 describe('store sources update by themselves', () => {
   it('fast-forwards a clean clone that is behind, reloads its plugin, and says when', async () => {
     const before = head()
-    // A coworker's clone that fell many commits behind.
+    // A clone several commits behind must reach the tip in one run.
     let tip = ''
     for (let i = 1; i <= 5; i++) tip = commit(origin, 'demo/manifest.json', manifest(`1.0.${i}`))
     const [result] = await updater().runOnce()

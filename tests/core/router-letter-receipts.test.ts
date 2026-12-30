@@ -2,8 +2,8 @@
  * A letter to the person is recorded as such (src/core/router/letter-receipts.ts, store.ts
  * `noteLetter`), so an item the router sent the person never reads as a grey "Not routed".
  *
- * Why (2026-11-16): a workshop invitation the router had sent the person as an inbox
- * letter showed "Not routed" in Mail, and the person read it as nobody having it.
+ * Why: "Not routed" in Mail reads as nobody having the item. An item that went out as an inbox
+ * letter does have an owner, the person, so its receipt must name the letter.
  *
  * A real RouterStore under this test's own temp home; the letter sender and the inbox lookup are
  * fakes. All names are invented.

@@ -1,8 +1,7 @@
 /**
- * A plugin's one "Runs on" row (src/core/plugins/runs-on-view.ts), state by state, in the words of
- * the design page the user picked (option A, 2026-11-29): the machines are the page's fake ones,
- * cloud-box (Linux, where Walnut runs), Home Mac (macOS, where Walnut ran before it moved) and
- * home-pc (Windows).
+ * A plugin's one "Runs on" row (src/core/plugins/runs-on-view.ts), state by state, with the exact
+ * words the row shows. The machines are invented: cloud-box (Linux, where Walnut runs), Home Mac
+ * (macOS, the former leader) and home-pc (Windows).
  */
 import { describe, expect, it } from 'vitest'
 import { runsOnView, type RunsOnHost, type RunsOnInput } from '../../../src/core/plugins/runs-on-view.js'
@@ -312,7 +311,7 @@ describe('the Runs on row', () => {
       expect(v.help.text).toBe('Set to run on Home Mac, but its code is not on Home Mac: choose another machine.')
     })
 
-    // Sol round 2: a fallback says what it does now and the one thing to do; the specific reason is in Details; a retry is a real key.
+    // A fallback says what it does now and the one thing to do; the specific reason is in Details; a retry is a real key.
     const fell = (kind: 'code' | 'load' | 'silent', over: Partial<RunsOnInput> = {}) => runsOnView(base({
       chosen: 'home-mac', placedOn: 'home-mac', liveThere: false, reportStands: true, runsHereNow: true,
       fellBack: { host: 'home-mac', kind, why: kind === 'code' ? 'Its code is not on Home Mac' : kind === 'load' ? 'Home Mac could not load it: syntax error' : 'Home Mac did not answer for 3 minutes', ...(kind === 'load' ? { detail: 'syntax error' } : {}) }, ...over,
@@ -460,7 +459,7 @@ describe('the Runs on row', () => {
       expect(option(v, 'home-mac').detail).not.toContain('cannot run there')
     })
 
-    // Sol round 2: the waiting row names the stage; "about 3 minutes" is what happens when the other side stays silent.
+    // The waiting row names the stage; "about 3 minutes" is what happens when the other side stays silent.
     describe('an installed plugin waiting for its handover', () => {
       const wait = (handover: RunsOnInput['handover'], over: Partial<RunsOnInput> = {}) => runsOnView(input({ plugin: acme, strict: true, chosen: 'home-pc', formerLeader: null, placedOn: 'home-pc', placedOwn: true, liveThere: false, reportStands: true, handover, ...over })).help
       it('stopping on this machine first', () => {

@@ -81,11 +81,11 @@ describe('which tasks a host never holds', () => {
 
     it('one that runs on the Mac stays off every host, whatever runs beside it', () => {
       const p = hostPrivacyOf(
-        [{ id: 'lead', sync_hold: HOLD }, { id: 'mac-child', parent_task_id: 'lead', sync_hold: HOLD }, { id: 'health', sync_hold: HOLD }],
-        [on('s-l', 'lead', 'devbox'), on('s-m', 'mac-child'), on('s-h', 'health', '__local__')],
+        [{ id: 'lead', sync_hold: HOLD }, { id: 'mac-child', parent_task_id: 'lead', sync_hold: HOLD }, { id: 'garden', sync_hold: HOLD }],
+        [on('s-l', 'lead', 'devbox'), on('s-m', 'mac-child'), on('s-g', 'garden', '__local__')],
       )
-      expect([...at(p, 'devbox').tasks].sort()).toEqual(['health', 'mac-child'])
-      expect([...at(p, 'devbox').sessions].sort()).toEqual(['s-h', 's-m'])
+      expect([...at(p, 'devbox').tasks].sort()).toEqual(['garden', 'mac-child'])
+      expect([...at(p, 'devbox').sessions].sort()).toEqual(['s-g', 's-m'])
     })
 
     it('one with no session yet goes with the parent that runs there; one with no parent there stays off', () => {
@@ -100,10 +100,10 @@ describe('which tasks a host never holds', () => {
     it('one whose sessions were all on the Mac stays there with them archived, under a lead that runs here', () => {
       for (const over of [{ archived: true }, { provider: 'embedded' as const }, { provider: 'sdk' as const }]) {
         const p = hostPrivacyOf(
-          [{ id: 'lead', sync_hold: HOLD }, { id: 'appraisal', parent_task_id: 'lead', sync_hold: HOLD }, { id: 'under', parent_task_id: 'appraisal', sync_hold: HOLD }],
-          [on('s-l', 'lead', 'devbox'), on('s-a', 'appraisal', '__local__', over)],
+          [{ id: 'lead', sync_hold: HOLD }, { id: 'appletree', parent_task_id: 'lead', sync_hold: HOLD }, { id: 'under', parent_task_id: 'appletree', sync_hold: HOLD }],
+          [on('s-l', 'lead', 'devbox'), on('s-a', 'appletree', '__local__', over)],
         )
-        expect([...at(p, 'devbox').tasks].sort(), JSON.stringify(over)).toEqual(['appraisal', 'under'])
+        expect([...at(p, 'devbox').tasks].sort(), JSON.stringify(over)).toEqual(['appletree', 'under'])
       }
       const detached = hostPrivacyOf([{ id: 'lead', sync_hold: HOLD }, { id: 'old', parent_task_id: 'lead', sync_hold: HOLD }, { id: 'open' }], [on('s-l', 'lead', 'devbox'), on('s', 'open', '__local__', { legacyTaskId: 'old' })])
       expect([...at(detached, 'devbox').tasks]).toEqual(['old'])
@@ -429,7 +429,7 @@ describe('the host\'s own answer to a call about a kept task', () => {
 
   it('any other call of its own session runs: a search, a skill, a status, a trigger, a task it names that is not kept', () => {
     const own = (name: string, args: Record<string, unknown> = {}) => keptLocalRefusal(relayed({ callerSid: 'kept-session-0001', payload: { name, args } }), here)
-    expect(own('search', { q: 'appraisal' })).toBeNull()
+    expect(own('search', { q: 'appletree' })).toBeNull()
     expect(own('skill_read', { name: 'walnut' })).toBeNull()
     expect(own('walnut_status')).toBeNull()
     expect(own('trigger_list')).toBeNull()

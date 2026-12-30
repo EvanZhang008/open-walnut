@@ -161,11 +161,11 @@ describe('updateProjectSummary', () => {
   });
 
   it('handles multiline description without corrupting YAML', async () => {
-    ensureProjectDir('life/tax');
-    await updateProjectSummary('life/tax', 'Tax', 'Line one\nLine two\nLine three');
+    ensureProjectDir('garden/seeds');
+    await updateProjectSummary('garden/seeds', 'Seed List', 'Line one\nLine two\nLine three');
 
-    const result = appendProjectMemory('life/tax', 'Filed taxes', 'agent');
-    expect(result.summary.name).toBe('Tax');
+    const result = appendProjectMemory('garden/seeds', 'Sorted seeds', 'agent');
+    expect(result.summary.name).toBe('Seed List');
     expect(result.summary.description).toContain('Line one');
   });
 
@@ -179,30 +179,29 @@ describe('updateProjectSummary', () => {
   });
 
   // The description here is written by a MODEL (a stateful agent's
-  // <memory_update>), and the live life/tracker store shows what they actually
-  // do: re-emit the whole document, header and all, so each write nests the
-  // previous one one level deeper. Prompt wording can ask them not to; only code
-  // can guarantee it.
+  // <memory_update>), which can re-emit the whole document, header and all, so
+  // each write would nest the previous one one level deeper. Prompt wording can
+  // ask it not to; only code can guarantee it.
   it('strips a frontmatter block the model wrapped around its own summary', async () => {
-    ensureProjectDir('life/tracker');
+    ensureProjectDir('garden/log');
     const selfWrapped = [
       '---',
-      'name: Life Tracker',
+      'name: Garden Log',
       'description: |',
-      '  ## Day Record: 2026-07-30',
+      '  ## Watering Record: 2000-01-01',
       '  ',
-      '  ### Activity Timeline',
-      '  - 09:00-10:00 | Editor | coding | Real content',
+      '  ### Watering Timeline',
+      '  - 01:00-02:00 | Hose | watering | Sample content',
       '---',
     ].join('\n');
 
-    await updateProjectSummary('life/tracker', 'Life Tracker', selfWrapped);
+    await updateProjectSummary('garden/log', 'Garden Log', selfWrapped);
 
-    const summary = getProjectSummary('life/tracker')!;
-    expect(summary.description).toContain('## Day Record: 2026-07-30');
-    expect(summary.description).toContain('- 09:00-10:00 | Editor | coding | Real content');
+    const summary = getProjectSummary('garden/log')!;
+    expect(summary.description).toContain('## Watering Record: 2000-01-01');
+    expect(summary.description).toContain('- 01:00-02:00 | Hose | watering | Sample content');
     // The wrapper is gone: no nested header survives into the stored summary.
-    expect(summary.description).not.toContain('name: Life Tracker');
+    expect(summary.description).not.toContain('name: Garden Log');
     expect(summary.description.trimStart().startsWith('---')).toBe(false);
   });
 
@@ -218,11 +217,11 @@ describe('updateProjectSummary', () => {
   // This write is reached by unattended cron agents and fully overwrites the
   // header, so the state it replaces must be recoverable.
   it('snapshots the previous state before overwriting', async () => {
-    ensureProjectDir('life/tracker');
-    await updateProjectSummary('life/tracker', 'Life Tracker', 'first state');
-    await updateProjectSummary('life/tracker', 'Life Tracker', 'second state');
+    ensureProjectDir('garden/log');
+    await updateProjectSummary('garden/log', 'Garden Log', 'first state');
+    await updateProjectSummary('garden/log', 'Garden Log', 'second state');
 
-    const memFile = path.join(PROJECTS_MEMORY_DIR, 'life/tracker', 'MEMORY.md');
+    const memFile = path.join(PROJECTS_MEMORY_DIR, 'garden/log', 'MEMORY.md');
     const backup = await fsp.readFile(`${memFile}.bak.1`, 'utf-8');
     expect(backup).toContain('first state');
     // Snapshots must NOT end in .md — the search index sweep globs *.md and would

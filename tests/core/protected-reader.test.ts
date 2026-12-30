@@ -260,8 +260,8 @@ describe('readProtectedFile', () => {
   const FOCUS = '/Users/someone/Library/DoNotDisturb/DB/Assertions.json';
 
   it('returns the bytes, Unicode intact', async () => {
-    // A Focus mode named in Chinese ("sleep"), as on the machine this was built on.
-    const json = '{"name":"\u7761\u7720"}';
+    // A Focus mode can have a non-ASCII name, so multi-byte text must survive the read (here "garden" in Chinese).
+    const json = '{"name":"\u82b1\u56ed"}';
     answers[APP_EXE] = { [FOCUS]: { code: 0, bytes: json } };
     const pr = await load();
 
