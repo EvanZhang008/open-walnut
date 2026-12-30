@@ -314,14 +314,20 @@ function onOver(e: PointerEvent): void {
     linger(was);
     watchActive();
   }
-  over(target);
+  over(target, !still);
 }
 
-/** What `target` peeks, now that the pointer is on it. */
-function over(target: Element | null): void {
+/**
+ * What `target` peeks, now that the pointer is on it. `came`: the pointer moved there itself, not
+ * the rows under a still pointer (a scroll). Whether an overlay shows takes a search of the whole
+ * page, and the answer that counts is the open timer's (activate), right before a row opens. So a
+ * row that only passes under a still pointer is not asked about: that was most of a list scroll's
+ * script (2026-12-30: 581 of 761 ms in 3 s of it).
+ */
+function over(target: Element | null, came: boolean): void {
   if (pressed) return;
   // A menu or dialog shows: nothing opens over it (the peek's top layer would cover it).
-  if (overlayShowing()) { close(); return; }
+  if (came && overlayShowing()) { close(); return; }
   // Still on the row that peeks, off its own buttons: nothing to scan again.
   // A card that grows downward opens only from its text, so its other parts are scanned again.
   const sameRow = active && target && active.key.matches(PEEK_ROW_SELECTOR) && !growsDown(active.key) && target.closest(PEEK_ROW_SELECTOR) === active.key && !rowControl(target);
@@ -364,7 +370,7 @@ function settleSoon(what: 'peek' | 'tip' = 'peek'): void {
     if (!pointer || !((tip && !pressed) || (peek && !active))) return;
     const at = document.elementFromPoint(pointer.x, pointer.y);
     if (tip && !pressed && at && !openDownHolding(at) && !peekAllowed(at)) cutTip(at);
-    if (peek && !active) over(at);
+    if (peek && !active) over(at, false);
   }, 160);
 }
 
