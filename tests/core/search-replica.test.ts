@@ -36,6 +36,12 @@ vi.mock('../../src/lib/sqlite-read-worker.js', async (importOriginal) => {
     },
   }
 })
+/** What happens between a clean copy's writing and its use (search-replica-store.ts wipeDroppedText). */
+const afterCopy = vi.hoisted(() => ({ run: null as null | (() => Promise<unknown>) }))
+vi.mock('../../src/lib/sqlite-clean-copy.js', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../../src/lib/sqlite-clean-copy.js')>()
+  return { ...real, writeCleanCopy: async (...args: Parameters<typeof real.writeCleanCopy>) => { await real.writeCleanCopy(...args); await afterCopy.run?.() } }
+})
 // The search memo's reset, counted: a put that stored docs must clear it however it ends.
 vi.mock('../../src/core/search.js', async (importOriginal) => {
   const real = await importOriginal<typeof import('../../src/core/search.js')>()
@@ -258,6 +264,153 @@ describe('the companion copy of the search index', () => {
     expect(await syncSearchReplica(keeping)).toEqual([expect.objectContaining({ action: 'synced', inSync: true })])
     expect(copyDoc('note', lantern)?.title).toBe('Lantern notes, edited')
     expect(copyDoc('memory', memoryDoc)).toBeDefined()
+  })
+
+  it('what the user turned off leaves the copy\'s file too: no word of it in the database or its log', async () => {
+    const notePrefix = 'note:~/notes/'
+    let keep: SearchKeep | null = null
+    const keeping: SearchReplicaDeps = { ...deps, keep: async () => keep, notePrefix }
+    const wipeState = () => (JSON.parse(fs.readFileSync(path.join(WALNUT_HOME, 'cache', 'search-replica.json'), 'utf8')) as { wipe?: string }).wipe
+    const onDisk = (word: string) => fs.readdirSync(path.join(WALNUT_HOME, 'cache')).filter((f) => f.startsWith('search-replica.sqlite') && !f.endsWith('-shm'))
+      .some((f) => fs.readFileSync(path.join(WALNUT_HOME, 'cache', f)).includes(word))
+    // Enough of it that its pages go to the free list, each with a word nothing else here says.
+    for (let i = 0; i < 40; i++) src.upsert({ kind: 'note', ref: `${MAC_HOME}/notes/garden/bed-${i}.md`, title: `Bed ${i}`, note: `zanzibarite ${i} ${'moss and gravel '.repeat(200)}`, updatedAt: 3_000 })
+    await syncSearchReplica(keeping)
+    expect(onDisk('zanzibarite')).toBe(true)
+    expect(wipeState()).toBeUndefined()
+    keep = { notes: false, memory: true, skills: true, notesExclude: [] }
+    expect(await syncSearchReplica(keeping)).toEqual([expect.objectContaining({ action: 'synced', inSync: true })])
+    expect(wipeState()).toBe('owed')
+    // While it runs, and after one that a stop cut short, the state file still says owed.
+    const wipe = store.wipeDroppedText()
+    await syncSearchReplica(keeping)
+    expect(wipeState()).toBe('owed')
+    await wipe
+    expect(wipeState()).toBe('done')
+    expect(onDisk('zanzibarite')).toBe(false)
+    // What it still keeps answers as before.
+    expect(copyDoc('task', 't-1')).toBeDefined()
+    expect(copy().search('cedar gateway').map((h) => h.ref)).toContain('t-1')
+    // The clean file is this copy still: the next round finds both sides alike and sends nothing.
+    expect(await syncSearchReplica(keeping)).toEqual([expect.objectContaining({ action: 'in-sync' })])
+    expect(fs.readdirSync(path.join(WALNUT_HOME, 'cache')).filter((f) => f.includes('.clean'))).toEqual([])
+    // A copy an older build took the notes out of, whose state says nothing of a wipe, is owed one at its next round.
+    const file = path.join(WALNUT_HOME, 'cache', 'search-replica.json')
+    const { wipe: _wipe, ...older } = JSON.parse(fs.readFileSync(file, 'utf8')) as Record<string, unknown>
+    fs.writeFileSync(file, JSON.stringify(older))
+    await resetCompanion()
+    await syncSearchReplica(keeping)
+    expect(wipeState()).toBe('owed')
+  })
+
+  it('the wipe is owed on disk before the first row leaves, so a stop in between loses nothing', async () => {
+    let keep: SearchKeep | null = null
+    const keeping: SearchReplicaDeps = { ...deps, keep: async () => keep, notePrefix: 'note:~/notes/' }
+    await syncSearchReplica(keeping)
+    const file = path.join(WALNUT_HOME, 'cache', 'search-replica.json')
+    const said: unknown[] = []
+    const remove = vi.spyOn(copy(), 'remove').mockImplementation(() => { said.push((JSON.parse(fs.readFileSync(file, 'utf8')) as { wipe?: string }).wipe); throw new Error('stopped here') })
+    keep = { notes: true, memory: true, skills: true, notesExclude: ['garden'] }
+    await syncSearchReplica(keeping).catch(() => {})
+    remove.mockRestore()
+    expect(said).toEqual(['owed'])
+  })
+
+  it('writes that reached the copy while it was written anew come again; docs turned off meanwhile keep the old file', async () => {
+    let keep: SearchKeep | null = null
+    const keeping: SearchReplicaDeps = { ...deps, keep: async () => keep, notePrefix: 'note:~/notes/' }
+    const wipeState = () => (JSON.parse(fs.readFileSync(path.join(WALNUT_HOME, 'cache', 'search-replica.json'), 'utf8')) as { wipe?: string }).wipe
+    src.upsert({ kind: 'note', ref: `${MAC_HOME}/notes/garden/bed.md`, title: 'Bed', note: 'zanzibarite in the garden', updatedAt: 3_000 })
+    src.upsert({ kind: 'note', ref: `${MAC_HOME}/notes/shed/tools.md`, title: 'Tools', note: 'quartzite in the shed', updatedAt: 3_000 })
+    await syncSearchReplica(keeping)
+    keep = { notes: true, memory: true, skills: true, notesExclude: ['garden'] }
+    await syncSearchReplica(keeping)
+    // The copy is written as it stands now; a changed task reaches the open index before the swap.
+    afterCopy.run = async () => { src.upsert({ kind: 'task', ref: 't-1', title: 'Cedar gateway, renamed', updatedAt: 9_000 }); return syncSearchReplica(keeping) }
+    try {
+      await store.wipeDroppedText()
+      expect(wipeState()).toBe('done')
+      expect(copyDoc('task', 't-1')?.title).not.toBe('Cedar gateway, renamed')
+      expect(await syncSearchReplica(keeping)).toEqual([expect.objectContaining({ action: 'synced', inSync: true })])
+      expect(copyDoc('task', 't-1')?.title).toBe('Cedar gateway, renamed')
+      // More is turned off while the next one runs: the copy just written still holds it, so it is not used.
+      keep = { notes: true, memory: false, skills: true, notesExclude: ['garden'] }
+      await syncSearchReplica(keeping)
+      afterCopy.run = async () => { keep = { notes: false, memory: false, skills: true, notesExclude: [] }; return syncSearchReplica(keeping) }
+      await store.wipeDroppedText()
+      expect(wipeState()).toBe('owed')
+      expect(copyDoc('note', path.join(WALNUT_HOME, 'notes', 'shed', 'tools.md'))).toBeUndefined()
+      afterCopy.run = null
+      await store.wipeDroppedText()
+      expect(wipeState()).toBe('done')
+      expect(fs.readFileSync(path.join(WALNUT_HOME, 'cache', 'search-replica.sqlite')).includes('quartzite')).toBe(false)
+    } finally { afterCopy.run = null }
+  })
+
+  describe('the clean copy', () => {
+    const cacheFile = (name: string) => path.join(WALNUT_HOME, 'cache', name)
+    const wipeState = () => (JSON.parse(fs.readFileSync(cacheFile('search-replica.json'), 'utf8')) as { wipe?: string }).wipe
+    const notesHere = () => (copy().db.prepare(`SELECT count(*) AS n FROM doc WHERE kind = 'note'`).get() as { n: number }).n
+    let keep: SearchKeep | null = null
+    const keeping: SearchReplicaDeps = { ...deps, keep: async () => keep, notePrefix: 'note:~/notes/' }
+    const noNotes: SearchKeep = { notes: false, memory: true, skills: true, notesExclude: [] }
+    beforeEach(async () => {
+      keep = null
+      for (let i = 0; i < 12; i++) src.upsert({ kind: 'note', ref: `${MAC_HOME}/notes/garden/bed-${i}.md`, title: `Bed ${i}`, note: `zanzibarite ${i}`, updatedAt: 3_000 })
+      await syncSearchReplica(keeping)
+      keep = noNotes
+    })
+    afterEach(() => { afterCopy.run = null })
+
+    it('asked for in the middle of a manifest, it waits for the last removal, so no note comes back with it', async () => {
+      const index = copy()
+      const real = index.remove
+      let wipe: Promise<void> | null = null
+      const remove = vi.spyOn(index, 'remove').mockImplementation((...args) => { const did = real(...args); wipe ??= store.wipeDroppedText(); return did })
+      await syncSearchReplica(keeping)
+      remove.mockRestore()
+      expect(wipe).not.toBeNull()
+      await wipe
+      expect(wipeState()).toBe('done')
+      expect(notesHere()).toBe(0)
+      expect(fs.readFileSync(cacheFile('search-replica.sqlite')).includes('zanzibarite')).toBe(false)
+    })
+
+    it('a task this box wrote meanwhile stays: the copy without it is not used', async () => {
+      await syncSearchReplica(keeping)
+      const started = store.startSearchReplicaStore({ totalMb: () => totalMb, macAway: async () => macAway, model: () => companionModel })
+      try {
+        afterCopy.run = async () => {
+          macAway = true
+          const { addTask } = await import('../../src/core/task-manager.js')
+          const { bus, EventNames } = await import('../../src/core/event-bus.js')
+          const { task } = await addTask({ title: 'Lighthouse lamp', project: 'Home' })
+          await vi.waitFor(() => {
+            bus.emit(EventNames.TASK_CREATED, { task }, ['web-ui'], { source: 'api' })
+            expect(copyDoc('task', task.id)?.title).toBe('Lighthouse lamp')
+          }, { timeout: 15_000, interval: 2_500 })
+          macAway = false
+        }
+        await store.wipeDroppedText()
+        expect(wipeState()).toBe('owed')
+        expect(copy().search('lighthouse lamp').length).toBeGreaterThan(0)
+      } finally { await started.stop() }
+    })
+
+    it('a copy something else closed meanwhile stays closed, on its old file, with the wipe still owed', async () => {
+      await syncSearchReplica(keeping)
+      afterCopy.run = () => wiring.closeSearchV2Index()
+      await store.wipeDroppedText()
+      expect(wiring.searchV2IndexOpen()).toBe(false)
+      expect(wipeState()).toBe('owed')
+    })
+
+    it('what a stopped attempt left beside the copy goes at the next start', async () => {
+      const left = ['.clean', '.clean.merging', '.clean.merging-journal', '.old'].map((end) => cacheFile(`search-replica.sqlite${end}`))
+      for (const f of left) fs.writeFileSync(f, 'zanzibarite')
+      const started = store.startSearchReplicaStore({ totalMb: () => totalMb, macAway: async () => macAway, model: () => companionModel })
+      try { await vi.waitFor(() => { expect(left.filter((f) => fs.existsSync(f))).toEqual([]) }) } finally { await started.stop() }
+    })
   })
 
   it('a host never holds the docs of a task kept local and of its sessions; one it held goes at the next round', async () => {

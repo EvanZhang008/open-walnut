@@ -168,7 +168,8 @@ export function useSshHostEditor({ config, onSave, netAliases }: {
     try {
       const r = await answerFoundHost(alias, answer);
       seedHostStatus(r.status);
-      setHosts((prev) => prev.map((h) => (h.alias === alias ? { ...h, connect: answer, enabled: answer === 'yes' } : h)));
+      // The yes writes a newly connected host with no copy of the notes (core/hosts/new-host-keep.ts): this page's next save says the same.
+      setHosts((prev) => prev.map((h) => (h.alias === alias ? { ...h, connect: answer, enabled: answer === 'yes', ...(answer === 'yes' ? { keep: { notes: false, ...h.keep } } : {}) } : h)));
     } catch (err) {
       setAnswerError({ alias, text: err instanceof Error ? err.message : String(err) });
       if (answer === 'yes') markDialing(alias, false);

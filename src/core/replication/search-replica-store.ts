@@ -28,6 +28,8 @@ import { WALNUT_HOME } from '../../constants.js'
 import { writeJsonFile } from '../../utils/fs.js'
 import { log } from '../../logging/index.js'
 import type { SearchIndex } from '../../lib/hybrid-search/index.js'
+import { checkpointOffThread } from '../sqlite-wal-checkpoint.js'
+import { removeCleanCopy, writeCleanCopy } from '../../lib/sqlite-clean-copy.js'
 import { setCompanionSearchReady } from '../search/companion-ready.js'
 import { isFollower, leaderAnswers, onLeaderPresence } from '../server-role.js'
 import { refOfReplicaKey, replicaKey } from '../search/replica-refs.js'
@@ -67,6 +69,12 @@ interface State {
   mode: CompanionSearchMode | null
   /** Last time this copy matched the primary's index (ms epoch). */
   syncedAt: number | null
+  /**
+   * The text of docs the user's choice took out of this copy, still in its file
+   * (wipeDroppedText below): `owed` until a wipe finished, `done` after. Absent: an older build's state,
+   * which never wiped.
+   */
+  wipe?: 'owed' | 'done'
 }
 
 export interface SearchReplicaStoreDeps {
@@ -105,7 +113,7 @@ async function loadState(): Promise<State> {
   try {
     const raw = JSON.parse(await fsp.readFile(STATE_FILE(), 'utf8')) as Partial<State>
     if (raw && raw.v === 1) {
-      s = { v: 1, mode: raw.mode ? companionSearchMode(raw.mode) : null, syncedAt: typeof raw.syncedAt === 'number' ? raw.syncedAt : null }
+      s = { v: 1, mode: raw.mode ? companionSearchMode(raw.mode) : null, syncedAt: typeof raw.syncedAt === 'number' ? raw.syncedAt : null, ...(raw.wipe === 'owed' || raw.wipe === 'done' ? { wipe: raw.wipe } : {}) }
     }
   } catch { /* none yet: off until the primary says */ }
   state = s
@@ -284,7 +292,7 @@ export function searchReplicaStatus(body: Record<string, unknown>): Promise<Repl
     const index = await openIndex()
     await refreshMap(index)
     const inSync = typeof body.digest === 'string' && body.digest === map.digest
-    if (inSync) await markInSync()
+    if (inSync) { await markInSync(); await oweOldWipe() }
     else publishReady()
     if (!was) log.memory.info('search replica: on', { reason, totalMb, docs: map.size })
     return {
@@ -342,6 +350,9 @@ export function searchReplicaSync(body: Record<string, unknown>): Promise<Replic
     // up to 43 s at a stretch and its Walnut server was ended for want of a heartbeat (2026-12-30).
     // All of them in this round all the same, those the user keeps off this machine first.
     if (drop) remove.sort((a, b) => Number(drop.has(b.key)) - Number(drop.has(a.key)))
+    // Owed on disk before the first row goes: a stop in between must not leave their text with nobody to wipe it.
+    const chosen = !!drop && remove.some((e) => drop.has(e.key))
+    if (chosen) await oweWipe()
     const w = await wiring()
     let removed = 0
     try {
@@ -358,12 +369,120 @@ export function searchReplicaSync(body: Record<string, unknown>): Promise<Replic
       }
     } finally {
       if (removed > 0) void forgetSearchMemo()
+      // The quiet minute counts from the last row: a slow disk takes many minutes for a few thousand.
+      if (chosen) await oweWipe()
     }
     if (need.length > 0 || removed > 0) {
       log.memory.info('search replica: manifest', { entries: wanted.size, partial, need: need.length, removed })
     }
     return { ok: true, need, removed }
   })
+}
+
+/**
+ * What the user turned off here (notes, a folder, memory) leaves the copy's rows at once, but SQLite
+ * keeps the text, in free pages, in the unused part of used ones, in full-text segments and in the
+ * write-ahead log, where a plain read of the file still finds it. So the copy's file is replaced by a
+ * clean one (lib/sqlite-clean-copy.ts) once the removals stopped coming for WIPE_AFTER_MS. The state file
+ * says `owed` from before the first row goes until that is done, so a restart, a full disk or a failure
+ * leaves it owed, and a later round asks again. A copy an older build took the notes out of is owed one
+ * too (oweOldWipe).
+ *
+ * The clean file is the copy as it stood when the work began, minutes ago on a big one. What the rounds
+ * changed since comes again: this copy's digest is the old one, and the primary's next round sends what
+ * differs. What no round would put right ends the work instead (cleanCopyStands): docs the user turned
+ * off meanwhile, which it would bring back, and this box's own task writes, which come from no round
+ * while the Mac is away.
+ */
+const WIPE_AFTER_MS = 60_000
+/** From one attempt to the next, finished or not: each writes the copy twice. */
+const WIPE_GAP_MS = 30 * 60_000
+/** Free space left over once both copies are written, or the work waits. */
+const WIPE_SPARE_BYTES = 2 * 1024 ** 3
+let wipeTimer: ReturnType<typeof setTimeout> | null = null
+let wiping: Promise<void> | null = null
+let wipeNotBefore = 0
+/** Since the wipe that runs began: docs the user turned off left, or this box wrote a task of its own. */
+let droppedSince = false
+let wroteHereSince = false
+let stopping = false
+const cleanCopyStands = (): boolean => !droppedSince && !wroteHereSince && !stopping && enabled
+
+async function oweWipe(): Promise<void> {
+  const s = await loadState()
+  droppedSince = true
+  if (s.wipe !== 'owed') { s.wipe = 'owed'; await saveState() }
+  scheduleWipe(true)
+}
+
+/** `again`: more docs left meanwhile, so the quiet minute starts over. */
+function scheduleWipe(again = false): void {
+  if (wipeTimer && !again) return
+  if (wipeTimer) clearTimeout(wipeTimer)
+  wipeTimer = setTimeout(() => { wipeTimer = null; void wipeDroppedText() }, Math.max(WIPE_AFTER_MS, wipeNotBefore - Date.now()))
+  wipeTimer.unref?.()
+}
+
+/** One wipe now, when one is owed and the copy is open; a second ask joins the one that runs. */
+export function wipeDroppedText(): Promise<void> {
+  wiping ??= replaceByCleanCopy().catch((err) => {
+    log.memory.warn('search replica: the text this copy no longer keeps is still in its file; a later round tries again', { error: err instanceof Error ? err.message : String(err) })
+  }).finally(() => { wiping = null })
+  return wiping
+}
+
+async function replaceByCleanCopy(): Promise<void> {
+  const s = await loadState()
+  const w = await wiring()
+  if (s.wipe !== 'owed' || stopping || !w.searchV2IndexOpen() || await deps.macAway()) return
+  const file = w.searchV2IndexPath()
+  const clean = `${file}.clean`
+  const old = `${file}.old`
+  const started = Date.now()
+  // Between two rounds: a manifest halfway through its removals would leave the rest in the clean copy.
+  await serial(async () => { droppedSince = false; wroteHereSince = false })
+  wipeNotBefore = Date.now() + WIPE_GAP_MS
+  try {
+    await clearCleanCopies(file)
+    const before = (await fsp.stat(file)).size
+    const disk = await fsp.statfs(path.dirname(file))
+    if (disk.bavail * disk.bsize < 2 * before + WIPE_SPARE_BYTES) throw new Error('not enough free disk space to write the copy anew')
+    await writeCleanCopy(file, clean, ['doc_fts'])
+    // In the rounds' chain, so none is halfway through a manifest or a put.
+    const swapped = await serial(async () => {
+      if (await deps.macAway() || !cleanCopyStands()) return false
+      // The close copies what the log still holds into the file, on the loop: a worker does it first.
+      const cp = await checkpointOffThread(file)
+      if (!cp.ok || cp.busy !== 0 || (cp.checkpointed ?? 0) < (cp.log ?? 0)) throw new Error(`the copy's log could not be emptied first (${cp.message ?? 'in use'})`)
+      // A second name for the old file: the rename then frees none of its space on the loop.
+      await fsp.link(file, old).catch(() => { /* a disk without links: the rename frees it */ })
+      const did = await w.swapSearchV2IndexFile(clean, cleanCopyStands)
+      if (did) { s.wipe = 'done'; await saveState() }
+      // Opened anew, on either file: the stamps are read from it again, and this copy answers searches as before.
+      if (w.searchV2IndexOpen()) {
+        allDirty = true
+        await refreshMap(await openIndex())
+        publishReady()
+      }
+      return did
+    })
+    if (!swapped) throw new Error('the copy changed in a way no round puts right, or the Mac went away, while it was written anew')
+    log.memory.info('search replica: the copy was written anew without the text it no longer keeps', { ms: Date.now() - started, mbBefore: Math.round(before / 1e6), mb: Math.round((await fsp.stat(file)).size / 1e6) })
+  } finally {
+    await clearCleanCopies(file)
+  }
+}
+
+/** What an attempt a stop cut short left beside the copy: each file may hold the text it was to remove, and gigabytes. */
+async function clearCleanCopies(file: string): Promise<void> {
+  await Promise.all([removeCleanCopy(`${file}.clean`), fsp.rm(`${file}.old`, { force: true })])
+}
+
+/** Each round: a wipe still owed is asked for again, and a copy with no note left that never wiped owes one. */
+async function oweOldWipe(): Promise<void> {
+  const s = await loadState()
+  if (s.wipe === undefined && map.size > 0 && !map.entries().some((e) => e.key.startsWith('note:'))) { await oweWipe(); return }
+  if (s.wipe === 'owed' && !wiping) scheduleWipe()
 }
 
 /** The search memo (core/search.ts) holds answers for 20 s; a changed copy must not be hidden behind it. */
@@ -458,6 +577,7 @@ async function syncLocalTasks(ids: string[]): Promise<void> {
     if (!w.searchV2IndexOpen()) break // off: the rounds bring it all once it is on again
     if (w.getSearchV2Index() !== index) throw new Error('the search copy was opened again') // the queue sends them again
     const started = performance.now()
+    wroteHereSince = true
     if (doc && here) index.upsert(doc)
     else index.remove('task', id)
     await letGo(performance.now() - started)
@@ -475,6 +595,8 @@ export function startSearchReplicaStore(options: Partial<SearchReplicaStoreDeps>
   if (!isFollower()) return { stop: async () => {} }
   deps = { ...deps, ...options }
   let stopped = false
+  stopping = false
+  void wiring().then((w) => clearCleanCopies(w.searchV2IndexPath())).catch(() => { /* the next wipe clears them */ })
   const name = 'search-replica-local-tasks'
   const unsubs: Array<() => void> = []
   // A restart opens the copy at once when it was on, so semantic search
@@ -538,6 +660,9 @@ export function startSearchReplicaStore(options: Partial<SearchReplicaStoreDeps>
   return {
     stop: async () => {
       stopped = true
+      stopping = true
+      if (wipeTimer) clearTimeout(wipeTimer)
+      wipeTimer = null
       clearInterval(tick)
       for (const u of unsubs.splice(0)) u()
       unlisten?.()
@@ -559,6 +684,13 @@ export function _resetSearchReplicaStoreForTesting(overrides: Partial<SearchRepl
   unlisten = null
   lastWarmAt = 0
   warmedOnce = false
+  if (wipeTimer) clearTimeout(wipeTimer)
+  wipeTimer = null
+  wiping = null
+  wipeNotBefore = 0
+  droppedSince = false
+  wroteHereSince = false
+  stopping = false
   chain = Promise.resolve()
   deps = { totalMb: () => Math.round(os.totalmem() / (1024 * 1024)), macAway: defaultMacAway, ...overrides }
   setCompanionSearchReady(false, null)

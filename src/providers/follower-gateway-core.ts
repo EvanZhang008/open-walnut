@@ -108,6 +108,57 @@ export function tookNothing(r: FollowerGatewayResponse): boolean {
   return r.error.code === 'hub_unreachable' || r.error.code === 'needs_leader' || api === 'needs_leader'
 }
 
+/** The ops that read or change a note: their text is wherever the leader keeps it, never held as a call. */
+const NOTE_OPS: readonly string[] = ['note_read', 'note_search', 'note_write', 'note_edit']
+/** How long a search waits for the companion's part of it (fillSearch): the host's own answer is in hand. */
+export const SEARCH_FILL_MS = 8_000
+/** A search's rows when the caller names no limit (ops/core.ts search). */
+const SEARCH_ROWS = 20
+
+type Rows = { results: Array<Record<string, unknown>>; partial?: { why?: unknown } }
+function rowsOf(result: unknown): Rows | null {
+  const r = result as Rows | null | undefined
+  return r && typeof r === 'object' && Array.isArray(r.results) ? r : null
+}
+/** A search answer that says its copy leaves something out (replica/search-kept.ts PARTIAL_RESULTS). */
+function leavesOut(result: unknown): boolean {
+  return rowsOf(result)?.partial?.why === 'not_kept_here'
+}
+
+/**
+ * The file a memory row names, by its place in the data home: each machine's row carries its own
+ * absolute path, so the part from the home's folder on (memory/MEMORY.md) says whether two are one.
+ * A home whose own path holds such a folder's name only shows the file twice, never hides one.
+ */
+function fileOf(row: Record<string, unknown>): string {
+  if (typeof row.path !== 'string' || !row.path) return ''
+  const at = /(?:^|\/)((?:memory|notes|artifacts|skills)\/.*)$/.exec(row.path)
+  return `${String(row.type)}\u0000${at ? at[1] : row.path}`
+}
+
+/**
+ * This host's search rows and the companion's memory rows as one list: one of each in turn, since
+ * their scores come from two indexes, a row both hold once (fileOf), within the caller's limit. Whole now unless the companion's copy leaves something out too.
+ */
+export function withElsewhere(here: FollowerGatewayResponse, there: FollowerGatewayResponse, limit: unknown): FollowerGatewayResponse {
+  const a = here.ok ? rowsOf(here.result) : null
+  const b = there.ok ? rowsOf(there.result) : null
+  if (!here.ok || !a || !b) return here
+  const max = typeof limit === 'number' && limit >= 1 ? limit : SEARCH_ROWS
+  const seen = new Set<string>()
+  const results: Rows['results'] = []
+  const take = (row: Record<string, unknown> | undefined) => {
+    if (!row || results.length >= max) return
+    const key = fileOf(row)
+    if (key && seen.has(key)) return
+    if (key) seen.add(key)
+    results.push(row)
+  }
+  for (let i = 0; i < Math.max(a.results.length, b.results.length); i++) { take(a.results[i]); take(b.results[i]) }
+  const { partial: _partial, ...rest } = here.result as Record<string, unknown>
+  return { ok: true, result: { ...rest, results, ...(b.partial ? { partial: b.partial } : {}) } }
+}
+
 /** Why the companion took nothing of a call, for the daemon's own log line (takenNotOf). */
 export interface TakenNot { takenNot: string; takenNotFields?: string[]; takenNotHost?: string }
 
@@ -440,6 +491,14 @@ export function createFollowerGateway<S>(deps: FollowerGatewayDeps<S>) {
       askElsewhere(relayId, e, resp)
       return 'ok'
     }
+    // The notes, with nobody leading (the leader restarting): the daemon's own path answers from its copy,
+    // or, keeping none, waits for the leader within the call's time (daemon-standalone.ts notKeptHere).
+    if (final && code === 'needs_leader' && !keptLocal && e.call.fallback && !e.call.noOwnAnswer
+      && e.call.capability === 'tools.call' && NOTE_OPS.indexOf(String(e.call.payload.name)) !== -1) {
+      deps.log('info', 'gateway: this host\'s Walnut server needs a leader for a note and none leads; the call waits for one', { relayId, op: e.call.payload.name })
+      e.call.fallback()
+      return 'ok'
+    }
     // Nobody leads elsewhere, or a call about a kept-local task (never the companion's): what the
     // daemon's table holds is held for the Mac (holdOptionsOf), anything else's refusal stands. Never a
     // `leader_answers` (the Mac answers: the caller asks it again).
@@ -456,8 +515,29 @@ export function createFollowerGateway<S>(deps: FollowerGatewayDeps<S>) {
       e.respond({ ...resp, error: { ...resp.error, message: hostActsWords(acts.op, acts.args, host, deps.leaderElsewhere?.(e.call.home) === true) } })
       return 'ok'
     }
+    if (deps.mayWrite(e.call.home) && !e.call.online && deps.leaderElsewhere?.(e.call.home) === true && fillSearch(relayId, e, resp)) return 'ok'
     e.respond(resp)
     return 'ok'
+  }
+
+  /**
+   * A `search` this host's server answered from a copy that leaves notes, memory or skills out
+   * (`partial.why` 'not_kept_here'): the companion's memory lane, which holds them, is asked for the
+   * rest, and both lists go back as one (withElsewhere). The companion not answering in time, or with
+   * a refusal: this host's answer as it was, which says what it leaves out. False: nothing to fill, or
+   * no way to ask, and the caller still waits.
+   */
+  function fillSearch(relayId: number, e: Pending, here: FollowerGatewayResponse): boolean {
+    const args = e.call.payload.args && typeof e.call.payload.args === 'object' ? e.call.payload.args as Record<string, unknown> : {}
+    if (e.call.capability !== 'tools.call' || e.call.payload.name !== 'search' || !here.ok || !leavesOut(here.result)) return false
+    const timeoutMs = Math.min(deps.attemptMs(e.call.deadline), SEARCH_FILL_MS)
+    if (timeoutMs < deps.minRelayMs) return false
+    // A read of its own: never under the caller's call id, which the host's server ran already.
+    const { callId: _callId, ...payload } = e.call.payload
+    const sent = deps.relayElsewhere?.({ ...e.call, payload: { ...payload, args: { ...args, types: 'memory' } } },
+      (r) => e.respond(r.ok ? withElsewhere(here, r, args.limit) : here), timeoutMs) === true
+    if (sent) deps.log('info', 'gateway: this host\'s search leaves out what its copy does not keep; the cloud companion, which leads, is asked for the rest', { relayId, timeoutMs })
+    return sent
   }
 
   /**

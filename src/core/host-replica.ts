@@ -44,14 +44,13 @@ import { companionKeepOf } from './replication/companion-keep.js'
 import { runsCopyless } from './host-server/copyless.js'
 import { noteRefusalEnded, noteRoundFailure, noteRoundReached, noteWriteTaken } from './replication/round-outage.js'
 import { CLOUD_BOX_HOST_ALIAS } from './hosts/cloud-box-host.js'
-import { daemonKeeperAlias, daemonTwinGroups, type NetSwitch, type TwinRows } from './hosts/daemon-twins.js'
+import { daemonKeeperAlias, rowsOfOneMachine, type NetSwitch, type TwinRows } from './hosts/daemon-twins.js'
 import { HOST_REPLICA_MOVES, mergeMoves, moveInTwoSteps, pairMoves, recordMoves, vaultMoveLookups, type MovePair } from './replication/manifest-moves.js'
 import { refusedMost } from './replication/kind.js'
 import { noteMoves } from './notes/note-path-moves.js'
 import { walnutOwnedNote } from './notes/vault-files.js'
 import { artifactsByProject, artifactsDir } from './artifacts/paths.js'
 import { meteredStep, meteredWork } from './observability/work-memory.js'
-import { NOTE_ATTACHMENT_DIR } from './notes/attachment-dir.js'
 
 export type ReplicaKind = 'notes' | 'memory' | 'skills'
 export const REPLICA_KINDS: readonly ReplicaKind[] = ['notes', 'memory', 'skills']
@@ -94,8 +93,9 @@ export function keepSettingsOf(config: Config, hostKey: string, opts: { companio
   // Walnut, and a row with no settings would put back what that name's settings leave out.
   // The same name the daemon's bridge goes by (daemon-connection.ts daemonNames).
   const rows = (config.hosts ?? {}) as TwinRows
-  const group = daemonTwinGroups(rows).find((g) => g.includes(hostKey))
-  const name = group ? daemonKeeperAlias(group, rows, (config.net ?? null) as NetSwitch) : hostKey
+  // Before a second alias's link is confirmed as this daemon, rows with one address count as one machine
+  // (2026-12: such an alias, its row saying nothing, put back the notes the person's row turned off).
+  const name = daemonKeeperAlias(rowsOfOneMachine(hostKey, rows), rows, (config.net ?? null) as NetSwitch)
   return config.hosts?.[name]?.keep
 }
 
@@ -195,7 +195,9 @@ const walking = new Map<string, Promise<NoteWalk>>()
 interface NoteWalk { entries: ReplicaEntry[]; startedAt: number }
 
 /**
- * Every note this host may keep: `.md` files, no dot folders, no attachment folder, none left out.
+ * Every note this host may keep: `.md` files, no dot folders, none left out. A `.md` in an attachment
+ * folder is a note like any other: the notes index lists and searches it, and the attachments copy
+ * (attachment-replica.ts) leaves every `.md` to this one.
  * In the one tree (notes_unified) the vault is the whole artifacts folder: Walnut's own memory and
  * skills there (memory/, skills/, projects/<p>/memory|skills/) are their own kinds, never notes.
  */
@@ -230,7 +232,7 @@ async function walkNotes(exclude: string[], root: string, tree: boolean, kept: M
       if (d.name.startsWith('.')) continue
       const rel = relDir ? `${relDir}/${d.name}` : d.name
       if (d.isDirectory()) {
-        if (d.name === NOTE_ATTACHMENT_DIR || leftOut(rel, exclude) || (tree && walnutOwnedNote(`${rel}/`))) continue
+        if (leftOut(rel, exclude) || (tree && walnutOwnedNote(`${rel}/`))) continue
         await walk(path.join(dir, d.name), rel)
         continue
       }

@@ -167,6 +167,18 @@ export function foundMachineKey(hostname: unknown, port: unknown): string {
 }
 
 /**
+ * Two rows name one address: one machine (foundMachineKey), and one user or one of them names none. A
+ * host-network row (`endpoint`) has its own identity: only the same endpoint is the same machine.
+ */
+export function sameAddress(a: AddressRow, b: AddressRow): boolean {
+  if (!a || !b || !text(a.hostname) || !text(b.hostname)) return false
+  if (a.endpoint || b.endpoint) return a.endpoint === b.endpoint
+  const [u, v] = [text(a.user), text(b.user)]
+  return foundMachineKey(a.hostname, a.port) === foundMachineKey(b.hostname, b.port) && (!u || !v || u === v)
+}
+type AddressRow = { hostname?: unknown; port?: unknown; user?: unknown; endpoint?: unknown } | null | undefined
+
+/**
  * The SSH targets a host map already reaches, for `foundTargetTaken`: one machine
  * (`foundMachineKey`) with the users it is reached as ('' = none named).
  */

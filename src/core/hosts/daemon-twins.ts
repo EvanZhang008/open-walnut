@@ -23,6 +23,7 @@
  * companion reaches only sessions bound to it; one bound to another alias waits for the Mac.
  */
 import type { Config } from '../types.js'
+import { sameAddress } from './found-hosts.js'
 
 export const LOCAL_HOST_ALIAS = '__local__'
 
@@ -224,6 +225,17 @@ export function daemonTwinGroups(rows: TwinRows): string[][] {
   // Rows that hold every grouped alias are the config as it is now: a label renamed since the last read shows at once.
   if (groups.length && whole) lastRows = rows
   return out
+}
+
+/**
+ * The rows of `host`'s machine for what the person set on it, itself included: its confirmed group, and
+ * the rows that name one address (sameAddress). A second alias just dialled is in no group yet, and what
+ * its own row says (or leaves unsaid) must not stand against the row the person uses.
+ */
+export function rowsOfOneMachine(host: string, rows: TwinRows): string[] {
+  const place = Object.keys(rows).filter((alias) => alias === host || sameAddress(rows[alias], rows[host]))
+  const group = daemonTwinGroups(rows).find((g) => g.some((a) => a === host || place.includes(a))) ?? []
+  return [...new Set([host, ...place, ...group])]
 }
 
 /** The other aliases of `host`'s daemon in the last snapshot, by the rows last read in full (a sync read: a ban, revoked-hosts.ts). */

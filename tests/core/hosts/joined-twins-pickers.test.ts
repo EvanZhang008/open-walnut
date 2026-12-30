@@ -121,6 +121,7 @@ describe('the class: every list of hosts to pick from goes through pickableHosts
     'src/core/hosts/found-host-alert.ts': 'the rows a connect failure may name (a found host the person said Connect to), without this machine\'s own row: no list to pick from',
     'src/core/hosts/this-machine-row.ts': 'leaves the leading machine\'s own row out of a walk over config.hosts: the rows themselves, not a list to pick from',
     'src/core/hosts/found-hosts.ts': 'merges the ~/.ssh/config rows into config.hosts: the rows themselves',
+    'src/core/hosts/new-host-keep.ts': 'which copies a config write gives a new row: the rows themselves',
     'src/core/hosts/found-host-offer.ts': 'which found hosts may be asked about at all; the twin match needs the network, and Home reads it live (GET /api/hosts/net twins)',
     'src/core/artifacts/unify/refs.ts': "re-points every row's notes_exclude when the notes move: the rows themselves",
     'src/core/replication/config-allowlist.ts': 'each row\'s own engine settings (hosts.<name>.engines) into the copy\'s host_engines row, by key: the rows themselves, not a list to pick from',

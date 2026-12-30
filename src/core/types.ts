@@ -1583,7 +1583,8 @@ export interface AgentConfig {
 }
 
 /** What a replica keeps a read copy of (hosts.<key>.keep, cloud_bridge.keep; core/host-replica.ts).
- *  Each is on unless set false; a kind turned off is removed from the replica, and what is
+ *  Each is on unless set false (a host added now is written with `notes: false`,
+ *  core/hosts/new-host-keep.ts); a kind turned off is removed from the replica, and what is
  *  not kept is answered by this Mac. A host's own work (its sessions, their tasks, triggers,
  *  the team Board, replies) is always kept. */
 export interface ReplicaKeepConfig {

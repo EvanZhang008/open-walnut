@@ -118,9 +118,9 @@ describe('what a host keeps', () => {
     expect(hostKeepFor(pics, 'devbox')).toMatchObject({ notes: true, attachments: false })
   })
 
-  it('note text only: no dot folders, no attachments, nothing over 1 MB, none left out', async () => {
+  it('note text only: no dot folders, no pictures, nothing over 1 MB, none left out', async () => {
     const entries = await noteEntries(['health'])
-    expect(entries.map((e) => e.k).sort()).toEqual(['Projects/Release plan.md', 'Projects/Retro.md'])
+    expect(entries.map((e) => e.k).sort()).toEqual(['Projects/Release plan.md', 'Projects/Retro.md', '_attachment/scan.md'])
     const plan = entries.find((e) => e.k === 'Projects/Release plan.md')!
     expect(plan.h).toBe(sha12(fs.readFileSync(path.join(NOTES_DIR, 'Projects/Release plan.md'), 'utf8')))
     expect(plan.m).toMatchObject({ title: 'Release plan', id: 'n_rel01' })
@@ -191,6 +191,15 @@ describe('a round', () => {
     config = { hosts: { devbox: { hostname: 'h' } } } as unknown as Config
     await syncHostReplica(target)
     expect(read('note_read', { path: 'Projects/Retro' })).toMatchObject({ ok: true })
+  })
+
+  it('a second alias of one machine, not confirmed yet, keeps what the person\'s row says, never what its own leaves unsaid', () => {
+    const at = { hostname: 'dev.example.test', user: 'sam' }
+    const c = { hosts: { devbox: { ...at, label: 'Dev box', keep: { notes: false } }, found: { ...at, discovered: true }, other: { hostname: 'other.example.test' }, port: { ...at, port: 2222 } } } as unknown as Config
+    expect(hostKeepFor(c, 'found').notes).toBe(false)
+    expect(hostKeepFor(c, 'other').notes).toBe(true)
+    // Another port is another machine behind one address.
+    expect(hostKeepFor(c, 'port').notes).toBe(true)
   })
 
   it('the companion\'s keep settings are cloud_bridge.keep, the same shape and defaults', () => {
@@ -313,7 +322,7 @@ describe('a changed manifest goes as its changes since the one the host took', (
   it('an edit sends that entry, a delete its key, never the whole list; the copy is the same as from a whole list', async () => {
     for (let i = 0; i < 40; i++) write(`Daily/2026-10-${String(i).padStart(2, '0')}.md`, `# Day ${i}\nNotes of the day.`)
     await syncHostReplica(target)
-    expect(syncs()[0].entries).toHaveLength(43)
+    expect(syncs()[0].entries).toHaveLength(44)
     calls = []
     write('Projects/Retro.md', '# Retro\nThird time lucky.')
     fs.rmSync(path.join(NOTES_DIR, 'Daily/2026-10-07.md'))
@@ -484,14 +493,14 @@ describe('a changed manifest goes as its changes since the one the host took', (
       const kept = readIndex()
       delete kept['#note-reads']
       fs.writeFileSync(index, JSON.stringify(kept))
-      expect(new Set(await readsOf(() => syncHostReplica(target))).size).toBe(3)
+      expect(new Set(await readsOf(() => syncHostReplica(target))).size).toBe(4)
       // The same manifest again, now known to be this build's: the next start reads none.
       await asIfWalkedLater()
       await restart()
       expect(await readsOf(() => noteEntries([]))).toEqual([])
       await restart()
       fs.writeFileSync(path.join(path.dirname(index), `${readIndex()['devbox\u0000notes']}.json`), '[{"k":')
-      expect((await readsOf(() => noteEntries([]))).length).toBe(3)
+      expect((await readsOf(() => noteEntries([]))).length).toBe(4)
     })
   })
 
@@ -555,7 +564,7 @@ describe('a changed manifest goes as its changes since the one the host took', (
     expect(notes).toMatchObject({ kind: 'notes', action: 'failed' })
     expect(syncs().map((p) => (p.entries ? 'whole' : 'changes'))).toEqual(['changes'])
     expect(read('note_read', { path: 'Daily/2026-10-003' })).toMatchObject({ ok: true })
-    expect(notes.error).toMatch(/would remove 240 of 243/)
+    expect(notes.error).toMatch(/would remove 240 of 244/)
   })
 })
 

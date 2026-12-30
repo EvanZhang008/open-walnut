@@ -15,6 +15,7 @@
  * the older Walnut read them until the next start, rather than a used host going quiet.
  */
 
+import { newHostRow } from './new-host-keep.js'
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import { CRON_FILE, WALNUT_HOME } from '../../constants.js'
@@ -248,7 +249,8 @@ export async function answerFoundHost(host: string, answer: unknown): Promise<An
       ...(def.label ? { label: def.label } : {}),
       ...(def.scanned !== undefined ? { scanned: def.scanned } : {}),
     }
-    const answered = withFoundHostAnswer(base, answer, 'person', scan)
+    const connects = answer === 'yes' && base.connect !== 'yes'
+    const answered = withFoundHostAnswer(connects ? newHostRow(base) : base, answer, 'person', scan)
     // A not Linux mark learned on another target than the one answered for says nothing of it.
     const next = notLinuxMarkStale(answered) ? withoutNotLinuxMark(answered) : answered
     if (JSON.stringify(next) === JSON.stringify(stored)) return false

@@ -3207,6 +3207,11 @@ function needsLeaderForFields(r: GatewayResponse): boolean {
   return !r.ok && r.error.code === 'needs_leader' && (r.error as { detail?: { why?: unknown } }).detail?.why === 'fields'
 }
 
+/** This host's own answer: what the call reads or changes is not in this host's copy (host-replica-core.ts notKept, offline-host-core.ts notePut). */
+function notKeptHere(r: GatewayResponse): boolean {
+  return !r.ok && r.error.code === 'needs_leader' && (r.error as { detail?: { why?: unknown } }).detail?.why === 'not_kept_here'
+}
+
 /** A trusted socket of this Walnut's primary is open (heard or not). */
 function primarySocketOpen(home: string): boolean {
   for (const client of wsClients) {
@@ -5186,6 +5191,13 @@ function sendGatewayRequest(
       if (!target && needsLeaderForFields(r as GatewayResponse) && offlineHost.holdsOwnCloses(home)
         && forwardToBackup(home, capability, callerSid, payload, (b) => respond(tookNothing(b as FollowerGatewayResponse) ? r as GatewayResponse : b),
           relayAttemptMs(deadline, Date.now(), gatewayHubTimeoutMs()))) return
+      // What this host's copy leaves out (its notes off, the default): the companion's copy answers it
+      // while the companion leads, as this host's own Walnut server's refusal goes there (askElsewhere).
+      // Nobody leading (the server restarting: the companion leaves it LEADER_RESTART_GRACE_MS to come
+      // back): the call waits for the server while it has time, as any call this host cannot answer does.
+      if (!target && notKeptHere(r as GatewayResponse)
+        && (forwardToBackup(home, capability, callerSid, payload, (b) => respond(tookNothing(b as FollowerGatewayResponse) ? r as GatewayResponse : b),
+          relayAttemptMs(deadline, Date.now(), gatewayHubTimeoutMs())) || waitHere())) return
       // Not this host's to answer, and no server now: wait for one while the call has time.
       if (unreachable(r as GatewayResponse) && waitHere()) return
       heldOr(r as GatewayResponse, true)

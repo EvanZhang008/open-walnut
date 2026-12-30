@@ -383,6 +383,37 @@ export async function closeSearchV2Index(): Promise<void> {
   try { h.close(); } catch { /* already closed */ }
 }
 
+/**
+ * Put `next`, a whole database file in the same folder, in the place of the open index's file, and
+ * open it. `still` is asked last, with nothing between its answer and the swap: false leaves the file
+ * as it is. True when it was swapped. An index something else closed meanwhile stays closed.
+ *
+ * The close, the swap and the open are one turn of the loop, so no search opens the old file between
+ * them. The old log goes before the rename (the other way round, a stop between the two would leave the
+ * new file beside a log of the old one, which its next open would replay into it). A search worker that
+ * still reads the old file keeps it until it ends: it opened it read-only, so it removes no log by name.
+ */
+export async function swapSearchV2IndexFile(next: string, still: () => boolean): Promise<boolean> {
+  const h = handle;
+  if (!h || !still()) return false;
+  await h.stopEmbedder().catch(() => { /* already gone */ });
+  if (handle !== h) return false;
+  const file = handlePath;
+  const swap = still();
+  handle = null;
+  try { h.close(); } catch { /* already closed */ }
+  try {
+    if (swap) {
+      fs.rmSync(`${file}-wal`, { force: true });
+      fs.rmSync(`${file}-shm`, { force: true });
+      fs.renameSync(next, file);
+    }
+  } finally {
+    getSearchV2Index();
+  }
+  return swap;
+}
+
 /** Test hook: drop the singleton so a fresh WALNUT_HOME gets a fresh index. */
 export function resetSearchV2IndexForTests(): void {
   try { handle?.close(); } catch { /* already closed */ }

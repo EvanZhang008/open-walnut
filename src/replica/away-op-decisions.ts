@@ -109,6 +109,8 @@ const C_CARD_RECORD: AwayCompanionDecision = {
  * What the companion does with the calls of a `host` row this server refuses finally for want of a
  * leader (`companionPart`). The whole call is relayed, never only its part.
  */
+/** note_write and note_edit from a host that keeps no copy of the notes: the companion's copy takes them. */
+const P_NOTE = companionAnswers('a note this host keeps no copy of (its notes are off, or that note is left out): its gateway takes the op (LEADER_OPS) and its notes route journals the change against its own copy, which the Mac merges once it is back (replica/companion-note-writes.ts). A note the companion does not keep either takes nothing, and this host\'s refusal stands', false)
 /** task_update, task_complete and their bulk forms: its gateway takes them (LEADER_OPS). */
 const P_TASK_FIELDS = companionAnswers('its gateway takes the op (LEADER_OPS) and runs the whole call on its own copy of the tasks with the route\'s own checks; what it cannot write there either it refuses, and that refusal is the caller\'s. Its answer is the route\'s receipt for the tasks the call names (task content); a call about a task the Mac keeps local is refused on this host and never reaches it, and a session\'s close of its own task is held on this host first', true)
 const P_CREATE = companionAnswers('its gateway takes a create (LEADER_OPS) and runs the whole call on its own copy with the route\'s own checks, the host a `@tag` asks for included; its answer is the new task\'s receipt and where it was placed (task content), and a start it asks for is kept for the Mac (core/leader/start-kept.ts). A create under a task the Mac keeps local is refused on this host and never reaches it', true)
@@ -237,8 +239,8 @@ export const AWAY_OP_DECISIONS: Readonly<Record<string, AwayOpDecision>> = {
   brief_read: read(),
   brief_write: held(`A Brief: ${OWN_HELD}${NEWER_WINS}`, HELD, companionTaskField('the Brief (the Mac\'s brief_off switch read from its copy of the Mac\'s settings; with no such copy it takes nothing)')),
   note_read: read('the notes this host keeps (notes-source.ts)'),
-  note_write: host('journaled as a note record (note-write rows)', NOTES, partRefused('a note this host\'s Walnut server could not journal (unreachable, or older)')),
-  note_edit: host('journaled as a note record (note-write rows)', NOTES, partRefused('a note this host\'s Walnut server could not journal (unreachable, or older)')),
+  note_write: host('journaled as a note record (note-write rows)', NOTES, P_NOTE),
+  note_edit: host('journaled as a note record (note-write rows)', NOTES, P_NOTE),
   note_attach: leader('an attachment needs the leader: note_changes_need_mac', C_MAC_STORE),
   note_search: read('the notes this host keeps'),
   skill_read: read(),

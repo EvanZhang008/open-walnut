@@ -133,6 +133,9 @@ export const LEADER_OPS = [
   'task_get', 'task_get_bulk', 'task_list', 'search', 'project_list',
   'task_create', 'task_update', 'task_complete', 'task_update_bulk', 'task_complete_bulk',
   'note_read', 'note_search', 'memory_read', 'skill_read',
+  // A note change from a host that keeps no copy of the notes: this box's own route journals it against
+  // its copy for the primary's merge (replica/companion-note-writes.ts), or says it needs the primary.
+  'note_write', 'note_edit',
   'host_list', 'host_get',
   // On this box's copy while the primary merges them (companion-field-calls.ts); else they take nothing.
   'task_watch', 'brief_write',

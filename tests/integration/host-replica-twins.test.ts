@@ -274,7 +274,7 @@ describe.skipIf(!BUN)("standalone daemon: reads from the host's copy while the s
   it('the copy is on disk under the replica dir, and has no left-out folder; the pictures are beside it', async () => {
     const status = await primary.send('replica.status', { home: WALNUT_HOME })
     // memory: the two docs' one (MEMORY.md), the files.v1 marker and the daily log, as the companion gets them.
-    expect(status).toMatchObject({ ok: true, kinds: { notes: { entries: 2, pending: 0 }, memory: { entries: 3 }, skills: { entries: 1 } } })
+    expect(status).toMatchObject({ ok: true, kinds: { notes: { entries: 3, pending: 0 }, memory: { entries: 3 }, skills: { entries: 1 } } })
     const pics = await primary.send('attachments.status', { home: WALNUT_HOME })
     expect(pics, JSON.stringify(pics)).toMatchObject({ ok: true, entries: 1, pending: 0, bytes: DIAGRAM.length })
     const homeKey = crypto.createHash('sha1').update(WALNUT_HOME).digest('hex').slice(0, 16)
@@ -286,7 +286,8 @@ describe.skipIf(!BUN)("standalone daemon: reads from the host's copy while the s
     const all = files.filter((f) => /[/\\]f[/\\]/.test(f)).map((f) => fs.readFileSync(path.join(d.dir, 'replica', f), 'utf8')).join('\n')
     expect(all).toContain('rollback worked')
     expect(all).not.toContain('Marble count')
-    expect(all).not.toContain('ocr')
+    // The text beside a picture is a note like any other; the picture itself is no note.
+    expect(all).toContain('ocr')
   })
 
   it('while the server answers, reads go to it', async () => {

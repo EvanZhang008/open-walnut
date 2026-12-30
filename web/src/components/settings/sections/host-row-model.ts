@@ -257,7 +257,10 @@ export function firstEmptyField(h: Pick<HostEntry, 'hostname' | 'alias' | 'user'
   return 'hostname';
 }
 
+/** What a new row starts with (emptyHost), or a draft an older page kept: no switch was touched. */
+const untouchedKeep = (k: HostEntry['keep']): boolean => k === undefined || (k.notes === false && Object.keys(k).length === 1);
+
 /** A new row nobody typed in yet: Cancel and Escape take it away with no confirm. */
 export function untouchedDraft(h: HostEntry): boolean {
-  return h.savedAlias === undefined && !h.alias && !h.hostname && !h.user && h.port === undefined && !h.label && !h.shell_setup && h.keep === undefined && h.excludeText === undefined;
+  return h.savedAlias === undefined && !h.alias && !h.hostname && !h.user && h.port === undefined && !h.label && !h.shell_setup && untouchedKeep(h.keep) && h.excludeText === undefined;
 }

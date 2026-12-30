@@ -17,12 +17,15 @@ export function splitKeepEntries(text: string): string[] {
   return text.split(',').map((f) => f.trim()).filter(Boolean);
 }
 
-/** Only what differs from "keep everything" is written, so a saved replica round-trips unchanged. */
+/**
+ * Only what differs from "keep everything" is written, so a saved replica round-trips unchanged,
+ * and notes turned on by hand: a new host keeps none unless its row says so (core/hosts/new-host-keep.ts).
+ */
 export function normalizeKeep(keep: ReplicaKeep | undefined): ReplicaKeep | undefined {
   if (!keep) return undefined;
   const exclude = (keep.notes_exclude ?? []).map((f) => f.trim()).filter(Boolean);
   const out: ReplicaKeep = {
-    ...(keep.notes === false ? { notes: false } : {}),
+    ...(typeof keep.notes === 'boolean' ? { notes: keep.notes } : {}),
     ...(exclude.length > 0 ? { notes_exclude: exclude } : {}),
     ...(keep.memory === false ? { memory: false } : {}),
     ...(keep.skills === false ? { skills: false } : {}),

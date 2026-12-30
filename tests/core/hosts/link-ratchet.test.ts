@@ -375,6 +375,7 @@ const WALKS_NO_DIAL: Record<string, string> = {
   'src/core/hosts/fleet-cache.ts': 'the fleet cache\'s own store keys',
   'src/core/hosts/found-host-offer.ts': 'offers found rows waiting for a yes: an offer dials nothing',
   'src/core/hosts/found-hosts.ts': 'merges rows found in ~/.ssh/config: no dial',
+  'src/core/hosts/new-host-keep.ts': 'what a config write says a new row keeps: no dial',
   'src/core/hosts/host-fixture.ts': 'a test fixture\'s own rows',
   'src/core/hosts/known-host.ts': 'a fingerprint of the rows',
   'src/core/human-inbox/credential-ask.ts': 'matches every existing alias or label in a renewal sentence',
