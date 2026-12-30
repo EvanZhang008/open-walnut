@@ -14,6 +14,7 @@ import { editionProblems, plistValues } from '../../scripts/check-mac-edition.mj
 import { BUNDLE_ID, EDITIONS, editionDmgName, editionOfDmg } from '../../scripts/mac-editions.mjs'
 import * as cask from '../../scripts/homebrew/cask.mjs'
 import { publishedMacApps, shard } from '../../scripts/mac-app-every-version.mjs'
+import { withLocalImports } from '../helpers/script-imports.js'
 import { editionLegs } from '../../scripts/mac-app-legs.mjs'
 
 const ROOT = path.resolve(import.meta.dirname, '../..')
@@ -100,7 +101,7 @@ describe('the check of a finished app', () => {
   it('from a folder with a space in its name, and by a link: it still judges', () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mac edition '))
     dirs.push(dir)
-    for (const f of ['check-mac-edition.mjs', 'mac-editions.mjs', 'lib/is-main.mjs']) {
+    for (const f of withLocalImports(['check-mac-edition.mjs'])) {
       fs.mkdirSync(path.dirname(path.join(dir, 'a b', f)), { recursive: true })
       fs.copyFileSync(path.join(ROOT, 'scripts', f), path.join(dir, 'a b', f))
     }
