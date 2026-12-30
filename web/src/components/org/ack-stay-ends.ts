@@ -9,6 +9,23 @@ import { ACK_STAY_MS, type AckStays, type Stay } from './ack-stay';
 /** A press's key in `presses` is the card's id, or its id and the boxes it read (ack-stay.ts pressKey). */
 export const ownPress = (key: string, id: string): boolean => key === id || key.startsWith(`${id}\n`);
 
+/**
+ * `presses` with his press `key` made now: the last of them. Their order says which press of his came last (ack-stay.ts lastPress),
+ * their ends only when a card leaves: a card gets a whole minute for more than a press (an Undo, news), and by its end alone it
+ * took the keys from the card he pressed last. Pure.
+ */
+export function withPress(presses: ReadonlyMap<string, number>, key: string, end: number): Map<string, number> {
+  const next = new Map(presses);
+  next.delete(key);
+  return next.set(key, end);
+}
+
+/** `presses` in the order `was` held them, before each he made since (one `was` has not, or with another end). Pure. */
+export function inOrderOf(was: ReadonlyMap<string, number>, presses: ReadonlyMap<string, number>): Map<string, number> {
+  const kept = [...was].filter(([key, end]) => presses.get(key) === end), old = new Set(kept.map(([key]) => key));
+  return new Map([...kept, ...[...presses].filter(([key]) => !old.has(key))]);
+}
+
 /** The last of these ends; null with none. */
 export const lastEnd = (presses: ReadonlyMap<string, number>): number | null => (presses.size ? Math.max(...presses.values()) : null);
 
@@ -31,13 +48,14 @@ export const overAt = (m: AckStays, now: number): Array<[string, Stay]> => [...m
 
 /**
  * `m` with a whole minute from `now` for each card of `again` (greyed anew where it stood: what was left of an older press is no
- * minute of this one) and for each greyed one with no end at all, its own spent while it was live: it would never leave. Pure.
+ * minute of this one) and for each greyed one with no end at all, its own spent while it was live: it would never leave. No press
+ * of his, so one with none of its own yet stands before all of them (withPress). Pure.
  */
 export function freshMinutes(m: AckStays, again: readonly string[], now: number): AckStays {
   const ids = [...m.stays].filter(([id, s]) => (s.whole || s.boxes.size > 0) && (again.includes(id) || endOf(m, id) === null)).map(([id]) => id);
   if (!ids.length) return m;
   const end = now + ACK_STAY_MS;
-  return { ...m, deadline: Math.max(end, m.deadline ?? 0), presses: new Map([...m.presses, ...ids.map((id) => [id, end] as const)]) };
+  return { ...m, deadline: Math.max(end, m.deadline ?? 0), presses: new Map([...ids.filter((id) => !m.presses.has(id)).map((id) => [id, end] as const), ...m.presses, ...ids.map((id) => [id, end] as const)]) };
 }
 
 /** `m` without the ends of the cards `ids`: a card held for its place alone past its minute has none (ack-stay-draw.ts placeLost). */

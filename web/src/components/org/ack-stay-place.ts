@@ -11,7 +11,7 @@
 import type { OrgThread } from '@/api/org-threads';
 import { replyOfBox } from '../../../../src/core/org/thread-requests';
 import { ACK_STAY_MS, DECISION_BOX, NO_BOXES, gaveOf, localPress, readBase, stayChose, type AckStays, type FiledPress, type Stay } from './ack-stay';
-import { endOf, lastEnd, ownPress } from './ack-stay-ends';
+import { endOf, inOrderOf, lastEnd, ownPress } from './ack-stay-ends';
 import { asksHim } from './kept-question';
 import { FOLDED_WORD, SNOOZED_WORD } from './stay-words';
 
@@ -262,8 +262,9 @@ export function undoAnswered(m: AckStays, id: string, now: number): AckStays {
 export function undoRefused(m: AckStays, was: AckStays, id: string, now: number): AckStays {
   const s = was.stays.get(id);
   if (!s || !m.stays.get(id)?.undoOut) return m;
-  const presses = new Map(m.presses), over = (endOf(was, id) ?? 0) <= now;
-  for (const [k, end] of was.presses) if (ownPress(k, id)) presses.set(k, over ? now + ACK_STAY_MS : end);
+  const over = (endOf(was, id) ?? 0) <= now, own = [...was.presses].filter(([k]) => ownPress(k, id));
+  const presses = inOrderOf(was.presses, new Map([...m.presses, ...own]));
+  if (over) for (const [k] of own) presses.set(k, now + ACK_STAY_MS);
   return { stays: new Map(m.stays).set(id, s), presses, deadline: lastEnd(presses) ?? now + ACK_STAY_MS };
 }
 

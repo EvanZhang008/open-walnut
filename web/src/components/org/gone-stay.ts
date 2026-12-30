@@ -23,6 +23,7 @@ import { FOR_HIM_GROUPS, closedAsFinished, doneGroupShown, groupLabel, threadGro
 import { snoozedNow } from '@open-walnut/thread-view';
 import type { OrgThread, OrgThreadPatch } from '@/api/org-threads';
 import { ACK_STAY_MS, placeOnly, pressKey, readBase, rowOf, takenBy, type AckStays } from './ack-stay';
+import { withPress } from './ack-stay-ends';
 import { closedReason, whoDid, type Writers } from './closed-reason';
 import { STATUS_LOOK, cardHeadStatus, threadStatusOf, type ServedStatus5 } from './conversation-status';
 import { NO_LONGER_ASKED, takenBackWhy } from './decision-ended';
@@ -69,11 +70,11 @@ export function stayGone(m: AckStays, cards: ReadonlyArray<readonly [OrgThread, 
   const add = cards.filter(([, t]) => { const s = m.stays.get(t.id); return !s || (placeOnly(s) && !s.undoOut); });
   if (!add.length) return m;
   const stays = new Map(m.stays);
-  const presses = new Map(m.presses);
+  let { presses } = m;
   const deadline = now + ACK_STAY_MS;
   for (const [row, gone] of add) {
     stays.set(gone.id, { row, base: readBase(gone), filed: false, done: !!gone.closed, whole: true, boxes: new Set(), gone });
-    presses.set(pressKey(gone.id), deadline);
+    presses = withPress(presses, pressKey(gone.id), deadline);
   }
   return { stays, deadline: Math.max(deadline, m.deadline ?? 0), presses };
 }

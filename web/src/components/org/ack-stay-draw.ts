@@ -14,7 +14,7 @@ import type { StayHold } from './thread-moves';
 import { REPLIED_WORD } from './stay-words';
 import { cameForHim, leftOnPress } from './thread-pressed';
 import { withRepicks } from './pick-change';
-import { endOf, freshMinutes, lastEnd } from './ack-stay-ends';
+import { endOf, freshMinutes, inOrderOf, lastEnd } from './ack-stay-ends';
 import { ACK_STAY_MS, DECISION_BOX, NO_STAYS, ackedNow, cardGreyed, gaveOf, greyedAgain, greyedOn, greysSome, hisDoing, newerForHim, placeAfterUndo, placeOf, placeOnly, placeWithReads, readBase, refuseChoice, readOf, rowOf, undoAnswered, undoAtOnce, undoRefused, undoStay, withSummaryOf, type AckStays, type FiledPress, type Stay } from './ack-stay';
 
 /** `id` is no longer greyed, its card and its boxes: news on it. The others keep their minutes. Pure. */
@@ -540,14 +540,16 @@ export const backIds = (m: AckStays): string[] => [...m.stays].filter(([, s]) =>
 /**
  * The model with what a Clear all took (`went`) greyed again: his Undo of it. A card with a stay of its
  * own by now keeps that one, his newer act. A card that only held its place is live already. Each stays a whole minute from
- * `now`: back for what was left of its first one, it would go again before he had looked at it. Pure.
+ * `now`: back for what was left of its first one, it would go again before he had looked at it. His presses keep their order:
+ * the keys stand again on the card he pressed last. Pure.
  */
 export function putBack(m: AckStays, went: AckStays, now: number): AckStays {
   const stays = new Map(m.stays);
   for (const [id, s] of went.stays) if (!stays.has(id) && !placeOnly(s)) stays.set(id, { ...s, back: true });
   if (stays.size === m.stays.size) return m;
   const back = (key: string) => { const id = key.split('\n')[0]!; return !m.stays.has(id) && stays.has(id); };
-  const presses = new Map([...m.presses, ...[...went.presses].filter(([key]) => back(key)).map(([key]) => [key, now + ACK_STAY_MS] as const)]);
+  const all = inOrderOf(went.presses, new Map([...m.presses, ...[...went.presses].filter(([key]) => back(key))]));
+  const presses = new Map([...all].map(([key, end]) => [key, back(key) ? now + ACK_STAY_MS : end] as const));
   return { stays, deadline: lastEnd(presses), presses };
 }
 

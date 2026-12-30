@@ -57,7 +57,7 @@ import { cameForHim, leftOnPress, type Press } from './thread-pressed';
 import { asksHim, gaveSince, type Gave } from './kept-question';
 import { boxesOver } from './stay-reply-names';
 import { replyOfBox } from '../../../../src/core/org/thread-requests';
-import { lastEnd } from './ack-stay-ends';
+import { lastEnd, withPress } from './ack-stay-ends';
 import { isDecisionAck } from '../../../../src/core/org/decision-ack';
 
 // The stays that hold a press without a grey of their own, or the card's place alone: ack-stay-place.ts.
@@ -128,7 +128,7 @@ export const DECISION_BOX = 'decision';
 
 /**
  * The greyed cards and boxes of one list, by thread id. `presses`: each press's end by its key (pressKey; Date.now() ms), which
- * says when its card leaves (ack-stay-ends.ts endOf), dropped when its write is refused. `deadline`: the last of them (null: none; no clock runs to it), in a card's own part (ack-stay-store.tsx cardPartOf) that card's.
+ * says when its card leaves (ack-stay-ends.ts endOf), dropped when its write is refused; in the order he made them, the last one last (withPress there). `deadline`: the last of them (null: none; no clock runs to it), in a card's own part (ack-stay-store.tsx cardPartOf) that card's.
  */
 export interface AckStays { readonly stays: ReadonlyMap<string, Stay>; readonly deadline: number | null; readonly presses: ReadonlyMap<string, number> }
 
@@ -179,13 +179,11 @@ export const pressKey = (id: string, boxes?: readonly string[]): string => (boxe
  * acknowledged one after another drew twelve keys). Pure.
  */
 export function lastPress(m: Pick<AckStays, 'stays' | 'presses'>): { id: string; boxes: readonly string[] } | null {
-  let last: { id: string; boxes: readonly string[] } | null = null, end = -Infinity;
-  for (const [key, at] of m.presses) {
+  let last: { id: string; boxes: readonly string[] } | null = null;
+  for (const key of m.presses.keys()) {
     const [id, ...boxes] = key.split('\n') as [string, ...string[]];
     const s = m.stays.get(id);
-    if (at < end || !s || !(s.whole || boxes.some((b) => s.boxes.has(b)))) continue;
-    last = { id, boxes };
-    end = at;
+    if (s && (s.whole || boxes.some((b) => s.boxes.has(b)))) last = { id, boxes };
   }
   return last;
 }
@@ -197,12 +195,10 @@ export const readBy = (boxes: readonly string[]): number => answersOf(boxes).len
 
 /** What the last press of his that named the box `ackId` of `id` named; none where none did (the card's own press). Pure. */
 export function pressNaming(m: Pick<AckStays, 'presses'>, id: string, ackId: string): readonly string[] {
-  let named: readonly string[] = [], end = -Infinity;
-  for (const [key, at] of m.presses) {
+  let named: readonly string[] = [];
+  for (const key of m.presses.keys()) {
     const [of, ...boxes] = key.split('\n');
-    if (of !== id || at < end || !boxes.includes(ackId)) continue;
-    named = boxes;
-    end = at;
+    if (of === id && boxes.includes(ackId)) named = boxes;
   }
   return named;
 }
@@ -222,7 +218,7 @@ const held = (row: OrgThread, whole: boolean, boxes: ReadonlySet<string>): Stay 
 function recordPress(m: AckStays, stays: Map<string, Stay>, id: string, key: string, deadline: number): AckStays {
   const s = stays.get(id);
   if (s?.undoOut) { const { undoOut: _o, ...rest } = s; stays.set(id, rest); }
-  return { stays, deadline: Math.max(deadline, m.deadline ?? 0), presses: new Map(m.presses).set(key, deadline) };
+  return { stays, deadline: Math.max(deadline, m.deadline ?? 0), presses: withPress(m.presses, key, deadline) };
 }
 
 /**
