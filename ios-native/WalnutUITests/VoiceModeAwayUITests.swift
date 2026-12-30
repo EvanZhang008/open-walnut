@@ -75,16 +75,11 @@ final class VoiceModeAwayUITests: VoiceModeUITestBase {
         try walkThePanels("light")
     }
 
+    /// In one walk: the colours do not depend on the size, nor the places on the colours.
     @MainActor
-    func testEveryPanelSaysItIsOnInTheDark() throws {
-        try openTheSession(handsFree: true, ["-walnut.debug.dark", "YES"])
-        try walkThePanels("dark")
-    }
-
-    @MainActor
-    func testEveryPanelSaysItIsOnInLargeType() throws {
-        try openTheSession(handsFree: true, ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXL"])
-        try walkThePanels("large")
+    func testEveryPanelSaysItIsOnInTheDarkInLargeType() throws {
+        try openTheSession(handsFree: true, ["-walnut.debug.dark", "YES", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXL"])
+        try walkThePanels("dark-large")
     }
 
     @MainActor
