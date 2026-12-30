@@ -207,8 +207,9 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
     await update({ state: 'needs', ask: NEXT, options: deep.map((label) => ({ label })), ...KIND })
     for (const w of [DEEP, NEW, FIRST]) { await later(); await report(w, { ...named, ask_options: deep }) }
     const [t] = await asking()
-    // What the agent itself said last stays the card's words, and the explanation comes under them; what a report said for the first one is gone.
-    expect([t.id, drawn(t).says]).toEqual([T, `${who === 'the agent' ? CODE : ASK}\n\n${DEEP}`])
+    // The words of the question before were written for that one: the new one says its own explanation alone, and they stay in the message that asked it.
+    expect([t.id, drawn(t).says]).toEqual([T, DEEP])
+    expect(replies(t).some((r) => r.text.includes(CODE)), 'no word is lost').toBe(true)
     expect(replies(t).filter((r) => [NEW, FIRST].some((w) => r.text.includes(w)))).toEqual([])
   })
   it('he is first asked in his own words, then to choose: the words for the choices come in, and then stay', async () => {

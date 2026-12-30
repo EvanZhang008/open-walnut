@@ -64,7 +64,8 @@ export function oneQuestion(t: OrgThread): OrgThread {
   const ask = t.ask?.trim() ? t.ask : r.ask, open = !r.acted, needs = t.state === 'needs';
   const askId = r.askId ?? (open ? t.askId ?? `ask-${crypto.createHash('sha256').update(`${t.id}|${r.id ?? r.at}`).digest('hex').slice(0, 6)}` : undefined);
   const shown = t.reply_by !== 'human' && summaryIsTheDecisions(t) ? splitEarlier(descriptionOf(t) ?? '').head.trim() : '';
-  const held = !shown || [(t.opener as { text?: string } | undefined)?.text ?? '', ...repliesOn(t).map((x) => x.text)].some((x) => standsIn(shown, x));
+  // A card that names this message as its last words is that write's to join, for only it knows whether the question goes on (thread-requests-replies.ts lastSaysAll).
+  const held = !shown || (!!r.id && t.last === r.id && norm(r.text) !== norm(ask ?? '')) || [(t.opener as { text?: string } | undefined)?.text ?? '', ...repliesOn(t).map((x) => x.text)].some((x) => standsIn(shown, x));
   const text = held ? r.text : norm(r.text) === norm(ask ?? '') ? shown : wordsThenAsk(r.text, shown);
   const card = { ...(ask && !t.ask?.trim() ? { ask } : {}), ...(needs && askId && !t.askId ? { askId } : {}) };
   const own = { ...(ask && !r.ask?.trim() ? { ask } : {}), ...(askId && !r.askId ? { askId } : {}), ...(text !== r.text ? { text } : {}) };

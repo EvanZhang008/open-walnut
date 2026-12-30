@@ -5,12 +5,13 @@
  * id (OrgThread.last), never by the two texts. Through the store, on both backends. Invented garden data.
  */
 import fsp from 'node:fs/promises'
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createMockConstants } from '../../helpers/mock-constants.js'
 import { LIVE_THREADS_FLAGS } from '../../helpers/live-threads-flags.js'
 vi.mock('../../../src/constants.js', () => createMockConstants('walnut-answered-decision-once'))
 import { WALNUT_HOME } from '../../../src/constants.js'
 import { updateConfig } from '../../../src/core/config-manager.js'
+import { setAnswerBeforeAsk } from '../../../src/core/org/answer-before-ask-switch.js'
 import { status5Of } from '../../../src/core/org/thread-status5.js'
 import { _resetThreadsBackendForTesting } from '../../../src/core/org/threads-backend.js'
 import { closeThreadsDb } from '../../../src/core/org/threads-db.js'
@@ -43,6 +44,7 @@ describe.each([['the JSON files', false], ['the Threads database', true]] as con
     await updateConfig({ experimental: { ...LIVE_THREADS_FLAGS } } as Any); await refreshPromptInputs()
     vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(Date.parse('2026-12-20T08:00:00.000Z'))
   })
+  beforeEach(() => setAnswerBeforeAsk(false))
   afterAll(async () => { vi.useRealTimers(); closeThreadsDb(); _resetThreadsBackendForTesting(undefined); await fsp.rm(WALNUT_HOME, { recursive: true, force: true }).catch(() => {}) })
 
   let node = '', id = '', turns = 0
@@ -58,6 +60,8 @@ describe.each([['the JSON files', false], ['the Threads database', true]] as con
     await store.setThreadAnswers(node, new Map(under.map((m) => [m, { text: end, at: now(), sid: SID, part: true, msgId: row }])) as Any, { asked: { sid: SID, began, since: began, replies: new Map([[id, { ask: true, text: end, under }]]) } } as Any)
   }
   const answers = async (how: string, label: string) => {
+    // Typed, his words end the question by the switch that is on for everybody: no word of his is read for a yes.
+    if (how === 'typed') setAnswerBeforeAsk(true)
     const t = await read()
     await store.fileThreadMessage(node, { text: how === 'pressed' ? label : 'Take the one that is in the shed, please.', via: 'follow-up', threadId: id, at: now(), ...(how === 'pressed' ? { answers: { ask_id: t.askId } } : {}) } as Any)
     later()
@@ -76,9 +80,10 @@ describe.each([['the JSON files', false], ['the Threads database', true]] as con
     expect([asked.kind, asked.askId]).toEqual(['ask', was.askId])
     await answers(how, 'Green')
     expect(status5Of(await read(), Date.now()).thread, 'his answer is the last word').toBe('wip')
-    for (const patch of [NEXT[next], { state: 'working', reply: 'It is half done.' }]) { await says(patch); later() }
+    // Words he typed have their answer before he is asked again.
+    for (const patch of [...(how === 'typed' ? [{ state: 'answered', reply: 'I take that one.' }] : []), NEXT[next], { state: 'working', reply: 'It is half done.' }]) { await says(patch); later() }
     const t = await read(), its = replies(t), said = its.find((r) => r.id === asked.id)
-    expect(unread(t).filter((x) => x !== NEXT[next].reply && x !== 'It is half done.')).toEqual([])
+    expect(unread(t).filter((x) => ![NEXT[next].reply, 'It is half done.', 'I take that one.'].includes(x))).toEqual([])
     expect(['choice', 'reply']).toContain(said.acted.how)
     // No word of either is lost, and only words that differ stand beside it: behind Earlier, read.
     for (const w of [OLDER, line, end]) expect(its.some((r) => r.text.includes(w)), w.slice(0, 40)).toBe(true)
