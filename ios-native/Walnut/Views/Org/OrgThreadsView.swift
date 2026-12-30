@@ -161,6 +161,9 @@ struct OrgThreadsView: View {
     /// The list went back to where he left it (`OrgListVisit`; a page opened anew, to the card
     /// `OrgThreadsStore.leftAt`), once per list made.
     @State var cameBack = false
+    /// Which places the list shows (`OrgThreadPlaces`), kept per node; nil until he chose on this page.
+    @State private var placesChoice: OrgThreadPlaces.Choice?
+    @State private var placesMemory = OrgThreadPlaces.Memory()
 
     typealias Fold = OrgThreadRevealModel.Fold
 
@@ -239,6 +242,74 @@ struct OrgThreadsView: View {
         }
     }
 
+    // MARK: - Chosen by place (`OrgThreadPlaces`)
+
+    /// The lighter page has a bar of its own and no key for this.
+    private var placesOn: Bool { !lightOn && ServerClientSettings.shared.isOn(OrgThreadPlaces.experimentID) }
+
+    /// nil: off, nothing read yet, or the phone does not know yet what the node is (its levels go by that).
+    private func placesNow(_ all: [OrgThread], sections: OrgThreadModel.Sections) -> OrgThreadPlaces.Now? {
+        guard placesOn, store.threads != nil, let node = tasks.taskRows.row(store.taskId) else { return nil }
+        let now = OrgThreadPlaces.now(
+            all, sections: sections, viewer: OrgThreadPlaces.viewer(orgRole: node.orgRole), name: name, choice: placesChoice ?? placesMemory.kept(store.taskId),
+            asked: owesFocus ? focusThreadId : nil, his: lit, greyed: ackStaysOn ? ackStays.greyedIDs : [], memory: placesMemory)
+        if now.widened { Task { @MainActor in keepPlaces(now.choice) } }
+        return now
+    }
+
+    private func keepPlaces(_ c: OrgThreadPlaces.Choice) {
+        guard placesChoice != c else { return }
+        placesChoice = c
+        OrgThreadPlaces.keep(c, store.taskId)
+    }
+
+    /// His choice: the cards it brings are drawn at once (none waits behind a dot), and the list stands at its start.
+    private func choosePlaces(_ c: OrgThreadPlaces.Choice, from now: OrgThreadPlaces.Now, proxy: ScrollViewProxy) {
+        endLanding()
+        keepingEnd?.cancel(); keepingEnd = nil
+        landFeed(now.brings(c))
+        keepPlaces(c)
+        feed.pageScrolls(); proxy.scrollTo(Self.topAnchor, anchor: .top)
+    }
+
+    @ViewBuilder
+    private func placesKey(_ places: OrgThreadPlaces.Now?, proxy: ScrollViewProxy) -> some View {
+        if let places, places.offered { OrgThreadPlacesKey(places: places) { choosePlaces($0, from: places, proxy: proxy) } }
+    }
+
+    /// Nothing for him in what he chose: that and no more, and the way back.
+    @ViewBuilder
+    private func placesEmpty(_ places: OrgThreadPlaces.Now, proxy: ScrollViewProxy) -> some View {
+        if places.choice.picks {
+            placesNote(OrgThreadPlaces.noneWords(places.tree, places.choice), key: "Show all", id: "org.threads.places.none") {
+                var c = places.choice
+                c.only = nil; c.kind = .all
+                choosePlaces(c, from: places, proxy: proxy)
+            }
+        } else if places.hiddenHere == 0 {
+            placesNote("Nothing for you outside what you hid.", key: "Show it", id: "org.threads.places.none") {
+                choosePlaces(OrgThreadPlaces.showHiddenHere(places.choice), from: places, proxy: proxy)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func placesHidden(_ places: OrgThreadPlaces.Now?, proxy: ScrollViewProxy) -> some View {
+        if let places, places.hiddenHere > 0 {
+            placesNote("\(places.hiddenHere) \(places.hiddenHere == 1 ? "thread" : "threads") hidden by you.", key: "Show them", id: "org.threads.places.hidden") {
+                choosePlaces(OrgThreadPlaces.showHiddenHere(places.choice), from: places, proxy: proxy)
+            }
+        }
+    }
+
+    private func placesNote(_ words: String, key: String, id: String, action: @escaping () -> Void) -> some View {
+        HStack(spacing: 8) {
+            Text(words).font(.footnote).foregroundStyle(.secondary)
+            Button(key, action: action).buttonStyle(.walnut(.tool)).accessibilityIdentifier(id)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
     @ViewBuilder
     private func content(now: Date) -> some View {
         let _ = OrgThreadsPerf.count(.list)
@@ -248,12 +319,15 @@ struct OrgThreadsView: View {
         // Each greyed card as it stood at his press, in its group and place (`OrgAckStay`).
         let all = ackStaysOn ? ackStays.drawn(store.threads ?? []) : store.threads ?? []
         let shared = OrgThreadModel.sharedAnswers(all)
-        let grouped = OrgThreadModel.sections(all, now: now, doneKinds: doneKinds, shared: shared)
+        let everything = OrgThreadModel.sections(all, now: now, doneKinds: doneKinds, shared: shared)
+        // What his choice of places leaves of them (`OrgThreadPlaces`): the lists draw only that.
+        let places = placesNow(all, sections: everything)
+        let grouped = places?.sections ?? everything
         // The card he writes in stays where it stands, whatever its thread became meanwhile.
         let byServer = feedOn ? feed.keep(grouped, now: now) : grouped
         // What the read brought, waiting cards included (threads_feed_stable holds some back from the draw).
         let broughtNone = OrgThreadRevealModel.broughtNone(
-            threads: store.threads, sections: grouped, serverCount: store.shownCount, nodeCount: nodeShown)
+            threads: store.threads, sections: everything, serverCount: store.shownCount, nodeCount: nodeShown)
         let key = revealKey(byServer, broughtNone: broughtNone)
         let forHimNone = grouped.open.isEmpty && byServer.open.isEmpty && byServer.triage.isEmpty && pending.isEmpty
         let parents = layersOn ? OrgThreadLayers.parentLines(all, walnutOn: layersAutoOn) : [:]
@@ -303,6 +377,7 @@ struct OrgThreadsView: View {
                 // A plain stack: only the open cards render (the rest sit behind folds), and a
                 // lazy stack re-measuring folded Markdown as cards came into view never settled.
                 VStack(alignment: .leading, spacing: Self.cardSpacing) {
+                    placesKey(places, proxy: proxy)
                     if missingShown {
                         revealNotice(OrgThreadRevealModel.missingText, detail: OrgThreadRevealModel.missingDetail,
                                      symbol: "tray", id: "org.threads.missing") { missingShown = false }
@@ -329,8 +404,10 @@ struct OrgThreadsView: View {
                                 .frame(maxWidth: .infinity)
                                 .padding(.top, 40)
                         }
-                    } else if forHimNone, let expected = OrgThreadModel.unreadCount(serverCount: store.shownCount, nodeCount: nodeShown, read: byServer.open.count) {
+                    } else if forHimNone, let expected = OrgThreadModel.unreadCount(serverCount: store.shownCount, nodeCount: nodeShown, read: (grouped.part ? everything : byServer).open.count) {
                         unreadable(expected)
+                    } else if forHimNone, let places, grouped.part {
+                        placesEmpty(places, proxy: proxy)
                     } else if forHimNone {
                         emptyText(sections, waiting: folded.count)
                     }
@@ -355,6 +432,7 @@ struct OrgThreadsView: View {
                             }
                         }
                     }
+                    placesHidden(places, proxy: proxy)
                 }
                 .padding(.horizontal, 16)
                 .padding(.vertical, 12)
@@ -1041,6 +1119,7 @@ struct OrgThreadsView: View {
 
     /// Every closed thread the server counts but the ones under Closed: the Archived fold's number.
     func archivedTotal(_ s: OrgThreadModel.Sections) -> Int {
+        if s.part { return s.archived.count + feedWaiting(Fold.archived.rawValue) }
         // Cards waiting behind a dot are still the server's (threads_feed_stable).
         max((store.closedCount ?? 0) - s.closed.count - feedWaiting(Fold.closed.rawValue),
             s.archived.count + feedWaiting(Fold.archived.rawValue))

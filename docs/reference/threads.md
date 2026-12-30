@@ -2740,6 +2740,9 @@ project's leaders; on a VP the projects; on a leader the tasks below it. It read
 - A row keeps its place while the node is on the page, and a card shown under To decide or To read
   stays until the choice changes: nothing moves or leaves by itself. The counts are of the one number
   of cards that still need him, without what is hidden; the foot says how many are hidden.
+- **On the phone** (`OrgThreadPlaces.swift`, pure; `OrgThreadPlacesView.swift`): one Filter key at the top of
+  the list opens the same places in a sheet. `OrgThreadPlaces.now` narrows the groups every view of the list
+  draws. Pending triage stays whole, and the thread his own words just went to stays in sight.
 
 **Card** (2026-12-30, `threads_card_view`, off by default and on its own switch; `OneCardView.tsx`): one
 thing at a time, filling the pane. It draws the list's own parts (an item of By conversation, or a whole

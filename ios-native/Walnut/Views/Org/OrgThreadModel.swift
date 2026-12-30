@@ -50,6 +50,17 @@ enum OrgThreadModel {
         var oneForHim = false
         /// The cards he writes in that stand under Needs you or Done as they stood (`OrgThreadFeed.keep`).
         var stands: [String: Group] = [:]
+        /// Only some of the node's threads, by his choice (`OrgThreadPlaces`): the server's counts are not of these.
+        var part = false
+
+        /// The groups with only the threads `shows` leaves. Pending triage stays whole: a message of his is of no place yet.
+        func only(_ shows: (OrgThread) -> Bool) -> Sections {
+            var s = self
+            s.part = true
+            for k in [\Sections.watching, \.open, \.snoozed, \.working, \.waiting, \.known, \.finished, \.closed, \.archived] { s[keyPath: k] = s[keyPath: k].filter(shows) }
+            s.waitingFold = waitingFold?.filter(shows)
+            return s
+        }
     }
 
     // MARK: - Exchanges

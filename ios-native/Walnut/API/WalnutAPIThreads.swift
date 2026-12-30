@@ -373,6 +373,8 @@ struct OrgThread: Codable, Equatable, Identifiable {
     /// acknowledged. Only on a card that has some; an older server sends none.
     struct Status5: Codable, Equatable { var thread: String? = nil; var boxes: [String: String]? = nil; var messages: [String: String]? = nil; var unrecorded: [String: String]? = nil }
     var status5: Status5? = nil
+    /// Where its work sits in the org (`OrgThreadPlaces`; the server's list read alone says it). Absent: it names no one place, or an older server.
+    var `where`: OrgThreadWhere? = nil
     /// His questions here that an agent gave a title, by when each was first asked (additive, 2026-12-25,
     /// experiment threads_request_response; server core/org/requests-served.ts, which alone decides which
     /// messages are one). Absent: none has a title, the switch is off, or an older server.
