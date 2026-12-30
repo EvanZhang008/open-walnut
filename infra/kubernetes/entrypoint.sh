@@ -7,6 +7,7 @@
 #   2. the crontab directory lives on the volume, so the daemon's @reboot line (written by
 #      `walnut daemon install`) is there on every start;
 #   3. cron starts, which runs that line: the daemon comes back with everything the volume holds;
+#      what cron keeps up with a line of every minute starts now too, not at the next minute;
 #   4. a home that never joined joins once, with the invite mounted at $WALNUT_POD_JOIN_FILE
 #      or given in $WALNUT_POD_INVITE (a runtime that mounts no secret);
 #   5. the user's own start scripts run ($HOME/.config/walnut-pod/boot.d/*);
@@ -94,6 +95,15 @@ trap stop_all TERM INT
 sleep 1
 if ! kill -0 "$CRON_PID" 2>/dev/null; then log "cron did not start"; exit 1; fi
 if [ -f "$CRONTAB" ]; then log "cron started; it starts the Walnut daemon from $U's crontab"; fi
+# A line of every minute keeps a program up (a service, where there is no systemd): it only starts what
+# does not run, and cron's first minute is up to 60 seconds away. So each runs once now, as cron would
+# run it, by the user, who also reads the crontab. What cron alone reads right waits for cron: a line
+# with a % (its newline), and a crontab that sets variables.
+as_user 'cd; tab="$(crontab -l 2>/dev/null)"
+printf "%s\n" "$tab" | grep -q "^[[:space:]]*[A-Za-z_][A-Za-z_0-9]*[[:space:]]*=" && exit
+printf "%s\n" "$tab" | sed -n "/%/d; s/^[[:space:]]*\(\*[[:space:]]\{1,\}\)\{5\}//p" | while IFS= read -r line; do
+  env -i HOME="$HOME" USER="$USER" LOGNAME="$LOGNAME" SHELL=/bin/sh PATH=/usr/bin:/bin /bin/sh -c "$line" </dev/null >/dev/null 2>&1 &
+done' &
 
 # 4. Join once. An invite is one use: a failed join is not tried again until the pod restarts
 # with a new one (Settings > Remote Hosts > Add a machine makes it).

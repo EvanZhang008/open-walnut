@@ -1,4 +1,4 @@
-/** The scripts a pod's working copy is made with, on real git repositories: the newest commits travel, a branch of its own wins, a copy already there stays. */
+/** The scripts a pod's working copy is made with, on real git repositories: the newest commits travel, a branch of its own wins, a copy already there stays. And what a pod's start runs of the user's crontab. */
 import { execFileSync, spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -166,5 +166,39 @@ describe('what runs in a pod', () => {
     expect(said([...OWN, '200 91 /home/w/.local/share/claude/versions/2.1/claude -p --settings /home/w/.local/share/open-walnut/hooks.json'])).toContain('claude')
     expect(said([...OWN, '201 91 bash -c cd ~/open-walnut && bun run test'])).toContain('bun run test')
     expect(said([...OWN, '202 92 sleep 600'])).toContain('sleep 600')
+  })
+})
+
+describe('a pod\'s start', () => {
+  /** What the entrypoint does with this crontab right after cron started. */
+  const start = (lines: string[]) => {
+    const entry = fs.readFileSync(new URL('../../../infra/kubernetes/entrypoint.sh', import.meta.url), 'utf8')
+    const script = /as_user '(cd; tab=[^']*)' &/.exec(entry)![1]
+    expect(entry.indexOf('cron -f &')).toBeLessThan(entry.indexOf(script))
+    const bin = path.join(root, 'bin'); fs.mkdirSync(bin)
+    fs.writeFileSync(path.join(root, 'tab'), `${lines.join('\n')}\n`)
+    fs.writeFileSync(path.join(bin, 'crontab'), `#!/bin/sh\ncat '${root}/tab'\n`, { mode: 0o755 })
+    execFileSync('bash', ['-c', `${script}`], { env: { ...ENV, HOME: home, USER: 'w', LOGNAME: 'w', PORT: '1', PATH: `${bin}:${process.env.PATH}` } })
+  }
+  const there = (f: string) => fs.existsSync(path.join(root, f))
+
+  it('runs at once what cron keeps up every minute, as cron would, and no other line', async () => {
+    start([
+      `@reboot touch ${root}/reboot`,
+      `*/5 * * * * touch ${root}/five`,
+      `0 3 * * * touch ${root}/nightly`,
+      `# * * * * * touch ${root}/off`,
+      `* * * * * date +%s > ${root}/percent`,
+      `* * * * * echo "$PATH $PWD $PORT" > '${root}/as cron' && mv '${root}/as cron' '${root}/kept up' # a service`,
+    ])
+    await expect.poll(() => there('kept up')).toBe(true)
+    expect(fs.readFileSync(path.join(root, 'kept up'), 'utf8').trim()).toBe(`/usr/bin:/bin ${fs.realpathSync(home)}`)
+    expect(['reboot', 'five', 'nightly', 'off', 'percent'].filter(there)).toEqual([])
+  })
+
+  it('leaves a crontab with variables of its own to cron, which knows them', async () => {
+    start(['PORT = 8081', `* * * * * touch ${root}/up`])
+    await new Promise((r) => setTimeout(r, 300))
+    expect(there('up')).toBe(false)
   })
 })

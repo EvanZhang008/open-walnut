@@ -46,7 +46,10 @@ needs to run a user's jobs) and everything else runs as the user `walnut`. The e
 1. gives a new volume to the user and puts the shell's start files in it;
 2. links cron's spool directory to the volume, so the daemon's `@reboot` line is there on
    every start;
-3. starts cron, which runs that line: the daemon comes back with everything the volume holds;
+3. starts cron, which runs that line: the daemon comes back with everything the volume holds.
+   A crontab line of every minute (`* * * * *`, what keeps a service up with no systemd) runs once at
+   the same moment, so such a service does not wait for cron's next minute. A line with a `%`, and a
+   crontab that sets variables, wait for cron;
 4. on a home that never joined, joins once with the invite in `/etc/walnut-join/invite`
    (the secret `walnut-join`, optional): the join script installs Walnut, `walnut daemon
    install` picks the cron backend, and the host appears in Settings > Remote Hosts;

@@ -61,6 +61,14 @@ A message to its session, from anyone, wakes it: the message stays in the sessio
 once the pod is linked. At the cap a wake waits for a free place, and the task says so. History reads
 never wake a pod.
 
+Two things keep a wake from standing still. The home's claim is `ReadWriteOncePod` and each pod has an
+SELinux level of its own (`agent-sandbox.ts`), so the disk is mounted with that level; otherwise a machine
+with SELinux (Bottlerocket) writes a new one on every file of the home before the container starts, up to
+half a minute. That takes Kubernetes 1.27 or later and a CSI driver with `seLinuxMount: true`; where the
+driver takes no `ReadWriteOncePod` claim, name `ReadWriteOnce` in `config.json` and a wake is only slower,
+as it stays for a pod opened on such a claim. And what cron keeps up every
+minute inside the pod, such as a model proxy, starts with it (`entrypoint.sh`), not at the next full minute.
+
 A controller that hears nothing from the leader for `leaderGoneMinutes` puts every awake pod to
 sleep, so a computer that is off costs no machines.
 

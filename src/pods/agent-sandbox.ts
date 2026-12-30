@@ -7,6 +7,7 @@
  * The invite rides in a Secret only the pod mounts; this program can write and delete those, not
  * read them, and drops one as soon as its pod is ready.
  */
+import { randomInt } from 'node:crypto'
 import { PodsError, type OpenRequest, type PodState } from './protocol.js'
 import type { DriverPod, PodDriver } from './driver.js'
 import type { Kube } from './kube.js'
@@ -28,6 +29,7 @@ interface Sandbox { metadata: Meta; spec?: { operatingMode?: string }; status?: 
 interface ContainerState { waiting?: { reason?: string; message?: string }; terminated?: { reason?: string } }
 interface Pod { metadata: Meta & { uid?: string; ownerReferences?: Array<{ name: string }> }; status?: { phase?: string; conditions?: Condition[]; containerStatuses?: Array<{ state?: ContainerState }> } }
 interface Claim { metadata: Meta; spec?: { resources?: { requests?: { storage?: string } } }; status?: { phase?: string; capacity?: { storage?: string } } }
+interface SeLinux { seLinuxOptions?: { level?: string } }
 interface KubeEvent { involvedObject?: { uid?: string }; message?: string; firstTimestamp?: string; lastTimestamp?: string; eventTime?: string }
 
 /** The cloud's own word that the disk no longer exists, never that it cannot be attached now. */
@@ -52,6 +54,18 @@ export function diskGone(pod: Pod, events: KubeEvent[], now: number): boolean {
   const first = Math.min(...mine.map((e) => Date.parse(e.firstTimestamp ?? e.eventTime ?? '')))
   const last = Math.max(...mine.map((e) => Date.parse(e.lastTimestamp ?? e.eventTime ?? '')))
   return last - first >= DISK_GONE_MS && now - last < ANSWER_OLD_MS
+}
+
+/**
+ * A pod's SELinux level, made once and kept in its Sandbox. Left out, a machine with SELinux makes one
+ * up at every start and writes it on every file of the disk before the container starts. Named, a disk
+ * only one pod may use (ReadWriteOncePod) is mounted with it and nothing is written; a ReadWriteOnce
+ * disk is written over all the same. Without SELinux it means nothing.
+ */
+function ownLevel(): string {
+  const a = randomInt(1024)
+  const b = (a + randomInt(1, 1024)) % 1024
+  return `s0:c${Math.min(a, b)},c${Math.max(a, b)}`
 }
 
 export function gb(q: string | undefined): number | undefined {
@@ -131,9 +145,11 @@ export class AgentSandboxDriver implements PodDriver {
     this.dropped.delete(name)
     await this.kube.del(`/api/v1${this.ns}/secrets/${secret}`)
     await this.kube.post(`/api/v1${this.ns}/secrets`, { apiVersion: 'v1', kind: 'Secret', metadata: { name: secret }, stringData: { invite: req.invite } })
-    const spec = structuredClone(this.cfg.spec) as { podTemplate: { metadata?: { labels?: Record<string, string> }; spec: { volumes?: Array<{ name: string }> } } }
+    const spec = structuredClone(this.cfg.spec) as { podTemplate: { metadata?: { labels?: Record<string, string> }; spec: { volumes?: Array<{ name: string }>; securityContext?: SeLinux } } }
     const volumes = (spec.podTemplate.spec.volumes ?? []).filter((v) => v.name !== 'join')
     spec.podTemplate.spec.volumes = [...volumes, { name: 'join', secret: { secretName: secret, optional: true } } as { name: string }]
+    const own = spec.podTemplate.spec.securityContext
+    spec.podTemplate.spec.securityContext = { ...own, seLinuxOptions: { level: ownLevel(), ...own?.seLinuxOptions } }
     spec.podTemplate.metadata = { ...spec.podTemplate.metadata, labels: { ...spec.podTemplate.metadata?.labels, 'openwalnut.dev/pod': 'task' } }
     try {
       await this.kube.post(`${API}${this.ns}/sandboxes`, {

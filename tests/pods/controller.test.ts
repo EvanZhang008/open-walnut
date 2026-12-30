@@ -1,5 +1,6 @@
 /** The pod controller: its caps, its estimate, its refusals, and the agent-sandbox driver against a stand-in cluster. */
 import crypto from 'node:crypto'
+import fs from 'node:fs'
 import type { AddressInfo } from 'node:net'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { AgentSandboxDriver, diskGone, stateOf } from '../../src/pods/agent-sandbox.js'
@@ -199,6 +200,18 @@ describe('agent-sandbox', () => {
     await drv.close('pod-a')
     expect(calls.filter(([m]) => m === 'DELETE').map(([, p]) => p.split('/').pop())).toEqual(['pod-a', 'home-pod-a', 'join-pod-a'])
     expect(await drv.loadNote()).toBeNull()
+  })
+
+  it('opens a pod on a disk that is mounted with its own SELinux level, so no start writes the level on every file', async () => {
+    const made: Array<{ spec: { volumeClaimTemplates: Array<{ spec: { accessModes: string[] } }>; podTemplate: { spec: { securityContext: { seLinuxOptions: { level: string } } } } } }> = []
+    const kube = { get: async () => ({ items: [] }), post: async (p: string, b: never) => { if (p.endsWith('/sandboxes')) made.push(b) }, patch: async () => ({}), del: async () => {} } as unknown as Kube
+    const { spec } = JSON.parse(fs.readFileSync(new URL('../../infra/kubernetes/pods/config.json', import.meta.url), 'utf8'))
+    for (let i = 0; i < 200; i++) await new AgentSandboxDriver(kube, { namespace: 'tasks', spec }).open(`pod-${i}`, { taskId: `${i}`, invite: 'x' })
+    const levels = made.map((m) => m.spec.podTemplate.spec.securityContext.seLinuxOptions.level)
+    for (const l of levels) { const [a, b] = /^s0:c(\d+),c(\d+)$/.exec(l)!.slice(1).map(Number); expect(a < b && b < 1024).toBe(true) }
+    expect(new Set(levels).size).toBeGreaterThan(190)
+    // The one mode whose disk is mounted with the level.
+    expect(made[0].spec.volumeClaimTemplates.map((t) => t.spec.accessModes)).toEqual([['ReadWriteOncePod']])
   })
 
   it('a pod\'s name is a name everywhere it is used, for every shape of task id', () => {

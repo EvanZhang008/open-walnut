@@ -14,7 +14,7 @@
     "volumeClaimTemplates": [
       {
         "metadata": { "name": "home" },
-        "spec": { "accessModes": ["ReadWriteOnce"], "storageClassName": "walnut-task-home", "resources": { "requests": { "storage": "40Gi" } } }
+        "spec": { "accessModes": ["ReadWriteOncePod"], "storageClassName": "walnut-task-home", "resources": { "requests": { "storage": "40Gi" } } }
       }
     ],
     "podTemplate": {
