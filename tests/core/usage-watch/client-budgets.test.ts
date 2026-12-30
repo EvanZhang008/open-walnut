@@ -8,7 +8,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { BudgetWindow, CLIENT_BUDGETS, MAX_REPORT_N, MAX_SAMPLES, budgetLogFields, readBudgetReport } from '../../../src/core/usage-watch/client-budgets.js'
+import { BudgetWindow, CLIENT_BUDGETS, MAX_REPORT_N, MAX_SAMPLES, budgetLogFields, readBudgetReport, scrollLogFields, type ScrollSample } from '../../../src/core/usage-watch/client-budgets.js'
 import { setUsageWatchFile, closeUsageWatchStore } from '../../../src/core/usage-watch/store.js'
 import { usageReport } from '../../../src/core/usage-watch/report.js'
 import { _resetUsageRecorderForTesting, flushUsage, recordClientBudgets } from '../../../src/core/usage-watch/record.js'
@@ -117,6 +117,55 @@ describe('readBudgetReport', () => {
   })
 })
 
+describe('scrolls', () => {
+  const scroll = (box: ScrollSample['box'], longest: number, longFrames: number, frames: number, ms: number): ScrollSample => ({ box, longest, longFrames, frames, ms })
+  const window = () => {
+    const w = new BudgetWindow(0)
+    w.addScroll(scroll('threads', 16.4, 0, 40, 640.2))
+    w.addScroll(scroll('threads', 180.6, 3, 60, 1_400))
+    w.addScroll(scroll('chat', 50, 0, 10, 160))
+    return w.take(60_000)!
+  }
+  const wire = (r: unknown) => JSON.parse(JSON.stringify(r))
+
+  it('a scroll is a sample of its longest frame, and its counts add up in its box', () => {
+    const r = window()
+    expect(r.stats.scroll).toMatchObject({ n: 3, p50: 50, max: 181, over: 1 })
+    expect(r.scrolls).toEqual({
+      threads: { n: 2, over: 1, max: 181, longFrames: 3, frames: 100, ms: 2_040 },
+      chat: { n: 1, over: 0, max: 50, longFrames: 0, frames: 10, ms: 160 },
+    })
+  })
+
+  it('the server takes them as sent and logs them beside the budget', () => {
+    const read = readBudgetReport(wire(window()))!
+    expect(read).toEqual(window())
+    expect(budgetLogFields(read)).toEqual({ scroll: { budget: 50, n: 3, p50: 50, p95: 181, max: 181, over: 1 } })
+    expect(Object.keys(scrollLogFields(read)!)).toEqual(['threads', 'chat'])
+  })
+
+  it('takes the fixed boxes and their numbers alone, and no more scrolls than the window had', () => {
+    const r = wire(window())
+    r.scrolls.somewhere = { ...r.scrolls.chat }
+    r.scrolls.threads.title = 'words'
+    r.scrolls.chat.longFrames = 11 // more long frames than frames
+    r.scrolls.notes = { n: 9, over: 0, max: 1, longFrames: 0, frames: 1, ms: 1 }
+    expect(readBudgetReport(r)!.scrolls).toEqual({ threads: { n: 2, over: 1, max: 181, longFrames: 3, frames: 100, ms: 2_040 } })
+    expect(readBudgetReport({ ...r, stats: { key: { n: 1, p50: 9, p95: 9, max: 9, over: 0, sum: 9, hist: {} } } })).not.toHaveProperty('scrolls')
+  })
+
+  it('a window without a scroll says nothing of them; a take starts afresh', () => {
+    const w = new BudgetWindow(0)
+    w.addScroll(scroll('notes', 20, 0, 5, 80))
+    w.take(1)
+    w.add('key', 10)
+    expect(w.take(2)).not.toHaveProperty('scrolls')
+    w.addScroll(scroll('notes', Number.NaN, 0, 5, 80))
+    w.addScroll(scroll('nowhere' as 'notes', 20, 0, 5, 80))
+    expect(w.take(3)).toBeNull()
+  })
+})
+
 describe('the real-use hours', () => {
   const T0 = Date.parse('2026-11-29T10:00:00Z')
   let dir: string
@@ -148,6 +197,15 @@ describe('the real-use hours', () => {
     expect(key.msP50).toBe(27)
     expect(key.series.reduce((a, p) => a + p.bad, 0)).toBe(1)
     expect(rows.find((r) => r.name === 'send')).toMatchObject({ calls: 2, slow: 0 })
+  })
+
+  it('scrolls are counted into the hours like every budget', () => {
+    const w = new BudgetWindow(T0)
+    for (const longest of [20, 130]) w.addScroll({ box: 'chat', longest, longFrames: longest > 50 ? 1 : 0, frames: 30, ms: 500 })
+    recordClientBudgets(readBudgetReport(JSON.parse(JSON.stringify(w.take(T0 + 1_000))))!, T0 + 1_000)
+    flushUsage(T0 + 61_000)
+    const row = usageReport('24h', { now: T0 + 120_000 }).rows.find((r) => r.kind === 'budget' && r.name === 'scroll')
+    expect(row).toMatchObject({ calls: 2, slow: 1, msMax: 130 })
   })
 
   it('the usage_watch report names each budget with its budget and times', async () => {

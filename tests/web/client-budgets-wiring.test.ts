@@ -35,6 +35,8 @@ const WIRING: Record<(typeof BUDGET_NAMES)[number], { file: string; has: RegExp[
   // client-budgets.ts recordClick files under `click`), then its work settled.
   click: { file: 'utils/click-latency.ts', has: [/document\.addEventListener\('click', \(e\) => c\.onClick\(e\), true\)/, /m\.paintMs = painted - m\.t0;\n\s*m\.parts = clickParts\([^\n]*\);\n\s*deps\.recordClick\(m\.paintMs, m\.parts\)/, /const t0 = inputPressedAt\(e, now\)/] },
   clickSettled: { file: 'utils/click-latency.ts', has: [/deps\.record\('clickSettled', settledMs\)/] },
+  // A box the reader's wheel moved, from its first scroll event until its frames show it still.
+  scroll: { file: 'utils/scroll-latency.ts', has: [/watchWheelScrolls\(\);\n\s*onWheelScrolled\(\(box\) => s\.onScroll\(box\)\)/, /record: \(sample\) => clientBudgets\(\)\.recordScroll\(sample\)/] },
   send: { file: 'hooks/useSessionSend.ts', has: [/clientBudgets\(\)\.start\('send', eventStart\(\)\)/, /await sendSessionMessage\([^\n]*\n\s*acked\?\.mark\('rpc'\);\n\s*(\/\/[^\n]*\n\s*)?acked\?\.done\(\)/] },
 };
 
@@ -95,6 +97,7 @@ describe('the speed budgets are wired', () => {
 
   it('the page reports them: boot starts the reporter with the logger as its sender', () => {
     expect(read('main.tsx')).toMatch(/initClickLatency\(\);/);
+    expect(read('main.tsx')).toMatch(/initScrollLatency\(\);/);
     expect(read('main.tsx')).toMatch(/initClientBudgets\(\(budgets, how\) => sendBrowserReport\(\{ entries: \[\], budgets: \{ \.\.\.budgets, \.\.\.browserLogIdentity\(\) \} \}, how\)\)/);
     const reporter = read('utils/client-budgets.ts');
     expect(reporter).toMatch(/setInterval\(\(\) => b\.flush\('live'\), FLUSH_MS\)/);

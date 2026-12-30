@@ -19,7 +19,7 @@ import { log } from '../../logging/index.js'
 import { writeLogEntry } from '../../logging/logger.js'
 import type { LogLevel } from '../../logging/levels.js'
 import { recordPageLine } from '../../core/usage-watch/page-record.js'
-import { budgetLogFields, partLogFields, readBudgetReport } from '../../core/usage-watch/client-budgets.js'
+import { budgetLogFields, partLogFields, readBudgetReport, scrollLogFields } from '../../core/usage-watch/client-budgets.js'
 import { recordClientBudgets } from '../../core/usage-watch/record.js'
 
 // ── Types ──
@@ -157,6 +157,7 @@ function writeBudgets(raw: unknown, caller: object, limit: number): void {
   if (!report) return
   const who = raw as Record<string, unknown>
   const clickParts = partLogFields(report)
+  const scrollBoxes = scrollLogFields(report)
   log.browser.info('client budgets', {
     ...(who.client === 'mac-app' ? { client: 'mac-app' } : { client: 'browser' }),
     ...(isShell(who.shell) ? { shell: who.shell } : {}),
@@ -167,6 +168,8 @@ function writeBudgets(raw: unknown, caller: object, limit: number): void {
     ...budgetLogFields(report),
     // Where the clicks' time went (CLICK_PARTS): numbers only.
     ...(clickParts ? { clickParts } : {}),
+    // Which boxes were scrolled, and how many of their frames were long (SCROLL_BOXES): fixed names and numbers only.
+    ...(scrollBoxes ? { scrollBoxes } : {}),
   })
   recordClientBudgets(report)
 }

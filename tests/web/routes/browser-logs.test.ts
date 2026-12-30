@@ -82,6 +82,20 @@ describe('POST /api/browser-logs', () => {
     expect(written[0]).not.toHaveProperty('bogus');
   });
 
+  it('the budgets line says which boxes were scrolled, by fixed name and numbers only', async () => {
+    const chat = { n: 2, over: 1, max: 130, longFrames: 2, frames: 80, ms: 1_300 };
+    await request(createApp()).post('/api/browser-logs').send({
+      entries: [],
+      budgets: {
+        windowMs: 60_000,
+        stats: { scroll: { n: 2, p50: 18, p95: 130, max: 130, over: 1, sum: 148, hist: { 12: 1, 20: 1 } } },
+        scrolls: { chat: { ...chat, title: 'words' }, 'a list of mine': chat },
+      },
+    });
+    expect(written[0]).toMatchObject({ message: 'client budgets', scroll: { budget: 50, n: 2, p50: 18, p95: 130, max: 130, over: 1 } });
+    expect(written[0]!.scrollBoxes).toEqual({ chat });
+  });
+
   it('the budgets line names the engine a page gave, and leaves out one it does not know', async () => {
     const stats = { key: { n: 1, p50: 9, p95: 9, max: 9, over: 0, sum: 9, hist: { 9: 1 } } };
     const app = createApp();

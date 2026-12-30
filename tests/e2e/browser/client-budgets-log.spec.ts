@@ -8,33 +8,18 @@
  * The times themselves are judged elsewhere (app-responsiveness-budget.spec.ts): here only that
  * each one is measured at its entry point and reported.
  */
-import fs from 'node:fs'
 import path from 'node:path'
-import { test, expect, type Page } from '@playwright/test'
+import { test, expect } from '@playwright/test'
 import { discoverBrowserFixture } from './codex-test-audit'
 import { isolateUiPrefs } from './todo-panel-helpers'
 import { draftComposer, loadHome, REAL_PANEL, seedColumns } from './draft-helpers'
 import { taskRowFromSearch } from './home-search-open'
+import { budgetLines, tabOf } from './client-budget-lines'
 
 test.use({ viewport: { width: 1440, height: 900 } })
 
 const CHAT = 'pw-threads-dense-session'
 const NEW_TASK = process.platform === 'darwin' ? 'Meta+n' : 'Alt+n'
-
-type BudgetLine = Record<string, unknown> & { message: string; tab?: string }
-
-/** Every `client budgets` line this tab's page wrote into the fixture server's log (its daemon dir: LOG_DIR). */
-function budgetLines(walnutHome: string, tab: string): BudgetLine[] {
-  const dir = path.join(walnutHome, 'daemon')
-  const out: BudgetLine[] = []
-  for (const f of fs.readdirSync(dir).filter((n) => n.startsWith('open-walnut-') && n.endsWith('.log'))) {
-    for (const line of fs.readFileSync(path.join(dir, f), 'utf8').split('\n')) {
-      if (!line.includes('"client budgets"') || !line.includes(tab)) continue
-      try { const e = JSON.parse(line) as BudgetLine; if (e.message === 'client budgets' && e.tab === tab) out.push(e) } catch { /* a line being written */ }
-    }
-  }
-  return out
-}
 
 const PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 
@@ -53,10 +38,6 @@ async function reportBudgetRows(): Promise<UsageRow[]> {
 async function pageRows(): Promise<UsageRow[]> {
   const body = await (await fetch(`http://localhost:${PORT}/api/v1/usage-watch?range=24h`)).json() as { rows?: UsageRow[] }
   return body.rows ?? []
-}
-
-async function tabOf(page: Page): Promise<string> {
-  return page.evaluate(() => sessionStorage.getItem('walnut-log-tab') ?? '')
 }
 
 test('typing, Cmd+N, a chat opening, a send and a page switch reach the server log as one client budgets line', async ({ page, browserName }) => {

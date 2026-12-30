@@ -17,6 +17,8 @@
  *   send      hooks/useSessionSend.ts: Enter or the send click to the server's answer shown
  *   click, clickSettled  click-latency.ts: every click to its first frame drawn, and to the end of
  *             the work it started (no long frame for a short quiet window)
+ *   scroll    scroll-latency.ts: the longest time between two frames of one scroll by the
+ *             reader's wheel, from its first scroll event to its last
  *
  * "Drawn" is a requestAnimationFrame and then a task: the frame's callbacks run before its style,
  * layout and paint, and a task posted from one runs after them. The same in WebKit (the Mac app)
@@ -27,7 +29,7 @@
  * page draws no frames, so its time is the hiding.
  * No network per sample: a sample is a few array writes.
  */
-import { BudgetWindow, CLIENT_BUDGETS, MAX_REPORT_N, type BudgetName, type BudgetReport, type ClickPart } from '../../../src/core/usage-watch/client-budgets';
+import { BudgetWindow, CLIENT_BUDGETS, MAX_REPORT_N, type BudgetName, type BudgetReport, type ClickPart, type ScrollSample } from '../../../src/core/usage-watch/client-budgets';
 import { log } from './log';
 import { frameCause, markFrameCause } from './frame-cause';
 import { inputPressedAt } from './input-time';
@@ -136,6 +138,8 @@ export interface ClientBudgets {
    * went) as one sample: into the same window, the parts only with a total the window took.
    */
   recordClick(ms: number, parts: Partial<Record<ClickPart, number>>): void;
+  /** One scroll (scroll-latency.ts): its longest frame as the `scroll` sample, its counts with it. */
+  recordScroll(sample: ScrollSample): void;
   /** Runs `then` with the time once the frame after now has been drawn, and the time that frame's callbacks ran. */
   afterPaint(then: (at: number, frameAt: number) => void): void;
   /**
@@ -267,6 +271,7 @@ export function createClientBudgets(overrides: Partial<ClientBudgetDeps> = {}): 
       if (n) for (const [name, v] of Object.entries(parts) as Array<[ClickPart, number]>) win.addPart(name, v);
       if (n >= MAX_REPORT_N) api.flush('live');
     },
+    recordScroll: (sample) => { if (win.addScroll(sample) >= MAX_REPORT_N) api.flush('live'); },
     afterPaint: (then) => deps.raf(() => { const frameAt = deps.now(); deps.task(() => then(deps.now(), frameAt)); }),
     start(name, startedAt, detail) {
       const t0 = startOf(startedAt);

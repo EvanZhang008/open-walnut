@@ -13,6 +13,7 @@
  *   chatCurrent  a chat a person opens has its full history read and drawn  under 1 s (2026-12-19)
  *   chatCurrentMount  the same for a chat the page mounts or restores itself  under 1 s
  *   chatLeft  a chat a person opened and left before it was current: how long he had waited
+ *   scroll    the longest frame of one scroll by the reader's wheel  under 50 ms (added 2026-12-30)
  *
  * chatOpen ends at the first message body on screen, often a cached or first-screen row with the
  * rest still to come, and an open left before that had no sample (2026-12-19: every chatOpen sample
@@ -31,7 +32,7 @@
  */
 import { bucketOf } from './agg.js'
 
-export const CLIENT_BUDGETS = { key: 50, newTask: 150, chatOpen: 1000, chatCurrent: 1000, chatCurrentMount: 1000, chatLeft: 1000, send: 200, pageSwitch: 300, click: 100, clickSettled: 300 } as const
+export const CLIENT_BUDGETS = { key: 50, newTask: 150, chatOpen: 1000, chatCurrent: 1000, chatCurrentMount: 1000, chatLeft: 1000, send: 200, pageSwitch: 300, click: 100, clickSettled: 300, scroll: 50 } as const
 export type BudgetName = keyof typeof CLIENT_BUDGETS
 export const BUDGET_NAMES = Object.keys(CLIENT_BUDGETS) as BudgetName[]
 
@@ -62,6 +63,28 @@ export const isClickPart = (v: unknown): v is ClickPart => typeof v === 'string'
 /** One part over one window: count, percentiles from the kept samples, max and sum. */
 export interface PartStats { n: number; p50: number; p95: number; max: number; sum: number }
 
+/**
+ * The boxes a scroll is told apart by (web/src/utils/scroll-latency.ts): a threads list, a chat's
+ * history, the notes, the task list, and any other. Fixed names only: a report never says which
+ * list, chat or note it was.
+ */
+export const SCROLL_BOXES = ['threads', 'chat', 'notes', 'tasks', 'other'] as const
+export type ScrollBox = (typeof SCROLL_BOXES)[number]
+export const isScrollBox = (v: unknown): v is ScrollBox => typeof v === 'string' && (SCROLL_BOXES as readonly string[]).includes(v)
+/** One scroll: its box's name, and numbers. Nothing of what was scrolled belongs in it. */
+export interface ScrollSample {
+  box: ScrollBox
+  /** The longest time between two of its frames, ms: the `scroll` budget's sample. */
+  longest: number
+  /** Its frames over the budget, and all of them. */
+  longFrames: number
+  frames: number
+  /** From its first scroll event to its last. */
+  ms: number
+}
+/** The scrolls of one box over one window, summed: longFrames of frames says how rough they were. */
+export interface ScrollStats { n: number; over: number; max: number; longFrames: number; frames: number; ms: number }
+
 /** One budget over one window: exact count, max, sum and over-budget count; percentiles from the kept samples. */
 export interface BudgetStats {
   n: number
@@ -84,6 +107,8 @@ export interface BudgetReport {
   stats: BudgetStatsByName
   /** Where the clicks' time went (CLICK_PARTS); absent when no click drew. */
   parts?: Partial<Record<ClickPart, PartStats>>
+  /** The window's scrolls by box (SCROLL_BOXES); absent when nobody scrolled. */
+  scrolls?: Partial<Record<ScrollBox, ScrollStats>>
 }
 
 /** Kept per budget per window for the percentiles; n, max, over and the histogram stay exact past it. */
@@ -103,6 +128,7 @@ const pick = (sorted: number[], p: number) => sorted.length ? sorted[Math.min(so
 export class BudgetWindow {
   private samples = new Map<BudgetName, { kept: number[]; n: number; max: number; over: number; sum: number; hist: Record<string, number> }>()
   private parts = new Map<ClickPart, { kept: number[]; n: number; max: number; sum: number }>()
+  private scrolls = new Map<ScrollBox, ScrollStats>()
   private started: number
 
   constructor(now: number) {
@@ -136,6 +162,19 @@ export class BudgetWindow {
     return s.n
   }
 
+  /** Adds one scroll: its longest frame to the budget, its counts to its box; returns how many scrolls the window holds now. */
+  addScroll(s: ScrollSample): number {
+    if (!isScrollBox(s.box)) return 0
+    const n = this.add('scroll', s.longest)
+    if (!n) return 0
+    const b = this.scrolls.get(s.box) ?? { n: 0, over: 0, max: 0, longFrames: 0, frames: 0, ms: 0 }
+    this.scrolls.set(s.box, {
+      n: b.n + 1, over: b.over + (s.longest > CLIENT_BUDGETS.scroll ? 1 : 0), max: Math.max(b.max, s.longest),
+      longFrames: b.longFrames + s.longFrames, frames: b.frames + s.frames, ms: b.ms + s.ms,
+    })
+    return n
+  }
+
   get empty(): boolean {
     return this.samples.size === 0 && this.parts.size === 0
   }
@@ -156,7 +195,9 @@ export class BudgetWindow {
       const sorted = [...s.kept].sort((a, b) => a - b)
       parts[name] = { n: s.n, p50: Math.round(pick(sorted, 0.5)), p95: Math.round(pick(sorted, 0.95)), max: Math.round(s.max), sum: Math.round(s.sum) }
     }
-    return { windowMs: Math.max(0, Math.round(now - this.started)), stats, ...(this.parts.size ? { parts } : {}) }
+    const scrolls: Partial<Record<ScrollBox, ScrollStats>> = {}
+    for (const [box, s] of this.scrolls) scrolls[box] = { ...s, max: Math.round(s.max), ms: Math.round(s.ms) }
+    return { windowMs: Math.max(0, Math.round(now - this.started)), stats, ...(this.parts.size ? { parts } : {}), ...(this.scrolls.size ? { scrolls } : {}) }
   }
 
   /** The window's report, and a fresh window from `now`. */
@@ -164,6 +205,7 @@ export class BudgetWindow {
     const report = this.report(now)
     this.samples = new Map()
     this.parts = new Map()
+    this.scrolls = new Map()
     this.started = now
     return report
   }
@@ -219,7 +261,33 @@ export function readBudgetReport(raw: unknown): BudgetReport | null {
     }
   }
   const hasParts = Object.keys(parts).length > 0
-  return Object.keys(stats).length ? { windowMs, stats, ...(hasParts ? { parts } : {}) } : null
+  const scrolls = readScrolls(r.scrolls, stats.scroll?.n ?? 0)
+  return Object.keys(stats).length ? { windowMs, stats, ...(hasParts ? { parts } : {}), ...(scrolls ? { scrolls } : {}) } : null
+}
+
+/** The most a window's scrolls may sum to, frames or ms: a day of them. Past it, no page's numbers. */
+const MAX_SCROLL_SUM = 24 * 3_600_000
+
+/** A report's scrolls by box: the fixed names and their numbers alone, no more scrolls than the window's `scroll` samples. */
+function readScrolls(raw: unknown, samples: number): BudgetReport['scrolls'] | null {
+  if (!raw || typeof raw !== 'object' || !samples) return null
+  const out: Partial<Record<ScrollBox, ScrollStats>> = {}
+  let left = samples
+  for (const box of SCROLL_BOXES) {
+    const v = Object.hasOwn(raw, box) ? (raw as Record<string, unknown>)[box] : undefined
+    if (!v || typeof v !== 'object') continue
+    const s = v as Record<string, unknown>
+    const n = count(s.n, left)
+    if (!n) continue
+    const [over, max] = [count(s.over, n), ms(s.max)]
+    const frames = count(s.frames, MAX_SCROLL_SUM)
+    const longFrames = count(s.longFrames, frames ?? 0)
+    const total = count(s.ms, MAX_SCROLL_SUM)
+    if (over === null || max === null || frames === null || longFrames === null || total === null) continue
+    left -= n
+    out[box] = { n, over, max, longFrames, frames, ms: total }
+  }
+  return Object.keys(out).length ? out : null
 }
 
 /** The log line's fields: each budget's numbers beside its budget, in the table's order. */
@@ -240,5 +308,13 @@ export function partLogFields(report: BudgetReport): Record<string, { n: number;
     const s = report.parts[name]
     if (s) out[name] = { n: s.n, p50: s.p50, p95: s.p95, max: s.max }
   }
+  return Object.keys(out).length ? out : null
+}
+
+/** The log line's `scrollBoxes`: each box's numbers, in SCROLL_BOXES order; null when nobody scrolled. */
+export function scrollLogFields(report: BudgetReport): Partial<Record<ScrollBox, ScrollStats>> | null {
+  if (!report.scrolls) return null
+  const out: Partial<Record<ScrollBox, ScrollStats>> = {}
+  for (const box of SCROLL_BOXES) if (report.scrolls[box]) out[box] = { ...report.scrolls[box]! }
   return Object.keys(out).length ? out : null
 }
