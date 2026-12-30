@@ -24,6 +24,7 @@ import type { OrgThread } from '@/api/org-threads';
 import type { LeftFailure, OrgThreadsState } from './useOrgThreads';
 import { OrgThreadSnooze } from './OrgThreadSnooze';
 import { ThreadOptions } from './OrgInlineAnswer';
+import { wasTakenBack } from '@/api/kept-writes';
 import { useLeaveCard, type WordsSent } from './useLeaveCard';
 import { ownerName } from './thread-origin';
 import { useCardGreyed, useChoiceHeld, useHoldsPresses } from './useAckStay';
@@ -312,7 +313,7 @@ export function useThreadChoice(t: OrgThread, onAnswer: OnAnswer, state: OrgThre
   return {
     answer: async (label, words, images) => { const r = await give('choice', optionWithWords(label, words), images, undefined, label); if (r !== true) setFailed(r.why ?? true); return r === true; },
     reply: async (text, images, draft) => { const r = await give('reply', text, images, draft); if (r !== true && r.why) throw new FollowUpRefused(r.why); return r === true; },
-    failed: failed || leave.failure?.how === 'choice', sent: sentFor === t.updatedAt && !held, leave, seenNow,
+    failed: !wasTakenBack(t.id) && (failed || leave.failure?.how === 'choice'), sent: sentFor === t.updatedAt && !held, leave, seenNow,
   };
 }
 

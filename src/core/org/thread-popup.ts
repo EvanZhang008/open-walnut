@@ -342,7 +342,7 @@ export function poppedRow(t: OrgThread, owner: Task, answerable: boolean | undef
 }
 
 function rowOf(t: OrgThread, owner: Task, title: string, answerable: boolean | undefined, reasons?: readonly AboveReasonName[]): PoppedThread {
-  const { options: _choices, ...noChoices } = t;
+  const { options: _choices, userKind: _kind, ...noChoices } = t;
   return {
     ...(reasons && !reasons.includes('his') ? noChoices : t), owner: { task_id: owner.id, title },
     ...(reasons ? { above: [...reasons] } : {}),

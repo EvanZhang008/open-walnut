@@ -165,6 +165,7 @@ const LISTED: Readonly<Record<string, readonly [number, Asks]>> = {
   'web/src/components/org/kept-question.ts': [1, 'judge'],
   // The decision a card still draws while a later answer waits behind "1 new": whether he answered that very one.
   'web/src/components/org/news-later.ts': [1, 'own'],
+  'web/src/components/org/one-card-things.ts': [1, 'own'],
   'web/src/components/org/sent-on.ts': [1, 'move'],
   'web/src/components/org/thread-card-actions.ts': [1, 'own'],
   'web/src/components/org/thread-card-decision.tsx': [1, 'own'],

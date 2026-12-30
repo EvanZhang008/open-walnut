@@ -21,6 +21,8 @@ vi.mock('../../web/node_modules/react', () => ({
   useState: <T,>(initial: T | (() => T)) => [typeof initial === 'function' ? (initial as () => T)() : initial, () => {}] as const,
   useRef: <T,>(initial: T) => ({ current: initial }),
   useCallback: <T,>(fn: T) => fn,
+  useMemo: <T,>(make: () => T) => make(),
+  useLayoutEffect: (fn: () => void) => { fn() },
   useEffect: (fn: Effect) => { effects.push(fn) },
 }))
 
@@ -154,5 +156,47 @@ describe('a take ends with the box it records for', () => {
     await settle()
     expect(FakeRecorder.made).toHaveLength(0)
     expect(saveRecording).not.toHaveBeenCalled()
+  })
+})
+
+// A message sent before its words are ready takes the clip with it (web/src/voice/kept-voice.ts).
+describe('a clip handed to its message', () => {
+  it('while it records: the clip leaves with its take id, the mic closes, and nothing is heard or shown here', async () => {
+    const { stt, onTranscribe, unmount } = await mount()
+    await stt.toggleRecording()
+    const clip = await stt.handOff()
+    // The box may be gone the moment the message went.
+    unmount()
+    await settle()
+    expect(clip).toMatchObject({ format: 'webm', take: 'take-1', landed: null })
+    expect(clip!.blob.size).toBeGreaterThan(0)
+    expect(track.stop).toHaveBeenCalled()
+    expect(transcribeAudio).not.toHaveBeenCalled()
+    expect(saveRecording).not.toHaveBeenCalled()
+    // Its parts on the server are the message's to hear.
+    expect(aheadDrop).not.toHaveBeenCalled()
+    expect(onTranscribe).not.toHaveBeenCalled()
+  })
+
+  it('while its words are being heard: the pass goes along, and its words do not land here too', async () => {
+    let heard: (r: { text: string; durationMs: number }) => void = () => {}
+    transcribeAudio.mockImplementationOnce(() => new Promise((r) => { heard = r }))
+    const { stt, onTranscribe } = await mount()
+    await stt.toggleRecording()
+    await stt.toggleRecording()
+    await settle()
+    await settle()
+    expect(transcribeAudio).toHaveBeenCalledTimes(1)
+    const clip = await stt.handOff()
+    heard({ text: 'the words', durationMs: 1 })
+    await expect(clip!.hearing).resolves.toMatchObject({ text: 'the words' })
+    await settle()
+    expect(onTranscribe).not.toHaveBeenCalled()
+    expect(transcribeAudio).toHaveBeenCalledTimes(1)
+  })
+
+  it('nothing recorded: nothing to hand over', async () => {
+    const { stt } = await mount()
+    await expect(stt.handOff()).resolves.toBeNull()
   })
 })

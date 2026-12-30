@@ -23,6 +23,7 @@ import { useMinuteValue } from '@/utils/minute-clock';
 import type { Task } from '@open-walnut/core';
 import { apiGet } from '@/api/client';
 import { keepWrite } from '@/api/kept-writes';
+import { AnswerCard } from './answer-card';
 import { answerLetter, humanReplyToLetter } from '@/api/human-inbox';
 import { respondToPermission, retrySession } from '@/api/sessions';
 import { Checkbox } from '@/components/controls';
@@ -68,7 +69,7 @@ const ALWAYS = () => true;
  * working), so a second click never answers twice; a failed send turns them on again.
  */
 export function ThreadOptions({ thread, onAnswer }: {
-  thread: { id: string; state: string; options?: ReadonlyArray<AskOption>; above?: Parameters<typeof decidesHere>[0]['above'] };
+  thread: { id: string; state: string; leavesHere?: true; options?: ReadonlyArray<AskOption>; above?: Parameters<typeof decidesHere>[0]['above'] };
   /** His pick's label, and the words and pictures that go with it. */
   onAnswer: (label: string, words: string, images?: ImageAttachment[]) => Promise<boolean>;
 }) {
@@ -85,6 +86,7 @@ export function ThreadOptions({ thread, onAnswer }: {
   return (
     <DecidedPick.Provider value={decided}><AskOptions
       testId="org-thread-options"
+      of={thread}
       options={options.map((o) => ({ value: o.id, label: o.label, ...(o.detail ? { title: o.detail } : {}) }))}
       {...(recommended ? { recommended } : {})}
       disabled={busy === sig}
@@ -113,11 +115,6 @@ export const AnswerPlaceholder = createContext<string | null>(null);
  */
 export const AnswerHoldHeight = createContext(false);
 
-/**
- * The thread whose card this letter or Board choice is answered on, or none (the inbox, the Board, the Org page): an answer there
- * says how far the card went, so it reads the rest of its Request that he had before him (core/org/held-thread-model.ts).
- */
-export const AnswerCard = createContext<OrgThread | null>(null);
 /** How far that card goes: for words of his, as he began those kept under `draft`. */
 const useDrewTo = (): ((draft?: string) => string | undefined) => {
   const card = useContext(AnswerCard);
@@ -168,6 +165,7 @@ interface FormProps {
 
 function LetterAnswer({ alert, failure, onSend, onWords }: FormProps & { onWords: () => void }) {
   const drewTo = useDrewTo();
+  const onCard = useContext(AnswerCard)?.id;
   const snap = useSyncExternalStore(subscribeLetters, getLetterSnapshot, getLetterSnapshot);
   // The letter's recommended option is marked only with threads_one_card on (core/org/one-card.ts).
   const oneCard = useExperimental('threads_one_card');
@@ -193,7 +191,7 @@ function LetterAnswer({ alert, failure, onSend, onWords }: FormProps & { onWords
   const replyWords: WordsSend = (text, images) => {
     if (!text.trim()) return kept;
     const draft = `draft:letter-reply:${letter.id}`, had = drewTo(draft);
-    return settled((settle) => humanReplyToLetter(letter.id, text, images, { drewTo: had }).then((result) => {
+    return settled((settle) => humanReplyToLetter(letter.id, text, images, { drewTo: had, thread: onCard }).then((result) => {
       forgetBegun(draft);
       if (result.letter) patchLetter(letter.id, { answered: result.letter.answered, read: true });
       log.info('org-page', 'org alert answered', { taskId: alert.taskId, shape: 'letter-reply', letterId: letter.id, images: images?.length ?? 0 });
@@ -203,7 +201,7 @@ function LetterAnswer({ alert, failure, onSend, onWords }: FormProps & { onWords
       settle({ message: 'Not sent. Try again.' });
     }), onSend(text, had));
   };
-  const pick = (actionId: string, words: string, images?: ImageAttachment[]) => settled((settle) => { answerLetter(letter.id, actionId, words.trim() || undefined, images, { drewTo: drewTo() }).then((result) => {
+  const pick = (actionId: string, words: string, images?: ImageAttachment[]) => settled((settle) => { answerLetter(letter.id, actionId, words.trim() || undefined, images, { drewTo: drewTo(), thread: onCard }).then((result) => {
       if (result.letter) patchLetter(letter.id, { answered: result.letter.answered, read: true });
       log.info('org-page', 'org alert answered', { taskId: alert.taskId, shape: 'letter', letterId: letter.id, actionId, delivery: result.delivery });
       settle();
@@ -271,6 +269,7 @@ export interface ChoiceFound { owner: string; id: string; title: string; options
 
 function ChoiceAnswer({ alert, failure, onSend, onWords, known }: FormProps & { onWords: () => void; known?: ChoiceFound }) {
   const drewTo = useDrewTo();
+  const onCard = useContext(AnswerCard)?.id;
   const [found, setFound] = useState<ChoiceFound | null | undefined>(known);
   useEffect(() => {
     // A thread that holds the choice (core/org/choice-thread-model.ts) names it: nothing to look up.
@@ -294,7 +293,7 @@ function ChoiceAnswer({ alert, failure, onSend, onWords, known }: FormProps & { 
     // Words of his own read what stood before him as he began them, a press what stands now (words-begun.ts).
     const draft = `draft:choice-reply:${found.owner}:${found.id}`, had = drewTo(body.option ? undefined : draft);
     // Pictures go up over HTTP first; the answer carries their names (api/kept-writes.ts).
-    return settled((settle) => keepWrite({ method: 'PUT', path: `/api/v1/tasks/${encodeURIComponent(found.owner)}/board/choices/${encodeURIComponent(found.id)}`, body: { ...body, ...(had ? { threadDrewTo: had } : {}) }, judged: true, ...(images?.length ? { pictures: images } : {}), drafts: [draft] }).then(() => {
+    return settled((settle) => keepWrite({ method: 'PUT', path: `/api/v1/tasks/${encodeURIComponent(found.owner)}/board/choices/${encodeURIComponent(found.id)}`, body: { ...body, ...(had ? { threadDrewTo: had } : {}) }, judged: true, ...(images?.length ? { pictures: images } : {}), drafts: [draft], ...(onCard ? { thread: onCard } : {}) }).then(() => {
       if (!body.option) forgetBegun(draft);
       log.info('org-page', 'org alert answered', { taskId: alert.taskId, shape: 'choice', owner: found.owner, choiceId: found.id, option: body.option ?? '' });
       settle();

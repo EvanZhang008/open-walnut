@@ -68,7 +68,8 @@ describe('ratchet: Web Audio taps of the mic', () => {
     // delivers is /transcribe's answer for the whole clip, as it came.
     const hook = readFileSync(join(ROOT, 'web/src/hooks/useSpeechToText.ts'), 'utf8');
     const stop = hook.slice(hook.indexOf('const handleStop = async'), hook.indexOf('recorder.onerror ='));
-    expect((stop.match(/await transcribeAudio\(/g) ?? []).length).toBe(1);
+    expect((stop.match(/\btranscribeAudio\(/g) ?? []).length).toBe(1);
+    expect(stop).toMatch(/const hearing = transcribeAudio\(blob, [\s\S]*const result = await hearing;/);
     expect(stop).toMatch(/const finalText = result\.text;/);
     // No other pass or join makes the final text.
     expect(stop).not.toMatch(/draftTranscribe\(|joinSegments\(|decideStopAction|segmentsHold/);
@@ -145,10 +146,10 @@ describe('ratchet: Web Audio taps of the mic', () => {
     expect(button).toMatch(/isRecording && !silenceWarning && draftNotice/);
     // The stop sends the whole clip as raw bytes: no size cap a take reaches.
     const stop = hook.slice(hook.indexOf('const handleStop = async'), hook.indexOf('recorder.onerror ='));
-    expect(stop).toMatch(/await transcribeAudio\(blob, format/);
+    expect(stop).toMatch(/\btranscribeAudio\(blob, format/);
     // The page holds the take from the recorder's start until its stop is done,
     // so no reload or page recycle runs over it (unsaved-work.ts).
     expect(hook).toMatch(/recorder\.start\(CHUNK_MS\);\s*releaseTake = holdLiveTake\(\);/);
-    expect(hook).toMatch(/recorder\.onstop = \(\) => \{ void handleStop\(\)\.finally\(\(\) => releaseTake\(\)\); \};/);
+    expect(hook).toMatch(/recorder\.onstop = \(\) => \{\s*void handleStop\(\)\.finally\(\(\) => \{\s*releaseTake\(\);/);
   });
 });

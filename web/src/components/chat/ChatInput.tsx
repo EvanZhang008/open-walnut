@@ -1,4 +1,4 @@
-import { memo, useState, useRef, useCallback, useEffect, useMemo, type KeyboardEvent, type DragEvent, type ClipboardEvent, type RefObject, type CSSProperties, useLayoutEffect } from 'react';
+import { memo, useContext, useState, useRef, useCallback, useEffect, useMemo, type KeyboardEvent, type DragEvent, type ClipboardEvent, type RefObject, type CSSProperties, useLayoutEffect } from 'react';
 import { useSetOnChange } from '@/hooks/useSetOnChange';
 import { useHeldState } from '@/hooks/held-state';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
@@ -34,6 +34,7 @@ import { StatusBadge } from '../common/StatusBadge';
 import { MicButton, type MicControl } from '../common/MicButton';
 import { useSendAfterDictation, dictationWaitProps } from '@/hooks/useSendAfterDictation';
 import { claimDictation, forgetDictatedTakes, noteDictatedTake } from '@/utils/dictation-takes';
+import { SendsVoiceNow, markedText, textBack } from '@/voice/said-now';
 import { NO_AUTOFILL_PROPS } from '@/utils/no-autofill';
 import { pasteRichTextAsMarkdown } from '@/utils/html-to-markdown';
 import { DRAFT_FLUSH_EVENT, noteDraftWrite, type DraftFlushDetail } from '@/utils/unsaved-work';
@@ -58,7 +59,7 @@ import { isOfficeClipboardHtml } from '@/utils/html-to-markdown';
 import { useFocusRequest } from '@/utils/focus-when-shown';
 import { caretBackOnMount, sentFrom } from '@/utils/composer-caret-keep';
 import {
-  arrive, boxReplaced, composingSaid, compositionEnded, compositionStarted, followEdit, landRefined, landWords, noDictation, takeSettled,
+  aroundTake, arrive, boxReplaced, composingSaid, compositionEnded, compositionStarted, followEdit, landRefined, landWords, noDictation, takeSettled,
   waitsForComposition, wordsLeave, type Arrival, type BoxWrite, type ComposerDictation, type Leaving,
 } from '@/utils/dictation-landing';
 import { caretOnEdgeLine, noteSentPrompt, recallPrompts, stepRecall, type RecallPos } from './prompt-recall';
@@ -1440,6 +1441,14 @@ function ChatInputBody({ onSend, onCommand, onStop, onInterruptSend, onSendInSpl
       if (sentKey) unmarkDraftSent(sentKey, sentMark);
       // This box, still on the key: a box that went (a card that left with its send) restores nothing itself.
       const here = aliveRef.current && sentKey === draftKeyRef.current;
+      // Sent before its voice was words: those come back, never the mark that stood for them. Not heard: it is kept, with its recording.
+      const back = textBack(text);
+      if (back !== text) {
+        clearSentDraft(sentKey, text, sentMark);
+        if (back === null) return;
+        if (here) restoreInput(back, sent); else if (sentKey) draftSentBack(sentKey, back, sentMark, keeperRef.current, shownDraft(sentKey));
+        return;
+      }
       // A session send's refused words live on in their own row (origin, useSessionSend): words
       // typed (or arrived) since the send stay in the box, alone. With no row to hold them (every
       // other box: a card's, a dock's, a notes chat's), restoreInput puts the failed words back in
@@ -2358,8 +2367,37 @@ function ChatInputBody({ onSend, onCommand, onStop, onInterruptSend, onSendInSpl
   }, [sendWhenReady, attachments.pending, attachments.failed, autoSendTick]);
   // Another draft in the box: what was waiting to send was the previous one's.
   useEffect(() => { setSendWhenReady(false); splitSendRef.current = false; }, [draftKey]);
+  // Where the view moves on with the Send (voice/said-now.ts), it goes before its voice is words: a mark stands for them.
+  const saysNow = useContext(SendsVoiceNow), handing = useRef(false);
+  const sendSaid = async () => {
+    // One press, one message: the recorder takes a moment to give its clip.
+    if (handing.current) return;
+    handing.current = true;
+    try {
+      const handed = await (micControlRef.current?.handOff?.() ?? Promise.resolve(null));
+      // Nothing to hand over (a recording heard a second time): the send waits for its words, as anywhere.
+      if (!handed) { if (micControlRef.current?.busy?.()) leaveGatesRef.current?.send.send(); return; }
+      const { landed, ...clip } = handed, text = liveText(), el = textareaRef.current, { span, last } = dictationRef.current;
+      const shown = landed !== null ? (last?.text === landed ? { start: last.start, words: landed } : null)
+        : span ? { start: span.start, words: text.slice(span.start, span.start + span.length) } : null;
+      const around = aroundTake(text, el && document.activeElement === el ? el.selectionEnd : text.length, shown, landed !== null);
+      const marked = around && await markedText(clip, around);
+      // He stepped on in that moment: the box is gone, his words still go.
+      if (!aliveRef.current) {
+        const words = marked ?? text.trim(), key = draftKeyRef.current;
+        if (words && await onSend(words) !== false && key && readDraft(key) === text) writeDraft(key, '');
+        return;
+      }
+      dictationRef.current = noDictation();
+      if (marked) putDictation({ text: marked, caret: null, focus: false });
+      leaveGatesRef.current?.send.send();
+    } finally { handing.current = false; }
+  };
   // A plain send is never a split one (a split send waiting on its words is cancelled by it).
-  const handleSend = () => { splitSendRef.current = false; sendGate.send(); };
+  const handleSend = () => {
+    splitSendRef.current = false;
+    if (saysNow && attachments.items.length === 0 && micControlRef.current?.busy?.()) void sendSaid(); else sendGate.send();
+  };
   const handleInterruptSend = () => { splitSendRef.current = false; interruptGate.send(); };
 
   const handleStop = () => {

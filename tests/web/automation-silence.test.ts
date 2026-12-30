@@ -372,6 +372,7 @@ describe('ratchet: every sound in the web app stays silent under automation', ()
     'web/src/voice/stop-word-listener.ts': 'listens only: its worklet node has no output, so its graph never reaches the speakers',
     'web/src/components/common/FileContentView.tsx': 'its <audio>/<video> are muted by the page silencer, and its HTML preview runs it per load',
     'web/src/components/settings/sections/VoiceAccuracyTakeDetail.tsx': "Voice Accuracy's Play recording: an <audio> made only by the user's click, muted by the page silencer",
+    'web/src/components/org/OneCardFoot.tsx': "the Card view's Play of a voice that was not heard: an <audio> made only by the user's click, muted by the page silencer",
     'web/src/apps/mail/mail-html.ts': 'drops every media element from a mail',
     'web/src/utils/file-kind.ts': 'only names the media kinds a file view shows',
     'web/src/components/settings/sections/BackupSection.tsx': "a backup's destination setting (cfg.destination), no audio",

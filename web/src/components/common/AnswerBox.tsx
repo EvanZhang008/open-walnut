@@ -12,13 +12,14 @@
  * `pictures.images` with the words. tests/web/answer-box-pictures-guard.test.ts fails on a box that
  * reaches an AI without it.
  */
-import { useLayoutEffect, useRef, type ReactNode, type RefObject } from 'react';
+import { useContext, useLayoutEffect, useRef, type ReactNode, type RefObject } from 'react';
 import { BoxMic, type BoxMicHandle } from '@/components/common/BoxMic';
 import { ICON_SEND } from '@/components/common/Icons';
 import { fitRows, fitRowsAfterCommit, maxRowsHeight } from '@/components/common/fit-rows';
 import type { ImageAttachments } from '@/components/common/image-attachments';
 import { AttachPictureButton, PictureStrip, usePictureInput } from '@/components/common/PictureStrip';
 import { useSendAfterDictation, dictationWaitProps } from '@/hooks/useSendAfterDictation';
+import { SendsVoiceNow, markedText } from '@/voice/said-now';
 import '@/styles/answer-box.css';
 
 export interface AnswerBoxProps {
@@ -101,7 +102,18 @@ export function AnswerBox({
   // Enter and the send button wait for a live dictation's words, then send. The draft key names
   // what the box writes to: a box reused for another object drops the old one's words and wait.
   const gate = useSendAfterDictation([mic], submitNow, draftKey);
-  const submit = gate.send;
+  // Where the view moves on with his Send, it goes before its voice is words (voice/said-now.ts).
+  const saysNow = useContext(SendsVoiceNow), handing = useRef(false);
+  const submit = () => {
+    if (!saysNow || !onSubmit || disabled || sending || !mic.current?.busy()) { gate.send(); return; }
+    // One press, one message: the recorder takes a moment to give its clip.
+    if (handing.current) return;
+    handing.current = true;
+    void mic.current.handOff().then(async (said) => {
+      const text = said && ('text' in said ? said.text.trim() : await markedText(said.clip, said));
+      if (text) { onSubmit(text); mic.current?.clear(); }
+    }).finally(() => { handing.current = false; });
+  };
   return (
     <div
       className={`answer-box wn-input is-line${className ? ` ${className}` : ''}${disabled ? ' is-disabled' : ''}${hasPictures ? ' has-pictures' : ''}${pictureInput.dragOver ? ' is-drag-over' : ''}`}

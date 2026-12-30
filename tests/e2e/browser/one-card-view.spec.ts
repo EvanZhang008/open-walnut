@@ -1,0 +1,287 @@
+/**
+ * The Card view of a Threads list (web/src/components/org/OneCardView.tsx, experiment threads_card_view) at a desk's and a
+ * phone's width: a lead's Threads on a real server, invented garden threads, real presses.
+ *
+ *  1. One thing at a time, the decisions first; his press brings the next at once, and Undo the one before.
+ *  2. A decision that goes out takes two presses on the same option, waits, and Undo sends nothing.
+ *  3. One thread at a time shows a whole card until nothing on it is his; the pick of the way is kept.
+ *  4. Send while he speaks: the next one is there before the voice is words, and the words land where he said them. Not heard:
+ *     the foot keeps the recording, and Try again sends it.
+ *  5. Back shows what he picked, to change it; one closed meanwhile goes out of use as he saw it; more on the thread he is on is
+ *     said; his keys work at once; List and back keeps his place; a reload keeps the Undo of what has not gone.
+ *
+ * Stills: LOOK_SHOTS=<directory>.
+ */
+import fs from 'node:fs'
+import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test'
+import { discoverBrowserFixture } from './codex-test-audit'
+import { storedThreads } from '../../helpers/numbered-threads.js'
+import { holdServerFlags, type RestoreServerFlags } from './server-flags'
+import { framesDrawn } from './thread-close-motion-helpers'
+import { openLead, preparePage } from './thread-leave-stay-helpers'
+import { nodeOpens, nodeSays, removeTask, send, startNode } from './thread-reply-card-helpers'
+import { shot } from './thread-look-helpers'
+import { useSyntheticMic } from './stt-failure-helpers'
+import { FULL, stubEngine } from './send-waits-helpers'
+import { TIME_FLAGS, TIME_SERVER_ON, at } from './thread-time-helpers'
+
+const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
+const PORT = Number(process.env.PW_TEST_PORT ?? 3457)
+const FLAGS = [...TIME_FLAGS, 'threads_request_response', 'threads_conversation_status', 'threads_time_view', 'threads_card_view']
+/** What he says, as the engine hears it, and what he typed before it. */
+const TYPED = 'Two things:'
+const WIDTHS = [1440, 390] as const
+type Width = (typeof WIDTHS)[number]
+const tid = (w: Width, n: number) => `th-0c${w === 390 ? 'b' : 'a'}${n}00000000`
+const PLANTS = 'Plant order', BEDS = 'Winter beds', TOOLS = 'Garden tools', BENCH = 'The old bench', FAIR = 'The garden fair'
+const LONG = Array.from({ length: 24 }, (_, i) => `Bed ${i + 1}: every plant in it is alive, and the straw over it stays on until the nights are warm again.`).join('\n\n')
+const TABLE = '| Plant | Ordered | Packed |\n|---|---|---|\n| Lavender | 6 | 6 |\n| Salvia | 5 | 4 |\n| Fennel | 3 | 2 |'
+interface Lead { project: string; id: string; made: string[] }
+const leads = new Map<Width, Lead>()
+let release: RestoreServerFlags | undefined
+test.setTimeout(240_000)
+
+test.beforeAll(async ({ request }) => {
+  test.setTimeout(400_000)
+  if (PORT === 3456) throw new Error('never production')
+  const { walnutHome } = await discoverBrowserFixture(PORT)
+  release = await holdServerFlags(request, walnutHome, { ...TIME_SERVER_ON, threads_request_response: true })
+  const now = Date.now(), ago = (min: number) => new Date(now - min * 60_000).toISOString()
+  for (const w of WIDTHS) {
+    const project = `One card ${w} ${STAMP}`, made: string[] = []
+    made.push((await send<{ task: { id: string } }>(request, 'post', '/api/tasks', { title: 'Garden', project, source: 'local' })).task.id)
+    const lead = (await send<{ task: { id: string } }>(request, 'post', '/api/v1/org/contact', { to: project })).task.id
+    made.push(lead)
+    leads.set(w, { project, id: lead, made })
+    const k = w === 390 ? 'b' : 'a'
+    const said = (n: number, name: string, min: number, text: string) => ({ id: `rp-0fc0000${k}${n}${name.slice(1)}`, name, at: ago(min), filedAt: ago(min), kind: 'answer', text, from: 'answer', placed: true })
+    const asked = (n: number, min: number, text: string, asks: string, replies: object[]) => ({ id: `tm-0fc00000${k}${n}`, at: ago(min), text, via: 'chat', readsNothing: true, req: n, round: 'A', asks, replies })
+    const thread = (n: number, title: string, messages: unknown[], idle: number) => ({ id: tid(w, n), title, titled: true, state: 'answered', createdAt: ago(idle + 600), updatedAt: ago(idle), messages })
+    fs.mkdirSync(`${walnutHome}/org/threads`, { recursive: true })
+    fs.writeFileSync(`${walnutHome}/org/threads/${lead}.json`, storedThreads({ version: 1, taskId: lead, threads: [
+      thread(1, PLANTS, [
+        asked(1, 200, 'order the plants for the south bed', 'Order the plants for the south bed', [said(1, 'A1', 60, `The nursery packed twelve of the fourteen plants.\n\n${TABLE}`), said(1, 'A2', 50, 'The last two came in this morning.')]),
+        asked(2, 90, 'who drives the van on Monday', 'Who drives the van on Monday?', [said(2, 'A1', 40, 'The nursery sends its own driver at nine.')]),
+      ], 40),
+      thread(2, BEDS, [asked(3, 100, 'go through all the beds', 'Which plants came through the frost?', [said(3, 'A1', 20, `All of them.\n\n${LONG}`)])], 20),
+      thread(3, TOOLS, [asked(4, 80, 'are the tools sharp', 'Are the tools sharp?', [said(4, 'A1', 15, 'All sharp, the shears are new.')])], 15),
+    ] }))
+    await startNode(request, lead)
+    await nodeOpens(request, lead, { title: BENCH, text: `The old bench stands in the way of the path. The green one is lighter and fits by the pond.\n\n${LONG}`, state: 'needs', options: [{ id: 'a', label: 'Move the green one' }, { id: 'b', label: 'Move the old one' }], user_kind: 'user_own', user_kind_why: 'The test plays a decision only the user makes' })
+    await nodeOpens(request, lead, { title: FAIR, text: 'The garden fair needs a judge. This asks the neighbour, by mail, to judge the roses on Sunday at ten.', state: 'needs', options: [{ id: 'a', label: 'Ask the neighbour' }, { id: 'b', label: 'Ask nobody' }], user_kind: 'outward', user_kind_why: 'A mail to a neighbour in the name of the user' })
+  }
+})
+test.afterAll(async ({ request }) => { await release?.(request); for (const l of leads.values()) for (const id of [...l.made].reverse()) await removeTask(request, id) })
+
+const thing = (page: Page) => at(page, 'one-card-list')
+const pos = (page: Page) => at(page, 'one-card-pos')
+const still = (page: Page, name: string, w: Width) => shot(page, at(page, 'org-threads').first(), `${w}-${name}`)
+const options = (page: Page) => thing(page).getByTestId('org-answer-option')
+const threadsOf = async (request: APIRequestContext, w: Width) => ((await (await request.get(`/api/v1/tasks/${leads.get(w)!.id}/threads`)).json()) as { threads: Array<{ id: string; title: string; state: string; messages: Array<{ text: string; replies?: Array<{ acted?: unknown }> }> }> }).threads
+async function open(page: Page, w: Width, first = tid(w, 1)): Promise<void> {
+  await preparePage(page, { width: w === 390 ? 1256 : w, height: w === 390 ? 775 : 900, theme: 'light' }, FLAGS)
+  await openLead(page, leads.get(w)!.project, first)
+  if (w === 390) { await page.setViewportSize({ width: w, height: 844 }); await page.getByTestId('org-rail-fullscreen').first().click() }
+  await at(page, 'org-threads-view-card').click()
+  await expect(thing(page)).toBeVisible()
+  await framesDrawn(page, 8)
+}
+/** What is drawn of `el` lies inside the pane. */
+const inPane = async (page: Page, el: Locator) => { const a = (await el.boundingBox())!, b = (await at(page, 'one-card-body').boundingBox())!; return a.y >= b.y - 1 && a.y + a.height <= b.y + b.height + 1 }
+
+for (const w of WIDTHS) test.describe.serial(`${w}`, () => {
+  test('one Request at a time: the decisions first, his press brings the next at once, Undo the one before', async ({ page, request }) => {
+    await open(page, w)
+    await still(page, '1-first', w)
+    await expect(pos(page)).toHaveText('1 / 6')
+    await expect(options(page).first()).toBeVisible()
+    expect(await inPane(page, options(page).last()), 'every option is in sight with no scrolling').toBe(true)
+    // The one that goes out is passed by here: the test below takes it.
+    if (await thing(page).getByText(FAIR).count()) { await at(page, 'one-card-next').click(); await framesDrawn(page, 4) }
+    await expect(thing(page)).toContainText('green one')
+    await still(page, '1b-long', w)
+    expect(await inPane(page, options(page).first()) && await inPane(page, options(page).last()), 'the choices of a long decision stand in sight').toBe(true)
+    const was = await thing(page).getAttribute('data-thing')
+    // A double click is one press: the second one was made for the card before, and answers nothing on this one.
+    await options(page).first().dblclick()
+    await expect(thing(page)).not.toHaveAttribute('data-thing', was!)
+    await expect(pos(page)).toHaveText(/ 5$/)
+    await expect(at(page, 'one-card-did')).toContainText('The old bench')
+    await framesDrawn(page, 8)
+    await still(page, '2-next', w)
+    await expect.poll(async () => (await threadsOf(request, w)).find((t) => t.title === BENCH)?.state).not.toBe('needs')
+  })
+
+  test('one that goes out takes two presses, waits, and Undo sends nothing', async ({ page, request }) => {
+    await open(page, w)
+    for (let i = 0; i < 6 && !(await thing(page).getByText('garden fair').count()); i++) { await at(page, 'one-card-next').click(); await framesDrawn(page, 4) }
+    await expect(thing(page)).toContainText('garden fair')
+    const was = await thing(page).getAttribute('data-thing'), box = await options(page).first().boundingBox()
+    await options(page).first().click()
+    await expect(at(page, 'org-answer-option-again')).toBeVisible()
+    await still(page, '3-armed', w)
+    expect(await options(page).first().boundingBox(), 'nothing moves at the first press').toEqual(box)
+    await expect(thing(page)).toHaveAttribute('data-thing', was!)
+    await at(page, 'one-card-pos').click()
+    await expect(at(page, 'org-answer-option-again')).toHaveCount(0)
+    await options(page).first().click()
+    await expect(at(page, 'org-answer-option-again')).toBeVisible()
+    // A double click is one press: the second one counts once half a second passed.
+    const now = () => page.evaluate(() => performance.now()), armed = await now()
+    await expect.poll(now).toBeGreaterThan(armed + 550)
+    await options(page).first().click()
+    await expect(at(page, 'one-card-goes')).toBeVisible()
+    await still(page, '4-goes', w)
+    await at(page, 'one-card-back').click()
+    await expect(thing(page)).toHaveAttribute('data-thing', was!)
+    await framesDrawn(page, 8)
+    await still(page, '5-back', w)
+    await expect(thing(page).getByText('Not sent'), 'he took it back: nothing failed').toHaveCount(0)
+    expect((await threadsOf(request, w)).find((t) => t.title === FAIR)?.state).toBe('needs')
+  })
+
+  test('Send while he speaks: the next one at once, his words land where he said them, and one not heard is kept', async ({ page, request }) => {
+    await useSyntheticMic(page)
+    const engine = await stubEngine(page)
+    await open(page, w)
+    const words = async (title: string) => (await threadsOf(request, w)).find((t) => t.title === title)!.messages.map((m) => m.text)
+    const speak = async (title: string) => {
+      for (let i = 0; i < 6 && !(await thing(page).getByText(title).count()); i++) { await at(page, 'one-card-next').click(); await framesDrawn(page, 4) }
+      const was = await thing(page).getAttribute('data-thing')
+      const reply = thing(page).getByRole('button', { name: 'Reply', exact: true })
+      if (await reply.count()) await reply.first().click()
+      const field = thing(page).locator('textarea:visible').last()
+      await field.click()
+      await page.keyboard.type(TYPED)
+      engine.final = false
+      await thing(page).locator('.reply-composer:visible, .answer-box:visible').last().locator('.mic-btn').first().click()
+      await expect(field).not.toHaveValue(TYPED, { timeout: 30_000 })
+      engine.held = true
+      await page.keyboard.press('Enter')
+      await expect(thing(page), 'the next one is there while the engine still hears').not.toHaveAttribute('data-thing', was!)
+      return was!
+    }
+    await speak(TOOLS)
+    await still(page, '8-spoken', w)
+    expect((await words(TOOLS)).join('\n')).not.toContain('Two things')
+    engine.release()
+    await expect.poll(async () => (await words(TOOLS)).at(-1)).toBe(`${TYPED} ${FULL}`)
+    engine.fail = true
+    const beds = await speak(BEDS)
+    engine.release()
+    await expect(at(page, 'one-card-unheard')).toContainText(BEDS)
+    await expect(thing(page)).not.toHaveAttribute('data-thing', beds)
+    await still(page, '9-not-heard', w)
+    expect((await words(BEDS)).join('\n')).not.toContain('Voice')
+    engine.fail = false
+    await at(page, 'one-card-unheard-retry').click()
+    await expect.poll(async () => (await words(BEDS)).at(-1)).toBe(`${TYPED} ${FULL}`)
+    await expect(at(page, 'one-card-unheard')).toHaveCount(0)
+  })
+
+  test('one thread at a time: a whole card till nothing on it is his, and the way is kept', async ({ page, request }) => {
+    await open(page, w)
+    await at(page, 'org-threads-card-thread').click()
+    for (let i = 0; i < 6 && !(await thing(page).getByText(PLANTS).count()); i++) { await at(page, 'one-card-next').click(); await framesDrawn(page, 4) }
+    await expect(thing(page)).toContainText(PLANTS)
+    await still(page, '6-thread', w)
+    const was = await thing(page).getAttribute('data-thing'), acks = thing(page).getByRole('button', { name: 'Acknowledge', exact: true })
+    for (let i = 0; i < 6 && (await thing(page).getAttribute('data-thing')) === was; i++) { await acks.first().click(); await framesDrawn(page, 6); await still(page, `7-thread-ack-${i}`, w) }
+    await expect(thing(page)).not.toHaveAttribute('data-thing', was!)
+    await expect.poll(async () => (await threadsOf(request, w)).find((t) => t.title === PLANTS)!.messages.every((m) => m.replies!.every((r) => !!r.acted))).toBe(true)
+    await page.reload()
+    await expect(at(page, 'one-card')).toHaveAttribute('data-way', 'thread', { timeout: 60_000 })
+  })
+
+  test('what comes back, what is closed or said meanwhile, his keys and his place', async ({ page, request }) => {
+    const lead = leads.get(w)!.id, ask = (title: string, text: string, options: string[]) => nodeOpens(request, lead, { title, text, state: 'needs', options: options.map((label, i) => ({ id: 'ab'[i], label })), user_kind: 'user_own', user_kind_why: 'The test plays a decision only the user makes' })
+    const seeds = await ask('Seeds for spring', 'Two mixes of seed are in stock.', ['Take the wild mix', 'Take the herb mix'])
+    const hedge = await ask('The hedge', 'The hedge is over the fence by a hand.', ['Cut it now', 'Leave it'])
+    const gate = await ask('The gate', 'The gate hangs low and drags on the stones.', ['Mend it', 'Buy a new one'])
+    await ask('The shed', 'The shed needs a roof before the snow.', ['Tin', 'Tar paper'])
+    const go = async (title: string) => { for (let i = 0; i < 12 && !(await thing(page).getByText(title).count()); i++) { await page.keyboard.press('ArrowRight'); await framesDrawn(page, 4) } await expect(thing(page)).toContainText(title) }
+    await open(page, w, seeds)
+    await expect(at(page, 'one-card-body'), 'his keys act on the card he sees').toBeFocused()
+
+    await go('Seeds for spring')
+    const picked = await thing(page).getAttribute('data-thing')
+    await page.keyboard.press('1')
+    await expect(thing(page)).not.toHaveAttribute('data-thing', picked!)
+    await expect.poll(async () => (await threadsOf(request, w)).find((t) => t.id === seeds)?.state).not.toBe('needs')
+    await at(page, 'one-card-back').click()
+    await expect(thing(page)).toContainText('Seeds for spring')
+    await expect(options(page).filter({ hasText: 'wild mix' })).toHaveAttribute('aria-pressed', 'true')
+    await still(page, 'a-back', w)
+    await options(page).filter({ hasText: 'herb mix' }).click()
+    await expect(at(page, 'one-card-did')).toContainText('Take the herb mix')
+    await expect(thing(page)).not.toContainText('Seeds for spring')
+    await expect.poll(async () => JSON.stringify((await threadsOf(request, w)).find((t) => t.id === seeds)!.messages)).toContain('Take the herb mix')
+
+    await go('The hedge')
+    await at(page, 'org-threads-view-list').click()
+    await at(page, 'org-threads-view-card').click()
+    await expect(thing(page), 'List and back keeps his place').toContainText('The hedge')
+    await nodeSays(request, lead, hedge, { close: 'dropped', close_why: 'The gardener cut it.' })
+    await expect(at(page, 'one-card-over')).toContainText('Closed meanwhile')
+    await expect(thing(page)).toContainText('Cut it now')
+    await expect(thing(page)).toHaveAttribute('inert', '')
+    await still(page, 'b-closed', w)
+    await page.keyboard.press('1')
+    await expect(thing(page), 'no key answers it').toContainText('The hedge')
+    await at(page, 'one-card-over').click()
+    await expect(thing(page)).not.toContainText('The hedge')
+
+    await go('The gate')
+    await nodeSays(request, lead, gate, { state: 'answered', reply: 'The smith can come on Friday and look at it.' })
+    await expect(at(page, 'one-card-fresh')).toContainText('Changed meanwhile')
+    await expect(thing(page)).toContainText('Mend it')
+    await still(page, 'c-more', w)
+    await at(page, 'one-card-fresh').click()
+    await expect(thing(page)).toContainText('The smith can come on Friday')
+
+    // One that goes out, and the page is loaded again before it went.
+    const now = () => page.evaluate(() => performance.now())
+    const twice = async () => {
+      await go('garden fair')
+      await options(page).first().click()
+      const armed = await now()
+      await expect.poll(now).toBeGreaterThan(armed + 550)
+      await options(page).first().click()
+      await expect(at(page, 'one-card-goes')).toBeVisible()
+    }
+    await twice()
+    // A slow host loads the page for longer than the wait: it is made longer first.
+    await page.evaluate(() => { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i)!, v = localStorage.getItem(k)!; if (v.includes('"hold"') && v.includes('"after"')) localStorage.setItem(k, JSON.stringify({ ...JSON.parse(v), after: new Date(Date.now() + 90_000).toISOString() })) } })
+    await page.reload()
+    await expect(at(page, 'one-card-goes')).toBeVisible({ timeout: 60_000 })
+    await still(page, 'd-reload', w)
+    await at(page, 'one-card-back').click()
+    await expect(thing(page)).toContainText('garden fair')
+    expect((await threadsOf(request, w)).find((t) => t.title === FAIR)?.state).toBe('needs')
+    // The List and back keeps that Undo; and what he writes right after it is sent.
+    await twice()
+    await at(page, 'org-threads-view-list').click()
+    await at(page, 'org-threads-view-card').click()
+    await expect(at(page, 'one-card-goes'), 'a look at the List keeps the Undo').toBeVisible()
+    await at(page, 'one-card-back').click()
+    await expect(thing(page)).toContainText('garden fair')
+    await thing(page).locator('textarea:visible').last().click()
+    await page.keyboard.type('No, ask Anna')
+    await page.keyboard.press('Enter')
+    await expect(thing(page)).not.toContainText('garden fair')
+    await expect.poll(async () => JSON.stringify((await threadsOf(request, w)).find((t) => t.title === FAIR)!.messages)).toContain('No, ask Anna')
+
+    // One whole thread: Back opens what he picked, to change.
+    await at(page, 'org-threads-card-thread').click()
+    await go('The shed')
+    const shed = await thing(page).getAttribute('data-thing')
+    await options(page).filter({ hasText: 'Tin' }).click()
+    await expect(page.locator(`[data-testid="one-card-list"][data-thing="${shed}"]`)).toHaveCount(0)
+    await expect.poll(async () => (await threadsOf(request, w)).find((t) => t.title === 'The shed')?.state).not.toBe('needs')
+    await at(page, 'one-card-back').click()
+    await expect(options(page).filter({ hasText: 'Tin' })).toHaveAttribute('aria-pressed', 'true')
+    await still(page, 'e-thread-back', w)
+    await options(page).filter({ hasText: 'Tar paper' }).click()
+    await expect.poll(async () => JSON.stringify((await threadsOf(request, w)).find((t) => t.title === 'The shed')!.messages)).toContain('Tar paper')
+  })
+})

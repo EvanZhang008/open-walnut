@@ -69,7 +69,7 @@ export interface ThreadPatch {
   watch_at?: string;
   /** He opened it from the bar: its red dot goes (thread-watch-news.ts). Only on a watched thread. */
   watch_seen?: boolean;
-  /** With state needs from an agent: which of the user's kinds this is, and why (user-kind.ts). Never stored. */
+  /** With state needs from an agent: which of the user's kinds this is (stored: OrgThread.userKind), and why (user-kind.ts; never stored). */
   user_kind?: string;
   user_kind_why?: string;
   /** With user_kind: the user's earlier words the reason rests on, and what they were about (user-kind.ts). Never stored. */

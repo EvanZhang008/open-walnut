@@ -139,7 +139,7 @@ export function askedAs(t: OrgThread, r: ThreadReply, under: string): OrgThread 
   const item = itemAsked(t as never, r);
   const of = (t as Asks).kept ? (t as Asks).kept!.of : t.askId;
   return {
-    ...t, letter: item === 'letter' ? t.letter : undefined, choice: item === 'choice' ? t.choice : undefined, state: 'needs', ask, needsAt: r.at, options: choicesOf(r).map((c, i) => ({ ...c, id: c.id ?? String(i + 1) })), ...(r.askId ? { askId: r.askId } : {}),
+    ...t, letter: item === 'letter' ? t.letter : undefined, choice: item === 'choice' ? t.choice : undefined, state: 'needs', ask, needsAt: r.at, options: choicesOf(r).map((c, i) => ({ ...c, id: c.id ?? String(i + 1) })), ...(r.askId ? { askId: r.askId } : {}), leavesHere: r.leavesHere,
     kept: { ask, words, ...(r.ask?.trim() ? {} : { unasked: true as const }), at: r.at, box: { re: under, replies: [r.name] }, ...(of ? { of } : {}) },
   } as Asks;
 }

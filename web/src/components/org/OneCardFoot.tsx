@@ -1,0 +1,80 @@
+/**
+ * The foot of the Card view (OneCardView.tsx): what he did last and the way back to it, and each message
+ * of his whose voice could not be made words, with its recording. It has its room from the start, so what
+ * comes in it moves nothing.
+ */
+import { useEffect, useReducer, useRef, useState, useSyncExternalStore, type CSSProperties } from 'react';
+import { useSecondNow } from '@/utils/working-clock';
+import { choseWordOf, undoOf, type AckStays } from './ack-stay';
+import { useAckStaysOf } from './ack-stay-store';
+import type { Shown } from './one-card-things';
+import { ACK_WORD, SNOOZED_WORD } from './stay-words';
+import { dropUnheard, heldUntil, keptWrites, onKeptChange, retryUnheard, unheardWrites, type KeptWrite } from '@/api/kept-writes';
+import { clipOf, type KeptVoice } from '@/voice/kept-voice';
+
+/** What he did last here. */
+export interface Did { /** The thing as he left it, for the way back to it. */ was: Shown; id: string; thread: string; name: string; ack: string | undefined; /** When (ms). */ at: number; /** He wrote; else he pressed. */ sent?: true; /** The press that waits before it goes (kept-writes.ts claimHold). */ hold?: string; /** It did not go, and is in the line again. */ failed?: true }
+
+/** What a press of his here says. */
+const wordOf = (m: AckStays, d: Did): string => choseWordOf(m, d.thread, d.ack) ?? choseWordOf(m, d.thread) ?? (m.stays.get(d.thread)?.snoozed ? SNOOZED_WORD : undoOf(m, d.thread, d.ack, true) ? ACK_WORD : d.sent ? 'Sent' : '');
+
+/** What he did last and the way back to it, and beside it each that has not gone yet: its Undo outlives his next press. */
+export function OneCardDid({ did, onBack }: { did: readonly Did[]; onBack: (d: Did) => void }) {
+  const goes = useSyncExternalStore(onKeptChange, () => did.slice(0, -1).filter((d) => d.hold && heldUntil(d.hold) !== null).map((d) => d.id).join('\n'), () => '').split('\n');
+  const rows = did.filter((d, i) => i === did.length - 1 || goes.includes(d.id)), most = useRef(0);
+  // One that went leaves its room till the next card (the caller's key): nothing above moves by itself.
+  most.current = Math.max(most.current, rows.length, 1);
+  return <div className="one-card-did" data-testid="one-card-did" style={{ '--rows': most.current } as CSSProperties}>{rows.map((d) => <DidOne key={d.id} d={d} onBack={onBack} />)}</div>;
+}
+
+/** One of them: its press undone where it can be, else the card with what he chose, to change. */
+function DidOne({ d, onBack }: { d: Did; onBack: (d: Did) => void }) {
+  const [, again] = useReducer((n: number) => n + 1, 0), until = d.hold ? heldUntil(d.hold) : null, now = useSecondNow(until !== null, undefined, until ?? undefined);
+  useEffect(() => onKeptChange(again), []);
+  const word = useAckStaysOf((m) => wordOf(m, d)), undo = useAckStaysOf((m) => !!undoOf(m, d.thread, d.ack, true)), voice = useVoiceSent(d.thread);
+  const said = voice === 'way' ? 'Sending your voice' : voice === 'unheard' ? 'Voice not sent' : d.failed ? 'Not sent' : word;
+  return (
+    <div className="one-card-did-one" data-thing={d.id}>
+      <span className="one-card-did-words" title={said ? `${d.name}: ${said}` : d.name}><b>{d.name}</b>{said && ` \u00b7 ${said}`}</span>
+      {until !== null && <span className="one-card-did-goes" data-testid="one-card-goes">{`goes out in ${Math.max(1, Math.ceil((until - now) / 1000))} s`}</span>}
+      <button type="button" className="btn btn-sm btn-link" data-testid="one-card-back" onClick={() => onBack(d)}>{undo || until !== null ? 'Undo' : 'Back'}</button>
+    </div>
+  );
+}
+
+/** What became of the voice he sent on `thread`: still on its way to being words, or not heard; none: it went, or he typed. */
+export function useVoiceSent(thread: string | undefined): 'way' | 'unheard' | '' {
+  const now = () => { const w = thread ? keptWrites().filter((x) => x.thread === thread && x.voice).pop() : undefined; return !w ? '' : w.unheard ? 'unheard' : 'way'; };
+  return useSyncExternalStore(onKeptChange, now, now);
+}
+
+/** The words of one that was heard and then refused. */
+const wordsIn = (w: KeptWrite): string => { const b = w.body ?? {}; const x = b.text ?? b.freeText ?? b.message; return typeof x === 'string' ? x : ''; };
+
+const unheardNow = (): string => unheardWrites().filter((w) => !!w.thread).map((w) => w.id).join(' ');
+
+/** Messages said and sent whose voice could not be made words: each stays, with its recording, till he hears it again or lets it go. */
+export function UnheardVoices({ nameOf, onOpen }: { /** The thread's name; undefined: it is not one of this list. */ nameOf: (thread: string) => string | undefined; onOpen: (thread: string) => void }) {
+  useSyncExternalStore(onKeptChange, unheardNow, unheardNow);
+  const all = unheardWrites().filter((w) => w.thread && nameOf(w.thread) !== undefined);
+  return all.length === 0 ? null : (
+    <ul className="one-card-unheard" data-testid="one-card-unheard">
+      {all.map((w) => (
+        <li key={w.id} data-thread-id={w.thread}>
+          <span className="one-card-unheard-name" title={w.unheard!.why}><b>{nameOf(w.thread!)}</b> {'\u00b7'} {w.voice ? 'Your voice could not be turned into words. Not sent.' : `Not sent: \u201c${wordsIn(w)}\u201d`}</span>
+          <button type="button" className="btn btn-sm btn-link" onClick={() => onOpen(w.thread!)}>Open</button>
+          {w.voice && <PlayClip voice={w.voice} />}
+          <button type="button" className="btn btn-sm" data-testid="one-card-unheard-retry" onClick={() => { void retryUnheard(w.id)?.catch(() => undefined); }}>Try again</button>
+          <button type="button" className="btn btn-sm btn-link" data-testid="one-card-unheard-drop" onClick={() => dropUnheard(w.id)}>Discard</button>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function PlayClip({ voice }: { voice: KeptVoice }) {
+  const [src, setSrc] = useState<string | null>(null);
+  useEffect(() => () => { if (src) URL.revokeObjectURL(src); }, [src]);
+  return src ? <audio src={src} controls autoPlay data-testid="one-card-unheard-audio" />
+    : <button type="button" className="btn btn-sm btn-link" data-testid="one-card-unheard-play" onClick={() => { void clipOf(voice).then((b) => { if (b) setSrc(URL.createObjectURL(b)); }); }}>Play</button>;
+}

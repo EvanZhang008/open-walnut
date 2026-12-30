@@ -1,0 +1,42 @@
+/* The Card view of a Threads list (components/org/OneCardView.tsx; experiment threads_card_view): one
+   thing at a time, as tall as the pane (useFill writes the height). Only its middle scrolls. */
+/* Its cards scroll in their own box, not under the list's bar: what they pin stands at that box's edges. */
+.one-card { --list-bar: 0px !important; --list-foot: 0px; display: flex; flex-direction: column; min-height: 0; }
+.one-card .org-thread.is-keys-below.is-keys-below { --head-top: 0px; }
+.one-card-nav { display: flex; align-items: center; gap: 4px; flex: none; padding-bottom: 8px; }
+.one-card-pos { min-width: 56px; text-align: center; font-size: var(--font-size-sm); font-variant-numeric: tabular-nums; }
+.one-card-way { margin-inline-start: auto; }
+.one-card-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; outline: none; container: one-card / size; }
+.one-card-list { margin: 0; }
+/* Closed or answered elsewhere: as he saw it, out of use. */
+.one-card-list[inert] { opacity: 0.5; }
+.one-card-list[data-over] :is(.org-answer-options, .org-thread-box-choices > button) { opacity: 0.5; }
+.one-card-list[data-over][inert] .org-answer-options { opacity: 1; }
+/* The foot has its room from the start, so the first thing he does moves nothing. */
+.one-card-did { flex: none; display: flex; flex-direction: column; justify-content: flex-end; min-height: calc(var(--rows, 1) * 32px); padding-top: 4px; font-size: var(--font-size-sm); color: var(--fg-muted); }
+.one-card-did-one { min-width: 0; min-height: 32px; display: flex; align-items: center; gap: 8px; }
+.one-card-did-words { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.one-card-did-words b { font-weight: 500; color: var(--fg-secondary); }
+.one-card-did-one > .btn { flex: none; margin-inline-start: auto; }
+.one-card-did-goes { flex: none; color: var(--fg-secondary); font-variant-numeric: tabular-nums; }
+.one-card-unheard { flex: none; max-height: 40%; overflow-y: auto; margin: 0; padding: 4px 0 0; list-style: none; border-top: 1px solid var(--border); }
+.one-card-unheard li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-height: 36px; font-size: var(--font-size-sm); }
+.one-card-unheard-name { flex: 1 1 100%; min-width: 0; color: var(--error); }
+.one-card-unheard audio { height: 32px; max-width: 100%; }
+/* The first of two presses (org/press-twice.ts): said on the option's outline, where "Your pick" stands, so no row moves. */
+.org-answer-options [data-armed] { position: relative; outline: 2px solid var(--fg); outline-offset: -1px; }
+.org-answer-options .org-answer-option-again.org-answer-option-again { position: absolute; top: -9px; right: 10px; padding: 0 6px; border-radius: var(--radius-sm); background: var(--fg) !important; color: var(--bg) !important; font-size: var(--font-size-xs); font-weight: 500; line-height: 18px; }
+/* His choices stay in sight at the foot of the pane (data-pins, ask-options.tsx), the words fading out over them. Not those that go
+   out, which have no such mark: he comes to them past every word. In a short pane only a few of them stay, or they would cover the words. */
+.one-card-list .org-thread-box-choices:has([data-pins='any']) { position: sticky; bottom: 0; z-index: 1; background: var(--item-ground, var(--bg)); --pin-fade: ''; }
+@container one-card (min-height: 420px) {
+  .one-card-list .org-thread-box-choices:has([data-pins]) { position: sticky; bottom: 0; z-index: 1; background: var(--item-ground, var(--bg)); --pin-fade: ''; }
+}
+.one-card-list .org-thread-box-choices::before { content: var(--pin-fade, none); position: absolute; inset-inline: 0; bottom: 100%; height: 12px; background: linear-gradient(to top, var(--item-ground, var(--bg)), transparent); pointer-events: none; }
+/* One Request at a time: that it is his is why it is here, so nothing on it says so again. */
+.one-card[data-way='request'] .org-conversation-status:is([data-status='needs'], [data-status='fyi'], [data-status='decide'], [data-status='read']) { display: none; }
+.one-card[data-way='request'] .org-request-state[data-needs] { display: none; }
+/* One whole thread: what he decides by, not what it is filed under. */
+.one-card .org-thread > .org-thread-id, .one-card .org-thread > .org-thread-description-row:has(> .org-thread-description-add) { display: none; }
+/* What he is through with is greyed: his choices fade into that ground. */
+.one-card .org-thread[data-ack-stay], .one-card .org-thread-box:is([data-grey], [data-ack-stay-box]) { --item-ground: var(--ack-stay-ground); }

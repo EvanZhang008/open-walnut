@@ -66,6 +66,26 @@ export function spliceDictation(value: string, caret: number, span: DictationSpa
   return { next: before + pre + words + post + after, start: pos + pre.length };
 }
 
+/**
+ * The text around a take that leaves the box before its words are ready. `shown`: the preview of it
+ * the box holds, and where; its words replace that. None: they go in at the caret. `landed`: the
+ * take was stopped and its preview was put in the box as text; when the person changed that since,
+ * their text is the message and the words add nothing to it (null), as for a take that ends in the box.
+ */
+export function aroundTake(text: string, caret: number, shown: { start: number; words: string } | null, landed: boolean): { before: string; after: string } | null {
+  if (shown && shown.words && text.slice(shown.start, shown.start + shown.words.length) === shown.words) {
+    return { before: text.slice(0, shown.start), after: text.slice(shown.start + shown.words.length) };
+  }
+  if (landed) return null;
+  const pos = Math.max(0, Math.min(caret, text.length));
+  return { before: text.slice(0, pos), after: text.slice(pos) };
+}
+
+/** The message a take that left its box makes: its words where `aroundTake` found their place. */
+export function wordsBetween(around: { before: string; after: string }, words: string): string {
+  return spliceDictation(around.before + around.after, around.before.length, null, words).next.trim();
+}
+
 /** Where a caret at `pos` belongs after the `oldLen` characters at `start` became `newLen` characters:
  *  after them it moves with them, inside them it stays inside. */
 export function shiftCaret(pos: number, start: number, oldLen: number, newLen: number): number {

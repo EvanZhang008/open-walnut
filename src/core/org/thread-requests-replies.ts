@@ -67,7 +67,7 @@ import { lastMessageOf, markedAnswer } from './thread-said.js';
 import { hisTimes, sameQuestion } from './thread-said-twice.js';
 import { isOpenerCopy } from './thread-message-fields.js';
 
-interface ReplyEvent { at: string; text: string; kind: ReplyKind; told?: true; from: ThreadReply['from']; ask?: string; options?: string[]; choices?: AskChoice[]; askId?: string; sid?: string; host?: string; msgId?: string; for?: number[]; replaces?: string; corrects?: true; said?: true; write?: string; acted?: ThreadReply['acted']; noAnswer?: true }
+interface ReplyEvent { at: string; text: string; kind: ReplyKind; told?: true; from: ThreadReply['from']; ask?: string; options?: string[]; choices?: AskChoice[]; askId?: string; userKind?: ThreadReply['userKind']; sid?: string; host?: string; msgId?: string; for?: number[]; replaces?: string; corrects?: true; said?: true; write?: string; acted?: ThreadReply['acted']; noAnswer?: true }
 /** `now`: this write put the words there (an older slot only filed now is no door of it). `to`: the message of his they answer, when they are on one. `named`: the line named the requests they answer. */
 export type Filing = ReplyEvent & { now?: true; to?: number; named?: true; alone?: true; /** The words this write puts on the card. */ card?: true; /** When it was said, where `at` is when it was stored: its turn's end, which may be read again later (TurnWrite.at). */ saidAt?: string };
 
@@ -305,6 +305,7 @@ export function fileReplies(e: Edit, before: OrgThread | undefined, madeHere: bo
     const asks = t.state === 'needs' && !t.closed && (!!t.ask || !!t.options?.length);
     // Asked now, or asked while nothing kept it (a thread numbered now, a decision put while the switch was off).
     const other = base.askId !== t.askId || base.ask !== t.ask || optionsSig(base) !== optionsSig(t);
+    if (asks && !other && t.userKind && t.userKind !== base.userKind) kindFollows(e);
     if (asks && !sameAskRenamed(e, base, words === prev) && (base.state !== 'needs' || other || !holdsAsk(e))) {
       // A letter's or a Board choice's thread keeps no `needsAt`: asked when its first post was.
       // One he waited on already, put otherwise now, is asked by this write: `needsAt` keeps since when the thread waits on him.
@@ -549,6 +550,15 @@ function isResultNow(e: Edit, words: string, said: SaidLine | null, key: string)
   return head.replies().some((r) => isTold(r) && says(r.text, text) && (!r.placed || head.home(r) === head.last()));
 }
 
+/** The very question the thread asks already, put again as another kind: the message that asks it is of that kind too. Nothing else of it moves. */
+function kindFollows(e: Edit): void {
+  const its = (r: ThreadReply): boolean => r.kind === 'ask' && !r.undecided && !decisionSettled(r) && r.askId === e.t.askId;
+  for (const k of e.keys()) {
+    const head = e.head(k);
+    if (head?.replies().some(its)) head.set({ replies: head.replies().map((r) => (its(r) ? { ...r, userKind: e.t.userKind } : r)) });
+  }
+}
+
 /**
  * This write only gave the decision he is asked its lasting id: a card's write mints one (card-decision.ts
  * giveOwnCardsDecisions), and the line's own mark then names the decision it carries (thread-report-ask.ts
@@ -562,7 +572,7 @@ function sameAskRenamed(e: Edit, base: OrgThread, sameWords: boolean): boolean {
   for (const k of e.keys()) {
     const head = e.head(k);
     if (!head?.replies().some(its)) continue;
-    head.set({ replies: head.replies().map((r) => (its(r) ? { ...r, askId: t.askId } : r)) });
+    head.set({ replies: head.replies().map((r) => (its(r) ? { ...r, askId: t.askId, ...(t.userKind ? { userKind: t.userKind } : {}) } : r)) });
     hit = true;
   }
   return hit;
@@ -1007,7 +1017,7 @@ const optionsSig = (t: OrgThread) => choicesIn({ options: t.options }).map(choic
 /** The question a card asks, as its message keeps it. */
 export function askOf(t: OrgThread, kind: ReplyKind): Partial<ReplyEvent> {
   if (kind !== 'ask') return {};
-  return { ...(t.ask ? { ask: t.ask } : {}), ...(t.options?.length ? { options: t.options.map((x) => x.label), choices: choicesIn({ options: t.options }) } : {}), ...(t.askId ? { askId: t.askId } : {}) };
+  return { ...(t.ask ? { ask: t.ask } : {}), ...(t.options?.length ? { options: t.options.map((x) => x.label), choices: choicesIn({ options: t.options }) } : {}), ...(t.askId ? { askId: t.askId } : {}), ...(t.userKind ? { userKind: t.userKind } : {}) };
 }
 
 export const paragraphsOf = (t: string): string[] => t.split(/\n[^\S\n]*\n/).filter((p) => p.trim());

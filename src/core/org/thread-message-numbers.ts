@@ -254,7 +254,7 @@ function carryFirstPosts(edits: readonly Edit[], curThreads: ReadonlyMap<string,
       ...(validWriter(first.by) ? { by: first.by } : {}),
       ...(validTldr(first.tldr) ? { tldr: first.tldr } : {}),
       ...(first.sid ? { sid: first.sid } : {}), ...(first.host ? { host: first.host } : {}),
-      ...(its ? { ...(its.ask ? { ask: its.ask } : {}), ...(its.askId ? { askId: its.askId } : {}), ...(its.options?.length ? { options: its.options } : {}) } : {}),
+      ...(its ? { ...(its.ask ? { ask: its.ask } : {}), ...(its.askId ? { askId: its.askId } : {}), ...(its.options?.length ? { options: its.options } : {}), ...(its.userKind ? { userKind: its.userKind } : {}) } : {}),
       ...how,
     });
     if (typeof first.id === 'string') repoint.set(first.id, { thread: kept.t.id, id: inAsk?.id ?? said?.id ?? id });

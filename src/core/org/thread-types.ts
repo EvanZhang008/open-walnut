@@ -20,6 +20,7 @@ import type { AckPlaced } from './thread-view.js';
 import type { ThreadWordsOver } from './thread-words-over.js';
 import type { ThreadState } from './threads-model-facts.js';
 import type { TurnWrite } from './turn-write-mark.js';
+import type { UserKind } from './user-kind.js';
 
 export const THREAD_CLOSE_HOWS = ['acked', 'dropped'] as const;
 export type ThreadCloseHow = typeof THREAD_CLOSE_HOWS[number];
@@ -450,6 +451,8 @@ export interface OrgThread extends ReplyCardThreadFields, RequestThreadFields, C
   askThread?: ThreadAskMark;
   /** In needs: the choices he picks from with one click, 1 to ASK_OPTIONS_MAX (thread-options.ts); gone when it leaves needs. */
   options?: AskOption[];
+  /** In needs: which of the user's own kinds the decision is, as the write that asked it named it (user-kind.ts); kept and gone as `options` is. Absent: asked before it was stored. An older version keeps it unread. */
+  userKind?: UserKind;
   /** His presses on it still in reach of their Undo: what each changed (thread-ack-undo.ts). An older build keeps it unread. */
   ackUndo?: AckUndo[];
   /**

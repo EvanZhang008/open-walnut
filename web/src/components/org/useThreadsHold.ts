@@ -291,7 +291,7 @@ export interface ThreadsHoldHandlers {
  * `feedOf.never`: nothing new is ever drawn in view above what he looks at, at the very top too (the
  * Time view's conversations: ThreadTimeList.tsx puts them on top and says so with its dot).
  */
-export function useThreadsHold<G extends string>(rootRef: RefObject<HTMLElement | null>, open: readonly OrgThread[], groups: Readonly<Record<G, readonly OrgThread[]>> | null, feedOf?: { shown: ReadonlySet<string>; flat: FlatRest; forHim: (t: OrgThread) => boolean; rows?: boolean; never?: boolean; /** Which order is drawn (kept-order.ts `view`). */ order?: string; stays: ReadonlySet<string> } | null): {
+export function useThreadsHold<G extends string>(rootRef: RefObject<HTMLElement | null>, open: readonly OrgThread[], groups: Readonly<Record<G, readonly OrgThread[]>> | null, feedOf?: { shown: ReadonlySet<string>; flat: FlatRest; forHim: (t: OrgThread) => boolean; rows?: boolean; never?: boolean; /** One thing fills the pane in a box of its own (the Card view): this box holds nothing. */ alone?: boolean; /** Which order is drawn (kept-order.ts `view`). */ order?: string; stays: ReadonlySet<string> } | null): {
   open: readonly OrgThread[];
   groups: Record<G, OrgThread[]> | null;
   /** The plain list's lists below its open cards, in the order they are drawn (with threads_feed_stable, kept-order.ts). */
@@ -383,7 +383,7 @@ export function useThreadsHold<G extends string>(rootRef: RefObject<HTMLElement 
   // whether a card that entered above the row it holds is let in: the rule answers no, so it holds
   // through every change above, a card entering as a change of size.
   const topFree = feedOf?.never ? undefined : top.free;
-  useScrollAnchor(boxRef, THREAD_CARD_ROWS, false, () => readCard(rootRef.current, pointer.current, document, moved.current, press.card()), threadRowKey, () => somethingUnder(rootRef.current, pointer.current, document, hit.current), stable, THREAD_CARD_PARTS, topFree, stable ? THREAD_GROUP_HEADS : undefined, () => viewOf(rootRef.current!));
+  useScrollAnchor(boxRef, THREAD_CARD_ROWS, !!feedOf?.alone, () => readCard(rootRef.current, pointer.current, document, moved.current, press.card()), threadRowKey, () => somethingUnder(rootRef.current, pointer.current, document, hit.current), stable, THREAD_CARD_PARTS, topFree, stable ? THREAD_GROUP_HEADS : undefined, () => viewOf(rootRef.current!));
   useHeldInWindow(boxRef, useKeysBelow());
   // A focus that dropped to the page (its card left: no blur is sent) holds the order no longer.
   useLayoutEffect(() => {

@@ -30,6 +30,12 @@ export const USER_KINDS = [
 ] as const;
 export type UserKind = (typeof USER_KINDS)[number];
 
+/** The kinds whose answer stays on this machine: a fact, or a choice of the user's own. */
+const STAYS_HERE: ReadonlySet<unknown> = new Set<UserKind>(['user_info', 'user_own']);
+/** Whether the answer to a decision of this kind may let something leave this machine, spend, open an access or do what cannot be
+ *  taken back: the one judge, so no client reads the kinds itself. One whose kind is not known (none, or a later version's) may. Pure. */
+export const leavesHere = (kind: unknown): boolean => !STAYS_HERE.has(kind);
+
 /** What each kind means, in the words the refusal and the letter use. */
 export const USER_KIND_WORDS: Readonly<Record<UserKind, string>> = {
   outward: 'a message, post, reply or ping to people, a sign-up, meeting, invite or application in the user\'s name, a public push, publish or release, or anything leaving the team\'s own code; not a code change, commit or change request in the team\'s own repo/package',
@@ -121,6 +127,12 @@ function citedWordsRefusal(input: UserKindInput): string | null {
     + `about something else. Those words cover only what they were about. If this question is about ${about}, name it in the question; `
     + 'if it is not, leave user_kind_words out and say in user_kind_why what in this question makes it his. This is never his yes.';
 }
+
+/** The kind a write names, as it is stored with the decision; undefined when it names none of the list. Pure. */
+export const kindNamed = (input: Pick<UserKindInput, 'userKind' | 'user_kind'>): UserKind | undefined => {
+  const kind = str(input.userKind ?? input.user_kind);
+  return USER_KINDS.find((k) => k === kind);
+};
 
 export interface UserKindInput {
   userKind?: unknown; user_kind?: unknown; userKindWhy?: unknown; user_kind_why?: unknown;

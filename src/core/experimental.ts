@@ -531,6 +531,15 @@ export const EXPERIMENTAL_FEATURES = [
     ownSwitchOnly: true,
   },
   {
+    id: 'threads_card_view',
+    name: 'Card on the Threads list',
+    description: 'The bar at the top of the Threads list gets a Card view beside List, Tree and Time: one thing at a time, filling the pane, with nothing to scroll past. It opens on the first thing that needs you; decide it, acknowledge it or answer it, and the next one is there at once. One request at a time, or one whole thread at a time: the choice is kept. What you skip stays for later, what comes while you look goes last, and nothing you are reading is ever swapped. The foot says what you did last and takes it back. Off: no Card view, the list as before.',
+    summary: 'A Card view on the Threads list: one request or one thread at a time, and the next one as soon as you decide.',
+    default: false,
+    inThreadsSet: true,
+    ownSwitchOnly: true,
+  },
+  {
     id: 'threads_followup_joins',
     name: 'Your follow-ups join the card they are about',
     description: 'With "Say which thread a thread belongs to" on, a chat message of yours that follows up on an open thread\'s matter becomes one more request on that card, never a sub-thread under it: when the agent would put the thread your message opened under an open thread, it joins that thread instead, and the agent is told once, with how to take it back out. Walnut\'s own reading never turns a sub-thread into a join: at most it hangs the thread under, which the agent\'s word that it is another matter takes back off. A sub-thread stays for a separate piece of work the agent names, under a card waiting on your decision (a join would read your words as your answer), and for cards you or an agent move later. Off: your follow-ups may hang under the card as sub-threads, as before.',

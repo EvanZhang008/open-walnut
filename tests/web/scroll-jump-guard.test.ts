@@ -28,6 +28,8 @@ type Role = 'keeper' | 'own box' | 'down only' | 'his input'
 
 /** `file: the line as written (trimmed)` → what it is. Every line that calls jumpTo is a jump and needs no entry. */
 const WRITERS: Record<string, { role: Role; why: string }> = {
+  'web/src/components/org/OneCardView.tsx: el.scrollTop = 0;': { role: 'own box', why: 'the Card view\'s middle, a box of its own with one thing in it: each thing comes at its start, as his press brings it' },
+  'web/src/components/org/OneCardView.tsx: if (at.top > view.bottom - 80 || at.bottom < view.top + 40) body.scrollBy({ top: at.top - view.top - 64, behavior: matchMedia(\'(prefers-reduced-motion: reduce)\').matches ? \'auto\' : \'smooth\' });': { role: 'own box', why: 'the same box: after his press on a part of a whole card, the next part that waits for him is brought in sight' },
   'web/src/components/org/thread-news.tsx: box.scrollTop = 0;': { role: 'his input', why: 'the Time view\'s red dot pressed: the list goes to its very top, where what waited is drawn, its keeper told just above' },
   'web/src/hooks/useScrollAnchor.ts: box.scrollTop = to;': { role: 'keeper', why: 'the reading hold itself (write)' },
   'web/src/hooks/useHeldInWindow.ts: const scrollTo = (top: number) => { markProgrammaticScroll(box); box.scrollTop = top; };': { role: 'keeper', why: 'a list hidden and shown again put back where it stood (its keeper still holds that place), and a notice above a list with nothing held, its keeper told first' },

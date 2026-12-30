@@ -2729,6 +2729,29 @@ project's leaders; on a VP the projects; on a leader the tasks below it. It read
   stays until the choice changes: nothing moves or leaves by itself. The counts are of the one number
   of cards that still need him, without what is hidden; the foot says how many are hidden.
 
+**Card** (2026-12-30, `threads_card_view`, off by default and on its own switch; `OneCardView.tsx`): one
+thing at a time, filling the pane. It draws the list's own parts (an item of By conversation, or a whole
+card) inside the list's own stay, so a letter, a Board choice, a voice and an Undo are what they are in the
+List.
+
+- **What and in what order**: `thingsOf` (`one-card-things.ts`) and `openQueue` (`card-queue.ts`), the one
+  rule for the web and the phone. A thread that waits on a decision comes first with all it has, the older
+  question before it; then what he only reads; each in the List's order. What is snoozed is left out.
+- **What moves it**: only his own press (`dealtWith`), or a step (`stepTo`). One he skips keeps its place
+  and comes round again; what comes meanwhile goes last (`takeIn`); one closed or handled elsewhere stays on show
+  as he saw it, greyed and out of use, until he steps on. More words on the thread he is on are said where the
+  way's switch stands, and shown at his press. When he is through, what is new waits behind a press (`rest`, `goOn`).
+- **The way back**: the foot names what he did last. Back shows it with his pick marked, to change; Undo takes
+  back an Acknowledge, or an answer that has not gone yet, also after his next press and after a reload.
+- **Two ways**: one Request (the first time), or one whole thread; the pick is kept with the view.
+- **Two presses** (`press-twice.ts`): an option of a decision served with `leavesHere`
+  (`src/core/org/leaves-here-served.ts`: it goes out to people, spends, opens an access, deletes in the
+  cloud or cannot be taken back) is marked by the first press and answers at the second. Its write then
+  waits 10 seconds in the browser (`kept-writes.ts` `holdPress`), and Undo in the foot sends nothing.
+- **Send goes before the voice is words** (`voice/said-now.ts`): the message leaves with a mark in place of
+  the words, the write keeps the recording (`voice/kept-voice.ts`), and the words are put in before anything
+  reaches the server. One that cannot be heard stands in the foot with Play, Try again and Discard.
+
 **Time** (2026-12-23, `threads_time_view`, off by default; `ThreadTimeList.tsx`,
 `thread-time-model.ts`). The same threads in one plain list, the newest content first, with no group,
 no Watching and no fold line. A second switch, a line of the bar row, says what one item is, kept per

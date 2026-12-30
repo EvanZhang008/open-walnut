@@ -10,6 +10,7 @@ import type { RequestFields } from './thread-requests.js';
 import type { AskOption } from '../user-status.js';
 import type { ThreadState } from './threads-model-facts.js';
 import type { ThreadVia } from './thread-row-words.js';
+import type { UserKind } from './user-kind.js';
 
 /** Who made a change: the user, or a task's session. */
 export type ThreadWriter = 'human' | 'agent' | `task:${string}`;
@@ -207,7 +208,7 @@ export interface ThreadMessage extends ReplyCardMessageFields, RequestFields {
  * A decision as his words ended it (ThreadMessage.took): its question and choices, and which asking of it that was.
  * `state`: the thread showed the task's own question while it stood there; absent, it waited on him (needs).
  */
-export interface TookDecision { state?: ThreadState; ask?: string; options?: AskOption[]; askId?: string; askIdByWords?: string; needsAt?: string }
+export interface TookDecision { state?: ThreadState; ask?: string; options?: AskOption[]; askId?: string; askIdByWords?: string; needsAt?: string; userKind?: UserKind }
 
 /** A question he wrote on (ThreadMessage.onQuestion): its own id, or for one with none his message it stood under. `thanks`: he only thanked for it, which stands with it and answers nothing.
  * `named`: the send itself said which question it was, by its id or by quoting it (pressed-question.ts), so it is no guess from what the card asked by then; `pick`: the option he pressed, whatever words he sent with it. Both added 2026-12-27.

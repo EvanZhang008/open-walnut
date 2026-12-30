@@ -28,7 +28,7 @@
  * sentence of three two-character words ("we", "today", "meet"), \u4f60\u597d is "hello".
  */
 import { describe, expect, it, vi } from 'vitest'
-import {
+import { aroundTake,
   REACH, arrive, boxReplaced, canRefine, caretIsTheirs, composingSaid, compositionEnded, compositionStarted, editBetween, followEdit,
   landDictation, landRefined, landWords, noDictation, noteTyped, shiftCaret, spanAfterEdit, takeSettled, waitsForComposition, wordCuts, wordEnd,
   wordSegmenter, wordStart, wordsLeave,
@@ -836,6 +836,7 @@ describe('the source: no caret placed late, the dictation\'s state moved in one 
       'landHeld',
       'micSettled',
       'replaceBox', // the whole box replaced (applyText for another text, resetInput): boxReplaced
+      'sendSaid', // sent before its words: the clip went with the message, so nothing of it lands here any more
       'takeArrival',
       'wordsLeaveBox', // the box's words leave it: what waited is due, or the leaving waits
     ])
@@ -917,5 +918,20 @@ describe('the source: no caret placed late, the dictation\'s state moved in one 
       'sendNow', // a command the box runs itself, after it asked
     ])
     expect(callersOf('sample.ts', 'const go = () => { dispatchSend(a) }; function other() { return dispatchSend(b) }', 'dispatchSend')).toEqual(['go', 'other'])
+  })
+})
+
+describe('the text around a take that leaves the box before its words are ready', () => {
+  it('its words replace the preview the box shows', () => {
+    expect(aroundTake('Please water the on Sunday', 0, { start: 7, words: 'water the' }, false)).toEqual({ before: 'Please ', after: ' on Sunday' })
+  })
+  it('no preview: they go in at the caret', () => {
+    expect(aroundTake('Please on Sunday', 6, null, false)).toEqual({ before: 'Please', after: ' on Sunday' })
+  })
+  it('a preview edited while it still records: at the caret, so the end of what was said is not lost', () => {
+    expect(aroundTake('water a rose', 12, { start: 0, words: 'water the' }, false)).toEqual({ before: 'water a rose', after: '' })
+  })
+  it('a preview edited after the stop: the edit is the message', () => {
+    expect(aroundTake('water a rose', 12, null, true)).toBeNull()
   })
 })

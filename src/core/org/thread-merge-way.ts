@@ -307,6 +307,7 @@ export function carriedDecision(into: OrgThread, from: OrgThread, one: { certain
       ...(from.options?.length && !liveHeld(into, 'letter') && !liveHeld(into, 'choice') ? { options: from.options } : {}),
       // Its id goes with how it was given (ask-id-words.ts): a mark of `into`'s own never stays on it.
       ...(from.askId ? { askId: from.askId, askIdByWords: from.askIdByWords } : {}),
+      userKind: from.userKind,
       ...(from.askOwner && !into.askOwner ? { askOwner: from.askOwner } : {}),
       ...(from.needsAt ? { needsAt: from.needsAt } : {}),
     };
@@ -339,7 +340,7 @@ export function carriedDecision(into: OrgThread, from: OrgThread, one: { certain
  */
 function heldAsTaskAsk(t: OrgThread, stated: boolean): OrgThread {
   if (!t.reportAsk || t.closed || t.movedTo || !isTaskAsk(t, t.reportAsk.id, stated)) return t;
-  const { askId: _id, askIdByWords: _mark, options: _options, needsAt: _at, ...rest } = t;
+  const { askId: _id, askIdByWords: _mark, options: _options, needsAt: _at, userKind: _kind, ...rest } = t;
   return { ...rest, state: 'working' as const };
 }
 

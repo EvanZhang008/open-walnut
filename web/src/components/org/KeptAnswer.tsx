@@ -84,7 +84,7 @@ function KeptAnswer({ t, live, to, onGave }: { t: OrgThread; live: OrgThread; to
   return (
     <AnswerFieldsContext.Provider value={fields}>
       <div ref={root} className={`ask-card-answer org-thread-box-choices${light ? ` ${LIGHT_CHOICES}` : ''}`} data-testid="org-thread-kept-answer" data-answered={gave ? '' : undefined}>
-        {options.length > 0 && <LightOptionsPlace><DecidedPick.Provider value={gave}><AskOptions testId="org-thread-options" disabled={!!gave} {...change} {...(recommended ? { recommended } : {})}
+        {options.length > 0 && <LightOptionsPlace><DecidedPick.Provider value={gave}><AskOptions testId="org-thread-options" of={t} disabled={!!gave} {...change} {...(recommended ? { recommended } : {})}
           options={options.map((o) => ({ value: o.id, label: o.label, ...(o.detail ? { title: o.detail } : {}) }))}
           onPick={(id, words, images) => { const { label } = options.find((o) => o.id === id)!; return send(optionWithWords(label, words), images, label, words).catch(() => false); }} /></DecidedPick.Provider></LightOptionsPlace>}
         <StayInRow.Provider value><div className="org-thread-box-field"><HeldField t={t} draft={draft} kept={{ held: !!gave, words: gave?.typed }} field={

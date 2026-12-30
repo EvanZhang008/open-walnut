@@ -55,7 +55,7 @@
 import { LEFT_OPEN_ARG } from './thread-agent-files-switch.js';
 import type { ThreadVia } from './thread-row-words.js';
 import { mergedTurnWrites, normalizeTurnWrites } from './turn-write-mark.js';
-import { userKindVerdict, type UserKindInput } from './user-kind.js';
+import { kindNamed, userKindVerdict, type UserKindInput } from './user-kind.js';
 import { asksThere, endedReportAsk, picksChoice, quotedWhole, returnRefusal, returnedReply, sameOptions, wroteSinceNeeds } from './thread-return.js';
 import { answerBeforeAskNow } from './answer-before-ask-switch.js';
 import { judged } from './asked-answer.js';
@@ -630,7 +630,9 @@ function normalizeThread(t: unknown): OrgThread | null {
   if (choice) next.choice = choice; else delete next.choice;
   if (next.reportAsk && !(typeof next.reportAsk === 'object' && isStr(next.reportAsk.id) && next.reportAsk.id && isStr(next.reportAsk.at))) delete next.reportAsk;
   if (next.askThread !== undefined && !(next.askThread && typeof next.askThread === 'object' && isStr(next.askThread.id) && next.askThread.id && isStr(next.askThread.at))) delete next.askThread;
-  if (next.options !== undefined) { const o = next.state === 'needs' && !next.closed ? storedOptions(next.options) : undefined; if (o) next.options = o; else delete next.options; }
+  const waits = next.state === 'needs' && !next.closed;
+  if (next.options !== undefined) { const o = waits ? storedOptions(next.options) : undefined; if (o) next.options = o; else delete next.options; }
+  if (next.userKind !== undefined && !(waits && isStr(next.userKind))) delete next.userKind;
   // A raw opening tag stored before the readers took inline ones reads as none (thread-open-tags.ts);
   // a box a message names that is no box here any more is dropped (thread-box-follow-up.ts).
   return withLiveRe(withoutOpeningTagsIn(next));
@@ -1177,7 +1179,7 @@ export function fileMessage(file: ThreadsFile, input: FileMessageInput): FileMes
     const answers = !!box && ((!!input.reReplies?.length && boxAnswersDecision(target, box, input.reReplies)) || itsOwn);
     const replied = [...(!boxSeen ? [] : 'id' in boxSeen ? [boxSeen] : boxSeen), ...(its.length ? requestSeen(target, its, message, sharedAnswers(file.threads)) : [])];
     const keepsDecision = (beside || ((inBox || other) && !reopened && !answers)) && target.state === 'needs';
-    const { snoozed: _s, closed: _c, options: _o, ...unasked } = target;
+    const { snoozed: _s, closed: _c, options: _o, userKind: _k, ...unasked } = target;
     // Opened again: its done mark and the status answer's state mark go with the close (thread-closed-by.ts reopened).
     if (reopened) { delete unasked.doneAt; delete unasked.lineState; }
     // The letter it held ended with these words and says so in its summary: now his message says them, once.
@@ -1196,7 +1198,7 @@ export function fileMessage(file: ThreadsFile, input: FileMessageInput): FileMes
       const changed = repickedBy(target as RepickThread, said);
       if (changed && !message.repick && (input.writer ?? 'human') === 'human') { message.repick = changed; message.picked = true; }
     }
-    const rest = keepsDecision && target.options ? { ...unasked, options: target.options } : unasked;
+    const rest = keepsDecision ? { ...unasked, ...(target.options ? { options: target.options } : {}), ...(target.userKind ? { userKind: target.userKind } : {}) } : unasked;
     // A message that reads nothing there writes no receipt on what came before it (readsNothingNow); a
     // Follow up typed on this card does, its mark kept for the node's other threads (reads-nothing.ts).
     // His choice reads the decision's box as his card drew it (choice-reads.ts); not sent live, that box
@@ -1840,7 +1842,9 @@ export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, 
     if (options.length) next.options = options; else delete next.options;
   }
   // Its options are its needs: a thread that leaves needs keeps none.
-  if (next.state !== 'needs') delete next.options;
+  // Its kind is its needs' too: the one this write names. A write that names none keeps it while the same question waits; another question, or a thread that begins to wait, never takes an older one.
+  if (next.state !== 'needs') { delete next.options; delete next.userKind; }
+  else { const kind = by === 'human' ? undefined : kindNamed(patch); if (kind) next.userKind = kind; else if (handing || next.ask !== cur.ask) delete next.userKind; }
   if (patch.tasks !== undefined) { const l = taskList(patch.tasks); if (l.length) next.tasks = l; else delete next.tasks; }
   if (patch.drop_tasks?.length && next.tasks) { const l = next.tasks.filter((x) => !patch.drop_tasks!.includes(x)); if (l.length) next.tasks = l; else delete next.tasks; }
   // Full, an agent's new one still goes on and the oldest gives way, which its answer says (thread-listed.ts): the task just given the work was dropped unsaid (2026-12-28).
@@ -1904,7 +1908,7 @@ export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, 
   if (patch.reopen) next.state = reopenedState(next.state, patch.state !== undefined);
   // A close made for him by a reaction elsewhere gives way to a decision put on the card (news on it opens it in the store's write: news-opens-card.ts).
   if (!patch.close && next.closed?.reacted && next.state === 'needs') delete next.closed;
-  if (next.closed) delete next.options;
+  if (next.closed) { delete next.options; delete next.userKind; }
   // A line given with a move of the state is that state's line: its time moves with it (review round 1, S3).
   if (patch.latest !== undefined && next.latest && next.state !== cur.state) { next.latest_at = at; delete next.latestSaid; }
   applyWatch(next, cur, patch, by, at);
@@ -1930,7 +1934,7 @@ export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, 
 export function onlyAskReworded(cur: OrgThread, next: OrgThread): boolean {
   // Its words only: another target, number, "not" or direction is news (ask-decision.ts).
   if (cur.ask === next.ask || !cur.ask || !next.ask || !sameDecisionWords(cur.ask, next.ask)) return false;
-  const skip = new Set(['ask', 'updatedAt', 'by']);
+  const skip = new Set(['ask', 'userKind', 'updatedAt', 'by']);
   const keys = new Set([...Object.keys(cur), ...Object.keys(next)].filter((k) => !skip.has(k)));
   const a = cur as unknown as Record<string, unknown>;
   const b = next as unknown as Record<string, unknown>;
@@ -2478,7 +2482,7 @@ export interface OpenThreadInput {
   state?: ThreadState;
   tasks?: string[];
   id?: string;
-  /** With state needs (the default): which of the user's kinds this is, and why (user-kind.ts). Never stored. */
+  /** With state needs (the default): which of the user's kinds this is (stored: OrgThread.userKind), and why (user-kind.ts; never stored). */
   user_kind?: string;
   user_kind_why?: string;
   /** With user_kind: the user's earlier words the reason rests on, and what they were about (user-kind.ts). Never stored. */
@@ -2532,6 +2536,7 @@ export function openThread(file: ThreadsFile, input: OpenThreadInput, by: Thread
   const tasks = taskList(input.tasks ?? []);
   // The first post's writer: its verified session (never one the input names), none for the user.
   const s = by === 'human' ? undefined : verifiedSource(source);
+  const kind = !quiet && by !== 'human' && waitsOnUser(input.state ?? 'needs') ? kindNamed(input) : undefined;
   const thread: OrgThread = {
     // An id given (a decision's own, a host's for a thread opened there) that another thread has is not used twice.
     id: input.id && THREAD_ID_RE.test(input.id) && !file.threads.some((t) => t.id === input.id) ? input.id : newThreadId(),
@@ -2541,7 +2546,7 @@ export function openThread(file: ThreadsFile, input: OpenThreadInput, by: Thread
       ...(input.ref?.trim() ? { ref: clip(input.ref, THREAD_TITLE_MAX) } : {}),
       ...(s ? { sid: s.sid, ...(s.host ? { host: s.host } : {}) } : {}),
     },
-    createdAt: at, updatedAt: at, by, ...(tasks.length ? { tasks } : {}), ...(options.length ? { options } : {}),
+    createdAt: at, updatedAt: at, by, ...(tasks.length ? { tasks } : {}), ...(options.length ? { options } : {}), ...(kind ? { userKind: kind } : {}),
     ...(!quiet && by !== 'human' && (input.state ?? 'needs') === 'needs' ? { needsAt: at } : {}),
     ...(!quiet && waitsOnUser(input.state ?? 'needs') && isStr(input.ask) && input.ask.trim() ? { ask: clip(input.ask, THREAD_ASK_MAX) } : {}),
   };

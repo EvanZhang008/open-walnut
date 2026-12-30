@@ -21,14 +21,24 @@ import { ownsMicControl } from '@/components/common/MicPopover';
 import { useSendAfterDictation, type DictationControl } from '@/hooks/useSendAfterDictation';
 import { useBoxDictation } from '@/hooks/useBoxDictation';
 import { claimDictation, forgetDictatedTakes, noteDictatedTake, type DictationClaim } from '@/utils/dictation-takes';
+import type { VoiceClip } from '@/voice/kept-voice';
 import '@/styles/box-mic.css';
 
 /** How many takes in a row one send waits for: the one that runs at the press, and those begun while its words waited. */
 const MAX_TAKES_WAITED = 4;
 
+/** A message sent while its voice is still being recorded or heard. */
+export type SaidNow = { text: string } | { clip: VoiceClip; before: string; after: string };
+
 export interface BoxMicHandle extends DictationControl {
   /** Stop and throw away a live recording, and forget the dictation spans. */
   clear: () => void;
+  /**
+   * What this box sends when it goes before its words are ready: its text with the clip whose words
+   * go in it, or the text alone when the person's own edit of the preview stands. The mic lets go of
+   * both. Null: there was no clip to take (no sound; the mic says so), and nothing is to be sent.
+   */
+  handOff: () => Promise<SaidNow | null>;
   /** The recordings dictated into this box whose words its text being sent still holds, for the send to carry (utils/dictation-takes.ts). */
   claimDictation: (sent: string) => DictationClaim;
 }
@@ -52,11 +62,21 @@ export function BoxMic({ boxRef, text, setText, disabled, size = 'sm', className
   const dictation = useBoxDictation(boxRef, text, setText, () => micControl.current?.busy() ?? false);
   // On the stable `reset`, not the per-render `dictation` object: the handle would otherwise be
   // detached and re-attached on every commit, so a clear() from a layout cleanup found null.
-  const { reset, wordsWait, landed, landNow } = dictation;
+  const { reset, wordsWait, landed, landNow, around } = dictation;
   const takesBox = `box-mic:${useId()}`;
   useImperativeHandle(handleRef, () => ({
     clear: () => { micControl.current?.discard(); reset(); forgetDictatedTakes(takesBox); },
     claimDictation: (sent: string) => claimDictation(takesBox, sent),
+    handOff: async () => {
+      landNow();
+      const handed = await (micControl.current?.handOff() ?? Promise.resolve(null));
+      if (!handed) return null;
+      const { landed: preview, ...clip } = handed;
+      const box = around(preview);
+      reset();
+      forgetDictatedTakes(takesBox);
+      return box.around ? { clip, ...box.around } : { text: box.text };
+    },
     // Words that wait for an input method to finish composing in the box are still on their way
     // (utils/dictation-landing.ts, R4), and so are words the owner was handed and has not drawn
     // yet (its send reads the text of its last draw): a send waits for them as it waits for the
@@ -76,7 +96,7 @@ export function BoxMic({ boxRef, text, setText, disabled, size = 'sm', className
     // now, and the send with them (R4: a leaving waits only once). A take that still records or
     // is being transcribed is not hurried: that press cancels the wait, as it always did.
     wordsGoNow: () => !(micControl.current?.busy() ?? false) && landNow(),
-  }), [reset, wordsWait, landed, landNow, takesBox]);
+  }), [reset, wordsWait, landed, landNow, around, takesBox]);
   // An emptied box holds none of its dictations any more.
   useEffect(() => { if (!text.trim()) forgetDictatedTakes(takesBox); }, [text, takesBox]);
   // A box that goes away takes its recording with it.

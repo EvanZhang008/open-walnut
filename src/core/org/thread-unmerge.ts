@@ -71,7 +71,7 @@ const ASK_PLACE = ['reportAsk', 'askThread'] as const;
 
 /** `t` without the fields only a thread that waits on his decision has. Pure. */
 function withoutAsk(t: OrgThread): OrgThread {
-  const { options: _o, needsAt: _n, needsBuzzedAt: _b, askOwner: _w, ...rest } = t;
+  const { options: _o, userKind: _u, needsAt: _n, needsBuzzedAt: _b, askOwner: _w, ...rest } = t;
   return rest;
 }
 

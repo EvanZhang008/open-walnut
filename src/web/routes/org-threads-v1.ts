@@ -144,6 +144,7 @@ import { queuedOnThreads, queuedServed, queuedSessionsOf } from '../../core/org/
 import { withEarlierAsks } from '../../core/org/ask-earlier.js'
 import { drawnTo } from '../../core/org/request-replied.js'
 import { onThreads, servedAsking } from '../../core/org/kept-served.js'
+import { withLeavesHere } from '../../core/org/leaves-here-served.js'
 import { newestWords } from '../../core/org/thread-one-wording.js'
 import { saidNewest } from '../../core/org/report-said.js'
 import { answerDeltaWhenAsked } from './threads-delta-answer.js'
@@ -175,7 +176,7 @@ function shapeAnswer(req: Request, res: Response, work: Work5): void {
   // A decision it keeps while the agent goes on is served to him as the card asks it (kept-served.ts), judged first as stored. An agent reads what is stored: its own write's receipt says what it wrote.
   const his = !header(req, 'x-walnut-caller-sid')
   // What that decision said before it was put again goes with it (ask-earlier.ts `askEarlier`), for the phone; the web's box reads the same from the messages.
-  const asked = (body: unknown) => sent(his ? onThreads(body, (t) => withEarlierAsks(servedAsking(t))) : body)
+  const asked = (body: unknown) => sent(his ? onThreads(body, (t) => withEarlierAsks(servedAsking(withLeavesHere(t)))) : body)
   const json = add ? (body: unknown) => asked(withStatus5Answer(body, add)) : asked
   const kind = header(req, CALLER_KIND_HEADER)
   const drawn = !header(req, 'x-walnut-caller-sid') && (!kind || kind === 'person')

@@ -29,6 +29,8 @@ const itemRowsOf = (root: Element): HTMLElement[] => Array.from(root.querySelect
  */
 export const READ_BY: Record<PlacedView, { rows: (root: Element) => HTMLElement[]; id: string }> = {
   list: { rows: cardRowsOf, id: 'data-thread-id' }, tree: { rows: cardRowsOf, id: 'data-thread-id' }, 'time-thread': { rows: cardRowsOf, id: 'data-thread-id' }, 'time-conversation': { rows: itemRowsOf, id: 'data-group' },
+  // One thing, filling the pane: it has no place in a list to come back to.
+  card: { rows: () => [], id: 'data-thread-id' },
 };
 
 /** The row he reads in `view` of the list `root` (rowReadIn), below its bar row, with how far its top stands from `edge` (the box's top; `end`: its bottom). */

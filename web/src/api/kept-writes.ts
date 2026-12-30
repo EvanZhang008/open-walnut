@@ -14,6 +14,8 @@
  *  - a late one never lands on what he did not see: from the second try on it says when he pressed
  *    (`pressed_ago`), and the server refuses it when the card has news since (core/org/held-press.ts);
  *  - two writes of one thread go in the order he made them.
+ *  - one that was said and sent before its words were ready is heard first (voice/kept-voice.ts); one
+ *    that cannot be heard stays kept, with its recording, till he hears it again or types it.
  * Only an answer of the server's ends it as not saved, and then the card says so.
  *
  * Every write of a thread card goes through here: tests/web/kept-writes-guard.test.ts.
@@ -27,6 +29,8 @@ import { mintOpId } from './op-id';
 import { writeRetryable } from './write-retry';
 import { isConnectionFailure } from '@/hooks/send-auto-retry';
 import { wsClient } from './ws';
+import { VoiceUnheard, dropVoice, hearVoice, type KeptVoice } from '@/voice/kept-voice';
+import { voiceIn, withWords } from '@/voice/said-now';
 import { buildImageRefsPayload } from './image-upload';
 import { isTransientUploadError } from './upload-retry';
 import type { ImageAttachment } from './chat';
@@ -41,6 +45,7 @@ const SAY_AFTER_MS = 1_500;
 /** A server that answers, and fails, is asked this often; one that cannot be reached, until KEPT_MAX_MS. */
 const FAILED_TRIES = 5;
 const CUT_TRIES = 3;
+const SLOW_TRIES = 3;
 /** Past this it is no longer sent by itself. The server knows an op id for 30 days (ledger.ts). */
 export const KEPT_MAX_MS = 3 * 24 * 60 * 60_000;
 /** How long a card goes on saying that one from an earlier page was not saved. */
@@ -78,15 +83,25 @@ export interface KeptWrite {
   needs?: string;
   /** Its pictures, till each is uploaded: the body then names them. */
   pictures?: ImageAttachment[];
+  /** Said, not typed, and sent before its words were ready: heard here first, then the body holds them (voice/said-now.ts). */
+  voice?: KeptVoice;
+  /** How often hearing it ran out of time. */
+  slow?: number;
+  /** Its voice could not be made words: it stays kept with its recording, and goes when the person says so (retryUnheard, dropUnheard). */
+  unheard?: { why: string; at: string };
+  /** Not sent before this time (ISO): he can still take it back (holdPress). */
+  after?: string;
+  /** The press it belongs to (Hold), on this page. */
+  hold?: string;
   /** Its first try did not get through. */
   waited?: true;
   /** The server refused it on a page he has left: why, for its card, until he acts there. */
   refused?: { why: string; at: string };
 }
-export type NewKept = Omit<KeptWrite, 'id' | 'opId' | 'at' | 'n' | 'waited' | 'refused'>;
+export type NewKept = Omit<KeptWrite, 'id' | 'opId' | 'at' | 'n' | 'waited' | 'refused' | 'unheard' | 'after' | 'hold'>;
 
 /** What the caller is told while its write waits. */
-export interface KeptOpts { onWaiting?: () => void }
+export interface KeptOpts { onWaiting?: () => void; /** Its voice is words now: the message's whole text. */ onWords?: (text: string) => void }
 
 /** The server was not there for what goes before the write (a picture's upload, what it takes): tried again. */
 class NotYet extends Error {}
@@ -97,8 +112,12 @@ export const KEPT_WORDS = 'Saved here. It goes through when Walnut is back.';
 export const OVER_WORDS = 'Not snoozed: its time passed while Walnut was away.';
 /** One kept longer than KEPT_MAX_MS. English UI text. */
 export const TOO_OLD_WORDS = 'Not sent: Walnut was away for more than 3 days.';
+/** English UI text. */
+export const TOO_SLOW = 'Turning it into words took too long.';
 /** A kept write that came too late to mean anything: its message says why, for him. */
 export class KeptTooLate extends Error {}
+/** He took it back before it was sent. */
+export class TakenBack extends Error {}
 
 // ── The store: one key per write, so two windows never write over each other's ──
 
@@ -121,7 +140,7 @@ function onDisk(): KeptWrite[] {
   } catch { return []; }
 }
 /** Whether something he did in this browser still waits for Walnut: the page's own offline line says it is saved (layout/ConnectionLine.tsx). */
-export const keptWaiting = (): boolean => onDisk().some((w) => !!w.waited && !w.refused);
+export const keptWaiting = (): boolean => onDisk().some((w) => !!w.waited && !w.refused && !w.unheard);
 /** Told when what is kept changes, in this window or another. */
 export function onKeptChange(fn: () => void): () => void {
   watchers.add(fn);
@@ -148,11 +167,24 @@ export function forgetRefusals(thread: string): void { for (const w of keptWrite
 let sendWords: ((body: Record<string, unknown>) => Promise<unknown>) | null = null;
 export function setKeptSender(send: (body: Record<string, unknown>) => Promise<unknown>): void { sendWords = send; }
 
-async function attempt(w: KeptWrite): Promise<unknown> {
+async function attempt(w: KeptWrite, told: KeptOpts): Promise<unknown> {
   if (w.needs) {
     const takes = await serverSays(w.needs);
     if (takes === null) throw new NotYet('Walnut did not say what it takes');
     if (!takes) throw new Error(SERVER_UPDATING);
+  }
+  if (w.voice) {
+    const voice = w.voice;
+    const text = await hearVoice(voice, (id) => { voice.recordingId = id; store(w); }).catch((err: unknown) => {
+      // An engine that never ends is no server that is away: a few times, then he hears of it.
+      const slow = /time(d )?.?out/i.test(String(err)), tries = slow ? (w.slow = (w.slow ?? 0) + 1) : 0;
+      throw err instanceof VoiceUnheard ? err : tries >= SLOW_TRIES ? new VoiceUnheard(TOO_SLOW) : new NotYet(String(err));
+    });
+    w.body = withWords(w.body, voice, text);
+    delete w.voice;
+    store(w);
+    void dropVoice(voice);
+    told.onWords?.(text);
   }
   if (w.pictures) {
     const refs = await buildImageRefsPayload(w.pictures).catch((err: unknown) => { throw isTransientUploadError(err) ? new NotYet(String(err)) : err; });
@@ -180,6 +212,7 @@ const away = (err: unknown): boolean => !(err instanceof ApiError) || err.status
 const notReady = (err: unknown): boolean => err instanceof Error && (/^Unknown method: /.test(err.message) || (err as { code?: unknown }).code === 'needs_leader');
 function comesBack(w: KeptWrite, err: unknown): boolean {
   if (err instanceof NotYet) return true;
+  if (err instanceof VoiceUnheard) return false;
   if (err instanceof Error && err.message === SERVER_UPDATING) return false;
   return w.method === 'words' ? isConnectionFailure((err as Error)?.message) || notReady(err) : writeRetryable(err);
 }
@@ -216,6 +249,65 @@ async function doneAlready(w: KeptWrite): Promise<unknown> {
   return (w.body?.close && now?.thread?.closed) || (w.body?.snooze && now?.thread?.snoozed) ? now : null;
 }
 
+// ── A press that can be taken back before it is sent ──
+
+/** One press of his whose write waits: which writes are its own is said by the thread it is on, never by when they came. */
+interface Hold { id: string; thread: string; until: number; after: number; back?: true; went?: true; claimed?: true; /** Its own write came: once he took it back, what he writes next is another. */ wrote?: true; /** Made on a page that ended (heldAgain). */ over?: true }
+const holds: Hold[] = [];
+/** A press writes a moment after it (its card is drawn first); a later write on the thread is another press's. */
+const PRESS_MS = 5_000;
+const NO_ANSWER = new Set(['ack', 'snooze', 'watch', 'undo', 'unread', 'take-back']);
+/** What his press on `thread` answers is sent only after `ms`; till then takeBackHeld undoes it with nothing sent. */
+export function holdPress(thread: string, ms: number): void {
+  const now = Date.now();
+  for (let i = holds.length - 1; i >= 0; i--) if (holds[i]!.after + PRESS_MS < now) holds.splice(i, 1);
+  holds.push({ id: mintOpId(), thread, until: now + PRESS_MS, after: now + ms });
+}
+const holdOf = (made: NewKept): Hold | undefined => (made.thread && !NO_ANSWER.has(made.how ?? '') ? holds.filter((h) => h.thread === made.thread && Date.now() < h.until && !(h.back && h.wrote)).pop() : undefined);
+const heldFor = (w: KeptWrite): number => (w.after ? Date.parse(w.after) - Date.now() : 0);
+const ownHold = (w: KeptWrite): Hold | undefined => (w.hold ? holds.find((h) => h.id === w.hold) : undefined);
+/** A press whose page ended before it went: it waits here for what is left of it, and this page can take it back. */
+function heldAgain(w: KeptWrite): Hold | undefined {
+  if (!w.hold || !w.thread || heldFor(w) <= 0) return undefined;
+  const h: Hold = { id: w.hold, thread: w.thread, until: 0, after: Date.parse(w.after!), over: true };
+  holds.push(h);
+  changed();
+  return h;
+}
+/** The threads of the presses taken over so and not given to anyone yet (claimHold). */
+export const heldOver = (): string[] => holds.filter((h) => h.over && !h.claimed && heldUntil(h.id) !== null).map((h) => h.thread);
+/** The threads with an answer of his that has not gone yet, whichever page made it. */
+export const heldThreads = (): ReadonlySet<string> => new Set(keptWrites().flatMap((w) => (w.thread && !w.refused && !w.unheard && heldFor(w) > 0 ? [w.thread] : [])));
+/** The hold of the press he just made on `thread`, for who undoes it; each is given once, so what he does there next has none. */
+export function claimHold(thread: string): string | undefined {
+  const h = holds.filter((x) => x.thread === thread && !x.claimed && !x.back).pop();
+  if (h) h.claimed = true;
+  return h?.id;
+}
+/** When it goes out (ms); null: it went, or he took it back. */
+export function heldUntil(hold: string): number | null {
+  const h = holds.find((x) => x.id === hold);
+  return h && !h.back && !h.went && h.after > Date.now() ? h.after : null;
+}
+/** Take that press back: nothing of it is sent, a write it still makes included, and each caller hears it did not go. False: too late. */
+export function takeBackHeld(hold: string): boolean {
+  if (heldUntil(hold) === null) return false;
+  const h = holds.find((x) => x.id === hold)!;
+  h.back = true;
+  tookBack.add(h.thread);
+  wake();
+  changed();
+  return true;
+}
+/** What did not go on `thread` last is what he took back: nothing to say of it. Until he writes there again. */
+export const wasTakenBack = (thread: string): boolean => tookBack.has(thread);
+const tookBack = new Set<string>();
+
+/** When what he sent on a thread last did not go, and why nothing says so elsewhere: the view that moved on with it brings it back. */
+const notSent = new Map<string, number>();
+/** Whether something he sent on `thread` since `at` (ms) did not go. */
+export const notSentSince = (thread: string, at: number): boolean => (notSent.get(thread) ?? 0) >= at;
+
 async function carry(w: KeptWrite, opts: KeptOpts): Promise<unknown> {
   let say: ReturnType<typeof setTimeout> | undefined;
   let failed = 0;
@@ -228,6 +320,10 @@ async function carry(w: KeptWrite, opts: KeptOpts): Promise<unknown> {
     log.info('kept-writes', 'kept: the server was not reached', { id: w.id, method: w.method, path: w.path });
   };
   try {
+    const hold = ownHold(w) ?? heldAgain(w);
+    for (let left = heldFor(w); left > 0 && !hold?.back; left = heldFor(w)) await pause(left);
+    if (hold?.back) throw new TakenBack('Not sent: you took it back.');
+    if (hold) { hold.went = true; changed(); }
     for (let i = 0; ; i++) {
       const before = ahead(w);
       if (before.length) {
@@ -237,9 +333,9 @@ async function carry(w: KeptWrite, opts: KeptOpts): Promise<unknown> {
         if (before.some((l) => l.w.waited)) waits();
       }
       if (w.waited && w.over && Date.now() >= Date.parse(w.over)) throw new KeptTooLate(OVER_WORDS);
-      if (w.waited && Date.now() - Date.parse(w.at) > KEPT_MAX_MS) throw new KeptTooLate(TOO_OLD_WORDS);
+      if (w.waited && Date.now() - Date.parse(w.at) > KEPT_MAX_MS) throw w.voice ? new VoiceUnheard(TOO_OLD_WORDS) : new KeptTooLate(TOO_OLD_WORDS);
       try {
-        const answer = await attempt(w);
+        const answer = await attempt(w, opts);
         if (w.waited) log.info('kept-writes', 'kept write taken', { id: w.id, method: w.method, path: w.path, heldMs: Date.now() - Date.parse(w.at) });
         return answer;
       } catch (err) {
@@ -260,10 +356,19 @@ async function carry(w: KeptWrite, opts: KeptOpts): Promise<unknown> {
   } finally { clearTimeout(say); }
 }
 
-/** Carry `w` on this page till it is answered. It leaves the store with its answer; what a refusal means is the caller's. */
-function start(w: KeptWrite, opts: KeptOpts): Promise<unknown> {
+/** Carry `w` on this page till it is answered. It leaves the store with its answer, but for one whose voice could not be heard; what a refusal means is the caller's. */
+function start(w: KeptWrite, opts: KeptOpts, again = false): Promise<unknown> {
   listen();
-  const run = carry(w, opts).finally(() => { live.delete(w.id); forget(w.id); });
+  const run = carry(w, opts).then(
+    (answer) => { live.delete(w.id); forget(w.id); return answer; },
+    (err: unknown) => {
+      live.delete(w.id);
+      if (w.thread && !(err instanceof TakenBack)) notSent.set(w.thread, Date.now());
+      // Said and not heard yet, whatever refused it, and one he tried again here: no box holds those words, so they stay.
+      if ((w.voice || again) && !(err instanceof TakenBack)) { w.unheard = { why: err instanceof Error ? err.message : String(err), at: new Date().toISOString() }; store(w); } else forget(w.id);
+      throw err;
+    },
+  );
   live.set(w.id, { w, done: run.catch(() => undefined) });
   return run;
 }
@@ -275,7 +380,11 @@ const locks = (): LockManager | undefined => (typeof navigator === 'undefined' ?
 let presses = 0;
 export function keepWrite<T>(made: NewKept, opts: KeptOpts = {}): Promise<T> {
   const id = mintOpId();
-  const w: KeptWrite = { ...made, id, opId: id, at: new Date().toISOString(), n: ++presses };
+  const voice = made.voice ?? voiceIn(made.body);
+  const hold = holdOf(made);
+  if (hold) hold.wrote = true;
+  if (made.thread && !hold?.back) tookBack.delete(made.thread);
+  const w: KeptWrite = { ...made, ...(voice ? { voice } : {}), ...(hold ? { after: new Date(hold.after).toISOString(), hold: hold.id } : {}), id, opId: id, at: new Date().toISOString(), n: ++presses };
   // Not on the disk (storage off or full): then a reload would lose it, and is told so.
   const release = store(w) ? undefined : holdUnsavedWork(() => ({ what: 'Not saved yet', where: 'Threads', lostOn: 'both' }));
   const run = start(w, opts);
@@ -293,11 +402,11 @@ export type KeptEnd = { ok: true; answer: unknown } | { ok: false; err: unknown 
  */
 export function resumeKeptWrites(ended: (w: KeptWrite, end: KeptEnd) => void): void {
   for (const kept of keptWrites()) {
-    if (kept.refused || live.has(kept.id)) continue;
+    if (kept.refused || kept.unheard || live.has(kept.id)) continue;
     const take = async (lock: Lock | null | undefined): Promise<void> => {
       // Another page carries it, or it was answered since.
       const w = lock === null || live.has(kept.id) ? null : read(KEPT_PREFIX + kept.id);
-      if (!w || w.refused) return;
+      if (!w || w.refused || w.unheard) return;
       w.waited = true;
       store(w);
       log.info('kept-writes', 'taken over from a page that ended', { id: w.id, method: w.method, path: w.path, at: w.at });
@@ -306,6 +415,31 @@ export function resumeKeptWrites(ended: (w: KeptWrite, end: KeptEnd) => void): v
     const l = locks();
     void (l ? l.request(LOCK + kept.id, { ifAvailable: true }, take) : take(undefined)).catch((err: unknown) => { log.warn('kept-writes', 'could not take over a kept write', { id: kept.id, error: String(err) }); });
   }
+}
+
+// ── A voice that could not be made words ──
+
+/** The messages whose voice is still not words, of one thread or of all, the oldest first. */
+/** `voice` gone: it was heard, and its words were refused as he tried again; they are in its body. */
+export const unheardWrites = (thread?: string): KeptWrite[] => keptWrites().filter((w) => w.unheard && (!thread || w.thread === thread));
+/** Hear it again, and send it where it was said. Null when it is no longer waiting for that (another window took it). */
+export function retryUnheard(id: string, opts: KeptOpts = {}): Promise<unknown> | null {
+  const w = read(KEPT_PREFIX + id);
+  if (!w?.unheard || live.has(id)) return null;
+  delete w.unheard;
+  // Its age counts from this press: what he does now is not three days late.
+  w.at = new Date().toISOString();
+  store(w);
+  const run = start(w, opts, true);
+  void locks()?.request(LOCK + id, () => run.catch(() => undefined)).catch(() => undefined);
+  return run;
+}
+/** The person typed it instead, or does not want it sent: the recording goes too. */
+export function dropUnheard(id: string): void {
+  const w = read(KEPT_PREFIX + id);
+  if (!w?.unheard) return;
+  forget(id);
+  if (w.voice) void dropVoice(w.voice);
 }
 
 /** Tests: a page that ended (what is on the disk stays). */

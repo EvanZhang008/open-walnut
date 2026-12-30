@@ -62,12 +62,20 @@ import { TREE_FRAME_CLASS, TreeRowContext, treeRowStore, type TreeRowsNow } from
 // The Tree's hint, indent and named parents (org-requests.css).
 import '@/styles/org-requests.css';
 
-export type CardsView = 'list' | 'tree' | 'time';
-const isView = (v: unknown): v is CardsView => v === 'list' || v === 'tree' || v === 'time';
+export type CardsView = 'list' | 'tree' | 'time' | 'card';
+const isView = (v: unknown): v is CardsView => v === 'list' || v === 'tree' || v === 'time' || v === 'card';
 const OPTIONS = [
   { value: 'list', label: 'List', testId: 'org-threads-view-list', data: KEEPS_WRITING },
   { value: 'tree', label: 'Tree', testId: 'org-threads-view-tree', data: KEEPS_WRITING },
   { value: 'time', label: 'Time', testId: 'org-threads-view-time', data: KEEPS_WRITING },
+  { value: 'card', label: 'Card', testId: 'org-threads-view-card', data: KEEPS_WRITING },
+] as const;
+/** What the Card view shows at a time (OneCardView.tsx). */
+export type CardWay = 'request' | 'thread';
+const isCardWay = (v: unknown): v is CardWay => v === 'request' || v === 'thread';
+const CARD_WAYS = [
+  { value: 'request', label: 'One request', testId: 'org-threads-card-request', data: KEEPS_WRITING },
+  { value: 'thread', label: 'One thread', testId: 'org-threads-card-thread', data: KEEPS_WRITING },
 ] as const;
 /** What one item of the Time view is: a thread's card, or one conversation (ThreadTimeList.tsx). */
 const WAYS = [
@@ -233,6 +241,10 @@ export interface CardsTree {
   key: ReactNode;
   /** The switch has Time (experiment threads_time_view). */
   timeOn: boolean;
+  /** Card is picked (experiment threads_card_view): what it shows at a time; null in the other views. */
+  one: CardWay | null;
+  /** The switch of that, for the Card view's own row; null outside it. */
+  oneKey: ReactNode;
   /** Tree is picked (and the switch on): the list draws its lists inside a TreeFrame, every card as its row. */
   tree: boolean;
   /** Time is picked (experiment threads_time_view): what one item of it is; null in the List and the Tree. */
@@ -300,11 +312,15 @@ export function useCardsTree(node: string, owner: string | undefined, all: reado
   const timeOn = useExperimental('threads_time_view') && !!owner;
   const [way, setWay] = usePageViewOf<TimeWay>(REQUEST_VIEW_PAGE, 'time-way', node, 'thread', isTimeWay);
   const time = timeOn && view === 'time';
+  // It goes on by the stay his press leaves (threads_ack_stays).
+  const staysOn = useExperimental('threads_ack_stays'), cardOn = useExperimental('threads_card_view') && staysOn && !!owner;
+  const [oneWay, setOneWay] = usePageViewOf<CardWay>(REQUEST_VIEW_PAGE, 'card-way', node, 'request', isCardWay);
+  const one = cardOn && view === 'card';
   const tree = on && view === 'tree';
   // Each sub-thread's parent, as the cards' "Parent:" line reads it; read only while the Tree shows.
   const parents = useMemo(() => parentsHere(tree && all ? all : []), [tree, all]);
   const families = useMemo(() => familiesFor(parents), [parents]);
-  const shown: PlacedView = tree ? 'tree' : time ? `time-${way}` : 'list';
+  const shown: PlacedView = tree ? 'tree' : time ? `time-${way}` : one ? 'card' : 'list';
   // The views drawn as cards, a few a frame (cards-soon.tsx): each comes back at the card he read.
   const asCards = (v: PlacedView): boolean => v === 'list' || v === 'time-thread';
   // The view he is on his way to; each view's place in the one box both are drawn in is kept by list (thread-place-store.ts placesOf).
@@ -487,10 +503,11 @@ export function useCardsTree(node: string, owner: string | undefined, all: reado
     return stop;
   }, [shown, ready, list, cards]);
   // Drawn again only when what they show changed, never with every draw of the list around them.
-  const key = useMemo(() => (on || timeOn ? (
-    <SegmentedControl<CardsView> key="cards-view" size="sm" aria-label="Show threads as" value={time ? 'time' : tree ? 'tree' : 'list'} onChange={(v) => go(v)} options={OPTIONS.filter((o) => (o.value === 'tree' ? on : o.value === 'time' ? timeOn : true))} />
-  ) : null), [on, timeOn, time, tree, go]);
+  const key = useMemo(() => (on || timeOn || cardOn ? (
+    <SegmentedControl<CardsView> key="cards-view" size="sm" aria-label="Show threads as" value={time ? 'time' : tree ? 'tree' : one ? 'card' : 'list'} onChange={(v) => go(v)} options={OPTIONS.filter((o) => (o.value === 'tree' ? on : o.value === 'time' ? timeOn : o.value === 'card' ? cardOn : true))} />
+  ) : null), [on, timeOn, cardOn, time, tree, one, go]);
   const wayKey = useMemo(() => (time ? <SegmentedControl<TimeWay> size="sm" aria-label="Order by time" value={way} onChange={goWay} options={WAYS} /> : null), [time, way, goWay]);
+  const oneKey = useMemo(() => (one ? <SegmentedControl<CardWay> size="sm" aria-label="Show at a time" value={oneWay} onChange={setOneWay} options={CARD_WAYS} /> : null), [one, oneWay, setOneWay]);
   const wayMenu = useMemo(() => (time ? <TimeWayMenu key="time-way" way={way} ways={WAYS} onPick={goWay} /> : null), [time, way, goWay]);
-  return { key, timeOn, tree, time: time ? way : null, readAt: placesOf(list)[`time-${way}`]?.row?.id, wayKey, wayMenu, treeRef, nav, families, toList };
+  return { key, timeOn, one: one ? oneWay : null, oneKey, tree, time: time ? way : null, readAt: placesOf(list)[`time-${way}`]?.row?.id, wayKey, wayMenu, treeRef, nav, families, toList };
 }

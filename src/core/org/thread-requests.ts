@@ -28,6 +28,7 @@ import { standsIn } from './thread-text-stands.js';
 import { REPLY_NAME } from './box-ref.js';
 import { isKnown, placedSinceAck, resultOver } from './thread-known.js';
 import { validWriter, type ItemFields, type ItemThreadFields, type ReplyItemFields } from './thread-message-fields.js';
+import type { UserKind } from './user-kind.js';
 
 /** What a reply is: news while the work goes on, the result, or a decision for him. One that only tells how the work goes is an `update` marked `told`. */
 export const REPLY_KINDS = ['update', 'answer', 'ask'] as const;
@@ -102,6 +103,10 @@ export interface ThreadReply extends ReplyItemFields {
   /** Those choices whole, with their detail and which is recommended: read through thread-ask-choices.ts choicesOf. */
   choices?: AskChoice[];
   askId?: string;
+  /** Which of the user's own kinds the decision is (OrgThread.userKind), its own whatever the thread asks later. */
+  userKind?: UserKind;
+  /** Only on a reply served to a client, never stored: the decision still waits and is of a kind that leaves here (leaves-here-served.ts). */
+  leavesHere?: true;
   /** The session and host whose words these are, when known; the chat message id of a whole reply. */
   sid?: string;
   host?: string;
@@ -269,6 +274,8 @@ export type RequestThread = ViewThread<ReqMessage> & RequestThreadFields & {
   /** That question read onto the card (withHeldAsk): `askId` is the item's id then. */
   heldAsk?: { id?: string };
   options?: ReadonlyArray<{ label: string }>;
+  /** Which of the user's own kinds the decision it asks is (OrgThread.userKind). */
+  userKind?: UserKind;
   needsAt?: string;
   closed?: { by: string; how?: string; at?: string };
   movedTo?: unknown;
@@ -403,6 +410,7 @@ function validReply(r: unknown): ThreadReply | null {
   if (x.for !== undefined && !(Array.isArray(x.for) && x.for.every((n) => Number.isSafeInteger(n) && n >= 1))) { const { for: _bad, ...rest } = out; out = rest; }
   if (x.options !== undefined && !(Array.isArray(x.options) && x.options.every(isStr))) { const { options: _bad, ...rest } = out; out = rest; }
   if (x.choices !== undefined && !storedChoices(x.choices)) { const { choices: _bad, ...rest } = out; out = rest; }
+  if (x.userKind !== undefined && !isStr(x.userKind)) { const { userKind: _bad, ...rest } = out; out = rest; }
   if (x.undecided !== undefined && x.undecided !== true) { const { undecided: _bad, ...rest } = out; out = rest; }
   if (x.voidWhy !== undefined && !isStr(x.voidWhy)) { const { voidWhy: _bad, ...rest } = out; out = rest; }
   if (x.keptOpen !== undefined && !isTime(x.keptOpen)) { const { keptOpen: _bad, ...rest } = out; out = rest; }
@@ -658,7 +666,7 @@ function derivedOf(t: RequestThread): { opener?: ThreadRequestView; byMessage: M
   // A decision the thread waits on, written before the switch: it hangs under the newest request.
   if (t.state === 'needs' && !t.closed && (t.ask || t.options?.length)) {
     const last = views[views.length - 1];
-    if (last) last.replies.push({ name: `${last.round}${last.replies.length + 1}`, at: t.needsAt ?? t.replyAt ?? last.at, filedAt: t.needsAt ?? last.at, kind: 'ask', text: descriptionOf(t) ?? t.ask ?? '', from: 'ask', ...(t.ask ? { ask: t.ask } : {}), ...(t.options?.length ? { options: t.options.map((o) => o.label), choices: choicesAsked(t)!.choices } : {}), ...(t.askId ? { askId: t.askId } : {}) });
+    if (last) last.replies.push({ name: `${last.round}${last.replies.length + 1}`, at: t.needsAt ?? t.replyAt ?? last.at, filedAt: t.needsAt ?? last.at, kind: 'ask', text: descriptionOf(t) ?? t.ask ?? '', from: 'ask', ...(t.ask ? { ask: t.ask } : {}), ...(t.options?.length ? { options: t.options.map((o) => o.label), choices: choicesAsked(t)!.choices } : {}), ...(t.askId ? { askId: t.askId } : {}), ...(t.userKind ? { userKind: t.userKind } : {}) });
   }
   return { opener, byMessage };
 }

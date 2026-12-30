@@ -13,7 +13,9 @@ import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useMinuteValue } from '@/utils/minute-clock';
 import type { OrgThread } from '@/api/org-threads';
 import { getLetterSnapshot, loadLetters, subscribeLetters } from '@/components/inbox/letter-store';
-import { AnswerCard, AnswerHoldHeight, OrgInlineAnswer, type AnswerFailure } from './OrgInlineAnswer';
+import { wasTakenBack } from '@/api/kept-writes';
+import { AnswerCard } from './answer-card';
+import { AnswerHoldHeight, OrgInlineAnswer, type AnswerFailure } from './OrgInlineAnswer';
 import type { CardLeave } from './useLeaveCard';
 import { useCardGreyed, useChoiceHeld } from './useAckStay';
 import { DecidedPick } from './card-field-slot';
@@ -82,7 +84,7 @@ export function ThreadLetterAnswer({ t, leave }: { t: OrgThread; leave?: CardLea
         task={undefined}
         summary={ask}
         // Back after a refused answer while it was out of his sight: the reason the card kept.
-        failure={failure ?? (leave?.failure?.how === 'answer' ? { message: leave.failure.why } : undefined)}
+        failure={wasTakenBack(t.id) ? undefined : failure ?? (leave?.failure?.how === 'answer' ? { message: leave.failure.why } : undefined)}
         onAnswer={(_task, said, drewTo) => {
           const gone = leave?.answer(said, drewTo);
           setSent(true);

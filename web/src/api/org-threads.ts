@@ -231,6 +231,8 @@ export interface OrgThread {
   /** While it waits on him (needs): the choices he clicks, one shape wherever a choice shows
    *  (core/ask-options.ts); a click is his answer in words, the label. */
   options?: Array<{ id: string; label: string; detail?: string; recommended?: boolean }>;
+  /** Its answer lets something leave this machine, spend, open an access or do what cannot be taken back (core/org/leaves-here-served.ts): two presses in the Card view. */
+  leavesHere?: true;
   /** The thread or named parent it branched from (experiment threads_layers, core/org/thread-layers.ts). */
   branchOf?: ThreadBranchOf;
   /** Projected with threads_layers on: the parent it hangs under now (its root). */

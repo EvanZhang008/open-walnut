@@ -131,6 +131,7 @@ export const ACK_ROWS: Record<string, Record<string, { kind: AckRowKind; why: st
     LoadingState: view('loading'),
     ThreadOriginFilter: view('the filter by where a thread came from'),
     OrgThreadsByState: view('the list by state'),
+    OneCardView: view('the Card view (OneCardView.tsx): his own switch in the bar row draws it; an acknowledge there brings the next thing in its place'),
     ConversationList: view('the Time view by conversation (ThreadTimeList.tsx): his own switch in the bar row draws it; an acknowledge there greys its item in place'),
     OrgThreadsFlat: view('the flat list (OrgThreadsFlat.tsx), drawn while the groups are off'),
   },

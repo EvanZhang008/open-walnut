@@ -33,7 +33,7 @@
 import { useEffect, useLayoutEffect, useReducer, useRef, type RefObject } from 'react';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { notifyDictationActivity } from '@/hooks/useSendAfterDictation';
-import {
+import { aroundTake,
   arrive, composingSaid, compositionEnded, compositionStarted, followEdit, landRefined, landWords, noDictation, takeSettled, waitsForComposition,
   type Arrival, type BoxFocus, type BoxWrite, type ComposerDictation,
 } from '@/utils/dictation-landing';
@@ -305,6 +305,14 @@ export function useBoxDictation(boxRef: RefObject<Box | null>, text: string, set
     /** Whether the text now holds `finalText` where `provisional` was, or will once an input method is done. */
     onRefine: useLeanCallback((finalText: string, provisional: string): boolean => take({ kind: 'refine', words: finalText, provisional }), [take]),
     started,
+    /** The box's text around a take that leaves it before its words are ready (aroundTake). `landed`: the preview a stopped take put in the box; null while it records, or with none. */
+    around: useLeanCallback((landed: string | null): { text: string; around: { before: string; after: string } | null } => {
+      follow(textRef.current);
+      const text = textRef.current, { span, last } = dRef.current;
+      const now = boxNow(boxOf(), text);
+      const shown = landed !== null ? (last?.text === landed ? { start: last.start, words: landed } : null) : span ? { start: span.start, words: draftWords.current } : null;
+      return { text, around: aroundTake(text, now.focused ? now.to : text.length, shown, landed !== null) };
+    }, [boxOf, follow]),
     reset,
     settled,
     /** Words are still on their way to the owner's text: final words wait for an input method to

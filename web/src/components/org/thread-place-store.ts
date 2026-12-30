@@ -21,7 +21,7 @@ import { PARTS_MAX } from './view-place-parts';
 export const PLACES_KEY = 'walnut.threads.places';
 /** A change is written this long after the first one not written yet (ms). */
 export const PLACES_WRITE_MS = 400;
-const VIEWS: readonly PlacedView[] = ['list', 'tree', 'time-thread', 'time-conversation'];
+const VIEWS: readonly PlacedView[] = ['list', 'tree', 'time-thread', 'time-conversation', 'card'];
 
 /** Which list a place is of: its node, and where on the page it is drawn (none given: the node alone). Pure. */
 export const listKeyOf = (node: string, surface?: string): string => (surface ? `${surface}/${node}` : node);

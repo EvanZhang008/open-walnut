@@ -23,10 +23,10 @@ import type { OrgThread, ThreadsFile } from './threads-model.js';
 const str = (x: unknown): x is string => typeof x === 'string' && !!x;
 
 /** What his words on a thread that asks him take off it: its own decision, or the task's question it shows (`state`: the one it stood in). Pure. */
-export function tookOf(t: Pick<OrgThread, 'state' | 'ask' | 'options' | 'askId' | 'askIdByWords' | 'needsAt'>): TookDecision {
+export function tookOf(t: Pick<OrgThread, 'state' | 'ask' | 'options' | 'askId' | 'askIdByWords' | 'needsAt' | 'userKind'>): TookDecision {
   return {
     ...(t.state !== 'needs' ? { state: t.state } : {}), ...(t.ask ? { ask: t.ask } : {}), ...(t.options?.length ? { options: t.options } : {}),
-    ...(t.askId ? { askId: t.askId } : {}), ...(t.askIdByWords ? { askIdByWords: t.askIdByWords } : {}), ...(t.needsAt ? { needsAt: t.needsAt } : {}),
+    ...(t.askId ? { askId: t.askId } : {}), ...(t.askIdByWords ? { askIdByWords: t.askIdByWords } : {}), ...(t.needsAt ? { needsAt: t.needsAt } : {}), ...(t.userKind ? { userKind: t.userKind } : {}),
   };
 }
 
@@ -36,7 +36,7 @@ export function validTook(raw: unknown): TookDecision | undefined {
   const x = raw as Record<string, unknown>;
   const options = x.options === undefined ? undefined : storedOptions(x.options);
   const state = THREAD_STATES.find((v) => v === x.state);
-  return { ...(state ? { state } : {}), ...(str(x.ask) ? { ask: x.ask } : {}), ...(options ? { options } : {}), ...(str(x.askId) ? { askId: x.askId } : {}), ...(str(x.askIdByWords) ? { askIdByWords: x.askIdByWords } : {}), ...(str(x.needsAt) ? { needsAt: x.needsAt } : {}) };
+  return { ...(state ? { state } : {}), ...(str(x.ask) ? { ask: x.ask } : {}), ...(options ? { options } : {}), ...(str(x.askId) ? { askId: x.askId } : {}), ...(str(x.askIdByWords) ? { askIdByWords: x.askIdByWords } : {}), ...(str(x.needsAt) ? { needsAt: x.needsAt } : {}), ...(str(x.userKind) ? { userKind: x.userKind as TookDecision['userKind'] } : {}) };
 }
 
 /** `onQuestion` as read from disk; undefined when it is no such record, an empty one kept (none was open). Pure. */
@@ -72,7 +72,7 @@ export function decisionBack(t: OrgThread): OrgThread | null {
     return rest;
   };
   const reopened = <T extends { replies?: ThreadReply[] }>(x: T): T => (x.replies?.some((r) => open(r) !== r) ? { ...x, replies: x.replies.map(open) } : x);
-  const { ask: _k, askId: _i, askIdByWords: _w, needsAt: _n, options: _o, ...rest } = t;
+  const { ask: _k, askId: _i, askIdByWords: _w, needsAt: _n, options: _o, userKind: _u, ...rest } = t;
   const { state = 'needs', ...asked } = took;
   return { ...rest, ...asked, state, ...(t.opener ? { opener: reopened(t.opener) } : {}), messages: t.messages.map(reopened) };
 }

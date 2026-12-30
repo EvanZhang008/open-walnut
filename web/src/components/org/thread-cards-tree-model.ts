@@ -159,7 +159,7 @@ export interface PlacedPart { id: string; owner?: string; key: string; offset: n
 export { firstShown, rowReadIn } from './thread-list-read';
 
 /** The places kept for one list, one per view (thread-place-store.ts keeps them for the tab); `node`: which list (listKeyOf). */
-export interface ViewPlaces { node: string; list?: ViewPlace; tree?: ViewPlace; 'time-thread'?: ViewPlace; 'time-conversation'?: ViewPlace }
+export interface ViewPlaces { node: string; list?: ViewPlace; tree?: ViewPlace; 'time-thread'?: ViewPlace; 'time-conversation'?: ViewPlace; card?: ViewPlace }
 /** A view with a place of its own: each way of Time is one. */
 export type PlacedView = Exclude<keyof ViewPlaces, 'node'>;
 

@@ -53,7 +53,7 @@ export interface DecisionPairs { made: Raw; done: PairJoined[]; joined: Joined[]
 
 const isAsk = (r: Placed['r']): boolean => r.kind === 'ask' || !!r.ask;
 /** What a decision holds beside its words: its question, its id and where it stands. */
-const OF_ASK = ['ask', 'options', 'choices', 'askId', 'askSaid', 'askIdAlike', 'keptOpen', 'undecided', 'voidWhy'];
+const OF_ASK = ['ask', 'options', 'choices', 'userKind', 'askId', 'askSaid', 'askIdAlike', 'keptOpen', 'undecided', 'voidWhy'];
 /** Of one decision stored twice, whether `x` is the one that stays: the one he answered, the one that waits, the one stored last. */
 const standsBefore = (x: Placed['r'], y: Placed['r']): boolean => { const of = (r: Placed['r']): number => (pressed(r) ? 2 : r.acted ? 0 : 1); return of(x) !== of(y) ? of(x) > of(y) : x.filedAt > y.filedAt; };
 const text = (r: Placed['r']): string => r.text.trim();

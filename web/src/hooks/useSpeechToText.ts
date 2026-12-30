@@ -25,7 +25,9 @@ import { initialMicHealth, micHealthTick, micHealthTrackEnded, byteFrameRms, cla
 import { log } from '@/utils/log';
 import { acquireMediaHold, type MediaHoldHandle } from '@/api/media-hold';
 import { TakeAhead, formatOfMime } from '@/api/stt-take-ahead';
+import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { deliverFinalText } from '@/utils/stt-final-text';
+import type { VoiceClip } from '@/voice/kept-voice';
 
 export interface UseSpeechToTextOptions {
   /** Called with transcribed text when transcription completes */
@@ -117,9 +119,18 @@ export interface UseSpeechToTextReturn {
    * waited on it (useSendAfterDictation) to stay unsent.
    */
   finishRecording: () => Promise<DictationOutcome>;
+  /**
+   * Stop a live recording (if any) and take the clip off this mic, for a message that goes before
+   * its words are ready (voice/kept-voice.ts): no words land here any more, and no error shows.
+   * Null when there is nothing to take, or no sound was recorded (the mic then says so itself).
+   */
+  handOff: () => Promise<HandedClip | null>;
   /** Recording, or its words still on their way. */
   isBusy: () => boolean;
 }
+
+/** A clip taken off the mic. `landed`: the preview of it that went in the box as text at its stop; null: it was still recording, or had none. */
+export interface HandedClip extends VoiceClip { landed: string | null }
 
 /** How a dictation a send waited on ended. */
 export interface DictationOutcome {
@@ -296,6 +307,9 @@ export function useSpeechToText({ onTranscribe, onDraft, onRefine, onTake, langu
   // Sends waiting on this recording (finishRecording), told once it is over.
   const finishWaitersRef = useRef<Array<(outcome: DictationOutcome) => void>>([]);
   const [finishTick, setFinishTick] = useState(0);
+  // Whoever asked for the take that is stopping now (handOff), and the pass a stopped one is in.
+  const handOffRef = useRef<((clip: HandedClip | null) => void) | null>(null);
+  const passRef = useRef<{ clip: HandedClip; taken: boolean } | null>(null);
   const busyRenderedRef = useRef(false);
   busyRenderedRef.current = isRecording || isTranscribing;
   const isMountedRef = useRef(true);
@@ -653,6 +667,18 @@ export function useSpeechToText({ onTranscribe, onDraft, onRefine, onTake, langu
 
         // Determine format from mime type (Safari uses audio/mp4)
         const format = formatOfMime(recorder.mimeType);
+        const clip: HandedClip = {
+          blob, format, secs: startedAt ? Math.max(1, Math.round((stoppedAt - startedAt) / 1000)) : 1, landed: null,
+          ...(languageRef.current ? { language: languageRef.current } : {}), ...(aheadId ? { take: aheadId } : {}),
+        };
+        const taker = handOffRef.current;
+        if (taker) {
+          handOffRef.current = null;
+          lastDraftRef.current = null;
+          log.info('stt', `recording handed to its message before its words (${clip.secs}s)`);
+          taker(clip);
+          return;
+        }
 
         // Convert blob to base64 using FileReader (avoids stack overflow on large audio)
         const readBlobBase64 = () => blobToBase64(blob, 'audio blob');
@@ -727,6 +753,7 @@ export function useSpeechToText({ onTranscribe, onDraft, onRefine, onTake, langu
         // words the user has, or dismissing the error, or the next recording,
         // loses it.
         let unstoredClip: string | null = null;
+        const pass = { clip: { ...clip, landed: provisional }, taken: false };
         try {
           const base64 = await readBlobBase64();
           log.info('stt', `Sending ${(blob.size / 1024).toFixed(1)}KB ${format} for transcription`);
@@ -738,8 +765,12 @@ export function useSpeechToText({ onTranscribe, onDraft, onRefine, onTake, langu
           // /transcribe stores this clip and its text server-side, so history
           // is not written again here.
           // The clip itself, as raw bytes: no length a take reaches is refused.
-          const result = await transcribeAudio(blob, format, languageRef.current, undefined, { take: aheadId });
+          const hearing = transcribeAudio(blob, format, languageRef.current, undefined, { take: aheadId });
+          pass.clip.hearing = hearing;
+          passRef.current = pass;
+          const result = await hearing;
           unstoredClip = null;
+          if (pass.taken) return;
           if (isMountedRef.current && result.debugAudioPath) setLastDebugPath(result.debugAudioPath);
           const finalText = result.text;
           const tookMs = result.durationMs;
@@ -783,6 +814,8 @@ export function useSpeechToText({ onTranscribe, onDraft, onRefine, onTake, langu
             }
           }
         } catch (err) {
+          // Its message has the clip, and says what became of it.
+          if (pass.taken) return;
           const msg = err instanceof Error ? err.message : String(err);
           log.error('stt', `Transcription failed: ${msg} — audio kept for retry`);
           setVoiceStatus({ transcribing: false, lastFailed: true });
@@ -802,10 +835,19 @@ export function useSpeechToText({ onTranscribe, onDraft, onRefine, onTake, langu
           retryReplacesRef.current = partial;
           setError(partial ? `Only part was transcribed. ${reason}` : reason);
         } finally {
-          if (isMountedRef.current) setIsTranscribing(false);
+          if (passRef.current === pass) passRef.current = null;
+          // A take begun since the hand-off may be in a pass of its own.
+          if (isMountedRef.current && !pass.taken) setIsTranscribing(false);
         }
       };
-      recorder.onstop = () => { void handleStop().finally(() => releaseTake()); };
+      recorder.onstop = () => {
+        void handleStop().finally(() => {
+          releaseTake();
+          // Nothing was recorded, or the stop failed: whoever waits for the clip hears it.
+          handOffRef.current?.(null);
+          handOffRef.current = null;
+        });
+      };
 
       recorder.onerror = (e: Event) => {
         // A stop follows the error and its handler releases the take; this only
@@ -1222,6 +1264,27 @@ export function useSpeechToText({ onTranscribe, onDraft, onRefine, onTake, langu
     });
   }, []);
 
+  const handOff = useLeanCallback((): Promise<HandedClip | null> => {
+    const recorder = mediaRecorderRef.current;
+    if (recorder && recorder.state !== 'inactive') {
+      return new Promise((resolve) => {
+        handOffRef.current?.(null);
+        handOffRef.current = resolve;
+        setError(null);
+        draftAbortRef.current?.abort();
+        recorder.stop();
+      });
+    }
+    const pass = passRef.current;
+    if (!pass) return Promise.resolve(null);
+    pass.taken = true;
+    passRef.current = null;
+    setIsTranscribing(false);
+    setVoiceStatus({ transcribing: false });
+    log.info('stt', `transcription handed to its message (${pass.clip.secs}s)`);
+    return Promise.resolve(pass.clip);
+  }, []);
+
   const discardRecording = useCallback(() => {
     // A send waiting on these words must not go: the box moved on without them.
     const waiters = finishWaitersRef.current;
@@ -1254,6 +1317,7 @@ export function useSpeechToText({ onTranscribe, onDraft, onRefine, onTake, langu
     isDrafting,
     discardRecording,
     finishRecording,
+    handOff,
     isBusy,
   };
 }

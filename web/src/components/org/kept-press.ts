@@ -72,7 +72,8 @@ function ended(w: KeptWrite, end: KeptEnd): void {
   hidden.delete(w.id);
   // Taken, but the box he read was written anew meanwhile (`skipped`): it is his to read again.
   if (end.ok && w.method === 'PATCH' && readNothing((end.answer as { skipped?: OrgThreadSkip[] } | null)?.skipped, (w.body?.ack_answers as unknown[] | undefined)?.length ?? 1)) end = { ok: false, err: new Error(LATE_WORDS) };
-  if (end.ok) for (const d of drafts) settleSentDraft(d.key, d.text, d.mark);
+  // A voice no engine heard stays kept with its recording, for him to try again (kept-writes.ts unheardWrites): no words of it go back to a box.
+  if (end.ok || w.unheard) for (const d of drafts) settleSentDraft(d.key, d.text, d.mark);
   else {
     for (const d of drafts) {
       // Words typed there since stay, the refused ones in front of them.

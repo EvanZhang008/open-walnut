@@ -72,7 +72,7 @@ export function useLine(key: string, on: boolean, folded = true): [boolean, (ope
 }
 
 /** What a line tells its card. Made here, so it keeps no render of the card alive (useLeanCallback.ts). */
-const linesOf = (all: Map<string, Line>, told: () => void): Lines => {
+const linesOf = (all: Map<string, Line>, told: () => void, opens: boolean): Lines => {
   const lines: Lines = {
     held: heldNow(),
     isOpen: (key) => !!all.get(key)?.opened && lines.held.turns.get(key) === true,
@@ -80,16 +80,18 @@ const linesOf = (all: Map<string, Line>, told: () => void): Lines => {
       if (!line) all.delete(key);
       else {
         // One he folded himself since: the lines inside it start folded again.
-        if (all.get(key)?.open && !line.open) lines.held.turns.delete(ALL_LINES);
+        if (all.get(key)?.open && !line.open) { lines.held.turns.delete(ALL_LINES); opens = false; }
         const joins = !all.has(key);
         all.set(key, line);
-        if (joins && lines.held.turns.get(ALL_LINES) && !line.open) line.set(true);
+        if (joins && (opens || lines.held.turns.get(ALL_LINES)) && !line.open) line.set(true);
       }
       told();
     },
   };
   return lines;
 };
+/** A card drawn here opens each of its lines as it comes: he came back to it for what they hold (OneCardView.tsx). */
+export const OpensLines = createContext(false);
 
 /** The room of that key till it comes: a key too, so it is as tall as the real one on every screen (2026-12-29: 28 px were kept for it, and on a phone it came 44 px tall, under his press). */
 export const ALL_SEAT = <button type="button" className="btn btn-sm btn-ghost org-request-all" data-seat="" disabled aria-hidden />;
@@ -98,7 +100,7 @@ export const ALL_SEAT = <button type="button" className="btn btn-sm btn-ghost or
 export function useLines(): { value: Lines; key: ReactNode } {
   const all = useRef(new Map<string, Line>());
   const [, told] = useReducer((n: number) => n + 1, 0);
-  const [value] = useState(() => linesOf(all.current, told));
+  const opens = useContext(OpensLines), [value] = useState(() => linesOf(all.current, told, opens));
   // The key he presses stays under his pointer: the lines open over it and under it alike (2026-12-25: at 390 px it went 592 px up).
   const at = useRef<{ el: HTMLElement; at: Place } | null>(null);
   useLayoutEffect(() => {

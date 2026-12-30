@@ -10,7 +10,7 @@ import { useState, useRef, useEffect, useCallback, useId } from 'react';
 import { holdDictationAt } from '@/utils/dictation-live';
 import { MicPopover, ownsMicControl } from '@/components/common/MicPopover';
 import { useStableNavigate } from '@/hooks/useStableNavigate';
-import { useSpeechToText } from '@/hooks/useSpeechToText';
+import { useSpeechToText, type HandedClip } from '@/hooks/useSpeechToText';
 import { SttDiffModal } from '@/components/common/SttDiffModal';
 import { EmptyState, LoadingState } from '@/components/common/EmptyState';
 import { useSttStatus, sttBlocksMic } from '@/hooks/useSttStatus';
@@ -32,6 +32,8 @@ const SLOW_START_HINT_MS = 700;
 
 export interface MicControl extends DictationControl {
   discard: () => void;
+  /** Take the running clip off the mic, before its words are ready (useSpeechToText handOff). */
+  handOff: () => Promise<HandedClip | null>;
 }
 
 interface MicButtonProps {
@@ -128,7 +130,7 @@ export function MicButton({ onTranscribe, onDraft, onRefine, onTake, controlRef,
     ...(onTake ? { onTake } : {}),
     ...(language ? { language } : {}),
   };
-  const { isSupported, isRecording, isTranscribing, error, toggleRecording, retryWithModel, retryLast, lastDebugPath, hasLastRecording, level, micLive, micOpening, silenceWarning, draftNotice, discardRecording, finishRecording, isBusy } = useSpeechToText(sttOptions);
+  const { isSupported, isRecording, isTranscribing, error, toggleRecording, retryWithModel, retryLast, lastDebugPath, hasLastRecording, level, micLive, micOpening, silenceWarning, draftNotice, discardRecording, finishRecording, handOff, isBusy } = useSpeechToText(sttOptions);
   // The final words (if any) are delivered before transcribing turns false, so a
   // box that listens here knows no more text is coming for this recording.
   const busyNow = isRecording || isTranscribing;
@@ -166,9 +168,9 @@ export function MicButton({ onTranscribe, onDraft, onRefine, onTake, controlRef,
   // Hand the parent a stable way to abandon a live recording.
   useEffect(() => {
     if (!controlRef) return;
-    controlRef.current = { discard: discardRecording, finish: finishRecording, busy: isBusy };
+    controlRef.current = { discard: discardRecording, finish: finishRecording, busy: isBusy, handOff };
     return () => { controlRef.current = null; };
-  }, [controlRef, discardRecording, finishRecording, isBusy]);
+  }, [controlRef, discardRecording, finishRecording, handOff, isBusy]);
   const sttStatus = useSttStatus();
   const navigate = useStableNavigate();
 

@@ -65,6 +65,7 @@ export function servedAsking<T extends object>(t: T): T {
   const options = choicesAsked(t, kept).map((c, i) => ({ ...c, id: `${r.id ?? r.at}-${c.id ?? i + 1}` }));
   const says: Record<string, unknown> = {
     state: 'needs', ask, askId: r.askId, askIdByWords: undefined, needsAt: r.at, options: options.length ? options : undefined,
+    userKind: r.userKind, leavesHere: r.leavesHere,
     // A card listed above its task names its decision here too (thread-popup.ts), which an answer sends back.
     ...('ask_id' in t ? { ask_id: r.askId } : {}),
     // What says whose words the summary is speaks of the later answer.
@@ -112,7 +113,7 @@ export function asQuestion(t: OrgThread, r: ThreadReply, choices = choicesAsked(
   const { askId: own, askIdByWords: mark, reply_sid: _later, reply_host: _host, ...card } = t;
   const as: OrgThread = {
     ...card, state: 'needs', ask: r.ask?.trim() || undefined, reply: r.text.trim() || undefined, replyAt: r.at, needsAt: r.at,
-    options: choices.map((c, i) => ({ ...c, id: c.id ?? String(i + 1) })), ...(r.sid ? { reply_sid: r.sid, ...(r.host ? { reply_host: r.host } : {}) } : {}),
+    options: choices.map((c, i) => ({ ...c, id: c.id ?? String(i + 1) })), ...(r.userKind ? { userKind: r.userKind } : {}), ...(r.sid ? { reply_sid: r.sid, ...(r.host ? { reply_host: r.host } : {}) } : {}),
   };
   if (!r.askId) return as;
   return r.askIdAlike ? withAskId(as, r.askId, 'words') : { ...as, askId: r.askId, ...(mark && r.askId === own ? { askIdByWords: mark } : {}) };

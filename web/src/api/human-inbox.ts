@@ -351,19 +351,19 @@ export async function answerLetter(
   freeText?: string,
   images?: ImageAttachment[],
   /** `drewTo`: pressed on its thread's card, which went that far: it reads the rest of its Request there. */
-  { drewTo, ...kept }: KeptOpts & { drewTo?: string | undefined } = {},
+  { drewTo, thread, ...kept }: KeptOpts & { drewTo?: string | undefined; /** The thread on whose card it is answered. */ thread?: string | undefined } = {},
 ): Promise<LetterActionResult> {
   const raw = await keepWrite<unknown>({
     method: 'POST', path: `${BASE}/${encodeURIComponent(id)}/answer`,
-    body: { actionId, ...(freeText ? { freeText } : {}), ...(drewTo ? { threadDrewTo: drewTo } : {}) }, ...(images?.length ? { pictures: images } : {}), drafts: [`draft:letter-reply:${id}`, `draft:letter-note:${id}`],
+    body: { actionId, ...(freeText ? { freeText } : {}), ...(drewTo ? { threadDrewTo: drewTo } : {}) }, ...(images?.length ? { pictures: images } : {}), drafts: [`draft:letter-reply:${id}`, `draft:letter-note:${id}`], ...(thread ? { thread } : {}),
   }, kept);
   return normalizeResult(raw);
 }
 
 /** Free-text reply from the human — threads under the letter and is delivered. */
-export async function humanReplyToLetter(id: string, text: string, images?: ImageAttachment[], { drewTo, ...kept }: KeptOpts & { drewTo?: string | undefined } = {}): Promise<LetterActionResult> {
+export async function humanReplyToLetter(id: string, text: string, images?: ImageAttachment[], { drewTo, thread, ...kept }: KeptOpts & { drewTo?: string | undefined; thread?: string | undefined } = {}): Promise<LetterActionResult> {
   // Run again after a restart cut it mid-write it would be on the letter twice.
-  const raw = await keepWrite<unknown>({ method: 'POST', path: `${BASE}/${encodeURIComponent(id)}/human-reply`, body: { text, ...(drewTo ? { threadDrewTo: drewTo } : {}) }, ...(images?.length ? { pictures: images } : {}), once: true, drafts: [`draft:letter-reply:${id}`] }, kept);
+  const raw = await keepWrite<unknown>({ method: 'POST', path: `${BASE}/${encodeURIComponent(id)}/human-reply`, body: { text, ...(drewTo ? { threadDrewTo: drewTo } : {}) }, ...(images?.length ? { pictures: images } : {}), once: true, drafts: [`draft:letter-reply:${id}`], ...(thread ? { thread } : {}) }, kept);
   return normalizeResult(raw);
 }
 

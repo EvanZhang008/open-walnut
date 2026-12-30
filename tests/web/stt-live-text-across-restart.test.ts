@@ -17,6 +17,8 @@ vi.mock('../../web/node_modules/react', () => ({
   useState: <T,>(initial: T | (() => T)) => [typeof initial === 'function' ? (initial as () => T)() : initial, () => {}] as const,
   useRef: <T,>(initial: T) => ({ current: initial }),
   useCallback: <T,>(fn: T) => fn,
+  useMemo: <T,>(make: () => T) => make(),
+  useLayoutEffect: (fn: () => void) => { fn() },
   useEffect: (fn: () => void) => { effects.push(fn) },
 }))
 vi.mock('@/api/media-hold', () => ({ acquireMediaHold: () => ({ release: vi.fn() }) }))
