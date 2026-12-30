@@ -48,14 +48,14 @@ import { keepsBrief } from '../../../src/core/sessions/brief.js'
 const NOW = Date.parse('2026-10-31T17:00:00Z')
 const LETTER = '### Needs you\n- <task-ref id="w1" label="Review"/>: review section 3.\n### Working\n- None\n### Waiting\n- None'
 const worker = (ask?: string): Task => ({
-  id: 'w1', title: 'Review the doc', phase: ask ? 'NEED_ACTION' : 'WAITING', status: 'in_progress', project: 'Marina', parent_task_id: 'L',
+  id: 'w1', title: 'Review the doc', phase: ask ? 'NEED_ACTION' : 'WAITING', status: 'in_progress', project: 'Paper boats', parent_task_id: 'L',
   user_status: ask ? { state: 'needs', source: 'session', ask } : { state: 'waiting', kind: 'task', waitingOn: 'The reviewer' },
 }) as Task
 
 function seed(role: 'lead' | 'main', moved: boolean): void {
   tasks.clear()
   const w = worker('Review section 3')
-  const owner = { id: 'L', title: 'Node', phase: 'WAITING', status: 'in_progress', org_role: role, project: 'Marina' } as Task
+  const owner = { id: 'L', title: 'Node', phase: 'WAITING', status: 'in_progress', org_role: role, project: 'Paper boats' } as Task
   tasks.set('L', { ...owner, brief: { text: LETTER, at: '2026-10-31T13:03:00Z', ...briefSnapshot(LETTER, owner, [owner, w]) } } as Task)
   tasks.set('w1', moved ? worker() : w)
 }
@@ -85,7 +85,7 @@ describe('requestBriefRefresh', () => {
     })
   }
 
-  it('a refresh of the same Brief while the last one is still queued goes onto that row; one after it ran is new (2026-12-14)', async () => {
+  it('a refresh of the same Brief while the last one is still queued goes onto that row; one after it ran is new', async () => {
     seed('lead', true)
     const key = briefRefreshKey('L', tasks.get('L')!.brief!.at)
     expect(briefRefreshKey('L', '2026-10-31T15:00:00Z')).not.toBe(key)
@@ -98,7 +98,7 @@ describe('requestBriefRefresh', () => {
     expect(queues.get('s-L')).toHaveLength(1)
     // What the waiting row tells is still the told list: a change since is never marked told unsent.
     const toldFirst = tasks.get('L')!.brief_refresh?.told
-    tasks.set('w9', { ...worker('Approve the budget'), id: 'w9' } as Task)
+    tasks.set('w9', { ...worker('Approve the shelf labels'), id: 'w9' } as Task)
     expect((await requestBriefRefresh('L', 'web', NOW + 2 * (BRIEF_REFRESH_GAP_MS + 1))).sent).toBe(true)
     expect(sends[2]!.messageId).toBe(sends[0]!.messageId)
     expect(tasks.get('L')!.brief_refresh?.told).toEqual(toldFirst)
@@ -133,11 +133,11 @@ describe('requestBriefRefresh', () => {
   })
 })
 
-// 2026-11-02 org review: a lead repeated the same three asks at 01:36, 01:54 and 02:19 with
-// nothing changed, because every refresh told it to say "what needs him now".
+// A refresh must not make a node repeat asks that have not changed, so its note names only the
+// changed ones instead of asking for the whole list.
 describe('a refresh restates only the Needs you items that changed', () => {
   const other = (state: 'working' | 'waiting'): Task => ({
-    id: 'w2', title: 'Build the page', phase: state === 'working' ? 'IN_PROGRESS' : 'WAITING', status: 'in_progress', project: 'Marina', parent_task_id: 'L',
+    id: 'w2', title: 'Build the page', phase: state === 'working' ? 'IN_PROGRESS' : 'WAITING', status: 'in_progress', project: 'Paper boats', parent_task_id: 'L',
     user_status: state === 'working' ? { state: 'working', now: 'Building' } : { state: 'waiting', kind: 'outside', waitingOn: 'The CI run' },
   }) as Task
   const look = (n: number) => requestBriefRefresh('L', 'web', NOW + n * (BRIEF_REFRESH_GAP_MS + 1))
@@ -167,8 +167,7 @@ describe('a refresh restates only the Needs you items that changed', () => {
     expect(sends[1]!.text).toContain('do not repeat his Needs you list')
     expect(sends[1]!.text).toContain('<walnut-turn status="agent-ack"/>')
 
-    // 2026-11-04: three VPs each told the user "nothing changed, only reworded". The same ask in
-    // other words is no change: agent-ack, never "no change" said to the user.
+    // The same ask in other words is no change: agent-ack, never "no change" said to the user.
     stale()
     tasks.set('w1', worker('Please review section 3 of the doc'))
     expect((await look(2)).sent).toBe(true)
@@ -190,18 +189,18 @@ describe('a refresh restates only the Needs you items that changed', () => {
     expect(tasks.get('L')!.brief_refresh?.told).toEqual({})
   })
 
-  // The real chain of 2026-11-05 01:41 to 06:35 UTC (a VP was told "reworded" four times): one
+  // Rewording alone is never a change, however often it happens: one
   // task's ask in four wordings, then a different ask. Chinese text as \\u escapes.
-  it('the four wordings of one real ask are no change; a different ask is', async () => {
+  it('four wordings of one ask are no change; a different ask is', async () => {
     const { needsChanges } = await import('../../../src/core/sessions/brief-refresh.js')
     const chain = [
-      'X \u4e0a\u7684\u5e16\u5b50\u548c\u56de\u590d\u4ee5\u540e\u7531\u6211\u4eec\u5199\u8349\u7a3f\uff0c\u4f60\u4eb2\u624b\u5728\u624b\u673a\u4e0a\u6253\u5b57\u53d1\u51fa\u53bb\uff0c\u884c\u5417\uff1f',
-      '\u4ee5\u540e X \u4e0a\u7684\u5e16\u5b50\u548c\u56de\u590d\u7531\u6211\u4eec\u5199\u597d\u8349\u7a3f\uff0c\u4f60\u81ea\u5df1\u5728\u624b\u673a\u4e0a\u6253\u5b57\u53d1\u51fa\u53bb\uff0c\u884c\u5417\uff1f',
-      'X \u4e0a\u7684\u5e16\u5b50\u548c\u56de\u590d\u6539\u6210\u6211\u4eec\u5199\u8349\u7a3f\u3001\u4f60\u81ea\u5df1\u624b\u6253\u53d1\u51fa\u53bb\uff0c\u884c\u5417\uff1f',
-      '\u4ee5\u540e X \u4e0a\u7684\u5e16\u5b50\u548c\u56de\u590d\u6539\u6210\u6211\u4eec\u5199\u8349\u7a3f\u3001\u4f60\u4eb2\u624b\u6253\u5b57\u53d1\u51fa\u53bb\uff0c\u884c\u5417\uff1f',
+      'B \u4e0a\u7684\u4e66\u7b7e\u548c\u6807\u724c\u4ee5\u540e\u7531\u6211\u4eec\u753b\u8349\u56fe\uff0c\u4f60\u4eb2\u624b\u5728\u624b\u5e15\u4e0a\u7ee3\u5b57\u6302\u51fa\u53bb\uff0c\u884c\u5417\uff1f',
+      '\u4ee5\u540e B \u4e0a\u7684\u4e66\u7b7e\u548c\u6807\u724c\u7531\u6211\u4eec\u753b\u597d\u8349\u56fe\uff0c\u4f60\u81ea\u5df1\u5728\u624b\u5e15\u4e0a\u7ee3\u5b57\u6302\u51fa\u53bb\uff0c\u884c\u5417\uff1f',
+      'B \u4e0a\u7684\u4e66\u7b7e\u548c\u6807\u724c\u6539\u6210\u6211\u4eec\u753b\u8349\u56fe\u3001\u4f60\u81ea\u5df1\u624b\u7ee3\u6302\u51fa\u53bb\uff0c\u884c\u5417\uff1f',
+      '\u4ee5\u540e B \u4e0a\u7684\u4e66\u7b7e\u548c\u6807\u724c\u6539\u6210\u6211\u4eec\u753b\u8349\u56fe\u3001\u4f60\u4eb2\u624b\u7ee3\u5b57\u6302\u51fa\u53bb\uff0c\u884c\u5417\uff1f',
     ]
     for (let i = 0; i + 1 < chain.length; i++) expect(needsChanges({ x: chain[i + 1]! }, { x: chain[i]! })).toEqual([])
-    expect(needsChanges({ x: '\u8bf7\u7528\u624b\u673a\u626b\u4e00\u6b21\u4e8c\u7ef4\u7801\u767b\u5f55\u5c0f\u7ea2\u4e66' }, { x: chain[3]! })).toEqual([{ id: 'x', kind: 'changed', ask: '\u8bf7\u7528\u624b\u673a\u626b\u4e00\u6b21\u4e8c\u7ef4\u7801\u767b\u5f55\u5c0f\u7ea2\u4e66' }])
+    expect(needsChanges({ x: '\u8bf7\u7528\u6c34\u58f6\u6d47\u4e00\u6b21\u6e29\u5ba4\u95e8\u53e3\u5c0f\u756a\u8304' }, { x: chain[3]! })).toEqual([{ id: 'x', kind: 'changed', ask: '\u8bf7\u7528\u6c34\u58f6\u6d47\u4e00\u6b21\u6e29\u5ba4\u95e8\u53e3\u5c0f\u756a\u8304' }])
   })
 
   it('a note that never arrived keeps the earlier list, so the next one still names the change', async () => {

@@ -80,7 +80,7 @@ describe('the CLI records a call, the card finds it by its row', () => {
     vi.spyOn(sessionRunner, 'findByClaudeId').mockReturnValue(fakeRunner([
       ['toolu_brief', 'walnut tools call brief_write @/tmp/brief.json'],
     ]) as never)
-    const raw = '<task-ref id="mw72orri-8a87" label="Mac disk"/>: 12 GiB free, **12 GiB short**.'
+    const raw = '<task-ref id="mab123cd-a123" label="Mac disk"/>: 12 GiB free, **12 GiB short**.'
     await recordOpCall(SID, { op: 'brief_write', form: 'file', path: '/tmp/brief.json', ok: true, fields: { op: 'brief_write', kind: 'brief', to: [], title: 'Brief edited', summary: raw, detail: raw } })
     expect((await lookup(['toolu_brief'])).toolu_brief[0].fields.summary).toBe('Mac disk: 12 GiB free, 12 GiB short.')
     // A record an earlier server kept as the CLI sent it is read as words too.

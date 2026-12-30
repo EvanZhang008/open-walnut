@@ -160,7 +160,7 @@ describe('projectElsewhereRefusal (a project that syncs outside needs the user\'
     expect(await elsewhere({ project: 'acme', user_words: 'put this one in ACME please' }, inFolder)).toBeNull()
     expect(await elsewhere({ project: 'Lantern Ops', user_words: 'file it under lantern-ops' }, inFolder)).toBeNull()
     expect(await elsewhere({ project: 'RailTopContext', user_words: 'the context of rail top, put it there' }, inFolder)).toBeNull()
-    expect(await elsewhere({ project: '\u5bb6\u5ead', user_words: '\u653e\u5230\u5bb6\u5ead\u90a3\u91cc' }, inFolder)).toBeNull()
+    expect(await elsewhere({ project: '\u82b1\u56ed', user_words: '\u653e\u5230\u82b1\u56ed\u90a3\u91cc' }, inFolder)).toBeNull()
   })
   it('a short name must stand as its own word, and part of a long name is not the name', async () => {
     expect(await elsewhere({ project: 'AI', user_words: 'as I said before, do it' }, inFolder)).not.toBeNull()
@@ -458,7 +458,7 @@ describe('against the real store', () => {
     const { task: cfgFix } = await addTask({ title: 'Fix the config', description: 'Inspect /Users/me/marina/config/x.yaml and fix it.', project: 'marina', parent_task_id: worker.id } as Parameters<typeof addTask>[0])
     const cfgPlan = await resolveTaskLaunchReadOnly(cfgFix, { taskIdPrefix: cfgFix.id, source: 'test', expectReply: false, callerSid: 'sid-cloud-worker' })
     expect([cfgPlan.host || '', cfgPlan.cwd]).toEqual(['', '/Users/me/marina'])
-    // So does one that names it as ./ (read against the lead's folder before it would give way; review round 5, Sol).
+    // So does one that names it as ./ (read against the lead's folder before it would give way).
     const { task: rel } = await addTask({ title: 'Fix the local config', description: 'Read ./config.local.yaml and fix it.', project: 'marina', parent_task_id: worker.id } as Parameters<typeof addTask>[0])
     const relPlan = await resolveTaskLaunchReadOnly(rel, { taskIdPrefix: rel.id, source: 'test', expectReply: false, callerSid: 'sid-cloud-worker' })
     expect([relPlan.host || '', relPlan.cwd]).toEqual(['', '/Users/me/marina'])

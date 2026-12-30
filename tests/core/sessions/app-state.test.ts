@@ -23,8 +23,8 @@ import {
 } from '../../../src/core/sessions/app-state.js'
 import { parseSessionEnvelopes } from '../../../src/lib/history-session-envelope.js'
 
-const PLUGIN = 'interview-practice'
-const NAME = 'Interview Practice'
+const PLUGIN = 'garden-planner'
+const NAME = 'Garden Planner'
 const code = (n: number, edit?: { line: number; text: string }) =>
   Array.from({ length: n }, (_, i) => (edit && edit.line === i ? edit.text : `    step(${i})`)).join('\n')
 
@@ -40,9 +40,9 @@ afterEach(() => {
 })
 
 async function spawned(sid?: string) {
-  const { task } = await addTask({ title: 'Mock interview: Merge Intervals', project: 'Interview Practice' })
+  const { task } = await addTask({ title: 'Garden script: Water the beds', project: 'Garden Planner' })
   const id = sid ?? `sid-${task.id}`
-  await createSessionRecord(id, task.id, task.project ?? '', '/tmp/ws/merge-intervals', { title: task.title })
+  await createSessionRecord(id, task.id, task.project ?? '', '/tmp/ws/water-the-beds', { title: task.title })
   // Markdown: the reply-style directive is not the subject here.
   await updateSessionRecord(id, { output_mode: 'markdown' })
   return { task, sid: id }
@@ -62,25 +62,25 @@ describe('passive app state rides the next message', () => {
     const { task, sid } = await spawned()
     const before = code(120)
     expect(await publish(task.id, { level: 1, lastRun: { passed: 3, total: 7 }, files: { 'solution.py': before } }, {
-      note: 'The pattern is left out on purpose.',
+      note: 'The seed list is left out on purpose.',
     })).toMatchObject({ kept: true })
 
     await sendMessageToSession(sid, 'what do you think so far?', { source: 'ui' })
     const [first] = await rows(sid)
-    // His words lead his line, the App's state after them (sessions/person-words-first.ts, 2026-12-03).
-    expect(first).toMatch(/^what do you think so far\?\n\n<walnut-message kind="app-state" from="Interview Practice" title="current state" about-task="[^"]+"/)
-    expect(first).toContain('The pattern is left out on purpose.')
+    // The person's words lead the row, the App's state after them (sessions/person-words-first.ts).
+    expect(first).toMatch(/^what do you think so far\?\n\n<walnut-message kind="app-state" from="Garden Planner" title="current state" about-task="[^"]+"/)
+    expect(first).toContain('The seed list is left out on purpose.')
     expect(first).toContain('note="automated app state, background only"')
     expect(first).toContain('Background, not a request.')
     expect(first).toContain('lastRun:\n  passed: 3\n  total: 7')
     expect(first).toContain('    step(119)')
     // The state is the App's data, framed; the plugin's note and Walnut's lines stay outside the frame.
-    const block = first.slice(first.indexOf('<external-content source="app state" app="Interview Practice" trust="untrusted">'), first.indexOf('</external-content>'))
+    const block = first.slice(first.indexOf('<external-content source="app state" app="Garden Planner" trust="untrusted">'), first.indexOf('</external-content>'))
     expect(block).toContain('lastRun:\n  passed: 3')
-    expect(block).not.toContain('The pattern is left out on purpose.')
+    expect(block).not.toContain('The seed list is left out on purpose.')
     expect(block).not.toContain('Background, not a request.')
 
-    // The parser the web and history use reads his text, then one app-state card.
+    // The parser the web and history use reads the person's text, then one app-state card.
     const segments = parseSessionEnvelopes(first)!
     expect(segments[0]).toMatchObject({ kind: 'text' })
     expect(segments[segments.length - 1]).toMatchObject({ kind: 'envelope', envelope: { kind: 'app-state', title: 'current state', peer: { title: NAME, taskId: task.id } } })
@@ -101,7 +101,7 @@ describe('passive app state rides the next message', () => {
     expect(third).toContain('+    fixed(60)')
     expect(third).not.toContain('step(10)')
     expect(third).not.toContain('half')
-    expect(third).toMatch(/since you last saw it:\n<external-content source="app state" app="Interview Practice" trust="untrusted">\nlevel: 1 → 2/)
+    expect(third).toMatch(/since you last saw it:\n<external-content source="app state" app="Garden Planner" trust="untrusted">\nlevel: 1 → 2/)
     expect(third.length).toBeLessThan(1_300)
   })
 
@@ -208,7 +208,7 @@ describe('passive app state rides the next message', () => {
     await sendMessageToSession(sid, 'look', { source: 'ui' })
     const [row] = await rows(sid)
     expect(row).toContain('too long to show here.')
-    expect(row).toMatch(/Its keys:\n<external-content source="app state" app="Interview Practice" trust="untrusted">\nfiles\n<\/external-content>/)
+    expect(row).toMatch(/Its keys:\n<external-content source="app state" app="Garden Planner" trust="untrusted">\nfiles\n<\/external-content>/)
     expect(row).toContain('walnut tools call app_state')
     expect(row.length).toBeLessThan(2_000)
   })

@@ -40,7 +40,7 @@ export function denseBoard(): FixtureTask[] {
 }
 
 /**
- * A bilingual product board shaped like a real one (2026-10-26 copy, renamed): titles
+ * An invented bilingual product board that covers the title shapes the ranking must handle: titles
  * with a " (middle dot) Suffix" layer, CJK and mixed titles, sibling team tasks, a fork, and lead
  * briefs that share a standard paragraph. The regression pairs in the ranking test
  * run against it.

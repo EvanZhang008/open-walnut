@@ -1,11 +1,10 @@
 /**
- * What a brand-new task and its project are called before any model names them
- * (2026-11-10 review: a new user's first New task read "New project: ~" in the draft and
- * "Session: <folder>" on the board). A folder that says nothing about the work (the home
- * folder, an id, the root) never names a task, and the home folder's project is "Home",
- * the same on the draft (draft-column.ts) and at the launch (folder-project.ts). A New task a
- * person typed words into is named by those words from ANY folder (review round 2: "Second task"
- * from ~/Projects read "Session: Projects"); "Session: <folder>" is left for a launch with no words.
+ * What a brand-new task and its project are called before any model names them.
+ * A folder that says nothing about the work (the home folder, an id, the root) never names
+ * a task, and the home folder's project is "Home" (not "~"), the same on the draft
+ * (draft-column.ts) and at the launch (folder-project.ts). A New task a person typed words
+ * into is named by those words from ANY folder, because the words say more about the work
+ * than the folder does; "Session: <folder>" is left for a launch with no words.
  */
 import { describe, it, expect } from 'vitest'
 import fs from 'node:fs'
@@ -17,14 +16,14 @@ const valid = (name: string) => !!name.trim() && !name.includes('/') && name !==
 
 describe('a folder that names no work names no task', () => {
   it('the home folder, the root and id-named folders say nothing; a named folder does', () => {
-    for (const dir of ['~', '~/', '', '/', '/Users/sam', '/Users/sam/', '/d/homes/501afb78-a4c3-4b8b-90e5-6dc04f7f7ee4', '/x/0123456789abcdef0123']) {
-      expect(folderNamesNoWork(dir, '/Users/sam'), dir).toBe(true)
+    for (const dir of ['~', '~/', '', '/', '/Users/alice', '/Users/alice/', '/x/homes/00000000-0000-4000-8000-000000000001', '/x/0123456789abcdef0123']) {
+      expect(folderNamesNoWork(dir, '/Users/alice'), dir).toBe(true)
     }
-    for (const dir of ['/Users/sam/tidepool', '/work/walnut', '/Users', '~/notes', '/x/Home']) {
-      expect(folderNamesNoWork(dir, '/Users/sam'), dir).toBe(false)
+    for (const dir of ['/Users/alice/seed-list', '/work/walnut', '/Users', '~/notes', '/x/Home']) {
+      expect(folderNamesNoWork(dir, '/Users/alice'), dir).toBe(false)
     }
     // Without a known home (a remote host), only `~` itself is the home.
-    expect(folderNamesNoWork('/Users/sam')).toBe(false)
+    expect(folderNamesNoWork('/Users/alice')).toBe(false)
   })
 })
 
@@ -32,13 +31,13 @@ describe('the home folder\'s project is "Home"', () => {
   const none = () => false
   it('on the launch: `~` and the home path, grown like any other name when taken', () => {
     expect(folderBaseName('~')).toBe(HOME_PROJECT_NAME)
-    expect(folderBaseName('/Users/sam/', '/Users/sam')).toBe(HOME_PROJECT_NAME)
-    expect(folderBaseName('/Users/sam')).toBe('sam')
-    expect(folderProjectName('/Users/sam', null, none, valid, '/Users/sam')).toBe('Home')
+    expect(folderBaseName('/Users/alice/', '/Users/alice')).toBe(HOME_PROJECT_NAME)
+    expect(folderBaseName('/Users/alice')).toBe('alice')
+    expect(folderProjectName('/Users/alice', null, none, valid, '/Users/alice')).toBe('Home')
     // Its parent (/Users) says nothing about it, so a taken "Home" goes to a number.
-    expect(folderProjectName('/Users/sam', null, (n) => n === 'Home', valid, '/Users/sam')).toBe('Home 2')
+    expect(folderProjectName('/Users/alice', null, (n) => n === 'Home', valid, '/Users/alice')).toBe('Home 2')
     // A folder that is really named Home keeps its parent step.
-    expect(folderProjectName('/x/Home', null, (n) => n === 'Home', valid, '/Users/sam')).toBe('x-Home')
+    expect(folderProjectName('/x/Home', null, (n) => n === 'Home', valid, '/Users/alice')).toBe('x-Home')
   })
 })
 

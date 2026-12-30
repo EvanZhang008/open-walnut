@@ -43,7 +43,7 @@ import { createSessionRecord, getSessionsInFolder, resolveSessionByIdOrPrefix, u
 import { realStillWorkingIo } from '../../../src/core/workspaces/still-working.js'
 import { WALNUT_HOME } from '../../../src/constants.js'
 
-const ROOT = '/home/u/.open-walnut-worktrees/open-walnut/threads-e7a5ea6a'
+const ROOT = '/home/u/.open-walnut-worktrees/open-walnut/threads-ab0212cd'
 const PREFIX_ID = 'abcdef12-3456-4789-8abc-def012345678'
 
 beforeEach(async () => {

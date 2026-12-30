@@ -161,14 +161,14 @@ describe('every gone-folder refusal is recorded', () => {
     }
     expect([...readers].sort()).toEqual(['src/core/sessions/folder-wait.ts', 'src/core/workspaces/remake.ts'])
     // Where a folder sits in a task's directory, segment by segment.
-    const own = '/home/me/.local/state/open-walnut/tasks/mw4rprfj-3969'
+    const own = '/home/me/.local/state/open-walnut/tasks/mab122cd-a122'
     const cases: Array<[string, 'self' | 'inside' | null]> = [
       [own, 'self'],
       [`${own}/`, 'self'],
       [`${own}/walnut`, 'inside'],
       [`${own}/walnut/web/src`, 'inside'],
       [`${own}-old`, null],
-      [`${own}/../mw4rprfj-3970`, null],
+      [`${own}/../mab122cd-3970`, null],
       ['/home/me/.local/state/open-walnut/tasks', null],
       ['/home/me/notes/Projects/garden', null],
       ['relative/path', null],

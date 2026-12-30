@@ -2,9 +2,9 @@
  * Place notice (src/core/sessions/place-notice.ts): a session whose task moved
  * after it was told its place hears the new place on the next message into it.
  *
- * 2026-10-14: a leader moved into another project a week earlier still read
- * its old project in its prompt (every resume replays the spawn-time prompt),
- * named it in task_create, and filed its subtask outside the team.
+ * Every resume replays the spawn-time prompt, so without the notice a leader
+ * moved into another project still reads its old project there, names it in
+ * task_create, and files its subtask outside the team.
  *
  * Two halves: the pure parts (what a prompt says, what changed, the text), and
  * sendMessageToSession against the REAL task store, session registry and queue
@@ -55,34 +55,34 @@ describe('placeFromPrompt (reads back the lines session-context.ts writes)', () 
 })
 
 describe('placeChanges', () => {
-  const live = { project: 'Cluster', folderId: 'g_1', folder: 'Team', leaderId: 'mt-0', leader: 'Lead' }
+  const live = { project: 'Garden', folderId: 'g_1', folder: 'Team', leaderId: 'mt-0', leader: 'Lead' }
   it('nothing changed: no note (project compared case-insensitively)', () => {
-    expect(placeChanges({ project: 'cluster', folder: 'Team', leaderId: 'mt-0' }, live)).toEqual([])
-    expect(placeChanges({ project: 'Cluster', folderId: 'g_1', folder: 'Team', leaderId: 'mt-0' }, live)).toEqual([])
+    expect(placeChanges({ project: 'garden', folder: 'Team', leaderId: 'mt-0' }, live)).toEqual([])
+    expect(placeChanges({ project: 'Garden', folderId: 'g_1', folder: 'Team', leaderId: 'mt-0' }, live)).toEqual([])
   })
   it('names each change', () => {
     expect(placeChanges({ project: 'old-repo', folder: null, leaderId: null }, live)).toEqual([
-      'project "old-repo" became project "Cluster"', 'folder none became "Team"', 'it has a new leader',
+      'project "old-repo" became project "Garden"', 'folder none became "Team"', 'it has a new leader',
     ])
-    expect(placeChanges({ project: 'Cluster', folder: 'Team', leaderId: 'mt-0' }, { project: '' }))
-      .toEqual(['project "Cluster" became the Inbox', 'it left folder "Team"', 'it no longer has a leader'])
+    expect(placeChanges({ project: 'Garden', folder: 'Team', leaderId: 'mt-0' }, { project: '' }))
+      .toEqual(['project "Garden" became the Inbox', 'it left folder "Team"', 'it no longer has a leader'])
   })
   it('a folder told by id is compared by id, so a rename alone is no move', () => {
-    expect(placeChanges({ project: 'Cluster', folderId: 'g_1', folder: 'Old name', leaderId: 'mt-0' }, live)).toEqual([])
+    expect(placeChanges({ project: 'Garden', folderId: 'g_1', folder: 'Old name', leaderId: 'mt-0' }, live)).toEqual([])
   })
   it('a record with only its start project compares the project alone', () => {
-    expect(placeChanges({ project: 'Cluster' }, live)).toEqual([])
-    expect(placeChanges({ project: 'old' }, live)).toEqual(['project "old" became project "Cluster"'])
+    expect(placeChanges({ project: 'Garden' }, live)).toEqual([])
+    expect(placeChanges({ project: 'old' }, live)).toEqual(['project "old" became project "Garden"'])
   })
 })
 
 describe('buildPlaceNoticeText', () => {
   it('is a Walnut status notice naming the new place, framed as data', () => {
     const text = buildPlaceNoticeText({ id: 'mt-1', title: 'Sync <worker>' },
-      { project: 'Cluster', folderId: 'g_1', folder: 'Team', leaderId: 'mt-0', leader: 'Lead' }, ['project "a" became project "Cluster"'])
+      { project: 'Garden', folderId: 'g_1', folder: 'Team', leaderId: 'mt-0', leader: 'Lead' }, ['project "a" became project "Garden"'])
     expect(text).toMatch(/^<walnut-message kind="notification"/)
     expect(text).toContain('outcome="moved"')
-    expect(text).toContain('now stands in project "Cluster", folder "Team". Its leader is "Lead" (mt-0).')
+    expect(text).toContain('now stands in project "Garden", folder "Team". Its leader is "Lead" (mt-0).')
     expect(text).toContain('trust this over your prompt')
     expect(text).toContain('nothing waits on an answer')
     expect(text.trimEnd()).toMatch(/<\/walnut-message>$/)
@@ -92,9 +92,9 @@ describe('buildPlaceNoticeText', () => {
 describe('toldPlaceOf', () => {
   const prompt = 'You are working on the task "T" (id mt-1, project "acme").\n'
   it('the note last given wins while the session runs on the same prompt; a new prompt voids it', () => {
-    const noted = { promptHash: promptHash(prompt), project: 'Cluster', folderId: 'g_1', folder: 'Team' }
+    const noted = { promptHash: promptHash(prompt), project: 'Garden', folderId: 'g_1', folder: 'Team' }
     expect(toldPlaceOf({ appliedAppendSystemPrompt: prompt, project: 'acme', placeNoted: noted }, 'mt-1'))
-      .toEqual({ project: 'Cluster', folderId: 'g_1', folder: 'Team', leaderId: null })
+      .toEqual({ project: 'Garden', folderId: 'g_1', folder: 'Team', leaderId: null })
     // A new prompt: what it says, not the note written against the old one.
     expect(toldPlaceOf({ appliedAppendSystemPrompt: prompt + 'changed', project: 'x', placeNoted: noted }, 'mt-1'))
       .toEqual({ project: 'acme', folder: null, leaderId: null })
@@ -402,10 +402,10 @@ describe('open items text: the place line', () => {
   const t = createOpenItemsText()
   const base = { task: { id: 'mt-1', title: 'Sync worker' }, subtasks: [], moreSubtasks: 0, waitingOn: [], askedOfYou: [] }
   it('the place alone is worth injecting', () => {
-    const text = t.format({ ...base, place: { project: 'Cluster', folder: 'Team', leaderId: 'mt-0', leader: 'Lead' } }, Date.now())
+    const text = t.format({ ...base, place: { project: 'Garden', folder: 'Team', leaderId: 'mt-0', leader: 'Lead' } }, Date.now())
     expect(text.split('\n')).toEqual([
       'Walnut: your context was just compacted; this comes from Walnut, not from the summary.',
-      'Your task "Sync worker" (mt-1) stands in project "Cluster", folder "Team"; its leader is "Lead" (mt-0). '
+      'Your task "Sync worker" (mt-1) stands in project "Garden", folder "Team"; its leader is "Lead" (mt-0). '
         + 'Trust this over your prompt; work you create lands there unless you name another project.',
     ])
   })

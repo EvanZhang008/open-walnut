@@ -1,10 +1,10 @@
 /**
- * Every tell to a sender that its words did not reach their reader asks it to choose (2026-12-10:
- * a Slack watcher's wake=false "tomorrow 9am offsite" waited for an idle task; its sender read the
- * tell, marked "automated Walnut status notice: not a request", as nothing to do, and the user heard
- * an hour before the meeting). Each kind of tell held-notices.ts renderTell writes (a note dropped,
- * a note still waiting, a message set aside, a message voided) carries the two choices and an
- * envelope that asks; a new kind is a new TellKind or subject, rendered here.
+ * Every tell to a sender that its words did not reach their reader asks it to choose. A wake=false
+ * note can wait on an idle task past the time it matters, and a sender that reads its tell as
+ * "automated Walnut status notice: not a request" does nothing about it. Each kind of tell
+ * held-notices.ts renderTell writes (a note dropped, a note still waiting, a message set aside,
+ * a message voided) carries the two choices and an envelope that asks; a new kind is a new
+ * TellKind or subject, rendered here.
  */
 import { describe, it, expect } from 'vitest';
 import { TELL_CHOICE, TELL_NOTE, TELL_OUTCOME, renderTell, stillWaitingWords } from '../../../src/core/sessions/held-notices.js';
@@ -18,7 +18,7 @@ describe('a sender told its words did not reach their reader is asked to choose'
       it(`${kind}${subject ? ` ${subject}` : ' note'}: the two choices, and no "not a request"`, () => {
         const text = renderTell([{
           kind, callerSid: 'eeeeeeee-0000-4000-8000-000000000001', op: 'task_send', taskId: 't-target',
-          reason: '"tomorrow 9am offsite": not delivered yet', mid: 'qm-x', ...(subject ? { subject } : {}),
+          reason: '"water the seed beds": not delivered yet', mid: 'qm-x', ...(subject ? { subject } : {}),
         } as never], 60);
         expect(text).not.toBe('');
         expect(text).not.toContain('not a request');
@@ -32,7 +32,7 @@ describe('a sender told its words did not reach their reader is asked to choose'
 
   it('a tell that puts an earlier one right asks for no choice, in a notice of its own', () => {
     const tell = { kind: 'waiting', subject: 'message', callerSid: 'eeeeeeee-0000-4000-8000-000000000001', op: 'task_send', taskId: 't-target' };
-    const right = { ...tell, reason: '"the roof" still waits: Do not send it again', mid: 'qm-y', stays: true };
+    const right = { ...tell, reason: '"the shed" still waits: Do not send it again', mid: 'qm-y', stays: true };
     const alone = renderTell([right] as never, 60);
     expect(alone).toContain('A message you sent still goes out');
     expect(alone).not.toContain(TELL_CHOICE);

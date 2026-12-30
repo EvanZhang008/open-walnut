@@ -19,7 +19,7 @@ import {
 import { routerAreaProfile } from '../../../src/core/router/session-policy.js'
 
 const REPO = path.resolve(__dirname, '../../..')
-// The CLI's own words for a tool it does not offer (2026-11-14, session 8e924ea3).
+// The CLI's own words for a tool it does not offer (2026-11-14).
 const REFUSAL = (name: string) => `<tool_use_error>Error: No such tool available: mcp__walnut__${name}. Its MCP server 'walnut' is connected but does not offer this tool here. Continue without it.</tool_use_error>`
 
 beforeEach(() => resetMissingWalnutToolForTest())

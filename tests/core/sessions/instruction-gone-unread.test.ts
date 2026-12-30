@@ -1,8 +1,8 @@
 /**
- * A part of the default instructions is told gone only when it is (2026-11-24: 39 sessions were told
- * in one night that the user's whole profile "is gone; none of its lines apply any more", and 42
- * that their Threads rules were, while neither had changed: the host replica on a dev box holds no
- * USER.md, and the Mac's first seconds after a restart had not read it or the Threads switch).
+ * A part of the default instructions is told gone only when it is. A source that was not read is not
+ * a removal: a host replica holds no USER.md, and in the first seconds after a restart the leader has
+ * not yet read it or the Threads switch, so neither may tell a session that its profile or Threads
+ * rules are gone.
  *
  * - every kind of versioned block names the source its absence is read against (block-sources.ts),
  *   so a new kind cannot be told gone from a source nobody read;
@@ -34,7 +34,7 @@ const GONE = /A part of your instructions \(v[0-9a-f]{8}\) is gone/;
 
 async function writeUser(): Promise<void> {
   await fs.mkdir(path.dirname(USER_FILE), { recursive: true });
-  await fs.writeFile(USER_FILE, '---\nname: User Profile\n---\n\n## Standing rules\n- Water the balcony plants on Fridays.\n- Reply in Chinese.\n');
+  await fs.writeFile(USER_FILE, '---\nname: User Profile\n---\n\n## Standing rules\n- Water the garden beds on Fridays.\n- Label the seed trays by row.\n');
   await refreshUserProfile();
 }
 
@@ -55,7 +55,7 @@ beforeEach(async () => {
   await fs.rm(WALNUT_HOME, { recursive: true, force: true });
   await fs.mkdir(WALNUT_HOME, { recursive: true });
   await writeUser();
-  // Every task keeps Threads (the experiment task_threads), as on the night of the report.
+  // Every task keeps Threads (the experiment task_threads), so the prompt holds the Threads rules.
   await updateConfig({ experimental: { task_threads: true } } as Partial<Config>);
   setThreadsForEveryTask(true);
 });
@@ -101,7 +101,7 @@ describe('USER.md unchanged: no session is told its profile or Threads rules are
     expect(instructionNoticeFor(record, task, { ignoreTold: true }) ?? '').not.toMatch(GONE);
   });
 
-  it('on a host replica, words for other people (2026-11-25, v9c7fc7a0) and every other part the setting writes', async () => {
+  it('on a host replica, words for other people and every other part the setting writes', async () => {
     await updateConfig({ session: { outward_language: { language: 'English' } } } as Partial<Config>);
     await refreshReplyLanguage();
     const { task, record } = await spawned();
@@ -124,14 +124,14 @@ describe('a session told a part is gone that is still there hears it still appli
   it('restates the part whole with the line saying so, once', async () => {
     const { task, record } = await spawned();
     const profile = parseInstructions(record.appliedAppendSystemPrompt!).blocks.get('user-profile')!;
-    // What the night's false notice recorded: the part at its version, with no words.
+    // What a false notice records: the part at its version, with no words.
     const told: Rec = { ...record, taskRoutingNoted: {
       version: 'x', promptHash: hash(record.appliedAppendSystemPrompt!), lines: [],
       blocks: { 'user-profile': { version: profile.version, words: [] } }, toldAt: new Date(Date.now() - 4 * 3_600_000).toISOString(),
     } };
     const notice = instructionNoticeFor(told, task)!;
     expect(notice).toContain(`An earlier notice said this part of your instructions (${profile.version}) was gone. It was not: it still applies`);
-    expect(notice).toContain('Water the balcony plants on Fridays.');
+    expect(notice).toContain('Water the garden beds on Fridays.');
     // Told whole now: nothing more is due for it.
     const after: Rec = { ...told, taskRoutingNoted: { ...told.taskRoutingNoted!,
       blocks: { 'user-profile': { version: profile.version, words: profile.words, form: profile.form } } } };
@@ -150,8 +150,8 @@ describe('a session told a part is gone that is still there hears it still appli
 });
 
 describe('a gone mark one server made stands against the other server\'s copy that did not answer it', () => {
-  // 2026-11-25, sessions 83ef36e0 and six more: the host told "Language for other people" (v9c7fc7a0)
-  // gone under the name "#0"; the leader's copy of what it told, written later, still held it.
+  // The host can tell "Language for other people" gone under the name "#0" while the leader's copy of
+  // what it told, written later, still holds it. The newer copy must not hide the unanswered gone mark.
   it('the session hears it still applies, once, whichever copy is newer', async () => {
     await updateConfig({ session: { outward_language: { language: 'English' } } } as Partial<Config>);
     await refreshReplyLanguage();

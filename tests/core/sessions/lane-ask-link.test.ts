@@ -135,7 +135,7 @@ async function chatMeta(agentId: string, id: string) {
 
 /**
  * Waits until `check` passes. A change the sync makes is awaited, never timed: a fixed sleep
- * before it failed on a loaded host (2026-11-07). `bus.handlersSettled()` and `askLinksSettled()` end the work a check of what must NOT happen waits on.
+ * can be too short on a loaded host. `bus.handlersSettled()` and `askLinksSettled()` end the work a check of what must NOT happen waits on.
  */
 function eventually(check: () => Promise<void> | void): Promise<void> {
   return vi.waitFor(check, { timeout: 10_000, interval: 50 });
@@ -143,25 +143,25 @@ function eventually(check: () => Promise<void> | void): Promise<void> {
 
 describe('chatTitleForAsk', () => {
   it('lends real titles and refuses the store defaults and machine banners', () => {
-    expect(chatTitleForAsk('Dishwasher drain fault')).toBe('Dishwasher drain fault');
+    expect(chatTitleForAsk('Lighthouse model lamp')).toBe('Lighthouse model lamp');
     expect(chatTitleForAsk('New Conversation')).toBeUndefined();
     expect(chatTitleForAsk('Recovered Conversation')).toBeUndefined();
-    expect(chatTitleForAsk('[Current: Sun, Jun 7, 2026, 05:26 PM]')).toBeUndefined();
+    expect(chatTitleForAsk('[Current: Mon, Jan 5, 2026, 09:00 AM]')).toBeUndefined();
     expect(chatTitleForAsk('   ')).toBeUndefined();
   });
 });
 
 describe('a new chat', () => {
   it('becomes ONE ask on its first message, born like a Mac ask, and the spawn names it', async () => {
-    const chat = await makeChat('general', 'Dishwasher drain fault');
-    const first = await getOrCreateLaneSession('general', chat.id, { firstMessage: 'why does it not drain' });
+    const chat = await makeChat('general', 'Lighthouse model lamp');
+    const first = await getOrCreateLaneSession('general', chat.id, { firstMessage: 'why does it not light' });
     expect(first.created).toBe(true);
 
     const meta = await chatMeta('general', chat.id);
     expect(meta?.askTaskId).toBeTruthy();
     const task = await getTask(meta!.askTaskId!);
     expect(task).toMatchObject({
-      title: 'Dishwasher drain fault',
+      title: 'Lighthouse model lamp',
       project: 'Ask Walnut',
       walnut_agent: true,
       pinned: true,
@@ -202,10 +202,10 @@ describe('a new chat', () => {
   // When the chat's last session is archived, that warm mint is a new, empty
   // session: joining the ask then made it the ask's main session, so the Mac
   // opened an empty page and the ask jumped to the top of both lists without a
-  // word said (seen live on a chat promoted to a work task).
+  // word said.
   it("a warm mint for a chat that already has an ask leaves the ask alone until a real message", async () => {
-    const chat = await makeChat('general', 'Dishwasher drain fault');
-    const first = await getOrCreateLaneSession('general', chat.id, { firstMessage: 'why does it not drain' });
+    const chat = await makeChat('general', 'Lighthouse model lamp');
+    const first = await getOrCreateLaneSession('general', chat.id, { firstMessage: 'why does it not light' });
     const askId = (await chatMeta('general', chat.id))!.askTaskId!;
     const { linkSession } = await import('../../../src/core/task-manager.js');
     await linkSession(askId, first.sessionId);
@@ -225,7 +225,7 @@ describe('a new chat', () => {
 
     // The first real message is where the chat moves on. One session per task:
     // the old ask keeps its conversation, and the chat gets a new ask.
-    await getOrCreateLaneSession('general', chat.id, { firstMessage: 'it drains now' });
+    await getOrCreateLaneSession('general', chat.id, { firstMessage: 'it lights now' });
     expect((await getTask(askId)).session_id).toBe(first.sessionId);
     const nextAsk = (await chatMeta('general', chat.id))!.askTaskId!;
     expect(nextAsk).not.toBe(askId);
@@ -234,7 +234,7 @@ describe('a new chat', () => {
   });
 
   it("files another agent's chat under that agent's ask project with its stamp", async () => {
-    const chat = await makeChat('mentor', 'Procrastination');
+    const chat = await makeChat('mentor', 'Example topic');
     await getOrCreateLaneSession('mentor', chat.id, { firstMessage: 'help' });
     const task = await getTask((await chatMeta('mentor', chat.id))!.askTaskId!);
     expect(task).toMatchObject({ project: 'Ask Mentor', agent_id: 'mentor', walnut_agent: true });
@@ -266,10 +266,10 @@ describe('the pass over chats that already had sessions', () => {
   const NOW = Date.parse('2026-10-10T18:00:00.000Z');
 
   it('files old chats as history with their own dates, and a second pass writes nothing', async () => {
-    const old = await makeChat('general', 'Glycine', {
+    const old = await makeChat('general', 'Seed list', {
       createdAt: '2026-10-01T10:00:00.000Z', lastMessageAt: '2026-10-02T11:00:00.000Z',
     });
-    const recent = await makeChat('general', 'Dishwasher drain fault', {
+    const recent = await makeChat('general', 'Lighthouse model lamp', {
       createdAt: '2026-10-10T02:50:00.000Z', lastMessageAt: '2026-10-10T17:30:00.000Z',
     });
     const archivedSid = await makeLaneSession('general', old.id, { archived: true, startedAt: '2026-10-01T10:00:05.000Z' });
@@ -283,7 +283,7 @@ describe('the pass over chats that already had sessions', () => {
 
     const oldTask = await getTask((await chatMeta('general', old.id))!.askTaskId!);
     expect(oldTask).toMatchObject({
-      title: 'Glycine', project: 'Ask Walnut', walnut_agent: true, phase: 'COMPLETE',
+      title: 'Seed list', project: 'Ask Walnut', walnut_agent: true, phase: 'COMPLETE',
       created_at: '2026-10-01T10:00:00.000Z', last_session_update: '2026-10-02T11:00:00.000Z',
       session_id: oldSid,
     });
@@ -302,7 +302,7 @@ describe('the pass over chats that already had sessions', () => {
 
     // The Ask drawer's list: newest activity first, each naming its chat.
     const list = await computeAgentAsks({ agentId: 'general', limit: 200 });
-    expect(list.asks.map((a) => a.title)).toEqual(['Dishwasher drain fault', 'Glycine']);
+    expect(list.asks.map((a) => a.title)).toEqual(['Lighthouse model lamp', 'Seed list']);
     expect(list.asks[0]).toMatchObject({ conversationId: recent.id, sessionId: recentSid, activityAt: '2026-10-10T17:30:00.000Z' });
 
     const again = await linkLaneAsks({ now: NOW });
@@ -311,19 +311,19 @@ describe('the pass over chats that already had sessions', () => {
   });
 
   it('keeps the task a chat was promoted to, and only stamps it as an ask', async () => {
-    const chat = await makeChat('general', 'Task Prioritization');
-    const { task: promoted } = await addTask({ title: 'Daily scheduling', project: 'Planning', source: 'local' });
+    const chat = await makeChat('general', 'Garden beds');
+    const { task: promoted } = await addTask({ title: 'Water the beds', project: 'Planning', source: 'local' });
     await makeLaneSession('general', chat.id, { taskId: promoted.id });
 
     const report = await linkLaneAsks({ now: NOW });
     expect(report).toMatchObject({ created: 0, adopted: 1 });
     expect((await chatMeta('general', chat.id))?.askTaskId).toBe(promoted.id);
     const after = await getTask(promoted.id);
-    expect(after).toMatchObject({ title: 'Daily scheduling', project: 'Planning', walnut_agent: true });
+    expect(after).toMatchObject({ title: 'Water the beds', project: 'Planning', walnut_agent: true });
   });
 
   it('never mints again for a chat whose ask the user deleted', async () => {
-    const chat = await makeChat('general', 'Aespa tickets', {
+    const chat = await makeChat('general', 'Shelf labels', {
       createdAt: '2026-10-01T10:00:00.000Z', lastMessageAt: '2026-10-01T11:00:00.000Z',
     });
     const sid = await makeLaneSession('general', chat.id, { startedAt: '2026-10-01T10:30:00.000Z' });
@@ -357,7 +357,7 @@ describe('the pass over chats that already had sessions', () => {
   // lane mints its session, so the session that answered a one-exchange chat
   // starts a second after the chat's last message (seen on real data).
   it('files a chat whose session started just after its last message', async () => {
-    const chat = await makeChat('general', 'Frozen dumplings', {
+    const chat = await makeChat('general', 'Oven timer', {
       createdAt: '2026-10-09T10:00:00.000Z', lastMessageAt: '2026-10-09T10:00:00.000Z',
     });
     const sid = await makeLaneSession('general', chat.id, { startedAt: '2026-10-09T10:00:01.000Z' });
@@ -373,7 +373,7 @@ describe('the pass over chats that already had sessions', () => {
   it('files no ask for a chat that never recorded a message, and removes one an older pass filed', async () => {
     const empty = await makeChat('general', 'New Conversation', undefined, 0);
     const warm = await makeLaneSession('general', empty.id);
-    const fork = await makeChat('general', 'Fork of Glycine', undefined, 0);
+    const fork = await makeChat('general', 'Fork of Seed list', undefined, 0);
     await makeLaneSession('general', fork.id, { forkedFrom: randomUUID() });
     expect(await linkLaneAsks({ now: NOW })).toMatchObject({ created: 1, unanswered: 1 });
     expect((await chatMeta('general', empty.id))?.askTaskId).toBeUndefined();
@@ -413,7 +413,7 @@ describe('the pass over chats that already had sessions', () => {
   // mint can no longer take over an ask that holds a session of its own, and
   // the chat's next real message becomes a new ask instead.
   it('never lets a warm session take over an ask with a session of its own', async () => {
-    const chat = await makeChat('general', 'Burndown progress', {
+    const chat = await makeChat('general', 'Sample progress', {
       createdAt: '2026-09-20T10:00:00.000Z', lastMessageAt: '2026-09-23T07:50:00.000Z',
     });
     const { task } = await addTask({ title: 'Pipeline watch', project: 'Planning', source: 'local' });
@@ -451,10 +451,10 @@ describe('the pass over chats that already had sessions', () => {
   // session is one opened later. That session is where its next turn goes: the
   // ask keeps it (taking it back would take the chat off the Mac's list).
   it('keeps an older chat whose only lane session came after its history', async () => {
-    const chat = await makeChat('general', 'Eye exam notes', {
-      createdAt: '2026-08-28T00:00:00.000Z', lastMessageAt: '2026-08-28T01:17:00.000Z',
+    const chat = await makeChat('general', 'Example chat title', {
+      createdAt: '2026-08-28T00:00:00.000Z', lastMessageAt: '2026-08-28T01:00:00.000Z',
     }, 12);
-    const sid = await makeLaneSession('general', chat.id, { startedAt: '2026-08-28T03:44:00.000Z' });
+    const sid = await makeLaneSession('general', chat.id, { startedAt: '2026-08-28T03:00:00.000Z' });
     expect(await linkLaneAsks({ now: NOW })).toMatchObject({ created: 1 });
     const askId = (await chatMeta('general', chat.id))!.askTaskId!;
     expect((await getTask(askId)).session_id).toBe(sid);
@@ -507,8 +507,8 @@ describe('the chat and its ask stay in step', () => {
       expect(meta?.title).toBe('New Conversation');
       expect(meta?.titleAutoGenerated).toBeFalsy();
       // The chat's first message names it, and the ask follows.
-      await touchLaneConversation('general', chat.id, 'Why does the dishwasher not drain');
-      await eventually(async () => expect((await getTask(taskId)).title).toBe('Why does the dishwasher not drain'));
+      await touchLaneConversation('general', chat.id, 'Why does the model lamp not light');
+      await eventually(async () => expect((await getTask(taskId)).title).toBe('Why does the model lamp not light'));
     } finally {
       stop();
     }
@@ -517,10 +517,10 @@ describe('the chat and its ask stay in step', () => {
   it('a chat title arriving after the ask was made names the ask', async () => {
     const { chat, taskId } = await boundChat('New Conversation');
     expect((await getTask(taskId)).title).toBe('Ask Walnut');
-    await touchLaneConversation('general', chat.id, 'Dishwasher E24 error');
-    await eventually(async () => expect((await getTask(taskId)).title).toBe('Dishwasher E24 error'));
-    await renameConversation('general', chat.id, 'Bosch E:24 drain', { auto: true });
-    await eventually(async () => expect((await getTask(taskId)).title).toBe('Bosch E:24 drain'));
+    await touchLaneConversation('general', chat.id, 'Sample A12 title');
+    await eventually(async () => expect((await getTask(taskId)).title).toBe('Sample A12 title'));
+    await renameConversation('general', chat.id, 'Example A:12 title', { auto: true });
+    await eventually(async () => expect((await getTask(taskId)).title).toBe('Example A:12 title'));
   });
 
   it('renaming the ask renames the chat, and an auto title never overrides that name', async () => {

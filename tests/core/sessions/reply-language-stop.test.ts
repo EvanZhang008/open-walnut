@@ -23,7 +23,7 @@ import { parseOpArgs } from '../../../src/ops/executor.js'
 
 // Test data in another script, as escapes: "This was fixed and is live, please take a look."
 const ZH = '\u8fd9\u4e2a\u95ee\u9898\u5df2\u7ecf\u4fee\u597d\u5e76\u4e0a\u7ebf\uff0c\u8bf7\u770b\u4e00\u4e0b\u3002'
-const ENGLISH = 'The gate is live on production and I checked it there. '.repeat(4).trim()
+const ENGLISH = 'The shed is painted in green and I checked it there. '.repeat(4).trim()
 
 let root = ''
 beforeAll(() => {
@@ -50,7 +50,7 @@ describe('the Stop hook counts the reply, never sends it', () => {
   })
 
   it('a Chinese reply with code, paths and identifiers: its Chinese counts, code blocks and inline code do not', () => {
-    const msg = `${ZH}\n\n\`walnut-dev land\` ran on clouddev.\n\n\`\`\`bash\ngit rebase refs/trunk/main\ngit log --oneline -3\n\`\`\`\n`
+    const msg = `${ZH}\n\n\`seed-list sort\` ran without trouble.\n\n\`\`\`bash\ngit rebase refs/trunk/main\ngit log --oneline -3\n\`\`\`\n`
     expect(counted(msg)).toBe('15:3')
   })
 
@@ -59,15 +59,15 @@ describe('the Stop hook counts the reply, never sends it', () => {
     expect(counted(msg)).toBe('0:3')
   })
 
-  // 2026-12-01: an English reply passed with 13 Chinese characters, a task title in a tag's label.
+  // Chinese in a tag's label, such as a task title, must not make an English reply pass.
   it('tags, quotes and acronyms are no words', () => {
-    const tag = '<task-ref id="5f136256" label="\u5ba1\u6279\uff1a\u811a\u672c\u91cc\u4e00\u884c"/>'
-    expect(counted(`${tag} The gate check is fixed and your approval still counts.`)).toBe('0:10')
+    const tag = '<task-ref id="00000001" label="\u82b1\u56ed\uff1a\u7ed9\u82b1\u575b\u6d47\u6c34"/>'
+    expect(counted(`${tag} The shed door is fixed and your label still fits.`)).toBe('0:10')
     expect(counted('He wrote \u201c\u5df2\u7ecf\u4fee\u597d\u201d and \u300c\u5ba1\u6279\u300d and "done here" today.')).toBe('0:5')
     expect(counted('The PR and CR and API are ready for QA review.')).toBe('0:7')
   })
 
-  // 2026-12-01: a tag over lines with an English draft in its summary counted the draft as the reply's words.
+  // A draft in the summary of a tag over lines is not the reply's words.
   it('every line of a card tag over lines is no words; words outside it still count, and an unclosed start skips only its own line', () => {
     const tag = '<walnut-card thread="th-0a1b2c3d" state="needs" ask="Send the note?" summary="Booked for Monday.\nSuggested note:\nHello neighbour,\nThe loaves are ready at nine.\nThe bakery" options="Send; Not yet"\n  kind="outward" why="it goes to a neighbour"/>'
     expect(counted(tag)).toBe('0:0')
@@ -89,7 +89,7 @@ describe('the Stop hook counts the reply, never sends it', () => {
     expect(counted(undefined)).toBeUndefined()
   })
 
-  // 2026-12-01: two held sessions wrote the same English reply again, and a held turn asked nothing more.
+  // A held session can write the same reply again, so the language check also runs on the stop after a hold.
   it('a stop that follows a hold asks the language check alone, again; with no final text, nothing', () => {
     const run = (input: Record<string, unknown>) => spawnSync('/bin/sh', ['-c', STOP_UNANSWERED_HOOK_COMMAND], {
       input: JSON.stringify(input), encoding: 'utf8', env: { PATH: guardedPath([], `${path.join(root, 'bin')}:/usr/bin:/bin`), HOME: '/home/u' },
@@ -110,13 +110,13 @@ describe('the server\'s count is the hook\'s', () => {
   const TAG_OVER_LINES = '<walnut-card thread="th-0a1b2c3d" state="needs" ask="Send the note?" summary="Booked for Monday.\nSuggested note:\nHello neighbour,\nThe loaves are ready at nine.\nThe bakery" options="Send; Not yet"\n  kind="outward" why="it goes to a neighbour"/>'
   const TABLE = [
     ENGLISH,
-    `${ZH}\n\n\`walnut-dev land\` ran on clouddev.\n\n\`\`\`bash\ngit rebase refs/trunk/main\n\`\`\`\n`,
+    `${ZH}\n\n\`seed-list sort\` ran without trouble.\n\n\`\`\`bash\ngit rebase refs/trunk/main\n\`\`\`\n`,
     'see /home/u/a.md https://x.io/a/b src/core/x.ts README.md\n<walnut-card thread="th-0a1b2c3d" state="answered" summary="Done"/>\nok then',
-    '<task-ref id="5f136256" label="\u5ba1\u6279\uff1a\u811a\u672c\u91cc\u4e00\u884c"/> The gate check is fixed and your approval still counts.',
+    '<task-ref id="00000001" label="\u82b1\u56ed\uff1a\u7ed9\u82b1\u575b\u6d47\u6c34"/> The shed door is fixed and your label still fits.',
     'He wrote \u201c\u5df2\u7ecf\u4fee\u597d\u201d and \u300c\u5ba1\u6279\u300d and "done here" today.',
     'The PR and CR and API are ready for QA review.',
     `${ZH} ok and some English words here`,
-    // A card tag over several lines: no line of it is the reply's words (2026-12-01: this count read only one line at a time).
+    // A card tag over several lines: no line of it is the reply's words, so the count must read past one line.
     `${ZH}\n\n${TAG_OVER_LINES}`,
     `ok then\n${TAG_OVER_LINES}\nsee you`,
     '<walnut-card thread="th-0a1b2c3d" state="answered" summary="Rye is\nbaked today',
@@ -169,11 +169,11 @@ describe('the judge', () => {
   it('sends back a reply mostly in another language, words enough, and nothing else', () => {
     expect(replyMissesScript({ han: 0, latin: STOP_MIN_WORDS }, 'han')).toBe(true)
     expect(replyMissesScript({ han: 0, latin: STOP_MIN_WORDS - 1 }, 'han')).toBe(false)
-    // 2026-12-02: one English sentence of 8 words reached the user (the floor was 15).
-    const short = replyCountsOf(counted("I've sent the CEO the results for both gaps."))!
+    // One English sentence of 8 words is enough to be held.
+    const short = replyCountsOf(counted("I've left the PDF with labels for both shelves."))!
     expect(replyMissesScript(short, 'han')).toBe(true)
-    // The reply of 2026-12-01: 13 Chinese characters beside 276 English words is held.
-    expect(replyMissesScript({ han: 13, latin: 276 }, 'han')).toBe(true)
+    // A few Chinese characters beside many English words: held.
+    expect(replyMissesScript({ han: 12, latin: 240 }, 'han')).toBe(true)
     // A Chinese reply full of English terms stays: the send gate's share (0.2).
     expect(replyMissesScript({ han: 30, latin: 60 }, 'han')).toBe(false)
     expect(replyMissesScript({ han: 15, latin: 0 }, 'han')).toBe(false)
@@ -182,13 +182,13 @@ describe('the judge', () => {
     for (const s of ['kana', 'hangul', 'cyrillic', null] as const) expect(replyMissesScript({ han: 0, latin: 900 }, s)).toBe(false)
   })
 
-  it('its note carries the mark every chat drops, and names his setting', () => {
+  it("its note carries the mark every chat drops, and names the user's setting", () => {
     const reason = replyLanguageStopReason('Talk to the user in Chinese.')
     expect(reason.startsWith(HIDDEN_FROM_CHAT_MARK)).toBe(true)
     expect(hiddenFromChat(`Stop hook feedback:\n${reason}`)).toBe(true)
     expect(hiddenFromChat(`A summary that quotes it: ${reason}`)).toBe(false)
     expect(reason).toContain('"Talk to the user in Chinese."')
-    // A translation, never "the same reply": held sessions wrote the same words again.
+    // A translation, never "the same reply": that wording can bring the same words back.
     expect(reason).toContain('Translate it into that language')
     const again = replyLanguageStopReason('Talk to the user in Chinese.', true)
     expect(again.startsWith(HIDDEN_FROM_CHAT_MARK)).toBe(true)

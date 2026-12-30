@@ -1,21 +1,19 @@
 /**
- * The class guard (2026-12-08, the CEO node: "seven turns tonight, 01:59Z to 04:46Z, each a batch
- * of notes that asked for no reply, each answerable only with agent-ack"; the VP's rule: a batch
- * holding only notes that ask for no reply that wakes a session on its own fails). The task's root
- * rule then: notices carry only news and wake nothing.
+ * The class guard: a batch holding only notes that ask for no reply must not wake a session before
+ * it is due, because each such turn can only be answered with agent-ack.
  *
- * Changed 2026-12-11, after eight wake=false notes from a watcher session to an idle task waited up
- * to 21 hours (one said "offsite tomorrow 9am"): held quiet notes now go at 15 minutes or 10 notes.
- * The rule now, by class (src/core/sessions/held-notices-sweep.ts deliverDueQuietNotes, the cold
+ * Held quiet notes go at 15 minutes or 10 notes, so that a wake=false note to an idle task, which
+ * may be time-sensitive, does not wait without limit.
+ * The rule, by class (src/core/sessions/held-notices-sweep.ts deliverDueQuietNotes, the cold
  * hold's lap; held-notices-store.ts goesAlone / batchDue; hold-limits.ts QUIET_NOTE_BATCH):
- *  - a quiet note a session, a script or Walnut itself sent (QUIET; Walnut's own since 2026-12-13, the
- *    VP from the daily audit: three title notices waited 173 to 257 minutes) never goes before its rule (under 15 minutes
+ *  - a quiet note a session, a script or Walnut itself sent (QUIET; Walnut's own
+ *    included, so that its title notices do not wait without limit either) never goes before its rule (under 15 minutes
  *    and under 10 held for the target, every sender together) and always goes once it is due (15
  *    minutes, or the 10th), in ONE message with everything held for the target: to an idle target
  *    (with a quiet turn open to it or not) and a stopped one (that message starts it). A task that
  *    waits on the user or is snoozed always gets it too, and only ever in a quiet turn (a normal turn
- *    would flip it on his board; 2026-12-11, the lead: its stopped session is resumed, then the quiet
- *    turn, the board does not move, nothing unread, no push); a session no quiet turn can reach (a
+ *    would flip it on the board; a stopped session is resumed, then gets the quiet turn, the board
+ *    does not move, nothing unread, no push); a session no quiet turn can reach (a
  *    prompt open, a chat lane) waits for its next message (WAITS), as does a session whose task is
  *    gone, never started; the senders' tells keep their 60-minute base (TELL_AFTER_BASE_MS);
  *  - every send Walnut's own code makes with wake=false is marked Walnut's own (no caller, a source
@@ -180,10 +178,10 @@ const HOLD_SITES: Record<string, { calls: number; kinds: string[] }> = {
  * of a part: it is tested by class above). A new member fails here until it is listed.
  */
 const BATCHED: Record<string, { key: string; owner: string; rule: string }> = {
-  // 12-12, the VP (rq of the org reflection mxklp916-9df3): hold them like the quiet notes, batched.
+  // 12-12, the VP (rq of the org reflection mab131cd-a131): hold them like the quiet notes, batched.
   'src/core/org/direction-notice.ts': {
     key: 'DIRECTION_HELD_KEY',
-    owner: 'message no-loss, task 6d91aca7 (commit e4f07f93b2)',
+    owner: 'message no-loss, task ab0041cd (commit e4f07f93b2)',
     rule: 'direction a leader outside its line gave its workers, to a leader between turns, sent once 10 are held or the oldest waited 15 minutes (DIRECTION_BATCH)',
   },
 };

@@ -276,7 +276,7 @@ describe('the standing memory', () => {
     const { laneMemoryContextOf } = await import('../../../src/core/sessions/personal-ai-lane.js')
     const user = `## Identity\n\n${para(60, 'who the user is')}`
     const memory = `## Rules\n\n${para(400, 'a standing rule')}`
-    const p = personalAiPersona('Avery', '', laneMemoryContextOf(memory, user))
+    const p = personalAiPersona('Alice', '', laneMemoryContextOf(memory, user))
     expect(p.systemPrompt).toContain(user)
     expect(p.overflows.map((o) => o.id)).toEqual(['standing-memory'])
   })
@@ -286,7 +286,7 @@ describe('the standing memory', () => {
     const { laneMemoryContextOf } = await import('../../../src/core/sessions/personal-ai-lane.js')
     const user = `## Identity\n\n${para(400, 'who the user is')}`
     expect(user.length).toBeGreaterThan(promptBlock('standing-user').cap)
-    const p = personalAiPersona('Avery', '', laneMemoryContextOf('', user))
+    const p = personalAiPersona('Alice', '', laneMemoryContextOf('', user))
     expect(p.systemPrompt).toContain(user)
     expect(p.overflows).toEqual([])
   })

@@ -1,10 +1,9 @@
 /**
  * Walnut's notes that ride in front of a message never read as the user's words.
  *
- * 2026-11-22 02:03 UTC: a lead's row held a completion notice of a task it follows and, after the
- * notice's close tag, "Its status now (Walnut's record): ... Completed." The reply-covered completion
- * notice is one line with no "Next:" list, so status-riding.ts appended the status line after the
- * envelope, and the row read `sentBy: "person"` with that line as its personText.
+ * A reply-covered completion notice is one line with no "Next:" list. Its status line ("Its status now
+ * (Walnut's record): ...") must still go inside the envelope: placed after the close tag, it makes the
+ * row read `sentBy: "person"` with that line as its personText.
  *
  * The class: any Walnut text placed beside an envelope instead of inside one. Guarded three ways:
  * every notice shape the riding store renders keeps every word inside an envelope; frameLooseText
@@ -32,17 +31,17 @@ import { holdRidingNotice, rowRides } from '../../../src/core/sessions/wake-poli
 import { FOLD_PARTS_MAX, _clearHeldNotices, pendingHeldNotices } from '../../../src/core/sessions/held-notices.js'
 
 const KINDS: SubtaskNoticeKind[] = ['completed', 'error', 'stopped', 'blocked', 'waiting']
-const LINE = '- "Escalation warning subscription" (t1): Completed.'
+const LINE = '- "Repaint the garden shed" (t1): Completed.'
 
 function notice(kind: SubtaskNoticeKind, repliedAt?: string): string {
   return orgNoticeText(buildSubtaskNoticeText({
     parentTaskId: 'lead',
-    child: { id: 't1', title: 'Escalation warning subscription', sessionId: '11a5318d-ded7-44b3-b42f-020fa22a17a2' },
+    child: { id: 't1', title: 'Repaint the garden shed', sessionId: '00000000-0000-4000-8000-000000000001' },
     kind,
     ...(kind === 'error' ? { error: 'exit 1' } : {}),
     ...(kind === 'blocked' ? { blockedOn: 'a permission prompt' } : {}),
-    ...(kind === 'waiting' ? { waitUntil: '2026-11-23T10:00:00Z' } : {}),
-    lastWords: { text: 'Done: the subscription is live.', at: '2026-11-22T01:59:00Z' } as never,
+    ...(kind === 'waiting' ? { waitUntil: '2026-12-02T10:00:00Z' } : {}),
+    lastWords: { text: 'Done: the shed is painted.', at: '2026-12-01T09:00:00Z' } as never,
     ...(repliedAt ? { repliedAt } : {}),
   }))
 }
@@ -56,8 +55,8 @@ beforeEach(() => clearRiding())
 
 describe('a followed task\'s notice with its status line', () => {
   const shapes: Array<[string, SubtaskNoticeKind, string | undefined]> = [
-    // The shape of the 2026-11-22 row: a completion whose result already reached the lead.
-    ['completed, reply already delivered (one line, no Next:)', 'completed', '2026-11-22T01:59:30Z'],
+    // A completion whose result already reached the lead: one line, with no Next: list.
+    ['completed, reply already delivered (one line, no Next:)', 'completed', '2026-12-01T09:00:30Z'],
     ...KINDS.map((k): [string, SubtaskNoticeKind, string | undefined] => [k, k, undefined]),
   ]
   for (const [label, kind, repliedAt] of shapes) {
@@ -75,7 +74,7 @@ describe('a followed task\'s notice with its status line', () => {
 
   it('status lines alone and several tasks at once stay framed too', () => {
     rideLine('lead-sid', 't2', '- "B" (t2): Working.', 1_000)
-    rideNotice('lead-sid', 't3', 'completed', notice('completed', '2026-11-22T01:59:30Z'), 1_100)
+    rideNotice('lead-sid', 't3', 'completed', notice('completed', '2026-12-01T09:00:30Z'), 1_100)
     rideLine('lead-sid', 't3', LINE, 1_200)
     rideNotice('lead-sid', 't4', 'stopped', notice('stopped'), 1_300)
     expect(asStored(pendingRiding('lead-sid', 2_000)!.text)).toEqual({ sentBy: 'agent', personText: undefined })

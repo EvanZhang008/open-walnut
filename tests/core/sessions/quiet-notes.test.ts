@@ -5,7 +5,7 @@
  *  - which sends ask nothing: those with wake=false, whatever their words say;
  *  - a burst folds into one notice that holds every sentence of every note;
  *  - a task's own notes (`whole`) are kept as sent however many fold: no cut, no sentence left
- *    out, none pushed out (2026-11-23, the user: a task's message is never lost).
+ *    out, none pushed out, because a task's message must never be lost.
  */
 import { describe, it, expect, beforeEach } from 'vitest';
 import fs from 'node:fs';
@@ -17,7 +17,7 @@ import { parseWalnutMessage } from '../../../src/core/peers/walnut-message-tag.j
 import { createEnvelopeKit } from '../../../src/core/peers/envelope-kit.js';
 import { RIDER_NOTICE_OUTCOMES } from '../../../src/lib/history-walnut-riders.js';
 
-const WATCHDOG = 'The Mac load watchdog paused your job pid 98373 (build/test: bun --bun vitest run) with SIGSTOP because the load is 291.77, over 140 on 14 cores. It resumes by itself once the load is under 56, or after 30 minutes at most, and is not paused again. Nothing to do; if it times out, rerun it. No reply needed.';
+const WATCHDOG = 'The Mac load watchdog paused your job pid 10001 (build/test: bun --bun vitest run) with SIGSTOP because the load is 100.50, over 80 on 8 cores. It resumes by itself once the load is under 32, or after 30 minutes at most, and is not paused again. Nothing to do; if it times out, rerun it. No reply needed.';
 
 beforeEach(() => { _clearHeldNotices(); });
 
@@ -31,7 +31,7 @@ describe('a burst reads as one notice', () => {
     const t = Date.now() - (Date.now() % 3_600_000) + 42 * 60_000 + 5_000 - 3_600_000;
     for (const pid of [1, 2, 3]) {
       holdQuietNote('sid-1', { key: 'automation: load-watchdog@local', label: 'automation: load-watchdog (on local, not your user)' },
-        { at: t + pid * 1000, title: `Load watchdog paused your job (pid ${pid})`, text: WATCHDOG.replace('98373', String(pid)) });
+        { at: t + pid * 1000, title: `Load watchdog paused your job (pid ${pid})`, text: WATCHDOG.replace('10001', String(pid)) });
     }
     const held = (await pendingHeldNotices('sid-1'))!;
     const env = parseWalnutMessage(held.text)!;
@@ -41,7 +41,7 @@ describe('a burst reads as one notice', () => {
     expect(env.body.match(/It resumes by itself/g)).toHaveLength(3);
     // Smaller than the three peer-notes it replaces, envelopes and all.
     const kit = createEnvelopeKit();
-    const before = [1, 2, 3].map((pid) => kit.buildPeerWrapper(WATCHDOG.replace('98373', String(pid)),
+    const before = [1, 2, 3].map((pid) => kit.buildPeerWrapper(WATCHDOG.replace('10001', String(pid)),
       { title: '', shortId: '', host: 'local', anonymous: true, automation: 'load-watchdog' },
       { title: `Load watchdog paused your job (pid ${pid})` }).length).reduce((a, b) => a + b, 0);
     expect(held.text.length).toBeLessThan(before);
@@ -86,7 +86,7 @@ describe('a burst reads as one notice', () => {
 describe('a task\'s own notes are kept whole', () => {
   // The same long sentence in every note, a note past QUIET_NOTE_TEXT_MAX, blank lines between
   // paragraphs, and more notes than FOLD_PARTS_MAX: a script's notes lose all of that; a task's none.
-  const SHARED = 'The integration suite is still red on the payments shard and I am looking at it.';
+  const SHARED = 'The seed list is still missing the labels for the north bed and I am sorting them.';
   const noteText = (i: number) => [
     `Update ${i}: ${SHARED}`,
     '',

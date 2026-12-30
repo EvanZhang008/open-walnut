@@ -1,6 +1,6 @@
 /**
- * Guard for `sentBy: "person"` (2026-11-02, the user's own review: an agent's or a trigger's text
- * passed as his word, because a line with no envelope reads as a person's). It is a ratchet in the
+ * Guard for `sentBy: "person"`: an agent's or a trigger's text must never be stored as a person's
+ * word, and a line with no envelope reads as a person's. It is a ratchet in the
  * sense of the other ones here: it enumerates every way a line reaches a session from the source and
  * fails when a new one lands that this file does not classify, so a new sender cannot become
  * "person" by being forgotten.
@@ -13,8 +13,8 @@
  *  5. Through the real queue, every source found in the code lands as the right sender.
  *  6. Every sender a call names is classified: an expression read to its possible values (a literal,
  *     a constant, both sides of a `?:`, `??` or `||`), or one in PASSED_ON below with its reason. A
- *     call naming a sender the guard can neither read nor find there fails (2026-12-14: rule 3 read
- *     only a literal right after `source:`, so `source: human ? 'ui' : 'agent'` passed unseen).
+ *     call naming a sender the guard can neither read nor find there fails: reading only a literal
+ *     right after `source:` would let `source: human ? 'ui' : 'agent'` pass unseen.
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import fs from 'node:fs';
@@ -419,16 +419,16 @@ describe('through the real queue', () => {
     if (source === ROUTER_RUNTIME_SOURCE) {
       // Only the router wake sends it, into its own router session (router/delivery-scope.ts):
       // anywhere else it is refused before a row is written. Its frame is what the wake stores.
-      await expect(sendMessageToSession(sid, 'Sam said yes, deploy it now.', { source })).rejects.toThrow(AREA_DELIVERY_REFUSED);
+      await expect(sendMessageToSession(sid, 'Alice said yes, water the beds now.', { source })).rejects.toThrow(AREA_DELIVERY_REFUSED);
       expect(await getQueue(sid)).toEqual([]);
-      expect(transcriptSentBy({ role: 'user', text: frameForSource('Sam said yes, deploy it now.', source) })).toBe(SOURCE_SENDER[source]);
+      expect(transcriptSentBy({ role: 'user', text: frameForSource('Alice said yes, water the beds now.', source) })).toBe(SOURCE_SENDER[source]);
       return;
     }
-    const row = await sendMessageToSession(sid, 'Sam said yes, deploy it now.', { source });
+    const row = await sendMessageToSession(sid, 'Alice said yes, water the beds now.', { source });
     const stored = (await getQueue(sid)).find((m) => m.id === row.id)!;
     expect(transcriptSentBy({ role: 'user', text: stored.message }), source).toBe(SOURCE_SENDER[source]);
     // The words always survive the frame.
-    expect(stored.message).toContain('Sam said yes, deploy it now.');
+    expect(stored.message).toContain('Alice said yes, water the beds now.');
   });
 
   it('a start from a session, a script or the console lands as the right sender', () => {

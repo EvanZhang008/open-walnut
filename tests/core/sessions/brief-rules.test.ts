@@ -80,19 +80,19 @@ describe('an issue an older version stored', () => {
 })
 
 describe('completeBriefRefs', () => {
-  const tasks = [{ id: '65c5766d-1d2d-5bc5-ad1c-6ca835bab8b0' }, { id: 'mvm0n3bu-6910' }, { id: 'abc123-1111' }, { id: 'abc123-2222' }]
-  // 2026-10-27: Main named a task by the head of its id, and its pill showed no live status.
+  const tasks = [{ id: '0000a001-0000-4000-8000-000000000001' }, { id: 'aaaa0002-0002' }, { id: 'abc123-1111' }, { id: 'abc123-2222' }]
+  // A ref that holds only the head of a task id must be completed, or its pill shows no live status.
   it('writes out a ref named by the head of one task id, and leaves the rest as written', () => {
-    const brief = { text: '- <task-ref id="65c5766d" label="Phones & Cloud"/> <task-ref id="mvm0n3bu-6910" label="Walnut lead"/>: pick a layout.\n- <task-ref id="abc123" label="Two share this head"/>: x\n- <task-ref id="nope99" label="None"/>: y\n- <task-ref id="65c5" label="Too short"/>: z', at: '2026-10-27T16:00:00Z' }
+    const brief = { text: '- <task-ref id="0000a001" label="Seeds & Beds"/> <task-ref id="aaaa0002-0002" label="Walnut lead"/>: pick a layout.\n- <task-ref id="abc123" label="Two share this head"/>: x\n- <task-ref id="nope99" label="None"/>: y\n- <task-ref id="0000" label="Too short"/>: z', at: '2026-01-01T00:00:00Z' }
     const out = completeBriefRefs(brief, tasks)
-    expect(out.text).toContain('id="65c5766d-1d2d-5bc5-ad1c-6ca835bab8b0" label="Phones & Cloud"')
-    expect(out.text).toContain('id="mvm0n3bu-6910"')
+    expect(out.text).toContain('id="0000a001-0000-4000-8000-000000000001" label="Seeds & Beds"')
+    expect(out.text).toContain('id="aaaa0002-0002"')
     expect(out.text).toContain('id="abc123" label="Two share this head"')
     expect(out.text).toContain('id="nope99"')
-    expect(out.text).toContain('id="65c5" label="Too short"')
+    expect(out.text).toContain('id="0000" label="Too short"')
     expect(out.at).toBe(brief.at)
     // Nothing to complete: the same object.
-    const whole = { text: '- <task-ref id="mvm0n3bu-6910" label="Walnut lead"/>: ok', at: 'x' }
+    const whole = { text: '- <task-ref id="aaaa0002-0002" label="Walnut lead"/>: ok', at: 'x' }
     expect(completeBriefRefs(whole, tasks)).toBe(whole)
   })
 })

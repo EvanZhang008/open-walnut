@@ -678,7 +678,7 @@ describe('a whole history the leader already pulled never crosses again', () => 
   })
 
   // Cause 2: a whole history past 8 MiB was never kept on the leader's disk, so after the shared budget let
-  // go of it, or a restart, its next read asked with no version (2bab15be: 7 times in 55 minutes, 10.4 to 10.6 MB).
+  // go of it, or a restart, its next read asked with no version (ab0135cd: 7 times in 55 minutes, 10.4 to 10.6 MB).
   it('a whole history past 8 MiB is kept on the leader\'s disk: after a restart its read sends its version and moves a delta', async () => {
     await writeTurns(300, 16_000)
     const first = await whole()

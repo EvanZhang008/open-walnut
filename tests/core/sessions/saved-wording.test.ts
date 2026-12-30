@@ -20,12 +20,12 @@ import { promptDebtBytes } from '../../../src/core/sessions/prompt-refresh.js';
 import { writeMemoryDoc } from '../../../src/web/routes/memory.js';
 
 const RULES = [
-  'Never post to the shared calendar on a weekend: no invites, no reminders, no time changes at all.',
+  'Never post to the library board on a weekend: no lists, no posters, no label changes at all.',
   'Sort every seed packet on the garden shelf yourself, and ask him only for the ones that need his own memory, like a name.',
   'Archive only notes that are older than a year and were never opened, never the ones he pinned.',
 ];
 const SHORTER = [
-  'Never post to the shared calendar on weekends: no invites, no reminders, no time changes.',
+  'Never post to the library board on weekends: no lists, no posters, no label changes.',
   'Sort every seed packet on the garden shelf yourself; ask him only for the ones that need his memory, like a name.',
   'Archive only notes over a year old and never opened, never the ones he pinned.',
 ];
@@ -57,7 +57,7 @@ describe('USER.md saved with wording_only', () => {
     // The restatement after a compaction and the size a refresh is judged by agree.
     expect(instructionNoticeFor({ appliedAppendSystemPrompt: before }, task, { ignoreTold: true })).toBeNull();
     expect(promptDebtBytes({ appliedAppendSystemPrompt: before }, task)).toBe(0);
-    expect(answer.note).toMatch(/^Running sessions are not told 3 line\(s\) this save only reworded: "- Never post to the shared calendar on weekends/);
+    expect(answer.note).toMatch(/^Running sessions are not told 3 line\(s\) this save only reworded: "- Never post to the library board on weekends/);
     expect(answer.note).not.toContain('Still told');
   });
 
@@ -79,7 +79,7 @@ describe('USER.md saved with wording_only', () => {
   });
 
   it('a rule shortened with the flag, then restored in full without it: a session on the short one is told the full one', async () => {
-    const [full, short] = ['Never post to the shared calendar on a weekend, and never on a holiday of any country he lists.', 'Never post to the shared calendar on a weekend, never on a holiday he lists.'];
+    const [full, short] = ['Never race the little paper boats in a fountain, and never in a pond of any size he lists.', 'Never race the little paper boats in a fountain, never in a pond he lists.'];
     await save(USER([full, RULES[1]!]));
     const onFull = defaultInstructions(task);
     const answer = await save(USER([short, RULES[1]!]), true);

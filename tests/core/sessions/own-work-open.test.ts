@@ -3,8 +3,8 @@
  * 2026-11-24 and 11-25, the Walnut VP: tasks completed with a land still running, a production check
  * still to come, or a deploy watch still armed, and the VP reopened each by force.
  *
- * The real shapes: fd717c01 at 01:10:48 started its land in the background ("The land is still
- * running... I won't mark the task complete until I've checked production"); 2a6ec4cb closed at 21:08
+ * The real shapes: ab0156cd at 01:10:48 started its land in the background ("The land is still
+ * running... I won't mark the task complete until I've checked production"); ab0019cd closed at 21:08
  * with its deploy watch (live-trigger.sh, watches own) still armed. Read from Walnut's own records only,
  * never from the close's words.
  */
@@ -27,9 +27,9 @@ describe('admitOwnWorkEnded', () => {
     expect(r!.message).toMatch(/Wait for it to end/)
   })
 
-  it('refuses while a subtask of its own is still open (713c0d39: its review task still running)', async () => {
-    const r = await admitOwnWorkEnded(task, 'sid', {}, { ...quiet, openSubtasks: async () => ['"Review: thread folds" (mwx3sskd-d3d4)'] })
-    expect(r?.items).toEqual([{ source: 'subtask', text: '"Review: thread folds" (mwx3sskd-d3d4)' }])
+  it('refuses while a subtask of its own is still open (ab0042cd: its review task still running)', async () => {
+    const r = await admitOwnWorkEnded(task, 'sid', {}, { ...quiet, openSubtasks: async () => ['"Review: thread folds" (mab128cd-a128)'] })
+    expect(r?.items).toEqual([{ source: 'subtask', text: '"Review: thread folds" (mab128cd-a128)' }])
     expect(r!.message).toMatch(/read its findings/)
   })
 

@@ -29,8 +29,8 @@ import { findableText } from '../../../src/core/sessions/session-find.js'
 import { keepWalnutFrame } from '../../../src/core/sessions/queue-edit-frame.js'
 
 const SID = 'dddddddd-1111-4222-8333-444444444444'
-const WORDS = 'Which account does the gamma deploy use?'
-const NOTE = 'He answered threads of tasks below you; each reply went straight to its task (nothing to forward):\n- "Plan the gamma deploy" (t-gamma): he answered its thread th-1.'
+const WORDS = 'Which tray does the rye order use?'
+const NOTE = 'He answered threads of tasks below you; each reply went straight to its task (nothing to forward):\n- "Plan the rye order" (t-rye): he answered its thread th-1.'
 const notice = '<walnut-message kind="notification" from="Walnut" outcome="status" note="status changes of tasks you follow, not a work request">\nA task you follow changed its status.\n</walnut-message>'
 
 beforeEach(async () => {
@@ -58,9 +58,9 @@ async function hisRowWithNote(): Promise<string> {
 describe('an edit of his queued row', () => {
   it('keeps the notices after his words when the editor sends only words', async () => {
     const id = await hisRowWithNote()
-    expect(await editMessage(SID, id, 'Which account does the beta deploy use?')).toBe(true)
+    expect(await editMessage(SID, id, 'Which tray does the oat order use?')).toBe(true)
     const text = (await getQueue(SID)).find((m) => m.id === id)!.message
-    expect(text.startsWith('Which account does the beta deploy use?')).toBe(true)
+    expect(text.startsWith('Which tray does the oat order use?')).toBe(true)
     expect(text.split('He answered threads')).toHaveLength(2)
     expect(text).not.toContain(WORDS)
   })
@@ -87,7 +87,7 @@ describe('readers of his words', () => {
 
   it('the whole-session find finds his words and the notice after them', () => {
     const text = findableText({ role: 'user', text: `${WORDS}\n\n${notice}` })
-    expect(text).toContain('Which account does the gamma deploy use?')
+    expect(text).toContain('Which tray does the rye order use?')
     expect(text).toContain('A task you follow changed its status.')
   })
 

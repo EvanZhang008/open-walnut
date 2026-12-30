@@ -1,7 +1,7 @@
 /**
  * A cold resume runs on the current prompt when the stored one is far behind and replaying it
- * buys nothing (src/core/sessions/prompt-refresh.ts). 2026-11-06, the org reflection: a VP
- * spawned on a 3 KB prompt got 28 KB of "changed default instructions" after every compaction.
+ * buys nothing (src/core/sessions/prompt-refresh.ts). Otherwise a session spawned on a small prompt
+ * gets a much larger "changed default instructions" block after every compaction.
  */
 import { beforeEach, describe, expect, it } from 'vitest'
 import fs from 'node:fs/promises'
@@ -11,8 +11,8 @@ import { vi } from 'vitest'
 import { createMockConstants } from '../../helpers/mock-constants.js'
 vi.mock('../../../src/constants.js', () => createMockConstants('walnut-prompt-refresh'))
 // Each session prompt starts a background fleet read (hosts/fleet-prompt.ts) that opens the session
-// store whenever it gets there; one landing while beforeEach wipes the data home failed that store's
-// open for the rest of this file (2026-11-06, 3 of 4 batch runs).
+// store whenever it gets there; one landing while beforeEach wipes the data home can fail that
+// store's open for the rest of this file, so the refresh is off here.
 process.env.WALNUT_FLEET_PROMPT_REFRESH = '0'
 const role = vi.hoisted(() => ({ companion: false }))
 vi.mock('../../../src/core/server-role.js', async (importOriginal) => ({
@@ -246,10 +246,10 @@ describe('every resume spawn that replays a stored prompt asks for the current o
 })
 
 describe('missingResumePrompt: a task session with no stored prompt resumes on Walnut\'s', () => {
-  // 2026-11-14: a router-made task's isolating profile was dropped by the router simplification; its
-  // record stored no prompt, so it resumed with no Walnut instructions and could not close itself.
+  // A router-made task's record can have no isolating profile and no stored prompt. Without a fallback
+  // it resumes with no Walnut instructions and cannot close itself.
   async function bare(profile?: Parameters<typeof updateSessionRecord>[1]['profile']) {
-    const { task } = await addTask({ title: 'Lambda notice', project: 'marina' })
+    const { task } = await addTask({ title: 'Shelf labels', project: 'library' })
     const sid = randomUUID()
     await createSessionRecord(sid, task.id, task.project, WALNUT_HOME)
     if (profile) await updateSessionRecord(sid, { profile })

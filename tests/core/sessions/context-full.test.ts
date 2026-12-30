@@ -683,7 +683,7 @@ describe('ContextFullRecovery', () => {
     expect(cards).toHaveLength(1)
   })
 
-  // 2026-11-06 (f081a055): Walnut restarted while the session compacted; the compaction finished in
+  // 2026-11-06: Walnut restarted while the session compacted; the compaction finished in
   // its host meanwhile, the old rule failed it at boot, the task was handed back, its asker read
   // "Prompt is too long" as the answer, and nothing was resent for six hours.
   it('a restart mid-compaction: the host shows it finished, so the words the record kept go out, with no card', async () => {

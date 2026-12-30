@@ -59,12 +59,12 @@ const trouble = (body = 'build 42 failed') =>
   buildWalnutMessage({ kind: 'notification', attrs: { from: 'Trigger: CI watch', outcome: 'check_failed', note: 'your trigger check failed' }, body });
 const TROUBLE = { source: 'walnut-notify' } as const;
 const fyi = (body = 'FYI: the deploy is done') => kit.buildPeerWrapper(body,
-  { title: 'Walnut VP', shortId: '3ccf06d9', host: 'local', sessionId: '3ccf06d9-dbdd-49a1-ab98-1537944f64d4', taskId: 'mvm0n3bu-6910' });
+  { title: 'Walnut VP', shortId: 'ab0029cd', host: 'local', sessionId: 'ab0029cd-1111-4111-a111-000000000029', taskId: 'mab116cd-a116' });
 const ask = () => kit.buildPeerWrapper('please check the build',
-  { title: 'Walnut VP', shortId: '3ccf06d9', host: 'local', sessionId: '3ccf06d9-dbdd-49a1-ab98-1537944f64d4', taskId: 'mvm0n3bu-6910', requestId: 'rq-1' });
+  { title: 'Walnut VP', shortId: 'ab0029cd', host: 'local', sessionId: 'ab0029cd-1111-4111-a111-000000000029', taskId: 'mab116cd-a116', requestId: 'rq-1' });
 const scriptNote = () => kit.buildPeerWrapper('Deep test fails on your land: fix it within an hour',
   { title: '', shortId: '', host: 'local', anonymous: true, automation: 'script' });
-const reply = () => buildWalnutMessage({ kind: 'reply', attrs: { from: 'Walnut VP [3ccf06d9]', request: 'rq-2', asked: 'is it done' }, body: 'yes' });
+const reply = () => buildWalnutMessage({ kind: 'reply', attrs: { from: 'Walnut VP [ab0029cd]', request: 'rq-2', asked: 'is it done' }, body: 'yes' });
 const notice = (outcome: string) => buildWalnutMessage({ kind: 'notification', attrs: { from: 'Walnut', outcome }, body: `a ${outcome} notice` });
 
 let sends: Array<{ sessionId: string; source: string; endsWait?: boolean }> = [];
@@ -198,8 +198,8 @@ describe('one classifier: only an FYI waits', () => {
 
 describe('a message a time brought never waits', () => {
   // 2026-11-18: a task's 20:00 timer fired at 04:02:48Z and reached its session at 05:03:08Z; a
-  // re-check of an ask to the user (task 80f73e9b) was queued at 10:37:58Z and reached it at 11:38,
-  // another (task e400170b) 09:21:46Z to 10:22. The Walnut VP: every message a time brings is the
+  // re-check of an ask to the user was queued at 10:37:58Z and reached it at 11:38,
+  // another 09:21:46Z to 10:22. The Walnut VP: every message a time brings is the
   // moment itself and goes now.
   const clocks = (): Array<[string, string, string]> => [
     ['a trigger\'s fire', buildTriggerMessage({ name: 'Nightly journal' }, { atMs: Date.now(), items: [{ id: 'day-1' }] }, 'Write the journal.'), 'routine-trigger'],
@@ -237,7 +237,7 @@ describe('a message a time brought never waits', () => {
   });
 
   it('the 11-18 re-check, with a notice riding in front of it, reaches a cold session at once', async () => {
-    // What reached task e400170b at 10:22 instead of 09:21: a routing notice riding, then the re-check.
+    // What reached task ab0150cd at 10:22 instead of 09:21: a routing notice riding, then the re-check.
     await sendMessageToSession(SID, notice('task-routing-policy'), { source: 'walnut-notify' });
     expect(sends).toEqual([]);
     const recheck = buildWalnutMessage({ kind: 'trigger', attrs: { from: 'Walnut: re-check', note: 'is what you asked the user still needed' }, body: 'Your status asks the user: "..."' });

@@ -84,11 +84,11 @@ describe('applyReportPhase', () => {
     expect(ahead).toBeLessThanOrEqual(DEFAULT_WAIT_MS)
   })
 
-  // 2026-10-30: a worker that had delivered its work reported "waiting, other: the meeting notes and
-  // the deadline" (the user's to give) and was parked for a day, off the user's list.
-  it('a wait on nothing outside lands on the user, never WAITING (the reported case)', async () => {
+  // A worker that has delivered its work can report "waiting, other" for something only the user can
+  // give. Parking that task would take it off the user's list, so it must land on the user instead.
+  it('a wait on nothing outside lands on the user, never WAITING', async () => {
     const ended = Date.now() - 2 * MIN
-    const userWait = report({ state: 'waiting', waiting_kind: 'other', waiting_on: '\u7b49\u5f85\u53ef\u8bfb\u53d6\u7684\u7b14\u8bb0\u5185\u5bb9' })
+    const userWait = report({ state: 'waiting', waiting_kind: 'other', waiting_on: '\u7b49\u5f85\u53ef\u8bfb\u53d6\u7684\u79cd\u5b50\u6e05\u5355' })
     const handedBack = await taskAt('NEED_ACTION', 2 * MIN)
     expect(await applyReportPhase(handedBack, SID, userWait, ended)).toBeNull()
     expect((await getTask(handedBack)).phase).toBe('NEED_ACTION')
@@ -98,7 +98,7 @@ describe('applyReportPhase', () => {
     for (const r of [
       report({ state: 'waiting' }),
       report({ state: 'waiting', waiting_kind: 'time', waiting_on: 'tomorrow morning' }),
-      report({ state: 'waiting', waiting_kind: 'task', waiting_on: 'you: paste the meeting notes' }),
+      report({ state: 'waiting', waiting_kind: 'task', waiting_on: 'you: paste the seed list' }),
     ]) {
       const id = await taskAt('IN_PROGRESS', 2 * MIN)
       expect(await applyReportPhase(id, SID, r, ended), JSON.stringify(r)).toBe('NEED_ACTION')

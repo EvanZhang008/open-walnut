@@ -4,9 +4,9 @@
  *
  * The line it must hold: a new task that shares only a busy project's common words
  * never blocks; one that names the same subject (a near-duplicate title, the subject
- * in its brief, the same CJK words) does. Calibrated against these cases and against
- * a copy of a real 110-open-task board (6 of 94 open tasks blocked leave-one-out, each
- * a real duplicate or a fork of one).
+ * in its brief, the same CJK words) does. Calibrated so that,
+ * on a large board, an open task compared with the others is blocked only by a true
+ * duplicate or a fork of one.
  */
 import { describe, it, expect } from 'vitest'
 import { denseBoard, productBoard, LEAD_BOILERPLATE } from './related-open-fixture.js'
@@ -47,8 +47,8 @@ describe('terms', () => {
   it('a longer word that only begins with another, or a joined name, stays apart', () => {
     const pairs = [
       'check checkout', 'state statement', 'direct director', 'prior priority', 'companion company',
-      'compute computer', 'reply replica', 'cluster ClusterLens', 'ledger LedgerService LedgersCrd Ledgeroperator',
-      'cloud CloudWatch clouddev', 'local localDaemon', 'agent agentClientProtocol', 'model modelcontextprotocol',
+      'compute computer', 'reply replica', 'whisker WhiskerLamp', 'rabbit RabbitParade RabbitsHat Rabbitjuggler',
+      'cloud CloudChart cloudbox', 'local localDaemon', 'agent agentClientProtocol', 'model modelcontextprotocol',
     ]
     for (const text of pairs) expect({ text, families: [...familyMap([relatedTerms(text)])] }).toEqual({ text, families: [] })
   })
@@ -157,7 +157,7 @@ describe('regression pairs from a real board', () => {
   it('a short mixed title inside a long one, and a fork of a task with a " \u00b7 Suffix"', () => {
     expect(top('\u72b6\u6001\u548c Board')).toMatch(/Board \u91cd\u65b0\u8bbe\u8ba1/)
     expect(top('Image check - fork of Shop chat channel catch-up \u00b7 Weekly')).toBe('Shop chat channel catch-up \u00b7 Weekly')
-    expect(top('Routine: Weekly LLM cost breakdown')).toBe('Routine: Weekly and monthly LLM cost')
+    expect(top('Routine: Weekly LLM cost table')).toBe('Routine: Weekly and monthly LLM cost')
   })
 
   it('a brief that names an open task by its title lists it (the description path)', () => {
@@ -184,37 +184,36 @@ describe('regression pairs from a real board', () => {
 })
 
 /**
- * Look-alikes from a real board (renamed): words that only share a beginning, and joined
- * service names. A prefix rule once read each pair as one word and blocked unrelated
- * work; two shared words while each title keeps a word of its own are a topic, not a
- * duplicate.
+ * Look-alikes: words that only share a beginning, and joined names. A plain prefix rule
+ * would read each pair as one word and block unrelated work; two shared words while each
+ * title keeps a word of its own are a topic, not a duplicate.
  */
 describe('look-alike words never block', () => {
   const open = [...productBoard(), ...[
-    'Orphan LedgersCrd cleanup: delete via a job, with sandbox tests',
-    'Release pipeline watch leader (skydev): LedgerService, LedgerOperator, ClusterLens',
-    'LedgerService/ClusterLens skill lock',
-    'Company holiday calendar import',
-    'SkyWatch alarm dashboard cleanup',
+    'Garden RabbitsHat marker: cut out via a stencil, with sandbox tests',
+    'Seed packet print layout (fogbow): RabbitParade, RabbitJuggler, WhiskerLamp',
+    'RabbitParade/WhiskerLamp shelf lock',
+    'Company pattern palette import',
+    'FogHorn pebble mosaic cleanup',
     'Checkout button state on iOS',
-    'Director weekly report',
-    'Statement export for the bank account',
+    'Inventor weekly report',
+    'Planetarium export for the paper boat',
     'Priority inbox ranking',
-    'Ledger service canary failure',
-    'Dentist appointment reminder',
+    'Rabbit parade lantern failure',
+    'Lighthouse workshop reminder',
     'Stale invite expiry',
   ].map((title, i) => ({ id: `n-${i}`, title, project: 'app', phase: 'TODO' }))]
   const onBoard = (title: string) => rankRelatedOpenTasks({ title }, open, { project: 'app' })
   for (const title of [
-    'Sandbox tests for LedgerService', 'SkyWatch pipeline watch', 'Cluster ledger watcher', 'Companion holiday sync',
-    'Skydev alarm dashboard', 'Check button state', 'Direct report weekly', 'State export', 'Prior inbox ranking',
-    'Ledgeroperator canary failure',
+    'Sandbox tests for RabbitParade', 'FogHorn packet print', 'Whisker rabbit printer', 'Companion pattern sync',
+    'Fogbow pebble mosaic', 'Check button state', 'Invent report weekly', 'Planet export', 'Prior inbox ranking',
+    'Rabbitjuggler lantern failure',
   ]) {
     it(`"${title}"`, () => { expect(onBoard(title)).toEqual([]) })
   }
 
   it('an inflection still meets its root: remind/reminder, expire/expiry', () => {
-    expect(onBoard('Remind me of the dentist appointment')[0]?.task.title).toBe('Dentist appointment reminder')
+    expect(onBoard('Remind me of the lighthouse workshop')[0]?.task.title).toBe('Lighthouse workshop reminder')
     expect(onBoard('Expire stale invites')[0]?.task.title).toBe('Stale invite expiry')
   })
 })
@@ -230,7 +229,7 @@ describe('a task the new brief names by id', () => {
   })
 
   it('under its own title ("take over X", "redo X") is still listed', () => {
-    expect(kept('Routine: Weekly LLM cost breakdown', 'Take over p-14; its session stopped mid-run.')).toEqual(['p-14'])
+    expect(kept('Routine: Weekly LLM cost table', 'Take over p-14; its session stopped mid-run.')).toEqual(['p-14'])
     expect(kept('Keyboard layout broken on iOS', 'Redo t-000 from scratch: the first fix did not hold.', board, where)[0]).toBe('t-000')
   })
 })

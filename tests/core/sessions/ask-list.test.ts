@@ -58,7 +58,7 @@ describe('quick question display names keep stored projects intact', () => {
     expect(askTitle(ask('untitled', { title: '' }), WALNUT)).toBe('Quick question');
     expect(askTitle(ask('placeholder', { title: 'Ask Walnut' }), WALNUT)).toBe('Quick question');
     expect(askTitle(ask('mixed-case', { title: '  ASK WALNUT  ' }), WALNUT)).toBe('Quick question');
-    expect(askTitle(ask('user-title', { title: 'Ask Bob about the lease' }), WALNUT)).toBe('Ask Bob about the lease');
+    expect(askTitle(ask('user-title', { title: 'Ask Bob about the seed list' }), WALNUT)).toBe('Ask Bob about the seed list');
     expect(askTitle(ask('mentor-placeholder', { title: 'Ask Mentor' }), MENTOR)).toBe('Quick question · Mentor');
   });
 });
@@ -139,10 +139,10 @@ describe('order: activity first, and the printed stamp is the sort stamp', () =>
       ask('x', { created_at: '2026-09-20T00:00:00.000Z', last_session_update: '2026-09-21T00:00:00.000Z' }),
       ask('y', { created_at: '2026-09-19T00:00:00.000Z', last_session_update: '2026-09-19T00:00:00.000Z' }),
     ]
-    const renamed = tasks.map((t) => (t.id === 'y' ? { ...t, title: 'Trip plan: hotel shortlist' } : t))
+    const renamed = tasks.map((t) => (t.id === 'y' ? { ...t, title: 'Garden plan: seed shortlist' } : t))
     const { asks } = buildAskList(renamed, WALNUT)
     expect(ids(asks)).toEqual(['x', 'y'])
-    expect(asks[1].title).toBe('Trip plan: hotel shortlist')
+    expect(asks[1].title).toBe('Garden plan: seed shortlist')
   })
 
   it('an edit that is not activity (a bulk re-file bumping updated_at) moves nothing', () => {

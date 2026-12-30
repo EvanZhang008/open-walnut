@@ -20,13 +20,13 @@ const DEBT = 33_000
 
 function record(over: Partial<SessionRecord> = {}): SessionRecord {
   return {
-    claudeSessionId: SID, taskId: 'mvm0n3bu-6910', project: 'Walnut', process_status: 'idle', engine: 'claude', cwd: '/repo',
+    claudeSessionId: SID, taskId: 'mtest0a1-0000', project: 'Walnut', process_status: 'idle', engine: 'claude', cwd: '/repo',
     appliedAppendSystemPrompt: 'old prompt', lastCompactUuid: 'boundary-1', lastCompactAt: iso(-60_000),
     ...over,
   } as SessionRecord
 }
-const vpTask = { id: 'mvm0n3bu-6910', title: 'Walnut VP', phase: 'IN_PROGRESS', org_role: 'lead' } as unknown as Task
-const workerTask = { id: 'mvm0n3bu-6910', title: 'A worker', phase: 'IN_PROGRESS' } as unknown as Task
+const vpTask = { id: 'mtest0a1-0000', title: 'Walnut VP', phase: 'IN_PROGRESS', org_role: 'lead' } as unknown as Task
+const workerTask = { id: 'mtest0a1-0000', title: 'A worker', phase: 'IN_PROGRESS' } as unknown as Task
 
 function harness(over: Partial<PromptRefreshRespawnDeps> = {}, rec: SessionRecord = record()) {
   let current: SessionRecord | null = rec
@@ -83,7 +83,7 @@ describe('a clean turn end after a compaction', () => {
     await h.fireAll()
     expect(h.deps.respawn).toHaveBeenCalledTimes(1)
     expect(h.get()!.promptRefresh).toMatchObject({ compactUuid: 'boundary-1', outcome: 'respawned', debtBytes: DEBT, rewriteTokens: 192_036 })
-    expect(h.deps.emitNote).toHaveBeenCalledWith(SID, 'mvm0n3bu-6910', expect.stringContaining('current instructions'))
+    expect(h.deps.emitNote).toHaveBeenCalledWith(SID, 'mtest0a1-0000', expect.stringContaining('current instructions'))
     // The same boundary is never tried again.
     await h.pr.onTurnEnd(SID)
     expect(h.timers).toEqual([])
@@ -187,7 +187,7 @@ describe('a clean turn end after a compaction', () => {
 describe('a VP or lead still running in a repository (org-own-folder.ts)', () => {
   /** Outside its own folder until a respawn has run (the spawn moves it, or records why not). */
   const outside = (h: () => { deps: PromptRefreshRespawnDeps }) => vi.fn(async () => (h().deps.respawn as ReturnType<typeof vi.fn>).mock.calls.length === 0)
-  const OWN = '/state/tasks/mvm0n3bu-6910'
+  const OWN = '/state/tasks/mtest0a1-0000'
   /** A respawn whose spawn moved the session into its own folder, as moveToOwnFolderBeforeSpawn records it. */
   const movingRespawn = (h: () => ReturnType<typeof harness>) => vi.fn(async () => {
     h().set({ ...h().get()!, cwd: OWN, folderMoved: { from: '/repo', to: OWN, at: iso(0), by: 'walnut', why: 'own-folder' } })
@@ -202,7 +202,7 @@ describe('a VP or lead still running in a repository (org-own-folder.ts)', () =>
     await h.fireAll()
     expect(h.deps.respawn).toHaveBeenCalledWith(SID, expect.any(Function), { folder: true, hooks: false })
     expect(h.get()!.promptRefresh).toMatchObject({ outcome: 'respawned', compactUuid: 'boundary-1' })
-    expect(h.deps.emitNote).toHaveBeenCalledWith(SID, 'mvm0n3bu-6910', expect.stringContaining('its own folder'))
+    expect(h.deps.emitNote).toHaveBeenCalledWith(SID, 'mtest0a1-0000', expect.stringContaining('its own folder'))
   })
 
   it('respawns with its prompt current too, since the folder alone pays', async () => {
@@ -235,7 +235,7 @@ describe('a VP or lead still running in a repository (org-own-folder.ts)', () =>
     await h.pr.onTurnEnd(SID)
     await h.fireAll()
     expect(h.deps.respawn).toHaveBeenCalledTimes(1)
-    expect(h.deps.emitNote).toHaveBeenCalledWith(SID, 'mvm0n3bu-6910', expect.not.stringContaining('its own folder'))
+    expect(h.deps.emitNote).toHaveBeenCalledWith(SID, 'mtest0a1-0000', expect.not.stringContaining('its own folder'))
   })
 
   it('a move the spawn recorded as failed (not due any more, but still in the repository) is not told as moved', async () => {
@@ -251,7 +251,7 @@ describe('a VP or lead still running in a repository (org-own-folder.ts)', () =>
     await h.pr.onTurnEnd(SID)
     await h.fireAll()
     expect(h.deps.respawn).toHaveBeenCalledTimes(1)
-    expect(h.deps.emitNote).toHaveBeenCalledWith(SID, 'mvm0n3bu-6910', expect.not.stringContaining('its own folder'))
+    expect(h.deps.emitNote).toHaveBeenCalledWith(SID, 'mtest0a1-0000', expect.not.stringContaining('its own folder'))
   })
 
   it('a respawn that changed neither the prompt nor the folder writes no note (never "lacked 0 KB")', async () => {
@@ -515,7 +515,7 @@ describe('what the record and the log say is what the spawn ran on (2026-12-11 r
       await c.pr.onTurnEnd(SID)
       await c.fireAll()
       expect(respawnedLines(said)).toEqual(['prompt refresh: respawned on the current prompt'])
-      expect(c.deps.emitNote).toHaveBeenCalledWith(SID, 'mvm0n3bu-6910', expect.stringContaining('current instructions'))
+      expect(c.deps.emitNote).toHaveBeenCalledWith(SID, 'mtest0a1-0000', expect.stringContaining('current instructions'))
     } finally { said.mockRestore() }
   })
 

@@ -1,6 +1,6 @@
 /**
  * Walnut wakes the tasks that wait on the machine once it is fixed (src/core/sessions/machine-wake.ts).
- * 2026-10-28: a full disk answered 507 to every write, and the tasks it stopped read Needs you.
+ * A full disk answers 507 to every write, so the tasks it stops must resume without the user's help.
  */
 import { describe, it, expect, vi } from 'vitest'
 import type { SessionRecord, Task } from '../../../src/core/types.js'
@@ -29,7 +29,7 @@ import { machineWaiters, machineWakeKey, machineWakeText, wakeMachineWaiters, _s
 import { diskRefusedSessions, noteDiskRefused } from '../../../src/core/sessions/disk-refused.js'
 import { isEventRowOf } from '../../../src/core/sessions/event-rows.js'
 
-const NOW = Date.parse('2026-10-28T08:00:00Z')
+const NOW = Date.parse('2026-01-15T08:00:00Z')
 const ago = (min: number) => new Date(NOW - min * 60_000).toISOString()
 
 function task(id: string, extra: Partial<Task>): Task {
@@ -70,7 +70,7 @@ describe('machine waiters', () => {
     ]
     noteDiskRefused('s-writer', NOW - 60_000)
     // One a day old is from an episode long over.
-    noteDiskRefused('s-wechat', NOW - 25 * 3_600_000)
+    noteDiskRefused('s-garden', NOW - 25 * 3_600_000)
     expect(await wakeMachineWaiters('disk', NOW)).toEqual(['writer'])
     expect(sends.map((s) => s.sid)).toEqual(['s-writer'])
     // The episode is over: the next recovery starts with no refusal on record.
@@ -89,7 +89,7 @@ describe('machine waiters', () => {
 })
 
 describe('waking the machine waiters', () => {
-  it('a second recovery while the first wake is still queued goes onto that row; one after it ran is new (2026-12-14)', async () => {
+  it('a second recovery while the first wake is still queued goes onto that row; one after it ran is new', async () => {
     _setMachineWakeSleepForTesting(async () => {})
     tasks = [task('parked', { status_report: onDisk, phase_changed_at: ago(21) })]
     const key = machineWakeKey('parked', onDisk.at)

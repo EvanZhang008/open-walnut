@@ -1,8 +1,8 @@
 /**
  * A row the engine or Walnut wrote is never the node's answer on a thread
- * (src/core/sessions/engine-error-row.ts). 2026-12-01: a lead's session was refused by the model's
- * safeguards; the CLI's error line was filed under the user's question as its answer, the
- * question read answered for hours and his card showed the error text.
+ * (src/core/sessions/engine-error-row.ts). When the model's safeguards refuse a session, the CLI's
+ * error line must not be filed under the user's question as its answer: the question would read
+ * answered and its card would show the error text.
  *
  * Every kind such a row comes in, as its own source writes it (texts invented, phrasings the
  * engines' own), each place that turns a row into something on a thread, and the answers already
@@ -50,7 +50,7 @@ const KINDS: Record<string, string> = {
   'ACP executor error': '\u26a0\ufe0f agent executor error: generating and executing: Error 400, Message: API key not valid. Please pass a valid API key., Status: INVALID_ARGUMENT',
 }
 
-const T0 = Date.UTC(2026, 11, 1, 18, 0)
+const T0 = Date.UTC(2026, 0, 1, 12, 0)
 const at = (s: number) => new Date(T0 + s * 1000).toISOString()
 const his = (s: number, text: string): AnswerRow => ({ role: 'user', sentBy: 'person', text, timestamp: at(s) })
 const says = (s: number, text: string): AnswerRow => ({ role: 'assistant', text, timestamp: at(s) })
@@ -59,8 +59,8 @@ const cliError = (s: number, text = KINDS['safeguards refusal']): AnswerRow => (
 const note = (s: number, text: string): AnswerRow => ({ role: 'user', sentBy: 'agent', text, timestamp: at(s) })
 const note60 = (text: string) => note(60, text)
 const msg = (id: string, s: number, text: string, extra: Partial<ThreadMessage> = {}): ThreadMessage => ({ id, at: at(s), text, via: 'chat', ...extra })
-const QUESTION = 'Which ferry leaves the harbour first on Sunday?'
-const REAL = 'The 7:10 ferry leaves first; the 8:40 one is the backup.'
+const QUESTION = 'Which paper boat leaves the start first on Sunday?'
+const REAL = 'The red paper boat leaves first; the blue one is the backup.'
 const SWITCH = resendNoteText('Lumen 3', 'Lumen 2', 2, undefined, [{ text: QUESTION, at: at(1), sentBy: 'person' }])
 
 describe('the predicate: every kind of engine row', () => {
@@ -88,7 +88,7 @@ describe('the predicate: every kind of engine row', () => {
       `He saw "${CLI_ERROR_PREFIX}Prompt is too long" in the chat: Walnut compacted it and resent his message.`,
       'Prompt is too long was the cause, so I compacted the session.',
       `${CLI_ERROR_PREFIX}Request timed out on the upload page twice; I raised the client timeout and it passes now.`,
-      `${CLI_ERROR_PREFIX}You've hit your goal for the week: all four ferries are booked.`,
+      `${CLI_ERROR_PREFIX}You've hit your goal for the week: all four garden beds are watered.`,
       'This model is overloaded, the dashboard says, so I moved the batch to the night window.',
       'The adapter wrote this as its last line:\n\u26a0 agent executor error: Error 400, Message: bad key, Status: INVALID_ARGUMENT\nI rotated the key and it runs again.',
     ]
@@ -101,7 +101,7 @@ describe('the predicate: every kind of engine row', () => {
 })
 
 describe('the CLI\'s own lines, and sentences that only open like them', () => {
-  /** One line per phrasing added 2026-12-02, as Claude Code prints it (model names invented). */
+  /** One line per phrasing, as Claude Code prints it (model names invented). */
   const LINES = [
     'Request timed out', 'Request timed out.', 'Repeated 529 Overloaded errors',
     'Lumen is experiencing high load, please use /model to switch to Sonnet', 'Lumen is experiencing high load. Switch to Sonnet.',
@@ -111,15 +111,15 @@ describe('the CLI\'s own lines, and sentences that only open like them', () => {
     "You've hit your monthly spend limit.", 'You\u2019ve reached your Lumen limit.', "You've hit your team's shared budget. Switch to another model to continue.",
     "You've hit your limit \u00b7 resets 5pm", "You're out of usage credits. Switch to another model to continue.", "You're out of extra usage",
     "Claude's response exceeded the 32000 output token maximum. To configure this behavior, set the CLAUDE_CODE_MAX_OUTPUT_TOKENS environment variable.",
-    // The CLI's lines that say one more sentence after the error (review round 3).
+    // The CLI's lines that say one more sentence after the error.
     'Request timed out. Check your internet connection and proxy settings', "You're out of usage credits. /model to switch models.",
     'OAuth token revoked. Please log in again or contact your administrator', 'Credit limit reached',
   ]
-  /** Real sentences (titles, replies) that open the same way (review 2026-12-02). */
+  /** Ordinary sentences (titles, replies) that open the same way. */
   const SENTENCES = [
     'Login expired for the VPN; please sign in again', "You've hit your limit on retries, so I stopped",
     'Server is temporarily limiting requests from your IP', 'Opus is experiencing high load, so I used Sonnet',
-    "You've reached your budget for the trip planning", "You're out of usage this month on the free plan",
+    "You've reached your budget for the seed list", "You're out of usage this month on the free plan",
     'Request timed out on the staging box, retried', "Claude's response exceeded the 32000 output token maximum",
     'Request timed out. I retried it and the second try passed', 'Credit limit reached on the test card, as the plan expects',
     'OAuth token revoked. I made a new one and the sync runs again', "You're out of usage credits. I moved the job to the other account",
@@ -148,11 +148,11 @@ describe('every place that turns a row into something on a thread skips it', () 
     expect(answersFromRows(m, [his(1, QUESTION), says(20, KINDS['prompt too long'])], { wholeUntil: finished }).size).toBe(0)
   })
 
-  it('the turn that holds the error ends there: a later turn\'s words never answer him through it (review 2026-12-02)', () => {
+  it('the turn that holds the error ends there: a later turn\'s words never answer him through it', () => {
     const m = [msg('tm-1', 1, QUESTION)]
     const tool = (t: number): AnswerRow => ({ role: 'assistant', kind: 'tool', text: 'Bash', timestamp: at(t) })
     const alert = note(40, '<walnut-message kind="notification" from="Walnut" outcome="stopped" note="automated Walnut status notice">\nYour subtask stopped.\n</walnut-message>')
-    const cut = [his(1, QUESTION), says(5, 'Let me check the timetable.'), tool(6), cliError(20), alert, says(50, 'Noted: the disk task finished and freed 40 GB.')]
+    const cut = [his(1, QUESTION), says(5, 'Let me check the race list.'), tool(6), cliError(20), alert, says(50, 'Noted: the disk task finished.')]
     expect(answersFromRows(m, cut, { wholeUntil: finished }).size).toBe(0)
     // The same cut, then Walnut resends his message: the resent turn answers it, as its own turn.
     const got = answersFromRows(m, [...cut, note(60, SWITCH), says(70, REAL)], { wholeUntil: finished })
@@ -165,7 +165,7 @@ describe('every place that turns a row into something on a thread skips it', () 
 
   it('a resend hands his message again only when one of its items is his words', () => {
     expect(resendsMessage(note(60, SWITCH), { text: QUESTION, via: 'chat' })).toBe(true)
-    expect(resendsMessage(note(60, SWITCH), { text: 'Which ferry?', via: 'chat' })).toBe(false)
+    expect(resendsMessage(note(60, SWITCH), { text: 'Which paper boat?', via: 'chat' })).toBe(false)
     expect(resendsMessage(his(60, QUESTION), { text: QUESTION, via: 'chat' })).toBe(false)
     expect(resendsMessage(note(60, `Walnut compacted this conversation. ${QUESTION}`), { text: QUESTION, via: 'chat' })).toBe(false)
   })
@@ -182,7 +182,7 @@ describe('every place that turns a row into something on a thread skips it', () 
   })
 
   it('two messages of his that open alike for more than the compared opening: a resend of one never answers the other', () => {
-    const opening = 'About the harbour timetable for the long weekend, with the extra boats the council added in spring and the shuttle from the station that meets the first and the last ferry of each day: '
+    const opening = 'About the order of the paper-boat race by the library pond, with the extra boats Alice added to the list and the small flags on the bank that mark the start and the finish of each round of the race: '
     expect(opening.length).toBeGreaterThan(160)
     const a = `${opening}which boat leaves first on Saturday?`
     const b = `${opening}which boat comes back last on Monday?`
@@ -202,7 +202,7 @@ describe('every place that turns a row into something on a thread skips it', () 
   })
 
   it('a topic post: the error line is not the member\'s words', () => {
-    const wake = buildWalnutMessage({ kind: 'topic', attrs: { from: 'Topic: x', about: 'tp-aaaaaaaaaaaa', title: '1 new message' }, body: 'Robin: where are we?' })
+    const wake = buildWalnutMessage({ kind: 'topic', attrs: { from: 'Topic: x', about: 'tp-aaaaaaaaaaaa', title: '1 new message' }, body: 'Bob: where are we?' })
     const since = at(0)
     const reply = replyFromRows([{ role: 'user', text: wake, timestamp: at(1) }, cliError(5)], since, 'tp-aaaaaaaaaaaa')
     expect(reply.text).toBe('')
@@ -221,7 +221,7 @@ describe('every place that turns a row into something on a thread skips it', () 
 
 describe('an answer already stored as an error line reads as none', () => {
   it('the file store\'s read drops it and keeps a real one; the database store asks the same function', () => {
-    const file = normalizeThreads({ threads: [{ id: 'th-1', title: 'Ferry', state: 'answered', createdAt: at(1), updatedAt: at(20), messages: [
+    const file = normalizeThreads({ threads: [{ id: 'th-1', title: 'Paper boats', state: 'answered', createdAt: at(1), updatedAt: at(20), messages: [
       msg('tm-1', 1, QUESTION, { answer: { text: KINDS['safeguards refusal'], at: at(20), sid: 'sid-1' } }),
       msg('tm-2', 100, 'And on Monday?', { answer: { text: REAL, at: at(120) } }),
     ] }] }, 'node-1')

@@ -1,17 +1,16 @@
 /**
  * A note that asks nothing (task_send wake=false), and every other notice that waits to ride a
  * session's next message, survives a restart (src/core/sessions/held-notices-store.ts).
- * 2026-11-21: three such notes from a lead to one task were held in server memory only, deploys
- * restarted the server within minutes, the notes were gone, nobody was told, and op_result kept
- * reading "applied, delivery held".
+ * Notes held in server memory only would be lost on a restart with nobody told, while op_result
+ * kept reading "applied, delivery held".
  *
  * Pinned here, through the real send entry point, the real queue file and the real session store:
  *  - a held note is on disk before its send is answered, and after a restart it rides the target's
  *    next message, once (a later restart, or a replay of the same send, holds nothing again);
  *  - a riding notice and a request's deadline notice survive a restart the same way;
  *  - a task's own note (the sender is a session) is never dropped by age and is kept whole; only
- *    its target being gone with nothing going on for it drops it (since 2026-11-23: messages must
- *    not be lost, and a failed delivery is tried again);
+ *    its target being gone with nothing going on for it drops it (messages must not be lost, and
+ *    a failed delivery is tried again);
  *  - a note dropped anyway (its target session gone, a script's by its age limit) is recorded
  *    dropped and its sending session is told, riding that session's next message (or its task's
  *    session's, when the sender's own is gone); a session that took over (an engine switch's)
@@ -236,7 +235,7 @@ describe('a note dropped anyway tells its sender', () => {
     await createSessionRecord(WORKER, worker.id, 'Acme', '/tmp', { initialProcessStatus: 'idle', title: 'Worker task' });
     await linkSessionSlot(lead.id, LEAD, 'exec');
     await linkSessionSlot(worker.id, WORKER, 'exec');
-    const shared = 'The payments shard is still red and I am bisecting the change that broke it.';
+    const shared = 'The lighthouse model is still dark and Alice is checking the lamp that stopped it.';
     const long = `${shared}\n\n${'detail '.repeat(600).trim()}\nLast line of the long note.`;
     for (const [i, text] of [long, `Second note. ${shared}`].entries()) {
       const sent = await performSessionSend({ to: WORKER, text, title: `update ${i}`, callerSid: LEAD, wake: false, messageId: `qm-task-whole-${i}` });

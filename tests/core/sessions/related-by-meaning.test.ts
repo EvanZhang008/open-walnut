@@ -3,11 +3,11 @@
  * lead's or Main's create, the tasks search finds BY MEANING are listed with their deliverable,
  * first request and latest report, open ones and ones finished lately, and the caller judges.
  *
- * The cases are the dispatch audit's of 2026-11-09..16, rewritten with neutral data:
- *   - a lead creates a task in Chinese for the garden's watering contract while the open owner is
- *     titled in English ("Irrigation Contract Renewal"): no shared word, so the first leg never listed it;
- *   - a lead creates "Restore the model alias on the desktop" while the task that set up the very
- *     guard that fired finished ten days ago: a finished owner whose delivered work came back;
+ * The cases:
+ *   - a lead's create in Chinese finds an open owner titled in English ("Irrigation Hose
+ *     Layout"): they share no word, so the first leg cannot list it;
+ *   - a lead's create about a model alias finds the task that set up the alias guard, finished
+ *     inside the window: a finished owner still matters when its delivered work needs a follow-up;
  *   - a worker's own subtask is not looked up by meaning (its team's work, and it creates often).
  * Search itself is replaced: what is tested is which rows are shown and how, never a score.
  */
@@ -29,8 +29,8 @@ import {
 import type { CallerPlacement } from '../../../src/core/sessions/caller-placement.js'
 import type { Task } from '../../../src/core/types.js'
 
-// "Community garden: irrigation contract renewal and upkeep", as a lead typed it in Chinese.
-const ZH_TITLE = '\u793e\u533a\u82b1\u56ed\uff1a\u704c\u6e89\u5408\u540c\u7eed\u7b7e\u4e0e\u7ef4\u62a4\u4e8b\u52a1'
+// "Community garden: irrigation hose layout and upkeep", in Chinese.
+const ZH_TITLE = '\u793e\u533a\u82b1\u56ed\uff1a\u704c\u6e89\u6c34\u7ba1\u5e03\u5c40\u4e0e\u7ef4\u62a4\u4e8b\u52a1'
 const DAY = 86_400_000
 
 let lead = ''
@@ -58,11 +58,11 @@ beforeAll(async () => {
   await updateTaskRaw(lead, { org_role: 'lead' } as never, { source: 'test' })
   otherVp = (await addTask({ title: 'Ops VP', project: 'Ops' } as never)).task.id
   await updateTaskRaw(otherVp, { org_role: 'lead' } as never, { source: 'test' })
-  worker = (await addTask({ title: 'Club membership form for the year', project: 'Home' } as never)).task.id
-  irrigation = (await addTask({ title: 'Community garden \u00b7 Irrigation Contract Renewal', project: 'Home', description: 'Renew the irrigation service contract before it lapses.' } as never)).task.id
+  worker = (await addTask({ title: 'Shelf labels for the village library', project: 'Home' } as never)).task.id
+  irrigation = (await addTask({ title: 'Community garden \u00b7 Irrigation Hose Layout', project: 'Home', description: 'Draw where each irrigation hose runs between the beds.' } as never)).task.id
   await updateTaskRaw(irrigation, {
-    note: '## User Request\nRenew the community garden irrigation contract with the same vendor and answer the volunteers.',
-    status_report: { state: 'waiting', at: '2026-11-16T19:40:00.000Z', now: 'Quote received; waiting on the vendor to confirm the start date.' },
+    note: '## User Request\nDraw the community garden irrigation hose layout with the beds numbered and the taps marked.',
+    status_report: { state: 'waiting', at: '2026-11-16T19:40:00.000Z', now: 'First drawing done; waiting on the list of bed numbers.' },
   } as never, { source: 'test' })
   aliasGuard = (await addTask({ title: 'Subagents asked for the large model run on the small one', project: 'Ops' } as never)).task.id
   await updateTaskRaw(aliasGuard, {
@@ -97,15 +97,15 @@ afterAll(() => {
 
 describe('a lead\'s create lists what search finds by meaning, for the lead to judge', () => {
   it('Chinese words find the English-titled open owner; shown with its deliverable, first request and latest report', async () => {
-    const r = await related(callerOf(lead, 'sid-lead-1'), ZH_TITLE, 'The volunteers wrote about the dry beds.')
+    const r = await related(callerOf(lead, 'sid-lead-1'), ZH_TITLE, 'Every bed needs a hose that reaches it.')
     // Not the old finished one (past the window), not a VP.
     expect(r.map((c) => c.id)).toEqual([irrigation])
     const c = r[0]!
     expect(c.found_by).toBe('meaning')
-    expect(c.deliverable).toBe('Renew the community garden irrigation contract with the same vendor and answer the volunteers.')
-    expect(c.first_request).toBe('Renew the irrigation service contract before it lapses.')
-    expect(c.latest).toBe('2026-11-16 19:40 UTC waiting: Quote received; waiting on the vendor to confirm the start date.')
-    expect(searched[0]).toBe(`${ZH_TITLE} The volunteers wrote about the dry beds.`)
+    expect(c.deliverable).toBe('Draw the community garden irrigation hose layout with the beds numbered and the taps marked.')
+    expect(c.first_request).toBe('Draw where each irrigation hose runs between the beds.')
+    expect(c.latest).toBe('2026-11-16 19:40 UTC waiting: First drawing done; waiting on the list of bed numbers.')
+    expect(searched[0]).toBe(`${ZH_TITLE} Every bed needs a hose that reaches it.`)
   })
 
   it('a finished owner whose guard fired is listed as finished', async () => {

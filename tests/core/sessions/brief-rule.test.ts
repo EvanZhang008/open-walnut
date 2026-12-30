@@ -1,7 +1,7 @@
 /**
  * The Brief (src/core/sessions/brief.ts): Main and every lead keep a short letter for the user at
- * the top of their chat, and Walnut keeps it current. Since 2026-10-26 this covers Main, every
- * lead and every VP. Since 2026-10-31 it is a document, a plain file
+ * the top of their chat, and Walnut keeps it current. This covers Main, every
+ * lead and every VP. It is a document, a plain file
  * the node edits itself with brief_write, never asked at a turn end. This
  * ratchet keeps the rule in the default prompt of Main and of every lead (and out of a worker's),
  * the turn-end self-report free of it, and the team model the page and brief_read share.
@@ -19,7 +19,7 @@ import { briefTeam } from '../../../src/core/user-status.js'
 import type { Task } from '../../../src/core/types.js'
 
 function task(over: Partial<Task>): Task {
-  return { id: 'mt-brief-1', title: 'Plan the move', project: 'marina', phase: 'IN_PROGRESS', ...over } as Task
+  return { id: 'mt-brief-1', title: 'Plan the boat race', project: 'marina', phase: 'IN_PROGRESS', ...over } as Task
 }
 
 const promptOf = async (over: Partial<Task>) =>
@@ -34,9 +34,9 @@ describe('the Brief rule', () => {
       /update it then with brief_write/,
       /brief_read shows it, what moved since and your team's live lists/,
       /Walnut reminds you every few messages and when your team moved since you wrote it/,
-      // 2026-10-29: after a compaction a lead wrote the Brief into its reply.
+      // The Brief belongs in its document, not in a reply, also after a compaction.
       /never write the Brief into your replies/,
-      // 2026-10-30: three sections every time, each task under its own live status.
+      // Three sections every time, each task under its own live status.
       /Three sections, always all three, in this order: "### Needs you" \(what the user must decide or do\), "### Working" \(in progress\) and "### Waiting"/,
       /each task goes in the section of its own live status/,
       /One thing per line, each line starting with the <task-ref\/> of the task it is about/,
@@ -77,11 +77,11 @@ describe('the turn end asks for no Brief; brief_read gives the rules and the lis
 
 describe('lines that name no task', () => {
   it('are the item lines with no <task-ref/>; section labels are not items', () => {
-    const text = '**Needs you:**\n- Delete the six stacks?\n- <task-ref id="w1" label="Fence"/>: pick a supplier.\n\n**Work:**\n1. Login is faster now.\nA plain sentence.'
-    expect(briefItemLines(text)).toEqual(['- Delete the six stacks?', '- <task-ref id="w1" label="Fence"/>: pick a supplier.', '1. Login is faster now.', 'A plain sentence.'])
+    const text = '**Needs you:**\n- Repaint the six shelves?\n- <task-ref id="w1" label="Fence"/>: pick a supplier.\n\n**Work:**\n1. The oven timer works now.\nA plain sentence.'
+    expect(briefItemLines(text)).toEqual(['- Repaint the six shelves?', '- <task-ref id="w1" label="Fence"/>: pick a supplier.', '1. The oven timer works now.', 'A plain sentence.'])
     const owner = task({ id: 'lead', title: 'Lead', org_role: 'lead', project: 'Garden' })
     expect(briefIssues(text, owner, [owner]).filter((i) => i.kind === 'no_task').map((i) => i.line))
-      .toEqual(['- Delete the six stacks?', '1. Login is faster now.', 'A plain sentence.'])
+      .toEqual(['- Repaint the six shelves?', '1. The oven timer works now.', 'A plain sentence.'])
   })
 })
 
@@ -93,17 +93,17 @@ describe('the team and its lists', () => {
     lead, main,
     task({ id: 'g1', title: 'Plant the beds', project: 'Garden', phase_changed_at: at(5), user_status: { state: 'needs', ask: 'Which beds?' } }),
     task({ id: 's1', title: 'Label the jars', project: 'Seeds', phase: 'COMPLETE', phase_changed_at: at(10) }),
-    task({ id: 'x1', title: 'Elsewhere', project: 'Tax', phase_changed_at: at(7), parent_task_id: 'lead' }),
-    task({ id: 'o1', title: 'Other project', project: 'Tax', phase_changed_at: at(8) }),
+    task({ id: 'x1', title: 'Elsewhere', project: 'Library', phase_changed_at: at(7), parent_task_id: 'lead' }),
+    task({ id: 'o1', title: 'Other project', project: 'Library', phase_changed_at: at(8) }),
     task({ id: 'old', title: 'Old news', project: 'Garden', phase_changed_at: at(-60) }),
     // Keyed as the Org tree keys projects: case and spaces do not matter.
     task({ id: 'g2', title: 'Water the beds', project: ' garden ' }),
-    task({ id: 'm1', title: 'Main asked for this', project: 'Tax', parent_task_id: 'main' }),
-    task({ id: 'm2', title: 'Below that', project: 'Tax', parent_task_id: 'm1' }),
+    task({ id: 'm1', title: 'Main asked for this', project: 'Library', parent_task_id: 'main' }),
+    task({ id: 'm2', title: 'Below that', project: 'Library', parent_task_id: 'm1' }),
     task({ id: 'in', title: 'An Inbox task', project: '' }),
     // A plugin's own task is no one's team (Task.plugin_only), also below Main.
     task({ id: 'p1', title: 'Practice partner', project: 'Garden', plugin_only: 'practice', phase_changed_at: at(9) }),
-    task({ id: 'p2', title: 'Practice below Main', project: 'Tax', parent_task_id: 'main', plugin_only: 'practice' }),
+    task({ id: 'p2', title: 'Practice below Main', project: 'Library', parent_task_id: 'main', plugin_only: 'practice' }),
   ]
   it('a lead\'s team is its projects and every task below it; Main\'s is the leads and every task below Main', () => {
     expect(briefTeam(lead, all).map((t) => t.id).sort()).toEqual(['g1', 'g2', 'old', 's1', 'x1'])

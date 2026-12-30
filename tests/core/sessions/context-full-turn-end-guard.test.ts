@@ -2,7 +2,7 @@
  * A turn that ended on "Prompt is too long" answered nothing, so nothing may treat its end as the end
  * of the work: not a close, not a hand-on, not a quote of it as the answer.
  *
- * 2026-11-06 (task f081a055): Walnut restarted while it compacted a session that had overflowed; the
+ * 2026-11-06: Walnut restarted while it compacted a session that had overflowed; the
  * compaction finished in its host meanwhile, the old boot rule failed the recovery, the task was handed
  * back, its asker was told "Prompt is too long" as if that were the reply, and nothing was resent for
  * six hours. The recovery now looks for that compaction in its host (context-full.test.ts), and every

@@ -41,8 +41,8 @@ describe('folderProjectName', () => {
 describe('folderProjectFor', () => {
   const projects = {
     Walnut: { metadata: { default_cwd: '/home/me/walnut/' } },
-    'Hub Agent': { metadata: { default_cwd: '/work/hub' } },
-    'Hub Review': { metadata: { default_cwd: '/work/hub/' } },
+    'Seed List': { metadata: { default_cwd: '/work/garden' } },
+    'Shed Paint': { metadata: { default_cwd: '/work/garden/' } },
     Tidepool: { metadata: { default_cwd: '/elsewhere/tidepool' } },
     Loose: {},
   };
@@ -50,11 +50,11 @@ describe('folderProjectFor', () => {
   it("files under the project that declares exactly this folder", () => {
     expect(folderProjectFor(projects, '/home/me/walnut', null, isValid)).toBe('Walnut');
     // Two declarers: the first in registry order, the same pick the draft makes.
-    expect(folderProjectFor(projects, '/work/hub//', 'devbox', isValid)).toBe('Hub Agent');
+    expect(folderProjectFor(projects, '/work/garden//', 'devbox', isValid)).toBe('Seed List');
   });
 
   it("never inherits a parent folder's project", () => {
-    expect(folderProjectFor(projects, '/work/hub/teams/marina', 'devbox', isValid)).toBe('marina');
+    expect(folderProjectFor(projects, '/work/garden/beds/roses', 'devbox', isValid)).toBe('roses');
     expect(folderProjectFor(projects, '/home/me/walnut/web', null, isValid)).toBe('web');
   });
 
