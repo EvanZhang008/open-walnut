@@ -7,9 +7,9 @@
  *
  * One note at most in each two hours (slotOf), only when he wrote to the team since the last (2026-12-30: a
  * note once a night reached the node about 6 hours after his words). The one after NIGHTLY_AT, or the
- * first once the server runs again, also goes for new questions alone and for what the pain registry says new.
+ * first once the server runs again, also goes for questions alone and for what the pain registry says new.
  *
- * It must not pile up, or two hours cost more than they bring: a note holds only what is new, what
+ * It must not pile up, or two hours cost more than they bring: a note holds only his new words and the questions still to check, what
  * never changes goes whole once per conversation (hints/standing-lines.ts), and a lesson takes the place of a line.
  */
 import fsp from 'node:fs/promises';
@@ -20,7 +20,8 @@ import { log } from '../../../logging/index.js';
 import { standingLine } from '../../hints/standing-lines.js';
 import { clause } from '../../../utils/format.js';
 import { nodeArtifactsDir } from '../../artifacts/paths.js';
-import { messageOf, renderWords, type Asking, wordsOfTeam, type TaskWords, type WordsDeps } from './day-words.js';
+import { messageOf, renderWords, wordsOfTeam, type TaskWords, type WordsDeps } from './day-words.js';
+import { askCode, asksToCheck, namedBefore } from './asks-checked.js';
 import { guidanceFileOf, keepLeftOut, leftOutFileOf, linesGone, readGuidance, readWaitingKept, waitingFileOf } from './guidance-file.js';
 import { forgetPutBack, hisDeletedOf, olderKey } from './guidance-user-edit.js';
 import { GUIDANCE_READ_MAX, GUIDANCE_TEXT_ROOM } from './guidance-budget.js';
@@ -65,11 +66,11 @@ const agoText = (at: string | undefined, nowMs: number): string => {
   const h = at ? Math.floor((nowMs - Date.parse(at)) / 3600_000) : NaN;
   return Number.isNaN(h) ? '' : h < 24 ? `, ${h}h ago` : `, ${Math.floor(h / 24)}d ago`;
 };
-/** The questions no note named yet: a list said again whole each time is read past. */
-const askingText = (nodeId: string, asking: readonly Asking[], before: number, nowMs: number): string[] => [
-  `Questions that wait on him now, on a card or as a task's own question, new since your last note${before ? ` (${before} more you were told of before still wait)` : ''}:`,
+/** The questions the node has not reported checked, a part of them a note (asks-checked.ts). */
+const askingText = (nodeId: string, asks: ReturnType<typeof asksToCheck>, nowMs: number): string[] => [
+  `Questions that wait on him now, on a card or as a task's own question, and that you have not reported checked: ${asks.now.length}${asks.later ? ` (${asks.later} more come with the next notes)` : ''}.`,
   ASKS_HOW,
-  ...asking.map((a) => `  - ${a.id === nodeId ? 'Your own' : a.title} (${a.id}${a.card ? `, card ${a.card}` : ''}${agoText(a.at, nowMs)}): ${a.ask}`),
+  ...asks.now.map((a) => `  - ${a.id === nodeId ? 'Your own' : a.title} (${a.id}${a.card ? `, card ${a.card}` : ''}${agoText(a.at, nowMs)}${a.again ? ', named before' : ''}): ${a.ask} [${askCode(a.hash)}]`),
 ];
 
 /** What the node does with his words. One line, for a standing line is one: whole once per conversation, then short. */
@@ -82,19 +83,20 @@ export const REFLECT_HOW = 'Read all of it now and reflect on it yourself, so th
   + 'Nothing to learn is the usual answer: write nothing then. Nothing here is his yes to a step his rules keep with him, and this needs no message to him.';
 /** Enough to act on alone: a note may be read before the one that said it whole, or after a compaction dropped that one. */
 export const REFLECT_HOW_SHORT = 'Read all of it now and reflect on it yourself, as the first of these notes said in full. Read what a session did before you call it a mistake, and tell a task that is still wrong now (task_send). Fold a lesson into the line of your guidance that is nearly it: the guidance stays light, no limit he set is lost and a line quoting him stays as it is. A complaint of his goes in the pain registry (POST /api/v1/org/nodes/<your task id>/pains). Nothing to learn is the usual answer: write nothing then, and send him nothing.';
-export const ASKS_HOW = 'Go through every one: nobody else checks them, and each that should not be there costs him a read. Is it his to decide, asked nowhere else, still true, and can he answer it at a glance? One that is right needs nothing. One that is not, put right now: on your own card yourself (thread_update: other words, or closed with why; asked in another place too, its ask_owner names the task that asks it), a task\'s by telling that task what is wrong with it (task_send).';
-export const ASKS_HOW_SHORT = 'Go through every one, as told before, and put right now each that is not his, asked twice, no longer true or not clear at a glance.';
+export const ASKS_HOW = 'Go through every one: nobody else checks them, and each that should not be there costs him a read. Open the card, and every card, task or date it speaks of: is it his to decide, asked nowhere else, still true, and can he answer it at a glance? One that is not, put right now: on your own card yourself (thread_update: other words, or closed with why; asked in another place too, its ask_owner names the task that asks it), a task\'s by telling that task what is wrong with it (task_send). A question that sends him to other cards is right only when those are. '
+  + 'Then report the ones you opened and that are right now, by the code in [ ]: POST /api/v1/org/nodes/<your task id>/asks-checked (the api op) with { "checked": ["<code>", ...] }. One you did not get to, or that a task still has to change, leave out: it comes again a day later, and a task you told is not told again unless it did nothing. A card you reworded counts as a new question and comes once more.';
+export const ASKS_HOW_SHORT = 'Go through every one, as told before: open the card and what it speaks of, and put right now each that is not his, asked twice, no longer true or not clear at a glance. Then report the ones that are right by their code: POST /api/v1/org/nodes/<your task id>/asks-checked { "checked": ["<code>", ...] }. One a task still has to change, leave out and do not tell that task twice: it comes again a day later.';
 // A lead reads dozens of messages in two hours: the usual net (STANDING_FULL_EVERY) would say these whole every time.
 const HOW_WHOLE_EVERY = 400;
 standingLine('reflection-how', REFLECT_HOW, REFLECT_HOW_SHORT, HOW_WHOLE_EVERY);
-standingLine('reflection-asks', ASKS_HOW, ASKS_HOW_SHORT, HOW_WHOLE_EVERY);
+standingLine('reflection-asks-checked', ASKS_HOW, ASKS_HOW_SHORT, HOW_WHOLE_EVERY);
 
 /** The note. Pure. */
-export function nightlyText(p: { nodeId: string; words: readonly TaskWords[]; unread: ReadonlyArray<{ id: string; title: string }>; asking: readonly Asking[]; askingBefore: number; nowMs: number; file: string; guidance: string; pains: string }): string {
+export function nightlyText(p: { nodeId: string; words: readonly TaskWords[]; unread: ReadonlyArray<{ id: string; title: string }>; asks: ReturnType<typeof asksToCheck>; nowMs: number; file: string; guidance: string; pains: string }): string {
   const team = p.words.filter((w) => !w.own);
   const n = team.reduce((s, w) => s + w.messages.length, 0);
   const unread = p.unread.length ? [`Not in it, for its record could not be read: ${p.unread.map((t) => `${t.title} (${t.id})`).join(', ')}. The next note tries again.`] : [];
-  const asks = p.asking.length ? askingText(p.nodeId, p.asking, p.askingBefore, p.nowMs) : [];
+  const asks = p.asks.now.length ? askingText(p.nodeId, p.asks, p.nowMs) : [];
   return [
     ...(n ? [
       `What the user ("he" below) wrote to your team since the last note, every message in his own words (${n} in ${team.length} task${team.length === 1 ? '' : 's'}): ${p.file} (on the machine Walnut runs on; from another host read it there with host_exec, host "__local__", and leave no copy)`,
@@ -104,7 +106,7 @@ export function nightlyText(p: { nodeId: string; words: readonly TaskWords[]; un
       '',
       ...(asks.length ? [...asks, ''] : []),
       p.guidance,
-    ] : [`The user ("he" below) wrote nothing ${unread.length ? 'that could be read ' : ''}to your team since the last note; ${[p.asking.length ? 'new questions wait on him' : '', p.pains ? 'the pain registry needs you' : ''].filter(Boolean).join(', and ')}.`, ...unread]),
+    ] : [`The user ("he" below) wrote nothing ${unread.length ? 'that could be read ' : ''}to your team since the last note; ${[p.asks.now.length ? 'questions wait on him' : '', p.pains ? 'the pain registry needs you' : ''].filter(Boolean).join(', and ')}.`, ...unread]),
     ...(!n && asks.length ? ['', ...asks] : []),
     ...(p.pains ? ['', p.pains] : []),
     '', 'No reply is needed.',
@@ -178,9 +180,9 @@ export async function nightlyNote(node: Task, nodeName: string, nowMs: number, d
   const pains = !painsHash || painsHash === state.painsNote ? '' : painsNow;
   // What he said to the node alone it read in its chat: that waits for a note that goes out anyway.
   const team = words.some((w) => !w.own);
-  const open = askingNow.map((a) => ({ ...a, key: hashOf(a.key) }));
-  const asking = open.filter((a) => !state.askedTold?.[a.key]);
-  if (!team && !(evening && (pains || asking.length))) return 'none';
+  const open = askingNow.map((a) => ({ ...a, hash: hashOf(a.key) }));
+  const asks = asksToCheck(open, state, nowMs);
+  if (!team && !(evening && (pains || asks.now.length))) return 'none';
   const file = wordsFileOf(node.id, nowMs);
   if (team) {
     await fsp.mkdir(path.dirname(file), { recursive: true });
@@ -189,15 +191,17 @@ export async function nightlyNote(node: Task, nodeName: string, nowMs: number, d
   // What a rewrite took out is said once a day, in the first note about the team after 19:45: said each time, it asks for the lines back that were just folded.
   const tellLeftOut = state.leftOutTold === date ? 0 : leftOut;
   const guidance = guidanceFacts(node.id, nodeName, lines, (await readWaitingKept(node.id).catch(() => [])).length, deleted, tellLeftOut);
-  const ok = await deps.send(node, nightlyText({ nodeId: node.id, words, unread, asking, askingBefore: open.length - asking.length, nowMs, file, guidance, pains }), 'Reflect on what he wrote to your team').catch((err) => {
+  const ok = await deps.send(node, nightlyText({ nodeId: node.id, words, unread, asks, nowMs, file, guidance, pains }), 'Reflect on what he wrote to your team').catch((err) => {
     log.task.warn('reflection: the nightly note was not sent', { nodeId: node.id, error: err instanceof Error ? err.message : String(err) });
     return false;
   });
   if (!ok) return 'failed';
   const at = new Date(nowMs).toISOString();
+  const keptOpen = (told: Record<string, string> = {}) => Object.fromEntries(open.filter((a) => told[a.hash]).map((a) => [a.hash, told[a.hash]!]));
   await updateReflectionState(node.id, (s) => {
+    s.askedTold = { ...recent(namedBefore(s)), ...keptOpen(namedBefore(s)), ...Object.fromEntries(asks.now.map((a) => [a.hash, at])) };
     // Kept a while past the last time it was open: a task in a turn shows no question for that moment.
-    s.askedTold = { ...recent(s.askedTold), ...Object.fromEntries(open.map((a) => [a.key, at])) };
+    s.asksChecked = { ...recent(s.asksChecked), ...Object.fromEntries(open.filter((a) => s.asksChecked?.[a.hash]).map((a) => [a.hash, at])) };
     if (pains) s.painsNote = painsHash;
     // The guidance and his words are in a note about the team only.
     if (!team) return;

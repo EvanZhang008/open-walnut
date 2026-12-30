@@ -102,6 +102,10 @@ describe('org duties', () => {
     expect(rows[0]!.message).toMatch(new RegExp(`Your own \\(${node.id}, card ${card!.id}[^)]*\\): Which lamp goes on the pier\\?`))
     const file = /own words \(1 in 1 task\): (\S+)/.exec(rows[0]!.message)![1]!
     expect(await fs.readFile(file, 'utf-8')).toContain('The list starts at the bottom, start it at the top')
+    // Reported checked by the code on its line, the card is in no later note.
+    const code = /Which lamp goes on the pier\?.* \[([0-9a-f]{8})\]/.exec(rows[0]!.message)![1]!
+    expect((await api('POST', `/org/nodes/${node.id}/asks-checked`, { checked: [] })).status).toBe(400)
+    expect((await api('POST', `/org/nodes/${node.id}/asks-checked`, { checked: [code, 'nope'] })).json).toEqual({ checked: [code], unknown: ['nope'] })
     // Two hours on: only his new words, and the instructions this conversation holds in their short form.
     expect(rows[0]!.message).toContain(REFLECT_HOW)
     await fs.writeFile(path.join(WALNUT_HOME, 'user-asks', `${task.id}.json`), JSON.stringify({
@@ -114,6 +118,7 @@ describe('org duties', () => {
     const next = (await getQueue(sid)).filter((m) => m.message.includes('wrote to your team since the last note')).at(-1)!
     expect(next.message).toContain(REFLECT_HOW_SHORT)
     expect(next.message).not.toContain(REFLECT_HOW)
+    expect(next.message).not.toContain('Which lamp')
     const nextFile = /own words \(1 in 1 task\): (\S+)/.exec(next.message)![1]!
     const words = await fs.readFile(nextFile, 'utf-8')
     expect(words).toContain('And make the pier bell quieter')

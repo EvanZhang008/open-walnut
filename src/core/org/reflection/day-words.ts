@@ -22,7 +22,11 @@ const SAME_MESSAGE_MS = 2 * 60_000;
 const KEYLESS_COPY_MS = 24 * 3600_000;
 
 /** One message of his. `ids`: its record's id and the send's own, of every copy, so it is known again; `about`: the letter it answers. */
-export interface HisMessage { ids: string[]; at: string; text: string; key?: string; images?: string[]; thread?: string; about?: string }
+export interface HisMessage { ids: string[]; at: string; text: string; key?: string; images?: string[]; thread?: string; about?: string;
+  /** Filed on the task itself, so written there: a Thread's copy may have moved to another task with the Thread. */
+  onTask?: true;
+  /** The tasks that hold the other copies. */
+  alsoIn?: string[] }
 export interface TaskWords { task: Pick<Task, 'id' | 'title'>; own: boolean; messages: HisMessage[] }
 
 /** A thread as read here: his messages, and the decisions that wait on him there (ask-alike.ts decisionsAsked). */
@@ -49,16 +53,39 @@ export function messageOf(raw: unknown): HisMessage[] {
 /** One task's messages after `since` that `listed` does not hold, oldest first, each once. Pure. */
 export function mergeMessages(onTask: readonly HisMessage[], threads: ReadonlyArray<{ title: string; messages: readonly HisMessage[] }>, since: string, listed: ReadonlySet<string> = new Set()): HisMessage[] {
   // The thread's copy leads: it says which subject his words were about.
-  const all = [...threads.flatMap((t) => t.messages.map((m) => ({ ...m, thread: t.title }))), ...onTask].filter((m) => m.at > since);
+  const all: HisMessage[] = [...threads.flatMap((t) => t.messages.map((m) => ({ ...m, thread: t.title }))), ...onTask.map((m): HisMessage => ({ ...m, onTask: true }))].filter((m) => m.at > since);
   const out: HisMessage[] = [];
   for (const m of all) {
     const same = out.find((o) => (m.key && o.key ? m.key === o.key
       : o.text === m.text && String(o.images ?? '') === String(m.images ?? '') && Math.abs(Date.parse(o.at) - Date.parse(m.at)) < (m.key || o.key ? KEYLESS_COPY_MS : SAME_MESSAGE_MS)));
     if (!same) out.push({ ...m, ids: [...m.ids] });
-    else { same.ids.push(...m.ids); if (m.about) same.about ??= m.about; }
+    else { same.ids.push(...m.ids); if (m.about) same.about ??= m.about; if (m.key) same.key ??= m.key; if (m.onTask) same.onTask = true; }
   }
   return out.filter((m) => !m.ids.some((id) => listed.has(id))).sort((a, b) => a.at.localeCompare(b.at));
 }
+
+/**
+ * One message in two tasks (its Thread moved with the work, or was handed on) once: under the task he wrote it to,
+ * which names the other. Pure.
+ */
+export function onceAcrossTasks(words: readonly TaskWords[]): TaskWords[] {
+  const seen: Array<{ m: HisMessage; task: string }> = [];
+  for (const w of words) for (const m of w.messages) {
+    const at = seen.findIndex((s) => s.task !== w.task.id && sameElsewhere(s.m, m));
+    if (at < 0) { seen.push({ m, task: w.task.id }); continue; }
+    const [keep, other] = m.onTask && !seen[at]!.m.onTask ? [{ m, task: w.task.id }, seen[at]!] : [seen[at]!, { m, task: w.task.id }];
+    const thread = keep.m.thread ?? other.m.thread;
+    seen[at] = { task: keep.task, m: { ...keep.m, ids: [...new Set([...keep.m.ids, ...other.m.ids])], ...(thread ? { thread } : {}), alsoIn: [...new Set([...keep.m.alsoIn ?? [], ...other.m.alsoIn ?? [], other.task])].filter((t) => t !== keep.task) } };
+  }
+  return words.map((w) => ({ ...w, messages: seen.filter((s) => s.task === w.task.id).map((s) => s.m).sort((a, b) => a.at.localeCompare(b.at)) })).filter((w) => w.messages.length);
+}
+const differ = (a?: string, b?: string): boolean => !!a && !!b && a !== b;
+/**
+ * A copy keeps an id or the send's key; one without is the same words at the same moment, on no other Thread or letter:
+ * the same short answer to two questions a minute apart is two.
+ */
+const sameElsewhere = (a: HisMessage, b: HisMessage): boolean => a.ids.some((id) => b.ids.includes(id))
+  || (!(a.key && b.key) && !differ(a.thread, b.thread) && !differ(a.about, b.about) && a.text === b.text && String(a.images ?? '') === String(b.images ?? '') && Math.abs(Date.parse(a.at) - Date.parse(b.at)) < SAME_MESSAGE_MS);
 
 /** The tasks a node reflects on. One under another node that reflects is left to that node, so one message is read by one lead. */
 export function reflectedTeam(node: Task, all: readonly Task[], nowMs: number): Task[] {
@@ -112,7 +139,7 @@ export async function wordsOfTeam(node: Task, all: readonly Task[], since: strin
     asking.push(...askingOf(task, threads));
     if (messages.length) out.push({ task: { id: task.id, title: task.title }, own: task.id === node.id, messages });
   }
-  return { words: out.sort((a, b) => Number(a.own) - Number(b.own) || b.messages.length - a.messages.length), unread, asking: askedOnce(asking) };
+  return { words: onceAcrossTasks(out).sort((a, b) => Number(a.own) - Number(b.own) || b.messages.length - a.messages.length), unread, asking: askedOnce(asking) };
 }
 
 /** A time to the minute, still a full ISO time: the node copies it into what it files. */
@@ -123,7 +150,7 @@ const oneMessage = (m: HisMessage, taskId: string): string => {
   const words = maskSecrets(card?.words ?? m.text).trim();
   const cut = words.length > MESSAGE_MAX ? `${words.slice(0, MESSAGE_MAX)} [cut: ${words.length - MESSAGE_MAX} more characters in task ${taskId}]` : words;
   return [
-    `- ${minuteOf(m.at)}${m.thread ? ` in the thread "${m.thread}"` : ''}${m.about ? ` answering the letter "${m.about}"` : ''}: ${cut.replace(/\n/g, '\n  ') || '(a picture alone)'}`,
+    `- ${minuteOf(m.at)}${m.thread ? ` in the thread "${m.thread}"` : ''}${m.about ? ` answering the letter "${m.about}"` : ''}${m.alsoIn ? ` (also filed in task ${m.alsoIn.join(', ')})` : ''}: ${cut.replace(/\n/g, '\n  ') || '(a picture alone)'}`,
     ...(card ? [`  (his answer to: ${maskSecrets(card.ask).replace(/\s+/g, ' ').slice(0, 300)})`] : []),
     ...(m.images?.length ? [`  pictures: ${m.images.join(', ')}`] : []),
   ].join('\n');

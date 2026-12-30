@@ -15,6 +15,7 @@ import type { Task } from '../../../src/core/types.js'
 import { advanceHintState } from '../../../src/core/hints/hint-send.js'
 import { swapStandingLines } from '../../../src/core/hints/standing-lines.js'
 import { messageOf, type HisMessage, type ThreadWords } from '../../../src/core/org/reflection/day-words.js'
+import { ASKS_PER_NOTE, markAsksChecked } from '../../../src/core/org/reflection/asks-checked.js'
 import { guidanceFileOf, leftOutFileOf, waitingFileOf } from '../../../src/core/org/reflection/guidance-file.js'
 import { notePersonGuidanceEdit } from '../../../src/core/org/reflection/guidance-user-edit.js'
 import { ASKS_HOW, ASKS_HOW_SHORT, nightlyNote, REFLECT_HOW, REFLECT_HOW_SHORT, slotOf, wordsFileOf, type NightlyDeps } from '../../../src/core/org/reflection/nightly.js'
@@ -40,6 +41,10 @@ const writeGuidance = async (...lines: string[]) => {
   await fs.mkdir(path.dirname(guidanceFileOf(vp.id)), { recursive: true })
   await fs.writeFile(guidanceFileOf(vp.id), `# Team guidance\n\n${lines.map((l) => `- ${l}`).join('\n')}\n`)
 }
+
+const codesOf = (i: number) => [...sent[i]!.matchAll(/ \[([0-9a-f]{8})\]$/gm)].map((m) => m[1]!)
+/** The node reports every question of note `i` checked. */
+const check = async (i: number) => { const r = await markAsksChecked(vp.id, codesOf(i), at(19, 21)); return { checked: r.checked.length, unknown: r.unknown.length } }
 
 beforeEach(async () => { sent = []; await fs.rm(WALNUT_HOME, { recursive: true, force: true }) })
 
@@ -100,7 +105,7 @@ describe('the note', () => {
     await nightlyNote(vp, 'Marina VP', at(19, 20), deps({ [worker.id]: [said(at(19, 9), 'first')] }, { tasks }))
     const note = `<walnut-message>\n${sent[0]}\n</walnut-message>`
     const told = swapStandingLines(note, {}).told
-    expect(Object.keys(told).sort()).toEqual(['line:reflection-asks', 'line:reflection-how'])
+    expect(Object.keys(told).sort()).toEqual(['line:reflection-asks-checked', 'line:reflection-how'])
     const rec = { hintState: advanceHintState(undefined, {}, told, { now: at(19, 20) }), lastCompactUuid: undefined as string | undefined }
     rec.hintState.sends += 100
     const next = swapStandingLines(note, rec).text
@@ -108,7 +113,7 @@ describe('the note', () => {
     expect(next).toContain(ASKS_HOW_SHORT)
     expect(next).not.toContain(REFLECT_HOW)
     expect(next).not.toContain(ASKS_HOW)
-    expect(next.length).toBeLessThan(1_800)
+    expect(next.length).toBeLessThan(2_100)
     // Read alone, the short form still protects his limits.
     expect(REFLECT_HOW_SHORT).toMatch(/no limit he set is lost and a line quoting him stays/)
     rec.lastCompactUuid = 'c1'
@@ -184,18 +189,75 @@ describe('the note', () => {
     await nightlyNote(vp, 'Marina VP', at(19, 20), deps({ [worker.id]: [said(at(19, 9), 'look at the pier')] }, { tasks }))
     expect(sent[0]).toContain('  - The buoy (w-3): Paint it now? (w-3)')
     expect(sent[0]).not.toMatch(/w-4|w-5/)
-    // Named once: a new one goes alone the next evening, on a day he wrote nothing too, and an unchanged list goes not at all.
+    // Reported checked, it is named no more: a new one goes alone the next evening, on a day he wrote nothing too.
+    expect(await check(0)).toEqual({ checked: 1, unknown: 0 })
     expect(await nightlyNote(vp, 'Marina VP', at(20, 20), deps({}, { tasks }))).toBe('none')
     expect(await nightlyNote(vp, 'Marina VP', at(21, 20), deps({}, { tasks: [...tasks, asks('w-6', 'The pier')] }))).toBe('sent')
     expect(sent[1]).toContain('  - The pier (w-6): Paint it now? (w-6)')
-    expect(sent[1]).toContain('(1 more you were told of before still wait)')
-    expect(sent[1]).toContain('wrote nothing to your team since the last note; new questions wait on him.')
+    expect(sent[1]).toContain('wrote nothing to your team since the last note; questions wait on him.')
+    await check(1)
     expect(sent[1]).not.toContain('w-3')
     // The same decision in other words, after an evening its task was in a turn, is no new question.
     const kept = (ask: string, state = 'needs') => [vp, worker, asks('w-7', 'The mast', { ask, state, decision: { id: 'ask-mast', key: 'ask-mast' } })]
     expect(await nightlyNote(vp, 'Marina VP', at(22, 20), deps({}, { tasks: kept('Raise it?') }))).toBe('sent')
+    await check(2)
     await nightlyNote(vp, 'Marina VP', at(23, 20), deps({ [worker.id]: [said(at(23, 9), 'and the pier')] }, { tasks: kept('Raise it?', 'working') }))
     expect(await nightlyNote(vp, 'Marina VP', at(24, 20), deps({}, { tasks: kept('Shall I raise it now?') }))).toBe('none')
+  })
+
+  it('a question nobody reported checked comes again, a part of them a note, the ones named longest ago first', async () => {
+    const tasks = [vp, ...Array.from({ length: ASKS_PER_NOTE + 5 }, (_, i) => ({ ...worker, id: `w-1${String(i).padStart(2, '0')}`, user_status: { state: 'needs', ask: `Paint post ${i}?` } }) as unknown as Task)]
+    const posts = (i: number) => [...sent[i]!.matchAll(/Paint post (\d+)\?/g)].map((m) => Number(m[1]))
+    expect(await nightlyNote(vp, 'Marina VP', at(19, 20), deps({}, { tasks }))).toBe('sent')
+    expect(posts(0)).toEqual(Array.from({ length: ASKS_PER_NOTE }, (_, i) => i))
+    expect(sent[0]).toContain('(5 more come with the next notes)')
+    // One it did not get to is left out of its report.
+    const codes = codesOf(0)
+    expect(await markAsksChecked(vp.id, [...codes.slice(1), 'ffffffff'], at(19, 21))).toEqual({ checked: codes.slice(1), unknown: ['ffffffff'] })
+    // Two hours on it is the new ones alone, a day on the one left out too, said as named before.
+    expect(await nightlyNote(vp, 'Marina VP', at(19, 22), deps({ [worker.id]: [said(at(19, 21), 'look at the pier')] }, { tasks: [...tasks, worker] }))).toBe('sent')
+    expect(posts(1)).toEqual([15, 16, 17, 18, 19])
+    await check(1)
+    expect(await nightlyNote(vp, 'Marina VP', at(20, 20), deps({}, { tasks }))).toBe('sent')
+    expect(posts(2)).toEqual([0])
+    expect(sent[2]).toContain(', named before): Paint post 0?')
+    await check(2)
+    // Weeks later, still waiting and still checked: not named again.
+    for (let day = 21; day < 30; day++) expect(await nightlyNote(vp, 'Marina VP', at(day, 20), deps({}, { tasks }))).toBe('none')
+    await nightlyNote(vp, 'Marina VP', at(30, 20), deps({ [worker.id]: [said(at(30, 9), 'and the buoy')] }, { tasks: [...tasks, worker] }))
+    expect(sent.at(-1)).not.toContain('Paint post')
+  })
+
+  it('what an older release named comes once more: it asked for no report', async () => {
+    const tasks = [vp, { ...worker, user_status: { state: 'needs', ask: 'Which rope?' } } as unknown as Task]
+    await nightlyNote(vp, 'Marina VP', at(19, 20), deps({}, { tasks }))
+    await updateReflectionState(vp.id, (s) => { delete s.asksChecked })
+    expect(await nightlyNote(vp, 'Marina VP', at(19, 22), deps({ [worker.id]: [said(at(19, 21), 'look at the pier')] }, { tasks }))).toBe('sent')
+    expect(sent[1]).toContain('Which rope?')
+  })
+
+  it('the same answer to two letters a minute apart, in two tasks, is two', async () => {
+    const other = { ...worker, id: 'w-2', title: 'The gate' } as Task
+    const inThread = (ms: number, about: string) => ({ ...said(ms, 'Approve'), about })
+    const threads = { [worker.id]: [{ title: 'Buy the lamp', messages: [inThread(at(19, 9), 'Buy the lamp')] }], 'w-2': [{ title: 'Close the gate', messages: [inThread(at(19, 9, 1), 'Close the gate')] }] }
+    const on = { [worker.id]: [said(at(19, 9), 'Approve', 'k-1')], 'w-2': [said(at(19, 9, 1), 'Approve', 'k-2')] }
+    await nightlyNote(vp, 'Marina VP', at(19, 20), deps(on, { threads, tasks: [vp, worker, other] }))
+    expect(sent[0]).toContain('(2 in 2 tasks)')
+    expect(await fs.readFile(wordsFileOf(vp.id, at(19, 20)), 'utf-8')).not.toContain('also filed')
+  })
+
+  it('one message in two tasks, for its Thread moved, is listed once, where he wrote it; the same word to two tasks is two', async () => {
+    const other = { ...worker, id: 'w-2', title: 'The buoy' } as Task
+    const moved = said(at(19, 9), 'the buoy leans', 'k-buoy')
+    const threads = { 'w-2': [{ title: 'The leaning buoy', messages: [{ ...moved, ids: ['tm-1', 'k-buoy'] }] }] }
+    const on = { [worker.id]: [moved, said(at(19, 10), 'yes', 'k-1')], 'w-2': [said(at(19, 10), 'yes', 'k-2')] }
+    expect(await nightlyNote(vp, 'Marina VP', at(19, 20), deps(on, { threads, tasks: [vp, other, worker] }))).toBe('sent')
+    expect(sent[0]).toContain('(3 in 2 tasks)')
+    const text = await fs.readFile(wordsFileOf(vp.id, at(19, 20)), 'utf-8')
+    expect(text.match(/the buoy leans/g)).toHaveLength(1)
+    expect(text).toMatch(/## Upgrade the dock page \(w-1\)\n\n- \S+ in the thread "The leaning buoy" \(also filed in task w-2\): the buoy leans/)
+    // Neither copy comes in a later note.
+    expect(await nightlyNote(vp, 'Marina VP', at(20, 20), deps({}, { threads, tasks: [vp, other, worker] }))).toBe('none')
   })
 
   it('names each card that waits on his decision, the lead\'s own too, and a question that a card and its task both hold once', async () => {

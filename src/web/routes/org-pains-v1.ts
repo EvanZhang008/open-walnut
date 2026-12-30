@@ -16,6 +16,8 @@
  *                                          audit guards a rule no code can ({ kind: 'audit', by? })
  *   GET   /org/nodes/:id/pains-tests       → { guardRun }   the last guard run (null before the first)
  *   PUT   /org/nodes/:id/pains-tests { at, commit?, results } → { results }   a guard run's results (scripts/pain-guards.mjs)
+ *   POST  /org/nodes/:id/asks-checked { checked: [code] } → { checked, unknown }   the questions waiting on him that the
+ *                                          node opened and found right: its notes name them no more
  *
  * Writes run on the primary only, like every other org write, and record who made them.
  */
@@ -32,6 +34,21 @@ async function nodeOf(id: string): Promise<{ id: string; title: string }> {
   if (!t || (t.org_role !== 'main' && t.org_role !== 'lead')) throw new OrgError('not_found', 404, `No Main or lead task ${id}: only they keep a pain registry.`)
   return { id: t.id, title: t.title }
 }
+
+/** The questions waiting on him that the node opened and found right: its notes name them no more (reflection/asks-checked.ts). */
+orgPainsV1Router.post('/org/nodes/:id/asks-checked', async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    primaryOnly('A question is reported checked')
+    const node = await nodeOf(String(req.params.id))
+    await nodeCaller(req)
+    const { checked } = (req.body ?? {}) as { checked?: unknown }
+    if (!Array.isArray(checked) || !checked.length || !checked.every((c) => typeof c === 'string')) throw new OrgError('bad_input', 400, 'checked is the list of codes your note shows in [ ], one for each question you opened.')
+    const { markAsksChecked } = await import('../../core/org/reflection/asks-checked.js')
+    res.json(await markAsksChecked(node.id, [...new Set(checked as string[])], Date.now()))
+  } catch (err) {
+    sendError(res, next, err)
+  }
+})
 
 /** A registry it cannot read is a conflict to fix by hand (409), never written over. */
 function fail(res: Response, next: NextFunction, err: unknown): void {
