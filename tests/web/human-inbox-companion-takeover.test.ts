@@ -332,6 +332,37 @@ describe('taken over: straight to the session on its host', () => {
     expect(records()).toHaveLength(1)
   })
 
+  it('a session of the Mac on this very box (`__cloudbox__`) is a host like any other: a reply and an option reach it at once, once', async () => {
+    // Its process manager links to this box under that alias and grants it the lead while the Mac is
+    // away; it stood in a list of "the Mac's own hosts", so its letters waited for the Mac.
+    const boxSid = 'ffffffff-6666-4666-8666-ffffffffffff'
+    world.sessions.set(boxSid, { host: '__cloudbox__', cwd: '/work/marina' })
+    world.leads = new Set(['__cloudbox__'])
+    host.connected = new Set(['__cloudbox__'])
+    const talk = await seedLetter({ sessionId: boxSid, host: '__cloudbox__' })
+    for (let i = 0; i < 2; i++) {
+      const r = await reply(talk, 'Keep the blue one', 'ios-box-1')
+      expect(r.status).toBe(200)
+      expect(r.json.delivery).toMatchObject({ status: 'queued', sessionId: boxSid })
+    }
+    const pick = await seedLetter({ sessionId: boxSid, host: '__cloudbox__' })
+    const a = await api('POST', `/human-inbox/${pick}/answer`, { actionId: 'b' })
+    expect(a.status).toBe(200)
+    expect(a.json.delivery).toMatchObject({ status: 'queued', sessionId: boxSid })
+    expect(host.sends.map((x) => [x.host, x.sid])).toEqual([['__cloudbox__', boxSid], ['__cloudbox__', boxSid]])
+    expect(records().map((x) => x.kind)).toEqual(['inbox-reply-direct', 'inbox-reply-direct'])
+  })
+
+  it('the box\'s own process manager still hears the Mac (no lead): its letters wait for the Mac', async () => {
+    const boxSid = 'ffffffff-7777-4777-8777-ffffffffffff'
+    world.sessions.set(boxSid, { host: '__cloudbox__', cwd: '/work/marina' })
+    world.leads = new Set()
+    host.connected = new Set(['__cloudbox__'])
+    const id = await seedLetter({ sessionId: boxSid, host: '__cloudbox__' })
+    expectHeld(await reply(id, 'Keep the blue one', 'ios-box-2'))
+    expect(host.sends).toEqual([])
+  })
+
   it('two taps at once deliver once', async () => {
     const id = await seedLetter()
     const [a, b] = await Promise.all([reply(id, 'Ship it', 'ios-double-1'), reply(id, 'Ship it', 'ios-double-1')])

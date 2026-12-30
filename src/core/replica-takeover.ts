@@ -60,13 +60,19 @@ export async function takeoverState(now = Date.now()): Promise<TakeoverState> {
   return { on: true };
 }
 
-/** The Mac's own hosts: a session there is reached only through the Mac (bridge-send.ts refuses them too). */
-const MAC_SIDE_HOSTS = new Set(['__local__', '__cloudbox__', '__cloud__']);
+/**
+ * Where a letter turn is never handed over: the Mac itself (only the Mac reaches its sessions) and this
+ * box's own sessions (`__cloud__`, no letter of the Mac's is theirs). The Mac's sessions on this box
+ * (`__cloudbox__`) are a host like any other: their process manager keeps a bridge to this box and grants
+ * it the lead while the Mac is away, so the checks below hold for them too. Only the Mac's tunnel starts
+ * that process manager: after a restart of this box there is no bridge, and the turn waits for the Mac.
+ */
+const NEVER_HANDED_OVER = new Set(['__local__', '__cloud__']);
 
 export interface TakeoverHost { host: string; cwd?: string; model?: string; stopRequest?: unknown }
 
 /**
- * Where a taken-over turn of `sessionId` goes: its host, when that is not the Mac's, its daemon is
+ * Where a taken-over turn of `sessionId` goes: its host, when that is not the Mac itself, its daemon is
  * on this box's bridge and this box leads it. Null: the turn waits for the Mac. `lead: false` only
  * asks for a host this box can question (whether an earlier delivery reached the CLI).
  */
@@ -78,7 +84,7 @@ export async function takeoverHost(sessionId: string, opts: { lead?: boolean } =
   } catch {
     return null;
   }
-  if (!target || MAC_SIDE_HOSTS.has(target.host)) return null;
+  if (!target || NEVER_HANDED_OVER.has(target.host)) return null;
   const [{ bridgeForHost }, { getBackupLeader }] = await Promise.all([
     import('../web/ws/bridge-registry.js'),
     import('./leader/backup-leader.js'),
