@@ -290,17 +290,18 @@ struct OrgThreadsView: View {
         if let places, places.offered { OrgThreadPlacesKey(places: places) { choosePlaces($0, from: places, proxy: proxy) } }
     }
 
-    /// Nothing for him in what he chose: that and no more, and the way back.
+    /// Nothing for him in what he chose: that and no more, and the way back. `waiting`: as `emptyText`'s.
     @ViewBuilder
-    private func placesEmpty(_ places: OrgThreadPlaces.Now, proxy: ScrollViewProxy) -> some View {
+    private func placesEmpty(_ places: OrgThreadPlaces.Now, waiting: Int, proxy: ScrollViewProxy) -> some View {
         if places.choice.picks {
-            placesNote(OrgThreadPlaces.noneWords(places.tree, places.choice), key: "Show all", id: "org.threads.places.none") {
+            placesNote(OrgThreadPlaces.noneWords(places.tree, places.choice, waiting: waiting), key: "Show all", id: "org.threads.places.none") {
                 var c = places.choice
                 c.only = nil; c.kind = .all
                 choosePlaces(c, from: places, proxy: proxy)
             }
         } else if places.hiddenHere == 0 {
-            placesNote("Nothing for you outside what you hid.", key: "Show it", id: "org.threads.places.none") {
+            placesNote(waiting > 0 ? "\(OrgThreadApprovalsModel.waitingWords(waiting)) below." : "Nothing for you outside what you hid.",
+                       key: waiting > 0 ? "Show what is hidden" : "Show it", id: "org.threads.places.none") {
                 choosePlaces(OrgThreadPlaces.showHiddenHere(places.choice), from: places, proxy: proxy)
             }
         }
@@ -424,7 +425,7 @@ struct OrgThreadsView: View {
                 } else if forHimNone, let expected = OrgThreadModel.unreadCount(serverCount: store.shownCount, nodeCount: nodeShown, read: (grouped.part ? everything : byServer).open.count) {
                     unreadable(expected)
                 } else if forHimNone, let places, grouped.part {
-                    placesEmpty(places, proxy: proxy)
+                    placesEmpty(places, waiting: folded.count, proxy: proxy)
                 } else if forHimNone {
                     emptyText(sections, waiting: folded.count)
                 }

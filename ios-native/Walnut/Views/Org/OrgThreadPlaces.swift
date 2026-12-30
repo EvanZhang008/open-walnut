@@ -274,9 +274,9 @@ enum OrgThreadPlaces {
         return all.isEmpty ? "Filter" : all.joined(separator: ", ")
     }
 
-    /// What an empty choice says: where, and what he looks for there.
-    static func noneWords(_ tree: [Place], _ c: Choice) -> String {
-        let what = c.kind == .decide ? "Nothing to decide" : c.kind == .read ? "Nothing to read" : "Nothing for you"
+    /// What an empty choice says: where, and what he looks for there; `waiting` approvals on cards in the folds, that.
+    static func noneWords(_ tree: [Place], _ c: Choice, waiting: Int) -> String {
+        let what = waiting > 0 ? OrgThreadApprovalsModel.waitingWords(waiting) : c.kind == .decide ? "Nothing to decide" : c.kind == .read ? "Nothing to read" : "Nothing for you"
         return c.only.map { "\(what) in \(find(tree, $0)?.label ?? "that place") now." } ?? "\(what) now."
     }
 

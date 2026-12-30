@@ -129,7 +129,8 @@ final class OrgThreadPlacesTests: XCTestCase {
         let n = P.now(rows + [filed], sections: .init(triage: [filed], open: rows), viewer: .lead, name: "Home VP", choice: kitchenOnly, memory: .init())
         XCTAssertTrue(n.sections.part)
         XCTAssertEqual(n.sections.triage.map(\.id), ["new"])
-        XCTAssertEqual(P.noneWords(n.tree, kitchenOnly), "Nothing for you in Kitchen now.")
+        XCTAssertEqual(P.noneWords(n.tree, kitchenOnly, waiting: 0), "Nothing for you in Kitchen now.")
+        XCTAssertEqual(P.noneWords(n.tree, kitchenOnly, waiting: 1), "1 approval waits for you in Kitchen now.")
         XCTAssertEqual(n.brings(.none), ["a", "e", "f", "g", "new"])
     }
 
