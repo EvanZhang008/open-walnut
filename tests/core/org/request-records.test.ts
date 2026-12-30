@@ -92,6 +92,61 @@ describe.each([['the JSON files', false], ['the Threads database', true]] as con
     const t = await read(node, a); holds(t)
     for (const r of had) expect(t.reqs).toContainEqual(expect.objectContaining({ id: r.id, said: r.said, ...(r.sawTo ? { sawTo: r.sawTo } : {}) }))
   })
+
+  it.each(['before', 'after'])('words of his nobody answered are in no Request of the card that asks they are merged into, written %s its question', async (when) => {
+    const node = `garden-req-${++n}`, asks = async () => { const id = (await his(node, 'Is the hedge cut?')).thread.id; await agent(node, id, { state: 'needs', ask: 'Cut it low?', reply: 'It is two metres high.', options: [{ label: 'Low' }, { label: 'High' }], user_kind: 'user_own', user_kind_why: 'It is his garden.' }); return id }
+    let mine: Any, a = ''
+    if (when === 'before') { mine = await his(node, 'The gate squeaks'); a = await asks() } else { a = await asks(); mine = await his(node, 'The gate squeaks') }
+    const b = mine.thread.id, had = [...(await read(node, a)).reqs, ...(await read(node, b)).reqs]
+    expect(had.length).toBe(2)
+    await store.mergeThread(node, b, a, `task:${node}`, { sameDecision: true } as Any); later()
+    const t = await read(node, a), place = (id: string) => t.messages.find((m: Any) => m.id === id).in
+    expect(new Set(t.reqs.map((r: Any) => r.id))).toEqual(new Set(had.map((r) => r.id)))
+    expect(place(mine.message.id)).toBe(mine.message.id)
+    expect(new Set([t.opener, ...t.messages].flatMap((h: Any) => h?.replies ?? []).filter((r: Any) => r.kind === 'ask').map((r: Any) => r.in))).toEqual(new Set([had.find((r) => r.id !== mine.message.id)!.id]))
+  })
+
+  it('what an older release answered counts, on the next write and on the step alike', async () => {
+    const node = `garden-req-${++n}`, id = (await his(node, 'Is the pump on?')).thread.id
+    await agent(node, id, { state: 'answered', reply: 'It is on.' })
+    const more = (await his(node, 'And the hose?', id)).message.id, was = await read(node, id)
+    await agent(node, id, { state: 'answered', reply: 'The hose is coiled.' })
+    const said = (await read(node, id)).reqs, its = new Set(was.messages.flatMap((m: Any) => [m.in, ...(m.replies ?? []).map((r: Any) => r.id)]))
+    // As that release leaves it: its reply names no Request, and the records are those of before.
+    const old = (t: Any): Any => ({ ...t, reqs: was.reqs, messages: t.messages.map((m: Any) => ({ ...m, ...(m.replies ? { replies: m.replies.map((r: Any) => { if (its.has(r.id)) return r; const { in: _in, ...x } = r; return x }) } : {}) })) })
+    const step = recordsPut(old(JSON.parse(JSON.stringify(await read(node, id)))), (x) => x as Any, Date.now()).made as Any
+    expect(step.reqs).toEqual(said)
+    await store.writeThreadsFor(node, (cur: Any) => ({ file: { ...cur, threads: cur.threads.map((t: Any) => (t.id === id ? old(t) : t)) } }) as Any)
+    const next = (await his(node, 'Good, and the tap?', id)).message.id, t = await read(node, id); holds(t)
+    const rec = (m: string) => t.reqs.find((r: Any) => r.id === t.messages.find((x: Any) => x.id === m).in)
+    const seen = t.messages.findIndex((m: Any) => m.id === rec(more).sawTo)
+    expect(seen).toBeGreaterThanOrEqual(t.messages.findIndex((m: Any) => m.id === more))
+    expect(rec(next).sawTo).not.toBe(next)
+  })
+
+  it.each(['the later message', 'the first message'])('a split inside one Request leaves two, and what is said of one is not said of the other: %s leaves', async (which) => {
+    const node = `garden-req-${++n}`, f = await his(node, 'Dig the beds.'), id = f.thread.id, m1 = f.message.id, m2 = (await his(node, 'And how deep?', id)).message.id
+    await agent(node, id, { state: 'working', reply: 'I dig them.' })
+    const one = (await read(node, id)).reqs
+    expect(one).toMatchObject([{ id: m1, said: 'wip' }])
+    await store.splitThread(node, id, which.startsWith('the first') ? m1 : m2, `task:${node}`); later()
+    const other = (await store.readThreads(node)).threads.find((t) => t.id !== id)!.id, recs = async (): Promise<Any[]> => [...(await read(node, id)).reqs, ...(await read(node, other)).reqs]
+    for (const x of [id, other]) holds(await read(node, x))
+    let all = await recs()
+    expect(new Set(all.map((r) => r.id)).size).toBe(2)
+    expect(all.map((r) => r.said)).toEqual(['wip', 'wip'])
+    // The id stays with the message it is named after.
+    for (const x of [id, other]) for (const m of (await read(node, x)).messages) if (m.id === m1) expect(m.in).toBe(m1)
+    await agent(node, other, { state: 'answered', reply: 'A spade deep.' }); await his(node, 'Good.', id)
+    all = await recs()
+    expect(all.map((r) => r.said)).toEqual(['wip', 'done'])
+    for (const x of [id, other]) holds(await read(node, x))
+    // What he wrote before the split was seen on both cards, and only his newest is not.
+    for (const x of [id, other]) { const t = await read(node, x); expect(t.reqs[0].sawTo).toBe(t.messages.find((m: Any) => [m1, m2].includes(m.id)).id) }
+    await store.mergeThread(node, other, id, `task:${node}`)
+    const t = await read(node, id); holds(t)
+    expect(new Set(t.reqs.map((r: Any) => r.id)).size).toBe(t.reqs.length)
+  })
 })
 
 describe('the step for older cards', () => {

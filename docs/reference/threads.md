@@ -454,7 +454,8 @@ install with Threads on has it (`threads_requests` ended on, 2026-12-25).
   `in`. A record says what the agent said of it: `said` (`wip`, `done`, `snoozed`), `sawTo` (the user's newest message there the agent had
   before it as it wrote) and `with` (the tasks it was handed to). What the user writes changes no record: his message is newer than
   `sawTo`, and that is all. Words that hand his message on, or hold it, leave its Request `wip` until the result comes or a line says
-  done. A record keeps its id through a merge, a split and a move. Written beside the older fields; no reader asks it yet.
+  done. A record keeps its id through a merge, a split and a move; split inside one Request, each part keeps what was said and the card
+  with the message it is named after keeps the id. Words of two merged cards that only stand side by side are in two (`byCard`). Written beside the older fields; no reader asks it yet.
 - **Who writes**: one pure layer, `src/core/org/thread-requests-write.ts` `withRequests`, inside the
   one threads write (`threads-store.ts` `mutateThreads`; guard
   `tests/core/org/thread-requests-funnel-guard.test.ts`). It reads what the write changed: a message

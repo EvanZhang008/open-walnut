@@ -8,9 +8,10 @@
  * recordsNow reads them off a card stored before there were any: the Requests are those the card draws (request-groups.ts). A question of his
  * that waits by the rules of then, with no words of the agent after it in its Request, still waits; any other the agent has seen, so nothing
  * old begins to wait. One whose result is still to come (it went to a task, or got holding words) is at work, whatever was said since. His pick
- * is in the Request of the decision it answered, and words of his no Request was drawn for are in the one that went on then. Pure.
+ * is in the Request of the decision it answered, and words of his no Request was drawn for are in the one that went on then. On a card two were
+ * merged into, words that only stand beside a Request of the other card are in one of their own (byCard). Pure.
  */
-import { drawnRequests, FIRST_POST, newestRequestAt } from './request-groups.js';
+import { drawnRequests, FIRST_POST, newestRequestAt, type DrawnRequest } from './request-groups.js';
 import { isTold, validReplies, type ThreadReply } from './thread-requests.js';
 import { unreadByNode } from './thread-requests-edit.js';
 import { nodeStands, pickedOf, unansweredOf, withOthers, type Status5Thread } from './thread-status5.js';
@@ -23,7 +24,7 @@ export interface RequestRecord { id: string; n: number; title?: string; about?: 
 export interface RequestRead extends RequestRecord { his: string[]; replies: string[]; /** Of `his`, those the agent gave holding words or handed on, whose result has not come. */ held?: string[] }
 export interface Records { requests: RequestRead[]; /** Which Request each message is in, his and the agent's. */ in: ReadonlyMap<string, string>; /** Messages in none. */ none: string[] }
 
-type His = { id: string; at: string; arrivedAt?: string; replies?: unknown; req?: number; reqNode?: string; re?: string; answers?: { ask_id: string }; onQuestion?: { askId?: string; under?: string }; reactsTo?: { req: number; reqNode?: string }; answer?: { interim?: boolean; handedTo?: readonly string[]; handedSettledAt?: string } };
+type His = { id: string; at: string; arrivedAt?: string; replies?: unknown; req?: number; reqNode?: string; re?: string; answers?: { ask_id: string }; onQuestion?: { askId?: string; under?: string }; reactsTo?: { req: number; reqNode?: string }; answer?: { interim?: boolean; handedTo?: readonly string[]; handedSettledAt?: string; text?: string }; mergedFrom?: string; asks?: string; sameAs?: string; followsTo?: string; apartFrom?: unknown; replyTo?: unknown };
 
 /** Where a message of his is that the card draws in no Request: with the decision it answered, else with what it acted on, else in the Request that went on as he wrote. */
 function placeLess(m: His, msgs: readonly His[], post: { req?: number; reqNode?: string; replies?: unknown } | undefined, home: ReadonlyMap<string, number>, t: Status5Thread): number | undefined {
@@ -34,9 +35,33 @@ function placeLess(m: His, msgs: readonly His[], post: { req?: number; reqNode?:
   return then === undefined ? undefined : home.get(then);
 }
 
+/**
+ * A Request the card draws, by the card each message was written on: words of his that stand in it only because of when he wrote them, which no
+ * number, title, answer or box puts there, are no part of it where a merge brought the two together; nor is what he typed under them since. Pure.
+ */
+function byCard(r: DrawnRequest, byId: ReadonlyMap<string, His>): DrawnRequest[] {
+  const its = r.ids.flatMap((id) => byId.get(id) ?? []);
+  if (new Set(its.map((m) => m.mergedFrom)).size < 2) return [r];
+  const near = (m: His): boolean => !m.asks?.trim() && !m.onQuestion && !m.answers && !m.reactsTo && !m.sameAs && !m.followsTo && !m.apartFrom && !(m.re ? r.ids.includes(m.re) : m.replyTo) && !m.answer?.text?.trim() && !validReplies(m.replies).length
+    && !its.some((x) => x !== m && x.mergedFrom !== m.mergedFrom && (x.sameAs === m.id || x.followsTo === m.id || (m.req !== undefined && x.req === m.req && x.reqNode === m.reqNode)));
+  const home = r.first ? undefined : (its.find((m) => !near(m)) ?? its.at(-1)!).mergedFrom, out = new Map<string, string>();
+  for (const m of its) {
+    const under = m.re === undefined ? undefined : out.get(m.re);
+    if (under !== undefined ? !m.onQuestion && !m.answers && !m.asks?.trim() : near(m) && m.mergedFrom !== home) out.set(m.id, under ?? m.mergedFrom ?? '');
+  }
+  const parts = [...new Set(out.values())].map((of): DrawnRequest => ({ ids: r.ids.filter((id) => out.get(id) === of), times: 1, n: 0 }));
+  return [...parts, { ...r, ids: r.ids.filter((id) => !out.has(id)) }];
+}
+
+/** The Requests of `t` as the card draws them, but for those of two merged cards that only stand side by side (byCard). */
+export function requestsApart(t: Status5Thread): DrawnRequest[] {
+  const byId = new Map((t.messages as unknown as readonly His[]).map((m) => [m.id, m]));
+  return drawnRequests(t as never).flatMap((r) => byCard(r, byId));
+}
+
 export function recordsNow(t: Status5Thread, now: number): Records {
   const msgs = t.messages as unknown as readonly His[], post = t.opener as { id?: string; replies?: unknown } | undefined;
-  const drawn = drawnRequests(t as never), home = new Map<string, number>(), at = new Map<string, number>();
+  const byId = new Map(msgs.map((m) => [m.id, m])), drawn = requestsApart(t), home = new Map<string, number>(), at = new Map<string, number>();
   drawn.forEach((r, i) => { for (const id of r.ids) home.set(id, i); });
   const drawnIn = new Map(home);
   const requests = drawn.map((r): RequestRead => ({ id: r.ids[0] === FIRST_POST ? post?.id ?? FIRST_POST : r.ids[0]!, n: r.n, ...(r.title ? { title: r.title } : {}), ...(r.about ? { about: r.about } : {}), his: [], replies: [], said: 'done' }));
@@ -52,7 +77,7 @@ export function recordsNow(t: Status5Thread, now: number): Records {
   for (const r of validReplies(post?.replies)) put(r, home.get(FIRST_POST));
   for (const m of msgs) for (const r of validReplies(m.replies)) put(r, home.get(m.id));
   // A pick on a card that is over was taken up. What waits in no Request a card draws wakes none now.
-  const waits = new Set(t.closed ? [] : [...unansweredOf(t), ...(t.state === 'answered' || nodeStands(t, {}) === 'done' ? [] : pickedOf(t))]), out = new Set(withOthers(t)), byId = new Map(msgs.map((m) => [m.id, m]));
+  const waits = new Set(t.closed ? [] : [...unansweredOf(t), ...(t.state === 'answered' || nodeStands(t, {}) === 'done' ? [] : pickedOf(t))]), out = new Set(withOthers(t));
   // A card its agent put aside, with what he asked there: the agent has it, and it is put aside, not at work.
   const aside = t.state === 'pending' && nodeStands(t, {}) === 'wait';
   requests.forEach((q, i) => {
@@ -70,15 +95,16 @@ export function recordsNow(t: Status5Thread, now: number): Records {
   return { requests, in: new Map([...at].map(([id, i]) => [id, requests[i]!.id])), none };
 }
 
-/** A write as the records take it. `moves`: it only moves things, or is a press of his, so nobody said anything. `line`: its card line for this card, with the numbers it named. `earlier`: the records of the task's cards before it, by id. */
-export interface RecordsWrite { was?: OrgThread; at: string; moves: boolean; line?: { reqs?: readonly number[]; kind?: string; done?: true } | null; earlier: ReadonlyMap<string, RequestRecord> }
+/** A write as the records take it. `moves`: it only moves things, or is a press of his, so nobody said anything. `line`: its card line for this card, with the numbers it named. `earlier`: the records of the task's cards before it, by id. `seen`: the agent had this message of his before it (seenIn). `goesOn`: which card a record goes on at (recordsGoOn). */
+export interface RecordsWrite { was?: OrgThread; at: string; moves: boolean; line?: { reqs?: readonly number[]; kind?: string; done?: true } | null; earlier: ReadonlyMap<string, RequestRecord>; seen: (id: string) => boolean; goesOn?: ReadonlyMap<string, string> }
 
 type Msg = OrgThread['messages'][number] & { in?: string; req?: number };
 const repliesOf = (h: object | undefined): Array<ThreadReply & { in?: string }> => validReplies((h as { replies?: unknown } | undefined)?.replies);
 
 /**
  * `t` with its Requests kept as records and `in` on each message, as the write `w` leaves them.
- *   - A record goes on under its id while a message that was in it is in the Request, on this card or on the one it came from.
+ *   - A record goes on under its id while a message that was in it is in the Request: the card's own first, else the one of the card it came
+ *     from. Where a Request was split over two cards, each part keeps what was said and one of them the id (recordsGoOn).
  *   - Where the agent wrote, the Requests it is about stand as the card does by its word: those its line names and those its words went
  *     into, else the one going on (that of his newest message it had). `sawTo` is then his newest message there that has reached the agent.
  *   - Words that hand his message on, or hold it, leave its Request at work until the result comes, unless a line of the agent said done after it.
@@ -98,14 +124,20 @@ export function withRecords(t: OrgThread, w: RecordsWrite): OrgThread {
   }
   const stands: RequestRecord['said'] = snoozedNow(t as never, nowMs) ? 'snoozed' : t.state === 'answered' || t.state === 'needs' ? 'done' : 'wip';
   // Handed on or held in this write, and no line of the agent said done of it.
+  // Words the agent wrote through an older release, which keeps no records: its Request stands as the older fields say.
+  const unkept = new Set([t.opener, ...msgs].flatMap(repliesOf).flatMap((r) => (r.id && r.by !== 'human' && r.in === undefined && !isNew(r.id) ? [r.id] : [])));
   const wasHeld = new Set((w.was?.messages ?? []).flatMap((m) => (m.answer?.interim ? [m.id] : []))), lineDone = w.line?.kind === 'answer' || !!w.line?.done;
   const heldNow = (id: string): boolean => !wasHeld.has(id) && !lineDone && !(t.state === 'answered' && (t.lineState ?? '') > byId.get(id)!.at);
-  const given = new Map<string, string>(), taken = new Set<string>();
+  const given = new Map<string, string>(), taken = new Set<string>(), gone = !!w.was?.movedTo || !!w.was?.mergedInto, own = new Map(gone ? [] : (w.was?.reqs ?? []).map((r) => [r.id, r]));
+  const mine = (id: string): boolean => !taken.has(id) && (w.goesOn?.get(id) ?? t.id) === t.id;
+  // The last of these the agent had, up to the first it had not: also where the message it was named by went to another card.
+  const sawIn = (his: readonly string[]): string | undefined => { const not = his.findIndex((id) => inWas.has(id) && !w.seen(id)); return (not < 0 ? his : his.slice(0, not)).filter(w.seen).at(-1); };
   const kept = requests.map((q): RequestRecord => {
-    const { his, replies, said, sawTo, held, with: to, ...rest } = q, before = [...his, ...replies].flatMap((id) => w.earlier.get(inWas.get(id) ?? '') ?? []).find((r) => !taken.has(r.id));
-    const id = before?.id ?? q.id, asked = his.length > 0 && his.every(isNew) && !before;
+    const { his, replies, said, sawTo, held, with: to, ...rest } = q, all = [...his, ...replies], from = [...new Set(all.flatMap((id) => inWas.get(id) ?? []))];
+    const its = [own, w.earlier].flatMap((of) => from.flatMap((id) => of.get(id) ?? [])), before = its.find((r) => !taken.has(r.id)) ?? its[0];
+    const id = [before?.id, q.id, ...all].find((x) => x !== undefined && mine(x)) ?? q.id, asked = his.length > 0 && his.every(isNew) && !before;
     taken.add(id); given.set(q.id, id);
-    const is = about.includes(q) ? { said: stands, sawTo: his.filter(reached).at(-1) } : before ? { said: before.said, sawTo: before.sawTo && his.includes(before.sawTo) ? before.sawTo : undefined } : asked && !w.moves ? { said: 'done' as const, sawTo: undefined } : { said, sawTo };
+    const is = about.includes(q) ? { said: stands, sawTo: his.filter(reached).at(-1) } : before && !replies.some((id) => unkept.has(id)) ? { said: before.said, sawTo: sawIn(his) } : asked && !w.moves ? { said: 'done' as const, sawTo: undefined } : { said, sawTo };
     if (!w.moves && is.said === 'done' && held?.some(heldNow)) Object.assign(is, { said: 'wip', sawTo: his.filter(reached).at(-1) });
     return { ...rest, id, said: is.said, ...(is.sawTo ? { sawTo: is.sawTo } : {}), ...(to && is.said !== 'done' ? { with: to } : {}) };
   });
@@ -118,5 +150,41 @@ export function withRecords(t: OrgThread, w: RecordsWrite): OrgThread {
   return { ...rest, messages, ...(opener ? { opener } : {}), ...(kept.length ? { reqs: kept } : {}) } as OrgThread;
 }
 
-/** Every record of `threads`, by id: what a write reads a Request by that came from another card of the task. */
-export const recordsOf = (threads: readonly OrgThread[]): Map<string, RequestRecord> => new Map(threads.flatMap((t) => (Array.isArray(t.reqs) ? t.reqs : [])).map((r) => [r.id, r]));
+const away = (t: OrgThread): boolean => !!t.movedTo || !!t.mergedInto;
+/** Every record of `threads`, by id: what a write reads a Request by that came from another card of the task. A card merged away keeps an older copy, which no card left here says over. */
+export const recordsOf = (threads: readonly OrgThread[]): Map<string, RequestRecord> => new Map([...threads.filter(away), ...threads.filter((t) => !away(t))].flatMap((t) => (Array.isArray(t.reqs) ? t.reqs : [])).map((r) => [r.id, r]));
+
+/**
+ * The card each record goes on at whose messages this write left on two (a split inside one Request), by record id: the one that holds the
+ * message it is named after, else the one it was on. The other part gets an id of its own, so no card reads what is said of the other. Pure.
+ */
+export function recordsGoOn(was: readonly OrgThread[], now: readonly OrgThread[]): Map<string, string> {
+  const had = new Map(was.map((t) => [t.id, t])), here = now.filter((t) => !away(t)), changed = here.filter((t) => had.get(t.id) !== t), out = new Map<string, string>();
+  const inOf = (t: OrgThread): Set<string> => new Set([...(t.messages as Msg[]), ...[t.opener, ...t.messages].flatMap(repliesOf)].flatMap((x) => x.in ?? []));
+  const keeps = (t: OrgThread | undefined, id: string): boolean => !!t && !away(t) && !!t.reqs?.some((r) => r.id === id);
+  const held = changed.map((t) => ({ t, ids: inOf(t) }));
+  for (const id of new Set(held.flatMap(({ t, ids }) => [...ids].filter((x) => !keeps(had.get(t.id), x))))) {
+    const on = [...held.filter((h) => h.ids.has(id)).map((h) => h.t), ...here.filter((t) => had.get(t.id) === t && keeps(t, id))];
+    if (on.length > 1) out.set(id, (on.find((t) => (t.messages as Msg[]).some((m) => m.id === id && m.in === id)) ?? on.find((t) => keeps(had.get(t.id), id)) ?? on[0]!).id);
+  }
+  return out;
+}
+
+/** Which messages of his the agent had, by the records of `threads`: those of a Request up to its `sawTo`. */
+export function seenIn(threads: readonly OrgThread[]): (id: string) => boolean {
+  const build = (): Set<string> => {
+    const out = new Set<string>();
+    for (const t of threads) {
+      if (away(t) || !Array.isArray(t.reqs)) continue;
+      const saw = new Map(t.reqs.map((r) => [r.id, r.sawTo])), past = new Set<string>();
+      for (const m of [...(t.messages as Msg[])].reverse()) {
+        if (m.in === undefined) continue;
+        if (saw.get(m.in) === m.id) past.add(m.in);
+        if (past.has(m.in)) out.add(m.id);
+      }
+    }
+    return out;
+  };
+  let all: Set<string> | undefined;
+  return (id) => (all ??= build()).has(id);
+}
