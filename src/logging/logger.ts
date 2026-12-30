@@ -292,6 +292,7 @@ process.on('exit', flushLogBufferSync);
 export function initFileLogger(): void {
   // Best-effort: a temp dir that takes no folder (read-only, full) costs the log file, never the
   // start (2026-12-30: a released server ended here). A flush tries again.
+  dirEnsured = false;
   ensureLogDir();
   pruneOldLogs(LOG_KEEP_DAYS);
   // A replica (the companion, a host server or replica) runs for weeks: it prunes
