@@ -23,6 +23,7 @@ import { closeThreadsDb } from '../../../src/core/org/threads-db.js'
 import { noteHandedOn } from '../../../src/core/org/thread-handed-on.js'
 import * as store from '../../../src/core/org/threads-store.js'
 import { writtenByTurn } from '../../../src/core/org/turn-wrote.js'
+import { applyReplyCards } from '../../../src/core/org/reply-card.js'
 import { refreshPromptInputs } from '../../../src/core/sessions/prompt-inputs.js'
 
 type Any = any
@@ -92,6 +93,25 @@ describe.each([['the JSON files', false], ['the Threads database', true]] as con
     const t = await read(node, id); holds(t)
     expect(t.reqs.map((r: Any) => r.sawTo)).not.toContain(after)
     expect(t.reqs[0].sawTo).toBe(f.message.id)
+  })
+
+  it('one reply on two Requests: each stands as its own words say, and one it says nothing of was not had', async () => {
+    const line = (id: string, words: string, attrs: string) => `<walnut-card open="${id}"/>\n${words}\n<walnut-card thread="${id}" ${attrs}/>`
+    const pump = (id: string, state: string) => line(id, 'It runs since noon.', `state="${state}" continues="#1"`), seal = (id: string) => line(id, 'The wide one.', 'state="done" continues="#2"')
+    for (const [name, of, stand, waits] of [
+      ['both done', (id: string) => `${pump(id, 'done')}\n\n${seal(id)}`, ['done', 'done'], 0],
+      ['one at work, one done', (id: string) => `${pump(id, 'wip')}\n\n${seal(id)}`, ['wip', 'done'], 0],
+      ['one done, the other left', (id: string) => pump(id, 'done'), ['done', 'done'], 1],
+      ['one at work, the other left', (id: string) => pump(id, 'wip'), ['wip', 'done'], 1],
+    ] as const) {
+      const node = `garden-req-${++n}`, id = (await his(node, 'Is the pump running?')).thread.id, two = (await his(node, 'Which seal does it take?')).thread.id
+      await store.mergeThread(node, two, id, 'human'); later()
+      const reply = of(id), after = new Date(Date.now() - 600_000).toISOString(), endedAt = now()
+      await applyReplyCards({ task: { id: node, title: 'Pond', threads_on: true } as Any, sessionId: `sid-${node}`, reply, replies: [reply], endedAt, turn: { after, upTo: endedAt } as Any }); later()
+      const t = await read(node, id); holds(t)
+      expect(t.reqs.map((r: Any) => r.said), name).toEqual(stand)
+      expect(t.reqs.filter((r: Any) => !r.sawTo).length, name).toBe(waits)
+    }
   })
 
   it('a line that only says done, written after he wrote again, has what stood there when its turn ended', async () => {

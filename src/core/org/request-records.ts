@@ -131,17 +131,25 @@ export function withRecords(t: OrgThread, w: RecordsWrite): OrgThread {
   // One he wrote after the agent said these words was not before it, though a turn's end files them later.
   const reached = (id: string): boolean => !unreadByNode(byId.get(id)!) && (saidAt === undefined || byId.get(id)!.at <= saidAt);
   const closes = !w.moves && !!t.closed && t.closed.by !== 'human' && t.closed.at !== w.was?.closed?.at;
-  const about = w.moves ? [] : closes ? [...requests] : requests.filter((q) => q.his.some((id) => w.line?.reqs?.includes(byId.get(id)!.req ?? 0)) || q.replies.some((id) => words.has(id)) || q.his.some((id) => answers.has(id)));
+  const named = (q: RequestRead): boolean => q.his.some((id) => w.line?.reqs?.includes(byId.get(id)!.req ?? 0));
+  const about = w.moves ? [] : closes ? [...requests] : requests.filter((q) => named(q) || q.replies.some((id) => words.has(id)) || q.his.some((id) => answers.has(id)));
   if (!w.moves && !about.length && t.by !== 'human' && (w.line || w.was?.state !== t.state)) {
     const last = msgs.filter((m) => !unreadByNode(m)).at(-1)?.id, going = requests.find((q) => last !== undefined && q.his.includes(last)) ?? requests.at(-1);
     if (going) about.push(going);
   }
   const stands: RequestRecord['said'] = closes ? 'done' : snoozedNow(t as never, nowMs) || putAside(t as unknown as Status5Thread) ? 'snoozed' : t.state === 'answered' || t.state === 'needs' ? 'done' : 'wip';
-  // Handed on or held in this write, and no line of the agent said done of it.
+  // One the line does not name, answered in the same reply: as the words said there read, whatever the card goes on with.
+  const saysOf = (q: RequestRead): RequestRecord['said'] => {
+    if (closes || (w.line ? !w.line.reqs || named(q) : w.was?.state !== t.state)) return stands;
+    const last = wrote.filter((r) => q.replies.includes(r.id!)).at(-1), its = q.his.filter((id) => answers.has(id));
+    return last ? (last.kind === 'update' ? 'wip' : 'done') : its.length ? (its.some((id) => byId.get(id)!.answer?.interim) ? 'wip' : 'done') : stands;
+  };
+  // Handed on or held in this write, and no line of the agent said done of it. Words that stand for another Request hold nothing here.
   // Words the agent wrote through an older release, which keeps no records: its Request stands as the older fields say.
   const unkept = new Set([t.opener, ...msgs].flatMap(repliesOf).flatMap((r) => (r.id && r.by !== 'human' && r.in === undefined && !isNew(r.id) ? [r.id] : [])));
   const wasHeld = new Set((w.was?.messages ?? []).flatMap((m) => (m.answer?.interim ? [m.id] : []))), lineDone = w.line?.kind === 'answer' || !!w.line?.done;
-  const heldNow = (id: string): boolean => !wasHeld.has(id) && !lineDone && !(t.state === 'answered' && (t.lineState ?? '') > byId.get(id)!.at);
+  const holdsIt = (m: Msg): boolean => !!m.answer?.handedTo?.length || !m.answer?.text || standsFor(m, m.answer.text);
+  const heldNow = (id: string): boolean => !wasHeld.has(id) && !lineDone && holdsIt(byId.get(id)!) && !(t.state === 'answered' && (t.lineState ?? '') > byId.get(id)!.at);
   const given = new Map<string, string>(), taken = new Set<string>(), gone = !!w.was?.movedTo || !!w.was?.mergedInto, own = new Map(gone ? [] : (w.was?.reqs ?? []).map((r) => [r.id, r]));
   const mine = (id: string): boolean => !taken.has(id) && (w.goesOn?.get(id) ?? t.id) === t.id;
   // The last of these the agent had, up to the first it had not: also where the message it was named by went to another card.
@@ -153,7 +161,7 @@ export function withRecords(t: OrgThread, w: RecordsWrite): OrgThread {
     const its = [own, w.earlier].flatMap((of) => from.flatMap((id) => of.get(id) ?? [])), before = its.find((r) => !taken.has(r.id)) ?? its[0];
     const id = [before?.id, q.id, ...all].find((x) => x !== undefined && mine(x)) ?? q.id, asked = his.length > 0 && his.every(isNew) && !before;
     taken.add(id); given.set(q.id, id);
-    const is = about.includes(q) ? { said: stands, sawTo: filed.length && !wrote.length && !closes ? sawIn(his) : his.filter(reached).at(-1) } : before && !replies.some((id) => unkept.has(id)) ? { said: before.said, sawTo: sawIn(his) } : asked && !w.moves ? { said: 'done' as const, sawTo: undefined } : { said, sawTo: w.moves ? sawTo : hadOf(his, sawTo) };
+    const is = about.includes(q) ? { said: saysOf(q), sawTo: filed.length && !wrote.length && !closes ? sawIn(his) : his.filter(reached).at(-1) } : before && !replies.some((id) => unkept.has(id)) ? { said: before.said, sawTo: sawIn(his) } : asked && !w.moves ? { said: 'done' as const, sawTo: undefined } : { said, sawTo: w.moves ? sawTo : hadOf(his, sawTo) };
     if (!w.moves && is.said === 'done' && held?.some(heldNow)) Object.assign(is, { said: 'wip', sawTo: his.filter(reached).at(-1) });
     return { ...rest, id, said: is.said, ...(is.sawTo ? { sawTo: is.sawTo } : {}), ...(to && is.said !== 'done' ? { with: to } : {}) };
   });
