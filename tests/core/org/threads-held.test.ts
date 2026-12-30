@@ -8,7 +8,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { OrgThread } from '../../../src/core/org/threads-model.js'
 import {
-  CREATED_LINES_MAX, HELD_LINES_MAX, NO_DESCRIPTION, NO_TLDR, THREADS_HELD_MAX_BYTES, changedByOthers, createdAnswer, foreignChanges, heldIdentity, heldStateOf, threadsHeldText,
+  BENEATH_HEAD, CREATED_LINES_MAX, HELD_LINES_MAX, NO_DESCRIPTION, NO_TLDR, THREADS_HELD_MAX_BYTES, changedByOthers, createdAnswer, foreignChanges, heldIdentity, heldStateOf, threadsHeldText,
   type HeldRow, type ThreadsHeldState,
 } from '../../../src/core/org/threads-held.js'
 import { choiceOptions } from '../../helpers/choice-card.js'
@@ -98,6 +98,26 @@ describe('the inventory text', () => {
     const s = heldStateOf(NODE, [thread(1, { closed: { how: 'acked', at: at(5), by: 'human' } })], [], NOW)
     expect(threadsHeldText(s)).toBeNull()
     expect(heldIdentity(s, undefined, undefined)).toBeNull()
+  })
+
+  it('names the open threads of tasks below after its own, those changed last first, in the same room, and never as a change', () => {
+    const rows = (n: number) => Array.from({ length: n }, (_, i) => ({ id: `th-${hex(500 + i)}`, title: `Shed shelf ${i}`, updatedAt: at(i), latest: 'Sawing', task: { id: 'sub-task-2', title: 'Shelves' } }))
+    const own = heldStateOf(NODE, [thread(1, DECIDE), thread(2)], [below(7)], NOW), text = threadsHeldText({ ...own, beneath: rows(2) })!, lines = text.split('\n')
+    expect(lines.slice(0, 5)).toEqual(threadsHeldText(own)!.split('\n').slice(0, 5))
+    expect(lines.slice(lines.indexOf(BENEATH_HEAD), lines.indexOf(BENEATH_HEAD) + 3)).toEqual([BENEATH_HEAD, `- ${rows(1)[0]!.id} "Shed shelf 0": Sawing (task "Shelves" sub-task-2)`, `- ${rows(2)[1]!.id} "Shed shelf 1": Sawing (task "Shelves" sub-task-2)`])
+    // Many of them: its own all stand, and the list says it is not the whole.
+    const many = threadsHeldText({ ...own, beneath: rows(80) })!, shown = many.split('\n').filter((l) => l.startsWith('- '))
+    expect(Buffer.byteLength(many, 'utf8')).toBeLessThanOrEqual(THREADS_HELD_MAX_BYTES)
+    expect(shown.length).toBeLessThanOrEqual(HELD_LINES_MAX)
+    for (const n of [1, 2, 7]) expect(many).toContain(thread(n).id)
+    expect(many).toContain(`and ${83 - shown.length} more: thread_list (with task="<its id>" a task below's).`)
+    // One opened there is no news of its own: the list says it when it is due.
+    const key = heldIdentity(own, undefined, undefined)!
+    expect(heldIdentity({ ...own, beneath: rows(3) }, key, 5, at(1), NOW)).toBe(key)
+    // A node that holds none itself hears of them.
+    const none = { ...heldStateOf(NODE, [], [], NOW), beneath: rows(1) }
+    expect(threadsHeldText(none)).toContain(rows(1)[0]!.id)
+    expect(heldIdentity(none, undefined, undefined)).not.toBeNull()
   })
 
   it('stays within its line and byte caps, the rest a count that points to thread_list', () => {

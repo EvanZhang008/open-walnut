@@ -37,6 +37,7 @@ import { cardOpenLine } from '../../lib/card-tag.js';
 import { cutEnd } from '../text-cut.js';
 import { waitsOnHisDecision } from './thread-one-matter.js';
 import type { Work5 } from './thread-status5.js';
+import type { BeneathRow } from './threads-held.js';
 import { pageWordsOf } from './thread-status5-served.js';
 
 /** `description`: absent when none was given, so a thread it takes keeps its own. */
@@ -151,21 +152,21 @@ export const CHOICE_LIST_BYTES = 6_000;
 
 /**
  * One compact line per open thread: `th-... [status on his page] "title": tldr` (`work`: entryInputsFor of its node). One that waits on his decision is
- * marked (DECIDES_MARK): his chat never goes on it as an `into` (review 2026-12-20 B7). Past
+ * marked (DECIDES_MARK): his chat never goes on it as an `into` (review 2026-12-20 B7). `below`: those of other tasks, after its own. Past
  * CHOICE_LIST_BYTES (a node with many open threads, or titles in a script of 3 bytes a character),
  * the rest are one last line of their ids, so the session still sees every one (review 2026-12-20 C17). Pure.
  */
-export function chatChoiceLines(threads: readonly OrgThread[], now: number = Date.now(), work: Work5 = {}): string[] {
-  const lines: string[] = [];
+export function chatChoiceLines(threads: readonly OrgThread[], now: number = Date.now(), work: Work5 = {}, below: readonly BeneathRow[] = []): string[] {
+  const lines: string[] = [], all = [...threads, ...below];
   let used = 0;
-  for (const [i, t] of threads.entries()) {
+  for (const [i, t] of all.entries()) {
     const title = JSON.stringify(cutToWidth(t.title.replace(/\s+/g, ' ').trim(), CHOICE_TITLE_MAX));
     const tldr = t.latest?.trim() ? `: ${cutToWidth(t.latest.replace(/\s+/g, ' ').trim(), CHOICE_TLDR_MAX)}` : '';
-    const line = `${t.id} [${pageWordsOf(t, now, work)}]${waitsOnHisDecision(t) ? ` ${DECIDES_MARK}` : ''} ${title}${tldr}`;
+    const line = 'messages' in t ? `${t.id} [${pageWordsOf(t, now, work)}]${waitsOnHisDecision(t) ? ` ${DECIDES_MARK}` : ''} ${title}${tldr}` : `${t.id} (on task ${t.task.id}) ${title}${tldr}`;
     // Printed as a JSON string in the list, with its comma.
     const cost = Buffer.byteLength(JSON.stringify(line), 'utf8') + 1;
     if (used + cost > CHOICE_LIST_BYTES) {
-      const rest = threads.slice(i);
+      const rest = all.slice(i);
       lines.push(`and ${rest.length} more open, by id (thread_get reads one): ${rest.map((x) => x.id).join(' ')}`);
       break;
     }
@@ -176,8 +177,9 @@ export function chatChoiceLines(threads: readonly OrgThread[], now: number = Dat
 }
 
 /** The receipt's words on the other open threads it lists (open_threads), and the merge if they are one matter. Pure. */
-export function chatChoiceWords(n: number, newId: string): string {
-  return ` You hold ${n} other open thread${n === 1 ? '' : 's'} (open_threads): if it is one of their matters, ${joinWords(newId, '<its id>')}.`;
+export function chatChoiceWords(n: number, newId: string, below = 0): string {
+  const held = [...(n ? [`You hold ${n} other open thread${n === 1 ? '' : 's'}`] : []), ...(below ? [`${n ? 'other' : 'Other'} tasks hold ${below}`] : [])].join(', ');
+  return ` ${held} (open_threads): if it is one of their matters, ${joinWords(newId, '<its id>')}.`;
 }
 
 /** The words the session reads after his messages went on an open thread (`into`). Pure. */

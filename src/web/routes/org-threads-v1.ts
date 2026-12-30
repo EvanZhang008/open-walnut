@@ -89,7 +89,7 @@ import { resolveThreadCaller, type ThreadCaller } from '../../core/org/thread-ca
 import { heldAsChat } from '../../core/org/thread-agent-files-switch.js'
 import { coversNow } from '../../core/org/thread-keep-one.js'
 import { unreadHere } from '../../core/org/unread-here.js'
-import { beforeMerge, leftSaid, noteLeft } from '../../core/org/thread-merge-left.js'
+import { beforeMerge, leftSaid, noteLeft, otherWayWords } from '../../core/org/thread-merge-left.js'
 import type { MergeOf } from '../../core/org/merge-message.js'
 import { movedAway, ThreadError, THREAD_ID_RE, THREAD_MESSAGE_ID_RE, sortedThreads, type OpenThreadInput, type OrgThread, type ThreadPatch, type ThreadSource, type ThreadState, type ThreadWriter } from '../../core/org/threads-model.js'
 import { boxRefOf, drewToOf, QUESTION_CHANGED } from '../../core/org/box-ref.js'
@@ -958,10 +958,10 @@ async function openForHisChat(res: Response, taskId: string, b: Record<string, u
   const opened = await writtenByTurn(turn, () => open.openChatThread(taskId, { ...input, ...apart, ...(heldId ? { id: heldId } : {}) }, by, sid, replay, pick))
   log.task.info('org thread opened for his chat', { taskId, threadId: opened.thread.id, took: opened.took.map((m) => m.id), ...(pick ? { named: pick } : {}), replay })
   // The other open threads, the same lines a list gave, so it judges itself whether the new one repeats one.
-  const others = choices.filter((t) => t.id !== opened.thread.id)
-  const held = others.length ? { open_threads: open.chatChoiceLines(others, undefined, await entryInputsFor(taskId)) } : null
+  const others = choices.filter((t) => t.id !== opened.thread.id), below = await (await import('../../core/org/threads-held.js')).othersToJoin(taskId), listed = others.length + below.length
+  const held = listed ? { open_threads: open.chatChoiceLines(others, undefined, await entryInputsFor(taskId), below) } : null
   const toFix = labelNote(opened.thread.id, { title: opened.thread.title, tldr: input.tldr, description: opened.thread.description, latest: opened.thread.latest, latestCut: opened.thread.latestCut })
-  res.status(201).json({ task_id: taskId, thread: await projected(taskId, opened.thread), took: opened.took.map((m) => ({ id: m.id, ...(m.req !== undefined ? { req: m.req } : {}) })), words: `${open.chatOpenedWords(opened, input.tldr)}${others.length ? open.chatChoiceWords(others.length, opened.thread.id) : ''}`, ...(held ?? {}), ...(toFix ? { to_fix: toFix } : {}) })
+  res.status(201).json({ task_id: taskId, thread: await projected(taskId, opened.thread), took: opened.took.map((m) => ({ id: m.id, ...(m.req !== undefined ? { req: m.req } : {}) })), words: `${open.chatOpenedWords(opened, input.tldr)}${listed ? open.chatChoiceWords(others.length, opened.thread.id, below.length) : ''}`, ...(held ?? {}), ...(toFix ? { to_fix: toFix } : {}) })
 }
 
 /**
@@ -1235,7 +1235,7 @@ orgThreadsV1Router.patch('/tasks/:id/threads/:thread', leaderOnly, route(async (
   if (titles) thread = await writeRequestCalls(...titledAt)
   const joined = joinFor ? await joinFor.write(() => writtenByTurn(opTurn(source, 'thread_update', req.headers['x-walnut-op-id']), () => patchThread(task.id, id, joinBranch!, by, source, { author: true, told }))) : null
   if (joined) thread = joined.thread
-  const merged = mergeInto || joined?.joined ? id : undefined
+  let merged = mergeInto || joined?.joined ? id : undefined
   let mergedOn: { task: string; title: string } | undefined
   let leftFrom: MergeOf = { id }
   let leftUnsaid: string | undefined
@@ -1248,21 +1248,24 @@ orgThreadsV1Router.patch('/tasks/:id/threads/:thread', leaderOnly, route(async (
     const turn = await callerTurn(req, task, by)
     const before = await beforeMerge({ writer: task.id, id, into: mergeInto, by, left: leftOpen, opts: { ...(combineWords ? { userWords: combineWords } : {}), ...(turn ? { replyTurn: turn } : {}), ...(sameDecision ? { sameDecision: true } : {}) } })
     if (before.refusal) throw before.refusal
+    // The one that goes, and the one it goes under: which stays is Walnut's to read off what they hold (core/org/thread-merge-way.ts keptInstead).
     leftFrom = before.from
+    const { from: { id: goes }, into: keeps } = before
+    if (before.stays) { merged = goes; leftUnsaid = otherWayWords(before, leftOpen) }
     // A thread another node holds: merged there when the target lives there too, else refused (core/org/thread-elsewhere.ts).
-    const elsewhere = await (await import('../../core/org/thread-elsewhere.js')).mergeElsewhere({ writer: task.id, id, into: mergeInto, by, ...(combineWords ? { userWords: combineWords } : {}), ...(sameDecision ? { sameDecision: true } : {}) })
+    const elsewhere = await (await import('../../core/org/thread-elsewhere.js')).mergeElsewhere({ writer: task.id, id: goes, into: keeps, by, ...(combineWords ? { userWords: combineWords } : {}), ...(sameDecision ? { sameDecision: true } : {}) })
     if (elsewhere) {
-      mergedOn = { task: elsewhere.node, title: elsewhere.title }
+      if (elsewhere.node !== task.id) mergedOn = { task: elsewhere.node, title: elsewhere.title }
       thread = elsewhere.thread
     } else {
       // A target on another task of this task's tree: this thread moves there and is merged there (thread-tree-merge.ts).
       const { mergeAcrossNodes } = await import('../../core/org/thread-tree-merge.js')
-      const across = await mergeAcrossNodes({ from: task, threadId: id, intoId: mergeInto, by, opts: { ...(turn ? { replyTurn: turn } : {}), ...(sameDecision ? { sameDecision: true } : {}) } })
+      const across = await mergeAcrossNodes({ from: task, threadId: goes, intoId: keeps, by, opts: { ...(turn ? { replyTurn: turn } : {}), ...(sameDecision ? { sameDecision: true } : {}) } })
       if (across) mergedOn = across.on
-      thread = across ? across.thread : await mergeThread(task.id, id, mergeInto, by, { ...(combineWords ? { userWords: combineWords } : {}), ...(turn ? { replyTurn: turn } : {}), ...(sameDecision ? { sameDecision: true } : {}) })
+      thread = across ? across.thread : await mergeThread(task.id, goes, keeps, by, { ...(combineWords ? { userWords: combineWords } : {}), ...(turn ? { replyTurn: turn } : {}), ...(sameDecision ? { sameDecision: true } : {}) })
     }
   }
-  if (mergeInto && leftOpen && thread) {
+  if (mergeInto && leftOpen && !leftUnsaid && thread) {
     const on = mergedOn?.task ?? task.id
     const noted = await noteLeft({ node: on, into: thread.id, from: leftFrom, left: leftOpen, by, source, turn: opTurn(source, 'thread_update', req.headers['x-walnut-op-id']) })
     thread = noted.thread ?? thread

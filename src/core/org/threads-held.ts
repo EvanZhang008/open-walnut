@@ -12,7 +12,9 @@
  *     below's, or one handed to it: handedToTask) marked with that task, and its one line
  *     (TL;DR); rides the `threads-held` message hint (hint-registry.ts) at session start, after a
  *     compaction (the restatement goes through it), every 10 messages and 4 hours after the last
- *     whole list; a change through someone else is told as that change alone (`threadsHeldChangeText`);
+ *     whole list; a change through someone else is told as that change alone (`threadsHeldChangeText`).
+ *     After them, in the same room, the other open threads of the tasks below (`beneath`): a lead opened
+ *     a second thread for a matter a task below had one for, which no list of its had named;
  *   - the create answer (`createdAnswer`): after thread_create, the node's other open threads, those
  *     of the tasks the new one names and those handed to it, with how to join the new one to one of them.
  * No word comparison picks or orders a line. The readers (threadsHeldFor, createdAnswerFor) never throw.
@@ -35,12 +37,17 @@ import { describeCall, labelGaps, labelMark, shortTldrCall, type LabelGap } from
 /** One open thread as the texts show it; `task`: the task below (or named) that holds it. */
 export interface HeldRow { id: string; title: string; /** Its status on his page (thread-status5.ts). */ status: ThreadStatus5; updatedAt: string; task?: { id: string; title: string }; latest?: string; /** His unread replies on it. */ unread?: number; /** What an own thread's label lacks (thread-label-check.ts labelGaps). */ gaps?: LabelGap[] }
 
+/** An open thread of a task below that the node's list does not show (nothing of it waits on him there): the matter may live on it already. */
+export type BeneathRow = Pick<HeldRow, 'id' | 'title' | 'updatedAt' | 'latest'> & { task: NonNullable<HeldRow['task']> };
+
 export interface ThreadsHeldState {
   node: string;
   /** The node's own open threads. */
   own: HeldRow[];
   /** The open threads of other tasks on its list: of tasks below (thread-popup.ts poppedThreadsFor), and handed to it (handedToTask). */
   below: HeldRow[];
+  /** The other open threads of the tasks below, newest change first: in the whole list alone, so one opened there is no change to tell. */
+  beneath?: readonly BeneathRow[];
   /** Its own threads closed in the last 24 hours (a move to another node is no close). */
   closedDay: number;
   /**
@@ -87,8 +94,8 @@ const cut = (s: string, n: number): string => {
   const chars = Array.from(s.replace(/\s+/g, ' ').trim());
   return chars.length > n ? `${chars.slice(0, n - 1).join('').trimEnd()}\u2026` : chars.join('');
 };
-const newestFirst = (a: HeldRow, b: HeldRow): number => b.updatedAt.localeCompare(a.updatedAt);
-const onTask = (r: HeldRow): string => (r.task ? ` (task ${JSON.stringify(cut(r.task.title, TASK_CUT))} ${r.task.id})` : '');
+const newestFirst = (a: Pick<HeldRow, 'updatedAt'>, b: Pick<HeldRow, 'updatedAt'>): number => b.updatedAt.localeCompare(a.updatedAt);
+const onTask = (r: Pick<HeldRow, 'task'>): string => (r.task ? ` (task ${JSON.stringify(cut(r.task.title, TASK_CUT))} ${r.task.id})` : '');
 const rowOf = (t: OrgThread, now: number, work: Work5, task?: HeldRow['task']): HeldRow => {
   const unread = unreadHere(t, now).read.length;
   // A thread of a task below is asked for its description on that task's own list, not on this one.
@@ -100,7 +107,7 @@ const unreadOf = (r: HeldRow): string => (r.unread ? ` [${r.unread} unread by hi
 /** An own row's one mark for what its label lacks; `room`: whether the list still marks one more (LABEL_MARKS_MAX). */
 const markOf = (r: HeldRow, room: boolean): string => (r.gaps?.length && room ? ` ${labelMark(r.gaps)}` : '');
 /** A row's one line after its title ('' for a task below's with none). */
-const tldrOf = (r: HeldRow): string => (r.latest ? `: ${cut(r.latest, LATEST_CUT)}` : r.task ? '' : `: ${NO_TLDR}`);
+const tldrOf = (r: Pick<HeldRow, 'latest' | 'task'>): string => (r.latest ? `: ${cut(r.latest, LATEST_CUT)}` : r.task ? '' : `: ${NO_TLDR}`);
 /**
  * An own thread with no one line yet (opened before every thread got one at its open, or by his message): the list
  * says so, and its head asks the node to write each (2026-12-18, the user: "is this thread itself not
@@ -181,13 +188,16 @@ export function heldStateOf(node: string, threads: readonly OrgThread[], below: 
 /** What a node's card line does to a thread of a task below, as to any node's (card-line-below.ts; 2026-12-19: any task writes any thread). */
 export const BELOW_WRITES = 'write there only a result or a decision; progress: its tldr (thread_update)';
 
+/** The head over the open threads of tasks below that wait on nothing of his. */
+export const BENEATH_HEAD = 'On tasks below, a new subject may be one of these:';
+
 /** The inventory text, within THREADS_HELD_MAX_BYTES; null for a node with no open thread. Pure. */
 export function threadsHeldText(s: ThreadsHeldState): string | null {
-  const all = [...s.own, ...s.below];
-  if (!all.length) return null;
+  const all = [...s.own, ...s.below], beneath = s.beneath ?? [];
+  if (!all.length && !beneath.length) return null;
   const maxBytes = THREADS_HELD_MAX_BYTES;
   const counts = GROUPS.map((g) => ({ ...g, n: all.filter((r) => g.of.includes(r.status)).length })).filter((g) => g.n);
-  const head = `Your ${all.length} open threads by the status his page shows (thread_get reads one): ${counts.map((g) => `${g.n} ${g.head}`).join(', ')}`
+  const head = !all.length ? 'You hold no open thread. Check a new subject against these:' : `Your ${all.length} open threads by the status his page shows (thread_get reads one): ${counts.map((g) => `${g.n} ${g.head}`).join(', ')}`
     + `${s.below.length ? ` (${s.below.length} held by other tasks, each marked with its task: ${BELOW_WRITES})` : ''}; ${s.closedDay} closed in the last 24 hours. Check a new subject against them.${tldrAsk(s.own)}`;
   const pile = s.stale?.() ?? null;
   const ended = tasksDoneLine(s.tasksDone ?? []);
@@ -196,15 +206,18 @@ export function threadsHeldText(s: ThreadsHeldState): string | null {
     const rows = g.of.flatMap((s) => all.filter((r) => r.status === s).sort(newestFirst));
     return rows.length ? [{ head: `${g.head}${g.say ?? ''}:` }, ...rows.map((r) => ({ row: r }))] : [];
   });
+  // The node's own first: with many tasks below, theirs take the room that is left, those changed last before the others.
+  const theirs = beneath.length ? [{ head: BENEATH_HEAD }, ...beneath.map((r) => ({ beneath: r }))] : [];
   // An own thread whose label lacks a piece: the first LABEL_MARKS_MAX shown are marked, the ask's line counts all.
   const toFix = s.own;
   const render = (n: number): string => {
     let shown = 0, marked = 0;
     const out: string[] = [head];
-    for (const l of lines) {
+    for (const l of [...lines, ...theirs]) {
       if ('head' in l) { if (shown < n) out.push(l.head); continue; }
       if (shown >= n) continue;
       shown++;
+      if ('beneath' in l) { out.push(`- ${l.beneath.id} ${JSON.stringify(cut(l.beneath.title, TITLE_CUT))}${tldrOf(l.beneath)}${onTask(l.beneath)}`); continue; }
       const mark = markOf(l.row, marked < LABEL_MARKS_MAX);
       if (mark) marked++;
       out.push(`- ${l.row.id} ${JSON.stringify(cut(l.row.title, TITLE_CUT))}${tldrOf(l.row)}${unreadOf(l.row)}${mark}${onTask(l.row)}`);
@@ -213,9 +226,9 @@ export function threadsHeldText(s: ThreadsHeldState): string | null {
     const kept = out.filter((x, i) => i === 0 || x.startsWith('- ') || (out[i + 1] ?? '').startsWith('- '));
     // The tidy ask and the description ask are kept whatever the cut: the list gives way to them.
     const ask = labelAsk(toFix, marked);
-    return [...kept, ...(all.length > shown ? [`and ${all.length - shown} more: thread_list.`] : []), ...(ask ? [ask] : []), ...(ended ? [ended] : []), ...(pile ? [staleLine(pile)] : [])].join('\n');
+    return [...kept, ...(all.length + beneath.length > shown ? [`and ${all.length + beneath.length - shown} more: thread_list${beneath.length ? ' (with task="<its id>" a task below\'s)' : ''}.`] : []), ...(ask ? [ask] : []), ...(ended ? [ended] : []), ...(pile ? [staleLine(pile)] : [])].join('\n');
   };
-  for (let n = Math.min(all.length, HELD_LINES_MAX); n >= 0; n--) {
+  for (let n = Math.min(all.length + beneath.length, HELD_LINES_MAX); n >= 0; n--) {
     const text = render(n);
     if (Buffer.byteLength(text, 'utf8') <= maxBytes) return text;
   }
@@ -280,7 +293,7 @@ export function heldChangedSince(s: ThreadsHeldState, toldHash: string | undefin
  * no open thread. `sinceTold`: messages since it was last told (none: never); `toldAt`: when. Pure.
  */
 export function heldIdentity(s: ThreadsHeldState | null | undefined, toldHash: string | undefined, sinceTold: number | undefined, toldAt?: string, nowMs: number = Date.now(), wholeAt: string | undefined = toldAt): string | null {
-  if (!s || (!s.own.length && !s.below.length)) return null;
+  if (!s || (!s.own.length && !s.below.length && !s.beneath?.length)) return null;
   const now = keyOf(s);
   const told = parseKey(toldHash);
   if (!told || toldHash === undefined) return now;
@@ -349,9 +362,11 @@ export function createdAnswer(newId: string, rows: readonly HeldRow[]): { open_t
   return { open_threads: out, same_matter: `If the new thread is the same matter as one of these open threads, join them: ${join}.` };
 }
 
+/** The threads of other tasks a node hears of: those its list shows (`rows`), and the other open ones of the tasks below it. */
+interface Others { rows: ReadonlyArray<OwnedThread>; beneath: readonly BeneathRow[] }
 /** The threads below shown on a node, read at most once per this long (a send to a busy node reads them on every message). */
 const BELOW_TTL_MS = 30_000;
-const belowCache = new Map<string, { at: number; chars: number; rows: ReadonlyArray<OrgThread & { owner?: { task_id: string; title: string } }> }>();
+const belowCache = new Map<string, Others & { at: number; chars: number }>();
 /** Lets go of every read older than its 30 s: a node that stopped getting messages holds nothing. */
 function dropStaleBelow(now: number): void {
   for (const [id, hit] of belowCache) if (now - hit.at >= BELOW_TTL_MS) belowCache.delete(id);
@@ -376,22 +391,38 @@ type OwnedThread = OrgThread & { owner?: { task_id: string; title: string } };
  * wait on him, and the results its own threads carry: the route's read), and those handed to it
  * (handedToTask).
  */
-export async function belowOf(nodeId: string, now: number = Date.now()): Promise<ReadonlyArray<OwnedThread>> {
+export const belowOf = async (nodeId: string, now: number = Date.now()): Promise<ReadonlyArray<OwnedThread>> => (await othersOf(nodeId, now)).rows;
+
+/** belowOf's threads, and the other open ones of the tasks below (BeneathRow), one read for both. */
+async function othersOf(nodeId: string, now: number): Promise<Others> {
   const hit = belowCache.get(nodeId);
-  if (hit && now - hit.at < BELOW_TTL_MS) return hit.rows;
+  if (hit && now - hit.at < BELOW_TTL_MS) return hit;
   const popup = await import('./thread-popup.js');
-  let rows: OwnedThread[] = [];
+  let rows: OwnedThread[] = [], open: OwnedThread[] = [];
   if (await popup.threadsPopUpOn()) {
+    open = await popup.openBelow(nodeId);
     const popped = await popup.poppedThreadsFor(nodeId, { reader: 'above-held' });
     const view = await (await import('./node-view.js')).nodeThreadsView(nodeId, { reader: 'held' });
     rows = view.carried.length ? [...popped, ...await popup.carriedRows(view.carried, popped)] : popped;
   }
   const listed = new Set(rows.map((t) => t.id));
   rows = [...rows, ...(await handedToTask(nodeId)).filter((t) => !listed.has(t.id))];
+  const shown = new Set(rows.map((t) => t.id));
+  const beneath = open.filter((t) => !shown.has(t.id) && !heldAsChat(t)).sort(newestFirst)
+    .map((t): BeneathRow => ({ id: t.id, title: t.title, updatedAt: t.updatedAt, ...(t.latest ? { latest: t.latest } : {}), task: { id: t.owner!.task_id, title: t.owner!.title } }));
   dropStaleBelow(now);
-  belowCache.set(nodeId, { at: now, chars: stringCharsOf(rows), rows });
+  const made = { at: now, chars: stringCharsOf(rows) + stringCharsOf(beneath), rows, beneath };
+  belowCache.set(nodeId, made);
   if (belowCache.size > 200) belowCache.delete(belowCache.keys().next().value as string);
-  return rows;
+  return made;
+}
+
+/** The open threads of other tasks a new one of `nodeId` may be about, newest change first: for the answer of its open. Empty on any error. */
+export async function othersToJoin(nodeId: string): Promise<BeneathRow[]> {
+  try {
+    const { rows, beneath } = await othersOf(nodeId, Date.now());
+    return [...rows.flatMap((t) => (t.owner && t.owner.task_id !== nodeId ? [{ id: t.id, title: t.title, updatedAt: t.updatedAt, ...(t.latest ? { latest: t.latest } : {}), task: { id: t.owner.task_id, title: t.owner.title } }] : [])), ...beneath].sort(newestFirst);
+  } catch { return []; }
 }
 
 /** How far up a parent chain the handed threads are looked for (a loop in the chain ends there too). */
@@ -444,8 +475,9 @@ export async function threadsHeldFor(task: Pick<Task, 'id' | 'org_role' | 'threa
     if (!task || !keepsThreads(task) || task.phase === 'COMPLETE') return null;
     const { readThreads } = await import('./threads-store.js');
     const threads = (await readThreads(task.id)).threads;
-    const s = heldStateOf(task.id, threads, await belowOf(task.id, now), now, nodeClosesNow(), heldAsChat, await workOn(task.id));
-    if (!s.own.length && !s.below.length) return null;
+    const { rows, beneath } = await othersOf(task.id, now);
+    const s: ThreadsHeldState = { ...heldStateOf(task.id, threads, rows, now, nodeClosesNow(), heldAsChat, await workOn(task.id)), ...(beneath.length ? { beneath } : {}) };
+    if (!s.own.length && !s.below.length && !beneath.length) return null;
     const done = await tasksDoneOf(task.id, threads.filter((t) => !heldAsChat(t)), now);
     return done.length ? { ...s, tasksDone: done } : s;
   } catch {

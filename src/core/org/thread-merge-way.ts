@@ -218,6 +218,15 @@ export function stayer(a: OrgThread, b: OrgThread): OrgThread | null {
   return null;
 }
 
+/**
+ * A merge asked as `from` into `into` keeps `from`: what it holds, in a refusal's words; undefined when `into` stays as asked. A merge names
+ * two threads that are one matter, and which of them stays is read off what each holds (stayer): the session asked again the
+ * other way round for nothing. Two that may be two decisions stay as asked, for their refusal. Pure.
+ */
+export function keptInstead(from: OrgThread, into: OrgThread, stated = false): string | undefined {
+  return !twoDecisions(from, into, stated) && stayer(from, into) === from ? heldWords(from, into) : undefined;
+}
+
 /** The merge call of `from` into `into`, saying they are one decision when `stated`. */
 const mergeCall = (from: string, into: string, stated: boolean): string =>
   `thread_update {"id":"${from}","merge_into":"${into}"${stated ? ',"decision":"same"' : ''}${LEFT_OPEN_ARG}}`;

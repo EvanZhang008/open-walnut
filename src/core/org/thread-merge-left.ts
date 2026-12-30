@@ -23,6 +23,7 @@ import { mergedFromLine, withoutMergeSaid, type MergeOf } from './merge-message.
 import { mergeWrote } from './merge-wrote.js';
 import { shownOnlyAnswered } from './thread-view.js';
 import { mergedAway, withMergeNote } from './thread-merged-record.js';
+import { keptInstead } from './thread-merge-way.js';
 import { validReplies } from './thread-requests.js';
 import { mergeThreads, movedAway, ThreadError, threadIdNow, type MergeOptions, type OrgThread, type ThreadPatch, type ThreadsFile, type ThreadWriter } from './threads-model.js';
 import { writtenByTurn, type TurnDoor } from './turn-wrote.js';
@@ -61,24 +62,36 @@ export function leftUnsaidRefusal(file: ThreadsFile, id: string, into: string, b
   return leftOpenMissing(from, into);
 }
 
+/** A merge as it is made: the thread that goes, the one it goes under, and `stays` when they are the other way round than asked. */
+export interface MergeSides { from: MergeOf; into: string; /** What the thread asked to go holds, so it stays. */ stays?: string; refusal?: ThreadError }
+
 /**
- * Before a merge by `by`: the title of the thread that moves, and the refusal of one that says
- * nothing of what it leaves open. The thread is read where it lives (a card on a task below too).
+ * Before a merge by `by`: which of the two goes (thread-merge-way.ts keptInstead), its title, and the refusal of one that says
+ * nothing of what it leaves open. Each is read where it lives (a card on a task below too).
  */
-export async function beforeMerge(x: { writer: string; id: string; into: string; by: ThreadWriter; left?: string | undefined; opts: MergeOptions }): Promise<{ from: MergeOf; refusal?: ThreadError }> {
+export async function beforeMerge(x: { writer: string; id: string; into: string; by: ThreadWriter; left?: string | undefined; opts: MergeOptions }): Promise<MergeSides> {
   const { readThreads } = await import('./threads-store.js');
-  let file = await readThreads(x.writer);
-  let id = x.id;
+  const own = await readThreads(x.writer);
   // Not a live thread of the writer's (none, moved, or only the record a merge left): the one that id names where it lives, as mergeElsewhere merges it.
-  if (!file.threads.some((t) => t.id === id && !movedAway(t) && !mergedAway(t))) {
+  const placeOf = async (id: string): Promise<{ file: ThreadsFile; id: string; t?: OrgThread }> => {
+    const live = (f: ThreadsFile, n: string) => f.threads.find((t) => t.id === n && !movedAway(t) && !mergedAway(t));
+    if (live(own, id)) return { file: own, id, t: live(own, id)! };
     const there = (await (await import('./thread-elsewhere.js')).holdersOf(x.writer, [id])).get(id);
-    if (there) { file = await readThreads(there.node); id = there.thread.id; }
-  }
-  const title = file.threads.find((t) => t.id === id)?.title;
+    const file = there ? await readThreads(there.node) : own, at = there?.thread.id ?? id, t = file.threads.find((c) => c.id === at);
+    return { file, id: at, ...(t ? { t } : {}) };
+  };
+  const asked = await placeOf(x.id), other = await placeOf(threadIdNow(asked.file, x.into));
+  const stays = asked.t && other.t && !asked.t.closed && !other.t.closed && asked.id !== other.id ? keptInstead(asked.t, other.t, !!x.opts.sameDecision) : undefined;
+  const [goes, into] = stays ? [other, asked.id] : [asked, x.into];
+  const from = { id: goes.id, ...(goes.t?.title ? { title: goes.t.title } : {}) };
   // His own merge asks nothing of him.
-  const refusal = x.left || x.by === 'human' ? null : leftUnsaidRefusal(file, id, threadIdNow(file, x.into), x.by, x.opts);
-  return { from: { id, ...(title ? { title } : {}) }, ...(refusal ? { refusal } : {}) };
+  const refusal = x.left || x.by === 'human' ? null : leftUnsaidRefusal(goes.file, goes.id, threadIdNow(goes.file, into), x.by, x.opts);
+  return { from, into, ...(stays ? { stays } : {}), ...(refusal ? { refusal } : {}) };
 }
+
+/** What the session is told of a merge made the other way round than it asked: which stays and why, and that `left_open` was about the one that stays. Pure. */
+export const otherWayWords = (s: MergeSides, left: string | undefined): string =>
+  `${s.into} holds ${s.stays}, so it stays and ${s.from.id} went under it.${left && !nothingLeft(left) ? ` left_open was not written: ${s.into} keeps what it holds.` : ''} What ${s.from.id} leaves open and its messages do not say, write on ${s.into}.`;
 
 /** What a session that merges without saying what is left is told. Pure. */
 export function leftOpenMissing(from: Pick<OrgThread, 'id' | 'title'>, intoId: string): ThreadError {

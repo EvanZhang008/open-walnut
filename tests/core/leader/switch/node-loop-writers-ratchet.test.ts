@@ -45,7 +45,7 @@ const LOOPS: Record<string, Array<[Kind, string]>> = {
   'src/core/org/thread-settle-run.ts': [['short', 'settleAllNodes: at most SWEEP_NODES_MAX nodes, a store write each']],
   'src/core/org/thread-complete-close-run.ts': [['short', 'closeCompletedTaskThreads: completed tasks\' answered threads closed, at most COMPLETE_CLOSES_MAX a pass, store writes only']],
   'src/core/recent-touch-history.ts': [['short', 'readHistory: reads each node\'s threads for his own messages, in batches']],
-  'src/core/org/thread-popup.ts': [['short', 'keepersOfEachViewer: each holder\'s viewers, in memory, nothing awaited'], ['short', 'watchedBelow: reads the threads of each task below for the ones he watches'], ['short', 'findThreadOwner: reads only']],
+  'src/core/org/thread-popup.ts': [['short', 'keepersOfEachViewer: each holder\'s viewers, in memory, nothing awaited'], ['short', 'watchedBelow: reads the threads of each task below for the ones he watches'], ['short', 'openBelow: reads the open threads of each task below'], ['short', 'findThreadOwner: reads only']],
   'src/core/org/thread-one-shape-run.ts': [['short', 'leaveOut: looks for the cards a run is to leave out, reads only, asked before each node'], ['short', 'takeOneShapeBack: looks for messages missing on their node on every other one, reads only, asked before each node']],
   'src/core/org/thread-one-shape-counts.ts': [
     ['short', 'cardsOf: a hash of each card of the few nodes a run in counts alone was given, reads only'],

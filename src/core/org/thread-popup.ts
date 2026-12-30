@@ -309,6 +309,19 @@ export async function watchedBelow(viewerId: string): Promise<PoppedThread[]> {
   return out;
 }
 
+/** Every open thread of the tasks below `viewerId`, each with its owner; the stored thread itself, in no order (threads-held.ts: where a new matter may live already). */
+export async function openBelow(viewerId: string): Promise<Array<OrgThread & { owner: { task_id: string; title: string } }>> {
+  const c = await context();
+  const store = await import('./threads-store.js');
+  const keepers = (keepersByViewer(c, new Set(await store.threadTaskIds())).get(viewerId) ?? []).filter(openTask);
+  const out: Array<OrgThread & { owner: { task_id: string; title: string } }> = [];
+  for (let i = 0; i < keepers.length; i += READ_AT_ONCE) {
+    const some = keepers.slice(i, i + READ_AT_ONCE), files = await Promise.all(some.map((o) => ownerFile(store, o)));
+    for (const [n, file] of files.entries()) for (const t of file?.threads ?? []) if (!t.closed && !t.movedTo) out.push({ ...t, owner: { task_id: some[n]!.id, title: orgDisplayTitle(some[n]!) } });
+  }
+  return out;
+}
+
 /**
  * The rows made of each thread, by what each was made of (an owner, its title, answerable, the
  * reasons): one object per thread and way of listing it while those hold, so the readings kept per

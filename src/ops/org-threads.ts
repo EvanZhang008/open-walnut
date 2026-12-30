@@ -362,7 +362,7 @@ const UPDATE_INPUT = {
   outdated: z.string().max(200).optional().describe('No longer holds: one line why ("" clears); stays, question ends'),
   // Its own route (routes/thread-items-v1.ts); bare types, the route checks each (thread-op-size.test.ts).
   artifacts: z.array(z.object({ kind: z.enum(['link', 'file', 'cr']), ref: z.string(), title: z.string().optional() })).max(20).optional().describe('What it produced: links, files, CRs (replaces the list; [] clears)'),
-  merge_into: THREAD_ID.optional().describe('Put this thread into that open one, the same matter only: its title leaves his list. A related one goes under it (branch_of). With left_open once you wrote here, nothing else'),
+  merge_into: THREAD_ID.optional().describe('Join with that open thread, the same matter only: one waiting on him stays, else that one. A related one goes under it (branch_of). With left_open once you wrote here, nothing else'),
   left_open: z.string().optional().describe('With merge_into: what is still open here, a line each (a decision, a question, a reply owed, work going on), then its context; nothing: "none", so he need not read. It goes on the kept thread: what you omit is lost. A decision waiting on him moves with its buttons; one he only wrote on does not: ask it there again'),
   // One object, bare types: the route checks it, and takes a list of them too (core/org/request-call.ts).
   request: z.object({ in: z.string(), title: z.string(), about: z.string().optional() }).optional().describe('Titles (again) the Request his message in ("#18") is in, in his reply language: title, what is wanted, few words; about, what and why, a line (none: kept)'),
