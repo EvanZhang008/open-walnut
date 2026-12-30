@@ -2,10 +2,10 @@ import XCTest
 @testable import Walnut
 
 /// A `<br>` in model text renders as a line break on the phone, as it does in the
-/// web console. 2026-10-09: a weekend plan table in the main chat showed its raw
-/// pipe source, because one `<br>` in a cell routed the table into a web view
-/// (`RichHTMLSegmentsTests.testLineBreakTagsStayOnTheNativePath`), and the native
-/// parser, which now keeps it, showed the tag as text.
+/// web console. A `<br>` in a table cell must not route the table into a web view,
+/// which would show its raw pipe source
+/// (`RichHTMLSegmentsTests.testLineBreakTagsStayOnTheNativePath`), so the native
+/// parser keeps the table and must draw the tag as a break, not as text.
 final class MarkdownLineBreakTests: XCTestCase {
     private let sep = MarkdownParser.lineSeparator
 
@@ -19,23 +19,23 @@ final class MarkdownLineBreakTests: XCTestCase {
 
     func testTableCellBreaksBecomeLines() {
         let blocks = MarkdownParser.parse("""
-        | Time | Saturday |
+        | Shelf | Contents |
         |---|---|
-        | Morning | 10:00 call<br>10:30 **proxy** |
-        | Evening | free |
+        | Upper | 10:00 seeds<br>10:30 **labels** |
+        | Lower | empty |
         """)
         guard case .table(let header, let rows)? = blocks.first?.kind else {
             return XCTFail("expected a table, got \(blocks.map(\.kind))")
         }
-        XCTAssertEqual(header.map(plain), ["Time", "Saturday"])
+        XCTAssertEqual(header.map(plain), ["Shelf", "Contents"])
         XCTAssertEqual(rows.count, 2)
-        XCTAssertEqual(plain(rows[0][1]), "10:00 call\(sep)10:30 proxy")
+        XCTAssertEqual(plain(rows[0][1]), "10:00 seeds\(sep)10:30 labels")
         XCTAssertEqual(rows.map { $0.map(MarkdownParser.explicitLineCount) }, [[1, 2], [1, 1]])
         // Emphasis after the break is still emphasis.
         let bold = rows[0][1].runs
             .filter { $0.inlinePresentationIntent?.contains(.stronglyEmphasized) == true }
             .map { String(rows[0][1][$0.range].characters) }
-        XCTAssertEqual(bold, ["proxy"])
+        XCTAssertEqual(bold, ["labels"])
     }
 
     func testEverySpellingAnHTMLParserReadsAsABreak() {

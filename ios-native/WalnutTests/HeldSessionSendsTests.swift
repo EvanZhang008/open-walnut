@@ -3,7 +3,7 @@ import XCTest
 
 /// A send the server held for a Mac that is away is kept on the phone until it is known what
 /// became of it; one never delivered (the companion's day ran out) comes back, not sent, where it
-/// was typed (review of 2026-11-25: the words were gone with nothing saying so). The conversation
+/// was typed, so words are never lost with nothing saying so. The conversation
 /// settles what the server no longer answers for, so a delivered one never comes back.
 @MainActor
 final class HeldSessionSendsTests: XCTestCase {
@@ -22,7 +22,7 @@ final class HeldSessionSendsTests: XCTestCase {
         func sessionTranscriptPage(id: String, before: String?, since: String?, visible: Int) async throws -> SessionTranscript {
             guard let rows else { throw APIError.network(underlying: URLError(.timedOut)) }
             let messages = rows.map { id, text in
-                var m = SessionTranscript.Message(role: "user", text: text, timestamp: since ?? "2026-11-25T00:00:00Z", kind: nil)
+                var m = SessionTranscript.Message(role: "user", text: text, timestamp: since ?? "2026-11-01T00:00:00Z", kind: nil)
                 m.walnutMessageId = id
                 return m
             }
@@ -32,7 +32,7 @@ final class HeldSessionSendsTests: XCTestCase {
         }
     }
 
-    private let expired = HeldSendStatus(state: "not_sent", code: "send_expired", message: "Not sent: it waited more than a day for clouddev.")
+    private let expired = HeldSendStatus(state: "not_sent", code: "send_expired", message: "Not sent: it waited more than a day for box-one.")
     private let notHere = APIError.server(status: 404, code: "not_found", message: "This server holds no messages", serverHash: nil, serverContent: nil)
     private let forgotten = HeldSendStatus(state: "unknown", message: "Walnut has no record of this message any more.")
     private var outboxKey = ""
@@ -48,7 +48,7 @@ final class HeldSessionSendsTests: XCTestCase {
         DurableStore.remove(key: outboxKey)
     }
 
-    private func held(_ id: String, session: String = "s-held", text: String = "note for the CEO", at: Date = Date(), origin: HeldSessionSends.Origin? = nil) {
+    private func held(_ id: String, session: String = "s-held", text: String = "note for the baker", at: Date = Date(), origin: HeldSessionSends.Origin? = nil) {
         if let origin { HeldSessionSends.expect(messageId: id, origin: origin) }
         HeldSessionSends.note(sessionId: session, messageId: id, text: text, pictures: false, at: at)
     }
@@ -77,32 +77,32 @@ final class HeldSessionSendsTests: XCTestCase {
         XCTAssertEqual(HeldSessionSends.all().map(\.messageId), ["qm-mobile-wait0000001"])
     }
 
-    /// Review round 2, finding 1: delivered while the phone talked to the Mac, then asked of a
+    /// Delivered while the phone talked to the Mac, then asked of a
     /// companion that forgot it a day later. The conversation has its row: let go, never back.
     func testOneTheCompanionForgotIsLetGoWhenTheConversationHasIt() async {
         held("qm-mobile-forgot00001", at: dayAndMore, origin: .talk)
         let reader = Reader()
         reader.answers = ["qm-mobile-forgot00001": .success(forgotten)]
-        reader.rows = [("qm-mobile-forgot00001", "note for the CEO")]
+        reader.rows = [("qm-mobile-forgot00001", "note for the baker")]
         let outbox = TalkOutbox(key: outboxKey)
         await follow(reader, outbox: outbox)
         XCTAssertTrue(HeldSessionSends.all().isEmpty)
         XCTAssertTrue(outbox.entries.isEmpty, "a delivered note never comes back as not sent")
     }
 
-    /// Finding 2: the phone only reaches the Mac (404). A day past, the conversation has no row:
+    /// The phone only reaches the Mac (404). A day past, the conversation has no row:
     /// back for the person, never dropped.
     func testOneOnlyTheMacAnswersForComesBackOnceItsDayIsPastAndTheConversationLacksIt() async throws {
         let session = "held-mac-" + UUID().uuidString.lowercased()
         held("qm-mobile-macyoung001", session: session)
-        held("qm-mobile-macold00001", session: session, text: "the lint step failed", at: dayAndMore)
+        held("qm-mobile-macold00001", session: session, text: "the oven timer stopped", at: dayAndMore)
         let reader = Reader()
         reader.answers = ["qm-mobile-macyoung001": .failure(notHere), "qm-mobile-macold00001": .failure(notHere)]
         reader.rows = [("qm-mobile-other000001", "something else")]
         await follow(reader)
         XCTAssertEqual(HeldSessionSends.all().map(\.messageId), ["qm-mobile-macyoung001"], "within the day it may still go")
         let kept = try XCTUnwrap(PendingFileSends.entries(session: session).first)
-        XCTAssertEqual(kept.text, "the lint step failed")
+        XCTAssertEqual(kept.text, "the oven timer stopped")
         XCTAssertTrue(kept.failed)
         XCTAssertEqual(kept.note, HeldSessionSends.undeliveredSentence)
     }
@@ -110,7 +110,7 @@ final class HeldSessionSendsTests: XCTestCase {
     /// The companion let it go: back on its session page, not sent, saying why, sent only by the person.
     func testOneTheServerLetGoComesBackNotSentOnItsSessionPageSayingWhy() async throws {
         let session = "held-back-" + UUID().uuidString.lowercased()
-        held("qm-mobile-gone0000001", session: session, text: "the lint step failed")
+        held("qm-mobile-gone0000001", session: session, text: "the oven timer stopped")
         let reader = Reader()
         reader.answers = ["qm-mobile-gone0000001": .success(expired)]
         await follow(reader)
@@ -121,7 +121,7 @@ final class HeldSessionSendsTests: XCTestCase {
         let transport = MockSessionSendTransport()
         let page = SessionConversationStore(session: ScriptedSSE.session(id: session), transport: transport, uploads: FakeUploadHost())
         await page.open()
-        let back = try XCTUnwrap(page.messages.first { $0.text == "the lint step failed" })
+        let back = try XCTUnwrap(page.messages.first { $0.text == "the oven timer stopped" })
         XCTAssertEqual(back.failed, true)
         XCTAssertEqual(page.errorMessage, expired.message, "the page says why it is back")
         XCTAssertTrue(transport.sendCalls.isEmpty)
@@ -145,7 +145,7 @@ final class HeldSessionSendsTests: XCTestCase {
         XCTAssertTrue(PendingFileSends.entries(session: "s-held").isEmpty, "one place only")
     }
 
-    /// Finding 4: a thread's Follow up comes back in that thread's box, after what is being written.
+    /// A thread's Follow up comes back in that thread's box, after what is being written.
     func testAThreadFollowUpComesBackInItsThreadBox() async {
         let key = OrgThreadFollowUpDraft.key(nodeId: "node-1", threadId: "th-" + UUID().uuidString)
         let drafts = ComposerDrafts.shared
@@ -162,7 +162,7 @@ final class HeldSessionSendsTests: XCTestCase {
         XCTAssertNil(drafts.returnNote(key), "gone with the words")
     }
 
-    /// Review round 3: a companion fallback page (its bridge tail, its synced copy) can lack a row
+    /// A companion fallback page (its bridge tail, its synced copy) can lack a row
     /// without saying so. It finds a delivered row, but its "not there" proves nothing.
     func testOnlyTheMacsOwnPageProvesARowIsMissing() async {
         held("qm-mobile-tail0000001", at: dayAndMore, origin: .talk)
@@ -177,7 +177,7 @@ final class HeldSessionSendsTests: XCTestCase {
         XCTAssertTrue(outbox.entries.isEmpty)
     }
 
-    /// Finding 3: "unknown" is never taken for "not sent" while it may still arrive, and a
+    /// "unknown" is never taken for "not sent" while it may still arrive, and a
     /// conversation that cannot be read settles nothing until days have passed.
     func testUnknownWaitsForTheConversationAndNothingIsSettledOnAGuess() async {
         held("qm-mobile-unknown0001")

@@ -189,7 +189,7 @@ final class PresentationLoweringGuardTests: XCTestCase {
         }
         XCTAssertFalse(edited(), "as it opened: a push closes it")
         XCTAssertFalse(edited(title: "   "), "blank words are nothing")
-        XCTAssertTrue(edited(title: "Dentist"))
+        XCTAssertTrue(edited(title: "Rehearsal"))
         XCTAssertTrue(edited(project: "Home"))
         XCTAssertTrue(edited(start: start.addingTimeInterval(900)), "a moved start")
         XCTAssertTrue(edited(end: end.addingTimeInterval(1800)), "a moved end")

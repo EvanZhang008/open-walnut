@@ -2,8 +2,8 @@ import XCTest
 @testable import Walnut
 
 /// A session page keeps every send on disk until the server has it, words alone too
-/// (`PendingFileSends`). 2026-11-25: with the Mac away, a note that waited out its retries lived
-/// only in memory, and an app that ended lost it, with nothing left to retry.
+/// (`PendingFileSends`). With the Mac away, a send that waits out its retries must not live only in
+/// memory, or an app that ends would lose it with nothing left to retry.
 @MainActor
 final class SendsKeptOnDiskTests: XCTestCase {
     private func store(_ session: String, _ transport: MockSessionSendTransport) -> SessionConversationStore {
@@ -21,11 +21,11 @@ final class SendsKeptOnDiskTests: XCTestCase {
         first.permanentError = APIError.server(status: 500, code: "internal", message: "Disk full.", serverHash: nil, serverContent: nil)
         let page1 = store(session, first)
         await page1.open()
-        _ = await page1.sendFromComposer("note for the CEO")
+        _ = await page1.sendFromComposer("water the garden")
         let failed = try XCTUnwrap(page1.messages.first { $0.failed == true })
         await waitUntil { PendingFileSends.entries(session: session).first?.failed == true }
         let kept = try XCTUnwrap(PendingFileSends.entries(session: session).first)
-        XCTAssertEqual(kept.text, "note for the CEO")
+        XCTAssertEqual(kept.text, "water the garden")
         XCTAssertEqual(kept.messageID, failed.clientMessageId)
         XCTAssertTrue(kept.files.isEmpty)
         page1.close()
@@ -35,7 +35,7 @@ final class SendsKeptOnDiskTests: XCTestCase {
         let page2 = store(session, second)
         await page2.open()
         let back = try XCTUnwrap(page2.messages.first { $0.failed == true })
-        XCTAssertEqual(back.text, "note for the CEO")
+        XCTAssertEqual(back.text, "water the garden")
         XCTAssertEqual(back.clientMessageId, failed.clientMessageId)
         XCTAssertNil(back.localFiles, "words alone come back with no file cards")
         XCTAssertEqual(second.sendCalls.count, 0, "a send that failed for good waits for the person")
@@ -71,7 +71,7 @@ final class SendsKeptOnDiskTests: XCTestCase {
     }
 
     /// A put-back send reaches the server before one typed right after the page opened again,
-    /// though it first reads the transcript to be sure it was not taken (review 2026-11-25).
+    /// though it first reads the transcript to be sure it was not taken.
     func testAPutBackSendGoesBeforeOneTypedAfterThePageOpened() async throws {
         let session = "kept-order-" + UUID().uuidString.lowercased()
         let first = MockSessionSendTransport()
@@ -116,9 +116,9 @@ final class SendsKeptOnDiskTests: XCTestCase {
     /// The same words sent earlier ("yes") never pass for a put-back send: a row that names
     /// another message id is another message, whatever it says.
     func testAPutBackSendIsMatchedByItsMessageIdBeforeItsWords() {
-        var bubble = ChatMessage(id: "pending-1", role: "user", text: "yes", createdAt: "2026-11-25T18:48:00Z", kind: nil)
+        var bubble = ChatMessage(id: "pending-1", role: "user", text: "yes", createdAt: "2026-01-01T10:01:00Z", kind: nil)
         bubble.clientMessageId = "qm-mobile-aaaaaaaaaaaa"
-        var earlier = ChatMessage(id: "", role: "user", text: "yes", createdAt: "2026-11-25T18:47:00Z", kind: nil)
+        var earlier = ChatMessage(id: "", role: "user", text: "yes", createdAt: "2026-01-01T10:00:00Z", kind: nil)
         earlier.walnutMessageId = "qm-mobile-bbbbbbbbbbbb"
         XCTAssertFalse(SessionConversationStore.rowIsRestoredSend(bubble, row: earlier))
         var own = earlier

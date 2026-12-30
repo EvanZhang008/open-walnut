@@ -2,16 +2,16 @@ import XCTest
 @testable import Walnut
 
 /// A reply the page still draws from its stream never stands below what came after it,
-/// and a saved reply reads the same whoever parsed it. On 2026-12-11, on a phone in a
-/// large session on a remote host while the Mac was off, a sent message showed briefly and
-/// then disappeared, and came back once the turn ended and the Mac answered.
+/// and a saved reply reads the same whoever parsed it. Otherwise, in a large session on a
+/// remote host while the Mac is off, a sent message shows briefly and then disappears
+/// until the turn ends and the Mac answers.
 ///
-/// The stream had sent the page the last turn again, so the page drew its reply as a
-/// provisional row. The replica's reads came from the host's stream file through the slim
-/// parser, which keeps the lines Walnut hides from a reply (the session kept Threads: a
-/// card line opened and ended the reply), so none of them held the reply's words and the
-/// row stayed owed. Every read put an owed row after all saved rows: the row of the
-/// message he sent next landed above a screen of old reply.
+/// The stream can send the page the last turn again, so the page draws its reply as a
+/// provisional row. The replica's reads come from the host's stream file through the slim
+/// parser, which keeps the lines Walnut hides from a reply (with Threads, a card line
+/// opens and ends the reply). A raw text comparison then never finds the reply's words and
+/// the row stays owed. If every read put an owed row after all saved rows, the row of the
+/// next sent message would land above a screen of old reply.
 ///
 /// The class has two halves, each with its list here: a read is asked whether it holds a
 /// streamed reply by the words the page draws of its rows (`SessionOwedRows.words`, every
@@ -48,10 +48,10 @@ final class OwedReplyPlaceTests: XCTestCase {
         store.messages.map { $0.kind == .tool ? "tool:\($0.detail ?? "")" : "\($0.role):\($0.text)" }
     }
 
-    private static let words = "Wave two is done. The canary pool drained."
+    private static let words = "The shed is painted. The seed list is sorted."
     /// The reply as the session wrote it: Threads' card lines around its words.
     private static let written = "<walnut-card open=\"th-0a1b2c3d\"/>\n\(words)\n"
-        + "<walnut-card thread=\"th-0a1b2c3d\" state=\"answered\" latest=\"Wave two is done\"/>"
+        + "<walnut-card thread=\"th-0a1b2c3d\" state=\"answered\" latest=\"The shed is painted\"/>"
 
     private static func tool(_ detail: String, at time: String) -> Message {
         Message(role: "assistant", text: "Bash", timestamp: time, kind: "tool", detail: detail)
@@ -99,7 +99,7 @@ final class OwedReplyPlaceTests: XCTestCase {
     /// Reads that never hold the stream's reply (its saved row says other words), and what
     /// they bring after it. A new thing that can come after an owed reply is a new row here.
     private static func laterReads(sent id: String) -> [(what: String, rows: [Message], after: [String])] {
-        let old = tail(reply: "Wave two is done, with other words in the saved copy.")
+        let old = tail(reply: "The shed is painted, with other words in the saved copy.")
         let message = mine("Check the pool again", id: id, at: "2026-12-11T17:43:35.869Z")
         return [
             ("the message's own row", old + [message], ["user:Check the pool again"]),
@@ -118,7 +118,7 @@ final class OwedReplyPlaceTests: XCTestCase {
     func testAMessageSentAfterAnOwedReplyStaysBelowItOnEveryRead() async throws {
         for index in Self.laterReads(sent: "x").indices {
             let (store, sends) = store("later-\(index)")
-            let old = Self.tail(reply: "Wave two is done, with other words in the saved copy.")
+            let old = Self.tail(reply: "The shed is painted, with other words in the saved copy.")
             stream(store, reply: Self.words)
             read(store, old)
             XCTAssertEqual(store.messages.last?.text, Self.words, "the reply no read holds stays, last")
@@ -141,7 +141,7 @@ final class OwedReplyPlaceTests: XCTestCase {
     /// sent message's row is read and after.
     func testALateRowOfTheRepliesOwnTurnStaysAboveIt() async throws {
         let (store, sends) = store("late")
-        let old = Self.tail(reply: "Wave two is done, with other words in the saved copy.")
+        let old = Self.tail(reply: "The shed is painted, with other words in the saved copy.")
         stream(store, reply: Self.words)
         read(store, old)
         let sent = await store.send("Check the pool again")
@@ -193,7 +193,7 @@ final class OwedReplyPlaceTests: XCTestCase {
     /// is on the page is a run of that bubble, `SessionSentRuns`, never an owed row.)
     func testAMessageSentAgainAfterAnOwedReplyStaysBelowIt() async throws {
         let (store, sends) = store("retry")
-        let old = Self.tail(reply: "Wave two is done, with other words in the saved copy.")
+        let old = Self.tail(reply: "The shed is painted, with other words in the saved copy.")
         read(store, old)
         stream(store, reply: Self.words)
         read(store, old)
@@ -210,7 +210,7 @@ final class OwedReplyPlaceTests: XCTestCase {
 
     func testATurnThatBeginsAfterAnOwedReplyHasItsRowsBelowIt() {
         let (store, _) = store("turn")
-        let old = Self.tail(reply: "Wave two is done, with other words in the saved copy.")
+        let old = Self.tail(reply: "The shed is painted, with other words in the saved copy.")
         read(store, old)
         stream(store, reply: Self.words)
         read(store, old)

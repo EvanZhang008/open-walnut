@@ -66,7 +66,7 @@ final class InternalLinesIdempotentTests: XCTestCase {
 
     func testEveryTasksLineAndARunOfMarkersGoInOneRead() {
         let words = "Watered the beds. The hedge is cut."
-        let about = "<walnut-about tasks=\"mvm0n3bu-6910\"/>"
+        let about = "<walnut-about tasks=\"mab116cd-a116\"/>"
         XCTAssertEqual(TimelineTurnMarker.strip("\(words)\n\(about)\nMulch next.\n\(about)", listHidden: false), "\(words)\nMulch next.")
         XCTAssertEqual(TimelineTurnMarker.strip("\(words)\n\(TimelineTurnMarker.tag)\n\n\(TimelineTurnMarker.tag)", listHidden: false), words)
     }
@@ -76,7 +76,7 @@ final class InternalLinesIdempotentTests: XCTestCase {
 private enum Replies {
     static let words = "Watered the beds. The hedge is cut."
     /// The tasks tag written over three lines.
-    static let spanTag = "<walnut-about\ntasks=\"mvm0n3bu-6910\"\n/>"
+    static let spanTag = "<walnut-about\ntasks=\"mab116cd-a116\"\n/>"
     static let shapes = [
         "Watered the beds.", "The hedge is cut.", "Mulch goes on next week?", "See /home/garden/beds.md for the plan.",
         "Here is where they stand:", "Two things. Both done.", words, "All good.", "", "", "",
@@ -86,7 +86,7 @@ private enum Replies {
         "FOR_USER_STATE: working", "FOR_USER_ASK: wire or wood?", "FOR_USER_NOW: /home/garden/plan.md", "FOR_USER_BRIEF: the beds",
         "FOR_USER_NEXT: mulch", "  carried on value", "FOR_USER_STATE:", "<walnut-turn status=\"agent-ack\"/>", "<walnut-turn-status>",
         "</walnut-turn-status>", "<garden-status>", "</garden-status>", "<walnut-card thread=\"th-00000000be01\" state=\"done\" summary=\"x\"/>",
-        "<walnut-about tasks=\"mvm0n3bu-6910\"/>", "[v16908844] Watered.", "```", "    indented code", "- compost the leaves", "1. dig", "---",
+        "<walnut-about tasks=\"mab116cd-a116\"/>", "[v16908844] Watered.", "```", "    indented code", "- compost the leaves", "1. dig", "---",
     ]
 
     static func replies(seed: Int32, count: Int, shapes: [String] = shapes) -> [String] {

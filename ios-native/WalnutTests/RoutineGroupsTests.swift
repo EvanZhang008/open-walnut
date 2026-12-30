@@ -395,17 +395,17 @@ final class RoutineGroupsTests: XCTestCase {
 
     func testCreateBody() {
         var draft = RoutineDraft.new()
-        draft.name = " Stretch "
-        draft.sends = "Stand up and stretch.\n"
+        draft.name = " Garden "
+        draft.sends = "Water the seed beds.\n"
         draft.repeatKind = .weekdays
-        draft.hour = 15
-        draft.minute = 5
+        draft.hour = 16
+        draft.minute = 7
         let body = draft.createBody(calendar: calendar)
-        XCTAssertEqual(body["name"], .string("Stretch"))
-        XCTAssertEqual(body["schedule"], .object(["kind": .string("cron"), "expr": .string("5 15 * * 1-5"),
+        XCTAssertEqual(body["name"], .string("Garden"))
+        XCTAssertEqual(body["schedule"], .object(["kind": .string("cron"), "expr": .string("7 16 * * 1-5"),
                                                   "tz": .string("America/Los_Angeles")]))
         XCTAssertEqual(body["executor"], .object(["type": .string("main-agent"),
-                                                  "config": .object(["instructions": .string("Stand up and stretch.")])]))
+                                                  "config": .object(["instructions": .string("Water the seed beds.")])]))
         draft.repeatKind = .hours
         draft.interval = 3
         XCTAssertEqual(draft.createBody(calendar: calendar)["schedule"], .object(["kind": .string("every"), "everyMs": .number(10_800_000)]))

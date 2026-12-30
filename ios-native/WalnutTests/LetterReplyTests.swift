@@ -733,14 +733,14 @@ final class LetterReplyStatusTests: XCTestCase {
     }
 
     private func status(_ d: LetterDelivery, at: Date? = nil, canRetry: Bool = true) -> LetterReplyStatus {
-        .recorded(d, recipient: "Promotion check-in", at: at ?? now, canRetry: canRetry, now: now, calendar: calendar)
+        .recorded(d, recipient: "Seed list check-in", at: at ?? now, canRetry: canRetry, now: now, calendar: calendar)
     }
 
     private var time: String { LetterReplyStatus.timeLabel(now, now: now, calendar: calendar) }
 
     func testQueuedNamesTheRecipientAndTheTimeAndOpensTheSession() {
         let s = status(delivery("queued"))
-        XCTAssertEqual(s.text, "Sent to Promotion check-in · \(time)")
+        XCTAssertEqual(s.text, "Sent to Seed list check-in · \(time)")
         XCTAssertEqual(s.sessionId, "sess-1")
         XCTAssertEqual(s.tone, .settled)
         XCTAssertFalse(s.offersRetry)
@@ -748,7 +748,7 @@ final class LetterReplyStatusTests: XCTestCase {
 
     func testDeferredSaysItWaitsOnAPermissionPrompt() {
         let s = status(delivery("deferred", reason: "origin_awaiting_permission"))
-        XCTAssertEqual(s.text, "Queued for Promotion check-in · \(time). It is waiting on a permission prompt, and your reply reaches it after that.")
+        XCTAssertEqual(s.text, "Queued for Seed list check-in · \(time). It is waiting on a permission prompt, and your reply reaches it after that.")
         XCTAssertEqual(s.sessionId, "sess-1")
         XCTAssertEqual(s.tone, .waiting)
     }
@@ -763,7 +763,7 @@ final class LetterReplyStatusTests: XCTestCase {
 
     func testFailedSaysNotSentAndOffersRetryOnlyWhenTheTurnCanBeRetried() {
         let s = status(delivery("failed", reason: "timeout"))
-        XCTAssertEqual(s.text, "Not sent to Promotion check-in · \(time). Your reply is saved in this letter.")
+        XCTAssertEqual(s.text, "Not sent to Seed list check-in · \(time). Your reply is saved in this letter.")
         XCTAssertEqual(s.tone, .problem)
         XCTAssertTrue(s.offersRetry)
         XCTAssertFalse(status(delivery("failed"), canRetry: false).offersRetry,
@@ -792,20 +792,20 @@ final class LetterReplyStatusTests: XCTestCase {
     }
 
     func testAPendingDeliveryOnRecordReadsAsSending() {
-        XCTAssertEqual(status(delivery("pending")).text, "Sending to Promotion check-in…")
+        XCTAssertEqual(status(delivery("pending")).text, "Sending to Seed list check-in…")
         XCTAssertEqual(status(delivery("pending")).tone, .waiting)
         XCTAssertFalse(status(delivery("pending")).opensSession)
     }
 
     /// While its Retry is on the way a line says so, "Sending to ...", never the
-    /// failure above a "Sending" row (r4 gate, P2-5); it keeps the failure's
+    /// failure above a "Sending" row; it keeps the failure's
     /// words only as its size, and its button row; a failed Retry says what the
     /// line said before it.
     func testABusyLineSaysItIsSendingInTheSpaceOfItsWordsAndKeepsItsRow() {
         let failed = status(delivery("failed"))
-        let busy = failed.busy(recipient: "Promotion check-in")
+        let busy = failed.busy(recipient: "Seed list check-in")
         XCTAssertTrue(busy.isBusy)
-        XCTAssertEqual(busy.text, "Sending to Promotion check-in…")
+        XCTAssertEqual(busy.text, "Sending to Seed list check-in…")
         XCTAssertEqual(busy.tone, .waiting)
         XCTAssertEqual(busy.reservedText, failed.text, "the line would change height under the finger")
         XCTAssertTrue(busy.offersRetry, "the row stays, with progress in it")
@@ -815,7 +815,7 @@ final class LetterReplyStatusTests: XCTestCase {
         XCTAssertTrue(busy.withoutSession().isBusy)
         XCTAssertEqual(busy.withoutSession().reservedText, failed.text)
         let retried = LetterReplyStatus.retryFailed(
-            recipient: "Promotion check-in", at: now, sessionId: "sess-1", now: now, calendar: calendar
+            recipient: "Seed list check-in", at: now, sessionId: "sess-1", now: now, calendar: calendar
         )
         XCTAssertEqual(retried.text, failed.text, "the failure line changed size after its Retry")
     }
@@ -854,10 +854,10 @@ final class LetterReplyStatusTests: XCTestCase {
     }
 
     func testTheRecipientIsTheStoreTitleThenTheStampedTitleThenTheAgent() {
-        XCTAssertEqual(LetterReplyStatus.recipientName(storeTitle: "Stub work task", stampedTitle: "Promotion check-in"),
+        XCTAssertEqual(LetterReplyStatus.recipientName(storeTitle: "Stub work task", stampedTitle: "Seed list check-in"),
                        "Stub work task")
-        XCTAssertEqual(LetterReplyStatus.recipientName(storeTitle: nil, stampedTitle: "Promotion check-in"),
-                       "Promotion check-in")
+        XCTAssertEqual(LetterReplyStatus.recipientName(storeTitle: nil, stampedTitle: "Seed list check-in"),
+                       "Seed list check-in")
         XCTAssertEqual(LetterReplyStatus.recipientName(storeTitle: "  ", stampedTitle: nil), "the agent")
         let long = String(repeating: "word ", count: 40)
         XCTAssertLessThanOrEqual(LetterReplyStatus.recipientName(storeTitle: long, stampedTitle: nil).count,

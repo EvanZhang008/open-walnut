@@ -3,7 +3,7 @@ import SwiftUI
 import UIKit
 @testable import Walnut
 
-/// Markdown tables on a phone (2026-10-27 report): a cell too wide for the screen
+/// Markdown tables on a phone: a cell too wide for the screen
 /// WRAPS inside its column instead of running off the right edge, a line runs
 /// between rows, and only a table whose columns cannot all hold their longest word
 /// scrolls sideways.
@@ -157,9 +157,9 @@ final class MarkdownTableLayoutTests: XCTestCase {
                        [2, 8, 2, 1])
         let words = MarkdownTableLayout.longestWords(
             header: [AttributedString("Host"), AttributedString("Why")],
-            rows: [[AttributedString("a devbox of mine")], [AttributedString("an old"), AttributedString("signing here")]],
+            rows: [[AttributedString("a box-one of mine")], [AttributedString("an old"), AttributedString("signing here")]],
             columns: 2).map { String($0.characters) }
-        XCTAssertEqual(words[0], "devbox\nHost\nmine")
+        XCTAssertEqual(words[0], "box-one\nHost\nmine")
         XCTAssertEqual(words[1], "signing\nhere\nWhy")
     }
 
@@ -172,20 +172,20 @@ final class MarkdownTableLayoutTests: XCTestCase {
 
     // MARK: - The chat's table rows
 
-    /// The reported table: a host column and a column of several tasks per cell,
+    /// A narrow host column and a column of several tasks per cell,
     /// joined by `<br>`, in English and CJK.
     private let running = """
     | \u{5728}\u{54EA}\u{8DD1} | \u{6B63}\u{5728}\u{8DD1}\u{7684}\u{4EFB}\u{52A1} |
     |---|---|
-    | devbox | Every input box keeps its unsent draft (\u{8349}\u{7A3F}\u{6C38}\u{4E45}\u{4FDD}\u{5B58},\u{6362}\u{8BBE}\u{5907}\u{4E5F}\u{5728})<br>Phones & Cloud settings confusion and QR flow<br>Reply-language line in the per-message banner<br>Notes lead (Notes VP) |
-    | Mac | Main (\u{6211})<br>Walnut lead (Walnut VP)<br>iOS - \u{4E91}\u{7AEF} Walnut \u{67B6}\u{6784}\u{8BBE}\u{8BA1} \u{B7} App Store<br>iOS uploads files and videos into a session<br>Ask here \u{4E0E}\u{8F93}\u{5165}\u{6846}\u{5F15}\u{7528} \u{B7} Voice Settings<br>Walnut Demo and Promotion Campaign\u{3001}Growth: weekly report and pain map<br>\u{8FD8}\u{6709}\u{51E0}\u{4E2A}\u{6682}\u{65F6}\u{7A7A}\u{95F2}\u{7684}:\u{72B6}\u{6001}\u{548C} Board \u{91CD}\u{65B0}\u{8BBE}\u{8BA1}\u{3001}Usage & Costs \u{9875}\u{9762}\u{91CD}\u{505A} |
+    | box-one | Every seed tray keeps its planting label (\u{6807}\u{7B7E}\u{6C38}\u{4E45}\u{4FDD}\u{5B58},\u{6362}\u{82B1}\u{76C6}\u{4E5F}\u{5728})<br>Kites & Lanterns labels sorting and box plan<br>Rye-bread line in the per-batch oven timer<br>Garden lead (Garden A) |
+    | Mac | Shed (\u{82B1})<br>Library lead (Library A)<br>Boat - \u{706F}\u{5854} Walnut \u{6A21}\u{578B}\u{8BBE}\u{8BA1} \u{B7} Paper Sail<br>Library sorts books and maps into a box<br>Oven timer \u{4E0E}\u{82B1}\u{56ED}\u{7684}\u{6C34}\u{58F6} \u{B7} Shelf Labels<br>Paper Boat Race and Lighthouse Model\u{3001}Garden: weekly watering and seed list<br>\u{8FD8}\u{6709}\u{51E0}\u{4E2A}\u{6682}\u{65F6}\u{7A7A}\u{95F2}\u{7684}:\u{82B1}\u{56ED}\u{548C} Shed \u{91CD}\u{65B0}\u{7C89}\u{5237}\u{3001}Seeds & Tools \u{6E05}\u{5355}\u{91CD}\u{505A} |
     """
 
     private let wide = """
     | Host | Owner | What runs there | Why it runs there | Next step |
     |---|---|---|---|---|
-    | devbox | Walnut lead | Builds, Linux tests and authentication gates | Always on, more cores for internationalization | Move the nightly reconciliation there |
-    | Mac | Main | The server, iOS builds and simulators | Signing and WebKit need the Mac | Keep the simulators on lane B |
+    | box-one | Garden lead | Seed lists, bed plans and transplantation gates | Always on, more room for counterclockwiseness | Move the nightly wheelbarrowing there |
+    | Mac | Bob | The library, shelf labels and simulators | Printing and labels need the Mac | Keep the simulators on shelf B |
     """
 
     private let mixed = """

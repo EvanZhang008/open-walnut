@@ -15,9 +15,9 @@ final class OrgThreadApprovalsTests: XCTestCase {
     }
 
     private func approval(_ id: String, task: String?) throws -> Approval {
-        let taskJSON = task.map { #","taskId":"\#($0)","taskTitle":"Pay the power bill""# } ?? ""
+        let taskJSON = task.map { #","taskId":"\#($0)","taskTitle":"Water the garden beds""# } ?? ""
         let json = """
-        {"id":"\(id)","what":"Pay $30.00","digest":"d","mode":"tap","untilBack":true,
+        {"id":"\(id)","what":"Open the garden tap","digest":"d","mode":"tap","untilBack":true,
          "requester":{"host":"mac"\(taskJSON)},"createdAt":"2026-11-29T10:00:00.000Z",
          "expiresAt":"2026-12-29T10:00:00.000Z","status":"pending"}
         """
@@ -25,11 +25,11 @@ final class OrgThreadApprovalsTests: XCTestCase {
     }
 
     func testTheThreadOfTheAskingTaskShowsIt() throws {
-        let a = try approval("apr-pay1", task: "t-bill")
+        let a = try approval("apr-bed1", task: "t-beds")
         XCTAssertEqual(a.untilBack, true)
         let out = OrgThreadApprovalsModel.byThread(
-            [thread("th-bill", tasks: ["t-bill"]), thread("th-other", tasks: ["t-other"])], approvals: [a]) { _ in nil }
-        XCTAssertEqual(out["th-bill"]?.map(\.id), ["apr-pay1"])
+            [thread("th-beds", tasks: ["t-beds"]), thread("th-other", tasks: ["t-other"])], approvals: [a]) { _ in nil }
+        XCTAssertEqual(out["th-beds"]?.map(\.id), ["apr-bed1"])
         XCTAssertNil(out["th-other"])
     }
 
@@ -40,11 +40,11 @@ final class OrgThreadApprovalsTests: XCTestCase {
     }
 
     func testOneCardEachTheNewestAndNeverAClosedOne() throws {
-        let a = try approval("apr-one", task: "t-bill")
+        let a = try approval("apr-one", task: "t-beds")
         let out = OrgThreadApprovalsModel.byThread([
-            thread("th-old", tasks: ["t-bill"], updatedAt: "2026-11-29T08:00:00.000Z"),
-            thread("th-new", tasks: ["t-bill"], updatedAt: "2026-11-29T12:00:00.000Z"),
-            thread("th-closed", tasks: ["t-bill"], updatedAt: "2026-11-29T13:00:00.000Z", closed: true),
+            thread("th-old", tasks: ["t-beds"], updatedAt: "2026-11-29T08:00:00.000Z"),
+            thread("th-new", tasks: ["t-beds"], updatedAt: "2026-11-29T12:00:00.000Z"),
+            thread("th-closed", tasks: ["t-beds"], updatedAt: "2026-11-29T13:00:00.000Z", closed: true),
         ], approvals: [a]) { _ in nil }
         XCTAssertEqual(out.keys.sorted(), ["th-new"])
     }
@@ -63,7 +63,7 @@ final class OrgThreadApprovalsTests: XCTestCase {
         XCTAssertEqual(out, ["apr-w": .working])
     }
 
-    func testTheEmptyListSaysApprovalsWaitBelowNeverThatNothingIsForHim() {
+    func testTheEmptyListSaysApprovalsWaitBelowNeverThatNothingIsForYou() {
         XCTAssertEqual(OrgThreadApprovalsModel.emptyTitle(quiet: true, waiting: 1), "1 approval waits for you below")
         XCTAssertEqual(OrgThreadApprovalsModel.emptyTitle(quiet: true, waiting: 2), "2 approvals wait for you below")
         XCTAssertEqual(OrgThreadApprovalsModel.emptyTitle(quiet: true, waiting: 0), "Nothing for you now")

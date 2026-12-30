@@ -1,16 +1,15 @@
 import XCTest
 @testable import Walnut
 
-/// Regression tests for the 2026-08-23 dogfood round-10 P0: a chat turn
-/// relayed through the cloud replica finished (message-end arrived, the
-/// freeze-trail crumb proved finalizeTurn ran), yet the timeline lost BOTH the
-/// user's message and the fresh reply. Mechanism: finalizeTurn's reconcile
-/// loadMessages fetched the REPLICA's history copy, which lags git-sync by
-/// ~30-60s after a relayed turn — and the old local-row filter only preserved
-/// `pending`/`failed` bubbles, so the solidified `local-…` user echo and the
-/// `turn-…` provisional reply were both replaced by the stale fetch.
+/// A chat turn relayed through the cloud replica must keep BOTH the user's
+/// message and the fresh reply in the timeline once it finishes. Reason:
+/// finalizeTurn's reconcile loadMessages fetches the REPLICA's history copy,
+/// which can lag by up to about a minute (git-sync) after a relayed turn. A
+/// local-row filter that only preserves `pending`/`failed` bubbles would let
+/// the stale fetch replace the solidified `local-…` user echo and the
+/// `turn-…` provisional reply.
 ///
-/// The fix is ChatStore.carryLocalRows (echo preservation across stale
+/// Covered here: ChatStore.carryLocalRows (echo preservation across stale
 /// fetches) plus ChatStore.turnSettled (the watchdog must never settle a
 /// watched turn from history that does not contain the watched user message).
 final class ChatEchoPreservationTests: XCTestCase {
@@ -43,21 +42,21 @@ final class ChatEchoPreservationTests: XCTestCase {
     /// Canonical rows for turns 1-2, as an earlier fetch delivered them.
     private var canonicalTail: [ChatMessage] {
         [
-            msg("m0", "user", "How should I frame the AMD thesis?"),
-            msg("m1", "assistant", "Frame it around data-center share."),
-            msg("m2", "user", "Tighten the risk section."),
-            msg("m3", "assistant", "Here is the tightened risk section."),
+            msg("m0", "user", "How should I lay out the seed list?"),
+            msg("m1", "assistant", "Group it by planting month."),
+            msg("m2", "user", "Shorten the watering section."),
+            msg("m3", "assistant", "Here is the shortened watering section."),
         ]
     }
 
-    // MARK: - The round-10 repro: stale fetch right after a relayed turn
+    // MARK: - Stale fetch right after a relayed turn
 
     func testStaleFetchKeepsSolidifiedUserEchoAndProvisionalReply() {
         // After turn 3's message-end: 4 canonical rows + solidified user echo
         // (pending=false after the 202) + finalizeTurn's provisional reply.
         let current = canonicalTail + [
-            msg("local-99", "user", "What price level would flip you bearish?"),
-            msg("turn-100", "assistant", "Below $95 the thesis breaks."),
+            msg("local-99", "user", "Which garden bed should we water first?"),
+            msg("turn-100", "assistant", "Start with bed 12 by the shed."),
         ]
         // The replica's copy has not converged: it still serves only turns 1-2.
         let out = ChatStore.carryLocalRows(current: current, fetched: canonicalTail, now: fixtureNow)
@@ -69,8 +68,8 @@ final class ChatEchoPreservationTests: XCTestCase {
         // Turn 1 in a conversation the replica created moments ago: its own
         // history file is still empty until git-sync delivers the primary's.
         let current = [
-            msg("local-1", "user", "Start a Stock Analyzer thesis for AMD."),
-            msg("turn-2", "assistant", "Here is the initial thesis."),
+            msg("local-1", "user", "Start a seed list for the garden."),
+            msg("turn-2", "assistant", "Here is the initial seed list."),
         ]
         let out = ChatStore.carryLocalRows(current: current, fetched: [], now: fixtureNow)
         XCTAssertEqual(out.map(\.id), ["local-1", "turn-2"])
@@ -80,15 +79,15 @@ final class ChatEchoPreservationTests: XCTestCase {
 
     func testConvergedFetchAbsorbsBothEchoes() {
         let current = canonicalTail + [
-            msg("local-99", "user", "What price level would flip you bearish?"),
-            msg("turn-100", "assistant", "Below $95 the thesis breaks."),
+            msg("local-99", "user", "Which garden bed should we water first?"),
+            msg("turn-100", "assistant", "Start with bed 12 by the shed."),
         ]
         // git-sync converged: the fetch now carries turn 3 canonically. The
         // canonical reply's text differs slightly (server normalization) —
         // retirement must not depend on a byte-identical match.
         let converged = canonicalTail + [
-            msg("m4", "user", "What price level would flip you bearish?"),
-            msg("m5", "assistant", "Below $95 the thesis breaks. ", createdAt: "2026-08-23T09:37:54Z"),
+            msg("m4", "user", "Which garden bed should we water first?"),
+            msg("m5", "assistant", "Start with bed 12 by the shed. ", createdAt: "2026-08-23T09:37:54Z"),
         ]
         let out = ChatStore.carryLocalRows(current: current, fetched: converged, now: fixtureNow)
         XCTAssertTrue(out.isEmpty, "converged canonical rows must absorb both echoes: \(out.map(\.id))")
@@ -154,13 +153,13 @@ final class ChatEchoPreservationTests: XCTestCase {
         // The naive last-is-assistant check would fire on the PREVIOUS turn's
         // trailing reply and clear `streaming` mid-turn.
         XCTAssertFalse(
-            ChatStore.turnSettled(history: canonicalTail, watched: "What price level would flip you bearish?"),
+            ChatStore.turnSettled(history: canonicalTail, watched: "Which garden bed should we water first?"),
             "stale history lacking the watched user message must never settle the turn"
         )
     }
 
     func testWatchedTurnSettlesOnlyWithReplyAfterTheWatchedMessage() {
-        let watched = "What price level would flip you bearish?"
+        let watched = "Which garden bed should we water first?"
         let beforeReply = canonicalTail + [msg("m4", "user", watched)]
         XCTAssertFalse(ChatStore.turnSettled(history: beforeReply, watched: watched))
 
@@ -168,11 +167,11 @@ final class ChatEchoPreservationTests: XCTestCase {
         XCTAssertFalse(ChatStore.turnSettled(history: toolOnly, watched: watched),
             "a tool row is not a reply")
 
-        let done = toolOnly + [msg("m6", "assistant", "Below $95 the thesis breaks.")]
+        let done = toolOnly + [msg("m6", "assistant", "Start with bed 12 by the shed.")]
         XCTAssertTrue(ChatStore.turnSettled(history: done, watched: watched))
     }
 
-    /// THE 2026-09-17 P1: the old premise is dead. A lane transcript now carries
+    /// A trailing assistant row alone does not end a turn. A lane transcript carries
     /// the model's INTERMEDIATE text mid-turn, so an assistant text row after the
     /// watched user message is no longer proof the turn ended. The server says so
     /// with `inFlight`, and that answer outranks the heuristic.
@@ -203,12 +202,12 @@ final class ChatEchoPreservationTests: XCTestCase {
     /// there. Absence must never be read as "in flight" (nothing would ever
     /// settle, and the composer would stay frozen after a lost message-end).
     func testWithoutTheFieldTheOldHeuristicStillDecides() {
-        let watched = "What price level would flip you bearish?"
+        let watched = "Which garden bed should we water first?"
         let beforeReply = canonicalTail + [msg("m4", "user", watched)]
         XCTAssertFalse(ChatStore.turnSettled(history: beforeReply, watched: watched))
-        let done = beforeReply + [msg("m5", "assistant", "Below $95 the thesis breaks.")]
+        let done = beforeReply + [msg("m5", "assistant", "Start with bed 12 by the shed.")]
         XCTAssertTrue(ChatStore.turnSettled(history: done, watched: watched),
-            "no row carries the field, so the pre-2026-09-17 rule must still settle")
+            "no row carries the field, so the fallback heuristic must still settle")
         XCTAssertTrue(done.allSatisfy { $0.inFlight == nil })
     }
 

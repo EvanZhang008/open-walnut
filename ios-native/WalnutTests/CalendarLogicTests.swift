@@ -9,7 +9,7 @@ import XCTest
 /// exact event ends.
 final class CalendarLogicTests: XCTestCase {
 
-    /// America/Los_Angeles, Sunday-first (en_US) — the primary user's setup.
+    /// America/Los_Angeles, Sunday-first (en_US): a fixed zone with DST transitions.
     private var la: Calendar {
         var c = Calendar(identifier: .gregorian)
         c.timeZone = TimeZone(identifier: "America/Los_Angeles")!

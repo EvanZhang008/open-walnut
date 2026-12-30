@@ -37,7 +37,7 @@ final class SessionQueueReplayTests: XCTestCase {
     /// Feed each answer to one read; return the bubble's state after each.
     private func replay(_ answers: [Result<[SessionQueuedMessage], Error>]) async -> [QueuedSend.Status?] {
         let transport = Replay()
-        let queue = SessionQueueModel(sessionId: "50ff92ce", api: transport)
+        let queue = SessionQueueModel(sessionId: "ab0035cd", api: transport)
         queue.watch(Self.id)
         var states: [QueuedSend.Status?] = []
         for answer in answers {

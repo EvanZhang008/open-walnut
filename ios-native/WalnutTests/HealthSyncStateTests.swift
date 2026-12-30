@@ -96,8 +96,8 @@ final class HealthSyncStateTests: XCTestCase {
         XCTAssertFalse(String(decoding: onDisk, as: UTF8.self).contains(r7Salt.base64EncodedString()))
     }
 
-    /// F2 (2026-10-07 gate): an r6 file kept characteristic values in its keys
-    /// (`char-dateofbirth-19800412`). The first read drops them and rewrites the
+    /// An r6 file kept characteristic values in its keys
+    /// (`char-dateofbirth-00000000`). The first read drops them and rewrites the
     /// file at once, before any run, and remembers only the names.
     func testAPreR7FileLosesItsValueBearingKeysOnTheFirstRead() throws {
         let file = directory.appendingPathComponent("WalnutHealth/sync-state.json")
@@ -105,10 +105,10 @@ final class HealthSyncStateTests: XCTestCase {
         var old = HealthSyncSnapshot()
         old.storeId = "hs-1"
         old.anchors["sleep"] = Data([1])
-        old.characteristicUUIDs = ["DateOfBirth": "char-dateofbirth-19800412", "BloodType": "char-bloodtype-2",
+        old.characteristicUUIDs = ["DateOfBirth": "char-dateofbirth-00000000", "BloodType": "char-bloodtype-0",
                                    "BiologicalSex": "char-biologicalsex-h0123"]
         try JSONEncoder().encode(old).write(to: file)
-        XCTAssertTrue(try String(contentsOf: file, encoding: .utf8).contains("19800412"))
+        XCTAssertTrue(try String(contentsOf: file, encoding: .utf8).contains("00000000"))
 
         let migrated = HealthSyncStateStore(fileURL: file).read()
         XCTAssertNil(migrated.characteristicUUIDs["DateOfBirth"])
@@ -118,8 +118,8 @@ final class HealthSyncStateTests: XCTestCase {
         XCTAssertEqual(migrated.anchors["sleep"], Data([1]), "the rest of the progress is kept")
 
         let onDisk = try String(contentsOf: file, encoding: .utf8)
-        XCTAssertFalse(onDisk.contains("19800412"), "written at once, not at the next flush")
-        XCTAssertFalse(onDisk.contains("char-bloodtype-2"))
+        XCTAssertFalse(onDisk.contains("00000000"), "written at once, not at the next flush")
+        XCTAssertFalse(onDisk.contains("char-bloodtype-0"))
         XCTAssertEqual(HealthSyncStateStore(fileURL: file).read().legacyCharacteristicNames, ["DateOfBirth", "BloodType"])
     }
 
@@ -130,7 +130,7 @@ final class HealthSyncStateTests: XCTestCase {
         snapshot.anchors["sleep"] = Data([1])
         snapshot.primed = ["sleep"]
         snapshot.completed = ["sleep"]
-        snapshot.characteristicUUIDs["BloodType"] = "char-bloodtype-1"
+        snapshot.characteristicUUIDs["BloodType"] = "char-bloodtype-0"
         snapshot.reset(storeId: "hs-2")
         XCTAssertEqual(snapshot.installId, "install")
         XCTAssertEqual(snapshot.storeId, "hs-2")

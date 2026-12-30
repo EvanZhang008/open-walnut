@@ -9,7 +9,7 @@ final class PlacesTests: XCTestCase {
     private let zone = TimeZone(identifier: "Europe/Lisbon")!
     private let t0 = Date(timeIntervalSince1970: 1_790_000_000)
 
-    private func event(arrival: Date?, departure: Date?, lat: Double = 38.7139, lon: Double = -9.1394) -> PlaceVisitEvent {
+    private func event(arrival: Date?, departure: Date?, lat: Double = 10.5, lon: Double = -30.5) -> PlaceVisitEvent {
         PlaceVisitEvent(arrival: arrival, departure: departure, latitude: lat, longitude: lon, accuracyM: 40)
     }
 
@@ -144,9 +144,9 @@ final class PlacesTests: XCTestCase {
     // MARK: - Wire
 
     func testBodyCarriesLocalTimesStateAndOnlyKnownFields() throws {
-        var v = PlaceVisitRecord(id: "v-1", arrival: t0, departure: nil, latitude: 38.71, longitude: -9.14, accuracyM: 35.27,
+        var v = PlaceVisitRecord(id: "v-1", arrival: t0, departure: nil, latitude: 10.0, longitude: -30.0, accuracyM: 10.06,
                                  timeZoneId: "Europe/Lisbon", recordedAt: t0)
-        v.name = "Jardim"
+        v.name = "Seed Garden"
         let data = PlacesSyncEngine.body([v], zone: "Europe/Lisbon", state: PlacesPhoneState(enabled: true, access: .whenInUse))
         let object = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
         XCTAssertEqual(object["tz"] as? String, "Europe/Lisbon")
@@ -156,19 +156,19 @@ final class PlacesTests: XCTestCase {
         XCTAssertTrue((item["arrival"] as? String ?? "").hasSuffix("+01:00") || (item["arrival"] as? String ?? "").hasSuffix("+00:00"))
         XCTAssertNil(item["departure"])
         XCTAssertNil(item["address"])
-        XCTAssertEqual(item["accuracyM"] as? Double, 35.3)
-        XCTAssertEqual(item["name"] as? String, "Jardim")
+        XCTAssertEqual(item["accuracyM"] as? Double, 10.1)
+        XCTAssertEqual(item["name"] as? String, "Seed Garden")
         let stateless = try XCTUnwrap(JSONSerialization.jsonObject(with: PlacesSyncEngine.body([], zone: "UTC", state: nil)) as? [String: Any])
         XCTAssertNil(stateless["state"])
     }
 
     func testNameDescription() {
-        let park = PlacesNameLookup.describe(name: "1 Rua X", areaOfInterest: "Jardim Botanico", number: "1", street: "Rua X", city: "Lisbon", region: "Lisboa")
-        XCTAssertEqual(park.name, "Jardim Botanico")
-        XCTAssertEqual(park.address, "1 Rua X, Lisbon, Lisboa")
-        let street = PlacesNameLookup.describe(name: "Rua Y", areaOfInterest: nil, number: nil, street: "Rua Y", city: nil, region: nil)
-        XCTAssertEqual(street.name, "Rua Y")
-        XCTAssertEqual(street.address, "Rua Y")
+        let park = PlacesNameLookup.describe(name: "1 Street X", areaOfInterest: "Example Garden", number: "1", street: "Street X", city: "Sampletown", region: "Sampleshire")
+        XCTAssertEqual(park.name, "Example Garden")
+        XCTAssertEqual(park.address, "1 Street X, Sampletown, Sampleshire")
+        let street = PlacesNameLookup.describe(name: "Street Y", areaOfInterest: nil, number: nil, street: "Street Y", city: nil, region: nil)
+        XCTAssertEqual(street.name, "Street Y")
+        XCTAssertEqual(street.address, "Street Y")
         let nothing = PlacesNameLookup.describe(name: "", areaOfInterest: "", number: nil, street: nil, city: nil, region: nil)
         XCTAssertNil(nothing.name)
         XCTAssertNil(nothing.address)
@@ -288,12 +288,12 @@ final class PlacesTests: XCTestCase {
         q.record(event(arrival: t0.addingTimeInterval(7200), departure: nil, lat: 12.5), now: t0, timeZone: zone)
         let t = FakePlacesTransport()
         t.replies = Array(repeating: .stored, count: 10)
-        let e = engine(q, t, names: ["38.5": "Jardim"])
+        let e = engine(q, t, names: ["38.5": "Seed Garden"])
         for _ in 0..<5 { _ = await e.run(reason: "test") }
         let visits = q.read().visits
-        XCTAssertEqual(visits.first { $0.latitude == 38.5 }?.name, "Jardim")
+        XCTAssertEqual(visits.first { $0.latitude == 38.5 }?.name, "Seed Garden")
         XCTAssertEqual(visits.first { $0.latitude == 12.5 }?.nameAttempts, PlacesSyncEngine.maxNameAttempts)
-        let named = t.bodies.flatMap { ($0["visits"] as? [[String: Any]]) ?? [] }.contains { $0["name"] as? String == "Jardim" }
+        let named = t.bodies.flatMap { ($0["visits"] as? [[String: Any]]) ?? [] }.contains { $0["name"] as? String == "Seed Garden" }
         XCTAssertTrue(named)
     }
 
@@ -305,8 +305,8 @@ final class PlacesTests: XCTestCase {
         let offline = engine(q, t, offline: [38.5])
         for _ in 0..<5 { _ = await offline.run(reason: "test") }
         XCTAssertEqual(q.read().visits.first?.nameAttempts, 0)
-        _ = await engine(q, t, names: ["38.5": "Jardim"]).run(reason: "test")
-        XCTAssertEqual(q.read().visits.first?.name, "Jardim")
+        _ = await engine(q, t, names: ["38.5": "Seed Garden"]).run(reason: "test")
+        XCTAssertEqual(q.read().visits.first?.name, "Seed Garden")
     }
 
     func testGeocoderAnswers() {
@@ -365,10 +365,10 @@ final class PlacesTests: XCTestCase {
     #if DEBUG
     func testDebugVisitSpec() {
         let now = Date(timeIntervalSince1970: 1_790_000_000)
-        let e = PlacesDebugVisit.parse("90/5/38.7,-9.1", now: now)!
+        let e = PlacesDebugVisit.parse("90/5/10.7,-30.1", now: now)!
         XCTAssertEqual(e.arrival, now.addingTimeInterval(-5400))
         XCTAssertEqual(e.departure, now.addingTimeInterval(-300))
-        XCTAssertEqual(e.latitude, 38.7)
+        XCTAssertEqual(e.latitude, 10.7)
         let ongoing = PlacesDebugVisit.parse("30/-", now: now)!
         XCTAssertNil(ongoing.departure)
         XCTAssertNil(PlacesDebugVisit.parse("x", now: now))

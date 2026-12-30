@@ -4,14 +4,14 @@ import XCTest
 /// The phone's model menu lists the catalog in the MAC's order, weakest to
 /// strongest, and says the same rows the Mac says.
 ///
-/// The gate (2026-09-24) found the phone listing the catalog in the CLI's raw
-/// order while the Mac's picker sorts it with `sortByModelStrength`
+/// The phone must not list the catalog in the CLI's raw order, because the
+/// Mac's picker sorts it with `sortByModelStrength`
 /// (`web/src/utils/model-strength-order.ts`) on the row text
 /// `${value} ${resolvedModel ?? ''} ${catalogRowLabel}` (ModelPicker.tsx 630-644).
 ///
 /// Every expected list below was PRODUCED BY THE WEB CODE: the real
 /// `sortByModelStrength` and `formatModelName`, imported by a tsx script, over the
-/// catalog a Mac's CLI answered on 2026-09-24, plus the web's `current` row
+/// sample CLI catalog below, plus the web's `current` row
 /// (the running model, when no catalog row matches it). A hand-written order would
 /// only prove the twin agrees with its author.
 @MainActor
@@ -86,12 +86,12 @@ final class ModelStrengthOrderTests: XCTestCase {
         XCTAssertEqual(rows.filter(\.checked).map(\.kind), [.current], "exactly one checkmark, on the truth")
     }
 
-    /// One model, one row (2026-11-06, the user: "Default (Opus 5.5)", "Opus 5.5" and a ticked
-    /// "Opus 5.5" in one list). The catalog a clouddev CLI answered that day, for a session that
-    /// runs `claude-opus-5-5`; the expected lists come from the web's `oneRowPerModel` and
-    /// `rowNamedLike` (model-row-dedupe.ts) run over the same catalog.
+    /// One model, one row: a catalog can name the same model by a default row, an alias and a
+    /// concrete id, and listing each would repeat it. The session here runs `claude-opus-5-5`;
+    /// the expected lists come from the web's `oneRowPerModel` and `rowNamedLike`
+    /// (model-row-dedupe.ts) run over the same catalog.
     func testOneModelIsOneRowWhateverNameTheSessionRunsItBy() {
-        let evan: [(String, String, String)] = [
+        let aliased: [(String, String, String)] = [
             ("default", "global.anthropic.claude-opus-5-5", "Default"),
             ("opus", "global.anthropic.claude-opus-5-5", "Opus 5.5"),
             ("global.anthropic.claude-fable-5-1[1m]", "global.anthropic.claude-fable-5-1", "Fable"),
@@ -101,7 +101,7 @@ final class ModelStrengthOrderTests: XCTestCase {
             ("gpt-6-luna", "gpt-6-luna", "GPT-6 Luna"),
             ("claude-opus-5-5", "claude-opus-5-5", "Opus 5.5"),
         ]
-        let models = evan.map { Row(id: $0.0, label: $0.2, supportsEffort: nil, supportedEffortLevels: nil, resolvedModel: $0.1) }
+        let models = aliased.map { Row(id: $0.0, label: $0.2, supportsEffort: nil, supportedEffortLevels: nil, resolvedModel: $0.1) }
         let rest = ["haiku=Haiku 5.5", "gpt-6-luna=GPT-6 Luna", "gpt-6-astra=GPT-6 Astra",
                     "global.anthropic.claude-fable-5-1[1m]=Fable 5.1", "gpt-6.1-sol=GPT-6.1 Sol"]
         XCTAssertEqual(order(models, current: "claude-opus-5-5"), rest + ["claude-opus-5-5=Opus 5.5"])

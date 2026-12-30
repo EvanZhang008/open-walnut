@@ -48,7 +48,7 @@ final class LetterAgentTextTests: XCTestCase {
         XCTAssertNil(LetterMentionLink.letterID(from: URL(string: "walnut-letter://letter/lt-a-abc")!))
         XCTAssertNil(LetterMentionLink.letterID(from: URL(string: "walnut-letter://other/\(id)")!))
         XCTAssertNil(LetterMentionLink.letterID(from: URL(string: "https://example.com/\(id)")!))
-        XCTAssertNil(LetterMentionLink.letterID(from: TaskMentionLink.url(for: "mvu0ubnq-a02d")!))
+        XCTAssertNil(LetterMentionLink.letterID(from: TaskMentionLink.url(for: "mab119cd-a119")!))
     }
 
     // MARK: - Linking in the shared inline renderer
@@ -151,7 +151,7 @@ final class LetterAgentTextTests: XCTestCase {
 
     // MARK: - Code shown as written
 
-    private let codeTaskID = "mvu0ubnq-a02d"
+    private let codeTaskID = "mab119cd-a119"
 
     private func codeResolver() -> TaskMentionResolver {
         let resolver = TaskMentionResolver()
@@ -258,7 +258,7 @@ final class LetterAgentTextTests: XCTestCase {
     }
 
     func testOtherLinksKeepTheirOwnRoutes() {
-        let task = routed(TaskMentionLink.url(for: "mvu0ubnq-a02d")!)
+        let task = routed(TaskMentionLink.url(for: "mab119cd-a119")!)
         guard case .openTask? = task.first else { return XCTFail("a task link: \(task)") }
         let file = routed(FilePreviewLink.url(for: FilePathRef(path: "/tmp/run/report.md"))!)
         guard case .previewFile? = file.first else { return XCTFail("a file link: \(file)") }

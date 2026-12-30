@@ -45,11 +45,11 @@ final class OrgThreadLayersTests: XCTestCase {
 
     func testANamedParentReadsItsNewestNameAndNoThreadOfATaskBelowHangsHere() throws {
         let a = try thread("th-a", state: "answered", extra: #","branchOf":{"id":"tp-abc123","name":"Old name","by":"node","at":"2026-12-02T08:00:00.000Z"}"#)
-        let b = try thread("th-b", extra: #","branchOf":{"id":"tp-abc123","name":"Trip to Kyoto","by":"node","at":"2026-12-02T09:00:00.000Z"}"#)
+        let b = try thread("th-b", extra: #","branchOf":{"id":"tp-abc123","name":"Seed shelf","by":"node","at":"2026-12-02T09:00:00.000Z"}"#)
         let below = try thread("th-c", extra: #","branchOf":{"id":"tp-abc123","by":"node","at":"2026-12-02T09:00:00.000Z"},"owner":{"id":"t1"}"#)
         let parents = OrgThreadLayers.threadParents([a, b, below])
-        XCTAssertEqual(parents["th-a"], .init(id: "tp-abc123", title: "Trip to Kyoto", named: true), "the newest name, read from the whole node")
-        XCTAssertEqual(parents["th-b"]?.title, "Trip to Kyoto")
+        XCTAssertEqual(parents["th-a"], .init(id: "tp-abc123", title: "Seed shelf", named: true), "the newest name, read from the whole node")
+        XCTAssertEqual(parents["th-b"]?.title, "Seed shelf")
         XCTAssertNil(parents["th-c"], "a task below's thread names no parent here")
     }
 

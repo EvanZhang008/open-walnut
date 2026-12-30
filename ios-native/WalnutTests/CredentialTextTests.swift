@@ -52,27 +52,27 @@ final class CredentialTextTests: XCTestCase {
     }
 
     /// A value a few words from its name is masked; a possessive, a task id and a numbered noun stay
-    /// (the rule of 2026-12-07, commits, task ids, words after "was", names, counts and links included; each answer taken from src/core/credential-text.ts).
+    /// (commits, task ids, words after "was", names, counts and links included; each answer taken from src/core/credential-text.ts).
     func testAValueNearItsNameGoesAndOrdinaryWordsStay() {
         let mask = CredentialText.mask
         let cases: [(String, String)] = [
             ("Use password hunter2 for the wifi", "Use password \(mask) for the wifi"), // fake, invented
             ("Pin code for the door is 4821", "Pin code for the door is \(mask)"), // fake, invented
             ("Walnut's password page is ready", "Walnut's password page is ready"),
-            ("The CEO's bar for the password rule", "The CEO's bar for the password rule"),
-            ("parent task fa125f9b holds the password rule", "parent task fa125f9b holds the password rule"), // fake, invented
+            ("The BBQ's bar for the password rule", "The BBQ's bar for the password rule"),
+            ("parent task ab123c4d holds the password rule", "parent task ab123c4d holds the password rule"), // fake, invented
             ("the password for this box is long", "the password for this box is long"),
-            ("commit f48ad7314b fixed the password rule", "commit f48ad7314b fixed the password rule"), // fake, invented
-            ("his OTP was never tried", "his OTP was never tried"),
+            ("commit a12bc3456d fixed the password rule", "commit a12bc3456d fixed the password rule"), // fake, invented
+            ("the OTP was never tried", "the OTP was never tried"),
             ("the password was rotated", "the password was rotated"),
-            ("password alarm AcmeOrdersService-Prod-HighErrorRate-2A fired", "password alarm AcmeOrdersService-Prod-HighErrorRate-2A fired"), // fake, invented
+            ("password alarm BakeryOvensTimers-Loaf-HighCrustHeat-2A rings", "password alarm BakeryOvensTimers-Loaf-HighCrustHeat-2A rings"), // fake, invented
             ("PASS: 4/4 password tests", "PASS: 4/4 password tests"),
             ("password: Walnut Passwords", "password: Walnut Passwords"),
-            ("the password reset hit 8736 titles", "the password reset hit 8736 titles"), // fake, invented
+            ("the password reset hit 4321 titles", "the password reset hit 4321 titles"), // fake, invented
             ("https://docs.example.com/d/Ab3dEf5gHi7jKl9mNo1pQr3sTu/edit", "https://docs.example.com/d/Ab3dEf5gHi7jKl9mNo1pQr3sTu/edit"), // fake, invented
             ("https://example.com/x?q=Ab3dEf5gHi7jKl9mNo1pQr3sTu", "https://example.com/x?q=\(mask)"), // fake, invented
             ("zq7xk2m9p4w8r1t6y3v5b0n2", CredentialText.standIn), // fake, invented
-            ("the code for task mxcxnsv1-bcbf is in the password note", "the code for task mxcxnsv1-bcbf is in the password note"), // fake, invented
+            ("the code for task mabcdef1-abcd is in the password note", "the code for task mabcdef1-abcd is in the password note"), // fake, invented
         ]
         for (text, want) in cases { XCTAssertEqual(CredentialText.credentialFreeText(text), want, text) }
     }
@@ -85,7 +85,7 @@ final class CredentialTextTests: XCTestCase {
         XCTAssertFalse(CredentialText.onlyCredentials("ship it"))
     }
 
-    /// The case that showed the bug: a message that opens with a one-time code, then says what it is for.
+    /// A message that opens with a one-time code, then says what it is for.
     private let opener = "482913\nhere is the sign-in code for the dashboard" // fake, invented
     // Fake test data: every code and password below is invented for this test, none is real.
     private let named = "the wifi password for the office is Xy8#kP2!q, see you there" // fake, invented

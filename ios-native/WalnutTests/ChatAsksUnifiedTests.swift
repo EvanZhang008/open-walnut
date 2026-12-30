@@ -28,17 +28,17 @@ final class ChatAsksUnifiedTests: XCTestCase {
     // MARK: - Decoding
 
     func testAnAskNamesTheChatItWasWrittenIn() throws {
-        let json = #"{"agentId":"general","project":"Ask Walnut","total":2,"launch":true,"asks":[{"id":"t-dish","title":"Dishwasher drain fault","state":"idle","activityAt":"2026-10-10T17:30:00.000Z","createdAt":"2026-10-10T02:50:00.000Z","sessionId":"s-1","conversationId":"conv-dish"},{"id":"t-mac","title":"Started on the Mac","state":"todo","activityAt":"2026-10-09T10:00:00.000Z","createdAt":"2026-10-09T10:00:00.000Z"}]}"#
+        let json = #"{"agentId":"general","project":"Ask Walnut","total":2,"launch":true,"asks":[{"id":"t-oven","title":"Oven timer settings","state":"idle","activityAt":"2026-10-10T17:30:00.000Z","createdAt":"2026-10-10T02:50:00.000Z","sessionId":"s-1","conversationId":"conv-oven"},{"id":"t-mac","title":"Started on the Mac","state":"todo","activityAt":"2026-10-09T10:00:00.000Z","createdAt":"2026-10-09T10:00:00.000Z"}]}"#
         let list = try WalnutAPI.decode(AskList.self, data: Data(json.utf8), response: response("/api/v1/asks"))
-        XCTAssertEqual(list.asks.map(\.conversationId), ["conv-dish", nil])
+        XCTAssertEqual(list.asks.map(\.conversationId), ["conv-oven", nil])
         // The Mac-started ask has neither a chat nor (yet) a session.
         XCTAssertNil(list.asks[1].sessionId)
     }
 
     func testAChatNamesItsAskAndAnOlderServersRowsStillDecode() throws {
-        let json = #"[{"id":"conv-dish","title":"Dishwasher drain fault","updatedAt":"2026-10-10T17:30:00.000Z","messageCount":4,"askTaskId":"t-dish"},{"id":"conv-old","updatedAt":"2026-06-01T10:00:00.000Z","messageCount":1}]"#
+        let json = #"[{"id":"conv-oven","title":"Oven timer settings","updatedAt":"2026-10-10T17:30:00.000Z","messageCount":4,"askTaskId":"t-oven"},{"id":"conv-old","updatedAt":"2026-06-01T10:00:00.000Z","messageCount":1}]"#
         let rows = try WalnutAPI.decode([ConversationSummary].self, data: Data(json.utf8), response: response("/api/v1/conversations"))
-        XCTAssertEqual(rows.map(\.askTaskId), ["t-dish", nil])
+        XCTAssertEqual(rows.map(\.askTaskId), ["t-oven", nil])
     }
 
     // MARK: - Earlier: the chats that are not asks yet
@@ -75,21 +75,21 @@ final class ChatAsksUnifiedTests: XCTestCase {
 
     /// The bar names the row the drawer listed. A chat promoted to a task keeps
     /// its own old title while the task's work renames the task; reading the
-    /// chat's made the tap look like it opened something else (gate, 15 of 112).
+    /// chat's would make the tap look like it opened something else.
     func testTheBarNamesTheAskTheDrawerListed() {
         let conversations = [
-            ConversationSummary(id: "conv-1", title: "Burndown progress", updatedAt: "2026-10-10T17:30:00.000Z", messageCount: 9, askTaskId: "t-1"),
-            ConversationSummary(id: "conv-2", title: "Weekend trip", updatedAt: "2026-10-10T17:30:00.000Z", messageCount: 3),
+            ConversationSummary(id: "conv-1", title: "Shelf label progress", updatedAt: "2026-10-10T17:30:00.000Z", messageCount: 9, askTaskId: "t-1"),
+            ConversationSummary(id: "conv-2", title: "Paper-boat race", updatedAt: "2026-10-10T17:30:00.000Z", messageCount: 3),
             ConversationSummary(id: "conv-3", title: nil, updatedAt: "2026-10-10T17:30:00.000Z", messageCount: 0),
         ]
-        let asks = [ask("t-1", conversation: "conv-1", title: "Pipeline watch \u{00B7} weekly status"),
+        let asks = [ask("t-1", conversation: "conv-1", title: "Seed list \u{00B7} weekly watering"),
                     ask("t-3", conversation: "conv-3", title: "  ")]
         func title(_ id: String?) -> String? {
             ChatStore.barTitle(conversationID: id, conversations: conversations, asks: asks)
         }
-        XCTAssertEqual(title("conv-1"), "Pipeline watch \u{00B7} weekly status")
+        XCTAssertEqual(title("conv-1"), "Seed list \u{00B7} weekly watering")
         // Not an ask (yet): the chat's own title.
-        XCTAssertEqual(title("conv-2"), "Weekend trip")
+        XCTAssertEqual(title("conv-2"), "Paper-boat race")
         // A blank ask title and no chat title: no title, so the bar shows the agent.
         XCTAssertNil(title("conv-3"))
         XCTAssertNil(title(nil))

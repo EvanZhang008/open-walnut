@@ -110,19 +110,19 @@ final class InboxContractTests: XCTestCase {
     /// `origin` when it sends one, else the same rule from the sender.
     func testLetterOriginDecodesAndFallsBack() throws {
         let stamped = try decode(Letter.self, #"""
-        { "id": "lt-x-abcd", "subject": "Decide on the Acme offer", "type": "action_required",
-          "sender": { "sessionId": "s-1", "taskId": "t-9", "taskTitle": "Offer review", "host": "local" },
-          "origin": { "kind": "task", "name": "Offer review", "taskId": "t-9" } }
+        { "id": "lt-x-abcd", "subject": "Decide on the shelf labels", "type": "action_required",
+          "sender": { "sessionId": "s-1", "taskId": "t-9", "taskTitle": "Label review", "host": "local" },
+          "origin": { "kind": "task", "name": "Label review", "taskId": "t-9" } }
         """#)
-        XCTAssertEqual(stamped.resolvedOrigin, LetterOrigin(kind: "task", name: "Offer review", taskId: "t-9"))
+        XCTAssertEqual(stamped.resolvedOrigin, LetterOrigin(kind: "task", name: "Label review", taskId: "t-9"))
         XCTAssertEqual(stamped.resolvedOrigin.kindLabel, "Task")
 
         let older = try decode(Letter.self, #"""
         { "id": "lt-x-abce", "subject": "S", "type": "info",
-          "sender": { "sessionId": "s-1", "taskId": "t-9", "taskTitle": "Offer review", "host": "local" } }
+          "sender": { "sessionId": "s-1", "taskId": "t-9", "taskTitle": "Label review", "host": "local" } }
         """#)
         XCTAssertEqual(older.resolvedOrigin.kind, "task")
-        XCTAssertEqual(older.resolvedOrigin.name, "Offer review")
+        XCTAssertEqual(older.resolvedOrigin.name, "Label review")
 
         let triage = try decode(Letter.self, #"""
         { "id": "lt-x-abcf", "subject": "2 new mails", "type": "review",

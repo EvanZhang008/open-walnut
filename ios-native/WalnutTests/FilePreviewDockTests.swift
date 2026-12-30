@@ -433,7 +433,7 @@ final class FilePreviewDockTests: XCTestCase {
     /// invisible composer's goodbye can no longer speak for a visible one.
     func testARetainedTabsComposerCannotRetractTheVisibleComposersPresence() {
         let dock = FilePreviewDock()
-        let session = "session:cb18d315"
+        let session = "session:ab0074cd"
         let retainedChat = "chat:new-general"
 
         // On the session page, with the Chat tab still mounted behind it.
@@ -643,7 +643,7 @@ final class FilePreviewDockTests: XCTestCase {
     /// composer's own presence is retracted while its page is still on screen.
     func testTheForegroundingRaceStillResolvesToTheVisibleComposersHeight() {
         let dock = FilePreviewDock()
-        let sessionId = "cb18d315"
+        let sessionId = "ab0074cd"
         let sessionKey = "session:\(sessionId)"
         let retainedChat = "chat:new-general"
 

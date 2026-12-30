@@ -276,7 +276,7 @@ final class CodeTypeCapTests: XCTestCase {
         super.tearDown()
     }
 
-    private let json = "```json\n{ \"region\": \"us-west-2\", \"healthy\": 112, \"drained\": 3, \"ok\": true }\n```"
+    private let json = "```json\n{ \"garden\": \"bed-one-2\", \"watered\": 112, \"planted\": 3, \"ok\": true }\n```"
 
     private func block(_ text: String, size: UIContentSizeCategory, wrapped: Bool = false) async -> (TimelineRow, TimelineCodeBlock) {
         var input = TimelineInput(
@@ -319,7 +319,7 @@ final class CodeTypeCapTests: XCTestCase {
         XCTAssertEqual(ax5.0.height, cap.0.height, accuracy: 0.5)
         XCTAssertEqual(ax5.1.contentSize.width, cap.1.contentSize.width, accuracy: 0.5)
         // A screen's width of text at the largest size holds at least 24 characters.
-        let characters = CGFloat("{ \"region\": \"us-west-2\", \"healthy\": 112, \"drained\": 3, \"ok\": true }".count)
+        let characters = CGFloat("{ \"garden\": \"bed-one-2\", \"watered\": 112, \"planted\": 3, \"ok\": true }".count)
         XCTAssertGreaterThanOrEqual(TimelineMetrics.codeTextWidth(402) / (ax5.1.contentSize.width / characters), 24)
     }
 

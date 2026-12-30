@@ -2,21 +2,20 @@ import XCTest
 import SwiftUI
 @testable import Walnut
 
-/// Reproduction tests for the 2026-08-07 **build-35** field freezes — the third
-/// round, and the first one that is NOT about markdown parsing.
+/// Reproduction tests for main-thread freezes in the composer and session layout.
+/// This is the third freeze class covered, and the first NOT about markdown parsing.
 ///
-/// Field evidence (three watchdog kills in 10 minutes, all on build 35, which
-/// already ships the rounds-1/2 LiveMarkdownWindow + liveText-cap fixes):
-///   1. 15:47:21Z  `main thread unresponsive {6.0s}` → 0x8BADF00D, 2 min after attach.
-///   2. 15:54:23Z  0x8BADF00D scene-update watchdog (10s wall clock), relaunch
-///                 first frame 12.4s. Fired **5 seconds after `voice transcribed
-///                 chars=148`** — i.e. right after appendToDraft() wrote 148
-///                 chars into the composer draft and set focused = true.
-///   3. 15:55:52Z  foreground watchdog kill.
+/// Failure modes covered (all possible with the rounds-1/2 LiveMarkdownWindow +
+/// liveText-cap fixes in place):
+///   1. `main thread unresponsive` followed by 0x8BADF00D after attach.
+///   2. 0x8BADF00D scene-update watchdog (10s wall clock) right after
+///      appendToDraft() writes a short voice transcript into the composer
+///      draft and sets focused = true.
+///   3. Foreground watchdog kill.
 ///
 /// Two things make this a NEW bug class:
-///  - The sessions were **IDLE** — no live streaming turn at all, so none of the
-///    rounds-1/2 mechanisms (liveText growth, per-tick re-parse) were running.
+///  - It happens in an **IDLE** session: no live streaming turn at all, so none of
+///    the rounds-1/2 mechanisms (liveText growth, per-tick re-parse) are running.
 ///  - The stack fingerprint is **UIFoundation (TextKit text measurement) →
 ///    SwiftUICore ×6 → AttributeGraph → UIKitCore → QuartzCore CA-commit →
 ///    UpdateCycle**. That is LAYOUT / TEXT MEASUREMENT inside the CoreAnimation
@@ -27,22 +26,20 @@ import SwiftUI
 /// screenshot showing the composer stranded mid-screen above a blank region
 /// (keyboard safe-area inset reserved, keyboard gone).
 ///
-/// Real field scale — and this is the SURPRISE that reframes the whole bug. The
-/// phone does not consume `/history`; it consumes
+/// Payload scale matters for reading these tests. The phone does not consume
+/// `/history`; it consumes
 /// `/api/v1/sessions/:id/transcript`, which the server caps hard (TEXT_MAX =
 /// 4000 chars per row, TRANSCRIPT_TAIL = 100 rows, 200 over the bridge) and the
-/// client caps again at 150 rendered rows while pinned. The payloads the
-/// crashing phones ACTUALLY received were tiny:
-///   346e5e9e:  75,636 B / 123 rows /  8,346 text chars / largest row 1,654 / ZERO rows >4K
-///   c6ce9199: 123,443 B / 117 rows / 44,406 text chars / largest row 3,102 / ZERO rows >4K
-/// So 5-10 CPU-seconds of stall happened on a ~44KB page. Payload cost cannot
-/// explain that; an UNBOUNDED CYCLE COUNT can. `Scale` below carries both the
-/// real field shape and a deliberate 400-row overshoot so every measurement
-/// here reports the pair — a red that only appears at the overshoot does NOT
+/// client caps again at 150 rendered rows while pinned. A page is therefore
+/// small: a bounded number of rows, with no row over 4K chars.
+/// Payload cost cannot explain a multi-second stall on such a page; an
+/// UNBOUNDED CYCLE COUNT can. `Scale` below carries both a
+/// capped page shape and a deliberate 400-row overshoot so every measurement
+/// here reports the pair: a red that only appears at the overshoot does NOT
 /// justify a field conclusion (and must never be read as "needs virtualization").
 ///
 /// Budget: any single synchronous main-thread step must stay under 1s. This runs
-/// on an M-series simulator, ~3-5x faster than the A-series phones that died, so
+/// on an M-series simulator, ~3-5x faster than A-series phones, so
 /// 1s here ≈ 3-5s on device ≈ the 5s watchdog line. Same convention as
 /// WatchdogRegressionTests.
 ///
@@ -53,7 +50,7 @@ import SwiftUI
 /// version instead built an `NSAttributedString` per keystroke and called
 /// `boundingRect` on it — an API that appears NOWHERE on the composer path — and
 /// reported a confident O(n²) that was purely the harness's own construction
-/// cost. Round-2's lesson ("复刻件测不出真路径") cuts BOTH ways: a replica can
+/// cost. A replica does not exercise the real path, and that cuts BOTH ways: it can
 /// manufacture a cost the product never pays, not just miss one. If you add a
 /// cost test here, drive real product code or don't add it.
 ///
@@ -183,23 +180,22 @@ final class ComposerFreezeTests: XCTestCase {
     ///     out, worst keystroke ~0.1% of the 1s budget.
     ///     ⚠️ I first wrote here that the total "more than DOUBLED for 37% more
     ///     keystrokes" and called it super-linearity the short fixture had hidden.
-    ///     That was the n=1 error of this whole investigation AGAIN, committed while
-    ///     documenting the fix for a different error: I compared the single lowest
-    ///     108-run (52.3ms) against a single 148-run (107.7ms) and read the spread of
-    ///     the noise as a growth law. Fourteen samples say flat. If you are about to
-    ///     write "X doubled", check how much X varies at fixed input first.
+    ///     That is an n=1 error: comparing the single lowest 108-run (52.3ms)
+    ///     against a single 148-run (107.7ms) reads the spread of the noise as a
+    ///     growth law. Fourteen samples say flat. Before writing "X doubled",
+    ///     check how much X varies at fixed input.
     ///   • voice-append composite: 9.68ms → 9.15ms, i.e. unchanged within noise
     ///     (this test's cost is dominated by the 24 row evaluations, not the append).
     static let voiceBurst148 =
-        "请帮我检查一下这个会话里所有失败的部署记录并且把每一个失败的原因整理成一个表格"
-        + "然后告诉我哪些是需要立刻处理的哪些可以先放一放另外顺便看下监控指标有没有异常"
-        + "波动谢谢你辛苦了这个任务比较着急我先去开会稍后回来看结果拜托了"
-        + "麻烦你把结论也一并发给我谢谢配合我们尽快推进这件事情另外也请你记得同步给整个团队"
+        "花园东边的花床里种着向日葵和薄荷西边的花床里种着南瓜和豌豆中间还有一条石子小路"
+        + "小路尽头立着一座浅蓝色的旧木棚木棚里面放着水壶手套还有一个装满种子的铁皮盒子"
+        + "盒子上贴着一张画了蜗牛的标签旁边的木头架子上摆着三只空的小花盆"
+        + "太阳升起来的时候蜜蜂飞过向日葵蜗牛慢慢爬过石子小路风车在木棚的屋顶上轻轻地转动着"
 
-    /// Field-measured scale of the crashing sessions, plus the overshoot arm.
+    /// Scale of a long session, plus the overshoot arm.
     enum Scale {
-        /// What the crashing phones REALLY rendered (c6ce9199: 117 rows, 44KB
-        /// of text, largest row 3,102 chars, zero rows over the 4K server clip).
+        /// Row count of a realistic long session (tens of KB of text in total,
+        /// with every row under the 4K server clip).
         static let fieldRows = 117
         static let fieldMaxRowChars = 3_102
         /// Deliberate overshoot (the client's own hard cap for an unpinned

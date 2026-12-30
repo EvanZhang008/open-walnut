@@ -3,15 +3,13 @@ import XCTest
 
 /// THE SHEET MUST SAY THAT START WILL FAIL, BEFORE THE PROMPT IS TYPED.
 ///
-/// The 2026-09-17 report: a user tried to create a session on a remote host from
-/// the phone and it failed every attempt, while messages to an already-running
-/// session kept working. Their laptop was asleep with the lid shut, and sessions
-/// are created ON that box. What made it maddening rather than merely broken is
-/// that the New Session sheet looked completely normal: hosts and recent paths
-/// are restored from a disk cache on purpose, so the form painted, the launch
-/// options fetch failed, and the failure was dropped on the floor (`if options ==
-/// nil`). The host, the path and a whole first message were typed before the app
-/// admitted anything was wrong.
+/// Sessions are created ON the primary box, so while it is unreachable every
+/// create from the phone fails, even though messages to an already-running session
+/// can still work. The New Session sheet can look completely normal in that state:
+/// hosts and recent paths are restored from a disk cache on purpose, so the form
+/// paints even when the launch options fetch fails. Dropping that failure when
+/// options are cached (`if options == nil`) would let a host, a path and a whole
+/// first message be typed before the app admits anything is wrong.
 ///
 /// So the sheet has three states, not two, and these cases pin which one each
 /// failure produces. The decision is a pure static function precisely so it can be
@@ -21,7 +19,7 @@ final class NewSessionStartBlockedNoticeTests: XCTestCase {
     /// What a current server sends for `bridge_offline`: the duration is the whole
     /// point of it, and it is the one fact the app cannot work out for itself.
     private let offlineSentence =
-        "Your primary box (Mac) has been unreachable for 41 minutes. "
+        "Your primary box (box-one) has been unreachable for 10 minutes. "
         + "It may be asleep (open the lid) or offline."
 
     private func verdict(
@@ -32,14 +30,14 @@ final class NewSessionStartBlockedNoticeTests: XCTestCase {
         )
     }
 
-    // MARK: - The state the incident actually produced
+    // MARK: - Cached options while the primary box is unreachable
 
     /// A cached host list means the form works. It must keep working, AND it must
-    /// carry the warning: this is the case the old code had no state for.
+    /// carry the warning: a usable form does not mean that Start can work.
     func testBridgeOfflineWithCachedOptionsWarnsWithoutReplacingTheForm() {
         let result = verdict(message: offlineSentence, hasOptions: true)
         XCTAssertNil(result.blocking,
-                     "a usable form must not be replaced — every field below still does its job")
+                     "a usable form must not be replaced: every field below still does its job")
         XCTAssertEqual(result.warning, offlineSentence,
                        "the server's sentence rides verbatim: it carries how long the box has been gone")
     }
@@ -76,10 +74,10 @@ final class NewSessionStartBlockedNoticeTests: XCTestCase {
     /// `session_launch_needs_upgrade` warns too: the cloud relay serves the options
     /// fetch and the launch through the same bridge command, so a daemon too old to
     /// answer one is too old to answer the other. Its copy stays CLIENT-side though
-    /// — the server text for that code is diagnostic, not something to read on a
-    /// phone.
+    /// because the server text for that code is diagnostic, not something to read on
+    /// a phone.
     func testUpgradeCodeWarnsWithClientCopyRatherThanServerDiagnostics() {
-        let diagnostic = "session.launch: unknown command (daemon build 41)"
+        let diagnostic = "session.launch: unknown command (daemon build 1)"
         let result = verdict(code: "session_launch_needs_upgrade", message: diagnostic, hasOptions: true)
         XCTAssertNil(result.blocking)
         let warning = result.warning ?? ""
@@ -147,9 +145,9 @@ final class NewSessionStartBlockedNoticeTests: XCTestCase {
                        "clearing before the fetch makes the warning blink on every refresh")
     }
 
-    /// The failure must be recorded whether or not a cached list is on screen —
-    /// gating it on `options == nil` is the original defect, and it reads as a
-    /// perfectly reasonable line of code, which is why it needs a ratchet.
+    /// The failure must be recorded whether or not a cached list is on screen.
+    /// Gating it on `options == nil` hides the warning, yet it reads as a perfectly
+    /// reasonable line of code, which is why it needs a ratchet.
     func testRelayFailureIsRecordedEvenWhenCachedOptionsExist() throws {
         let source = try loadOptionsSource()
         guard let branch = source.range(of: "code == \"session_launch_needs_upgrade\" || APIError.isLeaderUnreachableForNow(code: code)"),
@@ -159,6 +157,6 @@ final class NewSessionStartBlockedNoticeTests: XCTestCase {
         XCTAssertTrue(body.contains("startBlockedReason ="),
                       "the relay failure no longer produces a warning")
         XCTAssertFalse(body.contains("if options == nil"),
-                       "the warning is gated on an empty sheet again — that is the reported bug")
+                       "the warning is gated on an empty sheet, so cached options would hide it")
     }
 }

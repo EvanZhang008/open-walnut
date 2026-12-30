@@ -54,7 +54,7 @@ final class RichHTMLSegmentsTests: XCTestCase {
             "The signature is Array<T> and the other one is Vec<u8>.",
             "See <https://example.com/docs> for the details.",
             "Mail it to <user@host> and wait.",
-            #"Created: <task-ref id="mt5zagj8-3621" label="Watch the release"/> in the Inbox."#,
+            #"Created: <task-ref id="mab103cd-a103" label="Watch the release"/> in the Inbox."#,
             #"Opened <session-ref id="abc-123"/> for that."#,
             "Arithmetic reads fine too: 5 < 3 is false and 4 > 2 is true.",
         ]
@@ -101,17 +101,17 @@ final class RichHTMLSegmentsTests: XCTestCase {
     /// native path. Models put one in a table cell because a markdown cell cannot
     /// hold a newline; counted as markup, it routed the whole table into a web
     /// document, which applies inline markdown only, and the reader got the raw
-    /// `| a | b |` source instead of a table (2026-10-09, a weekend plan in chat).
+    /// `| a | b |` source instead of a table.
     func testLineBreakTagsStayOnTheNativePath() {
         let table = """
-        ## Weekend draft
+        ## Garden plan
 
-        | Time | Saturday | Sunday |
+        | Time | North bed | South bed |
         |---|---|---|
-        | Morning | 10:00 call the repair shop<br>10:30-12:30 **set up the proxy** | **Climbing** |
-        | Evening | free | rest |
+        | Morning | 08:00 sort the seed list<br>08:30-09:30 **water the beds** | **Weeding** |
+        | Evening | mulch | rake |
 
-        Two things need a word from you.
+        Two beds still need a label.
         """
         XCTAssertFalse(RichHTMLSegments.isRich(table))
         XCTAssertEqual(kinds(table), ["md"])

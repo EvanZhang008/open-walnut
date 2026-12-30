@@ -3,7 +3,7 @@ import XCTest
 @testable import Walnut
 
 /// Disconnect is not a sign-out: the login stays in `SavedLogins` so a tap reconnects
-/// without a QR code (2026-11-18). These run in the test Keychain namespace
+/// without a QR code. These run in the test Keychain namespace
 /// (`KeychainHelper.Namespace.tests`), never the real one.
 @MainActor
 final class SavedLoginsTests: XCTestCase {
@@ -130,10 +130,10 @@ final class SavedLoginsTests: XCTestCase {
 
     func testPrivateOrigins() {
         for origin in ["http://192.168.1.20:3456", "http://10.0.0.5", "http://172.20.1.1:3456", "http://127.0.0.1:9",
-                       "http://169.254.3.4", "http://evans-mac.local:3456", "http://localhost:3456", "http://[fd00::1]:3456"] {
+                       "http://169.254.3.4", "http://box-one.local:3456", "http://localhost:3456", "http://[fd00::1]:3456"] {
             XCTAssertTrue(SavedLogin.isPrivate(origin), origin)
         }
-        for origin in ["https://wn.example.net", "http://172.32.0.1", "http://8.8.8.8", "https://mac.tail1234.ts.net"] {
+        for origin in ["https://wn.example.net", "http://172.32.0.1", "http://8.8.8.8", "https://box-two.tail0000.ts.net"] {
             XCTAssertFalse(SavedLogin.isPrivate(origin), origin)
         }
     }

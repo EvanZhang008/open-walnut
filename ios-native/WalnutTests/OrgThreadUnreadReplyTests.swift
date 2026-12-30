@@ -1,15 +1,15 @@
 import XCTest
 @testable import Walnut
 
-/// A reply he has not read keeps a working or waiting card in his sight (experiment
-/// threads_reply_is_card, server `hasUnreadReply`, live 2026-12-04): the server draws it in `read`
+/// An unread reply keeps a working or waiting card in the user's sight (experiment
+/// threads_reply_is_card, server `hasUnreadReply`): the server draws it in `read`
 /// with `stands`, the word its card reads; holding words that say more than that someone is on it
-/// have their own Acknowledge (`ack_answers`), and a turn that handed his request on (`handedTo`)
+/// have their own Acknowledge (`ack_answers`), and a turn that handed the request on (`handedTo`)
 /// says who has it instead of reading as an answer.
 final class OrgThreadUnreadReplyTests: XCTestCase {
     private static let now = WalnutTask.parseISO("2026-12-04T03:00:00Z")!
     /// Long enough to say more than that someone is on it (server BARE_HOLD_MAX = 120).
-    private static let substance = String(repeating: "The test is fixed and merged; production still runs the old build. ", count: 2)
+    private static let substance = String(repeating: "The seed list is sorted and printed; the shed door still has the old paint. ", count: 2)
 
     private func thread(_ json: String) throws -> OrgThread {
         try JSONDecoder().decode(OrgThread.self, from: Data(json.utf8))
@@ -17,7 +17,7 @@ final class OrgThreadUnreadReplyTests: XCTestCase {
 
     /// One working thread, his one message answered by `answer` (a JSON object).
     private func working(answer: String, state: String = "working", extra: String = "", delivery: String = "") throws -> OrgThread {
-        try thread(#"{"id":"th-1","title":"T","state":"\#(state)","createdAt":"2026-12-04T01:00:00Z","updatedAt":"2026-12-04T01:21:30Z","messages":[{"id":"tm-1","at":"2026-12-04T01:19:50Z","text":"why is it on?","via":"chat"\#(delivery),"answer":\#(answer)}]\#(extra)}"#)
+        try thread(#"{"id":"th-1","title":"T","state":"\#(state)","createdAt":"2026-12-04T01:00:00Z","updatedAt":"2026-12-04T01:21:30Z","messages":[{"id":"tm-1","at":"2026-12-04T01:19:50Z","text":"is the oven on?","via":"chat"\#(delivery),"answer":\#(answer)}]\#(extra)}"#)
     }
 
     private func held(_ text: String, handedTo: String? = nil) -> String {
@@ -38,7 +38,7 @@ final class OrgThreadUnreadReplyTests: XCTestCase {
     }
 
     func testTheServersReadGroupDrawsAWorkingCardForHimReadingWhereItsWorkStands() throws {
-        // The live shape (VP thread th-156daa92ef28, 2026-12-04): pending, a 654-character part, read, stands working.
+        // The server's shape: pending, a long part, group read, stands working.
         let t = try working(answer: #"{"text":"\#(Self.substance)","at":"2026-12-04T01:21:30Z","part":true}"#, state: "pending",
                             extra: #","shown":true,"counted":true,"group":"read","stands":"working""#)
         XCTAssertEqual(t.stands, "working")
@@ -92,10 +92,10 @@ final class OrgThreadUnreadReplyTests: XCTestCase {
         let bare = try working(answer: held("On it, back shortly."))
         let b = OrgThreadEntries.body(bare, shared: [], now: Self.now)
         XCTAssertFalse(OrgThreadEntries.holdAcknowledges(b.holding[0], thread: bare, entries: 0, holding: 1))
-        let relayed = try working(answer: held(Self.substance), delivery: #","delivery":{"state":"delivered","by":"mvm0-lead"}"#)
+        let relayed = try working(answer: held(Self.substance), delivery: #","delivery":{"state":"delivered","by":"garden-lead"}"#)
         let r = OrgThreadEntries.body(relayed, shared: [], now: Self.now)
         XCTAssertFalse(OrgThreadEntries.holdAcknowledges(r.holding[0], thread: relayed, entries: 0, holding: 1))
-        // A delivery with no writer is his own words (the live shape has none).
+        // A delivery with no writer is the user's own words (the server sends none for them).
         let own = try working(answer: held(Self.substance), delivery: #","delivery":{"state":"delivered","via":"t-x"}"#)
         XCTAssertTrue(OrgThreadEntries.unreadReplyOf(OrgThreadEntries.body(own, shared: [], now: Self.now).holding[0]))
     }
@@ -129,9 +129,9 @@ final class OrgThreadUnreadReplyTests: XCTestCase {
     }
 
     func testAReplyAfterHisAcknowledgeIsDrawnForHimNotAsAcknowledged() throws {
-        // He asked at 00:50 and acknowledged the card at 01:00; the reply to his words came at 01:21
-        // (server: a reply written after his Acknowledge is unread too).
-        let t = try thread(#"{"id":"th-1","title":"T","state":"pending","createdAt":"2026-12-04T00:40:00Z","updatedAt":"2026-12-04T01:21:30Z","shown":true,"counted":true,"group":"read","stands":"waiting","ackedAt":"2026-12-04T01:00:00Z","messages":[{"id":"tm-1","at":"2026-12-04T00:50:00Z","text":"why is it on?","via":"chat","answer":{"text":"\#(Self.substance)","at":"2026-12-04T01:21:30Z","part":true}}]}"#)
+        // The message is at 00:50, the card's Acknowledge at 01:00 and the reply at 01:21
+        // (server: a reply written after the Acknowledge is unread too).
+        let t = try thread(#"{"id":"th-1","title":"T","state":"pending","createdAt":"2026-12-04T00:40:00Z","updatedAt":"2026-12-04T01:21:30Z","shown":true,"counted":true,"group":"read","stands":"waiting","ackedAt":"2026-12-04T01:00:00Z","messages":[{"id":"tm-1","at":"2026-12-04T00:50:00Z","text":"is the oven on?","via":"chat","answer":{"text":"\#(Self.substance)","at":"2026-12-04T01:21:30Z","part":true}}]}"#)
         XCTAssertTrue(OrgThreadModel.isKnown(t))
         XCTAssertEqual(OrgThreadModel.group(t, inView: true, now: Self.now), .read)
         XCTAssertEqual(OrgThreadTriage.tagLabel(t, inView: true, now: Self.now), "Snoozed")

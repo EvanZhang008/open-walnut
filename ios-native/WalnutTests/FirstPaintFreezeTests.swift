@@ -2,27 +2,23 @@ import XCTest
 import SwiftUI
 @testable import Walnut
 
-/// Reproduction attempts + gates for the round-4B freeze family: "opened a
-/// session page and froze within 5-20s, zero streaming, zero keyboard"
-/// (2026-08-08 field kills at 07:14:30Z, 14:20:38Z and 14:29:56Z, build 36).
+/// Gates for the first-paint freeze family: a session page must not block the
+/// main thread shortly after it opens, even with no streaming and no keyboard.
 ///
-/// Field facts these tests are scaled to (measured from the three sessions'
-/// REAL exported transcripts, ~/.walnut data — the fixtures below mirror the
-/// distribution, never the content):
-///   - 07:14 kill: 173 msgs (106 tool rows, preview total 30KB), 150 on phone
-///   - 14:20 kill: 108 msgs (67 tool, preview 31KB, 5 tables), 109 on phone,
-///     arrived via scene-resume after 6.2h background
-///   - 14:29 kill: 82 msgs (42 tool, preview 6KB), 91 on phone, pure
-///     foreground page-to-page navigation
-///   All three: ctxLiveChars=0, kbFlips=0, keyboard hidden — the ONLY workload
-///   is the transcript paint + whatever lands within the next 20s.
+/// Synthetic page shapes these tests cover:
+///   - fresh open: a tool-heavy transcript painted with a cold markdown cache
+///   - scene resume: about 100 rows, mostly tool chips, with several tables,
+///     resumed after a long background
+///   - quiet window: a settled page of about 90 rows reached by foreground
+///     page-to-page navigation
+///   All three: ctxLiveChars=0, kbFlips=0, keyboard hidden, so the ONLY workload
+///   is the transcript paint + whatever lands shortly after it.
 ///
-/// Timeline nuance the fixtures cannot fully replicate: in the 14:29 kill the
-/// stall began ~12s AFTER both transcript loads had completed (reconcile long
-/// done) with no logged event in between — so a green run here does NOT prove
-/// the field bug is gone; it bounds the paint paths we CAN drive. The
+/// Limit of these fixtures: a stall can also begin after the transcript loads
+/// and reconcile have completed, with no logged event in between. A green run
+/// here does NOT rule that out; it bounds the paint paths we CAN drive. The
 /// ctxMainWork ledger + stall sampler (MainWorkForensicsTests) exist for the
-/// part we cannot reproduce.
+/// part these tests cannot reproduce.
 ///
 /// Budget convention (same as WatchdogRegressionTests): this M-series sim is
 /// ~3-5x an A-series phone, so 1s of measured main thread ≈ the 5s watchdog
@@ -56,15 +52,15 @@ final class FirstPaintFreezeTests: XCTestCase {
         return Double(DispatchTime.now().uptimeNanoseconds - t0.uptimeNanoseconds) / 1_000_000
     }
 
-    // MARK: - Field-shape fixture (14:20 kill profile — the heaviest)
+    // MARK: - Field-shape fixture (the heaviest shape)
 
-    /// Mirrors the 14:20 session's measured shape: 108 rows, 62% tool chips
-    /// with ~470-char result previews, text rows p50=90 p90=883 (CJK-heavy),
-    /// 5 markdown tables, 1 image-marker row. All content synthetic.
+    /// A heavy page shape: mostly tool chips with multi-line result previews,
+    /// CJK-heavy text rows of mixed length, several markdown tables and
+    /// image-marker rows. All content synthetic.
     private func fieldShapeTranscript(rows: Int) -> SessionTranscript {
         var messages: [SessionTranscript.Message] = []
         for i in 0..<rows {
-            let ts = "2026-08-08T08:\(String(format: "%02d", i % 60)):\(String(format: "%02d", (i * 7) % 60))Z"
+            let ts = "2026-01-01T08:\(String(format: "%02d", i % 60)):\(String(format: "%02d", (i * 7) % 60))Z"
             switch i % 10 {
             case 0..<6:
                 messages.append(SessionTranscript.Message(
@@ -88,7 +84,7 @@ final class FirstPaintFreezeTests: XCTestCase {
             }
         }
         return SessionTranscript(
-            sessionId: "first-paint-test", exportedAt: "2026-08-08T09:00:00Z",
+            sessionId: "first-paint-test", exportedAt: "2026-01-01T09:00:00Z",
             truncated: false, messages: messages
         )
     }
@@ -106,16 +102,15 @@ final class FirstPaintFreezeTests: XCTestCase {
         return host
     }
 
-    // MARK: - 1. Cold-cache first paint (07:14 + 14:29 shape: fresh open)
+    // MARK: - 1. Cold-cache first paint (fresh open)
 
-    /// The page's first layout with a COLD markdown cache — models both the
-    /// eight-day-stale first open (07:14) and a 6.2h-background resume where
-    /// iOS may have purged NSCaches (14:20). Measures the synchronous
+    /// The page's first layout with a COLD markdown cache. Models both a first
+    /// open with stale data and a resume after a long background, where
+    /// iOS may have purged NSCaches. Measures the synchronous
     /// mount+layout+run-loop-settle cost of the full field-scale page.
     func testColdCacheFirstPaintOfFieldScalePage() {
         // Five passes, judged on the median: a real regression raises every
-        // pass, a runner stall one (run 41505408126: settle 2 / 7 / 1371 ms
-        // with mount ~60 ms each time).
+        // pass, while a runner stall inflates the settle time of only one.
         let totals = PerfGate.passes(5) { pass in
             MarkdownParser.resetCacheForTesting()
             let store = SessionConversationStore(session: ScriptedSSE.session())
@@ -141,13 +136,13 @@ final class FirstPaintFreezeTests: XCTestCase {
             "cold-cache first paint of a field-scale session page breaches the watchdog-scaled budget (n=5, median): \(PerfGate.summary(totals))")
     }
 
-    // MARK: - 2. Scene-resume composite (14:20 shape)
+    // MARK: - 2. Scene-resume composite
 
-    /// The full 6.2h-background resume choreography on a mounted page:
+    /// The full long-background resume choreography on a mounted page:
     /// suspend the store (as LifecycleHub does on .background), purge the
     /// parser cache (what a long background can cost), then resume — SSE
     /// reconnect intent + a full fresh reconcile whose rows all CHANGED
-    /// timestamps-forward (6h of new turns) — and measure the main-thread
+    /// timestamps-forward (many new turns), and measure the main-thread
     /// cost of the resume burst on the live view.
     func testSceneResumeReconcileBurstOnMountedPage() {
         let store = SessionConversationStore(session: ScriptedSSE.session())
@@ -158,7 +153,7 @@ final class FirstPaintFreezeTests: XCTestCase {
         let bursts = PerfGate.passes(5) { pass in
             store.suspend()
             MarkdownParser.resetCacheForTesting() // background purged the caches
-            // 6 hours later: the tail moved on — a fully NEW window (every row
+            // After a long background the tail moved on: a fully NEW window (every row
             // replaced: worst legal reconcile, a real diff not a gated no-op).
             let fresh = fieldShapeTranscript(rows: 108 + pass + 1)
             let burstMs = ms {
@@ -175,10 +170,10 @@ final class FirstPaintFreezeTests: XCTestCase {
             "scene-resume reconcile burst breaches the watchdog-scaled budget (n=5, median): \(PerfGate.summary(bursts))")
     }
 
-    // MARK: - 3. The post-entry quiet window (14:29 shape)
+    // MARK: - 3. The post-entry quiet window
 
-    /// The 14:29 kill stalled ~12s after entry with reconcile LONG done and no
-    /// logged event in between. Drive the two things that DO fire in that
+    /// A page can stall after entry with reconcile LONG done and no logged
+    /// event in between. Drive the two things that DO fire in that
     /// window — the events-feed status churn on the store (session status
     /// re-emits) and a second fresh reconcile with identical content (the
     /// equality-gated path) — on the mounted page, and require them to be

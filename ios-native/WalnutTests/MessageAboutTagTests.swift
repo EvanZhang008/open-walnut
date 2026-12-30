@@ -79,8 +79,8 @@ final class MessageAboutTagTests: XCTestCase {
     func testNamesEachIdOnceAtMostSixAndNothingThatIsNotAnId() {
         XCTAssertEqual(MessageAboutTag.ids("a1b, a1b ,x,\"y\", mt-c-3"), ["a1b", "mt-c-3"])
         XCTAssertEqual(MessageAboutTag.ids((0..<9).map { "mt-\($0)-x" }.joined(separator: ",")).count, 6)
-        XCTAssertEqual(MessageAboutTag.ids("30165ed6-c7c4-5e68-a412-51d284b5c895"),
-                       ["30165ed6-c7c4-5e68-a412-51d284b5c895"])
+        XCTAssertEqual(MessageAboutTag.ids("00000000-0000-5000-a000-000000000001"),
+                       ["00000000-0000-5000-a000-000000000001"])
     }
 
     // MARK: - The streaming hold-back (stripAboutTag)
@@ -120,9 +120,9 @@ final class MessageAboutTagTests: XCTestCase {
     @MainActor
     func testTheTurnEndReplyMatchesTheCanonicalRow() {
         let (text, about) = SessionConversationStore.provisionalReply(
-            "The movers are booked.\n\n<walnut-about tasks=\"mt-move-1\"/>", truncated: false, listHidden: false)
-        XCTAssertEqual(text, "The movers are booked.")
-        XCTAssertEqual(about, ["mt-move-1"])
+            "The seeds are ordered.\n\n<walnut-about tasks=\"mt-beds-1\"/>", truncated: false, listHidden: false)
+        XCTAssertEqual(text, "The seeds are ordered.")
+        XCTAssertEqual(about, ["mt-beds-1"])
         XCTAssertNil(SessionConversationStore.provisionalReply("Plain.", truncated: false, listHidden: false).about)
         XCTAssertEqual(SessionConversationStore.provisionalReply("x", truncated: true, listHidden: false).text, "")
     }
@@ -130,9 +130,9 @@ final class MessageAboutTagTests: XCTestCase {
     // MARK: - The wire
 
     func testDecodesAboutFromATranscriptRowAndAChatRow() throws {
-        let json = #"{"role":"assistant","text":"Done.","timestamp":"2026-10-31T10:00:05Z","about":["mt-move-1","mt-vp-2"],"aboutTagged":true}"#
+        let json = #"{"role":"assistant","text":"Done.","timestamp":"2026-10-31T10:00:05Z","about":["mt-beds-1","mt-vp-2"],"aboutTagged":true}"#
         let row = try JSONDecoder().decode(SessionTranscript.Message.self, from: Data(json.utf8))
-        XCTAssertEqual(row.about, ["mt-move-1", "mt-vp-2"])
+        XCTAssertEqual(row.about, ["mt-beds-1", "mt-vp-2"])
         XCTAssertEqual(row.aboutTagged, true)
         let old = #"{"role":"assistant","text":"Done.","timestamp":"2026-10-31T10:00:05Z"}"#
         XCTAssertNil(try JSONDecoder().decode(SessionTranscript.Message.self, from: Data(old.utf8)).about)
@@ -167,23 +167,23 @@ final class MessageAboutTagTests: XCTestCase {
     }
 
     func testDrawsTheTasksUnderAReplyInAnOrgChatWithLiveTitlesAndStates() throws {
-        TaskMentionResolver.shared.update(["mt-move-1": "Plan the move", "mt-vp-2": "Home VP"],
-                                          states: ["mt-move-1": UserState.working.rawValue])
-        let rows = builder.rows(for: reply("The movers are booked.", about: ["mt-move-1", "mt-vp-2"]),
+        TaskMentionResolver.shared.update(["mt-beds-1": "Plan the beds", "mt-vp-2": "Garden VP"],
+                                          states: ["mt-beds-1": UserState.working.rawValue])
+        let rows = builder.rows(for: reply("The seeds are ordered.", about: ["mt-beds-1", "mt-vp-2"]),
                                 width: 390, expandedRowIDs: [], showAbout: true, listHidden: false)
         let pills = try XCTUnwrap(aboutText(rows))
-        XCTAssertEqual(pills.string, "About   \u{25CF}\u{00A0}Plan the move    \u{25CF}\u{00A0}Home VP")
+        XCTAssertEqual(pills.string, "About   \u{25CF}\u{00A0}Plan the beds    \u{25CF}\u{00A0}Garden VP")
         // VoiceOver hears the states as words, and a tap on the dot opens the task too.
         XCTAssertEqual(pills.attribute(.timelineSpoken, at: 0, effectiveRange: nil) as? String,
-                       "About: Plan the move, Working. Home VP")
+                       "About: Plan the beds, Working. Garden VP")
         let dotAt = (pills.string as NSString).range(of: "\u{25CF}").location
-        XCTAssertEqual(pills.attribute(.link, at: dotAt, effectiveRange: nil) as? URL, TaskMentionLink.url(for: "mt-move-1"))
+        XCTAssertEqual(pills.attribute(.link, at: dotAt, effectiveRange: nil) as? URL, TaskMentionLink.url(for: "mt-beds-1"))
         // Each line is a full tap target, and a wrapped line starts under the first pill.
         let paragraph = pills.attribute(.paragraphStyle, at: 0, effectiveRange: nil) as? NSParagraphStyle
         XCTAssertGreaterThanOrEqual(paragraph?.minimumLineHeight ?? 0, TimelineMetrics.aboutLineHeight)
         XCTAssertGreaterThan(paragraph?.headIndent ?? 0, 0)
-        XCTAssertEqual(links(pills), ["mt-move-1", "mt-vp-2"].compactMap(TaskMentionLink.url(for:)))
-        XCTAssertEqual(links(pills).compactMap(TaskMentionLink.taskID(from:)), ["mt-move-1", "mt-vp-2"])
+        XCTAssertEqual(links(pills), ["mt-beds-1", "mt-vp-2"].compactMap(TaskMentionLink.url(for:)))
+        XCTAssertEqual(links(pills).compactMap(TaskMentionLink.taskID(from:)), ["mt-beds-1", "mt-vp-2"])
         // The dot wears the task's state; one the phone does not know is grey.
         let dots = (pills.string as NSString)
         let first = dots.range(of: "\u{25CF}")
@@ -195,9 +195,9 @@ final class MessageAboutTagTests: XCTestCase {
                        TimelineRowBuilder.aboutDotColor(nil))
         // A moved task redraws its dot: same characters, so the state rides the revision.
         let before = try XCTUnwrap(rows.last)
-        TaskMentionResolver.shared.update(["mt-move-1": "Plan the move", "mt-vp-2": "Home VP"],
-                                          states: ["mt-move-1": UserState.needs.rawValue])
-        let after = try XCTUnwrap(builder.rows(for: reply("The movers are booked.", about: ["mt-move-1", "mt-vp-2"]),
+        TaskMentionResolver.shared.update(["mt-beds-1": "Plan the beds", "mt-vp-2": "Garden VP"],
+                                          states: ["mt-beds-1": UserState.needs.rawValue])
+        let after = try XCTUnwrap(builder.rows(for: reply("The seeds are ordered.", about: ["mt-beds-1", "mt-vp-2"]),
                                                width: 390, expandedRowIDs: [], showAbout: true, listHidden: false).last)
         XCTAssertEqual(before.id, after.id)
         XCTAssertEqual(before.contentKey, after.contentKey)

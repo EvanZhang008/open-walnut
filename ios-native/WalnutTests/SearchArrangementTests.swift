@@ -65,9 +65,9 @@ final class SearchArrangementTests: XCTestCase {
     }
 
     func testThePhonesOwnCompletedTitleHitsKeepTheirPlaceWhenTheServerAnswers() {
-        // The phone holds two finished picnic tasks; the server adds one finished weeks ago whose
-        // title starts with the word and one more recent still. Before the fix they sorted in
-        // among the phone's and pushed its rows down, one of them behind the fold.
+        // The phone holds two completed matches and the server adds two more whose titles start
+        // with the word. The added ones must follow the phone's rows, not sort in among them,
+        // so that no row already shown moves down or behind the fold.
         let local = [task("l1", "Picnic list", done: true, completedAt: "2026-09-02T00:00:00Z"),
                      task("l2", "Book the picnic tables", done: true, completedAt: "2026-09-01T00:00:00Z")]
         let before = arrange("picnic", rows: nil, localDone: local)
@@ -82,9 +82,9 @@ final class SearchArrangementTests: XCTestCase {
     }
 
     func testTheQueryNearestTheTitleStartRanksFirstAmongCompleted() {
-        let late = task("late", "A long pasted prompt that merely mentions invoice", done: true, completedAt: "2026-09-09T00:00:00Z")
-        let early = task("early", "Invoice for the boat", done: true, completedAt: "2026-08-01T00:00:00Z")
-        let a = arrange("invoice", rows: nil, localDone: [late, early])
+        let late = task("late", "A long pasted prompt that merely mentions lantern", done: true, completedAt: "2026-09-09T00:00:00Z")
+        let early = task("early", "Lantern for the boat", done: true, completedAt: "2026-08-01T00:00:00Z")
+        let a = arrange("lantern", rows: nil, localDone: [late, early])
         XCTAssertEqual(ids(a.primary), ["early", "late"])
     }
 
@@ -132,11 +132,11 @@ final class SearchArrangementTests: XCTestCase {
     // MARK: - One task, one row
 
     func testATaskAndItsSessionAreOneHitWithEitherRowsEvidence() {
-        let t = task("t-1001", "Weekly sync notes")
+        let t = task("t-1001", "Weekly garden notes")
         // The task row does not show the query; its session's transcript does.
         let rows = [
             taskRow("t-1001", t.title, snippet: t.title, field: "semantic"),
-            sessionRow("t-1001", "sync session", snippet: "…we planned the picnic…"),
+            sessionRow("t-1001", "garden session", snippet: "…we planned the picnic…"),
         ]
         let a = arrange("picnic", rows: rows, carried: [t])
         XCTAssertEqual(ids(a.primary), ["t-1001"])
@@ -193,7 +193,7 @@ final class SearchArrangementTests: XCTestCase {
     // MARK: - Before the server answers
 
     func testThePhonesCompletedMatchesShowBeforeAndWithoutTheServer() {
-        let done = task("d", "Renew the boat license", done: true, project: "Marina")
+        let done = task("d", "Repaint the boat shed", done: true, project: "Marina")
         let byProject = arrange("marina", rows: nil, localDone: [done])
         XCTAssertEqual(ids(byProject.primary), ["d"], "a project hit is a quick-lane hit")
         let byTag = arrange("errand", rows: nil, localDone: [task("g", "Pick up parts", done: true, tags: ["errand"])])
@@ -204,12 +204,12 @@ final class SearchArrangementTests: XCTestCase {
     // MARK: - Evidence (twin of serverRowShowsQuery)
 
     func testEvidenceRules() {
-        let terms = SearchRelevance.queryTerms("dockhub sync")
-        XCTAssertTrue(SearchRelevance.rowShowsQuery(taskRow("a", "Dock Hub KB sync"), terms: terms),
+        let terms = SearchRelevance.queryTerms("seedbed plan")
+        XCTAssertTrue(SearchRelevance.rowShowsQuery(taskRow("a", "Seed Bed row plan"), terms: terms),
                       "a name typed as one word shows in a row that writes it as two")
         XCTAssertTrue(SearchRelevance.rowShowsQuery(taskRow("a", "Opus 4.8 upgrade"), terms: SearchRelevance.queryTerms("opus-4-8")))
-        XCTAssertFalse(SearchRelevance.rowShowsQuery(taskRow("a", "Dock maintenance"), terms: terms))
-        XCTAssertTrue(SearchRelevance.rowShowsQuery(taskRow("a", "Dock maintenance", field: "note", tier: 4), terms: terms),
+        XCTAssertFalse(SearchRelevance.rowShowsQuery(taskRow("a", "Seed maintenance"), terms: terms))
+        XCTAssertTrue(SearchRelevance.rowShowsQuery(taskRow("a", "Seed maintenance", field: "note", tier: 4), terms: terms),
                       "full keyword coverage counts though the snippet cannot show every term")
         XCTAssertTrue(SearchRelevance.rowShowsQuery(taskRow("a", "anything", field: "id"), terms: terms),
                       "an identifier match answers exactly what was typed")

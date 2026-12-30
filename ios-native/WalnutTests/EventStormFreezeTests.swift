@@ -2,24 +2,21 @@ import XCTest
 import SwiftUI
 @testable import Walnut
 
-/// Reproduction + regression gates for the 2026-08-08 **build-36** field
-/// freezes — round 4, and the first round where the payload is provably tiny.
+/// Regression gates for main-thread freezes caused by the NUMBER of stream
+/// events, even when the payload of each event is tiny.
 ///
-/// Field evidence (three 0x8BADF00D scene-update watchdog kills in 17 min,
-/// all build 36, which already ships rounds 1-3):
-///   1. 07:11:00Z session:0b253ffe — watching a 5h fable plan session while
-///      sending 3 messages. FreezeContext: ctxLiveChars=97, historyRows=105,
-///      kbFlips10s=0. The daemon jsonl for the death window carried
-///      **1,179 lines / 55.1s = 21.4 lines/s** (measured, n=1,179), of which
-///      589 were `thinking_delta` stream events with 7-35 BYTE payloads
-///      (p50=7, p90=14, n=589) — microbursts to ~700 lines/s.
-///   2. 07:14:30Z session:4d27380f — opened a STOPPED session (150 rows) and
-///      froze in its first layout pass, never recovered (3 min wedge, killed
-///      in background).
-///   3. 07:27:36Z session:f98cb51b — streaming Mac session, froze ~11s after
-///      send:429. Same shape as 1.
-///   All three: appCPU/allowance ≈ 1.0 (pure compute loop), thread0 all
-///   SwiftUICore/AttributeGraph, zero `main thread recovered` lines all day.
+/// Shapes that must not trip the 0x8BADF00D scene-update watchdog:
+///   1. A long streaming session with a small live text and about a hundred
+///      history rows, while messages are being sent and the keyboard is
+///      stable. The daemon jsonl can carry tens of lines per second, many of
+///      them `thinking_delta` stream events with payloads of only a few
+///      bytes, in microbursts of hundreds of lines per second.
+///   2. Opening a STOPPED session with a long history: the first layout pass
+///      must finish.
+///   3. A streaming session shortly after a send. Same shape as 1.
+///   The failure signature is a pure compute loop (appCPU/allowance ≈ 1.0)
+///   with thread0 entirely in SwiftUICore/AttributeGraph and no
+///   `main thread recovered` line.
 ///
 /// SUSPECTED MECHANISM — TESTED, AND THE SCALAR HALF WAS **REFUTED** (read
 /// this before trusting the audit's P1 again): the cloud bridge forwards CLI
@@ -63,16 +60,15 @@ final class EventStormFreezeTests: XCTestCase {
         super.tearDown()
     }
 
-    // MARK: - Fixtures (field scale: crash-1's real transcript shape)
+    // MARK: - Fixtures (long transcript with small rows)
 
-    /// Field transcript shape for crash 1 (0b253ffe, measured from the real
-    /// exported transcript): 105 rows, mostly tool chips (79/108), text rows
-    /// small (p50=4, p90=526, max=1,478 chars). Payload is NOT the problem —
-    /// keep it honest so a red here can only come from invalidation COUNT.
+    /// Synthetic transcript for shape 1: mostly tool chips, with small text
+    /// rows. Payload size is NOT under test, so it stays small and a red here
+    /// can only come from invalidation COUNT.
     private func fieldTranscript(rows: Int) -> SessionTranscript {
         var messages: [SessionTranscript.Message] = []
         for i in 0..<rows {
-            let ts = "2026-08-08T06:\(String(format: "%02d", i % 60)):00Z"
+            let ts = "2026-01-01T06:\(String(format: "%02d", i % 60)):00Z"
             switch i % 10 {
             case 0..<7:
                 messages.append(SessionTranscript.Message(
@@ -94,7 +90,7 @@ final class EventStormFreezeTests: XCTestCase {
             }
         }
         return SessionTranscript(
-            sessionId: "storm-test", exportedAt: "2026-08-08T07:00:00Z",
+            sessionId: "storm-test", exportedAt: "2026-01-01T07:00:00Z",
             truncated: false, messages: messages
         )
     }

@@ -79,18 +79,18 @@ final class ChatCloudAnswerTests: XCTestCase {
     func testMarksMatchByConversationTextAndTime() {
         var marks = CloudAnswerMarks(defaults: defaults)
         let now = Date().timeIntervalSince1970 * 1000
-        marks.remember(conversationID: conv, text: "  Done. <task-ref id=\"t1\" label=\"Taxes\"/>\n", atMs: now)
+        marks.remember(conversationID: conv, text: "  Done. <task-ref id=\"t1\" label=\"Seeds\"/>\n", atMs: now)
         let near = ISO8601DateFormatter().string(from: Date())
         let later = ISO8601DateFormatter().string(from: Date().addingTimeInterval(3600))
         let rows = marks.apply(to: [
-            row("m1", "assistant", "Done. Taxes", createdAt: near),
-            row("m2", "assistant", "Done. Taxes", createdAt: later),
-            row("m3", "user", "Done. Taxes", createdAt: near),
+            row("m1", "assistant", "Done. Seeds", createdAt: near),
+            row("m2", "assistant", "Done. Seeds", createdAt: later),
+            row("m3", "user", "Done. Seeds", createdAt: near),
             row("m4", "assistant", "Something else", createdAt: near),
         ], conversationID: conv)
         XCTAssertEqual(rows.map(\.answeredOnCloud), [true, false, false, false],
                        "only the same reply, near its time, in its conversation")
-        let elsewhere = marks.apply(to: [row("m1", "assistant", "Done. Taxes", createdAt: near)],
+        let elsewhere = marks.apply(to: [row("m1", "assistant", "Done. Seeds", createdAt: near)],
                                     conversationID: "another")
         XCTAssertFalse(elsewhere[0].answeredOnCloud, "a mark leaked into another conversation")
     }

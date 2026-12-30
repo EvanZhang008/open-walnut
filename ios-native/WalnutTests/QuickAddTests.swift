@@ -24,10 +24,10 @@ final class QuickAddTests: XCTestCase {
 
     func testPlaceholderInsertsInstantlyAndSwapsForServerRow() {
         let store = TasksStore()
-        store.insertPlaceholder(makeTask(id: "quickadd-abc", title: "buy milk tomorrow"))
+        store.insertPlaceholder(makeTask(id: "quickadd-abc", title: "order rye tomorrow"))
         XCTAssertEqual(store.tasks.first?.id, "quickadd-abc")
 
-        let created = makeTask(id: "t-server-1", title: "buy milk tomorrow")
+        let created = makeTask(id: "t-server-1", title: "order rye tomorrow")
         store.adoptCreated(created, replacingPlaceholder: "quickadd-abc")
         XCTAssertEqual(store.tasks.map(\.id), ["t-server-1"])
         // Registered as a pending overlay (REPLICA refreshes keep it).
@@ -49,8 +49,8 @@ final class QuickAddTests: XCTestCase {
     /// resolves — the placeholder must be dropped, never a duplicate row.
     func testAdoptCreatedDedupesWhenFeedBeatThePost() {
         let store = TasksStore()
-        store.insertPlaceholder(makeTask(id: "quickadd-y", title: "call mom"))
-        let created = makeTask(id: "t-2", title: "call mom")
+        store.insertPlaceholder(makeTask(id: "quickadd-y", title: "water beds"))
+        let created = makeTask(id: "t-2", title: "water beds")
         store._applyFeedMutationsForTesting([.taskUpsert(created)])
         XCTAssertEqual(store.tasks.count, 2) // placeholder + feed row
 
@@ -80,26 +80,26 @@ final class QuickAddTests: XCTestCase {
 
     func testBackfillSkippedAfterUserEdit() {
         let store = TasksStore()
-        let created = makeTask(id: "t-4", title: "pay rent tmrw")
+        let created = makeTask(id: "t-4", title: "paint shed tmrw")
         store.adoptCreated(created, replacingPlaceholder: nil)
 
         // User marks it done before the parse lands.
         store.noteUserTouched("t-4")
         XCTAssertTrue(store.isUserTouched("t-4"))
 
-        let upgraded = makeTask(id: "t-4", title: "Pay rent", updatedAt: "2026-08-09T10:00:09Z")
+        let upgraded = makeTask(id: "t-4", title: "Paint shed", updatedAt: "2026-08-09T10:00:09Z")
         store.adoptBackfilled(upgraded)
-        XCTAssertEqual(store.tasks.first(where: { $0.id == "t-4" })?.title, "pay rent tmrw")
+        XCTAssertEqual(store.tasks.first(where: { $0.id == "t-4" })?.title, "paint shed tmrw")
     }
 
     func testAdoptBackfilledAppliesWhenUntouched() {
         let store = TasksStore()
-        let created = makeTask(id: "t-5", title: "ship report friday 3pm")
+        let created = makeTask(id: "t-5", title: "print labels friday 3pm")
         store.adoptCreated(created, replacingPlaceholder: nil)
 
-        let upgraded = makeTask(id: "t-5", title: "Ship report", updatedAt: "2026-08-09T10:00:03Z")
+        let upgraded = makeTask(id: "t-5", title: "Print labels", updatedAt: "2026-08-09T10:00:03Z")
         store.adoptBackfilled(upgraded)
-        XCTAssertEqual(store.tasks.first(where: { $0.id == "t-5" })?.title, "Ship report")
+        XCTAssertEqual(store.tasks.first(where: { $0.id == "t-5" })?.title, "Print labels")
     }
 
     /// A feed DELETE mid-parse clears both the row and the overlay — the

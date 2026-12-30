@@ -1,7 +1,7 @@
 import XCTest
 @testable import Walnut
 
-/// The threads store's rules the second review round found open (2026-11-08):
+/// The threads store's rules for copies read by id and for the phone's cached copy:
 ///
 ///  1. A thread a read by id brought is dropped once a later read by id says it is gone, unless a
 ///     list read holds it itself (`OrgThreadsStore.afterGone`), and a reveal of such a copy reads
@@ -236,7 +236,7 @@ final class OrgThreadsStoreRulesTests: XCTestCase {
     func testAnUnavailablePrimaryNamesTheReplicaThatCouldNotReachTheMacAndKeepsTheCopy() {
         let replicas = [
             "The cloud companion could not get the threads from your Mac just now.",
-            "The Walnut server on Dev Box could not get the threads from your Mac just now.",
+            "The Walnut server on box-one could not get the threads from your Mac just now.",
         ]
         for sentence in replicas {
             let cause = APIError.server(status: 503, code: "primary_only", message: sentence, serverHash: nil, serverContent: nil)

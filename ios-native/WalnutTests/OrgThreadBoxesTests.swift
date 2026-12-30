@@ -2,9 +2,8 @@ import XCTest
 @testable import Walnut
 
 /// A thread card as a stack of boxes on the phone (experiment threads_card_boxes): one box per
-/// follow-up, each answer once with its own Acknowledge, what he read behind Earlier
+/// follow-up, each answer once with its own Acknowledge, what was read behind Earlier
 /// (`OrgThreadBoxes`).
-/// The shapes are those of his 2026-12-05 screenshots.
 final class OrgThreadBoxesTests: XCTestCase {
     private static let now = WalnutTask.parseISO("2026-12-05T21:00:00Z")!
 
@@ -36,7 +35,7 @@ final class OrgThreadBoxesTests: XCTestCase {
 
     // MARK: - A decision said once
 
-    /// The title of a decision was drawn a second time as the thread's first post (2026-12-23). His answer
+    /// The title of a decision is not drawn a second time as the thread's first post. Answering the decision
     /// reads those words, so no box draws them; the same card with nothing to decide keeps its post.
     func testWordsThatOnlySayTheDecisionAgainAreNoBox() throws {
         func card(_ words: String, ask: String = "Which stain for the fence") throws -> OrgThread {
@@ -55,7 +54,7 @@ final class OrgThreadBoxesTests: XCTestCase {
         XCTAssertEqual(OrgThreadBoxes.withoutRepeats(.init(open: [update]), title: "Rain stopped", question: nil).open, [], "it says the title again")
     }
 
-    /// Walk of 2026-12-24: a card named after its subject asked "Which one?" and drew only the choices.
+    /// A card named after its subject draws its question ("Which one?") too, not only the choices.
     func testTheDecisionSaysItsQuestionWhereNothingElseDoes() {
         func q(_ ask: String?, _ title: String, _ words: String? = nil) -> String? { OrgThreadBoxes.ownQuestion(ask, title: title, words: words) }
         XCTAssertEqual(q("Which one?", "Yard light at night", "Two sensors would fit."), "Which one?")
@@ -68,13 +67,13 @@ final class OrgThreadBoxesTests: XCTestCase {
 
     // MARK: - One reply, one box
 
-    /// His screenshot of 13:45 (a lead's card): holding words the list read cut to their head, and the
-    /// node's update holding the same words whole. One box, never the same words twice.
+    /// Holding words the list read cut to their head, and the node's update holding the same words
+    /// whole: one box, never the same words twice.
     func testAHoldingAnswerTheListReadCutIsTheUpdateNotASecondBox() throws {
-        let whole = "Okay, you said on Monday ask the hall office whether the room is free on the 14th and whether it seats sixty; I handed it to the task that keeps the club calendar."
+        let whole = "Okay, the seed list gets sorted by month and the beans go in the second bed; I handed the watering plan to the task that keeps the garden calendar."
         let cut = String(whole.prefix(60)) + "\u{2026}"
         let t = try thread(state: "waiting", messages: list(
-            msg("tm-1", "2026-12-05T13:40:00Z", "is the hall free on the 14th?", answer: (cut, "2026-12-05T13:44:00Z"), interim: true, part: true, clipped: true)),
+            msg("tm-1", "2026-12-05T13:40:00Z", "is the seed list sorted by month?", answer: (cut, "2026-12-05T13:44:00Z"), interim: true, part: true, clipped: true)),
             extra: #","reply":"\#(whole)","replyAt":"2026-12-05T13:44:00Z","replyIs":"reply""#)
         let b = boxes(t)
         XCTAssertEqual(b.open.map(\.kind), [.holding], "the reply is drawn once")
@@ -83,7 +82,7 @@ final class OrgThreadBoxesTests: XCTestCase {
         XCTAssertFalse(b.anyCut, "the whole words are already on the card")
         // The same thread read whole (its Conversation, or the boxes' own whole read): still one box.
         let full = try thread(state: "waiting", messages: list(
-            msg("tm-1", "2026-12-05T13:40:00Z", "is the hall free on the 14th?", answer: (whole, "2026-12-05T13:44:00Z"), interim: true, part: true)),
+            msg("tm-1", "2026-12-05T13:40:00Z", "is the seed list sorted by month?", answer: (whole, "2026-12-05T13:44:00Z"), interim: true, part: true)),
             extra: #","reply":"\#(whole)","replyAt":"2026-12-05T13:44:00Z","replyIs":"reply""#)
         XCTAssertEqual(boxes(full).open.map(\.kind), [.holding])
         XCTAssertEqual(boxes(full).open.first?.text, whole)
@@ -101,34 +100,33 @@ final class OrgThreadBoxesTests: XCTestCase {
 
     // MARK: - Each follow-up its own box and key
 
-    /// His screenshot of 13:48 (another lead's card): an answer from Dec 2 and the node's update from Dec 3
-    /// in other words. Two boxes, each with its own Acknowledge, and no card-wide "Acknowledge all".
+    /// An answer and the node's later update in other words are two boxes, each with its own
+    /// Acknowledge, and no card-wide "Acknowledge all".
     func testAnAnswerAndALaterUpdateAreTwoBoxesEachWithItsOwnKey() throws {
         let t = try thread(messages: list(
-            msg("tm-1", "2026-12-02T18:00:00Z", "the porch light stays on all night", answer: ("Handed to the home task.", "2026-12-02T18:11:00Z"))),
-            extra: #","reply":"The home task says a power cut had reset the timer.","replyAt":"2026-12-03T03:22:00Z""#)
+            msg("tm-1", "2026-12-02T18:00:00Z", "the lighthouse model lamp does not blink", answer: ("Handed to the model task.", "2026-12-02T18:11:00Z"))),
+            extra: #","reply":"The model task says the lamp now blinks every five seconds.","replyAt":"2026-12-03T03:22:00Z""#)
         let b = boxes(t)
         XCTAssertEqual(b.open.map(\.kind), [.answer, .update])
         XCTAssertEqual(b.open.map { $0.ack?.id }, ["tm-1", "description"])
-        XCTAssertEqual(b.open.first?.messages.map(\.id), ["tm-1"], "his words are in the answer's box")
+        XCTAssertEqual(b.open.first?.messages.map(\.id), ["tm-1"], "the question's words are in the answer's box")
         XCTAssertTrue(b.hasAck, "the card then draws no Acknowledge of its own")
         XCTAssertEqual(OrgThreadBoxes.ackEdit(b.open[1]), .ackAnswers([OrgThreadAckSeen(id: "description", at: "2026-12-03T03:22:00Z")]))
     }
 
-    /// His screenshot of 13:40 (sprint doc, "To review" with nothing to press): a question on holding
-    /// words and an update in other words. The update has its Acknowledge; the question says it has
-    /// no answer yet and has none.
+    /// A question on holding words and an update in other words: the update has its Acknowledge, so a
+    /// card "To review" always has something to press; the question says it has no answer yet and has none.
     func testAnUpdateBesideHoldingWordsKeepsItsOwnAcknowledge() throws {
         let t = try thread(state: "answered", messages: list(
-            msg("tm-1", "2026-12-04T16:00:00Z", "I mean the html version", answer: ("Handed to the tracker, waiting for it.", "2026-12-04T16:31:00Z"), interim: true)),
-            extra: #","reply":"The sprint doc web page is done; the link is in the reply.","replyAt":"2026-12-04T17:01:00Z""#)
+            msg("tm-1", "2026-12-04T16:00:00Z", "the web page version please", answer: ("Handed to the garden task, waiting for it.", "2026-12-04T16:31:00Z"), interim: true)),
+            extra: #","reply":"The seed list web page is done; the link is in the reply.","replyAt":"2026-12-04T17:01:00Z""#)
         let b = boxes(t)
         XCTAssertEqual(b.open.map(\.kind), [.holding, .update])
         XCTAssertNil(b.open[0].ack, "holding words are no answer to acknowledge")
         XCTAssertEqual(b.open[1].ack?.id, "description")
     }
 
-    /// His Acknowledge of the update box reads it on its own (`entriesRead`, as the server keeps it):
+    /// Acknowledge on the update box reads it on its own (`entriesRead`, as the server keeps it):
     /// predicted on the tap, and read back from the server's copy, the box leaves and the card closes.
     func testAnUpdateAcknowledgedOnItsOwnStaysRead() throws {
         let t = try thread(state: "answered", messages: "[]",
@@ -152,7 +150,7 @@ final class OrgThreadBoxesTests: XCTestCase {
         let head = "The fence went up at noon and every post is set in concrete now, and the old"
         let t = try thread(state: "answered", messages: list(
             msg("tm-1", "2026-12-05T09:00:00Z", "status?", answer: (head + "\u{2026}", "2026-12-05T09:01:00Z"), clipped: true, readAt: "2026-12-05T09:30:00Z")),
-            extra: #","reply":"\#(head) pool is drained. Update: the last node came back at 15:00.","replyAt":"2026-12-05T15:00:00Z""#)
+            extra: #","reply":"\#(head) gate is painted. Update: the last board went on at 15:00.","replyAt":"2026-12-05T15:00:00Z""#)
         XCTAssertEqual(boxes(t).open.map(\.kind), [.update])
     }
 
@@ -176,8 +174,8 @@ final class OrgThreadBoxesTests: XCTestCase {
         XCTAssertEqual(b.earlier.map(\.text), ["a1"])
     }
 
-    /// Two questions asked apart, each answered: two boxes, oldest first, each its own key; one he
-    /// read goes behind Earlier with no key.
+    /// Two questions asked apart, each answered: two boxes, oldest first, each its own key; one
+    /// already read goes behind Earlier with no key.
     func testReadAnswersGoBehindEarlierWithNoKey() throws {
         let t = try thread(state: "working", messages: list(
             msg("tm-1", "2026-12-05T09:00:00Z", "q1", answer: ("a1", "2026-12-05T09:00:30Z"), readAt: "2026-12-05T09:01:00Z"),
@@ -204,10 +202,10 @@ final class OrgThreadBoxesTests: XCTestCase {
         XCTAssertEqual(boxes(thanks).earlier.count, 2)
     }
 
-    /// A first post he wrote himself is read from the start (server hisOpener): no Acknowledge, not unread,
-    /// under both read rules, and said as his; the node's own first post keeps its Acknowledge.
+    /// A first post the user wrote is read from the start (server hisOpener): no Acknowledge, not unread,
+    /// under both read rules, and said as the user's; the node's own first post keeps its Acknowledge.
     func testAFirstPostHeWroteIsReadFromTheStart() throws {
-        let opener = { (by: String) in #","opener":{"text":"Look at the hotel.","at":"2026-12-05T09:00:00Z","from":"task","by":"\#(by)"}"# }
+        let opener = { (by: String) in #","opener":{"text":"Look at the seed list.","at":"2026-12-05T09:00:00Z","from":"task","by":"\#(by)"}"# }
         let his = try thread(state: "working", messages: "[]", extra: opener("human"))
         let nodes = try thread(state: "working", messages: "[]", extra: opener("task:lead"))
         for replyIsCard in [true, false] {
@@ -218,8 +216,8 @@ final class OrgThreadBoxesTests: XCTestCase {
         XCTAssertEqual(boxes(his).earlier.map(\.key), ["opener"])
         XCTAssertNil(boxes(his).earlier.first?.ack)
         XCTAssertEqual(boxes(nodes).open.first?.ack?.id, "opener")
-        XCTAssertEqual(OrgThreadModel.openedThis(his.opener, by: "Growth VP"), "You opened this")
-        XCTAssertEqual(OrgThreadModel.openedThis(nodes.opener, by: "Growth VP"), "Growth VP opened this \u{00B7} A task")
+        XCTAssertEqual(OrgThreadModel.openedThis(his.opener, by: "Garden lead"), "You opened this")
+        XCTAssertEqual(OrgThreadModel.openedThis(nodes.opener, by: "Garden lead"), "Garden lead opened this \u{00B7} A task")
     }
 
     /// Every kind a box can be is drawn by some shape (a new kind needs its own shape here).

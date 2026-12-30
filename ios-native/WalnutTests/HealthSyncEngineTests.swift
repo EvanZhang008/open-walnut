@@ -188,8 +188,8 @@ final class HealthSyncEngineTests: XCTestCase {
     // MARK: - Recent days while the history is still being read
 
     /// A long backfill reads oldest first: a sample recorded since it began must
-    /// not wait behind years of history (2026-10-04: the Mac had no step after
-    /// midnight and not last night's sleep while the phone was mid-backfill).
+    /// not wait behind years of history, or the Mac lacks the newest samples
+    /// until the backfill ends.
     func testWhatWasRecordedLatelyGoesOutWhileTheHistoryIsStillBeingRead() async {
         for i in 0..<9000 { source.add("sleep", start: now.addingTimeInterval(-Double(60 + i) * 3600), uuid: "S\(i)") }
         transport.onCall = { [clock] in clock?.advance(1) }
@@ -567,34 +567,34 @@ final class HealthSyncEngineTests: XCTestCase {
         XCTAssertEqual(state.read().characteristicUUIDs["BiologicalSex"], second)
     }
 
-    /// F2 (2026-10-07 gate): an r6 phone kept `char-dateofbirth-19800412`, the
+    /// An app version before r7 kept `char-dateofbirth-19000101`, the
     /// date of birth in the clear, in its sync progress. After the update the
     /// first send deletes the Mac's row under that old uuid, rebuilt from the value
     /// read then, and nothing the phone keeps carries the value.
     func testAnUpdatedPhoneDeletesThePreR7RowAndKeepsNoValue() async throws {
         state.update {
-            $0.characteristicUUIDs["DateOfBirth"] = "char-dateofbirth-19800412"
+            $0.characteristicUUIDs["DateOfBirth"] = "char-dateofbirth-19000101"
             $0.characteristicUUIDs["BloodType"] = "char-bloodtype-2"
             $0.migrateLegacyCharacteristics()
         }
         XCTAssertEqual(state.read().legacyCharacteristicNames, ["DateOfBirth", "BloodType"])
-        source.characteristicValues = [HealthCharacteristicValue(name: "DateOfBirth", code: 19_800_412)]
+        source.characteristicValues = [HealthCharacteristicValue(name: "DateOfBirth", code: 19_000_101)]
         await engine([]).run(reason: "updated", budget: 60)
 
         let calls = transport.bodies(for: "x.DateOfBirth")
         XCTAssertEqual(calls.count, 1)
         let uuid = uuids(calls[0]).first ?? ""
         XCTAssertTrue(uuid.hasPrefix("char-dateofbirth-h"), uuid)
-        XCTAssertFalse(uuid.contains("19800412"))
-        XCTAssertEqual(calls[0]["deleted"] as? [String], ["char-dateofbirth-19800412"], "the Mac's old row goes")
-        XCTAssertEqual((calls[0]["samples"] as? [[String: Any]])?.first?["code"] as? Int, 19_800_412,
+        XCTAssertFalse(uuid.contains("19000101"))
+        XCTAssertEqual(calls[0]["deleted"] as? [String], ["char-dateofbirth-19000101"], "the Mac's old row goes")
+        XCTAssertEqual((calls[0]["samples"] as? [[String: Any]])?.first?["code"] as? Int, 19_000_101,
                        "the value itself still reaches the Mac: that is the data")
         XCTAssertTrue(transport.bodies(for: "x.BloodType").isEmpty, "no blood type now: nothing to rebuild, nothing sent")
 
         let kept = state.read()
         XCTAssertNil(kept.legacyCharacteristicNames, "both marks settled")
         let file = String(decoding: try JSONEncoder().encode(kept), as: UTF8.self)
-        XCTAssertFalse(file.contains("19800412"), file)
+        XCTAssertFalse(file.contains("19000101"), file)
         XCTAssertFalse(file.contains("char-bloodtype-2"), file)
 
         await engine([]).run(reason: "again", budget: 60)
@@ -607,7 +607,7 @@ final class HealthSyncEngineTests: XCTestCase {
     /// and after that nothing is sent again while the values stay.
     func testALostSaltSendsEachCharacteristicOnceMore() async {
         source.characteristicValues = [HealthCharacteristicValue(name: "BiologicalSex", code: 2),
-                                       HealthCharacteristicValue(name: "DateOfBirth", code: 19_800_412)]
+                                       HealthCharacteristicValue(name: "DateOfBirth", code: 19_000_101)]
         await engine([]).run(reason: "first", budget: 60)
         let firstSex = uuids(transport.bodies(for: "x.BiologicalSex")[0]).first ?? ""
         let firstBirth = uuids(transport.bodies(for: "x.DateOfBirth")[0]).first ?? ""
@@ -623,7 +623,7 @@ final class HealthSyncEngineTests: XCTestCase {
         XCTAssertEqual(sex[1]["deleted"] as? [String], [firstSex], "the old row goes in the same call")
         XCTAssertEqual(birth[1]["deleted"] as? [String], [firstBirth])
         XCTAssertNotEqual(uuids(sex[1]).first, firstSex)
-        XCTAssertEqual((birth[1]["samples"] as? [[String: Any]])?.first?["code"] as? Int, 19_800_412)
+        XCTAssertEqual((birth[1]["samples"] as? [[String: Any]])?.first?["code"] as? Int, 19_000_101)
         XCTAssertEqual(state.read().characteristicUUIDs["BiologicalSex"], uuids(sex[1]).first)
 
         await engine([]).run(reason: "after", budget: 60)
@@ -634,24 +634,24 @@ final class HealthSyncEngineTests: XCTestCase {
     /// r7b: what the sync state keeps never includes the salt, so the file alone
     /// cannot be tried against every birth date.
     func testTheSyncStateNeverHoldsTheSalt() async throws {
-        source.characteristicValues = [HealthCharacteristicValue(name: "DateOfBirth", code: 19_800_412)]
+        source.characteristicValues = [HealthCharacteristicValue(name: "DateOfBirth", code: 19_000_101)]
         await engine([]).run(reason: "first", budget: 60)
         XCTAssertNotNil(state.read().characteristicUUIDs["DateOfBirth"])
         let data = try JSONEncoder().encode(state.read())
         let file = String(decoding: data, as: UTF8.self)
         XCTAssertFalse(HealthSyncStateStore.hasSaltKey(data), file)
         XCTAssertFalse(file.contains(salt.salt().base64EncodedString()), "the salt's bytes are in the state")
-        XCTAssertFalse(file.contains("19800412"))
+        XCTAssertFalse(file.contains("19000101"))
     }
 
     func testTheCharacteristicKeyIsSaltedPerInstallAndHidesTheValue() {
         let a = Data(repeating: 1, count: 32), b = Data(repeating: 2, count: 32)
-        let one = HealthCharacteristicKey.uuid(name: "DateOfBirth", code: 19_800_412, salt: a)
-        XCTAssertEqual(one, HealthCharacteristicKey.uuid(name: "DateOfBirth", code: 19_800_412, salt: a))
-        XCTAssertNotEqual(one, HealthCharacteristicKey.uuid(name: "DateOfBirth", code: 19_800_412, salt: b))
-        XCTAssertNotEqual(one, HealthCharacteristicKey.uuid(name: "DateOfBirth", code: 19_800_413, salt: a))
+        let one = HealthCharacteristicKey.uuid(name: "DateOfBirth", code: 19_000_101, salt: a)
+        XCTAssertEqual(one, HealthCharacteristicKey.uuid(name: "DateOfBirth", code: 19_000_101, salt: a))
+        XCTAssertNotEqual(one, HealthCharacteristicKey.uuid(name: "DateOfBirth", code: 19_000_101, salt: b))
+        XCTAssertNotEqual(one, HealthCharacteristicKey.uuid(name: "DateOfBirth", code: 19_000_101, salt: a))
         XCTAssertEqual(one.count, "char-dateofbirth-h".count + 32)
-        XCTAssertTrue(HealthCharacteristicKey.isLegacy("char-dateofbirth-19800412", name: "DateOfBirth"))
+        XCTAssertTrue(HealthCharacteristicKey.isLegacy("char-dateofbirth-19000101", name: "DateOfBirth"))
         XCTAssertFalse(HealthCharacteristicKey.isLegacy(one, name: "DateOfBirth"))
         XCTAssertFalse(HealthCharacteristicKey.isLegacy("char-bloodtype-2", name: "DateOfBirth"))
         XCTAssertNotEqual(HealthCharacteristicKey.newSalt(), HealthCharacteristicKey.newSalt())

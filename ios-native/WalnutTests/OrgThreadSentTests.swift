@@ -1,8 +1,8 @@
 import XCTest
 @testable import Walnut
 
-/// His words on a card from his press on (`OrgThreadSent`): one row, which the thread's own copy takes over once,
-/// whatever he says twice. 2026-12-26: the field emptied at Send and his words came 4 s later.
+/// Sent words stand on a card from the press on (`OrgThreadSent`): one row, which the thread's own copy takes over
+/// once, even when the same words are sent twice. The field empties at Send, so the words must show without a gap.
 @MainActor
 final class OrgThreadSentTests: XCTestCase {
     private static let now = WalnutTask.parseISO("2026-12-26T10:00:00.000Z")!
@@ -52,7 +52,7 @@ final class OrgThreadSentTests: XCTestCase {
         XCTAssertEqual(OrgThreadBoxes.ref(row)?.re, "tm-aaaa02")
     }
 
-    /// 2026-12-26: his words under an answered question stood in the box of the next one, not answered yet.
+    /// Words sent under an answered question must not stand in the box of the next one, not answered yet.
     func testWordsUnderAnotherQuestionAreABoxOfTheirOwn() throws {
         let hot = filed("tm-aaaa02", "Is it rated for hot water?")
         let own = #"{"id":"tm-aaaa03","at":"2026-12-26T10:00:04.000Z","text":"And for the front?","req":3,"re":"tm-aaaa01","inBox":true,"replyTo":{"id":"rp-0000000001"}}"#
@@ -196,7 +196,7 @@ final class OrgThreadSentTests: XCTestCase {
 
     /// The log leaves the phone: which field and which message, never what he wrote.
     func testTheLogOfAHeldSendHasNoneOfHisWords() throws {
-        let row = try XCTUnwrap(OrgThreadSent("The spare key is under the pot", on: try thread(), ref: nil, now: Self.now).message)
+        let row = try XCTUnwrap(OrgThreadSent("The seed list is under the pot", on: try thread(), ref: nil, now: Self.now).message)
         XCTAssertEqual(HeldSessionSends.Origin.thread(draftKey: "thread-follow-up:n/th-1", row: row).logged, "thread-follow-up:n/th-1")
         XCTAssertEqual(HeldSessionSends.Origin.talk.logged, "talk")
     }

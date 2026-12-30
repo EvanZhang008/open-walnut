@@ -70,9 +70,9 @@ final class CardLinesOutCasesTests: XCTestCase {
     /// A tasks line is never in the live fold, half or whole; one inside code is code, never held.
     func testATasksLineNeverReachesTheLiveFold() {
         let fold = { (raw: String) in CardLinesOut.liveHiddenLines(raw: raw, shown: TimelineTurnMarker.stripLive(raw, listHidden: false)) }
-        same(fold("Done.\n<walnut-about\ntasks=\"mvm0n3bu-69"), "", "a tag over lines, still written")
-        same(fold("Done.\n<walnut-about\ntasks=\"mvm0n3bu-6910\"\n/>"), "", "the same tag, closed")
-        let code = "Here is the tag:\n```\n<walnut-about\ntasks=\"mvm0n3bu-6910\"\nmore code"
+        same(fold("Done.\n<walnut-about\ntasks=\"mab116cd-69"), "", "a tag over lines, still written")
+        same(fold("Done.\n<walnut-about\ntasks=\"mab116cd-a116\"\n/>"), "", "the same tag, closed")
+        let code = "Here is the tag:\n```\n<walnut-about\ntasks=\"mab116cd-a116\"\nmore code"
         same(MessageAboutTag.strip(code, streaming: true), code, "inside code it is drawn as it comes")
     }
 
