@@ -263,12 +263,6 @@ enum OrgLight {
         return line
     }
 
-    /// The question a reply puts to him: its paragraph with the last question mark, else its last one.
-    static func question(in text: String) -> String? {
-        let all = text.components(separatedBy: "\n\n").map { read($0).filter { !$0.isEmpty }.joined(separator: " ") }.filter { !$0.isEmpty }
-        return all.last { $0.contains("?") || $0.contains("\u{FF1F}") } ?? all.last
-    }
-
     // MARK: - Snooze
 
     /// The times a reply or a thread can be put aside to: the design's three, with the longer ones the page had before.

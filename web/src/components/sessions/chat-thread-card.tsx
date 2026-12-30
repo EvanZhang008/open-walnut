@@ -380,8 +380,8 @@ export function ChatThreadCard({ piece, rowAt, rowId, nth, headElsewhere, rowThr
   const asksLater = at.id !== piece.thread && (cardsHere.includes(at.id) || cardsHere.slice(cardsHere.lastIndexOf(piece.thread) + 1).some((id) => threadNow(id, chatThreads).thread.id === at.id));
   const asksIt = !!t && boxed && !!Decision && !bare && !going && (!past || chosen) && !asksLater && !headElsewhere;
   const decides = asksIt && !past && offersDecision(t) && !t.askedIn;
-  // An end line that does not read says no state: only the same question opening both tells then (same-ask.ts).
-  const asked = piece.tag && piece.tag.state !== 'needs' ? null : piece.tag && at.id === piece.thread ? { at: turnAt ?? rowAt } : {};
+  // The message it came in: whether that asked what the thread asks now is read from what the thread stored of it (same-ask.ts).
+  const asked = piece.tag && piece.tag.state !== 'needs' ? null : { ...(rowId ? { row: rowId } : {}) };
   useLayoutEffect(() => { if (decides) askedHere.add(askKey); }, [decides, askKey]);
   // His choice holds the chat where it stands, as his Reply from a card does: his words, a new row at its end, moved the card he pressed on.
   const holdAtCard = useContext(ChatCardHoldContext);

@@ -27,7 +27,7 @@ const REASONS = ['safety', 'format', 'search', 'shown', 'same', 'goes'] as const
 type Reason = typeof REASONS[number]
 const listed = JSON.parse(fs.readFileSync(LIST, 'utf8')) as Record<Reason, string[]>
 /** How many rules that judge meaning are left. It only goes down: lower it with each one removed. */
-const GOES_MAX = 210
+const GOES_MAX = 204
 
 const found = new Map<string, string>()
 let read = 0

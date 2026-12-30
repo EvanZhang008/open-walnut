@@ -55,12 +55,12 @@ final class OrgThreadBoxesTests: XCTestCase {
     }
 
     /// A card named after its subject draws its question ("Which one?") too, not only the choices.
-    func testTheDecisionSaysItsQuestionWhereNothingElseDoes() {
-        func q(_ ask: String?, _ title: String, _ words: String? = nil) -> String? { OrgThreadBoxes.ownQuestion(ask, title: title, words: words) }
-        XCTAssertEqual(q("Which one?", "Yard light at night", "Two sensors would fit."), "Which one?")
-        XCTAssertEqual(q("Net the beds fine or coarse?", "Bean rows", nil), "Net the beds fine or coarse?")
-        for title in ["Which stain to order?", "Which fence stain to order", "which stain to order"] { XCTAssertNil(q("Which stain to order", title), title) }
-        XCTAssertNil(q("Which one?", "Yard light", "Two fit. Which one?"), "its own words ask it")
+    func testTheDecisionSaysItsQuestionUnlessTheTitleIsIt() {
+        func q(_ ask: String?, _ title: String) -> String? { OrgThreadBoxes.ownQuestion(ask, title: title) }
+        XCTAssertEqual(q("Which one?", "Yard light at night"), "Which one?")
+        XCTAssertEqual(q("Net the beds fine or coarse?", "Bean rows"), "Net the beds fine or coarse?")
+        for title in ["Which stain to order?", "which stain to order"] { XCTAssertNil(q("Which stain to order", title), title) }
+        XCTAssertEqual(q("Which stain to order", "Which fence stain to order"), "Which stain to order", "a title worded otherwise never stands for it")
         XCTAssertNil(q("", "Yard light"))
         XCTAssertNil(q(nil, "Yard light"))
     }

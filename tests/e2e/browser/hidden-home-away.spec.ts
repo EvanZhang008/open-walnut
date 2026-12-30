@@ -4,8 +4,7 @@
  * It is moved out of the window at its own size, not hidden (web/src/utils/home-away.ts: hiding it
  * with an inherited property restyled all of it on every switch), so what `visibility: hidden` and
  * its height-0 clip did by themselves is checked here (2026-12-11 review):
- * - an IntersectionObserver of the window sees its elements leave (a thread card's answer counts
- *   as read only while it is on screen: thread-seen-write.ts);
+ * - an IntersectionObserver of the window sees its elements leave;
  * - code that focuses one of its elements neither keeps the focus there nor moves the page shown;
  * - a copy of the page shown (Select All) holds none of its words;
  * - the page area does not scroll sideways to Home's held width when it is narrower than Home;

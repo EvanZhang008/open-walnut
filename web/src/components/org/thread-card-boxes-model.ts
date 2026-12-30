@@ -8,7 +8,7 @@
  *
  *   answer    an unread entry of his messages and its answer: its own Acknowledge (the entry's)
  *   holding   his messages on holding words ("still looking"): no Acknowledge, "No answer yet";
- *             words for him there are marked seen once the box was on his screen (`seen`). With
+ *             words for him there wait for an act of his (`seen` names them). With
  *             threads_holding_ack in force, words of the node there (any: answerForHim, hasNodeWords) he has not
  *             read get their own Acknowledge instead, and the time line says the work goes on (boxFootOf)
  *   waiting   his messages with no answer yet: "No answer yet", no Acknowledge

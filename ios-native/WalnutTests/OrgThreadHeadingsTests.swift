@@ -107,9 +107,9 @@ final class OrgThreadHeadingsTests: XCTestCase {
 
     // MARK: What the box says
 
-    private func drawn(_ b: Box, _ r: OrgThreadRequest, heads: Bool = true, whole: Bool = false) -> OrgThreadRequestTitle.Drawn {
+    private func drawn(_ b: Box, _ r: OrgThreadRequest, heads: Bool = true) -> OrgThreadRequestTitle.Drawn {
         let before = heads ? [] : [box(r.ids[0], key: "before")]
-        return OrgThreadRequestTitle.of(b, whole: whole, place: OrgThreadHeadings.places(before + [b], in: [r])[b.key])
+        return OrgThreadRequestTitle.of(b, place: OrgThreadHeadings.places(before + [b], in: [r])[b.key])
     }
 
     func testTheHeadingIsTheServedTitleAndTheLineAboutIt() {
@@ -121,25 +121,13 @@ final class OrgThreadHeadingsTests: XCTestCase {
         var b = box("tm-3", asks: "Shelf for the hall")
         XCTAssertEqual(drawn(b, shelf, heads: false), .init(title: nil, text: "The oak one."))
         b.text = "You asked: Does the oak one fit?\n\nIt does."
-        XCTAssertEqual(drawn(b, shelf, heads: false), .init(title: "Does the oak one fit?", text: "It does."), "its own question is still over its answer")
+        XCTAssertEqual(drawn(b, shelf, heads: false), .init(title: nil, text: b.text), "its answer stands whole")
     }
 
-    func testTheLineAnAnswerOpensWithGoesOnlyWhereItSaysNothingNew() {
-        XCTAssertEqual(drawn(box("tm-1", text: "You asked: shelf for the hall?\n\nThe oak one."), shelf).text, "The oak one.")
-        XCTAssertEqual(drawn(box("tm-1", said: "Which shelf fits", text: "You asked: Which shelf fits?\n\nThe oak one."), shelf).text, "The oak one.")
-        let other = "You asked: Oak or pine?\n\nThe oak one."
-        XCTAssertEqual(drawn(box("tm-1", text: other), shelf).text, other, "other words of the answer stay")
-        let same = "You asked: Shelf for the hall?\n\nThe oak one."
-        XCTAssertEqual(drawn(box("tm-1", text: same), shelf, whole: true).text, same, "written before his eyes")
-    }
-
-    func testTheLineAnAnswerOpensWithStaysWhereTheGreyLineIsNotDrawn() {
-        let says = "You asked: One that takes the boots\n\nThe oak one."
-        XCTAssertEqual(drawn(box("tm-1", text: says), shelf).text, "The oak one.", "the grey line is over it")
-        let next = drawn(box("tm-3", text: says), shelf, heads: false)
-        XCTAssertEqual(next, .init(title: "One that takes the boots", text: "The oak one."), "never gone in both places")
-        let card = OrgThreadHeadings.places(card: "Shelf for the hall", [box("tm-1")], in: [shelf])["tm-1"]
-        XCTAssertEqual(OrgThreadRequestTitle.of(box("tm-1", text: says), place: card), .init(title: nil, about: "One that takes the boots", text: "The oak one."))
+    func testAnAnswerStandsWholeUnderItsHeading() {
+        for text in ["You asked: shelf for the hall?\n\nThe oak one.", "You asked: One that takes the boots\n\nThe oak one.", "You asked: Oak or pine?\n\nThe oak one."] {
+            XCTAssertEqual(drawn(box("tm-1", text: text), shelf).text, text)
+        }
     }
 
     func testHisWordsGiveWayOnlyToATitleThatIsThemToTheLetter() {

@@ -529,7 +529,7 @@ extension OrgThreadBoxes.Box {
     /// What it asks him, where neither the card's title nor its own words say it: the card's question on the decision
     /// it waits on, else the one its message put to him.
     func asks(on t: OrgThread) -> String? {
-        OrgThreadBoxes.ownQuestion(kind == .decision && t.state == "needs" ? t.ask : question, title: t.title, words: text)
+        OrgThreadBoxes.ownQuestion(kind == .decision && t.state == "needs" ? t.ask : question, title: t.title)
     }
     /// A decision drawn as its words, its choices elsewhere.
     fileprivate var asUpdate: Self { var b = self; b.kind = .update; return b }

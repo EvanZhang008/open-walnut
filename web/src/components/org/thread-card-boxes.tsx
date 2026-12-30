@@ -23,10 +23,8 @@
  *
  * Each box carries what the close motion reads (leave-motion-parts.ts ENTRY_ROWS: `data-entry` and
  * `data-ack-id`, the id its Acknowledge sends), so a box he acknowledges leaves as a card does.
- * Holding words for him are marked seen once the box was in front of him long enough to read them,
- * when it is no longer (thread-seen-write.ts): the same write as their Acknowledge, which they no
- * longer have; never under automation, and a failed write shows him nothing. With threads_holding_ack
- * in force they carry their own Acknowledge instead, and the time line says the work goes on (boxFootOf).
+ * Holding words for him are read by an act of his alone (his next message on the card, an Acknowledge), never by being on
+ * screen. With threads_holding_ack in force they carry their own Acknowledge, and the time line says the work goes on (boxFootOf).
  * The words being written (threads_card_stream) are in the box the stored answer takes: the card hands
  * these boxes the thread with that answer filed as the store files it (card-live-thread.ts), so its box
  * is built and drawn as the stored one, in its place; only its words, its time line's word and the room
@@ -70,7 +68,6 @@ import { CardBoxMenu, menuPlaceOf, type BoxSnooze } from './thread-card-box-menu
 import { useBoxReply, type BoxReplyTo } from './thread-box-reply';
 import { BoxLine } from './thread-box-line';
 import { showInChat } from './thread-chat-jump';
-import { useBoxSeen } from './thread-box-seen';
 import { useThreadToast } from '@/components/sessions/ThreadPanelToast';
 import { useBringChat } from './thread-chat-beside';
 import { installHoverTip } from '@/components/common/hover-tip';
@@ -294,7 +291,6 @@ function CardBoxRow({ b, t, now, state, leave, tasks, earlier, chatSid, status, 
   const stands = ack ?? (alone ? pressed : null);
   const stay = useBoxStay(t.id, stands?.id, stands?.at);
   const { beside, toHis } = useToHis(chatSid, ref);
-  useBoxSeen(ref, b, t, state, earlier);
   const show = (m: OrgThreadMessage | undefined) => { if (m) toHis(m, b); };
   const his = b.messages[b.messages.length - 1], toChat = beside && !!his;
   // His messages it draws (bubblesOf).

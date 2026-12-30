@@ -478,21 +478,11 @@ enum OrgThreadBoxes {
         return out
     }
 
-    /// The decision's question for its box, unless the title or the box's own words say it already: the same
-    /// words, or every word of it that carries meaning in the title (web ownQuestionOf, questionSaysTitle). Pure.
-    static func ownQuestion(_ ask: String?, title: String, words text: String?) -> String? {
+    /// The decision's question for its box, unless the title over it is that very question (web ownQuestionOf). Pure.
+    static func ownQuestion(_ ask: String?, title: String) -> String? {
         let q = (ask ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !words(q).isEmpty, ![title, text ?? ""].contains(where: { words($0).contains(words(q)) }) else { return nil }
-        func meaning(_ s: String) -> Set<String> {
-            Set(s.lowercased().split { !$0.isLetter && !$0.isNumber }.map(String.init)).subtracting(commonWords)
-        }
-        let asked = meaning(q)
-        return asked.count > 1 && asked.isSubset(of: meaning(title)) ? nil : q
+        return words(q).isEmpty || words(title) == words(q) ? nil : q
     }
-    private static let commonWords: Set<String> = [
-        "a", "an", "the", "to", "of", "for", "in", "on", "is", "are", "do", "does", "we", "i", "you", "it", "should", "would",
-        "which", "what", "one", "this", "that", "with", "and", "or",
-    ]
 
     /// Words as they are compared for saying the same (server sameWords): no case, no end marks.
     private static func words(_ s: String) -> String {
@@ -504,7 +494,4 @@ enum OrgThreadBoxes {
 
     /// The edit a box's own Acknowledge sends (`ack_answers`, one item, as the box drew it).
     static func ackEdit(_ b: Box) -> OrgThreadEdit? { b.ack.map { .ackAnswers([$0]) } }
-
-    /// The edit that marks holding words seen (their read mark only; the question still waits).
-    static func seenEdit(_ b: Box) -> OrgThreadEdit? { b.seen.map { .ackHeld(id: $0.id, at: $0.at) } }
 }

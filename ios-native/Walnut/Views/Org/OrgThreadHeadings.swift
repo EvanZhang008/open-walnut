@@ -12,8 +12,6 @@ enum OrgThreadHeadings {
         var first: Heading?
         /// Over a later message of a box that answers several, by its id.
         var later: [String: Heading] = [:]
-        /// What is drawn over the box's answer: the titles of its Requests, and the grey lines drawn in it.
-        var above: [String] = []
         var isEmpty: Bool { first == nil && later.isEmpty }
     }
 
@@ -65,12 +63,10 @@ enum OrgThreadHeadings {
                 guard let i else { continue }
                 named = true
                 let r = requests[i]
-                place.above.append(r.title)
                 guard i != before else { continue }
                 let h = Heading(title: r.first == true || OrgThreadRequestTitle.same(r.title, card ?? "") ? nil : r.title,
                                 about: r.about.flatMap { OrgThreadRequestTitle.same($0, line ?? "") ? nil : $0 })
                 guard h != Heading() else { continue }
-                if let about = h.about { place.above.append(about) }
                 if n == 0 { place.first = h } else { place.later[id] = h }
             }
             if named { out[b.key] = place }

@@ -120,7 +120,7 @@ final class ChatCardsModel {
         func answer(_ b: OrgThreadBoxes.Box, earlier: Bool) -> ChatCardFact.Answer {
             let said = OrgKeysBelow.status(b, earlier: earlier, closed: reads.closed, served: t.status5?.boxes)
             let decides = b.kind == .decision && !reads.closed && !earlier
-            let words = OrgThreadEntries.flat(b.text ?? ""), question = decides ? OrgThreadBoxes.ownQuestion(t.ask, title: t.title, words: b.text) : nil
+            let words = OrgThreadEntries.flat(b.text ?? ""), question = decides ? OrgThreadBoxes.ownQuestion(t.ask, title: t.title) : nil
             return ChatCardFact.Answer(
                 key: b.key, words: words, at: ChatCardFact.milliseconds(b.answer?.at ?? b.at),
                 answersHim: b.answer != nil, cut: b.cut, ackAt: decides || earlier ? nil : b.ack?.at,

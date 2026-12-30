@@ -20,11 +20,8 @@ import { exchangesOf } from '@open-walnut/thread-view';
 import { withoutLeftToo } from '@open-walnut/user-status';
 import { anothersWords, questionMessage } from '../../../../src/core/org/choice-reads';
 import { heldReplyHost } from '../../../../src/core/org/thread-reply-view';
-import { standsIn } from '../../../../src/core/org/thread-text-stands';
 import type { OrgThread } from '@/api/org-threads';
 import { sameWords } from '../../../../src/core/org/title-said';
-
-const flat = (s: string | undefined): string => (s ?? '').replace(/\s+/g, ' ').trim().toLowerCase();
 
 /** The thread's own question for its decision box, unless its title is that question. Pure. */
 export function ownQuestionOf(t: Pick<OrgThread, 'title' | 'ask'>): string | undefined {
@@ -48,19 +45,6 @@ export interface HeldDecision {
 }
 
 /**
- * The decision's own reply on the card: the summary the task asked with (`heldAsk.reply`), else the
- * thread's own summary when the projection did not write it (a thread whose card line set needs:
- * withHeldAsk keeps it and writes no `heldAsk.reply`). Pure.
- */
-function decisionReplyOf(t: OrgThread): string | undefined {
-  const held = t.heldAsk!;
-  if (held.reply?.trim()) return held.reply;
-  // The projection's own words (the question and its detail) are not a reply of the node's.
-  const projected = flat([held.ask, held.more].filter((x) => x?.trim()).join('\n\n'));
-  return t.reply?.trim() && flat(t.reply) !== projected && flat(t.reply) !== flat(held.ask) ? t.reply : undefined;
-}
-
-/**
  * A card holding its task's ask (OrgThreads.tsx, PoppedThreadCard.tsx): its question and its
  * description, each once. The description is the node's reply for the decision, the same text the
  * chat shows for that turn, whole; with such a reply the ask's detail is not drawn at all (the reply
@@ -71,11 +55,13 @@ function decisionReplyOf(t: OrgThread): string | undefined {
  */
 export function heldDecisionOf(t: OrgThread, question: string, shared: ReadonlySet<string> = new Set()): HeldDecision {
   const held = t.heldAsk!;
-  const reply = decisionReplyOf(t), questionInTitle = sameWords(t.title, question);
+  // The card's own summary; none, and `t.reply` is the question and its detail alone (core/org/held-ask-view.ts heldOn).
+  const reply = held.reply?.trim() ? held.reply : undefined, questionInTitle = sameWords(t.title, question);
   // Asked by a message of its own on the card, that is what explains it; what the node said since stays in its box.
-  const own = questionMessage(t, held.id, held.ask)?.text;
+  const asked = questionMessage(t, held.id, held.ask), own = asked?.text;
   if (own) {
-    const same = !reply || flat(reply) === flat(own) || standsIn(reply, own);
+    // The summary is that very message: by its id, or its copy as stored.
+    const same = !reply || (!!t.last && t.last === asked!.reply.id) || reply === own;
     return { questionInTitle, detail: own, summaryHere: same, ...(same ? {} : { boxReply: reply }) };
   }
   // Judged by when the task asked (its place's time), never by an answer that came since (2026-12-08

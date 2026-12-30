@@ -7363,8 +7363,7 @@ img[data-lightbox-src],
   flex: none !important;
   overflow: hidden !important;
   /* Every box in it, fixed ones too, moved far out of the window at its own size: nothing of it is
-     painted, hit or seen, an IntersectionObserver of the window sees each box leave (a thread card's
-     answer counts as read only on screen: thread-seen-write.ts), and every box still measures what
+     painted, hit or seen, an IntersectionObserver of the window sees each box leave, and every box still measures what
      it is (a chat keeps its reader's place by its rows' places; drawn at no size, each measured 0).
      Up and left, never right or down, so it adds nothing a page can scroll to. */
   transform: translate(-100000px, -100000px) !important;

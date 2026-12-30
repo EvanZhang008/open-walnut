@@ -11,7 +11,7 @@
  *
  *   answer    an unread entry of his messages and its answer: its own Acknowledge (the entry's)
  *   holding   his messages on holding words ("still looking"): no Acknowledge, "No answer yet";
- *             words for him there are marked seen once the box was on his screen (`seen`). With
+ *             words for him there wait for an act of his (`seen` names them). With
  *             threads_holding_ack in force, words of the node there (any: answerForHim, hasNodeWords) he has not
  *             read get their own Acknowledge instead, and the time line says the work goes on (boxFootOf)
  *   waiting   his messages with no answer yet: "No answer yet", no Acknowledge
@@ -66,7 +66,7 @@ export interface CardBox<M extends ViewMessage = ViewMessage> {
   asked?: string;
   /** What its Acknowledge reads (ack_answers' item); null: no Acknowledge on this box. */
   ack: { id: string; at: string; /** Of one that names one reply: its words as drawn. */ words?: string } | null;
-  /** Holding words for him he has not read: marked seen once the box was on his screen. */
+  /** Holding words for him he has not read, with no Acknowledge on this box: what an act of his on the card reads. */
   seen?: { id: string; at: string; text: string };
   /** The tasks a reply handed his request to (its chips under the answer). */
   handedTo?: string[];
@@ -187,7 +187,7 @@ const byTime = <T extends { at: string }>(xs: T[]): T[] =>
 /**
  * An exchange of his messages as a box. `open`: drawn among the open boxes of an open card: a real
  * answer he has not read gets its Acknowledge, and holding words with words for him he has not read
- * (unreadReplyOf) are marked seen once on his screen, or with threads_holding_ack in force get their
+ * (unreadReplyOf) are named (`seen`), or with threads_holding_ack in force get their
  * own Acknowledge, as an answer does; else (Earlier, a closed card) neither.
  */
 function plainBox<M extends ViewMessage>(x: ThreadExchange<M>, shared: boolean, open = false, waits = true): CardBox<M> {

@@ -442,7 +442,7 @@ test('a reply that ended "still working" with real words keeps its Acknowledge p
   await boxSays(box, 'Needs you')
   // His later message on the card came long after the words: it reads nothing of them.
   expect((await stored(request, T.canes)).messages[0]!.readAt).toBeUndefined()
-  // In front of him for longer than reading them takes (thread-seen-write.ts readMsFor): no seen write.
+  // In front of him for long: being on screen reads nothing.
   await expect(box).not.toHaveAttribute('data-seen-pending', '')
   await page.waitForTimeout(Math.ceil((CANES.length / 25) * 1000) + 1000)
   await expect(box.getByTestId('org-thread-entry-ack')).toBeVisible()

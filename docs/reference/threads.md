@@ -1086,8 +1086,7 @@ its answer lists the task's other open threads.
     words so the card it asked for shows. That ending owes the list no place: the jump's own scroll
     places it.
   - **A covered card is not his**: the list under the hits is inert, so a send's focus never lands
-    in its copy of a card (`ack-stay-focus.ts` `boxPressOf`) and its holding words are never marked
-    seen (`thread-seen-write.ts` `inFrontOfHim`).
+    in its copy of a card (`ack-stay-focus.ts` `boxPressOf`).
 
 - **Off**: no thread is indexed or found, and the sweep deletes the thread index's file.
 - **A follower** (the cloud companion, a server on a host) holds no thread index: its search copy is

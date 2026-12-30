@@ -3,10 +3,8 @@
  * thread-card-boxes.tsx): every way he uses the card, in the Threads-only page and in the Threads
  * pane beside the chat, on invented garden content.
  *
- *  1. Holding words for him: under automation nothing is ever marked seen; with the spec's opt-in
- *     (SEEN_AUTOMATION_OPT_IN) they are, once their box was in front of him for their reading time
- *     and then left the screen (the ack_answers write of their old Acknowledge); a real answer is
- *     never marked by itself. The page's clock jumps the reading time (page.clock), no sleep.
+ *  1. Holding words for him, on screen for long and then scrolled away: nothing is marked read by itself, only
+ *     by an act of his. The page's clock jumps the time (page.clock), no sleep.
  *  2. Stills of states A to K at 1440 and 800, light and dark (CARDBOX_STILLS), for the picture review;
  *     K: every answer read, the footer's one plain Acknowledge (and K with the switch off beside it).
  *  3. Switch off: today's card (the numbered entries, no box), its DOM saved for the A/B with the base.
@@ -77,8 +75,6 @@ const JUMP_WORDS = 'Is the barn roof dry after the rain?'
 /** A plain reaction of his: it asks nothing, so it is history behind Earlier (review round 2, R2-1). */
 const THANKS = 'ok, thanks'
 const START = 'snapshot-clean-turn:Started.'
-/** thread-seen-write.ts SEEN_AUTOMATION_OPT_IN: a spec about the seen write opts this browser in. */
-const SEEN_OPT_IN = 'walnut.threads.seen.allowAutomation'
 
 test.describe.configure({ mode: 'serial' })
 test.setTimeout(300_000)
@@ -267,7 +263,7 @@ async function readThenLeave(page: Page, view: Locator): Promise<Locator> {
   // (thread-answer-facts.ts stillWaits): its time alone. The question is still owed in the record.
   await expect(held.locator('.org-thread-entry-by')).not.toContainText(NO_ANSWER_YET)
   await expect(held.locator('.org-thread-entry-by')).not.toContainText(STILL_WORKING)
-  // About 8 s of reading for these words: the clock jumps past it with the box in front of him.
+  // The clock jumps well past any reading of these words, the box in front of him.
   await page.clock.fastForward(30_000)
   await cardIn(view, T.a).scrollIntoViewIfNeeded()
   await expect(held).not.toBeInViewport()
@@ -280,7 +276,7 @@ const seenWrites = (page: Page) => {
   return writes
 }
 
-test('under automation holding words are never marked seen', async ({ page, request }) => {
+test('holding words on screen for long are never marked read by themselves', async ({ page, request }) => {
   const writes = seenWrites(page)
   await page.clock.install()
   const view = await openThreadsOnly(page, request, 1440)
@@ -293,24 +289,6 @@ test('under automation holding words are never marked seen', async ({ page, requ
   await boxesOf(rake).first().getByTestId('org-thread-entry-ack').click()
   await acked
   expect(writes.filter((w) => JSON.stringify(w.body).includes('tm-00000000b0e1'))).toEqual([])
-})
-
-test('with the opt-in, holding words are marked seen once they leave the screen; a real answer never is', async ({ page, request }) => {
-  const writes = seenWrites(page)
-  await page.addInitScript((key) => window.localStorage.setItem(key, '1'), SEEN_OPT_IN)
-  await page.clock.install()
-  const view = await openThreadsOnly(page, request, 1440)
-  await page.bringToFront()
-  const held = await readThenLeave(page, view)
-  await expect.poll(() => writes.filter((w) => JSON.stringify(w.body).includes('tm-00000000b0e1')).length, { timeout: 30_000 }).toBe(1)
-  const body = writes.find((w) => JSON.stringify(w.body).includes('tm-00000000b0e1'))!.body as { ack_answers: Array<{ id: string; at: string }> }
-  expect(body.ack_answers).toHaveLength(1)
-  expect(body.ack_answers[0].id).toBe('tm-00000000b0e1')
-  // Its box stays: his question still waits for its answer.
-  await held.scrollIntoViewIfNeeded()
-  await expect(held).toBeVisible()
-  // No real answer was marked by itself.
-  for (const w of writes) expect(JSON.stringify(w.body), w.url).not.toMatch(/tm-00000000b0(a|b|c|d|e2|f)|tm-00000000b099/)
 })
 
 for (const width of [1440, 800]) {

@@ -498,12 +498,6 @@ final class OrgLightCardTests: XCTestCase {
         XCTAssertNil(OrgLight.firstSentence(" \n "))
     }
 
-    func testTheSheetShowsTheQuestionHeAnswers() {
-        XCTAssertEqual(OrgLight.question(in: "Oak lasts.\n\nWhich **posts** shall I buy?\n\nI can order today."), "Which posts shall I buy?")
-        XCTAssertEqual(OrgLight.question(in: "Oak lasts.\n\nTell me the length."), "Tell me the length.")
-        XCTAssertNil(OrgLight.question(in: ""))
-    }
-
     func testSnoozingOneReplyIsAWriteOfItsOwn() throws {
         func json(_ e: OrgThreadEdit) throws -> String {
             let e2 = JSONEncoder(); e2.outputFormatting = .sortedKeys

@@ -59,9 +59,9 @@ describe('the description, once, above the choices: the node\'s reply', () => {
     const t = card({ heldAsk: { id: 'as-1', ask: REWORDED, more: 'The bins hold 400 litres in all.', reply: REPLY, was: 'pending' } } as Partial<OrgThread>)
     expect(heldDecisionOf(t, REWORDED).detail).toBe(REPLY)
   })
-  it('a thread whose card line set needs (no summary the task asked with): its own reply, the ask\'s detail gone', () => {
-    const W = '**Decide the shed roof.** Why: the felt leaks at the ridge.\n\n- Felt again: one day\n- Tin: two days, lasts longer\n\nSee notes/shed.md.'
-    const t = card({ reply: W, replyAt: at(10), heldAsk: { id: 'as-1', ask: REWORDED, more: 'Felt - tin - shingles; felt is cheapest - tin lasts.', was: 'answered' } } as Partial<OrgThread>)
+  it('a card of its own words, before the task asked: its reply, the ask\'s detail gone', () => {
+    const W = '**Pick the label colour.** Each tray gets one.\n\n- Red\n- Blue\n\nSee notes/labels.md.'
+    const t = card({ reply: W, replyAt: at(10), heldAsk: { id: 'as-1', ask: REWORDED, more: 'Red or blue labels for the seed trays.', reply: W, was: 'answered' } } as Partial<OrgThread>)
     expect(heldDecisionOf(t, REWORDED)).toMatchObject({ detail: W, summaryHere: true })
   })
   it('no reply at all: the ask\'s detail, as before', () => {

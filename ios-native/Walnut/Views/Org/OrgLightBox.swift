@@ -38,8 +38,6 @@ struct OrgLightBox: View {
 
     @OrgOpened private var his
     @Environment(\.dynamicTypeSize) private var typeSize
-    /// The words were written before his eyes: they stay as they came.
-    @State private var sawLive = false
 
     private var box: OrgThreadBoxes.Box { row.box }
     private var id: String { OrgLight.id(thread.id, box.key) }
@@ -62,7 +60,6 @@ struct OrgLightBox: View {
         .background { if ended != nil { OrgLightStripes() } else if !row.plain { OrgLightLook.reply } }
         .clipShape(OrgLightLook.box)
         .modifier(OrgLightMark(id: id, part: .box))
-        .onChange(of: live != nil, initial: true) { _, on in if on { sawLive = true } }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("org.thread.box.\(box.kind.rawValue)")
     }
@@ -71,7 +68,7 @@ struct OrgLightBox: View {
 
     @ViewBuilder
     private var words: some View {
-        let titled = sawLive || live != nil ? OrgThreadRequestTitle.Drawn(title: row.titled.title, about: row.titled.about, text: box.text) : row.titled
+        let titled = row.titled
         if titled.title != nil || titled.about != nil { heading(titled.title, about: titled.about, first: true) }
         ForEach(box.messages, id: \.drawnId) { m in
             let later = row.later[m.id]
@@ -101,7 +98,7 @@ struct OrgLightBox: View {
             .zIndex(1)
             if let live {
                 OrgCardLiveWords(slot: live.slot, sid: live.sid)
-            } else if let text = titled.text, !text.isEmpty {
+            } else if let text = box.text, !text.isEmpty {
                 LetterMarkdownBody(markdown: TimelineTurnMarker.strip(MessageAboutTag.strip(text), listHidden: ServerClientSettings.shared.listHidden))
                     .linked(from: source)
                     .markdownBodyFont(.body)

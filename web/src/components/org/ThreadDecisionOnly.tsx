@@ -74,7 +74,7 @@ export function ThreadDecisionOnly({ t: live, owner, shared, state, onFollowUp, 
   const leave = useLeaveCard(state, t.id);
   const oneCard = useExperimental('threads_one_card');
   const askThreads = useExperimental('ask_threads');
-  const { kind: asksNow, held, heldItem, words, stored, at } = useMemo(() => decisionOf(t, { owner, shared, oneCard, askThreads }), [t, owner, shared, oneCard, askThreads]);
+  const { kind: asksNow, held, heldItem, words, stored } = useMemo(() => decisionOf(t, { owner, shared, oneCard, askThreads }), [t, owner, shared, oneCard, askThreads]);
   const kind = answered && t === live ? null : asksNow;
   const heldWords = useMemo(() => (words && flat(words.detail) === flat(said) ? { ...words, detail: '' } : words), [words, said]);
   const view = useMemo(() => cardView(stored, shared, { reply: true }), [stored, shared]);
@@ -96,7 +96,7 @@ export function ThreadDecisionOnly({ t: live, owner, shared, state, onFollowUp, 
   // (2026-12-23, his own data: a card of 1136 px, the one ask in both versions).
   const drawn = kind === 'held' || kind === 'behind' ? heldWords?.detail : boxes.decision?.text;
   const says = !!asked && !!drawn?.trim() && !repeatsTitle(drawn, { title: t.title, question: t.heldAsk?.ask ?? t.ask })
-    && sameAsk({ words: said, at: asked.at }, { words: drawn, at });
+    && sameAsk(t, asked.row);
   useLayoutEffect(() => { onSays?.({ says, ...(chose ? { chose } : {}), ...(there ? { there } : {}) }); return () => onSays?.({ says: false }); }, [says, chose, there, onSays]);
   // One he answered in this item stands where he answered it, though the thread asks nothing now (thread-decided.ts).
   const stands = decidedStands(useAckStaysList(), useContext(ThreadCardId)) && !!stay;

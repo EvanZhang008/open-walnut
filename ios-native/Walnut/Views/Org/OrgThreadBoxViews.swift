@@ -444,13 +444,9 @@ struct OrgThreadBoxRow: View {
     @State private var replyFocus = 0
     @State private var replyTaken = false
     @State private var replyHolds = false
-    @State private var shownAt: Date?
-    @State private var visible = false
     /// He opened its one line.
     @OrgOpened private var his
     private var opened: Bool { his.isOpen([box.key]) }
-    /// Its answer was written while he had it open: it stays as it came.
-    @State private var sawLive = false
 
     /// What a box with none of his words above it is, where that is more than one more message of its Request: a card
     /// is Requests and their messages, and no other kind of thing is named on it. The page's AI by that word: its name is the page's own.
@@ -471,14 +467,6 @@ struct OrgThreadBoxRow: View {
         if box.kind == .opener, let o = thread.opener { return OrgThreadModel.openerSource(o) }
         if let a = box.answer { return OrgThreadModel.answerSource(a) }
         return OrgThreadModel.summarySource(thread)
-    }
-
-    /// The holding words were in his sight long enough to read: their read mark (their Acknowledge's write).
-    private func markSeen() {
-        guard let at = shownAt else { return }
-        shownAt = nil
-        guard let edit = OrgThreadBoxes.seenEdit(box), Date().timeIntervalSince(at) * 1000 >= OrgThreadEntries.readMs(box.text) else { return }
-        onEdit(edit)
     }
 
     /// It is drawn as one line: nothing in it waits for him, and he neither opened it nor left words in its Reply.
@@ -533,29 +521,9 @@ struct OrgThreadBoxRow: View {
         .background {
             if let below, below.canReply { replyWatch(below) }
         }
-        // Holding words for him: seen once on his screen (half of it in the scroll view's sight, not
-        // merely laid out) for as long as reading them takes, written when it leaves his sight.
-        .onScrollVisibilityChange(threshold: 0.5) { on in
-            visible = on
-            if on { if !earlier, wordsShown, box.seen != nil { shownAt = Date() } } else { markSeen() }
-        }
-        .onChange(of: box.seen) { _, seen in
-            // Holding words that came while the box was in sight count from now.
-            if visible, !earlier, wordsShown, seen != nil, shownAt == nil { shownAt = Date() }
-        }
-        .onChange(of: live != nil, initial: true) { _, on in if on { sawLive = true } }
-        .onChange(of: wordsShown) { _, shown in
-            // Live words cover the holding words: their reading time stops, nothing written (folded, he
-            // had them till now). When they show again in sight, it counts from now.
-            if !shown { if live == nil { markSeen() }; shownAt = nil } else if visible, !earlier, box.seen != nil { shownAt = Date() }
-        }
-        .onDisappear { markSeen() }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier(box.history ? "org.thread.box.history" : "org.thread.box.\(box.kind.rawValue)")
     }
-
-    /// Its own words are on screen when it is: not covered by live ones, nor folded to a line.
-    private var wordsShown: Bool { live == nil && !line }
 
     @ViewBuilder
     private var headLine: some View {
@@ -577,15 +545,15 @@ struct OrgThreadBoxRow: View {
         }
     }
 
-    /// Its title, and its answer without the line that became it. Live words are drawn as they come.
-    private var titled: OrgThreadRequestTitle.Drawn { OrgThreadRequestTitle.of(box, whole: sawLive || live != nil, place: place) }
+    /// Its title, over its answer drawn whole. Live words are drawn as they come.
+    private var titled: OrgThreadRequestTitle.Drawn { OrgThreadRequestTitle.of(box, place: place) }
 
     /// The answer (or the words being written), and who has his request.
     @ViewBuilder
     private var words: some View {
         if let live {
             OrgCardLiveWords(slot: live.slot, sid: live.sid)
-        } else if let text = below == nil ? box.text : titled.text, !text.isEmpty {
+        } else if let text = box.text, !text.isEmpty {
             LetterMarkdownBody(markdown: TimelineTurnMarker.strip(MessageAboutTag.strip(text), listHidden: ServerClientSettings.shared.listHidden))
                 .linked(from: source)
                 .markdownBodyFont(.subheadline)
