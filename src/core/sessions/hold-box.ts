@@ -51,7 +51,7 @@ export async function saidInHoldBox(taskId: string | undefined, sent: { id: stri
   }
 }
 
-/** He took back what went as `rows` before the task read it: an item those words ended is his again. Never throws. */
+/** What went as `rows` was taken back before the task read it, by him or by the companion that delivers it another way: an item those words ended is his again. Never throws. */
 export async function holdBoxTakenBack(taskId: string | undefined, rows: readonly string[]): Promise<void> {
   if (!taskId) return;
   const { updateTaskRaw } = await import('../task-manager.js');

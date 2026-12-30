@@ -69,6 +69,11 @@ export async function withdrawMobileMessage(
     const { withdrawRelayedMessage } = await import('../session-message-queue.js');
     const state = await withdrawRelayedMessage(sessionId, messageId);
     log.session.info('mobile relay: companion asked to withdraw a message', { sessionId, messageId, state });
+    if (state === 'withdrawn') {
+      // It may still go nowhere (its direct delivery refused): what his words ended is his again, until their record drains (org/delivered-send-filing.ts).
+      const { getSessionByClaudeId } = await import('../session-tracker.js');
+      await (await import('./hold-box.js')).holdBoxTakenBack((await getSessionByClaudeId(sessionId).catch(() => null))?.taskId, [messageId]);
+    }
     if (state !== 'stopped') return { state };
     // The stop that parked it: the companion fences the session by it.
     const { getSessionByClaudeId } = await import('../session-tracker.js');

@@ -28,6 +28,7 @@ import { eachMessageRead } from '../../src/core/org/reads-nothing.js'
 import { readThreads } from '../../src/core/org/threads-store.js'
 import { briefNeedsAsks } from '../../src/core/sessions/brief.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
+import { withdrawMobileMessage } from '../../src/core/sessions/mobile-relay-ledger.js'
 import { noteResultReport } from '../../src/core/sessions/session-send-core.js'
 import { asksOnceOn } from '../../src/core/ask-repeat.js'
 import { askAgainIfCardLeft } from '../../src/core/org/ask-taken.js'
@@ -176,6 +177,13 @@ const inBox = async (w: Node, about: string, words: string): Promise<string> => 
   expect(item, `a box for "${about}"`).toBeDefined()
   return send(w, `Answer to "${item.summary}": ${words}`, item.hold ? { threadAsk: item.hold } : {})
 }
+/** His words to `w` as the companion's relay hands them to the leader. */
+async function relay(w: Node, messageId: string, frame: object): Promise<void> {
+  const conn = new DaemonConnection('__local__', null), sent: unknown[] = []
+  Object.assign(conn, { send: async (_cmd: string, params: unknown) => { sent.push(params); return { ok: true } } })
+  await (conn as unknown as { handleMessageRequest(e: object): Promise<void> }).handleMessageRequest({ ev: 'message-request', relayId: 1, sessionId: w.sid, message: 'Ordered, it comes on Thursday.', messageId, ...frame })
+  expect(sent).toEqual([expect.objectContaining({ result: { messageId } })])
+}
 /** `w`, whose close left him two steps of its note and no question. */
 async function twoSteps(name: string): Promise<Node> {
   const w = await node(name)
@@ -264,20 +272,29 @@ describe('the box of one held thing', () => {
   it('words from the phone through the cloud companion end the thing they name, and only where the frame says they are his', async () => {
     const fennel = await twoSteps('Fennel')
     const box = (await items(fennel)).find((a) => a.summary.includes(NETTING))!.hold!
-    const relay = async (messageId: string, frame: object): Promise<void> => {
-      const conn = new DaemonConnection('__local__', null), sent: unknown[] = []
-      Object.assign(conn, { send: async (_cmd: string, params: unknown) => { sent.push(params); return { ok: true } } })
-      await (conn as unknown as { handleMessageRequest(e: object): Promise<void> }).handleMessageRequest({ ev: 'message-request', relayId: 1, sessionId: fennel.sid, message: 'Ordered, it comes on Thursday.', messageId, ...frame })
-      expect(sent).toEqual([expect.objectContaining({ result: { messageId } })])
-    }
-    await relay('qm-mobile-hold0001', { threadAsk: box })
-    await relay('qm-mobile-hold0002', { person: true })
+    await relay(fennel, 'qm-mobile-hold0001', { threadAsk: box })
+    await relay(fennel, 'qm-mobile-hold0002', { person: true })
     expect(await owes(fennel)).toHaveLength(2)
-    await relay('qm-mobile-hold0003', { person: true, threadAsk: box })
+    await relay(fennel, 'qm-mobile-hold0003', { person: true, threadAsk: box })
     expect(await owes(fennel)).toEqual(['[WAIT] You: oil the hinge'])
     await allPasses(fennel)
     expect(await onHim(fennel)).toEqual([expect.stringContaining('oil the hinge')])
     await vi.waitFor(async () => expect((await getSessionByClaudeId(fennel.sid))?.personInputs?.filter((i) => i.row === 'qm-mobile-hold0003')).toEqual([expect.objectContaining({ to: box, chat: true })]), SOON)
+  })
+  it('the companion takes such a message back, its answer lost: the thing is his again, and over once a later try of it is taken', async () => {
+    const salsify = await twoSteps('Salsify')
+    const box = (await items(salsify)).find((a) => a.summary.includes(NETTING))!.hold!, his = { person: true, threadAsk: box }
+    await relay(salsify, 'qm-mobile-hold0011', his)
+    expect(await owes(salsify)).toEqual(['[WAIT] You: oil the hinge'])
+    expect(await withdrawMobileMessage(salsify.sid, 'qm-mobile-hold0011')).toEqual({ state: 'withdrawn' })
+    expect(await owes(salsify)).toHaveLength(2)
+    // The leader ended right after it queued the words: the companion asks again with the same id, and the leader has the row.
+    const { result_report: owing } = await getTask(salsify.id)
+    await relay(salsify, 'qm-mobile-hold0012', his)
+    await updateTaskRaw(salsify.id, { result_report: owing } as never, { source: 'test' })
+    expect(await owes(salsify)).toHaveLength(2)
+    await relay(salsify, 'qm-mobile-hold0012', his)
+    expect(await owes(salsify)).toEqual(['[WAIT] You: oil the hinge'])
   })
   it('words with no id, as an older page and an older phone send them, end nothing of the hold', async () => {
     const chives = await twoSteps('Chives')
