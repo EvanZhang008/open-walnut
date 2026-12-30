@@ -66,11 +66,12 @@ while IFS= read -r g; do
     if [ -n "$(git -C "$r" rev-list -n 1 HEAD --branches --not "$@" 2>/dev/null)" ]; then
       git -C "$r" bundle create -q "$o/commits.bundle" HEAD --branches --not "$@" 2>/dev/null || bad=1
     fi
-    # Newest first, as its log keeps them. A pack of their own: a bundle holds only what a branch names.
+    # Newest first, as its log keeps them. A pack of their own, over the branches the bundle brings: a
+    # bundle holds only what a branch names.
     # One that cannot be packed is said when it is missed: it must not keep every later commit out of the copy.
     git -C "$r" log -g --format='%H %gs' refs/stash > "$o/stashes" 2>/dev/null || true
     if [ -s "$o/stashes" ]; then
-      { cut -d' ' -f1 "$o/stashes"; echo --not; git -C "$r" rev-parse "$@"; } \
+      { cut -d' ' -f1 "$o/stashes"; echo --not; git -C "$r" rev-parse HEAD --branches "$@"; } \
         | git -C "$r" -c pack.threads=1 pack-objects --revs --stdout -q > "$o/stashes.pack" 2>/dev/null || rm -f "$o/stashes.pack"
     else rm -f "$o/stashes"; fi
     git -C "$r" diff --binary HEAD > "$o/changes.patch" 2>/dev/null || bad=1

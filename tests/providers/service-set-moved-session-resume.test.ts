@@ -15,10 +15,10 @@ import { RemoteSessionManager } from '../../src/providers/remote-session-manager
 
 const SID = '10000000-0000-4000-8000-00000000d001'
 
-function manager(serviceSet: string) {
+function manager(serviceSet: string, host = 'devbox') {
   const sent: string[] = []
   const conn = {
-    connected: true, serviceSet, hostKey: 'devbox',
+    connected: true, serviceSet, hostKey: host,
     hasCapability: () => false,
     send: async (cmd: string) => {
       sent.push(cmd)
@@ -27,7 +27,7 @@ function manager(serviceSet: string) {
       return { ok: true }
     },
   }
-  const mgr = new RemoteSessionManager(SID, 'devbox', null)
+  const mgr = new RemoteSessionManager(SID, host, null)
   const m = mgr as unknown as { conn: unknown; _sid: string; _hasPipe: boolean; _onExit: (code: number) => void; writeMessageNow: (msg: string, o: unknown, seq: number) => Promise<boolean> }
   m.conn = conn
   m._sid = SID
@@ -42,6 +42,12 @@ describe('a moved session\'s next message on its service set\'s daemon (drill D1
     const { m, sent, exits } = manager('0123456789abcdef')
     expect(await m.writeMessageNow('next line', undefined, 1)).toBe(false)
     expect(sent).toEqual(['send', 'attach'])
+    expect(exits).toEqual([0])
+  })
+
+  it('resumes on a pod made again from its copy, whose daemon never ran it', async () => {
+    const { m, exits } = manager('', 'pod-10000000-0000-5000-8000-00000000d001')
+    expect(await m.writeMessageNow('next line', undefined, 1)).toBe(false)
     expect(exits).toEqual([0])
   })
 

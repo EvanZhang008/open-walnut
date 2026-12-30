@@ -55,6 +55,12 @@ describe('a pod\'s copy', () => {
 
     const out = linesOf(sh(home, SAVE_BUILD, [String(1024 ** 3)]))
     expect(out.talk).toMatch(/^[0-9a-f]{64} \d+$/)
+    const packed = fs.mkdtempSync(path.join(root, 'packed-'))
+    execFileSync('tar', ['-C', packed, '-xzf', `${out.dir}/work.tgz`])
+    const stashPack = execFileSync('find', [packed, '-name', 'stashes.pack'], { encoding: 'utf8' }).trim()
+    execFileSync('git', ['-C', repo, 'index-pack', '-o', path.join(root, 'stashes.idx'), stashPack], { env: env(home) })
+    // The branches' own commits come in the bundle: a stash's pack never carries them again.
+    expect(execFileSync('git', ['-C', repo, 'show-index'], { env: env(home), input: fs.readFileSync(path.join(root, 'stashes.idx')), encoding: 'utf8' })).not.toContain(git(home, repo, 'rev-parse', 'HEAD'))
     expect(out.work).toMatch(/^[0-9a-f]{64} \d+$/)
     const store = path.join(root, 'store'); fs.mkdirSync(store)
     for (const part of ['talk', 'work']) sh(home, SAVE_PUT, [`${out.dir}/${part}.tgz`, `file://${store}/${part}.tgz`])

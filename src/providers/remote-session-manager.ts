@@ -59,6 +59,7 @@ import type {
   TransportAttachResult,
 } from './session-manager.js'
 import { needCapability } from './daemon-capability-need.js'
+import { POD_NAME_RE } from '../pods/protocol.js'
 
 // DUP-DEBUG: per-process counter so each RemoteSessionManager has a stable id
 // in logs. If logs show two different `rsmId`s touching the same sid for the
@@ -1005,9 +1006,11 @@ export class RemoteSessionManager implements SessionManager {
         // A service set's daemon with no stream of the session never ran it: it is one a move stopped on
         // the shared daemon (service-set-move.ts), and its next message resumes it here (--resume; the
         // host's cli-owner record still refuses a second CLI). Drill D1: it was held until a restart.
-        if (this.conn === conn && this._sid === sid && !found.ok && conn!.serviceSet
+        // A task's pod too: its processes and its streams go together, so one with no stream of the
+        // session was made again from its copy, and the process of before went with the pod before.
+        if (this.conn === conn && this._sid === sid && !found.ok && (conn!.serviceSet || POD_NAME_RE.test(this.hostKey))
           && /^attach: session not found\b/.test(String(found.error ?? ''))) {
-          log.session.info('RemoteSessionManager: a service set daemon never ran this session; it resumes there', { host: this.hostKey, sid, set: conn!.serviceSet })
+          log.session.info('RemoteSessionManager: the daemon there never ran this session; it resumes there', { host: this.hostKey, sid, set: conn!.serviceSet })
           return { ok: false, reason: 'session_dead', exitCode: 0 }
         }
         if (this.conn !== conn || this._sid !== sid || !found.ok || typeof found.alive !== 'boolean') {
