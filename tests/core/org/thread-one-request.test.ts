@@ -3,6 +3,7 @@
  * of thread-one-shape-run.ts): one number and title, every message as it was, counted first and taken back whole, also after he
  * and the node wrote on. On both stores, and as the page and the phone draw it. A temp home; invented garden data.
  */
+import { withoutRequests } from '../../helpers/without-requests.js'
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import fsp from 'node:fs/promises'
 import path from 'node:path'
@@ -239,7 +240,7 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
     const t = await stored()
     expect(requestGroups(t as never).map((g) => g.ids)).toEqual([[tm(1), line.message.id], [tm(2)], [tm(3)], [tm(4)]])
     // As they were, but for his line: it read what was not read of the three that were one Request with it then (request-replied.ts).
-    const acts = (m: Raw) => (m.replies ?? []).map((r: Raw) => r.acted?.how), bare = (m: Raw) => ({ ...m, readAt: undefined, replies: (m.replies ?? []).map(({ acted: _a, ...r }: Raw) => r) })
+    const acts = (m: Raw) => (m.replies ?? []).map((r: Raw) => r.acted?.how), bare = (m: Raw) => withoutRequests({ ...m, readAt: undefined, replies: (m.replies ?? []).map(({ acted: _a, ...r }: Raw) => r) })
     expect(t.messages.slice(0, 4).map(bare)).toEqual(before.messages.map(bare))
     expect(t.messages.slice(0, 4).map(acts)).toEqual([acts(before.messages[0]), acts(before.messages[1]), ['reply'], ['reply']])
   })

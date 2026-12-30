@@ -115,6 +115,7 @@ describe('a count of his questions with no answer is the rule\'s', () => {
     'src/core/org/held-thread-model.ts': 'settleHeldThread: the end of a letter or a Board choice closes no card that owes him an answer',
     'src/core/org/thread-return.ts': 'owedSinceAsk: his words since a decision have their answer before the node asks again',
     'src/core/org/thread-reminded.ts': 'waitsOnNode: the threads\' reminder names no message the status calls answered (2026-12-26: it did, and the node answered it a second time)',
+    'src/core/org/request-records.ts': 'recordsNow: which of his messages an older card says wait, as its Requests are first kept',
     'src/core/org/thread-decision-pairs.ts': 'backToWip: the check of a step, that no Request he has his answer to comes back to WIP by it',
   }
 

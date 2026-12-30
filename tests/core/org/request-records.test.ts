@@ -131,8 +131,8 @@ describe('the Requests of an older card', () => {
   const asked = (more: Any[], acted: Any, state = 'answered'): Any => card([his(1, 1, [said('ask', 5, { ask: 'Which bed first?', askId: 'ak-1', options: ['North', 'South'], ...acted })]), his(2, 10, [said('answer', 12, read(13))]), ...more], { state })
   it('his pick is in the Request of the decision it answered, and what he typed in the one that went on then', () => {
     const pick = { id: 'tm-pick', via: 'follow-up', act: true, picked: true, reactsTo: { req: 9 }, by: 'human', at: at(20), text: 'North', onQuestion: { at: at(5), askId: 'ak-1' }, replies: [] }
-    const typed = { id: 'tm-typed', via: 'follow-up', reactsTo: { req: 9 }, by: 'human', at: at(30), text: 'Thanks.', replies: [] }
-    const r = of(asked([pick, typed], read(20, 'choice')))
+    const typed = { id: 'tm-typed', via: 'follow-up', reactsTo: { req: 9 }, by: 'human', at: at(15), text: 'Thanks.', replies: [] }
+    const r = of(asked([typed, pick], read(20, 'choice')))
     expect([r.in.get('tm-pick'), r.in.get('tm-typed'), r.none, r.requests.map((q) => q.said)]).toEqual(['tm-1', 'tm-2', [], ['done', 'done']])
   })
 

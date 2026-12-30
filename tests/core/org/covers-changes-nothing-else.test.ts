@@ -4,6 +4,7 @@
  * a waiting decision's words, made an old note a message anew, and gave a pending card a snooze). Each way a card is stored,
  * on both backends, written by its own task and by another. Invented garden data in a temp home.
  */
+import { withoutRequests } from '../../helpers/without-requests.js'
 import { afterAll, describe, expect, it, vi } from 'vitest'
 import fsp from 'node:fs/promises'
 import path from 'node:path'
@@ -72,8 +73,8 @@ afterAll(async () => { closeThreadsDb(); _resetThreadsBackendForTesting(undefine
 const OWN_WORDS: Record<string, string> = { 'words older than all he wrote there': NOTE, 'words his task\'s report added to, the question over': `${A[2]}\n\n${NOTE}`, 'words that no message says': NOTE, 'an earlier note under its words': NOTE, 'an earlier note kept apart alone': NOTE }
 const repliesOf = (t: Raw): Raw[] => [t.opener, ...t.messages].flatMap((m: Raw) => validReplies(m?.replies) as Raw[])
 /** All of a card but what a summary may change: the marks (of each reply, and the old ones), the card's time, and which words head it. */
-const rest = (t: Raw): Raw => {
-  const { updatedAt: _u, entriesRead: _e, reply: _r, replyAt: _ra, replyKey: _k, replyEarlier: _re, reportSaid: _rs, reply_by: _b, reply_sid: _s, reply_host: _h, last: _id, lineReplyAt: _l, latestSaid: _ls, nextN: _n, messages, ...card } = t
+const rest = (whole: Raw): Raw => {
+  const t = withoutRequests(whole), { updatedAt: _u, entriesRead: _e, reply: _r, replyAt: _ra, replyKey: _k, replyEarlier: _re, reportSaid: _rs, reply_by: _b, reply_sid: _s, reply_host: _h, last: _id, lineReplyAt: _l, latestSaid: _ls, nextN: _n, messages, ...card } = t
   return { ...card, messages: messages.map(({ replies: _x, readAt: _ra2, answerFiled: _af, ...m }: Raw) => m) }
 }
 
@@ -102,7 +103,7 @@ describe.each([['files', false], ['the database', true]] as const)('a summary, o
       expect(added.filter((r) => r.kind !== 'ask').map((r) => [r.text, !!r.acted])).toEqual([...own, [SUM, false]])
       expect(added.filter((r) => r.kind === 'ask')).toHaveLength(name.startsWith('a decision only') || name === 'a decision whose words are an update' ? 1 : 0)
       // Each that stood is as it was but for its mark; a decision has none.
-      expect(now.filter((r) => had.has(r.id)).map(({ acted: _a, ...r }) => r)).toEqual(stood.map(({ acted: _a, ...r }) => r))
+      expect(withoutRequests(now.filter((r) => had.has(r.id)).map(({ acted: _a, ...r }) => r))).toEqual(withoutRequests(stood.map(({ acted: _a, ...r }) => r)))
       expect(now.filter((r) => !r.acted && r.kind !== 'ask').map((r) => r.text), 'one to read').toEqual([SUM])
       expect(waitingOnCard(after as never).map((w) => [w.ask, w.labels])).toEqual(waited)
       // The card's own words change only where a message says them all, and never over a decision.

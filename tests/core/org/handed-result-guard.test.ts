@@ -195,6 +195,7 @@ function readers(): Map<string, boolean> {
 
 /** Readers of the holding mark that decide nothing about whether his question still waits, each with why. */
 const WORDS_ONLY: Record<string, string> = {
+  'src/core/org/request-records.ts > recordsNow': 'which Requests of an older card stand at work for a result, among the messages the status rule already says wait (unansweredOf)',
   'src/core/org/still-waits.ts > nodeWroteSince': 'whether the node\'s summary only repeats some holding words, which is then no word of the node\'s since his message; which messages still wait is asked by its one caller (withResultSince: waitsForAnswer)',
   'src/core/org/thread-answered-readable.ts > readableOn': 'whether a card holds something for him to read: holding words are none; whether his question still waits is cardView, which asks the rule',
   'src/core/org/thread-answer-ack.ts > ackOwedState': 'which of the questions still owed wait on a hand-off (Waiting after his press); which are owed at all is owesHim over cardView `asks`, which asks the rule',

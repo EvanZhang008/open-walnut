@@ -279,6 +279,7 @@ export const ASK_ID_READERS: Readonly<Record<string, { how: 'own' | 'carries' | 
   'web/src/components/org/ThreadRefCard.tsx#useRefParts': { how: 'own', why: 'his reply on a reference card names the ask that card shows' },
   'src/core/org/thread-popup.ts#rowOf': { how: 'own', why: 'the pop-up row names the ask its card shows' },
   'src/core/org/threads-model.ts#normalizeThread': { how: 'own', why: 'a mark of an id the card no longer holds is dropped' },
+  'src/core/org/request-records.ts#placeLess': { how: 'own', why: 'the message of the same card that asks the question his pick there names' },
   'src/core/org/request-replied.ts#repliedTo': { how: 'own', why: 'the question his press on this card names by its id' },
   'src/core/org/thread-missed.ts#asksUnsaid': { how: 'own', why: 'the question a card waits on, among the messages of that very card' },
   'src/core/org/thread-missed.ts#missedOn': { how: 'own', why: 'which question of the card his own message in it answered, and two questions of one Request told apart' },

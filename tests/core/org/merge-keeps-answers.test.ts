@@ -103,7 +103,7 @@ describe('the replies under a first post the merge ends', () => {
     expect(was.map((r) => [r.text, !!r.acted])).toEqual([[ONE, false], ['Fetching the wire.', true], [TWO, false]])
     const kept = get(merged(cur, marks, record), OPENED), now = all(kept)
     // As it was, but for the name and the number it has there; `was` says the number it had.
-    for (const r of was) { const { name: _n, n, ...rest } = r; expect(now.find((x) => x.id === r.id), r.text).toMatchObject({ ...rest, was: { thread: OLD, n } }) }
+    for (const r of was) { const { name: _n, n, in: _in, ...rest } = r as Reply & { in?: string }; expect(now.find((x) => x.id === r.id), r.text).toMatchObject({ ...rest, was: { thread: OLD, n } }) }
     // Its first post, its replies, and the merge's own message where the merge is one of two cards.
     expect(now.length).toBe(before + 1 + was.length + (record ? 1 : 0))
     expect(new Set(now.map((r) => r.id)).size).toBe(now.length)

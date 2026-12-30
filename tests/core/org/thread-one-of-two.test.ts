@@ -3,6 +3,7 @@
  * `one_of_two` of thread-one-shape-run.ts): under the newest of the two, naming the other, read as the two were, no word
  * lost, counted first and taken back whole. On both stores. A temp home; invented garden data.
  */
+import { withoutRequests } from '../../helpers/without-requests.js'
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import fsp from 'node:fs/promises'
 import path from 'node:path'
@@ -70,7 +71,7 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
     want.messages[1].replies[0].for = [1]
     const is = await stored()
     if (!is.messages[0].replies) delete want.messages[0].replies
-    expect(is).toEqual(want)
+    expect(withoutRequests(is)).toEqual(withoutRequests(want))
     const now = await read()
     expect([now.waits, now.status[rp(2)], now.status[rp(3)]]).toEqual([before.waits, 'read', before.status[rp(3)]])
     expect((await undo()).after).toEqual(plan.before)
@@ -116,15 +117,15 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
     const was = await stored(), before = await read(), { plan, wrote } = await step({}), t = await stored()
     expect(plan.one_of_two).toEqual({ made_one: [{ node: N, thread: T, stays: rp(1), gone: rp(2), answers: [1, 3, 2], read: 'unread' }], refused: [] })
     expect([says(t), wrote.not_adding_up.count]).toEqual([[{ under: 2, id: rp(1), for: [1, 3] }], 0])
-    expect(t.messages[1].replies[0]).toEqual(was.messages[1].replies[0])
-    expect(t.messages[1].replies[1]).toEqual({ ...was.messages[1].replies[1], for: [1, 3], tldr: 'After the frost.' })
+    expect(withoutRequests(t.messages[1].replies[0])).toEqual(withoutRequests(was.messages[1].replies[0]))
+    expect(withoutRequests(t.messages[1].replies[1])).toEqual({ ...withoutRequests(was.messages[1].replies[1]), for: [1, 3], tldr: 'After the frost.' })
     const now = await read()
     expect([now.waits, now.status[rp(1)], now.status[rp(4)]]).toEqual([before.waits, 'read', before.status[rp(4)]])
     // The next writes leave it there.
     await patchThread(N, T, { title: 'The beans' }, BY)
     expect(says(await stored())).toEqual([{ under: 2, id: rp(1), for: [1, 3] }])
     await undo()
-    expect((await stored()).messages[2].replies[0]).toEqual(was.messages[2].replies[0])
+    expect(withoutRequests((await stored()).messages[2].replies[0])).toEqual(withoutRequests(was.messages[2].replies[0]))
   })
 
   it('a correction of an answer that is not there says nothing: the newest stays', async () => {
@@ -181,7 +182,7 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
     await patchThread(N, T, { latest: 'Beans are planned' } as never, BY)
     expect(says(await stored())).toHaveLength(1)
     await undo()
-    expect((await stored()).messages).toEqual(before.messages)
+    expect(withoutRequests((await stored()).messages)).toEqual(withoutRequests(before.messages))
   })
 
   it('the same words of two turns under two lines of one Request are two answers', async () => {

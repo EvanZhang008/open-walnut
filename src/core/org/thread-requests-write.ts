@@ -67,7 +67,7 @@ import { saidFor, type SaidLine } from './reply-said.js';
 import { waitsSaid } from './unnamed-answer.js';
 import { newestOfChain, requestHomes, validateSaid, type RequestHomes, type SaidRefusal } from './thread-requests-said.js';
 import { numberItems } from './thread-message-numbers.js';
-import { recordsOf, withRecords } from './request-records.js';
+import { recordsOf, withRecords, type RecordsWrite } from './request-records.js';
 
 /** The next numbers a node gives: a request's and a thread's. */
 export interface NumberMarks { req: number; thread: number }
@@ -233,6 +233,8 @@ export function withRequests(cur: ThreadsFile, next: ThreadsFile, o: WithRequest
   /** His answers to a decision: no request of their own, words of his all the same. */
   const chosen = new Set(reactions.flatMap((r) => (r.how === 'choice' ? [r.id] : [])));
   const refused: SaidRefusal[] = [], answered: string[] = [];
+  // The lines whose places stand: one refused names no Request.
+  const placedLines = new Set<string>();
   if (!o.move) {
     // Where the node's own numbers are now, read once, only when a line names one that is not on its thread.
     let homes: RequestHomes | null = null;
@@ -246,6 +248,7 @@ export function withRequests(cur: ThreadsFile, next: ThreadsFile, o: WithRequest
       const line = saidFor(o.said, e.t.id);
       const checked = line ? validateSaid(e, line, before, homesNow) : null;
       if (checked) refused.push(...checked.refused);
+      if (checked?.place) placedLines.add(e.t.id);
       const waits = fileReplies(e, before && !isPointerThread(before) ? before : undefined, madeHere, o.at, reshaped.get(e) ?? null, line, o.said != null, checked?.place ?? null, o.turn ?? null, curThreads, o.asked ?? null, !!o.spoke?.has(e.t.id), line?.readTo ?? o.readTo);
       if (waits !== undefined) answered.push(e.t.id);
       if (waits) refused.push(waitsSaid(e.t.id, waits));
@@ -275,7 +278,8 @@ export function withRequests(cur: ThreadsFile, next: ThreadsFile, o: WithRequest
   numberItems(edits, cur, { node: o.node, at: o.at, acting, live: liveRecord, curThreadOf, curMsgs, stamps: o.items ?? null, filed: () => summariesSaid(live, curThreads, o.move?.back), ...(o.move?.outOf ? { outOf: o.move.outOf } : {}), ...(o.move?.back ? { back: true as const } : {}), ...(o.move?.sameDecision ? { sameDecision: true as const } : {}) });
 
   // The Requests of each card this write left another, kept beside the older fields.
-  const earlier = recordsOf(cur.threads), kept = edits.map(({ t }) => { const was = curThreads.get(t.id); return was === t ? t : withRecords(t, { was, at: o.at, moves: !!o.move || !!o.acts, line: saidFor(o.said, t.id), earlier }); });
+  const lineOf = (id: string): RecordsWrite['line'] => { const line = saidFor(o.said, id); return line && { kind: line.kind, ...(line.done ? { done: true } : {}), ...(placedLines.has(id) ? { reqs: line.reqs } : {}) }; };
+  const earlier = recordsOf(cur.threads), kept = edits.map(({ t }) => { const was = curThreads.get(t.id); return was === t ? t : withRecords(t, { was, at: o.at, moves: !!o.move || !!o.acts, line: lineOf(t.id), earlier }); });
   if (!edits.some((e, i) => e.changed || kept[i] !== e.t)) return { file: next, marks, refused, answered };
   return { file: { ...next, threads: kept }, marks, refused, answered };
 }

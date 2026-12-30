@@ -49,8 +49,11 @@ export function countThread(kept: unknown, t: OrgThread | undefined, now: number
 
 /** How a message of the node is named in the answer and found again: its id, else its place in its thread. */
 export const refOf = (r: { id?: unknown; name?: unknown; from?: unknown } | undefined): string => String((r?.from === 'opener' ? undefined : r?.id) ?? r?.name);
-/** `r` is as the change left it (`m`): the first post's copy also where a write since gave it the post's own id (thread-message-fields.ts copyNamed), which is no change of it, nor is the Request it is in, which any write of its card says (request-records.ts). */
-export const asLeft = (r: Raw, m: Raw): boolean => (m.in === undefined && r.in !== undefined ? asLeft((({ in: _in, ...x }) => x)(r), m) : same(r, m)) || (r.from === 'opener' && m.from === 'opener' && m.id === undefined && same({ ...r, id: undefined }, { ...m, id: undefined }));
+/** `r` is as the change left it (`m`): the first post's copy also where a write since gave it the post's own id (thread-message-fields.ts copyNamed), which is no change of it, nor is the Request it is in, which every write of its card says anew (request-records.ts). */
+export function asLeft(r: Raw, m: Raw): boolean {
+  const { in: _r, ...is } = r, { in: _m, ...left } = m;
+  return same(is, left) || (r.from === 'opener' && m.from === 'opener' && m.id === undefined && same({ ...is, id: undefined }, { ...left, id: undefined }));
+}
 /** A stored thread with each of its heads (the first post, his messages) as `f` gives it. */
 export const withHeads = (t: Raw, f: (h: Raw) => Raw): Raw => ({
   ...t, ...(isRaw(t.opener) ? { opener: f(t.opener) } : {}), ...(Array.isArray(t.messages) ? { messages: t.messages.map((m: unknown) => (isRaw(m) ? f(m) : m)) } : {}),
@@ -132,7 +135,7 @@ export function takenBack(t: Raw, was: Raw, made: Raw, joined: readonly Joined[]
   // A run cut short before its write took none away: what is still there comes back to nobody twice.
   const away = joined.filter((j) => !is.has(JSON.stringify([j.from ?? null, j.gone])));
   const stays = (x: ReadonlyMap<string, Raw>, j: Joined): Raw | undefined => x.get(JSON.stringify([j.head ?? null, j.into]));
-  const free = away.filter((j) => !!stays(is, j) && same(stays(is, j), stays(left, j)));
+  const free = away.filter((j) => { const [now, m] = [stays(is, j), stays(left, j)]; return !!now && !!m && asLeft(now, m); });
   // One that stays as it was stored tells of no change itself, so its copy that does not come back is told here.
   let back = free.length, kept = away.filter((j) => !free.includes(j) && same(stays(old, j), stays(left, j))).length;
   const oldHeads = headsBy(was), leftHeads = headsBy(made);

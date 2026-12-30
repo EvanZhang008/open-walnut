@@ -3,6 +3,7 @@
  * run of thread-one-shape-run.ts, step answered_by): the dry run writes no thread, the write ends the wait of exactly those,
  * no word, act, read mark or time moves, and the way back leaves the store as it was. In both backends; invented words.
  */
+import { withoutRequests } from '../../helpers/without-requests.js'
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import fsp from 'node:fs/promises'
 import path from 'node:path'
@@ -230,7 +231,7 @@ describe.each([['the JSON files', false], ['the Threads database', true]] as con
     expect(plan.answered_by).toMatchObject({ early: { count: 0 }, not_by: [{ message: tm(30), reply: rp(20), again: [tm(30), message.id].sort() }], refused: [{ message: tm(1), why: 'not_its_answer' }] })
     expect([plan.not_adding_up.count, plan.after.unanswered - plan.before.unanswered, wrote.answered_by]).toEqual([0, plan.answered_by!.not_by[0]!.again!.length, plan.answered_by])
     expect(await open()).toEqual([tm(30), message.id].sort())
-    expect((await stored())[0]!.messages[0].replies[0]).toEqual({ ...was[0]!.messages[0].replies[0], for: undefined })
+    expect(withoutRequests((await stored())[0]!.messages[0].replies[0])).toEqual({ ...withoutRequests(was[0]!.messages[0].replies[0]), for: undefined })
     await undo()
     expect((await stored())[0]!.messages[0].replies[0].for).toEqual([2])
   })

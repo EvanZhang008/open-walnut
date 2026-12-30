@@ -66,8 +66,8 @@ function asServerReads<T>(run: () => T): T {
 }
 
 /** What numbering writes on a thread and on its messages (thread-requests-write.ts withRequests), beside everything else they hold. */
-const HEAD_NUMBERS = ['n', 'req', 'round', 'replies', 'answerFiled'] as const
-const THREAD_NUMBERS = ['tno', 'nextN'] as const
+const HEAD_NUMBERS = ['n', 'req', 'round', 'replies', 'answerFiled', 'in'] as const
+const THREAD_NUMBERS = ['tno', 'nextN', 'reqs'] as const
 const without = <T extends object>(o: T, keys: readonly string[]): T => Object.fromEntries(Object.entries(o).filter(([k]) => !keys.includes(k))) as T
 
 /** `t` without its numbers and its filed replies: a card as it stood before numbers, and what a test compares when it means the rest. */
