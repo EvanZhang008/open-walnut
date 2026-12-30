@@ -63,11 +63,12 @@ function moveOutcomeUnclear(err: unknown): boolean {
 /** One version of a note, as the server or another view gave it. */
 interface NoteVersion { content: string; contentHash: string; updatedAt?: string }
 
-/** A rename in place on the server; `departed`: the words of each editor of it that went meanwhile. */
+/** A rename in place on the server; `departed`: the words of each editor of it that went meanwhile, each with the owner of its copy. */
 interface Renaming {
   from: string;
-  departed: Array<{ md: string; base: string | null; hash: string | null; sent: SentText[]; out: OutSave | null }>;
+  departed: Array<{ md: string; base: string | null; hash: string | null; sent: SentText[]; out: OutSave | null; copy: string }>;
 }
+let departures = 0;
 
 /** Is the note at `path` on the server? null when the read did not say. */
 async function noteExists(path: string): Promise<boolean | null> {
@@ -377,7 +378,11 @@ export function useNoteContent(notePath: string | null, options: NoteContentOpti
   /** Left while its rename is on the server: neither path is sure yet, so its words wait for the answer (renameOpenNote). */
   const leaveRenaming = (renaming: Renaming): void => {
     const md = dirtyRef.current ? departingMarkdown(renaming.from) : null;
-    if (md != null) renaming.departed.push({ md, base: lastWrittenRef.current, hash: contentHashRef.current, sent: sentRef.current, out: outRef.current ?? firstReadRef.current });
+    if (md != null) {
+      const base = lastWrittenRef.current, hash = contentHashRef.current, copy = `renaming-note:${++departures}`;
+      keepCopy(copy, renaming.from, { md, base, hash }); // this editor's own copy goes with it
+      renaming.departed.push({ md, base, hash, sent: sentRef.current, out: outRef.current ?? firstReadRef.current, copy });
+    }
     dirtyRef.current = false;
   };
   /** A text another view of this note could not save, held while this editor was typed in: it joins the note now, or goes beside it. */
@@ -765,6 +770,7 @@ export function useNoteContent(notePath: string | null, options: NoteContentOpti
 
     const check = () => {
       if (dirtyRef.current) return; // don't overwrite unsaved user edits
+      if (firstReadRef.current) return; // it is being made: what is at its name now may be another note
       const p = currentPathRef.current;
       if (!p || inConflict(p)) return;
       const now = Date.now();
@@ -944,10 +950,11 @@ export function useNoteContent(notePath: string | null, options: NoteContentOpti
   const doSave = useCallback(async (editor: Editor) => {
     const pathToSave = currentPathRef.current;
     // Being deleted: nothing is sent.
-    if (!pathToSave || savingRef.current || deletingRef.current === pathToSave) return;
-    if (firstReadRef.current || renamesRef.current.has(pathToSave)) {
-      // Its file, or its path, is known once that is answered, and the words are sent then. Until then they
-      // are nowhere but here: a copy is kept, and it shows.
+    if (!pathToSave || deletingRef.current === pathToSave) return;
+    if (savingRef.current || firstReadRef.current || renamesRef.current.has(pathToSave)) {
+      // A save is still out (this note's, or that of the note open before it), or its file or its path is not
+      // known yet: the words are sent once that is answered. Until then they are nowhere but here: a copy is
+      // kept, and it shows.
       const words = departingMarkdown(pathToSave);
       if (words) { keepWords(pathToSave, words); setSaveStatus('saving'); }
       return;
@@ -1070,7 +1077,8 @@ export function useNoteContent(notePath: string | null, options: NoteContentOpti
       const status = err?.status;
       // Renamed while this save was out, or about to be deleted: the refusal is about a path the note
       // left. The words stay unsaved; the new path's save (or the failed delete's undo) sends them.
-      if (status !== 423) keepWords(pathToSave, md, base, sentHash);
+      // Typed on meanwhile: the copy is of all of it.
+      if (status !== 423) keepWords(pathToSave, (editSeqRef.current === editSeq ? null : departingMarkdown(pathToSave)) ?? md, base, sentHash);
       if (status !== 423 && (currentPathRef.current !== pathToSave || renamesRef.current.has(pathToSave) || deletingRef.current === pathToSave)) return;
       if (status === 410) {
         // Deleted since it was read (the server never recreates a note a save names by hash):
@@ -1320,7 +1328,10 @@ export function useNoteContent(notePath: string | null, options: NoteContentOpti
       }
       onMoved(to);
     }
-    for (const { md, base, hash, sent, out } of renaming.departed) saveLeftText(at, { text: md, base, hash }, sent, out);
+    for (const { md, base, hash, sent, out, copy } of renaming.departed) {
+      saveLeftText(at, { text: md, base, hash }, sent, out); // with a copy of its own
+      dropCopy(copy);
+    }
     if (open && dirtyRef.current) saveSoon(); // typed while the move was out: saved under the path the note has
     if (failure) throw failure;
     return 'moved';

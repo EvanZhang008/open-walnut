@@ -24,6 +24,8 @@ const disk = vi.hoisted(() => ({
   offline: false,
   /** While set, a read waits for it, and answers with the file as it is then. */
   readGate: null as Promise<void> | null,
+  /** While set, a save waits for it before it reaches the disk. */
+  saveGate: null as Promise<void> | null,
   reads: [] as string[],
 }));
 const ws = vi.hoisted(() => ({ handlers: new Map<string, (data: unknown) => void>() }));
@@ -44,6 +46,7 @@ vi.mock('@/api/notes-v2', () => ({
     return { content, updatedAt: '2026-11-11T00:00:00.000Z', contentHash: hashOf(content) };
   },
   saveNoteContent: async (p: string, content: string, expectedHash?: string) => {
+    if (disk.saveGate) await disk.saveGate;
     if (disk.offline) throw new TypeError('Failed to fetch');
     disk.saves.push({ path: p, content, expectedHash });
     const current = disk.files.get(p);
@@ -172,6 +175,7 @@ beforeEach(() => {
   disk.reads.length = 0;
   disk.offline = false;
   disk.readGate = null;
+  disk.saveGate = null;
   copies.clear();
   ws.handlers.clear();
   draws.length = 0;
@@ -188,6 +192,7 @@ afterEach(async () => {
   // What a test left on its way ends with it.
   disk.offline = false;
   disk.readGate = null;
+  disk.saveGate = null;
   await settle(300_000);
   for (const path of heldPaths()) forgetHeld(path);
   vi.useRealTimers();
@@ -524,5 +529,80 @@ describe('a note being made', () => {
     await act(async () => { ws.handlers.get('notes:updated')?.({ source: 'notes/Link', contentHash: hashOf(THEIRS) }); });
     await settle(5_000);
     expect(lines('Link.md')).toEqual(['first words', 'from someone else']);
+  });
+
+  it('shows nothing of another note that has its name when the window is looked at again', async () => {
+    const { answer } = making201('Taken.md');
+    await show('Taken.md');
+    disk.files.set('Taken.md', THEIRS);
+    await act(async () => { window.dispatchEvent(new window.Event('focus')); });
+    await settle(1_000);
+    expect(hook.content).toBe('');
+    await act(async () => { answer(); });
+    await settle(1_000);
+    expect(hook.content, 'shown once its own file is read').toBe('from someone else\n');
+  });
+
+  describe('words typed while a save is still out', () => {
+    /** A save of `path` is on its way and is not answered until the call. */
+    async function slowSave(path: string, text: string) {
+      disk.files.set(path, `${FM}old words\n`);
+      await show(path);
+      let open!: () => void;
+      disk.saveGate = new Promise<void>((resolve) => { open = resolve; });
+      await act(async () => { hook.onEditorUpdate(fakeEditor(text) as never); });
+      await settle(500);
+      expect(hook.saveStatus).toBe('saving');
+      return () => act(async () => { disk.saveGate = null; open(); });
+    }
+
+    it('in a new note, the save being that of the note before it: a copy is kept, they show, and they are saved after it', async () => {
+      const answered = await slowSave('Old.md', 'old words\nmore');
+      const { write, answer } = making201('New.md');
+      await show('New.md');
+      await act(async () => { write(); answer(); });
+      await act(async () => { hook.onEditorUpdate(fakeEditor('new words') as never); });
+      await settle(2_000);
+      expect(hook.saveStatus).toBe('saving');
+      expect(listUnsavedWork(document, null).length, 'this note, and the save of the one before').toBe(2);
+      expect((await copied()).map((md) => splitFrontmatter(md).body)).toContain('new words');
+      await answered();
+      await settle(5_000);
+      expect(lines('New.md')).toEqual(['new words']);
+      expect(lines('Old.md')).toEqual(['more', 'old words']);
+      expect(await copied()).toEqual([]);
+    });
+
+    it('in the same note: the copy is of all of them, also when that save fails', async () => {
+      const answered = await slowSave('Old.md', 'old words\nmore');
+      await act(async () => { hook.onEditorUpdate(fakeEditor('old words\nmore\nand more') as never); });
+      await settle(500);
+      expect(hook.saveStatus).toBe('saving');
+      expect(await copied()).toEqual([`${FM}old words\nmore\nand more`]);
+      disk.offline = true;
+      await answered();
+      await settle(0);
+      expect(await copied()).toEqual([`${FM}old words\nmore\nand more`]);
+      disk.offline = false;
+      await settle(5_000);
+      expect(lines('Old.md')).toEqual(['and more', 'more', 'old words']);
+      expect(await copied()).toEqual([]);
+    });
+  });
+
+  it('words typed while the note is being renamed keep their copy when it is left, until they are at the new name', async () => {
+    disk.files.set('Old.md', `${FM}old words\n`);
+    disk.files.set('A.md', `${FM}a words\n`);
+    await show('A.md');
+    const answer = await renaming('A.md', 'B.md');
+    await act(async () => { hook.onEditorUpdate(fakeEditor('a words\nmore') as never); });
+    await settle(1_000);
+    await show('Old.md');
+    await settle(5_000);
+    expect(await copied()).toEqual([`${FM}a words\nmore`]);
+    await answer();
+    await settle(5_000);
+    expect(lines('B.md')).toEqual(['a words', 'more']);
+    expect(await copied()).toEqual([]);
   });
 });
