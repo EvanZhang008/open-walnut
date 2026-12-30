@@ -22,6 +22,7 @@ import { thisMachine } from '../../core/own-machine.js'
 import { missingIsNull } from '../../lib/id-ref.js'
 import { callerUnprovenOf } from '../../lib/caller-unproven.js'
 import { callerSidOrOutside } from './changed-by.js'
+import { tellLateFailure } from './session-switch-route.js'
 import { startRouteSource } from '../../core/sessions/send-sent-by.js'
 
 export const transferV1Router = Router()
@@ -140,7 +141,18 @@ transferV1Router.post('/tasks/:id/transfer', async (req: Request, res: Response,
       source: startRouteSource('api-v1', req),
       callerUnproven: callerUnprovenOf(req),
     }, transferInTask)
-    sendJob(res, await jobs.waitForTransferJob(job, waitMs(body.wait_ms, 20_000)))
+    await jobs.waitForTransferJob(job, waitMs(body.wait_ms, 20_000))
+    // Answered while it still runs: a failure from here on is told to the session that asked.
+    if (job.state === 'running' || res.destroyed) {
+      void jobs.transferJobEnd(job).then(() => {
+        if (job.state !== 'error') return
+        const err = Object.assign(new Error(job.error?.message), { code: job.error?.code })
+        tellLateFailure(req, err, {
+          taskId: job.taskId, kind: 'transfer', ...(str('message') ? { text: str('message') } : {}),
+        })
+      })
+    }
+    sendJob(res, job)
   } catch (err) {
     log.web.warn('transfer failed', { taskId: req.params.id, error: err instanceof Error ? err.message : String(err) })
     sendError(res, err, next)

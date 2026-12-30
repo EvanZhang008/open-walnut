@@ -1,8 +1,10 @@
 /**
  * What the task routes that start a new session for a task (switch-engine, move) share: who
- * called, and how a refusal is answered (its status, its words, its code and its facts).
+ * called, how long the call waits, how a refusal is answered (its status, its words, its code and
+ * its facts), and who hears of one that comes after the answer.
  */
 import type { NextFunction, Request, Response } from 'express'
+import { switchFailureReason, tellSwitchAsker, type SwitchEnd } from '../../core/sessions/switch-asker.js'
 import { QuickStartError } from '../../core/sessions/quick-start.js'
 import { callerSidOrOutside } from './changed-by.js'
 
@@ -23,4 +25,30 @@ export function sendSwitchError(res: Response, err: unknown, next: NextFunction)
     return
   }
   next(err)
+}
+
+/** A failure its caller did not get as its answer: told to the session that asked (switch-asker.ts). */
+export function tellLateFailure(req: Request, err: unknown, asked: Omit<SwitchEnd, 'by' | 'error'>): void {
+  const caller = callerSid(req)
+  const error = switchFailureReason(err)
+  if (!caller || error === null) return
+  void tellSwitchAsker([{ ...asked, by: `caller:${caller}`, error }])
+}
+
+/**
+ * What `work` came to within `waitFor` ms, or `late`: the caller is then answered "still under way".
+ * A failure after that, or one whose caller hung up first, is told to it instead (`asked`: what it asked for).
+ */
+export async function switchWithin<T>(
+  req: Request, res: Response, work: Promise<T>, waitFor: number, asked: Omit<SwitchEnd, 'by' | 'error'>,
+): Promise<{ r: T } | { e: unknown } | { late: true }> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const outcome = await Promise.race([
+    work.then((r) => ({ r }), (e: unknown) => ({ e })),
+    new Promise<{ late: true }>((resolve) => { timer = setTimeout(() => resolve({ late: true }), waitFor) }),
+  ])
+  if (timer) clearTimeout(timer)
+  if ('late' in outcome) work.catch((err: unknown) => tellLateFailure(req, err, asked))
+  else if ('e' in outcome && res.destroyed) tellLateFailure(req, outcome.e, asked)
+  return outcome
 }

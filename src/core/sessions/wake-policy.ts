@@ -102,6 +102,8 @@ export const NOTICE_WAKES: Readonly<Record<string, string>> = {
   vp: 'the session was made a VP: it takes up the role',
   handover: 'a project was handed to this lead: it takes up the work',
   'direction-elsewhere': 'another leader gave a worker of this session direction directly while this session runs a turn: that turn must know before it directs that worker again (between turns it is held as a batched quiet notice, org/direction-notice.ts)',
+  'move-failed': 'a move the session asked for, already answered as under way, did not happen: it asks again or sends its message where the task is (switch-asker.ts)',
+  'switch-failed': 'an engine switch the session asked for, already answered as under way, did not happen: it asks again or sends its message where the task is (switch-asker.ts)',
   'folder-not-moved': 'the session\'s folder is gone and could not be moved: its work cannot go on',
   refused: 'a write the session made while the server was away was refused: it must redo it',
   'given-up': 'a write the session made while the server was away was given up: it must redo it',

@@ -97,6 +97,11 @@ export async function unconfirmedTransferJob(id: string): Promise<TransferJob | 
   };
 }
 
+/** The job's end, however long it takes. Never rejects. */
+export function transferJobEnd(job: TransferJob): Promise<void> {
+  return settled.get(job.id) ?? Promise.resolve();
+}
+
 /** Wait up to `ms` (capped) for the job to finish; returns it either way. */
 export async function waitForTransferJob(job: TransferJob, ms: number): Promise<TransferJob> {
   const wait = Math.max(0, Math.min(MAX_WAIT_MS, Number.isFinite(ms) ? ms : 0));

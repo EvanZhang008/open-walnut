@@ -51,7 +51,7 @@ function switchOutcome(body: unknown): unknown {
   }
   if (b.state === 'switching') {
     return withOutcome(b, `Task ${id} is switching to ${String(b.engine ?? 'the new engine')}; the new session is still starting.`,
-      `walnut tools call task_sessions '{"id":"${id}"}' in a moment.`);
+      `Nothing to poll: the session that asked is told if it does not happen (task_sessions shows where it stands).`);
   }
   if (b.resumed === true) {
     return withOutcome(b,
@@ -120,7 +120,7 @@ function moveOutcome(body: unknown): unknown {
   }
   if (b.state === 'moving' || b.state === 'switching') {
     return withOutcome(b, `Task ${id} is moving to ${where}; its work is still being copied and set up.${team}`,
-      `walnut tools call task_sessions '{"id":"${id}"}' in a minute; the move's result is on the task (engine_switch).`);
+      `Nothing to poll: the session that asked is told if it does not happen (task_sessions shows where it stands; the result is on the task, engine_switch).`);
   }
   const moved = Array.isArray(b.moved) ? (b.moved as unknown[]).map(String) : [];
   return withOutcome(b,

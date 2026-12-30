@@ -19,7 +19,7 @@ import type { SessionEffort, SessionEngine, SessionMode, SessionRecord, Task } f
 import { missingIsNull } from '../../lib/id-ref.js'
 import { startRouteSource } from '../../core/sessions/send-sent-by.js'
 import { callerUnprovenOf } from '../../lib/caller-unproven.js'
-import { callerSid, sendSwitchError } from './session-switch-route.js'
+import { callerSid, sendSwitchError, switchWithin } from './session-switch-route.js'
 
 export const engineSwitchV1Router = Router()
 
@@ -114,14 +114,10 @@ engineSwitchV1Router.post('/tasks/:id/switch-engine', async (req: Request, res: 
       ...(typeof body.reason === 'string' && body.reason.trim() ? { reason: body.reason } : {}),
       callerSid: callerSid(req), callerUnproven: callerUnprovenOf(req), source: startRouteSource('api-v1', req),
     })
-    let timer: ReturnType<typeof setTimeout> | undefined
-    const outcome = await Promise.race([
-      work.then((r) => ({ r }), (e: unknown) => ({ e })),
-      new Promise<{ late: true }>((resolve) => { timer = setTimeout(() => resolve({ late: true }), waitFor) }),
-    ])
-    if (timer) clearTimeout(timer)
+    const outcome = await switchWithin(req, res, work, waitFor, {
+      taskId: String(req.params.id), kind: 'switch', engine: body.engine, ...(text.trim() ? { text } : {}),
+    })
     if ('late' in outcome) {
-      work.catch(() => {})
       res.status(202).json({ state: 'switching', taskId: String(req.params.id) })
       return
     }
@@ -135,6 +131,6 @@ engineSwitchV1Router.delete('/tasks/:id/switch-engine', async (req: Request, res
     const body = (req.body ?? {}) as Record<string, unknown>
     const { cancelPendingSwitch } = await import('../../core/sessions/engine-switch.js')
     const deliver = body.deliver === true || req.query.deliver === '1'
-    res.json(await cancelPendingSwitch(String(req.params.id), { deliver }))
+    res.json(await cancelPendingSwitch(String(req.params.id), { deliver, callerSid: callerSid(req) }))
   } catch (err) { sendSwitchError(res, err, next) }
 })

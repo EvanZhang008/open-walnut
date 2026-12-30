@@ -16,13 +16,15 @@
  *    runs and stops that work, and the new session is told (BACKGROUND_CUT_NOTE);
  *  - a turn (or a queued message) still holding it SWITCH_PENDING_MAX_MS after the ask
  *    fails it: `engine_switch.state = 'failed'` with the reason, its message kept for the
- *    user, and the task's session (and the asking task's, when another) is told.
+ *    user, and the task's session is told.
+ * A pending switch that ends without a new session is told to the agent that asked (switch-asker.ts).
  * The wait itself is turn-end-wait.ts; lifecycle-waits.ts lists it.
  */
 import { log } from '../../logging/index.js';
 import { homeWritesStopped } from '../../lib/leader-clocks.js';
 import type { EngineSwitchState, Task } from '../types.js';
 import type { SwitchHold } from './engine-switch.js';
+import { endOfSwitch, tellSwitchAsker, tellSwitchFailed } from './switch-asker.js';
 import { TurnEndWait, turnEndVerdict, type TurnEndVerdict, type TurnHold } from './turn-end-wait.js';
 
 export const SWITCH_BACKGROUND_GRACE_MS = 10 * 60_000;
@@ -64,7 +66,13 @@ const waiter = new TurnEndWait<{ taskId: string }>({
     }
     const { runEngineSwitch } = await import('./engine-switch.js');
     // A session busy again parks it once more, and that calls watchPendingSwitch (engine-switch.ts execute).
-    await runEngineSwitch(taskId, pending, { overBackground: verdict === 'run-over-background' });
+    try {
+      await runEngineSwitch(taskId, pending, { overBackground: verdict === 'run-over-background' });
+    } catch (err) {
+      // Whoever cancelled or replaced it meanwhile told its asker (engine-switch.ts).
+      if ((err as { code?: unknown }).code !== 'switch_cancelled') await tellSwitchFailed(taskId, pending, err);
+      throw err;
+    }
   },
 });
 
@@ -98,34 +106,27 @@ async function expireSwitch(taskId: string, sw: EngineSwitchState, hold: SwitchH
   if (!failed) return;
   await (await import('./engine-switch-io.js')).releaseToOldSession(taskId, sw.from_session_id);
   log.session.warn('engine switch: the wait ran out; the task stays on its session', { taskId, switchId: sw.id, hold, from: sw.from_session_id });
+  // The agent that asked acts on it now; the task's own session, when another asked, reads it with its next turn.
+  if (await tellSwitchAsker([endOfSwitch(taskId, sw, error)]) === sw.from_session_id) return;
   await tellExpired(taskId, sw, error).catch((err: unknown) => log.session.warn('engine switch: telling the session the wait ran out failed', {
     taskId, error: err instanceof Error ? err.message : String(err),
   }));
 }
 
-/** The task's session hears it (and the asking task's, when another task asked), never woken for it. */
+/** The task's session hears it, never woken for it. */
 async function tellExpired(taskId: string, sw: EngineSwitchState, error: string): Promise<void> {
   const { getSessionByClaudeId } = await import('../session-tracker.js');
   const { deliverToSession } = await import('./session-send-core.js');
   const { createEnvelopeKit } = await import('../peers/envelope-kit.js');
-  const { taskConversation } = await import('./task-session-claim.js');
   const kit = createEnvelopeKit();
   const text = kit.buildWalnutMessage({
     kind: 'notification',
     attrs: { from: 'Walnut', 'about-task': taskId, outcome: sw.move ? 'move-expired' : 'switch-expired', note: 'automated Walnut status notice' },
     body: `${error} A status notice, not a request: nothing waits on an answer.`,
   });
-  const targets = new Set<string>([sw.from_session_id]);
-  const asker = sw.by?.startsWith('task:') ? sw.by.slice(5) : undefined;
-  if (asker && asker !== taskId) {
-    const conv = await taskConversation(asker).catch(() => null);
-    if (conv) targets.add(conv.claudeSessionId);
-  }
-  for (const sid of targets) {
-    const rec = await getSessionByClaudeId(sid).catch(() => null);
-    if (!rec || rec.archived) continue;
-    await deliverToSession(rec, { busText: text, enqueueText: text, source: 'walnut-notify', taskId: rec.taskId });
-  }
+  const rec = await getSessionByClaudeId(sw.from_session_id).catch(() => null);
+  if (!rec || rec.archived) return;
+  await deliverToSession(rec, { busText: text, enqueueText: text, source: 'walnut-notify', taskId: rec.taskId });
 }
 
 /**
@@ -298,6 +299,7 @@ async function resumeOne(task: Pick<Task, 'id'>, sw: EngineSwitchState): Promise
       const error = `A restart cut this ${sw.move ? 'move' : 'switch'} short, and the session it was starting could not be stopped (${live}), so it did not run again. The task stays on its session; stop that session, then ask again.`;
       log.session.warn('engine switch: a cut start may still run; the switch does not run again', { taskId: task.id, switchId: sw.id, why: live });
       await updateTaskRaw(task.id, { engine_switch: { ...sw, state: 'failed', error, held_rows: undefined, resume_session_id: undefined, resume_message: undefined, interrupted: undefined } }, { source: 'engine-switch', emitEvent: true });
+      await tellSwitchAsker([endOfSwitch(task.id, sw, error)]);
       return;
     }
     // An unconfirmed start is stopped: the next run starts clean of it.

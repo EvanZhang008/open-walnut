@@ -4076,6 +4076,9 @@ export interface EngineSwitchState {
   message?: string;
   /** The words the user typed, for the composer's pending row. */
   display_text?: string;
+  /** `message` is the asker's own words, not Walnut's handoff for a move: an end without a new session says they
+   *  reached nobody (sessions/switch-asker.ts). Unset on a move an older Walnut recorded. */
+  typed?: true;
   /** His words start the new session: they are filed on the task's Threads with that session's id once
    *  it is known (sessions/engine-switch-words.ts). An older Walnut ignores it. */
   file_words?: true;

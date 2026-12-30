@@ -182,7 +182,7 @@ vi.mock('../../../src/core/sessions/task-start.js', async (orig) => ({
 }));
 
 import { WALNUT_HOME } from '../../../src/constants.js';
-import { addTask, getTask, updateTaskRaw, _resetForTesting } from '../../../src/core/task-manager.js';
+import { addTask, getTask, linkSession, updateTaskRaw, _resetForTesting } from '../../../src/core/task-manager.js';
 import { bus, EventNames } from '../../../src/core/event-bus.js';
 import { closeDb as closeTaskDb } from '../../../src/core/task-db.js';
 import { closeDb as closeSessionDb } from '../../../src/core/session-db.js';
@@ -986,6 +986,26 @@ describe('task_move', () => {
     expect((await getTask(taskId)).engine_switch).toMatchObject({ state: 'failed', move: true, old_stopped: true });
     expect(fs.readFileSync(path.join(shared, 'own.txt'), 'utf8')).toBe('the task\'s edit\n');
   }, 120_000);
+
+  it('a move that fails after its asker was answered tells the asker, with the message it had sent; Walnut\'s own handoff words are not called its message', async () => {
+    const { task: lead } = await addTask({ title: 'Parser lead', project: 'Marina', cwd: '/work' } as never);
+    await createSessionRecord('lead-sid', lead.id, 'Marina', '/work');
+    await linkSession(lead.id, 'lead-sid');
+    const { taskId, sid } = await taskInSharedCheckout();
+    const inbox = async () => ((await getStore()).queues['lead-sid'] ?? []).map((r) => r.message);
+    W.failStart = true;
+    for (const [i, source] of ['api-agent', 'task-move'].entries()) {
+      const res = await requestEngineSwitch({ taskId, engine: 'claude', host: 'cloud', message: 'Run the browser tests there.', source, callerSid: 'lead-sid', detach: true });
+      expect(res.state).toBe('switching');
+      await vi.waitFor(async () => expect(await inbox()).toHaveLength(i + 1), { timeout: loadScaled(60_000), interval: 50 });
+    }
+    const [typed, handoff] = await inbox();
+    expect(typed).toContain('outcome="move-failed"');
+    expect(typed).toMatch(/^The move of .* to cloud, which you asked for, did not happen: .+\. It is still on this Mac\. The message you sent with it reached nobody: "Run the browser tests there\."$/m);
+    expect(handoff).toContain('outcome="move-failed"');
+    expect(handoff).not.toContain('reached nobody');
+    expect((await taskConversation(taskId))?.claudeSessionId).toBe(sid);
+  }, 180_000);
 
   it('a move refused for want of the engine\'s sign-in on the target says so, names the host, and still says where the copy stays', async () => {
     const { EngineSignInRequiredError } = await import('../../../src/providers/delivery-failure.js');

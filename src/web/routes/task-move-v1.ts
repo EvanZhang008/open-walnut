@@ -14,9 +14,10 @@ import { thisMachine } from '../../core/own-machine.js'
 import { isFollower } from '../../core/server-role.js'
 import type { SessionEngine, Task } from '../../core/types.js'
 import { log } from '../../logging/index.js'
+import { switchFailureReason, tellSwitchAsker, type SwitchEnd } from '../../core/sessions/switch-asker.js'
 import { startRouteSource } from '../../core/sessions/send-sent-by.js'
 import { callerUnprovenOf } from '../../lib/caller-unproven.js'
-import { callerSid, sendSwitchError } from './session-switch-route.js'
+import { callerSid, sendSwitchError, switchWithin } from './session-switch-route.js'
 
 export const taskMoveV1Router = Router()
 
@@ -76,6 +77,7 @@ taskMoveV1Router.post('/tasks/:id/move', async (req: Request, res: Response, nex
       ...(typeof body.model === 'string' && body.model ? { model: body.model } : {}),
       callerSid: caller, callerUnproven: callerUnprovenOf(req), source,
     })
+    const asked = (taskId: string) => ({ taskId, kind: 'move' as const, host, ...(typed ? { text } : {}) })
     const team = body.team === true ? await teamToMove(task, host) : []
     const work = normalizeHost(conversation.host) === host && team.length > 0 ? null : ask(task.id)
     // The team follows one at a time: each move packs and copies on the same two hosts.
@@ -84,35 +86,30 @@ taskMoveV1Router.post('/tasks/:id/move', async (req: Request, res: Response, nex
       // A detached move (wait_ms 0) answers while it still copies: the team waits for it to end.
       const { awaitSwitch } = await import('../../core/sessions/engine-switch.js')
       await awaitSwitch(task.id).catch(() => false)
-      const results: Array<{ taskId: string; state?: string; error?: string }> = []
+      // The call was answered before these: what did not move is told to its asker, in one notice.
+      const failed: SwitchEnd[] = []
       for (const t of team) {
         try {
-          const r = await requestEngineSwitch({
+          await requestEngineSwitch({
             taskId: t.id, engine: resolveEngine((await taskConversation(t.id))?.engine), host, message: text,
             ...(userWords ? { userWords } : {}), ...(reason ? { reason } : {}), callerSid: caller, callerUnproven: callerUnprovenOf(req), source,
           })
-          results.push({ taskId: t.id, state: r.state })
         } catch (err) {
-          results.push({ taskId: t.id, error: err instanceof Error ? err.message : String(err) })
+          const why = switchFailureReason(err)
+          if (why !== null) failed.push({ ...asked(t.id), ...(caller ? { by: `caller:${caller}` } : {}), error: why })
           log.session.warn('task move: a team member did not move', { root: task.id, taskId: t.id, error: err instanceof Error ? err.message : String(err) })
         }
       }
-      return results
+      await tellSwitchAsker(failed)
     })() : null
     followers?.catch(() => {})
     if (!work) {
       res.status(202).json({ state: 'moving', taskId: task.id, host, team: team.map((t) => ({ taskId: t.id, title: t.title })) })
       return
     }
-    let timer: ReturnType<typeof setTimeout> | undefined
-    const outcome = await Promise.race([
-      work.then((r) => ({ r }), (e: unknown) => ({ e })),
-      new Promise<{ late: true }>((resolve) => { timer = setTimeout(() => resolve({ late: true }), waitFor) }),
-    ])
-    if (timer) clearTimeout(timer)
+    const outcome = await switchWithin(req, res, work, waitFor, asked(task.id))
     const teamField = team.length ? { team: team.map((t) => ({ taskId: t.id, title: t.title })) } : {}
     if ('late' in outcome) {
-      work.catch(() => {})
       res.status(202).json({ state: 'moving', taskId: task.id, host, ...teamField })
       return
     }

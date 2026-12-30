@@ -10,6 +10,7 @@
 import type { EngineSwitchResult } from './engine-switch.js';
 
 export interface SwitchFlight {
+  switchId: string;
   /** The session the switch replaces. */
   from: string;
   work: Promise<EngineSwitchResult>;

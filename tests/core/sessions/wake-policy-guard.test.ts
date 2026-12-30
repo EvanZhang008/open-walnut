@@ -80,6 +80,7 @@ const DYNAMIC_OUTCOMES: Record<string, string[]> = {
   // adopt-notice.ts AdoptNoticeKind.
   'n.kind': ['adopted', 'released'],
   "sw.move ? 'move-expired' : 'switch-expired'": ['move-expired', 'switch-expired'],
+  "first.kind === 'move' ? 'move-failed' : 'switch-failed'": ['move-failed', 'switch-failed'],
   // trigger-health.ts: the stage's outcome, and the routine notice's.
   'outcomes[stage]': ['check_failed', 'check_failing', 'trigger_disabled'],
   'input.outcome': ['routine_trouble', 'check_failed', 'check_failing', 'trigger_disabled', 'check_repaired'],
