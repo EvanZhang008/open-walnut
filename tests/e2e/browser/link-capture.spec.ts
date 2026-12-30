@@ -487,3 +487,41 @@ test('the HTML preview\'s page hands its links to the same handlers: a click ope
   expect(tabs().slice(before)).toEqual([])
   expect(errors).toEqual([])
 })
+
+test('a link in an interactive block opens in its plugin, and a script cannot open one by itself', async ({ page }) => {
+  const { errors, tabs } = await prepare(page)
+  const { links } = fixture
+  const col = await openColumn(page)
+  const block = col.frameLocator('iframe.rich-island')
+  await expect(block.locator('#handled')).toBeVisible({ timeout: 30_000 })
+  // A script's own click: nothing opens.
+  await block.locator('#handled').evaluate((a) => (a as HTMLAnchorElement).click())
+  await page.waitForTimeout(500)
+  await expect(page.getByTestId('link-fixture-app')).toHaveCount(0)
+  // Nor by saying a link was pressed while the user is busy elsewhere in the page: the frame holds no trace of the nonce.
+  await col.locator('textarea').first().click()
+  expect(await page.evaluate(() => navigator.userActivation.isActive)).toBe(true)
+  const said = await block.locator('body').evaluate((_, href) => {
+    const page = document.documentElement.outerHTML
+    const key = /var k="([^"]+)"/.exec(page)?.[1]
+    window.parent.postMessage({ t: 'wn-island-link', k: key, n: key, href, menu: false, browser: false, x: 1, y: 1 }, '*')
+    return { key, runtime: page.includes('wn-island-link') }
+  }, links.permalink)
+  expect(said).toEqual({ key: expect.any(String), runtime: false })
+  await page.waitForTimeout(500)
+  await expect(page.getByTestId('link-fixture-app')).toHaveCount(0)
+  await block.locator('#handled').click()
+  await expectOpenedInPlugin(page, links.permalink, 'click')
+  await backHome(page)
+  // A site no plugin takes opens in the browser, and the block's page is still there.
+  const before = tabs().length
+  await block.locator('#plain').click()
+  await expect.poll(() => tabs().slice(before), { timeout: 15_000 }).toEqual([links.plain])
+  await expect(block.locator('#plain')).toBeVisible()
+  // Right-click: the same link menu as on a link in the words.
+  await block.locator('#handled').click({ button: 'right' })
+  await expect(linkMenu(page).getByRole('menuitem')).toHaveText(['Open in Team Chat', 'Open in default browser', 'Copy link'])
+  await linkMenu(page).getByRole('menuitem', { name: 'Open in Team Chat' }).click()
+  await expectOpenedInPlugin(page, links.permalink, 'menu')
+  expect(errors).toEqual([])
+})

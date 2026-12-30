@@ -16,6 +16,7 @@ import { expect, test, type Page } from '@playwright/test'
 import { MOCK_SESSION_ID, mockSession, open, waitForWs } from './mock-session-harness'
 import { discoverBrowserFixture } from './codex-test-audit'
 import { pinPageFlags } from './page-flags'
+import type { PageModuleWindow } from './page-modules'
 import { markTopAtPress, movedSincePress, pickCards, writesFrom } from './chat-cards-mode-helpers'
 import { framesDrawn } from './thread-close-motion-helpers'
 import { holdServerFlags, type RestoreServerFlags } from './server-flags'
@@ -133,5 +134,33 @@ test('a link in the words of a greyed chat card takes the pointer, the keyboard 
   await expect(ack).toBeHidden()
   expect(await movedSincePress(card), 'the card keeps its top').toBeLessThanOrEqual(1)
   expect(writes, 'a click on a link writes nothing').toEqual([])
+  expect(errors).toEqual([])
+})
+
+test('a link a plugin takes opens in that plugin from a card\'s words, before and after he acknowledged it, and never a browser tab', async ({ page, context }) => {
+  const { hist, errors } = await openChat(page)
+  const card = hist.locator(`[data-testid="chat-thread-card"][data-thread-id="${HERB_ID}"]`)
+  const link = card.getByTestId('chat-thread-card-words').getByRole('link', { name: LINK_WORDS })
+  await expect(link).toBeVisible({ timeout: 30_000 })
+  // The page's own registry, as a plugin's `walnut.ui.link` reaches it (web/src/plugins/link-handlers.ts).
+  await page.evaluate(async () => {
+    const { registerLinkHandler } = await (window as unknown as PageModuleWindow).__walnutPageModules['/src/plugins/link-handlers.ts']()
+    const w = window as unknown as { __taken: string[] }
+    w.__taken = []
+    registerLinkHandler('garden', 'Garden', { id: 'beds', patterns: ['https://garden.example/beds/*'], open: (url: URL) => { w.__taken.push(url.href); return true } })
+  })
+  const taken = () => page.evaluate(() => (window as unknown as { __taken: string[] }).__taken)
+  let tabs = 0
+  context.on('page', () => { tabs++ })
+  await link.click()
+  await expect.poll(taken).toEqual([LINK_URL])
+  // The first test may have acknowledged this card already: then it is greyed from the start.
+  const ack = card.getByTestId('chat-thread-card-ack')
+  if (await ack.isVisible()) await ack.click()
+  await expect(ack).toBeHidden()
+  await link.click()
+  await expect.poll(taken).toEqual([LINK_URL, LINK_URL])
+  await page.waitForTimeout(500)
+  expect(tabs, 'no browser tab').toBe(0)
   expect(errors).toEqual([])
 })

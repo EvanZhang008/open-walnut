@@ -46,16 +46,19 @@ import { shortLinkLabelsHtml } from '@/utils/short-link-labels';
 import { useLabelReader } from '@/hooks/useEntityLabels';
 import { useStableHtml } from '@/hooks/useStableHtml';
 import { STAY_LIVE } from '@/utils/stay-live';
+import { openExternalLink, openInDefaultBrowser } from '@/plugins/link-handlers';
+import { showLinkMenu } from '@/plugins/LinkCaptureHost';
 import {
   splitRichChunks, scopeStyleHtml, hasRichContent, extractAppHtml, isAppComplete,
   collapseHtmlBlankLines, stripTransparentWrapper, richScopeId, richChunkKey, type RichChunk,
 } from '@/utils/rich-blocks';
-import { islandRuntimeScript, readResultMessage, readStateMessage, type IslandItems } from './island-runtime';
+import { islandRuntimeScript, readLinkMessage, readResultMessage, readStateMessage, type IslandItems } from './island-runtime';
 import { flushIslands, islandStoreKey, offerIslandResult, readIsland, saveIslandItems, type IslandResult } from './island-store';
 import { IslandHostContext } from './island-host';
 import { IslandResultCard } from './IslandResultCard';
 import { IslandPreview } from './IslandPreview';
 import { FRAGMENT_BASE_CSS, isIslandDocument } from './island-preview';
+import { injectAtHeadTop, newFrameNonce } from '@/utils/frame-document';
 
 /** An island can never be shorter than this or taller than this (px). */
 const ISLAND_MIN_H = 40;
@@ -323,21 +326,14 @@ function hasCspMeta(html: string): boolean {
  * The runtime (island-runtime.ts) goes first in the head, before any script of the
  * model's, so the page's own first line can already read its saved state.
  */
-function wrapIslandHtml(html: string, key: string, seed: IslandItems): string {
+function wrapIslandHtml(html: string, key: string, seed: IslandItems, linkNonce: string): string {
   const reporter = heightReporter(key);
-  const runtime = islandRuntimeScript(key, seed);
+  const runtime = islandRuntimeScript(key, seed, linkNonce);
   const csp = hasCspMeta(html) ? '' : ISLAND_CSP;
   if (isIslandDocument(html)) {
-    // A `<meta>` must land in the head to apply, so aim for an explicit `<head>`
-    // first; failing that, right after `<html …>`, where the parser puts it in the
-    // implied head anyway.
+    // The head a `<meta>` needs to apply, and before any script of the model's: it could read the link nonce.
     const top = csp + runtime;
-    // `<head` followed by a space or `>`, so a `<header>` is never taken for it.
-    const withHead = /<head(?:\s[^>]*)?>/i.test(html)
-      ? html.replace(/<head(?:\s[^>]*)?>/i, (m) => `${m}${top}`)
-      : /<html[^>]*>/i.test(html)
-        ? html.replace(/<html[^>]*>/i, (m) => `${m}<head>${top}</head>`)
-        : top + html;
+    const withHead = injectAtHeadTop(html, top) ?? `<head>${top}</head>${html}`;
     return /<\/body\s*>/i.test(withHead)
       ? withHead.replace(/<\/body\s*>/i, (m) => `${reporter}${m}`)
       : withHead + reporter;
@@ -399,6 +395,8 @@ const HtmlAppIsland = memo(function HtmlAppIsland({ html, messageScope, pending,
   const host = useContext(IslandHostContext);
   const frameRef = useRef<HTMLIFrameElement>(null);
   const [frameKey] = useState(newFrameKey);
+  // Only the runtime's own closure in the frame knows it (island-runtime.ts), so a script cannot say a link was pressed.
+  const [linkNonce] = useState(newFrameNonce);
   const storeKey = useMemo(
     () => islandStoreKey(html, host.sessionId, messageScope),
     [html, host.sessionId, messageScope],
@@ -407,8 +405,8 @@ const HtmlAppIsland = memo(function HtmlAppIsland({ html, messageScope, pending,
   // Read once per document: the state the page writes later reaches the store, and
   // must not rebuild the document it came from.
   const srcDoc = useMemo(
-    () => wrapIslandHtml(html, frameKey, readIsland(storeKey).items),
-    [html, frameKey, storeKey],
+    () => wrapIslandHtml(html, frameKey, readIsland(storeKey).items, linkNonce),
+    [html, frameKey, linkNonce, storeKey],
   );
   const [result, setResult] = useState<IslandResult | undefined>(() => readIsland(storeKey).result);
   useEffect(() => { setResult(readIsland(storeKey).result); }, [storeKey]);
@@ -435,6 +433,17 @@ const HtmlAppIsland = memo(function HtmlAppIsland({ html, messageScope, pending,
       }
       const items = readStateMessage(e.data, frameKey);
       if (items) { saveIslandItems(storeKey, items); return; }
+      const link = readLinkMessage(e.data, linkNonce);
+      if (link) {
+        // A press in the frame activates this window too.
+        if (navigator.userActivation?.isActive !== true) return;
+        if (link.menu) {
+          const box = frameRef.current?.getBoundingClientRect();
+          if (box) showLinkMenu(link.href, { x: box.left + link.x, y: box.top + link.y });
+        } else if (link.browser) openInDefaultBrowser(link.href);
+        else openExternalLink(link.href);
+        return;
+      }
       const text = readResultMessage(e.data, frameKey);
       if (text !== null) {
         const offered = offerIslandResult(storeKey, text);
@@ -450,7 +459,7 @@ const HtmlAppIsland = memo(function HtmlAppIsland({ html, messageScope, pending,
         flushIslands(storeKey);
       }, ISLAND_LATE_MS);
     };
-  }, [frameKey, storeKey]);
+  }, [frameKey, linkNonce, storeKey]);
 
   return (
     <div className={`rich-island-wrap${pending ? ' rich-island-pending' : ''}`}>

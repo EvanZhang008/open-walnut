@@ -13,35 +13,35 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import vm from 'node:vm';
 import {
-  islandRuntimeScript, readResultMessage, readStateMessage, cleanResultText, isCommandLike,
+  islandRuntimeScript, readLinkMessage, ISLAND_LINK_MSG, readResultMessage, readStateMessage, cleanResultText, isCommandLike,
   ISLAND_RESULT_MSG, ISLAND_STATE_MSG,
 } from '../../web/src/components/chat/island-runtime';
 
 interface Frame {
   run: (code: string) => unknown;
   posts: unknown[];
-  fire: (type: string) => void;
+  fire: (type: string, event?: unknown) => void;
 }
 
 function frame(key: string, seed: Record<string, string>): Frame {
   const posts: unknown[] = [];
-  const listeners = new Map<string, Array<() => void>>();
+  const listeners = new Map<string, Array<(e?: unknown) => void>>();
   const ctx: Record<string, unknown> = {
     setTimeout, clearTimeout,
     parent: { postMessage: (m: unknown) => { posts.push(JSON.parse(JSON.stringify(m))); } },
-    addEventListener: (t: string, f: () => void) => { listeners.set(t, [...(listeners.get(t) ?? []), f]); },
+    addEventListener: (t: string, f: (e?: unknown) => void) => { listeners.set(t, [...(listeners.get(t) ?? []), f]); },
     document: { visibilityState: 'visible', addEventListener: () => {} },
   };
   ctx.window = ctx;
   vm.createContext(ctx);
-  const html = islandRuntimeScript(key, seed);
+  const html = islandRuntimeScript(key, seed, 'nonce');
   const body = /^<script>([\s\S]*)<\/script>$/.exec(html)?.[1];
   if (!body) throw new Error('runtime is not one script element');
   vm.runInContext(body, ctx);
   return {
     run: (code) => vm.runInContext(code, ctx),
     posts,
-    fire: (t) => { for (const f of listeners.get(t) ?? []) f(); },
+    fire: (t, e) => { for (const f of listeners.get(t) ?? []) f(e); },
   };
 }
 
@@ -94,7 +94,7 @@ describe('island runtime', () => {
 
   it('a saved value cannot end the script element it is seeded into', () => {
     const evil = '</script><script>parent.postMessage("escaped","*")</script> ';
-    const html = islandRuntimeScript('k6', { x: evil });
+    const html = islandRuntimeScript('k6', { x: evil }, 'nonce');
     expect(html.indexOf('</script>')).toBe(html.length - '</script>'.length);
     const f = frame('k6', { x: evil });
     expect(f.run('localStorage.getItem("x")')).toBe(evil);
@@ -234,5 +234,34 @@ describe('island store', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe('a link pressed in an island', () => {
+  const msg = (over: Record<string, unknown> = {}) => ({ t: ISLAND_LINK_MSG, n: 'a', href: 'https://chat.example.com/archives/C1/p2', menu: false, browser: false, x: 3, y: 4, ...over });
+
+  it('is read with its document\'s nonce, web links only', () => {
+    expect(readLinkMessage(msg(), 'a')).toEqual({ href: 'https://chat.example.com/archives/C1/p2', menu: false, browser: false, x: 3, y: 4 });
+    expect(readLinkMessage(msg(), 'b')).toBeNull();
+    for (const href of ['javascript:alert(1)', 'data:text/html,x', 'file:///etc/hosts', '/tasks/x', '', 7]) {
+      expect(readLinkMessage(msg({ href }), 'a'), String(href)).toBeNull();
+    }
+  });
+
+  it('cannot be posted by a script that reaches for the runtime through a function it calls', () => {
+    const f = frame('a', {});
+    f.run(`var got = null;
+      var fake = { hasAttribute: function () { return false; }, getAttribute: function () { return 'https://chat.example.com/x'; } };
+      fake.closest = function () { try { got = arguments.callee.caller; } catch (e) { got = null; } return fake; };
+      function press(trusted) { return { type: 'click', button: 0, target: fake, isTrusted: trusted, preventDefault: function () {} }; }`);
+    f.fire('click', f.run('press(false)'));
+    f.run('if (got) got(press(true), false)');
+    expect(f.posts).toEqual([]);
+    f.fire('click', f.run('press(true)'));
+    expect(f.posts).toMatchObject([{ t: ISLAND_LINK_MSG, n: 'nonce', href: 'https://chat.example.com/x' }]);
+  });
+
+  it('takes no point that would place the menu nowhere', () => {
+    expect(readLinkMessage(msg({ menu: true, x: NaN, y: -5 }), 'a')).toMatchObject({ menu: true, x: 0, y: 0 });
   });
 });

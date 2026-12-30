@@ -187,7 +187,7 @@ export function openWithHandler(handler: RegisteredLinkHandler, url: URL, via: L
 /**
  * Open any external link the way a plain click would: in the plugin that handles
  * it, else in the default browser. For surfaces that open links themselves (the
- * notes editor, the Board frame, the HTML preview).
+ * notes editor, the Board frame, an interactive block, the HTML preview).
  */
 export function openExternalLink(href: string): void {
   const found = findLinkHandler(href)

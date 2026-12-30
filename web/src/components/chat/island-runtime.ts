@@ -15,9 +15,15 @@
  *  · `walnut.report(value)`: offer a result to the AI. The parent shows the exact text
  *    under the island with a "Send to AI" button; nothing is sent unless the user
  *    presses it. A string is sent as written, anything else as pretty JSON.
+ *  · web links that open. The sandbox allows no popup, so a `target=_blank` link did
+ *    nothing and a plain one replaced the page inside the frame. A click or right-click
+ *    the user made on an http(s) link goes up to the parent, which opens it as a link in
+ *    the reply's words: in the plugin that takes it, else in the browser. A script can
+ *    open nothing by itself: its own `a.click()` is not trusted, and the message carries a
+ *    nonce only this closure holds (the `<script>` element is removed before any other runs).
  *
  * Plain ES5 inside the string: it runs in whatever engine renders the frame.
- * iOS injects the same protocol (ios-native/Walnut/Markdown/RichHTMLDocument.swift).
+ * iOS injects the same protocol but the links (ios-native/Walnut/Markdown/RichHTMLDocument.swift).
  */
 
 import { AUTOMATION_SILENCE_JS } from '../../utils/automation-silence';
@@ -26,6 +32,7 @@ import { PAGE_STORAGE_SHIM_JS } from '../../../../src/lib/page-storage-shim';
 /** Message types the frame posts. Keep in step with the iOS twin. */
 export const ISLAND_STATE_MSG = 'wn-island-state';
 export const ISLAND_RESULT_MSG = 'wn-island-result';
+export const ISLAND_LINK_MSG = 'wn-island-link';
 
 /** The longest result a user can send in one press (characters). */
 export const ISLAND_RESULT_MAX = 16000;
@@ -73,12 +80,16 @@ function scriptJson(value: unknown): string {
  * `key` names the island in every message it posts; the parent also checks the
  * message came from ITS frame (`event.source`), so one island cannot write another's
  * state. It must run before any of the model's own scripts, so callers put it first
- * in the document.
+ * in the document. `linkNonce` stamps the links alone; unlike `key`, no script in the
+ * frame can read it.
  */
-export function islandRuntimeScript(key: string, seed: IslandItems): string {
+export function islandRuntimeScript(key: string, seed: IslandItems, linkNonce: string): string {
   // The silencer first, so the model's scripts never reach a test machine's speakers.
-  return '<script>' + AUTOMATION_SILENCE_JS.replace(/<\/script/gi, '<\\/script') + '(function(){'
-    + `var K=${scriptJson(key)},S=${scriptJson(seed)};`
+  return '<script>' + AUTOMATION_SILENCE_JS.replace(/<\/script/gi, '<\\/script') + '(function(){"use strict";'
+    // Strict: a script's function that this code calls cannot reach its caller (`link`) and post as it.
+    + `var K=${scriptJson(key)},S=${scriptJson(seed)},N=${scriptJson(linkNonce)};`
+    // The parent's own postMessage, taken before a script can put another in its place.
+    + 'var up=parent.postMessage.bind(parent),me=document.currentScript;if(me)me.remove();'
     + 'var m=Object.create(null),t=null,has=Object.prototype.hasOwnProperty;'
     + 'for(var s in S){if(has.call(S,s))m[s]=String(S[s]);}'
     + 'function post(){t=null;var o={};for(var k in m)o[k]=m[k];'
@@ -97,6 +108,21 @@ export function islandRuntimeScript(key: string, seed: IslandItems): string {
     + 'else{try{x=JSON.stringify(v,null,2)}catch(e){x=String(v)}}'
     + `try{parent.postMessage({t:${scriptJson(ISLAND_RESULT_MSG)},k:K,text:String(x)},'*')}catch(e){}};`
     + 'window.walnut=w;'
+    // A right-press selects the word under it in WebKit: the menu puts back what was selected (as board-runtime.frame.js).
+    + 'var was=null;function sel(){return window.getSelection?getSelection():null}'
+    + "addEventListener('pointerdown',function(e){was=null;if(e.button!==2&&!(e.button===0&&e.ctrlKey))return;"
+    + 'var s=sel(),i;was=[];if(s)for(i=0;i<s.rangeCount;i++)was.push(s.getRangeAt(i).cloneRange())},true);'
+    + 'function unselect(){var s=sel(),i;if(!was||!s||s.isCollapsed)return;s.removeAllRanges();for(i=0;i<was.length;i++)s.addRange(was[i]);was=null}'
+    // Bubble phase on window: a link the page handles itself (preventDefault) stays its own.
+    + 'function link(e,menu){if(e.defaultPrevented)return;'
+    + 'var a=e.target&&e.target.closest?e.target.closest("a[href]"):null;if(!a||a.hasAttribute("download"))return;'
+    + 'var h=(a.getAttribute("href")||"").trim();if(!/^https?:\\/\\//i.test(h))return;'
+    + 'e.preventDefault();if(!e.isTrusted)return;if(menu)unselect();'
+    + `try{up({t:${scriptJson(ISLAND_LINK_MSG)},n:N,href:h,menu:menu,`
+    + "browser:!!(e.button===1||e.metaKey||e.ctrlKey||e.shiftKey||e.altKey),x:e.clientX,y:e.clientY},'*')}catch(x){}}"
+    + "addEventListener('click',function(e){link(e,false)});"
+    + "addEventListener('auxclick',function(e){if(e.button===1)link(e,false)});"
+    + "addEventListener('contextmenu',function(e){link(e,true)});"
     + '})()</script>';
 }
 
@@ -119,4 +145,26 @@ export function readResultMessage(data: unknown, key: string): string | null {
   const d = data as { t?: unknown; k?: unknown; text?: unknown };
   if (d.t !== ISLAND_RESULT_MSG || d.k !== key || typeof d.text !== 'string') return null;
   return cleanResultText(d.text);
+}
+
+export interface IslandLink {
+  href: string;
+  /** A right-click: the link's menu at `x`, `y` (the frame's own coordinates). */
+  menu: boolean;
+  /** A modifier or middle click: the user asked for the browser. */
+  browser: boolean;
+  x: number;
+  y: number;
+}
+
+/** Is this a well-formed link message with this document's `nonce`? Returns the web link the user pressed when it is. */
+export function readLinkMessage(data: unknown, nonce: string): IslandLink | null {
+  if (!data || typeof data !== 'object') return null;
+  const d = data as Record<string, unknown>;
+  if (d.t !== ISLAND_LINK_MSG || d.n !== nonce || typeof d.href !== 'string') return null;
+  let url: URL;
+  try { url = new URL(d.href); } catch { return null; }
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') return null;
+  const at = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? Math.max(0, v) : 0);
+  return { href: url.href, menu: d.menu === true, browser: d.browser === true, x: at(d.x), y: at(d.y) };
 }

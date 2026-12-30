@@ -254,7 +254,7 @@ describe('the page silencer', () => {
     expect(board.indexOf(AUTOMATION_SILENCE_JS)).toBeGreaterThan(-1);
     expect(board.indexOf(AUTOMATION_SILENCE_JS)).toBeLessThan(board.indexOf('new AudioContext'));
     const { islandRuntimeScript } = await import('../../web/src/components/chat/island-runtime');
-    expect(islandRuntimeScript('k', {})).toContain(AUTOMATION_SILENCE_JS);
+    expect(islandRuntimeScript('k', {}, 'n')).toContain(AUTOMATION_SILENCE_JS);
     // The Files preview's documents, served with the bridge in their head.
     const { withPreviewBridge } = await import('../../src/web/preview-bridge');
     const doc = withPreviewBridge('<html><head><script>new Audio("a.mp3").play()</script></head></html>');

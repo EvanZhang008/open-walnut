@@ -60,6 +60,11 @@ const linkList = [
   `- Elsewhere: [plain site](${LINKS.plain})`,
 ].join('\n')
 
+/** An interactive block with links: its page runs in a sandboxed frame of its own (web/src/components/chat/island-runtime.ts). */
+const island = ['```html-app',
+  `<p><a id="handled" target="_blank" href="${LINKS.permalink}">block permalink</a></p><p><a id="plain" href="${LINKS.plain}">block plain</a></p>`,
+  '```'].join('\n')
+
 await fs.rm(tmpBase, { recursive: true, force: true })
 await fs.mkdir(path.join(tmpBase, 'tasks'), { recursive: true })
 await fs.mkdir(path.join(tmpBase, 'plugins'), { recursive: true })
@@ -142,7 +147,7 @@ await fs.writeFile(path.join(jsonlDir, `${SID}.jsonl`), [
     type: 'assistant',
     sessionId: SID,
     timestamp: new Date(startedAt + 30_000).toISOString(),
-    message: { role: 'assistant', content: [{ type: 'text', text: `link capture answer. The links I found:\n\n${linkList}\n\nBare: ${LINKS.reply}` }] },
+    message: { role: 'assistant', content: [{ type: 'text', text: `link capture answer. The links I found:\n\n${linkList}\n\nBare: ${LINKS.reply}\n\n${island}` }] },
   }),
   '',
 ].join('\n'))

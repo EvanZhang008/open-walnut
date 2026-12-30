@@ -17,6 +17,7 @@ export type {
 import { htmlSourceAt, validHtmlSources, type BoardHtmlSource } from '../../../../src/core/boards/board-html-source';
 import { taskTokensIn } from '../../utils/task-id-shape';
 import { AUTOMATION_SILENCE_JS } from '../../utils/automation-silence';
+import { injectAtHeadTop, newFrameNonce } from '../../utils/frame-document';
 import { boardSummaryTexts } from '../../../../src/lib/board-summary-text';
 
 export type { BoardHtmlSource } from '../../../../src/core/boards/board-html-source';
@@ -205,11 +206,6 @@ export const BOARD_FRAME_CSP = '<meta http-equiv="Content-Security-Policy" conte
 const FRAGMENT_BASE_CSS = 'body{margin:0;padding:16px 20px;'
   + 'font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif;font-size:14px;line-height:1.5}';
 
-/** `<head>` or `<head attr…>`, never `<header>`. */
-const HEAD_OPEN = /^\s*<head(?=[\s>])(?:[^<>"']|"[^"]*"|'[^']*')*>/i;
-const HTML_OPEN = /^\s*<html(?=[\s>])(?:[^<>"']|"[^"]*"|'[^']*')*>/i;
-const DOCTYPE = /^\s*<!doctype\s+html>\s*/i;
-
 /**
  * The board html as the frame's document: CSP first, then the runtime's css,
  * then the runtime itself, all at the very top of `<head>` so the custom
@@ -226,30 +222,15 @@ const DOCTYPE = /^\s*<!doctype\s+html>\s*/i;
  * script the board's author wrote cannot post to a thread or set a mark as the
  * user (board-runtime.frame.js explains the rest of that boundary).
  */
-export function newBoardNonce(): string {
-  const bytes = new Uint8Array(16);
-  (globalThis.crypto ?? { getRandomValues: (b: Uint8Array) => { for (let i = 0; i < b.length; i++) b[i] = Math.floor(Math.random() * 256); return b; } })
-    .getRandomValues(bytes);
-  return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
-}
+export const newBoardNonce = newFrameNonce;
 
 export function wrapBoardHtml(html: string, runtimeSrc: string, runtimeCss: string, nonce = newBoardNonce()): string {
   const css = runtimeCss.replace(/<\/style/gi, '<\\/style');
   // The silencer first: the board's own scripts must not reach a test machine's speakers.
   const js = (AUTOMATION_SILENCE_JS + runtimeSrc.replace('__WN_BOARD_NONCE__', () => nonce)).replace(/<\/script/gi, '<\\/script');
   const block = `${BOARD_FRAME_CSP}<style id="wn-board-runtime-css">${css}</style><script>${js}</script>`;
-  const doctype = DOCTYPE.exec(html);
-  const prefix = doctype?.[0] ?? '';
-  const rest = html.slice(prefix.length);
-  const root = HTML_OPEN.exec(rest);
-  const start = prefix.length + (root?.[0].length ?? 0);
-  const head = HEAD_OPEN.exec(html.slice(start));
-  if (head) {
-    const at = start + head[0].length;
-    return html.slice(0, at) + block + html.slice(at);
-  }
-  if (root) return html.slice(0, start) + `<head>${block}</head>` + html.slice(start);
-  if (doctype) return prefix + `<head>${block}</head>` + rest;
+  const placed = injectAtHeadTop(html, block);
+  if (placed !== null) return placed;
   return `<!doctype html><html><head>${block}<style>${FRAGMENT_BASE_CSS}</style></head><body>${html}</body></html>`;
 }
 

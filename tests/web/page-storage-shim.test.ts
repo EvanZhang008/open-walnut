@@ -33,7 +33,7 @@ describe('page storage shim', () => {
       .filter((p) => /getItem:function\(/.test(readFileSync(p, 'utf8')))
       .map((p) => relative(ROOT, p))
     expect(copies).toEqual(['src/lib/page-storage-shim.ts'])
-    expect(islandRuntimeScript('k', {})).toContain(PAGE_STORAGE_SHIM_JS)
+    expect(islandRuntimeScript('k', {}, 'n')).toContain(PAGE_STORAGE_SHIM_JS)
     expect(PREVIEW_STATE_JS).toContain(PAGE_STORAGE_SHIM_JS)
   })
 
