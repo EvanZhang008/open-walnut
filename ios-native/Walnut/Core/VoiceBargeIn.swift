@@ -41,10 +41,18 @@ struct BargeIn {
     var settlingMarginDB: Float = 14
     var settleSeconds: TimeInterval = 0.5
     private var isSettling = false
-    /// A kept value may be too low now (a hand over the phone), and what is over the bar teaches nothing: the
-    /// first reading that is stopped asks for this much more, once. Too much, a whole reading brings down.
-    var untriedStepDB: Float = 3
-    private var isUntried = false
+    /// A sound with no words stopped it: a door, a car, or the voice itself, for what is known may be too low now
+    /// (a hand over the phone) and what is over the bar teaches nothing. A little more is asked for each in a row,
+    /// then it is learned afresh; a reading that is read to its end takes that back.
+    static let doubtStepDB: Float = 3
+    static let mostDoubts = 3
+    private var doubts = 0
+    /// What the reading began with. The next one begins with no more, unless the voice itself raised it
+    /// (`raisedByTheVoice`): a street, or others talking close by, raise it for the reading they are heard in, and
+    /// carried on from there each reading would ask the person to talk louder.
+    private var leakAtStartDB: Float?
+    private var wasStopped = false
+    static let clearOfRoomDB: Float = 10
     /// The loudest heard against the loudest played, for each half second of loud voice: no more than that
     /// comes back, whoever else is heard. The least of these is what is kept (`measured`), and one well under
     /// what was learned ends that at once: a kept value that is too high would ask the person to shout.
@@ -111,7 +119,7 @@ struct BargeIn {
     /// Over the voice as it is now; `thresholdDB` where its loudness or the room's is not known.
     private func thresholdDB(over own: Float?, settling: Bool) -> Float {
         guard let own, roomDB != nil else { return thresholdDB }
-        return max(roomThresholdDB, own + (leakDB ?? -160) + (settling ? settlingMarginDB : leakMarginDB))
+        return max(roomThresholdDB, own + (leakDB ?? -160) + Float(doubts) * Self.doubtStepDB + (settling ? settlingMarginDB : leakMarginDB))
     }
     /// With no voice sounding.
     private var roomThresholdDB: Float { max(minDB, (roomDB ?? minDB - marginDB) + marginDB) }
@@ -132,6 +140,10 @@ struct BargeIn {
             noteRoom(reading)
             _ = held(reading, over: roomThresholdDB, at: now)
             return false
+        }
+        if !wasPlaying {
+            leakAtStartDB = knowsLeak ? leakDB : nil
+            wasStopped = false
         }
         wasPlaying = true
         loudestDB = max(loudestDB, reading)
@@ -162,8 +174,7 @@ struct BargeIn {
             if let own, !isSettling { noteEcho(reading, of: own) }
         }
         guard held(reading, over: threshold, at: now) else { return false }
-        if isUntried { leakDB = leakDB.map { $0 + untriedStepDB } }
-        isUntried = false
+        wasStopped = true
         return true
     }
 
@@ -177,12 +188,17 @@ struct BargeIn {
         if let leakDB, knowsLeak, most < leakDB - Self.tooHighDB { self.leakDB = most + Self.overLeastDB }
     }
 
-    private var isQuietRoom: Bool { (roomDB ?? 0) <= Self.quietRoomDB }
-
     /// The least but for a quarter of them: one that fell in a gap of the voice says too little.
     private func measure() -> Measured? {
         guard blocks.count >= Self.blocksToMeasure else { return nil }
-        return Measured(leakDB: blocks.sorted()[(blocks.count - 1) / 4], inQuiet: isQuietRoom)
+        return Measured(leakDB: blocks.sorted()[(blocks.count - 1) / 4], inQuiet: (roomDB ?? 0) <= Self.quietRoomDB)
+    }
+
+    /// What this reading raised it to, where that was the voice: heard in every half second of it, and clear of the
+    /// room each time. A car is not. Nil where it may have been anything.
+    private var raisedByTheVoice: Float? {
+        guard !wasStopped, let least = blocks.min(), let roomDB, ownLoudestDB + least >= roomDB + Self.clearOfRoomDB else { return nil }
+        return least + Self.overLeastDB
     }
 
     private func isOverRoom(_ reading: Float) -> Bool { reading > (roomDB ?? -160) + 6 }
@@ -198,9 +214,10 @@ struct BargeIn {
 
     /// How much comes back is the phone's and its volume's, so the next reading starts with it.
     private mutating func endReading() {
+        if let leakAtStartDB { leakDB = leakDB.map { min($0, max(leakAtStartDB, raisedByTheVoice ?? leakAtStartDB)) } }
+        if !wasStopped, !blocks.isEmpty { doubts = 0 }
         knowsLeak = leakDB != nil && (knowsLeak || echoes.count >= 20)
         if !knowsLeak || leakIsOld { dropLeak() }
-        isUntried = false
         measured = measure()
         block = []
         blocks = []
@@ -213,11 +230,20 @@ struct BargeIn {
         startLoudestDB = -160
     }
 
+    /// A sound with no words in it had stopped the reading. True when that was once too often.
+    mutating func stoppedByASound() -> Bool {
+        doubts += 1
+        guard doubts >= Self.mostDoubts || leakDB == nil else { return false }
+        forgetLeak(itself: true)
+        return true
+    }
+
     /// What came back before says nothing now: the volume or the headset changed, or the voice
     /// stopped itself (`itself`: more of it comes back than was learned, and nothing over the bar
     /// teaches). A reading that goes on keeps what it has, and the next one learns afresh.
     mutating func forgetLeak(itself: Bool = false) {
         stoppedItself = itself
+        doubts = 0
         if soundingSince != nil { leakIsOld = true } else { dropLeak() }
     }
 
@@ -234,15 +260,7 @@ struct BargeIn {
         knowsLeak = true
         leakIsOld = false
         stoppedItself = false
-        isUntried = true
-    }
-
-    /// The next reading starts with what is kept, or with less. A street, or others talking close by, raised it for
-    /// the reading they were heard in; carried on from there, each reading would ask the person to talk louder.
-    /// Only a quiet reading nobody stopped (`stopped`) is believed as it is: there a higher value is the voice's own.
-    mutating func nextReading(atMost keptLeakDB: Float, stopped: Bool) {
-        guard stopped || !isQuietRoom else { return }
-        leakDB = leakDB.map { min($0, keptLeakDB) }
+        doubts = 0
     }
 
     private mutating func dropLeak() {

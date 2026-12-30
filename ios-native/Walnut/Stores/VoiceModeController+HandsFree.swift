@@ -197,7 +197,7 @@ extension VoiceModeController {
         guard let said, !said.isEmpty else { return }
         let itself = BargeIn.onlyItself(heard: heard, said: said)
         AppLog.info("voice-mode", "heard over the voice", ["what": itself ? "only itself" : "the person"])
-        if itself { duplex?.stoppedItself() }
+        if itself { duplex?.stoppedItself(heard: heard.contains { $0.isLetter || $0.isNumber }) }
     }
 
     /// How much of what the mic heard before a talk-over was noticed starts the take.

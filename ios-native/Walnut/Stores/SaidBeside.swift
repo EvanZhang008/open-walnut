@@ -67,7 +67,7 @@ struct SaidBeside: Equatable {
                     var one = ChatMessage(id: n == 0 ? row.id : "\(row.id)-\(n)", role: role, text: part.text,
                                           createdAt: row.createdAt, kind: nil)
                     one.saidFor = part.saidFor
-                    if n == 0 { (one.saidInstead, one.walnutMessageId) = (row.saidInstead, row.walnutMessageId) }
+                    if n == 0 { (one.saidInstead, one.walnutMessageId, one.opensTurn) = (row.saidInstead, row.walnutMessageId, row.opensTurn) }
                     return one
                 }
             }

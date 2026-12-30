@@ -342,10 +342,11 @@ final class VoiceDuplex {
         bargeIn.summary.merging(["pieceMs": String(input.pieceMs)]) { a, _ in a }
     }
 
-    /// The voice stopped itself: how much of it comes back is learned afresh.
-    func stoppedItself() {
+    /// The voice stopped itself: how much of it comes back is learned afresh. With no words heard (`heard`) it may
+    /// as well have been a door or a car, which says nothing about the voice.
+    func stoppedItself(heard: Bool) {
         selfStops += 1
-        bargeIn.forgetLeak(itself: true)
+        if heard { bargeIn.forgetLeak(itself: true) } else if !bargeIn.stoppedByASound() { return }
         guard let output else { return }
         var leaks = VoiceLeaks.kept()
         leaks.forget(output: output.port, volume: output.volume)
@@ -385,24 +386,21 @@ final class VoiceDuplex {
     /// Somebody, or the voice itself, was heard over the reading.
     private var readingWasStopped = false
 
-    /// What this reading told holds for the next one, in a later voice mode too; not where the volume was
+    /// What this reading told holds for the first reading of a later voice mode; not where the volume was
     /// changed on the way.
     private func keepWhatComesBack() {
         let measured = bargeIn.measured, stopped = readingWasStopped
         readingWasStopped = false
-        guard let output else { return }
-        readOutput { duplex, now in
+        guard let output, measured != nil || stopped else { return }
+        readOutput { _, now in
             guard now == output else { return }
             var leaks = VoiceLeaks.kept()
             if let measured {
                 leaks.learn(measured, output: output.port, volume: output.volume)
-            } else if stopped {
+            } else {
                 leaks.stopped(output: output.port, volume: output.volume)
             }
-            if measured != nil || stopped { leaks.keep() }
-            if let kept = leaks.leakDB(output: output.port, volume: output.volume) {
-                duplex.bargeIn.nextReading(atMost: kept, stopped: stopped)
-            }
+            leaks.keep()
         }
     }
 

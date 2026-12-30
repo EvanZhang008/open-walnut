@@ -235,8 +235,7 @@ final class VoiceDuplexTests: XCTestCase {
                               at: t0.addingTimeInterval(2 + Double(i) * 0.05), voiced: { true })
             }
             XCTAssertEqual(fired, talks)
-            // Stopped, it may have been its own echo: a little more is asked the next time.
-            XCTAssertEqual(b.leakDB ?? 0, talks ? -35 : -38, accuracy: 1, "the settling start taught it")
+            XCTAssertEqual(b.leakDB ?? 0, -38, accuracy: 1, "the settling start taught it")
         }
     }
 
@@ -295,25 +294,46 @@ final class VoiceDuplexTests: XCTestCase {
 
     /// A street raised it for the reading it was heard in: the next one is as easy to talk over as the first.
     func testAReadingOnAStreetLeavesTheNextOneAsItWas() {
+        var b = knowsItsVoice()
+        read(&b, room: -42, at: 0, level: { $0 % 40 < 8 ? -32 : -44 }) { XCTAssertGreaterThan($0.leakDB ?? -99, -35, "the street passes for the voice while it is read") }
+        XCTAssertEqual(b.leakDB, -38)
+    }
+
+    /// Kept too low, and it came back clear of the room: that is the voice, and it does not stop itself next time.
+    func testWhatStoodClearOfTheRoomIsCarriedOn() {
+        for room: Float in [-62, -52] {
+            var b = knowsItsVoice()
+            read(&b, room: room, at: 0, level: { $0 % 8 < 6 ? -39 : -55 })
+            XCTAssertGreaterThan(b.leakDB ?? -99, -33, "room \(room)")
+        }
+    }
+
+    /// A car or a door stopped it: that says nothing about the voice. Three in a row do: it may be the voice itself.
+    func testASoundWithNoWordsForgetsNothingAtOnce() {
+        var b = knowsItsVoice()
+        XCTAssertFalse(b.stoppedByASound())
+        XCTAssertFalse(b.stoppedByASound())
+        XCTAssertEqual(b.leakDB, -38)
+        read(&b, room: -62, at: 0, level: { _ in -50 })
+        XCTAssertFalse(b.stoppedByASound(), "one was read to its end since")
+        XCTAssertFalse(b.stoppedByASound())
+        XCTAssertTrue(b.stoppedByASound())
+        XCTAssertNil(b.leakDB)
+    }
+
+    private func knowsItsVoice() -> BargeIn {
         var b = BargeIn()
         b.microphoneStarted()
         b.outputChanged(knownLeakDB: -38)
-        for i in 0..<40 { _ = feed(&b, -42, at: Double(i) * 0.05, playing: false) }
-        for i in 0..<100 { _ = b.feed(level: i % 6 < 3 ? -32 : -44, playing: true, own: -8, at: t0.addingTimeInterval(2 + Double(i) * 0.05)) }
-        XCTAssertGreaterThan(b.leakDB ?? -99, -30, "the street passes for the voice while it is read")
-        _ = feed(&b, -42, at: 7.1, playing: false)
-        b.nextReading(atMost: -38, stopped: false)
-        XCTAssertEqual(b.leakDB, -38)
-        b.nextReading(atMost: -20, stopped: false)
-        XCTAssertEqual(b.leakDB, -38, "what is kept raises nothing")
-        // Kept too low, a quiet reading tells it, and the voice does not stop itself at each start until it is kept.
-        for i in 0..<200 { _ = feed(&b, -62, at: 8 + Double(i) * 0.05, playing: false) }
-        for i in 0..<100 { _ = b.feed(level: i % 8 < 6 ? -39 : -55, playing: true, own: -8, at: t0.addingTimeInterval(20 + Double(i) * 0.05)) }
-        _ = feed(&b, -62, at: 26, playing: false)
-        b.nextReading(atMost: -35, stopped: false)
-        XCTAssertGreaterThan(b.leakDB ?? -99, -33)
-        b.nextReading(atMost: -35, stopped: true)
-        XCTAssertEqual(b.leakDB, -35, "somebody talked: it may be them")
+        return b
+    }
+
+    /// 2 s of the room, 5 s of the voice at -8 dB, and the room again.
+    private func read(_ b: inout BargeIn, room: Float, at: Double, level: (Int) -> Float, during: (BargeIn) -> Void = { _ in }) {
+        for i in 0..<40 { _ = feed(&b, room, at: at + Double(i) * 0.05, playing: false) }
+        for i in 0..<100 { XCTAssertFalse(b.feed(level: level(i), playing: true, own: -8, at: t0.addingTimeInterval(at + 2 + Double(i) * 0.05))) }
+        during(b)
+        _ = feed(&b, room, at: at + 7.1, playing: false)
     }
 
     /// Kept for each place the voice comes out of and volume; one from a much louder phone would ask them to shout.
