@@ -1,6 +1,6 @@
 /** Every turn's end in a session on a pod asks for its copy (bucket.ts). */
 import { bus, EventNames } from '../event-bus.js'
-import { afterTurn, stopSaves } from './bucket.js'
+import { saveOnceQuiet, stopSaves } from './bucket.js'
 
 const SUBSCRIBER = 'pod-copies'
 
@@ -13,7 +13,7 @@ export function startCopyWatch(): void {
       const host = (await getSessionByClaudeId(sid).catch(() => null))?.host
       if (!host) return
       const { savePodCopy } = await import('./manager.js')
-      afterTurn(host, savePodCopy)
+      saveOnceQuiet(host, savePodCopy)
     })()
   }, { global: true, interest: [EventNames.SESSION_RESULT] })
 }

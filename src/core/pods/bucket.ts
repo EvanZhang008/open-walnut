@@ -100,7 +100,7 @@ export async function restoreCopy(b: PodBackendConfig, pod: string, cwd: string,
 const timers = new Map<string, ReturnType<typeof setTimeout>>()
 
 /** A turn ended in a session on `host`: its pod is saved once the session is quiet a moment. */
-export function afterTurn(host: string, save: (pod: string) => Promise<void>): void {
+export function saveOnceQuiet(host: string, save: (pod: string) => Promise<void>): void {
   if (!/^pod-/.test(host) || isTestPod(host)) return
   const t = timers.get(host)
   if (t) clearTimeout(t)
