@@ -8,6 +8,7 @@
  * Kept small, with no import of the switch itself, so the pure session picks can read it.
  */
 import type { EngineSwitchResult } from './engine-switch.js';
+import { MOVE_HELD_REASON, SWITCH_HELD_REASON } from '../relay-fates.js';
 
 /** The code of a move refused because part of the conversation would be lost (engine-switch-loss.ts): the same try again fares no better. */
 export const CONVERSATION_LOSS_CODE = 'conversation_too_long';
@@ -77,6 +78,18 @@ export function switchingFrom(sessionId: string): string | undefined {
   for (const [taskId, sw] of inFlight) if (sw.from === sessionId) return taskId;
   for (const [taskId, from] of cutMoves) if (from === sessionId) return taskId;
   return undefined;
+}
+
+/** Whether the switch that replaces `sessionId` takes its task to another host (a cut one always does: noteCutMoves). */
+export function leavesHost(sessionId: string): boolean {
+  for (const sw of inFlight.values()) if (sw.from === sessionId) return sw.move;
+  for (const from of cutMoves.values()) if (from === sessionId) return true;
+  return false;
+}
+
+/** Why a message for `sessionId` waits while a switch replaces it: read in its chat, so it names another host only when the task goes to one. */
+export function switchHeldReason(sessionId: string): string {
+  return leavesHost(sessionId) ? MOVE_HELD_REASON : SWITCH_HELD_REASON;
 }
 
 const heldFor = (sw: SwitchFlight): boolean => (sw.move || !!sw.holds) && !sw.handedOver;

@@ -33,7 +33,7 @@ import {
 import { clearHostGateNotices, noteHostGateRefusal } from '../host-gate-notice.js';
 import { routinePlacementOf } from '../run-placement.js';
 import { clause } from '../../../utils/format.js';
-import { movingFrom } from '../../sessions/switch-flight.js';
+import { leavesHost, movingFrom } from '../../sessions/switch-flight.js';
 
 export interface SessionExecutorConfig {
   /** Task the session belongs to. Resolved from `session: 'this'` at create time. */
@@ -396,10 +396,10 @@ export function createSessionExecutor(deps: SessionExecutorDeps = {}): ExecutorD
       // A stopped session is resumed cold (7-14s before the CLI reads it); the
       // run history says so, so a slow landing is not mistaken for a lost one.
       const verb = isLiveSessionStatus(target.process_status) ? 'sent to' : 'resumed';
-      // Its task is moving to another host: the row is held and goes on with the task (switch-flight.ts),
+      // Its task is moving to another host, or its session writes the brief the next one starts from: the row is held and goes on with the task (switch-flight.ts),
       // and the record names its new session once it landed there (session-queue-transit.ts).
       const moving = movingFrom({ sessionId: target.claudeSessionId }) !== undefined;
-      const summary = moving ? `held while task ${taskId} moves to another host; it goes to the task's new session`
+      const summary = moving ? `held while task ${taskId} ${leavesHost(target.claudeSessionId) ? 'moves to another host' : 'changes to a new session'}; it goes to the task's new session`
         : `${verb} session ${sessionHandle(target.title, target.claudeSessionId)}`;
       // The run is sent the moment the row is on disk (cron/sent-run.ts): a restart or a sleep
       // after that records it instead of sending it again. Only the store says so: a send that

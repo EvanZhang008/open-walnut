@@ -399,10 +399,10 @@ async function relayedRowOvertakenByStop(messageId: string): Promise<boolean> {
   const { findQueuedMessage } = await import('../core/session-message-queue.js')
   const row = await findQueuedMessage(messageId)
   if (!row || (row.status !== 'pending' && row.status !== 'parked')) return false
-  const { MOVE_HELD_REASON, STOP_PARKED_REASON } = await import('../core/relay-fates.js')
+  const { heldForNextSession, STOP_PARKED_REASON } = await import('../core/relay-fates.js')
   if (row.status === 'parked' && row.parkedReason === STOP_PARKED_REASON) return true
   // It goes on with its task to the next session, whatever stop ended this one.
-  if (row.status === 'parked' && row.parkedReason === MOVE_HELD_REASON) return false
+  if (row.status === 'parked' && heldForNextSession(row.parkedReason)) return false
   const { sessionStops } = await import('../core/sessions/session-stop.js')
   const { overtakenByStop } = await import('../core/sessions/switch-stop.js')
   return overtakenByStop(await sessionStops.lastStop(row.sessionId), row.stopFence ?? null)

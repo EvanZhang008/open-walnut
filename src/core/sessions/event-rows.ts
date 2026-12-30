@@ -15,7 +15,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import type { QueuedMessage } from '../session-queue-store.js'
 // Constants from relay-fates.ts alone (engine-switch-io.ts re-exports MOVE_HELD_REASON): the wake
 // senders import this module at load, and a heavier import here closed a cycle that hung a server start.
-import { AFTER_TURN_REASON, MOVE_HELD_REASON, PERSON_STOP_REASON } from '../relay-fates.js'
+import { AFTER_TURN_REASON, heldForNextSession, PERSON_STOP_REASON } from '../relay-fates.js'
 
 /** The id one event of `key` goes out under: never the id of an earlier event. */
 export function eventRowId(key: string): string {
@@ -42,7 +42,7 @@ export async function queuedEventRow(sessionId: string, key: string): Promise<Qu
 /** queuedEventRow over a queue already in hand (enqueueMessage reads it under the queue's lock). Pure. */
 export function unsentEventRow(queue: readonly QueuedMessage[], key: string): QueuedMessage | undefined {
   const heldByWalnut = (m: QueuedMessage) => m.status === 'parked'
-    && (m.parkedReason === MOVE_HELD_REASON || m.parkedReason === AFTER_TURN_REASON || m.parkedReason === PERSON_STOP_REASON || !!m.waitsFor)
+    && (heldForNextSession(m.parkedReason) || m.parkedReason === AFTER_TURN_REASON || m.parkedReason === PERSON_STOP_REASON || !!m.waitsFor)
   for (let i = queue.length - 1; i >= 0; i--) {
     const m = queue[i]
     if (!isEventRowOf(m.id, key) || m.lineUuid || m.lineTries || m.lineInDoubt) continue

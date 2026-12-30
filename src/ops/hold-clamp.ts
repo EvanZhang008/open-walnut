@@ -39,9 +39,14 @@ export function clampHold(op: Pick<WalnutOp, 'name' | 'input' | 'holdsToAnswerBy
   return { args: { ...args, wait_ms: left }, cut: { askedMs: asked, waitMs: left } }
 }
 
-/** What the answer says of a cut wait: a read is called again to wait more, a write says how to follow it (waitCutNext). */
-export function holdCutNote(op: Pick<WalnutOp, 'tags' | 'waitCutNext'>, cut: HoldCut): string {
-  const waited = `It waited ${Math.round(cut.waitMs / 1000)}s of the ${Math.round(cut.askedMs / 1000)}s wait_ms asked: its caller stops waiting for this answer then.`
+/**
+ * What the answer says of a cut wait: a read is called again to wait more, a write says how to follow it (waitCutNext).
+ * `tookMs`: how long the call really took. One that answered before the cut wait ran out was not cut short: nothing is
+ * said (a move done in 31 s once read "waited 83s", the wait it was allowed, and "it goes on by itself").
+ */
+export function holdCutNote(op: Pick<WalnutOp, 'tags' | 'waitCutNext'>, cut: HoldCut, tookMs: number): string | undefined {
+  if (tookMs < cut.waitMs) return undefined
+  const waited = `It waited ${Math.round(tookMs / 1000)}s of the ${Math.round(cut.askedMs / 1000)}s wait_ms asked: its caller stops waiting for this answer then.`
   if (op.tags.readonly) return `${waited} This is what it had; call it again to wait more.`
   return `${waited} ${op.waitCutNext ?? 'It goes on by itself; the answer says where it stands.'}`
 }

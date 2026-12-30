@@ -159,12 +159,12 @@ async function windowedTranscript(r: SessionRecord, host: string, until: number)
 
 export type HeldRow = import('../session-queue-store.js').QueuedMessage;
 
-import { CANCELLED_UNRUN_REASON, MOVE_HELD_REASON } from '../relay-fates.js';
+import { CANCELLED_UNRUN_REASON, heldForNextSession, MOVE_HELD_REASON } from '../relay-fates.js';
 export { MOVE_HELD_REASON };
 
 /** A row held for a move, deliverable again. */
 export function releaseMoveHeld(r: HeldRow): HeldRow {
-  if (r.status !== 'parked' || r.parkedReason !== MOVE_HELD_REASON) return r;
+  if (r.status !== 'parked' || !heldForNextSession(r.parkedReason)) return r;
   return { ...leftParked(r), status: 'pending' };
 }
 

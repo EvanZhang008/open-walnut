@@ -255,6 +255,7 @@ import { __setPathsCheckerForTesting } from '../../../src/core/hosts/named-paths
 import { enqueueMessage, sendMessageToSession } from '../../../src/core/session-message-queue.js';
 import { performSessionSend } from '../../../src/core/sessions/session-send-core.js';
 import { MOVE_HELD_REASON } from '../../../src/core/sessions/engine-switch-io.js';
+import { SWITCH_HELD_REASON } from '../../../src/core/relay-fates.js';
 import { __setHostProbeForTesting } from '../../../src/core/sessions/host-lost.js';
 import { writeHistoryCache, flushHistoryCacheWrites, readHistoryCache } from '../../../src/core/history-disk-cache.js';
 import { __setOwnerViewForTesting } from '../../../src/core/sessions/replaced-session.js';
@@ -737,6 +738,39 @@ describe('task_move', () => {
         expect(heldWhile).toEqual([sid, sid]);
         expect(movingFrom({ sessionId: sid })).toBeUndefined();
         expect((await getTask(taskId)).engine_switch?.carried).toEqual({ as: 'summary', by: 'session' });
+      }, 120_000);
+
+      it('what waits for a new session on the same machine never says the task moves to another host, and lands in that session', async () => {
+        const { taskId, sid } = await taskInSharedCheckout();
+        W.history[sid] = rounds(5, 100);
+        const { createSessionExecutor } = await import('../../../src/core/routines/executors/session.js');
+        const job = { check: { host: '__local__', run: 'true' }, executor: { type: 'session', config: { target: taskId, prompt: 'Look.' } }, id: 'watch-1', name: 'Pier watch', state: {} } as never;
+        let row: { id: string } | undefined;
+        let fired: unknown;
+        await summaryDeps({ ask: async () => {
+          row ??= await sendMessageToSession(sid, 'Also add a test.', { source: 'ui', taskId });
+          fired ??= await createSessionExecutor().run(job, (job as { executor: never }).executor, '<walnut-message kind="trigger" from="Trigger: Pier watch">\nHERON\n</walnut-message>', { messageId: 'qm-trigger-fpier' } as never);
+          return SUMMARY;
+        } });
+        const res = await requestEngineSwitch({ taskId, engine: 'claude', brief: true, message: 'Carry on.', source: 'test' });
+        expect(res.state).toBe('done');
+        expect(row).toMatchObject({ status: 'parked', parkedReason: SWITCH_HELD_REASON });
+        expect(fired).toMatchObject({ status: 'ok', summary: expect.stringContaining('changes to a new session'), delivered: { heldMessageId: 'qm-trigger-fpier' } });
+        const landed = (await getStore()).queues[res.sessionId!] ?? [];
+        for (const id of [row!.id, 'qm-trigger-fpier']) expect(landed.find((r) => r.id === id)).toMatchObject({ status: 'pending', sessionId: res.sessionId });
+      }, 120_000);
+
+      it('what waited for a brief that was called off is the old session\'s again', async () => {
+        const { taskId, sid } = await taskInSharedCheckout();
+        W.history[sid] = rounds(5, 100);
+        let row: { id: string } | undefined;
+        await summaryDeps({ ask: async () => {
+          row ??= await sendMessageToSession(sid, 'Also add a test.', { source: 'ui', taskId });
+          await cancelPendingSwitch(taskId);
+          return SUMMARY;
+        } });
+        await expect(requestEngineSwitch({ taskId, engine: 'claude', brief: true, message: 'Carry on.', source: 'test' })).rejects.toMatchObject({ code: 'switch_cancelled' });
+        await vi.waitFor(async () => expect(((await getStore()).queues[sid] ?? []).find((r) => r.id === row!.id)).toMatchObject({ status: 'pending' }));
       }, 120_000);
 
       it('a turn that starts while the summary is written is never cut: the move waits for it', async () => {

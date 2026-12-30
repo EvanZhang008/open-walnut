@@ -17,7 +17,7 @@ import { IS_EPHEMERAL } from '../constants.js';
 import { isProcessAlive } from '../utils/process.js';
 import { processActionsRefused } from './sessions/replica-process-guard.js';
 import { compareEnqueueOrder, mutateStore, readQueueFileFresh, type QueuedMessage, type QueueTransit } from './session-queue-store.js';
-import { MOVE_HELD_REASON } from './relay-fates.js';
+import { heldForNextSession } from './relay-fates.js';
 import { noteFiresLanded } from './cron/held-fires.js';
 import { homeWritesStopped } from '../lib/leader-clocks.js';
 
@@ -135,7 +135,7 @@ export async function landTransit(
   live.delete(id);
   delivered.delete(id);
   // One still held (a move that failed, on its way back) is noted when it is released.
-  noteHeldFiresLanded(landed.filter((r) => r.parkedReason !== MOVE_HELD_REASON).map((r) => r.id), to);
+  noteHeldFiresLanded(landed.filter((r) => !heldForNextSession(r.parkedReason)).map((r) => r.id), to);
   return landed.length;
 }
 

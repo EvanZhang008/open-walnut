@@ -789,8 +789,9 @@ export async function executeOp(
     if (prov.mcpTool) noteMcpToolCall(explicitSid, prov.mcpTool)
     // Cut here, inside the once-run: the call id's copy is matched by the arguments as asked.
     const hold = clampHold(op, args, options.callerWaitsUntil, Date.now())
-    holdNote = hold.cut ? holdCutNote(op, hold.cut) : undefined
+    const heldFrom = performance.now()
     const outcome = await humanCallerScope.run(human, () => explicitCallerScope.run({ sid: explicitSid, kind: callerKind, ...(pluginId ? { pluginId } : {}), ...(unproven ? { unproven: true as const } : {}) }, () => withAnswerPlatform(() => runOp(op, hold.args, base, prov, fit, agentSurface, options))))
+    holdNote = hold.cut ? holdCutNote(op, hold.cut, performance.now() - heldFrom) : undefined
     // A handler that caught a lost or refused-for-now self-call and answered ok (a bulk op's
     // failed row): a copy must run it again, and the ledger answers the rows that applied.
     if (outcome.ok) {

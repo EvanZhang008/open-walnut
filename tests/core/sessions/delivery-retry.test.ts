@@ -38,7 +38,7 @@ import { parkMessages } from '../../../src/core/session-queue-park.js';
 import { mutateStore } from '../../../src/core/session-queue-store.js';
 import { createSessionRecord, updateSessionRecord, _resetSessionTrackerForTesting } from '../../../src/core/session-tracker.js';
 import {
-  AFTER_TURN_REASON, CANCELLED_UNRUN_REASON, COLD_HOLD_REASON, MOVE_HELD_REASON, PERSON_STOP_REASON, START_RECOVERY_HELD_REASON, STOP_PARKED_REASON,
+  AFTER_TURN_REASON, CANCELLED_UNRUN_REASON, COLD_HOLD_REASON, MOVE_HELD_REASON, PERSON_STOP_REASON, START_RECOVERY_HELD_REASON, STOP_PARKED_REASON, SWITCH_HELD_REASON,
 } from '../../../src/core/relay-fates.js';
 import { LINE_ENDED_UNANSWERED_REASON, LINE_NOT_ANSWERED_REASON } from '../../../src/providers/claude-code-session.js';
 import {
@@ -128,7 +128,7 @@ describe('a park a retry can fix goes back in line by itself, for good', () => {
 describe('never a park a person or a hold decided, nor one only a person can fix', () => {
   it('a Stop, a hold, a move, an unanswered line, a deleted folder: left for the person', async () => {
     const kept = [
-      STOP_PARKED_REASON, COLD_HOLD_REASON, AFTER_TURN_REASON, START_RECOVERY_HELD_REASON, MOVE_HELD_REASON, PERSON_STOP_REASON,
+      STOP_PARKED_REASON, COLD_HOLD_REASON, AFTER_TURN_REASON, START_RECOVERY_HELD_REASON, MOVE_HELD_REASON, SWITCH_HELD_REASON, PERSON_STOP_REASON,
       LINE_NOT_ANSWERED_REASON, LINE_ENDED_UNANSWERED_REASON,
     ];
     for (const r of kept) await parked(r.slice(0, 20), r);
@@ -213,7 +213,7 @@ describe('every park reason in src/ is classified', () => {
    * it is listed (HELD in delivery-retry.ts, NOT_LOST_REASON_PREFIXES, or a NEEDS_A_PERSON code).
    */
   const LEFT_FOR_A_PERSON = new Set([
-    'STOP_PARKED_REASON', 'COLD_HOLD_REASON', 'AFTER_TURN_REASON', 'START_RECOVERY_HELD_REASON', 'MOVE_HELD_REASON', 'PERSON_STOP_REASON',
+    'STOP_PARKED_REASON', 'COLD_HOLD_REASON', 'AFTER_TURN_REASON', 'START_RECOVERY_HELD_REASON', 'MOVE_HELD_REASON', 'SWITCH_HELD_REASON', 'PERSON_STOP_REASON',
     'LINE_NOT_ANSWERED_REASON', 'LINE_ENDED_UNANSWERED_REASON',
   ]);
   /** Every other park reason constant, with why the clock may try it again. */
@@ -243,5 +243,15 @@ describe('every park reason in src/ is classified', () => {
     const unclassified = [...found].filter((n) => !LEFT_FOR_A_PERSON.has(n) && !(n in TRIED_AGAIN));
     expect(unclassified).toEqual([]);
     for (const p of NOT_LOST_REASON_PREFIXES) expect(LINE_NOT_ANSWERED_REASON.startsWith(p) || LINE_ENDED_UNANSWERED_REASON.startsWith(p), p).toBe(true);
+  });
+
+  it('a hold for the next session is tested for both of its reasons, never one alone', () => {
+    // A test of one reason alone would strand, or resend, the rows a switch on the same host holds. heldForNextSession reads both.
+    const alone: string[] = [];
+    for (const f of fs.readdirSync(path.join(ROOT, 'src'), { recursive: true, encoding: 'utf8' })) {
+      if (!f.endsWith('.ts') || f === path.join('core', 'relay-fates.ts')) continue;
+      if (/[!=]==\s*(?:MOVE|SWITCH)_HELD_REASON\b/.test(fs.readFileSync(path.join(ROOT, 'src', f), 'utf8'))) alone.push(f);
+    }
+    expect(alone).toEqual([]);
   });
 });

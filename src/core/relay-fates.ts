@@ -65,6 +65,12 @@ export const AFTER_TURN_REASON = 'Waiting for the running turn to finish';
 
 /** Why a message waits on a session its task is moving away from (never auto-delivered while parked; sessions/engine-switch-io.ts). */
 export const MOVE_HELD_REASON = 'Held while its task moves to another host';
+/** The same hold when the task stays on its host: another engine or folder, or a new start from a brief (sessions/switch-flight.ts switchHeldReason picks). */
+export const SWITCH_HELD_REASON = 'Held until its task\'s new session is ready';
+/** Whether a parked row waits for its task's next session, on this host or another: the one test of either reason. */
+export function heldForNextSession(reason: string | undefined): boolean {
+  return reason === MOVE_HELD_REASON || reason === SWITCH_HELD_REASON;
+}
 
 /** Why a message that can wait is held for an idle session whose prompt cache expired (core/sessions/cold-hold.ts). */
 export const COLD_HOLD_REASON = 'Held for the session\'s next wake: it is idle and its prompt cache has expired';
@@ -78,7 +84,7 @@ export const PERSON_STOP_REASON = 'Held: you stopped this session. It goes in wi
  * ledger marks such a park `via: wait` (session-queue-exits.ts), and its sender is told only if it
  * still waits long after (sessions/undelivered-tell.ts WAIT_TELL_MS).
  */
-export const HOLD_REASONS: ReadonlySet<string> = new Set([COLD_HOLD_REASON, AFTER_TURN_REASON, START_RECOVERY_HELD_REASON, MOVE_HELD_REASON, PERSON_STOP_REASON]);
+export const HOLD_REASONS: ReadonlySet<string> = new Set([COLD_HOLD_REASON, AFTER_TURN_REASON, START_RECOVERY_HELD_REASON, MOVE_HELD_REASON, SWITCH_HELD_REASON, PERSON_STOP_REASON]);
 
 /** The slice of the queue store the fates work on. */
 export interface FateStore {

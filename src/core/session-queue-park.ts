@@ -11,11 +11,11 @@ import { randomUUID } from 'node:crypto';
 import { noteQueueExit } from './session-queue-exits.js';
 import { log } from '../logging/index.js';
 import { compareEnqueueOrder, mutateStore, readQueueFileFresh, type QueuedMessage } from './session-queue-store.js';
-import { AFTER_TURN_REASON, CANCELLED_UNRUN_REASON, COLD_HOLD_REASON, MOVE_HELD_REASON, PERSON_STOP_REASON, START_RECOVERY_HELD_REASON, STOP_PARKED_REASON } from './relay-fates.js';
+import { AFTER_TURN_REASON, CANCELLED_UNRUN_REASON, COLD_HOLD_REASON, PERSON_STOP_REASON, START_RECOVERY_HELD_REASON, STOP_PARKED_REASON } from './relay-fates.js';
 import { leaveParked, parkRow } from './queue-held-spans.js';
 import { folderParkReason, waitsForFolder } from './sessions/folder-wait.js';
 import { FOLDER_COMING_REASON } from './sessions/folder-gone-words.js';
-import { switchingFrom } from './sessions/switch-flight.js';
+import { switchHeldReason, switchingFrom } from './sessions/switch-flight.js';
 
 /**
  * Age backstop for the parking policy: a pending row this old is parked instead
@@ -214,7 +214,7 @@ export async function unparkMessage(sessionId: string, messageId: string): Promi
     const msg = s.queues[sessionId]?.find((m) => m.id === messageId);
     if (!msg || msg.status !== 'parked') return false;
     backInLine(msg, stopFence);
-    if (switchingFrom(sessionId) !== undefined) parkRow(msg, MOVE_HELD_REASON);
+    if (switchingFrom(sessionId) !== undefined) parkRow(msg, switchHeldReason(sessionId));
     return true;
   });
   if (ok) log.session.info('parked message un-parked by user action', { sessionId, messageId });

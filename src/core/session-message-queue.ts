@@ -35,7 +35,7 @@ import { log } from '../logging/index.js';
 import { lineUuidFor, noteLineCarries, splitBatchAtUuid } from '../providers/batch-uuid.js';
 import { noteLinesTaken } from '../providers/lines-taken-since.js';
 import {
-  givenUpByPerson, fateOf, isPhoneMessageId, isTriggerFireMessageId, noteDelivered, setFate, withdrawIn, MOVE_HELD_REASON, PERSON_STOP_REASON, STOP_PARKED_REASON,
+  givenUpByPerson, fateOf, isPhoneMessageId, isTriggerFireMessageId, heldForNextSession, noteDelivered, setFate, withdrawIn, MOVE_HELD_REASON, PERSON_STOP_REASON, STOP_PARKED_REASON,
   type RelayFate, type WithdrawState,
 } from './relay-fates.js';
 import { parkRow } from './queue-held-spans.js';
@@ -65,7 +65,7 @@ import { assertDemoAdmission, demoAdmissionClosed, DemoAdmissionClosedError } fr
 import { noteTaskInput } from './sessions/task-input-clock.js';
 import { recordQueuedRow } from './sessions/delivery-ledger.js';
 import { unsentEventRow, wakeKeyOfRowId } from './sessions/event-rows.js';
-import { switchingFrom } from './sessions/switch-flight.js';
+import { switchHeldReason, switchingFrom } from './sessions/switch-flight.js';
 import { isSwitchStop, overtakenByStop } from './sessions/switch-stop.js';
 import { noteQueueExit, type ExitNote } from './session-queue-exits.js';
 
@@ -183,7 +183,7 @@ export async function enqueueMessage(
   const { sessionStops, SessionStopSupersededError } = await import('./sessions/session-stop.js');
   // Neither waits for the session's stop to be confirmed: a row that stop sets aside is never sent by itself
   // (stopped-start-line.ts), and a row of a session its task is leaving goes on with the task (switch-flight.ts).
-  const waitsForNoStop = opts?.heldReason === STOP_PARKED_REASON || opts?.heldReason === MOVE_HELD_REASON || switchingFrom(sessionId) !== undefined;
+  const waitsForNoStop = opts?.heldReason === STOP_PARKED_REASON || heldForNextSession(opts?.heldReason) || switchingFrom(sessionId) !== undefined;
   const stopFence = waitsForNoStop ? (await sessionStops.lastStop(sessionId))?.id ?? null : await sessionStops.fence(sessionId);
   if (opts?.stopFence !== undefined && await sentBeforeStop(opts.stopFence, opts.sentTo ?? sessionId, sessionId)) {
     throw new SessionStopSupersededError('Message predates the latest stop; send a new message to continue');
@@ -224,7 +224,7 @@ export async function enqueueMessage(
     if (demoAdmissionClosed()) return { queueDepth: 0, existing: null, refused: true };
     // Read at the write itself: a switch or a move may have begun since the send looked. Held, the row
     // goes with the task, and neither this session's CLI nor its stop takes it (session-stop.ts park).
-    if (msg.status === 'pending' && switchingFrom(sessionId) !== undefined) parkRow(msg, MOVE_HELD_REASON);
+    if (msg.status === 'pending' && switchingFrom(sessionId) !== undefined) parkRow(msg, switchHeldReason(sessionId));
     if (!s.queues[sessionId]) {
       s.queues[sessionId] = [];
     }
@@ -528,7 +528,7 @@ export async function sendMessageToSession(
     // Its task is moving to another host: the row is held here and goes with the task.
     // Or a leader switch holds it (stopped in the data home, its records not yet in place): the switch releases it.
     const { heldBySwitch } = await import('./sessions/switch-hold.js');
-    const heldForMove = movingFrom({ sessionId }) || heldBySwitch(areaRecord) ? MOVE_HELD_REASON : undefined;
+    const heldForMove = movingFrom({ sessionId }) ? switchHeldReason(sessionId) : heldBySwitch(areaRecord) ? MOVE_HELD_REASON : undefined;
     // A message lined up for after the running turn waits in the queue, parked, until that turn ends.
     const { AFTER_TURN_REASON, holdsForRunningTurn, noteAfterTurnHold } = await import('./sessions/queue-after-turn.js');
     // His own words from the console (a chat line, a card reply) never wait for a turn's end: the
@@ -774,7 +774,7 @@ export async function sendMessageToSession(
     // Tell session-runner to process the queued message (a row held for a move, for the turn's end or
     // for a cold session's next wake waits for it). Held rows that went back in line in front of it and
     // end the task's wait (a watcher's news) end it with this send.
-    if (!heldForMove && msg.parkedReason !== MOVE_HELD_REASON && !holdsRow && !holdsCold && !demoAdmissionClosed()) bus.emit(EventNames.SESSION_SEND, {
+    if (!heldForMove && !heldForNextSession(msg.parkedReason) && !holdsRow && !holdsCold && !demoAdmissionClosed()) bus.emit(EventNames.SESSION_SEND, {
     sessionId,
     taskId: opts?.taskId,
     message,

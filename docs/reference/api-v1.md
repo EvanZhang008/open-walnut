@@ -3390,7 +3390,8 @@ ones in `<home name>-files`, those in a checkout inside it as that checkout's),
 and continues in its task directory; dot folders stay. Of Walnut's data folder
 nothing rides. The outcome's lines name what rode and what stayed. A
 message sent to the task while it moves is held on the old session (parked,
-`parkedReason` "Held while its task moves to another host") and goes with the
+`parkedReason` "Held while its task moves to another host"; "Held until its
+task's new session is ready" when the task stays on its host) and goes with the
 task, or back to the old session when the move fails; it never waits for the copy.
 Once the move is done (every piece set up, the new session started), the files it
 carried from a shared checkout on the old host leave that checkout: their pack is kept
