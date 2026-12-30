@@ -1211,6 +1211,14 @@ export const EXPERIMENTAL_FEATURES = [
     default: false,
   },
   {
+    id: 'new_hosts_keep_no_notes',
+    category: 'notes',
+    name: 'New machines keep no copy of your notes',
+    summary: 'A machine you add from now on keeps no copy of your notes unless you turn it on for it.',
+    description: 'Your notes are plain files, so each machine that keeps a copy is one more place they can be read. With this on, a machine you add starts with its Notes switch off, and a session there reads, searches and writes notes on your main computer, or on your cloud companion while your computer is away. Machines you have already keep what they have. With no cloud companion, notes cannot be read there while your computer is away.',
+    default: false,
+  },
+  {
     id: 'watch_guard',
     category: 'agents',
     name: 'Watches that stop are found and repaired',

@@ -4266,12 +4266,16 @@ function cmdLeaderClaim(ws: ServerWebSocket<WsData>, id: number, cmd: Record<str
     if (own && (leaderBook.recordOf(own)?.walnutId !== cmd.walnutId || (typeof cmd.home === 'string' && cmd.home !== own))) {
       return sendError(ws, id, 'leader.claim: another Walnut\'s lead', { errorKind: 'not_owner' })
     }
+    const led = own ? !!leaderBook.backupLead(own) : leaderBook.anyBackupLead()
     const r = leaderBook.backupClaim(cmd.walnutId, cmd.epoch)
     if (!r.ok) return sendFrame(ws, { id, ok: false, error: r.message, errorKind: r.code, epoch: r.epoch })
     sendOk(ws, id, { epoch: r.record.epoch, holder: r.record.holder })
     // After the grant is on the link: the companion counts its lead from that answer, and answers
     // a wait handed to it only as the leader (backup-leader.ts claimSettled).
     if (claimTakesWaits(cmd)) handWaitsToBackup(r.record.home)
+    // The calls parked here for a leader (nothing of them was sent yet) have one now: each goes by the
+    // rules its caller's next call would meet, not at the end of its time. Once a lead, not each claim.
+    if (!led) setTimeout(wakeWaitingCalls, 0)
     return
   }
   if (typeof cmd.home !== 'string' || !cmd.home) return sendError(ws, id, 'leader.claim: missing home')

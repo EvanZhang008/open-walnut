@@ -111,7 +111,7 @@ function connect() {
   sock.on('open', async () => {
     ws = sock
     // It names its server run, as a Walnut server does: a relay to it keeps the whole time its caller gave it.
-    try { await call('hello', { run: cfg.run }); await call('host.slice', { slice: cfg.slice }) } catch (err) { out({ ev: 'error', error: String(err) }) }
+    try { await call('hello', { run: cfg.run }); await call('host.slice', { slice: cfg.slice }); await call('replica.drop', { home: cfg.home, kind: 'notes' }) } catch (err) { out({ ev: 'error', error: String(err) }) }
     await handover('connect')
   })
   sock.on('message', (d) => {
@@ -456,6 +456,39 @@ describe.skipIf(!BUN)('a wait in flight to a Mac that went away goes to the clou
     await macWakes()
     await macAnswersWhatItHolds()
   }, 120_000)
+
+  it('a host that keeps no notes: a note call made while nobody leads waits, and goes to the companion the moment it leads', async () => {
+    const before = handed.length
+    primary!.kill('SIGSTOP')
+    // Until the Mac counts as away a call is still its relay; then one with no time to wait hears that this host keeps no notes.
+    const refused = await waitFor(async () => {
+      const c = gatewayCall('note_read', { path: 'Projects/Marina' })
+      const r = await c.answer
+      c.close()
+      return !r.ok && r.error.code === 'needs_leader' ? r : null
+    }, 60_000, 'the Mac to count as away')
+    expect(refused).toMatchObject({ error: { detail: { why: 'not_kept_here' } } })
+    // The same calls with time to wait: they are held, and nothing of them went anywhere.
+    const read = gatewayCall('note_read', { path: 'Projects/Marina' }, 90_000)
+    const write = gatewayCall('note_write', { path: 'Projects/New idea', content: '# New idea' }, 90_000)
+    const later = gatewayCall('note_read', { path: 'Projects/Marina' })
+    expect(await later.answer).toMatchObject({ ok: false, error: { code: 'needs_leader' } })
+    later.close()
+    expect([read.answered(), write.answered(), handed.length]).toEqual([false, false, before])
+
+    // An older companion's claim, which says nothing of waits: the held calls go all the same, long before their time is up.
+    await macSleepsAndCompanionLeads({})
+    await waitFor(() => handed.length === before + 2, 20_000, 'both note calls at the companion')
+    const mine = handed.slice(before)
+    expect(mine.map((f) => f.payload.name).sort()).toEqual(['note_read', 'note_write'])
+    for (const f of mine) expect(await request('gateway-result', { relayId: f.relayId, result: { from: 'companion', op: f.payload.name } })).toMatchObject({ ok: true })
+    expect(await read.answer).toMatchObject({ ok: true, result: { from: 'companion', op: 'note_read' } })
+    expect(await write.answer).toMatchObject({ ok: true, result: { from: 'companion', op: 'note_write' } })
+    read.close()
+    write.close()
+    await macWakes()
+    await macAnswersWhatItHolds()
+  }, 150_000)
 
   it('the table names what this test moved, and nothing else', () => {
     expect(Object.keys(MOVES_WITH_THE_LEAD)).toEqual(['approval_wait'])

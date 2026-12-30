@@ -126,9 +126,9 @@ export function normalizeHosts(h: Config['hosts']): NonNullable<Config['hosts']>
 
 let nextHostKey = 0;
 
-/** A new row: it keeps no copy of the notes until its switch is turned on, as the server writes a new host. */
-export function emptyHost(): HostEntry {
-  return { _key: nextHostKey++, alias: '', hostname: '', user: '', port: undefined, label: '', shell_setup: '', enabled: true, discovered: false, keep: { notes: false } };
+/** A new row. `noNotes` (new_hosts_keep_no_notes on): it keeps no copy of the notes until its switch is turned on, as the server writes a new host. */
+export function emptyHost(noNotes = false): HostEntry {
+  return { _key: nextHostKey++, alias: '', hostname: '', user: '', port: undefined, label: '', shell_setup: '', enabled: true, discovered: false, ...(noNotes ? { keep: { notes: false } } : {}) };
 }
 
 /** The SSH hosts this editor writes; a machine that joined with a link has its own rows. */

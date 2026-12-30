@@ -475,7 +475,7 @@ export async function updateConfig(partial: Partial<Config>, opts: ConfigWriteOp
       // A merged write patches hosts; it never makes one with no address (net-hosts.ts).
       if (partial.hosts !== undefined && opts.mergeEntries) existing.hosts = withoutAddresslessNewHosts(existing.hosts as Record<string, unknown>, hostsBefore);
       // A host this write adds keeps no copy of the notes unless its row says so (new-host-keep.ts).
-      if (partial.hosts !== undefined) existing.hosts = newHostsKeepNoNotes(existing.hosts as Record<string, unknown>, hostsBefore);
+      if (partial.hosts !== undefined) existing.hosts = newHostsKeepNoNotes(existing.hosts as Record<string, unknown>, hostsBefore, existing.experimental);
     }
     return { write: true, result: undefined };
   });

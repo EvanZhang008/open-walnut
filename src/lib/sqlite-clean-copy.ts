@@ -13,6 +13,7 @@
  */
 import fs from 'node:fs'
 import { setAwakeTimeout } from './awake-deadline.js'
+import { noteDiskWrite } from '../core/observability/disk-writes.js'
 import { sqliteWorker, UTILITY_QOS_WORKER_PRELUDE } from './sqlite.js'
 
 const CLEAN_COPY_WORKER = UTILITY_QOS_WORKER_PRELUDE + String.raw`
@@ -23,6 +24,7 @@ const { file, middle, dest, fts, busyTimeout } = workerData
 const fresh = (f) => { for (const s of ['', '-wal', '-shm', '-journal']) fs.rmSync(f + s, { force: true }); fs.closeSync(fs.openSync(f, 'wx', 0o600)) }
 let db = null
 let failed = null
+let bytes = 0
 try {
   fresh(middle)
   fresh(dest)
@@ -40,16 +42,14 @@ try {
   into = db.prepare('VACUUM INTO ?')
   try { into.run(dest) } finally { into.finalize() }
   db.close(); db = null
-  // On the disk before it takes the place of a file that is.
-  const fd = fs.openSync(dest, 'r+')
-  try { fs.fsyncSync(fd) } finally { fs.closeSync(fd) }
+  bytes = fs.statSync(middle).size + fs.statSync(dest).size
 } catch (error) {
   failed = error && error.message ? error.message : String(error)
 }
 try { db && db.close() } catch {}
 db = null
 for (const f of failed === null ? [middle] : [middle, dest]) for (const s of ['', '-wal', '-shm', '-journal']) { try { fs.rmSync(f + s, { force: true }) } catch {} }
-parentPort.postMessage(failed === null ? { ok: true } : { ok: false, message: failed })
+parentPort.postMessage(failed === null ? { ok: true, bytes } : { ok: false, message: failed })
 `
 
 /** The first copy's file, beside `dest`: gone when the call ends. */
@@ -64,21 +64,30 @@ export async function removeCleanCopy(dest: string): Promise<void> {
 const DEADLINE_MS = 2 * 60 * 60_000
 
 /** Write `file`'s clean copy to `dest` (made anew, 0600); `fts` names its FTS5 tables. A failure throws and leaves no file. */
-export function writeCleanCopy(file: string, dest: string, fts: readonly string[], busyTimeout = 5_000): Promise<void> {
+export async function writeCleanCopy(file: string, dest: string, fts: readonly string[], busyTimeout = 5_000): Promise<void> {
+  const bytes = await writtenOffThread(file, dest, fts, busyTimeout)
+  noteDiskWrite(dest, bytes)
+  // On the disk before it takes the place of a file that is.
+  const out = await fs.promises.open(dest, 'r+')
+  try { await out.sync() } finally { await out.close() }
+}
+
+/** The bytes of both copies. */
+function writtenOffThread(file: string, dest: string, fts: readonly string[], busyTimeout: number): Promise<number> {
   return new Promise((resolve, reject) => {
     const worker = sqliteWorker('sqlite-clean-copy', CLEAN_COPY_WORKER, { workerData: { file, middle: cleanCopyMiddle(dest), dest, fts, busyTimeout } })
     worker.unref()
     let settled = false
-    const settle = (err?: Error): void => {
+    const settle = (out: Error | number): void => {
       if (settled) return
       settled = true
       timer.clear()
       void worker.terminate()
-      if (err) reject(err)
-      else resolve()
+      if (out instanceof Error) reject(out)
+      else resolve(out)
     }
     const timer = setAwakeTimeout(() => settle(new Error(`the clean copy took over ${DEADLINE_MS / 60_000} minutes`)), DEADLINE_MS).unref()
-    worker.once('message', (m: { ok: boolean; message?: string }) => settle(m.ok ? undefined : new Error(m.message ?? 'the clean copy failed')))
+    worker.once('message', (m: { ok: boolean; bytes?: number; message?: string }) => settle(m.ok ? m.bytes ?? 0 : new Error(m.message ?? 'the clean copy failed')))
     worker.once('error', (err) => settle(err instanceof Error ? err : new Error(String(err))))
     worker.once('exit', (code) => settle(new Error(`the clean copy worker exited with code ${code}`)))
   })

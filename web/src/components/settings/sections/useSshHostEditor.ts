@@ -30,6 +30,7 @@ import type { Config } from '@open-walnut/core';
 import { COMPANION_ALIAS } from '@open-walnut/companion-keep';
 import { useSettingsAutoSave } from '../inputs/useSettingsAutoSave';
 import { answerFoundHost } from '@/api/hosts';
+import { useExperimental } from '@/hooks/useExperimental';
 import { seedHostStatus } from '@/hooks/useHostStatus';
 import { runHostAction } from '@/utils/host-action-store';
 import {
@@ -51,6 +52,7 @@ export function useSshHostEditor({ config, onSave, netAliases }: {
   /** The joined machines' aliases (an SSH row may not take one), each with its shown name. */
   netAliases: Record<string, string>;
 }) {
+  const noNotes = useExperimental('new_hosts_keep_no_notes');
   // Hydrated on the first render so the auto-save fingerprint matches its baseline at mount; the
   // new rows kept from an earlier visit join at the top (still drafts: they save on Add and connect).
   const [hosts, setHosts] = useState<HostEntry[]>(() => [...hostsFromConfig(config), ...readSshDrafts(savedHostsOf(config))]);
@@ -169,7 +171,7 @@ export function useSshHostEditor({ config, onSave, netAliases }: {
       const r = await answerFoundHost(alias, answer);
       seedHostStatus(r.status);
       // The yes writes a newly connected host with no copy of the notes (core/hosts/new-host-keep.ts): this page's next save says the same.
-      setHosts((prev) => prev.map((h) => (h.alias === alias ? { ...h, connect: answer, enabled: answer === 'yes', ...(answer === 'yes' ? { keep: { notes: false, ...h.keep } } : {}) } : h)));
+      setHosts((prev) => prev.map((h) => (h.alias === alias ? { ...h, connect: answer, enabled: answer === 'yes', ...(answer === 'yes' && noNotes ? { keep: { notes: false, ...h.keep } } : {}) } : h)));
     } catch (err) {
       setAnswerError({ alias, text: err instanceof Error ? err.message : String(err) });
       if (answer === 'yes') markDialing(alias, false);
@@ -190,7 +192,7 @@ export function useSshHostEditor({ config, onSave, netAliases }: {
 
   /** A new row (at the top of the list, with its fields open). */
   const addHost = (): HostEntry => {
-    const h = emptyHost();
+    const h = emptyHost(noNotes);
     setHosts((prev) => [...prev, h]);
     setEditing(h._key);
     return h;

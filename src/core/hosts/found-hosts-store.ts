@@ -233,7 +233,8 @@ export async function answerFoundHost(host: string, answer: unknown): Promise<An
   const [{ getConfig, migrateStoredConfig }, { scanSshConfig }, { realSshReachAllowed }] = await Promise.all([
     import('../config-manager.js'), import('../ssh-config-scanner.js'), import('../../lib/real-ssh-guard.js'),
   ])
-  const hosts = (await getConfig()).hosts ?? {}
+  const config = await getConfig()
+  const hosts = config.hosts ?? {}
   const def = Object.hasOwn(hosts, host) ? hosts[host] as FoundHostRow | undefined : undefined
   if (!def) return { ok: false, status: 404, error: `Unknown host: ${host}`, code: 'unknown_host' }
   if (def.discovered !== true) return { ok: false, status: 409, error: `${host} was added by hand, not found in ~/.ssh/config.`, code: 'not_found_host' }
@@ -250,7 +251,7 @@ export async function answerFoundHost(host: string, answer: unknown): Promise<An
       ...(def.scanned !== undefined ? { scanned: def.scanned } : {}),
     }
     const connects = answer === 'yes' && base.connect !== 'yes'
-    const answered = withFoundHostAnswer(connects ? newHostRow(base) : base, answer, 'person', scan)
+    const answered = withFoundHostAnswer(connects ? newHostRow(base, config.experimental) : base, answer, 'person', scan)
     // A not Linux mark learned on another target than the one answered for says nothing of it.
     const next = notLinuxMarkStale(answered) ? withoutNotLinuxMark(answered) : answered
     if (JSON.stringify(next) === JSON.stringify(stored)) return false
