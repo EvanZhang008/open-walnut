@@ -85,8 +85,11 @@ function settle(inv: Invite, next: Partial<InviteState>): void {
   inv.timer = undefined
 }
 
-/** A new invite (turns the network on first). */
-export async function makeInvite(input: { name?: unknown }): Promise<InviteState> {
+/**
+ * A new invite (turns the network on first). `watch: false`: its maker sees by itself when the machine
+ * joined (a pod's, by the hundred), so the companion is not asked about it every few seconds.
+ */
+export async function makeInvite(input: { name?: unknown }, o: { watch?: boolean } = {}): Promise<InviteState> {
   for (const [id, i] of invites) if (i.state !== 'waiting' && Date.now() - i.expiresAt > 60 * 60_000) invites.delete(id)
   const s = await syncNet({ enable: true })
   if (s.error) throw new NetError(502, 'net_unavailable', s.error)
@@ -107,6 +110,7 @@ export async function makeInvite(input: { name?: unknown }): Promise<InviteState
     }
   }
   // A PC joins with the Windows app (it takes the link) once a release carries the app.
+  if (o.watch === false && !inv.local) return view(inv)
   if (inv.windowsCommand && await windowsAppPublished()) inv.windowsApp = WINDOWS_APP_URL
   inv.timer = setInterval(() => { if (homeWritesStopped()) return; void pollInvite(inv.id) }, POLL_MS)
   inv.timer.unref?.()

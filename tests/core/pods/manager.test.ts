@@ -4,6 +4,7 @@ import { PodController } from '../../../src/pods/controller.js'
 import type { DriverPod, PodDriver } from '../../../src/pods/driver.js'
 import { PodsError } from '../../../src/pods/protocol.js'
 import type { Task } from '../../../src/core/types.js'
+import { NetError } from '../../../src/core/net/net-error.js'
 
 const w = vi.hoisted(() => ({
   config: {} as Record<string, unknown>,
@@ -11,7 +12,7 @@ const w = vi.hoisted(() => ({
   rows: new Map<string, { on: boolean }>(),
   joins: true, runs: [] as string[] | null, sessions: [] as Array<Record<string, unknown>>, pending: [] as string[],
   work: { alive: false, working: false, inTurn: false, outliving: [] as string[] } as object | null,
-  beingClosed: false, copied: [] as object[], keptFiles: 2, away: 0, told: [] as string[], dropped: [] as string[], restored: [] as string[], sent: [] as string[], poked: 0, copyFails: false, slept: 0,
+  beingClosed: false, copied: [] as object[], keptFiles: 2, away: 0, told: [] as string[], dropped: [] as string[], restored: [] as string[], sent: [] as string[], poked: 0, copyFails: false, slept: 0, refused: [] as Error[],
 }))
 vi.mock('../../../src/lib/sleep-ledger.js', async (orig) => ({ ...await orig<object>(), awakeBetween: (from: number, to: number) => Math.max(0, to - from - w.slept) }))
 vi.mock('../../../src/core/config-manager.js', () => ({ getConfig: async () => ({ ...w.config, hosts: Object.fromEntries([...w.rows].map(([n, r]) => [n, { enabled: r.on, pod: { backend: 'one', task: n.slice(4) } }])) }) }))
@@ -28,7 +29,7 @@ vi.mock('../../../src/core/pods/host.js', () => ({
   removePodHost: async (n: string) => { w.rows.delete(n) },
   makeCopy: async () => { if (w.copyFails) throw new Error('Its copy of marina could not be made: disk full'); return { cwd: '/home/w/t/marina', sha: 'abc' } },
 }))
-vi.mock('../../../src/core/net/net-invites.js', () => ({ makeInvite: async () => ({ id: 'i', link: 'https://join.example/x', command: '' }) }))
+vi.mock('../../../src/core/net/net-invites.js', () => ({ makeInvite: async () => { const no = w.refused.shift(); if (no) throw no; return { id: 'i', link: 'https://join.example/x', command: '' } } }))
 vi.mock('../../../src/core/net/net-mac.js', () => ({ syncNet: async () => ({}) }))
 vi.mock('../../../src/core/sessions/start-queue.js', () => ({ pokeStarts: () => { w.poked++ } }))
 vi.mock('../../../src/core/pods/closing.js', () => ({ beingClosed: () => w.beingClosed, dropLostPod: async (_b: unknown, n: string) => { w.dropped.push(n); cluster.pods.delete(n) }, dropUnusedPod: async (_b: unknown, n: string) => { w.dropped.push(n) } }))
@@ -64,7 +65,7 @@ const put = (pod: object, id = 't1') => w.tasks.set(id, { id, title: id, phase: 
 
 beforeEach(() => {
   cluster = new Cluster(); forgetPolled('one'); forgetPolled('two')
-  Object.assign(w, { joins: true, beingClosed: false, keptFiles: 2, away: 0, told: [], runs: [], sessions: [], pending: [], work: { alive: false, working: false, inTurn: false, outliving: [] }, dropped: [], restored: [], sent: [], poked: 0, copyFails: false, slept: 0 })
+  Object.assign(w, { joins: true, beingClosed: false, keptFiles: 2, away: 0, told: [], runs: [], sessions: [], pending: [], work: { alive: false, working: false, inTurn: false, outliving: [] }, dropped: [], restored: [], sent: [], poked: 0, copyFails: false, slept: 0, refused: [] })
   w.tasks.clear(); w.rows.clear()
   w.config = { experimental: { task_pods: true }, pods: { backends: [{ id: 'one', host: 'ctl', idle_sleep_minutes: 0 }] } }
   const c = new PodController(cluster, { maxAwake: 1, monthUsd: 100, awakeUsdPerHour: 1, keptUsdPerGbMonth: 0.1 })
@@ -103,6 +104,26 @@ describe('opening', () => {
     await driveOpen('t1', ASK)
     expect(podOf()).toMatchObject({ state: 'awake', ready_at: expect.any(String) })
   }, 15_000)
+  it.each([['holds as many open invites as it may', new NetError(429, 'too_many_invites', 'Too many open invites')], ['is restarting', new NetError(502, 'net_unavailable', 'no answer')], ['cannot be reached', new TypeError('fetch failed')]])('waits its turn while the companion %s', async (_n, no) => {
+    put({ state: 'wanted', wants: 'open' })
+    w.refused = [no]
+    await driveOpen('t1', ASK)
+    expect(podOf()).toMatchObject({ state: 'awake', ready_at: expect.any(String) })
+  }, 15_000)
+  it('a pod the cluster made long ago that is ready now is linked, not given up (a restart between)', async () => {
+    put({ state: 'opening', wants: 'open', opened_at: new Date(Date.now() - 20 * 60_000).toISOString() })
+    cluster.pods.set('pod-t1', { name: 'pod-t1', taskId: 't1', state: 'awake', createdAt: new Date(Date.now() - 20 * 60_000).toISOString(), keptGb: 40 })
+    w.rows.set('pod-t1', { on: true })
+    await driveOpen('t1', ASK)
+    expect(podOf()).toMatchObject({ state: 'awake', ready_at: expect.any(String) })
+    expect(w.dropped).toEqual([])
+  })
+  it('fails at once on an invite no wait would bring', async () => {
+    put({ state: 'wanted', wants: 'open' })
+    w.refused = [new NetError(400, 'no_companion', 'Pair a companion first')]
+    await driveOpen('t1', ASK)
+    expect(podOf()).toMatchObject({ state: 'failed', message: expect.stringContaining('Pair a companion') })
+  })
   it('asked twice opens one pod', async () => {
     put({ state: 'wanted', wants: 'open' })
     const open = vi.spyOn(cluster, 'open')

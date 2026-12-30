@@ -31,6 +31,12 @@ describe('SaveSigner', () => {
     await s.url('pod-a', { op: 'get', part: 'work' })
     expect(asked).toBe(1)
   })
+  it('signs a file many pods need by its content, beside the pods\' own folders, and nothing but a SHA-256', async () => {
+    const s = new SaveSigner({ bucket: 'copies', region: 'us-east-1' }, env, creds as never)
+    expect((await s.fileUrl('ab'.repeat(32), { op: 'get' })).url).toContain(`/pods/files/${'ab'.repeat(32)}?`)
+    for (const bad of ['../pod-a/talk.tgz', 'AB'.repeat(32), '']) await expect(s.fileUrl(bad, { op: 'get' })).rejects.toThrow(/SHA-256/)
+    await expect(s.fileUrl('ab'.repeat(32), { op: 'delete' } as never)).rejects.toThrow(/op is put or get/)
+  })
   it('refuses another part or verb, a plain http store, and no credentials', async () => {
     const s = new SaveSigner({ bucket: 'copies', region: 'us-east-1' }, env, creds as never)
     await expect(s.url('pod-a', { op: 'delete', part: 'talk' } as never)).rejects.toThrow(/op is put or get/)

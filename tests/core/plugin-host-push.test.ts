@@ -44,7 +44,7 @@ vi.mock('../../src/core/hosts/host-script.js', async () => {
 
 import { __setTransferConnectionResolverForTesting } from '../../src/core/transfer/daemon-transfer-client.js'
 import { recordProbedFacts } from '../../src/core/hosts/host-profile.js'
-import { pushToPluginHost, MAX_PUSH_BYTES } from '../../src/core/plugins/plugin-host-push.js'
+import { pushToPluginHost, MAX_PUSH_BYTES, MAX_PUSHES_PER_PLUGIN } from '../../src/core/plugins/plugin-host-push.js'
 
 let root: string
 let dataDir: string
@@ -286,18 +286,18 @@ describe('hosts.push and a host Walnut cannot reach', () => {
 })
 
 describe('hosts.push bounds', () => {
-  it('at most two pushes of a plugin at once; another plugin is not held up', async () => {
+  it('at most MAX_PUSHES_PER_PLUGIN pushes of a plugin at once; another plugin is not held up', async () => {
     hosts.slowbox.delayMs = 800
     try {
-      const a = pushToPluginHost('relay', dataDir, 'slowbox', { bytes: new Uint8Array(1), to: '~/a' })
-      const b = pushToPluginHost('relay', dataDir, 'slowbox', { bytes: new Uint8Array(1), to: '~/b' })
-      for (let i = 0; i < 200 && scripts.filter((x) => x.host === 'slowbox').length < 2; i++) await new Promise((r) => setTimeout(r, 10))
+      const names = Array.from({ length: MAX_PUSHES_PER_PLUGIN }, (_, i) => `p${i}`)
+      const all = names.map((n) => pushToPluginHost('relay', dataDir, 'slowbox', { bytes: new Uint8Array(1), to: `~/${n}` }))
+      for (let i = 0; i < 200 && scripts.filter((x) => x.host === 'slowbox').length < names.length; i++) await new Promise((r) => setTimeout(r, 10))
       await expect(pushToPluginHost('relay', dataDir, 'slowbox', { bytes: new Uint8Array(1), to: '~/c' })).rejects.toMatchObject({ code: 'busy' })
       const other = pushToPluginHost('another', dataDir, 'slowbox', { bytes: new Uint8Array(1), to: '~/d' })
-      await Promise.all([a, b, other])
+      await Promise.all([...all, other])
       // Once they ended there is room again.
       await pushToPluginHost('relay', dataDir, 'slowbox', { bytes: new Uint8Array(1), to: '~/c' })
-      expect(['a', 'b', 'c', 'd'].every((n) => fs.existsSync(path.join(fakes.slowbox.home, n)))).toBe(true)
+      expect([...names, 'c', 'd'].every((n) => fs.existsSync(path.join(fakes.slowbox.home, n)))).toBe(true)
     } finally {
       hosts.slowbox.delayMs = 0
     }

@@ -6,7 +6,7 @@
  */
 import crypto from 'node:crypto'
 import fs from 'node:fs'
-import { PodsError, SAVE_PARTS, type SaveUrl, type SaveUrlRequest } from './protocol.js'
+import { FILE_SHA_RE, PodsError, SAVE_PARTS, type FileUrlRequest, type SaveUrl, type SaveUrlRequest } from './protocol.js'
 
 /** `endpoint`: an S3-compatible store that is not AWS (https), with `{bucket}` in its host or not. */
 export interface SaveConfig { bucket: string; region: string; prefix?: string; endpoint?: string }
@@ -59,10 +59,21 @@ export class SaveSigner {
   }
 
   async url(pod: string, req: SaveUrlRequest): Promise<SaveUrl> {
-    if (!SAVE_PARTS.includes(req.part) || (req.op !== 'put' && req.op !== 'get')) throw new PodsError(400, 'bad_request', 'op is put or get, part is talk or work')
+    if (!SAVE_PARTS.includes(req.part)) throw new PodsError(400, 'bad_request', 'part is talk or work')
+    return this.sign(req.op, `${pod}/${req.part}.tgz`)
+  }
+
+  /** Beside the pods' own folders: a pod's name starts with `pod-`, so none is ever `files`. */
+  async fileUrl(sha256: string, req: FileUrlRequest): Promise<SaveUrl> {
+    if (!FILE_SHA_RE.test(sha256)) throw new PodsError(400, 'bad_request', 'A file is named by its SHA-256 (64 hex characters)')
+    return this.sign(req.op, `files/${sha256}`)
+  }
+
+  private async sign(op: 'put' | 'get', name: string): Promise<SaveUrl> {
+    if (op !== 'put' && op !== 'get') throw new PodsError(400, 'bad_request', 'op is put or get')
     const creds = await this.credentials()
     const now = new Date(this.now())
-    const key = `${this.config.prefix ?? 'pods/'}${pod}/${req.part}.tgz`
-    return { url: signedUrl({ method: req.op === 'put' ? 'PUT' : 'GET', config: this.config, key, creds, now }), expiresAt: new Date(now.getTime() + EXPIRES_S * 1000).toISOString() }
+    const key = `${this.config.prefix ?? 'pods/'}${name}`
+    return { url: signedUrl({ method: op === 'put' ? 'PUT' : 'GET', config: this.config, key, creds, now }), expiresAt: new Date(now.getTime() + EXPIRES_S * 1000).toISOString() }
   }
 }

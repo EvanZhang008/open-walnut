@@ -13,6 +13,7 @@ vi.mock('../../../src/core/pods/host.js', () => ({
   connectPod: async () => w.linked, podRowThere: async () => true, removePodHost: async () => {}, setPodRowOn: async () => {}, unlistPodInPlugins: async () => false, whatRunsIn: async () => w.runs,
 }))
 vi.mock('../../../src/core/pods/manager.js', () => ({
+  OPEN_DEADLINE_MS: 900_000, LINE_DEADLINE_MS: 2_700_000,
   backendWithRoom: async () => (w.why ? { why: w.why } : { backend: { id: 'one', host: 'ctl' } }),
   bringUp: async (_b: unknown, name: string) => { w.opened.push(name); await w.gate; if (!w.up) throw new Error('no such image'); return true },
   wakeUp: async (_b: unknown, name: string) => { w.woken.push(name); await w.gate; return w.wake },

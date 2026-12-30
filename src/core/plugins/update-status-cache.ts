@@ -55,6 +55,7 @@ import {
   type UpdateStatusRow,
 } from './update-status.js'
 import { mapLimit } from '../../utils/map-limit.js'
+import { semaphore } from '../../utils/semaphore.js'
 
 const log = createSubsystemLogger('plugin-updates')
 
@@ -125,28 +126,6 @@ export interface UpdateStatusCacheOptions {
 }
 
 export const DEFAULT_CACHE_FILE = path.join(TMP_DIR, 'plugin-updates-cache.json')
-
-/** A p-limit shaped gate: at most `n` bodies run at once, the rest wait in FIFO order. */
-function semaphore(n: number): <T>(fn: () => Promise<T>) => Promise<T> {
-  let active = 0
-  const queue: Array<() => void> = []
-  const next = (): void => {
-    if (active >= n) return
-    const run = queue.shift()
-    if (run) run()
-  }
-  return <T>(fn: () => Promise<T>): Promise<T> =>
-    new Promise<T>((resolve, reject) => {
-      queue.push(() => {
-        active++
-        fn().then(resolve, reject).finally(() => {
-          active--
-          next()
-        })
-      })
-      next()
-    })
-}
 
 function toIso(ms: number): string {
   return new Date(ms).toISOString()

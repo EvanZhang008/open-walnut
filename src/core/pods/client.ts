@@ -3,7 +3,7 @@
  * loopback of the controller's host, over the pooled daemon link (`http.request`), with the
  * backend's token. Every call has a deadline and ends in the answer or a PodsError.
  */
-import { DEFAULT_CONTROLLER_PORT, PodsError, type PodsErrorCode, type PodsStatus, type PodView, type SaveUrl, type SaveUrlRequest } from '../../pods/protocol.js'
+import { DEFAULT_CONTROLLER_PORT, PodsError, type PodsErrorCode, type PodsStatus, type FileUrlRequest, type PodView, type SaveUrl, type SaveUrlRequest } from '../../pods/protocol.js'
 import type { PodBackendConfig } from './types.js'
 import { podTokenFile } from './config.js'
 
@@ -20,6 +20,7 @@ export interface PodsClient {
   recover(name: string): Promise<PodView>
   close(name: string): Promise<void>
   saveUrl(name: string, req: SaveUrlRequest): Promise<SaveUrl>
+  fileUrl(sha256: string, req: FileUrlRequest): Promise<SaveUrl>
 }
 
 export type HttpOnHost = (host: string, req: { url: string; method: string; headers: Record<string, string>; body?: string; timeoutMs: number }) => Promise<{ status: number; body: string }>
@@ -71,6 +72,7 @@ export function podsClient(b: PodBackendConfig): PodsClient {
     wake: (name) => call('POST', at(name, 'wake'), {}),
     recover: (name) => call('POST', at(name, 'recover'), {}),
     saveUrl: (name, req) => call('POST', at(name, 'save-url'), req),
+    fileUrl: (sha256, req) => call('POST', `/v1/files/${encodeURIComponent(sha256)}/url`, req),
     close: async (name) => { await call('POST', at(name, 'close'), { confirm: name }) },
   }
 }

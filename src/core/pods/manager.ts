@@ -10,8 +10,10 @@
 import { log } from '../../logging/index.js'
 import { awakeBetween } from '../../lib/sleep-ledger.js'
 import { clause, errClause } from '../../utils/format.js'
+import { semaphore } from '../../utils/semaphore.js'
 import { PodsError, podNameFor, type PodsStatus, type PodView } from '../../pods/protocol.js'
 import type { Task } from '../types.js'
+import { NetError } from '../net/net-error.js'
 import type { PodBackendConfig, PodRepoConfig, PodsOverview, TaskPod } from './types.js'
 import { backendLabel, DEFAULT_IDLE_SLEEP_MIN, openingBackends, podBackend, podBackends, podRepo, podsOn } from './config.js'
 import { ControllerAwayError, podsClient } from './client.js'
@@ -22,8 +24,15 @@ import { bringFiles, claudeNotReady, connectPod, describePod, expectPod, learnPo
 
 export { removePodHost }
 
-/** A first open that is not ready by then failed: its start goes where it would have gone without a pod. */
+/** A pod the cluster made that is not ready by then failed: its start goes where it would have gone without one. */
 export const OPEN_DEADLINE_MS = 15 * 60_000
+/** Until the cluster has it. Longer: many asked for together wait for each other here, and that is no fault of the pod. */
+export const LINE_DEADLINE_MS = 45 * 60_000
+/** Pods asked of the controllers at once: one answers a call after another, and a call that waits too long there is asked again. */
+const OPEN_AT_ONCE = 8
+/** Pods that ask for an invite at once; the rest wait their turn rather than ask again and again. */
+const INVITE_AT_ONCE = 4
+const INVITE_RETRY_MS = 5_000
 const POLL_MS = 3_000
 /** Pods looked at together in the minute's pass: each is a few seconds of asking what runs there. */
 const SWEEP_AT_ONCE = 12
@@ -168,9 +177,34 @@ async function onceReached<T>(by: Asker, until: number, ask: () => Promise<T>): 
   }
 }
 
-/** A new pod, or one on its way, until Walnut is linked to it. False: nobody wants it any more. */
-export async function bringUp(b: PodBackendConfig, name: string, id: string, until: number, by: Asker): Promise<boolean> {
-  let view = await onceReached(by, until, async () => (await polledStatus(b)).pods.find((p) => p.name === name))
+const inOpenTurn = semaphore(OPEN_AT_ONCE)
+const inInviteTurn = semaphore(INVITE_AT_ONCE)
+
+/**
+ * What the pod joins with. A companion that holds as many open invites as it may, restarts or cannot be
+ * reached for a moment is waited out: each pod that joins frees one (2026-12-30: thirty asked together, a
+ * companion took eight, and the other twenty-two failed at once).
+ */
+async function inviteFor(name: string, by: Asker, until: number): Promise<{ ticket: string; expiresAt: number }> {
+  const { makeInvite } = await import('../net/net-invites.js')
+  return inInviteTurn(async () => {
+    for (;;) {
+      try {
+        const i = await makeInvite({ name }, { watch: false })
+        return { ticket: i.link ?? inviteTicket(i.command), expiresAt: i.expiresAt }
+      } catch (err) {
+        // Said by this machine or the companion for good (none is paired, the network is off): no wait helps.
+        if ((err instanceof NetError && err.status < 500 && err.status !== 429) || Date.now() > until || !await by.wanted()) throw err
+        await by.say({ state: 'wanted', message: `Waiting for its turn to join your machines: ${errClause(err)}.` })
+        await new Promise((r) => setTimeout(r, INVITE_RETRY_MS))
+      }
+    }
+  })
+}
+
+/** A new pod, or one on its way, until Walnut is linked to it: by when it must be ready. `line`: by when the cluster must have it. False: nobody wants it any more. */
+export async function bringUp(b: PodBackendConfig, name: string, id: string, line: number, by: Asker): Promise<number | false> {
+  let view = await onceReached(by, line, async () => (await polledStatus(b)).pods.find((p) => p.name === name))
   // Made before, and it never joined (a restart lost the invite's watch, or the invite ended): made again.
   if (view && view.state !== 'awake' && !await podRowThere(name) && Date.now() - Date.parse(view.createdAt ?? now()) > 9 * 60_000) {
     await dropFor(b, name, id)
@@ -179,24 +213,29 @@ export async function bringUp(b: PodBackendConfig, name: string, id: string, unt
   expectPod(name, { backend: b.id, task: id })
   await describePod(name)
   if (!view) {
-    const { makeInvite } = await import('../net/net-invites.js')
-    let invite = await makeInvite({ name })
-    view = await onceReached(by, until, async () => {
-      // One for the whole wait, and another only when it is about to end.
-      if (invite.expiresAt - Date.now() < 2 * 60_000) invite = await makeInvite({ name })
-      return podsClient(b).open(name, { taskId: id, invite: invite.link ?? inviteTicket(invite.command) })
+    view = await inOpenTurn(async () => {
+      if (!await by.wanted()) return undefined
+      let invite = await inviteFor(name, by, line)
+      return onceReached(by, line, async () => {
+        // One for the whole wait, and another only when it is about to end.
+        if (invite.expiresAt - Date.now() < 2 * 60_000) invite = await inviteFor(name, by, line)
+        return podsClient(b).open(name, { taskId: id, invite: invite.ticket })
+      })
     })
+    if (!view) return false
     // What was polled before is older than this pod.
     forgetPolled(b.id)
     log.session.info('pods: opening', { taskId: id, pod: name, backend: b.id })
   }
+  const made = Date.parse(view.createdAt ?? '')
+  const until = (Number.isFinite(made) ? made : Date.now()) + OPEN_DEADLINE_MS
   await by.say({ state: 'opening', message: view.message ?? 'The cluster is making its pod.' })
   for (;;) {
-    if (Date.now() > until) throw new Error(`Its pod was not ready in ${Math.round(OPEN_DEADLINE_MS / 60_000)} minutes${view?.message ? `: ${view.message}` : ''}`)
     if (!await by.wanted()) return false
     view = await pollView(b, name, view)
     if (view?.state === 'failed') throw new Error(view.message ?? 'Its pod could not start')
     if (view?.state === 'awake') break
+    if (Date.now() > until) throw new Error(`Its pod was not ready in ${Math.round(OPEN_DEADLINE_MS / 60_000)} minutes${view?.message ? `: ${view.message}` : ''}`)
     if (view?.message) await by.say({ state: 'opening', message: view.message })
     await new Promise((r) => setTimeout(r, POLL_MS))
   }
@@ -205,7 +244,7 @@ export async function bringUp(b: PodBackendConfig, name: string, id: string, unt
   await markPodRow(name, { backend: b.id, task: id })
   if (!await connectPod(name, Math.max(10_000, until - Date.now()))) throw new Error('Its pod runs, but Walnut could not link to it')
   void learnPod(name).catch((err: unknown) => log.session.debug('pods: a pod did not say what it is', { pod: name, error: String(err) }))
-  return true
+  return until
 }
 
 /** One asleep or crashed, until Walnut is linked to it again; 'full' while no place is free, 'gone' when the cluster has none, 'lost' when what it lists of it is of no use. */
@@ -251,8 +290,7 @@ async function openNow(taskId: string): Promise<void> {
   const ask = pod.again ? (again ? { repo: again } as OpenAsk : null) : asks.get(taskId) ?? await (await import('./start.js')).askAgain(task)
   if (!ask) throw new Error('Its repository is no longer one that gets a pod')
   const t0 = Date.parse(pod.opened_at ?? pod.at)
-  const until = Math.max(t0, 0) + OPEN_DEADLINE_MS
-  const up = await bringUp(b, pod.name, taskId, until, {
+  const until = await bringUp(b, pod.name, taskId, Math.max(t0, 0) + LINE_DEADLINE_MS, {
     say: (p) => say(taskId, { ...p, opened_at: pod.opened_at ?? new Date(t0).toISOString() }),
     // Cancelled, or its task closed meanwhile; or its start went on elsewhere.
     wanted: async () => {
@@ -262,7 +300,7 @@ async function openNow(taskId: string): Promise<void> {
       return true
     },
   })
-  if (!up) return
+  if (!until) return
   await say(taskId, { state: 'opening', message: `Setting up its copy of ${ask.repo.name}.` })
   const [copy] = await Promise.all([
     makeCopy({ pod: pod.name, taskId, repo: ask.repo, ...(ask.from ? { from: ask.from } : {}) }),

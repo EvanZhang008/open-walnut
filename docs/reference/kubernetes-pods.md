@@ -40,7 +40,9 @@ month's amount reached) the start goes where it would have gone before.
 
 The start waits in the start queue (`wait_for_pod`) while the pod opens, so a restart, **Cancel**
 and **Start now** (which starts it on its usual machine) work as for any queued start. A pod that is
-not ready in 15 minutes is dropped, and the task starts on its usual machine and says why.
+not ready 15 minutes after the cluster has it is dropped, and the task starts on its usual machine and
+says why. Many asked for together wait for each other before that, at most 45 minutes: eight are asked of
+the cluster at once, and one the companion gives no invite yet waits for the next.
 
 The task's working copy is `<task folder>/<repository>` on the branch `walnut/<task id>`, at the
 newest commit of `source` (or the folder's own HEAD, when that branch has commits of its own from the
@@ -124,6 +126,14 @@ have gone on since), and a new message to the task opens a pod again: the kept
 files are put back and the conversation goes on, in a new checkout of the newest main. Deleting a task never deletes its pod's disk:
 the pod only goes to sleep.
 
+## Files many pods need
+
+A program a plugin installs on every machine, or the newest commits of the repository, is the same for
+every pod. With a bucket (`save` above) such a file of 1 MB or more goes up once, under its SHA-256
+(`<prefix>files/<sha256>`), from the machine that holds it; each pod fetches it with an address its
+controller signs, and checks it (`src/core/pods/shared-file.ts`). Without one, or when the bucket refuses,
+the leader sends it over its own link, two at a time.
+
 ## Permissions
 
 The controller's service account may, in the namespace `walnut-tasks` only, create, list, change and
@@ -193,7 +203,9 @@ runaway, and each is changed where it stands:
 | The same, held by the cluster | 230 pods, 920 vCPUs | the `ResourceQuota` and the `NodePool` in `tasks.yaml` |
 | A month, per cluster | $5,000 | `monthUsd` in the controller's `config.json` |
 | A month, every cluster together | $5,000, and the user is told at $1,500 | `pods.month_stop_usd` and `pods.month_tell_usd` in `config.yaml` |
-| Machines on the host network, pods asleep too | 1,024 | `MAX_MEMBERS` in `src/core/net/net-store.ts` |
+| Machines on the host network, pods asleep too | 1,024 | `MEMBERS_MAX` in `src/providers/net-config-core.ts` |
+| Pods on their way in at once | 256 open invites | `MAX_OPEN_INVITES` in `src/core/net/net-store.ts`; the cloud companion keeps them, so it counts once the companion runs that build |
+| Machines a plugin's hub port is open to | 2,048 | `MAX_HUB_GRANTS_PER_PLUGIN` in `src/core/hosts/hub-port-grants.ts` |
 | The cloud account's vCPUs | your quota | ask the cloud (AWS: Service Quotas, `L-1216C47A`) |
 
 The estimate is the controller's own count of time at these prices, kept in the cluster (the config map

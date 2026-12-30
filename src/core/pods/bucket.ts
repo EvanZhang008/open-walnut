@@ -7,6 +7,7 @@
  */
 import { log } from '../../logging/index.js'
 import { SAVE_PARTS } from '../../pods/protocol.js'
+import { semaphore } from '../../utils/semaphore.js'
 import type { PodBackendConfig, TaskPod } from './types.js'
 import { podsClient } from './client.js'
 import { polledStatus } from './status.js'
@@ -39,17 +40,7 @@ export async function keepsCopies(b: PodBackendConfig): Promise<boolean> {
   return (await polledStatus(b).catch(() => null))?.capabilities.includes('save') ?? false
 }
 
-let free = AT_ONCE
-const waiting: Array<() => void> = []
-async function inTurn<T>(work: () => Promise<T>): Promise<T> {
-  if (free > 0) free--
-  else await new Promise<void>((r) => waiting.push(r))
-  try { return await work() } finally {
-    const next = waiting.shift()
-    if (next) next()
-    else free++
-  }
-}
+const inTurn = semaphore(AT_ONCE)
 
 /** One save of a pod at a time. One asked meanwhile is made after it: a turn may have ended since it began. */
 const saving = new Map<string, Promise<Copy | null>>()

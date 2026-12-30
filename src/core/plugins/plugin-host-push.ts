@@ -27,8 +27,11 @@
  *   5. any failure removes the staging file (best effort) and leaves the target as it was.
  *
  * A host Walnut cannot reach fails at the first step that needs it (its dial, at most 15 s),
- * never waits. At most MAX_PUSHES_PER_PLUGIN pushes of one plugin at once; a push stops at its
- * `timeoutMs` (10 minutes by default, at most an hour) and when the plugin stops.
+ * never waits. At most MAX_PUSHES_PER_PLUGIN pushes of one plugin at once, and of those that send a
+ * big file over this machine's own link MAX_BIG_SENDS: the rest wait their turn, and their deadline
+ * starts then. A task pod fetches a big file from its cluster's bucket instead (core/pods/shared-file.ts),
+ * so a hundred new pods cost this machine one upload. A push stops at its `timeoutMs` (10 minutes by
+ * default, at most an hour) and when the plugin stops.
  */
 import crypto from 'node:crypto'
 import { constants as fsConstants } from 'node:fs'
@@ -39,9 +42,13 @@ import { HostExecError } from '../hosts/host-exec-target.js'
 import type { PartSource } from '../transfer/daemon-transfer-client.js'
 import { configuredPluginHost, runCheckedScript, LOCAL_HOST_ALIAS } from './plugin-hosts.js'
 import { clause } from '../../utils/format.js'
+import { semaphore } from '../../utils/semaphore.js'
 
 export const MAX_PUSH_BYTES = 256 * 1024 * 1024
-export const MAX_PUSHES_PER_PLUGIN = 2
+export const MAX_PUSHES_PER_PLUGIN = 16
+/** Big files on their way over this machine's link at once, all plugins together. */
+export const MAX_BIG_SENDS = 2
+const BIG_BYTES = 1024 * 1024
 const DEFAULT_PUSH_MS = 10 * 60_000
 const MAX_PUSH_MS = 60 * 60_000
 const SCRIPT_MS = 30_000
@@ -74,6 +81,8 @@ export interface PluginPushResult {
 }
 
 const running = new Map<string, number>()
+
+const inBigTurn = semaphore(MAX_BIG_SENDS)
 
 function bad(message: string, code = 'bad_request'): HostExecError {
   return new HostExecError(`hosts.push: ${message}`, 400, code)
@@ -274,8 +283,13 @@ export async function pushToPluginHost(pluginId: string, dataDir: string, alias:
   running.set(pluginId, (running.get(pluginId) ?? 0) + 1)
   const t0 = Date.now()
   const deadline = new AbortController()
-  const timer = setTimeout(() => deadline.abort(new HostExecError(`hosts.push stopped at its ${Math.round(timeoutMs / 1000)} s deadline; nothing was written at ${alias}:${to}.`, 504, 'push_deadline')), timeoutMs)
-  timer.unref?.()
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const startDeadline = () => {
+    clearTimeout(timer)
+    timer = setTimeout(() => deadline.abort(new HostExecError(`hosts.push stopped at its ${Math.round(timeoutMs / 1000)} s deadline; nothing was written at ${alias}:${to}.`, 504, 'push_deadline')), timeoutMs)
+    timer.unref?.()
+  }
+  startDeadline()
   const signal = stop ? AbortSignal.any([stop, deadline.signal]) : deadline.signal
   let source: Source | null = null
   let staging: string | null = null
@@ -299,15 +313,29 @@ export async function pushToPluginHost(pluginId: string, dataDir: string, alias:
     signal.throwIfAborted()
     const sha256 = await source.hash()
     staging = `${path.posix.dirname(final)}/.walnut-push-${crypto.randomBytes(6).toString('hex')}`
-    const { writeFileInParts } = await import('../transfer/daemon-transfer-client.js')
     const parts: PartSource = { size: source.size, sha256, read: (o, n) => source!.read(o, n) }
-    const reply = await writeFileInParts(alias, staging, parts, {
-      signal,
-      finalPartTimeoutMs: FINAL_PART_BASE_MS + Math.ceil(source.size / FINAL_PART_BYTES_PER_S) * 1000,
-      onProgress: (p) => { sent = p.sent },
-    })
-    if (reply.sha256 && reply.sha256 !== sha256) {
-      throw new HostExecError(`What ${alias} received does not match what was sent (sha256). Nothing was written at ${alias}:${final}.`, 502, 'checksum_mismatch')
+    const { sendShared } = await import('../pods/shared-file.js')
+    // Waiting on another pod's upload of the same file is no time of this push's own.
+    clearTimeout(timer)
+    const shared = await sendShared(alias, staging, parts, signal)
+    startDeadline()
+    if (!shared) {
+      const { writeFileInParts } = await import('../transfer/daemon-transfer-client.js')
+      const to = staging
+      const send = () => {
+        signal.throwIfAborted()
+        startDeadline()
+        return writeFileInParts(alias, to, parts, {
+          signal,
+          finalPartTimeoutMs: FINAL_PART_BASE_MS + Math.ceil(parts.size / FINAL_PART_BYTES_PER_S) * 1000,
+          onProgress: (p) => { sent = p.sent },
+        })
+      }
+      if (parts.size >= BIG_BYTES) clearTimeout(timer)
+      const reply = await (parts.size < BIG_BYTES ? send() : inBigTurn(async () => send()))
+      if (reply.sha256 && reply.sha256 !== sha256) {
+        throw new HostExecError(`What ${alias} received does not match what was sent (sha256). Nothing was written at ${alias}:${final}.`, 502, 'checksum_mismatch')
+      }
     }
     signal.throwIfAborted()
     const done = await script(host, FINISH_SCRIPT, [staging, final, mode.toString(8).padStart(3, '0')])

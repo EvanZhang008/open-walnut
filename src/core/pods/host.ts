@@ -117,6 +117,37 @@ export async function whatRunsIn(name: string): Promise<string[] | null> {
 export interface CopyPlace { host: string; cwd: string }
 
 /**
+ * What a source has beyond the image's commit, asked once for all the pods that open together: the
+ * same pack serves each, and packing it a hundred times is a hundred programs on that machine. It is
+ * dropped there once nobody asked for it in PACK_KEPT_MS.
+ */
+interface Picked { code: number | null; stderr: string; out: Record<string, string> }
+const PACK_KEPT_MS = 2 * 60_000
+const picked = new Map<string, { got: Promise<Picked>; at: number; users: number; timer?: ReturnType<typeof setTimeout> }>()
+async function withPick<T>(p: { host: string; path: string; ref: string }, have: string, use: (r: Picked) => Promise<T>): Promise<T> {
+  const key = [p.host, p.path, p.ref, have].join('\0')
+  let it = picked.get(key)
+  if (!it || Date.now() - it.at > PACK_KEPT_MS) {
+    const mine = { got: run(p.host, PICK_BASE, [p.path, p.ref, have], 120_000).then((r) => ({ code: r.code, stderr: r.stderr, out: linesOf(r.stdout) })), at: Date.now(), users: 0 }
+    mine.got.then((r) => { if (r.code !== 0 && picked.get(key) === mine) picked.delete(key) }, () => { if (picked.get(key) === mine) picked.delete(key) })
+    picked.set(key, mine)
+    it = mine
+  }
+  const entry = it
+  clearTimeout(entry.timer)
+  entry.users++
+  try { return await use(await entry.got) } finally {
+    if (--entry.users === 0) {
+      entry.timer = setTimeout(() => {
+        if (picked.get(key) === entry) picked.delete(key)
+        void entry.got.then((r) => (r.out.pack ? run(p.host, DROP_PACK, [r.out.pack], 15_000) : null)).catch(() => {})
+      }, picked.get(key) === entry ? PACK_KEPT_MS : 0)
+      entry.timer.unref?.()
+    }
+  }
+}
+
+/**
  * The task's own copy of its repository in the pod, from the newest commit its source has: the
  * folder the start would have used, or the repository's configured source. The commits the image's
  * checkout lacks travel as one pack.
@@ -137,18 +168,21 @@ export async function makeCopy(input: { pod: string; taskId: string; repo: PodRe
   if (src && !places.some((p) => p.host === src.host)) places.push(src)
   for (const p of places) {
     try {
-      const r = await run(p.host, PICK_BASE, [p.path, p.ref, have], 120_000)
-      const out = linesOf(r.stdout)
-      if (out.full) { full.push(`${p.host}: ${out.full}`); log.session.warn('pods: no room on the source of its code for a pack', { pod, host: p.host, why: out.full }); continue }
-      if (r.code !== 0 || !out.sha || out.unknown) { log.session.info('pods: no base from here', { pod, host: p.host, code: r.code, unknown: out.unknown, stderr: r.stderr.slice(-300) }); continue }
-      if (out.pack) {
-        const { relayFile } = await import('../transfer/daemon-transfer-client.js')
-        const to = `${made.path}/base.pack`
-        try { await relayFile(p.host, out.pack, pod, to, {}) } finally { void run(p.host, DROP_PACK, [out.pack], 15_000).catch(() => {}) }
-        pack = to
-      }
-      sha = out.sha
-      break
+      sha = await withPick(p, have, async ({ code, stderr, out }) => {
+        if (out.full) { full.push(`${p.host}: ${out.full}`); log.session.warn('pods: no room on the source of its code for a pack', { pod, host: p.host, why: out.full }); return '' }
+        if (code !== 0 || !out.sha || out.unknown) { log.session.info('pods: no base from here', { pod, host: p.host, code, unknown: out.unknown, stderr: stderr.slice(-300) }); return '' }
+        if (out.pack) {
+          const to = `${made.path}/base.pack`
+          const { relayShared } = await import('./shared-file.js')
+          if (!await relayShared({ host: p.host, path: out.pack }, pod, to)) {
+            const { relayFile } = await import('../transfer/daemon-transfer-client.js')
+            await relayFile(p.host, out.pack, pod, to, {})
+          }
+          pack = to
+        }
+        return out.sha
+      })
+      if (sha) break
     } catch (err) {
       log.session.warn('pods: the source of its code did not answer', { pod, host: p.host, error: (err as Error).message })
     }

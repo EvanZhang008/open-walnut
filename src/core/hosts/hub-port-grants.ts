@@ -39,7 +39,8 @@ export interface PluginHubPortRule {
   pluginId: string
 }
 
-export const MAX_HUB_GRANTS_PER_PLUGIN = 256
+/** Each task pod holds one while it exists, asleep or awake (docs/reference/kubernetes-pods.md, "The limits"). */
+export const MAX_HUB_GRANTS_PER_PLUGIN = 2048
 
 let fileOverride: string | null = null
 function file(): string {
