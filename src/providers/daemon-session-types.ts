@@ -147,6 +147,8 @@ export interface SessionData<W = unknown> {
   foldCheckpointDirty?: boolean
   /** The epoch of the file a stream compaction replaced with this one (stream-compact-core.ts). */
   rewrittenFrom?: string | null
+  /** The epochs that one replaced in turn, with no turn between. */
+  rewrittenEarlier?: string[]
   // Turn-error auto-retry (see daemon-core decideTurnRetry). Streak bookkeeping
   // persists in the registry so a daemon restart can't reset a 12h budget to 0.
   turnRetry?: TurnRetryState

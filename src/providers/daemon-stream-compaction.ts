@@ -17,6 +17,7 @@ import { datedCarryLine, foldLine, initialFoldState, liveCronJobs, streamBirthMs
 import { createStreamCompact, type StreamCompactOptions } from './stream-compact-core.js'
 import { createStreamCopies } from './stream-copies-core.js'
 import { DEDUPE_SCAN_BYTES, eachInBatches } from './daemon-core.js'
+import { sharedLoopBudget } from './loop-budget.js'
 import { createStreamFold } from './stream-fold-core.js'
 import { firstInOrder } from './fs-find-core.js'
 import type { CliOwner } from './cli-owner-core.js'
@@ -63,6 +64,7 @@ export function createDaemonStreamCompaction<W extends object>(deps: DaemonStrea
     fs, now: Date.now, pid: process.pid, maxLineBytes: TAILER_CARRY_MAX,
     minBytes: parseInt(daemonEnv.WALNUT_STREAM_COMPACT_MIN_BYTES || '', 10) || undefined,
     chunkBytes: parseInt(daemonEnv.WALNUT_STREAM_COMPACT_CHUNK || '', 10) || undefined,
+    budget: sharedLoopBudget,
     log: (level, msg, meta) => logMsg(level, msg, meta),
   })
   let streamCompactRunning = false
@@ -71,16 +73,22 @@ export function createDaemonStreamCompaction<W extends object>(deps: DaemonStrea
   // The stream files of the Mac grew by about 150 MB a day (2026-12-20 to 12-30, 4.8 GB), nearly all
   // of it in files written within two days, so the 90-day retention never met them. Once a stopped
   // session's file has rested for COPIES_IDLE_MS, its messages that the transcript holds word for
-  // word go; the last COPIES_KEEP_TAIL bytes stay whole, past what any reader of a stream's end
-  // takes (daemon-core.ts DEDUPE_SCAN_BYTES, 8 MB). `count` only logs what would go. Env: TEST-ONLY.
+  // word go; the last COPIES_KEEP_TAIL bytes stay whole, twice what the delivery checks read of a
+  // stream's end (daemon-core.ts DEDUPE_SCAN_BYTES). `count` only logs what would go. A look costs
+  // about 20 ms of this loop a MB, so it takes turns (loop-budget.ts) and COPIES_LOOK_BYTES a
+  // sweep, over the last file at most. Env: TEST-ONLY.
   const COPIES_MODE: 'count' | 'drop' = daemonEnv.WALNUT_STREAM_COPIES === 'drop' ? 'drop' : 'count'
   const COPIES_IDLE_MS = parseInt(daemonEnv.WALNUT_STREAM_COPIES_IDLE_MS || '', 10) || 2 * 60 * 60_000
   const copiesTailEnv = parseInt(daemonEnv.WALNUT_STREAM_COPIES_TAIL || '', 10)
   const COPIES_KEEP_TAIL = Number.isFinite(copiesTailEnv) ? copiesTailEnv : 2 * DEDUPE_SCAN_BYTES
-  const streamCopies = createStreamCopies({ fs, createHash, maxLineBytes: TAILER_CARRY_MAX })
+  const streamCopies = createStreamCopies({ fs, createHash, maxLineBytes: TAILER_CARRY_MAX, foldLine, initialFoldState: () => initialFoldState(0), budget: sharedLoopBudget })
+  const COPIES_LOOK_BYTES = 256 * 1024 * 1024
+  const COPIES_RETRY_MS = 6 * 60 * 60_000
+  /** How long daemon-standalone.ts keeps a stream file nobody writes (STREAM_RETENTION_MS). */
+  const STREAM_KEPT_DAYS = 90
   let copiesLogged = ''
-  /** Rested files with nothing to compare (no transcript here, or one not read whole), by the size it was found at: not searched for again until the file grows or a restart. */
-  const uncompared = new Map<string, number>()
+  /** Rested files that could not be looked at, by when to try again. */
+  const notNow = new Map<string, number>()
 
   // ── Async stream fold + rotation on resume (stream-fold-core.ts) ──
   // A resume or a discovering attach folds the stream file without holding the
@@ -146,49 +154,93 @@ export function createDaemonStreamCompaction<W extends object>(deps: DaemonStrea
     }
   }
 
-  /** Every rested stream's look at its copies, one file at a time, then one line with what the dir holds. */
+  /** The days the CLI keeps a transcript it no longer writes (its own setting; 30 when it is not set), null when the setting cannot be read. */
+  async function transcriptDays(): Promise<number | null> {
+    try {
+      const days = (JSON.parse(await fs.promises.readFile(path.join(CLAUDE_CONFIG_HOME, 'settings.json'), 'utf-8')) as { cleanupPeriodDays?: unknown }).cleanupPeriodDays
+      return typeof days === 'number' && days >= 0 ? days : 30
+    } catch (err) { return (err as NodeJS.ErrnoException).code === 'ENOENT' ? 30 : null }
+  }
+
+  /**
+   * The rested streams' looks at their copies, the largest file first and COPIES_LOOK_BYTES a sweep,
+   * then one line with what the dir holds, whenever that changed.
+   */
   async function dropRestedCopies(names: readonly string[]): Promise<void> {
     const now = Date.now()
-    const files: Array<{ sid: string; jsonlPath: string }> = []
-    const total = { files: 0, bytes: 0, restedFiles: 0, restedBytes: 0, restedDayBytes: 0, copyBytes: 0, copyDayBytes: 0 }
+    const keptDays = await transcriptDays()
+    // A transcript the CLI removes before the stream's own retention ends is no record to leave the
+    // stream's words to: those hosts only count.
+    const countOnly = COPIES_MODE === 'count' || keptDays === null || keptDays < STREAM_KEPT_DAYS
+    const total = {
+      files: 0, bytes: 0, smallFiles: 0, smallBytes: 0, busyFiles: 0, busyBytes: 0, restedFiles: 0, restedBytes: 0, restedDayBytes: 0,
+      copyBytes: 0, copyDayBytes: 0, waitingFiles: 0, waitingBytes: 0, uncomparedFiles: 0, uncomparedBytes: 0,
+    }
+    const rested: Array<{ sid: string; jsonlPath: string; size: number }> = []
     await eachInBatches(names.filter((f) => streamCompact.isStreamFile(f)), async (f) => {
       const jsonlPath = path.join(STREAMS_DIR, f)
-      const st = await fs.promises.stat(jsonlPath)
+      const { size, mtimeMs } = await fs.promises.stat(jsonlPath)
       total.files++
-      total.bytes += st.size
+      total.bytes += size
       const sid = f.slice(0, -'.jsonl'.length)
-      if (now - st.mtimeMs < COPIES_IDLE_MS || !streamWriterGone(sid)) return
-      files.push({ sid, jsonlPath })
+      if (size < streamCompact.minBytes) { total.smallFiles++; total.smallBytes += size; return }
+      if (now - mtimeMs < COPIES_IDLE_MS || !streamWriterGone(sid)) { total.busyFiles++; total.busyBytes += size; return }
+      rested.push({ sid, jsonlPath, size })
     })
-    for (const c of files) {
+    rested.sort((a, b) => b.size - a.size)
+    let looked = 0
+    for (const c of rested) {
       let st = await fs.promises.stat(c.jsonlPath).catch(() => null)
-      if (st && uncompared.get(c.sid) !== st.size && streamCompact.copiesDue(c.jsonlPath, st, COPIES_MODE === 'count')) {
-        const transcript = await streamFold.transcriptPathOf(CLAUDE_PROJECTS_DIRS, c.sid)
-        const gone = (): boolean => !streamWriterGone(c.sid)
-        const held = transcript ? await streamCopies.readTranscripts(await streamCopies.filesOf(transcript), gone) : null
-        // No transcript on this machine (moved away, packed, or none written), or one not read whole: every line stays.
-        if (held && held.size > 0) {
-          await compactOneStream(c.sid, c.jsonlPath, { isCopy: (line) => streamCopies.isCopy(line, held), keepTailBytes: COPIES_KEEP_TAIL, countOnly: COPIES_MODE === 'count' })
-          st = await fs.promises.stat(c.jsonlPath).catch(() => null)
-        } else uncompared.set(c.sid, st.size)
-      }
       if (!st) continue
-      const day = now - st.mtimeMs >= 24 * 60 * 60_000
+      let waits = streamCompact.copiesDue(c.jsonlPath, st, countOnly)
+      if (waits && looked < COPIES_LOOK_BYTES && now >= (notNow.get(c.sid) ?? 0)) {
+        const took = await lookAtCopies(c.sid, c.jsonlPath, st.size, countOnly)
+        looked += took.bytes
+        // Not looked at (a CLI elsewhere holds it, no room, nothing to compare): not asked again at every sweep.
+        if (took.refused) notNow.set(c.sid, Date.now() + COPIES_RETRY_MS)
+        st = await fs.promises.stat(c.jsonlPath).catch(() => null)
+        if (!st) continue
+        waits = streamCompact.copiesDue(c.jsonlPath, st, countOnly)
+      }
       const copyBytes = streamCompact.copyBytesCounted(c.jsonlPath, st) ?? 0
+      const day = now - st.mtimeMs >= 24 * 60 * 60_000
       total.restedFiles++
       total.restedBytes += st.size
       total.copyBytes += copyBytes
       if (day) { total.restedDayBytes += st.size; total.copyDayBytes += copyBytes }
+      if (waits && notNow.has(c.sid)) { total.uncomparedFiles++; total.uncomparedBytes += st.size } else if (waits) { total.waitingFiles++; total.waitingBytes += st.size }
     }
-    // Once per change of the counted total, not at every sweep.
-    const said = `${total.restedFiles}:${total.copyBytes}:${Math.round(total.bytes / (256 * 1024 * 1024))}`
+    const said = `${total.restedFiles}:${total.copyBytes}:${total.waitingFiles}:${Math.round(total.bytes / (256 * 1024 * 1024))}`
     if (total.files > 0 && said !== copiesLogged) {
       copiesLogged = said
-      logMsg('info', 'stream files on disk', { mode: COPIES_MODE, ...total })
+      logMsg('info', 'stream files on disk', { mode: countOnly ? 'count' : 'drop', transcriptDays: keptDays, ...total })
     }
   }
 
-  async function compactOneStream(sid: string, jsonlPath: string, copies?: NonNullable<StreamCompactOptions['copies']>): Promise<void> {
+  /** One file's look: `refused` when there was nothing to compare or no way to, `bytes` what was read for it. */
+  async function lookAtCopies(sid: string, jsonlPath: string, size: number, countOnly: boolean): Promise<{ refused: boolean; bytes: number }> {
+    // Asked before a transcript is read: neither changes with what it says.
+    if (await cliOwner.holderOf(sid) || (!countOnly && !streamCompact.roomFor(jsonlPath, size))) return { refused: true, bytes: 0 }
+    const transcript = await streamFold.transcriptPathOf(CLAUDE_PROJECTS_DIRS, sid)
+    if (!transcript) return { refused: true, bytes: 0 }
+    const files = await streamCopies.filesOf(transcript)
+    const was = await Promise.all(files.map((f) => fs.promises.stat(f).catch(() => null)))
+    let aborted = false
+    const held = await streamCopies.readTranscripts(files, () => (aborted = !streamWriterGone(sid)))
+    const bytes = was.reduce((n, st) => n + (st?.size ?? 0), 0)
+    if (aborted) return { refused: false, bytes }
+    if (!held || held.size === 0) return { refused: true, bytes }
+    const judge = streamCopies.judgeOf(held)
+    await compactOneStream(sid, jsonlPath, {
+      judge: judge.judge, keepTailBytes: COPIES_KEEP_TAIL, countOnly,
+      // The record the lines are left to: each file still there, the same one, and no shorter.
+      stillHeld: () => files.every((f, i) => { try { const st = fs.statSync(f); return !!was[i] && st.ino === was[i]!.ino && st.size >= was[i]!.size } catch { return false } }),
+    })
+    if (judge.longBytes() > 0) logMsg('info', 'stream copies: lines too long to compare stay', { sid, bytes: judge.longBytes() })
+    return { refused: false, bytes: bytes + size }
+  }
+
+  async function compactOneStream(sid: string, jsonlPath: string, copies?: NonNullable<StreamCompactOptions['copies']> & { stillHeld: () => boolean }): Promise<void> {
     // A CLI this daemon does not know (no registry entry, no .pgid) may still
     // hold the file: the owner record and the process table say so.
     if (await cliOwner.holderOf(sid)) {
@@ -221,7 +273,7 @@ export function createDaemonStreamCompaction<W extends object>(deps: DaemonStrea
     // The swap runs in the start gate: a spawn of this sid waits for it, and a
     // spawn that won the race leaves a changed file or a live session behind.
     await sessionStartGate.run(sid, async () => {
-      if (!streamWriterGone(sid) || !streamCompact.commit(jsonlPath, prepared)) {
+      if (!streamWriterGone(sid) || (copies && !copies.stillHeld()) || !streamCompact.commit(jsonlPath, prepared)) {
         streamCompact.discard(jsonlPath)
         logMsg('info', 'stream compaction skipped', { sid, reason: 'changed' })
         return
@@ -232,7 +284,9 @@ export function createDaemonStreamCompaction<W extends object>(deps: DaemonStrea
       if (s && s.jsonlPath === jsonlPath) {
         s.foldState = fold
         s.taskState = task
-        s.rewrittenFrom = streamCompact.rewrittenFrom(jsonlPath, fs.statSync(jsonlPath))
+        const now = fs.statSync(jsonlPath)
+        s.rewrittenFrom = streamCompact.rewrittenFrom(jsonlPath, now)
+        s.rewrittenEarlier = streamCompact.rewrittenEarlier(jsonlPath, now)
         s.streamEpoch = null
         s.offset = fold.v
         if (s.watcher) s.watcher.offset = fold.v

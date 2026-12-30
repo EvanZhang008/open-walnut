@@ -94,6 +94,8 @@ export interface SessionSnapshot {
    *  consumer resets its offsets but must not read the epoch change as a new
    *  incarnation that ran a turn. Absent otherwise. */
   rewrittenFrom?: string
+  /** The epochs that file had replaced in turn with no turn between, the newest first. Absent when none. */
+  rewrittenEarlier?: string[]
 }
 
 export interface FoldState {
@@ -656,6 +658,7 @@ export function assembleSnapshot(input: {
   /** Optional so pre-epoch call sites (and replayed cached inputs) stay valid. */
   streamEpoch?: string | null
   rewrittenFrom?: string | null
+  rewrittenEarlier?: string[]
   /** The clock the cron jobs' lifetimes are judged at (the daemon passes its own; absent: now). */
   nowMs?: number
 }): SessionSnapshot {
@@ -694,6 +697,7 @@ export function assembleSnapshot(input: {
     exitCode: input.exitCode,
     streamEpoch: input.streamEpoch ?? null,
     ...(typeof input.rewrittenFrom === 'string' ? { rewrittenFrom: input.rewrittenFrom } : {}),
+    ...(input.rewrittenEarlier?.length ? { rewrittenEarlier: input.rewrittenEarlier } : {}),
   }
 }
 

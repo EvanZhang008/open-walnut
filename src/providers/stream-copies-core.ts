@@ -8,13 +8,17 @@
  * A line may go only when all of these hold:
  *  - it is an assistant message, or a user line that carries nothing but tool results: never a
  *    message a person or Walnut sent, which the delivery checks look for;
- *  - the fold and the task state read nothing from it (no cron, team, wakeup, task or
- *    local-command trace), so a fold of the smaller file ends in the same state;
+ *  - folding it changes nothing but the offset (daemon-fold.ts foldLine, asked for each line in
+ *    order), and the task state reads nothing from it, so the smaller file folds to the same state.
+ *    Never told by a list of words: the line that confirms a one-shot reminder names no tool at all;
  *  - the transcript holds a message of that uuid with the same content and the same tool result, by
- *    digest. A line whose copy is not found, or differs in any way, stays.
+ *    digest. A line whose copy is not found, or says otherwise, stays. What the stream line has
+ *    beside them (the parent tool call, the model's usage) is in the transcript's own fields.
  *
  * Imported by daemon-stream-compaction.ts. Everything outside arrives through deps.
  */
+
+import type { FoldState } from './daemon-fold.js'
 
 export interface StreamCopiesDeps {
   fs: typeof import('node:fs')
@@ -22,13 +26,23 @@ export interface StreamCopiesDeps {
   /** Longest line read whole (the tailer's carry cap). */
   maxLineBytes: number
   chunkBytes?: number
+  foldLine: (state: FoldState, rawLine: string, lineEndV: number, parseLine?: () => unknown) => FoldState
+  initialFoldState: () => FoldState
+  /** The loop's shared budget (loop-budget.ts). */
+  budget?: { over(): boolean; yieldTurn(): Promise<void> }
 }
 
-/** A line over this is never parsed here: the parse holds the loop. It stays. */
-const MAX_PARSE_BYTES = 8 * 1024 * 1024
+/** A message line over this stays: its parse and digest would hold the loop (about 20 ms a MB). */
+const MAX_PARSE_BYTES = 1024 * 1024
+/** What the task state reads (daemon-session-fold.ts TASK_LINE_MARKER). */
+const TASK_MARK = Buffer.from('"task_')
 
-/** What the fold (daemon-fold.ts foldLine) or the task state reads from a message line. */
-const STATE_MARKS = ['TeamCreate', 'TeamDelete', 'CronCreate', 'CronDelete', '"stp-', 'local_command_outcome', 'scheduledFor', '"task_']
+/** The judge of one stream file: every line in order, then what it passed by. */
+export interface CopyJudge {
+  judge(line: Buffer): boolean
+  /** Bytes of message lines too long to look at. */
+  longBytes(): number
+}
 
 interface MessageLine {
   type?: unknown
@@ -46,7 +60,6 @@ export function createStreamCopies(deps: StreamCopiesDeps) {
   const CHUNK = deps.chunkBytes && deps.chunkBytes > 0 ? deps.chunkBytes : 1024 * 1024
   const USER = Buffer.from('{"type":"user",')
   const ASSISTANT = Buffer.from('{"type":"assistant",')
-  const marks = STATE_MARKS.map((m) => Buffer.from(m))
 
   function parse(line: Buffer): MessageLine | null {
     if (line.length > MAX_PARSE_BYTES) return null
@@ -94,6 +107,7 @@ export function createStreamCopies(deps: StreamCopiesDeps) {
             carry = []
             carried = 0
             start = nl + 1
+            if (deps.budget && deps.budget.over()) await deps.budget.yieldTurn()
           }
           if (start < n) { carry.push(Buffer.from(buf.subarray(start, n))); carried += n - start }
           if (carried > deps.maxLineBytes) return null
@@ -108,20 +122,42 @@ export function createStreamCopies(deps: StreamCopiesDeps) {
     return held
   }
 
-  /** True when this stream line (no newline) is a copy of a message in `held` that nothing else reads. */
-  function isCopy(line: Buffer, held: ReadonlyMap<string, string>): boolean {
-    const user = line.subarray(0, USER.length).equals(USER)
-    if (!user && !line.subarray(0, ASSISTANT.length).equals(ASSISTANT)) return false
-    if (marks.some((m) => line.includes(m))) return false
-    const o = parse(line)
-    if (!o || typeof o.uuid !== 'string' || o.subtype !== undefined) return false
-    if (user) {
+  const isUser = (line: Buffer): boolean => line.subarray(0, USER.length).equals(USER)
+  const isMessage = (line: Buffer): boolean => isUser(line) || line.subarray(0, ASSISTANT.length).equals(ASSISTANT)
+
+  /** True when this message line, parsed as `o`, says what a message in `held` says and nobody sent it. */
+  function isCopy(line: Buffer, o: MessageLine | null, held: ReadonlyMap<string, string>): boolean {
+    if (!o || typeof o.uuid !== 'string' || o.subtype !== undefined || line.includes(TASK_MARK)) return false
+    if (isUser(line)) {
       const content = o.message?.content
       if (o.isSynthetic === true || !Array.isArray(content) || content.length === 0) return false
       if (!content.every((b) => b && typeof b === 'object' && (b as { type?: unknown }).type === 'tool_result')) return false
     }
     const kept = held.get(o.uuid)
     return kept !== undefined && kept === digest(o, o.tool_use_result)
+  }
+
+  /** Judges the lines of one stream file against `held`: give it every line, in order. */
+  function judgeOf(held: ReadonlyMap<string, string>): CopyJudge {
+    let state = deps.initialFoldState()
+    let n = 0
+    let long = 0
+    return {
+      longBytes: () => long,
+      judge(line) {
+        const message = isMessage(line)
+        const fits = line.length <= MAX_PARSE_BYTES
+        if (message && !fits) long += line.length
+        const o = message && fits ? parse(line) : null
+        const before = state
+        state = deps.foldLine(before, line.toString('utf-8'), ++n, o ? () => o : undefined)
+        if (!isCopy(line, o, held)) return false
+        for (const key of Object.keys(state) as Array<keyof FoldState>) {
+          if (key !== 'v' && !Object.is(state[key], before[key])) return false
+        }
+        return true
+      },
+    }
   }
 
   /** The transcript and the transcripts of its subagents, whose messages the stream carries too. */
@@ -132,5 +168,5 @@ export function createStreamCopies(deps: StreamCopiesDeps) {
     return [transcript, ...names.filter((n) => n.endsWith('.jsonl')).sort().map((n) => dir + '/' + n)]
   }
 
-  return { readTranscripts, isCopy, filesOf }
+  return { readTranscripts, judgeOf, filesOf }
 }

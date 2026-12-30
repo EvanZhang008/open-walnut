@@ -27,10 +27,13 @@ let dir = ''
 beforeEach(() => { dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'stream-copies-'))) })
 afterEach(() => { fs.rmSync(dir, { recursive: true, force: true }) })
 
-const copiesOf = (chunkBytes?: number, maxLineBytes = 1024 * 1024) => createStreamCopies({ fs, createHash, maxLineBytes, chunkBytes })
+const copiesOf = (chunkBytes?: number, maxLineBytes = 1024 * 1024) => createStreamCopies({ fs, createHash, maxLineBytes, chunkBytes, foldLine, initialFoldState: () => initialFoldState(0) })
 const compactOf = (minBytes = 0) => createStreamCompact({ fs, now: () => 1000, pid: process.pid, minBytes, reserveBytes: 0, maxLineBytes: 1024 * 1024 })
 const write = (name: string, text: string) => { const f = path.join(dir, name); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, text); return f }
 const line = (m: Msg) => Buffer.from(inStream(m).slice(0, -1))
+type Copies = ReturnType<typeof copiesOf>
+/** The judgement of one line on its own, as the first of a file. */
+const isCopy = (c: Copies, l: Buffer, held: ReadonlyMap<string, string>) => c.judgeOf(held).judge(l)
 function fold(text: string) {
   let state = initialFoldState(0)
   let v = 0
@@ -44,11 +47,11 @@ describe('which stream lines are copies', () => {
     const said = says('a1', 'caf\u00e9 \u4e2d')
     const ran = toolResult('u1', 'out')
     const held = (await c.readTranscripts([write('t.jsonl', inTranscript(said) + inTranscript(ran) + L({ type: 'summary' }))]))!
-    expect(c.isCopy(line(said), held)).toBe(true)
-    expect(c.isCopy(line(ran), held)).toBe(true)
-    expect(c.isCopy(line(says('a1', 'other words')), held)).toBe(false)
-    expect(c.isCopy(line(says('a2', 'caf\u00e9 \u4e2d')), held)).toBe(false)
-    expect(c.isCopy(line(toolResult('u1', 'out', { stdout: 'longer than the transcript kept' })), held)).toBe(false)
+    expect(isCopy(c, line(said), held)).toBe(true)
+    expect(isCopy(c, line(ran), held)).toBe(true)
+    expect(isCopy(c, line(says('a1', 'other words')), held)).toBe(false)
+    expect(isCopy(c, line(says('a2', 'caf\u00e9 \u4e2d')), held)).toBe(false)
+    expect(isCopy(c, line(toolResult('u1', 'out', { stdout: 'longer than the transcript kept' })), held)).toBe(false)
   })
 
   it('never what a person or Walnut sent, nor a line the fold or the task state reads', async () => {
@@ -62,14 +65,38 @@ describe('which stream lines are copies', () => {
       { type: 'user', uuid: 'k6', content: [] },
       toolResult('k7', 'ok', { scheduledFor: 5 }),
       { type: 'assistant', uuid: 'k8', content: [{ type: 'tool_use', id: 'c', name: 'CronCreate', input: {} }] },
-      { type: 'assistant', uuid: 'k9', content: [{ type: 'tool_use', id: 'c', name: 'TeamDelete', input: {} }] },
+      { type: 'assistant', uuid: 'k9', content: [{ type: 'tool_use', id: 'c', name: 'TeamCreate', input: {} }] },
+      says('k11', 'the word "task_id" is in it'),
       { ...says('k10', 'x'), more: { local_command_outcome: { kind: 'failed' } } },
     ]
     const held = (await c.readTranscripts([write('t.jsonl', kept.map(inTranscript).join(''))]))!
     expect(held.size).toBe(kept.length)
-    expect(kept.filter((m) => c.isCopy(line(m), held)).map((m) => m.uuid)).toEqual([])
-    expect(c.isCopy(Buffer.from(result(1).slice(0, -1)), held)).toBe(false)
-    expect(c.isCopy(Buffer.from('{"type":"assistant","uuid":"k'), held)).toBe(false)
+    expect(kept.filter((m) => isCopy(c, line(m), held)).map((m) => m.uuid)).toEqual([])
+    expect(isCopy(c, Buffer.from(result(1).slice(0, -1)), held)).toBe(false)
+    expect(isCopy(c, Buffer.from('{"type":"assistant","uuid":"k'), held)).toBe(false)
+  })
+
+  it.each([
+    ['a one-shot reminder, whose confirmation names no tool', { id: 'job-1', recurring: false }, undefined],
+    ['a create that was refused', undefined, true],
+  ])('the lines that arm a cron job stay: %s', async (_, made, isError) => {
+    const c = copiesOf()
+    const lines: Msg[] = [
+      { type: 'assistant', uuid: 'c1', content: [{ type: 'tool_use', id: 'tu-c', name: 'CronCreate', input: { cron: '7 9 1 1 *' } }] },
+      { type: 'user', uuid: 'c2', content: [{ type: 'tool_result', tool_use_id: 'tu-c', content: 'It will fire once then auto-delete', ...(isError ? { is_error: true } : {}) }], result: made ?? 'refused' },
+      says('c3', 'done'),
+    ]
+    const held = (await c.readTranscripts([write('t.jsonl', lines.map(inTranscript).join(''))]))!
+    const judge = c.judgeOf(held)
+    expect(lines.map((m) => judge.judge(line(m)))).toEqual([false, false, true])
+  })
+
+  it('a message line over the length it looks at stays, and is counted', async () => {
+    const c = copiesOf(undefined, 8 * 1024 * 1024)
+    const long = says('l1', 'x'.repeat(1024 * 1024))
+    const judge = c.judgeOf((await c.readTranscripts([write('t.jsonl', inTranscript(long))]))!)
+    expect(judge.judge(line(long))).toBe(false)
+    expect(judge.longBytes()).toBe(line(long).length)
   })
 
   it('proves nothing by a transcript it could not read whole, nor by a last line still being written', async () => {
@@ -98,14 +125,14 @@ describe('a stream file without its copies', () => {
     const turn3 = [inStream({ ...typed, uuid: 'typed3' }), inStream(says('a3', 'three'))]
     const c = copiesOf()
     const held = (await c.readTranscripts([write('t.jsonl', [typed, says('a1', 'one'), big, says('a2', 'two'), says('a3', 'three')].map(inTranscript).join(''))]))!
-    return { turn1, turn2, turn3, text: [...turn1, ...turn2, ...turn3].join(''), isCopy: (l: Buffer) => c.isCopy(l, held) }
+    return { turn1, turn2, turn3, text: [...turn1, ...turn2, ...turn3].join(''), judge: () => c.judgeOf(held).judge }
   }
 
   it('drops the finished turns\' copies, keeps the rest in order, and folds to the same state', async () => {
     const s = await sample()
     const file = write('s.jsonl', s.text)
     const sc = compactOf()
-    const prepared = await sc.compact(file, { copies: { isCopy: s.isCopy, keepTailBytes: 0 } }) as StreamCompactPrepared
+    const prepared = await sc.compact(file, { copies: { judge: s.judge(), keepTailBytes: 0 } }) as StreamCompactPrepared
     const expected = [s.turn1[0], s.turn1[1], ...s.turn1.slice(4), s.turn2[0], ...s.turn2.slice(2), ...s.turn3].join('')
     const after = fs.readFileSync(prepared.tmpPath, 'utf8')
     expect(after).toBe(expected)
@@ -120,7 +147,7 @@ describe('a stream file without its copies', () => {
     const s = await sample()
     const file = write('s.jsonl', s.text)
     const tail = [...s.turn1.slice(3), ...s.turn2, ...s.turn3].join('')
-    const prepared = await compactOf().compact(file, { copies: { isCopy: s.isCopy, keepTailBytes: Buffer.byteLength(tail) } }) as StreamCompactPrepared
+    const prepared = await compactOf().compact(file, { copies: { judge: s.judge(), keepTailBytes: Buffer.byteLength(tail) } }) as StreamCompactPrepared
     expect(fs.readFileSync(prepared.tmpPath, 'utf8')).toBe(s.turn1[0]! + s.turn1[1]! + tail)
   })
 
@@ -136,15 +163,37 @@ describe('a stream file without its copies', () => {
     const from = sc.rewrittenFrom(file, st)
     expect(from).toBeTruthy()
     expect(sc.copiesDue(file, st, true)).toBe(true)
-    const counted = await sc.compact(file, { copies: { isCopy: s.isCopy, keepTailBytes: 0, countOnly: true } })
+    const counted = await sc.compact(file, { copies: { judge: s.judge(), keepTailBytes: 0, countOnly: true } })
     const bytes = [s.turn1[2], s.turn1[3], s.turn2[1]].reduce((n, l) => n + Buffer.byteLength(l!), 0)
     expect(counted).toEqual({ skipped: 'counted', copyBytes: bytes })
     expect(fs.readdirSync(dir).filter((f) => f.includes('compact-tmp'))).toEqual([])
     expect(fs.statSync(file).ino).toBe(st.ino)
     expect(sc.rewrittenFrom(file, st)).toBe(from)
     expect(sc.copyBytesCounted(file, st)).toBe(bytes)
+    // The size the compaction grows from is its own: a count moves it no further.
+    const mark = () => JSON.parse(fs.readFileSync(`${file}.compact`, 'utf8')) as { size: number; copiesSize: number }
+    expect(mark()).toMatchObject({ size: st.size, copiesSize: st.size })
     // Counted once; dropping is still due.
     expect(sc.copiesDue(file, st, true)).toBe(false)
     expect(sc.copiesDue(file, st, false)).toBe(true)
+    // Swapped a second time with no turn between: the file names both it replaced.
+    const second = await sc.compact(file, { copies: { judge: s.judge(), keepTailBytes: 0 } }) as StreamCompactPrepared
+    expect(sc.commit(file, second)).toBe(true)
+    const last = fs.statSync(file)
+    expect(sc.rewrittenFrom(file, last)).toBe(`${st.dev}:${st.ino}:${Math.floor(st.birthtimeMs)}`)
+    expect(sc.rewrittenEarlier(file, last)).toEqual([from])
+    fs.appendFileSync(file, result(3))
+    expect(sc.rewrittenEarlier(file, fs.statSync(file))).toEqual([])
+  })
+
+  it('a count of a file that grew since its compaction leaves the size the next compaction is due from', async () => {
+    const s = await sample()
+    const file = write('s.jsonl', L({ type: 'stream_event', event: { d: 'x'.repeat(50) } }) + s.text)
+    const sc = compactOf()
+    sc.commit(file, await sc.compact(file) as StreamCompactPrepared)
+    const was = fs.statSync(file).size
+    fs.appendFileSync(file, result(3))
+    await sc.compact(file, { copies: { judge: s.judge(), keepTailBytes: 0, countOnly: true } })
+    expect(JSON.parse(fs.readFileSync(`${file}.compact`, 'utf8'))).toMatchObject({ size: was, copiesSize: fs.statSync(file).size })
   })
 })

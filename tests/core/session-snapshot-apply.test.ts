@@ -2128,6 +2128,11 @@ describe('applySnapshot repeated terminal handback', () => {
       errorMessage: 'Auto-stopped after 120 min idle', errorKind: 'idle_timeout',
     })
 
+    // Swapped again before this server looked: the snapshot names the epoch it knows among the earlier ones.
+    await updateSessionRecord(sid, { streamEpoch: 'terminal-epoch' })
+    await applySnapshot(sid, { ...compacted, streamEpoch: 'compacted-twice', rewrittenFrom: 'compacted-epoch', rewrittenEarlier: ['terminal-epoch'] }, 'pull-30s')
+    expect((await getTask(taskId)).phase).toBe('IN_PROGRESS')
+
     const other = await seed()
     await updateTaskRaw(other.taskId, { phase_changed_at: '2026-01-01T12:00:00Z' })
     await updateSessionRecord(other.sid, { status_history: [

@@ -33,7 +33,7 @@ export interface DaemonSessionStateDeps<W extends { data: WsData }> extends Daem
   /** The runtime's cron runtime, once Main made it. */
   cronRuntime: () => DaemonCronRuntime | null
   foldCheckpoint: ReturnType<typeof createFoldCheckpoint>
-  streamCompact: Pick<ReturnType<typeof createStreamCompact>, 'rewrittenFrom'>
+  streamCompact: Pick<ReturnType<typeof createStreamCompact>, 'rewrittenFrom' | 'rewrittenEarlier'>
   /** A follower reads only its own Walnut's sessions (follower-reads-core.ts). */
   followerReads: { ownerOf: (sid: string) => string | undefined; ownRows: <T extends { sid: string }>(home: string | null, rows: T[]) => T[] }
   /** A renamed session's old id, for the agent gateway's callers. */
@@ -213,6 +213,7 @@ export function createDaemonSessionState<W extends { data: WsData }>(deps: Daemo
       exitCode: null,
       streamEpoch: streamEpochOf(st),
       rewrittenFrom: streamCompact.rewrittenFrom(jsonlPath, st),
+      rewrittenEarlier: streamCompact.rewrittenEarlier(jsonlPath, st),
     })
     return sendOk(ws, id, { exists: true, alive: false, state: 'dead', taskState, snapshot, cronSupervision })
   }

@@ -602,10 +602,11 @@ export async function applySnapshot(
     : null
   let handbackCutoff = new Date().toISOString()
   // 空闲后的进程回收不是新回合，不能覆盖空闲后的人为阶段选择。
-  // A stream compaction's copy names the file it replaced (rewrittenFrom): the
+  // A stream compaction's copy names the file it replaced (rewrittenFrom,
+  // and rewrittenEarlier when it was swapped more than once since this record saw it): the
   // same turns at new offsets, so like a reap it is not a new turn either.
   const sameTurnsRewrite = epochChanged && typeof snapshot.rewrittenFrom === 'string'
-    && sameStreamEpoch(snapshot.rewrittenFrom, record.streamEpoch)
+    && [snapshot.rewrittenFrom, ...(snapshot.rewrittenEarlier ?? [])].some((e) => sameStreamEpoch(e, record.streamEpoch))
   if ((!epochChanged || sameTurnsRewrite) && (actual === 'idle' || TERMINAL.has(actual))) {
     handbackCutoff = settledPhaseCutoff(record)
   }

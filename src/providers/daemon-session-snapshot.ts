@@ -163,6 +163,7 @@ export function createDaemonSessionSnapshot<W extends { readyState: number }>(de
     const snap = assembleSnapshot({
       nowMs,
       rewrittenFrom: session.rewrittenFrom,
+      rewrittenEarlier: session.rewrittenEarlier,
       foldState: session.foldState,
       pendingCtrl: ctrl
         ? { requestId: ctrl.reqId, toolName: ctrl.toolName, sinceTs: ctrl.receivedAt }

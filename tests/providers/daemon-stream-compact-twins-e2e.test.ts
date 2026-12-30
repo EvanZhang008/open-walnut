@@ -275,7 +275,11 @@ describe.skipIf(!BUN)('stream compaction, standalone daemon (bun)', () => {
     await rpc({ cmd: 'stop', sid: 'cmp-2' })
   }, 120_000)
 
-  it.each(['count', 'drop'] as const)('a rested file whose transcript holds its messages: %s', async (mode) => {
+  it.each([
+    ['count', 'count', 99999],
+    ['drop', 'drop', 99999],
+    ['drop, on a host whose CLI removes transcripts first: only counted', 'count', undefined],
+  ] as const)('a rested file whose transcript holds its messages: %s', async (name, mode, cleanupPeriodDays) => {
     const dirs = makeDirs()
     const big = 'z'.repeat(200 * 1024)
     const message = { content: [{ type: 'tool_result', tool_use_id: 'tu-1', content: big }] }
@@ -290,9 +294,10 @@ describe.skipIf(!BUN)('stream compaction, standalone daemon (bun)', () => {
     const transcript = path.join(project, 'cmp-3.jsonl')
     const record = L({ type: 'user', message, uuid: 'm-1', toolUseResult: 'r' })
     fs.writeFileSync(transcript, record)
+    fs.writeFileSync(path.join(dirs.home, '.claude', 'settings.json'), JSON.stringify({ cleanupPeriodDays }))
     await boot(dirs, {
       CLAUDE_CONFIG_DIR: path.join(dirs.home, '.claude'),
-      WALNUT_STREAM_COPIES: mode, WALNUT_STREAM_COPIES_IDLE_MS: '1', WALNUT_STREAM_COPIES_TAIL: '0',
+      WALNUT_STREAM_COPIES: name.split(',')[0]!, WALNUT_STREAM_COPIES_IDLE_MS: '1', WALNUT_STREAM_COPIES_TAIL: '0',
     })
     const started = await rpc({
       cmd: 'start', sid: 'cmp-3', cwd: root, message: '', mode: 'default',
