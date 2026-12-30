@@ -28,7 +28,7 @@ import { log } from '../../logging/index.js';
 import { withReadScope } from '../read-scope.js';
 import { isRowId } from '../session-queue-store.js';
 import type { Task } from '../types.js';
-import { projectOrInbox, sameProject } from '../inbox-project.js';
+import { leadsProject, projectOrInbox } from '../inbox-project.js';
 import { leadsAlso, orgDisplayTitle, pickLead, pickMain, successorOf } from './org-tree.js';
 import { isOpen, type MoveEnd, type OrgThread, type ThreadMoveKind, type ThreadWriter } from './threads-model.js';
 import { keepsThreads, threadsOnNow } from './keeps-threads.js';
@@ -78,7 +78,7 @@ export function ownerNodeOf(task: FollowTask, p: OrgPlaces): FollowTask | undefi
       if (parent.org_role === 'lead') {
         const there = p.leadOf(top.project);
         if (there && there.id !== parent.id && (leadsAlso(there, top.project ?? '')
-          || ![parent.project, ...(parent.org_leads ?? [])].some((project) => sameProject(project, top.project)))) return there;
+          || !leadsProject(parent, top.project))) return there;
       }
       return parent;
     }

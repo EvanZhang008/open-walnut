@@ -20,6 +20,7 @@
  * from. Every read below that decides the tree reads only those fields
  * (tests/core/task-tree-shape-guard.test.ts fails on a new one).
  */
+import { ledProjectKeys, projectKey } from '../../src/core/inbox-project.js';
 import type { Task } from '../../src/core/types.js';
 import type { TreeAsk } from '../../src/core/same-ask.js';
 import { briefTeam } from '../../src/core/user-status.js';
@@ -41,7 +42,8 @@ export const TREE_SHAPE_FIELDS = [
 export type TasksById = Pick<ReadonlyMap<string, Task>, 'get'>;
 
 export const taskIsOpen = (t: Pick<Task, 'phase' | 'status'>): boolean => t.phase !== 'COMPLETE' && t.status !== 'done';
-const projectKey = (p: string | undefined) => (p ?? '').trim().toLowerCase();
+// The Inbox has one key however it is spelled, and a lead given it leads it, as the module now has it
+// (inbox-project.ts ledProjectKeys): the copy checks how the tree is built, not whose project it is.
 
 /**
  * The teams a task is in, as keys: `root:<id>`, the top-level task it is under (itself when it has
@@ -64,8 +66,7 @@ export function teamKeysOf(task: Task, byId: TasksById, leads: readonly Task[], 
   keys.push(`root:${root.id}`);
   // Its own project only: a subtask filed in another project is that project's, and its top-level
   // task's tree (the root key) already holds it with its own family.
-  const own = projectKey(task.project);
-  for (const l of own ? leadsByProject(leads).get(own) ?? [] : []) {
+  for (const l of leadsByProject(leads).get(projectKey(task.project)) ?? []) {
     if (!keys.includes(`lead:${l.id}`)) keys.push(`lead:${l.id}`);
   }
   return keys;
@@ -83,7 +84,7 @@ function leadsByProject(leads: readonly Task[]): ReadonlyMap<string, readonly Ta
   if (cached && cached.size === leads.length) return cached.byProject;
   const byProject = new Map<string, Task[]>();
   for (const l of leads) {
-    for (const p of new Set([l.project, ...(l.org_leads ?? [])].map(projectKey).filter(Boolean))) {
+    for (const p of ledProjectKeys(l)) {
       (byProject.get(p) ?? byProject.set(p, []).get(p)!).push(l);
     }
   }

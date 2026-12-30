@@ -25,7 +25,7 @@ import type { DirectorChoice, OrgRole, TaskPhase } from '../types.js';
 import { askProjectDisplay } from '../sessions/ask-list.js';
 import { fallbackUserState, storedUserState, type UserState, type UserStatus } from '../user-status.js';
 import { isDirector } from './org-directors.js';
-import { isInboxProject, projectOrInbox } from '../inbox-project.js';
+import { isInboxProject, projectKey, projectOrInbox } from '../inbox-project.js';
 // The team's news (its tasks' own words) rides the same import for the web (@open-walnut/org-tree).
 export * from './team-news.js';
 export * from './instructions-author.js';
@@ -199,11 +199,8 @@ export function isOrgWork(task: Pick<OrgTaskLike, 'org_role' | 'plugin_only' | '
     && !task.title.startsWith('.metadata');
 }
 
-/** A project's key in the org: its name folded, and '' for the Inbox whatever it is called
- *  ('' from an older row, or its name `Inbox`). */
-export function projectKey(project: string | undefined): string {
-  return isInboxProject(project) ? '' : (project ?? '').trim().toLowerCase();
-}
+// A project's key in the org (the web reads it from here).
+export { projectKey };
 
 /** A project as the org names it: its name, and '' for the Inbox (see projectKey). */
 function orgProjectName(project: string | undefined): string {

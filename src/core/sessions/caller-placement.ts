@@ -56,7 +56,7 @@
  * the task beside its parent's folder when it takes the create.
  */
 
-import { isInboxProject, sameProject } from '../inbox-project.js';
+import { isInboxProject, leadsProject, sameProject } from '../inbox-project.js';
 import { CLOUD_MODE } from '../../constants.js';
 import { bus, EventNames } from '../event-bus.js';
 import { isCompanion, isFollower } from '../server-role.js';
@@ -403,8 +403,7 @@ export async function workerMoveRefusal(input: {
   const parent = await taskPlace(parentId);
   // An ask (the Personal AI, Main) files work wherever it belongs: its own project is no team's.
   if (!parent || isAskPlacement(parent)) return null;
-  if (sameProject(input.project, parent.project)) return null;
-  if (parent.org_role === 'lead' && parent.org_leads?.some((p) => sameProject(input.project, p))) return null;
+  if (sameProject(input.project, parent.project) || leadsProject(parent, input.project)) return null;
   const words = typeof input.userWords === 'string' ? input.userWords.replace(/\s+/g, ' ').trim() : '';
   if (words.length >= PROJECT_WORDS_MIN && projectNamedIn(words, isInboxProject(input.project) ? 'Inbox' : input.project)) {
     log.session.info('worker moved to another project as the user asked', {

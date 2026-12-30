@@ -3,7 +3,7 @@
  * (task-tree-index.ts) reads it, and user-status.ts reads that tree through same-ask.ts, so with it
  * there the two were in one import cycle (tests/core/dynamic-import-cycle-ratchet.test.ts).
  */
-import { isInboxProject } from './inbox-project.js';
+import { ledProjectKeys, projectKey } from './inbox-project.js';
 
 /** The fields the Brief's team is read from. */
 export interface BriefTask {
@@ -34,13 +34,12 @@ export function briefTeam<T extends BriefTask>(owner: BriefTask, tasks: readonly
     }
     return false;
   };
-  // Keyed as the Org tree keys projects (org-tree.ts projectKey); the Inbox ('' or `Inbox`) is no one's team.
-  const key = (p: string | undefined) => (isInboxProject(p) ? '' : p!.trim().toLowerCase());
-  const projects = owner.org_role === 'lead'
-    ? new Set([owner.project, ...(owner.org_leads ?? [])].map(key).filter(Boolean)) : null;
+  // The Inbox too, when this lead leads it (inbox-project.ts ledProjectKeys). A router lives in the Inbox
+  // and stands beside the VPs (org-autostart.ts): leading the Inbox puts no one above it.
+  const projects = ledProjectKeys(owner);
   // A plugin's own task (Task.plugin_only) is no one's team: the Brief never names it.
   return tasks.filter((t) => t.id !== owner.id && !t.plugin_only && (
     below(t)
-    || (owner.org_role === 'main' ? t.org_role === 'lead' : !!projects && projects.has(key(t.project)) && t.org_role !== 'main')
+    || (owner.org_role === 'main' ? t.org_role === 'lead' : projects.has(projectKey(t.project)) && t.org_role !== 'main' && t.org_role !== 'router')
   ));
 }

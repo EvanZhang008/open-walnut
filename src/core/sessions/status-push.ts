@@ -24,6 +24,7 @@
  * move in the first BOOT_QUIET_MS (a restart's sessions coming back), is the baseline. Primary only.
  */
 import { tasksByIdOf } from '../task-tree-index.js';
+import { leadsProject } from '../inbox-project.js';
 import { log } from '../../logging/index.js';
 import { bus, EventNames, type BusEvent } from '../event-bus.js';
 import { isProgramRunTask, type SessionRecord, type Task } from '../types.js';
@@ -222,9 +223,8 @@ export async function followContext(all: readonly Task[]): Promise<{
   }
   const byId = tasksByIdOf(all);
   const main = all.find((t) => t.org_role === 'main' && openTask(t));
-  const { projectKey } = await import('../org/org-tree.js');
   const vpOf = (task: Task): Task | undefined => all.find((t) => t.org_role === 'lead' && openTask(t) && t.id !== task.id
-    && [t.project, ...(t.org_leads ?? [])].some((p) => projectKey(p) === projectKey(task.project)));
+    && leadsProject(t, task.project));
   return { byId, vpOf, main };
 }
 

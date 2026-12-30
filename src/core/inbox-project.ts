@@ -29,6 +29,31 @@ export function sameProject(a: string | null | undefined, b: string | null | und
   return projectOrInbox(a).toLowerCase() === projectOrInbox(b).toLowerCase();
 }
 
+/** A project's key wherever tasks are matched to their lead: its name folded, and '' for the Inbox
+ *  whatever it is called ('' from an older row, or its name `Inbox`). */
+export function projectKey(project: string | null | undefined): string {
+  return isInboxProject(project) ? '' : (project ?? '').trim().toLowerCase();
+}
+
+/**
+ * The keys of every project a lead leads: its own, and the ones the user put under it
+ * (Task.org_leads). Read by whatever matches a task to its lead by project: the status line's lead,
+ * a Brief's team and who may answer for a task (ask-answer.ts standsAbove), so none refuses a lead
+ * another names. The Inbox is a project like any other here: led by the lead it was given to. A
+ * blank name on the lead is no project, never the Inbox. Empty for a task that is no lead. A lead
+ * whose own project went under another VP still holds it here until it closes; which of the two
+ * leads it NOW is org-tree.ts pickLead. Pure.
+ */
+export function ledProjectKeys(lead: { project?: string; org_role?: string; org_leads?: readonly string[] }): ReadonlySet<string> {
+  if (lead.org_role !== 'lead') return new Set();
+  return new Set([lead.project, ...(lead.org_leads ?? [])].filter((p) => !!p?.trim()).map(projectKey));
+}
+
+/** Whether `lead` leads `project` (ledProjectKeys). */
+export function leadsProject(lead: { project?: string; org_role?: string; org_leads?: readonly string[] }, project: string | null | undefined): boolean {
+  return ledProjectKeys(lead).has(projectKey(project));
+}
+
 /**
  * The project as the frozen /api/v1 says it (docs/reference/api-v1.md): `""` for the Inbox, as
  * before it was a project, so an installed phone app that shows one fixed Inbox entry and

@@ -9,7 +9,7 @@ export const DONE_LOOKBACK_MS = 8 * 24 * 3600_000;
 
 /**
  * The tasks a node manages, as its Brief counts them (brief-team.ts briefTeam: a VP's projects and
- * what was put below it; the CEO's VPs and what is below it; the Inbox is no one's team), less
+ * what was put below it; the CEO's VPs and what is below it), less
  * Walnut's own agent tasks and work done more than DONE_LOOKBACK_MS ago. Only tasks of the node's own
  * incoming-item area (router/same-area.ts): a lesson from one area's words never reaches another's.
  */
@@ -21,8 +21,8 @@ export function managedTasks(node: Task, all: readonly Task[], nowMs = Date.now(
 
 /**
  * The node whose team guidance a task's session reads, the inverse of managedTasks for the common
- * case: a VP's for its projects' tasks, the CEO's for a VP. None for the CEO itself, a task in the
- * Inbox or a project no VP leads, a plugin's or Walnut's own agent task.
+ * case: a VP's for its projects' tasks, the CEO's for a VP. None for the CEO itself, a task in a
+ * project no VP leads (the Inbox too), a plugin's or Walnut's own agent task.
  */
 export function managerOf<T extends Task>(task: Task, all: readonly T[]): T | undefined {
   if (task.org_role === 'main' || isPluginOnlyTask(task) || task.walnut_agent) return undefined;

@@ -31,6 +31,7 @@
 import { createHash } from 'node:crypto';
 import { log } from '../../logging/index.js';
 import type { Task } from '../types.js';
+import { leadsProject } from '../inbox-project.js';
 import { leadsOthers, type LeaderTask } from './leads-others.js';
 import { buildWalnutMessage } from '../peers/walnut-message-tag.js';
 import { QUIET_NOTE_KEY } from '../sessions/held-notices-store.js';
@@ -81,8 +82,7 @@ export function directionLeadOf<T extends OrgTask>(
   if (lineOf(lead.id, tasks).has(from.id)) return null;
   if (teamLead?.lead.id === lead.id && teamLead.team.has(from.id)) return null;
   // A VP's team is every task of the projects it leads, its own subtasks or not (org-tree.ts).
-  if (lead.org_role === 'lead' && !from.org_role && from.project !== undefined
-    && [lead.project, ...(lead.org_leads ?? [])].includes(from.project)) return null;
+  if (!from.org_role && from.project !== undefined && leadsProject(lead, from.project)) return null;
   if (!isLeader(from, tasks)) return null;
   return lead;
 }

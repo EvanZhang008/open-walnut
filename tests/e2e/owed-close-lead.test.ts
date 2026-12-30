@@ -131,6 +131,40 @@ describe('a VP leading the task\'s project for the user settles with a reason', 
   }, 60_000)
 })
 
+describe('a VP the user put the Inbox under stands above its tasks like any project\'s', () => {
+  // The Inbox was "no one's team" to the check alone: the refusal named this same VP as the one who may settle.
+  it('it settles the not-done lines and answers the ask in the user\'s place; a peer in the Inbox may not', async () => {
+    const vp = await vpOf('Inbox')
+    const peer = await withSession('Inbox peer', 'Inbox')
+    const { task } = await withSession('Inbox finding', 'Inbox')
+    expect(task.project).toBe('Inbox')
+    expect(task.parent_task_id).toBeUndefined()
+    await updateTaskRaw(task.id, { note: NOTE('[WAIT] You: say whether the old plan is still wanted') }, { emitEvent: true })
+    const outsider = await withSession('Peer', `Elsewhere ${n}`)
+    expect((await json('POST', `/api/v1/tasks/${task.id}/complete`, {}, outsider.sid)).status).toBe(409)
+    const settle = (sid: string) => json('POST', `/api/v1/tasks/${task.id}/not-done`, { how: 'dropped', note: 'The old plan was replaced; nothing is left to say.' }, sid)
+    const refused = await settle(peer.sid)
+    expect(refused.status).toBe(409)
+    expect(await refused.json()).toMatchObject({ error: { code: 'not_above' } })
+    const settled = await settle(vp.sid)
+    expect(settled.status, await settled.clone().text()).toBe(200)
+    expect((await getTask(task.id)).result_report?.owed?.settled?.how).toBe('dropped')
+
+    const asking = await withSession('Inbox question', 'Inbox')
+    await updateTaskRaw(asking.task.id, {
+      phase: 'NEED_ACTION', status_report: { state: 'needs', ask: 'Which of the two lists is final?', at: new Date().toISOString() },
+    } as never, { emitEvent: true })
+    await syncUserStatuses(null)
+    const byPeer = await answerAsk(asking.task, peer.sid, 'The second list.')
+    expect(byPeer.status).toBe(409)
+    expect(await byPeer.json()).toMatchObject({ error: { code: 'not_above' } })
+    const byVp = await answerAsk(asking.task, vp.sid, 'The second list is final.')
+    expect(byVp.ok, await byVp.clone().text()).toBe(true)
+    await syncUserStatuses(null)
+    expect((await getTask(asking.task.id)).user_status?.state).not.toBe('needs')
+  }, 60_000)
+})
+
 describe('an answer given in the user\'s place to the held ask ends the hold', () => {
   it('the VP answers it with answers_ask: off his Needs you, and the task\'s own close goes through', async () => {
     const project = 'Imports answered'

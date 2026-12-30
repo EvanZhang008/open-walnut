@@ -16,6 +16,7 @@ import { matterIndex, type MatterIndex } from './ask-matter.js';
 import { relativeAsksTeammates } from './same-ask-tree.js';
 import { foldOf } from './same-ask.js';
 import { isFrozenList } from '../lib/frozen-list.js';
+import { ledProjectKeys } from './inbox-project.js';
 import { tasksByIdOf } from './task-tree-index.js';
 
 export interface BoardFacts {
@@ -73,10 +74,7 @@ export function buildBoardFacts(everything: readonly Task[], orgOn: boolean): Bo
   for (const t of everything) {
     // With the org off no VP or Main hears a task (status-push.ts followContext), so none takes its failure.
     if (!orgOn || t.org_role !== 'lead' || closed(t)) continue;
-    for (const p of [t.project, ...(t.org_leads ?? [])]) {
-      const key = (p ?? '').trim().toLowerCase();
-      if (key) projectLeads.add(key);
-    }
+    for (const key of ledProjectKeys(t)) projectLeads.add(key);
   }
   const sameAskFollowers = new Map<string, string[]>();
   for (const t of everything) {

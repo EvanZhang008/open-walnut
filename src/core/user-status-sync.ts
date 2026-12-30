@@ -40,6 +40,7 @@ import { answeredAbove, answerFor, answersOf, askKey, foldOf, foldSameAsk, asked
 import { groupByParent, relativeAsksOver, tasksByIdOf, tasksByParentOf, treeAround } from './same-ask-tree.js';
 import { boardFactsOf, boardIdsOf, childrenInPass, layeredTasksById, seenInPass, waitsBehind, type ChildrenOf, type PassOverlay } from './board-status-facts.js';
 import { sameTaskArea } from './router/same-area.js';
+import { projectKey } from './inbox-project.js';
 import { askMatter, matterNamedIn, sharedMatter, type MatterIndex } from './ask-matter.js';
 import { openOwed, owedToHim } from './peers/structured-reply.js';
 import { isTaskPointer, ownerChain, pointedLettersOf, foldKept, resolveDecisionOwner, toldAnswered } from './decision-owner.js';
@@ -1086,7 +1087,7 @@ export function statusInputOf(task: Task, facts: StatusFacts, nowMs = Date.now()
     endpointWait: main?.endpointWait ?? null,
     usageLimit: main?.usageLimit ?? null,
     hostDown: main?.hostDown ?? null,
-    projectLead: !!facts.projectLeads?.has((task.project ?? '').trim().toLowerCase()) && task.org_role !== 'lead',
+    projectLead: !!facts.projectLeads?.has(projectKey(task.project)) && task.org_role !== 'lead',
     hasMain: !!facts.hasMain,
     autoRetryAt: main?.autoRetryAt ?? null,
     undeliveredMessage: undelivered?.reason ?? null,
