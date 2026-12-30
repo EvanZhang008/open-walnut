@@ -76,7 +76,7 @@ export const LOCAL_BROAD_SCAN_MS = 15_000
  */
 export const LOCAL_MAX_FILES = 100
 /** Where the local layer's left-over files run: never a reason to run more here. */
-export const LEFT_TO_LAND = 'the land runs the guard tests among them and the deep test runs them all after it; no need to run them here'
+export const LEFT_TO_LAND = 'the land runs the guards among them that are likely to turn red (scripts/land-shallow.mjs), and the deep test runs them all after it; no need to run them here'
 export const UNMEASURED_SCAN_MS = 400
 /** The land layer runs scan tests up to this long. */
 export const LAND_SCAN_MAX_MS = 6000
@@ -181,10 +181,13 @@ const WHOLE_TREE_LIST = /\[\s*['"]ls-files['"](?:\s*,\s*['"]-[^'"]*['"])*\s*\]|\
 // read as those files only, a land that changed another file of web/src skipped it and the deep
 // test turned red).
 const GLOB_LITERAL = /['"`](?::\([\w,-]+\))?((?:\.\.?\/)*[\w.@-][\w.@/-]*)\/[^'"`\s]*[*?[{][^'"`\s]*['"`]/g
+// A path after a folder a template puts first: `${process.cwd()}/web/src/pages/${f}` reads web/src/pages.
+const TEMPLATE_PATH = /`\$\{[^}`]*\}\/([\w.@-][\w.@/-]*)/g
 export function scanPaths(text) {
   if (WHOLE_TREE_LIST.test(text)) return []
   const out = new Set()
   for (const m of text.matchAll(/['"`]((?:\.\.?\/)*[\w.@-][\w.@/-]*)['"`]/g)) { const p = tidy(m[1]); if (TOP_DIR.test(p)) out.add(p) }
+  for (const m of text.matchAll(TEMPLATE_PATH)) { const p = tidy(m[1]); if (TOP_DIR.test(p)) out.add(p) }
   for (const m of text.matchAll(/join\(([^()]*)\)/g)) {
     const p = [...m[1].matchAll(/['"`]([\w.@/-]+)['"`]/g)].map((x) => tidy(x[1])).filter(Boolean).join('/')
     if (TOP_DIR.test(p)) out.add(p)
@@ -192,6 +195,31 @@ export function scanPaths(text) {
   // Only beside a path the test names: a test that names none reaches every change already, and a
   // directory read from a glob never narrows that (the test may read files no literal names).
   if (out.size) for (const m of text.matchAll(GLOB_LITERAL)) { const p = tidy(m[1]); if (TOP_DIR.test(p)) out.add(p) }
+  return [...out]
+}
+/** What a module declares as `name`, whole, with the capital-letter constants it uses (`walk(SRC)`). */
+function declared(text, name, depth = 1) {
+  const at = text.search(new RegExp(`^(?:export )?(?:async )?(?:const|let|function) ${name.replace(/\$/g, '\\$')}\\b`, 'm'))
+  if (at < 0) return ''
+  const rest = text.slice(at), end = rest.slice(1).search(/^(?:export |const |let |function |async |\/\*\*|\/\/)/m)
+  const own = end < 0 ? rest : rest.slice(0, end + 1)
+  return depth ? own + [...new Set(own.match(/\b[A-Z][A-Z0-9_]{2,}\b/g) ?? [])].filter((n) => n !== name).map((n) => declared(text, n, depth - 1)).join('\n') : own
+}
+/**
+ * The paths a scan test reads: those its own text names, and those behind what it imports from the test
+ * helpers. One that walks web/src as `walk(WEB_SRC)` names that folder in the helper only.
+ */
+export function readsOf(file, text, read) {
+  const own = scanPaths(text)
+  if (!own.length) return own
+  const out = new Set(own)
+  for (const m of text.matchAll(/^import \{([^}]*)\} from ['"](\.\.?\/[^'"]+)['"]/gm)) {
+    const at = path.join(path.dirname(file), m[2]).replace(/\.js$/, '')
+    if (!at.startsWith('tests/')) continue
+    let t = ''
+    try { t = read(`${at}.ts`) } catch { continue }
+    for (const n of m[1].split(',')) for (const p of scanPaths(declared(t, n.trim().split(' ')[0]))) out.add(p)
+  }
   return [...out]
 }
 // A top directory, or web/src: a scan test over one of these reaches every change under it.
@@ -208,7 +236,7 @@ export function scanReach(changed, paths) {
   for (const c of changed) {
     const stem = c.replace(/\.[^./]+$/, '')
     for (const p of paths) {
-      if (p === c || p === stem) return 'near'
+      if (p === c || p.replace(/\.js$/, '') === stem) return 'near'
       if (c.startsWith(p + '/')) { if (BROAD_DIR(p)) broad = true; else return 'near' }
     }
   }
@@ -339,7 +367,7 @@ export function scopedLayer(layer, changed, { universe = quickUniverse(), slow =
     const cache = read ? new Map() : pathsCache
     const reader = read ?? ((f) => fs.readFileSync(path.join(ROOT, f), 'utf8'))
     const pathsOf = (f) => {
-      if (!cache.has(f)) { let t = ''; try { t = reader(f) } catch { /* gone */ } cache.set(f, scanPaths(t)) }
+      if (!cache.has(f)) { let t = ''; try { t = reader(f) } catch { /* gone */ } cache.set(f, readsOf(f, t, reader)) }
       return cache.get(f)
     }
     const broad = []
@@ -358,7 +386,7 @@ export function scopedLayer(layer, changed, { universe = quickUniverse(), slow =
   // reason: one an earlier pass took (the change edits it, or a file it imports or names) keeps
   // that pass's reason, and land-guards takes a file of the land layer for a quick guard when its
   // source is a scan test (isScanTest), whatever reason stands here.
-  if (layer === 'land') for (const f of listedScans) if (scanReach(changed, scanPaths(textOf(f))) !== null) add(f, 'scan test')
+  if (layer === 'land') for (const f of listedScans) if (scanReach(changed, readsOf(f, textOf(f), textOf)) !== null) add(f, 'scan test')
   // After the scan tests: a reader that is a scan test keeps that reason (land-guards picks the
   // land layer's scan tests by it). No count cap: they reach the change only through the registry.
   for (const [f, r] of viaRegistry) if (inTier.has(f)) { if (cost(durations, f) <= fileMaxMs) add(f, r, true); else if (!why.has(f)) leftToGate.push(f) }
