@@ -233,12 +233,15 @@ export function leanForRow<T extends object>(routine: T): T {
     ...(job.state ? {
       state: {
         ...state,
-        ...(Array.isArray(state.fireLog) ? { fireLog: state.fireLog.map(leanEntry) } : {}),
-        ...(Array.isArray(state.checkLog) ? { checkLog: state.checkLog.map(leanEntry) } : {}),
+        ...(Array.isArray(state.fireLog) ? { fireLog: leanRows(state.fireLog) } : {}),
+        ...(Array.isArray(state.checkLog) ? { checkLog: leanRows(state.checkLog) } : {}),
       },
     } : {}),
   } as unknown as T
 }
+
+/** The same rows in the same order, each without its long text: a copy to show, never stored. */
+const leanRows = (rows: readonly AuditEntry[]): AuditEntry[] => rows.map(leanEntry)
 
 function leanEntry(entry: AuditEntry): AuditEntry {
   const { injected: _injected, delivery, ...rest } = entry

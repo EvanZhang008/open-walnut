@@ -15,7 +15,8 @@ const MAX = TRIGGER_FIRE_LOG_MAX;
 
 /** The writers a fireLog may be set from: each folds an outcome that came before its fire's row. */
 // withFireAnswer only sets a field on a row already there (routines/trigger-answers.ts): it adds none, so nothing waits to fold.
-const FIRE_LOG_WRITERS = new Set(['appendFireRow', 'mergeRunOutcome', 'mergeFireAttempt', 'withFireAnswer']);
+// leanRows (ops/trigger-list-rows.ts) copies the rows for a short answer, one for one: it adds none and stores nothing.
+const FIRE_LOG_WRITERS = new Set(['appendFireRow', 'mergeRunOutcome', 'mergeFireAttempt', 'withFireAnswer', 'leanRows']);
 /** The two that may append on their own: appendFireRow is the fold, mergeRunOutcome keeps an early outcome apart. */
 const APPENDERS = new Set(['appendFireRow', 'mergeRunOutcome']);
 
