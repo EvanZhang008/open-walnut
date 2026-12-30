@@ -21,6 +21,7 @@ import { daemonTwinsReadyWithin, onDaemonTwinsChange } from '../hosts/daemon-twi
 import { hostsWithoutOwn } from '../hosts/this-machine-row.js'
 import { COMMAND_PROVIDER_ID, type ExposeProviderDefinition } from '../expose/types.js'
 import { followerOnByDefault } from './follower-default.js'
+import { unsaidKeepsNothing } from '../hosts/new-host-keep.js'
 import type { Config } from '../types.js'
 import { onPluginsKeepingTasksChanged } from '../plugins/plugin-task-visibility.js'
 
@@ -189,12 +190,12 @@ export function withThisWalnutTunnel(
  */
 export function hostServerSettingsOf(
   hostKey: string,
-  config: Pick<Config, 'hosts' | 'expose' | 'net' | 'experimental' | 'leader_switch'>,
+  config: Pick<Config, 'hosts' | 'hosts_found' | 'expose' | 'net' | 'experimental' | 'leader_switch'>,
   lookup: (id: string, command?: CommandProviderConfig) => ExposeProviderDefinition | null = getExposeProvider,
 ): HostServerSettings | null {
   const host = config.hosts && Object.hasOwn(config.hosts, hostKey) ? config.hosts[hostKey] : undefined
   if (!host) return null
-  return withThisWalnutTunnel(hostKey, hostServerSettingsFrom(host.server, host.server_program, followerOnByDefault(host)), config, lookup)
+  return withThisWalnutTunnel(hostKey, hostServerSettingsFrom(host.server, host.server_program, followerOnByDefault(host, unsaidKeepsNothing(config, hostKey))), config, lookup)
 }
 
 /**

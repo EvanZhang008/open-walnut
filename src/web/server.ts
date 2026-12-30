@@ -4280,6 +4280,17 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
   } catch (err) {
     log.web.warn('found hosts: settle failed', { error: err instanceof Error ? err.message : String(err) })
   }
+  // Which hosts keep copies as they did, and which are new and keep none (core/hosts/new-host-keep.ts):
+  // before anything dials one, and again at each config change (a row written by hand, the experiment turned on).
+  if (!isFollower()) {
+    const settleHosts = async (): Promise<void> => {
+      try { await (await import('../core/hosts/new-host-keep.js')).settleNewHosts() } catch (err) {
+        log.web.warn('new hosts: settle failed', { error: err instanceof Error ? err.message : String(err) })
+      }
+    }
+    await settleHosts()
+    bus.subscribe('new-host-keep', () => { void settleHosts() }, { global: true, interest: [EventNames.CONFIG_CHANGED] })
+  }
 
   // The Approvals switch Walnut set last (core/approvals/ask-me.ts), read before the first request:
   // until it is, config.yaml alone would decide, and an off Walnut did not sign could read as off.

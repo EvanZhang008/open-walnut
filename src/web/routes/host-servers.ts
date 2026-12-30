@@ -30,6 +30,7 @@ import { listExposeProviders } from '../../core/expose/registry.js'
 import { EXPOSE_PROVIDER_ID } from '../../core/expose/types.js'
 import { getHostServerManager, hostServerSettingsFrom, withThisWalnutTunnel } from '../../core/host-server/index.js'
 import { followerChosenBy, followerOnByDefault } from '../../core/host-server/follower-default.js'
+import { unsaidKeepsNothing } from '../../core/hosts/new-host-keep.js'
 import { emitConfigChanged } from '../../core/config-broadcast.js'
 import { log } from '../../logging/index.js'
 import { DEFAULT_COPY_CHOICE, copyChoiceChanged, copyChoiceFrom } from '../../core/replication/kinds/copy-kind.js'
@@ -66,7 +67,7 @@ async function hostEntry(hostKey: string) {
   const config = await getConfig()
   const host = config.hosts?.[hostKey]
   if (!host || host.cloud_box) return null
-  const own = hostServerSettingsFrom(host.server, undefined, followerOnByDefault(host))
+  const own = hostServerSettingsFrom(host.server, undefined, followerOnByDefault(host, unsaidKeepsNothing(config, hostKey)))
   // This Walnut's tunnel placed (Open from a browser): the host that carries it runs a server.
   const settings = withThisWalnutTunnel(hostKey, own, config)
   // The host's own tunnel as set (the carried one is this computer's, set in Open from a browser),

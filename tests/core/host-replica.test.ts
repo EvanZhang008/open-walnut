@@ -29,7 +29,7 @@ vi.mock('../../src/core/skill-store.js', () => ({
 }))
 
 import { NOTES_DIR, MEMORY_FILE, WALNUT_HOME } from '../../src/constants.js'
-import { hostKeepFor, noteEntries, syncHostReplica, forgetHostReplica, sha12, _resetHostReplicaForTesting, _hostReplicaSavedForTesting, type ReplicaTarget } from '../../src/core/host-replica.js'
+import { hostKeepFor, noteCopies, noteEntries, syncHostReplica, forgetHostReplica, sha12, _resetHostReplicaForTesting, _hostReplicaSavedForTesting, type ReplicaTarget } from '../../src/core/host-replica.js'
 import { createHostReplica } from '../../src/providers/host-replica-core.js'
 import type { Config } from '../../src/core/types.js'
 
@@ -130,6 +130,37 @@ describe('what a host keeps', () => {
 })
 
 describe('a round', () => {
+  it('a machine added while new machines keep no notes: its notes copy is empty, whatever its row left out', async () => {
+    const rule = { experimental: { new_hosts_keep_no_notes: true }, hosts_found: { kept_as_before: ['oldbox'] } }
+    for (const hosts of [{ devbox: { hostname: 'h' } }, {}]) {
+      config = { ...rule, hosts } as unknown as Config
+      await syncHostReplica(target)
+      expect(calls.filter((c) => c.params.kind === 'notes').every((c) => c.cmd === 'replica.drop')).toBe(true)
+      expect(daemon.status(WALNUT_HOME).notes.entries).toBe(0)
+      expect(read('note_read', { path: 'Projects/Retro' })?.ok ?? false).toBe(false)
+    }
+    // One that was there before the rule keeps its copy.
+    config = { ...rule, hosts_found: { kept_as_before: ['devbox'] }, hosts: { devbox: { hostname: 'h' } } } as unknown as Config
+    await syncHostReplica(target)
+    expect(daemon.status(WALNUT_HOME).notes.entries).toBeGreaterThan(0)
+  })
+
+  it('where the notes are is read from what each machine took, its row gone or not, until it dropped them', async () => {
+    config = { hosts: { devbox: { hostname: 'h', keep: { notes: false } } } } as unknown as Config
+    await syncHostReplica(target)
+    expect(await noteCopies()).toEqual([])
+    config = { hosts: {} } as unknown as Config
+    await syncHostReplica(target)
+    expect(await noteCopies()).toEqual([{ host: 'devbox', asOf: expect.any(Number) }])
+    // After a restart it is read back from disk.
+    await _hostReplicaSavedForTesting()
+    _resetHostReplicaForTesting()
+    expect(await noteCopies()).toEqual([{ host: 'devbox', asOf: expect.any(Number) }])
+    config = { hosts: { devbox: { hostname: 'h', keep: { notes: false } } } } as unknown as Config
+    await syncHostReplica(target)
+    expect(await noteCopies()).toEqual([])
+  })
+
   it('first round copies every kind; the next sends nothing; reads work from the copy', async () => {
     const results = await syncHostReplica(target)
     expect(results.map((r) => `${r.kind}:${r.action}`)).toEqual(['notes:synced', 'memory:synced', 'skills:synced'])

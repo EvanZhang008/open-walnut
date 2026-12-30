@@ -62,8 +62,12 @@ async function editRow(name: string, edit: (row: Row) => Row | null): Promise<bo
 export const POD_ROW = { server: { enabled: false }, keep: { notes: false, memory: false, attachments: false } }
 
 export async function markPodRow(name: string, mark: { backend: string; task?: string; controller?: boolean }): Promise<void> {
-  const own = mark.task ? POD_ROW : {}
-  await editRow(name, (r) => (JSON.stringify({ ...r, pod: mark, ...own }) === JSON.stringify(r) ? null : { ...r, pod: mark, ...own }))
+  await editRow(name, (r) => {
+    // A controller runs no session, so it needs no copy either; what its row says already (the person's choice) stays.
+    const own = mark.task ? POD_ROW : { server: { ...POD_ROW.server, ...(r.server as object) }, keep: { ...POD_ROW.keep, ...(r.keep as object) } }
+    const next = { ...r, pod: mark, ...own }
+    return JSON.stringify(next) === JSON.stringify(r) ? null : next
+  })
 }
 
 /** Off: nothing dials it, and its link ends. On: dialled now. Only a pod's own row. */

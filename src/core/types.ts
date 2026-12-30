@@ -1613,8 +1613,8 @@ export interface AgentConfig {
 }
 
 /** What a replica keeps a read copy of (hosts.<key>.keep, cloud_bridge.keep; core/host-replica.ts).
- *  Each is on unless set false (a host added now is written with `notes: false`,
- *  core/hosts/new-host-keep.ts); a kind turned off is removed from the replica, and what is
+ *  Each is on unless set false (a host added now is written with `notes: false`, and one
+ *  that says nothing keeps no notes: core/hosts/new-host-keep.ts); a kind turned off is removed from the replica, and what is
  *  not kept is answered by this Mac. A host's own work (its sessions, their tasks, triggers,
  *  the team Board, replies) is always kept. */
 export interface ReplicaKeepConfig {
@@ -2101,6 +2101,9 @@ export interface Config {
   hosts_found?: {
     /** When Walnut started asking (ISO time). */
     asking_since?: string;
+    /** Every host there when `new_hosts_keep_no_notes` was turned on: they keep the copies they had. A row
+     *  of another name that says nothing keeps none (core/hosts/new-host-keep.ts). Gone with the experiment. */
+    kept_as_before?: string[];
   };
   /** First-run setup (core/first-run.ts): written once, into the config.yaml a fresh
    *  install creates. A config without it (every install from before) is never asked. */

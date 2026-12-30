@@ -92,4 +92,15 @@ describe('the section 13 status fields', () => {
     const tasks = body.targets.find((t) => t.id === 'host:devbox')!.kinds.find((k) => k.kind === 'tasks')!
     expect(typeof tasks.ageMs).toBe('number')
   })
+
+  it('noteCopies names every machine that took the notes and never dropped them, one with no row too', async () => {
+    const fs = await import('node:fs/promises')
+    const { WALNUT_HOME, CONFIG_FILE } = await import('../../../src/constants.js')
+    const dir = `${WALNUT_HOME}/cache/host-replica`
+    await fs.mkdir(dir, { recursive: true })
+    await fs.writeFile(CONFIG_FILE, 'version: 1\nhosts:\n  devbox:\n    hostname: dev.example.test\n')
+    await fs.writeFile(`${dir}/taken.json`, JSON.stringify({ 'devbox\u0000notes': 'aaaaaaaaaaaa', 'devbox\u0000memory': 'cccccccccccc', 'pod-gone\u0000notes': 'bbbbbbbbbbbb', '#note-reads': { bbbbbbbbbbbb: { rule: 1, walkedAt: NOW } } }))
+    const body = await (await fetch(`http://127.0.0.1:${port}/api/replicas/status`)).json() as { noteCopies: unknown }
+    expect(body.noteCopies).toEqual([{ host: 'devbox', asOf: null, known: true }, { host: 'pod-gone', asOf: NOW, known: false }])
+  })
 })

@@ -201,6 +201,9 @@ function moveConfig(home: string, o: MachineFactsInput, kept: { localCaps: strin
         : { hostname: doorHostname(o.oldMachine), label: o.oldMachine, transport: DOOR_TRANSPORT, enabled: true }))
       oldKey = addedRow = o.oldMachine
       changed = true
+      // It led until now, so it holds everything already: no new machine that keeps no copy (hosts/new-host-keep.ts).
+      const kept = doc.getIn(['hosts_found', 'kept_as_before'], true)
+      if (YAML.isSeq(kept)) kept.add(doc.createNode(o.oldMachine))
     }
   }
   let homeless: string[] = []

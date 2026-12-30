@@ -21,8 +21,13 @@ import { foundHostUnadopted } from '../hosts/found-hosts.js'
 
 type HostRow = NonNullable<Config['hosts']>[string]
 
-/** Whether a host with no stored choice of its own runs a follower. */
-export function followerOnByDefault(host: HostRow | null | undefined): boolean {
+/**
+ * Whether a host with no stored choice of its own runs a follower. `keepsNothing`: a machine added since
+ * new machines keep no copy of the user's data (hosts/new-host-keep.ts unsaidKeepsNothing), which a
+ * follower would hold.
+ */
+export function followerOnByDefault(host: HostRow | null | undefined, keepsNothing = false): boolean {
+  if (keepsNothing) return false
   if (!host || host.cloud_box || host.enabled === false) return false
   return !foundHostUnadopted(host)
 }

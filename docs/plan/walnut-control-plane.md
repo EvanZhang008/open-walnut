@@ -169,6 +169,18 @@ the companion's bridge can neither send nor read a copy. An old daemon (no
 `host-replica-v1`) keeps no copy and is never sent one. The same rule for every
 replica and every copy kind: docs/plan/walnut-companion-unified-replica.md, 4f.
 
+A machine added while the experiment `new_hosts_keep_no_notes` is on keeps no notes and runs no
+Walnut of its own (which would copy the tasks, conversations, inbox and search index) until the person
+turns either on: the row says so from its first write, a row that says nothing (written by hand, or no
+row at all) counts as off, and the hosts there when the experiment came on
+(`hosts_found.kept_as_before`) keep what they had (`core/hosts/new-host-keep.ts`). Pods and their
+controllers keep no memory either (`core/pods/host.ts` POD_ROW).
+
+**Which machines hold notes is read from what each took, never from a list of hosts**: the lists leave
+out pods, machines asleep and rows that are gone, whose disks may still hold a copy.
+`GET /api/replicas/status` answers it as `noteCopies` (`core/host-replica.ts`), and
+`host-replica/<walnut>/notes/index.json` in the host's data folder is what one disk holds.
+
 A host replica (a Walnut server on the host, `WALNUT_ROLE=replica`) reads its
 memory and skills from this copy too, through the follower link
 (`replica.list/readMany {kind}`, `replica-reads-v1`; `replica/host-copy-reads.ts`),

@@ -1231,9 +1231,9 @@ export const EXPERIMENTAL_FEATURES = [
   {
     id: 'new_hosts_keep_no_notes',
     category: 'notes',
-    name: 'New machines keep no copy of your notes',
-    summary: 'A machine you add from now on keeps no copy of your notes unless you turn it on for it.',
-    description: 'Your notes are plain files, so each machine that keeps a copy is one more place they can be read. With this on, a machine you add starts with its Notes switch off, and a session there reads, searches and writes notes on your main computer, or on your cloud companion while your computer is away. Machines you have already keep what they have. With no cloud companion, notes cannot be read there while your computer is away.',
+    name: 'New machines keep no copy of your data',
+    summary: 'A machine you add from now on keeps no copy of your notes, tasks, conversations or inbox unless you turn it on for it.',
+    description: 'Your notes and conversations are plain files, so each machine that keeps a copy is one more place they can be read. With this on, a machine you add starts with its Notes switch and its Run Walnut switch off: it runs your sessions, keeps your memory and skills, and nothing else of yours. A session there reads the rest from your main computer, and its notes from your cloud companion while your computer is away. Machines you have already keep what they have. With no cloud companion, notes cannot be read there while your computer is away.',
     default: false,
   },
   {

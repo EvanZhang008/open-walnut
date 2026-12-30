@@ -32,10 +32,16 @@ describe('its row', () => {
     await setPodRowOn('pod-a', false).catch(() => {})
     expect((doc.now.hosts as Record<string, { enabled: boolean }>)['pod-a'].enabled).toBe(false)
   })
-  it('a mark already there is not written again', async () => {
-    doc.now = { hosts: { ctl: { pod: { backend: 'one', controller: true } } } }
+  it('a controller keeps no copy either: what its row leaves unsaid is written once, what it says stays', async () => {
+    doc.now = { hosts: { ctl: { pod: { backend: 'one', controller: true } }, own: { keep: { memory: true } } } }
     await markPodRow('ctl', { backend: 'one', controller: true })
-    expect(doc.writes).toBe(0)
+    await markPodRow('ctl', { backend: 'one', controller: true })
+    expect(doc.writes).toBe(1)
+    await markPodRow('own', { backend: 'one', controller: true })
+    expect(doc.now.hosts).toMatchObject({
+      ctl: { server: { enabled: false }, keep: { notes: false, memory: false, attachments: false } },
+      own: { server: { enabled: false }, keep: { notes: false, memory: true, attachments: false } },
+    })
   })
   it('a task\'s pod that joined with no mark gets all of it, once: no server of its own, no copy of the user\'s notes', async () => {
     doc.now = { hosts: { 'pod-a': { endpoint: 'e1', enabled: true } } }

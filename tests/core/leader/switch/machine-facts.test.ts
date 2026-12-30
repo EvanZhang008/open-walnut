@@ -46,6 +46,15 @@ const read = (h: string, alias: string) => JSON.parse(fs.readFileSync(path.join(
 const config = (h: string) => YAML.parse(fs.readFileSync(path.join(h, 'config.yaml'), 'utf8'))
 
 describe('moveMachineFacts', () => {
+  it('the old leader is no new machine: with the rule that new machines keep no copy, its row is one of those from before', () => {
+    const h = home('kept', { hosts_found: { kept_as_before: ['box'] }, hosts: { box: { hostname: 'box.walnut-net.invalid', transport: 'net', endpoint: 'bbb' } } })
+    expect(moveMachineFacts(h, 's1', { oldMachine: 'mac', newMachine: 'box', oldEndpoint: 'AAA' }).addedRow).toBe('mac')
+    expect(config(h).hosts_found).toEqual({ kept_as_before: ['box', 'mac'] })
+    const none = home('unkept', { hosts: { box: { hostname: 'box.walnut-net.invalid', transport: 'net', endpoint: 'bbb' } } })
+    moveMachineFacts(none, 's1', { oldMachine: 'mac', newMachine: 'box', oldEndpoint: 'AAA' })
+    expect(config(none).hosts_found).toBeUndefined()
+  })
+
   it('the old leader\'s own description goes to its host key, the new machine\'s becomes __local__', () => {
     const h = home('a', { local_capabilities: ['browser', 'calendar'], hosts: { box: { hostname: 'box.walnut-net.invalid', transport: 'net', endpoint: 'bbb', capabilities: ['gpu'] } } })
     const r = moveMachineFacts(h, 's1', { oldMachine: 'mac', newMachine: 'box', oldEndpoint: 'AAA' })

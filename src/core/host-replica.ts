@@ -34,6 +34,7 @@ import path from 'node:path'
 import crypto from 'node:crypto'
 import { WALNUT_HOME } from '../constants.js'
 import { notesRoot } from './notes/note-paths.js'
+import { unsaidKeepsNothing } from './hosts/new-host-keep.js'
 import { log } from '../logging/index.js'
 import type { Config } from './types.js'
 import { _resetAttachmentReplicaForTesting, forgetAttachments, syncAttachments } from './attachment-replica.js'
@@ -96,12 +97,14 @@ export function keepSettingsOf(config: Config, hostKey: string, opts: { companio
   // Before a second alias's link is confirmed as this daemon, rows with one address count as one machine
   // (2026-12: such an alias, its row saying nothing, put back the notes the person's row turned off).
   const name = daemonKeeperAlias(rowsOfOneMachine(hostKey, rows), rows, (config.net ?? null) as NetSwitch)
-  return config.hosts?.[name]?.keep
+  const keep = config.hosts?.[name]?.keep
+  // A machine added since new machines keep no notes, whose row does not say: none (hosts/new-host-keep.ts).
+  return keep?.notes === undefined && unsaidKeepsNothing(config, name) ? { ...keep, notes: false } : keep
 }
 
 /**
  * What `hostKey` keeps (`companion`: the cloud companion's own copy). A replica with no settings keeps
- * everything; a host whose service runs without a copy (host-server/copyless.ts) keeps nothing: no
+ * everything (a machine added since new machines keep no notes: no notes); a host whose service runs without a copy (host-server/copyless.ts) keeps nothing: no
  * reader there reads this copy while the leader answers, and its away reads of it answer no_copy.
  */
 export function hostKeepFor(config: Config, hostKey: string, opts: { companion?: boolean } = {}): HostKeep {
@@ -500,6 +503,18 @@ function rememberTaken(memoKey: string, manifest: { id: string; entries: Map<str
 function forgetTaken(memoKey: string): void {
   sentManifest.delete(memoKey)
   if (takenOnDisk.delete(memoKey)) saveTaken()
+}
+
+/**
+ * Every machine that took a copy of the notes and was never told to drop it, by what it answered: one
+ * asleep, away, hidden from the lists of machines (a pod) or whose row is gone is still here, since its
+ * disk may hold them. `asOf`: when the notes it took were listed (null: an older record). This, never the
+ * host list, says where the notes are (GET /api/replicas/status `noteCopies`).
+ */
+export async function noteCopies(): Promise<Array<{ host: string; asOf: number | null }>> {
+  await loadTaken()
+  return [...takenOnDisk].filter(([memoKey]) => isNotesKey(memoKey))
+    .map(([memoKey, id]) => ({ host: memoKey.slice(0, memoKey.indexOf('\u0000')), asOf: noteReadOf.get(id)?.walkedAt ?? null }))
 }
 
 /** Tests: what this server kept on disk is written. */

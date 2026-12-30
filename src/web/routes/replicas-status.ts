@@ -9,6 +9,9 @@
  * the replica last reported it: size, drainable and parked counts, the oldest
  * record (core/replication/host-replica-status.ts; section 13 of the plan).
  *
+ * `noteCopies` names every machine that holds a copy of the notes, as the copy rounds recorded it: a pod,
+ * one that is away, one whose row is gone (core/host-replica.ts noteCopies). `known`: it still has a row.
+ *
  * POST /api/replicas/confirm-removal {target, kind, entries?, keys?}: the
  * user's answer to a refusal three rounds in a row (the Settings row,
  * web/src/components/settings/sections/ReplicaRemovalGroup.tsx); the next
@@ -62,9 +65,12 @@ replicasStatusRouter.get('/replicas/status', async (_req: Request, res: Response
     import('../../core/replication/host-replica-status.js'),
     import('../../core/host-server/index.js'),
   ])
+  const [{ noteCopies, COMPANION_REPLICA_HOST }, { getConfig }] = await Promise.all([import('../../core/host-replica.js'), import('../../core/config-manager.js')])
+  const rows = (await getConfig()).hosts ?? {}
+  const holders = (await noteCopies()).map((c) => ({ ...c, known: c.host === '__local__' || c.host === COMPANION_REPLICA_HOST || Object.hasOwn(rows, c.host) }))
   const now = Date.now()
   // `hosts` (WP14, section 13): the program each host runs, any fallback, and its journal.
-  res.json({ ok: true, targets: await replicaStatuses(now), hosts: hostReplicaStatuses(peekHostServerViews(), now) })
+  res.json({ ok: true, targets: await replicaStatuses(now), hosts: hostReplicaStatuses(peekHostServerViews(), now), noteCopies: holders })
 })
 
 replicasStatusRouter.post('/replicas/confirm-removal', async (req: Request, res: Response) => {
