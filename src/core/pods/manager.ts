@@ -8,6 +8,8 @@
  * (start.ts), a message waits in its session's queue, and both go on once the pod is linked.
  */
 import { log } from '../../logging/index.js'
+import { awakeBetween } from '../../lib/sleep-ledger.js'
+import { clause, errClause } from '../../utils/format.js'
 import { PodsError, podNameFor, type PodsStatus, type PodView } from '../../pods/protocol.js'
 import type { Task } from '../types.js'
 import type { PodBackendConfig, PodRepoConfig, PodsOverview, TaskPod } from './types.js'
@@ -290,7 +292,7 @@ async function wakeNow(taskId: string): Promise<void> {
   try {
     view = view.state === 'crashed' ? await client.recover(pod.name) : await client.wake(pod.name)
   } catch (err) {
-    if (err instanceof PodsError && err.code === 'full') { await say(taskId, { state: 'wanted', message: `Waiting for a free place: ${err.message}.` }); return }
+    if (err instanceof PodsError && err.code === 'full') { await say(taskId, { state: 'wanted', message: `Waiting for a free place: ${errClause(err)}.` }); return }
     throw err
   }
   while (view?.state !== 'awake') {
@@ -338,7 +340,9 @@ export async function ensureAwake(name: string, why: string, deadlineMs: number)
 
 // ── Sleeping ──
 
-/** When each awake pod was last seen with something running in it (this process's memory). */
+/**
+ * When each awake pod was last seen with something running in it (this process's memory). Its quiet
+ * counts this machine's awake time: while the leader slept nobody could write to it. */
 const quiet = new Map<string, number>()
 
 /** What keeps a pod awake now, in words; null: nothing. Not knowing keeps it. */
@@ -385,7 +389,7 @@ export async function sleepPod(name: string): Promise<{ state: string }> {
   if (!task) throw Object.assign(new Error(`No pod ${name}`), { statusCode: 404 })
   if (task.pod!.state === 'asleep' || task.pod!.state === 'sleeping') return { state: task.pod!.state }
   const why = task.pod!.wants ? 'it is on its way' : await busyReason(name, false)
-  if (why) throw Object.assign(new Error(`It stays awake: ${why}.`), { statusCode: 409 })
+  if (why) throw Object.assign(new Error(`It stays awake: ${clause(why)}.`), { statusCode: 409 })
   await sleepPodQuiet(name)
   return { state: 'sleeping' }
 }
@@ -403,6 +407,7 @@ export async function wakePod(name: string, why: string): Promise<{ state: strin
 export async function sweepPods(): Promise<void> {
   const config = await configNow()
   const tasks = await tasksWithPods()
+  await dropLeftRows(config.hosts ?? {})
   for (const b of podBackends(config)) {
     const mine = tasks.filter((t) => t.pod!.backend === b.id)
     await markPodRow(b.host, { backend: b.id, controller: true })
@@ -425,6 +430,23 @@ export async function sweepPods(): Promise<void> {
       await setPodRowOn(v.name, false).catch(() => {})
       await podsClient(b).sleep(v.name).catch(() => null)
     }
+  }
+}
+
+/**
+ * A pod deleted with its disk whose host row stayed (its removal failed, or a restart came between):
+ * while the row is there the pod reads as a host still, and what is kept of it is never read (saved.ts).
+ */
+async function dropLeftRows(hosts: Record<string, { pod?: { task?: string } } | undefined>): Promise<void> {
+  const left = Object.entries(hosts).filter(([, row]) => row?.pod?.task)
+  if (!left.length) return
+  const { taskStoreSnapshot } = await import('../task-manager.js')
+  const closed = new Set((await taskStoreSnapshot()).flatMap((t) => (t.pod?.state === 'closed' && !t.pod.wants ? [t.pod.name] : [])))
+  for (const [name] of left) {
+    if (!closed.has(name)) continue
+    await removePodHost(name).then(
+      () => log.session.info('pods: the host row of a deleted pod is gone', { pod: name }),
+      (err: unknown) => log.session.warn('pods: the host row of a deleted pod could not be removed; tried again next pass', { pod: name, error: errClause(err) }))
   }
 }
 
@@ -459,7 +481,7 @@ async function sweepOne(b: PodBackendConfig, task: Task, status: PodsStatus, liv
   if (why) { quiet.set(pod.name, Date.now()); return }
   const since = quiet.get(pod.name)
   if (!since) { quiet.set(pod.name, Date.now()); return }
-  if (Date.now() - since >= (b.idle_sleep_minutes ?? DEFAULT_IDLE_SLEEP_MIN) * 60_000) await sleepPodQuiet(pod.name)
+  if (awakeBetween(since, Date.now()) >= (b.idle_sleep_minutes ?? DEFAULT_IDLE_SLEEP_MIN) * 60_000) await sleepPodQuiet(pod.name)
 }
 
 async function hasPending(name: string): Promise<boolean> {

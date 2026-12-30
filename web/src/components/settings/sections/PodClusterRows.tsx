@@ -4,9 +4,12 @@
  * its task, how it stands, what it keeps and costs, and when it goes. Nothing while no cluster is set up.
  * A pod has no Delete here: it goes by itself once its task is done and nothing on it would be lost.
  */
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { fetchPods, sleepPod, wakePod, type PodOverviewRow, type PodsOverview } from '@/api/pods';
 import { useExperimental } from '@/hooks/useExperimental';
+import { useLeanCallback } from '@/hooks/useLeanCallback';
+import { EmptyState } from '@/components/common/EmptyState';
+import { NoticeClose } from '@/components/common/NoticeClose';
 import { SettingsDisclosure } from '../SettingsSection';
 import { dayDate } from '@/utils/time';
 import { useOpenTask } from '@/hooks/useOpenTask';
@@ -47,7 +50,7 @@ export function PodClusterRows() {
   const on = useExperimental('task_pods');
   const [data, setData] = useState<PodsOverview | null>(null);
   const alive = useRef(true);
-  const load = useCallback(() => fetchPods().then((d) => { if (alive.current) setData(d); }, (err: unknown) => {
+  const load = useLeanCallback(() => fetchPods().then((d) => { if (alive.current) setData(d); }, (err: unknown) => {
     log.warn('pods', 'the pods could not be read', { error: String(err) });
   }), []);
   useEffect(() => {
@@ -60,14 +63,14 @@ export function PodClusterRows() {
   if (!on || !data?.on) return null;
   return <>{data.backends.map((b) => (
     <SettingsDisclosure key={b.id} id={`pods-${b.id}`} label={b.label} summary={clusterSummary(b)} data-testid={`pods-cluster-${b.id}`}
-      help={b.error ?? (b.opens ? 'New coding tasks on the repositories you chose run here, one pod each.' : 'No new pod opens here; the ones it has go on.')}>
+      help={b.error ?? (b.opens ? 'New coding tasks on the repositories you chose run here, one pod each.' : 'This cluster opens no new pod; the ones it has go on.')}>
       <PodLines rows={data.pods.filter((p) => p.backend === b.id)} onChanged={load} />
     </SettingsDisclosure>
   ))}</>;
 }
 
 function PodLines({ rows, onChanged }: { rows: PodOverviewRow[]; onChanged: () => Promise<void> }) {
-  if (!rows.length) return <div className="settings-row settings-row-indent pods-empty">No pods now.</div>; // empty-state-ok: a line inside an opened row
+  if (!rows.length) return <EmptyState size="row" title="No pods now" className="settings-row settings-row-indent" />;
   return <>{rows.map((p) => <PodLine key={p.name} pod={p} onChanged={onChanged} />)}</>;
 }
 
@@ -90,7 +93,7 @@ function PodLine({ pod, onChanged }: { pod: PodOverviewRow; onChanged: () => Pro
           : <span className="settings-row-label">A pod with no task</span>}
         <span className="settings-row-help">{STATE_WORDS[pod.state]}{pod.message ? `: ${pod.message}` : ''}</span>
         {facts && <span className="settings-row-help">{facts}</span>}
-        {error && <span className="settings-row-help pods-row-error" role="alert">{error}</span>}
+        {error && <span className="settings-row-help pods-row-error" role="alert">{error} <NoticeClose onClose={() => setError(null)} label="Hide this line" testId="pods-row-error-close" /></span>}
       </span>
       <span className="settings-row-actions">
         {/* One key through sleep and wake, so the focus stays on it while the pod changes under it. */}

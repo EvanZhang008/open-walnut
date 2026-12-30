@@ -165,6 +165,17 @@ describe('the ratchet goes into every copied section', () => {
   })
 })
 
+describe('the pods tasks run in', () => {
+  it('have no row in the copy, a controller\'s included: the leader alone opens and links to them', () => {
+    const r = configCopyRows({ version: 1, hosts: {
+      devbox: { label: 'Dev box' },
+      'pod-t-1': { label: 'pod-t-1', enabled: true, pod: { backend: 'one', task: 't-1' } },
+      'k8s-pods': { label: 'k8s-pods', enabled: true, pod: { backend: 'one', controller: true } },
+    } })
+    expect(r.rows.find((x) => x.key === 'hosts')?.value).toEqual({ devbox: { label: 'Dev box' } })
+  })
+})
+
 describe('the full fixture config', () => {
   it('covers every key of the Config interface', () => {
     expect(Object.keys(fullConfigFixture()).sort()).toEqual(configInterfaceKeys())

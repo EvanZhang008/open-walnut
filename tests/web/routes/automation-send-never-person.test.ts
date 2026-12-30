@@ -62,7 +62,7 @@ const ROUTE_SENDERS: Record<string, { calls: number; reads: RegExp[]; why: strin
   'src/web/routes/human-inbox-v1.ts': { calls: 1, reads: [/const answererSid = wordsCallerSid\b/], why: 'a letter\'s answer, reply or settle: wordsCallerSid' },
   'src/web/routes/session-send-v1.ts': { calls: 2, reads: [/answerFollowUp\(\{[^}]*person: routeIsPerson\(req\)/, /source: routeSource\('mobile', req\)/], why: 'the phone and HTTP send, and a decision answered from it (core/org/follow-up-answer.ts): routeSource (routeIsPerson reads it)' },
   'src/web/routes/quick-input-v1.ts': { calls: 4, reads: [/routeSource\('ui', req\)/, /startRouteSource\('quick-input', req\)/, /startRouteSource\('api-v1', req\)/], why: 'quick input: routeSource and startRouteSource' },
-  'src/web/routes/sessions.ts': { calls: 2, reads: [/source: startRouteSource\('quick-start', req\)/, /attributionSource: 'execute-plan:framed-message'/], why: 'quick start: startRouteSource; a plan\'s execution: framed' },
+  'src/web/routes/sessions.ts': { calls: 3, reads: [/source: startRouteSource\('quick-start', req\)/, /attributionSource: 'execute-plan:framed-message'/], why: 'quick start, in a pod too: startRouteSource; a plan\'s execution: framed' },
   'src/web/routes/task-v1.ts': { calls: 1, reads: [/startRouteSource\('api-v1', req\)/], why: 'task_start: startRouteSource' },
   'src/web/routes/session-launch-v1.ts': { calls: 2, reads: [/startRouteSource\('cloud-exec-launch', req\)/, /startRouteSource\('mobile-launch', req\)/], why: 'mobile and cloud launches: startRouteSource' },
   'src/web/routes/session-chat.ts': {

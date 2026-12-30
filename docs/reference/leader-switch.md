@@ -995,6 +995,7 @@ is listed with where the program comes from.
 | `topics-runtime` | off | posts members' replies and mails people: the trial sends nothing |
 | `connect-door` | off | Walnut Connect's door for the user's phones: a trial lets no phone in |
 | `led-ask-ring` | off | rings the phone for a led ask: a trial keeps none and pushes nothing |
+| `task-pods` | off | opens, wakes and deletes real pods in the cluster: a trial acts on nothing outside |
 
 What is not a row stays as it was: starts that only follow `role() === 'leader'` sit inside
 rows a trial turns off (the session and org clocks under `user-status`, the router wakes under

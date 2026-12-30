@@ -1,7 +1,6 @@
 /* Kubernetes pods coding tasks run in: their lines in Settings, and the waking line over a composer. */
 .pods-row { align-items: flex-start; }
 .pods-row-error { color: var(--error); }
-.pods-empty { color: var(--fg-muted); font-size: var(--font-size-sm); }
 .pod-waking-line { display: flex; align-items: center; gap: 8px; padding: 4px 12px; color: var(--fg-muted); font-size: var(--font-size-sm); }
 /* The draft's cluster has no room now: the whole sentence, over the pills. */
 .draft-pod-full { padding: 0 2px 4px; color: var(--fg-secondary); font-size: var(--font-size-sm); overflow-wrap: anywhere; }

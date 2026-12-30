@@ -22,6 +22,7 @@ import { readFileSync, readdirSync } from 'node:fs'
 import path from 'node:path'
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { createMockConstants } from '../helpers/mock-constants.js'
+import { callsOf } from '../helpers/source-calls.js'
 import type { RouterAreasFile } from '../../src/core/router/areas.js'
 
 vi.mock('../../src/constants.js', () => createMockConstants('walnut-router-session-entry'))
@@ -403,7 +404,9 @@ describe('runner spawn sites stay behind the shared gates', () => {
     // line since is copied at the point it went back to, and the start names that point. Another
     // caller that starts a task's session as a fork is a new member of the class, and is named here.
     const forkStarters = srcFilesMatching(/\bstartSessionForTask\(/).filter((f) => /\bforkedFromSessionId\b/.test(text(f)))
-    expect(forkStarters).toEqual(['core/sessions/engine-switch.ts', 'core/sessions/task-start.ts'])
+    // web/routes/sessions.ts: its one start is a quick start in a pod of its own, which names no session to copy.
+    expect(forkStarters).toEqual(['core/sessions/engine-switch.ts', 'core/sessions/task-start.ts', 'web/routes/sessions.ts'])
+    expect(callsOf(text('web/routes/sessions.ts'), 'startSessionForTask').map((c) => /forkedFromSessionId/.test(c))).toEqual([false])
     expect(text('core/sessions/engine-switch.ts'), 'a move asks the point its old session went back to').toMatch(/\bpendingCutOf\(old\)/)
     expect(text('core/sessions/task-start.ts'), 'and the start it asks for names that point')
       .toMatch(/resumeSessionAtMessageUuid: params\.forkCut\.rewoundAtMessageUuid/)

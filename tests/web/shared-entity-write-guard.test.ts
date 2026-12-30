@@ -199,6 +199,7 @@ const ALLOWED_READS: Record<string, string> = {
   'components/tasks/useRecentOpenedTasks.ts': 'only the opened tasks the list does not carry',
   'components/transfer/TransferLinks.tsx': 'a title for a link, read once',
   'components/workspaces/WorkspacePreparingPanel.tsx': READ_FALLBACK,
+  'components/pods/PodOpeningPanel.tsx': READ_FALLBACK,
   'pages/MainPage.tsx': 'a task the list does not hold yet (a lead made a moment ago, a located id, a description to launch with)',
 }
 

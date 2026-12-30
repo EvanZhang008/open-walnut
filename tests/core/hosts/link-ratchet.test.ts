@@ -356,6 +356,7 @@ const OWN_ROW_AWARE: Record<string, string> = {
 
 /** Files that walk `config.hosts` and dial or manage nothing with the row, and why. */
 const WALKS_NO_DIAL: Record<string, string> = {
+  'src/core/pods/manager.ts': 'the rows of deleted pods, which it removes: only a row a pod joined with has the mark, never a machine of the user\'s',
   'src/commands/demo-ssh-masters.ts': 'the Demo\'s own fixture hosts',
   'src/commands/ephemeral-snapshot.ts': 'turns tunnel flags off in a snapshot copy of the config',
   'src/core/companion-sessions.ts': 'labels in the companion\'s config copy',

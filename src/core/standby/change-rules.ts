@@ -126,7 +126,7 @@ export const LEADER_DIRS: Readonly<Record<string, 'whole' | 'git'>> = {
   approvals: 'whole', workspaces: 'whole', sync: 'whole', triage: 'whole', plugins: 'whole',
   'plugin-data': 'whole', 'plugin-files': 'whole', hosts: 'whole', 'time-tracking': 'whole',
   'browser-replays': 'whole', 'data-repo': 'git', 'stt-debug-legacy': 'whole',
-  'recordings-legacy': 'whole', 'local.backup': 'whole', 'local.ai': 'whole',
+  'recordings-legacy': 'whole', 'local.backup': 'whole', 'local.ai': 'whole', 'local.pods': 'whole', 'pods-saved': 'whole',
   'local.preview-storage': 'whole', 'tmp.file-history': 'whole', 'tmp.stt-recordings': 'whole',
   'tmp.recordings': 'whole', 'time-tracking.outside': 'whole', 'cache.leader-takeover': 'whole',
 }

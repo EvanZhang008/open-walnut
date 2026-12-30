@@ -707,11 +707,14 @@ describe('the hub after a push', () => {
 
 describe('guard: every git command that packs a repo asks for room', () => {
   /** Where each one is, how many, and what asks (or why it need not). A new one fails until it is here with its answer. */
-  const PACKERS: Record<string, { calls: number; asks: string }> = {
+  const PACKERS: Record<string, { calls: number; asks: string; script?: true }> = {
     'src/integrations/git-maintenance.ts': { calls: 1, asks: 'reserveForRepack' },
     // The loose repack, and its pieces (each sized by the free space read before it).
     'src/integrations/git-loose-space.ts': { calls: 2, asks: 'reserveForRepack' },
     'src/integrations/git-hub-gc.ts': { calls: 1, asks: 'ensureHubGcHook' },
+    // A shell script run on another host, where reserveForRepack cannot: it reads that disk itself before it
+    // writes a whole history (tests/core/pods/scripts.test.ts), and its run ends as one group (host-script-core.ts).
+    'src/core/pods/scripts.ts': { calls: 1, asks: 'df -Pk "$HOME"', script: true },
   }
   /** `git ... gc ...` in a command string, or a quoted argv word. */
   const VERB = '(?:gc|repack|pack-objects|multi-pack-index repack|maintenance run)'
@@ -738,6 +741,7 @@ describe('guard: every git command that packs a repo asks for room', () => {
   it('each runs in a process group that ends as one, so none is left alone when its parent is stopped', () => {
     // git() and gitSafe() kill their direct child only: that left the orphan repack of 2026-12-23.
     for (const [f, p] of Object.entries(PACKERS)) {
+      if (p.script) continue
       const text = fs.readFileSync(path.join(ROOT, f), 'utf-8')
       const grouped = [...callsOf(text, 'execGitGroup'), ...callsOf(text, 'execGitArgsGroup'), ...callsOf(text, 'execRepack')]
       // The hub's gc --auto detaches itself; nothing here has a limit that would stop its parent alone.
@@ -755,6 +759,11 @@ describe('guard: every git command that packs a repo asks for room', () => {
       if (n) found[f] = n
     }
     expect(found).toEqual(Object.fromEntries(Object.entries(PACKERS).map(([f, p]) => [f, p.calls])))
-    for (const [f, p] of Object.entries(PACKERS)) expect(callsOf(fs.readFileSync(path.join(ROOT, f), 'utf-8'), p.asks), f).not.toEqual([])
+    for (const [f, p] of Object.entries(PACKERS)) {
+      const text = fs.readFileSync(path.join(ROOT, f), 'utf-8')
+      if (p.script) expect(text.indexOf(p.asks), f).toBeGreaterThan(-1)
+      else expect(callsOf(text, p.asks), f).not.toEqual([])
+      if (p.script) expect(text.indexOf(p.asks), `${f} asks before it packs`).toBeLessThan(text.indexOf('git pack-objects'))
+    }
   })
 })

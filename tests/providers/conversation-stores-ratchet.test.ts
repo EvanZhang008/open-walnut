@@ -27,7 +27,7 @@ const HOLDS_CONVERSATIONS = [
   'conversations', 'chat-history', 'conversation-bodies', 'search-index', 'cache.search-replica-db', 'cache.thread-search-db',
   'cache.history', 'cache.host-answers', 'cache.history-tail-windows', 'cache.projections', 'cache.transcripts', 'cache.replica',
   'local.ai', 'tmp.stt-recordings', 'tmp.stt-takes', 'tmp.recordings', 'recordings-legacy', 'stt-debug-legacy', 'tmp.streams', 'tmp.offline-host', 'tmp.host-replica',
-  'claude.projects', 'log-dir.streams',
+  'claude.projects', 'log-dir.streams', 'pods-saved',
 ]
 
 /**

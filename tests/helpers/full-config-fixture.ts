@@ -54,6 +54,7 @@ export function fullConfigFixture(): Record<string, unknown> {
     plugins: { mailbox: { enabled: true, password: pluginPass, client_secret: pluginSecret } },
     calendar: { accounts: [{ user: 'marina', password: calPass }] },
     plugin_sources: [{ url: `https://marina:${syncPass}@plugins.example.com/index.json` }],
+    pods: { backends: [{ id: 'cluster-a', label: 'k8s cluster', host: 'k8s-pods', idle_sleep_minutes: 15 }], repos: [{ name: 'marina', url: 'https://git.example.com/acme/marina.git' }], delete_after_days: 2 },
     plugin_ai: { mailbox: { enabled: false, monthly_usd: 5 } },
     plugin_jobs: { mailbox: { run_on: 'devbox' } },
     favorites: { projects: ['Acme'], notes: ['Notes/acme.md'] },

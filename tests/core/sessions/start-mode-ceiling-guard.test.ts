@@ -71,7 +71,7 @@ const SESSION_START_EMITS: Record<string, { count: number; why: string }> = {
 /** file -> why its start calls hand on the caller but not the vouched job (a job stays capped at default there). */
 const HANDS_CALLER_NOT_JOB: Record<string, { count: number; why: string }> = {
   'src/commands/direct-commands.ts': { count: 1, why: 'a CLI command typed on this machine: no host relays a job\'s call here' },
-  'src/web/routes/sessions.ts': { count: 1, why: 'the web quick start: a job reaches it only through the generic api op, and stays capped' },
+  'src/web/routes/sessions.ts': { count: 2, why: 'the web quick start, in a pod too: a job reaches it only through the generic api op, and stays capped' },
   'src/web/routes/engine-switch-v1.ts': { count: 1, why: 'task_switch_engine: a job does not need to loosen a switch, so it stays capped' },
   'src/web/routes/task-move-v1.ts': { count: 2, why: 'task_move\'s engine switch: a job does not need to loosen it, so it stays capped' },
   'src/web/routes/quick-input-v1.ts': { count: 2, why: 'the quick input box of the UI and phone: a job never starts work through it, capped' },

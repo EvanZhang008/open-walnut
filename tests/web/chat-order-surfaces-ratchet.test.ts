@@ -57,6 +57,7 @@ const SURFACES: Record<string, string> = {
   // Before a session exists: queued messages and nothing streaming above them.
   'web/src/components/sessions/PendingSessionPanel.tsx': 'no stream',
   'web/src/components/workspaces/WorkspacePreparingPanel.tsx': 'no stream',
+  'web/src/components/pods/PodOpeningPanel.tsx': 'no stream',
   'web/src/components/notes/NotesSessionChat.tsx': 'no stream before the session; SessionChatHistory after',
   // Draws nothing: reads the rows SessionChatHistory already placed, in screen order, as text for the side panel's snapshot.
   'web/src/popout/ext-snapshot.ts': 'reads drawn rows',

@@ -99,6 +99,28 @@ describe('a pod\'s working copy', () => {
     expect(r.pack).toBeUndefined()
   })
 
+  it('a whole history is packed only where the disk has room for it, a shared checkout\'s borrowed objects counted; a few new commits always go', () => {
+    const shared = path.join(root, 'shared')
+    execFileSync('git', ['clone', '-q', '--shared', src, shared], { env: ENV })
+    // What the disk says, in df's own columns: 100 GB, with so much free (KB).
+    const bin = path.join(root, 'bin'); fs.mkdirSync(bin)
+    const df = (free: number) => fs.writeFileSync(path.join(bin, 'df'), `#!/bin/sh\nprintf 'Filesystem 1024-blocks Used Available Capacity Mounted\\n/dev/x 104857600 1 ${free} 1%% /\\n'\n`, { mode: 0o755 })
+    const pick = (from: string, have: string) => linesOf(execFileSync('/bin/sh', ['-c', PICK_BASE, 'sh', from, '', have], { encoding: 'utf8', env: { ...ENV, HOME: home, PATH: `${bin}:${process.env.PATH}` } }))
+    const packs = () => fs.readdirSync(home).filter((n) => n.startsWith('.walnut-pod-pack.'))
+    df(5_242_880) // Exactly what stays free: no room for one more byte.
+    for (const from of [src, shared]) {
+      const r = pick(from, '')
+      expect(r.full, from).toMatch(/no room for a copy of the history/)
+      expect(r.pack, from).toBeUndefined()
+    }
+    expect(packs()).toEqual([])
+    const had = git(src, 'rev-parse', 'HEAD'); commit(src, 'next')
+    expect(pick(src, had).pack).toMatch(/base\.pack$/)
+    df(20_000_000)
+    expect(pick(src, '').pack).toMatch(/base\.pack$/)
+    expect(packs()).toHaveLength(2)
+  })
+
   it('only its own pack folder is ever dropped', () => {
     const other = path.join(root, 'keep.pack'); fs.writeFileSync(other, 'x')
     sh(DROP_PACK, [other])

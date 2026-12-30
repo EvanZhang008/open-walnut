@@ -26,6 +26,7 @@ const NAMED: Record<string, [number, string]> = {
   'src/core/plugins/update-status.ts': [1, 'ssh in batch mode for the plugin update check\'s own git'],
   'src/core/org/threads-history.ts': [1, 'the env of the one git child that reads old versions of the threads: no signature program runs'],
   'src/lib/git-env.ts': [4, TAKES_OUT],
+  'src/core/pods/closing-scripts.ts': [2, `${TAKES_OUT}; and ssh in batch mode for the look's own git, in a script that ends with it`],
   'src/lib/leader-home-gate.ts': [4, 'a read of the data home under a leader switch: the env of that one git child'],
   'src/providers/checkout-share.ts': [4, 'takes Walnut\'s own old setting out of the variable; what stays there is the person\'s'],
   'src/providers/clone-identity-hook.ts': [1, 'the hook unsets them for its own git'],

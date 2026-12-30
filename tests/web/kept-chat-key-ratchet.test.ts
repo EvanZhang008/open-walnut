@@ -153,7 +153,7 @@ const KNOWN: string[] = [
   // A Home column's placeholders: a different component from the session panel that replaces them.
   'pages/MainPage.tsx: <DraftSessionPanel>',
   'pages/MainPage.tsx: <PendingSessionPanel>',
-  'pages/MainPage.tsx: <WorkspacePreparingPanel>',
+  'pages/MainPage.tsx: <LaunchWaitPanel>',
 ]
 
 const readAll = (files: string[]) => new Map(files.map((f) => [f, fs.readFileSync(f, 'utf8')]))

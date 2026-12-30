@@ -7,7 +7,8 @@
 /**
  * On the source host. $1 its checkout, $2 the ref of its newest main ('' : none known), $3 the
  * commit the pod already has ('' : none). Prints `sha=<commit>` and, when the pod lacks commits,
- * `pack=<file>`. The commit: the newest main, or the checkout's own HEAD when that branch has
+ * `pack=<file>`; `full=<words>` instead when the pack would be the whole history and the disk has no
+ * room for one more copy of it (5 GB, or a tenth of a smaller disk, stays free). The commit: the newest main, or the checkout's own HEAD when that branch has
  * commits of its own from the last 14 days (a feature branch, a lead's copy).
  */
 export const PICK_BASE = `
@@ -30,8 +31,16 @@ have=''
 if [ -n "$3" ] && git cat-file -e "$3^{commit}" 2>/dev/null; then have=$3; fi
 if [ -n "$3" ] && [ -z "$have" ]; then echo "unknown=$3"; exit 0; fi
 if [ "$sha" = "$have" ]; then exit 0; fi
+if [ -z "$have" ]; then
+  need=$(git count-objects -v | { n=0; while read -r k v; do case "$k" in size:|size-pack:) n=$((n + v)) ;; alternate:) n=$((n + $(du -sk "$v" | cut -f1))) ;; esac; done; echo "$n"; })
+  if ! df -Pk "$HOME" | awk -v need="$need" 'NR==2 { keep=$2/10; if (keep>5242880) keep=5242880; ok=($4-need>=keep) } END { exit !ok }'; then
+    echo "full=its disk has no room for a copy of the history ($((need / 1024)) MB)"; exit 0
+  fi
+fi
 d=$(mktemp -d "\${HOME}/.walnut-pod-pack.XXXXXX")
+trap 'rm -rf "$d"' EXIT
 if [ -n "$have" ]; then printf '%s\\n^%s\\n' "$sha" "$have"; else printf '%s\\n' "$sha"; fi | git pack-objects --revs --thin --stdout -q > "$d/base.pack"
+trap - EXIT
 echo "pack=$d/base.pack"
 `
 
@@ -81,13 +90,16 @@ if [ -n "$7" ] && [ ! -e "$5/.setup-done" ]; then
 fi
 `
 
+/** The script that keeps Walnut's own process manager running there, as a pattern of awk's. */
+const BOOT_SCRIPT = 'daemon-boot[.]sh'
+
 /**
  * On a pod: what runs there besides Walnut's own programs, one line each (none: it may sleep).
  * Idle shells do not count; a shell's child does.
  */
 export const WHAT_RUNS = `
 me=$$
-ps -u "$(id -u)" -o pid=,ppid=,args= | awk -v me="$me" '
+ps -u "$(id -u)" -o pid= -o ppid= -o args= | awk -v me="$me" '
   { pid=$1; par[pid]=$2; exe[pid]=$3; $1=""; $2=""; sub(/^ +/, ""); a[pid]=$0 }
   END {
     # This very run: its shell, and what started it.
@@ -96,8 +108,8 @@ ps -u "$(id -u)" -o pid=,ppid=,args= | awk -v me="$me" '
       s=a[p]; e=exe[p]
       if (p in up || par[p]==me) continue
       if (e ~ /\\/(walnut-net|coderelay)[^\\/]*$/ || e ~ /\\/\\.?open-walnut(-host)?\\// || e ~ /(^|\\/)(tini|dtach|cron)$/) continue
-      if (e ~ /(^|\\/)-?(ba|z|da)?sh$/ && (s ~ /daemon-boot\\.sh|walnut-pod-entrypoint/ || s !~ / [^-]/)) continue
-      if (e=="sleep" && a[par[p]] ~ /daemon-boot\\.sh/) continue
+      if (e ~ /(^|\\/)-?(ba|z|da)?sh$/ && (s ~ /${BOOT_SCRIPT}|walnut-pod-entrypoint/ || s !~ / [^-]/)) continue
+      if (e=="sleep" && a[par[p]] ~ /${BOOT_SCRIPT}/) continue
       print substr(s, 1, 120)
     }
   }' | head -5

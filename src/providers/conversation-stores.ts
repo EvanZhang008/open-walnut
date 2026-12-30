@@ -78,6 +78,8 @@ export const CONVERSATION_STORES: readonly ConversationStore[] = [
   { id: 'walnut-voice', re: `${W}/(voice-archive|tmp/stt-recordings|tmp/stt-takes|tmp/recordings|recordings|stt-debug)` },
   { id: 'walnut-history-caches', re: `${W}/cache/(transcripts|history|projections|host-answers|threads-before-wip-here)`, namePrefix: true },
   { id: 'walnut-host-journals', re: `${W}(/tmp)?/offline-host` },
+  // What is kept of the pods tasks ran in: their transcripts, and the files they delivered.
+  { id: 'walnut-pods-saved', re: `${W}/pods-saved` },
   // Copies of a whole Walnut's stores: a follower's, a host's, another machine's.
   { id: 'walnut-replicas', re: `${W}/(cache/replica|tmp/host-replica)` },
 ]

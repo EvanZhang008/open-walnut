@@ -21,6 +21,7 @@
 import { TOKEN_SHAPES, isMaskedSecret, holdsEditedMask, isSecretKey } from '../config-secret-shape.js'
 import { SECRET_FIELDS } from '../config-redact.js'
 import { redactSensitiveText } from '../../logging/redact.js'
+import { isPodRow } from '../pods/rows.js'
 import { hostRunsSessionsAny, hostsTurnedOn } from '../session-channel/switch.js'
 import { LEADER_CHANNEL_CAP, LEADER_HOST_RECOVERY_CAP } from '../session-channel/old-leader-watch.js'
 import type { Config } from '../types.js'
@@ -245,6 +246,7 @@ export const CONFIG_COPY_DROPPED_FIELDS: Readonly<Record<string, Readonly<Record
     not_offered: 'why the Mac no longer offers a found host (it is stored off, so the copy reads it off; named in the copy, an older replica would refuse the whole hosts row)',
     runs_sessions: 'the leader decides where a start goes; the copy says the hosts turned on as its own row hosts_run_sessions (named in the hosts row, an older replica would refuse the whole row)',
     service_offer: 'the leader decides which hosts it offers their one Walnut service to (named in the hosts row, an older replica would refuse the whole row)',
+    pod: 'a pod of a task is no machine to pick or watch: its whole row is left out of the copy (configCopyRows), and its name alone says what it is',
     engines: 'copied as its own row host_engines (named in the hosts row, an older replica would refuse the whole row)',
   },
   stt: {
@@ -406,7 +408,7 @@ export function configCopyRows(leaderConfig: Readonly<Record<string, unknown>>, 
       if (!Object.prototype.hasOwnProperty.call(CONFIG_COPY_DROPPED, key) && !RETIRED_CONFIG_KEYS.has(key)) unknown.push(key)
       continue
     }
-    const value = allowThrough(config[key], spec)
+    const value = allowThrough(key === 'hosts' ? withoutPodRows(config[key]) : config[key], spec)
     if (value === undefined) continue
     const findings = findSecrets(value, key, spec)
     if (findings.length > 0) {
@@ -420,6 +422,12 @@ export function configCopyRows(leaderConfig: Readonly<Record<string, unknown>>, 
   // set no provider, rather than guessing from a missing row (codex-engine-source.ts).
   if (!rows.some((r) => r.key === 'engines')) rows.push({ key: 'engines', value: {} })
   return { rows: rows.sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0)), refused, unknown }
+}
+
+/** The host rows without the pods tasks run in, which the leader alone opens, wakes and links to (core/pods/). */
+function withoutPodRows(hosts: unknown): unknown {
+  if (!hosts || typeof hosts !== 'object' || Array.isArray(hosts)) return hosts
+  return Object.fromEntries(Object.entries(hosts).filter(([, row]) => !isPodRow(row as { pod?: unknown } | null)))
 }
 
 /**

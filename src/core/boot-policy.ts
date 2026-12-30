@@ -159,7 +159,6 @@ export const BOOT_POLICY = [
   { job: 'routine-wake', leader: true, replica: false, trial: false, why: 'routines never run on a host replica' },
   // replicaCloud false: startWorkspaceWatch returned at once on the companion (its own env read at 8b0fb0e08).
   { job: 'workspace-watch', leader: true, replica: false, trial: false, why: OFF_HOST_DATA },
-  { job: 'task-pods', leader: true, replica: false, trial: false, why: 'the leader alone opens, wakes, sleeps and closes pods; it holds the backends\' tokens' },
   { job: 'host-wiring', leader: true, replica: false, trial: false, why: 'no ssh and no host links of its own' },
   { job: 'expose-runtime', leader: true, replica: false, trial: false, why: 'the host tunnel follows the Mac settings through the Walnut server there (WP2)' },
   { job: 'update-check', leader: true, replica: false, trial: false, companionUntil: '5b', why: 'the Mac installs the host replica' },
@@ -205,6 +204,7 @@ export const BOOT_POLICY = [
   { job: 'connect-door', leader: true, replica: false, trial: false, why: 'a phone on Walnut Connect reaches the leader on its own machine' },
   // A box that keeps led asks (capability lead-approvals) rings the phones for them (approvals/notify.ts).
   { job: 'led-ask-ring', leader: false, replica: false, trial: false, why: 'only a box that keeps the asks of a host it leads rings for them; the leader rings for its own (approvals)' },
+  { job: 'task-pods', leader: true, replica: false, trial: false, why: 'the leader alone opens, wakes, sleeps and closes pods; it holds the backends\' tokens' },
 ] as const satisfies readonly BootRow[]
 
 export type BootJob = (typeof BOOT_POLICY)[number]['job']

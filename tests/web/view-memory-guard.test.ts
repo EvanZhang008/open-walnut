@@ -68,6 +68,7 @@ const PASSING: Record<string, string> = {
   'components/sessions/SessionChatHistory.tsx#activeTeamTab': 'which team of one conversation is read; it follows the conversation',
   'components/sessions/SessionPanel.tsx#prefillMode': 'how one prefill lands in the composer',
   'components/sessions/SessionPathSelector.tsx#hostFilter': 'the folder picker, a dialog',
+  'components/sessions/SessionPathSelector.tsx#machineTab': 'whether a machine\'s tab was pressed in this opening of the folder picker, a dialog',
   'components/sessions/SessionPathSelector.tsx#editMode': 'typing a path in the folder picker, a dialog',
   'components/sessions/SideQuestionDrawer.tsx#newThreadMode': 'one new side question being set up',
   'components/sessions/SideQuestionDrawer.tsx#newOutputMode': 'one new side question being set up',

@@ -21,6 +21,7 @@ import { bus, EventNames, type BusEvent } from '../event-bus.js'
 import { runPeriodic, type PeriodicHandle } from '../periodic-task.js'
 import { isFollower } from '../server-role.js'
 import type { Config, Task } from '../types.js'
+import { clause } from '../../utils/format.js'
 import { DEFAULT_DELETE_AFTER_DAYS, podBackend, podsOn } from './config.js'
 import { podsClient, type PodsClient } from './client.js'
 import { COMMITS_MAX, PATCHES_MAX, REMOTE_SCRIPT, REPOS_MAX, SCAN_SCRIPT, SOURCE_SCRIPT, TWIN_DAYS } from './closing-scripts.js'
@@ -149,7 +150,11 @@ export interface ClosingDeps {
 const real: ClosingDeps = {
   now: () => Date.now(),
   config: async () => (await import('../config-manager.js')).getConfig(),
-  task: async (id) => (await import('../task-manager.js')).getTask(id).catch(() => null),
+  // null: the store has no such task. A store or a task that could not be read throws, which keeps the pod.
+  task: async (id) => {
+    const { getTask, taskStoreSnapshot } = await import('../task-manager.js')
+    return (await taskStoreSnapshot()).some((t) => t.id === id) ? getTask(id) : null
+  },
   tasks: async () => (await (await import('../task-manager.js')).listTasks()).filter((t) => t.pod),
   edit: async (id, edit) => {
     const { updateTaskRaw } = await import('../task-manager.js')
@@ -312,7 +317,7 @@ async function closeNow(taskId: string): Promise<CloseOutcome> {
     if (kept && !was?.kept_reason) {
       await deps.notify({
         taskId, title: `Pod kept: ${task.title}`, dedupKey: `pod-kept:${taskId}:${kept.opened_at ?? name}`,
-        body: `This task is done, but its pod and disk were not deleted: ${reason}. Walnut looks again every 6 hours. Its disk costs money while it is kept.`,
+        body: `This task is done, but its pod and disk were not deleted: ${clause(reason)}. Walnut looks again every 6 hours. Its disk costs money while it is kept.`,
       }).catch((err: unknown) => log.session.warn('pods: the notice of a kept pod was not sent', { taskId, error: errText(err) }))
     }
     return 'kept'
@@ -337,6 +342,7 @@ async function closeNow(taskId: string): Promise<CloseOutcome> {
   const needed = async (): Promise<string | null> => {
     for (const s of await deps.sessionsOn(name)) {
       if (!s.taskId || s.taskId === taskId) continue
+      // Deleted on this leader: nobody goes on with it, and its conversation is kept with the rest.
       const other = await deps.task(s.taskId)
       if (other && other.phase !== 'COMPLETE') return `"${other.title}", which is not done, has its session on it`
     }

@@ -46,7 +46,7 @@ const CALL_SITES: Record<string, number> = {
   'src/web/routes/session-send-v1.ts': 1,          // the phone; a session calling it is `api-agent`
   'src/web/routes/session-launch-v1.ts': 2,        // the phone's launch; a session calling it is `api-agent`
   'src/core/sessions/mobile-launch.ts': 2,         // the launch takes the route's source
-  'src/web/routes/sessions.ts': 1,                 // quick-start; a session calling it is `api-agent`
+  'src/web/routes/sessions.ts': 2,                 // quick-start, one in a pod of its own too; a session calling it is `api-agent`
   'src/core/sessions/quick-start.ts': 1,           // continues a conversation with the start's own source
   'src/core/sessions/session-lifecycle.ts': 1,     // "continue" pressed by a person
   'src/core/sessions/session-extras.ts': 1,        // "execute plan" pressed by a person

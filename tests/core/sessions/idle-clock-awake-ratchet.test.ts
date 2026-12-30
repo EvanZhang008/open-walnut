@@ -51,6 +51,8 @@ const STOPS: Record<string, string[]> = {
   'src/providers/claude-code-session.ts': ['awakeBetween(stat.mtimeMs, now) < ClaudeCodeSession.TEAM_IDLE_TIMEOUT_MS'],
   'src/providers/vscode-server-core.ts': ['awakeBetween(lastAlive, now) >= VSCODE_IDLE_KILL_MS'],
   'src/core/sessions/side-thread-manager.ts': ['awakeBetween(lastActive, now) < THREAD_IDLE_MS'],
+  // A task's pod with nothing running in it goes to sleep.
+  'src/core/pods/manager.ts': ['awakeBetween(since, Date.now()) >= (b.idle_sleep_minutes ?? DEFAULT_IDLE_SLEEP_MIN) * 60_000'],
   // A worker no daemon wrote to for SURVIVE_ORPHAN_MS exits.
   'src/providers/acp-worker/worker.ts': ['awakeBetween(lastRequestAt, Date.now()) > SURVIVE_ORPHAN_MS'],
 }

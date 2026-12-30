@@ -130,6 +130,7 @@ export async function makeCopy(input: { pod: string; taskId: string; repo: PodRe
   let sha = ''
   let pack = ''
   let note: string | undefined
+  const full: string[] = []
   const src = repo.source
   const places: Array<{ host: string; path: string; ref: string }> = []
   if (input.from) places.push({ host: input.from.host || '__local__', path: input.from.cwd, ref: src && src.host === (input.from.host || '__local__') ? src.ref : '' })
@@ -138,6 +139,7 @@ export async function makeCopy(input: { pod: string; taskId: string; repo: PodRe
     try {
       const r = await run(p.host, PICK_BASE, [p.path, p.ref, have], 120_000)
       const out = linesOf(r.stdout)
+      if (out.full) { full.push(`${p.host}: ${out.full}`); log.session.warn('pods: no room on the source of its code for a pack', { pod, host: p.host, why: out.full }); continue }
       if (r.code !== 0 || !out.sha || out.unknown) { log.session.info('pods: no base from here', { pod, host: p.host, code: r.code, unknown: out.unknown, stderr: r.stderr.slice(-300) }); continue }
       if (out.pack) {
         const { relayFile } = await import('../transfer/daemon-transfer-client.js')
@@ -151,7 +153,7 @@ export async function makeCopy(input: { pod: string; taskId: string; repo: PodRe
       log.session.warn('pods: the source of its code did not answer', { pod, host: p.host, error: (err as Error).message })
     }
   }
-  if (!sha && places.length) note = `The newest commits could not be read from ${places.map((p) => p.host).join(' or ')}, so this copy starts from the remote's main.`
+  if (!sha && places.length) note = `The newest commits could not be read from ${places.map((p) => p.host).join(' or ')}${full.length ? ` (${full.join('; ')})` : ''}, so this copy starts from the remote's main.`
   const r = await run(pod, MAKE_COPY, [repo.name, repo.url, sha, pack, made.path, `walnut/${taskId}`, repo.setup ?? ''], 600_000)
   const out = linesOf(r.stdout)
   if (r.code !== 0 || !out.cwd) throw new Error(`Its copy of ${repo.name} could not be made: ${(r.stderr || r.stdout).trim().split('\n').slice(-2).join(' ').slice(0, 300) || `exit ${r.code}`}`)

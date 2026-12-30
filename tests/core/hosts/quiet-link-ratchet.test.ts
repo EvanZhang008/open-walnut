@@ -45,6 +45,7 @@ type Kind = 'checks' | 'wake-recheck' | 'local' | 'no-send'
 const SENDERS: Record<string, { calls: number; kind: Kind; why: string }> = {
   // Asks a quiet link first.
   'src/core/hosts/host-exec.ts': { calls: 3, kind: 'checks', why: 'dial() itself: every run, read and list here follows its quiet check (a door link is pinged by its host instead)' },
+  'src/core/pods/host.ts': { calls: 2, kind: 'no-send', why: 'learnPod reads only the machine id off the link its probe just answered on; the probe and every script on a pod go through their own checked calls' },
   'src/core/hosts/host-exec-target.ts': { calls: 2, kind: 'no-send', why: 'sayHostUpdating only peeks at the pooled link, to say in a refusal that the host is updating its Walnut server' },
   'src/core/hosts/host-exec-jobs.ts': { calls: 3, kind: 'checks', why: 'job reads and kills go through dial()' },
   'src/core/hosts/host-http.ts': { calls: 1, kind: 'checks', why: 'the request goes through dial()' },

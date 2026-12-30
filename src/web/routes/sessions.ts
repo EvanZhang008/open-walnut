@@ -883,7 +883,9 @@ sessionsRouter.post('/quick-start', async (req: Request, res: Response, next: Ne
         const started = await startSessionForTask({
           taskIdPrefix: updatedTask.id, host: podHost, podFrom: { host: host ?? '__local__', cwd }, message: sessionMessage,
           ...(model ? { model } : {}), ...(launchMode ? { mode: launchMode } : {}), ...(launchEffort ? { effort: launchEffort as never } : {}),
-          ...(effectiveEngine ? { engine: effectiveEngine as never } : {}), byPerson: true, expectReply: false,
+          ...(effectiveEngine ? { engine: effectiveEngine as never } : {}), expectReply: false,
+          // A session that asks keeps its own ceiling and waits in line like any other of its starts.
+          ...(startedBySid || startedUnproven ? { callerSid: startedBySid, callerUnproven: startedUnproven } : { byPerson: true }),
           source: startRouteSource('quick-start', req), requestedAt: new Date(requestTs).toISOString(),
         })
         const { getTask } = await import('../../core/task-manager.js')

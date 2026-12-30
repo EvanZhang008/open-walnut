@@ -2,7 +2,7 @@
   "backend": "agent-sandbox",
   "maxAwake": 10,
   "monthUsd": 600,
-  "awakeUsdPerHour": 0.26,
+  "awakeUsdPerHour": 0.28,
   "keptUsdPerGbMonth": 0.08,
   "tailMinutes": 3,
   "leaderGoneMinutes": 120,

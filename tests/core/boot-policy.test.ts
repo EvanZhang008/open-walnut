@@ -116,6 +116,7 @@ const OLD_TRUTH: Record<BootJob, (cloud: boolean) => boolean> = {
   'focus-spaces': leaderOnly, // added with the trial column: server.ts `if (!isFollower())`
   'topics-runtime': always, // added with the trial column: server.ts started it with no gate
   'connect-door': leaderOnly, // new 2026-11-24 (Walnut Connect): a door on the leader's machine only
+  'task-pods': leaderOnly, // new 2026-12-30: no pods before it
   'led-ask-ring': () => false, // new 2026-12-15: no column runs it; the lead-approvals capability turns it on (approvals/notify.ts)
 }
 
@@ -133,6 +134,7 @@ const SELF_GATED: Array<[BootJob, string]> = [
   ['title-reconciler', 'src/core/session-title-reconciler.ts'],
   ['notes-semantic', 'src/core/notes-indexer.ts'],
   ['workspace-watch', 'src/core/workspaces/watch.ts'],
+  ['task-pods', 'src/core/pods/watch.ts'],
   ['plugin-jobs', 'src/core/plugin-jobs/index.ts'],
 ]
 
@@ -383,6 +385,7 @@ const ADDED_WITH_TRIAL: Array<[string, boolean, boolean]> = [
 const ADDED_SINCE_TRIAL: Array<[string, boolean, boolean]> = [
   ['connect-door', true, false],
   ['led-ask-ring', false, false],
+  ['task-pods', true, false],
 ]
 
 /** What a leader switch's trial start runs: the databases and their migrations, the guard on them, a static route (routes that act outward, like backup uploads, are off). */

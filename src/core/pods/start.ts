@@ -45,7 +45,9 @@ async function askFor(task: Task, params: SessionStartParams): Promise<{ ask: Op
   if (place && !params.podFrom && params.cwd === undefined && await isFallbackFolder(place.cwd, place.host) && !podRepo(config, await originOf(place.host || '__local__', place.cwd))) {
     const { getProjectMetadata } = await import('../task-manager.js')
     const meta = await getProjectMetadata(task.project || '').catch(() => null)
-    if (meta?.default_cwd) place = { cwd: meta.default_cwd, host: meta.default_host }
+    const { defaultCwdOnHost } = await import('../sessions/launch-place.js')
+    const cwd = defaultCwdOnHost(meta, meta?.default_host)
+    if (cwd) place = { cwd, host: meta?.default_host }
   }
   if (!place?.cwd) return null
   const { cwd } = place
@@ -166,8 +168,9 @@ export async function podChoiceFor(input: { project?: string; cwd?: string; host
   if (!cwd && input.project) {
     const { getProjectMetadata } = await import('../task-manager.js')
     const meta = await getProjectMetadata(input.project).catch(() => null)
-    cwd = meta?.default_cwd
     host ??= meta?.default_host
+    // The project's folder only where it is: another machine picked with no folder has none of its own yet.
+    cwd = (await import('../sessions/launch-place.js')).defaultCwdOnHost(meta, host)
   }
   if (!cwd || !podRepo(config, await originOf(host || '__local__', cwd))) return null
   const room = await backendWithRoom()

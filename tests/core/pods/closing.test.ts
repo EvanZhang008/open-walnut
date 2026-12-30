@@ -7,6 +7,7 @@ import { execFileSync, spawnSync } from 'node:child_process'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
+import zlib from 'node:zlib'
 import type { Task } from '../../../src/core/types.js'
 import type { TaskPod } from '../../../src/core/pods/types.js'
 
@@ -153,6 +154,16 @@ describe('a done task\'s pod whose work is all elsewhere', () => {
     expect(await savedTranscript('devbox', SID)).toBeNull()
   })
 
+  it('a conversation archived on it is kept as it is, with the files only it names, and read back', async () => {
+    const zip = (p: string) => { fs.writeFileSync(`${p}.gz`, zlib.gzipSync(fs.readFileSync(p))); fs.rmSync(p) }
+    zip(`/tmp/pod-closing-test/home/.claude/projects/-demo/${SID}.jsonl`)
+    zip(`/tmp/pod-closing-test/home/.claude/projects/-demo/${SID}/subagents/agent-abc.jsonl`)
+    expect(await closePodIfSafe('demo-1')).toBe('closed')
+    expect((await readManifest(POD))!.files.map((f) => f.path)).toEqual(expect.arrayContaining(['out/report.html', 'out/clip.mp4']))
+    expect(await savedTranscript(POD, SID)).toContain('The report is at')
+    expect(await savedSubagents(POD, SID)).toEqual(new Map([['abc', '{"type":"user"}\n']]))
+  })
+
   it('goes when its commit landed under another hash', async () => {
     const mine = commit(copy(), 'c.txt', 'three\n', 'mine')
     commit(source, 'd.txt', 'someone else\n')
@@ -262,6 +273,13 @@ describe('a pod is kept, with its reason, for', () => {
 })
 
 describe('when it is looked at', () => {
+  it('a task on it that cannot be read is no finished one: nothing is deleted', async () => {
+    sessions = [...sessions, { id: 'c'.repeat(8), taskId: 'other', ran: true }]
+    setClosingDepsForTest({ ...world, task: async (id) => { if (id === 'other') throw new Error('the store is busy'); return world.task(id) } })
+    await expect(closePodIfSafe('demo-1')).rejects.toThrow('the store is busy')
+    expect(closed).toEqual([])
+    expect(task.pod.state).not.toBe('closed')
+  })
   it('two days after its completion; a reopen calls it off', async () => {
     delete task.pod.delete_at
     await onPodTaskCompleted('demo-1')

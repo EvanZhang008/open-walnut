@@ -32,7 +32,7 @@ const MERGED = [
   'private_tasks', 'calendar', 'favorites', 'ordering', 'session_server', 'net', 'hosts_warmup',
   'hosts_found', 'first_run', 'health_monitor', 'external_session_import', 'session', 'triage', 'backup', 'standby', 'leader_switch',
   'keep_awake', 'time', 'search', 'session_hooks', 'hooks', 'self_repair', 'updates', 'ui',
-  'pull_requests', 'workspaces', 'audio', 'stt', 'tts', 'jev', 'push', 'cloud_bridge', 'expose', 'cloud', 'sync',
+  'pull_requests', 'pods', 'workspaces', 'audio', 'stt', 'tts', 'jev', 'push', 'cloud_bridge', 'expose', 'cloud', 'sync',
   // Copy-only (a host replica's config copy), never written: one object each.
   'leader_machine', 'user_languages',
 ]

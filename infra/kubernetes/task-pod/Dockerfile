@@ -6,7 +6,10 @@
 #
 # BASE is the host image, built from ../ first (build.sh does it).
 ARG BASE=walnut-host:latest
-FROM docker.io/library/node:22-bookworm-slim AS node
+FROM public.ecr.aws/docker/library/node:22-bookworm-slim AS node
+
+# The repositories to seed: build.sh gives them as the build context of this name, which stands in for this stage.
+FROM scratch AS seed
 
 FROM ${BASE}
 ENV DEBIAN_FRONTEND=noninteractive

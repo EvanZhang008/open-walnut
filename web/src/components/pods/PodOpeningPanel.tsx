@@ -4,12 +4,14 @@
  * the real session's column the moment the session starts, in the pod or, when none could open, elsewhere.
  * Keyed like a workspace launch's column (preparing-columns.ts), so it outlives a reload.
  */
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { Task } from '@open-walnut/core';
 import { useStoreTask } from '@/contexts/TasksContext';
 import { cancelQueuedStart, fetchTask, startQueuedNow } from '@/api/tasks';
 import { fetchSessionsForTask } from '@/api/sessions';
+import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { log } from '@/utils/log';
+import { NoticeClose } from '@/components/common/NoticeClose';
 import { NoticeStatus } from '@/components/common/NoticeCard';
 import { PendingHeader } from '@/components/sessions/PendingSessionPanel';
 import { WorkspacePreparingPanel } from '@/components/workspaces/WorkspacePreparingPanel';
@@ -42,12 +44,12 @@ function PodOpeningPanel({ taskId, initialTask, message, onClose, onSessionReady
   const [ownTask, setOwnTask] = useState<Task | null>(initialTask ?? null);
   const task = storeTask ?? ownTask;
   const queued = task?.start_queue?.wait_for_pod ? task.start_queue : null;
-  const openedAt = useRef(Date.now());
+  const [openedAt] = useState(() => Date.now());
   const done = useRef(false);
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
 
-  const promote = useCallback((sessionId: string) => {
+  const promote = useLeanCallback((sessionId: string) => {
     if (done.current) return;
     done.current = true;
     log.info('pods', 'opening column promoted to its session', { taskId, sessionId });
@@ -70,7 +72,7 @@ function PodOpeningPanel({ taskId, initialTask, message, onClose, onSessionReady
         ]);
         if (!alive) return;
         if (fresh) setOwnTask(fresh as Task);
-        const since = (queuedAt.current || openedAt.current) - 5_000;
+        const since = (queuedAt.current || openedAt) - 5_000;
         const started = sessions.find((s) => !s.archived && Date.parse(s.startedAt ?? '') >= since);
         if (started) promote(started.claudeSessionId);
       } catch { /* the next tick asks again */ }
@@ -78,7 +80,7 @@ function PodOpeningPanel({ taskId, initialTask, message, onClose, onSessionReady
     const timer = setInterval(() => { void tick(); }, POLL_MS);
     void tick();
     return () => { alive = false; clearInterval(timer); };
-  }, [taskId, storeTask, promote]);
+  }, [taskId, storeTask, promote, openedAt]);
 
   const [settled, setSettled] = useState(false);
   useEffect(() => {
@@ -118,7 +120,7 @@ function PodOpeningPanel({ taskId, initialTask, message, onClose, onSessionReady
           <span className="pending-session-label" data-testid="pod-opening-label">{label}</span>
           {detail && <span className="pod-opening-words" data-testid="pod-opening-detail">{detail}</span>}
           {queued && !failed && <span className="pod-opening-words">It takes a few minutes. You can close this; the task starts by itself.</span>}
-          {error && <span className="pod-opening-words" role="alert">{error}</span>}
+          {error && <span className="pod-opening-words" role="alert">{error} <NoticeClose onClose={() => setError(null)} label="Hide this line" testId="pod-opening-error-close" /></span>}
         </div>
         {queued && !failed && (
           <div className="pending-session-actions">

@@ -16,6 +16,7 @@ import readline from 'node:readline'
 import zlib from 'node:zlib'
 import { promisify } from 'node:util'
 import { WALNUT_HOME } from '../../constants.js'
+import { writeJsonFile } from '../../utils/fs.js'
 import { POD_NAME_RE } from '../../pods/protocol.js'
 import { FILES_SCRIPT } from './closing-scripts.js'
 
@@ -66,7 +67,7 @@ export function namedPathsIn(text: string, home: string): string[] {
   const out = new Set<string>()
   const root = home.replace(/\/+$/, '')
   const add = (raw: string) => {
-    const p = raw.replace(/^(?:~|\$HOME|\$\{HOME\})(?=\/)/, root).replace(/(?::\d+)+$/, '')
+    const p = raw.replace(/^(?:~|\$HOME|\$\{HOME\})(?=\/)/, () => root).replace(/(?::\d+)+$/, '')
     if (p.startsWith(`${root}/`) && !p.includes('/../') && !p.includes('\n')) out.add(p)
   }
   const esc = root.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
@@ -101,7 +102,9 @@ function handedOver(line: string): string {
 async function namesIn(files: string[], home: string, extra: string): Promise<string[]> {
   const out = new Set(namedPathsIn(extra, home))
   for (const f of files) {
-    for await (const line of readline.createInterface({ input: fs.createReadStream(f), crlfDelay: Infinity })) {
+    const raw = fs.createReadStream(f)
+    // A conversation archived on the pod is gzipped: read through, as it is.
+    for await (const line of readline.createInterface({ input: f.endsWith('.gz') ? raw.pipe(zlib.createGunzip()) : raw, crlfDelay: Infinity })) {
       if (line.includes('"assistant"')) for (const p of namedPathsIn(handedOver(line), home)) out.add(p)
     }
   }
@@ -156,7 +159,7 @@ export async function savePod(pod: string, taskId: string, home: string, o: { se
   if (why) return { ok: false, why }
   const lacking = o.sessions.find((sid) => !first.files.some((f) => path.posix.basename(f.path).includes(sid)))
   if (lacking) return { ok: false, why: `the conversation of session ${lacking} was not found on it` }
-  const talks = first.files.filter((f) => f.path.endsWith('.jsonl')).map((f) => localOf(pod, rel(f.path)!))
+  const talks = first.files.filter((f) => /\.jsonl(?:\.gz)?$/.test(f.path)).map((f) => localOf(pod, rel(f.path)!))
   const names = await namesIn(talks, home, o.words)
   if (names.length > NAMES_MAX) return { ok: false, why: `its conversations name more than ${NAMES_MAX} files` }
   // Listed again whole: a file that changed or came since the first look is brought too, and once more to be sure.
@@ -176,8 +179,8 @@ export async function savePod(pod: string, taskId: string, home: string, o: { se
   const all = [...files, ...(before?.files ?? []).filter((f) => !mine.has(f.path))].sort((a, b) => a.path.localeCompare(b.path))
   const manifest: SavedManifest = { version: 1, pod, task: taskId, home, at: new Date().toISOString(), files: all }
   const file = path.join(savedRoot(pod), 'manifest.json')
-  await fsp.writeFile(`${file}.tmp`, JSON.stringify(manifest, null, 1), { mode: 0o600 })
-  await fsp.rename(`${file}.tmp`, file)
+  // On the disk before it answers: what it names is all that is left once the pod's own disk is deleted.
+  await writeJsonFile(file, manifest, { mode: 0o600, durable: true })
   return { ok: true, sessions: o.sessions.length, files: files.length, bytes: files.reduce((n, f) => n + f.bytes, 0) }
 }
 
@@ -231,9 +234,9 @@ export async function savedSubagents(host: string | undefined, sessionId: string
   const m = await goneManifest(host)
   for (const f of m?.files ?? []) {
     const at = f.path.indexOf(`/${sessionId}/subagents/agent-`)
-    if (at < 0 || !f.path.endsWith('.jsonl')) continue
-    const text = await fsp.readFile(localOf(host!, f.path), 'utf8').catch(() => null)
-    if (text) out.set(f.path.slice(at + `/${sessionId}/subagents/agent-`.length, -'.jsonl'.length), text)
+    const id = at < 0 ? undefined : /^(.+)\.jsonl(?:\.gz)?$/.exec(f.path.slice(at + `/${sessionId}/subagents/agent-`.length))?.[1]
+    const raw = id ? await fsp.readFile(localOf(host!, f.path)).catch(() => null) : null
+    if (id && raw?.length) out.set(id, (f.path.endsWith('.gz') ? await gunzip(raw) : raw).toString('utf8'))
   }
   return out
 }

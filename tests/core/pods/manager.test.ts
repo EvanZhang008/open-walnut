@@ -11,9 +11,10 @@ const w = vi.hoisted(() => ({
   rows: new Map<string, { on: boolean }>(),
   joins: true, runs: [] as string[] | null, sessions: [] as Array<Record<string, unknown>>, pending: [] as string[],
   work: { alive: false, working: false, inTurn: false, outliving: [] as string[] } as object | null,
-  dropped: [] as string[], restored: [] as string[], sent: [] as string[], poked: 0, copyFails: false,
+  dropped: [] as string[], restored: [] as string[], sent: [] as string[], poked: 0, copyFails: false, slept: 0,
 }))
-vi.mock('../../../src/core/config-manager.js', () => ({ getConfig: async () => ({ ...w.config, hosts: Object.fromEntries([...w.rows].map(([n, r]) => [n, { enabled: r.on, pod: { backend: 'one' } }])) }) }))
+vi.mock('../../../src/lib/sleep-ledger.js', async (orig) => ({ ...await orig<object>(), awakeBetween: (from: number, to: number) => Math.max(0, to - from - w.slept) }))
+vi.mock('../../../src/core/config-manager.js', () => ({ getConfig: async () => ({ ...w.config, hosts: Object.fromEntries([...w.rows].map(([n, r]) => [n, { enabled: r.on, pod: { backend: 'one', task: n.slice(4) } }])) }) }))
 vi.mock('../../../src/core/task-manager.js', () => ({
   getTask: async (id: string) => { const t = w.tasks.get(id); if (!t) throw new Error('No task'); return structuredClone(t) },
   taskStoreSnapshot: async () => [...w.tasks.values()],
@@ -59,7 +60,7 @@ const put = (pod: object, id = 't1') => w.tasks.set(id, { id, title: id, phase: 
 
 beforeEach(() => {
   cluster = new Cluster()
-  Object.assign(w, { joins: true, runs: [], sessions: [], pending: [], work: { alive: false, working: false, inTurn: false, outliving: [] }, dropped: [], restored: [], sent: [], poked: 0, copyFails: false })
+  Object.assign(w, { joins: true, runs: [], sessions: [], pending: [], work: { alive: false, working: false, inTurn: false, outliving: [] }, dropped: [], restored: [], sent: [], poked: 0, copyFails: false, slept: 0 })
   w.tasks.clear(); w.rows.clear()
   w.config = { experimental: { task_pods: true }, pods: { backends: [{ id: 'one', host: 'ctl', idle_sleep_minutes: 0 }] } }
   const c = new PodController(cluster, { maxAwake: 1, monthUsd: 100, awakeUsdPerHour: 1, keptUsdPerGbMonth: 0.1 })
@@ -199,6 +200,26 @@ describe('sleeping', () => {
     arrange(); await twice()
     expect(cluster.pods.get('pod-t1')!.state).toBe('awake')
     await expect(sleepPod('pod-t1')).rejects.toMatchObject({ statusCode: 409 })
+  })
+  it('the time this machine slept is no quiet of the pod\'s', async () => {
+    w.config = { ...w.config, pods: { backends: [{ id: 'one', host: 'ctl', idle_sleep_minutes: 10 }] } }
+    vi.useFakeTimers({ toFake: ['Date'] })
+    try {
+      await sweepPods()
+      vi.setSystemTime(Date.now() + 60 * 60_000); w.slept = 59 * 60_000
+      await sweepPods()
+      expect(cluster.pods.get('pod-t1')!.state).toBe('awake')
+      w.slept = 0
+      await sweepPods()
+      expect(cluster.pods.get('pod-t1')!.state).toBe('asleep')
+    } finally { vi.useRealTimers() }
+  })
+  it('a host row left behind by a deleted pod goes with the next pass, so what is kept of it is read; one opened again keeps its own', async () => {
+    const saved = { at: 'T', sessions: 1, files: 1, bytes: 1 }
+    put({ state: 'closed', saved }, 't2'); put({ state: 'closed', saved, wants: 'open' }, 't3')
+    w.rows.set('pod-t2', { on: true }); w.rows.set('pod-t3', { on: true })
+    await sweepPods()
+    expect([w.rows.has('pod-t2'), w.rows.has('pod-t3'), w.rows.has('pod-t1')]).toEqual([false, true, true])
   })
   it('one that vanished from the cluster is said to be gone', async () => {
     cluster.pods.clear(); await sweepPods()

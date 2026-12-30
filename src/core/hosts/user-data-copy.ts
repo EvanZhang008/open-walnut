@@ -54,7 +54,7 @@ export const DATA_HOME_FILES: readonly string[] = [
 ]
 export const DATA_HOME_DIRS: readonly string[] = [
   'human-inbox', 'user-asks', 'side-questions', 'voice-archive', 'conversation-bodies', 'org-reflection',
-  'private-tasks', 'kept-asks', 'session-message-queue.json.spool', 'offline-conflicts', 'topic-mail',
+  'private-tasks', 'kept-asks', 'session-message-queue.json.spool', 'offline-conflicts', 'topic-mail', 'pods-saved',
 ]
 /** Two-part paths of a home whose first part alone is a common word (tasks/, org/, memory/). */
 export const DATA_HOME_TAILS: readonly string[] = ['tasks/tasks.json', 'memory/USER.md', 'org/threads', 'local/session-requests-settled.json']
