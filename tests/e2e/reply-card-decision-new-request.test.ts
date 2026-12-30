@@ -18,7 +18,6 @@ import { LOCAL_ORIGIN } from '../../src/lib/caller-origin.js'
 import { executeOp } from '../../src/ops/executor.js'
 import { readThreads } from '../../src/core/org/threads-store.js'
 import { _resetThreadsBackendForTesting, threadsDbOnNow } from '../../src/core/org/threads-backend.js'
-import { exchangesOf } from '../../src/core/org/thread-view.js'
 import { requestsOf } from '../../src/core/org/thread-requests.js'
 import { status5Of } from '../../src/core/org/thread-status5.js'
 import type { QueuedMessage } from '../../src/core/session-message-queue.js'
@@ -203,7 +202,7 @@ describe.each([['the JSON files', false], ['the database', true]] as const)('the
     expect(await waits(id)).toEqual([])
   }, 90_000)
 
-  it.each([['a thread_update', 'porch'], ['a line', 'jetty']])('asked by %s, then again by a line of a later turn with another draft of the text he approves: that draft alone, the first behind it', async (by, what) => {
+  it.each([['a thread_update', 'porch'], ['a line', 'jetty']])('asked by %s, then again by a line of a later turn with another draft of the text he approves: that draft alone to decide on, the first his to read under his message', async (by, what) => {
     const x = about(what, onDb), first = `Write to the sawmill about the ${x}.`, ask = `Which wood for the ${x}?`
     const OLD = `This goes out in your name:\n\n> Good morning, the old boards of the ${x} are rotten at the foot and we need new ones before the winter.\n\n> Please hold both woods.`, NEW = `This goes out in your name:\n\n> Good morning, please hold both woods for the ${x}.`
     const asksIt = (id: string) => needs(id).replace(' needs=', ` ask="${ask}" needs=`)
@@ -220,15 +219,14 @@ describe.each([['the JSON files', false], ['the database', true]] as const)('the
     // The next turn starts with a message of his about something else, and its reply asks the waiting decision again.
     const more = await starts(`Is the ladder by the ${x} back?`)
     await ends(more, `${opens(id)}\n\n${NEW}\n\n${asksIt(id)}`)
-    const now = await card(id), said = now.messages.flatMap((m) => (m as { replies?: Array<{ kind: string; text: string; askId?: string; acted?: { how: string } }> }).replies ?? []).filter((r) => r.kind === 'ask')
+    const now = await card(id), said = now.messages.flatMap((m) => (m as { replies?: Array<{ kind: string; text: string; askId?: string; acted?: { how: string } }> }).replies ?? []).filter((r) => r.text === OLD || r.text === NEW)
     expect([now.reply, now.ask, now.askId]).toEqual([NEW, ask, was.askId])
-    expect(said.map((r) => [r.text, r.acted?.how ?? null, r.askId])).toEqual([[OLD, 'legacy', was.askId], [NEW, null, was.askId]])
+    // The first draft is all he was told under his message, and no code judges whether it answered him: a message of its own till he acts (ask-wordings.ts).
+    expect(said.map((r) => [r.kind, r.text, r.acted?.how ?? null, r.askId])).toEqual([['answer', OLD, null, was.askId], ['ask', NEW, null, was.askId]])
     // The page and the phone are served the first draft whole, for the line under the new one; an agent's read is not.
     const served = async (headers: Record<string, string> = {}) => ((await (await fetch(`${flow.base}/api/v1/tasks/${flow.taskId}/threads`, { headers })).json()) as { threads: Array<{ id: string; askEarlier?: Array<{ text: string }> }> }).threads.find((v) => v.id === id)!
     expect((await served()).askEarlier?.map((v) => v.text)).toEqual([OLD])
     expect(await served({ 'x-walnut-caller-sid': SID })).not.toHaveProperty('askEarlier')
-    // Where the first draft was his message's answer too, the card reads that answer as history: he has the new draft alone before him.
-    expect(exchangesOf(now as never).filter((e) => e.answer?.text === OLD && !e.known)).toEqual([])
   }, 120_000)
 
   it('a text he approves longer than a card\'s head, given to thread_update: whole in the decision, on the card and where it is read', async () => {
