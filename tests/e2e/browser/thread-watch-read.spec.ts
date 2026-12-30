@@ -29,7 +29,7 @@ test.beforeAll(async ({ request }) => {
     { ...thread(SHORT, 'Order the bulbs', [q(50, 'How many?', 'Forty of them.')], 42), ...watched },
     { ...thread(GONE, 'Fix the hose', [q(51, 'Is it cut?', 'In one place.')], 43), ...watched },
     { ...thread(BEANS, 'Stake the beans', [q(53, 'How tall?', 'Two metres.')], 45), ...watched },
-    { ...thread(GATE, 'Hang the gate', [q(54, 'How is the gate?', 'It hangs straight, and it shuts by itself now. The post was two fingers off, so I moved it and put a stone under it.')], 46), ...watched },
+    { ...thread(GATE, 'Hang the gate', [q(54, 'How is the gate?', 'It hangs straight, and it shuts by itself now. The post was two fingers off, so I moved it and put a stone under it. The hinges are the old ones, cleaned and oiled, and the bolt slides with one finger. The gap at the bottom is as wide as a hand, so the snow does not hold it.')], 46), ...watched },
     { ...thread(FENCE, 'Paint the fence', [q(55, 'How is the fence?', 'One coat is on.')], 47), ...watched },
     { ...thread(CANS, 'Fill the cans', [q(56, 'How many cans?', 'Two of them.')], 48), ...watched },
     { ...thread(TILES, 'Lay the tiles', [q(57, 'Which tiles?', 'The grey ones.')], 49), ...watched },
@@ -263,9 +263,11 @@ test('over a lighter card what waits behind "1 new" keeps the dot, and its key b
 })
 
 for (const light of [false, true]) test(`an answer filed after it was said is what the card opens at, and a Reply there moves nothing${light ? ', lighter cards' : ''}`, async ({ page, request }) => {
-  // The other look's run had it in sight: its marks are put back by one more message.
-  if (light) await nodeSays(request, look!.lead, LATE, { state: 'answered', reply: 'And it holds water.' })
   await open(page, 1568, ...(light ? ['threads_light_card'] : []))
+  // What the other look reads as new is seen here already, whichever ran first: one more message is. (After the page is open: the lead's
+  // session starts with it.)
+  if (light) await request.patch(`/api/v1/tasks/${look!.lead}/threads/${LATE}`, { data: { watch_seen: true } })
+  if (light) await nodeSays(request, look!.lead, LATE, { state: 'answered', reply: 'And it holds water.' })
   const float = page.getByTestId('thread-watch-card'), top = () => float.evaluate((el) => el.scrollTop)
   await expect.poll(() => lit(page, LATE)).toBe(true)
   await openAt(page, 1568, LATE, 'Dig the pond')

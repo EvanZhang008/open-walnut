@@ -164,8 +164,9 @@ for (const [width, height] of [[1440, 900], [1280, 700], [390, 844]] as const) {
     await asked(ASK2)
     // A short card is as tall as its place too, its keys at the bottom: the chat never shows cut under it.
     await expect.poll(() => float.evaluate((el) => el.getBoundingClientRect().bottom)).toBeCloseTo(end, 0)
-    // In the low window it does not fit whole with his answer field in its decision: it starts at that, the field in sight.
-    if (height === 700) { await startsAtHead(); await onTop(float.locator('textarea').last()) } else await expect.poll(() => float.evaluate((el) => el.scrollTop > 0)).toBe(false)
+    // It fits whole, in the low window too: it stands at its own top, his answer field in sight.
+    await expect.poll(() => float.evaluate((el) => el.scrollTop > 0)).toBe(false)
+    await onTop(float.locator('textarea').last())
     expect(await float.evaluate((el) => el.getBoundingClientRect().bottom - el.querySelector('.org-thread')!.getBoundingClientRect().bottom)).toBeLessThan(12)
     await shot(page, `${width}-short`)
     await top.getByTestId('top-thread-prev').click()

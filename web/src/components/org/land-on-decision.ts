@@ -132,9 +132,12 @@ function fillTo(box: HTMLElement, card: HTMLElement, at: number): void {
   const ground = groundOf(card), last = [...box.children].reverse().find((el) => el.getClientRects().length > 0);
   if (!ground || !last) return;
   const had = parseFloat(ground.style.getPropertyValue('--land-room')) || 0;
-  const whole = last.getBoundingClientRect().bottom - box.getBoundingClientRect().top + box.scrollTop + EDGE - had;
+  // In the box's own pixels: it opens drawn a little smaller, and read as drawn then its card seemed to lack what the scale took.
+  const drawn = box.getBoundingClientRect(), scale = box.offsetHeight ? drawn.height / box.offsetHeight : 1;
+  const whole = (last.getBoundingClientRect().bottom - drawn.top) / scale + box.scrollTop + EDGE - had;
   // Something of the card stands at `at`, so one box of room is the most it can lack, whatever was measured.
-  const lacks = Math.min(box.clientHeight, Math.max(0, Math.ceil(at + box.clientHeight - whole)));
+  // A box as tall as its card lacks nothing at its top: it holds the room laid here too, so what it "lacks" would only feed itself.
+  const lacks = at <= 0 && !('fills' in box.dataset) ? 0 : Math.min(box.clientHeight, Math.max(0, Math.ceil(at + box.clientHeight - whole)));
   // thread-keys-below.css adds it to the ground's own margin.
   if (Math.abs(lacks - had) > 1) ground.style.setProperty('--land-room', `${lacks}px`);
 }
