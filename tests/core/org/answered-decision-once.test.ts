@@ -85,23 +85,63 @@ describe.each([['the JSON files', false], ['the Threads database', true]] as con
     const t = await read(), its = replies(t), said = its.find((r) => r.id === asked.id)
     expect(unread(t).filter((x) => ![NEXT[next].reply, 'It is half done.', 'I take that one.'].includes(x))).toEqual([])
     expect(['choice', 'reply']).toContain(said.acted.how)
-    // No word of either is lost, and only words that differ stand beside it: behind Earlier, read.
+    // No word of either is lost, and none stands beside it a second time.
     for (const w of [OLDER, line, end]) expect(its.some((r) => r.text.includes(w)), w.slice(0, 40)).toBe(true)
     const beside = its.filter((r) => r.id !== asked.id && (r.text.includes('The paint') || r.text.includes(HEAD)))
-    if (k === 'the end says it otherwise') expect(beside).toMatchObject([{ text: line, acted: { how: 'legacy' }, stoodUnder: asked.askId }])
-    else expect(beside).toEqual([])
+    expect(beside).toEqual([])
+    if (k === 'the end says it otherwise') for (const w of [line, end]) expect(said.text).toContain(w)
     expect(its.filter((r) => r.text.includes('The wood')).map((r) => r.acted?.how)).toEqual(['choice'])
   })
 
-  // He writes something else on the card, so the question stays open and its message says less than the card.
-  it.each(Object.keys(NEXT).concat('the agent answers').flatMap((next) => ['above', 'below'].map((more) => [more, next] as const)))('he never answered it, and the card holds words more %s: they stay his to read when %s', async (more, next) => {
+  it.each(Object.keys(TURNS).concat('the end keeps the first lines alone'))('%s: while the question waits its message holds all the card says over it, once', async (k) => {
+    const [line, end] = TURNS[k] ?? [`${HEAD}\n\n${NEWER}`, HEAD]
+    await start(); await asks(ASK, ['Green', 'Grey'], line, end); later()
+    const t = await read(), said = replies(t).find((r) => r.id === t.last)
+    expect([t.state, said.kind, said.acted]).toEqual(['needs', 'ask', undefined])
+    for (const w of [HEAD, NEWER, end].filter((x) => line.includes(x) || x === end)) expect(said.text.split(w).length - 1, w.slice(0, 40)).toBe(1)
+  })
+
+  it('a turn that answers another message of his too: those words stand there alone, and the question holds its own', async () => {
+    await start()
+    const first = (await read()).messages.at(-1).id
+    await store.fileThreadMessage(node, { text: 'And is the gate dry?', via: 'follow-up', threadId: id, at: now(), sid: SID } as Any); later()
+    const began = now(), row = `msg-${++turns}`, gate = 'The gate is dry since the morning.', second = (await read()).messages.at(-1).id
+    await writtenByTurn({ sid: SID, at: began, row } as Any, () => says({ state: 'needs', ask: ASK, options: [{ label: 'Green' }, { label: 'Grey' }], reply: `${gate}\n\n${NEWER}`, ...KIND }))
+    later(1)
+    await store.setThreadAnswers(node, new Map([[second, { text: gate, at: now(), sid: SID, msgId: `${row}-1` }], [first, { text: NEWER, at: now(), sid: SID, part: true, msgId: row }]]) as Any, { asked: { sid: SID, began, since: began, replies: new Map([[id, { ask: true, text: NEWER, under: [first] }]]) } } as Any)
+    const t = await read(), said = replies(t).find((r) => r.kind === 'ask' && !r.acted)
+    expect(said.text).toBe(NEWER)
+    expect(replies(t).filter((r) => r.text.includes(gate)).length).toBe(1)
+  })
+
+  it.each([['ended with its first words', HEAD], ['ended with all its words', `${HEAD}\n\n${NEWER}`]] as const)('the turn before %s, and one that asks anew while he writes in the chat: the end leaves one message, the question, with nothing unread beside it', async (_what, end) => {
+    const RAIN = 'It rains until Friday.', DRY = 'The posts need a dry week.'
+    await start()
+    await store.fileThreadMessage(node, { text: 'And the fence?', via: 'follow-up', threadId: id, at: now(), sid: SID } as Any); later()
+    await asks(ASK, ['Green', 'Grey'], `${HEAD}\n\n${NEWER}`, end); later()
+    const began = now(), row = `msg-${++turns}`
+    await writtenByTurn({ sid: SID, at: began, row } as Any, () => says({ state: 'needs', ask: ASK, options: [{ label: 'Green' }, { label: 'Grey' }], reply: `${RAIN}\n\n${DRY}`, ...KIND }))
+    await store.fileThreadMessage(node, { text: 'Is it wet out there?', via: 'chat', threadId: id, at: began, sid: SID } as Any)
+    const under = [(await read()).messages.at(-1).id]; later(1)
+    await store.setThreadAnswers(node, new Map(under.map((m) => [m, { text: RAIN, at: now(), sid: SID, part: true, msgId: row }])) as Any, { asked: { sid: SID, began, since: began, replies: new Map([[id, { ask: true, text: RAIN, under }]]) } } as Any)
+    const t = await read(), its = replies(t).filter((r) => r.text.includes(RAIN))
+    expect(its.map((r) => [r.kind, r.acted, r.text])).toEqual([['ask', undefined, `${RAIN}\n\n${DRY}`]])
+    expect(unread(t)).toEqual([])
+  })
+
+  // He writes something else on the card, so the question stays open. In an older card its message says less than the card.
+  it.each(Object.keys(NEXT).concat('the agent answers').flatMap((next) => ['above', 'below'].flatMap((more) => [false, true].map((older) => [more, next, older] as const))))('he never answered it, and the card holds words more %s: they stay his to read when %s (an older card: %s)', async (more, next, older) => {
     const [line, end, only] = more === 'above' ? [`${HEAD}\n\n${NEWER}`, NEWER, HEAD] : [`${NEWER}\n\n${HEAD}`, NEWER, HEAD]
     await start(); await asks(ASK, ['Green', 'Grey'], line, end); later()
+    const short = (t: Any): Any => ({ ...t, messages: t.messages.map((m: Any) => ({ ...m, ...(m.replies ? { replies: m.replies.map((r: Any) => (r.id === t.last ? { ...r, text: end } : r)) } : {}) })) })
+    if (older) await store.writeThreadsFor(node, (cur: Any) => ({ out: null, file: { ...cur, threads: cur.threads.map((t: Any) => (t.id === id ? short(t) : t)) } }) as Any)
     await store.fileThreadMessage(node, { text: 'And the gate, number 5?', via: 'follow-up', threadId: id, at: now() } as Any); later()
     const was = await read(), asked = replies(was).find((r) => r.id === was.last)
-    expect([was.state, asked.kind, asked.text, asked.acted]).toEqual(['working', 'ask', end, undefined])
+    expect([was.state, asked.kind, asked.text, asked.acted]).toEqual(['working', 'ask', older ? end : line, undefined])
     await says(NEXT[next] ?? { state: 'answered', reply: 'It is all painted.' }); later()
-    expect(unread(await read()).some((x) => x.includes(only))).toBe(true)
+    // Unread, or still in the question that waits for him.
+    const t = await read(), s = status5Of(t, Date.now()).messages as Record<string, string>
+    expect(replies(t).filter((r) => r.text.includes(only)).map((r) => s[r.id])).toEqual([older ? 'read' : expect.stringMatching(/^(?:read|decide)$/)])
   })
 
   it('an answer he acknowledged, taken back after the next write: it is his to read again, and no word of it is lost', async () => {

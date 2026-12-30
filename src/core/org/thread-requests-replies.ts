@@ -66,6 +66,7 @@ import type { TurnWrite } from './turn-write-mark.js';
 import { answersWithAsk, withWordings, wordingOf } from './ask-wordings.js';
 import { oneMessage } from './thread-one-body.js';
 import { plainLabels, unmarked } from '../../lib/card-question.js';
+import { startsWithWords } from '../../lib/card-turn-join.js';
 import { CUT_MIN, norm, sameQuestionText, says, standsIn, withoutAsk } from './thread-text-stands.js';
 import { lastMessageOf, markedAnswer } from './thread-said.js';
 import { hisTimes, sameQuestion } from './thread-said-twice.js';
@@ -702,10 +703,38 @@ function placeCardReply(e: Edit, asked: AskedBy, written: readonly Msg[], place:
   let was: { key: string; r: ThreadReply } | undefined;
   for (const key of e.keys()) (e.head(key)?.replies() ?? []).forEach((r) => { if (its(r) && (!was || r.filedAt > was.r.filedAt || (r.filedAt === was.r.filedAt && r.at >= was.r.at))) was = { key, r }; });
   if (!was) return;
-  const text = standing === undefined ? mine.text : joinedAsk(was.r.text, standing, mine.text, e.t.ask);
+  const text = standing !== undefined ? joinedAsk(was.r.text, standing, mine.text, e.t.ask) : mine.ask ? withCardWords(e, was.r, mine.text) : mine.text;
   const early = standing === undefined ? [] : dropEarly(e, asked, { text, ask: e.t.ask }, mine.lineAsk);
   if (early.length) was = { key: was.key, r: takesOver(e.head(was.key)!, was.r.name, early) };
   answerWith(e, was, text, written.filter((m) => mine.under.includes(m.id)), place, at, standing !== undefined);
+}
+
+/**
+ * `text`, the turn's words for the decision `r`, with those the card shows over its question that no other message holds: he sees all he decides
+ * by before he chooses, not once he has. Words of the turn that answer another message of his stand there, and are not said twice.
+ */
+function withCardWords(e: Edit, r: ThreadReply, text: string): string {
+  return withShown(e.t as never, r, text, [e.opener?.text ?? '', ...e.msgs.map((m) => m.answer?.text ?? ''), ...e.keys().flatMap((k) => e.head(k)!.replies()).filter((x) => x.id !== r.id && saysToHim(x)).map((x) => x.text)]);
+}
+/** `p` is how a paragraph of `x` begins: the words of a long turn lose the end of the older ones on the card, with no mark (card-turn-join.ts within). */
+const beginsOne = (p: string, x: string): boolean => p.length >= CUT_MIN && paragraphsOf(x).some((y) => startsWithWords(y, p));
+/** Not a question another took the place of: he reads what that said only behind a press. */
+export const saysToHim = (r: ThreadReply): boolean => !(r.kind === 'ask' && r.acted?.how === 'legacy');
+
+/** The two texts of one question in one message are no longer than this. */
+export const SHOWN_MAX = 2 * THREAD_ANSWER_MAX + 2;
+/** That rule on a card as it is: `others` are the texts of its other messages. The step for older cards asks it too (thread-question-words.ts). */
+export function withShown(t: OrgThread, r: { id?: string }, text: string, others: readonly string[], max = SHOWN_MAX): string {
+  if (t.state !== 'needs' || !r.id || lastMessageOf(t as never)?.id !== r.id) return text;
+  const own = paragraphsOf(withoutAsk(splitEarlier(ownWordsOf(t as never)).head, t.ask)).filter((p) => standsIn(p, text) || !others.some((x) => standsIn(p, x) || beginsOne(p, x)));
+  const whole = own.every((p) => standsIn(p, text)) ? text : wordsThenAsk(text, own.join('\n\n'));
+  return whole.length <= max ? whole : text;
+}
+
+/** The answer of `m` is filed. Found by its id: a reply put on a message makes that message anew, so the one held from before is on the card no more. */
+function filedNow(e: Edit, m: Msg): void {
+  const i = e.msgs.findIndex((x) => x.id === m.id);
+  if (i >= 0) e.setMessage(i, { answerFiled: answerMark(m.answer!) });
 }
 
 /** The reply `was` is what `his` messages are answered with: it says `text`, stands under the last of them, and names the others. `stood`: it was on the card before the turn. */
@@ -721,7 +750,7 @@ function answerWith(e: Edit, was: { key: string; r: ThreadReply }, text: string,
   if (was.r.kind === 'ask' && hisOwnAct(was.r.acted?.how)) {
     const at = splitRequestKey(was.key), its = all.filter((m) => (m.reqNode ?? '') === (at.node ?? '') && m.at <= was.r.at), others = [...new Set([...(was.r.for ?? []), ...its.map((m) => m.req!)])].filter((no) => no !== at.req);
     if (others.length) from.set({ replies: from.replies().map((r) => (r.name === was.r.name ? { ...r, for: others } : r)) });
-    for (const m of its) e.setMessage(e.msgs.indexOf(m), { answerFiled: answerMark(m.answer!) });
+    for (const m of its) filedNow(e, m);
     return;
   }
   const on = first && first.req !== undefined && his.length && !his.includes(first) ? e.msgs.filter((m) => m === first || his.includes(m)) : his, last = on.at(-1);
@@ -731,7 +760,7 @@ function answerWith(e: Edit, was: { key: string; r: ThreadReply }, text: string,
     // The place its line named holds more of his lines this turn answered: the one reply answers them all, under the newest.
     const here = last ? on.filter((m) => requestKey(m.req!, m.reqNode) === was.key) : [], newest = e.msgs.indexOf(here.at(-1)!);
     from.set({ replies: from.replies().map((r) => (r.name === was.r.name ? { ...r, text } : r)) }, newest > from.home(was.r) ? new Map([[was.r.name, newest]]) : undefined);
-    for (const m of here.filter((x) => his.includes(x))) e.setMessage(e.msgs.indexOf(m), { answerFiled: answerMark(m.answer!) });
+    for (const m of here.filter((x) => his.includes(x))) filedNow(e, m);
     return;
   }
   // One answer to several of his requests is one reply, under the last, and says which others it answers.
@@ -741,7 +770,7 @@ function answerWith(e: Edit, was: { key: string; r: ThreadReply }, text: string,
   // Asked before he wrote what it answers now, it is asked now (askToItsPlace).
   const reply = !stood ? was.r : { ...ask, ...(ask.at < last.at ? { at } : {}) };
   moveReply(e, was, key, { ...reply, text, for: others }, e.msgs.indexOf(last));
-  for (const m of his) e.setMessage(e.msgs.indexOf(m), { answerFiled: answerMark(m.answer!) });
+  for (const m of his) filedNow(e, m);
 }
 
 /**
