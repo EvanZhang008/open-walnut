@@ -364,6 +364,7 @@ function start(w: KeptWrite, opts: KeptOpts, again = false): Promise<unknown> {
     (err: unknown) => {
       live.delete(w.id);
       if (w.thread && !(err instanceof TakenBack)) notSent.set(w.thread, Date.now());
+      if (!(err instanceof TakenBack)) log.warn('kept-writes', 'not taken', { id: w.id, how: w.how, method: w.method, path: w.path, thread: w.thread, error: err instanceof Error ? err.message : String(err) });
       // Said and not heard yet, whatever refused it, and one he tried again here: no box holds those words, so they stay.
       if ((w.voice || again) && !(err instanceof TakenBack)) { w.unheard = { why: err instanceof Error ? err.message : String(err), at: new Date().toISOString() }; store(w); } else forget(w.id);
       throw err;

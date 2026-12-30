@@ -215,7 +215,7 @@ for (const w of WIDTHS) test.describe.serial(`${w}`, () => {
     await options(page).filter({ hasText: 'herb mix' }).click()
     await expect(at(page, 'one-card-did')).toContainText('Take the herb mix')
     await expect(thing(page)).not.toContainText('Seeds for spring')
-    await expect.poll(async () => JSON.stringify((await threadsOf(request, w)).find((t) => t.id === seeds)!.messages)).toContain('Take the herb mix')
+    await expect.poll(async () => (await threadsOf(request, w)).find((t) => t.id === seeds)!.messages.map((m) => m.text)).toContain('Take the herb mix')
 
     await go('The hedge')
     await at(page, 'org-threads-view-list').click()
@@ -282,6 +282,7 @@ for (const w of WIDTHS) test.describe.serial(`${w}`, () => {
     await expect(options(page).filter({ hasText: 'Tin' })).toHaveAttribute('aria-pressed', 'true')
     await still(page, 'e-thread-back', w)
     await options(page).filter({ hasText: 'Tar paper' }).click()
-    await expect.poll(async () => JSON.stringify((await threadsOf(request, w)).find((t) => t.title === 'The shed')!.messages)).toContain('Tar paper')
+    await expect.poll(async () => (await threadsOf(request, w)).find((t) => t.title === 'The shed')!.messages.map((m) => m.text)).toContain('Tar paper')
+    await expect(at(page, 'one-card-did'), 'the other pick went').toContainText('Chose Tar paper')
   })
 })
