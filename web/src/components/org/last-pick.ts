@@ -39,3 +39,21 @@ async function goOn(key: string, g: Going, one: Pick<Waiting, 'label' | 'send'>,
   next.done(goOn(key, g, next, ok ? one.label : stands));
   return ok || behind!;
 }
+
+/** A pick whose answer is out: the decision it is on, by its card (none: it stands alone), and the card's stay before it. */
+export interface PickOut<T> { asks?: string; was: T }
+
+/**
+ * The answer on the pick `mine` came: it is out no more (`outs`, a list's, oldest first). False: a later pick of the same decision
+ * stands over it, so refused it changes nothing on the card, and what stood before it is what stands before that one. The later one may
+ * still wait for its paint as this answer comes, so sendPick has not seen it yet and cannot hold this answer back (2026-12-30: the
+ * refusal put the older stay over the later pick, and the later one's own refusal then took the card's hold away, its "Not sent" with it).
+ */
+export function pickAnswered<T>(outs: PickOut<T>[], mine: PickOut<T>, ok: boolean): boolean {
+  const at = outs.indexOf(mine);
+  if (at < 0) return true;
+  outs.splice(at, 1);
+  const over = mine.asks ? outs.slice(at).find((o) => o.asks === mine.asks) : undefined;
+  if (over && !ok) over.was = mine.was;
+  return !over;
+}

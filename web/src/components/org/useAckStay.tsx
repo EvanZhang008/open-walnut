@@ -29,10 +29,11 @@ import { cardMoves, patchLeaves, type AckSeen, type LeaveHow } from './thread-le
 import { ackAnswersPatch } from './thread-card-ack';
 import { APPROVED_WORD, DENIED_WORD, REPLIED_WORD } from './stay-words';
 import { armDeadline } from './stay-clock';
-import { ACK_STAY_MS, DECISION_BOX, NO_STAYS, approvalBox, approvalRow, foldHeld, keepHeldFolds, placeOnly, stayUnread, pressWordsOn, stayFolded, approvalNews, elseWaits, greyedOn, choiceWord, boxGreyed, boxPressAnswered, boxPressMoved, cardGreyed, refuseChoice, pressFiled, pressGone, refusePress, snoozeUndoOf, stayAcked, stayBoxes, stayChose, stayFollowed, stayFollowedCard, stayLastBox, staySnoozed, stayAside, stayApproved, undoOf, undoWaits, type AckStays, type FiledPress, rowOf } from './ack-stay';
+import { ACK_STAY_MS, DECISION_BOX, NO_STAYS, approvalBox, approvalRow, foldHeld, keepHeldFolds, placeOnly, stayUnread, pressWordsOn, stayFolded, approvalNews, elseWaits, greyedOn, choiceWord, boxGreyed, boxPressAnswered, boxPressMoved, cardGreyed, refuseChoice, pressFiled, pressGone, refusePress, snoozeUndoOf, stayAcked, stayBoxes, stayChose, stayFollowed, stayFollowedCard, stayLastBox, staySnoozed, stayAside, stayApproved, undoOf, undoWaits, type AckStays, type FiledPress, type Stay, rowOf } from './ack-stay';
 import { pressRecordOf } from './ack-stay-place';
 import { answersReadWith, boxesReadWith, cameSince, leftOnPress, saidWithDecision } from './thread-pressed';
-import { heldAsAsked } from './kept-question';
+import { asAsked, heldAsAsked } from './kept-question';
+import { pickAnswered, type PickOut } from './last-pick';
 export { pressRecordOf };
 import { asideRefused, dropStay, drawStays, letPlacesGo, placedIds, releaseAtTimer, settleStays, undoStillOut, undoSteps } from './ack-stay-draw';
 import { cardsWriting, useWritingHold } from './stay-writing';
@@ -435,6 +436,7 @@ export function useAckStay(given: OrgThreadsState, key: string, opts?: AckStayOp
   // His choice on a decision (a choice, a reply in its field, an answer): the card greys in place saying
   // what he chose, drawn from the row as the list shows it now (stayChose). Its settle takes the write's
   // answer: one that did not go puts the stay back; until it comes, his Clear all waits for the card (`pressOut`).
+  const picksOut = useRef<PickOut<Stay | undefined>[]>([]);
   const hold = useLeanCallback((threadId: string, how: LeaveHow, words?: string, pictures = 0, drewTo?: string): ((ok?: boolean) => void) | undefined => {
     // His Follow up that names no box of the card, on a list that holds every press: see `owed`.
     const followUp = every && how === 'follow-up';
@@ -468,7 +470,9 @@ export function useAckStay(given: OrgThreadsState, key: string, opts?: AckStayOp
     if (typed) focusAfterWords(threadId, typed); else focusOnward(threadId, owed ? ENTRY_ROWS : CARD_ROWS, onward, owed);
     if (!owed) boxSeen.current.delete(threadId);
     // The stay before his choice, put back as it was when the write did not go (refuseChoice).
-    const was = latest.current.stays.get(threadId);
+    const askId = how === 'choice' ? asAsked(row).askId : undefined;
+    const mine: PickOut<Stay | undefined> = { was: latest.current.stays.get(threadId), ...(askId ? { asks: `${threadId}\n${askId}` } : {}) };
+    picksOut.current.push(mine);
     const word = choiceWord(row, how, words);
     // What he sent, drawn where the field was from his send on (stay-sent.ts): his words, or the option he clicked marked.
     // With the decision box greyed alone too, whatever holds the question: else the field stood empty and greyed, his
@@ -482,7 +486,9 @@ export function useAckStay(given: OrgThreadsState, key: string, opts?: AckStayOp
     // The one way the write's answer reaches the stay: taken, his words read as sent; refused, the stay before is back.
     return (ok = false) => {
       end();
-      if (!ok) { setHeld((h) => ({ key: h.key, m: refuseChoice(h.m, threadId, was, owed) })); setRefused((r) => [...r, threadId]); }
+      const last = pickAnswered(picksOut.current, mine, ok);
+      if (!ok && !last) return;
+      if (!ok) { setHeld((h) => ({ key: h.key, m: refuseChoice(h.m, threadId, mine.was, owed) })); setRefused((r) => [...r, threadId]); }
       else if (sent) setHeld((h) => ({ key: h.key, m: sentAccepted(h.m, threadId) }));
     };
   }, [live, every, onward]);
