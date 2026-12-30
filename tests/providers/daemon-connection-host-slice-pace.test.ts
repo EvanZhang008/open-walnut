@@ -154,6 +154,26 @@ describe('host copy pacing', () => {
       expect(slicePushes(send)).toBe(2)
     })
 
+    it('the caller goes on once the host holds the copy, while another round is still under way', async () => {
+      const { conn, send } = connected('devbox')
+      slices.next = () => copyOf(15_000, ['sid-a', 'sid-old'])
+      conn.pushHostSlice()
+      await settle()
+      const answers: Array<(r: unknown) => void> = []
+      send.mockImplementation(() => new Promise((r) => { answers.push(r) }))
+      slices.next = () => copyOf(15_000, ['sid-a'])
+      let told: boolean | null = null
+      void conn.hostCopyWithout('sid-old', 5_000).then((r) => { told = r })
+      await settle()
+      // The board changes meanwhile: a next round is due, with a session no copy named yet, and the host is slow to take it.
+      slices.next = () => copyOf(15_000, ['sid-a', 'sid-b'])
+      conn.pushHostSlice()
+      answers[0]({ ok: true, changed: true })
+      await settle()
+      expect(answers).toHaveLength(2)
+      expect(told).toBe(true)
+    })
+
     it('an urgent push asked while an older copy is on its way still goes past the pace, once', async () => {
       const { conn, send } = connected('devbox')
       slices.next = () => copyOf(1_500_000)

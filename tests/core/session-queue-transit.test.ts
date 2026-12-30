@@ -59,6 +59,18 @@ afterEach(async () => {
   await fsp.rm(WALNUT_HOME, { recursive: true, force: true }).catch(() => {});
 });
 
+describe('a switch takes twice', () => {
+  it('its rows go in the order they were sent, two sent in one millisecond too', async () => {
+    const { adoptIntoTransit, inSentOrder } = await import('../../src/core/session-queue-transit.js');
+    const at = '2026-01-05T10:00:00.000Z';
+    const row = (id: string, seq: number | undefined, enqueuedAt = at) => ({ id, sessionId: 'old', message: id, status: 'pending', enqueuedAt, ...(seq === undefined ? {} : { seq }) }) as never;
+    await adoptIntoTransit('es-1', 'switch', 'old', [row('third', 3), row('second', 2)]);
+    await adoptIntoTransit('es-1', 'switch', 'old', [row('first', 1), row('earlier', undefined, '2026-01-05T09:59:59.000Z')]);
+    expect(inTransit()).toEqual(['earlier', 'first', 'second', 'third']);
+    expect(inSentOrder([row('second', 2), row('first', 1)]).map((r: { id: string }) => r.id)).toEqual(['first', 'second']);
+  });
+});
+
 describe('an enqueue reaches the disk before its sender hears "queued"', () => {
   it('a write that keeps failing puts the row in the spool, and the next start queues it once', async () => {
     writes.fail = 10;

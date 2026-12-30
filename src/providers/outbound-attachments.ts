@@ -25,6 +25,7 @@ import path from 'node:path'
 import { WALNUT_HOME } from '../constants.js'
 import { log } from '../logging/index.js'
 import { findLocalImagePaths } from './session-io.js'
+import { everyAttachmentBlock } from '../lib/attachment-headers.js'
 import {
   attachedFilePaths, attachmentBlocks, findShippableFiles, localShipRoots, rewriteShipped, shipFile, UPLOAD_PART_CAPABILITY,
   type ShipOutcome, type ShippableFile,
@@ -187,7 +188,8 @@ export class OutboundAttachments {
       }
     }
     if (imageFailed.size > 0) {
-      rewritten = rewriteShipped(rewritten, new Map(), imageFailed)
+      // Wherever the block stands: pictures are found in the whole text, behind an envelope or a carried conversation too.
+      rewritten = rewriteShipped(rewritten, new Map(), imageFailed, { anywhere: true })
       this.tellUndelivered(imageFailed, owner)
       for (const [p, why] of imageFailed) record?.failed.set(p, why)
     }
@@ -198,14 +200,14 @@ export class OutboundAttachments {
   /** Every attachment `message` lists that exists here, marked as not copied for `reason`. */
   private markUndelivered(message: string, reason: string, owner: AttachmentOwner, record?: CopyRecord): string {
     const failed = new Map<string, string>()
-    for (const block of attachmentBlocks(message)) {
+    for (const block of everyAttachmentBlock(message.split('\n'))) {
       if (block.kind === 'narration') continue
       for (const p of block.paths) if (path.isAbsolute(p) && fs.existsSync(p)) failed.set(p, reason)
     }
     if (failed.size === 0) return message
     this.tellUndelivered(failed, owner)
     for (const [p, why] of failed) record?.failed.set(p, why)
-    return rewriteShipped(message, new Map(), failed)
+    return rewriteShipped(message, new Map(), failed, { anywhere: true })
   }
 
   /**

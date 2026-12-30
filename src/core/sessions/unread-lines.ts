@@ -23,7 +23,7 @@ import type { QueuedMessage } from '../session-queue-store.js';
 import { log } from '../../logging/index.js';
 import { queuedCommandText } from '../history-parse.js';
 import { typedUserText } from '../../lib/history-injected-banner.js';
-import { IMAGES_ATTACHED_LINE, splitAttachmentHeaders } from '../../lib/attachment-headers.js';
+import { everyAttachmentBlock, IMAGES_ATTACHED_LINE } from '../../lib/attachment-headers.js';
 import { transcriptSentBy } from './transcript-sent-by.js';
 import { isSwitchStop } from './switch-stop.js';
 
@@ -224,7 +224,7 @@ async function marksOf(old: SessionRecord): Promise<WrittenMark[]> {
  * message's pictures go to the session's host. One that cannot be brought keeps its path, with where it is.
  */
 async function withPicturesHere(text: string, old: SessionRecord): Promise<string> {
-  const paths = [...new Set(splitAttachmentHeaders(text).images)];
+  const paths = [...new Set(everyAttachmentBlock(text.split('\n')).filter((b) => b.kind === 'images').flatMap((b) => b.paths))];
   if (!paths.length) return text;
   const { DaemonFileReader } = await import('../daemon-file-reader.js');
   const { readHostOf } = await import('./session-row-owner.js');
@@ -254,7 +254,7 @@ async function withPicturesHere(text: string, old: SessionRecord): Promise<strin
       stayed.set(p, `sent before the task moved, it was left at this path on ${hostDisplayName(host)}; ${why}`);
     }
   }));
-  return rewriteShipped(text, here, stayed);
+  return rewriteShipped(text, here, stayed, { anywhere: true });
 }
 
 /** What the new session, and whoever reads its chat, is told of a line whose words are nowhere. */

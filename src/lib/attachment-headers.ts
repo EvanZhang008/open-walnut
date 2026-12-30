@@ -206,6 +206,21 @@ export function readAttachmentBlocks(lines: readonly string[], opts: { paste?: b
 }
 
 /**
+ * Every header block in a message's lines, wherever it stands: a message Walnut or another session sent has its
+ * envelope's line in front, and one line can hold several messages. For words already sent, whose files must be
+ * found again (core/sessions/unread-lines.ts); what a new message may name is read at its top only.
+ */
+export function everyAttachmentBlock(lines: readonly string[]): HeaderBlock[] {
+  const blocks: HeaderBlock[] = []
+  for (let i = 0; i < lines.length;) {
+    const block = blockAt(lines as string[], i, true)
+    if (block) blocks.push(block)
+    i = block ? block.next : i + 1
+  }
+  return blocks
+}
+
+/**
  * Take the attachment header blocks off the front of a message (several, in any
  * order), with their paths. Only a block at the very start counts, with its path
  * lines: a person who types the header words mid-message keeps them.

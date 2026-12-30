@@ -132,6 +132,20 @@ describe('a picture in a message to a session its host runs', () => {
     expect(errors[0].message).toContain(NAME)
   })
 
+  it.each([
+    ['an envelope', (m: string) => `<walnut-message kind="peer-note" from="Marina repairs" note="automatic">\n${m}\n</walnut-message>`],
+    ['a conversation a move carried', (m: string) => `What was said before the move.\n\n${m}`],
+  ])('behind %s, a picture that does not get there is named too, to the agent and in the chat', async (_name, wrap) => {
+    const message = wrap(withImagePaths('Look at this.', [picture]))
+    let down = ''
+    const rows = await chatErrors(async () => { down = await shipForHostSession('devbox', message, { sessionId: SID }) })
+    expect(down).toContain(`- ${picture}${SHIP_FAILED_NOTE}${LINK_DOWN_REASON})`)
+    expect(rows[0]!.message).toContain(NAME)
+    _resetHostSessionAttachmentsForTesting()
+    up.set('devbox', makeLink(async () => ({ ok: false, error: 'the disk is full' })))
+    expect(await shipForHostSession('devbox', message, { sessionId: SID })).toContain(`- ${picture}${SHIP_FAILED_NOTE}the disk is full)`)
+  })
+
   it('a line that goes again with the same failure tells the sender once; the line still carries the reason', async () => {
     const message = withImagePaths('look', [picture])
     const outs: string[] = []

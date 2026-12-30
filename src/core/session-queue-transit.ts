@@ -16,7 +16,7 @@ import { log } from '../logging/index.js';
 import { IS_EPHEMERAL } from '../constants.js';
 import { isProcessAlive } from '../utils/process.js';
 import { processActionsRefused } from './sessions/replica-process-guard.js';
-import { mutateStore, readQueueFileFresh, type QueuedMessage, type QueueTransit } from './session-queue-store.js';
+import { compareEnqueueOrder, mutateStore, readQueueFileFresh, type QueuedMessage, type QueueTransit } from './session-queue-store.js';
 import { MOVE_HELD_REASON } from './relay-fates.js';
 import { noteFiresLanded } from './cron/held-fires.js';
 import { homeWritesStopped } from '../lib/leader-clocks.js';
@@ -35,6 +35,12 @@ let switchesSettled = false;
 export function newTransitId(kind: string): string {
   return `${kind}-${randomUUID()}`;
 }
+
+/**
+ * A switch's rows in the order they were sent, whichever take found them (the queue's own order, session-queue-store.ts):
+ * what the old CLI never read is found after the waiting rows were taken, and was sent before them.
+ */
+export const inSentOrder = <T extends QueuedMessage>(rows: readonly T[]): T[] => [...rows].sort(compareEnqueueOrder);
 
 /**
  * Take the rows `pick` chooses out of `from`'s queue into transit `id`, in one strict write (a
@@ -56,6 +62,7 @@ export async function takeIntoTransit(
       created = !transit[id];
       const t = transit[id] ??= { from, kind, pid: process.pid, boot: BOOT, at: Date.now(), ...(to ? { to } : {}), rows: [] };
       for (const r of take) if (!t.rows.some((x) => x.id === r.id)) t.rows.push(r);
+      if (kind === 'switch') t.rows = inSentOrder(t.rows);
       s.queues[from] = rows.filter((r) => !take.includes(r));
       if (s.queues[from].length === 0) delete s.queues[from];
       return take.map((r) => structuredClone(r));
@@ -81,6 +88,7 @@ export async function adoptIntoTransit(id: string, kind: QueueTransit['kind'], f
     const transit = s.transit ??= {};
     const t = transit[id] ??= { from, kind, pid: process.pid, boot: BOOT, at: Date.now(), rows: [] };
     for (const r of rows) if (!queued.has(r.id) && !t.rows.some((x) => x.id === r.id)) t.rows.push(structuredClone(r));
+    if (kind === 'switch') t.rows = inSentOrder(t.rows);
     if (t.rows.length === 0) delete transit[id];
     if (!Object.keys(transit).length) delete s.transit;
   }, true, true);

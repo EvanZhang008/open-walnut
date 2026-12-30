@@ -1509,6 +1509,18 @@ describe('task_move', () => {
       expect(await all('water the garden beds')).toEqual([]);
     }, 120_000);
 
+    it('sent before a message that still waited: goes before it, and what the switch carries leads them both', async () => {
+      const { taskId, sid } = await taskInSharedCheckout();
+      W.transcripts[sid] = file(op('enqueue', -6, NOTE), op('enqueue', -5, WORDS), user(CUT, -4));
+      await mutateStore((s) => {
+        s.queues[sid] = [{ id: 'qm-later', sessionId: sid, message: 'Then paint the fence.', status: 'pending', sentBy: 'agent', enqueuedAt: at(-3) } as never];
+      }, true, true);
+      const res = await move(taskId, 'now');
+      const rows = (await getStore()).queues[res.sessionId!]!.filter((r) => /OSPREY|plover|paint the fence/.test(r.message));
+      expect(rows.map((r) => /OSPREY|plover|paint the fence/.exec(r.message)![0])).toEqual(['OSPREY', 'plover', 'paint the fence']);
+      expect(rows.slice(1).map((r) => r.message)).toEqual([WORDS, 'Then paint the fence.']);
+    }, 120_000);
+
     it.each([
       ['as it was typed', WORDS],
       ['with a notice of Walnut in front', `<walnut-message kind="notification" from="Walnut" outcome="status">\nThe board changed.\n</walnut-message>\n\n${WORDS}`],
@@ -1572,6 +1584,24 @@ describe('task_move', () => {
       expect(row!.message).toContain(`- ${PICTURE} (could not be copied to this host: `);
       expect(row!.message).toMatch(/left at this path on cloud; no such file there any more\)/);
       expect(row!.message).toContain(WORDS);
+    });
+
+    // A message another session or Walnut sent has its envelope's line in front of the picture's block, and one line can hold several.
+    it('pictures in a message with an envelope, and further down a line, go too; the one that is gone is named', async () => {
+      const second = PICTURE.replace('ab12cd34', 'ef56ab78');
+      const gone = PICTURE.replace('ab12cd34', '99999999');
+      const wrap = (inside: string) => `<walnut-message kind="peer-note" from="Marina repairs" note="automatic">\n${inside}\n</walnut-message>`;
+      W.transcripts['cloud-sid'] = file(op('enqueue', -5), user(CUT, -4));
+      W.streams['cloud-sid'] = file(mark('m-shot', -5, [SHOT, SHOT.replace(PICTURE, second), SHOT.replace(PICTURE, gone)].map(wrap).join('\n\n')));
+      W.pictures[PICTURE] = Buffer.from('89504e470d0a1a0a', 'hex');
+      W.pictures[second] = Buffer.from('89504e470d0a1a0b', 'hex');
+      const [row, ...more] = await offCloud();
+      expect(more).toEqual([]);
+      const kept = [...row!.message.matchAll(/^- (\/.+\.png)$/gm)].map((m) => m[1]!);
+      expect(kept.map((k) => fs.readFileSync(k))).toEqual([W.pictures[PICTURE], W.pictures[second]]);
+      expect(row!.message).not.toContain(PICTURE);
+      expect(row!.message).toContain(`- ${gone} (could not be copied to this host: `);
+      delete W.pictures[second];
     });
 
     it('a picture of this machine\'s own store is left for the send that takes it to the new host', async () => {

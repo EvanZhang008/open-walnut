@@ -3196,6 +3196,15 @@ export class DaemonConnection {
   /** The next push goes past the size pace: the host must hold what changed before this server can be away. */
   markHostSliceUrgent(): void { this.hostSliceUrgent.asked++ }
 
+  /**
+   * One round is over: who waits for the copy looks now (hostCopyWithout), never after the rounds that follow it, which
+   * on a busy board come one after another. Answers whether another round was asked for meanwhile.
+   */
+  private hostSliceRoundDone(): boolean {
+    for (const told of this.hostSliceRoundEnd.splice(0)) told()
+    return this.hostSlicePushRerun
+  }
+
   pushHostSlice(): void {
     // A revoked host is given none of this Walnut's data (revoked-reach.ts `copy:pushHostSlice`).
     if (this.revokedReach('copy:pushHostSlice')) return
@@ -3404,7 +3413,7 @@ export class DaemonConnection {
           // Records written while the handover ran (the daemon answered here
           // until its journal was empty) go in the next round.
           if ((reply as Record<string, unknown>).pendingHandover === true) { this.offlineDrainDue = true; this.hostSlicePushRerun = true }
-        } while (this.hostSlicePushRerun)
+        } while (this.hostSliceRoundDone())
         // Once per connection, after the handover: describe the Walnut and take
         // the lead back if the cloud companion held it (core/leader/).
         await this.configureLeaderOnce()
@@ -3438,7 +3447,7 @@ export class DaemonConnection {
       } finally {
         read?.drop()
         this.hostSlicePushInFlight = false
-        for (const told of this.hostSliceRoundEnd.splice(0)) told()
+        this.hostSliceRoundDone()
         // A round asked for once the rounds had ended (while the leader was configured or the replica
         // pushed) only set the rerun: it goes now, or it would be lost with its read left armed.
         if (this.hostSlicePushRerun && this._connected && !this._destroyed) {

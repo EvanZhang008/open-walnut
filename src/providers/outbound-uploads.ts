@@ -38,7 +38,7 @@ import { MAX_UPLOAD_FRAME_BYTES } from './ssh-upload-budget.js'
 import { localTaskDirRoot } from '../core/sessions/task-dir-place.js'
 import { isTaskDirId } from '../lib/task-dir.js'
 import { isMacGuarded } from '../core/hosts/mac-places.js'
-import { readAttachmentBlocks, type HeaderBlockKind } from '../lib/attachment-headers.js'
+import { everyAttachmentBlock, readAttachmentBlocks, type HeaderBlockKind } from '../lib/attachment-headers.js'
 
 /** The daemon capability that takes `upload.part` (daemon-capabilities.ts). */
 export const UPLOAD_PART_CAPABILITY = 'upload-part-v1'
@@ -256,26 +256,29 @@ function noteReason(reason: string): string {
 /**
  * `text` with every shipped local path swapped for the host's, and every path
  * that failed kept with a note after it. Only the `- <path>` lines of the header
- * blocks at the top change (the lines findShippableFiles read); CRLF lines keep
+ * blocks at the top change (the lines findShippableFiles read), or of every block
+ * with `anywhere` (words already sent once, everyAttachmentBlock); CRLF lines keep
  * their CR.
  */
-export function rewriteShipped(text: string, shipped: Map<string, string>, failed: Map<string, string> = new Map()): string {
+export function rewriteShipped(text: string, shipped: Map<string, string>, failed: Map<string, string> = new Map(), opts: { anywhere?: boolean } = {}): string {
   if (shipped.size === 0 && failed.size === 0) return text
   const lines = text.split('\n')
   // A video's words are never a path, even when they start with "/".
-  const pathLines = readAttachmentBlocks(lines, { paste: true }).blocks
+  const pathLines = (opts.anywhere ? everyAttachmentBlock(lines) : readAttachmentBlocks(lines, { paste: true }).blocks)
     .filter((b) => b.kind !== 'narration')
     .flatMap((b) => b.paths.map((_, k) => b.first + k))
   for (const i of pathLines) {
     const raw = lines[i]
     const cr = raw.endsWith('\r') ? '\r' : ''
     const line = cr ? raw.slice(0, -1) : raw
-    if (!line.startsWith('- /')) continue
-    const local = line.slice(2).trim()
+    // imageContextBlock lists its paths bare.
+    const dash = line.startsWith('- /') ? '- ' : opts.anywhere && line.startsWith('/') ? '' : null
+    if (dash === null) continue
+    const local = line.slice(dash.length).trim()
     const remote = shipped.get(local)
     const reason = failed.get(local)
-    if (remote) lines[i] = `- ${remote}${cr}`
-    else if (reason !== undefined) lines[i] = `- ${local}${SHIP_FAILED_NOTE}${noteReason(reason)})${cr}`
+    if (remote) lines[i] = `${dash}${remote}${cr}`
+    else if (reason !== undefined) lines[i] = `${dash}${local}${SHIP_FAILED_NOTE}${noteReason(reason)})${cr}`
   }
   return lines.join('\n')
 }

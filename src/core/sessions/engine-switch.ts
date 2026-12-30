@@ -1022,7 +1022,9 @@ async function execute(taskId: string, state: EngineSwitchState, opts: SwitchRun
         : new EngineSwitchError(err instanceof Error ? err.message : String(err), 409, 'old_session_live'));
     }
     // What was written into its CLI and never read is on no queue once that CLI is gone (unread-lines.ts).
-    return state.from_host_lost ? taken : [...await takeUnreadLines(old, state, inCli), ...taken];
+    if (state.from_host_lost) return taken;
+    const { inSentOrder } = await import('../session-queue-transit.js');
+    return inSentOrder([...await takeUnreadLines(old, state, inCli), ...taken]);
   };
   let prepared: Awaited<ReturnType<typeof prepare>>;
   let held: HeldRow[];
@@ -1199,7 +1201,8 @@ async function handOver(
       log.session.warn('task move: taking the old session\'s late messages failed; they wait there', { taskId, error: err instanceof Error ? err.message : String(err) });
       return [] as HeldRow[];
     });
-    held = [...held, ...late.map(releaseMoveHeld)];
+    // As the transit holds them: the first of these carries the conversation, and must land first.
+    held = (await import('../session-queue-transit.js')).inSentOrder([...held, ...late.map(releaseMoveHeld)]);
   }
   const carried = prepared.context
     ? await stashSwitchContext(sessionId, prepared.context, state.id, held).catch((err: unknown) => {
