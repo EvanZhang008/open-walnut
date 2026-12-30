@@ -2,11 +2,11 @@
  * A node's own thread and a thread of a task it names, on one subject: one card for him, never two
  * (a result on a task below must reach the node where he asked, though only Needs you pops up).
  *
- * For each task the node's open threads name (and a task under one of them that asks him on a thread
- * of its own), each of that task's own threads is paired with the node's one open thread naming that
- * task (cardOf), and only where the two can be about nothing else (oneToOne): the card names that task alone and
- * the task has no other open thread. Else nothing is paired: no record says which one it is about, titles are
- * never compared, and a task with several matters would list each of them above the node. Then:
+ * For each task the node's open threads name (and a task under one of them that asks him on a thread of its own), that task's
+ * own thread is paired with the node's one open thread naming the task (cardOf), and only where the task has no other open
+ * thread (onlyOpen). Else nothing is paired: no record says which one it is about, titles are never compared, and a task with
+ * several matters would list each of them above the node. A card that names several tasks is only given their results
+ * (`carried`): what one of them asks, or he read there, says nothing of the others. Then:
  *   asking    the task's thread asks him now (needs): the node's result on that subject waits
  *             behind it (`askedIn` via thread), only a result the node wrote while it asked;
  *   answered  he answered there: the node's result stays quiet until the node writes it again;
@@ -156,9 +156,8 @@ function cardOf<T extends OrgThread>(mine: readonly T[], clock: ViewClock): T | 
   return recent.length === 1 ? recent[0] : undefined;
 }
 
-/** The card names no other task, and that task has no other open thread than `x`: the two are about one thing by the records alone. Pure. */
-const oneToOne = (t: Pick<OrgThread, 'tasks'>, x: OwnThread, theirs: readonly OwnThread[]): boolean =>
-  t.tasks?.length === 1 && theirs.every((o) => o.id === x.id || !!o.closed || !!o.movedTo);
+/** The task has no other open thread than `x`: its news on the one card that names it is news of that card's work. Pure. */
+const onlyOpen = (x: OwnThread, theirs: readonly OwnThread[]): boolean => theirs.every((o) => o.id === x.id || !!o.closed || !!o.movedTo);
 
 /** A result of a task below listed above the node on the subject of the node's own thread `carries`. */
 export interface CarriedResult { thread: OwnThread; task: AskTask; carries: string }
@@ -197,14 +196,16 @@ export function subjectPairs<T extends OrgThread>(node: AreaScoped, threads: rea
     const open = task.phase !== 'COMPLETE' && task.status !== 'done';
     const theirs = facts.threadsOf(task.id) ?? [];
     for (const x of theirs) {
-      // Two cards are paired only when the records leave no other reading: a task with several matters lists none of them above it.
-      if (x.movedTo || !oneToOne(t, x, theirs)) continue;
+      // A task with several matters lists none of them above the node: no record says which one the card is about.
+      if (x.movedTo || !onlyOpen(x, theirs)) continue;
       const asking = open && !x.closed && x.state === 'needs';
       // A result for him there outranks his answer there: it is news since.
       const result = carry && !x.closed && x.state === 'answered' && clock.shown(x);
       const answered = !asking && !result && clock.held(t) && answeredThere(x) && hisLastAt(x) > lastWrittenAt(t);
       const read = !asking && !answered && !result && carry && readThere(x);
       if (!asking && !answered && !result && !read) continue;
+      // Of a card that names several tasks only their results are listed: the rest of the card is news of the others.
+      if (!result && t.tasks?.length !== 1) continue;
       const p: ThreadAskedIn = { task: task.id, title: task.title, ask: x.title, via: 'thread', thread: x.id };
       if (asking || answered) {
         // A result written before the task asked is not about its ask: it was in his view then and stays there.

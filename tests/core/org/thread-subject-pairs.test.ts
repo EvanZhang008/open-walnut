@@ -86,6 +86,16 @@ describe('a task\'s result on the subject of its lead\'s own thread', () => {
     expect(pairs([asked({ tasks: ['t-else'] })], [fixed()]).carried).toEqual([])
   })
 
+  it('a card that names several tasks is given each one\'s result, and is quieted by none of them', () => {
+    const two = (own: Partial<OrgThread>, fix: OrgThread, seeds: OrgThread) => subjectPairs(LEAD, [asked({ tasks: [FIX, 't-seeds'], ...own })], byId(task(FIX, { user_status: { state: 'needs', source: 'thread', ask: 'Answer the thread' } as never }), task('t-seeds')),
+      { nowMs: NOW, carry: true, threadsOf: (id) => (id === FIX ? [fix] : id === 't-seeds' ? [seeds] : undefined) })
+    const seeds = fixed({ id: 'th-seed001', title: 'Seeds ordered', by: 'task:t-seeds' })
+    expect(two({}, fixed(), seeds).carried.map((c) => [c.thread.id, c.carries]).sort()).toEqual([['th-fix001', 'th-lead01'], ['th-seed001', 'th-lead01']])
+    // One of them asks him: the lead's unread result, which is about the other too, stays before him.
+    const result = { state: 'answered', reply: 'Both are on their way.', replyAt: iso(1), updatedAt: iso(1) } as const
+    expect(two(result, fixed({ state: 'needs', needsAt: iso(2), replyAt: iso(2) }), seeds).held.size).toBe(0)
+  })
+
   it('a card of the lead that asks him itself keeps its place: nothing is carried over it', () => {
     expect(pairs([asked({ state: 'needs', needsAt: iso(25) })], [fixed()]).carried).toEqual([])
   })
