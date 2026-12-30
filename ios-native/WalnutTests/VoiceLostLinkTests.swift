@@ -31,7 +31,8 @@ final class VoiceLostLinkTests: XCTestCase {
 
     /// Hands-free, listening.
     private func listeningPhone() async -> SilentPhone {
-        let p = SilentPhone(store: VoiceRecordingStore(baseDir: tempDir))
+        // A folder of its own: a voice mode offers and sends whatever takes its folder holds.
+        let p = SilentPhone(store: VoiceRecordingStore(baseDir: tempDir.appendingPathComponent(UUID().uuidString, isDirectory: true)))
         p.voice.begin()
         await waitUntil("listening") { p.voice.phase == .listening }
         return p
@@ -141,11 +142,10 @@ final class VoiceLostLinkTests: XCTestCase {
 
     // MARK: - What the person gave up is not sent
 
-    func testDiscardRetryCancelTurningOffAndTenMinutesEachEndTheWait() async {
+    func testDiscardRetryCancelTurningOffAndTenMinutesEachEndTheWait() async throws {
         enum End: CaseIterable { case discard, retry, cancel, turnOff, tooOld }
-        for end in End.allCases {
-            try? FileManager.default.removeItem(at: tempDir)
-            VoiceRecordingStore._testResetDrainGate()
+        // Only Retry asks for the one upload at a time, so none of them waits for another.
+        try await sideBySide(End.allCases, lanes: 5) { [self] end in
             let p = await listeningPhone()
             await loseTakes(on: p)
             switch end {
@@ -454,10 +454,11 @@ final class VoiceLostLinkTests: XCTestCase {
     }
 
     /// A refusal of the take or of this phone, and a server with no voice engine, are told at once.
-    func testARefusalDoesNotWait() async {
-        for error in [APIError.unauthorized,
-                      .server(status: 503, code: "stt_unavailable", message: "No engine", serverHash: nil, serverContent: nil),
-                      .server(status: 413, code: "too_large", message: "too large", serverHash: nil, serverContent: nil)] {
+    func testARefusalDoesNotWait() async throws {
+        let refusals = [APIError.unauthorized,
+                        .server(status: 503, code: "stt_unavailable", message: "No engine", serverHash: nil, serverContent: nil),
+                        .server(status: 413, code: "too_large", message: "too large", serverHash: nil, serverContent: nil)]
+        try await sideBySide(refusals) { [self] error in
             let p = await listeningPhone()
             p.recorder.uploadOverride = { _ in throw error }
             p.room.talk(SilentRoom.words(seconds: 1.5))

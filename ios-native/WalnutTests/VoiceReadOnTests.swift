@@ -35,7 +35,8 @@ final class VoiceReadOnTests: XCTestCase {
         hears words: String, written: String? = nil, sound: [Float] = SilentRoom.words(seconds: 1), roomDB: Float? = nil,
         talkDB: Double = -28, ahead: ((Double) async throws -> String?)? = nil
     ) async -> SilentPhone {
-        let p = SilentPhone(store: VoiceRecordingStore(baseDir: tempDir))
+        // A folder of its own: a voice mode offers and sends whatever takes its folder holds.
+        let p = SilentPhone(store: VoiceRecordingStore(baseDir: tempDir.appendingPathComponent(UUID().uuidString, isDirectory: true)))
         p.hears = [words]
         p.hearsAhead = ahead
         p.talkDB = talkDB
@@ -71,8 +72,8 @@ final class VoiceReadOnTests: XCTestCase {
     /// A quiet room, and one as loud as a street.
     private let rooms: [Float] = [-65, -44, -40]
 
-    func testNoWordsAreKnownBeforeThePauseEndsAndNothingIsHeardTwice() async {
-        for roomDB in rooms {
+    func testNoWordsAreKnownBeforeThePauseEndsAndNothingIsHeardTwice() async throws {
+        try await sideBySide(rooms) { [self] roomDB in
             let p = await soundOverTheAnswer(hears: "", roomDB: roomDB) { _ in
                 try await Task.sleep(for: .milliseconds(300))
                 return ""
@@ -91,22 +92,21 @@ final class VoiceReadOnTests: XCTestCase {
     }
 
     /// A cough, and then what they had to say: while the cough is being heard, and just after.
-    func testWordsAfterTheSoundAreSentOnce() async {
-        for roomDB in rooms {
-            for gap in [0.5, 0.9] {
-                let p = await soundOverTheAnswer(
-                    hears: "turn them off", sound: SilentRoom.words(seconds: 0.6) + Self.silence(gap) + SilentRoom.words(seconds: 1.2), roomDB: roomDB
-                ) { talked in
-                    try await Task.sleep(for: .milliseconds(300))
-                    // The cough alone is 0.6 s.
-                    return talked < 0.8 ? "" : "turn them off"
-                }
-                await waitUntil("sent, room \(roomDB), gap \(gap)") { !p.sent.isEmpty }
-                try? await Task.sleep(for: .seconds(2))
-                XCTAssertEqual(p.sent, ["turn them off"], "room \(roomDB), gap \(gap)")
-                XCTAssertEqual(p.cuts.count, 1, "room \(roomDB), gap \(gap)")
-                p.end()
+    func testWordsAfterTheSoundAreSentOnce() async throws {
+        let variants = rooms.flatMap { roomDB in [0.5, 0.9].map { gap in (roomDB, gap) } }
+        try await sideBySide(variants) { [self] roomDB, gap in
+            let p = await soundOverTheAnswer(
+                hears: "turn them off", sound: SilentRoom.words(seconds: 0.6) + Self.silence(gap) + SilentRoom.words(seconds: 1.2), roomDB: roomDB
+            ) { talked in
+                try await Task.sleep(for: .milliseconds(300))
+                // The cough alone is 0.6 s.
+                return talked < 0.8 ? "" : "turn them off"
             }
+            await waitUntil("sent, room \(roomDB), gap \(gap)") { !p.sent.isEmpty }
+            try? await Task.sleep(for: .seconds(2))
+            XCTAssertEqual(p.sent, ["turn them off"], "room \(roomDB), gap \(gap)")
+            XCTAssertEqual(p.cuts.count, 1, "room \(roomDB), gap \(gap)")
+            p.end()
         }
     }
 
@@ -153,8 +153,8 @@ final class VoiceReadOnTests: XCTestCase {
 
     /// Too soft to count as speech, and over the room. On a street it keeps the take open, so that the part
     /// heard ahead holds it too; then the whole take is heard for it.
-    func testASoftWordAfterTheSoundHasTheWholeTakeHeard() async {
-        for (roomDB, word): (Float, Float) in [(-65, -52), (-44, -32)] {
+    func testASoftWordAfterTheSoundHasTheWholeTakeHeard() async throws {
+        try await sideBySide([(-65, -52), (-44, -32)] as [(Float, Float)]) { [self] roomDB, word in
             let p = await soundOverTheAnswer(
                 hears: "turn them off", sound: SilentRoom.words(seconds: 1) + Self.silence(0.75) + SilentRoom.words(seconds: 0.4, db: word), roomDB: roomDB, talkDB: -35
             ) { talked in
@@ -168,8 +168,8 @@ final class VoiceReadOnTests: XCTestCase {
         }
     }
 
-    func testAPassWithNoAnswerHasTheWholeTakeHeard() async {
-        for roomDB in rooms {
+    func testAPassWithNoAnswerHasTheWholeTakeHeard() async throws {
+        try await sideBySide(rooms) { [self] roomDB in
             let p = await soundOverTheAnswer(hears: "turn them off", roomDB: roomDB) { _ in throw URLError(.networkConnectionLost) }
             await waitUntil("sent, room \(roomDB)") { p.sent == ["turn them off"] }
             XCTAssertEqual(p.takes.count, 1)

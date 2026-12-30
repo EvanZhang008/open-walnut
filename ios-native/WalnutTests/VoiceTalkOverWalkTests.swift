@@ -95,7 +95,10 @@ final class VoiceTalkOverWalkTests: XCTestCase {
         }
     }
 
-    private func walk() -> Walk { Walk(store: VoiceRecordingStore(baseDir: tempDir)) }
+    /// A folder of its own: a voice mode offers and sends whatever takes its folder holds.
+    private func walk() -> Walk {
+        Walk(store: VoiceRecordingStore(baseDir: tempDir.appendingPathComponent(UUID().uuidString, isDirectory: true)))
+    }
 
     private func waitUntil(_ what: String, seconds: Double = 15, _ condition: () -> Bool) async {
         let deadline = Date().addingTimeInterval(seconds)
@@ -164,8 +167,8 @@ final class VoiceTalkOverWalkTests: XCTestCase {
     }
 
     /// The take that stopped it held no words, or only its own: what comes back is learned afresh.
-    func testAStopWithNoWordsOfHisIsItsOwn() async {
-        for heard in ["", "the staging one"] {
+    func testAStopWithNoWordsOfHisIsItsOwn() async throws {
+        try await sideBySide(["", "the staging one"]) { [self] heard in
             let w = walk()
             w.sentence = "Okay, the staging one, let me look at that."
             w.words = ["look at the deploy", heard]
@@ -176,8 +179,8 @@ final class VoiceTalkOverWalkTests: XCTestCase {
         }
     }
 
-    func testItsOwnEchoIsNeverTakenForHim() async {
-        for echo: Float in [-60, -45, -34, -25] {
+    func testItsOwnEchoIsNeverTakenForHim() async throws {
+        try await sideBySide([-60, -45, -34, -25] as [Float], lanes: 4) { [self] echo in
             let w = walk()
             w.room.echoDB = echo
             await toTheAnswer(w)
@@ -193,8 +196,8 @@ final class VoiceTalkOverWalkTests: XCTestCase {
 
     /// A phone that leaves a lot of its own voice in the microphone: loud syllables come back over the
     /// lowest level a person counts from, late. They do not stop it, and he still does.
-    func testMuchOfItsOwnSpeechComesBackAndOnlyHeStopsIt() async {
-        for talks in [false, true] {
+    func testMuchOfItsOwnSpeechComesBackAndOnlyHeStopsIt() async throws {
+        try await sideBySide([false, true]) { [self] talks in
             let w = walk()
             w.room.syllables = true
             w.room.echoDB = -31
@@ -219,7 +222,7 @@ final class VoiceTalkOverWalkTests: XCTestCase {
     /// He pauses, and goes on just as it begins: the first moment of the voice once taught the
     /// detector that he was the usual level, so nothing stopped it and nothing was recorded.
     func testHeGoesOnJustAsItBegins() async throws {
-        for after in [0.0, 0.15, 0.35] {
+        try await sideBySide([0.0, 0.15, 0.35]) { [self] after in
             let w = walk()
             w.room.talksOver = (after, SilentRoom.words(seconds: 1.6, db: -18))
             await toTheAnswer(w)
@@ -268,9 +271,9 @@ final class VoiceTalkOverWalkTests: XCTestCase {
         return Date().timeIntervalSince(w.room.personUntil ?? .distantPast)
     }
 
-    func testHisWordsAreHeardDuringThePauseAndSentAsItEnds() async {
+    func testHisWordsAreHeardDuringThePauseAndSentAsItEnds() async throws {
         var waits: [Double] = []
-        for _ in 0..<6 {
+        try await sideBySide(Array(0..<6)) { [self] _ in
             let w = walk()
             w.hears = { _ in
                 try await Task.sleep(for: .milliseconds(600))
@@ -311,8 +314,8 @@ final class VoiceTalkOverWalkTests: XCTestCase {
     }
 
     /// 40 ms between two readings of the level: only the finished file shows it.
-    func testAShortSoundTheReadingsMissHasTheWholeTakeHeard() async {
-        for _ in 0..<4 {
+    func testAShortSoundTheReadingsMissHasTheWholeTakeHeard() async throws {
+        try await sideBySide(Array(0..<4), lanes: 4) { [self] _ in
             let w = walk()
             // The words are how many seconds of the take they came from: a reading that falls on the
             // sound has the pause heard again with it, which is right too.
@@ -375,9 +378,8 @@ final class VoiceTalkOverWalkTests: XCTestCase {
 
     func testAnySoundAfterThePartHeardIsFound() {
         func wav(_ sound: [Float]) -> Data {
-            var data = Data(count: VoiceLiveWords.wavHeaderBytes)
-            for sample in sound { withUnsafeBytes(of: Int16(max(-1, min(1, sample)) * 32_767).littleEndian) { data.append(contentsOf: $0) } }
-            return data
+            let samples = sound.map { Int16(max(-1, min(1, $0)) * 32_767).littleEndian }
+            return Data(count: VoiceLiveWords.wavHeaderBytes) + samples.withUnsafeBytes { Data($0) }
         }
         let rate = 16_000
         let room = SilentRoom.amplitude(-62)
@@ -387,16 +389,17 @@ final class VoiceTalkOverWalkTests: XCTestCase {
             // 40 ms, softer than speech usually is, anywhere in it.
             let at = Int.random(in: 0..<(tail.count - rate / 25))
             for i in 0..<(rate / 25) { tail[at + i] += SilentRoom.amplitude(-45) * Float(sin(2 * .pi * 300 * Double(i) / Double(rate))) }
-            XCTAssertFalse(VoiceHearAhead.isStill(wav(tail), from: 0, under: VoiceHearAhead.stillDB), "missed a sound at \(at)")
+            let sounded = wav(tail)
+            XCTAssertFalse(VoiceHearAhead.isStill(sounded, from: 0, under: VoiceHearAhead.stillDB), "missed a sound at \(at)")
             // The part that was transcribed is not judged.
-            XCTAssertTrue(VoiceHearAhead.isStill(wav(tail), from: (at + rate / 25) * 2, under: VoiceHearAhead.stillDB))
+            XCTAssertTrue(VoiceHearAhead.isStill(sounded, from: (at + rate / 25) * 2, under: VoiceHearAhead.stillDB))
         }
         XCTAssertFalse(VoiceHearAhead.isStill(Data(), from: 10, under: -48), "a file that cannot be read is not still")
     }
 
     /// The phone's own share of the wait, from his last sound to the voice's first, with a
     /// server that answers at once: what the real server's times are added to. Printed, and
-    /// kept loose here: a shared runner is slower than a phone.
+    /// kept loose here: a shared runner is slower than a phone. One at a time, or it would time its neighbours too.
     func testThePhonesOwnShareOfTheWait() async {
         var waits: [Double] = []
         for _ in 0..<12 {

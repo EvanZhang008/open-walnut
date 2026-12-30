@@ -44,8 +44,8 @@ final class VoiceGoesOnTests: XCTestCase {
 
     private func seconds(_ p: SilentPhone) -> [Double] { p.sent.compactMap(Double.init) }
 
-    func testWhatTheyGoOnWithIsSentWhole() async {
-        for (gap, roomDB): (Double, Float) in [(1.6, -65), (2.4, -65), (1.6, -44), (2.4, -44)] {
+    func testWhatTheyGoOnWithIsSentWhole() async throws {
+        try await sideBySide([(1.6, -65), (2.4, -65), (1.6, -44), (2.4, -44)] as [(Double, Float)], lanes: 4) { [self] gap, roomDB in
             let p = await goesOn(after: gap, roomDB: roomDB)
             await waitUntil("both sent, \(gap) s, room \(roomDB)") { p.sent.count == 2 }
             let all = seconds(p)
@@ -69,6 +69,7 @@ final class VoiceGoesOnTests: XCTestCase {
     /// They go on just as the voice begins: a short word that is half before it is in neither's hands.
     func testAShortWordAsTheAnswerBeginsIsSent() async {
         // Once it knows its own voice, however late they begin; before that, long enough to be told from its start.
+        // One at a time: a neighbour that holds the main actor up would move the word away from the voice's start.
         for (early, roomDB, known): (Double, Float, Bool) in [
             (0.05, -65, true), (0.1, -65, true), (0.1, -44, true), (0.2, -65, false), (0.2, -44, false),
         ] {
