@@ -19,10 +19,13 @@ import { log } from '@/utils/log';
 import { heldPaths, holdDepartedText, keepBeside, moveHeld, trackSave } from '@/hooks/useNoteGone';
 import { keepUnsavedEdit } from './locked-note-saves';
 import { dropCopy, keepCopy } from './unsaved-copies';
-import { mergeOver, pauseBeforeRead, sameText, UNREAD_HASH, type SentText } from './unsaved-words';
+import { hasText, mergeOver, pauseBeforeRead, sameText, UNREAD_HASH, type SentText } from './unsaved-words';
 
-/** The text left behind, and the bytes and hash it was made from. */
-export interface DepartedEdit { text: string; base: string | null; hash: string | null }
+/**
+ * The text left behind, and the bytes and hash it was made from. `named`: the person named the note (a link,
+ * a capture), so one that is there after all is the one they meant.
+ */
+export interface DepartedEdit { text: string; base: string | null; hash: string | null; named?: boolean }
 
 /**
  * A save of the same editor that was still out when the note was left: its text, and its answer. Or the
@@ -92,11 +95,14 @@ async function bring(t: LeftText, out: OutSave | null = null): Promise<string | 
     const theirs = await send(() => fetchNoteContent(t.path));
     // An earlier attempt landed and only its answer was lost.
     if (sameText(theirs.content, cur.text)) return null;
-    const merge = Date.now() < giveUpAt ? mergeOver(cur.base, t.sent, cur.text, theirs.content) : null;
+    // Words of a note never written, whose name the page picked: a note with text there is another one.
+    const another = !t.named && cur.base === '' && (cur.hash || UNREAD_HASH) === UNREAD_HASH && hasText(theirs.content)
+      && !t.sent.some((s) => sameText(s.landed, theirs.content));
+    const merge = !another && Date.now() < giveUpAt ? mergeOver(cur.base, t.sent, cur.text, theirs.content) : null;
     if (!merge?.ok) {
       const to = await keepBeside(t.path, t.text, send);
       if (!to) throw new Error('Every restored name of this note is taken.');
-      log.warn('notes', 'text left behind met a newer version of its note, kept beside it', { path: t.path, to });
+      log.warn('notes', another ? 'the words of a new note met another note of its name, kept beside it' : 'text left behind met a newer version of its note, kept beside it', { path: t.path, to });
       return to;
     }
     cur = { text: merge.merged, base: theirs.content, hash: theirs.contentHash };

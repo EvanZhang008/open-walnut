@@ -493,6 +493,12 @@ export function NotesPage() {
   } = useNoteContent(activeNotePath, {
     mayCreate: (p) => createPathsRef.current.has(p),
     whenMade: (p) => createPathsRef.current.get(p),
+    nameTaken: (p) => {
+      const makeElsewhere = pickedNamesRef.current.get(p);
+      pickedNamesRef.current.delete(p);
+      makeElsewhere?.();
+      return !!makeElsewhere;
+    },
     // Held text of a deleted note saved beside a note made meanwhile: its tab follows it there.
     onSavedAs: (from, to) => { retargetTab(from, to); void refreshTree(); },
   });
@@ -774,6 +780,7 @@ export function NotesPage() {
       existedRef.current.add(activeNotePath);
       // Made (or found): from now on a 404 for it means deleted, never "open it empty".
       createPathsRef.current.delete(activeNotePath);
+      pickedNamesRef.current.delete(activeNotePath);
     }
   }, [activeNotePath, updatedAt, contentLoading, missing]);
   // A note the person set out to make and left before it was: no longer theirs to make. While its write
@@ -996,27 +1003,30 @@ export function NotesPage() {
   untitledRef.current = untitled;
   /** New notes on their way into the tree: their names are taken. */
   const newNotesRef = useRef(new Set<string>());
+  /** Names New note picked and whose file was not made here, each with how to make the note at another (`nameTaken`). */
+  const pickedNamesRef = useRef(new Map<string, () => void>());
+  /** The list can be behind: a name is also taken by a note open here, and by one whose words this page still holds. */
+  const pickNewPath = useLeanCallback((folder: string) => {
+    const free = pickUntitledPath(folder, [...untitledRef.current, ...newNotesRef.current, ...tabs.map((t) => t.path), ...unsavedNotesUnder('')]);
+    newNotesRef.current.add(free);
+    return free;
+  }, []);
   const handleNewNote = useLeanCallback((folder: string) => {
-    const freePath = () => {
-      const free = pickUntitledPath(folder, [...untitledRef.current, ...newNotesRef.current]);
-      newNotesRef.current.add(free);
-      return free;
-    };
-    const tried = [freePath()];
-    const notePath = tried[0]!;
     /** Answers the path the note has: `notePath`, or the next free one when another writer took that. */
-    const write = async (): Promise<string> => {
+    const write = async (notePath: string, taken: boolean, tried: string[]): Promise<string> => {
       let at = notePath;
+      const next = () => { at = pickNewPath(folder); tried.push(at); };
       try {
+        if (taken) next();
         for (let made = false; !made;) {
           try { at = (await createNote(at)).path || at; made = true; } catch (err) {
             if ((err as { status?: number } | null)?.status !== 409) throw err;
-            at = freePath();
-            tried.push(at);
+            next();
             if (tried.length > 5) throw new Error('Every Untitled name tried is taken. Refresh the notes and try again.');
           }
         }
       } catch (err) {
+        pickedNamesRef.current.set(at, () => make(at, true));
         // The note stays open with what was typed, and its first save makes the file.
         log.warn('notes', 'New note failed', { folder, path: at, error: err instanceof Error ? err.message : String(err) });
         void alert({ title: 'Could not create the note', message: err instanceof Error ? err.message : 'The note could not be created.' });
@@ -1030,16 +1040,21 @@ export function NotesPage() {
       }
       return at;
     };
+    const make = (notePath: string, taken: boolean) => {
+      const tried = [notePath];
+      const made = write(notePath, taken, tried);
+      makeNote(notePath, made);
+      void made.then(async (at) => {
+        await refreshTree();
+        for (const p of tried) newNotesRef.current.delete(p);
+        revealInTree(at);
+      });
+    };
+    const notePath = pickNewPath(folder);
     markAutoNamed(notePath);
-    const made = write();
-    makeNote(notePath, made);
+    make(notePath, false);
     handleSelect(notePath);
-    void made.then(async (at) => {
-      await refreshTree();
-      for (const p of tried) newNotesRef.current.delete(p);
-      revealInTree(at);
-    });
-  }, [alert, handleSelect, refreshTree, revealInTree, renameOpenNote, retargetTab, makeNote]);
+  }, [alert, handleSelect, refreshTree, revealInTree, renameOpenNote, retargetTab, makeNote, pickNewPath]);
 
   /**
    * Quick capture from the Cmd+K palette: a title names the note (create-only, so a

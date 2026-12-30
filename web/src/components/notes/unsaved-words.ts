@@ -28,6 +28,9 @@ export interface SentText { text: string; landed: string }
 /** The same words, whether or not the server has stamped the note's id on them. */
 export const sameText = (a: string, b: string | null | undefined): boolean => b != null && withoutNoteId(a) === withoutNoteId(b);
 
+/** A note with something in it, beyond the frontmatter the server gives a new one. */
+export const hasText = (content: string): boolean => !!splitFrontmatter(content).body.trim();
+
 /** `ours`, typed on `base`, merged with `theirs`; not ok when the two change the same lines, or nothing says what `ours` was typed on. */
 export function mergeOver(base: string | null, sent: readonly SentText[], ours: string, theirs: string): MergeResult {
   if (sameText(ours, theirs)) return { ok: true, merged: theirs };

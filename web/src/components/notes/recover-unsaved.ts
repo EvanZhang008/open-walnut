@@ -31,12 +31,14 @@ async function hand(path: string, text: Pick<UnsavedCopy, 'md' | 'base' | 'hash'
   }
   if (base === null && hash === null) return { where: keepAllBeside(path, [md]).then(([beside]) => (beside ? { path, beside, why: 'apart' } : null)) };
   if (isFieldKey(path)) return { where: giveFieldText(path, { md, base, hash, stillThere: true }).then((beside) => (beside ? { path, beside, why: 'apart' } : null)) };
-  // Its first save never landed: the note is made now, unless someone made it meanwhile.
-  if (hash === null && await createNote(path, md).then(() => true, () => false)) return done;
+  // Its first save never landed: the note is made now, unless someone made it meanwhile. A file with no text
+  // is the one its page made; one with text is another note, and the words go beside it (departed-note-save.ts).
+  const neverWritten = hash === null || (base === '' && hash === UNREAD_HASH);
+  if (neverWritten && await createNote(path, md).then(() => true, () => false)) return done;
   const left = saveLeftText(path, { text: md, base, hash: hash ?? UNREAD_HASH }, []);
   return {
     where: left.done.then(async ({ beside }) => {
-      if (beside) return { path, beside, why: 'changed' };
+      if (beside) return { path, beside, why: neverWritten ? 'apart' : 'changed' };
       const now = heldDraft(path);
       if (now?.md !== md || now.stillThere) return null;
       // Deleted meanwhile: no list shows the note, so nobody would open it to find the text.

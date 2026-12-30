@@ -69,7 +69,12 @@ vi.mock('@/components/notes/editor-keep-source', () => ({
   loadsAs: () => false,
 }));
 
-vi.mock('@/components/notes/editor-merge', () => ({ showInEditor: (ed: { md: string }, body: string) => { ed.md = body; } }));
+/** Times a text cannot be shown in the editor. */
+const shown = vi.hoisted(() => ({ fails: 0 }));
+vi.mock('@/components/notes/editor-merge', () => ({ showInEditor: (ed: { md: string }, body: string) => {
+  if (shown.fails-- > 0) throw new Error('cannot be shown');
+  ed.md = body;
+} }));
 
 const { useNoteContent } = await import('../../web/src/hooks/useNoteContent');
 const { copiesSettled, setCopiesAdapterForTests } = await import('../../web/src/components/notes/unsaved-copies');
@@ -87,11 +92,13 @@ let hook: Hook;
 /** What each draw said of the note. */
 const draws: Array<{ path: string | null; loading: boolean; content: string | null; updatedAt: string | null }> = [];
 const making = new Map<string, Promise<string> | undefined>();
+/** Names the page picked itself: what it does when another note turns out to have one (`nameTaken`). */
+const picked = new Map<string, () => boolean>();
 /** Typed as soon as `path` is drawn, before the hook's own effect of that draw. */
 let typeAtOnce: { path: string; editor: ReturnType<typeof fakeEditor> } | null = null;
 
 function Probe({ path }: { path: string | null }) {
-  hook = useNoteContent(path, { mayCreate: (p) => making.has(p), whenMade: (p) => making.get(p) });
+  hook = useNoteContent(path, { mayCreate: (p) => making.has(p), whenMade: (p) => making.get(p), nameTaken: (p) => picked.get(p)?.() ?? false });
   draws.push({ path, loading: hook.loading, content: hook.content, updatedAt: hook.updatedAt });
   useLayoutEffect(() => {
     if (typeAtOnce?.path !== path) return;
@@ -109,9 +116,16 @@ let root: { render: (n: unknown) => void; unmount: () => void } | null = null;
 async function settle(ms: number): Promise<void> {
   await act(async () => { await vi.advanceTimersByTimeAsync(ms); });
 }
+/** The path drawn last. */
+let at: string | null = null;
+/** The page follows a note to another path: a draw of its own, inside the act that brought it. */
+function draw(path: string | null): void {
+  at = path;
+  root!.render(createElement(Probe, { path }));
+}
 async function show(path: string | null): Promise<void> {
   if (!root) { const box = document.createElement('div'); document.body.append(box); root = createRoot(box); }
-  await act(async () => { root!.render(createElement(Probe, { path })); });
+  await act(async () => { draw(path); });
   await settle(0);
 }
 /** The editor members useNoteContent reads; a merge shows in it. */
@@ -162,6 +176,8 @@ beforeEach(() => {
   ws.handlers.clear();
   draws.length = 0;
   making.clear();
+  picked.clear();
+  shown.fails = 0;
   typeAtOnce = null;
   clearNoteContentCache();
   resetDocSaveSignals();
@@ -365,6 +381,139 @@ describe('a note being made', () => {
     await settle(5_000);
     expect(disk.files.has('Untitled.md')).toBe(false);
     expect(lines('Named.md')).toEqual(['first words', 'from someone else']);
+  });
+
+  /** Rename the note open at `from`; its move is on the server until the answer. */
+  async function renaming(from: string, to: string): Promise<() => Promise<void>> {
+    let answer!: () => void;
+    const gate = new Promise<void>((resolve) => { answer = resolve; });
+    const move = async () => { await gate; disk.files.set(to, disk.files.get(from)!); disk.files.delete(from); };
+    await act(async () => { void hook.renameOpenNote(from, to, move, () => { if (at === from) draw(to); }, true); });
+    return () => act(async () => { answer(); });
+  }
+
+  for (const [what, before] of [['a note being made', ''], ['a note that is there', 'b words\n']] as const) {
+    it(`words typed in ${what} are saved while the rename of the note before is still out`, async () => {
+      disk.files.set('A.md', `${FM}a words\n`);
+      disk.files.set('B.md', `${FM}${before}`);
+      await show('A.md');
+      const answer = await renaming('A.md', 'A2.md');
+      if (!before) making.set('B.md', undefined);
+      await show('B.md');
+      await act(async () => { hook.onEditorUpdate(fakeEditor(`${before}typed`) as never); });
+      await settle(5_000);
+      expect(lines('B.md')).toEqual([...(before ? ['b words'] : []), 'typed']);
+      await answer();
+      await settle(5_000);
+      expect(lines('A2.md'), 'and the rename went on').toEqual(['a words']);
+      expect(await copied()).toEqual([]);
+    });
+  }
+
+  it('words typed while its own rename is out show as saving and have a copy, and follow it when it was left and opened again', async () => {
+    disk.files.set('Old.md', `${FM}old words\n`);
+    disk.files.set('A.md', `${FM}a words\n`);
+    await show('A.md');
+    const answer = await renaming('A.md', 'A2.md');
+    await show('Old.md');
+    await show('A.md');
+    await act(async () => { hook.onEditorUpdate(fakeEditor('a words\nmore') as never); });
+    await settle(2_000);
+    expect(hook.saveStatus).toBe('saving');
+    expect(await copied()).toEqual([`${FM}a words\nmore`]);
+    expect(disk.saves).toEqual([]);
+    await answer();
+    await settle(5_000);
+    expect(lines('A2.md')).toEqual(['a words', 'more']);
+    expect(disk.files.has('A.md')).toBe(false);
+    expect(hook.pendingExternal).toBeNull();
+    expect(await copied()).toEqual([]);
+  });
+
+  /** New note picked `Taken.md`; when that is another note, the page makes it at `Next.md` and moves what is open or left there. */
+  function pick(path = 'Taken.md', next = 'Next.md') {
+    markAutoNamed(path);
+    picked.set(path, () => {
+      picked.delete(path);
+      making.set(path, (async () => {
+        await Promise.resolve();
+        disk.files.set(next, FM);
+        if (await hook.renameOpenNote(path, next, null, () => { making.set(next, undefined); draw(next); }, true) === 'busy') moveUnsavedText(path, next);
+        return next;
+      })());
+      return true;
+    });
+  }
+
+  it('its name found taken while the rename of the note before is out, its words go to the next name', async () => {
+    disk.files.set('A.md', `${FM}a words\n`);
+    await show('A.md');
+    const answer = await renaming('A.md', 'A2.md');
+    pick();
+    making.set('Taken.md', undefined);
+    disk.files.set('Taken.md', THEIRS);
+    typeAtOnce = { path: 'Taken.md', editor: fakeEditor('first words') };
+    await show('Taken.md');
+    await settle(10_000);
+    await answer();
+    await settle(10_000);
+    expect(disk.files.get('Taken.md')).toBe(THEIRS);
+    expect(lines('Next.md')).toEqual(['first words']);
+    expect(lines('A2.md')).toEqual(['a words']);
+    expect(at).toBe('Next.md');
+    expect(hook.pendingExternal).toBeNull();
+  });
+
+  for (const when of ['open', 'left before it was read', 'made by someone after it was read as not there'] as const) {
+    it(`${when}, with a name New note picked that is another note's, never puts its words into that note`, async () => {
+      disk.files.set('Old.md', `${FM}old words\n`);
+      pick();
+      let answer!: () => void;
+      making.set('Taken.md', new Promise((resolve) => { answer = () => resolve('Taken.md'); })); // the write failed without saying why
+      const later = when.startsWith('made');
+      if (!later) disk.files.set('Taken.md', THEIRS);
+      if (!later) typeAtOnce = { path: 'Taken.md', editor: fakeEditor('first words') };
+      await show('Taken.md');
+      if (when.startsWith('left')) await show('Old.md');
+      await act(async () => { answer(); });
+      if (later) {
+        await settle(100);
+        await act(async () => { hook.onEditorUpdate(fakeEditor('first words') as never); });
+        disk.files.set('Taken.md', THEIRS);
+        await act(async () => { ws.handlers.get('notes:updated')?.({ source: 'notes/Taken', contentHash: hashOf(THEIRS) }); });
+      }
+      await settle(10_000);
+      expect(disk.files.get('Taken.md')).toBe(THEIRS);
+      expect(lines('Next.md')).toEqual(['first words']);
+      expect(hook.pendingExternal).toBeNull();
+      expect(hook.hasUnsavedEdits()).toBe(false);
+      expect(await copied()).toEqual([]);
+    });
+  }
+
+  it('left, and never read: its words go beside the note that has the name New note picked', async () => {
+    disk.files.set('Old.md', `${FM}old words\n`);
+    markAutoNamed('Taken.md');
+    const { answer } = making201('Taken.md');
+    typeAtOnce = { path: 'Taken.md', editor: fakeEditor('first words') };
+    await show('Taken.md');
+    await show('Old.md');
+    disk.files.set('Taken.md', THEIRS);
+    await act(async () => { answer(); });
+    await settle(10_000);
+    expect(disk.files.get('Taken.md')).toBe(THEIRS);
+    expect(lines('Taken (restored).md')).toEqual(['first words']);
+  });
+
+  it('is still saved when what was read cannot be shown', async () => {
+    making.set('Link.md', undefined);
+    disk.files.set('Link.md', THEIRS);
+    typeAtOnce = { path: 'Link.md', editor: fakeEditor('first words') };
+    shown.fails = 1;
+    await show('Link.md');
+    await settle(10_000);
+    expect(lines('Link.md')).toEqual(['first words', 'from someone else']);
+    expect(hook.hasUnsavedEdits()).toBe(false);
   });
 
   it('is not saved over a note someone made after it was read as not there', async () => {

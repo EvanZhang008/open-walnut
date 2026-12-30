@@ -15,7 +15,7 @@ import { splitFrontmatter, joinFrontmatter } from '@/components/notes/frontmatte
 import { noteProtectionOf, type NoteProtection } from '@/components/notes/locked-note';
 import { keepUnsavedEdit } from '@/components/notes/locked-note-saves';
 import { leftText, moveUnsavedText, saveLeftText, takeBack, type LeftText, type OutSave } from '@/components/notes/departed-note-save';
-import { mergeOver, sameText, UNREAD_HASH, pauseBeforeRead, type SentText } from '@/components/notes/unsaved-words';
+import { hasText, mergeOver, sameText, UNREAD_HASH, pauseBeforeRead, type SentText } from '@/components/notes/unsaved-words';
 import { dropCopy, keepCopy, keepCopyIfSlow } from '@/components/notes/unsaved-copies';
 import { leaderErrorMessage } from '@/api/leader-presence';
 import { markdownKeepingSource } from '@/components/notes/editor-keep-source';
@@ -25,7 +25,7 @@ import {
 } from '@/stores/note-content-cache';
 import { KEEP_SAVING_LIMIT_MS, untilAnswered } from '@/api/keep-saving';
 import { writeRetryable } from '@/api/write-retry';
-import { forgetAutoName } from '@/components/notes/note-auto-name';
+import { forgetAutoName, isAutoNamed } from '@/components/notes/note-auto-name';
 import type { OwnSave } from '@/hooks/useNoteAutoName';
 
 const DEBOUNCE_MS = 500;
@@ -63,10 +63,10 @@ function moveOutcomeUnclear(err: unknown): boolean {
 /** One version of a note, as the server or another view gave it. */
 interface NoteVersion { content: string; contentHash: string; updatedAt?: string }
 
-/** A rename in place on the server; `departed`: the words of an editor that went meanwhile. */
+/** A rename in place on the server; `departed`: the words of each editor of it that went meanwhile. */
 interface Renaming {
   from: string;
-  departed: { md: string; base: string | null; hash: string | null; sent: SentText[]; out: OutSave | null } | null;
+  departed: Array<{ md: string; base: string | null; hash: string | null; sent: SentText[]; out: OutSave | null }>;
 }
 
 /** Is the note at `path` on the server? null when the read did not say. */
@@ -111,6 +111,12 @@ export interface NoteContentOptions {
   mayCreate?: (path: string) => boolean;
   /** The note is being written on the server: its first read, and its first save, wait for that. Resolves with the path it was made at. */
   whenMade?: (path: string) => Promise<string> | undefined;
+  /**
+   * Another note has the name of this note being made. True: the page had picked that name itself (New note),
+   * and now makes the note at the next free one (`whenMade`): nothing of it goes into the other. False: the
+   * person named it (a link, a capture), and the note there is the one they meant.
+   */
+  nameTaken?: (path: string) => boolean;
   /** Held text of a deleted note was saved under another name (its own was taken): open that one. */
   onSavedAs?: (from: string, to: string) => void;
 }
@@ -121,6 +127,8 @@ export function useNoteContent(notePath: string | null, options: NoteContentOpti
   mayCreateRef.current = options.mayCreate;
   const whenMadeRef = useRef(options.whenMade);
   whenMadeRef.current = options.whenMade;
+  const nameTakenRef = useRef(options.nameTaken);
+  nameTakenRef.current = options.nameTaken;
   /**
    * The first read of a note being made, not answered yet (readFirst). Its words have no version to start
    * from, so nothing is sent; left meanwhile, they wait for it as for a save still out. `result`: '' when
@@ -260,12 +268,13 @@ export function useNoteContent(notePath: string | null, options: NoteContentOpti
    */
   const deletingRef = useRef<string | null>(null);
   /**
-   * The open note being renamed in place (renameOpenNote), while its move is on the
-   * server. Edits made meanwhile stay dirty and are written only once the note's
-   * path is known again; `departed` holds them when the user left the note (or the
-   * page) before the move answered, since by then the editor is gone.
+   * The notes being renamed in place (renameOpenNote), by the path they had, while their moves are on the
+   * server. Edits of such a note made meanwhile stay dirty and are written only once its path is known
+   * again; `departed` holds them when the user left the note (or the page) before the move answered, since
+   * by then the editor is gone. By note: held as one "a rename is out", it kept the words of the note
+   * opened next from being saved, and nothing sent them once it ended (2026-12-30).
    */
-  const renamingRef = useRef<Renaming | null>(null);
+  const renamesRef = useRef(new Map<string, Renaming>());
   /** The path renameOpenNote moved the open note to: the load effect for it keeps everything. */
   const followedPathRef = useRef<string | null>(null);
   /**
@@ -329,6 +338,8 @@ export function useNoteContent(notePath: string | null, options: NoteContentOpti
    * typed in and then lost to the read's answer (2026-12-28).
    */
   const takeAtHandRef = useRef<(() => boolean) | null>(null);
+  /** The open note is one being made, and no file of it is known: one that is there may be another note. */
+  const neverWritten = (): boolean => lastWrittenRef.current === '' && (contentHashRef.current ?? UNREAD_HASH) === UNREAD_HASH;
   /** Counts the saves of this editor that landed: a read that went out before one is not the note any more. */
   const landedRef = useRef(0);
   /** The words this editor holds that the server has not taken, in storage too: this page can go before they land. */
@@ -361,12 +372,12 @@ export function useNoteContent(notePath: string | null, options: NoteContentOpti
     const out = outRef.current?.path === path ? outRef.current : null; // another note's save says nothing here
     const md = departingMarkdown(path) ?? out?.md;
     if (md == null || (md === lastWrittenRef.current && !sentRef.current.length)) return;
-    saveLeftText(path, { text: md, base: lastWrittenRef.current, hash: contentHashRef.current }, sentRef.current, out ?? firstReadRef.current);
+    saveLeftText(path, { text: md, base: lastWrittenRef.current, hash: contentHashRef.current, named: !isAutoNamed(path) }, sentRef.current, out ?? firstReadRef.current);
   }, []);
   /** Left while its rename is on the server: neither path is sure yet, so its words wait for the answer (renameOpenNote). */
   const leaveRenaming = (renaming: Renaming): void => {
     const md = dirtyRef.current ? departingMarkdown(renaming.from) : null;
-    if (md != null) renaming.departed = { md, base: lastWrittenRef.current, hash: contentHashRef.current, sent: sentRef.current, out: outRef.current ?? firstReadRef.current };
+    if (md != null) renaming.departed.push({ md, base: lastWrittenRef.current, hash: contentHashRef.current, sent: sentRef.current, out: outRef.current ?? firstReadRef.current });
     dirtyRef.current = false;
   };
   /** A text another view of this note could not save, held while this editor was typed in: it joins the note now, or goes beside it. */
@@ -394,6 +405,10 @@ export function useNoteContent(notePath: string | null, options: NoteContentOpti
     const unsaved = !discard && (dirtyRef.current || held || inConflict(path));
     const left = leftRef.current;
     const ours = (sent: readonly SentText[]) => sent.some((s) => sameText(s.landed, theirs.content));
+    if (neverWritten() && hasText(theirs.content) && !ours(sentRef.current)) {
+      if (held) return false; // someone made a note of its name meanwhile: its words go beside that one
+      if (nameTakenRef.current?.(path)) { readFirst(path); return true; }
+    }
     if (left && !unsaved && !discard && !ours(left.sent)) return false; // the text shown is on its way, and meets this version there
     if (!unsaved && !discard && theirs.contentHash === contentHashRef.current) {
       // Nothing new. The bytes are not pushed back into the editor: many notes do not round-trip byte
@@ -597,7 +612,7 @@ export function useNoteContent(notePath: string | null, options: NoteContentOpti
   const someoneWrote = (path: string, contentHash: string): void => {
     // Typed text here: say so now, and let its save (or this event's read, for a note not typed in) take
     // the change in. A conflict waits for its press; held words try to merge with every change.
-    forgetAutoName(path);
+    if (!neverWritten()) forgetAutoName(path); // else it may be another note's name, and this one's is still to pick
     if (inConflict(path)) return;
     if (dirtyRef.current && !gone.isHeld(path)) {
       log.info('notes', 'External note update deferred (editor dirty)', { path, contentHash });
@@ -616,8 +631,10 @@ export function useNoteContent(notePath: string | null, options: NoteContentOpti
   const readFirst = (notePath: string): void => {
     const visit = visitRef.current;
     const here = () => visitRef.current === visit;
+    let at = notePath;
+    if (contentHashRef.current === UNREAD_HASH) contentHashRef.current = null; // said of a note that had its name
     const read = async (): Promise<{ contentHash: string; readAt: string }> => {
-      const at = await whenMadeRef.current?.(notePath) ?? notePath;
+      at = await whenMadeRef.current?.(at) ?? at;
       let r: CachedNote | null = null;
       for (let answered = false; !answered;) {
         try {
@@ -633,6 +650,7 @@ export function useNoteContent(notePath: string | null, options: NoteContentOpti
       }
       if (!r) return { contentHash: '', readAt: at };
       const { frontmatter, body } = splitFrontmatter(r.content);
+      if (body.trim() && nameTakenRef.current?.(at)) return read(); // open or left, it is made at another name
       const base = { contentHash: body.trim() ? UNREAD_HASH : r.contentHash, readAt: at };
       if (!here() || contentHashRef.current !== null) return base;
       if (!body.trim()) {
@@ -649,7 +667,19 @@ export function useNoteContent(notePath: string | null, options: NoteContentOpti
       }
       return base;
     };
-    const first: OutSave = { md: '', result: read() };
+    const first: OutSave = {
+      md: '',
+      // Its words wait for this answer, so there is always one: they are sent as onto a version not read.
+      result: read().catch((err) => {
+        log.warn('notes', 'The first read of a new note failed', { path: at, error: err instanceof Error ? err.message : String(err) });
+        if (here()) {
+          // It may have failed half way into the note it read: that is no version the words were typed on.
+          frontmatterRef.current = lastWrittenRef.current = '';
+          contentHashRef.current = UNREAD_HASH;
+        }
+        return { contentHash: UNREAD_HASH, readAt: at };
+      }),
+    };
     firstReadRef.current = first;
     void first.result.then(() => {
       if (firstReadRef.current !== first) return;
@@ -772,8 +802,8 @@ export function useNoteContent(notePath: string | null, options: NoteContentOpti
 
     // Left a note whose rename is still on the server: neither path is sure yet, so
     // its unsaved text waits for the move's answer (renameOpenNote writes it there).
-    const renaming = renamingRef.current;
-    if (renaming && prevPath === renaming.from) leaveRenaming(renaming);
+    const renaming = prevPath ? renamesRef.current.get(prevPath) : undefined;
+    if (renaming) leaveRenaming(renaming);
 
     // Switching notes invalidates any deferred external change for the old note (a held
     // deleted note keeps its text in useNoteGone for when the person comes back).
@@ -913,10 +943,11 @@ export function useNoteContent(notePath: string | null, options: NoteContentOpti
   // Save function
   const doSave = useCallback(async (editor: Editor) => {
     const pathToSave = currentPathRef.current;
-    // A rename in place is on the server: the edit is written once its path is known. A delete: never.
-    if (!pathToSave || savingRef.current || renamingRef.current || deletingRef.current === pathToSave) return;
-    if (firstReadRef.current) {
-      // Sent once that is answered. Until then they are nowhere but here: a copy is kept, and it shows.
+    // Being deleted: nothing is sent.
+    if (!pathToSave || savingRef.current || deletingRef.current === pathToSave) return;
+    if (firstReadRef.current || renamesRef.current.has(pathToSave)) {
+      // Its file, or its path, is known once that is answered, and the words are sent then. Until then they
+      // are nowhere but here: a copy is kept, and it shows.
       const words = departingMarkdown(pathToSave);
       if (words) { keepWords(pathToSave, words); setSaveStatus('saving'); }
       return;
@@ -1040,7 +1071,7 @@ export function useNoteContent(notePath: string | null, options: NoteContentOpti
       // Renamed while this save was out, or about to be deleted: the refusal is about a path the note
       // left. The words stay unsaved; the new path's save (or the failed delete's undo) sends them.
       if (status !== 423) keepWords(pathToSave, md, base, sentHash);
-      if (status !== 423 && (currentPathRef.current !== pathToSave || renamingRef.current || deletingRef.current === pathToSave)) return;
+      if (status !== 423 && (currentPathRef.current !== pathToSave || renamesRef.current.has(pathToSave) || deletingRef.current === pathToSave)) return;
       if (status === 410) {
         // Deleted since it was read (the server never recreates a note a save names by hash):
         // the text is held, and the banner offers to save it as a new note.
@@ -1207,9 +1238,8 @@ export function useNoteContent(notePath: string | null, options: NoteContentOpti
     dirtyRef.current = true;
     editSeqRef.current++;
     setSaveStatus('idle');
-    // Renamed in place right now: renameOpenNote schedules the save once the path is known. Being
-    // deleted: nothing is sent, unless the delete fails (beforeDelete).
-    if (renamingRef.current || deletingRef.current === currentPathRef.current) return;
+    // Being deleted: nothing is sent, unless the delete fails (beforeDelete).
+    if (deletingRef.current === currentPathRef.current) return;
     saveSoon(editor, DEBOUNCE_MS);
   }, [doSave]);
 
@@ -1219,7 +1249,8 @@ export function useNoteContent(notePath: string | null, options: NoteContentOpti
    * while the user types). `move` does the server move, which keeps the file's bytes;
    * `onMoved` runs the moment the note has its new path, so the caller points its tab
    * there in the same tick. 'busy' (nothing done) unless `from` is the open note with
-   * nothing pending, in flight or deferred: the caller tries again after the next save.
+   * nothing pending, in flight or deferred: the caller tries again after the next save. A rename
+   * of another note is its own matter: neither waits for the other.
    * `withUnsaved` (the person's own rename or move): done at once with words unsaved too, since the
    * move carries them along: they stay in the editor and are saved at the new path.
    * A failed move is rethrown and the note keeps its path. A move whose answer says
@@ -1242,11 +1273,10 @@ export function useNoteContent(notePath: string | null, options: NoteContentOpti
         setTimeout(() => no(new Error(`${noteLabel(from)} is still being made. Try again in a moment.`)), DELETE_WAIT_MS);
       })]);
     }
-    if (currentPathRef.current !== from || propPathRef.current !== from || renamingRef.current) return 'busy';
+    if (currentPathRef.current !== from || propPathRef.current !== from || renamesRef.current.has(from)) return 'busy';
     if (!withUnsaved && (savingRef.current || timerRef.current || dirtyRef.current || pendingExternalRef.current || leftRef.current)) return 'busy';
-    const visit = visitRef.current;
-    const renaming: Renaming = { from, departed: null };
-    renamingRef.current = renaming;
+    const renaming: Renaming = { from, departed: [] };
+    renamesRef.current.set(from, renaming);
     let failure: unknown = null;
     try { await move?.(); } catch (err) { failure = err ?? new Error('move failed'); }
     if (failure && moveOutcomeUnclear(failure)) {
@@ -1264,35 +1294,34 @@ export function useNoteContent(notePath: string | null, options: NoteContentOpti
         log.warn('notes', 'A rename\'s outcome is unknown; the note keeps its old path', { from, to });
       }
     }
-    renamingRef.current = null;
+    renamesRef.current.delete(from);
     const at = failure ? from : to;
-    const open = visitRef.current === visit;
+    // Left and opened again meanwhile, it is this note all the same: what is typed there goes along too.
+    const open = currentPathRef.current === from && propPathRef.current === from;
     if (!failure) {
       moveUnsavedText(from, to);
-      const cached = peekCachedNote(from);
-      dropCachedNote(from);
-      if (cached) putCachedNote(to, cached);
+      if (move) { // else what is at `from` is another note's
+        const cached = peekCachedNote(from);
+        dropCachedNote(from);
+        if (cached) putCachedNote(to, cached);
+      }
       if (open) {
         currentPathRef.current = to;
         propPathRef.current = to;
-        followedPathRef.current = takeAtHandRef.current ? null : to; // never read yet: read at its new path
+        followedPathRef.current = takeAtHandRef.current || docRef.current.body === null ? null : to; // never read yet, or read as gone: read at its new path
         keptRemountKeyRef.current = { to, key: remountKeyRef.current.key };
         if (docRef.current.path === from) setDoc({ ...docRef.current, path: to });
         if (firstReadRef.current) pendingEchoRef.current = null; // said of the note that has the name `from`
         // A change from elsewhere that came in during the move belongs to the note, now at `to`.
         // (Read afresh: the busy check above saw none, but the move awaited since.)
+        // Without a move it is the other note's.
         const pend = pendingExternalRef.current as PendingExternalChange | null;
-        if (pend && pend.path === from) {
-          const moved = { ...pend, path: to };
-          showPending(moved);
-        }
+        if (pend && pend.path === from) showPending(!move && pend.kind === 'external' ? null : { ...pend, path: to });
       }
       onMoved(to);
     }
-    if (renaming.departed) {
-      const { md, base, hash, sent, out } = renaming.departed;
-      saveLeftText(at, { text: md, base, hash }, sent, out);
-    } else if (open && dirtyRef.current) saveSoon(); // typed while the move was out: saved under the path the note has
+    for (const { md, base, hash, sent, out } of renaming.departed) saveLeftText(at, { text: md, base, hash }, sent, out);
+    if (open && dirtyRef.current) saveSoon(); // typed while the move was out: saved under the path the note has
     if (failure) throw failure;
     return 'moved';
   }, [doSave]);
@@ -1309,8 +1338,8 @@ export function useNoteContent(notePath: string | null, options: NoteContentOpti
         savedFadeTimerRef.current = null;
       }
       const path = currentPathRef.current;
-      const renaming = renamingRef.current;
-      if (renaming && renaming.from === path) leaveRenaming(renaming);
+      const renaming = path ? renamesRef.current.get(path) : undefined;
+      if (renaming) leaveRenaming(renaming);
       // Deleted under its text: held for when the person comes back, never sent.
       else if (!gone.keepIfHeld(path, path ? departingMarkdown(path) : null)) {
         holdConflict(path);

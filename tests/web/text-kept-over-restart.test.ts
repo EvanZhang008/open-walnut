@@ -2157,6 +2157,23 @@ describe('the page goes with words unsaved (a crash, a closed window): the next 
   const left = (path: string, words: { md: string; base: string | null; hash: string | null; older?: string[] }) =>
     disk.set('gonepage x', { key: 'gonepage x', path, updatedAt: 1, ...words });
 
+  it('a new note whose file was never read: its words go into the file made for it, never into another note of its name', async () => {
+    for (const hash of [null, 'unread']) {
+      server.notes.set('Untitled.md', '---\nid: made\n---\n');
+      left('Untitled.md', { md: 'first words\n', base: '', hash });
+      expect(await nextPage()).toEqual([]);
+      expect(server.notes.get('Untitled.md')).toContain('first words\n');
+      resetRecoverForTests();
+      server.notes.set('Untitled.md', 'theirs\n');
+      left('Untitled.md', { md: 'first words\n', base: '', hash });
+      expect(await nextPage()).toEqual(['Untitled (restored).md']);
+      expect(server.notes.get('Untitled.md')).toBe('theirs\n');
+      expect(server.created.get('Untitled (restored).md')).toContain('first words\n');
+      resetRecoverForTests();
+      server.created.clear();
+    }
+  });
+
   it('two texts of one note: both come back', async () => {
     server.notes.set('both.md', 'now\n');
     left('both.md', { md: 'newest\n', base: 'old\n', hash: hashOf('old\n'), older: ['older\n'] });

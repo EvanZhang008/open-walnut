@@ -150,7 +150,7 @@ test('New note opens an Untitled note at once, ready to type, and the file takes
     expect((await readNote(request, wanted))!.replace(/^---[\s\S]*?---\n/, '')).toBe('Someone else was here.\n')
     expect((await request.delete(notePath(wanted))).ok()).toBe(true)
 
-    // Each of these loses his words in its own way: all are looked at, whichever fails.
+    // Each of these loses words in its own way: all are looked at, whichever fails.
     const soft = expect.configure({ soft: true })
     await test.step('a letter typed before the new editor had its first tick is saved, with no other key after it', async () => {
       const at = `Quick key ${STAMP}.md`
@@ -181,20 +181,20 @@ test('New note opens an Untitled note at once, ready to type, and the file takes
       // The second press comes before the page is idle again, so its note has no editor waiting for it.
       // Every letter is a key first, as from a keyboard: a change with no key before it is the editor's own.
       const words = [`Same frame ${STAMP}`, `Same frame again ${STAMP}`]
-      const frames = await page.evaluate(async (texts) => {
-        let drawn = 0
-        const id = requestAnimationFrame(() => { drawn++ })
+      await expect(page.locator('[data-editor-ahead="ready"]')).toHaveCount(1)
+      const kept = await page.evaluate(async (texts) => {
+        const kept: boolean[] = []
         for (const text of texts) {
           document.querySelector<HTMLElement>('button[title="New note"]')!.click()
           await null // the page's answer to the press, and nothing later: no timer, no frame
+          kept.push(document.activeElement!.closest('[data-editor-ahead="taken"]') !== null)
           for (const key of text) {
             if (document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }))) document.execCommand('insertText', false, key)
           }
         }
-        cancelAnimationFrame(id)
-        return drawn
+        return kept
       }, words)
-      expect(frames, 'no frame was drawn before the last letter').toBe(0)
+      expect(kept, 'typed into the editor kept ready, then into one made in the press').toEqual([true, false])
       await soft(editor(page)).toHaveText(words[1]!)
       await expect.poll(() => asked.length).toBe(2)
       page.off('request', note)
@@ -276,6 +276,57 @@ test('New note opens an Untitled note at once, ready to type, and the file takes
       go()
       await soft.poll(() => readNote(request, lost), { timeout: 30_000 }).toContain('Fourth bird')
       await request.delete(notePath(lost))
+    })
+
+    const text = async (p: string) => (await readNote(request, p))?.replace(/^---[\s\S]*?---\n/, '')
+    await test.step('the write fails without saying why, and another note has the name: the words get a name of their own', async () => {
+      const asked: string[] = []
+      const isWrite = (url: URL) => url.pathname === '/api/v1/notes'
+      await page.route(isWrite, async (route) => {
+        if (route.request().method() !== 'POST') { await route.fallback(); return }
+        asked.push(route.request().postDataJSON().path)
+        if (asked.length > 1) { await route.fallback(); return }
+        made.add(asked[0]!)
+        expect((await request.post('/api/v1/notes', { data: { path: asked[0], content: 'Someone else was here.\n' } })).status()).toBe(201)
+        await route.fulfill({ status: 500, json: { error: 'broken' } })
+      })
+      const words = `Fifth bird ${STAMP}`
+      made.add(`${words}.md`)
+      await page.getByTitle('New note', { exact: true }).click()
+      await page.keyboard.type(words)
+      await page.getByRole('button', { name: 'OK', exact: true }).click()
+      await soft.poll(() => text(`${words}.md`), { timeout: 20_000 }).toContain('Fifth')
+      soft(await text(asked[0]!)).toBe('Someone else was here.\n')
+      await page.unroute(isWrite)
+      expect((await request.delete(notePath(asked[0]!))).ok()).toBe(true)
+    })
+
+    await test.step('the list is behind: New note takes neither the name of the note open nor one whose words are still held', async () => {
+      const open = await newNote(page, () => page.getByTitle('New note', { exact: true }).click())
+      await expect(treeRow(page, open)).toBeVisible()
+      const now = await (await request.get(notePath(open))).json()
+      expect((await request.put(notePath(open), { data: { content: `${now.content}Someone else wrote here.\n`, expectedHash: now.contentHash } })).ok()).toBe(true)
+      await expect(editor(page)).toHaveText('Someone else wrote here.')
+      const listed = await (await request.get('/api/notes-v2')).text()
+      const held = Array.from({ length: 50 }, (_, n) => (n ? `Untitled ${n}.md` : 'Untitled.md')).find((p) => !listed.includes(`"${p}"`))!
+      await page.evaluate((p) => sessionStorage.setItem('walnut.notes.held-drafts', JSON.stringify({ [p]: { md: 'Deleted words', base: 'Deleted', hash: 'gone' } })), held)
+      await page.reload()
+      await expect(editor(page)).toHaveText('Someone else wrote here.')
+      await page.route((url) => url.pathname === '/api/notes-v2', async (route) => {
+        const answer = await route.fetch()
+        const { tree } = await answer.json() as { tree: Array<{ path: string }> }
+        await route.fulfill({ response: answer, json: { tree: tree.filter((node) => node.path !== open) } })
+      })
+      const other = `Sixth bird ${STAMP}.md`
+      made.add(other)
+      expect((await request.post('/api/v1/notes', { data: { path: other, content: 'Another page.\n' } })).status()).toBe(201)
+      await expect(treeRow(page, other)).toBeVisible()
+      await expect(treeRow(page, open)).toHaveCount(0)
+      const next = await newNote(page, () => page.getByTitle('New note', { exact: true }).click())
+      soft([open, held]).not.toContain(next)
+      await soft(editor(page)).toHaveText('')
+      soft(await text(open)).toBe('Someone else wrote here.\n')
+      for (const p of [open, next]) await request.delete(notePath(p))
     })
   })
   // Give a stray save to the old path its chance: it must never come.
