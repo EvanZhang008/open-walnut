@@ -51,8 +51,8 @@ import { choiceItemText, letterItemText } from './hold-places.js';
 
 /** Every kind of thing a close owes the user. tests/e2e/owed-close.test.ts holds a close by each one. */
 export type OwedSource = 'progress' | 'ask' | 'letter' | 'choice' | 'thread' | 'held';
-/** `id`: the decision it asks, where one is certain. `place`: the letter or the Board choice it stands for (hold-places.ts). `asked`: the decision of a card elsewhere it is (hold-box.ts). */
-export interface OwedItem { source: OwedSource; text: string; id?: string; place?: HeldPlace; asked?: HeldDecision }
+/** `id`: the decision it asks, where one is certain. `threads`: the cards that ask it of him (`node/thread`). `place`: the letter or the Board choice it stands for (hold-places.ts). `asked`: the decision of a card elsewhere it is (hold-box.ts). */
+export interface OwedItem { source: OwedSource; text: string; id?: string; place?: HeldPlace; asked?: HeldDecision; threads?: string[] }
 
 /**
  * How each kind of Needs you the one status gives (UserStatus.source) is owed at a close.
@@ -124,12 +124,14 @@ function askIdOf(task: Pick<Task, 'user_status' | 'status_report'>, ask: string)
 export async function owedToUser(task: Task): Promise<OwedItem[]> {
   const out: OwedItem[] = [];
   const seen = new Set<string>();
-  const add = (source: OwedSource, text: string | undefined, id?: string, place?: HeldPlace, asked?: HeldDecision) => {
+  const add = (source: OwedSource, text: string | undefined, id?: string, place?: HeldPlace, asked?: HeldDecision, thread?: string) => {
     const t = (text ?? '').replace(/\s+/g, ' ').trim();
     const key = t.toLowerCase();
-    if (!t || seen.has(key)) return;
+    if (t && !seen.has(key)) out.push({ source, text: t, ...(id ? { id } : {}), ...(place ? { place } : {}), ...(asked ? { asked } : {}) });
     seen.add(key);
-    out.push({ source, text: t, ...(id ? { id } : {}), ...(place ? { place } : {}), ...(asked ? { asked } : {}) });
+    // A card that asks what an item already says is that item's too: it goes quiet with it.
+    const item = thread && out.find((i) => i.text.toLowerCase() === key);
+    if (item) item.threads = [...(item.threads ?? []), thread];
   };
   // What he ended himself of the last hold (hold-items.ts endedByHim) is owed no more, though the line of the note that named
   // it, or the letter, the choice or the card he did not answer at its own place, still stands.
@@ -169,7 +171,7 @@ export async function owedToUser(task: Task): Promise<OwedItem[]> {
       if (!past(text, { place })) add('choice', text, undefined, place);
     }
     const { threadWaitItems } = await import('./owed-waits.js');
-    for (const t of await threadWaitItems(task, all)) if (!past(t.text, { id: t.decision })) add('thread', t.text, t.decision, undefined, t.decision ? { task: t.node, id: t.decision } : undefined);
+    for (const t of await threadWaitItems(task, all)) if (!past(t.text, { id: t.decision })) add('thread', t.text, t.decision, undefined, t.decision ? { task: t.node, id: t.decision } : undefined, `${t.node}/${t.id}`);
   } catch { /* unread: nothing */ }
   // A hold stays until it is settled (a forced close with a reason, the not-done settle, a person's
   // close): what it named counts even after the line that named it changed, however an older Walnut
@@ -562,7 +564,7 @@ async function quietThreadsOf(settle: CloseSettle): Promise<void> {
   const by = settle.person ? (settle.by === 'human' ? 'human' : null) : settle.by.startsWith('task:') ? settle.by as `task:${string}` : null;
   if (!by) return;
   const { quietSettledThreads } = await import('./owed-waits.js');
-  await quietSettledThreads(settle.taskId, settle.items.map((i) => i.text), by).catch(() => 0);
+  await quietSettledThreads(settle.taskId, settle.items, by).catch(() => 0);
 }
 
 /**

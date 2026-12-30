@@ -4,7 +4,6 @@
  * heldForHim, by quietLetters here), and the item is over with the letter or the choice, however that ended: nothing is left
  * there for him to answer.
  */
-import type { LetterRecord } from '../human-inbox/types.js';
 import { openOwed, type HeldPlace, type TaskOwed } from '../peers/structured-reply.js';
 import type { Task } from '../types.js';
 import { endHeldItems } from './hold-items.js';
@@ -14,18 +13,9 @@ export const choiceItemText = (title: string): string => `Answer the Board choic
 /** The end of an item whose letter or Board choice is over. */
 export const PLACE_OVER = { letter: 'Its letter no longer waits for you.', choice: 'Its Board choice no longer waits for you.' } as const;
 
-/** An item with no place is `words` of a letter or a choice: the item Walnut words after them, or, as the status showed it, they alone. */
-const isPlaceItem = (item: string, words: string, text: (words: string) => string): boolean => item === text(words) || item === words.replace(/\s+/g, ' ').trim();
-
-/** The place of an item: as the hold keeps it, or, on a hold an older Walnut wrote, the one Walnut words the item after. Pure. */
-export function placeOf(owed: Pick<TaskOwed, 'places' | 'item_ids'>, item: string, open: { letters: ReadonlyArray<{ id: string; subject: string }>; choices: ReadonlyArray<{ id: string; board: string; title: string }> }): HeldPlace | undefined {
-  const kept = owed.places?.[item];
-  if (kept) return kept;
-  if (owed.item_ids) return undefined;
-  const letter = open.letters.find((l) => isPlaceItem(item, l.subject, letterItemText));
-  if (letter) return { letter: letter.id };
-  const choice = open.choices.find((c) => isPlaceItem(item, c.title, choiceItemText));
-  return choice && { choice: choice.id, board: choice.board };
+/** The place of an item, as the hold keeps it. A hold an older Walnut wrote kept none: its item asks him itself. Pure. */
+export function placeOf(owed: Pick<TaskOwed, 'places'>, item: string, _open?: unknown): HeldPlace | undefined {
+  return owed.places?.[item];
 }
 
 /** How that letter or choice ended, `human` when he answered it himself. Undefined: it waits for him, or cannot be read and may wait still. */
@@ -58,23 +48,15 @@ export async function quietLetters(tasks: readonly Task[], shown: ReadonlyMap<st
   return new Set(waits.flatMap(({ letter }) => (onCard?.has(letter) ? [] : [letter])));
 }
 
-/** The letters of `taskId` that `items` of an older Walnut's hold, which kept no place, stand for: by the words Walnut gives such an item. */
-async function lettersBefore(taskId: string, items: readonly string[]): Promise<LetterRecord[]> {
-  const { listLetters } = await import('../human-inbox/store.js');
-  const all = await Promise.all([false, true].map((archived) => listLetters({ archived }).then((l) => l.letters, () => [] as LetterRecord[])));
-  return all.flat().filter((l) => l.sender?.taskId === taskId && items.some((i) => isPlaceItem(i, l.subject, letterItemText)));
-}
-
 /** Take the items whose letter or Board choice is over off the open hold of `taskId`. Never throws; true when it changed. */
 export async function endHeldPlaces(taskId: string): Promise<boolean> {
   try {
     const { getTask, updateTaskRaw } = await import('../task-manager.js');
     const owed = openOwed((await getTask(taskId)).result_report);
     if (!owed) return false;
-    const old = owed.item_ids ? [] : await lettersBefore(taskId, owed.items);
     const over: Array<{ item: string; note: string; by?: 'human' }> = [];
     for (const item of owed.items) {
-      const place = placeOf(owed, item, { letters: old, choices: [] });
+      const place = placeOf(owed, item);
       const end = place && await placeEnd(place);
       if (end) over.push({ item, note: 'letter' in place ? PLACE_OVER.letter : PLACE_OVER.choice, ...end });
     }

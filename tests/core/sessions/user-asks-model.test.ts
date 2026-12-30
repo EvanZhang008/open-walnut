@@ -20,27 +20,31 @@ function withAsks(n: number, startMs = T0, stepMs = 60_000): UserAsksFile {
 }
 
 describe('the user asks a task owes', () => {
-  it('a retry of one send, or the same words a moment later, is one ask; the same words later are two', () => {
+  it('a retry of one send is one ask, by its id, or with none by its bytes seconds later; the same words again are two', () => {
     let f = emptyUserAsks('t1')
     f = addAsk(f, { id: 'ua-aaaa', at: iso(T0), text: 'Does the shed need new paint?', via: 'chat', key: 'qm-1' }).file
     expect(addAsk(f, { id: 'ua-bbbb', at: iso(T0 + 90_000), text: 'other words', via: 'chat', key: 'qm-1' }).added).toBe(false)
-    expect(addAsk(f, { id: 'ua-cccc', at: iso(T0 + 30_000), text: 'Does the shed  need new paint?', via: 'chat' }).added).toBe(false)
-    const later = addAsk(f, { id: 'ua-dddd', at: iso(T0 + 10 * 60_000), text: 'Does the shed need new paint?', via: 'chat' })
-    expect(later.added).toBe(true)
-    expect(openAsks(later.file).map((a) => a.id)).toEqual(['ua-aaaa', 'ua-dddd'])
+    // "continue", and again a few seconds later: he wrote both.
+    f = addAsk(f, { id: 'ua-cccc', at: iso(T0 + 5_000), text: 'continue', via: 'chat', key: 'qm-2' }).file
+    f = addAsk(f, { id: 'ua-dddd', at: iso(T0 + 9_000), text: 'continue', via: 'chat', key: 'qm-3' }).file
+    expect(openAsks(f).map((a) => a.id)).toEqual(['ua-aaaa', 'ua-cccc', 'ua-dddd'])
+    // An older client names no send.
+    const old = (id: string, afterMs: number, text = 'And the fence?') => addAsk(f, { id, at: iso(T0 + afterMs), text, via: 'chat' })
+    f = old('ua-eeee', 20_000).file
+    expect(old('ua-ffff', 24_000).added).toBe(false)
+    expect(old('ua-ffff', 24_000, 'And  the fence?').added).toBe(true)
+    expect(old('ua-ffff', 60_000).added).toBe(true)
   })
 
-  it('one button on three cards within a moment is three asks; the same card pressed again is one', () => {
+  it('one button on three cards within a moment is three asks, with ids or without', () => {
     let f = emptyUserAsks('t1')
-    const press = (id: string, card: string | undefined, afterMs: number) => addAsk(f, { id, at: iso(T0 + afterMs), text: 'Yes, plant it', via: 'chat', key: `qm-${id}`, ...(card ? { card } : {}) })
+    const press = (id: string, card: string | undefined, afterMs: number) => addAsk(f, { id, at: iso(T0 + afterMs), text: 'Yes, plant it', via: 'chat', ...(card ? { card } : {}) })
     for (const [id, card] of [['ua-a', 'th-0a1b2c3d4e5f ask-1'], ['ua-b', 'th-5f4e3d2c1b0a ask-1'], ['ua-c', 'th-5f4e3d2c1b0a ask-2']] as const) {
       const r = press(id, card, 1_000)
       expect(r.added, id).toBe(true)
       f = r.file
     }
     expect(press('ua-d', 'th-5f4e3d2c1b0a ask-2', 5_000).added).toBe(false)
-    // One record of a send that did not say its card is still the same send.
-    expect(press('ua-e', undefined, 5_000).added).toBe(false)
     expect(openAsks(f).map((a) => a.id)).toEqual(['ua-a', 'ua-b', 'ua-c'])
   })
 

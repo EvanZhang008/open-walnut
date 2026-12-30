@@ -586,12 +586,11 @@ describe('a thing he answers at its own place is asked there alone', () => {
     await allPasses(turnip)
     expect(await reads(turnip, 'Approve the seed order')).toMatchObject([{ kind: 'letter' }])
   })
-  it.each([['', false], [', on a hold an older Walnut wrote', true]])('he answers the letter: it is off the hold, and the netting stays%s', async (_how, older) => {
+  it('he answers the letter: it is off the hold, and the netting stays', async () => {
     const cress = await node('Cress')
     await notes(cress, NETTING)
-    const letter = await letterOf(cress, `Approve the pots${older ? ' again' : ''}`)
+    const letter = await letterOf(cress, 'Approve the pots')
     await refusedClose(cress)
-    if (older) await updateTaskRaw(cress.id, (cur) => { const { places: _p, item_ids: _i, ...owed } = cur.result_report!.owed!; return { result_report: { ...cur.result_report!, owed } } }, { source: 'test' })
     await allPasses(cress)
     expect(await reads(cress, 'Approve the pots')).toMatchObject([{ kind: 'letter' }])
     expect(await onHim(cress)).toEqual([`${LEFT}${NETTING}`])
@@ -601,6 +600,17 @@ describe('a thing he answers at its own place is asked there alone', () => {
     await allPasses(cress)
     expect(await reads(cress, 'Approve the pots')).toEqual([])
     expect(await onHim(cress)).toEqual([`${LEFT}${NETTING}`])
+  })
+  it('a hold an older Walnut wrote names no letter: its item asks him itself, until he ends it', async () => {
+    const sorrel = await node('Sorrel')
+    const letter = await letterOf(sorrel, 'Approve the sorrel pots')
+    await refusedClose(sorrel)
+    await updateTaskRaw(sorrel.id, (cur) => { const { places: _p, item_ids: _i, ...owed } = cur.result_report!.owed!; return { result_report: { ...cur.result_report!, owed } } }, { source: 'test' })
+    await allPasses(sorrel)
+    expect((await onHim(sorrel)).join(' ')).toContain('Approve the sorrel pots')
+    await answerLetterAndDeliver(letter.id, { actionId: 'a' })
+    await allPasses(sorrel)
+    expect((await onHim(sorrel)).join(' ')).toContain('Approve the sorrel pots')
   })
   /** He opened that letter ten minutes ago and answered nothing: his Needs you lists it no more. */
   async function readAWhileAgo(id: string): Promise<void> {

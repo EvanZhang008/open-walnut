@@ -66,13 +66,13 @@ describe('words that pass no chat send', () => {
   const sayTo = async (task: Awaited<ReturnType<typeof newTask>>, sid: string, message: string, now: number, key?: string) =>
     (await prepareUserAskCapture({ task, message, inChat: true, sid, now, ...(key ? { key } : {}) }))!.commit()
 
-  // The row's words and time decide, never what he sends instead: that may be empty, edited or said before.
+  // The id he sent the row's message under decides, never words: they may be said before and after it.
   it('a rewind leaves out the message it went back to and all after it, in place or in a copy', async () => {
     const [a, b] = [await newTask(), await newTask()]
     const t0 = Date.now() - 3 * 3_600_000
-    for (const [i, text] of ['go on', 'use the blue pots', 'go on', 'paint them green', 'go on'].entries()) await sayTo(a, 's1', text, t0 + i * 300_000)
+    for (const [i, text] of ['go on', 'use the blue pots', 'go on', 'paint them green', 'go on'].entries()) await sayTo(a, 's1', text, t0 + i * 300_000, `qm-${i}`)
     // To the middle one: the same words were said before it and, within minutes, after it.
-    const row = { text: 'go on', timestamp: new Date(t0 + 2 * 300_000 + 2_000).toISOString() }
+    const row = { ids: ['row-of-it', 'qm-2'], timestamp: new Date(t0 + 2 * 300_000 + 2_000).toISOString() }
     await carryUserWords(a.id, b.id, { rewoundTo: row })
     expect(await textsOf(b.id)).toEqual(['go on', 'use the blue pots'])
     await dropRewoundWords(a.id, 's1', row)
@@ -82,28 +82,26 @@ describe('words that pass no chat send', () => {
   it('a rewind of one session never drops what he wrote to another one of the task', async () => {
     const a = await newTask()
     const t0 = Date.now() - 3_600_000
-    await sayTo(a, 's1', 'use the blue pots', t0)
+    await sayTo(a, 's1', 'use the blue pots', t0, 'qm-pots')
     await sayTo(a, 's2', 'use plan two', t0 + 600_000)
     await say(a, 'no session named', t0 + 1_200_000)
-    await dropRewoundWords(a.id, 's1', { text: 'use the blue pots', timestamp: new Date(t0 + 1_000).toISOString() })
+    await dropRewoundWords(a.id, 's1', { ids: ['qm-pots'], timestamp: new Date(t0 + 1_000).toISOString() })
     expect(await textsOf(a.id)).toEqual(['use plan two', 'no session named'])
   })
 
-  it('messages sent together are one line: going back to it takes them all, by id or by words', () => {
+  it('messages sent together are one line: going back to it takes them all, by the ids they were sent under', () => {
     const at = (i: number) => new Date(1_000_000 + i * 1_000).toISOString()
-    const mk = (i: number, text: string, extra = {}) => ({ id: `ua-000${i}`, at: at(i), text, via: 'chat' as const, state: 'closed' as const, ...extra })
-    const line = [{ msgId: 'q-1', lineUuid: 'L', text: 'first do this', timestamp: at(9) }, { msgId: 'L', text: 'then that', timestamp: at(9) }]
-    const row = rowOfHis([{ msgId: 'x', text: 'before' }, ...line], line[1])
-    expect(row.ids).toEqual(['q-1', 'L'])
-    expect(keptByRewind([mk(0, 'before'), mk(1, 'first do this'), mk(2, 'then that'), mk(20, 'later')], row).map((x) => x.text)).toEqual(['before'])
-    expect(keptByRewind([mk(0, 'before'), mk(1, 'reworded', { key: 'q-1' }), mk(2, 'then that')], row).map((x) => x.text)).toEqual(['before'])
-    // Pictures only: sent before its row was written.
-    expect(keptByRewind([mk(0, 'before'), mk(1, '', { images: ['/p.png'] })], { text: '', timestamp: at(9) }).map((x) => x.text)).toEqual(['before'])
+    const mk = (i: number, text: string, key: string) => ({ id: `ua-000${i}`, at: at(i), text, via: 'chat' as const, state: 'closed' as const, key })
+    const line = [{ msgId: 'q-1', lineUuid: 'L', timestamp: at(9) }, { msgId: 'L', walnutMessageId: 'q-2', timestamp: at(9) }]
+    const row = rowOfHis([{ msgId: 'x' }, ...line], line[1])
+    expect(row.ids).toEqual(['q-1', 'L', 'q-2'])
+    expect(keptByRewind([mk(0, 'before', 'q-0'), mk(1, 'first do this', 'q-1'), mk(2, 'then that', 'q-2'), mk(20, 'later', 'q-3')], row).map((x) => x.text)).toEqual(['before'])
   })
 
-  it('a row whose words match nothing is placed by its time; one with neither drops nothing', () => {
-    const asks = [0, 1, 2].map((i) => ({ id: `ua-000${i}`, at: new Date(i * 60_000).toISOString(), text: `m${i}`, via: 'chat' as const, state: 'closed' as const }))
-    expect(keptByRewind(asks, { text: 'other', timestamp: new Date(60_000).toISOString() }).map((x) => x.text)).toEqual(['m0'])
+  it('a row that names none of his messages is placed by its time alone: what he wrote before it stays; one with neither drops nothing', () => {
+    const asks = [0, 1, 2].map((i) => ({ id: `ua-000${i}`, at: new Date(i * 60_000).toISOString(), text: 'go on', via: 'chat' as const, state: 'closed' as const }))
+    expect(keptByRewind(asks, { ids: ['another'], timestamp: new Date(60_000).toISOString() })).toHaveLength(1)
+    expect(keptByRewind(asks, { timestamp: new Date(61_000).toISOString() })).toHaveLength(2)
     expect(keptByRewind(asks, {})).toHaveLength(3)
   })
 })

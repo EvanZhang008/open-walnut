@@ -26,10 +26,10 @@ vi.mock('../../../src/core/session-history.js', async (orig) => ({
   ...(await orig() as object),
   invalidateSessionHistoryCaches: async (sid: string, host?: string) => { dropped.push([sid, host]) },
 }))
-const wordsDropped = vi.hoisted(() => [] as Array<[string | undefined, string, { text?: string }]>)
+const wordsDropped = vi.hoisted(() => [] as Array<[string | undefined, string, object]>)
 vi.mock('../../../src/core/sessions/user-asks.js', async (orig) => ({
   ...(await orig() as object),
-  dropRewoundWords: async (taskId: string | undefined, sid: string, row: { text?: string }) => { wordsDropped.push([taskId, sid, row]) },
+  dropRewoundWords: async (taskId: string | undefined, sid: string, row: object) => { wordsDropped.push([taskId, sid, row]) },
 }))
 const host = vi.hoisted(() => ({ call: null as null | ((...args: unknown[]) => Promise<unknown>) }))
 vi.mock('../../../src/providers/host-judged-runner.js', () => ({
@@ -121,7 +121,7 @@ describe('the leader\'s copy of a host\'s row across an in-place rewind', () => 
 
   it('a host\'s row record with the cut of a rewind whose answer was lost drops his words of that turn, and no other cut does', async () => {
     // Asked of the host from here, back to the row c2: no answer came (rewindInPlaceOnItsHost).
-    oweRewoundWords(LOST, { taskId: 'task-h3', hisRow: { text: 'the ask he took back' }, anchor: 'c2', cuts: 0 })
+    oweRewoundWords(LOST, { taskId: 'task-h3', hisRow: {}, anchor: 'c2', cuts: 0 })
     // A cut at another row: not that rewind's. The history is dropped (the cuts changed), his words are not.
     await hostWrote(LOST, { inPlaceRewinds: [cut('c1')] })
     await vi.waitFor(() => expect(dropped).toEqual([[LOST, 'devbox']]), soon)
@@ -129,7 +129,7 @@ describe('the leader\'s copy of a host\'s row across an in-place rewind', () => 
     expect(wordsDropped).toEqual([])
     // The rewind's own cut: the host did carry it out.
     await hostWrote(LOST, { inPlaceRewinds: [cut('c1'), cut('c2')] })
-    await vi.waitFor(() => expect(wordsDropped).toEqual([['task-h3', LOST, { text: 'the ask he took back' }]]), soon)
+    await vi.waitFor(() => expect(wordsDropped).toEqual([['task-h3', LOST, {}]]), soon)
     // Once.
     await hostWrote(LOST, { inPlaceRewinds: [cut('c1'), cut('c2'), cut('c3')] })
     await vi.waitFor(() => expect(dropped.filter(([sid]) => sid === LOST)).toHaveLength(3), soon)

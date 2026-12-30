@@ -108,9 +108,10 @@ export async function threadWaitItems(task: Pick<Task, 'id' | 'parent_task_id'>,
  * Once a close settled what a hold named for the user (his words quoted, or his own close), the
  * threads that asked it of him, stored as waiting on him, go quiet (pending: out of his sight, no
  * overdue clock). Read as a pointer while the task asked, they would ask him again the moment it
- * completed; the lead hears the completion and writes the thread's result. Never throws.
+ * completed; the lead hears the completion and writes the thread's result. A thread is known by its
+ * place or its decision's id: one the settle names by neither goes on asking. Never throws.
  */
-export async function quietSettledThreads(taskId: string, settled: readonly string[], by: `task:${string}` | 'human'): Promise<number> {
+export async function quietSettledThreads(taskId: string, settled: ReadonlyArray<{ id?: string; threads?: readonly string[] }>, by: `task:${string}` | 'human'): Promise<number> {
   if (!settled.length) return 0;
   let n = 0;
   try {
@@ -122,7 +123,9 @@ export async function quietSettledThreads(taskId: string, settled: readonly stri
       const file = await readThreads(node).catch(() => null);
       for (const t of file?.threads ?? []) {
         const about = (t.tasks ?? []).includes(taskId) || t.askOwner?.task === taskId || t.opener?.ref === taskId;
-        if (!asksDecision(t) || !about || keptDecisions(t).length > 1 || !settled.includes(threadItemText(t))) continue;
+        if (!asksDecision(t) || !about || keptDecisions(t).length > 1) continue;
+        const decision = itemDecision(t).decision;
+        if (!settled.some((s) => s.threads?.includes(`${node}/${t.id}`) || (!!decision && s.id === decision))) continue;
         // A state alone would leave the question waiting (org/undecided.ts): it says why it is over.
         await patchThread(node, t.id, { ...(t.state === 'needs' ? { state: 'pending' as const } : {}), ...(by === 'human' && t.state === 'needs' ? {} : { outdated: SETTLED_THERE }) }, by).then(() => { n++; }).catch(() => {});
       }

@@ -170,8 +170,8 @@ export async function fileLaunchWords(input: { taskId: string; message: string; 
   }
 }
 
-/** The line of a transcript a rewind goes back to: every message it holds, their ids, and when it was written. */
-export interface RowOfHis { text?: string; timestamp?: string; ids?: readonly string[] }
+/** The line of a transcript a rewind goes back to: the ids of every message it holds, its rows' and the ones they were sent under, and when it was written. */
+export interface RowOfHis { timestamp?: string; ids?: readonly string[] }
 
 /** The rows a reader made of the line `target` is of, in order: several messages sent together are one line, the line's id on its last row (history-parse.ts `lineUuid`). Pure. */
 export function lineRowsOf<R extends { msgId?: string; lineUuid?: string }>(messages: ReadonlyArray<R>, target: R): R[] {
@@ -180,37 +180,25 @@ export function lineRowsOf<R extends { msgId?: string; lineUuid?: string }>(mess
   return rows.length ? rows : [target];
 }
 
+type LineRow = { msgId?: string; lineUuid?: string; walnutMessageId?: string; timestamp?: string };
+
 /** That line, from the rows a reader made of it: several messages he sent together are one line (history-parse.ts `lineUuid`). Pure. */
-export function rowOfHis(messages: ReadonlyArray<{ msgId?: string; lineUuid?: string; text?: string; timestamp?: string }>, target: { msgId?: string; lineUuid?: string; text?: string; timestamp?: string }): RowOfHis {
-  const all = lineRowsOf(messages, target);
-  return { text: all.map((m) => m.text ?? '').join('\n'), timestamp: target.timestamp, ids: all.flatMap((m) => (m.msgId ? [m.msgId] : [])) };
+export function rowOfHis(messages: ReadonlyArray<LineRow>, target: LineRow): RowOfHis {
+  return { timestamp: target.timestamp, ids: lineRowsOf(messages, target).flatMap((m) => [m.msgId, m.walnutMessageId].filter((id): id is string => !!id)) };
 }
 
 /**
- * His messages a rewind to `row` leaves in the conversation. The row's own message is found by its id,
- * else by its words: the last sent by the time the row was written, or the first after it when none was
- * (a remote host's clock may be off); else by the time alone. Pure.
+ * His messages a rewind to `row` leaves in the conversation: those sent before the row's own message, found
+ * by the id it was sent under (UserAsk.key), else those sent before the row was written. The message of a row
+ * that names no id then stays with them: words kept once too often, never words lost. Pure.
  */
 export function keptByRewind(asks: readonly UserAsk[], row: RowOfHis): UserAsk[] {
-  const flat = (s: string): string => s.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim();
   const sorted = [...asks].sort((x, y) => x.at.localeCompare(y.at));
   const byId = sorted.findIndex((a) => !!a.key && !!row.ids?.includes(a.key));
   if (byId >= 0) return sorted.slice(0, byId);
   const t = Date.parse(row.timestamp ?? '');
-  const words = flat(row.text ?? '');
-  const holds = (a: UserAsk): boolean => (words ? !!flat(a.text) && words.includes(flat(a.text)) : !flat(a.text) && !!a.images?.length)
-    && (!Number.isFinite(t) || (t - Date.parse(a.at) <= REWIND_WAIT_MS && Date.parse(a.at) - t <= REWIND_CLOCK_MS));
-  const found = sorted.flatMap((a, i) => (holds(a) ? [i] : []));
-  const before = Number.isFinite(t) ? found.filter((i) => Date.parse(sorted[i].at) <= t + 5_000) : found;
-  let cut = before.at(-1) ?? found[0] ?? -1;
-  // The line holds more than that one message: those sent with it go too.
-  if (cut > 0 && flat(sorted[cut].text) !== words) while (cut > 0 && holds(sorted[cut - 1])) cut--;
-  if (cut < 0) cut = Number.isFinite(t) ? sorted.findIndex((a) => Date.parse(a.at) >= t) : -1;
-  return cut < 0 ? sorted : sorted.slice(0, cut);
+  return Number.isFinite(t) ? sorted.filter((a) => Date.parse(a.at) < t) : sorted;
 }
-/** How long a message may wait in the queue before its row is written, and how far a remote host's clock may be off. */
-const REWIND_WAIT_MS = 2 * 3600_000;
-const REWIND_CLOCK_MS = 10 * 60_000;
 
 /** Session `sessionId` went back in place: what he took back there is no longer read to it, nor owed. A message to another session, or one that names none, stays. Never throws. */
 export async function dropRewoundWords(taskId: string | undefined, sessionId: string, row: RowOfHis): Promise<void> {

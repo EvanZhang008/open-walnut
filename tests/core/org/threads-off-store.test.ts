@@ -71,7 +71,7 @@ describe('the thread store while Threads are off', () => {
   it('a close that settled its ask and the merged-ids pass write nothing', async () => {
     const bytes = seed()
     setThreadsOn(false)
-    expect(await quietSettledThreads('task-fence', ['Which wood for the posts?', 'Fence posts'], 'human')).toBe(0)
+    expect(await quietSettledThreads('task-fence', [{ threads: [`${NODE}/${OPEN}`] }], 'human')).toBe(0)
     expect(await keepOldMergedIds()).toEqual({ tasks: 0, added: 0 })
     expect(fs.readFileSync(file(), 'utf8')).toBe(bytes)
   })

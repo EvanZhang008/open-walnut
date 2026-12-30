@@ -27,6 +27,7 @@
  */
 import type { UserStatus } from '../user-status.js';
 import { withoutCredentials } from '../credential-text.js';
+import { isRetryOf } from '../send-retry.js';
 import { cutWords } from './user-words-readback.js';
 
 /** `question`: his answer to a question the session asked in a prompt; the session has it at once, so it is never owed. */
@@ -101,8 +102,6 @@ export const RECENT_KEEP_MS = 7 * 24 * 3600_000;
 /** Bounds against a runaway sender, past any week he has written: the whole file is written on each message. */
 export const RECENT_MAX = 1_000;
 export const RECENT_CHARS_MAX = 1_000_000;
-/** The same words again this soon is one message (a retry). */
-const SAME_WORDS_MS = 2 * 60_000;
 /** Asks the status question lists. */
 export const JUDGE_MAX = 8;
 const PREVIEW_CHARS = 300;
@@ -144,17 +143,13 @@ export interface AddAskInput {
   card?: string;
 }
 
-/**
- * One more message of his; a retry of one already filed (its key, or the same words just now) adds
- * nothing. The same words on two cards are no retry: three cards offered one button on 2026-12-29,
- * and the ones pressed after the first were owed by no one.
- */
+/** One more message of his; a retry of one already filed (send-retry.ts: its key, else the same bytes and pictures on the same card just now) adds nothing. */
 export function addAsk(file: UserAsksFile, input: AddAskInput): { file: UserAsksFile; added: boolean } {
   const at = Date.parse(input.at);
-  const words = flat(input.text);
-  const dup = file.asks.some((a) => (input.key && a.key === input.key)
-    || (flat(a.text) === words && !(input.card && a.card && a.card !== input.card) && Math.abs(Date.parse(a.at) - at) < SAME_WORDS_MS && (a.images ?? []).join() === (input.images ?? []).join()));
-  if (dup) return { file, added: false };
+  const sent = (a: Pick<AddAskInput, 'at' | 'text' | 'key' | 'card' | 'images'>) => ({
+    id: a.key, at: Date.parse(a.at), text: JSON.stringify([a.text.slice(0, ASK_TEXT_MAX), a.card ?? '', a.images?.slice(0, 8) ?? []]),
+  });
+  if (file.asks.some((a) => isRetryOf(sent(input), sent(a)))) return { file, added: false };
   const told = input.via === 'question';
   const ask: UserAsk = {
     id: input.id, at: input.at, text: input.text.slice(0, ASK_TEXT_MAX), via: input.via, state: told ? 'closed' : 'open',

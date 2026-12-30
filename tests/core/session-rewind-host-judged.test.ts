@@ -147,7 +147,7 @@ describe('the leader\'s half', () => {
     expect(sessionRunner.reinitialize).not.toHaveBeenCalled()
     // This server's own part, after the host answered.
     expect(m.order).toEqual(['host', 'history', 'words'])
-    expect(words.dropRewoundWords).toHaveBeenCalledWith('task-1', SID, expect.objectContaining({ text: 'second' }))
+    expect(words.dropRewoundWords).toHaveBeenCalledWith('task-1', SID, expect.objectContaining({ ids: [U2] }))
     expect(history.invalidateSessionHistoryCaches).toHaveBeenCalledWith(SID, 'devbox')
     // The message goes back to the input box, from the row this server read.
     expect(result).toMatchObject({ status: 'rewound', mode: 'in-place', sessionId: SID, taskId: 'task-1', restoredPrompt: 'second' })
@@ -189,7 +189,7 @@ describe('the leader\'s half', () => {
     // Its row with this rewind's own cut: the host did carry it out.
     expect(await settleRewoundWords({ claudeSessionId: SID, inPlaceRewinds: [CUT_TO_U3, CUT] })).toBe(true)
     expect(words.dropRewoundWords).toHaveBeenCalledTimes(1)
-    expect(words.dropRewoundWords).toHaveBeenCalledWith('task-1', SID, expect.objectContaining({ text: 'second' }))
+    expect(words.dropRewoundWords).toHaveBeenCalledWith('task-1', SID, expect.objectContaining({ ids: [U2] }))
     // Owed once.
     expect(await settleRewoundWords({ claudeSessionId: SID, inPlaceRewinds: [CUT_TO_U3, CUT] })).toBe(false)
     expect(words.dropRewoundWords).toHaveBeenCalledTimes(1)
@@ -215,7 +215,7 @@ describe('the leader\'s half', () => {
     onHost.rewindInPlaceOnHost.mockResolvedValueOnce(hostResult)
     await expect(rewindSessionToMessage(SID, { messageUuid: U3 })).resolves.toMatchObject({ status: 'rewound' })
     expect(words.dropRewoundWords).toHaveBeenCalledTimes(1)
-    expect(words.dropRewoundWords).toHaveBeenCalledWith('task-1', SID, expect.objectContaining({ text: 'third' }))
+    expect(words.dropRewoundWords).toHaveBeenCalledWith('task-1', SID, expect.objectContaining({ ids: [U3] }))
     // The host's row record of that rewind: nothing more is owed, to either.
     expect(await settleRewoundWords({ claudeSessionId: SID, inPlaceRewinds: [CUT_TO_U3] })).toBe(false)
     expect(words.dropRewoundWords).toHaveBeenCalledTimes(1)
@@ -241,7 +241,7 @@ describe('the leader\'s half', () => {
     })
     await expect(rewindSessionToMessage(SID, { messageUuid: U2 })).rejects.toMatchObject({ statusCode: 503 })
     expect(words.dropRewoundWords).toHaveBeenCalledTimes(1)
-    expect(words.dropRewoundWords).toHaveBeenCalledWith('task-1', SID, expect.objectContaining({ text: 'second' }))
+    expect(words.dropRewoundWords).toHaveBeenCalledWith('task-1', SID, expect.objectContaining({ ids: [U2] }))
   })
 
   it('a refusal owes nothing: a cut at that row that comes later is another rewind\'s', async () => {
@@ -262,7 +262,7 @@ describe('the leader\'s half', () => {
     // The first one's cut lands: his words of that turn go, once.
     expect(await settleRewoundWords({ claudeSessionId: SID, inPlaceRewinds: [CUT] })).toBe(true)
     expect(words.dropRewoundWords).toHaveBeenCalledTimes(1)
-    expect(words.dropRewoundWords).toHaveBeenCalledWith('task-1', SID, expect.objectContaining({ text: 'second' }))
+    expect(words.dropRewoundWords).toHaveBeenCalledWith('task-1', SID, expect.objectContaining({ ids: [U2] }))
     expect(await settleRewoundWords({ claudeSessionId: SID, inPlaceRewinds: [CUT] })).toBe(false)
   })
 
