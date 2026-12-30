@@ -113,10 +113,10 @@ export const wordsAt = (t: OrgThread): string => changedForHimAt({ ...t, closed:
 /** When the node's newest words on a thread came: its summary, its decision, its first post, an answer. '' for none. */
 export const newsAt = (t: OrgThread): string => latest(t.replyAt, questionAt(t), t.opener?.by === 'human' ? undefined : t.opener?.at, ...t.messages.map((m) => m.answer?.at));
 
-/** By thread: newest words first, whatever its state. */
+/** By thread: newest words first, whatever its state; what is put aside goes under the line at the end (time-for-him.ts). */
 export const threadsByTime = (threads: readonly OrgThread[], now: number): OrgThread[] => {
   const at = new Map(threads.map((t) => [t, wordsAt(t)] as const));
-  return inTime(threads, now).sort((a, b) => at.get(b)!.localeCompare(at.get(a)!));
+  return inTime(threads, now, true).sort((a, b) => at.get(b)!.localeCompare(at.get(a)!));
 };
 
 /** What the page knows of a card that this model does not: its decision (ThreadDecisionOnly.tsx decisionOf, decidesAs), and whether every unread box has its Acknowledge. */

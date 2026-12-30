@@ -18,12 +18,14 @@ import type { FeedHold } from './useFeedHold';
 import { COVER_LIST_PROPS } from './leave-motion-names';
 import { restWords } from './time-for-him';
 
-export function OrgThreadsFlat({ emptyLine, folds, inTime = false, name, card, feed, watching, triage, open, hidden, snoozed, closed, empty, waitingHidden, waitingBelow }: {
+export function OrgThreadsFlat({ emptyLine, folds, inTime = false, asideHidden = 0, name, card, feed, watching, triage, open, hidden, snoozed, closed, empty, waitingHidden, waitingBelow }: {
   /** The empty line's ref (useThreadsEmptyMark): the pane narrows to it. */
   emptyLine?: RefCallback<HTMLElement>;
   folds: ThreadListFolds;
   /** The Time view: `hidden` is what is not for him (time-for-him.ts). */
   inTime?: boolean;
+  /** In the Time view, how many of `hidden` are put aside: its line names them. */
+  asideHidden?: number;
   name: string;
   card: (t: OrgThread) => ReactNode;
   /** threads_feed_stable: the cards that wait at their places behind a dot (useFeedHold.ts); the fold lines still count them. */
@@ -58,7 +60,7 @@ export function OrgThreadsFlat({ emptyLine, folds, inTime = false, name, card, f
     {folds.snoozed.open && drawn(snoozed) && <ul className="org-thread-list" {...COVER_LIST_PROPS} data-testid="org-thread-list-snoozed" data-show="snoozed">{feedItems(snoozed, feed, (t) => card(t))}</ul>}
     {hidden.length > 0 && (
       <DisclosureButton expanded={folds.hidden.open} className="org-threads-closed-toggle" data-testid="org-threads-hidden" onClick={() => folds.hidden.set(!folds.hidden.open)}>
-        {inTime ? restWords(hidden.length) : <>{hidden.length} in progress, {waitingHidden ? waitingWords(waitingHidden) : 'nothing for you'}</>}
+        {inTime ? restWords(hidden.length, asideHidden) : <>{hidden.length} in progress, {waitingHidden ? waitingWords(waitingHidden) : 'nothing for you'}</>}
       </DisclosureButton>
     )}
     {folds.hidden.open && drawn(hidden) && <ul className="org-thread-list" {...COVER_LIST_PROPS} data-testid="org-thread-list-hidden" data-show="hidden">{feedItems(hidden, feed, (t) => card(t))}</ul>}

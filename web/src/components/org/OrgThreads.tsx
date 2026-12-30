@@ -963,7 +963,8 @@ function OrgThreadsCards({ name, owner, state: given, tasks, onFollowUp, now: no
   // A card goes under the line only once the server says nothing on it is left for him: his presses, and the card drawn as at them, are no word on it.
   const leftOf = (t: OrgThread): boolean => !greyed.stays.has(t.id) || leftOnPress(given.threads?.find((x) => x.id === t.id && x.owner?.task_id === t.owner?.task_id) ?? t, []).his;
   // By thread, what is for him, and the rest under one line (time-for-him.ts): the needs him number's cards and those his words hold; one he pressed in this visit stays where it is.
-  const { top: timeTop, rest: timeRest, open: restOpen, setOpen: openRest } = useForHim(`${foldNode}/${origin.pick}/${time ?? ''}`, turn.n, time === 'thread' ? byTime! : NO_THREADS, threadId, (t) => waiting.has(t.id) || writing.some((x) => x.id === t.id) || ((!!t.owner || (needs ?? forHimIds).has(t.id)) && leftOf(t)));
+  // One put aside is under the line unless that number has it, a task below's too.
+  const { top: timeTop, rest: timeRest, open: restOpen, setOpen: openRest } = useForHim(`${foldNode}/${origin.pick}/${time ?? ''}`, turn.n, time === 'thread' ? byTime! : NO_THREADS, threadId, (t) => waiting.has(t.id) || writing.some((x) => x.id === t.id) || (((!!t.owner && !snoozedIds.has(t.id)) || (needs ?? forHimIds).has(t.id)) && leftOf(t)));
   const timeFolds = time ? { ...folds, hidden: { open: restOpen, set: openRest } } : folds;
   const below = time ? { ...NO_LISTS, hidden: timeRest } : { snoozed, hidden, closed };
   const groups = time ? null : inGroups;
@@ -1008,7 +1009,7 @@ function OrgThreadsCards({ name, owner, state: given, tasks, onFollowUp, now: no
     // The record a jump is for (`jump`: where it asked, thread-focus.ts; the sweep shows a card of its own and names none): its
     // card alone is marked (a thread moved to a task below is drawn twice under one id, `card` below).
     if (jump) jumped.current = { id: t.id, owner: t.owner?.task_id };
-    // Time shows it where it is (put aside or merged away, the List does).
+    // Time shows it where it is; one it does not have (merged away; put aside, By conversation) the List does.
     const timed = !!byTime?.some((x) => x.id === t.id);
     if (timed && time === 'conversation' && timeList.current?.show(t.id, stop)) return;
     // On the Tree: the cards come back, so the asked one can show.
@@ -1092,7 +1093,7 @@ function OrgThreadsCards({ name, owner, state: given, tasks, onFollowUp, now: no
       {places && seat.column && <PlacesColumn node={foldNode} p={places} onPlaces={onPlaces} />}
       {/* The feed's layer is out of the layout; before the bar, so the bar (the list's first row: the sweep's count at its left, the list's keys at its right) is drawn over its dots (thread-list-bar.css). */}
       <FeedLayer root={rootRef} feed={hold.feed} sections={hold.sections} noTop={!!time} />
-      {time === 'thread' && all !== null && <ThreadNews key={`${owner?.id ?? ''}/${origin.pick}`} name={`${owner?.id ?? ''}/${origin.pick}`} threads={[...flatDrawn.open, ...flatDrawn.hidden].filter((t) => !hold.feed?.waiting.has(t.id))} root={rootRef} onGo={turn.toTop} forHim={(t) => serverShows(t, listedIds.has(t.id))} />}
+      {time === 'thread' && all !== null && <ThreadNews key={`${owner?.id ?? ''}/${origin.pick}`} name={`${owner?.id ?? ''}/${origin.pick}`} threads={[...flatDrawn.open, ...flatDrawn.hidden].filter((t) => !hold.feed?.waiting.has(t.id))} root={rootRef} onGo={turn.toTop} forHim={(t) => !snoozedIds.has(t.id) && serverShows(t, listedIds.has(t.id))} />}
       {/* The list's ONE bar row, drawn here with what Organize hands it (threads_organize; off, no key): the Organize key in the row's keys, after List / Tree. Under the row, the panel of an Organize run. */}
       <ThreadOrganize node={owner?.id} bar={(key) => <ThreadListBar sweep={sweep} three={cardsTree.timeOn} {...(watchBar && owner ? { watch: <ThreadWatchBar node={owner.id} threads={inBar.threads} update={inBar.update} />, watching: inBar.threads.length > 0 } : {})} filter={places && <PlacesKey node={foldNode} p={places} seat={seat} onPlaces={onPlaces} />} line={cardsTree.wayKey} lineKey={cardsTree.wayMenu}>{cardsTree.key}{key}</ThreadListBar>} />
       {state.error && <p className="org-thread-error" data-testid="org-threads-error">{state.error}</p>}
@@ -1107,7 +1108,7 @@ function OrgThreadsCards({ name, owner, state: given, tasks, onFollowUp, now: no
       {!cardsTree.tree && !time && lifted.length > 0 && <ul className="org-thread-list" {...COVER_LIST_PROPS} data-testid="org-thread-list-live" data-show="live">{lifted.map((t) => card(t))}</ul>}
       {drawn.groups && <OrgThreadsByState triage={triageGroup} emptyLine={emptyLine} movesStay={went && !keysBelow ? (m) => staysForMove(m.id, m.from, went) : undefined} movesSaid={went ? (m) => moveLineSaid(went(m.id, m.from)) : undefined} noMoveLines={cardsTree.tree} watching={cardsTree.tree ? null : watchingList} groups={drawn.groups} relatives={drawn.families?.relative} needs={needs} shown={shown} foldsOn={folds.foldsOn} newsOf={newsOf} onOpen={openFold} feed={hold.feed} card={(t) => card(t)} name={name} owner={owner} epoch={state.catchUp ?? 0} {...(owner ? { onShowThread: (id: string) => askThreadFocus(owner.id, id) } : {})} />}
       {!groups && all !== null && (
-        <OrgThreadsFlat folds={timeFolds} emptyLine={emptyLine} inTime={!!time} name={name} card={card} feed={hold.feed} watching={cardsTree.tree || time ? null : watchingList} triage={time ? null : triageGroup} open={flatDrawn.open} hidden={flatDrawn.hidden} snoozed={flatDrawn.snoozed} closed={flatDrawn.closed}
+        <OrgThreadsFlat folds={timeFolds} emptyLine={emptyLine} inTime={!!time} asideHidden={time ? flatDrawn.hidden.filter((t) => snoozedIds.has(t.id)).length : 0} name={name} card={card} feed={hold.feed} watching={cardsTree.tree || time ? null : watchingList} triage={time ? null : triageGroup} open={flatDrawn.open} hidden={flatDrawn.hidden} snoozed={flatDrawn.snoozed} closed={flatDrawn.closed}
           empty={!flatDrawn.open.length && !lifted.length && !triage.length && !pending} waitingHidden={waitingHidden} waitingBelow={waitingBelow} />
       )}
       </>)}

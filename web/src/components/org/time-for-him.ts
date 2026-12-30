@@ -1,7 +1,8 @@
 /**
  * The Time view shows what is for him, both ways (2026-12-25, the user: "based on time, by default just hide the
  * Done and the WIP ... I have to scroll here and there"). The rest is one line at the list's end, "12 WIP and Done",
- * folded each time he comes; its items open under it, so nothing he has in front of him moves. The lighter list
+ * folded each time he comes; its items open under it, so nothing he has in front of him moves. By thread it holds what
+ * is put aside too, and names it. The lighter list
  * (threads_light_card) has two such lines, "WIP · 3" and "Done · 14", each with its own items under it.
  *
  * What is done with while he looks stays where it is (`top`): it goes under the line at his next visit, or as he
@@ -26,8 +27,9 @@ export function splitForHim<T>(list: readonly T[], idOf: (x: T) => string, forHi
   return { top, rest };
 }
 
-/** The line's words. */
-export const restWords = (n: number): string => `${n} WIP and Done`;
+/** The line's words: `n` under it, `aside` of them put aside ("1 WIP, 2 Snoozed and Done"). */
+export const restWords = (n: number, aside = 0): string =>
+  !aside ? `${n} WIP and Done` : n > aside ? `${n - aside} WIP, ${aside} ${STATUS5_WORDS.wait} and Done` : `${aside} ${STATUS5_WORDS.wait}`;
 const ONE = ['rest'];
 /** The lighter list's: what is in the works, what he put aside, then what is done, in the order and by the words List heads its groups with. */
 export const LIGHT_RESTS = ['wip', 'wait', 'done'], LIGHT_REST_WORDS: Readonly<Record<string, string>> = { wip: STATUS5_WORDS.wip, wait: STATUS5_WORDS.wait, done: STATUS5_WORDS.done };

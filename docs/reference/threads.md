@@ -2786,7 +2786,9 @@ node, By thread first; both are there so the user can feel which one works, and 
   in view; its press goes to the top, everything by its time again. One whose reply came stays where it is.
 - Words he sends from a conversation show at once under it and stay there: the server's copy has
   another id than his own, and the reply comes later.
-- A snoozed thread and the pointer of a merged or moved one are left out; the List has them.
+- The pointer of a merged or moved thread is left out; the List has it. By thread, a snoozed one is folded under the
+  line at the end, which names it ("1 WIP, 2 Snoozed and Done", `time-for-him.ts` restWords); By conversation it has a
+  line of its own in the lighter list, and is left out without it.
 
 **The Tree is the List** (2026-12-23; `thread-cards-tree.tsx`, `thread-cards-tree-model.ts`,
 `thread-tree-row.ts`). A first-use walk found the Tree still the retired view's tree: its own rows
