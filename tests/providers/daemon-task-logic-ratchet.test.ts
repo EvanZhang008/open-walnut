@@ -59,6 +59,9 @@ const CORE_HELPERS = new Set([
   // The note of the card his message came from, and the line that says a button was pressed (a send's fields in, text out; nothing read or decided).
   'src/core/org/card-note.ts',
   'src/core/pressed-button.ts',
+  // The one text of the user's Acknowledge of a decision, and the frame a card's answer is sent in (text compared, nothing read or decided): the line of a press leaves it out.
+  'src/core/org/decision-ack.ts',
+  'src/core/card-answer.ts',
   // The locked-note format (a stub and an envelope, parsing only): the replica and the offline host copy answer its stub.
   'src/core/notes/locked-note.ts',
   'src/core/notes/locked-note-format.ts',
