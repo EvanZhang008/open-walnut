@@ -37,7 +37,7 @@ describe('a script outside the checkout', () => {
       process.stdout.write('HOME=' + WALNUT_HOME);
     `)
     return spawnSync(process.execPath, [script, ROOT], {
-      env: { PATH: process.env.PATH ?? '', HOME: home, ...env }, encoding: 'utf8', timeout: 60_000,
+      env: { PATH: process.env.PATH ?? '', HOME: home, TMPDIR: os.tmpdir(), ...env }, encoding: 'utf8', timeout: 60_000,
     })
   }
 
