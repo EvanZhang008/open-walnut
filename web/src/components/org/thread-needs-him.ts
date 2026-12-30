@@ -23,6 +23,7 @@ import { drawnGroups, groupThreads, type ThreadGroup } from '@open-walnut/thread
 import { sharedAnswers } from '@open-walnut/thread-view';
 import type { OrgThread } from '@/api/org-threads';
 import { useExperimental } from '@/hooks/useExperimental';
+import { useSameByKey } from '@/hooks/useSameSet';
 import { useMinuteValue } from '@/utils/minute-clock';
 import { SWEEP_ID } from '../../../../src/core/org/thread-sweep';
 import type { AckStays } from './ack-stay';
@@ -88,10 +89,13 @@ export interface NeedsHimList {
 export function useNeedsHim(list: NeedsHimList): ReadonlySet<string> | null {
   const { node, place, rows, groups, stays, listed, triage, shared, now } = list;
   const on = useExperimental(SWEEP_ID) && !!node && !!rows && !!groups;
-  const ids = useMemo(
+  const counted = useMemo(
     () => (on && rows && groups ? new Set(needsHim({ groups, rows, held: heldBy(stays), shown: (t) => serverShows(t, listed.has(t.id)), shared, triage }, now)) : null),
     [on, rows, groups, stays, listed, triage, shared, now],
   );
+  // One set while it holds the same cards: what it is counted from is often new with nothing changed in it, and a set said
+  // anew draws the node that reads the tab's number, which draws this list, which counts again (2026-12-30: after each send).
+  const ids = useSameByKey(counted, counted ? `=${[...counted].join(' ')}` : '');
   useEffect(() => {
     if (!node || !ids || place !== 'org-rail') return undefined;
     say(node, ids);
