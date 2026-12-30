@@ -38,6 +38,7 @@ import { SendsVoiceNow, markedText, textBack } from '@/voice/said-now';
 import { NO_AUTOFILL_PROPS } from '@/utils/no-autofill';
 import { pasteRichTextAsMarkdown } from '@/utils/html-to-markdown';
 import { DRAFT_FLUSH_EVENT, noteDraftWrite, type DraftFlushDetail } from '@/utils/unsaved-work';
+import { sendingKept } from '@/utils/kept-attachments-key';
 import { claimFailedDraft, discardedSince, draftKeysChanged, draftSaveMark, draftSentBack, draftTaking, isSentDraftCopy, markDraftSent, onDraftSendNews, onPageGoing, readDraft, refusedInFront, refusedRowHolds, settleSentDraft, shownDraft, subscribeDraft, unmarkDraftSent, writeDraft, type DraftOrigin } from '@/utils/drafts';
 import { ComposerDirectControl } from './ComposerDirectControl';
 import { ComposerMoreMenu } from './ComposerMoreMenu';
@@ -125,12 +126,6 @@ function guardPageDrop(): void {
 // A draft's uploaded attachments are kept beside its words (composer-attachments.ts).
 const attachmentsKeyOf = keptAttachmentsKey;
 
-/**
- * The kept attachments of a send on its way, per draft key: they stay kept (a reload finds them),
- * and a box that mounts under the key meanwhile leaves them out, as it leaves out the words
- * (drafts.ts shownDraft); a refused send brings them back to that box (its send news).
- */
-const sendingKept = new Map<string, ReadonlySet<string>>();
 const notSending = (key: string | null | undefined, items: ComposerAttachment[]): ComposerAttachment[] => {
   const ids = key ? sendingKept.get(key) : undefined;
   return ids ? items.filter((a) => !ids.has(a.id)) : items;

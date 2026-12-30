@@ -244,7 +244,7 @@ export const SWEEP_NOT_KEYS: Readonly<Record<string, string>> = {
 export const SWEEP_OPTION = '.org-answer-options > :is(.btn, .light-option)';
 
 /** Options no number presses: those that take none, and those of a decision he answered, in this visit or before it. He changes that one by a click on it alone (2026-12-29: a number sent a second answer). */
-const NOT_ASKED = '[inert], [data-ack-stay-box], [data-ack-stay], .org-decided-options';
+const NOT_ASKED = '[inert], [data-ack-stay-box], [data-ack-stay], .org-decided-options, .org-thread-box-choices[data-answered]';
 
 /** The options a card draws for its decision, in the order drawn: the number keys press them (1 is the first). With an answer marked, that one's own: none where it asks nothing, nor with several and none marked. */
 export function sweepOptionsOf(frame: Element): HTMLButtonElement[] {

@@ -10,7 +10,7 @@
  * there are not lost: the card's field gathers a box's once, before its composer first reads it, when its own key holds none
  * (gatherCardDraft), and the decision's field takes back its own (wordsBackFrom).
  */
-import { clearDraft, draftHash, draftHolds, draftKey, draftKeysWith, onDraftKeys, readDraft, readDraftJson, shownDraft, writeDraft, writeDraftJson } from '@/utils/drafts';
+import { clearDraft, draftHash, draftHolds, moveDraft, draftKey, draftKeysWith, onDraftKeys, readDraft, readDraftJson, shownDraft, writeDraft, writeDraftJson } from '@/utils/drafts';
 import { NOT_SENT } from './not-sent';
 import { begunOn, moveBegun } from './words-begun';
 import { lockOf, parsedLock, sameLock, type OpenDecision } from './card-field-target';
@@ -208,3 +208,12 @@ export const leftReplies = (threadId: string): string[] =>
 /** The drafts of threads merged into `t` that no box of it draws (`boxes`: all it has): the card's end draws them, so none is kept and never seen. */
 export const endsIn = (t: DraftCard, boxes: readonly DraftBox[]): string[] =>
   wroteAll().filter((d) => d.thread !== t.id && broughtTo(t, d.key) && !draftIn(t, boxes, d.key) && draftHolds(d.key)).map((d) => d.key);
+
+/** The drafts of words he began on the thread and did not send, each by its key, without the notes kept beside them. */
+export const unsentOn = (threadId: string): string[] => [...new Set([...draftKeysWith(FOLLOW), ...decisionDrafts(threadId).map((d) => d.draft).filter((k) => !k.startsWith(FOLLOW) && draftHolds(k))])]
+  .filter((k) => !k.startsWith(FOLLOW) || ((k === cardDraftKey(threadId) || k.startsWith(`${cardDraftKey(threadId)}:`)) && !BESIDE.has(k.slice(k.lastIndexOf(':') + 1)) && k !== cardTargetKey(threadId) && !k.startsWith(`${cardDraftKey(threadId)}:chat:`) && draftHolds(k)));
+/** Those words brought in sight, whatever became of the question they were for: what waits in the Reply of one of its boxes (`boxes`) stands there; the rest goes into the Reply of the box `box` (none: the card's own field). */
+export function unsentInto(threadId: string, boxes: readonly string[], box: string | undefined): void {
+  const into = box ? boxReplyDraftKey(threadId, box) : cardDraftKey(threadId), stands = new Set(boxes.map((k) => boxReplyDraftKey(threadId, k)).concat(into));
+  for (const k of unsentOn(threadId)) if (!stands.has(k)) moveDraft(k, into);
+}

@@ -68,7 +68,7 @@ const READERS: Record<string, { n: number; how: Array<'his' | 'not-his' | 'agent
   'src/core/sessions/settled-asks.ts': { n: 1, how: ['his'], note: 'putAwayByHim: only his own close makes his words on it over by itself; under Organize\'s, by agent, they are over only by his Acknowledge there' },
   'src/core/org/thread-capture.ts': { n: 1, how: ['copy'], note: 'a capture lists who closed it' },
   'web/src/components/org/ack-stay.ts': { n: 1, how: ['his', 'not-his'], note: 'takenBy: a card that left by his own close elsewhere is no news of a task\'s; Organize\'s is one he did not write' },
-  'web/src/components/org/OneCardFoot.tsx': { n: 1, how: ['not-his'], note: 'LeftWords: words he had not sent on a card he did not close himself are still said; a close by Organize, by the agent, is one of those' },
+  'web/src/components/org/OneCardView.tsx': { n: 1, how: ['not-his'], note: 'the card he is on stands, and the foot says his last one changed since, when somebody else closed it; a close by Organize, by the agent, is one of those' },
   'web/src/components/org/closed-reason.ts': { n: 4, how: ['his', 'not-his'], note: 'the Closed row: Organize\'s close is answered first, by its own words (organizeClosedReason)' },
   'web/src/components/org/thread-fold-default.ts': { n: 1, how: ['not-his'], note: 'a close he did not make counts as news for the fold' },
   'web/src/components/org/thread-moves.ts': { n: 2, how: ['his', 'not-his'], note: 'his Acknowledge is a move he made; a finished close is one Walnut made' },

@@ -46,7 +46,7 @@ function walk(dir: string, out: string[] = []): string[] {
  */
 type Why = 'store' | 'compare' | 'check' | 'claim' | 'seed' | 'form' | 'record';
 const RAW_READS: Record<string, Record<string, { calls: number; why: Why }>> = {
-  'utils/drafts.ts': { key: { calls: 2, why: 'store' }, FAILED_KEY: { calls: 1, why: 'store' } },
+  'utils/drafts.ts': { key: { calls: 3, why: 'store' }, from: { calls: 1, why: 'store' }, into: { calls: 1, why: 'store' }, FAILED_KEY: { calls: 1, why: 'store' } },
   'utils/draft-mirror.ts': { META_KEY: { calls: 1, why: 'store' } },
   'components/chat/ChatInput.tsx': { key: { calls: 3, why: 'compare' }, 'n.key': { calls: 1, why: 'compare' }, sentKey: { calls: 1, why: 'compare' } },
   'hooks/useDraft.ts': { kk: { calls: 3, why: 'compare' }, key: { calls: 1, why: 'claim' } },

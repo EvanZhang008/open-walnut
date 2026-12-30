@@ -73,8 +73,18 @@ export function AskOptions({ options, recommended, onPick, testId, disabled, cho
     el.dataset.markOver = '';
     if (el.offsetHeight === tall) delete el.dataset.markOver;
   }, [chosen]);
+  // On the part of the card that holds them, which is what stays in sight: a `:has()` for it looked through all of that part.
+  const row = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const part = !alone && twice.here && row.current?.closest('.org-thread-box-choices');
+    if (!part) return undefined;
+    if (pins) part.setAttribute('data-pins', pins);
+    // The words he types beside them go with the one he picks (on the lighter card it goes alone).
+    if (!light) part.setAttribute('data-takes-words', '');
+    return () => { part.removeAttribute('data-pins'); part.removeAttribute('data-takes-words'); };
+  }, [pins, light, alone, twice.here]);
   return (
-    <div className={`org-answer-options${light ? ' light-options' : ''}`} data-pins={pins} data-testid={testId}>
+    <div className={`org-answer-options${light ? ' light-options' : ''}`} ref={row} data-testid={testId}>
       {ordered.map((o, i) => (
         <button
           key={o.value}

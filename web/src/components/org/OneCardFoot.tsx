@@ -7,42 +7,46 @@ import { useEffect, useReducer, useRef, useState, useSyncExternalStore, type CSS
 import { useSecondNow } from '@/utils/working-clock';
 import { approvalBox, choseWordOf, DECISION_BOX, undoOf, type AckStays } from './ack-stay';
 import { useAckStaysOf } from './ack-stay-store';
-import { decisionWaits, onAckWaits, useDecisionWaits } from './ack-grace';
+import { ackWaits, decisionWaits, onAckWaits, useAckWaits, useDecisionWaits } from './ack-grace';
 import type { Shown } from './one-card-things';
-import { ACK_WORD, SNOOZED_WORD } from './stay-words';
+import { ACK_WORD, CHOSE_WORD, REPLIED_WORD, SNOOZED_WORD } from './stay-words';
 import { dropUnheard, heldUntil, keptWrites, onKeptChange, retryUnheard, unheardWrites, type KeptWrite } from '@/api/kept-writes';
 import { clipOf, type KeptVoice } from '@/voice/kept-voice';
 import type { OrgThread } from '@/api/org-threads';
-import { discardDraft, draftKey, draftKeysWith, onDraftKeys, shownDraft } from '@/utils/drafts';
-import { cardDraftKey } from './thread-box-draft';
+import { discardDraft, draftNow, onDraftKeys, shownDraft } from '@/utils/drafts';
+import { unsentOn } from './thread-box-draft';
 
 /** What he did last here. */
-export interface Did { /** The thing as he left it, for the way back to it. */ was: Shown; /** One row each: the thing's id, and for a part of it that part. */ key: string; id: string; /** A part of it, the rest still waited. */ part?: true; thread: string; name: string; ack: string | undefined; /** What it said as he did it: the list lets go of that after a minute. */ word: string; /** What it said he chose before that: said again once he takes it back. */ had?: string; /** When (ms). */ at: number; /** He wrote; else he pressed. */ sent?: true; /** The press that waits before it goes (kept-writes.ts claimHold). */ hold?: string; /** It did not go, and is in the line again. */ failed?: true }
+export interface Did { /** What it says he did, where no press of a box does. */ say?: string; /** An Acknowledge of a question beside the thread's own, which waits still (ack-grace.ts). */ grace?: string; /** The thing as he left it, for the way back to it. */ was: Shown; /** One row each: the thing's id, and for a part of it that part. */ key: string; id: string; /** A part of it, the rest still waited. */ part?: true; thread: string; name: string; ack: string | undefined; /** What it said as he did it: the list lets go of that after a minute. */ word: string; /** What it said he chose before that: said again once he takes it back. */ had?: string; /** When (ms). */ at: number; /** He wrote; else he pressed. */ sent?: true; /** The press that waits before it goes (kept-writes.ts claimHold). */ hold?: string; /** It did not go, and is in the line again. */ failed?: true }
 
 /** What a press of his here says. */
 export const didWord = (m: AckStays, d: Omit<Did, 'word'>): string => choseWordOf(m, d.thread, d.ack) ?? choseWordOf(m, d.thread) ?? (m.stays.get(d.thread)?.snoozed ? SNOOZED_WORD : undoOf(m, d.thread, d.ack, true) ? ACK_WORD : d.sent ? 'Sent' : d.ack && d.ack !== DECISION_BOX && !d.ack.startsWith(approvalBox('')) ? ACK_WORD : '');
+
+/** Words of his to an older question, heard of after his pick, say "Replied" on the thread: what he picked stands. */
+const liveWord = (live: string, picked: string): string => (live === REPLIED_WORD && picked.startsWith(CHOSE_WORD) ? picked : live || picked);
 
 /** Calls `f` when an answer of his that waits, or an Acknowledge of a decision, goes or is taken back. */
 const onNotGone = (f: () => void): (() => void) => { const offs = [onKeptChange(f), onAckWaits(f)]; return () => { for (const off of offs) off(); }; };
 
 /** What he did last and the way back to it, and beside it each that has not gone yet: its Undo outlives his next press. */
-export function OneCardDid({ did, at, onBack }: { did: readonly Did[]; /** The one on show. */ at: string | null; onBack: (d: Did) => void }) {
-  const goes = useSyncExternalStore(onNotGone, () => did.slice(0, -1).filter((d) => (d.hold && heldUntil(d.hold) !== null) || decisionWaits(d.thread, d.ack)).map((d) => d.key).join('\n'), () => '').split('\n');
+export function OneCardDid({ did, changed, at, onBack }: { /** Those whose thread an agent wrote on or closed since. */ changed: ReadonlySet<string>; did: readonly Did[]; /** The one on show. */ at: string | null; onBack: (d: Did) => void }) {
+  const goes = useSyncExternalStore(onNotGone, () => did.slice(0, -1).filter((d) => (d.hold && heldUntil(d.hold) !== null) || decisionWaits(d.thread, d.ack) || (!!d.grace && ackWaits(d.grace))).map((d) => d.key).join('\n'), () => '').split('\n');
   const rows = did.filter((d, i) => i === did.length - 1 || goes.includes(d.key)), most = useRef(0);
   // One that went leaves its room till the next card (the caller's key): nothing above moves by itself.
   most.current = Math.max(most.current, rows.length, 1);
-  return <div className="one-card-did" data-testid="one-card-did" style={{ '--rows': most.current } as CSSProperties}>{rows.map((d) => <DidOne key={d.key} d={d} here={!!d.part && d.id === at} onBack={onBack} />)}</div>;
+  return <div className="one-card-did" data-testid="one-card-did" style={{ '--rows': most.current } as CSSProperties}>{rows.map((d) => <DidOne key={d.key} d={d} here={!!d.part && d.id === at} changed={changed.has(d.key)} onBack={onBack} />)}</div>;
 }
 
 /** One of them: its press undone where it can be, else the card with what he chose, to change. */
-function DidOne({ d, here, onBack }: { d: Did; /** A part of the one on show: nothing to go back to but its Undo. */ here: boolean; onBack: (d: Did) => void }) {
+function DidOne({ d, here, changed, onBack }: { d: Did; changed: boolean; /** A part of the one on show: nothing to go back to but its Undo. */ here: boolean; onBack: (d: Did) => void }) {
   const [, again] = useReducer((n: number) => n + 1, 0), until = d.hold ? heldUntil(d.hold) : null, now = useSecondNow(until !== null, undefined, until ?? undefined);
   useEffect(() => onKeptChange(again), []);
-  const word = useAckStaysOf((m) => didWord(m, d) || d.word), undo = useAckStaysOf((m) => !!undoOf(m, d.thread, d.ack, true) || (d.word === ACK_WORD && m.stays.has(d.thread))), waits = useDecisionWaits(d.thread, d.ack), voice = useVoiceSent(d.thread);
+  const word = useAckStaysOf((m) => d.say ?? liveWord(didWord(m, d), d.word)), undo = useAckStaysOf((m) => !!undoOf(m, d.thread, d.ack, true) || (d.word === ACK_WORD && m.stays.has(d.thread))), waits = [useDecisionWaits(d.thread, d.ack), useAckWaits(d.grace ?? '')].some(Boolean), voice = useVoiceSent(d.thread);
   const said = voice === 'way' ? 'Sending your voice' : voice === 'unheard' ? 'Voice not sent' : d.failed ? 'Not sent' : word;
   return (
     <div className="one-card-did-one" data-thing={d.id}>
-      <span className="one-card-did-words" title={said ? `${d.name}: ${said}` : d.name}><b>{d.name}</b>{said && ` \u00b7 ${said}`}</span>
+      <span className="one-card-did-words" title={[d.name, d.was.part, said].filter(Boolean).join(', ')}><b className="one-card-did-name">{d.name}</b>{said && <span className="one-card-did-what">{`\u00a0\u00b7 ${said}`}</span>}</span>
+      {changed && (until !== null || waits) && <span className="one-card-did-changed" data-testid="one-card-changed">Changed since</span>}
       {until !== null && <span className="one-card-did-goes" data-testid="one-card-goes">{`goes out in ${Math.max(1, Math.ceil((until - now) / 1000))} s`}</span>}
       {(!here || undo || waits || until !== null) && <button type="button" className="btn btn-sm btn-link" data-testid="one-card-back" onClick={() => onBack(d)}>{undo || waits || until !== null ? 'Undo' : 'Back'}</button>}
     </div>
@@ -61,9 +65,9 @@ const wordsIn = (w: KeptWrite): string => { const b = w.body ?? {}; const x = b.
 const unheardNow = (): string => unheardWrites().filter((w) => !!w.thread).map((w) => w.id).join(' ');
 
 /** Messages said and sent whose voice could not be made words: each stays, with its recording, till he hears it again or lets it go. */
-export function UnheardVoices({ nameOf, onOpen }: { /** The thread's name; undefined: it is not one of this list. */ nameOf: (thread: string) => string | undefined; onOpen: (thread: string) => void }) {
+export function UnheardVoices({ nameOf, onOpen, only }: { /** Those said so far: a new one comes with the next card, for it would move what he reads. */ only?: ReadonlySet<string> | null; /** The thread's name; undefined: it is not one of this list. */ nameOf: (thread: string) => string | undefined; onOpen: (thread: string) => void }) {
   useSyncExternalStore(onKeptChange, unheardNow, unheardNow);
-  const all = unheardWrites().filter((w) => w.thread && nameOf(w.thread) !== undefined);
+  const all = unheardWrites().filter((w) => w.thread && nameOf(w.thread) !== undefined && (!only || only.has(w.id)));
   return all.length === 0 ? null : (
     <ul className="one-card-unheard" data-testid="one-card-unheard">
       {all.map((w) => (
@@ -79,27 +83,30 @@ export function UnheardVoices({ nameOf, onOpen }: { /** The thread's name; undef
   );
 }
 
-/** How long after a thread closed the words he left on it are still said. */
-const LEFT_MS = 3 * 86_400_000;
-/** Every thread's words not sent, listed once for all of them. */
-const FOLLOWS = draftKey('thread-follow', '');
-const leftKeys = (id: string): string[] => draftKeysWith(FOLLOWS).filter((k) => k.startsWith(cardDraftKey(id)));
-const leftOn = (id: string): string => [...new Set(leftKeys(id).map((k) => shownDraft(k).trim()).filter(Boolean))].join(' ');
+const wordsLeft = (id: string): string => { const all = [...new Set(unsentOn(id).map((k) => shownDraft(k).trim()).filter(Boolean))].join(' '); return all ? `\u201c${all}\u201d` : 'a picture'; };
 
-/** Words he began on a thread that an agent closed before he sent them: it is in the line no more, and they are not lost. */
-export function LeftWords({ every, at, onOpen }: { every: readonly OrgThread[]; /** The one on show has them in sight. */ at: string | undefined; onOpen: (t: OrgThread) => void }) {
-  const shut = every.filter((t) => t.closed && t.closed.by !== 'human' && t.id !== at && Date.now() - Date.parse(t.closed.at) < LEFT_MS);
-  const read = () => shut.filter((t) => leftOn(t.id)).map((t) => t.id).join(' '), ids = useSyncExternalStore(onDraftKeys, read, read).split(' ');
-  const left = shut.filter((t) => ids.includes(t.id));
+/** Words he began here on a thread that is in the line no more: an agent closed it, or he went on. They are not lost, and nothing else here would say so. */
+export function LeftWords({ of, onOpen }: { of: readonly OrgThread[]; onOpen: (t: OrgThread) => void }) {
+  const read = () => of.filter((t) => unsentOn(t.id).length > 0).map((t) => t.id).join(' '), ids = useSyncExternalStore(onDraftKeys, read, read).split(' ');
+  // Let go of with the next card, or as he leaves: till then it is one press to have them back.
+  const [gone, setGone] = useState<ReadonlyMap<string, ReadonlyArray<readonly [key: string, held: string]>>>(new Map()), going = useRef(gone), [all, setAll] = useState(false);
+  going.current = gone;
+  // Only what stood here at his press: words he wrote there since, from another place, are kept.
+  useEffect(() => () => { for (const held of going.current.values()) for (const [k, was] of held) if (draftNow(k) === was) discardDraft(k); }, []);
+  const drop = (id: string, on: boolean) => setGone((g) => { const next = new Map(g); if (on) next.set(id, unsentOn(id).map((k) => [k, draftNow(k)] as const)); else next.delete(id); return next; });
+  const left = of.filter((t) => ids.includes(t.id)), shown = all ? left : left.slice(-2);
   return left.length === 0 ? null : (
-    <ul className="one-card-unheard" data-testid="one-card-left-words">
-      {left.map((t) => (
+    <ul className="one-card-unheard one-card-left" data-testid="one-card-left-words">
+      {shown.map((t) => (
         <li key={t.id} data-thread-id={t.id}>
-          <span className="one-card-unheard-name"><b>{t.title}</b> {'\u00b7'} {`Closed meanwhile. Not sent: \u201c${leftOn(t.id)}\u201d`}</span>
-          <button type="button" className="btn btn-sm btn-link" onClick={() => onOpen(t)}>Open</button>
-          <button type="button" className="btn btn-sm btn-link" data-testid="one-card-left-drop" onClick={() => { for (const k of leftKeys(t.id)) discardDraft(k); }}>Discard</button>
+          <span className="one-card-left-name" title={`${t.title}: ${wordsLeft(t.id)}`}><b>{t.title}</b> {'\u00b7'} {gone.has(t.id) ? 'Discarded' : <>{t.closed ? 'Closed meanwhile. ' : ''}<span className="one-card-left-not">Not sent</span>: {wordsLeft(t.id)}</>}</span>
+          {gone.has(t.id) ? <button type="button" className="btn btn-sm btn-link" data-testid="one-card-left-undo" onClick={() => drop(t.id, false)}>Undo</button> : <>
+            <button type="button" className="btn btn-sm btn-link" data-testid="one-card-left-open" onClick={() => onOpen(t)}>Open</button>
+            <button type="button" className="btn btn-sm btn-link" data-testid="one-card-left-drop" onClick={() => drop(t.id, true)}>Discard</button>
+          </>}
         </li>
       ))}
+      {left.length > shown.length && <li><button type="button" className="btn btn-sm btn-link" onClick={() => setAll(true)}>{`${left.length - shown.length} more not sent`}</button></li>}
     </ul>
   );
 }

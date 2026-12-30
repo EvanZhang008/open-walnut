@@ -11,7 +11,7 @@ import { boxesIn, type Conversation } from './thread-time-model';
 import { needsHimIn } from './time-needs';
 
 /** One thing he can be shown: a Request (`c`), or a thread with every Request of it that needs him. */
-export interface Shown { id: string; t: OrgThread; c: Conversation; decides: boolean; /** The question is in it, not beside it. */ asks: boolean; needs: boolean; name: string; /** What an agent said on it, by box and time: another one is news. */ said: string }
+export interface Shown { id: string; t: OrgThread; c: Conversation; decides: boolean; /** The question is in it, not beside it. */ asks: boolean; needs: boolean; name: string; /** The Request's own title, where it is another. */ part?: string; /** What an agent said on it, by box and time: another one is news. */ said: string }
 
 const asksToDecide = (c: Conversation): boolean => c.b?.kind === 'decision' || boxesIn(c).some((b) => b.kind === 'decision') || (!c.b && c.t.state === 'needs');
 const saidOn = (cs: readonly Conversation[]): string => cs.flatMap((c) => boxesIn(c).flatMap((b) => (b.text ? [`${b.key}@${b.at}`] : []))).join(' ');
@@ -27,7 +27,24 @@ export function thingsOf(all: readonly Conversation[], threads: readonly OrgThre
     const asks = own.some((c) => his(c) && asksToDecide(c));
     if (way === 'thread') return own.length ? [{ id: threadKey(t), t, c: own.find(his) ?? own[0]!, decides: asks, asks, needs: own.some(his), name: t.title, said: saidOn(own) }] : [];
     // A thread that asks a decision comes with all it has: what he reads there is what he decides by.
-    return own.map((c) => ({ id: c.id, t: c.t, c, decides: asks, asks: asksToDecide(c), needs: his(c), name: c.title ?? t.title, said: saidOn([c]) }));
+    return own.map((c) => ({ id: c.id, t: c.t, c, decides: asks, asks: asksToDecide(c), needs: his(c), name: t.title, ...(c.title && c.title !== t.title ? { part: c.title } : {}), said: saidOn([c]) }));
   });
 }
 export const threadKey = (t: OrgThread): string => `${t.owner?.task_id ?? ''}/${t.id}`;
+
+/**
+ * `next` with an open question under the name it was first shown by (`was`: the things as last made; `names`: those kept so far).
+ * One that stands alone on its thread is named by the decision, and by the thread's first words once an agent adds a line: the card
+ * he was on went for a handled one, greyed, and the same question came back at the end of the line.
+ */
+export function keepNames(next: Shown[], was: readonly Shown[], names: Map<string, string>): Shown[] {
+  const ids = new Set(next.map((x) => x.id)), had = new Set(was.map((x) => x.id));
+  for (const [id, as] of names) if (!ids.has(id) || ids.has(as)) names.delete(id);
+  const shown = new Set(next.map((x) => names.get(x.id) ?? x.id));
+  for (const p of was) {
+    if (!p.asks || !p.needs || shown.has(p.id)) continue;
+    const n = next.find((x) => x.asks && x.needs && !names.has(x.id) && !had.has(x.id) && threadKey(x.t) === threadKey(p.t) && x.t.needsAt === p.t.needsAt);
+    if (n) { names.set(n.id, p.id); shown.add(p.id); }
+  }
+  return names.size ? next.map((x) => (names.has(x.id) ? { ...x, id: names.get(x.id)! } : x)) : next;
+}

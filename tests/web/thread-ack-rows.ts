@@ -266,6 +266,7 @@ export const ACK_ROWS: Record<string, Record<string, { kind: AckRowKind; why: st
     'org-response-ack': card('its own Acknowledge: gone with his press, in a row that keeps its height'),
     CardBoxMenu: card('its "..." once it is acknowledged (Mark unread), where its Acknowledge stood: never in the visit of the press, whose label stands there'),
     CardWriteFailure: card('the line saying his write was refused: by the refusal, never by an acknowledge going through'),
+    'span.org-request-dot': card('the dot before its status word, in the same line and with it'),
     'span.org-request-says': card('its status word, in its last row: his Acknowledge changes the word where it stands'),
     StayRing: card('the small ring of its minute, right after that word: with his Acknowledge, in the same row'),
   },

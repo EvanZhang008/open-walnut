@@ -29,6 +29,9 @@ import { pickPlaceOn, usePickChange } from './pick-change';
 import { flat, type CardBox } from './thread-card-boxes-model';
 import { LIGHT_CHOICES, LightOptionsPlace, useOwnAnswerField } from './light-options';
 import { useLightCard } from './light-card';
+import { GaveContext } from './press-twice';
+import { ACK_WORD, choseWord, REPLIED_WORD } from './stay-words';
+import { questionKey } from './one-card-still';
 import { forgetBegun, hadTo, noteBegun } from './words-begun';
 import { UNDONE, afterGrace, undoAck } from './ack-grace';
 import { FollowUpRefused } from './thread-follow-up-send';
@@ -58,7 +61,7 @@ export function AskedHere({ t, b, p, to, gave, onGave }: { t: OrgThread; b: Box;
 
 /** `t`: the thread as it asks this one question (askedAs); `live`: as the card draws it now. `onGave`: his answer went from here, or did not go after all. */
 function KeptAnswer({ t, live, to, onGave }: { t: OrgThread; live: OrgThread; to: BoxReplyTo; onGave: (on: boolean) => void }) {
-  const fields = useAnswerFields(true), light = useLightCard(), ownField = useOwnAnswerField();
+  const told = useContext(GaveContext), fields = useAnswerFields(true), light = useLightCard(), ownField = useOwnAnswerField();
   const [here, hereNow, setGave] = useHeldState<(DecidedWith & { typed?: StaySent | undefined; /** He acknowledged it and picked nothing. */ acked?: true; /** On its way: the server has it not yet. */ out?: true }) | undefined>(undefined), there = gaveHere(t), picked = there?.acted?.pick?.label;
   // Answered on another card while he looks: greyed the same way, with that pick (answered-there-stay.ts).
   const gave = useMemo(() => here ?? (there ? { past: false, ...(picked ? { pick: picked } : {}) } : undefined), [here, there, picked]);
@@ -72,11 +75,12 @@ function KeptAnswer({ t, live, to, onGave }: { t: OrgThread; live: OrgThread; to
     const acks = isDecisionAck(text), typed = acks ? undefined : typedIn({ text: words, pictures: images?.length ?? 0 });
     const now = { past: false, typed, ...(pick ? { pick } : {}), ...(acks ? { acked: true as const } : {}) };
     setGave({ ...now, out: true });
+    told?.(live.id, questionKey(t), { word: acks ? ACK_WORD : pick ? choseWord(pick) : REPLIED_WORD, ...(acks ? { grace: ackKey } : {}) });
     onGave(true);
     let ok = false;
     // Words of his own read what stood before him as he began them, a press what stands now (words-begun.ts).
     const drewTo = hadTo(t, pick || acks ? undefined : draft), go = () => to.answer({ ...box, ...(drewTo ? { drewTo } : {}) }, text, images);
-    try { const r = acks ? await afterGrace(ackKey, go) : await go(); ok = r === true; if (acks && !ok && r !== UNDONE) setWhy('Not sent. Try again.'); if (ok && !acks) forgetBegun(draft); return ok; } finally { if (ok) setGave({ ...now, typed: typed && { ...typed, accepted: true } }); else { setGave(undefined); onGave(false); standReady?.(null); } }
+    try { const r = acks ? await afterGrace(ackKey, go) : await go(); ok = r === true; if (acks && !ok && r !== UNDONE) setWhy('Not sent. Try again.'); if (ok && !acks) forgetBegun(draft); return ok; } finally { if (ok) setGave({ ...now, typed: typed && { ...typed, accepted: true } }); else { setGave(undefined); onGave(false); told?.(live.id, questionKey(t), null); standReady?.(null); } }
   };
   const typed = withOption(fields, (text, images) => send(text, images));
   // Its own Acknowledge stands in the row of the message that asks it (EachResponse.tsx, thread-light-answer.tsx).
@@ -86,6 +90,7 @@ function KeptAnswer({ t, live, to, onGave }: { t: OrgThread; live: OrgThread; to
   const mark = (from: string, label: string) => { const now = hereNow.current ?? gave; if (now?.pick === from) setGave({ ...now, pick: label }); };
   const change = usePickChange(options, was && place ? async (label) => {
     mark(was, label);
+    told?.(live.id, questionKey(t), { word: choseWord(label) });
     const ok = await to.pick(place, label, was).catch(() => false);
     if (!ok) mark(label, was);
     return ok;

@@ -2753,23 +2753,30 @@ List.
   question before it; then what he only reads; each in the List's order. What is snoozed is left out.
 - **What moves it**: only his own press (`dealtWith`), or a step (`stepTo`). One he skips keeps its place
   and comes round again; what comes meanwhile goes last (`takeIn`); one closed or handled elsewhere stays on show
-  as he saw it, greyed and out of use, until he steps on. More words on the thread he is on are said where the
-  way's switch stands, and shown at his press. When he is through, what is new waits behind a press (`rest`, `goOn`).
+  as he saw it, greyed and out of use, until he steps on. More words on the thread he is on, an answer that came into
+  the very Request he reads among them, are said where the way's switch stands, and shown at his press. When he is through, what is new waits behind a press (`rest`, `goOn`).
 - **The way back**: the foot names what he did last. Back shows it with his pick marked, to change; Undo takes
   back an Acknowledge, or an answer that has not gone yet, also after his next press and after a reload. A part
-  of the thread on show has its own line there while the rest of it waits.
+  of the thread on show has its own line there, each with its Undo, also after the last part of it.
 - **Keys**: 1 to 9 pick an option (one he came back to too), Enter reads one answer, never one whose end he has
-  not seen: that comes in sight first (`nextReadOf`). Words that came on the whole thread on show are shown before
-  an option of it takes a press.
-- **Two ways**: one Request (the first time), or one whole thread; the pick is kept with the view.
+  not seen: that comes in sight first (`nextReadOf`). A number of an option he does not see only brings it in sight,
+  and "Choices below" stands over the foot while the options are further down, "More below" while the words
+  over a key or over choices that stay at the foot go on. Choices stay there only under their own question (`pinUnderWords`). Words that came on what is on show are
+  shown before an option of it, or a key that reads all of it, takes a press.
+- **Two ways**: one Request (the first time), or one whole thread; the pick is kept with the view. A whole thread
+  that asks him comes at its question.
 - **Two presses** (`press-twice.ts`): an option of a decision served with `leavesHere`
   (`src/core/org/leaves-here-served.ts`: it goes out to people, spends, opens an access, deletes in the
   cloud or cannot be taken back) is marked by the first press and answers at the second. Its write then
   waits 10 seconds in the browser (`kept-writes.ts` `holdPress`), and Undo in the foot sends nothing. Another
   pick on one that went is the same (`RepickPlace.goesOut`). The hold is that one press's: words he sends on
   the thread meanwhile go, whatever he takes back.
-- **Words he began** stay on their card as a draft. On one an agent closed they stand in the foot, with the way
-  to the thread (`LeftWords`).
+- **Words he began** stay on their card as a draft. On any thread that left the line they stand in the
+  foot, with the way back to its card, those words in its field (`LeftWords`). Discard is taken back by one press until the next card.
+  Where they go with his pick, the field says so.
+- **A question keeps its name** (`keepNames`): one an agent adds a line to is the same thing, not one that was handled.
+  What is still his beside a question he answered is read from the thread's records (`one-card-still.ts` `waitsStill`), never
+  from the keys drawn. What waits its ten seconds says "Changed since" when an agent wrote on its thread meanwhile.
 - **Send goes before the voice is words** (`voice/said-now.ts`): the message leaves with a mark in place of
   the words, the write keeps the recording (`voice/kept-voice.ts`), and the words are put in before anything
   reaches the server. One that cannot be heard stands in the foot with Play, Try again and Discard.

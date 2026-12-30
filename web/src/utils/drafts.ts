@@ -27,7 +27,7 @@ import { sendUuidsOfRow, type RowWithSendUuids } from '@/utils/send-uuids';
 import { isDraftKey } from './draft-merge';
 import { readDraftMeta as readMeta, startDraftMirror } from './draft-mirror';
 import { rawLocalStorage } from './ui-prefs-sync';
-import { KEPT_ATTACHMENTS_PREFIX } from './kept-attachments-key';
+import { KEPT_ATTACHMENTS_PREFIX, sendingKept } from './kept-attachments-key';
 import { refusedInFront, tellDraftNews as tell } from './draft-send-news';
 
 export { isDraftKey } from './draft-merge';
@@ -124,8 +124,13 @@ export function draftKeysChanged(): void {
 /** Whether something of his waits under `key`, not sent yet: words, or a picture beside them. */
 export function draftHolds(key: string): boolean {
   if (shownDraft(key).trim()) return true;
-  try { return localStorage.getItem(KEPT_ATTACHMENTS_PREFIX + key) !== null; } catch { return false; }
+  const files = keptFiles(key), going = files ? sendingKept.get(key) : undefined;
+  if (!files || !going) return files !== null;
+  try { return (JSON.parse(files) as Array<{ id: string }>).some((a) => !going.has(a.id)); } catch { return true; }
 }
+const keptFiles = (key: string): string | null => { try { return localStorage.getItem(KEPT_ATTACHMENTS_PREFIX + key); } catch { return null; } };
+/** What waits under `key` right now, words and pictures: the same again, nothing was added since. */
+export const draftNow = (key: string): string => JSON.stringify([readDraft(key), keptFiles(key)]);
 
 /** The draft was sent or the person cleared it. */
 export function clearDraft(key: string | null | undefined): void {
@@ -148,6 +153,29 @@ export function discardDraft(key: string): void {
   writeDraft(key, '');
   // The attachments kept beside the words go with them (ChatInput keeps them on this device).
   try { localStorage.removeItem(KEPT_ATTACHMENTS_PREFIX + key); } catch { /* storage off */ }
+}
+
+/**
+ * The draft `from`, whole, into `into`: its words after those there, the pictures beside it with those there. Nothing of it is
+ * let go of before it is kept in its new place: with no room for it there, or a send of it still on its way, it stays where it is (false).
+ */
+export function moveDraft(from: string, into: string): boolean {
+  if (sendingKept.has(from) || (readDraft(from) && !shownDraft(from))) return false;
+  const files = keptFiles(from), there = keptFiles(into);
+  if (files) {
+    try {
+      const both = there ? JSON.stringify([...(JSON.parse(there) as unknown[]), ...(JSON.parse(files) as unknown[])]) : files;
+      localStorage.setItem(KEPT_ATTACHMENTS_PREFIX + into, both);
+    } catch { return false; }
+  }
+  const words = [...new Set([shownDraft(into), shownDraft(from)].map((x) => x.trim()).filter(Boolean))].join('\n');
+  if (words) writeDraft(into, words);
+  if (words && readDraft(into) !== words) {
+    try { if (there) localStorage.setItem(KEPT_ATTACHMENTS_PREFIX + into, there); else if (files) localStorage.removeItem(KEPT_ATTACHMENTS_PREFIX + into); } catch { /* storage off */ }
+    return false;
+  }
+  discardDraft(from);
+  return true;
 }
 
 /** A mark for a save a box owes, taken when the words were typed; with `key`, also the key's newest revision. */

@@ -12,6 +12,8 @@ import { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { holdPress } from '@/api/kept-writes';
 
 export const PressTwiceContext = createContext(false);
+/** Told as he answers a question the thread keeps open beside its own (KeptAnswer.tsx), by what the card says of it: no press of a box says so. */
+export const GaveContext = createContext<((thread: string, ask: string, gave: { word: string; grace?: string } | null) => void) | null>(null);
 const GAP_MS = 500;
 export const HOLD_MS = 10_000;
 

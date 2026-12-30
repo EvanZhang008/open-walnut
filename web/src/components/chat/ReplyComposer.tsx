@@ -156,7 +156,8 @@ export function ReplyComposer({ placeholder, draftKey: ownKey, onSend, sessionId
         inputTestId={testId}
         sendTestId={sendTestId}
         sendTitle={sendTitle}
-        {...(onValueChange ? { onValueChange } : {})}
+        // Marked while it holds words that answer a question, for its outline (styles/one-card-view.css), with no draw of the card for a letter he types.
+        {...(onValueChange || answers ? { onValueChange: (text: string) => { box.current?.toggleAttribute('data-written', !!text.trim()); onValueChange?.(text); } } : {})}
       />
     </div>
   );

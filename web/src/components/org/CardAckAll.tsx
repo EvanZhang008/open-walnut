@@ -11,7 +11,7 @@
  * (card-live-words.tsx LiveRoom). Drawn by OrgThreads.tsx
  * ThreadCard and PoppedThreadCard.tsx (tests/web/card-ack-all-guard.test.ts).
  */
-import { useRef } from 'react';
+import { useContext, useRef } from 'react';
 import type { OrgThread, OrgThreadMessage, OrgThreadPatch } from '@/api/org-threads';
 import { answersDecision, boxGreyed, cardGreyed } from './ack-stay';
 import { ACK_ALL_MIN, boxesAckAll, leftByMark, ackRepliesLabel, ackRequestsLabel, ACK_ALL_LABEL } from './thread-card-ack';
@@ -19,6 +19,7 @@ import type { CardLeave } from './useLeaveCard';
 import type { CardBox, CardBoxes } from './thread-card-boxes-model';
 import { useAckStaysFor } from './ack-stay-store';
 import { LiveRoom } from './card-live-words';
+import { PressTwiceContext } from './press-twice';
 import { cardBoxStatus, doneBox } from './conversation-status';
 import { useConversations } from './ConversationStatus';
 import { useKeysBelow } from './keys-below';
@@ -63,6 +64,8 @@ export function CardAckAll({ t, boxes: card, compact, decides, onAck }: {
   decides?: boolean;
   onAck: (patch: OrgThreadPatch) => void;
 }) {
+  // In the Card view nothing is louder than the choice, so this key is a plain one there.
+  const loud = !useContext(PressTwiceContext);
   const drawing = useDrawingOf(t.id);
   const opts = { compact, decides };
   const below = useKeysBelow();
@@ -99,25 +102,25 @@ export function CardAckAll({ t, boxes: card, compact, decides, onAck }: {
   if (several) { shown.current = true; spent.current = false; }
   else if (left) spent.current = true;
   if (!several && !shown.current) return null;
-  if (spent.current) return <LiveRoom primary all>{room}</LiveRoom>;
+  if (spent.current) return <LiveRoom primary={loud} all>{room}</LiveRoom>;
   // Nothing left to read but what he put aside: its room alone.
-  if (!left && away.some((a) => !pressed(a))) return <LiveRoom primary all>{room}</LiveRoom>;
+  if (!left && away.some((a) => !pressed(a))) return <LiveRoom primary={loud} all>{room}</LiveRoom>;
   // Every box greyed by his presses: the button is off in its place, and counts none.
-  if (!left) return <button type="button" className="btn btn-sm btn-primary org-thread-ack-all" data-testid="org-thread-ack-all-off" disabled tabIndex={-1}>{inRoom('All acknowledged')}</button>;
+  if (!left) return <button type="button" className={`btn btn-sm${loud ? ' btn-primary' : ''} org-thread-ack-all`} data-testid="org-thread-ack-all-off" disabled tabIndex={-1}>{inRoom('All acknowledged')}</button>;
   // His answer to the decision beside it greyed the card: this key's room alone, so the field and the keys by it stand where they stood.
-  if (below && cardGreyed(m, t.id) && answersDecision(m.stays.get(t.id))) return <LiveRoom primary all>{room}</LiveRoom>;
+  if (below && cardGreyed(m, t.id) && answersDecision(m.stays.get(t.id))) return <LiveRoom primary={loud} all>{room}</LiveRoom>;
   // A box whose answer is still written (card-live-thread.ts) has no answer to read yet: never read by the button (`reads`).
   const all = boxesAckAll(t, boxes, { ...opts, min: 1, left: reads });
   // Only answers still written are left: the button's room, counted, not the sticky row's key
   // (org-threads.css reads .org-thread-ack-all), so it never covers the words being written.
   const own = heads ? keys({ left: true, written: !!all }) : { n: left.n };
   const label = labelOf(whole.requests);
-  if (!all) return <LiveRoom primary all>{label(own.n)}</LiveRoom>;
+  if (!all) return <LiveRoom primary={loud} all>{label(own.n)}</LiveRoom>;
   // An earlier update on screen that the newest one carries is read with it (thread-card-boxes.tsx `readsWith`): one more message
   // this key reads. It has no Acknowledge of its own, so where the key counts those (Requests) it adds none.
   const n = heads ? own.n : all.n + (below ? carriedShown(boxes, greyed) : 0);
   return (
-    <button type="button" className="btn btn-sm btn-primary org-thread-ack-all" data-primary="" data-testid="org-thread-ack-all" data-n={n} onClick={() => onAck(all.patch)}>
+    <button type="button" className={`btn btn-sm${loud ? ' btn-primary' : ''} org-thread-ack-all`} data-primary="" data-testid="org-thread-ack-all" data-n={n} onClick={() => onAck(all.patch)}>
       {inRoom(label(n))}
     </button>
   );
