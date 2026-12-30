@@ -1,8 +1,10 @@
-import { useState, useEffect, useLayoutEffect, useRef, useCallback } from 'react';
+import { useState, useEffect, useLayoutEffect, useMemo, useRef, useCallback, type ComponentProps } from 'react';
+import { createPortal } from 'react-dom';
 import { isPhoneLayout, usePhoneLayout } from '@/hooks/usePhoneLayout';
 import { fullTime, lineStart, pointInTime, timeAgo } from '@/utils/time';
 import type { Editor } from '@tiptap/core';
 import { NOTES_PLACEHOLDER, NotesEditor } from './NotesEditor';
+import { EditorSlotPlace, useEditorAhead } from './useEditorAhead';
 import { NotesFormatToolbar } from './NotesFormatToolbar';
 import { BacklinksPanel } from './BacklinksPanel';
 import { RawMarkdownView } from './RawMarkdownView';
@@ -161,6 +163,9 @@ export interface MarkdownEditorPanelProps {
    */
   remountKey?: string | null;
 
+  /** Notes are made here: keep an empty editor ready for the next one (useEditorAhead). */
+  emptyEditorAhead?: boolean;
+
   /** Buttons of the surface's own, first in the header's row (a locked note's Hide, the Lock). */
   headerActions?: React.ReactNode;
   /** Keys last in the header's row, after the time (the Notes page's Open in new window). They sit in
@@ -186,6 +191,8 @@ export function HeaderEndRow({ children }: { children?: React.ReactNode }) {
     </div>
   );
 }
+
+const nothing = () => {};
 
 export function MarkdownEditorPanel({
   content,
@@ -225,6 +232,7 @@ export function MarkdownEditorPanel({
   rawFlushIO,
   docId,
   remountKey,
+  emptyEditorAhead = false,
   headerActions,
   headerEnd,
   loadingFallback,
@@ -500,6 +508,15 @@ export function MarkdownEditorPanel({
     return () => window.removeEventListener('keydown', onKey);
   }, [showRawToggle, key, toggleRawMode]);
 
+  const editorKey = remountKey ?? key ?? 'editor';
+  const editorAhead = useEditorAhead(emptyEditorAhead && !readOnly, editorKey, content === '');
+  const { spare } = editorAhead;
+  // The options an editor is built with are the same as below: they are read once, when it is made.
+  const spareEditor = useMemo(() => spare && createPortal(
+    <NotesEditor ahead content="" onDirty={nothing} placeholder={placeholder ?? NOTES_PLACEHOLDER} enableWikiLinks={enableWikiLinks} enableBlockTools={enableBlockTools} dictation={false} autoFocus={autoFocus} />,
+    spare.el, spare.id,
+  ), [spare, placeholder, enableWikiLinks, enableBlockTools, autoFocus]);
+
   if (content === null) {
     return (
       <><HeaderEndRow>{headerEnd}</HeaderEndRow>{loadingFallback ?? (
@@ -507,6 +524,27 @@ export function MarkdownEditorPanel({
       )}</>
     );
   }
+
+  const editorProps: ComponentProps<typeof NotesEditor> = {
+    content,
+    readOnly,
+    onDirty: handleEditorUpdate,
+    autoFocus: autoFocus && !readOnly,
+    placeholder: placeholder ?? NOTES_PLACEHOLDER,
+    enableWikiLinks,
+    enableBlockTools,
+    wikiLinkNotes: notesList,
+    onWikiLinkMissing: wikiLinkNotes ? undefined : recheckNotesList,
+    onWikiLinkUnknown: wikiLinkNotes ? undefined : renewListAfterScan,
+    tagSuggestions: tagList,
+    onWikiLinkClick,
+    attachmentNotePath: attachmentNotePath ?? undefined,
+    noImages,
+    dictation,
+    tasks,
+    focusedTaskId: focusedTaskId ?? undefined,
+    onEditorReady: showFormatToolbar ? handleEditorReady : undefined,
+  };
 
   const breadcrumb = showBreadcrumb && breadcrumbPath
     ? breadcrumbPath.replace(/\.md$/, '').split('/')
@@ -626,27 +664,8 @@ export function MarkdownEditorPanel({
         {/* Both surfaces stay mounted; raw mode hides the rendered editor so the
             TipTap instance survives a flush. */}
         <div style={rawMode ? { display: 'none' } : undefined} className="notes-rendered-wrap">
-          <NotesEditor
-            key={remountKey ?? key ?? 'editor'}
-            content={content}
-            readOnly={readOnly}
-            onDirty={handleEditorUpdate}
-            autoFocus={autoFocus && !readOnly}
-            placeholder={placeholder ?? NOTES_PLACEHOLDER}
-            enableWikiLinks={enableWikiLinks}
-            enableBlockTools={enableBlockTools}
-            wikiLinkNotes={notesList}
-            onWikiLinkMissing={wikiLinkNotes ? undefined : recheckNotesList}
-            onWikiLinkUnknown={wikiLinkNotes ? undefined : renewListAfterScan}
-            tagSuggestions={tagList}
-            onWikiLinkClick={onWikiLinkClick}
-            attachmentNotePath={attachmentNotePath ?? undefined}
-            noImages={noImages}
-            dictation={dictation}
-            tasks={tasks}
-            focusedTaskId={focusedTaskId ?? undefined}
-            onEditorReady={showFormatToolbar ? handleEditorReady : undefined}
-          />
+          {editorAhead.taken ? <EditorSlotPlace key={editorAhead.taken.id} el={editorAhead.taken.el} /> : <NotesEditor key={editorKey} {...editorProps} />}
+          {[editorAhead.taken && createPortal(<NotesEditor {...editorProps} />, editorAhead.taken.el, editorAhead.taken.id), spareEditor]}
         </div>
         {rawMode && showRawToggle && (
           <RawMarkdownView value={rawText} onChange={onRawChange} />

@@ -81,8 +81,10 @@ interface NotesEditorProps {
   onDirty: (editor: Editor) => void;
   placeholder?: string;
   className?: string;
-  /** Auto-focus when mounted */
+  /** Auto-focus when mounted, or when no longer `ahead`. */
   autoFocus?: boolean;
+  /** Mounted before the note it will hold (useEditorAhead): it takes no focus and hands itself to no one yet. */
+  ahead?: boolean;
   /** What the page find's bar calls this text (utils/find-doc.ts). */
   findLabel?: string;
   /** Tasks for slash command /task search */
@@ -233,7 +235,7 @@ function isUrl(text: string): boolean {
 /** An empty note's prompt: start writing, nothing about formats (plain text is fine; 2026-11-21 words audit). */
 export const NOTES_PLACEHOLDER = 'Start writing…';
 
-export function NotesEditor({ content, readOnly = false, onDirty, placeholder, className, autoFocus, findLabel = 'Find in document', tasks, focusedTaskId, enableWikiLinks, wikiLinkNotes, onWikiLinkMissing, onWikiLinkUnknown, onWikiLinkClick, enableBlockTools, onAskSelection, onAskHere, onComment, noDragEdits = false, tagSuggestions, attachmentNotePath, noImages = false, imageBaseDir, imageHost, imageVersion, onEditorReady, dictation = true }: NotesEditorProps) {
+export function NotesEditor({ content, readOnly = false, onDirty, placeholder, className, autoFocus, ahead = false, findLabel = 'Find in document', tasks, focusedTaskId, enableWikiLinks, wikiLinkNotes, onWikiLinkMissing, onWikiLinkUnknown, onWikiLinkClick, enableBlockTools, onAskSelection, onAskHere, onComment, noDragEdits = false, tagSuggestions, attachmentNotePath, noImages = false, imageBaseDir, imageHost, imageVersion, onEditorReady, dictation = true }: NotesEditorProps) {
   const isExternalUpdate = useRef(false);
   const editorRef = useRef<Editor | null>(null);
   /**
@@ -569,12 +571,13 @@ export function NotesEditor({ content, readOnly = false, onDirty, placeholder, c
   }, [editor]);
 
   // An editor made to take the caret gets it once it has a box (utils/focus-when-laid-out.ts), at
-  // the start: 'end' scrolls every opened note to its bottom (user-reported). Only when it is made.
-  const autoFocusAtMount = useRef(autoFocus);
+  // the start: 'end' scrolls every opened note to its bottom (user-reported). Only when it is made, or taken.
+  const autoFocusAtStart = useRef(autoFocus);
+  if (ahead) autoFocusAtStart.current = autoFocus;
   useEffect(() => {
-    if (!editor || editor.isDestroyed || !autoFocusAtMount.current) return;
+    if (!editor || editor.isDestroyed || ahead || !autoFocusAtStart.current) return;
     return focusWhenLaidOut(editor.view.dom as HTMLElement, () => { if (!editor.isDestroyed) editor.commands.focus('start'); });
-  }, [editor]);
+  }, [editor, ahead]);
 
   // The notes list came or changed: links are drawn again, so a missing one shows as missing.
   useEffect(() => {
@@ -598,10 +601,10 @@ export function NotesEditor({ content, readOnly = false, onDirty, placeholder, c
   const onEditorReadyRef = useRef(onEditorReady);
   onEditorReadyRef.current = onEditorReady;
   useEffect(() => {
-    if (!editor) return;
+    if (!editor || ahead) return;
     onEditorReadyRef.current?.(editor);
     return () => { onEditorReadyRef.current?.(null); };
-  }, [editor]);
+  }, [editor, ahead]);
 
   // Tell the ![[embed]] NodeView which note it is rendering inside, so it can
   // send `?note=` and let the server break duplicate-filename ties by proximity

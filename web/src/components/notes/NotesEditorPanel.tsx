@@ -100,6 +100,7 @@ export function NotesEditorPanel({
       updatedAt={updatedAt}
       docId={notePath}
       remountKey={remountKey}
+      emptyEditorAhead
       breadcrumbPath={notePath}
       onNavigate={onNavigate}
       onLocate={onLocate}

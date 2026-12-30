@@ -174,6 +174,33 @@ test('New note opens an Untitled note at once, ready to type, and the file takes
       await soft.poll(() => readNote(request, at), { timeout: 20_000 }).toMatch(/q\s*$/)
     })
 
+    await test.step('words that come in the frame of the press itself are all in the note, with an editor kept ready and without', async () => {
+      const asked: string[] = []
+      const note = (r: import('@playwright/test').Request) => { if (r.method() === 'POST' && new URL(r.url()).pathname === '/api/v1/notes') asked.push(r.postDataJSON().path) }
+      page.on('request', note)
+      // The second press comes before the page is idle again, so its note has no editor waiting for it.
+      const words = [`Same frame ${STAMP}`, `Same frame again ${STAMP}`]
+      const frames = await page.evaluate(async (texts) => {
+        let drawn = 0
+        const id = requestAnimationFrame(() => { drawn++ })
+        for (const text of texts) {
+          document.querySelector<HTMLElement>('button[title="New note"]')!.click()
+          await null // the page's answer to the press, and nothing later: no timer, no frame
+          for (const letter of text) document.execCommand('insertText', false, letter)
+        }
+        cancelAnimationFrame(id)
+        return drawn
+      }, words)
+      expect(frames, 'no frame was drawn before the last letter').toBe(0)
+      await soft(editor(page)).toHaveText(words[1]!)
+      await expect.poll(() => asked.length).toBe(2)
+      page.off('request', note)
+      const at = [asked[0]!, `${words[1]}.md`]
+      at.forEach((p) => made.add(p))
+      for (const k of [0, 1]) await soft.poll(async () => (await readNote(request, at[k]!))?.replace(/^---[\s\S]*?---\n/, '').trim(), { timeout: 20_000 }).toBe(words[k])
+      expect((await request.delete(notePath(at[0]!))).ok()).toBe(true)
+    })
+
     const tab = (label: string) => page.locator('.notes-tab-strip .notes-tab').filter({ has: page.locator('.notes-tab-label', { hasText: label }) }).first()
     /** The note stays open in its own tab, and another one is opened beside it. */
     const elsewhere = async () => {
