@@ -1379,6 +1379,9 @@ export async function revertToPending(messages: QueuedMessage[]): Promise<void> 
         // The fresh on-disk row is authoritative for identity; make sure ITS
         // status flips too (the caller's object may be a detached copy).
         if (existing.status === 'processing') existing.status = 'pending';
+      } else if (Object.values(s.transit ?? {}).some((t) => t.rows.some((r) => r.id === m.id)) || Object.values(s.queues).some((q) => q.some((r) => r.id === m.id))) {
+        // A switch took it along (sessions/unread-lines.ts): put back here it would run twice.
+        if (queue.length === 0) delete s.queues[m.sessionId];
       } else {
         log.session.warn('revertToPending: message missing from store — re-inserting (loss averted)', {
           sessionId: m.sessionId, messageId: m.id,

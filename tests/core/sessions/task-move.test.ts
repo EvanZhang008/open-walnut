@@ -73,6 +73,10 @@ const W = vi.hoisted(() => {
     failTranscript: false,
     /** Its host's answer to a stop, waited for: the stop then runs through the real session-stop.ts (null: stopped at once). */
     stopAnswer: null as Promise<Record<string, unknown>> | null,
+    /** The old sessions' own transcript files, by session (unread-lines.ts reads their end). */
+    transcripts: {} as Record<string, string>,
+    /** What the owner does as a stop is asked, before the CLI ends. */
+    onStop: null as ((sid: string) => Promise<unknown>) | null,
     /** Sessions that went back in place and wrote no line since: the point each went back to (copy-source.ts pendingCutOf). */
     wentBack: {} as Record<string, { rewoundAtMessageUuid: string; rewoundAtRowId?: string }>,
   };
@@ -115,6 +119,9 @@ vi.mock('../../../src/core/daemon-file-reader.js', () => {
     DaemonNeedsUpgradeError: class extends Error {},
     DaemonFileReader: class {
       constructor(private host: string) {}
+      private kept(p: string) { return W.transcripts[p.split('/').pop()!.replace('.jsonl', '')]; }
+      async stat(p: string) { const t = this.kept(p); return t === undefined ? null : { mtimeMs: 1, size: Buffer.byteLength(t) }; }
+      async readFileRangeBuffer(p: string, start: number) { const b = Buffer.from(this.kept(p) ?? ''); return { buf: b.subarray(start), fileSize: b.length }; }
       async writeFile(p: string, content: string) {
         const f = expand(this.host, p);
         const nfs = await import('node:fs');
@@ -144,6 +151,7 @@ vi.mock('../../../src/core/sessions/session-lifecycle.js', () => ({
   readProviderSessionHistory: async (sid: string) => ({ messages: W.history[sid] ?? [] }),
   terminateSession: async (sid: string) => {
     W.stops.push(sid);
+    await W.onStop?.(sid);
     // A stop its owner does not confirm (a CLI that will not end): the real result shape.
     if (W.stopRefused.has(sid)) return { status: 'pending', sessionId: sid };
     if (W.stopAnswer) {
@@ -347,7 +355,7 @@ beforeEach(async () => {
   __setOwnerViewForTesting(async (rec) => W.owner.get(rec.claudeSessionId) ?? null);
   W.starts.length = 0; W.stops.length = 0; W.failStart = false; W.failWith = null; W.stopAtStart = false; W.history = {}; W.changes = []; W.changesFail = false; W.packs = []; W.lacks = []; W.gate = null; W.failList = false; W.failApply = false; W.failTranscript = false;
   // Claude Code's own records are a describe of their own: elsewhere a move carries the work and the conversation as text.
-  W.claudeVersion = null; W.experimental = { move_carries_engine_data: false }; W.wentBack = {}; W.stopAnswer = null;
+  W.claudeVersion = null; W.experimental = { move_carries_engine_data: false }; W.wentBack = {}; W.stopAnswer = null; W.transcripts = {}; W.onStop = null;
   await mutateStore((st) => { st.queues = {}; }, false, true);
   _resetSwitchFlightForTesting();
   __setTransferConnectionResolverForTesting(async (host) => (W.homes[host] ? [daemonFor(host)] : []));
@@ -1266,6 +1274,80 @@ describe('task_move', () => {
     expect((await getStore()).queues[sid] ?? []).toEqual([]);
     expect((await getStore()).queues[res.sessionId!]!.filter((r) => r.id === row.id)).toMatchObject([{ status: 'pending' }]);
   }, 120_000);
+
+  describe('a line written into the old CLI that it never read', () => {
+    const NOTE = '<walnut-message kind="peer-note" from="Other task [aaaa1111]">\nMark OSPREY.\n</walnut-message>';
+    const WORDS = 'Also add a test for the plover case.';
+    const at = (s: number) => new Date(Date.now() + s * 1000).toISOString();
+    const op = (operation: string, s: number, content?: string) => ({ type: 'queue-operation', operation, timestamp: at(s), ...(content === undefined ? {} : { content }) });
+    const user = (text: string, s: number) => ({ type: 'user', timestamp: at(s), uuid: `u${s}`, message: { role: 'user', content: text } });
+    const said = (text: string, s: number) => ({ type: 'assistant', timestamp: at(s), uuid: `a${s}`, message: { role: 'assistant', content: [{ type: 'text', text }] } });
+    const CUT = '[Request interrupted by user]';
+    const file = (...rows: unknown[]) => `${rows.map((r) => JSON.stringify(r)).join('\n')}\n`;
+    const all = async (words: string) => Object.entries((await getStore()).queues).flatMap(([sid, rows]) => rows.filter((r) => r.message.includes(words)).map((r) => ({ sid, id: r.id, status: r.status, sentBy: r.sentBy })));
+    const move = (taskId: string, when?: 'now') => requestEngineSwitch({ taskId, engine: 'claude', host: 'cloud', message: 'Carry on.', source: 'test', ...(when ? { when } : {}) });
+
+    it('written by its host, on no queue of Walnut: goes to the new session, once, with its sender', async () => {
+      const { taskId, sid } = await taskInSharedCheckout();
+      // As a move left it: the turn under way took two lines, the next came, the stop wrote its marker after it.
+      W.transcripts[sid] = file(op('enqueue', -9, 'Mark TERN'), op('dequeue', -8), user('Mark TERN', -8), said('ok', -7),
+        op('enqueue', -6, NOTE), op('enqueue', -5, WORDS), user(CUT, -4));
+      const res = await move(taskId);
+      expect(await all('OSPREY')).toMatchObject([{ sid: res.sessionId, status: 'pending', sentBy: 'agent' }]);
+      expect(await all('plover')).toMatchObject([{ sid: res.sessionId, status: 'pending', sentBy: 'person' }]);
+      expect(await all('TERN')).toEqual([]);
+    }, 120_000);
+
+    it.each([
+      ['as it was typed', WORDS],
+      ['with a notice of Walnut in front', `<walnut-message kind="notification" from="Walnut" outcome="status">\nThe board changed.\n</walnut-message>\n\n${WORDS}`],
+    ])('from Walnut\'s own queue, %s: that row goes on under its own id, never a second one', async (_name, message) => {
+      const { taskId, sid } = await taskInSharedCheckout();
+      W.transcripts[sid] = file(op('enqueue', -6, `A note in front.\n${message}`), user(CUT, -4));
+      await mutateStore((s) => {
+        s.queues[sid] = [{ id: 'qm-own', sessionId: sid, message, status: 'processing', lineUuid: '11111111-2222-4333-8444-555555555555', lineTries: 1, lineTracked: true, sentBy: 'person', enqueuedAt: at(-6) } as never];
+      }, true, true);
+      // The real stop sets every row aside before the CLI ends (session-stop.ts park).
+      const { parkMessages, getQueue } = await import('../../../src/core/session-message-queue.js');
+      const { STOP_PARKED_REASON } = await import('../../../src/core/relay-fates.js');
+      W.onStop = async () => parkMessages(await getQueue(sid), STOP_PARKED_REASON, true);
+      const res = await move(taskId, 'now');
+      expect(await all('plover')).toMatchObject([{ sid: res.sessionId, id: 'qm-own', status: 'pending' }]);
+      const row = (await getStore()).queues[res.sessionId!]!.find((r) => r.id === 'qm-own')!;
+      expect([row.lineUuid, row.lineInDoubt, row.parkedReason]).toEqual([undefined, undefined, undefined]);
+    }, 120_000);
+
+    it('goes back to the old session when the move fails, once', async () => {
+      const { taskId, sid } = await taskInSharedCheckout();
+      W.transcripts[sid] = file(op('enqueue', -6, NOTE), user(CUT, -4));
+      W.failStart = true;
+      await expect(move(taskId)).rejects.toThrow();
+      expect(await all('OSPREY')).toMatchObject([{ sid, status: 'pending' }]);
+    }, 120_000);
+
+    it('is told apart from every line that was read, or dropped on purpose', async () => {
+      const { unreadLines } = await import('../../../src/core/sessions/unread-lines.js');
+      const words = (rows: unknown[], o?: { after?: number; cutAt?: number }) => unreadLines(rows as never, o).lines.map((l) => l.text);
+      const took = { type: 'attachment', timestamp: at(-3), attachment: { type: 'queued_command', prompt: 'two' } };
+      // Read: as its own prompt, joined with another, into a running turn, as a command written in its own form.
+      expect(words([op('enqueue', -9, 'one'), op('enqueue', -8, 'two'), op('dequeue', -7), op('dequeue', -7), user('one\ntwo', -6)])).toEqual([]);
+      expect(words([op('enqueue', -9, 'two'), op('remove', -4, 'two'), took])).toEqual([]);
+      expect(words([op('enqueue', -9, '/status'), op('dequeue', -8), user('<command-name>/status</command-name>', -7)])).toEqual([]);
+      // Taken off the queue, and the CLI ended before it wrote the prompt.
+      expect(words([op('enqueue', -9, 'one'), op('dequeue', -8)])).toEqual(['one']);
+      expect(words([op('enqueue', -9, 'one'), op('dequeue', -8), user(CUT, -7)])).toEqual(['one']);
+      // Told to drop it: by the switch, with the turn it stopped; else by someone who meant it.
+      const dropped = [op('enqueue', -9, 'one'), op('remove', -5, 'one'), user(CUT, -4)];
+      expect(words(dropped, { cutAt: Date.now() - 6_000 })).toEqual(['one']);
+      expect(words(dropped, { cutAt: Date.now() - 1_000 })).toEqual([]);
+      expect(words(dropped)).toEqual([]);
+      // Before a person's Stop; left by a process that ended before a later line was read.
+      expect(words([op('enqueue', -9, 'one'), op('enqueue', -2, 'two')], { after: Date.now() - 5_000 })).toEqual(['two']);
+      expect(words([op('enqueue', -99, 'old'), op('enqueue', -9, 'one'), op('dequeue', -8), user('one', -7), said('ok', -6), op('enqueue', -5, 'two')])).toEqual(['two']);
+      // The CLI's own note, and a picture's line, which is logged with no words.
+      expect(unreadLines([op('enqueue', -3, '<task-notification>done</task-notification>'), op('enqueue', -2)] as never)).toEqual({ lines: [], lost: 1 });
+    });
+  });
 
   it('a move whose old session cannot be stopped gives it back what came meanwhile, free to be sent', async () => {
     const { taskId, sid } = await taskInSharedCheckout();

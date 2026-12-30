@@ -54,6 +54,7 @@ const SITES: Record<string, string> = {
   'src/core/history-anchor-reach.ts': 'daemon fs.* (reads through)',
   'src/core/session-history.ts': 'daemon fs.* (reads through)',
   'src/core/sessions/engine-switch-context.ts': 'daemon fs.* (reads through)',
+  'src/core/sessions/unread-lines.ts': 'daemon fs.* (reads through)',
   'src/core/sessions/copy-source.ts': 'probeSessionPath is fs.stat / fs.find (an archived session counts as there); its rewind probe and history read go through the daemon, which reads through',
   'src/core/sessions/folder-gone.ts': 'findLocalJsonlPath / fs.find name the path; a move of the conversation restores it first (restoreArchivedAt, transcript.restore)',
   'src/core/sessions/session-extras.ts': 'findLocalJsonlPath names the path; execute-compact adds a line to the transcript and resumes it, so it restores first (restoreArchivedAt)',

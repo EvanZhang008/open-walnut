@@ -181,6 +181,7 @@ const ACP_BRANCH_FILES: Record<string, { reads: true } | { reads: false; why: st
   'src/core/sessions/session-lifecycle.ts': { reads: true },
   'src/core/sessions/open-history-read.ts': { reads: true },
   'src/web/routes/sessions.ts': { reads: true },
+  'src/core/sessions/unread-lines.ts': { reads: false, why: 'an ACP engine logs no input queue in a transcript; answers none before any read' },
   'src/core/history-ready-view.ts': { reads: false, why: 'keeps ACP sessions out of the daemon\'s view keys (the view refresh, the transcript sweep)' },
   'src/core/sessions/history-copy-first.ts': { reads: false, why: 'an ACP session keeps no readSessionHistory copy to show first; answers none before any read' },
   'src/core/sessions/history-not-written.ts': { reads: false, why: 'an ACP session is never "not written yet"; answers false before any read' },

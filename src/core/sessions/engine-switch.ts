@@ -56,6 +56,7 @@ import { revokedWhy } from '../session-channel/revoked-hosts.js';
 import { describeRunning, liveNow, tellCutShort, watchesOn } from './left-running.js';
 import { keepRunning, keptWork } from '../../lib/kept-work.js';
 import { writeMarksWhenHere } from './held-session-marks.js';
+import { rowsInCli, takeUnreadLines } from './unread-lines.js';
 import { carryPersonStop } from './person-stop.js';
 import { briefOf, hostPath, landHeldRows, releaseMoveHeld, releaseToOldSession, stashSwitchContext, takeQueuedRows, untilRowHere, writeTaskTranscript, type HeldRow } from './engine-switch-io.js';
 import { newSwitchProgress, pauseForRestart, type SwitchProgress } from './engine-switch-restart.js';
@@ -897,6 +898,7 @@ async function execute(taskId: string, state: EngineSwitchState, opts: SwitchRun
   const settleAt = Date.now();
   if (!state.from_host_lost) await settleStatusQuestion(old.claudeSessionId).catch(() => {});
   if (Date.now() - settleAt > 500) log.session.info('engine switch: waited for the status question in flight', { taskId, sessionId: old.claudeSessionId, ms: Date.now() - settleAt });
+  const inCli = await rowsInCli(old.claudeSessionId);
   let retiredEarly = false;
   let rows: SessionRecord[];
   try {
@@ -948,7 +950,8 @@ async function execute(taskId: string, state: EngineSwitchState, opts: SwitchRun
       throw await fail(taskId, state, err, err instanceof EngineSwitchError ? err
         : new EngineSwitchError(err instanceof Error ? err.message : String(err), 409, 'old_session_live'));
     }
-    return taken;
+    // What was written into its CLI and never read is on no queue once that CLI is gone (unread-lines.ts).
+    return state.from_host_lost ? taken : [...await takeUnreadLines(old, state, inCli), ...taken];
   };
   let prepared: Awaited<ReturnType<typeof prepare>>;
   let held: HeldRow[];
@@ -1289,7 +1292,9 @@ async function prepare(task: Task, old: SessionRecord, rows: SessionRecord[], st
   const t0 = Date.now();
   // A lost host's transcript cannot be read: Walnut's own copy of the conversation stands in.
   const lostHost = state.from_host_lost ? oldHost : undefined;
-  const ctx = lostHost ? await readCachedContext(old) : await readActiveContext(old);
+  const read = lostHost ? await readCachedContext(old) : await readActiveContext(old);
+  // A line the old session never read goes on as a message (unread-lines.ts), not as part of what was said.
+  const ctx = lostHost ? read : { ...read, messages: read.messages.filter((m) => !m.queued) };
   if (lostHost && moveMeta?.lost) moveMeta.lost.cached = ctx.messages.length > 0;
   const left = await contextFingerprint(ctx.messages);
   const readMs = Date.now() - t0;
