@@ -70,7 +70,8 @@ final class ComposerDrafts {
     private static let refsStorageKey = "walnut.composerDraftRefs"
     /// Cap the persisted set so a long-lived install can't grow it without
     /// bound (one entry per conversation the user ever typed in).
-    private static let maxPersistedDrafts = 40
+    /// Over every family's own cap together (`OrgThreadFollowUpDraft.kept`, twice with what each was begun for).
+    private static let maxPersistedDrafts = 600
     /// DEBUG launch argument (`-walnut.resetThreadFollowUps YES`) that drops every unsent thread
     /// Follow up at launch. `UITestLaunch` passes it on every UI test launch.
     nonisolated static let resetThreadFollowUpsArgument = "walnut.resetThreadFollowUps"
@@ -136,7 +137,7 @@ final class ComposerDrafts {
     func holds(_ key: String) -> Bool { !draft(key).isEmpty || !images(key).isEmpty }
 
     /// Keeps at most `max` text drafts under `prefix` besides `keeping`, which always stays: a
-    /// family of per-item drafts (one note per email) must not crowd the store's 40 out. Sorted
+    /// family of per-item drafts (one note per email) must not crowd the store's others out. Sorted
     /// keys, as the persist trim, so the same ones go every time.
     func trimDrafts(prefix: String, keeping: String, max: Int) {
         // Every draft under the prefix, words or pictures: one with pictures and no words yet
@@ -206,7 +207,7 @@ final class ComposerDrafts {
 
     // MARK: - Debounced persistence (audit MAIN-9)
     //
-    // persist() serializes the WHOLE drafts dictionary (40 entries, each
+    // persist() serializes the WHOLE drafts dictionary (up to `maxPersistedDrafts`, each
     // unbounded — LongDraftEditor supports 50K+ chars) through the
     // UserDefaults plist bridge synchronously on the MainActor, and setDraft
     // runs per keystroke. Measured 3.4ms/keystroke at the pathological cap —

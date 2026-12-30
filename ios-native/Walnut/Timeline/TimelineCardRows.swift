@@ -47,7 +47,7 @@ extension TimelineRowBuilder {
                 next += body.count
                 rows += body.map { $0.inCard(place) }
                 if closed {
-                    rows.append(footRow(place, fact: fact, answer: answer, at: message.createdAt, note: cards.notes[key]))
+                    rows.append(footRow(place, fact: fact, answer: answer, message: message, words: words, note: cards.notes[key]))
                 }
             }
         }
@@ -129,12 +129,16 @@ extension TimelineRowBuilder {
 
     static func foldedText(_ row: TimelineCardRow) -> String { "\(row.word) \u{00B7} \(row.title)" }
 
-    private func footRow(_ place: TimelineCardPlace, fact: ChatCardFact, answer: ChatCardFact.Answer?, at: String, note: String?) -> TimelineRow {
+    private func footRow(_ place: TimelineCardPlace, fact: ChatCardFact, answer: ChatCardFact.Answer?, message: ChatMessage, words: String,
+                         note: String?) -> TimelineRow {
         let key: TimelineCardFoot.Key = answer?.decides == true || !fact.takesWords ? .openThread
             : answer?.ackAt.map { .acknowledge(at: $0) } ?? .none
+        let keys = cards ?? TimelineCards()
         let foot = TimelineCardFoot(
             card: place.id, threadId: fact.threadId, title: fact.title, answer: answer?.key,
-            line: note ?? Self.clock(at), draftKey: (cards ?? TimelineCards()).draftKey(fact.threadId, answer?.key), key: key, takesWords: fact.takesWords && answer?.decides != true,
+            line: note ?? Self.clock(message.createdAt), draftKey: keys.draftKey(fact.threadId, answer?.key),
+            cardKey: keys.draftKey(fact.threadId, nil), said: TimelineCardFoot.said(words),
+            rowAt: ChatCardPieces.isSaved(message) ? message.createdAt : nil, key: key, takesWords: fact.takesWords && answer?.decides != true,
             stacked: OrgThreadCardLayout.actionsStack(Self.typeSize(TimelineTextStyler.adoptedCategory)))
         return TimelineRow(id: "\(place.id)foot", revision: 0,
                            content: .threadCard(TimelineCardRow(part: .foot(foot), threadId: fact.threadId, title: fact.title, word: "")),

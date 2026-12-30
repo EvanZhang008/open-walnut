@@ -133,13 +133,24 @@ extension EnvironmentValues {
 /// The Undo beside the word of a card or box his Acknowledge greyed: the phone's one small grey key
 /// (the button family's secondary small, as Reopen), the one control of the greyed card that works.
 struct OrgAckUndoKey: View {
+    /// Small words on the line over an input box in use, which keeps its height.
+    var small = false
     let action: () -> Void
     var body: some View {
-        Button(action: action) { Text(OrgAckStay.undoWord).lineLimit(1) }
-            .buttonStyle(.walnut(.secondary, size: .small))
-            .accessibilityLabel(OrgAckStay.undoWord)
-            .accessibilityHint("Takes back this Acknowledge")
-            .accessibilityIdentifier("org.thread.ackUndo")
+        Group {
+            if small {
+                Button(action: action) {
+                    Text(OrgAckStay.undoWord).font(.footnote.weight(.semibold)).foregroundStyle(Theme.secondaryOnCard).walnutTouchTarget()
+                }
+                .buttonStyle(.plain)
+            } else {
+                Button(action: action) { Text(OrgAckStay.undoWord).lineLimit(1) }
+                    .buttonStyle(.walnut(.secondary, size: .small))
+            }
+        }
+        .accessibilityLabel(OrgAckStay.undoWord)
+        .accessibilityHint("Takes back this Acknowledge")
+        .accessibilityIdentifier("org.thread.ackUndo")
     }
 }
 

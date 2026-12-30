@@ -267,6 +267,7 @@ final class ChatThreadCardsUITests: XCTestCase {
         XCTAssertEqual(sent["threadId"] as? String, Self.hoseID)
         XCTAssertEqual(sent["threadRe"] as? String, "tm-c50101")
         XCTAssertEqual(sent["threadReAt"] as? String, Self.answered)
+        XCTAssertEqual(sent["threadDrewTo"] as? String, Self.answered, "the send says it read further than its card")
         XCTAssertTrue(input.waitForNonExistence(timeout: 15), "the box stayed open after his words went")
         XCTAssertTrue(waitToMatch(element(app, "chat.card.line.\(Self.hoseID)"), "label CONTAINS 'Sent'"), "the card does not say his words went")
         shot(app, "5-card-answered")

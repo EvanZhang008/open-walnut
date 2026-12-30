@@ -157,7 +157,7 @@ struct SessionTimelineBody: View {
                 readAloud: ReadAloudRows.shared.openings(in: TimelineScope.sanitize(previewSessionID)),
                 cards: cards?.cards(messages: messages, liveText: store.streaming ? store.liveText : ""),
                 cardField: cards.map { cards in
-                    { foot, hooks in AnyView(ChatCardField(model: cards, foot: foot, hooks: hooks).environment(tasks)) }
+                    { target, drawn, hooks in AnyView(ChatCardField(model: cards, target: target, drawn: drawn, hooks: hooks).environment(tasks)) }
                 },
                 scrollToBottomSignal: store.scrollToBottomSignal + repinSignal,
                 show: store.show,

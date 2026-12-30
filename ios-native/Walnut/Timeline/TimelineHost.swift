@@ -57,7 +57,7 @@ struct TimelineHost: UIViewControllerRepresentable {
     var readAloud: [String] = []
     /// See `TimelineInput.cards`, and the input box the page draws in one of them.
     var cards: TimelineCards? = nil
-    var cardField: ((TimelineCardFoot, TimelineCardField.Hooks) -> AnyView)? = nil
+    var cardField: TimelineCardField.Make? = nil
     /// Bumped by the store when a layout-shifting mutation should re-assert
     /// the pinned bottom (send, turn-end, streaming re-assert).
     var scrollToBottomSignal: Int
@@ -119,6 +119,7 @@ struct TimelineHost: UIViewControllerRepresentable {
         controller.openClockSession = openClockSession
         coordinator.onAction = onAction
         controller.cardField = cardField
+        controller.cardScope = scope
         coordinator.latestInput = TimelineInput(
             messages: messages,
             streaming: streaming,

@@ -42,8 +42,18 @@ final class TimelineCollectionController: UIViewController {
     private var refreshControl: UIRefreshControl?
 
     /// The page's input box for a thread's card, and the one open now (`TimelineCardField`).
-    var cardField: ((TimelineCardFoot, TimelineCardField.Hooks) -> AnyView)?
+    var cardField: TimelineCardField.Make?
     var openField: TimelineCardField?
+    /// The boxes he left, while they may hold words (`carryLeftWords`).
+    var leftFields: [(target: TimelineCardFoot, rowID: String)] = []
+    /// The conversation drawn: a box he types in is one card's of it, and goes with it.
+    var cardScope: String? {
+        didSet {
+            guard cardScope != oldValue, oldValue != nil else { return }
+            if isViewLoaded { closeCardField() }
+            leftFields = []
+        }
+    }
 
     private(set) var rows: [TimelineRow] = []
     let layout = TimelineLayout()
@@ -192,7 +202,7 @@ final class TimelineCollectionController: UIViewController {
                                    height: cv.bounds.height)
         defer { lastPinGeometry = geometry }
         guard let previous = lastPinGeometry, geometry != previous else { return }
-        guard !rows.isEmpty, isPinned(), !userScrollActive, !geometryFrozen() else { return }
+        guard !rows.isEmpty, isPinned(), !typesOnCard, !userScrollActive, !geometryFrozen() else { return }
         pinToBottom(animated: false)
     }
 
@@ -230,7 +240,7 @@ final class TimelineCollectionController: UIViewController {
         // for a reader pinned to the bottom (following the bottom pushed the
         // heading they tapped off the top while the card grew under it).
         let toggled = takeToggleAnchor(for: snapshot)
-        let anchor = toggled ?? (isPinned() ? nil : captureAnchor())
+        let anchor = toggled ?? (isPinned() && !typesOnCard ? nil : captureAnchor())
         let holdsRow = toggled != nil
         // While a finger or its momentum owns the scroll: the row at the top of the
         // screen and where it sits in the content, pinned or not (see followOrRestore).
@@ -327,6 +337,7 @@ final class TimelineCollectionController: UIViewController {
                                  gestureRow: (id: String, minY: CGFloat)? = nil) {
         collectionView.layoutIfNeeded()
         placeCardField()
+        carryLeftWords()
         // Rows added under a reader move the end away without a scroll: the gap is told here too.
         defer { noteEndGap(distanceFromBottom()) }
         // A live gesture (finger down OR deceleration) owns the position in
@@ -357,7 +368,7 @@ final class TimelineCollectionController: UIViewController {
             // Reading the card they opened, no longer the bottom: the next apply
             // must not pin it away. Scrolling back down repins as usual.
             if isPinned() && distanceFromBottom() > Self.repinThreshold { setPinned(false) }
-        } else if isPinned() {
+        } else if isPinned(), !typesOnCard {
             pinToBottom(animated: false)
         } else if let anchor {
             restoreAnchor(anchor)
@@ -560,7 +571,7 @@ final class TimelineCollectionController: UIViewController {
     func scrollToBottom(animated: Bool = false) {
         guard isViewLoaded else { return }
         programmaticFreezeUntil = CACurrentMediaTime() + 0.25
-        if !isPinned() { setPinned(true) }
+        if !isPinned(), !typesOnCard { setPinned(true) }
         pinToBottom(animated: animated)
     }
 
@@ -604,7 +615,7 @@ final class TimelineCollectionController: UIViewController {
         if distance > Self.unpinThreshold {
             want = false
         } else if distance < Self.repinThreshold {
-            want = true
+            want = !typesOnCard
         } else {
             return // hysteresis band: keep current intent
         }

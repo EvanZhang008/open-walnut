@@ -21,6 +21,7 @@ import UIKit
 /// segmented whole (see TimelineRowBuilder.liveRows).
 actor TimelineLayoutActor {
     private let builder = TimelineRowBuilder()
+    private var cardNames = ChatCardNames()
     private var generation = 0
 
     private var pendingInput: TimelineInput?
@@ -535,6 +536,7 @@ actor TimelineLayoutActor {
         }
         rows.append(contentsOf: afterLiveRows)
         rows.append(contentsOf: queuedRows)
+        if input.cards != nil { rows = TimelineCardAim.tellingOnce(rows) }
         return TimelineSnapshot(rows: rows, width: input.width, generation: generation)
     }
 
@@ -621,11 +623,11 @@ actor TimelineLayoutActor {
     /// The rest of the bucket for a reply with cards: what its threads say now, and which card stands open.
     /// Empty with the choice off and for every other message.
     private func cardsKey(_ m: ChatMessage, _ input: TimelineInput) -> String {
-        guard let cards = input.cards, ChatCardPieces.mayHold(m), let pieces = ChatCardPieces.of(m) else { return "" }
-        let threads = pieces.compactMap { if case .card(let id, _, _) = $0 { return id } else { return nil } }
-        let namespace = TimelineScope.namespace(input.scope, m.id)
-        let open = pieces.indices.filter { input.expandedRowIDs.contains("\(namespace)#card\($0)") }
-        return "|c\(cards.digest(of: threads))|\(open)"
+        guard let cards = input.cards else { return "" }
+        let threads = cardNames.of(m)
+        guard !threads.isEmpty else { return "" }
+        let card = "\(TimelineScope.namespace(input.scope, m.id))#card"
+        return "|c\(cards.digest(of: threads))|\(input.expandedRowIDs.filter { $0.hasPrefix(card) }.sorted())"
     }
 
     private func cacheKey(_ m: ChatMessage, expandedRowIDs: Set<String>,

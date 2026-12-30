@@ -65,15 +65,34 @@ struct ChatCardFact: Hashable, Sendable {
 /// `TimelineInput.cards`: the choice is on. Nil there: the chat is laid out as it always was.
 struct TimelineCards: Equatable, Sendable {
     /// The task whose threads they are.
-    var taskId = ""
+    let taskId: String
     /// By every id a reply may name the thread by, one it was merged into included. A thread with no fact
     /// is no card: its words stay in the reply.
-    var facts: [String: ChatCardFact] = [:]
+    let facts: [String: ChatCardFact]
     /// What he had acknowledged before this visit (`foldKey`): one line each. What he acknowledges now greys
     /// where it stands and is folded only the next time he comes, never under his finger.
-    var folded: Set<String> = []
+    let folded: Set<String>
     /// A line of a card's foot that says how his last press went, by `foldKey`.
-    var notes: [String: String] = [:]
+    let notes: [String: String]
+    /// Of each of `facts`, all its card is drawn from. Made once here: a build asks it of every reply with cards.
+    private let stamps: [String: Int]
+
+    init(taskId: String = "", facts: [String: ChatCardFact] = [:], folded: Set<String> = [], notes: [String: String] = [:]) {
+        self.taskId = taskId
+        self.facts = facts
+        self.folded = folded
+        self.notes = notes
+        stamps = facts.mapValues { fact in
+            var h = Hasher()
+            h.combine(fact)
+            for a in fact.answers.map(\.key) + [nil] {
+                let key = Self.foldKey(fact.threadId, a)
+                h.combine(folded.contains(key))
+                h.combine(notes[key])
+            }
+            return h.finalize()
+        }
+    }
 
     static func foldKey(_ threadId: String, _ answer: String?) -> String { "\(threadId)|\(answer ?? "")" }
 
@@ -86,13 +105,8 @@ struct TimelineCards: Equatable, Sendable {
     func digest(of threads: [String]) -> Int {
         var h = Hasher()
         for id in threads {
-            guard let fact = facts[id] else { h.combine(id); continue }
-            h.combine(fact)
-            for a in fact.answers.map(\.key) + [nil] {
-                let key = Self.foldKey(fact.threadId, a)
-                h.combine(folded.contains(key))
-                h.combine(notes[key])
-            }
+            h.combine(id)
+            h.combine(stamps[id])
         }
         return h.finalize()
     }
@@ -140,9 +154,19 @@ struct TimelineCardFoot: Hashable {
     let line: String
     /// Where the words he types here are kept: the same draft as that answer's box on the Threads page.
     let draftKey: String
+    /// The thread's own draft key: one send of a thread at a time (`OrgThreadFollowUpSends`).
+    let cardKey: String
+    /// The start of the card's words: what tells it is the same reply once its row is another (saved, or matched to its answer).
+    let said: String
+    /// When its reply was written. Nil: this phone's own guess, on a row the server has not saved yet.
+    let rowAt: String?
     let key: Key
     let takesWords: Bool
     let stacked: Bool
+    /// It says the words he left unsent: of the cards that share a draft, the last.
+    var tellsDraft = true
+
+    static func said(_ words: String) -> String { String(OrgThreadEntries.flat(String(words.prefix(400))).prefix(200)) }
 
     var foldKey: String { TimelineCards.foldKey(threadId, answer) }
 }

@@ -4,7 +4,8 @@ import UIKit
 /// The input box he types in on a thread's card in the chat ("On, as cards"). One at a time, and never in a
 /// cell: a reply that streams in reloads the list, and a cell it takes away would take the keyboard with it.
 /// It stands in the list over its card's foot, scrolls with it, and gives that row its height, so only what is
-/// below the box moves as it grows.
+/// below the box moves as it grows. What it sends, and where, is its `target`'s for as long as it is open
+/// (`TimelineCardAim`).
 @MainActor
 final class TimelineCardField {
     /// What the page's box tells the timeline.
@@ -13,30 +14,61 @@ final class TimelineCardField {
         let height: (CGFloat) -> Void
         /// He left it with nothing in it.
         let empty: () -> Void
+        /// A send from it is over, taken or not.
+        let sent: () -> Void
     }
+    /// The page's box: what it was opened on, and that card's foot as it is drawn now.
+    typealias Make = (_ target: TimelineCardFoot, _ drawn: TimelineCardFoot, Hooks) -> AnyView
 
-    private(set) var foot: TimelineCardFoot
+    /// The foot he touched.
+    let target: TimelineCardFoot
+    /// The one it stands over now.
+    private(set) var drawn: TimelineCardFoot
     private(set) var rowID: String
     var height: CGFloat
     let host: UIHostingController<AnyView>
+    /// It has the keyboard.
+    private(set) var typing = false
+    private var watches: [NSObjectProtocol] = []
 
-    init(foot: TimelineCardFoot, rowID: String, height: CGFloat, view: AnyView) {
-        self.foot = foot
+    init(target: TimelineCardFoot, rowID: String, height: CGFloat, view: AnyView, typed: @escaping () -> Void) {
+        self.target = target
+        drawn = target
         self.rowID = rowID
         self.height = height
         host = UIHostingController(rootView: view)
         host.view.backgroundColor = .clear
         // The list makes the room over the keyboard; the box itself never shifts for it.
         host.safeAreaRegions = []
+        func on(_ name: Notification.Name, _ typing: Bool) {
+            watches.append(NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] note in
+                let field = note.object as? UIView
+                MainActor.assumeIsolated {
+                    guard let self, let field, field.isDescendant(of: self.host.view) else { return }
+                    self.typing = typing
+                    if typing { typed() }
+                }
+            })
+        }
+        on(UITextView.textDidBeginEditingNotification, true)
+        on(UITextView.textDidEndEditingNotification, false)
     }
 
-    /// Its card is drawn anew (a reply that was saved has rows of its own): the box goes on there with his words.
-    func moves(to foot: TimelineCardFoot, rowID: String, view: () -> AnyView) {
+    /// Its card is drawn anew: the box stands there, for the same as before.
+    func stands(over drawn: TimelineCardFoot, rowID: String, view: () -> AnyView) {
         self.rowID = rowID
-        guard foot != self.foot else { return }
-        if foot.draftKey != self.foot.draftKey { OrgThreadFollowUpDraft.carry(card: self.foot.draftKey, into: foot.draftKey) }
-        self.foot = foot
+        host.view.backgroundColor = .clear
+        guard drawn != self.drawn else { return }
+        self.drawn = drawn
         host.rootView = view()
+    }
+
+    func leaves() {
+        watches.forEach(NotificationCenter.default.removeObserver)
+        watches = []
+        host.willMove(toParent: nil)
+        host.view.removeFromSuperview()
+        host.removeFromParent()
     }
 }
 
@@ -46,6 +78,9 @@ extension TimelineCollectionController: UIGestureRecognizerDelegate {
         guard let field = openField?.host.view, let view = touch.view else { return true }
         return !view.isDescendant(of: field)
     }
+
+    /// He types on a card: the list stays there, whatever comes at its end.
+    var typesOnCard: Bool { openField?.typing == true }
 
     /// What the layout reads off the rows: an open box says how tall its own row is.
     func layOutRows() {
@@ -58,16 +93,22 @@ extension TimelineCollectionController: UIGestureRecognizerDelegate {
     }
 
     private var hooks: TimelineCardField.Hooks {
-        .init(height: { [weak self] in self?.cardFieldGrew($0) }, empty: { [weak self] in self?.closeCardField() })
+        .init(height: { [weak self] in self?.cardFieldGrew($0) }, empty: { [weak self] in self?.closeCardField() },
+              sent: { [weak self] in self?.carryLeftWords() })
     }
+
+    private var feet: [(id: String, foot: TimelineCardFoot)] { rows.compactMap { row in row.cardFoot.map { (row.id, $0) } } }
 
     /// He touched a card's box: the real field takes its place, at its height, with the keyboard.
     func writeInCard(_ foot: TimelineCardFoot) {
         guard let cardField, foot.takesWords, let row = rows.last(where: { $0.cardFoot == foot }) else { return }
         closeCardField()
-        // He is at this card now, no longer at the end: the keyboard must not take the list there.
+        let field = TimelineCardField(target: foot, rowID: row.id, height: row.height, view: cardField(foot, foot, hooks)) { [weak self] in
+            // He is at this card now, no longer at the end: nothing takes the list there.
+            guard let self, self.isPinned() else { return }
+            self.setPinned(false)
+        }
         if isPinned() { setPinned(false) }
-        let field = TimelineCardField(foot: foot, rowID: row.id, height: row.height, view: cardField(foot, hooks))
         openField = field
         addChild(field.host)
         collectionView.addSubview(field.host.view)
@@ -75,15 +116,22 @@ extension TimelineCollectionController: UIGestureRecognizerDelegate {
         placeCardField()
     }
 
-    /// Puts the open box over its card's foot as the rows stand now. Its card gone, or asking a decision now: it
-    /// closes, and his words stay in their draft.
+    /// Puts the open box over its card's foot as the rows stand now (`TimelineCardAim.place`). No row is its card any
+    /// more: it stays where it is, on a ground of its own, for he may be in the middle of a word.
     func placeCardField() {
         guard let field = openField else { return }
-        let at = rows.firstIndex { $0.id == field.rowID }
-            ?? rows.lastIndex { $0.cardFoot?.threadId == field.foot.threadId }
-        guard let at, let foot = rows[at].cardFoot, foot.takesWords, let cardField else { return closeCardField() }
-        let was = field.rowID
-        field.moves(to: foot, rowID: rows[at].id) { cardField(foot, hooks) }
+        // Cards are off: his words stay in their draft.
+        guard let cardField else { return closeCardField() }
+        let feet = self.feet
+        guard let i = TimelineCardAim.place(of: field.target, rowID: field.rowID, in: feet),
+              let at = rows.firstIndex(where: { $0.id == feet[i].id }) else {
+            field.host.view.backgroundColor = .systemBackground
+            field.host.view.frame.origin.y = max(0, min(field.host.view.frame.minY, layout.collectionViewContentSize.height - field.height))
+            showCells(but: nil)
+            return collectionView.bringSubviewToFront(field.host.view)
+        }
+        let was = field.rowID, foot = feet[i].foot
+        field.stands(over: foot, rowID: feet[i].id) { cardField(field.target, foot, hooks) }
         if was != field.rowID {
             layOutRows()
             layout.invalidateLayout()
@@ -92,7 +140,14 @@ extension TimelineCollectionController: UIGestureRecognizerDelegate {
         guard let frame = layout.rowFrame(at) else { return }
         if field.host.view.frame != frame { field.host.view.frame = frame }
         collectionView.bringSubviewToFront(field.host.view)
-        collectionView.cellForItem(at: IndexPath(item: at, section: 0))?.contentView.isHidden = true
+        showCells(but: field.rowID)
+    }
+
+    /// The row under the open box waits there unseen; every other one shows.
+    private func showCells(but hidden: String?) {
+        for path in collectionView.indexPathsForVisibleItems where rows.indices.contains(path.item) {
+            collectionView.cellForItem(at: path)?.contentView.isHidden = rows[path.item].id == hidden
+        }
     }
 
     private func cardFieldGrew(_ height: CGFloat) {
@@ -125,15 +180,29 @@ extension TimelineCollectionController: UIGestureRecognizerDelegate {
     func closeCardField() {
         guard let field = openField else { return }
         openField = nil
-        field.host.willMove(toParent: nil)
-        field.host.view.removeFromSuperview()
-        field.host.removeFromParent()
-        if let i = rows.firstIndex(where: { $0.id == field.rowID }) {
-            collectionView.cellForItem(at: IndexPath(item: i, section: 0))?.contentView.isHidden = false
-        }
+        field.leaves()
+        showCells(but: nil)
+        leftFields.removeAll { $0.target.draftKey == field.target.draftKey }
+        leftFields.append((field.target, field.rowID))
+        carryLeftWords()
         relayAroundField()
         // Back at the end: the next words of the reply are followed again.
         if !isPinned(), distanceFromBottom() < Self.repinThreshold { setPinned(true) }
+    }
+
+    /// Words left in a box go under the draft its card has now, or its line would not say them: at once, or when the
+    /// send that is on its way is over and its rows are here (`TimelineCardAim.carries`).
+    func carryLeftWords() {
+        guard !leftFields.isEmpty else { return }
+        let feet = self.feet, inFlight = OrgThreadFollowUpSends.shared.inFlight
+        let writing = openField.map { Set([$0.target.draftKey, $0.drawn.draftKey]) } ?? []
+        leftFields.removeAll { target, rowID in
+            guard ComposerDrafts.shared.holds(target.draftKey) else { return !inFlight.contains(target.cardKey) }
+            guard let i = TimelineCardAim.place(of: target, rowID: rowID, in: feet),
+                  TimelineCardAim.carries(from: target, to: feet[i].foot, inFlight: inFlight, writing: writing) else { return false }
+            OrgThreadFollowUpDraft.rehome([target.draftKey], into: feet[i].foot.draftKey)
+            return true
+        }
     }
 
     /// The row of the open box while it is on screen, and its top.

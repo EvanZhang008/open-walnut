@@ -2867,8 +2867,9 @@ struct OrgThreadConversation: View {
 /// Follow up). Gone once the server took it.
 enum OrgThreadFollowUpDraft {
     nonisolated static let prefix = "thread-follow-up:"
-    /// Drafts kept for threads he left unsent, besides the one in hand.
-    nonisolated static let kept = 10
+    /// Drafts kept for threads he left unsent, besides the one in hand. Past it they go by their key, not their age,
+    /// so it stands far over what he can leave: every box of every card keeps its own.
+    nonisolated static let kept = 200
 
     nonisolated static func key(nodeId: String, threadId: String) -> String { "\(prefix)\(nodeId)/\(threadId)" }
     /// The thread of node `nodeId` whose card, or a conversation on it, keeps its words under `key`; nil: another's.

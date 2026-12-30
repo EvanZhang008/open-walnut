@@ -186,9 +186,73 @@ enum ChatCardPieces {
         return message.cards == nil ? read(message.text) : cut(message.text, message.cards)
     }
 
+    /// The server holds the row: its time is the server's, not this phone's.
+    static func isSaved(_ message: ChatMessage) -> Bool {
+        !message.id.hasPrefix("provisional-") && !message.id.hasPrefix(sentRun)
+    }
+    private static let sentRun = "sent-run-"
+
     /// The cheap look, for every row of every build: the row says its cards, or it is the part of a running
     /// turn that a message sent meanwhile closed (`SessionSentRuns`), the one row kept as written.
     static func mayHold(_ message: ChatMessage) -> Bool {
-        message.kind == nil && !message.isUser && (message.cards != nil || message.id.hasPrefix("sent-run-"))
+        message.kind == nil && !message.isUser && (message.cards != nil || message.id.hasPrefix(sentRun))
+    }
+}
+
+/// The threads whose parts replies hold, asked on every build and every update of the page: a saved row says
+/// them itself, and a text is read for its card lines once for each it holds.
+struct ChatCardNames {
+    private var kept: [String: (text: String, threads: [String])] = [:]
+    private var live = (text: "", line: 0, threads: Set<String>())
+    /// How often a text was read whole.
+    private(set) var reads = 0
+
+    /// Those of a message that is no longer live, in no order that matters.
+    mutating func of(_ m: ChatMessage) -> [String] {
+        guard ChatCardPieces.mayHold(m) else { return [] }
+        if let cards = m.cards { return cards.map(\.thread) }
+        if let had = kept[m.id], had.text == m.text { return had.threads }
+        reads += 1
+        let found = ChatCardPieces.threads(in: m.text).sorted()
+        kept[m.id] = (m.text, found)
+        return found
+    }
+
+    /// Those of the reply being written. It only grows, so they change by a card line alone: it is read again
+    /// when the line that was last, or one since, has the start of one.
+    mutating func of(live text: String) -> Set<String> {
+        guard !text.isEmpty else { live = ("", 0, []); return [] }
+        let was = live.text.utf8, now = text.utf8
+        if was.count == now.count, live.text == text { return live.threads }
+        let grew = now.count > was.count && !live.text.isEmpty && Self.meets(was, now)
+        let from = grew ? now.index(now.startIndex, offsetBy: live.line) : now.startIndex
+        let tail = now[from...], tag = Self.lastTag(tail)
+        if !grew || tag != nil {
+            reads += 1
+            live.threads = ChatCardPieces.threads(in: text)
+        }
+        // On from the last line, or from a card line that has not closed yet.
+        let open = tag.flatMap { tail[$0...].contains(UInt8(ascii: ">")) ? nil : $0 }
+        live.text = text
+        live.line = now.distance(from: now.startIndex, to: open ?? tail.lastIndex(of: UInt8(ascii: "\n")) ?? from)
+        return live.threads
+    }
+
+    private static let tag = Array("<\(CardTagLines.name)".utf8)
+    /// Where the last card line in the end of a text starts, one that came in part only among them.
+    private static func lastTag(_ tail: Substring.UTF8View) -> String.Index? {
+        var end = tail.endIndex
+        while let at = tail[..<end].lastIndex(of: UInt8(ascii: "<")) {
+            let there = tail[at...].prefix(tag.count)
+            if there.elementsEqual(tag.prefix(there.count)) { return at }
+            end = at
+        }
+        return nil
+    }
+
+    /// The text goes on where it stood (a long one may lose its head as it grows).
+    private static func meets(_ was: String.UTF8View, _ now: String.UTF8View) -> Bool {
+        let n = min(32, was.count), end = now.index(now.startIndex, offsetBy: was.count)
+        return was.suffix(n).elementsEqual(now[now.index(end, offsetBy: -n)..<end])
     }
 }

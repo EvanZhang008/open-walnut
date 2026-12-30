@@ -140,7 +140,7 @@ struct TimelineCardFootLine: View {
     var writing = false
 
     var body: some View {
-        let words = writing ? "" : ComposerDrafts.shared.draft(foot.draftKey).trimmingCharacters(in: .whitespacesAndNewlines)
+        let words = writing || !foot.tellsDraft ? "" : ComposerDrafts.shared.draft(foot.draftKey).trimmingCharacters(in: .whitespacesAndNewlines)
         Text(words.isEmpty ? foot.line : "Not sent yet: \(words)")
             .font(.footnote)
             .foregroundStyle(Theme.secondaryOnCard)

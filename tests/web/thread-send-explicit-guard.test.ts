@@ -33,7 +33,7 @@ const THREAD_SENDS: Record<string, { n: number; why: string }> = {
   'web/src/components/org/thread-follow-up-send.ts': { n: 3, why: 'replyBelow, the one sender of a card of a task below (its call of the route, and leaderFollowUp\'s of it for a reference card), and threadFollowUp: the one sender every thread card Follow up box goes through (the card\'s field and each box\'s), on the thread of that card' },
   'web/src/hooks/useSessionSend.ts': { n: 2, why: 'a send its caller gave a thread carries its pictures with it, and Retry of a failed send names the thread its first try named' },
   'ios-native/Walnut/Views/Org/OrgThreadsView.swift': { n: 1, why: 'a thread card\'s Follow up box' },
-  'ios-native/Walnut/Views/Org/OrgThreadsSends.swift': { n: 1, why: 'what that box and a card\'s option buttons send, on the lighter page too' },
+  'ios-native/Walnut/Views/Org/OrgThreadsStore+Card.swift': { n: 1, why: 'the one sender of a thread\'s card: its box and its option buttons, on the Threads page, on the lighter one and on the card in the chat' },
   'ios-native/Walnut/Views/Org/OrgThreadsStore.swift': { n: 2, why: 'the store behind those two: it announces the Follow up, then sends it' },
 }
 

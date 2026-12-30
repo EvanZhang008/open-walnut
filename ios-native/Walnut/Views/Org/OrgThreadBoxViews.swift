@@ -756,6 +756,8 @@ struct OrgThreadBoxRow: View {
                         .disabled(busy)
                         .accessibilityLabel("Acknowledge this message")
                         .accessibilityIdentifier("org.thread.box.ack")
+                    } else {
+                        ackUndo(small: true)
                     }
                 }
             } else {
@@ -812,11 +814,15 @@ struct OrgThreadBoxRow: View {
                 .accessibilityLabel("Acknowledge this message")
                 .accessibilityIdentifier("org.thread.box.ack")
                 .modifier(OrgAckFocus(focus: focus, key: box.key, hidden: readable == nil))
-                .overlay(alignment: .trailing) {
-                    if boxStayed, !boxFollowed, let id = box.ack?.id, let undo, undoBoxes.contains(id) {
-                        OrgAckUndoKey { undo(id) }.fixedSize()
-                    }
-                }
+                .overlay(alignment: .trailing) { ackUndo(small: false) }
+        }
+    }
+
+    /// His Undo of the Acknowledge he pressed here, where that key stood.
+    @ViewBuilder
+    private func ackUndo(small: Bool) -> some View {
+        if boxStayed, !boxFollowed, let id = box.ack?.id, let undo, undoBoxes.contains(id) {
+            OrgAckUndoKey(small: small) { undo(id) }.fixedSize()
         }
     }
 

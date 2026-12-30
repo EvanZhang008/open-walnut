@@ -19,8 +19,15 @@ extension OrgThreadBoxes {
         var ack: String? = nil
         var copies: [OrgThreadAckSeen] = []
 
+        /// The name no reply holds (server box-ref.ts NO_REPLY): his words are on words the thread does not hold as a reply.
+        static let noReply = "A0"
+        /// They name a place alone: nothing there is read by them.
+        var readsNone: Bool { reply == Self.noReply }
+        /// The web's boxUnread: box `re`, and no reply of it. `card`: when the chat's card he wrote on was written.
+        static func unread(_ re: String, card: String?) -> Ref { Ref(re: re, at: card, reply: noReply) }
+
         /// What the box's own Acknowledge reads, when it draws one (nil: nothing is read).
-        var seen: OrgThreadAckSeen? { at.map { OrgThreadAckSeen(id: ack ?? re, at: $0, copies: copies) } }
+        var seen: OrgThreadAckSeen? { readsNone ? nil : at.map { OrgThreadAckSeen(id: ack ?? re, at: $0, copies: copies) } }
         /// None of a reply that said more after what his card drew then (`drew`): the server leaves it his to read.
         @MainActor
         func seen(upTo drew: String?, on t: OrgThread?) -> OrgThreadAckSeen? {
@@ -47,6 +54,13 @@ extension OrgThreadBoxes {
         let re = b.named?.re ?? b.ack?.id ?? b.messages.last?.id ?? b.key
         guard re == "opener" || re == "description" || isMessageId(re) else { return nil }
         return Ref(re: re, at: b.ack?.at, reply: b.named?.reply, ack: b.named == nil ? nil : b.ack?.id, copies: b.named?.copies ?? [])
+    }
+
+    /// When the server had all of what `b` draws (server request-replied.ts wholeAt): what is filed later is newer. Pure.
+    @MainActor
+    static func wholeAt(_ b: Box, on t: OrgThread) -> String {
+        let filed = b.ack.flatMap { OrgThreadItems.reply($0.id, on: t)?.filedAt }
+        return [b.answer?.at ?? b.at, b.answer?.filedAt, b.ack?.at, filed].compactMap { $0 }.max() ?? b.at
     }
 
     /// Server box-ref.ts BOX_MESSAGE_ID, `^tm-[a-f0-9]{6,32}$`. Pure.

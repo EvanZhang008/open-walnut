@@ -11,7 +11,7 @@ final class ChatCardsModel {
     @ObservationIgnored let threads: OrgThreadsStore
     /// How his last press on a card went, by `TimelineCards.foldKey`: a line of its foot.
     private(set) var notes: [String: String] = [:]
-    /// Why the last send from a card's box was refused, in the server's words.
+    /// Why the last send from a card's box was refused, in the server's words, by its draft.
     private(set) var refusals: [String: String] = [:]
 
     init(taskId: String, sessionId: String, threads: OrgThreadsStore? = nil) {
@@ -25,23 +25,28 @@ final class ChatCardsModel {
     @ObservationIgnored private var folded: Set<String> = []
     @ObservationIgnored private var met: Set<String> = []
     @ObservationIgnored private var facts: (named: Set<String>, of: [OrgThread], switches: [Bool], cards: [String: ChatCardFact])?
+    /// What was handed out last: made again only from other facts or notes.
+    @ObservationIgnored private var made: TimelineCards?
+    @ObservationIgnored private var names = ChatCardNames()
 
     /// The cards for the threads the page's replies name. Read in the page's body, so a thread that changes
     /// draws them again; worked out only when the names or the threads changed.
     func cards(messages: [ChatMessage], liveText: String) -> TimelineCards {
-        var named = ChatCardPieces.threads(in: liveText)
-        for m in messages where ChatCardPieces.mayHold(m) {
-            named.formUnion(m.cards?.map(\.thread) ?? Array(ChatCardPieces.threads(in: m.text)))
-        }
+        var named = names.of(live: liveText)
+        for m in messages { named.formUnion(names.of(m)) }
         let settings = ServerClientSettings.shared
         let list = threads.threads ?? [], switches = [settings.acksByReply, settings.listsNoWords, OrgKeysBelow.inForce(settings.isOn)]
         if facts == nil || facts?.named != named || facts?.of != list || facts?.switches != switches {
+            made = nil
             facts = (named, list, switches, Self.facts(named, in: list, byReply: settings.acksByReply, now: AppClock.now()))
             for fact in Set(facts!.cards.values) where met.insert(fact.threadId).inserted {
                 for a in fact.answers where a.acknowledged { folded.insert(TimelineCards.foldKey(fact.threadId, a.key)) }
             }
         }
-        return TimelineCards(taskId: taskId, facts: facts!.cards, folded: folded, notes: notes)
+        if let made, made.notes == notes { return made }
+        let cards = TimelineCards(taskId: taskId, facts: facts!.cards, folded: folded, notes: notes)
+        made = cards
+        return cards
     }
 
     /// What the chat needs of each thread named, under every id it goes by.
@@ -95,58 +100,85 @@ final class ChatCardsModel {
         }
     }
 
-    private func box(_ foot: TimelineCardFoot) -> (thread: OrgThread, box: OrgThreadBoxes.Box?)? {
-        guard let t = threads.threads?.first(where: { $0.id == foot.threadId }) else { return nil }
-        let reads = OrgThreadReads(thread: t, shared: OrgThreadModel.sharedAnswers(threads.threads ?? []), now: AppClock.now())
-        let boxes = reads.boxes(byReply: ServerClientSettings.shared.acksByReply, sent: [])
-        return (t, ((boxes?.open ?? []) + (boxes?.earlier ?? [])).first { $0.key == foot.answer })
-    }
-
     /// The Acknowledge of the very answer the card draws: that box's own write, none when newer words took its place.
     func acknowledge(_ foot: TimelineCardFoot, at: String) async {
-        guard let box = box(foot)?.box, box.ack?.at == at, let edit = OrgThreadBoxes.ackEdit(box) else { return }
+        guard let t = thread(foot.threadId), let answer = foot.answer, let box = Self.box(answer, on: t, in: threads.threads ?? []),
+              box.ack?.at == at, let edit = OrgThreadBoxes.ackEdit(box) else { return }
         notes[foot.foldKey] = nil
-        if await !threads.edit(foot.threadId, edit, tells: false) { notes[foot.foldKey] = Self.ackRefused }
+        if await !threads.edit(t.id, edit, tells: false) { notes[foot.foldKey] = Self.ackRefused }
     }
 
     static let ackRefused = "Couldn\u{2019}t acknowledge. Try again."
     static let sent = "Sent"
     static let queued = "Goes when your Mac is back"
 
-    /// His words from a card's box: to the answer it draws, by the Threads page's own send. True once they left the box.
-    func send(_ foot: TimelineCardFoot, _ text: String, _ images: [SelectedImage]) async -> Bool {
-        let card = OrgThreadFollowUpDraft.key(nodeId: taskId, threadId: foot.threadId)
-        guard let (t, box) = box(foot), OrgThreadFollowUpSends.shared.begin(card, from: foot.draftKey) else { return false }
-        defer { OrgThreadFollowUpSends.shared.end(card) }
-        refusals[foot.foldKey] = nil
-        let drew = ComposerDrafts.shared.begun(foot.draftKey) ?? t.drawn_to
-        let reach = OrgThreadItems.reach(text, pick: nil, on: t, drew: drew)
-        let outcome: OrgThreadsStore.FollowUpOutcome
-        if let ref = Self.ref(t, box, below: OrgKeysBelow.inForce(ServerClientSettings.shared.isOn)) {
-            outcome = await threads.followUpBox(t.id, sessionId: sessionId, box: ref, draftKey: foot.draftKey, text: text, images: images,
-                                                staysInPlace: true, reach: reach, drew: drew)
-        } else {
-            outcome = await threads.followUp(t.id, sessionId: sessionId, text: text, images: images, staysInPlace: true,
-                                             draftKey: foot.draftKey, reach: reach, drew: drew)
+    /// What his words from one box name, fixed as he touched it (`TimelineCardAim`): the answer his card drew then.
+    struct Aim {
+        let foot: TimelineCardFoot
+        let answer: String?
+        /// Nil: his card drew words the thread holds as no answer.
+        let ref: OrgThreadBoxes.Ref?
+        /// How far his card goes: no words written after it.
+        let cardAt: String?
+    }
+
+    func aim(_ foot: TimelineCardFoot, answer: String? = nil) -> Aim {
+        let answer = foot.answer ?? answer
+        guard let answer, let t = thread(foot.threadId), let box = Self.box(answer, on: t, in: threads.threads ?? []) else {
+            return Aim(foot: foot, answer: answer, ref: nil, cardAt: foot.rowAt)
         }
+        return Aim(foot: foot, answer: answer, ref: OrgKeysBelow.replyRef(box, reads: true),
+                   cardAt: Self.cardAt(rowAt: foot.rowAt, answered: OrgThreadBoxes.wholeAt(box, on: t)))
+    }
+
+    /// How far a card of the chat goes: to when its reply was written, and to when the thread had all of the answer it
+    /// is, which the server files a moment later. A row that is not saved yet has this phone's own time, which says
+    /// nothing: its answer's alone. Pure.
+    static func cardAt(rowAt: String?, answered: String?) -> String? {
+        guard let rowAt, let answered else { return rowAt ?? answered }
+        return OrgThreadsStore.earlier(rowAt, answered) == rowAt ? answered : rowAt
+    }
+
+    /// The thread as it is now: one that went into another answers there.
+    private func thread(_ id: String) -> OrgThread? {
+        let list = threads.threads ?? []
+        return list.first { $0.closed == nil && $0.was?.contains(id) == true } ?? list.first { $0.id == id }
+    }
+
+    static func box(_ answer: String, on t: OrgThread, in list: [OrgThread]) -> OrgThreadBoxes.Box? {
+        let boxes = OrgThreadReads(thread: t, shared: OrgThreadModel.sharedAnswers(list), now: AppClock.now())
+            .boxes(byReply: ServerClientSettings.shared.acksByReply, sent: [])
+        return ((boxes?.open ?? []) + (boxes?.earlier ?? [])).first { $0.key == answer }
+    }
+
+    /// His words from a card's box, by the Threads page's own send. `drawn`: that card as it is now. True once they
+    /// left the box.
+    func send(_ aim: Aim, drawn: TimelineCardFoot, _ text: String, _ images: [SelectedImage]) async -> Bool {
+        let answer = TimelineCardAim.answer(of: aim.foot, drawn: drawn)
+        let aim = answer == aim.answer ? aim : self.aim(aim.foot, answer: answer), key = TimelineCards.foldKey(aim.foot.threadId, aim.answer)
+        guard let t = thread(aim.foot.threadId), OrgThreadFollowUpSends.shared.begin(aim.foot.cardKey, from: aim.foot.draftKey) else { return false }
+        defer { OrgThreadFollowUpSends.shared.end(aim.foot.cardKey) }
+        refusals[aim.foot.draftKey] = nil
+        let outcome = await threads.sendFromCard(t, to: Self.ref(t, aim, in: threads.threads ?? []), sessionId: sessionId, draftKey: aim.foot.draftKey,
+                                                 text: text, images: images, cardAt: aim.cardAt, staysInPlace: true)
         switch outcome {
-        case .notSent(let words): refusals[foot.foldKey] = words
-        case .taken: notes[foot.foldKey] = Self.sent
-        case .queued: notes[foot.foldKey] = Self.queued
+        case .notSent(let words): refusals[aim.foot.draftKey] = words
+        case .taken: notes[key] = Self.sent
+        case .queued: notes[key] = Self.queued
         }
         return outcome.went
     }
 
-    /// What a send from the card names, as the Threads page names it: the answer it draws. With none, on a thread
-    /// that waits on his decision, its summary, reading nothing, so the words are never taken for the decision's
-    /// answer. Nil: a plain follow up on the thread.
-    static func ref(_ t: OrgThread, _ box: OrgThreadBoxes.Box?, below: Bool) -> OrgThreadBoxes.Ref? {
+    /// What a send from the card names, the web's `replyTargetOf`: the answer he touched. With none, the thread's
+    /// newest box and no reply of it, so nothing is read; on a thread that waits on his decision its summary, so
+    /// the words are never taken for the decision's answer. Nil: a plain follow up on the thread.
+    static func ref(_ t: OrgThread, _ aim: Aim, in list: [OrgThread]) -> OrgThreadBoxes.Ref? {
         guard t.closed == nil else { return nil }
-        if below {
-            if let box { return OrgKeysBelow.replyRef(box, reads: true) }
-            return t.state == "needs" ? .init(re: "description", at: nil) : nil
-        }
-        return OrgThreadBoxes.takesBoxInput(t) ? box.flatMap(OrgThreadBoxes.ref) : nil
+        if let ref = aim.ref { return ref }
+        guard OrgThreadBoxes.takesBoxInput(t) else { return .init(re: "description", at: nil) }
+        let boxes = OrgThreadReads(thread: t, shared: OrgThreadModel.sharedAnswers(list), now: AppClock.now())
+            .boxes(byReply: ServerClientSettings.shared.acksByReply, sent: [])
+        return boxes?.open.last { OrgThreadBoxes.ref($0) != nil }.flatMap(OrgThreadBoxes.ref).map { .unread($0.re, card: aim.cardAt) }
     }
 
     // MARK: - While the page is open
@@ -177,41 +209,56 @@ final class ChatCardsHolder {
     }
 }
 
-/// The real input box, over the foot of a card he touched: the Threads page's shape and its very field.
+/// The real input box, over the foot of a card he touched: the Threads page's shape and its very field. All it
+/// sends is for what he touched (`target`); its line and its key are its card's as it is `drawn` now.
 struct ChatCardField: View {
     let model: ChatCardsModel
-    let foot: TimelineCardFoot
+    let target: TimelineCardFoot
+    let drawn: TimelineCardFoot
     let hooks: TimelineCardField.Hooks
+    /// Kept from his touch, however often the card is drawn again.
+    @State private var aim: ChatCardsModel.Aim
     @State private var focus = 0
     /// His words went: the box lets go of the keyboard.
     @State private var went = false
 
+    init(model: ChatCardsModel, target: TimelineCardFoot, drawn: TimelineCardFoot, hooks: TimelineCardField.Hooks) {
+        self.model = model
+        self.target = target
+        self.drawn = drawn
+        self.hooks = hooks
+        _aim = State(initialValue: model.aim(target))
+    }
+
     var body: some View {
         OrgBoxFieldRow(writing: true) {
-            TimelineCardFootLine(foot: foot, writing: true)
+            TimelineCardFootLine(foot: drawn, writing: true)
         } stand: {
             EmptyView()
         } field: {
             ReplyBox(
-                placeholder: "Reply\u{2026}", draftKey: foot.draftKey, idPrefix: "chat.card.box.\(foot.threadId)",
+                placeholder: "Reply\u{2026}", draftKey: target.draftKey, idPrefix: "chat.card.box.\(target.threadId)",
                 scope: .init(selfTaskId: model.taskId, commands: true),
-                fieldLabel: "Reply to \(foot.title)", voiceBox: "thread-box-follow-up",
+                fieldLabel: "Reply to \(target.title)", voiceBox: "thread-box-follow-up",
                 draftFamily: (OrgThreadFollowUpDraft.prefix, OrgThreadFollowUpDraft.kept),
-                busy: OrgThreadFollowUpSends.shared.inFlight.contains(OrgThreadFollowUpDraft.key(nodeId: model.taskId, threadId: foot.threadId)),
+                busy: OrgThreadFollowUpSends.shared.inFlight.contains(target.cardKey),
                 failureNote: "Not sent. Your words and pictures are still here.",
                 // The box is as big as its row: a list floating over it would take no touch there.
-                requiresWords: false, listOpensBelow: true, letsGo: went, slim: true, failureWords: model.refusals[foot.foldKey], focusRequest: focus,
+                requiresWords: false, listOpensBelow: true, letsGo: went, slim: true, failureWords: model.refusals[target.draftKey], focusRequest: focus,
                 onEmpty: hooks.empty,
-                drew: { model.threads.threads?.first { $0.id == foot.threadId }?.drawn_to }
+                drew: { model.threads.threads?.first { $0.id == target.threadId }?.drawn_to }
             ) { text, images in
-                let sent = await model.send(foot, text, images)
+                let sent = await model.send(aim, drawn: drawn, text, images)
                 went = sent
+                // What went has left the draft before the rest of it may move to another.
+                if sent { ComposerDrafts.shared.taken(target.draftKey) }
+                hooks.sent()
                 return sent
             }
         } ack: {
-            TimelineCardKey(foot: foot, act: model.act)
+            TimelineCardKey(foot: drawn, act: model.act)
         } smallAck: {
-            TimelineCardKey(foot: foot, small: true, act: model.act)
+            TimelineCardKey(foot: drawn, small: true, act: model.act)
         }
         .padding(.horizontal, TimelineMetrics.hMargin)
         .fixedSize(horizontal: false, vertical: true)
