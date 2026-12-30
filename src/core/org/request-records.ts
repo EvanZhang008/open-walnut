@@ -15,6 +15,7 @@ import { drawnRequests, FIRST_POST, newestRequestAt, type DrawnRequest } from '.
 import { isTold, validReplies, type ThreadReply } from './thread-requests.js';
 import { unreadByNode } from './thread-requests-edit.js';
 import { nodeStands, pickedOf, unansweredOf, withOthers, type Status5Thread } from './thread-status5.js';
+import { markedAnswer } from './thread-said.js';
 import { snoozedNow } from './thread-view.js';
 import type { OrgThread } from './thread-types.js';
 
@@ -124,9 +125,9 @@ export function withRecords(t: OrgThread, w: RecordsWrite): OrgThread {
   // Words that answer none of his (a merge's own, or said with no name while several of his wait) make none of them had.
   const filed = [t.opener, ...msgs].flatMap(repliesOf).filter((r) => r.id && r.by !== 'human' && isNew(r.id)), wrote = filed.filter((r) => !r.noAnswer), words = new Set(wrote.map((r) => r.id!));
   // An answer to one more message of his, in words that stand there already: no message of its own, and said to him all the same.
-  const answerOf = new Map((w.was?.messages ?? []).map((m) => [m.id, m.answer]));
+  const answerOf = new Map((w.was?.messages ?? []).map((m) => [m.id, markedAnswer(m)]));
   const standsFor = (m: Msg, text: string): boolean => repliesOf(m).some((r) => r.text === text) || (m.req !== undefined && msgs.some((h) => (h.reqNode ?? '') === (m.reqNode ?? '') && repliesOf(h).some((r) => r.text === text && r.for?.includes(m.req!))));
-  const answers = new Map(w.moves ? [] : msgs.flatMap((m) => { const { id, answer: a } = m, old = answerOf.get(id); return a?.text && (a.text !== old?.text || a.at !== old?.at) && standsFor(m, a.text) ? [[id, a.at] as const] : []; }));
+  const answers = new Map(w.moves ? [] : msgs.flatMap((m) => { const { id } = m, a = markedAnswer(m), old = answerOf.get(id); return a?.text && (a.text !== old?.text || a.at !== old?.at) && standsFor(m, a.text) ? [[id, a.at] as const] : []; }));
   const saidAt = w.turnEnd ?? [...wrote.map((r) => r.at), ...answers.values()].sort().at(-1);
   // One he wrote after the agent said these words was not before it, though a turn's end files them later.
   const reached = (id: string): boolean => !unreadByNode(byId.get(id)!) && (saidAt === undefined || byId.get(id)!.at <= saidAt);
@@ -149,7 +150,7 @@ export function withRecords(t: OrgThread, w: RecordsWrite): OrgThread {
   // Words the agent wrote through an older release, which keeps no records: its Request stands as the older fields say.
   const unkept = new Set([t.opener, ...msgs].flatMap(repliesOf).flatMap((r) => (r.id && r.by !== 'human' && r.in === undefined && !isNew(r.id) ? [r.id] : [])));
   const wasHeld = new Set((w.was?.messages ?? []).flatMap((m) => (m.answer?.interim ? [m.id] : []))), lineDone = w.line?.kind === 'answer' || !!w.line?.done;
-  const holdsIt = (m: Msg): boolean => !!m.answer?.handedTo?.length || !m.answer?.text || standsFor(m, m.answer.text);
+  const holdsIt = (m: Msg): boolean => { const a = markedAnswer(m); return !!a?.handedTo?.length || !a?.text || standsFor(m, a.text); };
   const heldNow = (id: string): boolean => !wasHeld.has(id) && !lineDone && holdsIt(byId.get(id)!) && !(t.state === 'answered' && (t.lineState ?? '') > byId.get(id)!.at);
   const given = new Map<string, string>(), taken = new Set<string>(), gone = !!w.was?.movedTo || !!w.was?.mergedInto, own = new Map(gone ? [] : (w.was?.reqs ?? []).map((r) => [r.id, r]));
   const mine = (id: string): boolean => !taken.has(id) && (w.goesOn?.get(id) ?? t.id) === t.id;
