@@ -215,7 +215,7 @@ export function OneCardView({ way, wayKey, threads: listed, every, opened, root,
         } else if (left.length) {
           // His again (an Undo on the card itself), not only let go of after its minute.
           const live = new Set(ofThread(x.t).flatMap((y) => boxesIn(y.c)).flatMap((b) => (b.kind === 'decision' ? [DECISION_BOX] : b.ack ? [b.ack.id] : [])));
-          setDid((d) => (d.some((p) => p.part && p.id === x.id && live.has(p.ack!) && left.includes(p.ack!)) ? d.filter((p) => !(p.part && p.id === x.id && live.has(p.ack!) && left.includes(p.ack!))) : d));
+          setDid((d) => d.filter((p) => !(p.part && p.id === x.id && live.has(p.ack!) && left.includes(p.ack!))));
         }
       }
     }

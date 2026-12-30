@@ -262,6 +262,7 @@ export const ACK_ROWS: Record<string, Record<string, { kind: AckRowKind; why: st
   },
   // One message to him in a Request, with its own status and its own Acknowledge.
   'web/src/components/org/EachResponse.tsx': {
+    DecisionSeat: card('the Acknowledge of a decision in it, its Undo in the same place while the press waits: gone with it, in a row that keeps its height'),
     'org-response-ack': card('its own Acknowledge: gone with his press, in a row that keeps its height'),
     CardBoxMenu: card('its "..." once it is acknowledged (Mark unread), where its Acknowledge stood: never in the visit of the press, whose label stands there'),
     CardWriteFailure: card('the line saying his write was refused: by the refusal, never by an acknowledge going through'),

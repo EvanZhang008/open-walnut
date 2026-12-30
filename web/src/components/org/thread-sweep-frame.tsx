@@ -231,6 +231,7 @@ const LIGHT_ANSWER_KEY = SWEEP_ANSWER_KEYS.map((id) => `.thread-light [data-need
 const MARKED_KEY = [...SWEEP_ANSWER_KEYS, ...SWEEP_BOX_KEYS].map((id) => `button[data-testid="${id}"]`).join(', ');
 export const SWEEP_NOT_KEYS: Readonly<Record<string, string>> = {
   'org-thread-ack-all-off': 'drawn off in its place once every box is greyed: nothing to press',
+  'org-thread-decision-ack': 'closes a question without choosing: his own press on it, never what a key that reads answers does',
   'chat-thread-card-ack': 'on a card in the chat, which is in no list',
   'thread-sweep-older-ack': 'on the bar over the list, not on a card',
 };

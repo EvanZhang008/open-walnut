@@ -58,6 +58,9 @@ const KNOWN: Record<string, 'client' | 'raw' | 'local'> = {
   'components/drawing/drawing-store.ts': 'local',
   // His presses still waiting for their frame (Acknowledge, Undo, his words on a card): thread PATCHes through the client.
   'utils/write-after-paint.ts': 'client',
+  // An Acknowledge of a decision still in its ten seconds: a letter's and a Board choice's leave through the client; one on a
+  // thread is kept until the server took it (kept-writes.ts), so a send cut off by the page's end is made by the next page.
+  'components/org/ack-grace.ts': 'client',
   // A box of holding words read and then left at pagehide: its seen mark is a thread PATCH through the client.
   'components/org/thread-seen-write.ts': 'client',
 }

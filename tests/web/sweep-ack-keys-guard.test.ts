@@ -20,7 +20,7 @@ const SRC = path.resolve(__dirname, '../../web/src/components')
 const FILES = ['org', 'sessions'].flatMap((dir) => fs.readdirSync(path.join(SRC, dir)).filter((n) => n.endsWith('.tsx')).map((n) => `${dir}/${n}`))
 /** Each button's opening tag, to the `>` that closes it (an `=>` inside a handler is read past). */
 const BUTTON = /<button\b(?:=>|[^>])*>/g
-const ACK_ID = /^(?!thread-ack-stay-)(?:[a-z]+-)*ack(?:-[a-z]+)*$/ // Undo and Hide all of what he acknowledged (thread-ack-stay-*) are no Acknowledge.
+const ACK_ID = /^(?!thread-ack-stay-)(?!.*-undo$)(?:[a-z]+-)*ack(?:-[a-z]+)*$/ // Undo and Hide all of what he acknowledged (thread-ack-stay-*, *-undo) are no Acknowledge.
 
 const drawn = new Map<string, string[]>(), unnamed: string[] = []
 for (const name of FILES) {
@@ -40,7 +40,7 @@ describe('every Acknowledge a thread card draws is one the sweep knows', () => {
     expect(tag).toContain('data-testid="org-thread-x-ack"')
   })
   it('the scan finds the keys it is about', () => {
-    expect([...drawn.keys()]).toEqual(expect.arrayContaining(['org-thread-ack', 'org-thread-ack-all', 'org-thread-entry-ack', 'org-thread-compact-ack', 'org-response-ack', 'chat-thread-card-ack']))
+    expect([...drawn.keys()]).toEqual(expect.arrayContaining(['org-thread-ack', 'org-thread-ack-all', 'org-thread-entry-ack', 'org-thread-compact-ack', 'org-response-ack', 'chat-thread-card-ack', 'org-thread-decision-ack']))
   })
   it('each has an id this file can read', () => { expect(unnamed).toEqual([]) })
   it('the list names no key that is gone', () => { expect(known.filter((id) => !drawn.has(id))).toEqual([]) })

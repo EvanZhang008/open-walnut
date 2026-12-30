@@ -13,6 +13,7 @@ import { chatsOf, keepsHisLines } from './chat-card-news-helpers'
 import { discoverBrowserFixture } from './codex-test-audit'
 import { loadHome } from './draft-helpers'
 import { showTasks } from './org-view-helpers'
+import { installEventStart, type EventStartPage } from './event-start'
 import { pinPageFlags } from './page-flags'
 import { holdServerFlags, type RestoreServerFlags } from './server-flags'
 import { presetPanelDesign, setStatusSectionOpen } from './status-section-helpers'
@@ -45,7 +46,8 @@ const shot = async (page: Page, name: string) => { if (process.env.LOOK_SHOTS) a
 async function pageOf(page: Page, light: boolean) {
   const acks: string[] = []
   page.on('websocket', (ws) => ws.on('framesent', ({ payload }) => { if (String(payload).includes(DECISION_ACK_TEXT)) acks.push(String(payload)) }))
-  await page.addInitScript(() => { const w = window as unknown as { __clicks: number[] }; w.__clicks = []; window.addEventListener('click', (e) => w.__clicks.push(e.timeStamp), true) })
+  await installEventStart(page)
+  await page.addInitScript(() => { const w = window as unknown as { __clicks: number[] }; w.__clicks = []; window.addEventListener('click', (e) => w.__clicks.push((window as unknown as EventStartPage).__walnutEventStart(e).t0), true) })
   await pinPageFlags(page, { ...FLAGS, threads_light_card: light }, [])
   await isolateUiPrefs(page)
   return acks

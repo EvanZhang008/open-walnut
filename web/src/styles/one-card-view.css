@@ -13,6 +13,8 @@
 .one-card-list[data-over] :is(.org-answer-options, .org-thread-box-choices > button) { opacity: 0.5; }
 .one-card-list[data-over][inert] .org-answer-options { opacity: 1; }
 /* The foot has its room from the start, so the first thing he does moves nothing. */
+/* Its count of rows changes with his presses: read here alone, so it is not inherited and a change restyles this box only. */
+@property --rows { syntax: '*'; inherits: false; }
 .one-card-did { flex: none; display: flex; flex-direction: column; justify-content: flex-end; min-height: calc(var(--rows, 1) * 32px); padding-top: 4px; font-size: var(--font-size-sm); color: var(--fg-muted); }
 .one-card-did-one { min-width: 0; min-height: 32px; display: flex; align-items: center; gap: 8px; }
 .one-card-did-words { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

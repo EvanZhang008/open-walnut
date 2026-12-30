@@ -13,7 +13,7 @@ import { useLightCard } from './light-card';
 import { Seat } from './message-seat';
 import { ACK_WORD, UNDO_WORD } from './stay-words';
 
-const TEST_ID = 'org-thread-decision-ack', TITLE = 'Close this question without choosing';
+const TITLE = 'Close this question without choosing';
 
 /** What the row of a decision draws of its Acknowledge: the press, the Undo of one that waits, and whether he acknowledged it. */
 export interface AckSeat { press?: () => void; undo?: () => void; acked?: true }
@@ -27,9 +27,11 @@ export const useAckSeat = (): readonly [AckSeat | null, (seat: AckSeat | null) =
 /** In the row of a decision: the key every message of that card has its Acknowledge in, Undo in its place while the press waits. One key all the while, so his focus stays on it. */
 export function DecisionSeat({ seat: { press, undo } }: { seat: AckSeat }): ReactNode {
   const light = useLightCard();
+  let testId = 'org-thread-decision-ack';
   if (!press && !undo) return null;
-  if (light) return <Seat ask={press} undo={undo} waiting={false} keep={false} testId={TEST_ID} title={TITLE} />;
-  return <button type="button" className={MESSAGE_KEYS.ack} data-testid={press ? TEST_ID : 'thread-ack-stay-undo'} title={press && TITLE} onClick={press ?? undo}>{press ? 'Acknowledge' : UNDO_WORD}</button>;
+  if (light) return <Seat ask={press} undo={undo} waiting={false} keep={false} testId={testId} title={TITLE} />;
+  if (!press) testId = 'thread-ack-stay-undo';
+  return <button type="button" className={MESSAGE_KEYS.ack} data-testid={testId} title={press && TITLE} onClick={press ?? undo}>{press ? 'Acknowledge' : UNDO_WORD}</button>;
 }
 
 /**
