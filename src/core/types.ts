@@ -4118,6 +4118,9 @@ export interface EngineSwitchState {
   /** The old session's queued messages go with it instead of holding it for their turn (EngineSwitchRequest
    *  queueRides: a resume held for a Mac). An older Walnut ignores it and waits for their turn, as for any switch. */
   queue_rides?: true;
+  /** The asker goes ahead although the target reads signed out or out of disk (transfer/move-check.ts): kept for
+   *  the look right before the old session stops. An older Walnut has no such look and ignores it. */
+  override_readiness?: true;
   /** A failed move that carried the records: its refusal's code (agents-follow.ts reads whether a try may pass). */
   error_code?: string;
   /** A failed run that had stopped the old session first (a move retires it before it prepares) and then put it back

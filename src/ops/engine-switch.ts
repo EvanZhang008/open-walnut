@@ -99,6 +99,8 @@ defineOp({
     team: z.boolean().optional().describe('Move every open task under this one too'),
     user_request: z.string().optional().describe('The user\'s words asking for the move, quoted (recorded with it)'),
     reason: z.string().max(200).optional().describe('Why, in a few words ("to run browser tests"): the session shows who asked and why, so the user never reads it as their own doing'),
+    check_only: z.boolean().optional().describe('Move nothing: answer what the move would meet there. `blockers` refuse it (host away, engine missing or signed out, disk full), `warnings` do not (busy, or what that host lacks of the task\'s MCP servers, instructions, hooks, plugins, skills and tools: `gaps`), `unknown` could not be read'),
+    override_readiness: z.boolean().optional().describe('Move although the host reads signed out or out of disk (a blocker marked `overridable`): only when you know that reading is wrong'),
     wait_ms: z.number().int().min(0).max(180_000).optional().describe('How long to wait for the move before answering "moving" (default 25000)'),
   },
   bind: { method: 'POST', path: '/tasks/:id/move' },
@@ -112,6 +114,11 @@ defineOp({
 function moveOutcome(body: unknown): unknown {
   const b = (body ?? {}) as Record<string, unknown>;
   const id = String(b.taskId ?? '');
+  if (typeof b.canMove === 'boolean') {
+    const said = [b.blockers, b.warnings, b.unknown].flatMap((l) => (Array.isArray(l) ? l as Array<{ words?: unknown }> : [])).map((f) => String(f.words ?? '')).join(' ');
+    return withOutcome(b, `Nothing moved. Task ${id} ${b.canMove ? 'can' : 'cannot'} move to ${String(b.hostName ?? 'that host')} now.${said ? ` ${said}` : ' Nothing it has now is missing there.'}`,
+      b.canMove ? 'task_move without check_only moves it.' : 'Put the blocker right on that host, or pick another host (host_load).');
+  }
   const where = String(b.host ?? 'the new host') === '__local__' ? thisMachine(answerPlatform()) : String(b.host ?? 'the new host');
   const team = Array.isArray(b.team) && b.team.length ? ` ${b.team.length} task(s) under it follow, one after another.` : '';
   if (b.state === 'pending') {

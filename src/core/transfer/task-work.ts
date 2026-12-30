@@ -27,6 +27,7 @@ import { copyPack, transfersDir, workspaceInstructions, type MovedWorkspace } fr
 import type { PackedFile, PackMeta, PackReply, ScanReply } from './daemon-transfer-client.js';
 import { readHostProfile, repoKey } from '../hosts/host-profile.js';
 import { interruptedByShutdown } from '../server-stopping.js';
+import { MOVE_MIN_FREE_BYTES } from './move-room.js';
 import { copyNow, earlierPiece } from './move-resume.js';
 import { packAgainstTarget, setUpFrom } from './target-base.js';
 import { ownFiles } from './own-files.js';
@@ -148,6 +149,9 @@ export interface MoveTaskWorkOptions {
   /** Folders outside the task directory that are all the task's own (its isolated workspace, core/workspaces):
    *  the session's folder inside one rides whole, as a repository of the task directory does, never as a shared checkout. */
   ownRoots?: readonly string[];
+  /** The target's free disk is not asked: the asker went ahead over it, or an earlier run of this move passed it
+   *  and has used some of it since. */
+  anyRoom?: boolean;
 }
 
 /**
@@ -168,6 +172,22 @@ export async function firstStepOn<T>(host: string, step: () => Promise<T>): Prom
     stopping: () => new TransferServerStoppingError(host),
     away: () => new TaskWorkError(`${host === LOCAL_HOST ? thisMachine() : host} could not be reached for ${Math.round(FIRST_STEP_LINK_WAIT_MS / 60_000)} minutes`, 502, 'host_unreachable'),
   });
+}
+
+/**
+ * The packed work's size against the target's free disk, before a byte is copied: the check before the move
+ * (move-check.ts) cannot know the size. The archives land there and are unpacked beside themselves, a
+ * compressed one larger than it was. A disk that could not be read refuses nothing.
+ */
+async function refuseNoRoom(client: Pick<typeof import('./daemon-transfer-client.js'), 'probeHostLoad'>, host: string, dir: string, bytes: number): Promise<void> {
+  const load = await client.probeHostLoad(host, { path: dir }).catch((err: unknown) => {
+    if (interruptedByShutdown(err)) throw err;
+    return null;
+  });
+  const need = bytes * 3 + MOVE_MIN_FREE_BYTES;
+  if (typeof load?.diskFreeBytes !== 'number' || load.diskFreeBytes >= need) return;
+  const gb = (n: number) => `${(n / 1024 ** 3).toFixed(1)} GB`;
+  throw new TaskWorkError(`${host === LOCAL_HOST ? thisMachine() : host} has ${gb(load.diskFreeBytes)} of free disk and setting the work up there needs about ${gb(need)}: nothing was copied`, 409, 'disk_full');
 }
 
 async function moveWork(opts: MoveTaskWorkOptions): Promise<MovedWork> {
@@ -317,6 +337,7 @@ async function moveWork(opts: MoveTaskWorkOptions): Promise<MovedWork> {
       throw err;
     }
   };
+  if (!opts.anyRoom) await refuseNoRoom(client, targetHost, targetTaskDir, packed.reduce((n, p) => n + p.pack.files.reduce((m, f) => m + f.size, 0), 0));
   for (const [i, p] of packed.entries()) {
     // What a run this server's stop cut short left of this piece (move-resume.ts).
     const earlier = earlierPiece({ done: opts.done, inDoubt: opts.inDoubt, piece: p.piece, meta: p.pack.meta, targetTaskDir, present });

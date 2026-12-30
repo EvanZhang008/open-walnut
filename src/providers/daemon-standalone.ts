@@ -7319,7 +7319,8 @@ const hostCommandAnswers: Answers<WsOf> = {
   'transfer.apply': hostLocal('transfer.apply', (cmd) => transferPack.apply(cmd), true),
   'transfer.clear': hostLocal('transfer.clear', (cmd) => transferPack.clear(cmd), true),
   'transfer.recent': hostLocal('transfer.recent', (cmd) => transferPack.recent(cmd)),
-  'host.facts': hostLocal('host.facts', (cmd) => hostFacts.facts(cmd)),
+  // `{setup: true}` ('host-setup-v1') answers the account's agent setup alone, by name (HostSetup).
+  'host.facts': hostLocal('host.facts', async (cmd) => (cmd.setup === true ? { setup: await hostFacts.setup(cmd) } : hostFacts.facts(cmd))),
   'host.load': hostLocal('host.load', (cmd) => hostFacts.load(cmd)),
   'host.endpoint': hostLocal('host.endpoint', (cmd) => hostFacts.endpoint(cmd)),
   // 'host-vitals-v1' (host-vitals-core.ts): now (CPU, load, memory, uptime) and the

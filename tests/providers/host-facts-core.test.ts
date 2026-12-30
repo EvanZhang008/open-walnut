@@ -423,3 +423,57 @@ describe('a leader-switch rehearsal\'s B (WALNUT_REHEARSAL_OFFLINE=1) connects t
     expect(o.seen.length).toBeGreaterThanOrEqual(2)
   })
 })
+
+// 'host-setup-v1': what the account's agent sessions are set up with, for a move to compare two hosts.
+describe('host.facts {setup} (host-setup-v1)', () => {
+  const SECRET = 'tok-must-never-leave-the-host'
+  const WIDE = { probeMs: 600_000, imdsMs: 600_000, totalMs: 600_000 }
+  const at = (h: string) => make({ env: { PATH: bin }, home: h, timeouts: WIDE, sha256: (t) => `sha-${t.length}` })
+
+  it('names everything a session there has, and no value of any of it', async () => {
+    const h = path.join(tmp, 'setup-home')
+    const put = (rel: string, text: string) => { fs.mkdirSync(path.dirname(path.join(h, rel)), { recursive: true }); fs.writeFileSync(path.join(h, rel), text) }
+    put('.claude.json', JSON.stringify({ mcpServers: { chat: { env: { TOKEN: SECRET } } }, projects: { '/w/marina': { mcpServers: { local: { command: SECRET } } } } }))
+    put('.claude/settings.json', JSON.stringify({
+      env: { MY_TOKEN: SECRET }, enabledPlugins: { 'a@m': true, 'b@m': false },
+      hooks: { PreToolUse: [{ matcher: 'Bash', hooks: [{ type: 'command', command: `KEY=${SECRET}.py python3 ~/.claude/hooks/guard.py --token=${SECRET}.sh` }, { type: 'command', command: `curl -H ${SECRET} https://example.invalid` }] }] },
+    }))
+    put('.claude/CLAUDE.md', `rules ${SECRET}`)
+    put('.claude/rules/tone.md', SECRET)
+    put('.claude/skills/deploy/SKILL.md', SECRET)
+    put('.claude/skills/not-a-skill/readme.md', '')
+    put('.claude/agents/reviewer.md', SECRET)
+    put('.claude/commands/ship.md', SECRET)
+    put('.codex/config.toml', `[mcp_servers.jira]\ncommand = "x"\n[mcp_servers.jira.env]\nTOKEN = "${SECRET}"\n[mcp_servers."two words"]\n`)
+    put('.config/gh/hosts.yml', SECRET)
+    const r = await at(h).setup({ setup: true, cwd: '/w/marina/' })
+    expect(r).toEqual({
+      claude: {
+        memory: { sha: `sha-${`rules ${SECRET}`.length}`, bytes: `rules ${SECRET}`.length }, rules: ['tone'],
+        hooks: [{ event: 'PreToolUse', name: 'guard.py' }, { event: 'PreToolUse', name: 'command' }],
+        plugins: ['a@m'], skills: ['deploy'], agents: ['reviewer'], commands: ['ship'], env: ['MY_TOKEN'], mcp: [{ name: 'chat' }], folderMcp: ['local'],
+      },
+      codex: { memory: null, mcp: ['jira', 'two words'] },
+      logins: { gh: true, aws: false },
+      tools: ['cargo', 'git', 'go', 'java', 'node', 'npm'],
+    })
+    expect(JSON.stringify(r)).not.toContain(SECRET)
+  })
+
+  it('a settings file that cannot be parsed leaves the part out: not known, never nothing', async () => {
+    const h = path.join(tmp, 'broken-home')
+    fs.mkdirSync(h)
+    fs.writeFileSync(path.join(h, '.claude.json'), '{ half')
+    const r = await at(h).setup({})
+    expect(r.claude).toBeUndefined()
+    expect(r.codex).toBeDefined()
+  })
+
+  it('an account with nothing set up answers empty lists, not an error', async () => {
+    const h = path.join(tmp, 'bare-home')
+    fs.mkdirSync(h)
+    const r = await at(h).setup({})
+    expect(r.claude).toMatchObject({ memory: null, hooks: [], mcp: [], skills: [], folderMcp: [] })
+    expect(r.logins).toEqual({ gh: false, aws: false })
+  })
+})

@@ -149,7 +149,7 @@ export interface FollowDeps {
 const LOCAL = new Set(['', '__local__']);
 const norm = (h: string | null | undefined) => (h && !LOCAL.has(h) ? h : '__local__');
 /** Failures a later try may get past (a start that failed, a cut run, a move already under way, an old session whose host did not confirm its stop yet). */
-const RETRY_CODES = new Set(['start_failed', 'move_failed', 'server_restarting', 'switch_in_progress', 'switch_pending', 'host_unreachable', 'queue_not_stored', 'old_session_live']);
+const RETRY_CODES = new Set(['start_failed', 'move_failed', 'server_restarting', 'switch_in_progress', 'switch_pending', 'host_unreachable', 'queue_not_stored', 'old_session_live', 'disk_full']);
 const MAX_TRIES = 3;
 const LINK_WAIT_MS = 30_000;
 const POLL_MS = 5_000;

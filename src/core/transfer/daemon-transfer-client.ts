@@ -18,7 +18,7 @@ import { DaemonNeedsUpgradeError } from '../daemon-file-reader.js'
 import { TRANSCRIPT_FIND_DEPTH } from '../claude-config-dir.js'
 import type { PackReply, PackMeta, PackFile, PackUntracked, ScanReply, ApplyReply, ClearReply, PackedFile, RecentReply } from '../../providers/transfer-pack-core.js'
 import type { WritePartReply, ReachReply, FetchReply, FetchFileResult } from '../../providers/transfer-core.js'
-import type { HostFacts, HostLoad, ModelEndpointProbe } from '../../providers/host-facts-core.js'
+import type { HostFacts, HostLoad, HostSetup, ModelEndpointProbe } from '../../providers/host-facts-core.js'
 import { MAX_UPLOAD_FRAME_BYTES } from '../../providers/ssh-upload-budget.js'
 import { linkFailureKind, markLinkFailure } from '../../providers/link-failure.js'
 import { requestNotSent } from '../session-channel/leader-links.js'
@@ -27,7 +27,7 @@ import { DIAL_WAIT_MS, awaitLink, awakeStopwatch, currentLinkWait, linkPollMs } 
 import { partRetry } from './part-retry.js'
 import { interruptedByShutdown, isServerStopping } from '../server-stopping.js'
 
-export type { PackReply, PackMeta, PackFile, PackUntracked, ScanReply, ApplyReply, ClearReply, PackedFile, WritePartReply, ReachReply, FetchReply, FetchFileResult, HostFacts, HostLoad, ModelEndpointProbe }
+export type { PackReply, PackMeta, PackFile, PackUntracked, ScanReply, ApplyReply, ClearReply, PackedFile, WritePartReply, ReachReply, FetchReply, FetchFileResult, HostFacts, HostLoad, HostSetup, ModelEndpointProbe }
 
 export const TRANSFER_CAPABILITY = 'transfer-v1'
 export const WRITE_PART_CAPABILITY = 'fs-write-part-v1'
@@ -506,6 +506,23 @@ export async function restoreTranscriptOn(host: string, sid: string): Promise<st
 /** What `host` is (OS, toolchains, cloud, ...); `network:false` skips the network probes. */
 export function probeHostFacts(host: string, opts: { network?: boolean } = {}): Promise<HostFacts> {
   return call<HostFacts>(host, HOST_FACTS_CAPABILITY, 'host.facts', { ...opts }, FACTS_RPC_MS)
+}
+
+export const HOST_SETUP_CAPABILITY = 'host-setup-v1'
+
+/** What the account's agent sessions are set up with on `host`, by name (`cwd`: its folder's own MCP servers too). */
+export async function probeHostSetup(host: string, opts: { cwd?: string; timeoutMs?: number } = {}): Promise<HostSetup> {
+  const r = await call<{ setup: HostSetup }>(host, HOST_SETUP_CAPABILITY, 'host.facts', { setup: true, ...(opts.cwd ? { cwd: opts.cwd } : {}) }, opts.timeoutMs ?? FACTS_RPC_MS)
+  return r.setup
+}
+
+/** Resolves when `host` has a link (dialled, and waited for inside a link wait); throws the error a host away gives. */
+export async function assertHostLinked(host: string): Promise<void> {
+  if (isServerStopping()) throw new TransferServerStoppingError(host)
+  let conns = await resolver(host)
+  const wait = currentLinkWait()
+  if (conns.length === 0 && wait) conns = await awaitLink(host, wait.ms, resolver, () => new TransferServerStoppingError(host))
+  if (conns.length === 0) throw noLink(host, wait?.ms ?? 0)
 }
 
 export interface RelayOptions {

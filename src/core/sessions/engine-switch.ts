@@ -65,7 +65,7 @@ import { cutMoveDecided, inFlight, inLine, isSwitching, movingFrom, switchingFro
 export { isSwitching, movingFrom, switchingFrom };
 import { settingPreflight, settingRefusal } from './engine-switch-setting.js';
 import { carriesRecords, carryForMove, carryRecordsWanted, stopInDoubtStart } from './engine-switch-records.js';
-import { MOVE_LINK_WAIT_MS, noLinkWait, withLinkWait } from '../transfer/link-wait.js';
+import { FIRST_STEP_LINK_WAIT_MS, MOVE_LINK_WAIT_MS, noLinkWait, withLinkWait } from '../transfer/link-wait.js';
 import { errClause, clause } from '../../utils/format.js';
 import { homeWritesStopped } from '../../lib/leader-clocks.js';
 import {
@@ -85,7 +85,7 @@ export class EngineSwitchError extends Error {
     this.name = 'EngineSwitchError';
   }
 }
-const switchError = (message: string, status: number, code: string): EngineSwitchError => new EngineSwitchError(message, status, code);
+const switchError = (message: string, status: number, code: string, detail?: Record<string, unknown>): EngineSwitchError => new EngineSwitchError(message, status, code, detail);
 
 /**
  * A start refused because the engine's CLI is not signed in on the host: said as that sign-in, in
@@ -117,6 +117,8 @@ export interface EngineSwitchRequest {
    *  host and engine it is what makes the switch a new session in that folder; on a move the work is still set
    *  up under the task directory, and the session runs in this folder. Unset: the old folder, or the move's. */
   cwd?: string;
+  /** Move although the target reads signed out or out of disk (transfer/move-check.ts `overridable`). */
+  overrideReadiness?: boolean;
   /** Start the new session from a handoff brief instead of the carried conversation (a transfer's brief mode). */
   brief?: boolean;
   /** The text the new session receives after the carried context (image refs and reference cards included).
@@ -485,6 +487,12 @@ async function switchFrom(req: EngineSwitchRequest, task: Task): Promise<EngineS
   await refuseUnofferedModel(engine, req.model, host, old.cwd ?? await cwdHere(task));
   const waiting = task.engine_switch?.state === 'pending' ? task.engine_switch : undefined;
   const busy = lost ? false : await sessionBusy(old, { queue: !req.queueRides });
+  // A host that cannot take the work is refused now, with nothing touched (transfer/move-check.ts).
+  if (move) {
+    const { moveRefusal } = await import('../transfer/move-check.js');
+    const refused = await moveRefusal({ host, fromHost: oldHost, engine, later: busy || !!req.inLine, ...(req.overrideReadiness ? { override: true } : {}) }, switchError);
+    if (refused) throw refused;
+  }
   const now = !move && req.callerSid !== old.claudeSessionId && (req.when ?? (req.callerSid ? 'turn_end' : 'now')) === 'now';
   if (waiting && waiting.from_session_id === old.claudeSessionId && busy && (!now || (waiting.message && message))) {
     throw new EngineSwitchError(
@@ -528,6 +536,7 @@ async function switchFrom(req: EngineSwitchRequest, task: Task): Promise<EngineS
     ...(req.brief ? { brief: true as const } : {}),
     ...(move ? { move: true, from_host: oldHost, ...(old.cwd ? { from_cwd: old.cwd } : {}), ...(await carryRecordsWanted(req.carryRecords) ? { carry_records: true } : {}) } : {}),
     ...(req.queueRides ? { queue_rides: true as const } : {}),
+    ...(move && req.overrideReadiness ? { override_readiness: true as const } : {}),
     ...(lost ? { from_host_lost: lost } : {}),
     ...(req.userWords?.trim() ? { user_words: req.userWords.trim().slice(0, 2000) } : {}),
     ...(req.reason?.trim() ? { reason: req.reason.trim().slice(0, 200) } : {}),
@@ -797,6 +806,18 @@ async function execute(taskId: string, state: EngineSwitchState, opts: SwitchRun
   // A check that breaks judges nothing: the start below still refuses what the setting refuses.
   const setting = await settingPreflight({ engine, host }, { engine: old.engine, move: !!state.move }, switchError).catch(() => null);
   if (setting) throw await fail(taskId, state, setting.words, setting.as);
+  // The target looked at once more: hours can pass between the ask and the turn's end. A link that dropped
+  // is waited for here, while the old session is still whole, not after its stop.
+  if (state.move) {
+    try {
+      const { moveRefusal } = await import('../transfer/move-check.js');
+      const refused = await withLinkWait(FIRST_STEP_LINK_WAIT_MS, () => moveRefusal(
+        { host, fromHost: normalizeHost(old.host), engine, ...(state.override_readiness ? { override: true } : {}) }, switchError));
+      if (refused) throw refused;
+    } catch (err) {
+      throw await fail(taskId, state, err);
+    }
+  }
   log.session.info('engine switch: starting', { taskId, switchId: state.id, from: old.claudeSessionId, fromEngine: resolveEngine(old.engine), to: engine, host });
   // Walnut's status question to the old session: none starts now, one in flight finishes first.
   const { settleStatusQuestion } = await import('./status-question.js');
@@ -1106,6 +1127,7 @@ async function prepare(task: Task, old: SessionRecord, rows: SessionRecord[], st
     const work = await moveTaskWork({
       task, session: old, sourceHost: oldHost, targetHost: host, moveId: `xf-${state.id.replace(/^es-/, '')}`, ...(leftOnTarget ? { leftOnTarget } : {}),
       ...(wsRoot ? { ownRoots: [wsRoot] } : {}),
+      ...(state.override_readiness || state.interrupted ? { anyRoom: true } : {}),
       // What a run a server stop cut short set up, or was setting up: kept, or set up again in place, never made beside it.
       ...(state.interrupted?.applied?.length ? { done: state.interrupted.applied } : {}),
       ...(state.interrupted?.in_doubt?.length ? { inDoubt: state.interrupted.in_doubt } : {}),
@@ -1120,6 +1142,10 @@ async function prepare(task: Task, old: SessionRecord, rows: SessionRecord[], st
       : work.summary;
     clearable = work;
     leftCopies = work.leftCopies;
+    // What the new host is not set up with, told to the new session and kept with the result.
+    const { setupLine } = await import('../transfer/move-check.js');
+    const lacks = await setupLine(oldHost, host, engine, old.cwd ?? undefined);
+    if (lacks) moved = [...moved, lacks];
     moveMeta = {
       fromHost: label(oldHost), toHost: label(host), ...(old.cwd ? { fromCwd: old.cwd } : {}), cwd: work.cwd,
       work: moved, steps: work.pieces.filter((p) => p.steps).map((p) => `### ${p.dest}\n${p.steps}`),

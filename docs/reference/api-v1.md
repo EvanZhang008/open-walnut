@@ -3393,8 +3393,20 @@ host never takes a recorded folder of another machine (the task's or its lead's 
 the project's `default_cwd` of another default host): it runs in the task's own
 directory on that host.
 
+- `GET /api/v1/tasks/:id/move-check?host=<alias>&engine=` (additive, 2026-12) → `200 {
+  taskId, host, hostName, fromHost, fromHostName, engine, checkedAt, canMove, blockers,
+  warnings, unknown }`: what the move would meet, asked before it; it changes nothing.
+  Each entry is `{ code, words, commands?, overridable?, gaps?, signIn? }`. `blockers`
+  (the move is refused): `host_unreachable`, `engine_not_on_host`, `engine_signed_out`,
+  `disk_full`. `warnings` (it goes ahead): `host_busy`, `disk_low`, `engine_outdated`,
+  `setup` with `gaps: [{ kind, names, state?, words }]`, what the task has now and that
+  host lacks (`kind`: `mcp`, `mcp_folder`, `instructions`, `rules`, `hooks`, `plugins`,
+  `skills`, `agents`, `commands`, `env`, `login`, `tools`; names only, never a value).
+  `unknown` could not be read and never means fine: `sign_in_unknown`, `load_unknown`,
+  `setup_unknown`. Refusals as the move's own (`400 host_required`, `400 unknown_host`,
+  `400 same_host`, `403 host_revoked`, `409 no_conversation`).
 - `POST /api/v1/tasks/:id/move { host, text?, engine?, model?, team?, wait_ms?,
-  user_request? }` → `200 { state: "done", taskId, sessionId, host, fromHost,
+  user_request?, override_readiness?, check_only? }` (`check_only: true` moves nothing and answers as `move-check`) → `200 { state: "done", taskId, sessionId, host, fromHost,
   moved: [one line per piece], carriedTurns, ... }`, `202 { state: "pending" }`
   (its turn ends first) or `202 { state: "moving" }` (still copying after
   `wait_ms`, default 25000; `wait_ms: 0` answers `202 { state: "switching" }`
@@ -3402,7 +3414,9 @@ directory on that host.
   `team: true` moves every open task under it too,
   one after another (`team: [{ taskId, title }]`). Refusals: `400 host_required`,
   `400 unknown_host`, `400 same_host`, `409 no_conversation` (start it with a host
-  instead), `409 engine_not_on_host`, `409
+  instead), a blocker of the check above (`409` with its code and `blockers`, asked before the old
+  session stops and again when a waiting move runs; `override_readiness: true` passes the
+  `overridable` ones), `409 engine_not_on_host`, `409
   switch_in_progress`, `409 daemon_upgrade_required`, `502 target_task_dir`,
   `502 start_failed` (the task stays where it was), `409 sign_in_required` (as for
   switch-engine, its `error` then says where the copied work stays). `Task.engine_switch` carries

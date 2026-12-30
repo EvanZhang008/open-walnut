@@ -93,6 +93,12 @@ describe('standalone daemon (bun)', () => {
     expect(facts.ok).toBe(true)
     expect(facts).toMatchObject({ os: { platform: process.platform }, home, cloud: null, internet: null })
     expect(Object.keys(facts.tools as object)).toContain('git')
+    // 'host-setup-v1': the account's agent setup alone, an instructions file as a hash.
+    fs.mkdirSync(path.join(home, '.claude'), { recursive: true })
+    fs.writeFileSync(path.join(home, '.claude', 'CLAUDE.md'), 'be brief')
+    const setup = await rpc({ cmd: 'host.facts', setup: true })
+    expect(setup.os).toBeUndefined()
+    expect(setup.setup).toMatchObject({ claude: { memory: { sha: crypto.createHash('sha256').update('be brief').digest('hex'), bytes: 8 }, mcp: [] }, tools: expect.arrayContaining(['git']) })
 
     const body = crypto.randomBytes(3000)
     const sha = crypto.createHash('sha256').update(body).digest('hex')

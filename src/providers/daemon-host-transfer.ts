@@ -113,6 +113,7 @@ export function createDaemonHostTransfer<W extends object>(deps: DaemonHostTrans
   const hostFacts = createHostFacts({
     fs, os, execFile: execFile as unknown as HostFactsDeps['execFile'], http, https,
     env: daemonEnv, home: HOME_DIR, platform: process.platform, arch: process.arch,
+    sha256: (text) => crypto.createHash('sha256').update(text).digest('hex'),
   })
   // The minute ledger lives under HOME beside the streams, so it outlives a reboot
   // (/tmp does not); an isolated daemon keeps it inside its own throwaway dir.

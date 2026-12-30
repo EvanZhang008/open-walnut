@@ -27,8 +27,8 @@ import type fsType from 'node:fs'
 import type osType from 'node:os'
 import type httpType from 'node:http'
 import { psProgram } from '../utils/ps-program.js'
-import type { HostFacts } from './host-facts-types.js'
-export type { HostFacts } from './host-facts-types.js'
+import type { HostFacts, HostSetup } from './host-facts-types.js'
+export type { HostFacts, HostSetup } from './host-facts-types.js'
 
 export interface HostFactsDeps {
   fs: typeof fsType
@@ -42,6 +42,8 @@ export interface HostFactsDeps {
   home: string
   platform: string
   arch: string
+  /** Hex sha256 of a text; without it an instructions file is compared by its size. */
+  sha256?: (text: string) => string
   now?: () => number
   timeouts?: { probeMs?: number; imdsMs?: number; totalMs?: number }
 }
@@ -516,6 +518,113 @@ export function createHostFacts(deps: HostFactsDeps) {
     return !!r && r.status > 0
   }
 
+  // 'host-setup-v1': what this account's agent sessions are set up with (HostSetup). Names only.
+  var SETUP_TOOLS = ['aws', 'bun', 'cargo', 'claude', 'codex', 'deno', 'docker', 'ffmpeg', 'gcc', 'gh', 'git', 'go', 'helm', 'java', 'jq',
+    'kubectl', 'make', 'mvn', 'node', 'npm', 'pnpm', 'psql', 'python3', 'rg', 'ruby', 'rustc', 'swift', 'terraform', 'tmux', 'uv', 'xcodebuild', 'yarn']
+  /** Files under /usr/bin on macOS that only open an install dialog until the command line tools are there. */
+  var SETUP_SHIMS: Record<string, boolean> = { git: true, make: true, gcc: true, python3: true, swift: true, xcodebuild: true }
+  var SETUP_MAX = 400
+
+  function uniq(list: string[]): string[] {
+    return list.filter(function (v, i) { return !!v && list.indexOf(v) === i }).sort().slice(0, SETUP_MAX).map(function (v) { return v.slice(0, 120) })
+  }
+
+  /** Names in `dir` ending in `ext`, without it; folders holding `inner` when that is given. None when there is no such folder. */
+  async function namesIn(dir: string, ext: string, inner?: string): Promise<string[]> {
+    var all: string[]
+    try { all = await deps.fs.promises.readdir(dir) } catch (_e) { return [] }
+    all = all.filter(function (n) { return n.charAt(0) !== '.' }).slice(0, SETUP_MAX)
+    if (inner) {
+      var has = await Promise.all(all.map(function (n) { return exists(dir + '/' + n + '/' + inner) }))
+      return uniq(all.filter(function (_n, i) { return has[i] }))
+    }
+    return uniq(all.filter(function (n) { return n.slice(-ext.length) === ext }).map(function (n) { return n.slice(0, -ext.length) }))
+  }
+
+  /** A settings file that is there and could not be read or parsed: what it holds is not known, never "nothing". */
+  async function unreadable(p: string, read: unknown): Promise<boolean> { return !read && await exists(p) }
+
+  async function memoryOf(file: string): Promise<{ sha: string; bytes: number } | null> {
+    try {
+      var st = await deps.fs.promises.stat(file)
+      if (!st.isFile()) return null
+      var text: string | null = null
+      try { if (st.size <= 4 * 1024 * 1024) text = await deps.fs.promises.readFile(file, 'utf8') } catch (_e) { /* there, unread */ }
+      if (text === null) return { sha: '', bytes: st.size }
+      return text.trim() ? { sha: deps.sha256 ? deps.sha256(text) : '', bytes: st.size } : null
+    } catch (_e) { return null }
+  }
+
+  /** A hook by its script's file name. Its line can carry a secret, so a line that names no script is only 'command'. */
+  function hookName(command: unknown): string {
+    // NAME=value parts go first: a value can look like a file name.
+    var line = typeof command === 'string' ? command.replace(/[A-Za-z_][A-Za-z0-9_-]*=(?:"[^"]*"|'[^']*'|\S*)/g, ' ') : ''
+    var m = /(?:^|[\s"'/])([A-Za-z0-9_-][A-Za-z0-9_.-]*\.(?:sh|bash|zsh|py|js|mjs|cjs|ts|rb|pl))(?=["'\s]|$)/.exec(line)
+    return m ? m[1] : 'command'
+  }
+
+  async function claudeSetup(cwd: string): Promise<HostSetup['claude']> {
+    var dir = deps.env.CLAUDE_CONFIG_DIR || deps.home + '/.claude'
+    var mainFile = deps.env.CLAUDE_CONFIG_DIR ? dir + '/.claude.json' : deps.home + '/.claude.json'
+    var LIMIT = 32 * 1024 * 1024
+    var got = await Promise.all([readJson(dir + '/settings.json', LIMIT), readJson(mainFile, LIMIT), mcpFacts()])
+    if (await unreadable(dir + '/settings.json', got[0]) || await unreadable(mainFile, got[1])) return undefined
+    var lists = await Promise.all([memoryOf(dir + '/CLAUDE.md'), namesIn(dir + '/rules', '.md'), namesIn(dir + '/skills', '', 'SKILL.md'),
+      namesIn(dir + '/agents', '.md'), namesIn(dir + '/commands', '.md')])
+    var hooks: Array<{ event: string; name: string }> = []
+    var byEvent = (got[0] && got[0].hooks) as Record<string, unknown> | undefined
+    keysOf(byEvent).forEach(function (event) {
+      var groups = byEvent![event]
+      ;(Array.isArray(groups) ? groups : []).forEach(function (g) {
+        var list = g && (g as { hooks?: unknown }).hooks
+        ;(Array.isArray(list) ? list : []).forEach(function (h) {
+          if (hooks.length < SETUP_MAX) hooks.push({ event: event.slice(0, 60), name: hookName(h && (h as { command?: unknown }).command) })
+        })
+      })
+    })
+    var enabled = (got[0] && got[0].enabledPlugins) as Record<string, unknown> | undefined
+    var projects = (got[1] && got[1].projects) as Record<string, { mcpServers?: unknown }> | undefined
+    var folder = cwd && projects && Object.prototype.hasOwnProperty.call(projects, cwd) ? projects[cwd] : null
+    return {
+      memory: lists[0], rules: lists[1], hooks: hooks,
+      plugins: uniq(keysOf(enabled).filter(function (id) { return enabled![id] === true })),
+      skills: lists[2], agents: lists[3], commands: lists[4],
+      env: uniq(keysOf(got[0] && got[0].env)),
+      mcp: (got[2] || []).filter(function (m) { return !m.offered }).map(function (m) { return m.plugin ? { name: m.name, plugin: m.plugin } : { name: m.name } }),
+      folderMcp: uniq(keysOf(folder && folder.mcpServers)),
+    }
+  }
+
+  async function codexSetup(): Promise<HostSetup['codex']> {
+    var dir = deps.env.CODEX_HOME || deps.home + '/.codex'
+    var text = ''
+    try { text = await deps.fs.promises.readFile(dir + '/config.toml', 'utf8') } catch (_e) { /* none */ }
+    var mcp: string[] = []
+    text.split('\n').forEach(function (line) {
+      // A table header only: [mcp_servers.name] or [mcp_servers."a name"], never its env sub-table.
+      var m = /^\s*\[mcp_servers\.(?:"([^"\]]+)"|([A-Za-z0-9_-]+))\]\s*(?:#.*)?$/.exec(line)
+      if (m) mcp.push(m[1] || m[2])
+    })
+    return { memory: await memoryOf(dir + '/AGENTS.md'), mcp: uniq(mcp) }
+  }
+
+  async function setup(cmd?: Record<string, unknown>): Promise<HostSetup> {
+    var cwd = cmd && typeof cmd.cwd === 'string' ? cmd.cwd.replace(/(.)\/+$/, '$1') : ''
+    var conf = deps.env.XDG_CONFIG_HOME || deps.home + '/.config'
+    var out: HostSetup = { logins: {}, tools: [] }
+    var clt = deps.platform === 'darwin' ? await macHas('clt') : true
+    await Promise.all([
+      within(claudeSetup(cwd), PROBE_MS, undefined).then(function (v) { if (v) out.claude = v }),
+      within(codexSetup(), PROBE_MS, undefined).then(function (v) { if (v) out.codex = v }),
+      within(Promise.all([exists((deps.env.GH_CONFIG_DIR || conf + '/gh') + '/hosts.yml'), exists(deps.home + '/.aws/config'), exists(deps.home + '/.aws/credentials')]), PROBE_MS, null)
+        .then(function (v) { if (v) out.logins = { gh: v[0], aws: v[1] || v[2] } }),
+      within(Promise.all(SETUP_TOOLS.map(which)), PROBE_MS, null).then(function (found) {
+        if (found) out.tools = SETUP_TOOLS.filter(function (n, i) { return !!found[i] && (clt || !SETUP_SHIMS[n] || found[i]!.indexOf('/usr/bin/') !== 0) })
+      }),
+    ])
+    return JSON.parse(JSON.stringify(out)) as HostSetup
+  }
+
   async function facts(cmd?: Record<string, unknown>): Promise<HostFacts> {
     var env = deps.env
     var network = !(cmd && cmd.network === false) && !offline()
@@ -671,5 +780,5 @@ export function createHostFacts(deps: HostFactsDeps) {
     return out
   }
 
-  return { facts: facts, load: load, endpoint: endpoint }
+  return { facts: facts, load: load, endpoint: endpoint, setup: setup }
 }

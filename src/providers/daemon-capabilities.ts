@@ -1199,6 +1199,12 @@ export const ADVERTISED_DAEMON_CAPABILITIES = [
   // it (src/core/hosts/capabilities.ts) and probes again when a cached profile lacks them.
   // Same rules as host-facts-v1. Optional: without it those capabilities read as unknown.
   'host-caps-v1',
+  // 'host-setup-v1' (host-facts-core.ts setup): `host.facts {setup: true, cwd?}` answers what the
+  // account's agent sessions are set up with (MCP servers, hooks, plugins, skills, agents, the
+  // instructions file as a hash, tools on PATH), by name only, for a move to compare two hosts
+  // (src/core/transfer/setup-diff.ts). Same rules as host-facts-v1. Optional: without it the
+  // comparison reads as unknown.
+  'host-setup-v1',
   // 'host-load-v1' (host-facts-core.ts load): `host.load {path?}` answers how busy this
   // host is now: load average, CPU busy share over two samples 200 ms apart, memory
   // available, free and total disk under `path` (default HOME). Read-only, every probe

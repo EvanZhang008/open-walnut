@@ -221,6 +221,8 @@ import { __setRecordsIoForTesting } from '../../../src/core/transfer/engine-reco
 import { __setOrgCarryCopyForTesting } from '../../../src/core/leader/switch/session-carry.js';
 import { __setInDoubtWaitForTesting } from '../../../src/core/sessions/engine-switch-records.js';
 import { folderRecordsIo, type FolderHosts } from '../../helpers/records-io.js';
+import { checkMove } from '../../../src/core/transfer/move-check.js';
+import { MOVE_MIN_FREE_BYTES } from '../../../src/core/transfer/move-room.js';
 
 const gitconfig = path.join(W.root, 'gitconfig');
 fs.writeFileSync(gitconfig, '[user]\n\tname = Mover\n\temail = mover@example.com\n[init]\n\tdefaultBranch = main\n')
@@ -1233,6 +1235,110 @@ describe('task_move', () => {
 // work is packed on the old host) and waited for a turn that could never end. A move from a
 // host that does not answer stops the old session there, copies nothing and carries Walnut's
 // own copy of the conversation (sessions/host-lost.ts).
+describe('task_move looks at the target before it touches the task (transfer/move-check.ts)', () => {
+  const GB = 1024 ** 3;
+  const load = (freeBytes: number) => ({ cpus: 8, load: [1, 1, 1], cpuBusy: 0.1, memTotalBytes: 32 * GB, memAvailBytes: 16 * GB, diskPath: '/', diskFreeBytes: freeBytes, diskTotalBytes: 200 * GB, at: '' });
+  /** What a fresh look at the host answers; null: the look fails. */
+  let look: ReturnType<typeof setHostReadinessForTest> | null = null;
+  const claude = (auth: 'ok' | 'not-logged-in') => look = setHostReadinessForTest('cloud', { claude: { found: true, version: '9.9.9', auth }, compiler: { found: true }, dtach: { found: true } } as never, { hostLabel: 'cloud' });
+  const daemons = (answers: Record<string, (host: string) => Record<string, unknown>>) => __setTransferConnectionResolverForTesting(async (host) => {
+    const real = daemonFor(host);
+    return [{ ...real, send: async (cmd, p, ms) => (answers[cmd] ? { ok: true, ...answers[cmd](host) } : real.send(cmd, p, ms)) }];
+  });
+  beforeEach(async () => {
+    look = null;
+    vi.spyOn(await import('../../../src/core/hosts/host-readiness.js'), 'refreshHostReadiness').mockImplementation(async () => look);
+  });
+  afterEach(() => { vi.restoreAllMocks(); clearHostReadiness(); __setHostLoadProberForTesting(null); });
+
+  /** Refused, and nothing about the task changed: its session runs on, nothing stopped, started or packed. */
+  async function refusedUntouched(ask: Promise<unknown>, taskId: string, sid: string, code: string): Promise<void> {
+    await expect(ask).rejects.toMatchObject({ code, status: 409, message: expect.stringContaining('the task stays on this Mac') });
+    expect([W.stops, W.starts, W.packs]).toEqual([[], [], []]);
+    expect((await taskConversation(taskId))?.claudeSessionId).toBe(sid);
+    expect((await getSessionByClaudeId(sid))?.archived).toBeFalsy();
+  }
+  const move = (taskId: string, over: Record<string, unknown> = {}) => requestEngineSwitch({ taskId, engine: 'claude', host: 'cloud', message: 'Carry on.', source: 'test', ...over });
+
+  it('a host that does not answer is refused before the old session is stopped', async () => {
+    const { taskId, sid } = await taskInSharedCheckout();
+    __setTransferConnectionResolverForTesting(async (host) => (host === 'cloud' ? [] : [daemonFor(host)]));
+    await refusedUntouched(move(taskId), taskId, sid, 'host_unreachable');
+  });
+
+  it('a signed-out engine is refused before the old session is stopped; an override goes ahead', async () => {
+    const { taskId, sid } = await taskInSharedCheckout();
+    claude('not-logged-in');
+    await refusedUntouched(move(taskId), taskId, sid, 'engine_signed_out');
+    await expect(move(taskId, { overrideReadiness: true })).resolves.toMatchObject({ state: 'done' });
+  }, 120_000);
+
+  it('signed in after a refusal, the next ask goes ahead at once; a look that fails refuses nothing', async () => {
+    const { taskId, sid } = await taskInSharedCheckout();
+    claude('not-logged-in');
+    const signedOut = look;
+    await refusedUntouched(move(taskId), taskId, sid, 'engine_signed_out');
+    look = null;
+    expect((await checkMove({ host: 'cloud', fromHost: '__local__', engine: 'claude' })).unknown.map((u) => u.code)).toContain('sign_in_unknown');
+    // The stored answer still says signed out; the host itself says signed in.
+    look = { ...signedOut!, problems: [], claude: { ...signedOut!.claude, auth: 'ok' } };
+    await expect(move(taskId)).resolves.toMatchObject({ state: 'done' });
+  }, 120_000);
+
+  it('a host away for a moment refuses no move that only waits in line', async () => {
+    const { taskId, sid } = await taskInSharedCheckout();
+    __setTransferConnectionResolverForTesting(async (host) => (host === 'cloud' ? [] : [daemonFor(host)]));
+    await updateSessionRecord(sid, { process_status: 'running' } as never);
+    W.owner.set(sid, { alive: true, hold: 'turn' });
+    await expect(move(taskId)).resolves.toMatchObject({ state: 'pending' });
+    expect(W.stops).toEqual([]);
+  });
+
+  it('a full disk is refused before the old session is stopped', async () => {
+    const { taskId, sid } = await taskInSharedCheckout();
+    __setHostLoadProberForTesting(async () => load(0.1 * GB));
+    await refusedUntouched(move(taskId), taskId, sid, 'disk_full');
+  });
+
+  it('a move that waited for a turn looks again when it runs: signed out meanwhile, the session is not stopped', async () => {
+    const { taskId, sid } = await taskInSharedCheckout();
+    claude('ok');
+    await updateSessionRecord(sid, { process_status: 'running' } as never);
+    W.owner.set(sid, { alive: true, hold: 'turn' });
+    await expect(move(taskId)).resolves.toMatchObject({ state: 'pending' });
+    claude('not-logged-in');
+    W.owner.set(sid, { alive: true, hold: 'idle' });
+    await updateSessionRecord(sid, { process_status: 'idle' } as never);
+    await refusedUntouched(runEngineSwitch(taskId, (await getTask(taskId)).engine_switch!), taskId, sid, 'engine_signed_out');
+    expect((await getTask(taskId)).engine_switch).toMatchObject({ state: 'failed', error: expect.stringContaining('not signed in') });
+  });
+
+  it('work larger than the free disk is refused before a byte is copied, and the task is back on its session', async () => {
+    const { taskId, sid } = await taskInSharedCheckout();
+    __setHostLoadProberForTesting(async () => load(50 * GB));
+    daemons({ 'host.load': () => load(MOVE_MIN_FREE_BYTES + 10) });
+    await expect(move(taskId)).rejects.toMatchObject({ code: 'disk_full' });
+    expect(W.starts).toEqual([]);
+    expect((await taskConversation(taskId))?.claudeSessionId).toBe(sid);
+    expect(fs.existsSync(`${W.homes.cloud}/tasks/${taskId}/marina`)).toBe(false);
+    // Asked to go ahead anyway: both looks at the disk give way, not only the first.
+    await expect(move(taskId, { overrideReadiness: true })).resolves.toMatchObject({ state: 'done' });
+  }, 120_000);
+
+  it('what the new host lacks is told to the new session and kept with the result', async () => {
+    const { taskId } = await taskInSharedCheckout();
+    const setup = (mcp: string[]) => ({ setup: { claude: { memory: null, rules: [], hooks: [], plugins: [], skills: [], agents: [], commands: [], env: [], folderMcp: [], mcp: mcp.map((name) => ({ name })) }, logins: {}, tools: [] } });
+    daemons({ 'host.facts': (host) => setup(host === 'cloud' ? ['docs'] : ['docs', 'chat']) });
+    const res = await move(taskId);
+    const line = 'Not set up on cloud, though this Mac has it: MCP servers: chat.';
+    expect(res.moved?.join('\n')).toContain(line);
+    expect(String(W.starts[0]!.message)).toContain(line);
+    const check = await checkMove({ host: 'cloud', fromHost: '__local__', engine: 'claude' });
+    expect(check).toMatchObject({ canMove: true, blockers: [], warnings: [{ code: 'setup', gaps: [{ kind: 'mcp', names: ['chat'] }] }] });
+    expect(check.unknown.map((u) => u.code)).toEqual(['sign_in_unknown', 'load_unknown']);
+  }, 120_000);
+});
+
 describe('task_move from a host that cannot be reached', () => {
   // A session id of its own per test: a moved session's history cache is gone with it, and stays gone for that id.
   async function taskOnLostCloud(sid = 'cloud-sid'): Promise<{ taskId: string; sid: string }> {

@@ -36,3 +36,35 @@ export interface HostFacts {
   uptimeSec: number
   probedAt: string
 }
+
+/**
+ * What the account on a host is set up with for its agent sessions ('host-setup-v1',
+ * `host.facts {setup: true, cwd?}` answers `{setup}` alone, with no toolchain or network probe):
+ * a move compares it on both hosts (core/transfer/setup-diff.ts). Names only, never a value: no
+ * command line, environment value, header, token or file content leaves the host; an
+ * instructions file is its size and a hash. A part that could not be read is absent.
+ */
+export interface HostSetup {
+  claude?: {
+    /** ~/.claude/CLAUDE.md; null when there is none. */
+    memory: { sha: string; bytes: number } | null
+    /** ~/.claude/rules/*.md */
+    rules: string[]
+    /** settings.json hooks: the event and the script's file name ('command' when the line names none). */
+    hooks: Array<{ event: string; name: string }>
+    plugins: string[]
+    skills: string[]
+    agents: string[]
+    commands: string[]
+    /** Names of the variables settings.json sets. */
+    env: string[]
+    mcp: Array<{ name: string; plugin?: string }>
+    /** MCP servers added for the asked folder alone (`claude mcp add`'s default scope). */
+    folderMcp: string[]
+  }
+  codex?: { memory: { sha: string; bytes: number } | null; mcp: string[] }
+  /** Command line tools that keep a sign-in on the host: true when that file is there. */
+  logins: Record<string, boolean>
+  /** Command line tools on the PATH its sessions get. */
+  tools: string[]
+}
