@@ -38,6 +38,8 @@ struct DemoTask {
     var watchedAt: String? = nil
     /// When the visitor moved it to Background (PATCH `background_at`); nil = not there.
     var backgroundAt: String? = nil
+    /// "main" for the demo's CEO (`DemoCentral`).
+    var orgRole: String? = nil
 
     /// The coarse status the projection derives from the phase.
     var status: String {
@@ -49,13 +51,15 @@ struct DemoTask {
     }
 
     var wire: WalnutTask {
-        WalnutTask(
+        var wire = WalnutTask(
             id: id, title: title, status: status, phase: phase, priority: priority,
             project: project, dueDate: dueDate, createdAt: createdAt, updatedAt: updatedAt,
             completedAt: completedAt, starred: starred, pinned: pinned, tags: tags,
             summary: summary, startDate: startDate, endDate: endDate,
             watchedAt: watchedAt, backgroundAt: backgroundAt
         )
+        wire.orgRole = orgRole
+        return wire
     }
 }
 

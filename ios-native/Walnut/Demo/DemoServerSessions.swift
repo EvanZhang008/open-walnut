@@ -47,6 +47,7 @@ extension DemoServer {
             }
             return .encoded(transcript)
         case ("GET", "stream"):
+            if id == DemoCentral.sessionID { DemoCentral.pageOpened(self) }
             return DemoReply(status: 200, body: .stream(.session(id), lastEventID: r.lastEventID))
         case ("POST", "messages"):
             // As the real server: a photo with no words is a turn of its own.

@@ -132,6 +132,9 @@ extension DemoServer {
                 for: parts.words, images: parts.photos, cwd: state.sessions[state.sessionIndex(id)!].cwd
             ), state.voiceCuts.removeValue(forKey: id))
         }
+        if id == DemoCentral.sessionID, let messageID {
+            return playSessionTurn(id, reply: DemoCentral.answer, line: .init(messageID: messageID))
+        }
         // The session was told where the person stopped listening (the real server puts
         // it in the agent's prompt); the demo's answer says so, so it can be seen.
         let reply = cut.map { DemoReplies.afterCut(answer, heard: $0) } ?? answer
@@ -140,19 +143,22 @@ extension DemoServer {
 
     /// Put `text` in the transcript and mark the session running, when nothing
     /// else is in flight there. False = queued behind the turn in flight.
-    func beginSessionTurn(_ id: String, text: String, messageID: String? = nil) -> Bool {
+    /// `line`: what the CEO takes that no page of this phone sent.
+    func beginSessionTurn(_ id: String, text: String, messageID: String? = nil, line: DemoCentral.Line? = nil) -> Bool {
         let key = "s:\(id)"
         let startNow = withState { state -> Bool in
             guard let i = state.sessionIndex(id) else { return false }
             if state.liveTurns[key] != nil || state.pendingPermissions[id] != nil {
+                guard line == nil else { return false }
                 state.sessionQueue[id, default: []].append(DemoQueuedMessage(
                     id: messageID ?? state.nextID("qm"), text: text, status: "pending", enqueuedAt: nowISO
                 ))
                 return false
             }
-            state.sessions[i].transcript.append(
-                SessionTranscript.Message(role: "user", text: text, timestamp: nowISO, kind: nil)
-            )
+            var row = line?.row(at: nowISO) ?? SessionTranscript.Message(role: "user", text: text, timestamp: nowISO, kind: nil)
+            // As the real server: the row names the message it was delivered from. The CEO's page reads by it.
+            if id == DemoCentral.sessionID, line == nil { row.walnutMessageId = messageID }
+            state.sessions[i].transcript.append(row)
             state.sessions[i].processStatus = "running"
             state.sessions[i].lastActiveAt = nowISO
             state.liveTurns[key] = ""
@@ -167,6 +173,7 @@ extension DemoServer {
     /// changes elsewhere, and returns the tasks it touched.
     func playSessionTurn(
         _ id: String, reply: DemoReplies.Session, summary: String? = nil,
+        line: DemoCentral.Line? = nil, toolSeconds: TimeInterval = 0.9,
         effects: ((inout DemoState) -> [String])? = nil
     ) {
         let key = "s:\(id)"
@@ -175,6 +182,7 @@ extension DemoServer {
         var script = DemoScript()
         script.after(0.3) {
             self.frame(channel, "turn-start", [:], turnStart: true)
+            if let line { self.frame(channel, "line-taken", line.frame) }
             self.frame(channel, "status", ["processStatus": "running"])
         }
         script.after(0.4) { self.frame(channel, "thinking", ["delta": reply.thinking]) }
@@ -184,7 +192,7 @@ extension DemoServer {
                 "toolUseId": toolUseID, "inputPreview": reply.tool.input,
             ])
         }
-        script.after(0.9) {
+        script.after(toolSeconds) {
             self.frame(channel, "tool-result", ["toolUseId": toolUseID, "resultPreview": reply.tool.result])
         }
         for chunk in Self.chunks(reply.text) {
@@ -214,7 +222,7 @@ extension DemoServer {
         effects: ((inout DemoState) -> [String])? = nil
     ) {
         let key = "s:\(id)"
-        let (next, touched) = withState { state -> (String?, [String]) in
+        let (next, touched) = withState { state -> (DemoQueuedMessage?, [String]) in
             state.liveTurns[key] = nil
             guard let i = state.sessionIndex(id) else { return (nil, []) }
             state.sessions[i].transcript.append(contentsOf: rows)
@@ -232,14 +240,14 @@ extension DemoServer {
                   let at = queue.firstIndex(where: { $0.status == "pending" }) else { return (nil, touched) }
             let first = queue.remove(at: at)
             state.sessionQueue[id] = queue
-            return (first.text, touched)
+            return (first, touched)
         }
         let channel = DemoStreams.Channel.session(id)
         frame(channel, "turn-end", [:], turnEnd: true)
         frame(channel, "status", ["processStatus": "idle"])
         publishSession(id)
         for taskID in Set(touched) { publishTask(taskID) }
-        if let next { sendToSession(id, text: next) }
+        if let next { sendToSession(id, text: next.text, messageID: id == DemoCentral.sessionID ? next.id : nil) }
     }
 
     /// Allow or Deny on the waiting permission card.

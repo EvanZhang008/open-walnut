@@ -484,6 +484,9 @@ VerticalPagesSidewaysDragUITests/testEveryVerticalPageStaysPutWhenDraggedSideway
 ViewMemoryUITests	129.8	2
 ViewMemoryUITests/testTheOrgPageOverTheChatComesBackAfterALaunch	72.2	1
 ViewMemoryUITests/testTheTabLeftIsTheTabALaunchOpens	57.7	1
+VoiceCentralUITests	170.0	2
+VoiceCentralUITests/testBusyTheCeoSaysTheWordsAreQueuedAndAnswersThemAfter	65.0	1
+VoiceCentralUITests/testTheChatKeyOpensTheCeoAndReportsWaitForATapAfterAWalk	105.0	1
 VoiceDictationUITests	15.1	6
 VoiceDictationUITests/testDecisionNoteVoiceWritesOnlyIntoTheNote	1.1	1
 VoiceDictationUITests/testEveryAskQuestionAnswerHasAMicBesideIt	13.6	1

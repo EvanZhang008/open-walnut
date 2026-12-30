@@ -62,6 +62,7 @@ enum DemoFixtures {
         // One more turn that runs until the person stops or steers it.
         state.liveTurns["s:s-index"] = DemoFixtureText.indexLiveText
         state.heldTurns.insert("s-index")
+        DemoCentral.add(to: &state, clock)
         // Link each session into its task's `session_ids`, oldest first, the way
         // the server appends them.
         for session in state.sessions.sorted(by: { $0.startedAt < $1.startedAt }) {
