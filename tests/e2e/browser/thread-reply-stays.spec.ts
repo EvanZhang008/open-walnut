@@ -49,6 +49,7 @@ import { boxesLost, noteBoxes } from './box-kept-helpers'
 import { REPLIED_WORD, choseWord } from '../../../web/src/components/org/stay-words'
 import { SENT_WORD } from '../../../web/src/components/org/stay-words-sent'
 import { ackRepliesLabel } from '../../../web/src/components/org/thread-card-ack'
+import { storedNext, storedThreads } from '../../helpers/numbered-threads'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const PROJECT = `Rose garden ${STAMP}`
@@ -163,7 +164,8 @@ test.beforeAll(async ({ request }) => {
   made.push(ids.below)
   await send(request, 'patch', `/api/tasks/${ids.below}`, { threads_on: true })
   const below = [...[REPLY_LIGHT, REPLY_DARK, REPLY_LINE, CHOICE, REPLY_GROUPED, REPLY_BELOW, CHOICE_BELOW].map((k) => decisionCard(k)), resultCard(TWO_BOXES, 2), resultCard(ONE_BOX, 1)]
-  fs.writeFileSync(`${walnutHome}/org/threads/${ids.below}.json`, JSON.stringify({ version: 1, taskId: ids.below, threads: below }))
+  // As the server stores them: which Request a decision stands in is written there, and his answer to it reads by that.
+  fs.writeFileSync(`${walnutHome}/org/threads/${ids.below}.json`, storedThreads({ version: 1, taskId: ids.below, threads: below }))
   await expect.poll(async () => ((await (await request.get(`/api/v1/tasks/${ids.below}/threads`)).json()) as { threads?: unknown[] }).threads?.length ?? 0, { timeout: 30_000 }).toBe(below.length)
   await send(request, 'post', '/api/sessions/quick-start', { cwd: `${fixtureRoot}/projects/walnut`, message: 'snapshot-clean-turn:Started.', taskId: ids.lead })
   await expect.poll(async () => (await (await request.get(`/api/tasks/${ids.lead}`)).json()).task?.session_id ?? '', { timeout: 90_000 }).not.toBe('')
@@ -175,28 +177,25 @@ test.beforeEach(async ({ request }, info) => {
 test.afterEach(async ({ request }) => { await releaseServer?.(request); releaseServer = undefined })
 test.afterAll(async ({ request }) => { for (const id of made) await removeTask(request, id) })
 
-type Row = { id: string; messages: Array<{ id: string; via?: string; text?: string; readAt?: string; answer?: { text: string; at: string; part?: boolean }; delivery?: Record<string, unknown> }> }
+type Row = { id: string; state?: string; updatedAt?: string; messages: Array<{ id: string; via?: string; text?: string; readAt?: string; answer?: { text: string; at: string; part?: boolean }; delivery?: Record<string, unknown> }> }
 
 /**
  * The task below as production has it once it took his reply (`answer` absent: delivered, not answered
- * yet), or once it answered it: written into its threads file, which the server reads by its stamp.
+ * yet), or once it answered it: written into its threads file as the server stores it, which it reads by its stamp.
  * The lists the page reads are the server's own (thread-view.ts ABOVE_REASONS): delivered and not
  * answered, the lead's list holds the thread no more; answered, it lists it again, his to read there.
  */
 function onServer(id: string, answer?: string): void {
   const file = `${walnutHomeOfRun}/org/threads/${ids.below}.json`
-  const doc = JSON.parse(fs.readFileSync(file, 'utf8')) as { threads: Row[] }
+  const was = fs.readFileSync(file, 'utf8'), doc = JSON.parse(was) as { version: number; taskId: string; threads: Row[] }
   const t = doc.threads.find((x) => x.id === id)!
   const his = [...t.messages].reverse().find((m) => m.via === 'follow-up' && !m.answer)!
   expect(his.delivery?.via, 'his reply was typed in the lead\'s list').toBe(ids.lead)
   const now = new Date().toISOString()
   his.delivery = { ...his.delivery, state: 'delivered', at: now, seen: now }
-  if (answer) {
-    his.answer = { text: answer, at: now, part: true }
-    // His reply read the answers before it (threads-model.ts recordReaction); the answer to it is new, unread.
-    for (const m of t.messages) if (m !== his && m.answer && !m.readAt) m.readAt = now
-  }
-  fs.writeFileSync(file, JSON.stringify(doc))
+  // Its answer is filed under his words, unread: his reply read the ones before it as it was stored.
+  if (answer) { his.answer = { text: answer, at: now, part: true }; t.state = 'answered'; t.updatedAt = now }
+  fs.writeFileSync(file, storedNext(was, doc))
 }
 
 /** The lead's list as the server answers it: whether it holds `id`. */
@@ -226,6 +225,14 @@ async function openCard(page: Page, view: View, id: string, decision = true): Pr
 }
 
 const decisionOf = (card: Locator) => card.locator('[data-testid="org-thread-entry"][data-kind="decision"]')
+
+/** The card greys whole at his answer to its decision: `above`, the answer that stood before it in its Request, is read with it, and no box greys by itself. */
+async function greyedWhole(card: Locator, above: Locator): Promise<void> {
+  await expect(card, 'the card greyed whole in place').toHaveAttribute('data-ack-stay', '')
+  await expect(card.locator('[data-ack-stay-box]'), 'no box greyed on its own').toHaveCount(0)
+  await expect(above, 'the answer above the decision still drawn').toHaveCount(1)
+  await expect(above.getByTestId('org-thread-entry-ack'), 'and read with it: no live Acknowledge').not.toBeVisible()
+}
 
 /** The page at 1280 px, the card's decision box (or, once the grey ended, its newest box) in the middle of the rail. */
 async function shot(card: Locator, name: string): Promise<void> {
@@ -302,12 +309,10 @@ for (const { theme, k, words, lines } of REPLY_WALKS) {
     expect((await noteBoxes(card)).containers, 'the decision\'s field has its controls row drawn').toBeGreaterThan(0)
     await decision.getByTestId('org-thread-follow-send').click()
     await posted
-    // B: his words where the field was, at once, with "Sent". The answer above the decision is unread, so the decision's
-    // box greys alone (the whole card greys only when nothing on it is unread by him, 2026-12-24) and the head keeps its status word.
-    await expect(decision, 'the decision\'s box greyed in place').toHaveAttribute('data-ack-stay-box', '')
-    await expect(card, 'never the card whole while an answer on it is unread').not.toHaveAttribute('data-ack-stay', '')
-    await expect(card.locator('[data-ack-stay-box]'), 'no other box greys').toHaveCount(1)
-    await expect(card.getByTestId('org-thread-state').first(), 'the head keeps its status word').toHaveText(/\S/)
+    // B: his words where the field was, at once, with "Sent". They end the decision and read what stood before it in its Request,
+    // the answer above it too; nothing else on the card waits for him, so it greys whole and its head says so.
+    await greyedWhole(card, first)
+    await expect(card.getByTestId('org-thread-state').first(), 'the head says what he did').toHaveText(REPLIED_WORD)
     const said = card.getByTestId('thread-stay-said')
     await expect(said, 'his words on the card').toBeVisible()
     await expect(said, 'his own words, whole').toHaveText(words)
@@ -335,8 +340,6 @@ for (const { theme, k, words, lines } of REPLY_WALKS) {
       await expect(options.nth(i), `option ${i + 1} out of the keyboard's way`).toHaveAttribute('aria-disabled', 'true')
       await expect(options.nth(i), `option ${i + 1} not marked`).not.toHaveAttribute('data-chosen', 'true')
     }
-    // E (2026-12-24): the answer he has not read keeps its own Acknowledge, live, in a card he replied on.
-    await expect(first.getByTestId('org-thread-entry-ack'), 'the unread answer above it keeps its Acknowledge').toBeVisible()
     await framesDrawn(page, 4)
     const reply = await heldWell(page, card, before.height, 'right after his reply')
     // The field is kept under the held box (one tree): its parts and every other part of the card keep their boxes.
@@ -351,7 +354,7 @@ for (const { theme, k, words, lines } of REPLY_WALKS) {
     await touchLead(request)
     await page.waitForResponse((r) => new URL(r.url()).pathname === `/api/v1/tasks/${ids.lead}/threads/${id}` && r.ok(), { timeout: 30_000 })
     await framesDrawn(page, 4)
-    await expect(decision, 'the decision\'s box still greyed').toHaveAttribute('data-ack-stay-box', '')
+    await greyedWhole(card, first)
     await expect(said).toBeVisible()
     // C: the answer to his reply comes: the grey ends at once, the card in its place, his words and the answer on it.
     const top = (await card.boundingBox())!.y
@@ -392,6 +395,7 @@ for (const { theme, k, words, lines } of REPLY_WALKS) {
     // His Acknowledge of the answer: the lead's list no longer lists it, and the card leaves the list, never under his eyes:
     // under the grouped list at his next input elsewhere (useAckStay.tsx letPlacesGo), in the flat list at the end of the
     // stay's minute (ack-stay.ts ACK_STAY_MS), which the page's clock is moved past here.
+    // Expected in both: nothing on it is his once he read that answer, so the card greys whole at his press and never leaves with the next read of the list.
     await ack.click()
     await expect.poll(() => leadLists(request, id), { timeout: 30_000 }).toBe(false)
     await framesDrawn(page, 4)
@@ -409,12 +413,12 @@ for (const { theme, k, words, lines } of REPLY_WALKS) {
   })
 }
 
-for (const { how, k, width } of [{ how: 'typed', k: REPLY_BELOW, width: 1280 }, { how: 'choice', k: CHOICE_BELOW, width: 1280 }, { how: 'choice', k: CHOICE_PHONE, width: 390 }] as const) test(`${STAY_KINDS.reply!.walk} (light, ${KEYS_BELOW}, ${how}, ${width} px): the decision greys alone with the answer above it unread, the card keeps its place and its height, no blank, no dead key`, async ({ page, request }) => {
+for (const { how, k, width } of [{ how: 'typed', k: REPLY_BELOW, width: 1280 }, { how: 'choice', k: CHOICE_BELOW, width: 1280 }, { how: 'choice', k: CHOICE_PHONE, width: 390 }] as const) test(`${STAY_KINDS.reply!.walk} (light, ${KEYS_BELOW}, ${how}, ${width} px): the card greys whole, the answer above the decision read with it, and keeps its place and its height, no blank, no dead key`, async ({ page, request }) => {
   const id = tid(k)
   if (k === CHOICE_PHONE) {
     const file = `${walnutHomeOfRun}/org/threads/${ids.below}.json`
-    const doc = JSON.parse(fs.readFileSync(file, 'utf8')) as { threads: unknown[] }
-    fs.writeFileSync(file, JSON.stringify({ ...doc, threads: [...doc.threads, decisionCard(k, LONG_OPTION)] }))
+    const doc = JSON.parse(fs.readFileSync(file, 'utf8')) as { version: number; taskId: string; threads: unknown[] }
+    fs.writeFileSync(file, storedThreads({ ...doc, threads: [...doc.threads, decisionCard(k, LONG_OPTION)] }))
     await expect.poll(() => leadLists(request, id), { timeout: 30_000 }).toBe(true)
   }
   // A phone's Org page opens behind its Menu key: opened wide there, then narrowed.
@@ -453,9 +457,9 @@ for (const { how, k, width } of [{ how: 'typed', k: REPLY_BELOW, width: 1280 }, 
   await framesDrawn(page, 4)
   const before = await topOf('at his press')
   await key.click()
-  await expect(decision, 'the decision\'s box greyed in place').toHaveAttribute('data-ack-stay-box', '')
-  await expect(card, 'never the card whole while an answer on it is unread').not.toHaveAttribute('data-ack-stay', '')
-  await expect(first.getByTestId('org-thread-entry-ack'), 'the unread answer above it keeps its Acknowledge').toBeVisible()
+  // Expected, as with the keys on the card: it greys whole, for his answer reads the one above the decision in its Request, and
+  // nothing changes its height: not the decision's last row, not the card, and no new blank.
+  await greyedWhole(card, first)
   await expect(card.getByTestId('org-thread-state').first(), 'the head keeps a status word').toHaveText(/\S/)
   await framesDrawn(page, 4)
   const after = await topOf('four frames after his press')
@@ -615,11 +619,7 @@ test(`${STAY_KINDS.choice!.walk}: the option he clicked marked, no blank, no dea
   expect((await noteBoxes(card)).containers, 'the decision\'s field has its controls row drawn').toBeGreaterThan(0)
   await decisionOf(card).getByTestId('org-answer-option').filter({ hasText: 'Leaf compost' }).click()
   await posted
-  // The answer above the decision is unread: his choice greys the decision's box alone, and that answer keeps its Acknowledge (2026-12-24).
-  await expect(decisionOf(card), 'the decision\'s box greyed in place').toHaveAttribute('data-ack-stay-box', '')
-  await expect(card, 'never the card whole while an answer on it is unread').not.toHaveAttribute('data-ack-stay', '')
-  await expect(card.locator('[data-ack-stay-box]'), 'no other box greys').toHaveCount(1)
-  await expect(card.getByTestId('org-thread-entry-ack').first(), 'the unread answer above it keeps its Acknowledge').toBeVisible()
+  await greyedWhole(card, boxOf(card, mid(CHOICE, 1)))
   await expect(card.getByTestId('thread-ack-stay-label')).toHaveText(choseWord('Leaf compost'))
   await expect(decisionOf(card).locator('[data-testid="org-answer-option"][data-chosen="true"]'), 'the one he clicked marked').toHaveText(/Leaf compost/)
   await expect(card.getByTestId('thread-stay-said'), 'no words of his for a click').toHaveCount(0)
@@ -824,8 +824,8 @@ const heldEnds = (card: Locator) => card.getByTestId('thread-stay-box').evaluate
 
 for (const { width, k } of [{ width: 390, k: 'b9' }, { width: 1280, k: 'ba' }] as const) test(`at ${width} px, a long reply just sent: Show all stands off the box's right edge${width === 390 ? ' as far as his words off its left' : ''}, and on none of his words`, async ({ page, request }) => {
   const file = `${walnutHomeOfRun}/org/threads/${ids.below}.json`
-  const doc = JSON.parse(fs.readFileSync(file, 'utf8')) as { threads: unknown[] }
-  fs.writeFileSync(file, JSON.stringify({ ...doc, threads: [...doc.threads, decisionCard(k)] }))
+  const doc = JSON.parse(fs.readFileSync(file, 'utf8')) as { version: number; taskId: string; threads: unknown[] }
+  fs.writeFileSync(file, storedThreads({ ...doc, threads: [...doc.threads, decisionCard(k)] }))
   await expect.poll(() => leadLists(request, tid(k)), { timeout: 30_000 }).toBe(true)
   // A phone's Org page opens behind its Menu key: opened wide there, then narrowed.
   const view: View = { width: Math.max(width, 800), height: 1000, theme: 'light' }
@@ -849,8 +849,8 @@ for (const { width, k } of [{ width: 390, k: 'b9' }, { width: 1280, k: 'ba' }] a
 for (const { width, k } of WIDTHS) {
   test(`at ${width} px, a card of a task with a long name: the line saying where his words go keeps its place, and the card its height, when his reply greys the card`, async ({ page, request }) => {
     const file = `${walnutHomeOfRun}/org/threads/${ids.below}.json`
-    const doc = JSON.parse(fs.readFileSync(file, 'utf8')) as { threads: unknown[] }
-    fs.writeFileSync(file, JSON.stringify({ ...doc, threads: [...doc.threads, decisionCard(k)] }))
+    const doc = JSON.parse(fs.readFileSync(file, 'utf8')) as { version: number; taskId: string; threads: unknown[] }
+    fs.writeFileSync(file, storedThreads({ ...doc, threads: [...doc.threads, decisionCard(k)] }))
     await expect.poll(() => leadLists(request, tid(k)), { timeout: 30_000 }).toBe(true)
     await send(request, 'patch', `/api/tasks/${ids.below}`, { title: BELOW_LONG })
     try {
@@ -870,9 +870,7 @@ for (const { width, k } of WIDTHS) {
       expect(lines.every((l) => l.seen), 'it is drawn').toBe(true)
       await lineShot(card, `long-name-${width}-1-before`)
       await card.getByTestId('org-thread-follow-send').click()
-      // The answer above the decision is unread: the decision's box greys alone (2026-12-24).
-      await expect(decisionOf(card), 'the decision\'s box greyed in place').toHaveAttribute('data-ack-stay-box', '')
-      await expect(card, 'never the card whole while an answer on it is unread').not.toHaveAttribute('data-ack-stay', '')
+      await greyedWhole(card, boxOf(card, mid(k, 1)))
       await framesDrawn(page, 4)
       await lineShot(card, `long-name-${width}-2-after-reply`)
       const after = await goesToLines(card)

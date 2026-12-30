@@ -44,15 +44,25 @@ export const messagesOn = (t: OrgThread, now: string): Array<[words: string, sta
 export const storedThreads = (file: { version: number; taskId: string; threads: readonly unknown[] }): string => {
   const all = file as unknown as ThreadsFile
   const kept = (t: OrgThread): boolean => t.messages.some((m) => (m as { req?: number }).req !== undefined)
-  const was = replyCardRead()
-  setReadsNothingRead(() => true)
-  try {
+  return asServerReads(() => {
     const made = numbered({ ...all, threads: all.threads.filter((t) => !kept(t)) }, new Date().toISOString())
     const byId = new Map(made.threads.map((t) => [t.id, t]))
     const threads = all.threads.map((t) => byId.get(t.id) ?? t), now = Date.now(), since = new Date(now).toISOString()
     const reads = normalizeThreads(JSON.parse(JSON.stringify({ ...made, threads })), all.taskId).threads.flatMap((t) => { const m = oldReadsOf(t, since, now); return m ? [[t.id, m] as const] : [] })
     return JSON.stringify({ ...made, threads: withOldReads(threads, new Map(reads)) })
-  } finally { setReadsNothingRead(() => was) }
+  })
+}
+
+/** The same for a stored file (`was`, as JSON) that one more write made `next`: an answer the write put on his message is filed under it as the store files it. */
+export const storedNext = (was: string, next: { version: number; taskId: string; threads: readonly unknown[] }): string => {
+  const cur = JSON.parse(was) as ThreadsFile, more = cur.threads.flatMap((t) => t.messages).length + cur.threads.length + 1
+  return asServerReads(() => JSON.stringify(withRequests(cur, next as unknown as ThreadsFile, { node: cur.taskId, marks: { req: more, thread: more }, at: new Date().toISOString() }).file))
+}
+
+function asServerReads<T>(run: () => T): T {
+  const was = replyCardRead()
+  setReadsNothingRead(() => true)
+  try { return run() } finally { setReadsNothingRead(() => was) }
 }
 
 /** What numbering writes on a thread and on its messages (thread-requests-write.ts withRequests), beside everything else they hold. */
