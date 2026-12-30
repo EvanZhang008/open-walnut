@@ -65,13 +65,21 @@ describe('a module of the daemon runtime starts its children the way its caller 
     expect(calls.map((c) => c.file)).toEqual(['lsof'])
   })
 
-  it('task-dir-core: git with the given env less every GIT_ var (and no optional lock), lsof through the given execFile', async () => {
+  it('task-dir-core: git with the given env less every GIT_ var (and no optional lock), lsof through the given spawn, off the loop', async () => {
     const { fn, calls } = fakeExecFile('')
     await gitRunnerWith({ execFile: fn, env: ENV })(tempDir(), ['status'])
     expect(calls[0]!.file).toBe('git')
     expect(calls[0]!.opts.env).toEqual({ PATH: ENV.PATH, RUNTIME_MARK: 'rt', GIT_OPTIONAL_LOCKS: '0' })
-    await readOpenPaths(tempDir(), { execFile: fn })
-    expect(calls[1]!.file).toBe('lsof')
+    const spawned: Array<{ file: string; opts: unknown }> = []
+    const spawn = ((file: string, _args: string[], opts: unknown) => {
+      spawned.push({ file, opts })
+      const child = Object.assign(new EventEmitter(), { stdout: new EventEmitter(), kill: () => true })
+      setImmediate(() => child.emit('close', 0, null))
+      return child
+    }) as never
+    expect(await readOpenPaths(tempDir(), { spawn })).toBeNull()
+    expect(spawned.map((c) => path.basename(c.file))).toEqual(['lsof'])
+    expect(spawned[0]!.opts).toMatchObject({ offLoop: true })
   })
 
   it('host-exec: the dialog probe and the matcher\'s cpu read through the given execFile', async () => {

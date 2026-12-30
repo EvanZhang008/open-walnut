@@ -110,6 +110,19 @@ afterEach(() => {
 })
 
 describe('offline host: the read copy', () => {
+  it('looks up whose session it is without walking the copy again for each, and follows a new copy', () => {
+    const h = harness()
+    let read = 0
+    const rows = Array.from({ length: 500 }, (_, i) => ({ taskId: 't' + i, get sid() { read++; return 'sid-' + i } }))
+    h.host.configure(slice({ sessions: rows }))
+    read = 0
+    for (let i = 0; i < 1000; i++) expect(h.host.ownerOf('sid-' + i)).toBe(i < 500 ? HOME : undefined)
+    expect(read).toBeLessThanOrEqual(500)
+    h.host.configure(slice({ hash: 'h2', sessions: [{ sid: 'sid-900' }] }))
+    expect(h.host.ownerOf('sid-900')).toBe(HOME)
+    expect(h.host.ownerOf('sid-1')).toBeUndefined()
+  })
+
   it('persists the copy and the journal, so a daemon restart keeps both', async () => {
     const h = harness()
     expect(h.host.configure(slice())).toEqual({ changed: true })

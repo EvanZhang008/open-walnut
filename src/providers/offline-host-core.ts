@@ -69,6 +69,7 @@ export const OFFLINE_MAX_RECORDS = 10_000
  */
 export const OFFLINE_HOST_STATE: Record<string, { fold: string } | { stays: string }> = {
   slices: { fold: 'the copy: to\'s when it is newer, under to\'s name' },
+  listedSids: { stays: 'the session ids of a copy, keyed by its list, never by a home: it goes with the copy' },
   writtenAsOf: { fold: 'dropped with from\'s copy (configure writes to\'s)' },
   sliceWrittenAt: { fold: 'dropped with from\'s copy: to\'s own write time stands' },
   sliceDue: { fold: 'dropped with from\'s copy: its file stays as it is, and configure writes to\'s' },
@@ -962,6 +963,17 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
   const SLICE_WRITE_GAP_MS = 5 * 60_000
 
   const slices = new Map<string, HostSlice>()
+  /**
+   * The session ids a copy lists, made once per list (a new copy brings a new one): a follower's
+   * read asks ownerOf for every session of the journal, and a walk of 9,000 rows for each held the
+   * loop about 0.3 s a time. So a copy's `sessions` is never changed in place.
+   */
+  const listedSids = new WeakMap<OfflineSliceSession[], Set<string>>()
+  function lists(slice: HostSlice, sid: string): boolean {
+    let sids = listedSids.get(slice.sessions)
+    if (!sids) { sids = new Set(slice.sessions.map((s) => s.sid)); listedSids.set(slice.sessions, sids) }
+    return sids.has(sid)
+  }
   /** The asOf last written per home: an unchanged copy's newer asOf is written at most once a day. */
   const writtenAsOf = new Map<string, number>()
   /** When each home's copy was last written to its file, and the homes whose newer copy waits for its gap to end. */
@@ -1368,7 +1380,7 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
 
   /** The Walnut whose copy lists this session (at most one: session ids are UUIDs). */
   function ownerOf(sid: string): string | undefined {
-    for (const [home, slice] of slices) if (slice.sessions.some((s) => s.sid === sid)) return home
+    for (const [home, slice] of slices) if (lists(slice, sid)) return home
     for (const [home, started] of hostStarted) if (started.has(sid)) return home
     return undefined
   }

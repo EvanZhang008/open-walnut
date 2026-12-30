@@ -13,6 +13,7 @@
  * MACHINE SAFETY: every path is inside a fresh temp dir (task-dir-sweep-fixture.ts); git runs with
  * a clean env and a temp HOME, and only on repos made here.
  */
+import { EventEmitter } from 'node:events'
 import { describe, it, expect } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -84,24 +85,30 @@ describe('a known borrower keeps its lender, wherever the lent store sits', () =
 })
 
 describe('the edges of a stopped sweep', () => {
-  it("an lsof started after an update's pause asked is ended at once, and runs no longer than the budget left", async () => {
+  /** An lsof that never answers by itself: only the kill ends it. */
+  const silentLsof = () => {
+    const child = Object.assign(new EventEmitter(), {
+      stdout: new EventEmitter(), killed: false,
+      kill: () => { child.killed = true; child.emit('close', null, 'SIGTERM'); return true },
+    })
+    return { child, use: { spawn: (() => child) as never } }
+  }
+
+  it("an lsof started after an update's pause asked is ended at once", async () => {
     const ac = new AbortController()
-    const stop = sweepStop(ac.signal, 10_000)
-    let killed = false
-    let timeout = 0
-    const execFile = ((_cmd: string, _args: string[], opts: { timeout: number }, cb: (err: Error | null, stdout: string) => void) => {
-      timeout = opts.timeout
-      // An lsof that never answers by itself: only the kill ends it.
-      return { kill: () => { killed = true; cb(Object.assign(new Error('killed'), { killed: true, signal: 'SIGTERM' }), '') } }
-    }) as never
+    const { child, use } = silentLsof()
     // The pause lands while readOpenPaths awaits its first fs call, after its own check and before the spawn.
-    const call = readOpenPaths(fx.tmp, { execFile }, stop)
+    const call = readOpenPaths(fx.tmp, use, sweepStop(ac.signal, 60_000))
     ac.abort()
     // Only the kill answers: an lsof the pause missed would hold this test until it times out.
     expect(await call).toBeNull()
-    expect(killed).toBe(true)
-    expect(timeout).toBeGreaterThan(0)
-    expect(timeout).toBeLessThanOrEqual(10_000)
+    expect(child.killed).toBe(true)
+  })
+
+  it('an lsof that does not answer is ended when the budget of the sweep is used up', async () => {
+    const { child, use } = silentLsof()
+    expect(await readOpenPaths(fx.tmp, use, sweepStop(new AbortController().signal, 300))).toBeNull()
+    expect(child.killed).toBe(true)
   })
 
   it('a stop that lands right after a removal still prunes the worktree record of the removed directory', async () => {

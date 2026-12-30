@@ -8,6 +8,7 @@
  * MACHINE SAFETY: every path is inside a fresh temp dir; git runs with a clean
  * env and a temp HOME (no user config, no hooks), and only on repos made here.
  */
+import { EventEmitter } from 'node:events'
 import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach } from 'vitest'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -607,6 +608,17 @@ describe('pruneTaskBuilds (an idle task, open or not)', { timeout: 180_000 }, ()
     expect(fs.existsSync(path.join(tracked, 'target', 'keep.txt'))).toBe(true)
     expect(fs.existsSync(path.join(dir, 'notes', 'target', 'plan.md'))).toBe(true)
     expect(fs.existsSync(path.join(dir, 'release', 'target', 'release', 'app'))).toBe(true)
+  })
+
+  it('readOpenPaths puts together a path that came in two pieces, cut inside a character too', async () => {
+    const child = Object.assign(new EventEmitter(), { stdout: new EventEmitter(), kill: () => true })
+    const wanted = `${root}/caf\u00e9/a.txt`
+    const answer = Buffer.from(`p1\nn/usr/lib/x\nn${wanted}\np2\nn${wanted}\nn${root}/last`)
+    const call = readOpenPaths(root, { spawn: (() => { setImmediate(() => {
+      for (let i = 0; i < answer.length; i++) child.stdout.emit('data', answer.subarray(i, i + 1))
+      child.emit('close', 0, null)
+    }); return child }) as never })
+    expect(await call).toEqual([wanted, `${root}/last`])
   })
 
   it('readOpenPaths takes only a whole lsof answer: a failed or partial run is no answer', async () => {

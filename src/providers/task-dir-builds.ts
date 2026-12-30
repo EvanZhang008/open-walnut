@@ -7,8 +7,9 @@
 import fs from 'node:fs'
 import fsp from 'node:fs/promises'
 import path from 'node:path'
-import { execFile } from 'node:child_process'
-import type { ChildProcessUse } from './daemon-child-spawn.js'
+import { spawn, type ChildProcess } from 'node:child_process'
+import { StringDecoder } from 'node:string_decoder'
+import type { ChildProcessUse, OffLoopSpawnOptions } from './daemon-child-spawn.js'
 import type { SweepStop, SweepStopWhy } from './task-dir-sweep-gate.js'
 import { LSTAT_BATCH, exists, newestMtime, real, realAll, within } from './task-dir-paths.js'
 import { MAX_DIRS, defaultGitRunner, type GitRunner } from './task-dir-inspect.js'
@@ -161,31 +162,49 @@ const LSOF_MAX_MS = 90_000
  * A sweep's `stop` bounds it: an update's pause ends the lsof (no answer, so nothing in use goes),
  * and it runs at most LSOF_MAX_MS or what is left of the sweep's budget.
  */
-export async function readOpenPaths(under: string, use: ChildProcessUse<'execFile'> = {}, stop?: SweepStop): Promise<string[] | null> {
+export async function readOpenPaths(under: string, use: ChildProcessUse<'spawn'> = {}, stop?: SweepStop): Promise<string[] | null> {
   const signal = stop?.signal
   if (stop?.()) return null
   const prefix = await real(under)
   const keep = (p: string) => p === prefix || p.startsWith(prefix + path.sep) || p.startsWith(under + path.sep)
   let lsofMissing = false
+  // Read piece by piece, keeping only the paths under `under`: the whole answer is every open file of
+  // the machine (21 MB, 440,000 lines on a busy host, 2026-12-30), and taking it apart in one go held
+  // the server's loop about 0.4 s a read.
   const fromLsof = await new Promise<string[] | null>((resolve) => {
-    const end = () => { try { child.kill('SIGTERM') } catch { /* gone */ } }
-    // Never 0: execFile reads a timeout of 0 as none.
-    const timeout = Math.max(1_000, Math.min(LSOF_MAX_MS, stop?.remainingMs?.() ?? LSOF_MAX_MS))
-    const child = (use.execFile ?? execFile)(lsofProgram(), ['-n', '-P', '-w', '-F', 'n'], { timeout, maxBuffer: 256 * 1024 * 1024 }, (err, stdout) => {
-      signal?.removeEventListener('abort', end)
-      const e = err as (NodeJS.ErrnoException & { killed?: boolean; signal?: string | null }) | null
-      if (e?.code === 'ENOENT') { lsofMissing = true; return resolve(null) }
+    const options: OffLoopSpawnOptions = { stdio: ['ignore', 'pipe', 'ignore'], ...(use.spawn ? { offLoop: true as const } : {}) }
+    let child: ChildProcess
+    try { child = (use.spawn ?? spawn)(lsofProgram(), ['-n', '-P', '-w', '-F', 'n'], options) as ChildProcess } catch (err) {
+      lsofMissing = (err as NodeJS.ErrnoException).code === 'ENOENT'
+      return resolve(null)
+    }
+    let ended = false
+    const end = () => { ended = true; try { child.kill('SIGTERM') } catch { /* gone */ } }
+    const timer = setTimeout(end, Math.max(1_000, Math.min(LSOF_MAX_MS, stop?.remainingMs?.() ?? LSOF_MAX_MS)))
+    const done = (answer: string[] | null) => { clearTimeout(timer); signal?.removeEventListener('abort', end); resolve(answer) }
+    const found = new Set<string>()
+    const text = new StringDecoder('utf8')
+    let rest = ''
+    let said = false
+    const take = (more: string, last: boolean) => {
+      const lines = (rest + more).split('\n')
+      rest = last ? '' : lines.pop()!
+      for (const l of lines) if (l.startsWith('n') && keep(l.slice(1))) found.add(l.slice(1))
+    }
+    child.stdout!.on('data', (chunk: Buffer) => { said = true; take(text.write(chunk), false) })
+    child.stdout!.on('error', () => { end(); done(null) })
+    child.on('error', (err: NodeJS.ErrnoException) => { lsofMissing = err.code === 'ENOENT'; done(null) })
+    child.on('close', (code) => {
+      take(text.end(), true)
       // Only a whole answer counts: exit 0, or 1 (lsof's "some file could not be listed", printed
-      // in full otherwise). A timeout, a kill, a full buffer or any other error is no answer.
-      if (e && !(e.code as unknown === 1 && !e.killed && !e.signal)) return resolve(null)
-      if (!stdout) return resolve(null)
-      resolve(stdout.split('\n').filter((l) => l.startsWith('n')).map((l) => l.slice(1)).filter(keep))
+      // in full otherwise). A timeout, a kill or any other end is no answer.
+      done(said && !ended && (code === 0 || code === 1) ? [...found] : null)
     })
     // A pause that landed after the check above (real() awaits) fired its abort already: end the child now.
     if (signal?.aborted) end()
     else signal?.addEventListener('abort', end, { once: true })
   })
-  if (fromLsof) return [...new Set(fromLsof)]
+  if (fromLsof) return fromLsof
   if (!lsofMissing || !(await exists('/proc/self/fd'))) return null
   const out = new Set<string>()
   let n = 0
