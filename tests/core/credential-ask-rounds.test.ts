@@ -1,11 +1,10 @@
 /**
- * One round of sign-in is one letter, whoever sends it (2026-12-21, the Walnut VP: every night
- * the user signs both machines in together, 11 seconds apart, yet read two letters: the Mac
- * certificate letter of Walnut's own alert, and a dev box sign-in letter that also asked for the
- * Mac's step). A letter that names several machines folds every later ask about any of them while
+ * One round of sign-in is one letter, whoever sends it. Walnut's own Mac certificate alert and a
+ * dev box sign-in letter that also asks for the Mac's step would otherwise ask for the same step
+ * twice. A letter that names several machines folds every later ask about any of them while
  * it is open, in either order, and its own sender closing it frees the others to be asked again.
  *
- * The fixture is the 2026-12-20 letter's body with neutral names.
+ * The fixture is an invented letter that gives each of two machines its own step.
  */
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { createMockConstants } from '../helpers/mock-constants.js'
@@ -17,10 +16,10 @@ import { CREDENTIAL_KINDS, credentialAskOf, credentialAskContext, credentialFold
 import type { LetterRecord, NewLetter } from '../../src/core/human-inbox/types.js'
 import { wipeInbox } from '../helpers/wipe-inbox.js'
 
-const SUBJECT = 'cloudbox \u7684 SSO \u767b\u5f55 90 \u5206\u949f\u5185\u5230\u671f\uff0c\u8bf7\u63d0\u524d\u5728 cloudbox \u91cd\u65b0\u767b\u5f55'
-const BODY = 'cloudbox\uff08box.example.test\uff09\u4e0a\u7684 SSO \u51ed\u636e\u5feb\u5230\u671f\u4e86\uff082026-12-20T02:30:37Z \u67e5\u8fc7\uff09\uff1a\n\n- SSH \u8bc1\u4e66 2026-12-20T04:00:06Z \u5230\u671f\uff08\u8fd8\u5269 89 \u5206\u949f\uff1b12 \u5c0f\u65f6\u6709\u6548\u671f\uff0cgit.example.test \u7528\u5b83\uff09\n\n\u4e24\u53f0\u673a\u5668\u5206\u5f00\u7eed\uff1a\n\n- cloudbox\uff1a\u5728 cloudbox \u4e0a\u8dd1\u4e00\u6b21 `acmelogin -o -s`\uff08PIN \u52a0\u5b89\u5168\u94a5\u5319\uff09\uff0ccookie\u3001SSH \u8bc1\u4e66\u548c AEA \u4e00\u8d77\u7eed\u4e0a\u3002\n- Mac\uff1aMac \u81ea\u5df1\u7684 SSH \u8bc1\u4e66 2026-12-20T03:59:55Z \u5230\u671f\uff08\u8fd8\u5269 89 \u5206\u949f\uff09\uff0c\u4e5f\u8981\u7eed\uff1a\u5728 Mac \u4e0a\u8dd1 acmelogin\uff08\u548c Walnut \u90a3\u5c01 Mac \u8bc1\u4e66\u4fe1\u91cc\u7684\u540c\u4e00\u6b65\uff09\u3002cloudbox \u4e0a\u7684 acmelogin \u4e0d\u4f1a\u66f4\u65b0 Mac \u7684\u8bc1\u4e66\uff0cMac \u4e0a\u7684\u4e5f\u4e0d\u4f1a\u66f4\u65b0 cloudbox\u3002\n\n\u7eed\u4e0a\u540e\u8fd9\u5c01\u4fe1\u4f1a\u81ea\u5df1\u5173\u6389\uff0c\u7b49\u7740\u767b\u5f55\u7684\u4efb\u52a1\u4e5f\u4f1a\u6536\u5230\u901a\u77e5\uff1bcloudbox \u7684\u767b\u5f55\u53ea\u5728\u8fd9\u4e00\u5c01\u91cc\u95ee\u3002'
-const MAC_EXPIRY = Date.UTC(2026, 11, 20, 3, 59, 55)
-const BOX_EXPIRY = Date.UTC(2026, 11, 20, 4, 0, 6)
+const SUBJECT = 'cloudbox \u7684\u767b\u5f55\u5feb\u5230\u671f\u4e86\uff0c\u8bf7\u5728 cloudbox \u91cd\u65b0\u767b\u5f55'
+const BODY = 'cloudbox\uff08box.example.test\uff09\u4e0a\u7684 \u767b\u5f55\u5feb\u5230\u671f\u4e86\uff1a\n\n- \u767b\u5f55 2026-12-10T10:05:00Z \u5230\u671f\n\n\u4e24\u53f0\u673a\u5668\u5206\u5f00\u7eed\uff1a\n\n- cloudbox\uff1a\u5728 cloudbox \u4e0a\u8dd1\u4e00\u6b21 `acmelogin`\u3002\n- Mac\uff1aMac \u81ea\u5df1\u7684 SSH \u8bc1\u4e66 2026-12-10T10:00:00Z \u5230\u671f\uff0c\u4e5f\u8981\u7eed\uff1a\u5728 Mac \u4e0a\u8dd1 acmelogin\uff08\u548c Walnut \u90a3\u5c01 Mac \u8bc1\u4e66\u4fe1\u91cc\u7684\u540c\u4e00\u6b65\uff09\u3002cloudbox \u4e0a\u7684 acmelogin \u4e0d\u4f1a\u66f4\u65b0 Mac \u7684\u8bc1\u4e66\uff0cMac \u4e0a\u7684\u4e5f\u4e0d\u4f1a\u66f4\u65b0 cloudbox\u3002\n\n\u7eed\u4e0a\u540e\u8fd9\u5c01\u4fe1\u4f1a\u81ea\u5df1\u5173\u6389\uff0c\u7b49\u7740\u767b\u5f55\u7684\u4efb\u52a1\u4e5f\u4f1a\u6536\u5230\u901a\u77e5\uff1bcloudbox \u7684\u767b\u5f55\u53ea\u5728\u8fd9\u4e00\u5c01\u91cc\u95ee\u3002'
+const MAC_EXPIRY = Date.UTC(2026, 11, 10, 10, 0, 0)
+const BOX_EXPIRY = Date.UTC(2026, 11, 10, 10, 5, 0)
 
 /** The dev box watch's letter: a script with no session. */
 function roundLetter(credentialAsk: CredentialAsk): NewLetter {
@@ -37,7 +36,7 @@ const STRUCTURED: CredentialAsk = { host: 'cloudbox', kind: 'login', expiresAt: 
 
 beforeEach(async () => {
   await wipeInbox(WALNUT_HOME)
-  await saveConfig({ ssh_login_hint: 'run acmelogin on the Mac', hosts: { cloudbox: { hostname: 'box.example.test', label: 'Cloud workstation', user: 'dev' } } } as never)
+  await saveConfig({ ssh_login_hint: 'run acmelogin on the Mac', hosts: { cloudbox: { hostname: 'box.example.test', label: 'Workshop box', user: 'dev' } } } as never)
 })
 
 describe('a letter that hands each machine its own step names every machine', () => {

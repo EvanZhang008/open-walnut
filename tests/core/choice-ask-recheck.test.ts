@@ -1,7 +1,7 @@
 /**
- * A Board choice's "needs you" is checked like a session's (2026-10-31: an unanswered choice on a
- * leader's Board kept a task on the user's list a day after the task had moved on and the user had
- * answered it in the task's chat; its leader was COMPLETE).
+ * A Board choice's "needs you" is checked like a session's: an unanswered choice on a Board must not
+ * keep a task on the user's list once the task has moved on, the choice is answered in the task's
+ * chat, or the Board's owner is COMPLETE.
  *  - the Board records when each choice was written (board-store.ts stampChoiceTimes): an edit of
  *    its tag (a `checked` date its owner sets) writes it again, any other edit keeps its time;
  *  - the status carries that time as its check and goes unverified like a session ask; a choice
@@ -21,20 +21,20 @@ import { choiceRecheckBody, recheckDue } from '../../src/core/sessions/needs-rec
 import { statusInputOf, type StatusFacts } from '../../src/core/user-status-sync.js'
 import type { Task } from '../../src/core/types.js'
 
-const NOW = Date.parse('2026-10-31T18:00:00Z')
+const NOW = Date.parse('2026-01-15T18:00:00Z')
 const H = 3_600_000
 const ago = (ms: number) => new Date(NOW - ms).toISOString()
-const tag = (extra = '') => `<walnut-choice id="ask-stacks" task="w1" title="When do we delete the 12 old stacks?" options="now:Now|later:Later"${extra}></walnut-choice>`
+const tag = (extra = '') => `<walnut-choice id="ask-shed" task="w1" title="When do we repaint the garden shed?" options="now:Now|later:Later"${extra}></walnut-choice>`
 
 describe('the Board records when each choice was written', () => {
   it('a new choice is written now; an unchanged one keeps its time, or its lack of one; a changed tag is written again; a removed one goes', () => {
     const t1 = ago(10 * H)
     const first = stampChoiceTimes('', undefined, `<p>x</p>${tag()}`, t1)!
-    expect(first['ask-stacks']!.at).toBe(t1)
+    expect(first['ask-shed']!.at).toBe(t1)
     // Another part of the page edited: the choice keeps its time.
-    expect(stampChoiceTimes(`<p>x</p>${tag()}`, first, `<p>y</p>${tag()}`, ago(H))!['ask-stacks']!.at).toBe(t1)
+    expect(stampChoiceTimes(`<p>x</p>${tag()}`, first, `<p>y</p>${tag()}`, ago(H))!['ask-shed']!.at).toBe(t1)
     // Its owner confirms it by setting its checked date: written again now.
-    expect(stampChoiceTimes(tag(), first, tag(' checked="2026-10-31"'), ago(H))!['ask-stacks']!.at).toBe(ago(H))
+    expect(stampChoiceTimes(tag(), first, tag(' checked="2026-01-15"'), ago(H))!['ask-shed']!.at).toBe(ago(H))
     // A Board stored before Walnut kept the time: an unchanged choice still has none.
     expect(stampChoiceTimes(tag(), undefined, `<p>z</p>${tag()}`, ago(H))).toBeUndefined()
     expect(stampChoiceTimes(tag(), first, '<p>gone</p>', ago(H))).toBeUndefined()
@@ -42,7 +42,7 @@ describe('the Board records when each choice was written', () => {
 })
 
 const base = { phase: 'NEED_ACTION', hasSession: true, processStatus: 'idle', phaseChangedAt: ago(30 * H) } as const
-const ref = { board: 'lead1', id: 'ask-stacks' }
+const ref = { board: 'lead1', id: 'ask-shed' }
 
 describe('a choice ask is stamped like a session ask', () => {
   it('fresh: checked when written; old: not verified; no time: never checked', () => {
@@ -59,16 +59,16 @@ describe('a choice ask is stamped like a session ask', () => {
   })
 
   it("the task's own ask comes first; its newer words overrule an older choice; a choice confirmed after them wins", () => {
-    const report: StatusReport = { at: ago(10 * H), state: 'needs', ask: 'Confirm the plan for stack cleanup' }
-    const input = { ...base, phaseChangedAt: ago(10 * H), report, openChoice: 'When do we delete the 12 old stacks?', openChoiceRef: ref }
+    const report: StatusReport = { at: ago(10 * H), state: 'needs', ask: 'Confirm the plan for the seed list' }
+    const input = { ...base, phaseChangedAt: ago(10 * H), report, openChoice: 'When do we repaint the garden shed?', openChoiceRef: ref }
     // The task's own current ask comes first in any case.
-    expect(deriveUserStatus(input, NOW)).toMatchObject({ source: 'session', ask: 'Confirm the plan for stack cleanup' })
+    expect(deriveUserStatus(input, NOW)).toMatchObject({ source: 'session', ask: 'Confirm the plan for the seed list' })
     // Its newer words that ask nothing still overrule an older choice; a choice with no time is kept, unverified.
     const says = { ...input, report: { at: ago(10 * H), state: 'waiting', waiting_kind: 'task', waiting_on: 'The reviewer' } as StatusReport }
     expect(deriveUserStatus({ ...says, openChoiceAt: ago(20 * H) }, NOW).source).not.toBe('choice')
     expect(deriveUserStatus(says, NOW)).toMatchObject({ source: 'choice', unverified: true })
     // Confirmed after its words: the choice is what it asks.
-    expect(deriveUserStatus({ ...says, openChoiceAt: ago(H) }, NOW)).toMatchObject({ source: 'choice', ask: 'When do we delete the 12 old stacks?' })
+    expect(deriveUserStatus({ ...says, openChoiceAt: ago(H) }, NOW)).toMatchObject({ source: 'choice', ask: 'When do we repaint the garden shed?' })
   })
 })
 
@@ -94,7 +94,7 @@ describe("a COMPLETE Board owner's choices ask nothing", () => {
 
 describe('the re-check of a choice', () => {
   const asked = (checkedAt?: string): Task => ({
-    id: 'w1', title: 'THF receivers', phase: 'NEED_ACTION', status: 'in_progress',
+    id: 'w1', title: 'Shelf labels', phase: 'NEED_ACTION', status: 'in_progress',
     user_status: { state: 'needs', source: 'choice', ask: 'When?', choice: ref, ...(checkedAt ? { checkedAt } : { unverified: true }) },
   }) as Task
   it('is due when its write is NEEDS_RECHECK_MS old or has no time, not before', () => {
@@ -110,12 +110,12 @@ describe('the re-check of a choice', () => {
     expect(recheckDue(asked(), { nowMs: NOW, notBefore: NOW - H })).toBe(false)
   })
   it("asks the Board owner to confirm it with a checked date or remove it, quoting the task's own words", () => {
-    const body = choiceRecheckBody(ref, 'When?', { ...asked(), status_report: { at: ago(H), state: 'needs', ask: 'Nothing to delete after all' } } as Task, undefined, NOW)
-    expect(body).toContain('"When?" (id ask-stacks)')
+    const body = choiceRecheckBody(ref, 'When?', { ...asked(), status_report: { at: ago(H), state: 'needs', ask: 'Nothing to repaint after all' } } as Task, undefined, NOW)
+    expect(body).toContain('"When?" (id ask-shed)')
     expect(body).toContain('no one ever confirmed it')
-    expect(body).toContain('"Nothing to delete after all"')
-    expect(body).toContain('<walnut-choice id="ask-stacks">')
-    expect(body).toContain('checked="2026-10-31T18:00Z"')
+    expect(body).toContain('"Nothing to repaint after all"')
+    expect(body).toContain('<walnut-choice id="ask-shed">')
+    expect(body).toContain('checked="2026-01-15T18:00Z"')
     expect(body).toContain('agent-ack')
   })
 })

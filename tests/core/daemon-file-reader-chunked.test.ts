@@ -1,13 +1,12 @@
 /**
- * DaemonFileReader chunked-read regression tests
- * (inc-1783532915925 remote, inc-1783842393500 local).
+ * DaemonFileReader chunked-read regression tests (remote and local hosts).
  *
- * Root cause under test: whole-file fs.read serialized into ONE WebSocket
- * frame. Remote: corp SSH proxies kill giant frames mid-transfer (11.4MB JSONL,
- * seen only as a pong gap + 30s read timeout). Local: the ws client's default
- * maxPayload (100MB) hard-kills the connection (134MB JSONL → "Max payload
- * size exceeded" + daemon connection bounced on every open).
- * Fix: readFile() stats first and switches to fs.readRange 1MB chunks above
+ * Requirement: a large file must not be serialized into ONE WebSocket frame.
+ * Remote: an SSH proxy can drop a giant frame mid-transfer, which shows only as
+ * a pong gap and a read timeout. Local: the ws client's default maxPayload
+ * (100MB) closes the connection on a larger frame ("Max payload size exceeded"),
+ * so the daemon connection would bounce on every open.
+ * readFile() therefore stats first and switches to fs.readRange 1MB chunks above
  * CHUNK_THRESHOLD — for ALL hosts, __local__ included. These tests pin:
  *   - byte-exact reassembly (a range boundary can split a UTF-8 multi-byte char)
  *   - small files keep the plain fs.read path

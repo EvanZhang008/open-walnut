@@ -48,7 +48,7 @@ afterEach(async () => {
 
 describe('config.yaml edited outside Walnut', () => {
   it('takes effect like a save: the write listeners run and CONFIG_CHANGED goes out once', async () => {
-    const edited = { version: 1, hosts: { devbox: { hostname: 'devbox', keep: { notes_exclude: ['health'] } } } }
+    const edited = { version: 1, hosts: { devbox: { hostname: 'devbox', keep: { notes_exclude: ['garden'] } } } }
     await fs.writeFile(CONFIG_FILE, yaml.dump(edited), 'utf-8')
     await until(() => written === 1 && changed.length === 1)
     expect(changed[0]).toEqual({ key: 'config.yaml' })

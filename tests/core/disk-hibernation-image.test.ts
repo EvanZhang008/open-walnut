@@ -3,9 +3,9 @@
  * before the sleep and gives it back within a couple of minutes of the wake, and the disk watermark
  * counts that space as free meanwhile (src/core/disk-hibernation-image.ts).
  *
- * RECORDED_WAKES holds the wakes that refused writes on the Mac, with the numbers its kernel log and
- * the server's own watermark lines gave: each must read writable through its whole wake. A new wake
- * that refuses writes joins the table with its numbers.
+ * RECORDED_WAKES holds wake patterns that would refuse writes if the image were ignored, as image and
+ * free space sizes over time: each must read writable through its whole wake. A new pattern that
+ * refuses writes joins the table with its numbers.
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { createMockConstants } from '../helpers/mock-constants.js';
@@ -44,32 +44,32 @@ interface RecordedWake { name: string; looks: Look[] }
 
 const RECORDED_WAKES: RecordedWake[] = [
   {
-    // Sleep 12-20 21:14:14 local (Low Power Sleep): image 2147483648 grown to 39424360448 with
-    // 44793069568 free. Wake 08:03:54 local; image trimmed to 3929014272 at 08:04:22; watermark lines
-    // 16:04:01 (189001728 free), 16:04:36 (6034309120), 16:05:36 (43579183104).
-    name: '2026-12-21 16:03Z',
+    // Low Power Sleep: the image grows from 2147483648 to 39424360448 with 44793069568 free before
+    // the sleep. After the wake the image is trimmed to 3929014272, not to its starting size, and the
+    // free space comes back later than the trim.
+    name: 'image trimmed above its starting size',
     looks: [
-      { at: '2026-12-21T05:13:30Z', image: 2147483648, free: 44793069568 },
-      { at: '2026-12-21T16:04:01Z', image: 39424360448, free: 189001728 },
-      { at: '2026-12-21T16:04:06Z', image: 39424360448, free: 189001728 },
-      { at: '2026-12-21T16:04:16Z', image: 39424360448, free: 200000000 },
-      { at: '2026-12-21T16:04:26Z', image: 3929014272, free: 900000000 },
-      { at: '2026-12-21T16:04:31Z', image: 3929014272, free: 3000000000 },
-      { at: '2026-12-21T16:04:36Z', image: 3929014272, free: 6034309120 },
-      { at: '2026-12-21T16:05:36Z', image: 3929014272, free: 43579183104 },
+      { at: '2026-01-01T12:00:00Z', image: 2147483648, free: 44793069568 },
+      { at: '2026-01-01T13:00:00Z', image: 39424360448, free: 189001728 },
+      { at: '2026-01-01T13:00:05Z', image: 39424360448, free: 189001728 },
+      { at: '2026-01-01T13:00:15Z', image: 39424360448, free: 200000000 },
+      { at: '2026-01-01T13:00:25Z', image: 3929014272, free: 900000000 },
+      { at: '2026-01-01T13:00:30Z', image: 3929014272, free: 3000000000 },
+      { at: '2026-01-01T13:00:35Z', image: 3929014272, free: 6034309120 },
+      { at: '2026-01-01T13:01:35Z', image: 3929014272, free: 43579183104 },
     ],
   },
   {
-    // Sleep 12-20 20:00:31 local: image 2147483648 grown to 33520877568 with 37815844864 free.
-    // Wake 04:16:04Z; watermark lines 04:16:04 critical, 04:16:53 (6721781760), 04:17:53 (37291307008).
-    name: '2026-12-21 04:16Z',
+    // The image grows from 2147483648 to 33520877568 with 37815844864 free before the sleep. After the
+    // wake it is trimmed back to its starting size, and the free space comes back later than the trim.
+    name: 'image trimmed to its starting size',
     looks: [
-      { at: '2026-12-21T03:59:40Z', image: 2147483648, free: 37815844864 },
-      { at: '2026-12-21T04:16:04Z', image: 33520877568, free: 175000000 },
-      { at: '2026-12-21T04:16:30Z', image: 33520877568, free: 175000000 },
-      { at: '2026-12-21T04:16:48Z', image: 2147483648, free: 2500000000 },
-      { at: '2026-12-21T04:16:53Z', image: 2147483648, free: 6721781760 },
-      { at: '2026-12-21T04:17:53Z', image: 2147483648, free: 37291307008 },
+      { at: '2026-01-02T12:00:00Z', image: 2147483648, free: 37815844864 },
+      { at: '2026-01-02T12:16:00Z', image: 33520877568, free: 175000000 },
+      { at: '2026-01-02T12:16:26Z', image: 33520877568, free: 175000000 },
+      { at: '2026-01-02T12:16:44Z', image: 2147483648, free: 2500000000 },
+      { at: '2026-01-02T12:16:49Z', image: 2147483648, free: 6721781760 },
+      { at: '2026-01-02T12:17:49Z', image: 2147483648, free: 37291307008 },
     ],
   },
 ];

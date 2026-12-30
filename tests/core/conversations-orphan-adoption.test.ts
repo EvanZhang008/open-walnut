@@ -1,5 +1,5 @@
 /**
- * Conversation index self-heal (2026-08-22 vanished-conversation incident).
+ * Conversation index self-heal: rows lost in an index merge are restored.
  *
  * _index.json syncs whole-file with last-writer-wins. When a replica adds a
  * new conversation row while the primary bumps a different row inside the same
@@ -64,26 +64,26 @@ describe('orphaned conversation file adoption (the LWW annihilation repair)', ()
   it('re-adopts a conv file whose index row was lost, deriving title/timestamps/count from content', async () => {
     await migrateIfNeeded(AGENT);
 
-    // The incident shape: the file exists (both boxes have it) but the index
-    // row was eaten by a whole-file LWW merge.
-    const orphanId = 'conv-59be4c9c-3253-4fa5-84f2-a62d62949738';
+    // The file exists (both boxes have it) but the index row was dropped by a
+    // whole-file LWW merge.
+    const orphanId = 'conv-00000000-0000-4000-8000-000000000001';
     await writeConvFile(orphanId, storeWith([
       {
-        tag: 'ai', role: 'user', timestamp: '2026-08-22T19:27:37.495Z',
-        content: 'Create a project called Stock Analyzer, and inside it a task',
+        tag: 'ai', role: 'user', timestamp: '2026-01-05T10:00:00.000Z',
+        content: 'Start a list called Garden Planner, and add to it the seeds',
       },
       {
-        tag: 'ai', role: 'assistant', timestamp: '2026-08-22T19:27:52.000Z',
-        content: [{ type: 'text', text: 'Done — project created.' }],
+        tag: 'ai', role: 'assistant', timestamp: '2026-01-05T10:00:15.000Z',
+        content: [{ type: 'text', text: 'Done, list created.' }],
       },
-    ], '2026-08-22T19:27:52.000Z'));
+    ], '2026-01-05T10:00:15.000Z'));
 
     const list = await listConversations(AGENT);
     const adopted = list.find((c) => c.id === orphanId);
     expect(adopted).toBeDefined();
-    expect(adopted!.title).toContain('Stock Analyzer');
-    expect(adopted!.createdAt).toBe('2026-08-22T19:27:37.495Z'); // first entry's timestamp
-    expect(adopted!.lastMessageAt).toBe('2026-08-22T19:27:52.000Z'); // store lastUpdated
+    expect(adopted!.title).toContain('Garden Planner');
+    expect(adopted!.createdAt).toBe('2026-01-05T10:00:00.000Z'); // first entry's timestamp
+    expect(adopted!.lastMessageAt).toBe('2026-01-05T10:00:15.000Z'); // store lastUpdated
     expect(adopted!.messageCount).toBe(2);
     // Adoption never steals main: the migrated original keeps it.
     expect(adopted!.isMain).toBeFalsy();
@@ -129,9 +129,8 @@ describe('orphaned conversation file adoption (the LWW annihilation repair)', ()
   });
 
   it('an adopted orphan OLDER than the real main never steals main', async () => {
-    // The real incident had a 1540-entry orphan whose first entry (2026-02)
-    // predates the current main (2026-06). Derived createdAt must not win the
-    // oldest-is-main self-heal.
+    // An orphan's first entry can predate the current main. Its derived
+    // createdAt must not win the oldest-is-main self-heal.
     await migrateIfNeeded(AGENT);
     const { getMainConversationId } = await import('../../src/core/conversations.js');
     const mainBefore = await getMainConversationId(AGENT);
@@ -165,11 +164,11 @@ describe('ensureConversationRow (primary-side row materialization for relayed tu
   it('creates a missing row with a title derived from the seed text', async () => {
     await migrateIfNeeded(AGENT);
     const id = 'conv-aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee';
-    await ensureConversationRow(AGENT, id, 'Research hiking trails near the lake for me');
+    await ensureConversationRow(AGENT, id, 'Compare seed packets for the garden beds please');
     const list = await listConversations(AGENT);
     const row = list.find((c) => c.id === id);
     expect(row).toBeDefined();
-    expect(row!.title).toContain('Research hiking');
+    expect(row!.title).toContain('Compare seed');
     expect(row!.isMain).toBeFalsy();
   });
 

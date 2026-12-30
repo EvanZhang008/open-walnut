@@ -2,8 +2,8 @@
  * Masked text keeps its original, and a change of the rule redoes every store's masked text from it
  * (src/core/credential-originals.ts, src/core/credential-stores.ts).
  *
- * The guard: each store's text is written under an older rule (a stand-in that masks a plain word, as the
- * 2026-12-07 rule masked "Walnut's"), then the rule changes and the start's regeneration runs; every store's own
+ * The guard: each store's text is written under an older rule (a stand-in that masks a plain word, as a
+ * too-broad rule would), then the rule changes and the start's regeneration runs; every store's own
  * reader then shows the current rule's answer. A store that masks at write and is in neither list fails the kind
  * check below. All values are invented.
  */
@@ -377,12 +377,12 @@ describe('a change of the rule reaches every store (the guard)', () => {
     expect((await readNodeMemory(task.id))?.text).toBe('Own words FALSEHIT\nRemember FALSEHIT here')
   })
 
-  // 2026-12-07: an older rule masked a case number in a lead's memory, which lives in its project's folder of the one
-  // tree; the store read only `nodes/`, so no rule redid it and each start's sweep forgot its original.
+  // A lead's memory lives in its project's folder of the one tree. The store must read there as well as in `nodes/`:
+  // otherwise no rule change redoes its masked text and each start's sweep forgets its original.
   it("a node's memory in its project's folder of the one tree: redone, and its original outlives a sweep", async () => {
-    const CASE = 'K0412345'
+    const BATCH = 'K0000001'
     const { applyCurrentRule, _setMaskRuleForTesting, maskRemembering, sweepOriginals } = await import('../../src/core/credential-originals.js')
-    _setMaskRuleForTesting((how, t, s) => (how === 'upstream' ? applyCurrentRule(how, t, s) : applyCurrentRule(how, t, s).split(CASE).join('•••')))
+    _setMaskRuleForTesting((how, t, s) => (how === 'upstream' ? applyCurrentRule(how, t, s) : applyCurrentRule(how, t, s).split(BATCH).join('•••')))
     const paths = await import('../../src/core/artifacts/paths.js')
     const homes = await import('../../src/core/artifacts/unify/task-homes.js')
     const tm = await import('../../src/core/task-manager.js')
@@ -390,16 +390,16 @@ describe('a change of the rule reaches every store (the guard)', () => {
     paths.setArtifactsByProject(true)
     homes.loadTaskHomes(paths.artifactsDir(), [{ id: task.id, project: 'Acme' }])
     try {
-      const line = maskRemembering(`- Acme Legal ${CASE}, the open case`)
+      const line = maskRemembering(`- Rye order ${BATCH}, the open batch`)
       const { changeNodeMemory, readNodeMemory } = await import('../../src/core/artifacts/node-memory.js')
       await changeNodeMemory(task.id, () => ({ text: `# Lead memory\n${line}`, at: new Date().toISOString() }))
       expect(paths.memoryCopyOf(task.id)).toContain(path.join('projects', 'Acme', 'memory', task.id))
-      expect((await readNodeMemory(task.id))?.text).toBe('# Lead memory\n- Acme Legal •••, the open case')
+      expect((await readNodeMemory(task.id))?.text).toBe('# Lead memory\n- Rye order •••, the open batch')
       const { maskedStores } = await import('../../src/core/credential-stores.js')
       expect(await sweepOriginals(await maskedStores())).toBe(0)
       await currentRule()
       await regenerate()
-      expect((await readNodeMemory(task.id))?.text).toBe(`# Lead memory\n- Acme Legal ${CASE}, the open case`)
+      expect((await readNodeMemory(task.id))?.text).toBe(`# Lead memory\n- Rye order ${BATCH}, the open batch`)
     } finally {
       paths.setArtifactsByProject(false)
       homes.clearTaskHomes()

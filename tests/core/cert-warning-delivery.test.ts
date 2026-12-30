@@ -8,7 +8,7 @@ import { signInReminderAt, signInReminderCheckMs, watchCertificatePresence } fro
 import { bus, EventNames } from '../../src/core/event-bus.js'
 
 const HOUR = 3_600_000
-const EXPIRES = Date.parse('2026-11-14T07:20:29Z')
+const EXPIRES = Date.parse('2027-01-13T07:00:00Z')
 let dir: string
 beforeEach(() => { dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cert-warning-')) })
 afterEach(() => { fs.rmSync(dir, { recursive: true, force: true }) })

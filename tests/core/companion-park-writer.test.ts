@@ -2,10 +2,10 @@
  * A write the cloud companion forwards to the Mac names who made it (user-ask-park.ts TaskWriter,
  * the op's `by`), so the Mac lets only a person's park of a task that asks the user through.
  *
- * 2026-12-03, the Walnut VP: the companion's ops named no writer, and the Mac took every one as the
- * user's own pick, so a session or Walnut parking a task that waits on the user through the
- * companion left it Waiting with a clock. The ratchets at the end fail when a new way of forwarding
- * a task write appears that does not carry its writer.
+ * An op that names no writer is read as the user's own pick, so without `by` a session or Walnut
+ * parking a task that waits on the user through the companion would leave it Waiting with a clock.
+ * The ratchets at the end fail when a new way of forwarding a task write appears that does not
+ * carry its writer.
  */
 import { describe, it, expect, beforeEach, afterAll, vi } from 'vitest'
 import fss from 'node:fs'
@@ -26,15 +26,15 @@ import type { UserStatus } from '../../src/core/user-status.js'
 import type { Task } from '../../src/core/types.js'
 
 const ROOT = path.resolve(__dirname, '../..')
-const threadNeeds: UserStatus = { state: 'needs', source: 'thread', ask: 'Press Touch ID on the Mac', threads: { shown: 1, needs: 1, title: 'Old passwords in the browser' } }
+const threadNeeds: UserStatus = { state: 'needs', source: 'thread', ask: 'Pick a color for the shed', threads: { shown: 1, needs: 1, title: 'Paint for the garden shed' } }
 type UpdateOp = Extract<TaskOp, { type: 'update' }>
 
 beforeEach(() => { _resetAppliedOpIdsForTesting(); _resetKnownTaskRowsForTesting(); _setCompanionClockForTesting(null) })
 afterAll(async () => { await closeCompanionDrains(); _closeCompanionBasesForTesting(); closeDb() })
 
-/** A task that waits on the user's Touch ID, as the Mac holds it. */
+/** A task that waits on the user's answer, as the Mac holds it. */
 async function asking(): Promise<Task> {
-  const id = (await addTask({ title: 'Clear the old garden passwords', project: 'Garden' })).task.id
+  const id = (await addTask({ title: 'Repaint the garden shed', project: 'Garden' })).task.id
   await updateTaskRaw(id, { phase: 'NEED_ACTION', user_status: threadNeeds }, { source: 'test', byPerson: true })
   return getTask(id)
 }
@@ -100,9 +100,9 @@ describe('the writer of a write', () => {
   })
 })
 
-describe('a close or a park he makes on the companion is his on the Mac', () => {
+describe('a close or a park a person makes on the companion is theirs on the Mac', () => {
   /** The close routes of the console and the phone, over HTTP: the event each emits, the op the companion builds from it, and the Mac's row. */
-  it('from every close route and park route, and only his: a session\'s is not', async () => {
+  it('from every close route and park route, and only a person\'s: a session\'s is not', async () => {
     const [{ default: express }, { tasksRouter }, { taskV1Router }, { apiV1Router }] = await Promise.all([import('express'), import('../../src/web/routes/tasks.js'), import('../../src/web/routes/task-v1.js'), import('../../src/web/routes/api-v1.js')])
     const app = express()
     app.use(express.json())
@@ -127,11 +127,11 @@ describe('a close or a park he makes on the companion is his on the Mac', () => 
         ['a park by a phase edit', (id) => ['PATCH', `/api/tasks/${id}`, { phase: 'WAITING', wait_until: LATER }]],
         ['a batch', (id) => ['POST', '/api/v1/tasks/batch/phase', { task_ids: [id], phase: 'COMPLETE' }]],
       ]
-      for (const [name, call] of routes) for (const his of [true, false]) {
+      for (const [name, call] of routes) for (const byUser of [true, false]) {
         const id = (await addTask({ title: 'Mulch the roses', project: 'Garden' })).task.id
         const before = await getTask(id)
         const [method, url, body] = call(id)
-        const res = await fetch(at + url, { method, headers: { 'content-type': 'application/json', ...(his ? {} : { 'x-walnut-caller-sid': 'sid-of-a-session' }) }, ...(body !== undefined ? { body: JSON.stringify(body) } : {}) })
+        const res = await fetch(at + url, { method, headers: { 'content-type': 'application/json', ...(byUser ? {} : { 'x-walnut-caller-sid': 'sid-of-a-session' }) }, ...(body !== undefined ? { body: JSON.stringify(body) } : {}) })
         expect(res.status, `${name}: ${await res.clone().text()}`).toBeLessThan(300)
         await vi.waitFor(() => expect(seen.has(id), name).toBe(true))
         const ev = seen.get(id)!
@@ -141,18 +141,18 @@ describe('a close or a park he makes on the companion is his on the Mac', () => 
         await updateTaskRaw(id, { field_at: { ...(before.field_at ?? {}), phase: before.created_at } } as never)
         noteKnownTaskRows([before])
         const fields = companionFieldWrites({ ...closedThere, field_at: { ...(closedThere.field_at ?? {}), phase: new Date(Date.now() + 1000).toISOString() } } as Task, ev.fields)
-        // Always by field: the Mac's old whole-row write (task-outbox.ts) knows nothing of a message he sent since.
+        // Always by field: the Mac's old whole-row write (task-outbox.ts) knows nothing of a message the user sent since.
         expect(fields?.phase, `${name}: the phase by field`).toBeTruthy()
         await applyTaskOp(buildTaskOp({ type: 'update', task: closedThere, touched: ev.fields, ...(fields ? { fields } : {}), by: ev.by ?? { kind: 'walnut' } } as never))
         const mac = await getTask(id)
-        const who = `${name}, by ${his ? 'him' : 'a session'}`
+        const who = `${name}, by ${byUser ? 'a person' : 'a session'}`
         if (closedThere.phase === 'WAITING') {
           expect(mac, who).toMatchObject({ phase: 'WAITING', wait_until: LATER })
-          expect(!!mac.person_parked_at, who).toBe(his)
+          expect(!!mac.person_parked_at, who).toBe(byUser)
           continue
         }
         expect(mac.phase, name).toBe('COMPLETE')
-        expect(mac.completed_by_person ?? false, who).toBe(his)
+        expect(mac.completed_by_person ?? false, who).toBe(byUser)
       }
     } finally {
       bus.unsubscribe('test-close-writer')
@@ -209,8 +209,8 @@ describe('every way a task write is forwarded carries its writer', () => {
   })
 
   it('every event that says a task was completed names who completed it', () => {
-    // 2026-12-24: the phone's complete and the console's toggle named nobody, so the companion sent
-    // his close as Walnut's own, and a late record of his message reopened what he had closed.
+    // A completion that names nobody is forwarded as Walnut's own, and a late record of a user
+    // message could then reopen a task a person closed. The phone and console routes must name them.
     const emits = srcFiles().flatMap((f) => {
       const text = code(read(f))
       const named = /\beventName = [^\n]*TASK_COMPLETED/.test(text) ? /bus\.emit\((?:EventNames\.TASK_COMPLETED|eventName), \{[\s\S]*?\}, \[/g : /bus\.emit\(EventNames\.TASK_COMPLETED, \{[\s\S]*?\}, \[/g

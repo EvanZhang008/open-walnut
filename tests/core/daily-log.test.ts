@@ -181,7 +181,7 @@ describe('splitDailyLogEntries', () => {
     const content = [
       '# Daily Log: 2025-01-15',
       '',
-      '## 10:00 — session [work/homelab]',
+      '## 10:00 — session [garden/seed-list]',
       'First entry content',
       '',
       '## 11:00 — agent [life]',
@@ -271,7 +271,7 @@ describe('getDailyLogsWithinBudget', () => {
     const content = [
       `# Daily Log: ${today}`,
       '',
-      '## 10:00 — session [work/homelab]',
+      '## 10:00 — session [garden/seed-list]',
       'A '.repeat(500),
       '',
       '## 11:00 — agent [life]',

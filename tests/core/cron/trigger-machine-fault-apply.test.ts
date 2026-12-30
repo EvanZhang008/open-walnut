@@ -6,8 +6,8 @@
  * owner hears it once for the outage, still with no count and no stop. A script's error still does
  * all of that, before, between and after the machine's.
  *
- * 2026-11-16 11:36Z: a full Mac disk failed nine triggers' checks at once, and each woke its
- * task's session. The loop over MACHINE_FAULT_KINDS makes a new kind meet the same rule.
+ * One machine fault, such as a full disk, can fail many triggers' checks at once, and must not wake
+ * every task's session. The loop over MACHINE_FAULT_KINDS makes a new kind meet the same rule.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import fs from 'node:fs/promises'
@@ -47,7 +47,7 @@ function makeState(opts: { machineRecord?: boolean } = {}): CronServiceState {
 
 async function addTrigger(state: CronServiceState, opts: { host?: string; everyMs?: number; name?: string } = {}) {
   return await ops.add(state, {
-    name: opts.name ?? 'Northwind reschedule mail', enabled: true, wakeMode: 'now', schedule: { kind: 'every', everyMs: opts.everyMs ?? 5 * MIN },
+    name: opts.name ?? 'Northwind seed list mail', enabled: true, wakeMode: 'now', schedule: { kind: 'every', everyMs: opts.everyMs ?? 5 * MIN },
     executor: { type: 'session', config: { target: 't-owner', prompt: 'p' } },
     check: { run: `walnut trigger-check mail:new-mail '{"from":"northwind"}'`, host: opts.host ?? '__local__' },
   } as any)
@@ -348,7 +348,7 @@ describe('the server\'s own machine: asleep, just awake, or starved (checkStrain
     const at = Date.UTC(2026, 11, 21, 10, 20)
     const event: TriggerCheckedEvent = { type: 'trigger.checked', id: 'trg-1', atMs: at, outcome: 'error', error: 'check timed out after 31s', durationMs: 30_500, nextRunAtMs: at + 15 * MIN, consecutiveErrors: 0 }
     const text = buildMachineFaultNotice(event, {
-      found: true, disabled: false, jobName: 'Promo letter reply', host: '__local__', fault: 'host_woke', failedNearby: 6,
+      found: true, disabled: false, jobName: 'Shelf label reply', host: '__local__', fault: 'host_woke', failedNearby: 6,
       strain: { woke: { atMs: at - 40_000, sleptMs: 835_000, on: 'host' }, load: { one: 486, cpus: 14 } },
       tellMachineFault: { sinceMs: at - 7 * 3_600_000 },
     })

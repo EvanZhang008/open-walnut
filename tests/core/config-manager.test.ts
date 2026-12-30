@@ -128,12 +128,12 @@ describe('updateConfig', () => {
 
 describe('a merged hosts write never makes a host with no address', () => {
   it('drops a patch for a host removed since the writer read it, and keeps real ones', async () => {
-    // The net machine eks-0 was removed (Remove) after the writer read it; its patch arrives.
+    // The net machine box-two was removed (Remove) after the writer read it; its patch arrives.
     const initial = { version: 1, hosts: { box: { hostname: 'box.example', label: 'Box' } } };
     await fs.writeFile(CONFIG_FILE, yaml.dump(initial), 'utf-8');
     await updateConfig({
       hosts: {
-        'eks-0': { capabilities: ['cloud'] },
+        'box-two': { capabilities: ['cloud'] },
         box: { capabilities: ['always-on'] },
         fresh: { hostname: 'fresh.example' },
       },
@@ -337,13 +337,13 @@ describe('the companion keep choice moves from hosts.companion to cloud_bridge',
   const legacy = {
     version: 1,
     cloud_bridge: { enabled: true },
-    hosts: { companion: { keep: { notes: false, notes_exclude: ['Journal'] }, server: { copies: { inbox: false } } }, dev: { hostname: 'dev.example' } },
+    hosts: { companion: { keep: { notes: false, notes_exclude: ['Seed list'] }, server: { copies: { inbox: false } } }, dev: { hostname: 'dev.example' } },
   };
 
   it('a read shows it in cloud_bridge and no hosts.companion', async () => {
     await fs.writeFile(CONFIG_FILE, yaml.dump(legacy), 'utf-8');
     const config = await getConfig();
-    expect(config.cloud_bridge).toMatchObject({ enabled: true, keep: { notes: false, notes_exclude: ['Journal'] }, copies: { inbox: false } });
+    expect(config.cloud_bridge).toMatchObject({ enabled: true, keep: { notes: false, notes_exclude: ['Seed list'] }, copies: { inbox: false } });
     expect(config.hosts?.companion).toBeUndefined();
     expect(config.hosts?.dev).toMatchObject({ hostname: 'dev.example' });
   });
@@ -352,7 +352,7 @@ describe('the companion keep choice moves from hosts.companion to cloud_bridge',
     await fs.writeFile(CONFIG_FILE, yaml.dump(legacy), 'utf-8');
     await updateConfig({ hosts: { dev: { hostname: 'dev.example' } } } as any);
     const raw = yaml.load(await fs.readFile(CONFIG_FILE, 'utf-8')) as any;
-    expect(raw.cloud_bridge).toEqual({ enabled: true, keep: { notes: false, notes_exclude: ['Journal'] }, copies: { inbox: false } });
+    expect(raw.cloud_bridge).toEqual({ enabled: true, keep: { notes: false, notes_exclude: ['Seed list'] }, copies: { inbox: false } });
     expect(raw.hosts.companion).toBeUndefined();
   });
 

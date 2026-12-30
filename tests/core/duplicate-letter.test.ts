@@ -1,8 +1,8 @@
 /**
- * One sender, one letter per question (2026-11-02 org review: a lead sent one decision letter
- * three times in 47 seconds, another twice one second apart, then posted one reply twice).
+ * One sender, one letter per question: a sender that repeats a decision letter or a reply within
+ * a short window must not make the reader handle the same thing twice.
  * The pure rules of core/human-inbox/duplicate-letter.ts. Non-ASCII subjects are test data
- * (escaped), shaped like the review's: a CJK question with Latin names in it.
+ * (escaped): a CJK question with Latin names in it.
  */
 import { describe, expect, it } from 'vitest';
 import {
@@ -10,10 +10,10 @@ import {
 } from '../../src/core/human-inbox/duplicate-letter.js';
 import type { LetterRecord, LetterSender } from '../../src/core/human-inbox/types.js';
 
-// "Scanner CVE: delete 6 idle resource groups?" and a rewording; "Alex cannot open Sam's promotion doc, grant access?" and a rewording.
-const DELETE = 'Scanner CVE\uff1a\u5220\u6389 6 \u7ec4\u95f2\u7f6e\u8d44\u6e90\u5417\uff1f';
-const DELETE_REWORDED = 'Scanner CVE\uff1a\u8981\u5220\u6389\u8fd9 6 \u7ec4\u95f2\u7f6e\u8d44\u6e90\u5417\uff1f';
-const ACCESS = 'Alex \u6253\u4e0d\u5f00 Sam \u7684\u664b\u5347\u6587\u6863\uff0c\u8981\u7ed9\u4ed6\u5f00\u6743\u9650\u5417\uff1f';
+// "Library CSV: delete 6 idle label groups?" and a rewording; "Alice cannot open Bob's seed list, grant access?".
+const DELETE = 'Library CSV\uff1a\u5220\u6389 6 \u7ec4\u95f2\u7f6e\u6807\u7b7e\u5417\uff1f';
+const DELETE_REWORDED = 'Library CSV\uff1a\u8981\u5220\u6389\u8fd9 6 \u7ec4\u95f2\u7f6e\u6807\u7b7e\u5417\uff1f';
+const ACCESS = 'Alice \u6253\u4e0d\u5f00 Bob \u7684\u79cd\u5b50\u6e05\u5355\uff0c\u8981\u7ed9\u4ed6\u5f00\u6743\u9650\u5417\uff1f';
 
 const LEAD: LetterSender = { sessionId: 's-lead', taskId: 't-lead', host: 'local' };
 const NOW = 1_800_000_000_000;
@@ -26,7 +26,7 @@ const letter = (over: Partial<LetterRecord> = {}): LetterRecord => ({
 describe('duplicate letters: the pure rules', () => {
   it('normalizes case, spacing and trailing punctuation, full-width too', () => {
     expect(normalizeText('  Delete   the GROUPS?!  ')).toBe('delete the groups');
-    expect(normalizeText(DELETE)).toBe(normalizeText('scanner cve:\u5220\u6389 6 \u7ec4\u95f2\u7f6e\u8d44\u6e90\u5417'));
+    expect(normalizeText(DELETE)).toBe(normalizeText('library csv:\u5220\u6389 6 \u7ec4\u95f2\u7f6e\u6807\u7b7e\u5417'));
   });
 
   it('a sender is its task, else its session; never an external or a plugin sender', () => {
@@ -37,7 +37,7 @@ describe('duplicate letters: the pure rules', () => {
   });
 
   it('the same subject from the same sender inside the window is a duplicate; outside it, or from another sender, is not', () => {
-    const first = letter({ createdAt: NOW - 47_000 });
+    const first = letter({ createdAt: NOW - 40_000 });
     const second = letter({ createdAt: NOW - 1_000 });
     expect(findDuplicateLetter({ subject: `${DELETE} `, sender: LEAD }, [first, second], NOW)?.id).toBe(second.id);
     // Answered or archived, it is still the same letter a minute ago.
@@ -77,7 +77,7 @@ describe('duplicate letters: the pure rules', () => {
   it('a resend reason counts from ten characters, either spelling', () => {
     expect(resendReasonOf({ resend_reason: 'redo' })).toBe('redo');
     expect(resendReasonOf({ resend_reason: '  ' })).toBe('');
-    expect(resendReasonOf({ resend_reason: '  The first one had the wrong account id  ' })).toBe('The first one had the wrong account id');
+    expect(resendReasonOf({ resend_reason: '  The first one had the wrong shelf label  ' })).toBe('The first one had the wrong shelf label');
     expect(resendReasonOf({ resendReason: 'The user asked for it again' })).toBe('The user asked for it again');
   });
 });

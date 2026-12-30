@@ -279,10 +279,10 @@ describe('loadContextSources', () => {
     // Mock readSessionHistory to return a mix of user and assistant messages
     const { readSessionHistory } = await import('../../src/core/session-history.js');
     const mockMessages = [
-      { role: 'user' as const, text: 'implement the Haiku model switch', timestamp: '2026-03-31T09:30:00Z' },
-      { role: 'assistant' as const, text: 'I\'ll implement the Haiku model switch. Let me edit the CDK code...', timestamp: '2026-03-31T09:31:00Z', tools: [{ name: 'Edit', input: { file: 'cdk.ts' } }] },
-      { role: 'user' as const, text: 'why is ingestion still slow? previous rate was 60 docs per hour', timestamp: '2026-03-31T09:41:00Z' },
-      { role: 'assistant' as const, text: 'Good question. Let me break down what actually happened with the indexing rates...', timestamp: '2026-03-31T09:42:00Z' },
+      { role: 'user' as const, text: 'sort the garden seed list', timestamp: '2026-01-01T10:00:00Z' },
+      { role: 'assistant' as const, text: 'I\'ll sort the garden seed list. Let me edit the list code...', timestamp: '2026-01-01T10:01:00Z', tools: [{ name: 'Edit', input: { file: 'seeds.ts' } }] },
+      { role: 'user' as const, text: 'which beds need water? the list should show the dry ones first', timestamp: '2026-01-01T10:02:00Z' },
+      { role: 'assistant' as const, text: 'The list can group the beds by soil type and put the dry ones at the top...', timestamp: '2026-01-01T10:03:00Z' },
     ];
     const spy = vi.spyOn(await import('../../src/core/session-history.js'), 'readSessionHistory')
       .mockResolvedValue(mockMessages);
@@ -298,9 +298,9 @@ describe('loadContextSources', () => {
     // Text only: the UI's cached, append-only shape, never the subagent transcripts.
     expect(spy).toHaveBeenCalledWith('test-session-123', undefined, undefined, undefined, { skipSubagents: true });
 
-    // User messages must be visible (this is the bug fix — previously filtered out)
-    expect(result).toContain('[0] User: implement the Haiku model switch');
-    expect(result).toContain('[2] User: why is ingestion still slow?');
+    // User messages must be visible, not filtered out
+    expect(result).toContain('[0] User: sort the garden seed list');
+    expect(result).toContain('[2] User: which beds need water?');
 
     // Assistant messages still present with tool info
     expect(result).toContain('[1] Assistant [Edit]:');

@@ -4,11 +4,11 @@
  * returned: the process stopped, slept through the run's timeout, or the executor threw after the
  * send (src/core/cron/sent-run.ts, timer.ts executeJob markSent).
  *
- * 2026-11-21: "Operations VP daily reflection" sent its catch-up message during a short macOS
- * DarkWake, the Mac slept, the server was stopped before the run's record was written, and the
- * restart ran the same slot again: a second copy of the message. The same night "Personal VP daily
- * reflection" sent its message but was recorded "cron: job execution timed out" (the process slept
- * across the run) and then reported as a missed run.
+ * Without this, two failures are possible. A catch-up message goes out during a short macOS
+ * DarkWake, the Mac sleeps, the server stops before the run's record is written, and the restart
+ * runs the same slot again: a second copy of the message. Or a job sends its message but is
+ * recorded "cron: job execution timed out" (the process slept across the run) and is then
+ * reported as a missed run.
  *
  * A real cron store on disk, two "processes" (two service states over the same store), the real
  * timer and boot catch-up, and a fake clock.

@@ -49,7 +49,7 @@ let taskId = ''
 
 beforeAll(async () => {
   await fs.mkdir(NOTES_DIR, { recursive: true })
-  taskId = (await addTask({ title: 'Interview prep: system design', project: 'Personal' })).task.id
+  taskId = (await addTask({ title: 'Lighthouse model: lamp room', project: 'Personal' })).task.id
 })
 
 afterAll(async () => {
@@ -89,7 +89,7 @@ describe('createDrawing naming', () => {
 
   it('falls back to the task title in the task folder, then to the date', async () => {
     const fromTask = await createDrawing({ taskId, firstText: '   ' }, { now: NOW })
-    expect(fromTask.path).toMatch(new RegExp(`^Projects/Personal/Interview prep- system design \\(${taskId}\\)/Interview prep- system design\\.excalidraw$`))
+    expect(fromTask.path).toMatch(new RegExp(`^Projects/Personal/Lighthouse model- lamp room \\(${taskId}\\)/Lighthouse model- lamp room\\.excalidraw$`))
     expect(fromTask.scene.appState.walnutTitle).toBe('auto')
     const dated = await createDrawing({}, { now: NOW })
     expect(dated.path).toBe('inbox/Drawing 2026-11-16 14.07.excalidraw')

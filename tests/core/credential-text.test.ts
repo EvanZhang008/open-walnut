@@ -25,7 +25,7 @@ const KEYS = {
   cloud: ['AK', 'IA', 'ABCDEFGHIJKLMNOP'].join(''),
   jwt: ['ey', 'JhbGciOiJIUzI1NiJ9.ey', 'JzdWIiOiIxMjM0NTY3ODkwIn0.', filler(30)].join(''),
   random: 'aB3dE5fG7hJ9kL1mN3pQ5rS7tU9vW1xY',
-  // A hardware key's one-time password: 44 letters of the modhex alphabet (the 2026-12-06 shape).
+  // A hardware key's one-time password: 44 letters of the modhex alphabet (the shape such a key types).
   modhex: 'cbdefghijklnrtuv'.repeat(3).slice(0, 44),
   longRun: 'qwzpxmvbnsdkfjghtryeualoic7',
 }
@@ -41,9 +41,9 @@ describe('bare credential lines', () => {
 
   it.each([
     'Fix the build', '2026', '2026-12-06', 'v2.3.1', 'notes.md', 'src/core/x.ts', 'https://example.com/a?b=1',
-    'someone@example.com', 'mvil3n7t-5e42', 'th-20665f28b26e', 'a8dfb09df5', '42', '100', 'hello-world',
+    'someone@example.com', 'mbed3n7t-1a11', 'th-10001a10b10c', 'a0bcd01ef2', '42', '100', 'hello-world',
     '550e8400-e29b-41d4-a716-446655440000', '@someone', ZH_BUG, 'README', 'OK',
-    'ABC-1234', '555-123-4567', 'task-manager.ts:3478', 'Array<Int32>', "Walnut's", "Evan's", '@someone',
+    'ABC-1234', '555-123-4567', 'task-manager.ts:3478', 'Array<Int32>', "Walnut's", "Bob's", '@someone',
   ])('%s is not', (line) => {
     expect(isBareCredentialLine(line)).toBe(false)
   })
@@ -65,19 +65,19 @@ describe('named values are masked, the words around them stay', () => {
     [`${ZH_PASSWORD} Xy8#kP2!q`, `${ZH_PASSWORD} •••`],
     [`use key ${KEYS.openai} in the env`, `use key ${CREDENTIAL_MASK} in the env`],
     [`touch gave ${KEYS.modhex} just now`, `touch gave ${CREDENTIAL_MASK} just now`],
-    // A weak value right after a word that names it (2026-12-07 review).
+    // A weak value right after a word that names it.
     ['password is hunter2', 'password is •••'],
     ['my password is sunshine', 'my password is •••'],
     ['pw: hunter2', 'pw: •••'],
     ['Your one-time password: 7d9fk2', 'Your one-time password: •••'],
     ['**Verification code**: 482913', '**Verification code**: •••'],
-    // A value a few words from its name (2026-12-07: the known miss of the second pass).
+    // A value a few words from its name.
     ['Use password hunter2 for the wifi', 'Use password ••• for the wifi'],
     ['Pin code for the door is 4821', 'Pin code for the door is •••'],
     ['the password for the staging box is hunter2', 'the password for the staging box is •••'],
     ['my password for the office printer: Xy8kP2qz', 'my password for the office printer: •••'],
     ['Use the passcode 482913 to enter', 'Use the passcode ••• to enter'],
-    // The review of the near rule (2026-12-07): a colon on the word before, quotes, signs inside, Chinese names, one place once.
+    // The near rule: a colon on the word before, quotes, signs inside, Chinese names, one place once.
     ['The password for the guest wifi is hunter22', 'The password for the guest wifi is •••'],
     ['Pin code for the door: 4821', 'Pin code for the door: •••'],
     ['Pin code for the door is "4821"', 'Pin code for the door is "•••"'],
@@ -87,7 +87,7 @@ describe('named values are masked, the words around them stay', () => {
     ['Password hunter2 for the old build was build42.', 'Password ••• for the old build was build42.'],
     // A random key in a link's query, and a code far from its name.
     [`login link https://example.com/cb?sig=${KEYS.random}`, 'login link https://example.com/cb?sig=•••'],
-    // What the review of the tightened rule (2026-12-07) found it leaving: each is masked again.
+    // Shapes a tighter rule could leave: each must be masked.
     ['Pass: Xy8#kP2!q', 'Pass: •••'],
     ['the token ABCD1234EFGH5678IJKL works', 'the token ••• works'],
     ['aB3dE9fG7hIq-jK9lM2nO1pQr_S3tU8vW5xY6zA0bC1', '•••'],
@@ -109,12 +109,12 @@ describe('named values are masked, the words around them stay', () => {
     'the code in PR 1234 is slow',
     'password policy page at docs/security.md',
     'Fix the build on v2.3.1',
-    'Review task mvil3n7t-5e42 and thread th-20665f28b26e',
+    'Review task mbed3n7t-1a11 and thread th-10001a10b10c',
     'password is required',
     'error code 10054 on connect',
     'exit code 12345 from the runner',
     'The secret santa 2024 list',
-    // Ordinary words in a line that names a credential (2026-12-07: a task's deliverable lost "Walnut's").
+    // Ordinary words in a line that names a credential, a possessive such as "Walnut's" included.
     "Close the gap where Walnut's automatic title can carry a credential or verification code.",
     'password reset fails on iPhone15 for some users',
     'password policy for PR 1234 is done',
@@ -126,30 +126,29 @@ describe('named values are masked, the words around them stay', () => {
     'password manager for @someone and #infra',
     'OAuth2 password flow for IPv6 hosts',
     'password field on line task-manager.ts:3478 is broken',
-    "don't share the password with Evan's team",
-    "The CEO's bar, relayed by the parent task fa125f9b: no title may carry a credential (a verification code, a password or a key).",
-    'Review task mvil3n7t-5e42 and commit a8dfb09df5 for the password leak',
+    "don't share the password with Bob's crew",
+    "The README's rule, repeated in the parent task fa100a0b: no title may carry a credential (a verification code, a password or a key).",
+    'Review task mbed3n7t-1a11 and commit a0bcd01ef2 for the password leak',
     'error  code from the API is 10054',
     'password reset for PR #1234',
     'the password manager costs $1250 a year',
     'password rotated on 2026-12-07',
-    // A word after "is" or "was" that says what happened (2026-12-07: a note read "his OTP was ••• tried").
-    'so his OTP was never tried',
+    // A word after "is" or "was" that says what happened is not a value.
+    'so the OTP was never tried',
     'the password was rotated yesterday',
     'the code is expiring soon',
-    // Ids in an agent's note (2026-12-07: commits and task ids in a line naming a code were masked).
-    'Round 3 (f48ad7314b, 4964497a0a) added the near rule for the verification code',
-    '- fa125f9b-4618-55e3-aba3-0e612e88b4ff and mxcxnsv1-bcbf port the password rule',
+    // Commit and task ids in a line naming a code are not values.
+    'Round 3 (f00ab0001c, 1000001a0a) added the near rule for the verification code',
+    '- fa100a0b-1000-50a0-aba0-0a100a00b0ff and mbcdfgh1-abcd port the password rule',
     'the password is too short',
     '**Password reset** flow is done',
-    // Names, ids, counts and code in a line naming a password (2026-12-07: the regeneration's read-only dry run on
-    // the user's copy; every value here is invented in the same shape).
-    '[ALARM] [us-west-2] AcmeOrdersService-Prod-HighErrorRate-2A',
-    'stack AcmeBillingServiceStack2024 holds the password rotation',
-    'password scan found 8736 titles, 837 changed, port 3456, 2026-12',
+    // Names, ids, counts and code in a line naming a password are not values.
+    '[BOATS] [red-boat-2] PaperBoatsRacing-Main-TallSailClass-2A',
+    'stack AcmeGardenServiceStack2024 holds the password rotation',
+    'password scan found 5000 titles, 500 changed, port 3456, 2026-12',
     'the password test ran at 18:30:00Z and 2026-12-07T18:30:00.000Z',
-    'password reset mail to someone42@example.com from task:f48ad7314b',
-    'set PASSWORD_MIN_LENGTH=12 and call check(4821) for Evan-2026\'s box',
+    'password reset mail to someone42@example.com from task:f00ab0001c',
+    'set PASSWORD_MIN_LENGTH=12 and call check(4821) for Bob-2026\'s box',
     'password manager: switch to 1Password, keys Ctrl+Shift',
     'password rule in credential-text.ts:120-180 and Map<String, Int>[0]',
     'code review RV-123456789 is about the password field',

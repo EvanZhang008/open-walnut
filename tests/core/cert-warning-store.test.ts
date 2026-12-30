@@ -12,9 +12,9 @@ import { readCertificateWarning } from '../../src/core/sign-in-ask.js'
 afterAll(async () => { await fs.rm(WALNUT_HOME, { recursive: true, force: true }) })
 
 describe('certificate warning through the real inbox store', () => {
-  it('the reported owner-without-letter state delivers one visible letter, including across a restart and expiry', async () => {
-    const expiresAt = Date.parse('2026-11-14T07:20:29Z')
-    let now = Date.parse('2026-11-14T04:10:00Z')
+  it('a sign-in state that owns the warning but has no letter yet delivers one visible letter, including across a restart and expiry', async () => {
+    const expiresAt = Date.parse('2026-12-02T07:10:00Z')
+    let now = Date.parse('2026-12-02T04:00:00Z')
     const dir = path.join(WALNUT_HOME, 'local')
     await fs.mkdir(dir, { recursive: true })
     await fs.writeFile(path.join(dir, 'sign-in-state.json'), JSON.stringify({ ok: true, owns: true, checkedAt: new Date(now).toISOString(), by: 'the sign-in plugin' }))

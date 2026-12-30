@@ -669,12 +669,12 @@ describe('extractProjectMemories', () => {
   it('extracts multiple project entries', () => {
     const text = `<project-memories>
 <project path="work/api">API notes here.</project>
-<project path="life/health">Health tracking info.</project>
+<project path="life/garden">Garden watering info.</project>
 </project-memories>`;
     const result = extractProjectMemories(text);
     expect(result).toHaveLength(2);
     expect(result[0]).toEqual({ path: 'work/api', content: 'API notes here.' });
-    expect(result[1]).toEqual({ path: 'life/health', content: 'Health tracking info.' });
+    expect(result[1]).toEqual({ path: 'life/garden', content: 'Garden watering info.' });
   });
 
   it('returns empty array when no project-memories tag', () => {

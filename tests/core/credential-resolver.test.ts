@@ -320,7 +320,7 @@ describe('traceCredentialResolution — step-by-step transparency', () => {
       {},
       { processEnv: { AWS_PROFILE: 'walnut-dev' } },
       { claudeEnv: { AWS_BEARER_TOKEN_BEDROCK: 'x' } },
-      { claudeCredentialExport: 'ada credentials print' },
+      { claudeCredentialExport: 'example-creds print --json' },
       { awsFiles: { credentials: true, config: true } },
     ];
     for (const over of cases) {

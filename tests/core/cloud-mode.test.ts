@@ -92,8 +92,8 @@ describe('cloudModeSkipsJob (cron CLOUD_MODE allowlist)', () => {
 
   it('skips business crons in cloud mode', () => {
     expect(cloudModeSkipsJob(makeJob({ name: 'Daily summary' }), true)).toBe(true);
-    expect(cloudModeSkipsJob(makeJob({ name: 'Next step reminder' }), true)).toBe(true);
-    expect(cloudModeSkipsJob(makeJob({ name: 'Life Tracker - Screenshot' }), true)).toBe(true);
+    expect(cloudModeSkipsJob(makeJob({ name: 'Seed list check' }), true)).toBe(true);
+    expect(cloudModeSkipsJob(makeJob({ name: 'Garden Log - Water the beds' }), true)).toBe(true);
   });
 
   it('skips business agent jobs even with isolated target', () => {

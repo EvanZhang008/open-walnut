@@ -6,9 +6,9 @@
  * openwalnut://calendar-block/<UUID> by `create`, no attendees, organizer none or
  * the user. Every other event, unstamped old blocks included, is refused with
  * `human-approval-required`, or with --human-confirm goes through a real AppKit
- * dialog that only a click on "… and notify" passes. A remove(.thisEvent) on one
- * occurrence of an invited Exchange series deleted the whole series and declined
- * it, which is what this gate exists for.
+ * dialog that only a click on "… and notify" passes. The gate exists because
+ * EventKit's remove(.thisEvent) cannot be trusted to stay within one occurrence
+ * of an invited Exchange series: it can delete and decline the whole series.
  *
  * Two layers, neither touching EventKit or the screen:
  *  - the source: the order of the checks in the dispatch, the single path to a
@@ -282,7 +282,7 @@ for (const walnutCreated of [true, false]) {
     }
   }
 }
-/** The incident's shape: an invitation to a recurring Exchange meeting. */
+/** The riskiest shape: an invitation to a recurring Exchange event. */
 const INVITED_SERIES: Facts = {
   title: 'Weekly sync', walnutCreated: false, hasAttendees: true, organizerIsCurrentUser: false, organizerName: 'Alice', recurring: true,
 };

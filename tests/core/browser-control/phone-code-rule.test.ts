@@ -1,7 +1,7 @@
 /**
  * A step that sends a code to the person's phone or mail is announced first (which task, which
- * site, why) and never taken between 22:00 and 08:00 their time (2026-11-12: a sign-in at 22:39
- * texted a code with no word in Walnut). Every text an agent reads about the browser says so.
+ * site, why) and never taken between 22:00 and 08:00 their time: an unannounced code looks like
+ * someone else's sign-in, and at night it disturbs. Every text an agent reads about the browser says so.
  */
 import { describe, expect, it } from 'vitest'
 import fs from 'node:fs'

@@ -1,7 +1,7 @@
 /**
  * How a config write lands per top-level section (src/core/config-section-write.ts).
- * The 2026-11-14 incident: `PUT /api/config {"session":{"skill_listing_desc_chars":200}}`
- * replaced the whole `session` section and dropped every other session setting.
+ * A partial write such as `PUT /api/config {"session":{"skill_listing_desc_chars":200}}`
+ * must not replace the whole `session` section, which would drop every other session setting.
  *
  * The class guard reads the Config interface from source, so a NEW top-level key
  * fails here until it is listed by hand as merged, a replaced map, or not an object.
@@ -138,8 +138,8 @@ describe('writeConfigSection for an older web client (wholeSections)', () => {
 
 /**
  * A writer that does not hold the whole map (an agent's script, the CLI): `mergeEntries`.
- * 2026-11-18: `{ plugins: { wechat: { send_host, send_enabled } } }` from a script replaced the
- * whole plugins map and dropped both mail accounts, Slack and the calendar settings.
+ * A script that sends `{ plugins: { example: { host, enabled } } }` changes that one entry only:
+ * replacing the whole plugins map would drop the settings of every other plugin.
  * Enumerated from the table, so a NEW map section is covered the moment it is listed.
  */
 describe('writeConfigSection for a writer that does not hold whole maps (mergeEntries)', () => {

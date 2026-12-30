@@ -320,12 +320,12 @@ describe('the same state read again is no news', () => {
     answers.set(CR1, deploying([{ name: 'prod', status: 'running' }]))
     await tick()
     for (let round = 0; round < 6; round++) {
-      for (const stage of [blocked('approval failed'), noData, blocked('Hydra test failed'), noData]) {
+      for (const stage of [blocked('approval failed'), noData, blocked('smoke test failed'), noData]) {
         answers.set(CR1, deploying([stage]))
         await tick({ force: true })
       }
     }
-    expect(sent.map((m) => m.text.match(/prod blocked \((.*)\)/)?.[1])).toEqual(['approval failed', 'Hydra test failed'])
+    expect(sent.map((m) => m.text.match(/prod blocked \((.*)\)/)?.[1])).toEqual(['approval failed', 'smoke test failed'])
     // The stage really moved on: running again, then the same failure is news again.
     answers.set(CR1, deploying([{ name: 'prod', status: 'running' }]))
     await tick({ force: true })
@@ -737,21 +737,21 @@ describe('a closed task whose change still deploys', () => {
   })
 })
 
-// 2026-12-13: a provider's done (the last stage listed reached, a side branch) stopped the reads
-// of a change whose earlier stages still waited. A snapshot stored that way has no next read;
+// A provider's done (the last stage listed reached, a side branch) must not stop the reads of a
+// change whose earlier stages still wait. A snapshot stored as finished that way has no next read;
 // the current rule does not call it finished, so it is read again, and stops once every stage is in.
 describe('a deploy an older rule called finished with stages still ahead', () => {
   it('is read again, then every 15 minutes, and stops once every stage is deployed', async () => {
-    const ahead = { pipeline: 'p', done: true, stages: [{ name: 'wave-5', status: 'done' }, { name: 'wave-6', status: 'waiting' }, { name: 'lagoon-1', status: 'done' }] }
+    const ahead = { pipeline: 'p', done: true, stages: [{ name: 'stage-1', status: 'done' }, { name: 'stage-2', status: 'waiting' }, { name: 'side-1', status: 'done' }] }
     task('t1', [`cr:${CR1}`], { change_status: { [CR1]: { provider: 'acme:reviews', url: CR1, label: 'CR-1001', review: { state: 'merged' }, deploy: ahead, checkedAt: new Date(T0 - 60 * MIN).toISOString() } } } as Partial<Task>)
-    answers.set(CR1, deploying([{ name: 'wave-5', status: 'done' }, { name: 'wave-6', status: 'waiting' }, { name: 'lagoon-1', status: 'done' }], true))
+    answers.set(CR1, deploying([{ name: 'stage-1', status: 'done' }, { name: 'stage-2', status: 'waiting' }, { name: 'side-1', status: 'done' }], true))
     clock = T0 + 3 * MIN
     await tick()
     expect(reads).toEqual([[CR1]])
     clock = T0 + 20 * MIN
     await tick()
     expect(reads).toHaveLength(2)
-    answers.set(CR1, deploying([{ name: 'wave-5', status: 'done' }, { name: 'wave-6', status: 'done' }, { name: 'lagoon-1', status: 'done' }], true))
+    answers.set(CR1, deploying([{ name: 'stage-1', status: 'done' }, { name: 'stage-2', status: 'done' }, { name: 'side-1', status: 'done' }], true))
     clock = T0 + 40 * MIN
     await tick()
     expect(reads).toHaveLength(3)

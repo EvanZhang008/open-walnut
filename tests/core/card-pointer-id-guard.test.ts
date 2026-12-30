@@ -1,8 +1,8 @@
 /**
  * The card id a pointer stores (`status_report.decision_owner.thread`) is compared only through
  * src/core/org/card-pointer.ts (cardNow, pointerNow, pointsAtCard): a merge gives the card another id, and a
- * reader that compares the stored one says that the card changed or is gone (2026-12-24, two sessions named
- * a card by its old id and were told that no such card exists).
+ * reader that compares the stored one says that the card changed or is gone,
+ * though the card still exists under its new id.
  *
  * Every file that reads the pointer is scanned for a compare of a `.thread` with an id. One that is no
  * reading of a card is listed below with why.
@@ -65,14 +65,14 @@ describe('the card id a pointer stores', () => {
 
 const at = (min: number) => new Date(Date.UTC(2026, 5, 1, 12, min)).toISOString()
 const row = (id: string, over: Partial<OrgThread> = {}): OrgThread => ({
-  id, title: 'Water permit', state: 'needs', ask: 'Renew the water permit?', askId: 'ask-permit01', needsAt: at(0), createdAt: at(0), updatedAt: at(0), by: 'agent', messages: [], ...over,
+  id, title: 'Seed list', state: 'needs', ask: 'Order from the seed list?', askId: 'ask-seeds001', needsAt: at(0), createdAt: at(0), updatedAt: at(0), by: 'agent', messages: [], ...over,
 } as OrgThread)
-const ref = (over: Partial<DecisionPointer> = {}): DecisionPointer => ({ taskId: 'gardener', thread: 'th-0000000a', decisionId: 'ask-permit01', askKey: 'k', at: at(1), ...over })
+const ref = (over: Partial<DecisionPointer> = {}): DecisionPointer => ({ taskId: 'gardener', thread: 'th-0000000a', decisionId: 'ask-seeds001', askKey: 'k', at: at(1), ...over })
 const JOINED = { was: ['th-0000000a'], wasBy: { 'th-0000000a': { by: 'agent', at: at(5) } } } as Partial<OrgThread>
 
 describe('the card a stored id names now', () => {
   it('the kept card of a merge, while that asks the pointed decision', () => {
-    const rows = [row('th-0000000b', { ...JOINED, ask: 'Sign at the parish office?' })]
+    const rows = [row('th-0000000b', { ...JOINED, ask: 'Print the shelf labels?' })]
     expect(cardNow(rows, 'th-0000000a')?.id).toBe('th-0000000b')
     expect(pointerNow(ref(), rows)).toEqual({ ...ref(), thread: 'th-0000000b' })
     expect(pointsAtCard(ref(), 'gardener', 'th-0000000b', rows)).toBe(true)
@@ -80,10 +80,10 @@ describe('the card a stored id names now', () => {
     expect(pointsAtCard(ref(), 'another', 'th-0000000b', rows)).toBe(false)
   })
 
-  const his = (min: number, named = true) => ({ id: `tm-0000000${min}`, at: at(min), text: 'Go ahead', via: 'chat', ...(named ? { answers: { ask_id: 'ask-permit01' } } : {}) })
+  const his = (min: number, named = true) => ({ id: `tm-0000000${min}`, at: at(min), text: 'Go ahead', via: 'chat', ...(named ? { answers: { ask_id: 'ask-seeds001' } } : {}) })
 
   it('not while the kept card asks another question, or asks nothing and he replied there only before the merge', () => {
-    for (const over of [{ askId: 'ask-roof0001', ask: 'Tar the roof?' }, { state: 'working', messages: [his(3)] }] as Array<Partial<OrgThread>>) {
+    for (const over of [{ askId: 'ask-shed0001', ask: 'Repaint the shed?' }, { state: 'working', messages: [his(3)] }] as Array<Partial<OrgThread>>) {
       expect(pointerNow(ref(), [row('th-0000000b', { ...JOINED, ...over })])).toEqual(ref())
     }
     expect(pointerNow(ref(), [row('th-0000000b', { ...JOINED, state: 'working', messages: [his(7)] } as never)]).thread).toBe('th-0000000b')
@@ -91,7 +91,7 @@ describe('the card a stored id names now', () => {
 
   it('his words there that name no decision count only when the old card still asked as it went', () => {
     const kept = row('th-0000000b', { ...JOINED, state: 'working', messages: [his(7, false)] } as never)
-    const record = (state: OrgThread['state']) => row('th-0000000a', { state, closed: { how: 'dropped', at: at(5), by: 'agent' }, mergedInto: { id: 'th-0000000b', title: 'Water permit', by: 'agent', at: at(5) } } as never)
+    const record = (state: OrgThread['state']) => row('th-0000000a', { state, closed: { how: 'dropped', at: at(5), by: 'agent' }, mergedInto: { id: 'th-0000000b', title: 'Seed list', by: 'agent', at: at(5) } } as never)
     expect(pointerNow(ref(), [record('needs'), kept]).thread).toBe('th-0000000b')
     expect(pointerNow(ref(), [record('working'), kept])).toEqual(ref())
     expect(pointerNow(ref(), [kept])).toEqual(ref())
@@ -99,7 +99,7 @@ describe('the card a stored id names now', () => {
 
   it('an old id carries the decision on only while each card it was still asked as it went, and the last one asks nothing new', () => {
     const gone = (id: string, into: string, min: number, over: Partial<OrgThread> = {}) =>
-      row(id, { updatedAt: at(min), closed: { how: 'dropped', at: at(min), by: 'agent' }, mergedInto: { id: into, title: 'Water permit', by: 'agent', at: at(min) }, ...over } as never)
+      row(id, { updatedAt: at(min), closed: { how: 'dropped', at: at(min), by: 'agent' }, mergedInto: { id: into, title: 'Seed list', by: 'agent', at: at(min) }, ...over } as never)
     const [a, b, c] = ['th-0000000a', 'th-0000000b', 'th-0000000c']
     const kept = (id: string, min: number, over: Partial<OrgThread> = {}) => row(id, { updatedAt: at(min), askId: 'ak-kept', ...over })
     const through = (card: OrgThread, ...records: OrgThread[]) => askedOnThrough([...records, card], a, card)
@@ -112,8 +112,8 @@ describe('the card a stored id names now', () => {
     expect(through(kept(b, 5, { needsAt: at(9) }), gone(a, b, 5))).toBe(false)
     expect(through(kept(b, 9), gone(a, b, 5))).toBe(false)
     // Touched since, and still the decision the old card asked, by its id.
-    const from = row(a, { askId: 'ask-permit01' })
-    expect(through(kept(b, 9, { askId: 'ask-permit01' }), gone(a, b, 5, { mergeKept: { from, into: {} } } as never))).toBe(true)
+    const from = row(a, { askId: 'ask-seeds001' })
+    expect(through(kept(b, 9, { askId: 'ask-seeds001' }), gone(a, b, 5, { mergeKept: { from, into: {} } } as never))).toBe(true)
     // Merged on: the card in between is held to the same, by what its own merge kept of it.
     const between = (over: Partial<OrgThread>) => gone(b, c, 9, { mergeKept: { from: kept(b, 5, over), into: {} }, ...(over.state ? { state: over.state } : {}) } as never)
     expect(through(kept(c, 9), gone(a, b, 5), between({}))).toBe(true)
@@ -124,7 +124,7 @@ describe('the card a stored id names now', () => {
 
   it('his words that name no decision, after a second merge, count only when the card in between still asked too', () => {
     const [a, b, c] = ['th-0000000a', 'th-0000000b', 'th-0000000c']
-    const gone = (id: string, into: string, min: number, state: OrgThread['state']) => row(id, { state, closed: { how: 'dropped', at: at(min), by: 'agent' }, mergedInto: { id: into, title: 'Water permit', by: 'agent', at: at(min) } } as never)
+    const gone = (id: string, into: string, min: number, state: OrgThread['state']) => row(id, { state, closed: { how: 'dropped', at: at(min), by: 'agent' }, mergedInto: { id: into, title: 'Seed list', by: 'agent', at: at(min) } } as never)
     const last = (min: number) => row(c, { was: [a, b], wasBy: { [a]: { by: 'agent', at: at(5) }, [b]: { by: 'agent', at: at(8) } }, state: 'working', messages: [his(min, false)] } as never)
     expect(pointerNow(ref(), [gone(a, b, 5, 'needs'), gone(b, c, 8, 'needs'), last(9)]).thread).toBe(c)
     expect(pointerNow(ref(), [gone(a, b, 5, 'needs'), gone(b, c, 8, 'answered'), last(9)])).toEqual(ref())

@@ -55,7 +55,8 @@ describe('collectDiagnostics', () => {
     await collectDiagnostics({ probes: fakeProbes({ preflight }), env: ENV })
     const pathStr = preflight.mock.calls[0][0]
     expect(pathStr.split(':').slice(0, 2)).toEqual(['/Users/alice/.local/bin', '/opt/homebrew/bin'])
-    expect(pathStr.split(':')).toContain('/Users/alice/.toolbox/bin')
+    // The well-known install directories are added to the four login shell entries.
+    expect(new Set(pathStr.split(':')).size).toBeGreaterThan(4)
   })
 
   it('turns hung probes into warnings and still fills the rest', async () => {

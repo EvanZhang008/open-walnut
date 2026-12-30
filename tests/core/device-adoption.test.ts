@@ -42,39 +42,39 @@ describe('adoptDeviceRecord', () => {
   it('a free name: a new record with the source\'s id, platform and report, marked adoptedFrom; the token now verifies here', async () => {
     const token = tok()
     const out = await adoptDeviceRecord({
-      name: 'evan-iphone', tokenHash: sha(token), id: 'd0123456789abcdef', platform: 'ios',
+      name: 'test-iphone', tokenHash: sha(token), id: 'd0123456789abcdef', platform: 'ios',
       info: { model: 'iPhone17,1', os: 'iOS 26.1', appVersion: '1.0 (84)', reportedAt: '2026-09-30T08:00:00.000Z', extra: 'dropped' },
       adoptedFrom: 'cloud',
     })
-    expect(out).toEqual({ name: 'evan-iphone', adopted: true })
+    expect(out).toEqual({ name: 'test-iphone', adopted: true })
     const [r] = await records()
     expect(r).toEqual({
-      name: 'evan-iphone', id: 'd0123456789abcdef', tokenHash: sha(token), createdAt: expect.any(String), platform: 'ios',
+      name: 'test-iphone', id: 'd0123456789abcdef', tokenHash: sha(token), createdAt: expect.any(String), platform: 'ios',
       info: { model: 'iPhone17,1', os: 'iOS 26.1', appVersion: '1.0 (84)', reportedAt: '2026-09-30T08:00:00.000Z' },
       adoptedFrom: 'cloud',
     })
     expect(r).not.toHaveProperty('kind')
-    expect(await verifyDeviceToken(token)).toEqual({ name: 'evan-iphone' })
-    expect((await listDevices())[0]).toMatchObject({ name: 'evan-iphone', adoptedFrom: 'cloud' })
+    expect(await verifyDeviceToken(token)).toEqual({ name: 'test-iphone' })
+    expect((await listDevices())[0]).toMatchObject({ name: 'test-iphone', adoptedFrom: 'cloud' })
   })
 
   it('the same hash again is a no-op: same answer, file untouched', async () => {
     const token = tok()
-    await adoptDeviceRecord({ name: 'evan-iphone', tokenHash: sha(token), adoptedFrom: 'primary' })
+    await adoptDeviceRecord({ name: 'test-iphone', tokenHash: sha(token), adoptedFrom: 'primary' })
     const before = await raw()
     // Even under another requested name: the pairing is already here.
-    expect(await adoptDeviceRecord({ name: 'renamed', tokenHash: sha(token), adoptedFrom: 'primary' })).toEqual({ name: 'evan-iphone', adopted: false })
+    expect(await adoptDeviceRecord({ name: 'renamed', tokenHash: sha(token), adoptedFrom: 'primary' })).toEqual({ name: 'test-iphone', adopted: false })
     expect(await raw()).toBe(before)
   })
 
   it('a name taken by another pairing: the copy gets name-2, name-3; the original keeps its hash and id', async () => {
-    const original = { name: 'evan-iphone', id: 'd00000000000000a1', tokenHash: sha(tok()), createdAt: '2026-09-01T00:00:00.000Z', platform: 'ios' }
-    await seed([original, { name: 'evan-iphone-2', id: 'd00000000000000a2', tokenHash: sha(tok()), createdAt: '2026-09-01T00:00:00.000Z' }])
+    const original = { name: 'test-iphone', id: 'd00000000000000a1', tokenHash: sha(tok()), createdAt: '2026-09-01T00:00:00.000Z', platform: 'ios' }
+    await seed([original, { name: 'test-iphone-2', id: 'd00000000000000a2', tokenHash: sha(tok()), createdAt: '2026-09-01T00:00:00.000Z' }])
     const h3 = sha(tok())
-    expect(await adoptDeviceRecord({ name: 'evan-iphone', tokenHash: h3, adoptedFrom: 'cloud' })).toEqual({ name: 'evan-iphone-3', adopted: true })
+    expect(await adoptDeviceRecord({ name: 'test-iphone', tokenHash: h3, adoptedFrom: 'cloud' })).toEqual({ name: 'test-iphone-3', adopted: true })
     const all = await records()
-    expect(all.find((d) => d.name === 'evan-iphone')).toEqual(original)
-    expect(all.find((d) => d.name === 'evan-iphone-3')).toMatchObject({ tokenHash: h3, adoptedFrom: 'cloud' })
+    expect(all.find((d) => d.name === 'test-iphone')).toEqual(original)
+    expect(all.find((d) => d.name === 'test-iphone-3')).toMatchObject({ tokenHash: h3, adoptedFrom: 'cloud' })
     expect(all).toHaveLength(3)
   })
 
@@ -144,20 +144,20 @@ describe('adoptDeviceRecord', () => {
 
 describe('revokeAdoptedByHash', () => {
   it('removes exactly the record with that hash and is heard by revoke listeners', async () => {
-    const keep = await createDevice('evan-iphone')
+    const keep = await createDevice('test-iphone')
     const token = tok()
-    await adoptDeviceRecord({ name: 'evan-iphone', tokenHash: sha(token), adoptedFrom: 'cloud' }) // lands as evan-iphone-2
+    await adoptDeviceRecord({ name: 'test-iphone', tokenHash: sha(token), adoptedFrom: 'cloud' }) // lands as test-iphone-2
     const heard: string[][] = []
     const off = onCredentialsRevoked((names) => heard.push(names))
     try {
-      expect(await revokeAdoptedByHash(sha(token))).toBe('evan-iphone-2')
+      expect(await revokeAdoptedByHash(sha(token))).toBe('test-iphone-2')
     } finally {
       off()
     }
-    expect(heard).toEqual([['evan-iphone-2']])
-    expect((await records()).map((d) => d.name)).toEqual(['evan-iphone'])
+    expect(heard).toEqual([['test-iphone-2']])
+    expect((await records()).map((d) => d.name)).toEqual(['test-iphone'])
     expect(await verifyDeviceToken(token)).toBeNull()
-    expect(await verifyDeviceToken(keep.token)).toEqual({ name: 'evan-iphone' })
+    expect(await verifyDeviceToken(keep.token)).toEqual({ name: 'test-iphone' })
     // Already gone: done (not refused), and nothing else moves.
     expect(await revokeAdopted(sha(token))).toMatchObject({ name: null, refused: false })
   })

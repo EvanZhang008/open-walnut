@@ -1,10 +1,9 @@
 /**
  * A hand-off that outlives its page (src/core/browser-control/sign-in-late.ts, sign-in-ring.ts),
  * over the real routes, a real hub and a real approvals store in a temp dir, with the browser
- * faked at the hub. 2026-12-05, real use: the person's notification was held by their Focus, the
- * page's passkey request ran out after 4 minutes, the agent gave up waiting at 10, and their yes
- * an hour later (on their phone) brought an expired page up on a computer and woke nobody: "the
- * handed-over page expired with no reminder, and he could not find Take over".
+ * faked at the hub. A notification can be held by a Focus mode while the page's passkey request
+ * runs out and the agent stops waiting. A late yes, possibly from another device, must then not
+ * bring up an expired page, and must still wake the task.
  *
  * The class: an ask whose page stopped waiting before the person answered, and an answer of theirs
  * that reached nobody. Guards:
@@ -12,7 +11,7 @@
  *     the agent's answers and the Browser view say it;
  *   - their yes then is "ready": no dead page comes up; the task does the step again, and the tab
  *     goes to them the moment the page asks, with no second card; the yes holds a few minutes, once;
- *   - their yes after the ask's own hour (the 12-05 case) still reaches the task;
+ *   - their yes after the ask's own hour still reaches the task;
  *   - every way an ask ends is told to the task when no call of its agent's read it, or says why
  *     not; every kind of ask says how long its page waits, or why nothing runs out;
  *   - the agent is told where the person was really asked (a card only, while their Focus holds
@@ -337,7 +336,7 @@ describe('their yes after the page stopped waiting is "ready"', () => {
     expect(getAsk(id)?.heard).toBe(true)
   })
 
-  it('their yes after the ask\'s own hour (2026-12-05: 71 minutes later, on their phone) still reaches the task, and the tab goes to them as the page asks', async () => {
+  it('their yes after the ask\'s own hour still reaches the task, and the tab goes to them as the page asks', async () => {
     const { card } = await lapsed()
     // The ask went with its hour; the card stays until they answer.
     _resetSignInAsksForTesting()
@@ -501,7 +500,7 @@ describe('a tab that went to the person and was left unfinished', () => {
     const [card] = await stillCards()
     expect(card.what).toBe(`Finished with your passkey on ${HOST}? Approve, and a Walnut agent carries on`)
     expect(card.detail).toMatch(new RegExp(`The ${HOST.replace(/\./g, '\\.')} tab came up in Browser A 5 minutes ago \\(you said yes, or took it over\\), and Done was not pressed there since`))
-    // 2026-12-09 and 12-13, real use: they had finished and never pressed Done. The card's yes is that Done.
+    // A person can finish and not press Done. The card's yes is that Done.
     expect(card.detail).toMatch(/Approve when you are finished there: it is your Done\. The task gets the tab back and carries on\./)
     expect(card.detail).toMatch(/Not finished\? Leave this card, press the page's "Try again" if no passkey prompt shows, and use your passkey in that tab on that computer, then press Done on the tab's pill or Approve here\. You are not reminded again\./)
     expect(card.detail).toMatch(/Deny, and the task is told you did not sign in and gets the tab back\./)
@@ -514,7 +513,7 @@ describe('a tab that went to the person and was left unfinished', () => {
     expect(await stillCards()).toHaveLength(1)
   })
 
-  it('the yes on the late card too (2026-12-05: on their phone, away): the tab that then went to them is reminded of', async () => {
+  it('a yes on the late card, given from another device, too: the tab that then went to them is reminded of', async () => {
     const { card } = await lapsed()
     await answer(card, 'approve')
     await vi.waitFor(() => expect(openAsk(A.device, TAB, 'agent')).toBeUndefined())
@@ -557,8 +556,8 @@ describe('a tab that went to the person and was left unfinished', () => {
   })
 
   it('Approve on the reminder is their Done: the agent gets the tab back, the task is told, and nothing asks again', async () => {
-    // 2026-12-13, real use: they had finished and pressed Approve; it only brought the tab up again,
-    // and a second card followed five minutes later, for a step that was already done.
+    // Approve on the reminder means the step is finished, so it must not bring the tab up again
+    // or lead to a second card for a step that is already done.
     const id = await takenByCard()
     await remindDue(afterIdle())
     const [card] = await stillCards()
@@ -656,7 +655,7 @@ describe('a tab that went to the person and was left unfinished', () => {
   })
 
   it('they took the tab first and the agent asked after: the same clock, the same reminder, the same late Done', async () => {
-    // 2026-12-09 by another route: Take over in the Browser view with no ask open, then the agent asks.
+    // The other route: Take over in the Browser view with no ask open, then the agent asks.
     h.noteTab(A.device, TAB, { driving: true })
     const asked = await act('request_sign_in', { text: 'a code goes to your phone' })
     expect(asked.body).toMatchObject({ driving: true, rung: false })
@@ -714,7 +713,7 @@ describe('a tab that went to the person and was left unfinished', () => {
     const id = await takenByCard()
     await remindDue(afterIdle())
     const [card] = await stillCards()
-    // The ask's own hour is long past (they came back to the computer in the evening).
+    // The ask's own hour is long past.
     const ask = getAsk(id)!
     ask.at -= 5 * ASK_MS
     ask.takenAt! -= 5 * ASK_MS - 60_000

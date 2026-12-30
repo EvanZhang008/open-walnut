@@ -13,7 +13,7 @@
  * WALNUT_LIVE_EXPORT_CMD override — settings.json toggles between auth methods,
  * so the override keeps this test runnable). Run locally with:
  *   env -u VITEST WALNUT_LIVE_BEDROCK=1 \
- *     WALNUT_LIVE_EXPORT_CMD='"/Users/…/.toolbox/bin/claude" default-credential-export' \
+ *     WALNUT_LIVE_EXPORT_CMD='"/path/to/credential-tool" export-credentials' \
  *     bun --bun vitest run --config <live-config> tests/core/credential-resolver.live.test.ts
  */
 import { describe, it, expect } from 'vitest';
@@ -34,7 +34,7 @@ const TEST_MODEL = 'us.anthropic.claude-haiku-4-5-20251001-v1:0';
     const creds = await cache.get();
     expect(creds.accessKeyId).toMatch(/^ASIA|^AKIA/);
     expect(creds.secretAccessKey.length).toBeGreaterThan(0);
-    // ada / SSO temp creds carry a session token — the whole point of this path.
+    // Temporary (STS / SSO) creds carry a session token, which this path must preserve.
     expect(creds.sessionToken, 'expected temporary (STS) creds with a session token').toBeTruthy();
   });
 

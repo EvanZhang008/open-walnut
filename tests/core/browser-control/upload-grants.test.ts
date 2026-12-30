@@ -13,17 +13,17 @@ vi.mock('../../../src/constants.js', () => createMockConstants('walnut-upload-gr
 import { answerApproval, getApproval } from '../../../src/core/approvals/store.js'
 import { DENIED_MS, GRANT_MS, _resetUploadGrantsForTesting, answerUpload, askUpload, askWords, deniedOf, grantedOf, isFilePath, settledAsk } from '../../../src/core/browser-control/upload-grants.js'
 
-const requester = { host: 'clouddev', taskId: 't1', taskTitle: 'Upload the demo', sessionId: 's1' }
-const REC = '/Users/evan/Desktop/demo.mov'
+const requester = { host: 'box-one', taskId: 't1', taskTitle: 'Upload the demo', sessionId: 's1' }
+const REC = '/Users/alice/Desktop/demo.mov'
 const noKey = async () => undefined
 
 afterEach(() => _resetUploadGrantsForTesting())
 
 describe('upload grants', () => {
   it('a path is one absolute file: never a folder, a relative path or ..', () => {
-    for (const p of ['/Users/evan/a.mov', 'C:\\Users\\evan\\a.mp4', '/Users/evan/Screen Recording 12.32.01\u202fPM.mov']) expect(isFilePath(p), p).toBe(true)
-    for (const p of ['/Users/evan/', 'a.mov', '~/a.mov', '/Users/evan/../x', 'C:\\Users\\', '/Users/evan/a.mov ', ' /Users/evan/a.mov',
-      '/Users/evan/\u202evom.exe', '/Users/evan/a\u200b.mov', '/Users/evan/a\n.mov']) expect(isFilePath(p), JSON.stringify(p)).toBe(false)
+    for (const p of ['/Users/alice/a.mov', 'C:\\Users\\alice\\a.mp4', '/Users/alice/Screen Recording 10.00.00\u202fPM.mov']) expect(isFilePath(p), p).toBe(true)
+    for (const p of ['/Users/alice/', 'a.mov', '~/a.mov', '/Users/alice/../x', 'C:\\Users\\', '/Users/alice/a.mov ', ' /Users/alice/a.mov',
+      '/Users/alice/\u202evom.exe', '/Users/alice/a\u200b.mov', '/Users/alice/a\n.mov']) expect(isFilePath(p), JSON.stringify(p)).toBe(false)
   })
 
   it('the ask says which task, which files and which site (asked only with approvals on: routes/browser-v1.ts)', async () => {
@@ -52,10 +52,10 @@ describe('upload grants', () => {
     await answerApproval(id, { decision: 'approve', device: { name: 'Test phone', kind: 'iphone' } } as never, noKey)
     // Another task naming the ask, or a file it did not name, gets nothing.
     expect(await answerUpload({ id, taskId: 't2', site: 'example.test', paths: [REC], holdMs: 0 })).toBe('unknown')
-    expect(await answerUpload({ id, taskId: 't1', site: 'example.test', paths: ['/Users/evan/.ssh/id_ed25519'], holdMs: 0 })).toBe('unknown')
+    expect(await answerUpload({ id, taskId: 't1', site: 'example.test', paths: ['/Users/alice/.ssh/id_ed25519'], holdMs: 0 })).toBe('unknown')
     expect(await answerUpload({ id, taskId: 't1', site: 'other.test', paths: [REC], holdMs: 0 })).toBe('unknown')
     expect(await answerUpload({ id, taskId: 't1', site: 'example.test', paths: [REC], holdMs: 0 })).toBe('approved')
-    expect(grantedOf('t1', 'example.test', [REC, '/Users/evan/other.mov'])).toEqual([REC])
+    expect(grantedOf('t1', 'example.test', [REC, '/Users/alice/other.mov'])).toEqual([REC])
     expect(grantedOf('t1', 'other.test', [REC])).toEqual([])
     expect(grantedOf('t2', 'example.test', [REC])).toEqual([])
     expect(grantedOf('t1', 'example.test', [REC], Date.now() + GRANT_MS + 1)).toEqual([])

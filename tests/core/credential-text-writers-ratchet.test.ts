@@ -1,8 +1,8 @@
 /**
  * Guard for the credential rule (src/core/credential-text.ts): no title, preview, snippet or
- * notification body Walnut derives from a message carries a code or a password. 2026-12-06: a
- * message opened with a one-time code and the thread's stand-in title, its first line, carried it
- * into a handoff receipt.
+ * notification body Walnut derives from a message carries a code or a password. A thread's
+ * stand-in title is the first line of its message, so a message that opens with a one-time code
+ * would otherwise carry that code into every place the title is shown, handoff receipts included.
  *
  *   choke points   every store and send a derived text goes through (task, session, chat,
  *                  thread and side-thread titles; notification cards; phone pushes; letter
@@ -204,27 +204,27 @@ describe('a synthetic credential message through every pure writer', () => {
     const { fallbackTitle, credentialFreeTitle, credentialFreeTitles } = await import('../../src/core/org/threads-model.js')
     expect(fallbackTitle(MESSAGE)).toBe('the staging password is •••')
     expect(fallbackTitle(CODE, 'zh')).not.toContain(CODE)
-    // The 2026-12-06 shape: a hardware key's 44-letter one-time password alone on the first line.
+    // A 44-letter one-time password alone on the first line is skipped for the next line.
     const otp = 'cbdefghijklnrtuv'.repeat(3).slice(0, 44)
     expect(fallbackTitle(`${otp}\nplease sign in to the staging dashboard for me`)).toBe('please sign in to the staging dashboard for me')
     expect(fallbackTitle(otp, 'zh')).not.toContain(otp)
     expect(leaks(credentialFreeTitle(CODE, MESSAGE))).toEqual([])
-    const file = credentialFreeTitles({ version: 1, taskId: 't', threads: [{ id: 'th-000000000001', title: CODE, state: 'new', messages: [{ id: 'tm-1', at: '2026-12-06T17:00:00Z', text: MESSAGE, via: 'chat' }], createdAt: '2026-12-06T17:00:00Z', updatedAt: '2026-12-06T17:00:00Z', by: 'human' } as never] })
+    const file = credentialFreeTitles({ version: 1, taskId: 't', threads: [{ id: 'th-000000000001', title: CODE, state: 'new', messages: [{ id: 'tm-1', at: '2026-01-01T00:00:00Z', text: MESSAGE, via: 'chat' }], createdAt: '2026-01-01T00:00:00Z', updatedAt: '2026-01-01T00:00:00Z', by: 'human' } as never] })
     expect(leaks(file.threads[0]!.title)).toEqual([])
-    // His language for the stand-in, whoever wrote the title first.
-    const zh = credentialFreeTitles({ version: 1, taskId: 't', threads: [{ id: 'th-000000000005', title: CODE, titled: true, state: 'new', messages: [{ id: 'tm-5', at: '2026-12-06T17:00:00Z', text: CODE, via: 'chat' }], createdAt: '2026-12-06T17:00:00Z', updatedAt: '2026-12-06T17:00:00Z', by: 'human' } as never] }, 'zh')
+    // The stand-in uses the requested language, whoever wrote the title first.
+    const zh = credentialFreeTitles({ version: 1, taskId: 't', threads: [{ id: 'th-000000000005', title: CODE, titled: true, state: 'new', messages: [{ id: 'tm-5', at: '2026-01-01T00:00:00Z', text: CODE, via: 'chat' }], createdAt: '2026-01-01T00:00:00Z', updatedAt: '2026-01-01T00:00:00Z', by: 'human' } as never] }, 'zh')
     expect(zh.threads[0]!.title).toBe('\u4e00\u6761\u9a8c\u8bc1\u7801\u6216\u5bc6\u7801\uff08\u5df2\u9690\u85cf\uff09')
     // A ticket number a node wrote as the title stays.
-    const ticket = credentialFreeTitles({ version: 1, taskId: 't', threads: [{ id: 'th-000000000006', title: 'ABC-1234', titled: true, state: 'new', messages: [{ id: 'tm-6', at: '2026-12-06T17:00:00Z', text: 'look at ABC-1234', via: 'chat' }], createdAt: '2026-12-06T17:00:00Z', updatedAt: '2026-12-06T17:00:00Z', by: 'node' } as never] })
+    const ticket = credentialFreeTitles({ version: 1, taskId: 't', threads: [{ id: 'th-000000000006', title: 'ABC-1234', titled: true, state: 'new', messages: [{ id: 'tm-6', at: '2026-01-01T00:00:00Z', text: 'look at ABC-1234', via: 'chat' }], createdAt: '2026-01-01T00:00:00Z', updatedAt: '2026-01-01T00:00:00Z', by: 'node' } as never] })
     expect(ticket.threads[0]!.title).toBe('ABC-1234')
   })
 
   it('a thread file read back masks a title stored before the rule', async () => {
     const { normalizeThreads } = await import('../../src/core/org/threads-model.js')
-    const read = normalizeThreads({ version: 1, taskId: 't', threads: [{ id: 'th-000000000002', title: CODE, state: 'new', messages: [{ id: 'tm-2', at: '2026-12-06T17:00:00Z', text: MESSAGE }], createdAt: '2026-12-06T17:00:00Z', updatedAt: '2026-12-06T17:00:00Z', by: 'human' }] }, 't')
+    const read = normalizeThreads({ version: 1, taskId: 't', threads: [{ id: 'th-000000000002', title: CODE, state: 'new', messages: [{ id: 'tm-2', at: '2026-01-01T00:00:00Z', text: MESSAGE }], createdAt: '2026-01-01T00:00:00Z', updatedAt: '2026-01-01T00:00:00Z', by: 'human' }] }, 't')
     expect(leaks(read.threads[0]!.title)).toEqual([])
     // A merged thread's record, holding nothing but where it went and that title then.
-    const merged = normalizeThreads({ version: 1, taskId: 't', threads: [{ id: 'th-000000000003', title: CODE, state: 'new', messages: [], createdAt: '2026-12-06T17:00:00Z', updatedAt: '2026-12-06T17:00:00Z', by: 'human', closed: { how: 'merged', at: '2026-12-06T17:00:00Z', by: 'human' }, mergedInto: { id: 'th-000000000004', title: CODE, at: '2026-12-06T17:00:00Z', by: 'human' } }] }, 't')
+    const merged = normalizeThreads({ version: 1, taskId: 't', threads: [{ id: 'th-000000000003', title: CODE, state: 'new', messages: [], createdAt: '2026-01-01T00:00:00Z', updatedAt: '2026-01-01T00:00:00Z', by: 'human', closed: { how: 'merged', at: '2026-01-01T00:00:00Z', by: 'human' }, mergedInto: { id: 'th-000000000004', title: CODE, at: '2026-01-01T00:00:00Z', by: 'human' } }] }, 't')
     expect(merged.threads).toHaveLength(1)
     expect(merged.threads[0]!.mergedInto).toBeDefined()
     expect(leaks(merged.threads.map((t) => [t.title, t.mergedInto?.title]))).toEqual([])

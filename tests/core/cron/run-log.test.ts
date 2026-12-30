@@ -1,13 +1,12 @@
 /**
  * A routine's run history and the runs it missed (src/core/cron/run-log.ts, timer.ts).
  *
- * 2026-11-08: the daily org reflection (08:00 Pacific) made no task. Its run started, failed 48 s
- * later because the Mac had no room to start a session, and the error backoff put the next run on
- * the next day's slot; state kept only the last run, which the next morning replaced, and the error
- * was in no log. These pin: every run leaves a row, a start that broke is tried again inside its
- * slot, a slot that ended with no good run is a missed run (and one nobody ran at all too), a
- * catch-up names its slot, and nothing is called missed that was not expected (paused, before the
- * history began, a frequent routine).
+ * A daily routine can start and then fail because the host has no room to start a session. If the
+ * error backoff moves the next run to the next day's slot and state keeps only the last run, the
+ * failure is lost as soon as the next run replaces it. These pin: every run leaves a row, a start
+ * that broke is tried again inside its slot, a slot that ended with no good run is a missed run (and
+ * one nobody ran at all too), a catch-up names its slot, and nothing is called missed that was not
+ * expected (paused, before the history began, a frequent routine).
  *
  * A real cron store on disk, the real timer and a fake clock.
  */

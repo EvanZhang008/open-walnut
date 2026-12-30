@@ -1,8 +1,8 @@
 /**
  * A browser's sign-in renews itself (src/core/browser-sign-in.ts): a short-lived
- * access token and a refresh token traded once for a new pair. 2026-11-04, the
- * user asked for the way a well-known dashboard keeps a phone signed in, kept to
- * a year of idle time and bound to no address.
+ * access token and a refresh token traded once for a new pair. A browser in
+ * regular use stays signed in; the sign-in ends after a year of idle time and
+ * is bound to no address.
  *
  * auth.json lives in the mocked WALNUT_HOME (a temp dir per run).
  */
@@ -146,12 +146,12 @@ describe('signing in and renewing', () => {
   })
 
   it('a token that never expires (the app, the extension, a CLI device) has no sign-in and stays as it was', async () => {
-    const { token } = await createDevice('evans-iphone')
-    expect(await beginBrowserSignIn('evans-iphone', token)).toBeNull()
+    const { token } = await createDevice('alices-phone')
+    expect(await beginBrowserSignIn('alices-phone', token)).toBeNull()
     const ext = await createDeviceAs('extension-abcdef', { by: LOCAL_ACTOR, extension: true })
     expect(await beginBrowserSignIn('extension-abcdef', ext.token)).toBeNull()
     expect(await renewBrowserSignIn({ oldToken: token })).toEqual({ kind: 'nothing', staleCookie: false })
-    expect(await verifyDeviceToken(token)).toEqual({ name: 'evans-iphone' })
+    expect(await verifyDeviceToken(token)).toEqual({ name: 'alices-phone' })
   })
 })
 

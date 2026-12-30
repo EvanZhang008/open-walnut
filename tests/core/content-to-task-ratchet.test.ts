@@ -1,7 +1,7 @@
 /**
  * No plugin, and no surface that shows a plugin's content, makes a task out of that content
- * itself. On 2026-11-02 a mail reminder had become a task in the Inbox, titled with the subject and
- * with the raw mail pasted in. Every plugin offers the same two choices instead: Talk to CEO, and
+ * itself. A task made that way is only a copy of the source, titled with the subject and with the
+ * raw content pasted in. Every plugin offers the same two choices instead: Talk to CEO, and
  * New task, which opens a draft where a starting prompt can be written. Those two are Walnut's (web
  * utils/content-actions.ts, `walnut.content` for plugins); the task itself is written by the
  * person in the new-task draft.
@@ -77,7 +77,7 @@ describe('content never becomes a task on its own', () => {
   })
 
   it('nothing goes to the CEO without words the person wrote in the Talk to CEO box', () => {
-    // The user may have something to add, so there must at least be an input box to write it in.
+    // Content is sent only through an input box, so a note can be added before it goes.
     // The one web caller of the route is sendToCeo, which the box calls on Send with the note; any
     // other place in the app or a plugin surface posting it would send without the person's words.
     const callers = ['web/src', 'src/integrations', 'plugin-store', 'examples/plugins'].flatMap((dir) => files(dir))
@@ -110,7 +110,7 @@ describe('content never becomes a task on its own', () => {
 
   it('a new letter item never keeps a task intent, whoever sends it', () => {
     const item = (intent: string) => ({
-      id: `m-${intent}`, subject: 'Benefits enrollment', summary: 'Closes Friday.',
+      id: `m-${intent}`, subject: 'Seed list', summary: 'Water the beds.',
       source: { kind: 'mail', account: 'a1', message: `m-${intent}` },
       actions: [{ id: `m-${intent}:read`, kind: 'op', intent: 'mark_read' }, { id: `m-${intent}:${intent}`, kind: 'op', intent }],
     })
@@ -126,7 +126,7 @@ describe('content never becomes a task on its own', () => {
   })
 
   it('the mail digest offers no task action', () => {
-    const letterItem = digestLetterItem({ sender: 'HR', subject: 'Benefits', sentAt: Date.now(), account: 'a1', message: 'm1' })!
+    const letterItem = digestLetterItem({ sender: 'Alice', subject: 'Shelf labels', sentAt: Date.now(), account: 'a1', message: 'm1' })!
     expect(letterItem.actions.filter((a) => a.kind === 'op' && LEGACY_TASK_INTENTS.includes(a.intent))).toEqual([])
   })
 })

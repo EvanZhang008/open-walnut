@@ -1,8 +1,8 @@
 /**
  * A quiet trigger check's `cron:job-updated` push carries the job as stored, so a page puts it in
- * place without reading it back (2026-11-16, task 9bceb9f2: every page read GET /api/routines/:id
- * for each push, about 50 a minute from the Mac app, each a reload of the whole routine store under
- * the cron lock). An error check carries none: it changes the run history, which pages read.
+ * place without reading it back: a GET /api/routines/:id from every page for each push would reload
+ * the whole routine store under the cron lock each time. An error check carries none: it changes the
+ * run history, which pages read.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import fs from 'node:fs/promises'
@@ -17,7 +17,7 @@ import { applyTriggerChecked } from '../../../src/core/cron/trigger-apply.js'
 import type { CronEvent, CronServiceState } from '../../../src/core/cron/types.js'
 
 const MIN = 60_000
-const now = { value: Date.UTC(2026, 10, 16, 8, 0, 0) }
+const now = { value: Date.UTC(2030, 0, 1, 8, 0, 0) }
 let counter = 0
 
 function makeState(events: CronEvent[]): CronServiceState {

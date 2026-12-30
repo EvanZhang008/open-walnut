@@ -66,7 +66,7 @@ describe('readOnlyLocalDtach', () => {
 })
 
 describe('localCompiler', () => {
-  // Review round 1, item 6: the compiler is its own probe, answered even when the claude preflight is not.
+  // The compiler is its own probe, answered even when the claude preflight is not.
   it('finds cc, gcc or clang on the given PATH only', () => {
     const pathDir = fs.mkdtempSync(path.join(dir, 'cc-'))
     expect(localCompiler(pathDir)).toEqual({ found: false, name: null })
@@ -76,7 +76,7 @@ describe('localCompiler', () => {
 })
 
 describe('readConfigReadOnly', () => {
-  // Review round 1, item 14: the CLI reads config.yaml as it is and never restores it from .bak.
+  // The CLI reads config.yaml as it is and never restores it from .bak.
   it('answers null for a missing or empty file and never creates one', async () => {
     const home = fs.mkdtempSync(path.join(dir, 'cfg-'))
     const file = path.join(home, 'config.yaml')
@@ -91,7 +91,7 @@ describe('readConfigReadOnly', () => {
 })
 
 describe('killLeftoverProbes', () => {
-  // Review round 1, item 14: a probe child a deadline gave up on must not keep the CLI alive.
+  // A probe child a deadline gave up on must not keep the CLI alive.
   it('ends a probe child that is still running', async () => {
     // The shell and the deadline both last ten minutes, longer than any test may run: only the kill
     // can end the probe. The shell says its pid once it runs (its start may be on another thread).
@@ -141,7 +141,7 @@ describe('PATH helpers', () => {
   it('builds the session PATH: login shell first, then the daemon fallbacks, then inherited', () => {
     const p = sessionPath('/login/bin', { HOME: '/home/alice', PATH: '/inherited/bin:/login/bin' }).split(':')
     expect(p[0]).toBe('/login/bin')
-    expect(p[1]).toBe('/home/alice/.toolbox/bin')
+    expect(p[1]).toMatch(/^\/home\/alice\/.+\/bin$/)
     expect(p[p.length - 1]).toBe('/inherited/bin')
     expect(p.filter((x) => x === '/login/bin')).toHaveLength(1)
   })
