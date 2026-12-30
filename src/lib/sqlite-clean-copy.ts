@@ -38,7 +38,7 @@ try {
   // Thrown away whatever happens to it: no journal, no sync.
   db.exec('PRAGMA journal_mode = OFF')
   db.exec('PRAGMA synchronous = OFF')
-  for (const table of fts) db.exec('INSERT INTO ' + table + '(' + table + ") VALUES('optimize')")
+  for (const table of fts) db.exec('INSERT INTO ' + table + '(' + table + ') VALUES(\'optimize\')')
   into = db.prepare('VACUUM INTO ?')
   try { into.run(dest) } finally { into.finalize() }
   db.close(); db = null
