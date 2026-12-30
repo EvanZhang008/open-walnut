@@ -5,13 +5,13 @@ import XCTest
 /// goes there too.
 @MainActor
 final class VoiceCentralFollowTests: VoiceCentralCase {
-    private func moving(to session: @escaping () -> String?, posts: Bool = true) async -> (Page, () -> [String]) {
+    private func moving(to session: @escaping () -> String?, posts: Bool = true, holds: Bool = false) async -> (Page, () -> [String]) {
         final class Posted { var words: [String] = [] }
         let posted = Posted()
         let page = await listening()
         let central = VoiceCentral(current: { session() }, deliver: { to, words, id in
             posted.words.append("\(to): \(words) \(id.hasPrefix("qm-"))")
-            return posts
+            return posts ? SessionSendReceipt(messageId: id, queued: holds) : nil
         })
         central.session = "s-old"
         page.phone.voice.endCentral()
@@ -68,6 +68,15 @@ final class VoiceCentralFollowTests: VoiceCentralCase {
         page.phone.comeBack()
         await page.phone.voice.followMain()
         XCTAssertEqual(page.phone.voice.central?.movedTo?.sent.count, 1)
+    }
+
+    func testWordsKeptForAMacThatIsAwayAreSaidToWait() async {
+        let (page, _) = await moving(to: { "s-new" }, holds: true)
+        defer { page.phone.end() }
+        let sent = await page.phone.voice.sendToMain("what needs me?") { _ in true }
+        XCTAssertTrue(sent)
+        XCTAssertNil(page.phone.voice.central?.movedTo, "it waits on a page for an answer that is hours away")
+        await waitUntil("it says so") { self.said(page) == ["Your Mac is away. The CEO gets it when it is back."] }
     }
 
     func testThePageFollowsMainWhenNothingIsGoingOn() async {

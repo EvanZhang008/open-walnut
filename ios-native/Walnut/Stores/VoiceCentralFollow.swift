@@ -29,6 +29,14 @@ extension VoiceCentral: Equatable {
             : ("Sent. Open Walnut for the answer.", "en-US")
     }
 
+    /// Said when a server keeps their words for a Mac that is away.
+    static func held(for words: String) -> (line: String, language: String) {
+        let language = SpokenText.language(of: words)
+        return SpokenText.isChinese(language)
+            ? ("\u{4F60}\u{7684} Mac \u{4E0D}\u{5728}\u{7EBF}\u{FF0C}\u{7B49}\u{5B83}\u{56DE}\u{6765}\u{5C31}\u{9001}\u{5230}\u{3002}", language)
+            : ("Your Mac is away. The CEO gets it when it is back.", "en-US")
+    }
+
     /// Read the record now, so that a send a moment later waits for nothing.
     func look() {
         let current = current
@@ -45,17 +53,26 @@ extension VoiceCentral: Equatable {
     }
 
     /// The same words again keep their id, so that a send whose answer was lost is not said twice.
-    fileprivate func post(_ words: String, to session: String) async -> Bool {
+    fileprivate func post(_ words: String, to session: String) async -> SessionSendReceipt? {
         let id = posting.flatMap { $0.words == words ? $0.id : nil } ?? SendRetryPolicy.newMessageId()
         posting = (words, id)
-        guard await deliver(session, words, id) else { return false }
+        guard let receipt = await deliver(session, words, id) else { return nil }
         posting = nil
         sentElsewhere.append(id)
-        return true
+        return receipt
     }
 
-    static func postVoice(session: String, words: String, id: String) async -> Bool {
-        (try? await WalnutAPI().sendSessionMessage(id: session, text: words, images: [], messageId: id, voice: true)) != nil
+    /// On disk until a server has it, as every send: an app that ends meanwhile finds it on that session's page. One
+    /// that did not go is voice mode's to keep ("Send again").
+    static func postVoice(session: String, words: String, id: String) async -> SessionSendReceipt? {
+        let bubble = "pending-voice-\(id)"
+        PendingFileSends.save(PendingFileSends.Entry(
+            bubbleID: bubble, messageID: id, sessionID: session, text: words,
+            createdAt: ISO8601DateFormatter().string(from: AppClock.now()), voice: true, files: [], held: [:], imageCount: 0, savedAt: Date()
+        ), images: [])
+        let receipt = try? await WalnutAPI().sendSessionMessage(id: session, text: words, images: [], messageId: id, voice: true)
+        PendingFileSends.remove(session: session, bubble: bubble)
+        return receipt
     }
 
     /// The page looks again: Main may have moved.
@@ -66,14 +83,15 @@ extension VoiceModeController {
     /// Their words, to the session Main talks in now. `here`: to the one on the page.
     func sendToMain(_ words: String, here: (String) async -> Bool) async -> Bool {
         guard let central, let now = await central.elsewhere() else { return await here(words) }
-        guard await central.post(words, to: now) else { return false }
-        AppLog.info("voice-mode", "Main has a new session, sent there", ["sessionId": now, "inFront": String(isAppActive())])
-        if isAppActive() {
+        guard let receipt = await central.post(words, to: now) else { return false }
+        AppLog.info("voice-mode", "Main has a new session, sent there", ["sessionId": now, "inFront": String(isAppActive()), "held": String(receipt.queued)])
+        if isAppActive(), !receipt.queued {
             await goOn(in: now)
         } else {
-            // No view is made with Walnut left: it listens on here, and the page follows on return.
+            // No view is made with Walnut left, and an answer to words that wait for the Mac is far: it listens on
+            // here, and the page follows later.
             awaitNoMore()
-            let (line, language) = VoiceCentral.sentElsewhere(for: words)
+            let (line, language) = receipt.queued ? VoiceCentral.held(for: words) : VoiceCentral.sentElsewhere(for: words)
             if isPresent, !notAloud, !speaker.isSpeaking {
                 speakingSoon = true
                 await say(line, language: language, id: "\(Self.gotItPrefix)\(UUID().uuidString)")

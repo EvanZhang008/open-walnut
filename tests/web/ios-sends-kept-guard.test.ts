@@ -41,6 +41,9 @@ const KEPT: Record<string, Kept> = {
   'sendSessionMessage Walnut/Stores/SessionConversationStore.swift': {
     count: 1, how: 'every send on disk until accepted (PendingFileSends, words alone too), put back when the page opens, retried on the ladder, then "Not sent - tap to retry"',
   },
+  'sendSessionMessage Walnut/Stores/VoiceCentralFollow.swift': {
+    count: 1, how: 'voice mode, to the session Main moved to: on disk until accepted (PendingFileSends of that session), then the voice panel keeps them on disk with Send again, same message id',
+  },
   'talkSend Walnut/Talk/TalkMainSender.swift': {
     count: 1, how: 'the Action Button take is on disk first (TalkOutbox); the Mac away waits and goes out by itself with no try limit (TalkReason.waitsForTheMac); one the server held comes back to the list if it is never delivered (HeldSessionSends, origin .talk)',
   },

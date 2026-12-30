@@ -61,7 +61,7 @@ final class VoiceCentral {
     /// The session on the page, and what follows Main to another (VoiceCentralFollow.swift).
     @ObservationIgnored var session = ""
     @ObservationIgnored let current: () async -> String?
-    @ObservationIgnored let deliver: (_ session: String, _ words: String, _ id: String) async -> Bool
+    @ObservationIgnored let deliver: (_ session: String, _ words: String, _ id: String) async -> SessionSendReceipt?
     @ObservationIgnored weak var voice: VoiceModeController?
     @ObservationIgnored var looking: Task<String?, Never>?
     @ObservationIgnored var posting: (words: String, id: String)?
@@ -73,7 +73,7 @@ final class VoiceCentral {
 
     /// `after`: the voice mode this one goes on from; what it had not read is kept.
     init(since: Date = Date(), current: @escaping () async -> String? = { nil },
-         deliver: @escaping (String, String, String) async -> Bool = VoiceCentral.postVoice, after: VoiceCentral? = nil) {
+         deliver: @escaping (String, String, String) async -> SessionSendReceipt? = VoiceCentral.postVoice, after: VoiceCentral? = nil) {
         self.since = since
         self.current = current
         self.deliver = deliver
