@@ -229,3 +229,63 @@ test('his answer brings the next card at once, the bar says what he chose, and a
   await top.getByTestId('top-thread-next').click()
   await expect(top).toHaveAttribute('data-thread-id', PLAIN)
 })
+
+test('every decision above a chat can be acknowledged without choosing, in every room, and taken back', async ({ page }) => {
+  await pinPageFlags(page, [...FLAGS, 'threads_request_response', 'threads_answer_before_ask'])
+  await mockSession(page, ROWS, 'idle', undefined, { taskId: lead.task, project: PROJECT })
+  const hist = await open(page)
+  await waitForWs(page)
+  await expect(hist).toContainText('TQ_LAST', { timeout: 60_000 })
+  const panel = page.locator(`.session-panel[data-session-id="${MOCK_SESSION_ID}"]`)
+  await pickMode(page, panel, 'on')
+  await closeMenus(page)
+  const top = panel.getByTestId('top-thread'), room = panel.getByTestId('session-top'), ack = top.getByTestId('org-thread-decision-ack')
+  const show = top.getByTestId('top-thread-show')
+  if (await show.isVisible().catch(() => false)) await show.click()
+  await expect(top).toHaveAttribute('data-form', 'card', { timeout: 30_000 })
+  const to = async (id: string) => {
+    if ((await top.getAttribute('data-thread-id')) !== id) await top.getByTestId(id === LETTER ? 'top-thread-prev' : 'top-thread-next').click()
+    await expect(top).toHaveAttribute('data-thread-id', id)
+    await hist.dispatchEvent('wheel')
+    await settled(room)
+  }
+  const levels = new Set<string>()
+  for (const [width, height] of [[1600, 1300], [1280, 800], [1280, 700], [1280, 600], [390, 844], [390, 700], [390, 520], [390, 420]] as const) {
+    await page.setViewportSize({ width, height })
+    for (const id of [LETTER, PLAIN]) {
+      await to(id)
+      const level = (await room.getAttribute('data-room'))!, where = `${width}x${height} ${id === LETTER ? 'five choices' : 'no choices'} at ${level}`
+      levels.add(level)
+      await shot(page, `ack-${width}x${height}-${id === LETTER ? 'five' : 'none'}-${level}`)
+      await expect(ack, where).toHaveCount(1)
+      await expect(ack, where).toBeInViewport({ ratio: 1 })
+      expect(await ack.evaluate((el) => { const r = el.getBoundingClientRect(); return el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)) }), `${where}: nothing lies over it`).toBe(true)
+      const [key, field] = [(await ack.boundingBox())!, (await top.getByTestId('org-thread-decision-answer').locator('.wn-input').first().boundingBox())!]
+      expect(field.x + field.width <= key.x || field.y + field.height <= key.y, `${where}: beside the field or under it`).toBe(true)
+      if (/^(lean|min|box)$/.test(level)) expect(Math.abs(key.y + key.height / 2 - field.y - field.height / 2), `${where}: in one line with the field`).toBeLessThanOrEqual(2)
+      expect(field.width, `${where}: room to write in`).toBeGreaterThan(180)
+      // It takes no height where that is short: his choices fold away for it nowhere.
+      if (width >= 1280 && height >= 800) expect(level, where).not.toMatch(/^(min|box)$/)
+      await expect(top.getByTestId('org-thread-decision-question'), where).toBeInViewport({ ratio: 1 })
+      expect(await room.evaluate((el) => el.scrollHeight - el.clientHeight), where).toBeLessThanOrEqual(1)
+    }
+  }
+  console.log(`[top-ack] ${[...levels].join(' ')}`)
+  expect([...levels].some((l) => /^(lean|min|box)$/.test(l)), 'a room that folds something away').toBe(true)
+  for (const [width, height] of [[1280, 700], [390, 844]] as const) {
+    await page.setViewportSize({ width, height })
+    await to(LETTER)
+    await ack.click()
+    await shot(page, `acked-${width}-1`)
+    await expect(top).toHaveAttribute('data-thread-id', PLAIN, { timeout: 5_000 })
+    await expect(top.getByTestId('top-thread-answered')).toContainText('Acknowledged')
+    await shot(page, `acked-${width}-2`)
+    await top.getByTestId('top-thread-answered').click()
+    await expect(top).toHaveAttribute('data-thread-id', LETTER)
+    await shot(page, `acked-${width}-3`)
+    await top.getByTestId('thread-ack-stay-undo').filter({ visible: true }).first().click()
+    await expect(ack).toBeInViewport({ ratio: 1 })
+    await expect(top.getByTestId('org-thread-decision-question')).toContainText(ASK)
+    await shot(page, `acked-${width}-4`)
+  }
+})

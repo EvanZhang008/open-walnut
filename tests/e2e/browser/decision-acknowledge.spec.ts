@@ -43,7 +43,7 @@ const cardOf = (s: number, way: Way) => {
 /** Undo stands where the key was and ignores the first half second, the second press of a double one: one that came too soon is pressed again. */
 const takeBack = (of: Locator) => expect(async () => {
   const undo = of.getByRole('button', { name: 'Undo' }).first()
-  await undo.click({ timeout: 1000 })
+  if (await undo.count()) await undo.click({ timeout: 1000 })
   await expect(undo).toHaveCount(0, { timeout: 1000 })
 }).toPass({ timeout: 8000 })
 
@@ -118,6 +118,22 @@ for (const [s, [w, h, look]] of SIZES.entries()) for (const way of WAYS) test(`a
   for (const label of NEWER) await expect(option(label), 'the question waits again').toBeEnabled()
   await expect(card.getByTestId('org-thread-ask-failed')).toHaveCount(0)
   await shot(page, `${w}${look}-${way}-2-undone`)
+
+  if (way === 'alone') {
+    // Card after card: a press on the next one leaves this one its Undo till it goes.
+    const other = pane.locator(`[data-testid="org-thread"][data-thread-id="${idOf(s, 'two')}"]:not([data-copy])`).locator('[data-decision-box]'), its = other.getByTestId('org-thread-decision-ack')
+    await key.click()
+    await expect(says).toBeVisible()
+    // Scrolled there at once its key can come to stand where the first one was: such a press within half a second is the second of a double one.
+    await expect(async () => { if (await its.count()) await its.click({ timeout: 1000 }); await expect(other.getByText('Acknowledged', { exact: true }).filter({ visible: true }).first()).toBeVisible({ timeout: 1000 }) }).toPass({ timeout: 6000 })
+    await expect(box.getByRole('button', { name: 'Undo' }).first(), 'the first one can still be taken back').toBeVisible()
+    await shot(page, `${w}${look}-${way}-2-next-pressed`)
+    await takeBack(box)
+    await expect(key).toBeVisible()
+    await takeBack(other)
+    await expect(its).toBeVisible()
+    expect(await served()).toEqual(before)
+  }
 
   await key.click()
   await expect.poll(served, { timeout: 40_000 }).toEqual({ state: way === 'two' ? 'needs' : 'answered', acts: { ...before.acts, 3: 'close ended' } })

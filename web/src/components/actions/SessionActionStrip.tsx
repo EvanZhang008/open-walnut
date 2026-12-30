@@ -237,7 +237,9 @@ function useTopRoom(shown: boolean, float: boolean, leaves: boolean, going: Goin
       // title, and a decision box with neither a question nor a field, which would be an empty frame.
       const asks = !!el.querySelector('.top-thread-list .org-thread-decision-question');
       el.toggleAttribute('data-asks', asks);
-      el.toggleAttribute('data-bare', !asks && !el.querySelector('.top-thread-list .org-thread-box[data-kind="decision"] textarea'));
+      const field = !!el.querySelector('.top-thread-list .org-thread-box[data-kind="decision"] textarea');
+      el.toggleAttribute('data-bare', !asks && !field);
+      el.toggleAttribute('data-field', field);
       fitCard();
       keepHeld(el);
       const words = read ? el.querySelector<HTMLElement>(`.top-thread-list ${DECISION_WORDS_BLOCK}`) : null;

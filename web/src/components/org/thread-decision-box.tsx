@@ -90,7 +90,7 @@ export function DecisionBox({ root, saidAt, askedAgain = null, parts, descriptio
   const words = description && <div className="org-thread-decision-words">{description}</div>;
   return (
     // Its own marks after what it keeps (a held ask's card names its item's kind too): it is the decision box whatever it holds.
-    <li ref={root} {...parts.data} className="org-thread-box is-decision" data-testid="org-thread-entry" data-kind="decision" data-entry={DECISION_BOX} data-said-at={saidAt} data-decision-box="" data-asked-again={askedAgain ? '' : undefined} {...(past ? PAST : {})} {...stay?.attrs}>
+    <li ref={root} {...parts.data} className="org-thread-box is-decision" data-testid="org-thread-entry" data-kind="decision" data-entry={DECISION_BOX} data-said-at={saidAt} data-decision-box="" data-asked-again={askedAgain ? '' : undefined} data-ack-key={ack && !askedAgain && (ack.press || ack.undo) ? '' : undefined} {...(past ? PAST : {})} {...stay?.attrs}>
       {/* Its slot for his choice's label drawn at his press (stay-label.tsx StayLabel `roots`; review ov6 r2 m4). */}
       <AtPressRoot scope={DECISION_ROWS}><AnswerPlaceholder.Provider value={ownField}><LightOptionsPlace>
           {/* `status`: its own status word (threads_conversation_status), in the same head row. */}

@@ -88,6 +88,9 @@ Two more rules the user set and every part below serves:
   only with something new. Every reader that looks for an option, for his words or for his yes leaves the text out first
   (`isDecisionAck`). The page waits 10 seconds before it sends, and Undo in that time sends nothing.
   Where the card greys the Undo is on the card; where it leaves at the press (a row on Home) the Undo is a toast (`ack-undo-toast.ts`).
+  Each press keeps its own Undo till it goes, whatever he presses next; the one toast offers the newest, then the one before it.
+  Above a chat with little room the key stands beside the decision's field, where it takes no height (`thread-card-boxes.css`,
+  `data-ack-key`); `tests/e2e/browser/top-thread-question.spec.ts` looks for it in every room.
   `src/core/org/decision-ack.ts`, `web/src/components/org/decision-ack-key.tsx`, `ack-grace.ts`;
   `tests/core/org/decision-ack.test.ts`, `tests/web/decision-ack-every-kind-guard.test.ts`, `tests/e2e/browser/decision-acknowledge.spec.ts`.
 - **What a card asks him has one answer** (2026-12-27): stored, a card that keeps a decision says its agent's

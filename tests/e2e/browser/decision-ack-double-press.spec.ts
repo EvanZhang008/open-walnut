@@ -74,7 +74,7 @@ const keyOf = (of: Locator) => of.getByTestId('org-thread-decision-ack')
 const undoOf = (of: Locator) => of.getByRole('button', { name: 'Undo', exact: true })
 /** A press on Undo within half a second of the Acknowledge is the second one of a double press: it is pressed again. */
 const takeBack = (undo: Locator) => expect(async () => {
-  await undo.click({ timeout: 1_000 })
+  if (await undo.count()) await undo.click({ timeout: 1_000 })
   await expect(undo).toHaveCount(0, { timeout: 1_000 })
 }).toPass({ timeout: 8_000 })
 
@@ -137,6 +137,19 @@ for (const [w, h] of SIZES) for (const [name, place] of Object.entries(PLACES)) 
   await takeBack(undo)
   await expect(keyOf(row(first!)), 'its Undo brings the question back').toBeVisible()
   await shot(page, `${tag}-2-undone`)
+
+  // One after the other: each can be taken back while it waits, the newest first, though one toast stands at a time.
+  // The next question comes under the pointer: a press on it within half a second is the second of a double one, so it is pressed again.
+  for (const id of [first!, next!]) await expect(async () => {
+    if (await row(id).isVisible()) await keyOf(row(id)).click({ timeout: 1_000 })
+    await expect(row(id)).toBeHidden({ timeout: 1_000 })
+  }).toPass({ timeout: 8_000 })
+  await expect(toast).toHaveCount(1)
+  for (const id of [next!, first!]) await expect(async () => {
+    if (!(await keyOf(row(id)).isVisible())) await undo.click({ timeout: 1_000 })
+    await expect(keyOf(row(id)), 'its Undo brings that question back').toBeVisible({ timeout: 1_000 })
+  }).toPass({ timeout: 8_000 })
+  await expect(toast).toHaveCount(0)
 
   await pressTwice(page, keyOf(row(first!)))
   await expect(row(first!)).toBeHidden()

@@ -207,7 +207,7 @@ function quietControls(card: HTMLElement): () => void {
 export function AckStayLabel({ m, threadId, place = 'start' }: { m: AckStays; threadId: string; place?: 'start' | 'end' }) {
   const undo = useContext(AckUndoContext);
   const last = useLastHere(threadId), clear = useStayClear(!!last && cardGreyed(m, threadId));
-  // His Acknowledge of its decision has not gone yet (ack-grace.ts).
+  // His Acknowledge of its decision has not gone yet (ack-grace.ts): its Undo stays till it does, whatever he presses meanwhile.
   const waits = useAckWaits(threadId);
   // Another's write took it: what happened to it, where his own word would stand.
   const gone = m.stays.get(threadId)?.gone;
@@ -219,7 +219,7 @@ export function AckStayLabel({ m, threadId, place = 'start' }: { m: AckStays; th
   if (cardGreyed(m, threadId) && foldHeld(m, threadId)) return null;
   const can = !!undo && (stayUndoable(m, threadId) || (waits && answersDecision(m.stays.get(threadId))));
   if (undoneLive(m, threadId)) return <UndoneWord />;
-  return <StayLabel threadId={threadId} on={cardGreyed(m, threadId)} scope={CARD_ROWS} place={place} word={stayWordOf(m, threadId)} clear={clear} final={!!last && !can && pressFinal(m, threadId)} {...(last && can ? { undo: () => undo!(threadId) } : {})} />;
+  return <StayLabel threadId={threadId} on={cardGreyed(m, threadId)} scope={CARD_ROWS} place={place} word={stayWordOf(m, threadId)} clear={clear} final={!!last && !can && pressFinal(m, threadId)} {...((last || waits) && can ? { undo: () => undo!(threadId) } : {})} />;
 }
 
 /** The stay label of a list's card, read from the store its data-ack-stay reads (ack-stay-store.tsx), so the two are drawn in one commit. */
