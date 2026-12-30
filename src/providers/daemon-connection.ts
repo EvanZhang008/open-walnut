@@ -5750,7 +5750,7 @@ export class DaemonConnection {
         send: (frame) => {
           assertPersonOnlyReach(this.hostKey, String(frame.cmd), frame)
           const ws = this.ws
-          if (!ws || ws.readyState !== WebSocket.OPEN) throw new Error(`not connected to ${this.hostKey}`)
+          if (!ws || ws.readyState !== WebSocket.OPEN) throw markLinkFailure(new Error(`not connected to ${this.hostKey}`), 'no-link')
           if (isInProcessDaemonSocket(ws)) { ws.sendFrame(frame as Record<string, unknown>); return }
           const message = JSON.stringify(frame)
           assertFrameFits(message, 'a stream frame', this.hostKey)
@@ -9516,7 +9516,7 @@ export class DaemonConnection {
           chunkAttempt, totalFailures, delayMs,
         })
         // Second abort gate: don't burn the full backoff if we're being torn down.
-        if (this._destroyed) throw new Error('deploy aborted: connection destroyed')
+        if (this._destroyed) throw markLinkFailure(new Error('deploy aborted: connection destroyed'), 'no-link')
         await new Promise(r => setTimeout(r, delayMs))
         // Another lane failed during the backoff: its error is the answer, not one more try.
         if (failure) return
@@ -9538,7 +9538,7 @@ export class DaemonConnection {
       while (!failure && next < todo.length) {
         // Abort fast if the connection was torn down mid-deploy — user should
         // not have to wait out retries/backoff after a destroy().
-        if (this._destroyed) throw new Error('deploy aborted: connection destroyed')
+        if (this._destroyed) throw markLinkFailure(new Error('deploy aborted: connection destroyed'), 'no-link')
         const i = todo[next++]
         await sendOne(i)
         // Brief pause between a connection's chunks to avoid triggering rate limits.

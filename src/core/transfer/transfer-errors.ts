@@ -5,13 +5,19 @@
  */
 import { ServerStoppingError, serverStopNote } from '../server-stopping.js'
 import { thisMachine } from '../own-machine.js'
+import { markLinkFailure } from '../../providers/link-failure.js'
 
-/** The host is not connected (and could not be dialed in time, nor came back within a link wait). */
+/**
+ * The host is not connected (and could not be dialed in time, nor came back within a link wait).
+ * A `no-link` failure wherever it is raised (providers/link-failure.ts): untagged, a file sent to a
+ * host whose link had dropped read as that host's server failing to start (host-server/manager.ts).
+ */
 export class TransferHostOfflineError extends Error {
   constructor(public host: string, waitedMs = 0) {
     super(`Walnut is not connected to ${host === '__local__' ? thisMachine() : host} right now`
       + (waitedMs >= 60_000 ? ` (it waited ${Math.round(waitedMs / 60_000)} min for the link to come back).` : '.'))
     this.name = 'TransferHostOfflineError'
+    markLinkFailure(this, 'no-link')
   }
 }
 

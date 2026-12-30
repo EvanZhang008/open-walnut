@@ -20,7 +20,7 @@ import type { PackReply, PackMeta, PackFile, PackUntracked, ScanReply, ApplyRepl
 import type { WritePartReply, ReachReply, FetchReply, FetchFileResult } from '../../providers/transfer-core.js'
 import type { HostFacts, HostLoad, HostSetup, ModelEndpointProbe } from '../../providers/host-facts-core.js'
 import { MAX_UPLOAD_FRAME_BYTES } from '../../providers/ssh-upload-budget.js'
-import { linkFailureKind, markLinkFailure } from '../../providers/link-failure.js'
+import { linkFailureKind } from '../../providers/link-failure.js'
 import { requestNotSent } from '../session-channel/leader-links.js'
 import { DoorOnlyHostError } from '../hosts/host-transports.js'
 import { DIAL_WAIT_MS, awaitLink, awakeStopwatch, currentLinkWait, linkPollMs } from './link-wait.js'
@@ -128,7 +128,7 @@ async function sendOn(conn: TransferConn, host: string, command: string, params:
     return await conn.send(command, params, timeoutMs)
   } catch (err) {
     if (isServerStopping()) throw new TransferServerStoppingError(host, command)
-    if (requestNotSent(err)) throw markLinkFailure(noLink(host), 'no-link')
+    if (requestNotSent(err)) throw noLink(host)
     throw err
   }
 }

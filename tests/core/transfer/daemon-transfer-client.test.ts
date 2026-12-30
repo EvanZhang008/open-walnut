@@ -19,6 +19,7 @@ import {
   TransferCommandError, TransferHostOfflineError, TransferServerStoppingError, findTranscript, type TransferConn,
 } from '../../../src/core/transfer/daemon-transfer-client.js'
 import { markServerStopping, noteServerStopReason, resetServerStopping } from '../../../src/core/server-stopping.js'
+import { linkFailureKind } from '../../../src/providers/link-failure.js'
 import { __setLinkWaitPollForTesting, withLinkWait } from '../../../src/core/transfer/link-wait.js'
 import { markLinkFailure } from '../../../src/providers/link-failure.js'
 
@@ -297,6 +298,8 @@ describe('the other helpers', () => {
     expect(a.sent[0]).toEqual({ cmd: 'transfer.pack', params: { cwd: '/w', outDir: '/o' } })
     await expect(probeHostFacts('old')).rejects.toBeInstanceOf(DaemonNeedsUpgradeError)
     await expect(probeHostFacts('nowhere')).rejects.toBeInstanceOf(TransferHostOfflineError)
+    // Every reader of a failed host step asks the tag, never this class or its words.
+    expect(linkFailureKind(await probeHostFacts('nowhere').catch((e: unknown) => e))).toBe('no-link')
   })
 
   it('writePart sends bytes as base64 and a gap refusal carries have', async () => {

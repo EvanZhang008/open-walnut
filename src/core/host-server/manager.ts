@@ -54,7 +54,10 @@ import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import { log } from '../../logging/index.js'
-import { linkFailureFields, linkWasSilent, markLinkFailure, markLinkSilent } from '../../providers/link-failure.js'
+import { linkFailureFields, linkFailureKind, linkWasSilent, markLinkFailure, markLinkSilent } from '../../providers/link-failure.js'
+import { isSshTransportFailure, RemoteCommandError } from '../../providers/remote-sh.js'
+import { UploadTransferError } from '../../providers/ssh-upload-route.js'
+import { interruptedByShutdown } from '../server-stopping.js'
 import { execNeedsBunBeBun } from '../../lib/runtime.js'
 import type { HostServerStatus } from '../../providers/host-server-core.js'
 import { getExposeProvider } from '../expose/registry.js'
@@ -93,6 +96,8 @@ import { clause } from '../../utils/format.js'
 const INSTALL_TIMEOUT_MS = 5 * 60_000
 /** How long an install waits for a link that dropped to come back. */
 const LINK_BACK_MS = 60_000
+/** How long the link gets to answer one ping after an SSH step failed on a host still counted as connected. */
+const LINK_ASK_MS = 10_000
 /** Leads the view while the link is down and an upload or install still goes on. */
 const DROPPED_LINE = 'The link to the host dropped for a moment; the build keeps going over its own connection.'
 const FIRST_REPORT_MS = 60_000
@@ -121,6 +126,15 @@ class StoppingHere extends Error {}
 class UntilRetry extends Error {
   /** `proofBoot`: the file's own check failed on the host (a full disk or an out of memory end may pass). */
   constructor(message: string, readonly noBuild: boolean, readonly proofBoot = false) { super(message) }
+}
+
+/**
+ * An SSH step (a script, an upload) that never got through to the host or back: work asked of the
+ * host only, so with the link down too it failed with the link, not for the server. With the link up it
+ * stays the setup's own failure, and is tried again.
+ */
+function onlyAskedHost(err: unknown): boolean {
+  return isSshTransportFailure(err) || (err instanceof RemoteCommandError && err.timedOut) || err instanceof UploadTransferError
 }
 
 export function createHostServerManager(deps: ManagerDeps) {
@@ -397,7 +411,7 @@ export function createHostServerManager(deps: ManagerDeps) {
         if (queued) {
           set(host.hostKey, { phase: 'installing', message: 'Waiting for its turn: Walnut installs on one host at a time for hosts on by default.' })
           release = await installTurn()
-          if (!hosts.get(host.hostKey)?.connected) throw new Error('the host went away while its install waited for its turn')
+          if (!hosts.get(host.hostKey)?.connected) throw markLinkFailure(new Error('the host went away while its install waited for its turn'), 'no-link')
           host = hosts.get(host.hostKey) ?? host
         }
         // A system no build of the file is made for: nothing to send, until Retry.
@@ -433,7 +447,7 @@ export function createHostServerManager(deps: ManagerDeps) {
       for (;;) {
         await new Promise((r) => setTimeout(r, deps.installPollMs ?? 2_000))
         // The install runs on the host by itself: a link that drops for a moment is waited for.
-        if (!(await linkBack(host.hostKey))) throw new Error('the host went away during the install')
+        if (!(await linkBack(host.hostKey))) throw markLinkFailure(new Error('the host went away during the install'), 'no-link')
         host = hosts.get(host.hostKey) ?? host
         state = parseInstallState(await host.runRemoteScript(stateScript(id, rootSpec), 15_000))
         if (state.state === 'ready') { set(host.hostKey, { install: state }); return installed }
@@ -1142,7 +1156,8 @@ export function createHostServerManager(deps: ManagerDeps) {
       if (missed && missed !== 'held') throw missError(hostKey, missed)
       startPoll(hostKey)
     } catch (err) {
-      if (err instanceof StoppingHere) return
+      // This server's own stop cut the setup short: no verdict on the host, and the next start sets it up again.
+      if (err instanceof StoppingHere || interruptedByShutdown(err)) return
       const message = err instanceof Error ? err.message : String(err)
       log.session.warn('host server: setup failed', { host: hostKey, error: message })
       // Two Walnuts' followers on one machine (the experiment host_service_sets): a port the other one
@@ -1153,8 +1168,12 @@ export function createHostServerManager(deps: ManagerDeps) {
       }
       const refused = err instanceof Error && err.name === 'SshLoginRefusedError'
       // The link failed, not the server (no word from the host): said so, never "stopped" or "did not start".
+      // An SSH step gives up long before a silent link is called down: the link is asked first, and its own failure is the cause then.
+      const asked = onlyAskedHost(err)
+      const link = asked && hosts.get(hostKey)?.connected ? await hosts.get(hostKey)!.send('ping', {}, LINK_ASK_MS).then(() => null, (e: unknown) => e) : null
+      const cause = linkFailureKind(link) ? link : err
       const linkDown: Unanswered | undefined = err instanceof UntilRetry || refused ? undefined
-        : linkFault(err, { connected: hosts.get(hostKey)?.connected === true })
+        : linkFault(cause, { connected: hosts.get(hostKey)?.connected === true, hostCallOnly: asked })
       // The link went during the setup: no verdict on the host. Its view says the link is down (or the
       // reconnect's own pass sets it up again); no retry ladder, no Walnut Health item, nothing taken down.
       if (linkGone(linkDown)) {
@@ -1168,7 +1187,7 @@ export function createHostServerManager(deps: ManagerDeps) {
       // No answer, and not a byte from the host all the while: the link went quiet (link-failure.ts
       // markLinkSilent). The view and the retry ladder stay; Walnut Health is not told, as the
       // link's own liveness check and alarm judge a quiet link.
-      const linkSilent = linkDown === 'no-answer' && linkWasSilent(err) && quietSetupWithinBound(hostKey, hosts.get(hostKey)?.connectionEpoch)
+      const linkSilent = linkDown === 'no-answer' && linkWasSilent(cause) && quietSetupWithinBound(hostKey, hosts.get(hostKey)?.connectionEpoch)
       failedNow.set(hostKey, { message, triesAgain: !(err instanceof UntilRetry), ...(linkDown ? { unanswered: linkDown } : {}), ...(linkSilent ? { linkSilent } : {}) })
       // The host's one service is this Walnut's follower (2026-11-24: a first report a lossy link
       // delayed past a minute took it down, and the host came back as two programs for good): a
@@ -1376,7 +1395,7 @@ export function createHostServerManager(deps: ManagerDeps) {
     if (deps.registerTarget && !link.target) {
       link.target = deps.registerTarget(hostKey, async (body, opts) => {
         const h = hosts.get(hostKey)
-        if (!h?.connected) throw new Error('the host is not connected')
+        if (!h?.connected) throw markLinkFailure(new Error('the host is not connected'), 'no-link')
         const stream = await h.openStream('follower', 'replica')
         // The stream may have waited for the lane or the link: a text no longer this host's stays here.
         if (opts?.stillMay && !await opts.stillMay()) { stream.destroy(); throw new Error(SEND_WITHDRAWN) }
