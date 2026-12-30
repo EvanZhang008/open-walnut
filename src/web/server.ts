@@ -6206,7 +6206,8 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
     // the emit path reads this map and only config:changed refreshes it.
     let hostDefs: HostDefs = {}
     const { pushHostFrame, pushHostRemoved } = await import('../core/hosts/host-connect-action.js')
-    const { endHostLink, hostsThatLeft } = await import('../core/hosts/host-link-end.js')
+    const { endHostLink, hostsThatLeft, removedFromSettings } = await import('../core/hosts/host-link-end.js')
+    const { hostsRemoved, tellHostRemoved } = await import('../core/hosts/host-removed.js')
     const { recomputeHostReadinessFloors } = await import('../core/hosts/host-readiness.js')
     const shown = (d: HostDefs): Set<string> =>
       new Set(Object.entries(d).filter(([k, v]) => k !== '__local__' && v.enabled !== false).map(([k]) => k))
@@ -6216,8 +6217,11 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
         // An unreadable config.yaml reads as the defaults: that takes no host away.
         if (isFallbackConfig(cfg)) return
         const before = shown(hostDefs)
+        const had = hostDefs
         hostDefs = cfg.hosts ?? {}
         if (!announce) return
+        // Gone for good, asleep or turned off before included: whoever set something up there takes it back.
+        for (const host of hostsRemoved(had, hostDefs)) void removedFromSettings(host, hostDefs).then((gone) => { if (gone) tellHostRemoved(host) })
         const after = shown(hostDefs)
         // A host that left Settings (removed or disabled) must leave every
         // surface live: one tombstone on the existing host:status event. And

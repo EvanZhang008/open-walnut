@@ -366,6 +366,12 @@ export interface HostService {
    *  `list()` once for the hosts already connected. Never for this machine; only on the primary.
    *  Released when your plugin stops. Absent on a Walnut older than 2026-11-20. */
   onConnect?(handler: (host: { alias: string }) => void | Promise<void>): Disposable
+  /** Hear a host removed from Settings, Hosts for good (a task's pod deleted with its disk, too): take
+   *  back what your plugin gave that machine, such as a key. Never for one that is only turned off or
+   *  asleep: it comes back. Told once, while your plugin runs: at activation, also compare what you
+   *  keep with `list()`, for hosts removed while it did not. Only on the primary. Released when your
+   *  plugin stops. Absent on a Walnut older than 2027-01-01. */
+  onRemove?(handler: (host: { alias: string }) => void | Promise<void>): Disposable
 }
 
 /** Walnut's importer, which files every outside session (one started in a terminal, or by

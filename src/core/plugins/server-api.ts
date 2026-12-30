@@ -483,6 +483,29 @@ export function createServerPluginApi(options: CreateServerPluginApiOptions) {
     return true
   }
 
+  /** `hosts.onConnect` and `hosts.onRemove`: a host's news to one handler, until the plugin stops. */
+  const hearHosts = (name: 'onConnect' | 'onRemove', word: 'connect' | 'remove', handler: (host: { alias: string }) => void | Promise<void>, subscribe: (deliver: (alias: string) => void) => Promise<() => void>): Disposable => {
+    assertLive(`hosts.${name}`)
+    if (typeof handler !== 'function') throw new Error(`hosts.${name} needs a handler`)
+    let off: (() => void) | null = null
+    let disposed = false
+    const deliver = (alias: string) => {
+      if (disposed || context.signal.aborted) return
+      void Promise.resolve().then(() => handler({ alias })).catch((error) => {
+        if (stoppedUnder(`Host ${word} handler`, error)) return
+        context.logger.error(`Plugin host ${word} handler failed`, { host: alias, error: error instanceof Error ? error.message : String(error) })
+      })
+    }
+    // A replica's hosts are not the primary's: its plugins hear nothing here.
+    if (!isFollower()) {
+      void subscribe(deliver).then((unsubscribe) => {
+        if (disposed) unsubscribe()
+        else off = unsubscribe
+      }).catch((error) => context.logger.warn(`hosts.${name} could not subscribe`, { error: String(error) }))
+    }
+    return own(toDisposable(() => { disposed = true; off?.(); off = null }))
+  }
+
   // Declared as consts, not methods on the bag: a plugin may destructure
   // `const { require } = walnut.services`, which would strip `this`.
   const serviceHandle = <T>(key: string, assertNow: boolean): T => {
@@ -652,25 +675,10 @@ export function createServerPluginApi(options: CreateServerPluginApiOptions) {
         return result
       },
       onConnect(handler: (host: { alias: string }) => void | Promise<void>) {
-        assertLive('hosts.onConnect')
-        if (typeof handler !== 'function') throw new Error('hosts.onConnect needs a handler')
-        let off: (() => void) | null = null
-        let disposed = false
-        const deliver = (alias: string) => {
-          if (disposed || context.signal.aborted) return
-          void Promise.resolve().then(() => handler({ alias })).catch((error) => {
-            if (stoppedUnder('Host connect handler', error)) return
-            context.logger.error('Plugin host connect handler failed', { host: alias, error: error instanceof Error ? error.message : String(error) })
-          })
-        }
-        // A replica's links are not the primary's: its plugins hear nothing here.
-        if (!isFollower()) {
-          void import('./plugin-hosts.js').then(({ onPluginHostConnect }) => onPluginHostConnect(deliver)).then((unsubscribe) => {
-            if (disposed) unsubscribe()
-            else off = unsubscribe
-          }).catch((error) => context.logger.warn('hosts.onConnect could not subscribe', { error: String(error) }))
-        }
-        return own(toDisposable(() => { disposed = true; off?.(); off = null }))
+        return hearHosts('onConnect', 'connect', handler, async (deliver) => (await import('./plugin-hosts.js')).onPluginHostConnect(deliver))
+      },
+      onRemove(handler: (host: { alias: string }) => void | Promise<void>) {
+        return hearHosts('onRemove', 'remove', handler, async (deliver) => (await import('../hosts/host-removed.js')).addOnHostRemoved(deliver))
       },
     },
 

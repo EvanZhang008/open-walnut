@@ -161,6 +161,8 @@ export interface FakeWalnutResult {
   hubGrants: Array<{ alias: string; port: number }>
   /** Stand in for Walnut's link to `alias` coming up: fires every live `hosts.onConnect` handler and waits for them. */
   connectHost(alias: string): Promise<void>
+  /** Stand in for `alias` removed from Settings: it leaves `hosts.list()`, and every live `hosts.onRemove` handler is fired and waited for. */
+  removeHost(alias: string): Promise<void>
   /**
    * What the plugin shares through `appState`, latest per task: the state, its options and
    * how many times it was published. A `clear` removes the task.
@@ -356,6 +358,12 @@ export function createFakeWalnut(options: FakeWalnutOptions = {}): FakeWalnutRes
   const connectWatchers = new Set<(host: { alias: string }) => void | Promise<void>>()
   const connectHost = async (alias: string): Promise<void> => {
     for (const handler of [...connectWatchers]) await handler({ alias })
+  }
+  const removeWatchers = new Set<(host: { alias: string }) => void | Promise<void>>()
+  const removeHost = async (alias: string): Promise<void> => {
+    const at = hostList.findIndex((host) => host.alias === alias && !host.local)
+    if (at >= 0) hostList.splice(at, 1)
+    for (const handler of [...removeWatchers]) await handler({ alias })
   }
   const fullDiskAccessUses: FullDiskAccessUse[] = []
   const protectedReads: string[] = []
@@ -722,6 +730,10 @@ export function createFakeWalnut(options: FakeWalnutOptions = {}): FakeWalnutRes
       onConnect(handler) {
         connectWatchers.add(handler)
         return disposable(() => connectWatchers.delete(handler))
+      },
+      onRemove(handler) {
+        removeWatchers.add(handler)
+        return disposable(() => removeWatchers.delete(handler))
       },
     },
     macos: {
@@ -1111,5 +1123,5 @@ export function createFakeWalnut(options: FakeWalnutOptions = {}): FakeWalnutRes
     ...options.overrides,
   }
 
-  return { api, notices, errors, emitted, registeredOps, services, letters, approvals, answerLetter, statusItems, hostRuns, hostPushes, hubGrants, connectHost, appStates, appBriefs, fullDiskAccessUses, protectedReads, importRun, importLifecycleProjects, importClaims, tagDisplayDefaults, tagLinkDefaults, pinGroups, mcpRegistrations, exposeRegistrations, mcpCalls, notes: notes.entries }
+  return { api, notices, errors, emitted, registeredOps, services, letters, approvals, answerLetter, statusItems, hostRuns, hostPushes, hubGrants, connectHost, removeHost, appStates, appBriefs, fullDiskAccessUses, protectedReads, importRun, importLifecycleProjects, importClaims, tagDisplayDefaults, tagLinkDefaults, pinGroups, mcpRegistrations, exposeRegistrations, mcpCalls, notes: notes.entries }
 }

@@ -96,6 +96,24 @@ describe('walnut.hosts.onConnect', () => {
   })
 })
 
+describe('walnut.hosts.onRemove', () => {
+  it('hears a host whose row is gone, never one turned off, until the plugin stops', async () => {
+    const { hostsRemoved, tellHostRemoved } = await import('../../src/core/hosts/host-removed.js')
+    expect(hostsRemoved({ 'pod-a': { enabled: false }, lab: {}, desk: {}, __local__: {} }, { lab: { enabled: false } })).toEqual(['pod-a', 'desk'])
+    const { api, context } = setup('coderelay')
+    const heard: string[] = []
+    api.hosts.onRemove(({ alias }: { alias: string }) => { heard.push(alias) })
+    await settle()
+    tellHostRemoved('pod-a')
+    await settle()
+    expect(heard).toEqual(['pod-a'])
+    await context.dispose()
+    tellHostRemoved('desk')
+    await settle()
+    expect(heard).toEqual(['pod-a'])
+  })
+})
+
 describe('platform on walnut.hosts', () => {
   it('names os and arch the way release builds do', () => {
     expect(platformOf('darwin', 'arm64')).toEqual({ os: 'darwin', arch: 'arm64' })
