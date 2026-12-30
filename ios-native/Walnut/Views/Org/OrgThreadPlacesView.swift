@@ -28,7 +28,7 @@ struct OrgThreadPlacesKey: View {
                     .accessibilityIdentifier("org.threads.places.clear")
             }
         }
-        .sheet(isPresented: $open) { OrgThreadPlacesSheet(model: places, onChoose: onChoose) }
+        .panel(isPresented: $open) { OrgThreadPlacesSheet(model: places, onChoose: onChoose) }
     }
 }
 
