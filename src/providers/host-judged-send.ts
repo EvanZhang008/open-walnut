@@ -274,16 +274,17 @@ async function deliver(sid: string, host: string, o: DeliverOpts): Promise<void>
   let a: Awaited<ReturnType<typeof side.sendToHost>>, quietRow: string | undefined
   try {
     // Inside the try: a throw here puts the lines back in this queue, as a send that fails does.
+    // After a switch or a move the host's own row may still call this session replaced: the leader's word goes along.
+    const { withSwitchedRows } = await import('../core/session-channel/start-task-rows.js')
+    const switched = await withSwitchedRows(payload, sid, host)
+    Object.assign(payload, switched.payload)
     // The lines as the host takes them, their pictures and files copied there first, and the
     // send's own copy of the words with the same paths (host-lines.ts).
     quietRow = quietLineOf(sid, taken.lines) // its row alone goes quiet; with others it ends here (sessions/host-quiet-notes.ts)
     const hand = await linesForHost(sid, host, taken.lines, typeof payload.message === 'string' ? payload.message : '', quietRow)
     payload.queued = hand.queued
     if (typeof payload.message === 'string') payload.message = hand.words
-    // After a switch or a move the host's own row may still call this session replaced: the leader's word goes along.
-    const { withSwitchedRows } = await import('../core/session-channel/start-task-rows.js')
-    const switched = await withSwitchedRows(payload, sid, host)
-    a = await side.sendToHost(host, switched.payload)
+    a = await side.sendToHost(host, payload)
     if (a.ok === true) switched.took()
     // Its host is busy, no refusal: the lines go back and again, as after a lost link.
     if (a.error === HOST_ROWS_LATE) throw new Error(`the host ${host} has not taken the task's sessions yet`)
