@@ -13,11 +13,12 @@
  */
 import { Activity, memo, useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { whenIdle } from '@/utils/when-idle';
 import { DraftSessionPanel } from './DraftSessionPanel';
 import type { DraftColumn } from './draft-column';
 import { freshLauncherMeta } from './task-meta-constants';
 
-/** Idle wait: Safari (the Mac app's WKWebView) has no requestIdleCallback. */
+/** Idle wait where the browser does not say when it is idle. */
 const FALLBACK_DELAY_MS = 4_000;
 /** The hidden panel goes once React's offscreen pass has drawn it, checked this often; while it
  *  stays, every task update draws it again (13 times in 3 s in the budget spec), so it stays no
@@ -53,13 +54,7 @@ export const DraftPanelWarmup = memo(function DraftPanelWarmup() {
       }, CHECK_MS);
       return () => clearInterval(t);
     }
-    const w = window as Window & { requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => number; cancelIdleCallback?: (id: number) => void };
-    if (w.requestIdleCallback) {
-      const id = w.requestIdleCallback(() => setPhase('warm'), { timeout: FALLBACK_DELAY_MS * 2 });
-      return () => w.cancelIdleCallback?.(id);
-    }
-    const t = setTimeout(() => setPhase('warm'), FALLBACK_DELAY_MS);
-    return () => clearTimeout(t);
+    return whenIdle(() => setPhase('warm'), { fallbackMs: FALLBACK_DELAY_MS, timeoutMs: FALLBACK_DELAY_MS * 2 });
   }, [phase]);
   if (phase !== 'warm') return null;
   return (

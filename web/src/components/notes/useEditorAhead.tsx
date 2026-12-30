@@ -1,5 +1,6 @@
 import { memo, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
+import { whenIdle } from '@/utils/when-idle';
 
 /**
  * One editor mounted before the note it will hold: on an empty note, while the page is idle, in a node that
@@ -26,20 +27,27 @@ export const inSlot = (slot: EditorSlot | null, editor: ReactNode) => slot && cr
 export const EditorSlotPlace = memo(function EditorSlotPlace({ el }: { el: HTMLElement }) {
   const at = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => { at.current?.append(el); }, [el]);
-  return <div ref={at} />;
+  return <div ref={at} data-editor-ahead="taken" />;
 });
 
-/** Safari (the Mac app's WKWebView) has no requestIdleCallback. */
-const FALLBACK_DELAY_MS = 1_000;
-/** No deadline: a page that is never idle is not made to do this. */
-function whenIdle(run: () => void): () => void {
-  const w = window as Window & { requestIdleCallback?: (cb: () => void) => number; cancelIdleCallback?: (id: number) => void };
-  if (w.requestIdleCallback) {
-    const id = w.requestIdleCallback(run);
-    return () => w.cancelIdleCallback?.(id);
-  }
-  const t = setTimeout(run, FALLBACK_DELAY_MS);
-  return () => clearTimeout(t);
+/** No key for this long before an editor is made: making one in the frame of a key would hold that key back. */
+const QUIET_MS = 1_000;
+let lastKeyAt = -QUIET_MS;
+/** A phone's keyboard may send no key of its own, only the text. */
+const KEYS = ['keydown', 'beforeinput'] as const;
+const keyPressed = () => { lastKeyAt = performance.now(); };
+
+/** Run once the page is idle and nobody has been typing in it for QUIET_MS. */
+function whenQuiet(run: () => void): () => void {
+  let cancel: () => void;
+  const look = () => {
+    const wait = lastKeyAt + QUIET_MS - performance.now();
+    if (wait <= 0) { run(); return; }
+    const t = setTimeout(() => { cancel = whenIdle(look, { fallbackMs: 0 }); }, wait);
+    cancel = () => clearTimeout(t);
+  };
+  cancel = whenIdle(look, { fallbackMs: QUIET_MS });
+  return () => cancel();
 }
 
 /**
@@ -58,6 +66,14 @@ export function useEditorAhead(on: boolean, docKey: string, empty: boolean): { t
   const { slot: taken, used } = held.current;
   const spare = on && next !== used ? next : null;
   const wanted = on && !spare;
-  useEffect(() => (wanted ? whenIdle(() => setNext(newSlot())) : undefined), [wanted, used]);
+  useEffect(() => {
+    if (!on) return undefined;
+    for (const e of KEYS) document.addEventListener(e, keyPressed, true);
+    return () => {
+      for (const e of KEYS) document.removeEventListener(e, keyPressed, true);
+      setNext(null); // turned off: made again in the draw that turns it on, it would be in the way of that press
+    };
+  }, [on]);
+  useEffect(() => (wanted ? whenQuiet(() => setNext(newSlot())) : undefined), [wanted, used]);
   return { taken, spare };
 }

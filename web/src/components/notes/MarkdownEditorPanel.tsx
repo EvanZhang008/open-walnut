@@ -661,7 +661,7 @@ export function MarkdownEditorPanel({
       >
         {/* Both surfaces stay mounted; raw mode hides the rendered editor so the
             TipTap instance survives a flush. */}
-        <div style={rawMode ? { display: 'none' } : undefined} className="notes-rendered-wrap">
+        <div style={rawMode ? { display: 'none' } : undefined} className="notes-rendered-wrap" data-editor-ahead={spare ? 'ready' : undefined}>
           {editorAhead.taken ? <EditorSlotPlace key={editorAhead.taken.id} el={editorAhead.taken.el} /> : <NotesEditor key={editorKey} {...editorProps} />}
           {[inSlot(editorAhead.taken, <NotesEditor {...editorProps} />), spareEditor]}
         </div>
