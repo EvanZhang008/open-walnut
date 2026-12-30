@@ -70,7 +70,8 @@ ChatPlaceUITests/testAnAskComesBackOnEveryReturn	70.0	1
 ChatPlaceUITests/testEveryChatGoesBackToTheSidebarNeverToTheOneBefore	35.9	1
 ChatPlaceUITests/testMainChatComesBackOnEveryReturn	75.5	1
 ChatPlaceUITests/testNewChatIsTheExplicitWayAndIsRemembered	25.3	1
-ChatThreadCardsUITests	75.0	1
+ChatThreadCardsUITests	120.0	2
+ChatThreadCardsUITests/testADecisionIsAnsweredAndAnAcknowledgeUndoneOnTheCardInTheChat	45.0	1
 ChatThreadCardsUITests/testARepliesPartsAreTheirThreadsCardsToAnswerAndAcknowledgeInTheChat	75.0	1
 ClickedPathUITests	1.1	1
 ClickedPathUITests/testAMacPathInARemoteSessionOpensFromTheMac	1.1	1

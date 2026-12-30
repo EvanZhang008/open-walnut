@@ -2372,36 +2372,14 @@ struct OrgThreadCard: View {
     }
     /// The drafts whose words answer the open decision now: the card's own field, and the decision's Reply.
     private var decisionDrafts: [String] {
-        var drafts: [String] = []
-        if case .decision = fieldTarget { drafts.append(followUpKey) }
-        if let b = boxes?.decision {
-            let reply = OrgThreadFollowUpDraft.boxKey(card: followUpKey, box: b.key)
-            if OrgKeysBelow.answersDecision(open: decisionLock, lock: OrgThreadFollowUpDraft.lock(card: reply)) { drafts.append(reply) }
-        }
-        return drafts
+        OrgKeysBelow.decisionDrafts(card: followUpKey, field: fieldTarget, decision: boxes?.decision, open: decisionLock)
     }
 
     @ViewBuilder
     private var optionButtons: some View {
         if waitsOnHim, canFollowUp, !choices.isEmpty {
-            // Each a row of its own, full width. All alike but for the word on the recommended one: only the one
-            // he took is filled (2026-12-25, a filled one read as chosen before he chose).
-            let answered = choicesStay ? choseWhereChoices : nil
-            let taken = answered.flatMap { w in
-                let named = choices.filter { OrgAckStay.choseWord($0.label) == w }.map(\.id)
-                return named.first { $0 == pickedId } ?? named.first
-            }
-            VStack(alignment: .leading, spacing: Theme.Space.s) {
-                ForEach(choices) { o in
-                    Button { pick(o) } label: {
-                        WalnutOptionLabel(label: o.label, detail: o.detail, recommended: o.recommended == true)
-                    }
-                    .buttonStyle(.walnut(.option(recommended: o.id == taken)))
-                    .disabled(answered == nil && (busy || pickedKey == choicesKey))
-                    .accessibilityIdentifier("org.thread.option.\(o.id)")
-                    .modifier(OrgChoiceAnswered(answer: answered, label: o.label, taken: o.id == taken))
-                }
-            }
+            OrgOptionButtons(choices: choices, answered: choicesStay ? choseWhereChoices : nil, picked: pickedId,
+                             disabled: busy || pickedKey == choicesKey, onPick: pick)
         }
     }
 

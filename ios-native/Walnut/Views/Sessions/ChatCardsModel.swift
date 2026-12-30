@@ -11,6 +11,17 @@ final class ChatCardsModel {
     @ObservationIgnored let threads: OrgThreadsStore
     /// How his last press on a card went, by `TimelineCards.foldKey`: a line of its foot.
     private(set) var notes: [String: String] = [:]
+    /// The record of each Acknowledge he pressed here, for its Undo, by `foldKey` (`OrgAckStay.filedPress`).
+    private(set) var presses: [String: OrgThreadAckPress] = [:]
+    /// What he chose here, by its thread: it stands on its card for the visit, or till it is known not to have gone.
+    private(set) var picks: [String: Pick] = [:]
+    struct Pick: Equatable {
+        /// The words of the answer that asked: its card is known by them once the question is over.
+        let words: String
+        let choice: ChatCardFact.Choice
+    }
+    @ObservationIgnored private var undoing: Set<String> = []
+
     /// Why the last send from a card's box was refused, in the server's words, by its draft.
     private(set) var refusals: [String: String] = [:]
 
@@ -26,7 +37,7 @@ final class ChatCardsModel {
     @ObservationIgnored private var met: Set<String> = []
     @ObservationIgnored private var facts: (named: Set<String>, of: [OrgThread], switches: [Bool], cards: [String: ChatCardFact])?
     /// What was handed out last: made again only from other facts or notes.
-    @ObservationIgnored private var made: TimelineCards?
+    @ObservationIgnored private var made: (cards: TimelineCards, picks: [String: Pick])?
     @ObservationIgnored private var names = ChatCardNames()
 
     /// The cards for the threads the page's replies name. Read in the page's body, so a thread that changes
@@ -43,10 +54,22 @@ final class ChatCardsModel {
                 for a in fact.answers where a.acknowledged { folded.insert(TimelineCards.foldKey(fact.threadId, a.key)) }
             }
         }
-        if let made, made.notes == notes { return made }
-        let cards = TimelineCards(taskId: taskId, facts: facts!.cards, folded: folded, notes: notes)
-        made = cards
+        let undoable = Set(presses.keys)
+        if let made, made.cards.notes == notes, made.cards.undoable == undoable, made.picks == picks { return made.cards }
+        let drawn = picks.isEmpty ? facts!.cards : facts!.cards.mapValues { f in picks[f.threadId].map { Self.picked($0, on: f) } ?? f }
+        let cards = TimelineCards(taskId: taskId, facts: drawn, folded: folded, notes: notes, undoable: undoable)
+        made = (cards, picks)
         return cards
+    }
+
+    /// `fact` with his choice standing on the answer that asked it, also once the thread has moved on; never on
+    /// another question it asks now. Pure.
+    static func picked(_ pick: Pick, on fact: ChatCardFact) -> ChatCardFact {
+        var fact = fact
+        for i in fact.answers.indices where fact.answers[i].words == pick.words && (fact.answers[i].choice.map { $0.ask == pick.choice.ask } ?? true) {
+            fact.answers[i].choice = pick.choice
+        }
+        return fact
     }
 
     /// What the chat needs of each thread named, under every id it goes by.
@@ -64,7 +87,9 @@ final class ChatCardsModel {
         return out
     }
 
-    static func fact(_ t: OrgThread, shared: Set<String>, byReply: Bool, now: Date) -> ChatCardFact {
+    static func fact(_ held: OrgThread, shared: Set<String>, byReply: Bool, now: Date) -> ChatCardFact {
+        // The one question the Threads page's card asks now: another that waits, while its own is put aside.
+        let (t, asked) = OrgThreadItems.asking(held)
         let reads = OrgThreadReads(thread: t, shared: shared, now: now)
         let boxes = reads.boxes(byReply: byReply, sent: [])
         let below = OrgKeysBelow.inForce(ServerClientSettings.shared.isOn)
@@ -74,12 +99,14 @@ final class ChatCardsModel {
         func answer(_ b: OrgThreadBoxes.Box, earlier: Bool) -> ChatCardFact.Answer {
             let said = OrgKeysBelow.status(b, earlier: earlier, closed: reads.closed, served: t.status5?.boxes)
             let decides = b.kind == .decision && !reads.closed && !earlier
+            let options = decides && reads.waitsOnHim ? reads.choices : []
             return ChatCardFact.Answer(
                 key: b.key, words: OrgThreadEntries.flat(b.text ?? ""), at: ChatCardFact.milliseconds(b.answer?.at ?? b.at),
                 answersHim: b.answer != nil, cut: b.cut, ackAt: decides || earlier ? nil : b.ack?.at,
                 // An older update that newer words took the place of was not read for that.
                 acknowledged: said == .acknowledged && !b.history && !decides,
-                decides: decides, question: decides ? OrgThreadBoxes.ownQuestion(t.ask, title: t.title, words: b.text) : nil)
+                decides: decides, question: decides ? OrgThreadBoxes.ownQuestion(t.ask, title: t.title, words: b.text) : nil,
+                choice: options.isEmpty ? nil : .init(ask: Self.askKey(asked, t), options: options))
         }
         return ChatCardFact(
             threadId: t.id, title: t.title,
@@ -89,6 +116,9 @@ final class ChatCardsModel {
             takesWords: below || !reads.waitsOnHim)
     }
 
+    /// What tells one question of a thread from its next.
+    private static func askKey(_ asked: OrgThreadAsked, _ t: OrgThread) -> String { asked.id ?? t.ask ?? "" }
+
     // MARK: - His presses
 
     func act(_ act: TimelineCardAct) {
@@ -96,6 +126,8 @@ final class ChatCardsModel {
         case .open(let threadId, let title):
             OrgNodeLink.shared.open(taskId: taskId, threadId: threadId, tab: .threads, title: title)
         case .acknowledge(let foot, let at): Task { await acknowledge(foot, at: at) }
+        case .undo(let foot): Task { await undo(foot) }
+        case .choose(let row, let option): choose(row, option)
         case .write: break // the timeline's own (`TimelineCardField`)
         }
     }
@@ -105,8 +137,67 @@ final class ChatCardsModel {
         guard let t = thread(foot.threadId), let answer = foot.answer, let box = Self.box(answer, on: t, in: threads.threads ?? []),
               box.ack?.at == at, let edit = OrgThreadBoxes.ackEdit(box) else { return }
         notes[foot.foldKey] = nil
-        if await !threads.edit(t.id, edit, tells: false) { notes[foot.foldKey] = Self.ackRefused }
+        var wrote: OrgThreadWriteAnswer?
+        guard await threads.edit(t.id, edit, tells: false, filed: { wrote = $0 }) else { return notes[foot.foldKey] = Self.ackRefused }
+        // Only a server that records the press can take it back, and then it says so.
+        presses[foot.foldKey] = wrote.flatMap { OrgAckStay.filedPress($0.ackUndo, boxes: OrgAckStay.ackIDs(edit)) }
     }
+
+    /// His Undo of the Acknowledge he pressed on this card, as on the Threads page: the server puts it back.
+    func undo(_ foot: TimelineCardFoot) async {
+        guard let press = presses[foot.foldKey], let t = thread(foot.threadId), undoing.insert(foot.foldKey).inserted else { return }
+        defer { undoing.remove(foot.foldKey) }
+        notes[foot.foldKey] = nil
+        let outcome = await threads.undo(t.id, at: press.at, boxes: press.boxes)
+        if outcome != .failed { presses[foot.foldKey] = nil }
+        guard outcome != .done else { return }
+        let why = threads.refusedWhy ?? OrgThreadsStore.refusedWords
+        notes[foot.foldKey] = why
+        AccessibilityNotification.Announcement(why).post()
+    }
+
+    /// An option of the question his thread waits on, pressed on its card: the Threads page's own answer, with the
+    /// words he typed for that very question. The card says it at once, and takes it back when it did not go.
+    func choose(_ row: TimelineCardOptions, _ option: OrgThread.Option) {
+        guard let held = thread(row.threadId), picks[row.threadId]?.choice.ask != row.choice.ask else { return }
+        let (t, asked) = OrgThreadItems.asking(held), list = threads.threads ?? []
+        let reads = OrgThreadReads(thread: t, shared: OrgThreadModel.sharedAnswers(list), now: AppClock.now())
+        // Asked and answered elsewhere since: the card draws that next.
+        guard reads.waitsOnHim, Self.askKey(asked, t) == row.choice.ask else { return }
+        let card = OrgThreadFollowUpDraft.key(nodeId: taskId, threadId: t.id), drafts = ComposerDrafts.shared
+        let boxes = reads.boxes(byReply: ServerClientSettings.shared.acksByReply, sent: [])
+        let field = OrgKeysBelow.fieldTarget(boxes, open: reads.decisionLock, lock: OrgThreadFollowUpDraft.lock(card: card), greyed: [])
+        let draft = OrgKeysBelow.decisionDrafts(card: card, field: field, decision: boxes?.decision, open: reads.decisionLock).first(where: drafts.holds)
+        guard OrgThreadFollowUpSends.shared.begin(card, from: draft) else { return }
+        var choice = row.choice
+        choice.picked = option.id
+        choice.word = OrgAckStay.choseWord(option.label)
+        picks[row.threadId] = Pick(words: row.words, choice: choice)
+        notes[row.foldKey] = nil
+        let words = draft.map(drafts.draft) ?? "", pictures = draft.map(drafts.images) ?? []
+        Task {
+            defer { OrgThreadFollowUpSends.shared.end(card) }
+            let typed = draft.map { key in
+                let suggest = ComposerSuggestController()
+                suggest.attach(draftKey: key)
+                return suggest.outgoing(words)
+            } ?? ""
+            let outcome = await threads.answerFromCard(t, AnswerFields.optionWithWords(option.label, typed), images: pictures, asked: asked, pick: option.label,
+                                                       sessionId: sessionId, draftKey: draft, staysInPlace: true, asMessage: false)
+            switch outcome {
+            case .notSent(let why):
+                picks[row.threadId] = nil
+                notes[row.foldKey] = why ?? Self.choiceRefused
+            case .taken, .queued:
+                if outcome == .queued { notes[row.foldKey] = Self.queued }
+                guard let draft else { return }
+                let after = ReplyBox.afterReceipt(sent: words, sentPictures: pictures.map(\.id), draft: drafts.draft(draft), draftPictures: drafts.images(draft).map(\.id))
+                drafts.setImages(drafts.images(draft).filter { after.pictures.contains($0.id) }, key: draft)
+                drafts.setDraft(after.words, key: draft)
+            }
+        }
+    }
+    static let choiceRefused = "Not sent. Try again."
 
     static let ackRefused = "Couldn\u{2019}t acknowledge. Try again."
     static let sent = "Sent"
@@ -146,7 +237,7 @@ final class ChatCardsModel {
     }
 
     static func box(_ answer: String, on t: OrgThread, in list: [OrgThread]) -> OrgThreadBoxes.Box? {
-        let boxes = OrgThreadReads(thread: t, shared: OrgThreadModel.sharedAnswers(list), now: AppClock.now())
+        let boxes = OrgThreadReads(thread: OrgThreadItems.asking(t).0, shared: OrgThreadModel.sharedAnswers(list), now: AppClock.now())
             .boxes(byReply: ServerClientSettings.shared.acksByReply, sent: [])
         return ((boxes?.open ?? []) + (boxes?.earlier ?? [])).first { $0.key == answer }
     }
@@ -269,6 +360,12 @@ struct ChatCardField: View {
             // A moment later: the tap that opened it also puts any keyboard away.
             try? await Task.sleep(for: .milliseconds(60))
             focus += 1
+        }
+        // What his words were begun for, kept beside them as on the Threads page: a question that comes while he types is
+        // not answered by them, here or there.
+        .onChange(of: ComposerDrafts.shared.holds(target.draftKey), initial: true) { _, holds in
+            let begun = OrgThreadFollowUpDraft.lock(card: target.draftKey) ?? target.answer ?? "card"
+            OrgThreadFollowUpDraft.setLock(holds ? begun : nil, card: target.draftKey)
         }
         .onChange(of: went) { _, gone in
             guard gone else { return }

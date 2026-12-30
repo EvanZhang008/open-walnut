@@ -197,10 +197,19 @@ extension TimelineCollectionController: UIGestureRecognizerDelegate {
         let feet = self.feet, inFlight = OrgThreadFollowUpSends.shared.inFlight
         let writing = openField.map { Set([$0.target.draftKey, $0.drawn.draftKey]) } ?? []
         leftFields.removeAll { target, rowID in
-            guard ComposerDrafts.shared.holds(target.draftKey) else { return !inFlight.contains(target.cardKey) }
+            guard ComposerDrafts.shared.holds(target.draftKey) else {
+                guard !inFlight.contains(target.cardKey) else { return false }
+                // Nothing is left there, so nothing says any more what words there were begun for.
+                if !writing.contains(target.draftKey) { OrgThreadFollowUpDraft.setLock(nil, card: target.draftKey) }
+                return true
+            }
             guard let i = TimelineCardAim.place(of: target, rowID: rowID, in: feet),
                   TimelineCardAim.carries(from: target, to: feet[i].foot, inFlight: inFlight, writing: writing) else { return false }
-            OrgThreadFollowUpDraft.rehome([target.draftKey], into: feet[i].foot.draftKey)
+            // With what they were begun for, so they answer no question that came since.
+            let begun = OrgThreadFollowUpDraft.lock(card: target.draftKey) ?? target.answer ?? "card", into = feet[i].foot.draftKey
+            OrgThreadFollowUpDraft.rehome([target.draftKey], into: into)
+            OrgThreadFollowUpDraft.setLock(nil, card: target.draftKey)
+            if OrgThreadFollowUpDraft.lock(card: into) == nil { OrgThreadFollowUpDraft.setLock(begun, card: into) }
             return true
         }
     }

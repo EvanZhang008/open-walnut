@@ -37,7 +37,7 @@ extension TimelineRowBuilder {
                     rows.append(foldedRow(id: id, fact: fact, width: width))
                     continue
                 }
-                let place = TimelineCardPlace(id: id, greyed: answer?.acknowledged == true && !folds)
+                let place = TimelineCardPlace(id: id, greyed: (answer?.acknowledged == true && !folds) || answer?.choice?.word != nil)
                 rows.append(headRow(place, fact: fact, answer: answer, folds: folds, width: width))
                 let inner = TimelineCardLook.width(width)
                 var body = wordRows(words, width: inner, namespace: namespace, from: next)
@@ -46,6 +46,7 @@ extension TimelineRowBuilder {
                 }
                 next += body.count
                 rows += body.map { $0.inCard(place) }
+                if let answer, let choice = answer.choice { rows.append(optionsRow(place, fact: fact, answer: answer, choice: choice, foldKey: key, width: width)) }
                 if closed {
                     rows.append(footRow(place, fact: fact, answer: answer, message: message, words: words, note: cards.notes[key]))
                 }
@@ -107,8 +108,8 @@ extension TimelineRowBuilder {
     }
 
     private func headRow(_ place: TimelineCardPlace, fact: ChatCardFact, answer: ChatCardFact.Answer?, folds: Bool, width: CGFloat) -> TimelineRow {
-        let asks = answer.map { $0.ackAt != nil || $0.decides } ?? false
-        let word = answer?.acknowledged == true ? OrgStatusWords.acknowledged : asks ? OrgStatusWords.needsYou : fact.word
+        let asks = answer.map { $0.choice?.word == nil && ($0.ackAt != nil || $0.decides) } ?? false
+        let word = answer?.choice?.word ?? (answer?.acknowledged == true ? OrgStatusWords.acknowledged : asks ? OrgStatusWords.needsYou : fact.word)
         let row = TimelineCardRow(part: .head(folds: folds), threadId: fact.threadId, title: fact.title, word: word, asks: asks)
         let font = TimelineCardLook.titleFont()
         let room = TimelineCardLook.width(width) - TimelineMetrics.hMargin * 2 - (folds ? TimelineCardLook.foldKey : 0)
@@ -131,9 +132,9 @@ extension TimelineRowBuilder {
 
     private func footRow(_ place: TimelineCardPlace, fact: ChatCardFact, answer: ChatCardFact.Answer?, message: ChatMessage, words: String,
                          note: String?) -> TimelineRow {
-        let key: TimelineCardFoot.Key = answer?.decides == true || !fact.takesWords ? .openThread
-            : answer?.ackAt.map { .acknowledge(at: $0) } ?? .none
         let keys = cards ?? TimelineCards()
+        let key: TimelineCardFoot.Key = answer?.decides == true || !fact.takesWords ? .openThread
+            : answer?.ackAt.map { .acknowledge(at: $0) } ?? (keys.undoable.contains(TimelineCards.foldKey(fact.threadId, answer?.key)) ? .undo : .none)
         let foot = TimelineCardFoot(
             card: place.id, threadId: fact.threadId, title: fact.title, answer: answer?.key,
             line: note ?? Self.clock(message.createdAt), draftKey: keys.draftKey(fact.threadId, answer?.key),
@@ -143,6 +144,30 @@ extension TimelineRowBuilder {
         return TimelineRow(id: "\(place.id)foot", revision: 0,
                            content: .threadCard(TimelineCardRow(part: .foot(foot), threadId: fact.threadId, title: fact.title, word: "")),
                            height: TimelineCardLook.footHeight(foot), card: place)
+    }
+
+    /// A decision's options (`OrgOptionButtons`), each as tall as its words make it.
+    private func optionsRow(_ place: TimelineCardPlace, fact: ChatCardFact, answer: ChatCardFact.Answer, choice: ChatCardFact.Choice, foldKey: String,
+                            width: CGFloat) -> TimelineRow {
+        let label = UIFont.systemFont(ofSize: TimelineTextStyler.subheadlineFont.pointSize, weight: .medium), small = TimelineTextStyler.captionFont
+        let room = TimelineCardLook.width(width) - TimelineMetrics.hMargin * 2 - Theme.Space.md * 2
+        let heights = choice.options.map { o -> CGFloat in
+            let shown = WalnutOptionLabel.shown(o.label)
+            let mark = o.recommended == true || shown.marked
+                ? ceil((WalnutOptionLabel.recommendedWord as NSString).size(withAttributes: [.font: small]).width) + Theme.Space.sm * 2 : 0
+            func tall(_ words: String, _ font: UIFont) -> CGFloat {
+                // Cut at two lines, as the row is drawn.
+                ceil(TimelineMetrics.hostedTextHeight(lines: min(2, max(1, wrappedLineCount(words, font: font, width: max(40, room - mark)))), font: font)) + 1
+            }
+            let detail = o.detail.map { $0.isEmpty ? 0 : Theme.Space.xxs + tall($0, small) } ?? 0
+            return max(Theme.Control.height, tall(shown.label, label) + detail + Theme.Space.s * 2)
+        }
+        let row = TimelineCardOptions(threadId: fact.threadId, words: answer.words, foldKey: foldKey, choice: choice)
+        return TimelineRow(id: "\(place.id)options", revision: 0,
+                           content: .threadCard(TimelineCardRow(part: .options(row), threadId: fact.threadId, title: fact.title, word: "")),
+                           height: heights.reduce(0, +) + OrgOptionButtons.gap * CGFloat(max(0, heights.count - 1)) + 2,
+                           // Greyed one by one, but for the one he took.
+                           card: TimelineCardPlace(id: place.id, greyed: false))
     }
 
     /// When a card's words were written: the time today, with its day before.

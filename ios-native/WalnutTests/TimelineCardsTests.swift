@@ -1,3 +1,4 @@
+import SwiftUI
 import XCTest
 @testable import Walnut
 
@@ -177,6 +178,71 @@ final class TimelineCardsTests: XCTestCase {
         let part = try XCTUnwrap(facts[tiles]?.part(words: "The tiles come on Friday.", at: at))
         XCTAssertEqual(part.ackAt, at)
         XCTAssertFalse(part.acknowledged)
+    }
+
+    // MARK: - A decision's options, and his Undo
+
+    private var colours: [OrgThread.Option] {
+        [.init(id: "a", label: "Warm white", detail: "The one on the sample, a little yellow in the evening and close to the old wall", recommended: true),
+         .init(id: "b", label: "Grey (Recommended)"), .init(id: "c", label: "Leave the wall as it is and paint only the door and its frame this year")]
+    }
+    private func asking(_ choice: ChatCardFact.Choice?) -> ChatCardFact.Answer {
+        .init(key: "tm-aaaaaa", words: "The tiles come on Friday.", at: ChatCardFact.milliseconds(at), answersHim: true, decides: true, choice: choice)
+    }
+
+    func testAWaitingDecisionShowsItsOptionsOnItsCardAndTheOneHeTookStands() async throws {
+        let choice = ChatCardFact.Choice(ask: "q1", options: colours), f = fact(tiles, "Kitchen tiles", [asking(choice)])
+        let waits = await rows(input([both], cards: TimelineCards(taskId: "t1", facts: [tiles: f])))
+        let i = try XCTUnwrap(waits.firstIndex { row in part(row).map { if case .options = $0.part { true } else { false } } ?? false })
+        XCTAssertNotNil(waits[i + 1].cardFoot, "its options are not right over its foot")
+        XCTAssertEqual(waits[i].card?.id, waits[i + 1].card?.id)
+        guard case .options(let row)? = part(waits[i])?.part else { return XCTFail("no options") }
+        XCTAssertEqual(row.choice, choice)
+        XCTAssertFalse(waits.contains { $0.card?.greyed == true })
+
+        // Chosen: the thread moved on, and the card stands greyed with what he took.
+        var took = choice
+        took.picked = "b"
+        took.word = OrgAckStay.choseWord(colours[1].label)
+        let moved = fact(tiles, "Kitchen tiles", [answer("tm-aaaaaa", "The tiles come on Friday.", done: true), answer("tm-cccccc", "Newer words.")])
+        let drawn = ChatCardsModel.picked(.init(words: "The tiles come on Friday.", choice: took), on: moved)
+        XCTAssertEqual(drawn.answers.map(\.choice), [took, nil])
+        let after = await rows(input([both], cards: TimelineCards(taskId: "t1", facts: [tiles: drawn])))
+        XCTAssertEqual(after.compactMap(part).first?.word, took.word)
+        XCTAssertEqual(after.first { $0.card != nil }?.card?.greyed, true)
+        XCTAssertEqual(OrgOptionButtons.taken(colours, answered: took.word, picked: "b"), "b")
+
+        // Another question on the same words is not answered by that choice.
+        let next = fact(tiles, "Kitchen tiles", [asking(.init(ask: "q2", options: colours))])
+        XCTAssertEqual(ChatCardsModel.picked(.init(words: "The tiles come on Friday.", choice: took), on: next).answers.first?.choice?.ask, "q2")
+    }
+
+    func testTheOptionsFitTheirRow() async throws {
+        let f = fact(tiles, "Kitchen tiles", [asking(.init(ask: "q1", options: colours))])
+        let all = await rows(input([both], cards: TimelineCards(taskId: "t1", facts: [tiles: f])))
+        let row = try XCTUnwrap(all.first { row in part(row).map { if case .options = $0.part { true } else { false } } ?? false })
+        let host = UIHostingController(rootView: OrgOptionButtons(choices: colours) { _ in }.padding(.horizontal, TimelineMetrics.hMargin))
+        let drawn = host.sizeThatFits(in: CGSize(width: TimelineCardLook.width(width), height: .greatestFiniteMagnitude))
+        XCTAssertLessThanOrEqual(drawn.height, row.height + 0.5)
+        XCTAssertLessThan(row.height - drawn.height, 20, "room is kept that nothing fills")
+    }
+
+    func testAnAcknowledgeOfThisVisitHasItsUndoWhereItStood() async {
+        let done = TimelineCards(taskId: "t1", facts: cards(done: true).facts, undoable: [TimelineCards.foldKey(tiles, "tm-aaaaaa")])
+        let r = await rows(input([both], cards: done))
+        XCTAssertEqual(r.compactMap(\.cardFoot).map(\.key), [.undo, .acknowledge(at: at)])
+        let live = await rows(input([both], cards: cards()))
+        XCTAssertEqual(r.map(\.height), live.map(\.height), "nothing under it moves at his press")
+    }
+
+    func testOnlyWordsBegunForTheQuestionGoWithAnOption() {
+        let card = "thread-aim-options", reply = OrgThreadFollowUpDraft.boxKey(card: card, box: "tm-aaaaaa"), open = OrgKeysBelow.decisionLock("Which colour?")
+        let box = OrgThreadBoxes.Box(key: "tm-aaaaaa", kind: .decision, messages: [], text: "Which colour?", at: at)
+        defer { OrgThreadFollowUpDraft.setLock(nil, card: reply) }
+        OrgThreadFollowUpDraft.setLock("tm-aaaaaa", card: reply)
+        XCTAssertEqual(OrgKeysBelow.decisionDrafts(card: card, field: .card, decision: box, open: open), [], "a reply begun before it asked")
+        OrgThreadFollowUpDraft.setLock(open, card: reply)
+        XCTAssertEqual(OrgKeysBelow.decisionDrafts(card: card, field: .decision, decision: box, open: open), [card, reply])
     }
 
     // MARK: - The layout

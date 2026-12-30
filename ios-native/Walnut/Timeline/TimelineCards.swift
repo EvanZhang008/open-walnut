@@ -31,6 +31,18 @@ struct ChatCardFact: Hashable, Sendable {
         /// It is the question the thread waits on him with; the question's own words, where these do not say it.
         var decides = false
         var question: String?
+        /// Its options, while it waits and for the rest of the visit he chose in.
+        var choice: Choice?
+    }
+
+    /// The options of a decision (`OrgOptionButtons`).
+    struct Choice: Hashable, Sendable {
+        /// The question they answer: its id, else its words. Another question is another choice.
+        let ask: String
+        let options: [OrgThread.Option]
+        /// The one he pressed here, and what the card says of it ("Chose ...").
+        var picked: String?
+        var word: String?
     }
 
     static func milliseconds(_ iso: String?) -> Int? {
@@ -74,14 +86,18 @@ struct TimelineCards: Equatable, Sendable {
     let folded: Set<String>
     /// A line of a card's foot that says how his last press went, by `foldKey`.
     let notes: [String: String]
+    /// The cards whose Acknowledge he can still take back, by `foldKey`: those he pressed on this visit.
+    let undoable: Set<String>
     /// Of each of `facts`, all its card is drawn from. Made once here: a build asks it of every reply with cards.
     private let stamps: [String: Int]
 
-    init(taskId: String = "", facts: [String: ChatCardFact] = [:], folded: Set<String> = [], notes: [String: String] = [:]) {
+    init(taskId: String = "", facts: [String: ChatCardFact] = [:], folded: Set<String> = [], notes: [String: String] = [:],
+         undoable: Set<String> = []) {
         self.taskId = taskId
         self.facts = facts
         self.folded = folded
         self.notes = notes
+        self.undoable = undoable
         stamps = facts.mapValues { fact in
             var h = Hasher()
             h.combine(fact)
@@ -89,6 +105,7 @@ struct TimelineCards: Equatable, Sendable {
                 let key = Self.foldKey(fact.threadId, a)
                 h.combine(folded.contains(key))
                 h.combine(notes[key])
+                h.combine(undoable.contains(key))
             }
             return h.finalize()
         }
@@ -127,6 +144,7 @@ struct TimelineCardRow: Hashable {
         case head(folds: Bool)
         case line
         case foot(TimelineCardFoot)
+        case options(TimelineCardOptions)
     }
     let part: Part
     let threadId: String
@@ -136,14 +154,25 @@ struct TimelineCardRow: Hashable {
     var asks = false
 }
 
+/// The options under a decision's words.
+struct TimelineCardOptions: Hashable {
+    let threadId: String
+    /// The words of the answer that asks (`ChatCardFact.Answer.words`): what the card is known by once he chose.
+    let words: String
+    let foldKey: String
+    let choice: ChatCardFact.Choice
+}
+
 /// The last row of a card: a line that says when (or how his press went), then the input box with its key.
 struct TimelineCardFoot: Hashable {
     enum Key: Hashable {
         case none
         /// `at`: the time of the words the card draws; a press reads those and no newer ones.
         case acknowledge(at: String)
-        /// The thread waits on his decision: its options are on the Threads page.
+        /// The thread waits on his decision: an answer in his own words is given on the Threads page.
         case openThread
+        /// He acknowledged it on this visit.
+        case undo
     }
     /// The card (`TimelineCardPlace.id`).
     let card: String

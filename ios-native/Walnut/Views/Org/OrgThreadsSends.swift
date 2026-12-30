@@ -22,9 +22,8 @@ extension OrgThreadsView {
         feed.acted(t.id)
         let reach = OrgThreadItems.reach(text, pick: pick, on: t, drew: store.cardDrew(t, draftKey, picked: pick != nil))
         let undo: (() -> Void)? = stays ? word.map { holdChoice(t, word: $0, owed: owed, ask: asked?.id, reach: reach) } : nil
-        let outcome = await store.sendFromCard(t, to: asked?.to, sessionId: sessionId, draftKey: draftKey, text: text, images: images, pick: pick,
-                                               marksCard: marksCard, staysInPlace: undo != nil || on != nil, asMessage: asMessage, reaches: asked?.to == nil,
-                                               question: asked?.to == nil ? nil : asked?.id, press: asked?.press(pick), on: on)
+        let outcome = await store.answerFromCard(t, text, images: images, asked: asked, pick: pick, sessionId: sessionId, draftKey: draftKey,
+                                                 marksCard: marksCard, staysInPlace: undo != nil || on != nil, asMessage: asMessage, on: on)
         if !outcome.went { undo?() }
         return outcome
     }

@@ -3,7 +3,8 @@ import XCTest
 /// "On, as cards" (experiment `threads_chat_cards`): the `+` menu's Threads row draws the part of a
 /// reply that answers a thread as that thread's card, in its place in the chat. The card's box is there
 /// at once with Acknowledge to its right, a send names the answer it stands under, a card acknowledged
-/// greys where it stands and is one line at the next visit, which opens on a tap.
+/// greys where it stands with its Undo and is one line at the next visit, which opens on a tap. A decision
+/// has its options on its card.
 ///
 /// Paired to `ChatPlaceFixtureServer` (a loopback server this runner hosts: no Walnut, nobody's data).
 final class ChatThreadCardsUITests: XCTestCase {
@@ -20,7 +21,7 @@ final class ChatThreadCardsUITests: XCTestCase {
     private static let ownWords = "I looked at both."
     private static let lastWords = "The rest of the plan stands."
 
-    private static func iso(_ minutesAgo: Double) -> String {
+    fileprivate static func iso(_ minutesAgo: Double) -> String {
         let f = ISO8601DateFormatter()
         f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
         return f.string(from: Date().addingTimeInterval(-minutesAgo * 60))
@@ -30,6 +31,20 @@ final class ChatThreadCardsUITests: XCTestCase {
     /// What the page wrote, and so what the fixture now says of its two threads.
     final class FixtureState: @unchecked Sendable {
         private let lock = NSLock()
+        /// The hose's answer asks him to choose. Set before the start.
+        var asks = false
+        /// The record of each Acknowledge, by its message, and the Undos he pressed.
+        private var records: [String: String] = [:]
+        private var undone: [String] = []
+        var filed: [String: String] { lock.lock(); defer { lock.unlock() }; return records }
+        var undos: [String] { lock.lock(); defer { lock.unlock() }; return undone }
+        func undo(_ json: [String: Any]) {
+            let boxes = json["boxes"] as? [String] ?? []
+            with { kept in boxes.forEach { kept.read[$0] = nil } }
+            lock.lock(); defer { lock.unlock() }
+            boxes.forEach { records[$0] = nil }
+            undone.append(json["at"] as? String ?? "")
+        }
         private var kept: (on: Bool, sends: [[String: Any]], read: [String: String], patches: [String]) = (false, [], [:], [])
         private func with<T>(_ body: (inout (on: Bool, sends: [[String: Any]], read: [String: String], patches: [String])) -> T) -> T {
             lock.lock(); defer { lock.unlock() }
@@ -53,7 +68,10 @@ final class ChatThreadCardsUITests: XCTestCase {
         }
         func acknowledge(_ json: [String: Any]) {
             for seen in json["ack_answers"] as? [[String: Any]] ?? [] {
-                if let id = seen["id"] as? String, let at = seen["at"] as? String { with { $0.read[id] = at } }
+                if let id = seen["id"] as? String, let at = seen["at"] as? String {
+                    with { $0.read[id] = at }
+                    lock.lock(); records[id] = ChatThreadCardsUITests.iso(0); lock.unlock()
+                }
             }
         }
     }
@@ -79,8 +97,21 @@ final class ChatThreadCardsUITests: XCTestCase {
             ["id": "\(message)-f\(i)", "at": iso(0), "text": sent["text"] as? String ?? "", "via": "chat",
              "re": message, "inBox": true, "notLive": true, "readsNothing": true]
         }
-        return ["id": id, "title": title, "state": more.isEmpty ? "answered" : "working", "createdAt": asked, "updatedAt": answered,
-                "shown": true, "counted": more.isEmpty, "messages": [first] + more]
+        var row: [String: Any] = ["id": id, "title": title, "state": more.isEmpty ? "answered" : "working", "createdAt": asked, "updatedAt": answered,
+                                  "shown": true, "counted": more.isEmpty, "messages": [first] + more]
+        if let at = state.filed[message] { row["ackUndo"] = [["at": at, "boxes": [message]]] }
+        if state.asks, id == hoseID, more.isEmpty {
+            row.merge(["state": "needs", "one_card": true, "askId": "ask-hose", "ask": answer, "reply": answer, "replyAt": answered,
+                       "options": [["id": "o1", "label": "Twenty-five metres", "recommended": true], ["id": "o2", "label": "Thirty metres"]]]) { $1 }
+        }
+        return row
+    }
+
+    private static func hose(_ state: FixtureState) -> [String: Any] {
+        thread(hoseID, "Garden hose", message: "tm-c50101", ask: "How long a hose for the back beds?", answer: hoseWords, state: state)
+    }
+    private static func bulbs(_ state: FixtureState) -> [String: Any] {
+        thread(bulbsID, "Tulip bulbs", message: "tm-c50202", ask: "How deep do the bulbs go?", answer: bulbWords, state: state)
     }
 
     private static func taskRow(on: Bool) -> [String: Any] {
@@ -108,7 +139,7 @@ final class ChatThreadCardsUITests: XCTestCase {
                 return (200, ["config": ["experimental": [
                     "threads_modes": true, "threads_chat_cards": true, "threads_close_settled": true, "threads_done_group": true,
                     "threads_reply_is_card": true, "threads_reply_tag": true, "threads_one_matter": true,
-                    "threads_card_boxes": true, "threads_box_input": true,
+                    "threads_card_boxes": true, "threads_box_input": true, "threads_ack_stays": true,
                 ]], "sendCapabilities": ["thread-box-v1"]])
             case ("GET", "/api/v1/tasks"):
                 return (200, ["tasks": [Self.taskRow(on: state.on)], "syncedAt": Self.iso(0)])
@@ -121,15 +152,10 @@ final class ChatThreadCardsUITests: XCTestCase {
                 guard state.on else {
                     return (409, ["error": ["code": "threads_off", "message": "Threads are off for this task"]])
                 }
-                return (200, ["threads": [
-                    Self.thread(Self.hoseID, "Garden hose", message: "tm-c50101", ask: "How long a hose for the back beds?",
-                                answer: Self.hoseWords, state: state),
-                    Self.thread(Self.bulbsID, "Tulip bulbs", message: "tm-c50202", ask: "How deep do the bulbs go?",
-                                answer: Self.bulbWords, state: state),
-                ], "closed_count": 0, "shown_count": 2])
+                return (200, ["threads": [Self.hose(state), Self.bulbs(state)], "closed_count": 0, "shown_count": 2])
             case ("PATCH", "\(task)/threads/\(Self.bulbsID)"), ("PATCH", "\(task)/threads/\(Self.hoseID)"):
-                state.acknowledge(json)
-                return (200, ["ok": true])
+                if let undo = json["unack"] as? [String: Any] { state.undo(undo) } else { state.acknowledge(json) }
+                return (200, ["task_id": Self.taskID, "thread": path.hasSuffix(Self.bulbsID) ? Self.bulbs(state) : Self.hose(state)])
             case ("PUT", _) where path.hasPrefix("\(task)/threads/"):
                 return (200, ["ok": true])
             case ("POST", "/api/v1/sessions/\(Self.sessionID)/messages"):
@@ -296,5 +322,41 @@ final class ChatThreadCardsUITests: XCTestCase {
         XCTAssertTrue(words(app, Self.bulbWords).waitForExistence(timeout: 10), "the folded card did not open")
         XCTAssertTrue(element(app, "chat.card.fold.\(Self.bulbsID)").waitForExistence(timeout: 10), "an opened card has no way to fold again")
         shot(app, "8-folded-card-opened")
+    }
+
+    /// A decision is answered on its card by an option, which stands marked; an Acknowledge there has its Undo.
+    func testADecisionIsAnsweredAndAnAcknowledgeUndoneOnTheCardInTheChat() throws {
+        state.asks = true
+        try startFixture()
+        let app = try openChat()
+        XCTAssertTrue(words(app, Self.hoseWords).waitForExistence(timeout: 30), "the reply is not in the chat")
+        pickCards(app)
+        let hose = element(app, "chat.card.title.\(Self.hoseID)")
+        XCTAssertTrue(hose.waitForExistence(timeout: 20), "the hose's part is no card")
+        let option = element(app, "chat.card.option.\(Self.hoseID).o2")
+        XCTAssertTrue(option.waitForExistence(timeout: 15), "the decision's options are not on its card")
+        XCTAssertTrue(bringIntoSight(app, option), "the option is not in sight")
+        shot(app, "9-decision-options")
+        option.tap()
+        XCTAssertTrue(poll { self.state.sends.count == 1 }, "the option was not sent")
+        let sent = try XCTUnwrap(state.sends.first)
+        XCTAssertEqual(sent["text"] as? String, "Thirty metres")
+        XCTAssertEqual(sent["threadId"] as? String, Self.hoseID)
+        XCTAssertEqual(sent["threadAsk"] as? String, "ask-hose")
+        XCTAssertEqual(sent["threadPick"] as? String, "Thirty metres")
+        XCTAssertEqual(settledLabel(hose, "Chose Thirty metres, Garden hose"), "Chose Thirty metres, Garden hose")
+        shot(app, "10-decision-chosen")
+
+        let ack = element(app, "chat.card.ack.\(Self.bulbsID)"), undo = element(app, "chat.card.undo.\(Self.bulbsID)")
+        XCTAssertTrue(ack.waitForExistence(timeout: 10), "the bulbs card has no Acknowledge")
+        XCTAssertTrue(bringIntoSight(app, ack), "the bulbs card's Acknowledge is not in sight")
+        ack.tap()
+        XCTAssertTrue(undo.waitForExistence(timeout: 15), "the acknowledged card has no Undo")
+        shot(app, "11-acknowledged-with-undo")
+        undo.tap()
+        XCTAssertTrue(poll { self.state.undos.count == 1 }, "the Undo was not sent")
+        XCTAssertTrue(ack.waitForExistence(timeout: 15), "the card did not come back to him")
+        XCTAssertTrue(undo.waitForNonExistence(timeout: 10), "the Undo stayed for a press that is taken back")
+        shot(app, "12-undone")
     }
 }

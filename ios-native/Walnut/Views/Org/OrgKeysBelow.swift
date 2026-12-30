@@ -190,6 +190,19 @@ enum OrgKeysBelow {
     /// question, so what the box is at the send says nothing. Pure.
     static func answersDecision(open: String?, lock: String?) -> Bool { open != nil && lock == open }
 
+    /// The drafts whose words answer the decision `open`, so go along with an option he presses: the card's own field's
+    /// while it stands for that decision (`field`), and the decision's own Reply's when he began them under it.
+    @MainActor
+    static func decisionDrafts(card: String, field: FieldTarget, decision: OrgThreadBoxes.Box?, open: String?) -> [String] {
+        var drafts: [String] = []
+        if case .decision = field { drafts.append(card) }
+        if let decision {
+            let reply = OrgThreadFollowUpDraft.boxKey(card: card, box: decision.key)
+            if answersDecision(open: open, lock: OrgThreadFollowUpDraft.lock(card: reply)) { drafts.append(reply) }
+        }
+        return drafts
+    }
+
     /// Where a send goes. His words are fixed on a target as they begin (`lock`: a `decisionLock` or a
     /// conversation's key, kept beside their draft), so nothing that comes while he types takes them: a
     /// question that opens is not answered by them, a newer conversation does not get them. What they

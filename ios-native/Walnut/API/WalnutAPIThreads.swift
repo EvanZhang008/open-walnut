@@ -258,7 +258,7 @@ struct OrgThread: Codable, Equatable, Identifiable {
     struct Watched: Codable, Equatable { var at: String; var by: String? = nil; var newsAt: String? = nil; var seenAt: String? = nil }
     /// A choice he taps while it waits on him (additive, 2026-11-20): the one shape of a choice
     /// (the server's core/ask-options.ts). A tap is his answer in words, the label.
-    struct Option: Codable, Equatable, Identifiable { let id: String; let label: String; var detail: String? = nil; var recommended: Bool? = nil }
+    struct Option: Codable, Hashable, Identifiable, Sendable { let id: String; let label: String; var detail: String? = nil; var recommended: Bool? = nil }
     /// What holds a thread he acknowledged (additive, 2026-11-20; server core/org/thread-ack.ts
     /// withAwaits): the tasks still working or waiting on its subject (`what`: what each is to
     /// finish; a waiting one's `waitingOn` and `until`), his reply still on its way, a decision

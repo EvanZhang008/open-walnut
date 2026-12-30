@@ -34,6 +34,12 @@ struct TimelineCardRowView: View {
         case .head(let folds): head(folds: folds)
         case .line: line
         case .foot(let foot): TimelineCardFootView(foot: foot, act: act)
+        case .options(let row):
+            OrgOptionButtons(choices: row.choice.options, answered: row.choice.word, picked: row.choice.picked, idPrefix: "chat.card.option.\(row.threadId)") {
+                act(.choose(row, $0))
+            }
+            .padding(.horizontal, TimelineMetrics.hMargin)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
     }
 
@@ -163,6 +169,8 @@ struct TimelineCardKey: View {
             key("Acknowledge", "chat.card.ack") { OrgThreadsPerf.tapped(); act(.acknowledge(foot, at: at)) }
         case .openThread:
             key("Open thread", "chat.card.open") { act(.open(threadId: foot.threadId, title: foot.title)) }
+        case .undo:
+            key(OrgAckStay.undoWord, "chat.card.undo") { act(.undo(foot)) }
         }
     }
 
