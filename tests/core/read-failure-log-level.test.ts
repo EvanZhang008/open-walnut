@@ -7,9 +7,21 @@
  *
  * The guard covers the class by kind: every LinkFailureKind is listed below, so
  * a new kind fails here until someone decides whether it is host-level news.
+ * A host Walnut refuses to dial is covered by reason (HostRefusal), through the
+ * real reader and the real link: the transcript sweep reads a sleeping pod's
+ * session again every minute, and each of those reads was a warn.
  */
-import { describe, it, expect, afterEach } from 'vitest';
-import { readFailureLogLevel } from '../../src/core/session-file-reader.js';
+import { describe, it, expect, afterEach, vi } from 'vitest';
+
+const state = vi.hoisted(() => ({ hosts: {} as Record<string, unknown> }));
+vi.mock('../../src/core/config-manager.js', async (original) => ({
+  ...(await original<typeof import('../../src/core/config-manager.js')>()),
+  getConfig: async () => ({ hosts: state.hosts }),
+}));
+
+import { log } from '../../src/logging/index.js';
+import { resetLinkTargetsForTest, type HostRefusal } from '../../src/core/hosts/link.js';
+import { readFailureLogLevel, readSessionJsonlContent } from '../../src/core/session-file-reader.js';
 import { markLinkFailure, type LinkFailureKind } from '../../src/providers/link-failure.js';
 import { assertDaemonDialsOpen, closeDaemonDials, reopenDaemonDials } from '../../src/providers/daemon-dial-gate.js';
 
@@ -48,4 +60,30 @@ describe('readFailureLogLevel', () => {
     expect(readFailureLogLevel(new Error('fs.readRange transport failure: EIO'))).toBe('warn');
     expect(readFailureLogLevel('plain string')).toBe('warn');
   });
+
+  // Every reason Walnut does not dial a host, with a config row that gives it.
+  const refusals: Record<HostRefusal, { row?: Record<string, unknown>; words: RegExp }> = {
+    unknown: { words: /Unknown host/ },
+    off: { row: { hostname: 'box.example', enabled: false }, words: /turned off/ },
+    waiting: { row: { hostname: 'box.example', discovered: true, connect: 'ask' }, words: /waits for a yes/ },
+  };
+
+  for (const [why, { row, words }] of Object.entries(refusals)) {
+    it(`a read of a host Walnut does not dial (${why}) fails with no warn`, async () => {
+      state.hosts = row ? { box: row } : {};
+      resetLinkTargetsForTest();
+      const warn = vi.spyOn(log.session, 'warn');
+      const debug = vi.spyOn(log.session, 'debug');
+      try {
+        await expect(readSessionJsonlContent('00000000-0000-4000-8000-000000000001', '/w', 'box')).rejects.toThrow(words);
+        const told = (spy: typeof warn) => spy.mock.calls.filter(([m]) => m === 'JSONL read via daemon failed');
+        expect(told(warn)).toHaveLength(0);
+        expect(told(debug as typeof warn)).toHaveLength(1);
+        expect(told(debug as typeof warn)[0][1]).toMatchObject({ host: 'box' });
+      } finally {
+        warn.mockRestore();
+        debug.mockRestore();
+      }
+    });
+  }
 });

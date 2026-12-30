@@ -283,11 +283,17 @@ export async function mergeSyntheticUserEvents(sessionId: string, content: strin
  * server shutting down) is not news on every read: the command never reached
  * the host, the pool logged the dial once, and the host's status shows it. So it
  * goes to debug (2026-11-13 health alarm on this line, 2,500 to 4,000 warns a
- * day, more than half of them this). A link lost mid-read, no answer, a timeout
- * or any other error is a real read failure and stays a warn.
+ * day, more than half of them this). The same for a host Walnut refuses to dial
+ * (hosts/link.ts UnknownHostError: turned off, as a sleeping pod's row is,
+ * waiting for a yes, or removed): nothing was tried, its state is on Remote
+ * Hosts, and the transcript sweep asks again every minute until it is back. A
+ * link lost mid-read, no answer, a timeout or any other error is a real read
+ * failure and stays a warn.
  */
 export function readFailureLogLevel(err: unknown): 'debug' | 'warn' {
-  return linkFailureKind(err) === 'no-link' ? 'debug' : 'warn';
+  // By name, as daemon-file-reader.ts does: link.ts stays a lazy import of the readers.
+  const refused = err instanceof Error && err.name === 'UnknownHostError';
+  return refused || linkFailureKind(err) === 'no-link' ? 'debug' : 'warn';
 }
 
 /**
