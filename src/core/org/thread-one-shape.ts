@@ -49,8 +49,8 @@ export function countThread(kept: unknown, t: OrgThread | undefined, now: number
 
 /** How a message of the node is named in the answer and found again: its id, else its place in its thread. */
 export const refOf = (r: { id?: unknown; name?: unknown; from?: unknown } | undefined): string => String((r?.from === 'opener' ? undefined : r?.id) ?? r?.name);
-/** `r` is as the change left it (`m`): the first post's copy also where a write since gave it the post's own id (thread-message-fields.ts copyNamed), which is no change of it. */
-export const asLeft = (r: Raw, m: Raw): boolean => same(r, m) || (r.from === 'opener' && m.from === 'opener' && m.id === undefined && same({ ...r, id: undefined }, { ...m, id: undefined }));
+/** `r` is as the change left it (`m`): the first post's copy also where a write since gave it the post's own id (thread-message-fields.ts copyNamed), which is no change of it, nor is the Request it is in, which any write of its card says (request-records.ts). */
+export const asLeft = (r: Raw, m: Raw): boolean => (m.in === undefined && r.in !== undefined ? asLeft((({ in: _in, ...x }) => x)(r), m) : same(r, m)) || (r.from === 'opener' && m.from === 'opener' && m.id === undefined && same({ ...r, id: undefined }, { ...m, id: undefined }));
 /** A stored thread with each of its heads (the first post, his messages) as `f` gives it. */
 export const withHeads = (t: Raw, f: (h: Raw) => Raw): Raw => ({
   ...t, ...(isRaw(t.opener) ? { opener: f(t.opener) } : {}), ...(Array.isArray(t.messages) ? { messages: t.messages.map((m: unknown) => (isRaw(m) ? f(m) : m)) } : {}),

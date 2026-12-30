@@ -71,6 +71,8 @@
  *                                                is in the list of the question's newest message, which waits alone. By name alone
  *     { step: "older_wordings", dry_run: true }  the same of all of them, the ones he is through with too. Both: `older_wordings`
  *                                                counts messages, cards and characters, and names what stays with why
+ *     { step: "in_request", dry_run: true }      the Requests of each card as its page draws them; then with dry_run_at each is a record on the card
+ *                                                and each message holds the id of the one it is in. By name alone, again when there are more
  *     { counts_only: true, tasks: [ids], dry_run: true }   for tasks nobody but the server may open: old_texts, copies_joined,
  *                                                asks_filed, merges_said, message_ids and older_wordings in one run, answered in counts alone, never an id;
  *                                                then with dry_run_at in place of dry_run. When a card's words, what is unread,

@@ -30,7 +30,7 @@ type Fields = Record<string, unknown>;
 type Kept = Record<string, KeptField>;
 
 /** Fields that go back by a rule of their own, or never (thread-unmerge.ts, thread-home.ts). */
-const OWN_RULE: ReadonlySet<string> = new Set(['id', 'messages', 'updatedAt', 'by', 'was', 'wasBy', 'splitFrom', 'tookIn']);
+const OWN_RULE: ReadonlySet<string> = new Set(['id', 'messages', 'updatedAt', 'by', 'was', 'wasBy', 'splitFrom', 'tookIn', 'reqs']);
 
 /** The fields that are one summary: its words, their time and writer, its parts, its note, its latest line. They go back together or not at all. */
 export const SUMMARY_FIELDS: ReadonlySet<string> = new Set([
@@ -110,7 +110,7 @@ const REPLY = 'reply/';
 /** Of the fields a note changed, those of replies: they hold on whichever thread the replies are. Pure. */
 export const replyFieldsOf = (of: Kept): Kept => Object.fromEntries(Object.entries(of).filter(([k]) => k.startsWith(REPLY)));
 /** What a reply keeps whatever its words are: its place, and what he did on it. */
-const REPLY_OWN: ReadonlySet<string> = new Set(['id', 'name', 'n', 'was', 'acted', 'replyTo']);
+const REPLY_OWN: ReadonlySet<string> = new Set(['id', 'name', 'n', 'was', 'acted', 'replyTo', 'in']);
 
 /** The replies that say otherwise on `after` than on `before`, as fields of the thread. Pure. */
 export function changedReplies(before: OrgThread, after: OrgThread): Kept {

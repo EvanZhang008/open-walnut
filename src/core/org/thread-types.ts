@@ -261,6 +261,8 @@ export interface OrgThread extends ReplyCardThreadFields, RequestThreadFields, C
    * a card from before 2026-12-29, or words no message of the agent holds. An Undo reads it: that message is not taken off with the merge.
    */
   last?: string;
+  /** Its Requests, each a short record (request-records.ts), in the order the card draws them. Which one a message is in is its `in`. Added 2026-12-30; an older release keeps it unread. */
+  reqs?: import('./request-records.js').RequestRecord[];
   /**
    * When the task's status answer last moved this thread's state (sessions/status-threads.ts,
    * updateThread's `line`); gone once any other write sets it. A pending with none (the task's own thread_update, his

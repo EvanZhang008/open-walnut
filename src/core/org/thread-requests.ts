@@ -67,6 +67,8 @@ export interface UnreadWas {
 export interface ThreadReply extends ReplyItemFields {
   /** Round letter and place: A1, A2, B1. Given once, never changed or reused. */
   name: string;
+  /** The Request it is in, as on a message of his (RequestFields.in). */
+  in?: string;
   /** When the node said it (the answer's chat time, the summary's or the decision's time). */
   at: string;
   /** When this server stored it. */
@@ -217,6 +219,8 @@ export const carriesWords = (r: Pick<ThreadReply, 'kind' | 'from'>): boolean => 
 export interface RequestFields extends ItemFields {
   /** The number of the request this message belongs to (every message of it carries it). */
   req?: number;
+  /** The Request this message is in: the id of its record on the thread (request-records.ts OrgThread `reqs`). Added 2026-12-30; an older release keeps it unread. */
+  in?: string;
   /** The node that gave the number, when the thread came from another node (thread_move): numbers are per node. */
   reqNode?: string;
   /** His message is part of the question of this one of his (threads_request_response): the agent's word that it asks it again, or the box he typed it in (thread-requests-write.ts askedIn). Read by same-question.ts headsOf alone. */

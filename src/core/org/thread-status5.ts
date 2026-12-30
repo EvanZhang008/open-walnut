@@ -519,7 +519,7 @@ export interface Work5 { working?: WorkingTasks; backing?: string }
  * otherwise. The groups Working, Waiting and Done read the same (thread-groups.ts; the guard:
  * tests/core/org/thread-status5-groups-guard.test.ts). Pure but for the at-work switch.
  */
-function nodeStands(t: Status5Thread, { working, backing }: Work5): ThreadStatus5 {
+export function nodeStands(t: Status5Thread, { working, backing }: Work5): ThreadStatus5 {
   if (t.closed) return 'done';
   if (t.askedIn && !t.askedIn.answered) return 'wait';
   // One question of his with no answer, and it is not over (2026-12-25: he acknowledged all he could read, and the card said Done over a question nobody had answered).

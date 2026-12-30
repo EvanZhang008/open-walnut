@@ -67,6 +67,7 @@ import { saidFor, type SaidLine } from './reply-said.js';
 import { waitsSaid } from './unnamed-answer.js';
 import { newestOfChain, requestHomes, validateSaid, type RequestHomes, type SaidRefusal } from './thread-requests-said.js';
 import { numberItems } from './thread-message-numbers.js';
+import { recordsOf, withRecords } from './request-records.js';
 
 /** The next numbers a node gives: a request's and a thread's. */
 export interface NumberMarks { req: number; thread: number }
@@ -273,8 +274,10 @@ export function withRequests(cur: ThreadsFile, next: ThreadsFile, o: WithRequest
   // Each message's number in its thread and each reply's id, on everything the write left (a move too; a merge's closed record says where its first post went).
   numberItems(edits, cur, { node: o.node, at: o.at, acting, live: liveRecord, curThreadOf, curMsgs, stamps: o.items ?? null, filed: () => summariesSaid(live, curThreads, o.move?.back), ...(o.move?.outOf ? { outOf: o.move.outOf } : {}), ...(o.move?.back ? { back: true as const } : {}), ...(o.move?.sameDecision ? { sameDecision: true as const } : {}) });
 
-  if (!edits.some((e) => e.changed)) return { file: next, marks, refused, answered };
-  return { file: { ...next, threads: edits.map((e) => e.t) }, marks, refused, answered };
+  // The Requests of each card this write left another, kept beside the older fields.
+  const earlier = recordsOf(cur.threads), kept = edits.map(({ t }) => { const was = curThreads.get(t.id); return was === t ? t : withRecords(t, { was, at: o.at, moves: !!o.move || !!o.acts, line: saidFor(o.said, t.id), earlier }); });
+  if (!edits.some((e, i) => e.changed || kept[i] !== e.t)) return { file: next, marks, refused, answered };
+  return { file: { ...next, threads: kept }, marks, refused, answered };
 }
 
 /** A number for each thread of `those` that has none, the oldest first; the marks the node's next numbers start at, past every one its threads hold. */
