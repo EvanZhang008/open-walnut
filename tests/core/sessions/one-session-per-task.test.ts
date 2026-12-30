@@ -209,6 +209,18 @@ describe('which session may be replaced', () => {
     expect(sessionHasNoConversation({ ...base, status_reason: 'api_error' })).toBe(true);
     expect(sessionHasNoConversation({ ...base, process_status: 'idle', status_reason: 'awaiting_spawn' })).toBe(true);
   });
+  it('a start that never reached its host is no conversation, whatever reason a reconcile wrote on it since', () => {
+    const unsent = { ...base, process_status: 'stopped' as const, startRefused: { at: base.startedAt, kind: 'start_not_sent' } };
+    for (const status_reason of ['api_error', 'server_restart', 'process_exited_no_result', 'liveness_check_failed', undefined] as const) {
+      expect(sessionHasNoConversation({ ...unsent, status_reason } as SessionRecord), String(status_reason)).toBe(true);
+    }
+    // Restart recovery holds its words; its CLI came up; it ran; another refusal keeps its message for a Retry.
+    const reason = { status_reason: 'server_restart' as const };
+    expect(sessionHasNoConversation({ ...unsent, ...reason, restartLoss: { at: base.startedAt, cause: 'start_died', lost: [], state: 'queued' } } as SessionRecord)).toBe(false);
+    expect(sessionHasNoConversation({ ...unsent, ...reason, process_status: 'running' })).toBe(false);
+    expect(sessionHasNoConversation({ ...unsent, ...reason, firstTurnAt: base.startedAt })).toBe(false);
+    expect(sessionHasNoConversation({ ...unsent, ...reason, startRefused: { at: base.startedAt, kind: 'claude_missing' } })).toBe(false);
+  });
   it('anything with a turn behind it is a conversation', () => {
     expect(sessionHasNoConversation({ ...base, status_reason: 'api_error', contextTokens: 1200 })).toBe(false);
     expect(sessionHasNoConversation({ ...base, status_reason: 'api_error', messageCount: 4 })).toBe(false);

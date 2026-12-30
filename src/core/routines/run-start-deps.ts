@@ -8,7 +8,8 @@
 import { randomUUID } from 'node:crypto';
 import { bus, EventNames } from '../event-bus.js';
 import { log } from '../../logging/index.js';
-import type { RoutineLaunch, RoutineStart, SessionRecord, Task } from '../types.js';
+import type { RoutineLaunch, RoutineStart, SessionRecord, StartQueueEntry, Task } from '../types.js';
+import { isServerStopping } from '../server-stopping.js';
 import { cliHostOf } from '../sessions/session-row-owner.js';
 import { folderRecord } from '../sessions/folder-record.js';
 
@@ -163,10 +164,12 @@ export function defaultRunStartDeps(): RunStartDeps {
         return { task: waiting, queued: true };
       }
       let claimedRecord: RoutineStart | undefined;
+      let takenEntry: StartQueueEntry | null | undefined;
       if (opts.queuedAt) {
         const { updateTaskRaw } = await import('../task-manager.js');
         const claimed = await updateTaskRaw(opts.existingTaskId!, (cur) => {
           if (cur.phase === 'COMPLETE' || cur.start_queue?.at !== opts.queuedAt) return null;
+          takenEntry = cur.start_queue;
           claimedRecord = cur.routine_start ? { ...cur.routine_start, launch, attempt_at: new Date().toISOString() } : undefined;
           // The run's folder on the host admission placed it on (Task.cwd_place; no host: this machine).
           return { start_queue: null, ...folderRecord(launch.cwd, launch.host ?? '__local__'), ...(claimedRecord ? { routine_start: claimedRecord } : {}) };
@@ -198,6 +201,13 @@ export function defaultRunStartDeps(): RunStartDeps {
         return { task, launch, ...(continued ? { continued } : {}) };
       } catch (error) {
         const text = error instanceof Error ? error.message : String(error);
+        // This server's stop cut it before its session was made: back in line as it stood, for the next server.
+        if (takenEntry && isServerStopping()) {
+          const { updateTaskRaw } = await import('../task-manager.js');
+          const back = await updateTaskRaw(opts.existingTaskId!, (cur) => cur.start_queue || cur.phase === 'COMPLETE' ? null : { start_queue: takenEntry },
+            { source: 'start-queue', emitEvent: true, push: false }).catch(() => null);
+          if (back?.changed) throw error;
+        }
         if (claimedRecord) await (await routineRunStarter()).failCapacity(opts.existingTaskId!, text, claimedRecord);
         else if (opts.queuedAt && opts.existingTaskId) {
           const { updateTaskRaw } = await import('../task-manager.js');

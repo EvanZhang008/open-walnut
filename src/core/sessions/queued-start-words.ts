@@ -29,7 +29,8 @@ export async function handOverQueuedWords(taskId: string, entry: StartQueueEntry
   if (isSwitching(taskId)) return { how: 'wait' };
   // Started, with its workspace still being made: its session comes, and takes them then.
   const { getTask } = await import('../task-manager.js');
-  if ((await getTask(taskId)).workspace?.pending_start) return { how: 'wait' };
+  const ws = (await getTask(taskId)).workspace;
+  if (ws?.pending_start && !ws.launch_error) return { how: 'wait' };
   const { conversationToContinue, continueTaskConversation } = await import('./task-session-claim.js');
   const record = (await conversationToContinue(taskId))?.record;
   if (!record) return { how: 'nobody' };

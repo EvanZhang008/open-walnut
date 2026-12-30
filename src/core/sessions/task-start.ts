@@ -9,6 +9,7 @@ import { QuickStartError } from './quick-start.js';
 import { continueTaskConversation, detachTaskSession, taskConversation } from './task-session-claim.js';
 import { sessionExistsWords } from './one-session-per-task.js';
 import { stableJson } from '../task-create-idempotency.js';
+import type { HostsFullError } from './host-admission.js';
 import type { Task, EngineFallbackNote, SessionEffort, SessionEngine, SessionMode, SessionProfile, SessionRecord } from '../types.js';
 import type { FallbackDecision } from '../agents/fallback-engine.js';
 import type { RouterArea } from '../router/areas.js';
@@ -187,6 +188,9 @@ export function isTaskStarting(taskId: string): boolean {
 
 /** How long a started session's slot stays held after its start settled (host-admission.ts). */
 const SLOT_HOLD_MS = 60_000;
+/** How long a start's slot is kept while its default workspace is made: without it one free slot let a
+ *  whole queue go and make workspaces (2026-12-30: five tasks for one slot). */
+const WORKSPACE_SLOT_HOLD_MS = 3 * 60_000;
 
 function alreadyStarted(task: Task, sid: string): SessionExistsError {
   const { head, message } = sessionExistsWords(task);
@@ -389,12 +393,14 @@ async function startOrWait(params: SessionStartParams): Promise<SessionStartResu
   try {
     result = await startSessionForTaskNow(params, picked);
   } catch (err) {
-    const { HostsFullError } = await import('./host-admission.js');
+    const { HostsFullError, SERVER_STOPPING_REASON } = await import('./host-admission.js');
     if (err instanceof HostsFullError) {
       const d = err.detail;
-      // Only an unpinned agent start waits. A replay keeps the original entry when still full.
+      // Only an unpinned agent start waits. A replay keeps the original entry when still full. One
+      // whose workspace was made meanwhile waits too: it was accepted, and the replay runs there
+      // (2026-12-30: it was recorded as failed, and nobody was told).
       const waitingTask = await getTask(d.taskId);
-      if (params.host === undefined && params.cwd === undefined && !waitingTask.workspace && !params.workspace && !params.startAttemptId && !params.queuedAt) {
+      if (params.host === undefined && params.cwd === undefined && !params.workspace && !params.startAttemptId && !params.queuedAt) {
         const { isAutomaticStart } = await import('./host-admission.js');
         if (await isAutomaticStart(params)) {
           const { waitForHostSlot } = await import('./start-queue.js');
@@ -403,6 +409,10 @@ async function startOrWait(params: SessionStartParams): Promise<SessionStartResu
       }
       if (params.queuedAt && waitingTask.start_queue?.wait_for_slot) throw err;
       if (params.queuedAt && waitingTask.start_queue?.wait_for_host) throw err;
+      if (d.reason === SERVER_STOPPING_REASON) {
+        const { ServerStoppingError } = await import('../server-stopping.js');
+        throw new ServerStoppingError(`Walnut is restarting, so task ${d.taskId} did not start. Retry task_start with this id in a minute.`);
+      }
       const why = `${d.label ?? d.host} has no room (${d.reason})`;
       // On the task, where task_get, the Board and its lead read it (review round 6: the reason
       // reached only the caller, and the task sat in To do saying nothing).
@@ -584,11 +594,12 @@ async function startSessionForTaskNow(params: SessionStartParams, picked: { spli
     else if (params.host?.startsWith('pod:')) params = { ...params, host: undefined };
     if (pod.lead) params = { ...params, message: [pod.lead, '', params.message?.trim() || task.description || `Working on task: ${task.title}`].join('\n') };
   }
+  const workspaceFull: { refusal?: HostsFullError } = {};
   if (params.workspace) {
     const made = await startInNewWorkspace(task, asked, params.workspace);
     if (made) return made;
   } else if (!area) {
-    const made = await startInDefaultWorkspace(task, asked);
+    const made = await startInDefaultWorkspace(task, asked, (refusal) => { workspaceFull.refusal = refusal; });
     if (made) return made;
     // The host was asked meanwhile: read the task again, another start may have changed it.
     if (made === null) task = await getTask(task.id);
@@ -717,6 +728,12 @@ async function startSessionForTaskNow(params: SessionStartParams, picked: { spli
       moveSlot?.(0);
       try {
         releaseAdmission = await admitHostStart(task.id, launch.host, slotOpts);
+        // Room came only after its own workspace was refused for none: it asks again and gets both,
+        // never a start in the shared folder (2026-12-30: two seconds apart).
+        if (workspaceFull.refusal?.detail.host === (launch.host || '__local__')) {
+          releaseAdmission(0);
+          throw workspaceFull.refusal;
+        }
       } catch (err) {
         // Why no other host took it, in placement's words (review round 6: the answer said every
         // host was full when one had room but no checkout, or none was looked at).
@@ -1245,6 +1262,15 @@ async function startInNewWorkspace(
   return made ? { ...made, applied: pendingApplied(params) } : null;
 }
 
+/** The task as a new one when every session it has is a start that never reached its host: this start is its first. */
+async function withoutUnsentStarts(task: Task): Promise<Task> {
+  if (!task.session_id && !task.exec_session_id && !task.session_ids?.length) return task;
+  const { startNeverReachedHost } = await import('./one-session-per-task.js');
+  const records = await getSessionsForTask(task.id);
+  if (!records.length || !records.every(startNeverReachedHost) || await taskConversation(task.id)) return task;
+  return { ...task, session_id: undefined, exec_session_id: undefined, session_ids: [] };
+}
+
 /**
  * A code task's first session starts in its own workspace by default (workspaces/default-isolation.ts).
  * Null: it starts as before, in its folder (undefined: nothing was asked, the task is as read).
@@ -1252,25 +1278,29 @@ async function startInNewWorkspace(
  * as under way. An automatic start on a host with no room makes nothing: the ordinary path
  * places it by load, queues it or says the host is full, as before.
  */
-async function startInDefaultWorkspace(task: Task, params: SessionStartParams): Promise<SessionStartResult | null | undefined> {
+async function startInDefaultWorkspace(task: Task, params: SessionStartParams, noRoom: (refusal: HostsFullError) => void): Promise<SessionStartResult | null | undefined> {
+  task = await withoutUnsentStarts(task);
   const { defaultWorkspaceFor, notACodeTaskStart } = await import('../workspaces/default-isolation.js');
   if (notACodeTaskStart(task, params)) return undefined;
   if (pendingStarts.has(task.id)) return undefined;
   pendingStarts.set(task.id, '');
+  let slot: ((holdMs?: number) => void) | undefined;
+  let making = false;
   try {
     const auto = await defaultWorkspaceFor(task, params, () => resolveTaskLaunchReadOnly(task, params));
     if (!auto) return null;
     const { admitHostStart, isAutomaticStart, HostsFullError } = await import('./host-admission.js');
     if (await isAutomaticStart(params)) {
       try {
-        (await admitHostStart(task.id, auto.host, { automatic: true }))(0);
+        slot = await admitHostStart(task.id, auto.host, { automatic: true });
       } catch (err) {
         if (!(err instanceof HostsFullError)) throw err;
         log.session.info('default workspace skipped: its host has no room now', { taskId: task.id, host: auto.host });
+        noRoom(err);
         return null;
       }
     }
-    const fresh = await getTask(task.id);
+    const fresh = await withoutUnsentStarts(await getTask(task.id));
     if (notACodeTaskStart(fresh, params)) return null;
     // A project's code source names the folder the workspace is made from, and its host.
     const at = auto.anchor ? { ...params, cwd: auto.anchor, host: auto.host === '__local__' ? '' : auto.host } : params;
@@ -1279,8 +1309,10 @@ async function startInDefaultWorkspace(task: Task, params: SessionStartParams): 
       log.session.warn('default workspace not made', { taskId: task.id, provider: auto.provider, error: err instanceof Error ? err.message : String(err) });
       return null;
     });
+    making = !!made;
     return made ? { ...made, isolation: { provider: auto.provider, displayName: auto.displayName, byDefault: true } } : null;
   } finally {
+    slot?.(making ? WORKSPACE_SLOT_HOLD_MS : 0);
     if (pendingStarts.get(task.id) === '') pendingStarts.delete(task.id);
   }
 }

@@ -361,6 +361,32 @@ describe('a routine run with no capacity', () => {
       full, fullReasons: full ? ['all 7 slots taken'] : [], busy: full, reasons: [], score: full ? 0 : 1 }))
   }, 30_000)
 
+  it('a run taken from the queue as the server stops goes back in line as it stood, never recorded as failed', async () => {
+    full = true
+    const created = await post('/api/routines', { name: 'Restarted routine', enabled: true,
+      schedule: { kind: 'every', everyMs: 3_600_000 },
+      executor: { type: 'claude-code', config: { instructions: 'Keep this batch.', cwd: '/tmp', taskTitle: 'Restarted run' } } })
+    await post(`/api/routines/${created.job.id}/run`, {})
+    const task = (await listTasks()).find(t => t.title === 'Restarted run')!
+    full = false
+    const { markServerStopping, resetServerStopping } = await import('../../src/core/server-stopping.js')
+    const quick = await import('../../src/core/sessions/quick-start.js')
+    const cut = vi.spyOn(quick, 'quickStartSession').mockImplementation(async () => {
+      markServerStopping()
+      throw new Error('Not connecting to devbox: this Walnut server is shutting down, and the next one connects')
+    })
+    try {
+      const pass = await drainStartQueue()
+      expect(cut).toHaveBeenCalledTimes(1)
+      expect(pass).toMatchObject({ failed: [], held: [task.id] })
+    } finally { cut.mockRestore(); resetServerStopping() }
+    const back = await getTask(task.id)
+    expect(back.start_queue).toEqual(task.start_queue)
+    expect(back.routine_start?.state).not.toBe('failed')
+    expect((await drainStartQueue()).started).toEqual([task.id])
+    expect(starts.filter(s => s.taskId === task.id)).toHaveLength(1)
+  }, 30_000)
+
   /** A trigger's fire that waits for a slot on `task`, and its routine's stored records. */
   async function firedAndWaiting(name: string, task: { id: string }) {
     full = true

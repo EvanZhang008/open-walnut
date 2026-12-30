@@ -9650,6 +9650,8 @@ export async function stopServer(opts: { dropConnections?: boolean; reason?: str
   }
   stopCutAcpTurns?.()
   stopCutAcpTurns = null
+  // Before restart recovery stops: a queued start this stop cut short is its to keep for the next boot.
+  await shutdownStep('queued start in hand', async () => (await import('../core/sessions/start-queue.js')).queuedStartInHandSettled(2_000), { budgetMs: 2_500 })
   if (autoRecoverHandle) {
     autoRecoverHandle.stop()
     autoRecoverHandle = null

@@ -5,7 +5,7 @@
  * before a single turn ran, or its transcript is known lost).
  */
 import type { SessionRecord } from '../types.js';
-import { ACP_REDIRECT_PREFIX, sessionHasNoConversation, TaskSessionTakenError } from './one-session-per-task.js';
+import { ACP_REDIRECT_PREFIX, sessionHasNoConversation, startNeverReachedHost, TaskSessionTakenError } from './one-session-per-task.js';
 import { isSupersededSession } from './engine-switch-marker.js';
 import { log } from '../../logging/index.js';
 
@@ -60,7 +60,13 @@ export async function taskSessionRows(taskId: string): Promise<{ rows: SessionRe
   const now = Date.now();
   const rows = (await getSessionsForTask(taskId))
     .filter((r) => !r.archive_reason?.startsWith(ACP_REDIRECT_PREFIX) && !isSupersededSession(r));
-  return { rows, empty: rows.filter((r) => sessionHasNoConversation(r) && !stillSpawning(r, now)) };
+  const empty = rows.filter((r) => sessionHasNoConversation(r) && !stillSpawning(r, now));
+  if (!empty.some(startNeverReachedHost)) return { rows, empty };
+  // Words sent to one that never ran still wait on it (a person's, typed while its host was away or
+  // before they stopped it): they stay with the task, so the next start goes on under that session.
+  const { queuesNow } = await import('../session-message-queue.js');
+  const queues = await queuesNow();
+  return { rows, empty: empty.filter((r) => !startNeverReachedHost(r) || !queues[r.claudeSessionId]?.length) };
 }
 
 /**

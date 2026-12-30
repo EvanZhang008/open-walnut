@@ -27,8 +27,16 @@
  */
 
 import type { HostLoadView } from '../hosts/host-loads.js';
+import { isServerStopping } from '../server-stopping.js';
 
 export const LOCAL_HOST = '__local__';
+
+/**
+ * Why an automatic start is not admitted while this server stops: its links are closing, so it could
+ * only fail, and a host whose load can no longer be read looks like one with room. It waits in the
+ * queue and the next server starts it (2026-12-30: a restart failed four queued starts in a second).
+ */
+export const SERVER_STOPPING_REASON = 'asked while Walnut was restarting';
 
 /**
  * Walnut's own moves of work that already runs: they need their session now. `router-runtime` is a
@@ -203,7 +211,12 @@ async function admitOnce(taskId: string, host: string | undefined | null, opts: 
   locks.set(key, tail);
   await previous;
   try {
+    // A slot kept for this task (its workspace was being made) is the one it takes now, never counted against it.
+    held.get(key)?.delete(taskId);
     if (opts.automatic) {
+      if (isServerStopping()) {
+        throw new HostsFullError(`Not started: ${SERVER_STOPPING_REASON}.`, { taskId, host: key, reason: SERVER_STOPPING_REASON });
+      }
       // Routine priority is enforced at admission too: explicit hosts and ordinary
       // replays must not take the next slot before a ready routine's queue pass.
       if (opts.respectWaiting || !opts.routine) {

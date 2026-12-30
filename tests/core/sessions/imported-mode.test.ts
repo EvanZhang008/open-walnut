@@ -95,6 +95,17 @@ describe('an imported session resumes under the engine settings, not its placeho
     expect(launch.asked).toEqual([]);
   });
 
+  it('a session whose first start ran no CLI decides its mode again, unless someone chose one', async () => {
+    // 2026-12-30: its host could not be read, so the record held the fallback 'default', and the retry ran in it.
+    const unsent = { mode: 'default' as const, startRefused: { at: '2026-12-30T04:39:09.000Z', kind: 'start_not_sent' } };
+    expect(await resumeModeFor(unsent)).toEqual({ unnamed: true });
+    expect(await resumeModeFor({ ...unsent, mode: 'bypass', modeChosen: true })).toEqual({ mode: 'bypass', unnamed: false });
+    // An older build wrote the mode a start named without the mark: it is not widened.
+    expect(await resumeModeFor({ ...unsent, mode: 'plan' })).toEqual({ mode: 'plan', unnamed: false });
+    // Once it ran a turn, its record says what it runs in.
+    expect(await resumeModeFor({ ...unsent, firstTurnAt: '2026-12-30T05:00:00.000Z' })).toEqual({ mode: 'default', unnamed: false });
+  });
+
   it('an old imported row is marked at its first resume, so the mode its CLI reports stays unchosen', async () => {
     const record = await importSessionRecord({ claudeSessionId: 'a1b2c3d4-0000-4000-8000-000000000003', taskId: '', project: '', mode: 'default', human_note: NOTE });
     expect(record.modeFromImport).toBeUndefined();

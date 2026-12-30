@@ -13,6 +13,9 @@
  * for a Mac (mac-resume-hold.ts): each pass offers it to a Mac that is back, and Start now and Cancel
  * end its wait.
  *
+ * A server that is stopping takes no further entry and fails none: each stays for the next server.
+ * The one already claimed is restart recovery's when the stop cut its start (start-recovery.ts).
+ *
  * Primary only: one coalesced pass soon after boot and every 15 seconds. A cloud
  * companion never runs one, and an ephemeral server only touches what was queued after it booted,
  * so neither starts work it copied from the user's real data. `WALNUT_START_QUEUE=0` turns it
@@ -26,6 +29,7 @@ import { log } from '../../logging/index.js';
 import type { SessionStartParams, SessionStartResult } from './task-start.js';
 import type { HostsFullDetail } from './host-admission.js';
 import { clause } from '../../utils/format.js';
+import { isServerStopping } from '../server-stopping.js';
 import { storedProgramCaller } from '../program-owner.js';
 import { handOverQueuedWords, recordQueuedFireSent, tellQueuedFireLost } from './queued-start-words.js';
 
@@ -393,8 +397,9 @@ async function drainNow(opts: { notBefore?: number }): Promise<DrainResult> {
   const { getSessionsForTask, getSessionByClaudeId } = await import('../session-tracker.js');
   const { startSessionForTask, SessionExistsError, QueuedStartGoneError } = await import('./task-start.js');
   const { isSwitching } = await import('./switch-flight.js');
-  const { getTask } = await import('../task-manager.js');
+  const { getTask, updateTaskRaw } = await import('../task-manager.js');
   for (const queued of line) {
+    if (isServerStopping()) { out.held.push(queued.id); continue; }
     // Read again: a start earlier in this pass can take a minute, and the user may have started or
     // cancelled this one meanwhile. An entry changed since is another start's, for the next pass.
     const t = await getTask(queued.id).catch(() => null);
@@ -410,8 +415,12 @@ async function drainNow(opts: { notBefore?: number }): Promise<DrainResult> {
     if (heldByTeamStop(t, byId)) { out.held.push(t.id); continue; }
     // A start of it waits for its workspace (its words are kept there alone): one more would overwrite
     // it. This entry's own is over; another's goes first, and its session then gets these words.
-    const preparing = t.workspace?.pending_start;
+    // One whose launch failed is over: it would hold this one for good.
+    const preparing = t.workspace?.launch_error ? undefined : t.workspace?.pending_start;
     if (preparing) {
+      // Queued by that very start, its host full once the workspace was ready: its own launch is still
+      // ending, and this entry is the one that counts (workspaces/manager.ts launchPending).
+      if (entry.at > preparing.at) { out.held.push(t.id); continue; }
       if (preparing.message.trim() !== (entry.routine?.message ?? entry.params.message)?.trim()) { out.held.push(t.id); continue; }
       await clearStartQueue(t.id, 'started, its workspace is being made', entry.at);
       out.dropped.push(t.id);
@@ -467,8 +476,16 @@ async function drainNow(opts: { notBefore?: number }): Promise<DrainResult> {
       out.started.push(t.id);
       log.session.info('queued start started', { taskId: t.id, askerId: entry.parent_id, host: entry.host, queuedAt: entry.at });
     } catch (err) {
-      const { HostsFullError } = await import('./host-admission.js');
-      if (entry.wait_for_slot && err instanceof HostsFullError) { out.held.push(t.id); continue; }
+      const { HostsFullError, SERVER_STOPPING_REASON } = await import('./host-admission.js');
+      if (entry.wait_for_slot && err instanceof HostsFullError) {
+        // Asked during a restart that is over: it waits for what its host lacks now.
+        if (entry.reason === SERVER_STOPPING_REASON && err.detail.reason !== SERVER_STOPPING_REASON) {
+          await updateTaskRaw(t.id, (cur) => cur.start_queue?.at === entry.at ? { start_queue: { ...cur.start_queue, reason: err.detail.reason } } : null,
+            { emitEvent: true, push: false, source: START_QUEUE_SOURCE }).catch(() => null);
+        }
+        out.held.push(t.id);
+        continue;
+      }
       // A wait for a machine that has what it asks for: held while one is out of reach (or full).
       if (entry.wait_for_host && err instanceof HostsFullError) { out.held.push(t.id); continue; }
       // Its pod is still opening (core/pods/start.ts); one that failed starts elsewhere instead of throwing.
@@ -484,6 +501,8 @@ async function drainNow(opts: { notBefore?: number }): Promise<DrainResult> {
         out[await endOvertaken(t, entry, 'already started')].push(t.id);
         continue;
       }
+      // Cut short by this server's stop before it was claimed: nothing about the start failed.
+      if (isServerStopping() && (await getTask(t.id).catch(() => null))?.start_queue?.at === entry.at) { out.held.push(t.id); continue; }
       const error = err instanceof Error ? err.message : String(err);
       await failLoudly(t, entry, hostWait ? hostWait.endWords(entry, err, error) : error);
       out.failed.push(t.id);
@@ -526,6 +545,14 @@ export async function startStartQueue(opts: { ephemeral?: boolean; cloud?: boole
   timer = setInterval(() => beat?.tick(drainLogged), START_QUEUE_INTERVAL_MS);
   timer.unref?.();
   return { stop: stopStartQueue };
+}
+
+/** Wait, at most `ms`, for the start a pass has in hand to settle (a stopping server's pass takes no other). */
+export async function queuedStartInHandSettled(ms: number): Promise<void> {
+  if (!draining) return;
+  let cap: ReturnType<typeof setTimeout> | undefined;
+  await Promise.race([draining.catch(() => undefined), new Promise<void>((resolve) => { cap = setTimeout(resolve, ms); })]);
+  clearTimeout(cap);
 }
 
 export function stopStartQueue(): void {

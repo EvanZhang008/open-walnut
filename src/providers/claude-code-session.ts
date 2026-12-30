@@ -157,6 +157,7 @@ interface CancellationScope {
   /** The cancellation is confirmed, in memory (this process finished it) or durably (its backup on disk). */
   confirmedCancelled?: boolean
 }
+import { interruptedByShutdown } from '../core/server-stopping.js'
 import { offerStartDeath, setUnreadFirstLineProbe, startRecoveryOwns, withdrawStartDeath } from '../core/sessions/start-recovery.js'
 import { classifySessionError } from '../core/session-error-kind.js'
 import { lineUuidFor, noteTurnUserUuid, pickBatchUuid, rowsCarriedBy, turnUserUuid } from './batch-uuid.js'
@@ -1146,12 +1147,19 @@ export function recordedModeToResume(
  * names a mode the resume names none (the CLI reads that one), else it names 'default', the
  * engine's own default, never Walnut's Auto fallback, which nobody chose for a session started
  * outside Walnut; an unread setting reads as 'default' too. Never more than the user set.
+ * A session whose first start ran no CLI has no mode of its own unless someone chose one: its record
+ * holds what that start fell back to with its host out of reach (2026-12-30: 'default', so four
+ * retried tasks asked before every write). It names none, and the spawn decides as a first start does.
+ * Any other mode there was named by its start (records before 2026-12-24 lack the mark), and stays.
  */
 export async function resumeModeFor(
-  record: Pick<SessionRecord, 'modeChosen' | 'modeFromImport' | 'human_note' | 'host' | 'cwd'> & { mode?: SessionMode; claudeSessionId?: string },
+  record: Pick<SessionRecord, 'modeChosen' | 'modeFromImport' | 'human_note' | 'host' | 'cwd' | 'startRefused' | 'firstTurnAt'> & { mode?: SessionMode; claudeSessionId?: string },
 ): Promise<{ mode?: SessionMode; unnamed: boolean }> {
   // Not an import's placeholder: the record's mode as before (an in-memory fallback may still apply).
-  if (!importedModeUnchosen(record)) return { mode: recordedModeToResume(record), unnamed: false }
+  if (!importedModeUnchosen(record)) {
+    if (record.startRefused && !record.firstTurnAt && record.mode === 'default' && record.modeChosen !== true) return { unnamed: true }
+    return { mode: recordedModeToResume(record), unnamed: false }
+  }
   // A row imported before the mark existed is known by its placeholder 'default', which this
   // resume replaces with the mode its CLI reports: the mark keeps it unchosen after that.
   // Awaited: a lost mark would leave the mode the CLI reports pinned as if someone chose it.
@@ -6965,14 +6973,16 @@ export class ClaudeCodeSession {
 
   /**
    * A fresh start whose `start` command failed: offered to restart recovery when the
-   * host was out of reach (an infra failure). An unknown outcome is not offered and
+   * host was out of reach (an infra failure) or this server's own stop cut it short
+   * (2026-12-30: the stop's words read as no infra failure, so four starts were lost). An unknown outcome is not offered and
    * keeps the offer open: the daemon reconnect may adopt the start, and a death of
    * that process before it reads its line is offered then.
    */
   private offerFailedStart(err: unknown, eligible: boolean): boolean {
     if (isDaemonCommandOutcomeUnknown(err)) return false
     const recovering = eligible && !this.resultEmitted
-      && classifySessionError({ errorMessage: err instanceof Error ? err.message : String(err) }) === 'infra'
+      && (interruptedByShutdown(err)
+        || classifySessionError({ errorMessage: err instanceof Error ? err.message : String(err) }) === 'infra')
       && this.offerUnreadFirstLine()
     this._startDeathAsked = true
     return recovering

@@ -26,7 +26,7 @@
  * triggers from an earlier build lose them on the next open.
  */
 import type { Database as DatabaseType } from '../../lib/sqlite.js';
-import type { SessionRecord } from '../types.js';
+import { START_NOT_SENT, type SessionRecord } from '../types.js';
 import { ENGINE_SWITCHED_PREFIX } from './engine-switch-marker.js';
 
 export const ONE_SESSION_PER_TASK_TRIGGERS = ['sessions_one_per_task_insert', 'sessions_one_per_task_update'] as const;
@@ -141,6 +141,18 @@ const FAILED_START_REASONS = new Set(['awaiting_spawn', 'api_error']);
 export const ENGINE_SWITCH_MARKS = ['engineSwitch', 'resumedBySwitch', 'switchContext'] as const satisfies ReadonlyArray<keyof SessionRecord>;
 
 /**
+ * Proof that no CLI ever ran under this session: its start never reached its host (START_NOT_SENT,
+ * cleared at its first init), whatever a later reconcile wrote as its reason. 2026-12-30: four such
+ * rows were relabelled, so the retry went into them and ran in the failed start's mode and folder.
+ * Not one restart recovery took on: that one holds the start's words and starts it again itself.
+ */
+export function startNeverReachedHost(record: SessionRecord): boolean {
+  return record.startRefused?.kind === START_NOT_SENT && !record.firstTurnAt && !record.pid && !record.restartLoss
+    && record.process_status !== 'running' && record.process_status !== 'idle'
+    && !ENGINE_SWITCH_MARKS.some((mark) => record[mark]);
+}
+
+/**
  * True only when the session never held a conversation worth continuing: its
  * transcript is known lost, or its start failed before a single turn ran. Such
  * a row may be replaced by a new session on the same task (the old row is
@@ -156,6 +168,7 @@ export function sessionHasNoConversation(record: SessionRecord): boolean {
   // So a start continues it, never replaces it; an engine that keeps failing is left by switching
   // engines, which carries that conversation on.
   if (ENGINE_SWITCH_MARKS.some((mark) => record[mark])) return false;
+  if (startNeverReachedHost(record)) return true;
   if (!record.status_reason || !FAILED_START_REASONS.has(record.status_reason)) return false;
   if (record.process_status === 'running' || record.process_status === 'idle') {
     return record.status_reason === 'awaiting_spawn' && !record.pid;
