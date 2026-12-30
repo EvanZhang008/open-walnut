@@ -73,6 +73,8 @@ const MARKERS: Record<string, { re: RegExp; files: Record<string, { count: numbe
       'src/core/sessions/engine-switch.ts': { count: 1, way: 'a move off a host that does not answer but is not gone yet (hostGone): says why and when to try again, never the old 502' },
       'src/core/sessions/task-start.ts': { count: 1, way: 'the same for a start on another host (moveFromLostHost)' },
       'src/core/org/agents-follow.ts': { count: 1, way: 'an org node\'s move after a leader switch: tried again a minute later, at most three times, then the node stays on the old machine and works there as before' },
+      'src/core/transfer/move-check.ts': { count: 4, way: 'all four are the NEW host of a move: the code type, the finding, a move that only waits in line is not refused for it, and no second line about its setup. Refused before the old session is stopped: the task stays where it is, and another host can be named' },
+      'src/core/transfer/task-work.ts': { count: 1, way: 'the NEW host stayed away through the wait of the move\'s first step there: the move fails, and the task is back on its session on the old host' },
       'src/core/sessions/folder-gone.ts': { count: 2, way: 'the folder check needs the host; the answer names task_move' },
       'src/core/sessions/task-dir-bring-back.ts': { count: 2, way: 'the move of a host-judged session is made by its host; the answer names task_move' },
       'src/core/sessions/host-start-gate.ts': { count: 1, way: 'the NEW host of a start does not answer: no old session involved' },
