@@ -1471,7 +1471,8 @@ answer) ride it under the same conditions that question's lines have. What he ty
 `seen="yes"` makes his chat message of this turn on that thread a receipt for the last answer before it, with the card's summary
 where that was written after it, and for no other, when it was filed before he wrote, however short a time before (2026-12-29): the answer is replied to, and the
 card stays open for the new one. A decision that waits there, the thread's own or the task's, is a message of its own: it is
-neither read nor answered by it and holds back no other (2026-12-26); only when it was the last thing said and nothing else is left to read is the mark refused (`decides`). Left off, the session is told once why. `merge="th-..."` alone joins
+neither read nor answered by it and holds back no other (2026-12-26); only when it was the last thing said and nothing else is left to read is the mark refused (`decides`). An answer he marked unread himself stays so (`he_marked`),
+and so does one of another Request than his message, as the turn's own lines leave them: one that opens a Request for it, or names only older ones (`other_request`). Left off, the session is told once why. `merge="th-..."` alone joins
 the thread to that open one; `state="done"` may ride it when the reply answers his question
 there, with the same result (the reply that carries the line is that question's answer: below). `words="..."` quotes him: on a thread whose decision waits, or holds an
 older answer from his chat, with any state, they are his answer to it (2026-12-27, above); else with `state="done"` he asked to close the

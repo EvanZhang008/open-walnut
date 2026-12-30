@@ -101,6 +101,8 @@ const GOES_ON_WHY: Record<GoesOnRefusal, string> = {
   filed_after: 'your last answer there came after his message',
   decides: 'the last thing you said there before his message is a question that waits on him, and only his answer settles that; nothing else there was left for him to read',
   his_to_read: 'your last answer there is one he must read himself',
+  he_marked: 'he marked your last answer there unread himself',
+  other_request: 'your last answer there is of another Request than his message',
 };
 
 /** Every refusal is built here. Pure. */
