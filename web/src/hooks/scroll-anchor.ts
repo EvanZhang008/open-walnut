@@ -208,6 +208,12 @@ export function standInStep(slack: number, raw: number): { slack: number; scroll
   return { slack: 0, scrollTop: Math.max(0, raw - slack) };
 }
 
+/** The room there is stays, and no more is made: what of it is not needed goes first, as in slackStep, the scroll never below the very top. Pure. */
+export function keptStep(slack: number, raw: number): { slack: number; scrollTop: number } {
+  const next = Math.min(slack, Math.max(0, slack - raw));
+  return { slack: next, scrollTop: Math.max(0, raw + next - slack) };
+}
+
 /** What a hold that began at the very top saw, so its end can go back there (releaseScrollTop). */
 export interface ReadSession { fromTop: boolean; scrolled: boolean }
 

@@ -147,6 +147,44 @@ describe('the part he looks at, itself cut by the list\'s top edge, holds by its
     expect(cutReadTop(48, 340, 303, 400, false, partSeen(held)), 'the card comes down by what left').toBe(173)
   })
 
+  // 2026-12-30: a press on a folded Request opened it as another element, and the line he pressed went up 205 px.
+  it.each([[205, 0, 'its top holds as it opens'], [-125, -125, 'what he reads under it holds as it folds']])('the Request he pressed is drawn anew, %i px taller, what holds moved %i px in the card: %s', (by, moved) => {
+    const card = el('div', 'org-thread', 48, 340)
+    const pressed = el('div', 'org-thread-entry', 60, 150)
+    const read = el('div', 'org-thread-entry', 215, 143)
+    pressed.setAttribute('data-request', 'rq1')
+    card.append(pressed, read)
+    const box = list(card)
+    const held = readAnchor(box, ROWS, card, { parts: PARTS, pressed: [pressed], middle: true })!
+    const anew = el('div', 'org-thread-entry', 60, 150 + by)
+    anew.setAttribute('data-request', 'rq1')
+    pressed.replaceWith(anew)
+    read.at.top += by
+    card.at.height += by
+    expect(partSeen(held)?.moved).toBe(moved)
+  })
+
+  // 2026-12-29: he pressed Reply in the message he read and sent; what that brought into it over his line moved the line 202 px.
+  it.each(['in the part he pressed', 'in a part inside it'])('the middle of the view is %s: the line there holds, not the part\'s top', (where) => {
+    const card = el('div', 'org-thread', 40, 340)
+    const entry = el('div', 'org-thread-entry', 60, 320)
+    const inner = where.startsWith('in a') ? el('div', 'org-thread-entry', 80, 290) : null
+    const p = el('p', null, 100, 10 * LINE)
+    const text = document.createTextNode('w'.repeat(10 * LINE_CHARS))
+    lineTops.set(text, 100)
+    p.appendChild(text)
+    if (inner) entry.appendChild(inner)
+    ;(inner ?? entry).appendChild(p)
+    card.appendChild(entry)
+    const held = readAnchor(list(card), ROWS, card, { parts: PARTS, pressed: [entry], middle: true })!
+    if (inner) inner.at.height += 202
+    p.at.top += 202
+    lineTops.set(text, 302)
+    entry.at.height += 202
+    card.at.height += 202
+    expect(partSeen(held)?.moved).toBe(202)
+  })
+
   // 2026-12-23, 800 px: his Follow up filed his words above the field he typed them in, pinned at the list's
   // bottom, and holding that field scrolled his card 54 px up.
   it('a field pinned at the bottom of the view is no part to hold, the box above it is; at its own place, the card ending in view, it is', () => {

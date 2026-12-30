@@ -44,6 +44,7 @@
  */
 import fs from 'node:fs'
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test'
+import { awayAndBack } from './away-and-back'
 import { STAMP, call, longReply, nodeThread, sel, type Node } from './threads-hold-changes'
 import { keepSocket, settled } from './threads-hold-page'
 import { framesDrawn } from './thread-close-motion-helpers'
@@ -185,26 +186,6 @@ async function chatSpot(page: Page, sid: string, box: string): Promise<{ x: numb
   }, { panel, box })
   expect(spot, 'a plain spot of the chat beside the list').not.toBeNull()
   return spot!
-}
-/**
- * He switches away and comes back: the page hidden and the window blurred, `between` (what happens
- * while he is away), then the page shown and the window focused again.
- */
-async function awayAndBack(page: Page, between: () => Promise<void> = async () => {}): Promise<void> {
-  await page.evaluate(() => {
-    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' })
-    Object.defineProperty(document, 'hidden', { configurable: true, get: () => true })
-    document.dispatchEvent(new Event('visibilitychange'))
-    window.dispatchEvent(new Event('blur'))
-  })
-  await between()
-  await page.waitForTimeout(400)
-  await page.evaluate(() => {
-    delete (document as unknown as Record<string, unknown>).visibilityState
-    delete (document as unknown as Record<string, unknown>).hidden
-    document.dispatchEvent(new Event('visibilitychange'))
-    window.dispatchEvent(new Event('focus'))
-  })
 }
 async function still(page: Page, box: string, name: string): Promise<void> {
   if (!STILLS) return

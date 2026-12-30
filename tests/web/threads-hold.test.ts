@@ -11,7 +11,7 @@ import { variablesOf } from '../helpers/source-calls'
 import { inHeldOrder, readCard, somethingUnder, THREAD_CARD_ROWS } from '../../web/src/components/org/useThreadsHold'
 import { LIST_BAR } from '../../web/src/components/org/thread-focus'
 import { stepHold } from '../../web/src/components/org/hold-order'
-import { anchoredScrollTop, carriedTop, endClamp, enginePull, putBackPull, quietSinceRender, heldPlace, holdsRows, moreRoom, releaseScrollTop, roomBelow, SCROLL_INPUT_EVENTS, slackStep, standInStep, stepScrollInput, type ScrollInput } from '../../web/src/hooks/scroll-anchor'
+import { anchoredScrollTop, keptStep, carriedTop, endClamp, enginePull, putBackPull, quietSinceRender, heldPlace, holdsRows, moreRoom, releaseScrollTop, roomBelow, SCROLL_INPUT_EVENTS, slackStep, standInStep, stepScrollInput, type ScrollInput } from '../../web/src/hooks/scroll-anchor'
 import { THREAD_GROUPS } from '../../src/core/org/thread-groups'
 import type { OrgThread } from '../../web/src/api/org-threads'
 
@@ -491,6 +491,13 @@ describe('room at the top for the card he reads', () => {
     expect(slackStep(160, 250)).toEqual({ slack: 0, scrollTop: 90 })
     // Nothing moved: nothing changes.
     expect(slackStep(0, 40)).toEqual({ slack: 0, scrollTop: 40 })
+  })
+
+  it('room that stays: none is made, and what is no longer needed goes first', () => {
+    expect(keptStep(10, 0), 'nothing changed').toEqual({ slack: 10, scrollTop: 0 })
+    expect(keptStep(10, -30), 'more left above: no more room than there is').toEqual({ slack: 10, scrollTop: 0 })
+    expect(keptStep(10, 4), 'something above grew').toEqual({ slack: 6, scrollTop: 0 })
+    expect(keptStep(10, 25)).toEqual({ slack: 0, scrollTop: 15 })
   })
   it('the usual hold never goes below the top', () => {
     expect(anchoredScrollTop({ top: 400, scrollTop: 20 }, 100, 20, 5000)).toBe(0)

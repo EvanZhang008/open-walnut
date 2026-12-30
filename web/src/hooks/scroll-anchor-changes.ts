@@ -240,21 +240,25 @@ export const hisActKeep = (since: boolean, live: boolean, pressed: number): bool
  * as it stays so) it ends HIS_ACT_MAX_MS after the task of that event: counted from the event itself,
  * a commit that took longer than the bound ended the act before its own frame.
  * Numbers are the page's, not the watcher's: a list drawn again never meets a number it judged before.
+ * `sends`: that act is Enter in a field he writes in, and nothing else: it opens nothing under his finger.
  * `frame`, `later` and `timer`: the page's frame callback, a task after it, and a timer (tests pass their own).
  */
 export function watchHisAct(
   frame: (run: () => void) => void = (run) => { if (typeof requestAnimationFrame === 'function') requestAnimationFrame(run); else run(); },
   later: (run: () => void) => void = (run) => { setTimeout(run, 0); },
   timer: (run: () => void, ms: number) => void = (run, ms) => { setTimeout(run, ms); },
-): { act(): number; stop(): void } {
+): { act(): number; sends(): boolean; stop(): void } {
   let live = 0;
   let events = 0;
+  let sent = false;
   let stopped = false;
   const on = (e: Event) => {
     // The node the event began on: at the window a target inside a shadow tree reads as its host.
     const first = typeof e.composedPath === 'function' ? e.composedPath()[0] : e.target;
     const el = first instanceof Element ? first : e.target instanceof Element ? e.target : null;
     if (!actsOnPage({ type: e.type, key: (e as KeyboardEvent).key, inField: !!el && isTypingField(el) })) return;
+    const send = e.type === 'keydown' && !!el && isTypingField(el);
+    sent = live ? sent && send : send;
     if (!live) live = ++lastAct;
     const mine = ++events;
     // Only the act's last event ends it: an earlier one's frame comes while the later one is laid out.
@@ -268,6 +272,7 @@ export function watchHisAct(
   document.addEventListener('visibilitychange', hidden);
   return {
     act: () => (stopped ? 0 : live),
+    sends: () => !stopped && !!live && sent,
     stop: () => {
       stopped = true;
       for (const t of HIS_ACT_EVENTS) window.removeEventListener(t, on, true);

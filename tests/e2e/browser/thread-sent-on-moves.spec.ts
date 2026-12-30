@@ -8,6 +8,7 @@
  * place until "Clear all greyed", then stands under Working (acknowledged: is gone from Needs you).
  */
 import { expect, test, type Locator, type Page } from '@playwright/test'
+import { awayAndBack } from './away-and-back'
 import { choiceOptions } from '../../helpers/choice-card'
 import { discoverBrowserFixture } from './codex-test-audit'
 import { loadHome, seedColumns } from './draft-helpers'
@@ -149,14 +150,16 @@ for (const w of WIDTHS) {
       await typeAndSend(cardField(same), 'Use the old tap')
       // The page here has read it: the card shows his words, or has left already.
       await expect.poll(async () => (await it.count()) === 0 || (await it.getByText('Use the old tap').count()) > 0, { timeout: 20_000 }).toBe(true)
-      // While its answer is on its way a card keeps its place, then till his next input elsewhere in the list
-      // (turn-groups.ts): he presses on another card now and then, and it goes once the answer's turn is over.
+      // He reads this page beside the other one: the card stands where he sees it, whatever he presses in the list, till he
+      // leaves the page (turn-groups.ts). It is in its own group as he comes back.
+      await cardIn(view, w, 'rest').evaluate((el) => {
+        for (const type of ['pointerdown', 'pointerup']) el.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerId: 1, isPrimary: true }))
+      })
+      await expect(cardIn(group(view, 'needs'), w, 'tab'), 'where he sees it while he is on the page').toHaveCount(1)
       await expect.poll(async () => {
-        await cardIn(view, w, 'rest').evaluate((el) => {
-          for (const type of ['pointerdown', 'pointerup']) el.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerId: 1, isPrimary: true }))
-        })
+        await awayAndBack(page)
         return cardIn(group(view, 'needs'), w, 'tab').count()
-      }, { timeout: 40_000, intervals: [1_000], message: 'gone from Needs you on the page he sent nothing from' }).toBe(0)
+      }, { timeout: 40_000, intervals: [1_000], message: 'gone from Needs you as he comes back to the page he sent nothing from' }).toBe(0)
       await tab.close()
       await underWorking(view, w, 'tab')
     })

@@ -96,6 +96,22 @@ describe('watchHisAct', () => {
     w.stop()
   })
 
+  it('Enter in a field he writes in is a send, until a press joins it; no other act is one', () => {
+    const w = watch()
+    fire('field', 'keydown', 'Enter')
+    expect(w.sends()).toBe(true)
+    fire('key', 'click')
+    expect(w.sends(), 'a press laid out with it').toBe(false)
+    drawFrame()
+    fire('key', 'keydown', 'Enter')
+    expect(w.sends(), 'Enter on a key').toBe(false)
+    drawFrame()
+    fire('field', 'keydown', 'Enter')
+    drawFrame()
+    expect(w.sends(), 'it is over').toBe(false)
+    w.stop()
+  })
+
   it('a press and its click with no frame drawn between them are one act, over a frame after the last of them', () => {
     const w = watch()
     fire('key', 'pointerup')

@@ -529,8 +529,22 @@ test('he replies under an answer whose Request has had news since: the words ove
   await rests(page, 1000)
   const { card: read } = await watch(page)
   expect(read, 'the line at the middle is of the card he replies in').toBe(id)
+  // Whatever his Send brings into the Request over that line in the same draw, and takes out again as the server answers.
+  await answer.evaluate((el) => {
+    const room = document.createElement('div')
+    room.style.height = '202px'
+    const mo = new MutationObserver(() => {
+      if (!el.querySelector('[data-testid="org-thread-box-reply-sent"]')) return
+      mo.disconnect()
+      el.querySelector('[data-testid="org-request-response"]')!.before(room)
+      setTimeout(() => room.remove(), 2400)
+    })
+    mo.observe(el, { childList: true, subtree: true })
+  })
   await page.keyboard.press('Enter')
   await expect(answer.getByTestId('org-thread-box-reply-sent')).toContainText('Mulch them after the frost')
-  await rests(page, 5000)
-  expect(Math.abs((await seen(page)).far), 'the line at the middle, from his Send on (px)').toBeLessThanOrEqual(1)
+  await rests(page, 1500)
+  expect.soft(Math.abs((await seen(page)).far), 'the line at the middle, as his Send brought room over it (px)').toBeLessThanOrEqual(1)
+  await rests(page, 4000)
+  expect(Math.abs((await seen(page)).far), 'the line at the middle, that room gone again (px)').toBeLessThanOrEqual(1)
 })

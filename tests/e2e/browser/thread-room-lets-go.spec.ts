@@ -10,8 +10,8 @@
  * (thread_create, Working from the start: Walnut opens no card) and its reply streams on that card, drawn
  * open at the list's top, and pauses half way (the mock CLI's gate); one answered thread comes in below it, the
  * list shorter than its box. He opens Working by its head, the card comes down into it, and the pointer
- * rests on that head. The stream ends with a waiting word, so the card leaves Working, whose head goes with
- * it, for the folded list of those waiting. Then no room is left at the top of the box that scrolls the list: the rows start where
+ * rests on that head. The stream ends with a waiting word; he leaves the page and comes back, and the card has left Working, whose
+ * head goes with it, for the folded list of those waiting. Then no room is left at the top of the box that scrolls the list: the rows start where
  * its own padding puts them (on the code before, 243 px of room stayed: the recording's hole).
  * In Threads only and in the pane beside the chat, at 1280 and 800 wide. The switches the server acts
  * on are held (holdServerFlags); the ones that only choose what the page draws are pinned on each page
@@ -19,6 +19,7 @@
  * Invented garden data.
  */
 import { expect, test, type Locator, type Page } from '@playwright/test'
+import { awayAndBack } from './away-and-back'
 import { mainComposer } from './threads-helpers'
 import { holdServerFlags, type RestoreServerFlags } from './server-flags'
 import { pinPageFlags } from './page-flags'
@@ -127,10 +128,13 @@ for (const where of [
 
     // Where the pointer rests: Working's head.
     const rest = (await head.boundingBox())!
-    // The turn ends: the card leaves Working for Waiting and folds to its line by itself.
+    // The turn ends: the card is one of those waiting now.
     gates.open(gate)
     await expect(list.getByTestId('org-thread-live')).toHaveCount(0, { timeout: 60_000 })
     await expect(list.getByTestId('org-thread-folded-writing')).toHaveCount(0, { timeout: 30_000 })
+    // It stands where he read it till he leaves the page (turn-groups.ts), and is in its own group as he comes back.
+    await expect(working.locator('[data-testid="org-thread"]'), 'in the group he read it in while he is on the page').toHaveCount(1)
+    await awayAndBack(page)
     // It is in the group of those waiting (the list is grouped by state as on the Org page with every
     // group folding: thread-list-place.ts), that group folded; the answered card stands.
     await expect(list.locator('[data-testid="org-thread-group"][data-group="waiting"]')).toHaveAttribute('data-open', 'false', { timeout: 30_000 })

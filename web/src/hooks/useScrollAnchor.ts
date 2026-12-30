@@ -24,7 +24,7 @@
  */
 import { useContext, useEffect, useLayoutEffect, useRef, type RefObject } from 'react';
 import { RouteShownSignalContext } from '@/contexts/RouteShownContext';
-import { ANCHOR_SLOP_PX, anchoredScrollTop, carriedTop, roomAfterLetIn, cutReadTop, endClamp, enginePull, heldPlace, quietSinceRender, hisSince, moreRoom, putBackByHim, putBackPull, releaseScrollTop, roomBelow, rowInSight, shrunkCopyTop, slackStep, standInStep, SCROLL_HELD_ATTR, SCROLL_INPUT_EVENTS, SCROLL_HOLD_EVENT, SCROLL_JUMP_EVENT, SCROLL_PUTBACK_EVENT, SCROLL_RELAID_EVENT, SCROLL_RELEASED_EVENT, SCROLL_REPICK_EVENT, SCROLL_STAY_ATTR, stepJump, stepScrollInput, type JumpHold, type ReadSession, type ScrollInput, type HoldAsked } from './scroll-anchor';
+import { ANCHOR_SLOP_PX, anchoredScrollTop, keptStep, carriedTop, roomAfterLetIn, cutReadTop, endClamp, enginePull, heldPlace, quietSinceRender, hisSince, moreRoom, putBackByHim, putBackPull, releaseScrollTop, roomBelow, rowInSight, shrunkCopyTop, slackStep, standInStep, SCROLL_HELD_ATTR, SCROLL_INPUT_EVENTS, SCROLL_HOLD_EVENT, SCROLL_JUMP_EVENT, SCROLL_PUTBACK_EVENT, SCROLL_RELAID_EVENT, SCROLL_RELEASED_EVENT, SCROLL_REPICK_EVENT, SCROLL_STAY_ATTR, stepJump, stepScrollInput, type JumpHold, type ReadSession, type ScrollInput, type HoldAsked } from './scroll-anchor';
 import { isTypingField } from '@/utils/focus-unless-typing';
 import { markProgrammaticScroll, programmaticScrollCount, programmaticScrollsIn } from '@/utils/programmatic-scroll';
 import { atRest, endGlides, glideOn, rowsTop } from './room-glide';
@@ -129,14 +129,17 @@ export function useScrollAnchor(ref: RefObject<HTMLElement | null>, rows: string
   const asked = useRef(false);
   // The field he types in holds by its own place (scroll-anchor-field.ts): of a field's own keys (Send) none is a way into one.
   const caret = useRef<CaretHold | null>(null);
-  caret.current ??= caretHold(() => !!acts.current?.act() && !(pressed.current[0] && partsRef.current && fieldOf(pressed.current[0], partsRef.current)));
+  const pressedField = (): boolean => !!pressed.current[0] && !!partsRef.current && !!fieldOf(pressed.current[0], partsRef.current);
+  caret.current ??= caretHold(() => !!acts.current?.act() && !pressedField());
   // The line at the middle holds while he does nothing: a press of his lays out from the row at the top, as before (the head he
   // pressed stays under his finger, what it opens goes below), and a list just opened stays at its top as it settles.
   const settled = useRef(false);
   // Its time to settle, begun again (`attach` below), and the width its rows were last laid out for.
   const settle = useRef<(() => void) | null>(null);
   const width = useRef(0);
-  const middle = (): boolean => stillRef.current && !acts.current?.act() && (settled.current || (ref.current?.scrollTop ?? 0) > 0);
+  // His Send, by Enter or by its key, opens nothing under his finger: what it brings into the message over that line moves it by nothing.
+  const laysOut = (): boolean => !!acts.current?.act() && !acts.current.sends() && !pressedField();
+  const middle = (): boolean => stillRef.current && !laysOut() && (settled.current || (ref.current?.scrollTop ?? 0) > 0);
   const look = (): PartLook | undefined => (partsRef.current ? { parts: partsRef.current, pressed: pressed.current, asked: asked.current, middle: middle(), field: caret.current!.field() } : undefined);
   // Away (Home held behind another route): nothing scrolls there, and the page's layout is skipped
   // (content-visibility, off WebKit), so every read laid the whole of Home out again (2026-12-10: about 490 ms
@@ -149,6 +152,10 @@ export function useScrollAnchor(ref: RefObject<HTMLElement | null>, rows: string
   // The room kept at the top and at the bottom for the row being read (edgeRoom). Only a box with
   // `reading` ever makes any: every other box keeps its layout.
   const room = useRef({ top: edgeRoom('paddingTop'), bottom: edgeRoom('paddingBottom') }).current;
+  // An act of his made that room: it goes as he leaves the rows. Room that news made stays in his sight till he has scrolled past
+  // it: let go as his pointer left for the chat, it took the lines he read up with it (2026-12-30: 10.5 px, and up to a card's height).
+  const roomIsHis = useRef(false);
+  const roomStays = (box: HTMLElement): boolean => stillRef.current && !!partsRef.current && !roomIsHis.current && room.top.px > Math.max(0, box.scrollTop);
   // The person at the box since when (a hold), and the scroll this hook wrote last (its own, not theirs).
   const session = useRef<ReadSession | null>(null);
   const own = useRef<number | null>(null);
@@ -158,7 +165,7 @@ export function useScrollAnchor(ref: RefObject<HTMLElement | null>, rows: string
   const input = useRef<ScrollInput>({ at: 0, down: false });
   // The act of his being laid out now (scroll-anchor-changes.ts watchHisAct: its number, 0 for none): a
   // change of the row he reads laid out in a step of it, before a frame is drawn, is his own doing (hisStill).
-  const acts = useRef<{ act(): number; stop(): void } | null>(null);
+  const acts = useRef<ReturnType<typeof watchHisAct> | null>(null);
   // The box's scroll as this render began, read only while a row is held, with when, the page's own
   // scroll count and the frames drawn then: what moved it between here and the commit's keep, in the
   // same frame with no input of his and no scroll of ours since, is the commit's own DOM changes
@@ -214,7 +221,7 @@ export function useScrollAnchor(ref: RefObject<HTMLElement | null>, rows: string
   // back to the top glided the copy with the rows (2026-12-06, thread-close-motion-folds: 126 px in its hold).
   const presence = (box: HTMLElement, at: boolean) => {
     if (at && !session.current) session.current = { fromTop: box.scrollTop <= 0 && room.top.px === 0, scrolled: false };
-    if (at || !session.current || box.hasAttribute(SCROLL_STAY_ATTR)) return;
+    if (at || !session.current || box.hasAttribute(SCROLL_STAY_ATTR) || roomStays(box)) return;
     const to = releaseScrollTop(stillRef.current ? { ...session.current, fromTop: false } : session.current, room.top.px, box.scrollTop);
     session.current = null;
     const was = rowsTop(box);
@@ -346,7 +353,7 @@ export function useScrollAnchor(ref: RefObject<HTMLElement | null>, rows: string
         // a list shorter than its box, the pointer resting past its last row).
         const own = held.read && (onRowRef.current?.() ?? true);
         const raw = anchoredScrollTop(mark, top, box.scrollTop, max, held.read ? -Infinity : 0, Infinity);
-        const wants = own ? slackStep(room.top.px, raw) : held.read ? standInStep(room.top.px, raw) : { slack: room.top.px, scrollTop: raw };
+        const wants = own ? slackStep(room.top.px, raw) : held.read ? (roomStays(box) ? keptStep : standInStep)(room.top.px, raw) : { slack: room.top.px, scrollTop: raw };
         // Where the row stands had nothing but scrolls moved it since the mark (anchorDrift): the glide
         // owes only what the scroll could not hold, never a scroll of his (2026-12-09: a focus's jump of
         // 36,570 px read as owed and glided back over 49 s).
@@ -356,6 +363,7 @@ export function useScrollAnchor(ref: RefObject<HTMLElement | null>, rows: string
         const more = wants.slack > room.top.px + ANCHOR_SLOP_PX || roomBelow(wants.scrollTop, end) > room.bottom.px + ANCHOR_SLOP_PX;
         const seen = !more || rowInSight(due, now, sightOf(box));
         const step = seen ? wants : { slack: 0, scrollTop: Math.min(wants.scrollTop, end) };
+        if (step.slack > room.top.px && (room.top.px === 0 || laysOut())) roomIsHis.current = laysOut();
         room.top.set(box, step.slack);
         roomFor(box, step.scrollTop, roomBelow(step.scrollTop, end));
         write(box, step.scrollTop);

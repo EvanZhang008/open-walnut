@@ -244,7 +244,21 @@ export function pressedParts(target: Element | null, parts: string): Element[] {
 export const OPENS_ABOVE = 'data-opens-above';
 
 /** One thing of the part he looks at that holds (partSeen): a part, or a line in it (a character of a text node, or a picture), and its top in the row as read. */
-export interface PartHold { node: Node; offset: number; top: number; /** His field, his words in it as it was read. */ typed?: boolean }
+export interface PartHold { node: Node; offset: number; top: number; /** His field, his words in it as it was read. */ typed?: boolean; /** A part's own name (PART_NAME) and its height as it was read: openedAgain. */ name?: string; tall?: number }
+
+/** What names a part of a row for as long as it is one: a folded Request and the same one open are two elements with one name. */
+const PART_NAME = 'data-request';
+
+/**
+ * The part of `row` that stands now where `h`, drawn anew, stood: the one of its name, as tall or taller. The line he pressed is
+ * another element once open, and held by what stood at the middle under it, it went up by all that opened (2026-12-30: 205 px).
+ * One that got shorter folded away: what he reads under it holds then.
+ */
+function openedAgain(h: PartHold, row: Element): Element | null {
+  if (!h.name || h.tall === undefined) return null;
+  const now = Array.from(row.querySelectorAll(`[${PART_NAME}]`)).find((p) => p.getAttribute(PART_NAME) === h.name && hasBox(p));
+  return now && now.getBoundingClientRect().height >= h.tall ? now : null;
+}
 
 /**
  * The part of `row` he looks at, the row cut by the top edge `edge` of a box `view` tall (heldPartIndex):
@@ -268,7 +282,11 @@ export function lookedPart(row: Element, look: PartLook, edge: number, view: num
   const add = (k: number): void => {
     const p = list[k]!, line = at[k]!.top < -ANCHOR_SLOP_PX ? topLineIn(p, edge, edge + view) : null;
     if (line && !line.node.parentElement?.closest(`[${OPENS_ABOVE}]`)) holds.push({ node: line.node, offset: line.offset, top: line.top - r.top });
-    for (const o of pressedParts(p, look.parts)) if (o !== row && row.contains(o)) holds.push({ node: o, offset: 0, top: o.getBoundingClientRect().top - r.top, typed: !!fieldOf(o, look.parts)?.value });
+    for (const o of pressedParts(p, look.parts)) {
+      if (o === row || !row.contains(o)) continue;
+      const b = o.getBoundingClientRect(), name = o.getAttribute(PART_NAME);
+      holds.push({ node: o, offset: 0, top: b.top - r.top, typed: !!fieldOf(o, look.parts)?.value, ...(name ? { name, tall: b.height } : {}) });
+    }
   };
   const holds: PartHold[] = [];
   let i = looked();
@@ -283,12 +301,16 @@ export function lookedPart(row: Element, look: PartLook, edge: number, view: num
     if (line && !line.node.parentElement?.closest(`[${OPENS_ABOVE}]`)) holds.push({ node: line.node, offset: line.offset, top: line.top - r.top });
     add(k);
   };
-  if (part) { if (look.middle && !at[i]!.pressed) addMiddle(i); else add(i); }
-  // What he pressed leaves when something newer folds over it: what stands at the middle holds then, not the card's top, which
-  // took the words he read up by the height of what left (2026-12-29, 125 px).
-  if (part && look.middle && at[i]!.pressed && !fieldOf(part, look.parts)) {
-    const k = heldPartIndex(at.map((p) => ({ top: p.top, bottom: p.bottom })), r.top - edge, r.bottom - edge, view);
-    if (k >= 0 && k !== i) addMiddle(k);
+  if (part) {
+    // Where the middle is, whatever he pressed.
+    const k = look.middle ? heldPartIndex(at.map((p) => ({ top: p.top, bottom: p.bottom })), r.top - edge, r.bottom - edge, view) : -1;
+    // What he pressed comes first; with that line in it, or in a part inside it, the line does: what comes into it over the line
+    // moves the line by nothing (2026-12-29, his page: he replied under an answer, and its words went down 202 px).
+    const inIt = k >= 0 && part.contains(list[k]!);
+    if (inIt) addMiddle(k); else add(i);
+    // What he pressed leaves when something newer folds over it: what stands at the middle holds then, not the card's top, which
+    // took the words he read up by the height of what left (2026-12-29, 125 px).
+    if (k >= 0 && !inIt && !fieldOf(part, look.parts)) addMiddle(k);
   }
   // His field holds for the words he writes in it. Sent, or with none in it, what he reads holds, and his message and
   // its answer grow below that (2026-12-23, "this page must be static": they pushed the words above it up 118, then 168 px).
@@ -296,7 +318,8 @@ export function lookedPart(row: Element, look: PartLook, edge: number, view: num
     const typed = holds.splice(0);
     for (let k = list.length - 1; k >= 0; k--) if (fieldOf(list[k]!, look.parts) || !(at[k]!.bottom > 0 && at[k]!.top < view)) drop(k);
     const words = looked();
-    if (words >= 0) add(words);
+    // The line at the middle first: what grows in that very part over it moves it by nothing.
+    if (words >= 0) { if (look.middle) addMiddle(words); else add(words); }
     // That part may be drawn anew (the answer being written, once it is stored): the others in view hold then, the ones
     // above it first, never his empty field, which the whole answer pushed down (2026-12-24: 185 to 365 px at 390).
     for (let k = words - 1; k >= 0; k--) add(k);
@@ -304,8 +327,11 @@ export function lookedPart(row: Element, look: PartLook, edge: number, view: num
     // None of them in view, or all drawn anew: the row's own words over his field hold, the nearest first (2026-12-25, a card at
     // 390 px with its messages folded: its summary, cut by the top edge, got a line longer and pushed all he read down 20 px).
     holds.push(...ownLines(row, look.parts, edge, Math.min(part.getBoundingClientRect().top, edge + view), r.top));
-    if (fieldOf(part, look.parts)!.value) holds.unshift(...typed);
-    else holds.push(...typed);
+    // The field itself alone comes before the words, never the parts around it: sent, it is gone, and the top of the message it stood
+    // in held then, so what his Send brought into that message moved the line he read by its height (2026-12-29, his page: 202 px).
+    const own = fieldOf(part, look.parts)!.value ? typed.map((h) => !!h.typed).lastIndexOf(true) + 1 : 0;
+    holds.unshift(...typed.slice(0, own));
+    holds.push(...typed.slice(own));
   }
   const foot = footOf(row);
   if (!foot) return { part, foot: false, holds };
@@ -386,7 +412,7 @@ export function partSeen(held: Pick<Anchor, 'el' | 'holds' | 'foot'>, edge = -In
   const row = held.el.getBoundingClientRect();
   const below = row.bottom > edge + view;
   for (const h of held.holds ?? []) {
-    const node = h.node.isConnected ? h.node : h.typed ? null : drawnAgain(h.node, held.el);
+    const node = h.node.isConnected ? h.node : h.typed ? null : openedAgain(h, held.el) ?? drawnAgain(h.node, held.el);
     if (!node || !held.el.contains(node) || (node.nodeType === 1 && !drawn(node as Element))) continue;
     if (h.typed && !(node as Element).querySelector('textarea')?.value) continue;
     const el = node.nodeType === 1 ? (node as Element) : node.parentElement;

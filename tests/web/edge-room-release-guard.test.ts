@@ -28,7 +28,7 @@ const SITES: Record<string, Site> = {
   'web/src/hooks/useScrollAnchor.ts: room.bottom.set(box, px);': { role: 'adds', releasedBy: ['anchor-trim', 'anchor-stop', 'anchor-jump'], why: 'roomFor: room at the bottom for a held row past the true end, or for what a put-back pulled' },
   'web/src/hooks/useScrollAnchor.ts: room.bottom.set(box, more);': { role: 'adds', releasedBy: ['anchor-trim', 'anchor-stop', 'anchor-jump'], why: 'roomFor: what the range still lacks under a list shorter than its box (moreRoom)' },
   'web/src/hooks/useScrollAnchor.ts: if (letIn && room.top.px > 0) room.top.set(box, roomAfterLetIn(room.top.px, went));': { role: 'lets go', id: 'anchor-let-in', why: 'a row let in above the held one at the very top takes the room first (roomAfterLetIn): it only shrinks, by how far the held row went down' },
-  'web/src/hooks/useScrollAnchor.ts: room.top.set(box, 0);': { role: 'lets go', id: 'anchor-leave', why: 'presence: he left the box (readCard null): the rows glide to their place' },
+  'web/src/hooks/useScrollAnchor.ts: room.top.set(box, 0);': { role: 'lets go', id: 'anchor-leave', why: 'presence: he left the box (readCard null): the rows glide to their place; room that news made in his sight waits till he has scrolled past it (roomStays)' },
   'web/src/hooks/useScrollAnchor.ts: if (room.bottom.px > 0) room.bottom.set(box, Math.min(room.bottom.px, roomBelow(box.scrollTop, endOf(box))));': { role: 'lets go', id: 'anchor-trim', why: 'trimBelow: shrinks to what the scroll still stands in (his scroll up, his leaving, any keep with nothing held), none at the very top' },
   'web/src/hooks/useScrollAnchor.ts: room.bottom.set(box, 0);': { role: 'lets go', id: 'anchor-stop', why: 'the box let go (unmounted, another box): both rooms go' },
   'web/src/hooks/useScrollAnchor.ts: room.top.set(box, 0); room.bottom.set(box, 0);': { role: 'lets go', id: 'anchor-jump', why: 'his own jump (SCROLL_JUMP_EVENT): the hold the rooms were made for goes, both rooms with it, the scroll taking the room at the top out so nothing on screen moves' },
@@ -98,10 +98,12 @@ describe('room at an edge of a box', () => {
     expect(hook).toContain('if (readingRef.current) presence(box, reading !== null);')
     expect(hook).toMatch(/const was = rowsTop\(box\);\s*room\.top\.set\(box, 0\);[\s\S]{0,120}glideDue\.current \+= was - now/)
     // Room at the top is only ever made with something of the rows where he is; else the row is held
-    // by the scroll alone (standInStep: the room goes), and the rows glide up.
+    // by the scroll alone (standInStep: the room goes), and the rows glide up. Room that news made, still in
+    // his sight, stays till he has scrolled past it (keptStep, roomStays): the glide moved the lines he read.
     expect(hook).toContain('const own = held.read && (onRowRef.current?.() ?? true);')
-    expect(hook).toContain('const wants = own ? slackStep(room.top.px, raw) : held.read ? standInStep(room.top.px, raw) : { slack: room.top.px, scrollTop: raw };')
+    expect(hook).toContain('const wants = own ? slackStep(room.top.px, raw) : held.read ? (roomStays(box) ? keptStep : standInStep)(room.top.px, raw) : { slack: room.top.px, scrollTop: raw };')
     expect(hook.match(/slackStep\(/g)).toHaveLength(1)
+    expect(hook).toContain('stillRef.current && !!partsRef.current && !roomIsHis.current && room.top.px > Math.max(0, box.scrollTop);')
     // Every keep reads the rows at rest (one read of the row list for the whole look), and a glide due starts after the row is picked.
     expect(hook).toMatch(/atRest\(glides\.current, \(\) => inOneLook\(\(\) => keepAt\(box, from, his\)\)\);[\s\S]{0,200}glides\.current = glideOn\(glides\.current, box, shift\)/)
     // A new glide starts where the rows are drawn: one still playing carries its offset into it.
