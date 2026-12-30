@@ -152,8 +152,8 @@ describe('gap merge', () => {
 
 describe('draw floor', () => {
   it('is low enough that short work still draws', () => {
-    // A real 75-minute day arrived as mostly sub-minute touches; a 60s floor made
-    // a third of it invisible.
+    // A day can consist mostly of sub-minute touches; a 60s floor would hide a
+    // large share of its tracked time.
     expect(MIN_BLOCK_MS).toBeLessThanOrEqual(30_000);
     const { blocks } = foldDayBlocks([rec({ ts: at(9, 0), durationMs: 45_000 })], { date: DATE });
     expect(blocks).toHaveLength(1);

@@ -87,7 +87,7 @@ describe('buildTaskLedger', () => {
     mocks.listTasks.mockResolvedValue([
       task({ id: 'keep', title: 'Real work' }),
       task({ id: 'junk1', project: 'VerifyCat' }),
-      task({ id: 'junk2', project: '', title: 'Burst message echo test' }),
+      task({ id: 'junk2', project: '', title: 'Flood message echo test' }),
       task({ id: 'child', parent_task_id: 'keep' }),
       task({ id: 'meta', title: '.metadata_project' }),
     ]);

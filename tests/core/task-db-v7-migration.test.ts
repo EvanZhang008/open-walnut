@@ -2,12 +2,12 @@
  * Tests for the phase-collapsing SQLite migrations, end to end from a v6 DB.
  *
  * v6 → v7 (7 phases → 5):
- *   AWAIT_HUMAN_ACTION  → WAIT            (rename; 97 live tasks on the author's
- *                                          install when this shipped)
- *   HUMAN_VERIFIED      → NEED_ACTION  (deleted phase; 0 of 3525 tasks had
- *   POST_WORK_COMPLETED → NEED_ACTION   ever reached either one)
+ *   AWAIT_HUMAN_ACTION  → WAIT         (rename; live rows can hold this phase,
+ *                                       so they must be carried over)
+ *   HUMAN_VERIFIED      → NEED_ACTION  (deleted phase)
+ *   POST_WORK_COMPLETED → NEED_ACTION  (deleted phase)
  *
- * v7 → v8 (WAIT removed 2026-08-18 — a blocked/parked task is just TODO; the
+ * v7 → v8 (WAIT removed: a blocked/parked task is just TODO; the
  * Focus Bar's lowercase 'wait' PIN TIER is a different axis and still exists):
  *   WAIT → TODO
  *

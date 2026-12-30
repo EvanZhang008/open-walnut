@@ -72,7 +72,7 @@ function calls(op: string, n: number, cls: 'ok' | 'error' = 'ok'): void {
 
 function wrongCalls(op: string, sessions: number): void {
   for (let s = 0; s < sessions; s++) {
-    const caller = { sid: `5f852e1b-0000-4ebb-b45f-05ed25fde${100 + s}`, host: 'devbox', taskOf: async () => undefined }
+    const caller = { sid: `ab0304cd-0000-4ebb-b45f-05ed25fde${100 + s}`, host: 'devbox', taskOf: async () => undefined }
     for (let i = 0; i < 3; i++) recordGatewayCall(op, 'cli', { ok: false, message: 'bad', status: 400, invalidArgs: true }, 3, false, false, caller as never)
   }
 }

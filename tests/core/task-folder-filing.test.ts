@@ -61,20 +61,20 @@ async function localTask(title: string, project: string, extra: Record<string, u
 
 describe('fileTasksIntoFolder', () => {
   it('moves a local task into the folder, adds tags and title, and keeps the rest of the task', async () => {
-    const task = await localTask('Investigate this ticket', 'Import', { tags: ['walnut:external-sessions'] })
+    const task = await localTask('Check the returns box', 'Import', { tags: ['walnut:external-sessions'] })
     await updateTask(task.id, { cwd: '/work/checkout' })
     await updateTasksBulk([{ id: task.id, patch: { session_ids: ['sess-1'], unread: true } }])
     await ensureProject('Team', 'local')
     const folder = await createFolder('Robot runs', 'Team')
 
     const result = await fileTasksIntoFolder(folder.group_id, [
-      { id: task.id, add_tags: ['ticket:P1'], title: 'Nodes stuck NotReady', expect_project: 'Import', expect_title: 'Investigate this ticket' },
+      { id: task.id, add_tags: ['ticket:P1'], title: 'Shelf labels faded', expect_project: 'Import', expect_title: 'Check the returns box' },
     ])
 
     expect(result.filed.map((one) => one.id)).toEqual([task.id])
     const after = await getTask(task.id)
     expect(after).toMatchObject({
-      project: 'Team', group_id: folder.group_id, title: 'Nodes stuck NotReady', source: 'local',
+      project: 'Team', group_id: folder.group_id, title: 'Shelf labels faded', source: 'local',
       cwd: '/work/checkout', session_ids: ['sess-1'], unread: true,
     })
     expect([...(after.tags ?? [])].sort()).toEqual(['ticket:P1', 'walnut:external-sessions'])
@@ -184,7 +184,7 @@ describe('fileTasksIntoProject', () => {
 
     const result = await fileTasksIntoProject('Robot runs', [
       { id: filed.id, add_tags: ['ticket:P1'] },
-      { id: loose.id, add_tags: ['ticket:P2'], title: 'Nodes stuck NotReady', expect_project: 'Import', expect_title: 'Loose run caf\u00e9' },
+      { id: loose.id, add_tags: ['ticket:P2'], title: 'Shelf labels faded', expect_project: 'Import', expect_title: 'Loose run caf\u00e9' },
     ])
 
     expect(result.project).toBe('Robot runs')
@@ -193,7 +193,7 @@ describe('fileTasksIntoProject', () => {
     expect(movedFiled).toMatchObject({ project: 'Robot runs', tags: ['ticket:P1'] })
     expect(movedFiled.group_id).toBeUndefined()
     const movedLoose = await getTask(loose.id)
-    expect(movedLoose).toMatchObject({ project: 'Robot runs', title: 'Nodes stuck NotReady', cwd: '/work/checkout', session_ids: ['sess-1'] })
+    expect(movedLoose).toMatchObject({ project: 'Robot runs', title: 'Shelf labels faded', cwd: '/work/checkout', session_ids: ['sess-1'] })
     expect(movedLoose.group_id).toBeUndefined()
     expect([...(movedLoose.tags ?? [])].sort()).toEqual(['ticket:P2', 'walnut:external-sessions'])
     // The old folder is left in place, empty; nothing deletes it behind the user's back.

@@ -58,7 +58,7 @@ describe('what a turn end\'s mcp_status says of the mount', () => {
 })
 
 describe('a turn that starts without its Walnut tools (its init line)', () => {
-  // 2026-11-29 audit: f9a5c542's one init with walnut connected and none of its 96 tools began a turn
+  // 2026-11-29 audit: ab0084cd's one init with walnut connected and none of its 96 tools began a turn
   // of 4 h 08 min with no Walnut tool; the turn-end ask saw it connected again and counted nothing.
   const init = (walnut: Record<string, unknown> | null, tools: string[]) => ({
     tools: ['Bash', 'Read', 'mcp__other__x', ...tools],
@@ -172,7 +172,7 @@ describe('the drop in usage_watch', () => {
   })
 
   it('a failed tools/list of the session, code tools_gone; a runner that just re-attached takes a recent row for it', () => {
-    const sid = '3ea08ceb-37c2-4adc-86ea-2ef5b6fb8446'
+    const sid = 'ab0030cd-1111-4111-8111-000000000030'
     expect(recordToolsGone({ sid, taskId: 'mtask-main', host: '__local__', why: 'failed' })).toBe(true)
     flushUsage()
     // A server restart: the runner knows nothing yet and sees the same drop.

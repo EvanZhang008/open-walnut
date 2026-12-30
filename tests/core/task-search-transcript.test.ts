@@ -23,8 +23,8 @@ import {
 } from '../../src/core/task-search-transcript.js';
 
 const ROWS = JSON.stringify([
-  { type: 'task', title: 'Unit test board search', snippet: 'Unit test board search', taskId: 'mu4qx48p-4828', phase: 'COMPLETE', updated: '2026-09-16', score: 0.87 },
-  { type: 'session', title: 'Assess disk-read follow-up', snippet: 'add unit test for plan content…', taskId: 'mm7a4bc7-9680', phase: 'COMPLETE', updated: '2026-08-08', score: 0.82 },
+  { type: 'task', title: 'Unit test board search', snippet: 'Unit test board search', taskId: 'mab107cd-a107', phase: 'COMPLETE', updated: '2026-09-16', score: 0.87 },
+  { type: 'session', title: 'Assess disk-read follow-up', snippet: 'add unit test for plan content…', taskId: 'mab091cd-a091', phase: 'COMPLETE', updated: '2026-08-08', score: 0.82 },
 ]);
 
 function promptWithSeed(query: string): string {
@@ -124,15 +124,15 @@ describe('splitSearchAnswerMessage — words stay words, the object becomes rows
   it('parses the exact shape a real answer has', () => {
     const split = splitSearchAnswerMessage(answer(
       [
-        { task_id: 'mu4qx48p-4828', evidence: 'Unit test board search', confidence: 'high' },
-        { task_id: 'mns4q7ld-af0e', evidence: '18/18 unit tests passing', confidence: 'medium' },
+        { task_id: 'mab107cd-a107', evidence: 'Unit test board search', confidence: 'high' },
+        { task_id: 'mab092cd-a092', evidence: '18/18 unit tests passing', confidence: 'medium' },
       ],
       'Two task-board searches match',
     ));
     expect(split?.before).toBe('');
     expect(split?.after).toBe('');
     expect(split?.answer.summary).toBe('Two task-board searches match');
-    expect(split?.answer.rows.map((r) => r.taskId)).toEqual(['mu4qx48p-4828', 'mns4q7ld-af0e']);
+    expect(split?.answer.rows.map((r) => r.taskId)).toEqual(['mab107cd-a107', 'mab092cd-a092']);
     expect(split?.answer.rows[0].confidence).toBe('high');
     expect(split?.answer.extraRows).toBe(0);
   });
@@ -144,33 +144,33 @@ describe('splitSearchAnswerMessage — words stay words, the object becomes rows
     const prose = [
       'Looking at the seed results, I can see strong matches for "acme cos":',
       '',
-      '1. **Task mu4z2h5r-aa82** (session hit, updated today): "Hub answers now describe the current flow"',
-      '2. **Task mt0m52lh-c252**: mentions the hub in context',
+      '1. **Task mab108cd-a108** (session hit, updated today): "Hub answers now describe the current flow"',
+      '2. **Task mab100cd-a100**: mentions the hub in context',
       '',
       'The other results mention "cos" but in different contexts.',
     ].join('\n');
     const split = splitSearchAnswerMessage(`${prose}\n\n${answer([
-      { task_id: 'mu4z2h5r-aa82', evidence: 'Hub answers now describe the current flow', confidence: 'high' },
-      { task_id: 'mt0m52lh-c252', evidence: 'mentions the hub in context', confidence: 'medium' },
+      { task_id: 'mab108cd-a108', evidence: 'Hub answers now describe the current flow', confidence: 'high' },
+      { task_id: 'mab100cd-a100', evidence: 'mentions the hub in context', confidence: 'medium' },
     ])}`);
     expect(split).not.toBeNull();
     expect(split!.before).toBe(prose);
     expect(split!.after).toBe('');
-    expect(split!.answer.rows.map((r) => r.taskId)).toEqual(['mu4z2h5r-aa82', 'mt0m52lh-c252']);
+    expect(split!.answer.rows.map((r) => r.taskId)).toEqual(['mab108cd-a108', 'mab100cd-a100']);
     // Not one character of the object is left in the prose half.
     expect(split!.before).not.toContain('task_id');
     expect(split!.before).not.toContain('"results"');
   });
 
   it('keeps words written AFTER the object too', () => {
-    const split = splitSearchAnswerMessage(`${answer([{ task_id: 'mu4qx48p-4828' }])}\n\nHope that helps!`);
+    const split = splitSearchAnswerMessage(`${answer([{ task_id: 'mab107cd-a107' }])}\n\nHope that helps!`);
     expect(split?.before).toBe('');
     expect(split?.after).toBe('Hope that helps!');
     expect(split?.answer.rows).toHaveLength(1);
   });
 
   it('absorbs a ``` fence around the object, so no empty code block is left', () => {
-    const split = splitSearchAnswerMessage(`Here it is:\n\n\`\`\`json\n${answer([{ task_id: 'mu4qx48p-4828' }])}\n\`\`\`\n\nDone.`);
+    const split = splitSearchAnswerMessage(`Here it is:\n\n\`\`\`json\n${answer([{ task_id: 'mab107cd-a107' }])}\n\`\`\`\n\nDone.`);
     expect(split?.answer.rows).toHaveLength(1);
     expect(split?.before).toBe('Here it is:');
     expect(split?.after).toBe('Done.');
@@ -179,7 +179,7 @@ describe('splitSearchAnswerMessage — words stay words, the object becomes rows
   });
 
   it('accepts a bare fenced object (models add one unasked)', () => {
-    const split = splitSearchAnswerMessage(`\`\`\`json\n${answer([{ task_id: 'mu4qx48p-4828' }])}\n\`\`\``);
+    const split = splitSearchAnswerMessage(`\`\`\`json\n${answer([{ task_id: 'mab107cd-a107' }])}\n\`\`\``);
     expect(split?.answer.rows).toHaveLength(1);
     expect(split?.before).toBe('');
     expect(split?.after).toBe('');
@@ -193,7 +193,7 @@ describe('splitSearchAnswerMessage — words stay words, the object becomes rows
   });
 
   it(`caps the rendered rows at ${AGENT_SEARCH_MAX_RESULTS} and reports the rest`, () => {
-    const rows = Array.from({ length: 7 }, (_, i) => ({ task_id: `mu4qx48p-00${i}` }));
+    const rows = Array.from({ length: 7 }, (_, i) => ({ task_id: `mab107cd-00${i}` }));
     const split = splitSearchAnswerMessage(answer(rows));
     expect(split?.answer.rows).toHaveLength(AGENT_SEARCH_MAX_RESULTS);
     expect(split?.answer.extraRows).toBe(7 - AGENT_SEARCH_MAX_RESULTS);
@@ -201,17 +201,17 @@ describe('splitSearchAnswerMessage — words stay words, the object becomes rows
 
   it('collapses a task the model listed twice, keeping the first row’s evidence', () => {
     const split = splitSearchAnswerMessage(answer([
-      { task_id: 'mu4qx48p-4828', evidence: 'the reason it matched' },
-      { task_id: 'mns4q7ld-af0e' },
-      { task_id: 'mu4qx48p-4828', evidence: 'listed again' },
+      { task_id: 'mab107cd-a107', evidence: 'the reason it matched' },
+      { task_id: 'mab092cd-a092' },
+      { task_id: 'mab107cd-a107', evidence: 'listed again' },
     ]));
-    expect(split?.answer.rows.map((r) => r.taskId)).toEqual(['mu4qx48p-4828', 'mns4q7ld-af0e']);
+    expect(split?.answer.rows.map((r) => r.taskId)).toEqual(['mab107cd-a107', 'mab092cd-a092']);
     expect(split?.answer.rows[0].evidence).toBe('the reason it matched');
     expect(split?.answer.extraRows).toBe(0);
   });
 
   it(`dedupes BEFORE the cap, so ${AGENT_SEARCH_MAX_RESULTS} distinct results all survive`, () => {
-    const distinct = Array.from({ length: AGENT_SEARCH_MAX_RESULTS }, (_, i) => ({ task_id: `mu4qx48p-00${i}` }));
+    const distinct = Array.from({ length: AGENT_SEARCH_MAX_RESULTS }, (_, i) => ({ task_id: `mab107cd-00${i}` }));
     const split = splitSearchAnswerMessage(answer([distinct[0], ...distinct, distinct[1]]));
     expect(split?.answer.rows.map((r) => r.taskId)).toEqual(distinct.map((r) => r.task_id));
     expect(split?.answer.extraRows).toBe(0);
@@ -219,7 +219,7 @@ describe('splitSearchAnswerMessage — words stay words, the object becomes rows
 
   it('flattens and clips the model’s free text (control chars, newlines, length)', () => {
     const split = splitSearchAnswerMessage(answer(
-      [{ task_id: 'mu4qx48p-4828', evidence: `line one\nline\ttwo  ${'x'.repeat(400)}` }],
+      [{ task_id: 'mab107cd-a107', evidence: `line one\nline\ttwo  ${'x'.repeat(400)}` }],
       `sum\nmary ${'y'.repeat(400)}`,
     ));
     const evidence = split!.answer.rows[0].evidence!;
@@ -234,17 +234,17 @@ describe('splitSearchAnswerMessage — words stay words, the object becomes rows
   });
 
   it('drops a confidence value it does not know, keeping the row', () => {
-    const split = splitSearchAnswerMessage(answer([{ task_id: 'mu4qx48p-4828', confidence: 'certain' }]));
+    const split = splitSearchAnswerMessage(answer([{ task_id: 'mab107cd-a107', confidence: 'certain' }]));
     expect(split?.answer.rows[0].confidence).toBeUndefined();
   });
 
   it('takes the LAST object when the model printed a draft first', () => {
-    const draft = answer([{ task_id: 'mu4qx48p-0000' }]);
-    const final = answer([{ task_id: 'mns4q7ld-af0e' }]);
+    const draft = answer([{ task_id: 'mab107cd-0000' }]);
+    const final = answer([{ task_id: 'mab092cd-a092' }]);
     const split = splitSearchAnswerMessage(`${draft}\n\nOn reflection:\n${final}`);
-    expect(split?.answer.rows.map((r) => r.taskId)).toEqual(['mns4q7ld-af0e']);
+    expect(split?.answer.rows.map((r) => r.taskId)).toEqual(['mab092cd-a092']);
     // The draft stays visible as the model's own text — nothing is hidden.
-    expect(split?.before).toContain('mu4qx48p-0000');
+    expect(split?.before).toContain('mab107cd-0000');
   });
 
   describe('rejects — the message keeps rendering exactly as it does today', () => {
@@ -253,7 +253,7 @@ describe('splitSearchAnswerMessage — words stay words, the object becomes rows
     });
 
     it('a row with no usable task_id — never silently drop a result', () => {
-      expect(splitSearchAnswerMessage(answer([{ task_id: 'mu4qx48p-4828' }, { evidence: 'no id here' }]))).toBeNull();
+      expect(splitSearchAnswerMessage(answer([{ task_id: 'mab107cd-a107' }, { evidence: 'no id here' }]))).toBeNull();
       expect(splitSearchAnswerMessage(answer([{ task_id: '   ' }]))).toBeNull();
       expect(splitSearchAnswerMessage(answer([{ task_id: 42 }]))).toBeNull();
     });
@@ -261,12 +261,12 @@ describe('splitSearchAnswerMessage — words stay words, the object becomes rows
     it('JSON that is not an answer', () => {
       expect(splitSearchAnswerMessage('{"tasks":[]}')).toBeNull();
       expect(splitSearchAnswerMessage('{"results":"none"}')).toBeNull();
-      expect(splitSearchAnswerMessage('[{"task_id":"mu4qx48p-4828"}]')).toBeNull();
+      expect(splitSearchAnswerMessage('[{"task_id":"mab107cd-a107"}]')).toBeNull();
       expect(splitSearchAnswerMessage('{"results":[{"task_id":"a"}')).toBeNull();
     });
 
     it('a results list far longer than an answer can be', () => {
-      const rows = Array.from({ length: 60 }, (_, i) => ({ task_id: `mu4qx48p-0${i}` }));
+      const rows = Array.from({ length: 60 }, (_, i) => ({ task_id: `mab107cd-0${i}` }));
       expect(splitSearchAnswerMessage(answer(rows))).toBeNull();
     });
 
@@ -277,7 +277,7 @@ describe('splitSearchAnswerMessage — words stay words, the object becomes rows
   });
 
   it('finds the same object the live pipeline finds (one extractor, two readers)', () => {
-    const prosey = `Let me answer.\n${JSON.stringify({ results: [{ task_id: 'mu4qx48p-4828' }] })}`;
+    const prosey = `Let me answer.\n${JSON.stringify({ results: [{ task_id: 'mab107cd-a107' }] })}`;
     expect(parseAgentAnswer(prosey).results).toHaveLength(1);
     expect(extractResultsObject(prosey)?.results).toHaveLength(1);
     // The renderer keeps the words and cards the object — nothing is dropped and

@@ -1,9 +1,8 @@
 /**
  * Ratchet: nothing gives a task an outside service, or a project a service, unless someone chose
- * it (2026-11-01: a project move migrated the user's personal tasks to a work tracker, and the
- * project they were moved into had become a tracker project by inheriting the service of the
- * first task moved into its brand-new name; tests/core/move-never-changes-service.test.ts walks
- * every move).
+ * it. A project move must not send local tasks to an outside service, and a brand-new project
+ * name must not inherit the service of the first task moved into it
+ * (tests/core/move-never-changes-service.test.ts walks every move).
  *
  * Scans src/ for every assignment to a `.source` field and every project registry row written
  * with a `source:`, and fails on one no entry below names, or on a listed file whose count moved.
@@ -32,8 +31,8 @@ const TASK_SITES: Record<string, Site> = {
   'src/core/task-manager.ts': {
     count: 2,
     why: 'releaseSyncHold: the user chose Sync, or the privacy gate judged the task work, and only '
-      + 'text the service\'s content rule passes goes (2026-11-26: a held task\'s Chinese description '
-      + 'was released and its create refused on every sync tick); '
+      + 'text the service\'s content rule passes goes (a released task whose text the rule refuses '
+      + 'would have its create refused on every sync tick); '
       + '_setSourceForTesting: a synced fixture for tests, called by no source file',
     // Either order of the two functions; inside releaseSyncHold the content check comes before the flip.
     mustContain: /^(?=[\s\S]*export async function _setSourceForTesting\()(?=[\s\S]*export async function releaseSyncHold\([\s\S]*?pluginContentRefusal\(target, task\)[\s\S]*?task\.source = target;)/,

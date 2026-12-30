@@ -31,8 +31,8 @@ describe('workspaceInstructions: the commit identity', () => {
   })
 
   it('quotes a name a shell would split or expand', () => {
-    const text = workspaceInstructions(moved({ identity: { name: "Renée O'Brien $HOME" } }), { repoRoot: '/w/app', known: false })
-    expect(text).toContain("git config user.name 'Renée O'\\''Brien $HOME'")
+    const text = workspaceInstructions(moved({ identity: { name: "Alicé O'Bob $HOME" } }), { repoRoot: '/w/app', known: false })
+    expect(text).toContain("git config user.name 'Alicé O'\\''Bob $HOME'")
   })
 
   it('a pack from an older daemon (no identity) adds no step', () => {

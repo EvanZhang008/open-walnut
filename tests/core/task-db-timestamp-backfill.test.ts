@@ -3,7 +3,7 @@
  *
  * Rows born through the old bulk paths carried NULL created_at/updated_at/
  * _synced_at. The reconciler's LWW threshold is max(_syncedAt, updated_at) —
- * NULL zeroes it, so every remote echo won and the same ~1200 rows re-updated
+ * NULL zeroes it, so every remote echo won and the same rows re-updated
  * every cycle forever. The backfill seeds created_at from the base36 ms
  * timestamp inside the task id (generateId shape), falling back sensibly.
  */
@@ -32,8 +32,8 @@ afterEach(() => {
 
 describe('timestampFromTaskId', () => {
   it('decodes the generateId base36 prefix', () => {
-    // 'mntq37r5' was a real task created 2026-04-11T02:35:42.977Z.
-    expect(timestampFromTaskId('mntq37r5-4a67')).toBe('2026-04-11T02:35:42.977Z');
+    // 'ml2z56o0' is the base36 form of 2026-02-01T00:00:00.000Z.
+    expect(timestampFromTaskId('ml2z56o0-4a67')).toBe('2026-02-01T00:00:00.000Z');
   });
 
   it('rejects prefixes outside the plausible window', () => {
@@ -61,11 +61,11 @@ describe('timestamp backfill on open', () => {
     raw.prepare(
       `INSERT INTO tasks (id, title, source, created_at, updated_at, _synced_at)
        VALUES (?, ?, ?, ?, ?, ?)`,
-    ).run('mntq37r5-4a67', 'NULL everything, synced source', 'some-provider', null, null, null);
+    ).run('ml2z56o0-4a67', 'NULL everything, synced source', 'some-provider', null, null, null);
     raw.prepare(
       `INSERT INTO tasks (id, title, source, created_at, updated_at, _synced_at)
        VALUES (?, ?, ?, ?, ?, ?)`,
-    ).run('mntq37r6-aaaa', 'local row keeps _synced_at NULL', 'local', null, null, null);
+    ).run('ml2z56o1-aaaa', 'local row keeps _synced_at NULL', 'local', null, null, null);
     raw.prepare(
       `INSERT INTO tasks (id, title, source, created_at, updated_at, _synced_at)
        VALUES (?, ?, ?, ?, ?, ?)`,
@@ -77,12 +77,12 @@ describe('timestamp backfill on open', () => {
 
     const db = getDb()!;
 
-    const synced = db.prepare('SELECT * FROM tasks WHERE id = ?').get('mntq37r5-4a67') as any;
-    expect(synced.created_at).toBe('2026-04-11T02:35:42.977Z'); // from the id
-    expect(synced.updated_at).toBe('2026-04-11T02:35:42.977Z'); // falls back to created
-    expect(synced._synced_at).toBe('2026-04-11T02:35:42.977Z'); // synced source gets a watermark
+    const synced = db.prepare('SELECT * FROM tasks WHERE id = ?').get('ml2z56o0-4a67') as any;
+    expect(synced.created_at).toBe('2026-02-01T00:00:00.000Z'); // from the id
+    expect(synced.updated_at).toBe('2026-02-01T00:00:00.000Z'); // falls back to created
+    expect(synced._synced_at).toBe('2026-02-01T00:00:00.000Z'); // synced source gets a watermark
 
-    const local = db.prepare('SELECT * FROM tasks WHERE id = ?').get('mntq37r6-aaaa') as any;
+    const local = db.prepare('SELECT * FROM tasks WHERE id = ?').get('ml2z56o1-aaaa') as any;
     expect(local.created_at).toBeTruthy();
     expect(local._synced_at).toBeNull(); // local rows never get a sync watermark
 
@@ -115,15 +115,15 @@ describe('timestamp backfill on open', () => {
     raw.prepare(
       `INSERT INTO tasks (id, title, source, created_at, updated_at, _synced_at)
        VALUES (?, ?, ?, ?, ?, ?)`,
-    ).run('mntq37r5-eeee', 'empty strings', 'some-provider', '', '', '');
+    ).run('ml2z56o0-eeee', 'empty strings', 'some-provider', '', '', '');
     raw.pragma('user_version = ' + SCHEMA_VERSION);
     raw.close();
 
     const db = getDb()!;
-    const row = db.prepare('SELECT * FROM tasks WHERE id = ?').get('mntq37r5-eeee') as any;
-    expect(row.created_at).toBe('2026-04-11T02:35:42.977Z');
-    expect(row.updated_at).toBe('2026-04-11T02:35:42.977Z');
-    expect(row._synced_at).toBe('2026-04-11T02:35:42.977Z');
+    const row = db.prepare('SELECT * FROM tasks WHERE id = ?').get('ml2z56o0-eeee') as any;
+    expect(row.created_at).toBe('2026-02-01T00:00:00.000Z');
+    expect(row.updated_at).toBe('2026-02-01T00:00:00.000Z');
+    expect(row._synced_at).toBe('2026-02-01T00:00:00.000Z');
   });
 
   it('falls back to updated_at when the id is not a generateId shape, then to now', () => {
@@ -184,13 +184,13 @@ describe('timestamp backfill on open', () => {
     raw.prepare(
       `INSERT INTO tasks (id, title, source, created_at, updated_at, _synced_at)
        VALUES (?, ?, ?, ?, ?, ?)`,
-    ).run('mntq37r5-abcd', 'fix me once', 'some-provider', null, null, null);
+    ).run('ml2z56o0-abcd', 'fix me once', 'some-provider', null, null, null);
     raw.pragma('user_version = ' + SCHEMA_VERSION);
     raw.close();
 
-    const first = getDb()!.prepare('SELECT * FROM tasks WHERE id = ?').get('mntq37r5-abcd') as any;
+    const first = getDb()!.prepare('SELECT * FROM tasks WHERE id = ?').get('ml2z56o0-abcd') as any;
     closeDb();
-    const second = getDb()!.prepare('SELECT * FROM tasks WHERE id = ?').get('mntq37r5-abcd') as any;
+    const second = getDb()!.prepare('SELECT * FROM tasks WHERE id = ?').get('ml2z56o0-abcd') as any;
 
     expect(second.created_at).toBe(first.created_at);
     expect(second.updated_at).toBe(first.updated_at);

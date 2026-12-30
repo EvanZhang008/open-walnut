@@ -560,25 +560,25 @@ describe('task-db: stored tags are key:value', () => {
 
   it('rewrites an older build\'s plain words as labels when the database opens, leaving updated_at alone', () => {
     getDb();
-    writeRawRow('old-1', ['oncall', 'sev:2', 'Team:Marina', 'oncall']);
+    writeRawRow('old-1', ['garden', 'sev:2', 'Team:Bakery', 'garden']);
     writeRawRow('old-2', ['created:2026-01-01', '  ']);
     writeRawRow('ok-1', ['sev:2', 'ticket:V1']);
-    writeRawRow('scalar-1', '"oncall"');
+    writeRawRow('scalar-1', '"garden"');
     closeDb();
 
     getDb();
-    expect(storedTags('old-1')).toEqual(['label:oncall', 'sev:2', 'team:Marina']);
+    expect(storedTags('old-1')).toEqual(['label:garden', 'sev:2', 'team:Bakery']);
     expect(storedTags('old-2')).toEqual(['label:created:2026-01-01']);
     expect(storedTags('ok-1')).toEqual(['sev:2', 'ticket:V1']);
     // A scalar is not an array: left as it is (rowToTask and the JS filter handle it).
-    expect(storedTags('scalar-1')).toBe('oncall');
+    expect(storedTags('scalar-1')).toBe('garden');
     const updated = getDb()!.prepare('SELECT updated_at FROM tasks WHERE id = ?').get('old-1') as { updated_at: string };
     expect(updated.updated_at).toBe('2026-01-02T00:00:00.000Z');
 
     // Idempotent: a second open changes nothing.
     closeDb();
     getDb();
-    expect(storedTags('old-1')).toEqual(['label:oncall', 'sev:2', 'team:Marina']);
+    expect(storedTags('old-1')).toEqual(['label:garden', 'sev:2', 'team:Bakery']);
   });
 
   it('reads a row written since in any form as key:value, and writes key:value whatever it is given', () => {

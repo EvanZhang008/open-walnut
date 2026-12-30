@@ -1,12 +1,12 @@
 /**
  * Full reconcile vs. a close that only one side saw.
  *
- * Two shapes from the 2026-09 audit of 1,023 tracker-linked tasks:
- *   - 86 tasks COMPLETE here, still open remotely: the completion push was lost
+ * Two shapes of divergence for tracker-linked tasks:
+ *   - A task COMPLETE here, still open remotely: the completion push was lost
  *     (dropped behind an in-flight push, or a plugin that was down), and the local
  *     row believed it had synced. The reconciler must push the completion again,
  *     but never over a remote edit made AFTER the completion (a teammate reopening).
- *   - 7 tasks closed remotely, still open here: the reconciler dropped the remote
+ *   - A task closed remotely, still open here: the reconciler dropped the remote
  *     phase (RC8) while stamping _syncedAt with the close time, so the close was
  *     buried under the LWW watermark forever. A remote close of an open task must
  *     be applied, and an already-buried one must still be found.
@@ -261,9 +261,9 @@ describe('a completion the remote never received is pushed again', () => {
   });
 
   it('a rate-limit refusal stops the batch; the rest are left untouched for the next cycle', async () => {
-    // The live tracker answered pushes 15-50 with "ThrottlingException: Rate exceeded"
-    // once the reconciler hammered it. Every push after the first refusal would fail the
-    // same way and stamp a sync_error on a row that has nothing wrong with it.
+    // A remote service may refuse pushes once a batch exceeds its rate limit. Every push
+    // after the first refusal would fail the same way and stamp a sync_error on a row
+    // that has nothing wrong with it.
     const seed: Task[] = [];
     const items: RemoteSyncItem[] = [];
     for (let i = 0; i < 20; i++) {
@@ -278,7 +278,7 @@ describe('a completion the remote never received is pushed again', () => {
     let attempts = 0;
     plugin.sync!.pushTask = async (task: Task) => {
       attempts++;
-      if (attempts > 4) throw new Error('Tracker GraphQL error: ThrottlingException: Rate exceeded');
+      if (attempts > 4) throw new Error('Remote API error: ThrottlingException: Rate exceeded');
       pushed.push({ id: task.id, phase: task.phase });
       return { serverTimestamp: new Date().toISOString() };
     };
@@ -359,7 +359,7 @@ describe('a remote close of a task still open here is applied', () => {
   });
 
   it('the tracker stamps the close a second BEFORE our last push: still applied (skew grace)', async () => {
-    // Observed on the live tracker: lastUpdated 1s behind the push that closed it.
+    // Clock skew can leave the remote timestamp 1s behind the push that closed the task.
     const pushedAt = plus(T0, 60_000);
     const open = makeTask({
       id: 'skewed', phase: 'IN_PROGRESS', status: 'in_progress',

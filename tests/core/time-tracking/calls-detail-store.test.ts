@@ -1,5 +1,5 @@
 /**
- * The two Mac-local stores this round added: call intervals (calls-store.ts) and
+ * The two Mac-local stores: call intervals (calls-store.ts) and
  * the time detail file (detail-store.ts: open files, plugin items, sent-message
  * markers). Both live under time-tracking/outside/, the directory the data sync
  * ignores. WALNUT_HOME is a fresh tmp dir via mocked constants.
@@ -31,8 +31,8 @@ beforeEach(async () => {
 
 describe('calls store', () => {
   it('keeps calls under outside/calls, skips lines a day already holds, and reads the union', async () => {
-    const a = new Date(2026, 9, 5, 11, 0, 8).getTime()
-    const b = new Date(2026, 9, 5, 12, 37, 33).getTime()
+    const a = new Date(2026, 9, 5, 11, 0, 0).getTime()
+    const b = new Date(2026, 9, 5, 12, 30, 0).getTime()
     const lines = [
       { startMs: a, line: callLine({ app: 'zoom.us', startMs: a, endMs: b }, 'log') },
       { startMs: a, line: callLine({ app: 'zoom.us', startMs: a + 30_000, endMs: a + 20 * MIN }, 'live') },
@@ -49,9 +49,9 @@ describe('calls store', () => {
   })
 
   it('a week of coverage is cut per local day, so a read of any later day sees it', async () => {
-    // The power log's span: Saturday 15:35 to the next Saturday 15:33 (2026-10-10 live data).
-    const a = new Date(2026, 9, 3, 15, 35).getTime()
-    const b = new Date(2026, 9, 10, 15, 33).getTime()
+    // The power log can span about a week, so its coverage touches eight local days.
+    const a = new Date(2026, 9, 3, 12, 30).getTime()
+    const b = new Date(2026, 9, 10, 12, 0).getTime()
     const lines = coverageLines([a, b], 'log')
     expect(lines).toHaveLength(8)
     expect(lines.map((l) => localDateKey(new Date(l.startMs)))).toEqual(['2026-10-03', '2026-10-04', '2026-10-05', '2026-10-06', '2026-10-07', '2026-10-08', '2026-10-09', '2026-10-10'])
@@ -73,23 +73,23 @@ describe('calls store', () => {
     expect(read.calls).toEqual([{ app: 'FaceTime', startMs: a, endMs: b }])
   })
 
-  it('a browser connection while a game stream was in front is read as not a call; a call app\'s call stays', async () => {
+  it('a browser connection with a streaming host in front is read as not a call; a call app\'s call stays', async () => {
     const at = (h: number, m: number): number => new Date(2026, 9, 7, h, m).getTime()
     await appendCallLines([
-      { startMs: at(15, 15), line: callLine({ app: 'zoom.us', startMs: at(15, 15), endMs: at(16, 44) }, 'log') },
-      { startMs: at(22, 1), line: callLine({ app: 'Google Chrome', startMs: at(22, 1), endMs: at(23, 43) }, 'log') },
+      { startMs: at(9, 0), line: callLine({ app: 'zoom.us', startMs: at(9, 0), endMs: at(10, 0) }, 'log') },
+      { startMs: at(12, 0), line: callLine({ app: 'Google Chrome', startMs: at(12, 0), endMs: at(14, 0) }, 'log') },
     ])
     const outside = path.join(WALNUT_HOME, 'time-tracking', 'outside', '2026-10-07.jsonl')
     const rows: string[] = []
-    for (let t = at(22, 1); t < at(23, 43); t += 60_000) {
-      const host = t < at(22, 4) ? 'discord.com' : 'play.geforcenow.com'
+    for (let t = at(12, 0); t < at(14, 0); t += 60_000) {
+      const host = t < at(12, 3) ? 'docs.example.com' : 'youtube.com'
       rows.push(JSON.stringify({ date: '2026-10-07', ts: new Date(t).toISOString(), durationMs: 60_000, app: 'Google Chrome', bundleId: 'com.google.Chrome', host }))
     }
     await fs.writeFile(outside, rows.join('\n') + '\n')
     const read = await readCalls(new Date(2026, 9, 7).getTime(), new Date(2026, 9, 8).getTime())
-    expect(read.calls).toEqual([{ app: 'zoom.us', startMs: at(15, 15), endMs: at(16, 44) }])
+    expect(read.calls).toEqual([{ app: 'zoom.us', startMs: at(9, 0), endMs: at(10, 0) }])
     expect(read.sessions).toEqual(read.calls)
-    expect(read.notCalls).toEqual([{ app: 'Google Chrome', startMs: at(22, 1), endMs: at(23, 43), host: 'play.geforcenow.com' }])
+    expect(read.notCalls).toEqual([{ app: 'Google Chrome', startMs: at(12, 0), endMs: at(14, 0), host: 'youtube.com' }])
   })
 
   it('a browser connection with no foreground record stays a call', async () => {

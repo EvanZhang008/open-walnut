@@ -104,7 +104,7 @@ describe('Walnut\'s own faults, apart from the caller\'s side', () => {
     expect(after.summary).toContain('failures 8% over 5%; new error code: http_500')
   })
 
-  // 2026-11-25, c1cd699d: its watches failed thread_create at 20.6% ("new error codes: bad_input,
+  // 2026-11-25, ab0209cd: its watches failed thread_create at 20.6% ("new error codes: bad_input,
   // same_ask") and thread_update on "new error code: disk_full", judged under the rule before this one.
   it('the thread watches that failed on designed refusals and a full disk pass, from the answers the routes give', () => {
     const shapes: Array<[number, string, number]> = [

@@ -34,7 +34,7 @@ import { handleGatewayCapability, type CapabilityRouterDeps } from '../../../src
 import { PeerThrottle } from '../../../src/core/peers/peer-throttle.js'
 
 let dir: string
-const SID = '5f852e1b-0000-4ebb-b45f-05ed25fdefb9'
+const SID = 'ab0304cd-0000-4ebb-b45f-05ed25fdefb9'
 const TASK = 'mtaskaaa-0001'
 
 const deps = (): CapabilityRouterDeps => ({ throttle: new PeerThrottle(), cloudMode: false, taskOfCaller: async (sid) => (sid === SID ? TASK : undefined) })

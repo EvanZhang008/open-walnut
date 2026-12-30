@@ -45,21 +45,21 @@ describe('isCallAssertion', () => {
 })
 
 describe('parseAssertionsNow', () => {
-  const NOW = Date.parse('2026-10-05T18:30:00.000Z')
+  const NOW = Date.parse('2026-01-05T18:30:00.000Z')
   const text = [
-    '2026-10-05 11:30:00 -0700 ',
+    '2026-01-05 11:30:00 -0700 ',
     'Assertion status system-wide:',
     '   PreventUserIdleDisplaySleep    1',
     'Listed by owning process:',
-    '   pid 357(powerd): [0x00012a5500018cfb] 02:26:20 PreventUserIdleSystemSleep named: "Powerd - Prevent sleep while display is on"  ',
-    '   pid 56527(zoom.us): [0x00012a5500098cfa] 00:30:00 PreventUserIdleDisplaySleep named: "Describe Activity Type"  ',
-    '\tTimeout will fire in 3585 secs Action=TimeoutActionRelease',
-    '   pid 66296(caffeinate): [0x00012a6b00058d09] 02:25:58 PreventUserIdleDisplaySleep named: "caffeinate command-line tool"  ',
+    '   pid 101(powerd): [0x0000000100000001] 02:00:00 PreventUserIdleSystemSleep named: "Powerd - Prevent sleep while display is on"  ',
+    '   pid 40001(zoom.us): [0x0000000100000002] 00:30:00 PreventUserIdleDisplaySleep named: "Describe Activity Type"  ',
+    '\tTimeout will fire in 3600 secs Action=TimeoutActionRelease',
+    '   pid 40002(caffeinate): [0x0000000100000003] 02:00:00 PreventUserIdleDisplaySleep named: "caffeinate command-line tool"  ',
     '   pid 9(zoom.us): [0x1] 99:00:00 PreventUserIdleDisplaySleep named: "stuck"  ',
   ].join('\n')
 
   it('finds the open call and dates its start from its age', () => {
-    expect(parseAssertionsNow(text, NOW, APPS)).toEqual([{ app: 'zoom.us', key: '56527:0x00012a5500098cfa', startMs: NOW - 30 * MIN }])
+    expect(parseAssertionsNow(text, NOW, APPS)).toEqual([{ app: 'zoom.us', key: '40001:0x0000000100000002', startMs: NOW - 30 * MIN }])
   })
   it('an assertion held longer than a call can last is ignored', () => {
     expect(parseAssertionsNow(text, NOW, APPS).some((c) => c.startMs < NOW - MAX_CALL_MS)).toBe(false)
@@ -72,34 +72,34 @@ describe('createLogFolder', () => {
   it('pairs Created and Released by assertion id, and ignores other apps', () => {
     const f = createLogFolder(APPS)
     f.push('PM ASL data store: /var/log/powermanagement')
-    f.push(logLine('2026-10-05 11:00:08', 56527, 'zoom.us', 'Created', 'NoDisplaySleepAssertion', 'Describe Activity Type', '00:00:00', '500009897'))
-    f.push(logLine('2026-10-05 11:15:08', 56527, 'zoom.us', 'Summary', 'NoDisplaySleepAssertion', 'Describe Activity Type', '00:15:00', '500009897'))
-    f.push(logLine('2026-10-05 12:30:17', 94645, 'Slack', 'Created', 'PreventSystemSleep', 'Preparing update', '00:00:00', '700009bec'))
-    f.push(logLine('2026-10-05 12:37:33', 56527, 'zoom.us', 'Released', 'NoDisplaySleepAssertion', 'Describe Activity Type', '01:37:25', '500009897'))
-    const out = f.finish(ms('2026-10-05T20:00:00'))
-    expect(out.calls).toEqual([{ app: 'zoom.us', startMs: ms('2026-10-05T11:00:08'), endMs: ms('2026-10-05T12:37:33') }])
-    expect(out.span).toEqual([ms('2026-10-05T11:00:08'), ms('2026-10-05T20:00:00')])
+    f.push(logLine('2026-01-05 09:00:00', 40001, 'zoom.us', 'Created', 'NoDisplaySleepAssertion', 'Describe Activity Type', '00:00:00', '500000001'))
+    f.push(logLine('2026-01-05 09:15:00', 40001, 'zoom.us', 'Summary', 'NoDisplaySleepAssertion', 'Describe Activity Type', '00:15:00', '500000001'))
+    f.push(logLine('2026-01-05 10:00:00', 40003, 'Slack', 'Created', 'PreventSystemSleep', 'Preparing update', '00:00:00', '700000002'))
+    f.push(logLine('2026-01-05 10:30:00', 40001, 'zoom.us', 'Released', 'NoDisplaySleepAssertion', 'Describe Activity Type', '01:30:00', '500000001'))
+    const out = f.finish(ms('2026-01-05T20:00:00'))
+    expect(out.calls).toEqual([{ app: 'zoom.us', startMs: ms('2026-01-05T09:00:00'), endMs: ms('2026-01-05T10:30:00') }])
+    expect(out.span).toEqual([ms('2026-01-05T09:00:00'), ms('2026-01-05T20:00:00')])
   })
 
   it('a Summary whose Created rotated out opens the call at its age; ClientDied closes it', () => {
     const f = createLogFolder(APPS)
-    f.push(logLine('2026-10-03 12:45:00', 1877, 'zoom.us', 'Summary', 'NoDisplaySleepAssertion', 'Describe Activity Type', '00:45:00', '50000824c'))
-    f.push(logLine('2026-10-03 13:00:00', 1877, 'zoom.us', 'ClientDied', 'NoDisplaySleepAssertion', 'Describe Activity Type', '01:00:00', '50000824c'))
-    expect(f.finish(ms('2026-10-03T14:00:00')).calls).toEqual([{ app: 'zoom.us', startMs: ms('2026-10-03T12:00:00'), endMs: ms('2026-10-03T13:00:00') }])
+    f.push(logLine('2026-01-03 10:45:00', 4001, 'zoom.us', 'Summary', 'NoDisplaySleepAssertion', 'Describe Activity Type', '00:45:00', '500000003'))
+    f.push(logLine('2026-01-03 11:00:00', 4001, 'zoom.us', 'ClientDied', 'NoDisplaySleepAssertion', 'Describe Activity Type', '01:00:00', '500000003'))
+    expect(f.finish(ms('2026-01-03T12:00:00')).calls).toEqual([{ app: 'zoom.us', startMs: ms('2026-01-03T10:00:00'), endMs: ms('2026-01-03T11:00:00') }])
   })
 
   it('a call still open at the end of the log runs to the end (it is running now)', () => {
     const f = createLogFolder(APPS)
-    f.push(logLine('2026-10-09 15:33:09', 94991, 'zoom.us', 'Created', 'NoDisplaySleepAssertion', 'Describe Activity Type', '00:00:00', '50000a082'))
-    const end = ms('2026-10-09T15:40:00')
-    expect(f.finish(end).calls).toEqual([{ app: 'zoom.us', startMs: ms('2026-10-09T15:33:09'), endMs: end }])
+    f.push(logLine('2026-01-09 14:00:00', 40004, 'zoom.us', 'Created', 'NoDisplaySleepAssertion', 'Describe Activity Type', '00:00:00', '500000004'))
+    const end = ms('2026-01-09T14:10:00')
+    expect(f.finish(end).calls).toEqual([{ app: 'zoom.us', startMs: ms('2026-01-09T14:00:00'), endMs: end }])
   })
 
   it('a Released with no Created and a torn line are ignored', () => {
     const f = createLogFolder(APPS)
-    f.push(logLine('2026-10-09 15:33:09', 1, 'zoom.us', 'Released', 'NoDisplaySleepAssertion', 'Describe Activity Type', '00:10:00', 'abc'))
-    f.push('2026-10-09 15:34:00 -0700 Assertions          \tPID 1(zoom.us) Crea')
-    expect(f.finish(ms('2026-10-09T16:00:00')).calls).toEqual([])
+    f.push(logLine('2000-01-01 01:00:00', 1, 'zoom.us', 'Released', 'NoDisplaySleepAssertion', 'Call in progress', '00:01:00', 'abc'))
+    f.push(logLine('2000-01-01 01:01:00', 1, 'zoom.us', 'Created', 'NoDisplaySleepAssertion', 'Call in progress', '00:00:00', 'abc').slice(0, 66))
+    expect(f.finish(ms('2000-01-01T02:00:00')).calls).toEqual([])
   })
 })
 

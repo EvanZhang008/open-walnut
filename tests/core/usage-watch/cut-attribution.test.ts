@@ -2,9 +2,9 @@
  * A Bash cut counts against a Walnut op only when the saved output can be that op's answer
  * (src/core/usage-watch/normalize.ts walnutToolCall).
  *
- * 2026-11-24: host_copy_result's cut alarm rang on `o=$(walnut tools call host_copy_result ..); ..;
- * tar -xzf .. && ls ..; grep -rn .. | head`: the op answered 521 bytes into a variable, and the 19 KB
- * Claude Code saved to a file were file names and log lines of the other commands.
+ * In `o=$(walnut tools call host_copy_result ..); ..; tar -xzf .. && ls ..; grep -rn .. | head` the op
+ * answers into a variable, so the output Claude Code saves to a file is file names and log lines of the
+ * other commands. Counting that cut against host_copy_result would raise a false alarm.
  */
 import { describe, expect, it } from 'vitest'
 import { walnutToolCall } from '../../../src/core/usage-watch/normalize.js'
@@ -25,8 +25,8 @@ const BY_SEPARATOR: Record<string, { answered: string[]; notAnswered: string[] }
 }
 
 describe('a Bash cut counts for an op only when the saved output can be its answer alone', () => {
-  it('the line that rang host_copy_result\'s alarm is not its answer', () => {
-    const line = 'R=/home/u/.local/state/open-walnut/tasks/t1/ios-fleet/run1; for i in 1 2 3 4 5 6; do o=$(walnut tools call host_copy_result \'{"copy_id":"hc-1"}\'); echo "$o" | grep -q "Not done yet" || break; done; echo "$o" | tail -3; tar -xzf $R/out.tgz -C $R/out && ls $R/out; grep -rn "results:" $R/out/*.log $R/run.log 2>/dev/null | head'
+  it('output of other commands after a captured host_copy_result is not its answer', () => {
+    const line = 'R=/home/u/.local/state/open-walnut/tasks/t1/paper-boats/run1; for i in 1 2 3 4 5 6; do o=$(walnut tools call host_copy_result \'{"copy_id":"hc-1"}\'); echo "$o" | grep -q "Not done yet" || break; done; echo "$o" | tail -3; tar -xzf $R/out.tgz -C $R/out && ls $R/out; grep -rn "results:" $R/out/*.log $R/run.log 2>/dev/null | head'
     expect(bash(line)).toEqual({ op: 'host_copy_result', answered: false })
   })
 

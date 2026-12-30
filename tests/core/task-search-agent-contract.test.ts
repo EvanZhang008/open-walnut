@@ -73,28 +73,28 @@ describe('parseAgentAnswer', () => {
 
 describe('validateAndEnrich', () => {
   const tasks = [
-    task({ id: 'mt65k8x5-8c2d', title: 'Session: walnut', phase: 'NEED_ACTION', project: 'walnut', updated_at: '2026-08-23T10:00:00.000Z' }),
+    task({ id: 'mab104cd-a104', title: 'Session: walnut', phase: 'NEED_ACTION', project: 'walnut', updated_at: '2026-08-23T10:00:00.000Z' }),
     task({ id: 'mtoldold-1111', title: 'Old viewer work', updated_at: '2025-01-01T00:00:00.000Z' }),
   ];
 
   it('drops invented ids and counts them', () => {
     const { results, droppedIds } = validateAndEnrich(
-      { results: [{ task_id: 'not-a-real-id-xyz', evidence: 'e' }, { task_id: 'mt65k8x5-8c2d', evidence: 'e' }] },
+      { results: [{ task_id: 'not-a-real-id-xyz', evidence: 'e' }, { task_id: 'mab104cd-a104', evidence: 'e' }] },
       tasks,
     );
     expect(droppedIds).toBe(1);
     expect(results).toHaveLength(1);
-    expect(results[0].taskId).toBe('mt65k8x5-8c2d');
+    expect(results[0].taskId).toBe('mab104cd-a104');
   });
 
   it('resolves 8-char prefixes', () => {
-    const { results } = validateAndEnrich({ results: [{ task_id: 'mt65k8x5', evidence: 'e' }] }, tasks);
-    expect(results[0]?.taskId).toBe('mt65k8x5-8c2d');
+    const { results } = validateAndEnrich({ results: [{ task_id: 'mab104cd', evidence: 'e' }] }, tasks);
+    expect(results[0]?.taskId).toBe('mab104cd-a104');
   });
 
   it('collapses duplicates (task+session dedupe lands here)', () => {
     const { results } = validateAndEnrich(
-      { results: [{ task_id: 'mt65k8x5-8c2d', evidence: 'a' }, { task_id: 'mt65k8x5', evidence: 'b' }] },
+      { results: [{ task_id: 'mab104cd-a104', evidence: 'a' }, { task_id: 'mab104cd', evidence: 'b' }] },
       tasks,
     );
     expect(results).toHaveLength(1);
@@ -102,7 +102,7 @@ describe('validateAndEnrich', () => {
 
   it('always takes title/phase/project from the Task record, never the model', () => {
     const { results } = validateAndEnrich(
-      { results: [{ task_id: 'mt65k8x5-8c2d', evidence: 'e', title: 'MODEL LIES' } as never] },
+      { results: [{ task_id: 'mab104cd-a104', evidence: 'e', title: 'MODEL LIES' } as never] },
       tasks,
     );
     expect(results[0].title).toBe('Session: walnut');
@@ -113,7 +113,7 @@ describe('validateAndEnrich', () => {
 
   it('cleans evidence: strips control chars, collapses whitespace, caps 200 code points', () => {
     const { results } = validateAndEnrich(
-      { results: [{ task_id: 'mt65k8x5-8c2d', evidence: `a\u0000b\n\n  c${'x'.repeat(500)}` }] },
+      { results: [{ task_id: 'mab104cd-a104', evidence: `a\u0000b\n\n  c${'x'.repeat(500)}` }] },
       tasks,
     );
     expect(results[0].evidence.startsWith('a b c')).toBe(true);
@@ -122,7 +122,7 @@ describe('validateAndEnrich', () => {
 
   it('filters confidence to the known enum', () => {
     const { results } = validateAndEnrich(
-      { results: [{ task_id: 'mt65k8x5-8c2d', evidence: 'e', confidence: 'certain' }] },
+      { results: [{ task_id: 'mab104cd-a104', evidence: 'e', confidence: 'certain' }] },
       tasks,
     );
     expect(results[0].confidence).toBeUndefined();

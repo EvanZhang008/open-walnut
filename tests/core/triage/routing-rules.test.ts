@@ -16,11 +16,11 @@ function rule(over: Partial<TriageRoutingRule>): TriageRoutingRule {
 
 describe('matching', () => {
   it('matches case-insensitive substrings; both halves when both are set', () => {
-    const r = rule({ match: { from: 'ACME.example', subject: 'offer' } });
-    expect(ruleMatches(r, { source: 'slack', from: 'HR <hr@acme.example>', subject: 'Your Offer letter' })).toBe(true);
-    expect(ruleMatches(r, { source: 'slack', from: 'hr@acme.example', subject: 'Lunch' })).toBe(false);
+    const r = rule({ match: { from: 'ACME.example', subject: 'order' } });
+    expect(ruleMatches(r, { source: 'slack', from: 'Alice <alice@acme.example>', subject: 'Your Order list' })).toBe(true);
+    expect(ruleMatches(r, { source: 'slack', from: 'alice@acme.example', subject: 'Seeds' })).toBe(false);
     // Unicode test data (CJK): a subject rule matches inside a longer CJK text.
-    expect(ruleMatches(rule({ match: { subject: '\u62db\u8058' } }), { source: 'slack', from: 'bob #jobs', subject: '\u65b0\u7684\u62db\u8058\u901a\u77e5' })).toBe(true);
+    expect(ruleMatches(rule({ match: { subject: '\u79cd\u5b50' } }), { source: 'slack', from: 'bob #garden', subject: '\u65b0\u7684\u79cd\u5b50\u901a\u77e5' })).toBe(true);
   });
   it('a turned-off rule matches nothing, and the first live rule wins', () => {
     const rules = [rule({ id: 'rr-a', match: { from: 'acme' }, enabled: false }), rule({ id: 'rr-b', match: { from: 'acme' } }), rule({ id: 'rr-c', match: { from: 'acme' } })];
@@ -112,8 +112,8 @@ describe('the rules file', () => {
       expect(new Set(created.map((r) => r.id)).size).toBe(6);
       expect(await readRoutingRules(home)).toHaveLength(6);
 
-      const changed = await setRoutingRule(home, { id: created[0]!.id, subject: 'offer' }, { by: 'task', taskId: 't-vp', name: 'VP' }, Date.now() + 5000);
-      expect(changed.match).toEqual({ from: 's0', subject: 'offer' });
+      const changed = await setRoutingRule(home, { id: created[0]!.id, subject: 'order' }, { by: 'task', taskId: 't-vp', name: 'VP' }, Date.now() + 5000);
+      expect(changed.match).toEqual({ from: 's0', subject: 'order' });
       expect(changed.createdAt).toBe(created[0]!.createdAt);
       await expect(setRoutingRule(home, { id: created[0]!.id, from: '', subject: '' }, HUMAN)).rejects.toThrow(/sender or a subject/);
       await expect(setRoutingRule(home, { id: 'rr-none' }, HUMAN)).rejects.toThrow(/No routing rule/);
@@ -133,24 +133,24 @@ describe('the rules file', () => {
 
   it('a pasted "Name <address>" sender is kept as the address', async () => {
     const home = await fs.mkdtemp(path.join(os.tmpdir(), 'rr-needle-'));
-    const r = await setRoutingRule(home, { from: 'Contractor Bob <bob@kitchenpros.example>', taskId: 't-1' }, HUMAN);
-    expect(r.match.from).toBe('bob@kitchenpros.example');
-    const plain = await setRoutingRule(home, { from: 'kitchenpros', taskId: 't-1' }, HUMAN);
-    expect(plain.match.from).toBe('kitchenpros');
+    const r = await setRoutingRule(home, { from: 'Baker Bob <bob@ryebakery.example>', taskId: 't-1' }, HUMAN);
+    expect(r.match.from).toBe('bob@ryebakery.example');
+    const plain = await setRoutingRule(home, { from: 'ryebakery', taskId: 't-1' }, HUMAN);
+    expect(plain.match.from).toBe('ryebakery');
     await fs.rm(home, { recursive: true, force: true });
   });
   it('refuses the same match to the same task twice, and keeps who added a rule across changes', async () => {
     const home = await fs.mkdtemp(path.join(os.tmpdir(), 'rr-dup-'));
     const vp = { by: 'task' as const, taskId: 'vp-1', name: 'Walnut VP' };
-    const r = await setRoutingRule(home, { from: 'kitchenpros.example', taskId: 't-1' }, vp);
-    await expect(setRoutingRule(home, { from: 'KitchenPros.example', taskId: 't-1' }, HUMAN)).rejects.toMatchObject({ code: 'duplicate_rule', status: 409 });
+    const r = await setRoutingRule(home, { from: 'ryebakery.example', taskId: 't-1' }, vp);
+    await expect(setRoutingRule(home, { from: 'RyeBakery.example', taskId: 't-1' }, HUMAN)).rejects.toMatchObject({ code: 'duplicate_rule', status: 409 });
     // The same match to another task is another rule (Settings warns that it is never used).
-    await setRoutingRule(home, { from: 'kitchenpros.example', taskId: 't-2' }, HUMAN);
+    await setRoutingRule(home, { from: 'ryebakery.example', taskId: 't-2' }, HUMAN);
     // Saving a rule unchanged is not a duplicate of itself.
     const toggled = await setRoutingRule(home, { id: r.id, enabled: false }, HUMAN);
     expect(toggled.author).toEqual(HUMAN);
     expect(toggled.createdBy).toEqual(vp);
-    expect((await setRoutingRule(home, { id: r.id, from: 'kitchenpros.example' }, HUMAN)).createdBy).toEqual(vp);
+    expect((await setRoutingRule(home, { id: r.id, from: 'ryebakery.example' }, HUMAN)).createdBy).toEqual(vp);
     await fs.rm(home, { recursive: true, force: true });
   });
   it('a hand-named id is kept; a broken or foreign entry refuses the whole file instead of being dropped', async () => {
@@ -158,8 +158,8 @@ describe('the rules file', () => {
     const file = path.join(home, 'triage', 'routing-rules.json');
     try {
       await fs.mkdir(path.dirname(file), { recursive: true });
-      await fs.writeFile(file, JSON.stringify({ version: 1, rules: [{ id: 'rr-ok', match: { from: 'a' }, taskId: 't' }, { id: 'kitchen', match: { from: 'b' }, taskId: 't' }] }));
-      expect((await readRoutingRules(home)).map((r) => r.id)).toEqual(['rr-ok', 'kitchen']);
+      await fs.writeFile(file, JSON.stringify({ version: 1, rules: [{ id: 'rr-ok', match: { from: 'a' }, taskId: 't' }, { id: 'bakery', match: { from: 'b' }, taskId: 't' }] }));
+      expect((await readRoutingRules(home)).map((r) => r.id)).toEqual(['rr-ok', 'bakery']);
       // A dropped rule would release the items it covers as unrouted mail.
       for (const bad of [{ id: 'bad' }, { id: '../x', match: { from: 'c' }, taskId: 't' }]) {
         await fs.writeFile(file, JSON.stringify({ version: 1, rules: [{ id: 'rr-ok', match: { from: 'a' }, taskId: 't' }, bad] }));

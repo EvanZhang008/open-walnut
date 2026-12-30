@@ -5,8 +5,8 @@
  * that makes breaking it expensive: a run's whole output is letters, so if letters
  * ever went back behind the general notification gate — `maybePush`'s
  * `clientCount() > 0` in core/push-notification.ts, "is any browser WebSocket
- * open" — then every batch would be silently swallowed by a console tab the user
- * left open on their desk. That is the bug core/push/letter-push.ts exists to fix.
+ * open", then every batch would be silently swallowed by any open console tab.
+ * core/push/letter-push.ts exists to prevent that.
  *
  * Two halves, because either one alone can rot:
  *  - behaviour: with a browser WS open, a letter landing in the store still pushes,
@@ -75,11 +75,11 @@ describe('letter push is independent of the general notification switch', () => 
   it('a triage decision letter pushes while a browser WS is open', async () => {
     initLetterPush();
     await sendLetter({
-      subject: 'Who owns the migration window?',
+      subject: 'Who waters the garden beds?',
       type: 'action_required',
-      markdown: 'Two messages on the platform list ask.',
+      markdown: 'Two messages about the seed list ask.',
       actions: [{ id: 'make-task', label: 'Make a task' }],
-      text: 'Two messages on the platform list ask.',
+      text: 'Two messages about the seed list ask.',
       sender: {
         sessionId: 'sess-triage-run-now', host: 'local',
         taskId: 'task-triage-run-now', project: 'Ask Inbox Triage',
@@ -101,10 +101,10 @@ describe('letter push is independent of the general notification switch', () => 
   it('the summary letter pushes too — the budget does not change delivery', async () => {
     initLetterPush();
     await sendLetter({
-      subject: 'Triage · 14:10 · 16 items',
+      subject: 'Triage · 10:00 · 12 items',
       type: 'review',
-      markdown: 'Sixteen items; four mattered.',
-      text: 'Sixteen items; four mattered.',
+      markdown: 'Twelve items; three mattered.',
+      text: 'Twelve items; three mattered.',
       sender: { sessionId: 'sess-triage-run-now', host: 'local', taskId: 'task-triage-run-now' },
     });
     await vi.waitFor(() => expect(sendApns).toHaveBeenCalledTimes(1), { timeout: 5_000, interval: 25 });

@@ -26,11 +26,11 @@ const REPO = path.resolve(__dirname, '../..')
 const count = (hay: string, needle: string) => hay.split(needle).length - 1
 
 function task(over: Partial<Task>): Task {
-  return { id: 'mt-rule-1', title: 'Fix the flaky auth test', project: 'marina', phase: 'IN_PROGRESS', ...over } as Task
+  return { id: 'mt-rule-1', title: 'Fix the flaky auth test', project: 'garden', phase: 'IN_PROGRESS', ...over } as Task
 }
 
 describe('the charter itself', () => {
-  it('keeps every point the user set', () => {
+  it('keeps every required point', () => {
     for (const re of [
       /We are a startup: everyone has real power and we move fast\. No approval chains, no ceremony\./,
       /The user and Main run the organization together as co-CEOs/,
@@ -65,7 +65,7 @@ describe('the charter itself', () => {
     expect(MESSAGE_TEXT_HINT).toMatch(/Passing on the user's request: their exact words and screenshots first, then only context you checked, with its source; never steer it/)
     expect(TEAM_CHARTER).toMatch(/None of this permits an outward step, a public push, a destructive action or a way around a safety limit/)
     expect(TEAM_CHARTER).toMatch(/Before you report done or complete a task, re-read its description and every request you hold and check each item; anything not done goes in not_done, each phase or part left by name: nobody follows up a line in your text\./)
-    // 2026-11-16: a look that found a bill handed the payment decision to its lead and closed.
+    // A look that turns up work stays open until that work is done: handing the decision to a lead does not finish it.
     expect(TEAM_CHARTER).toMatch(/A look that turned into work changed the goal: write it in your note's User Request as a pivot\. Done means it happened, not that it was handed on: while the user's answer or the step after it is left, the task stays open/)
     expect(TEAM_CHARTER).toMatch(/Never use a broader role \(an infrastructure or admin credential\) to get past an application's own access control; stop and tell its owner, whose decision it is\./)
   })
@@ -207,10 +207,10 @@ describe('every system-prompt site is accounted for', () => {
 })
 
 /**
- * 2026-11-09 org reflection: review is limited to 3 rounds (one had run to about 17), yet
- * two tasks reached rounds 9 and 12 under a lead's brief that still said 6. The cap lives in
- * the charter alone; this scan fails when any other default text Walnut ships (source strings, shipped
- * skills) names a round limit of its own, since a second number is how the old 6 got frozen in.
+ * Review is limited to 3 rounds, and a brief that names another number would override that in
+ * practice. The cap lives in the charter alone; this scan fails when any other default text Walnut
+ * ships (source strings, shipped skills) names a round limit of its own, since a second number goes
+ * stale when the cap changes.
  */
 describe('review round cap and wrong-chat forwarding', () => {
   it('the charter caps review at 3 rounds that no brief can raise', () => {
@@ -218,7 +218,7 @@ describe('review round cap and wrong-chat forwarding', () => {
   })
 
   it('the charter ends review at a round with no blocker and runs the big tests after the ship', () => {
-    // 2026-12-21: tasks treated the cap as the goal: 3 rounds, 4 reviewers a round, the whole test layer after each.
+    // The cap is a limit, not a goal: without a blocker there is no further round, and no full test run after each one.
     expect(TEAM_CHARTER).toMatch(/Only a blocker brings another review, one reviewer on the fix;/)
     expect(TEAM_CHARTER).toMatch(/come after it is live and never hold it\./)
   })
@@ -237,7 +237,7 @@ describe('review round cap and wrong-chat forwarding', () => {
     expect(limit.test('Review stops after 6 rounds on one change')).toBe(true)
     expect(limit.test('Reviews: at most six rounds')).toBe(true)
     expect(limit.test('max 6 review rounds')).toBe(true)
-    expect(limit.test('a reviewer fix (review round 3, Sol)')).toBe(false)
+    expect(limit.test('a reviewer fix (review round 3, Bob)')).toBe(false)
     const hits: string[] = []
     const walk = (dir: string, ext: RegExp) => {
       for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {

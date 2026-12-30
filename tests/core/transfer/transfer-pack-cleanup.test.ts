@@ -48,7 +48,7 @@ describe('every name Walnut gives a transfer folder is one the prune removes', (
   // until it gets a sample, and the sample must match TRANSFER_ENTRY.
   const SAMPLES: Record<string, string> = {
     '': 'xf-6f1c2a9e-3b4d-4c5e-8f70-1a2b3c4d5e6f',
-    'place-': 'xf-place-mw72orri-mwd15xbg',
+    'place-': 'xf-place-mab123cd-mwd15xbg',
   }
   it('enumerates the prefixes from the source', () => {
     const found = new Set<string>()
@@ -88,8 +88,8 @@ describe('pruneLocalTransfers', () => {
     // Only this test's entries count: the folder may hold another test file's.
     const before = fs.existsSync(dir) ? new Set(fs.readdirSync(dir)) : new Set<string>()
     const oldXf = entry('xf-6f1c2a9e-3b4d-4c5e-8f70-1a2b3c4d5e6f', 8)
-    const oldPlace = entry('xf-place-mw72orri-mwd15xbg', 8)
-    const freshPlace = entry('xf-place-mw72orri-mwz00000', 1)
+    const oldPlace = entry('xf-place-mab123cd-mwd15xbg', 8)
+    const freshPlace = entry('xf-place-mab123cd-mwz00000', 1)
     const staged = entry('xf-0a0a0a0a-3b4d-4c5e-8f70-1a2b3c4d5e6f', 8, '.attempt')
     const other = entry('es-6f1c2a9e-3b4d-4c5e-8f70-1a2b3c4d5e6f', 30)
     const removed = await pruneLocalTransfers()
@@ -118,7 +118,7 @@ describe('dropSourcePack', () => {
     for (const p of ['/Users/u/.open-walnut-transfers', '/Users/u/.open-walnut-transfers/xf-1', '/Users/u/work/app/pack', '/Users/u/.open-walnut-transfers/xf-1/0/pack/..']) {
       expect(await dropSourcePack(p, { sourceHost: '__local__', targetHost: 'devbox' })).toBe(false)
     }
-    expect(await dropSourcePack('~/.open-walnut-transfers/xf-place-mw72orri-mwd15xbg/2/pack', { sourceHost: 'devbox', targetHost: '__local__' })).toBe(true)
+    expect(await dropSourcePack('~/.open-walnut-transfers/xf-place-mab123cd-mwd15xbg/2/pack', { sourceHost: 'devbox', targetHost: '__local__' })).toBe(true)
     expect(await dropSourcePack('~/.open-walnut-transfers/xf-1/0/pack-again-2', { sourceHost: 'devbox', targetHost: '__local__' })).toBe(true)
     // The same folder under two names is the one the target applies.
     const same = '~/.open-walnut-transfers/xf-1/pack'

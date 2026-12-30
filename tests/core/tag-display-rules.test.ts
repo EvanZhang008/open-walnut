@@ -28,7 +28,7 @@ const rule = (pattern: string, display: TagDisplay, source: TagDisplayRule['sour
 describe('tag namespaces and patterns', () => {
   it('splits a tag at its first colon only when both sides have text', () => {
     expect(tagNamespace('severity:2')).toBe('severity');
-    expect(tagNamespace('ticket-id:c186a5a9-03f2')).toBe('ticket-id');
+    expect(tagNamespace('ticket-id:00000000-0000')).toBe('ticket-id');
     expect(tagNamespace('a:b:c')).toBe('a');
     expect(tagNamespace('urgent')).toBeUndefined();
     expect(tagNamespace(':leading')).toBeUndefined();
@@ -39,7 +39,7 @@ describe('tag namespaces and patterns', () => {
     expect(patternForTag('severity:2')).toBe('severity:*');
     expect(patternForTag('label:urgent')).toBe('label:urgent');
     expect(patternForTag('urgent')).toBe('urgent');
-    expect(tagValue('ticket:V1234567890')).toBe('V1234567890');
+    expect(tagValue('ticket:T-100001')).toBe('T-100001');
     expect(tagValue('a:b:c')).toBe('b:c');
     expect(tagValue('urgent')).toBe('urgent');
     expect(patternNamespace('severity:*')).toBe('severity');
@@ -53,7 +53,7 @@ describe('tag namespaces and patterns', () => {
     expect(normalizeTagPattern('Severity:*')).toBe('severity:*');
     // A plain word is the label it is stored as; a derived date stays a date.
     expect(normalizeTagPattern('urgent')).toBe('label:urgent');
-    expect(normalizeTagPattern('Team:Marina')).toBe('team:Marina');
+    expect(normalizeTagPattern('Team:Garden')).toBe('team:Garden');
     expect(normalizeTagPattern('created:*')).toBe('created:*');
     expect(normalizeTagPattern('my key:*')).toBeNull();
     expect(normalizeTagPattern('')).toBeNull();
@@ -105,11 +105,11 @@ describe('compileTagDisplay', () => {
 
   it('shows a ticket as its value when a plugin says so, the same for every id', () => {
     const compiled = compileTagDisplay([rule('ticket:*', 'value', 'plugin', 'ticket-runs'), rule('ticket-id:*', 'hidden', 'plugin', 'ticket-runs')]);
-    for (const tag of ['ticket:V2391099522', 'ticket:P123456789', 'ticket:D12345678']) {
+    for (const tag of ['ticket:T-100001', 'ticket:CR-100001', 'ticket:100001']) {
       expect(compiled.display(tag)).toBe('value');
     }
     expect(compiled.display('sev:2')).toBe('shown');
-    expect(shownTags(['ticket:V1', 'ticket-id:uuid', 'sev:2'], compiled)).toEqual(['ticket:V1', 'sev:2']);
+    expect(shownTags(['ticket:T1', 'ticket-id:uuid', 'sev:2'], compiled)).toEqual(['ticket:T1', 'sev:2']);
   });
 
   it('between plugins the quieter wins (hidden, then value), whatever the order', () => {
@@ -117,8 +117,8 @@ describe('compileTagDisplay', () => {
       [rule('ticket:*', 'shown', 'plugin', 'a'), rule('ticket:*', 'value', 'plugin', 'b')],
       [rule('ticket:*', 'value', 'plugin', 'b'), rule('ticket:*', 'shown', 'plugin', 'a')],
     ];
-    for (const rules of orders) expect(compileTagDisplay(rules).display('ticket:V1')).toBe('value');
-    expect(compileTagDisplay([rule('ticket:*', 'value', 'plugin', 'b'), rule('ticket:*', 'hidden', 'plugin', 'c')]).display('ticket:V1')).toBe('hidden');
+    for (const rules of orders) expect(compileTagDisplay(rules).display('ticket:T1')).toBe('value');
+    expect(compileTagDisplay([rule('ticket:*', 'value', 'plugin', 'b'), rule('ticket:*', 'hidden', 'plugin', 'c')]).display('ticket:T1')).toBe('hidden');
   });
 
   it('lets a user rule beat a plugin default, an exact tag beat its namespace, and hidden beat shown between plugins', () => {
@@ -159,7 +159,7 @@ describe('compileTagDisplay', () => {
 
   it('filters a task\'s tags in their order', () => {
     const compiled = compileTagDisplay([rule('ticket-id:*', 'hidden', 'plugin', 'ticket-runs')]);
-    expect(shownTags(['ticket:P1', 'ticket-id:uuid', 'severity:2', 'walnut:external-sessions'], compiled)).toEqual(['ticket:P1', 'severity:2']);
+    expect(shownTags(['ticket:T1', 'ticket-id:uuid', 'severity:2', 'walnut:external-sessions'], compiled)).toEqual(['ticket:T1', 'severity:2']);
     expect(shownTags(undefined, compiled)).toEqual([]);
   });
 });
@@ -179,22 +179,22 @@ describe('tag links', () => {
   });
 
   it('puts the value in, URL-encoded, in every slot', () => {
-    expect(tagHref('https://tracker.example.com/{value}', 'ticket:V1234567890')).toBe('https://tracker.example.com/V1234567890');
+    expect(tagHref('https://tracker.example.com/{value}', 'ticket:T-100001')).toBe('https://tracker.example.com/T-100001');
     expect(tagHref('https://x.example.com/?q={value}&again={value}', 'label:a b/c')).toBe('https://x.example.com/?q=a%20b%2Fc&again=a%20b%2Fc');
-    expect(tagHref('', 'ticket:V1')).toBeUndefined();
+    expect(tagHref('', 'ticket:T1')).toBeUndefined();
   });
 
   it('resolves the user over a plugin, the exact tag over its key, and the user\'s empty link takes one away', () => {
     const compiled = compileTagDisplay([], [
       link('ticket:*', 'https://plugin.example.com/{value}', 'plugin', 'ticket-runs'),
       link('ticket:*', 'https://second.example.com/{value}', 'plugin', 'other'),
-      link('ticket:V2', 'https://user.example.com/{value}', 'user'),
+      link('ticket:T2', 'https://user.example.com/{value}', 'user'),
       link('docs:*', 'https://docs.example.com/{value}', 'plugin', 'ticket-runs'),
       link('docs:*', '', 'user'),
     ]);
-    expect(compiled.linkFor('ticket:V1')).toBe('https://plugin.example.com/V1');
-    expect(compiled.linkFor('ticket:V2')).toBe('https://user.example.com/V2');
-    expect(compiled.linkRuleFor('ticket:V1')?.pluginId).toBe('ticket-runs');
+    expect(compiled.linkFor('ticket:T1')).toBe('https://plugin.example.com/T1');
+    expect(compiled.linkFor('ticket:T2')).toBe('https://user.example.com/T2');
+    expect(compiled.linkRuleFor('ticket:T1')?.pluginId).toBe('ticket-runs');
     expect(compiled.linkFor('docs:readme')).toBeUndefined();
     expect(compiled.linkRuleFor('docs:readme')?.source).toBe('user');
     expect(compiled.linkFor('sev:2')).toBeUndefined();
@@ -207,7 +207,7 @@ describe('tag links', () => {
       link('walnut:*', 'https://x.example.com/{value}', 'user'),
       { pattern: 'x:*', link: 'https://x.example.com/{value}', source: 'builtin' as 'user' },
     ]);
-    expect(compiled.linkFor('ticket:V1')).toBeUndefined();
+    expect(compiled.linkFor('ticket:T1')).toBeUndefined();
     expect(compiled.linkRuleFor('sev:2')).toBeUndefined();
     expect(compiled.linkFor('walnut:external-sessions')).toBeUndefined();
     expect(compiled.linkFor('x:1')).toBeUndefined();
@@ -215,7 +215,7 @@ describe('tag links', () => {
 
   it('leaves the display alone, and an older caller with no links compiles as before', () => {
     const compiled = compileTagDisplay([rule('ticket:*', 'value', 'plugin', 'ticket-runs')], [link('ticket:*', 'https://t.example.com/{value}', 'plugin', 'ticket-runs')]);
-    expect(compiled.display('ticket:V1')).toBe('value');
-    expect(compileTagDisplay([rule('ticket:*', 'value', 'plugin', 'ticket-runs')]).linkFor('ticket:V1')).toBeUndefined();
+    expect(compiled.display('ticket:T1')).toBe('value');
+    expect(compileTagDisplay([rule('ticket:*', 'value', 'plugin', 'ticket-runs')]).linkFor('ticket:T1')).toBeUndefined();
   });
 });

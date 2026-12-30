@@ -4,8 +4,8 @@
  * The bug it prevents: writeJsonFile() writes `.open-walnut-<hex>.tmp` beside its
  * target and renames it, so a killed process leaves the .tmp behind in a DATA
  * dir. The 30s auto-save then stages it, and a concurrent write removing it
- * mid-`git add` kills the commit with `fatal: unable to stat` — wedging the whole
- * auto-commit loop (2026-08-09).
+ * mid-`git add` kills the commit with `fatal: unable to stat`, wedging the whole
+ * auto-commit loop.
  *
  * The two properties that matter: stale orphans go, and anything that might be an
  * IN-FLIGHT write (young .tmp) or real user data stays.
@@ -59,7 +59,7 @@ describe('sweepOrphanAtomicTmpFiles', () => {
     for (const o of orphans) expect(await exists(o)).toBe(false);
   });
 
-  it('keeps a young .tmp — it may be an in-flight write by another process', async () => {
+  it('keeps a young .tmp: it may be an in-flight write by another process', async () => {
     const fresh = await makeFile(SYNC_DIR, '.open-walnut-99887766.tmp', false);
     const removed = await sweepOrphanAtomicTmpFiles();
     expect(removed).toEqual([]);
@@ -83,12 +83,12 @@ describe('sweepOrphanAtomicTmpFiles', () => {
     for (const k of keep) expect(await exists(k)).toBe(true);
   });
 
-  it('does not recurse — notes/ and plugin node_modules must never be scanned', async () => {
+  it('does not recurse: notes/ and plugin node_modules must never be scanned', async () => {
     // A .tmp nested below a swept dir stays: the sweep is non-recursive by design
-    // (WALNUT_HOME holds an entire Obsidian vault; a deep scan on every boot
-    // would be tens of thousands of stats).
+    // (WALNUT_HOME can hold a large notes tree; a deep scan on every boot
+    // would cost one stat per file).
     const nested = await makeFile(
-      path.join(WALNUT_HOME, 'notes', 'housing'),
+      path.join(WALNUT_HOME, 'notes', 'garden'),
       '.open-walnut-1a2b3c.tmp',
       true,
     );

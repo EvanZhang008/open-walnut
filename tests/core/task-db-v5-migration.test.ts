@@ -253,13 +253,13 @@ describe('promoteLegacyGroup', () => {
 
 describe('migration ⇔ pull routing parity', () => {
   const cases: Array<{ category: string; project: string; list: string }> = [
-    // The shapes that actually resurrected 'Quick Start' / 'Inbox' in prod.
+    // Shapes that can resurrect 'Quick Start' / 'Inbox' if the two routes disagree.
     { category: 'Passion', project: 'Quick Start', list: 'Passion / Quick Start' },
     { category: 'Inbox', project: 'Quick Start', list: 'Inbox / Quick Start' },
     { category: 'Inbox', project: 'Inbox', list: 'Inbox' },
     { category: 'Work', project: 'quick start', list: 'Work / quick start' },
     // …and the ordinary shapes, which must NOT be routed to Inbox.
-    { category: 'Work', project: 'VPA', list: 'Work / VPA' },
+    { category: 'Work', project: 'Bakery', list: 'Work / Bakery' },
     { category: 'Marina', project: 'Marina', list: 'Marina' },
     { category: 'Inbox', project: 'Marina', list: 'Inbox / Marina' },
     { category: 'Work', project: 'Inbox Zero', list: 'Work / Inbox Zero' },
@@ -280,7 +280,7 @@ describe('migration ⇔ pull routing parity', () => {
 
 describe('legacyListName', () => {
   it('joins a real two-level pair', () => {
-    expect(legacyListName('Work', 'VPA')).toBe('Work / VPA');
+    expect(legacyListName('Work', 'Bakery')).toBe('Work / Bakery');
   });
 
   it('collapses a degenerate pair CASE-INSENSITIVELY', () => {
@@ -294,7 +294,7 @@ describe('legacyListName', () => {
 
   it('falls back to whichever half is present', () => {
     expect(legacyListName('Work', '')).toBe('Work');
-    expect(legacyListName('', 'VPA')).toBe('VPA');
+    expect(legacyListName('', 'Bakery')).toBe('Bakery');
     expect(legacyListName('', '')).toBe('');
   });
 });

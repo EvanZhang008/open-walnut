@@ -9,8 +9,8 @@
  * One init at a time, whoever asks first, a reader or a writer (a writer waits for the init before
  * the lock, so no section holds it meanwhile). A CLI command's open, and a reopen in a running server, does
  * it all at the open, as before (a hook process opens the raw file and repairs nothing), and a host
- * replica's copy is left as it is. 2026-12-13, a leader's start on 8,853 rows: the backfill's scan held the loop
- * about 1 s, the open's TRUNCATE 341 ms after a restart left a WAL.
+ * replica's copy is left as it is. On a store of thousands of rows, the backfill's scan and the open's
+ * TRUNCATE of a WAL left by a restart would each hold the loop long enough to stall the server.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import fs from 'node:fs';
@@ -68,7 +68,7 @@ import { _resetServerRoleForTesting } from '../../src/core/server-role.js';
 import { log } from '../../src/logging/index.js';
 import type { Task } from '../../src/core/types.js';
 
-const ID_AT = '2026-04-11T02:35:42.977Z'; // the time inside the id 'mntq37r5-...'
+const ID_AT = '2026-04-01T00:00:00.000Z'; // the time inside the id 'mnfa4g00-...'
 
 /** Rows an older build left: NULL timestamps (a synced one and a local one), a plain-word tag, and a healthy row. */
 function legacyRows(): void {
@@ -79,7 +79,7 @@ function legacyRows(): void {
   try {
     const add = raw.prepare(`INSERT INTO tasks (id, title, status, phase, priority, project, source, created_at, updated_at, _synced_at, tags)
       VALUES (?, ?, 'todo', 'TODO', 'none', 'Acme', ?, ?, ?, NULL, ?)`);
-    add.run('mntq37r5-4a67', 'synced, no timestamps', 'some-provider', null, null, null);
+    add.run('mnfa4g00-4a67', 'synced, no timestamps', 'some-provider', null, null, null);
     add.run('mntq37r6-aaaa', 'local, empty timestamps', 'local', '', '', null);
     add.run('mntq37r7-bbbb', 'a plain-word tag', 'local', ID_AT, ID_AT, JSON.stringify(['urgent']));
     add.run('healthy-0001', 'healthy', 'local', '2026-01-01T00:00:00.000Z', '2026-01-02T00:00:00.000Z', JSON.stringify(['label:fine']));
@@ -137,17 +137,17 @@ describe('a server\'s start, the task store\'s open work off the loop thread', (
 
     // The open alone: nothing repaired yet.
     taskDb.getDb();
-    expect(row('mntq37r5-4a67').created_at).toBeNull();
+    expect(row('mnfa4g00-4a67').created_at).toBeNull();
     const tasks = await tm.listTasks();
     loop.stop();
 
     expect(worker.scans).toBe(1);
-    expect(row('mntq37r5-4a67')).toEqual({ created_at: ID_AT, updated_at: ID_AT, _synced_at: ID_AT, tags: null });
+    expect(row('mnfa4g00-4a67')).toEqual({ created_at: ID_AT, updated_at: ID_AT, _synced_at: ID_AT, tags: null });
     expect(row('mntq37r6-aaaa')).toMatchObject({ created_at: expect.stringMatching(/^2026-/), _synced_at: null });
     expect(row('mntq37r7-bbbb').tags).toBe(JSON.stringify(['label:urgent']));
     expect(row('healthy-0001')).toEqual({ created_at: '2026-01-01T00:00:00.000Z', updated_at: '2026-01-02T00:00:00.000Z', _synced_at: null, tags: JSON.stringify(['label:fine']) });
     // The store the start loaded holds the repaired rows.
-    expect(tasks.find((t) => t.id === 'mntq37r5-4a67')?.created_at).toBe(ID_AT);
+    expect(tasks.find((t) => t.id === 'mnfa4g00-4a67')?.created_at).toBe(ID_AT);
     expect(info.mock.calls.filter((c) => c[0] === 'task-db: backfilled NULL timestamps (LWW threshold repair)')).toHaveLength(1);
     expect(info.mock.calls.filter((c) => c[0] === 'task-db: stored tags normalized')).toHaveLength(1);
     // On this thread only the rows it named were read: never the scans of the whole table.
@@ -172,7 +172,7 @@ describe('a server\'s start, the task store\'s open work off the loop thread', (
       const raw = new Database(taskDb.TASK_DB_PATH);
       try {
         // Another process fixes one row the scan found, and an older build blanks a healthy one.
-        raw.prepare('UPDATE tasks SET created_at = ?, updated_at = ?, _synced_at = ? WHERE id = ?').run('2026-05-01T00:00:00.000Z', '2026-05-01T00:00:00.000Z', '2026-05-01T00:00:00.000Z', 'mntq37r5-4a67');
+        raw.prepare('UPDATE tasks SET created_at = ?, updated_at = ?, _synced_at = ? WHERE id = ?').run('2026-05-01T00:00:00.000Z', '2026-05-01T00:00:00.000Z', '2026-05-01T00:00:00.000Z', 'mnfa4g00-4a67');
         raw.prepare("UPDATE tasks SET updated_at = NULL WHERE id = 'healthy-0001'").run();
         raw.exec('DELETE FROM rewrite_audit');
       } finally {
@@ -190,7 +190,7 @@ describe('a server\'s start, the task store\'s open work off the loop thread', (
     const rewritten = (() => { const raw = new Database(taskDb.TASK_DB_PATH, { readonly: true }); try { return (raw.prepare('SELECT id FROM rewrite_audit ORDER BY id').all() as { id: string }[]).map((r) => r.id); } finally { raw.close(); } })();
     expect(rewritten).toEqual(['mntq37r6-aaaa', 'mntq37r7-bbbb']);
     expect(info.mock.calls.find((c) => c[0] === 'task-db: backfilled NULL timestamps (LWW threshold repair)')?.[1]).toMatchObject({ rows: 1 });
-    expect(row('mntq37r5-4a67')).toMatchObject({ created_at: '2026-05-01T00:00:00.000Z', _synced_at: '2026-05-01T00:00:00.000Z' });
+    expect(row('mnfa4g00-4a67')).toMatchObject({ created_at: '2026-05-01T00:00:00.000Z', _synced_at: '2026-05-01T00:00:00.000Z' });
     expect(row('healthy-0001').updated_at).toBeNull();
     await serverStart();
     expect(row('healthy-0001').updated_at).toBe('2026-01-01T00:00:00.000Z');
@@ -262,7 +262,7 @@ describe('a server\'s start, the task store\'s open work off the loop thread', (
     // Logged once its batches are done: the timestamps' groups; the tag line counts its own batch too.
     expect(lines[0]![1]).toMatchObject({ batches: groups.length });
     expect(info.mock.calls.find((c) => c[0] === 'task-db: stored tags normalized')?.[1]).toMatchObject({ batches: groups.length + 1 });
-    expect(row('mntq37r5-4a67').created_at).toBe(ID_AT);
+    expect(row('mnfa4g00-4a67').created_at).toBe(ID_AT);
     if (first === 'write') {
       expect((await tm.getTask('healthy-0001')).title).toBe('renamed first');
       // The write landed after the rewrite's last batch (the tag row's), never between two batches.
@@ -338,7 +338,7 @@ describe('a server\'s start, the task store\'s open work off the loop thread', (
     expect(batches).toBe(1);
     // Nothing reopened the file to repair the rest in place: no scan of the whole table on this thread.
     expect(loop.sql.filter((s) => s.includes('created_at IS NULL') && !s.includes('id = ?'))).toEqual([]);
-    expect(row('mntq37r5-4a67').created_at).toBe(ID_AT);
+    expect(row('mnfa4g00-4a67').created_at).toBe(ID_AT);
     expect(row('mntq5024-eeee').created_at).toBeNull();
   });
 
@@ -407,10 +407,10 @@ describe('a server\'s start, the task store\'s open work off the loop thread', (
 
     expect(warn.mock.calls.find((c) => c[0] === 'task store row repairs failed; what is left waits for the next start')?.[1])
       .toMatchObject({ error: expect.stringContaining('exited'), left: { owed: true, timestamps: null, tags: null } });
-    expect(row('mntq37r5-4a67').created_at).toBeNull();
+    expect(row('mnfa4g00-4a67').created_at).toBeNull();
     worker.scanFails = false;
     await serverStart();
-    expect(row('mntq37r5-4a67').created_at).toBe(ID_AT);
+    expect(row('mnfa4g00-4a67').created_at).toBe(ID_AT);
   });
 
   it('first calls that arrive together, reads and writes, share one init: one truncation, one scan, one rewrite, one seed look', async () => {
@@ -431,7 +431,7 @@ describe('a server\'s start, the task store\'s open work off the loop thread', (
       expect(answers).toHaveLength(6);
       expect(taskDb._rowRepairStatsForTesting()).toEqual({ truncations: 1, scans: 1, rewrites: 1 });
       expect(worker.seedLooks).toBe(1);
-      expect(row('mntq37r5-4a67').created_at).toBe(ID_AT);
+      expect(row('mnfa4g00-4a67').created_at).toBe(ID_AT);
       expect((await tm.getTask('mntq37r7-bbbb')).title).toBe('write 5');
     } finally {
       writer.close();
@@ -519,7 +519,7 @@ describe('a server\'s start, the task store\'s open work off the loop thread', (
 
     taskDb.getDb();
 
-    expect(row('mntq37r5-4a67').created_at).toBe(ID_AT);
+    expect(row('mnfa4g00-4a67').created_at).toBe(ID_AT);
     expect(row('mntq37r7-bbbb').tags).toBe(JSON.stringify(['label:urgent']));
     expect(worker.scans).toBe(0);
   });
@@ -532,7 +532,7 @@ describe('a server\'s start, the task store\'s open work off the loop thread', (
     await serverStart();
 
     expect(worker.scans).toBe(0);
-    expect(row('mntq37r5-4a67').created_at).toBeNull();
+    expect(row('mnfa4g00-4a67').created_at).toBeNull();
     expect(row('mntq37r7-bbbb').tags).toBe(JSON.stringify(['urgent']));
   });
 });

@@ -17,7 +17,7 @@ import { createEnvelopeKit } from '../../src/core/peers/envelope-kit.js'
 import { isPersonSendSource, REOPENING_SEND_SOURCES } from '../../src/core/phase.js'
 
 describe('waitExitCause', () => {
-  // 2026-11-25: a reflection correction ended a parked lead's wait. Every source the org's own code
+  // A reflection correction must not end a parked lead's wait. Every source the org's own code
   // sends with (an org node is often WAITING) only interrupts: a new one must be listed.
   it('every source the org code sends with only interrupts a wait', async () => {
     const { readFileSync, readdirSync, statSync } = await import('node:fs')
@@ -139,7 +139,7 @@ describe('a standing routine\'s fire turn', () => {
 
 describe('classifyInjectedLine: the stream\'s copy of a delivered line says whose turn it is', () => {
   const kit = createEnvelopeKit()
-  const sender = { title: 'Lead', shortId: '0b253ffe', sessionId: '0b253ffe-1d5f-445d-aada-a7b5b5fb5a14', taskId: 'lead-1', host: 'local' }
+  const sender = { title: 'Lead', shortId: '00000001', sessionId: '00000001-0000-4000-8000-000000000001', taskId: 'lead-1', host: 'local' }
   const notice = (attrs: Record<string, string>) => kit.buildWalnutMessage({ kind: 'notification', attrs: { from: 'Walnut', ...attrs }, body: 'a notice' })
   const hint = '<system-reminder>\nWalnut (reply-language): answer in English.\n</system-reminder>'
 

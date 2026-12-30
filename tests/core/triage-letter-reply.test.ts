@@ -85,12 +85,12 @@ const isTriageTask = async (taskId: string): Promise<boolean> =>
 
 async function decisionLetter(
   sender: LetterSender,
-  subject = 'The platform list wants an owner for the migration window',
+  subject = 'The garden list wants an owner for the seed order',
 ): Promise<LetterRecord> {
   return await sendLetter({
     subject,
     type: 'action_required',
-    markdown: 'Two messages on the platform list ask who owns the migration window.',
+    markdown: 'Two messages on the garden list ask who owns the seed order.',
     actions: [
       { id: 'make-task', label: 'Make a task' },
       { id: 'reply-for-me', label: 'Reply for me' },
@@ -207,8 +207,8 @@ describe('the human taps a button on a triage decision letter', () => {
 describe('a decision a later run has taken over is withdrawn', () => {
   it('retires the earlier run\'s unanswered decisions and keeps this run\'s', async () => {
     const stale = await decisionLetter(triageSender(OLD_RUN_SID, OLD_RUN_TASK), 'Unsubscribe from the weekly digest?');
-    const staleToo = await decisionLetter(triageSender(OLD_RUN_SID, OLD_RUN_TASK), 'File the RFC thread under CIS?');
-    const mine = await decisionLetter(triageSender(RUN_SID, RUN_TASK), 'Who owns the migration window?');
+    const staleToo = await decisionLetter(triageSender(OLD_RUN_SID, OLD_RUN_TASK), 'File the shelf label thread under Library?');
+    const mine = await decisionLetter(triageSender(RUN_SID, RUN_TASK), 'Who owns the seed order?');
 
     const result = await withdrawSupersededTriageLetters({ keepSessionId: RUN_SID, isTriageTask });
 

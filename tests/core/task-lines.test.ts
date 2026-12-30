@@ -24,11 +24,11 @@ const LINE_SOURCES: Record<string, { input: Partial<UserStatusInput>; kind: Line
   processStatus: { input: { processStatus: 'running' }, kind: 'turn', state: 'working' },
   ownWorkTriggers: { input: { ownWorkTriggers: ['Results of my test run'] }, kind: 'own', state: 'working' },
   outliving: { input: { outliving: ['background'] }, kind: 'own', state: 'working' },
-  triggers: { input: { triggers: ['Rollout pipeline watch'] }, kind: 'watch', state: 'waiting' },
+  triggers: { input: { triggers: ['Oven timer watch'] }, kind: 'watch', state: 'waiting' },
   schedules: { input: { schedules: [{ name: 'Nightly digest', nextAt: later(3_600_000) }] }, kind: 'schedule', state: 'waiting' },
   waitingOnTasks: { input: { waitingOnTasks: ['Review: the diff'] }, kind: 'reply', state: 'waiting' },
   workersAtWork: { input: { workersAtWork: ['Review: the diff'] }, kind: 'subtask', state: 'waiting' },
-  report: { input: { report: rep({ state: 'waiting', waiting_kind: 'outside', waiting_on: 'The vendor\'s reply' }) }, kind: 'wait', state: 'waiting' },
+  report: { input: { report: rep({ state: 'waiting', waiting_kind: 'outside', waiting_on: 'The bakery\'s reply' }) }, kind: 'wait', state: 'waiting' },
 }
 /** Fields it reads that make no line of their own, and why. */
 const NOT_A_LINE: Record<string, string> = {
@@ -41,31 +41,31 @@ const NOT_A_LINE: Record<string, string> = {
 }
 
 describe('a task\'s lines', () => {
-  it('a deploy task: its yes, two watches and the reply it waits on are four lines, and it is Needs you', () => {
+  it('one task: its yes, two watches and the reply it waits on are four lines, and it is Needs you', () => {
     const input: UserStatusInput = {
       phase: 'IN_PROGRESS', hasSession: true, processStatus: 'idle', hasLeader: true,
-      triggers: ['Storage service rollout', 'Staging approval'], waitingOnTasks: ['the partner engineer'],
-      report: rep({ state: 'needs', ask: 'May I ask a colleague in the team channel why the test keeps failing?' }),
+      triggers: ['Shelf labels rollout', 'Timer approval'], waitingOnTasks: ['the village librarian'],
+      report: rep({ state: 'needs', ask: 'May I repaint the shed door before the seed list is finished?' }),
     }
     // Its own ask is its Action needed item (applyActions makes it one): the line points at it.
     const status = statusOf(input)
     const lines = taskLines(input, status, NOW)
     expect(lines.map((l) => [l.kind, l.state, l.what])).toEqual([
-      ['ask', 'needs', 'May I ask a colleague in the team channel why the test keeps failing?'],
-      ['watch', 'waiting', 'Storage service rollout'],
-      ['watch', 'waiting', 'Staging approval'],
-      ['reply', 'waiting', 'A reply from the partner engineer'],
+      ['ask', 'needs', 'May I repaint the shed door before the seed list is finished?'],
+      ['watch', 'waiting', 'Shelf labels rollout'],
+      ['watch', 'waiting', 'Timer approval'],
+      ['reply', 'waiting', 'A reply from the village librarian'],
     ])
     expect(lines[0].item).toBe(status.actions?.[0]?.id)
     expect(aggregateLines(lines)).toBe('needs')
     expect(status.state).toBe('needs')
     // Answered: the same task is Waiting, and its lines name what on.
-    const after = { ...input, report: rep({ state: 'waiting', waiting_kind: 'task', waiting_on: 'The partner engineer\'s reply' }) }
+    const after = { ...input, report: rep({ state: 'waiting', waiting_kind: 'task', waiting_on: 'The village librarian\'s reply' }) }
     const s2 = statusOf(after)
     const l2 = taskLines(after, s2, NOW)
     expect(s2.state).toBe('waiting')
     expect(aggregateLines(l2)).toBe('waiting')
-    expect(l2.map((l) => l.what)).toEqual(expect.arrayContaining(['Storage service rollout', 'Staging approval', 'The partner engineer\'s reply']))
+    expect(l2.map((l) => l.what)).toEqual(expect.arrayContaining(['Shelf labels rollout', 'Timer approval', 'The village librarian\'s reply']))
   })
 
   it('every input that makes a line makes its own kind of line', () => {
@@ -88,8 +88,8 @@ describe('a task\'s lines', () => {
     const extras: Partial<UserStatusInput>[] = [
       {}, ...Object.values(LINE_SOURCES).map((c) => c.input),
       { report: rep({ state: 'needs', ask: 'Pick A or B?' }) }, { report: rep({ state: 'needs' }) },
-      { report: rep({ state: 'done' }) }, { openLetter: 'Approve the quota raise' }, { hasLeader: true },
-      { processStatus: 'error', errorMessage: 'API Error: 401 invalid api key' }, { hostDown: 'clouddev' },
+      { report: rep({ state: 'done' }) }, { openLetter: 'Approve the rye order' }, { hasLeader: true },
+      { processStatus: 'error', errorMessage: 'API Error: 401 invalid api key' }, { hostDown: 'box-one' },
       { usageLimit: { state: 'waiting', engine: 'claude', window: 'five_hour', resetsAt: later(3_600_000), dueAt: later(3_660_000) } as UserStatusInput['usageLimit'] },
     ]
     const wrong: string[] = []

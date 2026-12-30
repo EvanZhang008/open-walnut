@@ -118,9 +118,9 @@ describe('bus collector', () => {
     // Documented intent, and the reason the panel says "agents can run in
     // parallel": each session reports the WALL TIME OF ITS OWN TURN
     // (result.duration_ms), so two agents working the same hour on one task
-    // legitimately bank two hours. This is what made a task read 8h57m of agent
-    // time on a day the human touched it for two minutes — the number is real,
-    // it just is not the human's day, which is why it is labelled and secondary.
+    // legitimately bank two hours. A task's agent time can therefore far exceed
+    // the human time spent on it in the same day. The number is correct, but it
+    // does not measure the human's day, so it is labelled and secondary.
     startAgentTimeCollector();
     const hour = 60 * 60_000;
     bus.emit(EventNames.SESSION_RESULT, { sessionId: 'sess-par-1111', taskId: 't_parallel', result: 'ok', duration: hour, turnGen: 1 }, ['web-ui']);

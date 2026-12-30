@@ -1,9 +1,9 @@
 /**
- * Meeting attendance from calls (the user's rule, all their meetings run on a
- * call): a call means attended, minus other work during it; no call means not
- * attended when it is a recurring meeting never on a call or other work filled
- * it, and needs confirmation when nothing was recorded; no call data means
- * unknown. The user's own answer wins and is kept on this Mac.
+ * Meeting attendance derived from calls, which are the evidence that a meeting
+ * took place: a call means attended, minus other work during it; no call means
+ * not attended when it is a recurring meeting never on a call or other work
+ * filled it, and needs confirmation when nothing was recorded; no call data
+ * means unknown. An explicit answer wins and is kept on the local machine.
  */
 
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -207,21 +207,21 @@ describe('mergeDay with calls', () => {
   })
 
   it('one call is one meeting: it stays the meeting it started in, past the calendar end', () => {
-    // 2026-10-05: one Zoom call 11:00-12:37 under an 11:00-12:00 slot, a 12:00 meeting after it.
+    // One call outlasts its own slot and runs through the whole of the next meeting's slot.
     const out = merge([
       cal('Alpha review', t(5, 11), t(5, 12), 'E-a'),
       cal('Beta review', t(5, 12), t(5, 12, 30), 'E-b'),
-      seg('calls', 'call', 'Zoom call', t(5, 11), t(5, 12, 37)),
-    ], ctx({ sessions: [[t(5, 11), t(5, 12, 37)]] }))
+      seg('calls', 'call', 'Zoom call', t(5, 11), t(5, 12, 40)),
+    ], ctx({ sessions: [[t(5, 11), t(5, 12, 40)]] }))
     const plan = Object.fromEntries(out.plan.map((p) => [p.title, p]))
-    expect(plan['Alpha review']).toMatchObject({ attendance: 'attended', callMin: 97, attendedMin: 97, overrunMin: 37 })
+    expect(plan['Alpha review']).toMatchObject({ attendance: 'attended', callMin: 100, attendedMin: 100, overrunMin: 40 })
     // The next meeting had no call of its own: Alpha's call ran on through it.
     expect(plan['Beta review']).toMatchObject({ attendance: 'needs_confirmation', callMin: 0 })
-    expect(out.summary).toMatchObject({ callMin: 97, adHocCallMin: 0, attendedMeetingMin: 97 })
+    expect(out.summary).toMatchObject({ callMin: 100, adHocCallMin: 0, attendedMeetingMin: 100 })
   })
 
   it('joining the next meeting starts a new call, and that one is the next meeting\'s', () => {
-    // 2026-10-09: back-to-back meetings, the call app's assertions split five seconds apart.
+    // A gap of a few seconds between the call app's assertions is enough to separate two calls.
     const sessions: Array<[number, number]> = [[t(5, 10), t(5, 10, 45)], [t(5, 10, 45) + 5_000, t(5, 11, 10)]]
     const out = merge([
       cal('Alpha review', t(5, 10), t(5, 10, 30), 'E-a'),

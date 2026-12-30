@@ -45,7 +45,7 @@ describe('isSearchArtifact — the search feature must not index its own queries
     title: 'Search query: walnut ios app',
     project: 'Ask Walnut',
     tags: [SEARCH_ASK_TAG],
-    updated_at: '2026-09-21T02:40:36.885Z',
+    updated_at: '2026-01-01T12:01:00.000Z',
     ...overrides,
   } as Task);
 
@@ -73,8 +73,8 @@ describe('isSearchArtifact — the search feature must not index its own queries
       claudeSessionId: '00000000-0000-4000-8000-000000000001',
       title: 'Search query: walnut ios app',
       project: 'Ask Walnut',
-      startedAt: '2026-09-21T02:40:25.646Z',
-      lastActiveAt: '2026-09-21T02:40:36.885Z',
+      startedAt: '2026-01-01T12:00:00.000Z',
+      lastActiveAt: '2026-01-01T12:01:00.000Z',
     } as SessionRecord;
     expect(sessionToDoc({ session, task: askTask() })).toBeNull();
     // Same session, ordinary owning task: indexed as usual.

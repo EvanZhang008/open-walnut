@@ -1,8 +1,8 @@
 /**
  * The cloud companion's real use, counted on the Mac (src/core/usage-watch/companion-uses.ts).
  *
- * 2026-11-24: GET /api/v1/sessions/:id/transcript, how the phone reads a chat, had no row in a
- * week: the companion answers it itself, and real use ran only on the Mac.
+ * The companion answers some requests itself, such as GET /api/v1/sessions/:id/transcript, how the
+ * phone reads a chat. The Mac never sees them, so the box must report them or they go uncounted.
  *
  * Pinned:
  *   - the box: its recorder hands the minute's rows to the outbox, not to a file; a batch whose answer
@@ -161,10 +161,10 @@ describe('the Mac', () => {
 
   it('refuses a row that is not one the recorder writes, alone', async () => {
     const bad: unknown[] = [
-      row('GET /api/v1/notes/My diary.md', 1),
+      row('GET /api/v1/notes/Seed list.md', 1),
       row('GET /etc/passwd', 1),
-      row('GET /api/v1/notes/marina-2031-recipes', 1),
-      row('GET /api/v1/sessions/5f1c2a77-0b2e-4d43-9c55-2f6ad3e0c1ab/transcript', 1),
+      row('GET /api/v1/notes/garden-2031-seedbed', 1),
+      row('GET /api/v1/sessions/0000aaaa-0000-4000-8000-00000000000a/transcript', 1),
       row(TRANSCRIPT, 1, HOUR - 9 * 24 * H),
       row(TRANSCRIPT, 1, HOUR + 30_000),
       { ...row(TRANSCRIPT, 1), agg: { ...emptyAgg(), calls: -1 } },
@@ -201,7 +201,7 @@ describe('through the real request logger on the box', () => {
     const server = await new Promise<import('node:http').Server>((r) => { const s = app.listen(0, () => r(s)) })
     try {
       const port = (server.address() as { port: number }).port
-      for (const p of ['/sessions/5f1c2a77-0b2e-4d43-9c55-2f6ad3e0c1ab/transcript?rich=1', '/tasks', '/skills', '/search?q=x', '/notes']) {
+      for (const p of ['/sessions/0000aaaa-0000-4000-8000-00000000000a/transcript?rich=1', '/tasks', '/skills', '/search?q=x', '/notes']) {
         await fetch(`http://127.0.0.1:${port}/api/v1${p}`).then((r) => r.arrayBuffer())
       }
       await vi.waitFor(() => { flushUsage(); expect(seen.map((r) => r.name)).toContain('GET /api/v1/skills') })

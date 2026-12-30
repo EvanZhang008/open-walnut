@@ -9,21 +9,21 @@ describe('normalizeLedgerDesc', () => {
   });
 
   it('keeps CJK intact', () => {
-    expect(normalizeLedgerDesc('研究 agent sdk 的用法')).toBe('研究 agent sdk 的用法');
+    expect(normalizeLedgerDesc('整理 seed list 的顺序')).toBe('整理 seed list 的顺序');
   });
 });
 
 describe('titleNeedsDesc', () => {
   it('short/cryptic titles need a generated one-liner', () => {
     expect(titleNeedsDesc('Q3b')).toBe(true);
-    expect(titleNeedsDesc('看一看agent sdk')).toBe(true);
+    expect(titleNeedsDesc('浇一浇rose bed')).toBe(true);
     expect(titleNeedsDesc('Nr4')).toBe(true);
   });
 
   it('long self-explanatory titles do not (saves the Haiku call)', () => {
     expect(titleNeedsDesc('Fix the session panel scroll jump when a new streaming block arrives mid-turn')).toBe(false);
     // CJK chars count as words: a long Chinese sentence is self-explanatory.
-    expect(titleNeedsDesc('以后的AI不再需要人工确认每条消息的通知级别')).toBe(false);
+    expect(titleNeedsDesc('给村图书馆的AI书架标签重新排序并检查还书箱')).toBe(false);
   });
 
   it('empty title never triggers generation', () => {
