@@ -208,7 +208,8 @@ describe('the place is taken again by the one settling rule, never by a wait of 
   it('the rule ends on his input, when the list is drawn, and at its bound', () => {
     const focus = src('thread-focus.ts')
     const rule = focus.slice(focus.indexOf('export function whileSettling'), focus.indexOf('function scrollToTop'))
-    expect(rule).toMatch(/untilHisInput\(\(\) => stop\(\)\)/)
+    // One that picks no place while his card is a title still ends it as that card is drawn (settling-waits-for-the-card.test.ts).
+    expect(rule).toContain('untilHisInput((e) => (waits?.(e) ? (acted = true) : stop()))')
     expect(rule).toMatch(/querySelector\(STAND_IN\) && Date\.now\(\) - from < FILLING_MAX_MS/)
     expect(rule).toMatch(/setTimeout\(ends, SETTLE_MS\)/)
     // The card brought to the top is held by the same rule, with no loop of its own.

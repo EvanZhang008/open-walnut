@@ -104,6 +104,9 @@ describe('room at an edge of a box', () => {
     expect(hook).toContain('const wants = own ? slackStep(room.top.px, raw) : held.read ? (roomStays(box) ? keptStep : standInStep)(room.top.px, raw) : { slack: room.top.px, scrollTop: raw };')
     expect(hook.match(/slackStep\(/g)).toHaveLength(1)
     expect(hook).toContain('stillRef.current && !!partsRef.current && !roomIsHis.current && room.top.px > Math.max(0, box.scrollTop);')
+    // A list too short to scroll past that room: it goes as he leaves the page, by either way out, with no glide.
+    expect(hook).toContain('if (!roomStays(box) || room.top.px <= box.scrollHeight - box.clientHeight) return;')
+    expect(hook.match(/roomGoesUnseen\(box\)/g)).toHaveLength(2)
     // Every keep reads the rows at rest (one read of the row list for the whole look), and a glide due starts after the row is picked.
     expect(hook).toMatch(/atRest\(glides\.current, \(\) => inOneLook\(\(\) => keepAt\(box, from, his\)\)\);[\s\S]{0,200}glides\.current = glideOn\(glides\.current, box, shift\)/)
     // A new glide starts where the rows are drawn: one still playing carries its offset into it.

@@ -45,7 +45,7 @@ export function missingStays(m: AckStays, live: readonly OrgThread[] | null): st
  */
 export function withHeldRows(live: OrgThread[] | null, read: ReadonlyMap<string, OrgThread>, m: AckStays): OrgThread[] | null {
   if (!live || !read.size) return live;
-  const extra = [...read].filter(([id, t]) => { const s = m.stays.get(id); return t.id === id && !!s && !rowOf(live, s.row); }).map(([id, t]) => { const s = m.stays.get(id)!; return s.gone ? asLeftHere(s.row, t) : t; });
+  const extra = [...read].filter(([id, t]) => { const s = m.stays.get(id); return t.id === id && !!s && !rowOf(live, s.row); }).map(([id, t]) => { const s = m.stays.get(id)!; return asLeftHere(s.row, t); });
   return extra.length ? [...live, ...extra] : live;
 }
 

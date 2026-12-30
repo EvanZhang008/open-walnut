@@ -9,8 +9,9 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, it, expect } from 'vitest'
+import { parseHTML } from 'linkedom'
 import { PLACES_MAX, enteringNow, restoredTop } from '../../web/src/components/org/thread-cards-tree-model'
-import { PARTS_MAX, nearestParts, standingPart } from '../../web/src/components/org/view-place-parts'
+import { PARTS_MAX, nearestParts, standingPart, standsNow } from '../../web/src/components/org/view-place-parts'
 import { isHisScrollOf } from '../../web/src/hooks/scroll-jump'
 import { PLACES_KEY, PLACES_WRITE_MS, listKeyOf, parsePlaces, placeStore, placesText } from '../../web/src/components/org/thread-place-store'
 
@@ -235,4 +236,14 @@ describe('what he saw inside a card, as the list is drawn again', () => {
     expect(drawn({ c: { top: 10, line: true } })!.offset).toBe(360)
   })
   it('with none of them drawn, there is none', () => { expect(drawn({})).toBeNull() })
+  // 2026-12-30: the list came back in another order. The card he read was a title still, a part of another card was drawn, and he was taken there.
+  it('while the card he read is a title that waits, no part of another card stands for it', () => {
+    const { document } = parseHTML('<ul><li id="read" class="org-thread is-soon"></li><li id="other" class="org-thread"><div data-testid="org-thread-entry" data-entry="b"></div></li></ul>')
+    for (const el of document.querySelectorAll('*')) Object.assign(el, { getClientRects: () => [{}], getBoundingClientRect: () => ({ top: 700, bottom: 900, height: 200 }) })
+    const root = document.querySelector('ul')!, rows = ['read', 'other'].map((id) => ({ id, owner: undefined, el: document.getElementById(id)! }))
+    const parts = [{ id: 'read', key: 'a', offset: 300 }, { id: 'other', key: 'b', offset: 20 }]
+    expect(standsNow(parts, root, rows, 100, 800)).toBeNull()
+    rows[0]!.el.classList.remove('is-soon')
+    expect(standsNow(parts, root, rows, 100, 800), 'drawn, with that part gone from it: the next one seen').toEqual({ top: 600, offset: 20 })
+  })
 })

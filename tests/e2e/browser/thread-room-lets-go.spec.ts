@@ -33,7 +33,8 @@ const SECOND = 'thirty centimetres apart, under a thin layer of soil.'
 const made: string[] = []
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const SERVER_ON = { threads_kept_by_walnut: true, threads_reply_tag: true, threads_one_matter: true, threads_reply_is_card: true, threads_card_stream: true, threads_modes: true }
-const PAGE_FLAGS = { threads_close_motion: false, threads_fold_by_state: true }
+// threads_ack_clear: with it a card past its turn stands till he leaves the page (turn-groups.ts); without it, till his next press in the list.
+const PAGE_FLAGS = { threads_close_motion: false, threads_fold_by_state: true, threads_ack_clear: true }
 let releaseServer: RestoreServerFlags | null = null
 const gates = gateFiles(STAMP)
 
@@ -83,7 +84,7 @@ for (const where of [
   { surface: 'Threads only', width: 800 },
   { surface: 'the pane beside the chat', width: 800 },
 ] as const) {
-  test(`${where.surface} at ${where.width} wide: a card that folds by itself at a reply's end leaves no room above the rows`, async ({ page, request }) => {
+  test(`${where.surface} at ${where.width} wide: a card that left its group at a reply's end leaves no room above the rows`, async ({ page, request }) => {
     const pageErrors: string[] = []
     page.on('pageerror', (e) => pageErrors.push(e.message))
     await page.setViewportSize({ width: where.width, height: 860 })
@@ -138,6 +139,8 @@ for (const where of [
     // It is in the group of those waiting (the list is grouped by state as on the Org page with every
     // group folding: thread-list-place.ts), that group folded; the answered card stands.
     await expect(list.locator('[data-testid="org-thread-group"][data-group="waiting"]')).toHaveAttribute('data-open', 'false', { timeout: 30_000 })
+    // With the Hide all key no clock takes the line it left there (MoveNote `kept`): he does, by a key, the pointer where it rests.
+    await working.getByTestId('org-thread-move-close').press('Enter')
     await expect(working, 'its head left with it').toHaveCount(0)
     await expect(list.locator('[data-testid="org-thread"]')).toHaveCount(1, { timeout: 30_000 })
     await page.waitForTimeout(1500)

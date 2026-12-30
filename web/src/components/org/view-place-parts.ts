@@ -7,6 +7,7 @@
 import { pinOf } from '@/hooks/scroll-anchor-field';
 import { drawn } from '@/hooks/scroll-anchor-rows';
 import type { PlacedPart, ViewPlace } from './thread-cards-tree-model';
+import { STAND_IN } from './thread-list-read';
 
 /** How far under the view's top a line stands whose part began above it: clear of a pinned card name. */
 const LINE_IN_PX = 48;
@@ -93,6 +94,10 @@ function partNow(root: Element, rows: readonly PlaceRow[], p: PlacedPart): { el:
   return el ? { el, line: true } : null;
 }
 
-/** The part of `parts` the view comes back at, in the list `root` as its `rows` are drawn now (standingPart); null when none of them is. */
+/**
+ * The part of `parts` the view comes back at, in the list `root` as its `rows` are drawn now (standingPart); null when none of them is, and
+ * while the card he read is still a title that waits (cards-soon.tsx): that title stands for it. A part of another card came first then:
+ * in a list whose order had changed that card stood elsewhere, and a press before the rest was drawn left him there (2026-12-30: 613 px).
+ */
 export const standsNow = (parts: readonly PlacedPart[], root: Element, rows: readonly PlaceRow[], edge: number, height: number): ReturnType<typeof standingPart> =>
-  standingPart(parts, (p) => { const now = partNow(root, rows, p); return now && { top: (now.row ? fieldAt(now.el, now.row, Infinity).top : now.el.getBoundingClientRect().top) - edge, line: now.line }; }, height);
+  parts[0] && rows.find((r) => r.id === parts[0]!.id && r.owner === parts[0]!.owner)?.el.matches(STAND_IN) ? null : standingPart(parts, (p) => { const now = partNow(root, rows, p); return now && { top: (now.row ? fieldAt(now.el, now.row, Infinity).top : now.el.getBoundingClientRect().top) - edge, line: now.line }; }, height);

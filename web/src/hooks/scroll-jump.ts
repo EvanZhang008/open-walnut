@@ -137,14 +137,16 @@ export function jumpHoldOf(box: Element, rows: string, el: Element): JumpHold & 
  * Calls `end` at his first input that ends a jump's hold, by the keeper's own rule (stepJump over the
  * keeper's SCROLL_INPUT_EVENTS: a wheel, a key, a press, a touch, a pointer moved off where it rests).
  * `restart` forgets where the pointer rests, as the keeper does at a jump to a new element: called at
- * the writer's first jump, both read the pointer's place from the same move. `stop` detaches.
+ * the writer's first jump, both read the pointer's place from the same move. `stop` detaches. `end`
+ * is handed the input, and answers true when it ends nothing yet: the next one is asked of it again.
  */
-export function untilHisInput(end: () => void): { restart: () => void; stop: () => void } {
+export function untilHisInput(end: (e: Event) => unknown): { restart: () => void; stop: () => void } {
   let j: JumpHold<null> | null = { el: null, x: null, y: null };
   const stop = () => { for (const t of SCROLL_INPUT_EVENTS) window.removeEventListener(t, on, true); };
   const on = (e: Event) => {
     j = stepJump(j, jumpInput(e));
-    if (!j) { stop(); end(); }
+    if (j) return;
+    if (end(e) === true) j = { el: null, x: null, y: null }; else stop();
   };
   for (const t of SCROLL_INPUT_EVENTS) window.addEventListener(t, on, { capture: true, passive: true });
   return { restart: () => { if (j) j = { el: null, x: null, y: null }; }, stop };

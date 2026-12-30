@@ -221,13 +221,15 @@ export function recordAsked<T extends { id: string }>(list: readonly T[], thread
  * writer's first jump). Returns the stop; `ended` runs once, however it ends. `align` runs inside
  * the observer's delivery and writes a scroll and a card's scroll margin; telling a box's keeper
  * there lets it give back the room it kept in that box (its padding), so a writer tells it only
- * right before a write that moves the box.
+ * right before a write that moves the box. `waits`: what he reads has not had its place yet, so this input of his (none: any)
+ * is no choice of another one; `align` runs once more as it is drawn, and that input ends it then.
  */
-export function whileSettling(root: HTMLElement, align: (his: { restart: () => void }) => void, ended?: () => void, also: readonly Element[] = []): () => void {
-  let over = false;
-  const his = untilHisInput(() => stop());
-  let raf = requestAnimationFrame(() => { raf = requestAnimationFrame(() => align(his)); });
-  const ro = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => align(his));
+export function whileSettling(root: HTMLElement, align: (his: { restart: () => void }) => void, ended?: () => void, also: readonly Element[] = [], waits?: (e?: Event) => boolean): () => void {
+  let over = false, acted = false;
+  const his = untilHisInput((e) => (waits?.(e) ? (acted = true) : stop()));
+  const step = () => { align(his); if (acted && !waits!()) stop(); };
+  let raf = requestAnimationFrame(() => { raf = requestAnimationFrame(step); });
+  const ro = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(step);
   ro?.observe(root);
   for (const el of also) ro?.observe(el);
   const stop = () => {

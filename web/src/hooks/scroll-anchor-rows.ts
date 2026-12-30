@@ -250,14 +250,14 @@ export interface PartHold { node: Node; offset: number; top: number; /** His fie
 const PART_NAME = 'data-request';
 
 /**
- * The part of `row` that stands now where `h`, drawn anew, stood: the one of its name, as tall or taller. The line he pressed is
+ * The part of `row` that stands now where `h`, drawn anew, stood: the only one of its name, as tall or taller. The line he pressed is
  * another element once open, and held by what stood at the middle under it, it went up by all that opened (2026-12-30: 205 px).
  * One that got shorter folded away: what he reads under it holds then.
  */
 function openedAgain(h: PartHold, row: Element): Element | null {
   if (!h.name || h.tall === undefined) return null;
-  const now = Array.from(row.querySelectorAll(`[${PART_NAME}]`)).find((p) => p.getAttribute(PART_NAME) === h.name && hasBox(p));
-  return now && now.getBoundingClientRect().height >= h.tall ? now : null;
+  const same = Array.from(row.querySelectorAll(`[${PART_NAME}]`)).filter((p) => p.getAttribute(PART_NAME) === h.name && hasBox(p)), now = same[0];
+  return now && same.length === 1 && now.getBoundingClientRect().height >= h.tall ? now : null;
 }
 
 /**

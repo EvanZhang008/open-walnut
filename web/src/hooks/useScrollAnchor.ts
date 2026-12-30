@@ -152,8 +152,9 @@ export function useScrollAnchor(ref: RefObject<HTMLElement | null>, rows: string
   // The room kept at the top and at the bottom for the row being read (edgeRoom). Only a box with
   // `reading` ever makes any: every other box keeps its layout.
   const room = useRef({ top: edgeRoom('paddingTop'), bottom: edgeRoom('paddingBottom') }).current;
-  // An act of his made that room: it goes as he leaves the rows. Room that news made stays in his sight till he has scrolled past
-  // it: let go as his pointer left for the chat, it took the lines he read up with it (2026-12-30: 10.5 px, and up to a card's height).
+  // An act of his made that room, all of it: it goes as he leaves the rows. Room that news made stays in his sight till he has scrolled
+  // past it, or, in a list too short for that, till he leaves the page (roomGoesUnseen): let go as his pointer left for the chat, it took
+  // the lines he read up with it (2026-12-30: 10.5 px, and up to a card's height).
   const roomIsHis = useRef(false);
   const roomStays = (box: HTMLElement): boolean => stillRef.current && !!partsRef.current && !roomIsHis.current && room.top.px > Math.max(0, box.scrollTop);
   // The person at the box since when (a hold), and the scroll this hook wrote last (its own, not theirs).
@@ -230,6 +231,14 @@ export function useScrollAnchor(ref: RefObject<HTMLElement | null>, rows: string
     trimBelow(box);
     const now = rowsTop(box);
     if (was !== null && now !== null) glideDue.current += was - now;
+  };
+  // He does not see the page: room that no scroll of his could ever pass goes now, and what stands then is where he is.
+  const roomGoesUnseen = (box: HTMLElement) => {
+    if (!roomStays(box) || room.top.px <= box.scrollHeight - box.clientHeight) return;
+    anchor.current = null;
+    room.top.set(box, 0);
+    trimBelow(box);
+    glideDue.current = 0;
   };
   // Whether the box sat at the end of its range as `a` was picked, and when (enginePull).
   const stampEnd = (box: HTMLElement, a: Anchor | null) => {
@@ -363,7 +372,7 @@ export function useScrollAnchor(ref: RefObject<HTMLElement | null>, rows: string
         const more = wants.slack > room.top.px + ANCHOR_SLOP_PX || roomBelow(wants.scrollTop, end) > room.bottom.px + ANCHOR_SLOP_PX;
         const seen = !more || rowInSight(due, now, sightOf(box));
         const step = seen ? wants : { slack: 0, scrollTop: Math.min(wants.scrollTop, end) };
-        if (step.slack > room.top.px && (room.top.px === 0 || laysOut())) roomIsHis.current = laysOut();
+        if (step.slack > room.top.px + (room.top.px && ANCHOR_SLOP_PX)) roomIsHis.current = laysOut() && (room.top.px === 0 || roomIsHis.current);
         room.top.set(box, step.slack);
         roomFor(box, step.scrollTop, roomBelow(step.scrollTop, end));
         write(box, step.scrollTop);
@@ -434,6 +443,7 @@ export function useScrollAnchor(ref: RefObject<HTMLElement | null>, rows: string
   useEffect(() => shownSignal?.watch((shown) => {
     const box = attached.current?.box;
     if (!shown || !box?.isConnected) return;
+    roomGoesUnseen(box);
     before.current = null;
     keep(box, 'commit');
   }), [shownSignal, keep]);
@@ -596,6 +606,8 @@ export function useScrollAnchor(ref: RefObject<HTMLElement | null>, rows: string
     box.addEventListener(SCROLL_JUMP_EVENT, onJump);
     box.addEventListener(SCROLL_RELAID_EVENT, onRelaid);
     box.addEventListener(SCROLL_HOLD_EVENT, onHold);
+    const onHidden = () => { if (document.visibilityState === 'hidden' && !away() && !standsDown(box)) roomGoesUnseen(box); };
+    if (stillRef.current) document.addEventListener('visibilitychange', onHidden);
     // Fires after layout and before paint, so a correction from here is never drawn as a jump. A
     // scroll changes no size, so the correction cannot feed this observer back.
     // The keep writes inside this delivery, before the paint: the scroll, and the room for the row read, a
@@ -667,6 +679,7 @@ export function useScrollAnchor(ref: RefObject<HTMLElement | null>, rows: string
         box.removeEventListener(SCROLL_JUMP_EVENT, onJump);
         box.removeEventListener(SCROLL_RELAID_EVENT, onRelaid);
         box.removeEventListener(SCROLL_HOLD_EVENT, onHold);
+        document.removeEventListener('visibilitychange', onHidden);
         jumped.current = null;
         for (const t of SCROLL_INPUT_EVENTS) window.removeEventListener(t, onInput, true);
         for (const t of HIS_ACT_EVENTS) window.removeEventListener(t, onAct, true);

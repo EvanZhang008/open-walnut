@@ -42,7 +42,7 @@ import { useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type Re
 import type { OrgThread } from '@/api/org-threads';
 import { useExperimental } from '@/hooks/useExperimental';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
-import { tellKeeperOf, tellKeepersMoved, untilHisScroll } from '@/hooks/scroll-jump';
+import { isHisScrollOf, tellKeeperOf, tellKeepersMoved, untilHisScroll } from '@/hooks/scroll-jump';
 import { scrollBoxOf } from '@/utils/open-at-newest';
 import { markProgrammaticScroll } from '@/utils/programmatic-scroll';
 import { usePageViewOf } from '@/utils/view-memory';
@@ -448,13 +448,10 @@ export function useCardsTree(node: string, owner: string | undefined, all: reado
     // A close in motion holds the box: its copies are placed by the scroll (leave-scroll.ts), so the view stays where it is.
     if (!box || box.querySelector(`[${PLACED_ATTR}]`)) return;
     const place = placesOf(list)[shown];
-    const rowNow = (): number | null => {
-      if (!place?.row) return null;
-      const line = shown === 'tree'
-        ? treeRowIn(treeRef.current, place.row.id, place.row.owner)
-        : root.current ? READ_BY[shown].rows(root.current).find((el) => el.getAttribute(READ_BY[shown].id) === place.row!.id && ownerOfRow(el) === place.row!.owner) : null;
-      return line ? line.getBoundingClientRect().top - box.getBoundingClientRect().top : null;
-    };
+    const rowEl = (): Element | null | undefined => (!place?.row ? null : shown === 'tree'
+      ? treeRowIn(treeRef.current, place.row.id, place.row.owner)
+      : root.current && READ_BY[shown].rows(root.current).find((el) => el.getAttribute(READ_BY[shown].id) === place.row!.id && ownerOfRow(el) === place.row!.owner));
+    const rowNow = (): number | null => { const line = rowEl(); return line ? line.getBoundingClientRect().top - box.getBoundingClientRect().top : null; };
     // Where the place saved is from where the box stands, in px. The list's place in the box is what
     // he sees, so it reads the same whatever room the box's keeper keeps above the list.
     // What he saw inside a card comes before the card: what he is done with is folded now, and the card is shorter.
@@ -493,13 +490,22 @@ export function useCardsTree(node: string, owner: string | undefined, all: reado
     // their titles), or the list still fills above it: it is taken again while the pane settles, by the
     // one rule for that (thread-focus.ts whileSettling: his input ends it, and it ends by itself once
     // the list is drawn), and `go` saves it, not the short scroll, if he leaves with the list still
-    // where this left it.
+    // where this left it. Till the card he read was put there drawn, no title of it any more, only what he does in this
+    // list ends it: a pointer that moves, or a press or a key in the chat, picks no other place in it (2026-12-30: another card's title
+    // held then, and his was drawn 550 px away). Asked of the place taken, not of the page: he may press between its draw and its place.
+    let put = !asCards(shown) || !rowEl()?.matches(STAND_IN);
+    const waits = (e?: Event): boolean => {
+      const at = e?.target instanceof Element ? e.target : null;
+      return !put && !(e && ((e.type !== 'pointermove' && !!at && box.contains(at)) || isHisScrollOf(box, e as KeyboardEvent & WheelEvent, at)));
+    };
     const short = (): void => { unreached.current = { node: list, view: shown, place, at: listTopIn(box, root.current) }; };
     if (reached) unreached.current = null; else short();
     const stop = whileSettling(root.current, () => {
       if (!box.isConnected) { stop(); return; }
-      if (take()) { unreached.current = null; if (!filling()) stop(); } else short();
-    }, undefined, [box]);
+      const there = take();
+      put ||= !rowEl()?.matches(STAND_IN);
+      if (there) { unreached.current = null; if (!filling()) stop(); } else short();
+    }, undefined, [box], waits);
     return stop;
   }, [shown, ready, list, cards]);
   // Drawn again only when what they show changed, never with every draw of the list around them.

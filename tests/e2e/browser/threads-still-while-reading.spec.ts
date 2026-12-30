@@ -548,3 +548,45 @@ test('he replies under an answer whose Request has had news since: the words ove
   await rests(page, 4000)
   expect(Math.abs((await seen(page)).far), 'the line at the middle, that room gone again (px)').toBeLessThanOrEqual(1)
 })
+
+// 2026-12-30, his page: he sent four lines from the foot of a card with answers he had not read. The field went back to one line, 82 px
+// shorter, and the words over it went down by that.
+test('he sends several lines from the foot of a card with answers on it: the words over the field stay where they are', async ({ page, request }) => {
+  const id = await thread(request)
+  await open(page)
+  const field = page.locator(`${BOX()} ${CARD}[data-thread-id="${id}"]`).first().getByTestId('org-thread-follow-input').last()
+  await field.fill(['Mulch them after the frost', 'and water the far bed', 'then sweep the path', 'and close the gate'].join('\n'))
+  await field.evaluate((el, sel) => { const b = document.querySelector<HTMLElement>(sel)!; b.scrollTop += el.getBoundingClientRect().bottom - b.getBoundingClientRect().top - b.clientHeight * 0.95 }, BOX())
+  await field.focus()
+  await rests(page, 1000)
+  const tall = (await field.boundingBox())!.height
+  const { card: read } = await watch(page)
+  expect(read, 'the line at the middle is of the card he writes in').toBe(id)
+  await page.keyboard.press('Enter')
+  await expect.poll(async () => (await field.boundingBox())!.height, { timeout: 30_000 }).toBeLessThan(tall - 40)
+  await rests(page, 5000)
+  expect(Math.abs((await seen(page)).far), 'the line at the middle (px)').toBeLessThanOrEqual(1)
+})
+
+// 2026-12-30: the list came back in another order, the card he read a title still, and he was put where another card had been. His
+// press before the rest was drawn left him there.
+test('he loads the page again after the order of the list has changed, and presses before it is all drawn: the line he reads is where it was', async ({ page, request }) => {
+  for (let k = 0; k < 6; k++) ids.threads.push(await thread(request, []))
+  await open(page)
+  const { id } = await read(page, 5)
+  // The card over it goes to the front of the list as the page comes back.
+  const over = await page.evaluate(({ box, card, id }) => { const all = [...document.querySelectorAll(`${box} ${card}`)].map((c) => c.getAttribute('data-thread-id')!); return all[all.indexOf(id) - 1]! }, { box: BOX(), card: CARD, id })
+  await agent(request, over, { latest: 'The gate is up', reply: 'The gate is up and it opens to the path.', state: 'answered' })
+  await rests(page, 1500)
+  const top = () => page.evaluate(({ box, card, id }) => { const b = document.querySelector(box), c = b?.querySelector(`${card}[data-thread-id="${id}"]`); return b && c ? c.getBoundingClientRect().top - b.getBoundingClientRect().top : null }, { box: BOX(), card: CARD, id })
+  const was = (await top())!
+  await page.addInitScript((box) => {
+    const press = () => { const c = document.querySelector(`${box} li.org-thread`); if (!c) { requestAnimationFrame(press); return } requestAnimationFrame(() => window.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))) }
+    requestAnimationFrame(press)
+  }, BOX())
+  await page.reload()
+  await expect.poll(top, { timeout: 60_000 }).not.toBeNull()
+  await expect(page.locator(`${BOX()} .is-soon`)).toHaveCount(0, { timeout: 30_000 })
+  await rests(page, 2500)
+  expect(Math.abs((await top())! - was), 'the card he reads (px)').toBeLessThanOrEqual(1)
+})

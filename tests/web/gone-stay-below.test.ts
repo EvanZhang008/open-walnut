@@ -20,6 +20,7 @@ vi.mock('../../web/src/api/org-threads', () => ({ fetchOrgThread: async (_node: 
 const { AckTakeBackContext, useAckStay, useCardOpen } = await import('../../web/src/components/org/useAckStay')
 const { ACK_STAY_MS, cardGreyed } = await import('../../web/src/components/org/ack-stay')
 const { goneWords } = await import('../../web/src/components/org/gone-stay')
+const { withHeldRows } = await import('../../web/src/components/org/stay-row-read')
 type State = import('../../web/src/components/org/useOrgThreads').OrgThreadsState
 type Thread = import('../../web/src/api/org-threads').OrgThread
 
@@ -151,6 +152,20 @@ describe('a card of a task below that left the list', () => {
     await pass(ACK_STAY_MS + 1_000)
     await serve(after)
     expect(drawnIds()).toEqual([PEAS.id])
+  })
+
+  it('moved after his own press, or with an answer of its new task on it: never a row he can answer on the list it left', () => {
+    const ASKS = { ...BELOW, state: 'needs', needsAt: iso(-5), ask: 'Which side do we trim first?' } as unknown as Thread
+    const ORCHARD = { task_id: 'task-orchard-001', title: 'Orchard' }
+    const read = { ...ASKS, updatedAt: iso(3), owner: ORCHARD } as unknown as Thread
+    // His own stay on it: nothing says yet that it is gone.
+    const m = { stays: new Map([[BELOW.id, { row: ASKS }]]) } as unknown as Parameters<typeof withHeldRows>[2]
+    const drawn = withHeldRows([PEAS], new Map([[BELOW.id, read]]), m)!.find((t) => t.id === BELOW.id)!
+    expect(drawn.closed).toMatchObject({ how: 'dropped' })
+    expect(drawn.movedTo).toMatchObject({ task: ORCHARD.task_id })
+    // Where it was all along: its own row, as read.
+    const same = { ...ASKS, updatedAt: iso(3) } as unknown as Thread
+    expect(withHeldRows([PEAS], new Map([[BELOW.id, same]]), m)!.at(-1)).toBe(same)
   })
 
   it('acknowledged by him on another device, it is let go once its own read says so', async () => {
