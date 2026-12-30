@@ -48,12 +48,12 @@ export function carriesRecords(state: Pick<EngineSwitchState, 'move' | 'carry_re
  * Claude Code versions checked to continue a moved session's own transcript (the second tier, design: leader
  * switch, section 11): a copy of `<old id>.jsonl` placed under the new folder's engine name, then
  * `--resume <old id> --fork-session --session-id <new id>` in the new folder (evidence: the move's real-CLI proof
- * with fake data, and b6fd2d93's home-cwd resume proof, both on 2.1.322; on 2.1.356 the CLI alone, with a compacted
+ * with fake data, and b6fd2d93's home-cwd resume proof, both on 2.1.322; on 2.1.355 and 2.1.356 the CLI alone, with a compacted
  * conversation of fake data: a fork with a first prompt, a later turn on it, and an idle fork over stream input).
  * Not the transfer's file resume (transfer/planner.ts CLI_RESUME_FILE_VERSIONS, `--resume <path>`), which no version
  * passed yet.
  */
-export const MOVE_RESUME_VERSIONS: readonly string[] = ['2.1.322', '2.1.356'];
+export const MOVE_RESUME_VERSIONS: readonly string[] = ['2.1.322', '2.1.355', '2.1.356'];
 
 /**
  * Claude Code's version on `host`. This machine's probe answers "installed" at once and reads the version behind it
@@ -102,18 +102,38 @@ export async function resumeTranscriptOn(host: string, o: {
   return MOVE_RESUME_VERSIONS.includes(v) ? { ok: true, why: `Claude Code ${v} is checked` } : { ok: false, why: `Claude Code ${v} on ${host} is not a version checked to continue a copied transcript` };
 }
 
+/**
+ * Whether a move of `old` to `host` continues its transcript: that host can (resumeTranscriptOn), and the conversation may be
+ * copied at all. One that may not is never forked (the runner refuses it: copy-scope.ts), so it goes as text.
+ */
+export async function continuesOn(host: string, old: SessionRecord, asked = true): Promise<{ ok: boolean; why: string }> {
+  const can = await resumeTranscriptOn(host, { asked });
+  if (!can.ok) return can;
+  const { copyScopeOf } = await import('./copy-scope.js');
+  const { scope } = await copyScopeOf(old).catch((): { scope: 'unreadable' } => ({ scope: 'unreadable' }));
+  if (scope === 'shared') return can;
+  return { ok: false, why: scope === 'scoped' ? 'a scoped conversation is not forked' : 'whether the conversation may be forked could not be read' };
+}
+
 let FIRST_WAIT_MS = 5_000;
-/** Tests: the first wait between checks of a start in doubt. */
-export function __setInDoubtWaitForTesting(ms: number | null): void { FIRST_WAIT_MS = ms ?? 5_000; }
-const MAX_WAIT_MS = 5 * 60_000;
+const MAX_WAIT_MS = 60_000;
+/** How long the old session stays stopped for a host that answers but does not confirm the stop of the new one. */
+export const IN_DOUBT_MAX_MS = Number(process.env.WALNUT_MOVE_IN_DOUBT_MAX_MS) || 5 * 60_000;
+let doubtMaxMs = IN_DOUBT_MAX_MS;
+/** Tests: the first wait between checks of a start in doubt, and how long they go on. */
+export function __setInDoubtWaitForTesting(ms: number | null, maxMs?: number): void { FIRST_WAIT_MS = ms ?? 5_000; doubtMaxMs = maxMs ?? IN_DOUBT_MAX_MS; }
 
 /**
  * A new session whose start was not confirmed (`sid`, or with no id every session of the task started since
- * `since`) is stopped through its owner before the old session comes back; tried until confirmed. Throws only
- * this server's stop (the caller pauses the move for the next boot).
+ * `since`) is stopped through its owner before the old session comes back, so two CLIs never share the work. A host
+ * that cannot be reached ends the wait at once (host-lost.ts); one that answers and never confirms has IN_DOUBT_MAX_MS.
+ * Then the stop stays owed to that host, no message reaches the new session, and the old one is the task's again: a
+ * conversation someone uses never stays stopped for as long as a host is unwell. Answers which of the two it was.
+ * Throws only this server's stop (the caller pauses the move for the next boot).
  */
-export async function stopInDoubtStart(taskId: string, state: EngineSwitchState, sid: string | undefined, since: string, o: { sleep?: (ms: number) => Promise<void>; stopping?: () => boolean } = {}): Promise<void> {
-  const { endUnconfirmedStarts } = await import('./engine-switch-restart.js');
+export async function stopInDoubtStart(taskId: string, state: EngineSwitchState, sid: string | undefined, since: string, o: { sleep?: (ms: number) => Promise<void>; stopping?: () => boolean } = {}): Promise<'stopped' | 'owed'> {
+  const { endUnconfirmedStarts, oweUnconfirmedStarts } = await import('./engine-switch-restart.js');
+  const until = Date.now() + doubtMaxMs;
   const sleep = o.sleep ?? ((ms: number) => new Promise<void>((r) => { setTimeout(r, ms).unref?.(); }));
   const stopping = o.stopping ?? isServerStopping;
   const probe: EngineSwitchState = { ...state, interrupted: { at: since, by: '', cause: 'start not confirmed', unconfirmed_start: { ...(sid ? { session_id: sid } : {}), since } } };
@@ -125,23 +145,50 @@ export async function stopInDoubtStart(taskId: string, state: EngineSwitchState,
     });
     if (why === null) {
       if (n > 1) log.session.info('task move: the start in doubt is stopped; the old session is the task\'s again', { taskId, switchId: state.id, sessionId: sid, tries: n });
-      return;
+      return 'stopped';
     }
     if (stopping()) throw new ServerStoppingError();
+    if (Date.now() >= until && await oweUnconfirmedStarts(taskId, probe, why, MAX_WAIT_MS)) {
+      log.session.warn('task move: its new session\'s start was never confirmed and its host does not confirm the stop; the old session is the task\'s again, and the stop stays owed to the host', { taskId, switchId: state.id, sessionId: sid, why, tries: n });
+      return 'owed';
+    }
     if (n === 1 || n % 10 === 0) {
       log.session.warn('task move: its new session\'s start is in doubt and it cannot be stopped yet; the move waits (the old session stays stopped, messages wait)', { taskId, switchId: state.id, sessionId: sid, why, tries: n });
       await noteInDoubt(taskId, state, why).catch(() => {});
     }
-    await sleep(wait);
+    await sleep(Math.max(0, Math.min(wait, until - Date.now())) || wait);
     wait = Math.min(wait * 2, MAX_WAIT_MS);
   }
+}
+
+/** How long a move waits for the host's word on a start whose answer was lost, its old session stopped meanwhile. */
+export const START_ANSWER_MAX_MS = 60_000;
+let answerMaxMs = START_ANSWER_MAX_MS;
+/** Tests: how long a move waits for that word. */
+export function __setStartAnswerWaitForTesting(ms: number | null): void { answerMaxMs = ms ?? START_ANSWER_MAX_MS; }
+
+/**
+ * Whether the host said it has the session a move started there. A start whose answer was lost (a link that dropped
+ * under it) reads as begun to its caller, and the host's own row tells later (host-handover.ts): fine for a new
+ * task, not for a conversation someone uses, which would be left to a host nobody can reach. False: no word within
+ * START_ANSWER_MAX_MS, or the host never took it. Throws this server's stop.
+ */
+export async function hostTookStart(sid: string): Promise<boolean> {
+  const { handOverEnded, handOverUnsettled } = await import('../../providers/host-handover.js');
+  if (!handOverUnsettled(sid)) return true;
+  const until = Date.now() + answerMaxMs;
+  while (!await handOverEnded(sid, Math.min(1_000, Math.max(0, until - Date.now())))) {
+    if (isServerStopping()) throw new ServerStoppingError();
+    if (Date.now() >= until) return false;
+  }
+  return (await import('./judge-of.js')).judgingHostOf(sid) !== null;
 }
 
 /** The task says why its move waits (its switch stays `switching`; the panel and task_get read `error`). */
 async function noteInDoubt(taskId: string, state: EngineSwitchState, why: string): Promise<void> {
   const { updateTaskRaw } = await import('../task-manager.js');
   const text = `The new session's start on ${state.to.host ?? 'the new host'} was not confirmed, and it cannot be stopped yet (${why}). `
-    + 'The move waits until it can tell: the old session stays stopped and messages wait, so the task never runs twice. It checks again by itself.';
+    + `The move waits up to ${Math.max(1, Math.round(IN_DOUBT_MAX_MS / 60_000))} minutes to tell: the old session stays stopped and messages wait, so the task never runs twice. Then the old session goes on.`;
   await updateTaskRaw(taskId, (cur) => (cur.engine_switch?.id === state.id && cur.engine_switch.state === 'switching'
     ? { engine_switch: { ...cur.engine_switch, error: text } } : null), { source: 'engine-switch', emitEvent: true });
 }
@@ -160,13 +207,7 @@ export async function carryForMove(o: {
   const { carryEngineRecords } = await import('../transfer/engine-records.js');
   const { normalizeHost } = await import('../transfer/planner.js');
   // The second tier, decided at this run (the target's CLI may have changed since the move was asked for).
-  let resume = await resumeTranscriptOn(o.host, { asked: !!o.state.same_conversation });
-  // A conversation that may not be copied is never forked (the runner refuses it: copy-scope.ts), so it goes as text.
-  if (resume.ok) {
-    const { copyScopeOf } = await import('./copy-scope.js');
-    const scope = await copyScopeOf(o.old).catch((): { scope: 'unreadable' } => ({ scope: 'unreadable' }));
-    if (scope.scope !== 'shared') resume = { ok: false, why: scope.scope === 'scoped' ? 'a scoped conversation is not forked' : 'whether the conversation may be forked could not be read' };
-  }
+  const resume = await continuesOn(o.host, o.old, !!o.state.same_conversation);
   // A move that must continue the conversation is refused by its caller (engine-switch.ts prepare): nothing is copied first.
   if (!resume.ok && o.state.same_conversation) return { carry: { missed: [], resumeRefused: resume.why }, lines: [] };
   if (!resume.ok) log.session.info('task move: the conversation goes as text (first tier)', { sessionId: o.old.claudeSessionId, switchId: o.state.id, why: resume.why });

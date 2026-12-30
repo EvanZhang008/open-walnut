@@ -84,6 +84,22 @@ export const LIFECYCLE_WAITS: readonly LifecycleWait[] = [
     restart: 'resumes (hostLost and the pending stop on the record, sent first when the host connects)',
   },
   {
+    id: 'move-start-answer',
+    file: 'src/core/sessions/engine-switch-records.ts',
+    waitsFor: 'a move that continues its conversation, whose host did not answer the new session\'s start (a link that dropped): the old session stays stopped and messages wait',
+    limits: ['START_ANSWER_MAX_MS'],
+    atEnd: 'the start is in doubt: the new session is stopped or its stop owed, and the old session is the task\'s again',
+    restart: 'resumes (engine_switch.starting_since on the task; the boot ends what was started since and runs it again)',
+  },
+  {
+    id: 'move-start-in-doubt',
+    file: 'src/core/sessions/engine-switch-records.ts',
+    waitsFor: 'a move whose new session\'s start was not confirmed, on a host that answers but does not confirm its stop: the old session stays stopped and messages wait',
+    limits: ['IN_DOUBT_MAX_MS'],
+    atEnd: 'the old session is the task\'s again and the move fails with the reason; the stop stays owed to the host and is asked for in the background',
+    restart: 'resumes (engine_switch.interrupted.unconfirmed_start on the task, the wait from its start)',
+  },
+  {
     id: 'daemon-upgrade-acp-turns',
     file: 'src/providers/acp-upgrade-hold.ts',
     waitsFor: 'a Walnut update on a host while ACP turns are open there',

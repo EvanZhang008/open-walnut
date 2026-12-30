@@ -2,7 +2,7 @@
  * Move a task to another host in one step (core/sessions/engine-switch.ts, `move`), and
  * read every host's load (core/hosts/placement.ts).
  *
- *   POST /tasks/:id/move   { host, text?, engine?, model?, carry?, team?, same_conversation?, when?, preview?, wait_ms?, user_request?, reason?, override_readiness?, check_only? }
+ *   POST /tasks/:id/move   { host, text?, engine?, model?, carry?, team?, same_conversation?, leave?, when?, preview?, wait_ms?, user_request?, reason?, override_readiness?, check_only? }
  *                          → 200 done (same task id, its new session, what moved), 202 pending
  *                          (its turn ends first) or moving (still copying after wait_ms).
  *                          wait_ms 0: 202 switching once the move is checked and under way.
@@ -24,6 +24,7 @@
  *   GET  /tasks/:id/carry-plan?host=&engine=&model=   { carries: 'whole' | 'summary' | 'part' | 'refused', why? }: how a move would take the conversation
  *   GET  /hosts/load       { hosts: [...] } each host's numbers, whether it is over a cap and why
  */
+import path from 'node:path'
 import { Router, type Request, type Response, type NextFunction } from 'express'
 import { thisMachine } from '../../core/own-machine.js'
 import { isFollower } from '../../core/server-role.js'
@@ -130,6 +131,14 @@ const confirmed = (body: Record<string, unknown>): ReadonlySet<string> => new Se
 
 const isFinished = (t: Task): boolean => t.phase === 'COMPLETE' || t.status === 'done'
 
+/** The task directory's folders a move leaves behind (`leave`), as plain relative paths; null for anything else. */
+function leaveOf(v: unknown): string[] | null {
+  if (v === undefined) return []
+  if (!Array.isArray(v)) return null
+  const out = v.map((x) => (typeof x === 'string' ? path.posix.normalize(x.trim()).replace(/^\.\/|\/+$/g, '') : ''))
+  return out.every((p) => p && p !== '.' && !p.startsWith('..') && !path.posix.isAbsolute(p)) ? out : null
+}
+
 taskMoveV1Router.post('/tasks/:id/move', async (req: Request, res: Response, next: NextFunction) => {
   try {
     const body = (req.body ?? {}) as Record<string, unknown>
@@ -183,13 +192,16 @@ taskMoveV1Router.post('/tasks/:id/move', async (req: Request, res: Response, nex
     const same = body.same_conversation === true ? { sameConversation: true } : {}
     const waitFor = Math.min(Math.max(Number(body.wait_ms ?? 25_000) || 0, 0), 180_000)
     // wait_ms 0 answers once the move is checked and under way: a refusal still answers as one.
+    const leave = leaveOf(body.leave)
+    if (leave === null) { res.status(400).json({ error: 'leave names folders of the task directory, relative to it, never one above it', code: 'bad_leave' }); return }
+    if (leave.length && !conversation) { res.status(409).json({ error: 'leave works on a task that has a conversation: this one has not started, and its whole task directory moves', code: 'leave_unstarted' }); return }
     const override = body.override_readiness === true ? { overrideReadiness: true } : {}
     if (body.carry !== undefined && body.carry !== 'whole' && body.carry !== 'summary') {
       res.status(400).json({ error: 'carry is whole or summary', code: 'bad_carry' }); return
     }
     const carry = body.carry === 'summary' ? { brief: true } : body.carry === 'whole' ? { carry: 'whole' as const } : {}
     const ask = () => requestEngineSwitch({
-      ...override, taskId: task.id, engine, host, message: textFor(task), ...carry, ...(userWords ? { userWords } : {}), ...(reason ? { reason } : {}), ...(waitFor === 0 ? { detach: true } : {}), ...(when ? { when } : {}), ...same,
+      ...override, taskId: task.id, engine, host, message: textFor(task), ...carry, ...(userWords ? { userWords } : {}), ...(reason ? { reason } : {}), ...(waitFor === 0 ? { detach: true } : {}), ...(when ? { when } : {}), ...same, ...(leave.length ? { leave } : {}),
       ...(typeof body.model === 'string' && body.model ? { model: body.model } : {}),
       callerSid: caller, callerUnproven: callerUnprovenOf(req), source,
     })

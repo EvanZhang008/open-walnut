@@ -4156,6 +4156,11 @@ export interface EngineSwitchState {
   /** The asker goes ahead although the target reads signed out or out of disk (transfer/move-check.ts): kept for
    *  the look right before the old session stops. An older Walnut has no such look and ignores it. */
   override_readiness?: true;
+  /** A move that leaves these folders of the task directory on the old host (paths relative to it). */
+  leave?: string[];
+  /** The run is starting the new session, or waits for its host's word on it: since when. A server that died then finds
+   *  it at boot and takes the start as unconfirmed (engine-switch-watch.ts); a stop that is told writes `interrupted`. */
+  starting_since?: string;
   /** A failed move that carried the records: its refusal's code (agents-follow.ts reads whether a try may pass). */
   error_code?: string;
   /** A failed run that had stopped the old session first (a move retires it before it prepares) and then put it back
@@ -4237,6 +4242,9 @@ export interface EngineSwitchInterrupted {
   /** A new session whose start never confirmed: it is stopped through its owner before the next
    *  run (its id when known; else every session of the task started since `since`). */
   unconfirmed_start?: { session_id?: string; since: string };
+  /** The wait for that start's stop ran out (engine-switch-records.ts): why. The move does not run again; the old
+   *  session is the task's, and the host still owes the stop. */
+  start_owed?: string;
 }
 
 /** SessionRecord.contextRecovery: where Walnut's recovery from a full context stands. */

@@ -110,7 +110,12 @@ const known = []
 const learn = (reply) => { if (reply.startsWith('echo: ') && !reply.startsWith('echo: recalled')) known.push(reply.slice(6, 30)) }
 const learnRows = (lines) => { for (const l of lines) { try { const r = JSON.parse(l); if (r.type === 'assistant') for (const b of r.message.content) if (b.type === 'text') learn(b.text) } catch { /* not a reply */ } } }
 const lastUuid = (lines) => { try { return JSON.parse(lines[lines.length - 1]).uuid || null } catch { return null } }
-try { parent = lastUuid(fs.readFileSync(transcript, 'utf8').trim().split('\n')) } catch { /* a new session */ }
+try {
+  const own = fs.readFileSync(transcript, 'utf8').trim().split('\n')
+  parent = lastUuid(own)
+  // Started again under its own id: it has the turns it ran before.
+  if (!forkPending && flag('--resume') && !flag('--resume-session-at')) learnRows(own)
+} catch { /* a new session */ }
 // `--resume <id> --resume-session-at <uuid>` (a rewind): the conversation is loaded up to that row, as the real CLI
 // loads it. A copy (`--fork-session`) holds the rows up to it; the same session keeps its file whole and files its
 // next turn under that row, a second branch of the same transcript.

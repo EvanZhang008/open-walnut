@@ -70,6 +70,7 @@ describe('one live session after a move or switch: every path goes through the o
   const REPLACERS: Record<string, string> = {
     'src/core/sessions/engine-switch.ts': 'retire: endReplacedSession before the new session starts',
     'src/core/sessions/engine-switch-watch.ts': 'a restart mid-switch: endReplacedSession on the session it replaced',
+    'src/core/sessions/engine-switch-restart.ts': 'a start its host never confirmed: its stop is owed to that host and asked for until endReplacedSession confirms it',
     'src/core/sessions/engine-switch-resume.ts': 'runs after retire ended the old session; the resumed one is the same session id',
   };
   it('every file that marks a session replaced (engine_switched, supersededBy) is listed with how its old CLI ends', () => {

@@ -270,6 +270,19 @@ export async function takeStartBack(sid: string, host: string, handed: boolean):
   }
 }
 
+/**
+ * Give up on a start of `sid` its host has not answered: it is this leader's again, so what ends it here
+ * (its stop, its link to the task) is written on its row, and a later row of it from the host is refused. The
+ * caller stops it: that stop goes to the host's process manager, at once or when the host links again. For a
+ * move whose old session must not wait for a host nobody can reach (engine-switch-restart.ts). A no-op once
+ * the host has the session.
+ */
+export async function giveUpUnansweredStart(sid: string): Promise<void> {
+  loadMarks()
+  const m = marks.get(sid)
+  if (m?.kind === 'start') await takeStartBack(sid, m.host, true)
+}
+
 /** How long a hand-over whose answer was lost waits for the host's row (tests shorten it). */
 export function lostStartMs(): number {
   const n = Number(process.env.WALNUT_HOST_START_LOST_MS)

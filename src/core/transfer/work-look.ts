@@ -7,6 +7,7 @@ import type { SessionRecord } from '../types.js';
 import type { MoveFiles } from './move-files.js';
 import { normalizeHost } from './planner.js';
 import { hostLabel, planFiles, planWork, trimDir } from './work-plan.js';
+import { livesInDataFolder } from '../sessions/folder-record.js';
 
 export type MoveFilesLook =
   | ({ known: true; from: string; to: string; notes: string[] } & MoveFiles)
@@ -32,7 +33,7 @@ export async function lookAtMoveFiles(taskId: string, toHost: string): Promise<M
     const root = isLaunchReady(ws) && !ws.left && normalizeHost(ws.host) === from ? ws.root ?? ws.cwd : undefined;
     const plan = await planWork({
       client, session: session ?? { claudeSessionId: '', cwd: root ?? '' } as SessionRecord, sourceHost: from, targetHost: to, moveId: 'look', sourceTaskDir: await taskDirForHost(task.id, from), targetTaskDir: 'the task directory',
-      existing: [], targetMoves: true, canInto: false, look: true, ...(root ? { ownRoots: [trimDir(root)] } : {}),
+      existing: [], targetMoves: true, canInto: false, look: true, ...(root ? { ownRoots: [trimDir(root)] } : {}), ...(livesInDataFolder(task) ? { elsewhereStays: true } : {}),
     });
     return { known: true, from, to, ...planFiles(plan), notes: plan.notes };
   } catch (err) {

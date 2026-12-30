@@ -16,7 +16,7 @@ import { resolveEngine } from '../agents/engine-registry.js';
 import { LOCAL_HOST } from '../transfer/planner.js';
 import type { EngineSwitchState, SessionEngine, SessionRecord } from '../types.js';
 import { CARRY_WINDOW_SHARE, estimateTokens, readActiveContext, readCachedContext, renderCarriedContext, targetWindowTokens, type ActiveContext } from './engine-switch-context.js';
-import { carriesRecords, resumeTranscriptOn } from './engine-switch-records.js';
+import { carriesRecords, continuesOn } from './engine-switch-records.js';
 import { CONVERSATION_LOSS_CODE } from './switch-flight.js';
 
 /** What the header and the move's own lines around the turns may take. */
@@ -101,7 +101,7 @@ export async function moveShortfall(
   old: SessionRecord, state: Pick<EngineSwitchState, 'move' | 'carry_records' | 'from_host_lost' | 'as_text' | 'same_conversation'>, to: { engine: SessionEngine; host: string }, model: () => Promise<string | undefined>,
 ): Promise<Shortfall | null> {
   if (!state.move) return null;
-  if (!state.as_text && carriesRecords(state, old.engine, to.engine) && (await resumeTranscriptOn(to.host, { asked: !!state.same_conversation })).ok) return null;
+  if (!state.as_text && carriesRecords(state, old.engine, to.engine) && (await continuesOn(to.host, old, !!state.same_conversation)).ok) return null;
   const { getSessionByClaudeId, getSessionsForTask } = await import('../session-tracker.js');
   const [ctx, named, rows, now] = await Promise.all([
     state.from_host_lost ? readCachedContext(old) : readActiveContext(old), model(), old.taskId ? getSessionsForTask(old.taskId) : [], getSessionByClaudeId(old.claudeSessionId),

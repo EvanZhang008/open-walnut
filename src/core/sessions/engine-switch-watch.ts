@@ -226,6 +226,17 @@ function resumeAgain(): void {
 /** One switch or move the restart found pending or cut: finished, put back to wait, or said failed. Every step may run again. */
 async function resumeOne(task: Pick<Task, 'id'>, sw: EngineSwitchState): Promise<void> {
   const { updateTaskRaw } = await import('../task-manager.js');
+  if (sw.state === 'switching' && sw.starting_since) {
+    // The server died while the new session started: as a stop that cut it there would have written it.
+    const { starting_since: since, ...rest } = sw;
+    sw = { ...rest, interrupted: {
+      // An earlier stop's record of the pieces it set up stands; a stop that cut this start named it itself.
+      ...(sw.interrupted ?? { at: new Date().toISOString(), by: '', cause: 'this server ended while the new session was starting' }),
+      unconfirmed_start: sw.interrupted?.unconfirmed_start ?? { since },
+    } };
+    const cut = sw;
+    await updateTaskRaw(task.id, (cur) => (cur.engine_switch?.id === cut.id && cur.engine_switch.state === 'switching' ? { engine_switch: cut } : null), { source: 'engine-switch', emitEvent: true });
+  }
   const { getSessionByClaudeId, updateSessionRecord } = await import('../session-tracker.js');
   const { cutMoveDecided } = await import('./switch-flight.js');
   if (sw.state === 'switching') {
@@ -300,18 +311,26 @@ async function resumeOne(task: Pick<Task, 'id'>, sw: EngineSwitchState): Promise
     }
     // A start the cut run made that never confirmed is stopped through its owner first: one that
     // may still run keeps the switch from running again (two CLIs would share the work).
-    const live = sw.interrupted ? await endUnconfirmedStarts(task.id, sw, holding) : null;
-    if (live && sw.carry_records) {
-      // A move that carries the engine's records never puts the old session back while its new one may run
-      // (engine-switch-records.ts): it waits for the owner's stop, then this resume runs again for it.
+    const owed = sw.interrupted?.start_owed;
+    const live = owed ?? (sw.interrupted ? await endUnconfirmedStarts(task.id, sw, holding) : null);
+    if (live && sw.carry_records && !owed) {
+      // A move that carries the engine's records waits for the owner's stop of its new session before the old one
+      // comes back, for a bounded time (engine-switch-records.ts stopInDoubtStart); then this resume runs again for it.
       log.session.warn('engine switch: a cut start may still run; the move waits for its stop before the old session comes back', { taskId: task.id, switchId: sw.id, why: live });
       // Held as a move in flight meanwhile (holdInDoubtMove): messages wait, no start goes ahead, its transit stays.
       const start = sw.interrupted?.unconfirmed_start;
       const [{ stopInDoubtStart }, { holdInDoubtMove }] = await Promise.all([import('./engine-switch-records.js'), import('./engine-switch.js')]);
-      let ended!: Promise<void>;
+      let ended!: Promise<'stopped' | 'owed'>;
       // Not decided yet: the cut mark stays, so nothing starts a second session between this hold's end and the pass it asks for.
       await holdInDoubtMove(task.id, sw, () => (ended = stopInDoubtStart(task.id, sw, start?.session_id ?? holding, start?.since ?? sw.at)));
-      void ended?.then(() => resumeEngineSwitches()).catch(() => { /* this server stops: the next boot looks again */ });
+      void ended?.then(async (how) => {
+        // The wait ran out: the pass below puts the old session back and ends the move, never runs it again.
+        if (how === 'owed') {
+          await updateTaskRaw(task.id, (cur) => (cur.engine_switch?.id === sw.id && cur.engine_switch.interrupted
+            ? { engine_switch: { ...cur.engine_switch, interrupted: { ...cur.engine_switch.interrupted, start_owed: live } } } : null), { source: 'engine-switch', emitEvent: true });
+        }
+        await resumeEngineSwitches();
+      }).catch(() => { /* this server stops: the next boot looks again */ });
       return;
     }
     const old = await getSessionByClaudeId(sw.from_session_id).catch(() => null);

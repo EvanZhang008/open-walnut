@@ -86,6 +86,11 @@ export interface PlanWorkOptions {
   /** The task runs on already and its work comes beside it (fetch-left-work.ts): only what is the task's own is
    *  packed, and nothing is set up just for a session to go on in. */
   apart?: boolean;
+  /** Folders of the task directory (relative to it) the asker keeps on the old host. */
+  leave?: readonly string[];
+  /** The task works across all the user keeps (Main, an ask): what it wrote outside its task directory is as often
+   *  their data as its own work, and nothing here can tell which, so it stays. Its folder may be either by now. */
+  elsewhereStays?: boolean;
 }
 
 /** What stayed of a folder nothing rode from, as a pack's own answer. */
@@ -204,7 +209,29 @@ export async function planWork(o: PlanWorkOptions): Promise<WorkPlan> {
     return p;
   };
 
-  const scan: ScanReply | null = sourceTaskDir ? await client.scanWorkDir(sourceHost, sourceTaskDir) : null;
+  const leave = sourceTaskDir ? o.leave ?? [] : [];
+  const kept = (rel: string) => leave.some((l) => inside(rel || '.', l));
+  const scanned: ScanReply | null = sourceTaskDir ? await client.scanWorkDir(sourceHost, sourceTaskDir) : null;
+  // A repository rides whole, so a folder inside one cannot be left: refused, never copied and called left.
+  const notInside = (rel: string): void => {
+    const l = leave.find((x) => inside(x, rel || '.') && !inside(rel || '.', x));
+    if (l) throw new TaskWorkError(`${l} is inside the repository ${rel || sourceTaskDir}, which moves whole: name the repository itself, or move without leaving ${l}`, 409, 'leave_in_repository');
+  };
+  for (const r of scanned?.repos ?? []) notInside(r.rel);
+  if (leave.length) {
+    const { DaemonFileReader } = await import('../daemon-file-reader.js');
+    const reader = new DaemonFileReader(sourceHost);
+    for (const l of leave) {
+      const names = await reader.listDirStrict(path.posix.dirname(`${sourceTaskDir}/${l}`)).catch((err: unknown) => {
+        // Only the host's own answer says it is not there; a link that dropped is waited for as anywhere in a move.
+        if (err instanceof Error && err.message.startsWith('could not list')) return null;
+        throw err;
+      });
+      if (!names?.includes(path.posix.basename(l))) throw new TaskWorkError(`${sourceTaskDir} has no ${l} to leave there: nothing was moved`, 409, 'leave_not_there');
+    }
+  }
+  const scan = scanned && leave.length ? { ...scanned, repos: scanned.repos.filter((r) => !kept(r.rel)) } : scanned;
+  if (leave.length) stayed(`${sourceTaskDir}: ${leave.join(', ')} stayed on ${hostLabel(sourceHost)}, as the move was asked to; nothing there changed. Read them on that host.`, 'folder', leave.map((l) => `${sourceTaskDir}/${l}`).join(', '), 'the move was asked to leave them');
   for (const repo of scan?.repos ?? []) await takeRepo(repo.root, repo.rel || path.posix.basename(repo.root), true);
 
   // The session's folder outside the task directory: a checkout others may share.
@@ -392,14 +419,14 @@ export async function planWork(o: PlanWorkOptions): Promise<WorkPlan> {
       notes.push(`${sourceTaskDir}: its loose files (${Math.round(scan.loose.bytes / 1024 ** 2)} MB) are over ${MAX_PIECE_BYTES / 1024 ** 2} MB and stayed on the old host.`);
     } else {
       const pack = await client.packWorkspace(sourceHost, {
-        cwd: sourceTaskDir, outDir: outDir(n++), asDir: true, exclude: scan.repos.map((r) => r.rel).filter(Boolean), maxTarBytes: MAX_PIECE_BYTES, ...wholly,
+        cwd: sourceTaskDir, outDir: outDir(n++), asDir: true, exclude: [...scan.repos.map((r) => r.rel).filter(Boolean), ...leave], maxTarBytes: MAX_PIECE_BYTES, ...wholly,
       });
       const p: Packed = { piece: { kind: 'files', source: sourceTaskDir, rel: '' }, pack };
       if (pack.meta.tooLarge) stayed(`${sourceTaskDir}: its loose files are over ${MAX_PIECE_BYTES / 1024 ** 2} MB and stayed on the old host.`, 'large', sourceTaskDir, 'past the size limit');
       else if (pack.meta.folder?.count !== 0) packed.push(p);
       else if (pack.meta.stays?.length) { notes.push(`${sourceTaskDir}: nothing of its own files moved.`, ...describeStays(pack.meta)); plan.stays.push(...packFiles(sourceTaskDir, pack.meta).stays); }
       // Deeper than the scan looks.
-      await takeInner(p, (root, at) => takeRepo(root, at, true));
+      await takeInner(p, async (root, at) => { if (kept(at)) return; notInside(at); await takeRepo(root, at, true); });
       if (!cwdPiece && cwd && inTaskDir) {
         cwdPiece = packed.filter((x) => x !== p && inside(cwd, x.piece.source)).at(-1) ?? (packed.includes(p) ? p : undefined);
         if (cwdPiece) plan.relCwd = path.posix.relative(cwdPiece.piece.source, cwd);
@@ -408,7 +435,8 @@ export async function planWork(o: PlanWorkOptions): Promise<WorkPlan> {
   }
   // What the session wrote in none of these: another checkout, a script in a temp folder.
   // One with no session yet (move-unstarted.ts) wrote nothing.
-  if (whole && session.claudeSessionId) await takeOwnOf('/', '/', true, 'files-elsewhere');
+  if (plan.held === 'data' || o.elsewhereStays) stayed(`Files this session wrote outside its task directory and Walnut's data folder stayed on ${hostLabel(sourceHost)}. Read them on that host.`, 'folder', 'files it wrote elsewhere', 'they may be the user\'s own data');
+  else if (whole && session.claudeSessionId) await takeOwnOf('/', '/', true, 'files-elsewhere');
   plan.cwdPiece = cwdPiece;
   return plan;
 }

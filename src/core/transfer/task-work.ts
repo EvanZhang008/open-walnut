@@ -20,6 +20,7 @@
  */
 import path from 'node:path';
 import { thisMachine } from '../own-machine.js';
+import { livesInDataFolder } from '../sessions/folder-record.js';
 import { log } from '../../logging/index.js';
 import type { SessionRecord, Task } from '../types.js';
 import { LOCAL_HOST } from './planner.js';
@@ -73,7 +74,7 @@ export const NOT_SET_UP = 'NOT set up yet';
 
 /** What moveTaskWork is asked to move. */
 export interface MoveTaskWorkOptions {
-  task: Pick<Task, 'id' | 'title'>; session: SessionRecord; sourceHost: string; targetHost: string; moveId: string;
+  task: Pick<Task, 'id' | 'title' | 'org_role' | 'walnut_agent'>; session: SessionRecord; sourceHost: string; targetHost: string; moveId: string;
   /** What an earlier move away from `targetHost` left there (the session's record keeps it): a copy unchanged since takes its work back. */
   leftOnTarget?: readonly LeftCopy[];
   /** Pieces an earlier run of this same move set up before a server stop cut it short
@@ -97,6 +98,8 @@ export interface MoveTaskWorkOptions {
   under?: string;
   /** Told the folder the pieces go under before anything is made there. */
   onBase?: (dir: string) => void;
+  /** Folders of the task directory (relative to it) the asker keeps on the old host. */
+  leave?: readonly string[];
 }
 
 /**
@@ -166,6 +169,7 @@ async function moveWork(opts: MoveTaskWorkOptions): Promise<MovedWork> {
   const plan = await planWork({
     client, session, sourceHost, targetHost, moveId, sourceTaskDir, targetTaskDir, existing: opts.under ? [] : existing, targetMoves, canInto,
     ...(opts.leftOnTarget ? { leftOnTarget: opts.leftOnTarget } : {}), ...(opts.ownRoots ? { ownRoots: opts.ownRoots } : {}), ...(opts.under ? { apart: true } : {}),
+    ...(opts.leave?.length ? { leave: opts.leave } : {}), ...(livesInDataFolder(task) ? { elsewhereStays: true } : {}),
   });
   const { packed, cwdPiece, relCwd, notes, cleanRepos } = plan;
   const profile = await readHostProfile(targetHost).catch(() => null);

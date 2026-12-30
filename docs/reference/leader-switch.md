@@ -684,7 +684,7 @@ experiment on). The server runs from `promoted` on and the commit may land after
   an earlier try of the move leaves) and checked by sha256, and the new session starts as
   `--resume <old id> --fork-session --session-id <new id>` (`startSessionForTask` `forkedFromSessionId`). Its context
   says only where it runs now and what came along, never the turns again (`renderResumedMoveContext`). Only on a
-  Claude Code version checked to do it (`MOVE_RESUME_VERSIONS`: 2.1.322 and 2.1.356, read from the target host's engine probe),
+  Claude Code version checked to do it (`MOVE_RESUME_VERSIONS`: 2.1.322, 2.1.355 and 2.1.356, read from the target host's engine probe),
   through the CLI start path (not the SDK session server, which would start a fresh session; a host that judges its own
   starts forks once its build takes what this server read of the old session, `StartBundle` `sourceScope`), and never
   for a scoped conversation; any other case, or a copy that could not be placed, moves as the first tier and the log

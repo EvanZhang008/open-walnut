@@ -69,7 +69,7 @@ export { isSwitching, movingFrom, switchingFrom };
 import { settingPreflight, settingRefusal } from './engine-switch-setting.js';
 import { carryShortfall, fellThrough, guardsConversation, lossRefusal, moveShortfall, writesSummary, type Shortfall } from './engine-switch-loss.js';
 import { writeHandoffSummary, type HandoffSummary } from './handoff-summary.js';
-import { carriesRecords, carryForMove, carryRecordsWanted, notContinuedText, resumeTranscriptOn, stopInDoubtStart } from './engine-switch-records.js';
+import { carriesRecords, carryForMove, carryRecordsWanted, notContinuedText, continuesOn, hostTookStart, stopInDoubtStart } from './engine-switch-records.js';
 import { FIRST_STEP_LINK_WAIT_MS, MOVE_LINK_WAIT_MS, noLinkWait, withLinkWait } from '../transfer/link-wait.js';
 import { errClause, clause } from '../../utils/format.js';
 import { homeWritesStopped } from '../../lib/leader-clocks.js';
@@ -128,6 +128,8 @@ export interface EngineSwitchRequest {
    *  host and engine it is what makes the switch a new session in that folder; on a move the work is still set
    *  up under the task directory, and the session runs in this folder. Unset: the old folder, or the move's. */
   cwd?: string;
+  /** Folders of the task directory (relative to it) that stay on the old host, named to the new session. */
+  leave?: string[];
   /** Move although the target reads signed out or out of disk (transfer/move-check.ts `overridable`). */
   overrideReadiness?: boolean;
   /** Start the new session from a handoff brief instead of the carried conversation (a transfer's brief mode). */
@@ -505,7 +507,7 @@ async function switchFrom(req: EngineSwitchRequest, task: Task): Promise<EngineS
   if (move && req.sameConversation) {
     if (req.brief) throw new EngineSwitchError('A move either continues the same conversation or starts from a summary of it: leave out same_conversation or carry', 400, 'bad_carry');
     const can = resolveEngine(old.engine) !== 'claude' || engine !== 'claude' ? { ok: false, why: 'only a Claude Code session continues in Claude Code' }
-      : lost ? { ok: false, why: `${oldHost} cannot be reached, and its transcript is there` } : await resumeTranscriptOn(host, { asked: true });
+      : lost ? { ok: false, why: `${oldHost} cannot be reached, and its transcript is there` } : await continuesOn(host, old);
     if (!can.ok) throw new EngineSwitchError(notContinuedText(host, can.why), 409, 'conversation_not_continued');
   }
   await refuseUnofferedModel(engine, req.model, host, old.cwd ?? await cwdHere(task));
@@ -570,6 +572,7 @@ async function switchFrom(req: EngineSwitchRequest, task: Task): Promise<EngineS
     ...(move ? { move: true, from_host: oldHost, ...(old.cwd ? { from_cwd: old.cwd } : {}), ...(await carryRecordsWanted(req.carryRecords || req.sameConversation) ? { carry_records: true } : {}), ...(req.sameConversation ? { same_conversation: true as const } : fellThrough(task.engine_switch, old.claudeSessionId) && await writesSummary() ? { as_text: true as const } : {}) } : {}),
     ...(req.queueRides ? { queue_rides: true as const } : {}),
     ...(move && req.overrideReadiness ? { override_readiness: true as const } : {}),
+    ...(move && req.leave?.length ? { leave: req.leave } : {}),
     ...(lost ? { from_host_lost: lost } : {}),
     ...(req.userWords?.trim() ? { user_words: req.userWords.trim().slice(0, 2000) } : {}),
     ...(req.reason?.trim() ? { reason: req.reason.trim().slice(0, 200) } : {}),
@@ -781,7 +784,7 @@ const LATE_CARRY_MAX_MS = 5 * 60_000;
  * old session (MOVE_HELD), no start of the task goes ahead, and the sweep leaves the move's transit to it. Resolves
  * when the wait ended (the boot's resume then runs the move again); this server's stop rejects it, for the next boot.
  */
-export async function holdInDoubtMove(taskId: string, state: EngineSwitchState, wait: () => Promise<void>): Promise<void> {
+export async function holdInDoubtMove(taskId: string, state: EngineSwitchState, wait: () => Promise<unknown>): Promise<void> {
   if (inFlight.has(taskId)) return;
   const { keepTransit } = await import('../session-queue-transit.js');
   keepTransit(state.id);
@@ -907,7 +910,7 @@ async function execute(taskId: string, state: EngineSwitchState, opts: SwitchRun
   }
   // Asked again after a wait for the turn or a restart, still before the old session is touched.
   if (state.same_conversation && !state.from_host_lost) {
-    const can = await resumeTranscriptOn(host, { asked: true });
+    const can = await continuesOn(host, old);
     if (!can.ok) throw await fail(taskId, state, new EngineSwitchError(notContinuedText(host, can.why), 409, 'conversation_not_continued'));
   }
   const plan = await planCarry(old, state, engine, host);
@@ -1084,6 +1087,12 @@ async function handOver(
   let sessionId: string | undefined;
   const startedAt = new Date().toISOString();
   try {
+    // On record before anything starts: a server that dies here (no stop to write `interrupted`) must not take a session
+    // nobody confirmed for the one that took over.
+    if (state.move) {
+      await tm.updateTaskRaw(taskId, (cur) => (cur.engine_switch?.id === state.id && cur.engine_switch.state === 'switching'
+        ? { engine_switch: { ...cur.engine_switch, starting_since: startedAt } } : null), { source: 'engine-switch', emitEvent: false });
+    }
     const { startSessionForTask } = await import('./task-start.js');
     const started = await startSessionForTask({
       taskIdPrefix: taskId, message: prepared.message, cwd: prepared.cwd, host: host === LOCAL_HOST ? '__local__' : host,
@@ -1097,13 +1106,16 @@ async function handOver(
     // No id and no refusal: an engine that names its session itself may still bring one up.
     if (!sessionId) progress.mayRun = true;
     if (!sessionId || started.started === false) throw new Error('the new session did not confirm its start');
+    // The old session is given up only for one the host says it has.
+    if (carriesRecords(state, old.engine, engine) && !await hostTookStart(sessionId)) throw new Error('the host did not say that it has the new session');
   } catch (err) {
+    let owed = false;
     // A start that did not confirm may still have spawned (a daemon timeout): stop it
     // before the old session is the task's again, so two CLIs never share the work.
     if (carriesRecords(state, old.engine, engine)) {
-      // Never back to the old session while this one may run: stopped through its owner first, the move
-      // in flight meanwhile (engine-switch-records.ts). Only this server's stop ends the wait.
-      try { await stopInDoubtStart(taskId, state, sessionId, startedAt); } catch (stopErr) { err = stopErr; }
+      // Not back to the old session while this one may run: stopped through its owner first, the move in flight
+      // meanwhile, for a bounded time (engine-switch-records.ts stopInDoubtStart).
+      try { owed = await stopInDoubtStart(taskId, state, sessionId, startedAt) === 'owed'; } catch (stopErr) { err = stopErr; }
     } else if (sessionId) {
       try {
         const { terminateSession } = await import('./session-lifecycle.js');
@@ -1123,7 +1135,8 @@ async function handOver(
     // A stop cut it: that stop may not have reached it (its link is down); the next boot stops it through its owner.
     progress.start = { ...(sessionId ? { session_id: sessionId } : {}), since: startedAt };
     await restore(taskId, old, sessionId, startedAt, state.id, err);
-    const stays = `The task stays on ${normalizeHost(old.host) === LOCAL_HOST ? thisMachine() : old.host}; the copied work is kept at ${prepared.cwd ?? 'its task directory'}.`;
+    const where = host === LOCAL_HOST ? thisMachine() : host;
+    const stays = `The task stays on ${normalizeHost(old.host) === LOCAL_HOST ? thisMachine() : old.host}; the copied work is kept at ${prepared.cwd ?? 'its task directory'}.${owed ? ` ${where} never confirmed that the new session ended: no message reaches it, and it is stopped as soon as ${where} confirms.` : ''}`;
     const signIn = signInRefusal(err, state.move ? stays : undefined);
     if (signIn) throw await fail(taskId, state, signIn.words, signIn.as, progress);
     // A setting refused the start after the check above (it changed meanwhile): said as that setting.
@@ -1366,7 +1379,7 @@ async function prepare(task: Task, old: SessionRecord, rows: SessionRecord[], st
     // The task's isolated workspace on the old host is all the task's own: it rides whole, and the task leaves it there.
     const work = await moveTaskWork({
       task, session: old, sourceHost: oldHost, targetHost: host, moveId: `xf-${state.id.replace(/^es-/, '')}`, ...(leftOnTarget.length ? { leftOnTarget } : {}),
-      ...(wsRoot ? { ownRoots: [wsRoot] } : {}),
+      ...(wsRoot ? { ownRoots: [wsRoot] } : {}), ...(state.leave ? { leave: state.leave } : {}),
       ...(state.override_readiness || state.interrupted ? { anyRoom: true } : {}),
       // What a run a server stop cut short set up, or was setting up: kept, or set up again in place, never made beside it.
       ...(state.interrupted?.applied?.length ? { done: state.interrupted.applied } : {}),

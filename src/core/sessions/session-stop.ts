@@ -444,6 +444,26 @@ export class SessionStopCoordinator {
     return updated?.stopRequest ?? (await this.deps.get(sid))?.stopRequest ?? failed
   }
 
+  /**
+   * The host answers but never confirmed this stop, and its asker waits no longer (a move whose new session's start
+   * stayed in doubt: engine-switch-records.ts). The session is stopped here as a lost host's is: no message reaches it,
+   * the task is free, and the stop stays owed to the host, sent first when it links. Archived, so a run of tries that
+   * ends never opens it to messages again (fail). Returns whether the stop is owed now.
+   */
+  owe(sid: string, cause: EndCause, why: string): Promise<boolean> {
+    return this.serial(sid, async () => {
+      const current = await this.deps.get(sid)
+      if (!current || !this.deps.lost) return false
+      if (current.hostLost && !current.hostLost.endedAt) return true
+      const stopRequest: StopRequest = current.stopRequest?.state === 'pending' ? current.stopRequest
+        : { id: randomUUID(), requestedAt: new Date().toISOString(), state: 'pending', by: cause.by, why: cause.why }
+      const record = await this.deps.save(sid, { stopRequest, archived: true, archive_reason: 'its start was never confirmed' })
+      const request = await this.markLost(record, stopRequest, cliHostOf(record), why)
+      this.settle(sid, request)
+      return isHostLostStopError(request.error)
+    })
+  }
+
   private async markLost(record: SessionRecord, request: StopRequest, host: string, why: string): Promise<StopRequest> {
     const sid = record.claudeSessionId
     const by = request.by

@@ -20,9 +20,9 @@ import type { EngineSwitchInterrupted, EngineSwitchState, SessionRecord } from '
 import { thisMachine } from '../own-machine.js';
 import type { MovedPiece } from '../transfer/task-work.js';
 import { log } from '../../logging/index.js';
-import { engineCaps } from '../agents/engine-registry.js';
+import { engineCaps, resolveEngine } from '../agents/engine-registry.js';
 import { LOCAL_HOST, normalizeHost } from '../transfer/planner.js';
-import { interruptedByShutdown, serverStopNote, serverStopWords } from '../server-stopping.js';
+import { interruptedByShutdown, isServerStopping, serverStopNote, serverStopWords } from '../server-stopping.js';
 
 /** What a run had reached when it stopped: what it set up, what it was setting up, a start not confirmed. */
 export interface SwitchProgress {
@@ -115,9 +115,70 @@ export function tookOver(rec: Pick<SessionRecord, 'engineSwitch' | 'resumedBySwi
  * one may still run (then the switch must not run again: two CLIs would share the work).
  */
 export async function endUnconfirmedStarts(taskId: string, sw: EngineSwitchState, holding?: string, onLost?: (sid: string) => void): Promise<string | null> {
-  const tracker = await import('../session-tracker.js');
-  const { detachTaskSession } = await import('./task-session-claim.js');
   const { endReplacedSession } = await import('./replaced-session.js');
+  const { giveUpUnansweredStart } = await import('../../providers/host-handover.js');
+  for (const rec of await unconfirmedStarts(taskId, sw, holding)) {
+    const sid = rec.claudeSessionId;
+    try {
+      // One its host never answered is this server's to end: a host's own session can be ended only by that host.
+      await giveUpUnansweredStart(sid);
+      // Let go of on a lost host: it ends only once that host is back.
+      if ((await endReplacedSession(rec, { taskId })).hostLost) onLost?.(sid);
+    } catch (err) {
+      return err instanceof Error ? err.message : String(err);
+    }
+    await letGoOfStart(taskId, sid, sw);
+    log.session.info('engine switch: a start the restart cut off is stopped before the switch runs again', { taskId, sessionId: sid });
+  }
+  return null;
+}
+
+/**
+ * The wait for those stops is over and a host still has not confirmed: each is let go of by the task with its stop
+ * owed to its host (session-stop.ts owe), so the old session may be the task's again, and asked for again in the
+ * background until that host confirms. False when one could not be let go of.
+ */
+export async function oweUnconfirmedStarts(taskId: string, sw: EngineSwitchState, why: string, everyMs: number): Promise<boolean> {
+  const [{ sessionStops }, { judgedByHost }, { takeStartBack }] = await Promise.all([
+    import('./session-stop.js'), import('./session-row-owner.js'), import('../../providers/host-handover.js')]);
+  for (const rec of await unconfirmedStarts(taskId, sw)) {
+    const sid = rec.claudeSessionId;
+    // One its host runs and judges is this server's from here: what it owes is written on a row that keeps it, over a
+    // restart too, and that host's later word on it is refused.
+    if (judgedByHost(rec)) await takeStartBack(sid, rec.host!, true);
+    if (!await sessionStops.owe(sid, { by: 'walnut', why: 'start_failed' }, why)) return false;
+    await letGoOfStart(taskId, sid, sw);
+    void askOwedStop(taskId, rec, everyMs);
+  }
+  return true;
+}
+
+/**
+ * The task lets go of a start that is over: marked as a session a switch left, then unlinked. The mark is this server's
+ * to write on a host's own row too (session-row-owner.ts), and the next start there carries it (start-task-rows.ts):
+ * without it that host's store still counts the session as the task's, and the task's next session there takes no message.
+ */
+async function letGoOfStart(taskId: string, sid: string, sw: EngineSwitchState): Promise<void> {
+  const [{ detachTaskSession }, { engineSwitchedReason }, { updateSessionRecord }] = await Promise.all([
+    import('./task-session-claim.js'), import('./engine-switch-marker.js'), import('../session-tracker.js')]);
+  await updateSessionRecord(sid, { archived: true, archive_reason: engineSwitchedReason(resolveEngine(sw.from_engine)), supersededBy: sw.from_session_id }).catch(() => {});
+  await detachTaskSession(taskId, sid, 'engine switch did not start').catch(() => {});
+}
+
+/** Ask the host for an owed stop until it confirms. After a restart the host's link sends it (session-stop.ts flush). */
+async function askOwedStop(taskId: string, rec: SessionRecord, everyMs: number): Promise<void> {
+  const { endReplacedSession } = await import('./replaced-session.js');
+  for (;;) {
+    await new Promise<void>((r) => { setTimeout(r, everyMs).unref?.(); });
+    if (isServerStopping()) return;
+    const ended = await endReplacedSession(rec, { taskId }).then(() => true, () => false);
+    if (ended) return log.session.info('engine switch: the start that was never confirmed is stopped by its host', { taskId, sessionId: rec.claudeSessionId });
+  }
+}
+
+/** The sessions of the task a start that never confirmed may have left running. One whose stop is owed to its host already is over here. */
+async function unconfirmedStarts(taskId: string, sw: EngineSwitchState, holding?: string): Promise<SessionRecord[]> {
+  const tracker = await import('../session-tracker.js');
   const start = sw.interrupted?.unconfirmed_start;
   const rows = await tracker.getSessionsForTask(taskId).catch(() => [] as SessionRecord[]);
   // A start the cut run already let go of (detached: its id is among the task's legacy ones) may still run too.
@@ -135,17 +196,10 @@ export async function endUnconfirmedStarts(taskId: string, sw: EngineSwitchState
     if (start && r.claudeSessionId !== sw.from_session_id && !r.supersededBy && (r.startedAt ?? '') >= start.since && !tookOver(r, sw)) ids.add(r.claudeSessionId);
   }
   ids.delete(sw.from_session_id);
+  const out: SessionRecord[] = [];
   for (const sid of ids) {
     const rec = rows.find((r) => r.claudeSessionId === sid) ?? await tracker.getSessionByClaudeId(sid).catch(() => null);
-    if (!rec) continue;
-    try {
-      // Let go of on a lost host: it ends only once that host is back.
-      if ((await endReplacedSession(rec, { taskId })).hostLost) onLost?.(sid);
-    } catch (err) {
-      return err instanceof Error ? err.message : String(err);
-    }
-    await detachTaskSession(taskId, sid, 'engine switch did not start').catch(() => {});
-    log.session.info('engine switch: a start the restart cut off is stopped before the switch runs again', { taskId, sessionId: sid });
+    if (rec && !(rec.hostLost && !rec.hostLost.endedAt)) out.push(rec);
   }
-  return null;
+  return out;
 }

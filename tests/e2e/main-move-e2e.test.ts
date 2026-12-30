@@ -19,6 +19,9 @@
  *   M3 back    moved back, it runs in the data folder again with the persona of this machine; every turn
  *              since the first is in its conversation, and each session of the task still opens.
  *   M4 refused a move that cannot continue the conversation is refused before anything stops.
+ *   M5 cut     the link dies right after the host started the new session, so its answer never comes: the old
+ *              session is Main's again on the Mac by itself, with every turn and what was sent meanwhile; the host
+ *              ends the other one when it is back; and the same move, asked again, goes through.
  */
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 import { execFileSync } from 'node:child_process'
@@ -95,9 +98,11 @@ describe.skipIf(!RUN)('Main moves to another host and back in the same conversat
     }
   }
   const move = async (host: string, more: Row = {}) => h.c.mac('POST', `/api/v1/tasks/${main}/move`, { host, same_conversation: true, wait_ms: 25_000, ...more })
-  const moved = async (from: string): Promise<string> => {
+  /** `switchId`: the move just asked. It is answered before its record is written, so an earlier move's end can still stand there. */
+  const moved = async (from: string, switchId?: string): Promise<string> => {
     const sid = await waitFor(async () => {
       const s = await taskSessions()
+      if (switchId && s.engineSwitch?.id !== switchId) return null
       if (s.engineSwitch?.state === 'failed') return `failed: ${s.engineSwitch.error}`
       return s.engineSwitch?.state === 'done' && s.activeSessionId !== from ? String(s.activeSessionId) : null
     }, 300_000, 'the move to end').catch(steps.fail) as string
@@ -117,6 +122,7 @@ describe.skipIf(!RUN)('Main moves to another host and back in the same conversat
   beforeAll(async () => {
     h = await startHostJudgeCluster({
       macExperiments: ['threads', 'task_threads'],
+      linkProxy: true,
       // A move back to the Mac continues the conversation only on a CLI version the Mac read itself.
       macEnv: { WALNUT_LOCAL_CLAUDE_PROBE: '1' },
     })
@@ -196,8 +202,14 @@ describe.skipIf(!RUN)('Main moves to another host and back in the same conversat
     const asking = async (title: string): Promise<{ id: string; sid: string }> => {
       const id = String((await h.c.mac('POST', '/api/tasks', { title, project: 'Acme' })).json.task.id)
       const sid = await start(id, `hello ${title}`)
-      const said = await h.c.mac('PUT', `/api/v1/tasks/${id}/report`, { state: 'needs', ask: 'Which caterer?', ask_kind: 'single', ask_options: ['Larch', 'Oak'], user_kind: 'user_own', user_kind_why: 'It is their own party' }, { 'x-walnut-caller-sid': sid })
-      expect(said.status, JSON.stringify(said.json)).toBeLessThan(300)
+      // The turn's own end writes the report too: asked again until the question stands.
+      await waitFor(async () => {
+        const said = await h.c.mac('PUT', `/api/v1/tasks/${id}/report`, { state: 'needs', ask: 'Which caterer?', ask_kind: 'single', ask_options: ['Larch', 'Oak'], user_kind: 'user_own', user_kind_why: 'It is their own party' }, { 'x-walnut-caller-sid': sid })
+        expect(said.status, JSON.stringify(said.json)).toBeLessThan(300)
+        await new Promise((r) => { setTimeout(r, 1_500) })
+        const t = (await h.c.mac('GET', `/api/tasks/${id}`)).json
+        return (t.task ?? t).user_status?.state === 'needs' ? true : null
+      }, 60_000, 'the question to stand')
       return { id, sid }
     }
     // A project with open work has a VP, made the first time it is reached by the project's name.
@@ -288,4 +300,49 @@ describe.skipIf(!RUN)('Main moves to another host and back in the same conversat
     await steps.send(now, 'ROUND still here')
     await answered(now, 'ROUND still here')
   }, 300_000)
+  it('M5: the link cut as the new session starts: the old one goes on by itself, the host ends the other, and the move can be asked again', async () => {
+    const old = await active()
+    // The new session alone: it forks the old one. The host's program makes other short runs of its own.
+    const forked = (): string | null => {
+      const line = fs.readFileSync(path.join(h.c.base, 'hh', 'mock-cli-runs.log'), 'utf8').split('\n').find((l) => l.includes('"what":"start"') && l.includes('--fork-session') && l.includes(old))
+      return /"sid":"([^"]+)"/.exec(line ?? '')?.[1] ?? null
+    }
+    // Far, still alive: the host's answers arrive 1.5 s late, so the link can be cut between the start and its answer.
+    h.c.slowLink({ delayMs: 1_500, bytesPerSec: 50 * 1024 * 1024, latencyOnly: true })
+    let lost = ''
+    let cutAt = 0
+    try {
+      const r = await move(HOST_KEY, { wait_ms: 0 })
+      expect(r.status, JSON.stringify(r.json)).toBeLessThan(300)
+      lost = await waitFor(forked, 300_000, 'the host to start the new session', 10).catch(steps.fail) as string
+      h.c.cutLink()
+      cutAt = Date.now()
+      const mid = await h.c.mac('POST', `/api/v1/sessions/${old}/messages`, { text: 'SENT while cut' })
+      expect(mid.status, JSON.stringify(mid.json)).toBeLessThan(300)
+      const sw = await waitFor(async () => { const s = (await taskSessions()).engineSwitch; return s?.state === 'failed' || s?.state === 'done' ? s : null }, 900_000, 'the move to end').catch(steps.fail) as Row
+      process.stdout.write(`main-move-e2e: M5 ended ${sw.state} ${Date.now() - cutAt} ms after the cut: ${String(sw.error).slice(0, 700)}\n`)
+      expect(sw.state).toBe('failed')
+      // The cut met a move that had stopped the old session, never one still looking for the host.
+      expect(sw.old_stopped, JSON.stringify(sw)).toBe(true)
+      expect(await active()).toBe(old)
+      // Still with the host away: the old conversation answers what waited and what comes, with every turn before.
+      await answered(old, 'SENT while cut')
+      await steps.send(old, 'ROUND after the cut')
+      await answered(old, 'ROUND after the cut')
+      process.stdout.write(`main-move-e2e: M5 the old session answered ${Date.now() - cutAt} ms after the cut\n`)
+      const has = await recalled(old)
+      for (const words of ['FIRST turn', 'LONG1', 'ROUND away', 'ROUND home', 'SENT while cut', 'ROUND after the cut']) expect(has.filter((x) => x.startsWith(words)).length, words).toBe(1)
+    } finally { h.c.mendLink() }
+    // The host is back: the session nobody took is ended there, never a second Main.
+    const pid = Number(/"pid":(\d+)/.exec(args('hh', lost))![1])
+    await waitFor(() => { try { process.kill(pid, 0); return null } catch { return true } }, 300_000, 'the host to end the session that was never confirmed').catch(steps.fail)
+    process.stdout.write(`main-move-e2e: M5 the host ended the other session ${Date.now() - cutAt} ms after the cut\n`)
+    await waitFor(async () => { const s = await h.mac(`/side?host=${HOST_KEY}`); return s.active && s.linked && s.judges }, 120_000, 'the Mac to link the host again')
+    const again = await move(HOST_KEY, { wait_ms: 0 })
+    expect(again.status, JSON.stringify(again.json)).toBeLessThan(300)
+    const there = await moved(old, String(again.json.switchId))
+    const has = await recalled(there)
+    for (const words of ['FIRST turn', 'LONG1', 'ROUND away', 'ROUND home', 'SENT while cut', 'ROUND after the cut']) expect(has.filter((x) => x.startsWith(words)).length, words).toBe(1)
+    expect((await steps.macRow(there))?.host).toBe(HOST_KEY)
+  }, 2_400_000)
 })
