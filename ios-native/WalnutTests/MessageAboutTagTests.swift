@@ -337,6 +337,10 @@ final class MessageAboutTagTests: XCTestCase {
         let known: [String: [String]] = [
             "Timeline/TimelineRowBuilder.swift": ["let shown = TimelineTurnMarker.strip(message.text, listHidden: listHidden)"],
             "Timeline/TimelineLayoutActor.swift": [],
+            // A reply drawn as its threads' cards: its words before a card, a card's own, and the live part that grows.
+            "Timeline/TimelineCardRows.swift": ["wordRows(TimelineTurnMarker.strip(text, listHidden: listHidden)",
+                                                "let words = TimelineTurnMarker.strip(text, listHidden: listHidden)",
+                                                "let shown = TimelineTurnMarker.stripLive(text, listHidden: listHidden)"],
             "Views/Chat/MessageRow.swift": ["LiveMarkdownBody(text: TimelineTurnMarker.stripLive(message.text, listHidden: ServerClientSettings.shared.listHidden)",
                                             "ChatMarkdownBody(text: TimelineTurnMarker.strip(message.text, listHidden: ServerClientSettings.shared.listHidden))"],
             "Stores/VoiceModeController+Beside.swift": ["SpokenText.prepare(TimelineTurnMarker.strip(answer.words, listHidden: ServerClientSettings.shared.listHidden))"],
