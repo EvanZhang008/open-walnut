@@ -2516,6 +2516,8 @@ export interface OpenThreadInput {
   /** Its first message, an ordinary one; a caller with only a summary (`reply`) gives that. */
   text: string;
   from: ThreadSource;
+  /** The Request its first message starts (request-place.ts): what is wanted, and why in one line. */
+  request?: { title: string; about?: string };
   /** The thread in one line (OrgThread.latest). */
   tldr?: string;
   ref?: string;
@@ -2588,6 +2590,7 @@ export function openThread(file: ThreadsFile, input: OpenThreadInput, by: Thread
     opener: {
       text: clip(text, THREAD_ANSWER_MAX), at, from: input.from, by,
       ...(input.ref?.trim() ? { ref: clip(input.ref, THREAD_TITLE_MAX) } : {}),
+      ...(input.request ? { asks: writtenTitleWithoutCredentials(input.request.title), ...(input.request.about ? { asksAbout: writtenTitleWithoutCredentials(input.request.about) } : {}) } : {}),
       ...(s ? { sid: s.sid, ...(s.host ? { host: s.host } : {}) } : {}),
     },
     createdAt: at, updatedAt: at, by, ...(tasks.length ? { tasks } : {}), ...(options.length ? { options } : {}), ...(kind ? { userKind: kind } : {}),

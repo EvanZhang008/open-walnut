@@ -260,6 +260,15 @@ describe('one card per thread a reply stands on', () => {
   });
 
   // Review onecard r1 m5: a fold made every card a new object on every threads reload, so each card drew again.
+  it('an answer in an older Request and a plain one are two cards, as the store keeps them; one below the line that opens a Request is part of it', () => {
+    const line = (words: string, more = '') => `${cardOpenLine(A)}\n${words}\n<walnut-card thread="${A}" state="done"${more} latest="Seeds are in"/>`;
+    const cards = (...parts: string[]) => chatCards(parts.join('\n\n'))!.pieces.filter((p) => p.kind === 'card').map((p) => (p as { text: string }).text);
+    const old = line('The hose is mended.', ' request="#3"'), plain = line('The seeds are in.'), opens = line('The net is ordered.', ' request="new" title="Order a net"');
+    expect(cards(plain, old)).toHaveLength(2);
+    expect(cards(old, plain)).toHaveLength(2);
+    expect(cards(old, old.replace('mended', 'tight'))).toHaveLength(1);
+    expect(cards(opens, plain)).toHaveLength(1);
+  });
   it('a piece nothing joins is given back as the same object', () => {
     const pieces = chatCardPieces(['Beds are dug.', end(A), 'Then:', 'Seeds are ordered.', end(B)].join('\n'))!;
     const { pieces: folded } = foldCardPieces(pieces, new Map());

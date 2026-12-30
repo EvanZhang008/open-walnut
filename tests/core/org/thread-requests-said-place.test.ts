@@ -156,7 +156,7 @@ describe('refused places: told, and the reply filed as with no place (C4, C5, C7
 
   it('C4: continues="#9" names the thread\'s requests', () => {
     const refused = refusedLike(garden(), summary(DEPTH, 9), said('answer', { reqs: [9] }))
-    expect(refused).toEqual([{ thread: T, what: 'continues', code: 'unknown', text: `${T}: its line's continues="#9" was not applied (#9 is no request of ${T}; its requests: #1, #3), so its reply was filed where Walnut places it by itself.` }])
+    expect(refused).toEqual([{ thread: T, what: 'continues', code: 'unknown', text: `${T}: its line's request="#9" was not applied (#9 is no request of ${T}; its requests: #1, #3), so its reply was filed where Walnut places it by itself.` }])
   })
 
   it('one unknown number drops the whole continues', () => {

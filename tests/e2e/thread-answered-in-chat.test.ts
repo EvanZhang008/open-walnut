@@ -79,7 +79,7 @@ const refusedOf = (out: { refused: ReadonlyArray<{ reason?: string }>; notes: Re
 const asked = async (title: string, ask: string, picks: [string, string]): Promise<string> => {
   await say(`Look at the ${title.toLowerCase()}.`)
   const rows = await cliTakesAndAnswers()
-  const made = await op('thread_create', {
+  const made = await op('thread_create', { request: { title: 'Say where this stands' },
     title, from: 'task', text: `${ask} I recommend ${picks[0]}: it costs less.`, reply: `${ask} I recommend ${picks[0]}, as it costs less. Once you pick, I start on it today.`,
     options: [{ label: picks[0], recommended: true }, { label: picks[1] }], user_kind: 'user_own', user_kind_why: 'He asked to pick this himself for his own garden.',
   })
@@ -216,7 +216,7 @@ describe.each([['the JSON files', false], ['the database', true]] as const)('a d
     await say(`Look at the ladder${N}.`)
     const rows = await cliTakesAndAnswers()
     await say(words)
-    const made = await op('thread_create', { title: `Ladder${N}`, from: 'task', text: `Tall or short${N}?`, reply: `Tall or short${N}? I recommend tall. Once you pick, I buy it.`, options: [{ label: 'Tall' }, { label: 'Short' }], user_kind: 'user_own', user_kind_why: 'He asked to pick this himself for his own garden.' })
+    const made = await op('thread_create', { request: { title: 'Say where this stands' }, title: `Ladder${N}`, from: 'task', text: `Tall or short${N}?`, reply: `Tall or short${N}? I recommend tall. Once you pick, I buy it.`, options: [{ label: 'Tall' }, { label: 'Short' }], user_kind: 'user_own', user_kind_why: 'It is his own garden.' })
     const id = (made as { result: { thread: { id: string } } }).result.thread.id
     await questionAfter(await turnEnds(rows, 'The card holds the choice.'))
     await questionAfter(await turnEnds(await cliTakesAndAnswers(), 'Noted.'))
@@ -282,7 +282,7 @@ describe.each([['the JSON files', false], ['the database', true]] as const)('a d
 
   it('user_words on a card that asks nothing lose no reply: it is written, and the receipt says no question waited', async () => {
     await say(`Look at the rake${N}.`); const rows = await cliTakesAndAnswers()
-    const made = await op('thread_create', { title: `Rake${N}`, from: 'task', text: 'The rake is blunt.', reply: 'The rake is blunt.', state: 'wip' })
+    const made = await op('thread_create', { request: { title: 'Say where this stands' }, title: `Rake${N}`, from: 'task', text: 'The rake is blunt.', reply: 'The rake is blunt.', state: 'wip' })
     const id = (made as { result: { thread: { id: string } } }).result.thread.id
     await questionAfter(await turnEnds(rows, 'Done.'))
     const words = `sharpen the rake please${N}`

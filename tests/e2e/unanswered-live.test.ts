@@ -121,7 +121,7 @@ it('a thread_update that names none answers neither of the two that wait, and it
   const { to_fix: told } = await says(id, 'Both beds were measured this morning, with the long tape.')
   const t = await read(id), no = (x: string) => t.messages.find((m) => m.id === x)!.req!
   expect(t.status5.unanswered).toEqual([wide, deep])
-  expect(told).toBe(`${id}: #${no(wide)} (${wide}), #${no(deep)} (${deep}) wait for an answer; these words name none, so they answer none. If they answer any, say them on a card line with continues="<each one's id>".`)
+  expect(told).toBe(`${id}: #${no(wide)} (${wide}), #${no(deep)} (${deep}) wait for an answer; these words name none, so they answer none. If they answer any, say them over a line with request="<its id>", one for each.`)
 }, 90_000)
 
 it('two lines of his in one Request are answered by the one answer', async () => {
@@ -190,7 +190,7 @@ it('a number that is a place on the card, or a Request of another card, is told 
   let from = daemon.getCommandHistory().length
   await turn('The near bed drains in an hour.', 'continues="#72"')
   expect(under(await read(id), near)).toContain('The near bed drains in an hour.')
-  expect(await handed(from, 'continues="#72" was read as #82')).toContain(`#72 itself is on ${hedge}`)
+  expect(await handed(from, 'request="#72" was read as #82')).toContain(`#72 itself is on ${hedge}`)
 
   from = daemon.getCommandHistory().length
   await turn('The far bed gets sun till four.', 'replaces="#71"')

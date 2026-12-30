@@ -453,6 +453,8 @@ const CREATE_INPUT = {
   text: z.string().min(1).max(16000).optional().describe('Give this or reply (not with chat): its first message, what is new for him, Markdown'),
   reply: z.string().max(THREAD_ANSWER_MAX).optional().describe('The card\'s summary, with evidence paths. Give it with answered too; a needs card without it shows text\'s first line'),
   from: z.enum(['mail', 'task', 'letter', 'trigger', 'node', 'chat']).describe('Where it came from: mail, task (a team\'s work), letter (your letter to him), trigger, node (your own finding), chat (his chat, where your rules say so)'),
+  // Required, but no key of the shape: one left out is told by the route how to give it, and a call held on its host is let through.
+  request: z.object({ title: z.string(), about: z.string().optional() }).optional().describe('Required, he finds it by this: title, what is wanted, in his language; about, what, why'),
   tldr: z.string().max(LATEST_MAX * 4).optional().describe(`The thread in one short line (${LATEST_MAX} characters): what it is, where it stands, no cause the replies did not give`),
   description: z.string().max(THREAD_DESCRIPTION_MAX).optional().describe(DESCRIPTION_FIELD),
   ref: z.string().max(120).optional().describe('What it points at: a task id, a letter id (lt-...), a mail subject'),
@@ -476,15 +478,17 @@ defineOp({
   title: 'Open a Thread yourself',
   description: 'Opens one of your Threads, for something that reached you the user must act on or asked to follow (a mail he must answer, '
     + 'a team\'s question only he can settle, news he asked to hear about), never as a progress feed: shown as opened by you and where from; his reply is filed under it. '
-    + 'It waits on him (needs, the default), so it names user_kind and user_kind_why: {"title":"<a few words>","tldr":"<one line>","description":"<his ask and why, then what done looks like>","from":"mail","reply":"<summary>",'
+    + 'It waits on him (needs, the default), so it names user_kind and user_kind_why: {"title":"<a few words>","tldr":"<one line>","description":"<his ask and why, then what done looks like>","from":"mail","request":{"title":"...","about":"..."},"reply":"<summary>",'
     + `"user_kind":"<kind>","user_kind_why":"<why>","options":[...]}; state done when it only tells him a result. `
-    + 'For his chat: {"from":"chat","title":"...","tldr":"...","description":"..."} takes every message of his still held this turn, or the ones messages names. '
+    + 'For his chat: {"from":"chat","title":"...","tldr":"...","description":"...","request":{"title":"...","about":"..."}} takes every message of his still held this turn, or the ones messages names. '
     + `${RULES_IN_PROMPT} ${THREADS_OPTIONS_RULE}`,
   ...THREAD_WRITE_NAMES,
   input: CREATE_INPUT,
   handler: async (args, call) => {
     const id = await ownTask(args, call)
     const open = openOfCreate(args as Record<string, unknown>)
+    // None given is said as null: the route refuses that.
+    if (!args.into && !(args.request as { title?: string } | undefined)?.title?.trim()) open.request = null
     let body: { thread: ThreadView; open_threads?: string[]; same_matter?: string } & CardRead
     try {
       body = await call('POST', `/tasks/${encodeURIComponent(id)}/threads/open`, open) as typeof body

@@ -29,6 +29,6 @@ export function withNumbers(t: OrgThread | undefined, c: CardTag): CardTag {
 export function idsLeft(t: Pick<OrgThread, 'id'>, c: CardTag): SaidRefusal[] {
   return [c, ...(c.also ?? [])].flatMap(({ byId }) => (['continues', 'replaces', 'same', 'follows', 'request'] as const).flatMap((what): SaidRefusal[] => {
     const v = byId?.[what], ids = !v ? [] : typeof v === 'string' ? [v] : Array.isArray(v) ? v : [v.id];
-    return ids.length ? [{ thread: t.id, what, code: 'unknown', text: `${t.id}: its line's ${what}="${ids.join(' ')}" was not applied (${ids.length > 1 ? 'they are' : 'it is'} no message of his there that has a number; thread_get gives each message's id).` }] : [];
+    return ids.length ? [{ thread: t.id, what, code: 'unknown', text: `${t.id}: its line's ${what === 'continues' || what === 'follows' ? 'request' : what}="${ids.join(' ')}" was not applied (${ids.length > 1 ? 'they are' : 'it is'} no message of his there that has a number; thread_get gives each message's id).` }] : [];
   }));
 }

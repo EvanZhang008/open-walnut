@@ -38,7 +38,7 @@ describe.each([['the JSON files', false], ['the database', true]] as const)('a c
   it('is named once with the next message, and the call it gives leaves one reply and the decision', async () => {
     await say(`How are the beds${N}?`)
     let rows = await cliTakesAndAnswers()
-    const made = await op('thread_create', { title: `Beds${N}`, from: 'chat' })
+    const made = await op('thread_create', { request: { title: 'Say where this stands' }, title: `Beds${N}`, from: 'chat' })
     expect(made.ok, JSON.stringify(made)).toBe(true)
     const id = (made as { result: { thread: { id: string } } }).result.thread.id
     const answer = async (words: string) => { await questionAfter(await turnEnds(rows, `<walnut-card open="${id}"/>\n${words}\n<walnut-card thread="${id}" state="done" latest="Told"/>`)) }

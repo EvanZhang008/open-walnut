@@ -104,4 +104,18 @@ export const INSTRUCTION_CHANGES: readonly InstructionChange[] = [
   { on: '2026-12-29', wording: ['9bdda04fa4b6', '276cd2bf7f6b'] },
   // thread-rules.ts CARD_REST: a line's question is its ask= alone (lib/card-question.ts).
   { on: '2026-12-29', meaning: 'b1fa17635dfd', why: 'no question is read out of your words now: without ask= the card shows none' },
+  // org/thread-rules.ts, one matter is one thread and one Request in it (org/request-place.ts): a line speaks of a Request only for another or an older one.
+  { on: '2026-12-30', meaning: '29fb1c5dfdb4', why: 'one matter over several cards, or several Requests of one card, is read in pieces' },
+  { on: '2026-12-30', meaning: 'e03dc779a1c7', why: 'a title for each message splits one matter into many Requests' },
+  { on: '2026-12-30', meaning: '3fd2ed3940e7', why: 'only another matter, or an older one, is worth a word: with none, your reply is in the one going on' },
+  { on: '2026-12-30', meaning: 'dcf6190eaaa6', why: 'a matter grows as he talks, and a title for its first question no longer says what it is' },
+  { on: '2026-12-30', meaning: 'fda20f8e1eea', why: 'an answer to one half of a request is no answer to the whole' },
+  { on: '2026-12-30', meaning: 'e4c612acef95', why: 'the title is no part of this any more: his next message on a matter needs none' },
+  { on: '2026-12-30', wording: ['df3a2861b69b', '5cb7f9cab6d2'] },
+  { on: '2026-12-30', meaning: '4b02ec1e6692', why: 'a late answer names its Request with request="#57"; only a correction names an answer' },
+  { on: '2026-12-30', meaning: 'a8e2406985f2', why: 'your lines for a card take the messages of the turn, with no word for it' },
+  // LINE_FACTS: what needs="nothing" is for, and what is not worth a word.
+  { on: '2026-12-30', meaning: '35386aacec98', why: 'a line marked so is not shown as unread, so no block or cost goes there' },
+  { on: '2026-12-30', meaning: 'ce283dba8fb7', why: 'such a message is one more to open, and tells nothing' },
+  { on: '2026-12-30', wording: ['caf20d0b2ea2', '4abc34dc8df5'] },
 ];

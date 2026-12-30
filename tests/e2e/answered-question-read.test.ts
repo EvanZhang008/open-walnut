@@ -116,7 +116,7 @@ describe.each([['the card', false], ['the lighter card', true]] as const)('%s: a
   beforeAll(async () => { page.flags = { ...page.flags, threads_light_card: light }; await switches() })
   it.each(['press', 'words'] as const)('answered by %s: it never asks him to read it again, the page read anew', async (how) => {
     const l = await lead()
-    const id = (await l.op('thread_create', { title: 'Pick a tree', text: `${QUESTION} Once you pick, I order it and plant it.`, from: 'node', user_kind: 'user_own', user_kind_why: 'his garden', options: [{ label: A, description: 'In stock now', recommended: true }, { label: B, description: 'It comes in May' }] })).thread.id as string
+    const id = (await l.op('thread_create', { request: { title: 'Say where this stands' }, title: 'Pick a tree', text: `${QUESTION} Once you pick, I order it and plant it.`, from: 'node', user_kind: 'user_own', user_kind_why: 'his garden', options: [{ label: A, description: 'In stock now', recommended: true }, { label: B, description: 'It comes in May' }] })).thread.id as string
     await l.open()
     if (how === 'press') await press([...cardOf(id)!.querySelectorAll('button')].find((b) => line(b) === B), B)
     else {

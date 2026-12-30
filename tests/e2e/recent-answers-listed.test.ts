@@ -176,7 +176,7 @@ describe('what he answered elsewhere, in the question at a turn\'s end', () => {
     expect(await w.turnEnd()).not.toContain('th-feed0201')
     expect((await getTask(w.id)).answers_listed_at).toBeUndefined()
     // The question comes through the op, as its session calls it in the turn that ends next.
-    const put = await executeOp('thread_create', { title: 'Pick the radish seed', text: 'Two quotes in: Greenleaf at $180 delivers Monday, Rootwell at $150 delivers in two weeks.', from: 'node', state: 'needs', options: choiceOptions('Greenleaf', 'Rootwell'), user_kind: 'spending', user_kind_why: 'It spends his money on seed' }, { apiBase: `${base}/api/v1`, callerSid: w.sid, callerMode: 'session', origin: LOCAL_ORIGIN })
+    const put = await executeOp('thread_create', { request: { title: 'Say where this stands' }, title: 'Pick the radish seed', text: 'Two seeds are in the shed: Greenleaf grows fast, Rootwell keeps longer.', from: 'node', state: 'needs', options: choiceOptions('Greenleaf', 'Rootwell'), user_kind: 'user_own', user_kind_why: 'It is his own garden.' }, { apiBase: `${base}/api/v1`, callerSid: w.sid, callerMode: 'session', origin: LOCAL_ORIGIN })
     expect(put.ok, JSON.stringify(put)).toBe(true)
     const asked = await w.turnEnd()
     expect(asked).toMatch(/card th-feed0202[\s\S]*card th-feed0201/)

@@ -115,7 +115,8 @@ describe('the rule and the note', () => {
       expect(text, name).toContain(AGENT_OPENS_TAG_RULE)
       expect(text, name).not.toContain('offered id')
     }
-    expect(AGENT_OPENS_TAG_RULE).toContain('lists your other open threads')
+    // Its receipt lists the other open threads, so the rule does not say it.
+    expect(AGENT_OPENS_TAG_RULE).not.toContain('lists your other open threads')
     expect(AGENT_OPENS_TAG_RULE).not.toContain('call it again')
   })
   it('a running session is told once, within the note cap; the chat-first note is gone', () => {

@@ -125,7 +125,7 @@ describe('the switch case, replayed', () => {
       options: choiceOptions('Open it from the panel (recommended)', 'Leave the sprinkler off'),
     }
     // It opens, and the answer names the other ask with the call that takes it off (never a refusal, 2026-12-23).
-    const made = await op('thread_create', draft)
+    const made = await op('thread_create', { ...draft, request: { title: 'Say where this stands' } })
     expect(made.ok, JSON.stringify(made)).toBe(true)
     const { thread: { id: fresh }, other_asks: note } = (made as { result: { thread: { id: string }; other_asks?: string } }).result
     expect(note).toContain(held)
@@ -179,14 +179,14 @@ describe('his request in needs, then a card of the node\'s own for the same task
     }
     // Before 2026-11-24 his card was no ask of the node's own, so only the sprinkler card was named. The same question with
     // the same choices is written too (2026-12-26: one turned away can cost him the question), and the answer names his card.
-    const unnamed = await op('thread_create', { ...draft, reply: 'Order oak or larch posts for the orchard fence? I recommend larch: it lasts as long and costs a third less.' })
+    const unnamed = await op('thread_create', { request: { title: 'Say where this stands' }, ...draft, reply: 'Order oak or larch posts for the orchard fence? I recommend larch: it lasts as long and costs a third less.' })
     expect(unnamed.ok, JSON.stringify(unnamed)).toBe(true)
     second = (unnamed as { result: { thread: { id: string } } }).result.thread.id
     expect(JSON.stringify(unnamed)).toMatch(new RegExp(`still asks him these too: [^.]*${his}`))
   })
 
   it('named, his old card closes, marked with the card that asks now, and one card asks it', async () => {
-    const made = await op('thread_create', {
+    const made = await op('thread_create', { request: { title: 'Say where this stands' },
       title: 'Orchard fence: larch or oak posts?', from: 'task', tasks: [fence], ...KIND, ...OTHER, supersedes: [his, second],
       text: 'Order larch posts for the orchard fence (a third cheaper, lasts as long as oak)? I recommend it.',
       reply: 'Order larch posts for the orchard fence? I recommend it: a third cheaper than oak and it lasts as long.',
@@ -230,7 +230,7 @@ describe('a task\'s card replaces its lead\'s card for the same decision (2026-1
   })
 
   it('an id that names nothing takes nothing off and the answer says so; the card opens and every other card waits on', async () => {
-    const out = await op('thread_create', { title: 'Hedge: which shears?', ...KIND, from: 'task', text: 'The long shears or the short ones? I recommend the long ones.', ...APART, supersedes: ['th-0123456789ab'] })
+    const out = await op('thread_create', { request: { title: 'Say where this stands' }, title: 'Hedge: which shears?', ...KIND, from: 'task', text: 'The long shears or the short ones? I recommend the long ones.', ...APART, supersedes: ['th-0123456789ab'] })
     expect(out.ok, JSON.stringify(out)).toBe(true)
     expect(JSON.stringify(out)).toContain('supersedes took nothing off for th-0123456789ab')
     const id = (out as { result: { thread: { id: string } } }).result.thread.id
@@ -240,7 +240,7 @@ describe('a task\'s card replaces its lead\'s card for the same decision (2026-1
   })
 
   it('named, the lead\'s card closes on the lead\'s Threads, marked with the card that asks now, and one card asks the decision', async () => {
-    const made = await op('thread_create', { ...HEDGE, from: 'task', text: 'Trim the hedge now or after the frost? I recommend after.', ...APART, supersedes: [leads] })
+    const made = await op('thread_create', { request: { title: 'Say where this stands' }, ...HEDGE, from: 'task', text: 'Trim the hedge now or after the frost? I recommend after.', ...APART, supersedes: [leads] })
     expect(made.ok, JSON.stringify(made)).toBe(true)
     mine = (made as { result: { thread: { id: string } } }).result.thread.id
     const old = await onLead(leads)
@@ -286,7 +286,7 @@ describe('a task\'s card replaces its lead\'s card for the same decision (2026-1
   })
 
   it('supersedes on a write that asks him nothing takes nothing off, and the answer says so', async () => {
-    const result = await op('thread_create', { title: 'Hedge: trimmed on Tuesday', from: 'task', state: 'answered', text: 'The hedge was trimmed on Tuesday.', reply: 'The hedge was trimmed on Tuesday after the frost; the cuttings went to the compost heap behind the shed.', ...APART, supersedes: [others] })
+    const result = await op('thread_create', { request: { title: 'Say where this stands' }, title: 'Hedge: trimmed on Tuesday', from: 'task', state: 'answered', text: 'The hedge was trimmed on Tuesday.', reply: 'The hedge was trimmed on Tuesday after the frost; the cuttings went to the compost heap behind the shed.', ...APART, supersedes: [others] })
     expect(result.ok, JSON.stringify(result)).toBe(true)
     expect(JSON.stringify(result)).toContain(`supersedes took nothing off for ${others}`)
     expect((await onLead(others)).state).toBe('needs')

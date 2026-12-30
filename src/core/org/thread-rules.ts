@@ -30,7 +30,7 @@ export const GOES_ON = 'plainly go on from it (he asks further, or says ok)';
  * so they are shown: one rule for every state, reply-said.ts.
  */
 export const LINE_FACTS = 'state: wip, snoozed (on others or a time; until="4h" wakes you then) or done; only started or waiting on him is not done: he would think it over. '
-  + 'A line\'s words ask him to read them, in any state, and so does done, so nothing goes unseen; needs="nothing" only for what he need not read: a step of the work, what he picked, done as he picked, or a result he acknowledged. ';
+  + 'A line\'s words ask him to read; so does done. needs="nothing" asks nothing: a step, his pick carried out, a result he acknowledged; never news (a block, cost, risk, change): he would miss it. No words for "looking into it": WIP says it. ';
 
 /**
  * What a thread's description is: a thread is a task, and its description says what that task is,
@@ -49,10 +49,9 @@ export const DESCRIPTION_RULE = 'description, as a task\'s: a line on what is to
  */
 export const AGENT_OPENS_MARK = 'His messages are chat until a thread takes them;';
 export const AGENT_OPENS_TAG_RULE = AGENT_OPENS_MARK + ' a note gives each its number. Decide once per reply if worth tracking. '
-  + 'A new matter: thread_create {from: "chat", title, tldr, description} (tldr, one line: where it stands; latest= rewrites it), which answers its id, takes this turn\'s messages, lists your other open threads; '
-  + 'more of an open thread: your lines for it, which take them when they write one thread, else by continues="#57"; neither: chat. '
-  + 'A thread is like a task. '
-  + DESCRIPTION_RULE + 'Never a thread per message';
+  + 'A new matter: thread_create {from: "chat", title, tldr, description} (tldr, one line: where it stands; latest= rewrites it), which answers its id, takes this turn\'s messages; '
+  + 'more of an open thread: your lines for it; neither: chat. '
+  + DESCRIPTION_RULE + 'One subject is one thread, one thing wanted one Request in it: go on in the open one and widen its title, else he reads it in two places';
 
 /**
  * The whole Threads rules of a node. The block is always loaded and sent on every call, so its
@@ -94,7 +93,7 @@ const CARD_REST = CARD_ID + CARD_SEEN
   + 'Its words hold all unread of that question, no other (covers="yes"): he reads one. '
   // An answered question is not asked again. Said with its why, never enforced by a refusal. "Never ask again"
   // alone lets a session go ahead on terms nobody agreed to, so changed terms are asked again.
-  + 'It replaces the last one. Ask again what he picked only when its terms changed: else his answer looks lost. '
+  + 'It replaces the last one. Ask again what he picked only if terms changed: else his answer looks lost. '
   + 'When he asks to close one or calls it done (it closes): state="done" words="<his words, exactly>". '
   // A decision answered in the chat must not keep asking on its card. Only the session can tell an answer from a question back (asked-answer.ts).
   + 'When he answers its decision in chat: words= too, or it asks on. '
@@ -139,40 +138,28 @@ const CARD_RULES = SAY_ONCE
   + `${EACH_WORDS}every line carries latest, e.g. ${CARD_TAG_FORM.replace('/>', ' latest="..."/>')}. `
   + CARD_PEOPLE + LINE_FACTS + CARD_REST;
 /**
- * The line's own word on its reply (reply-said.ts; stage 3 plan,
- * "Prompt bytes"): what the reply is, in the line's facts (LINE_FACTS) and, for an earlier request
- * than his newest (a late result of work too), which one it continues or whose wrong answer it fixes,
- * by the number the note on his message gives (thread-capture.ts). No reply names: a replaces names
- * the request, and Walnut takes the node's newest answer there. Said in the card rules just before
- * SAID_AT, only while the contract is in force (session-context.ts withSaid); the server checks every
- * place it names (thread-requests-said.ts validateSaid).
- *
- * The wording is meant to hold for these shapes: a number given now while a background check runs;
- * a background result for #1 after #2 was asked on its thread (continues="#1"), also after a #3 merged
- * in; a job just started with nothing new; a plain answer to the newest request, which names no
- * place. tests/core/org/thread-one-tag-size.test.ts caps the bytes both
- * add (204 together).
+ * The line's own word on its reply (reply-said.ts): what the reply is, in the line's facts (LINE_FACTS), and whose wrong answer
+ * it fixes, by the number the note on his message gives (thread-capture.ts). No reply names: a replaces names the request, and
+ * Walnut takes the node's newest answer there. Said in the card rules just before SAID_AT, only while the contract is in force
+ * (session-context.ts withSaid); the server checks every place it names (thread-requests-said.ts validateSaid).
+ * An ordinary answer names nothing: REQUEST_RULE says when a line names a Request. `continues` is an older prompt's word, still read.
  */
-/** The fixed words that open SAID_RULE, the same way as AGENT_OPENS_MARK (migration-notes.ts). */
-export const SAID_MARK = 'A reply or late result for an earlier request than his newest:';
-export const SAID_RULE = SAID_MARK + ' continues="#57"; '
-  + 'fixing a wrong answer there: replaces="#57". '
-  // Answers to two questions joined into one would be filed under neither. Each block of a card is filed by its own line.
-  + 'Answers to two of his requests on one card: two such blocks, each with its own line. ';
+/** The fixed words of SAID_RULE that a prompt from before it lacks, as AGENT_OPENS_MARK (migration-notes.ts). */
+export const SAID_MARK = 'Answers to two of his requests on one card:';
+// Each block of a card is filed by its own line: two answers joined into one would stand under neither question.
+export const SAID_RULE = SAID_MARK + ' two such blocks, each with its own line. '
+  + 'Fixing a wrong answer: replaces="#57". ';
 /**
- * Said right after SAID_RULE while threads_request_response is in force (request-response-switch.ts): what
- * his newest message there asks, by the numbers SAID_RULE names (request-words-write.ts). A question asked
- * again names the first one, one that builds on an answer names that answer's, and a thanks writes no question.
- * The line opens "You asked:", so it is clear whose words it repeats.
- * The Chinese openings are given: "You want:" can be put into Chinese as "what you have to do:", and a finished job then reads as the reader's own to do.
- * request= names the Request its title= is for, so a late result never renames his newest one, and a title= alone stays the
- * thread's. The agent titles a Request when it opens one, and rewrites the title when the Request
- * changes; a Request with none is drawn as the user's words alone.
- * It replaced asks=, which an older prompt still writes (request-words-write.ts).
+ * Said right after SAID_RULE while threads_request_response is in force (request-response-switch.ts): how a question of his is
+ * repeated, and which Request the turn is in (request-place.ts). The line opens "You asked:", so the
+ * question stands above its answer, and its Chinese openings are given: "You want:" put into Chinese reads as his own to do.
+ * A Request is one matter, and the line speaks of it only for another one, an older one, or a title that no longer fits (a title
+ * for each new message splits one matter into many). The title is the agent's own, and code never makes one. same=, follows= and asks= are
+ * older prompts' words, still read (request-words-write.ts).
  */
-export const REQUEST_RULE = 'Head each question of his with a plain line repeating it, opening "You asked:" or "You asked me to:" (Chinese "\u4f60\u95ee\uff1a", "\u4f60\u8ba9\u6211\u505a\u7684\uff1a"), else it reads as his to do; its answers under it; and title his newest there: '
-  + 'request="new" title="<what is wanted, in few words>" about="<what and why, one line>"; one that no longer fits: request="#57" title="...". In his reply language, never his own words nor "he": long after, he reads the title alone, and they no longer say what he asked. '
-  + 'same="#57" too if it asks #57 again, follows="#57" if it builds on your answer to #57 ("" undoes). ';
+export const REQUEST_RULE = 'Head each question of his with a plain line repeating it, opening "You asked:" or "You asked me to:" (Chinese "\u4f60\u95ee\uff1a", "\u4f60\u8ba9\u6211\u505a\u7684\uff1a"), or it reads as his to do; answers under it. '
+  + 'His follow-ups, remarks and next questions stay in the Request going on; your line says nothing of it. Another thing wanted: request="new" title="<what is wanted>" about="<what, why>"; back to an older one: request="#57". It grew: request="#57" title="<wider>" about="...". '
+  + 'His language, not his words nor "he": read alone later. Answered in part: wip, latest= what is left, else he takes it as done. ';
 /**
  * The sentence of the card rules SAID_RULE goes before: right after the states, once in every form of
  * the rules (tests/core/org/thread-one-tag-size.test.ts).

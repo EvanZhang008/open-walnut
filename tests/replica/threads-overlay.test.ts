@@ -49,6 +49,15 @@ describe('the held writes over the copy', () => {
     expect(r.unshown).toEqual([])
   })
 
+  it('the Request a thread made here starts has its title there; for his chat it is told apart', () => {
+    const request = { title: 'Find a place to park', about: 'Guests come by car' }
+    const r = foldHeldThreadWrites(copy(), [write('thread_create', { title: 'Parking', text: 'Where the guests park', from: 'node', state: 'wip', request }, { newThread: MADE })])
+    expect(thread(r.file, MADE)!.opener).toMatchObject({ asks: request.title, asksAbout: request.about })
+    expect(r.unshown).toEqual([])
+    const chat = foldHeldThreadWrites(copy(), [write('thread_create', { title: 'Parking', from: 'chat', tldr: 'Asked today', request }, { newThread: MADE })])
+    expect(chat.unshown).toMatchObject([{ thread: MADE, fields: ['request'] }])
+  })
+
   it('one opened for his chat needs only its title', () => {
     const r = foldHeldThreadWrites(copy(), [write('thread_create', { title: 'Parking', from: 'chat', tldr: 'Asked today' }, { newThread: MADE })])
     expect(thread(r.file, MADE)).toMatchObject({ title: 'Parking', state: 'working', latest: 'Asked today' })

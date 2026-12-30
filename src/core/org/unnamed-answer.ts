@@ -91,6 +91,12 @@ function waitingOn(thread: RequestThread): { own: His[][]; away: boolean; before
   return { own: [...groups.values()], away: !here.length, before: waits.filter((m) => !m.ownAnswer).map((m) => m.id) };
 }
 
+/** Of `ids`, his messages a turn read, those it left with no answer. They are noted as passed over (request-words-write.ts). Pure. */
+export function leftWaiting(t: RequestThread, ids: readonly string[]): string[] {
+  const { own, away } = waitingOn(t), waits = new Set(away ? [] : own.flat().map((m) => m.id));
+  return ids.filter((id) => waits.has(id));
+}
+
 /** What an answer naming none stands for on `t`, as `t` was before it; null: no Request the rule is for waits, so it goes where it went. */
 export function unnamedAnswer(t: RequestThread): UnnamedAnswer | null {
   const { own, before } = waitingOn(t);
@@ -115,17 +121,17 @@ export interface WaitingSaid { which: WaitingRequest[]; how: 'none' | 'asked' | 
 /** The most Requests a line names; the rest are counted. */
 const NAMED_MAX = 3;
 /** How the agent names a Request, on the line above which its answer stands: by his message's id, which is no other's (request-by-id.ts), else its number. */
-export const nameIt = (w: { req?: number; id?: string }): string => `continues="${w.id ?? `#${w.req}`}"`;
+export const nameIt = (w: { req?: number; id?: string }): string => `request="${w.id ?? `#${w.req}`}"`;
 const all = (nos: readonly WaitingRequest[]): string => nos.slice(0, NAMED_MAX).map((w) => (w.id ? `#${w.req} (${w.id})` : `#${w.req}`)).join(', ') + (nos.length > NAMED_MAX ? ` and ${nos.length - NAMED_MAX} more` : '');
 /**
  * What the write's answer says of the Requests that wait, and the way out, which holds for each and for both: a line's
- * continues with the id of every one the words answer. It gives no line to copy: only the agent knows which. 190 to 225 bytes with a thread id, 23 more for each Request over two. Pure.
+ * request with the id of the one the words answer. It gives no line to copy: only the agent knows which. 190 to 225 bytes with a thread id, 23 more for each Request over two. Pure.
  */
 export function whichText(thread: string, { which, how }: WaitingSaid): string {
   const wait = `${all(which)} ${which.length > 1 ? 'wait' : 'waits'}`;
-  const name = 'say them on a card line with continues="<each one\'s id>".';
+  const name = 'say them over a line with request="<its id>", one for each.';
   // The line quotes the waiting message, so the agent sees what it passed over.
-  if (how === 'asked') return `${thread}: your question is up, and he still waits for an answer to ${which.slice(0, NAMED_MAX).map((w) => `"${w.words}" (${w.id})`).join(', ')}${which.length > NAMED_MAX ? ` and ${which.length - NAMED_MAX} more` : ''}: he reads it as his words being ignored. Answer first, on a card line there with continues="<its id>", then ask again what is still open.`;
+  if (how === 'asked') return `${thread}: your question is up, and he still waits for an answer to ${which.slice(0, NAMED_MAX).map((w) => `"${w.words}" (${w.id})`).join(', ')}${which.length > NAMED_MAX ? ` and ${which.length - NAMED_MAX} more` : ''}: he reads it as his words being ignored. Answer first, on a card line there with request="<its id>", then ask again what is still open.`;
   if (how === 'none') return `${thread}: ${wait} for an answer; these words name none, so they answer none. If they answer any, ${name}`;
   return `${thread}: these words ${how === 'again' ? 'were there already and are not filed again' : `went to ${all(how.on.map((req) => ({ req })))}`}; ${wait} for an answer. If they answer ${how === 'again' ? 'it' : 'it too, or instead'}, ${name}`;
 }

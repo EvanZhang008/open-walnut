@@ -13,6 +13,7 @@ import type { OrgThread, ThreadMessage } from '../core/org/threads-model.js'
 import { unansweredCount, type OwedThread } from '../core/org/thread-owed.js'
 import { deliveryOpen, heldOpen } from '../core/org/thread-answer-facts.js'
 import { briefSectionsBlock } from '../core/sessions/brief-structure.js'
+import { requestsOn } from '../core/org/request-place.js'
 import { requestOn, type ThreadReply } from '../core/org/thread-requests.js'
 import { isOpenerCopy } from '../core/org/thread-message-fields.js'
 import { askBesideReply, waitingDecision } from '../core/org/kept-served.js'
@@ -311,6 +312,11 @@ export function unreadRead(t: ThreadLike, from: number, n: number): Obj {
 /** Which of one message thread_get shows whole: both, his words only, or the answer only. */
 export type MessagePart = 'both' | 'text' | 'answer'
 
+const requestList = (t: ThreadLike): Obj => {
+  const all = Array.isArray(t.messages) ? requestsOn(t as never).filter((r) => r.no !== undefined).map((r) => `#${r.no} ${r.title ?? t.title ?? ''}`.trim()) : []
+  return all.length ? { requests: all } : {}
+}
+
 export function threadRead(t: ThreadLike, opts: { limit?: number; bodyMax?: number; message?: string; part?: MessagePart } = {}): Obj {
   const messages = Array.isArray(t.messages) ? t.messages : []
   const one = opts.message ? messages.findIndex((m) => m.id === opts.message) : -1
@@ -354,6 +360,8 @@ export function threadRead(t: ThreadLike, opts: { limit?: number; bodyMax?: numb
     ...(t.owner ? { owner: t.owner } : {}),
     ...(t.createdAt ? { created_at: t.createdAt } : {}),
     ...(t.updatedAt ? { updated_at: t.updatedAt } : {}),
+    // Its Requests, by the number a card line names each by.
+    ...requestList(t),
     // The newest, each cut, with how many came before.
     messages_shown: shown.map((m, k) => messageView(m, messages, from + k, max, true, t)),
     ...(from > 0 ? { earlier_messages: from } : {}),

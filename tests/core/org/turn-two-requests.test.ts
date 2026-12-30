@@ -177,7 +177,7 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
     it('what a line says of his Requests is written, whichever line of the turn says it', async () => {
       const told = await turn([part(PUMP, 'state="done" continues="#1" request="#1" title="Pump state" about="Whether the pump runs"'), part(FILTER, 'state="done" continues="#2"')])
       expect(JSON.stringify(await kept())).toContain('Pump state')
-      expect(told).not.toContain('request=')
+      expect(told).not.toContain('title for a Request')
     })
 
     describe.each([['a question of its own', false], ['one more line of the same Request', true]])('a message he sent after the turn ended, %s', (_kind, joins) => {

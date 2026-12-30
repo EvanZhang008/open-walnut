@@ -85,7 +85,7 @@ describe.each([['the writer\'s own card', true], ['a card another task holds', f
   it('a place on the card is the message it is, and the agent is told once which Request it meant', async () => {
     const c = await card(own), told = await end(c, [[PUMP, 'state="done" continues="#2"']])
     expect(under(await kept(c), PUMP), told).toEqual([5])
-    expect(told.split('its line\'s continues="#2" was read as #5')).toHaveLength(2)
+    expect(told.split('its line\'s request="#2" was read as #5')).toHaveLength(2)
     expect(told).not.toContain('was not applied')
   })
 
@@ -101,7 +101,7 @@ describe.each([['the writer\'s own card', true], ['a card another task holds', f
   it('an id that is no message of his there is told, and the words are kept', async () => {
     const c = await card(own), told = await end(c, [[PUMP, 'state="done" continues="tm-000000000000"']])
     expect(under(await kept(c), PUMP), told).toEqual([6])
-    expect(told).toContain('continues="tm-000000000000" was not applied')
+    expect(told).toContain('request="tm-000000000000" was not applied')
   })
 
   it('two answers of one reply, each named by an id', async () => {

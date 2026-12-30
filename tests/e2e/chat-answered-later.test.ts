@@ -94,7 +94,7 @@ describe('an answer in a later turn, by the number of his chat line', () => {
     await vi.waitFor(async () => expect(await on('Which shelf fits the shed?')).toEqual([shed]), { timeout: 20_000, interval: 100 })
     expect((await under(shed))['Which shelf fits the shed?']).toEqual(['ask: Two shelves fit. The deep one holds the pots.'])
     const after = await asks('Good')
-    expect(after.rows[0]!.message).not.toContain(`continues="#${n}" was not applied`)
+    expect(after.rows[0]!.message).not.toContain(`request="#${n}" was not applied`)
     await ends(after.rows, said)
   }, 120_000)
 
@@ -125,7 +125,7 @@ describe('an answer in a later turn, by the number of his chat line', () => {
     const before = (await threads()).length, q = await asks('Is it late?')
     await ends(q.rows, `No.\n\n<walnut-card open="${shed}"/>\nThe door is painted.\n${line(shed, 'Door painted', ' continues="#977"')}`)
     const after = await asks('Fine')
-    expect(after.rows[0]!.message).toContain('continues="#977" was not applied')
+    expect(after.rows[0]!.message).toContain('request="#977" was not applied')
     await ends(after.rows, said)
     await vi.waitFor(async () => expect((await threads()).filter((t) => !t.mergedInto).length).toBeLessThanOrEqual(before), { timeout: 20_000, interval: 100 })
   }, 120_000)
@@ -193,7 +193,7 @@ describe('the card its line writes is closed', () => {
   const open = async () => !(await threads()).find((t) => t.id === shed)!.closed
   const notRefused = async (n: number) => {
     const after = await asks('Thank you')
-    expect(after.rows[0]!.message).not.toContain(`continues="#${n}" was not applied`)
+    expect(after.rows[0]!.message).not.toContain(`request="#${n}" was not applied`)
     expect(after.rows[0]!.message).not.toContain('was not applied')
     await ends(after.rows, said)
   }

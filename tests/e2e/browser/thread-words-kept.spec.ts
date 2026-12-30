@@ -59,7 +59,7 @@ test.beforeAll(async ({ request }) => {
   made.push(lead)
   await send(request, 'post', '/api/sessions/quick-start', { cwd: `${fixtureRoot}/projects/walnut`, message: 'snapshot-clean-turn:Started.', taskId: lead })
   await expect.poll(async () => (sid = (await (await request.get(`/api/tasks/${lead}`)).json()).task?.session_id ?? ''), { timeout: 90_000 }).not.toBe('')
-  const out = await op(request, 'thread_create', { task: lead, title: 'Bed 3', from: 'node', state: 'answered', text: 'Bed 3 is next on the list.' }) as { thread: { id: string } }
+  const out = await op(request, 'thread_create', { request: { title: 'Say where this stands' }, task: lead, title: 'Bed 3', from: 'node', state: 'answered', text: 'Bed 3 is next on the list.' }) as { thread: { id: string } }
   thread = out.thread.id
   gate = `${fixtureRoot}/words-kept-gate-${STAMP}`
   if (SHOTS) fs.mkdirSync(SHOTS, { recursive: true })

@@ -23,6 +23,7 @@ import type { SyncMark } from './overlay.js'
 import type { OrgThread, ThreadsFile } from '../core/org/thread-types.js'
 import type { ThreadPatch } from '../core/org/thread-patch-types.js'
 import { openThread, updateThread, type OpenThreadInput } from '../core/org/threads-model.js'
+import { startsRequest } from '../lib/card-said-places.js'
 import { freshForChat, openForChat } from '../core/org/thread-explicit-open.js'
 import { openOfCreate, patchOfUpdate, threadArgsRead } from '../ops/thread-write-args.js'
 
@@ -77,7 +78,7 @@ const SHOWN_UPDATE: ReadonlySet<string> = new Set([
 ])
 /** What a thread_create shows here. Its reason to stand apart is a word to the leader, not on the card. */
 const SHOWN_CREATE: ReadonlySet<string> = new Set([
-  'title', 'text', 'reply', 'from', 'tldr', 'description', 'ref', 'state', 'options', 'ask', 'tasks', 'separate_reason',
+  'title', 'text', 'reply', 'from', 'tldr', 'description', 'ref', 'state', 'options', 'ask', 'tasks', 'separate_reason', 'request',
   'user_kind', 'user_kind_why', 'user_kind_words', 'user_kind_about',
 ])
 
@@ -104,7 +105,7 @@ const beyond = (o: Record<string, unknown>, keys: ReadonlySet<string>): string[]
 function openInput(w: HeldThreadWrite, open: Record<string, unknown>): OpenThreadInput {
   const shown = pick(open, SHOWN_CREATE)
   const id = w.newThread
-  return { ...shown, title: text(open.title), text: text(open.text) || text(open.reply), from: text(open.from) || 'node', id } as OpenThreadInput
+  return { ...shown, title: text(open.title), text: text(open.text) || text(open.reply), from: text(open.from) || 'node', id, request: startsRequest(open.request) } as OpenThreadInput
 }
 
 const SAID: ReadonlySet<string> = new Set(['title', 'reply', 'latest', 'description', 'ask', 'state'])
@@ -167,7 +168,8 @@ export function foldHeldThreadWrites(file: ThreadsFile, held: readonly HeldThrea
         pending.add(w.newThread)
         placed.set(writeKey(w), w.newThread)
         if (text(w.args.reply)) saysNow(w.newThread, w)
-        const rest = beyond(open, SHOWN_CREATE)
+        // For his chat the Request's title goes on his messages, which are the leader's to put there.
+        const rest = [...beyond(open, SHOWN_CREATE), ...(open.from === 'chat' && open.request ? ['request'] : [])]
         if (rest.length) list(w, rest)
         continue
       }

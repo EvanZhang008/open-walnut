@@ -220,7 +220,7 @@ export function returnRefusal(cur: OrgThread, patch: ThreadPatch, by: ThreadWrit
   if (lack === 'words') {
     const his = wordsUnheard(cur, spoke), last = his[his.length - 1]!;
     return `Not put to him: he wrote ${quotedOf(cur, his).words}, which has no answer yet, so a question now reads to him as his words being ignored. `
-      + `Answer him first, in words over the card line${!last.reqNode && last.req !== undefined ? ` (continues="#${last.req}")` : ''}, and end the same reply with the question if it still waits on him after that, fitted to what he said. By thread_update: state "done" with the answer in reply, then the question.`;
+      + `Answer him first, in words over the card line${!last.reqNode && last.req !== undefined ? ` (request="#${last.req}")` : ''}, and end the same reply with the question if it still waits on him after that, fitted to what he said. By thread_update: state "done" with the answer in reply, then the question.`;
   }
   if (lack === 'heard') {
     const p = pickUnheard(cur, patch, spoke)!;

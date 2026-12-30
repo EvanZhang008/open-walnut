@@ -63,7 +63,8 @@
  *            grouping off (core/org/same-question.ts). Read only with CardReadOptions `request` (threads_request_response)
  *   follows  the message of his his newest one there goes on from, a new question: "#57"; "" takes it off. Read only with `request`
  *   request  the Request its title= and about= (one line of what and why) are for: "new", the one of his newest message
- *            there; "#57", the one that message of his is in (core/org/request-titles.ts). Without it title= is the thread's.
+ *            there; "#57", the one that message of his is in (core/org/request-titles.ts); with neither it is read as continues.
+ *            Without it title= is the thread's.
  *            Read only with `request`
  *   asks     an older prompt's title for it: counts while that Request has none. Its `title` is the thread's. Read only with `request`
  * With CardReadOptions `reply` the reply itself is the card: a line is read
@@ -92,7 +93,7 @@ import { openingOf, cardPairs, carryActive, tagText, withHad, withoutEmptyOpenin
 import { openingStartsAt, openingsAlone } from './card-open-inline.js';
 import { fewWords, LINE_STATES, olderState } from './card-line-words.js';
 import { choicesRead } from './card-question.js';
-import { CONTINUES_MAX, requestPlaces, requestTitled, saidPlaces } from './card-said-places.js';
+import { CONTINUES_MAX, requestAlone, requestPlaces, requestTitled, saidPlaces } from './card-said-places.js';
 import { addTailLines, mergeLine, namedTwice, onePerThread, setParts, type LineRead, type TailLine } from './card-merge-line.js';
 import type { CardRead, CardReadOptions, CardTag, CardUnread } from './card-tag-types.js';
 
@@ -262,11 +263,14 @@ function stateLine(thread: string, got: ReadonlyMap<Attribute, string>, opts: Ca
   // threads_followup_joins: under with apart is a separate piece of work under that thread (its why); else one or the other.
   if (under !== undefined && got.has('apart') && !opts.underApart) return { error: `${thread}: under (a separate question of that thread) or apart (another matter), not both` };
   const options = choicesRead(got.get('options') ?? '');
-  const places = saidPlaces(thread, said, got.get('continues'), got.get('replaces'));
+  // request="#57" is continues="#57" in the word agents are told now, and is read as that; a title beside it is for that Request.
+  const forIt = opts.request && opts.said && !['continues', 'replaces'].some((name) => got.has(name as Attribute)) ? requestAlone(got.get('request')) : undefined;
+  const places = saidPlaces(thread, said, forIt ?? got.get('continues'), got.get('replaces'), forIt === undefined ? 'continues' : 'request');
   if ('error' in places) return places;
   const request = requestPlaces(got.get('same'), got.get('follows'), got.get('asks'));
-  const titled = opts.request ? requestTitled({ request: got.get('request'), title: got.get('title'), about: got.get('about') }) : {};
-  const card: CardTag = { thread, state: state as CardState, ...(update ? { update: true as const } : {}), ...places.card, ...request, ...titled };
+  const alone = forIt !== undefined && !got.has('title') && !got.has('about');
+  const titled = opts.request && !alone ? requestTitled({ request: got.get('request'), title: got.get('title'), about: got.get('about') }) : {};
+  const card: CardTag = { thread, state: state as CardState, ...(update ? { update: true as const } : {}), ...places.card, ...(forIt === undefined ? {} : { viaRequest: true as const }), ...request, ...titled };
   // Each of the three may name him by a message's id.
   const byId = { ...places.card.byId, ...request.byId, ...titled.byId };
   if (Object.keys(byId).length) card.byId = byId;

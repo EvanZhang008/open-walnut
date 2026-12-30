@@ -273,7 +273,7 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
       expect([await asked(), await waiting(id)]).toEqual([undefined, [typed]])
       const why = told.refused.map((x) => x.reason).join('\n')
       expect(why).toContain(`he wrote "${TYPED}", which has no answer yet`)
-      expect(why).toContain(`continues="#${number}"`)
+      expect(why).toContain(`request="#${number}"`)
       await ends(`${SAID}\n\n${line(id, ` ask="${OTHER}" continues="#${number}"`)}`, 30, 20)
       expect([await asked(), await waiting(id)]).toEqual([OTHER, []])
     })

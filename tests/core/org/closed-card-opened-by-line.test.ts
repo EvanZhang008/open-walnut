@@ -84,11 +84,11 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
     expect(once).toEqual({ open: true, said: [[OLD, [SAID]], [NEW, [WORDS]]], waits: [] })
   })
 
-  it('a line that names his old Request goes there alone, and the line he just wrote stays in the chat', async () => {
+  it('a line that names his old Request has its words there, and the line he just wrote is on the card too and waits', async () => {
     await put(CLOSED())
     await says(WORDS, 'state="answered" continues="#1"')
-    expect(await kept()).toEqual({ open: true, said: [[OLD, [SAID, WORDS]]], waits: [] })
-    expect((await read()).filter((t) => t.messages.some((m) => m.id === NEW)).map((t) => [t.id, !!t.chatOnly])).toEqual([[CHAT, true]])
+    expect(await kept()).toEqual({ open: true, said: [[OLD, [SAID, WORDS]], [NEW, []]], waits: [NEW] })
+    expect((await read()).filter((t) => t.messages.some((m) => m.id === NEW)).map((t) => t.id)).toEqual([CARD])
   })
 
   it('a decision the line asks stands under the line he just wrote', async () => {

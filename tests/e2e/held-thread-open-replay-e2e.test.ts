@@ -128,7 +128,7 @@ describe('a held thread_create replayed after the server is back never drops the
 
   it('the same call made live opens too: working, or answered with no reply (2026-12-21)', async () => {
     for (const state of ['answered', 'working']) {
-      const r = await executeOp('thread_create', { title: `Docs live ${state}`, text: 'The docs site build finished green.', from: 'task', state }, { callerSid: SID, callerHost: HOST, origin: hostOrigin(HOST), callId: `oc-liveopen${state}_e2e1` })
+      const r = await executeOp('thread_create', { request: { title: 'Build the docs site' }, title: `Docs live ${state}`, text: 'The docs site build finished green.', from: 'task', state }, { callerSid: SID, callerHost: HOST, origin: hostOrigin(HOST), callId: `oc-liveopen${state}_e2e1` })
       expect(r.ok, JSON.stringify(r)).toBe(true)
       expect((await threads()).find((x) => x.title === `Docs live ${state}`)).toMatchObject({ state })
     }

@@ -168,3 +168,17 @@ describe('with the switch off (C11)', () => {
     expect(err).toBe('"mulch" is no attribute of a card line (thread, state, needs, until, title, summary, merge, seen, ask, options, kind, why, since, decision, covers, words, apart)')
   })
 })
+
+it('request= with a number or an id is read as continues=, marked as such, with a title for that Request beside it; "new" stays a word of its own', () => {
+  const on = { said: true, request: true } as const, read = (more: string) => { const r = readCardTags(line(`state="answered" ${more}`), on); return [r.cards[0], r.errors] as const }
+  for (const v of ['#57', 'tm-0a1b2c3d4e5f', '#56 #57']) {
+    const [card, errors] = read(`request="${v}"`), [was, none] = read(`continues="${v}"`)
+    expect([card, errors]).toEqual([{ ...was, viaRequest: true }, none])
+  }
+  expect(read('request="#57" title="Mend the hose"')[0]).toMatchObject({ continues: [57], viaRequest: true, request: 57, requestTitle: 'Mend the hose' })
+  // No form that names a message: the line is kept, and the note says so.
+  expect(read('request="57"')[0]).toMatchObject({ request: 0 })
+  expect(read('request="new" title="Mend the hose"')[0]).toMatchObject({ request: 'new' })
+  expect(read('request="new" title="Mend the hose"')[0]).not.toHaveProperty('continues')
+  expect(read('continues="#56" request="#57"')[0]).toMatchObject({ continues: [56], request: 57 })
+})

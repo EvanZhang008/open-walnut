@@ -84,7 +84,7 @@ describe('a thread that repeats an open one, word for word', () => {
   })
 
   it('the op answers the same list after its receipt', async () => {
-    const op = await executeOp('thread_create', { title: 'Orchard ladder inspection', text: 'The ladders are due.', reply: 'The ladders are due.', from: 'node', state: 'answered' }, { apiBase: base, origin: '__local__', callerMode: 'session', callerSid: LEAD_SID })
+    const op = await executeOp('thread_create', { request: { title: 'Say where this stands' }, title: 'Orchard ladder inspection', text: 'The ladders are due.', reply: 'The ladders are due.', from: 'node', state: 'answered' }, { apiBase: base, origin: '__local__', callerMode: 'session', callerSid: LEAD_SID })
     expect(op.ok, JSON.stringify(op)).toBe(true)
     const text = JSON.stringify(op)
     expect(text).toContain('open_threads')

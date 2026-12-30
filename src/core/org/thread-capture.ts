@@ -42,6 +42,7 @@ import { newestOfChain } from './thread-requests-said.js';
 import { stillAsks } from './ask-alike.js';
 import { answeredAsk } from './same-question.js';
 import { boxInputOn } from './box-input-switch.js';
+import { requestNote, type RequestNote } from './request-place.js';
 import { requestResponseNow } from './request-response-switch.js';
 import { saidNoteOf, type SaidNote } from './thread-capture-said.js';
 import { mergedAway } from './thread-merged-record.js';
@@ -96,6 +97,8 @@ export interface ThreadHintState {
   pressedOnly?: true;
   /** With `card`: the thread has no title of its own yet, so the line it asks for carries one. */
   untitled?: boolean;
+  /** threads_request_response: the Request his message is taken for, and the others there (request-place.ts). */
+  requests?: RequestNote;
   /** With `card`, the reply as the card in force: the line may say update, and his message's number (thread-capture-said.ts). */
   said?: SaidNote;
   /** A new thread marked chat only (thread-chat-first.ts): the note says it is chat, never a placement. */
@@ -371,6 +374,7 @@ export async function prepareThreadCapture(input: {
     open: open.map((t) => ({ id: t.id, title: t.title, state: t.state, ...(snoozedNow(t, nowMs) ? { snoozedUntil: t.snoozed!.until } : {}), ...(watchedNow(t) ? { watchedBy: t.watched!.by } : {}) })),
     closed: closed.map((t) => ({ id: t.id, title: t.title, how: t.closed!.how, by: t.closed!.by })),
     ...(planned.thread.titled ? {} : { untitled: true }), ...(said ? { said } : {}),
+    ...(requestResponseNow() && !planned.created ? { requests: requestNote(planned.thread, planned.message as never) } : {}),
     ...(planned.created && planned.thread.chatOnly ? { chatNote: true } : {}),
     ...(waits ? { waits: waits.id } : {}),
     ...(about ? { box: about } : {}),
@@ -533,7 +537,17 @@ export function boxWords(b: NonNullable<ThreadHintState['box']>): string {
  * The words that ask for the reply's card line. A thread with no title of its own yet gets its
  * title in that line; a new thread beside open ones may be one of them, which is the line's merge.
  */
-function cardLineWords(s: Pick<ThreadHintState, 'threadId' | 'created' | 'untitled' | 'open'>): string {
+function cardLineWords(s: Pick<ThreadHintState, 'threadId' | 'created' | 'untitled' | 'open' | 'requests'>): string {
+  return `${s.requests ? requestWords(s.requests, !!s.untitled) : ''}${lineWords(s)}`;
+}
+/** Which Request his message is taken for, so the agent speaks up only where it is another. A long card names the last few and where the rest are. */
+function requestWords({ now, others, more }: RequestNote, untitled: boolean): string {
+  // An untitled thread's line below asks for both already.
+  if (!now) return untitled ? '' : ' No Request there yet: add request="new" title="..." about="..." to the line.';
+  const rest = others.length ? ` Others there: ${others.map((r) => `#${r.no} ${q(r.title)}`).join(', ')}${more ? `, ${more} more: thread_get` : ''}.` : '';
+  return ` It is taken as part of Request ${now.no === undefined ? '' : `#${now.no} `}${q(now.title)}.${rest} Another matter: say so with ${others.length ? 'request="#.." or ' : ''}request="new" in the line.`;
+}
+function lineWords(s: Pick<ThreadHintState, 'threadId' | 'created' | 'untitled' | 'open'>): string {
   const line = cardTagLine(s.threadId);
   // The state is the node's word on this reply, never the thread's status to him (thread-rules.ts cardRest says why, once).
   const states = 'reply state: wip, snoozed, done';

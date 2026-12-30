@@ -462,7 +462,7 @@ describe('held writes replayed in order, under other names, after their times pa
   }, 60_000)
 
   it('B1: a held snooze already over at replay is left out; the state and reply of the same call apply', async () => {
-    const id = (await asSession('thread_create', { title: 'Docs check', text: 'A thing to check.', from: 'task', state: 'answered', reply: 'Checked.' })).thread.id as string
+    const id = (await asSession('thread_create', { request: { title: 'Say where this stands' }, title: 'Docs check', text: 'A thing to check.', from: 'task', state: 'answered', reply: 'Checked.' })).thread.id as string
     // Called two hours ago with a one-hour snooze: it ended an hour ago.
     const made = Date.now() - 2 * HOUR
     const rec = heldRecord('thread_update', { id, state: 'working', reply: 'Back on it.', snooze: '1h' }, 'nobody_leads',

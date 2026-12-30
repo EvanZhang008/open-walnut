@@ -64,9 +64,9 @@ export const MIGRATION_NOTES: readonly MigrationNote[] = [
     rule: SAID_MARK,
     swapper: 'withSaid',
     text: 'Threads now number what the user asks: each thread has a number (T12) and each request in it one too '
-      + '(#57); your reply is filed under the request it answers. Nothing to do for your existing threads: they '
-      + 'are numbered whole, oldest first, at your next write, and their earlier answers become their replies. One '
-      + 'new habit: when a reply or a late result answers an earlier request than his newest, add continues="#57" '
+      + '(#57); your reply is in the request going on. Nothing to do for your existing threads: they '
+      + 'are numbered whole, oldest first, at your next write, and their earlier answers become their replies. Two '
+      + 'new habits: when a reply or a late result is for an older request, add request="#57" '
       + 'to its card line; when it fixes a wrong answer you gave there, add replaces="#57". The numbers are in the '
       + 'notes on his messages; never make one up. Old replies stay as they are; never rewrite or re-post them to '
       + 'get a number.',

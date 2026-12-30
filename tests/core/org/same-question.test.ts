@@ -131,14 +131,15 @@ describe('what a line\'s follows and asks store', () => {
     const thanked = thread([...three().messages as Msg[], { ...msg(4, 40, 'ok, thanks'), req: undefined, reactsTo: { req: 3 } }])
     expect(put(thanked, { asks: 'Thanks' }).t).toBe(thanked)
   })
-  it('it never goes on from the question it asks again, a first post or a number that is not here; the rest of the line still stands', () => {
+  it('it never goes on from the question it asks again or a number that is not here, and the rest of the line still stands; from a first post it is in the Request of that one', () => {
     const got = put(three(), { same: [1], follows: [1] })
     expect(got.refused).toMatchObject([{ what: 'follows', code: 'own' }])
     expect(view(got.t)).toEqual([[1, 3], [2]])
     const bad = put(three(), { follows: [9], asks: 'How deep?' })
     expect([bad.refused.map((r) => [r.what, r.code]), newest(bad.t)]).toEqual([[['follows', 'unknown']], { followsTo: undefined, asks: 'How deep?' }])
     const opened = thread([msg(2, 2, 'a')], { opener: { text: 'Frost tonight', at: at(1), from: 'trigger', req: 1, round: 'A' } as OrgThread['opener'] })
-    expect(put(opened, { follows: [1] }).refused[0]!.code).toBe('opener')
+    const inPost = put(opened, { follows: [1] })
+    expect([inPost.refused, (inPost.t.messages[0] as { sameAs?: string }).sameAs]).toEqual([[], 'opener'])
     expect(put({ ...three(), closed: { by: 'human', at: at(50), how: 'acked' } } as OrgThread, { asks: 'How deep?' }).t.messages).toEqual(three().messages)
   })
   it('a message sent while the reply was written is not spoken for', () => {

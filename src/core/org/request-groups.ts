@@ -196,7 +196,7 @@ type Group = { g: RequestGroup; named: { title?: string; about?: string } };
 /** `groups` with those Requests among them, each by its time; words of his typed on a message of one, that no agent titled, are in it. */
 function withOpened(groups: Group[], opened: readonly Opened[], msgs: readonly Msg[], onPostToo: readonly ThreadReply[]): Group[] {
   if (!opened.length) return groups;
-  const at = new Map(msgs.map((m) => [m.id, m.at ?? ''])), post = new Set(onPostToo.map((r) => r.id)), on = new Map(msgs.map((m) => [m.id, post.has(m.replyTo?.id) ? m.replyTo!.id : typedAt(msgs, m).re])), taken = new Set<Group>();
+  const at = new Map(msgs.map((m) => [m.id, m.at ?? ''])), post = new Set(onPostToo.map((r) => r.id)), own = new Set(opened.flatMap((o) => o.ids)), on = new Map(msgs.map((m) => [m.id, m.sameAs && own.has(m.sameAs) ? m.sameAs : post.has(m.replyTo?.id) ? m.replyTo!.id : typedAt(msgs, m).re])), taken = new Set<Group>();
   // A line typed on his own words there is of it too: asked until none is left.
   for (let more = true; more;) {
     more = false;
@@ -235,6 +235,8 @@ function onPost(msgs: readonly Msg[], post: readonly string[], its: readonly Thr
   return (m) => {
     const own = m.re === SUMMARY;
     if (m.re && !own && !ids.has(m.re)) return false;
+    // The agent put it there (request-place.ts): the first post heads that Request.
+    if (m.sameAs && post.includes(m.sameAs)) return true;
     const asked = answeredAsk(m), typed = ids.has(m.re ?? '') || (own && !m.replyTo && its.includes(newest(m.at ?? '')!)) || ids.has(m.replyTo?.id ?? '') || (!!asked && asks.has(asked));
     // Last, for it looks through every message: most of his are typed nowhere near the post.
     return typed && !placeOf(msgs, m);

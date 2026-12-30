@@ -47,7 +47,6 @@ import { cardStreamNow } from './card-stream-switch.js';
 import { newsAtWork, saidOfLines, withAnswered, withStored } from './reply-said.js';
 import type { SaidRefusal } from './thread-requests-said.js'; import { oneQuestions } from './ask-words.js'; import { namesNoQuestion } from '../../lib/card-question.js'; import { dropAnswered } from './unnamed-answer.js'; import { idsLeft } from './request-by-id.js';
 import { cardReadNow } from './card-read-now.js';
-import { saysOfHis } from './request-words-write.js';
 import { earlierLines } from './reply-card-earlier.js';
 import { linesOff, noteLinesNotRead } from './reply-card-unread.js';
 import { noteTurnCardsRead } from './turn-cards-read.js';
@@ -256,6 +255,7 @@ export async function applyReplyCards(input: { task: Task; sessionId: string; re
       cards = cards.map((c) => read(c, told)); reads = reads.map((r) => ({ ...r, cards: r.cards.map((c) => read(c)) }));
       refuse(...told.map((r) => ({ ...refusal.said(r), notice: true as const })));
     }
+    const asRead = (await import('./request-place.js')).requestLines(nowFile, [...cards, ...reads.flatMap((r) => r.cards)], (t) => turnMessages(t, turn, (m) => sawMessage(t, m, saw))); cards = cards.map(asRead); reads = reads.map((r) => ({ ...r, cards: r.cards.map(asRead) }));
     if (!input.wordless) {
       const moved = noteRead(sessionId, await store.readThreads(task.id), (t, m) => sawMessage(t, m, saw));
       // The mark is kept on the session's record too, for the turn after a restart (reply-turn-read.ts).
@@ -404,7 +404,7 @@ async function writeCards(x: { joinHis?: (file: ThreadsFile, decided?: boolean, 
       // Every line whose new words wrote nothing is counted now, before the part answers, so a throw there lists only written lines (told with threads_line_words_current).
       refuse(...unwrittenRefusals(said.outcomes ?? [])); x.unwritten.push(...unwrittenOf(said.outcomes ?? []));
       await (await import('./reply-part-answers.js')).filePartAnswers({ taskId: task.id, sessionId, file: nowFile, cards: now.answering(all), saw: (t, m) => sawMessage(t, m, x.saw) && now.answers(t, m), read: (t, m) => sawMessage(t, m, x.saw), queued: x.saw.queued, turn: x.turn, lines: now.lines, asked: { sid: sessionId, began, since: [began, ...(mine.early?.values() ?? [])].sort()[0]! }, own: x.own, ...(x.again ? { again: x.again } : {}), ...(x.prevEndedAt ? { since: x.prevEndedAt } : {}), ...(saidLines ? { said: saidLines, saidOut } : {}), saidByAsk, overHim: new Set(overHim.keys()), elsewhere: (write) => { elsewhere.push(write); } });
-      if (cards.some(saysOfHis)) saidOut.push(...await (await import('./request-words-write.js')).writeRequestWords(task.id, cards, (t, m) => sawMessage(t, m, x.saw), closing)); // threads_request_response: what a line says of his newest message there
+      saidOut.push(...await (await import('./request-words-write.js')).writeRequestWords(task.id, cards, (t, m) => sawMessage(t, m, x.saw), closing, (t) => turnMessages(t, x.turn, (m) => sawMessage(t, m, x.saw)))); // threads_request_response: what a line says of his newest message there
       if (cards.some((c) => c.state === 'waiting' || c.state === 'done' || c.aside)) refuse(...await (await import('./reply-card-until.js')).writeUntil(task.id, cards, new Set(lines.spoke.map((s) => s.id)), nowFile, x.saw.endedAt)); // a snoozed line has a time: its until, the one that runs, or the default; a done one closes no card he put aside
     }); for (const write of elsewhere) await write(); await also.kept(new Set(lines.stays.map((s) => s.thread))); // words on another node's thread: after, never inside (thread-filings.ts)
     if (saidOut.some((x) => x.what === 'answers')) await dropAnswered(saidOut, async () => (await store.readThreads(task.id)).threads as never); // what the line said last can join two questions as one

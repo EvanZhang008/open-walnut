@@ -60,7 +60,7 @@ async function answeredWith(text: string, words: string): Promise<void> {
 
 /** The node opens a thread itself: its first post, and a summary (answered). */
 async function opened(title: string): Promise<string> {
-  const r = await op('thread_create', { title, text: 'Found while sorting the seed tin: notes on the bean rows.', from: 'node', state: 'answered', reply: 'The bean rows are sown and labelled along the south fence.', separate_reason: `${title} is its own subject in this test` })
+  const r = await op('thread_create', { request: { title: 'Say where this stands' }, title, text: 'Found while sorting the seed tin: notes on the bean rows.', from: 'node', state: 'answered', reply: 'The bean rows are sown and labelled along the south fence.', separate_reason: `${title} is its own subject in this test` })
   expect(r.ok, JSON.stringify(r)).toBe(true)
   return (r as unknown as { result: { thread: { id: string } } }).result.thread.id
 }

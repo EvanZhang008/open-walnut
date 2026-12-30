@@ -73,6 +73,8 @@ export function askHeldDecisions(input: { sid: string; reply: string | undefined
         const reads = readTurnBlocks([reply], cardReadNow()).reads.map((r) => ({ cards: cardsNow(was, r.cards) })), file = await (await import('./thread-chat-back.js')).chatLinesBack(taskId, sid, was, reads), line = reads.flatMap((r) => r.cards).find((x) => needsKey(x) === needsKey(wait));
         // As the turn's end reads it: a chat-only message it names joins after it, so its number is not told as wrong (reply-card-named-chat.ts).
         const c = line && linesNamingChat(file, sid, reads)(file)(line);
+        // request="#57" while he wrote in this turn: whether his message joins #57 is known with all the turn's lines (request-place.ts requestLines).
+        if (c?.viaRequest && was.threads.some((t) => (t.id === c.thread || (t.forNow && t.chatOnly)) && t.messages.some((m) => !prevEndedAt || m.at > prevEndedAt))) continue;
         // One that answers the question before it first (words=): the turn's end writes both, in that order.
         if (!c || c.words || !(c.summary?.trim() || replyPartText(c.part))) continue;
         // He settled this very question before it was stored: the turn's end, which knows what the reply saw, decides.

@@ -49,7 +49,7 @@ test.beforeAll(async ({ request }) => {
       expect(res.ok(), `${method} ${path}: ${await res.text()}`).toBe(true)
       return res.json()
     }
-    const out = await getOp('thread_create')!.handler({ task: ids.lead, ...args } as never, call as never) as { thread?: { id: string } }
+    const out = await getOp('thread_create')!.handler({ task: ids.lead, request: { title: 'Say where this stands' }, ...args } as never, call as never) as { thread?: { id: string } }
     expect(out.thread?.id, JSON.stringify(out)).toBeTruthy()
     return out.thread!.id
   }

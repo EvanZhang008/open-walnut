@@ -36,12 +36,40 @@ describe('his chat line, named by a line of a reply on two threads', () => {
     expect(place([line(BEDS), line(POND, more)])).toEqual({ how: 'join', into: POND })
   })
 
-  it('named by none it goes where the last line writes, or the last one that can take it; with no line it is chat', () => {
+  it('named by none it goes where the last line writes; where that one cannot take it, or with no line, it is chat', () => {
     const f = file(), closed = { ...f, threads: f.threads.map((t) => (t.id === POND ? { ...t, closed: { at: AT, by: 'human', how: 'acked' } } : t)) } as unknown as ThreadsFile
     expect(place([line(BEDS), line(POND)])).toEqual({ how: 'join', into: POND })
     expect(place([line(POND, { continues: [2] }), line(BEDS)])).toEqual({ how: 'join', into: BEDS })
-    expect(place([line(BEDS), line(POND)], closed)).toEqual({ how: 'join', into: BEDS })
+    // The words over the earlier line would stand as its answer. Another task's card is not known here.
+    expect(place([line(BEDS), line(POND)], closed)).toEqual({ how: 'chat' })
+    expect(place([line(BEDS), line('th-0a1d000000ff')])).toEqual({ how: 'chat' })
+    expect(place([line(BEDS, { continues: [3] }), line('th-0a1d000000ff')])).toEqual({ how: 'join', into: BEDS })
     expect(place([])).toEqual({ how: 'chat' })
+  })
+
+  it('words on two cards, none for his line: it is chat; one that opens a Request by request="new" is for it', () => {
+    const beds = line(BEDS, { part: 'Eight degrees.' }), pond = line(POND, { part: 'The pump runs.' })
+    expect([place([beds, pond]), place([pond, beds])]).toEqual([{ how: 'chat' }, { how: 'chat' }])
+    expect(place([{ ...beds, request: 'new', requestTitle: 'Warm the beds' }, pond])).toEqual({ how: 'join', into: BEDS })
+    expect(place([line(POND, { continues: [2], part: 'The pump runs.' }), beds])).toEqual({ how: 'join', into: BEDS })
+  })
+
+  it('words on one card and a line with none on another: it goes where the words are, in either order', () => {
+    const beds = line(BEDS, { part: 'Eight degrees.' }), quiet = line(POND, { state: 'working' })
+    expect([place([beds, quiet]), place([quiet, beds])]).toEqual([{ how: 'join', into: BEDS }, { how: 'join', into: BEDS }])
+  })
+
+  it('named by a line whose card is closed, it is on no other card', () => {
+    const f = file(), closed = { ...f, threads: f.threads.map((t) => (t.id === POND ? { ...t, closed: { at: AT, by: 'human', how: 'acked' } } : t)) } as unknown as ThreadsFile
+    expect(place([line(POND, { continues: [3], part: 'It is warm.' }), line(BEDS, { part: 'Eight degrees.' })], closed)).toEqual({ how: 'chat' })
+  })
+
+  it('a card written for an older message by request="#n": his line goes there where no other card has words, and else it is chat', () => {
+    const back = line(POND, { continues: [2], viaRequest: true, part: 'The pump runs.' }), other = line(BEDS, { part: 'Eight degrees.' })
+    expect(place([back])).toEqual({ how: 'join', into: POND })
+    expect([place([back, line(BEDS)]), place([line(BEDS), back])]).toEqual([{ how: 'join', into: POND }, { how: 'join', into: POND }])
+    expect([place([back, other]), place([other, back])]).toEqual([{ how: 'chat' }, { how: 'chat' }])
+    expect(place([back, line(POND, { part: 'It hums.' })])).toEqual({ how: 'join', into: POND })
   })
 
   it("another node's number is not his line's", () => {

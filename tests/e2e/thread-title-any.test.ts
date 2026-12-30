@@ -51,7 +51,7 @@ afterAll(async () => {
 
 describe('a session renames its thread through thread_update', () => {
   it('opened with A, renamed B then C: each lands, none is answered title_kept', async () => {
-    const opened = await op('thread_create', { title: 'Compost bin order', text: 'The garden centre has two bin sizes.', from: 'node', state: 'answered', reply: 'The 300 litre bin fits the corner.' })
+    const opened = await op('thread_create', { request: { title: 'Say where this stands' }, title: 'Compost bin order', text: 'The garden centre has two bin sizes.', from: 'node', state: 'answered', reply: 'The 300 litre bin fits the corner.' })
     const id = (opened.thread as { id: string }).id
     for (const title of ['Shed door paint', 'Rain barrel', 'Compost bin order']) {
       const r = await op('thread_update', { id, title })

@@ -54,6 +54,16 @@ export function aboutText(v: string): string {
   return `${[...flat].slice(0, REQUEST_ABOUT_MAX - 1).join('').replace(/\s+\S*$/u, '')}\u2026`;
 }
 
+/** The Request a new thread's first message starts, as thread_create gives it; undefined for none, or one with no title. Pure. */
+export function startsRequest(v: unknown): { title: string; about?: string } | undefined {
+  const { title, about } = (v && typeof v === 'object' ? v : {}) as { title?: unknown; about?: unknown };
+  const line = typeof title === 'string' ? asksLine(title) : '';
+  return line ? { title: line, ...(typeof about === 'string' && about.trim() ? { about: aboutText(about) } : {}) } : undefined;
+}
+
+/** The value of `request` where it names one or more messages of his, by number or id; undefined for "new", and for a form this cannot read. Pure. */
+export const requestAlone = (v: string | undefined): string | undefined => (v?.trim() && v.trim() !== 'new' && hisNamed(v) ? v : undefined);
+
 /**
  * The Request a line titles (CardReadOptions `request`): `request`, "new" or a number of his, then `title`, what is wanted
  * in a few words, and `about`, its description. A title with no request= is the thread's own, as it always was. A form this
@@ -91,12 +101,12 @@ export function requestPlaces(same: string | undefined, follows?: string, asks?:
  * A line's `continues` and `replaces` (CardReadOptions `said`), checked for their form only: whether
  * each number is a request of the thread is the store's check (core/org/reply-said.ts). Pure.
  */
-export function saidPlaces(thread: string, state: string, continues: string | undefined, replaces: string | undefined): { card: Pick<CardTag, 'continues' | 'replaces' | 'byId'> } | { error: string } {
+export function saidPlaces(thread: string, state: string, continues: string | undefined, replaces: string | undefined, word: 'continues' | 'request' = 'continues'): { card: Pick<CardTag, 'continues' | 'replaces' | 'byId'> } | { error: string } {
   const card: Pick<CardTag, 'continues' | 'replaces' | 'byId'> = {};
   if (continues !== undefined) {
     const his = hisNamed(continues);
-    if (!his) return { error: `${thread}: continues names his requests by number, as "#57" or "#56 #57", or a message of his by its id (tm-...), not "${continues}"` };
-    if (his.nos.length + his.ids.length > CONTINUES_MAX) return { error: `${thread}: continues names at most ${CONTINUES_MAX} requests, not ${his.nos.length + his.ids.length}` };
+    if (!his) return { error: `${thread}: ${word} names his requests by number, as "#57" or "#56 #57", or a message of his by its id (tm-...), not "${continues}"` };
+    if (his.nos.length + his.ids.length > CONTINUES_MAX) return { error: `${thread}: ${word} names at most ${CONTINUES_MAX} requests, not ${his.nos.length + his.ids.length}` };
     if (his.nos.length) card.continues = his.nos;
     if (his.ids.length) card.byId = { continues: his.ids };
   }

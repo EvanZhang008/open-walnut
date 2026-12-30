@@ -69,7 +69,7 @@ type Place = Exclude<SaidRefusal['what'], 'same' | 'follows' | 'request' | 'answ
 
 /** The line's attribute as it was written. */
 function written(s: SaidLine, what: Place): string {
-  if (what === 'continues') return `continues="${(s.reqs ?? []).map((n) => `#${n}`).join(' ')}"`;
+  if (what === 'continues') return `request="${(s.reqs ?? []).map((n) => `#${n}`).join(' ')}"`;
   return `replaces="#${s.replaces!.req}${s.replaces!.name ? ` ${s.replaces!.name}` : ''}"`;
 }
 

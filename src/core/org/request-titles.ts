@@ -16,7 +16,7 @@
 import { writtenTitleWithoutCredentials } from '../credential-text.js';
 import { requestGroups, titledIn, type RequestGroup } from './request-groups.js';
 import { Edit, type Msg } from './thread-requests-edit.js';
-import { isPointerThread, requestKey, type RequestThread } from './thread-requests.js';
+import { isPointerThread, requestKey, type RequestThread, type ThreadReply } from './thread-requests.js';
 import { ThreadError, threadIdNow, type OrgThread, type ThreadsFile } from './threads-model.js';
 
 /** The request a message of his is of; none for his thanks, a choice, or one not numbered yet. */
@@ -43,6 +43,27 @@ export function titleRequest(e: Edit, g: RequestGroup, w: RequestTitle): boolean
   const i = e.msgs.findIndex((m) => m.id === g.head), m = e.msgs[i]!;
   if (m.asks !== asks || m.asksAbout !== asksAbout) e.setMessage(i, { asks, asksAbout });
   return true;
+}
+
+/** The Request that the first post heads, or a message of the agent's (`head`), takes `w`: its title stands on that message as on his. Itself where it is so already; null where nothing would name it. Pure. */
+export function titleOwnHead(t: OrgThread, head: string, w: RequestTitle): OrgThread | null {
+  type Titled = { asks?: string; asksAbout?: string };
+  const put = <M extends object>(m: M): M | null => {
+    const was = m as Titled, asks = w.title === undefined ? was.asks : writtenTitleWithoutCredentials(w.title), asksAbout = w.about === undefined ? was.asksAbout : writtenTitleWithoutCredentials(w.about);
+    return !asks ? null : was.asks === asks && was.asksAbout === asksAbout ? m : { ...m, asks, ...(asksAbout ? { asksAbout } : {}) };
+  };
+  // The first post's own id is one of a reply's form too.
+  if (head === 'opener' || head === (t.opener as { id?: string } | undefined)?.id) { const opener = t.opener && put(t.opener); return !opener ? null : opener === t.opener ? t : { ...t, opener }; }
+  let hit: 'none' | 'same' | 'put' = 'none';
+  const inReplies = <M extends object>(m: M): M => {
+    const its = (m as { replies?: ThreadReply[] }).replies, i = its?.findIndex((r) => r.id === head) ?? -1;
+    const now = i < 0 ? null : put(its![i]!);
+    if (!now) return m;
+    hit = now === its![i] ? 'same' : 'put';
+    return hit === 'same' ? m : { ...m, replies: its!.map((r, j) => (j === i ? now : r)) };
+  };
+  const made = { ...t, ...(t.opener ? { opener: inReplies(t.opener) } : {}), messages: t.messages.map(inReplies) };
+  return hit === 'none' ? null : hit === 'same' ? t : made;
 }
 
 /** The name an untitled thread takes from a line: its title for the thread, else for the Request; one that has a name is named by its own words alone. Pure. */

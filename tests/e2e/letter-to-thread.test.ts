@@ -105,9 +105,9 @@ describe('a letter that only informs, from a task that keeps Threads', () => {
   })
 
   it('an update never answers a thread that waits on his decision, and a thread it names that is not open is said', async () => {
-    const opened = await executeOp('thread_create', { title: 'Pick the tray supplier', text: 'Two quotes in: Greenleaf at $180 delivers Monday, Rootwell at $150 delivers in two weeks.', from: 'node', state: 'needs', options: choiceOptions('Greenleaf', 'Rootwell'), user_kind: 'spending', user_kind_why: 'It spends his money on trays' }, { apiBase: base, origin: '__local__', callerMode: 'session', callerSid: TRAYS_SID })
+    const opened = await executeOp('thread_create', { request: { title: 'Say where this stands' }, title: 'Pick the seed trays', text: 'Two trays fit the shelf: Greenleaf is deeper, Rootwell is lighter.', from: 'node', state: 'needs', options: choiceOptions('Greenleaf', 'Rootwell'), user_kind: 'user_own', user_kind_why: 'It is his own garden.' }, { apiBase: base, origin: '__local__', callerMode: 'session', callerSid: TRAYS_SID })
     expect(opened.ok, opened.ok ? '' : opened.message).toBe(true)
-    const needs = (await threadsOf(trays)).find((t) => t.title === 'Pick the tray supplier')!
+    const needs = (await threadsOf(trays)).find((t) => t.title === 'Pick the seed trays')!
     const out = await send({ subject: 'Third quote arrived', type: 'info', markdown: 'Cheaper by 10%.', thread: needs.id }, TRAYS_SID)
     expect(out.threadId).toBe(needs.id)
     expect((await threadsOf(trays)).find((t) => t.id === needs.id)).toMatchObject({ state: 'needs', reply: '**Third quote arrived**\n\nCheaper by 10%.' })

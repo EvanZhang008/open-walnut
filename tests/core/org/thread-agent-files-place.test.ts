@@ -85,7 +85,7 @@ describe('placeTurn: the turn\'s lines alone place his messages', () => {
 describe('chatLeftLine: the reminder', () => {
   it('names each message by number and words, 40 characters each, at most 4', () => {
     expect(chatLeftLine([])).toBe('')
-    expect(chatLeftLine([{ req: 12, text: 'fix the tomato label' }])).toBe('- On no thread, kept as chat: #12 "fix the tomato label". To answer one later: continues="#n" on its line; to track one: thread_file with his words.')
+    expect(chatLeftLine([{ req: 12, text: 'fix the tomato label' }])).toBe('- On no thread, kept as chat: #12 "fix the tomato label". To track one: thread_file with his words.')
     const long = 'thanks, and how is the weather looking for the compost turning on Saturday?'
     const text = chatLeftLine([1, 2, 3, 4, 5, 6].map((n) => ({ req: n, text: `${long} ${n}` })))
     expect(text.match(/#\d+ "/g)).toHaveLength(4)
@@ -98,7 +98,7 @@ describe('chatLeftLine: the reminder', () => {
   it('names the messages a join put on a thread too, each part with the same caps', () => {
     expect(chatLeftLine([], new Map([['th-compost', [{ req: 12, text: 'also repaint the shed on Friday' }]]]))).toBe('- Put on th-compost: #12 "also repaint the shed on Friday".')
     const both = chatLeftLine([{ req: 14, text: 'thanks' }], new Map([['th-compost', [{ req: 12, text: 'and the acme order' }, { req: 13, text: 'x'.repeat(60) }]]]))
-    expect(both).toBe(`- Put on th-compost: #12 "and the acme order"; #13 "${'x'.repeat(39)}\u2026". On no thread, kept as chat: #14 "thanks". To answer one later: continues="#n" on its line; to track one: thread_file with his words.`)
+    expect(both).toBe(`- Put on th-compost: #12 "and the acme order"; #13 "${'x'.repeat(39)}\u2026". On no thread, kept as chat: #14 "thanks". To track one: thread_file with his words.`)
     const many = chatLeftLine([], new Map([['th-compost', [1, 2, 3, 4, 5].map((n) => ({ req: n, text: `acme ${n}` }))]]))
     expect(many.match(/#\d+ "/g)).toHaveLength(4)
     expect(many).toContain(' and 1 more.')

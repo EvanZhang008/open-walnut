@@ -167,7 +167,7 @@ describe.each([['the JSON files', false], ['the database', true]] as const)('the
   it('a card the turn opened with the decision itself, his chat put on it by the line: once', async () => {
     const x = about('stool', onDb), his = `Which wood for the ${x}, do you think?`
     const rows = await starts(his)
-    const r = await executeOp('thread_create', { from: 'node', title: `Wood for the ${x}`, tldr: 'Chestnut or pine.', description: `He asked which wood the ${x} gets.`, text: `Which wood for the ${x}?`, reply: WHY, state: 'needs', options: [{ label: LABELS[0], recommended: true, detail: 'Dearer, forty years.' }, { label: LABELS[1], detail: 'Cheap, eight years.' }], user_kind: 'spending', user_kind_why: 'it is his money' }, { apiBase: `${flow.base}/api/v1`, callerSid: SID, origin: LOCAL_ORIGIN })
+    const r = await executeOp('thread_create', { request: { title: 'Say where this stands' }, from: 'node', title: `Wood for the ${x}`, tldr: 'Chestnut or pine.', description: `The wood the ${x} is made of.`, text: `Which wood for the ${x}?`, reply: WHY, state: 'needs', options: [{ label: LABELS[0], recommended: true, detail: 'Dearer, forty years.' }, { label: LABELS[1], detail: 'Cheap, eight years.' }], user_kind: 'user_own', user_kind_why: 'It is his own garden.' }, { apiBase: `${flow.base}/api/v1`, callerSid: SID, origin: LOCAL_ORIGIN })
     expect(r.ok, JSON.stringify(r)).toBe(true)
     const { id } = (r as { result: { thread: { id: string } } }).result.thread
     await ends(rows, closes(id))

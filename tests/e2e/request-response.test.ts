@@ -69,7 +69,8 @@ describe('one question asked three times', () => {
     await say('How deep do the tulip bulbs go?')
     const first = await cliTakes()
     id = await cardOf(first[0]!)
-    await questionAfter(await turnEnds(first, `About 15 cm.\n\n<walnut-card thread="${id}" state="answered" asks="How deep do tulip bulbs go?"/>`))
+    // No Request here has a title, so none is going on for his next words to be in.
+    await questionAfter(await turnEnds(first, `About 15 cm.\n\n<walnut-card thread="${id}" state="answered"/>`))
     await vi.waitFor(async () => { expect((await stored(id)).messages[0]!.answer?.text).toContain('About 15 cm') }, { timeout: 10_000, interval: 200 })
     await answers(id, 'What depth for the tulips?', 'Fifteen centimetres, as for the first bed.')
     expect(await questions(id)).toEqual([1, 1])
@@ -102,18 +103,18 @@ describe('one question asked three times', () => {
     await vi.waitFor(() => { expect(pendingRiding(SID)?.text).toContain(`same="#9" was not applied (#9 is no request of ${id}; its requests: #1, #2, #3, #4)`) }, { timeout: 10_000, interval: 200 })
     expect(await questions(id)).toEqual([3, 1])
     expect((await stored(id)).state).toBe('answered')
-    // The rest of the line stands: a new request that goes on from #1, headed by its one line; his first keeps its own.
+    // The rest of the line stands: a new request that goes on from #1, headed by its one line.
     const ms = (await served(id)).messages as Array<{ id: string; asks?: string; followsTo?: string }>
-    expect(ms.map((m) => m.asks)).toEqual(['How deep do tulip bulbs go?', undefined, undefined, 'How deep do daffodils go?'])
+    expect(ms.map((m) => m.asks)).toEqual([undefined, undefined, undefined, 'How deep do daffodils go?'])
     expect(ms[3]!.followsTo).toBe(ms[0]!.id)
   }, 90_000)
 
-  it('(c) same="" takes it off: each request its own again, its answers untouched', async () => {
+  it('(c) same="" takes it off: each request its own again, its answers untouched; what he wrote now is in the one going on', async () => {
     const before = (await stored(id)).messages.map((m) => [m.id, m.answer?.text])
     await answers(id, 'No, the second one was about the pots.', 'Right: in pots, 10 cm.', ' same=""')
-    await vi.waitFor(async () => { expect(await questions(id)).toEqual([1, 1, 1, 1, 1]) }, { timeout: 10_000, interval: 200 })
+    await vi.waitFor(async () => { expect(await questions(id)).toEqual([1, 1, 1, 2]) }, { timeout: 10_000, interval: 200 })
     const t = await stored(id)
-    expect(t.messages.some((m) => (m as { sameAs?: string }).sameAs)).toBe(false)
+    expect(t.messages.map((m) => (m as { sameAs?: string }).sameAs)).toEqual([undefined, undefined, undefined, undefined, t.messages[3]!.id])
     expect(t.messages.slice(0, 4).map((m) => [m.id, m.answer?.text])).toEqual(before)
   }, 90_000)
 
@@ -132,12 +133,12 @@ describe('one question asked three times', () => {
     const one = await patch({ in: '#6', title: 'Bulb depth in clay' })
     expect([one.status, one.body]).toEqual([200, expect.stringContaining('The Request of #6 is titled \\"Bulb depth in clay\\".')])
     expect((await patch([{ in: '#2', title: 'Depth in pots', about: 'For the terrace' }, { in: '#3', title: 'Depth in the first bed' }])).status).toBe(200)
-    expect(await titles()).toEqual(['How deep do tulip bulbs go?', 'Depth in pots', 'Depth in the first bed', 'How deep do daffodils go?', null, 'Bulb depth in clay'])
+    expect(await titles()).toEqual([null, 'Depth in pots', 'Depth in the first bed', 'How deep do daffodils go?', null, 'Bulb depth in clay'])
     expect(await bare()).toEqual(before)
     // The phone draws what is served: the list, one thread and a write's answer name the same Requests; an agent's read has its titles on the messages alone.
     const ids = (await stored(id)).messages.map((m) => m.id)
-    const named = [{ ids: [ids[0]], title: 'How deep do tulip bulbs go?' }, { ids: [ids[1]], title: 'Depth in pots', about: 'For the terrace' }, { ids: [ids[2]], title: 'Depth in the first bed' },
-      { ids: [ids[3]], title: 'How deep do daffodils go?' }, { ids: [ids[5]], title: 'Bulb depth in clay', about: 'How deep the tulips go in clay, for the lower bed' }]
+    const named = [{ ids: [ids[1]], title: 'Depth in pots', about: 'For the terrace' }, { ids: [ids[2]], title: 'Depth in the first bed' },
+      { ids: [ids[3], ids[4]], title: 'How deep do daffodils go?' }, { ids: [ids[5]], title: 'Bulb depth in clay', about: 'How deep the tulips go in clay, for the lower bed' }]
     expect((await served(id)).requests).toEqual(named)
     const readOne = async (headers: Record<string, string> = {}) => ((await (await fetch(`${flow.base}/api/v1/tasks/${flow.taskId}/threads/${id}`, { headers })).json()) as { thread: Served }).thread
     expect((await readOne()).requests).toEqual(named)
@@ -161,7 +162,7 @@ describe('one question asked three times', () => {
     await questionAfter(await turnEnds(await cliTakes(), `In pots, 10 cm.\n\n<walnut-card thread="${id}" state="answered" same="#5" asks="How deep in pots?"/>`))
     await vi.waitFor(async () => { expect((await stored(id)).messages).toHaveLength(7) }, { timeout: 10_000, interval: 200 })
     expect((await stored(id)).messages.at(-1)).not.toMatchObject({ asks: expect.anything() })
-    expect(await questions(id)).toEqual([1, 1, 1, 1, 1, 1, 1])
+    expect(await questions(id)).toEqual([1, 1, 1, 2, 1, 1])
     expect(await served(id)).not.toHaveProperty('requests')
   }, 90_000)
 })

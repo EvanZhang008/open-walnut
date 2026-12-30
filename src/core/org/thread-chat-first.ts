@@ -86,27 +86,43 @@ export function placementLines(file: Pick<ThreadsFile, 'threads'>, reads: readon
   });
 }
 
+/** The line whose card what he wrote goes on, of the turn's; none: it is not known (placeTurn 3). */
+function lastFor(lines: readonly CardTag[]): CardTag | undefined {
+  const older = (c: CardTag): boolean => [c, ...(c.also ?? [])].every((x) => x.viaRequest), plain = new Set(lines.filter((c) => !older(c)).map(writtenBy));
+  // A line that opens a Request is for what he wrote now.
+  const opens = lines.filter((c) => c.request === 'new').at(-1), back = lines.filter((c) => older(c) && !plain.has(writtenBy(c)));
+  if (opens) return opens;
+  const worded = new Set(lines.filter((c) => plain.has(writtenBy(c)) && [c, ...(c.also ?? [])].some((x) => x.part?.trim() && !namesHis(x))).map(writtenBy));
+  if (back.length) return worded.size ? undefined : back.at(-1);
+  // Words on one card tell which: a line with none, as progress elsewhere, is not for it.
+  return worded.size > 1 ? undefined : lines.filter((c) => !worded.size || worded.has(writtenBy(c))).at(-1);
+}
+
 /**
  * Part 2 (design 2.3): where the turn end puts each chat-only thread `marked` of this turn, by the
  * turn's lines (`lines`, as placementLines reads them).
  *  1. A line names it in any form: the node's word already, `opened` (its marks go, it is a card).
  *  2. Else a line's continues names it: it `join`s that line's thread, however many the lines write (2026-12-28: a reply on two
  *     threads left his question on neither, and its answer went under his older one). Named by two lines, the first whose thread can take it has it.
- *  3. Else the thread of the last line that can take it (open here, and not waiting on a decision his words could answer): what he
- *     wrote in the turn goes where the turn wrote, also when its lines name other messages of his (where each line names the
- *     message before, quick questions would else each stand one answer early, and the last one would be chat). A merge
- *     line writes its target; a thread merged away by a line writes none.
- *  4. Else (no line, or none that can): `chat`.
+ *  3. Else the thread of the turn's last line, where that can take it (open here, and not waiting on a decision his words could
+ *     answer): what he wrote in the turn goes where the turn wrote, also when its lines name other messages of his (where each line
+ *     names the message before, quick questions would else each stand one answer early, and the last one would be chat).
+ *     A merge line writes its target; a thread merged away by a line writes none. With words on two cards, or a card written only
+ *     for an older message (request="#57") and words on another, nothing tells which are for it, so it is chat; a line that opens a
+ *     Request (request="new") is for it.
+ *  4. Else (no line, or the last one's thread cannot, as another task's card): `chat`. An earlier line's thread is not taken for it:
+ *     that line's words would stand as the answer to a question they are not about.
  * No clock and no reading of his words: the node's lines, and through joinable one order alone (whether
  * a decision was asked after his words, thread-one-matter.ts waitsOnHisDecisionFor). Pure but for the switches.
  */
 export function placeTurn(threads: readonly OrgThread[], lines: readonly CardTag[], marked: readonly Pick<OrgThread, 'id'>[]): Map<string, TurnPlace> {
   const byId = new Map(threads.map((t) => [t.id, t] as const));
   const away = new Set(lines.filter((c) => c.merge && c.merge !== c.thread).map((c) => c.thread));
-  const out = new Map<string, TurnPlace>();
+  const out = new Map<string, TurnPlace>(), last = lastFor(lines.filter((c) => !away.has(writtenBy(c))));
   for (const p of marked) {
     const his = byId.get(p.id), can = (c: CardTag): boolean => !away.has(writtenBy(c)) && joinable(byId.get(writtenBy(c)), his);
-    const by = lines.find((c) => namesHisLine(c, his) && can(c)) ?? [...lines].reverse().find(can), into = by && writtenBy(by);
+    // Named by a line whose card cannot take it yet (closed, until this turn's words open it), it waits for that card.
+    const named = lines.filter((c) => namesHisLine(c, his)), by = named.length ? named.find(can) : last && can(last) ? last : undefined, into = by && writtenBy(by);
     if (lines.some((c) => namesIt(c, p.id))) out.set(p.id, { how: 'opened' });
     else if (into) out.set(p.id, { how: 'join', into });
     else out.set(p.id, { how: 'chat' });
@@ -155,7 +171,7 @@ function saidOf(msgs: readonly Said[]): string {
  */
 export function chatLeftLine(left: readonly Said[], put: ReadonlyMap<string, readonly Said[]> = new Map()): string {
   const parts = [...put].filter(([, msgs]) => msgs.length).map(([id, msgs]) => `Put on ${id}: ${saidOf(msgs)}.`);
-  if (left.length) parts.push(`On no thread, kept as chat: ${saidOf(left)}. To answer one later: continues="#n" on its line; to track one: thread_file with his words.`);
+  if (left.length) parts.push(`On no thread, kept as chat: ${saidOf(left)}. To track one: thread_file with his words.`);
   return parts.length ? `- ${parts.join(' ')}` : '';
 }
 

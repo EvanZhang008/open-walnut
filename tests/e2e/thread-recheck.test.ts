@@ -103,7 +103,7 @@ describe('a thread with no reply for too long', () => {
 
   it('a card that waits on him wakes nobody, with a linked task due or not: his card shows it', async () => {
     const lead = await newLead();
-    const opened = await run(lead, 'thread_create', { title: 'Pick a release date', text: 'Which date works for you? The release can go out on May 3 or May 10; both pass the freeze.', from: 'node', user_kind: 'user_own', user_kind_why: 'The user asked to choose a release date', options: choiceOptions('Ship it on May 3', 'Ship it on May 10') });
+    const opened = await run(lead, 'thread_create', { request: { title: 'Say where this stands' }, title: 'Pick a release date', text: 'Which date works for you? The release can go out on May 3 or May 10; both pass the freeze.', from: 'node', user_kind: 'user_own', user_kind_why: 'The date is a matter of taste, both pass.', options: choiceOptions('Ship it on May 3', 'Ship it on May 10') });
     const id = (opened.thread as { id: string }).id;
     const at = Date.parse((await readThreads(lead.id)).threads.find((t) => t.id === id)!.updatedAt);
     const hour = 3600_000;

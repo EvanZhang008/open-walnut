@@ -92,7 +92,7 @@ async function opens(text: string, title: string): Promise<{ rows: QueuedMessage
   await say(text)
   const rows = await cliTakes()
   cliStarts(rows)
-  const made = await op('thread_create', { from: 'chat', title, tldr: `${title}: a choice for him.` }) as { thread: { id: string } }
+  const made = await op('thread_create', { request: { title: 'Say where this stands' }, from: 'chat', title, tldr: `${title}: a choice for him.` }) as { thread: { id: string } }
   return { rows, card: made.thread.id, alreadyUp }
 }
 

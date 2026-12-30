@@ -83,12 +83,17 @@
  *                                                later, or that came at most a minute before; `settled` with unread gives it back.
  *                                                Its `typed_missed` (settled marks each) and `lost_decisions` (asks: true where it
  *                                                `waits`): core/org/thread-missed.ts
+ *     { step: "follows_joined", dry_run: true }   only counted, on open cards: the Requests there are, how many are left when each
+ *                                                question an agent linked to another is in that one's, and `pairs` for one_request
  *     { step: "requests_untitled", dry_run: true }   only counted, by id: Requests on open cards with no title, first posts apart, and
  *                                                the AI's messages of the last 24 hours that are in no Request, by door
  *     { dry_run: true, step?, skip: [ids] }      what the run leaves out, by id or its first 8 characters or more: a task's threads
  *                                                are not read, a thread is passed by. The write keeps to the list of its dry
  *                                                run; `left_out` says how many of each it was. 404 unknown_skip: a
  *                                                name of no task and of no card that is read; nothing was written
+ *     { step: "posts_titled", dry_run: true, titles: [{ thread, title, about? }] }   the first posts of older threads that have
+ *                                                no title, each with the one an agent wrote for it; then with dry_run_at written.
+ *                                                Nothing else of the thread changes, and nobody is told
  *     { step: "question_given", dry_run: true, asks: [{ thread, reply, ask }] }   decisions that wait on him and keep no question,
  *                                                each with its question letter for letter as it stands in its words; then with
  *                                                dry_run_at stored as that decision's question, and nothing else
@@ -126,6 +131,7 @@ import { SHAPE_STEPS, type ShapeStep } from '../../core/org/thread-one-shape-ste
 import { countsOnly } from '../../core/org/thread-one-shape-counts.js'
 import { oneShapeState, runOneShape, ShapeRefused, SKIP_MIN, takeOneShapeBack, type BackReport, type ShapeReport } from '../../core/org/thread-one-shape-run.js'
 import type { AnsweredItem } from '../../core/org/thread-answered-list.js'
+import type { PostTitle } from '../../core/org/thread-posts-titled.js'
 import type { GivenItem } from '../../core/org/thread-question-given.js'
 import { REWORD_MAX, type RewordItem } from '../../core/org/thread-reworded-list.js'
 import type { PairItem } from '../../core/org/thread-one-of-two.js'
@@ -164,6 +170,7 @@ function badList(b: Record<string, unknown>): string | null {
   if ((b.settle !== undefined || dryOf('settled')) && !(dryOf('settled') && named(plain, ['thread', 'reply'], ['in', 'same']))) return 'settle'
   if ((b.reword !== undefined || dryOf('reword')) && !(dryOf('reword') && named(b.reword, ['thread', 'reply', 'from', 'to']) && (b.reword as unknown[]).length <= REWORD_MAX)) return 'reword'
   if ((b.asks !== undefined || dryOf('question_given')) && !(dryOf('question_given') && named(b.asks, ['thread', 'reply', 'ask']))) return 'asks'
+  if ((b.titles !== undefined || dryOf('posts_titled')) && !(dryOf('posts_titled') && named(b.titles, ['thread', 'title'], ['about']))) return 'titles'
   if ((b.pairs !== undefined || dryOf('one_of_two')) && !(dryOf('one_of_two') && named(b.pairs, ['thread', 'reply', 'other']))) return 'pairs'
   if ((b.chat !== undefined || dryOf('chat_answers')) && !(dryOf('chat_answers') && named(b.chat, ['thread', 'message', 'at']))) return 'chat'
   if ((b.place !== undefined || dryOf('placed')) && !(dryOf('placed') && named(b.place, ['thread', 'reply', 'message']))) return 'place'
@@ -197,7 +204,7 @@ threadOneShapeV1Router.post('/org/threads-one-shape', async (req: Request, res: 
     if (isFollower()) { primaryOnly(res); return }
     const b = (req.body ?? {}) as Record<string, unknown>
     if (b.counts_only !== undefined) { await inCounts(b, req, res); return }
-    const bad = Object.keys(b).find((k) => !['dry_run', 'dry_run_at', 'nodes', 'restore', 'written', 'step', 'history', 'settle', 'answers', 'no_answer', 'did_ask', 'not_by', 'reword', 'asks', 'pairs', 'chat', 'place', 'join', 'skip'].includes(k))
+    const bad = Object.keys(b).find((k) => !['dry_run', 'dry_run_at', 'nodes', 'restore', 'written', 'step', 'history', 'settle', 'answers', 'no_answer', 'did_ask', 'not_by', 'reword', 'asks', 'titles', 'pairs', 'chat', 'place', 'join', 'skip'].includes(k))
       ?? (b.dry_run !== undefined && typeof b.dry_run !== 'boolean' ? 'dry_run' : b.dry_run_at !== undefined && typeof b.dry_run_at !== 'string' ? 'dry_run_at'
         : b.nodes !== undefined && !ids(b.nodes) ? 'nodes' : b.skip !== undefined && (!ids(b.skip) || b.skip.some((x) => x.trim().length < SKIP_MIN) || b.restore !== undefined) ? 'skip' : b.restore !== undefined && b.restore !== 'all' && !ids(b.restore) ? 'restore'
           : b.written !== undefined && (typeof b.written !== 'string' || !b.written || b.restore === undefined || b.step === undefined) ? 'written'
@@ -208,7 +215,7 @@ threadOneShapeV1Router.post('/org/threads-one-shape', async (req: Request, res: 
     const o = { dryRun: b.dry_run === true, dryRunAt: b.dry_run_at as string | undefined, by: String((await callerOf(req)).by) }
     const history = b.history === undefined ? undefined : await keptHistory(b.history as string)
     if (history === null) { sendV1Error(res, 400, 'bad_input', 'history: name a folder inside the data folder or a Walnut task directory.'); return }
-    const run: Promise<ShapeReport | BackReport> = b.restore !== undefined ? takeOneShapeBack(b.restore as 'all' | string[], { ...o, step: b.step as ShapeStep | undefined, written: b.written as string | undefined }) : runOneShape({ ...o, skip: b.skip as string[] | undefined, nodes: b.nodes as string[] | undefined, step: b.step as ShapeStep | undefined, ...(history ? { history } : {}), ...(b.settle ? { settle: b.settle as SettleItem[] } : {}), ...(b.pairs ? { pairs: b.pairs as PairItem[] } : {}), ...(b.reword ? { reword: b.reword as RewordItem[] } : {}), ...(b.asks ? { asks: b.asks as GivenItem[] } : {}), ...(b.chat ? { chat: b.chat as ChatAnswerItem[] } : {}), ...(b.place ? { place: b.place as PlaceItem[] } : {}), ...(b.join ? { join: b.join as JoinItem[] } : {}), ...(b.answers || b.no_answer || b.did_ask || b.not_by ? { answered: [...(b.answers ?? []) as AnsweredItem[], ...(b.no_answer ?? []) as AnsweredItem[], ...((b.did_ask ?? []) as AnsweredItem[]).map((x) => ({ ...x, did_ask: true as const })), ...((b.not_by ?? []) as AnsweredItem[]).map((x) => ({ ...x, not_by: true as const }))] } : {}) })
+    const run: Promise<ShapeReport | BackReport> = b.restore !== undefined ? takeOneShapeBack(b.restore as 'all' | string[], { ...o, step: b.step as ShapeStep | undefined, written: b.written as string | undefined }) : runOneShape({ ...o, skip: b.skip as string[] | undefined, nodes: b.nodes as string[] | undefined, step: b.step as ShapeStep | undefined, ...(history ? { history } : {}), ...(b.settle ? { settle: b.settle as SettleItem[] } : {}), ...(b.pairs ? { pairs: b.pairs as PairItem[] } : {}), ...(b.reword ? { reword: b.reword as RewordItem[] } : {}), ...(b.asks ? { asks: b.asks as GivenItem[] } : {}), ...(b.titles ? { titles: b.titles as PostTitle[] } : {}), ...(b.chat ? { chat: b.chat as ChatAnswerItem[] } : {}), ...(b.place ? { place: b.place as PlaceItem[] } : {}), ...(b.join ? { join: b.join as JoinItem[] } : {}), ...(b.answers || b.no_answer || b.did_ask || b.not_by ? { answered: [...(b.answers ?? []) as AnsweredItem[], ...(b.no_answer ?? []) as AnsweredItem[], ...((b.did_ask ?? []) as AnsweredItem[]).map((x) => ({ ...x, did_ask: true as const })), ...((b.not_by ?? []) as AnsweredItem[]).map((x) => ({ ...x, not_by: true as const }))] } : {}) })
     const report = await within(run, runHoldMs(req))
     if (report === TIMED_OUT) { run.catch(() => undefined); res.status(202).json({ running: true }); return }
     res.json(report)

@@ -57,7 +57,7 @@ describe.each(TWINS)('a host\'s sessions keep reading and writing their Threads 
     expect(st.status, JSON.stringify(st.json)).toBe(202)
     sid = st.json.sessionId as string
     await waitFor(() => turnsWith(c, sid, 'hello venue') > 0, 120_000, 'the session to answer')
-    const open = async (title: string, on: Row = {}): Promise<string> => String(okOf(await call('thread_create', { title, text: `${title}, said first`, from: 'node', state: 'wip', ...on })).thread?.id)
+    const open = async (title: string, on: Row = {}): Promise<string> => String(okOf(await call('thread_create', { request: { title: 'Say where this stands' }, title, text: `${title}, said first`, from: 'node', state: 'wip', ...on })).thread?.id)
     first = await open('Which hall')
     closing = await open('Old list')
     await open('Which caterer', { task: elsewhere })
@@ -77,7 +77,7 @@ describe.each(TWINS)('a host\'s sessions keep reading and writing their Threads 
 
     const wrote = okOf(await call('thread_update', { id: first, reply: 'The north hall is free.', tldr: 'North hall', state: 'done' }))
     expect(wrote.held, JSON.stringify(wrote)).toBe(true)
-    const opened = okOf(await call('thread_create', { title: 'Where guests park', text: 'The lot behind the hall?', from: 'node', state: 'wip' }))
+    const opened = okOf(await call('thread_create', { request: { title: 'Say where this stands' }, title: 'Where guests park', text: 'The lot behind the hall?', from: 'node', state: 'wip' }))
     show('away create', opened)
     made = String(opened.threadId)
     expect(made).toMatch(/^th-[a-f0-9]{12}$/)

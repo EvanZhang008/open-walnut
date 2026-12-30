@@ -124,7 +124,8 @@ describe('the agent\'s word on its reply: its sentences', () => {
   })
 
   it('says each new word the way the reader takes it: continues and replaces by number, from the note', () => {
-    expect(SAID_RULE).toContain('continues="#57"')
+    // An ordinary answer names no message of his: only a correction does (card-tag.ts).
+    for (const rule of [SAID_RULE, REQUEST_RULE]) expect(rule).not.toContain('continues=')
     expect(SAID_RULE).toContain('replaces="#57"')
     expect(SAID_AT.endsWith(' ')).toBe(true)
     const line = '<walnut-card thread="th-aaaaaaaaaaaa" state="wip" needs="you" latest="Bed 3 planted" continues="#57"/>'

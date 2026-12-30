@@ -16,11 +16,13 @@ import { olderWordings, wordingsHold, type OlderWordings } from './thread-older-
 import { mergesSaid, type MergesSaid } from './thread-merges-said.js';
 import { missedOn, type Missed } from './thread-missed.js';
 import { readUnseen, type ReadUnseen } from './thread-read-unseen.js';
+import { followsOn, type FollowsOn } from './thread-follows-joined.js';
 import { untitledOn, type Untitled } from './thread-requests-untitled.js';
 import { idsGiven, type IdsGiven } from './thread-message-ids.js';
 import { settleList, type Settled, type SettleItem } from './thread-settled-list.js';
 import { answeredList, earlyAnswers, settledByWords, type Answered, type AnsweredItem, type ByWords, type EarlyAnswer } from './thread-answered-list.js';
 import { rewordList, type Reworded, type RewordItem } from './thread-reworded-list.js';
+import { postTitled, type PostsTitled, type PostTitle } from './thread-posts-titled.js';
 import { questionsGiven, type GivenItem, type QuestionsGiven } from './thread-question-given.js';
 import { chatAnswers, type ChatAnswerFound, type ChatAnswers } from './thread-chat-answers.js';
 import { onePairs, pairsStand, type PairItem, type Pairs } from './thread-one-of-two.js';
@@ -29,23 +31,23 @@ import { joinRequests, type JoinItem, type RequestsJoined } from './thread-one-r
 import { copiesStand, namedOn, saidOnce, type ReadBy, type WordsJoined } from './thread-one-shape-once.js';
 
 /** Every step ever made, the first made first: what each did can be taken back (thread-one-shape-back.ts). */
-export const SHAPE_STEPS = ['told', 'words_and_decision', 'said_once', 'merged_replies', 'settled', 'questions', 'asked_time', 'answered_by', 'earlier_notes', 'summary_reply', 'reword', 'one_of_two', 'chat_answers', 'placed', 'one_request', 'old_texts', 'copies_joined', 'asks_filed', 'merges_said', 'question_given', 'read_unseen', 'decision_pairs', 'message_ids', 'last_word_id', 'waiting_wordings', 'older_wordings', 'requests_untitled'] as const;
+export const SHAPE_STEPS = ['told', 'words_and_decision', 'said_once', 'merged_replies', 'settled', 'questions', 'asked_time', 'answered_by', 'earlier_notes', 'summary_reply', 'reword', 'one_of_two', 'chat_answers', 'placed', 'one_request', 'old_texts', 'copies_joined', 'asks_filed', 'merges_said', 'question_given', 'posts_titled', 'follows_joined', 'read_unseen', 'decision_pairs', 'message_ids', 'last_word_id', 'waiting_wordings', 'older_wordings', 'requests_untitled'] as const;
 export type ShapeStep = (typeof SHAPE_STEPS)[number];
 /** Whether a step is still made. `words_and_decision` (a turn's words and the decision it put, one message) was made once on every node, 2026-12-24, and is stored so by every write since. */
 export const stillMade = (step: string): boolean => step !== 'words_and_decision';
 /** Made only when it is named, alone, and again whenever there is more: what merges took from him, put back (thread-merged-back.ts), a list of replies he has nothing left to read in (thread-settled-list.ts), what is gone of the decisions he settled (thread-questions-back.ts), the time of a question put otherwise (askedTime), a list of his messages that were answered under another request or asked for nothing (thread-answered-list.ts), the chat's own answers to a list of his messages (thread-chat-answers.ts), a list of replies put under the message each answers (thread-placed-list.ts), a list of two Requests of his that are one question (thread-one-request.ts), a message for a text no message says (thread-summary-said.ts, thread-text-said.ts), a message kept in two copies stored as the one text its readers are given (thread-copies-joined.ts), the message of a merge made before each wrote one (thread-merges-said.ts), an id for a message stored with none (thread-message-ids.ts), a decision and the answer beside it that are one block of a turn (thread-decision-pairs.ts), and the copy of an older reply at the end of a newer one, cut (thread-notes-cut.ts). */
-export const isByName = (step: string | undefined): boolean => fromList(step) || step === 'asked_time' || step === 'earlier_notes' || step === 'summary_reply' || step === 'old_texts' || step === 'copies_joined' || step === 'asks_filed' || step === 'merges_said' || step === 'read_unseen' || step === 'decision_pairs' || step === 'message_ids' || step === 'last_word_id' || step === 'requests_untitled' || step === 'waiting_wordings' || step === 'older_wordings';
+export const isByName = (step: string | undefined): boolean => fromList(step) || step === 'asked_time' || step === 'earlier_notes' || step === 'summary_reply' || step === 'old_texts' || step === 'copies_joined' || step === 'asks_filed' || step === 'merges_said' || step === 'read_unseen' || step === 'decision_pairs' || step === 'follows_joined' || step === 'message_ids' || step === 'last_word_id' || step === 'requests_untitled' || step === 'waiting_wordings' || step === 'older_wordings';
 /** Of those, the ones whose dry run finds or is given what the write works from. */
-export const fromList = (step: string | undefined): boolean => step === 'merged_replies' || step === 'settled' || step === 'questions' || step === 'answered_by' || step === 'reword' || step === 'one_of_two' || step === 'chat_answers' || step === 'placed' || step === 'one_request' || step === 'question_given';
+export const fromList = (step: string | undefined): boolean => step === 'merged_replies' || step === 'settled' || step === 'questions' || step === 'answered_by' || step === 'reword' || step === 'one_of_two' || step === 'chat_answers' || step === 'placed' || step === 'one_request' || step === 'question_given' || step === 'posts_titled';
 /** What a step needs to know of the thread's node. `named`: thread-one-shape-once.ts namedOn. `lost`: what each thread gets back, `there` the ids of every reply on the node. `settle`: what is settled of each. `questions`: what each gets back of its decisions. `answered`: which of his messages on each wait for no answer. */
-export interface OnNode { named: ReadonlySet<string>; /** Its threads with the numbers their messages have not (thread-text-said.ts numbersOf), by the thread as stored. */ numbers?: ReadonlyMap<Raw, Raw>; lost?: Record<string, Lost>; there?: Set<unknown>; settle?: Record<string, readonly SettleItem[]>; questions?: Record<string, Questions>; answered?: Record<string, readonly AnsweredItem[]>; /** What is put otherwise of each, and how. */ reword?: Record<string, readonly RewordItem[]>; /** Of each, the questions its waiting decisions take. */ asks?: Record<string, readonly GivenItem[]>; /** Of each, the pairs to be made one. */ pairs?: Record<string, readonly PairItem[]>; /** Of each, the chat's answers read for it. */ chat?: Record<string, readonly ChatAnswerFound[]>; /** Of each, the replies to be put under the message they answer. */ place?: Record<string, readonly PlaceItem[]>; /** Of each, the Requests to be made one. */ join?: Record<string, readonly JoinItem[]> }
+export interface OnNode { named: ReadonlySet<string>; /** Its threads with the numbers their messages have not (thread-text-said.ts numbersOf), by the thread as stored. */ numbers?: ReadonlyMap<Raw, Raw>; lost?: Record<string, Lost>; there?: Set<unknown>; settle?: Record<string, readonly SettleItem[]>; questions?: Record<string, Questions>; answered?: Record<string, readonly AnsweredItem[]>; /** What is put otherwise of each, and how. */ reword?: Record<string, readonly RewordItem[]>; /** Of each, the questions its waiting decisions take. */ titles?: Record<string, readonly PostTitle[]>; asks?: Record<string, readonly GivenItem[]>; /** Of each, the pairs to be made one. */ pairs?: Record<string, readonly PairItem[]>; /** Of each, the chat's answers read for it. */ chat?: Record<string, readonly ChatAnswerFound[]>; /** Of each, the replies to be put under the message they answer. */ place?: Record<string, readonly PlaceItem[]>; /** Of each, the Requests to be made one. */ join?: Record<string, readonly JoinItem[]> }
 
 /** One stored thread in today's shape (`made`), what it was in numbers and is, and what of it does not add up. */
 export interface InShape {
   made: Raw; changes: boolean; before: ShapeCounts; after: ShapeCounts; faults: ShapeFault[]; read: boolean;
   /** Each step that changed it, with what it left: the way back is written down from here (thread-one-shape-back.ts). */
   stages: Array<{ step: ShapeStep; made: Raw; joined: readonly Joined[] }>;
-  joined: Joined[]; /** What the questions of this thread said before (`older_wordings`). */ wordings?: OlderWordings; two: WordsJoined['two']; twice: number; /** What each step that joins found. */ by: Array<[ShapeStep, WordsJoined]>; /** What was put back, what was settled, what came back of his decisions, and which of his messages wait no more. */ back?: PutBack; settled?: Settled; questions?: QuestionsBack; answered?: Answered; /** The question whose time was put right. */ timed?: string; /** The copies of older replies cut from newer ones. */ notes?: NotesCut; summary?: SummarySaid; texts?: TextsSaid; copies?: CopiesJoined; merges?: MergesSaid; /** Replies stored as the answer to what he asked later (thread-answered-list.ts earlyAnswers), as the step leaves it. */ early?: EarlyAnswer[]; /** His messages only their words keep from waiting (settledByWords), as the step leaves it. */ byWords?: ByWords[]; decided?: DecisionPairs; /** The message each card's words were found in. */ last?: LastNamed; ids?: IdsGiven; /** Marked read though he had not seen it: counted, nothing changed. */ unseen?: ReadUnseen; /** Its Requests with no title, on an open card: counted alone. */ untitled?: Untitled | null; missed?: Missed; asked?: AskSaid; given?: QuestionsGiven; /** Messages two copies of which say other words, after the step `old_texts`. */ apart?: CopyApart[]; reworded?: Reworded; paired?: Pairs; chat?: ChatAnswers; placed?: PlacedList; requests?: RequestsJoined;
+  joined: Joined[]; /** What the questions of this thread said before (`older_wordings`). */ wordings?: OlderWordings; two: WordsJoined['two']; twice: number; /** What each step that joins found. */ by: Array<[ShapeStep, WordsJoined]>; /** What was put back, what was settled, what came back of his decisions, and which of his messages wait no more. */ back?: PutBack; settled?: Settled; questions?: QuestionsBack; answered?: Answered; /** The question whose time was put right. */ timed?: string; /** The copies of older replies cut from newer ones. */ notes?: NotesCut; summary?: SummarySaid; texts?: TextsSaid; copies?: CopiesJoined; merges?: MergesSaid; /** Replies stored as the answer to what he asked later (thread-answered-list.ts earlyAnswers), as the step leaves it. */ early?: EarlyAnswer[]; /** His messages only their words keep from waiting (settledByWords), as the step leaves it. */ byWords?: ByWords[]; decided?: DecisionPairs; /** The message each card's words were found in. */ last?: LastNamed; ids?: IdsGiven; /** Marked read though he had not seen it: counted, nothing changed. */ unseen?: ReadUnseen; /** Its Requests with no title, on an open card: counted alone. */ untitled?: Untitled | null; missed?: Missed; asked?: AskSaid; follows?: FollowsOn; titled?: PostsTitled; given?: QuestionsGiven; /** Messages two copies of which say other words, after the step `old_texts`. */ apart?: CopyApart[]; reworded?: Reworded; paired?: Pairs; chat?: ChatAnswers; placed?: PlacedList; requests?: RequestsJoined;
 }
 
 const unlike = (was: ShapeCounts, is: ShapeCounts, free: readonly string[] = []): ShapeFault[] =>
@@ -73,7 +75,7 @@ function textsOf(made: Raw, put: ReadonlyArray<{ reply: string }>): number {
 }
 
 /** The same thread, time, steps and node make the same. */
-export function inShape(kept: Raw, read: ReadBy, now: number, steps: readonly string[], { named, numbers, lost, there, settle, questions, answered, reword, asks, pairs, chat, place, join }: OnNode): InShape {
+export function inShape(kept: Raw, read: ReadBy, now: number, steps: readonly string[], { named, numbers, lost, there, settle, questions, answered, reword, asks, titles, pairs, chat, place, join }: OnNode): InShape {
   const t = read(kept), before = countThread(kept, t, now);
   const out: InShape = { made: kept, changes: false, before, after: before, faults: [], read: !!t, stages: [], joined: [], two: [], twice: 0, by: [] };
   // A step's work: what it made, and what of its numbers is not as it should be. The way back is walked too, on what was made.
@@ -147,6 +149,11 @@ export function inShape(kept: Raw, read: ReadBy, now: number, steps: readonly st
     const q = out.given = questionsGiven(out.made, unasked, read, now), was = out.after;
     if (q.done.length) took('question_given', q.made, (after) => unlike({ ...was, characters: was.characters + q.characters }, after));
   }
+  const called = steps.includes('posts_titled') && itself ? titles?.[String(kept.id)] : undefined;
+  if (called) {
+    const p = out.titled = postTitled(out.made, called), was = out.after;
+    if (p.done) took('posts_titled', p.made, (after) => unlike(was, after));
+  }
   const twos = steps.includes('one_of_two') && itself ? pairs?.[String(kept.id)] : undefined;
   if (twos) {
     const p = out.paired = onePairs(out.made, twos, read, now, named), was = out.after, from = out.made;
@@ -218,6 +225,7 @@ export function inShape(kept: Raw, read: ReadBy, now: number, steps: readonly st
   }
   if (steps.includes('read_unseen') && itself) { out.unseen = readUnseen(out.made); out.missed = missedOn(out.made); }
   if (steps.includes('requests_untitled') && itself && t) out.untitled = untitledOn(t, now);
+  if (steps.includes('follows_joined') && itself) out.follows = followsOn(kept, read, now) ?? undefined;
   return out;
 }
 

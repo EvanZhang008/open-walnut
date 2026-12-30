@@ -87,6 +87,8 @@ export interface CardTag {
   elsewhere?: true;
   /** With CardReadOptions `said`: the request whose answer this reply corrects, and the reply it names there, if any. */
   replaces?: { req: number; name?: string };
+  /** `continues` was written as request="#57": where he wrote in this turn and no other line takes that message, it joins #57 (core/org/request-place.ts requestLines). */
+  viaRequest?: true;
   /** With CardReadOptions `request`: his messages his newest one there asks the same question as, by number; empty, that grouping is taken off. */
   same?: number[];
   /** With `request`: the message of his his newest one there goes on from, by number; empty, it goes on from none. */

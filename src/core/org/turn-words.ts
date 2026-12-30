@@ -223,6 +223,12 @@ function byRequest(on: readonly TurnPiece[], t: OrgThread | undefined, endedAt?:
 /** The pieces of one thread its own line holds (`every`: all of the turn's there, in order): the last group's, the others standing beside it (CardTag `also`). Pure. */
 export const ownPieces = (every: readonly TurnPiece[], t: OrgThread | undefined, endedAt?: string): readonly TurnPiece[] => byRequest(every, t, endedAt)?.at(-1) ?? every;
 
+/** `c`, which says nothing of a Request, with the title an earlier line there gave his newest message's: a decision under it is in that Request too. */
+function withRequest(c: CardTag, on: readonly TurnPiece[]): CardTag {
+  const said = c.request === undefined ? on.filter((p) => ownPiece(p) && p.c.request !== undefined).at(-1)?.c : undefined;
+  return said ? { ...c, request: said.request, ...(said.requestTitle ? { requestTitle: said.requestTitle } : {}), ...(said.requestAbout ? { requestAbout: said.requestAbout } : {}) } : c;
+}
+
 /** The turn's answer for one Request, beside the line written: its words with what their lines say of them. */
 function besideLine(on: readonly TurnPiece[]): CardTag {
   const { c } = on.at(-1)!;
@@ -278,6 +284,7 @@ export function cardsWithWords(after: ThreadsFile, cards: readonly CardTag[], li
     const others = on.filter((p) => !ownPiece(p));
     const line = (stated: boolean) => cards.findIndex((c) => !c.merge && c.thread === to && !!c.state === stated);
     const [k, bare] = line(true) >= 0 ? [line(true), line(false)] : [line(false), -1];
+    if (out[k] && !groups) out[k] = withRequest(out[k]!, on);
     const into = out[k] && groups ? withPlace(out[k]!, on, groups.slice(0, -1)) : out[k];
     if (into && closesNow(into)) {
       for (const thread of new Set(others.map((p) => p.c.thread))) dropped.push({ thread, under: to });

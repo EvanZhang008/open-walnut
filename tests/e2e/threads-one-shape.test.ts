@@ -244,3 +244,28 @@ it('the repairs of old cards, beside a card that was moved, one that was merged 
   expect(await kept()).toEqual(was)
   for (const text of said) expect(text).not.toMatch(/posts stand|rails|larch|frame/i)
 })
+
+it('an older first post takes the title an agent wrote for it, and nothing else moves; the way back takes it off', async () => {
+  const opened = await call('POST', `/api/v1/tasks/${task}/threads/open`, { title: 'Roof', text: 'The roof of the shed leaks.', from: 'node', state: 'answered' }), id = opened.body.thread.id as string
+  const kept = async () => ((await storedThreads(task)).stored as { threads: Array<Record<string, any>> }).threads.find((t) => t.id === id)!
+  const was = structuredClone(await kept()), seen = await thread(id), step = 'posts_titled'
+  const titles = [{ thread: id, title: 'Find the leak in the shed roof', about: 'Water came in' }, { thread: 'th-1', title: 'Nothing' }]
+  expect((await call('POST', SHAPE, { dry_run: true, step })).status).toBe(400)
+  const dry = await call('POST', SHAPE, { dry_run: true, step, titles })
+  expect([dry.status, dry.body.posts_titled], dry.text).toMatchObject([200, { titled: [{ thread: id }], refused: [{ thread: 'th-1', why: 'no_thread' }] }])
+  expect(await kept()).toEqual(was)
+  const wrote = await call('POST', SHAPE, { dry_run_at: dry.body.at, step })
+  // What named no thread was left with the dry run.
+  expect([wrote.status, wrote.body.posts_titled], wrote.text).toEqual([200, { titled: dry.body.posts_titled.titled, refused: [] }])
+  expect(await kept()).toEqual({ ...was, opener: { ...was.opener, asks: titles[0]!.title, asksAbout: 'Water came in' } })
+  expect((await thread(id)).status5).toEqual(seen.status5)
+  expect((await call('POST', SHAPE, { dry_run: true, step, titles: titles.slice(0, 1) })).body.posts_titled).toMatchObject({ titled: [], refused: [{ thread: id, why: 'has_title' }] })
+  const o = { restore: 'all', step, written: wrote.body.at }, back = await call('POST', SHAPE, { ...o, dry_run: true })
+  expect((await call('POST', SHAPE, { ...o, dry_run_at: back.body.at })).status, back.text).toBe(200)
+  expect(await kept()).toEqual(was)
+  // How many Requests would be left, were each question in the Request it was linked to: only counted.
+  const count = await call('POST', SHAPE, { dry_run: true, step: 'follows_joined' })
+  expect([count.status, count.body.nodes.to_write, typeof count.body.follows_joined.requests, typeof count.body.follows_joined.left], count.text).toEqual([200, 0, 'number', 'number'])
+  expect((await call('POST', SHAPE, { dry_run: false, step: 'follows_joined' })).status, 'no write without a dry run first').toBe(409)
+  for (const r of [dry, wrote, count]) expect(r.text).not.toMatch(/leak|roof/i)
+})

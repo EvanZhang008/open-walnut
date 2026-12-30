@@ -161,7 +161,7 @@ const CASES: Record<string, Case> = {
   thread_update_state: { door: (p) => asSession('thread_update', { id: p, state: 'working' }), walnut: () => ({ opens: 'shut' }) },
   thread_update_news: { door: (p) => asSession('thread_update', { id: p, state: 'wip', reply: NEWS }), walnut: () => ({ opens: 'open', view: { closed: false }, words: /soil test/ }) },
   thread_update_result: { door: (p) => asSession('thread_update', { id: p, state: 'done', reply: NEWS }), walnut: () => ({ opens: 'open', view: { state: 'answered', group: 'read', news: true }, words: /bucket of lime/ }) },
-  thread_create: { door: (p) => asSession('thread_create', { title: 'Seed shop order', text: 'The seed shop wrote that the order is ready.', from: 'mail', state: 'answered', reply: 'The order is ready to collect at the shop.', branch_of: p }), walnut: (_joins, keeps) => subCard(keeps) },
+  thread_create: { door: (p) => asSession('thread_create', { request: { title: 'Say where this stands' }, title: 'Seed shop order', text: 'The seed shop wrote that the order is ready.', from: 'mail', state: 'answered', reply: 'The order is ready to collect at the shop.', branch_of: p }), walnut: (_joins, keeps) => subCard(keeps) },
 }
 /** The attributes that only ride on a kind above (a title, words, a decision's parts): no case of their own. */
 const RIDES_ON_A_KIND = ['needs', 'until', 'thread', 'state', 'title', 'summary', 'seen', 'ask', 'options', 'kind', 'why', 'since', 'covers', 'decision', 'words', 'latest', 'same', 'follows', 'asks', 'request', 'about']
