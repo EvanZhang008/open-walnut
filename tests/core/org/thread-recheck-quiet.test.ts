@@ -1,6 +1,6 @@
 /**
- * The threads reminder wakes a node for one thing (2026-12-23, the user: one reminder for "he wrote and got
- * no answer", no pile of nags): a message of his with no reply. A working thread with nothing new of his on
+ * The threads reminder wakes a node for one thing, so that reminders do not pile up (decided
+ * 2026-12-23): a message of his with no reply. A working thread with nothing new of his on
  * it never does, however long it sits and whatever the node writes on it (2026-11-23, the org reflection:
  * 51 notices in one night, 57 of their 64 lines a working thread the user could not see).
  */

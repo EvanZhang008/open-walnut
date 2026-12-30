@@ -154,7 +154,7 @@ describe('walnut.letters.send', () => {
 
     const sent = await walnut.letters.send({ subject: 'Chat app: 1 new (0 mentions, 1 DM)', markdown: 'One new message.' });
 
-    // 2026-11-20 (the user, on such a letter: "why send me this"): the call still resolves, so an
+    // Since 2026-11-20 such a letter becomes a notice: the call still resolves, so an
     // older plugin keeps working, but the inbox never holds it (human-inbox/info-letter-rule.ts).
     expect(sent).toMatchObject({ letterId: '', outcome: 'notice', noticeId: expect.stringMatching(/^notif-/) });
     const { listLetters } = await import('../../src/core/human-inbox/store.js');

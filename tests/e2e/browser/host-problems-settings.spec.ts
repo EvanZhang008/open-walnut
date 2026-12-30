@@ -110,8 +110,8 @@ test.describe('one failure, one sentence: Key box on every surface', () => {
     await expect(settingsRow).toBeVisible({ timeout: 20_000 })
     // The row: its one state line and its one action; the whole failure is in its Details. The
     // row's retry names its way in (the problem row's stays Retry). Its state
-    // line is the walkthrough's headline, what to do about it (2026-11-11, the user: Remote Hosts
-    // walks a failed host through like first-run setup); the problem row and the picker keep the
+    // line is the walkthrough's headline, what to do about it (Remote Hosts guides the repair of a
+    // failed host the way first-run setup does); the problem row and the picker keep the
     // shared sentence, and every surface reads the same hint.
     await expect(settingsRow.getByTestId('rh-row-state')).toHaveText(KEYBOX_WALK_HEADLINE)
     await expect(settingsRow.getByTestId('rh-row-connect')).toHaveText('Retry SSH')

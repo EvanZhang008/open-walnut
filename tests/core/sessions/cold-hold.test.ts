@@ -1,14 +1,14 @@
 /**
- * Cache-aware delivery (src/core/sessions/cold-hold.ts, wake-policy.ts waitsWhenCold; 2026-11-16, the
- * user: buffer what can wait for a session whose cache is cold). Pinned here:
+ * Cache-aware delivery (src/core/sessions/cold-hold.ts, wake-policy.ts waitsWhenCold; since
+ * 2026-11-16): a session whose cache is cold is not woken for a message that can wait. Pinned here:
  *  - one classifier, by what sent a message: only an FYI waits (a task's note that asks nothing, a
  *    notice with no clock in it); every clock in src/ (a fire, a wait clock, a re-check, a follow-up,
  *    a reminder, a timeout) and every watch of what a task waits on goes now, and a new producer of
  *    a message that waits fails until it is listed with why it has no clock;
  *  - a message that someone waits on is never held, cold session or not;
  *  - held messages go in ONE line, in front of the message that releases them, or by their max hold
- *    (15 minutes) or once 10 are held, whichever comes first (2026-12-11, the user: at most 15
- *    minutes, or 10 messages; it was 60 minutes with no count);
+ *    (15 minutes) or once 10 are held, whichever comes first (until 2026-12-11 the max hold was
+ *    60 minutes, with no count);
  *  - a warm session gets everything at once; one that warms up gets its held rows;
  *  - nothing is lost across a restart; a Stop sets held rows aside like any other.
  *

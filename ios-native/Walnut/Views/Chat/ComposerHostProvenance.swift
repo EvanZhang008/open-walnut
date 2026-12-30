@@ -18,8 +18,8 @@ import SwiftUI
 ///
 /// THE RULE THE COPY FOLLOWS: the headline names the machine that computes the
 /// reply, never the network path. "Cloud · Mac connected" read as "it runs on the
-/// cloud" when the answer was being computed on the Mac, which is the report this
-/// shape answers ("Mac is Mac, cloud is cloud"). The path is not mentioned at all:
+/// cloud" when the answer was being computed on the Mac, so the headline is the
+/// answering machine's name alone. The path is not mentioned at all:
 /// a healthy row is the machine's name with no second line, which only appears when
 /// something is wrong (2026-10-03). "Cloud" is the headline ONLY when the
 /// cloud box really answers, and "Mac" is spelled plainly (never "This Mac": the

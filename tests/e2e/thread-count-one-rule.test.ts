@@ -1,8 +1,8 @@
 /**
  * A node's count of threads is the cards its Threads draw in Needs you and Done, on every node
- * above a task's thread (2026-11-21, the user, on his Walnut VP: a red "1" on its row, a red "1
- * thread: <title>" line and a red "1 thread" in its header, while its Threads showed only Working,
- * Waiting and Done: "It show 1 but there isn't any").
+ * above a task's thread. Until 2026-11-21 they could disagree: the user's Walnut VP had a red "1"
+ * on its row, a red "1 thread: <title>" line and a red "1 thread" in its header, while its Threads
+ * showed only Working, Waiting and Done, with no card in Needs you to match the count.
  *
  * His data then: a task below the VP had asked him with a decision letter, its thread waiting on
  * him; he wrote on it, the task withdrew the letter (settled, "asked again in the same thread") and

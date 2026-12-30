@@ -66,7 +66,7 @@ const POLL_MS = 3_000
  * free does not mean the MACHINE is free. Four times that day the box sat at
  * load 60-95 (14 cores) from security agents + recovery storms; admitting a
  * test run at that point was the last straw that starved Finder, upon which
- * loginwindow tore down the user's whole GUI session ("all my apps closed").
+ * loginwindow tore down the user's whole GUI session.
  * So: with the slot in hand, still wait while the machine has no CPU to spare.
  * Fail-open stays (a busy-forever box must not block tests permanently), but
  * the wait gives recovery storms time to drain instead of piling on.

@@ -2,7 +2,7 @@
  * Playwright browser test: subagents live in the Background ledger, not in the
  * main conversation (the Claude Code model).
  *
- * History of this spec: inc-1783547185298 ("output completely broken") — new
+ * History of this spec: inc-1783547185298 (output rendered wrongly throughout): new
  * CLI builds write the subagent's whole conversation into the MAIN session's
  * stream with parent_tool_use_id set, and each interleaved line used to cut
  * the main text accumulator mid-token. The lane-isolation fix boxed the lane

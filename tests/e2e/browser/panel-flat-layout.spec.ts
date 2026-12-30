@@ -183,8 +183,8 @@ test.describe('Flat layout', () => {
     // Each Waiting row says why: what it waits on, snoozed.
     const parkedRow = await showSectionCard(panel, 'waiting', parked)
     await expect((await showSectionCard(panel, 'waiting', snoozed)).getByTestId('status-card-reason')).toHaveText('Snoozed')
-    // What it waits on is a third line under the title (2026-11-02, the user: on the top line
-    // the sentence was cut); "Snoozed" is a label and stays on the top line, with no third line.
+    // What it waits on is a third line under the title (since 2026-11-02), because the top line
+    // cut the sentence off; "Snoozed" is a label and stays on the top line, with no third line.
     await expect(parkedRow.locator('.status-card-body > .status-card-wait-line')).toHaveText(/\S/)
     await expect(parkedRow.locator('.status-card-meta [data-testid="status-card-reason"]')).toHaveCount(0)
     const titleBox = (await parkedRow.locator('.status-card-body > .todo-pinned-title').boundingBox())!

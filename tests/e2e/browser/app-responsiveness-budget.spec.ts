@@ -417,8 +417,8 @@ async function caretTimed(page: Page, sel: string, key: string): Promise<number>
 
 test('Home to Org and back, a move between open columns and a big chat opening stay within budget', async ({ page, browserName }) => {
   test.skip(browserName !== 'chromium', 'timed on Chromium')
-  // The user, 2026-12-09: "click new page take long time like from home to org itake liek 5s".
-  // These are ceilings at the user's threshold, not the guard of one fix: on 2026-12-09, before and
+  // Until 2026-12-09 opening a page, such as Org from Home, could take about 5 s.
+  // These are ceilings for the whole move, not the guard of one fix: on 2026-12-09, before and
   // after HeldRouteLocation, the switch's longest task here was about 180 to 190 ms CPU (660 to 820
   // ms at 4x throttle), inside the budget, most of it the Org page mounting its node's chat. What
   // that change removed (hidden Home drawing its rows on every move) is guarded by draws in

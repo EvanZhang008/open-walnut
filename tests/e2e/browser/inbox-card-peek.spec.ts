@@ -2,10 +2,10 @@ import { expect, test } from '@playwright/test'
 import { home } from './inbox-items-helpers'
 import { expectInboxCardWhole, expectRestored, expectStill, expectTooltipNotPeek, expectWidensInPlace, expectWorkerRowWidens, isOpen, openInRow, peekMarks, topsOf } from './truncation-peek-helpers'
 
-// A whole card widens sideways at its own height (2026-11-15, the user: wider, not taller), and
+// A whole card widens sideways at its own height, and
 // only a task's own row (`[data-peek-row][data-task-id]`) inside a peek zone (`[data-peek-zone]`,
-// Home's task panel; 2026-11-23, the user: only very narrow places widen; 2026-11-24: only the task's
-// own row there). The page fixture below is marked as one; what in it is no task's row, and its twin
+// Home's task panel) does so: widening is limited to very narrow places, and there to the task's
+// own row. The page fixture below is marked as one; what in it is no task's row, and its twin
 // outside, open nothing.
 test.use({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 })
 

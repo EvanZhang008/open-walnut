@@ -320,9 +320,9 @@ test('each board card has Snooze and Done right on it, and Done can be undone', 
   await expect(board.getByRole('button', { name: 'Snooze Sort card buttons task', exact: true })).toBeVisible();
 });
 
-// 2026-11-07, the user: Sort must not walk every task on the board; it opens on a filter he can see and
-// change (a tier, a project, a folder, how long nothing happened), each card says how long it has sat,
-// and a Reply sends his words to the task, after which the card leaves the deck.
+// Since 2026-11-07 Sort does not walk every task on the board: it opens on a visible filter that can be
+// changed (tier, project, folder, time without action), each card shows how long it has sat, and a Reply
+// sends the typed text to the task, after which the card leaves the deck.
 test('the deck opens on Focus and follows the tier, project, folder and no-action filters', async ({ page, request }) => {
   const tag = `Sortfilter ${Date.now().toString(36)}`;
   const focusId = await create(request, `${tag} focus`, { pinned: true, focus_tier: 'focus' });

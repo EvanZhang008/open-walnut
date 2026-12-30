@@ -670,8 +670,8 @@ extension TimelineCollectionController: UICollectionViewDataSource, UICollection
         // so a document sized to the row would just confirm whatever the row
         // guessed), and `report` then grows it immediately instead of waiting for
         // the rebuild. Measured: a card that reported 312pt inside a 78pt row drew
-        // 240pt over the paragraph BELOW IT IN THE SAME REPLY, and the reader read
-        // that as "the next message overwrote half the text". Clipping keeps the
+        // 240pt over the paragraph BELOW IT IN THE SAME REPLY, which looked like
+        // the following message covering part of the text. Clipping keeps the
         // honest measurement frame and takes away only the dishonest painting: the
         // worst case becomes a card cut short for the one round trip its row needs
         // to catch up, instead of two rows of ink on top of each other.

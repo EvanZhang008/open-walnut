@@ -3,8 +3,8 @@
  * so Walnut's own asks need no approval until the person turns it on:
  *
  *  - off (nothing stored): Walnut's own asks go ahead, recorded as not asked; an explicit
- *    `walnut approve` still asks the person and waits (2026-11-12, the user: an approval they put
- *    in a script is the point of the feature), with no "stop asking me" on its card;
+ *    `walnut approve` still asks the person and waits (2026-11-12: a script that calls it does so
+ *    in order to get an approval), with no "stop asking me" on its card;
  *  - a session cannot turn it on or off (403 human_only); the person can, from any screen;
  *  - on: the same ask waits for the person again;
  *  - a single-use ask is never answered by the switch;

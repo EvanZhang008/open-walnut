@@ -1793,7 +1793,7 @@ describe('notifyRequesterFallback — a message that has not reached its target'
   });
 
   it('a park Walnut tries again by itself is reported as NOT DELIVERED YET, going out by itself, never "send it again"', async () => {
-    // 2026-11-23, the user: no message is ever lost, an error is retried (core/sessions/delivery-retry.ts).
+    // A failed delivery is tried again, so the message still arrives (core/sessions/delivery-retry.ts).
     const request = await arm();
     getQueue.mockResolvedValue([rowFor(request.id, { status: 'parked', parkedReason: 'Not delivered: Claude Code exited before it read this message. Retry it.' })]);
     expect(await notifyRequesterFallback(request, 'completed', { phase: 'NEED_ACTION' })).toBe(true);

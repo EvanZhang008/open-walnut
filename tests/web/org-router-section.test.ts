@@ -396,7 +396,7 @@ describe('router settings in the page (source guards)', () => {
     expect(namesCode).toContain("'/api/v1/router/areas'")
   })
 
-  it('opens in its own centered dialog (2026-11-14, the user: a popup window, not a drawer), never a menu or popover', () => {
+  it('opens in its own centered dialog, never a drawer, menu or popover', () => {
     expect(settings).not.toMatch(/createPortal|useMenuPlacement|ContextMenu|popover/i)
     expect(settings).toMatch(/\{open && <RouterSettingsDialog router=\{router\}/)
     expect(dialog).toContain('createPortal(')

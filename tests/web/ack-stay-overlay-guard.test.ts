@@ -1,6 +1,6 @@
 /**
- * The greyed stay is only a look over the card or box he pressed (experiment threads_ack_stays): it
- * never changes a height (2026-12-08, the user: the grey only an overlay on the part he pressed). Every
+ * The greyed stay is only a look over the card or box the user pressed (experiment threads_ack_stays):
+ * it never changes a height. Every
  * surface that draws a stay reaches its look through the same two attributes (useAckStay.tsx
  * ackStayAttrs, useBoxStay: tests/web/ack-stay-guard.test.ts), so the rule is held where the look is:
  *  - every CSS rule that styles a greyed card or box (`[data-ack-stay]`, `[data-ack-stay-box]`) sets
@@ -12,8 +12,8 @@
  *    foot of a list's card the label takes the place of the Acknowledge and menu in the foot's flow
  *    (thread-ack-stay.css, "A box's foot"), so it can never cover the box's time; the foot's height is
  *    held there by the browser (tests/e2e/browser/thread-box-clear.spec.ts, at every width).
- *  - with threads_keys_below a card's rows close up over the part that is gone (2026-12-23, the user of an
- *    empty 110 px and 175 px beside his field: no holes): `display: none` on a part of a row that keeps its
+ *  - with threads_keys_below a card's rows close up over the part that is gone, so no empty space is left
+ *    (2026-12-23: 110 px and 175 px stood empty beside the field): `display: none` on a part of a row that keeps its
  *    height by the parts left in it (IN_ROW), no other property.
  *  - a card's one line (its row in the Tree, a card folded in the List) shares its ONE row between its words and the
  *    label that stands in it (IN_LINE): how wide each is, never how tall the row is

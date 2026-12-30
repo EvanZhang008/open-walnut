@@ -1,7 +1,7 @@
 /**
  * Guard: on the Threads list (web/src/components/org/OrgThreads.tsx) his Follow up and his Snooze grey the card in place for the whole stay and
- * let it go only when the stay ends, as his Acknowledge does (the user, 2026-12-10: every card he acted
- * on stays where it is, greyed, the list not jumping). Both lists that draw thread cards hold every
+ * let it go only when the stay ends, as his Acknowledge does (2026-12-10: a card that was acted on
+ * keeps its place, greyed, so the list does not jump). Both lists that draw thread cards hold every
  * press through the one option of the stay keeper (useAckStay `every`), never a second path.
  *
  * Read from the source: every file of web/src that names useAckStay in its code (comments and strings

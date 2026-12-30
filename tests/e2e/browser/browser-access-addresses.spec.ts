@@ -87,7 +87,7 @@ async function expectQrOfShownLink(page: Page) {
 }
 
 /** One link and its QR code, nothing of the old layout: no address switch or note, no "Can't
- *  scan it?", no Address row. A usable link always comes with its QR (2026-11-04, the user). */
+ *  scan it?", no Address row. A usable link always comes with its QR. */
 async function expectOneLinkOnly(page: Page) {
   const row = page.getByTestId('browser-access-code')
   await expect(page.getByTestId('browser-access-link')).toHaveCount(1)

@@ -2,7 +2,7 @@ import SwiftUI
 
 /// One approval a script waits on: what it asks, who asked, the detail, the time left,
 /// and the answer: Approve and Deny, one tap each, on this phone as on every device the person
-/// is signed in on (2026-11-21, the user: a signed-in device approves; no key, never a dimmed Approve).
+/// is signed in on (since 2026-11-21 being signed in is enough to approve: no key, and Approve is never dimmed).
 struct ApprovalSheet: View {
     let approval: Approval
     @State private var center = ApprovalCenter.shared

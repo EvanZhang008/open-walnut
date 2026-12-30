@@ -1,7 +1,7 @@
 /**
  * A merged thread stays on its node as a closed record with its reason and where it went
- * (src/core/org/thread-merged-record.ts; 2026-11-29, the user, paraphrased: a merged thread is
- * closed, archived with a clear reason, and links to where it went, for every node).
+ * (src/core/org/thread-merged-record.ts; 2026-11-29). For every node, merging a thread must close
+ * it, archive it with a reason that says plainly why, and link it to the thread it went into.
  *
  *   - the record: its id, title and state, closed at the merge, pointing at the thread it went into;
  *     his words only in that thread, never twice;

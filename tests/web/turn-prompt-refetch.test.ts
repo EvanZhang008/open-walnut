@@ -7,7 +7,7 @@
  * and the NEXT history fetch was at 21:55:33 — after the turn. The panel had no
  * refetch trigger between "opened" and "turn ended". A second session (c7c028a4)
  * showed the same empty opening fetches and only displayed the prompt because
- * the user re-opened the panel 90 s later — the "sometimes it shows" report.
+ * the panel was re-opened 90 s later, so the failure looked intermittent.
  *
  * The fix refetches on the turn's first MODEL-output block (the CLI writes the
  * user line before calling the model), never on system blocks (hook/init

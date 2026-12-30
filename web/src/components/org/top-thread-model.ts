@@ -133,8 +133,8 @@ export function nextToAnswer(list: readonly Pick<OrgThread, 'id'>[], i: number, 
  * Where the top goes by itself once he answered the thread at `i`: the one rule of it (top-onward.tsx).
  * Nowhere (-1) while a greyed card leaves only at his own Clear all (`tillClear`: threads_ack_clear, the
  * key every greyed card offers): the card he answered stays on show, greyed, as a card of the Threads list
- * does (2026-12-23, the user: what he pressed greys where it stands, and nothing he looks at is replaced
- * by itself). The bar's "1 / N" and "N more" still say what waits, and its arrows are his own move. With
+ * does (decided 2026-12-23: an answered card greys in place, and the card on show changes only by his
+ * own action). The bar's "1 / N" and "N more" still say what waits, and its arrows are his own move. With
  * no such key a greyed card could only wait out the list's timer, so the top goes on as before
  * (nextToAnswer). Pure.
  */
@@ -148,7 +148,7 @@ export interface KeptOnShow { id: string; at: number }
 /**
  * The top's list with the thread he greyed on show still in it (`kept`), at its place, once the list holds
  * it no more: news of its node ended its grey and made it the node's move, which is no move of his
- * (2026-12-23, the user: nothing he looks at leaves or is replaced by itself). Its row as it is read now
+ * (decided 2026-12-23: the card on show changes only by his own action). Its row as it is read now
  * (`all`), so it is drawn live with that news. The list itself while it lists the thread, or once the
  * thread is no row of the node's at all. Pure.
  */

@@ -1,8 +1,8 @@
 /**
  * "On, as cards" is a Threads mode of the + menu's Threads row (experiment threads_chat_cards;
  * web/src/components/sessions/session-threads-model.ts threadsModeChoice, chat-cards-mode.ts).
- * 2026-12-11, the user: with Threads On the chat is as it was before; only a separate choice draws
- * the parts of a reply that answer threads as cards. The task's stored Threads stay On; the cards
+ * Since 2026-12-11 Threads On alone leaves the chat drawn as it is without Threads; only this
+ * separate choice draws the parts of a reply that answer threads as cards. The task's stored Threads stay On; the cards
  * choice is a view kept per task, plain until picked.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'

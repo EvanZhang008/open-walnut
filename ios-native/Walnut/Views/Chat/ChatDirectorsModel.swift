@@ -10,8 +10,8 @@ import Foundation
 ///   sections  after the VPs, a "Directors" heading and every Director as a first-level row
 ///             wearing its Org avatar, "<VP> · <state>" under its title
 ///
-/// Only the first Director on each path is listed (2026-11-24, the user: only the first layer of
-/// leaders): a task that is no Director is transparent, and a Director's own team is never listed.
+/// Only the first Director on each path is listed: a task that is no Director is transparent,
+/// and a Director's own team is never listed.
 /// One task is listed once, even when a VP reaches it through two projects.
 enum ChatDirectorsModel {
     struct Director: Identifiable, Equatable {

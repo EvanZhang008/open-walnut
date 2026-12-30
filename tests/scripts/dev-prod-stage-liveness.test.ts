@@ -6,8 +6,8 @@
  * "every prior server is dead" from lsof/pgrep, and deleted the staged dist of
  * the STILL-RUNNING :3456 server. node already had cli.js in memory, so
  * /api/config kept answering while `/` and every hashed asset 404ed with
- * `ENOENT … /dist/web/static/index.html` — for four hours, reaching the user as
- * "the Mac app is laggy" (open windows ran on their in-memory bundle; every
+ * `ENOENT … /dist/web/static/index.html` for four hours. In the Mac app it showed
+ * only as slowness (open windows ran on their in-memory bundle; every
  * lazy chunk and image was gone, and a reload would have shown raw JSON).
  *
  * Two rules come out of it: ask the PROCESS TABLE before deleting a directory

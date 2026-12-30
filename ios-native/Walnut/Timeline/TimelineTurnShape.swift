@@ -116,8 +116,8 @@ enum TimelineTurnMarker {
 ///
 /// A coordinating session takes in notices, peer messages and replies all day, and
 /// works through each with tool calls and sends; shown row by row, that crowds out
-/// the few answers that are for the person ("the user only gets the information
-/// they need most"). So every finished turn takes one of three shapes:
+/// the few answers that are for the person. So every finished turn takes one of
+/// three shapes:
 ///  · hidden: a turn something else started that ended cleanly with the ack line
 ///    alone: it joins the quiet steps around it in one folded row
 ///    (`TimelineTurnFold`), whose line says what happened;

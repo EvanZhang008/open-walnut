@@ -8,7 +8,6 @@
  * repository's Back, the jump rows); two dropped the bare svg beside a span of words (the Threads
  * bar's Threads and Results); two drew an arrow (the thread page's All threads); five had no mark
  * (a board card's Back, Back to tasks, Back to diff, the Time page's Back, a plugin page's link).
- * The user, 2026-11-23: "everything should be one".
  *
  * What this reads (web/src, plugin-store, examples/plugins; comments removed): every `<button>` and
  * `<a>`.

@@ -1,6 +1,6 @@
 /**
- * A task's question is a thread (experiment ask_threads, src/core/org/ask-threads.ts; 2026-12-01,
- * the user: whenever a task asks him something, it is on a thread of that task), on a real server
+ * A task's question is a thread (experiment ask_threads, src/core/org/ask-threads.ts; decided
+ * 2026-12-01: every question a task has for the user is filed on one of its own threads), on a real server
  * with only the Claude CLI faked (its turns never run; its status answers are scripted):
  *
  *   1. a task with Threads off reports an ask: one thread is opened for it, GET lists only that one

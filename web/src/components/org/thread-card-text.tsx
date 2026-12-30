@@ -1,8 +1,8 @@
 /**
  * The words on a thread card (OrgThreads.tsx): its summary, the node's answer as its chat shows it
- * and his own words, every one whole on an open card (2026-12-04, the user, of an answer cut behind
- * "Show all" and a third message he could not scroll to: no fold, the card shows everything by
- * itself). Only the card above a chat folds them (CardTextFolds, given by TopThread.tsx alone): one
+ * and the user's own messages, every one whole on an open card, with no fold (seen 2026-12-04: an
+ * answer was cut behind "Show all" and a third message could not be scrolled to).
+ * Only the card above a chat folds them (CardTextFolds, given by TopThread.tsx alone): one
  * compact card by design, its long words a few lines with the rest one click away
  * (common/TextFold.tsx). A long path or address in any of them reads as a short name, the whole
  * one its tooltip (utils/short-link-labels.ts; tests/web/thread-card-words-guard.test.ts,

@@ -1,8 +1,7 @@
 /**
- * Every card and notice in front of the user has a visible close: the one ×, NoticeClose
- * (2026-11-22, the user, of a quick bar card that stayed: "why there is no x so that i cna close";
- * 2026-11-23, of a question card over a session chat: "能不能有办法把它 collapse"; his standing rule:
- * every card or notice in front of him has a visible close button). standard.md "Cards" holds the rule.
+ * Every card and notice in front of the user has a visible close: the one ×, NoticeClose.
+ * 2026-11-22, a quick bar card stayed on screen with no × to dismiss it; 2026-11-23, a question card
+ * over a session chat could not be folded away. standard.md "Cards" holds the rule.
  *
  * This fails when:
  *  - a NoticeCard, PanelNotice or AskCardFrame is drawn without its `onClose` (or a NoticeClose inside);

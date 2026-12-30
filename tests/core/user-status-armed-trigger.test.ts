@@ -100,8 +100,8 @@ describe('an armed trigger of its own wakes the task', () => {
     expect(deriveUserStatus(statusInputOf(task, facts), NOW)).toMatchObject({ state: 'waiting', kind: 'other', waitingOn: WATCH })
   })
 
-  // 2026-10-30, the user: waiting on the user is Needs you. A trigger armed to watch the task's own
-  // ask of the user (trigger_create `watches`) is no outside watch, so a handed-back task stays on him.
+  // A task waiting on the user is Needs you. A trigger armed to watch the task's own ask of the user
+  // (trigger_create `watches`) is no outside watch, so a handed-back task stays Needs you.
   it('a trigger that watches the user\'s ask is no waker for the status', async () => {
     const { statusInputOf } = await import('../../src/core/user-status-sync.js')
     const facts = {

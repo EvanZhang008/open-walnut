@@ -1,7 +1,7 @@
 /**
- * A task's status never reads Waiting on the user (2026-10-30, the user: waiting on them is Needs
- * you; 2026-11-01 org review: two finished tasks sat parked three days on "You, to read the result
- * and close it", off their list). Only Main and a lead wait on them, in their chat (they are never
+ * A task's status never reads Waiting on the user: a task waiting on them is Needs you. Until
+ * 2026-11-01 two finished tasks sat parked three days on "You, to read the result and close it",
+ * off the user's list. Only Main and a lead wait on them, in their chat (they are never
  * Needs you), and a team the user stopped waits for their resume, as a snooze does.
  *
  * And the other side of the line: a wait whose next move is its lead's or another task's is

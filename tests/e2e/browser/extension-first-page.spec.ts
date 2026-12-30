@@ -164,9 +164,9 @@ const RECENT_KEY = 'walnut-todo-recent-opened'
 /** The panel's last write of Recent to the synced prefs (the harness keeps it from the server). */
 let mirroredRecent: string | undefined
 /**
- * A task he just made from the panel is first in Recent at once, in the panel and in the one synced
- * list Home and the phone read (2026-11-10, the user: a task made from the side panel could not be
- * found in Recent, which still ordered rows by agent updates). Back on All after. The synced list is
+ * A task just made from the panel is first in Recent at once, in the panel and in the one synced
+ * list Home and the phone read. Until 2026-11-10 Recent ordered rows by agent updates, so a task
+ * newly made in the panel was missing from the top. Back on All after. The synced list is
  * what the panel writes to ui-prefs: an open is only the panel's (the server never sees it here,
  * as the harness answers this browser's ui-prefs), a create the server's too.
  */

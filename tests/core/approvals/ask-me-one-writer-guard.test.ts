@@ -1,8 +1,8 @@
 /**
  * Every way to change the Approvals switch goes through one writer and one person check
  * (src/core/approvals/ask-me.ts; 2026-11-12, a review of the Git gate found an agent's PUT
- * /api/config turned every approval off; 2026-11-21, the user: no signing key, a signed-in device
- * turns it off like it approves).
+ * /api/config turned every approval off; since 2026-11-21 it needs no signing key: a signed-in
+ * device turns it off the same way it approves).
  *
  *  - `setAskMe` is the one writer: no other source in src writes `ask_me` (a config.yaml write, a
  *    route, an op, a plugin), so a new path that sets it fails here until it calls setAskMe;

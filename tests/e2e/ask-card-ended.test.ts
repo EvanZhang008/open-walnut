@@ -1,8 +1,8 @@
 /**
  * A card that ends tells the tasks that wait on it (src/core/sessions/card-end.ts, card-answered.ts).
  *
- * 2026-12-24, the user, paraphrased: an open thread was merged into another, nobody tracked the matter
- * any more, and a colleague waited over two days. Replayed on invented garden data: a subtask left its
+ * 2026-12-24: merging an open thread into another left its matter with no one following it, and a
+ * colleague was kept waiting for more than two days. Replayed on invented garden data: a subtask left its
  * decision to a card of a teammate; the card then ends in each way a card can.
  *
  *   ENDINGS: each way, made by the store's own writers where there is one.

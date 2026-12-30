@@ -5,7 +5,7 @@
  *
  * 2026-12-10, the Mac app (task 9bceb9f2): its page's main thread was busy 87% of the time while
  * he only watched, 72 to 75% in rendering updates, so every click, key and page switch waited
- * behind it ("100% more than 1s"). macOS `sample` of the app's WebContent process: each change
+ * behind it, for more than 1 s. macOS `sample` of the app's WebContent process: each change
  * ran a style invalidation walk of the whole document (two `:has()` rules WebKit files as scope
  * breaking: css-has-invalidation-ratchet.test.ts shape 3), then laid out the whole page from the
  * top (the page had no WebKit layout root: styles/layout-roots.css), then recomputed every

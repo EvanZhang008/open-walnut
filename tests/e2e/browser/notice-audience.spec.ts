@@ -1,8 +1,8 @@
 /**
  * One rule for every notice (src/core/notifications/audience.ts), end to end on the fixture
- * server. 2026-11-17, the user: only the errors he needs to see are shown; the rest goes to
- * Walnut Health, where whoever investigates finds them; the notification center keeps only
- * what matters.
+ * server. Since 2026-11-17 an error is shown only when it needs the person's attention; every
+ * other one is recorded in Walnut Health for whoever investigates, and the notification center
+ * leaves out what is not important.
  *
  *  1. A background error: a phone's freeze report reaches the server (POST /api/v1/client-logs,
  *     the real incident path). No toast, nothing in the bell's Errors list; the bell's one
@@ -122,9 +122,9 @@ test('the person\'s own action that fails shows a toast in words', async ({ page
 })
 
 /**
- * 2026-11-17, the user: a Mac on the host network that was not connected asked him to run
- * `walnut net status`, during a focus block. A host problem only he can clear (a login) still
- * reaches him; one Walnut reconnects by itself goes to Walnut Health.
+ * 2026-11-17: a Mac on the host network that was not connected raised a notice to run
+ * `walnut net status`, during a focus block. A host problem only the person can clear (a login)
+ * still reaches them; one Walnut reconnects by itself goes to Walnut Health.
  */
 test('a host Walnut reconnects by itself is Walnut Health\'s; a login only the person can do still reaches them', async ({ page }) => {
   const netHint = 'Is Other Mac on, with Walnut running? On it, `walnut net status` says whether it is on the host network.'

@@ -1,7 +1,7 @@
 /**
- * Hidden parts shown in session chats (experiment chat_hidden_parts; 2026-12-05, the user,
- * translated: an experiment he can turn on that shows the hidden things in the right place, in a
- * special colour, so he can test; off for everyone by default).
+ * Hidden parts shown in session chats (experiment chat_hidden_parts, 2026-12-05): a testing aid,
+ * off by default, that draws the parts a chat normally hides at their original position and in
+ * their own colour.
  *
  * On: the lines Walnut hides from a reply stand where the session wrote them, in the hidden-mark
  * colour, in a saved reply and in one still being written (everything Walnut hid of its own lines as

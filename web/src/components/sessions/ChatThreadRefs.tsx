@@ -1,10 +1,10 @@
 /**
- * The reference cards under one chat row (experiment threads_ref_cards; 2026-12-16, the user: a
- * reply that answers on another task's card shows that card in the chat as a reference; 2026-12-22: a
- * click on a thread in a leader's chat opens it there, not in the subtask). A reply's thread ids, and
+ * The reference cards under one chat row (experiment threads_ref_cards): a reply that answers on
+ * another task's card shows that card in the chat as a reference, and a click on a thread in a
+ * leader's chat opens it there, not in the subtask. A reply's thread ids, and
  * its thread lines, that name a thread of another task are drawn under it (ChatThreadRef.tsx): one row
- * each, and the whole card only for a thread the reply wrote a line for (2026-12-23, the user,
- * paraphrased: a Source line named a thread and its whole decision card stood in his chat); a
+ * each, and the whole card only for a thread the reply wrote a line for (until 2026-12-23 a Source
+ * line that only named a thread put its whole decision card in the chat); a
  * click on any thread link in the row opens that thread here. Off, or in a chat whose host gives no
  * card (its task keeps no Threads), this draws nothing and takes no click.
  */

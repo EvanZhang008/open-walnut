@@ -5,8 +5,8 @@
  *     while a quiet hold is live, and sends again the moment it clears. None of
  *     its events is a permission ask, so no hold lets any of them through.
  *   - a letter push is skipped with its per-letter summary saying why, an
- *     `action_required` letter too (2026-11-17, the user: nothing outside the window
- *     during a focus block); the end of quiet sends ONE push for what waited
+ *     `action_required` letter too (since 2026-11-17: a focus block must not be
+ *     interrupted by anything beyond the app itself); the end of quiet sends ONE push for what waited
  *     (src/core/push/quiet-hold.ts).
  *
  * Transport is stubbed (Expo at `fetch`, APNs at the module boundary), so nothing

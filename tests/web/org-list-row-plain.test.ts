@@ -54,7 +54,7 @@ describe('an Org list row draws its avatar, its name and at most one red dot', (
   it('shows only the name: no time, no line, no count, even on a row full of news', () => {
     const html = drawRow(row())
     expect(shownText(html)).toBe('Orchard')
-    // One line, a long name too: cut, whole on hover (2026-11-23, the user: the watch rows should be slim).
+    // One line, a long name too: cut, whole on hover, so the row keeps its low height.
     expect(html).toMatch(/<span class="org-channel-name wn-meta">/)
     expect(html).not.toMatch(/org-channel-(?:time|latest|tail|led|pin)|org-badge|badge-count|is-unread|is-main|org-state-dot|task-state-icon/)
   })

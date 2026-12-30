@@ -1,5 +1,5 @@
 /**
- * The class rule (2026-11-24, the user: never a message lost, and its sender always told): a quiet
+ * The class rule (2026-11-24: no message may be lost, and the sender is always informed): a quiet
  * note that waits past its max hold tells its sender it is not delivered yet, unless its wait
  * clears by itself soon. Two notes waited 6 h and 16 h for stopped sessions and their senders never
  * heard. From 2026-12-08 to 12-11 a quiet note never went on its own, so an idle target was a wait

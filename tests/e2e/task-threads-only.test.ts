@@ -93,7 +93,7 @@ describe('Threads only', () => {
   })
 })
 
-// Main and a lead too, under the experiment (2026-11-30, the design the user agreed: "leader 也能关").
+// Main and a lead too, under the experiment (2026-11-30): a leader's Threads can also be turned off.
 describe('a leader\'s Threads modes', () => {
   it('Off: its prompt says so, its thread routes answer threads_off; the experiment off, it keeps them', async () => {
     const lead = (await addTask({ title: 'Home VP', project: 'Home', source: 'local', org_role: 'lead' } as never)).task

@@ -1,6 +1,7 @@
 /**
- * The user away from a lead's chat, against a real server (2026-10-31, the user before going to
- * sleep: important updates to the inbox while he is not in the chat, one thread, a morning report).
+ * The user away from a lead's chat, against a real server: updates that matter must still reach
+ * the user, so they go to the inbox, grouped in a single thread, with a report in the morning.
+ *
  * The lead's letters go through human_inbox_send as a session would send them; the bus events say
  * which ones buzz the phone (`quiet` = no push, core/push/letter-push.ts).
  */

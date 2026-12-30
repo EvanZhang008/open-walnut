@@ -71,7 +71,7 @@ describe('the queue file is written only for a change, and every change reaches 
     expect(writes.count).toBe(afterPick)
   })
 
-  // 2026-11-23, the user: a message is never lost, a restart or crash included. A row only the
+  // A queued message must survive a restart or a crash (2026-11-23). A row only the
   // cache held (flushed about 2 s later) was lost by a crash in that window while its sender had
   // been told it was queued.
   it('an enqueue whose write fails is written again before its sender hears "queued", never kept in memory only', async () => {

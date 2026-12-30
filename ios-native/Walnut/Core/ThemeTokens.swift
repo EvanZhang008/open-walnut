@@ -5,9 +5,9 @@ import SwiftUI
 /// spacing, text sizes and control heights from here and its colours from `Theme`; it never writes
 /// a number of its own. `tests/web/ios-ui-standard-ratchet.test.ts` counts the views that still do.
 ///
-/// Why (2026-11-21, the user): everything should be consistent; the phone had colours and no other
-/// rule, so each view picked any corner (15 different ones). Then (2026-11-22, the user): the round
-/// look was cute, controls should be round, not squares. The rule (standard.md, "Shapes"): what you
+/// Why: until 2026-11-21 the phone had colours and no other rule, so each view picked any corner
+/// (15 different ones). Since 2026-11-22 controls are round, not square.
+/// The rule (standard.md, "Shapes"): what you
 /// press and every tag is round (a capsule; a square one a circle); what you type or read in is a
 /// rounded rectangle from the corners below; no corner in between on a key. A long key (an option
 /// row, a full-width key) is a long block: `Radius.md`, never a capsule; only short keys have to

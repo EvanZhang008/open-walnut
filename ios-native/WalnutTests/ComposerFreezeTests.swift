@@ -794,7 +794,7 @@ final class ComposerFreezeTests: XCTestCase {
             // page is the field scenario (the user had been reading, then tapped
             // the composer), so cold-parse cost must not be double-counted.
             for m in rows { evaluateRow(m) }
-            // 12 transitions = the "keyboard flashing in and out" the user saw,
+            // 12 transitions = the keyboard repeatedly showing and hiding, as in the field,
             // played three times; each play's worst cycle, judged on the median
             // (PerfGate): a slow window is slow every play, a runner stall in one.
             var cycles: [Double] = []

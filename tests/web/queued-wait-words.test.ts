@@ -2,7 +2,7 @@
  * The words a queued bubble shows (web/src/components/sessions/queued-wait.ts,
  * queued-change-words.ts).
  *
- * 2026-11-09, the user: bubbles read a bare QUEUED for ~40 minutes with no
+ * Seen 2026-11-09: bubbles read a bare QUEUED for ~40 minutes with no
  * reason, and a Delete on one the session had already taken raised a red error
  * toast. A long wait says why and how long; a Delete or Edit that came too late
  * says so in place.

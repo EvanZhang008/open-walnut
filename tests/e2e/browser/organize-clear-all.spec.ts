@@ -1,9 +1,9 @@
 /**
- * "Clear all", the first row of the Organize menu (web/src/components/org/OrganizeClear.tsx; 2026-12-24, the
- * user: one simple key that clears what he has dealt with). One press: a card greyed whole leaves the list,
- * the greyed message of a card that still needs him folds, an unread card and one he is typing in stay; its
- * Undo, where the pointer is, puts the same greyed ones back in their places. With nothing greyed the row says so.
- * Drawn as he has it: the Request cards of a thread, and as the plain boxes. Made-up threads only.
+ * "Clear all", the first row of the Organize menu (web/src/components/org/OrganizeClear.tsx; added
+ * 2026-12-24). One press: a card greyed whole leaves the list, the greyed message of a card that still
+ * needs the user folds, an unread card and one being typed in stay; its Undo, where the pointer is, puts
+ * the same greyed ones back in their places. With nothing greyed the row says so.
+ * Drawn in both looks: the Request cards of a thread, and as the plain boxes. Made-up threads only.
  */
 import { expect, test, type Page } from '@playwright/test'
 import { framesDrawn } from './thread-close-motion-helpers'

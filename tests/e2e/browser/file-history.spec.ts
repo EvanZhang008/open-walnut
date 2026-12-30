@@ -18,8 +18,8 @@
  * is ⌘S, the explicit save, which records a "You" version at once.
  *
  * The git half has its own route tests; the fixture dir here is not a repo, so
- * the panel shows the snapshot timeline alone — which is the "must work without
- * git" requirement.
+ * the panel shows the snapshot timeline alone, which covers the requirement that
+ * history does not depend on git.
  */
 import { test, expect, type Locator, type Page } from '@playwright/test'
 import { goToSessionFolder } from './todo-panel-helpers'

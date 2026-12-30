@@ -816,8 +816,8 @@ a value is still released only while the vault is open, and Lock all still ends 
 
 `password_trash {item, purpose}` (POST /api/v1/vault/agent/trash, `src/core/vault/agent-trash.ts`)
 moves one item to the trash for a clean-up the person asked for, so it does not come back to them
-as clicks (2026-11-29: they picked "move one of each duplicate pair to the trash" and did not want
-to do it themselves). The item is named by its exact id only. The trash is the undo: the item stays
+as clicks (for example, clearing out the extra copy in each pair of duplicates). The item is named
+by its exact id only. The trash is the undo: the item stays
 there 30 days, where Restore puts it back, and is removed after. The same rules as a use: agent access Off refuses, a
 Never or sensitive item stays the person's to move, and the approvals switch decides whether the
 person is asked first (approvals on: `pending`, then the same call with `approval: {id, token}`;

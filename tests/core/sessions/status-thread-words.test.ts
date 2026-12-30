@@ -1,8 +1,9 @@
 /**
- * A status line's words are written as given (2026-12-23, the user: no check that looks for words in what
- * an agent says). The state the line gives decides what happens to the card; its words are the writer's,
- * also when they point elsewhere, ask him something or say his own words back. Until then such a line was
- * dropped, and a card kept an older result. src/core/sessions/status-threads.ts planThreadWrites.
+ * A status line's words are written as given; no check filters an agent's text by the words it
+ * contains. The state the line gives decides what happens to the card; its words are the writer's,
+ * also when they point elsewhere, ask the user something or repeat the user's own words. Until
+ * 2026-12-23 such a line was dropped, and a card kept an older result.
+ * src/core/sessions/status-threads.ts planThreadWrites.
  */
 import { describe, expect, it } from 'vitest'
 import { planThreadWrites } from '../../../src/core/sessions/status-threads.js'

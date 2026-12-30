@@ -1,7 +1,7 @@
 /**
  * A merged thread stays as a closed record, on a real server (src/core/org/thread-merged-record.ts;
- * 2026-11-29, the user, paraphrased: a merged thread is closed, archived with a clear reason, and
- * links to where it went, for every node):
+ * on every node, the record is closed and archived, states why, and points to the thread it was
+ * merged into):
  *
  *   1. the node merges one of its threads (thread_update merge_into, as its session): the record on
  *      its node names the thread it went into and the node; thread_get of the old id answers what

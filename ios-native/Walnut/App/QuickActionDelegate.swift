@@ -68,8 +68,8 @@ final class QuickActionDelegate: NSObject, UIApplicationDelegate {
 
     /// One grep for the whole delivery chain: `voice: quick action delivery`.
     ///
-    /// This is the D1 instrumentation, and it exists because the layer with the
-    /// field report ("the Home-screen shortcut does nothing") was the ONLY layer
+    /// This is the D1 instrumentation, and it exists because the layer where
+    /// the Home-screen shortcut failed to do anything was the ONLY layer
     /// that logged nothing at all. A normal launch, a shortcut UIKit dropped, and
     /// a scene delegate that was never installed produced byte-identical logs, so
     /// there was no way to tell a delivery failure from a consumption failure

@@ -1,8 +1,8 @@
 /**
  * The answer right under his message keeps its words when later updates of the same thread land below
- * (web/src/components/sessions/chat-card-fold.ts foldsUnder). 2026-12-23, the user, paraphrased: he asked,
- * the answer came, minutes later another update of that thread came, and when he looked back the answer
- * under his question was one grey row. A new reply never folds the one before it, nor do the same words again: only his Acknowledge may.
+ * (web/src/components/sessions/chat-card-fold.ts foldsUnder). Seen 2026-12-23: an answer came, minutes
+ * later another update of the same thread landed, and the answer under the question had folded to one
+ * grey row. A new reply never folds the one before it, nor do the same words again: only his Acknowledge may.
  * The chat's rows are mocked over a real lead task. Invented garden data only.
  */
 import fs from 'node:fs'

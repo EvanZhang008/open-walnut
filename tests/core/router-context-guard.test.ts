@@ -13,8 +13,8 @@ describe('router isolation guard', () => {
     // A receiver profile an older build left on routed work is ordinary now: its messages land.
     expect(assertAreaDelivery({ profile: { areaId: 'personal', areaRole: 'work' as const } }, 's2', 'peer', 'qm-x')).toBe(false);
   });
-  // Since 2026-11-16 a router finds an item's owner itself (the user: it can search, as his Slack
-  // monitor does): Walnut's search and one task's details, both read-only.
+  // Since 2026-11-16 a router finds an item's owner itself, with Walnut's search and one task's
+  // details, both read-only.
   it('exposes no generic API, shell, write or outward-send op: its routing tools and read-only lookups only', () => {
     expect([...ROUTER_AREA_OPS].sort()).toEqual(['router_context', 'router_route', 'search', 'task_get']);
     for (const op of ['search', 'task_get']) expect(getOp(op)?.tags?.readonly, op).toBe(true);
