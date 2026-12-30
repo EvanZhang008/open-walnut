@@ -158,6 +158,8 @@ enum HeldSessionSends {
                 continue
             case .delivered:
                 remove(messageId: record.messageId)
+                // An Acknowledge keeps its id till it got there: the next one is of a question asked again.
+                if case .thread(let key, _)? = record.origin { SendAttemptIds.taken(key, id: record.messageId) }
                 settled.send((messageId: record.messageId, delivered: true))
                 AppLog.info("held-send", "went through", ["sessionId": record.sessionId, "messageId": record.messageId])
             case .notSent(let reason):

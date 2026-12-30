@@ -23,9 +23,17 @@ struct LetterReaderView: View {
     @State private var loadError: String?
     @State private var loading = false
     /// Free-text note attached to a decision ("option B, after the tests pass").
-    @State private var decisionNote = ""
+    private var decisionNote: String {
+        get { replies.draft(for: LetterReplyStore.noteKey(letterId)) }
+        nonmutating set { replies.setDraft(newValue, for: LetterReplyStore.noteKey(letterId)) }
+    }
     /// Pictures going with the choice, beside the note (`ReplyPictures`).
-    @State private var decisionPictures: [SelectedImage] = []
+    private var decisionPictures: [SelectedImage] {
+        get { replies.images(for: LetterReplyStore.noteKey(letterId)) }
+        nonmutating set { replies.setImages(newValue, for: LetterReplyStore.noteKey(letterId)) }
+    }
+    private var noteDraft: Binding<String> { Binding(get: { decisionNote }, set: { decisionNote = $0 }) }
+    private var notePictures: Binding<[SelectedImage]> { Binding(get: { decisionPictures }, set: { decisionPictures = $0 }) }
     @State private var decisionPictureNotice: String?
     @State private var replyPictureNotice: String?
     @State private var busyActionId: String?
@@ -160,10 +168,10 @@ struct LetterReaderView: View {
         .task { await load() }
         .task(id: sessionsToLookUp) { await lookUpSessions(sessionsToLookUp) }
         .onAppear { attachVoice() }
-        .onChange(of: noteLeft) { _, left in if left { keepNote() } }
+        // The note joins the reply, and what found no room there joins the next one once that reply went.
+        .onChange(of: noteLeft) { _, left in if left { replies.joinNote(letterId) } }
+        .onChange(of: noteLeft && !replyHolds) { _, free in if free { replies.joinNote(letterId) } }
         .onDisappear {
-            // His Acknowledge goes without this page, and the box with it.
-            if OrgDecisionAcks.shared.stages[OrgDecisionAck.letterKey(letterId)] != nil { keepNote() }
             threadReread?.cancel()
             // Opening a reply's session pushes over the reader, which stays in the
             // stack: its streamed document must still be on disk on the way back.
@@ -347,6 +355,7 @@ struct LetterReaderView: View {
                 AskFold(folded: $decisionFolded, accessibilityID: "inbox.letter.decision.folded") { decisionCard(letter) }
             }
             if let answer = letter.answered, !answeredClosed { answeredCard(letter, answer) }
+            if noteLeft { noteKept }
             bodySection(letter)
             EmailItemsView(letterId: letterId, items: letter.items ?? [], linkSource: letter.linkSource, onOpenTask: openTask)
             taskRefs(letter)
@@ -498,7 +507,7 @@ struct LetterReaderView: View {
             // One microphone at a time on this screen: the reply's mic is off
             // while this one records, and this one while the reply's records.
             VoiceDictationField(
-                text: $decisionNote, surface: "letter-decision:\(letterId)", box: "letter-decision",
+                text: noteDraft, surface: "letter-decision:\(letterId)", box: "letter-decision",
                 blocked: voice.state != .idle || busyActionId != nil, recorder: decisionVoice,
                 refocus: { decisionNoteFocused = true },
                 revealID: Self.decisionNoteRevealId
@@ -506,14 +515,14 @@ struct LetterReaderView: View {
                 // The message box (MessageBox), as the reply box under it; its picture key sits
                 // inside the box, so the recording ring around the field follows the box's corner.
                 HStack(alignment: .center, spacing: 2) {
-                    TextField("Add a note (optional)", text: $decisionNote, axis: .vertical)
+                    TextField("Add a note (optional)", text: noteDraft, axis: .vertical)
                         .lineLimit(1...3)
                         .font(.callout)
                         .padding(.vertical, 10)
                         .focused($decisionNoteFocused)
                         .accessibilityIdentifier("inbox.letter.decisionNote")
                     ReplyPictureButton(
-                        images: $decisionPictures, notice: $decisionPictureNotice,
+                        images: notePictures, notice: $decisionPictureNotice,
                         idPrefix: "inbox.letter.decision", disabled: busyActionId != nil,
                         onWillPresent: { decisionNoteFocused = false }
                     )
@@ -528,7 +537,7 @@ struct LetterReaderView: View {
                 decisionGeometry.boxMoved?()
             }
             ReplyPictureStrip(
-                images: $decisionPictures, notice: $decisionPictureNotice, idPrefix: "inbox.letter.decision"
+                images: notePictures, notice: $decisionPictureNotice, idPrefix: "inbox.letter.decision"
             )
         }
         return VStack(alignment: .leading, spacing: 10) {
@@ -565,17 +574,17 @@ struct LetterReaderView: View {
         letter.map { choices($0).isEmpty } == true && busyActionId == nil && !(decisionNote.isEmpty && decisionPictures.isEmpty)
     }
 
-    /// Moves the note and its pictures after what stands in the reply's own box. Nothing is sent.
-    private func keepNote() {
-        replies.appendToDraft(decisionNote, for: letterId)
-        if !decisionPictures.isEmpty {
-            let kept = ComposerBar.attach(decisionPictures.map { .ok($0) }, to: replies.images(for: letterId))
-            replies.setImages(kept.images, for: letterId)
-            replyPictureNotice = kept.notice ?? replyPictureNotice
+    private var replyHolds: Bool { !replies.draft(for: letterId).isEmpty || !replies.images(for: letterId).isEmpty }
+
+    /// What of the note found no room in the reply.
+    private var noteKept: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("The rest of your note. It joins your next reply.").font(.caption).foregroundStyle(.secondary)
+            if !decisionNote.isEmpty { Text(decisionNote).font(.callout).textSelection(.enabled) }
+            ReplyPictureStrip(images: notePictures, notice: $decisionPictureNotice, idPrefix: "inbox.letter.note")
         }
-        decisionNote = ""
-        decisionPictures = []
-        decisionPictureNotice = nil
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("inbox.letter.note")
     }
 
     private func answeredCard(_ letter: Letter, _ answer: LetterAnswer) -> some View {

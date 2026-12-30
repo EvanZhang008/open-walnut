@@ -155,6 +155,24 @@ final class LetterReplyStore {
         return existing + " " + addition
     }
 
+    // MARK: - A decision's note
+
+    /// The draft of what he typed beside the choices of letter `letterId`, kept as a reply's is.
+    nonisolated static func noteKey(_ letterId: String) -> String { letterId + "\nnote" }
+
+    /// The decision's box is gone, so its note goes after what stands in the reply's draft, as far as that has room. What finds
+    /// none stays the note's. Nothing is sent.
+    func joinNote(_ letterId: String) {
+        let key = Self.noteKey(letterId), had = draft(for: letterId), words = draft(for: key).trimmingCharacters(in: .whitespacesAndNewlines)
+        if had.isEmpty || Self.joined(had, words).count <= Self.maxTurnLength {
+            appendToDraft(words, for: letterId)
+            setDraft("", for: key)
+        }
+        let note = images(for: key), now = ComposerBar.attach(note.map { .ok($0) }, to: images(for: letterId)).images
+        setImages(now, for: letterId)
+        setImages(note.filter { one in !now.contains { $0.id == one.id } }, for: key)
+    }
+
     // MARK: - Pictures
 
     func images(for letterId: String) -> [SelectedImage] { draftImages[letterId] ?? [] }
@@ -526,6 +544,8 @@ final class LetterReplyStore {
         unconfirmedTurns = unconfirmedTurns.filter { !$0.hasPrefix(prefix) }
         draftImages[letterId] = nil
         discardImages(of: (pending[letterId] ?? []).map(\.id))
+        setDraft("", for: Self.noteKey(letterId))
+        setImages([], for: Self.noteKey(letterId))
         guard drafts[letterId] != nil || pending[letterId] != nil else { return }
         drafts[letterId] = nil
         draftTimes[letterId] = nil
@@ -567,6 +587,8 @@ final class LetterReplyStore {
     /// Longest text kept for one draft or reply. The server keeps 4,000
     /// characters of a turn, so this never cuts a reply that could be sent.
     nonisolated static let maxTextLength = 20_000
+    /// What the server keeps of one turn (human-inbox store.ts): a note never makes a reply longer than that.
+    nonisolated static let maxTurnLength = 4_000
     /// At most this many pending replies kept per letter, newest last.
     nonisolated static let maxPendingPerLetter = 10
 

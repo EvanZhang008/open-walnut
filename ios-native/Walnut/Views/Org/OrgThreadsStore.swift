@@ -26,7 +26,13 @@ final class OrgThreadsStore {
     @ObservationIgnored private var watchWrites = 0
     @ObservationIgnored private var noWatchedBelow = false
     /// The server's list as last read (plus the threads read by id), under his pending changes.
-    @ObservationIgnored private var readThreads: [OrgThread]? { didSet { readThreads = OrgThreadHeld.offered(readThreads) } }
+    @ObservationIgnored private var readThreads: [OrgThread]? {
+        didSet {
+            readThreads = OrgThreadHeld.offered(readThreads)
+            // An Acknowledge that waited for his Mac got there: its card has nothing more to say.
+            if refusedWhy == ActionNeededModel.heldLine, readThreads?.first(where: { $0.id == refusedThreadId })?.state != "needs" { refusedThreadId = nil; refusedWhy = nil }
+        }
+    }
     /// His changes on their way, per thread, with the moment he made each (its stamp).
     @ObservationIgnored private var pending: [String: [(change: OrgThreadChange, at: Date, token: Int)]] = [:]
     @ObservationIgnored private var pendingSeq = 0
@@ -86,6 +92,11 @@ final class OrgThreadsStore {
         }
     }
     private func heldSettled(_ key: String, delivered: Bool) {
+        if refusedWhy == ActionNeededModel.heldLine {
+            refusedThreadId = nil
+            refusedWhy = nil
+            Task { await load() }
+        }
         guard let id = sent.first(where: { $0.value.contains { $0.held && $0.key == key } })?.key else { return }
         sent[id] = OrgThreadSent.settled(sent[id] ?? [], key: key, delivered: delivered, now: Date())
         Task { await load() }
@@ -920,16 +931,19 @@ final class OrgThreadsStore {
         let receipt: SessionSendReceipt
         do {
             if let asks {
-                receipt = .init(messageId: messageId, queued: try await OrgThreadHeld.send(asks.way(words, pick: press?.pick), images: payloads, messageId: messageId,
-                                                                                                  pressedAgo: acks ? OrgDecisionAcks.shared.pressedAgo(draftKey) : nil))
+                let went = try await OrgThreadHeld.send(asks.way(words, pick: press?.pick), images: payloads, messageId: messageId,
+                                                        pressedAgo: acks ? OrgDecisionAcks.shared.pressedAgo(draftKey) : nil)
+                if went == .failed { throw OrgThreadHeld.notHandedOn }
+                receipt = .init(messageId: messageId, queued: went == .queued)
             } else {
                 receipt = try await fileInChat(threadId, sessionId: sessionId, text: words, images: payloads, messageId: messageId, box: box, press: press, drew: drew,
-                                               draftKey: draftKey, drawn: rows.first { $0.row == row }?.message)
+                                               draftKey: draftKey, drawn: acks ? nil : rows.first { $0.row == row }?.message)
             }
             // The words leave their field's draft on disk, then their send id goes, both before the list is read:
             // Walnut ended in between, the same words are the same send, never a second message.
             ComposerDrafts.shared.taken(draftKey)
-            SendAttemptIds.taken(attempt, id: messageId)
+            // An Acknowledge kept for his Mac closes nothing yet: pressed again, it is the same send.
+            if !(acks && receipt.queued) { SendAttemptIds.taken(attempt, id: messageId) }
         } catch {
             // A refusal for good spends the id; no answer keeps it for the retry (`settle`).
             SendAttemptIds.settle(attempt, id: messageId, after: error)
@@ -949,6 +963,7 @@ final class OrgThreadsStore {
         // A send the companion holds has not reached the Mac yet, so the next read still shows it:
         // the card goes back to what the server keeps, and says the follow-up went.
         if receipt.queued {
+            if acks { unsays(threadId, row: row) }
             if let change { settle(change, saved: false) }
             refused(unpredict, threadId: threadId)
         } else if let box {

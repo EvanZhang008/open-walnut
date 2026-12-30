@@ -24,7 +24,8 @@ extension OrgThreadsView {
         let undo: (() -> Void)? = stays ? word.map { holdChoice(t, word: $0, owed: owed, ask: asked?.id, reach: reach) } : nil
         let outcome = await store.answerFromCard(t, text, images: images, asked: asked, pick: pick, sessionId: sessionId, draftKey: draftKey,
                                                  marksCard: marksCard, staysInPlace: undo != nil || on != nil, asMessage: asMessage, on: on)
-        if !outcome.went { undo?() }
+        // An Acknowledge kept for his Mac closes nothing yet.
+        if !outcome.went || (outcome == .queued && OrgDecisionAck.reads(text)) { undo?() }
         return outcome
     }
 
@@ -77,9 +78,14 @@ extension OrgThreadsView {
             // `owed`: only that question greys, whatever else stands on the card.
             let outcome = await answers(t, OrgDecisionAck.text, images: [], asked: asked, word: holds ? OrgStatusWords.acknowledged : nil, owed: true,
                                         draftKey: key, asMessage: false, on: on)
-            guard case .notSent(let why) = outcome else { return }
-            store.refuses(t.id, why ?? OrgDecisionAck.notSent)
-            AccessibilityNotification.Announcement(why ?? OrgDecisionAck.notSent).post()
+            let says: String
+            switch outcome {
+            case .notSent(let why): says = why ?? OrgDecisionAck.notSent
+            case .queued: says = ActionNeededModel.heldLine
+            case .taken, .elsewhere: return
+            }
+            store.refuses(t.id, says)
+            AccessibilityNotification.Announcement(says).post()
         }
     }
 }

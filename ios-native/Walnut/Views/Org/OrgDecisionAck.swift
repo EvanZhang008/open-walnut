@@ -77,11 +77,8 @@ enum OrgDecisionAck {
     // MARK: - Its send
 
     /// What came of it. `elsewhere`: the decision was answered in the meantime, so the screen reads it again and says no failure.
-    enum Receipt {
-        case taken, queued, failed, elsewhere
-        /// It is over: the server has it, or keeps it for a Mac that is away (which the card then says).
-        var closes: Bool { self == .taken || self == .queued }
-    }
+    /// Only one that is `taken` is over: a `queued` one waits for a Mac that is away, and the question with it.
+    enum Receipt { case taken, queued, failed, elsewhere }
 
     static func receipt(_ d: LetterDelivery?) -> Receipt { d?.isHeldForMac == true ? .queued : d?.status == "failed" ? .failed : .taken }
 
@@ -97,8 +94,8 @@ enum OrgDecisionAck {
         let id = SendAttemptIds.id(key, fingerprint: "")
         do {
             let receipt = try await go(id)
-            // On record and not handed on: the next try is the same send.
-            if receipt != .failed { SendAttemptIds.taken(key, id: id) }
+            // Kept for a Mac that is away, or on record and not handed on: the next try is the same send.
+            if receipt == .taken { SendAttemptIds.taken(key, id: id) }
             return receipt
         } catch {
             SendAttemptIds.settle(key, id: id, after: error)

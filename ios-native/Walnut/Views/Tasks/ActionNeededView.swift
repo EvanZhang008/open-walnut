@@ -105,6 +105,15 @@ enum ActionNeededModel {
         .init(item.summary, (item.kind == "ask" ? askOptions(item) : item.options ?? []).map(\.label))
     }
 
+    /// What the card says of an Acknowledge that did not close its decision, which it still draws. Nil: it is over.
+    static func line(_ receipt: OrgDecisionAck.Receipt) -> String? {
+        switch receipt {
+        case .queued: return heldLine
+        case .failed: return OrgDecisionAck.notSent
+        case .taken, .elsewhere: return nil
+        }
+    }
+
     /// Where the pages stand once an answer to another one than the page shown came back: on the page shown.
     static func stays(_ ids: [String], at: (id: String, index: Int)?) -> (id: String, index: Int)? {
         let i = pageIndex(ids, at: at)
@@ -373,9 +382,11 @@ struct ActionNeededView: View {
                                images: [ImagePayload], ack: String? = nil) async throws -> SessionSendReceipt {
         let key = ack ?? "ask-send:\(task.id):\(item.id)"
         let messageId = SendAttemptIds.id(key, fingerprint: ack == nil ? SendAttemptIds.fingerprint(text, images: images) : "")
+        // Held for the Mac, it settles that id by itself once it is known what became of it.
+        if let ack { HeldSessionSends.expect(messageId: messageId, origin: .thread(draftKey: ack)) }
         do {
             let receipt = try await WalnutAPI().sendSessionMessage(id: sid, text: text, images: images, messageId: messageId, hold: item.hold)
-            SendAttemptIds.taken(key, id: messageId)
+            if ack == nil { SendAttemptIds.taken(key, id: messageId) }
             return receipt
         } catch {
             SendAttemptIds.settle(key, id: messageId, after: error)
@@ -650,9 +661,8 @@ struct ActionNeededView: View {
         case "choice":
             // On that Board: a message to the session would leave it open there.
             receipt = await OrgDecisionAck.send(key) { id in
-                let held = try await OrgThreadHeld.send(.board(owner: item.board ?? "", id: item.id, option: nil, text: OrgDecisionAck.text), images: [], messageId: id,
-                                                        pressedAgo: OrgDecisionAcks.shared.pressedAgo(key))
-                return held ? .queued : .taken
+                try await OrgThreadHeld.send(.board(owner: item.board ?? "", id: item.id, option: nil, text: OrgDecisionAck.text), images: [], messageId: id,
+                                             pressedAgo: OrgDecisionAcks.shared.pressedAgo(key))
             }
         default:
             guard let sid = sessionID(item) else { return }
@@ -660,12 +670,11 @@ struct ActionNeededView: View {
                 try await sendToSession(sid, item, ActionNeededModel.sessionMessage(.sessionAnswer, summary: item.summary, text: OrgDecisionAck.text), images: [], ack: key).queued ? .queued : .taken
             }
         }
-        if receipt.closes {
+        if let line = ActionNeededModel.line(receipt) {
+            notes[item.id] = line
+            AccessibilityNotification.Announcement(line).post()
+        } else if receipt == .taken {
             markAnswered(item, said: OrgDecisionAck.text)
-            markHeld(item, receipt == .queued)
-        } else if receipt == .failed {
-            notes[item.id] = OrgDecisionAck.notSent
-            AccessibilityNotification.Announcement(OrgDecisionAck.notSent).post()
         } else {
             // Answered in the meantime: the task says what became of it.
             if item.kind == "letter" { _ = try? await inbox?.detail(id: item.id) }
@@ -705,6 +714,8 @@ struct ActionNeededView: View {
                     SendAttemptIds.settle(key, id: clientId, after: error)
                     throw error
                 }
+                // On record and not handed on: his words stay in the box, and sent again they are the same reply.
+                if OrgDecisionAck.receipt(result.delivery) == .failed { throw OrgThreadHeld.notHandedOn }
                 SendAttemptIds.taken(key, id: clientId)
                 markAnswered(item, said: text)
                 markHeld(item, result.delivery?.isHeldForMac == true)

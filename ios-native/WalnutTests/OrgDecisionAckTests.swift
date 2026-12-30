@@ -137,13 +137,14 @@ final class OrgDecisionAckTests: XCTestCase {
     func testItGoesUnderOneIdUntilTheServerTookIt() async {
         let key = OrgDecisionAck.letterKey("lt-\(UUID().uuidString)")
         var ids: [String] = []
-        for receipt in [OrgDecisionAck.Receipt.failed, .taken, .taken] { _ = await OrgDecisionAck.send(key) { ids.append($0); return receipt } }
+        for receipt in [OrgDecisionAck.Receipt.failed, .queued, .taken, .taken] { _ = await OrgDecisionAck.send(key) { ids.append($0); return receipt } }
         let lost = await OrgDecisionAck.send(key) { ids.append($0); throw APIError.network(underlying: URLError(.timedOut)) }
         XCTAssertEqual(lost, .failed)
         _ = await OrgDecisionAck.send(key) { ids.append($0); return .taken }
         XCTAssertEqual(ids[0], ids[1], "one the server could not hand on")
-        XCTAssertNotEqual(ids[1], ids[2], "a question asked again later")
-        XCTAssertEqual(ids[3], ids[4], "one whose answer never came back")
+        XCTAssertEqual(ids[1], ids[2], "one it keeps for a Mac that is away")
+        XCTAssertNotEqual(ids[2], ids[3], "a question asked again later")
+        XCTAssertEqual(ids[4], ids[5], "one whose answer never came back")
     }
 
     func testAnAnswerOfHisGoesInsteadOfTheAcknowledgeThatWaits() {
@@ -164,13 +165,58 @@ final class OrgDecisionAckTests: XCTestCase {
             var ids: [String] = []
             let receipt = await OrgDecisionAck.send(key) { ids.append($0); throw refused(409, code) }
             XCTAssertEqual(receipt, .elsewhere, code)
-            XCTAssertFalse(receipt.closes)
             _ = await OrgDecisionAck.send(key) { ids.append($0); return .taken }
             XCTAssertNotEqual(ids[0], ids[1], "its id is spent")
         }
         let other = await OrgDecisionAck.send(key) { _ in throw refused(409, "not_sent") }
         XCTAssertEqual(other, .failed)
         XCTAssertFalse(OrgThreadsStore.FollowUpOutcome.elsewhere.went, "the card takes its grey back")
+    }
+
+    /// On record and not handed on, it answers nothing: a thread and the chat say so, and the next try is the same send.
+    func testALettersWordsThatReachedNobodyAreNotSent() {
+        XCTAssertEqual(OrgThreadsStore.notSentWords(OrgThreadHeld.notHandedOn), "Not sent: the task that asked could not be reached. Try again.")
+        XCTAssertFalse(SendAttemptIds.spends(OrgThreadHeld.notHandedOn))
+        XCTAssertFalse(OrgDecisionAck.isElsewhere(OrgThreadHeld.notHandedOn))
+    }
+
+    // MARK: - A letter's note
+
+    private func pictures(_ count: Int) throws -> [SelectedImage] {
+        let jpeg = UIGraphicsImageRenderer(size: CGSize(width: 4, height: 4)).jpegData(withCompressionQuality: 0.8) { $0.fill(CGRect(x: 0, y: 0, width: 4, height: 4)) }
+        return try (0..<count).map { _ in try XCTUnwrap(SelectedImage(jpegData: jpeg)) }
+    }
+
+    func testANoteJoinsTheReplyAndWhatFindsNoRoomStaysTheNotes() throws {
+        let store = LetterReplyStore(), note = LetterReplyStore.noteKey("lt-1"), had = try pictures(3), new = try pictures(4)
+        store.setDraft("Two of them.", for: "lt-1")
+        store.setImages(had, for: "lt-1")
+        store.setDraft("Oak is fine. ", for: note)
+        store.setImages(new, for: note)
+        store.joinNote("lt-1")
+        XCTAssertEqual(store.draft(for: "lt-1"), "Two of them. Oak is fine.")
+        XCTAssertEqual(store.images(for: "lt-1").map(\.id), (had + new.prefix(2)).map(\.id))
+        XCTAssertEqual(store.draft(for: note), "")
+        XCTAssertEqual(store.images(for: note).map(\.id), new.suffix(2).map(\.id), "not lost")
+        // That reply went: the rest joins the next one.
+        XCTAssertNotNil(store.beginSend(letterId: "lt-1", text: "Two of them. Oak is fine.", images: store.images(for: "lt-1")))
+        XCTAssertEqual(store.images(for: note).count, 2)
+        store.joinNote("lt-1")
+        XCTAssertEqual(store.images(for: "lt-1").map(\.id), new.suffix(2).map(\.id))
+        XCTAssertTrue(store.images(for: note).isEmpty)
+    }
+
+    func testANotesWordsThatDoNotFitStayWhereTheyAre() {
+        let store = LetterReplyStore(), note = LetterReplyStore.noteKey("lt-1"), long = String(repeating: "a", count: 3_990)
+        store.setDraft(long, for: "lt-1")
+        store.setDraft("Oak is fine.", for: note)
+        store.joinNote("lt-1")
+        XCTAssertEqual(store.draft(for: "lt-1"), long)
+        XCTAssertEqual(store.draft(for: note), "Oak is fine.")
+        store.setDraft("", for: "lt-1")
+        store.joinNote("lt-1")
+        XCTAssertEqual(store.draft(for: "lt-1"), "Oak is fine.")
+        XCTAssertEqual(store.draft(for: note), "")
     }
 
     // MARK: - The lighter page
@@ -295,8 +341,9 @@ final class OrgDecisionAckTests: XCTestCase {
         XCTAssertEqual(receipt("queued"), .taken)
         XCTAssertEqual(receipt("pending", held: true), .queued, "kept for a Mac that is away: the card says it waits")
         XCTAssertEqual(receipt("failed"), .failed)
-        XCTAssertTrue(OrgDecisionAck.Receipt.taken.closes && OrgDecisionAck.Receipt.queued.closes)
-        XCTAssertFalse(OrgDecisionAck.Receipt.failed.closes, "it asks him again")
+        XCTAssertNil(ActionNeededModel.line(.taken), "over: marked")
+        XCTAssertEqual(ActionNeededModel.line(.queued), ActionNeededModel.heldLine, "the question stays, with the line that it waits")
+        XCTAssertEqual(ActionNeededModel.line(.failed), OrgDecisionAck.notSent)
     }
 
     func testALateAnswerLeavesHimOnThePageHeIsOn() {
@@ -380,6 +427,16 @@ final class OrgDecisionAckTests: XCTestCase {
         now = try drawn(m)
         XCTAssertEqual(now.choice.word, "Acknowledged")
         XCTAssertFalse(now.undo, "it went: it cannot be taken back here")
+    }
+
+    func testOneKeptForHisMacClosesNothingYetAndSaysThatItWaits() async throws {
+        let m = try model(.queued), foot = try drawn(m).foot
+        m.act(.ackDecision(foot))
+        acks.suspendForBackground()
+        await until { acks.stages.isEmpty }
+        XCTAssertEqual(sent.count, 1)
+        XCTAssertNil(try drawn(m).choice.word, "it reads as closed")
+        XCTAssertEqual(m.notes[foot.foldKey], ChatCardsModel.queued)
     }
 
     func testOneThatDidNotGoAsksAgainAndSaysSo() async throws {

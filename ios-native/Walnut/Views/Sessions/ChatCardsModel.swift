@@ -269,7 +269,8 @@ final class ChatCardsModel {
             outcome = await threads.answerFromCard(t, text, images: images, asked: asked, pick: pick, sessionId: sessionId, draftKey: draftKey,
                                                    cardAt: cardAt, staysInPlace: true, asMessage: pick == nil && !OrgDecisionAck.reads(text))
         }
-        if !outcome.went, picks[threadId]?.choice == said { picks[threadId] = was }
+        // An Acknowledge kept for his Mac closes nothing yet: the question waits, and its card says that it goes later.
+        if !outcome.went || (outcome == .queued && OrgDecisionAck.reads(text)), picks[threadId]?.choice == said { picks[threadId] = was }
         if outcome == .queued { waits(text, from: draftKey ?? OrgThreadFollowUpDraft.key(nodeId: taskId, threadId: t.id), .init(card: card, threadId: threadId, choice: said)) }
         followPicks()
         return outcome
