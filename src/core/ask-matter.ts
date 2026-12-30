@@ -1,14 +1,13 @@
 /**
  * The matter an ask is about, across teams: the ticket, issue or review it names. Two asks of the
- * user about one matter are one ask, whatever their teams and words. 2026-11-18: a triage leader's
- * letter asked the user to approve deleting a dangling DNS record of a ticket, and a task imported
- * for that same ticket (another project, no shared leader) asked him again in its own words; the
- * same-ask fold compares words inside one team, so neither saw the other.
+ * user about one matter are one ask, whatever their teams and words. The same-ask fold compares
+ * words inside one team, so it cannot match two tasks on one ticket that sit in different projects
+ * with no shared leader and ask in different words; the shared key does.
  *
  * A matter key is an id a person tells two of them apart by (`TKT-1101`, `ENG-12`, a ticket's
  * UUID): a task's own link tags of those kinds (allMatterKeysOfTask) and its id, and any such key of
  * an open task named in an ask's words (matterKeysInText): an ask naming the task that asks it
- * points at that ask. A task holding many of them (a triage leader that
+ * points at that ask. A task holding many of them (a leader that
  * tracks every ticket) has no matter of its own: only the keys its ask names count for it. Pure.
  */
 import type { Task } from './types.js';
@@ -19,7 +18,7 @@ import { isFrozenList } from '../lib/frozen-list.js';
 const MATTER_KINDS: ReadonlySet<string> = new Set(['ticket', 'ticket-id', 'issue', 'cr', 'pr', 'mr', 'sim', 'incident']);
 /** A task with more than this many keys of its own tracks many matters, not one. */
 export const MAX_OWN_MATTERS = 6;
-/** A key more open tasks than this hold is a wide event (a region's incident), not one matter. */
+/** A key more open tasks than this hold is a wide topic shared by many tasks, not one matter. */
 export const MAX_KEY_HOLDERS = 4;
 /** Words naming more keys than this are a digest, not an ask about one matter. */
 export const MAX_NAMED_MATTERS = 6;

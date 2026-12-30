@@ -3,8 +3,8 @@
  * (`walnut approve "<what>"`), and blocks until a person answers on one of their devices.
  *
  * Any device the person is signed in on answers, with one tap: the web console, the Mac app, the
- * iPhone app (2026-11-21, the user: "这个东西我只要是登录了这个，它就可以用啊 ... 只要我这个手机连到了
- * 这里面，或者其他的 device ... 就可以签"). No device key, no enrollment, no device an approval is
+ * iPhone app. Being signed in is enough, so an answer never depends on having one particular device
+ * at hand. No device key, no enrollment, no device an approval is
  * bound to. Only a person answers: a session caller is refused on the answer route
  * (tests/core/agent-parity-ratchet.test.ts lists that refusal with its reason). An answer names the
  * request's digest (digest.ts), is used once, and is recorded with the device that gave it.
@@ -249,8 +249,8 @@ export function askEndOf(a: Pick<ApprovalView, 'expiresAt' | 'untilBack'>): AskE
 /**
  * For the asking agent: how long its ask stays open, read from the approval. One that waits until
  * the person answers (store.ts `untilBack`) lets the agent end its turn and be told the answer, and
- * it never asks again on a clock (2026-11-26: a payment's ask expired twice in 10 minutes while the
- * person was away).
+ * it never asks again on a clock: an ask with a short limit would expire, and be asked again, while
+ * nobody is there to answer it.
  */
 export function askOpenWords(e: AskEnd, now = Date.now()): string {
   if (e.untilBack) {

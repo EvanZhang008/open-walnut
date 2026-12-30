@@ -39,7 +39,7 @@ const TITLE_SYSTEM =
   '1-3 word title capturing its core topic. Prefer fewer words. ' +
   `${TITLE_TAG_ASK}: no quotes, no punctuation, no trailing period. Match ` +
   'the language the user is chatting in (e.g. a Chinese conversation gets a Chinese ' +
-  'title). Examples: "Weekend Travel", "TypeScript Types", "报销流程".';
+  'title). Examples: "Seed List", "TypeScript Types", "书架标签".';
 
 /** Normalize an LLM title: strip wrapping quotes, collapse whitespace, drop a trailing
  *  period, and cap length. Keeps non-ASCII (CJK titles are intended). */

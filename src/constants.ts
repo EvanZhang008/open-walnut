@@ -358,7 +358,7 @@ export const SESSION_STREAMS_DIR = path.join(LOG_DIR, 'streams');
  * with an isolated (empty) registry therefore enumerated PRODUCTION's sockets,
  * classified every one of them as an orphan, and pkill'd the user's live
  * terminals mid-keystroke (2026-08-10: a vitest server killed session
- * 43b00853's terminal 1.2s after boot — `[got signal 15 - dying]`).
+ * ab0137cd's terminal 1.2s after boot — `[got signal 15 - dying]`).
  *
  * Sharing the socket dir is only safe if the registry is also shared. Tying
  * both to LOG_DIR makes that invariant structural: isolated runtime dir →
@@ -487,9 +487,9 @@ export const STT_VOCAB_FILE = path.join(CONFIG_SHARE_DIR, 'stt-vocab.txt');
  * self-heal), so nothing written here can ever reach the sync history.
  *
  * Rule for new code: anything regenerable, machine-local, or binary goes under
- * TMP_DIR — never at WALNUT_HOME root. Root-level scratch is how this repo grew
- * to 15 GB / 1,958 commits per day (2026-07-25) and how a stale
- * ms-todo-tokens.json copy with a live MS Graph access token got committed.
+ * TMP_DIR, never at WALNUT_HOME root. Root-level scratch is picked up by the
+ * sync commits: it bloats the history, and a stray copy of a credentials file
+ * would be committed along with it.
  */
 export const TMP_DIR = path.join(WALNUT_HOME, 'tmp');
 /** Audio-capture WAV chunks (date-subdir per day). Under tmp/: large, binary, machine-local. */

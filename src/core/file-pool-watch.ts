@@ -3,14 +3,14 @@
  * and what holds them.
  *
  * Every asynchronous file call (fs.promises, the fs callbacks) runs on a small
- * pool of worker threads (Bun: one per core, 14 on the Mac). When every one of
+ * pool of worker threads (Bun: one per core). When every one of
  * them sits in a call that does not return (a FIFO opened with no peer, a file
  * whose read waits on a sync daemon, a dead mount), every other file call of the
  * server waits behind them while the loop stays idle, so the stall monitor sees
  * nothing (event-loop-monitor.ts) and the CPU profile shows an idle loop.
- * 2026-12-02 18:30Z: two holds of about 12 s each; a config read took 9.2 s,
- * every threads read 8 to 15 s, a thread_update landed after its caller's 10 s
- * deadline and was counted lost. Nothing in the log named the holder.
+ * During a hold, config and thread reads take seconds, and a thread_update can
+ * land after its caller's 10 s deadline and be counted lost. Without this watch
+ * nothing in the log names the holder.
  *
  * A probe times one `stat` of the data directory every PROBE_EVERY_MS. A probe
  * of HELD_MS or more while the loop itself was on time is a held pool: the line
@@ -22,22 +22,22 @@
  * child processes and reads their stdout, never a file: a file read would wait
  * in the very pool it looks at. WALNUT_FILE_POOL_WATCH=0 turns it off.
  *
- * The holds seen on the Mac (12-03, 12-10, 12-11) were not calls that never return: 13 or 14 pool
- * threads sat in the kernel's open of plain files for 1 to 4 s, no FIFO open, while the loop's own
- * openSync and renameSync were slow in the same seconds. So the capture also times an open of the
+ * A hold need not be a call that never returns: all pool threads can sit in the kernel's open of
+ * plain files for seconds, with no FIFO open, while the loop's own openSync and renameSync are
+ * slow at the same time. So the capture also times an open of the
  * probed directory by another process, inside that process (`outsideOpenMs`), and the child's whole
  * run (`outsideRunMs`, its start included): a slow outside open means the kernel's open is slow for
  * every process at that moment, not only this server's pool; a fast one points back at this server.
  *
- * 12-19 05:55Z a 14.2 s hold (14 pool threads in the kernel's open) while perl's open took 62 ms. Perl is
- * an Apple platform binary, and an endpoint agent on the Mac (it watches every open) may treat those apart
- * from other programs, so a fast perl open does not clear the machine. The capture also times the same
+ * The pool can be held in the kernel's open while perl's open is fast. On macOS perl is an Apple
+ * platform binary, and the system may treat those apart from other programs, so a fast perl open
+ * does not clear the machine. The capture also times the same
  * open by this server's own executable in a child process (`selfOpen`, the compiled binary run as its
  * runtime with BUN_BE_BUN=1): slow there and fast in perl means opens by programs like this one were held
  * at that moment, not this server's pool alone; fast in both points back at this server.
  *
- * 12-19 13:33Z a 6.5 s hold while that child's open took 204 ms (perl 108 ms): the slow opens were this
- * server's own. One open in a new process is not 14 at once, though, so the same child then makes
+ * When that child's open is fast too, the slow opens are this server's own. One open in a new
+ * process is not a whole pool of them at once, though, so the same child then makes
  * SELF_MANY opens of the directory together through its own pool (`selfManyMs`): slow there means
  * opens held up by running many at once in one process; fast means something this server's process
  * carries that a new one does not.

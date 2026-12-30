@@ -1,21 +1,19 @@
 /**
  * A clock routine's run history, and the runs it should have made and did not.
  *
- * 2026-11-08: the daily org reflection (08:00 Pacific) made no task. Its run had started and
- * failed 48 s later (the Mac had no room to start a session), and the error backoff put the next
- * run on the next day's slot. Nothing kept that run: `state` holds only the last one, which the
- * next morning's run replaced, and the error text was in no log. Now every run of a routine
- * without a check leaves a row here, newest first, a slot that ended with no good run is a missed
- * run (shown on the Routines page and told to the routine's owner), and a catch-up run names the
- * slot it stands for.
+ * A run can start and then fail (for example, the host has no room to start a session), and the
+ * error backoff can put the next run on the next day's slot. `state` holds only the last run, so
+ * the next run replaces the failed one and its error text. So every run of a routine without a
+ * check leaves a row here, newest first, a slot that ended with no good run is a missed run (shown
+ * on the Routines page and told to the routine's owner), and a catch-up run names the slot it
+ * stands for.
  *
- * 2026-11-12: two more ways a slot was lost. Inbox Triage's 16:20 run waited for a free slot on a
- * full Mac, and every run after it declined with "the previous run has not started yet"; a skip
- * covered its slot, so those slots were neither run nor missed. And a routine whose slot came due
- * while the Walnut server was down was reported missed, although the boot ran it late. Now one
- * rule (runSlots) says which slots a scheduled run stands for: its own, every slot that came due
- * since, and every slot still owed by runs held behind one that had not started. A slot a coming
- * run stands for is never called missed.
+ * Two more cases must not lose a slot. When a run waits for a free place on a full host, every run
+ * after it declines with "the previous run has not started yet"; if a skip covered its slot, those
+ * slots would be neither run nor missed. And a slot that comes due while the Walnut server is down
+ * is run late at boot, so it must not be reported missed. One rule (runSlots) says which slots a
+ * scheduled run stands for: its own, every slot that came due since, and every slot still owed by
+ * runs held behind one that had not started. A slot a coming run stands for is never called missed.
  *
  * Pure, so the rules are pinned by unit tests; the timer appends inside its locked persist.
  */

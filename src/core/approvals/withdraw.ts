@@ -9,8 +9,8 @@
  *  - the task whose step Walnut asked about (a browser click that buys, sends or deletes, a new
  *    sign-in, an upload): the agent gets only the request id, no token, so its task's own session
  *    withdraws it, seen inside that session (seen-inside.ts), when it went another way.
- * 2026-12-05: a task's two "pay" asks stayed on the person's devices after it finished the job
- * another way; it could not take them back ("no token").
+ * Without the second kind, an ask whose task finished another way would stay on every device: the
+ * task holds no token to take it back with.
  *
  * A session known by its host's word alone (types.ts `hostWord`) withdraws only its own ask, and
  * only it withdraws that one: the task it names is its host's word, never this box's record

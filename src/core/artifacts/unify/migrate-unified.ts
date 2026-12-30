@@ -1,10 +1,10 @@
 /**
  * The move into one tree by project (layout.ts), on disk. Run at boot, before anything reads or
  * writes notes, only while the `notes_unified` switch is on; the switch off rolls it back the
- * same way. The user's notes are his own data, so (his lead's terms):
+ * same way. The notes are the user's own data and must never be lost, so:
  *
  *   1. a shadow: the new tree is built beside the live one, `artifacts/.unify-stage/`, each file a
- *      clone of its old one (APFS shares the blocks, so 4.8 GB costs next to nothing; a disk that
+ *      clone of its old one (APFS shares the blocks, so a large tree costs next to nothing; a disk that
  *      cannot clone copies);
  *   2. the check: every file of the shadow holds exactly the bytes of the file it came from (a
  *      hash each), and every old file is in it once. One miss and nothing switches;

@@ -1,16 +1,15 @@
 /**
- * Where an agent is in the person's browser, in the words every answer carries (2026-11-07: a
- * session drove the person's browser in a window they never saw and signed in to their bank again
- * in a new tab, while they were signed in in their own front tab, and nothing told them where the
- * session was working). Pure: the server's act route, the `browser` op's outcome and
- * `walnut browser` all read these.
+ * Where an agent is in the person's browser, in the words every answer carries. A session can work
+ * in a window the person does not see, so each answer names the window and tab, and a site the
+ * person already has open is not signed in to a second time. Pure: the server's act route, the
+ * `browser` op's outcome and `walnut browser` all read these.
  *
  *   - which window and tab: Walnut's agent window (behind theirs, not minimized) or the person's
  *     own window, and the tab's id, title and address;
  *   - the person's own tabs on the same site (the vault's site key: the registrable domain), so an
  *     agent asks for that tab instead of opening the site again and signing in a second time. Said
- *     in full once per task and site, then in one line (2026-11-10: about 300 characters on every
- *     open of a public site an agent only read); in full again when those tabs change, after a
+ *     in full once per task and site, then in one line (the full note is too long to repeat on every
+ *     open of a site an agent only reads); in full again when those tabs change, after a
  *     sign-in step, or hours later.
  */
 import { siteKey } from '../vault/url-match.js'
@@ -38,7 +37,7 @@ export function windowWords(kind: WindowKind | undefined, state?: string, action
 
 const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` : s)
 
-/** `tab 812 "Online Banking" (https://bank.example.com/home)`. */
+/** `tab 12 "Seed List" (https://garden.example.com/home)`. */
 export function tabWords(b: { tab?: unknown; title?: unknown; url?: unknown }): string {
   const parts: string[] = []
   if (typeof b.tab === 'number') parts.push(`tab ${b.tab}`)

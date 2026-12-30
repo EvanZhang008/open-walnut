@@ -68,13 +68,13 @@ export class DaemonFileReader implements SessionFileReader {
     return link(this.host)
   }
 
-  /** Above this size, whole-file fs.read is unsafe as ONE WS frame — remote,
-   *  corp SSH proxies kill giant frames mid-transfer (inc-1783532915925: 11.4MB
-   *  JSONL never loaded, seen only as a pong gap + read timeout); local, the ws
-   *  client's default maxPayload (100MB) hard-kills the connection outright
-   *  (inc-1783842393500: 134MB JSONL → "Max payload size exceeded", daemon
-   *  connection bounced on every open). Chunk instead — ALL hosts, local
-   *  included. The real constraint is the WS frame size, not the proxy. */
+  /** Above this size, whole-file fs.read is unsafe as ONE WS frame. Remote: a
+   *  proxy or firewall on the SSH path can kill a giant frame mid-transfer, which
+   *  shows only as a pong gap + read timeout. Local: the ws client's default
+   *  maxPayload (100MB) hard-kills the connection outright ("Max payload size
+   *  exceeded"), so the daemon connection bounces on every open. Chunk instead,
+   *  on ALL hosts, local included. The real constraint is the WS frame size,
+   *  not the proxy. */
   private static CHUNK_THRESHOLD = 2 * 1024 * 1024
   /** Per-chunk request size for fs.readRange (well under any proxy limit). */
   private static CHUNK_SIZE = 1024 * 1024
@@ -658,7 +658,7 @@ export class DaemonFileReader implements SessionFileReader {
    * Read one raw byte window [start, start+length) via fs.readRange.
    * Returns bytes UNDECODED (video/binary serving must never utf-8 decode).
    * Callers loop this primitive; length should stay ≤ CHUNK_SIZE so no single
-   * WS frame can trip the corp-proxy kill described above.
+   * WS frame is large enough for a proxy on the path to drop the connection.
    */
   async readRangeBytes(
     remotePath: string,

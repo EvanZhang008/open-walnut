@@ -1,9 +1,9 @@
 /**
  * What a task handed to the node above it to put before the user: its recent requests (task_send
- * with a reply expected) to an Org node (Main, a VP, a lead) or to a task above it. 2026-12-01: a
- * task asked its VP to tell the user "lock the iPhone, tap approve once"; the VP told him in its
- * chat, a plain message no ask check reads, and the task's turn-end status then put the same ask on
- * his Needs you, so he was asked twice.
+ * with a reply expected) to an Org node (Main, a VP, a lead) or to a task above it. The node may
+ * tell the user in its own chat, a plain message no ask check reads (say, "pick a color for the
+ * shed"). Without this list the task's turn-end status would put the same ask on Needs you, and the
+ * user would be asked twice.
  *
  * The turn-end status question lists these requests; the session that wrote them knows what each
  * asked, and names one in FOR_USER_ASK_SAME (`rq-…`) when its ask is that one. The server then
@@ -69,7 +69,7 @@ export async function handedAsksOf(taskId: string, everything?: readonly Task[],
   try {
     const { listAllSessionRequests } = await import('./session-requests.js');
     const { getSessionsForTask } = await import('./session-tracker.js');
-    // The store's own rows, read only: every turn end's status question copied the whole board here (2026-12-15).
+    // The store's own rows, read only: a copy of the whole board at every turn end's status question is wasteful.
     const tasks = everything ?? await (await import('./task-manager.js')).taskStoreSnapshot();
     const byId = tasksByIdOf(tasks);
     const task = byId.get(taskId);

@@ -188,7 +188,7 @@ export interface DeviceSelfInfo {
   model?: string
   /** e.g. 'iOS 26.1'. */
   os?: string
-  /** Marketing/user-assigned name when the OS grants it, e.g. 'Evan's iPhone'. */
+  /** Marketing/user-assigned name when the OS grants it, e.g. 'Alice's iPhone'. */
   deviceName?: string
   /** e.g. '1.0 (26)'. */
   appVersion?: string

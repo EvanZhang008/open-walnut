@@ -227,15 +227,15 @@ export function countTermsInText(text: string, terms: readonly string[]): number
  * Query terms as this text reads them, for a score that compares how much of
  * the query a SHORT text covers against how much of the text the query covers
  * (the title lane's F1). Two adjacent terms the text writes as ONE word
- * ("dock hub" vs a title saying "DockHub") are one unit there, matched or not:
- * crediting them as two let a two-word title like "[Dock] - DockHub" cover
- * "2 of 3" terms of "dock hub sync" with no "sync" in it, and a wall of such
- * titles pushed the task actually titled "... Dock Hub KB sync" out of the lane.
+ * ("seed list" vs a title saying "SeedList") are one unit there, matched or not:
+ * crediting them as two would let a two-word title like "[Seed] - SeedList" cover
+ * "2 of 3" terms of "seed list labels" with no "labels" in it, and many such
+ * titles would push a task titled "Garden Seed List A5 labels" out of the lane.
  */
 export function termUnitsReader(terms: readonly string[]): (text: string) => { units: number; matched: number } {
-  // Held here, each built on its first use: a search reads about 18,000 titles with one reader. Built
-  // anew for each title they were about 110 MB of garbage a search, and 600 searches in 4 minutes
-  // took the server from 1.5 to 5.9 GB (2026-12-24).
+  // Held here, each built on its first use: a search reads every title with one reader. Building
+  // them anew for each title creates garbage in proportion to the number of titles, and frequent
+  // searches over a large store would then grow the server's memory by gigabytes.
   const own: TermMatcher[] = [];
   const joined = terms.map((term, i) => (i + 1 < terms.length ? joinedTerm(term, terms[i + 1]) : null));
   const joinedOwn: TermMatcher[] = [];

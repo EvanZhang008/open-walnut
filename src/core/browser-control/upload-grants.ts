@@ -2,10 +2,10 @@
  * The person's yes for a trusted upload of a file on the browser's machine (routes/browser-v1.ts;
  * the extension's agent-upload.ts takes only these and the task's own downloads). A trusted upload
  * hands the browser a path on its own machine and the browser reads the file there, any size, with
- * no bytes crossing to the session's machine (2026-11-16: a 652 MB screen recording on the Mac, a
- * session on a cloud box).
+ * no bytes crossing to the session's machine (a large file on the browser's machine stays usable
+ * when the session runs on another host).
  *
- * The Approvals switch decides, as for every other step (since 2026-11-17): off (the default), only
+ * The Approvals switch decides, as for every other step: off (the default), only
  * a payment needs the person's yes, so the upload goes ahead and is recorded
  * where the person reads what went ahead unasked (`grantUnasked`; routes/browser-v1.ts). On, Walnut
  * asks the person (an approval on their Mac and phone, naming the task, the files and the site), and
@@ -13,7 +13,7 @@
  * same ask is refused at once, never put to them again and again.
  *
  * Why an ask and not the person's chat: a session's transcript lives on the session's host, where
- * the agent can write it, so a "person" row there proves nothing (review 2026-11-16). The ask is
+ * the agent can write it, so a "person" row there proves nothing. The ask is
  * answered like every approval: a tap on any device the person is signed in on.
  */
 import { askEndOf, type ApprovalRequester, type AskEnd } from '../approvals/types.js'

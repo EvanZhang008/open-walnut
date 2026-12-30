@@ -169,8 +169,8 @@ async function loadJournalRecent(budget: number): Promise<string> {
   const path = await import('node:path');
   const { noteAbs } = await import('./notes/note-paths.js');
 
-  // "Dairy" is the actual folder name in the user's Obsidian vault (not a typo for "Diary").
-  // Vault went topic-first 2026-08 (PARA retired): journal/ is now top-level.
+  // This folder name is a fixed lookup key: keep its spelling exactly as written, or no entry is found.
+  // The path is relative to the notes root, where journal/ is a top-level folder.
   const DIARY = 'journal/Dairy';
   const isEntry = (f: string) => /^\d{4}-\d{2}-\d{2}\.md$/.test(f);
   // The cloud companion reads the Mac's copy of the notes (stage 4d), never its disk.

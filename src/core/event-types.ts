@@ -349,7 +349,7 @@ export interface SessionResultEvent {
   /** Turn generation of the emitting session at emit time (ClaudeCodeSession._turnGen).
    *  A late consumer compares it against the live instance's CURRENT gen: if the live
    *  gen is higher, a NEWER turn already started and this result must not drive phase
-   *  (incident ed347bde, 2026-08-05 — the ~800ms-late NEED_ACTION flip repainted a
+   *  (incident ab0152cd, 2026-08-05 — the ~800ms-late NEED_ACTION flip repainted a
    *  visibly streaming session as completed). Absent on non-CLI emitters → gate fails
    *  open. */
   turnGen?: number;

@@ -455,13 +455,13 @@ export async function createApproval(input: CreateInput): Promise<{ approval: Ap
   // One single-use ask per account at a time, only to a person who is there (single-use-fence.ts).
   const subject: FenceSubject & { detail?: string } = { singleUse: input.singleUse, unasked: input.unasked, requester: input.requester, testRun: input.testRun, detail, what, ...(input.led ? { ring: false as const } : {}) }
   const fence = fenced(subject) && !fenceSkipped()
-  // A led ask's ring (notify.ts) does not ask presence, and "he did something since" is a paired device's request on this box.
+  // A led ask's ring (notify.ts) does not ask presence, and "the person did something since" is a paired device's request on this box.
   const activity: UserActivity | null = !fence ? null : input.led ? await ledActivity() : await readActivity()
   const now = Date.now()
   // An ask of a task or a session stays open until the person answers, while they are away too, never
   // on a clock: it is on their devices when they come back, one tap, and the asking session is told
-  // the answer (2026-11-26: a $30 payment's ask expired twice in 10 minutes while the person was away;
-  // 2026-11-29: a single-use ask expired in 5 minutes while Walnut restarted, and he never saw it).
+  // the answer. A short clock would let an ask expire unseen while the person is away or while
+  // Walnut restarts, a single-use ask included.
   const long = input.untilBack !== false && !input.unasked && !!(input.requester.taskId || input.requester.sessionId) && !fenceSkipped()
   const id = approvalIdFor(owner, crypto.randomBytes(approvalIdBytes(owner)).toString('base64url'))
   const createdAt = new Date(now).toISOString()

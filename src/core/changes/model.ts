@@ -66,7 +66,7 @@ export type ChangeBlockerKind = 'bake' | 'window' | 'approval' | 'alarm' | 'fail
 
 export interface ChangeBlocker {
   kind: ChangeBlockerKind
-  /** In the service's words, one line ("Bake Time: 6 hours 59 minutes left"). */
+  /** In the service's words, one line ("Waiting period: 2 hours left"). */
   text: string
   /** ISO time it ends by itself (a bake's end, a window's opening), when known. */
   until?: string
@@ -75,9 +75,9 @@ export interface ChangeBlocker {
 export type ChangeStageStatus = 'done' | 'running' | 'waiting' | 'blocked' | 'failed' | 'pending'
 
 export interface ChangeStage {
-  /** The stage's name in the pipeline (`prod-w1`, `production`). */
+  /** The stage's name in the pipeline (`staging`, `production`). */
   name: string
-  /** Where it deploys (`prod-icn-c01`, an environment), when it says more than the name. */
+  /** Where it deploys (`box-one`, an environment), when it says more than the name. */
   target?: string
   status: ChangeStageStatus
   /** ISO time it got there (deployed), when known. */
@@ -183,9 +183,9 @@ export function changePillState(snap: Pick<ChangeSnapshot, 'review' | 'deploy' |
 }
 
 /** Deployed everywhere: every stage the provider lists is deployed. Decided here from the stages,
- *  never from the provider's own `done` (2026-12-13: a provider set it once the LAST stage listed
- *  was reached, a side branch, while eight production stages still waited, and the watcher
- *  stopped following the change). Every reader of a deploy's end asks this
+ *  never from the provider's own `done`: a provider may set it once the LAST stage listed is
+ *  reached, which can be a side branch while production stages still wait, and the watcher would
+ *  then stop following the change too early. Every reader of a deploy's end asks this
  *  (tests/core/changes/deploy-done-guard.test.ts); `done` stays in the shape for older readers. */
 export function deployDone(deploy: Pick<ChangeDeploy, 'stages'> | undefined): boolean {
   return !!deploy && deploy.stages.length > 0 && deploy.stages.every((s) => s.status === 'done')

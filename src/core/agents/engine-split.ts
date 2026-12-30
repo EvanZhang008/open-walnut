@@ -14,8 +14,8 @@
  * (`WALNUT_HOME/cache/engine-split.json`), which is what the shares are counted from.
  * Absent, empty or one-entry config = off: every start inherits the default engine as before.
  * `defaults.engine_split_projects` keeps it to the projects named there, so other projects stay
- * on the default engine (2026-11-10: a lead's org demo in another project was given Codex
- * when it should have started on Claude Code).
+ * on the default engine (without it, a task in an unrelated project can be given Codex when
+ * it should start on Claude Code).
  */
 import path from 'node:path';
 import { WALNUT_HOME } from '../../constants.js';

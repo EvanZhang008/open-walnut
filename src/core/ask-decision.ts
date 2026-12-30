@@ -1,9 +1,8 @@
 /**
- * One decision, one id, whatever its words (2026-11-09, the CEO gathering five VP reflections: a
- * blog task reworded one question four times in a day, six asks sat in front of the user three to
- * four days and read as new at every refresh, and five "changes" in one Brief refresh were all new
- * words ("is it done?" added, "about 50 minutes" added, "go with the recommendation?" added), no new
- * fact in any. The user, 11-07: "can we not ask me everyfucking day").
+ * One decision, one id, whatever its words. A task may reword the same question at every report
+ * (a "is it done?", a time estimate or a "go with the recommendation?" added) with no new fact in
+ * it. Such an ask must not read as new at every refresh, or the user is asked the same thing again
+ * and again.
  *
  * The task that asks keeps the id: Walnut mints one when a task first asks the user something
  * (`ask_id` on its report), shows it to the session in the turn-end status question, and keeps it

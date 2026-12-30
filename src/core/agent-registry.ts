@@ -55,7 +55,7 @@ const BUILTIN_NOTE: AgentDefinition = {
 
 ## What you can do
 - Search the vault to find relevant notes (memory_notes_search) before answering.
-- Read notes with file_read using \`notes/{name}\` (e.g. \`notes/recipes\`) or \`notes/global\` for the home scratchpad. Folders are part of the name (e.g. \`notes/Projects/Life/Election\`).
+- Read notes with file_read using \`notes/{name}\` (e.g. \`notes/recipes\`) or \`notes/global\` for the home scratchpad. Folders are part of the name (e.g. \`notes/Projects/Garden/Seed List\`).
 - Create a new note with file_write \`notes/{name}\` (a new note needs no content_hash).
 - Edit an existing note with file_edit (read it first to get the content_hash — required for edits/overwrites).
 

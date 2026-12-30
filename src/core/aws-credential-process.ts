@@ -5,16 +5,14 @@
  * The command prints temporary AWS credentials as JSON on stdout, in EITHER of
  * the two shapes in the wild — we accept both:
  *   flat   { "Version":1, "AccessKeyId", "SecretAccessKey", "SessionToken", "Expiration" }
- *          — the AWS-documented `credential_process` protocol; what SSO/ada-style
+ *          — the AWS-documented `credential_process` protocol; what SSO credential
  *          helpers and `aws configure export-credentials --format process` emit.
  *   nested { "Credentials": { "AccessKeyId", … } }
  *          — the `sts assume-role` / `claude default-credential-export` shape.
- * Accepting only the nested one silently broke every standards-compliant helper
- * (2026-07-26: the Personal AI ran 18h on expired ~/.aws creds because its configured
- * credential_process was rejected as "not a valid Credentials object").
+ * Both must be accepted: taking only the nested one rejects every standards-compliant
+ * helper, and the caller can then keep running on expired ~/.aws creds.
  *
- * Design mirrors the Claude Code fork's `refreshAndGetAwsCredentials`
- * (src/utils/auth.ts): cache the result and re-run the command only when the
+ * Design: cache the result and re-run the command only when the
  * cached creds are near expiry — NOT on every model call (the command is slow).
  * We refresh on a safety margin BEFORE `Expiration` so an in-flight request
  * never signs with creds that expire mid-call.
@@ -67,7 +65,7 @@ const COMMAND_TIMEOUT_MS = 30 * 1000;
  *
  * `execFile` with `shell: true` runs the string through the shell so quoted
  * commands like `"/path/to/claude" default-credential-export` work verbatim.
- * We read stdout only (stderr is discarded): ada-style helpers print progress
+ * We read stdout only (stderr is discarded): some credential helpers print progress
  * lines to stderr that would otherwise corrupt the JSON parse.
  */
 export function runCredentialProcess(command: string): Promise<ProcessCredentials> {

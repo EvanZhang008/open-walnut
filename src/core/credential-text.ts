@@ -1,7 +1,7 @@
 /**
- * Credentials kept out of every text Walnut derives from a message (2026-12-06: a message to Main
- * opened with a one-time code, and the thread's stand-in title, its first line, carried the code
- * into the handoff receipt). A title, a preview, a notification body or a summary travels further
+ * Credentials kept out of every text Walnut derives from a message (a message can open with a
+ * one-time code, and a stand-in title made from its first line would carry the code into a
+ * handoff receipt). A title, a preview, a notification body or a summary travels further
  * than the message it came from: cards, receipts, letters, pushes, the phone's lock screen, task
  * sync. So every writer of such text passes it through here first; the message itself is never
  * changed.
@@ -103,10 +103,10 @@ const LONG_RUN_RE = /(?<![A-Za-z0-9_+/.%-])[A-Za-z0-9_+-]{24,}(?![A-Za-z0-9_+/.%
 /**
  * A run is random when it, its signs set aside, or one of its parts (split at `-`, `_` and `+`) is: 20 characters or more, upper, lower and
  * digits mixed, and few words in it: less than two fifths in lower-case stretches of four or more, and less than
- * three quarters in words of a capital and two lower-case letters or more. A name made of words (an alarm, a stack, a
- * resource: `AcmeOrdersService-Prod-HighErrorRate-2A`, `AcmeBillingServiceStack2024`, `getUserByIdV2FromCache`) is
- * mostly such words; a random token has few (2026-12-07: 837 of 8,736 task titles on the user's copy were alarm
- * and resource names). About one or two random tokens of 28 characters in a hundred read as words by chance
+ * three quarters in words of a capital and two lower-case letters or more. A name made of words (a list, a label, a
+ * function: `GardenSeedList-Shed-WaterTheBeds-2A`, `LibraryShelfLabels2024`, `getUserByIdV2FromCache`) is
+ * mostly such words; a random token has few. Such names are common in task titles and must stay
+ * readable. About one or two random tokens of 28 characters in a hundred read as words by chance
  * (measured on generated ones); they are found only next to their name.
  */
 const isRandomRun = (r: string): boolean => [...wholeRun(r), ...r.split(/[-_+]/)].some((part) => {
@@ -436,17 +436,17 @@ function namedValue(v: string): boolean {
 function secretValue(v: string): boolean {
   if (v.includes('/') || (/^[a-z][a-z0-9+.-]*:/i.test(v) && v.includes('//'))) return false
   // A number far from its name is a code only at a one-time code's length, 6 to 8 digits (in two groups at most):
-  // a count, a port, a year, an account or a phone is not (`8736 titles`, `localhost:3456`, `555-123-4567`).
+  // a count, a port, a year, an account or a phone is not (`1200 titles`, `localhost:3456`, `555-123-4567`).
   const digitsOnly = /^\d+(?:[-\s]\d+)?$/.test(v)
   if (digitsOnly) return /^\d{6,8}$/.test(v.replace(/\D/g, '')) && !/^(?:19|20)\d{2}-?\d{2}(?:-?\d{2})?$/.test(v)
   if (PROSE_WORD_RE.test(v)) return false
   // A ticket, a place in a file, a name with a number (`ABC-1234`, `x.ts:3478`, `iPhone15`): a value
   // that shape is found next to its name only (maskNear).
   if (/^[A-Z]{2,}-\d+$/.test(v) || /:\d+$/.test(v) || /^[A-Za-z]+\d{1,3}$/.test(v)) return false
-  // A commit, a task id or a UUID, alone or after a word and a colon (`f48ad7314b`, `task:f48ad7314b`,
-  // `fa125f9b-4618-55e3-aba3-0e612e88b4ff`, `mvil3n7t-5e42`).
+  // A commit, a task id or a UUID, alone or after a word and a colon (`0a1b2c3d4e`, `task:0a1b2c3d4e`,
+  // `00000000-0000-4000-8000-000000000001`, `mabc0000-0000`).
   if (ID_RE.test(v) || ID_RE.test(v.slice(v.lastIndexOf(':') + 1))) return false
-  // A pull request, money, a date or a time (`#1234`, `$1250`, `2026-12-07`, `18:30:00Z`, `~1200`).
+  // A pull request, money, a date or a time (`#1234`, `$1250`, `2026-01-02`, `18:30:00Z`, `~1200`).
   if (/^#\d+$/.test(v) || /^[$\u20ac\u00a3~]\d[\d,.]*$/.test(v) || /^\d{4}-\d{1,2}-\d{1,2}/.test(v) || /\d{1,2}:\d{2}/.test(v)) return false
   // A file name or a dotted version (`notes.md`, `v2.3.1`).
   if (/^[\w-]+(?:\.[\w-]+)+$/.test(v) && !/\d{4,}/.test(v)) return false
@@ -458,7 +458,7 @@ function secretValue(v: string): boolean {
   if (/[|{}<>]|\[.*\]|:\d+-\d+$/.test(v) || /^\d[A-Z][a-z]+$/.test(v) || wordyName(v)) return false
   // A resource's name in three parts or more (`Acme-Prod-Role`, `123456789012-AdminRole`, `ab12-cd-ef:Gh`).
   if (v.split(/[-_:;.]/).filter(Boolean).length >= 3 || /^\d{9,}-/.test(v)) return false
-  // Three kinds of character make a value from 8 on (`IPv6`, `OAuth2` are names). Two kinds alone (`fa125f9b`,
+  // Three kinds of character make a value from 8 on (`IPv6`, `OAuth2` are names). Two kinds alone (`ab0085cd`,
   // `build42x`, `hunter2024`) are ids and names: a value of that shape is found next to its name only (maskNear),
   // and letters alone (`Verification`) are words; a weak password glued to its name is STRONG_GLUED_RE's.
   return charClasses(v) >= 3 && v.length >= 8
@@ -511,7 +511,7 @@ export function writtenTitleWithoutCredentials(title: string, standIn: string | 
 const PROBES = [
   '482913', 'G-482913', 'Xy8#kP2!q', 'password: hunter2', 'Use password hunter2 for the wifi', 'Pin code for the door is 4821',
   "Close the gap where Walnut's title can carry a verification code", 'password policy for PR 1234 is done',
-  'error code from the API is 10054', 'so his OTP was never tried', 'Round 3 (f48ad7314b) fixed the verification code',
+  'error code from the API is 10054', 'an OTP was never needed for the seed list', 'Round 3 (0a1b2c3d4e) fixed the verification code',
   'ABC-1234', 'task-manager.ts:3478', 'the code in PR 1234 is slow', 'iPhone15 password reset', '2026', 'v2.3.1',
 ]
 

@@ -71,7 +71,7 @@ const STEP_WHY: Record<Hold['kind'], string> = { buy: 'It buys or pays.', send: 
 /**
  * Why the step waits for the person, as the card's last sentence: the reason the asking agent is
  * told (`hold.why`, from the page), without the button's name again ("Place order" buys or pays
- * becomes "It buys or pays."). Review 2026-11-06 round 3: the card said what and where but not why.
+ * becomes "It buys or pays."). The card has to say why, not only what and where.
  */
 export function whySentence(hold: Pick<Hold, 'kind' | 'why'>): string {
   const why = hold.why.trim()
@@ -109,8 +109,8 @@ export async function askOutward(input: { owner: string; tab: number; action: st
   // The same step asked again while its ask is open (or answered and not yet taken): the same ask.
   // The same step is what the person read (the hold's signature: the button, the page, the message,
   // the total, and the page's whole address), so a new ref after a reload or the same page in
-  // another of the task's tabs finds it too, and the ask now follows this call (2026-11-26: a
-  // payment asked twice). A waiter on its old tab then finds it moved (answerOutward).
+  // another of the task's tabs finds it too, and the ask follows this call, so one step is never
+  // asked twice. A waiter on its old tab then finds it moved (answerOutward).
   const store = await import('../approvals/store.js')
   for (const [id, a] of asks) {
     if (a.owner !== input.owner || a.hold.sig !== input.hold.sig || a.hold.url !== input.hold.url) continue

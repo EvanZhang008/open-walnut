@@ -14,7 +14,7 @@ const FOLDS: Array<[RegExp, string | ((match: string) => string)]> = [
   // ids first, before their digits fold into numbers
   [/\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi, '<id>'],
   [/\b(?:rq|qm|hx|tm|th|sn|wf)-[A-Za-z0-9_-]{4,}\b/g, '<id>'],
-  // short task ids ("muudy83e-d669"); a digit must be in it, or "snapshot-pull" would fold
+  // short task ids ("mab111cd-a111"); a digit must be in it, or "snapshot-pull" would fold
   [/\b(?=[a-z]*\d)[a-z0-9]{8}-[a-z0-9]{4}\b/g, '<id>'],
   [/\b[0-9a-f]{12,}\b/gi, '<hex>'],
   [/\d{4}-\d{2}-\d{2}T[\d:.]+Z?/g, '<time>'],

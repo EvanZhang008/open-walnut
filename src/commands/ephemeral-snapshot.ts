@@ -2,13 +2,13 @@
  * Preparing a `web --ephemeral` snapshot so it can never act as the real Walnut.
  *
  * The snapshot is a copy of the user's data dir, automations included. Left as
- * copied, the test server's cron engine ran the user's real jobs a second time
- * (a Slack monitor, a daily digest, pipeline watches on shared hosts), and the
- * sessions those jobs started reached out to real services. Jobs the tester
- * creates inside the snapshot still run: cron and trigger features stay testable.
- * The same copy carries the phone's push tokens, so a test turn that finished
- * with no browser attached sent a notification to the user's real phone, and the
- * tunnel settings, so a test server took the user's tunnel address.
+ * copied, the test server's cron engine would run the user's scheduled jobs a
+ * second time, and the sessions those jobs start would reach out to real
+ * services. Jobs the tester creates inside the snapshot still run: cron and
+ * trigger features stay testable.
+ * The same copy carries push tokens, so a test turn that finishes with no
+ * browser attached would send a notification to the user's phone, and the
+ * tunnel settings, so a test server would take the user's tunnel address.
  */
 
 import fs from 'node:fs'

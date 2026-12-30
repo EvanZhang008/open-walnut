@@ -1,7 +1,7 @@
 /**
  * A node's MEMORY.md (sessions/agent-memory.ts) as a file: `artifacts/nodes/<taskId>/MEMORY.md`, its
- * only place since 2026-11-20. Before, it
- * lived on the task row (`agent_memory`). A row may still carry one (an older release wrote it after
+ * only place. An older layout kept it
+ * on the task row (`agent_memory`). A row may still carry one (an older release wrote it after
  * a roll back, a sync brought one): every read and write of that memory takes it in first, merged
  * with the file so neither loses a line, and clears it from the row (migrate.ts takeLegacyMemory).
  *
@@ -395,8 +395,8 @@ export async function changeNodeMemory(taskId: string, change: MemoryChange, opt
 /**
  * The ids of the tasks whose memory folder exists where memoryCopyOf puts it, in either layout: `nodes/<id>/` by task
  * id, or the one tree's `memory/<id>/` and `projects/<project>/memory/<id>/` (unify/layout.ts). A folder a task left
- * behind (it moved project) is not its memory. Reading only `nodes/` in the one tree saw none: a new rule never redid
- * a memory, and every start's sweep forgot their kept originals (2026-12-07, a case number kept masked).
+ * behind (it moved project) is not its memory. Both layouts must be read: with only `nodes/` the one tree lists none, so
+ * a new rule never redoes a memory, and every start's sweep forgets their kept originals (masked text stays masked).
  */
 export async function nodeMemoryIds(opts: { strict?: boolean } = {}): Promise<string[]> {
   const root = artifactsDir();

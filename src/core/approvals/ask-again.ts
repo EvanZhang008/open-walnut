@@ -1,5 +1,5 @@
 /**
- * The same write sent again is the same ask (2026-12-02, apr-KsFfHTKFbmCX and apr-WxG0HfGNfLuo: a
+ * The same write sent again is the same ask (2026-12-02, apr-aaaaaaaa0064 and apr-aaaaaaaa0063: a
  * Git push's single-use ask was made, but the server's own call to its API gave up on the answer
  * after 10.9 s while the server was slow, so the asker heard nothing, asked again, and the person
  * approved the same push twice).

@@ -2,7 +2,7 @@
  * Engine availability probe — answers "can this host actually run engine X?"
  * for GET /api/engines and the web engine catalog.
  *
- * Three rules this module exists to obey (each one is a shipped incident):
+ * Three rules this module exists to obey:
  *   1. NEVER execSync. A version probe on the server's event loop freezes every
  *      route, so every child process here is async execFile with its own
  *      timeout.

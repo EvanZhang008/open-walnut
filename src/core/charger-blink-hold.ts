@@ -3,11 +3,10 @@
  *
  * macOS keeps two sleep settings, one on power and one on battery, and a charger that cuts out for
  * a second puts the battery one in force at once: a Mac nobody touched for longer than that setting
- * goes to sleep, and stays asleep with short dark wakes after the power is back. 2026-12-23 14:38Z:
- * power setting "never", battery setting 1 minute, the charger gone for under a second at 06:38:03
- * local, idle sleep at 06:38:48, then 90 minutes of 45 s wakes: every host link was cut nine times and
- * the dev hosts read this Mac as away. In that week's power log it was the only one of 11 blinks with
- * no program holding idle sleep off, and the only idle sleep.
+ * goes to sleep, and stays asleep with short dark wakes after the power is back. With the power
+ * setting "never" and a short battery setting, a blink of under a second is enough. Each dark wake
+ * then cuts every host link again, and the hosts read this Mac as away. It happens only when no
+ * other program is holding idle sleep off at the time of the blink.
  *
  * So while the Mac is on power and its own power setting says never sleep, one `caffeinate -i` holds
  * idle sleep off, and keeps holding for CHARGER_GONE_GRACE_MS after the power went. It asks nothing

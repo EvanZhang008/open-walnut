@@ -2,18 +2,17 @@
  * The Demo HOME's own ssh config as OpenSSH must read it inside the Demo (demo-ssh.ts).
  *
  * OpenSSH expands `~/` and `%d` from the OS account, never from $HOME, so a Demo HOME config
- * line `IdentityFile ~/.ssh/id_devbox` names the person's real key, and a relative `Include`
- * reads the person's real ~/.ssh (2026-11-08: the Demo's Connect read
- * /Users/<account>/.ssh/id_ed25519_devbox). Each time the Demo runs ssh or scp, its wrapper
+ * line `IdentityFile ~/.ssh/id_example` names the OS account's key, and a relative `Include`
+ * reads the OS account's ~/.ssh, both outside the Demo. Each time the Demo runs ssh or scp, its wrapper
  * writes the Demo HOME config through this awk program: every `~/` and `%d` names the Demo
  * HOME, a relative Include path is read in the Demo's .ssh, and each included file is written
  * the same way to a copy the translated Include names, so Host and Match blocks keep the scope
  * OpenSSH gives an included file. The program reads files and writes only into `out`.
  *
- * After the person's config it names the Demo HOME's default keys (id_rsa, id_ed25519, ...) that
+ * After the Demo HOME's config it names the Demo HOME's default keys (id_rsa, id_ed25519, ...) that
  * exist, or `IdentityFile none` when none does: OpenSSH adds the ACCOUNT's default keys to a host
  * with no IdentityFile, and an IdentityFile it cannot find prints "no such identity" for every one,
- * which buried the one key the person's config named and was missing.
+ * which would hide the message about a missing key that the config itself names.
  */
 
 /** POSIX awk (macOS awk, mawk, gawk). Variables: home, sshhome, out (dir for included copies), run (a unique tag). */

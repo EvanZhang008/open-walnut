@@ -3,15 +3,13 @@
  * when it is off: ONE list that both the session prompt's approvals-off line
  * (sessions/reply-language-context.ts approvalsLine) and an answer in the user's place
  * (sessions/ask-answer.ts, an answer to a teammate's ask) read, so what agents are told and what Walnut
- * lets them do never drift apart (2026-11-12, two VPs' reflections: with
- * approvals off the prompt said an outward message was no longer the user's decision, while
- * answers_ask still refused every outward ask with user_words and left it on his Needs you).
+ * lets them do never drift apart. If they did, the prompt could say an outward message is no longer
+ * the user's decision while answers_ask still refuses every outward ask without user_words and
+ * leaves it on Needs you.
  *
- * On 2026-11-17, with the switch off, a VP signed the user up for a team event and
- * replied "I am signing up" in the user's name. A step that cannot be undone or that affects other
- * people needs the user's yes, and a decision made in the user's place is reported to them. The
- * switch now settles no kind: it changes what Walnut stops, never whose decision a step is
- * (USERS_OWN_YES_RULE).
+ * A step that cannot be undone or that affects other people needs the user's yes, even with the
+ * switch off, and a decision made in the user's place is reported to them. The switch settles no
+ * kind: it changes what Walnut stops, never whose decision a step is (USERS_OWN_YES_RULE).
  */
 
 /** Ask kinds only the user may approve: an answer in their place quotes their words (user_words). */
@@ -19,7 +17,7 @@ export const APPROVAL_KINDS: ReadonlySet<string> = new Set(['outward', 'spending
 
 /**
  * The kinds the switch settles: with approvals off they would no longer be the user's decision.
- * None since 2026-11-17 (above); kept as the one place such a kind would be named.
+ * Empty for the reason above; kept as the one place such a kind would be named.
  */
 export const SWITCH_OFF_SETTLES: ReadonlySet<string> = new Set<string>([]);
 

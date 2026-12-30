@@ -155,7 +155,7 @@ interface LadderRung {
  * awsCredentialExport. The settings.json top-level `awsCredentialExport` sits
  * BELOW env-block static creds (bearer/keys/profile) so an existing user's
  * explicit auth keeps winning, but ABOVE the bare ~/.aws chain — it's the
- * SSO/ada posture most internal users have.
+ * usual setup when an SSO helper command issues short-lived credentials.
  */
 function buildLadder(inputs: ResolveInputs): LadderRung[] {
   const { config, claudeEnv, processEnv, claudeCredentialExport } = inputs;

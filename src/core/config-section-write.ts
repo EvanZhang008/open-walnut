@@ -5,9 +5,9 @@
  * - `merge`: a section with fixed field names. The keys sent replace the stored
  *   keys, keys left out are kept, and a key sent as `null` (or, in process,
  *   `undefined`) is removed. Objects below the first level are replaced whole.
- *   2026-11-14: a write of `{ session: { skill_listing_desc_chars: 200 } }` used to
- *   replace the whole `session` section and silently drop every other session
- *   setting the user had.
+ *   So a write of `{ session: { skill_listing_desc_chars: 200 } }` must not
+ *   replace the whole `session` section, which would silently drop every other
+ *   stored session setting.
  * - `replace`: a map of entries the user or a plugin names (hosts, providers,
  *   plugins, ...). The map sent is the new map: an editor removes an entry by
  *   leaving it out (Settings, Remote Hosts; a Settings tab still on an older
@@ -30,9 +30,9 @@
  * a `replace` map too, entry by entry and key by key inside each entry, and remove
  * only what is sent as `null`. Only an editor that holds the whole map (a Settings
  * page, an in-process read-modify-write) removes an entry by leaving it out.
- * 2026-11-18: an agent's script sent `{ plugins: { wechat: { send_host, send_enabled } } }`
- * and the replace dropped every other plugin's settings (both mail accounts, Slack,
- * the calendar choice): mail stopped polling until the file was restored.
+ * Reason: a script that sends only `{ plugins: { one: { enabled } } }` does not know the
+ * other entries, so a replace would drop every other plugin's settings and stop those
+ * plugins from working.
  *
  * A list whose entries have a name of their own (LIST_ENTRIES) is such a map too: the same writers
  * change or add the entries they send, and remove one by its name with `remove: true`. Replaced

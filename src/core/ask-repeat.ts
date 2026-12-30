@@ -1,7 +1,7 @@
 /**
  * A write that names, by its id, a decision he answered in the last 7 days is told so once, whoever
- * writes it and wherever he answered (experiment asks_once_across_org; 2026-12-16: he chose an option on
- * one card in the evening, and overnight four other places asked him the same thing again).
+ * writes it and wherever he answered (experiment asks_once_across_org): an
+ * option chosen on one card must keep other places from asking the same thing again.
  *
  * Only the id counts, and only when both hold it for certain: the writer named it itself
  * (StatusReport.ask_said, or the FOR_USER_ASK_ID line of its status answer) and his card held it for certain

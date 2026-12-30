@@ -2,9 +2,9 @@
  * Store persistence — adapted from moltbot/src/cron/service/store.ts
  * Simplified: no legacy migrations since this is a fresh implementation.
  *
- * Two files, split on purpose (2026-08-04 re-fire storm): cron-jobs.json, with the steps
+ * Two files, split on purpose (so synced state never re-fires a job): cron-jobs.json, with the steps
  * waiting beside it (definition-steps-file.ts: a change of a few triggers is one line, not the
- * 1.4 MB file again), holds DEFINITIONS only and rides git-sync between machines; cron-state.json (same
+ * whole file again), holds DEFINITIONS only and rides git-sync between machines; cron-state.json (same
  * dir) holds per-job RUNTIME state and is machine-local + gitignored, so a
  * git-sync echo of another box's stale nextRunAtMs can never re-fire a job
  * here. Both files are written only inside locked() (timer.ts), which holds
@@ -443,8 +443,8 @@ const triggerLabels = createTriggerLabel();
 
 /**
  * Give a trigger whose name is its prompt's opening a short label instead
- * (2026-11-06: "The session-cookie-watch check fired. Never print cookie..."
- * read as news on a task's waiting line). True when it changed the job.
+ * (an opening such as "The seed-list-watch check fired. Water the beds..."
+ * reads as news on a task's waiting line). True when it changed the job.
  * Idempotent: a label is never the prompt's opening, so a second load keeps it.
  */
 export function relabelTrigger(job: CronJob): boolean {
