@@ -12,12 +12,15 @@
 /* The dots of the list's own layer stand in the middle of the cards, not of the column and the cards. */
 .org-threads.has-places > .thread-feed-layer { left: 264px; }
 
+/* A choice with nothing open says so in its own line (the foot), never that the node has no threads. */
+.org-threads.is-none-placed .org-threads-empty-row { display: none; }
+
 .thread-places-list, .thread-place-branch { display: flex; flex-direction: column; min-width: 0; }
 .thread-place { display: flex; align-items: center; min-height: 32px; }
 .thread-place[data-depth='1'] { padding-left: 16px; }
 .thread-place[data-depth='2'] { padding-left: 32px; }
 .thread-place[data-depth='3'] { padding-left: 48px; }
-.thread-place-open { flex: none; width: 24px; }
+.thread-place-open { flex: none; display: flex; justify-content: center; width: 24px; }
 .thread-place-key { flex: 1; min-width: 0; padding-left: 8px; }
 .thread-places-list > .thread-place-key { flex: none; }
 .thread-place-label { flex: 1; min-width: 0; padding: 4px 0; overflow-wrap: anywhere; }

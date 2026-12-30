@@ -51,7 +51,7 @@ function PlaceRow({ place, depth, open, ticks, p, onPlaces, onOpen }: { place: P
   return (
     <div className="thread-place" data-testid="thread-place" data-place={place.id} data-depth={Math.min(depth, 3)} data-off={tick === 'none' ? '' : undefined}>
       {opens
-        ? <button type="button" className="btn btn-icon btn-sm thread-place-open" aria-expanded={open} aria-label={`${open ? 'Fold' : 'Open'} ${place.label}`} data-testid="thread-place-open" onClick={() => onOpen(place.id)}><DisclosureChevron open={open} /></button>
+        ? <span className="thread-place-open"><button type="button" className="btn btn-icon btn-sm" aria-expanded={open} aria-label={`${open ? 'Fold' : 'Open'} ${place.label}`} data-testid="thread-place-open" onClick={() => onOpen(place.id)}><DisclosureChevron open={open} /></button></span>
         : <span className="thread-place-open" aria-hidden="true" />}
       {ticks
         ? <><Checkbox checked={tick === 'all'} indeterminate={tick === 'some'} label={place.label} rowClassName="thread-place-label" data-testid="thread-place-tick" onChange={() => onPlaces(tickPlace(choice, tree, place.id))} /><span className="thread-place-count">{place.count || ''}</span></>
@@ -101,7 +101,7 @@ function PlaceList({ node, p, onPlaces }: { node: string; p: ThreadPlaces; onPla
   return (
     <div className="thread-places-list" data-testid="thread-places-list">
       <RowKey label="All" count={p.total} testId="thread-place-all" aria-current={everything ? 'page' : undefined} onPress={() => onPlaces({ ...choice, only: null, kind: 'all' })} />
-      {viewer !== 'main' && !ticks && ([['decide', 'To decide', p.decide], ['read', 'To read', p.total - p.decide]] as const).map(([kind, words, n]) => (
+      {viewer !== 'main' && ([['decide', 'To decide', p.decide], ['read', 'To read', p.read]] as const).map(([kind, words, n]) => (
         <RowKey key={kind} label={words} count={n} testId={`thread-place-${kind}`} aria-current={choice.kind === kind ? 'page' : undefined} onPress={() => onPlaces({ ...choice, kind: choice.kind === kind ? 'all' : kind })} />
       ))}
       <div className="thread-places-head">
@@ -153,8 +153,14 @@ export function PlacesKey({ node, p, seat, onPlaces }: { node: string; p: Thread
   const holder = useRef<HTMLSpanElement>(null), box = useRef<HTMLDivElement>(null), key = useRef<HTMLButtonElement>(null);
   const phone = usePhoneLayout();
   const close = (back: boolean) => { setOpen(false); if (back) key.current?.focus({ preventScroll: true }); };
-  // By the right end of its seat, which stands still whatever the key says.
-  const placement = useMenuPlacement(open && !seat.column, holder, box, { align: 'right', minHeight: 240, onAnchorLost: () => close(false) });
+  // By the end of its seat that stands still whatever the key says: the left one where the key begins its line.
+  const [align, setAlign] = useState<'left' | 'right'>('right');
+  const press = () => {
+    const at = holder.current, line = at?.closest('.thread-list-bar');
+    if (at && line) setAlign(at.getBoundingClientRect().left - line.getBoundingClientRect().left < 12 ? 'left' : 'right');
+    setOpen(!open);
+  };
+  const placement = useMenuPlacement(open && !seat.column, holder, box, { align, minHeight: 240, onAnchorLost: () => close(false) });
   useOverlayLayer({ open: open && !seat.column, refs: [box, holder], onClose: (reason) => close(reason === 'escape') });
   const showing = open && !seat.column;
   // The key he pressed gives its seat to the other one: the keyboard stays there.
@@ -170,7 +176,7 @@ export function PlacesKey({ node, p, seat, onPlaces }: { node: string; p: Thread
   const words = keyWords(p), clear = picked ? 'Show every place again' : 'Show what is hidden';
   return (
     <span className={`thread-places-key${chosen ? ' is-chosen' : ''}`} ref={holder}>
-      <button ref={key} type="button" className="btn btn-sm" aria-haspopup="dialog" aria-expanded={showing} aria-pressed={chosen} aria-label={chosen ? `Filter: ${words}` : 'Filter'} title={chosen ? words : 'Choose whose threads to see'} data-testid="thread-places-key" onClick={() => setOpen(!open)}>
+      <button ref={key} type="button" className="btn btn-sm" aria-haspopup="dialog" aria-expanded={showing} aria-pressed={chosen} aria-label={chosen ? `Filter: ${words}` : 'Filter'} title={chosen ? words : 'Choose whose threads to see'} data-testid="thread-places-key" onClick={press}>
         {ICON_FILTER}<span className="thread-places-word">{words}</span>
       </button>
       {chosen && <button type="button" className="btn btn-icon btn-sm" aria-label={clear} title={clear} data-testid="thread-places-clear" onClick={() => onPlaces(picked ? { ...choice, only: null, kind: 'all' } : NO_CHOICE)}>{ICON_CLOSE}</button>}
@@ -196,8 +202,8 @@ export function PlacesFoot({ p, empty, onPlaces }: { p: ThreadPlaces; empty: boo
   return (
     <p className="thread-places-foot" data-testid="thread-places-foot">
       {p.hiddenHere > 0
-        ? <><span>{p.hiddenHere} hidden by you.</span><button type="button" className="btn btn-link btn-sm" data-testid="thread-places-show-hidden" onClick={() => onPlaces(showHiddenHere(choice))}>Show them</button></>
-        : <><span>Nothing from there now.</span><button type="button" className="btn btn-link btn-sm" onClick={() => onPlaces({ ...choice, only: null, kind: 'all' })}>Show all</button></>}
+        ? <><span>{p.hiddenHere} {p.hiddenHere === 1 ? 'thread' : 'threads'} hidden by you.</span><button type="button" className="btn btn-link btn-sm" data-testid="thread-places-show-hidden" onClick={() => onPlaces(showHiddenHere(choice))}>Show them</button></>
+        : <><span>Nothing open from there now.</span><button type="button" className="btn btn-link btn-sm" onClick={() => onPlaces({ ...choice, only: null, kind: 'all' })}>Show all</button></>}
     </p>
   );
 }

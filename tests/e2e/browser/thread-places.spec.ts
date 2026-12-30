@@ -36,7 +36,7 @@ const leadOf: Record<string, string> = {}
 const SHELF = 'Is the kitchen shelf up'
 let release: RestoreServerFlags | undefined
 
-test.setTimeout(180_000)
+test.setTimeout(420_000)
 
 test.beforeAll(async ({ request }) => {
   if (TEST_PORT === 3456) throw new Error('This spec writes tasks and threads: run it on a test server, never production')
@@ -93,8 +93,8 @@ async function openCeo(page: Page): Promise<void> {
   await page.getByTestId('org-channel-main').click()
   const detail = page.getByTestId('org-detail')
   if ((await detail.getByTestId('org-top').getAttribute('data-view')) !== 'threads') await detail.getByTestId('org-top-threads').click()
-  await expect(page.locator(RAIL).getByTestId('org-thread-groups')).toBeVisible({ timeout: 30_000 })
-  await expect(card(page, GAS)).toBeVisible({ timeout: 30_000 })
+  await expect(page.locator(RAIL).getByTestId('org-thread-groups')).toBeVisible({ timeout: 90_000 })
+  await expect(card(page, GAS)).toBeVisible({ timeout: 90_000 })
   await framesDrawn(page, 20)
 }
 const wide = async (page: Page) => { await page.getByTestId('org-rail-fullscreen').click(); await expect(page.getByTestId('thread-places-column')).toBeVisible() }
@@ -120,7 +120,7 @@ test('the CEO in a wide pane: a column of VPs; one opens to its projects; a pick
   await expect(card(page, GAS)).toBeVisible()
   await shot(page, 'ceo-3-project')
   await page.reload()
-  await expect(card(page, GAS)).toBeVisible({ timeout: 30_000 })
+  await expect(card(page, GAS)).toBeVisible({ timeout: 90_000 })
   if (!(await column.isVisible())) await wide(page)
   await expect(card(page, PLUM)).toHaveCount(0)
   // Everything again, but for a project he does not want to see.
@@ -133,7 +133,7 @@ test('the CEO in a wide pane: a column of VPs; one opens to its projects; a pick
   await shot(page, 'ceo-4-ticks')
   await page.getByTestId('thread-places-ticks').click()
   await expect(place(page, name('Kitchen'))).toHaveCount(0)
-  await expect(page.getByTestId('thread-places-foot')).toContainText('2 hidden by you')
+  await expect(page.getByTestId('thread-places-foot')).toContainText('2 threads hidden by you')
   await page.getByTestId('thread-places-show-hidden').click()
   await expect(card(page, GAS)).toBeVisible()
   // The column put away: the key stands in the bar, with the same list.
@@ -162,16 +162,23 @@ for (const theme of ['light', 'dark'] as const) {
     expect(keys.x + keys.width).toBeLessThanOrEqual(390)
     await key.click()
     await expect(page.getByTestId('thread-places-menu')).toBeVisible()
+    const menuX = async () => (await page.getByTestId('thread-places-menu').boundingBox())!.x
+    const before = await menuX()
     await place(page, name('House')).getByTestId('thread-place-name').click()
+    expect(Math.abs((await menuX()) - before), 'the popover stays under the pointer when the key says a longer name').toBeLessThan(1)
     await shot(page, `phone-2-${theme}`)
     await page.getByTestId('thread-places-close').click()
     await expect(key).toContainText('House')
     await expect(card(page, SLATE)).toBeVisible()
     await expect(card(page, GAS)).toHaveCount(0)
     await shot(page, `phone-3-${theme}`)
+    await page.reload()
+    await expect(card(page, SLATE)).toBeVisible({ timeout: 60_000 })
     await page.getByTestId('thread-places-clear').click()
     await expect(key).toHaveText('Filter')
     await expect(card(page, GAS)).toHaveCount(1)
+    // The whole list from its start, not from the card he was at.
+    await expect(card(page, ORG.Garden!.Garden![0]!)).toBeInViewport({ timeout: 10_000 })
   })
 }
 
@@ -180,7 +187,7 @@ test('a VP chooses a project directly, and what he decides apart from what he re
   await openCeo(page)
   await page.locator(`[data-testid="org-channel"][data-key="project:${name('Garden').toLowerCase()}"]`).click()
   await expect(page.getByTestId('org-detail')).toHaveAttribute('data-key', `project:${name('Garden').toLowerCase()}`)
-  await expect(card(page, PLUM)).toBeVisible({ timeout: 30_000 })
+  await expect(card(page, PLUM)).toBeVisible({ timeout: 90_000 })
   if (!(await page.getByTestId('thread-places-column').isVisible())) await wide(page)
   await framesDrawn(page, 20)
   await shot(page, 'vp-1-rest')

@@ -21,9 +21,10 @@ export interface ThreadPlaces extends Omit<ThreadOriginPick, 'choices' | 'setPic
   viewer: PlaceViewer;
   choice: PlaceChoice;
   tree: Place[];
-  /** How many need him in all he has not hidden; of those, the ones he decides. */
+  /** How many need him in all he has not hidden; of the place he looks at, the ones he decides and the ones he reads. */
   total: number;
   decide: number;
+  read: number;
   /** How many his ticks leave out of what he looks at. */
   hiddenHere: number;
   /** Choose, and hear which cards that brings into view (the list draws them at once: useFeedHold.ts land). */
@@ -107,10 +108,12 @@ export function useThreadPlaces(node: string, name: string, viewer: PlaceViewer,
     if (!memory.offered) return null;
     const only = <T extends OrgThread>(xs: T[]): T[] => (chosen ? xs.filter(shows) : xs);
     const open = rows.filter((p) => p.needs && !p.closed && placeShows(p.at, { only: null, hidden: choice.hidden }));
+    const here = rows.filter((p) => p.needs && !p.closed && placeShows(p.at, choice));
+    const many = (xs: readonly PlacedThread[]) => new Set(xs.map((p) => p.id)).size;
     return {
       viewer, choice, tree, choose, shows, showOne, only,
       onlyGroups: <T extends OrgThread>(groups: Record<ThreadGroup, T[]>) => (chosen ? Object.fromEntries(Object.entries(groups).map(([g, xs]) => [g, only(xs)])) as Record<ThreadGroup, T[]> : groups),
-      total: new Set(open.map((p) => p.id)).size, decide: new Set(open.filter((p) => p.decides).map((p) => p.id)).size,
+      total: many(open), decide: many(here.filter((p) => p.decides)), read: many(here.filter((p) => !p.decides)),
       hiddenHere: hiddenHere(rows, choice),
       pick: chosen ? JSON.stringify([choice.only, choice.kind, choice.hidden]) : 'all',
     };

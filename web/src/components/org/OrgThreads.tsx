@@ -1074,13 +1074,17 @@ function OrgThreadsCards({ name, owner, state: given, tasks, onFollowUp, now: no
   // The List draws the held lists as they are; the Tree the same held lists with each family together, so no row moves under his pointer either.
   const drawn = useDrawnLists(cardsTree, hold, THREAD_GROUPS, below);
   const flatDrawn = drawn.flat;
-  const onPlaces: OnPlaces = (next) => { if (places) hold.feed?.land(places.choose(next)); listToTop(rootRef.current); };
+  // His choice stands the list at its start, once its rows are the chosen ones: a card of the old rows taken for the first would hold him in the middle.
+  const chose = useRef(false);
+  const onPlaces: OnPlaces = (next) => { if (places) hold.feed?.land(places.choose(next)); chose.current = true; };
+  useLayoutEffect(() => { if (chose.current) listToTop(rootRef.current); chose.current = false; }, [origin.pick]);
+  const nonePlaced = !!places && places.pick !== 'all' && all !== null && !all.some((t) => !t.closed && places.shows(t));
   const waitingHidden = waitingOn(flatDrawn.hidden, waiting);
   const waitingBelow = waitingHidden + waitingOn(flatDrawn.snoozed, waiting);
   return provide(
     <WatchesContext.Provider value={watches}>
     <CardClockContext.Provider value={ages}>
-    <div ref={rootRef} className={`org-threads${stable ? ' is-feed-stable' : ''}${keysBelow ? ' is-keys-below-list' : ''}${time ? ' is-by-time' : ''}${seat.column ? ' has-places' : ''}`} data-testid="org-threads" data-threads-node={owner?.id} {...sweep.rootProps} onClick={onEntityClick} {...hold.handlers}>
+    <div ref={rootRef} className={`org-threads${stable ? ' is-feed-stable' : ''}${keysBelow ? ' is-keys-below-list' : ''}${time ? ' is-by-time' : ''}${seat.column ? ' has-places' : ''}${nonePlaced ? ' is-none-placed' : ''}`} data-testid="org-threads" data-threads-node={owner?.id} {...sweep.rootProps} onClick={onEntityClick} {...hold.handlers}>
       {places && seat.column && <PlacesColumn node={foldNode} p={places} onPlaces={onPlaces} />}
       {/* The feed's layer is out of the layout; before the bar, so the bar (the list's first row: the sweep's count at its left, the list's keys at its right) is drawn over its dots (thread-list-bar.css). */}
       <FeedLayer root={rootRef} feed={hold.feed} sections={hold.sections} noTop={!!time} />
@@ -1103,7 +1107,7 @@ function OrgThreadsCards({ name, owner, state: given, tasks, onFollowUp, now: no
       )}
       </>)}
       </ByTimeContext.Provider></InTimeContext.Provider></DrawnSinceContext.Provider>
-      {places && all !== null && <PlacesFoot p={places} empty={!all.some(places.shows)} onPlaces={onPlaces} />}
+      {places && all !== null && <PlacesFoot p={places} empty={nonePlaced} onPlaces={onPlaces} />}
     </div>
     <ThreadsFound node={owner?.id} threads={all} card={(t) => card(t, undefined, true)} onClick={onEntityClick} />
     </CardClockContext.Provider>
