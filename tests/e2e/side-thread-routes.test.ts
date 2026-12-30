@@ -436,7 +436,7 @@ describe('side-thread routes', () => {
     })
     expect(delRes.status).toBe(200)
     expect(await delRes.json()).toEqual({ ok: true })
-    expect(mocks.terminateSession).toHaveBeenCalledWith(thread.threadSessionId, { force: true })
+    expect(mocks.terminateSession).toHaveBeenCalledWith(thread.threadSessionId, { force: true, by: 'walnut', why: 'side_thread_ended' })
     expect((await getSessionByClaudeId(thread.threadSessionId))?.archived).toBe(true)
 
     const view = await (await fetch(apiUrl(`/api/sessions/${PARENT}/side-threads`)))
