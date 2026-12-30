@@ -73,7 +73,7 @@ const WAITS_FOR: Record<string, string> = {
   ]),
   ...group('a setting pushed whole: the same twice, but it writes a file, and is over in milliseconds (REPEATABLE_PUSHES)', [
     'bridge.configure', 'hooks.configure', 'jobs.configure', 'leader.configure', 'net.configure', 'server.configure',
-    'triggers.configure', 'turns.configure', 'usage.budget.configure', 'workspace.configure',
+    'triggers.configure', 'turns.configure', 'usage.budget.configure', 'workspace.configure', 'session.left',
   ]),
   ...group('a command a person or an agent started, which would not run again by itself', [
     'exec.run', 'exec.script', 'exec.kill', 'mcp.call', 'mcp.result', 'oneshot.run', 'oneshot.cancel', 'oneshot.prewarm',

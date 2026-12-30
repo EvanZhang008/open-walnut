@@ -47,6 +47,7 @@ export const REPEATABLE_PUSHES: Readonly<Record<string, string>> = {
   'turns.configure': 'the whole setting, pushed again', 'workspace.configure': 'the whole setting, pushed again',
   'jobs.configure': 'the whole job list, pushed again', 'bridge.configure': 'the whole setting, pushed again',
   'server.configure': 'the whole setting, pushed again', 'usage.budget.configure': 'the whole budget, pushed again',
+  'session.left': 'the same session taken out of the copy held there, as of the same time',
   'triggers.state.seed': 'never overwrites: a second seed of the same state finds its own file and answers seeded',
 }
 

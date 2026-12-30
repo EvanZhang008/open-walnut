@@ -72,7 +72,7 @@ const NOT_SESSION: Record<string, string> = {
   // Transcript and history reads (Done when 2's scope: another change moves them to the host).
   'transcript-read': 'read-history markers.find history.readyKeys history.readyView transcript.archive transcript.restore transcript.rewindProbe',
   // (d) the link, the daemon itself, pushed copies and configuration, the network, the offline journal.
-  maintenance: `hello ping list client.role logs.tail host.preflight host.fix host.facts host.vitals host.slice
+  maintenance: `hello ping list client.role logs.tail host.preflight host.fix host.facts host.vitals host.slice session.left
     service.handover service.update desktop.restart desktop.updateStatus bridge.configure bridge.peer bridge.status
     hooks.configure skills.sync triggers.configure jobs.configure workspace.configure turns.configure usage.budget.configure
     cron.metadata leader.claim leader.configure leader.spawnTemplate leader.stopping leader.witness replica.drop replica.put replica.status

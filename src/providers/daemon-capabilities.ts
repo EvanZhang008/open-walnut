@@ -373,6 +373,11 @@ export const ADVERTISED_DAEMON_CAPABILITIES = [
   // what a busy Walnut sent its host, 30 s each on a 256 kbit/s uplink). Optional: without it every
   // change sends the whole copy.
   'host-slice-delta-v1',
+  // 'session-left-v1' (offline-host-core.ts sessionLeft): `session.left {home, sid, at}` says a switch
+  // or a move took this session from its task, before it is stopped: with the server away this host then
+  // never starts it again for the task. A copy says so too, but waits for its pace, for a fresh link's
+  // first seconds and for a slow link. Optional: without it the copy is pushed and waited for.
+  'session-left-v1',
   // 'replica-sync-gz-v1' (replica-sync-gz.ts): `replica.sync {listsGz}` carries the manifest's lists
   // (entries, changed, removed, renamed) gzipped, base64. The whole notes manifest (about 1.7 MB)
   // took longer than this daemon's 120 s keepalive to go up a paced bulk connection, which was cut

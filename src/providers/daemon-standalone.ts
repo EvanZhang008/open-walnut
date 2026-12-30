@@ -2330,6 +2330,7 @@ function dispatchCommand(ws: ServerWebSocket<WsData>, id: number, cmd: Record<st
     // BRIDGE_ALLOWED_COMMANDS: a Walnut's copy and journal belong to that
     // Walnut's trusted SSH-tunneled server only.
     case 'host.slice': return cmdHostSlice(ws, id as number, cmd)
+    case 'session.left': return cmdSessionLeft(ws, id as number, cmd)
     case 'offline.drain': return cmdOfflineDrain(ws, id as number, cmd)
     case 'offline.ack': return cmdOfflineAck(ws, id as number, cmd)
     case 'offline.blob': return cmdOfflineBlob(ws, id as number, cmd)
@@ -4742,6 +4743,15 @@ function cmdHostSlice(ws: ServerWebSocket<WsData>, id: number, cmd: Record<strin
   } catch (err) {
     sendError(ws, id, 'host.slice: ' + (err as Error).message)
   }
+}
+
+/** A session its task left for another ('session-left-v1', offline-host-core.ts sessionLeft). */
+function cmdSessionLeft(ws: ServerWebSocket<WsData>, id: number, cmd: Record<string, unknown>) {
+  if (typeof cmd.home !== 'string' || !cmd.home || typeof cmd.sid !== 'string' || !cmd.sid || typeof cmd.at !== 'number') return sendError(ws, id, 'session.left: missing home, sid or at')
+  if (refuseForeignHome(ws, id, cmd, 'session.left')) return
+  const applied = offlineHost.sessionLeft(walnutScope.canonical(cmd.home), cmd.sid, cmd.at)
+  logMsg('info', applied ? 'session left its task: not started here again for it' : 'session left its task: no copy here to note it on; one without it is asked for', { sid: cmd.sid })
+  sendOk(ws, id, { applied })
 }
 
 /** `kinds` (journal-v2): the v2 kinds the Mac applies; absent, an older Mac's v1 prefix. The reply carries this host's clock. */

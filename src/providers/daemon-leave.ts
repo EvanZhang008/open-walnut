@@ -133,6 +133,7 @@ export const LEADER_ITEM_COMMANDS: Readonly<Record<string, { into: string } | { 
   'secrets.put': { into: 'secrets.sync' },
   'secrets.remove': { into: 'secrets.sync' },
   'leader.claim': { into: 'leader.configure' },
+  'session.left': { into: 'host.slice' },
   'triggers.state.seed': { into: 'triggers.configure' },
   'triggers.claim': { once: 'claims one fire for the asking server' },
   'taskdir.remove': { once: 'removes one task directory' },

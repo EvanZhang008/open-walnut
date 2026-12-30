@@ -278,7 +278,7 @@ const DAEMON_FILE_FAILED_MS = 10 * 60_000
  * (tests/providers/replica-own-sessions-link.test.ts).
  */
 export const LEADER_ONLY_COMMANDS: ReadonlySet<string> = new Set([
-  'leader.configure', 'leader.claim', 'host.slice', 'triggers.configure', 'triggers.claim', 'hooks.configure', 'bridge.configure',
+  'leader.configure', 'leader.claim', 'host.slice', 'session.left', 'triggers.configure', 'triggers.claim', 'hooks.configure', 'bridge.configure',
   'skills.sync', 'server.configure', 'jobs.configure', 'net.configure',
   'replica.put', 'replica.sync', 'replica.drop', 'attachments.put', 'attachments.sync', 'attachments.drop',
   'secrets.put', 'secrets.remove', 'taskdir.remove', 'leader.stopping',
@@ -1169,6 +1169,8 @@ export class DaemonConnection {
   private hostSliceUrgent = { asked: 0, met: 0 }
   /** Asked to be told when the push rounds under way end. */
   private hostSliceRoundEnd: Array<() => void> = []
+  /** The host changed the copy it holds (session.left): the next round sends one whatever the last one was. */
+  private hostSliceChangedThere = false
   /** The daemon's offline journal may hold records: set on connect and on its offline-journal event. */
   private offlineDrainDue = true
   /** One pending retry after a failed push (a starved daemon timed out the drain). */
@@ -3253,6 +3255,9 @@ export class DaemonConnection {
           // claude-code-session.test.ts). Only the read: the send after it waits on the daemon. Armed
           // from the round's ask (hostSliceRead): a test's end that cancelled it leaves it unread.
           const urgentAsks = this.hostSliceUrgent.asked
+          // A link's first round asks the host which copy it holds by itself.
+          if (this.hostSliceChangedThere && this.lastHostSlicePushHash !== null) this.lastHostSlicePushHash = 'changed there'
+          this.hostSliceChangedThere = false
           const built = await read.run(() => buildChangedHostSlice([keeper, ...aliases.filter((a) => a !== keeper)], this.lastHostSlicePushHash))
           if (built === undefined) { this.hostSlicePushRerun = false; return }
           const slice = built
@@ -3619,15 +3624,31 @@ export class DaemonConnection {
   }
 
   /**
-   * Send this host the copy that no longer names `sid`, a session just taken from its task, and wait until
-   * it holds it: from then on the host starts that session for no message while this server is away. False
-   * when it could not be told in `maxMs`; the next round still goes at once.
+   * Tell this host that `sid` was just taken from its task, and wait until it knows: from then on it starts
+   * that session for no message while this server is away. One small command (session-left-v1), which a fresh
+   * or a slow link takes at once; an older host, and one with no copy to note it on, gets the copy that no longer
+   * names it. False when it could not be told in `maxMs`; the next round still goes at once.
    */
   async hostCopyWithout(sid: string, maxMs: number): Promise<boolean> {
     // A host without the away answers starts nothing by itself.
     if (this.pushesNoLeaderState || !this.hasCapability('offline-host-v1')) return true
-    const held = () => this.lastHostSlicePushHash !== null && !this.hostSliceSids.has(sid)
     const until = Date.now() + maxMs
+    if (this.hasCapability('session-left-v1')) {
+      // A revoked host is told nothing of this Walnut's (revoked-reach.ts).
+      if (this.revokedReach('cmd:session.left')) return false
+      try {
+        const said = await this.send('session.left', { home: WALNUT_HOME, sid, at: Date.now() }, maxMs)
+        if (said.ok !== true) throw new Error(typeof said.error === 'string' ? said.error : 'the host refused it')
+        if (said.applied !== false) {
+          this.hostSliceSids = new Set([...this.hostSliceSids].filter((s) => s !== sid))
+          return true
+        }
+      } finally {
+        // An answer that never came may be of a word the host took.
+        this.hostSliceChangedThere = true
+      }
+    }
+    const held = () => this.lastHostSlicePushHash !== null && !this.hostSliceSids.has(sid)
     // A round under way may have read the stores before the session left them, and may end without another.
     for (let tries = 0; tries < 3 && this._connected && !this._destroyed && Date.now() < until; tries++) {
       let timer: ReturnType<typeof setTimeout> | undefined

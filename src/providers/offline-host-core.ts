@@ -69,6 +69,7 @@ export const OFFLINE_MAX_RECORDS = 10_000
  */
 export const OFFLINE_HOST_STATE: Record<string, { fold: string } | { stays: string }> = {
   slices: { fold: 'the copy: to\'s when it is newer, under to\'s name' },
+  asSent: { fold: 'dropped with from\'s copy: the next delta finds no base, and the whole copy comes' },
   listedSids: { stays: 'the session ids of a copy, keyed by its list, never by a home: it goes with the copy' },
   writtenAsOf: { fold: 'dropped with from\'s copy (configure writes to\'s)' },
   sliceWrittenAt: { fold: 'dropped with from\'s copy: to\'s own write time stands' },
@@ -207,6 +208,8 @@ export interface HostSlice {
   boards?: OfflineSliceBoard[]
   /** A session task's team board: task id → the board's task id. */
   boardOf?: Record<string, string>
+  /** This host's own: sessions their task left (sessionLeft), by when; an older copy never brings one back. */
+  left?: Record<string, number>
 }
 
 export type OfflineRequestStatus = 'pending' | 'replied' | 'notified' | 'expired' | 'withdrawn'
@@ -1154,6 +1157,9 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
   function configure(slice: HostSlice): { changed: boolean } {
     if (!slice || slice.v !== 1 || typeof slice.home !== 'string' || !slice.home) throw new Error('host.slice: bad slice')
     const prev = slices.get(slice.home)
+    const late = Object.entries(prev?.left ?? {}).filter(([, at]) => at > Number(slice.asOf ?? 0))
+    if (late.length) { asSent.set(slice.home, slice); slice = withoutLeft(slice, Object.fromEntries(late)) }
+    else asSent.delete(slice.home)
     const changed = !prev || prev.hash !== slice.hash
     slices.set(slice.home, slice)
     // One started here is the copy's from the first copy that lists it: kept beside it, it would still be
@@ -1179,9 +1185,34 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
     return { changed }
   }
 
-  /** The copy this daemon holds for `home` (a delta is made against it, host-slice-delta-v1), or undefined. */
+  /** By home, the copy as the server sent it while this host reads it without the sessions that left: the next delta is made against it. */
+  const asSent = new Map<string, HostSlice>()
+
+  /** A copy without the sessions in `left`. Its hash is no copy's the server sent, so a probe for that one is refused. */
+  function withoutLeft(slice: HostSlice, left: Record<string, number>): HostSlice {
+    return { ...slice, left, hash: `${slice.hash.replace(/~left$/, '')}~left`, sessions: slice.sessions.filter((s) => left[s.sid] === undefined) }
+  }
+
+  /**
+   * `sid`'s task runs in another session now (a switch or a move, `at` on the server's clock): nothing for the task starts
+   * it here again while the server is away. One small command, on the file at once, where a whole copy waits: for its
+   * pace, for a fresh link's first seconds, for a slow link. A copy made later than `at` says whose the session is.
+   * False: not noted, for there is no copy to note it on (one may be on its way) or a later one still names it.
+   */
+  function sessionLeft(home: string, sid: string, at: number): boolean {
+    const held = slices.get(home)
+    if (held && Number(held.asOf ?? 0) > at) return !held.sessions.some((s) => s.sid === sid)
+    hostStarted.get(home)?.delete(sid)
+    if (!held) return false
+    if (!held.left) asSent.set(home, held)
+    slices.set(home, withoutLeft(held, { ...held.left, [sid]: at }))
+    writeSliceNow(home)
+    return true
+  }
+
+  /** The copy the server sent last for `home` (a delta is made against it, host-slice-delta-v1), or undefined. */
   function heldSlice(home: string): HostSlice | undefined {
-    return home ? slices.get(home) : undefined
+    return home ? asSent.get(home) ?? slices.get(home) : undefined
   }
 
   /**
@@ -1311,6 +1342,7 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
     const slice = slices.get(from)
     if (slice) {
       slices.delete(from)
+      asSent.delete(from)
       const mine = slices.get(to)
       if (!mine || Number(slice.asOf ?? 0) >= Number(mine.asOf ?? 0)) configure({ ...slice, home: to })
     }
@@ -5696,7 +5728,7 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
     slicesWritten,
     /** This host's name in the slice the leader gave for `home` (the Mac's name for it), or null. */
     hostOf: (home: string): string | null => slices.get(home)?.host ?? null,
-    configure, foldHome, holdsSlice, heldSlice, hasHome, ownerOf, runtimeOwnerOf, pendingHandover, hasRecords, drain, ack, noteSettings, noteStop, handle, handleLocal, handleFollower, holdWrite, holdOwnClose, withHeldClose, holdsOwnCloses,
+    configure, sessionLeft, foldHome, holdsSlice, heldSlice, hasHome, ownerOf, runtimeOwnerOf, pendingHandover, hasRecords, drain, ack, noteSettings, noteStop, handle, handleLocal, handleFollower, holdWrite, holdOwnClose, withHeldClose, holdsOwnCloses,
     /** A same-host send handleLocal may take (its message id set on the payload): the gateway hands it to a follower that answers it. */
     localCandidate: (home: string, rawCallerSid: string, capability: string, payload: Record<string, unknown>): boolean => localCall(home, rawCallerSid, capability, payload) !== null,
     /** A follower's peer message (`follower.peer`): the write into the live CLI and its records. */

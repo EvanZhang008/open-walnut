@@ -139,6 +139,44 @@ describe('host copy pacing', () => {
       expect(conn.hostSliceNames('sid-old')).toBe(false)
     })
 
+    it('a host that takes the word alone is told at once, on a link a second old too, and the next copy goes whatever the last one was', async () => {
+      const { conn, send } = connected('devbox')
+      ;(conn as unknown as { _capabilities: string[] })._capabilities.push('session-left-v1')
+      const whole = { ...copyOf(1_500_000, ['sid-a', 'sid-old']), hash: 'same' }
+      slices.next = () => whole
+      conn.pushHostSlice()
+      await settle()
+      expect(await conn.hostCopyWithout('sid-old', 5_000)).toBe(true)
+      expect(send.mock.calls.at(-1)!.slice(0, 2)).toEqual(['session.left', { home: expect.any(String), sid: 'sid-old', at: expect.any(Number) }])
+      expect(conn.hostSliceNames('sid-old')).toBe(false)
+      expect(slicePushes(send)).toBe(1)
+      // The move failed: the very copy sent before is sent again, for the host changed the one it held.
+      conn.markHostSliceUrgent()
+      conn.pushHostSlice()
+      await settle()
+      expect(slicePushes(send)).toBe(2)
+      // No answer: the host may have taken the word, so that copy goes once more.
+      send.mockResolvedValueOnce({ ok: false, error: 'not now' })
+      await expect(conn.hostCopyWithout('sid-old', 5_000)).rejects.toThrow('not now')
+      conn.markHostSliceUrgent()
+      conn.pushHostSlice()
+      await settle()
+      expect(slicePushes(send)).toBe(3)
+    })
+
+    it('a host with no copy to note it on gets the copy without the session, and the caller waits for that one', async () => {
+      const { conn, send } = connected('devbox')
+      ;(conn as unknown as { _capabilities: string[] })._capabilities.push('session-left-v1')
+      slices.next = () => copyOf(1_500_000, ['sid-a', 'sid-old'])
+      conn.pushHostSlice()
+      await settle()
+      slices.next = () => copyOf(1_500_000, ['sid-a'])
+      send.mockResolvedValueOnce({ ok: true, applied: false })
+      expect(await conn.hostCopyWithout('sid-old', 5_000)).toBe(true)
+      expect(slicePushes(send)).toBe(2)
+      expect(conn.hostSliceNames('sid-old')).toBe(false)
+    })
+
     it('a round that read the stores before is followed by one that has it', async () => {
       const { conn, send } = connected('devbox')
       slices.next = () => copyOf(1_500_000, ['sid-a', 'sid-old'])

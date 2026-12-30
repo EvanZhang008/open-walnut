@@ -45,7 +45,7 @@ function world(o: { slice?: Partial<HostSlice>; resume?: Resume; limit?: number;
     tasks: [...base.tasks, { id: TASK_C, title: 'Stopped worker', phase: 'IN_PROGRESS', project: 'Acme', session_id: SID_C }],
     ...o.slice,
   }
-  const boot = () => {
+  const boot = (copy = true) => {
     const h = journalHost(dir, clock, { drains: [...JOURNAL_V2_DRAINS, 'held-op'] })
     const deps: OfflineHostDeps = {
       ...h.deps,
@@ -63,7 +63,7 @@ function world(o: { slice?: Partial<HostSlice>; resume?: Resume; limit?: number;
       ...(o.maxRecords !== undefined ? { maxRecords: o.maxRecords } : {}),
     }
     const host = createOfflineHost(deps)
-    host.configure(slice)
+    if (copy) host.configure(slice)
     return { host, journal: h.journal }
   }
   let now = boot()
@@ -74,6 +74,8 @@ function world(o: { slice?: Partial<HostSlice>; resume?: Resume; limit?: number;
     get host() { return now.host },
     get journal() { return now.journal },
     restart() { now.journal.close(); now = boot() },
+    /** The host's server starts again, with the copy its file holds. */
+    reboot() { now.journal.close(); now = boot(false) },
     /** A leader takes everything pending, and leaves again. */
     drained() { const { records: r } = now.journal.drain(JHOME, { kinds: [...JOURNAL_V2_DRAINS, 'held-op'] }); now.journal.ack(JHOME, { upTo: Math.max(...r.map((x) => x.seq)) }) },
   }
@@ -176,6 +178,39 @@ describe.each(WAYS)('a session stopped on this host gets a message while the lea
     expect(w.started).toEqual([])
     expect(w.delivered).toEqual([])
     expect(w.kinds().filter((k) => k === 'resume')).toEqual([])
+  })
+
+  // The same told by one small command (session.left), which waits for no copy; a copy built before it can still come after it.
+  it.each([
+    ['told alone', (_w: World) => {}],
+    ['and an older copy came after it', (w: World) => { w.host.configure({ ...w.slice, hash: 'older', asOf: T0 + 500 }) }],
+    ['and this host started again', (w: World) => { w.reboot() }],
+  ])('its task left it for another host, %s: the old session is never started', async (_name, then) => {
+    const w = world()
+    w.host.sessionLeft(JHOME, SID_C, T0 + 1_000)
+    then(w)
+    expect((await send(w, { to: TASK_C, text: 'Also add a test.' })).held).toBe(true)
+    expect((await send(w, { to: SID_C, text: 'And a second one.' }, 'oc-0123456789abcde0')).held).toBe(true)
+    expect(await w.host.deliverTrigger(JHOME, TASK_C, 'The build ended.', 'qm-fire-1')).toMatchObject({ ok: false })
+    expect(await w.host.deliverHuman(JHOME, SID_C, 'Hello.', 'qm-person-1', { person: true } as never)).toMatchObject({ ok: false })
+    expect(w.started).toEqual([])
+    // The move failed: a copy made after it gives the task its session back.
+    w.host.configure({ ...w.slice, hash: 'back', asOf: T0 + 2_000 })
+    expect(await send(w, { to: TASK_C, text: 'Go on.' }, 'oc-0123456789abcde1')).toMatchObject({ ok: true, held: false, result: { targetSessionId: SID_C } })
+  })
+
+  it('a session that left is noted only on a copy, and the next delta is still made against the copy the server sent', () => {
+    const w = world()
+    expect(w.host.sessionLeft(JHOME, SID_C, T0 + 1_000)).toBe(true)
+    // Read without the session, but the base of the server's next delta is what the server sent, whole.
+    expect(w.host.heldSlice(JHOME)).toMatchObject({ hash: w.slice.hash, sessions: w.slice.sessions })
+    expect(w.host.holdsSlice(JHOME, w.slice.hash)).toBe(false)
+    // A copy made later that still names it, or no copy at all: not noted, so the server sends one without it.
+    w.host.configure({ ...w.slice, hash: 'later', asOf: T0 + 3_000 })
+    expect(w.host.heldSlice(JHOME)).toMatchObject({ hash: 'later' })
+    expect(w.host.holdsSlice(JHOME, 'later')).toBe(true)
+    expect(w.host.sessionLeft(JHOME, SID_C, T0 + 2_000)).toBe(false)
+    expect(w.host.sessionLeft('/home/dev/.other-walnut', SID_C, T0 + 4_000)).toBe(false)
   })
 
   it('a session this host started itself is let go of with the copy too, once a copy listed it', async () => {

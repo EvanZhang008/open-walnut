@@ -137,6 +137,7 @@ export const REVOKED_REACH: Readonly<Record<string, Reach>> = {
 
   ...rows(SPAWN, words(`start acpStart acpNewSession oneshot.run oneshot.prewarm bridgeResume agent.start agent.newSession`), 'cmd:'),
   'cmd:host.slice': refused('its copy of tasks, notes and memory', DC, '  pushHostSlice(): void {'),
+  'cmd:session.left': refused('which of its sessions a task left', DC, '  async hostCopyWithout(sid: string, maxMs: number): Promise<boolean> {'),
   'cmd:skills.sync': refused('this Walnut\'s skills', DC, '  pushSkillSync(): void {'),
   'cmd:triggers.configure': refused('this Walnut\'s triggers', DC, '  pushTriggersNow(): Promise<void> {'),
   'cmd:triggers.state.seed': refused('this Walnut\'s trigger memory, moved to its service set there', 'src/providers/service-set-move-checks.ts', 'export async function seedTriggerMemory('),

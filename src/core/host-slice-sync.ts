@@ -115,7 +115,7 @@ export function pushHostSliceForSession(sid: string): void {
   })().catch((err) => log.session.warn('host slice: push for a session failed', { sessionId: sid, error: err instanceof Error ? err.message : String(err) }));
 }
 
-/** How long a switch waits for the old host to hold the copy without the session it replaces. */
+/** How long a switch waits for the old host to know the session it replaces is no longer the task's. */
 const LEAVE_COPY_MS = 5_000;
 
 /**

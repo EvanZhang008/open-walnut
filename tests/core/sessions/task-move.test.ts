@@ -82,6 +82,8 @@ const W = vi.hoisted(() => {
     streams: {} as Record<string, string>,
     /** What the old session's host was told of it, in order: replaced (archived), or the task's again. */
     hostTold: [] as Array<{ sid: string; archived: boolean }>,
+    /** What the old host's word that it knows is, one per ask; past the end it knows. */
+    hostKnows: [] as boolean[],
     pictures: {} as Record<string, Buffer>,
     /** What the owner does as a stop is asked, before the CLI ends. */
     onStop: null as ((sid: string) => Promise<unknown>) | null,
@@ -121,7 +123,7 @@ vi.mock('../../../src/core/host-slice-sync.js', async (orig) => ({
     const { getSessionByClaudeId } = await import('../../../src/core/session-tracker.js');
     await new Promise((r) => { setImmediate(r); });
     W.hostTold.push({ sid, archived: (await getSessionByClaudeId(sid))?.archived === true });
-    return true;
+    return W.hostKnows.shift() ?? true;
   },
   pushHostSliceForSession: (sid: string) => { W.hostTold.push({ sid, archived: false }); },
 }));
@@ -384,7 +386,7 @@ beforeEach(async () => {
   __setOwnerViewForTesting(async (rec) => W.owner.get(rec.claudeSessionId) ?? null);
   W.starts.length = 0; W.stops.length = 0; W.failStart = false; W.failWith = null; W.stopAtStart = false; W.history = {}; W.changes = []; W.changesFail = false; W.packs = []; W.lacks = []; W.gate = null; W.failList = false; W.failApply = false; W.failTranscript = false;
   // Claude Code's own records are a describe of their own: elsewhere a move carries the work and the conversation as text.
-  W.claudeVersion = null; W.experimental = { move_carries_engine_data: false }; W.wentBack = {}; W.stopAnswer = null; W.transcripts = {}; W.streams = {}; W.pictures = {}; W.hostTold = []; W.onStop = null;
+  W.claudeVersion = null; W.experimental = { move_carries_engine_data: false }; W.wentBack = {}; W.stopAnswer = null; W.transcripts = {}; W.streams = {}; W.pictures = {}; W.hostTold = []; W.hostKnows = []; W.onStop = null;
   await mutateStore((st) => { st.queues = {}; }, false, true);
   _resetSwitchFlightForTesting();
   __setTransferConnectionResolverForTesting(async (host) => (W.homes[host] ? [daemonFor(host)] : []));
@@ -1514,6 +1516,13 @@ describe('task_move', () => {
     await expect(requestEngineSwitch({ taskId, engine: 'claude', host: 'cloud', message: 'Carry on.', source: 'test' })).rejects.toThrow();
     expect(atStop).toEqual([{ sid, archived: true }]);
     expect(W.hostTold.at(-1)).toEqual({ sid, archived: false });
+  }, 120_000);
+
+  it('an old host that could not be told in time is told again once it answered the stop', async () => {
+    const { taskId, sid } = await taskInSharedCheckout();
+    W.hostKnows = [false];
+    await requestEngineSwitch({ taskId, engine: 'claude', host: 'cloud', message: 'Carry on.', source: 'test' });
+    await vi.waitFor(() => expect(W.hostTold.filter((t) => t.sid === sid)).toEqual([{ sid, archived: true }, { sid, archived: true }]));
   }, 120_000);
 
   it('a row that lands on the old session after the move goes to the new one', async () => {
