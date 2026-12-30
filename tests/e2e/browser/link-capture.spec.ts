@@ -414,6 +414,13 @@ test('the notes editor opens a handled link in its plugin, once', async ({ page 
   await expect(page.getByTestId('link-fixture-thread')).toHaveText('1700000000.123456')
   await page.goBack()
   await expect(editor.getByRole('link', { name: 'the permalink' })).toBeVisible({ timeout: 30_000 })
+  // A right-click brings up the link's menu and opens nothing by itself.
+  await editor.getByRole('link', { name: 'the permalink' }).click({ button: 'right' })
+  await expect(linkMenu(page).getByRole('menuitem')).toHaveText(['Open in Team Chat', 'Open in default browser', 'Copy link'])
+  await page.waitForTimeout(500)
+  await expect(linkMenu(page)).toBeVisible()
+  expect(new URL(await here(page)).pathname).toMatch(/^\/notes/)
+  await page.keyboard.press('Escape')
   // A modifier click in the editor goes to the browser, as everywhere else.
   await editor.getByRole('link', { name: 'the permalink' }).click({ modifiers: ['ControlOrMeta'] })
   await expect.poll(() => tabs().slice(before), { timeout: 15_000 }).toEqual([links.permalink])

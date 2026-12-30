@@ -74,6 +74,16 @@ describe('the link menu and the selection a right-press makes', () => {
     expect(sel.toString()).toBe('other text')
   })
 
+  it('tells the user\'s own selection from the word the press selected', () => {
+    const { sel, keeper } = setup()
+    expect(keeper.own()).toBe(false)
+    sel.ranges = [range('Message: the permalink')]
+    keeper.press({ button: 2, ctrlKey: false })
+    expect(keeper.own()).toBe(true)
+    sel.ranges = [range('permalink')]
+    expect(keeper.own()).toBe(false)
+  })
+
   it('a press is used once', () => {
     const { sel, keeper } = setup()
     keeper.press({ button: 2, ctrlKey: false })

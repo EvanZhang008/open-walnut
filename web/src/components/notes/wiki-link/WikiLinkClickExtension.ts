@@ -20,6 +20,7 @@
 import { Extension } from '@tiptap/core';
 import { Plugin, PluginKey, TextSelection } from '@tiptap/pm/state';
 import { Decoration, DecorationSet, type EditorView } from '@tiptap/pm/view';
+import { isMenuPress } from '../menu-press';
 
 export interface WikiLinkClickOptions {
   /** Called with the raw target text (before any `|alias`) when a wiki-link is clicked. */
@@ -111,6 +112,7 @@ export function hiddenRunAt(doc: import('@tiptap/pm/model').Node, pos: number): 
 
 /** Follow the link a press landed on, if any; `true` takes the press from the editor (no word of the link gets selected). */
 function pressLink(view: EditorView, pos: number, event: MouseEvent, onLinkClick: (target: string) => void): boolean {
+  if (isMenuPress(event)) return false;
   const target = (event.target as HTMLElement | null)?.closest('.notes-wikilink-ref')?.getAttribute('data-wikilink-target');
   if (!target) return false;
   event.preventDefault();

@@ -26,6 +26,7 @@ import type { SlashCommandState } from './slash-commands/types';
 import type { WikiLinkState } from './wiki-link/WikiLinkExtension';
 import { WikiLinkExtension, wikiLinkAt } from './wiki-link/WikiLinkExtension';
 import { WikiLinkAutocomplete } from './wiki-link/WikiLinkAutocomplete';
+import { isMenuPress } from './menu-press';
 import { WikiLinkClickExtension, WIKI_LINK_REFRESH } from './wiki-link/WikiLinkClickExtension';
 import { WikiLinkDisambiguation } from './wiki-link/WikiLinkDisambiguation';
 import { drawnAsMissing } from './wiki-link/resolve-wiki-link';
@@ -416,6 +417,7 @@ export function NotesEditor({ content, readOnly = false, onDirty, placeholder, c
       },
       // Intercept clicks on anchors at the ProseMirror level
       handleClick: (view, pos, event) => {
+        if (isMenuPress(event)) return false;
         const target = event.target as HTMLElement;
         const anchor = target.closest('a');
         const href = anchor?.getAttribute('href');
@@ -430,9 +432,12 @@ export function NotesEditor({ content, readOnly = false, onDirty, placeholder, c
         // handles it, else a new tab. ProseMirror acts on mouseup, before the document's
         // click capture, which skips editable links for this reason.
         if (href && isUrl(href)) {
+          // A modifier or middle click is the user asking for the browser, as everywhere else. In a
+          // read-only note the link is live and the browser opens it by itself.
+          const browser = event.button === 1 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey;
+          if (browser && !view.editable) return false;
           event.preventDefault();
-          // A modifier click is the user asking for the browser, as everywhere else.
-          if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) openInDefaultBrowser(href);
+          if (browser) openInDefaultBrowser(href);
           else openExternalLink(href);
           return true;
         }

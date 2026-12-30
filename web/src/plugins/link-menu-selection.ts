@@ -19,6 +19,8 @@ interface PressSnapshot extends PressSelection {
 export interface PressSelectionKeeper {
   /** Capture-phase pointerdown (or mousedown) on the document. */
   press(e: Pick<MouseEvent, 'button' | 'ctrlKey'>): void
+  /** Whether what is selected now is the user's own selection, not the word this press selected. */
+  own(): boolean
   /** The link menu took the gesture: undo the selection the press made. True when it did. */
   settle(): boolean
 }
@@ -36,6 +38,11 @@ export function createPressSelectionKeeper(
       const ranges: Range[] = []
       if (selection) for (let i = 0; i < selection.rangeCount; i++) ranges.push(selection.getRangeAt(i).cloneRange())
       pressed = { text: selection && !selection.isCollapsed ? selection.toString() : '', at: now(), ranges }
+    },
+    own() {
+      const selection = getSelection()
+      const live = selection && !selection.isCollapsed ? selection.toString() : ''
+      return live !== '' && !!selectionForGesture(live, pressed, now())
     },
     settle() {
       const snapshot = pressed

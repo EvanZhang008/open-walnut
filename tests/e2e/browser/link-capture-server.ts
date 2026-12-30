@@ -5,7 +5,7 @@
  * plugins by design. This one LINKS the hand-written fixture plugin
  * (fixtures/link-capture-plugin, which opens `https://*.chat.example.com/archives/*`)
  * into a throwaway data home, seeds one task whose description and session carry chat
- * permalinks and other links, and starts the real server with Vite in front.
+ * permalinks and other links, and starts the real server on the run's build of the front end.
  *
  * Never :3456 and never the developer's data: OPEN_WALNUT_HOME, HOME and the daemon
  * dirs all point inside one temp directory that is removed on shutdown.
@@ -161,36 +161,41 @@ await fs.symlink(
 )
 
 const { startServer, stopServer } = await import('../../../src/web/server.js')
-const apiServer = await startServer({ port: 0, dev: true })
-const apiAddress = apiServer.address()
-if (!apiAddress || typeof apiAddress === 'string') throw new Error('Link capture fixture did not bind a TCP port')
-const apiTarget = `http://127.0.0.1:${apiAddress.port}`
-
-const { createServer: createViteServer } = await import('vite')
-// See time-app-server.ts: the proxy restates its own pages' origin as the API target.
-const { restateOwnOrigin } = await import('../../../web/dev-proxy-origin.js')
-const viteServer = await createViteServer({
-  root: path.join(repoRoot, 'web'),
-  // Its own dependency cache, as test-server.ts: a shared one is re-optimized under it.
-  cacheDir: path.join(tmpBase, 'vite-cache'),
-  server: {
-    host: '127.0.0.1',
-    port,
-    strictPort: true,
-    proxy: {
-      '/api': { target: apiTarget, changeOrigin: true, configure: (proxy) => restateOwnOrigin(proxy, apiTarget) },
-      '/ws': { target: apiTarget.replace(/^http/, 'ws'), ws: true, configure: (proxy) => restateOwnOrigin(proxy, apiTarget) },
+// The run's own build of the front end (test-spa.ts), as test-server.ts: a first page load on Vite's dev
+// server took over 4 minutes on a busy host. PW_DEV_SPA=1 has no build and gets Vite.
+const builtSpa = process.env.PW_BUILT_SPA === '1'
+const apiServer = await startServer({ port: builtSpa ? port : 0, dev: !builtSpa })
+let viteServer: import('vite').ViteDevServer | undefined
+if (!builtSpa) {
+  const apiAddress = apiServer.address()
+  if (!apiAddress || typeof apiAddress === 'string') throw new Error('Link capture fixture did not bind a TCP port')
+  const apiTarget = `http://127.0.0.1:${apiAddress.port}`
+  const { createServer: createViteServer } = await import('vite')
+  // See time-app-server.ts: the proxy restates its own pages' origin as the API target.
+  const { restateOwnOrigin } = await import('../../../web/dev-proxy-origin.js')
+  viteServer = await createViteServer({
+    root: path.join(repoRoot, 'web'),
+    // Its own dependency cache, as test-server.ts: a shared one is re-optimized under it.
+    cacheDir: path.join(tmpBase, 'vite-cache'),
+    server: {
+      host: '127.0.0.1',
+      port,
+      strictPort: true,
+      proxy: {
+        '/api': { target: apiTarget, changeOrigin: true, configure: (proxy) => restateOwnOrigin(proxy, apiTarget) },
+        '/ws': { target: apiTarget.replace(/^http/, 'ws'), ws: true, configure: (proxy) => restateOwnOrigin(proxy, apiTarget) },
+      },
     },
-  },
-  logLevel: 'warn',
-})
-await viteServer.listen()
+    logLevel: 'warn',
+  })
+  await viteServer.listen()
+}
 
 const fixture = { port, home: tmpBase, taskId: TASK, sessionId: SID, links: LINKS }
 console.log(`LINK_CAPTURE_READY ${JSON.stringify(fixture)}`)
 
 const shutdown = async () => {
-  await viteServer.close().catch(() => {})
+  await viteServer?.close().catch(() => {})
   await stopServer()
   try {
     const { localDaemon } = await import('../../../src/providers/local-daemon.js')

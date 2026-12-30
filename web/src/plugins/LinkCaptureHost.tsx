@@ -9,11 +9,12 @@
  *     browser, Copy link.
  * A link no plugin takes is untouched, so it keeps the browser's own click and menu.
  * A modifier click (Cmd/Ctrl/Shift/Alt), a middle click, a `download` link, a link
- * being edited, a click in a notes document (its editor opens its own links,
- * NotesEditor.tsx) and anything under `[data-native-link]` stay with the browser too.
+ * being edited, a click (not a right-click) in a notes document (its editor opens its
+ * own links, NotesEditor.tsx) and anything under `[data-native-link]` stay with the browser too.
  *
  * Frames are not reached by these listeners; the surfaces that own a frame forward
- * their links (`openExternalLink`, `showLinkMenu`): the Board and the HTML preview.
+ * their links (`openExternalLink`, `showLinkMenu`): the Board, an interactive
+ * block and the HTML preview.
  */
 import { useCallback, useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
@@ -58,14 +59,15 @@ export function showLinkMenu(href: string, point: ContextMenuPoint): boolean {
  * The anchor a plain click or right-click would act on, or null when it is not ours
  * to take. A click inside a ProseMirror document is the editor's, editable or not: it
  * opens links itself on mouseup (NotesEditor.tsx), and taking the click too would
- * open the link twice.
+ * open the link twice. Its right-click is taken here as anywhere: the editor has no menu.
  */
 export function capturableAnchor(target: EventTarget | null, gesture: 'click' | 'menu'): HTMLAnchorElement | null {
   const el = target instanceof Element ? target : (target as Node | null)?.parentElement ?? null
   const anchor = el?.closest?.('a[href]')
   if (!(anchor instanceof HTMLAnchorElement)) return null
-  if (anchor.isContentEditable || anchor.hasAttribute('download') || anchor.closest('[data-native-link]')) return null
-  if (gesture === 'click' && anchor.closest('.ProseMirror')) return null
+  if (anchor.hasAttribute('download') || anchor.closest('[data-native-link]')) return null
+  const inEditor = anchor.closest('.ProseMirror') !== null
+  if (gesture === 'click' ? inEditor || anchor.isContentEditable : anchor.isContentEditable && !inEditor) return null
   return anchor
 }
 
@@ -147,11 +149,13 @@ export function LinkCaptureHost() {
       if (!anchor) return
       const found = findLinkHandler(anchor.href)
       if (!found) return
+      // Text selected in a document being edited: the browser's own menu has its Cut, Copy and Paste.
+      if (anchor.isContentEditable && keeper.own()) return
       e.preventDefault()
       e.stopPropagation()
       // WebKit has already selected the link's word; that is not the user's selection.
       keeper.settle()
-      setMenu({ point: { x: e.clientX, y: e.clientY }, url: found.url, handler: found.handler, returnFocus: anchor })
+      setMenu({ point: { x: e.clientX, y: e.clientY }, url: found.url, handler: found.handler, returnFocus: anchor.closest<HTMLElement>('.ProseMirror[contenteditable="true"]') ?? anchor })
     }
     const keeper = createPressSelectionKeeper(() => window.getSelection())
     const onPress = (e: PointerEvent) => keeper.press(e)
