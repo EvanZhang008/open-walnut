@@ -87,6 +87,9 @@ function cardOf(w: Walk, c: Card) {
       message(msgId(w, c, 1), 1, min + 5, `What do we need for: ${TITLES[c].toLowerCase()}?`, 'Two hours, a ladder, and the long shears from the shed. The neighbour lends the ladder on Saturdays.', c === 'decide' || c === 'split' || c === 'close'),
       message(msgId(w, c, 2), 2, min, 'And who can help?', 'Sam is free on Saturday morning and brings gloves for both of us.', c === 'decide' || c === 'close'),
     ],
+    // He acknowledged this card at its first answer: a split closes what it leaves only where a record says he acted on it, and the
+    // question he typed in the chat after it is none (src/core/org/threads-model.ts ackReaction, thread-view.ts readsWhatCameBefore).
+    ...(c === 'split' ? { reactedAt: at(min + 3) } : {}),
     ...(c === 'close' ? { opener: { from: 'node', text: NEWS, at: at(min - 3), req: 3, round: 'A', replies: [{ name: 'A1', kind: 'update', text: NEWS, at: at(min - 3), filedAt: at(min - 3), from: 'opener' }] } } : {}),
     ...(c === 'decide' ? {
       state: 'needs', needsAt: at(min - 1), askId: `ask-0000000e${w.tag}`, ask: 'Which day do we plant the tulips?',
