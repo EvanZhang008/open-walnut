@@ -4141,7 +4141,7 @@ export interface EngineSwitchState {
   /** What the move carried, one plain line per piece (describeMovedWork). */
   moved?: string[];
   /** The task's files as records: what the move carried and what stayed, with why (transfer/move-files.ts). */
-  files?: import('./transfer/move-files.js').MoveFiles;
+  files?: import('./sessions/task-record-types.js').MoveFiles;
   /** The folders on the new host the work returned into, the copies it had left there (a move back). */
   returned_into?: string[];
   /** The move carries Claude Code's own records of the session's folder too (transfer/engine-records.ts):

@@ -27,6 +27,7 @@ import { thisMachine } from '../own-machine.js';
 import { folderRecord, nodeRecord } from '../sessions/folder-record.js';
 import { LOCAL_HOST, normalizeHost } from './planner.js';
 import { FIRST_STEP_LINK_WAIT_MS, withLinkWait } from './link-wait.js';
+import { releaseMoveLater } from './release-later.js';
 
 export interface UnstartedMove {
   state: 'placed';
@@ -91,7 +92,7 @@ async function checkoutThere(task: Task, cwd: string, from: string, to: string, 
     const { pathsOnHost } = await import('../hosts/named-paths.js');
     return { cwd: made.cwd === made.dest || (await pathsOnHost(to, [made.cwd]))?.present.length ? made.cwd : made.dest };
   } finally {
-    void import('./pack-cleanup.js').then((m) => m.releaseMove({ moveId, sourceHost: from, targetHost: to, waiting })).catch(() => { /* the sweep's */ });
+    releaseMoveLater({ moveId, sourceHost: from, targetHost: to, waiting });
   }
 }
 
@@ -263,7 +264,7 @@ async function place(task: Task, host: string, switchId: string, progress: Switc
   let waiting: readonly string[] = [];
   let taken: readonly string[] = [];
   const release = () => {
-    if (from !== host) void import('./pack-cleanup.js').then((m) => m.releaseMove({ moveId, sourceHost: from, targetHost: host, waiting })).catch(() => { /* the sweep's */ });
+    if (from !== host) releaseMoveLater({ moveId, sourceHost: from, targetHost: host, waiting });
   };
   const at = (cwd: string | undefined, moved: string[], workspace?: Task['workspace'], copyOf?: UnstartedMove['copyOf']) => ({
     own, ...(workspace ? { workspace } : {}), release,

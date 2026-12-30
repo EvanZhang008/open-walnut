@@ -92,3 +92,17 @@ describe('who may use the default home without naming it', () => {
     ['the CLI with a name Walnut does not read', { env: { WALNUT_HOME: '/tmp/trial' } }],
   ])('not %s', (_who, over) => { expect(unnamedHomeRefusal(ask(over))).toContain('Walnut did not start') })
 })
+
+describe('an inline script of the repository', () => {
+  // Code given with -e has no program of its own, so it is refused like any other: on 2026-12-30 the step of
+  // build-daemon.sh that records what it built stopped that way, and the tests that read the record failed.
+  it('that loads Walnut modules names a data folder', () => {
+    const scripts = spawnSync('git', ['ls-files', '--', 'scripts', '.github', 'package.json'], { cwd: ROOT, encoding: 'utf8' }).stdout
+      .split('\n').filter((f) => /\.(sh|ya?ml|json)$/.test(f))
+    const inline = scripts.flatMap((f) => fs.readFileSync(path.join(ROOT, f), 'utf8').split('\n').map((line, i) => ({ at: `${f}:${i + 1}`, line })))
+      .filter(({ line }) => /\s(-e|--eval)\s/.test(line) && /(import|require)\(\\?['"]\.\/(src|tests|scripts)\//.test(line))
+    expect(inline.length).toBeGreaterThan(1)
+    // SBX (scripts/leader-switch/real/mac/prepare.sh) starts it in an environment that names one.
+    expect(inline.filter(({ line }) => !/OPEN_WALNUT_HOME=|\bSBX /.test(line)).map(({ at }) => at)).toEqual([])
+  })
+})

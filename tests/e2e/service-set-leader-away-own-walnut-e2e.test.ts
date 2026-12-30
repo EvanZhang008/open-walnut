@@ -103,6 +103,10 @@ function probes(dir: string): Probe[] {
     .map((d) => ({ dir: d, at: Number(read(d, 'at')) * 1000, which: read(d, 'which'), status: read(d, 'status'), needs: read(d, 'needs'), hub: read(d, 'hub') }))
     .sort((a, b) => a.at - b.at)
 }
+/** An answer's JSON; one that is none fails with its own words. */
+const parsed = (text: string): unknown => {
+  try { return JSON.parse(text) } catch { throw new Error(`no JSON answer: ${text}`) }
+}
 const show = (label: string, v: unknown) => process.stdout.write(`${LABEL}: ${label} ${JSON.stringify(v).slice(0, 3000)}\n`)
 
 describe.skipIf(!BOUND)('a service set\'s host with its leader away reaches only its own Walnut', () => {
@@ -218,11 +222,11 @@ describe.skipIf(!BOUND)('a service set\'s host with its leader away reaches only
       expect(p!.which).toBe(shim)
       for (const answer of [p!.status, p!.needs, p!.hub]) expect(answer).not.toContain(OTHER)
       const ownAway = { role: 'replica', leader: { answers: false }, away: { leader: 'away' } }
-      expect(JSON.parse(p!.status), p!.status).toMatchObject(ownAway)
-      expect(JSON.parse(p!.needs), p!.needs).toMatchObject({ ok: false, error: { code: expect.stringMatching(/^(needs_leader|hub_unreachable)$/) } })
+      expect(parsed(p!.status), p!.status).toMatchObject(ownAway)
+      expect(parsed(p!.needs), p!.needs).toMatchObject({ ok: false, error: { code: expect.stringMatching(/^(needs_leader|hub_unreachable)$/) } })
       // The set's own CLI, named by its path and given no address: answered by the set's own Walnut too.
       // A trigger test's check may name no daemon dir: then it sends nothing at all (the gate's refusal).
-      if (hub && !(kind === 'test' && p!.hub.includes('no OPEN_WALNUT_API_URL'))) expect(JSON.parse(p!.hub || 'null'), p!.hub).toMatchObject(ownAway)
+      if (hub && !(kind === 'test' && p!.hub.includes('no OPEN_WALNUT_API_URL'))) expect(parsed(p!.hub || 'null'), p!.hub).toMatchObject(ownAway)
     })
   }
 

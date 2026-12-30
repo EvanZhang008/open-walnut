@@ -78,6 +78,7 @@ import {
   owedLine, unansweredPersonWords,
 } from './engine-switch-context.js';
 import { transcriptPointer } from './transcript-pointer.js';
+import { releaseMoveLater } from '../transfer/release-later.js';
 
 /** How long a switch waits to read what a failed start's session still owes the user. */
 const OWED_READ_MS = 5_000;
@@ -1253,9 +1254,9 @@ async function handOver(
   // The work is set up there and backed up here: what carried it leaves both hosts, in its own time.
   if (state.move && prepared.clearable) {
     const { waiting } = prepared.clearable;
-    void import('../transfer/pack-cleanup.js').then((m) => m.releaseMove({
+    releaseMoveLater({
       moveId: `xf-${state.id.replace(/^es-/, '')}`, sourceHost: normalizeHost(old.host), targetHost: host, waiting,
-    })).catch(() => { /* the sweep's */ });
+    });
   }
   return {
     state: 'done', taskId, switchId: state.id, fromSessionId: old.claudeSessionId, sessionId, engine, host,

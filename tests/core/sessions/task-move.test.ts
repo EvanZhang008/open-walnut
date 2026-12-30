@@ -3311,7 +3311,8 @@ describe('task_move takes along what was running', () => {
     await withDevServer(sid);
     W.failStart = true;
     await expect(requestEngineSwitch({ taskId, engine: 'claude', host: 'cloud', message: '', source: 'ui', when: 'now' })).rejects.toBeTruthy();
-    await new Promise((r) => { setTimeout(r, 1_500); });
+    // A notice this failure started, if any, is under way by now (engine-switch.ts fail): it ends before the queue is read.
+    await Promise.all(keptWork('moveCutNotice').running);
     expect((await getStore()).queues[sid] ?? []).toEqual([]);
     expect((await getTask(taskId)).phase).toBe('COMPLETE');
   }, 120_000);
@@ -3611,7 +3612,7 @@ describe('task_move of every kind of task', () => {
     // Not where the session is to set up the task's own work, which has that name.
     expect(r.body.cwd).toBe(`${W.homes.cloud}/tasks/${task.id}/marina-2`);
     // Every pack that is over leaves in the background: this one is still read.
-    await new Promise((done) => setTimeout(done, 1_000));
+    await Promise.all(keptWork('movePacksRelease').running);
     expect(fs.existsSync(path.join(pack![0].replace(/^~/, W.homes.cloud), 'repo.bundle'))).toBe(true);
 
     await recordRepoPath('cloud', repoKey(URL, 'marina'), targetBase);

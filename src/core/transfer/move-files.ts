@@ -3,18 +3,12 @@
  * One source for both: the look before a move (work-look.ts), the outcome on the task
  * (Task.engine_switch.files) and the lines the new session reads (describePiece).
  */
+import type { FileStays, MoveFiles } from '../sessions/task-record-types.js';
 import type { PackMeta } from './daemon-transfer-client.js';
 import type { Stay } from '../../providers/transfer-stays-core.js';
 import type { SetUpRefs } from '../../providers/transfer-refs-core.js';
 
-/** `again`: made again on the new host by an install or a build. */
-export interface FileGoes { code: 'repository' | 'folder' | 'files'; words: string; names?: string[]; count?: number; bytes?: number }
-export interface FileStays {
-  /** The pack's reasons (transfer-stays-core.ts), then the plan's: another writer's changes, a shared checkout, a folder that never rides. */
-  code: Stay['why'] | 'others' | 'shared' | 'folder';
-  words: string; names?: string[]; count?: number; bytes?: number; why: string; again?: true;
-}
-export interface MoveFiles { goes: FileGoes[]; stays: FileStays[] }
+export type { FileGoes, FileStays, MoveFiles } from '../sessions/task-record-types.js';
 
 export const count = (n: number, one: string, many = `${one}s`): string => `${n} ${n === 1 ? one : many}`;
 export function size(bytes: number): string {

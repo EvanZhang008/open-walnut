@@ -51,6 +51,8 @@ export const AWAY_TASK_READS: Readonly<Record<string, AwayTaskReadDecision>> = {
   'GET /api/v1/tasks/:id/threads-watched': { answer: 'leader', why: MADE_HERE },
   // The seen marks of a node's thread cards (core/org/card-seen-store.ts, WALNUT_HOME/org/card-seen.json): the Mac's store, as its threads.
   'GET /api/v1/tasks/:id/card-seen': { answer: 'leader', why: MADE_HERE },
+  'GET /api/v1/tasks/:id/move-check': { answer: 'leader', why: 'the look at the target host goes over the main machine\'s links, and a move runs there only' },
+  'GET /api/v1/tasks/:id/move-files': { answer: 'leader', why: 'the task\'s files are read where it runs, over the main machine\'s links, and a move runs there only' },
   'GET /api/v1/tasks/:id/transfer-options': { answer: 'leader', why: MADE_HERE },
   // ── Task lists and aggregates ──
   'GET /api/tasks/enriched': { answer: 'host', why: `the console's enriched list: ${ROW}; the Mac's route adds no session enrichment here either` },

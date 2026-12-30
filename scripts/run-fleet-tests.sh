@@ -29,7 +29,7 @@ EOF
 fi
 
 if [ "${1:-}" = "clean" ]; then
-  bun --eval "const d = await import('./tests/fleet/docker.ts'); const swept = await d.sweep(); const images = await d.removeImages(); console.log(JSON.stringify({ swept, images }))"
+  OPEN_WALNUT_HOME="$PWD/dist/no-home" bun --eval "const d = await import('./tests/fleet/docker.ts'); const swept = await d.sweep(); const images = await d.removeImages(); console.log(JSON.stringify({ swept, images }))"
   exit 0
 fi
 

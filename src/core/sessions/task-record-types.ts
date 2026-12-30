@@ -219,3 +219,14 @@ export interface LastWords {
   at: string;
   session_id: string;
 }
+
+// ../transfer/move-files.ts
+
+/** `again`: made again on the new host by an install or a build. */
+export interface FileGoes { code: 'repository' | 'folder' | 'files'; words: string; names?: string[]; count?: number; bytes?: number }
+export interface FileStays {
+  /** The pack's reasons (transfer-stays-core.ts), then the plan's: another writer's changes, a shared checkout, a folder that never rides. */
+  code: 'secret' | 'ignored' | 'rebuild' | 'large' | 'failed' | 'others' | 'shared' | 'folder';
+  words: string; names?: string[]; count?: number; bytes?: number; why: string; again?: true;
+}
+export interface MoveFiles { goes: FileGoes[]; stays: FileStays[] }

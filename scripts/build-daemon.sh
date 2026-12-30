@@ -661,7 +661,8 @@ fi
 # tests (a published package), writes none.
 HOST_DAEMON="daemon-$(uname -s | tr '[:upper:]' '[:lower:]')-$(uname -m | sed -e 's/aarch64/arm64/' -e 's/x86_64/x64/')"
 if [ "$SIDECARS_ONLY" != 1 ] && [ -f "$OUTDIR/$HOST_DAEMON.version" ] && [ -f tests/e2e/fixtures/budget-artifacts.ts ]; then
-  BUDGET_MANIFEST_DIR="$OUTDIR" "$BUN" -e "const m = await import('./tests/e2e/fixtures/budget-artifacts.ts'); m.writeBudgetManifest(process.env.BUDGET_MANIFEST_DIR)" \
+  # It reads no data folder; code given with -e names one all the same (src/lib/unnamed-home.ts).
+  OPEN_WALNUT_HOME="$OUTDIR/no-home" BUDGET_MANIFEST_DIR="$OUTDIR" "$BUN" -e "const m = await import('./tests/e2e/fixtures/budget-artifacts.ts'); m.writeBudgetManifest(process.env.BUDGET_MANIFEST_DIR)" \
     || echo "build-daemon.sh: the budget E2E manifest was not written; those tests will say so." >&2
 fi
 

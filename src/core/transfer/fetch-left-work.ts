@@ -24,6 +24,7 @@ import { thisMachine } from '../own-machine.js';
 import { LOCAL_HOST, normalizeHost } from './planner.js';
 import { interruptedByShutdown } from '../server-stopping.js';
 import { homeWritesStopped } from '../../lib/leader-clocks.js';
+import { releaseMoveLater } from './release-later.js';
 
 /** Tries again by itself after a connect: the old session is still ending, a move runs, a copy failed. */
 const AGAIN_MS = 2 * 60_000;
@@ -122,12 +123,12 @@ async function fetchOne(old: SessionRecord): Promise<FetchOutcome> {
     // What it had set up stays: a folder somebody may have looked into is never removed. The session is told of it with the rest.
     await begun;
     if (interruptedByShutdown(err)) throw err;
-    void import('./pack-cleanup.js').then((m) => m.releaseMove({ moveId, sourceHost: from, targetHost: to, waiting: [] })).catch(() => { /* the sweep's */ });
+    releaseMoveLater({ moveId, sourceHost: from, targetHost: to, waiting: [] });
     await show(old, { state: 'failed', words: `They did not come: ${errClause(err)}. Tried again by itself, and when that computer connects next.` });
     throw err;
   });
   await begun;
-  void import('./pack-cleanup.js').then((m) => m.releaseMove({ moveId, sourceHost: from, targetHost: to, waiting: work.waiting })).catch(() => { /* the sweep's */ });
+  releaseMoveLater({ moveId, sourceHost: from, targetHost: to, waiting: work.waiting });
   const arrived = { state: 'arrived' as const, arrived_at: new Date().toISOString() };
   // What an install, a build or the remote gives again is no loss.
   if (!work.pieces.length && work.files.stays.every((s) => s.again)) {

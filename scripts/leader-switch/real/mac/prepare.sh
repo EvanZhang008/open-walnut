@@ -71,7 +71,7 @@ sleep 2
 # bun to load a file of the account first (BUN_OPTIONS, Walnut's kill guard), which the profile denies, so no bun started and three
 # checks failed on that alone (run 6aeaf8). No try below signals a process.
 SBX() {
-  /usr/bin/env -i HOME="$ROOT/machine" TMPDIR="$ROOT/tmp" PATH="$ROOT/bin:/usr/bin:/bin" XDG_STATE_HOME="$ROOT/machine/.local/state" XDG_DATA_HOME="$ROOT/machine/.local/share" XDG_CONFIG_HOME="$ROOT/machine/.config" XDG_CACHE_HOME="$ROOT/machine/.cache" WALNUT_DAEMON_DIR="$ROOT/run/agent-daemon-dir" WALNUT_REHEARSAL_ROOT="$ROOT" \
+  /usr/bin/env -i HOME="$ROOT/machine" TMPDIR="$ROOT/tmp" PATH="$ROOT/bin:/usr/bin:/bin" XDG_STATE_HOME="$ROOT/machine/.local/state" XDG_DATA_HOME="$ROOT/machine/.local/share" XDG_CONFIG_HOME="$ROOT/machine/.config" XDG_CACHE_HOME="$ROOT/machine/.cache" WALNUT_DAEMON_DIR="$ROOT/run/agent-daemon-dir" WALNUT_REHEARSAL_ROOT="$ROOT" OPEN_WALNUT_HOME="$ROOT/machine/.open-walnut" \
     /usr/bin/sandbox-exec -f "$SB" "$@"
 }
 # A program the sandbox allows runs under it now: a denial counts only beside it, for a sandbox that does not start denies nothing.
