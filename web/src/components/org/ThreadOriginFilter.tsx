@@ -35,18 +35,23 @@ export interface ThreadOriginPick {
   onlyGroups: <T extends OrgThread>(groups: Record<ThreadGroup, T[]>) => Record<ThreadGroup, T[]>;
 }
 
+/** The lists narrowed to what `shows` leaves; as they are when it leaves `all`. Made here, not in a render, so it keeps none alive (useLeanCallback.ts). */
+export function onlyShown(shows: (t: OrgThread) => boolean, all: boolean): Pick<ThreadOriginPick, 'only' | 'onlyGroups'> {
+  const only = <T extends OrgThread>(xs: T[]): T[] => (all ? xs : xs.filter(shows));
+  return { only, onlyGroups: (groups) => (all ? groups : Object.fromEntries(Object.entries(groups).map(([g, xs]) => [g, only(xs)])) as typeof groups) };
+}
+
+function originPick(choices: OriginChoice[] | null, pick: string, setPick: (pick: string) => void): ThreadOriginPick {
+  const shows = (t: OrgThread): boolean => fromOrigin(t, pick);
+  return { choices, pick, setPick, shows, showOne: () => setPick(ORIGIN_ALL), ...onlyShown(shows, pick === ORIGIN_ALL) };
+}
+
 /** The filter of `node`'s Threads over `threads`, counting the ones that still need him (`listed`: thread-needs-him.ts; the sweep off, the ones the view draws for him). */
 export function useThreadOrigin(node: string, threads: readonly OrgThread[] | null, listed: ReadonlySet<string>): ThreadOriginPick {
   const [kept, setPick] = usePageViewOf('org', 'threads.origin', node, ORIGIN_ALL, isPick);
   const choices = useMemo(() => originChoices(threads ?? [], listed), [threads, listed]);
   const pick = shownOrigin(kept, choices);
-  return useMemo(() => {
-    const only = <T extends OrgThread>(xs: T[]): T[] => (pick === ORIGIN_ALL ? xs : xs.filter((t) => fromOrigin(t, pick)));
-    const onlyGroups = <T extends OrgThread>(groups: Record<ThreadGroup, T[]>): Record<ThreadGroup, T[]> => (pick === ORIGIN_ALL
-      ? groups
-      : Object.fromEntries(Object.entries(groups).map(([g, xs]) => [g, only(xs)])) as Record<ThreadGroup, T[]>);
-    return { choices, pick, setPick, only, onlyGroups, shows: (t: OrgThread) => fromOrigin(t, pick), showOne: () => setPick(ORIGIN_ALL) };
-  }, [choices, pick, setPick]);
+  return useMemo(() => originPick(choices, pick, setPick), [choices, pick, setPick]);
 }
 
 /** `counts`: each says how many threads of it need him; not over a list of conversations, whose number is another (time-needs.ts). */

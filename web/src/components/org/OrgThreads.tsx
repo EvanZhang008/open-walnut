@@ -75,7 +75,7 @@ import { useThreadTasks } from './thread-tasks';
 import { pickBrings, SeenElsewhere, threadOrigin } from './thread-origin';
 import { ThreadOriginFilter, useThreadOrigin } from './ThreadOriginFilter';
 import { PlacesColumn, PlacesFoot, PlacesKey, usePlacesSeat, type OnPlaces } from './ThreadPlaces';
-import { placeViewer, useThreadPlaces } from './useThreadPlaces';
+import { pickOf, placeViewer, useThreadPlaces } from './useThreadPlaces';
 import { ThreadState } from './ThreadState';
 import { CardHeadName, useCardNames, useConversations, useHeadBadge, useHeadStatus, useHeadLine, useStayHeld, useStayLive } from './ConversationStatus';
 import { ThreadIdMark } from './ThreadIdMark';
@@ -1081,7 +1081,7 @@ function OrgThreadsCards({ name, owner, state: given, tasks, onFollowUp, now: no
   const flatDrawn = drawn.flat;
   // His choice stands the list at its start, once its rows are the chosen ones: a card of the old rows taken for the first would hold him in the middle.
   const chose = useRef(false);
-  const onPlaces: OnPlaces = (next) => { if (places) hold.feed?.land(places.choose(next)); chose.current = true; };
+  const onPlaces: OnPlaces = (next) => { if (!places) return; hold.feed?.land(places.choose(next)); chose.current = pickOf(next) !== places.pick; };
   useLayoutEffect(() => { if (chose.current) listToTop(rootRef.current); chose.current = false; }, [origin.pick]);
   const nonePlaced = !!places && places.pick !== 'all' && all !== null && !all.some((t) => !t.closed && places.shows(t));
   const waitingHidden = waitingOn(flatDrawn.hidden, waiting);

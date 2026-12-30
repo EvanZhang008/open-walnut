@@ -12,9 +12,8 @@ import type { OrgThread } from '@/api/org-threads';
 import { useExperimental } from '@/hooks/useExperimental';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { usePageViewOf } from '@/utils/view-memory';
-import type { ThreadGroup } from '@open-walnut/thread-groups';
 import type { ServedStatus5 } from './conversation-status';
-import type { ThreadOriginPick } from './ThreadOriginFilter';
+import { onlyShown, type ThreadOriginPick } from './ThreadOriginFilter';
 import { NO_CHOICE, choiceShowing, hiddenHere, isPlaceChoice, kidsOf, placeOf, placeShows, placeSteps, placeTree, type Place, type PlaceChoice, type PlaceStep, type PlaceViewer, type PlacedThread } from './thread-places';
 
 export interface ThreadPlaces extends Omit<ThreadOriginPick, 'choices' | 'setPick'> {
@@ -47,6 +46,9 @@ function useAway(on: boolean): boolean {
   }, [on]);
   return away;
 }
+
+/** One word for a choice: the list is another list when it changes. */
+export const pickOf = (c: PlaceChoice): string => (c.only !== null || c.hidden.length > 0 || c.kind !== 'all' ? JSON.stringify([c.only, c.kind, c.hidden]) : 'all');
 
 export function placeViewer(owner: { org_role?: string } | undefined): PlaceViewer {
   return owner?.org_role === 'main' ? 'main' : owner?.org_role === 'lead' ? 'lead' : 'task';
@@ -106,16 +108,14 @@ export function useThreadPlaces(node: string, name: string, viewer: PlaceViewer,
     if (told && memory.offered === null) memory.offered = fits;
     if (fits && (chosen || away)) memory.offered = true;
     if (!memory.offered) return null;
-    const only = <T extends OrgThread>(xs: T[]): T[] => (chosen ? xs.filter(shows) : xs);
     const open = rows.filter((p) => p.needs && !p.closed && placeShows(p.at, { only: null, hidden: choice.hidden }));
     const here = rows.filter((p) => p.needs && !p.closed && placeShows(p.at, choice));
     const many = (xs: readonly PlacedThread[]) => new Set(xs.map((p) => p.id)).size;
     return {
-      viewer, choice, tree, choose, shows, showOne, only,
-      onlyGroups: <T extends OrgThread>(groups: Record<ThreadGroup, T[]>) => (chosen ? Object.fromEntries(Object.entries(groups).map(([g, xs]) => [g, only(xs)])) as Record<ThreadGroup, T[]> : groups),
+      viewer, choice, tree, choose, shows, showOne, ...onlyShown(shows, !chosen),
       total: many(open), decide: many(here.filter((p) => p.decides)), read: many(here.filter((p) => !p.decides)),
       hiddenHere: hiddenHere(rows, choice),
-      pick: chosen ? JSON.stringify([choice.only, choice.kind, choice.hidden]) : 'all',
+      pick: pickOf(choice),
     };
   }, [on, threads, viewer, choice, tree, rows, memory, away, choose, shows, showOne]);
 }

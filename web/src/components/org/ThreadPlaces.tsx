@@ -198,11 +198,13 @@ export function PlacesKey({ node, p, seat, onPlaces }: { node: string; p: Thread
 export function PlacesFoot({ p, empty, onPlaces }: { p: ThreadPlaces; empty: boolean; onPlaces: OnPlaces }) {
   const { choice } = p;
   const picked = choice.only !== null || choice.kind !== 'all';
-  if (!p.hiddenHere && !(empty && picked)) return null;
+  if (!p.hiddenHere && !(empty && (picked || choice.hidden.length > 0))) return null;
   return (
     <p className="thread-places-foot" data-testid="thread-places-foot">
       {p.hiddenHere > 0
         ? <><span>{p.hiddenHere} {p.hiddenHere === 1 ? 'thread' : 'threads'} hidden by you.</span><button type="button" className="btn btn-link btn-sm" data-testid="thread-places-show-hidden" onClick={() => onPlaces(showHiddenHere(choice))}>Show them</button></>
+        : !picked
+        ? <><span>Nothing open outside what you hid.</span><button type="button" className="btn btn-link btn-sm" data-testid="thread-places-show-hidden" onClick={() => onPlaces(showHiddenHere(choice))}>Show it</button></>
         : <><span>Nothing open from there now.</span><button type="button" className="btn btn-link btn-sm" onClick={() => onPlaces({ ...choice, only: null, kind: 'all' })}>Show all</button></>}
     </p>
   );

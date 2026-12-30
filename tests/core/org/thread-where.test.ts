@@ -15,6 +15,7 @@ const all = [
   task('loop-a', { project: 'Garden', parent_task_id: 'loop-b' }),
   task('loop-b', { project: 'Garden', parent_task_id: 'loop-a' }),
   task('note', {}),
+  task('attic', { project: 'Attic', parent_task_id: 'vp' }),
 ];
 const p = orgPlaces(all);
 const of = (id: string) => whereOf(p.byId.get(id)!, p);
@@ -28,6 +29,9 @@ describe('where the work of a thread sits', () => {
   it('a project under no VP names none, and a task of no project is in the Inbox', () => {
     expect(of('herbs')).toEqual({ project: 'Garden', leader: { id: 'herbs', title: 'herbs' } });
     expect(of('note')).toEqual({ project: '', leader: { id: 'note', title: 'note' } });
+  });
+  it('work under a VP in a project nobody leads is of that VP', () => {
+    expect(of('attic')).toEqual({ project: 'Attic', vp, leader: { id: 'attic', title: 'attic' } });
   });
   it('an Org node is no leader of itself: a VP is its own level, a lead its project, Main nothing', () => {
     expect(of('vp')).toEqual({ vp });

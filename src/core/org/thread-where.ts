@@ -20,16 +20,18 @@ const isVp = (t: FollowTask): boolean => t.org_role === 'lead' && !!t.org_leads?
 export function whereOf(task: FollowTask, p: OrgPlaces, viewer?: string): ThreadWhere {
   if (task.org_role === 'main') return {};
   if (isVp(task)) return { vp: named(task) };
-  let top = task;
+  let top = task, over: FollowTask | undefined;
   const seen = new Set([task.id]);
   for (let id = task.parent_task_id; id && !seen.has(id); id = top.parent_task_id) {
     seen.add(id);
     const parent = p.byId.get(id);
-    if (!parent || isNode(parent) || id === viewer) break;
+    if (parent && isNode(parent)) over = parent;
+    if (!parent || over || id === viewer) break;
     top = parent;
   }
-  const vp = p.leadOf(top.project);
-  return { project: top.project ?? '', ...(vp && isVp(vp) ? { vp: named(vp) } : {}), ...(isNode(task) ? {} : { leader: named(top) }) };
+  // The VP of its project; a project nobody leads is of the VP the work stands under.
+  const vp = [p.leadOf(top.project), over].find((t) => t && isVp(t));
+  return { project: top.project ?? '', ...(vp ? { vp: named(vp) } : {}), ...(isNode(task) ? {} : { leader: named(top) }) };
 }
 
 /**
