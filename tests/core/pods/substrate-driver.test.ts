@@ -391,6 +391,16 @@ describe('the number of workers', () => {
     f.release(); await closed
   })
 
+  it('keeps the worker a new template makes its first snapshot on, though that is no pod', async () => {
+    const f = fake({ scaling: true })
+    f.actors.set('7717c633-0000-4000-8000-000000000000', { state: 'ACTOR_STATE_RESUMING', worker: 'w1' }); f.pool.replicas = 1
+    await f.driver.tick(); f.clock.t += 11 * MIN; await f.driver.tick()
+    expect(f.pool.replicas).toBe(2)
+    f.workers.set('w2', 'WORKER_STATE_ACTIVE')
+    await f.driver.tick(); await f.settle()
+    expect(f.calls).toEqual([])
+  })
+
   it('leaves the number alone when nobody set it to follow', async () => {
     const f = fake()
     f.actors.set(NAME, { state: 'ACTOR_STATE_SUSPENDED', stored: true })

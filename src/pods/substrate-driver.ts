@@ -218,13 +218,15 @@ export class SubstrateDriver implements PodDriver {
 
   /**
    * A new machine has no image yet, and a pod that opens on it waits a minute for that. So a throwaway
-   * actor runs once on a worker that is free. Substrate picks the worker, one of the free ones.
+   * actor runs once on a worker that is free. Substrate picks the worker, one of the free ones. With no
+   * pod at work there is no spare to ready: a free worker is leaving, or a new template waits for it.
    */
   private async warmOne(): Promise<void> {
     const all = await this.allActors()
     const at = (a: AteActor | undefined) => a?.status?.workerAssignment?.worker?.name
     if (all.some((a) => a.metadata?.name === WARM_UP)) await this.remove(WARM_UP)
     for (const a of all) if (a.status?.state === 'ACTOR_STATE_RUNNING') this.warm.add(at(a))
+    if (!all.some((a) => POD_NAME_RE.test(a.metadata?.name ?? '') && HAS_WORKER.has(a.status?.state ?? ''))) return
     const cold = (await this.workers()).some((w) => w.status?.state === 'WORKER_STATE_ACTIVE' && !this.warm.has(w.metadata?.name) && !all.some((a) => at(a) === w.metadata?.name))
     if (!cold) return
     await this.o.ate(['create', 'actor', WARM_UP, '-a', this.o.atespace, '--template', this.o.template])
@@ -237,12 +239,15 @@ export class SubstrateDriver implements PodDriver {
     } finally { await this.remove(WARM_UP) }
   }
 
-  /** The pods that need a worker now. One whose snapshot is still only on its machine counts: that machine must stay. */
+  /**
+   * Who needs a worker now: the pods, and the actor a new template's first snapshot is made from. One
+   * whose snapshot is still only on its machine counts: that machine must stay.
+   */
   private async need(): Promise<WorkerNeed> {
     const changing = () => [...this.jobs].flatMap(([name, job]) => (job.state === 'closing' ? [] : [name]))
     const names = new Set(changing())
     const need: WorkerNeed = { count: 0, pods: new Set(), nodes: new Set() }
-    const actors = await this.actors()
+    const actors = (await this.allActors()).filter((a) => a.metadata?.name !== WARM_UP)
     // A machine that is gone keeps nobody waiting for its uploads.
     const there = actors.some((a) => this.uploading(a)) ? new Set((await this.workers()).map((w) => w.nodeName)) : new Set()
     for (const a of actors) {
