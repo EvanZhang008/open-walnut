@@ -4,6 +4,8 @@
  *
  * 2026-12-22: the ledger was 1.3 GB of writes a day for 15,000 rows of about 900 bytes: its op ids
  * were random, so each row, and each row the prune took out, had its pages for itself.
+ * 2026-12-30: 2.7 GB a day: the ids are in order, but the rows a month old were not yet, and the prune
+ * took out a day of them at a time.
  */
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import crypto from 'node:crypto'
@@ -13,7 +15,7 @@ import { createMockConstants } from '../../helpers/mock-constants.js'
 vi.mock('../../../src/constants.js', () => createMockConstants('walnut-ledger-cost'))
 
 import { WALNUT_HOME } from '../../../src/constants.js'
-import { LEDGER_TTL_MS, lookupApplied, pruneLedgerStep, recordApplied, _setLedgerFileForTesting } from '../../../src/core/offline-merge/ledger.js'
+import { LEDGER_TTL_MS, lookupApplied, PRUNE_SWEEP_EVERY_MS, recordApplied, runPruneStep, _setLedgerFileForTesting, _stopPruneTimerForTesting } from '../../../src/core/offline-merge/ledger.js'
 import { newCallId, writeOpId } from '../../../src/lib/op-call-id.js'
 import { mintOpId as webMint } from '../../../web/src/api/op-id.js'
 import Database, { type Database as DatabaseType } from '../../../src/lib/sqlite.js'
@@ -48,26 +50,35 @@ const record = (ids: string[]) => {
   return walCost(db).bytes / ids.length
 }
 
-/** The prune of these rows alone, a month on: its own batches take them out. */
-const prune = (ids: string[]) => {
+/** Only these rows are due, the oldest long enough for a sweep: the prune's own batches take them out. */
+const prune = async (ids: string[]) => {
   const due = Date.now() + 5 * LEDGER_TTL_MS
-  db.prepare('UPDATE applied_ops SET applied_at = CASE WHEN op_id IN (SELECT value FROM json_each(?)) THEN ? ELSE ? END').run(JSON.stringify(ids), due - LEDGER_TTL_MS - 1_000, due)
+  db.prepare('UPDATE applied_ops SET applied_at = CASE WHEN op_id IN (SELECT value FROM json_each(?)) THEN ? ELSE ? END').run(JSON.stringify(ids), due - LEDGER_TTL_MS - PRUNE_SWEEP_EVERY_MS - 1_000, due)
   walReset(db)
-  while (pruneLedgerStep(due) === 'more') { /* the next batch */ }
-  return walCost(db).bytes / ids.length
+  _stopPruneTimerForTesting()
+  let bytes = 0
+  for (let n = 1; await runPruneStep(due) === 'more'; n++) if (n % 400 === 0) bytes += walCost(db).bytes
+  return (bytes + walCost(db).bytes) / ids.length
 }
 
 describe('the ledger\'s writes', () => {
-  it('a row under a client\'s id shares its pages with the rows beside it, and so does the prune that takes it out', () => {
+  it('a row under a client\'s id shares its pages with the rows beside it, and so does the prune that takes it out', async () => {
     const clients = Array.from({ length: NEW_ROWS }, (_, n) => (n % 2 ? writeOpId(newCallId(), 'POST', '/api/x', 1) : webMint()))
     const random = Array.from({ length: NEW_ROWS }, (_, n) => randomId(n))
     // Measured with random ids as the control: 92 KB a row beside 37 KB, and 43 KB beside 12 KB to prune.
     const put = { random: record(random), clients: record(clients) }
     expect(put.clients).toBeLessThan(put.random / 2)
     for (const opId of clients) expect(lookupApplied(key(opId))?.status).toBe(200)
-    const pruned = { clients: prune(clients), random: prune(random) }
+    const pruned = { clients: await prune(clients), random: await prune(random) }
     expect(pruned.clients).toBeLessThan(pruned.random / 2)
     expect(db.prepare('SELECT COUNT(*) n FROM applied_ops').get()).toEqual({ n: OLD_ROWS })
     for (const opId of clients) expect(lookupApplied(key(opId))).toBeNull()
-  })
+
+    // Rows with random ids, half of the file due, as a sweep finds them: several leave each page at once.
+    const old = (db.prepare('SELECT op_id FROM applied_ops ORDER BY applied_at').all() as { op_id: string }[]).map((r) => r.op_id)
+    const swept = await prune(old.filter((_, n) => n % 2))
+    console.info(JSON.stringify({ put, pruned, swept }))
+    expect(swept).toBeLessThan(pruned.random / 2)
+    expect(db.prepare('SELECT COUNT(*) n FROM applied_ops').get()).toEqual({ n: OLD_ROWS / 2 })
+  }, 120_000)
 })

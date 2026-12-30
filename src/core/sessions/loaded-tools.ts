@@ -42,8 +42,12 @@ const called = new Map<string, Map<string, number>>();
 /** The sessions whose record this process wrote the names on. */
 const rowWritten = new Set<string>();
 
-/** How long after a call the file is written: a restart loses at most this much. */
-export const SAVE_AFTER_MS = 30_000;
+/**
+ * How long after a call the file is written. A stop writes it at once, and the record holds a session's new
+ * tools, so only a crash loses this much, and of it the order of use. At 30 s the 300 KB file was written
+ * 733 times in a day (2026-12-30).
+ */
+export const SAVE_AFTER_MS = 10 * 60_000;
 let storeFile: string | undefined;
 let saveTimer: ReturnType<typeof setTimeout> | null = null;
 

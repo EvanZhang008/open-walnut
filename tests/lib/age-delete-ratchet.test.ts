@@ -29,8 +29,8 @@ const ROOT = path.resolve(import.meta.dirname, '../..')
 interface Known { turn?: true; drivenBy: string }
 /** `file: table` of every age delete in src/. */
 const KNOWN: Record<string, Known> = {
-  'src/core/offline-merge/ledger.ts: applied_ops': { turn: true, drivenBy: 'its prune timer, a batch at a time after a read ahead on a worker' },
-  'src/core/offline-merge/ledger.ts: create_remap': { turn: true, drivenBy: 'the last batch of the same prune: a few rows at most' },
+  'src/core/offline-merge/ledger.ts: applied_ops': { turn: true, drivenBy: 'its prune timer, a batch at a time, by keys a worker found and read ahead' },
+  'src/core/offline-merge/ledger.ts: create_remap': { turn: true, drivenBy: 'the hourly look of the same prune: a few rows at most' },
   'src/core/session-channel/handed-sessions.ts: session_host_lines': { turn: true, drivenBy: 'its prune timer: rows found on a worker, deleted by id' },
   'src/core/session-channel/handed-sessions.ts: session_host_hands': { drivenBy: 'each start handed to a host (handStart), in that write: a day of hands, a handful of rows' },
   'src/core/org/host-held-lines.ts: session_host_held': { drivenBy: 'sweepStore: after the first read of the held rows, then at most once an hour inside a write of held rows: a day of rows' },

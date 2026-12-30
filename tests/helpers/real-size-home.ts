@@ -565,13 +565,13 @@ export async function fillLedger(rows: number, due: number): Promise<string> {
   // The rows of the last 30 days through the module (its prune finds none of them due)...
   for (let i = due; i < rows; i++) ledger.recordApplied(key(i), outcome(), now - Math.floor(r() * 29.9 * day))
   const file = path.join(WALNUT_HOME, 'cache', 'applied-ops.sqlite')
-  // ...and the ones past the cutoff beside it, as an hour of writes that aged out since the last prune.
+  // ...and the ones past the cutoff beside it, the first of them long enough for a sweep of the prune to begin.
   const db = new Database(file)
   const put = db.prepare('INSERT INTO applied_ops (host_key, home, op_id, rev, applied_at, outcome) VALUES (?, ?, ?, 1, ?, ?)')
   db.transaction(() => {
     for (let i = 0; i < due; i++) {
       const k = key(i)
-      put.run(k.hostKey, k.home, k.opId, now - 30 * day - 1 - Math.floor(r() * 3_600_000), JSON.stringify(outcome()))
+      put.run(k.hostKey, k.home, k.opId, now - (i ? 30 : 61) * day - 1 - Math.floor(r() * 3_600_000), JSON.stringify(outcome()))
     }
   })()
   db.close()

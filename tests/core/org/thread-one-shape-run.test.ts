@@ -35,6 +35,7 @@ import { _resetThreadsBackendForTesting, useThreadsDb } from '../../../src/core/
 import { _dropThreadsCacheForTesting, _forgetThreadsSyncForTesting, _setThreadsExportEveryForTesting, flushThreadsExports } from '../../../src/core/org/threads-sync.js'
 import * as store from '../../../src/core/org/threads-store.js'
 import { _forgetNumberMarks } from '../../../src/core/org/thread-numbers.js'
+import { diskWritesSince, diskWritesTotals } from '../../../src/core/observability/disk-writes.js'
 import { _atNodeWriteForTesting, BEFORE_DIR, runOneShape, takeOneShapeBack, type BackReport, type ShapeReport } from '../../../src/core/org/thread-one-shape-run.js'
 import type { ShapeStep } from '../../../src/core/org/thread-one-shape-steps.js'
 import { MADE_UP_WORDS, madeUpThread, seeded } from '../../helpers/made-up-threads.js'
@@ -425,6 +426,58 @@ describe.each([['the JSON files', false], ['the Threads database', true]] as con
     expect((await undo('words_and_decision')).messages.kept_as_now).toBe(0)
     expect(await stored()).toEqual(first)
     expect((await undo('told')).step).toBe('told')
+    expect(await stored()).toEqual(old)
+  })
+
+  // 2026-12-30: each note of a node wrote run.json whole, every node in it: 440 MB a run on 300 nodes.
+  it('a run writes its whole notes three times, however many nodes it has, and a line for each other note', async () => {
+    await lay(made(18))
+    const dry = await runOneShape({ dryRun: true })
+    const since = diskWritesTotals()
+    await runOneShape({ dryRunAt: dry.at })
+    const wrote = Object.fromEntries(diskWritesSince(since).filter((w) => w.kind.startsWith('threads-before-wip/run.')).map((w) => [w.kind.split('/')[1], w.writes]))
+    // Each node is noted twice, before its write and after: the first of a run whole, and the end of it.
+    expect(wrote).toEqual({ 'run.json': 2, 'run.steps.jsonl': 2 * NODES.length - 1 })
+    expect(await fsp.readdir(path.join(WALNUT_HOME, BEFORE_DIR))).not.toContain('run.steps.jsonl')
+  })
+
+  it('a run cut short with its lines not yet in the whole file, the last one torn, goes on and is taken back whole', async () => {
+    const nodes = made(19)
+    await lay(nodes)
+    const old = await stored(), dry = await runOneShape({ dryRun: true }), dir = path.join(WALNUT_HOME, BEFORE_DIR)
+    let lines = '', whole = ''
+    _atNodeWriteForTesting(async (side, n) => {
+      if (n !== 'bed-c' || side !== 'after') return
+      lines = await fsp.readFile(path.join(dir, 'run.steps.jsonl'), 'utf8'); whole = await fsp.readFile(path.join(dir, 'run.json'), 'utf8')
+      throw new Error('cut')
+    })
+    await expect(runOneShape({ dryRunAt: dry.at })).rejects.toThrow('cut')
+    _atNodeWriteForTesting(null)
+    // As the disk stood at that moment: no end of the run wrote them into one.
+    await fsp.writeFile(path.join(dir, 'run.json'), whole)
+    await fsp.writeFile(path.join(dir, 'run.steps.jsonl'), lines + lines.trimEnd().split('\n').at(-1)!.slice(0, 40))
+    expect((await both()).wrote.nodes).toMatchObject({ done_before: 2 })
+    expect((await undo('told')).messages.kept_as_now).toBe(0)
+    expect(await stored()).toEqual(old)
+  })
+
+  it('lines left by a run cut short never stand over the whole file an older Walnut wrote since', async () => {
+    const nodes = made(20)
+    await lay(nodes)
+    const old = await stored(), dir = path.join(WALNUT_HOME, BEFORE_DIR), marks = path.join(dir, 'run.json'), dry = await runOneShape({ dryRun: true })
+    let lines = '', over = ''
+    _atNodeWriteForTesting(async (side, n) => { if (n === 'bed-d' && side === 'after') { lines = await fsp.readFile(path.join(dir, 'run.steps.jsonl'), 'utf8'); over = JSON.parse(await fsp.readFile(marks, 'utf8')).run } })
+    await runOneShape({ dryRunAt: dry.at })
+    _atNodeWriteForTesting(null)
+    expect(JSON.parse(lines.split('\n')[0]).run).toBe(over)
+    expect((await undo('told')).messages.kept_as_now).toBe(0)
+    // An older Walnut keeps the fields it knows, so not the mark, and leaves the lines where they are.
+    const { run: _mark, ...known } = JSON.parse(await fsp.readFile(marks, 'utf8'))
+    await fsp.writeFile(marks, JSON.stringify(known))
+    await fsp.writeFile(path.join(dir, 'run.steps.jsonl'), lines)
+    // Every node reads as taken back: the lines would have said it is done.
+    expect((await both()).wrote.nodes).toMatchObject({ written: 4, done_before: 0 })
+    expect((await undo('told')).messages.kept_as_now).toBe(0)
     expect(await stored()).toEqual(old)
   })
 

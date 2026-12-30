@@ -8,7 +8,7 @@
  * first attempt is still in its handler. The ledger makes that one apply:
  *
  *   - durable rows `(hostKey, home, opId, rev)` with appliedAt and the outcome, in
- *     `WALNUT_HOME/cache/applied-ops.sqlite`, kept 30 days; written RIGHT AFTER an
+ *     `WALNUT_HOME/cache/applied-ops.sqlite`, read for 30 days; written RIGHT AFTER an
  *     apply (there is no shared transaction with tasks.sqlite; a crash in between is
  *     harmless because every kind is idempotent on its own, section 5);
  *   - in-memory reservations `(hostKey, home, opId)` taken when a request arrives: a
@@ -87,21 +87,24 @@ const memoryRows = new Map<string, LedgerEntry>();
 /**
  * The prune of rows past LEDGER_TTL_MS runs on a timer of its own, a small batch at a time, and
  * never inside a write. It ran in the first recordApplied after a start (and hourly after): one
- * DELETE of every row due, whose pages lie all over the 800 MB file (the key is a random op id),
- * held the loop thread for 1,803 ms on the Mac on 2026-12-12 (214 rows; 330 ms of it on the CPU,
- * the rest waiting for the disk), and the write's request with it. Every read treats a row past
- * the TTL as absent, so when it is deleted changes no answer. A batch is sized so it holds the
- * loop about PRUNE_STEP_TARGET_MS: halved after a slower one, doubled after a fast full one. Each
- * pass starts small again, because an hour later the rows' pages are no longer in memory (that
- * prune cost the Mac about 8 ms a row), and a batch stays at most PRUNE_BATCH_MAX rows (each row
- * reads about 11 pages of the table and its two indexes, so 8 rows read about 370 KB).
+ * DELETE of every row due, whose pages lie all over the 800 MB file, held the loop thread for
+ * 1,803 ms on 2026-12-12 (214 rows; 330 ms of it on the CPU, the rest waiting for the disk), and the
+ * write's request with it. Every read treats a row past the TTL as absent, so when it is deleted
+ * changes no answer. A batch is sized so it holds the loop about PRUNE_STEP_TARGET_MS: halved after a
+ * slower one, doubled after a fast full one, at most PRUNE_BATCH_MAX rows.
  *
- * Those pages are a month old, so the OS no longer caches them: the first batches after a start
- * held the Mac 104 to 114 ms (2026-12-12), where the same batch spends 3 ms of CPU on a copy of his
- * ledger whose pages are cached; it waits for the disk, one page at a time. So a worker thread
- * reads the next batches' rows first (runPruneStep), and the DELETE on the loop finds its pages in
- * the OS cache. The DELETE still picks its rows itself: the
- * read ahead is a hint, and a row it missed is only fetched the slow way.
+ * It is a sweep in the order of the keys, begun once the oldest row is PRUNE_SWEEP_EVERY_MS past the TTL
+ * (2026-12-30). It ran every hour, oldest row first: the ids made before 2026-12-22 are random, so the
+ * rows of one day lay on a page each, in the table and in the index of ids, and a page costs an Apple
+ * silicon disk 16 KB when the WAL is copied: most of the pages the ledger's WAL held, in a file that
+ * wrote 2.7 GB in a day. A month's rows taken out in the order they lie in empty one page after another:
+ * 10 to 15 KB a row beside 39 on made-up rows (tests/core/offline-merge/ledger-write-cost.test.ts). The
+ * price is a file that holds up to two months of rows. PRUNE_STEP_GAP_MS spreads a sweep over days.
+ *
+ * Those pages are old, so the OS no longer caches them: a worker thread finds the next rows of the sweep
+ * and reads their pages (readAhead), and the DELETE on the loop finds them in the OS cache. A read that
+ * fails ends the pass until PRUNE_RETRY_MS later: the loop never looks for the rows itself. Where the
+ * sweep stands is kept in the file (`prune_sweep`), so a restart goes on from there.
  *
  * Each step runs in a background turn (core/background-turns.ts): a timer that came due while the
  * Mac slept fires at the wake with every other one, so after a wake the step waits for its turn,
@@ -109,25 +112,29 @@ const memoryRows = new Map<string, LedgerEntry>();
  * of 2026-12-15T06:29Z three batches held the loop 277, 251 and 22 ms, 1 to 2 ms of each on the CPU.
  */
 const PRUNE_EVERY_MS = 60 * 60 * 1000;
+/** How far past the TTL the oldest row is when a sweep begins. */
+export const PRUNE_SWEEP_EVERY_MS = LEDGER_TTL_MS;
 /** The first pass, after the ledger opens: past the start's burst of requests. */
 const PRUNE_START_DELAY_MS = 60_000;
-/** Between two batches of one pass: the loop serves what queued meanwhile. */
-const PRUNE_STEP_GAP_MS = 250;
+/** Between two full batches of a sweep, less for a smaller one: 400,000 rows take about 12 days, so no day has all their writes. */
+export const PRUNE_STEP_GAP_MS = 20_000;
 /** After a failed batch (the file locked by another connection, a read error): try again later. */
 const PRUNE_RETRY_MS = 5 * 60_000;
 const PRUNE_STEP_TARGET_MS = 10;
 const PRUNE_BATCH_FIRST = 2;
 const PRUNE_BATCH_MAX = 8;
-/** Rows read ahead at a time: about 8 batches of a pass. */
+/** Rows found and read ahead at a time: about 8 batches. */
 const PRUNE_READ_AHEAD_ROWS = 64;
-/** Rows read on each side of a due row: a table leaf holds about 3 of his rows, so its neighbours' leaves. */
-const PRUNE_READ_AHEAD_NEIGHBOURS = 8;
-/** A read ahead that takes longer is given up (the batch fetches its pages itself). */
-const PRUNE_READ_AHEAD_DEADLINE_MS = 30_000;
-/** Rows of the pass the last read ahead covered that no batch has deleted yet. */
-let readAheadRows = 0;
-/** A read ahead of this pass failed: the rest of the pass reads none (a hung read would hold each batch for its deadline). */
-let readAheadOff = false;
+/** Rows read past those: an emptied page is merged with the one after it. */
+const PRUNE_READ_PAST_ROWS = 8;
+/** Index entries read on each side of a row's own: more than a page of either index holds. */
+const PRUNE_READ_BESIDE_ROWS = 150;
+/** The last read of a sweep goes through every row that stays (a worker's time, not the loop's). */
+const PRUNE_READ_AHEAD_DEADLINE_MS = 120_000;
+/** A row's key, in the order of the table. */
+type RowKeyParts = [hostKey: string, home: string, opId: string, rev: number];
+/** The rows the last read ahead found that no batch has deleted yet, in the order of their keys. */
+let sweepRows: RowKeyParts[] = [];
 /** Bumped when the file changes (tests): a step that awaited across it stops. */
 let ledgerGeneration = 0;
 /** The step the timer runs now, for tests to await. */
@@ -180,7 +187,8 @@ function openLedger(file: string): DatabaseType {
     CREATE TABLE IF NOT EXISTS create_remap (
       host_key TEXT NOT NULL, home TEXT NOT NULL, minted TEXT NOT NULL, task_id TEXT NOT NULL, at INTEGER NOT NULL,
       PRIMARY KEY (host_key, home, minted)
-    ) WITHOUT ROWID;`);
+    ) WITHOUT ROWID;
+    CREATE TABLE IF NOT EXISTS prune_sweep (one INTEGER PRIMARY KEY CHECK (one = 1), after TEXT);`);
     for (const f of [`${file}-wal`, `${file}-shm`]) { try { fs.chmodSync(f, 0o600); } catch { /* not there yet */ } }
     return handle;
   } catch (err) {
@@ -271,7 +279,7 @@ function armPrune(delayMs: number): void {
   if (pruneTimer) clearTimeout(pruneTimer);
   pruneTimer = setTimeout(() => {
     pruneTimer = null;
-    if (!pruneInPass) { pruneBatch = PRUNE_BATCH_FIRST; readAheadRows = 0; readAheadOff = false; }
+    if (!pruneInPass) { pruneBatch = PRUNE_BATCH_FIRST; sweepRows = []; }
     const generation = ledgerGeneration;
     const run = pruneStepInTurn(generation).catch((err): 'failed' => {
       // An open that threw (a wiped file's reopen): pruning tries again later, never stops for good.
@@ -282,7 +290,7 @@ function armPrune(delayMs: number): void {
       // A leader switch stopped this home's writes: the prune waits for the next hour (or the next open).
       if (left === 'stopped') { pruneInPass = false; armPrune(PRUNE_EVERY_MS); return; }
       pruneInPass = left === 'more';
-      armPrune(left === 'more' ? PRUNE_STEP_GAP_MS : left === 'failed' ? PRUNE_RETRY_MS : PRUNE_EVERY_MS);
+      armPrune(left === 'more' ? PRUNE_STEP_GAP_MS * pruneBatch / PRUNE_BATCH_MAX : left === 'failed' ? PRUNE_RETRY_MS : PRUNE_EVERY_MS);
     });
     pruneRunning = run;
     void run.finally(() => { if (pruneRunning === run) pruneRunning = null; });
@@ -298,67 +306,80 @@ async function pruneStepInTurn(generation: number): Promise<'more' | 'done' | 'f
   if (!release || homeWritesStopped() || generation !== ledgerGeneration) { release?.(); return 'stopped'; }
   try {
     // It waited out a wake: the pass starts small again and reads its rows ahead again.
-    if (held) { pruneBatch = PRUNE_BATCH_FIRST; readAheadRows = 0; }
+    if (held) { pruneBatch = PRUNE_BATCH_FIRST; sweepRows = []; }
     return await runPruneStep();
   } finally {
     release();
   }
 }
 
-/**
- * The rows the next batches delete, read on a worker: their table, index and overflow pages, and
- * each key's neighbours in the table and the op index, and the time index past them (a delete of a
- * key an interior page holds moves its neighbour up from a leaf, and an emptied leaf is merged with
- * the one beside it).
- */
-const READ_AHEAD_SQL = `SELECT sum(length(a.outcome)) AS bytes,
-  sum((SELECT count(*) FROM applied_ops AS o INDEXED BY applied_ops_op WHERE o.op_id = a.op_id)) AS ops,
-  sum((SELECT sum(n.rev) FROM (SELECT b.rev FROM applied_ops AS b WHERE b.host_key = a.host_key AND b.home = a.home AND b.op_id < a.op_id
-    ORDER BY b.op_id DESC LIMIT ${PRUNE_READ_AHEAD_NEIGHBOURS}) AS n)) AS before,
-  sum((SELECT sum(n.rev) FROM (SELECT b.rev FROM applied_ops AS b WHERE b.host_key = a.host_key AND b.home = a.home AND b.op_id > a.op_id
-    ORDER BY b.op_id LIMIT ${PRUNE_READ_AHEAD_NEIGHBOURS}) AS n)) AS after,
-  count((SELECT o.op_id FROM applied_ops AS o INDEXED BY applied_ops_op WHERE o.op_id < a.op_id ORDER BY o.op_id DESC LIMIT 1)) AS op_before,
-  count((SELECT o.op_id FROM applied_ops AS o INDEXED BY applied_ops_op WHERE o.op_id > a.op_id ORDER BY o.op_id LIMIT 1)) AS op_after,
-  (SELECT count(*) FROM (SELECT 1 FROM applied_ops INDEXED BY applied_ops_at ORDER BY applied_at LIMIT ?2 + 256)) AS at_ahead
-  FROM applied_ops AS a WHERE (a.host_key, a.home, a.op_id, a.rev) IN
-  (SELECT host_key, home, op_id, rev FROM applied_ops WHERE applied_at < ?1 ORDER BY applied_at LIMIT ?2)`;
+/** The index entries on each side of a row's own: a delete reads the pages beside an emptied one when it evens them out. */
+const beside = (index: string, column: string): string => ['<', '>'].map((side) =>
+  `(SELECT count(*) FROM (SELECT 1 FROM applied_ops AS n INDEXED BY ${index} WHERE n.${column} ${side}= d.${column} ORDER BY n.${column} ${side === '<' ? 'DESC' : 'ASC'} LIMIT ${PRUNE_READ_BESIDE_ROWS}))`).join(' + ');
 
 /**
- * One batch of the prune as its timer runs it: the rows of the next batches read ahead on a worker
- * when the last read ahead is used up, then pruneLedgerStep on the loop. `stopped`: this home's
- * writes stopped (a leader switch), or the ledger changed file, before the batch ran.
+ * The next rows of the sweep, found and read on a worker: their pages in the table and in its two indexes.
+ * `+applied_at`: by the key, never by the index of times. Each row found is then looked up by its key, as its
+ * delete does: a lookup compares the key with rows on its way, and reads each of those whole, a long answer's
+ * overflow pages too. Without it a batch waited for those pages on the loop (2026-12-30, up to 184 KB).
  */
-export async function runPruneStep(): Promise<'more' | 'done' | 'failed' | 'stopped'> {
+const readAheadSql = (after: boolean): string => `WITH due AS MATERIALIZED (
+    SELECT a.host_key, a.home, a.op_id, a.rev, a.applied_at FROM applied_ops AS a
+    WHERE +a.applied_at < ?${after ? ' AND (a.host_key, a.home, a.op_id, a.rev) > (?, ?, ?, ?)' : ''}
+    ORDER BY a.host_key, a.home, a.op_id, a.rev LIMIT ${PRUNE_READ_AHEAD_ROWS + PRUNE_READ_PAST_ROWS})
+  SELECT d.host_key, d.home, d.op_id, d.rev,
+    (SELECT length(o.outcome) FROM applied_ops AS o WHERE o.host_key = d.host_key AND o.home = d.home AND o.op_id = d.op_id AND o.rev = d.rev) AS bytes,
+    ${beside('applied_ops_op', 'op_id')} AS ops, ${beside('applied_ops_at', 'applied_at')} AS times
+  FROM due AS d ORDER BY d.host_key, d.home, d.op_id, d.rev`;
+
+const readAheadOffThread = async (handle: DatabaseType, cutoff: number, after: RowKeyParts | null): Promise<RowKeyParts[]> => {
+  const [rows] = await readOffThread(handle, [{ sql: readAheadSql(!!after), args: [cutoff, ...(after ?? [])] }], { deadlineMs: PRUNE_READ_AHEAD_DEADLINE_MS });
+  return (rows as Array<{ host_key: string; home: string; op_id: string; rev: number }>).slice(0, PRUNE_READ_AHEAD_ROWS).map((r) => [r.host_key, r.home, r.op_id, r.rev]);
+};
+let readAhead = readAheadOffThread;
+
+/** Tests: replace the read ahead (null: the worker's). */
+export function _setPruneReadAheadForTesting(fn: typeof readAheadOffThread | null): void {
+  readAhead = fn ?? readAheadOffThread;
+}
+
+/** Where the sweep under way stands: the last key it is done with, `null` at its beginning; undefined when none is under way. */
+function sweepUnderWay(handle: DatabaseType): RowKeyParts | null | undefined {
+  const row = handle.prepare('SELECT after FROM prune_sweep').get() as { after: string | null } | undefined;
+  return row ? (row.after === null ? null : JSON.parse(row.after) as RowKeyParts) : undefined;
+}
+
+/**
+ * One batch of the prune as its timer runs it: the next rows of the sweep found on a worker when none is
+ * at hand, then deleted (pruneLedgerStep). `more`: the sweep goes on; `done`: none is under way.
+ */
+export async function runPruneStep(now = Date.now()): Promise<'more' | 'done' | 'failed' | 'stopped'> {
   if (homeWritesStopped()) return 'stopped';
   const handle = open();
   if (!handle) return 'failed';
-  if (readAheadRows < pruneBatch && !readAheadOff) {
-    const generation = ledgerGeneration;
-    try {
-      readAheads++;
-      await readAhead(handle, Date.now() - LEDGER_TTL_MS);
-      readAheadRows = PRUNE_READ_AHEAD_ROWS;
-    } catch (err) {
-      // This batch and the rest of the pass fetch their own pages, as before.
-      readAheadRows = 0;
-      readAheadOff = true;
-      log.web.warn('applied-ops ledger: the prune\'s read ahead failed; this pass reads none', { error: err instanceof Error ? err.message : String(err) });
+  const cutoff = now - LEDGER_TTL_MS;
+  if (sweepRows.length) return pruneLedgerStep(cutoff);
+  try {
+    let after = sweepUnderWay(handle);
+    if (after === undefined) {
+      const oldest = (handle.prepare('SELECT min(applied_at) AS at FROM applied_ops').get() as { at: number | null }).at;
+      // A few rows at most (a host's creates whose id was taken): no batches.
+      handle.prepare('DELETE FROM create_remap WHERE at < ?').run(cutoff);
+      if (oldest === null || oldest >= cutoff - PRUNE_SWEEP_EVERY_MS) return 'done';
+      handle.prepare('INSERT OR REPLACE INTO prune_sweep (one, after) VALUES (1, NULL)').run();
+      after = null;
     }
+    const generation = ledgerGeneration;
+    const rows = await readAhead(handle, cutoff, after);
     if (generation !== ledgerGeneration || homeWritesStopped()) return 'stopped';
+    if (!rows.length) { handle.prepare('DELETE FROM prune_sweep').run(); return 'done'; }
+    sweepRows = rows;
+  } catch (err) {
+    log.web.warn('applied-ops ledger: the prune could not read its next rows; it runs again later', { error: err instanceof Error ? err.message : String(err) });
+    return 'failed';
   }
-  return pruneLedgerStep();
+  return pruneLedgerStep(cutoff);
 }
-
-const readAheadOffThread = (handle: DatabaseType, cutoff: number): Promise<unknown> =>
-  readOffThread(handle, [{ sql: READ_AHEAD_SQL, args: [cutoff, PRUNE_READ_AHEAD_ROWS] }], { deadlineMs: PRUNE_READ_AHEAD_DEADLINE_MS });
-let readAhead = readAheadOffThread;
-let readAheads = 0;
-
-/** Tests: replace the read ahead (null: the worker's), and how many ran. */
-export function _setPruneReadAheadForTesting(fn: ((handle: DatabaseType, cutoff: number) => Promise<unknown>) | null): void {
-  readAhead = fn ?? readAheadOffThread;
-}
-export const _pruneReadAheadsForTesting = (): number => readAheads;
 
 /** Tests: cancel the prune's timer (a drive that runs the steps itself). */
 export function _stopPruneTimerForTesting(): void {
@@ -371,32 +392,28 @@ export async function _pruneSettledForTesting(): Promise<void> {
   while (pruneRunning) await pruneRunning;
 }
 
-/**
- * One batch of the prune: the oldest rows past the TTL, at most the current batch size, and the
- * re-minted ids past it once no op row is due. `more`: rows are still due.
- */
-export function pruneLedgerStep(now = Date.now()): 'more' | 'done' | 'failed' {
+/** One batch: the first of the rows at hand, by their keys. One recorded again since it was found is kept. */
+function pruneLedgerStep(cutoff: number): 'more' | 'failed' {
   const handle = open();
   if (!handle) return 'failed';
-  const cutoff = now - LEDGER_TTL_MS;
-  const limit = pruneBatch;
+  const batch = sweepRows.slice(0, pruneBatch);
   const started = performance.now();
-  let deleted: number;
   try {
-    // The rows by their applied_at index, deleted by their key (a WITHOUT ROWID table has no rowid).
-    deleted = handle.prepare(`DELETE FROM applied_ops WHERE (host_key, home, op_id, rev) IN
-      (SELECT host_key, home, op_id, rev FROM applied_ops WHERE applied_at < ? ORDER BY applied_at LIMIT ?)`).run(cutoff, limit).changes;
-    // A few rows at most (a host's creates whose id was taken): no batches.
-    if (deleted < limit) handle.prepare('DELETE FROM create_remap WHERE at < ?').run(cutoff);
+    handle.transaction(() => {
+      const del = handle.prepare('DELETE FROM applied_ops WHERE host_key = ? AND home = ? AND op_id = ? AND rev = ? AND applied_at < ?');
+      for (const key of batch) del.run(...key, cutoff);
+      // With the last of the rows at hand: a stop before it finds the few that are left again.
+      if (batch.length === sweepRows.length) handle.prepare('UPDATE prune_sweep SET after = ?').run(JSON.stringify(batch.at(-1)));
+    })();
   } catch (err) {
     log.web.warn('applied-ops ledger: prune failed; it runs again later', { error: err instanceof Error ? err.message : String(err) });
     return 'failed';
   }
   const ms = performance.now() - started;
-  readAheadRows = Math.max(0, readAheadRows - deleted);
+  sweepRows = sweepRows.slice(batch.length);
   if (ms > PRUNE_STEP_TARGET_MS) pruneBatch = Math.max(1, Math.floor(pruneBatch / 2));
-  else if (deleted === limit && ms < PRUNE_STEP_TARGET_MS / 2) pruneBatch = Math.min(PRUNE_BATCH_MAX, pruneBatch * 2);
-  return deleted < limit ? 'done' : 'more';
+  else if (batch.length === pruneBatch && ms < PRUNE_STEP_TARGET_MS / 2) pruneBatch = Math.min(PRUNE_BATCH_MAX, pruneBatch * 2);
+  return 'more';
 }
 
 // -- Re-minted create ids (hostKey, home, minted id) -> the id this server gave the task --
@@ -655,8 +672,7 @@ export function _setLedgerFileForTesting(file: string | null): void {
   pruneTimer = null;
   pruneBatch = PRUNE_BATCH_FIRST;
   pruneInPass = false;
-  readAheadRows = 0;
-  readAheadOff = false;
+  sweepRows = [];
   ledgerGeneration++;
   for (const r of inFlight.values()) r.resolve(null);
   inFlight.clear();

@@ -64,7 +64,8 @@ const PLAIN_READS: Record<string, number> = {
   'core/org/thread-one-shape-back.ts': 1,
   // The write under way, with every card's hash: read by the next such run, which stops when it cannot be read.
   'core/org/thread-one-shape-counts.ts': 1,
-  'core/org/thread-one-shape-run.ts': 2,
+  'core/org/thread-one-shape-notes.ts': 1,
+  'core/org/thread-one-shape-run.ts': 1,
   // A node as its file holds it, for that same run (storedThreads).
   'core/org/threads-store.ts': 1,
   'core/plugin-sources.ts': 1,

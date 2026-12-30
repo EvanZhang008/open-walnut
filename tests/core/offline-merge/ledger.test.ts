@@ -19,7 +19,7 @@ vi.mock('../../../src/core/sessions/session-send-core.js', async (importOriginal
 }))
 
 import {
-  LEDGER_TTL_MS, lookupApplied, pruneLedgerStep, recordApplied, reserveOp, runPruneStep, settleOpsInFlight, _pruneReadAheadsForTesting, _pruneSettledForTesting,
+  LEDGER_TTL_MS, lookupApplied, PRUNE_STEP_GAP_MS, PRUNE_SWEEP_EVERY_MS, recordApplied, reserveOp, runPruneStep, settleOpsInFlight, _pruneSettledForTesting,
   _setLedgerFileForTesting, _setPruneReadAheadForTesting, _stopPruneTimerForTesting,
 } from '../../../src/core/offline-merge/ledger.js'
 import { runOfflineHandover, _resetOfflineHandoverForTesting, _setHandoverBackoffForTesting } from '../../../src/core/offline-handover.js'
@@ -140,56 +140,86 @@ describe('applied-ops ledger', () => {
     expect(lookupApplied(key, 1_000 + LEDGER_TTL_MS)).toBeNull()
   })
 
+  const rowsIn = (file: string): string[] => {
+    const db = new Database(file, { readonly: true })
+    try { return (db.prepare('SELECT op_id FROM applied_ops ORDER BY op_id').all() as { op_id: string }[]).map((r) => r.op_id) } finally { db.close() }
+  }
+  const pruneKey = (opId: string) => ({ hostKey: 'marina', home: WALNUT_HOME, opId, rev: 1 })
+
   // 2026-12-12: the prune ran inside the first write after a start and held the loop 1,803 ms.
-  it('a write never deletes; the prune\'s batches delete the rows past 30 days, oldest first, and keep the rest', () => {
+  // 2026-12-30: taken out hour by hour, the rows with random ids cost the disk a page each.
+  it('a write never deletes; a sweep begins a month after the oldest row is due, in batches, and takes out every row past 30 days', async () => {
     const now = Date.now()
     const file = path.join(WALNUT_HOME, 'cache', 'applied-ops-prune.sqlite')
     _setLedgerFileForTesting(file)
     try {
-      const key = (i: number) => ({ hostKey: 'marina', home: WALNUT_HOME, opId: `op-prune-${i}`, rev: 1 })
-      for (let i = 0; i < 40; i++) recordApplied(key(i), { outcome: 'applied' }, now - LEDGER_TTL_MS - 1_000 + i)
-      for (let i = 40; i < 50; i++) recordApplied(key(i), { outcome: 'applied' }, now - 1_000)
-      const count = () => {
-        const db = new Database(file, { readonly: true })
-        try { return (db.prepare('SELECT count(*) AS n FROM applied_ops').get() as { n: number }).n } finally { db.close() }
-      }
-      // Writes past the hour a start's first write pruned at: nothing deleted.
-      recordApplied(key(50), { outcome: 'applied' }, now + 2 * 3_600_000)
-      expect(count()).toBe(51)
-      // A batch deletes the oldest due rows and no more than its size.
-      expect(pruneLedgerStep(now)).toBe('more')
-      const afterOne = count()
-      expect(afterOne).toBeLessThan(51)
-      expect(afterOne).toBeGreaterThan(11)
-      expect(lookupApplied(key(39), now - LEDGER_TTL_MS)).not.toBeNull()
+      const due = Array.from({ length: 150 }, (_, i) => `op-due-${String((i * 67) % 150).padStart(3, '0')}`)
+      const kept = Array.from({ length: 10 }, (_, i) => `op-due-${String(i * 15).padStart(3, '0')}-kept`)
+      due.forEach((id, i) => recordApplied(pruneKey(id), { outcome: 'applied' }, now - LEDGER_TTL_MS - 1_000 - i))
+      for (const id of kept) recordApplied(pruneKey(id), { outcome: 'applied' }, now - 1_000)
+      _stopPruneTimerForTesting()
+      expect(await runPruneStep(now)).toBe('done')
+      expect(rowsIn(file)).toHaveLength(160)
+      expect(lookupApplied(pruneKey(due[0]), now)).toBeNull()
+
+      recordApplied(pruneKey('op-oldest'), { outcome: 'applied' }, now - LEDGER_TTL_MS - PRUNE_SWEEP_EVERY_MS - 1)
+      expect(await runPruneStep(now)).toBe('more')
+      // The first in the order of the keys, whatever their age, and no more than a batch.
+      const first = rowsIn(file).length
+      expect(first).toBeLessThan(161)
+      expect(first).toBeGreaterThanOrEqual(161 - 8)
+      expect(rowsIn(file)).not.toContain('op-due-000')
+      // Recorded again after it was found: kept.
+      recordApplied(pruneKey('op-due-060'), { outcome: 'applied' }, now)
       let steps = 1
-      while (pruneLedgerStep(now) === 'more') steps++
-      // At least a row a batch, whatever the machine's speed made the batches.
-      expect(steps).toBeLessThanOrEqual(40)
-      expect(count()).toBe(11)
-      for (let i = 40; i <= 50; i++) expect(lookupApplied(key(i), now)).not.toBeNull()
+      while (await runPruneStep(now) === 'more') steps++
+      expect(steps).toBeLessThanOrEqual(152)
+      expect(rowsIn(file)).toEqual([...kept, 'op-due-060'].sort())
+      expect(await runPruneStep(now)).toBe('done')
     } finally {
       _setLedgerFileForTesting(null)
     }
   })
 
-  // Review of 2026-12-12: a read ahead that kept failing started a worker before every batch, and
-  // a hung one held each batch for its 30 s deadline.
-  it('after a read ahead fails, the rest of the pass reads none and still deletes every due row', async () => {
+  it('a sweep a restart cut short goes on where it stood, though no row is a month past due any more', async () => {
+    const now = Date.now()
+    const file = path.join(WALNUT_HOME, 'cache', 'applied-ops-sweep.sqlite')
+    _setLedgerFileForTesting(file)
+    try {
+      recordApplied(pruneKey('op-000'), { outcome: 'applied' }, now - LEDGER_TTL_MS - PRUNE_SWEEP_EVERY_MS - 1)
+      for (let i = 1; i < 200; i++) recordApplied(pruneKey(`op-${String(i).padStart(3, '0')}`), { outcome: 'applied' }, now - LEDGER_TTL_MS - 1_000)
+      _stopPruneTimerForTesting()
+      while (rowsIn(file).length > 90) expect(await runPruneStep(now)).toBe('more')
+      const left = rowsIn(file)
+      _setLedgerFileForTesting(null)
+      _setLedgerFileForTesting(file)
+      const from: unknown[] = []
+      _setPruneReadAheadForTesting(async (_db, _cutoff, after) => { from.push(after?.[2]); return [] })
+      expect(await runPruneStep(now)).toBe('done')
+      _stopPruneTimerForTesting()
+      // At most the rows of one read are looked for again.
+      expect(from).toEqual(['op-063'])
+      expect(rowsIn(file)).toEqual(left)
+    } finally {
+      _setPruneReadAheadForTesting(null)
+      _setLedgerFileForTesting(null)
+    }
+  })
+
+  // Review of 2026-12-12: a read ahead that kept failing started a worker before every batch.
+  it('a read ahead that fails ends the pass and deletes nothing; the next pass goes on', async () => {
     const now = Date.now()
     const file = path.join(WALNUT_HOME, 'cache', 'applied-ops-read-ahead.sqlite')
     _setLedgerFileForTesting(file)
     try {
-      for (let i = 0; i < 30; i++) recordApplied({ hostKey: 'marina', home: WALNUT_HOME, opId: `op-ahead-${i}`, rev: 1 }, { outcome: 'applied' }, now - LEDGER_TTL_MS - 60_000)
+      for (let i = 0; i < 30; i++) recordApplied(pruneKey(`op-ahead-${i}`), { outcome: 'applied' }, now - LEDGER_TTL_MS - PRUNE_SWEEP_EVERY_MS - 60_000)
       _stopPruneTimerForTesting()
       _setPruneReadAheadForTesting(async () => { throw new Error('the worker did not start') })
-      const before = _pruneReadAheadsForTesting()
-      let steps = 0
-      while (await runPruneStep() === 'more') steps++
-      expect(steps).toBeGreaterThan(1)
-      expect(_pruneReadAheadsForTesting() - before).toBe(1)
-      const db = new Database(file, { readonly: true })
-      try { expect((db.prepare('SELECT count(*) AS n FROM applied_ops').get() as { n: number }).n).toBe(0) } finally { db.close() }
+      expect(await runPruneStep(now)).toBe('failed')
+      expect(rowsIn(file)).toHaveLength(30)
+      _setPruneReadAheadForTesting(null)
+      while (await runPruneStep(now) === 'more') { /* the next batch */ }
+      expect(rowsIn(file)).toEqual([])
     } finally {
       _setPruneReadAheadForTesting(null)
       _setLedgerFileForTesting(null)
@@ -202,7 +232,7 @@ describe('applied-ops ledger', () => {
     try {
       _setLedgerFileForTesting(file)
       const now = Date.now()
-      for (let i = 0; i < 30; i++) recordApplied({ hostKey: 'marina', home: WALNUT_HOME, opId: `op-timer-${i}`, rev: 1 }, { outcome: 'applied' }, now - LEDGER_TTL_MS - 60_000)
+      for (let i = 0; i < 30; i++) recordApplied({ hostKey: 'marina', home: WALNUT_HOME, opId: `op-timer-${i}`, rev: 1 }, { outcome: 'applied' }, now - LEDGER_TTL_MS - PRUNE_SWEEP_EVERY_MS - 60_000)
       recordApplied({ hostKey: 'marina', home: WALNUT_HOME, opId: 'op-timer-fresh', rev: 1 }, { outcome: 'applied' })
       const count = () => {
         const db = new Database(file, { readonly: true })
@@ -213,8 +243,8 @@ describe('applied-ops ledger', () => {
       await vi.advanceTimersByTimeAsync(60_000)
       await _pruneSettledForTesting()
       expect(count()).toBeLessThan(31)
-      // A batch every 250 ms, at least a row each, until none is due.
-      for (let i = 0; i < 30 && count() > 1; i++) { await vi.advanceTimersByTimeAsync(250); await _pruneSettledForTesting() }
+      // A batch at a time, at least a row each, until none is due.
+      for (let i = 0; i < 30 && count() > 1; i++) { await vi.advanceTimersByTimeAsync(PRUNE_STEP_GAP_MS); await _pruneSettledForTesting() }
       expect(count()).toBe(1)
     } finally {
       _setLedgerFileForTesting(null)
@@ -232,7 +262,7 @@ describe('applied-ops ledger', () => {
     try {
       _setLedgerFileForTesting(file)
       const now = Date.now()
-      for (let i = 0; i < 6; i++) recordApplied({ hostKey: 'marina', home: WALNUT_HOME, opId: `op-wake-${i}`, rev: 1 }, { outcome: 'applied' }, now - LEDGER_TTL_MS - 60_000)
+      for (let i = 0; i < 6; i++) recordApplied({ hostKey: 'marina', home: WALNUT_HOME, opId: `op-wake-${i}`, rev: 1 }, { outcome: 'applied' }, now - LEDGER_TTL_MS - PRUNE_SWEEP_EVERY_MS - 60_000)
       const count = () => {
         const db = new Database(file, { readonly: true })
         try { return (db.prepare('SELECT count(*) AS n FROM applied_ops').get() as { n: number }).n } finally { db.close() }

@@ -67,11 +67,6 @@ const BASELINE: LoopBaseline = {
   'listTasksSlim task-manager.ts': [1, 'the slim list with the store cache cold (after another connection\'s commit): a full scan of every task row', { cpuMs: 300, readKb: 150_000 }],
   // Threads.
   'mutateNow threads-sync.ts': [3, 'each write parses the whole node and writes it in its transaction', { cpuMs: 190, readKb: 256 }],
-  // The applied-ops ledger, its prune driven as a start finds the file (first driven cold
-  // 2026-12-12): its rows are read ahead on a worker (287 batches over the budget before, max 196 KB
-  // from storage), and what is left is a batch's b-tree rebalancing, which fetches neighbour pages
-  // no row read names (about 15 in the heaviest batch).
-  'pruneLedgerStep ledger.ts': [60, 'a batch\'s b-tree rebalancing fetches sibling and interior pages from storage', { cpuMs: 50, readKb: 900 }],
 }
 
 const { drive, seen } = loopDriver(/loop-sqlite-budget\.test/)
@@ -185,7 +180,7 @@ describe.skipIf(process.platform !== 'linux')('synchronous SQLite on the loop th
     ))
   }, 300_000)
 
-  it('the applied-ops ledger: a write after a start, with an hour of rows past the cutoff, and their prune', async () => {
+  it('the applied-ops ledger: a write after a start, with rows past the cutoff, and the sweep that takes them out', async () => {
     const ledger = await import('../../src/core/offline-merge/ledger.js')
     const file = path.join(WALNUT_HOME, 'cache', 'applied-ops.sqlite')
     ledger._setLedgerFileForTesting(file)
