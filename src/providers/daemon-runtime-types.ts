@@ -95,6 +95,11 @@ export interface DaemonRuntimeOptions {
    * `env` turns it on (a daemon program, a test); otherwise off, walnut-net ending with the runtime.
    */
   netSurvivesRestart?: boolean
+  /**
+   * With listen false: it runs beside the process's main runtime (in-process-daemon.ts), and leaves that
+   * one what a process has once: the log of every process.kill it makes (daemon-signal-audit.ts).
+   */
+  beside?: boolean
   /** With listen false: the data dir of the server this runtime runs in (its lock banner names it: in-process-daemon.ts AnotherServiceError). */
   serverHome?: string
   /** The process that runs this runtime was started inside a session (daemon-dir-owner.ts startedInSession). Absent: read from `env`. */

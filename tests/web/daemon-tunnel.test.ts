@@ -22,6 +22,7 @@ import {
 import {
   getTunnelDaemon, resetTunnelDaemonForTest, tunnelDaemonDir, tunnelDaemonDirRefusal, tunnelDaemonEnv, tunnelStreamsDir,
 } from '../../src/providers/cloud-tunnel-daemon.js'
+import { InProcessDaemonClosedError } from '../../src/providers/in-process-daemon.js'
 import { LocalDaemon } from '../../src/providers/local-daemon.js'
 import { TUNNEL_PROBE_HEADER, TUNNEL_REFUSAL_HEADER } from '../../src/core/hosts/cloud-box-host.js'
 import { notifyRevoked } from '../../src/core/device-auth.js'
@@ -188,6 +189,7 @@ describe('refusals on a real socket', () => {
   let execOn = true
   let daemonFails = false
   let daemonHangs = false
+  let serverStops = false
   let ensured: TunnelCredential[] = []
   const CREDS: Record<string, TunnelCredential> = {
     primary: PRIMARY, phone: PHONE, other: OTHER_MACHINE,
@@ -203,6 +205,7 @@ describe('refusals on a real socket', () => {
         ensureDaemon: async (cred) => {
           ensured.push(cred)
           if (daemonHangs) return new Promise<string>(() => { /* never */ })
+          if (serverStops) throw new InProcessDaemonClosedError()
           if (daemonFails) throw new Error('no daemon binary for this platform')
           return 'ws://127.0.0.1:1'
         },
@@ -299,6 +302,19 @@ describe('refusals on a real socket', () => {
       expect(r).toMatchObject({ status: 503, refusal: 'daemon_start_failed' })
       expect(r.body).toContain('no daemon binary')
     } finally { daemonFails = false }
+  })
+
+  it('a server that is stopping cuts the line, and never says the companion could not start', async () => {
+    serverStops = true
+    try {
+      const heard = await new Promise<string>((resolve) => {
+        const ws = new WebSocket(`ws://127.0.0.1:${port}/daemon-tunnel`, { headers: { Authorization: 'Bearer primary' } })
+        ws.on('unexpected-response', (_req, res) => { res.resume(); resolve(`answered ${res.statusCode}`) })
+        ws.on('open', () => { ws.close(); resolve('opened') })
+        ws.on('error', () => resolve('cut'))
+      })
+      expect(heard).toBe('cut')
+    } finally { serverStops = false }
   })
 
   it('a daemon that started but refuses the loopback socket: 503, never a hang', async () => {

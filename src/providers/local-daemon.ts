@@ -280,9 +280,14 @@ export interface LocalDaemonOptions {
   soleManager?: boolean
   /**
    * Run this daemon inside the server's own process when this says so (in-process-daemon.ts):
-   * only the default local daemon asks it; every other instance runs a daemon program.
+   * the default local daemon, and the companion's tunnel daemon with `beside`.
    */
   inProcess?: () => Promise<boolean>
+  /**
+   * In process, it runs beside the default one (in-process-daemon.ts), on this dir, and is dialled on
+   * its loopback door: its sessions are another Walnut's (the companion's tunnel daemon: the Mac's).
+   */
+  beside?: boolean
 }
 
 export class LocalDaemon {
@@ -351,6 +356,7 @@ export class LocalDaemon {
   private readonly envOverrides: Record<string, string | undefined>
   private readonly soleManager: boolean
   private readonly inProcess: (() => Promise<boolean>) | undefined
+  private readonly beside: boolean
   /** In-process was wanted and could not be had (a daemon this server may not stop serves the dir): this process uses that daemon. */
   private _inProcessDeclined = false
 
@@ -366,6 +372,7 @@ export class LocalDaemon {
     this.envOverrides = opts.envOverrides ?? {}
     this.soleManager = opts.soleManager === true
     this.inProcess = opts.inProcess
+    this.beside = opts.beside === true
   }
 
   /** The daemon program's port; null in process (no WebSocket door) and before a start: never read it as "a daemon serves" (serving). */
@@ -386,11 +393,13 @@ export class LocalDaemon {
   /** This server's in-process start declined, and a daemon program serves the dir instead (it outlives the server). */
   get inProcessDeclined(): boolean { return this._inProcessDeclined }
   /** The daemon runs inside this server's process (in-process-daemon.ts). */
-  get runsInProcess(): boolean { return !!this.inProcess && !this._inProcessDeclined && inProcessDaemonRunning() }
+  get runsInProcess(): boolean { return !!this.inProcess && !this._inProcessDeclined && inProcessDaemonRunning(this.besideDir) }
+  /** Which runtime of this process is this instance's (in-process-daemon.ts seats): its dir when run beside, else the main one. */
+  private get besideDir(): string | undefined { return this.beside ? this.daemonDir : undefined }
   /** This instance is the runtime of a host's one Walnut service (server-role.ts serviceRuntime): its dir, its home. */
   private get service(): ServiceRuntime | null {
     const fact = serviceRuntime()
-    return fact && this.inProcess && path.resolve(fact.dir) === this.daemonDir ? fact : null
+    return fact && this.inProcess && !this.beside && path.resolve(fact.dir) === this.daemonDir ? fact : null
   }
   /** The macOS bundle a daemon THIS instance spawned is attributed to. Null means
    *  "plain node/bun identity, or an adopted daemon whose identity we did not
@@ -506,6 +515,7 @@ export class LocalDaemon {
     const spawnEnv = async (): Promise<NodeJS.ProcessEnv> => ({ ...await (envOnce ??= this.buildSpawnEnv()) })
     const verdict = await ensureInProcessDaemon({
       dir: this.daemonDir,
+      ...(this.beside ? { beside: true } : {}),
       ...(service ? { service: { home: service.home, ...(service.leads ? { leads: service.leads } : {}) } } : {}),
       readPort: () => this.readPortFile(),
       alive: async (port) => (await this.ping(port)).alive,
@@ -1523,7 +1533,7 @@ export class LocalDaemon {
   /** Writes back the door files of a daemon that runs here without them, from its instance lock. */
   private async recoverLostDaemon(): Promise<void> {
     // The runtime in this process keeps no daemon.pid on purpose: nothing is lost, and no lock is asked on every call.
-    if (inProcessDaemonRunning()) return
+    if (inProcessDaemonRunning(this.besideDir)) return
     const uid = typeof process.getuid === 'function' ? process.getuid() : null
     if (uid === null) return
     const lost = await recoverLostDaemonFiles({
@@ -1724,7 +1734,7 @@ export class LocalDaemon {
   async stopIfIsolated(): Promise<void> {
     if (isProductionDaemonDir(this.daemonDir)) return
     // In process, the runtime's own stop ends an isolated dir's agents (its shouldReapOnExit).
-    if (this.runsInProcess) { await stopInProcessDaemon('owner stop'); return }
+    if (this.runsInProcess) { await stopInProcessDaemon('owner stop', undefined, { beside: this.besideDir }); return }
     if (this._upgradeRecheck) clearTimeout(this._upgradeRecheck)
     this._upgradeRecheck = null
     this._stay.clear()

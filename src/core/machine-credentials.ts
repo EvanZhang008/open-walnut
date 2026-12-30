@@ -241,3 +241,8 @@ export async function machineCredentialDaemonKey(name: string): Promise<string |
   const d = (await readRegistry()).devices.find((r) => r.name === name)
   return d?.kind === 'machine' ? d.daemonKey : undefined
 }
+
+/** The credential the paired Mac's tunnel opens with, or null when no Mac is paired. */
+export async function primaryMachineCredential(): Promise<Pick<DeviceRecord, 'daemonKey'> | null> {
+  return (await readRegistry()).devices.find((r) => r.name === PRIMARY_MACHINE_CREDENTIAL && r.kind === 'machine') ?? null
+}

@@ -33,6 +33,10 @@ import { closePanel, pickRail, problemHosts, problemRow } from './host-attention
 import { draftCwdPill, loadHome, openDraft } from './draft-helpers'
 import { backToDevices, cloudSyncRow, openWay } from './devices-ways-helpers'
 import { thisMachine, thisMachineLabel } from '../../../src/core/own-machine'
+import { readDaemonInstanceOwner } from '../../../src/providers/daemon-instance-lock.js'
+
+/** Who runs the sessions of a daemon dir, by its instance lock (the companion's server keeps no pid file there), or null. */
+const runtimeOn = (dir: string) => readDaemonInstanceOwner({ runtimeDir: dir, uid: process.getuid!() })
 
 const SHOTS = process.env.CLOUD_HOST_SHOTS ?? path.join(os.tmpdir(), 'walnut-cloud-host-shots')
 const CLOUD = '__cloudbox__'
@@ -158,7 +162,7 @@ test('a second Mac hears another Mac is connected, and takes the companion over 
   await page.waitForTimeout(3_000)
   await expect(otherMacRow(page)).toBeVisible()
   expect(owners(f).map((d) => d.ownerId)).toEqual([f.ids['mac-primary'], f.ids['mac-primary']])
-  expect(fs.existsSync(path.join(`${f.tunnelDir}.by-device`, f.ids['mac-primary'], 'daemon', 'daemon.pid'))).toBe(false)
+  expect(await runtimeOn(path.join(`${f.tunnelDir}.by-device`, f.ids['mac-primary'], 'daemon'))).toBeNull()
 
   // 3. This Mac may not remove the other one: Settings › Phones & Cloud › Remove is refused, and says why.
   // The other Mac is listed as a Mac (the companion belongs to it), in its own
@@ -231,10 +235,10 @@ test('a second Mac hears another Mac is connected, and takes the companion over 
   }, { timeout: 60_000 }).toBe(true)
   expect(owners(f)).toEqual([expect.objectContaining({ name: 'bridge-local', ownerId: f.ids['mac-second'], daemonKey: f.ids['mac-second'] })])
   // Its own daemon, in its own dir (its device id, never its name); the other Mac's dir never came to be.
-  expect(fs.existsSync(path.join(`${f.tunnelDir}.by-device`, f.ids['mac-second'], 'daemon', 'daemon.pid'))).toBe(true)
+  expect(await runtimeOn(path.join(`${f.tunnelDir}.by-device`, f.ids['mac-second'], 'daemon'))).not.toBeNull()
   expect(fs.existsSync(path.join(`${f.tunnelDir}.by-device`, 'mac-second'))).toBe(false)
   expect(fs.existsSync(path.join(`${f.tunnelDir}.by-device`, f.ids['mac-primary']))).toBe(false)
-  expect(fs.existsSync(path.join(f.tunnelDir, 'daemon.pid'))).toBe(false)
+  expect(await runtimeOn(f.tunnelDir)).toBeNull()
 
   // 5. Unpair this Mac, confirmed: the companion drops it and the credential it
   // minted. All devices says so plainly (no red, no "may have been"), the Cloud

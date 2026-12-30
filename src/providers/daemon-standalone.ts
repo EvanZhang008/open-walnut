@@ -8080,8 +8080,9 @@ async function startDaemon(): Promise<{ kind: 'started'; port: number } | { kind
   // Every process.kill this process makes is logged with its target (daemon-signal-audit.ts): a CLI
   // that ends on a signal no line names was signalled by something the audit does not cover (the
   // module lists them), most often another process.
-  // A runtime started again in this process takes the audit's log over (it wraps kill only once).
-  installSignalAudit(process as unknown as { kill: (pid: number, signal?: string | number) => boolean }, {
+  // A runtime started again in this process takes the audit's log over (it wraps kill only once); one
+  // beside the main runtime never does.
+  if (!options.beside) installSignalAudit(process as unknown as { kill: (pid: number, signal?: string | number) => boolean }, {
     fs: { readFileSync: fs.readFileSync as (p: string, enc: 'utf-8') => string, existsSync: fs.existsSync },
     readFile: (p) => fs.promises.readFile(p, 'utf-8'),
     platform: process.platform,

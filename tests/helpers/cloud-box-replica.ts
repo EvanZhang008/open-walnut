@@ -70,11 +70,13 @@ export interface ReplicaOptions {
    * Macs and the phone, no machine credential, no owner. `machineOwner` is ignored.
    */
   fresh?: boolean
-  /** More env for the companion's server (a feature's settings, as setup.sh writes them). */
+  /** More env for the companion's server (a feature's settings, as setup.sh writes them). Read at each boot, so a test may change it before a restart. */
   env?: Record<string, string>
 }
 
 export interface CloudBoxReplica {
+  /** The companion's server process of now. */
+  readonly serverPid: number
   /** The CURRENT server's port (a restart changes it; put a proxy in front for a fixed address). */
   readonly port: number
   tokens: ReplicaTokens
@@ -278,6 +280,7 @@ armGracefulSignalExit()
   let current = await boot(release)
   return {
     get port() { return current.port },
+    get serverPid() { return current.proc.pid! },
     tokens, ids, box,
     log: () => log,
     diagnostics: () => {

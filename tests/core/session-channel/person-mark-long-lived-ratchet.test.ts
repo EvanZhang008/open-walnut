@@ -147,7 +147,7 @@ const CLASSIFIED: Record<string, Record<string, Class>> = {
   'src/providers/daemon-drain-resend.ts': { 'pause timer': 'call', 'waitHostLink timer': 'call' },
   'src/providers/daemon-net-update-io.ts': { 'runDetachedUpdate timer': 'call' },
   'src/providers/host-script-core.ts': { 'runBoundedScript timer': 'call', 'runBoundedScript timer #2': 'call', 'runBoundedScript timer #3': 'call' },
-  'src/providers/in-process-daemon.ts': { 'stopInProcessDaemon timer': 'local' },
+  'src/providers/in-process-daemon.ts': { 'stopSeat timer': 'local' },
   'src/providers/local-daemon.ts': {
     'scheduleUpgradeRecheck timer': 'local', 'rpc timer': 'local', 'rpc socket': 'local', 'ping timer': 'local', 'ping socket': 'local',
     'stopDaemon timer': 'local', 'spawnDaemonWithEnv process': 'local', 'spawnDaemonWithEnv process #2': 'local', 'waitForPortFile timer': 'local',

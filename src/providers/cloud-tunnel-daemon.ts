@@ -1,29 +1,33 @@
 /**
- * The cloud companion's SECOND daemon: the one the paired Mac drives through
- * /daemon-tunnel (web/ws/daemon-tunnel.ts). It is never the replica's own
- * daemon (the `localDaemon` singleton, which runs `__cloud__` sessions when
- * cloud exec is on), because two servers must never share one daemon: each
- * would reconcile, reap and push hook rules into the other's sessions.
+ * The session runtime the paired Mac drives on the cloud companion, through
+ * /daemon-tunnel (web/ws/daemon-tunnel.ts). It runs inside the companion's one
+ * Walnut server, beside the runtime of the companion's own `__cloud__` sessions
+ * (`localDaemon`), and never as that one: two Walnuts must never share a runtime,
+ * each would reconcile, reap and push hook rules into the other's sessions.
  *
- *   Mac server ──wss /daemon-tunnel──▶ replica ──ws 127.0.0.1──▶ THIS daemon ──▶ claude
+ *   Mac server ──wss /daemon-tunnel──▶ companion [ relay ──ws 127.0.0.1──▶ THIS runtime ] ──▶ claude
  *
  * Its own dir, port, registry and streams under the service user's home, so
- * nothing it writes collides with the replica's daemon, and it survives a
- * reboot of /tmp. Its sessions belong to the Mac, not to this replica process,
- * so it keeps the contract the Mac's own daemon keeps across dev:prod:
- *   - a replica restart never ends them: no parent watchdog here, and the unit
- *     only stops its main process (KillMode=process in the harness drop-in,
- *     scripts/cloud/ensure-harness.sh); the next replica adopts the running
- *     daemon from its pid and port files instead of starting a second one;
- *   - a replica on a NEW build replaces the daemon (LocalDaemon's version
- *     check) without ending them either: WALNUT_DAEMON_KEEP_SESSIONS stops the
- *     old daemon from reaping its CLIs on exit, and the new one adopts them from
- *     the registry, as prod's does.
+ * nothing it writes collides with the companion's own, and it survives a
+ * reboot of /tmp. Its sessions belong to the Mac, not to this server process:
+ *   - a restart of the companion, on the same build or a new one, never ends
+ *     them: the runtime stops with the server and leaves its CLIs running
+ *     (WALNUT_DAEMON_KEEP_SESSIONS; the unit stops its main process only,
+ *     KillMode=process in scripts/cloud/ensure-harness.sh), and the next server
+ *     takes them over from the registry;
+ *   - it starts with the server (startTunnelDaemonAtBoot), not at the Mac's first
+ *     connect, so they are looked after while the Mac sleeps.
+ *
+ * With the experiment `in_process_daemon` off it is a daemon program of its own, as
+ * before 2026-12-30; a server that finds that program running takes its dir over.
  */
 
+import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { LocalDaemon } from './local-daemon.js'
+import { inProcessDaemonWanted } from './in-process-daemon.js'
+import { log } from '../logging/index.js'
 import { isProductionDaemonDir, localDaemonDirChoice } from '../lib/daemon-dir.js'
 
 /**
@@ -91,10 +95,14 @@ export function getTunnelDaemon(owner?: string): LocalDaemon {
   if (existing) return existing
   const refusal = tunnelDaemonDirRefusal(dir, localDaemonDirChoice().dir)
   if (refusal) throw new Error(refusal)
+  // A named binary (tests) is a program by definition.
+  const binaryPath = process.env.WALNUT_TUNNEL_DAEMON_BINARY || undefined
   const daemon = new LocalDaemon({
     daemonDir: dir,
     persistent: true,
-    binaryPath: process.env.WALNUT_TUNNEL_DAEMON_BINARY || undefined,
+    binaryPath,
+    inProcess: binaryPath ? undefined : inProcessDaemonWanted,
+    beside: true,
     envOverrides: tunnelDaemonEnv(dir),
     // Its record names the Mac, whose pushes come through this replica: never a reason to
     // keep an old build here (daemon-shared.ts). A replica on a new build replaces it.
@@ -111,6 +119,23 @@ export async function ensureTunnelDaemon(owner?: string): Promise<string> {
   const url = daemon.wsUrl
   if (!url) throw new Error('the tunnel\'s Walnut server has no port after starting')
   return url
+}
+
+/**
+ * The server's boot: the paired Mac's runtime starts with the server when it ran here before (its
+ * dir exists), so the Mac's sessions have it while the Mac is away. As a program it outlived the
+ * server and needs no start. Never throws: the Mac's next connect starts it again.
+ */
+export async function startTunnelDaemonAtBoot(): Promise<void> {
+  try {
+    if (process.env.WALNUT_TUNNEL_DAEMON_BINARY || !(await inProcessDaemonWanted())) return
+    const { primaryMachineCredential } = await import('../core/machine-credentials.js')
+    const cred = await primaryMachineCredential()
+    if (!cred || !fs.existsSync(tunnelDaemonDir(process.env, os.homedir(), cred.daemonKey))) return
+    await ensureTunnelDaemon(cred.daemonKey)
+  } catch (err) {
+    log.session.warn('the paired Mac\'s session runtime did not start with the server; its next connect starts it', { error: err instanceof Error ? err.message : String(err) })
+  }
 }
 
 export function resetTunnelDaemonForTest(): void {

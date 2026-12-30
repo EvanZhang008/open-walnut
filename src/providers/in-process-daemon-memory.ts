@@ -19,6 +19,21 @@ export const BUDGETS: Record<string, number> = {
 }
 const READING_MS = 1_000
 
+/** The readings of every runtime in this process as one (null when none runs). */
+export function sumDaemonMemory(readings: Array<DaemonMemoryReading | null>): DaemonMemoryReading | null {
+  const live = readings.filter((r): r is DaemonMemoryReading => !!r)
+  if (live.length < 2) return live[0] ?? null
+  const rows = new Map<string, DaemonMemoryReading['rows'][number]>()
+  for (const row of live.flatMap((r) => r.rows)) {
+    const had = rows.get(row.name)
+    rows.set(row.name, had ? { ...had, entries: had.entries + row.entries, objects: had.objects + row.objects, bytes: had.bytes + row.bytes } : row)
+  }
+  return {
+    ...live[0]!, rows: [...rows.values()],
+    cliRunning: live.reduce((n, r) => n + r.cliRunning, 0), cliSessions: live.reduce((n, r) => n + r.cliSessions, 0),
+  }
+}
+
 /** Register the in-process daemon's rows; `read` answers null while no runtime runs here (or one built before memory()). Returns the unregister. */
 export function registerInProcessDaemonMemory(read: () => DaemonMemoryReading | null, now: () => number = Date.now): () => void {
   let last: { at: number; reading: DaemonMemoryReading | null } | null = null

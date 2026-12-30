@@ -350,6 +350,7 @@ export const STARTERS: Record<string, [StarterKind, string, string?]> = {
   'src/web/routes/events-v1.ts': ['none', 'Bus subscriber and coalescing timers of the phones\' event feed: fans events out over SSE and the bridge; a bridge frame writes only cache/projections/ (rebuildable). Unsubscribed by stopMobileEventsFeed() in stopServer.'],
   'src/web/routes/time.ts': ['stopped', 'Starts the time collectors (agent time and sent markers on bus events, the outside helper, the Screen Time and calls clocks), which append to time-tracking/ (leader data); stopTimeTracking() stops each.', 'stopTimeTracking()'],
   'src/web/serve-launcher-beat.ts': ['once', 'Starts the launcher beat (service-launcher-beat.ts, classified in CLOCKS: files in the launcher\'s folder, outside the home) and, once at boot on a leader, notes a launcher rollback as one health notification (notifications.json) at most.'],
+  'src/providers/cloud-tunnel-daemon.ts': ['none', 'startTunnelDaemonAtBoot() starts the paired Mac\'s session runtime on a companion, once a boot; the daemon dir is daemon state, not leader data, and stopServer\'s in-process stop ends it'],
 }
 
 /**

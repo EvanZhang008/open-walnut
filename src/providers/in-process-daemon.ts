@@ -6,9 +6,12 @@
  * (in-process-daemon-socket.ts) instead of a WebSocket. The runtime opens no WebSocket port; its
  * agent-gateway unix socket stays open (a running session's `walnut` command is bound to it).
  *
- * One runtime per process, for the default daemon dir only. Decided once, at the first ask (the
- * server's boot): turning the experiment on or off takes effect at the next start, which picks the
- * running sessions up from the registry either way (sessions.json is the same).
+ * One main runtime per process, for the default daemon dir. A server that also keeps another Walnut's
+ * sessions on this machine (cloud-tunnel-daemon.ts) runs a second runtime `beside` it, on a dir of its
+ * own: own lock, registry, streams and door, so neither side sees or stops the other's sessions, in the
+ * one process. Decided once, at the first ask (the server's boot): turning the experiment on or off
+ * takes effect at the next start, which picks the running sessions up from the registry either way
+ * (sessions.json is the same).
  */
 import fs from 'node:fs'
 import path from 'node:path'
@@ -28,7 +31,7 @@ import { startedInSession } from './daemon-dir-owner.js'
 import { serviceRuntime } from '../core/server-role.js'
 import { assertNoTrialDial, trialDialRefusal } from './daemon-dial-gate.js'
 import { foldPrewarmLogLine, type FoldPrewarmReport } from './fold-prewarm.js'
-import { registerInProcessDaemonMemory } from './in-process-daemon-memory.js'
+import { registerInProcessDaemonMemory, sumDaemonMemory } from './in-process-daemon-memory.js'
 
 export { IN_PROCESS_DAEMON_URL }
 
@@ -133,7 +136,8 @@ export function setSwapDoor(open: () => boolean): void { swapDoorOpen = open }
 
 /** The running service's runtime, asked to let go for a new version (DaemonRuntime.prepareSwap). */
 export async function prepareServiceSwap(o: { busyMs: number; wanted(): boolean }): Promise<PreparedSwap> {
-  const runtime = held && !held.ended && held.service ? held.runtime : null
+  const service = running(main)
+  const runtime = service?.service ? service.runtime : null
   if (!runtime?.prepareSwap) return { refused: 'the process manager inside this server cannot hand over now' }
   return runtime.prepareSwap(o)
 }
@@ -210,9 +214,19 @@ function dropExitFlushes(entry: Held): void {
 }
 /** The exit paths that run no 'exit' listener (a fatal signal re-raised): the runtime's queued writes, now. */
 export function flushInProcessDaemonSync(): void { runExitFlushes() }
-let held: Held | null = null
-let starting: Promise<InProcessStart> | null = null
-let startingDir: string | null = null
+/** Where one runtime of this process sits: the running one, and its start while that runs. */
+interface Seat { held: Held | null; starting: Promise<InProcessStart> | null; startingDir: string | null }
+const main: Seat = { held: null, starting: null, startingDir: null }
+/** The runtimes run beside the main one, by dir. */
+const besides = new Map<string, Seat>()
+/** The main seat, or the one of the runtime run beside it on `beside`. */
+function seatOf(beside?: string): Seat {
+  if (beside === undefined) return main
+  let seat = besides.get(beside)
+  if (!seat) besides.set(beside, seat = { held: null, starting: null, startingDir: null })
+  return seat
+}
+const running = (seat: Seat): Held | null => (seat.held && !seat.held.ended ? seat.held : null)
 /** Set by the server's own stop (stopServer): no runtime starts in this process until it boots again. */
 let closedForGood = false
 
@@ -238,21 +252,30 @@ export type InProcessStart = { kind: 'started'; dir: string } | { kind: 'existin
  * from `walnut daemon update`, a follower spec the leader changed) the whole service ends, as a daemon
  * program would: SIGTERM to this process, whose handler stops the server (and writes the launcher's
  * leaving mark) before it exits.
+ *
+ * `beside`: a second runtime for another Walnut's sessions, next to the main one, never on its dir.
  */
-export function startInProcessDaemon(opts: { dir: string; env: NodeJS.ProcessEnv; service?: { home: string; leads?: string } }): Promise<InProcessStart> {
+export function startInProcessDaemon(opts: { dir: string; env: NodeJS.ProcessEnv; service?: { home: string; leads?: string }; beside?: boolean }): Promise<InProcessStart> {
   // A trial start runs no session runtime and takes no daemon dir's lock (daemon-dial-gate.ts): every
   // in-process start passes here (ensureInProcessDaemon, LocalDaemon.holdInProcess, the standby's hold).
   const refused = trialDialRefusal('__local__')
   if (refused) return Promise.reject(refused)
   if (closedForGood) return Promise.reject(new InProcessDaemonClosedError())
-  if (held && !held.ended) {
-    if (held.dir !== opts.dir) return Promise.reject(new Error(`the process manager inside this server already serves ${held.dir}`))
-    return Promise.resolve({ kind: 'started', dir: held.dir })
+  const seat = seatOf(opts.beside ? opts.dir : undefined)
+  // One dir, one runtime: never the main one's dir beside it, nor the other way round.
+  const taken = opts.beside ? [main] : [...besides.values()]
+  if (taken.some((other) => (running(other)?.dir ?? other.startingDir) === opts.dir)) {
+    return Promise.reject(new Error(`another process manager inside this server already serves ${opts.dir}`))
+  }
+  const now = running(seat)
+  if (now) {
+    if (now.dir !== opts.dir) return Promise.reject(new Error(`the process manager inside this server already serves ${now.dir}`))
+    return Promise.resolve({ kind: 'started', dir: now.dir })
   }
   // One start at a time, for one dir: a second caller for another dir is refused, never handed this one.
-  if (starting && startingDir !== opts.dir) return Promise.reject(new Error(`the process manager inside this server is starting for ${startingDir}`))
-  if (!starting) startingDir = opts.dir
-  starting ??= (async (): Promise<InProcessStart> => {
+  if (seat.starting && seat.startingDir !== opts.dir) return Promise.reject(new Error(`the process manager inside this server is starting for ${seat.startingDir}`))
+  if (!seat.starting) seat.startingDir = opts.dir
+  seat.starting ??= (async (): Promise<InProcessStart> => {
     // The login shell is asked while the runtime's module loads (askBootPath).
     // A host's service starts with the PATH its last start got, the shell asked beside it (boot-path-memory.ts).
     const stateDir = opts.service ? opts.env.WALNUT_DAEMON_STATE_DIR : undefined
@@ -270,6 +293,7 @@ export function startInProcessDaemon(opts: { dir: string; env: NodeJS.ProcessEnv
       ...(service ? { handsOver: () => swapDoorOpen() } : {}),
       ...(service?.leads ? { leadsWalnut: service.leads } : {}),
       listen: false,
+      ...(opts.beside ? { beside: true } : {}),
       bootPath: startPath.now,
       ...(startPath.later ? { bootPathLater: startPath.later } : {}),
       // Its lock banner names this server's data dir: a second server's refusal says which one runs (AnotherServiceError).
@@ -289,7 +313,7 @@ export function startInProcessDaemon(opts: { dir: string; env: NodeJS.ProcessEnv
       exit: (code) => {
         entry.ended = true
         dropExitFlushes(entry)
-        if (held === entry) held = null
+        if (seat.held === entry) seat.held = null
         log.session.warn('in-process daemon ended itself', { dir: opts.dir, code, ...(service ? { service: true } : {}) })
         if (service) { decideLauncherEnd(); process.kill(process.pid, 'SIGTERM') }
       },
@@ -307,11 +331,11 @@ export function startInProcessDaemon(opts: { dir: string; env: NodeJS.ProcessEnv
       return { kind: 'existing', port: started.port }
     }
     entry.port = started.port || null
-    held = entry
-    log.session.info('in-process daemon started', { dir: opts.dir, version: entry.runtime.version, ...(service ? { service: true, port: entry.port } : {}) })
+    seat.held = entry
+    log.session.info('in-process daemon started', { dir: opts.dir, version: entry.runtime.version, ...(service ? { service: true, port: entry.port } : {}), ...(opts.beside ? { beside: true, port: entry.port } : {}) })
     return { kind: 'started', dir: opts.dir }
-  })().finally(() => { starting = null; startingDir = null })
-  return starting
+  })().finally(() => { seat.starting = null; seat.startingDir = null })
+  return seat.starting
 }
 
 /**
@@ -330,20 +354,21 @@ export function inProcessDaemonConnect(): InProcessConnect | null {
   // A trial start speaks to no daemon, one already running in its own process included (daemon-dial-gate.ts):
   // it throws the trial's refusal (trial_dials_no_host, a no-link failure), so a dial reads why, not "not running".
   assertNoTrialDial('__local__')
-  const runtime = held && !held.ended ? held.runtime : null
+  const runtime = running(main)?.runtime
   if (!runtime) return null
   return (onFrame, onClose) => runtime.connect(onFrame, onClose)
 }
 
-export function inProcessDaemonRunning(): boolean { return !!held && !held.ended }
+/** The main runtime runs in this process, or the one run beside it on `beside`. */
+export function inProcessDaemonRunning(beside?: string): boolean { return !!running(seatOf(beside)) }
 
 /**
  * The runtime this process holds while it runs, or null: a host's one Walnut service takes the
  * follower seat from it (replica/front.ts), which asks again until the runtime has started.
  */
-export function inProcessDaemonRuntime(): DaemonRuntime | null { return held && !held.ended ? held.runtime : null }
-// The runtime shares this heap: what it holds goes on the memory ledger (in-process-daemon-memory.ts).
-registerInProcessDaemonMemory(() => inProcessDaemonRuntime()?.memory?.() ?? null)
+export function inProcessDaemonRuntime(): DaemonRuntime | null { return running(main)?.runtime ?? null }
+// The runtimes share this heap: what they hold goes on the memory ledger (in-process-daemon-memory.ts).
+registerInProcessDaemonMemory(() => sumDaemonMemory([main, ...besides.values()].map((seat) => running(seat)?.runtime.memory?.() ?? null)))
 
 /**
  * The launcher's readiness check for the runtime (service-launcher-beat.ts daemonServesCheck), asked
@@ -351,7 +376,7 @@ registerInProcessDaemonMemory(() => inProcessDaemonRuntime()?.memory?.() ?? null
  * null when it answers right, else why not.
  */
 export async function inProcessDaemonServesCheck(): Promise<string | null> {
-  const entry = held && !held.ended ? held : null
+  const entry = running(main)
   if (!entry) return 'the process manager inside this server is not running'
   const { askOwnPort, daemonServesCheck } = await import('./service-launcher-beat.js')
   // A host's one service is reached by its leaders through the door: ready only once that answers.
@@ -370,15 +395,25 @@ export async function inProcessDaemonServesCheck(): Promise<string | null> {
 /**
  * Stop it the way a daemon program stops on SIGTERM: drain, save the registry, release the dir's
  * lock; an isolated dir's agents are ended, the production dir's keep running for the next start.
- * Returns the exit code a program would use (null when none ran).
+ * Returns the exit code a program would use (null when none ran). `beside`: only the runtime run
+ * beside the main one on that dir. The server's own stop (`forGood`) stops every runtime of this
+ * process, side by side, each within the budget; the code is the main one's.
  */
-export async function stopInProcessDaemon(reason: string, budgetMs?: number, opts: { forGood?: boolean } = {}): Promise<number | null> {
+export async function stopInProcessDaemon(reason: string, budgetMs?: number, opts: { forGood?: boolean; beside?: string } = {}): Promise<number | null> {
+  if (!opts.forGood) return stopSeat(seatOf(opts.beside), reason, budgetMs)
   // The server's own stop: a request still served meanwhile (its ensureRunning) starts no new runtime.
-  if (opts.forGood) closedForGood = true
-  if (starting) await starting.catch(() => {})
-  const entry = held
-  if (!entry || entry.ended) return null
-  held = null
+  closedForGood = true
+  const others = [...besides.values()].map((seat) => stopSeat(seat, reason, budgetMs).catch((err: unknown) => {
+    log.session.warn('in-process daemon stop failed', { beside: true, error: err instanceof Error ? err.message : String(err) })
+  }))
+  try { return await stopSeat(main, reason, budgetMs) } finally { await Promise.all(others) }
+}
+
+async function stopSeat(seat: Seat, reason: string, budgetMs?: number): Promise<number | null> {
+  if (seat.starting) await seat.starting.catch(() => {})
+  const entry = running(seat)
+  if (!entry) return null
+  seat.held = null
   entry.ended = true
   log.session.info('in-process daemon stopping', { dir: entry.dir, reason })
   // Its own log says the same reason (daemon-command-drain.ts STOP_LINE).
@@ -468,6 +503,8 @@ export async function ensureInProcessDaemon(deps: {
   otherService?: () => Promise<OtherService | null>
   /** This process is a host's one Walnut service, the follower of `home` (startInProcessDaemon). */
   service?: { home: string; leads?: string }
+  /** A second runtime beside the main one (startInProcessDaemon): its url is its door's, which its callers dial. */
+  beside?: boolean
   /**
    * Folds the registry's streams in a child process first (fold-prewarm.ts), so the start adopts
    * from fresh checkpoints: in process its re-fold holds the server's thread (A3b measure: about
@@ -478,7 +515,9 @@ export async function ensureInProcessDaemon(deps: {
 }): Promise<InProcessVerdict> {
   // Before the answer for a runtime already running: a trial is handed no in-process daemon (daemon-dial-gate.ts).
   assertNoTrialDial('__local__')
-  if (inProcessDaemonRunning()) return { kind: 'in-process', url: IN_PROCESS_DAEMON_URL }
+  const seat = seatOf(deps.beside ? deps.dir : undefined)
+  const urlNow = (): string => (deps.beside ? `ws://localhost:${running(seat)?.port ?? 0}` : IN_PROCESS_DAEMON_URL)
+  if (running(seat)) return { kind: 'in-process', url: urlNow() }
   if (closedForGood) throw new InProcessDaemonClosedError()
   const other = await (deps.otherService ?? (() => anotherServiceHolds(deps.dir)))()
   if (other) throw new AnotherServiceError(deps.dir, other)
@@ -505,12 +544,12 @@ export async function ensureInProcessDaemon(deps: {
   }
   let started: InProcessStart
   try {
-    started = await startInProcessDaemon({ dir: deps.dir, env: await deps.env(), ...(deps.service ? { service: deps.service } : {}) })
+    started = await startInProcessDaemon({ dir: deps.dir, env: await deps.env(), ...(deps.service ? { service: deps.service } : {}), ...(deps.beside ? { beside: true } : {}) })
   } catch (err) {
     // While the server stops nothing starts, a daemon program in its place neither.
     if (err instanceof InProcessDaemonClosedError) throw err
     return { kind: 'declined', why: err instanceof Error ? err.message : String(err) }
   }
   if (started.kind === 'existing') return { kind: 'declined', why: `another Walnut server holds the dir (port ${started.port || 'none'})` }
-  return { kind: 'in-process', url: IN_PROCESS_DAEMON_URL }
+  return { kind: 'in-process', url: urlNow() }
 }

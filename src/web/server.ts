@@ -2451,6 +2451,9 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
     if (serviceRuntime()) throw err
     // Don't throw — remote sessions may still work, and user can fix daemon issues
   }
+  // The paired Mac's sessions on this box have a runtime of their own beside this server's: it starts
+  // whether or not the one above did.
+  if (cloudExec?.enabled) void import('../providers/cloud-tunnel-daemon.js').then((m) => m.startTunnelDaemonAtBoot())
   // The paired cloud companion as an exec host ("Cloud"): read the pairing now
   // (bounded, async git) so the session reconciler and the first host lists
   // already see its row; the companion's status probe runs in the background.
@@ -9279,7 +9282,7 @@ export async function stopServer(opts: { dropConnections?: boolean; reason?: str
     try { (await import('./v1-forward/proxy.js')).stopLeaderPresenceTick() } catch { /* best-effort */ }
   }
   // The cloud box: stop the pairing probe (primary), drop the tunnels (replica;
-  // the tunnel daemon and its sessions stay up).
+  // the Mac's sessions keep running for the next server).
   try {
     const [{ stopCloudBoxHost }, { closeAllDaemonTunnels }] = await Promise.all([
       import('../core/hosts/cloud-box-probe.js'), import('./ws/daemon-tunnel.js'),

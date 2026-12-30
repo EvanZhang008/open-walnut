@@ -595,17 +595,21 @@ Mac server ──wss /daemon-tunnel (machine token)──▶ Caddy ──▶ rep
   first real change renames a file that does not parse to
   `auth.json.unreadable-<time>` (or `auth.json.bak.unreadable-<time>`) before
   it writes, so what an operator might recover is never overwritten.
-- **Its own daemon.** The replica starts a second daemon for the Mac on the
-  first tunnel connect, never the replica's own `__cloud__` daemon: two servers
-  never share one daemon. Each owning Mac gets its own dir,
+- **A session runtime of its own, in the companion's one server.** The Mac's
+  sessions run under a runtime inside the companion's server process, beside the
+  one of the companion's own `__cloud__` sessions and never that one: two
+  Walnuts never share a runtime. It starts with the server once the Mac used it
+  before, else on the first tunnel connect. (Before 2026-12-30, and with the
+  experiment `in_process_daemon` off, it is a daemon program of its own; a
+  server that finds that program takes its dir and sessions over.) Each owning Mac gets its own dir,
   `~/.local/state/open-walnut/primary-daemon.by-device/<device id>/daemon` of
   the service user (streams beside it in `streams`), so a Mac never lands on
   another Mac's sessions; the owner of credentials from before owners were
   recorded keeps `primary-daemon` (streams in `primary-daemon-streams`), where
   its sessions already run, also after it revokes and mints them again. A
-  rotation keeps the owner's daemon. The companion builds that daemon from its
-  own checkout; the Mac never pushes a binary to it.
-- **What the box does not isolate.** The tunnel daemon listens on loopback
+  rotation keeps the owner's runtime. It is the companion's own build; the Mac
+  never pushes a binary to it.
+- **What the box does not isolate.** That runtime listens on loopback
   without a credential of its own, like the Mac's own daemon: any process on
   the box, as any user, can connect to its port and drive it. The Mac's CLIs
   and the replica's own `__cloud__` sessions run as the same service user, so
@@ -621,15 +625,14 @@ Mac server ──wss /daemon-tunnel (machine token)──▶ Caddy ──▶ rep
   shows it.
 - **Resilience.** The Mac's sessions on the box outlive the companion the way
   a Mac's sessions outlive its own server:
-  - a dropped tunnel reconnects with backoff, and the CLIs keep running (the
-    daemon has no parent watchdog);
-  - `systemctl restart walnut` ends the server only (`KillMode=process`, see
-    the drop-in above); the new server finds the running daemon by its pid and
-    port files, and the Mac re-attaches to the same CLI processes;
-  - a deploy of a new build replaces the daemon on the first tunnel connect
-    after it (a version check), and the old daemon leaves its CLIs to the new
-    one, which adopts them from its registry
-    (`WALNUT_DAEMON_KEEP_SESSIONS=1`, set for this daemon only). A box whose
+  - a dropped tunnel reconnects with backoff, and the CLIs keep running;
+  - `systemctl restart walnut` or a deploy of a new build ends the server, and
+    the runtime with it, and never a Claude Code CLI (`KillMode=process`, see the
+    drop-in above; `WALNUT_DAEMON_KEEP_SESSIONS=1`, set for this runtime only).
+    A command or an ACP agent (Codex) at work outlives it as on any host with one
+    service (`work_survives_restart`). The next
+    server starts the runtime at its boot, which adopts the CLIs from the
+    registry, and the Mac re-attaches to the same processes. A box whose
     running daemon predates that setting loses its sessions once, on the first
     deploy that ships it; a later send resumes each from its transcript.
 - **Phone.** The Mac's host list, as the phone gets it through the companion,

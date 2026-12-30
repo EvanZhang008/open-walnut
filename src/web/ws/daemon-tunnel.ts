@@ -4,6 +4,9 @@
  *
  *   Mac DaemonConnection ─wss─▶ Caddy ─▶ this route ─ws 127.0.0.1─▶ tunnel daemon
  *
+ * That daemon is a runtime inside this very server (providers/cloud-tunnel-daemon.ts),
+ * dialled on its loopback door.
+ *
  * One Mac socket = one loopback socket, frames piped verbatim both ways (text
  * and binary alike), so everything above the transport is the daemon protocol
  * the Mac already speaks. The daemon stays on loopback; nothing here opens a
@@ -223,6 +226,9 @@ export async function handleDaemonTunnelUpgrade(
       if (socket.destroyed) return
       daemon = await openLoopback(url)
     } catch (err) {
+      // This server is stopping: a cut line, as from any stopped server, and the Mac dials the next
+      // one. A 503 would tell the user that the companion could not start.
+      if (err instanceof Error && err.name === 'InProcessDaemonClosedError') { socket.destroy(); return }
       const message = err instanceof Error ? err.message : String(err)
       log.ws.error('daemon tunnel: session daemon unavailable', { error: message })
       refuse(socket, { ok: false, status: 503, refusal: 'daemon_start_failed', message })
@@ -333,7 +339,7 @@ export async function handleDaemonTunnelUpgrade(
         stopHeartbeat()
         liveTunnels.delete(pair)
         log.ws.info('daemon tunnel closed', { why, ...(seen ? { seen } : {}), tunnels: liveTunnels.size })
-        // Only the sockets end. The daemon and every CLI it runs stay up, so
+        // Only the sockets end. The runtime and every CLI it runs stay up, so
         // the Mac's reconnect finds its sessions where it left them.
         try { ws.close(code) } catch { /* gone */ }
         try { daemon.close(1000) } catch { /* gone */ }
@@ -349,7 +355,7 @@ export async function handleDaemonTunnelUpgrade(
   }
 }
 
-/** Server shutdown: drop every tunnel (the daemon itself keeps running). */
+/** Server shutdown: drop every tunnel (the Mac's sessions keep running for the next server). */
 export function closeAllDaemonTunnels(): void {
   for (const { mac, daemon } of [...liveTunnels]) {
     try { mac.terminate() } catch { /* gone */ }
