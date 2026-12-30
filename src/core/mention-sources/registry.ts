@@ -16,8 +16,8 @@
  * One id, one source; one keyword, one source. A second registration of an id is refused;
  * a keyword or alias already taken is dropped from the newcomer (it keeps its tab).
  *
- * Every source follows the same picker rules, whoever registers it (2026-10-31, the user:
- * "All" must search everything, tasks first, the remote ones below, never blocking):
+ * Every source follows the same picker rules, whoever registers it (decided 2026-10-31): All
+ * covers every source, with tasks first and remote sources below, and never waits on a slow one:
  *   - its own tab, after All and Tasks, in `order`;
  *   - asked in All too, in one of two lanes: `top` (core's own fast sources: Notes, beside
  *     Tasks and Files) or `below` (every plugin: under them, a few rows, filled in when it

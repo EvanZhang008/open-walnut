@@ -628,7 +628,7 @@ function TriStateField({ label, value, onChange }: {
 
 /** Log helper for surfaces adopting the query block: `info`, not `debug` (debug is
  *  suppressed at the default level, which hid what the user had filtered to exactly
- *  when they reported "my task vanished"). A filter change is low-frequency. */
+ *  when a task was missing from the list). A filter change is low-frequency. */
 export function logTaskQueryChange(surface: string, next: TaskQueryFilterState): void {
   log.info('tasks', 'task query filter changed', { surface, query: toTaskQuery(next) });
 }

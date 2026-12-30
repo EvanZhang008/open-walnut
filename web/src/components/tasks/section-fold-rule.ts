@@ -270,8 +270,8 @@ export function inPanelView(el: Element): boolean {
 /**
  * Would folding it now break something the user is doing in it: typing in a field inside it, or a
  * menu open from one of its rows. Nothing else holds a due fold: the pointer resting on it, the
- * task open among its rows or the user looking at it is no action (2026-11-06, the user: no action
- * means not scrolling or clicking in the side bar).
+ * task open among its rows or the user looking at it is no action. Only scrolling or clicking in
+ * the side bar counts as one.
  */
 export function foldBusy(doc: Document, key: string): boolean {
   const focused = doc.activeElement;

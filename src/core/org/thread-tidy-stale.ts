@@ -1,7 +1,7 @@
 /**
- * A node's pile of answered threads nobody clears (2026-12-10, the user, paraphrased: finished cards
- * still ask for his click; close what clearly changed status or is no longer valid, or combine several
- * into one, and leave open only what matters most). Measured that day on his data: 307 answered cards
+ * A node's pile of answered threads nobody clears: finished cards keep waiting for a click, so the
+ * node closes those whose status clearly changed or that no longer apply, merges several into one, and
+ * leaves open only the most important. Measured 2026-12-10 on real data: 307 answered cards
  * stood on 70 unfinished tasks, 219 of them on 17 tasks. A node may close its own finished thread with
  * its reason (thread-node-close.ts), but nothing asked it to look at the old ones again.
  *

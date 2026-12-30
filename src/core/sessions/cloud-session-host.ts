@@ -61,7 +61,7 @@ export function cloudSessionHostName(resolved: Pick<CloudSessionHost, 'host' | '
 /**
  * The primary could not be asked, so existence is UNKNOWN — never "absent".
  * The message names the PRIMARY, not the session: during the 2026-08-20 DNS
- * incident the user read this family of errors as "my dev box is unreachable"
+ * incident this family of errors wrongly suggested that the dev box was down
  * when the missing hop was the Mac.
  */
 export class PrimaryUnreachableError extends Error {

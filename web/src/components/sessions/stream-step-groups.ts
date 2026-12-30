@@ -15,7 +15,7 @@
  *  · `card`: a card an agent sent, nothing but envelopes (folds on arrival);
  *  · `send`: a message this session sent (an op card's call): a step of the turn,
  *    folded with it from the first frame, as the saved turn folds it ("Sent 2 ›";
- *    2026-11-10, the user: the cards sat open about 10 s until the turn ended);
+ *    until 2026-11-10 these cards stayed open for about 10 s, until the turn ended);
  *  · `words`: the session's own short words on the way, with a step after them
  *    (history folds the same words before its answer: fold-rows.ts narration);
  *  · `agent`: a subagent it started (its chip);

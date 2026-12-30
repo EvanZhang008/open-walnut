@@ -174,8 +174,9 @@ export function sessionUnlockedAt(token: string | undefined, device: string | un
 /**
  * The one pass a device's unlock gets when the person typed the master password for it: while that
  * unlock lasts (its own clocks, the person's "Lock passwords" choice), a step that would ask for the
- * password again (the passkey window adding a Touch ID key) may take it instead, once (2026-11-29,
- * the person: the same length as the unlock). Only a session made by that typed unlock itself holds
+ * password again (the passkey window adding a Touch ID key) may take it instead, once (decided
+ * 2026-11-29: it stays valid for as long as the unlock does). Only a session made by that typed
+ * unlock itself holds
  * one: never a join of another unlock, a keychain unlock, or a session of another device; a restart
  * keeps it with the unlock (session-store.ts). `take` spends it (read first, then take once the
  * step goes on). Renews no clock.

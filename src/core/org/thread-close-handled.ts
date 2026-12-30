@@ -1,7 +1,7 @@
 /**
- * What he had not read on a card an agent closes counts as handled with it (2026-12-25, the user's lead: "the agent
- * may close, what is unread counts as handled with it, and the card says who closed it and why; head and messages say
- * the same"). Until then the card said Done and its messages still asked him to read them.
+ * What he had not read on a card an agent closes counts as handled with it (since 2026-12-25). The card names who
+ * closed it and the reason, and its head and messages agree. Until then the card said Done and its messages still
+ * asked him to read them.
  *
  * One rule for every door an agent closes through: threads-model.ts updateThread, the one place such a close is
  * written, puts an empty `closed.unread` on it, and the store's one write runs this step after the write's own words

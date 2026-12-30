@@ -21,8 +21,8 @@ export type SortView = 'tasks' | 'projects';
 const DAY_MS = 86_400_000;
 
 /**
- * What the deck shows (2026-11-07, the user: Sort must not walk every task on the board; it opens on a
- * filter he can see and change). Empty `tiers` means every tier. `folder` takes its subfolders too.
+ * What the deck shows. Sort must not walk every task on the board, so it opens on a filter the user
+ * can see and change. Empty `tiers` means every tier. `folder` takes its subfolders too.
  */
 export interface SortFilter {
   tiers: string[];

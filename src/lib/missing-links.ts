@@ -7,8 +7,7 @@
  * URL they can open, never a bare id. The rule rides the prompt (the user's profile, the
  * decision line in sessions/session-context.ts); this check reminds the writer at the moment it
  * slips. It only reminds and never refuses: the text has already gone out.
- * Commits are not asked for (2026-11-20, the user: no one reads a commit, so give him the rest and
- * no commit links): a hash with no link stays quiet.
+ * Commits need no link, because the user does not read them: a hash with no link stays quiet.
  *
  * Where it runs: a session's Walnut op that hands the user words (an entry of lib/user-text-ops.ts with `links`, ops/executor.ts adds
  * the note to the op's answer), and the link_check op on a draft. Class guard:

@@ -69,7 +69,7 @@ export async function admitCompleteOfOther(
     // Its own task, or one already closed: nothing to protect (completeTask answers the rest).
     if (!task || task.id === callerTaskId || task.phase === 'COMPLETE') return { ok: true, callerTaskId, callerSessionId };
     const { sourceInUse } = await import('../transfer/source-in-use.js');
-    // Open subtasks never block a completion (2026-10-04, the user: a leader with a recurring
+    // Open subtasks never block a completion (until 2026-10-04 a leader with a recurring
     // worker could not be closed at all); they keep running and the response lists them.
     const inUse = (await sourceInUse(task, callerSid)).filter((r) => r.code !== 'open_subtasks');
     const reasons: CompleteBlock[] = [...inUse, ...await unfinishedWork(task, opts.fields, callerSid)];

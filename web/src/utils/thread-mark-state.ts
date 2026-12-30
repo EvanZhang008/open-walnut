@@ -1,9 +1,9 @@
 /**
  * What a question's passage mark says (Conversation Mode and file marks), as one
- * pure rule (2026-10-26, the user: queued is yellow and visibly waiting, the
- * first answer text turns it green and moving, a finished answer nobody opened
- * is red until its card is opened, then green again; a new question on it
- * starts over at yellow).
+ * pure rule: a queued question is yellow and shows that it is waiting; it goes
+ * green and animated once answer text starts to arrive; a finished answer is red
+ * while unviewed, and green again after its card is opened; a follow-up question
+ * on it restarts the cycle at yellow.
  *
  *  - waiting: sent (or queued behind another turn) and no answer text yet;
  *  - answering: its answer text is streaming in;

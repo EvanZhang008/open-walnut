@@ -108,8 +108,8 @@ function useSheetPage(inHomePage: boolean, wanted: boolean): string | null {
  * a PORTAL onto document.body, i.e. outside the hidden subtree. Result: navigating
  * away while fullscreen left a `position:fixed; z-index:9000; backdrop-filter:
  * blur(4px)` sheet over the whole next page, with no visible way to dismiss it
- * (the fullscreened panel it belonged to was hidden). Reported 2026-08-09 as
- * "click Open in Notes, everything is blur". Fixing it per-consumer would just
+ * (the fullscreened panel it belonged to was hidden). Seen 2026-08-09: Open in
+ * Notes left the whole Notes page blurred. Fixing it per-consumer would just
  * wait for the next consumer to forget, so the exit lives here.
  *
  * ⚠️ COLUMN-OPEN EXIT (same reasoning, same place). A pathname change is not the
@@ -117,7 +117,7 @@ function useSheetPage(inHomePage: boolean, wanted: boolean): string | null {
  * on a permission toast (the toaster stacks ABOVE the sheet, so it is clickable
  * while fullscreen) and "Fork" in the panel's own chip row both open ANOTHER
  * column without touching the URL. The sheet stayed up and covered the column
- * the click had just opened, so the click read as "nothing happened" (reported
+ * the click had just opened, so the click seemed to do nothing (seen
  * 2026-09-15). MainPage's column-opening entry points now call `yieldFullscreen`,
  * and every live sheet drops. Two consequences are DECIDED, not accidental:
  *  - the panel whose OWN session was asked for drops too: "take me to the
@@ -132,8 +132,8 @@ function useSheetPage(inHomePage: boolean, wanted: boolean): string | null {
  */
 export interface UseFullscreenOptions {
   /**
-   * Full screen of the TAB (2026-10-27, the user: "during full screen I can
-   * still go from home to org"): the sheet stays full screen across a route
+   * Full screen of the TAB (2026-10-27), so that moving between pages, such as
+   * home and org, does not end it: the sheet stays full screen across a route
    * change and is there again on the way back. Only for an element the hidden
    * home page hides with it (a session panel): while its page is not on show
    * (RouteShownContext) the backdrop is not drawn, Esc is not taken and the body
@@ -205,7 +205,7 @@ export function useFullscreen(options: UseFullscreenOptions = {}) {
   // The page a sheet that leaves on a route change went full screen on (the effect below).
   const enteredOn = useRef<string | null>(null);
 
-  // Timed: "I click outside to get out and it takes like 3 seconds" was reported
+  // Timed: a click outside the sheet was seen to take about 3 seconds to exit,
   // with no log to point at. Both directions now land in the server log as
   // `[perf] interaction {name: fullscreen-enter|fullscreen-exit, ms}`, and a
   // main-thread block during the collapse is attributed to the phase.
@@ -262,8 +262,8 @@ export function useFullscreen(options: UseFullscreenOptions = {}) {
       // question page or open drawer in the target panel claims it first: one Esc
       // closes one layer, fullscreen exits only at the root with nothing open.
       if (e.key !== 'Escape') return;
-      // Esc that does not leave fullscreen was reported as "sometimes dead" with
-      // nothing to point at: name the layer that kept it.
+      // Esc sometimes did not leave fullscreen, and no log showed why:
+      // name the layer that kept it.
       const kept = hasActiveModalOverlay() ? 'modal-overlay'
         : escapeWasConsumedByOthers(e) ? 'consumed-by-other-handler'
         : keyTargetClaimsEscape() ? 'panel-layer-open'

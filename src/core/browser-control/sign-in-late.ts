@@ -4,7 +4,7 @@
  * own wait ends. 2026-12-05: the person's notification was held by their Focus, the page's request
  * ran out after 4 minutes, the agent gave up at 10, and the card still read "Approve: the passkey
  * prompt shows" an hour later; their Approve then, on their phone, brought an expired page up on a
- * computer and told the task nothing ("the handed-over page expired with no reminder").
+ * computer and told the task nothing.
  *
  * So, for the whole class (an ask whose page stopped waiting before the person answered):
  *   - the ask knows it: `lapsed`, once a passkey's held request ran out with the person not on the

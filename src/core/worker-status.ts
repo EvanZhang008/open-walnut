@@ -1,6 +1,5 @@
 /**
  * The experiment `leader_status_follows_workers` (src/core/experimental.ts): a leader's status
- * reads from its open workers instead of its own session alone. 2026-11-11, the user: a leader
  * reads from its open workers instead of its own session alone, because its task is not done
  * while theirs is open. Seen 2026-11-11: a leader with five workers working read as Completed.
  *

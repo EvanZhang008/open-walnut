@@ -110,8 +110,8 @@ export class PeerThrottle {
   /**
    * Take back an admitted send that was never delivered (its delivery threw): its slot in the
    * window and its duplicate mark go, so the sender's retry of the same words is admitted, not
-   * refused as a repeat of a message that never arrived (2026-11-23, the user: no message is ever
-   * lost, and an error is retried).
+   * refused as a repeat of a message that never arrived (2026-11-23: a failed delivery must stay
+   * retryable, or the message is lost).
    */
   forget(senderSid: string, targetSid: string, text: string, admittedAt?: number): void {
     const key = this.dupKey(senderSid, targetSid, text);

@@ -4,10 +4,9 @@
  *
  * Why it exists: the editor's dirty buffer used to live only in React state, so
  * leaving the Files panel, switching files, or pressing Refresh threw the
- * keystrokes away with no warning ("I had unsaved edits, came back, they were
- * gone"). Saving stays EXPLICIT — an agent may be writing the same repo in the
- * same second — so a draft is a SIDE record: never written to the file, only
- * replayed into the editor when you come back to it.
+ * keystrokes away with no warning. Saving stays EXPLICIT (an agent may be
+ * writing the same repo in the same second), so a draft is a SIDE record: never
+ * written to the file, only replayed into the editor when you come back to it.
  *
  * Best-effort by contract, same as cache/history-idb.ts: every failure (private
  * browsing, quota, corrupt DB, blocked upgrade) resolves to null / no-op.

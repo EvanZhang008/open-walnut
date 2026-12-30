@@ -1,8 +1,7 @@
 /**
  * Work a session started that runs on after its turn ends: the ONE list of what counts
- * (2026-11-03, the user's lead: a worker ran a background subagent for 84 minutes, read as
- * stopped, and its lead nudged it; "list every source of a session's own work that goes on after
- * its turn"). While any of these runs, the session is on the job: its task reads Working
+ * (2026-11-03: a worker ran a background subagent for 84 minutes, read as stopped, and its lead
+ * nudged it). While any of these runs, the session is on the job: its task reads Working
  * (user-status.ts), Walnut's idle reap gives it the long timeout (session-health-monitor.ts), a
  * request to it is not settled by the turn end (request-progress.ts, turn-end-wait.ts), its lead
  * hears no "stopped" (session-hooks/builtins.ts), and the drain of the last piece is no turn end

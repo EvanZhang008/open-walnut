@@ -1,6 +1,6 @@
 /**
- * The reconcile loop for a task's status words (2026-10-31, the user: like Kubernetes, a loop
- * that keeps the actual state where the desired state says, so a missed answer is asked again).
+ * The reconcile loop for a task's status words (2026-10-31): as in a Kubernetes controller, each
+ * pass compares the stored status with the one that is due, and asks again for a missed answer.
  * The turn-end status question (status-question.ts) can miss: the answer timed out, the server
  * restarted between the turn end and the ask, the CLI was busy. Every RECONCILE_EVERY_MS the
  * primary looks at each open task whose native Claude Code session is alive and idle, and asks

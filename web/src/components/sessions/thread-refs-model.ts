@@ -1,8 +1,8 @@
 /**
  * Which threads of other tasks a reply in a chat refers to, and the one line a closed reference says
- * (experiment threads_ref_cards; 2026-12-16 and 2026-12-22, the user: a leader that answers "it is
- * on card th-..." shows that thread in the conversation with its latest update, so he reads it there
- * instead of jumping). Drawn from the ids already in the reply, so replies written before the switch
+ * (experiment threads_ref_cards; 2026-12-16 and 2026-12-22). When a leader's reply only points to a
+ * thread by its id, the conversation shows that thread with its latest update, so the user can read it
+ * without leaving the chat. Drawn from the ids already in the reply, so replies written before the switch
  * show them too: no tag and no prompt text. Pure.
  */
 import { THREAD_ID_SRC } from '../../../../src/lib/thread-id-shape';

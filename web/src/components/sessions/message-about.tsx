@@ -1,6 +1,6 @@
 /**
  * The tasks a reply in an Org node's chat is about, under it as live pills (src/core/org/message-about.ts;
- * 2026-10-31, the user: Main names the VP and the task, a VP the task and its lead). SessionPanel
+ * 2026-10-31): a reply of Main points to the VP and the task, one of a VP to the task and its lead. SessionPanel
  * turns this on for the session of Main or a lead (MessageAboutContext); the row's `about` comes
  * from the history parse, or from the message's own `<walnut-about>` line while the row is fresh.
  * The pills read as the task's live name and status like every other pill.

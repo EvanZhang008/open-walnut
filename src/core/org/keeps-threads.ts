@@ -57,8 +57,8 @@ export function threadsLeader(task: Pick<ThreadKeeper, 'org_role'> | null | unde
 
 export function keepsThreads(task: ThreadKeeper | null | undefined, forEveryTask = everyTask, modes = threadsModes, on = threadsOn): boolean {
   if (!task || !on) return false;
-  // Under threads_modes the user can turn a leader's off too (2026-11-30, the design he agreed:
-  // "leader 也能关"); before it a leader's threads_on is never read.
+  // Under threads_modes the user can turn a leader's off too (decided 2026-11-30);
+  // before it a leader's threads_on is never read.
   if (task.org_role === 'main' || task.org_role === 'lead') return !(modes && task.threads_on === false);
   if (task.org_role) return false;
   return task.threads_on === true || (forEveryTask && task.threads_on !== false);

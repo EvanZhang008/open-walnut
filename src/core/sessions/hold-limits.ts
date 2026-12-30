@@ -33,7 +33,7 @@ export const HOLD_FIRST_LAP_MS = 30_000;
 /** A lap that left something due behind (its cap of session starts) is followed by the next this soon. */
 export const HOLD_CAPPED_LAP_MS = 15_000;
 
-/** A cold session's held rows all go once this many are held (2026-12-11, the user: or 10 messages). */
+/** A cold session's held rows all go once this many are held (since 2026-12-11). */
 export const COLD_HOLD_MAX_COUNT = 10;
 
 /**

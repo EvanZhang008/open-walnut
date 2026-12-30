@@ -17,8 +17,8 @@
  *       queued again where the asker reads now (reply-routing.ts), then cleared
  *     - an asker that is gone (nowhere to read it): cleared, and logged
  *     - a failed try is tried again on the next pass, every minute, for as long as it fails: an
- *       answer is never given up (2026-11-23, the user: no message is ever lost, and an error is
- *       retried); the log says so at the 1st, 2nd, 4th, 8th... failure
+ *       answer is never given up, since giving up would lose the message; the log says so at the
+ *       1st, 2nd, 4th, 8th... failure
  *   A replier that sends the answer again after the death (the request reads replied) goes out as
  *   the owed row and clears it (session-send-core.ts performReply).
  *

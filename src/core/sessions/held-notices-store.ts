@@ -18,8 +18,8 @@
  * kept FATE_KEEP_MS for op_result. A folded notice's render function is not stored: the next part
  * held under its key renders every part again, restored ones included.
  *
- * A task's own note is never lost (2026-11-23, the user: no message is ever lost, at any time, and an
- * error keeps being retried). A part marked `whole` (session-send-core.ts sets it when the sender is a
+ * A task's own note is never lost (2026-11-23): every message must survive, whenever it is sent, and
+ * a delivery that errors is retried until it succeeds. A part marked `whole` (session-send-core.ts sets it when the sender is a
  * session) is never pushed out by FOLD_PARTS_MAX and never expires by age: it waits until its
  * target's next message, follows the target's session when that changes, and only when the target
  * is gone with nothing going on for it is it dropped, with its sender told (the tell itself is kept
@@ -199,8 +199,8 @@ export function quietWatched(key: string, part: unknown): boolean {
 /**
  * Does this held part go out on its own once its rule falls due (batchDue): a batched notice
  * (PartMeta.batch, org/direction-notice.ts) by its own rule, and a quiet note a session or a script
- * sent by QUIET_NOTE_BATCH (2026-12-11, the user: a held note waits at most 15 minutes, or until 10
- * wait; on 12-10 eight such notes to an idle task waited up to 21 hours, one saying "offsite tomorrow
+ * sent by QUIET_NOTE_BATCH (since 2026-12-11: after 15 minutes, or once 10 are held, whichever is
+ * first; on 12-10 eight such notes to an idle task waited up to 21 hours, one saying "offsite tomorrow
  * 9am"). Before, from 2026-12-08 (the CEO node: seven turns in one night, each a note sent alone past
  * its one-hour max hold), no note ever went alone. Walnut's own wake=false notes (a title change) go
  * by the same rule since 2026-12-13 (the VP, from the daily audit: three waited 173 to 257 minutes;

@@ -4,7 +4,7 @@
  * (useSessionPanelMode); the session kebab's Columns row renders this very group, so both
  * in-context surfaces show the same choice and the same count. The task panel has it
  * because that is where the user is when the strip feels too crowded or too sparse
- * (2026-09-23: "this should show the number of session panels we can adjust"). Under Auto
+ * (2026-09-23: it has to show the session panel count, which is adjustable). Under Auto
  * the row also says how many panels Auto means in this window right now ("Auto (fits 2)").
  */
 import {

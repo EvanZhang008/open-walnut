@@ -6,8 +6,8 @@
  *
  *   Watching   open    tasks the user keeps in front of them, whatever their state, drawn
  *                      from the view's own scope like every other section: a tier tab shows
- *                      only that tier's watched tasks (2026-11-11, the user: a Focus task is
- *                      Watching only inside Focus); All, Projects and Recent show every one
+ *                      only that tier's watched tasks (a Focus task is under Watching
+ *                      only inside Focus); All, Projects and Recent show every one
  *   Needs you  open    the task's user status is Needs you, or To read (it finished, or
  *                      answered the user, asking nothing: such a task is not Waiting, and To
  *                      read gets no section of its own); each row's line says what to do with
@@ -29,8 +29,8 @@
  *   Completed  folded  done
  *
  * The state sections are the one user status (src/core/user-status.ts) as is, the same as
- * the Org page, the Board and the phone (2026-10-31, the user: Working held tasks whose
- * sessions had stopped hours to months ago, and tasks nobody started).
+ * the Org page, the Board and the phone. Until 2026-10-31 Working held tasks whose
+ * sessions had stopped hours to months ago, and tasks nobody started.
  *
  * The sections span the whole view and group by project inside, so "what needs me"
  * is one place at the top instead of a red row inside each project. This file is the

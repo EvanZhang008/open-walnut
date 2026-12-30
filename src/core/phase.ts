@@ -1009,7 +1009,7 @@ async function movePhase(
  * waits on its next fire, so Walnut's idle reap of its quiet session parks it instead of handing it
  * to the user (2026-10-26: a watch reaped after hours of quiet read "needs you" until its lead
  * parked it). Only when the task itself said so: its last report waits on something outside it
- * (2026-11-18, the user: Waiting only when the task itself puts it there). Any other stop (the
+ * (since 2026-11-18 a task is parked in Waiting only on its own report). Any other stop (the
  * user's, a crash, an error) still hands it back, and Main never parks.
  */
 export async function standingRoutineWaits(taskId: string): Promise<boolean> {

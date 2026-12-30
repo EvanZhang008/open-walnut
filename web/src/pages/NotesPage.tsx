@@ -527,8 +527,8 @@ export function NotesPage() {
       setTimeout(() => el.classList.remove(JUMP_FLASH_CLASS), 1600);
     };
     // The find bar opens on the searched word with every match painted and the
-    // one in the hit's paragraph chosen (2026-11-04, the user: clicking a hit
-    // showed "?/5", nothing highlighted in the note; the five were the sidebar's).
+    // one in the hit's paragraph chosen. On 2026-11-04 clicking a hit showed
+    // "?/5" with nothing highlighted in the note; the five were the sidebar's.
     // The find's own reveal then brings the chosen match into view (and keeps
     // it there through the editor's autofocus), so the block is not scrolled.
     const finds = pending.findQueries.length > 0;

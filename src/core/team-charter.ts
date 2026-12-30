@@ -14,14 +14,14 @@ import { MISPLACED_MESSAGE_RULE } from './misplaced-message.js'
  * tests/core/team-charter.test.ts checks each one. The prompt carries this short
  * form; the long form with every example is docs/reference/team-charter-long.md.
  *
- * Why (2026-10-24, the user, from Main's chat): the org had grown a
- * bureaucracy. Every step went to the lead, then to Main, for approval; test
- * scripts went back and forth for rounds and one plan reached its seventh
- * revision without landing. Messages were code names and numbers, and many
- * asked nothing of the reader. Main reported detail to the user and reached
- * into implementation; a lead asked Main what the rules already decided. Each
- * task must be able to act on its own authority and quickly, without layers of
- * approval. 2026-10-25: Main relayed a request to fold both replies and sent
+ * Why (2026-10-24): work was stuck in approvals. Each step passed through the lead
+ * and then Main before it could proceed; test scripts were sent back repeatedly, and
+ * one plan was on its seventh revision with nothing landed. Messages used code names
+ * and numbers, and many needed no action from the reader. Main passed detail on to the
+ * user and got involved in implementation; a lead asked Main about things the rules
+ * already settled. So a task decides and acts within its own scope, with no chain of
+ * sign-offs, to keep work moving.
+ * 2026-10-25: Main relayed a request to fold both replies and sent
  * messages as one to fold only the sent messages, a worker shipped
  * that, and the round was lost, so a relay now quotes the user first. Wording
  * may be tuned (marked as such in sessions/instruction-changes.ts, so no running session is told);

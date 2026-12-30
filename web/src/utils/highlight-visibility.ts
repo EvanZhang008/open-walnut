@@ -5,7 +5,7 @@
  * and underline on the title of whatever page was open, because Home stays
  * mounted under `.main-page-wrapper-hidden` off its route (then visibility: hidden, height 0;
  * now moved out of the window, with no inherited property: utils/home-away.ts; still left out here).
- * The user saw page and plugin titles "highlighted and underlined".
+ * Page and plugin titles were painted this way.
  * Chromium paints nothing there. `display: none` and `content-visibility: auto`
  * do not paint across.
  *
