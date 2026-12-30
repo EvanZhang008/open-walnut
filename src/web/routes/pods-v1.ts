@@ -6,6 +6,9 @@
  *   GET  /api/v1/pods/choice?project=&cwd=&host=   → { choice: PodChoice | null, options }: can a new task run in one, and in which clusters
  *   POST /api/v1/pods/:name/wake                   → { name, state, message? }
  *   POST /api/v1/pods/:name/sleep                  → { name, state } (409 while something runs in it)
+ *   GET  /api/v1/pods/tests                        → { pods, in_use, month_usd }: the pods that run tests, no task
+ *   POST /api/v1/pods/tests/get     { for }        → { state: 'ready' | 'starting' | 'none', ... }: one for that borrower alone; never waits
+ *   POST /api/v1/pods/tests/return  { for }        → { returned }
  *
  * The leader holds every backend's token and link, so a follower refuses them all. There is no
  * route that deletes a pod: it goes by itself once its task is done and nothing on it would be lost.
@@ -39,6 +42,24 @@ const query = (v: unknown): string | undefined => (typeof v === 'string' && v.tr
 podsV1Router.get('/pods', handle(async (_req, res) => {
   const { podsOverview } = await import('../../core/pods/manager.js')
   res.json(await podsOverview())
+}))
+
+const borrower = (req: Request): string => {
+  const v = (req.body as { for?: unknown } | undefined)?.for
+  if (typeof v === 'string' && /^[A-Za-z0-9][A-Za-z0-9 ._:/-]{0,119}$/.test(v)) return v
+  throw Object.assign(new Error('for: who has the pod, 1 to 120 letters, digits, spaces and . _ : / -'), { statusCode: 400, code: 'bad_request' })
+}
+podsV1Router.get('/pods/tests', handle(async (_req, res) => {
+  const { testPods } = await import('../../core/pods/test-pods.js')
+  res.json(await testPods())
+}))
+podsV1Router.post('/pods/tests/get', handle(async (req, res) => {
+  const { getTestPod } = await import('../../core/pods/test-pods.js')
+  res.json(await getTestPod(borrower(req)))
+}))
+podsV1Router.post('/pods/tests/return', handle(async (req, res) => {
+  const { returnTestPod } = await import('../../core/pods/test-pods.js')
+  res.json({ returned: await returnTestPod(borrower(req)) })
 }))
 
 podsV1Router.get('/pods/choice', handle(async (req, res) => {

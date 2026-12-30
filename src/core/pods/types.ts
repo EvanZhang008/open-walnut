@@ -93,6 +93,8 @@ export interface PodsOverview {
   pods: PodOverviewRow[]
   /** Every cluster together. */
   month?: PodsMonth
+  /** The pods that run tests (core/pods/test-pods.ts), counted in `month` too. */
+  tests?: { pods: number; in_use: number; month_usd: number }
 }
 export interface PodOverviewRow {
   name: string
@@ -103,6 +105,8 @@ export interface PodOverviewRow {
   kept_gb?: number
   month_usd?: number
   task?: { id: string; title: string; phase: string; project?: string }
+  /** It runs tests, no task: `to` is who has it now. */
+  test?: { to?: string }
   delete_at?: string
   kept_reason?: string
 }

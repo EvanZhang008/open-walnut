@@ -41,6 +41,7 @@ vi.mock('../../../src/core/sessions/host-work.js', () => ({ hostWorkOf: async ()
 
 const { driveOpen, driveWake, wakeForHost, sweepPods, sleepPod, backendWithRoom } = await import('../../../src/core/pods/manager.js')
 const { setPodsTransportForTest } = await import('../../../src/core/pods/client.js')
+const { forgetPolled } = await import('../../../src/core/pods/status.js')
 const { monthReached, monthTogether, noteMonth, resetMonthForTest, tellMonth } = await import('../../../src/core/pods/spend.js')
 
 class Cluster implements PodDriver {
@@ -61,7 +62,7 @@ const ASK = { repo: { name: 'marina', url: 'u' } }
 const put = (pod: object, id = 't1') => w.tasks.set(id, { id, title: id, phase: 'TODO', ...('wants' in pod && pod.wants === 'open' ? { start_queue: { wait_for_pod: true } } : {}), pod: { backend: 'one', name: `pod-${id}`, at: new Date().toISOString(), ...pod } })
 
 beforeEach(() => {
-  cluster = new Cluster()
+  cluster = new Cluster(); forgetPolled('one'); forgetPolled('two')
   Object.assign(w, { joins: true, beingClosed: false, away: 0, told: [], runs: [], sessions: [], pending: [], work: { alive: false, working: false, inTurn: false, outliving: [] }, dropped: [], restored: [], sent: [], poked: 0, copyFails: false, slept: 0 })
   w.tasks.clear(); w.rows.clear()
   w.config = { experimental: { task_pods: true }, pods: { backends: [{ id: 'one', host: 'ctl', idle_sleep_minutes: 0 }] } }
@@ -171,7 +172,7 @@ describe('a message to a task whose pod was deleted', () => {
 describe('room', () => {
   it('none at the cap, and the reason is a sentence\'s part', async () => {
     expect((await backendWithRoom()).backend?.id).toBe('one')
-    cluster.pods.set('pod-x', { name: 'pod-x', taskId: 'x', state: 'awake' })
+    cluster.pods.set('pod-x', { name: 'pod-x', taskId: 'x', state: 'awake' }); forgetPolled('one')
     expect(await backendWithRoom()).toEqual({ why: '1 pods are awake, as many as this Walnut is set to allow' })
   })
 })

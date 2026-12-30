@@ -92,7 +92,7 @@ export const OP_GROUPS: readonly OpGroupDef[] = [
   { id: 'time', title: 'Where the user\'s time went: reports, timelines, work hours, meetings', prefixes: ['time_'] },
   {
     id: 'mcp', title: 'The MCP servers Walnut runs here, a host\'s Walnut server and profile, and the Kubernetes pods coding tasks run in',
-    ops: ['host_daemon_update', 'host_bridge_token_rotate', 'host_profile_get', 'pods_list', 'pod_wake', 'pod_sleep'],
+    ops: ['host_daemon_update', 'host_bridge_token_rotate', 'host_profile_get', 'pods_list', 'pod_wake', 'pod_sleep', 'test_pods', 'test_pod_get', 'test_pod_return'],
     prefixes: ['mcp_'],
   },
   { id: 'checks', title: 'Checks Walnut runs: task statuses, the mode you may start work in, links in a text, feature nodes, security alerts', ops: ['status_check', 'task_start_check', 'link_check', 'reply_language_check', 'feature_node_connections', 'security_alert_check'] },

@@ -36,10 +36,11 @@ ARG BUN_VERSION=1.4.4
 RUN curl -fsSL https://bun.sh/install | BUN_INSTALL=/usr/local/bun bash -s "bun-v${BUN_VERSION}" \
  && ln -sf /usr/local/bun/bin/bun /usr/local/bin/bun && ln -sf /usr/local/bun/bin/bun /usr/local/bin/bunx
 
-# Chromium's libraries and the browser itself, outside the home so every pod shares the layer.
+# The browsers and their libraries, outside the home so every pod shares the layer. build.sh passes the
+# version the seeded repository uses: another version's browsers are not found by its tests.
 ARG PLAYWRIGHT_VERSION=1.58.2
 ENV PLAYWRIGHT_BROWSERS_PATH=/opt/ms-playwright
-RUN npx -y "playwright@${PLAYWRIGHT_VERSION}" install --with-deps chromium \
+RUN npx -y "playwright@${PLAYWRIGHT_VERSION}" install --with-deps chromium webkit \
  && chmod -R a+rwX /opt/ms-playwright && rm -rf /var/lib/apt/lists/* /root/.npm
 
 # The seed's home is the user's: Walnut and Claude Code installed there, the repositories

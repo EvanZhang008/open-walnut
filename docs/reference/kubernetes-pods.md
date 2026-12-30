@@ -17,6 +17,7 @@ A task pod is such a host too, made and removed by Walnut, and left out of every
 |---|---|---|
 | The leader's side | `src/core/pods/` | Which start gets a pod (`start.ts`), open, wake and sleep (`manager.ts`), the pod as a host and its copy of the repository (`host.ts`, `scripts.ts`), save and delete (`saved.ts`, `closing.ts`), reading what was kept once a pod is gone (`saved-link.ts`), the clock (`watch.ts`) |
 | The protocol | `src/pods/protocol.ts` | What the leader and a controller say: `open`, `sleep`, `wake`, `recover`, `close`, and the list |
+| Test pods | `src/core/pods/test-pods.ts` | Pods lent to a queue of test runs, one borrower at a time |
 | The controller | `src/pods/controller.ts`, `http.ts`, `main.ts` | The one program that may touch pods: the caps, the month's estimate, the token. It runs in the cluster and runs no agent |
 | A backend | `src/pods/driver.ts`, `agent-sandbox.ts`, `substrate.ts` | What one kind of cluster does for the five verbs |
 | The cluster | `infra/kubernetes/pods/`, for Agent Substrate `infra/kubernetes/substrate/` | The namespace, quota, machines, network policy, the controller and its permissions |
@@ -60,6 +61,22 @@ never wake a pod.
 
 A controller that hears nothing from the leader for `leaderGoneMinutes` puts every awake pod to
 sleep, so a computer that is off costs no machines.
+
+## Test pods
+
+A build host with a queue of test runs may use pods of the same cluster instead of its own CPUs. They are
+ordinary pods with no task: opened by the controller, counted in the same caps and month, asleep after the
+same idle minutes with their checkouts and packages on the disk.
+
+| Op | What it does |
+|---|---|
+| `test_pod_get {"for":"<this run>"}` | Never waits. `ready` with the pod's host name; `starting` (yours, ask again with the same words); or `none` with why: run the test elsewhere |
+| `test_pod_return {"for":"<this run>"}` | Free for the next run |
+| `test_pods` | Which there are, who has each, and what they cost this month |
+
+One borrower at a time. The run itself goes over Walnut's link to the pod like to any host (`host_exec`,
+`host_copy`), so with the leader's computer away none can be asked for. One in which nothing ran for half
+an hour is taken back. A test pod keeps nothing of anybody's: it may be deleted at any time it is free.
 
 ## What is deleted, and when
 

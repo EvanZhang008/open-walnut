@@ -15,7 +15,9 @@ import type { Task } from '../types.js'
 import type { PodBackendConfig, PodRepoConfig, PodsOverview, TaskPod } from './types.js'
 import { backendLabel, DEFAULT_IDLE_SLEEP_MIN, openingBackends, podBackend, podBackends, podRepo, podsOn } from './config.js'
 import { ControllerAwayError, podsClient } from './client.js'
-import { monthReached, monthTogether, noteMonth, tellMonth } from './spend.js'
+import { isTestPod } from './test-pod-name.js'
+import { keepMonths, monthReached, monthTogether, tellMonth } from './spend.js'
+import { forgetPolled, polledStatus, pollView, statusOf } from './status.js'
 import { bringFiles, claudeNotReady, connectPod, describePod, expectPod, learnPod, makeCopy, markPodRow, podRowThere, removePodHost, setPodRowOn, unlistPodInPlugins, whatRunsIn, type CopyPlace } from './host.js'
 
 export { removePodHost }
@@ -79,7 +81,7 @@ export async function backendWithRoom(want?: string): Promise<{ backend?: PodBac
   if (!list.length) return { why: want ? `there is no ${want} backend that opens pods` : 'no backend opens pods' }
   // Every cluster is asked, so the sum is whole; one that is away counts with what it last said.
   const all = podBackends(config)
-  const read = new Map(await Promise.all(all.map(async (b) => [b.id, await statusOf(b).catch((err: unknown) => err as Error)] as const)))
+  const read = new Map(await Promise.all(all.map(async (b) => [b.id, await polledStatus(b).catch((err: unknown) => err as Error)] as const)))
   const over = monthReached(monthTogether(config.pods, all.map((b) => b.id)))
   if (over) return { why: over }
   let why = ''
@@ -127,42 +129,92 @@ async function pokeStartQueue(): Promise<void> {
   pokeStarts()
 }
 
-async function statusOf(b: PodBackendConfig): Promise<PodsStatus> {
-  const status = await podsClient(b).status()
-  noteMonth(b.id, status.month)
-  return status
-}
-
-/** One read for everybody who polls at the same time: a controller answers one call after another. */
-const polled = new Map<string, { at: number; status: Promise<PodsStatus> }>()
-function polledStatus(b: PodBackendConfig): Promise<PodsStatus> {
-  const hit = polled.get(b.id)
-  if (hit && Date.now() - hit.at < POLL_MS) return hit.status
-  const status = statusOf(b)
-  polled.set(b.id, { at: Date.now(), status })
-  void status.catch(() => { if (polled.get(b.id)?.status === status) polled.delete(b.id) })
-  return status
-}
-/** As the pod stood within the last POLL_MS; `was` when that read is older than the pod or failed. */
-async function pollView(b: PodBackendConfig, name: string, was: PodView | undefined): Promise<PodView | undefined> {
-  return polledStatus(b).then((s) => s.pods.find((p) => p.name === name) ?? was, () => was)
-}
-
 async function viewOf(b: PodBackendConfig, name: string): Promise<PodView | undefined> {
   return (await statusOf(b)).pods.find((p) => p.name === name)
 }
 
+/** What a pod on its way needs from whoever asked for it: its record's words, and whether it is still wanted. */
+export interface Asker { say(p: { state: 'wanted' | 'opening' | 'waking'; message: string }): Promise<unknown>; wanted(): Promise<boolean> }
+
 /** Asked until the controller is reached: a link that drops for a moment is no reason to give the pod up. */
-async function onceReached<T>(taskId: string, until: number, ask: () => Promise<T>): Promise<T> {
+async function onceReached<T>(by: Asker, until: number, ask: () => Promise<T>): Promise<T> {
   for (;;) {
     try { return await ask() } catch (err) {
-      if (!(err instanceof ControllerAwayError) || Date.now() > until) throw err
-      const cur = await taskOf(taskId)
-      if (cur?.pod?.wants !== 'open') throw err
-      await say(taskId, { state: cur.pod.state === 'opening' ? 'opening' : 'wanted', message: 'Waiting for the connection to the cluster.' })
+      if (!(err instanceof ControllerAwayError) || Date.now() > until || !await by.wanted()) throw err
+      await by.say({ state: 'opening', message: 'Waiting for the connection to the cluster.' })
       await new Promise((r) => setTimeout(r, POLL_MS))
     }
   }
+}
+
+/** A new pod, or one on its way, until Walnut is linked to it. False: nobody wants it any more. */
+export async function bringUp(b: PodBackendConfig, name: string, id: string, until: number, by: Asker): Promise<boolean> {
+  let view = await onceReached(by, until, async () => (await polledStatus(b)).pods.find((p) => p.name === name))
+  // Made before, and it never joined (a restart lost the invite's watch, or the invite ended): made again.
+  if (view && view.state !== 'awake' && !await podRowThere(name) && Date.now() - Date.parse(view.createdAt ?? now()) > 9 * 60_000) {
+    await dropFor(b, name, id)
+    view = undefined
+  }
+  expectPod(name, { backend: b.id, task: id })
+  await describePod(name)
+  if (!view) {
+    const { makeInvite } = await import('../net/net-invites.js')
+    let invite = await makeInvite({ name })
+    view = await onceReached(by, until, async () => {
+      // One for the whole wait, and another only when it is about to end.
+      if (invite.expiresAt - Date.now() < 2 * 60_000) invite = await makeInvite({ name })
+      return podsClient(b).open(name, { taskId: id, invite: invite.link ?? inviteTicket(invite.command) })
+    })
+    // What was polled before is older than this pod.
+    forgetPolled(b.id)
+    log.session.info('pods: opening', { taskId: id, pod: name, backend: b.id })
+  }
+  await by.say({ state: 'opening', message: view.message ?? 'The cluster is making its pod.' })
+  for (;;) {
+    if (Date.now() > until) throw new Error(`Its pod was not ready in ${Math.round(OPEN_DEADLINE_MS / 60_000)} minutes${view?.message ? `: ${view.message}` : ''}`)
+    if (!await by.wanted()) return false
+    view = await pollView(b, name, view)
+    if (view?.state === 'failed') throw new Error(view.message ?? 'Its pod could not start')
+    if (view?.state === 'awake') break
+    if (view?.message) await by.say({ state: 'opening', message: view.message })
+    await new Promise((r) => setTimeout(r, POLL_MS))
+  }
+  await by.say({ state: 'opening', message: 'It joined; Walnut is linking to it.' })
+  await waitForRow(name, until)
+  await markPodRow(name, { backend: b.id, task: id })
+  if (!await connectPod(name, Math.max(10_000, until - Date.now()))) throw new Error('Its pod runs, but Walnut could not link to it')
+  void learnPod(name).catch((err: unknown) => log.session.debug('pods: a pod did not say what it is', { pod: name, error: String(err) }))
+  return true
+}
+
+/** One asleep or crashed, until Walnut is linked to it again; 'full' while no place is free, 'gone' when the cluster has none. */
+export async function wakeUp(b: PodBackendConfig, name: string, until: number, by: Asker): Promise<'up' | 'full' | 'gone'> {
+  let view = await viewOf(b, name)
+  if (!view) return 'gone'
+  try {
+    view = view.state === 'crashed' ? await podsClient(b).recover(name) : await podsClient(b).wake(name)
+    forgetPolled(b.id)
+  } catch (err) {
+    if (!(err instanceof PodsError) || err.code !== 'full') throw err
+    await by.say({ state: 'wanted', message: `Waiting for a free place: ${errClause(err)}.` })
+    return 'full'
+  }
+  while (view?.state !== 'awake') {
+    await by.say({ state: 'waking', message: view?.message ?? 'It is starting.' })
+    if (view?.state === 'failed') throw new Error(view.message ?? 'Its pod could not start')
+    if (Date.now() > until) throw new Error('Its pod did not wake in time')
+    await new Promise((r) => setTimeout(r, 2_000))
+    view = await pollView(b, name, view)
+  }
+  await setPodRowOn(name, true)
+  if (!await connectPod(name, Math.max(10_000, until - Date.now()))) throw new Error('Its pod is awake, but Walnut could not link to it')
+  return 'up'
+}
+
+/** Nothing ran in it yet: a test pod is its own record's, any other one a task's (closing.ts checks that). */
+async function dropFor(b: PodBackendConfig, name: string, id: string): Promise<void> {
+  if (isTestPod(name)) { const { dropTestPod } = await import('./test-pods.js'); await dropTestPod(b, name, id); return }
+  await (await import('./closing.js')).dropUnusedPod(b, name)
 }
 
 async function openNow(taskId: string): Promise<void> {
@@ -175,46 +227,19 @@ async function openNow(taskId: string): Promise<void> {
   const again = pod.again ? (config.pods?.repos ?? []).find((r) => r.name === pod.cwd?.split('/').pop()) : undefined
   const ask = pod.again ? (again ? { repo: again } as OpenAsk : null) : asks.get(taskId) ?? await (await import('./start.js')).askAgain(task)
   if (!ask) throw new Error('Its repository is no longer one that gets a pod')
-  const client = podsClient(b)
   const t0 = Date.parse(pod.opened_at ?? pod.at)
   const until = Math.max(t0, 0) + OPEN_DEADLINE_MS
-  let view = await onceReached(taskId, until, () => viewOf(b, pod.name))
-  // Made before, and it never joined (a restart lost the invite's watch, or the invite ended): made again.
-  if (view && view.state !== 'awake' && !await podRowThere(pod.name) && Date.now() - Date.parse(view.createdAt ?? now()) > 9 * 60_000) {
-    const { dropUnusedPod } = await import('./closing.js')
-    await dropUnusedPod(b, pod.name)
-    view = undefined
-  }
-  expectPod(pod.name, { backend: b.id, task: taskId })
-  await describePod(pod.name)
-  if (!view) {
-    const { makeInvite } = await import('../net/net-invites.js')
-    view = await onceReached(taskId, until, async () => {
-      const invite = await makeInvite({ name: pod.name })
-      return client.open(pod.name, { taskId, invite: invite.link ?? inviteTicket(invite.command) })
-    })
-    // What was polled before is older than this pod.
-    polled.delete(b.id)
-    log.session.info('pods: opening', { taskId, pod: pod.name, backend: b.id })
-  }
-  await say(taskId, { state: 'opening', message: view.message ?? 'The cluster is making its pod.', opened_at: pod.opened_at ?? now() })
-  for (;;) {
-    if (Date.now() > until) throw new Error(`Its pod was not ready in ${Math.round(OPEN_DEADLINE_MS / 60_000)} minutes${view?.message ? `: ${view.message}` : ''}`)
-    // Cancelled, or its task closed meanwhile.
-    const cur = await taskOf(taskId)
-    if (!cur?.pod || cur.pod.wants !== 'open') return
-    if (await nobodyWaits(cur)) { await dropWanted(cur, b); return }
-    view = await pollView(b, pod.name, view)
-    if (view?.state === 'failed') throw new Error(view.message ?? 'Its pod could not start')
-    if (view?.state === 'awake') break
-    if (view?.message) await say(taskId, { state: 'opening', message: view.message })
-    await new Promise((r) => setTimeout(r, POLL_MS))
-  }
-  await say(taskId, { state: 'opening', message: 'It joined; Walnut is linking to it.' })
-  await waitForRow(pod.name, until)
-  await markPodRow(pod.name, { backend: b.id, task: taskId })
-  if (!await connectPod(pod.name, Math.max(10_000, until - Date.now()))) throw new Error('Its pod runs, but Walnut could not link to it')
-  void learnPod(pod.name).catch((err: unknown) => log.session.debug('pods: a pod did not say what it is', { pod: pod.name, error: String(err) }))
+  const up = await bringUp(b, pod.name, taskId, until, {
+    say: (p) => say(taskId, { ...p, opened_at: pod.opened_at ?? new Date(t0).toISOString() }),
+    // Cancelled, or its task closed meanwhile; or its start went on elsewhere.
+    wanted: async () => {
+      const cur = await taskOf(taskId)
+      if (!cur?.pod || cur.pod.wants !== 'open') return false
+      if (await nobodyWaits(cur)) { await dropWanted(cur, b); return false }
+      return true
+    },
+  })
+  if (!up) return
   await say(taskId, { state: 'opening', message: `Setting up its copy of ${ask.repo.name}.` })
   const [copy] = await Promise.all([
     makeCopy({ pod: pod.name, taskId, repo: ask.repo, ...(ask.from ? { from: ask.from } : {}) }),
@@ -260,11 +285,14 @@ function inviteTicket(command: string | undefined): string {
   return t
 }
 
+let rowSync: Promise<unknown> | null = null
 async function waitForRow(name: string, until: number): Promise<void> {
   const { syncNet } = await import('../net/net-mac.js')
   while (!await podRowThere(name)) {
     if (Date.now() > until) throw new Error('Its pod runs, but it did not join your machines')
-    await syncNet({ fresh: true }).catch(() => null)
+    // One pass for every pod that waits: each is told to every machine.
+    rowSync ??= syncNet({ fresh: true }).catch(() => null).finally(() => { rowSync = null })
+    await rowSync
     if (await podRowThere(name)) return
     await new Promise((r) => setTimeout(r, 2_000))
   }
@@ -333,26 +361,9 @@ async function wakeNow(taskId: string): Promise<void> {
   if (!task || !pod || pod.wants !== 'wake') return
   const b = podBackend(await configNow(), pod.backend)
   if (!b) throw new Error(`The ${pod.backend} pods are no longer set up`)
-  const client = podsClient(b)
-  const until = Date.now() + OPEN_DEADLINE_MS
-  let view = await viewOf(b, pod.name)
-  if (!view) { await say(taskId, { state: 'closed', wants: undefined, message: 'Its pod is gone from the cluster, and its disk with it.' }); return }
-  try {
-    view = view.state === 'crashed' ? await client.recover(pod.name) : await client.wake(pod.name)
-    polled.delete(b.id)
-  } catch (err) {
-    if (err instanceof PodsError && err.code === 'full') { await say(taskId, { state: 'wanted', message: `Waiting for a free place: ${errClause(err)}.` }); return }
-    throw err
-  }
-  while (view?.state !== 'awake') {
-    await say(taskId, { state: 'waking', message: view?.message ?? 'It is starting.' })
-    if (view?.state === 'failed') throw new Error(view.message ?? 'Its pod could not start')
-    if (Date.now() > until) throw new Error('Its pod did not wake in time')
-    await new Promise((r) => setTimeout(r, 2_000))
-    view = await pollView(b, pod.name, view)
-  }
-  await setPodRowOn(pod.name, true)
-  if (!await connectPod(pod.name, Math.max(10_000, until - Date.now()))) throw new Error('Its pod is awake, but Walnut could not link to it')
+  const up = await wakeUp(b, pod.name, Date.now() + OPEN_DEADLINE_MS, { say: (p) => say(taskId, p), wanted: async () => true })
+  if (up === 'gone') await say(taskId, { state: 'closed', wants: undefined, message: 'Its pod is gone from the cluster, and its disk with it.' })
+  if (up !== 'up') return
   // The model proxy's own service may need a moment after a new start.
   await waitForClaude(taskId, pod.name, Date.now() + 90_000).catch((err: unknown) => log.session.info('pods: woken, and Claude Code did not check out yet', { pod: pod.name, error: String(err) }))
   await say(taskId, { state: 'awake', wants: undefined, message: undefined })
@@ -463,6 +474,7 @@ export async function sweepPods(): Promise<void> {
     const mine = tasks.filter((t) => t.pod!.backend === b.id)
     await markPodRow(b.host, { backend: b.id, controller: true })
     let status: PodsStatus
+    const readAt = Date.now()
     // Asked even with no pod of ours: the controller puts pods to sleep when it hears from no one.
     try { status = await statusOf(b) } catch (err) {
       log.session.info('pods: the controller did not answer', { backend: b.id, error: (err as Error).message })
@@ -472,14 +484,15 @@ export async function sweepPods(): Promise<void> {
     const left = [...mine]
     await Promise.all(Array.from({ length: SWEEP_AT_ONCE }, async () => {
       for (let t = left.shift(); t; t = left.shift()) {
-        try { await sweepOne(b, t, status, live) } catch (err) {
+        try { await sweepOne(b, t, status, live, readAt) } catch (err) {
           log.session.warn('pods: a pod was not looked after this pass', { taskId: t.id, pod: t.pod!.name, error: (err as Error).message })
         }
       }
     }))
+    await (await import('./test-pods.js')).sweepTestPods(b, status, readAt)
     // Its task was deleted: nobody can use it, so it stops costing a machine. Its disk stays: nothing here deletes one.
     for (const v of status.pods) {
-      if (v.state !== 'awake' || tasks.some((t) => t.pod!.name === v.name)) continue
+      if (v.state !== 'awake' || isTestPod(v.name) || tasks.some((t) => t.pod!.name === v.name)) continue
       log.session.info('pods: a pod with no task goes to sleep', { pod: v.name, taskId: v.taskId })
       await setPodRowOn(v.name, false).catch(() => {})
       await podsClient(b).sleep(v.name).catch(() => null)
@@ -487,6 +500,7 @@ export async function sweepPods(): Promise<void> {
   }
   await dropLeftRows(config.hosts ?? {})
   await tellMonth(monthTogether(config.pods, podBackends(config).map((b) => b.id)))
+  await keepMonths().catch((err: unknown) => log.session.warn('pods: the month could not be kept', { error: String(err) }))
 }
 
 /**
@@ -506,9 +520,12 @@ async function dropLeftRows(hosts: Record<string, { pod?: { task?: string } } | 
   }
 }
 
-async function sweepOne(b: PodBackendConfig, task: Task, status: PodsStatus, live: boolean): Promise<void> {
-  const pod = task.pod!
-  if (driving.has(task.id)) return
+async function sweepOne(b: PodBackendConfig, was: Task, status: PodsStatus, live: boolean, readAt: number): Promise<void> {
+  if (driving.has(was.id)) return
+  // The pass takes a while with many pods: one that changed since the cluster was read is the next pass's.
+  const task = await taskOf(was.id)
+  if (!task?.pod || Date.parse(task.pod.at) > readAt) return
+  const pod = task.pod
   // Its delete is under way (closing.ts): read as awake here, it would take a message it is about to lose.
   if (pod.state === 'closing' && (await import('./closing.js')).beingClosed(task.id)) return
   if (pod.wants === 'open') {
@@ -570,16 +587,19 @@ export async function podsOverview(): Promise<PodsOverview> {
   }))
   const seen = new Set<string>()
   const pods: PodsOverview['pods'] = []
+  const tests = await (await import('./test-pods.js')).testPods()
   for (const b of backends) for (const v of ('status' in b ? b.status?.pods : undefined) ?? []) {
     seen.add(v.name)
     const t = tasks.find((x) => x.pod!.name === v.name)
     pods.push({ name: v.name, backend: b.id, state: t?.pod!.wants ? t.pod!.state : v.state, at: v.since, message: t?.pod!.message ?? v.message, kept_gb: v.keptGb, month_usd: v.monthUsd,
+      ...(isTestPod(v.name) ? { test: { ...(tests.pods.find((p) => p.name === v.name)?.lent ? { to: tests.pods.find((p) => p.name === v.name)!.lent!.to } : {}) } } : {}),
       ...(t ? { task: { id: t.id, title: t.title, phase: t.phase, ...(t.project ? { project: t.project } : {}) }, delete_at: t.pod!.delete_at, kept_reason: t.pod!.kept_reason } : {}) })
   }
   for (const t of tasks) if (!seen.has(t.pod!.name)) {
     pods.push({ name: t.pod!.name, backend: t.pod!.backend, state: t.pod!.state, at: t.pod!.at, message: t.pod!.message, task: { id: t.id, title: t.title, phase: t.phase, ...(t.project ? { project: t.project } : {}) } })
   }
-  return { on, backends, pods, month: monthTogether(config.pods, backends.map((b) => b.id)) }
+  return { on, backends, pods, month: monthTogether(config.pods, backends.map((b) => b.id)),
+    ...(tests.pods.length ? { tests: { pods: tests.pods.length, in_use: tests.in_use, month_usd: tests.month_usd } } : {}) }
 }
 
 export { podNameFor, podRepo }

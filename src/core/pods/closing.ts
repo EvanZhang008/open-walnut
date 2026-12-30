@@ -22,8 +22,10 @@ import { runPeriodic, type PeriodicHandle } from '../periodic-task.js'
 import { isFollower } from '../server-role.js'
 import type { Config, Task } from '../types.js'
 import { clause } from '../../utils/format.js'
+import { isTestPod } from './test-pod-name.js'
 import { DEFAULT_DELETE_AFTER_DAYS, podBackend, podsOn } from './config.js'
 import { podsClient, type PodsClient } from './client.js'
+import { forgetPolled } from './status.js'
 import { COMMITS_MAX, PATCHES_MAX, REMOTE_SCRIPT, REPOS_MAX, SCAN_SCRIPT, SOURCE_SCRIPT, TWIN_DAYS } from './closing-scripts.js'
 import { savePod, type SaveResult, type ScriptRunner } from './saved.js'
 import type { PodBackendConfig, TaskPod } from './types.js'
@@ -389,7 +391,7 @@ async function closeNow(taskId: string): Promise<CloseOutcome> {
       await deps.edit(taskId, (pod) => ({ ...pod, state: 'awake', at: iso(deps.now()) }))
       return await keep(why)
     }
-    try { await client.close(name) } catch (err) {
+    try { await client.close(name); forgetPolled(b.id) } catch (err) {
       await deps.edit(taskId, (pod) => ({ ...pod, state: 'awake', at: iso(deps.now()) }))
       return await keep(`the cluster did not delete it (${errText(err)})`)
     }
@@ -417,8 +419,17 @@ export async function dropUnusedPod(b: PodBackendConfig, name: string): Promise<
   // One opened again holds only copies of what is kept here until it is ready; its sessions ran in the pod before it.
   if (!pod.again && (await deps.sessionsOn(name)).length) throw new Error(`${name} had a session: it may hold work`)
   await deps.client(b).close(name)
+  forgetPolled(b.id)
   log.session.info('pods: a pod nothing ran in was dropped', { taskId: task.id, pod: name })
   await deps.removeHost(name)
+}
+
+/** A test pod's delete (test-pods.ts dropTestPod, which knows it for one). */
+export async function closeTestPod(b: PodBackendConfig, name: string): Promise<void> {
+  if (!mayClose()) throw new Error('This server closes no pods')
+  if (!isTestPod(name)) throw new Error(`${name} is no test pod`)
+  await deps.client(b).close(name)
+  forgetPolled(b.id)
 }
 
 // ── The clock ──

@@ -66,3 +66,52 @@ defineOp({
   },
   tags: { readonly: false, remote: 'allow', primaryOnly: true },
 })
+
+const BORROWER = z.string().min(1).max(120).describe('Who has it, unique to this one test run ("walnut-dev clouddev 4821"): the same words ask again about the same pod and give it back')
+
+defineOp({
+  name: 'test_pod_get',
+  title: 'Get a pod to run one test in',
+  description:
+    'For a program that has a queue of test runs: one Kubernetes pod for this borrower alone, with the repositories in ~/repos and their packages, '
+    + 'reached like any host (host_exec, host_copy). Never waits: `ready` with `pod` (its host), `starting` (it is yours; ask again with the same words in a while), '
+    + 'or `none` with why, so run the test elsewhere. Run one thing at a time in it, leave no secrets, and give it back with test_pod_return. A coding task has its own pod and needs none.',
+  input: { for: BORROWER },
+  bind: { method: 'POST', path: '/pods/tests/get' },
+  timeoutMs: 40_000,
+  mapResult: ({ body }) => {
+    const b = (body ?? {}) as { state?: string; pod?: string; seconds?: number; why?: string }
+    return withOutcome(b as Record<string, unknown>, b.state === 'ready' ? `${b.pod} is yours.` : b.state === 'starting' ? `${b.pod} is starting for you, about ${b.seconds} s more.` : `None: ${b.why}.`,
+      b.state === 'none' ? 'Run the test elsewhere.' : 'Give it back with test_pod_return when the test ended.')
+  },
+  tags: { readonly: false, remote: 'allow', primaryOnly: true },
+})
+
+defineOp({
+  name: 'test_pod_return',
+  title: 'Give a test pod back',
+  description: 'The test in it ended: the pod is free for the next one, and sleeps by itself when nobody takes it. Its checkouts and packages stay on its disk.',
+  input: { for: BORROWER },
+  bind: { method: 'POST', path: '/pods/tests/return' },
+  timeoutMs: 20_000,
+  mapResult: ({ body }) => {
+    const b = (body ?? {}) as { returned?: boolean }
+    return withOutcome(b as Record<string, unknown>, b.returned ? 'Given back.' : 'You had none (given back before, or taken back after half an hour with nothing running).', 'Nothing more to do.')
+  },
+  tags: { readonly: false, remote: 'allow', primaryOnly: true },
+})
+
+defineOp({
+  name: 'test_pods',
+  title: 'The pods that run tests',
+  description: 'Every pod that runs tests: its state, who has it, and what they cost together this month (estimate; it is counted in pods_list\'s total too). Read-only.',
+  input: {},
+  bind: { method: 'GET', path: '/pods/tests' },
+  timeoutMs: 20_000,
+  mapResult: ({ body }) => {
+    const b = (body ?? {}) as { pods?: Array<{ name: string; state: string; lent?: { to: string }; message?: string }>; in_use?: number; month_usd?: number }
+    return withOutcome(b as Record<string, unknown>, [`${b.in_use ?? 0} of ${b.pods?.length ?? 0} test pods in use, about $${b.month_usd ?? 0} this month.`, ...(b.pods ?? []).map((p) => `${p.name}: ${p.state}${p.lent ? `, for ${p.lent.to}` : ''}${p.message ? ` (${p.message})` : ''}`)].join('\n'),
+      'test_pod_get gets one.')
+  },
+  tags: { readonly: true, remote: 'allow', primaryOnly: true },
+})

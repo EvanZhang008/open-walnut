@@ -250,7 +250,7 @@ so data an upgrade left there is still copied or skipped right, but they have no
 | `~/.open-walnut/local/backup/` | leader-data | yes | Backup settings: recovery key and storage sign-in |
 | `~/.open-walnut/local/backup/machine-id` | machine | no | This machine's backup writer id |
 | `~/.open-walnut/local/backup/run.lock` | machine | no | This machine's backup run lock |
-| `~/.open-walnut/local/pods/` | leader-data | yes | The leader's tokens for its pod controllers, one file per cluster |
+| `~/.open-walnut/local/pods/` | leader-data | yes | The leader's tokens for its pod controllers, one file per cluster, with its test pods and the month as last read |
 | `~/.open-walnut/local/ai/` | leader-data | no | In-app AI conversations and spend |
 | `~/.open-walnut/local/drafts.json` | leader-data | no | Unsent message drafts |
 | `~/.open-walnut/local/led-asks.json` | machine | yes | Approvals this server asked for a host it led while the leader was away (the cloud companion); only this server answers them, so they never move with the leader's data |

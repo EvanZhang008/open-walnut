@@ -38,8 +38,8 @@ export function clusterSummary(b: PodsOverview['backends'][number]): string {
 }
 
 /** The month over every cluster, and whose limits these are. Pure. */
-export function monthWords(m: NonNullable<PodsOverview['month']>): string {
-  return `${usd(m.usd)} of ${usd(m.stop_usd)} (estimate). No new pod opens past that. This and the number awake are limits of this Walnut, not of the clusters: pods.month_stop_usd in config.yaml, and maxAwake in each controller's config.json.`;
+export function monthWords(m: NonNullable<PodsOverview['month']>, tests?: PodsOverview['tests']): string {
+  return `${usd(m.usd)} of ${usd(m.stop_usd)} (estimate)${tests ? `, ${usd(tests.month_usd)} of it pods that run tests` : ''}. No new pod opens past that. This and the number awake are limits of this Walnut, not of the clusters: pods.month_stop_usd in config.yaml, and maxAwake in each controller's config.json.`;
 }
 
 /** What a pod keeps, costs and when it goes, in one line. Pure. */
@@ -74,7 +74,7 @@ export function PodClusterRows() {
   ))}
     {data.month && <div className="settings-row" data-testid="pods-month"><span className="settings-row-copy">
       <span className="settings-row-label">All pods this month</span>
-      <span className="settings-row-help">{monthWords(data.month)}</span>
+      <span className="settings-row-help">{monthWords(data.month, data.tests)}</span>
     </span></div>}
   </>;
 }
@@ -100,14 +100,14 @@ function PodLine({ pod, onChanged }: { pod: PodOverviewRow; onChanged: () => Pro
       <span className="settings-row-copy">
         {taskId
           ? <span className="settings-row-label"><button type="button" className="btn btn-link btn-link-title" onClick={() => openTask(taskId)}>{pod.task!.title}</button></span>
-          : <span className="settings-row-label">A pod with no task</span>}
+          : <span className="settings-row-label">{pod.test ? `Test pod${pod.test.to ? `, in use by ${pod.test.to}` : ''}` : 'A pod with no task'}</span>}
         <span className="settings-row-help">{STATE_WORDS[pod.state]}{pod.message ? `: ${pod.message}` : ''}</span>
         {facts && <span className="settings-row-help">{facts}</span>}
         {error && <span className="settings-row-help pods-row-error" role="alert">{error} <NoticeClose onClose={() => setError(null)} label="Hide this line" testId="pods-row-error-close" /></span>}
       </span>
       <span className="settings-row-actions">
         {/* One key through sleep and wake, so the focus stays on it while the pod changes under it. */}
-        {KEYS[pod.state] && (
+        {KEYS[pod.state] && !pod.test && (
           <button type="button" className="btn btn-sm" aria-disabled={busy || !KEYS[pod.state]!.act || undefined} aria-busy={busy || !KEYS[pod.state]!.act || undefined}
             aria-label={`${KEYS[pod.state]!.words}: the pod of ${pod.task?.title ?? pod.name}`}
             onClick={() => { const what = KEYS[pod.state]?.act; if (what && !busy) void act(() => (what === 'sleep' ? sleepPod : wakePod)(pod.name)); }}>

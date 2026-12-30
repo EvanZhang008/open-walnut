@@ -11,6 +11,7 @@ TAG="$1"; shift
 HERE="$(cd "$(dirname "$0")" && pwd)"
 SEED="$(mktemp -d "${TMPDIR:-/tmp}/walnut-seed.XXXXXX")"
 trap 'rm -rf "$SEED"' EXIT
+PW=
 for r in "$@"; do
   name="${r%%=*}"; rest="${r#*=}"; dir="${rest%@*}"; ref=HEAD
   case "$rest" in *@*) ref="${rest##*@}" ;; esac
@@ -20,6 +21,7 @@ for r in "$@"; do
   git -C "$SEED/$name.git" fetch -q --no-tags --depth "${DEPTH:-1000}" "file://$(cd "$dir" && pwd)" "$ref:refs/heads/main"
   url="$(git -C "$dir" config --get remote.origin.url || true)"
   case "$url" in https://*|ssh://*|*@*:*) printf '%s' "$url" > "$SEED/$name.origin" ;; esac
+  [ -n "$PW" ] || PW="$(git -C "$SEED/$name.git" show main:bun.lock 2>/dev/null | grep -oE '"playwright-core@[0-9.]+' | head -1 | cut -d@ -f2 || true)"
 done
 docker build -q -t "$TAG-host" "$HERE/.."
-docker build --build-arg "BASE=$TAG-host" --build-context "seed=$SEED" -t "$TAG" "$HERE"
+docker build --build-arg "BASE=$TAG-host" ${PW:+--build-arg "PLAYWRIGHT_VERSION=$PW"} --build-context "seed=$SEED" -t "$TAG" "$HERE"

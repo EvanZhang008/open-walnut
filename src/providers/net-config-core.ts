@@ -13,7 +13,8 @@ import { netInstallName } from './net-binary.js'
 export const NET_CONFIG_VERSION = 1
 export const ID_RE = /^[0-9a-f]{64}$/
 const NAME_MAX = 80
-const MEMBERS_MAX = 256
+/** As many machines as the member list takes (core/net/net-store.ts), pods asleep too. */
+export const MEMBERS_MAX = 1024
 /** Phones on Walnut Connect one Walnut lists at most (native/walnut-net/src/web.rs). */
 const PHONES_MAX = 64
 

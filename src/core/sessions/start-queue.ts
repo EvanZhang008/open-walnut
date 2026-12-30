@@ -390,6 +390,9 @@ export function drainStartQueue(opts: { notBefore?: number } = {}): Promise<Drai
   return run;
 }
 
+/** Starts in ready pods made at the same time (each up to a minute or two while its session comes up). */
+const POD_STARTS_AT_ONCE = 8;
+
 async function drainNow(opts: { notBefore?: number }): Promise<DrainResult> {
   const out: DrainResult = { started: [], dropped: [], held: [], failed: [] };
   const { line, byId } = await queuedLine(opts.notBefore);
@@ -398,21 +401,21 @@ async function drainNow(opts: { notBefore?: number }): Promise<DrainResult> {
   const { startSessionForTask, SessionExistsError, QueuedStartGoneError } = await import('./task-start.js');
   const { isSwitching } = await import('./switch-flight.js');
   const { getTask, updateTaskRaw } = await import('../task-manager.js');
-  for (const queued of line) {
-    if (isServerStopping()) { out.held.push(queued.id); continue; }
+  const serve = async (queued: Task): Promise<void> => {
+    if (isServerStopping()) { out.held.push(queued.id); return; }
     // Read again: a start earlier in this pass can take a minute, and the user may have started or
     // cancelled this one meanwhile. An entry changed since is another start's, for the next pass.
     const t = await getTask(queued.id).catch(() => null);
     const entry = t?.start_queue;
-    if (!t || !entry || entry.at !== queued.start_queue!.at) continue;
+    if (!t || !entry || entry.at !== queued.start_queue!.at) return;
     if (t.phase === 'COMPLETE') {
       await clearStartQueue(t.id, 'task complete', entry.at);
       out.dropped.push(t.id);
-      continue;
+      return;
     }
     // On its way to another host: a start now would be a second session beside the one it brings up.
-    if (isSwitching(t.id)) { out.held.push(t.id); continue; }
-    if (heldByTeamStop(t, byId)) { out.held.push(t.id); continue; }
+    if (isSwitching(t.id)) { out.held.push(t.id); return; }
+    if (heldByTeamStop(t, byId)) { out.held.push(t.id); return; }
     // A start of it waits for its workspace (its words are kept there alone): one more would overwrite
     // it. This entry's own is over; another's goes first, and its session then gets these words.
     // One whose launch failed is over: it would hold this one for good.
@@ -420,16 +423,16 @@ async function drainNow(opts: { notBefore?: number }): Promise<DrainResult> {
     if (preparing) {
       // Queued by that very start, its host full once the workspace was ready: its own launch is still
       // ending, and this entry is the one that counts (workspaces/manager.ts launchPending).
-      if (entry.at > preparing.at) { out.held.push(t.id); continue; }
-      if (preparing.message.trim() !== (entry.routine?.message ?? entry.params.message)?.trim()) { out.held.push(t.id); continue; }
+      if (entry.at > preparing.at) { out.held.push(t.id); return; }
+      if (preparing.message.trim() !== (entry.routine?.message ?? entry.params.message)?.trim()) { out.held.push(t.id); return; }
       await clearStartQueue(t.id, 'started, its workspace is being made', entry.at);
       out.dropped.push(t.id);
-      continue;
+      return;
     }
     // Started some other way since it was queued (a person's start, a message that resumed it).
     if (t.last_start && t.last_start.at > entry.at && t.last_start.state !== 'failed') {
       out[await endOvertaken(t, entry, 'started since queued')].push(t.id);
-      continue;
+      return;
     }
     // The task whose session queued it finished or is gone: nobody waits for this start any more.
     const askerTaskId = (await getSessionByClaudeId(entry.caller_sid).catch(() => null))?.taskId ?? entry.parent_id;
@@ -437,42 +440,42 @@ async function drainNow(opts: { notBefore?: number }): Promise<DrainResult> {
     if (!asker || asker.phase === 'COMPLETE') {
       await clearStartQueue(t.id, asker ? 'caller complete' : 'caller gone', entry.at);
       out.dropped.push(t.id);
-      continue;
+      return;
     }
     // A session began since it was queued by a path that writes no last_start (the web's Start,
     // the phone, a quick start, a move): its words go into that one.
     const records = await getSessionsForTask(t.id).catch(() => []);
     if (records.some((r) => (r.startedAt ?? '') > entry.at)) {
       out[await endOvertaken(t, entry, 'session since queued')].push(t.id);
-      continue;
+      return;
     }
     if (t.org_role === 'main' || t.org_role === 'lead') {
       const { isOrgEnabled } = await import('../org/org-enabled.js');
-      if (!await isOrgEnabled()) { out.held.push(t.id); continue; }
+      if (!await isOrgEnabled()) { out.held.push(t.id); return; }
     }
     // A resume held for a Mac (mac-resume-hold.ts): no start, its session goes to a Mac that is back.
     if (entry.held_session) {
       const { serveMacHold } = await import('./mac-resume-hold.js');
       const step = await serveMacHold(t, entry).catch(() => 'held' as const);
       out[step === 'moving' ? 'started' : step === 'ended' ? 'failed' : step === 'dropped' ? 'dropped' : 'held'].push(t.id);
-      continue;
+      return;
     }
     try {
       if (entry.routine) {
         const routine = await routineNow(t, entry);
-        if (routine === 'removed') { await clearStartQueue(t.id, 'routine removed', entry.at); out.dropped.push(t.id); continue; }
-        if (routine === 'off') { out.held.push(t.id); continue; }
+        if (routine === 'removed') { await clearStartQueue(t.id, 'routine removed', entry.at); out.dropped.push(t.id); return; }
+        if (routine === 'off') { out.held.push(t.id); return; }
         const { defaultRunStartDeps } = await import('../routines/run-start-deps.js');
         await defaultRunStartDeps().launch(entry.routine, {
           existingTaskId: t.id, queuedAt: entry.at,
           ...(entry.routine_session_id ? { preassignedSessionId: entry.routine_session_id } : {}),
         });
         out.started.push(t.id);
-        continue;
+        return;
       }
       // Placed again: it goes to the host with room that has its files (start-placement.ts).
       const result = await startSessionForTask({ ...entry.params, taskIdPrefix: t.id, callerSid: entry.caller_sid, callerUnproven: entry.caller_unproven === true, ...callerProgramOf(entry), source: entry.source ?? START_QUEUE_SOURCE, queuedAt: entry.at, answerWithinMs: 110_000 });
-      if (result.queued) { out.held.push(t.id); continue; }
+      if (result.queued) { out.held.push(t.id); return; }
       out.started.push(t.id);
       log.session.info('queued start started', { taskId: t.id, askerId: entry.parent_id, host: entry.host, queuedAt: entry.at });
     } catch (err) {
@@ -484,30 +487,36 @@ async function drainNow(opts: { notBefore?: number }): Promise<DrainResult> {
             { emitEvent: true, push: false, source: START_QUEUE_SOURCE }).catch(() => null);
         }
         out.held.push(t.id);
-        continue;
+        return;
       }
       // A wait for a machine that has what it asks for: held while one is out of reach (or full).
-      if (entry.wait_for_host && err instanceof HostsFullError) { out.held.push(t.id); continue; }
+      if (entry.wait_for_host && err instanceof HostsFullError) { out.held.push(t.id); return; }
       // Its pod is still opening (core/pods/start.ts); one that failed starts elsewhere instead of throwing.
-      if (entry.wait_for_pod && (err as Error | null)?.name === 'PodNotReadyError') { out.held.push(t.id); continue; }
-      if (entry.wait_for_pod && err instanceof HostsFullError) { out.held.push(t.id); continue; }
+      if (entry.wait_for_pod && (err as Error | null)?.name === 'PodNotReadyError') { out.held.push(t.id); return; }
+      if (entry.wait_for_pod && err instanceof HostsFullError) { out.held.push(t.id); return; }
       const hostWait = entry.wait_for_host ? await import('./capable-host-wait.js') : null;
-      if (hostWait && await hostWait.stillWaitingForHost(entry, err, t.id)) { out.held.push(t.id); continue; }
+      if (hostWait && await hostWait.stillWaitingForHost(entry, err, t.id)) { out.held.push(t.id); return; }
       // The user cancelled it while it was placed: nothing started, the cancel is on the task.
-      if (err instanceof QueuedStartGoneError) { out.dropped.push(t.id); continue; }
+      if (err instanceof QueuedStartGoneError) { out.dropped.push(t.id); return; }
       if (err instanceof SessionExistsError) {
         const { isTaskStarting } = await import('./task-start.js');
-        if (isTaskStarting(t.id)) { out.held.push(t.id); continue; }
+        if (isTaskStarting(t.id)) { out.held.push(t.id); return; }
         out[await endOvertaken(t, entry, 'already started')].push(t.id);
-        continue;
+        return;
       }
       // Cut short by this server's stop before it was claimed: nothing about the start failed.
-      if (isServerStopping() && (await getTask(t.id).catch(() => null))?.start_queue?.at === entry.at) { out.held.push(t.id); continue; }
+      if (isServerStopping() && (await getTask(t.id).catch(() => null))?.start_queue?.at === entry.at) { out.held.push(t.id); return; }
       const error = err instanceof Error ? err.message : String(err);
       await failLoudly(t, entry, hostWait ? hostWait.endWords(entry, err, error) : error);
       out.failed.push(t.id);
     }
-  }
+  };
+  // A start that waits for its own pod takes nobody's place, and pods opened together are ready together.
+  const pods = line.filter((t) => t.start_queue?.wait_for_pod);
+  await Promise.all([
+    (async () => { for (const t of line) if (!t.start_queue?.wait_for_pod) await serve(t); })(),
+    ...Array.from({ length: POD_STARTS_AT_ONCE }, async () => { for (let t = pods.shift(); t; t = pods.shift()) await serve(t); }),
+  ]);
   return out;
 }
 

@@ -21,6 +21,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { isEd25519Point } from './ed25519-point.js'
+import { MEMBERS_MAX as MAX_MEMBERS } from '../../providers/net-config-core.js'
 
 export const INVITE_TTL_MS = 10 * 60_000
 /** Each pod on its way in holds one (core/pods/manager.ts). */
@@ -32,8 +33,6 @@ const ID_RE = /^[0-9a-f]{64}$/
 /** Names a machine may take: a plain host alias, never this Mac's own or the cloud box's. */
 const NAME_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$/
 const RESERVED = new Set(['local', '__local__', '__cloudbox__', 'cloud', 'companion', 'mac'])
-/** Every pod counts, asleep too: it is a member until it is deleted. */
-const MAX_MEMBERS = 1024
 
 export type NetRole = 'mac' | 'host'
 
@@ -113,11 +112,15 @@ function readMembers(file: string): NetMember[] {
   return readStore(file).members
 }
 
-function writeMembers(file: string, members: NetMember[], other: unknown[]): void {
+function writeOwn(file: string, text: string): void {
   fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 })
   const tmp = `${file}.tmp-${process.pid}-${crypto.randomBytes(4).toString('hex')}`
-  fs.writeFileSync(tmp, JSON.stringify({ version: 1, members: [...members, ...other] }, null, 2) + '\n', { mode: 0o600 })
+  fs.writeFileSync(tmp, text, { mode: 0o600 })
   fs.renameSync(tmp, file)
+}
+
+function writeMembers(file: string, members: NetMember[], other: unknown[]): void {
+  writeOwn(file, JSON.stringify({ version: 1, members: [...members, ...other] }, null, 2) + '\n')
 }
 
 export function listMembers(file = netStoreFile()): NetMember[] {
@@ -205,15 +208,10 @@ function readInvites(): void {
   } catch { /* none kept */ }
 }
 
-/** Best effort: an invite that could not be kept still works until this process ends. */
 function keepInvites(): void {
-  try {
-    const file = invitesFile()
-    fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 })
-    const tmp = `${file}.tmp-${process.pid}-${crypto.randomBytes(4).toString('hex')}`
-    fs.writeFileSync(tmp, JSON.stringify({ version: 1, invites: [...invites.values()] }) + '\n', { mode: 0o600 })
-    fs.renameSync(tmp, file)
-  } catch { /* as above */ }
+  try { writeOwn(invitesFile(), JSON.stringify({ version: 1, invites: [...invites.values()] }) + '\n') } catch (err) {
+    throw new NetStoreError(500, 'store_unwritable', `The open invites could not be kept: ${(err as Error).message}`)
+  }
 }
 
 const sha = (s: string) => crypto.createHash('sha256').update(s).digest('hex')
@@ -260,7 +258,7 @@ export function makeInvite(input: { name?: unknown }, now = Date.now()): { id: s
   const id = `ni-${crypto.randomBytes(9).toString('base64url')}`
   const expiresAt = now + INVITE_TTL_MS
   invites.set(id, { id, hash, ...(name ? { name } : {}), expiresAt })
-  keepInvites()
+  try { keepInvites() } catch { /* it works until this process ends */ }
   return { id, code, expiresAt, ...(name ? { name } : {}) }
 }
 
@@ -289,6 +287,8 @@ export function redeemInvite(input: { code: unknown; endpointId: unknown; hostna
   const inv = invites.get(peek.id)!
   inv.used = { at: now, memberId: input.endpointId, name: '' }
   try {
+    // Kept as used before the machine is in: a restart never finds the code good again.
+    keepInvites()
     const st = readStore(file)
     const members = st.members
     const existing = members.find((m) => m.id === input.endpointId)
@@ -299,11 +299,12 @@ export function redeemInvite(input: { code: unknown; endpointId: unknown; hostna
     const member: NetMember = { id: input.endpointId, name, role: 'host', ...(platform ? { platform } : {}), addedAt: now }
     writeMembers(file, [...members.filter((m) => m.id !== input.endpointId), member], st.other)
     inv.used = { at: now, memberId: member.id, name, ...(platform ? { platform } : {}) }
-    keepInvites()
+    try { keepInvites() } catch { /* used already in the file; only the machine's name is missing there */ }
     return member
   } catch (err) {
     // Not joined: the code stays good while it has not expired.
     delete inv.used
+    try { keepInvites() } catch { /* it reads used after a restart: a new one is made */ }
     throw err
   }
 }
