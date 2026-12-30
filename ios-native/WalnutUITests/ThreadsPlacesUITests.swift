@@ -127,7 +127,7 @@ final class ThreadsPlacesUITests: XCTestCase {
         XCTAssertFalse(app.buttons["org.threads.places.decide"].exists, "the CEO's list offers To decide")
         let long = app.buttons["org.threads.places.pick.vp:groun"].firstMatch
         XCTAssertTrue(long.waitForExistence(timeout: 10), "the second VP is not listed")
-        XCTAssertGreaterThan(long.frame.height, 50, "a long name is cut to one line")
+        XCTAssertGreaterThan(long.frame.height, app.buttons["org.threads.places.pick.vp:house"].firstMatch.frame.height + 2, "a long name is cut to one line")
         XCTAssertFalse(app.buttons["org.threads.places.pick.vp:house/p:kitchen"].exists, "a VP's projects show before he opens it")
         shot(app, "ceo-1-vps")
         press(app, ".pick.vp:house")
