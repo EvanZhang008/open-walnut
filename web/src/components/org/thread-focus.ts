@@ -7,6 +7,7 @@
  * after the click still takes it; once a view took it, only a moment more.
  */
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type RefObject } from 'react';
+import { SCROLL_JUMP_EVENT } from '@/hooks/scroll-anchor';
 import { jumpTo, scrollerOf, untilHisInput } from '@/hooks/scroll-jump';
 import { viewOf } from '@/utils/clip-ancestors';
 import { insideAwayHome } from '@/utils/home-away';
@@ -222,11 +223,13 @@ export function recordAsked<T extends { id: string }>(list: readonly T[], thread
  * the observer's delivery and writes a scroll and a card's scroll margin; telling a box's keeper
  * there lets it give back the room it kept in that box (its padding), so a writer tells it only
  * right before a write that moves the box. `waits`: what he reads has not had its place yet, so this input of his (none: any)
- * is no choice of another one; `align` runs once more as it is drawn, and that input ends it then.
+ * is no choice of another one; `align` runs once more as it is drawn, and that input ends it then. A jump of his to something in
+ * `root` (a chat's thread line: jumpTo) is one, and ends it at once.
  */
 export function whileSettling(root: HTMLElement, align: (his: { restart: () => void }) => void, ended?: () => void, also: readonly Element[] = [], waits?: (e?: Event) => boolean): () => void {
   let over = false, acted = false;
-  const his = untilHisInput((e) => (waits?.(e) ? (acted = true) : stop()));
+  const his = untilHisInput((e) => (waits?.(e) ? (acted = true) : stop())), jumped = () => stop();
+  if (waits) root.addEventListener(SCROLL_JUMP_EVENT, jumped);
   const step = () => { align(his); if (acted && !waits!()) stop(); };
   let raf = requestAnimationFrame(() => { raf = requestAnimationFrame(step); });
   const ro = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(step);
@@ -236,7 +239,7 @@ export function whileSettling(root: HTMLElement, align: (his: { restart: () => v
     if (over) return;
     over = true;
     cancelAnimationFrame(raf); ro?.disconnect(); window.clearTimeout(settle);
-    his.stop();
+    his.stop(); root.removeEventListener(SCROLL_JUMP_EVENT, jumped);
     ended?.();
   };
   const from = Date.now();

@@ -606,8 +606,9 @@ export function useScrollAnchor(ref: RefObject<HTMLElement | null>, rows: string
     box.addEventListener(SCROLL_JUMP_EVENT, onJump);
     box.addEventListener(SCROLL_RELAID_EVENT, onRelaid);
     box.addEventListener(SCROLL_HOLD_EVENT, onHold);
-    const onHidden = () => { if (document.visibilityState === 'hidden' && !away() && !standsDown(box)) roomGoesUnseen(box); };
-    if (stillRef.current) document.addEventListener('visibilitychange', onHidden);
+    // As the page is hidden, and as it is shown again before a frame of it is drawn: what folded as he left may have made the list too short since.
+    const onHidden = () => { if (!away() && !standsDown(box)) roomGoesUnseen(box); };
+    document.addEventListener('visibilitychange', onHidden);
     // Fires after layout and before paint, so a correction from here is never drawn as a jump. A
     // scroll changes no size, so the correction cannot feed this observer back.
     // The keep writes inside this delivery, before the paint: the scroll, and the room for the row read, a

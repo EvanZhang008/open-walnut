@@ -16,6 +16,7 @@ Object.assign(globalThis, {
   ResizeObserver: class { constructor(run: () => void) { resized = run } observe() {} disconnect() { resized = () => {} } },
 })
 const { whileSettling } = await import('../../web/src/components/org/thread-focus')
+const { tellKeepers } = await import('../../web/src/hooks/scroll-jump')
 
 beforeEach(() => { vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] }) })
 afterEach(() => { vi.useRealTimers() })
@@ -47,6 +48,17 @@ describe('a list settling with the card he reads still a title', () => {
       press(list())
       expect(ended).toHaveBeenCalledTimes(1)
     }
+  })
+
+  it('his jump to a card of the list ends it at once, though the press that asked for it was beside the list', () => {
+    const align = vi.fn(), ended = vi.fn(), card = list().appendChild(document.createElement('p'))
+    whileSettling(list(), align, ended, [], (e) => !(e && list().contains(e.target as Element)))
+    press(chat())
+    expect(ended).not.toHaveBeenCalled()
+    tellKeepers(card)
+    expect(ended).toHaveBeenCalledTimes(1)
+    resized()
+    expect(align).not.toHaveBeenCalled()
   })
 
   it('a second press beside the list is asked of again', () => {
