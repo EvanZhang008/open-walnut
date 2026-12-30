@@ -1,5 +1,5 @@
 /**
- * Derived "Waiting" display state (incident 7e26389d, 2026-08-03).
+ * Derived "Waiting" display state (incident ab0045cd, 2026-08-03).
  *
  * The CLI is THREE-state (running / idle / requires_action) but ProcessStatus
  * only surfaces two of them: on requires_action (paused on a permission /
@@ -18,7 +18,7 @@ describe('deriveDisplayStatus', () => {
     expect(deriveDisplayStatus('running', { requestId: 'r1' })).toBe('waiting');
   });
 
-  it('INCIDENT SHAPE 67b22d72: idle + pendingPermission → waiting (not a calm Idle)', () => {
+  it('INCIDENT SHAPE ab0205cd: idle + pendingPermission → waiting (not a calm Idle)', () => {
     // Turn-lifecycle races routinely leave the record 'idle' while an
     // AskUserQuestion sits unanswered — the user saw a 2h-pending question
     // behind an amber "Idle" badge. Staleness is now cleared at the source

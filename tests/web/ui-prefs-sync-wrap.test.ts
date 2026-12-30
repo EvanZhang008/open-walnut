@@ -76,7 +76,7 @@ describe('ui-prefs-sync write mirror', () => {
   it('mirrors a syncable localStorage write through the prototype, and removes the WebKit leftover', async () => {
     expect(keysOf(local)).not.toContain('setItem')
     vi.useFakeTimers()
-    localStorage.setItem('open-walnut-host-banner-dismissed', '["buildbox|claude_outdated|2.1.280"]')
+    localStorage.setItem('open-walnut-host-banner-dismissed', '["box-one|claude_outdated|2.1.280"]')
     localStorage.removeItem('open-walnut-other')
     sessionStorage.setItem('open-walnut-session-only', '1')
     localStorage.setItem('not-synced', '1')
@@ -85,10 +85,10 @@ describe('ui-prefs-sync write mirror', () => {
     expect(puts).toHaveLength(1)
     const prefs = puts[0].prefs as Record<string, { v: string | null }>
     expect(Object.keys(prefs).sort()).toEqual(['open-walnut-host-banner-dismissed', 'open-walnut-other'])
-    expect(prefs['open-walnut-host-banner-dismissed'].v).toBe('["buildbox|claude_outdated|2.1.280"]')
+    expect(prefs['open-walnut-host-banner-dismissed'].v).toBe('["box-one|claude_outdated|2.1.280"]')
     expect(prefs['open-walnut-other'].v).toBeNull()
     // The writes themselves still landed, as items (never as properties).
-    expect(local.getItem('open-walnut-host-banner-dismissed')).toContain('buildbox')
+    expect(local.getItem('open-walnut-host-banner-dismissed')).toContain('box-one')
     expect(session.getItem('open-walnut-session-only')).toBe('1')
     expect(keysOf(local)).not.toContain('setItem')
   })

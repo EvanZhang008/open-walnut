@@ -1,8 +1,8 @@
 /**
  * "Your Walnut runs on", the line at the top of Phones & Cloud (web/src/components/settings/sections/cloud/walnut-servers.ts):
- * every place this Walnut runs, each machine once, by the name the person knows it by, on the
- * shape the user's own list has: this Mac, the cloud companion, and one always-on host listed in
- * config.yaml twice (the row he named, and a row found in ~/.ssh/config that carries the tunnel).
+ * every place this Walnut runs, each machine once, by its given name. The sample list covers
+ * this Mac, the cloud companion, and one host that config.yaml lists twice (a row with a label,
+ * and a row found in ~/.ssh/config that carries the tunnel), since both rows are one machine.
  */
 import { describe, expect, it } from 'vitest'
 import { walnutServerRows } from '../../web/src/components/settings/sections/cloud/walnut-servers'
@@ -19,7 +19,7 @@ const host = (over: Partial<HostServerEntry> & { hostKey: string }): HostServerE
 
 const HOSTS: HostServerEntry[] = [
   host({ hostKey: 'big-box', label: 'Big box', settings: { enabled: true, expose }, view: running('big-box') }),
-  host({ hostKey: 'found-box', settings: { enabled: true, carriesTunnel: true, expose }, view: running('found-box', 'https://someone-big.acme-tunnel.example'), knownAs: { hostKey: 'big-box', label: 'Big box' } }),
+  host({ hostKey: 'found-box', settings: { enabled: true, carriesTunnel: true, expose }, view: running('found-box', 'https://box-one.acme-tunnel.example'), knownAs: { hostKey: 'big-box', label: 'Big box' } }),
   host({ hostKey: 'old-box', label: 'Old box' }),
 ]
 const rows = walnutServerRows({ companion: { origin: 'https://companion.example.test' }, hosts: HOSTS, tunnelTitle: 'Acme Tunnel' })
@@ -37,7 +37,7 @@ describe('walnutServerRows', () => {
     expect(big).toHaveLength(1)
     // Its Settings opens the row whose server this is (the one carrying the tunnel holds its switch).
     expect(big[0]).toMatchObject({ id: 'host:big-box', href: '#rh-host-found-box', dot: 'done' })
-    expect(big[0].line).toContain('Acme Tunnel opens this Walnut at someone-big.acme-tunnel.example')
+    expect(big[0].line).toContain('Acme Tunnel opens this Walnut at box-one.acme-tunnel.example')
     expect(rows.some((r) => r.name === 'found-box' || r.line.includes('found-box'))).toBe(false)
   })
   it('a found row alone (its named row runs nothing) still shows by the machine\'s name', () => {

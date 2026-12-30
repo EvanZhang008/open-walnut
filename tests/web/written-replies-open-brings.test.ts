@@ -3,7 +3,7 @@
  * (web/src/components/sessions/written-replies.tsx) asks for no rows the open's own reads held, and
  * what those reads brought for the model alone is in no history cache (web/src/cache/written-answers.ts).
  *
- * 2026-12-24 (task 9bceb9f2): an open of a long transcript was done long after its content was on
+ * 2026-12-24: an open of a long transcript was done long after its content was on
  * screen. The time went to an older page the reader asked
  * for by itself. The chat's whole read holds the end of a long transcript and one more window of older
  * turns; the reader's tail read held the end only, so it paged back for rows the chat already had.

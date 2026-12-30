@@ -1,10 +1,10 @@
 /**
  * Plain-text URL tokenizing + Slack-style shortening.
  *
- * Contract under test (until 2026-07-29 a URL in a session note was not clickable and
- * was shown at full length, which took too much room):
+ * Contract under test (a URL in a session note must be clickable, and its label must
+ * be short so that it does not take too much room):
  *   - A URL inside plain typed text is found as its own token so the renderer can
- *     make it a real anchor (the note surface previously rendered it as dead text).
+ *     make it a real anchor instead of dead text.
  *   - Trailing sentence punctuation stays with the PROSE, but a bracket that the
  *     URL itself opened stays in the URL (wiki links like /Foo_(bar)).
  *   - The on-screen label is bounded, and the shortening keeps the parts a human
@@ -15,23 +15,23 @@
 import { describe, it, expect } from 'vitest';
 import { tokenizeUrls, extractUrls, shortenUrl } from '../../web/src/utils/url-display';
 
-// The real link from the report (a deploy pipeline change_history URL).
+// An invented long link: several path segments plus a long opaque query value.
 const LONG_URL =
-  'https://deploy.example.com/pipelines/MarinaServiceCDK/change_history_v2?changes=Commit%3AMarinaServiceCDK%2Fmainline%3A52fbf32b7ea96e00d3f2af08d823ec1d21dacdef';
+  'https://labels.example.com/inventory/VillageLibraries/shelf_label_list2?entries=Volume%3AVillageLibraries%2Fshelfone%3A0123456789abcdef0123456789abcdef01234567';
 
 describe('tokenizeUrls', () => {
   it('splits a URL out of surrounding prose, in order', () => {
-    const tokens = tokenizeUrls('2. Deploy to pipeline https://x.dev/a then confirm');
+    const tokens = tokenizeUrls('2. Water the seed beds https://x.dev/a then confirm');
     expect(tokens).toEqual([
-      { kind: 'text', text: '2. Deploy to pipeline ' },
+      { kind: 'text', text: '2. Water the seed beds ' },
       { kind: 'url', text: 'https://x.dev/a', href: 'https://x.dev/a' },
       { kind: 'text', text: ' then confirm' },
     ]);
   });
 
   it('returns a single text token when there is no URL', () => {
-    expect(tokenizeUrls('remember: confirm before deploy')).toEqual([
-      { kind: 'text', text: 'remember: confirm before deploy' },
+    expect(tokenizeUrls('remember: water before planting')).toEqual([
+      { kind: 'text', text: 'remember: water before planting' },
     ]);
   });
 
@@ -82,9 +82,9 @@ describe('tokenizeUrls', () => {
 
   // CJK prose has no spaces around punctuation, so the URL run must be cut at
   // the first CJK punctuation mark (same contract as the markdown autolink —
-  // trimUrlCjkTail is shared; the 2026-08-12 chat report).
+  // trimUrlCjkTail is shared).
   it('cuts the URL at fullwidth punctuation inside CJK prose', () => {
-    const url = tokenizeUrls('打开 https://x.dev/a,个人账户,enroll 继续').find(t => t.kind === 'url')!;
+    const url = tokenizeUrls('打开 https://x.dev/a,借书清单,labels 继续').find(t => t.kind === 'url')!;
     expect(url.href).toBe('https://x.dev/a');
   });
 
@@ -99,7 +99,7 @@ describe('tokenizeUrls', () => {
   });
 
   it('CJK round-trip: token texts still rebuild the input', () => {
-    for (const input of ['打开 https://x.dev/a,个人账户 继续', '见 https://x.dev/b。下一句']) {
+    for (const input of ['打开 https://x.dev/a,借书清单 继续', '见 https://x.dev/b。下一句']) {
       expect(tokenizeUrls(input).map(t => t.text).join('')).toBe(input);
     }
   });
@@ -117,7 +117,7 @@ describe('extractUrls', () => {
 });
 
 describe('shortenUrl', () => {
-  it('bounds the label for the reported long deploy URL', () => {
+  it('bounds the label for a long URL', () => {
     const label = shortenUrl(LONG_URL);
     expect(label.length).toBeLessThanOrEqual(56);
     expect(label.length).toBeLessThan(LONG_URL.length / 2);
@@ -125,24 +125,24 @@ describe('shortenUrl', () => {
 
   it('keeps the host and the last path segment — the recognizable halves', () => {
     const label = shortenUrl(LONG_URL);
-    expect(label).toContain('deploy.example.com');
-    expect(label).toContain('change_history_v2');
+    expect(label).toContain('labels.example.com');
+    expect(label).toContain('shelf_label_list2');
   });
 
   it('keeps the query PARAM NAME but drops its opaque value', () => {
     const label = shortenUrl(LONG_URL);
-    expect(label).toContain('changes=');
-    expect(label).not.toContain('52fbf32b7ea96e00d3f2af08d823ec1d21dacdef');
+    expect(label).toContain('entries=');
+    expect(label).not.toContain('0123456789abcdef0123456789abcdef01234567');
   });
 
   it('sacrifices the QUERY before the last path segment — the tail names the link', () => {
-    // At a budget too tight for both, "…/change_history_v2" must win over
-    // "?changes=…": one says WHAT the link is, the other is an opaque key.
-    // Regression guard — the first implementation got this backwards and
-    // produced "deploy.example.com/…?changes=…" (caught by the E2E).
+    // At a budget too tight for both, "…/shelf_label_list2" must win over
+    // "?entries=…": one says WHAT the link is, the other is an opaque key.
+    // Regression guard: the wrong order would produce
+    // "labels.example.com/…?entries=…".
     const label = shortenUrl(LONG_URL, 42);
-    expect(label).toContain('change_history_v2');
-    expect(label).not.toContain('changes=');
+    expect(label).toContain('shelf_label_list2');
+    expect(label).not.toContain('entries=');
   });
 
   it('clips a very long last segment rather than dropping it', () => {

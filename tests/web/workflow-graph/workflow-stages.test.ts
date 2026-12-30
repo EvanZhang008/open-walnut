@@ -1,7 +1,7 @@
 /**
- * The stage graph's relationships, driven by the clocks of five real workflow runs
- * (labels stripped; phase titles and timings kept). Each run shows a different shape:
- * deep-research splits, streams, waits for all, then merges; the design-team run has
+ * The stage graph's relationships, driven by the clocks of sample workflow runs
+ * (phase titles and timings only, no agent labels). Each run shows a different shape:
+ * deep-research splits, streams, waits for all, then merges; the paper-boat run has
  * two phases side by side; the review/fix run takes turns for three rounds.
  */
 import { describe, expect, it } from 'vitest';
@@ -11,7 +11,23 @@ import { buildStages, type Stage } from '@/components/sessions/workflow-stages';
 import type { WorkflowAgent, WorkflowPhase } from '@/hooks/useBackgroundTasks';
 
 type Run = { phases: WorkflowPhase[]; agents: [number, number, number, number, string][] };
-const RUNS = fixture as Record<string, Run>;
+/** An invented run: every phase waits for the one before it, and the two race phases start together. */
+const PAPER_BOATS: Run = {
+  phases: ['Rules', 'Sketch', 'Choose', 'Fold', 'Paint', 'Line Up', 'Race Left', 'Race Right', 'Results']
+    .map((title, i) => ({ index: i + 1, title })),
+  agents: [
+    [1, 0, 0, 10, 'completed'],
+    [2, 11, 11, 10, 'completed'], [2, 11, 11, 12, 'completed'], [2, 11, 11, 14, 'completed'],
+    [3, 26, 26, 10, 'completed'],
+    [4, 37, 37, 10, 'completed'], [4, 37, 37, 12, 'completed'], [4, 37, 37, 14, 'completed'],
+    [5, 52, 52, 10, 'completed'], [5, 52, 52, 12, 'completed'], [5, 52, 52, 14, 'failed'], [5, 52, 52, 16, 'completed'],
+    [6, 69, 69, 10, 'completed'],
+    [7, 80, 80, 20, 'completed'], [7, 80, 80, 22, 'completed'], [7, 80, 80, 24, 'completed'],
+    [8, 80, 80, 20, 'completed'], [8, 80, 80, 22, 'completed'], [8, 80, 80, 24, 'completed'],
+    [9, 105, 105, 10, 'completed'],
+  ],
+};
+const RUNS: Record<string, Run> = { ...(fixture as Record<string, Run>), 'paper-boats': PAPER_BOATS };
 const T0 = 1_790_000_000_000;
 
 /** What the UI knows at `t` seconds: agents handed out so far, with the CLI's fields for their state then. */
@@ -35,7 +51,7 @@ function at(name: string, t = Infinity) {
 const links = (stages: Stage[]) => stages.map(s => s.link?.long ?? null);
 const states = (stages: Stage[]) => stages.flatMap(s => s.phases.map(p => `${p.title}:${p.state}`));
 
-describe('stage relationships from real runs', () => {
+describe('stage relationships from full clocks', () => {
   it('deep-research: splits into 5, streams into Fetch, waits for all 25, merges 75 into 1', () => {
     const stages = at('deep-research');
     expect(stages.map(s => s.phases.map(p => p.title).join('+'))).toEqual(['Scope', 'Search', 'Fetch', 'Verify', 'Synthesize']);
@@ -66,14 +82,14 @@ describe('stage relationships from real runs', () => {
     expect(verify.pending).toBeGreaterThan(0);
   });
 
-  it('design team: two phases that start together are one stage of two branches, and the next waits for both', () => {
-    const stages = at('notes-redesign-design-team');
+  it('paper boats: two phases that start together are one stage of two branches, and the next waits for both', () => {
+    const stages = at('paper-boats');
     expect(stages).toHaveLength(8);
-    expect(stages[6].phases.map(p => p.title)).toEqual(['Bar Raiser R2', 'Customer Walkthrough']);
+    expect(stages[6].phases).toHaveLength(2);
     expect(stages[6].link).toMatchObject({ kind: 'branches', counts: '1 → 3 + 3', long: 'splits into 2 branches (3 + 3)' });
     expect(stages[7].link).toMatchObject({ kind: 'merge', long: 'merges 6 into 1' });
     expect(links(stages).slice(1, 6)).toEqual(['splits into 3', 'merges 3 into 1', 'splits into 3', 'after all 3, fans out to 4', 'merges 4 into 1']);
-    expect(states(stages)).toContain('Design Revision:failed');
+    expect(states(stages)).toContain('Paint:failed');
   });
 
   it('review and fix take turns: the loop is named once the earlier stage comes back', () => {

@@ -1,7 +1,7 @@
 /**
- * Words typed on after a send closed their box are no shortcuts (web/src/utils/typing-goes-on.ts;
- * 2026-12-24, Quick sort: "and dig 1" typed right after a reply marked two other tasks done and put a
- * third in a tier). The rule on a small model of the page; Quick sort itself runs in
+ * Words typed on after a send closed their box are no shortcuts (web/src/utils/typing-goes-on.ts):
+ * in Quick sort, single letters and digits mark tasks done or put them in a tier, so the rest of a
+ * sentence must not reach them. The rule on a small model of the page; Quick sort itself runs in
  * tests/e2e/browser/home-board-sort.spec.ts.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -40,14 +40,14 @@ describe('words typed on', () => {
     if (by === 'Enter') press('Enter'); else click(send)
     wait(700) // the send is on its way
     page.active = body
-    expect(type('and dig 1').every(Boolean)).toBe(true)
+    expect(type('add bed 1').every(Boolean)).toBe(true)
     wait(rule.GOES_ON_MS + 1)
     expect(press('d')).toBe(false)
   })
   it('a slow send, and he types on in the box that is still sending', () => {
     page.active = box
     press('Enter')
-    type('and dig one more time through the numbers, then')
+    type('and add one more row to the seed list, then')
     page.active = body
     expect(type(' d 1').every(Boolean)).toBe(true)
   })
@@ -120,7 +120,7 @@ describe('words typed on', () => {
     page.active = box
     press('Enter')
     page.active = body
-    expect(type('and then dig into the disk numbers of last week, all 9 of them').every(Boolean)).toBe(true)
+    expect(type('and then dig over the long bed behind the old shed, all 9 rows of it').every(Boolean)).toBe(true)
     wait(rule.GOES_ON_MS + 1)
     expect(press('1')).toBe(false)
   })

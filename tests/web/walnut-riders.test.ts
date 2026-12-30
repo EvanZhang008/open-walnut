@@ -25,7 +25,7 @@ import { dedupeOptimisticMessages } from '@/components/sessions/optimistic-dedup
 
 const kit = createEnvelopeKit();
 const NOW = Date.parse('2026-10-24T12:00:00Z');
-const org = buildDigestText({ id: 'task-main', title: 'Main' }, ['Sample lead finished the review'], 2,
+const org = buildDigestText({ id: 'task-main', title: 'Main' }, ['Sample lead finished the seed list'], 2,
   new Date(NOW - 14 * 60_000).toISOString(), NOW);
 const moved = buildPlaceNoticeText({ id: 'task-a', title: 'Sample task' }, { project: 'Sample' }, ['project "Old" became "Sample"']);
 const routing = kit.buildWalnutMessage({
@@ -55,9 +55,9 @@ describe('splitLeadingRiders: the rows Walnut writes', () => {
     expect(split?.riders[0].raw).toBe(org);
   });
 
-  it('splits a status change of a followed task off the words (2026-10-29: the words were drawn inside its card)', () => {
+  it('splits a status change of a followed task off the words, so the words are not drawn inside its card', () => {
     const status = statusText(['- "Sample lead" (task-b): Working \u2192 Waiting (on another task) at 21:05 UTC.']);
-    const words = 'Yes, I think that works.\n\nGo for it.';
+    const words = 'Water the beds first.\n\nThen repaint the shed.';
     const split = splitLeadingRiders(row([status], words));
     expect(split?.riders.map((r) => r.raw)).toEqual([status]);
     expect(split?.body).toBe(words);
@@ -142,9 +142,9 @@ describe('splitLeadingRiders: unsafe shapes return null and lose nothing', () =>
 
 describe('splitTrailingRiders: notices the queue put after the words', () => {
   // The queue hands the CLI the rows waiting for it as one line, in the order they came:
-  // the person's message, then the status notices that arrived before the CLI took it
-  // (2026-11-11, the VP's chat: three cards drawn open under words with no bubble).
-  const words = 'same for all the tools box';
+  // the person's message, then the status notices that arrived before the CLI took it.
+  // Without this split the notices draw as open cards under words that have no bubble.
+  const words = 'use the same labels on every shelf';
   const stoppedNotice = notice('stopped');
   it('splits the run of notices off the end, verbatim, and keeps the words', () => {
     const status = statusText(['- "Sample lead" (task-b): Completed.']);

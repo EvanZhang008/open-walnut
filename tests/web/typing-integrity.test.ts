@@ -1,7 +1,7 @@
 /**
  * The typing record's verdict on a write to the box (web/src/utils/typing-integrity.ts): code
  * that takes away typed text is an overwrite, an "@" or "/" query replaced by what was picked
- * from its menu is not (2026-11-11: the first real window counted two mention picks as lost).
+ * from its menu is not, so a mention pick must never count as lost text.
  */
 import { describe, it, expect } from 'vitest'
 import { removedSpan, isTypedKey, dropShape, emptyWindow, sumWindows } from '../../web/src/utils/typing-integrity'
@@ -15,11 +15,11 @@ describe('removedSpan', () => {
     expect(removedSpan('hello world', 'hello')).toEqual({ taken: 6, pick: false })
     expect(removedSpan('abc def', 'abd def')).toEqual({ taken: 1, pick: false })
     // Text typed before the query, cut with it, is still lost text.
-    expect(removedSpan('note: thanks @gia', 'note: @[Slack · Gia] ').pick).toBe(false)
+    expect(removedSpan('note: thanks @bob', 'note: @[Slack · Bob] ').pick).toBe(false)
   })
   it('a mention or slash pick replacing its query is not', () => {
-    expect(removedSpan('hello @gia', 'hello @[Slack · Gia] ')).toMatchObject({ pick: true })
-    expect(removedSpan('@gia more', '@[Slack · Gia] more')).toMatchObject({ pick: true })
+    expect(removedSpan('hello @bob', 'hello @[Slack · Bob] ')).toMatchObject({ pick: true })
+    expect(removedSpan('@bob more', '@[Slack · Bob] more')).toMatchObject({ pick: true })
     expect(removedSpan('line one\n/rev', 'line one\n/review ')).toEqual({ taken: 0, pick: false })
     expect(removedSpan('run /cmt now', 'run /commit now')).toMatchObject({ pick: true })
   })
@@ -47,8 +47,8 @@ describe('isTypedKey', () => {
     expect(isTypedKey(key(box({ inside: '[data-owns-keys]' })))).toBe(false)
   })
   // The one rule for a place the person types in (focus-unless-typing.ts isTypingPlace, its table in
-  // focus-unless-typing.test.ts). 2026-12-18: this file had a copy of its own, which counted a reset,
-  // an image and a hidden input as text boxes.
+  // focus-unless-typing.test.ts). isTypedKey must follow that rule and keep no copy of its own, so a
+  // reset, an image and a hidden input never count as text boxes.
   it.each([
     ['a text input', 'text', true],
     ['an input with no type', undefined, true],

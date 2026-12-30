@@ -1,11 +1,11 @@
 /**
  * REGRESSION: a fresh session's first message was invisible until the turn ended.
  *
- * Reproduced from prod logs (session bfa52d80, 2026-09-03): spawn 21:53:12.3,
+ * Reproduced from prod logs (session ab0069cd, 2026-09-03): spawn 21:53:12.3,
  * panel history fetches at :13.2 and :13.6 (both empty — the transcript did not
  * exist yet), CLI wrote the user line at :15.8, first thinking block at :19.8,
  * and the NEXT history fetch was at 21:55:33 — after the turn. The panel had no
- * refetch trigger between "opened" and "turn ended". A second session (c7c028a4)
+ * refetch trigger between "opened" and "turn ended". A second session
  * showed the same empty opening fetches and only displayed the prompt because
  * the panel was re-opened 90 s later, so the failure looked intermittent.
  *

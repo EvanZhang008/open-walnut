@@ -4,7 +4,7 @@
  * threads_chat_cards), on the hook alone: the open's own reads, through a real chat, are
  * written-replies-open-reads.test.ts.
  *
- * Review 2026-12-19 (task 9bceb9f2) of the kept read:
+ * Review 2026-12-19 of the kept read:
  *  - F6: a chat took the kept marks when it came to the session, and the kept replies only at its
  *    first settle; the kept read gone in between (other sessions kept since), the chat started
  *    from nothing while its marks said those rows were read, so they drew with no written text

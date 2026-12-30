@@ -1,20 +1,19 @@
 /**
- * REGRESSION: "WebSocket disconnected" whenever the user attached an image
- * (2026-08-09).
+ * Attaching an image must not cause "WebSocket disconnected".
  *
  * The server caps a WS frame at 4MB and the `ws` library enforces that by
- * CLOSING the socket with code 1009 — the frame never reaches a handler, so the
- * client cannot be told what went wrong. The old send path put raw base64 image
- * bytes in the RPC payload (~4-6MB for one phone screenshot), so an image send
- * killed the socket, failed every in-flight RPC with "WebSocket disconnected",
- * reconnected, retried, and died again.
+ * CLOSING the socket with code 1009. The frame never reaches a handler, so the
+ * client cannot be told what went wrong. Raw base64 image bytes in the RPC
+ * payload can exceed the cap with a single image, which closes the socket,
+ * fails every in-flight RPC with "WebSocket disconnected", and repeats on
+ * every reconnect and retry.
  *
  * Two client-side guarantees are pinned here:
  *   1. `dispatchRpc` refuses an oversized frame LOCALLY (rejects that one RPC)
  *      instead of handing the socket a suicide pill.
- *   2. Byte length is measured as ENCODED bytes, not string length — the user's
- *      messages are Chinese, where one char is 3 UTF-8 bytes, so a
- *      `.length`-based check would under-count by ~3x and let the frame through.
+ *   2. Byte length is measured as ENCODED bytes, not string length. Text may
+ *      contain multi-byte characters (a CJK char is typically 3 UTF-8 bytes), so
+ *      a `.length`-based check can under-count by ~3x and let the frame through.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
@@ -54,8 +53,7 @@ async function connectedClient() {
 describe('WS oversized-frame guard', () => {
   it('rejects a frame over the cap instead of letting the server close the socket', async () => {
     const wsClient = await connectedClient();
-    // 5MB of base64 — a real phone screenshot, and exactly what the old image
-    // send path put on the wire.
+    // 5MB of base64: the size of a large image sent inline, above the 4MB cap.
     const oversized = 'A'.repeat(5 * 1024 * 1024);
 
     await expect(wsClient.sendRpc('session:send', { sessionId: 's1', images: [{ data: oversized }] }))
@@ -81,13 +79,13 @@ describe('WS oversized-frame guard', () => {
     const wsClient = await connectedClient();
     // Don't await: the response never arrives (no fake server), we only care
     // that the frame was written.
-    void wsClient.sendRpc('session:send', { sessionId: 's1', message: '发张图片看看' });
+    void wsClient.sendRpc('session:send', { sessionId: 's1', message: '给花坛浇浇水' });
 
     expect(sent).toHaveLength(1);
     const frame = JSON.parse(sent[0]) as { type: string; method: string; payload: { message: string } };
     expect(frame.type).toBe('req');
     expect(frame.method).toBe('session:send');
-    expect(frame.payload.message).toBe('发张图片看看');
+    expect(frame.payload.message).toBe('给花坛浇浇水');
   });
 });
 

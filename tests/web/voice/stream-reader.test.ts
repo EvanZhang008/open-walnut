@@ -309,7 +309,7 @@ describe('stream reader', () => {
 
   it('abbreviations are not sentence ends', () => {
     const r = new StreamReader()
-    expect(r.feed('m', 'Ask Dr. Lee, e.g. tomorrow, vs. today. Then go. ')).toEqual(['Ask Dr. Lee, e.g. tomorrow, vs. today.', 'Then go.'])
+    expect(r.feed('m', 'Greet Mr. Scarecrow, e.g. near beans, vs. peas. Then dig. ')).toEqual(['Greet Mr. Scarecrow, e.g. near beans, vs. peas.', 'Then dig.'])
   })
 
   it('a closing quote or bracket goes with the sentence it closes, at once', () => {

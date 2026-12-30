@@ -4,7 +4,7 @@
  * render window growing a step a frame after an open, and what it tells the read of it. And what
  * the next open of the same chat shows and reads.
  *
- * 2026-12-19 (task 9bceb9f2), on a test fixture: after an open the rows kept changing for 1.1 to
+ * 2026-12-19, on a test fixture: after an open the rows kept changing for 1.1 to
  * 3.0 s, with 4 to 7 more history requests. The read followed the window a step at a time, each
  * read carrying every row below it again, and every open of the same chat read it all anew.
  * 2026-12-24: the open's own reads bring what it read, so it reads nothing (long transcripts and the

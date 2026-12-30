@@ -1,6 +1,6 @@
 /**
  * Settings \u203a Diagnostics \u203a Voice Accuracy, an opened recording and the matrix, rendered as the app
- * renders them (2026-11-22 review, ui 6):
+ * renders them:
  *  - the engine's text reads exactly as the engine wrote it (its text, and so a copy, is the
  *    original), words the guess has and the engine lacks are separate marks listed apart, never
  *    put into the line ("thesecond oneis"), and a legend says what each mark means;
@@ -31,10 +31,10 @@ import { DiffText, VoiceAccuracyTakeDetail } from '../../web/src/components/sett
 import { VoiceAccuracyTakes } from '../../web/src/components/settings/sections/VoiceAccuracyTakes'
 import { clockTime } from '../../web/src/utils/time'
 
-const GUESS = 'Walnut test take 0: the second one is Tailscale, is the pairing related to it'
+const GUESS = 'Walnut test take 0: the second one is Tailscale, is the lantern close to it'
 const TEXTS = {
-  'in-use': 'Walnut test take 0: the second one is tail skill, is the pairing related to it',
-  'whisper-large-v2': 'Walnut test take 0: second is tail scale, is pairing related to it',
+  'in-use': 'Walnut test take 0: the second one is tail skill, is the lantern close to it',
+  'whisper-large-v2': 'Walnut test take 0: second is tail scale, is lantern close to it',
 }
 
 const engine = (id: string, label: string, extra: Partial<CompareEngineRow> = {}): CompareEngineRow => ({
@@ -190,7 +190,7 @@ describe('Voice Accuracy: an opened recording', () => {
 
   it('says what was sent is only probably that: matched by text, at the time it was sent', async () => {
     const d = await detailOf()
-    Object.assign(d, { sentText: 'the second one is Tailscale ', sentAt: '2026-11-18T10:31:00.000Z', sentMatch: 'text-similarity', sentSimilarity: 0.82 })
+    Object.assign(d, { sentText: 'the second one is Lighthouse ', sentAt: '2026-01-05T09:00:00.000Z', sentMatch: 'text-similarity', sentSimilarity: 0.82 })
     api.fetchCompareTake.mockResolvedValue(d)
     await open()
     expect(q('va-show-sent')!.textContent).toBe('Probably sent')
@@ -200,16 +200,16 @@ describe('Voice Accuracy: an opened recording', () => {
       setChecked?.call(input, true)
       input.dispatchEvent(new win.Event('click', { bubbles: true }))
     })
-    const at = clockTime('2026-11-18T10:31:00.000Z')
+    const at = clockTime('2026-01-05T09:00:00.000Z')
     expect(q('va-sent-heading')!.textContent).toBe(`Probably what you sent (matched by text, ${at})`)
     expect(q('va-sent-heading')!.getAttribute('title')).toContain('82% alike')
     // Kept as sent: the trailing space is still there.
-    expect(q('va-engine-text')!.textContent).toBe('the second one is Tailscale ')
+    expect(q('va-engine-text')!.textContent).toBe('the second one is Lighthouse ')
   })
 
   it('a send paired by its recording reads as what was sent, with no "Probably"', async () => {
     const d = await detailOf()
-    Object.assign(d, { sentText: 'the second one is Tailscale.', sentAt: '2026-11-18T10:31:00.000Z', sentMatch: 'recording-id', edited: true })
+    Object.assign(d, { sentText: 'the second one is Lighthouse.', sentAt: '2026-01-05T09:00:00.000Z', sentMatch: 'recording-id', edited: true })
     api.fetchCompareTake.mockResolvedValue(d)
     await open()
     expect(q('va-show-sent')!.textContent).toBe('Sent')
@@ -221,7 +221,7 @@ describe('Voice Accuracy: an opened recording', () => {
     })
     expect(q('va-sent-heading')!.textContent).toBe('What you sent')
     expect(q('va-sent-heading')!.getAttribute('title')).toBeNull()
-    expect(q('va-engine-text')!.textContent).toBe('the second one is Tailscale.')
+    expect(q('va-engine-text')!.textContent).toBe('the second one is Lighthouse.')
   })
 
   it('says the recording is no longer available when its audio is gone, and throws nothing', async () => {
@@ -266,7 +266,7 @@ describe('Voice Accuracy: the matrix', () => {
     expect(cells[1]!.textContent).toContain('Whisper large-v2: 30.0%')
     // The lowest is a word in the shared badge, under its number.
     expect(cells[0]!.querySelector('.va-num-sub .badge')?.textContent).toBe('Lowest')
-    // The preview says it is probably what was sent: a pairing by text, never stated as fact.
+    // The preview says it is probably what was sent: a lantern by text, never stated as fact.
     expect(host.querySelector('.va-take-source')!.textContent).toBe('Probably sent: ')
 
     const day = q('va-view-day')!.querySelector('input')!

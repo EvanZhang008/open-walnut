@@ -4,7 +4,7 @@
  * session's record names its task, which may come after the chat's whole read. That read must bring the
  * replies as written all the same, or the open goes the slow way: a read of its own, then an older page.
  *
- * 2026-12-24 (task 9bceb9f2): the slow opens of long transcripts were all such first opens. A chat known
+ * 2026-12-24: the slow opens of long transcripts were all such first opens. A chat known
  * to be drawn plain brings nothing (tests/web/api/session-history-written.test.ts).
  *
  * Real: SessionPanel, SessionChatHistory and their hooks, the experiments read from the server's config,
