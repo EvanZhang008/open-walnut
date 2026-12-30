@@ -120,11 +120,17 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
       expect(await replies()).toEqual({ 1: [PUMP], 2: [], 3: [] })
     })
 
-    it.each([['after', false], ['before', true]])('a progress word %s a named answer is a block of its own, for his newest question, which waits on', async (_when, first) => {
+    it.each([['after', false], ['before', true]])('a progress word %s a named answer is a block of its own, for his newest question', async (_when, first) => {
       const blocks = [part(PUMP, 'state="update" continues="#1"'), part('Tidying up.', 'state="wip"')]
       await turn(first ? blocks.reverse() : blocks)
       expect(await replies()).toEqual({ 1: [PUMP], 2: [], 3: ['Tidying up.'] })
-      expect(await waiting()).toContain(3)
+      expect(await waiting()).toEqual([2])
+    })
+
+    it('and that question then reads as it does after such a word alone', async () => {
+      await turn([part('Tidying up.', 'state="wip"')])
+      expect(await replies()).toEqual({ 1: [], 2: [], 3: ['Tidying up.'] })
+      expect(await waiting()).not.toContain(3)
     })
 
     it('over a decision he has not made, each is under its Request', async () => {
