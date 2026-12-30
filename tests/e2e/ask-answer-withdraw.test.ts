@@ -1,9 +1,7 @@
 /**
  * An answer given in the user's place can be taken back (task_ask_answer_withdraw), and an answer that
- * quotes his words is refused while he wrote newer ones in the task (2026-11-08, the Personal VP's
- * reflection: it answered a task's ask from a message of the day before, though the user had since
- * asked for the task's email, and the answer could not be undone, so the ask never came back
- * to his Needs you). A real server, real task, session, user-ask and Threads stores, the real send path.
+ * quotes his words is refused while he wrote newer ones in the task: an answer built on older words
+ * may be wrong, and one that cannot be undone would keep the ask off Needs you for good. A real server, real task, session, user-ask and Threads stores, the real send path.
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
 import fs from 'node:fs/promises'

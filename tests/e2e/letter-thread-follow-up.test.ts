@@ -1,8 +1,7 @@
 /**
- * His words typed on a thread that holds a decision letter answer that letter, on a real server
- * (src/core/org/letter-follow-up.ts; 2026-11-20, the user typed "K" in the box of a card asking
- * "release the new Mac app?" with two buttons: it went to his lead's chat as a follow-up filed
- * under the thread, the letter stayed unanswered and the card stayed as it was, "what the fuck?").
+ * Words the user types on a thread that holds a decision letter answer that letter, on a real server
+ * (src/core/org/letter-follow-up.ts). However short the reply is, it must not go to the lead's chat
+ * as a follow-up while the letter stays unanswered and its card unchanged.
  *
  *   1. The console's send (session:send over /ws) naming the letter's thread: the letter reads
  *      answered in his words, its thread leaves needs, the asking session gets his words once, as

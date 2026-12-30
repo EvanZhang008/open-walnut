@@ -1,11 +1,9 @@
 /**
  * An open ask of the user is Needs you in every open phase, whatever else the task holds
  * (src/core/user-status.ts openAskOf). Waiting is only for a task whose next move is outside the
- * user's hands. On 2026-11-19 a deploy task whose report asked for the user's approval to post in a
- * team channel read "Waiting: A watch: the rollout".
- * That day a trigger's wake took the task off NEED_ACTION, the CLI settled the line without a turn,
- * no report came, and the ask (now older than the phase move) was read as an old turn's; the
- * IN_PROGRESS and WAITING branches never looked at an ask at all.
+ * user's hands. A trigger's wake can take a task off NEED_ACTION with no turn and no report after it;
+ * the ask is then older than the phase move and must not be read as an old turn's, and the
+ * IN_PROGRESS and WAITING branches must look at an open ask too.
  *
  * The class: every input that can make a task read Waiting, crossed with every kind of ask and every
  * open phase. A new input field fails the enumeration until it is listed here as a wait source (and

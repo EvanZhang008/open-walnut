@@ -1,8 +1,8 @@
 /**
  * The two ways of Time lose nothing the store holds: "a decision is just a message" (2026-12-29), so one he answered, and what was said
  * after it, stands in its Request By conversation and By thread as it does in the List, on the page or behind a line that opens. The
- * tester's card of that day: two Requests with a decision each; he answered the second, loaded the page again, and By conversation
- * showed his first words alone, with no line to open.
+ * case it guards: a card holds two Requests with a decision each, the second is answered, and the page is loaded again. By conversation
+ * must still show the answered one, or a line that opens it.
  *
  * The cards of decision-by-time.test.ts, some of them in each view and look. TIMEALL=1: all of them, in all, loaded; TIMEALL=kept: the same,
  * open in front of him from the start, but for a letter and a Board choice: one he has just answered stands as he pressed it, in the List too.

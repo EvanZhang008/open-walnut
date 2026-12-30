@@ -1,7 +1,7 @@
 /**
  * Which tasks his card names, on a real server (src/core/org/thread-handoff-run.ts handOne, sayAwaiting).
- * 2026-12-28, the user, of a card listing 12 tasks, most of other work: "is it even right?". A send
- * with no thread named put its task on the one card he was waiting on, whatever the work was for.
+ * A card lists only the tasks that work for it. A send with no thread named must not put its task
+ * on whichever card is open: that card would then list work it has nothing to do with.
  *
  *   1. a send or start with no thread named lists its task nowhere, in any team; its answer names the
  *      threads his waiting messages are on, with the call that lists it; that call lists it;

@@ -2,11 +2,9 @@
  * His reply on a card that waits on his decision ends that decision, whatever he wrote, and is answered
  * before he is asked anything there again (experiment threads_answer_before_ask; src/core/org/thread-return.ts).
  *
- * The case, with invented garden data (2026-12-22): a card asked him whether to send five drafts for review,
- * with three buttons. He wrote a question on it. 22 seconds later the task put the same decision back, saying
- * it had explained everything; the real answer came 19 minutes later. A reply therefore ends the choice
- * that was on the card: if a decision is still needed, the task asks a new one, and only after it has
- * answered what he wrote, never by repeating the old one in place of an answer.
+ * A reply ends the choice that was on the card: if a decision is still needed, the task asks a new one,
+ * and only after it has answered what was written, never by repeating the old one in place of an answer.
+ * The data is an invented garden.
  */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { emptyThreads, fileMessage, openThread, setAnswers, updateThread, type ThreadsFile } from '../../../src/core/org/threads-model.js'

@@ -1,6 +1,6 @@
 /**
- * Which messages may start a turn (src/core/sessions/wake-policy.ts, 2026-11-15, from the weekly LLM
- * cost letter: a message must have a reason to wake the session before it starts a turn). Pinned here:
+ * Which messages may start a turn (src/core/sessions/wake-policy.ts): every turn costs tokens, so
+ * a message must have a reason to wake the session before it starts one. Pinned here:
  *  - every notice kind a producer in src/ writes is classified: it rides, or it wakes with a reason.
  *    A new outcome, or a new notice written with no outcome (which wakes), fails this test until it
  *    is listed, so no notice starts turns by being forgotten;

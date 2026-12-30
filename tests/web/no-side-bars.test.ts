@@ -1,7 +1,6 @@
 /**
- * No card, row or box in the web app carries a thick COLOURED bar down one side (2026-11-20, the
- * user, translated: "that highlight where only one side is bright, one side dark, like a label,
- * is ugly; it isn't needed"). An element keeps the same hairline on all four sides (or none), and
+ * No card, row or box in the web app carries a thick COLOURED bar down one side:
+ * the bar repeats what a dot, a tint or the text colour already says. An element keeps the same hairline on all four sides (or none), and
  * what the colour meant (unread, an error, needs you, selected, a calendar's colour) is a small
  * status dot before its title (`wn-dot` in a `data-tone` parent, web/src/styles/notice-card.css),
  * a background tint, or the colour of its text.
