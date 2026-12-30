@@ -1,7 +1,7 @@
 /**
- * What he is done with is folded when he comes back to the page, though he had opened it by hand (2026-12-29, the user: "even if I
- * opened it, it must collapse back by itself", "the page is not there any more, I switch out and back: grey things go back to
- * hidden"). What is not done with (a reply field) is there as he left it (web/src/components/org/card-opens.ts).
+ * Parts of a card that the user is done with are folded again when he comes back to the page, even those he had opened by hand
+ * (since 2026-12-29): leaving the page and returning resets grey parts to hidden. What is not done with (a reply field) is there
+ * as he left it (web/src/components/org/card-opens.ts).
  *
  * Made-up garden threads on a lead's Threads, in the four looks a card has: lighter Requests, Requests, boxes, and a card without
  * boxes. In each he opens every part a hand can open, and goes four ways: another page of Walnut and back, the tab hidden and shown,

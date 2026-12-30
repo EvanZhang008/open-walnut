@@ -258,8 +258,8 @@ test('he writes at the foot of a card a subtask works on: it stands open as its 
 })
 
 const rests = (page: Page, ms: number) => page.evaluate((x) => new Promise((done) => setTimeout(done, x)), ms)
-// 2026-12-29, the user: "any time that page is gone, switched out and back, what is grayed out goes back to hidden". It folds as he
-// leaves, where he sees none of it, and the line he read stands where it was in every frame he sees once he is back.
+// Leaving the page and coming back, by any way, folds what is grayed out (decided 2026-12-29). It folds as the user
+// leaves, where none of it is seen, and the line being read stands where it was in every frame seen after the return.
 for (const way of ['another page of Walnut', 'the window hidden'] as const) {
   test(`he leaves by ${way} and comes back: what he is done with is folded, and the line he read has not moved`, async ({ page }) => {
     await open(page)
@@ -297,8 +297,8 @@ for (const way of ['another page of Walnut', 'the window hidden'] as const) {
   })
 }
 
-// 2026-12-29, the user: "switching inside Walnut should still keep location". The list is taken off the page and drawn anew, with what he
-// is done with folded: its cards are shorter, so neither the scroll's number nor his card's name says where he was.
+// Moving between views inside Walnut must preserve the reading position (decided 2026-12-29). The list is taken off the page and drawn
+// anew, with what is done with folded: its cards are shorter, so neither the scroll's number nor the card's name says where the user was.
 for (const way of ['Time and the List again', 'the Threads key off and on', 'another task and back'] as const) {
   test(`the list drawn anew by ${way}: the line he read is where it was, and with that one done with his card is still in view`, async ({ page, request }) => {
     const made = [await thread(request), await thread(request)]

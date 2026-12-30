@@ -2,8 +2,8 @@ import XCTest
 @testable import Walnut
 
 /// The card's boxes read off the thread's own list (`OrgThreadItems`): every message of the node he has
-/// not read is on the card with its own Acknowledge, and a press reads that one alone (2026-12-23, the
-/// user: "I have not read it"). The expected boxes are what the server's cardBoxesOf gives for the
+/// not read is on the card with its own Acknowledge, and a press reads that one alone, so no other
+/// unread message is marked read by it. The expected boxes are what the server's cardBoxesOf gives for the
 /// same threads.
 final class OrgThreadItemsTests: XCTestCase {
     private static let now = WalnutTask.parseISO("2026-12-23T10:00:00.000Z")!
@@ -71,8 +71,8 @@ final class OrgThreadItemsTests: XCTestCase {
         XCTAssertFalse(old.open.contains { $0.ack.map { OrgThreadItems.isReply($0.id) } == true })
     }
 
-    /// "What he sent, not answered yet, says WIP, never Acknowledged" (2026-12-23), also on a card the node
-    /// calls answered with another reply still his to read, and whatever the server's word for it is.
+    /// A message the user sent shows WIP until it is answered, and never Acknowledged. This holds also on a card
+    /// the node calls answered with another reply still unread, and whatever the server's word for it is.
     func testWhatHeSentAndNobodyAnsweredIsAtWorkOnAnAnsweredCard() throws {
         let t = try thread("answered", "read", served: ["rp-000000000021": "read", "tm-cccc02": "acknowledged"],
                            his("cccc01", "09:00", "Which shelf fits?", req: 1, answered: ("09:10", "The oak one."),

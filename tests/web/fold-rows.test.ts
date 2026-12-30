@@ -153,13 +153,13 @@ describe('the rule', () => {
     }
   })
   it('narration before the answer folds; narration that is the answer, or in an open turn, does not', () => {
-    // 2026-11-11, the user: "I only want to know the question I asked and last message AI had".
+    // An answered turn shows the person's question and the final answer; the narration between them folds.
     expect(joinsQuiet({ ...base, role: 'reads', turn: 'answered', beforeAnswer: true, afterPerson: true, narration: true })).toBe(true)
     expect(joinsQuiet({ ...base, role: 'reads', turn: 'answered', beforeAnswer: false, afterPerson: true, narration: true })).toBe(false)
     expect(joinsQuiet({ ...base, role: 'reads', turn: 'open', beforeAnswer: false, afterPerson: true, narration: true })).toBe(false)
   })
   it('narration with more of a turn with no answer after it folds; a real answer there does not', () => {
-    // 2026-11-11, the user, of a running turn split in two by one short line: "If they are togter they need ot be collpesed".
+    // 2026-11-11: one short line split a running turn in two; adjacent steps must share one fold.
     expect(joinsQuiet({ ...base, role: 'reads', turn: 'open', afterPerson: true, narration: true, beforeEnd: true })).toBe(true)
     expect(joinsQuiet({ ...base, role: 'reads', turn: 'open', afterPerson: true, narration: false, beforeEnd: true })).toBe(false)
     expect(joinsQuiet({ ...base, role: 'reads', turn: 'open', afterPerson: true, narration: true, beforeEnd: false })).toBe(false)
@@ -205,10 +205,9 @@ describe('the rule', () => {
 })
 
 /**
- * The session's words answering the person never sit in a closed fold (2026-11-09,
- * the user, of a whole answer with its table folded under "Sent 1 · Ran 2 tools"
- * because one short line came after it: "why this get auto collpes this si nto
- * right"). Every short timeline over person, peer, words, a call and words with a
+ * The session's words answering the person never sit in a closed fold (2026-11-09:
+ * a whole answer with its table was folded under "Sent 1 · Ran 2 tools" because one
+ * short line came after it). Every short timeline over person, peer, words, a call and words with a
  * call in their row is shaped and placed the way the timeline places it; a row of
  * words at or after the person's message in its turn must never join a fold. Then
  * the one place each surface decides it is read from the source.

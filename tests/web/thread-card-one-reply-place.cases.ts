@@ -1,11 +1,11 @@
 /**
- * Every thread card that shows words for him has exactly one place to reply (2026-12-17, the user, on a
- * task's Threads pane: "there is not even a reply for this why???"; 2026-12-19: "every card has exactly
- * one usable reply place"). With threads_box_input on a boxed card that place is the card's ONE field at
- * its end (thread-card-field.tsx; 2026-12-20, the task owner after review r1: a field that moved to the
+ * Every thread card that shows words for him has exactly one usable place to reply (until 2026-12-17 a
+ * card on a task's Threads pane had none).
+ * With threads_box_input on a boxed card that place is the card's ONE field at
+ * its end (thread-card-field.tsx; 2026-12-20, after review r1: a field that moved to the
  * newest box lost his focus and words when a newer box came, A1), whose send files under the newest box, read
  * at his send. On a card that waits on his decision it is his own answer, the last of the decision's options, in
- * its box (2026-12-26, the user), and once he answered it that decision's Reply.
+ * its box (2026-12-26), and once he answered it that decision's Reply.
  *
  * Rendered with real React on a DOM, through the card every list draws (OrgThreads.tsx ThreadItem):
  * every card shape (each box kind, each decision kind, each gate of the card, several boxes, Earlier

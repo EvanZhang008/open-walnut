@@ -3,9 +3,9 @@
  * diff, a details block) keeps its open state in the row-disclosure store, so it
  * stays as the reader left it when the row is drawn again: the live block gives
  * way to its saved row, a person's message sent mid-turn is saved, a subagent's
- * lane becomes its transcript (2026-11-01, the user: streaming and finished must
- * look exactly the same, "no flash, no change of format"; an expanded run folded
- * shut when a mid-turn message was saved).
+ * lane becomes its transcript. A row must look the same while it streams and once
+ * it is finished, with no flicker or restyling between the two (2026-11-01: an
+ * expanded run folded shut when a mid-turn message was saved).
  *
  * The class: open state held in a row component alone. This walks every
  * component a row can draw (the import closure of the row renderers, type-only imports aside) and fails on

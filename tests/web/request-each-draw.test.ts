@@ -259,7 +259,7 @@ describe('each Response of a Request', () => {
   })
 })
 
-// 2026-12-29: a Request asked again on its third question ("same") was two boxes of one name, the second with that word alone.
+// 2026-12-29: a Request asked again on its third question, in one word, was two boxes of one name, the second with that word alone.
 describe.each([['one look', false], ['the lighter card', true]] as const)('a Request with several decisions, asked again on one of them, in %s', (_look, light) => {
   beforeEach(() => { flags.threads_light_card = light })
   const ID = light ? 'th-0b1c2d3e5d31' : 'th-0b1c2d3e5d30', FIRST = 'tm-0b1c2d3e5b61', AGAIN = 'tm-0b1c2d3e5b64'

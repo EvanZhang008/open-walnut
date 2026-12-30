@@ -792,8 +792,8 @@ test('all three timeline views hold up on the dense day', async ({ page }) => {
   expect(pageErrors, 'the plugin App must not throw in the browser').toEqual([])
 })
 
-// Reported 2026-11-01 on a plugin's page: a selected word's echo "never removes the
-// highlight". The page echo runs on a plugin's App page as on any page; it ends
+// Seen 2026-11-01 on a plugin's page: the highlight of a selected word's echo was
+// not cleared. The page echo runs on a plugin's App page as on any page; it ends
 // when the user leaves the selection (web/src/utils/selection-echo.ts).
 test('a selected word on the App page echoes, and the echo ends when the user leaves it', async ({ page }) => {
   await openTimeApp(page)

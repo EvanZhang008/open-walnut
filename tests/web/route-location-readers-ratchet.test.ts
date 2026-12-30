@@ -3,7 +3,7 @@
  *
  * The home page stays mounted behind every other route, and under it the router location is held
  * while Home is away (web/src/contexts/HeldRouteLocation.tsx), so a reader there reads the
- * address Home last showed (the user, "from home to org itake liek 5s"). It does not keep a
+ * address Home last showed (going from Home to Org took about 5s). It does not keep a
  * reader below a memo from drawing for a move: React 19 schedules it anyway (useStableNavigate.ts),
  * so the chat history takes no value from the router at all (the last test), and a chat panel's
  * body reads none either (tests/web/session-panel-draws.test.ts). A reader

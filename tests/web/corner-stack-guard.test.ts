@@ -1,11 +1,9 @@
 /**
  * Every notice Walnut pops up by itself shows in ONE place: the notice stack at the bottom left of
- * the window, just right of the sidebar rail, one fixed width (web/src/components/common/corner-stack.tsx). 2026-11-04, the
- * user: "can we be consistent all notificaiton is bottom left" made it one stack; 2026-11-16,
- * the user: "the notificaiton pill will adopt the width based on other pannel on the right, I
- * think not need, just show like noticiaton overlap on the top nice unified, just like IOS
- * noticficaiton pelase" took away every width that followed a panel (it was put at the top by a
- * misreading; the user put it back: "I said this notification is bottom left, bottom left, and you put it on top again" (translated)).
+ * the window, just right of the sidebar rail, one fixed width (web/src/components/common/corner-stack.tsx).
+ * It became one stack on 2026-11-04, so that all notices share one position. Since 2026-11-16 its
+ * width follows no panel: the stack overlays the page at one uniform width. That change also moved
+ * it to the top by mistake; it was put back at the bottom left.
  *
  * This fails when a NEW notice places itself instead of going through <CornerSlot>:
  *  - any CSS rule in web/src or plugin-store that pins an element to a corner of the window (position: fixed
@@ -329,8 +327,8 @@ describe('one corner for every notice', () => {
 
   it('the stack reads no panel, composer, column or sheet geometry, and publishes the room it covers from its own box', () => {
     const src = read('web/src/components/common/corner-stack.tsx');
-    // 2026-11-16, the user: "the notificaiton pill will adopt the width based on other pannel on
-    // the right, I think not need". What it measured to follow them, and what it wrote back.
+    // Since 2026-11-16 the stack's width does not depend on the panels to its right. These are what
+    // it measured to follow them, and what it wrote back.
     for (const gone of [
       '.chat-input-container', '.scroll-to-bottom-btn', '.draft-composer-bar', '.todo-panel', '.main-page-chat',
       '--corner-stack-width', '--corner-stack-left', '--corner-stack-bottom', 'elementsFromPoint',
@@ -576,7 +574,7 @@ describe('one corner for every notice', () => {
   });
 
   it('the stack sits at the bottom left, right of the sidebar rail, one width on desktop, and across the top under the safe area on the phone', () => {
-    // 2026-11-16, the user, after it was put at the top: "I said this notification is bottom left, bottom left, and you put it on top again" (translated).
+    // The notification belongs at the bottom left. On 2026-11-16 it had been put at the top again, which was wrong.
     const stack = cssRules('web/src/styles/corner-stack.css').find((r) => r.selector === '.corner-stack')!;
     // 16px above the window's bottom, or above Home's taskbar while it shows (its chips sit at the
     // left, 2026-11-16 review): the stack's own bottom, never the taskbar's or a page's.

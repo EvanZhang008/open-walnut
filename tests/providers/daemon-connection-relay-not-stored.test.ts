@@ -131,8 +131,8 @@ describe('a relayed message the Mac could not store (r4c F2)', () => {
     expect(await onDisk()).toEqual(['qm-mobile-old-2'])
   })
 
-  // 2026-11-23, the user: a message is never lost, a restart or crash included. A row kept only
-  // in memory for a later flush was lost by a crash in that window, its sender told "queued".
+  // A queued message must survive a restart or a crash. Until 2026-11-23 a row kept only in memory
+  // for a later flush was lost by a crash in that window, its sender told "queued".
   it('a message that was not relayed goes to the spool when the queue cannot be written: on disk, never only in memory', async () => {
     disk.fail = 'before'
     const row = await enqueueMessage(SID, 'typed on the Mac')

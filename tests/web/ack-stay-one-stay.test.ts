@@ -1,6 +1,6 @@
 /**
- * A card his press holds is ONE stay till his Clear all (the user, 2026-12-23: "what I clicked is clicked,
- * grey it out"; web/src/components/org/ack-stay*.ts). Every later press of his is recorded on that stay,
+ * A card the user presses is greyed and held as ONE stay until Clear all
+ * (web/src/components/org/ack-stay*.ts). Every later press of his is recorded on that stay,
  * news from its node never moves it, a held card is drawn live only while it needs him, and the words he
  * sent are drawn. Before: his question greyed the card "Replied", the node's answer ended the grey and
  * pinned the card live in Needs you with no word while the server had it in Waiting, and his next words

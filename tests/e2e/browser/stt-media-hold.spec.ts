@@ -1,8 +1,8 @@
 /**
  * Voice input pauses the music while the mic listens (src/core/stt/media-hold.ts), in Chromium.
  *
- * The user, 2026-11-20: "when the voice to text, make sure the music is paused, and
- * afterward it is restarted, default on, can be turned off". The fixture server is an
+ * Music that is playing must pause while voice to text is in use and resume afterward. This is
+ * on by default and can be disabled. The fixture server is an
  * isolated one, so it never touches this machine's player (media-hold-runtime.ts): what
  * the page asks of it (/api/stt/media-hold) and what the server holds (its GET) are what
  * these check, through the real mic button, the stop, a cancel while the mic still opens,

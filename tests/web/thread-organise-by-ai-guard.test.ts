@@ -1,6 +1,6 @@
 /**
- * Guard: no control in the web app lets a person merge, split or move a thread (2026-12-24, the user,
- * paraphrased: merging and moving is done by the AI only, and can be undone). The person has one write
+ * Guard: no control in the web app lets a person merge, split or move a thread (since 2026-12-24
+ * only the AI merges and moves threads, and its changes can be undone). The person has one write
  * on where threads and their messages are: Undo (POST /tasks/:id/threads/:thread/undo: an Organize merge
  * is undone there too).
  *

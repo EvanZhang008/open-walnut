@@ -232,7 +232,7 @@ describe('of several he answered all are in one line with none of his words, and
       .answers('mine to the second', 42).replies('Noted the second.', 40).read(39)
     return x.ask(38, 'Who waters it?', 'It is dry.').answers(LAST, 36)
   }
-  /** How many of his answers each folded line says: none, his words are in it, open (2026-12-28, the user: "why so verbose"). */
+  /** How many of his answers each folded line says: none, to keep the line short; his words are in it once it is open. */
   const ends = () => Array.from(host.querySelectorAll('[data-testid="org-request-read"][aria-expanded="false"]'), (el) => [LAST, 'mine to the first', 'mine to the second'].filter((w) => el.textContent!.includes(w)).length), BOTH = [0]
   /** What is drawn whole, its options in sight. */
   const wholes = () => Array.from(host.querySelectorAll('[data-testid="org-request-answered"] .org-thread-q, [data-testid="org-request-answered"] .session-msg-user'), (el) => el.textContent!.trim()).filter((x, i, a) => a.indexOf(x) === i)

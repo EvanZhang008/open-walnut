@@ -2,9 +2,8 @@
  * Guard: no animation that makes the browser lay the page out again on every frame, and no
  * write of a custom property on <html> or <body> from a path that runs while the page moves.
  *
- * 2026-11-22, the user, in the Mac app: "the sidebar is extremely laggy when I open and
- * close it, and many animations feel laggy. Is there no way to do this well, or do we need
- * Electron?" Measured in the system WebKit (the Mac app's engine) on the pages he had open,
+ * On 2026-11-22 the sidebar stuttered in the Mac app when it opened and closed, and many other
+ * animations were slow. Measured in the system WebKit (the Mac app's engine) on the pages open then,
  * a 250 ms slide of the sidebar drew 3 frames, each over 100 ms. Two causes, both ours and
  * neither the engine's:
  *

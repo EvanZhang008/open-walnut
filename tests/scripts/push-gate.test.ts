@@ -284,8 +284,8 @@ esac
     expect(gateBranches(g.bare)).toBe('')
   })
 
-  // 2026-11-07, the user, of the repository's page: "why has so many of this" (a "gate/<sha> had
-  // recent pushes / Compare & pull request" banner per gate run).
+  // 2026-11-07: the repository's page filled up with "gate/<sha> had recent pushes / Compare &
+  // pull request" banners, one per gate run.
   it('runs on a hidden ref GitHub shows nowhere, dispatching the gate workflow on main for its commit', () => {
     // A newer dispatched run of another commit is not this one's: only run 77 wrote the statuses.
     const g = ghRepo({

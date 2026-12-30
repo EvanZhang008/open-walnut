@@ -4,8 +4,8 @@
  * useTurnGroups `placed`). News never moves it (2026-12-12: the answer took the card from Needs you to the
  * list's end, 7,870 px under him). The answer ends its grey only when the card needs him again (the server
  * has it in one of his groups): then it is drawn live where it stands; else it stays greyed there, the
- * answer drawn on it (the user, 2026-12-23: "what I clicked is clicked, grey it out"; before, a card that
- * did not need him stood live in Needs you with no word).
+ * answer drawn on it (until 2026-12-23 a card that did not need him stood live in Needs you with no
+ * word).
  * What lets it go: where he has the Clear all key (threads_ack_clear) only that key, never his input
  * elsewhere and never the clock; without the key, as before: a card drawn live after news at his next
  * input outside it, a greyed one at the list's timer.

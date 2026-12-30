@@ -1,8 +1,8 @@
 /**
  * Threads pop up, on a real server (experiment threads_pop_up, src/core/org/thread-popup.ts and
- * thread-reply.ts; 2026-11-20, the user: "the thread can pop up like the leader's thread can go up
- * ... if we reply I think it should go directly to that thread, also send a buffer message to the
- * main agent").
+ * thread-reply.ts; 2026-11-20): a task's thread is also listed by the leaders above it, a reply
+ * there is delivered straight to the thread's owner, and the leaders' sessions get a buffered line
+ * about it.
  *
  *   Orchard VP ─ "Plan the orchard" (Threads on) ─ "Order the seed trays" (Threads on, owner)
  *                                                └ "Fix the drip hose" (Threads on, no session)
@@ -282,7 +282,7 @@ describe('threads pop up', () => {
   }, 60_000)
 
   it('a phone\'s Follow up through the companion on a task\'s card at its VP goes to that thread and its owner', async () => {
-    // 2026-11-20, the user on his phone: "this already followed up, but it did not leave". The
+    // 2026-11-20: a Follow up sent from the phone did not take the card off Needs you. The
     // phone announces the thread first (PUT .../follow-ups/:messageId), then the companion relays
     // the words alone into the VP's chat; the announce was refused (404: not the VP's own thread),
     // so the words were filed in another of the VP's threads and the card stayed on Needs you.

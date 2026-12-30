@@ -1,9 +1,9 @@
 /**
  * An open thread card shows all of its words, at their natural height, and the list around it
- * scrolls as one (2026-12-04, the user, of a long card: its answer sat behind "Show all (36 more
+ * scrolls as one. Until 2026-12-04 a long card hid its answer behind "Show all (36 more
  * lines)", opened it scrolled inside a box that kept the wheel, and the third message at the bottom
- * could not be reached: "it should simply not need scrolling inside, everything should be shown";
- * then: no fold, the card shows everything by itself). The card above a chat is the one exception:
+ * could not be reached. So a card has no fold and no inner scrolling.
+ * The card above a chat is the one exception:
  * one compact card by design, its long words folding there alone (CardTextFolds, TopThread.tsx).
  *
  * Fails when:

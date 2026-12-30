@@ -1,14 +1,12 @@
 /**
- * Every kind of thing a task asks shows its words box at once (2026-11-20, the user: "Why the fuck i
- * need to clcik reply, reply is so rugly, Can it jsut show inbox and I can tuype?", and "every one
- * shows that box directly"). One task per kind, each on its row in Needs you: the box to type in is
+ * Every kind of thing a task asks shows its words box at once, so an answer can be typed without
+ * opening a reply first. One task per kind, each on its row in Needs you: the box to type in is
  * there with no click, and no "Reply…" opener is anywhere in the block. GUARDED names the kinds this
  * spec plays; tests/web/ask-card-words-guard.test.ts fails on a kind it does not.
  *
  * No card sits inside an element that is a button (a row is one).
- * The card's layout is checked here too: its buttons come first and the box under them ("butotn
- * shoudl be before inbox"), and Snooze stays on the box's line, the last one (the user: "最后一行就显示……snooze……或者说那个可以和
- * input box 放一行也可以，就说不要显得那么的拥挤").
+ * The card's layout is checked here too: its buttons come first and the box under them, and Snooze
+ * stays on the box's line, the last one, so the card does not look crowded.
  * Real: the fixture server, the mock CLI's prompts, the approvals, inbox, Board and report routes.
  */
 import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test'

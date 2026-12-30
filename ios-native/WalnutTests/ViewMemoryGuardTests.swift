@@ -1,8 +1,8 @@
 import XCTest
 @testable import Walnut
 
-/// Guard for the whole class of "the phone forgot what I had open" (the owner, 2026-11-08:
-/// whatever was open last, a VP for example, must be what opens next time). The phone's twin
+/// Guard for the whole class of forgotten view choices: the app must reopen on the view that
+/// was last showing (a VP, for example). The phone's twin
 /// of the web's `tests/web/view-memory-guard.test.ts`. It reads the app's own source and fails
 /// when a NEW member appears:
 ///

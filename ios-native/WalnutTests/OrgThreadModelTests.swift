@@ -40,8 +40,8 @@ final class OrgThreadModelTests: XCTestCase {
         XCTAssertEqual(OrgThreadModel.namedTasks(in: th.reply), ["abcdefg-1234"])
     }
 
-    /// His Follow up went in: the card leaves his view at once, before the next read (2026-11-10,
-    /// the user: "ios 和web回复thread都要thread自动消失 至少ios没有这样"), as the server files it.
+    /// The user's Follow up went in: the card leaves the view at once, before the next read, as the
+    /// server files it. On 2026-11-10 the iOS app still left the thread in view after a reply.
     func testHisFollowUpTakesTheThreadOutOfHisViewAtOnce() throws {
         for state in ["answered", "needs", "pending"] {
             var th = try t("f", state: state, messages: answeredOnce)
@@ -433,7 +433,8 @@ final class OrgThreadModelTests: XCTestCase {
 
     /// The page's default, as the web's (FOR_HIM_GROUPS, FOLDED_GROUPS): Needs you and Done open,
     /// every other group folded to its name and count, in the server's order, each group in one
-    /// place (2026-11-21, the user: "Needs you first, then Done, and the rest auto collapsed").
+    /// place (since 2026-11-21: the Needs you group leads, Done follows, all other groups start
+    /// collapsed).
     func testNeedsYouAndDoneAreOpenAndEveryOtherGroupIsFolded() throws {
         XCTAssertEqual(OrgThreadModel.openGroups, [.needs, .read])
         let folded = OrgThreadRevealModel.Fold.allCases.map(\.group)

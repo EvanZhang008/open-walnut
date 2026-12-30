@@ -398,7 +398,7 @@ describe('any thread', () => {
   })
 })
 
-describe('every message of a card has a status (2026-12-25, the user: "should every message not have a status?")', () => {
+describe('every message of a card has a status (2026-12-25)', () => {
   const at = (min: number) => new Date(Date.parse('2026-12-25T09:00:00.000Z') + min * 60_000).toISOString()
   const say = (name: string, min: number, text: string, more: object = {}) => ({ id: `rp-0b00000000${name.toLowerCase()}`, name, from: 'summary', kind: 'update', at: at(min), filedAt: at(min), text, ...more })
   const ask = (name: string, min: number, text: string, askId: string, more: object = {}) => say(name, min, text, { from: 'ask', kind: 'ask', ask: text, askId, options: ['Yes', 'No'], ...more })

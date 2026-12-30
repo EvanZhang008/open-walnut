@@ -1,6 +1,6 @@
 /**
- * A decision is a message (2026-12-29, the user, of a card an agent opened with a decision: "a decision is just a message; it
- * should always sort by time"): whoever opened the card and whatever came of the decision, it stands in a Request, in its place by
+ * A decision is placed like any other message, also on a card an agent opened with a decision: whoever opened the card and
+ * whatever came of the decision, it stands in a Request, in its place by
  * time among all that was said there, and the Requests stand by the time of their first message. No exception.
  *
  * The cards and the page that draws them: decision-by-time.cases.ts. The two ways of Time: time-every-message.test.ts.
@@ -120,7 +120,7 @@ describe.each(['the card', 'the lighter card'] as const)('%s, his typed answer b
   })
 })
 
-// 2026-12-29: his "ok, thanks", marked by an agent as asking nothing, headed a Request of its own, or stood in the one after it.
+// 2026-12-29: a message of thanks, marked by an agent as asking nothing, headed a Request of its own, or stood in the one after it.
 const post = async () => { await opened(1, { text: 'I walked the garden, w1.', state: 'answered' }) }
 /** The minutes said in each Request, by its number, every line on it open: null where no agent titled it. */
 const SAID: Record<string, { make: () => Promise<void>; is: Array<[string | null, number[]]> }> = {

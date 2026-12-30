@@ -177,8 +177,8 @@ final class OrgKeysBelowTests: XCTestCase {
         XCTAssertEqual(OrgBoxRow.byTime([], earlier: earlier).map(\.key), ["a", "c", "e"])
     }
 
-    /// 2026-12-25, the user: "acknowledged, and you do not hide it"; "still Earlier". What he is done with is
-    /// one line in its place, and one he has not read stands between two such lines in full.
+    /// An acknowledged box stays visible and is not moved under an Earlier fold (2026-12-25). What he is done with
+    /// is one line in its place, and one he has not read stands between two such lines in full.
     func testWhatHeIsDoneWithIsOneLineInItsPlaceAndAnUnreadOneNeverIs() {
         let keys = { (rows: [OrgBoxRow]) in rows.map(\.id) }
         let list = ["a", "b", "c", "d"].map { box($0) }
@@ -437,8 +437,8 @@ final class OrgKeysBelowTests: XCTestCase {
         XCTAssertEqual(OrgKeysBelow.repliesTo(t.messages[1], in: t, drawn: [update, answer, his]), "Brass ones are cheaper.")
     }
 
-    /// The one rule (2026-12-25, the user: "it says Needs you, but what do you need me for?"): whatever the
-    /// server says of a box or a card, "Needs you" stands only beside a key that ends it.
+    /// The one rule (2026-12-25): "Needs you" with no key leaves the reader unable to tell what is needed. Whatever
+    /// the server says of a box or a card, "Needs you" stands only beside a key that ends it.
     func testNeedsYouIsNeverSaidWithoutAKeyThatEndsIt() {
         for word in ["decide", "read"] {
             for kind in [OrgThreadBoxes.Kind.answer, .holding, .update, .opener, .decision] {

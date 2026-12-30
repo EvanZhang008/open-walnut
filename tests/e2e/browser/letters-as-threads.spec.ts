@@ -1,8 +1,8 @@
 /**
  * A decision letter waits on its sender's Threads, with the letter's buttons on the card
  * (experiment letters_as_threads, src/core/human-inbox/letter-threads.ts, web/src/components/org/
- * ThreadLetterAnswer.tsx; 2026-11-20, the user, on a decision letter he saw in his inbox and atop
- * his VP's chat but not in its Threads: "why it exist in both place? is it the same thing").
+ * ThreadLetterAnswer.tsx). Bug seen 2026-11-20: a decision letter showed in the user's inbox and
+ * atop the VP's chat but not in the VP's Threads, so it was unclear that both were one letter.
  *
  *  1. A lead's session sends a decision letter. On the lead's Threads (Org page) it is a thread
  *     waiting on him, with the letter's two option buttons.

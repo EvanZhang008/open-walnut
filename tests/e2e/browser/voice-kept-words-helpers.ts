@@ -1,6 +1,6 @@
 /**
- * Voice conversation never loses what the person said (2026-12-20, the user, of a take a tap
- * dropped: "my voice was lost too"). A take ends without becoming a message in several ways: an
+ * Voice conversation never loses what the person said (on 2026-12-20 a tap dropped a take and
+ * its recording was lost with it). A take ends without becoming a message in several ways: an
  * answer begins while soft words were not called speech, a sound over an answer is taken for a
  * noise, a tap pauses, the person goes back to the keyboard, the page reloads. In each of them
  * the recording is dropped only when nothing in it was over the room. Otherwise it is heard

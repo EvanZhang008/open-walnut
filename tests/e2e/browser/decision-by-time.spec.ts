@@ -1,7 +1,7 @@
 /**
- * A decision is a message (2026-12-29, the user, of a card an agent opened with a decision, which stood last on it in a box with
- * no time: "a decision is just a message; it should always sort by time"). The agent opens a card with the decision itself; it
- * writes again while the decision waits; he answers in words of his own; he writes once more in that Request, and is answered. After each step the
+ * A decision takes its place by time, like any other message (until 2026-12-29 the decision an agent opened a card with
+ * stood last on the card, in a box with no time). The agent opens a card with the decision itself; it
+ * writes again while the decision waits; the user answers in words of his own; he writes once more in that Request, and is answered. After each step the
  * decision is in a Request, over what came after it, and at none of them does it move on the screen; so it is once the page is
  * loaded again, By conversation, and on the lighter card. And of two Requests with a decision each, the one he answers is whole in an item of its own
  * By conversation, never his first words alone in the other's. Real server and real clicks; the CLI is the mock. Invented garden data.

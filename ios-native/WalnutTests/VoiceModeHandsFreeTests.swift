@@ -3,8 +3,7 @@ import UIKit
 import XCTest
 @testable import Walnut
 
-/// Hands-free voice mode (the user, 2026-11-23: "once I tap voice mode I don't need any
-/// tap: it detects my pause, sends, and when it is done it answers me"): it listens on
+/// Hands-free voice mode: turning it on is the only tap a conversation needs. It listens on
 /// its own, a pause after speech sends the take, the answer is read, and it listens
 /// again. The microphone is a fake capture whose loudness the test sets; the words come
 /// from the recorder's upload seam.

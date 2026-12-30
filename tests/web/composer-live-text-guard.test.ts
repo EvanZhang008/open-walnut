@@ -1,7 +1,7 @@
 /**
  * The composer's handlers rebuild its text from what the box holds now, never from the `value`
- * of the render they were made in (2026-11-11, the user: "even when that happens can we
- * guarantee the basic type, this is so core"). Under load a render lags the keys, so a handler
+ * of the render they were made in: typed text must survive even when the page is slow
+ * (2026-11-11). Under load a render lags the keys, so a handler
  * that splices a pick, a command, a dictation or a send out of render state puts back what was
  * typed since. Every handler reads `liveText()` (the textarea's own value).
  *

@@ -1,6 +1,6 @@
 /**
- * A Request exists only once the agent has given it a title (experiment threads_request_response; 2026-12-25, the user:
- * "why request has no title etc?"). A node's Threads-only view, real server, invented garden threads, the switches as
+ * A Request exists only once the agent has given it a title (experiment threads_request_response; on 2026-12-25
+ * Requests were seen with no title). A node's Threads-only view, real server, invented garden threads, the switches as
  * production has them:
  *
  *  1. His words with no title stand in the same box, headed "Message", with no number; only the titled one is numbered.

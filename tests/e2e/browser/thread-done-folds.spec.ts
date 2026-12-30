@@ -1,7 +1,7 @@
 /**
- * What he is done with does not stay open (web/src/components/org/drawn-open.ts; 2026-12-28, the user, of grey Requests that stood open:
- * "why does it not hide? I press Clear all, it does not clear", "even if I opened it, it must collapse by itself, and there is a
- * button to collapse it"). Both looks of the card, at 1568 and 390 px, made-up garden threads:
+ * What he is done with does not stay open (web/src/components/org/drawn-open.ts). On 2026-12-28 grey Requests were seen to stand
+ * open after Clear all. A finished Request folds without a further press, even one opened by hand, and has a button that folds it.
+ * Both looks of the card, at 1568 and 390 px, made-up garden threads:
  *  1. Clear all folds every one: opened by hand, by Expand all, handled just now.
  *  2. Handled in front of him, one only greys; once its card is out of his sight it is a line, and what he reads then stands still.
  *  3. Words he did not send keep the box they are in open, and that alone.

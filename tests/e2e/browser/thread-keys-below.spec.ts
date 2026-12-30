@@ -813,7 +813,7 @@ async function movedBy(page: Page, press: () => Promise<void>, ms = 1500): Promi
 const liveAcks = (card: Locator) => card.locator('[data-testid="org-thread-entry-ack"]:not([aria-disabled="true"])')
 
 for (const width of WIDTHS) {
-  // 2026-12-23, the user: "this page must be static: he pressed it, it grays out". Before, his press folded the message
+  // A press on Acknowledge greys the message and moves nothing on the page. Until 2026-12-23 the press folded the message
   // or the card to one line and scrolled the list to make up for it.
   test(`${width}: Acknowledge only greys: no card and no message moves in any frame, wherever he pressed from`, async ({ page }) => {
     for (const n of [ONE, TWO, KEPT, LAST, WHOLE, TALL]) {
@@ -907,7 +907,7 @@ for (const width of WIDTHS) {
       if (press === 'field') await expect.poll(async () => (await stored(request, lead.task, id)).messages.some((m) => m.text === words), { timeout: 30_000 }).toBe(true)
     }
   })
-  // 2026-12-23, the user, after his Reply: "it collapsed again", with a fading copy of the card over the words under it.
+  // On 2026-12-23 a Reply was seen to fold the card again, with a fading copy of the card over the words under it.
   test(`${width}: his Reply only greys its message: what he sent stays whole, nothing folds, no copy lies over the words, and Hide all is what folds`, async ({ page, request }) => {
     const id = threadId(width, SENT), card = await openCard(page, width, id)
     // Longer than the field shows at once (QA, 2026-12-23: the words sent stood 13 px taller than it, 77 px on a phone's width).
@@ -991,7 +991,7 @@ for (const width of WIDTHS) {
     await page.keyboard.press('Enter')
     await expect.poll(async () => (await stored(request, lead.task, id)).messages.find((m) => m.text === next)?.re, { timeout: 30_000 }).toBe(msg(width, ON, 'short'))
   })
-  // 2026-12-24, his words: what he read is read, what he did not read is not. An update came between his first letter and his Enter.
+  // A send marks as read only the words already seen (2026-12-24): an update that came between the first letter and Enter stays unread.
   for (const from of ['Reply', 'card'] as const) test(`${width}: words that come as he types in the ${from === 'Reply' ? 'update\'s Reply' : 'card\'s field'} stay unread, with their Acknowledge`, async ({ page, request }) => {
     const id = threadId(width, CHANGES[from === 'Reply' ? 0 : 1]), card = await openCard(page, width, id)
     const box = boxOf(card, 'description'), field = from === 'Reply' ? replyField(box) : cardField(card)
@@ -1138,7 +1138,7 @@ for (const width of WIDTHS) {
       if (steps[1]) await notice(false)
     }
   })
-  // 2026-12-24, the user, of a card with ten acknowledged messages all spread out and white: "what is Load earlier for?"
+  // Seen 2026-12-24: a card with ten acknowledged messages had them all spread out and white, not behind Load earlier.
   test(`${width}: every message he is through with is behind Load earlier, and grey wherever it shows`, async ({ page }) => {
     const card = await openCard(page, width, threadId(width, DONE), true, false)
     const entries = card.getByTestId('org-thread-entry')

@@ -1,6 +1,6 @@
 /**
- * What needs him is one of two things (2026-12-25, the user): one to acknowledge, or a decision, "a few options and the
- * last one is for me to write; sometimes there is no option, then I just answer". So a decision has his own answer as the
+ * What needs him is one of two things (2026-12-25): a message to acknowledge, or a decision, which offers any
+ * number of choices, even none, and always a field for a written answer. So a decision has his own answer as the
  * last of its options, in its own box, in every view, and the card has no second field for it. He picks, he writes, he
  * comes back to words he had begun, and nothing under his press moves. On the page drawn anew
  * a decision he answered is one line, its question and that he answered it, and a press shows it whole with its greyed options; while nobody

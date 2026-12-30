@@ -1,8 +1,8 @@
 /**
- * Every box whose words go to an AI takes pictures, as the chat does (2026-11-03, the user: "the
- * follow up in org thread or anywhere ... should be able to copy pictures"). The Org thread Follow
- * up, a letter's reply and note, a Board thread and choice, the Org rail's answers, a question
- * card's follow-up, a kanban card's message and an AskUserQuestion "Other" all took text only.
+ * Every box whose words go to an AI takes pictures, pasted ones included, as the chat does. Until
+ * 2026-11-03 the Org thread Follow up, a letter's reply and note, a Board thread and choice, the
+ * Org rail's answers, a question card's follow-up, a kanban card's message and an AskUserQuestion
+ * "Other" all took text only.
  *
  * The members are read from source, so a new box fails here until it is decided:
  *  - every <AnswerBox> passes `pictures` (useImageAttachments), unless its file is listed in
@@ -10,8 +10,8 @@
  *  - every file drawing a <ChatInput> hands the pictures on (its send names `images`) and refuses
  *    none, except where REFUSES_PICTURES says why;
  *  - every <ReplyComposer> (the chat's composer, which always offers pictures) hands them on to
- *    its send and never turns them away (2026-11-25, the user on a Needs you card of a task below:
- *    "why can't I send pictures for this thread?": the box took the picture, then refused it);
+ *    its send and never turns them away (until 2026-11-25 the box on a Needs you card of a task
+ *    below took the picture, then refused it);
  *  - every composer that keeps its own <textarea> (answer-box-guard.test.ts lists them) takes
  *    pasted and dropped pictures through PictureStrip.tsx, unless TEXT_ONLY_COMPOSERS says why.
  * And the rules are one set: ChatInput and the answer boxes read the same types, limit and paste

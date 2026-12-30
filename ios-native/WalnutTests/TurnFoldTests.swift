@@ -117,8 +117,9 @@ final class TurnFoldTests: XCTestCase {
         outline(TimelineTurnFold.plan(rows, turns: TimelineTurnShape.shape(rows, streaming: false), fromStart: true))
     }
 
-    /// 2026-12-22, the user: "why the initial message is not here?" Every kind of message a
-    /// session can be started by stands first; the same one later folds.
+    /// The message that started a session must stay visible (bug of 2026-12-22: it was
+    /// missing from the screen). Every kind of message a session can be started by stands
+    /// first; the same one later folds.
     func testTheMessageThatStartedTheSessionNeverFolds() {
         for kind in ["peer-note", "reply", "trigger", "notification"] {
             func sent(_ body: String) -> ChatMessage {
@@ -219,7 +220,7 @@ final class TurnFoldTests: XCTestCase {
         ])
     }
 
-    /// 2026-12-28, the user: the first sentence was heard and nowhere on screen.
+    /// Until 2026-12-28 a first sentence that was read aloud did not stay on screen.
     func testWordsReadAloudStayOnScreen() throws {
         let suite = "read-aloud-\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))

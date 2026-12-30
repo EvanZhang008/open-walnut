@@ -2,8 +2,8 @@
  * Guard: what Home and Org show must survive a restart, so none of it may live only in
  * sessionStorage; and a passing overlay must never come back on its own after one.
  *
- * 2026-10-31, the user: "every time the Mac app restarts everything is gone ... these states
- * should be permanent, on disk". The Mac app's web view drops sessionStorage on every relaunch
+ * Until 2026-10-31 a restart of the Mac app lost this view state, because it was not kept
+ * on disk. The Mac app's web view drops sessionStorage on every relaunch
  * and page-process recycle; Home's columns (with their locks), the focused task and the chat
  * slot's ask lived there. They are layout record fields now (web/src/utils/layout-record.ts),
  * mirrored to the server's ui-prefs.json.
@@ -16,8 +16,8 @@
  *     deliberately device-local (it still survives a restart on that device).
  *  3. every passing overlay starts closed on a load (its open state is a literal `false`, read
  *     from no storage and no URL), and every path that brings the focused task back after a
- *     load focuses it without its full-screen detail (2026-10-31, the user: "every time walnut
- *     restarts it always shows some task in full screen").
+ *     load focuses it without its full-screen detail (until 2026-10-31 a restart opened a
+ *     task in full screen).
  * A new file or key fails here until someone decides where it belongs. Home or Org layout that
  * must survive a restart belongs in LAYOUT_FIELDS.
  */
@@ -190,8 +190,8 @@ const NEVER_RESTORED: ReadonlyArray<{ file: string; state: string; closed: strin
   { file: 'pages/MainPage.tsx', state: 'selectedTask', closed: 'null', what: 'the full-screen task detail' },
   { file: 'pages/MainPage.tsx', state: 'sessionSearchOpen', closed: 'false', what: 'the session finder' },
   // Full screen is one module-level state for the tab (fullscreen-owner.ts), not a useState. The
-  // PLACE that is full screen is kept on disk on purpose (2026-11-02, the user: "it keep lost my
-  // state like ... full screen ... remember the state"), so a session panel the user left full
+  // PLACE that is full screen is kept on disk on purpose (until 2026-11-02 the full-screen state
+  // kept getting lost; it must be remembered), so a session panel the user left full
   // screen is full screen again after a restart; no sheet holds it at load until one shows that place.
   { file: 'hooks/fullscreen-owner.ts', state: 'holder', closed: 'null', what: 'the sheet holding full screen', module: true },
   { file: 'components/chat/AskWalnutSlot.tsx', state: 'drawerOpen', closed: 'false', what: "the chat slot's drawer" },

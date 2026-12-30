@@ -1,8 +1,7 @@
 /**
  * An Org node's Threads on a real server (src/core/org/thread-capture.ts, threads-model.ts,
  * routes src/web/routes/org-threads-v1.ts): the user's own requests to a lead, one thread per
- * subject (2026-11-01, the user: "if my multiple ask is about the same thread, add it below that
- * thread").
+ * subject: a further ask about the same subject belongs in that subject's thread.
  *
  *   1. a message the user types into the lead's chat is filed as a thread, and the same message
  *      tells the lead which one (the `threads` hint), with no turn of its own;
@@ -14,8 +13,8 @@
  *   5. a letter he answers with a note is filed too, a choice alone is not;
  *   6. a worker keeps no Threads: its chat files nothing and its routes refuse;
  *   7. the lead's chat reply lands under his message by itself when its turn ends (the transcript
- *      on disk), and the lead cannot close that thread until he reacts (2026-11-01, the user: "I
- *      had not replied ... you cannot remove it"); then it can;
+ *      on disk), and the lead cannot close that thread until he reacts, so an answer still
+ *      waiting for his reply is not removed; then it can;
  *   8. a thread the lead opens itself (thread_create) takes his reply typed through its Follow up;
  *      a closed thread leaves the open list and is counted instead.
  * Only the Claude CLI is mocked (no CLI runs: the messages wait in the queue), and the local
@@ -374,8 +373,8 @@ describe('Org Threads', () => {
   })
 
   it('a thread waiting on him is counted on the lead as its threads, never as its own Needs you; once answered it only counts', async () => {
-    // 2026-11-03, the user: "the little red should be thread instead of need u, also, even if no
-    // thread, show 0 thread" (4ea0b2f06, replacing bc63ca220's Needs you for a waiting thread).
+    // Since 2026-11-03 the lead's red badge counts waiting threads instead of showing Needs you, and
+    // the thread count shows even at 0 (4ea0b2f06, replacing bc63ca220's Needs you for a waiting thread).
     const res = await fetch(`${base}/api/v1/tasks/${leadId}/threads/open`, {
       method: 'POST', headers: { 'content-type': 'application/json', 'x-walnut-caller-sid': LEAD_SID },
       body: JSON.stringify({ title: 'Pick one of three header designs', text: 'Which one? Design 1 keeps the search box; design 2 drops it for a bigger title.', from: 'node', options: choiceOptions('Design 1', 'Design 2', 'Design 3'), user_kind: 'user_own', user_kind_why: 'He asked to pick the design himself' }),
@@ -561,7 +560,7 @@ describe('a phone Follow up sent through the companion: the relay frame carries 
   })
 })
 
-describe('his message goes to the thread he is on (2026-11-10: "I send but u don\'t know which thread")', () => {
+describe('a message from the user goes to the thread the user is on', () => {
   it('a Follow up after his acknowledge opens that thread again', async () => {
     await typeIntoChat(LEAD_SID, 'remove the dictation button on the Mac')
     const subject = (await takeFromChat('remove the dictation button on the Mac', 'Dictation button')).thread

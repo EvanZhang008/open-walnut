@@ -3,15 +3,14 @@ import XCTest
 /// The approval sheet, read and answered the way the person does, against a fixture that serves one
 /// approval the way the server does.
 ///
-/// 2026-11-14, the user: "这个手机上没办法approve啊", with a sheet that showed the whole single-use envelope
-/// as raw JSON above its buttons: it leads with the summary, names the repository and branch, and folds
-/// the exact context under Details.
-/// 2026-11-15, the user, on the video of that sheet: "你那个到底在哪里？而且为什么到最后它的 UI 还 flicky 了？
-/// 就显示了一个 small box of deny": a phone that could not sign showed Deny alone, and after Deny the bar
+/// Until 2026-11-14 the sheet could not be used to approve on the phone: it showed the whole single-use
+/// envelope as raw JSON above its buttons. It leads with the summary, names the repository and branch, and
+/// folds the exact context under Details.
+/// Until 2026-11-15 a phone that could not sign showed Deny alone, and after Deny the bar flickered and
 /// shrank to a small "Denied on a device" box. Approve and Deny now always come together, the end state
 /// fills the bar and says who answered, and a request whose time runs out says so.
-/// 2026-11-21, the user, on a Git push whose Approve was grey: "这个 button 在手机上一直不工作". Any device
-/// he is signed in on approves with a tap: no key, no device an approval is bound to, never a dimmed Approve.
+/// Until 2026-11-21 Approve could be grey on the phone, seen on a Git push. Any device the person
+/// is signed in on approves with a tap: no key, no device an approval is bound to, never a dimmed Approve.
 final class ApprovalSheetUITests: XCTestCase {
     private var fixture: ChatPlaceFixtureServer?
     private var answered: [String] = []

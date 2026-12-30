@@ -1,8 +1,8 @@
 /**
  * His reply on a thread card is drawn at once, never only after the next read of the list
- * (2026-11-20, the user, on a card that stayed in Needs you after his reply: "why this even keep
- * showing after I replied?"; on a copy of his data a read of the lead's Threads took 2 to 4 s and a
- * read started before the reply drew the card back). Every card path that sends his words must call
+ * (2026-11-20: a card stayed in Needs you after his reply; on a copy of real data a read of the
+ * lead's Threads took 2 to 4 s and a read started before the reply drew the card back). Every card
+ * path that sends his words must call
  * `state.heard` once the send went, or send through the card's leave.words (useLeaveCard.ts), which
  * draws it; a new path fails here until it does.
  */

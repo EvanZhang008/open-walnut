@@ -1,6 +1,6 @@
 /**
  * Reading an Org node's Threads the way the phone does (routes src/web/routes/org-threads-v1.ts;
- * 2026-11-06, the user on his phone: "it clearly shows 4 threads, but when I tap in there are none").
+ * on 2026-11-06 the phone's header counted 4 threads while the opened list was empty).
  * The phone read every thread with every answer, 1.08 MB for one VP, past what the companion
  * carries back from the Mac, so the companion answered from its own copy, which holds no threads.
  *
@@ -176,8 +176,8 @@ describe('reading Threads as the phone does', () => {
     expect((await fetch(`${base}/api/v1/tasks/${leadId}/threads/th-ffffff`)).status).toBe(404)
   })
 
-  // Every replica keeps no Threads, the companion and a host replica alike (2026-11-10, the user:
-  // "cloud companion is just walnut replica server with some special capability").
+  // Every replica keeps no Threads, the companion and a host replica alike: the companion is a
+  // replica server with some extra capabilities, so the same rule covers both.
   it.each([
     ['the companion', 'companion', 'The cloud companion could not get the threads from your Mac just now.'],
     ['a host replica (not cloud mode)', 'host', 'The Walnut server on Test Box could not get the threads from your Mac just now.'],

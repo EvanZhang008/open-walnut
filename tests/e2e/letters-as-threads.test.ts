@@ -1,7 +1,7 @@
 /**
  * A decision letter waits on a thread of the task that sent it, on a real server (experiment
- * letters_as_threads, src/core/human-inbox/letter-threads.ts; 2026-11-20, the user, on a decision
- * letter in his inbox and atop his VP's chat but not in its Threads: "why it exist in both place?").
+ * letters_as_threads, src/core/human-inbox/letter-threads.ts). Until 2026-11-20 a decision letter
+ * showed in the inbox and atop the VP's chat but not in the VP's Threads.
  *
  *   Orchard VP (lead)   "Choose the orchard trees" (Threads on)   "Mend the fence" (no Threads)
  *

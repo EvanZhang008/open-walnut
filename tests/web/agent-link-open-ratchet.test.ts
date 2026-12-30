@@ -1,6 +1,6 @@
 /**
  * Ratchet: a path or a letter in agent text opens on click on EVERY surface that renders it
- * (2026-11-02, the user on a Thread card's video path: "I can't seem to click the mp4 why?").
+ * (2026-11-02: a click on the mp4 path on a Thread card did nothing).
  *
  * The cause was a class, not one card: the shared renderer draws every path as `a.file-link`
  * on every surface, but only the surfaces that passed a file opener to useEntityClickHandler
@@ -340,7 +340,7 @@ describe('the Board frame (its own document, so it sends them up)', () => {
     expect(stored).toMatch(/if \(source\.sourceFailure \|\| \(!source\.primary && !source\.sessionId\)\) \{ ambiguous = true; return; \}/)
     expect(stored).toMatch(/if \(ambiguous \|\| sources\.size === 0\) \{ openBoardFile\(req, \{ taskId: ownerId, sourceFailure: true \}\); return; \}/)
     // One writer opens at once; several (or none saved) are never a question: openBoardFile looks the path
-    // up on every machine (2026-11-23, Evan: "Why walnut not auto pic the host it need me to pick").
+    // up on every machine itself (until 2026-11-23 the user had to pick the host).
     expect(stored).toContain('openBoardFile(req, [...sources.values()]);')
     expect(stored).not.toMatch(/setFileChoices|fileChoices|boardHostChoices/)
     expect(pane).not.toMatch(/PathSourceChooser|setFileChoices|fileChoices|cancelFileChoices|boardHostChoices|BoardResolvedSource/)

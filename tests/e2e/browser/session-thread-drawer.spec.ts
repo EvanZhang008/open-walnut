@@ -176,8 +176,8 @@ test.describe('tree drawer', () => {
   })
 
   test('passing the left edge never opens the list; only its marker does (2026-11-09)', async ({ page }) => {
-    // The user: "only if i go there this pannel shod the other reglar like middel
-    // left shoudln't". A narrow column draws the map as its rail of marks.
+    // Only the pointer on the marker opens the list; passing the middle of the left
+    // edge must not. A narrow column draws the map as its rail of marks.
     const panel = await openDense(page, { width: 560 })
     const history = panel.locator('.session-history').first()
     const hb = await box(history)

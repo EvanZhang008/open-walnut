@@ -1,5 +1,5 @@
 /**
- * The two ways of Time lose nothing the store holds: "a decision is just a message" (2026-12-29), so one he answered, and what was said
+ * The two ways of Time lose nothing the store holds: a decision is handled like any other message, so one he answered, and what was said
  * after it, stands in its Request By conversation and By thread as it does in the List, on the page or behind a line that opens. The
  * case it guards: a card holds two Requests with a decision each, the second is answered, and the page is loaded again. By conversation
  * must still show the answered one, or a line that opens it.

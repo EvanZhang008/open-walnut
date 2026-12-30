@@ -1,7 +1,7 @@
 /**
- * A lead hands its card to a task of its team, and the task updates THAT card (2026-12-22, the user:
- * the thread is like a task anyone can look up; create it, hand it over, the task updates it, no move,
- * no new owner), on a real server with only the CLI faked.
+ * A lead hands its card to a task of its team, and the task updates THAT card (2026-12-22): any
+ * session can look a thread up, and a hand-over neither moves the card nor changes its owner.
+ * Runs on a real server with only the CLI faked.
  *
  *   Garden lead (holds "Apple tree pruning")
  *   └─ Prune the apple trees (Threads on)

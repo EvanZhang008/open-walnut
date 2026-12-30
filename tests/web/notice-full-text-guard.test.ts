@@ -1,7 +1,7 @@
 /**
- * Every notice in the corner lets the person read its whole message (2026-11-05, the user on a
- * Mac app toast: "ui broken"; a daemon error read as one ellipsized line, the command it named
- * cut off, its x pushed outside the toast, and nothing opened the rest).
+ * Every notice in the corner lets the person read its whole message. On 2026-11-05 a Mac app
+ * toast showed a daemon error as one ellipsized line, the command it named cut off, its x pushed
+ * outside the toast, and nothing opened the rest.
  *
  * The kinds are read from the source: every CORNER_ORDER key, every <CornerSlot> and every
  * appendToCornerStack() call. Each kind is listed below with how its whole message shows, and

@@ -1,7 +1,7 @@
 /**
  * Every chat page keeps the reader's place in whichever box shows it
- * (2026-11-09, the user: "when click from main chat and then it jump to bottom
- * while open a another pannel", "it shoudl alwys remmebret the location").
+ * (seen 2026-11-09: opening another panel from the main chat moved the
+ * timeline to the bottom instead of keeping its position).
  *
  * The class: a timeline box that shows a page (a mount, another page, the other
  * view) and lands it somewhere the reader did not leave it: the initial-load

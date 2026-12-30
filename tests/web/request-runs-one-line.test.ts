@@ -1,7 +1,7 @@
 /**
  * What he is done with takes one line however many Requests it is, a message in no Request looks like one, and what is done
- * with by no press of his folds once he does not see it (2026-12-25, the user, of ten "Acknowledged" rows with an odd one
- * between: "collapse everything together", "even one that belongs to no request should have the same format"). Real React on
+ * with by no press of his folds once he does not see it. On 2026-12-25 ten "Acknowledged" rows stood separately with an odd
+ * one between, so neighbouring rows fold together, a message in no Request included. Real React on
  * a DOM; made-up garden threads.
  */
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -190,7 +190,7 @@ it('one done with elsewhere while the card is open stays as he sees it, out of h
   end()
 })
 
-// 2026-12-29, the user: "any time that page is gone, switched out and back, what is grayed out goes back to hidden".
+// Whenever the page is hidden, what is shown grayed out folds again, so it is folded when he comes back (decided 2026-12-29).
 describe('as he leaves the page', () => {
   const shows = (state: 'hidden' | 'visible') => act(async () => { Object.defineProperty(document, 'visibilityState', { value: state, configurable: true }); document.dispatchEvent(new (window as unknown as { Event: typeof Event }).Event('visibilitychange')) })
   afterEach(() => { Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true }) })

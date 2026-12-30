@@ -702,7 +702,7 @@ test.describe('Question map', () => {
     await expect(overlay).toBeVisible()
     await expect(rowNamed(overlay, MAP_TITLES.Q2)).toBeVisible()
     await expectSettledOverlay(overlay)
-    // 2026-11-03, the user: "can be wider so show more please". The list grows to
+    // The list is wide enough to show more of each title (2026-11-03). It grows to
     // its longest title (up to 480px, inside the box): every title that fits is
     // whole, and only the one longer than that is cut, with its full text on hover.
     const sizes = await overlay.evaluate((el) => ({

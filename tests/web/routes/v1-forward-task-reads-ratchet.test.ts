@@ -1,8 +1,8 @@
 /**
- * Every read under /tasks and /focus is answered by whoever holds its data (2026-11-06, the
- * user on his phone: "it clearly shows 4 threads, but when I tap in there are none"). The
+ * Every read under /tasks and /focus is answered by whoever holds its data. Until 2026-11-06 the
  * companion's task copy kept every GET under /tasks, so a VP's Threads, read from a store only
- * the Mac keeps, came back empty from the companion.
+ * the Mac keeps, came back empty from the companion: on a phone the count said 4 threads and the
+ * opened list had none.
  *
  * This file lists every GET route under /tasks and /focus found in src/web/routes, with who
  * answers it through the companion and why. A new route fails here until it is listed: one the

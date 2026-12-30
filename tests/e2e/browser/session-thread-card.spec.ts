@@ -150,8 +150,8 @@ test.describe('The comment card in Conversation Mode', () => {
     await expect(card(panel)).toBeInViewport()
     await expect(card(panel).locator('.thread-card-q')).toHaveText([T.q2])
     await expect(card(panel).locator('.thread-card-body')).toContainText(T.a2)
-    // Only the answer: not the thought, the step before the tool call, or the
-    // tool (2026-10-06, the user: "just the final message").
+    // Only the final answer: not the thought, the step before the tool call, or
+    // the tool.
     await expect(card(panel).locator('.thread-card-body')).not.toContainText(T.step2)
     await expect(card(panel).locator('.thread-card-body')).not.toContainText(T.tool2)
     await expect(card(panel).locator('.thread-card-body .tool-run-row')).toHaveCount(0)

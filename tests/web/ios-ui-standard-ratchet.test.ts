@@ -3,8 +3,8 @@
  * look per kind of control, built from the tokens in ios-native/Walnut/Core/ThemeTokens.swift and the
  * shared controls in ios-native/Walnut/Views/Shared/DesignSystem/.
  *
- * 2026-11-21, the user, on a pill-shaped box on the phone: why must everything be round? everything
- * should be consistent. The app had a colour system and nothing else, so every view picked a
+ * Until 2026-11-21 shapes were inconsistent across the phone, with pill-shaped boxes among them.
+ * The app had a colour system and nothing else, so every view picked a
  * `Capsule()` or any corner, its own button look and its own box.
  *
  * Each way a view still draws its own (ios-ui-standard-scan.ts) is counted per file; the counts in
@@ -118,7 +118,7 @@ describe('iOS UI standard: one look per kind of control', () => {
   })
 
   it("the accent is Walnut's brown, a fill's words are onTint", () => {
-    // 2026-11-24, the user: the earlier yellow-based look is nicer, "because it's Walnut".
+    // Decided 2026-11-24: keep the earlier yellow-based accent, since it matches the Walnut name.
     const theme = fs.readFileSync(path.join(IOS_ROOT, 'Walnut/Core/Theme.swift'), 'utf8')
     expect(theme).toMatch(/static let tintColor = UIColor\(light: 0x8B5A2B, dark: 0xC99659\)/)
     expect(theme).toMatch(/static let accentColor = tintColor/)
@@ -140,8 +140,8 @@ describe('iOS UI standard: one look per kind of control', () => {
   })
 
   describe("the chat paints with the web's grey chat palette", () => {
-    // 2026-11-24, the user: the phone's chat should look like the web's chat, "white, black,
-    // grey, and maybe a bit of yellow as our main tone". Theme.Chat mirrors chat-palette.css;
+    // The phone's chat uses the same palette as the web's chat: black, white and greys, with a
+    // little yellow as the accent. Theme.Chat mirrors chat-palette.css;
     // every chat root sets `.walnutPalette(.chat)`; what waits on the person sets `.app` back.
     const read = (rel: string) => fs.readFileSync(path.join(IOS_ROOT, rel), 'utf8')
     const CSS = fs.readFileSync(path.join(import.meta.dirname, '../../web/src/styles/chat-palette.css'), 'utf8')

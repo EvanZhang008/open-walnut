@@ -1,6 +1,6 @@
 /**
- * What he answered stays where he answered it (threads_keys_below; 2026-12-24, the user: "just keep whatever it is,
- * you just gray out"). A card that asks him to decide is answered by a press on a choice, by words sent from the
+ * What he answered stays where he answered it (threads_keys_below; 2026-12-24): an answer only greys what is
+ * already drawn. A card that asks him to decide is answered by a press on a choice, by words sent from the
  * card's field, and by both, on a card of the task he looks at and on one of a task below it, at 1440 and 390 px.
  * Every painted frame is read from his press, through the session's turn, to its answer and after: the card, its
  * title, each message on it, the question, every choice and every part of the decision's last row stand where they

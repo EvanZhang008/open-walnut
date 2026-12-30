@@ -1,6 +1,6 @@
 /**
- * What he is through with is a line the moment a card opens, whatever else in its Request keeps it whole (2026-12-26, the user,
- * of a grey Request drawn whole: "I do not want these extra things ... do not show them"): beside a decision that waits in a
+ * What the user is through with is a line the moment a card opens, whatever else in its Request keeps it whole (seen 2026-12-26:
+ * a grey Request was drawn whole, with handled content that should be left out): beside a decision that waits in a
  * box of its own, words that only tell how the work goes, and a first post the thread keeps no record of. The line says
  * "Acknowledged" only of what he acknowledged. In every view, and nothing he looks at folds. Made-up garden threads.
  */
@@ -277,7 +277,7 @@ it.each(['list', 'conversation'] as View[])('a decision he answered is in the on
     his(2, 50, 'East\n\nand a net over them', { req: undefined, answers: { ask_id: 'ask-1' }, onQuestion: { askId: 'ask-1' }, reactsTo: { req: 1 } }),
   ]), view)
   const line = host.querySelector('[data-testid="org-request-read"]')!
-  // 2026-12-28, the user, over eight lines of his own replies at the end of such a line: "why so verbose".
+  // The line leaves out the text of his replies: on 2026-12-28 such a line ended in eight lines of them, far too long for a summary.
   expect([text(line).includes('a net over them'), folds(), whole()], text(host)).toEqual([false, ['Acknowledged (4)'], ['They are sown.']])
   await click(line)
   expect(whole()).toContain('They are sown.')
@@ -295,9 +295,9 @@ it('by conversation the line of a handled Request says its title, his words only
   expect(said.sort()).toEqual(['', 'Set the barrel on bricks', `${SAID} 2`])
 })
 
-// 2026-12-28, the user, over "Acknowledged \u00b7 1", "\u00b7 3", "\u00b7 1" in a row with his own words over them: "three lines of acknowledge
-// is unnecessary", "even my request: if what is under it is acknowledged it is hidden too", "only when what is right over or under it
-// is not acknowledged does it show".
+// On 2026-12-28 "Acknowledged \u00b7 1", "\u00b7 3", "\u00b7 1" stood in a row with his own messages over them. Such neighbours fold
+// into one line, and a message of his folds with them once everything under it is acknowledged. It stays visible only while
+// something directly above or below it is not acknowledged.
 describe.each(['list', 'conversation'] as View[])('what he is done with side by side in one Request is one line, his own words among it too: %s', (view) => {
   const said = (n: number, min: number, replies: Row[]) => his(n, min, `Word ${n} of mine.`, { ...(n === 1 ? { asks: 'The beds' } : { sameAs: 'tm-0a1b2c3d4f01' }), replies })
   const got = (n: number, min: number, read = true) => reply(n, min, `Said ${n}.`, read ? { acted: ACK } : {})

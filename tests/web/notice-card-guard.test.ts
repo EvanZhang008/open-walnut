@@ -1,9 +1,9 @@
 /**
  * ONE notification system: one way in (pushToast / notify for a message, or <CornerSlot> for a
  * notice with live state of its own), one card (NoticeCard, web/src/components/common/NoticeCard.tsx)
- * and one place (the corner stack at the bottom left, corner-stack.tsx). 2026-11-20, the user: "我们
- * 能不能有一个 generic 的 notification system？每次加一个新 notification，所有人都要去自己去加一个。比如
- * 说这你又加到右上方了，为什么呀？... 整个 system 就那么一个 notification system".
+ * and one place (the corner stack at the bottom left, corner-stack.tsx). Until 2026-11-20 each new
+ * notification was built separately, and one more had been placed at the top right; a new one must
+ * reuse the shared system instead.
  *
  * This fails when:
  *  - a file puts something into the corner stack without drawing it as a NoticeCard;

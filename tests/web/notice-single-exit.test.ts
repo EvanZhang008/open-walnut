@@ -1,7 +1,7 @@
 /**
  * Every notice the web app shows goes out one door, and only what the person needs comes
- * through it (src/core/notifications/audience.ts). 2026-11-17, the user: one rule for the
- * whole system; only the errors he needs to see are shown, the rest goes to Walnut Health.
+ * through it (src/core/notifications/audience.ts). This holds across the whole app (decided
+ * 2026-11-17): an error the person does not need goes to Walnut Health instead.
  *
  * The door is notify() (contexts/notifications/NotificationProvider.tsx): it toasts an error
  * only when audienceOf() says it is the person's, and an error a page raises there answers the

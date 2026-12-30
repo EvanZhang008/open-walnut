@@ -1,8 +1,8 @@
 /**
  * GUARD: every send filed under a question carries that question's `question`
- * hint with its thread id (2026-11-03, the user: "each question has a thread id
- * and thread name, and they must match, each ask from us in that thread also
- * remind model about this, the thread can be nested").
+ * hint with its thread id (decided 2026-11-03). A question has a thread id and a
+ * thread name that must match, and every send in its thread, nested threads
+ * included, repeats them to the model.
  *
  * The hint is what names the question to the model and asks for the
  * `<walnut-ask-answer thread=".." name="..">` tag its answer is filed from

@@ -106,7 +106,7 @@ describe('By conversation', () => {
   })
 })
 
-// 2026-12-28, the user, of a decision an agent raised on a card of its own: "there must be a request right".
+// A decision an agent raises on a card of its own must have a request (2026-12-28).
 describe('a decision no message of his holds', () => {
   const post = (o: { his?: boolean } = {}) => ({
     id: 'th-2', title: 'Rose bed', createdAt: at(0), updatedAt: at(40), state: 'needs', ask: ASK, askId: 'ak-9', needsAt: at(20), options: [{ id: 'o1', label: 'Tuesday', recommended: true }, { id: 'o2', label: 'Later' }],

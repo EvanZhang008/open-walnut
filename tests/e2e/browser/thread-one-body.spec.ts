@@ -1,6 +1,6 @@
 /**
  * A thread opened by thread_create draws one box for what the write said (src/core/org/thread-one-body.ts;
- * 2026-12-23, the user, on a decision card: "why this one is 2 message bit confused"): a decision with a
+ * until 2026-12-23 a decision card showed it as two messages, which was confusing): a decision with a
  * text and a reply, a result with both, a text alone (a thread for his chat: its Description alone); at a
  * desktop's and a phone's width. An option answers the decision, an Acknowledge reads the result, and both leave nothing
  * unread. Made-up garden data. ONE_BODY_SHOTS=<dir> keeps the stills.

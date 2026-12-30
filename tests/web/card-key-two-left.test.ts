@@ -1,7 +1,7 @@
 /**
  * The card's own key counts what is left on two Requests or more (web/src/components/org/CardAckAll.tsx): one left has its own
- * Acknowledge, and a second key for the same press was one too many (2026-12-25, the user: "I do not want these extra
- * things"). Real React on a DOM; invented garden words.
+ * Acknowledge, and a second key for the same press is redundant (2026-12-25). Real React on a DOM;
+ * invented garden words.
  */
 import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest'
 import { parseHTML } from 'linkedom'

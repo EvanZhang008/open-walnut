@@ -1,6 +1,6 @@
 /**
- * The question map's × (2026-10-15, the user: "shouldn't there be a x button
- * that will archive?"). An open question's row shows an × on hover or focus in
+ * The question map's ×, which archives a question from its row. An open
+ * question's row shows an × on hover or focus in
  * place of its status word; it archives the question with the panel toast's
  * Undo, never opens it. A question with open follow-ups asks first, the same
  * question the page header and the drawer ask. Archived rows, pins and the main

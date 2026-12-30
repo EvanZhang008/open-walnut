@@ -1,8 +1,8 @@
 import XCTest
 @testable import Walnut
 
-/// What an agent or Walnut did to a thread, as the card says it, with one Undo (2026-12-24, the user:
-/// merging and moving is done by the AI only, he only undoes). The server lists it (`undoable`).
+/// What an agent or Walnut did to a thread, as the card says it, with one Undo: only the AI merges
+/// and moves threads, and the person can only undo it. The server lists it (`undoable`).
 final class OrgThreadUndoableTests: XCTestCase {
     private func thread(_ extra: String = "") throws -> OrgThread {
         try JSONDecoder().decode(OrgThread.self, from: Data(#"{"id":"th-a1","title":"Beans","state":"answered","messages":[],"createdAt":"2026-12-01T09:00:00.000Z","updatedAt":"2026-12-02T09:00:00.000Z"\#(extra)}"#.utf8))

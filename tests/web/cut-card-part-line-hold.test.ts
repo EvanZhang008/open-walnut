@@ -253,8 +253,8 @@ describe('his field drawn anew where he pressed: the box around it, still drawn,
   })
 })
 
-// 2026-12-23, "this page must be static": his question and then its answer, drawn above the field he sent it
-// from, pushed the words he had just read up 118 and 168 px, as the field was what held.
+// What is being read must not move when a message is added. Until 2026-12-23 a question and then its answer, drawn above
+// the field the question was sent from, pushed the words just read up 118 and 168 px, as the field was what held.
 describe('the field at a card\'s end, the card ending in view', () => {
   const sent = (words: string, entryEnds = 240) => {
     const card = el('div', 'org-thread', -300, 640)

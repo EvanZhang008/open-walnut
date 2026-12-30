@@ -2902,7 +2902,7 @@ describe('ClaudeCodeSession payload reads (context usage / usage / version)', ()
       ],
       totalTokens: 111177, maxTokens: 200000, percentage: 56,
       // Kept so the picker can explain a clamped denominator instead of just
-      // showing it (2026-08-23: "why 10% here and 25% there?").
+      // showing it (on 2026-08-23 one place read 10% and another 25%, unexplained).
       rawMaxTokens: 200000, autocompactSource: 'model-default',
       // The CLI's own resolution of auto-compact (settings, legacy file, environment): with it off,
       // the badge is measured against the hard stop.
@@ -2951,7 +2951,7 @@ describe('ClaudeCodeSession payload reads (context usage / usage / version)', ()
     expect((session as any)._cliContextWindow).toBe(400000);
   });
 
-  // 2026-11-07 (the user: the real window, not the name's guess). With nothing clamping it the CLI's
+  // 2026-11-07: report the real window, not a guess from the name. With nothing clamping it the CLI's
   // get_context_usage maxTokens IS the model's window (CLI 2.1.312: autocompactSource "auto"), so a
   // proxy model the name rule cannot name reads exact before its first turn ends; a clamp ("env")
   // stays only the effective window, and the name rule's answer is flagged as an estimate.

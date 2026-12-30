@@ -1,8 +1,7 @@
 /**
- * The first message of a thread is a message like any other (2026-12-23, the user: "the first sentence is
- * just a normal conversation, there is nothing special about it"; the title, the TLDR and the Description
- * say what the thread is about). Whoever wrote it, the node or he, it is drawn at its time, and once read
- * it goes behind Load earlier as every read message older than what is shown does.
+ * The first message of a thread gets no special treatment (decided 2026-12-23): the title, the TLDR and
+ * the Description say what the thread is about. Whoever wrote it, the node or the user, it is drawn at
+ * its time, and once read it goes behind Load earlier as every read message older than what is shown does.
  *
  * From 2026-12-20 to 12-23 it was drawn first and never folded: a read one stood on top of its card for
  * good, saying in short what the messages under it said whole.

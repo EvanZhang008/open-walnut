@@ -419,7 +419,7 @@ test('walk 6: the card above a chat greys in place on his Acknowledge, stays pas
   await expect(card).toHaveAttribute('data-ack-stay', '')
   await expect(card.getByTestId('thread-ack-stay-label')).toHaveText('Acknowledged')
   expect(Math.abs((await y(card)) - cardTop), 'greyed in place').toBeLessThanOrEqual(1)
-  // Only a look over it: its height as it was (2026-12-08, the user: the grey only an overlay).
+  // Acknowledging lays grey over the card and must not change its height (2026-12-08).
   expect(Math.abs((await card.boundingBox())!.height - cardH), `its height (${cardH} px at his click)`).toBeLessThanOrEqual(1)
   fs.mkdirSync(`${OUT}/stills`, { recursive: true })
   await still(page, strip, 'top-card-acked-1440-light')

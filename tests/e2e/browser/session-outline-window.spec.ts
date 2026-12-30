@@ -3,10 +3,10 @@
  *
  * The panel loads the newest HISTORY_TAIL_LIMIT (400) rows; the fixture here has 460.
  * A pin on one of the first rows is therefore a pin whose message is NOT loaded, and
- * two things were wrong about it (reported 2026-09-18, with a screenshot of the rail):
+ * two things were wrong about it (seen 2026-09-18):
  *
  *  · it sorted LAST. The outline claims transcript order, and a two-day-old pin sat
- *    under a pin made an hour ago ("the activator one is really the later one");
+ *    under a pin made an hour ago;
  *  · its row was dead: the jump found no such message in the loaded array and
  *    silently returned.
  *

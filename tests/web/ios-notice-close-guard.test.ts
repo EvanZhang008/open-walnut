@@ -1,9 +1,9 @@
 /**
  * Every card and notice on the phone has the one visible X, `NoticeCloseButton`
  * (ios-native/Walnut/Views/Shared/Notices/NoticeCloseButton.swift), as the web's `NoticeClose` does
- * (tests/web/notice-close-guard.test.ts). 2026-11-22, the user, of a card he could not get rid of:
- * "why there is no x so that i cna close"; 2026-11-23, of a question card over a session chat,
- * asking for a way to collapse it. Closing never answers: a state banner hides until its words
+ * (tests/web/notice-close-guard.test.ts). On 2026-11-22 a card had no X and could not be dismissed;
+ * on 2026-11-23 a question card over a session chat could not be folded away.
+ * Closing never answers: a state banner hides until its words
  * change (`ClosableNotice`), a toast or a receipt goes now, a card that waits on an answer folds to
  * one line (`AskFold`).
  *

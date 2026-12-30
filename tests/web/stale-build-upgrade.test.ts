@@ -2,8 +2,8 @@
  * A page learns that the server serves another build than its own, says so, and hands it to the one
  * rule that may move a hidden page (web/src/utils/self-move.ts, tests/web/self-move.test.ts).
  *
- * 2026-09-03, Mac app: "I click a path, the page flashes, nothing opens": the page reloaded under the
- * click. 2026-09-09: a window ran a bundle six deploys old all evening, silently. So nothing here
+ * 2026-09-03, Mac app: a click on a path flashed the page and opened nothing, as the page reloaded
+ * under the click. 2026-09-09: a window ran a bundle six deploys old all evening, silently. So nothing here
  * reloads: it compares the builds (after the start, a reconnect, a push, every ten minutes in view),
  * tells the mover at once and the reader after three minutes, and an unknown changes nothing.
  */

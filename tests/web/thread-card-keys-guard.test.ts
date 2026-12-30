@@ -1,7 +1,7 @@
 /**
  * Which keys a Threads card shows, by where it stands (web/src/components/org/thread-card-actions.ts).
- * 2026-12-01, the user, on a Working card that had Acknowledge: "if it is imporgress why it has ack?
- * it shoudl only has follow up right, why ack, it is already wip". Acknowledge is only on a card whose
+ * On 2026-12-01 a Working card was seen with Acknowledge, although its work was still in progress
+ * and only Follow up applied. Acknowledge is only on a card whose
  * result is in; every other open card has Follow up alone. The source half fails when a new
  * Acknowledge button appears anywhere in the web without going through the one rule.
  */

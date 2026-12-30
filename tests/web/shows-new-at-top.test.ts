@@ -1,10 +1,10 @@
 /**
- * A card that enters a list of threads above what he sees (web/src/components/org/
+ * A card that enters a list of threads above what the user sees (web/src/components/org/
  * shows-new-at-top.ts, the one rule every view of these threads calls). The rule is OFF since
- * 2026-12-23 (the user, after a new card at the very top pushed away the card he was talking to:
- * "the thread in my page, you may not move its place ... show a dot and let the user click it; if
- * it is not in my view, fine"): wherever he is, at the very top too, typing or not, no card is
- * drawn in his view by itself, and a card drawn in this visit keeps its place (kept-order.ts).
+ * 2026-12-23, after a new card at the very top pushed away the card the user was writing in. A
+ * thread on screen must stay where it is; a dot announces the new card, which is drawn on a click
+ * and may stay out of view until then. Wherever the user is, at the very top too, typing or not, no
+ * card is drawn in view by itself, and a card drawn in this visit keeps its place (kept-order.ts).
  * The browser side is tests/e2e/browser/thread-feed-stable-rules.spec.ts (R3); the rule's hook on
  * real inputs is tests/web/shows-new-at-top-inputs.test.ts.
  */

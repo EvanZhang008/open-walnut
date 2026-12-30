@@ -1,10 +1,9 @@
 /**
  * Every thread card starts with its name and one line under it (experiment
  * threads_conversation_status; web/src/components/org/thread-tldr.ts headTldrOf, questionSaysTitle).
- * 2026-12-18, the user: a title and the line under it on each card, always. His card was a thread a
- * task below opened, waiting on his decision, its title its ask: the head drew the title and no line,
- * its decision box drew the title again as its question, and its first box read "Needs you" glued to
- * "<task> opened this".
+ * Each card must always have both. Seen on 2026-12-18 on a thread a task below opened, waiting on a
+ * decision, its title its ask: the head drew the title and no line, its decision box drew the title
+ * again as its question, and its first box read "Needs you" glued to "<task> opened this".
  *
  * On the Threads page (a lead's own card and a thread of its task below) and on a task's own Threads
  * tab beside its chat (its own cards and one of its task below), each card of his shape (title = ask, a long opener, a long summary) and one with

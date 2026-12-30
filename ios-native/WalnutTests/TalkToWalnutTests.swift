@@ -440,7 +440,7 @@ final class TalkSessionTests: XCTestCase {
         XCTAssertEqual(activity.updates.map(\.phase), [.transcribing, .sending])
     }
 
-    /// A pause never sends by itself (the user, 2026-11-07: it "adds stress"): the take
+    /// A pause never sends by itself, since that would put pressure on the speaker: the take
     /// listens on, the screen off or not, until Send or a second press.
     func testAPauseAfterSpeechSendsNothingUntilThePersonSends() async throws {
         var detector = TalkPauseDetector()
@@ -983,7 +983,7 @@ final class TalkSessionTests: XCTestCase {
         await talk.finishing?.value
     }
 
-    /// The user, 2026-11-11: "just one page that can send and can copy". The words open on
+    /// A dictation has a single page offering both Send and Copy. The words open on
     /// the page exactly as heard, and nothing is sent or copied before the person picks.
     func testADictationOpensItsPageWithTheWordsAsHeardAndSendsOrCopiesNothingByItself() async throws {
         let said = "  Ship it Friday,\nthen tell Chen.  \u{1F680} "

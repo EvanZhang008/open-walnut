@@ -1,7 +1,7 @@
 /**
- * Routine progress goes to a thread, never an inbox letter, on a real server (2026-11-20, the
- * user: "we prefer the thread instead of inbox. Inbox for the important message need my attention
- * right away, but thread is for all regular thing related to this thread, easier to track").
+ * Routine progress goes to a thread, never an inbox letter, on a real server (2026-11-20). The
+ * inbox holds only important messages that call for prompt attention; ordinary updates about a
+ * thread's work stay in that thread, where they are simpler to follow.
  * Letters go through human_inbox_send as a session sends them; the experiment task_threads is
  * switched the way Settings does (PUT /api/config).
  */

@@ -149,7 +149,7 @@ describe('a card whose body is its ask is all boxes', () => {
 
 describe('the server takes a box\'s words in every open state; the card draws one field', () => {
   // 2026-12-07: the server refusing a box on a card in needs was a defect; it never comes back by any door.
-  // 2026-12-19 (the user: exactly one usable reply place per card): the card draws ONE field, on a decision
+  // Since 2026-12-19 a card has a single usable reply field: the card draws ONE field, on a decision
   // card the decision's own; a box's words already typed or sent keep filing to their box.
   it('every open state of a thread takes box input, a card waiting on his decision among them', () => {
     for (const state of THREAD_STATES) expect(takesBoxInput({ state }), state).toBe(true)

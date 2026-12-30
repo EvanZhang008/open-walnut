@@ -1,10 +1,8 @@
 /**
  * Conversation Mode folds a question's turns in the main timeline to their label
- * line (2026-10-15, the user, on a question's exchange left open in the main
- * chat: "it should auto collapse in the main chat if it is about a question").
+ * line. Until 2026-10-15 a question's exchange stayed open in the main chat.
  * Since 2026-10-23 it folds even while it is the composer's target, while its
- * card is open and while its answer is on the way (the user: "the response
- * thread should be automatically collapsed"): the card is where its turns are
+ * card is open and while its answer is on the way: the card is where its turns are
  * read. Only a question holding the passage of one of those (a follow-up's
  * passage is in its parent's answer) stays open. A follow-up folds with its
  * question; the chevron shows or folds it by hand until the main conversation's

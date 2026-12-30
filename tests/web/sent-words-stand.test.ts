@@ -186,9 +186,9 @@ describe.each(CARDS)('words he sent from a Request stay in it, on %s', (card) =>
   })
 })
 
-// 2026-12-26: he answered a decision by its Reply and typed on: his first sentence went as the field came back, till a reload.
-// 2026-12-26: in the Time view his second "ok, thanks" was drawn twice, and its Request said "No reply yet".
-describe.each([['List', false], ['Time', true]] as const)('his short words on an answer, on the node\'s own card, in %s', (_view, time) => {
+// 2026-12-26: after a decision was answered by its Reply and typing went on, the first sentence went as the field came back, till a reload.
+// 2026-12-26: in the Time view a second short reply with the same words was drawn twice, and its Request said "No reply yet".
+describe.each([['List', false], ['Time', true]] as const)('short words on an answer, on the node\'s own card, in %s', (_view, time) => {
   beforeEach(() => { which = CARDS[0]; inTime = time })
   it('two in a row, the same words: each stands once in its Request, and nothing there waits for an answer', async () => {
     await draw(READ)

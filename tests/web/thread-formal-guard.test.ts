@@ -1,9 +1,8 @@
 /**
- * A thread card reads as a formal thread (experiment threads_conversation_status; 2026-12-18, the
- * user: "a thread is a formal thing like a task: a title, a TLDR and a description, the description
- * may be hidden by default, and under them the cards are the conversations ... older at the top, newer
- * at the bottom, and I can load earlier ones"). Looking at a card with a bold title, one small grey
- * line and three old boxes he asked what the difference was from what he asked for.
+ * A thread card reads as a formal thread (experiment threads_conversation_status, 2026-12-18): like
+ * a task it has a title, a TLDR and a Description that can start folded, and below them the
+ * conversation cards run from oldest to newest, with a way to load earlier ones. A card with a bold
+ * title, one small grey line and three old boxes did not meet this.
  *
  * The model half (web/src/components/org/thread-description.ts): over every card kind's boxes (his
  * opened FYI with several old boxes, a task-opened card waiting on his decision with a long opener and

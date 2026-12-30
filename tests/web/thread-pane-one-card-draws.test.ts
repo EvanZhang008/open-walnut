@@ -1,7 +1,7 @@
 /**
  * One thread's update draws that thread's card, never the other cards of the Threads pane
- * (2026-12-16, the user: typing in a full-screen panel whose Threads pane held about 60 threads
- * was "very lagg"). Measured: every reply an agent filed on ONE thread drew all 49 cards of the
+ * (2026-12-16: typing lagged in a full-screen panel whose Threads pane held about 60 threads).
+ * Measured: every reply an agent filed on ONE thread drew all 49 cards of the
  * pane in one commit (2,420 components, long tasks of 200 to 550 ms), and keys typed meanwhile
  * stalled. Each read built new objects for unchanged threads, and the list handed every card a
  * new clock, a new list, a new state and a new fold place on every update.

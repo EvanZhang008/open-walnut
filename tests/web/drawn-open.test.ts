@@ -1,4 +1,4 @@
-/** What was drawn whole stays whole (web/src/components/org/drawn-open.ts; 2026-12-23, the user: "this page must be static"). */
+/** What was drawn whole stays whole (web/src/components/org/drawn-open.ts; 2026-12-23). */
 import { describe, expect, it } from 'vitest'
 import { cardFolds, drawnRun, firstDrawn } from '../../web/src/components/org/drawn-open'
 import { sentNow } from '../../web/src/components/org/sent-in-place'

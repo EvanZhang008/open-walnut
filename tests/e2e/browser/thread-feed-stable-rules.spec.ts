@@ -12,9 +12,9 @@
  *    click lands it there, first of its list, and Enter on the next one does too;
  *  - R2: an open card is put aside from another screen until later than the one snoozed card: its
  *    place is last of the snoozed list, in view with nothing below it: it lands at once, no dot;
- *  - what he sees is his anchor wherever he is (2026-12-23, the user, after a new card at the very
- *    top pushed away the card he was talking to: "the thread in my page, you may not move its place
- *    ... show a dot and let the user click it; if it is not in my view, fine, you can show it"; the
+ *  - what he sees is his anchor wherever he is (on 2026-12-23 a new card at the very top pushed away
+ *    the card being written in: a new card may not move a thread that is in view, so it waits behind
+ *    a dot until a click, and is drawn at once only where its place is out of view; the
  *    rule that drew a new card in view at the very top, web/src/components/org/shows-new-at-top.ts,
  *    is off). So R3, a Needs you card arrives in a grouped list, moves nothing he sees and shows a
  *    dot. Where its place is above every row he sees (no Needs you group yet; the list scrolled

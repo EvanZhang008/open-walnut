@@ -2667,7 +2667,7 @@ await fs.writeFile(
 // A nested subdir + file, reached ONLY by a file-path click in the chat (below).
 // That entry point roots the explorer at this dir while the Files chip roots at
 // the session cwd — the two roots whose split localStorage keys were the
-// 2026-08-09 "it doesn't remember the last file I opened" bug.
+// 2026-08-09 bug where the explorer lost the last opened file.
 const vscodeNestedDir = path.join(vscodeFixtureRoot, 'deep', 'nested')
 await fs.mkdir(vscodeNestedDir, { recursive: true })
 await fs.writeFile(

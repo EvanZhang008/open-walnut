@@ -15,7 +15,7 @@
  * with another box still waiting for him: after his choice or his typed answer, with the server's write
  * landed, the card's top and height are read on every frame for two seconds and once more after the
  * page's next read of the list: nothing leaves the card, nothing new is drawn on it, and its height is
- * the one it had at his press to the pixel ("no change, just grey out").
+ * the one it had at his press to the pixel: a press only greys the card.
  *
  * A press greys its own part alone (2026-12-24; useAckStay.tsx hold, ack-stay.ts elseWaits, stay-seen.ts):
  * the card greys whole, every box of it, only when nothing else on it waits for him. While another answer

@@ -3,8 +3,8 @@ import XCTest
 /// The Chat tab comes back to the chat the user was in, on every way back: another
 /// tab and back, the app in the background and back, and a launch after the process
 /// was ended. (Tapping the Chat tab while ON it is iOS's "back to the top": it pops a
-/// pushed session to the chat under it, as every tab of every app does.) (the user, 2026-11-02: "if I am in the main
-/// chat, stay in the main chat, don't turn it into a new chat").
+/// pushed session to the chat under it, as every tab of every app does.) A user in the
+/// main chat stays in the main chat: coming back never replaces it with a new chat.
 ///
 /// The app is paired to `ChatPlaceFixtureServer`, a loopback server this runner hosts
 /// with a Main, two conversations and an ask, so the tests run anywhere, CI included,
@@ -240,9 +240,10 @@ final class ChatPlaceUITests: XCTestCase {
         attach(app, "new-chat-after-relaunch")
     }
 
-    /// Asks, the CEO and the VPs are peers of the chat (2026-11-09, the owner: "进入ceo往左滑怎么就
-    /// 回去了ask walnut ... 当然是回去side bar啊 这俩是平级"): from any of them, the left edge and the
-    /// top-left button open the sidebar, never the chat opened before it.
+    /// Asks, the CEO and the VPs are peers of the chat, so going back from one leads to the
+    /// sidebar. Until 2026-11-09 going back from the CEO's chat landed in Ask Walnut. From any
+    /// of them, the left edge and the top-left button open the sidebar, never the chat opened
+    /// before it.
     func testEveryChatGoesBackToTheSidebarNeverToTheOneBefore() throws {
         let app = try launchPaired()
         backToTheChat(app)

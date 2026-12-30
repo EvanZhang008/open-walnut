@@ -421,7 +421,7 @@ describe('a session fact the user pinned to the tool row', () => {
   });
 });
 
-describe('Watch and Locate are window buttons of the header (2026-11-19, the user: "why locate task is not at top right?")', () => {
+describe('Watch and Locate are window buttons of the header, not session kebab items', () => {
   it('fixed header items that need the task, drawn by SessionPanel, and gone from the session kebab', async () => {
     const fs = await import('node:fs');
     const path = await import('node:path');
@@ -503,9 +503,9 @@ describe('every tool row item is priced by the fit', () => {
   });
 });
 
-describe('Minimize stays on every panel header at every width a person uses (2026-12-16, the user: "is minimuze working i tried it i stil nowring")', () => {
-  // His window (1312 px, three panels on Home) folded Minimize into "..." on two of the three
-  // panels while their Fork and Changed chips stayed: the key he asked for on every panel was gone.
+describe('Minimize stays on every panel header at every width a person uses', () => {
+  // 2026-12-16: a 1312 px window with three panels on Home folded Minimize into "..." on two of the
+  // three panels while their Fork and Changed chips stayed, so the key was missing from those headers.
   const spec = (id: string, width: number): ToolRowItem => ({ id, ...TOOL_ITEMS[id]!, width });
   const row: ToolRowItem[] = [
     spec('fork', 46), spec('changed', 71), spec('files', 44), spec('threads', 64), spec('terminal', 70),

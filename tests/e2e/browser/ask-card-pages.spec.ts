@@ -1,8 +1,8 @@
 /**
- * A task's asks are pages, one at a time, on Home's row (web/src/components/actions/ask-pages.ts;
- * 2026-11-20, the user: "max shoudl 1 decision, and can left and right", then "each quesiton is jsut
- * left and right, and each quesiton it selse have options, and titme and descirption, don't mix
- * them ... what if the qeusiton is not cr"). One task asks three questions of three kinds: a yes / no
+ * A task's asks are pages, one at a time, on Home's row (web/src/components/actions/ask-pages.ts).
+ * At most one decision shows, and left / right move between them. Each question keeps its own title,
+ * description and options, never mixed with another's, and it need not be about a CR.
+ * One task asks three questions of three kinds: a yes / no
  * to publish and a pick of one of three plans (letters from its session), and one answered in words
  * (its session's own ask).
  *   - one card shows, "1/3"; the arrows page it, Left / Right too, the focus stays on an arrow, and

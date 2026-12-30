@@ -1,7 +1,7 @@
 /**
  * A thread he wrote in leaves Needs you, comes back only from his words, and one matter is asked in
- * one place, on a real server (src/core/org/thread-return.ts, thread-supersede.ts; 2026-11-21, the
- * user: "I already replied, why is it still there?").
+ * one place, on a real server (src/core/org/thread-return.ts, thread-supersede.ts; 2026-11-21: a
+ * thread was still in Needs you after it had been replied to).
  *
  * The shape of the case, with invented garden data: a decision letter (approve turning a sprinkler
  * back on with the shared garden key) waited on its thread; he wrote back a question; the task answered and put

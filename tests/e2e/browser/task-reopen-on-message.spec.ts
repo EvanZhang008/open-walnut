@@ -1,7 +1,6 @@
 /**
  * Playwright browser test: a COMPLETED task that gets a new message goes back to
- * IN_PROGRESS instead of staying "done" while its agent works (2026-09-23 user
- * call: "if a completed task gets re-messaged it should go back to in progress").
+ * IN_PROGRESS instead of staying "done" while its agent works (decided 2026-09-23).
  *
  * Real UI, real server, mock CLI. The flow a user actually performs:
  *   1. start a session from the draft column → the turn ends → the task is red

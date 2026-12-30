@@ -215,7 +215,7 @@ test.describe('Question stack views', () => {
     }
     // C36 (c, d): painted, and a resolved question's mark has the fainter name.
     // Tree Mode paints the same few state marks as Conversation Mode, never a
-    // hue per branch (2026-11-10, the user: "keep it simple few standard color").
+    // hue per branch: a small set of standard colors keeps it simple (2026-11-10).
     const q6Names = await highlightsOver(page, q6)
     expect(q6Names.some((n) => /^thread-mark-(?:(?:waiting|live|unread|failed)-)?neutral$/.test(n)), q6Names.join(',')).toBe(true)
     expect(q6Names.some((n) => /^thread-mark-(?:done-|live-)?\d+$/.test(n)), `no hue mark: ${q6Names.join(',')}`).toBe(false)

@@ -2,8 +2,8 @@
  * RATCHET: every chat surface places a sent message through ONE rule
  * (web/src/stream/chat-order.ts: where Claude Code took the line).
  *
- * 2026-10-31 (the user: "my own input jumped above the answer ... this is
- * ridiculous"): the order had been guessed per surface. The session timeline
+ * Until 2026-10-31 a sent message could move above the answer, because
+ * the order had been guessed per surface. The session timeline
  * froze a bubble at the block count when it was SENT, the question card drew
  * every unsent-yet question before the live answer, and the review sidebar took
  * the newest live text as the newest question's answer. Each earlier fix (send

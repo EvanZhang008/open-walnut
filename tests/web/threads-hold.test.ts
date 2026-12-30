@@ -1,7 +1,7 @@
 /**
- * A Threads list holds still while he reads it (web/src/components/org/useThreadsHold.ts; 2026-11-23,
- * the user: "keep this location from changing, or it keeps flashing"; 2026-11-25: a new card above
- * "still pushes my page out"). The pure order step, which card he reads (the focus's, the pointer's),
+ * A Threads list holds still while the user reads it (web/src/components/org/useThreadsHold.ts).
+ * Seen 2026-11-23: the list kept moving and flickering under the reader; 2026-11-25: a new card
+ * above still shifted the page. The pure order step, which card he reads (the focus's, the pointer's),
  * the hold's reasons (pointer or focus), and a guard that every list OrgThreads draws goes through
  * the hold (a list added beside them would move under his pointer again). The browser half: tests/e2e/browser/threads-hold-still.spec.ts.
  */

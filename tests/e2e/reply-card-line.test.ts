@@ -1,8 +1,8 @@
 /**
  * A reply is its thread's reply, on a real server with only the CLI faked (experiment
- * threads_reply_tag; src/core/org/reply-card.ts, src/lib/card-tag.ts; 2026-11-25, the user,
- * translated: "in what it returns, it adds this tag. Then it is both its reply to me and its reply
- * to the thread").
+ * threads_reply_tag; src/core/org/reply-card.ts, src/lib/card-tag.ts; 2026-11-25): a tag line in
+ * the reply makes the one message serve as both the answer in the chat and the update on the
+ * thread.
  *
  *   1. he types in a lead's chat: the message is chat until the lead opens a thread for it;
  *   2. the lead's reply ends with that thread's line (a state, a title, one line of what is newest):

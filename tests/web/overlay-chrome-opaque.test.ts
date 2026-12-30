@@ -46,8 +46,8 @@ const BLURRED_MENUS: Record<string, string> = {
 
 /**
  * The one scoped exception: a session chat's chrome with the chat_glass_edges experiment on
- * (web/src/styles/session-scroll-glass.css). The owner, 2026-11-23, after a before/after page of
- * solid and glass chrome: "why? I wan thte galss feeling why not". It ships behind that switch (off by
+ * (web/src/styles/session-scroll-glass.css). Decided 2026-11-23, after a before/after page of
+ * solid and glass chrome: the glass look is offered as an option. It ships behind that switch (off by
  * default), so only rules that SessionPanel's `.is-glass-chat` class scopes may paint the header,
  * Tree Mode's path bar, the strip above the chat and the composer's band with the see-through
  * --sp-glass-bg; with the switch off none of them matches and every rule below still holds the

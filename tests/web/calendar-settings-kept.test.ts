@@ -1,6 +1,6 @@
 /**
- * Every calendar setting is kept, and a new one cannot ship unkept (2026-11-17, the user:
- * "also all settings is remembered"). The storage keys are read from the calendar's own
+ * Every calendar setting is kept, and a new one cannot ship unkept.
+ * The storage keys are read from the calendar's own
  * source (every `usePageView(useAppPageName('calendar'), …)`, whose keys a focus space prefixes, and every `open-walnut-…` / `walnut-…` string
  * literal there); each must be listed below with how it is kept:
  *   - 'synced': kept on this device and mirrored to the server's ui-prefs, so it holds after a

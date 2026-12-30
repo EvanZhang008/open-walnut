@@ -1,7 +1,7 @@
 /**
- * His Threads are folded groups, not a row of chips (2026-11-21, the user: "the default is the view
- * you need: Needs you first, then Done, and the rest auto collapsed"; "why so many tabs"). A filter
- * row whose default was All (commit 9f73d8e161) drew every group's cards at once.
+ * Threads are folded groups, not a row of filter chips (2026-11-21): Needs you and then Done are
+ * open on arrival, and every other group starts folded. A filter row whose default was All (commit
+ * 9f73d8e161) drew every group's cards at once.
  *
  * Fails when:
  *  - a new group of src/core/org/thread-groups.ts has no place: every group is either open
@@ -43,10 +43,10 @@ describe('every Threads group has its place: open or folded', () => {
 
   it('the web draws the open groups, then the folded ones, with no filter row', () => {
     const view = read(BY_STATE)
-    // Pending triage between them (2026-12-03, the user: "should be after the need before inprogress").
+    // Pending triage sits between them (2026-12-03): after Needs you and before In progress.
     expect(view).toMatch(/\{FOR_HIM_GROUPS\.map\(\(g\) => section\(g\)\)\}\s*\{triage\}\s*\{FOLDED_GROUPS\.map\(\(g\) => section\(g\)\)\}/)
     // Each fold head is the shared Disclosure (ThreadGroupHead.tsx), in the list after Done: it scrolls
-    // with the list and is never pinned to the pane (2026-11-23, the user: "只有我当 scroll 到下面的时候，它才会显示").
+    // with the list and is never pinned to the pane, so it shows only once scrolled to (2026-11-23).
     expect(view).toContain('<ThreadGroupHead open={open}')
     expect(read('web/src/components/org/ThreadGroupHead.tsx')).toContain('<DisclosureButton block={!light} expanded={open}')
     expect(view).not.toContain('--org-thread-fold-from-end')

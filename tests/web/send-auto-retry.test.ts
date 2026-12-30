@@ -2,7 +2,7 @@
  * A send that failed only because the connection was down goes out again by itself
  * (web/src/hooks/send-auto-retry.ts), and a failed send says so once, on its bubble.
  *
- * 2026-11-21 (the user: "isn't there fucking retry?"): during a deploy restart the socket
+ * 2026-11-21, no automatic retry existed for this: during a deploy restart the socket
  * was down about 17 s; a message waited its 10 s, failed, and stayed red with a tiny
  * Retry, and the same error showed again under the composer.
  *

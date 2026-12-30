@@ -1,7 +1,6 @@
 /**
- * Guard: only a control that answers a thread names one (2026-11-20, the user: "why it show, repy to
- * taht thread always even if I am not, i am just tlaiing in main chat"; then "it will always show I
- * reply to some thread, nono not riht").
+ * Guard: only a control that answers a thread names one. Until 2026-11-20 a plain message typed in
+ * the main chat was always shown as a reply to some thread.
  *
  * A send that names a thread is his answer on it: the server files it there, it may answer the
  * decision that thread holds, and his message shows the thread line under it

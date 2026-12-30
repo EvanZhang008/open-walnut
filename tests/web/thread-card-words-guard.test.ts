@@ -1,9 +1,9 @@
 /**
  * A thread card's words, of every kind, read whole and read their links short (2026-11-22, UI
  * audit on the user's own Threads: a Needs you card's long body with two multi-line local paths
- * pushed its options and its reply box off the first screen). The words stay whole: the user's own
- * rule (2026-11-20: "the threa over here shoud show all , not just 2 line only the one show on
- * top"); what shortens a long card is its paths and addresses read as short names. The class this
+ * pushed its options and its reply box off the first screen). The words stay whole (2026-11-20:
+ * a card in the Threads list is never cut to two lines; only the card above a chat is compact);
+ * what shortens a long card is its paths and addresses read as short names. The class this
  * guards is a card part that renders words its own way, so the members are enumerated from the
  * source: every component file of the Threads cards under web/src/components/org/ (a new one is
  * checked the day it lands).
@@ -13,10 +13,10 @@
  *  2. A card's own words (its summary, Walnut's stand-in, a held ask's question and reply) go
  *     through CardWords (thread-card-text.tsx), which never cuts them: no line clamp, no fold, no
  *     max height. No other element takes the summary's class or test id. With the experiment
- *     threads_reply_is_card on (2026-12-01, the user's pick of the two-titles card, whose
+ *     threads_reply_is_card on (2026-12-01, the two-titles card, whose
  *     description is the node's whole reply) that description is drawn by ThreadReplyDescription
  *     (thread-reply-card.tsx) alone, mounted by OrgThreads.tsx only behind that switch: whole on an
- *     open card (2026-12-04, the user: no fold, the card shows everything by itself); only the card
+ *     open card, with no fold (2026-12-04); only the card
  *     above a chat keeps it in a box of about 12 lines with Show all, styled by
  *     thread-reply-card.css alone (tests/web/thread-card-whole-text.test.ts). The earlier note the
  *     reply keeps (the view's summary.earlier) sits UNDER that box, outside it, never cut, at every
@@ -136,8 +136,8 @@ describe('thread card words', () => {
     }
   });
 
-  // 2026-11-23, the user, on a Done card whose summary ended with three picture paths drawn as links:
-  // "why picture is not render in the thread?". A compact AgentText draws no picture unless told.
+  // Until 2026-11-23 a Done card whose summary ended with three picture paths drew them as links,
+  // not as pictures. A compact AgentText draws no picture unless told.
   it("a card's summary draws its pictures, as the chat does", () => {
     const bodies: string[] = [];
     const missing: string[] = [];

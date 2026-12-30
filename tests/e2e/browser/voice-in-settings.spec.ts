@@ -1,6 +1,6 @@
 /**
- * Voice lives in Settings (2026-10-26, the user: "the voice can be part of
- * setting"): the sidebar has no Voice button and no Voice history slide-out;
+ * Voice lives in Settings (decided 2026-10-26): the sidebar has no Voice
+ * button and no Voice history slide-out;
  * Settings > Voice opens on its recent recordings, then Dictation.
  *  - a recording from today shows its time, an older one its day too;
  *  - a row with words copies them (no chat box on the Settings page);

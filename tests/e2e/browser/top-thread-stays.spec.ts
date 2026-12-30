@@ -1,6 +1,6 @@
 /**
- * The card above a chat stays where it is once he answered or acknowledged it (2026-12-23, the user: his
- * page stays as it is; what he pressed greys where it stands). With his Clear all key on
+ * The card above a chat stays where it is once the user answered or acknowledged it (since
+ * 2026-12-23): the page keeps its layout and the pressed item greys in place. With his Clear all key on
  * (threads_ack_clear) the top never goes on by itself (top-thread-model.ts onwardOnceAnswered): the card
  * greys in place, the same DOM node, with its stay label and its Clear all; only his Clear all or the
  * bar's arrows change which card is drawn.

@@ -61,7 +61,7 @@ describe('which messages offer it', () => {
     // His question answered and read, then news of the node's own.
     update: () => ({ t: served(thread({ reply: 'The bed is dug.', replyAt: at(-5), messages: [{ ...thread().messages[0], readAt: at(-10), answer: { at: at(-20), text: 'Three times their height.' }, replies: [reply(A1, -20, 'Three times their height.', { acted: { at: at(-10), how: 'ack' } }), reply('rp-a00000000003', -5, 'The bed is dug.', { name: 'A2', from: 'summary', kind: 'update' })] }] })), ids: ['rp-a00000000003'] }),
     opener: () => ({ t: served(thread(OPENED)), ids: ['rp-a00000000002'] }),
-    // His own words for it: "I want to make decision after 10min".
+    // A decision can be snoozed too, so that it can be made later.
     decision: () => ({
       t: served(thread({ state: 'needs', askId: 'ask-1', needsAt: at(-10), options: [{ label: 'March' }, { label: 'October' }], messages: [{ ...thread().messages[0], readAt: at(-15), replies: [reply(A1, -20, 'Three times their height.', { acted: { at: at(-15), how: 'ack' } }), reply('rp-a00000000004', -10, 'When do we plant?', { name: 'A2', kind: 'ask', from: 'ask', ask: 'When do we plant?', askId: 'ask-1', options: ['March', 'October'] })] }] })),
       decision: true, ids: ['rp-a00000000004'],

@@ -1,6 +1,6 @@
 /**
- * A picker shows its current item by colour, never by a checkmark (2026-11-14, the user:
- * "why must there be a checkmark ... just show the name, and colour the selected one").
+ * A picker shows its current item by colour, never by a checkmark (decided 2026-11-14): a row
+ * holds only the item's name, and the current item's name is coloured.
  * The shared look is the Picked row (standard.md, "Choice controls"; styles/pick-and-nav.css):
  * the row carries `wn-pick-row` and its ARIA state, and its name turns --accent-text.
  * This reads every web component (and the plugins' web code) and fails when one draws a

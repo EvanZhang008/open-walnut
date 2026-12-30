@@ -414,7 +414,7 @@ export function registerVoiceConversationScenarios(): void {
     await expect.poll(async () => (await page.getByTestId('voice-reading-said').textContent())?.length ?? 0, { timeout: 5_000 }).toBeGreaterThan(0)
     await micGain(page, LOUD)
     await expect(page.getByTestId('voice-bar')).toHaveAttribute('data-phase', 'listening', { timeout: 5_000 })
-    // 2026-12-20, the user: "you have to know where I interrupted". The line stays as it was when the voice
+    // An interrupted reading shows the point it reached. The line stays as it was when the voice
     // stopped: the same piece, the part already said, and it says it is where the reading stopped.
     await expect(line).toHaveAttribute('data-stopped', 'true')
     await expect(line).toHaveText('This is a long answer.')
@@ -1120,7 +1120,7 @@ export function registerVoiceConversationScenarios(): void {
     await expect.poll(() => captured.speaks.slice(heardBefore), { timeout: 20_000 }).toEqual(['Right, the other log then.'])
   })
 
-  // 2026-12-28, the user: a small model's quick "working on it" was fast and wrong, only the session knows what it will do.
+  // No acknowledgement from a small model (decided 2026-12-28): it came quickly but was incorrect, since only the session has the plan.
   test('the first words said are the session\'s own: until they come the waiting cue plays, and no small model is asked', async ({ page }, testInfo) => {
     await page.clock.install()
     const captured = await setup(page, { serverVoice: true })
@@ -1241,7 +1241,7 @@ export function registerVoiceConversationScenarios(): void {
     await expect.poll(() => captured.speaks, { timeout: 15_000 }).toEqual([first, 'One more minute, and then the review.'])
   })
 
-  // 2026-12-21, the user: "any time I start talking, it should start taking my message", while it works too.
+  // Speech must open a take at any time, also while the session works (2026-12-21).
   test('talking while the session works is heard: a take opens, and what is said is sent behind the running turn', async ({ page }, testInfo) => {
     const captured = await setup(page, { serverVoice: true })
     await openVoice(page)
@@ -1316,7 +1316,7 @@ export function registerVoiceConversationScenarios(): void {
   })
 
   test('the words said show in the input box while they are heard, and leave it once sent by voice', async ({ page }) => {
-    // 2026-11-23, the user: what he says should show in the input box as he says it.
+    // The input box is the live transcript: words appear in it during the take, not only at its end.
     await setup(page, { serverVoice: true })
     const drafts: number[] = []
     await page.route('**/api/stt/draft', (route) => {

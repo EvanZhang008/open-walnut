@@ -2,7 +2,7 @@ import XCTest
 @testable import Walnut
 
 /// Voice mode reads an answer from its first sentence while the session still writes it
-/// (the user, 2026-12-20: "when it finds the first words, start right away"). These drive
+/// so that speech does not wait for the full reply. These drive
 /// the cutting with the text as it grows.
 final class VoiceReadQueueTests: XCTestCase {
     private func texts(_ pieces: [VoiceReadQueue.Piece]) -> [String] { pieces.map(\.text) }

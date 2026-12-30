@@ -2,8 +2,8 @@
  * Guard: every place the phone sends a person's words to an agent keeps them until a server has
  * them, or gives them back to the person to send again.
  *
- * 2026-11-25 (Evan): "when mac is unavilable, the action button send to COE thing jsut fail and the
- * request won't be save I can't retyr etc it jsut lost". The Action Button's note met a 501 on
+ * 2026-11-25: with the Mac unreachable, a note sent from the Action Button failed and was lost,
+ * with no saved copy and no way to send it again. The Action Button's note met a 501 on
  * `/org/main` and then a 503 for the CEO's session, and read as a refusal nothing sent again; a
  * words-only send on a session page lived only in memory, so an app that ended lost it. The rule
  * now: either the server holds the words (the companion's queue), or the phone keeps them (on disk,

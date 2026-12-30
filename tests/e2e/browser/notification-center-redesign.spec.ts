@@ -544,9 +544,9 @@ test('with no pending ask the center lands on All, and Needs Action reads empty'
 // ── 3. AskUserQuestion is answered in the card, not in the session ──
 
 /**
- * 2026-11-01, the user: Needs Action and Inbox are two separate things. Needs
- * Action is only what a session asks live (a permission prompt, AskUserQuestion);
- * a decision letter is Inbox mail. Two live asks and one unread decision letter:
+ * Since 2026-11-01 Needs Action and Inbox do not overlap. Needs Action holds
+ * only live session asks (a permission prompt, AskUserQuestion); a decision
+ * letter belongs to the Inbox. Two live asks and one unread decision letter:
  * the Needs Action badge reads 2 and lists the two cards and no letter, the Inbox
  * lists the letter with its buttons, and the bell counts all three once each.
  */

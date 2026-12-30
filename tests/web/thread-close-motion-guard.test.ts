@@ -312,7 +312,7 @@ describe('every surface that draws thread cards runs the shared close motion', (
     expect(code).toMatch(/if \(!ok\) undo\(\);/)
   })
 
-  // 2026-12-04, the user: one answer acknowledged inside a card turns grey for a while too, like a card.
+  // One answer acknowledged inside a card stays grey for a while before it goes, as a whole card does (2026-12-04).
   it('every row with an Acknowledge of one answer alone carries what the motion reads to play its close', async () => {
     const { ENTRY_ROWS } = await import('../../web/src/components/org/leave-motion-parts')
     expect(ENTRY_ROWS).toBe('[data-entry][data-ack-id]')

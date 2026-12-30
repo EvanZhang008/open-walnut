@@ -1,6 +1,6 @@
 /**
- * A press on a chat card's Acknowledge moves nothing (2026-12-23, the user, paraphrased: a press greys the
- * card and the page stays static, else he cannot find where he was): the card keeps its height and every line
+ * A press on a chat card's Acknowledge greys the card and moves nothing else on the page, so the reader
+ * keeps their place (2026-12-23): the card keeps its height and every line
  * its place, the message below stays where it is, and nothing folds while the page is open. Every kind of card: with words of its own in the head, with none, with a description, one whose
  * press closes its thread. Real writes on a lead's threads; the chat's rows are mocked. Invented garden data.
  */

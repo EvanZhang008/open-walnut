@@ -311,7 +311,7 @@ async function watchWindow(page: Page, card: string, next: string, reads: string
     const tops = new Map(all.filter((el) => el.dataset.threadId !== card && inSight(el.getBoundingClientRect())).map((el) => [el.dataset.threadId!, el.getBoundingClientRect().top]))
     // The spot is the edge of it he sees: its top, or, where the list's view cut its top (a card taller than the phone's
     // view, read at its foot), what he reads in it over his field (`reads`): once he sent, his message and its answer grow
-    // below that (the rule of 2026-12-23, "this page must be static"; before it the card's bottom was held here, which
+    // below that (since 2026-12-23 a send must not shift what he reads; before it the card's bottom was held here, which
     // pushed the words he read up). `edge` reads it every frame.
     const cut = spotEl()!.getBoundingClientRect().top < view.top
     const read = (el: HTMLElement) => el.querySelector(reads)?.getBoundingClientRect()

@@ -2,8 +2,8 @@ import Observation
 import XCTest
 @testable import Walnut
 
-/// A hand's change shows at once, everywhere it is counted (2026-11-19, the user: a thread he
-/// acted on kept the red dot outside for about twenty seconds; "it should be instant").
+/// A hand's change shows at once, everywhere it is counted. Until 2026-11-19 a thread that had
+/// been acted on kept its red dot outside for about twenty seconds.
 ///
 ///  1. A thread action moves the card AND the node's count (its task row's `user_status.threads`,
 ///     which the Org list's badge, the Threads switch and the chat's bar read) before the write

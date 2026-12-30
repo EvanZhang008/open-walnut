@@ -356,7 +356,7 @@ describe('the Organize menu', () => {
     expect(names.length).toBe(9)
   })
 
-  // 2026-12-22, the user, paraphrased: the menu was full of prose, its small link louder than the action.
+  // Until 2026-12-22 the menu was mostly prose, and its small link stood out more than the action.
   it('is a plain menu: a name and a count are all it draws, and what stands beside an action is the quiet icon key', async () => {
     const drawnOff = scanCss('thread-organize.css', readFileSync('web/src/styles/thread-organize.css', 'utf8')).filter((d) => d.prop === 'clip' && d.value.startsWith('rect(0')).flatMap((d) => d.selectors)
     expect(drawnOff.length).toBeGreaterThan(0)

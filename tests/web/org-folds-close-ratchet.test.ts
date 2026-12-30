@@ -1,8 +1,7 @@
 /**
- * Every fold on a card closes the same way it opens (2026-12-21, the user: pressing "Load earlier · N"
- * on a thread card is good, but he could not fold it back; the lead: everything on a card that opens,
- * Description, Load earlier and the rest, closes the same way). The class: a DisclosureButton drawn in
- * one state only, a chevron that turns one way.
+ * Every fold on a card (Description, Load earlier and the rest) closes the same way it opens. Until
+ * 2026-12-21 "Load earlier · N" on a thread card opened the earlier messages but gave no way to fold
+ * them back. The class: a DisclosureButton drawn in one state only, a chevron that turns one way.
  *
  * Walks every .tsx under web/src/components/org and fails on a DisclosureButton whose
  *  - `expanded` is a literal (`{false}`, `{true}`): it can only ever say one state;
