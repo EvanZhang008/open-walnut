@@ -243,6 +243,7 @@ export const ASK_ID_READERS: Readonly<Record<string, { how: 'own' | 'carries' | 
   'src/core/org/ask-on-reply.ts#withExplanation': { how: 'other', why: 'the id on the card\'s question reply, to file what the report said about it under the same head' },
   'src/core/org/ask-explained.ts#withTakenExplained': { how: 'own', why: 'the id of the card\'s own question, to file what the report said about it under that very message' },
   'src/core/org/report-said.ts#isAsk': { how: 'own', why: 'which message of the thread asks the question the card itself names' },
+  'src/core/org/report-said.ts#worded': { how: 'own', why: 'which messages of this card ask the question the report asks here, to tell whether words were said for it' },
   'src/core/org/report-said.ts#agentAsked': { how: 'own', why: 'whether the card asks by itself the question its own place holds' },
   'src/core/org/report-said.ts#saidNewest': { how: 'own', why: 'whether the card asks another question than the one its own place holds' },
   'src/core/org/report-said.ts#keepWithAnswered': { how: 'other', why: 'the id on the message of the question he answered, to keep under it what the report said about it' },
