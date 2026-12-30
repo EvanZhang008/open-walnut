@@ -490,6 +490,34 @@ describe.skipIf(!BUN)('a wait in flight to a Mac that went away goes to the clou
     await macAnswersWhatItHolds()
   }, 150_000)
 
+  it('a companion that says it is this machine\'s own Walnut server is asked for a task list first; one that does not is not', async () => {
+    const before = handed.length
+    await macSleepsAndCompanionLeads({ ownServer: true })
+    const whole = gatewayCall('task_list', {}, 30_000)
+    await waitFor(() => handed.length === before + 1, 20_000, 'the task list at the companion')
+    expect(handed[before]!.payload.name).toBe('task_list')
+    await request('gateway-result', { relayId: handed[before]!.relayId, result: { count: 1, tasks: [{ id: 'mfarfarr-0009', title: 'A task of another host' }] } })
+    expect(await whole.answer).toMatchObject({ ok: true, result: { tasks: [{ title: 'A task of another host' }] } })
+    whole.close()
+
+    // What it takes nothing of is answered from the slice here, as before.
+    const part = gatewayCall('task_list', {}, 30_000)
+    await waitFor(() => handed.length === before + 2, 20_000, 'the second task list at the companion')
+    await request('gateway-result', { relayId: handed[before + 1]!.relayId, error: 'not here', errorCode: 'hub_unreachable' })
+    expect(await part.answer).toMatchObject({ ok: true, result: { offline: true, scope: 'this-host' } })
+    part.close()
+    await macWakes()
+
+    // An older companion, or the switch off: the slice alone, and the companion is not asked.
+    await macSleepsAndCompanionLeads({})
+    const old = gatewayCall('task_list', {}, 30_000)
+    expect(await old.answer).toMatchObject({ ok: true, result: { offline: true, scope: 'this-host' } })
+    old.close()
+    expect(handed).toHaveLength(before + 2)
+    await macWakes()
+    await macAnswersWhatItHolds()
+  }, 150_000)
+
   it('the table names what this test moved, and nothing else', () => {
     expect(Object.keys(MOVES_WITH_THE_LEAD)).toEqual(['approval_wait'])
   })

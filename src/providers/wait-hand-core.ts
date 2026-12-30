@@ -62,5 +62,14 @@ export function claimTakesWaits(cmd: { takesWaits?: unknown }): boolean {
   return cmd.takesWaits === true
 }
 
+/**
+ * The companion's word in its `leader.claim`: it is this very machine's own Walnut server
+ * (core/leader/companion-own-server.ts), so what it holds whole is asked of it before the slice here answers.
+ * An older companion says nothing: the slice answers, as before.
+ */
+export function claimIsOwnServer(cmd: { ownServer?: unknown }): boolean {
+  return cmd.ownServer === true
+}
+
 /** The process manager's log line for each wait it hands over (a test reads the order of events by it). */
 export const WAIT_HANDED_LINE = 'gateway: the cloud companion leads; a wait in flight to the primary goes to it'

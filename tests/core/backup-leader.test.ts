@@ -27,6 +27,8 @@ function cluster(hostNames: string[], opts: {
   backup?: boolean; stateFile?: string | null
   /** Whether this box says in its claim that it takes the waits in flight to the Mac. */
   takesWaits?: (host: string) => Promise<boolean>
+  /** Whether this box says in its claim that it is that machine's own Walnut server. */
+  ownServerOf?: (host: string) => Promise<boolean>
   /** Held between a host granting a claim and its answer being read here. */
   claimAnswer?: () => Promise<void>
 } = {}) {
@@ -49,6 +51,7 @@ function cluster(hostNames: string[], opts: {
     hosts: () => ['__local__', ...[...hosts].filter(([, h]) => h.reachable).map(([n]) => n)],
     stateFile: opts.stateFile === undefined ? null : opts.stateFile,
     ...(opts.takesWaits ? { takesWaits: opts.takesWaits } : {}),
+    ...(opts.ownServerOf ? { ownServerOf: opts.ownServerOf } : {}),
     request: async (host, cmd, params) => {
       sent.push({ host, cmd, params })
       const h = hosts.get(host)
@@ -369,6 +372,14 @@ describe('backup leader: the waits in flight to the Mac when it takes the lead (
       const c = await lead(takesWaits ? { takesWaits } : {})
       expect(claims(c)).toEqual([{ walnutId: WALNUT, epoch: 2 }])
       expect(c.leader.leadFor('devbox')).toEqual({ walnutId: WALNUT, epoch: 2 })
+    }
+  })
+
+  it('the claim says ownServer to the machine this box is the Walnut server of, and to no other', async () => {
+    const c = await lead({ ownServerOf: async (host) => host === 'devbox' })
+    expect(claims(c)).toEqual([{ walnutId: WALNUT, epoch: 2, ownServer: true }])
+    for (const ownServerOf of [async (host: string) => host === 'oldbox', async () => { throw new Error('config unreadable') }]) {
+      expect(claims(await lead({ ownServerOf }))).toEqual([{ walnutId: WALNUT, epoch: 2 }])
     }
   })
 

@@ -48,6 +48,13 @@ export interface BackupLeaderDeps {
    * host keeps each wait for the primary until the call's own time is over, as before.
    */
   takesWaits?: (host: string) => Promise<boolean>
+  /**
+   * Whether this box answers `host` as that machine's own Walnut server (companion-own-server.ts). True: the
+   * claim says `ownServer`, and that machine's process manager asks this box before it answers from
+   * its slice what this box holds whole (daemon-standalone.ts). The switch is read from the copy of
+   * the primary's settings, which cannot change while the primary is away, so once a claim is enough.
+   */
+  ownServerOf?: (host: string) => Promise<boolean>
 }
 
 export interface BackupLeaderStatus {
@@ -211,7 +218,8 @@ export function createBackupLeader(deps: BackupLeaderDeps) {
     try {
       // Asked before the claim: the host hands its waits over the moment it grants it.
       const takesWaits = deps.takesWaits ? await deps.takesWaits(host).catch(() => false) : false
-      const r = await deps.request(host, 'leader.claim', { walnutId: id, epoch, ...(takesWaits ? { takesWaits: true } : {}) }, CLAIM_TIMEOUT_MS)
+      const ownServer = deps.ownServerOf ? await deps.ownServerOf(host).catch(() => false) : false
+      const r = await deps.request(host, 'leader.claim', { walnutId: id, epoch, ...(takesWaits ? { takesWaits: true } : {}), ...(ownServer ? { ownServer: true } : {}) }, CLAIM_TIMEOUT_MS)
       if (r.ok === true && typeof r.epoch === 'number') {
         leading.set(host, { epoch: r.epoch, since: deps.now() })
         log.leader.info('backup leader: leads host', { host, epoch: r.epoch, walnutId: id, primarySilentMs: quiet, ...(takesWaits ? { takesWaits: true } : {}) })
@@ -304,6 +312,7 @@ export async function getBackupLeader(): Promise<BackupLeader | null> {
         const [{ answersWaitsOnMacAsks }, { ledAskDeps }] = await Promise.all([import('./led-asks-gateway.js'), import('./backup-gateway.js')])
         return answersWaitsOnMacAsks(await ledAskDeps(), host)
       },
+      ownServerOf: async (host) => (await import('./companion-own-server.js')).answersAsOwnServer(host),
     })
   }
   return instance

@@ -110,6 +110,19 @@ afterEach(() => {
 })
 
 describe('offline host: the read copy', () => {
+  it('a task list the companion answered shows what is written here and not there yet', async () => {
+    const h = harness()
+    h.host.configure(slice())
+    const there = { count: 2, tasks: [{ id: 'mtaskaaa-0001', title: 'Parent work', phase: 'IN_PROGRESS' }, { id: 'mfarfarr-0009', title: 'A task of another host', phase: 'TODO' }] }
+    // Nothing held here: the companion's answer as it is.
+    expect(h.host.withOwnTaskWrites(HOME, there)).toBe(there)
+    expect(await call(h, A, 'task_update', { id: 'mtaskaaa-0001', title: 'Parent work, renamed' })).toMatchObject({ ok: true })
+    expect(h.host.withOwnTaskWrites(HOME, there)).toEqual({
+      count: 2,
+      tasks: [{ id: 'mtaskaaa-0001', title: 'Parent work, renamed', phase: 'IN_PROGRESS', queued_offline: true }, { id: 'mfarfarr-0009', title: 'A task of another host', phase: 'TODO' }],
+    })
+  })
+
   it('looks up whose session it is without walking the copy again for each, and follows a new copy', () => {
     const h = harness()
     let read = 0

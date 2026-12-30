@@ -84,7 +84,7 @@ import { createOpenedRequests } from './opened-requests-core.js'
 import { parseTestRunLabel } from '../lib/test-run-label.js'
 import { awayCardRecordAnswer, hostActsOf, hostActsWords, isCardRecordCall } from './away-host-answers-core.js'
 import { withCardNote } from '../core/org/card-note.js'
-import { WAIT_HANDED_LINE, claimTakesWaits, movesWithTheLead } from './wait-hand-core.js'
+import { WAIT_HANDED_LINE, claimIsOwnServer, claimTakesWaits, movesWithTheLead } from './wait-hand-core.js'
 import { trimServiceLogs } from './service-log-trim.js'
 import { LEADER_LINKS_FILE_NAME, LEADER_RESTART_LOOK_MS, createLeaderStopMarks, heldCallStep, leaderDropGraceMs, leaderLinksAtStart, leaderLinksText, leaderRestartHoldMs, leaderTakesCalls, linkDropHoldMs, restartHoldUntil } from './leader-restart-hold.js'
 import { AFTER_WAKE_RELAY_GRACE_MS, armAwake, awakeLeftMs, execFileAwake, setAwakeTimeout, type AwakeMark, type AwakeTimer } from '../lib/awake-deadline.js'
@@ -4276,6 +4276,17 @@ function cmdJobsHttp(ws: ServerWebSocket<WsData>, id: number, cmd: Record<string
   )
 }
 
+/** By home, the epoch of a companion's lead whose claim said it is this machine's own Walnut server (wait-hand-core.ts claimIsOwnServer). */
+const ownServerLeads = new Map<string, number>()
+/** What the companion's copy holds whole and this host's slice only in part (a list of its own sessions' tasks). */
+const WHOLE_AT_OWN_SERVER: readonly string[] = ['task_list']
+/** The companion is asked for read `op` before this host's slice answers it. */
+function askedElsewhereFirst(home: string, op: unknown): boolean {
+  if (op === 'search') return true
+  const lead = leaderBook.backupLead(home)
+  return !!lead && ownServerLeads.get(home) === lead.epoch && WHOLE_AT_OWN_SERVER.includes(String(op))
+}
+
 function cmdLeaderClaim(ws: ServerWebSocket<WsData>, id: number, cmd: Record<string, unknown>) {
   if (ws.data?.origin === 'bridge') {
     // A named link claims only its own Walnut's lead (never fence another companion).
@@ -4286,6 +4297,8 @@ function cmdLeaderClaim(ws: ServerWebSocket<WsData>, id: number, cmd: Record<str
     const led = own ? !!leaderBook.backupLead(own) : leaderBook.anyBackupLead()
     const r = leaderBook.backupClaim(cmd.walnutId, cmd.epoch)
     if (!r.ok) return sendFrame(ws, { id, ok: false, error: r.message, errorKind: r.code, epoch: r.epoch })
+    if (claimIsOwnServer(cmd)) ownServerLeads.set(r.record.home, r.record.epoch)
+    else ownServerLeads.delete(r.record.home)
     sendOk(ws, id, { epoch: r.record.epoch, holder: r.record.holder })
     // After the grant is on the link: the companion counts its lead from that answer, and answers
     // a wait handed to it only as the leader (backup-leader.ts claimSettled).
@@ -5172,14 +5185,18 @@ function sendGatewayRequest(
   // caller's write still goes to that server, which drains this host first.
   if (home && (!target || (offlineHost.pendingHandover(home) && (!external || readable))) && offlineHost.hasHome(home)) {
     // A search goes to the companion first while it leads: its copy holds every
-    // task, this host's only its own. Answered here when the companion cannot.
-    if (!target && capability === 'tools.call' && payload.name === 'search') {
+    // task, this host's only its own. Answered here when the companion cannot. So does a task list,
+    // where the companion is this machine's own Walnut server (askedElsewhereFirst).
+    if (!target && capability === 'tools.call' && askedElsewhereFirst(home, payload.name)) {
       const here = () => {
         noteOwn()
         void offlineHost.handle(home, callerSid, capability, payload).then((r) => respond(r as GatewayResponse))
       }
-      if (forwardToBackup(home, capability, callerSid, payload, (resp) => { if (resp.ok) respond(resp); else here() })) return
-      logMsg('info', 'gateway: answered offline', { capability, callerSid, op: 'search', serverConnected: false })
+      if (forwardToBackup(home, capability, callerSid, payload, (resp) => {
+        if (!resp.ok) return here()
+        respond(payload.name === 'task_list' ? { ...resp, result: offlineHost.withOwnTaskWrites(home, resp.result as Record<string, unknown>) } : resp)
+      })) return
+      logMsg('info', 'gateway: answered offline', { capability, callerSid, op: payload.name, serverConnected: false })
       here()
       return
     }

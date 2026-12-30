@@ -1942,6 +1942,30 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
     })
   }
 
+  /**
+   * A task list the companion answered for its own machine, with the task writes this process still
+   * holds for the server over its rows: the companion knows none of them. A row shows the value
+   * written here and says it is queued; a task made here is told beside the list.
+   */
+  function withOwnTaskWrites(home: string, answer: Record<string, unknown>): Record<string, unknown> {
+    const rows = Array.isArray(answer.tasks) ? answer.tasks as Array<Record<string, unknown>> : null
+    const mine = rows ? tasksWithOverlay(home).filter((t) => (t as { queued_offline?: unknown }).queued_offline === true) as unknown as Array<Record<string, unknown>> : []
+    if (!rows || mine.length === 0) return answer
+    const byId = new Map(mine.map((t) => [t.id, t]))
+    const listed = new Set(rows.map((r) => r.id))
+    const made = new Set(recordsOf(home).filter((r) => r.kind === 'task-create').map((r) => (r as { taskId: string }).taskId))
+    const madeHere = mine.filter((t) => made.has(String(t.id)) && !listed.has(t.id)).map((t) => ({ id: t.id, title: t.title, phase: t.phase ?? 'TODO', project: t.project ?? null }))
+    return {
+      ...answer,
+      tasks: rows.map((r) => {
+        const t = byId.get(r.id)
+        if (!t) return r
+        return { ...r, ...Object.fromEntries(Object.keys(r).filter((k) => k in t && k !== 'user_status').map((k) => [k, t[k]])), queued_offline: true }
+      }),
+      ...(madeHere.length ? { made_on_this_machine: madeHere } : {}),
+    }
+  }
+
   /** `search` from this host's copy: its tasks (with the writes made here), its sessions, its memory copy. */
   function opSearch(home: string, args: Record<string, unknown>): GatewayResult {
     const slice = slices.get(home)
@@ -5744,7 +5768,7 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
     /** noteRoutineTask, waiting out another process's journal lock: a routine run's task (clock-host-start-v1). */
     noteRoutineTaskWaiting: (home: string, rec: Parameters<typeof noteRoutineTask>[1], opId: string, jobId: string) => whenUnlocked(home, 'task-create', () => noteRoutineTask(home, rec, opId, jobId)),
     noteRoutineTask, checkRoutineRun, knowsSession,
-    pendingFor, journalStats, onResult, sweep, deliverTrigger, deliverTriggerTo, liveSessionsOf, deliverFromLeader, deliverHuman, callerOf, threadWritesFor, answersRead, testRunWrite, sessionsOf, sliceRowsOf, noteSession, checkSession, checkTaskStart,
+    pendingFor, journalStats, onResult, sweep, deliverTrigger, deliverTriggerTo, liveSessionsOf, deliverFromLeader, deliverHuman, callerOf, threadWritesFor, withOwnTaskWrites, answersRead, testRunWrite, sessionsOf, sliceRowsOf, noteSession, checkSession, checkTaskStart,
     triggerHolds, triggerHoldsByHome, applyTriggerHolds, homes: () => [...slices.keys()], freshHomes, journal, QUEUEABLE, RETIRED_TASK_INPUTS, CLOSE_NEEDS_SERVER,
     /** The follower's read of this Walnut's triggers here (follower.triggers, follower-triggers-v1). */
     followerTriggers,
