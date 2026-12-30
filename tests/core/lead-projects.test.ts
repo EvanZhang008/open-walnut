@@ -131,6 +131,7 @@ describe('ratchet: a lead\'s projects are read through the one rule', () => {
     'src/core/org/org-pins.ts': 'the row a project shows under when ANOTHER project\'s VP leads it',
     'src/core/org/direction-notice.ts': 'the field of the rows it takes',
     'src/core/org/thread-follow.ts': 'the field of the rows it takes, and a key that changes when the list does',
+    'src/core/org/thread-where.ts': 'whether a lead leads ANOTHER project at all, so is a VP: no project is asked of it',
     'src/core/sessions/brief-rules.ts': 'shows the names',
     'src/core/sessions/import-project-vp.ts': 'which import projects are led already: a list of names',
     'src/core/sessions/caller-placement.ts': 'carries the list to the caller\'s row',
