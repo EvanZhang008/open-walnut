@@ -15,7 +15,7 @@ import { MAX_CONSECUTIVE_CHECK_ERRORS, STRAIN_RECHECK_MS, checkStrainOf, isHostD
 import type { MachineFaultKind, TriggerCheckedEvent, TriggerFiredEvent } from '../../providers/trigger-check-core.js';
 import { UNREADABLE_ERROR_PREFIX } from '../../providers/trigger-unreadable-core.js';
 import type { CronEvent, CronJob, CronServiceState, OwedFire, SentInfo } from './types.js';
-import { landedIn, landedSummary } from './held-fires.js';
+import { whereSent } from './held-fires.js';
 import { recordCheckBatched, type CheckRecord } from './trigger-check-batch.js';
 import { sendWithin } from '../../lib/send-deadline.js';
 import { WALNUT_HOME } from '../../constants.js';
@@ -991,8 +991,6 @@ export async function applyTriggerFired(
         ...(retry ? { retryPending: true } : {}),
       };
     }
-    // Held for its task's move when it was sent, and landed before this line: where it is now.
-    const landed = landedIn(result.delivered?.heldMessageId);
     // The audit line for this fire: what went where, and the text the session got.
     // A replayed attempt of the SAME fire updates its row rather than adding one,
     // so three attempts read as one fire that took three tries. A batch is one
@@ -1013,10 +1011,8 @@ export async function applyTriggerFired(
       delivery: auditDelivery({
         status: result.status,
         retry,
-        ...(landed ? { summary: landedSummary(landed) } : result.summary ? { summary: result.summary } : {}),
+        ...whereSent({ summary: result.summary, sessionId: result.delivered?.sessionId, heldMessageId: result.delivered?.heldMessageId }),
         ...(result.error ? { error: result.error } : {}),
-        ...(landed ?? result.delivered?.sessionId ? { sessionId: landed ?? result.delivered!.sessionId } : {}),
-        ...(!landed && result.delivered?.heldMessageId ? { heldMessageId: result.delivered.heldMessageId } : {}),
       }),
       ...(result.delivered?.text ? { injected: injectedPreview(result.delivered.text) } : {}),
       warnings: fresh.flatMap((e) => (Array.isArray(e.warnings) ? e.warnings : [])),

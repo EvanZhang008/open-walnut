@@ -323,7 +323,7 @@ describe('trigger_list filters, limit and compact rows', () => {
     atMs, outcome: 'fired', seq: 1, epoch: 'e1', items: 1, injected: { chars: 9, preview: 'the words' },
     delivery: { status: 'ok', summary: `sent to session ${sessionId}`, sessionId },
   })
-  const busy = () => job('busy', 'Busy', { description: `Every 10 s. ${'d'.repeat(300)}` }, {
+  const busy = () => job('busy', 'Busy bee', { description: `Every 10 s. ${'d'.repeat(300)}` }, {
     lastCheck: { atMs: T0, outcome: 'quiet', reason: 'fire-false', durationMs: 40 }, nextRunAtMs: T0 + 10_000, fireCount: 7,
     checkLog: checkLog(12, T0), fireLog: Array.from({ length: 7 }, (_, i) => fire(T0 - 3_600_000 - i * 60_000, `s-${i}`)),
   })
@@ -357,24 +357,27 @@ describe('trigger_list filters, limit and compact rows', () => {
     const wake = async (_m: string, path: string) => path.startsWith('/tasks/')
       ? { root: { id: 'lead', title: 'Lead' }, routines: jobs.map((j) => ({ id: j.id, target: 'lead', kind: 'trigger' })), clocks: [] }
       : { jobs }
-    const rows = async (full: boolean) => ((await op().handler!({ task: 'lead', limit: 50, full }, wake)) as Out).triggers
-    const [short, whole] = [await rows(false), await rows(true)]
-    // Every field a short row can hold is in this set, so a new one is compared here too.
-    const told = new Set(short.flatMap((r) => Object.keys(r)))
-    for (const key of ['last', 'lastFire', 'lastRunAt', 'nextCheckAt', 'lastRun', 'limitWarning', 'ackStreak', 'pausedAt', 'watches', 'at', 'every']) expect(told).toContain(key)
-    expect(short).toHaveLength(jobs.length)
-    short.forEach((row, i) => {
-      // Only the description is cut in the short row.
-      const { description, ...rest } = row
-      expect(whole[i]).toMatchObject(rest)
-      if (description) expect(String(whole[i].description).startsWith(String(description).slice(0, -1))).toBe(true)
-    })
+    // The task view and the plain list head a row differently ("target" or "task"); a name finds routines too.
+    for (const view of [{ task: 'lead' }, { name: 'e' }]) {
+      const rows = async (full: boolean) => ((await op().handler!({ ...view, limit: 50, full }, wake)) as Out).triggers
+      const [short, whole] = [await rows(false), await rows(true)]
+      expect(short).toHaveLength(jobs.length)
+      // These jobs reach every optional field a short row has today. One added later is compared once a job here has it.
+      const told = new Set(short.flatMap((r) => Object.keys(r)))
+      for (const key of ['task' in view ? 'target' : 'task', 'last', 'lastFire', 'lastRunAt', 'nextCheckAt', 'lastRun', 'limitWarning', 'ackStreak', 'pausedAt', 'watches', 'at', 'every']) expect(told).toContain(key)
+      short.forEach((row, i) => {
+        // Only the description is cut in the short row.
+        const { description, ...rest } = row
+        expect(whole[i]).toMatchObject(rest)
+        if (description) expect(String(whole[i].description).startsWith(String(description).slice(0, -1))).toBe(true)
+      })
+    }
   })
 
   it('a fire held for its task\'s move says so instead of naming a delivery', async () => {
     const held = job('held', 'Held', {}, { fireLog: [{ ...fire(T0, ''), delivery: { status: 'ok', heldMessageId: 'qm-1' } }] })
     for (const full of [false, true]) {
-      expect((await list({ full }, [held])).triggers[0].lastFire).toBe(`${new Date(T0).toISOString()}, 1 item, delivery held until its task's move ends`)
+      expect((await list({ full }, [held])).triggers[0].lastFire).toBe(`${new Date(T0).toISOString()}, 1 item, delivery held for its task's move`)
     }
   })
 

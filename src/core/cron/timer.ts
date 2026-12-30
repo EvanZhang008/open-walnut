@@ -16,6 +16,7 @@ import { copyCallerCounter, registerSampleNote } from '../observability/memory-l
 import {
   appendFireRow, auditDelivery, injectedPreview, wakeAuditEntry, TRIGGER_FIRE_LOG_MAX,
 } from './trigger-audit.js';
+import { whereSent } from './held-fires.js';
 import { scheduledSlotLine } from '../../providers/trigger-envelope-core.js';
 import {
   appendRun, catchUpNote, HELD_RECHECK_MS, judgesSlots, runEntry, runFailed, runSlots, SLOT_RETRIES,
@@ -324,6 +325,8 @@ export type JobRunOutcome = {
   dispatched?: string;
   /** The session the run landed in, when the executor named one. */
   sessionId?: string;
+  /** Its message waits for its task's move (TriggerAuditDelivery.heldMessageId). */
+  heldMessageId?: string;
   /** Run now: a person asked for this run, the schedule did not. */
   manual?: boolean;
   /** The newest slot this run stood for (run-log.ts runSlots); absent for Run now. */
@@ -401,9 +404,8 @@ export function applyJobResult(
           delivery: auditDelivery({
             status: result.status === 'error' ? 'error' : 'ok',
             retry: false,
-            ...(result.summary ? { summary: result.summary } : {}),
+            ...whereSent(result),
             ...(result.error ? { error: result.error } : {}),
-            ...(result.sessionId ? { sessionId: result.sessionId } : {}),
           }),
           ...(result.dispatched ? { injected: injectedPreview(result.dispatched) } : {}),
         }),
@@ -601,9 +603,8 @@ function recordSessionRun(job: CronJob, result: JobRunOutcome): void {
         delivery: auditDelivery({
           status: result.status === 'error' ? 'error' : 'ok',
           retry: false,
-          ...(result.summary ? { summary: result.summary } : {}),
+          ...whereSent(result),
           ...(result.error ? { error: result.error } : {}),
-          ...(result.sessionId ? { sessionId: result.sessionId } : {}),
         }),
         ...(result.dispatched ? { injected: injectedPreview(result.dispatched) } : {}),
       }),
@@ -630,6 +631,8 @@ export interface JobExecution {
   /** The text handed to the executor, for the wake fire's audit preview. */
   dispatched?: string;
   sessionId?: string;
+  /** Its message waits for its task's move (TriggerAuditDelivery.heldMessageId). */
+  heldMessageId?: string;
   /** The executor broke rather than declined (registry.ts runExecutor). */
   retryable?: boolean;
   /** The init processor declined only because an earlier run has not started (its task). */
@@ -759,6 +762,7 @@ async function executeJobCore(
       ...res,
       dispatched: res.delivered?.text ?? message,
       ...(res.delivered?.sessionId ? { sessionId: res.delivered.sessionId } : {}),
+      ...(res.delivered?.heldMessageId ? { heldMessageId: res.delivered.heldMessageId } : {}),
     };
   }
 
@@ -966,6 +970,7 @@ async function runAndRecord(
       summary: coreResult.summary,
       dispatched: coreResult.dispatched,
       sessionId: coreResult.sessionId,
+      heldMessageId: coreResult.heldMessageId,
       ...(options.forced ? { manual: true } : {}),
       ...(slots ? { slotMs: slots.slotMs } : {}),
       ...(slots?.firstSlotMs !== undefined ? { firstSlotMs: slots.firstSlotMs } : {}),

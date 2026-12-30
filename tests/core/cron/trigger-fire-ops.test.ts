@@ -59,7 +59,7 @@ function service(): CronService {
   return new CronService({
     nowMs: () => Date.now(), log, storePath: path.join(WALNUT_HOME, `cron-${++counter}.json`), cronEnabled: false,
     broadcastCronNotification: vi.fn(), runMainAgentWithPrompt: vi.fn().mockResolvedValue(undefined),
-    runIsolatedAgentJob: vi.fn().mockResolvedValue({ status: 'ok' }), runExecutor: vi.fn(), onEvent: vi.fn(),
+    runIsolatedAgentJob: vi.fn().mockResolvedValue({ status: 'ok' }), runExecutor: (...a: unknown[]) => cron.run!(...a), onEvent: vi.fn(),
   } as never)
 }
 
@@ -665,5 +665,28 @@ describe('a fire held for its task\'s move', () => {
       expect(d).toMatchObject({ status: 'ok', sessionId: 'new-sid', summary: expect.stringContaining('new-sid') })
       expect(d).not.toHaveProperty('heldMessageId')
     }
+  })
+
+  it.each(['after', 'before'] as const)('a routine without a check: the move ends %s its record is written', async (when) => {
+    const { noteHeldFiresLanded } = await import('../../../src/core/session-queue-transit.js')
+    const s = service()
+    cron.service = s
+    const { id } = await s.add({
+      name: 'Morning digest', enabled: true, wakeMode: 'now', schedule: { kind: 'every', everyMs: 3_600_000 },
+      executor: { type: 'session', config: { target: 'task-watch', prompt: 'Write it.', instructions: 'Write it.' } },
+    } as never)
+    const mid = `qm-routine-${when}`
+    cron.run = async () => {
+      if (when === 'before') noteHeldFiresLanded([mid], 'new-sid')
+      return { status: 'ok', summary: 'held while task task-watch moves', delivered: { sessionId: 'old-sid', text: 'Write it.', heldMessageId: mid } }
+    }
+    await expect(s.run(id, 'force')).resolves.toEqual({ ok: true, ran: true })
+    const row = async () => (await stored(s, id)).state!.fireLog?.[0]?.delivery
+    if (when === 'after') {
+      expect(await row()).toMatchObject({ sessionId: 'old-sid', heldMessageId: mid })
+      noteHeldFiresLanded([mid], 'new-sid')
+    }
+    await vi.waitFor(async () => { expect(await row()).toMatchObject({ status: 'ok', sessionId: 'new-sid' }) })
+    expect(await row()).not.toHaveProperty('heldMessageId')
   })
 })

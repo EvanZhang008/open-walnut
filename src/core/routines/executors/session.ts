@@ -407,7 +407,9 @@ export function createSessionExecutor(deps: SessionExecutorDeps = {}): ExecutorD
       // message has one id per slot, so a run of that slot again collapses onto the row while it
       // is still queued.
       const kept: { row?: StoredRow } = {};
-      const onStored = (row?: StoredRow) => { if (row) kept.row = row; void ctx?.markSent?.({ sessionId: row?.sessionId ?? target.claudeSessionId, summary, ...(moving && row ? { heldMessageId: row.id } : {}) }); };
+      // A move that ended before the row was stored put it straight in the new session: that one waits for nothing.
+      const heldAs = (row?: StoredRow) => (moving && row && (row.sessionId ?? target.claudeSessionId) === target.claudeSessionId ? { heldMessageId: row.id } : {});
+      const onStored = (row?: StoredRow) => { if (row) kept.row = row; void ctx?.markSent?.({ sessionId: row?.sessionId ?? target.claudeSessionId, summary, ...heldAs(row) }); };
       // A trigger fire names its own id (the same on every try); a scheduled run is keyed by its slot.
       const messageId = ctx?.messageId ?? (ctx?.slotMs !== undefined ? routineRunIdsOf(job.id, ctx.slotMs).messageId : undefined);
       // A fire of a trigger this conversation already heard says so in one line (trigger-fire-text.ts).
@@ -430,7 +432,7 @@ export function createSessionExecutor(deps: SessionExecutorDeps = {}): ExecutorD
         summary: into === target.claudeSessionId ? summary : `sent to session ${into}, which took over while task ${taskId} switched`,
         // The audit trail's answer to "what got injected, and where":
         // the exact envelope, and the session that received it.
-        delivered: { sessionId: into, text, ...(moving && kept.row ? { heldMessageId: kept.row.id } : {}) },
+        delivered: { sessionId: into, text, ...heldAs(kept.row) },
       };
     }
 
