@@ -296,6 +296,7 @@ describe('every answer filed under a message goes through the rule that keeps a 
     'src/core/org/thread-popup.ts poppedIndex': 'the task list handed to the shared view (node-view.ts): not a thread\'s list',
     'src/core/org/thread-merged-ids.ts keepOldMergedIds': 'a count, not a list',
     'src/core/org/thread-one-shape-run.ts shapeRun': 'how many tasks a repair run left out: a count, not a list',
+    'src/core/org/thread-one-shape-run.ts untitledOf': 'the tasks whose cards a count of Requests with no title named: read only, not a thread\'s list',
     'src/core/org/thread-one-shape-counts.ts cardsOf': 'how many tasks a repair run in counts alone read: a count, not a list',
     'src/ops/org-answer-shapes.ts threadRead': 'a read shape for a session, never stored',
     'src/ops/org-answer-shapes.ts threadRow': 'a read shape for a session, never stored',

@@ -274,6 +274,7 @@ const writesOf = (f: string) => [...[...code(f).matchAll(WRITES)].map((m) => (m[
 
 /** Every file under src/ that handles threads and writes a state that can be answered, with its count, and how it meets the rule. */
 const LISTED: Record<string, [number, string]> = {
+  'src/core/org/thread-one-shape-run.ts': [1, 'whether the agent of a task can still write (untitledOf), in the report of a count: no thread\'s state, and nothing is written'],
   'src/core/cloud-chat-outbox.ts': [1, 'a cloud chat entry\'s state, not a thread'],
   'src/core/human-inbox/letter-to-thread.ts': [2, 'opened with its summary in the same write; and the receipt\'s copy of the thread\'s state'],
   'src/core/org/news-opens-card.ts': [1, 'a card closed on its question, opened when this write filed a message he has to read (filedForHim, needsHim5), or for the line of the turn that answers his chat message there (openedFor): there is one to read, or its words follow'],
