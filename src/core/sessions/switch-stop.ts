@@ -17,7 +17,7 @@ export interface AskedStop {
 }
 
 /** Asked to make room for the session that takes over, never to stop the work. */
-export function isSwitchStop(stop: AskedStop | null | undefined): stop is AskedStop {
+export function isSwitchStop(stop: AskedStop | null | undefined): boolean {
   return !!stop && (stop.over !== undefined || stop.why === 'session_replaced');
 }
 
@@ -27,7 +27,7 @@ export function isSwitchStop(stop: AskedStop | null | undefined): stop is AskedS
  * version names no stop before it: nothing says a person's came between, so the message goes on.
  */
 export function overtakenByStop(stop: AskedStop | null | undefined, sent: string | null): boolean {
-  if (isSwitchStop(stop)) return stop.id !== sent && stop.over !== undefined && !stop.over.includes(sent);
+  if (stop && isSwitchStop(stop)) return stop.id !== sent && stop.over !== undefined && !stop.over.includes(sent);
   return stop?.state === 'pending' || (stop?.id ?? null) !== sent;
 }
 
@@ -36,5 +36,5 @@ const OVER_MAX = 20;
 
 /** What a switch's new stop on a session whose newest is `before` names in `over`. */
 export function overOf(before: AskedStop | null | undefined): (string | null)[] {
-  return [before?.id ?? null, ...(isSwitchStop(before) ? before.over ?? [] : [])].slice(0, OVER_MAX);
+  return [before?.id ?? null, ...(before && isSwitchStop(before) ? before.over ?? [] : [])].slice(0, OVER_MAX);
 }

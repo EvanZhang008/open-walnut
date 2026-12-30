@@ -201,7 +201,7 @@ export async function latestKnownStop(sessionId: string, projected: unknown): Pr
 export async function sessionReplaced(sessionId: string): Promise<boolean> {
   const listed = await projectedStops();
   const latest = await latestKnownStop(sessionId, listed.get(sessionId) ?? null);
-  if (!isSwitchStop(latest) || latest.state === 'failed') return false;
+  if (!latest || !isSwitchStop(latest) || latest.state === 'failed') return false;
   return latest.state === 'pending' || !listed.has(sessionId);
 }
 
