@@ -473,7 +473,8 @@ process.stdin.on('data', (chunk) => {
       }
       if (msg.request && msg.request.subtype === 'side_question') {
         // As the real CLI answers one: beside the running turn, its words nested in the response.
-        out({ type: 'control_response', response: { subtype: 'success', request_id: msg.request_id, response: { response: 'Beside the step: heard you.', synthetic: false } } })
+        const answer = /handoff/i.test(String(msg.request.question || '')) ? `## Goal\nHANDOFF-MARK: keep the ledger right.\n${'A decision and why it was made. '.repeat(10)}` : 'Beside the step: heard you.'
+        out({ type: 'control_response', response: { subtype: 'success', request_id: msg.request_id, response: { response: answer, synthetic: false } } })
         continue
       }
       out({ type: 'control_response', response: { subtype: 'success', request_id: msg.request_id } })

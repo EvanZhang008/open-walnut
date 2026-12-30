@@ -7,6 +7,8 @@
  *   L1  the new session is given every turn, the message sent while the session worked included, and
  *       is told of a transcript file from the very start, which holds the first turn
  *   L2  the move back carries the same turns again: they came as one text, and are still each a turn
+ *   L3  once it holds more than fits, all of it JSON (twice the tokens of prose of that length), the plan says a
+ *       summary with nobody having chosen one, and the next move starts from the one the session writes itself
  */
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 import fs from 'node:fs'
@@ -45,11 +47,27 @@ function grow(file: string, sid: string, cwd: string): void {
   }
 }
 
+/** Ten made-up answers of JSON records after the newest turn: about 280,000 characters. */
+function growJson(file: string, sid: string, cwd: string): void {
+  const last = fs.readFileSync(file, 'utf8').trim().split('\n').map((l) => JSON.parse(l) as Row).filter((l) => typeof l.uuid === 'string').at(-1)!
+  let parent = last.uuid as string
+  const start = Date.now()
+  const rows: Row[] = []
+  const add = (n: number, l: Row) => { const uuid = `made-up-json-${n}`; rows.push({ sessionId: sid, cwd, isSidechain: false, version: '2.1.0', uuid, parentUuid: parent, timestamp: new Date(start + n).toISOString(), ...l }); parent = uuid }
+  for (let i = 0; i < 10; i++) {
+    const records = Array.from({ length: 280 }, (_, k) => ({ id: `r-${i}${k}-${(k * 7919 + i) % 99_991}`, at: `2031-04-1${i}T0${k % 10}:15:${10 + (k % 50)}.${100 + k}Z`, size: k * 811, ok: k % 3 === 0 }))
+    add(i * 2, { type: 'user', message: { role: 'user', content: `CEDAR-${i}; list the records` } })
+    add(i * 2 + 1, { type: 'assistant', message: { id: `msg_json_${i}`, role: 'assistant', content: [{ type: 'text', text: JSON.stringify(records, null, 1) }] } })
+  }
+  fs.appendFileSync(file, rows.map((l) => JSON.stringify(l)).join('\n') + '\n')
+}
+
 describe.skipIf(!RUN)('a long conversation moved to another machine as text', () => {
   let h: HostJudgeCluster
   let taskId = ''
   let first = ''
   let second = ''
+  let third = ''
   const say = (why: string) => `${why}\n--- mac ---\n${h.c.logs().mac.slice(-8000)}\n--- replica ---\n${h.c.logs().replica.slice(-6000)}`
   const fail = (err: unknown) => { throw new Error(say(String(err))) }
 
@@ -132,10 +150,26 @@ describe.skipIf(!RUN)('a long conversation moved to another machine as text', ()
 
   it('L2: the move back carries them again, each still a turn of its own', async () => {
     expect(second, 'L1 ran').not.toBe('')
-    const third = await moveTo(HOST_KEY, second, 'BACK on the host')
+    third = await moveTo(HOST_KEY, second, 'BACK on the host')
     const text = await carriedTo('host', third, 'BACK on the host')
     everyTurn(text)
     expect(text).toContain('### User\nCONTINUE on the mac')
     expect((await switchMark(third)).carriedTurns, 'more than the one message they came in').toBeGreaterThan(TURNS)
+  }, 400_000)
+
+  it('L3: grown past what fits, it goes as the summary its own session writes, with no switch turned on', async () => {
+    expect(third, 'L2 ran').not.toBe('')
+    const plan = async () => (await h.c.mac('GET', `/api/v1/tasks/${taskId}/carry-plan?host=__local__`)).json
+    expect(await plan()).toEqual({ carries: 'whole' })
+    const row = (await h.c.mac('GET', `/api/sessions/${third}`)).json as Row
+    const cwd = (row.session ?? row).cwd as string
+    growJson(cliTranscriptPath(path.join(h.c.base, 'hh'), cwd, third), third, cwd)
+    expect(await plan(), say('the plan')).toEqual({ carries: 'summary', why: 'too_long' })
+    const fourth = await moveTo('__local__', third, 'ONCE MORE on the mac')
+    const text = await carriedTo('mac', fourth, 'ONCE MORE on the mac')
+    expect(text).toContain('HANDOFF-MARK')
+    expect(text).toContain('written by the earlier session itself')
+    expect(text).not.toContain('LARCH-1;')
+    expect(await switchMark(fourth)).toMatchObject({ carriedAs: 'brief' })
   }, 400_000)
 })
