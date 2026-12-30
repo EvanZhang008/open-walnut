@@ -12,7 +12,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { linkRegistryForOlderReleases, ownSharedDir, servesOlderReleases } from '../../src/providers/daemon-older-release-door.js'
+import { linkDoorForOldSessions, linkRegistryForOlderReleases, ownSharedDir, servesOlderReleases } from '../../src/providers/daemon-older-release-door.js'
 import net from 'node:net'
 import { acquireDaemonInstanceLock, daemonLockPort, DAEMON_LOCK_HOST, DAEMON_LOCK_MAGIC, readDaemonInstanceHolder, readDaemonInstanceOwner } from '../../src/providers/daemon-instance-lock.js'
 import { DAEMON_STATE_MARKERS, chooseLocalDaemonDir, realDaemonDirDeps, SHARED_DAEMON_DIR } from '../../src/lib/daemon-dir.js'
@@ -133,6 +133,35 @@ describe('linkRegistryForOlderReleases', () => {
     link()
     for (const name of DAEMON_STATE_MARKERS.filter((n) => n !== 'sessions.json')) fs.symlinkSync(registry, path.join(shared, name))
     expect(chooseLocalDaemonDir({ HOME: home }, deps).dir).toBe(path.join(home, '.cache', 'open-walnut'))
+  })
+})
+
+describe('linkDoorForOldSessions', () => {
+  const door = () => ({ 'agent-gateway.sock': path.join(dir, 'h', 'agent-gateway.sock'), 'bin/walnut': path.join(dir, 'h', 'bin', 'walnut') })
+  const link = () => linkDoorForOldSessions({ fs, sharedDir: shared, door: door(), pid: 4242 })
+  const at = (name: string) => path.join(shared, name)
+
+  it('an emptied dir gets both names, once, and links to another place are pointed here', () => {
+    expect(link()).toEqual(['agent-gateway.sock', 'bin/walnut'])
+    expect(link()).toEqual([])
+    for (const [name, target] of Object.entries(door())) expect(fs.readlinkSync(at(name))).toBe(target)
+    fs.rmSync(at('agent-gateway.sock'))
+    fs.symlinkSync('/elsewhere', at('agent-gateway.sock'))
+    expect(link()).toEqual(['agent-gateway.sock'])
+    expect([...fs.readdirSync(shared), ...fs.readdirSync(at('bin'))].sort()).toEqual(['agent-gateway.sock', 'bin', 'walnut'])
+  })
+
+  it('what another daemon put there is never touched', () => {
+    fs.mkdirSync(at('bin'))
+    for (const name of Object.keys(door())) fs.writeFileSync(at(name), 'theirs')
+    expect(link()).toEqual([])
+    for (const name of Object.keys(door())) expect(fs.readFileSync(at(name), 'utf8')).toBe('theirs')
+  })
+
+  it('a dir that takes no write is left as it is', () => {
+    const refuse = () => { throw Object.assign(new Error('read-only'), { code: 'EROFS' }) }
+    expect(linkDoorForOldSessions({ fs: { ...fs, mkdirSync: refuse, symlinkSync: refuse }, sharedDir: shared, door: door(), pid: 1 })).toEqual([])
+    expect(fs.readdirSync(shared)).toEqual([])
   })
 })
 

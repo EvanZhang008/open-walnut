@@ -249,7 +249,7 @@ import { readCronBootId } from './daemon-cron-host.js'
 import { askOwnPort, daemonServesCheck, startLauncherBeat, watchLauncherFacts, type LauncherBeat, type LauncherFacts } from './service-launcher-beat.js'
 import { createServiceRolesReader, programServiceRoles, SERVICE_ROLES_FLAG, withGoodRoles } from './service-roles.js'
 import { acquireDaemonInstanceLock, readDaemonInstanceOwner, type DaemonInstanceLockOwner } from './daemon-instance-lock.js'
-import { linkRegistryForOlderReleases, ownSharedDir, servesOlderReleases } from './daemon-older-release-door.js'
+import { linkDoorForOldSessions, linkRegistryForOlderReleases, ownSharedDir, servesOlderReleases } from './daemon-older-release-door.js'
 import { FOLD_PREWARM_REGISTRY_ENV, programRegistryFile, sessionRegistryFile } from './session-registry-path.js'
 import { DAEMON_SERVICE_UNIT_NAME, readDaemonServiceDir, serviceConfigRunsAs } from './daemon-service-config.js'
 import { writeBackDoorFiles } from './daemon-lost-files.js'
@@ -1553,9 +1553,9 @@ type RegistryEntry = CoreRegistryEntry
 // lookup that could not run serves no older release: the shared dir is then never touched.
 // Asked again at each use (an answer is kept, so that is free), so a lookup that failed at boot (a
 // slow NSS moment) is made good at the next tick instead of switching the door off for good.
-async function servesOlderReleasesNow(): Promise<boolean> {
+async function servesOlderReleasesNow(serviceMode = SERVICE_MODE): Promise<boolean> {
   if (!(await sharedPlacesOurs())) return false
-  return servesOlderReleases({ daemonDir: DAEMON_DIR, serviceMode: SERVICE_MODE, platform: process.platform, resolve: path.resolve, accountHome: knownAccount()?.homedir || null })
+  return servesOlderReleases({ daemonDir: DAEMON_DIR, serviceMode, platform: process.platform, resolve: path.resolve, accountHome: knownAccount()?.homedir || null })
 }
 /** The account's own home daemon dir, by the passwd home, or null while it is not known (daemon-fs-write.ts). */
 function accountDaemonDir(): string | null {
@@ -1564,8 +1564,8 @@ function accountDaemonDir(): string | null {
   return path.join(home, '.cache', 'open-walnut')
 }
 /** The shared dir is this user's own real dir (made when it is free and no other account's system unit runs its daemon there). */
-async function ownsSharedDir(): Promise<boolean> {
-  if (!(await servesOlderReleasesNow())) return false
+async function ownsSharedDir(serviceMode = SERVICE_MODE): Promise<boolean> {
+  if (!(await servesOlderReleasesNow(serviceMode))) return false
   let otherAccountPins = false
   if (process.platform === 'linux') {
     try {
@@ -1603,6 +1603,11 @@ async function withSharedDirLock(own: DaemonInstanceLockOwner): Promise<DaemonIn
   }
 }
 async function keepOlderReleaseLink(): Promise<void> {
+  // For the sessions a daemon in the shared dir left: a login service's daemon has them too.
+  if (await ownsSharedDir(false)) {
+    const door = linkDoorForOldSessions({ fs, sharedDir: PROD_DAEMON_DIR, door: { 'agent-gateway.sock': GATEWAY_SOCK_PATH, 'bin/walnut': GATEWAY_SHIM_PATH }, pid: process.pid })
+    if (door.length > 0) logMsg('info', 'the walnut command of older sessions linked to this Walnut server', { dir: PROD_DAEMON_DIR, door })
+  }
   if (!(await ownsSharedDir())) return
   const up = os.uptime()
   const did = linkRegistryForOlderReleases({ fs, sharedDir: PROD_DAEMON_DIR, registryFile: REGISTRY_FILE, pid: process.pid, bootMs: up > 0 ? Date.now() - up * 1000 : null })

@@ -25,6 +25,12 @@
  * found by its unit instead.
  *
  * Remove once no supported release starts its daemon in /tmp/open-walnut by default.
+ *
+ * And what it leaves there for the SESSIONS of a daemon that ran in /tmp/open-walnut since this
+ * machine booted (linkDoorForOldSessions), a login service's daemon too. The next start usually
+ * stays there, but not when /tmp was emptied, takes no write any more, or the planned stop of a
+ * service started by hand took every mark of it (2026-12-30): those sessions name the old socket
+ * and the old bin/walnut in their environment, and every `walnut` call of theirs failed.
  */
 import { programRegistryFile } from './session-registry-path.js'
 
@@ -95,15 +101,53 @@ export function linkRegistryForOlderReleases(io: {
       return 'skipped'
     }
   } catch (err) { if ((err as { code?: string } | null)?.code !== 'ENOENT') return 'skipped' }
-  // Made beside it and renamed over: the name is never missing, and never half a link.
-  const next = `${link}.${io.pid}.link`
+  return linkOver(io.fs, io.registryFile, link, io.pid) ? 'linked' : 'skipped'
+}
+
+interface LinkFs {
+  lstatSync(p: string): DirStat
+  readlinkSync(p: string): string
+  symlinkSync(target: string, p: string): void
+  renameSync(from: string, to: string): void
+  unlinkSync(p: string): void
+}
+
+/** Made beside it and renamed over: the name is never missing, and never half a link. */
+function linkOver(fs: LinkFs, target: string, link: string, pid: number): boolean {
+  const next = `${link}.${pid}.link`
   try {
-    try { io.fs.unlinkSync(next) } catch { /* none left from an earlier try */ }
-    io.fs.symlinkSync(io.registryFile, next)
-    io.fs.renameSync(next, link)
-    return 'linked'
+    try { fs.unlinkSync(next) } catch { /* none left from an earlier try */ }
+    fs.symlinkSync(target, next)
+    fs.renameSync(next, link)
+    return true
   } catch {
-    try { io.fs.unlinkSync(next) } catch { /* never made */ }
-    return 'skipped'
+    try { fs.unlinkSync(next) } catch { /* never made */ }
+    return false
   }
+}
+
+/**
+ * Leaves this daemon's socket and walnut command at their names in the shared dir, as links, where
+ * nothing is or a link points elsewhere. A real one there is another daemon's, or the command that
+ * daemon left (it still runs, and finds the socket link): never touched. The caller has checked the
+ * dir (ownSharedDir). A daemon that starts there later takes the names over (it unlinks, then makes
+ * its own), and the dir rule counts no link as a daemon's file. Returns the names it linked.
+ */
+export function linkDoorForOldSessions(io: {
+  fs: LinkFs & { mkdirSync(p: string, o: { mode: number }): unknown }
+  sharedDir: string
+  /** This daemon's own files, by their names in a daemon dir. */
+  door: Readonly<Record<'agent-gateway.sock' | 'bin/walnut', string>>
+  pid: number
+}): string[] {
+  const linked: string[] = []
+  for (const [name, target] of Object.entries(io.door)) {
+    const at = `${io.sharedDir}/${name}`
+    try {
+      if (!io.fs.lstatSync(at).isSymbolicLink() || io.fs.readlinkSync(at) === target) continue
+    } catch (err) { if ((err as { code?: string } | null)?.code !== 'ENOENT') continue }
+    if (name.startsWith('bin/')) { try { io.fs.mkdirSync(`${io.sharedDir}/bin`, { mode: 0o700 }) } catch { /* there, or the link says so */ } }
+    if (linkOver(io.fs, target, at, io.pid)) linked.push(name)
+  }
+  return linked
 }

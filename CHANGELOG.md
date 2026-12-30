@@ -38,6 +38,8 @@ breaking changes).
 - Emptying Walnut's own folder (`~/.cache/open-walnut`, or `/tmp/open-walnut` on an older install)
   while it runs no longer cuts running sessions off from the `walnut` command: it is back within 15
   seconds
+- When Walnut's files leave the temp folder without a reboot (it was emptied or is full), the sessions
+  already running keep their `walnut` command
 
 
 ## [0.6.53] - 2026-12-23
