@@ -15,7 +15,7 @@ import { thisMachine } from '../own-machine.js';
 import { resolveEngine } from '../agents/engine-registry.js';
 import { LOCAL_HOST } from '../transfer/planner.js';
 import type { EngineSwitchState, SessionEngine, SessionRecord } from '../types.js';
-import { CARRY_WINDOW_SHARE, readActiveContext, readCachedContext, renderCarriedContext, targetWindowTokens, type ActiveContext } from './engine-switch-context.js';
+import { carryBudget, readActiveContext, readCachedContext, renderCarriedContext, targetWindowTokens, type ActiveContext } from './engine-switch-context.js';
 import { carriesRecords, continuesOn } from './engine-switch-records.js';
 import { CONVERSATION_LOSS_CODE } from './switch-flight.js';
 import { estimateTokens } from './token-estimate.js';
@@ -58,7 +58,7 @@ export async function carryShortfall(
   }
   if (ctx.missing) return { why: 'start_unreadable', words: 'this conversation\'s file is too large to read back to its start, so its older part would be lost' };
   const meta = { fromEngine: resolveEngine(o.from), toEngine: o.to, compacted: ctx.compacted };
-  const budget = Math.floor(o.windowTokens * CARRY_WINDOW_SHARE);
+  const budget = carryBudget(o.to, o.windowTokens);
   const extra = HEADER_TOKENS + (o.unread ? estimateTokens(o.unread) : 0);
   // The very cut the new session's text would get (renderCarriedContext), so the two never disagree.
   if (extra < budget && !(await renderCarriedContext(ctx.messages, meta, budget - extra)).partial) return null;

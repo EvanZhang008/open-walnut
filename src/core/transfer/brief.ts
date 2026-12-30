@@ -59,17 +59,21 @@ async function askForBrief(content: string, ids: { taskId?: string; sessionId?: 
   }
 }
 
+/** `para` as it is, or cut in half until no piece weighs over `tokens`: its parts are not equally dense. */
+function halves(para: string, tokens: number): string[] {
+  if (para.length < 2 || estimateTokens(para) <= tokens) return [para];
+  const mid = Math.ceil(para.length / 2);
+  return [...halves(para.slice(0, mid), tokens), ...halves(para.slice(mid), tokens)];
+}
+
 /** `text` in parts of at most about `tokens`, cut between messages where it can be. */
 export function briefParts(text: string, tokens: number): string[] {
   const out: string[] = [];
   let part = '';
   let size = 0;
   for (const para of text.split('\n\n')) {
-    // One paragraph over the limit is cut inside: no part ever passes it.
-    const cost = estimateTokens(para);
-    const pieces = cost <= tokens ? [para] : Array.from({ length: Math.ceil(cost / tokens) }, (_, i, n = Math.ceil(para.length / Math.ceil(cost / tokens))) => para.slice(i * n, (i + 1) * n));
-    for (const piece of pieces) {
-      const add = pieces.length === 1 ? cost : estimateTokens(piece);
+    for (const piece of halves(para, tokens)) {
+      const add = estimateTokens(piece);
       if (part && size + add > tokens) { out.push(part); part = ''; size = 0; }
       part += part ? `\n\n${piece}` : piece;
       size += add;

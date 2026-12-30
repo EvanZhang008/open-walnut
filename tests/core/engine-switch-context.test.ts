@@ -5,7 +5,7 @@
  */
 import fs from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
-import { renderCarriedContext, renderResumedMoveContext, targetWindowTokens, ENGINE_SWITCH_HINT } from '../../src/core/sessions/engine-switch-context.js';
+import { carryBudget, renderCarriedContext, renderResumedMoveContext, targetWindowTokens, ENGINE_SWITCH_HINT } from '../../src/core/sessions/engine-switch-context.js';
 import { estimateTokens } from '../../src/core/sessions/token-estimate.js';
 import type { SessionHistoryMessage } from '../../src/core/session-history.js';
 import { composeHinted, parseHinted, renderHintBlock } from '../../src/core/hints/hint-format.js';
@@ -111,6 +111,31 @@ describe('engine switch carried context', () => {
     const plain = { fromEngine: 'claude', toEngine: 'claude', compacted: false };
     const left = (text: string, max: number) => Array.from({ length: max }, (_, i) => i + 1).filter((n) => text.includes(`ROUND-${n};`));
     const roundTokens = estimateTokens(FILL) + 20;
+
+    // Over it by a few tokens, a switch drops the whole text for a line that names the transcript (engine-switch.ts fit).
+    it('messages of prose that end in JSON are cut to the budget by weight, never past it', async () => {
+      const records = (n: number) => JSON.stringify(Array.from({ length: n }, (_, i) => ({ id: i * 7919, at: `2031-04-10T0${i % 10}:15:11Z`, ok: i % 3 === 0 })));
+      for (let words = 200; words <= 2_000; words += 150) {
+        const turns = Array.from({ length: 12 }, (_, i) => [user(`ROUND-${i + 1};`), asst(`${'made up words here '.repeat(words)}\n${records(300)}`)]).flat();
+        const out = await renderCarriedContext(turns, plain, 40_000);
+        expect(out.partial).toBe(true);
+        expect(estimateTokens(out.text), `${words} words`).toBeLessThanOrEqual(40_000);
+        expect(estimateTokens(out.text), `${words} words`).toBeGreaterThan(30_000);
+      }
+    });
+
+    it('a compaction summary too long for the budget is cut to it by weight too', async () => {
+      const summary = `${'made up words here '.repeat(4_000)}\n${JSON.stringify(Array.from({ length: 2_000 }, (_, i) => ({ id: i * 7919 })))}`;
+      const out = await renderCarriedContext([{ role: 'system', text: 'Context compacted', systemVariant: 'compact', timestamp: at }, user(summary, { injected: true }), asst('ok')], { ...plain, compacted: true }, 20_000);
+      expect(out.text).toContain('the start of the summary was cut to fit');
+      expect(estimateTokens(out.text)).toBeLessThanOrEqual(20_000);
+    });
+
+    it('a GPT window takes more of what is weighed in Claude tokens, another engine\'s the plain share', () => {
+      expect(carryBudget('codex', 100_000)).toBe(75_000);
+      expect(carryBudget('claude', 100_000)).toBe(60_000);
+      expect(carryBudget(undefined, 100_000)).toBe(60_000);
+    });
 
     it('a conversation moved as text before is trimmed by its own turns, never dropped as one', async () => {
       const first = await renderCarriedContext(rounds(1, 18), plain, roundTokens * 20);

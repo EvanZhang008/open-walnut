@@ -8,7 +8,7 @@
  * went along whole into a window it did not fit. The weights are fitted to the input tokens the Claude 5
  * models report (Haiku 5.5, Sonnet 5.6 and Opus 5.6 count alike) over source, docs, JSON, logs, diffs and prose
  * in a dozen languages; tests/core/token-estimate.test.ts holds counts to check them by. Another vendor's
- * tokenizer spends fewer: there it reads high, which only leaves the new session more room.
+ * tokenizer may spend fewer, so what fits its window is asked of carryBudget (engine-switch-context.ts).
  */
 
 /** A word (a run of ASCII letters, one camelCase part at a time) and each letter of it past the fifth. */
@@ -86,4 +86,13 @@ export function estimateTokens(text: string): number {
     prev = kind;
   }
   return Math.ceil(tokens);
+}
+
+/** The end of `text` that weighs at most `tokens`: weighed again after each cut, for its parts are not equally dense (a prose start, a JSON end). */
+export function endWithin(text: string, tokens: number): string {
+  let end = text;
+  for (let weighs = estimateTokens(end); weighs > tokens && end; weighs = estimateTokens(end)) {
+    end = end.slice(Math.ceil(end.length * (1 - (0.99 * Math.max(0, tokens)) / weighs)));
+  }
+  return end.replace(/^[\udc00-\udfff]/, '');
 }

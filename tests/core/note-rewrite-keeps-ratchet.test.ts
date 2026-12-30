@@ -215,6 +215,7 @@ describe('every hidden question and fast-model call says what its answer becomes
     'src/core/stt/compare/model-call.ts': { kind: 'own', writes: 'a voice comparison\'s verdict and cleaned copy, beside the original' },
     'src/core/task-ledger-desc.ts': { kind: 'own', writes: 'a task\'s generated one-line description for the ledger' },
     'src/core/transfer/brief.ts': { kind: 'own', writes: 'the handoff brief of a transfer' },
+    'src/core/sessions/handoff-summary.ts': { kind: 'own', writes: 'the summary a moved session starts from; the whole transcript goes along as a file' },
     'src/core/sessions/step-translate.ts': { kind: 'own', writes: 'a translation of a progress line, shown where the user reads it' },
     'src/core/sessions/voice-aside.ts': { kind: 'own', writes: 'the session\'s own spoken answer, sent to it as a notice; the person\'s message stays as sent' },
   }

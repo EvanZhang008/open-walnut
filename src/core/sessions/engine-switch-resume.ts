@@ -29,7 +29,7 @@ import { isSupersededSession } from './engine-switch-marker.js';
 import { takeoverPlace } from './engine-switch-place.js';
 import { transcriptPointer } from './transcript-pointer.js';
 import {
-  CARRY_WINDOW_SHARE, ENGINE_SWITCH_HINT, readActiveContext, renderOwnTurns, type ActiveContext,
+  carryBudget, ENGINE_SWITCH_HINT, readActiveContext, renderOwnTurns, type ActiveContext,
 } from './engine-switch-context.js';
 import { estimateTokens } from './token-estimate.js';
 
@@ -189,7 +189,7 @@ export async function planResume(args: {
   ].join(' ');
   const text = `${header}\n\n${parts.join('\n\n') || '[The other engine held no turns.]'}`;
   const tokens = estimateTokens(text);
-  const room = Math.floor(args.windowTokens * CARRY_WINDOW_SHARE);
+  const room = carryBudget(args.engine, args.windowTokens);
   if ((await contextTokens(prevCtx.messages)) + tokens > room) return { reason: 'its context and the missed turns would not fit its window' };
   return { plan: { prev, text, missedTurns, tokens }, reason: 'its history is still a prefix of the task\'s conversation' };
 }

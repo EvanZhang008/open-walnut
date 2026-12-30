@@ -74,7 +74,7 @@ import { FIRST_STEP_LINK_WAIT_MS, MOVE_LINK_WAIT_MS, noLinkWait, withLinkWait } 
 import { errClause, clause } from '../../utils/format.js';
 import { homeWritesStopped } from '../../lib/leader-clocks.js';
 import {
-  CARRY_WINDOW_SHARE, ENGINE_SWITCH_HINT, readActiveContext, readCachedContext, renderCarriedContext, toolWords, renderResumedMoveContext, targetWindowTokens,
+  carryBudget, ENGINE_SWITCH_HINT, readActiveContext, readCachedContext, renderCarriedContext, toolWords, renderResumedMoveContext, targetWindowTokens,
   owedLine, unansweredPersonWords,
 } from './engine-switch-context.js';
 import { estimateTokens } from './token-estimate.js';
@@ -1536,7 +1536,7 @@ async function prepare(task: Task, old: SessionRecord, rows: SessionRecord[], st
     ...(moveMeta ? { move: moveMeta } : {}),
     ...(!moveMeta && state.to.cwd && cwd ? { folder: { to: cwd, ...(old.cwd ? { from: old.cwd } : {}) } } : {}),
     ...(brief ? { brief } : {}), ...(summary && waiting ? { unread: waiting } : {}),
-  }, Math.floor(window * CARRY_WINDOW_SHARE));
+  }, carryBudget(engine, window));
   const { composeHinted, renderHintBlock } = await import('../hints/hint-format.js');
   // No message: no turn now. The context waits for the session's next message (stashSwitchContext),
   // unless the user's last message there got no answer: the new session answers it at once.
@@ -1547,7 +1547,7 @@ async function prepare(task: Task, old: SessionRecord, rows: SessionRecord[], st
   const lostMidTurn = !!state.from_host_lost && !turnCut && !owed && await lostInTurn(old, ctx.messages);
   const cut = (running.brief ? `\n\n${running.brief}` : state.background_cut ? `\n\n${BACKGROUND_CUT_NOTE}` : '')
     + (state.asked_person ? `\n\n${ASKED_PERSON_NOTE}` : turnCut ? `\n\n${state.move ? MOVE_TURN_CUT_NOTE : TURN_CUT_NOTE}` : '') + (lostMidTurn ? `\n\n${LOST_TURN_NOTE}` : '');
-  const budget = Math.floor(window * CARRY_WINDOW_SHARE);
+  const budget = carryBudget(engine, window);
   // One budget for everything the next message carries (review round 5: two blocks each under it
   // could pass the window together): over it, the task's transcript (written above for this
   // switch) is named instead.

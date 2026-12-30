@@ -20,12 +20,12 @@
  */
 import { cutQuote } from './user-words-readback.js';
 import type { SessionHistoryMessage, SessionHistoryTool } from '../session-history.js';
-import type { SessionRecord } from '../types.js';
+import type { SessionEngine, SessionRecord } from '../types.js';
 import { engineCaps, isAcpEngine, resolveEngine } from '../agents/engine-registry.js';
 import { log } from '../../logging/index.js';
 import { noteTranscriptLinesParsed } from '../../providers/line-parse-count.js';
 import { readChainBackwards, transcriptLinesOf, type BackLine } from './transcript-back-read.js';
-import { estimateTokens } from './token-estimate.js';
+import { endWithin, estimateTokens } from './token-estimate.js';
 import { fileSizeText, transcriptPointer, withoutFullTranscriptClaim } from './transcript-pointer.js';
 import { parseHinted } from '../hints/hint-format.js';
 import { viaJudgingHost } from './host-history-reads.js';
@@ -44,7 +44,14 @@ const CARRY_TOOL_INPUT_MAX = 20_000;
 const BACK_READ_CEILINGS = 8;
 const BACK_READ_DEADLINE_MS = 45_000;
 /** Share of the target window the carried context may take: the new session needs room to work. */
-export const CARRY_WINDOW_SHARE = 0.6;
+const CARRY_WINDOW_SHARE = 0.6;
+/** GPT models spend about two thirds of the tokens Claude does on the same text (measured; at most 0.79 over code, JSON, logs and Chinese). */
+const GPT_TOKENS_PER_CLAUDE_TOKEN = 0.8;
+
+/** What the carried context may weigh, as estimateTokens counts it (Claude's tokens), to fit `engine`'s window of `windowTokens`. */
+export function carryBudget(engine: SessionEngine | undefined, windowTokens: number): number {
+  return Math.floor((windowTokens * CARRY_WINDOW_SHARE) / (resolveEngine(engine) === 'codex' ? GPT_TOKENS_PER_CLAUDE_TOKEN : 1));
+}
 
 export interface ActiveContext {
   messages: SessionHistoryMessage[];
@@ -396,9 +403,8 @@ async function piecesOf(messages: readonly SessionHistoryMessage[], unread?: str
 function newestPart(piece: Piece, tokens: number): Piece {
   const label = /^### .*\n/.exec(piece.text)?.[0] ?? '';
   const body = piece.text.slice(label.length);
-  const share = Math.min(1, tokens / Math.max(1, estimateTokens(body)));
-  if (share === 1) return piece;
-  const tail = body.slice(Math.floor(body.length * (1 - share))).replace(/^[\udc00-\udfff]/, '');
+  const tail = endWithin(body, tokens);
+  if (tail === body) return piece;
   return { ...piece, text: `${label}[... the start of this message was cut to fit]\n${tail}` };
 }
 /** A message that does not fit whole goes in part when at least this many tokens are left for it. */
@@ -472,14 +478,13 @@ export async function renderCarriedContext(
   const pinned = pieces.filter((p) => p.pinned);
   const rest = pieces.filter((p) => !p.pinned);
   const headText = pinned.map((p) => p.text).join('\n\n');
-  const fixed = 500; // the header and the notes
+  const fixed = 1_000; // the header and the notes
   let headKept = headText;
   let budget = budgetTokens - fixed - estimateTokens(headText);
   const summaryCut = budget < 0;
   if (summaryCut) {
     // The summary alone is over: keep its newest part.
-    const share = Math.max(0, budgetTokens - fixed) / Math.max(1, estimateTokens(headText));
-    headKept = `[... the start of the summary was cut to fit]\n${headText.slice(Math.floor(headText.length * (1 - share)))}`;
+    headKept = `[... the start of the summary was cut to fit]\n${endWithin(headText, budgetTokens - fixed)}`;
     budget = 0;
   }
   let first = rest.length;
