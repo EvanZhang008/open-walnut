@@ -6,8 +6,8 @@
  * The card shows only what he has not seen: the node's answers he has not reacted to that its
  * summary did not supersede, under that summary; what he already knew is gone from it (2026-11-01, the user: "I replied from the
  * first one to the ninth, so why still show the first to the eighth?"). The whole conversation
- * stays one click away. He knows an answer once he reacted after it: wrote again in
- * the thread, the node marked it known after he reacted elsewhere (`known`, checked by the
+ * stays one click away. He knows an answer once he reacted to it: wrote on the card that had drawn it,
+ * the node marked it known for words of his in the chat it names (`known`, checked by the
  * model), or he acknowledged the thread. Silence is not knowing ("I had not replied ... so clearly
  * I had not acknowledged it").
  *
@@ -19,21 +19,21 @@
  * Pure, shared by the web view (@open-walnut/thread-view) and the node's cleanup reminder.
  */
 import { reachedAt, replyStanding, summaryAt, summaryBehindHim } from './thread-reply-standing.js';
-import { answerIsDescription, carriedNote, descriptionOf, earlierNoteOf, joinedNote, noteSeen, mayHaveHost, replyDescription, replyKeyOf, replyWithNote, summaryHost, unsaidOf } from './thread-reply-view.js';
+import { answerIsDescription, carriedNote, descriptionOf, earlierNoteOf, noteSeen, mayHaveHost, replyDescription, replyKeyOf, replyWithNote, summaryHost, unsaidOf } from './thread-reply-view.js';
 import { cardEntriesOf, type CardEntry } from './thread-card-entries.js';
 import { handedWorkNow, type HandedWorkOf } from './handed-work-read.js';
 import { answeredSince } from './answered-since.js';
 import { answeredUpTo, asksAnswer, heldBeforeSwitch, heldForHisAct, heldOpen, holdReplaced, holdingAckRead, isInterim, personsReply, unreadReplyOf, waitsForAnswer } from './thread-answer-facts.js';
 import { toldWaits } from './still-waits.js';
 import { answerReplacedInRequests } from './thread-answer-replaced.js';
-import { freezeKept, isReadOnlyThread, keptReadsSwitch, keptSwitchesKey, markReadOnly } from './thread-kept.js';
+import { freezeKept, isReadOnlyThread, keptSwitchesKey, markReadOnly } from './thread-kept.js';
 import { switchEpoch } from '../switch-epoch.js';
 export { setAnswerReplacedRead } from './thread-answer-replaced.js';
 import { NO_ANSWER_YET } from './thread-card-words.js';
 import { waitsByMark } from './decision-mark.js';
 import { oneReplyOf } from './one-reply.js';
 import { openerAnswered } from './opener-answered.js';
-import { boxAskWaits, choiceReadsRead, readsNothingOnItsThread, replyCardRead, statusReads } from './reads-nothing.js';
+import { boxAskWaits, choiceReadsRead, readTo, replyCardRead, statusReads } from './reads-nothing.js';
 import { joinedCardAt, newestChoice, olderUnreadPossible, onCardAtChoice } from './choice-card-at.js';
 import { markedAnswer, answerTo, cardSays } from './thread-said.js';
 // The card is the conversation (phase 2): its unread entries, oldest first.
@@ -43,30 +43,10 @@ export { BARE_HOLD_MAX, HELD_READ_BY_HIM_KEY, actMarked, answerForHim, bareHold,
 export { toldWaits } from './still-waits.js';
 /** Whether Threads are on, from the config's flags, so the reply is the card (the web asks this; the server asks keeps-threads.ts threadsOnNow). */
 export { replyIsCardIn, replyIsCardWith } from './thread-reply-view.js';
-export { LIVE_SEND_MS, boxAskWaits, readsNothing, readsNothingOnItsThread, sentLive, setChoiceReadsRead, setEachMessageRead, setReadsNothingRead, typedInBox, typedOnItsCard } from './reads-nothing.js';
+export { LIVE_SEND_MS, boxAskWaits, readTo, readsNothing, sentLive, setChoiceReadsRead, setEachMessageRead, setReadsNothingRead, typedInBox, typedOnItsCard } from './reads-nothing.js';
 
 // Whether his last message has its reply is one rule of its own (thread-reply-standing.ts).
 export { hisLastUnanswered, replyStanding, summaryAt, summaryBehindHim } from './thread-reply-standing.js';
-
-/**
- * Could his message sent at `hisAt` come after reading the node's words (an answer, its first
- * post)? Only when he had the time to read them: READ_CHARS_PER_SECOND characters a second, at least
- * READ_MIN_MS, counted from when the words were done. Unsure is unread (2026-11-21, the user: "最恶心
- * 的是什么？我没看，但是你把它给我 mark 了"): 17% of the automatic read marks on his Walnut VP came
- * from a message he sent seconds after a long answer, typed or dictated while it was still being
- * written. One rule for every place that takes a later message of his as having read what came
- * before it: exchangesOf, recordReaction, reactedSince and the node's known mark
- * (tests/core/org/thread-read-time.test.ts lists them). His own Acknowledge, known or close needs no time.
- */
-export const READ_CHARS_PER_SECOND = 25;
-export const READ_MIN_MS = 2_000;
-
-/** How long reading `text` takes him at least, in ms. */
-export function readMsFor(text: string | undefined): number {
-  // Code points; with no surrogate pair in it a string's length is that, read with no copy (the list read, M6).
-  const n = !text ? 0 : /[\uD800-\uDBFF]/.test(text) ? Array.from(text).length : text.length;
-  return Math.max(READ_MIN_MS, Math.ceil((n / READ_CHARS_PER_SECOND) * 1000));
-}
 
 /**
  * The moment he could first see `word` (an answer, a first post): the later of its own time and
@@ -77,35 +57,6 @@ export function readMsFor(text: string | undefined): number {
  */
 export function seenFrom(word: { at: string; filedAt?: string }): string {
   return word.filedAt && word.filedAt > word.at ? word.filedAt : word.at;
-}
-
-let timeReads: () => boolean = () => true;
-keptReadsSwitch(() => timeReads());
-/**
- * `fn` (synchronous: one that answers with a promise is no argument of it) with the time rule off: no message of his reads anything by when it came (readAfter), so what is still
- * read is read by a record. For the step that gives a mark to what only this rule reads (thread-read-by-time.ts). A reading
- * kept with the rule on never answers here, nor one of here after: the rule is in the kept key, and one read's memo is put aside.
- */
-export function withoutTimeRule<T>(fn: () => T extends PromiseLike<unknown> ? never : T): T {
-  const was = timeReads, prev = memo;
-  timeReads = () => false;
-  memo = null;
-  try { return fn(); } finally { timeReads = was; memo = prev; }
-}
-
-/**
- * His message at `hisAt` came long enough after `word` to have read it. `word.filedAt`: when this
- * leader filed an answer (thread-answer-write.ts ThreadAnswer.filedAt); the later of it and `at`
- * counts, so an answer attached after his message, or written on a host whose clock runs behind, is
- * never read by it. Absent: `at` alone, as before. Pure.
- */
-export function readAfter(word: { at: string; text?: string; filedAt?: string }, hisAt: string | null | undefined): boolean {
-  if (!hisAt || !timeReads()) return false;
-  const filed = word.filedAt ? Date.parse(word.filedAt) : NaN;
-  const a = Math.max(Date.parse(word.at), Number.isFinite(filed) ? filed : -Infinity);
-  const h = Date.parse(hisAt);
-  if (!Number.isFinite(a) || !Number.isFinite(h)) return hisAt > seenFrom(word);
-  return h - a >= readMsFor(word.text);
 }
 
 /** What the view reads of a message (threads-model.ts ThreadMessage, or the web's copy of it). */
@@ -139,6 +90,8 @@ export interface ViewMessage {
   delivery?: { state: string; seen?: string; by?: string; via?: string };
   /** Where it came from (threads-model.ts ThreadVia): a letter's answer is not words he typed (unreadReplyOf); a Follow up is his receipt on its card (reads-nothing.ts typedOnItsCard). */
   via?: string;
+  /** How far the card he typed it on had drawn (threads-model.ts ThreadMessage.drewTo; reads-nothing.ts readTo). */
+  drewTo?: string;
   /** The thread a merge brought it from (threads-model.ts ThreadMessage.mergedFrom): typed on that card, not this one. */
   mergedFrom?: string;
   /** When it did (ThreadMessage.mergedAt). */
@@ -342,18 +295,13 @@ export function readsAsReaction(m: Pick<ViewMessage, 'joined'>): boolean {
 }
 
 /**
- * A message of his that says he read what came before it in its thread (the answers, the first post,
- * the summary): his word there (readsAsReaction), and not one that reads nothing there
- * (reads-nothing.ts readsNothingOnItsThread: a message typed in
- * the chat that is not a plain reaction, filed `readsNothing`; 2026-12-03, the user, paraphrased: q1,
- * q2, q3 show a1, a2, a3, each to acknowledge or act on). A Follow up he typed on this thread's card is
- * his receipt for what the card showed then, its stored mark too (2026-12-04): the time rule
- * (readAfter) still leaves an answer that came after it, or seconds before it, unread. The mark is
- * read only while the switch is in force: data written before it, or read with it off, reads as
- * before. The ONE per-thread reading of a receipt (tests/core/org/thread-reaction-readers-guard.test.ts). Pure.
+ * A message of his that says he read what came before it in its thread (the answers, the first post, the summary): his word there
+ * (readsAsReaction), typed on this thread's card, so it reads what that card had drawn (reads-nothing.ts readTo). What it read is
+ * marked when it is filed (threads-model.ts recordReaction), and every reader goes by the mark. The ONE per-thread reading of a
+ * receipt (tests/core/org/thread-reaction-readers-guard.test.ts). Pure.
  */
-export function readsWhatCameBefore(m: Pick<ViewMessage, 'joined' | 'readsNothing' | 'via' | 'delivery' | 'mergedFrom' | 'notLive'>): boolean {
-  return readsAsReaction(m) && !readsNothingOnItsThread(m);
+export function readsWhatCameBefore(m: Pick<ViewMessage, 'at' | 'joined' | 'via' | 'delivery' | 'mergedFrom' | 'notLive' | 're' | 'inBox' | 'chose' | 'drewTo'>): boolean {
+  return readsAsReaction(m) && readTo(m) !== '';
 }
 
 /** A join is checked within this time by the node's status answers; past it, his words show on the card unchecked (never as a reaction). */
@@ -539,17 +487,10 @@ function exchangesOfNow<M extends ViewMessage>(t: ViewThread<M>): ThreadExchange
   const ackedByHim = t.closed?.by === 'human';
   if (t.opener) {
     const o = t.opener;
-    out.push({ n: 0, messages: [], opener: o, known: hisOpener(o) || ackedByHim || (!!t.ackedAt && t.ackedAt >= o.at) || t.entriesRead?.opener === o.at || openerAnswered(t) || readAfter(o, t.reactedAt) || t.messages.some((m) => readsWhatCameBefore(m) && readAfter(o, m.at)) });
+    out.push({ n: 0, messages: [], opener: o, known: hisOpener(o) || ackedByHim || (!!t.ackedAt && t.ackedAt >= o.at) || t.entriesRead?.opener === o.at || openerAnswered(t) });
   }
-  // Read once per thread, not once per exchange (review round 1 of 2026-12-06, M6): whether any
-  // message carries a read time, and from each place on the newest message of his that reads what
-  // came before it (readAfter only grows with his time, so the newest one decides `later`).
+  // Whether any message carries a read time: read once per thread, not once per exchange (review round 1 of 2026-12-06, M6).
   const anyRead = t.messages.some((m) => m.readAt);
-  const reactsFrom: string[] = new Array(t.messages.length + 1).fill('');
-  for (let k = t.messages.length - 1; k >= 0; k--) {
-    const m = t.messages[k]!;
-    reactsFrom[k] = readsWhatCameBefore(m) && m.at > reactsFrom[k + 1]! ? m.at : reactsFrom[k + 1]!;
-  }
   let n = 1;
   let i = 0;
   while (i < t.messages.length) {
@@ -581,7 +522,6 @@ function exchangesOfNow<M extends ViewMessage>(t: ViewThread<M>): ThreadExchange
     const owner = answer && answer !== markedAnswer(first) ? messages.find((m) => sameAnswer(markedAnswer(m), answer)) ?? first : first;
     // On this card since: what he did here before it came never read it (joinedCardAt).
     const joined = joinedCardAt(owner);
-    const later = !!answer && !!reactsFrom[j] && readAfter(answer, reactsFrom[j]) && reactsFrom[j]! > joined;
     const read = messages.some((m) => !!answer && !!m.readAt && m.readAt >= seenFrom(answer));
     const marked = !t.reactedAt && !anyRead && knownThrough >= i
       && (!t.known?.at || !answer || t.known.at >= seenFrom(answer)) && (!joined || (t.known?.at ?? '') > joined);
@@ -598,10 +538,9 @@ function exchangesOfNow<M extends ViewMessage>(t: ViewThread<M>): ThreadExchange
     // Every later one is read by exactly the rules above, as an answer is.
     const passed = !!answer && isInterim(owner) && holdingAckRead() && heldBeforeSwitch(answer);
     // Holding words with real words (heldForHisAct): read only by his own act on their box, its read
-    // mark (written only for such an act), his Acknowledge or close of the card; never by a later message
-    // of his elsewhere (`later`) nor the node's known mark (`marked`).
+    // mark (written only for such an act), his Acknowledge or close of the card; never by the node's known mark (`marked`).
     const hisActOnly = !!answer && heldForHisAct(answer);
-    const known = !!answer && (hisActOnly ? read || ackedByHim || beforeAck || replaced : later || read || ackedByHim || marked || beforeAck || replaced || passed);
+    const known = !!answer && (hisActOnly ? read || ackedByHim || beforeAck || replaced : read || ackedByHim || marked || beforeAck || replaced || passed);
     out.push({ n, messages, ...(answer ? { answer } : {}), known });
     n += messages.length;
     i = j;
@@ -997,9 +936,9 @@ export function choiceLeftUnread<M extends ViewMessage>(t: ViewThread<M> & { clo
   return out;
 }
 
-/** The reaction receipt survives splitting out the follow-up; older files infer it from his messages. */
+/** How far he had read this thread when he last reacted on its card (readTo). It survives splitting out his message (`reactedAt`). */
 export function threadReactionAt(t: ViewThread): string {
-  return t.messages.reduce((last, m) => readsWhatCameBefore(m) && m.at > last ? m.at : last, t.reactedAt ?? '');
+  return t.messages.reduce((last, m) => readsWhatCameBefore(m) && readTo(m) > last ? readTo(m) : last, t.reactedAt ?? '');
 }
 
 /**
@@ -1018,33 +957,6 @@ export function lineWordsSinceAck(t: ViewThread): boolean {
 }
 
 /**
- * The words of the summary his reaction must have had time to read: the whole summary, its earlier
- * note included (a note most often keeps a result he has not seen), except where a merge marked the
- * note as holding only words he had read or progress (`seenNote`, the digest of the `reply` it wrote:
- * thread-merge-carry.ts): there its own words alone, so a note a merge adds under a summary he read
- * does not make it unread again (2026-12-06 review: his "thanks" 8 s after a 130-character result read
- * it; the same card with a 200-character progress note under it read as unread). No mark, or one a
- * later write left behind: the whole text, as before.
- *
- * One verdict on both shapes a thread comes in (2026-12-07): the stored one keeps its note inside
- * `reply`; the one a client is sent (thread-reply-view.ts drawnSummary) has `reply` the summary alone
- * and the note in `replyEarlier`, its mark (when it holds) rebased onto that `reply`. Both are read as
- * the one text the same join builds (joinedNote): the summary's own words, then its note, the one kept
- * beside it (earlierNoteOf: a client's copy, or a reply's part stored with its note whole, as the card
- * draws it) or else the one inside `reply`, so the text is identical for a thread and for
- * drawnSummary(thread) (review of 2026-12-07: the stored text kept its nested earlier labels and its
- * own label, the client's did not, 1 to 79 characters apart). A summary with no note, or a note alone,
- * is its `reply`. Every reader of "is the summary unread" asks this, never `reply` alone
- * (tests/core/org/summary-read-text-guard.test.ts). Pure.
- */
-export function summaryReadText(t: Pick<ViewThread, 'reply' | 'replyEarlier' | 'replyKey' | 'seenNote'>): string {
-  const { head, note } = carriedNote(t);
-  if (noteSeen(t)) return head;
-  const kept = earlierNoteOf(t) ?? note;
-  return kept && head ? joinedNote(head, kept) : cardSays(t)?.text ?? '';
-}
-
-/**
  * The summary is unread and no unread reply on the card says it (none is there, or the summary is the
  * node's own update): only an answered card shows it, in working it would leave his sight. Pure.
  */
@@ -1052,7 +964,7 @@ export function shownOnlyAnswered(t: ViewThread & { closed?: unknown }): boolean
   return summaryUnread(t) && (!hasUnreadReply({ ...t, state: 'working' }) || joinedNoteUnread(t) || !summaryHost(t, exchangesOf(t), NONE, true));
 }
 
-/** The summary is newer than what he read of it: his reaction after he could read it, or his own Acknowledge. Pure. */
+/** The summary has no mark that he read it: its own, which his reply on the card writes too (threads-model.ts recordReaction), or his press on the whole card after it. Pure. */
 export function summaryUnread(t: ViewThread): boolean {
   const hit = memo?.unread.get(t);
   if (hit !== undefined) return hit;
@@ -1072,17 +984,13 @@ function summaryUnreadNow(t: ViewThread): boolean {
   if (host) return (!host.known && !isInterim(host)) || joinedNoteUnread(t);
   // His own words (what he answered a letter or a Board choice with) are never his to read: a node's note they carry still is.
   if (t.reply_by === 'human' && !carriedNoteText(t)) return false;
-  // A summary no answer holds (the node's own update) is read only by him: its own Acknowledge, a
-  // whole-card press or his reaction after it; reading a later answer never reads it (review round 1
-  // of 2026-12-06, M1).
+  // A summary no answer holds (the node's own update) is read only by him: its own mark or a
+  // whole-card press; reading a later answer never reads it (review round 1 of 2026-12-06, M1).
   // What he did here before a merge brought it never read it.
-  const reaction = onSummarySince(t, threadReactionAt(t));
   const summary = summaryAt(t);
-  // His reaction reads the summary only when it came after he could read it (readAfter); his own
-  // Acknowledge (a human known mark) always does.
-  const reacted = summary && cardSays(t)?.text.trim() && !readAfter({ at: summary, text: summaryReadText(t) }, reaction) ? '' : reaction;
-  const summaryRead = t.known?.by === 'human' && onSummarySince(t, t.known.at) > reacted ? t.known.at! : reacted;
-  // He acknowledged this description on its own (its box): read while it is still the one of that time.
+  // His press on the whole card reads it: his known mark, or his Acknowledge.
+  const summaryRead = onSummarySince(t, [t.known?.by === 'human' ? t.known.at : '', t.ackedAt ?? ''].sort().pop());
+  // Its own mark (its box, or his reply on the card that drew it): read while it is still the one of that time.
   if (summary && t.entriesRead?.description === summary) return false;
   return !!(cardSays(t)?.text.trim() && summary && summary > summaryRead && (t.replyAt || !t.known && !t.reactedAt) && !lineWordsSinceAck(t));
 }
@@ -1110,8 +1018,7 @@ export function joinedNoteUnread(t: ViewThread): boolean {
   const joined = summaryJoinedAt(t);
   const note = joined && !noteSeen(t) ? carriedNoteText(t) : undefined;
   if (!note || t.entriesRead?.description === summaryAt(t)) return false;
-  const since = onSummarySince(t, threadReactionAt(t));
-  return !readAfter({ at: joined, text: note }, since) && !(t.known?.by === 'human' && !!onSummarySince(t, t.known.at));
+  return !(t.known?.by === 'human' && !!onSummarySince(t, t.known.at));
 }
 
 /** Real words after his reaction, not a state, title, task link or move, nor a line's words on what he acknowledged. */

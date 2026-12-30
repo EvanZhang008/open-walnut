@@ -5,14 +5,11 @@
  * web/src/components/org/reads-nothing-switch.ts).
  *
  * Two questions, one place (tests/core/org/thread-reaction-readers-guard.test.ts lists every reader):
- *  - readsNothingOnItsThread: on its own thread. A Follow up he typed on that thread's card
- *    (typedOnItsCard) is his receipt for the answers the card showed when he sent it, whatever its
- *    words (2026-12-04, the user replied under an answer and the card came back with that answer
- *    still to acknowledge): he typed in the box right under them. A message typed in the chat that
- *    Walnut filed into the thread keeps the mark: it reads nothing there by itself (the agent's word that
- *    it goes on from the last answer reads that one: thread-goes-on.ts). The time rule stays the
- *    caller's (thread-view.ts readAfter): an answer filed after, or seconds before, his message is
- *    still unread, so three questions typed before any answer came leave three answers to read.
+ *  - readTo: on its own thread. A Follow up he typed on that thread's card (typedOnItsCard) is his
+ *    receipt for what the card had drawn when he sent it, whatever its words: he typed in the
+ *    box right under them. A message typed in the chat had no card before it: it reads nothing
+ *    there by itself (the agent's word that it goes on from the last answer reads that one:
+ *    thread-goes-on.ts), so three questions typed before any answer came leave three answers to read.
  *  - readsNothing: on the node's other threads. A Follow up on one card is no receipt for another.
  * A message he typed in one box of its card (typedInBox, threads_box_input) never reads more than that
  * box, whatever happened to the box since (a split took it, the send's box was refused, the switch
@@ -21,16 +18,13 @@
  * Every box follow-up is stored with `notLive` too, so the release before reads it as no receipt.
  * Which card he typed under is unsure for a Follow up not sent live (sentLive: a drained or
  * after-the-fact filing, or a send older on arrival than LIVE_SEND_MS): his card may have shown an
- * older thread, so it keeps the mark there too. Unsure is unseen (2026-12-05 review, S1).
+ * older thread, so it reads nothing there, unless it says how far that card went (`drewTo`). Unsure is
+ * unseen (2026-12-05 review, S1).
  * Which clock decides: this leader's. Each answer carries when the leader filed it
- * (thread-answer-write.ts ThreadAnswer.filedAt) beside its transcript time, and the time rule reads the
- * later of the two (thread-view.ts readAfter): an answer attached after his Follow up, or a host
- * clock behind the leader's, never reads as one he had read. His message's `at` is the leader's
- * receipt for a live send.
- * The stored mark is never rewritten: a follow-up filed with it before 2026-12-04 reads by this rule
- * at every read (thread-view.ts readsWhatCameBefore), so an older leader or a replica reading the same
- * file keeps working, as it did with the mark. Pure but for that reader; the web bundles it through
- * thread-view.ts.
+ * (thread-answer-write.ts ThreadAnswer.filedAt) beside its transcript time, and the later of the two
+ * counts (thread-view.ts seenFrom): an answer attached after his Follow up, or a host clock behind the
+ * leader's, never reads as one he had read. His message's `at` is the leader's receipt for a live send.
+ * Pure but for that reader; the web bundles it through thread-view.ts.
  */
 import { asksAnswer, personsReply } from './thread-answer-facts.js';
 import { reachedAt, replyStanding, type StandingThread } from './thread-reply-standing.js';
@@ -147,11 +141,18 @@ export function sentLive(m: { notLive?: boolean }): boolean {
 }
 
 /**
- * `m` reads nothing before it on its own thread: filed so (readsNothing), and not a Follow up he typed
- * on that thread's card (typedOnItsCard) and sent live (sentLive). An act on one box (readsOneBox): nothing, ever.
+ * What stood on a card when he wrote or pressed `by` there: all the server had filed (`filed`) by the newest message it had drawn
+ * (ThreadMessage.drewTo), or, from a client that says none (the phone), by the time his act came. The one comparison of every
+ * reader of his act, by record: how long the words are, or how long he had for them, plays no part (2026-12-29). Pure.
  */
-export function readsNothingOnItsThread(m: { readsNothing?: boolean; notLive?: boolean } & TypedWhere): boolean {
-  return readsOneBox(m) || (readsNothing(m) && !(typedOnItsCard(m) && sentLive(m)));
+export const stoodThen = (filed: string, by: { at: string; drewTo?: string }): boolean => filed <= (by.drewTo ?? by.at);
+
+/**
+ * How far his message `m` reads its own thread: as far as the card he typed it on had drawn (stoodThen). '' for one that reads
+ * nothing there: typed in the chat, in one box alone (readsOneBox), or on a card that may have been an older one (sentLive). Pure.
+ */
+export function readTo(m: { at: string; drewTo?: string; notLive?: boolean } & TypedWhere): string {
+  return typedOnItsCard(m) && !readsOneBox(m) && (m.drewTo !== undefined || sentLive(m)) ? m.drewTo ?? m.at : '';
 }
 
 /** A message as boxAskWaits reads it. */

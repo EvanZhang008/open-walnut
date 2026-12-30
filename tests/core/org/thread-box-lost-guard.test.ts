@@ -28,7 +28,7 @@ import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { emptyThreads, fileMessage, mergeThreads, moveThreadIn, normalizeThreads, setAnswers, splitThreadMessage, updateThread, type OrgThread, type ThreadMessage, type ThreadsFile } from '../../../src/core/org/threads-model.js'
 import { cardView } from '../../../src/core/org/thread-view.js'
-import { readsNothingOnItsThread, typedOnItsCard } from '../../../src/core/org/reads-nothing.js'
+import { readTo, typedOnItsCard } from '../../../src/core/org/reads-nothing.js'
 import { personsReply } from '../../../src/core/org/thread-answer-facts.js'
 import { blankComments, sourceLiterals } from '../../helpers/source-literals.js'
 
@@ -44,7 +44,7 @@ const roundTrip = (f: ThreadsFile, node = NODE): ThreadsFile => normalizeThreads
 
 /**
  * The release before's reading of a message on its own thread (trunk a77fd9572c, reads-nothing.ts
- * readsNothingOnItsThread with its typedOnItsCard, which knows no box): with threads_reply_is_card in force.
+ * readTo with its typedOnItsCard, which knows no box): with threads_reply_is_card in force.
  */
 function prevRelease(m: ThreadMessage): boolean {
   const typedOnItsCardBefore = m.via === 'follow-up' && personsReply(m) && !m.mergedFrom
@@ -67,7 +67,7 @@ function readsNothingAnywhere(f: ThreadsFile, mid: string): ThreadMessage {
   expect(m, 'his box message is still somewhere').toBeTruthy()
   expect(m.inBox, 'typed in a box: the mark stays').toBe(true)
   expect(typedOnItsCard(m)).toBe(false)
-  expect(readsNothingOnItsThread(m)).toBe(true)
+  expect(readTo(m)).toBe('')
   expect(prevRelease(m), 'the release before reads it as no receipt (notLive)').toBe(true)
   return m
 }
@@ -169,8 +169,8 @@ describe('a message typed in one box never reads more than that box', () => {
 
   it('the stored marks alone do it, on this release and the one before, switch on or off', () => {
     const m = { id: 'tm-aaaaaaaaaaaa', at: at(5), text: 'How deep?', via: 'follow-up', inBox: true, notLive: true, readsNothing: true } as ThreadMessage
-    expect(readsNothingOnItsThread(m)).toBe(true)
-    expect(readsNothingOnItsThread(m)).toBe(true)
+    expect(readTo(m)).toBe('')
+    expect(readTo(m)).toBe('')
     expect(prevRelease(m)).toBe(true)
     // The release before reads a box message WITHOUT notLive as a receipt: why every box follow-up stores it.
     expect(prevRelease({ ...m, notLive: undefined } as ThreadMessage)).toBe(false)

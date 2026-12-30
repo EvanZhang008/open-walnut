@@ -25,7 +25,7 @@ import { readThreads } from '../../src/core/org/threads-store.js'
 import { cardStopEnd } from '../../src/core/org/reply-card-stop.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
 import { cardTagLine } from '../../src/lib/card-tag.js'
-import { type Asked, cardOf, cliAnswers, cliTakes, flow, of, questionAfter, readTime, say, setTag, startFlow, stopFlow, stopHook, turnEnds } from '../helpers/reply-card-flow.js'
+import { type Asked, cardOf, cliAnswers, cliTakes, flow, of, questionAfter, say, setTag, startFlow, stopFlow, stopHook, turnEnds } from '../helpers/reply-card-flow.js'
 
 const SID = '5e55104a-0000-4000-8000-00000000901e'
 let taskId = ''
@@ -83,8 +83,6 @@ describe('his message on a new subject after answered threads: no turn is sent b
       for (const id of [fence, seeds, gate]) expect(of(threads, id)?.messages[0].answer?.text, id).toBeTruthy()
     }, { timeout: 20_000, interval: 500 })
     for (const id of [fence, seeds, gate]) expect(of((await readThreads(taskId)).threads, id)).toMatchObject({ state: 'answered', titled: true })
-    // The answers were attached by that read (ThreadAnswer.filedAt, now): he reads them before he writes again (thread-view.ts READ_MIN_MS).
-    await readTime('Inward: the path outside is narrow.')
   }, 90_000)
 
   it('the hook holds nothing, and the question of that turn asks no reaction: his words on a new subject read none of the answers before', async () => {
@@ -97,7 +95,7 @@ describe('his message on a new subject after answered threads: no turn is sent b
     // (reads-nothing.ts); a session that sees one says so itself (seen= on its card line).
     for (const title of ['Orchard fence height', 'First seeds to sow', 'Gate swing']) {
       expect(saidOf(q.prompt, title), title).toBeTruthy()
-      expect(saidOf(q.prompt, title), title).not.toContain('he wrote elsewhere')
+      expect(saidOf(q.prompt, title), title).not.toContain('he wrote since')
     }
     expect(q.prompt).not.toContain('FOR_USER_THREAD_SEEN')
     // The thread this turn's line spoke for is not asked about.
@@ -130,7 +128,7 @@ describe('his message on a new subject after answered threads: no turn is sent b
     flow.statusAnswer = WORKING
     const { hook, q } = await newSubject('Next: what goes in the cold frame?', 'Lettuce, from February.', 'Cold frame crops')
     expect(hook).toEqual({})
-    for (const title of ['First seeds to sow', 'Gate swing']) expect(saidOf(q.prompt, title), title).not.toContain('he wrote elsewhere')
+    for (const title of ['First seeds to sow', 'Gate swing']) expect(saidOf(q.prompt, title), title).not.toContain('he wrote since')
     expect(q.prompt).not.toContain('FOR_USER_THREAD_SEEN')
   }, 40_000)
 

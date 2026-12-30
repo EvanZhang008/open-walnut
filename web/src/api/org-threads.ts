@@ -42,7 +42,7 @@ export interface OrgThreadMessage {
     part?: boolean; interim?: boolean
     /** Beside `interim`: the reply handed his request on, to these tasks (src/core/org/thread-handed-on.ts); empty when none is known. */
     handedTo?: string[]
-    /** When the leader filed it (src/core/org/thread-answer-write.ts ThreadAnswer.filedAt): the time rule reads the later of it and `at`. */
+    /** When the leader filed it (src/core/org/thread-answer-write.ts ThreadAnswer.filedAt): the later of it and `at` counts (thread-view.ts seenFrom). */
     filedAt?: string
   };
   readAt?: string;

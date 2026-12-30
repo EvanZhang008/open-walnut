@@ -39,11 +39,11 @@ const OLD_WORDS = `${OPENING} The garlic is not up yet.`
 const NEW_WORDS = `${OPENING} The garlic shows its first shoots.`
 const EMPTY: ReadonlySet<string> = new Set()
 
-type Msg = { id: string; at: string; text: string; answer?: { at: string; text: string; filedAt?: string } }
+type Msg = { id: string; at: string; text: string; readAt?: string; answer?: { at: string; text: string; filedAt?: string } }
 function thread(messages: Msg[]): OrgThread {
   return {
     id: T_ID, title: 'Bed 3', titled: true, state: 'answered', createdAt: at(120), updatedAt: at(1),
-    messages: messages.map((m) => ({ id: m.id, at: m.at, text: m.text, via: 'chat', sid: SID, ...(m.answer ? { answer: { ...m.answer, part: true, sid: SID } } : {}) })),
+    messages: messages.map((m) => ({ id: m.id, at: m.at, text: m.text, via: 'chat', sid: SID, ...(m.readAt ? { readAt: m.readAt } : {}), ...(m.answer ? { answer: { ...m.answer, part: true, sid: SID } } : {}) })),
   } as unknown as OrgThread
 }
 const saved = (rowAt: string) => ({ at: rowAt, streaming: false })
@@ -76,15 +76,16 @@ describe('which answer a chat card acknowledges', () => {
   })
 
   it('two answers of one thread with the same opening at different times: each row finds its own', () => {
-    const t = thread([
-      { id: 'tm-00000000ab11', at: at(40), text: 'How is bed 3?', answer: { at: at(39), text: OLD_WORDS } },
-      { id: 'tm-00000000ab12', at: at(20), text: 'And bed 3 now?', answer: { at: at(19), text: NEW_WORDS } },
+    const t = (read: object) => thread([
+      { id: 'tm-00000000ab11', at: at(40), text: 'How is the tulip bed?', answer: { at: at(39), text: OLD_WORDS }, ...read },
+      { id: 'tm-00000000ab12', at: at(20), text: 'And the tulip bed now?', answer: { at: at(19), text: NEW_WORDS } },
     ])
-    const first = partAnswerOf(t, EMPTY, NOW, saved(at(39)), closedPart(OLD_WORDS))
-    const second = partAnswerOf(t, EMPTY, NOW, saved(at(19)), closedPart(NEW_WORDS))
-    // Each row's own box: the older answer is behind Earlier on the list's card, so it has no Acknowledge
-    // there either; it never takes the newer one's.
-    expect(first).toEqual({ box: 'tm-00000000ab11', ack: null })
+    const first = partAnswerOf(t({}), EMPTY, NOW, saved(at(39)), closedPart(OLD_WORDS))
+    const second = partAnswerOf(t({}), EMPTY, NOW, saved(at(19)), closedPart(NEW_WORDS))
+    // Each row's own box: the older answer, which his next words in the chat did not read, never takes the newer one's.
+    expect(first).toEqual({ box: 'tm-00000000ab11', ack: { id: 'tm-00000000ab11', at: at(39) } })
+    // Read, it is behind Earlier on the list's card, with no Acknowledge there either.
+    expect(partAnswerOf(t({ readAt: at(20) }), EMPTY, NOW, saved(at(39)), closedPart(OLD_WORDS))).toEqual({ box: 'tm-00000000ab11', ack: null })
     expect(second).toEqual({ box: 'tm-00000000ab12', ack: { id: 'tm-00000000ab12', at: at(19) } })
   })
 

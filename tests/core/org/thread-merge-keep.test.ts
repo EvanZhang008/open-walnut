@@ -156,10 +156,10 @@ describe('words of a card out of his sight never go above a result on a card he 
 })
 
 describe('words a merge brings never make a summary he read unread again', () => {
-  // He wrote "thanks" 8 s after a 130-character result: read. 200 characters that join it must not undo that.
+  // His "thanks" on the card read the result. 200 characters that join it must not undo that.
   const SHORT = 'The soil test is back: pH 6.4, low in potassium. Add wood ash to the tomato bed before planting, about two cups per square metre.'
   const thanks = new Date(Date.parse(at(10)) + 8000).toISOString()
-  const read = (o: Partial<OrgThread>) => card('th-b0b0b0b0b0d1', { reply: SHORT, replyAt: at(10), reply_by: BY, reactedAt: thanks, messages: [{ id: 'tm-0000000000a1', at: thanks, text: 'thanks', via: 'chat' }] as OrgThread['messages'], ...o })
+  const read = (o: Partial<OrgThread>) => card('th-b0b0b0b0b0d1', { reply: SHORT, replyAt: at(10), reply_by: BY, reactedAt: thanks, entriesRead: { description: at(10) }, messages: [{ id: 'tm-0000000000a1', at: thanks, text: 'thanks', via: 'chat' }] as OrgThread['messages'], ...o })
   it('two cards the node opened (a status merge): older progress joins it, still read', () => {
     const into = read({ opener: POST })
     expect(summaryUnread(into)).toBe(false)
@@ -231,14 +231,14 @@ it('with the moving first post on top the newest line stays (the kept card\'s wh
 
 // ---- Round 2 of the review: the reading time and the refusal ----
 
-describe('his reading time of a summary', () => {
+describe('a summary with an earlier result under it', () => {
   const iso = (min: number, sec: number) => new Date(Date.parse(at(min)) + sec * 1000).toISOString()
-  it('no merge: a short summary over an unread earlier result, his "ok" 6 s later: still unread', () => {
+  it('no merge: a short summary over an unread earlier result, his "ok" in the chat 6 s later: still unread', () => {
     const t = card('th-b0b0b0b0b0f4', { reply: `The bed is ready.\n\n${HEAD} ${LONG('An earlier result he never read', 600)}`, replyAt: at(10), reply_by: BY, reactedAt: iso(10, 6), messages: [{ id: 'tm-0000000000b1', at: iso(10, 6), text: 'ok', via: 'chat' }] as OrgThread['messages'] })
     expect(summaryUnread(t)).toBe(true)
     expect(hasThreadNews(t)).toBe(true)
   })
-  it('a merge putting a short unread result over a long unread one: his line on the kept card 10 s later reads neither', () => {
+  it('a merge putting a short unread result over a long unread one: his line in the chat 10 s later reads neither', () => {
     const into = card('th-b0b0b0b0b0f3', { reply: LONG('Kept long result', 1500), replyAt: at(10), reply_by: BY, reactedAt: iso(10, 30), messages: [{ id: 'tm-0000000000b2', at: iso(10, 30), text: 'one question about the bed', via: 'chat' }] as OrgThread['messages'] })
     const from = card('th-a0a0a0a0a0f3', { reply: 'The covers are on.', replyAt: iso(10, 20), reply_by: BY })
     const t = merge(from, into, 'agent', { carry: true })

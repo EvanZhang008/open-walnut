@@ -440,7 +440,7 @@ export function cardSeenOf<M extends ViewMessage>(card: CardView<M>): AckSeen[] 
  * first, so one answer read now never makes the others news again (threads-model.ts preserveReaction).
  * Holding words with real words (heldForHisAct) are never read by a mark, his own act on their box only.
  */
-function legacyReadMarks<M extends ViewMessage>(t: ViewThread<M>): M[] {
+export function legacyReadMarks<M extends ViewMessage>(t: ViewThread<M>): M[] {
   if (!t.known || t.reactedAt || t.messages.some((m) => m.readAt)) return t.messages;
   const through = t.messages.findIndex((m) => m.id === t.known!.through);
   return t.messages.map((m, i) => (i <= through && m.answer && !heldForHisAct(markedAnswer(m)) && (!t.known!.at || seenFrom(m.answer) <= t.known!.at) ? { ...m, readAt: t.known!.at ?? seenFrom(m.answer) } : m));

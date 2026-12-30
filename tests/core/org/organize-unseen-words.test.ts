@@ -20,6 +20,7 @@ import { createMockConstants } from '../../helpers/mock-constants.js'
 vi.mock('../../../src/constants.js', () => createMockConstants('walnut-organize-unseen-words'))
 
 import { cardView, exchangesOf, setChoiceReadsRead, setHoldingAckRead, setReadsNothingRead, sharedAnswers, unreadReplyOf } from '../../../src/core/org/thread-view.js'
+import { asStored } from '../../../src/core/org/thread-merge-keeps.js'
 import { sweepUnseen } from '../../../src/core/org/thread-sweep.js'
 import { mergeThreads, type OrgThread, type ThreadsFile } from '../../../src/core/org/threads-model.js'
 import { guardWrite, OrganizeGuardError } from '../../../src/core/org/organize/guards.js'
@@ -73,7 +74,7 @@ const summarySource = () => thread('Greenhouse heater fuse again', [q(300, 'Does
 const summaryTarget = (inSight: boolean) => thread('Greenhouse heater fuse at night', [
   q(400, 'Why does the fuse blow?', 'The breaker is too small.'),
   ...(inSight ? [q(40, 'Is the breaker ordered?', 'A bigger breaker is ordered for Monday.', false)] : []),
-], { reply: 'The fuse blows at night because the breaker is too small.', replyAt: ago(398), reactedAt: ago(50) })
+], { reply: 'The greenhouse beds are warm at night.', replyAt: ago(398), reactedAt: ago(50), entriesRead: { description: ago(398) } })
 /** Two threads the node opened: the source's first post unseen, the target's read after that. */
 const postSource = () => thread('Early frost in the dahlia bed', [], { opener: { text: POST, at: ago(100), from: 'node', by: `task:${NODE}` } })
 const postTarget = () => thread('Early frost in the beds', [], { opener: { text: 'The frost came early this year.', at: ago(400), from: 'node', by: `task:${NODE}` }, entriesRead: { opener: ago(400) }, reactedAt: ago(50) })
@@ -97,8 +98,8 @@ function outcomeOf(make: () => [OrgThread, OrgThread], words: string): string {
 describe('the node\'s own words he has not seen, across a merge', () => {
   it('no pair is merged with the words read as seen, by the store or by the node itself', () => {
     expect(Object.fromEntries(CASES.map(([name, make, words]) => [name, outcomeOf(make, words)]))).toEqual({
-      'an unseen summary, the target out of his sight': 'refused by the guard',
-      'an unseen summary, the target in his sight': 'refused by the guard',
+      'an unseen summary, the target out of his sight': 'merged, the words still unseen',
+      'an unseen summary, the target in his sight': 'merged, the words still unseen',
       'an unseen first post of the node': 'merged, the words still unseen',
     })
     // The node's own merge_into, as the store writes it (every reply filed on its own message).
@@ -127,8 +128,10 @@ describe('the node\'s own words he has not seen, across a merge', () => {
       // The store's merge with nothing carried: the moving card's own words are on no card after it.
       let after: ThreadsFile
       try { after = mergeThreads(before, from.id, into.id, 'human', AT, { carry: false }).file } catch { return }
-      const kept = after.threads.find((t) => t.id === into.id)!
-      if (holdsUnseen(kept, after.threads, words)) return
+      // As the store files the write: each of the moving card's words on its own message there.
+      const stored = asStored(before, after, NOW)
+      const to = stored.threads.find((t) => t.id === into.id)!, said = [to.opener, ...to.messages].flatMap((m) => m?.replies ?? []).find((r) => flat(r.text) === flat(words))
+      if (said && !said.acted) return
       expect(() => guardWrite(before, after, CTX)).toThrow(OrganizeGuardError)
     })
   }

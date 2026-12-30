@@ -107,10 +107,10 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
     await store.setThreadAnswers(NODE, new Map([[q1.message.id, { text: 'In summer, on a dry day.', at: ago(39) }]]))
     const q2 = await store.fileThreadMessage(NODE, { text: 'And the pear?', via: 'chat', at: ago(38), threadId: q1.thread.id })
     await store.setThreadAnswers(NODE, new Map([[q2.message.id, { text: 'In winter.', at: ago(30) }]]))
-    // His ok after it, on another matter's thread: what the agent reads as going on.
+    // His ok after it in the chat, filed on another matter's thread: what the agent reads as going on.
     const other = await store.fileThreadMessage(NODE, { text: 'Where are the loppers?', via: 'chat', at: ago(29) })
-    await store.fileThreadMessage(NODE, { text: 'ok, got it', via: 'follow-up', at: ago(-30), threadId: other.thread.id })
-    await store.patchThread(NODE, q1.thread.id, { known: 'all' }, NODE)
+    await store.fileThreadMessage(NODE, { text: 'ok, got it', via: 'chat', at: ago(-30), threadId: other.thread.id })
+    await store.patchThread(NODE, q1.thread.id, { known: 'all', user_words: 'ok, got it' }, NODE)
     const t = await read(q1.thread.id)
     expect(requestsOf(t).map((r) => r.replies.map((x) => x.acted?.how))).toEqual([[undefined], ['reply']])
   })

@@ -129,6 +129,9 @@ describe('each word served as unread is taken by the write under its id, and no 
         if (said) before.delete(key); else before.set(key, 'acknowledged');
         // The store's own rule (saidIn): the summary he read takes the earlier lines it gave the node, which are messages with keys, not words this field names.
         if (id === 'description') for (const r of [was.opener, ...was.messages].filter(Boolean).flatMap((m: Raw) => m.replies ?? [])) if (r.from === 'summary' && r.at <= slot.at) before.set(`${r.text} (${r.at})`, 'acknowledged');
+        // The act files the other unread words as messages: a second copy of one, kept as the summary, is that message now, unread as it was.
+        const textOf = (k: string) => k.slice(0, k.lastIndexOf(' ('));
+        for (const [k, s] of before) if (!after.has(k) && [...after].some(([x, is]) => is === s && textOf(x) === textOf(k))) before.delete(k);
         if (JSON.stringify([...after]) !== JSON.stringify([...before])) wrong.push(`${name}: ${id}\n  expected ${JSON.stringify([...before])}\n  got      ${JSON.stringify([...after])}`);
       }
     }

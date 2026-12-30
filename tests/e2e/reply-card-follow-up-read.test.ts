@@ -24,7 +24,7 @@ import { boxWire } from '../../src/core/org/box-ref.js'
 import { validReplies } from '../../src/core/org/thread-requests.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
 import { LIVE_THREADS_FLAGS } from '../helpers/live-threads-flags.js'
-import { cardOf, cliTakes, flow, questionAfter, readTime, say, setTag, startFlow, stopFlow, turnEnds } from '../helpers/reply-card-flow.js'
+import { cardOf, cliTakes, flow, questionAfter, say, setTag, startFlow, stopFlow, turnEnds } from '../helpers/reply-card-flow.js'
 
 const SID = '5e55104a-0000-4000-8000-0000000f0204'
 const FLOUR = 'Rye flour comes from the valley mill.'
@@ -73,7 +73,6 @@ describe('a Follow up typed on the card reads what the card showed', () => {
   }, 60_000)
 
   it('a Follow up typed in that answer\'s field after he could read it: the answer is read and the card leaves', async () => {
-    await readTime(FLOUR)
     const asked1 = (await listed(rye)).messages[0]!, answer = repliesOf(asked1)[0]!
     await say('And when does it come?', rye, boxWire({ re: asked1.id, at: answer.at, reply: answer.id! }))
     const rows = await cliTakes()
@@ -98,7 +97,6 @@ describe('a Follow up typed on the card reads what the card showed', () => {
   }, 60_000)
 
   it('a message typed in the chat and merged into the thread reads nothing there: the reply to the Follow up still waits', async () => {
-    await readTime(WHEN)
     const spelt = await asked('Is there spelt flour too?', undefined, (t) => `${SPELT}\n\n<walnut-card thread="${t}" state="answered" summary="No spelt until next week."/>`)
     expect(spelt).not.toBe(rye)
     await vi.waitFor(async () => { expect((await listed(spelt)).messages[0]?.answer?.text).toBe(SPELT) }, { timeout: 15_000, interval: 200 })
@@ -112,10 +110,8 @@ describe('a Follow up typed on the card reads what the card showed', () => {
   }, 60_000)
 })
 
-describe('questions typed on the card before he could read an answer: none reads one', () => {
-  it('one in the chat, one on its card before any answer, one on its card a moment after the first answer: no answer is read', async () => {
-    // The first answer takes over two minutes to read (thread-view.ts readMsFor), longer than this test may
-    // run: whatever he types here comes before he could read it, however slow the machine is.
+describe('questions typed on the card as a whole, in no box', () => {
+  it('one in the chat, one on its card before any answer, one on its card a moment after the first answer: that answer gets its read mark, and each still waits on his Acknowledge', async () => {
     const answers = [`Forty loaves for Saturday. ${'The dough rests overnight in the cold room. '.repeat(80)}`.trim(), 'Sixty rolls, in four trays.', 'The seeded mix came on Monday.']
     const said = (thread: string, a: string) => `${a}\n\n<walnut-card thread="${thread}" state="answered" summary="${a.split('. ')[0]}"/>`
     await say('How many loaves for Saturday?')
@@ -125,11 +121,11 @@ describe('questions typed on the card before he could read an answer: none reads
     await say('And how many rolls?', oven)
     await turnEnds(r1, said(oven, answers[0]!))
     const r2 = await cliTakes()
-    // Typed after the first answer came, before he could have read it.
-    await say('And is the seeded mix in?', oven)
     // Each turn's words are filed at its end; the status question after each is not this test's (one per session at a time).
     const filed = async (n: number) => vi.waitFor(async () => { expect((await listed(oven)).messages.filter((m) => m.answer).length).toBeGreaterThanOrEqual(n) }, { timeout: 15_000, interval: 200 })
     await filed(1)
+    // Typed under the first answer, right after it came.
+    await say('And is the seeded mix in?', oven)
     await turnEnds(r2, said(oven, answers[1]!))
     const r3 = await cliTakes()
     await turnEnds(r3, said(oven, answers[2]!))
@@ -139,11 +135,10 @@ describe('questions typed on the card before he could read an answer: none reads
     const t = await listed(oven)
     expect(t.messages.map((m) => m.via)).toEqual(['chat', 'follow-up', 'follow-up'])
     expect(t.messages.map((m) => m.answer?.text.split('. ')[0])).toEqual(answers.map((a) => a.split('. ')[0]))
-    // None of his messages came after he could read an answer: no receipt on any of them, the third
-    // one typed when the first answer was on his card included (he could not have read it yet).
-    expect(t.messages.flatMap(repliesOf).filter((r) => r.acted)).toEqual([])
     expect(t).toMatchObject({ shown: true, group: 'read' })
-    // Every answer waits on his Acknowledge.
+    // The one that stood when he typed, however long it is, and no later one.
+    expect(t.messages.map((m) => !!(m as { readAt?: string }).readAt)).toEqual([true, false, false])
+    // Words in no box reply to no Request (request-replied.ts), so each reply waits on his Acknowledge.
     expect(t.unread).toEqual(t.messages.flatMap((m) => repliesOf(m).map((r) => r.id)))
     expect(t.unread).toHaveLength(3)
   }, 90_000)

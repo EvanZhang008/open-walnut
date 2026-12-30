@@ -358,8 +358,8 @@ export interface ThreadWritesPlan { writes: OwnThreadWrite[]; opens: OwnThreadOp
 
 /**
  * Each line as the write it makes on its thread as it is now (run under the store's lock): first a
- * title it was asked for, then the known mark of an answer he reacted to (Walnut's own check of
- * the timing still holds: threads-model.ts knownThrough), then the line. A done line on his own
+ * title it was asked for, then the known mark of an answer it says his words go on from (still checked:
+ * threads-model.ts knownThrough), then the line. A done line on his own
  * request he reacted to, still answered, closes it as acknowledged (thread-owed.ts still decides).
  * Nothing is written to a thread that is closed, or has words of his newer than the question. `side`: the lines are the status question's (not his reply's card lines), so an answer
  * that says its list of cards again writes none of those words (`restated`, status-thread-card.ts).
@@ -383,8 +383,8 @@ export function planThreadWrites(file: ThreadsFile, lines: readonly StatusThread
     // from a later title), unless he wrote there since the question.
     if (t && m.title) writes.push({ id: t.id, patch: { title: m.title } });
   }
-  const seen = new Set((marks.seen ?? []).filter((m) => !!open(m) && !wroteSinceQuestion(file, m.hisAt)).map((m) => m.id));
-  for (const id of seen) writes.push({ id, patch: { known: 'all' } });
+  const seen = new Map((marks.seen ?? []).filter((m) => !!open(m) && !wroteSinceQuestion(file, m.hisAt)).map((m) => [m.id, m.hisAt]));
+  for (const [id, hisAt] of seen) writes.push({ id, patch: { known: 'all' }, ...(hisAt ? { hisAt } : {}) });
   // The status answer's words are written nowhere, neither the one line nor the card's words: it moves
   // a thread's state alone (stateOnlyLine). The reply's own lines (side false) write theirs.
   const stateOnly = side;

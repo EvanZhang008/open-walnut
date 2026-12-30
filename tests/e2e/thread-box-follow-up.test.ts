@@ -45,13 +45,13 @@ import { parseHinted } from '../../src/core/hints/hint-format.js'
 import { filedUnderNow } from '../helpers/reply-card-flow.js'
 import { cardView } from '../../src/core/org/thread-view.js'
 import { fileMessage, type OrgThread } from '../../src/core/org/threads-model.js'
-import { readsNothingOnItsThread } from '../../src/core/org/reads-nothing.js'
+import { readTo } from '../../src/core/org/reads-nothing.js'
 
 /** His message typed in a box, the box refused: filed, marked so it reads nothing here and on the release before. */
 function readsNothingFiled(m: OrgThread['messages'][number] | undefined, text: string): void {
   expect(m).toMatchObject({ text, via: 'follow-up', inBox: true, notLive: true, readsNothing: true })
   expect(m!.re).toBeUndefined()
-  expect(readsNothingOnItsThread(m!)).toBe(true)
+  expect(readTo(m!)).toBe('')
 }
 
 const LEAD_SID = '88888888-6666-4777-8888-dddddddddddd'
@@ -61,7 +61,6 @@ let port = 0
 let leadId = ''
 let ws: WebSocket
 
-/** Long enough that a question typed right after it was not typed after reading it (thread-view.ts readAfter). */
 const PROOF = 'Let the dough prove for twelve hours in the fridge, then one hour on the counter: the cold slows the yeast, so the crumb gets the open, glossy holes and the crust its deep colour, and the loaf still holds its shape when it goes into the hot pot.'
 const OVEN = 'Two hundred and fifty degrees, with the lid on for the first twenty minutes and off for the last twenty-five, until the crust sounds hollow when you tap the bottom.'
 

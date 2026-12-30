@@ -94,8 +94,8 @@ describe('the earlier note under the box', () => {
   it('is in the description\'s language (a wide character: the Chinese head)', () => {
     expect(earlierNote({ text: '\u94f0\u94fe\u5df2\u8ba2', earlier: note })?.head).toBe(EARLIER_LABEL.zh)
   })
-  it('is none once he reacted, with none kept, or with a note written beside another reply', () => {
-    expect(earlierNote(cardView(stored({ reactedAt: at(6) }), new Set(), { reply: true }).summary)).toBeNull()
+  it('is none once he read it, with none kept, or with a note written beside another reply', () => {
+    expect(earlierNote(cardView(stored({ entriesRead: { description: at(5) } }), new Set(), { reply: true }).summary)).toBeNull()
     expect(earlierNote({ text: part })).toBeNull()
     expect(earlierNote({ text: part, earlier: '  ' })).toBeNull()
     expect(earlierNote(null)).toBeNull()

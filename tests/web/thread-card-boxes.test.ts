@@ -228,7 +228,7 @@ describe('the boxes of a card', () => {
   })
 
   it('a description he read that no exchange answered goes behind Earlier as an update', () => {
-    const t: T = { state: 'answered', reply: 'The orchard is mowed.', replyAt: at(30), messages: [], reactedAt: at(10) } as T
+    const t: T = { state: 'answered', reply: 'The orchard is mowed.', replyAt: at(30), messages: [], entriesRead: { description: at(30) } } as T
     const b = boxes(t)
     expect(b.open).toEqual([])
     expect(b.earlier.map((x) => [x.kind, x.text, x.ack])).toEqual([['update', 'The orchard is mowed.', null]])

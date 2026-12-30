@@ -242,13 +242,13 @@ describe('what the merge does not touch (review of 2026-12-24)', () => {
     if (t.reply!.startsWith('The wire')) expect(t.replyAt).toBe(at(2))
   })
 
-  it('an unread summary merged in is not read by what he did there before, and is by what he does after', () => {
+  it('an unread summary merged in is not read by what he did there before, and is by its own mark', () => {
     const t = merged(opened(FROM, 'The wire is tight.', 1), opened(INTO, 'The pears are pruned.', 10, true))
     expect([t.reply!.split('\n')[0], t.replyAt, summaryUnread(t)]).toEqual(['The wire is tight.', at(2), true])
     // Still so once a second card he had read joins it.
     const again = merged(opened('th-0000000c9e04', 'The shed is swept.', 4, true), t)
     expect(summaryUnread(again)).toBe(true)
-    expect(summaryUnread({ ...t, reactedAt: '2026-12-27T09:00:00.000Z' } as OrgThread)).toBe(false)
+    expect(summaryUnread({ ...t, entriesRead: { description: t.replyAt } } as OrgThread)).toBe(false)
   })
 
   it('what is left open, written on the card, wipes no unread result', () => {

@@ -113,7 +113,9 @@ describe.each(ORDERS)('%s', (_name, made) => {
     setReadsNothingRead(() => true); setAnswerReplacedRead(() => true)
     onTestFinished(() => { setReadsNothingRead(() => false); setAnswerReplacedRead(() => false) })
     const t = made(), gone = { state: 'working', ask: t.ask, askId: undefined, options: undefined, needsAt: undefined }
-    let wrote = write(t, { ...gone, messages: [...t.messages, { id: 'tm-000000000003', at: at(8), text: 'Is the ladder back?', via: 'chat' }] }, 8)
+    // The write that files his words marks the decision's own box, as his choice does.
+    const seen = decisionBoxSeen(t as never, new Set())
+    let wrote = write(t, { ...gone, messages: [...t.messages.map((m: Loose) => (!kept && m.id === seen?.id ? { ...m, readAt: at(8) } : m)), { id: 'tm-000000000003', at: at(8), text: 'Is the ladder back?', via: 'chat' }] }, 8)
     if (kept) wrote = { ...wrote, messages: wrote.messages.map((m: Loose) => ({ ...m, ...(m.replies ? { replies: m.replies.map(({ acted: _a, ...r }: Loose) => ({ ...r, keptOpen: at(8) })) } : {}) })) }
     const again = write(wrote, ask(9, { reply: 'Yes, it is back.' }), 9, 'r-2')
     expect(statuses(again)).toEqual(['acknowledged', 'decide'])

@@ -71,28 +71,28 @@ function callers(name: string): string[] {
 
 /** He read what came before his message: a receipt. */
 const READ_BEFORE: Record<string, string> = {
-    'src/core/org/thread-read-by-time.ts > readerOf': 'which of his messages after an answer may be the one that read it, for the time of its mark (a step run by hand); exchangesOf says which did',
-  'src/core/org/thread-view.ts > exchangesOfNow': 'the first post is known once he wrote after he could read it (opener), and an answer once a later message of his came after he could read it (later)',
-  'src/core/org/thread-view.ts > threadReactionAt': 'the newest receipt on the thread: what summaryUnread, the settled rule and the related pairs read as his reading',
-  'src/core/org/threads-model.ts > preserveReaction': 'the receipt written down before a merge, split or move takes his messages elsewhere',
+  'src/core/org/thread-reacted.ts > reactedSince': 'his words on the card that had an answer drawn, for a node that marks it known',
+  'src/core/org/thread-view.ts > threadReactionAt': 'how far the newest receipt on the thread read it: what a merge, the settled rule and the related pairs keep',
+  'src/core/org/threads-model.ts > fileMessage': 'the write: a receipt marks what the card had drawn as read (recordReaction), once, when it is filed',
 }
 
 /** He wrote again on the thread: his word, a receipt or not. */
 const WROTE_AGAIN: Record<string, string> = {
   'src/core/org/thread-view.ts > readsWhatCameBefore': 'the receipt is his word first, and not a message that reads nothing on its thread',
   'src/core/org/thread-view.ts > lineWordsSinceAck': 'a line\'s words since his Acknowledge are no news only while he wrote nothing on it since',
+  'src/core/org/thread-old-reads.ts > didRead': 'the older rule, by the time he took, for the one change of older cards alone: his word first, and not a message that read nothing',
   'src/core/org/thread-known.ts > quietSinceAck': 'his Acknowledge holds the card in Acknowledged only while he wrote nothing on it since',
 }
 
 /** Readers of the newest receipt (threadReactionAt), each a "he read it" by construction. */
 const RECEIPT_READERS: Record<string, string> = {
-  'src/core/org/thread-view.ts > joinedNoteUnread': 'a result a merge put under the summary is read when his receipt came after the merge and he could read it',
-  'src/core/org/thread-view.ts > summaryUnreadNow': 'the summary is read when his receipt came after he could read it',
   'src/core/org/threads-model.ts > recordReaction': 'a new receipt never moves the stored one back',
+  'src/core/org/threads-model.ts > preserveReaction': 'the receipt written down before a merge, split or move takes his messages elsewhere',
+  'src/core/org/threads-model.ts > knownThrough': 'an answer from before it that he did not react to is refused, never an earlier one marked in its place',
   'src/core/org/thread-view.ts > supersededBySummary': 'a summary older than his receipt never covers an answer that came after it',
-  'src/core/org/thread-settle.ts > settleVerdict': 'the settled rule: a summary he has not read is seen only in a turn he saw and wrote after',
+  'src/core/org/thread-settle.ts > settleVerdict': 'the settled rule: the time he had read the card, for the close it writes',
   'src/core/org/thread-subject-pairs.ts > seenThereAt': 'the related pairs: when he last showed he read the thread',
-  'src/core/org/thread-agent-files.ts > reactionHomeClear': 'an answer he has not reacted to on its card since (nor node-wide, reactedSince), so his bare "ok" may be about it',
+  'src/core/org/thread-agent-files.ts > reactionHomeClear': 'an unread answer he has not reacted to on its card since, so his bare "ok" may be about it',
 }
 
 /** Node-wide: his newest message to the node, any thread. A receipt reader goes through reactedSince or lastReactionAt. */
@@ -103,17 +103,16 @@ const NODE_WIDE: Record<string, Record<string, string>> = {
     'src/core/sessions/status-thread-question.ts > listForQuestion': 'the time of his newest message, the fence of the question the status line answers',
   },
   reactedSince: {
-    'src/core/sessions/status-threads.ts > answersHeWroteAfter': 'answers he could have read: a receipt',
+    'src/core/sessions/status-threads.ts > answersHeWroteAfter': 'answers he wrote after, for the agent to say whether his words go on from them',
     'src/core/org/threads-model.ts > knownThrough': 'a node marks known what he reacted to since: a receipt',
     'src/core/org/threads-model.ts > updateThread': 'a node acknowledges an answer he reacted to since: a receipt',
     'src/core/org/threads-store.ts > barredFor': 'a session acknowledges a reply to him he reacted to since it stood on his card: a receipt',
-    'src/core/org/thread-capture.ts > threadsTidyOf': 'a thread to tidy because he reacted to its answer: a receipt',
-    'src/core/org/thread-agent-files.ts > reactionHomeClear': 'an answer he read by a later message anywhere on the node is no unreacted answer: a receipt',
+    'src/core/org/thread-capture.ts > threadsTidyOf': 'a thread to tidy because he wrote after its answer: the agent is asked whether he reacted',
   },
   lastReactionAt: {
-    'src/core/org/thread-reacted.ts > reactedSince': 'the receipt time reactedSince reads',
+    'src/core/org/thread-capture.ts > threadsTidyOf': 'his newest chat words, which the agent is asked about',
+    'src/core/sessions/status-threads.ts > answersHeWroteAfter': 'his newest chat words, which the agent is asked about',
     'src/core/org/threads-model.ts > knownThrough': 'an answer said just before his last word is no receipt, and no earlier one is marked for it',
-    'src/core/org/threads-model.ts > updateThread': 'the read time a node\'s known mark writes: a receipt',
   },
 }
 
@@ -125,9 +124,8 @@ describe('each reader of his messages on a thread says which "he reacted" it mea
     })
   }
 
-  it('the node-wide receipt skips a message filed as reading nothing', () => {
+  it('the node-wide newest word skips a message filed as reading nothing', () => {
     const model = code('src/core/org/thread-reacted.ts')
-    expect(/export function reactedSince\([^)]*\)[^{]*\{([\s\S]*?)\n\}/.exec(model)![1]).toMatch(/lastReactionAt\(file\)/)
     expect(/export function lastReactionAt\([^)]*\)[^{]*\{([\s\S]*?)\n\}/.exec(model)![1]).toMatch(/!readsNothing\(m\)/)
   })
 
@@ -166,7 +164,7 @@ describe('each reader of his messages on a thread says which "he reacted" it mea
 
   /**
    * Two questions, one place (reads-nothing.ts, 2026-12-04): on its own thread a Follow up he typed on
-   * that thread's card is his receipt, its stored mark too (readsNothingOnItsThread); on the node's other
+   * that thread's card is his receipt, for as far as the card had drawn (readTo); on the node's other
    * threads the mark holds (readsNothing). Every call of each, found from the source, is listed here
    * with its side, so a new reader that asks the raw switch-gated mark on one thread fails.
    */
@@ -187,22 +185,24 @@ describe('each reader of his messages on a thread says which "he reacted" it mea
     return [...new Set(out)].sort()
   }
   const ON_ITS_THREAD: Record<string, string> = {
-    'src/core/org/thread-view.ts > readsWhatCameBefore': 'the one per-thread receipt every view reader asks (exchangesOf, threadReactionAt, preserveReaction)',
-    'src/core/org/threads-model.ts > fileMessage': 'the write: a message that reads nothing on its thread writes no receipt there; a Follow up on its card does',
+    'src/core/org/thread-requests-write.ts > placeReactions': 'his "ok, thanks" acts on the replies of its thread as far as it read there, by the rule of the older marks',
+    'src/core/org/thread-view.ts > readsWhatCameBefore': 'the one per-thread receipt: his words on the card that read anything',
+    'src/core/org/thread-view.ts > threadReactionAt': 'how far the newest receipt on the thread read it',
   }
   const ELSEWHERE: Record<string, string> = {
-    'src/core/org/reads-nothing.ts > readsNothingOnItsThread': 'the per-thread rule is the mark less a Follow up typed on its own card',
+    'src/core/org/thread-old-reads.ts > didRead': 'the older rule as it was, for the one change of older cards alone',
     'src/core/org/thread-reacted.ts > lastReactionAt': 'node-wide: a Follow up on one card is no receipt for another thread\'s words',
   }
   it('every call of the per-thread rule and of the node-wide mark is listed, with its side', () => {
-    expect(calls('readsNothingOnItsThread')).toEqual(Object.keys(ON_ITS_THREAD).sort())
+    expect(calls('readTo')).toEqual(Object.keys(ON_ITS_THREAD).sort())
     expect(calls('readsNothing')).toEqual(Object.keys(ELSEWHERE).sort())
-    expect(calls('typedOnItsCard')).toEqual(['src/core/org/reads-nothing.ts > readsNothingOnItsThread'])
-    // A Follow up not sent live (ThreadMessage.notLive) is no receipt on its card either: one predicate beside typedOnItsCard.
-    expect(calls('sentLive')).toEqual(['src/core/org/reads-nothing.ts > readsNothingOnItsThread'])
+    // The older rule's own copy (thread-old-reads.ts) asks the same two, for the one change of older cards.
+    expect(calls('typedOnItsCard')).toEqual(['src/core/org/reads-nothing.ts > readTo', 'src/core/org/thread-old-reads.ts > didRead'])
+    // A Follow up not sent live (ThreadMessage.notLive) is no receipt on its card either, unless it says how far that card went: one predicate beside typedOnItsCard.
+    expect(calls('sentLive')).toEqual(['src/core/org/reads-nothing.ts > readTo', 'src/core/org/thread-old-reads.ts > didRead'])
     for (const why of [...Object.values(ON_ITS_THREAD), ...Object.values(ELSEWHERE)]) expect(why.length).toBeGreaterThan(20)
-    expect(code('src/core/org/reads-nothing.ts')).toMatch(/return readsOneBox\(m\) \|\| \(readsNothing\(m\) && !\(typedOnItsCard\(m\) && sentLive\(m\)\)\);/)
-    expect(code('src/core/org/thread-view.ts')).toMatch(/return readsAsReaction\(m\) && !readsNothingOnItsThread\(m\);/)
+    // What had stood on his card then is one comparison (stoodThen), of a box's reply, a press and his words on the whole card.
+    expect(calls('stoodThen')).toEqual(['src/core/org/request-replied.ts > hadBefore', 'src/core/org/thread-reacted.ts > hadOn', 'src/core/org/threads-model.ts > recordReaction'])
   })
 
   /**
@@ -249,10 +249,10 @@ describe('each reader of his messages on a thread says which "he reacted" it mea
 
   /**
    * Which clock decides (2026-12-05 review, S1): every write of answers on the leader stamps its own
-   * time (ThreadAnswer.filedAt), which the time rule reads (thread-view.ts readAfter). Every call of
+   * time (ThreadAnswer.filedAt), which counts as when he could first see it (thread-view.ts seenFrom). Every call of
    * setAnswers under src/ is listed here; each passes `filedAt`.
    */
-  it('every writer of answers stamps the leader\'s time, and the time rule reads it', () => {
+  it('every writer of answers stamps the leader\'s time', () => {
     const SET_ANSWERS = ['src/core/org/threads-store.ts > setThreadAnswers']
     expect(calls('setAnswers').filter((c) => c.startsWith('src/'))).toEqual(SET_ANSWERS)
     for (const f of ['src/core/org/threads-store.ts']) {
@@ -260,7 +260,6 @@ describe('each reader of his messages on a thread says which "he reacted" it mea
     }
     // Each write stamps this leader's time; only the check's verdict on the same reply keeps its first stamp.
     expect(code('src/core/org/thread-answer-write.ts')).toMatch(/const filedAt = verdict \? was!\.filedAt : opts\.filedAt;\n\s*const put = filedAt \? \{ \.\.\.a, filedAt \} : a;/)
-    expect(/export function readAfter\([^)]*\)[^{]*\{([\s\S]*?)\n\}/.exec(code('src/core/org/thread-view.ts'))![1]).toMatch(/word\.filedAt/)
   })
 
   it('every caller of readsWhatCameBefore is a receipt reader, listed with why', () => {

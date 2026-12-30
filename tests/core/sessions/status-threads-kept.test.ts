@@ -31,7 +31,7 @@ function apply(file: ThreadsFile, plan: ReturnType<typeof planThreadWrites>, whe
   for (const w of plan.writes) {
     for (const p of [w.patch, w.fallback]) {
       if (!p) continue
-      try { file = updateThread(file, w.id, p, 'task:lead-1', when, undefined, { line: true }).file; break } catch (err) { if (!(err instanceof ThreadError)) throw err }
+      try { file = updateThread(file, w.id, p, 'task:lead-1', when, undefined, { line: true, ...(w.hisAt ? { hisAt: w.hisAt } : {}) }).file; break } catch (err) { if (!(err instanceof ThreadError)) throw err }
     }
   }
   return file
@@ -62,7 +62,7 @@ describe('the question and its answer', () => {
   ]
   it('on: each thread says what it lacks, and only what is marked is asked', () => {
     const { block } = threadQuestionBlock(open, undefined, { org: true })
-    expect(block).toContain('t1 "Orchard fence" (done, he wrote elsewhere since your answer here)')
+    expect(block).toContain('t1 "Orchard fence" (done, he wrote since your answer here)')
     expect(block).toContain('t2 "ok, now order the seeds" (new, untitled)')
     expect(block).toContain('t3 "Greenhouse vents" (wip)')
     expect(block).toContain('FOR_USER_THREAD_TITLE: <ref> | <title>')
@@ -169,13 +169,14 @@ describe('the writes, under the model\'s own checks', () => {
   it('names the untitled thread, marks the answer he reacted to known, and closes the one that is done', () => {
     const f = saidOk(twoThreads())
     const [fence, seeds] = f.threads
-    expect(wroteSinceAnswer(f, fence)).toBe(true)
+    // His ok is on the other card, so only the agent's word (seen, with the message it was shown) reads this answer.
+    expect(wroteSinceAnswer(f, fence)).toBe(false)
     expect(wroteSinceAnswer(f, seeds)).toBe(false)
     const lines = [
       { id: fence.id, title: fence.title, state: 'done' as const, progress: 'Two metres, posts are set.' },
       { id: seeds.id, title: seeds.title, state: 'working' as const, progress: 'Comparing two suppliers.' },
     ]
-    const out = apply(f, planThreadWrites(f, lines, [], { titles: [{ id: seeds.id, title: 'Spring seed order' }], seen: [{ id: fence.id }] }), at(6))
+    const out = apply(f, planThreadWrites(f, lines, [], { titles: [{ id: seeds.id, title: 'Spring seed order' }], seen: [{ id: fence.id, hisAt: at(5) }] }), at(6))
     const after = new Map(out.threads.map((t) => [t.id, t]))
     expect(after.get(fence.id)?.closed?.how).toBe('acked')
     expect(after.get(fence.id)?.known).toBeTruthy()

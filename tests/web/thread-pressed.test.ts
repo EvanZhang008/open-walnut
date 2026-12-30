@@ -122,7 +122,7 @@ describe('his answer reads the words the decision was said with, and nothing els
   const under = (more: object) => asks({ messages: [{ ...OLD.messages[0], readAt: undefined }], ...more })
   it.each([
     ['the known mark', under({ known: { through: PRUNED, at: iso(-20) } }), false],
-    ['a later message of his', under({ messages: [OLD.messages[0], { id: 'tm-0a0000000009', at: iso(-20), text: 'Good.', via: 'chat' }] }), false],
+    ['nothing, his later words in the chat neither', under({ messages: [OLD.messages[0], { id: 'tm-0a0000000009', at: iso(-20), text: 'Good.', via: 'chat' }] }), true],
     ['the card\'s Acknowledge time alone, which his press on another box moves too', under({ ackedAt: iso(-20) }), true],
     ['nothing', under({}), true],
   ] as Array<[string, OrgThread, boolean]>)('an earlier answer read by %s', (_what, t, his) => {

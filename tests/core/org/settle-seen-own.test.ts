@@ -20,20 +20,21 @@ const SID = 'sess-orchard-1'
 function asked(then: 'other_card' | 'ok_on_card' | 'seen_mark' | 'nothing', thread: Partial<OrgThread> = {}): { file: ThreadsFile; id: string } {
   const one = fileMessage(emptyThreads(TASK), { text: 'When should the apple trees be pruned?', via: 'chat', sid: SID, at: at(0), newThreadId: 'th-prune01' })
   const q = one.thread.messages[0]
-  const okWords = { id: 'm-ok-1', text: 'ok thanks', via: 'chat' as const, sid: SID, at: at(10) }
+  const okWords = { id: 'm-ok-1', text: 'ok thanks', via: 'follow-up' as const, sid: SID, at: at(10) }
   const answered: OrgThread = {
     ...one.thread, state: 'answered', reply: 'Prune in late winter, before the buds open.', replyAt: at(1.2), lineReplyAt: at(1.2), reply_by: `task:${TASK}`,
-    messages: [{ ...q, answer: { text: 'Late winter, while the trees are dormant.', at: at(1), sid: SID } }, ...(then === 'ok_on_card' ? [okWords] : [])],
+    messages: [{ ...q, ...(then === 'ok_on_card' ? { readAt: at(10) } : {}), answer: { text: 'Late winter, while the trees are dormant.', at: at(1), sid: SID } }, ...(then === 'ok_on_card' ? [okWords] : [])],
+    ...(then === 'ok_on_card' ? { entriesRead: { description: at(1.2) } } : {}),
     ...thread,
   }
   let file: ThreadsFile = { ...one.file, threads: [answered] }
   // His next words in that chat on another subject, filed on another card.
   if (then === 'other_card' || then === 'seen_mark') file = fileMessage(file, { text: 'Is the irrigation timer set for tonight?', via: 'chat', sid: SID, at: at(9), newThreadId: 'th-water02' }).file
-  // His ok there: he read what the node said before it.
-  if (then === 'seen_mark') file = fileMessage(file, { text: 'ok, got it', via: 'follow-up', threadId: 'th-water02', sid: SID, at: at(10) }).file
+  // His words about it in the chat, filed there: the node names them.
+  if (then === 'seen_mark') file = fileMessage(file, { text: 'ok, got it', via: 'chat', threadId: 'th-water02', sid: SID, at: at(10) }).file
   // The node's seen mark, through the one write a card line's seen="yes" and thread_update's seen make
   // (status-thread-line.ts planThreadWrites: patch known 'all' by the node), at the end of the turn his words started.
-  if (then === 'seen_mark') file = updateThread(file, answered.id, { known: 'all' }, 'agent', at(11)).file
+  if (then === 'seen_mark') file = updateThread(file, answered.id, { known: 'all' }, 'agent', at(11), undefined, { hisAt: at(10) }).file
   return { file: numbered(file, at(31), then === 'ok_on_card' ? { [answered.id]: at(10) } : then === 'seen_mark' ? { [answered.id]: at(11) } : {}), id: answered.id }
 }
 

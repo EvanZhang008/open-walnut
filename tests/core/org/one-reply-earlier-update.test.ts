@@ -55,7 +55,7 @@ describe('M1: an update of the node\'s own that no answer holds stays unread unt
     expect(summaryUnread(after)).toBe(true)
     expect(after.closed).toBeUndefined()
   })
-  it('read by its own Acknowledge, a whole-card press after it, or his reaction after it', () => {
+  it('read by its own Acknowledge, a whole-card press after it, never by the time of a reaction alone', () => {
     const t = own('2026-12-05T11:30:00.000Z')
     const a = ackAnswersOn(t, [{ id: 'description', at: '2026-12-05T10:00:00.000Z' }], '2026-12-05T12:30:00.000Z')
     // Its own Acknowledge: read, and nothing else is left, so the card closes as his Acknowledge.
@@ -63,7 +63,7 @@ describe('M1: an update of the node\'s own that no answer holds stays unread unt
     expect(ackClosesCard(t, a)).toBe(true)
     expect(summaryUnread({ ...t, ...(a.ok ? { entriesRead: a.entriesRead } : {}) })).toBe(false)
     expect(summaryUnread({ ...t, known: { by: 'human', at: '2026-12-05T12:30:00.000Z', through: 'tm-m1a' } } as T)).toBe(false)
-    expect(summaryUnread({ ...t, reactedAt: '2026-12-05T12:30:00.000Z' } as T)).toBe(false)
+    expect(summaryUnread({ ...t, reactedAt: '2026-12-05T12:30:00.000Z' } as T)).toBe(true)
   })
 })
 

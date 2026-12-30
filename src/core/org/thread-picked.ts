@@ -96,9 +96,10 @@ export function pickOn(q: Question, kind: HeldKind, end: Omit<ItemEnd, 'kind'>, 
   return offered && (kind === 'letter' || saysPick(said, pick.label)) ? pick : undefined;
 }
 
-/** `t` with the question of its letter or Board choice settled as the item ended (`end`). `said`: the words its thread ends with. */
-export function itemPicked(t: OrgThread, kind: HeldKind, end: ItemEnd, at: string, said?: string): OrgThread {
-  const q = itemQuestion(t, kind);
+/** `t` with the question of its letter or Board choice settled as the item ended (`end`), and the post it came with read when he answered it himself. `said`: the words its thread ends with. */
+export function itemPicked(was: OrgThread, kind: HeldKind, end: ItemEnd, at: string, said?: string): OrgThread {
+  const q = itemQuestion(was, kind), post = end.kind === 'his' && bringsItem(was, kind, was.opener) ? was.opener : undefined;
+  const t = post ? { ...was, entriesRead: { ...was.entriesRead, opener: post.at } } : was;
   return q ? withReplies(t, (r) => (r === q ? choseOn(r, at, pickOn(r, kind, { ...end, pick: pickIn(end) }, said), end.kind === 'his') : r)) : t;
 }
 

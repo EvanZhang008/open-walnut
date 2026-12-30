@@ -153,7 +153,7 @@ export function withoutCarriedNote<T extends Described>(t: T, words: string): T 
 
 /**
  * `t` with `head` as its summary. A merge's marks (the note holds only words he had read, thread-view.ts
- * summaryReadText; when it brought the summary) name the stored `reply`: they go on, rebased onto the
+ * joinedNoteUnread; when it brought the summary) name the stored `reply`: they go on, rebased onto the
  * summary sent; a stale one goes no further. Pure.
  */
 function rebased<T extends Described>(t: T, head: string): T {

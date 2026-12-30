@@ -29,9 +29,8 @@ const THANKS = '\u597d\u7684\uff0c\u8c22\u8c22'
 
 /** The functions of threads-model.ts that mark his reaction (recordReaction), and the door each is. */
 const DOORS: Record<string, string> = {
-  fileMessage: 'his message filed on a card: a late filing, the chat bare reaction, his act on an answered card, his follow-up',
+  fileMessage: 'his message filed on a card: a late filing, his act on an answered card, his follow-up',
   boxActOn: 'his act typed in one box of an answered card, once no unread box is left on it (QA r33)',
-  preserveReaction: 'an older inferred reaction made a mark before his messages move (a split, a move)',
 }
 
 function callers(): string[] {
@@ -100,11 +99,11 @@ describe('a reaction of his on the card makes the exchange before it known', () 
     expect(actsOnly(ex[1]!)).toBe(false)
   })
 
-  it('his bare reaction in the chat joined to the card: the answer before it known, the card answered', () => {
+  it('his bare reaction in the chat joined to the card: the card answered, the answer before it still his to read', () => {
     const r = onCard(THANKS, 'chat')
     expect(r.joined).toBe('reaction')
     expect(r.thread.state).toBe('answered')
-    expect(exchangesOf(r.thread)[0]!.known).toBe(true)
+    expect(exchangesOf(r.thread)[0]!.known).toBe(false)
   })
 
   it('an ok to an answer that ends asking him answers it: the node\'s turn, as before', () => {

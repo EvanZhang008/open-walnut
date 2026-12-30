@@ -38,8 +38,9 @@ describe('the requests layer sits in the one threads write', () => {
 
   it('the funnel writes the JSON file once and runs the layer on what the write left', () => {
     const store = read('src/core/org/threads-store.ts')
-    // The second is the one change of the whole store to today's shape (rewriteThreads), which files and numbers nothing.
-    expect(store.match(/\bupdateJsonFile</g)?.length).toBe(2)
+    // The second is the one change of the whole store to today's shape (rewriteThreads), which files and numbers nothing;
+    // the third the read marks older cards get once (thread-old-reads.ts), for nothing was said.
+    expect(store.match(/\bupdateJsonFile</g)?.length).toBe(3)
     const fn = store.slice(store.indexOf('async function mutateThreads<R>('), store.indexOf('export async function writeThreadsFor'))
     expect(fn).toMatch(/withRequests\(read, made,/)
     expect(fn).toMatch(/dbMutateThreads\(taskId, step,/)

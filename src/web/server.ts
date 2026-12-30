@@ -115,7 +115,7 @@ import { isClaudeCliInstalled } from '../core/claude-cli-detect.js'
 import { subagentRunner } from '../providers/subagent-runner.js'
 import { enterTaskStoreServerMode, getTask, listTasks, prewarmTaskStore, startTaskStoreLoad } from '../core/task-manager.js'
 import { enterSessionStoreServerMode } from '../core/session-tracker.js'
-import { armThreadsBootRead, disarmThreadsBootRead } from '../core/org/threads-boot-arm.js'
+import { armOldReads, armThreadsBootRead, disarmOldReads, disarmThreadsBootRead } from '../core/org/threads-boot-arm.js'
 import { noteFrozenWriteError } from '../core/task-cache-rows.js'
 import { SyncRetrySchedule } from '../core/sync-retry-schedule.js'
 import { retryUnsyncedCreates, cardedCreatesOf, seedCardedCreates } from '../core/sync-create-retry.js'
@@ -1869,7 +1869,7 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
     }
     // Wherever this start or its stop lets go of the lock, the arm of the Threads store's boot read
     // (below) goes with it: a process that does not hold the lock starts no read of every node.
-    const letGoOfLock = (): void => { disarmThreadsBootRead(); releaseInstanceLock() }
+    const letGoOfLock = (): void => { disarmOldReads(); disarmThreadsBootRead(); releaseInstanceLock() }
     // Capture for the fatal-signal path (which cannot await an import).
     releaseInstanceLockSync = letGoOfLock
     // One service per machine and daemon dir: with the session daemon in this process (experiment
@@ -2013,6 +2013,8 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
         holdWhile: peerAnswers,
         heldBy: () => ({ peerPid: handover.handoverPeerPid(), peerAnswers: peerAnswers() }),
       })
+      // What he had read by the rule of an older version gets its marks before its node is first read or written (src/core/org/thread-old-reads.ts).
+      armOldReads()
     }
   }
 
@@ -9694,6 +9696,7 @@ export async function stopServer(opts: { dropConnections?: boolean; reason?: str
   const releaseLock = releaseInstanceLockSync
   await shutdownStep('instance lock', () => {
     // With the lock goes the arm of the Threads store's boot read, whoever took the lock.
+    disarmOldReads()
     disarmThreadsBootRead()
     return releaseLock ? releaseLock() : import('../core/instance-lock.js').then((m) => m.releaseInstanceLock())
   }, { budgetMs: 500 })

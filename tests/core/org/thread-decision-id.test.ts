@@ -187,10 +187,14 @@ describe('the rule sits in the one write of a threads file (N1: no writer goes a
     // Only the id a write gives its own decision (underItsId) is named after it: the card may have had that very id before.
     expect(src).toMatch(/async function mutateThreads[\s\S]*?const step = \(read: ThreadsFile\): ThreadsFile => \{[\s\S]*?const res = mutate\(cur\);[\s\S]*?giveOwnCardsDecisions\(cur, underItsId\(cur, keepThreadDecisions\(cur, res\.file\), opts\.decision\)\);[\s\S]*?stampAskIds\(cur, file\)/)
     // Every function of the store that writes goes through it (no other updateJsonFile or db write), but
-    // rewriteThreads: the stored shape changed by hand and taken back, where nothing was said to him.
-    const bodies = src.split(/^(?=(?:export )?(?:async )?function )/m).filter((f) => /updateJsonFile<|dbMutateThreads\(|dbRewriteNode\(/.test(f))
+    // rewriteThreads: the stored shape changed by hand and taken back, where nothing was said to him. And
+    // OLD_READS, the read marks older cards get once (thread-old-reads.ts withOldReads): it asks nothing of him.
+    const marks = src.slice(src.indexOf('const OLD_READS: OldReadsStore = {'), src.indexOf('\n};\n', src.indexOf('const OLD_READS: OldReadsStore = {')))
+    expect(marks.match(/updateJsonFile</g)?.length).toBe(1)
+    expect(marks.match(/withOldReads\(/g)?.length).toBe(2)
+    const bodies = src.replace(marks, '').split(/^(?=(?:export )?(?:async )?function )/m).filter((f) => /updateJsonFile<|dbMutateThreads\(|dbRewriteNode\(/.test(f))
     expect(bodies.map((f) => /function (\w+)/.exec(f)![1]).sort()).toEqual(['mutateThreads', 'rewriteThreads'])
-    expect(src.match(/updateJsonFile</g)?.length).toBe(2)
+    expect(src.match(/updateJsonFile</g)?.length).toBe(3)
     expect(src.match(/dbMutateThreads\(/g)?.length).toBe(1)
     const srcDir = path.join(process.cwd(), 'src')
     const callers = (fs.readdirSync(srcDir, { recursive: true }) as string[]).filter((f) => f.endsWith('.ts') && /(?<!function )\brewriteThreads\(/.test(fs.readFileSync(path.join(srcDir, f), 'utf8')))

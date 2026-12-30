@@ -35,7 +35,7 @@ function cardOf(id: string, s: Side, word: number): OrgThread {
   if (s.opener) t.opener = { text: words('First post'), at: at(s.summary ? word - 5 : word), from: 'task', by: BY }
   else t.messages = [{ id: `tm-${id.slice(3)}0001`, at: at(1), text: `Is the hedge of ${id} trimmed?`, via: 'chat', answer: { text: `Answer on ${id}: yes, on the north side.`, at: at(2) } }] as OrgThread['messages']
   if (s.summary) Object.assign(t, { reply: words('Summary'), replyAt: at(word), reply_by: BY })
-  if (s.read) Object.assign(t, { reactedAt: at(word + 3), ackedAt: at(word + 3) })
+  if (s.read) Object.assign(t, { reactedAt: at(word + 3), ackedAt: at(word + 3), entriesRead: { ...(t.opener ? { opener: t.opener.at } : {}), ...(t.replyAt ? { description: t.replyAt } : {}) } })
   return t
 }
 

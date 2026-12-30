@@ -217,6 +217,15 @@ describe.skipIf(process.platform !== 'linux')('synchronous SQLite on the loop th
     for (let i = 0; i < 3; i++) await drive('mutateNow', () => store.markNeedsBuzzed(threads.big, threads.threadId, new Date().toISOString()))
   }, 120_000)
 
+  it('threads: one change made on every thread of a lead\'s node, as an upgrade makes it', async () => {
+    const { dbPutOnThreads } = await import('../../src/core/org/threads-sync.js')
+    const { readThreads } = await import('../../src/core/org/threads-store.js')
+    const ids = (await readThreads(threads.big)).threads.map((t) => t.id)
+    await drive('putNow', () => dbPutOnThreads(threads.big, ids, (t) => ({ ...t, title: `${t.title} (now)` }), () => true))
+    const after = (await readThreads(threads.big)).threads
+    expect([after.map((t) => t.id), after.every((t) => t.title.endsWith(' (now)'))]).toEqual([ids, true])
+  }, 120_000)
+
   it('the search index: the spelling fixes of a task the person wrote in, and his searches', async () => {
     const { createSearchIndex } = await import('../../src/lib/hybrid-search/index.js')
     const { spellingFixesOf } = await import('../../src/core/search/build.js')

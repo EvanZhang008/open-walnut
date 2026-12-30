@@ -62,16 +62,17 @@ const now = async () => (await store.readThreads(NODE)).threads.find((t) => t.id
 /** Stored as it is: no write of it numbers or files anything more. */
 const put = (t: OrgThread) => store.rewriteThreads(NODE, () => ({ file: { version: 1, taskId: NODE, threads: [t] }, ids: new Set([t.id]) }))
 const unreadOf = (t: OrgThread) => statusItemsOf(t as unknown as Status5Thread).filter((x) => x.reply && x.item.author === 'node' && !x.item.decision && !x.item.acted)
-/** His message asking for it, after everything said. */
-const asked = (t: OrgThread, min = 60): OrgThread => ({ ...t, messages: [...t.messages, { id: WORD, req: 9, round: 'C', via: 'chat', at: at(min), text: HIS } as never] })
+/** His message asking for it, after everything said: in the chat, or (`card`) typed on this card, which had drawn all of it. */
+const asked = (t: OrgThread, min = 60, card = false): OrgThread => ({ ...t, messages: [...t.messages, { id: WORD, req: 9, round: 'C', via: card ? 'follow-up' : 'chat', at: at(min), text: HIS } as never] })
 
 /** Who presses, and the patch their press of `id`, seen at `seenAt`, is. */
-const PRESSES: Record<string, { by: string; patch: (id: string, seenAt: string) => ThreadPatch; /** What he wrote since is a receipt for an answer to him; the node's own first post or summary asks for his words. */ answersOnly?: true }> = {
+const PRESSES: Record<string, { by: string; patch: (id: string, seenAt: string) => ThreadPatch; /** What he wrote on the card since is a receipt for an answer to him; the node's own first post or summary asks for his words. */ answersOnly?: true; /** Chat words the session does not name are none. */ never?: true }> = {
   'him, his box on the web': { by: 'human', patch: (id, a) => ({ ack_answers: parseAckAnswers([{ id, at: a }])!, ack_skip_stale: true }) },
   'him, an older phone app': { by: 'human', patch: (id, a) => ({ ack_answers: parseAckAnswers([{ id, at: a }])! }) },
   'him, the one answer field': { by: 'human', patch: (id, a) => ({ ack_answer: id, ack_answer_at: a }) },
   'a session quoting him': { by: 'node-press-session', patch: (id) => ({ ack_answer: id, user_words: HIS }) },
-  'a session after he wrote': { by: 'node-press-session', patch: (id) => ({ ack_answer: id }), answersOnly: true },
+  'a session after he wrote on the card': { by: 'node-press-session', patch: (id) => ({ ack_answer: id }), answersOnly: true },
+  'a session after chat words it does not name': { by: 'node-press-session', patch: (id) => ({ ack_answer: id }), never: true },
 }
 
 afterAll(async () => {
@@ -93,21 +94,22 @@ describe.each([['the JSON files', false], ['the database', true]] as const)('a p
     const wrong: string[] = []
     let walked = 0
     for (const [who, press] of Object.entries(PRESSES)) {
-      await put(asked(KINDS[kind]!()))
+      const card = !!press.answersOnly
+      await put(asked(KINDS[kind]!(), 60, card))
       const [u, ...more] = unreadOf(await now())
       expect(more, 'one unread reply in each made-up thread').toEqual([])
       const { r, req, node } = u!.reply!
       const answersHim = r.from === 'answer' || (await now()).messages.some((m) => m.answer?.at === r.at)
       const names = new Set([...(u!.boxes ?? []), r.id!, `${node ? `${node}` : ''}#${req} ${r.name}`, ...(r.from === 'summary' ? ['description'] : [])])
       for (const name of names) {
-        await put(asked(KINDS[kind]!()))
+        await put(asked(KINDS[kind]!(), 60, card))
         walked++
         const refused = await store.patchThread(NODE, ID, press.patch(name, r.at), press.by as never).then(() => null, (e: { code?: string }) => e.code ?? String(e))
         const left = unreadOf(await now()).length
-        if (press.answersOnly && !answersHim ? refused !== 'not_reacted' || !left : refused || left) wrong.push(`${who}, by ${name}: ${refused ? `refused ${refused}` : 'taken, and still unread'}`)
+        if (press.never || (press.answersOnly && !answersHim) ? refused !== 'not_reacted' || !left : refused || left) wrong.push(`${who}, by ${name}: ${refused ? `refused ${refused}` : 'taken, and still unread'}`)
       }
       // By name in the field of its own.
-      await put(asked(KINDS[kind]!()))
+      await put(asked(KINDS[kind]!(), 60, card))
       const named = await store.patchThread(NODE, ID, { ack_replies: [{ req: req!, ...(node ? { node } : {}), name: r.name }], ...(press.by === 'human' ? {} : { user_words: HIS }) }, press.by as never).then(() => null, (e: { code?: string }) => e.code ?? String(e))
       if (named || unreadOf(await now()).length) wrong.push(`${who}, by ack_replies: ${named ?? 'taken, and still unread'}`)
     }
@@ -253,7 +255,7 @@ describe.each([['the JSON files', false], ['the database', true]] as const)('a p
       await store.patchThread(NODE, ID, press.patch(id, at(30)), press.by as never).catch(() => {})
       expect(await decides(), `${who} ${id}`).toBe(true)
       // The words beside it are read by the box, never by the decision's own name.
-      expect(unreadOf(await now()).length, `${who} ${id}`).toBe(id === Q && !press.answersOnly ? 0 : 1)
+      expect(unreadOf(await now()).length, `${who} ${id}`).toBe(id === Q && !press.answersOnly && !press.never ? 0 : 1)
     }
   })
 })

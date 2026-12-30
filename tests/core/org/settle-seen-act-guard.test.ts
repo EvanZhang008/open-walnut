@@ -79,7 +79,7 @@ const MARK_FIRST: Record<string, RegExp> = {
 /** Each door that files his message as a reaction keeping the card's state, by the message it appends. */
 const DOORS: Record<string, string> = {
   'messages: [...target.messages, filed]': 'the chat\'s bare reaction joined to the newest answer (joined: reaction): his act when a thanks (QA r33)',
-  'messages: [...named.messages, acted]': 'his act on an answered card: the message with its act mark',
+  'messages: [...read.messages, acted]': 'his act on an answered card: the message with its act mark',
 }
 
 
@@ -123,7 +123,7 @@ describe('his act is read by its mark, decided once when filed', () => {
     for (const rel of sources('src')) {
       const text = code(read(rel))
       for (const line of text.split('\n')) {
-        const m = /\.\.\.recordReaction\([^)]*\),\s*(messages: \[[^\]]*\])/.exec(line)
+        const m = /\.\.\.(?:read|target), (messages: \[\.\.\.(?:read|target)\.messages, (?:filed|acted)\]), updatedAt/.exec(line)
         if (m) found.push(m[1]!)
         if (/\bact: true\b/.test(line)) mark.push(rel)
       }
@@ -271,8 +271,8 @@ describe('his act is read by its mark, decided once when filed', () => {
         const kept = readUpTo(withRequests(file, r.file, { node: file.taskId, marks: { req: 9, thread: 9 }, at: at(10) }).file, { [r.thread.id]: at(10) })
         const card = kept.threads.find((x) => x.id === r.thread.id)!
         expect(status5Of(card as never, after).thread, key).toBe('done')
-        // Chat words filed as reading nothing are no reaction for Walnut's own close, though the card is done.
-        expect(settleVerdict(card, kept, { now: after }), key).toMatchObject(door === 'chat' && r.message.readsNothing ? { closes: false, why: 'not_seen_on_card' } : { closes: true })
+        // Chat words are no reaction for Walnut's own close, though the card is done.
+        expect(settleVerdict(card, kept, { now: after }), key).toMatchObject(door === 'chat' ? { closes: false, why: 'not_seen_on_card' } : { closes: true })
       }
     }
   })

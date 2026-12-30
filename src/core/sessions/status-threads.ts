@@ -31,7 +31,7 @@ import type { AskScope } from '../org/ask-threads.js';
 import { exchangesOf } from '../org/thread-view.js';
 import { DONE_KINDS_CLAUSE } from '../org/thread-done-kind.js';
 import { listedState, statusLineState, STATUS_LINE_WORDS } from '../../lib/card-line-words.js';
-import { linesNow, reactedSince } from '../org/threads-model.js';
+import { lastReactionAt, linesNow, reactedSince } from '../org/threads-model.js';
 import { oneCardNow } from '../org/one-card.js';
 import { GOES_ON } from '../org/thread-rules.js';
 import { markerRe } from './status-marker.js';
@@ -141,7 +141,7 @@ export function threadQuestionBlock(open: readonly ListedThread[], langName?: st
     const title = t.title.replace(/\s+/g, ' ').trim();
     // The threads listed beside an untitled one as its possible subject (status-thread-title.ts nearThreads).
     const near = marks.untitled ? (t.near ?? []).map((id) => refById.get(id)).filter((r): r is string => !!r) : [];
-    const said = [listedState(t.state), ...(t.state === 'needs' ? [joined ? NEEDS_JOIN_WORDS : NEEDS_NO_LINE] : []), ...(near.length ? [`he wrote in ${near.join(', ')} just before it: merge it into one only if it is that subject`] : []), ...(t.acked ? [ACKED_WORDS] : []), ...(marks.untitled ? ['untitled'] : []), ...(marks.wrote ? ['he wrote elsewhere since your answer here'] : []), ...(t.refused ? [refusedMark(t.refused)] : t.asked ? [ASKED_MARK] : [])].join(', ');
+    const said = [listedState(t.state), ...(t.state === 'needs' ? [joined ? NEEDS_JOIN_WORDS : NEEDS_NO_LINE] : []), ...(near.length ? [`he wrote in ${near.join(', ')} just before it: merge it into one only if it is that subject`] : []), ...(t.acked ? [ACKED_WORDS] : []), ...(marks.untitled ? ['untitled'] : []), ...(marks.wrote ? ['he wrote since your answer here'] : []), ...(t.refused ? [refusedMark(t.refused)] : t.asked ? [ASKED_MARK] : [])].join(', ');
     return `${ref} "${title.slice(0, cutEnd(title, TITLE_SHOWN_MAX))}" (${said}${t.acked ? '' : cardPart(t.card)})`;
   });
   const words = langName ? ` (titles and progress in ${langName})` : '';
@@ -173,7 +173,7 @@ function keptBlock(listed: readonly string[], byRef: ReadonlyMap<string, ThreadR
     const spokenTitle = new Map(spoken.map((t) => [t.id, shownTitle(t.title)]));
     const where = (id: string) => refOfId.get(id) ?? (spokenTitle.has(id) ? `"${spokenTitle.get(id)}"` : 'another thread');
     const quoted = his.slice(0, HIS_SHOWN_MAX).map((w) => `${where(w.threadId)}: "${oneLine(w.text, HIS_TEXT_MAX)}"`);
-    parts.push(`${quoted.length ? `His messages since, newest first: ${quoted.join('; ')}. ` : ''}Of the threads he wrote elsewhere since, the ones where those words, for its last answer, ${GOES_ON}; otherwise he has not seen it: one line, refs only, FOR_USER_THREAD_SEEN: <ref>, <ref>. Leave the line out when none. Walnut marks that answer known, and closes a done one.`);
+    parts.push(`${quoted.length ? `His messages since, newest first: ${quoted.join('; ')}. ` : ''}Of the threads marked so, the ones where those words, for its last answer, ${GOES_ON}; otherwise he has not seen it: one line, refs only, FOR_USER_THREAD_SEEN: <ref>, <ref>. Leave the line out when none. Walnut marks that answer known, and closes a done one.`);
   }
   parts.push(org
     ? 'What needs his decision is a thread_update into needs (with user_kind), never a thread line.'
@@ -181,14 +181,14 @@ function keptBlock(listed: readonly string[], byRef: ReadonlyMap<string, ThreadR
   return `\n${parts.join('\n')}`;
 }
 
-/** The answers on `t` not known yet that he wrote to the node after (thread-capture.ts threadsTidyOf, its `reacted`). Pure. */
-export function answersHeWroteAfter(file: ThreadsFile, t: OrgThread): string[] {
-  return exchangesOf(t).filter((x) => !!x.answer && !x.known && reactedSince(file, x.answer)).map((x) => x.answer!.at);
+/** The answers on `t` not known yet that he wrote after: anywhere to the node, so the agent is asked whether those words go on from them (thread-capture.ts threadsTidyOf, its `reacted`); `onCard`: on its card alone. Pure. */
+export function answersHeWroteAfter(file: ThreadsFile, t: OrgThread, onCard = false): string[] {
+  return exchangesOf(t).filter((x) => !!x.answer && !x.known && reactedSince(t, x.answer, onCard ? undefined : lastReactionAt(file))).map((x) => x.answer!.at);
 }
 
-/** He wrote to the node after an answer on `t` that is not known yet. Pure. */
+/** He wrote on the card of `t` after an answer that is not known yet. Pure. */
 export function wroteSinceAnswer(file: ThreadsFile, t: OrgThread): boolean {
-  return answersHeWroteAfter(file, t).length > 0;
+  return answersHeWroteAfter(file, t, true).length > 0;
 }
 
 const LINE_RE = markerRe('FOR_USER_THREAD(_NEW)?', 'gm');

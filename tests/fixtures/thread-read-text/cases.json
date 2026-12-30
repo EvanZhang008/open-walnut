@@ -1,5 +1,5 @@
 {
-  "about": "His reading time of a summary is judged the same on the stored thread and on what a client is sent (thread-view.ts summaryReadText, thread-reply-view.ts drawnSummary). His reading is timed on expected.readText, the same on both shapes. Invented garden data; read by tests/core/org/thread-read-text-parity.test.ts and meant for the phone parity test too.",
+  "about": "Whether he read a summary is judged the same on the stored thread and on what a client is sent (thread-reply-view.ts drawnSummary): by its read mark (entriesRead) on the server and the page. The phone app still times his reading too, on expected.readText. Invented garden data; read by tests/core/org/thread-read-text-parity.test.ts and meant for the phone parity test too.",
   "now": "2026-12-01T10:00:00.000Z",
   "cases": [
     {
@@ -57,7 +57,7 @@
         ],
         "reply": "The bed is ready.\n\n**Earlier on this card:** The soil test came back: pH 6.4 and low in potassium, so the tomato bed takes two cups of wood ash per square metre before planting. The compost goes on top after a week, and the drip line is moved to the north edge so the new seedlings are not flooded. The first planting is the cherry tomatoes on Saturday morning, the larger ones after the frost risk is gone. The seed trays stay in the shed until then.",
         "seenNote": "d70affd8",
-        "reactedAt": "2026-12-01T09:00:06.000Z"
+        "entriesRead": { "description": "2026-12-01T09:00:00.000Z" }, "reactedAt": "2026-12-01T09:00:06.000Z"
       },
       "expected": {
         "summaryUnread": false,
@@ -90,7 +90,7 @@
           }
         ],
         "reply": "The bed is ready.",
-        "reactedAt": "2026-12-01T09:00:06.000Z"
+        "entriesRead": { "description": "2026-12-01T09:00:00.000Z" }, "reactedAt": "2026-12-01T09:00:06.000Z"
       },
       "expected": {
         "summaryUnread": false,
@@ -223,7 +223,7 @@
           }
         ],
         "reply": "The bed is ready.\n\n**Earlier on this card:** The soil test came back: pH 6.4 and low in potassium, so the tomato bed takes two cups of wood ash per square metre before planting. The compost goes on top after a week, and the drip line is moved to the north edge so the new seedlings are not flooded. The first planting is the cherry tomatoes on Saturday morning, the larger ones after the frost risk is gone. The seed trays stay in the shed until then.",
-        "reactedAt": "2026-12-01T09:00:40.000Z"
+        "entriesRead": { "description": "2026-12-01T09:00:00.000Z" }, "reactedAt": "2026-12-01T09:00:40.000Z"
       },
       "expected": {
         "summaryUnread": false,

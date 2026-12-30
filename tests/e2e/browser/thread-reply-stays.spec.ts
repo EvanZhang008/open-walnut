@@ -193,7 +193,7 @@ function onServer(id: string, answer?: string): void {
   his.delivery = { ...his.delivery, state: 'delivered', at: now, seen: now }
   if (answer) {
     his.answer = { text: answer, at: now, part: true }
-    // His reply read the answers before it (thread-view.ts readAfter); the answer to it is new, unread.
+    // His reply read the answers before it (threads-model.ts recordReaction); the answer to it is new, unread.
     for (const m of t.messages) if (m !== his && m.answer && !m.readAt) m.readAt = now
   }
   fs.writeFileSync(file, JSON.stringify(doc))

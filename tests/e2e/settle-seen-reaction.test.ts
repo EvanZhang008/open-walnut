@@ -21,7 +21,7 @@ vi.mock('../../src/constants.js', () => createMockConstants('walnut-settle-seen-
 vi.mock('../../src/core/daemon-file-reader.js', () => mockLocalDaemonReader())
 
 import { readThreads } from '../../src/core/org/threads-store.js'
-import { cliStarts, cliTakes, flow, of, opensHisChat, questionAfter, readTime, say, setTag, startFlow, stopFlow, turnEnds } from '../helpers/reply-card-flow.js'
+import { cliStarts, cliTakes, flow, of, opensHisChat, questionAfter, say, setTag, startFlow, stopFlow, turnEnds } from '../helpers/reply-card-flow.js'
 
 const SID = '5e55104a-0000-4000-8000-0000005ee31a'
 const ON = 'ack_means_known action_needed_everywhere ask_threads letters_as_threads org_leaders reply_thread_line reply_turn_threads task_threads threads_ack_clear threads_ack_stays threads_apart_own_card threads_below threads_box_input threads_branch_keeps_parent threads_card_boxes threads_card_check threads_card_stream threads_chat_cards threads_choice_reads_box threads_close_motion threads_close_settled threads_complete_task_closes threads_done_group threads_feed_stable threads_fold_by_state threads_followup_joins threads_hand_quoted threads_holding_ack threads_kept_by_walnut threads_layers threads_layers_auto threads_leave_at_once threads_line_words_current threads_modes threads_node_closes_finished threads_one_card threads_one_matter threads_one_matter_open threads_pop_up threads_reply_is_card threads_reply_said threads_reply_tag threads_request_readable threads_requests threads_search threads_sqlite threads_working_by_task'.split(' ')
@@ -40,7 +40,6 @@ async function ask(question: string, reply: string): Promise<string> {
     const res = await fetch(`${flow.base}/api/v1/tasks/${flow.taskId}/threads`)
     expect(((await res.json()) as { threads: Array<{ id: string; messages: Array<{ answer?: { text: string } }> }> }).threads.find((t) => t.id === id)?.messages[0].answer?.text).toBe(reply)
   }, { timeout: 20_000, interval: 500 })
-  await readTime(reply)
   return id
 }
 

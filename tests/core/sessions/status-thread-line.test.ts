@@ -124,10 +124,10 @@ describe('the result\'s own time (review r1, item 6)', () => {
     setLineWordsCurrent(true)
     let { f, id } = unread()
     f = write(f, id, 'working', 'Potting the basil now.', at(10))
-    // He writes his ok on another card after the line, so the node may mark what he knows.
+    // He writes his ok in the chat after the line, filed on another card, and the node quotes it: it may mark what he knows.
     const other = fileMessage(f, { text: 'is the hose long enough for the far corner?', via: 'chat', at: at(10.5) })
-    f = fileMessage(other.file, { text: 'ok, got it', via: 'follow-up', threadId: other.thread.id, at: at(11) }).file
-    f = updateThread(f, id, { known: 'all' }, NODE, at(12)).file
+    f = fileMessage(other.file, { text: 'ok, got it', via: 'chat', threadId: other.thread.id, at: at(11) }).file
+    f = updateThread(f, id, { known: 'all', user_words: 'ok, got it' }, NODE, at(12)).file
     const t = of(f, id)
     expect(t.known?.by).not.toBe('human')
     expect(hasThreadNews(t)).toBe(true)

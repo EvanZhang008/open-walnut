@@ -342,7 +342,7 @@ const UPDATE_INPUT = {
   add_tasks: z.array(z.string().min(1)).max(12).optional().describe('To add'),
   drop_tasks: z.array(z.string()).max(12).optional().describe('To take off'),
   // `true` reads as "all" (2026-11-23: a node sent known: true and was refused bad_request).
-  known: z.union([z.string().regex(/^(tm-[a-f0-9]{6,32}|all)$/), z.literal(true)]).optional().describe('He reacted to your answers through this message (tm-...) or "all": they leave the card. Refused before he reacted'),
+  known: z.union([z.string().regex(/^(tm-[a-f0-9]{6,32}|all)$/), z.literal(true)]).optional().describe('He replied on the card or in quoted user_words to your answers through this message (tm-...) or "all": they leave it'),
   ack_answer: z.string().max(40).optional().describe('He read the answer to this tm-...: only it leaves his card'),
   // His Acknowledge by reply name: an agent's too, on his word.
   // Kept small (thread-op-size.test.ts): the route checks each item (thread-requests.ts parseAckReplies).

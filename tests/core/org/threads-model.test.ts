@@ -399,7 +399,7 @@ describe('the node\'s answers, and what he already knows', () => {
     let f = file('what is the small model?')
     const t = f.threads[0]
     f = setAnswers(f, new Map([[t.messages[0].id, answer(3)]])).file
-    expect(() => updateThread(f, t.id, { known: 'all' }, 'task:lead-1', at(4))).toThrow(/not reacted|not written/)
+    expect(() => updateThread(f, t.id, { known: 'all' }, 'task:lead-1', at(4))).toThrow(/has not replied on its card/)
     // It stays open, answered, for him.
     const ok = updateThread(f, t.id, { state: 'answered' }, 'task:lead-1', at(4)).thread
     expect(ok.closed).toBeUndefined()
@@ -408,13 +408,13 @@ describe('the node\'s answers, and what he already knows', () => {
     expect(updateThread(f, t.id, { close: 'acked' }, 'human', at(4)).thread.closed?.by).toBe('human')
   })
 
-  it('once he wrote after the answer, the node may mark it known and close it', () => {
+  it('once he wrote after the answer, the node may mark it known, quoting him, and close it', () => {
     let f = file('what is the small model?')
     const t = f.threads[0]
     f = setAnswers(f, new Map([[t.messages[0].id, answer(3)]])).file
-    // He writes again (here in another thread: the node judges it a reaction).
+    // He writes again in the chat: the node judges it a reaction, and names it.
     f = fileMessage(f, { text: 'ok, thanks', via: 'chat', at: at(5) }).file
-    const known = updateThread(f, t.id, { known: t.messages[0].id }, 'task:lead-1', at(6))
+    const known = updateThread(f, t.id, { known: t.messages[0].id, user_words: 'ok, thanks' }, 'task:lead-1', at(6))
     expect(known.thread.known).toEqual({ through: t.messages[0].id, by: 'task:lead-1', at: at(6) })
     expect(updateThread(known.file, t.id, { close: 'acked' }, 'task:lead-1', at(7)).thread.closed).toMatchObject({ how: 'acked', by: 'task:lead-1' })
     // A message id that is not in the thread is refused, never stored.
@@ -422,10 +422,11 @@ describe('the node\'s answers, and what he already knows', () => {
     expect(() => updateThread(f, t.id, { known: 'nope' }, 'task:lead-1', at(6))).toThrow(ThreadError)
   })
 
-  /** His ok on another card at `min`: it shows he read what was said before it. */
+  /** His ok in the chat at `min`, filed on another card: a reaction to this one only where the node quotes it (OK). */
+  const OK = { user_words: 'ok, got it' }
   const okElsewhere = (f: ThreadsFile, min: number): ThreadsFile => {
     const other = fileMessage(f, { text: 'which gate is it?', via: 'chat', at: at(min - 0.5) })
-    return fileMessage(other.file, { text: 'ok, got it', via: 'follow-up', threadId: other.thread.id, at: at(min) }).file
+    return fileMessage(other.file, { text: 'ok, got it', via: 'chat', threadId: other.thread.id, at: at(min) }).file
   }
 
   it('an answer that came after his last message is not known even when an older one is', () => {
@@ -448,12 +449,12 @@ describe('the node\'s answers, and what he already knows', () => {
     f = setAnswers(f, new Map([[m1.id, answer(5)], [m2.id, answer(12)]])).file
     // He wrote on, elsewhere: the node says it goes on from the second answer.
     f = okElsewhere(f, 20)
-    const read = (by: 'human' | 'task:lead-1') => updateThread(f, t.id, { known: 'all' }, by, at(21)).thread.messages.map((m) => !!m.readAt)
+    const read = (by: 'human' | 'task:lead-1') => updateThread(f, t.id, { known: 'all', ...(by === 'human' ? {} : OK) }, by, at(21)).thread.messages.map((m) => !!m.readAt)
     expect(read('task:lead-1')).toEqual([false, true])
     expect(read('human')).toEqual([true, true])
   })
 
-  it('the node\'s mark of one answer never becomes a mark of an earlier one: taken out with its message, and refused where he had no time to read', () => {
+  it('the node\'s mark of one answer never becomes a mark of an earlier one: taken out with its message, and refused where it came after the words named', () => {
     let f = file('first')
     const t = f.threads[0]
     f = fileMessage(f, { text: 'second', via: 'follow-up', threadId: t.id, at: at(10) }).file
@@ -461,13 +462,14 @@ describe('the node\'s answers, and what he already knows', () => {
     f = setAnswers(f, new Map([[m1.id, { ...answer(5), part: true }], [m2.id, { ...answer(12), part: true }]])).file
     f = okElsewhere(f, 20)
     f = { ...f, threads: f.threads.map((x) => (x.id === t.id ? { ...x, reactedAt: undefined, messages: x.messages.map((m) => ({ ...m, joined: 'recent' as const })) } : x)) }
-    const marked = updateThread(f, t.id, { known: 'all' }, 'task:lead-1', at(21))
+    const marked = updateThread(f, t.id, { known: 'all', ...OK }, 'task:lead-1', at(21))
     const from = splitThreadMessage(marked.file, t.id, m2.id, 'task:lead-1', at(22)).from
     expect(from.known).toBeUndefined()
     expect(hasThreadNews(from)).toBe(true)
-    // The second answer came a second before his next words: he read neither it nor, by that, the first.
-    const late = { ...f, threads: f.threads.map((x) => (x.id === t.id ? { ...x, messages: x.messages.map((m) => (m.id === m2.id ? { ...m, answer: { ...m.answer!, at: new Date(Date.parse(at(20)) - 1_000).toISOString() } } : m)) } : x)) }
-    expect(() => updateThread(late, t.id, { known: 'all' }, 'task:lead-1', at(21))).toThrow(/not known/)
+    // The second answer came after the words the node names, and he wrote elsewhere since: they are about neither it nor, by that, the first.
+    const since = { ...f, threads: f.threads.map((x) => (x.id === t.id ? x : { ...x, messages: [...x.messages, { id: 'tm-10c100', text: 'and the lock?', via: 'chat' as const, at: at(25) }] })) }
+    const late = { ...since, threads: since.threads.map((x) => (x.id === t.id ? { ...x, messages: x.messages.map((m) => (m.id === m2.id ? { ...m, answer: { ...m.answer!, at: at(22) } } : m)) } : x)) }
+    expect(() => updateThread(late, t.id, { known: 'all', ...OK }, 'task:lead-1', at(26))).toThrow(/has not replied on its card/)
   })
 
   it('a mark from before each answer kept its receipt still reads all it read, once a new one is made', () => {
@@ -479,7 +481,7 @@ describe('the node\'s answers, and what he already knows', () => {
     f = setAnswers(f, new Map([[m1.id, answer(5)], [m2.id, answer(12)], [m3.id, answer(17)]])).file
     f = okElsewhere(f, 30)
     f = { ...f, threads: f.threads.map((x) => (x.id === t.id ? { ...x, reactedAt: undefined, known: { through: m2.id, by: 'task:lead-1' as const, at: at(14) }, messages: x.messages.map((m) => ({ ...m, joined: 'recent' as const })) } : x)) }
-    expect(updateThread(f, t.id, { known: 'all' }, 'task:lead-1', at(31)).thread.messages.map((m) => !!m.readAt)).toEqual([true, true, true])
+    expect(updateThread(f, t.id, { known: 'all', ...OK }, 'task:lead-1', at(31)).thread.messages.map((m) => !!m.readAt)).toEqual([true, true, true])
   })
 })
 

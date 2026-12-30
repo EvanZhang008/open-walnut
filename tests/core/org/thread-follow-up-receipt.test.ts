@@ -1,13 +1,14 @@
 /**
  * A Follow up typed on a thread's card is his receipt for the answers that card showed when he sent
- * it (experiment threads_reply_is_card; src/core/org/reads-nothing.ts readsNothingOnItsThread;
+ * it (experiment threads_reply_is_card; src/core/org/reads-nothing.ts readTo;
  * 2026-12-04: he replied under an answer, and the card came back with that answer still to
  * acknowledge, because his reply had been filed as reading nothing). A message typed in the chat that
  * Walnut filed into the thread keeps the 2026-12-03 rule: it reads nothing. Every order:
- *   - answer, Follow up, answer (the incident): the first is read, the second is not, from data stored
- *     before this rule (the mark on the Follow up, no receipt written) and as filed now;
+ *   - answer, Follow up, answer (the incident): the first is read, the second is not. Filing the Follow up
+ *     marks the first answer, and every reader goes by that mark: a stored message reads nothing later;
  *   - three questions typed before any answer came, then three answers: three to acknowledge;
- *   - an answer filed in the same second as his Follow up: unread (he could not have read it);
+ *   - an answer that was there when his Follow up came: read, a second or an hour before it, unless his
+ *     card says it had not drawn it yet (drewTo);
  *   - a reply an agent sent in his place, or a Follow up a merge brought from another card: no receipt;
  *   - an answer of the thread folded behind Earlier (a reply shared with another thread): read too;
  *   - the node's other threads: the Follow up is no receipt there (lastReactionAt);
@@ -34,14 +35,15 @@ const NODE = 'lead-bakery'
 const LONG = 'The rye starter doubled overnight and smells right; the oven reached temperature in forty minutes, so the first batch can go in at six. '.repeat(3)
 const A2 = 'The second oven is free after eight; the seeded loaves can go in then, and the rolls after them.'.repeat(2)
 
-/** A thread as a build of 2026-12-03 stored it: his question, its answer, then his Follow up with the mark and no receipt. */
-function storedIncident(over: { via?: string; delivery?: { state: string; at: string; by?: string }; mergedFrom?: string; interim?: false; filedAt?: string; notLive?: true } = {}): OrgThread {
+/** His question, its answer, then his Follow up and its answer, as stored: with the read mark filing the Follow up writes, or without (`marked` false). */
+function storedIncident(over: { via?: string; delivery?: { state: string; at: string; by?: string }; mergedFrom?: string; interim?: false; filedAt?: string; notLive?: true; marked?: false } = {}): OrgThread {
   const held = over.interim === false ? {} : { interim: true }
+  const marked = over.marked !== false && !over.via
   const raw = {
     version: 1, taskId: NODE, threads: [{
       id: 'th-0000000b0001', title: 'Morning bake', state: 'working', createdAt: at(0), updatedAt: at(600),
       messages: [
-        { id: 'tm-0000000b0011', at: at(0), text: 'Is the starter ready for the morning bake?', via: 'follow-up', answer: { text: LONG, at: at(60), part: true, ...held, ...(over.filedAt ? { filedAt: over.filedAt } : {}) } },
+        { id: 'tm-0000000b0011', at: at(0), text: 'Is the starter ready for the morning bake?', via: 'follow-up', ...(marked ? { readAt: at(330) } : {}), answer: { text: LONG, at: at(60), part: true, ...held, ...(over.filedAt ? { filedAt: over.filedAt } : {}) } },
         { id: 'tm-0000000b0012', at: at(330), text: 'Then which oven takes the seeded loaves, and when?', via: over.via ?? 'follow-up', readsNothing: true,
           ...(over.delivery ? { delivery: over.delivery } : {}), ...(over.mergedFrom ? { mergedFrom: over.mergedFrom } : {}), ...(over.notLive ? { notLive: over.notLive } : {}),
           answer: { text: A2, at: at(510), part: true, ...held } },
@@ -50,12 +52,23 @@ function storedIncident(over: { via?: string; delivery?: { state: string; at: st
   }
   return normalizeThreads(JSON.parse(JSON.stringify(raw)), NODE).threads[0]!
 }
+/** The same card with his Follow up filed now, through the writer that marks what it read. */
+function typedIncident(over: { filedAt?: string; answeredAt?: string; drewTo?: string; delivery?: { state: 'delivered'; at: string; by?: string } } = {}): OrgThread {
+  const stored = storedIncident({ marked: false, ...(over.filedAt ? { filedAt: over.filedAt } : {}) })
+  const first = stored.messages[0]!
+  const before = { ...stored, messages: [{ ...first, answer: { ...first.answer!, at: over.answeredAt ?? first.answer!.at } }] }
+  const r = fileMessage({ version: 1, taskId: NODE, threads: [before] }, {
+    text: 'Then which oven takes the seeded loaves, and when?', via: 'follow-up', at: at(330), threadId: stored.id,
+    ...(over.drewTo ? { drewTo: over.drewTo } : {}), ...(over.delivery ? { delivery: over.delivery } : {}),
+  })
+  return setAnswers(r.file, new Map([[r.message.id, { text: A2, at: at(510) }]])).file.threads.find((x) => x.id === stored.id)!
+}
 const knownOf = (t: OrgThread) => exchangesOf(t).map((x) => x.known)
 const entryKeys = (t: OrgThread) => cardView(t, new Set(), { reply: true }).entries!.map((e) => e.key)
 const unreadIds = (t: OrgThread, now = T0 + 3_600_000) => unreadReplies(t, {}, now).flatMap((x) => x.messages.map((m) => m.id))
 
 describe('a Follow up typed on the card reads what the card showed', () => {
-  it('the incident, from data stored before the rule: the answer he replied under is read, the answer to his Follow up is not', () => {
+  it('the incident, stored: the answer marked read stays read, the answer to his Follow up is not, and no mark means unread', () => {
     const t = storedIncident()
     expect(t.messages[1]!.readsNothing).toBe(true)
     expect(knownOf(t)).toEqual([true, false])
@@ -63,8 +76,8 @@ describe('a Follow up typed on the card reads what the card showed', () => {
     // The same with results in place of holding words: the card draws the second answer only.
     expect(entryKeys(storedIncident({ interim: false }))).toEqual(['tm-0000000b0012'])
     expect(hasUnreadReply(t, {}, T0 + 3_600_000)).toBe(true)
-    // No write: the stored message is as it was.
-    expect(t.messages[0]!.readAt).toBeUndefined()
+    // The mark alone decides: his later message reads nothing by itself.
+    expect(knownOf(storedIncident({ marked: false }))).toEqual([false, false])
   })
 
   it('the same words typed in the chat and filed into the thread read nothing: both answers wait', () => {
@@ -103,16 +116,17 @@ describe('a Follow up typed on the card reads what the card showed', () => {
     expect(unreadIds(t)).toEqual(ids)
   })
 
-  it('an answer filed in the same second as his Follow up stays unread: he could not have read it', () => {
-    const t = storedIncident()
-    const same = { ...t, messages: [{ ...t.messages[0]!, answer: { ...t.messages[0]!.answer!, at: at(329.5) } }, t.messages[1]!] }
-    expect(knownOf(same)).toEqual([false, false])
+  it('an answer that stood when his Follow up came is read however short the time, unless his card had not drawn it', () => {
+    expect(knownOf(typedIncident({ answeredAt: at(329) }))).toEqual([true, false])
+    expect(knownOf(typedIncident({ answeredAt: at(329), drewTo: at(329) }))).toEqual([true, false])
+    expect(knownOf(typedIncident({ answeredAt: at(329), drewTo: at(300) }))).toEqual([false, false])
+    // An hour of writing changes nothing: what his card had not drawn waits.
+    expect(knownOf(typedIncident({ answeredAt: at(60), drewTo: at(59) }))).toEqual([false, false])
   })
 
-  it('a reply an agent sent in his place is no receipt, nor a Follow up a merge brought from another card', () => {
-    expect(knownOf(storedIncident({ delivery: { state: 'delivered', at: at(330), by: 'task:helper' } }))).toEqual([false, false])
-    expect(knownOf(storedIncident({ delivery: { state: 'delivered', at: at(330) } }))).toEqual([true, false])
-    expect(knownOf(storedIncident({ mergedFrom: 'th-0000000b0099' }))).toEqual([false, false])
+  it('a reply an agent sent in his place is no receipt', () => {
+    expect(knownOf(typedIncident({ delivery: { state: 'delivered', at: at(330), by: 'task:helper' } }))).toEqual([false, false])
+    expect(knownOf(typedIncident({ delivery: { state: 'delivered', at: at(330) } }))).toEqual([true, false])
   })
 
   it('an answer of the thread folded behind Earlier (a reply shared with another thread) is read by it too', () => {
@@ -131,12 +145,12 @@ describe('a Follow up typed on the card reads what the card showed', () => {
 })
 
 describe('which clock decides, and a Follow up not sent live (unsure is unseen)', () => {
-  it('order A: the answer was attached after his Follow up (row time before it): unread; attached before he could read it: unread; attached in time: read', () => {
-    expect(knownOf(storedIncident({ filedAt: at(400) }))).toEqual([false, false])
-    expect(knownOf(storedIncident({ filedAt: at(329) }))).toEqual([false, false])
-    expect(knownOf(storedIncident({ filedAt: at(61) }))).toEqual([true, false])
+  it('order A: the answer was attached after his Follow up (row time before it): unread; attached before it: read', () => {
+    expect(knownOf(typedIncident({ filedAt: at(400) }))).toEqual([false, false])
+    expect(knownOf(typedIncident({ filedAt: at(329) }))).toEqual([true, false])
+    expect(knownOf(typedIncident({ filedAt: at(61) }))).toEqual([true, false])
     // No stamp (an answer filed before the stamp): the row time alone, as before.
-    expect(knownOf(storedIncident())).toEqual([true, false])
+    expect(knownOf(typedIncident())).toEqual([true, false])
   })
 
   it('order A as filed: the leader stamps each answer it writes, keeps the stamp on the same answer again, and the Follow up writes no receipt on an answer not yet attached', () => {
@@ -169,7 +183,7 @@ describe('which clock decides, and a Follow up not sent live (unsure is unseen)'
       expect(knownOf(r.thread)).toEqual([false, false])
     }
     // Stored so: read the same, and a live one beside it reads as before.
-    expect(knownOf(storedIncident({ notLive: true }))).toEqual([false, false])
+    expect(knownOf(storedIncident({ notLive: true, marked: false }))).toEqual([false, false])
     // A chat message is never marked (it reads nothing anyway).
     expect(fileMessage(f, { text: 'And the rolls?', via: 'chat', at: at(330), threadId: id, filedLate: {} }).message.notLive).toBeUndefined()
   })

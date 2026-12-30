@@ -15,6 +15,7 @@ import { updateConfig } from '../../../src/core/config-manager.js'
 import { answerMark } from '../../../src/core/org/answer-mark.js'
 import { undoPress } from '../../../src/core/org/thread-ack-undo.js'
 import { replyKeyOf } from '../../../src/core/org/thread-reply-view.js'
+import { withReadMarks } from '../../helpers/marked-cards.js'
 import { runOneShape, takeOneShapeBack } from '../../../src/core/org/thread-one-shape-run.js'
 import { status5Of, type Status5Thread } from '../../../src/core/org/thread-status5.js'
 import { unrecordedOf } from '../../../src/core/org/thread-unrecorded.js'
@@ -85,7 +86,7 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
     await updateConfig({ experimental: LIVE_THREADS_FLAGS } as never); await refreshPromptInputs()
   }
   beforeEach(fresh)
-  const put = async (...threads: Raw[]) => { await fsp.writeFile(path.join(dir, `${N}.json`), JSON.stringify({ version: 1, taskId: N, threads })); if (onDb) { _resetThreadsBackendForTesting(true); await readThreads(N) } }
+  const put = async (...threads: Raw[]) => { await fsp.writeFile(path.join(dir, `${N}.json`), JSON.stringify({ version: 1, taskId: N, threads: threads.map(withReadMarks) })); if (onDb) { _resetThreadsBackendForTesting(true); await readThreads(N) } }
 
   it('a dry run counts and writes nothing; the write gives an answer and a first post their message, to the letter; one write goes back alone', async () => {
     await put(card(1, { opener: post(), entriesRead: { opener: at(1) }, messages: [his(1, 10, { answer: answer(20), replies: [reply(11, 'B1', 30, NEW)] })] }))

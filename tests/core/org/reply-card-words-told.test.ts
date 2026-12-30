@@ -41,7 +41,7 @@ const TOLD_SAMPLES: { [K in keyof typeof refusal]: () => LineRefusal[] } = {
   asksOn: () => [refusal.asksOn(card.thread, 'ask-abc123', 'Oak or ash for the gate?')],
   leftUnread: () => [refusal.leftUnread(card.thread, 'ask-abc123', `Beside this decision on ${T} he still has a message of the same Request to read.`)],
   stands: () => [refusal.stands(card.thread)],
-  seen: () => (['not_his', 'too_soon', 'decides', 'his_to_read'] as const).map((why) => refusal.seen(card.thread, why)),
+  seen: () => (['not_his', 'filed_after', 'decides', 'his_to_read'] as const).map((why) => refusal.seen(card.thread, why)),
   noUntil: () => [refusal.noUntil({ ...card, state: 'waiting' }, 'at most 4 h')],
   hisSnooze: () => [refusal.hisSnooze({ ...card, state: 'waiting', until: '4h' }, 'He put this thread aside himself until 2026-12-28T08:00:00.000Z: that stands, and you are woken then.')],
   shortUntil: () => [refusal.shortUntil({ ...card, state: 'waiting', until: '1m' }, 'A snooze you set lasts at least 5 minutes.')],

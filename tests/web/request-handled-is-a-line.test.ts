@@ -177,7 +177,7 @@ const oldAnswer = (n: number, mark: Row, last: Row = {}) => thread(n, [
   his(2, 50, 'and how deep is it', { sameAs: 'tm-0a1b2c3d4f01', replies: [reply(2, 40, 'Two feet deep.', last)] }),
 ], 'readAt' in mark ? {} : mark)
 
-it.each((['list', 'conversation'] as View[]).flatMap((view) => ([['what he wrote after it', {}], ['his Acknowledge of the card', { ackedAt: at(60) }]] as Array<[string, Row]>).map(([by, mark]) => [view, by, mark] as const)))('an old answer no reply records is in the line, as an update, once the thread says he read it: %s, by %s', async (view, _by, mark) => {
+it.each((['list', 'conversation'] as View[]).flatMap((view) => ([['the mark his words under it left', { readAt: at(50) }], ['his Acknowledge of the card', { ackedAt: at(60) }]] as Array<[string, Row]>).map(([by, mark]) => [view, by, mark] as const)))('an old answer no reply records is in the line, as an update, once the thread says he read it: %s, by %s', async (view, _by, mark) => {
   const t = oldAnswer(view === 'list' ? 11 : 12, mark)
   expect((t.status5 as { boxes: Row }).boxes['tm-0a1b2c3d4f01'], 'the server says that message is over').toBe('acknowledged')
   await draw(t, view)
@@ -245,7 +245,7 @@ it('by conversation a question nobody answered is not one he is done with, and a
 })
 
 it('a question with an old answer no reply records never says No reply yet over that answer', async () => {
-  const t = passedOver(19, {}, { answer: { text: 'Two feet deep.', at: at(175) } })
+  const t = passedOver(19, {}, { readAt: at(170), answer: { text: 'Two feet deep.', at: at(175) } })
   expect((t.status5 as { unanswered?: string[] }).unanswered, 'the list reads replies alone').toEqual(['tm-0a1b2c3d4f03'])
   await draw(t)
   expect(host.textContent).not.toContain('No reply yet')

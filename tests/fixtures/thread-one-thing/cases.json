@@ -443,7 +443,8 @@
        "at": "2026-12-03T09:02:00.000Z",
        "part": true,
        "interim": true
-      }
+      },
+      "readAt": "2026-12-03T09:05:00.000Z"
      },
      {
       "id": "tm-0000000c0032",
@@ -502,7 +503,8 @@
        "at": "2026-12-03T09:02:00.000Z",
        "part": true,
        "interim": true
-      }
+      },
+      "readAt": "2026-12-03T09:05:00.000Z"
      },
      {
       "id": "tm-0000000c0032",
@@ -1506,7 +1508,11 @@
       "via": "chat"
      }
     ],
-    "seenNote": "4d23e3bb"
+    "seenNote": "4d23e3bb",
+    "entriesRead": {
+     "opener": "2026-12-05T20:00:00.000Z",
+     "description": "2026-12-05T20:10:00.000Z"
+    }
    },
    "expected": {
     "reply_of": null,
@@ -1554,7 +1560,10 @@
       "via": "chat"
      }
     ],
-    "seenNote": "d75e729e"
+    "seenNote": "d75e729e",
+    "entriesRead": {
+     "opener": "2026-12-05T20:00:00.000Z"
+    }
    },
    "expected": {
     "reply_of": null,
@@ -1845,6 +1854,9 @@
     "replyJoined": {
      "key": "6465a6ce",
      "at": "2026-12-05T20:20:00.000Z"
+    },
+    "entriesRead": {
+     "opener": "2026-12-05T20:00:00.000Z"
     }
    },
    "expected": {

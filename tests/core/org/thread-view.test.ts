@@ -7,17 +7,18 @@ import { describe, it, expect } from 'vitest'
 import { listedForHim, newsAt, sharedAnswers, shownToHim, cardView, exchangesOf, unreactedAnswers, type ViewMessage, type ViewThread } from '../../../src/core/org/thread-view.js'
 
 const at = (min: number, sec = 0) => new Date(Date.UTC(2026, 10, 1, 4, min, sec)).toISOString()
-const msg = (id: string, min: number, text: string, answer?: { min: number; text: string }): ViewMessage => ({
-  id, at: at(min), text, ...(answer ? { answer: { at: at(answer.min), text: answer.text } } : {}),
+/** `read`: the minute his reply on the card marked the answer read. */
+const msg = (id: string, min: number, text: string, answer?: { min: number; text: string }, read?: number): ViewMessage => ({
+  id, at: at(min), text, ...(read !== undefined ? { readAt: at(read) } : {}), ...(answer ? { answer: { at: at(answer.min), text: answer.text } } : {}),
 })
 
 /** Five asks: 1 answered alone; 2 and 3 answered by one reply; 4 and 5 by one more. */
 function fiveAsks(): ViewThread {
   return {
     messages: [
-      msg('tm-1', 24, 'what is the small model?', { min: 25, text: 'It is the fast model in the local config.' }),
-      msg('tm-2', 25.5, 'who asked you to do this?', { min: 28, text: 'Nobody. I stopped it all.' }),
-      msg('tm-3', 26, 'do not do this, why?', { min: 28, text: 'Nobody. I stopped it all.' }),
+      msg('tm-1', 24, 'what is the small model?', { min: 25, text: 'It is the fast model in the local config.' }, 25.5),
+      msg('tm-2', 25.5, 'which bed has the tulips?', { min: 28, text: 'Both are in the long bed.' }, 28.5),
+      msg('tm-3', 26, 'and which has the daffodils?', { min: 28, text: 'Both are in the long bed.' }, 28.5),
       msg('tm-4', 28.5, 'which part of Walnut, the titles?', { min: 30, text: 'Every small background job.' }),
       msg('tm-5', 29, 'this is the same thread, why split it?', { min: 30, text: 'Every small background job.' }),
     ],
@@ -28,7 +29,7 @@ describe('a thread as its conversation', () => {
   it('groups the messages one reply answered, numbered by message', () => {
     const xs = exchangesOf(fiveAsks())
     expect(xs.map((x) => [x.n, x.messages.map((m) => m.id)])).toEqual([[1, ['tm-1']], [2, ['tm-2', 'tm-3']], [4, ['tm-4', 'tm-5']]])
-    expect(xs.map((x) => x.answer?.text)).toEqual(['It is the fast model in the local config.', 'Nobody. I stopped it all.', 'Every small background job.'])
+    expect(xs.map((x) => x.answer?.text)).toEqual(['It is the fast model in the local config.', 'Both are in the long bed.', 'Every small background job.'])
   })
 
   it('he wrote after the first two answers, not after the last: the card keeps only the last', () => {
@@ -39,7 +40,7 @@ describe('a thread as its conversation', () => {
   })
 
   it('nine asks, each answered, he asked again after the first eight: the card holds the ninth answer alone', () => {
-    const t: ViewThread = { messages: Array.from({ length: 9 }, (_, i) => msg(`tm-${i + 1}`, i * 10, `ask ${i + 1}`, { min: i * 10 + 2, text: `answer ${i + 1}` })) }
+    const t: ViewThread = { messages: Array.from({ length: 9 }, (_, i) => msg(`tm-${i + 1}`, i * 10, `ask ${i + 1}`, { min: i * 10 + 2, text: `answer ${i + 1}` }, i < 8 ? i * 10 + 10 : undefined)) }
     const card = cardView(t)
     expect(card.unread.map((x) => x.answer?.text)).toEqual(['answer 9'])
     expect(card.waiting).toEqual([])
@@ -52,7 +53,7 @@ describe('a thread as its conversation', () => {
   })
 
   it('messages still waiting read together at the end, never as known, and wait on the card', () => {
-    const t: ViewThread = { messages: [msg('tm-1', 1, 'a', { min: 2, text: 'A' }), msg('tm-2', 3, 'b'), msg('tm-3', 4, 'c')] }
+    const t: ViewThread = { messages: [msg('tm-1', 1, 'a', { min: 2, text: 'A' }, 3), msg('tm-2', 3, 'b'), msg('tm-3', 4, 'c')] }
     const xs = exchangesOf(t)
     expect(xs.map((x) => [x.n, x.messages.length, !!x.answer, x.known])).toEqual([[1, 1, true, true], [2, 2, false, false]])
     const card = cardView(t)
@@ -61,7 +62,9 @@ describe('a thread as its conversation', () => {
   })
 
   it('the node\'s known mark, or his Acknowledge, empties the card of answers; a close by the node does not', () => {
-    expect(cardView({ ...fiveAsks(), known: { through: 'tm-5' } }).unread).toEqual([])
+    // A known mark of before the answers held their own.
+    const bare = fiveAsks().messages.map(({ readAt: _read, ...m }) => m)
+    expect(cardView({ messages: bare, known: { through: 'tm-5' } }).unread).toEqual([])
     expect(cardView({ ...fiveAsks(), closed: { by: 'human' } }).unread).toEqual([])
     expect(cardView({ ...fiveAsks(), closed: { by: 'task:lead-1' } }).unread.map((x) => x.n)).toEqual([4])
   })
@@ -77,10 +80,10 @@ describe('a thread as its conversation', () => {
     expect(cardView({ messages: [] })).toMatchObject({ unread: [], waiting: [] })
   })
 
-  it('a thread the node opened: its post is on the card until he writes after it', () => {
+  it('a thread the node opened: its post is on the card until his reply there marks it read', () => {
     const opener = { text: 'A mail he must answer', at: at(0), from: 'mail' }
     expect(cardView({ messages: [], opener }).unread).toEqual([{ n: 0, messages: [], opener, known: false }])
-    const replied = { messages: [msg('tm-1', 3, 'confirm it', { min: 4, text: 'Done' })], opener }
+    const replied = { messages: [msg('tm-1', 3, 'confirm it', { min: 4, text: 'Done' })], opener, entriesRead: { opener: opener.at } }
     expect(exchangesOf(replied).map((x) => [x.n, x.known])).toEqual([[0, true], [1, false]])
     expect(cardView(replied).unread.map((x) => x.n)).toEqual([1])
   })
@@ -148,7 +151,7 @@ describe('what his view shows', () => {
 
   it('needs and answered show; new, working and pending with nothing for him do not', () => {
     expect(shownToHim(th('needs', [msg('tm-1', 10, 'x')]))).toBe(true)
-    expect(shownToHim(th('answered', [asked, msg('tm-2', 12, 'ok')]))).toBe(false)
+    expect(shownToHim(th('answered', [{ ...asked, readAt: at(12) }, msg('tm-2', 12, 'ok')]))).toBe(false)
     expect(shownToHim(th('new', [msg('tm-1', 10, 'build it')]), new Set(), Date.parse(at(13)))).toBe(false)
     expect(shownToHim(th('working', [asked, msg('tm-2', 12, 'and the phone?')]), new Set(), Date.parse(at(13)))).toBe(false)
     expect(shownToHim(th('pending', [msg('tm-1', 10, 'x')]))).toBe(false)

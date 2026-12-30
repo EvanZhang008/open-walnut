@@ -99,7 +99,7 @@ describe('a snoozed thread', () => {
     const { f, id, msg } = answered()
     // He wrote his ok elsewhere after its answer: the reminder would ask whether he reacted to it.
     const other = fileMessage(f, { text: 'another subject', via: 'chat', at: at(2) })
-    const elsewhere = fileMessage(other.file, { text: 'ok, got it', via: 'follow-up', threadId: other.thread.id, at: at(3) }).file
+    const elsewhere = fileMessage(other.file, { text: 'ok, got it', via: 'chat', threadId: other.thread.id, at: at(3) }).file
     const tidyIds = (x: ThreadsFile, now: number) => threadsTidyOf(x, now)?.items.map((i) => i.id) ?? []
     expect(tidyIds(elsewhere, ms(4))).toContain(id)
     const s = snooze(elsewhere, id, at(60))

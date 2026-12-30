@@ -40,7 +40,6 @@
  * - `asks_filed` is named alone too: a decision only its card shows gets the message that asks it (thread-ask-said.ts).
  * - `message_ids` is named alone too: a first post's copy stored with no id gets the post's (thread-message-ids.ts).
  * - `merges_said` is named alone too: a merge made before each wrote its message gets it, at its own time and handled (thread-merges-said.ts).
- * - `read_by_time` is named alone too: words only the time of a later message of his calls read get a mark that says so (thread-read-by-time.ts).
  * - `requests_untitled` is named alone too, and only counts: Requests on open cards with no title, and the AI's messages in none (thread-requests-untitled.ts).
  * - `read_unseen` is named alone too, and only counts: what his words or his press marked read that he had put aside, or that had just come (thread-read-unseen.ts), with what his typed answers did not mark read and the decisions stored as plain messages (thread-missed.ts).
  * - `decision_pairs` is named alone too: a decision and the answer beside it that were one block of one turn are one message (thread-decision-pairs.ts).
@@ -78,7 +77,6 @@ import type { OnePlaced, PlaceItem } from './thread-placed-list.js';
 import type { CopiesLeft, CopyApart } from './thread-copies-joined.js';
 import { lacksNumbers, numbersOf, type TextLeft, type TextPut } from './thread-text-said.js';
 import type { AskLeft, AskPut } from './thread-ask-said.js';
-import { readByTimeOf, type ReadByTimeReport } from './thread-read-by-time.js';
 import { pairsReportOf, type PairsReport } from './thread-decision-pairs.js';
 import { lastReportOf, type LastReport } from './thread-last-id.js';
 import type { MergesSaid } from './thread-merges-said.js';
@@ -198,7 +196,6 @@ export interface ShapeReport {
    * what a merge left open and got its mark. `named`: only a card's own words name it; `left`: threads that stay as they are, with why.
    */
   merges?: { found: number; written: Listed<ThreadRef & { reply: string; merged: string }>; open: number; closed: number; threads: number; characters: number; marked: Listed<ThreadRef & { reply: string; merged: string }>; named: number; left: Listed<ThreadRef & { why: NonNullable<MergesSaid['left']> }> };
-  read_by_time?: ReadByTimeReport;
   /**
    * What his words or his press marked read, unseen: put aside until later (`aside`), or come at most a minute before his act (`after`, `gap` in
    * seconds), each by id. `within`: how many came in the 10, 60 and 300 seconds before it, the shorter times in the longer.
@@ -574,7 +571,6 @@ async function shapeRun(o: ShapeRun): Promise<ShapeReport> {
   if (asked.includes('copies_joined')) out.copies = copiesOf(threads);
   if (asked.includes('asks_filed')) out.asks = asksOf(threads);
   if (asked.includes('merges_said')) out.merges = mergesOf(threads);
-  if (asked.includes('read_by_time')) out.read_by_time = readByTimeOf(threads);
   if (asked.includes('read_unseen')) { out.read_unseen = unseenOf(threads); out.typed_missed = missedOf(threads, 'typed'); out.lost_decisions = missedOf(threads, 'lost'); }
   if (asked.includes('requests_untitled')) out.requests_untitled = await untitledOf(threads);
   if (asked.includes('decision_pairs')) out.decision_pairs = pairsReportOf(threads);

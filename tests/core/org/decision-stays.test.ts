@@ -24,6 +24,8 @@ import { settleHeldInWords } from '../../../src/core/org/held-his-words.js'
 import { letterOutcome } from '../../../src/core/human-inbox/letter-threads.js'
 import { settleLetterThread } from '../../../src/core/org/letter-thread-model.js'
 import { placeTurn } from '../../../src/core/org/thread-chat-first.js'
+import { sweepUnseen } from '../../../src/core/org/thread-sweep.js'
+import { hasThreadNews } from '../../../src/core/org/thread-view.js'
 import { requestsOf, validReplies } from '../../../src/core/org/thread-requests.js'
 import { status5Of, unansweredOf } from '../../../src/core/org/thread-status5.js'
 import { endedUnanswered } from '../../../src/core/org/thread-return.js'
@@ -570,6 +572,9 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
       const says = async () => { const t = await thread(), s = (status5Of(t as never, Date.now()).messages as Raw); return { beside: s[rp(1)], other: s['rp-0000000000a7'], decide: (await waits()).decide } }
       await opens(mark, false); await endsItem(kind, on())
       expect(await says()).toEqual({ beside: 'acknowledged', other: undefined, decide: 0 })
+      // Every reader of the older mark agrees: the sweep, the automatic close and the news of the card.
+      const read = async () => { const t = await thread() as never; return { news: hasThreadNews(t), sweep: sweepUnseen(t, Date.now()).map((x) => x.id) } }
+      expect(await read()).toEqual({ news: false, sweep: [] })
       await opens(mark, false)
       const later = { id: O, at: ago(10), text: 'Is the soil deep enough?', via: 'follow-up', req: 7, round: 'G', replies: [{ id: 'rp-0000000000a7', name: 'A1', at: ago(9), filedAt: ago(9), kind: 'answer', from: 'answer', text: 'It is two feet deep.' }] }
       await writeThreadsFor(N, (cur) => ({ file: { ...cur, threads: cur.threads.map((t) => ({ ...t, messages: [...t.messages, later] })) } as never, out: null }))
@@ -578,6 +583,19 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
       // One that came after his card was drawn stays his to read.
       await opens(mark, false); await endsItem(kind, on(ago(100_000)))
       expect(await says()).toEqual({ beside: 'read', other: undefined, decide: 0 })
+    })
+
+    it.each<[string, Raw, 'letter' | 'choice']>([['a letter', LETTER, 'letter'], ['a Board choice', BOARD, 'choice']])('an answer only an older known mark says he read is no news once he answered %s in the inbox or on the Board', async (_kind, mark, kind) => {
+      const news = async () => hasThreadNews(await thread() as never)
+      await opens(mark, false)
+      await writeThreadsFor(N, (cur) => ({ file: { ...cur, threads: cur.threads.map((t) => ({ ...t, known: { through: tm(1), by: 'human', at: ago(20) }, entriesRead: { opener: t.opener!.at } })) } as never, out: null }))
+      const marks = async () => { const t = await thread(); return t.messages.map((m: Raw) => m.readAt) }
+      expect(await marks()).toEqual([undefined])
+      await endsItem(kind, PRESSED)
+      const now = await marks()
+      expect(now[0], 'the known mark is a mark of the answer now').toBeTruthy()
+      expect(sweepUnseen(await thread() as never, Date.now())).toEqual([])
+      expect(await news()).toBe(false)
     })
 
     // The words of a letter are filed by its own delivery there, so its end says how far the card went as a press does.

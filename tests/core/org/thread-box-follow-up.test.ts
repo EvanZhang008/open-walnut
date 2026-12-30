@@ -15,7 +15,7 @@ import { cardView, listedForHim } from '../../../src/core/org/thread-view.js'
 import { ackAnswersOn } from '../../../src/core/org/thread-answer-ack.js'
 import { boxQuestionOf, boxRefOf, cut, namesBoxOf, withLiveRe, BOX_CLAUSE_MAX_BYTES, BOX_WORDS_MAX, BOX_WORDS_MAX_BYTES } from '../../../src/core/org/thread-box-follow-up.js'
 import { threadHintText, type ThreadHintState } from '../../../src/core/org/thread-capture.js'
-import { readsNothingOnItsThread, typedOnItsCard } from '../../../src/core/org/reads-nothing.js'
+import { readTo, typedOnItsCard } from '../../../src/core/org/reads-nothing.js'
 import { widthUnits } from '../../../src/lib/thread-latest.js'
 
 const T0 = Date.UTC(2026, 11, 7, 9, 0)
@@ -132,7 +132,7 @@ describe('the box a send names, as it came', () => {
     expect(typedOnItsCard({ via: 'follow-up', re: 'tm-0123456789ab' })).toBe(false)
     expect(typedOnItsCard({ via: 'follow-up', inBox: true })).toBe(false)
     // Switch or not: one typed in a box reads nothing before it.
-    expect(readsNothingOnItsThread({ via: 'follow-up', inBox: true })).toBe(true)
+    expect(readTo({ at: at(1), via: 'follow-up', inBox: true })).toBe('')
   })
 })
 
@@ -155,7 +155,7 @@ describe('never a dangling box id', () => {
     expect(m.re).toBeUndefined()
     // The box went with the split, his words did not become a receipt for anything.
     expect(m).toMatchObject({ inBox: true, notLive: true, readsNothing: true })
-    expect(readsNothingOnItsThread(m)).toBe(true)
+    expect(readTo(m)).toBe('')
   })
 
   it('a merge keeps an id of his message that came along, and drops a node box (its opener and summary were the other thread\'s)', () => {

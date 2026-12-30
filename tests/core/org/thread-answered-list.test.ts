@@ -278,7 +278,9 @@ it('made-up threads: the mark comes off the listed ones alone, and none but thos
     const list = kept.messages.filter(() => random() < 0.6).map((m: Raw) => ({ thread: kept.id, message: m.id, did_ask: true, ...(replies.length && random() < 0.4 ? { reply: replies[Math.floor(random() * replies.length)]! } : {}) }))
     const x = inShape(kept, read, MADE_UP_NOW, ['answered_by'], { named: new Set(), answered: { [kept.id]: list } }), done = x.answered?.done ?? []
     expect(x.faults, String(i)).toEqual([])
-    const now = done.filter((d) => d.waits === 'now').map((d) => d.message)
+    // One whose box shows words he has still to read is not named as waiting beside them.
+    const boxes = status5Of(read(x.made) as never, MADE_UP_NOW).boxes
+    const now = done.filter((d) => d.waits === 'now' && boxes[d.message] !== 'read' && boxes[d.message] !== 'decide').map((d) => d.message)
     expect(openOn(x.made).sort(), String(i)).toEqual([...new Set([...before, ...now])].sort())
     expect(x.made.messages.filter((m: Raw) => m.asksNothing).length, String(i)).toBe(kept.messages.filter((m: Raw) => m.asksNothing).length - new Set(done.map((d) => d.message)).size)
     off += done.length; waits += now.length

@@ -34,7 +34,7 @@ import { threadsOnNow } from '../../src/core/org/keeps-threads.js'
 import { resetSettleRun } from '../../src/core/org/thread-settle-run.js'
 import { cardsWritten } from '../../src/core/sessions/status-thread-carded.js'
 import { log } from '../../src/logging/index.js'
-import { cardOf, cliTakes, flow, of, readTime, restartFlow, say, setTag, startFlow, stopFlow, turnEnds } from '../helpers/reply-card-flow.js'
+import { cardOf, cliTakes, flow, of, restartFlow, say, setTag, startFlow, stopFlow, turnEnds } from '../helpers/reply-card-flow.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
 
 const SID = '5e55104a-0000-4000-8000-00000005e771'
@@ -68,8 +68,6 @@ async function askAndAnswer(question: string, reply: string): Promise<string> {
     expect(t.messages[0].answer?.text).toBe(reply)
     expect(t.state).toBe('answered')
   }, { timeout: 10_000 })
-  // Long enough after the answer for him to have read it (thread-view.ts readAfter).
-  await readTime(reply)
   return id
 }
 
@@ -103,7 +101,7 @@ function standing(id: string, over: Partial<OrgThread> = {}, replySid = SID): Or
   return {
     id, title: `Standing ${id}`, titled: true, state: 'answered', createdAt: ago(90), updatedAt: ago(74), by: `task:${flow.taskId}`,
     messages: [
-      { id: `tm-${n}`, at: ago(90), text: 'Which mulch suits the rose bed?', via: 'chat', sid: SID, answer: { text: `Bark mulch, two inches deep (${id.slice(-2)}).`, at: ago(89), sid: SID } },
+      { id: `tm-${n}`, at: ago(90), text: 'Which mulch suits the rose bed?', via: 'chat', sid: SID, readAt: ago(75), answer: { text: `Bark mulch, two inches deep (${id.slice(-2)}).`, at: ago(89), sid: SID } },
       { id: `tm-${n}2`, at: ago(75), text: THANKS, via: 'follow-up', sid: SID, act: true, ...(replySid === SID ? {} : { answer: { text: `You are welcome (${id.slice(-2)}).`, at: ago(74), sid: replySid, part: true, forAct: true } }) },
     ],
     ...over,
@@ -157,7 +155,7 @@ describe('a thread with nothing left for him closes by itself', () => {
     await seed([
       standing('th-5e7100b1'),
       // He never reacted on it: he went on about something else in that chat.
-      standing('th-5e7100b2', { messages: standing('th-5e7100b2').messages.slice(0, 1) }),
+      standing('th-5e7100b2', { messages: standing('th-5e7100b2').messages.slice(0, 1).map(({ readAt: _read, ...m }) => m) }),
       // The reply under his thanks came from another session: an answer of its own, not seen.
       standing('th-5e7100b3', {}, 'sess-elsewhere'),
     ])

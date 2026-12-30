@@ -56,14 +56,20 @@ describe('every threads write reaches the search index', () => {
       expect(callers, name).toEqual([STORE])
     }
     // mutateThreads, and rewriteThreads (the one change of the whole store): both tell every listener of a write.
-    expect(read(STORE).match(/\bupdateJsonFile</g)?.length).toBe(2)
+    // The third puts read marks on older cards, once (OLD_READS, thread-old-reads.ts): a write of marks alone tells nobody, as in the funnel.
+    expect(read(STORE).match(/\bupdateJsonFile</g)?.length).toBe(3)
+    const marks = read(STORE).slice(read(STORE).indexOf('const OLD_READS: OldReadsStore = {'), read(STORE).indexOf('const oldReadsFirst ='))
+    expect(marks.match(/\bwithOldReads\(/g)?.length).toBe(2)
+    expect(marks.match(/\bupdateJsonFile</g)?.length).toBe(1)
+    expect(marks.match(/\bdbPutOnThreads\(/g)?.length).toBe(1)
     expect(read(STORE).match(/\n  (?:if \(.*\) )?noteThreadsWritten\(taskId\);/g)?.length).toBe(2)
   })
 
   it('a database write outside the funnel runs beside a funnel write of the same node', () => {
     const store = read(STORE)
     const sync = read(SYNC)
-    const writes = dbWrites(sync).filter((n) => n !== 'dbMutateThreads')
+    const writes = dbWrites(sync).filter((n) => n !== 'dbMutateThreads' && n !== 'dbPutOnThreads')
+    expect(store.match(/\bdbPutOnThreads\(/g)?.length, 'marks alone, held above').toBe(1)
     expect(writes.length).toBeGreaterThan(0)
     for (const name of writes) {
       for (const at of [...store.matchAll(new RegExp(`\\b${name}\\(`, 'g'))].map((m) => m.index!)) {

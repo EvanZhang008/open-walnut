@@ -80,8 +80,7 @@ type OffMessage = ViewThread['messages'][number] & { via?: string; answerOff?: T
 /**
  * Thread `t`'s messages with the answer under `messageId` taken off and marked, or why not: no such
  * message, no answer on it, a letter's own reply (the node wrote it in that letter), or an answer he
- * reacted to (thread-view.ts exchangesOf: his later words, his read mark, his known mark or his
- * Acknowledge). Pure.
+ * has read (thread-view.ts exchangesOf: its read mark, a known mark or his Acknowledge). Pure.
  */
 export function takeAnswerOff<T extends ViewThread<OffMessage> & { id: string; closed?: { by: string } }>(t: T, messageId: string, by: string, at: string): T['messages'] | AnswerOffRefusal {
   if (t.closed) return { code: 'thread_closed', status: 409, message: `Thread ${t.id} is closed: its answers stay as they are (reopen it in the same call to take one off).` };

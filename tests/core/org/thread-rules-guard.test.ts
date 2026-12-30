@@ -10,6 +10,7 @@
  * answer the user has not reacted to, or when a thread the node opened stops taking his reply. What the
  * paragraph itself must keep saying: thread-one-tag-size.test.ts.
  */
+import { hasThreadNews } from '../../../src/core/org/thread-view.js'
 import { describe, it, expect } from 'vitest'
 import { THREADS_MOVE_RULE } from '../../../src/core/org/thread-rules.js'
 import { threadHintText, threadsTidyOf, threadsTidyText, type ThreadHintState } from '../../../src/core/org/thread-capture.js'
@@ -25,10 +26,10 @@ const hint: ThreadHintState = {
   open: [{ id: 'th-bbbbbbbbbbbb', title: 'Other', state: 'answered' }], closed: [],
 }
 
-/** His ok on another card at `min`: it shows he read what was said before it. */
+/** His ok in the chat at `min`, filed on another card: it shows he read what was said before it. */
 const okElsewhere = (f: ThreadsFile, min: number): ThreadsFile => {
   const other = fileMessage(f, { text: 'which gate is it?', via: 'chat', at: at(min - 0.5) })
-  return fileMessage(other.file, { text: 'ok, got it', via: 'follow-up', threadId: other.thread.id, at: at(min) }).file
+  return fileMessage(other.file, { text: 'ok, got it', via: 'chat', threadId: other.thread.id, at: at(min) }).file
 }
 
 describe('every place a node reads it carries it', () => {
@@ -97,7 +98,7 @@ describe('his view shows only what has something for him', () => {
     f = setAnswers(f, new Map([[f.threads[0].messages[0].id, { text: 'Handed it to the Threads task.', at: at(2) }]])).file
     f = okElsewhere(f, 3)
     expect(threadsTidyOf(f, Date.parse(at(4)))?.items.find((i) => i.id === id)).toBeUndefined()
-    const working = updateThread(f, id, { state: 'working', known: 'all' }, 'task:lead-1', at(5)).file
+    const working = updateThread(f, id, { state: 'working', known: 'all', user_words: 'ok, got it' }, 'task:lead-1', at(5)).file
     // known marks the answer prefix, not a newer answer as covered by an older summary.
     expect(threadsTidyOf(working, Date.parse(at(6)))?.items.find((i) => i.id === id)?.why).toBe('summary')
   })
@@ -122,7 +123,7 @@ describe('Walnut enforces it', () => {
     const t = f.threads[0]
     f = setAnswers(f, new Map([[t.messages[0].id, { text: 'The fast one.', at: at(1) }]])).file
     for (const patch of [{ known: 'all' }, { known: t.messages[0].id }]) {
-      expect(() => updateThread(f, t.id, patch, 'task:lead-1', at(2)), JSON.stringify(patch)).toThrow(/has not written to you since/)
+      expect(() => updateThread(f, t.id, patch, 'task:lead-1', at(2)), JSON.stringify(patch)).toThrow(/has not replied on its card since/)
     }
     // Closed in the same turn as the answer, before Walnut read it: his question has no answer.
     const unread = fileMessage(emptyThreads('lead-1'), { text: 'and the big model?', via: 'chat', at: at(0) }).file
@@ -137,7 +138,7 @@ describe('Walnut enforces it', () => {
     expect(updateThread(replied, t.id, { known: 'all' }, 'task:lead-1', at(5)).thread.known?.through).toBe(t.messages[0].id)
   })
 
-  it('his follow-up question is not a reaction: closing over it is refused, and it reads no answer', () => {
+  it('his follow-up question reads only the answer his card had drawn: closing over it is refused, and its own answer stays his', () => {
     let f = fileMessage(emptyThreads('lead-1'), { text: 'what is the small model?', via: 'chat', at: at(0) }).file
     const t = f.threads[0]
     f = setAnswers(f, new Map([[t.messages[0].id, { text: 'The fast one.', at: at(1) }]])).file
@@ -145,8 +146,9 @@ describe('Walnut enforces it', () => {
     expect(() => updateThread(f, t.id, { close: 'acked', latest: TLDR }, 'task:lead-1', at(3))).toThrow(ThreadError)
     const q = f.threads[0].messages[1]
     f = setAnswers(f, new Map([[q.id, { text: 'It is faster for titles.', at: at(3) }]])).file
-    // Folding: a question acknowledges nothing, so neither answer may fold.
-    expect(() => updateThread(f, t.id, { known: 'all' }, 'task:lead-1', at(4))).toThrow(/has not written to you since/)
+    // Folding: the answer he asked under may fold, the one that came after his question may not.
+    expect(updateThread(f, t.id, { known: 'all' }, 'task:lead-1', at(4)).thread.known?.through).toBe(t.messages[0].id)
+    expect(hasThreadNews(f.threads[0])).toBe(true)
   })
 
   // 2026-11-07: a VP opened a thread asking for a decision, the reply asked to close the thread (72

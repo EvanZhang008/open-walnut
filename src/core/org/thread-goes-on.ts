@@ -7,9 +7,10 @@
  * card. The agent can, so its word makes one message a receipt for one answer, when all of these hold:
  *
  *   - the message is his own, typed in the chat, on this thread, in the turn that says so;
- *   - it came GOES_ON_AFTER_MS or more after the answer, one fixed time whatever the answer's length, so three
- *     questions typed before any answer came leave three answers to read;
- *   - the answer is the last one before it. An earlier one he never opened stays his to read;
+ *   - it came after the answer was filed (`filed_after` else), so three questions typed before any answer came leave three answers
+ *     to read. How long after plays no part: whether he read it is the agent's word (2026-12-29);
+ *   - the answer is the last one before it, and the card's summary with it where that was written after the answer. An earlier one
+ *     he never opened stays his to read;
  *   - it holds no words only he may read (heldNamedOf).
  *
  * A decision that waits on him there, wherever it came from (the thread's own, the task's report, a letter, a Board
@@ -36,15 +37,10 @@ import { sweepUnseen } from './thread-sweep.js';
 import { exchangesOf, nodeShared, seenFrom } from './thread-view.js';
 import { heldNamedOf, type OrgThread, type ThreadMessage, type ThreadsFile, type ThreadWriter } from './threads-model.js';
 import { sameWords, replyOfBox, wordsOf } from './thread-keep-one.js';
-
-/**
- * An answer that came less than this before his message may have landed while he was typing: it stays his to read. One time for
- * every length. 10 seconds is shorter than he often types; a minute would leave unread what he plainly answered in a live chat.
- */
-export const GOES_ON_AFTER_MS = 30_000;
+import { SUMMARY_KEY } from './thread-status5.js';
 
 /** Why the mark was left off. */
-export type GoesOnRefusal = 'not_his' | 'too_soon' | 'decides' | 'his_to_read';
+export type GoesOnRefusal = 'not_his' | 'filed_after' | 'decides' | 'his_to_read';
 
 /** A thread, and the message of his (of this turn) the agent says goes on from its last answer; none: he wrote nothing there this turn. */
 export interface GoesOnAsk { thread: string; his?: string }
@@ -99,16 +95,21 @@ export function goesOnFrom(t: OrgThread, his: string | undefined, by: ThreadWrit
     const byThis = t.messages.some((m) => m.readAt === h.at) || all.some((r) => r.acted?.at === h.at);
     return !byThis && waits.asked.some((a) => a <= h.at && said.every((r) => r.at <= a)) ? { why: 'decides' } : t;
   };
-  const u = unread.filter((x) => x.at <= h.at).sort((a, b) => a.at.localeCompare(b.at)).at(-1);
+  const before = unread.filter((x) => x.at <= h.at).sort((a, b) => a.at.localeCompare(b.at)), u = before.at(-1);
   if (!u) return none();
-  const word = wordsOf(t, u);
   // He read the last thing said before it: the unread one is an earlier one, still his to read.
-  if (said.some((r) => r.at > u.at && !sameWords(r.text, word))) return none();
-  const answer = exchangesOf(t).find((x) => x.messages.some((m) => m.id === u.id))?.answer;
-  const filedAt = seenFrom(answer ?? replyOfBox(all, u, word) ?? { at: u.at });
-  if (!(Date.parse(h.at) - Date.parse(filedAt) >= GOES_ON_AFTER_MS)) return { why: 'too_soon' };
-  if (heldNamedOf(t, { ack_answers: [u] }, by).length) return { why: 'his_to_read' };
-  const next = pressOlder(t, [u], h.at, shared, by);
+  const last = (x: typeof u, but: string[] = []): boolean => !said.some((r) => r.at > x.at && ![wordsOf(t, x), ...but].some((w) => sameWords(r.text, w)));
+  if (!last(u)) return none();
+  const filedAfter = (x: typeof u): boolean => {
+    const its = exchangesOf(t).find((e) => e.messages.some((m) => m.id === x.id))?.answer;
+    return seenFrom(its ?? replyOfBox(all, x, wordsOf(t, x)) ?? { at: x.at }) > h.at;
+  };
+  if (filedAfter(u)) return { why: 'filed_after' };
+  const held = (x: typeof u): boolean => heldNamedOf(t, { ack_answers: [x] }, by).length > 0;
+  if (held(u)) return { why: 'his_to_read' };
+  // The card's summary, written after the last answer: he goes on from both.
+  const answer = u.id === SUMMARY_KEY ? before.at(-2) : undefined, both = answer && last(answer, [wordsOf(t, u)]) && !filedAfter(answer) && !held(answer) ? [answer, u] : [u];
+  const next = pressOlder(t, both, h.at, shared, by);
   return next === t ? t : byHisReply(t, next);
 }
 

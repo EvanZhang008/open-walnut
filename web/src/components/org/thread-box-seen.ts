@@ -1,13 +1,12 @@
 /**
  * Holding words for him in a box are seen once they were in front of him for as long as reading them takes
- * (thread-view.ts readMsFor): the write their Acknowledge would make, quietly. Every drawing of a box uses this.
+ * (thread-seen-write.ts readMsFor): the write their Acknowledge would make, quietly. Every drawing of a box uses this.
  */
 import type { RefObject } from 'react';
-import { readMsFor } from '@open-walnut/thread-view';
 import type { OrgThread } from '@/api/org-threads';
 import { ackAnswersPatch } from './thread-card-ack';
 import type { CardBox } from './thread-card-boxes-model';
-import { useSeenOnScreen, writeSeen } from './thread-seen-write';
+import { readMsFor, useSeenOnScreen, writeSeen } from './thread-seen-write';
 import type { OrgThreadsState } from './useOrgThreads';
 
 export function useBoxSeen(ref: RefObject<HTMLElement | null>, b: Pick<CardBox, 'seen' | 'live'>, t: OrgThread, state: OrgThreadsState, earlier: boolean): void {

@@ -27,7 +27,7 @@ import { log } from '../../logging/index.js'
 import { isSqliteBusy } from '../../lib/sqlite.js'
 import { withFileLock } from '../../utils/file-lock.js'
 import { writeTextFile } from '../../utils/fs.js'
-import { dbNodes, dirtyNodes, dropExpired, loadNode, markDirty, nodeRow, readEveryNodeOffThread, readStored, replaceNode, setJsonMark, snapshotOf, storedNode, threadsDb, threadsDbCloses, threadsDbGeneration, positionsOf, unchangedText, writeNode, type NodeRows, type NodeSnapshot } from './threads-db.js'
+import { dbNodes, dirtyNodes, dropExpired, loadNode, markDirty, nodeRow, readEveryNodeOffThread, readStored, replaceNode, setJsonMark, snapshotOf, storedNode, threadsDb, threadsDbCloses, threadsDbGeneration, positionsOf, unchangedText, writeNode, writeThread, type NodeRows, type NodeSnapshot } from './threads-db.js'
 import { BOOT_DECODE_SLICE_MS, yieldLoopTurn, yieldPastTimersAndIo } from '../task-store-load.js'
 import { disarmThreadsBootRead, threadsBootHoldGivenUp, threadsBootReadArmed, threadsBootReadGate } from './threads-boot-arm.js'
 import { mergeThreadsConflict } from './threads-merge.js'
@@ -47,9 +47,9 @@ export function threadsJsonFile(taskId: string): string {
   return path.join(threadsDir(), `${taskId}.json`)
 }
 
-/** The nodes that have a JSON file. */
-export async function jsonNodes(): Promise<string[]> {
-  const names = await fs.readdir(threadsDir()).catch(() => [] as string[])
+/** The nodes that have a JSON file. `sure`: a folder that cannot be listed now (too many open files) throws; only one that is not there has none. */
+export async function jsonNodes({ sure = false }: { sure?: boolean } = {}): Promise<string[]> {
+  const names = await fs.readdir(threadsDir()).catch((err: NodeJS.ErrnoException) => { if (sure && err.code !== 'ENOENT') throw err; return [] as string[] })
   return names.filter((n) => n.endsWith('.json')).map((n) => n.slice(0, -5)).filter((id) => TASK_ID_RE.test(id))
 }
 
@@ -1163,6 +1163,55 @@ async function mutateNow(node: string, step: (cur: ThreadsFile) => ThreadsFile, 
   return true
 }
 
+/**
+ * `put` made on the threads `ids` of a node, a few in one transaction with the loop let go between them: for a
+ * change of many threads at once (thread-old-reads.ts), where mutateNow would parse and store the whole node in one hold. Each thread is
+ * whole at every moment; a caller cut short makes the rest again. false: the experiment went off, and what is left is the caller's.
+ */
+export async function dbPutOnThreads(node: string, ids: readonly string[], put: (t: OrgThread) => OrgThread, stillOn: () => boolean): Promise<boolean> {
+  const write = { node, done: putNow(node, ids, put, stillOn) }
+  inflight.add(write)
+  try { return await write.done } finally { inflight.delete(write) }
+}
+/** Well under the loop's budget of one call (sqlite-loop-budget.ts): the last thread of a transaction and its commit come on top. */
+const PUT_SLICE_MS = 8
+
+async function putNow(node: string, ids: readonly string[], put: (t: OrgThread) => OrgThread, stillOn: () => boolean): Promise<boolean> {
+  const boot = bootReadOf(node)
+  if (boot) await boot
+  await syncFromJson(node)
+  for (let at = 0; at < ids.length; await yieldLoopTurn()) {
+    if (!stillOn()) return false
+    const made = threadsDb().transaction(() => {
+      const from = performance.now()
+      // The node as the cache has it, asked now under the write lock as mutateNow asks: no row is read here for a node a boot read put in.
+      liveEntry(node, true)
+      const view = sharedView(node), c = cache.get(node)!, places = new Map(view.threads.map((t, i) => [t.id, i])), threads = [...view.threads], texts = [...c.texts]
+      let wrote = false
+      do {
+        const i = places.get(ids[at++]!)
+        if (i === undefined) continue
+        const own: ThreadsFile = { version: 1, taskId: node, threads: parseTexts([texts[i]!]) }, snap = snapshotOf(own, [c.pos[i]!], [texts[i]!])
+        const stored = storedForm(node, snap, { ...own, threads: [put(own.threads[0]!)] })
+        writeThread(node, snap, stored.file.threads[0]!)
+        threads[i] = stored.file.threads[0]!
+        texts[i] = stored.texts[0]!
+        wrote = true
+      } while (at < ids.length && performance.now() - from < PUT_SLICE_MS)
+      return wrote ? { view: { ...view, threads }, pos: c.pos, texts, cells: c.viewCells, bootVersion: c.bootVersion } : null
+    })()
+    if (!made) continue
+    // In the same step as the rows, and with no parse of the node: what the cache keeps of it, and the readers' view.
+    freezeReadForTests(made.view)
+    keepCache(node, made.view, made.pos, made.texts)
+    Object.assign(cache.get(node)!, { view: made.view, viewAt: Date.now(), viewCells: made.cells, bootVersion: made.bootVersion })
+    noteThreadsWrite()
+    changed(node)
+  }
+  if (exportEveryMs() === 0) await exportWaiting(node)
+  return true
+}
+
 /** A node as the database holds it, every closed thread too, and how a write reads one of its threads. Its file is taken in first when it changed. */
 export async function dbStoredNode(node: string): Promise<StoredThreads> {
   await syncFromJson(node)
@@ -1198,13 +1247,13 @@ export async function dbRewriteNode(node: string, next: (stored: unknown) => Rew
   return true
 }
 
-/** Every node the database or the files hold. */
-export async function dbThreadNodes(): Promise<string[]> {
+/** Every node the database or the files hold. `sure`: the files listed now, or it throws (jsonNodes). */
+export async function dbThreadNodes({ sure = false }: { sure?: boolean } = {}): Promise<string[]> {
   fresh()
-  let files = recentListing()
+  let files = sure ? null : recentListing()
   if (!files) {
     const at = Date.now()
-    files = await jsonNodes()
+    files = await jsonNodes({ sure })
     noteListed(at, files)
   }
   return [...new Set([...dbNodes(), ...files])]

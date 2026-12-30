@@ -143,7 +143,7 @@ describe('every press: what greys, and what a refused one leaves', () => {
   const card = (numbered: boolean, left: Left, own: 'decision' | 'box'): Thread => {
     const shape = (m: ReturnType<typeof answer>) => (numbered ? m : unnumbered(m))
     const messages = [shape(answer(PRUNED, -30, 'Pruned.', own === 'decision')), ...(left === 'an unread answer' ? [shape(answer(WATERED, -20, 'Watered.'))] : [])]
-    // Filed as he wrote his own message, so that one is no receipt for it (thread-view.ts readAfter).
+    // No mark says he read it.
     const said = { text: 'The row was hit by frost.', at: iso(-31) }
     const post = left === 'an unread first post' ? { opener: { id: 'op-0b1', from: 'node', ...said, ...(numbered ? { req: 9, round: 'A', replies: [{ id: 'rp-0b0000000009', name: 'A1', filedAt: said.at, kind: 'update', from: 'opener', ...said }] } : {}) } } : {}
     return row(messages, { ...(own === 'decision' || left === 'the decision' ? DECISION : {}), ...post })

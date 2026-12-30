@@ -427,18 +427,18 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
     await store.setThreadAnswers(NODE, new Map([[q1.message.id, { text: LONG, at: ago(29), interim: true, part: true, handedTo: [] } as never]]))
     const q2 = await store.fileThreadMessage(NODE, { text: 'And the beans?', via: 'chat', at: ago(20), threadId: q1.thread.id })
     await store.setThreadAnswers(NODE, new Map([[q2.message.id, { text: 'Beside them, on the same canes.', at: ago(19) }]]))
-    // He wrote to the node since (on another thread): a session may acknowledge on his word.
+    // He wrote in the chat since, and the session names those words: it may acknowledge on them.
     // After the replies were filed, which is now, whatever time they were said at: what was filed after his word he cannot have seen.
-    await store.fileThreadMessage(NODE, { text: 'Ok, I will buy the canes on Saturday.', via: 'chat', at: ago(-10) })
+    await store.fileThreadMessage(NODE, { text: 'Ok, I will buy the canes on Saturday.', via: 'chat', at: ago(-10), threadId: q1.thread.id })
     const t = await read(q1.thread.id)
     let told: AckSkipped = []
-    await store.patchThread(NODE, t.id, { ack_replies: [{ req: 1, name: 'A1' }, { req: 2, name: 'B1' }] }, 'agent', undefined, { told: (s) => { told = s } })
+    await store.patchThread(NODE, t.id, { ack_replies: [{ req: 1, name: 'A1' }, { req: 2, name: 'B1' }], user_words: 'I will buy the canes on Saturday' }, 'agent', undefined, { told: (s) => { told = s } })
     const now = await read(t.id)
-    expect(requestsOf(now).map((r) => [r.no, r.replies[0]!.acted?.how ?? null])).toEqual([[1, null], [2, 'ack']])
+    expect(requestsOf(now).map((r) => [r.no, r.replies[0]?.acted?.how ?? null])).toEqual([[1, null], [2, 'ack'], [3, null]])
     expect(now.messages[0]!.readAt).toBeUndefined()
     expect(told).toEqual([{ id: '#1 A1', code: 'he_has_it' }])
     // Naming only them: refused, nothing written.
-    await expect(store.patchThread(NODE, t.id, { ack_replies: [{ req: 1, name: 'A1' }] }, 'agent')).rejects.toMatchObject({ code: 'he_has_it', status: 409 })
+    await expect(store.patchThread(NODE, t.id, { ack_replies: [{ req: 1, name: 'A1' }], user_words: 'I will buy the canes on Saturday' }, 'agent')).rejects.toMatchObject({ code: 'he_has_it', status: 409 })
     expect(requestsOf(await read(t.id))[0]!.replies[0]!.acted).toBeUndefined()
     // His own press reads them.
     await store.patchThread(NODE, t.id, { ack_replies: [{ req: 1, name: 'A1' }] }, 'human')
@@ -450,14 +450,14 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
     ['ack_replies', () => ({ ack_replies: [{ req: 1, name: 'A1' }] })],
   ])('a session\'s Acknowledge (%s) marks both layers by one rule (round 3, N6)', async (_way, patch) => {
     const t = await twoAnswered()
-    // He wrote to the node since (on another thread): a session may acknowledge on his word.
+    // He wrote in the chat since, and the session names those words: it may acknowledge on them.
     // After the replies were filed, which is now, whatever time they were said at: what was filed after his word he cannot have seen.
-    await store.fileThreadMessage(NODE, { text: 'Ok, I will move the bin on Saturday.', via: 'chat', at: ago(-10) })
-    await store.patchThread(NODE, t.id, patch(t) as never, 'agent')
+    await store.fileThreadMessage(NODE, { text: 'Ok, I will move the bin on Saturday.', via: 'chat', at: ago(-10), threadId: t.id })
+    await store.patchThread(NODE, t.id, { ...patch(t), user_words: 'I will move the bin on Saturday' } as never, 'agent')
     const now = await read(t.id)
     expect(now.messages[0]!.readAt, 'the old read mark').toBeTruthy()
     expect(now.messages[1]!.readAt).toBeUndefined()
-    expect(requestsOf(now).map((r) => [r.no, r.replies[0]!.acted?.how ?? null])).toEqual([[1, 'ack'], [2, null]])
+    expect(requestsOf(now).map((r) => [r.no, r.replies[0]?.acted?.how ?? null])).toEqual([[1, 'ack'], [2, null], [3, null]])
   })
 
   it('his stale or wrong name is told, never a silent 200; none matched is refused; a double click is quiet', async () => {

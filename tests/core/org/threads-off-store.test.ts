@@ -94,8 +94,12 @@ describe('the thread store while Threads are off', () => {
     expect(src).toMatch(/async function mutateThreads<R>\([^\n]*\n\s*leaderOnly\(\);\n\s*onOnly\(\);/)
     // So does the one change of older threads (thread-one-shape-run.ts), which writes the stored threads past that door.
     expect(src).toMatch(/export async function rewriteThreads\([^\n]*\n\s*leaderOnly\(\);\n\s*onOnly\(\);/)
-    // The JSON store is written in those two places alone; the database's rows are deleted only by the sweep, which asks too.
-    expect(src.match(/\bupdateJsonFile</g) ?? []).toHaveLength(2)
+    // The third is the marks older cards get once (thread-old-reads.ts), asked for by the two lines that ask whether Threads are on.
+    expect(src).toMatch(/const oldReadsFirst = [^\n]*\(threadsOnNow\(\) && !isFollower\(\) \? oldReadsGiven\(/)
+    expect(src).toMatch(/export const giveOldReadsEverywhere = [^\n]*if \(threadsOnNow\(\) && !isFollower\(\)\) await giveOldReads\(/)
+    expect(src.match(/\bdbPutOnThreads\(/g) ?? []).toHaveLength(1)
+    // The JSON store is written in those three places alone; the database's rows are deleted only by the sweep, which asks too.
+    expect(src.match(/\bupdateJsonFile</g) ?? []).toHaveLength(3)
     expect(src.match(/\bdbRewriteNode\(/g) ?? []).toHaveLength(1)
     expect(src.match(/\bdbMutateThreads\(/g) ?? []).toHaveLength(1)
     expect(src.match(/\bdbDropExpired\(/g) ?? []).toHaveLength(1)

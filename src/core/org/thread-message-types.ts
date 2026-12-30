@@ -356,8 +356,8 @@ export interface ThreadAnswer {
   /**
    * When this leader filed it (its own clock; fileAnswer's `filedAt`): `at` is the transcript row's time
    * on the node's host, which can be long before the answer reached his card (a late attach: a turn's
-   * words filed at its end, a host link that was down, a background read) or skewed. The time rule
-   * reads the later of the two (thread-view.ts readAfter), so a message of his sent before the answer
+   * words filed at its end, a host link that was down, a background read) or skewed. The later of
+   * the two counts (thread-view.ts seenFrom), so a message of his sent before the answer
    * was on his card never reads it (2026-12-05 review, S1). Kept when the same answer is filed again;
    * a replacement gets its own. Absent (an answer filed before it, or by a pure caller that states no
    * time): `at` alone, as before. An older build keeps the field unread (normalizeMessage spreads it).

@@ -331,31 +331,19 @@ describe('a card whose line words went above an unread result', () => {
   })
 })
 
-describe('3. his reaction after a summary is timed on the words it was judged unread on (summaryReadText)', () => {
-  // 2026-12-07 review: the summary was judged unread on its whole note (kept beside it), then his message
-  // after it was looked for with `reply`, the note cut to about 400 characters, and the card closed.
-  const SHORT = 'The compost bin is built.'
-  const NOTE = 'The pile was turned and watered, the lid fits, and the brown leaves from the hedge went in as the carbon layer. '.repeat(18).trim()
-  const CUT = `${NOTE.slice(0, 400).trimEnd()}\u2026`
-  const HEAD = '**Earlier on this card:**'
-  const stored = `${SHORT}\n\n${HEAD} ${CUT}`
-  const after = (sec: number) => new Date(Date.parse(at(1.2)) + sec * 1000).toISOString()
-  const card = (sec: number, thread: Partial<OrgThread> = {}) => {
-    const f = asked({ thread: { reply: stored, replyEarlier: NOTE, replyKey: replyKeyOf(stored), ...thread }, next: null })
-    f.file.threads[0].messages.push({ id: 'tm-dddd06', at: after(sec), text: 'ok thanks', via: 'chat', sid: SID, act: true })
-    // Each message is marked read: the summary's own reading time is what is asked here.
+describe('3. a summary is seen by its own read mark', () => {
+  const card = (thread: Partial<OrgThread> = {}) => {
+    const f = asked({ thread: { reply: 'The compost bin is built.', ...thread }, message: { readAt: at(12) }, next: null })
+    f.file.threads[0].messages.push({ id: 'tm-dddd06', at: at(60), text: 'ok thanks', via: 'chat', sid: SID, act: true })
+    // Each message is marked read: whether he read the summary is what is asked here.
     return { ...f, file: readUpTo(f.file, { [f.id]: at(12) }) }
   }
 
-  it('a short summary over a long note kept whole beside it, his message 20 s after: not seen, it stays', () => {
-    expect(NOTE.length).toBeGreaterThan(1900)
-    expect(stays(card(20))).toBe('not_seen_on_card')
-    // Long enough after to have read the whole note: it settles.
-    expect(stays(card(120))).toBe('closes')
-  })
-
-  it('with the merge mark that the note is words he had read: his message 5 s after the summary reads it', () => {
-    expect(stays(card(5, { seenNote: replyKeyOf(stored) }))).toBe('closes')
-    expect(stays(card(1, { seenNote: replyKeyOf(stored) }))).toBe('not_seen_on_card')
+  it('his words in the chat an hour later read no summary, its mark does', () => {
+    const f = card()
+    expect(stays(f)).toBe('not_seen_on_card')
+    expect(stays(card({ entriesRead: { description: f.file.threads[0]!.replyAt! } }))).toBe('closes')
+    // The mark of an older summary says nothing of this one.
+    expect(stays(card({ entriesRead: { description: at(0) } }))).toBe('not_seen_on_card')
   })
 })

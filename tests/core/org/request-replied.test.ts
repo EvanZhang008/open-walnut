@@ -16,7 +16,8 @@ import { setAnswerBeforeAsk } from '../../../src/core/org/answer-before-ask-swit
 import { hisRepliesSince, repliesToPointed } from '../../../src/core/org/card-pointer.js'
 import { answeredAsksOn } from '../../../src/core/org/his-answers.js'
 import { prepareThreadCapture } from '../../../src/core/org/thread-capture.js'
-import { cardView } from '../../../src/core/org/thread-view.js'
+import { readByHisWords } from '../../../src/core/org/thread-goes-on.js'
+import { cardView, exchangesOf, summaryUnread } from '../../../src/core/org/thread-view.js'
 import { validReplies } from '../../../src/core/org/thread-requests.js'
 import { DECISION_KEY, status5Of } from '../../../src/core/org/thread-status5.js'
 import { closeThreadsDb } from '../../../src/core/org/threads-db.js'
@@ -387,5 +388,43 @@ describe.each([['files', false], ['the database', true]] as const)('his words in
     const t = await card(), drawn = heardOn({ ...t, status5: status5Of(t as never, Date.now()) } as never, undefined, 'And the gate?', at(60), { re: tm(10), reply: rp(11), replies: ['A1'], seen: null }) as Raw
     expect(acts(drawn)).toEqual({ 11: 'ack', 31: 'reply', 41: 'unread' })
     expect(Object.entries(drawn.status5.messages).filter(([id, s]) => id.startsWith('rp-') && s === 'read').map(([id]) => id)).toEqual([rp(41)])
+  })
+
+  it('leave a message a merge brought into their Request after the card was drawn', async () => {
+    for (const [drewTo, how] of [[DREW, 'unread'], [at(50), 'reply']] as const) {
+      await put([his(10, 1, [reply(11, 'A1', 11)]), his(30, 1, [reply(31, 'A2', 31)], { mergedFrom: 'th-0000000be009', mergedAt: at(50) })])
+      expect(acts(await type({ re: tm(10), reReply: { id: rp(11) }, reReplies: ['A1'], drewTo })), drewTo).toEqual({ 11: 'reply', 31: how })
+    }
+  })
+
+  // The two records of what he read: the act on each message, and the older marks every count and close still asks.
+  const records = (t: Raw) => ({ acts: acts(t), old: Object.fromEntries(exchangesOf(t as never).filter((x) => x.answer).map((x) => [x.messages[0]!.id.slice(-2), x.known])) })
+  it('a press on a question he answered before reads the rest of its own Request, and nothing of another, on both records', async () => {
+    const over = { ...kept(21, 'A2', 21, 'ask-trees2', 'Paint the fence?'), acted: { at: at(25), how: 'choice', pick: { label: 'White' } }, undecided: undefined, keptOpen: undefined }
+    await put([his(10, 1, [reply(11, 'A1', 11)]), his(20, 1, [over]), his(40, 2, [reply(41, 'B1', 41)])])
+    expect(records(await type({ press: { ask: 'ask-trees2', pick: 'Blue', drewTo: at(45) }, text: 'Blue' }))).toMatchObject({ acts: { 11: 'reply', 41: 'unread' }, old: { 10: true, 40: false } })
+  })
+
+  describe('his "ok, thanks" to the card as a whole', () => {
+    const newest = (): Raw[] => [his(10, 1, [reply(11, 'A1', 11)]), his(40, 2, [reply(41, 'B1', 41)]), his(50, 2, [reply(51, 'B2', 51)])]
+    it.each<[string, Raw, Raw]>([
+      ['all it had drawn', { drewTo: at(51) }, { 11: 'unread', 41: 'reaction', 51: 'reaction' }],
+      ['a message came since', { drewTo: at(41) }, { 11: 'unread', 41: 'reaction', 51: 'unread' }],
+      ['a client that says nothing of its card', {}, { 11: 'unread', 41: 'reaction', 51: 'reaction' }],
+    ])('reads the same on both records: %s', async (_what, over, want) => {
+      await put(newest())
+      const r = records(await type({ text: 'ok, thanks', ...over }))
+      expect(r.acts).toEqual(want)
+      expect([r.old[40], r.old[50]]).toEqual([true, want[51] !== 'unread'])
+    })
+    it('typed in the chat reads nothing on either, until the agent says it goes on from the last one: then that and the summary written after it', async () => {
+      const summary = { reply: 'All beds hold quinces now.', replyAt: at(55), reply_by: BY }
+      await put([his(10, 1, [reply(11, 'A1', 11)]), his(50, 2, [reply(51, 'B2', 51)])], summary)
+      const t = await type({ text: 'ok, thanks', via: 'chat' })
+      expect([records(t), summaryUnread(t as never)]).toEqual([{ acts: { 11: 'unread', 51: 'unread' }, old: { 10: false, 50: false } }, true])
+      expect(await readByHisWords(N, [{ thread: T, his: t.messages.at(-1).id }], Date.parse(at(62)))).toEqual([])
+      const is = await card()
+      expect([records(is), summaryUnread(is as never)]).toEqual([{ acts: { 11: 'unread', 51: 'reply' }, old: { 10: false, 50: true } }, false])
+    })
   })
 })

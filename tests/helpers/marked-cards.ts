@@ -1,17 +1,16 @@
 /**
- * What the step `read_by_time` (src/core/org/thread-read-by-time.ts) is proved by: cards by hand, one for each shape it meets, and
- * `proof`, which holds one card to the whole of it. With the time rule off after the step, all he and Walnut's own readers see of the
- * card is what they saw with the rule on before it: its status and boxes, whether it has news, what the card draws, the sweep's unread
- * list and the close Walnut makes by itself; now, open again where it is closed, and after each write that comes next. Invented garden data.
+ * Cards by hand, one for each shape words of the node are kept in, whose old words he read long ago: each has the read mark the change
+ * of 2026-12-29 gave it (`readAt` on an answer, `entriesRead` on a first post or a summary), from when a later message of his was taken
+ * for a reading by the time that had passed. That guess is gone, so the marks alone say it (tests/core/org/thread-marked-cards.test.ts).
+ * Nothing is marked that waits for his decision or that he put aside; a reply that only is not acted on is marked, and the page goes on calling it unread.
+ * And what he and Walnut's own readers see of a card, now and after each write that can come next. Invented garden data.
  */
 import { answerMark } from '../../src/core/org/answer-mark.js'
-import { inShape } from '../../src/core/org/thread-one-shape-steps.js'
-import type { ReadByTime } from '../../src/core/org/thread-read-by-time.js'
 import { settleVerdict } from '../../src/core/org/thread-settle.js'
 import { status5Of, type Status5Thread } from '../../src/core/org/thread-status5.js'
 import { afterNextWrite, asStored, opened, seesOf } from '../../src/core/org/thread-step-check.js'
 import { sweepUnseen } from '../../src/core/org/thread-sweep.js'
-import { cardView, exchangesOf, hasThreadNews, withoutTimeRule } from '../../src/core/org/thread-view.js'
+import { cardView, hasThreadNews } from '../../src/core/org/thread-view.js'
 import { fileMessage, normalizeThreads, updateThread, type OrgThread, type ThreadsFile } from '../../src/core/org/threads-model.js'
 
 export type Raw = Record<string, any>
@@ -34,6 +33,10 @@ export const next = (n: number, min: number, more: Raw = {}): Raw => his(n, min,
 /** The same with its answer on his message too, as every write keeps it, and the old mark of his press. */
 const answered = (n: number, min: number): Raw => next(n, min, { ...slot(min + 1, `Bed ${n} is dug.`), readAt: at(min + 2) })
 const post = (more: Raw = {}): Raw => ({ opener: { id: 'rp-0000000000aa', n: 1, req: 50, round: 'A', text: 'The van brings the soil at noon.', at: at(1), from: 'node', by: 'agent', ...more } })
+/** The same first post with the reply every write since numbers files of it, no act of his on it, and `more` replies beside it. */
+const postA1 = (...more: Raw[]): Raw => post({ replies: [{ name: 'A1', id: 'rp-0000000000aa', from: 'opener', kind: 'update', at: at(1), filedAt: at(1), text: 'The van brings the soil at noon.' }, ...more] })
+/** His words typed on the card, which filed no record of what they read then. */
+const follows = (n: number, min: number): Raw => his(n, min, { via: 'follow-up', readsNothing: true, round: 'C', by: 'human' })
 const SUMMARY = { reply: 'The fence along the beds is painted.', replyAt: at(4), reply_by: 'agent' }
 const LONG = 'The soil of this bed is too wet to dig today. '.repeat(80).trim(), GATE = 'The gate is oiled.'
 const HE = { how: 'acked', at: at(50), by: 'human' }
@@ -62,7 +65,7 @@ export const cards = (): Raw[] => [
   // He closed it himself; and one closed for him by a reaction of his elsewhere, which news alone opens again.
   card(15, [his(30, 1, slot(2, GATE)), next(31, 10)], { closed: HE }),
   card(16, [his(34, 1, { ...slot(2, GATE), ...said(34, 2, GATE, pressed(3)) }), next(35, 10)], { closed: { ...HE, reacted: true }, ...SUMMARY }),
-  // A reply whose own record says it is his still: unread, put aside, a decision that waits.
+  // A reply whose own record says he has not acted on it: every reader but the word on that message took it for read, and still does. Then the two that stay his: put aside, a decision that waits.
   card(17, [his(32, 1, { ...slot(2, GATE), ...said(32, 2, GATE) }), next(33, 10)]),
   card(18, [his(36, 1, { ...slot(2, GATE), ...said(36, 2, GATE, { snoozed: { until: new Date(Date.now() + 86_400_000).toISOString(), at: at(3), by: 'human' } }) }), next(37, 10)]),
   card(19, [his(38, 1, { ...slot(2, 'Larch or oak?'), ...said(38, 2, 'Larch or oak?', { kind: 'ask', from: 'ask', ask: 'Larch or oak?', askId: 'wood', options: ['Larch', 'Oak'] }) }), next(39, 10)], { state: 'needs', needsAt: at(2), ask: 'Larch or oak?', askId: 'wood', options: [{ id: 'a', label: 'Larch' }, { id: 'b', label: 'Oak' }] }),
@@ -75,23 +78,25 @@ export const cards = (): Raw[] => [
   card(23, [his(46, 1, { ...slot(2, GATE), ...said(46, 2, GATE, pressed(3)) }), answered(47, 10)]),
   card(24, [his(48, 1, slot(2, GATE)), answered(49, 10)], SUMMARY),
   card(25, [his(50, 1, slot(4, SUMMARY.reply)), answered(51, 10)], SUMMARY),
+  // As the release before stored a first post and a summary, each a numbered reply, and his follow-up on the card; and a post with an answer that follow-up marked.
+  card(26, [follows(52, 10)], { ...postA1({ ...reply(53, 4, SUMMARY.reply, { name: 'A2', from: 'summary' }) }), ...SUMMARY, reactedAt: at(10), state: 'working' }),
+  card(27, [his(54, 5, { ...slot(6, GATE), ...said(54, 6, GATE, { name: 'B1' }), round: 'B', req: 51, readAt: at(10) }), follows(55, 10)], { ...postA1(), reactedAt: at(10), known: { through: tm(54), at: at(10), by: 'human' }, state: 'working' }),
 ]
 
 export const readOne = (t: unknown, node = 'bed-a'): OrgThread => normalizeThreads({ version: 1, taskId: node, threads: [structuredClone(t)] } as never, node).threads[0]!
-export const step = 'read_by_time' as const
 
 /** What he and Walnut's own readers see of `t`. */
-function facts(t: OrgThread, now: number) {
+export function facts(t: OrgThread, now: number) {
   const s = status5Of(t as unknown as Status5Thread, now), view = cardView(t, undefined, { reply: true })
   return {
     status: JSON.stringify([s, seesOf(t, now), t.closed ?? null, t.snoozed ?? null]), news: hasThreadNews(t), draws: view.entries!.map((e) => JSON.stringify([e.kind, e.text, e.at])),
     asks: JSON.stringify([view.waiting, view.asks!].map((xs) => xs.map((x) => x.n))), sweep: sweepUnseen(t, now).map((u) => JSON.stringify(u)), settle: JSON.stringify(settleVerdict(t, { version: 1, taskId: 'bed-a', threads: [t] }, { now })),
   }
 }
-type Facts = ReturnType<typeof facts>
+export type Facts = ReturnType<typeof facts>
 
 /** Each way the card can stand, and each write that can come next. */
-function doors(was: OrgThread, node: string, now: number): Record<string, (t: OrgThread) => OrgThread> {
+export function doors(was: OrgThread, node: string, now: number): Record<string, (t: OrgThread) => OrgThread> {
   const when = new Date(now).toISOString(), by = `task:${node}` as const, file = (t: OrgThread): ThreadsFile => ({ version: 1, taskId: node, threads: [t] })
   const write = (f: (cur: ThreadsFile) => ThreadsFile) => (t: OrgThread) => asStored(file(t), f(file(t)), when).threads.find((x) => x.id === t.id)!
   const news = write((f) => updateThread(f, was.id, { state: 'answered', reply: 'The south bed needs a bucket of lime this week.' }, by, when).file)
@@ -103,48 +108,27 @@ function doors(was: OrgThread, node: string, now: number): Record<string, (t: Or
     ...(was.closed ? { 'as if open': opened, 'as if open, the next write': (t: OrgThread) => later(opened(t)), 'his reopen': reopen, 'his reopen, then a write': (t: OrgThread) => later(reopen(t)) } : {}),
   }
 }
-const tried = (f: () => Facts): Facts | string => { try { return f() } catch (err) { return `refused: ${(err as { code?: string }).code ?? String(err)}` } }
+export const tried = (f: () => Facts): Facts | string => { try { return f() } catch (err) { return `refused: ${(err as { code?: string }).code ?? String(err)}` } }
 
-export interface Proof {
-  /** The step's own answer, and the card it left. */
-  b: ReadByTime; made: Raw; faults: unknown[]
-  /** What is otherwise than it was, one line each: none where the step holds. */
-  wrong: string[]
-  /** The ways in which Walnut closed it by itself with the rule and leaves it open without: the verdict asks the rule of the summary, and takes no mark on it. */
-  stays_open: string[]
-  /** What an older mark on the card (`known`) alone reads. His next message ends that mark, and without the rule nothing reads these then: his Follow up is not held to on such a card. */
-  by_known: string[]
-  /** News over a summary that is an answer his still by its record: the older words the summary carried get a message of their own then, his to read as that answer is. */
-  note_back: string[]
-  held: number
+/** Each card's marks: by his message, the minute he read its answer; the first post's and the summary's own. */
+const MARKS: Record<number, { read?: Record<number, number>; entries?: { opener?: number; description?: number } }> = {
+  1: { read: { 1: 10 } }, 2: { read: { 3: 10 } }, 3: { entries: { opener: 1 } }, 4: { entries: { description: 4 } }, 5: { read: { 7: 10 } }, 6: { read: { 9: 10 } }, 7: { read: { 11: 20 } },
+  8: { read: { 14: 20 } }, 9: { read: { 17: 20 } }, 10: { read: { 20: 10 } }, 12: { read: { 24: 10 } }, 15: { read: { 30: 10 } }, 16: { read: { 34: 10 }, entries: { description: 4 } }, 17: { read: { 32: 10 } }, 20: { read: { 40: 10 } },
+  21: { read: { 42: 10 } }, 22: { read: { 44: 10 }, entries: { description: 4 } }, 23: { read: { 46: 10 } }, 24: { read: { 48: 10 }, entries: { description: 4 } }, 25: { read: { 50: 10 } }, 26: { entries: { opener: 1, description: 4 } }, 27: { entries: { opener: 1 } },
 }
-/** `kept` after the step, held to what the head of this file says. */
-export function proof(kept: Raw, now: number, node = 'bed-a'): Proof {
-  const x = inShape(kept, (t) => readOne(t, node), now, [step], { named: new Set() }), b = x.byTime!, was = readOne(kept, node), is = readOne(x.made, node)
-  const out: Proof = { b, made: x.made, faults: x.faults, wrong: [], stays_open: [], by_known: [], note_back: [], held: 0 }
-  // Where something is his still, his Follow up reads it by the very rule that goes.
-  const over = facts(opened(was), now), all = !over.sweep.length && !over.news && seesOf(opened(was), now).unread === 0
-  const known = (t: OrgThread) => withoutTimeRule(() => exchangesOf(opened(t)).flatMap((e) => (e.known ? [e.messages.at(-1)?.id ?? 'opener'] : []))), alone = known({ ...is, known: undefined })
-  out.by_known = known(is).filter((k) => !alone.includes(k))
-  for (const [name, door] of Object.entries(doors(was, node, now))) {
-    if ((!all || out.by_known.length) && name.startsWith('his Follow up')) continue
-    out.held++
-    const on = tried(() => facts(door(was), now)), after = tried(() => facts(door(is), now)), off = withoutTimeRule(() => tried(() => facts(door(is), now)))
-    if (JSON.stringify(after) !== JSON.stringify(on)) out.wrong.push(`${name}, the rule on`)
-    if (typeof on === 'string' || typeof off === 'string') { if (on !== off) out.wrong.push(`${name}: ${JSON.stringify([on, off]).slice(0, 200)}`); continue }
-    if (on.settle !== off.settle && JSON.parse(on.settle).closes && JSON.parse(off.settle).why === 'not_seen_on_card' && is.reply?.trim()) { out.stays_open.push(name); off.settle = on.settle }
-    // What its own reply says he has not read is news once the rule is gone, and nothing else is.
-    if (b.unread_by_record.length) {
-      const more = off.sweep.filter((u) => !on.sweep.includes(u)).map((u) => JSON.parse(u).id as string), words = (f: Facts) => f.draws.map((e) => JSON.parse(e)[1] as string)
-      // The summary that is one of these comes with it, and its note, drawn alone before, in the one box of the two.
-      const theirs = new Set([...b.unread_by_record, ...(exchangesOf(opened(is)).some((e) => b.unread_by_record.includes(e.messages.at(-1)?.id ?? 'opener') && is.reply?.startsWith((e.answer ?? e.opener!).text.slice(0, 80))) ? ['description'] : [])])
-      if (more.every((id) => theirs.has(id)) && words(on).every((w) => words(off).some((x) => x.includes(w)))) Object.assign(off, { news: on.news, draws: on.draws, sweep: on.sweep, settle: on.settle })
-    }
-    if (name === 'news' && b.unread_by_record.length && on.status !== off.status) {
-      const [a, z] = [on, off].map((f) => JSON.parse(f.status)[0] as { thread: string; messages: Record<string, string> }), more = Object.keys(z!.messages).filter((id) => a!.messages[id] !== z!.messages[id]), older = new Set(readOne(kept, node).messages.flatMap((m) => ((m as Raw).replies ?? []).map((r: Raw) => r.id)))
-      if (a!.thread === z!.thread && more.every((id) => z!.messages[id] === 'read' && !older.has(id))) { out.note_back.push(...more); off.status = on.status }
-    }
-    for (const k of Object.keys(on) as Array<keyof Facts>) if (JSON.stringify(on[k]) !== JSON.stringify(off[k])) out.wrong.push(`${name}: ${k} was ${String(on[k]).slice(0, 400)} and is ${String(off[k]).slice(0, 400)}`)
-  }
-  return out
+/** The cards that have marks, with and without them; `keys`: what is marked, by what a press on it names. */
+export const markedCards = (): Array<{ no: number; kept: Raw; made: Raw; keys: string[] }> => cards().flatMap((kept, i) => {
+  const no = i + 1, marks = MARKS[no]
+  if (!marks) return []
+  const read = Object.fromEntries(Object.entries(marks.read ?? {}).map(([n, min]) => [tm(Number(n)), at(min)])), entries = Object.fromEntries(Object.entries(marks.entries ?? {}).map(([k, min]) => [k, at(min)]))
+  const made = { ...kept, messages: kept.messages.map((m: Raw) => (read[m.id] ? { ...m, readAt: read[m.id] } : m)), ...(marks.entries ? { entriesRead: { ...kept.entriesRead, ...entries } } : {}) }
+  return [{ no, kept, made, keys: [...Object.keys(read), ...Object.keys(entries)] }]
+})
+
+/** A made-up stored card with the marks it has once each of his messages marked, as it was filed, what stood on the card before it. */
+export function withReadMarks(t: Raw): Raw {
+  const his: string[] = t.messages.filter((m: Raw) => !m.readsNothing).map((m: Raw) => m.at).sort(), after = (min?: string) => (min ? his.find((x) => x > min) : undefined)
+  const messages = t.messages.map((m: Raw) => { const by = after(m.answer?.at); return by && !m.readAt ? { ...m, readAt: by } : m; });
+  const marks = { ...(after(t.opener?.at) ? { opener: t.opener.at } : {}), ...(after(t.replyAt) ? { description: t.replyAt } : {}) };
+  return { ...t, messages, ...(Object.keys(marks).length ? { entriesRead: { ...marks, ...t.entriesRead } } : {}) };
 }

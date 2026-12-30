@@ -14,7 +14,7 @@ import { log } from '../../logging/index.js';
 import type { Task } from '../types.js';
 import { walnutLetterLanguage } from '../human-inbox/walnut-letters/languages.js';
 import {
-  fileMessage, isOpen, lastUserAt, movedAway, SAME_CONVERSATION_MS, newThreadId, newThreadMessageId, reactedSince, sortedThreads,
+  fileMessage, isOpen, lastReactionAt, lastUserAt, movedAway, SAME_CONVERSATION_MS, newThreadId, newThreadMessageId, reactedSince, sortedThreads,
   type FileMessageInput, type OrgThread, type ThreadCloseHow, type ThreadDelivery, type ThreadMessage, type ThreadsFile, type ThreadState, type ThreadWriter,
 } from './threads-model.js';
 import { exchangesOf, snoozedNow, watchedNow, summaryBehindHim, summaryOwed } from './thread-view.js';
@@ -578,7 +578,7 @@ export function threadsTidyOf(file: ThreadsFile, nowMs = Date.now()): ThreadsTid
     if (t.state === 'pending') why = untitled ? 'untitled' : null;
     // A summary he wrote past comes first (2026-11-08, the user: "Walnut needs to make sure it doesn't happen").
     else if (summaryBehindHim(t)) why = 'summary';
-    else if (!reviewed && waiting.some((x) => reactedSince(file, (x.answer ?? x.opener)!))) why = 'reacted';
+    else if (!reviewed && waiting.some((x) => reactedSince(t, (x.answer ?? x.opener)!, lastReactionAt(file)))) why = 'reacted';
     else if (untitled) why = 'untitled';
     else if (t.state === 'new' && xs.some((x) => x.answer)) why = 'state';
     // A card he sees always leads with the node's summary (thread-view.ts summaryOwed; 2026-11-08).

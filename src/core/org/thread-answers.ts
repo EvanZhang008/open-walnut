@@ -559,7 +559,9 @@ export function startThreadAnswers(): { stop: () => void } {
   // against it) runs now, at boot, rather than on the first read (threads-backend.ts).
   // Off, the changes a crash left in the database still go out to their files.
   void import('./threads-sync.js').then((m) => m.noteThreadsRunning()).catch(() => {});
-  void import('./threads-backend.js').then(async (m) => { if (!(await m.useThreadsDb())) await m.writeThreadsLeftovers(); }).catch(() => {});
+  const ready = import('./threads-backend.js').then(async (m) => { if (!(await m.useThreadsDb())) await m.writeThreadsLeftovers(); }).catch(() => {});
+  // Then the older cards no reader asked for yet get the marks of what he had read (thread-old-reads.ts).
+  void ready.then(async () => (await import('./threads-store.js')).giveOldReadsEverywhere()).catch((err) => log.task.warn('org threads: the read marks of older cards are not finished', { error: String(err) }));
   const sweep = setInterval(() => { void sweepAll(); }, 6 * 3600_000);
   sweep.unref?.();
   const first = setTimeout(() => { void sweepAll(); }, 60_000);

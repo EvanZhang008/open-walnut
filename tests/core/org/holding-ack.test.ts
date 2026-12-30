@@ -255,23 +255,14 @@ describe('H6: holding words are read by exactly the rules that read an answer', 
     ['a chat message on another subject, filed readsNothing', (a) => card([{ ...q1, answer: a }, { id: 'tm-bed0004', at: '2026-12-09T09:05:00.000Z', text: 'by the way who invented grafting', via: 'chat', readsNothing: true }])],
     ['a join not checked yet', (a) => card([{ ...q1, answer: a }, { id: 'tm-bed0005', at: '2026-12-09T09:01:02.000Z', text: 'ok and the roses?', via: 'chat', joined: 'recent' } as M])],
     ['his message one second after them', (a) => card([{ ...q1, answer: a }, { id: 'tm-bed0007', at: '2026-12-09T09:01:01.000Z', text: 'thanks', via: 'follow-up' }])],
+    // A message stored later reads nothing by itself: a mark does (threads-model.ts recordReaction).
+    ['a follow-up stored four minutes after them, with no mark', (a) => card([{ ...q1, answer: a }, { id: 'tm-bed0008', at: '2026-12-09T09:05:00.000Z', text: 'and the peppers?', via: 'follow-up' }])],
+    ['a message of his merged in from another thread two minutes after them', (a) => card([{ ...q1, answer: a }, { id: 'tm-bed0006', at: '2026-12-09T09:03:00.000Z', text: 'pond pump?', via: 'chat', mergedFrom: 'th-pond' } as M])],
   ]
   for (const [name, make] of cases) {
     it(`not read by ${name}, as an answer is not`, () => {
       expect(knownBoth(make)).toEqual({ held: false, answer: false })
       expect(hasUnreadReply(make({ ...words, interim: true }), {}, NOW)).toBe(true)
-    })
-  }
-
-  // A later message of his elsewhere reads an answer, never holding words with words (heldForHisAct).
-  const readsAnswerOnly: Array<[string, (a: M['answer']) => T]> = [
-    ['a follow-up typed on the card long enough after them', (a) => card([{ ...q1, answer: a }, { id: 'tm-bed0008', at: '2026-12-09T09:05:00.000Z', text: 'and the peppers?', via: 'follow-up' }])],
-    // Today's rule for an answer: a message of his merged in from another thread, minutes later, is his word here.
-    ['a message of his merged in from another thread two minutes after them', (a) => card([{ ...q1, answer: a }, { id: 'tm-bed0006', at: '2026-12-09T09:03:00.000Z', text: 'pond pump?', via: 'chat', mergedFrom: 'th-pond' } as M])],
-  ]
-  for (const [name, make] of readsAnswerOnly) {
-    it(`read by ${name} as an answer, never as holding words with words`, () => {
-      expect(knownBoth(make)).toEqual({ held: false, answer: true })
     })
   }
 

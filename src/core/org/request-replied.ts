@@ -17,13 +17,16 @@
  */
 import { BRANCH_OUT } from './box-ref.js';
 import { readsAsPlainReaction } from './plain-reaction.js';
+import { stoodThen } from './reads-nothing.js';
 import { requestGroups } from './request-groups.js';
 import { actMarked, personsReply } from './thread-answer-facts.js';
 import { asideNow, isOpenerCopy } from './thread-message-fields.js';
 import type { ThreadMessage } from './thread-message-types.js';
+import { joinedCardAt } from './choice-card-at.js';
 import { choicesOf } from './thread-ask-choices.js';
 import { pickedIn } from './thread-picked.js';
 import { pickedAlone } from './thread-repick.js';
+import { markedAnswer } from './thread-said.js';
 import { askStands, requestsOf, standingAsk, validReplies, type RequestThread, type ThreadReply, type ThreadRequestView } from './thread-requests.js';
 
 type Said = Pick<ThreadMessage, 'at' | 'text' | 'via' | 'images' | 'delivery' | 're' | 'reReplies' | 'replyTo' | 'chose' | 'act' | 'onQuestion' | 'beside' | 'drewTo'>;
@@ -58,8 +61,13 @@ function wholeOf(t: On, all: readonly ThreadRequestView[], home: ThreadRequestVi
 
 /** What his answer `by` to the question stored as reply `ask` reads with it: every other message of its Request he had before him that is not a question, by its id (the first post's copy has none of its own: the post's). Pure. */
 export function readWithAnswer(t: On, ask: string, by: HisAct): string[] {
+  return requestOfAsk(t, ask).flatMap((q) => q.replies.flatMap((r) => { const id = r.id ?? (isOpenerCopy(r) ? (t.opener as { id?: string } | undefined)?.id : undefined); return id && r.kind !== 'ask' && !r.acted && hadBefore(t, r, by) ? [id] : []; }));
+}
+
+/** The requests of the one Request the question stored as reply `ask` stands in. Pure. */
+export function requestOfAsk(t: On, ask: string): ThreadRequestView[] {
   const all = requestsOf(t).filter((q) => q.no !== undefined), home = all.find((q) => q.replies.some((r) => r.id === ask));
-  return home ? wholeOf(t, all, home).flatMap((q) => q.replies.flatMap((r) => { const id = r.id ?? (isOpenerCopy(r) ? (t.opener as { id?: string } | undefined)?.id : undefined); return id && r.kind !== 'ask' && !r.acted && hadBefore(t, r, by) ? [id] : []; })) : [];
+  return home ? wholeOf(t, all, home) : [];
 }
 
 /** The question `id` and its request, the newest asking of it. */
@@ -84,24 +92,31 @@ export type HisAct = Pick<ThreadMessage, 'at' | 'drewTo' | 'replyTo'>;
 /** When the server had all of `r`: a reply whose turn said more goes on in place, its first filing kept and its time later. */
 const wholeAt = (r: Pick<ThreadReply, 'at' | 'filedAt'>): string => (r.at > r.filedAt ? r.at : r.filedAt);
 
-/**
- * He had `r`, a message of `t`, before him when he did `by`, so his act may read it: the one rule of both doors, words typed in a
- * Request and a press on an option, and of the page's own drawing before the server answers. Newer than all his
- * card drew, it is his to read (2026-12-29: an update that came between the drawing and his press was marked read, unseen). A
- * client that says nothing of its card (the phone): what was said and filed by then, by the server's clock. One he put aside until
- * later stays aside, but for the one he wrote on. Pure.
- */
-export function hadBefore(t: On, r: ThreadReply, by: HisAct): boolean {
-  if (r.id && r.id === by.replyTo?.id) return true;
-  return wholeAt(r) <= (by.drewTo ?? by.at) && !asideNow(r, t.opener, Date.parse(by.at));
+/** When a merge put `word` of the node on card `t`, a stored reply or an answer kept on his message; '' for one said here. Pure. */
+export function broughtAt(t: { messages: readonly unknown[] }, word: { id?: string; at: string; text: string }): string {
+  const its = (x: { id?: string; at: string; text: string } | undefined): boolean => !!x && (word.id && x.id ? x.id === word.id : x.at === word.at && x.text === word.text);
+  return joinedCardAt((t.messages as readonly ThreadMessage[]).find((m) => m.mergedAt && (its(markedAnswer(m)) || validReplies(m.replies).some(its))) ?? {});
 }
 
 /**
- * How far the card of `t` goes: the time of its newest message. The server says it on each card it serves (`drawn_to`), and a
+ * He had `r`, a message of `t`, before him when he did `by`, so his act may read it: the one rule of both doors, words typed in a
+ * Request and a press on an option, and of the page's own drawing before the server answers (words typed on the whole card go by
+ * the same comparison: threads-model.ts recordReaction). Newer than all his
+ * card drew, it is his to read (2026-12-29: an update that came between the drawing and his press was marked read, unseen). A
+ * client that says nothing of its card (the phone): what was said and filed by then, by the server's clock. One a merge brought here
+ * after his card was drawn was not on it. One he put aside until later stays aside, but for the one he wrote on. Pure.
+ */
+export function hadBefore(t: On, r: ThreadReply, by: HisAct): boolean {
+  if (r.id && r.id === by.replyTo?.id) return true;
+  return stoodThen(wholeAt(r), by) && stoodThen(broughtAt(t, r), by) && !asideNow(r, t.opener, Date.parse(by.at));
+}
+
+/**
+ * How far the card of `t` goes: the time of its newest message, or of the merge that brought it here. The server says it on each card it serves (`drawn_to`), and a
  * client sends back what the card before him said, with his words or his press (box-ref.ts BoxRef.drewTo): no client works it out. Pure.
  */
-export function drawnTo(t: { opener?: unknown; messages: readonly unknown[]; replyAt?: string; needsAt?: string; createdAt?: string }): string | undefined {
-  let last = [t.replyAt, t.needsAt].filter((x): x is string => !!x).sort().at(-1);
+export function drawnTo(t: { opener?: unknown; messages: readonly unknown[]; replyAt?: string; replyJoined?: { at: string }; needsAt?: string; createdAt?: string }): string | undefined {
+  let last = [t.replyAt, t.replyJoined?.at, t.needsAt, ...t.messages.map((m) => (m as { mergedAt?: string }).mergedAt)].filter((x): x is string => !!x).sort().at(-1);
   for (const h of [t.opener, ...t.messages] as Array<{ at?: string; from?: string; answer?: { at: string; filedAt?: string }; replies?: unknown } | undefined>) {
     for (const r of [...validReplies(h?.replies), ...(h?.answer ? [{ at: h.answer.at, filedAt: h.answer.filedAt ?? h.answer.at }] : []), ...(h === t.opener && h?.at ? [{ at: h.at, filedAt: h.at }] : [])]) if (!last || wholeAt(r) > last) last = wholeAt(r);
   }

@@ -30,7 +30,6 @@ import { createSessionRecord, updateSessionRecord } from '../../src/core/session
 import { applyOwedAnswer, readUserAsks } from '../../src/core/sessions/user-asks.js'
 import { readThreads, setThreadAnswers, writeThreadsFor } from '../../src/core/org/threads-store.js'
 import { oneCardNow } from '../../src/core/org/one-card.js'
-import { readMsFor } from '../../src/core/org/thread-view.js'
 import { settleUserStatusSync, syncUserStatuses } from '../../src/core/user-status-sync.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
 import { threadsOnNow } from '../../src/core/org/keeps-threads.js'
@@ -187,7 +186,6 @@ describe('after a compaction, a message of his', () => {
     const theirs = await hisMessage(t, design('lawn'))
     await answered(t, his)
     await answered(t, theirs)
-    await new Promise((r) => setTimeout(r, readMsFor(RESULT) + 200))
     await hisMessage(t, 'The lawn looks good, that is all for it.')
     await newerMessages(t)
     await call(`/api/v1/tasks/${t.id}/threads/${his.id}`, 'PATCH', { close: 'dropped' })

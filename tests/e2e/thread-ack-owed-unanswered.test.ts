@@ -37,6 +37,7 @@ vi.mock('../../src/core/session-message-queue.js', async (importOriginal) => {
 })
 
 import { CLAUDE_HOME, WALNUT_HOME } from '../../src/constants.js'
+import { WHOLE_THREAD } from '../../src/core/org/box-ref.js'
 import { encodeProjectPath } from '../../src/core/session-history.js'
 import { startServer, stopServer } from '../../src/web/server.js'
 import { bus, EventNames } from '../../src/core/event-bus.js'
@@ -59,7 +60,6 @@ let leadSid = '77777777-6666-4777-8888-cccccccccccc'
 let base = ''
 let leadId = ''
 
-/** Long enough that a question typed right after it was not typed after reading it (thread-view.ts readAfter). */
 const CEDAR = 'Cedar is the wood for the fence posts: it lasts about twenty years in wet ground, needs no paint or treatment, and the farm shop keeps it in the 10 by 10 cm size we need. Larch would also do at a lower price, but it lasts only about half as long in the clay by the pond, so cedar is the better buy for this fence.'
 const SPACING = 'Two metres apart: with cedar posts of 10 by 10 cm and a wire fence that keeps the run straight and the wire tight.'
 
@@ -70,9 +70,9 @@ async function switches(): Promise<void> {
 }
 
 /** The web send's own steps (a Follow up names its thread), then the line leaves the queue as when a CLI takes it. */
-async function typeIntoChat(text: string, threadId?: string): Promise<string> {
+async function typeIntoChat(text: string, threadId?: string, whole = false): Promise<string> {
   const record = await getSessionByClaudeId(leadSid)
-  const prepared = await prepareHintedSend(leadSid, record, text, { sentBy: 'person', ...(threadId ? { threadId } : {}) })
+  const prepared = await prepareHintedSend(leadSid, record, text, { sentBy: 'person', ...(threadId ? { threadId } : {}), ...(whole ? { threadBox: { re: WHOLE_THREAD } } : {}) })
   await sendMessageToSession(leadSid, text, { source: 'ui', taskId: record?.taskId, enqueueMessage: prepared.enqueueText, hinted: true })
   await prepared.commit()
   const rows = await markNextProcessing(leadSid)
@@ -168,9 +168,9 @@ describe('his Acknowledge never closes a card that still owes him an answer', ()
   }, 60_000)
 
   it('his second question on the card, the node sets it answered before its reply is filed: the card owes it', async () => {
-    asked = await typeIntoChat('And how far apart should they stand?', posts)
+    // Said to the thread as a whole, as its field sends it: it reads no answer.
+    asked = await typeIntoChat('And how far apart should they stand?', posts, true)
     expect(await filedUnder(asked)).toBe(posts)
-    expect((await listed(posts)).state).toBe('working')
     // The turn that answers it: the node's thread_update first, its chat reply read only at the turn's end.
     const r = await executeOp('thread_update', { id: posts, state: 'answered' }, { apiBase: `${base}/api/v1`, callerSid: leadSid, origin: LOCAL_ORIGIN })
     expect(r.ok, JSON.stringify(r)).toBe(true)

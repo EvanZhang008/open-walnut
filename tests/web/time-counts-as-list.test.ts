@@ -65,7 +65,9 @@ describe.each([['the lighter card', true], ['the card of before', false]] as con
       const waiting = items(t, joined).filter((c) => needsHimIn(c, false)), says = statusItemsOf(t as never).filter((x) => x.item.author === 'node').map((x) => ({ x, s: messageStatus(x.item, NOW) }))
       const words = waiting.flatMap((c) => boxesIn(c).flatMap((b) => [b.text, ...(b.more ?? []).map((m) => m.text)])).join('\n')
       for (const { x, s } of says) {
-        if (s === 'read' && x.reply) { unread++; expect(waiting.length > 0 && words.replace(/\s+/g, ' ').includes(x.reply.r.text.split('\n')[0]!.replace(/\s+/g, ' ').trim().slice(0, 40)), shape(t)).toBe(true) }
+        // One shape is known: a first post of the very words an "on it" under a later message of his says is drawn once, as that one.
+        const saidAgain = x.reply?.r.from === 'opener' && t.messages.some((m) => m.answer?.interim && m.answer.text === x.reply!.r.text)
+        if (s === 'read' && x.reply && !saidAgain) { unread++; expect(waiting.length > 0 && words.replace(/\s+/g, ' ').includes(x.reply.r.text.split('\n')[0]!.replace(/\s+/g, ' ').trim().slice(0, 40)), shape(t)).toBe(true) }
         if (s === 'decide') { asked++; expect(waiting.some((c) => boxesIn(c).some((b) => b.kind === 'decision')), shape(t)).toBe(true) }
       }
     }

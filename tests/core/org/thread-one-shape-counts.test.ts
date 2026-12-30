@@ -113,7 +113,7 @@ describe.each([['the JSON files', false], ['the Threads database', true]] as con
   it('changes the tasks named alone, as its dry run said, and says how many', async () => {
     const was = await everything(), { dry, wrote } = await both(), is = await everything()
     expect(dry.body).toMatchObject({ counts_only: true, ok: true, dry_run: true, counts: { tasks: 2, cards: 62, unreadable: 0 } })
-    for (const step of ['old_texts', 'copies_joined', 'asks_filed', 'merges_said', 'read_by_time', 'message_ids']) expect(dry.body.counts[step].made, step).toBeGreaterThan(0)
+    for (const step of ['old_texts', 'copies_joined', 'asks_filed', 'merges_said', 'message_ids']) expect(dry.body.counts[step].made, step).toBeGreaterThan(0)
     const { by_words: _now, requests_untitled: _bare, ...told } = dry.body
     expect(wrote.body).toEqual({ ...told, dry_run: false, at: expect.any(String), written_on: 0 })
     expect([is[OTHER], is[A] === was[A]]).toEqual([was[OTHER], false])
@@ -131,7 +131,7 @@ describe.each([['the JSON files', false], ['the Threads database', true]] as con
     expect(await mode(`${HERE}/${A}.json`)).toBe(await mode(`org/threads/${A}.json`))
     expect([backupTakes(`${HERE}/${A}.json`), classifyHomePath(`${HERE}/${A}.json`)?.class]).toEqual([null, 'machine'])
     // Once more, there is nothing left to change; and all of it can be taken back.
-    expect((await counts({ dry_run: true })).body.counts).toMatchObject({ old_texts: { made: 0 }, copies_joined: { made: 0 }, asks_filed: { made: 0 }, merges_said: { made: 0 }, read_by_time: { made: 0, threads: 0 }, message_ids: { made: 0 } })
+    expect((await counts({ dry_run: true })).body.counts).toMatchObject({ old_texts: { made: 0 }, copies_joined: { made: 0 }, asks_filed: { made: 0 }, merges_said: { made: 0 }, message_ids: { made: 0 } })
     expect((await run({ counts_only: true, restore: 'all' })).body).toEqual({ counts_only: true, ok: true, restored: true })
     expect(await everything()).toEqual(was)
     onlyCounts()

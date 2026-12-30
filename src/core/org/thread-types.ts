@@ -345,8 +345,7 @@ export interface OrgThread extends ReplyCardThreadFields, RequestThreadFields, C
   wordsOver?: ThreadWordsOver;
   /**
    * The digest of the `reply` whose earlier note a merge wrote from words he had read, or progress
-   * only (thread-merge-carry.ts): his reading time then counts the summary's own words
-   * (thread-view.ts summaryReadText). Holds only beside that `reply`: any other write of the summary
+   * only (thread-merge-carry.ts): nothing of it is news (thread-view.ts joinedNoteUnread). Holds only beside that `reply`: any other write of the summary
    * leaves it stale by itself, nothing has to clear it (as wordsOver). Absent on every other card; an
    * older version keeps it unread.
    */

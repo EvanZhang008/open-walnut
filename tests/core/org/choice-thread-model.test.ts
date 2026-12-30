@@ -96,7 +96,7 @@ const thread = (over: Partial<OrgThread> & { id: string }): OrgThread => ({
 
 describe('the state groups of his Threads (brief_off)', () => {
   const answeredNews = thread({ id: 'th-read', state: 'answered', reply: 'Done, see the beds.', replyAt: at(9), updatedAt: at(9) })
-  const answeredSeen = thread({ id: 'th-seen', state: 'answered', reply: 'Old news.', replyAt: at(2), reactedAt: at(3), messages: [{ id: 'm1', text: 'ok', at: at(3), via: 'chat' } as never] })
+  const answeredSeen = thread({ id: 'th-seen', state: 'answered', reply: 'Old news.', replyAt: at(2), reactedAt: at(3), entriesRead: { description: at(2) }, messages: [{ id: 'm1', text: 'ok', at: at(3), via: 'chat' } as never] })
   const all = [
     open().thread,
     answeredNews,

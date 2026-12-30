@@ -107,12 +107,12 @@ describe('the thread says how its letter ended', () => {
     expect(holdsLetter(back.thread)).toBe(true)
   })
 
-  it('a thread that left needs (his words made it working) is its own conversation: only its letter reads ended', () => {
+  it('a thread that left needs (his words made it working) is its own conversation: only its letter reads ended, and the post it came with read', () => {
     const { file, thread } = open()
     const working = { ...file, threads: file.threads.map((t) => ({ ...t, state: 'working' as const })) }
     expect(settleLetterThread(working, thread.id, { kind: 'off' }, at(5))).toBeNull()
     const ended = settleLetterThread(working, thread.id, { kind: 'his', words: 'x' }, at(5))!
-    expect(ended.thread).toEqual({ ...working.threads[0], letter: { ...working.threads[0]!.letter, done: true } })
+    expect(ended.thread).toEqual({ ...working.threads[0], letter: { ...working.threads[0]!.letter, done: true }, entriesRead: { opener: working.threads[0]!.opener!.at } })
   })
 
   it('answered in his own words, the line that said it waits for his pick goes; one its node wrote since stays', () => {

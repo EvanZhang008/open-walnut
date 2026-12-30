@@ -153,7 +153,7 @@ describe('the write each line makes', () => {
     const unread = { ...base, state: 'answered' as const, reply: 'The posts are in.', replyAt: '2026-11-20T11:00:00.000Z' }
     // Its progress words are not written over the result he has not read (2026-11-23, the turn-end flash: status-thread-card.ts).
     expect(patchForLine(unread, { id: base.id, title: base.title, state: 'waiting', progress: 'The wire comes Friday.' })).toBeNull()
-    const read = { ...unread, reactedAt: '2026-11-20T12:00:00.000Z' }
+    const read = { ...unread, entriesRead: { description: unread.replyAt } }
     expect(patchForLine(read, { id: base.id, title: base.title, state: 'waiting', progress: 'The wire comes Friday.' })).toEqual({ state: 'pending', reply: 'The wire comes Friday.' })
   })
   // His own request is marked done, not closed: he sees it with its answer for a day (thread-done-kind.ts).

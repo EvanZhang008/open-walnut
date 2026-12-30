@@ -79,7 +79,10 @@ describe('every reader of a node\'s threads sees the view', () => {
     expect(rewrite.match(/\bdbRewriteNode\(/g)).toHaveLength(1)
     expect(store.match(/\bdbRewriteNode\(/g)).toHaveLength(1)
     expect(store.match(/\bdbMutateThreads\(/g)).toHaveLength(1)
-    expect(store.replace(rewrite, '').match(/\bupdateJsonFile(?:<[^>]*>)?\(/g)).toHaveLength(1)
+    // And once in the read marks older cards get (thread-old-reads.ts), put on what is stored: a card the view leaves out gets its own too.
+    const oldReads = store.slice(store.indexOf('const OLD_READS: OldReadsStore = {'), store.indexOf('\n};\n', store.indexOf('const OLD_READS: OldReadsStore = {')))
+    expect(oldReads.match(/\bupdateJsonFile(?:<[^>]*>)?\(/g)).toHaveLength(1)
+    expect(store.replace(rewrite, '').replace(oldReads, '').match(/\bupdateJsonFile(?:<[^>]*>)?\(/g)).toHaveLength(1)
     expect(body).toMatch(/\bdbMutateThreads\(/)
     expect(body).toMatch(/\bupdateJsonFile(?:<[^>]*>)?\(/)
     const raw = srcFiles().filter((f) => /\b(?:dbMutateThreads|dbRewriteNode)\(/.test(code(f))).sort()

@@ -256,8 +256,8 @@ it('a waiting question put otherwise is news at the time of its newer words, tho
 });
 
 it('a question the agent opened, answered in his own words, has nothing left for him: read, as after a pick', () => {
-  const cutter = thread('cutter', [said('m1', 5, 'Battery, the quiet one')], { state: 'working', by: 'agent', opener: { by: 'agent', text: 'Which hedge cutter do I order?', at: ago(60) }, ask: 'Which hedge cutter do I order?', needsAt: ago(60) });
-  const items = byConversation([cutter], NONE, NOW, FACTS);
+  const bench = thread('bench', [said('m1', 5, 'Larch, the lighter one')], { state: 'working', by: 'agent', opener: { by: 'agent', text: 'Larch or oak for the bench?', at: ago(60) }, entriesRead: { opener: ago(60) }, ask: 'Larch or oak for the bench?', needsAt: ago(60) });
+  const items = byConversation([bench], NONE, NOW, FACTS);
   expect(items.map((c) => [c.b?.kind, c.read])).toEqual([['waiting', false], ['opener', true]]);
 });
 

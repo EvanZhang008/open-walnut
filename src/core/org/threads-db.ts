@@ -362,6 +362,31 @@ function prepareStatements(h: DatabaseType) {
   }
 }
 
+/** The rows of `t` at its place, over what was loaded of it (`prev`): only the texts that changed. Whether anything was written. */
+function putThread(s: Statements, node: string, prev: Loaded | undefined, t: OrgThread, pos: number): boolean {
+  let wrote = false
+  const body = bodyText(t)
+  if (!prev || bodyOf(prev) !== body || prev.pos !== pos || closedKept(prev.thread) !== closedKept(t)) {
+    s.upsertThread.run(node, t.id, pos, t.state, t.closed ? 1 : 0, closedAt(t), t.createdAt, t.updatedAt, body)
+    wrote = true
+  }
+  storedTexts(t).forEach((text, seq) => {
+    const m = t.messages[seq]
+    if (prev && messageOf(prev, seq) === text) return
+    s.upsertMessage.run(node, t.id, seq, m.id, m.at, text)
+    wrote = true
+  })
+  if (!prev || messageCount(prev) > t.messages.length) {
+    if (s.dropMessagesFrom.run(node, t.id, t.messages.length).changes) wrote = true
+  }
+  return wrote
+}
+/** One thread of `snap`, written at the place it has; the node's others are not looked at. Call it inside a transaction. */
+export function writeThread(node: string, snap: NodeSnapshot, t: OrgThread): void {
+  const prev = snap.rows.get(t.id)!
+  if (putThread(statements(threadsDb()), node, prev, t, prev.pos)) markDirty(node)
+}
+
 /**
  * Write `next` over what `snap` loaded: only the threads and messages whose text changed. `unchanged`:
  * the ids the caller already found unchanged (unchangedText); without it each is checked here. A
@@ -380,20 +405,7 @@ export function writeNode(node: string, snap: NodeSnapshot, next: ThreadsFile, u
       if (prev.pos !== pos) { s.setPos.run(pos, node, t.id); wrote = true }
       return
     }
-    const body = bodyText(t)
-    if (!prev || bodyOf(prev) !== body || prev.pos !== pos || closedKept(prev.thread) !== closedKept(t)) {
-      s.upsertThread.run(node, t.id, pos, t.state, t.closed ? 1 : 0, closedAt(t), t.createdAt, t.updatedAt, body)
-      wrote = true
-    }
-    storedTexts(t).forEach((text, seq) => {
-      const m = t.messages[seq]
-      if (prev && messageOf(prev, seq) === text) return
-      s.upsertMessage.run(node, t.id, seq, m.id, m.at, text)
-      wrote = true
-    })
-    if (!prev || messageCount(prev) > t.messages.length) {
-      if (s.dropMessagesFrom.run(node, t.id, t.messages.length).changes) wrote = true
-    }
+    if (putThread(s, node, prev, t, pos)) wrote = true
   })
   for (const id of snap.rows.keys()) {
     if (seen.has(id)) continue

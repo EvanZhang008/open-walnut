@@ -1,7 +1,7 @@
 /**
  * Holding words for him, marked seen (threads_card_boxes, thread-card-boxes.tsx): a box of his message
  * on holding words has no Acknowledge; once he had it in front of him for as long as reading those
- * words takes (thread-view.ts readMsFor), the card writes the same read mark their Acknowledge did
+ * words takes (readMsFor), the card writes the same read mark their Acknowledge did
  * (`ack_answers: [{ id, at }]`, read as of the time of those words). Review round 1:
  *
  *  - never under automation (M4): an agent's Playwright look at his Walnut is not him reading
@@ -17,6 +17,9 @@
 import { useEffect, useRef, type RefObject } from 'react';
 import { passiveWritesAllowed } from '@/api/test-run';
 import { log } from '@/utils/log';
+
+/** How long words that only tell how the work goes must be in front of him to be seen, in ms: 25 characters a second, at least two seconds. */
+export const readMsFor = (text: string | undefined): number => Math.max(2_000, Math.ceil((Array.from(text ?? '').length / 25) * 1000));
 
 /** localStorage key a spec sets to "1" to let a browser under automation write the seen mark. */
 export const SEEN_AUTOMATION_OPT_IN = 'walnut.threads.seen.allowAutomation';

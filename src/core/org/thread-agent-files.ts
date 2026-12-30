@@ -14,8 +14,7 @@
  * Guard: tests/core/org/thread-followup-joins-doors-guard.test.ts. No store import here: the model imports this.
  */
 import type { OrgThread, ThreadsFile } from './threads-model.js';
-import { summaryReadText, threadReactionAt } from './thread-view.js';
-import { reactedSince } from './thread-reacted.js';
+import { hasThreadNews, threadReactionAt } from './thread-view.js';
 import { answerTo } from './thread-said.js';
 
 /**
@@ -33,19 +32,13 @@ export function inHisSight(t: OrgThread, now: number): boolean {
 }
 
 /**
- * The node's newest word on `t` (its opener, its summary or an answer) at most `within` before `at`, with
- * its words for his reading time (a summary's through thread-view.ts summaryReadText); null when none.
+ * When the node last spoke on `t` (its opener, its summary or an answer), at most `within` before `at`; null when it did not.
  */
-function newestNodeWord(t: OrgThread, at: number, within: number): { ms: number; at: string; text: string } | null {
-  let best: { ms: number; at: string; text: string } | null = null;
-  const words: Array<[string | undefined, () => string]> = [
-    [t.opener?.at, () => t.opener?.text ?? ''],
-    [t.replyAt, () => summaryReadText(t)],
-    ...t.messages.map((m): [string | undefined, () => string] => [answerTo(m)?.at, () => answerTo(m)?.text ?? '']),
-  ];
-  for (const [when, text] of words) {
+function newestNodeWord(t: OrgThread, at: number, within: number): number | null {
+  let best: number | null = null;
+  for (const when of [t.opener?.at, t.replyAt, ...t.messages.map((m) => answerTo(m)?.at)]) {
     const ms = when ? Date.parse(when) : NaN;
-    if (Number.isFinite(ms) && ms <= at + 60_000 && at - ms <= within && !(best && ms <= best.ms)) best = { ms, at: when!, text: text() };
+    if (Number.isFinite(ms) && ms <= at + 60_000 && at - ms <= within && !(best !== null && ms <= best)) best = ms;
   }
   return best;
 }
@@ -55,20 +48,15 @@ function newestNodeWord(t: OrgThread, at: number, within: number): { ms: number;
  * (threads-model.ts latestAnswered)? Only when no other card in his sight
  * (inHisSight: open, not snoozed, answered or waiting on him; a working card's status line rewrites
  * its summary every turn and is no answer for him) holds a word of the node's, within `within`, that he
- * has not reacted to since: not on that card (thread-view.ts threadReactionAt) and not anywhere on the
- * node (thread-reacted.ts reactedSince, the node-wide receipt: a request he typed after it, late enough
- * to have read it, read what came before). With two such, his "ok" may be about either, and the agent places
- * it. Pure.
+ * has not read by its marks nor reacted to on that card since (thread-view.ts hasThreadNews, threadReactionAt). With two such,
+ * his "ok" may be about either, and the agent places it. Pure.
  */
 export function reactionHomeClear(file: ThreadsFile, at: string, newest: OrgThread, within: number): boolean {
   const now = Date.parse(at);
   const unreacted = (t: OrgThread): boolean => {
     if (!inHisSight(t, now)) return false;
     const word = newestNodeWord(t, now, within);
-    if (!word) return false;
-    const reacted = Date.parse(threadReactionAt(t));
-    if (Number.isFinite(reacted) && reacted >= word.ms) return false;
-    return !reactedSince(file, word);
+    return word !== null && !(Date.parse(threadReactionAt(t)) >= word) && hasThreadNews(t);
   };
   return !file.threads.some((t) => t.id !== newest.id && unreacted(t));
 }

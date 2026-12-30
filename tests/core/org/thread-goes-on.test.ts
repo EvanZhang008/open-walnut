@@ -23,7 +23,7 @@ import { setAskThreads } from '../../../src/core/org/keeps-threads.js'
 import { placeAsk } from '../../../src/core/org/thread-report-ask.js'
 import { requestsOf } from '../../../src/core/org/thread-requests.js'
 import { setReadsNothingRead } from '../../../src/core/org/thread-view.js'
-import { chatWordOf, GOES_ON_AFTER_MS, readByHisWords } from '../../../src/core/org/thread-goes-on.js'
+import { chatWordOf, readByHisWords } from '../../../src/core/org/thread-goes-on.js'
 import type { OrgThread } from '../../../src/core/org/threads-model.js'
 
 let NODE = 'node-goes-on'
@@ -96,21 +96,21 @@ describe.each([
     expect(await read(id)).toEqual(t)
   })
 
-  it('his words came before he could have read the answer: it stays his to read, and so does the one before it', async () => {
-    const { id, his, t } = await goesOn(18.99)
-    expect(await readByHisWords(NODE, [{ thread: id, his: his.id }], NOW)).toEqual([{ thread: id, why: 'too_soon' }])
-    expect(await read(id)).toEqual(t)
-  })
-
-  it.each([['short', CAGE], ['long', 'The cage stands beside the bin. '.repeat(200)]])('one time for every answer, a %s one: 30 seconds and it is read, less and it is not', async (_n, text) => {
-    for (const [ms, how] of [[GOES_ON_AFTER_MS - 1000, null], [GOES_ON_AFTER_MS, 'reply']] as const) {
+  it.each([['short', CAGE], ['long', 'The cage stands beside the bin. '.repeat(200)]])('a %s answer: his words a second after it was filed read it, a second before it do not', async (_n, text) => {
+    // Its turn ended 2 seconds before the server filed it: what counts is the filing.
+    for (const [sec, how] of [[1, 'reply'], [-1, null]] as const) {
       NODE = `node-goes-on-${++n}`
       const q = await say('And the leaf cage?', 20)
-      await answer(q.message.id, text, 19)
-      const his = await say('How wide should it be?', 19 - ms / 60_000, q.thread.id)
+      const file = () => { then(19); return store.setThreadAnswers(NODE, new Map([[q.message.id, { text, at: ago(19 + 2 / 60) }]])) }
+      if (how) await file()
+      const his = await say('Thanks. How wide should it be?', 19 - sec / 60, q.thread.id)
+      if (!how) await file()
       then(0)
-      expect(await readByHisWords(NODE, [{ thread: q.thread.id, his: his.message.id }], NOW)).toEqual(how ? [] : [{ thread: q.thread.id, why: 'too_soon' }])
-      expect(acts(await read(q.thread.id)).map(([, x]) => x)).toEqual([how])
+      const before = await read(q.thread.id)
+      expect(await readByHisWords(NODE, [{ thread: q.thread.id, his: his.message.id }], NOW)).toEqual(how ? [] : [{ thread: q.thread.id, why: 'filed_after' }])
+      const t = await read(q.thread.id)
+      expect(acts(t).map(([, x]) => x)).toEqual([how])
+      if (!how) expect(t).toEqual(before)
     }
   })
 
@@ -285,7 +285,8 @@ describe.each([
   })
 
   describe('the same said with thread_update (known)', () => {
-    /** An answer, what is asked beside it, then his "ok, thanks" elsewhere: the receipt `known` goes by. */
+    /** An answer, what is asked beside it, then his "ok, thanks" elsewhere, which the agent names. */
+    const KNOWN = { known: 'all', user_words: 'ok, thanks' }
     async function thenThanks(ask: (id: string) => Promise<unknown>) {
       const other = await say('Look at the hose, please.', 55)
       const q = await say('Where does the compost bin go?', 50)
@@ -298,7 +299,7 @@ describe.each([
     it.each([['the task\'s question', (id: string) => taskAsks(id, 10)], ['the decision', (id: string) => { then(10); return decide(id) }]] as const)('the answer is read, %s beside it waits on', async (_what, ask) => {
       const id = await thenThanks(ask)
       const before = await read(id)
-      await store.patchThread(NODE, id, { known: 'all' } as never, `task:${NODE}`)
+      await store.patchThread(NODE, id, KNOWN as never, `task:${NODE}`)
       const t = await read(id)
       expect(acts(t)[0]).toEqual([BIN, 'reply'])
       expect([t.state, t.reportAsk, decides(t), acts(t).slice(1)]).toEqual([before.state, before.reportAsk, decides(before), acts(before).slice(1)])
@@ -308,7 +309,7 @@ describe.each([
       const id = await thenThanks((x) => { then(10); return store.patchThread(NODE, x, { state: 'needs', reply: BIN, ask: 'Shall it stand on bricks?', options: [{ label: 'Bricks' }, { label: 'Soil' }], user_kind: 'user_own', user_kind_why: 'A matter of taste.' } as never, `task:${NODE}`) })
       const t = await read(id)
       expect(decides(t)).toHaveLength(1)
-      await expect(store.patchThread(NODE, id, { known: 'all' } as never, `task:${NODE}`)).rejects.toThrow(/waits on him/)
+      await expect(store.patchThread(NODE, id, KNOWN as never, `task:${NODE}`)).rejects.toThrow(/waits on him/)
       expect(await read(id)).toEqual(t)
     })
   })

@@ -45,8 +45,8 @@ const SHAPES: Record<string, () => [Raw, string[]]> = {
   'words that only tell, one marked and one not': () => [card({ messages: [msg(1, 80, 'How is the bed?', [reply('A1', 21, 70, 'Digging now.', { kind: 'update', told: true, acted: { at: ago(70), how: 'told' } }), reply('A2', 22, 60, 'The bed is dug.')])] }), [rp(22)]],
   'one he put aside until later': () => [card({ messages: [msg(1, 80, 'How is the bed?', [reply('A1', 21, 70, 'The bed is dug.', { snoozed: { until: ago(-300), at: ago(60), by: 'human' } }), reply('A2', 22, 50, 'The peas are in.')])] }), [rp(22)]],
   'a first post he put aside until later, that is a reply too': () => [card({ opener: post({ snoozed: { until: ago(-300), at: ago(60), by: 'human' }, replies: [reply('A1', 20, 190, 'The well is dry since Monday.', { from: 'opener', kind: 'update' })] }), messages: [msg(1, 80, 'How is the bed?', [reply('A1', 21, 70, 'The bed is dug.')])] }), [rp(21)]],
-  'one he put aside until later, with older words of that very time kept on his message': () => [card({ messages: [msg(1, 80, 'How is the bed?', [reply('A1', 21, 70, 'The bed is dug.', { snoozed: { until: ago(-300), at: ago(60), by: 'human' } })], { answer: { text: 'Row 21 is raked.', at: ago(70), by: BY } }), msg(2, 60, 'And the peas?', [reply('A1', 22, 50, 'The peas are in.')])] }), [rp(22)]],
-  'an update he put aside until later, with older words of that very time kept on his message': () => [card({ messages: [msg(1, 80, 'How is the bed?', [reply('A1', 21, 70, 'The bed is dug.', { kind: 'update', snoozed: { until: ago(-300), at: ago(60), by: 'human' } })], { answer: { text: 'Row 21 is raked.', at: ago(70), by: BY } }), msg(2, 60, 'And the peas?', [reply('A1', 22, 50, 'The peas are in.')])] }), [rp(22)]],
+  'one he put aside until later, with older words of that very time kept on his message': () => [card({ messages: [msg(1, 80, 'How is the bed?', [reply('A1', 21, 70, 'The bed is dug.', { snoozed: { until: ago(-300), at: ago(60), by: 'human' } })], { answer: { text: 'Row 21 is raked.', at: ago(70), by: BY } }), msg(2, 60, 'And the peas?', [reply('A1', 22, 50, 'The peas are in.')])] }), [tm(1), rp(22)]],
+  'an update he put aside until later, with older words of that very time kept on his message': () => [card({ messages: [msg(1, 80, 'How is the bed?', [reply('A1', 21, 70, 'The bed is dug.', { kind: 'update', snoozed: { until: ago(-300), at: ago(60), by: 'human' } })], { answer: { text: 'Row 21 is raked.', at: ago(70), by: BY } }), msg(2, 60, 'And the peas?', [reply('A1', 22, 50, 'The peas are in.')])] }), [tm(1), rp(22)]],
   'words of its own that no reply records, with no time kept for them': () => [card({ reply: 'The hedge is cut on both sides.', reply_by: BY, messages: [msg(1, 80, 'How is the bed?', [reply('A1', 21, 70, 'The bed is dug.')])] }), ['description', rp(21)]],
   'more than ten messages': () => [card({ messages: Array.from({ length: 14 }, (_v, i) => msg(i + 1, 150 - i * 10, `Question ${i + 1}?`, [reply('A1', i + 21, 145 - i * 10, `Answer ${i + 1}. ${LONG}`)])) }), Array.from({ length: 14 }, (_v, i) => rp(i + 21))],
 }
@@ -82,7 +82,8 @@ describe.each([['files', false], ['the database', true]] as const)('what he has 
     // Settled by this very summary: the ones that were unread, and no other.
     const settled = [after.opener, ...after.messages].flatMap((m: Raw) => validReplies(m?.replies) as Raw[]).filter((r) => r.acted?.how === 'done' && r.acted.in === left[0]!.at)
     expect(settled.map((r) => r.id).sort()).toEqual(expect.arrayContaining(ids.filter((id) => id.startsWith('rp-')).map(isNow).sort()))
-    expect(settled.filter((r) => !ids.map(isNow).includes(r.id)).map((r) => r.text)).toEqual([])
+    // Words no reply recorded are filed as one by then: known here by what they say.
+    expect(settled.filter((r) =>  !ids.map(isNow).includes(r.id) && !read.some((x) => x.text === r.text)).map((r) => r.text)).toEqual([])
   })
 
   it('a first post he put aside is so for every writer that marks replies: the sweep leaves the card, and a question beside it names other replies alone', async () => {

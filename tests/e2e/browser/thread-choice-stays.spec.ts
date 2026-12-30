@@ -140,8 +140,8 @@ test.afterEach(async ({ request }) => {
 
 /**
  * This walk's server holds threads_choice_reads_box on (and `more`): his choice reads the decision's own
- * box alone, so every other box is unread after it by rule. With it off his choice reads every answer it
- * came readMsFor (thread-view.ts readAfter) after, a time a loaded host's walk outlasts (2026-12-10).
+ * box alone, so every other box is unread after it by rule. With it off his choice reads every answer
+ * his card had drawn (threads-model.ts recordReaction).
  */
 async function readsBoxOnly(request: import('@playwright/test').APIRequestContext, more: readonly string[] = []): Promise<void> {
   await releaseServer?.(request)

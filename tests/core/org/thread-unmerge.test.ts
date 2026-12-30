@@ -402,7 +402,7 @@ describe('Organize\'s rule 1 holds the write: nothing he has not seen reads as s
   const ctx = (...ids: string[]) => ({ now: NOW, reshaped: new Set(ids) })
   const unseen = (f: ThreadsFile, id: string) => unseenWordsOf(of(f, id), NOW, sharedAnswers(f.threads)).map((u) => u.id)
   /** The kept thread's summary read by him before the merge (his reaction after it was written). */
-  const readNight = () => ({ ...heaterNight(), reactedAt: at(26) }) as OrgThread
+  const readNight = () => ((t) => ({ ...t, reactedAt: at(26), entriesRead: { ...t.entriesRead, description: t.replyAt } }))(heaterNight()) as OrgThread
 
   it('the merge taken back goes through: each card\'s unseen words are unseen on its own card again', () => {
     const before = roundTrip(file(heaterAgain(), heaterNight()))
@@ -511,7 +511,7 @@ describe('Organize\'s rule 1 holds the write: nothing he has not seen reads as s
     const home = unmergeThread(stored, B, A, 'human', at(110))!
     const its = { ...ctx(A, B), taken: new Set(home.taken) }
     expect(() => guardWrite(home.noted, home.plain, its)).not.toThrow()
-    const marked = { ...home.plain, threads: home.plain.threads.map((t) => (t.id === B ? { ...t, reactedAt: at(109), messages: t.messages.map((m) => ({ ...m, replies: (m as { replies?: object[] }).replies?.map((r) => ({ acted: { at: at(109), how: 'ack' }, ...r })) })) } : t)) } as ThreadsFile
+    const marked = { ...home.plain, threads: home.plain.threads.map((t) => (t.id === B ? { ...t, reactedAt: at(109), entriesRead: { ...t.entriesRead, description: t.replyAt }, messages: t.messages.map((m) => ({ ...m, replies: (m as { replies?: object[] }).replies?.map((r) => ({ acted: { at: at(109), how: 'ack' }, ...r })) })) } : t)) } as ThreadsFile
     expect(() => guardWrite(home.noted, marked, its)).toThrow(/a reply would be gone from the node.s threads/)
   })
 })

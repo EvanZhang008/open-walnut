@@ -1,104 +1,182 @@
 /**
- * Ratchet: a message of his counts as having read the node's words only when it came late enough
- * to read them (thread-view.ts readAfter). On 2026-11-21 answers he had not read were found marked
- * as read: 17% of the read marks on one Walnut VP came from a message sent seconds after a
- * long answer, typed or dictated while it was still being written. Every path that takes his later
- * message as a reading goes through readAfter, and a new writer of the read mark fails here until
- * it says how it decides.
+ * What reads the node's words for him, by record (2026-12-29): a reply he types on a card reads what that card had drawn when he
+ * sent it, however short his time or long the words; words he types in the chat read nothing until the agent names them or he
+ * presses. An answer nobody looked at is never marked read. A new writer of the read
+ * mark fails here until it says how it decides. Invented garden data.
  */
 import fs from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { drawnTo } from '../../../src/core/org/request-replied.js';
+import { replyKeyOf } from '../../../src/core/org/thread-reply-view.js';
+import { settleVerdict } from '../../../src/core/org/thread-settle.js';
 import * as model from '../../../src/core/org/threads-model.js';
-import { cardView, exchangesOf, hasThreadNews, readAfter, readMsFor, READ_CHARS_PER_SECOND, shownToHim } from '../../../src/core/org/thread-view.js';
+import { cardView, exchangesOf, hasThreadNews, joinedNoteUnread, shownToHim, summaryUnread } from '../../../src/core/org/thread-view.js';
 
 const T0 = Date.UTC(2026, 10, 21, 21, 0, 0);
 const at = (sec: number) => new Date(T0 + sec * 1000).toISOString();
 const by = 'task:lead' as const;
-/** A long answer, the size of the Walnut VP's reply he dictated over (893 characters). */
-const LONG = '面试里不用自己实现限流，说在网关这一层限流就够了。'.repeat(36).slice(0, 893);
+const LONG = 'The soil of the long bed is too wet to dig today. '.repeat(40).trim();
 
-const answered = (answerAt: number): model.ThreadsFile => ({ version: 1, taskId: 'lead', threads: [{
-  id: 'th-aaaaaa', title: 'Rate limits', state: 'answered', createdAt: at(0), updatedAt: at(answerAt), by, latest: 'Rate limits: the gateway does it.',
-  messages: [{ id: 'tm-aaaaaa', at: at(0), text: 'How do interviews expect rate limiting?', via: 'chat', answer: { text: LONG, at: at(answerAt) } }],
-}] });
+type T = model.OrgThread;
+const fileOf = (...threads: Array<Partial<T>>): model.ThreadsFile => ({ version: 1, taskId: 'lead', threads: threads.map((t) => ({
+  id: 'th-aaaaaa', title: 'The long bed', state: 'answered', createdAt: at(0), updatedAt: at(10), by, messages: [], ...t }) as T) });
+const asked = (more: object = {}): T['messages'][number] => ({ id: 'tm-aaaaaa', at: at(0), text: 'How is the long bed?', via: 'chat', answer: { text: LONG, at: at(10) }, ...more });
+const SUMMARY = { reply: 'The fence along the beds is painted.', replyAt: at(12), reply_by: by };
+const onCard = (f: model.ThreadsFile, sec: number, more: object = {}) =>
+  model.fileMessage(f, { threadId: 'th-aaaaaa', text: 'And the south bed?', via: 'follow-up', at: at(sec), messageId: 'tm-bbbbbb', ...more }).thread;
+const inChat = (f: model.ThreadsFile, sec: number, more: object = {}) =>
+  model.fileMessage(f, { threadId: 'th-aaaaaa', text: 'And the south bed?', via: 'chat', at: at(sec), messageId: 'tm-bbbbbb', ...more });
+/** What of it he has read: his message's answer, the first post, the summary. */
+const reads = (t: T) => ({ answer: exchangesOf(t).find((x) => x.answer)?.known, opener: exchangesOf(t).find((x) => x.opener)?.known, summary: !summaryUnread(t) });
 
-describe('reading time', () => {
-  it('is the length at the reading speed, at least two seconds', () => {
-    expect(readMsFor('ok')).toBe(2_000);
-    expect(readMsFor(LONG)).toBe(Math.ceil((893 / READ_CHARS_PER_SECOND) * 1000));
-    expect(readAfter({ at: at(0), text: LONG }, at(12))).toBe(false);
-    expect(readAfter({ at: at(0), text: LONG }, at(40))).toBe(true);
-    expect(readAfter({ at: at(0), text: 'ok' }, undefined)).toBe(false);
+describe('his reply typed on a card', () => {
+  const whole = () => fileOf({ opener: { text: LONG, at: at(1), from: 'task', by }, messages: [asked()], ...SUMMARY });
+
+  it('a second after a long answer it had drawn: all of it is read, by marks of their own', () => {
+    const f = whole(), t = onCard(f, 13, { drewTo: drawnTo(f.threads[0]!) });
+    expect(reads(t)).toEqual({ answer: true, opener: true, summary: true });
+    expect([t.messages[0]!.readAt, t.entriesRead, t.known]).toEqual([at(12), { opener: at(1), description: at(12) }, { through: 'tm-aaaaaa', at: at(12), by: 'human' }]);
+    expect(hasThreadNews(t)).toBe(false);
   });
 
-  it('a message he sent seconds after a long answer leaves it unread on his card, and a later one reads it', () => {
-    const fast = model.fileMessage(answered(10), { threadId: 'th-aaaaaa', text: 'And what about the database?', via: 'follow-up', at: at(22), messageId: 'tm-bbbbbb' });
-    // 12 s after 893 characters: not read; the answer stays on his card, and no known mark covers it.
-    expect(fast.thread.messages[0]!.readAt).toBeUndefined();
-    expect(fast.thread.known).toBeUndefined();
-    expect(exchangesOf(fast.thread)[0]!.known).toBe(false);
-    expect(cardView(fast.thread).unread.map((x) => x.answer?.text)).toEqual([LONG]);
-    expect(shownToHim({ ...fast.thread, state: 'answered' }, new Set(), Date.parse(at(23)))).toBe(true);
-
-    const slow = model.fileMessage(fast.file, { threadId: 'th-aaaaaa', text: 'Thanks, clear.', via: 'follow-up', at: at(120), messageId: 'tm-cccccc' });
-    expect(slow.thread.messages[0]!.readAt).toBe(at(120));
-    expect(slow.thread.known).toMatchObject({ through: 'tm-aaaaaa', by: 'human' });
-    expect(exchangesOf(slow.thread)[0]!.known).toBe(true);
+  it('what came after his card was drawn stays his to read, however long he took', () => {
+    const t = onCard(whole(), 3600, { drewTo: at(5) });
+    expect(reads(t)).toEqual({ answer: false, opener: true, summary: false });
+    expect([t.messages[0]!.readAt, t.known]).toEqual([undefined, undefined]);
+    expect(cardView(t, undefined, { reply: true }).entries!.map((e) => e.text)).toEqual([LONG, SUMMARY.reply]);
+    // An answer from before it, filed late, came after it all the same.
+    const late = fileOf({ messages: [asked({ answer: { text: LONG, at: at(10), filedAt: at(90) } })] });
+    expect(reads(onCard(late, 3600, { drewTo: at(60) })).answer).toBe(false);
+    expect(reads(onCard(late, 3600, { drewTo: at(90) })).answer).toBe(true);
   });
 
-  it('the known mark stops before the first answer he could not have read', () => {
-    const file: model.ThreadsFile = { version: 1, taskId: 'lead', threads: [{
-      id: 'th-aaaaaa', title: 'Two answers', state: 'answered', createdAt: at(0), updatedAt: at(100), by,
-      messages: [
-        { id: 'tm-aaaaaa', at: at(0), text: 'First?', via: 'chat', answer: { text: LONG, at: at(90) } },
-        { id: 'tm-bbbbbb', at: at(1), text: 'Second?', via: 'chat', answer: { text: 'Short.', at: at(91) } },
-      ],
-    }] };
-    const r = model.fileMessage(file, { threadId: 'th-aaaaaa', text: 'Next one', via: 'follow-up', at: at(95), messageId: 'tm-cccccc' });
-    expect(r.thread.messages[0]!.readAt).toBeUndefined();
-    expect(r.thread.messages[1]!.readAt).toBe(at(95));
-    expect(r.thread.known).toBeUndefined();
+  it('a client that does not say how far its card went: what was filed when his words came', () => {
+    expect(reads(onCard(whole(), 13))).toEqual({ answer: true, opener: true, summary: true });
+    expect(reads(onCard(whole(), 11))).toEqual({ answer: true, opener: true, summary: false });
+    expect(reads(onCard(fileOf({ messages: [asked({ answer: { text: 'Dug.', at: at(10), filedAt: at(90) } })] }), 60)).answer).toBe(false);
+    // Held on the way, so it may have been an older card: read only when it says how far that one went.
+    expect(reads(onCard(whole(), 60, { notLive: true }))).toEqual({ answer: false, opener: false, summary: false });
+    expect(reads(onCard(whole(), 60, { notLive: true, drewTo: at(10) }))).toEqual({ answer: true, opener: true, summary: false });
   });
 
-  it('the node\'s own first post is read only by a message that could follow reading it', () => {
-    const opened: model.ThreadsFile = { version: 1, taskId: 'lead', threads: [{
-      id: 'th-aaaaaa', title: 'Delete 4.6 GB?', state: 'needs', createdAt: at(0), updatedAt: at(0), by,
-      opener: { text: LONG, at: at(0), from: 'task', by },
-      messages: [],
-    }] };
-    const fast = model.fileMessage(opened, { threadId: 'th-aaaaaa', text: 'wait', via: 'follow-up', at: at(5), messageId: 'tm-bbbbbb' });
-    expect(exchangesOf(fast.thread)[0]!.known).toBe(false);
-    const slow = model.fileMessage(opened, { threadId: 'th-aaaaaa', text: 'no, keep git', via: 'follow-up', at: at(60), messageId: 'tm-bbbbbb' });
-    expect(exchangesOf(slow.thread)[0]!.known).toBe(true);
+  it('what he put aside until later is not read by it', () => {
+    const until = at(9000), aside = (text: string, sec: number) => [{ name: 'A1', id: 'rp-000000000001', from: 'answer', kind: 'answer', at: at(sec), filedAt: at(sec), text, snoozed: { until, at: at(20), by: 'human' } }] as never;
+    expect(reads(onCard(fileOf({ messages: [asked({ replies: aside(LONG, 10) })], ...SUMMARY }), 60))).toMatchObject({ answer: false, summary: true });
+    const summary = onCard(fileOf({ messages: [asked({ replies: aside(SUMMARY.reply, 12) })], ...SUMMARY }), 60);
+    expect(reads(summary)).toMatchObject({ answer: true, summary: false });
+    expect(reads(onCard(fileOf({ opener: { text: LONG, at: at(1), from: 'task', by, snoozed: { until, at: at(20), by: 'human' } } as never, messages: [asked()] }), 60))).toMatchObject({ answer: true, opener: false });
   });
 
-  it('a node may mark known only after an ok of his that could follow reading the answer', () => {
-    // His other message, 12 s after the answer, in another thread.
-    const elsewhere = model.fileMessage(answered(10), { text: 'Another subject', via: 'chat', at: at(22), newThreadId: 'th-bbbbbb' });
-    expect(() => model.updateThread(elsewhere.file, 'th-aaaaaa', { known: 'all' }, by, at(23))).toThrow(/not_reacted|has not written/);
-    const later = model.fileMessage(elsewhere.file, { threadId: 'th-bbbbbb', text: 'ok, got it', via: 'follow-up', at: at(200), messageId: 'tm-dddddd' });
-    const marked = model.updateThread(later.file, 'th-aaaaaa', { known: 'all' }, by, at(201));
-    expect(marked.thread.messages[0]!.readAt).toBe(at(200));
+  it('what a merge brought after his card was drawn stays his to read', () => {
+    const f = fileOf({ messages: [asked({ mergedFrom: 'th-cccccc', mergedAt: at(100) })] });
+    expect(drawnTo(f.threads[0]!)).toBe(at(100));
+    expect(reads(onCard(f, 200, { drewTo: at(12) })).answer).toBe(false);
+    expect(reads(onCard(f, 200, { drewTo: at(100) })).answer).toBe(true);
+    expect(reads(onCard(f, 50)).answer).toBe(false);
   });
 
-  it('a summary he could not have read yet stays news on his card', () => {
-    const base = answered(10).threads[0]!;
-    // A summary in words of its own (one that is the answer he read is that answer, read once: summaryHost).
-    const summary = { ...base, reply: `${LONG} (rewritten)`, replyAt: at(100), messages: base.messages.map((m) => ({ ...m, readAt: at(60) })), known: { through: 'tm-aaaaaa', by: 'human' as const, at: at(60) } };
-    // His message elsewhere a second after the summary: not a reading of it.
-    expect(hasThreadNews({ ...summary, reactedAt: at(101) })).toBe(true);
-    expect(hasThreadNews({ ...summary, reactedAt: at(200) })).toBe(false);
+  it('ends an older mark on the card with a mark on each answer that one read', () => {
+    const f = fileOf({ known: { through: 'tm-aaaaaa', at: at(20), by }, messages: [asked(), { id: 'tm-cccccc', at: at(30), text: 'And the gate?', via: 'chat', answer: { text: 'Oiled.', at: at(50) } }] });
+    const t = onCard(f, 60, { drewTo: at(40) });
+    expect(exchangesOf(t).map((x) => x.known)).toEqual([true, false, false]);
   });
 
-  it('his own Acknowledge, known and close need no reading time', () => {
-    const own = model.updateThread(answered(10), 'th-aaaaaa', { known: 'all' }, 'human', at(11));
+  it('a later known mark of his own keeps its time, and no other time is given him', () => {
+    const own = (sec: number) => onCard(fileOf({ messages: [asked()], known: { through: 'tm-aaaaaa', at: at(sec), by: 'human' }, reactedAt: at(sec) }), 60, { drewTo: at(12) }).known;
+    expect(own(30)).toEqual({ through: 'tm-aaaaaa', at: at(30), by: 'human' });
+    expect(own(11)).toEqual({ through: 'tm-aaaaaa', at: at(12), by: 'human' });
+    // How far he had read by an earlier act on the card is no known mark.
+    expect(onCard(fileOf({ messages: [asked()], reactedAt: at(40) }), 60, { drewTo: at(12) }).known).toEqual({ through: 'tm-aaaaaa', at: at(12), by: 'human' });
+  });
+
+  it('is no reaction to what he put aside, nor to what a merge brought after his card was drawn: no agent marks that known', () => {
+    const until = at(9000), aside = [{ name: 'A1', id: 'rp-000000000001', from: 'answer', kind: 'answer', at: at(10), filedAt: at(10), text: LONG, snoozed: { until, at: at(20), by: 'human' } }] as never;
+    const known = (more: object, act: object, patch: object = {}) => { const f = fileOf({ messages: [asked(more)] }), said = model.fileMessage(f, { threadId: 'th-aaaaaa', text: 'And the south bed?', via: 'follow-up', at: at(60), messageId: 'tm-bbbbbb', ...act } as never); return model.updateThread(said.file, 'th-aaaaaa', { known: 'all', ...patch }, by, at(700)).thread.messages[0]!.readAt; };
+    expect(known({}, { drewTo: at(12) })).toBe(at(12));
+    expect(() => known({ replies: aside }, { drewTo: at(12) })).toThrow(/has not replied on its card/);
+    expect(() => known({ replies: aside }, { via: 'chat' }, { user_words: 'And the south bed?' })).toThrow(/has not replied on its card/);
+    const brought = { mergedFrom: 'th-cccccc', mergedAt: at(50) };
+    expect(() => known(brought, { drewTo: at(12) })).toThrow(/has not replied on its card/);
+    expect(known(brought, { drewTo: at(50) })).toBe(at(50));
+  });
+
+  it('settles a card whose summary he read, and none whose summary came after his card was drawn', () => {
+    const f = fileOf({ messages: [asked()], ...SUMMARY }), verdict = (t: T) => settleVerdict(t, { ...f, threads: [t] }, { now: T0 + 7200_000 });
+    const done = (t: T): T => ({ ...t, state: 'answered', messages: t.messages.map((m) => (m.answer ? m : { ...m, answer: { text: 'Dug.', at: at(70) }, readAt: at(80) })) });
+    expect(verdict(done(onCard(f, 60, { drewTo: at(12) })))).toMatchObject({ closes: true });
+    expect(verdict(done(onCard(f, 60, { drewTo: at(10) })))).toMatchObject({ closes: false });
+  });
+});
+
+describe('his words typed in the chat', () => {
+  it('read nothing on the thread they are filed in, minutes later and whatever they say', () => {
+    for (const text of ['And the south bed?', 'Ok, thanks.']) {
+      const f = fileOf({ opener: { text: LONG, at: at(1), from: 'task', by }, messages: [asked()], ...SUMMARY }), t = inChat(f, 600, { text }).thread;
+      expect(reads(t), text).toEqual({ answer: false, opener: false, summary: false });
+      expect(t.reactedAt, text).toBeUndefined();
+      expect(shownToHim({ ...t, state: 'answered' }, new Set(), Date.parse(at(601)))).toBe(true);
+    }
+  });
+
+  it('let the agent mark an answer known only when it names them, and it was filed before them', () => {
+    const known = (sec: number, more: object = {}, on: object = {}) => model.updateThread(inChat(fileOf({ messages: [asked()] }), sec, on).file, 'th-aaaaaa', { known: 'all', ...more }, by, at(700)).thread.messages[0]!.readAt;
+    expect(() => known(600)).toThrow(/has not replied on its card/);
+    expect(known(600, { user_words: 'And the south bed?' })).toBe(at(600));
+    expect(() => known(9, { user_words: 'And the south bed?' })).toThrow(/has not replied on its card/);
+    expect(known(11, { user_words: 'And the south bed?' })).toBe(at(11));
+    // On another thread of the node too: he goes on from one answer in words about another subject.
+    expect(known(600, { user_words: 'And the south bed?' }, { threadId: undefined, newThreadId: 'th-bbbbbb' })).toBe(at(600));
+    // One the session was shown and names with its line.
+    const f = inChat(fileOf({ messages: [asked()] }), 600).file;
+    expect(model.updateThread(f, 'th-aaaaaa', { known: 'all' }, by, at(700), undefined, { line: true, hisAt: at(600) }).thread.messages[0]!.readAt).toBe(at(600));
+  });
+
+  it('are his own and typed in the chat: words of another task, or on another card, let no agent mark an answer known', () => {
+    const quoted = (more: object) => model.updateThread(fileOf({ messages: [asked()] }, { id: 'th-bbbbbb', messages: [{ id: 'tm-dddddd', at: at(600), text: 'Please paint the van blue.', via: 'chat', ...more }] }), 'th-aaaaaa', { known: 'all', user_words: 'Please paint the van blue.' }, by, at(700)).thread.messages[0]!.readAt;
+    expect(quoted({})).toBe(at(600));
+    expect(() => quoted({ via: 'follow-up' })).toThrow(/has not replied on its card/);
+    expect(() => quoted({ delivery: { state: 'delivered', by: 'task:other', at: at(600) } })).toThrow(/has not replied on its card/);
+  });
+
+  it('a reply on another card is no reaction to this one', () => {
+    const f = fileOf({ messages: [asked()] }, { id: 'th-bbbbbb', messages: [asked({ id: 'tm-dddddd' })] });
+    const other = model.fileMessage(f, { threadId: 'th-bbbbbb', text: 'Good.', via: 'follow-up', at: at(600), messageId: 'tm-bbbbbb' }).file;
+    expect(() => model.updateThread(other, 'th-aaaaaa', { known: 'all' }, by, at(601))).toThrow(/has not replied on its card/);
+    expect(model.updateThread(other, 'th-bbbbbb', { known: 'tm-dddddd' }, by, at(601)).thread.messages[0]!.readAt).toBe(at(600));
+  });
+});
+
+describe('the marks', () => {
+  it('his Acknowledge of the card reads its summary, and none written after it', () => {
+    const t = fileOf({ ...SUMMARY, reactedAt: at(20), ackedAt: at(20) }).threads[0]!;
+    expect(summaryUnread(t)).toBe(false);
+    expect(summaryUnread({ ...t, reply: 'The gate is painted too.', replyAt: at(30) })).toBe(true);
+  });
+
+  it('a later message of his with no mark beside it reads nothing: an older card is read by its marks alone', () => {
+    const t = fileOf({ opener: { text: 'Oiled.', at: at(1), from: 'task', by }, reactedAt: at(900), messages: [asked(), { id: 'tm-bbbbbb', at: at(900), text: 'And then?', via: 'follow-up' }], ...SUMMARY }).threads[0]!;
+    expect(reads(t)).toEqual({ answer: false, opener: false, summary: false });
+    expect(reads({ ...t, messages: [{ ...t.messages[0]!, readAt: at(900) }, t.messages[1]!], entriesRead: { opener: at(1), description: at(12) } })).toEqual({ answer: true, opener: true, summary: true });
+  });
+
+  it('a note a merge put under a summary is read with the summary\'s own mark', () => {
+    const reply = `The gate is oiled.\n\n**Earlier on this card:** ${LONG}`;
+    const t = fileOf({ messages: [asked({ answer: { text: 'The gate is oiled.', at: at(10) }, readAt: at(11) })], reply, replyAt: at(12), reply_by: by }).threads[0]!;
+    const brought = { ...t, replyJoined: { key: replyKeyOf(reply), at: at(30) } } as T;
+    expect(joinedNoteUnread(brought)).toBe(true);
+    expect(joinedNoteUnread(onCard(fileOf(brought), 60, { drewTo: at(12) }))).toBe(true);
+    expect(joinedNoteUnread(onCard(fileOf(brought), 60, { drewTo: at(30) }))).toBe(false);
+  });
+
+  it('his own Acknowledge, known and close read at once', () => {
+    const own = model.updateThread(fileOf({ messages: [asked()] }), 'th-aaaaaa', { known: 'all' }, 'human', at(11));
     expect(own.thread.messages[0]!.readAt).toBe(at(11));
-    const closed = model.updateThread(answered(10), 'th-aaaaaa', { close: 'acked' }, 'human', at(11));
+    const closed = model.updateThread(fileOf({ messages: [asked()] }), 'th-aaaaaa', { close: 'acked' }, 'human', at(11));
     expect(closed.thread.closed).toMatchObject({ how: 'acked', by: 'human' });
   });
 
   it('every writer of a thread message\'s read mark is one of the reviewed ones', () => {
-    // A new place that sets readAt must decide it with readAfter (or say why it needs no time) and join this list.
+    // A new place that sets readAt must decide it by record and join this list.
     const src = fs.readFileSync('src/core/org/threads-model.ts', 'utf8');
     const writers: string[] = [];
     const lines = src.split('\n');
@@ -108,11 +186,10 @@ describe('reading time', () => {
       if (m) fn = m[1]!;
       if (/readAt:\s|\{ readAt \}/.test(line)) writers.push(fn);
     }
-    // markSeen: the settled rule's seen time, judged with readAfter there (thread-settle.ts settleVerdict).
+    // markSeen: the settled rule's seen time, judged there (thread-settle.ts settleVerdict).
     // knownAsReceipts: what an old known mark says already, copied to the answers it covers.
     expect([...new Set(writers)].sort()).toEqual(['knownAsReceipts', 'markSeen', 'mergeMovedCopy', 'recordReaction', 'updateThread'].sort());
-    expect(src).toMatch(/m\.answer && !heldForHisAct\(m\.answer\) && readAfter\(m\.answer, at\)/);
-    expect(src).toMatch(/readAfter\(m\.answer, readAt\)/);
+    expect(src).toMatch(/m\.answer && !heldForHisAct\(m\.answer\) && had\(m\.answer, joinedCardAt\(m\)\)/);
     // thread-answer-ack.ts: his own Acknowledge of one answer (threads_reply_is_card), a pure rule the
     // store and the web's drawing share: his act needs no time (as his Acknowledge of the card), and a
     // known mark from before read times is copied to the answers it covered, as preserveReaction does.
@@ -145,7 +222,9 @@ describe('reading time', () => {
     expect(placed.match(/.*\breadAt:\s[^,}]+/g)?.map((w) => w.trim())).toEqual([expect.stringMatching(/slot\.readAt && !e\.msgs\[i\]!\.readAt \? \{ readAt: slot\.readAt$/)]);
     // thread-placed-list.ts: leaves the read time out of what it compares before and after that move, and writes none.
     expect(fs.readFileSync('src/core/org/thread-placed-list.ts', 'utf8').match(/\breadAt:\s[^,}]+/g)).toEqual(['readAt: _r']);
-    const reviewed = new Set(['threads-model.ts', 'thread-answer-ack.ts', 'thread-ack-undo.ts', 'thread-one-of-two.ts', 'thread-chat-answers.ts', 'thread-requests-replies.ts', 'thread-placed-list.ts']);
+    // thread-old-reads.ts: the one change of older cards, by the guess of before, for his messages from before this version ran alone.
+    expect(fs.readFileSync('src/core/org/thread-old-reads.ts', 'utf8').match(/\breadAt:\s[^,}]+/g)?.map((w) => w.trim())).toEqual(['readAt: ReadonlyMap<string', 'readAt: at', 'readAt: on', 'readAt: new Map(is.messages.flatMap((m): Array<[string']);
+    const reviewed = new Set(['thread-old-reads.ts', 'threads-model.ts', 'thread-answer-ack.ts', 'thread-ack-undo.ts', 'thread-one-of-two.ts', 'thread-chat-answers.ts', 'thread-requests-replies.ts', 'thread-placed-list.ts']);
     for (const other of fs.readdirSync('src/core/org').filter((f) => f.endsWith('.ts') && !reviewed.has(f))) {
       const text = fs.readFileSync(`src/core/org/${other}`, 'utf8');
       expect(/\breadAt:\s/.test(text), `${other} writes a thread read mark`).toBe(false);

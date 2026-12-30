@@ -710,7 +710,7 @@ test('a Follow up typed on the card reads the answer the card showed: that answe
     await expect.poll(async () => (await stored()).messages.length, { timeout: 20_000 }).toBe(2)
     const t = await stored()
     // The mark is kept for the rest of the node; typed on its own card, live, it reads what the card showed
-    // (reads-nothing.ts readsNothingOnItsThread): the answer above it, shown for well over its reading time.
+    // (reads-nothing.ts readTo): the answer above it.
     expect(t.messages[1]).toMatchObject({ text: follow, via: 'follow-up', readsNothing: true })
     expect(t.messages[0]!.readAt, 'the answer he replied under on its card is read').toBeTruthy()
   } finally {

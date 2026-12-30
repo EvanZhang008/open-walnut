@@ -35,6 +35,7 @@ import { decisionPick } from './choice-reads.js';
 import { heldAskSeen } from './held-marks.js';
 import { choicesAsked, withChoices } from './thread-ask-choices.js';
 import { pickedIn, settledBy } from './thread-picked.js';
+import { readTo } from './reads-nothing.js';
 import { hadBefore, handledBy } from './request-replied.js';
 import { mayAnswer, personsReply } from './thread-answer-facts.js';
 import { judged } from './asked-answer.js';
@@ -824,11 +825,12 @@ function placeReactions(reactions: readonly Reaction[], curMsgs: ReadonlySet<str
       else if (m.inBox && !m.re) return;
       // His "ok, thanks" typed in that box reads what a reply there reads (actOn): what the box said when he began it, never
       // words that came since. One anywhere else never acts on holding words with real words, which only his own act on
-      // their box reads (heldReply; the read mark: recordReaction).
+      // their box reads (heldReply), and reads as far as the card he typed it on had drawn, as the older marks do (readTo, hadBefore;
+      // threads-model.ts recordReaction): typed in the chat, nothing.
       // On a question that waited it has that place alone, and reads nothing there.
       else if (readsNamed(e, m, 'reaction') || (!m.re && place)) return;
       else if (m.re && (m.re === 'description' || boxKey(e, m.re) === key)) actOn(e, [{ id: m.re, at: m.at }], m.at, 'reaction', shared);
-      else stampRequest(e, key, m.at, m.at, 'reaction', (x) => !heldReply(x));
+      else if (readTo(m)) stampRequest(e, key, readTo(m), m.at, 'reaction', (x) => !heldReply(x) && hadBefore(e.t as never, x, m));
     });
   }
 }

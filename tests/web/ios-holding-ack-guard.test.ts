@@ -68,7 +68,8 @@ describe('the phone reads threads_holding_ack as the server does', () => {
   it('holding words with real words are read only by his own act, on both sides', () => {
     const server = read('src/core/org/thread-view.ts')
     expect(server).toContain('const hisActOnly = !!answer && heldForHisAct(answer);')
-    expect(server).toContain('(hisActOnly ? read || ackedByHim || beforeAck || replaced : later || read || ackedByHim || marked || beforeAck || replaced || passed)')
+    expect(server).toContain('(hisActOnly ? read || ackedByHim || beforeAck || replaced : read || ackedByHim || marked || beforeAck || replaced || passed)')
+    // The phone still reads an answer by the time of his later words (`later`), which the server does not since 2026-12-29.
     expect(ENTRIES).toMatch(/OrgHoldingAck\.heldForHisAct\(answer\)\s*\? read \|\| ackedByHim \|\| beforeAck \|\| holdReplaced\(t, first\)\s*: later \|\| read \|\| ackedByHim \|\| marked \|\| beforeAck \|\| holdReplaced\(t, first\) \|\| passed/)
     expect(read('ios-native/Walnut/Views/Org/OrgThreadModel.swift')).toContain('hisActOnly ? byHisAct :')
     // A read mark reads words only from when he could first see them (seenFrom), on both sides.

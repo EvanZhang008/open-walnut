@@ -95,3 +95,12 @@ export function disarmThreadsBootRead(): void {
   heldBy = null
   givenUp = null
 }
+
+let oldReads = 0, starts = 0
+/**
+ * Beside the boot read's arm, and for as long as this process holds the lock: older cards may still lack the marks of what he had read
+ * (thread-old-reads.ts, which makes that change once per home). The number of the start; 0 for none.
+ */
+export function armOldReads(): void { oldReads = ++starts }
+export function disarmOldReads(): void { oldReads = 0 }
+export const oldReadsStart = (): number => oldReads

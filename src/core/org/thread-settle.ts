@@ -15,7 +15,7 @@
  *      Acknowledge, a read mark, or a thanks the node's reply added nothing to. His message about something
  *      else reads nothing here, so an answer he has not reacted to, or a question under it, waits for him
  *      (2026-12-23: "On it, I will report back" and "Should I send it to her?" were closed by his next
- *      question on another subject). A summary is seen by his reaction after it alone;
+ *      question on another subject). A summary is seen by its own read mark;
  *   4. it is his own request: never a thread the node opened (thread_create, news, a mail).
  * Closed: the ordinary close, by Walnut (`agent`), `settled: 'chat'` for the closed row's reason
  * (web closed-reason.ts), its answers marked known in the same write. It reopens by his words: a
@@ -31,7 +31,7 @@
 import { awayAfterMs } from './away-after.js';
 import { heldWhy } from './thread-ended.js';
 import { asksQuestion } from './thread-question.js';
-import { exchangesOf, heldOpen, onSummarySince, readAfter, seenFrom, summaryAt, summaryReadText, waitsForAnswer, threadReactionAt, uncheckedJoin, type ThreadExchange } from './thread-view.js';
+import { exchangesOf, heldOpen, onSummarySince, seenFrom, summaryAt, summaryUnread, waitsForAnswer, threadReactionAt, uncheckedJoin, type ThreadExchange } from './thread-view.js';
 import { actMarked, markSeen, ThreadError, type OrgThread, type ThreadMessage, type ThreadSettled, type ThreadsFile } from './threads-model.js';
 import { doneDayPassed } from './thread-done-kind.js';
 import { holdsForHim, type Status5Thread } from './thread-status5.js';
@@ -143,8 +143,7 @@ export function waitsOnHim(stored: OrgThread, file: ThreadsFile, opts: Pick<Sett
 
 /**
  * He reacted to this card's answer: the exchange reads as known on the card itself (thread-view.ts
- * exchangesOf `known`: a later word of his filed on this card that reads what came before it, a read
- * mark, his Acknowledge, or the node's seen mark, which the Threads rules give only where he reacted to
+ * exchangesOf `known`: a read mark, which his reply on the card that drew it writes, his Acknowledge, or the node's seen mark, which the Threads rules give only where he reacted to
  * the answer in his own words: thread-rules.ts CARD_SEEN). The ONE
  * check by which a close Walnut makes by itself on his having seen an answer asks whether he did
  * (tests/core/org/settle-seen-own-guard.test.ts). An exchange of his act alone reads so too where the
@@ -235,17 +234,16 @@ export function settleVerdict(t: OrgThread, file: ThreadsFile, opts: SettleOpts)
   const exchanges = exchangesOf(t);
   // His act's reply counts only while he was there (actAnswered): his act itself says he was.
   if (exchanges.some((x) => x.answer && !reactedOnCard(x, presentAt([...his, ...x.messages], seenFrom(x.answer), awayMs)))) return stay('not_seen_on_card');
-  // A summary he has not read: seen by his reaction after it, a known mark written on it since (his, or the
-  // node's seen mark on his words about it), or as the words a line wrote in reply to his act (forAct), in that same turn.
+  // A summary he has not read by its mark (summaryUnread; a known mark of the node's written on it since counts here too), nor as
+  // the words a line wrote in reply to his act (forAct), in that same turn.
   const s = summaryAt(t);
-  // Neither counts from before a merge brought the summary here (onSummarySince).
-  const read = onSummarySince(t, threadReactionAt(t));
+  // None counts from before a merge brought the summary here (onSummarySince).
   const knownAt = onSummarySince(t, t.known?.at);
-  if (s && cardSays(t)?.text.trim() && !readAfter({ at: s, text: summaryReadText(t) }, read) && !(knownAt && knownAt >= s)) {
+  if (s && summaryUnread(t) && !(knownAt && knownAt >= s)) {
     const actTurn = exchanges.some((x) => actsOnly(x) && !!x.answer?.forAct && s >= x.messages[0].at && Date.parse(s) - Date.parse(x.answer.at) <= SUMMARY_TURN_MS);
     if (!actTurn) return stay('not_seen_on_card');
   }
-  return { closes: true, seenAt: [read ?? '', knownAt].sort().pop() || new Date(opts.now).toISOString() };
+  return { closes: true, seenAt: [threadReactionAt(t), knownAt, ...t.messages.map((m) => m.readAt ?? '')].sort().pop() || new Date(opts.now).toISOString() };
 }
 
 /** `t` closed as settled at `at`: by Walnut, its reason on the row (`why`), every answer marked known. Pure. */

@@ -17,7 +17,7 @@
  * like slack thread, make it clear what is the conversation in this thread"). What he already
  * knows folds to one line of context (thread-view.ts). An answer counts as known only once he
  * reacted after it (2026-11-01, the user: "I had not replied ... so clearly I had not acknowledged
- * it"): a node may mark exchanges known (`known`) or close a thread only then (`reactedSince`).
+ * it"): a node may mark exchanges known (`known`) only then (`reactedSince`).
  *
  * His view shows a thread only when it has something for him (thread-view.ts shownToHim): needs or
  * answered. His message in a thread makes it working, so it leaves his view at once (2026-11-01, the
@@ -74,8 +74,8 @@ import { maskedView } from '../credential-originals.js';
 import { CREDENTIAL_TITLE_WORDS, PICTURE_TITLE_WORDS } from '../human-inbox/walnut-letters/receipt-words.js';
 import { CREDENTIAL_MASK, nothingLeft, withoutCredentials, writtenTitleWithoutCredentials } from '../credential-text.js';
 import { joinedCardAt } from './choice-card-at.js';
-import { ACK_PLACES, cardView, hasThreadNews, hasUnseenAnswer, newsSince, shownOnlyAnswered, readAfter, readsWhatCameBefore, seenFrom, sharedAnswers, shownToHim, threadReactionAt, type AckPlaced } from './thread-view.js';
-import { eachMessageRead, readsNothingOnItsThread } from './reads-nothing.js';
+import { ACK_PLACES, cardView, hisOpener, summaryAt, summaryReachedAt, hasThreadNews, hasUnseenAnswer, newsSince, shownOnlyAnswered, readsWhatCameBefore, seenFrom, sharedAnswers, shownToHim, threadReactionAt, type AckPlaced } from './thread-view.js';
+import { eachMessageRead, stoodThen } from './reads-nothing.js';
 import { decisionBoxSeen } from './choice-reads.js';
 import { decisionReadOn, decisionReads, repeatsSeen } from './choice-reads-seen.js';
 import { heldAskSeen } from './held-marks.js';
@@ -102,6 +102,7 @@ import { mergedAway, mergeKeptOf, normalizeMergedRecord, threadsAfterMerge, vali
 import { carryAnswer, normalizedAnswerOff, takeAnswerOff } from './thread-answer-off.js';
 import { fileAnswer, THREAD_ANSWER_MAX, verifiedSource, withSource, type ThreadAnswer, type ThreadTextSource } from './thread-answer-write.js';
 import { isTold, normalizeRequestFields, numberedHolds, stillHis, validTno, type RequestThread } from './thread-requests.js';
+import { asideNow } from './thread-message-fields.js';
 import { unnamedAnswer } from './unnamed-answer.js';
 import { HANDED_TO_MAX } from './thread-handed-on.js';
 import { actMarked, deliveryOpen, heldForHisAct, heldOpen, mayFillHeld, personsReply, resultOfHandOff, rowsOf, waitsForAnswer } from './thread-answer-facts.js';
@@ -109,7 +110,7 @@ import { askMarkId } from './ask-thread-mark.js';
 import { spokeOf } from './same-question.js';
 import { fullAnswer } from './thread-answer-earlier.js';
 import { itsRequestOnly, owedBefore } from './reply-part.js';
-import { lastReactionAt, reactedSince } from './thread-reacted.js';
+import { hadOn, lastReactionAt, reactedSince } from './thread-reacted.js';
 export { fileAnswer, letterAnswerMissing, setAnswers, THREAD_ANSWER_MAX, verifiedSource, type ThreadAnswer, type ThreadTextSource } from './thread-answer-write.js';
 // A reply he wrote himself, and one still on its way: one rule each, kept with the answer facts (thread-answer-facts.ts personsReply, deliveryOpen).
 export { deliveryOpen, personsReply } from './thread-answer-facts.js';
@@ -139,7 +140,7 @@ import { validAckUndo } from './thread-ack-undo.js';
 import { carriedDecision, shareDecisionId, waitingOn, wayRefusal, type MergeRefusal } from './thread-merge-way.js';
 import { normalizeCompact } from './thread-compact.js';
 import { OUTDATED_WITH_CLOSE, outdatedHolds, outdatedWhyOf, validOutdated } from './organize/outdated.js';
-import { handledBy } from './request-replied.js';
+import { handledBy, type HisAct } from './request-replied.js';
 import { boxAnswersDecision, namesReplyOn, repliedSeen, replyBoxSeen, replyDrawn, replyNamed, requestSeen } from './thread-requests-ack.js';
 import {
   THREAD_CLOSE_HOWS, THREAD_SOURCES, type OrgThread, type ThreadClosed, type ThreadOpener, type ThreadSource,
@@ -951,7 +952,7 @@ function latestAnswered(file: ThreadsFile, at: string): OrgThread | undefined {
  * every follow-up's answer must be read, not only the last). His answer to a decision waiting on him
  * (`into` in needs) is marked where it is filed, with what it reads there: the decision's own box (fileMessage). A Follow up typed on the
  * thread's card is marked too, for the node's other threads: on its own thread it is his receipt for
- * what the card showed (reads-nothing.ts readsNothingOnItsThread, 2026-12-04).
+ * what the card showed (reads-nothing.ts readTo, 2026-12-04).
  */
 export function readsNothingNow(text: string, into?: Pick<OrgThread, 'state'>): boolean {
   return !readsAsPlainReaction(text) && into?.state !== 'needs';
@@ -1082,7 +1083,8 @@ export function fileMessage(file: ThreadsFile, input: FileMessageInput): FileMes
   // own reply reopens a card. The store follows a moved or merged id to the thread first.
   const notHis = !!input.delivery && !personsReply(input);
   const writer: ThreadWriter = notHis ? input.delivery!.by! : 'human';
-  const reacted = (t: OrgThread): OrgThread => (notHis ? t : recordReaction(t, input.at));
+  // Said to one question by its name, they read that question's own Request alone (request-replied.ts handledBy).
+  const reacted = (t: OrgThread): OrgThread => (readsWhatCameBefore(message) && !message.onQuestion?.named ? recordReaction(t, message) : t);
   if (named && notHis && !isOpen(named)) throw new ThreadError('thread_closed', 409, `${named.id} is closed${named.mergedInto ? ` (merged into ${named.mergedInto.id})` : ''}: only the user's own reply reopens it. Reply on an open thread instead.`);
   if (notHis) message.readsNothing = true;
   if (inBox || readsNothingNow(text, target && (isOpen(target) || reopened) ? target : undefined)) message.readsNothing = true;
@@ -1138,7 +1140,7 @@ export function fileMessage(file: ThreadsFile, input: FileMessageInput): FileMes
       // His thanks typed on the answered card is his act here too (review r31 r2, m5: found by the act guard's behaviour test).
       const acts = (target === named || target === reaction) && actOnAnswered(target, message, inBox || reopened);
       const filed: ThreadMessage = acts ? { ...message, act: true } : message;
-      const next = withLateMessage(readsNothingOnItsThread(filed) ? target : reacted(target), filed);
+      const next = withLateMessage(reacted(target), filed);
       if (named) { delete next.forNow; delete next.chatOnly; }
       return { file: replace(file, next, next.updatedAt), thread: next, message: filed, created: false, duplicate: false, ...(target === reaction ? { joined: 'reaction' as const } : {}) };
     }
@@ -1147,7 +1149,7 @@ export function fileMessage(file: ThreadsFile, input: FileMessageInput): FileMes
     // A thanks or a receipt joined so is his act on that answer, decided as on its card (QA r33).
     if (target === reaction) {
       const filed: ThreadMessage = actOnAnswered(target, message) ? { ...message, act: true } : message;
-      const next: OrgThread = { ...recordReaction(target, input.at), messages: [...target.messages, filed], updatedAt: input.at, by: 'human' };
+      const next: OrgThread = { ...target, messages: [...target.messages, filed], updatedAt: input.at, by: 'human' };
       return { file: replace(file, next, input.at), thread: next, message: filed, created: false, duplicate: false, joined: 'reaction' };
     }
     // His bare "ok, thanks" typed on an answered card is his act on it, never a
@@ -1161,7 +1163,7 @@ export function fileMessage(file: ThreadsFile, input: FileMessageInput): FileMes
     if (target === named && actOnAnswered(named, message, reopened || (inBox && !boxReads))) {
       const acted: ThreadMessage = { ...message, act: true };
       const next: OrgThread = boxReads ? boxActOn(named, acted, boxSeen, input.at, sharedAnswers(file.threads))
-        : { ...recordReaction(named, input.at), messages: [...named.messages, acted], updatedAt: input.at, by: 'human' };
+        : ((read) => ({ ...read, messages: [...read.messages, acted], updatedAt: input.at, by: 'human' as const }))(reacted(named));
       delete next.forNow;
       delete next.chatOnly;
       return { file: replace(file, next, input.at), thread: next, message: acted, created: false, duplicate: false };
@@ -1199,8 +1201,7 @@ export function fileMessage(file: ThreadsFile, input: FileMessageInput): FileMes
       if (changed && !message.repick && (input.writer ?? 'human') === 'human') { message.repick = changed; message.picked = true; }
     }
     const rest = keepsDecision ? { ...unasked, ...(target.options ? { options: target.options } : {}), ...(target.userKind ? { userKind: target.userKind } : {}) } : unasked;
-    // A message that reads nothing there writes no receipt on what came before it (readsNothingNow); a
-    // Follow up typed on this card does, its mark kept for the node's other threads (reads-nothing.ts).
+    // Words he typed on this card read what it had drawn (recordReaction); typed in the chat, nothing.
     // His choice reads the decision's box as his card drew it (choice-reads.ts); not sent live, that box
     // only when it was written before he sent and nothing newer was asked since (his send's own time).
     const sentAt = input.notLive || input.filedLate ? input.at : undefined;
@@ -1208,7 +1209,7 @@ export function fileMessage(file: ThreadsFile, input: FileMessageInput): FileMes
     // That question is a box of its own: the card's own words are another message.
     const choiceSeen = onDecision && !taskAsks ? decisionBoxSeen(target, sharedAnswers(file.threads), sentAt) : null;
     // With the words that box carries, and nothing else on the card (choice-reads-seen.ts).
-    const reads = onDecision ? decisionReadOn(rest, [...(choiceSeen ? [choiceSeen] : []), ...repeatsSeen(target, sharedAnswers(file.threads), sentAt), ...(answerBeforeAskNow() ? heldAskSeen(target) : []), ...replied], input.at, sharedAnswers(file.threads)) : readsNothingOnItsThread(message) ? rest : reacted(rest);
+    const reads = onDecision ? decisionReadOn(rest, [...(choiceSeen ? [choiceSeen] : []), ...repeatsSeen(target, sharedAnswers(file.threads), sentAt), ...(answerBeforeAskNow() ? heldAskSeen(target) : []), ...replied], input.at, sharedAnswers(file.threads)) : reacted(rest);
     const read = press && its.length && !onDecision ? decisionReadOn(reads, replied, input.at, sharedAnswers(file.threads)) : reads;
     // Words of his on the task's own question, shown on this card, end it as they end the card's own (thread-return.ts).
     const added: OrgThread = { ...read, ...(named && !notHis && !beside && !keepsDecision && !other && !(inBox && !answers) ? endedReportAsk(target) : {}), messages: [...read.messages, message], updatedAt: input.at, by: writer };
@@ -1235,21 +1236,27 @@ export function fileMessage(file: ThreadsFile, input: FileMessageInput): FileMes
 }
 
 /**
- * Persist what he saw before a follow-up can leave this subject. Silence never sets this receipt,
- * and a message he sent before he could have read an answer (thread-view.ts readAfter) does not
- * either: that answer stays unread, and its known mark stops before it.
+ * His words `by`, typed on card `t`, read what that card had drawn (reads-nothing.ts stoodThen): each answer, the first post and the
+ * summary get their read mark here, once, and every reader goes by the marks, also after his message left this subject. What was filed
+ * after his card was drawn, and what he put aside until later, stays his to read, and the known mark stops before it. Silence never
+ * sets this, nor words typed in the chat (thread-view.ts readsWhatCameBefore).
  */
-function recordReaction(t: OrgThread, at: string): OrgThread {
-  const reactedAt = threadReactionAt(t) > at ? threadReactionAt(t) : at;
+function recordReaction(t: OrgThread, by: HisAct): OrgThread {
+  const to = by.drewTo ?? by.at, now = Date.parse(by.at), before = threadReactionAt(t), reactedAt = before > to ? before : to;
+  const had = hadOn(t, by);
+  // What an older mark on the card says of its answers ends with the first receipt on one: each gets its own first.
   // Holding words with real words are read only by his act on their box (heldForHisAct), never by a later message.
-  const messages = t.messages.map((m) => m.answer && !heldForHisAct(m.answer) && readAfter(m.answer, at) && at > joinedCardAt(m)
-    ? { ...m, readAt: m.readAt && m.readAt > at ? m.readAt : at } : m);
-  // The known mark covers the answers before the first one he could not have read yet.
-  const firstUnread = messages.findIndex((m) => m.answer && !m.readAt && seenFrom(m.answer) <= at);
+  const messages = knownAsReceipts(t).messages.map((m) => m.answer && !heldForHisAct(m.answer) && had(m.answer, joinedCardAt(m))
+    ? { ...m, readAt: m.readAt && m.readAt > to ? m.readAt : to } : m);
+  // The known mark covers the answers before the first one he had not before him.
+  const firstUnread = messages.findIndex((m) => m.answer && !(m.readAt && m.readAt >= seenFrom(m.answer)) && seenFrom(m.answer) <= by.at);
   const last = [...(firstUnread < 0 ? messages : messages.slice(0, firstUnread))].reverse().find((m) => m.answer && m.readAt);
-  return { ...t, reactedAt, messages,
-    ...(last && (!t.known || messages.findIndex((m) => m.id === last.id) >= messages.findIndex((m) => m.id === t.known!.through))
-      ? { known: { through: last.id, at: reactedAt, by: 'human' as const } } : {}),
+  const o = t.opener, summary = summaryAt(t), says = descriptionOf(t)?.trim() ?? '', saw = !!summary && !!says && had({ at: summary, text: says }, summaryReachedAt(t));
+  const entries = { ...(o && !hisOpener(o) && had(o) && !asideNow({ from: 'opener' }, o, now) ? { opener: o.at } : {}), ...(saw ? { description: summary } : {}) };
+  return { ...t, reactedAt, messages, ...(Object.keys(entries).length ? { entriesRead: { ...t.entriesRead, ...entries } } : {}),
+    // A human known mark reads the summary of its time too: none over one he put aside, and of no later time than he read to, or marked himself.
+    ...(last && (saw || !summary || !stoodThen(summary, by)) && (!t.known || messages.findIndex((m) => m.id === last.id) >= messages.findIndex((m) => m.id === t.known!.through))
+      ? { known: { through: last.id, at: t.known?.by === 'human' && (t.known.at ?? '') > to ? t.known.at! : to, by: 'human' as const } } : {}),
   };
 }
 
@@ -1271,7 +1278,7 @@ function boxActOn(t: OrgThread, acted: ThreadMessage, seen: Parameters<typeof bo
   // was before his act, his Acknowledge of that box (his act asks nothing).
   const list: readonly AckSeen[] = !seen ? [] : 'id' in seen ? [seen] : seen;
   const owed = list.length ? ackOwedState(t, ackAnswersOn(t, list, at, shared), shared) : undefined;
-  const reacted = recordReaction(read, at);
+  const reacted = recordReaction(read, acted);
   return owed ? { ...reacted, state: owed } : reacted;
 }
 
@@ -1299,18 +1306,17 @@ export { actMarked };
 /**
  * Every answer on `t` read as of `seenAt` (`readAt`), and the known mark through its last message:
  * the answers the settled rule found he plainly read (thread-settle.ts; `seenAt` is his first
- * message in that chat late enough to have read them, judged with readAfter there). Pure.
+ * reaction on the card, judged there). Pure.
  */
 export function markSeen(t: OrgThread, seenAt: string, by: ThreadWriter, at: string): OrgThread {
   const messages = t.messages.map((m) => (m.answer && !heldForHisAct(m.answer) && !(m.readAt && m.readAt >= seenAt) ? { ...m, readAt: seenAt } : m));
   return messages.length ? { ...t, messages, known: { through: messages[messages.length - 1].id, by, at } } : t;
 }
 
-/** Materialize legacy inferred reactions before messages change subjects. */
+/** What an older known mark says he read, on the answers themselves, and how far he had read, on the thread, before messages change subjects. */
 function preserveReaction(t: OrgThread): OrgThread {
-  // A message joined only for its timing is no reaction until the node checked it, nor one that reads nothing (thread-view.ts readsWhatCameBefore).
-  const at = t.messages.reduce((last, m) => readsWhatCameBefore(m) && m.at > last ? m.at : last, t.reactedAt ?? '');
-  return knownAsReceipts(t, at ? recordReaction(t, at) : t);
+  const at = threadReactionAt(t);
+  return knownAsReceipts(t, at ? { ...t, reactedAt: at } : t);
 }
 
 /**
@@ -1469,6 +1475,13 @@ export function withHisMessage(file: ThreadsFile, id: string, his: Pick<ThreadMe
   return { id: copy.id, file: { ...file, threads: file.threads.map((x) => (x.id === id ? { ...x, messages: placed(x.messages) } : x)) } };
 }
 
+/** The newest message on any thread of the node that holds `words`; `inChat`: of those he typed himself in the chat alone. Pure. */
+function hisQuoted(file: ThreadsFile, words: string | undefined, inChat = false): ThreadMessage | undefined {
+  let hit: ThreadMessage | undefined;
+  for (const x of file.threads) for (const m of x.messages) if ((!hit || m.at > hit.at) && (!inChat || (m.via === 'chat' && personsReply(m))) && quotesHim(m.text, words)) hit = m;
+  return hit;
+}
+
 /**
  * The words of his a node's close quoted, for ThreadClosed.quoted: the message they are in, on this
  * thread (closeAskOf) or else the newest one on any thread of the node (one message of his that
@@ -1478,8 +1491,7 @@ export function withHisMessage(file: ThreadsFile, id: string, his: Pick<ThreadMe
 export function closeQuoteOf(file: ThreadsFile, t: OrgThread, words: string | undefined, turnAt?: string): NonNullable<ThreadClosed['quoted']> | null {
   const quote = wordsKey(words ?? '');
   if (!quote) return null;
-  let hit = closeAskOf(t, words, turnAt);
-  if (!hit) for (const x of file.threads) for (const m of x.messages) if (quotes(m.text, quote) && (!hit || m.at > hit.at)) hit = m;
+  const hit = closeAskOf(t, words, turnAt) ?? hisQuoted(file, words);
   if (!hit) return null;
   // The last place they are: in a card answer his own words come after the ask it quotes.
   const from = wordsKey(hit.text).lastIndexOf(quote);
@@ -1541,21 +1553,20 @@ function afterAllSaid(t: OrgThread, m: ThreadMessage, turnAt?: string): boolean 
 }
 
 /**
- * What he knows, as the node may mark it: the exchange of the latest message of his whose
- * answer Walnut has read and he wrote after (his own mark: everything up to it). An answer given after his last message is
- * passed over; one given before it that he had no time to read is refused, never an earlier one marked in its place.
+ * What he knows, as the node may mark it: the exchange of the latest message of his whose answer he reacted to (reactedSince; `named`:
+ * his chat message the node names), or his own mark: everything up to it. An answer given after his last message is passed over; one
+ * given before it that he did not react to is refused, never an earlier one marked in its place.
  * The words of a decision that waits on him are no such answer: passed over too, for only his answer settles them (thread-decision-waits.ts).
  */
-function knownThrough(file: ThreadsFile, t: OrgThread, upTo: number, by: ThreadWriter): number {
+function knownThrough(file: ThreadsFile, t: OrgThread, upTo: number, by: ThreadWriter, named?: string): number {
   if (by === 'human') return upTo;
-  const waits = waitingDecisions(t, lastReactionAt(file) ?? undefined);
+  const last = [named, lastReactionAt(file), threadReactionAt(t)].reduce<string>((a, b) => (b && b > a ? b : a), ''), waits = waitingDecisions(t, last || undefined);
   let decides = false;
   for (let k = upTo; k >= 0; k--) {
     const a = t.messages[k].answer;
-    if (a && waits.says(t.messages[k].id, a.at, a.text)) { decides ||= reactedSince(file, a); continue; }
-    if (a && reactedSince(file, a)) return k;
-    // Said before his last message, too late for him to have read it: he goes on from nothing the node can mark.
-    if (a && seenFrom(a) <= (lastReactionAt(file) ?? '')) break;
+    if (a && waits.says(t.messages[k].id, a.at, a.text)) { decides ||= seenFrom(a) <= last; continue; }
+    if (a && reactedSince(t, a, named)) return k;
+    if (a && seenFrom(a) <= last) break;
   }
   throw notReacted('marked known', decides ? { decides: true } : nodeWordAt(t, upTo));
 }
@@ -1567,8 +1578,8 @@ function knownThrough(file: ThreadsFile, t: OrgThread, upTo: number, by: ThreadW
 export function notReacted(what: string, at: string | { decides: true }, words?: string): ThreadError {
   const why = typeof at === 'object'
     ? 'the last thing you said there before his message is a question that waits on him, and only his answer settles that. Nothing else there was left for him to read.'
-    : `${at ? `the user has not written to you since your last word in it (${at})` : 'there is no answer of yours in it he could have reacted to yet'}. `
-      + 'An answer he has not reacted to is not known: it stays on his card until he replies, says ok or thanks, follows up, or acknowledges it.'
+    : `${at ? `the user has not replied on its card since your last word in it (${at})` : 'there is no answer of yours in it he could have reacted to yet'}. `
+      + 'It stays on his card until he replies there or acknowledges it, or you quote his chat words that go on from it (user_words).'
       + (words?.trim() ? ' The user_words you quoted are not in a message of his in this thread written after everything said in it: quote his words exactly, from his latest message.' : '');
   return new ThreadError('not_reacted', 409, `Not ${what}: ${why}`);
 }
@@ -1596,7 +1607,8 @@ export function patchHandsToUser(cur: Pick<OrgThread, 'state' | 'closed'>, patch
 
 /** updateThread's options. `answered`: the write comes with the answer to his words, a card line whose reply part is filed under them at the turn's end (reply-card-decision.ts). */
 /** `turnAt`: the end of the turn whose line this is (closeAskOf). */
-export interface UpdateOpts { turnAt?: string; line?: boolean; author?: boolean; readTo?: string; answered?: boolean; snoozeSaidAt?: string }
+/** `hisAt`: with `known`, his message the session was shown and says goes on from the answer (status-thread-line.ts). */
+export interface UpdateOpts { hisAt?: string; turnAt?: string; line?: boolean; author?: boolean; readTo?: string; answered?: boolean; snoozeSaidAt?: string }
 
 /** New choices under new words and no `ask`: the question of the choices before goes with them, or he would answer it by the new buttons. Pure. */
 function withoutOldQuestion(t: OrgThread, patch: ThreadPatch, by: ThreadWriter): ThreadPatch {
@@ -1857,7 +1869,7 @@ export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, 
     const acked = ackAnswersOn(next, seen, at, undefined, ownBoxPress(by, patch));
     if (!acked.ok) throw new ThreadError(acked.code, acked.status, acked.message);
     const onHisWord = !!closeAskOf(cur, patch.user_words);
-    const unreacted = acked.answers.find((a) => !reactedSince(file, a));
+    const unreacted = acked.answers.find((a) => !reactedSince(cur, a));
     if (by !== 'human' && !onHisWord && unreacted) throw notReacted('acknowledged', unreacted.at ?? '', patch.user_words);
     // A node entry read on its own (a boxed card's box): his own Acknowledge, or the node on his word.
     if (acked.entriesRead && by !== 'human' && !onHisWord) throw notReacted('acknowledged', Object.values(acked.entriesRead)[0] ?? '', patch.user_words);
@@ -1869,7 +1881,8 @@ export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, 
     const upTo = patch.known === 'all' ? cur.messages.length - 1 : cur.messages.findIndex((m) => m.id === patch.known);
     if (upTo < 0 && patch.known === 'all') throw new ThreadError('no_message', 409, `Thread ${id} holds no message of his yet: there is nothing he knows.`);
     if (upTo < 0) throw new ThreadError('no_message', 404, `No message ${patch.known} in thread ${id}.`);
-    const through = knownThrough(file, cur, upTo, by);
+    const named = by === 'human' ? undefined : opts.hisAt ?? hisQuoted(file, patch.user_words, true)?.at;
+    const through = knownThrough(file, cur, upTo, by, named);
     // The user's own mark reads the thread up to there. The node's says he goes on from one answer: that one alone is
     // read (its exchange: messages in a row that share it), and an earlier one he never opened stays his to read
     // (2026-12-23, the user: "read is read, not read is not read").
@@ -1879,12 +1892,11 @@ export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, 
     if (by === 'human' || !goneOn || !heldForHisAct(goneOn)) next.known = { through: cur.messages[through].id, by, at };
     // An agent's prefix mark never proves the user read this thread's summary.
     if (by === 'human') next.reactedAt = at;
-    const readAt = by === 'human' ? at : lastReactionAt(file) ?? '';
-    // The node's covers only what his last message could follow.
+    const readAt = by === 'human' ? at : (goneOn && reactedSince(cur, goneOn, named)) || '';
     // The node's mark never reads holding words with real words (heldForHisAct); his own Acknowledge of the card does.
     // A mark from before each answer kept its own receipt gets them first: a new receipt would end its reading.
     if (by !== 'human' && cur.known && !cur.reactedAt && !next.messages.some((m) => m.readAt)) next.messages = preserveReaction({ ...cur, messages: next.messages }).messages;
-    next.messages = next.messages.map((m, i) => reads(m, i) && m.answer && (by === 'human' ? seenFrom(m.answer) <= readAt : !heldForHisAct(m.answer) && readAfter(m.answer, readAt))
+    next.messages = next.messages.map((m, i) => reads(m, i) && m.answer && (by === 'human' ? seenFrom(m.answer) <= readAt : !heldForHisAct(m.answer) && !!readAt)
       ? { ...m, readAt: m.readAt && m.readAt > readAt ? m.readAt : readAt } : m);
   }
   // An agent's own call that says no new words, over a choice of his it said nothing about (thread-owed.ts pickRefusal).

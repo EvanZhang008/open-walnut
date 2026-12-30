@@ -16,6 +16,7 @@ import { readBefore } from './reply-turn-read.js';
 import { withOneBody } from './thread-one-body.js';
 import { oneCardOn } from './one-card.js';
 import { filingsSettled } from './thread-filings.js';
+import { giveOldReads, oldReadsGiven, withOldReads, type OldReadsStore } from './thread-old-reads.js';
 import { answeredEmpty, nothingToReadText } from './thread-answered-readable.js';
 import { readJsonFile, updateJsonFile } from '../../utils/fs.js';
 import { forgetKeptJson, keptStampOf, readJsonFileShaped } from '../../utils/json-kept.js';
@@ -64,7 +65,7 @@ import { says } from './thread-text-stands.js';
 import { experimentalEnabled } from '../experimental.js';
 import { recordPress, recordsShown, recordsShownUntil, undoLine, undoPress, withoutStaleRecords, type AckUndoTarget } from './thread-ack-undo.js';
 import { endingItems, ItemsOver, itemsOver, withoutItems, type Decides } from './held-over.js';
-import { dbDropExpired, dbMutateThreads, dbPrefetchFileChecks, dbReadThreads, dbRewriteNode, dbStoredNode, dbThreadNodes, dbThreadsVersion, flushNodeExport, jsonNodes, noteThreadsWrite, threadsJsonFile as threadsFile, VIEW_KEEP_MS, type Rewritten, type StoredThreads } from './threads-sync.js';
+import { dbDropExpired, dbMutateThreads, dbPutOnThreads, dbPrefetchFileChecks, dbReadThreads, dbRewriteNode, dbStoredNode, dbThreadNodes, dbThreadsVersion, flushNodeExport, jsonNodes, noteThreadsWrite, threadsJsonFile as threadsFile, VIEW_KEEP_MS, type Rewritten, type StoredThreads } from './threads-sync.js';
 import { freezeReadForTests } from './frozen-read.js';
 import { askOwnerKept, askOwnerOf, askOwnerTask } from './thread-task-ask.js';
 import { forgetPointerThreads, pointersOf } from './node-view-compute.js';
@@ -209,12 +210,37 @@ export async function prefetchThreadReads(taskIds: Iterable<string>): Promise<vo
 async function readStoredThreads(taskId: string, readErrors?: 'throw'): Promise<ThreadsFile> {
   // A message a send filed after it answered (thread-filings.ts) is part of what every reader sees.
   await filingsSettled(taskId);
+  await oldReadsFirst(taskId);
+  return threadsAsKept(taskId, readErrors);
+}
+async function threadsAsKept(taskId: string, readErrors?: 'throw'): Promise<ThreadsFile> {
   const file = threadsFile(taskId);
   if (await useThreadsDb()) return handedOut(sharedShown(await dbReadThreads(taskId)));
   await jsonReady(taskId);
   const lang = await letterLang();
   return handedOut(sharedShown(await readJsonFileShaped(file, null, (raw) => freezeReadForTests(normalizeThreads(raw, taskId, lang)), { keepMs: VIEW_KEEP_MS, ...(readErrors ? { readErrors } : {}) })));
 }
+
+/**
+ * How the one change of older cards (thread-old-reads.ts) reads and writes a node: beside the doors here, which wait for it. The write
+ * puts marks alone, on what is stored at that moment: no number, act, push or event is made of it, for nothing was said.
+ */
+const OLD_READS: OldReadsStore = {
+  // What cannot be listed or read now is not "none": the change stays to do (its next start).
+  nodes: async () => ((await useThreadsDb()) ? dbThreadNodes({ sure: true }) : jsonNodes({ sure: true })),
+  read: async (taskId) => (await threadsAsKept(taskId, 'throw')).threads,
+  write: async (taskId, marks) => {
+    if ((await useThreadsDb()) && (await dbPutOnThreads(taskId, [...marks.keys()], (t) => withOldReads([t], marks)[0]!, threadsDbOnNow))) return;
+    await jsonReady(taskId);
+    const file = threadsFile(taskId), lang = await letterLang();
+    await updateJsonFile<unknown>(file, null, (raw) => { const cur = normalizeThreads(raw, taskId, lang); return { ...cur, threads: withOldReads(cur.threads, marks) }; });
+    noteThreadsWrite();
+    forgetKeptJson(file);
+  },
+};
+const oldReadsFirst = (taskId: string): Promise<void> | undefined => (threadsOnNow() && !isFollower() ? oldReadsGiven(taskId, OLD_READS) : undefined);
+/** Every node's older cards, after a server's start (thread-answers.ts startThreadAnswers): those no reader asked for yet. */
+export const giveOldReadsEverywhere = async (): Promise<void> => { if (threadsOnNow() && !isFollower()) await giveOldReads(OLD_READS); };
 
 /** The shared parse as readers get it: read only, one object per stored version, so a thread's pure readings are kept with it (thread-kept.ts). */
 function handedOut(file: ThreadsFile): ThreadsFile {
@@ -237,6 +263,7 @@ export async function listThreadNodes(): Promise<string[]> {
 /** A node as it is stored, in the files' format, and how a write reads one of its threads (thread-one-shape-run.ts). */
 export async function storedThreads(taskId: string): Promise<StoredThreads> {
   await filingsSettled(taskId);
+  await oldReadsFirst(taskId);
   if (await useThreadsDb()) return dbStoredNode(taskId);
   await jsonReady(taskId);
   const raw = await readJsonFile<unknown>(threadsFile(taskId), null, { readErrors: 'throw' });
@@ -253,6 +280,7 @@ export async function rewriteThreads(taskId: string, next: (stored: unknown) => 
   leaderOnly();
   onOnly();
   await filingsSettled(taskId);
+  await oldReadsFirst(taskId);
   forgetPointerThreads(taskId);
   if (!((await useThreadsDb()) && (await dbRewriteNode(taskId, next, threadsDbOnNow)))) {
     await jsonReady(taskId);
@@ -337,8 +365,9 @@ interface WriteOpts {
 async function mutateThreads<R>(taskId: string, mutate: (cur: ThreadsFile) => { file: ThreadsFile; out: R }, opts: WriteOpts = {}): Promise<R> {
   leaderOnly();
   onOnly();
-  // A write lands after the filings a send left pending on this node (thread-filings.ts).
+  // A write lands after the filings a send left pending on this node (thread-filings.ts), and after its older cards have their read marks.
   await filingsSettled(taskId);
+  await oldReadsFirst(taskId);
   // Every write numbers what is new and files the replies and his acts it made
   // (thread-requests-write.ts), on the file as the write left it. The switch as last read (set at
   // boot and on every config change, like threads_feed_stable); the marks as the process holds them,
@@ -1080,7 +1109,7 @@ function pressBoxesOf(p: ThreadPatch): string[] | null {
 /**
  * Why a write by `by` may not read a reply for him; his own press: never. A session's rests on his word: his words asking
  * for it, after the reply stood on his card (`filedAt`: what was filed since he cannot have seen), or, for an answer to
- * him, what he wrote to the node since. The node's own first post or summary is read on his words alone, as updateThread
+ * him, his reply on the card since. The node's own first post or summary is read on his words alone, as updateThread
  * asks for its entries. Holding words only his own act reads.
  */
 function barredFor(file: ThreadsFile, t: OrgThread, by: ThreadWriter, words: string | undefined): (r: ThreadReply) => PressRefusal | undefined {
@@ -1092,7 +1121,7 @@ function barredFor(file: ThreadsFile, t: OrgThread, by: ThreadWriter, words: str
     const kept = t.messages.find((m) => !!m.answer && sameEnd(m.answer.at, r.at) && says(m.answer.text, r.text))?.answer;
     if (heldReply(r) || heldForHisAct(kept)) return 'he_has_it';
     const stood = r.filedAt > r.at ? r.filedAt : r.at;
-    return (asked && stood <= asked) || ((r.from === 'answer' || kept) && reactedSince(file, r)) ? undefined : 'not_reacted';
+    return (asked && stood <= asked) || ((r.from === 'answer' || kept) && reactedSince(t, r)) ? undefined : 'not_reacted';
   };
 }
 
@@ -1708,7 +1737,8 @@ export async function setThreadAnswers(taskId: string, answers: ReadonlyMap<stri
 }
 
 /** A task's own write on one of its threads; `fallback` when the thread refuses `patch` (a close he has not reacted to). */
-export interface OwnThreadWrite { id: string; patch: ThreadPatch; fallback?: ThreadPatch }
+/** `hisAt`: UpdateOpts.hisAt. */
+export interface OwnThreadWrite { id: string; patch: ThreadPatch; fallback?: ThreadPatch; hisAt?: string }
 /** A planned write the store did not make: its thread and patch, the store's reason (a ThreadError code, or `hands_to_user`), and its words. */
 export interface OwnWriteRefused { id: string; patch: ThreadPatch; code: string; text: string }
 
@@ -1783,7 +1813,7 @@ export async function writeOwnThreads(
         // `line`: the state it moves is the answer's own (lineState), so a later answer may move it again.
         try {
           const was = file.threads.find((t) => t.id === w.id);
-          file = waitTimed(updateThread(file, w.id, p, by, at, undefined, { line: true }).file, w.id, was);
+          file = waitTimed(updateThread(file, w.id, p, by, at, undefined, { line: true, ...(w.hisAt ? { hisAt: w.hisAt } : {}) }).file, w.id, was);
           if (p.reply?.trim()) { spoke.add(w.id); saidNow?.push(...saidOfPatch(w.id, p) ?? []); }
           done.push(w.id); made = true; break;
         } catch (err) {

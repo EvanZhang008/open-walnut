@@ -80,13 +80,14 @@ const USERS = ['src/core/org/thread-holder-find.ts', 'src/core/org/threads-backe
  *    the loop budget's guard holds this one as `mutateNow threads-sync.ts`
  *    (tests/core/loop-sqlite-budget.test.ts BASELINE, a slow guard; the ledger test below asks for
  *    the same name in the quick tier);
+ *  - putNow: one change made on many threads of a node, a few of them read and written in each;
  *  - syncFromJson: a file changed outside replaces its node's rows, merged first with the node as
  *    read inside the transaction when changes here waited.
  */
 const WRITE_TRANSACTIONS: Record<string, string[]> = {
   'src/core/org/threads-backend.ts': ['importAll'],
   'src/core/org/threads-db.ts': ['dropExpired'],
-  'src/core/org/threads-sync.ts': ['dbRewriteNode', 'mutateNow', 'syncFromJson'],
+  'src/core/org/threads-sync.ts': ['dbRewriteNode', 'mutateNow', 'putNow', 'syncFromJson'],
 }
 /**
  * Transactions on the connection that only read, each asking `.deferred` so it takes no write

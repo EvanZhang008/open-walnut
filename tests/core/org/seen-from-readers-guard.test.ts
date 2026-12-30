@@ -21,7 +21,8 @@
 import { describe, it, expect } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
-import { readAfter, seenFrom } from '../../../src/core/org/thread-view.js'
+import { reactedSince } from '../../../src/core/org/thread-reacted.js'
+import { seenFrom } from '../../../src/core/org/thread-view.js'
 import { numbered } from '../../helpers/numbered-threads.js'
 import { emptyThreads, fileMessage, type OrgThread, type ThreadsFile } from '../../../src/core/org/threads-model.js'
 import { settleVerdict } from '../../../src/core/org/thread-settle.js'
@@ -44,7 +45,7 @@ function body(src: string, fn: string): string {
 
 /** Every reader of his seeing or reacting against an answer's time. */
 const READERS: Array<{ file: string; fn: string }> = [
-  { file: 'src/core/org/thread-view.ts', fn: 'readAfter' },
+  { file: 'src/core/org/thread-reacted.ts', fn: 'hadOn' },
   { file: 'src/core/org/thread-view.ts', fn: 'exchangesOfNow' },
   { file: 'src/core/org/thread-view.ts', fn: 'supersededBySummary' },
   { file: 'src/core/org/threads-model.ts', fn: 'recordReaction' },
@@ -68,12 +69,13 @@ const ALLOWED: Array<{ file: string; has: string; why: string }> = [
 ]
 
 describe('seen and reacted are judged from when he could first see the answer', () => {
-  it('the failing case: ended 01:35, heard 01:47, he wrote in another place at 01:40: not a reaction to it', () => {
+  it('a message sent after an answer ended and before its card had it is no reaction to it', () => {
     const answer = { at: '2026-12-08T01:35:00.000Z', filedAt: '2026-12-08T01:47:00.000Z', text: 'The beds take loam.' }
     expect(seenFrom(answer)).toBe(answer.filedAt)
-    expect(readAfter(answer, '2026-12-08T01:40:00.000Z')).toBe(false)
-    // His word after it was filed reads it, as before.
-    expect(readAfter(answer, '2026-12-08T01:49:00.000Z')).toBe(true)
+    const wrote = (at: string) => reactedSince({ messages: [{ id: 'tm-cccc01', at, text: 'And lime?', via: 'follow-up' }] }, answer)
+    expect(wrote('2026-12-08T01:40:00.000Z')).toBeUndefined()
+    // His word after it was filed reads it.
+    expect(wrote('2026-12-08T01:49:00.000Z')).toBe('2026-12-08T01:49:00.000Z')
     // An answer filed when it was given: its own time.
     expect(seenFrom({ at: answer.at })).toBe(answer.at)
     expect(seenFrom({ at: answer.at, filedAt: '2026-12-08T01:30:00.000Z' })).toBe(answer.at)
@@ -83,14 +85,15 @@ describe('seen and reacted are judged from when he could first see the answer', 
     const T0 = Date.parse('2026-12-08T01:30:00.000Z')
     const at = (min: number) => new Date(T0 + min * 60_000).toISOString()
     const SID = 'sess-garden-late'
-    // His question at 01:30; the turn that answered it ended at 01:35; he wrote "ok thanks" on that card at 01:40.
+    // His question at 01:30; the turn that answered it ended at 01:35; he writes "ok thanks" on that card at 01:40.
     const one = fileMessage(emptyThreads('garden-lead'), { text: 'How long does compost take?', via: 'chat', sid: SID, at: at(0), newThreadId: 'th-cccc01' })
     const answered = (filedAt?: string): ThreadsFile => {
       const t: OrgThread = { ...one.thread, state: 'answered', reply: 'About three months.', replyAt: at(5), lineReplyAt: at(5), reply_by: 'task:garden-lead',
         messages: [{ ...one.thread.messages[0]!, answer: { text: 'About three months in warm weather.', at: at(5), sid: SID, ...(filedAt ? { filedAt } : {}) } },
-          { id: 'tm-cccc03', at: at(10), text: 'ok thanks', via: 'chat', sid: SID, act: true }] }
+        ] }
+      const thanked = fileMessage({ ...one.file, threads: [t] }, { threadId: t.id, messageId: 'tm-cccc03', at: at(10), text: 'ok thanks', via: 'follow-up', sid: SID }).thread
       // Each message marked read: when he could first see the answer is what is asked here.
-      return numbered({ ...one.file, threads: [t] }, at(18), { [t.id]: at(18) })
+      return numbered({ ...one.file, threads: [thanked] }, at(18), { [t.id]: at(18) })
     }
     const verdict = (f: ThreadsFile) => settleVerdict(f.threads[0]!, f, { now: T0 + 3 * 3_600_000 })
     // Heard live (filed when it ended): his 01:40 message comes after it, so he saw it.

@@ -94,7 +94,7 @@ const UNWRITTEN = 'unwritten:';
 /** Why a line's seen="yes" marked nothing (thread-goes-on.ts), in the session's words. */
 const GOES_ON_WHY: Record<GoesOnRefusal, string> = {
   not_his: 'no message he typed this turn is on that thread',
-  too_soon: 'your last answer there came less than 30 seconds before his message, so he may not have seen it',
+  filed_after: 'your last answer there came after his message',
   decides: 'the last thing you said there before his message is a question that waits on him, and only his answer settles that; nothing else there was left for him to read',
   his_to_read: 'your last answer there is one he must read himself',
 };

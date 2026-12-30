@@ -3,9 +3,9 @@
  * threads-model.ts readsNothingNow, thread-view.ts readsWhatCameBefore): with the switch in force, a
  * message of his that is not a plain reaction is filed as reading nothing before it. A Follow up typed
  * on the thread's own card is filed with the mark too (for the node's other threads), but on its card
- * it reads what the card showed (reads-nothing.ts readsNothingOnItsThread, 2026-12-04): q1, a1, then
- * q2 on the card a minute later reads a1 (tests/core/org/thread-follow-up-receipt.test.ts has every
- * order). His "ok thanks" still reads the answer; his answer to a decision answers it as before. The
+ * it reads what the card showed (reads-nothing.ts readTo, 2026-12-04): q1, a1, then
+ * q2 on the card reads a1 (tests/core/org/thread-follow-up-receipt.test.ts has every
+ * order). His "ok thanks" typed there reads the answer too, and typed in the chat nothing; his answer to a decision answers it as before. The
  * mark travels with the message through a merge, a split, a move and a reload, and is still his word
  * on the thread since his Acknowledge. With the switch off nothing is marked, and data written before
  * the mark reads as before with it on. Invented farm data.
@@ -105,16 +105,16 @@ describe('a follow-up reads nothing before it (switch in force)', () => {
     expect(exchangesOf(checked)[0]!.known).toBe(false)
   })
 
-  it('q1, a1, then "ok thanks": a1 is read, no entry', () => {
+  it('q1, a1, then "ok thanks": typed in the chat a1 stays an entry, typed on the card it is read', () => {
     let f = fileMessage(emptyThreads(NODE), { text: 'Which gates need new hinges?', via: 'chat', at: at(0) }).file
     const q1 = only(f).messages[0]!.id
     f = answer(f, q1, A1, 1)
-    // In the chat, past the join window: the reaction path, as before.
+    // In the chat, past the join window: on its card, and no reading of it (the agent says that, thread-goes-on.ts).
     const chat = fileMessage(f, { text: 'ok thanks', via: 'chat', at: at(10), joinRecent: 3 * 60_000 })
     expect(chat.joined).toBe('reaction')
     expect(chat.message.readsNothing).toBeUndefined()
-    expect(entryKeys(chat.thread)).toEqual([])
-    // Typed on the card (a Follow up): read the same.
+    expect(entryKeys(chat.thread)).toEqual([q1])
+    // Typed on the card (a Follow up).
     const card = fileMessage(f, { text: 'ok thanks', via: 'follow-up', at: at(10), threadId: only(f).id })
     expect(card.message.readsNothing).toBeUndefined()
     expect(card.thread.messages[0]!.readAt).toBe(at(10))
@@ -182,14 +182,14 @@ describe('a follow-up reads nothing before it (switch in force)', () => {
 
 describe('switch off, and data from before the mark', () => {
 
-  it('a thread stored before the mark reads as today with the switch on', () => {
-    // The same exchanges, as an older build stored them: the follow-ups carry no mark (and no receipts written yet).
+  it('a thread stored before the mark reads by its receipts', () => {
+    // The same exchanges, as an older build stored them: the follow-ups carry no mark, the answers before them their receipts.
     const stored = {
       version: 1, taskId: NODE, threads: [{
         id: 'th-000000000a01', title: 'Gate hinges', state: 'answered', createdAt: at(0), updatedAt: at(6),
         messages: [
-          { id: 'tm-000000000a11', at: at(0), text: 'Which gates need new hinges?', via: 'chat', answer: { text: A1, at: at(1) } },
-          { id: 'tm-000000000a12', at: at(2), text: 'Where do we get them?', via: 'follow-up', answer: { text: A2, at: at(3) } },
+          { id: 'tm-000000000a11', at: at(0), text: 'Which gates need new hinges?', via: 'chat', answer: { text: A1, at: at(1) }, readAt: at(5) },
+          { id: 'tm-000000000a12', at: at(2), text: 'Where do we get them?', via: 'follow-up', answer: { text: A2, at: at(3) }, readAt: at(5) },
           { id: 'tm-000000000a13', at: at(5), text: 'Then order them, and a latch.', via: 'follow-up', answer: { text: A3, at: at(6) } },
         ],
       }],
@@ -199,7 +199,7 @@ describe('switch off, and data from before the mark', () => {
     const on = only(normalizeThreads(JSON.parse(JSON.stringify(stored)), NODE))
     expect(cardView(on, new Set(), { reply: true })).toEqual(viewOff)
     expect(entryKeys(on)).toEqual(['tm-000000000a13'])
-    // A new message typed in the chat and filed here carries the mark and reads nothing; the older ones still read what came before them.
+    // A new message typed in the chat and filed here carries the mark and reads nothing; the receipts stand.
     const r = fileMessage({ version: 1, taskId: NODE, threads: [on] }, { text: 'Is the latch the long one?', via: 'chat', at: at(9), threadId: on.id })
     expect(r.message.readsNothing).toBe(true)
     expect(entryKeys({ ...r.thread, messages: setAnswers({ version: 1, taskId: NODE, threads: [r.thread] }, new Map([[r.message.id, { text: 'Yes, the long one.', at: at(10) }]])).file.threads[0]!.messages }))

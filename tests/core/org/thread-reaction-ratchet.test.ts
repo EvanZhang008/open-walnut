@@ -17,10 +17,10 @@ const base = (): model.ThreadsFile => ({ version: 1, taskId: 'lead', threads: [{
 /** The ThreadError code a write is refused with, or undefined when it is written. */
 const codeOf = (f: () => unknown): string | undefined => { try { f(); return undefined; } catch (e) { return e instanceof model.ThreadError ? e.code : String(e); } };
 const reacted = () => model.fileMessage(base(), { threadId: 'th-aaaaaa', text: 'Another subject?', via: 'follow-up', at: at(3), messageId: 'tm-bbbbbb' });
-/** His ok on another card, after the answer at 2: it shows he read what was said before it. */
+/** His ok on another card, after the answer at 2: the agent may name it as his going on from that answer (user_words). */
 const okElsewhere = (f: model.ThreadsFile) => {
   const other = model.fileMessage(f, { text: 'Which gate is it?', via: 'chat', at: at(2), newThreadId: 'th-bbbbbb' });
-  return model.fileMessage(other.file, { threadId: 'th-bbbbbb', text: 'ok, got it', via: 'follow-up', at: at(3) });
+  return model.fileMessage(other.file, { threadId: 'th-bbbbbb', text: 'ok, got it', via: 'chat', at: at(3) });
 };
 
 describe('a reaction is durable news provenance, not a state', () => {
@@ -137,7 +137,7 @@ describe('a reaction is durable news provenance, not a state', () => {
     delete file.threads[0].replyAt;
     file.threads[0].messages.push({ id: 'tm-bbbbbb', at: at(1), text: 'Second ask?', via: 'chat', answer: { text: 'Second answer.', at: at(4) } });
     const reactedElsewhere = okElsewhere(file);
-    const known = model.updateThread(reactedElsewhere.file, 'th-aaaaaa', { known: 'all' }, by, at(5));
+    const known = model.updateThread(reactedElsewhere.file, 'th-aaaaaa', { known: 'all', user_words: 'ok, got it' }, by, at(5));
     expect(known.thread.known?.through).toBe('tm-aaaaaa');
     const split = model.splitThreadMessage(known.file, known.thread.id, 'tm-aaaaaa', by, at(6));
     expect(shownToHim(split.from)).toBe(true);
@@ -157,7 +157,7 @@ describe('a reaction is durable news provenance, not a state', () => {
     const own = base();
     own.threads[0].reply = 'The explanation, written as the summary.';
     const r = okElsewhere(own);
-    const marked = model.updateThread(r.file, 'th-aaaaaa', { known: 'all' }, by, at(5));
+    const marked = model.updateThread(r.file, 'th-aaaaaa', { known: 'all', user_words: 'ok, got it' }, by, at(5));
     expect(marked.thread.reactedAt).toBeUndefined();
     expect(shownToHim(marked.thread)).toBe(true);
   });
@@ -263,7 +263,7 @@ describe('a reaction is durable news provenance, not a state', () => {
       // sortedThreads (thread-order.ts) is no write and names no thread type: the page puts its own rows in that order too.
       'addMovedMessages', 'carryHisWords', 'closeQuoteOf', 'credentialFreeTitles', 'emptyThreads', 'enteredNeeds', 'fileMessage', 'keepMergedIds', 'lastReactionAt', 'lastUserAt', 'linesNow', 'markClosesTold',
       'markRechecked', 'markSnoozesEnded', 'mergeThreads', 'moveThreadIn', 'moveThreadOut', 'normalizeThreads', 'openThread', 'putSnoozes',
-      'reactedSince', 'relocateThreadOut', 'sentToSession', 'setAnswers', 'splitMessageInto', 'splitThreadMessage',
+      'relocateThreadOut', 'sentToSession', 'setAnswers', 'splitMessageInto', 'splitThreadMessage',
       'stampLegacyReplyAt', 'sweepClosed', 'threadIdNow', 'updateThread', 'withHisMessage', 'withHisWordsFrom',
     ].sort());
   });

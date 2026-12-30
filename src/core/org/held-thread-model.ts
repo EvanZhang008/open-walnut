@@ -19,9 +19,13 @@ import { isOpenerCopy } from './thread-message-fields.js';
 import type { ThreadReply } from './thread-requests.js';
 import { wasAsked } from './thread-requests-replies.js';
 import { itemOver, itemPicked, itemPickMoved, itemQuestion, itemTold, withReplies, type ItemEnd } from './thread-picked.js';
-import { readWithAnswer, type HisAct } from './request-replied.js';
+import { readWithAnswer, requestOfAsk, type HisAct } from './request-replied.js';
+import { requestSeen } from './thread-requests-ack.js';
+import { decisionReadOn } from './choice-reads-seen.js';
+import { legacyReadMarks } from './thread-answer-ack.js';
 import { holdsForHim, unansweredOf, type Status5Thread } from './thread-status5.js';
 import { cardSays } from './thread-said.js';
+import { sharedAnswers } from './thread-view.js';
 
 // The reads of whether a thread still holds its item are pure, for the web too (held-marks.ts).
 export { holdsHeld, liveHeld, type HeldKind };
@@ -71,10 +75,11 @@ export type HeldOutcome =
 
 const REPLY_MAX = 2000;
 
-/** `t` with what his answer to its item, given on the card, reads: every other message of the question's Request he had before him (request-replied.ts), as his press on a question of the task's does. */
-function readWithItem(t: OrgThread, kind: HeldKind, by: HisAct): OrgThread {
+/** `t` with what his answer to its item, given on the card, reads: every other message of the question's Request he had before him (request-replied.ts), as his press on a question of the task's does, on both records: the message's act and the older read mark. */
+function readWithItem(t: OrgThread, kind: HeldKind, by: HisAct, shared: ReadonlySet<string>): OrgThread {
   const q = itemQuestion(t, kind), ids = new Set(q?.id ? readWithAnswer(t as never, q.id, by) : []), its = (r: ThreadReply) => r.id ?? (isOpenerCopy(r) ? t.opener?.id : undefined);
-  return withReplies(t, (r) => (ids.has(its(r) ?? '') ? { ...r, acted: { at: by.at, how: 'reply' } } : r));
+  const marked = q?.id ? decisionReadOn(t, requestSeen(t, requestOfAsk(t as never, q.id), by, shared), by.at, shared) : t;
+  return withReplies(marked, (r) => (ids.has(its(r) ?? '') ? { ...r, acted: { at: by.at, how: 'reply' } } : r));
 }
 
 /**
@@ -84,7 +89,7 @@ function readWithItem(t: OrgThread, kind: HeldKind, by: HisAct): OrgThread {
  * again drew the ended item, with no buttons to press (2026-12-24). Null when nothing changed.
  */
 export function settleHeldThread(file: ThreadsFile, threadId: string, kind: HeldKind, outcome: HeldOutcome, at: string): { file: ThreadsFile; thread: OrgThread } | null {
-  const stood = file.threads.find((t) => t.id === threadId), cur = stood && outcome.kind === 'his' && outcome.drewTo && liveHeld(stood, kind) ? readWithItem(stood, kind, { at, drewTo: outcome.drewTo }) : stood;
+  const stood = file.threads.find((t) => t.id === threadId), cur = stood && outcome.kind === 'his' && outcome.drewTo && liveHeld(stood, kind) ? readWithItem(stood, kind, { at, drewTo: outcome.drewTo }, sharedAnswers(file.threads)) : stood;
   const swap = (thread: OrgThread) => ({ file: { ...file, threads: file.threads.map((t) => (t.id === threadId ? thread : t)) }, thread });
   // Answered again on its own page: the question keeps the choice of his that stands now (none once another task answered over it), and nothing else of an ended item moves.
   if (cur && markOf(cur, kind)?.done && itemPickMoved(cur, kind, outcome)) return swap(itemPicked(cur, kind, outcome, at));
@@ -119,7 +124,8 @@ export function settleHeldThread(file: ThreadsFile, threadId: string, kind: Held
     [kind]: { ...mark, done: true, ...(outcome.kind === 'moot' ? { moot: true as const } : {}) },
   } as OrgThread;
   // Found on the thread as it asked: ended, it asks nothing.
-  if (outcome.kind === 'his') { const { opener, messages } = itemPicked(cur, kind, outcome, at, outcome.words); ended = { ...ended, ...(opener ? { opener } : {}), messages, reactedAt: at }; }
+  // `reactedAt` ends what an older known mark says he read: each answer keeps that as a mark of its own.
+  if (outcome.kind === 'his') { const { opener, messages, entriesRead } = itemPicked({ ...cur, messages: legacyReadMarks(cur) }, kind, outcome, at, outcome.words); ended = { ...ended, ...(opener ? { opener } : {}), messages, ...(entriesRead ? { entriesRead } : {}), reactedAt: at }; }
   // News for him, or he watches one nobody needs any more: it stays on his list, for him to close (a node's close of it is refused the same way, threads-model.ts checkHisWatch).
   if (outcome.kind === 'for_him' || (outcome.kind === 'moot' && cur.watched?.by === 'human' && by !== 'human')) return swap(ended);
   // The end of its item settles that item alone. Closed over a message he has not read, the card said Done and nobody showed him the answer again (2026-12-28).

@@ -1,8 +1,7 @@
 /**
- * The first post of a thread is a question he answered: his answer read it, whatever the time between the two.
+ * The first post of a thread is a question he answered: his answer read it.
  *
- * A post he acts on within the time it takes to read it stays unread (thread-view.ts readAfter), which is right for
- * words he may not have seen. A question he picked an option of, or wrote an answer to, he has seen: it came back as
+ * A question he picked an option of, or wrote an answer to, he has seen: it came back as
  * "Need you to read", without its options, once the page was read again (2026-12-24). The question and the post are
  * one message when one write stored both (the same moment). It ended by his answer: his choice, or a message of his
  * between the question and its end. One the node took back itself is no answer of his, nor is a reply another task

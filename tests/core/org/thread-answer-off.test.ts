@@ -77,9 +77,9 @@ describe('answer_off takes Walnut\'s answer off his message', () => {
     expect(refusal(() => updateThread(w.f, w.thread, { answer_off: w.message, close: 'dropped' }, NODE, at(3)))).toMatchObject({ code: 'bad_input' })
   })
 
-  it('refused for an answer he reacted to: his later ok in the thread, his read mark, his Acknowledge', () => {
+  it('refused for an answer he reacted to: his later ok on its card, his read mark, his Acknowledge', () => {
     const w = answered()
-    const followed = fileMessage(w.f, { text: 'ok, thanks', via: 'chat', threadId: w.thread, at: at(5) }).file
+    const followed = fileMessage(w.f, { text: 'ok, thanks', via: 'follow-up', threadId: w.thread, at: at(5) }).file
     expect(refusal(() => updateThread(followed, w.thread, { answer_off: w.message }, NODE, at(6)))).toMatchObject({ code: 'he_has_it' })
     const known = updateThread(w.f, w.thread, { known: 'all' }, 'human', at(5)).file
     expect(refusal(() => updateThread(known, w.thread, { answer_off: w.message }, NODE, at(6)))).toMatchObject({ code: 'he_has_it' })

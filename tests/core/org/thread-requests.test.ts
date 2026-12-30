@@ -348,15 +348,15 @@ describe('his reaction and a shared reply', () => {
     return write(f, (x) => put(x, answeredOn(withAnswer(get(x, 'th-gggggg000001'), ['tm-i00001'], 'Yes, plant before the ground freezes.', 5))), M, 5).file
   }
 
-  it('"ok, thanks" opens no round: it reads the reply it reacts to', () => {
-    const r = write(answered(), (x) => put(x, { ...get(x, 'th-gggggg000001'), messages: [...get(x, 'th-gggggg000001').messages, msg('tm-i00002', 9, 'ok, thanks')] }), M, 9)
+  it.each([['on its card', { via: 'follow-up' }, { at: at(9), how: 'reaction' }, 'done'], ['in the chat, where the agent names what he answered', {}, undefined, 'fyi']] as const)('"ok, thanks" %s opens no round, and reads the reply it reacts to only on the card', (_where, extra, acted, status) => {
+    const r = write(answered(), (x) => put(x, { ...get(x, 'th-gggggg000001'), messages: [...get(x, 'th-gggggg000001').messages, msg('tm-i00002', 9, 'ok, thanks', extra)] }), M, 9)
     const t = get(r.file, 'th-gggggg000001')
     expect(t.messages[1]!.req).toBeUndefined()
     expect(t.messages[1]!.reactsTo).toEqual({ req: 1 })
     const reqs = requestsOf(t)
     expect(reqs).toHaveLength(1)
-    expect(reqs[0]!.replies[0]!.acted).toEqual({ at: at(9), how: 'reaction' })
-    expect(reqs[0]!.status).toBe('done')
+    expect(reqs[0]!.replies[0]!.acted).toEqual(acted)
+    expect(reqs[0]!.status).toBe(status)
     expect(r.marks.req).toBe(2)
   })
 
@@ -399,7 +399,7 @@ describe('review round 1: the cases a diff got wrong', () => {
 
   it.each([
     ['his Acknowledge', (f: ThreadsFile) => write(f, (x) => put(x, { ...get(x, T), messages: get(x, T).messages.map((m) => ({ ...m, readAt: at(30) })) }), M, 30, { thread: T, seen: [{ id: 'tm-j00001', at: at(25) }] })],
-    ['his "ok, thanks"', (f: ThreadsFile) => write(f, (x) => put(x, { ...get(x, T), messages: [...get(x, T).messages, msg('tm-j00030', 30, 'ok thanks')] }), M, 30)],
+    ['his "ok, thanks" on the card', (f: ThreadsFile) => write(f, (x) => put(x, { ...get(x, T), messages: [...get(x, T).messages, msg('tm-j00030', 30, 'ok thanks', { via: 'follow-up' })] }), M, 30)],
   ])('%s reads the news but never a decision still waiting (finding 2)', (_, press) => {
     let f = write(asked(), (x) => put(x, withAnswer(get(x, T), ['tm-j00001'], 'They are still green: give them time.', 5, { sid: 's-1' } as never)), M, 5).file
     f = write(f, (x) => needs(x, 'ak-0000000013'), M, 25).file
