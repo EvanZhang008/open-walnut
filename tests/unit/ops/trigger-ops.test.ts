@@ -317,6 +317,67 @@ describe('trigger_list filters, limit and compact rows', () => {
     expect(row.lastFire).toBe('2026-11-07T01:00:00.000Z, 1 item, delivery ok')
   })
 
+  // A trigger checked every 10 s: the short row told its last fire, and the whole row, which read fires only
+  // from its six newest checks, told nothing but quiet ones.
+  const fire = (atMs: number, sessionId: string) => ({
+    atMs, outcome: 'fired', seq: 1, epoch: 'e1', items: 1, injected: { chars: 9, preview: 'the words' },
+    delivery: { status: 'ok', summary: `sent to session ${sessionId}`, sessionId },
+  })
+  const busy = () => job('busy', 'Busy', { description: `Every 10 s. ${'d'.repeat(300)}` }, {
+    lastCheck: { atMs: T0, outcome: 'quiet', reason: 'fire-false', durationMs: 40 }, nextRunAtMs: T0 + 10_000, fireCount: 7,
+    checkLog: checkLog(12, T0), fireLog: Array.from({ length: 7 }, (_, i) => fire(T0 - 3_600_000 - i * 60_000, `s-${i}`)),
+  })
+
+  it('a fire that quiet checks pushed out of the recent checks is still told, with its session, short and full', async () => {
+    const lastFire = `${new Date(T0 - 3_600_000).toISOString()}, 1 item, delivery ok, session s-0`
+    expect((await list({}, [busy()])).triggers[0].lastFire).toBe(lastFire)
+    const full = (await list({ full: true }, [busy()])).triggers[0]
+    expect(full.lastFire).toBe(lastFire)
+    const fires = full.recentFires as Array<Record<string, unknown>>
+    expect(fires).toHaveLength(5)
+    expect(fires[0]).toEqual({
+      at: new Date(T0 - 3_600_000).toISOString(), outcome: 'fired', seq: 1, items: 1,
+      delivery: { status: 'ok', summary: 'sent to session s-0', sessionId: 's-0' },
+    })
+    expect((full.recentChecks as Array<Record<string, unknown>>).map((c) => c.outcome)).toEqual(Array(6).fill('quiet'))
+  })
+
+  it('guard: the whole row says everything the short row says, in the same words', async () => {
+    const long = Date.parse('2026-11-07T00:00:00Z')
+    const ack = (i: number) => ({ ...fire(T0 - i * 60_000, 's-ack'), answer: 'ack' })
+    const jobs = [
+      busy(),
+      job('never', 'Never fired'),
+      job('stopped', 'Stopped', { enabled: false }, { consecutiveErrors: 5, lastCheck: { atMs: T0, outcome: 'error', error: 'jq: not found', durationMs: 119_000 } }),
+      job('paused', 'Paused', { enabled: false, ownWork: true }, { pausedAtMs: T0, checkLog: [fire(T0, 's-old')] }),
+      job('acked', 'Acked', {}, { fireLog: Array.from({ length: 10 }, (_, i) => ack(i)), fireCount: 10 }),
+      { id: 'cron', name: 'Digest', enabled: true, schedule: { kind: 'cron', expr: '0 9 * * *', tz: 'UTC' },
+        executor: { type: 'session', config: { target: 'lead', prompt: 'Write it.' } }, state: { lastRunAtMs: long, nextRunAtMs: long + 1000 } },
+    ]
+    const wake = async (_m: string, path: string) => path.startsWith('/tasks/')
+      ? { root: { id: 'lead', title: 'Lead' }, routines: jobs.map((j) => ({ id: j.id, target: 'lead', kind: 'trigger' })), clocks: [] }
+      : { jobs }
+    const rows = async (full: boolean) => ((await op().handler!({ task: 'lead', limit: 50, full }, wake)) as Out).triggers
+    const [short, whole] = [await rows(false), await rows(true)]
+    // Every field a short row can hold is in this set, so a new one is compared here too.
+    const told = new Set(short.flatMap((r) => Object.keys(r)))
+    for (const key of ['last', 'lastFire', 'lastRunAt', 'nextCheckAt', 'lastRun', 'limitWarning', 'ackStreak', 'pausedAt', 'watches', 'at', 'every']) expect(told).toContain(key)
+    expect(short).toHaveLength(jobs.length)
+    short.forEach((row, i) => {
+      // Only the description is cut in the short row.
+      const { description, ...rest } = row
+      expect(whole[i]).toMatchObject(rest)
+      if (description) expect(String(whole[i].description).startsWith(String(description).slice(0, -1))).toBe(true)
+    })
+  })
+
+  it('a fire held for its task\'s move says so instead of naming a delivery', async () => {
+    const held = job('held', 'Held', {}, { fireLog: [{ ...fire(T0, ''), delivery: { status: 'ok', heldMessageId: 'qm-1' } }] })
+    for (const full of [false, true]) {
+      expect((await list({ full }, [held])).triggers[0].lastFire).toBe(`${new Date(T0).toISOString()}, 1 item, delivery held until its task's move ends`)
+    }
+  })
+
   it('a task view puts a plain timed routine by its last run among the triggers, and keeps it inside the limit', async () => {
     const t0 = Date.parse('2026-11-07T00:00:00Z')
     const jobs = [

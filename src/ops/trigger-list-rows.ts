@@ -6,7 +6,8 @@
  * recent checks), more than a tool answer can be read in, so an agent could not
  * tell whether one VP's reflection trigger had fired. The default row is now one
  * compact line of facts per trigger, with the last check and the last fire as one
- * line each; `full` brings back the whole row the op returned before.
+ * line each; `full` is that same row with the script, the prompt and the recent
+ * checks and fires added, so it never says less than the short one.
  */
 
 import { triggerRunState, type TriggerRunState } from '../core/cron/trigger-run-state.js'
@@ -21,10 +22,13 @@ export const DEFAULT_FULL_LIMIT = 5
 export const MAX_LIMIT = 500
 const DESCRIPTION_MAX = 160
 const ERROR_MAX = 160
+/** How many of its newest checks, and of its newest fires, a whole row lists. */
+const RECENT_CHECKS = 6
+const RECENT_FIRES = 5
 
 type AuditEntry = Record<string, unknown> & {
   atMs?: number; outcome?: string; reason?: string; items?: number; error?: string
-  retryPending?: boolean; coalesced?: number; delivery?: { status?: string }; durationMs?: number; killedAtLimit?: boolean
+  retryPending?: boolean; coalesced?: number; delivery?: { status?: string; sessionId?: string; heldMessageId?: string }; durationMs?: number; killedAtLimit?: boolean
   limitSeconds?: number; answer?: string; fault?: string; unreadable?: true; reportedLate?: true
 }
 
@@ -106,28 +110,35 @@ function atOf(entry: AuditEntry | undefined): number {
 }
 
 /**
- * The newest fire by its own time. The fire log is in arrival order, and a late
+ * Its fires, newest first by their own time. The fire log is in arrival order, and a late
  * fire (a backlog, a retry after a reconnect) is recorded at its head with an
- * older time (trigger-apply.ts mergeFireAttempt), so its head is not the newest.
+ * older time (trigger-apply.ts mergeFireAttempt), so its head is not the newest. The checks
+ * list holds a fire only until quiet checks push it out, so it stands in for a job with no fire log.
  */
-function newestFire(job: ListedJob): AuditEntry | undefined {
-  const fires = [...(job.state?.fireLog ?? []), ...(job.state?.checkLog ?? []).filter((e) => e.outcome === 'fired')]
-  let best: AuditEntry | undefined
-  for (const f of fires) if (atOf(f) > atOf(best)) best = f
-  return best
+function firesOf(job: ListedJob): AuditEntry[] {
+  const st = job.state
+  const rows = st?.fireLog?.length ? st.fireLog : (st?.checkLog ?? []).filter((e) => e.outcome === 'fired')
+  return [...rows].sort((a, b) => atOf(b) - atOf(a))
 }
 
-/** The newest fire as one line: "<iso>, 2 items, delivery ok". */
+/** Where a fire went, in a few words: "delivery ok, session <id>". */
+function deliveryWords(delivery: AuditEntry['delivery']): string[] {
+  if (!delivery?.status) return []
+  // Its message waits for its task's move to another host: no session has it yet.
+  if (delivery.heldMessageId) return ["delivery held until its task's move ends"]
+  return [`delivery ${delivery.status}`, ...(delivery.sessionId ? [`session ${delivery.sessionId}`] : [])]
+}
+
+/** The newest fire as one line: "<iso>, 2 items, delivery ok, session <id>". */
 export function fireLine(job: ListedJob): string | undefined {
-  const fire = newestFire(job)
+  const fire = firesOf(job)[0]
   const at = iso(fire?.atMs)
   if (!fire || !at) return undefined
   const parts = [at]
   const items = itemsWord(fire.items)
   if (items) parts.push(items)
   if (typeof fire.coalesced === 'number' && fire.coalesced > 1) parts.push(`${fire.coalesced} fires merged`)
-  if (fire.delivery?.status) parts.push(`delivery ${fire.delivery.status}`)
-  return parts.join(', ')
+  return [...parts, ...deliveryWords(fire.delivery)].join(', ')
 }
 
 export function targetOf(job: ListedJob): string | undefined {
@@ -152,7 +163,7 @@ export function matchesFilter(job: ListedJob, filter: ListFilter): boolean {
 function activityMs(job: ListedJob): number {
   const st = job.state
   return Math.max(
-    atOf(st?.lastCheck), atOf(st?.checkLog?.[0]), atOf(newestFire(job)),
+    atOf(st?.lastCheck), atOf(st?.checkLog?.[0]), atOf(firesOf(job)[0]),
     typeof st?.lastRunAtMs === 'number' && Number.isFinite(st.lastRunAtMs) ? st.lastRunAtMs : -Infinity,
   )
 }
@@ -245,34 +256,35 @@ export function compactRow(job: ListedJob, extra: Record<string, unknown> = {}):
   }
 }
 
-/** The whole row trigger_list returned before the compact one: script, last check object, recent checks. */
+/**
+ * An audit row for a tool answer: the verdict and where a fire went, without the injected-text
+ * preview (that is for the UI: a caller that wants the message reads the session).
+ */
+function auditRow(entry: AuditEntry): Record<string, unknown> {
+  const { injected: _injected, epoch: _epoch, atMs, ...rest } = entry
+  const at = iso(atMs)
+  return { ...rest, ...(at ? { at } : {}) }
+}
+
+/**
+ * The whole row: the short row, then what it leaves out (the script, the prompt, the last check
+ * object, the recent checks and fires). Built on the short row so the two cannot tell a trigger
+ * differently: built apart, this one read fires only from the recent checks, where a few quiet
+ * checks push them out, and said nothing of a fire the short row named.
+ */
 export function fullRow(job: ListedJob, extra: Record<string, unknown> = {}): Record<string, unknown> {
-  const target = targetOf(job)
+  const fires = firesOf(job).slice(0, RECENT_FIRES)
+  const checks = (job.state?.checkLog ?? []).slice(0, RECENT_CHECKS)
   return {
-    ...headOf(job, extra, job.description),
-    ...(target && !('target' in extra) ? { task: target } : {}),
+    ...compactRow(job, extra),
+    ...(job.description ? { description: job.description } : {}),
     run: job.check?.run,
     ...(job.check?.cwd ? { cwd: job.check.cwd } : {}),
     // What the session is told when it runs: the words trigger_update's prompt changes.
     ...(typeof job.executor?.config?.prompt === 'string' ? { prompt: job.executor.config.prompt } : {}),
-    ...timeFields(job),
-    ...ackFields(job),
-    fires: job.state?.fireCount ?? 0,
     ...(job.state?.lastCheck ? { lastCheck: job.state.lastCheck } : {}),
-    ...(typeof job.state?.nextRunAtMs === 'number'
-      ? { nextCheckAt: new Date(job.state.nextRunAtMs).toISOString() } : {}),
-    // The audit trail, trimmed for a tool answer: the verdicts and where each
-    // fire went, without the injected-text previews (those are for the UI —
-    // a caller that wants the message reads the session).
-    ...(Array.isArray(job.state?.checkLog) && job.state.checkLog.length > 0
-      ? {
-        recentChecks: job.state.checkLog.slice(0, 6).map((entry) => {
-          const { injected: _injected, epoch: _epoch, ...rest } = entry as Record<string, unknown>
-          const atMs = typeof rest.atMs === 'number' ? rest.atMs : undefined
-          return { ...rest, ...(atMs ? { at: new Date(atMs).toISOString() } : {}), atMs: undefined }
-        }),
-      }
-      : {}),
+    ...(fires.length ? { recentFires: fires.map(auditRow) } : {}),
+    ...(checks.length ? { recentChecks: checks.map(auditRow) } : {}),
   }
 }
 

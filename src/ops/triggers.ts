@@ -346,11 +346,11 @@ defineOp({
     'The triggers, newest activity first, one short row each: id, name, description, interval, host, the task it wakes, '
     + '`state` ("armed" = polling; "paused" = switched off by someone, with pausedAt; "stopped" = switched off by Walnut after '
     + '5 failed checks in a row), fires, `last` (the last check in a line: fired with an item count, quiet with a reason, or '
-    + 'the error), `lastFire`, the next check, `timeLimit` (seconds a check may run), `lastRun` (how long the last one ran) '
+    + 'the error), `lastFire` (the last fire: its delivery and the session it went to), the next check, `timeLimit` (seconds a check may run), `lastRun` (how long the last one ran) '
     + 'and `limitWarning` (over half its limit). To find one trigger, narrow it: `name` (a piece of its name, id or description, '
     + 'any case), `task` (what would wake that task), `state:"armed"`; e.g. {"name":"reflection","task":"<task id>"}. '
     + `At most \`limit\` rows (default 25, up to ${MAX_LIMIT}); \`count\` matched, \`more\` were left out. `
-    + '`full:true` adds the script, the last check object, recent checks and the prompt the session is told (default limit '
+    + '`full:true` adds the script, the last check object, recent checks, recent fires and the prompt the session is told (default limit '
     + '5): for one trigger you debug. With `name`, scheduled routines that start a session turn match too (kind "routine", '
     + 'their time in `at`): change their prompt with trigger_update. One that never fired may be a script that never says '
     + 'fire. With task (team:true adds every open task under it): its triggers, its timed routines and its wake clocks; '
@@ -361,7 +361,7 @@ defineOp({
     name: z.string().optional().describe('Only triggers whose name, id or description contains this text (any case)'),
     state: z.enum(['armed', 'paused', 'stopped']).optional().describe('Only triggers in this state; "armed" = polling now'),
     limit: z.number().int().positive().optional().describe(`At most this many rows, most recent activity first (default 25, or 5 with full; up to ${MAX_LIMIT})`),
-    full: z.boolean().optional().describe('Whole rows: the script, the last check object and the recent check history (default false)'),
+    full: z.boolean().optional().describe('Whole rows: the short row plus the script, the last check object, recent checks and recent fires (default false)'),
   },
   bind: TRIGGER_LIST_BINDING,
   handler: async (args, call) => {

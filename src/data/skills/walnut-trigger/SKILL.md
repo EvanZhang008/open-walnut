@@ -618,10 +618,10 @@ task with them.
   description, interval, host, the task it wakes, state (`armed`, `paused` with
   `pausedAt`, `stopped` after 5 failed checks in a row), the last check in one
   line (fired with an item count / quiet with a reason / the error) and the last
-  fire. At most 25 rows unless you pass `limit`; to find one, narrow it with
+  fire with the session it went to. At most 25 rows unless you pass `limit`; to find one, narrow it with
   `name` (a piece of its name, id or description), `task` and `state:"armed"`,
   e.g. `trigger_list '{"name":"reflection","state":"armed"}'`. `full:true` adds
-  the script and the recent check history, for the one you are debugging.
+  the script and the recent checks and fires, for the one you are debugging.
 - `trigger_pause '{"id":"..."}'`: stop checking for now. The trigger stays on
   its task marked Paused, with a Resume button. Use it for "pause that", "stop
   for a while"; delete only when the user wants it gone.
