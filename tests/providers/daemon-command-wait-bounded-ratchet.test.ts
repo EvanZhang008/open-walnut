@@ -9,10 +9,10 @@
  * Every `await` on that way is listed below with the commands it holds and what bounds it; a new one
  * fails here until it is classified. Every re-arm of the command's timer is held to a ceiling.
  *
- * 2026-12-12: host_exec reads of a dev host answered 503 after about 7,560 s. Not a wait here: the
- * Mac slept (low power sleep on battery, then hibernate) from 04:07:18Z to 06:13:09Z, and the reads
- * answered 5 s after the wake, about 10 s of awake time each (lib/awake-deadline.ts). This guard
- * pins what the investigation found holds: every wait in front of a read's timer is bounded.
+ * Bounds count awake time (lib/awake-deadline.ts): when the machine running Walnut sleeps during a
+ * read, the read answers soon after the wake, so its wall time can far exceed its timeout with no
+ * unbounded wait here. This guard pins the other half: every wait in front of a read's timer is
+ * bounded.
  *
  * MACHINE SAFETY: reads source files only.
  */
@@ -27,7 +27,7 @@ const FILE = path.join(repoRoot, 'src/providers/daemon-connection.ts')
 /** [method, a fragment of the awaited line, the commands it holds, what bounds it]. */
 const WAITS: Array<[string, string, string, string]> = [
   ['gatedSend', 'await this._setHold.admit(', 'work only (service-set-hold.ts WORK: exec.run, exec.script, starts); never a read',
-    'SET_HOLD_MAX_WAIT_MS (15 min), then refused. host_exec with wait_ms can wait that long during a service set move, on purpose: an earlier 503 could let the run start after its caller was told it failed'],
+    'SET_HOLD_MAX_WAIT_MS (15 min), then refused. host_exec with wait_ms can wait that long during a service set move, on purpose: answering 503 sooner could let the run start after its caller was told it failed'],
   ['gatedSend', 'await hold', 'a command keyed by a runtime id (acp*, agent.*) while the boot\'s seed of host-judged runtimes reads, where host-judged rows may exist, and every command after it on the link',
     'judge-of.ts HOST_JUDGED_SEED_WAIT_MS (10 s) from the seed\'s start: the seed or that, whichever is first'],
   ['gatedSend', 'await this.leftDaemonSet()', 'leaving duties only (LEAVING_COMMANDS)', 'a read of a local record'],

@@ -8,7 +8,7 @@
  * events to walnut. Walnut's auto-reconnect restored the ws but did not
  * rebuild the watcher, so sessions went "deaf" for the rest of their
  * lifetime: the UI stayed at "Walnut is working..." until the page was
- * refreshed (observed session 9bef7be5,
+ * refreshed (observed session ab0144cd,
  * 25-minute watcher gap on 2026-04-29).
  *
  * Fix: split the watcher from the ws. Each session has exactly one

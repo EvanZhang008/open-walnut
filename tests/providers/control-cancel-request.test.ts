@@ -1,10 +1,10 @@
 /**
- * REPRODUCE (incident a172ce49): the CLI WITHDRAWS a pending can_use_tool
+ * REPRODUCE (incident ab0054cd): the CLI WITHDRAWS a pending can_use_tool
  * control_request by emitting `{type:'control_cancel_request', request_id}`
  * (turn aborted, resume, process restart re-planning). Walnut had NO handler —
  * the cancel fell into the control_* swallow, so the pending permission never
  * cleared: permanent amber "Waiting" badge, a 60s re-emit loop (497 re-emits in
- * one day), and a stale card whose Allow/Deny 404s. Session a172ce49 carried
+ * one day), and a stale card whose Allow/Deny 404s. Session ab0054cd carried
  * TWO such cancelled ExitPlanMode requests and stuck "Waiting" for days.
  *
  * These tests pin the cancel contract: the pending map entry, the re-emit
@@ -113,7 +113,7 @@ describe('control_cancel_request settles the pending permission', () => {
   })
 })
 
-describe('resetConsumedOffsetFromSnapshot (incident 267a4b68 — live watermark epoch reset)', () => {
+describe('resetConsumedOffsetFromSnapshot (incident ab0018cd — live watermark epoch reset)', () => {
   let session: ClaudeCodeSession
 
   beforeEach(() => {

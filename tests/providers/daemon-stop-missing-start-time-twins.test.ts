@@ -32,7 +32,7 @@ import { createCliArgvFiles } from '../../src/providers/cli-argv-files-core.js'
 import { daemonRuntimeText } from '../helpers/daemon-runtime-text.js'
 
 const REPO_ROOT = nodePath.resolve(__dirname, '../..')
-const SID = '43b00853-0000-4000-8000-00000000abcd'
+const SID = 'ab0137cd-0000-4000-8000-00000000abcd'
 /** Above any real pid limit: nothing can ever answer to it. */
 const PID = 2 ** 22 + 17
 const START = 'Tue Oct 27 20:50:35 2026'

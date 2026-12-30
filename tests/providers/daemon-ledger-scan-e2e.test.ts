@@ -3,9 +3,9 @@
  * (ledger.scan, capability 'ledger-v1', src/providers/session-ledger-core.ts), in the session daemon
  * (daemon-standalone.ts) booted for real.
  *
- * The incident (2026-12-14): a host running no Walnut server of its own (only its process manager)
- * had none of its sessions read for file names, so a session there that wrote a file 210 MB before
- * its transcript's end was never found by that file's name. Only names and a cursor cross the link.
+ * A host may run no Walnut server of its own (only its process manager). Its sessions must still be
+ * read for file names, so that a session that wrote a file far before its transcript's end is found
+ * by that file's name. Only names and a cursor cross the link.
  *
  * MACHINE SAFETY: HOME, the daemon dir and the streams dir are temp paths; no
  * CLI is started; the daemon is SIGKILLed after each test.
@@ -99,7 +99,7 @@ describe.skipIf(!BUN)('ledger.scan, standalone daemon (bun)', () => {
     const sid = 'ledger-host-sid'
     const transcript = path.join(projectDir, `${sid}.jsonl`)
     // The file written early, then 3 MB of later talk: three steps of 1 MB.
-    let text = bash("cat >> ~/.claude/cedar-golden.local.yaml <<'EOF'\n# body.md\nEOF")
+    let text = bash("cat >> ~/.claude/seed-list.local.yaml <<'EOF'\n# body.md\nEOF")
     for (let i = 0; i < 380; i++) text += talk(i)
     text += bash('bun run test tests/late-check.test.ts')
     fs.writeFileSync(transcript, text)
@@ -121,13 +121,13 @@ describe.skipIf(!BUN)('ledger.scan, standalone daemon (bun)', () => {
       if (r.at === size) break
     }
     expect(steps + 1).toBeGreaterThanOrEqual(3)
-    expect(names).toEqual(['cedar-golden.local.yaml', 'late-check.test.ts'])
+    expect(names).toEqual(['seed-list.local.yaml', 'late-check.test.ts'])
 
     // Read to the end: the next step reads nothing again.
     const again = await rpc({ cmd: 'ledger.scan', sid, cwd, from, stepBytes: 1024 * 1024 })
     expect(again).toMatchObject({ ok: true, at: size, names: [] })
     // No cwd: found by its folder all the same.
-    expect((await rpc({ cmd: 'ledger.scan', sid, stepBytes: 64 * 1024 * 1024 })).names).toEqual(['cedar-golden.local.yaml', 'late-check.test.ts'])
+    expect((await rpc({ cmd: 'ledger.scan', sid, stepBytes: 64 * 1024 * 1024 })).names).toEqual(['seed-list.local.yaml', 'late-check.test.ts'])
 
     expect(await rpc({ cmd: 'ledger.scan', sid: 'no-such-sid', cwd })).toMatchObject({ ok: true, missing: true })
     expect(await rpc({ cmd: 'ledger.scan', sid: 'archived-sid', cwd })).toMatchObject({ ok: true, missing: true })

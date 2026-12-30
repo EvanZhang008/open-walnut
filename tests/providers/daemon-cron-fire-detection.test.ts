@@ -1,18 +1,17 @@
 /**
  * L1 — Scheduled-task (CLI cron) fire detection (daemon-core.detectCronFires).
  *
- * Incident 2026-08-09: the Claude Code CLI scopes its cron scheduler lock to
- * the PROJECT DIRECTORY, not the session. Two Walnut sessions sharing a cwd
- * meant session B (lock holder) adopted and executed session A's recurring
- * cron as a bare user prompt — no marker, bypassPermissions, multi-hour
- * unattended job. The daemon detects the adoption from the on-disk
- * scheduled_tasks.json (lastFiredAt recent + we hold the lock).
+ * The Claude Code CLI scopes its cron scheduler lock to the PROJECT DIRECTORY,
+ * not the session. When two Walnut sessions share a cwd, session B (lock
+ * holder) can adopt and execute session A's recurring cron as a bare user
+ * prompt: no marker, bypassPermissions, unattended. The daemon detects the
+ * adoption from the on-disk scheduled_tasks.json (lastFiredAt recent + we hold
+ * the lock).
  *
- * 2026-08-13 recurrence changed the RESPONSE: a foreign fire now EVICTS the
- * orphaned row from disk instead of injecting a provenance warning into the
- * model. The creator that hour was a bare CLI started outside Walnut, so no
- * Walnut death hook could ever clean it up and it hijacked a live session 22
- * times. These tests lock the pure decision functions.
+ * A foreign fire EVICTS the orphaned row from disk instead of injecting a
+ * provenance warning into the model. The creator can be a bare CLI started
+ * outside Walnut, so no Walnut death hook can clean it up and the row would
+ * keep hijacking live sessions. These tests lock the pure decision functions.
  */
 import { describe, it, expect } from 'vitest'
 import {
@@ -27,16 +26,16 @@ import {
   stripDurableTasksForSession,
 } from '../../src/providers/daemon-core.js'
 
-const SID_B = '97c874c5-1583-44b9-9de4-70d2ac083065'
-const SID_A = '669f1798-c38a-44c1-a823-b2242c496a29'
-const NOW = 1786246500000 // 2026-08-09T03:35:00Z-ish
+const SID_B = '0000000b-0000-4000-8000-00000000000b'
+const SID_A = '0000000a-0000-4000-8000-00000000000a'
+const NOW = 1767238500000 // 2026-01-01T03:35:00Z
 
 function tasksJson(overrides: Record<string, unknown> = {}): string {
   return JSON.stringify({
     tasks: [{
-      id: '06481f0e',
+      id: '0000c001',
       cron: '17 3 */1 * *',
-      prompt: '使用 marina-sync skill 做一次全量数据同步,导出所有来源并上传…',
+      prompt: '使用 seed-list skill 整理一次花园种子清单,核对每个苗床并贴好标签…',
       createdAt: NOW - 76_000_000,
       lastFiredAt: NOW - 20_000, // fired 20s ago
       recurring: true,
@@ -58,9 +57,9 @@ describe('detectCronFires', () => {
     })
     expect(fires).toHaveLength(1)
     expect(fires[0].foreign).toBe(true)
-    expect(fires[0].taskId).toBe('06481f0e')
+    expect(fires[0].taskId).toBe('0000c001')
     expect(fires[0].createdBySessionId).toBe(SID_A)
-    expect(fires[0].promptPreview).toContain('marina-sync')
+    expect(fires[0].promptPreview).toContain('seed-list')
   })
 
   it('same-session fire is NOT foreign', () => {
@@ -149,11 +148,11 @@ describe('detectCronFires', () => {
 
 describe('cron fire messages', () => {
   const fire = {
-    taskId: '06481f0e',
+    taskId: '0000c001',
     lastFiredAt: NOW - 20_000,
     createdBySessionId: SID_A,
     foreign: true,
-    promptPreview: '使用 marina-sync skill 做一次全量数据同步…',
+    promptPreview: '使用 seed-list skill 整理一次花园种子清单…',
   }
   it('marker text names the creator for foreign fires', () => {
     expect(cronFireMarkerText(fire)).toContain(SID_A)
@@ -161,7 +160,7 @@ describe('cron fire messages', () => {
     expect(cronFireMarkerText({ ...fire, foreign: false })).toContain('this session')
   })
   it('foreign marker tells the HUMAN what ACTUALLY happened — removed only when evicted', () => {
-    // Design change 2026-08-13: a foreign fire no longer injects anything into
+    // A foreign fire does not inject anything into
     // the model's input. The marker is a timeline row for the user only — the
     // hourly injected warning it replaced burned a turn + context every fire and
     // could not stop the loop (the model may rightly ignore an automated
@@ -188,7 +187,7 @@ describe('hasDiskCronInterest (idle-reaper disk signal)', () => {
   function disk(over: Record<string, unknown> = {}) {
     return JSON.stringify({
       tasks: [{
-        id: '06481f0e', cron: '17 3 */1 * *', prompt: 'daily sync', recurring: true,
+        id: '0000c001', cron: '17 3 */1 * *', prompt: 'daily sync', recurring: true,
         createdAt: NOW2 - 3600_000, lastFiredAt: NOW2 - 60_000,
         createdBySessionId: SID_A,
         ...over,
@@ -283,10 +282,10 @@ describe('isDurableCronRequest (durable-cron invariant)', () => {
   })
 
   it('correction message orders CronDelete + non-durable recreate and disclaims human authorship', () => {
-    const m = durableCronCorrectionMessage('06481f0e')
+    const m = durableCronCorrectionMessage('0000c001')
     expect(m).toContain('not from the user')
     expect(m).toContain('CronDelete')
-    expect(m).toContain('06481f0e')
+    expect(m).toContain('0000c001')
     expect(m).toContain('durable:false')
     // Without a task id the sentence must still read correctly (no "()" stub).
     expect(durableCronCorrectionMessage(undefined)).not.toContain('()')
@@ -332,7 +331,7 @@ describe('stripDurableTasksForSession (death-funnel enforcement)', () => {
     return JSON.stringify({ tasks })
   }
   const mine = { id: 'aaa11111', cron: '*/5 * * * *', prompt: 'echo hi', recurring: true, createdBySessionId: SID_A }
-  const theirs = { id: 'bbb22222', cron: '23 8 * * *', prompt: 'digest', recurring: true, createdBySessionId: other }
+  const theirs = { id: 'bbb22222', cron: '0 6 * * *', prompt: 'water the beds', recurring: true, createdBySessionId: other }
 
   it('removes only the dying session own rows', () => {
     const r = stripDurableTasksForSession(file([mine, theirs]), SID_A)
@@ -382,14 +381,14 @@ describe('stripDurableTasksForSession (death-funnel enforcement)', () => {
     }
   })
 
-  it('the real production row shape is matched by creator id', () => {
-    // Captured from the live host 2026-08-11 (ids/prompt neutralized).
+  it('a row with every field the CLI writes is matched by creator id', () => {
+    // Invented values; the extra fields must not affect the match.
     const real = JSON.stringify({ tasks: [{
-      id: 'a54bef93', cron: '23 8 * * *', prompt: 'daily digest run',
-      createdAt: 1786492090247, recurring: true,
-      createdBySessionId: SID_A, createdByPid: 22270, createdByProcStart: '24731812',
+      id: 'ccc33333', cron: '0 6 * * *', prompt: 'check the seed list',
+      createdAt: 1700000000000, recurring: true,
+      createdBySessionId: SID_A, createdByPid: 10001, createdByProcStart: '10000000',
     }] })
-    expect(stripDurableTasksForSession(real, SID_A).removed).toEqual(['a54bef93'])
+    expect(stripDurableTasksForSession(real, SID_A).removed).toEqual(['ccc33333'])
     expect(stripDurableTasksForSession(real, other).changed).toBe(false)
   })
 })
@@ -398,18 +397,17 @@ describe('stripDurableTasksForSession (death-funnel enforcement)', () => {
  * Enforcement point 4 — evict the orphaned row on the fire that hijacked us.
  *
  * Point 3 (stripDurableTasksForSession, on death) only covers crons created by a
- * session Walnut reaps. The 2026-08-13 recurrence was the other case: creator
- * e32173e4 was a bare CLI outside Walnut, in a shared monorepo directory, so
- * Walnut never saw it live or die — its durable row hijacked a real session every
- * hour, 22 times, and the only thing Walnut did was inject a warning each time.
- * Now the fire itself removes the row.
+ * session Walnut reaps. In the other case the creator is a bare CLI outside
+ * Walnut in a shared directory, so Walnut never sees it live or die. Its durable
+ * row would hijack another session on every fire, and a warning alone does not
+ * stop that. The fire itself therefore removes the row.
  */
 describe('stripCronTaskById (evict one orphaned cron)', () => {
-  const orphan = { id: '5f9afa25', cron: '23 * * * *', prompt: 'monitor a deploy', recurring: true, createdBySessionId: 'e32173e4-3a5c-4bf3-bc40-f50660a9fa7c' }
+  const orphan = { id: '0000a001', cron: '23 * * * *', prompt: 'water the beds', recurring: true, createdBySessionId: '00000000-0000-4000-8000-00000000c001' }
   const mine = { id: 'keepme01', cron: '0 9 * * *', prompt: 'my own loop', recurring: true, createdBySessionId: SID_B }
 
   it('removes exactly the fired task and leaves the rest', () => {
-    const r = stripCronTaskById(JSON.stringify({ tasks: [orphan, mine] }), '5f9afa25')
+    const r = stripCronTaskById(JSON.stringify({ tasks: [orphan, mine] }), '0000a001')
     expect(r.changed).toBe(true)
     const kept = JSON.parse(r.text!).tasks
     expect(kept).toHaveLength(1)
@@ -417,16 +415,16 @@ describe('stripCronTaskById (evict one orphaned cron)', () => {
   })
 
   it('an id that is not present is a no-op (no needless write)', () => {
-    expect(stripCronTaskById(JSON.stringify({ tasks: [mine] }), '5f9afa25')).toEqual({ changed: false, text: null })
+    expect(stripCronTaskById(JSON.stringify({ tasks: [mine] }), '0000a001')).toEqual({ changed: false, text: null })
   })
 
   it('removing the only task leaves a valid empty envelope', () => {
-    const r = stripCronTaskById(JSON.stringify({ tasks: [orphan] }), '5f9afa25')
+    const r = stripCronTaskById(JSON.stringify({ tasks: [orphan] }), '0000a001')
     expect(JSON.parse(r.text!)).toEqual({ tasks: [] })
   })
 
   it('preserves unknown envelope keys', () => {
-    const r = stripCronTaskById(JSON.stringify({ version: 2, tasks: [orphan, mine], note: 'keep' }), '5f9afa25')
+    const r = stripCronTaskById(JSON.stringify({ version: 2, tasks: [orphan, mine], note: 'keep' }), '0000a001')
     const p = JSON.parse(r.text!)
     expect(p.version).toBe(2)
     expect(p.note).toBe('keep')
@@ -435,10 +433,10 @@ describe('stripCronTaskById (evict one orphaned cron)', () => {
   it('empty id, missing file, and malformed JSON are all inert', () => {
     for (const [json, id] of [
       [JSON.stringify({ tasks: [orphan] }), ''],
-      [null, '5f9afa25'],
-      ['{oops', '5f9afa25'],
-      ['{}', '5f9afa25'],
-      [JSON.stringify({ tasks: 'nope' }), '5f9afa25'],
+      [null, '0000a001'],
+      ['{oops', '0000a001'],
+      ['{}', '0000a001'],
+      [JSON.stringify({ tasks: 'nope' }), '0000a001'],
     ] as Array<[string | null, string]>) {
       const r = stripCronTaskById(json, id)
       expect(r.changed).toBe(false)
@@ -446,12 +444,12 @@ describe('stripCronTaskById (evict one orphaned cron)', () => {
     }
   })
 
-  it('the real 2026-08-13 row shape evicts cleanly', () => {
-    const real = JSON.stringify({ tasks: [{
-      id: '5f9afa25', cron: '23 * * * *', prompt: 'Monitor deployment of commit bb79c6a4…',
-      createdAt: 1786560911468, lastFiredAt: 1786631652385, recurring: true,
-      createdBySessionId: 'e32173e4-3a5c-4bf3-bc40-f50660a9fa7c', createdByPid: 2870, createdByProcStart: '35301053',
+  it('a row with every CLI-written field evicts cleanly', () => {
+    const fullRow = JSON.stringify({ tasks: [{
+      id: '0000a001', cron: '23 * * * *', prompt: 'Check the oven timer for batch 0000a002…',
+      createdAt: 1700000000000, lastFiredAt: 1700070000000, recurring: true,
+      createdBySessionId: '00000000-0000-4000-8000-00000000c001', createdByPid: 1000, createdByProcStart: '10000000',
     }] })
-    expect(JSON.parse(stripCronTaskById(real, '5f9afa25').text!).tasks).toEqual([])
+    expect(JSON.parse(stripCronTaskById(fullRow, '0000a001').text!).tasks).toEqual([])
   })
 })

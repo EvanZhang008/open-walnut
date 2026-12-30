@@ -33,7 +33,7 @@ afterEach(() => { vi.restoreAllMocks(); setRemoteFetcher(null); resetRemoteFailu
 
 const DAY = 86_400_000
 const SID_LAST = '9f000000-0000-4000-8000-0000000000ff'
-const SID = '5d61a450-0000-4000-8000-00000000c0de'
+const SID = 'ab0305cd-0000-4000-8000-00000000c0de'
 const LONG_CWD = '/work/' + 'deep-folder/'.repeat(20) + 'repo'
 const ENCODED = LONG_CWD.replace(/[^a-zA-Z0-9]/g, '-')
 const PREFIX = ENCODED.slice(0, 200) + '-'

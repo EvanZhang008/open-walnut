@@ -1,8 +1,8 @@
 /**
  * DaemonConnection.recheckQuiet: a link that has been quiet is asked whether it still answers.
- * 2026-11-04: after a 6-minute sleep of the Mac, its link to a host network machine answered
- * nothing for 30 s before the ping loop dropped it, and a pinned run sent on it 11 s after the
- * wake was lost (the machine never created the job).
+ * After the local machine sleeps, its link to a host network machine can answer nothing until the
+ * ping loop drops it, and a pinned run sent on it in that window is lost (the machine never
+ * creates the job).
  *
  * Real pieces: DaemonConnection over a loopback WebSocket to a MockDaemon, through a proxy that
  * can go silent (a black hole: bytes in, nothing out), as a link that died out of sight does.
@@ -624,8 +624,8 @@ describe('what a silent link writes to the log', () => {
 })
 
 // The "Host link keeps dropping" alarm counts only losses nobody planned (link-lost-metric.ts).
-// 2026-12-02: of clouddev's 27 counted losses, 7 were swaps of its daemon (most started by newdev,
-// its SSH name) and 9 the Mac's sleeps and network losses.
+// Swaps of a host's daemon (also when started under another name of the host, such as its SSH name)
+// and the local machine's own sleeps and network losses must not count.
 describe('which link losses the alarm counts', () => {
   const lostFor = (host: string) => snapshot().series.find((x) => x.name === LINK_LOST_METRIC && x.labels?.host === host)?.count ?? 0
   afterEach(() => { resetMetrics(); resetDaemonUpdateClaims() })

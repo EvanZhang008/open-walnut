@@ -51,7 +51,7 @@ const fold = (lines: string[]): FoldState => foldLines(text(lines))
 const settled = (lines: string[], extra: { fromOffset?: number; pendingCtrl?: unknown } = {}) =>
   settledTurnEnd(fold(lines), { fromOffset: extra.fromOffset ?? 0, pendingCtrl: extra.pendingCtrl ?? null, nowMs: NOW })
 
-/** A turn that backgrounded a command (the 9414f38e shape): it ends in result and idle while the command runs. */
+/** A turn that backgrounded a command (the ab0053cd shape): it ends in result and idle while the command runs. */
 const BG_STARTED = j({ type: 'system', subtype: 'task_started', task_id: 'b1', tool_use_id: 'toolu_bg', is_backgrounded: true, task_type: 'local_bash', session_id: SID })
 const BG_DONE = j({ type: 'system', subtype: 'task_notification', task_id: 'b1', tool_use_id: 'toolu_bg', status: 'completed', session_id: SID })
 const CRON_CREATE = j({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'tool_use', id: 'toolu_cron', name: 'CronCreate', input: { cron: '*/5 * * * *' } }] } })

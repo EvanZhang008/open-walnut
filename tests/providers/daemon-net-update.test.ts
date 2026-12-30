@@ -962,10 +962,10 @@ describe('NetDaemonUpdater', () => {
     u.stop()
   })
 
-  // 2026-12-14 (Walnut Health "Background errors keep happening"): a home laptop slept on battery
-  // and dark-woke every 10 to 17 min; each wake's link lived 30 to 90 s and cut the upload begun 20 s
-  // into it. On a young link to a machine that sleeps, an automatic try waits until the link outlived
-  // any dark wake, so no upload is cut and the cut count keeps its meaning for an awake machine.
+  // A sleeping machine can dark-wake for a short time, and the link of such a wake ends before an
+  // upload begun in it is done. On a young link to a machine that sleeps, an automatic try waits until
+  // the link outlived any dark wake, so no upload is cut and the cut count keeps its meaning for an
+  // awake machine.
   it('waits out a young link to a sleeping machine before the upload, then goes; a machine that does not sleep goes at once', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
     const laptop = link({ linkUpSince: Date.now() })

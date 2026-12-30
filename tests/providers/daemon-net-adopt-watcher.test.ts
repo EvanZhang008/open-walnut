@@ -20,7 +20,7 @@ describe('adoption resumes the existing live watcher', () => {
     mocks.update.mockImplementation(async (_sid, changes) => ({ ...record, ...changes }))
     const reattachWatcher = vi.fn().mockResolvedValue(true)
     mocks.manager.mockReturnValue({ reattachWatcher })
-    const conn = new DaemonConnection('devbox', { hostname: 'devbox.walnut-net.invalid', via: 'net', endpoint: '60d53783dcf0c6e95fe6c2ff390fd3131d42a167eecee7eac15e57e69ed36f5b' })
+    const conn = new DaemonConnection('devbox', { hostname: 'devbox.walnut-net.invalid', via: 'net', endpoint: '0123456789abcdef'.repeat(4) })
     const inner = conn as unknown as Record<string, (...args: unknown[]) => unknown>
     vi.spyOn(inner, 'dialNetHost').mockResolvedValue(undefined)
     vi.spyOn(inner, 'setConnected').mockImplementation(() => {})

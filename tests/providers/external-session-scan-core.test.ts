@@ -917,14 +917,14 @@ describe('scanExternalSessions — who started it', () => {
 
   it('a program-started session gets the whole describe answer: title, count, reason', async () => {
     writeJsonl(file('vt-1'), [
-      { type: 'queue-operation', operation: 'enqueue', timestamp: at, content: 'Investigate ticket V2387331' },
-      line('vt-1', 'Investigate ticket V2387331', { entrypoint: 'sdk-cli', promptSource: 'sdk' }),
+      { type: 'queue-operation', operation: 'enqueue', timestamp: at, content: 'Sort seed list T-100001' },
+      line('vt-1', 'Sort seed list T-100001', { entrypoint: 'sdk-cli', promptSource: 'sdk' }),
       reply,
-      line('vt-1', 'also check the alarm', { entrypoint: 'sdk-cli', promptSource: 'sdk' }),
+      line('vt-1', 'also water the beds', { entrypoint: 'sdk-cli', promptSource: 'sdk' }),
       reply,
     ])
     const [c] = (await describeExternalSessions({ sessionIds: ['vt-1'], homeDir: home })).candidates
-    expect(c).toMatchObject({ sessionId: 'vt-1', origin: 'sdk-cli', title: 'Investigate ticket V2387331', messageCount: 4, notExternal: 'programmatic' })
+    expect(c).toMatchObject({ sessionId: 'vt-1', origin: 'sdk-cli', title: 'Sort seed list T-100001', messageCount: 4, notExternal: 'programmatic' })
   })
 
   it('codex: describe says programmatic for a non-interactive originator, and reads its title', async () => {

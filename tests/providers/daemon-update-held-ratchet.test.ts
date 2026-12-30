@@ -1,12 +1,12 @@
 /**
- * Class guard (2026-11-24): a daemon update try that changed nothing ends either 'held' (the HOST
+ * Class guard: a daemon update try that changed nothing ends either 'held' (the HOST
  * refused it: any other host name of the same daemon would meet the same refusal, so the update
  * claim holds them within their turn) or 'own-path' (this name's own way there failed: its SSH
  * login, its upload, its file, its cooldown; the claim is freed so another name goes now).
- * newdev's SSH login was refused at every try and each try ended 'held', so clouddev, the same
- * daemon over the host network, deferred to it at every try (daemon-update-claim.ts). A third class
- * since 2026-12-10, 'busy': the host refused it as busy, noted on the server's one busy clock that
- * every name reads, so the claim is freed and the other name waits on that clock, never on this one.
+ * A refused SSH login must never end 'held': with box-one (SSH) and box-two (host network) naming
+ * the same daemon, box-two would defer to box-one at every try (daemon-update-claim.ts). The third
+ * class is 'busy': the host refused it as busy, noted on the server's one busy clock that every
+ * name reads, so the claim is freed and the other name waits on that clock, never on this one.
  *
  * Every such end in every file that takes an update claim is listed here with its class, found by
  * the nearest reason above it. A new end, a moved reason or a new file taking claims fails here

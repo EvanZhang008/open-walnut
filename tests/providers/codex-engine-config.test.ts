@@ -274,8 +274,8 @@ describe('AcpSession: every Codex start carries the provider', () => {
 const LOOPBACK = { base_url: 'http://127.0.0.1:8402/openai/v1', name: 'local-proxy', wire_api: 'responses', model_prefix: 'openai.' }
 /** A host's own proxy, at its own port. */
 const HOST_OWN = { base_url: 'http://127.0.0.1:18402/v1', name: 'host-relay' }
-/** engines.codex as the maintainer's primary writes it (2026-11-24): the env names the loopback provider too. */
-const REAL_SHAPED = {
+/** A full engines.codex with a loopback provider: the env names that provider too, so both places must agree. */
+const FULL_LOOPBACK_ENGINE = {
   provider: LOOPBACK, model: 'gpt-6.2-sol', effort: 'xhigh',
   env: { MODEL_PROVIDER: 'local-proxy', CODEX_CONFIG: '{"model_context_window": 1000000}', SOME_SETTING: 'kept' },
 }
@@ -313,7 +313,7 @@ describe('codexProviderForPlace: the provider for the machine Codex runs on', ()
   })
 
   it('the real-shaped config: on another host its MODEL_PROVIDER and CODEX_CONFIG entries for the loopback provider never go', () => {
-    const config = { engines: { codex: REAL_SHAPED }, hosts: { devbox: { hostname: 'devbox', engines: { codex: { provider: HOST_OWN } } }, other: { hostname: 'other' } } }
+    const config = { engines: { codex: FULL_LOOPBACK_ENGINE }, hosts: { devbox: { hostname: 'devbox', engines: { codex: { provider: HOST_OWN } } }, other: { hostname: 'other' } } }
     // The host's own provider: MODEL_PROVIDER named the global one, so it is gone; the rest stays.
     const own = codexOf(codexProviderForPlace(config, { host: 'devbox', configIsThisMachine: false }))
     expect(own.env).toEqual({ CODEX_CONFIG: '{"model_context_window":1000000}', SOME_SETTING: 'kept' })
@@ -325,7 +325,7 @@ describe('codexProviderForPlace: the provider for the machine Codex runs on', ()
     expect(refusalOf(other)).toContain('host "other"')
     expect((codexOf(other).env as Record<string, string>).MODEL_PROVIDER).toBeUndefined()
     // This machine keeps it all.
-    expect(codexOf(codexProviderForPlace(config, { configIsThisMachine: true })).env).toEqual(REAL_SHAPED.env)
+    expect(codexOf(codexProviderForPlace(config, { configIsThisMachine: true })).env).toEqual(FULL_LOOPBACK_ENGINE.env)
   })
 
   it('every env entry tied to the global provider is left out where it is not used, and nothing else', () => {
@@ -352,7 +352,7 @@ describe('codexProviderForPlace: the provider for the machine Codex runs on', ()
   })
 
   it('an engine env overlay built elsewhere is stripped the same at a host, and kept where the global is used', () => {
-    const config = { engines: { codex: REAL_SHAPED }, hosts: { devbox: { hostname: 'devbox', engines: { codex: { provider: HOST_OWN } } } } }
+    const config = { engines: { codex: FULL_LOOPBACK_ENGINE }, hosts: { devbox: { hostname: 'devbox', engines: { codex: { provider: HOST_OWN } } } } }
     const overlay = { MODEL_PROVIDER: 'local-proxy', CODEX_CONFIG: '{"model_context_window":1000000}', SOME_SETTING: 'kept' }
     const atHost = codexProviderForPlace(config, { host: 'devbox', configIsThisMachine: false }).config
     expect(codexEnvAtPlace(overlay, atHost)).toEqual({ CODEX_CONFIG: '{"model_context_window":1000000}', SOME_SETTING: 'kept' })
@@ -435,7 +435,7 @@ describe('codexProviderForPlace: the provider for the machine Codex runs on', ()
   })
 
   it('the refusal and the env rule are plain data: a deep copy of the resolved config still refuses and still strips', () => {
-    const config = { engines: { codex: REAL_SHAPED } }
+    const config = { engines: { codex: FULL_LOOPBACK_ENGINE } }
     const out = codexProviderForPlace(config, { host: 'devbox', configIsThisMachine: false })
     for (const copy of [structuredClone(out.config), JSON.parse(JSON.stringify(out.config)) as Record<string, unknown>]) {
       expect(refusalOf({ config: copy })).toContain('hosts.<name>.engines.codex.provider')
@@ -444,7 +444,7 @@ describe('codexProviderForPlace: the provider for the machine Codex runs on', ()
   })
 
   it('a refusal is a setting: 422 with its code, and a permanent delivery failure that keeps its words', () => {
-    const out = codexProviderForPlace({ engines: { codex: REAL_SHAPED } }, { host: 'devbox', configIsThisMachine: false })
+    const out = codexProviderForPlace({ engines: { codex: FULL_LOOPBACK_ENGINE } }, { host: 'devbox', configIsThisMachine: false })
     let caught: unknown
     try { resolveCodexEngine(out.config, undefined) } catch (err) { caught = err }
     expect(caught).toMatchObject({ status: 422, code: 'engine_config' })
@@ -492,13 +492,13 @@ describe('codexProviderForPlace: the provider for the machine Codex runs on', ()
 
 describe('AcpSession: the provider is the one for the host the session runs on', () => {
   it('a loopback global reaches a start here; on another host with none of its own the start is refused and sends nothing', async () => {
-    await updateConfig({ engines: { codex: REAL_SHAPED } } as never)
+    await updateConfig({ engines: { codex: FULL_LOOPBACK_ENGINE } } as never)
     expect(codexConfigOf(await startEnv())).toMatchObject({ model_provider: 'local-proxy' })
     await expect(startEnv({ host: 'devbox' })).rejects.toThrow(/hosts\.<name>|hosts:\n {2}devbox:/)
   })
 
   it('a host with its own provider starts on it, without the env that named the global one; this machine keeps the global one', async () => {
-    await updateConfig({ engines: { codex: REAL_SHAPED }, hosts: { devbox: { hostname: 'devbox', engines: { codex: { provider: HOST_OWN } } } } } as never)
+    await updateConfig({ engines: { codex: FULL_LOOPBACK_ENGINE }, hosts: { devbox: { hostname: 'devbox', engines: { codex: { provider: HOST_OWN } } } } } as never)
     const remote = await startEnv({ host: 'devbox' })
     expect(codexConfigOf(remote)).toMatchObject({
       model_provider: 'host-relay',
@@ -514,7 +514,7 @@ describe('AcpSession: the provider is the one for the host the session runs on',
   })
 
   it('another engine on a host reads no Codex provider: no refusal, no warn about one, its own env as written', async () => {
-    await updateConfig({ engines: { codex: REAL_SHAPED, opencode: { env: { OPENCODE_SETTING: 'x' } } }, session: { tag_requests: true } } as never)
+    await updateConfig({ engines: { codex: FULL_LOOPBACK_ENGINE, opencode: { env: { OPENCODE_SETTING: 'x' } } }, session: { tag_requests: true } } as never)
     const { log } = await import('../../src/logging/index.js')
     ;(await import('../../src/providers/codex-engine-source.js'))._resetCodexSourceNotesForTesting()
     const warn = vi.spyOn(log.session, 'warn')

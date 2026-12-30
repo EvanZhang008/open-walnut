@@ -158,22 +158,22 @@ describe('since when: one clock per host and build, kept on disk', () => {
     endUpdateWait('devbox')
     expect(noteUpdateWait('devbox', 'postponed', 'busy', 'b2', T + 240_000).since).toBe(T + 240_000)
   })
-  // 2026-12-03: home-pc, held by its setting, ran a week-old build; its wait clock started over at each
-  // new build, so nothing ever counted how long it had been behind.
+  // A host held by its setting can stay on an old build for long. The wait clock starts over at each
+  // new build, so a separate clock must count how long the host has been behind.
   it('behind since when: one clock per host across builds and kinds, ended only when the host runs the build', () => {
     const day = 24 * 3600_000
-    expect(noteUpdateWait('homebox', 'held', 'autofix is off', 'b1', T).behindSince).toBe(T)
-    expect(noteUpdateWait('homebox', 'held', 'autofix is off', 'b2', T + 0.5 * day).behindSince).toBe(T)
-    expect(noteUpdateWait('homebox', 'postponed', 'busy', 'b3', T + 0.9 * day).behindSince).toBe(T)
-    const w = noteUpdateWait('homebox', 'no-binary', 'none for its system', 'b3', T + day)
+    expect(noteUpdateWait('box-one', 'held', 'autofix is off', 'b1', T).behindSince).toBe(T)
+    expect(noteUpdateWait('box-one', 'held', 'autofix is off', 'b2', T + 0.5 * day).behindSince).toBe(T)
+    expect(noteUpdateWait('box-one', 'postponed', 'busy', 'b3', T + 0.9 * day).behindSince).toBe(T)
+    const w = noteUpdateWait('box-one', 'no-binary', 'none for its system', 'b3', T + day)
     expect(w.since).toBe(T + 0.9 * day)
     expect(w.behindSince).toBe(T)
     expect(updateBehindIsLong(w, T + day)).toBe(true)
     expect(updateBehindIsLong(w, T + BEHIND_HEALTH_MS - 1)).toBe(false)
     // A host whose name starts another's keeps its own clock.
     expect(noteUpdateWait('home', 'held', 'autofix is off', 'b3', T + day).behindSince).toBe(T + day)
-    endUpdateWait('homebox')
-    expect(noteUpdateWait('homebox', 'held', 'autofix is off', 'b4', T + 2 * day).behindSince).toBe(T + 2 * day)
+    endUpdateWait('box-one')
+    expect(noteUpdateWait('box-one', 'held', 'autofix is off', 'b4', T + 2 * day).behindSince).toBe(T + 2 * day)
     expect(noteUpdateWait('home', 'held', 'autofix is off', 'b4', T + 1.5 * day).behindSince).toBe(T + day)
     forgetUpdateWait('home')
     expect(noteUpdateWait('home', 'held', 'autofix is off', 'b4', T + 1.6 * day).behindSince).toBe(T + 1.6 * day)

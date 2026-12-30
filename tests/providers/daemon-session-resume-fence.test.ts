@@ -88,7 +88,7 @@ describe('a trigger fire wakes a session its person stopped, on the host', () =>
     expect(r.sent).toHaveLength(0)
   })
 
-  // 2026-12-16 (task 4202e9c9): the leader on another machine asked this host to resume a session the
+  // 2026-12-16: the leader on another machine asked this host to resume a session the
   // host's own Walnut server started and judges; the resume named the leader's home as the starter, so
   // every later stop from the host's server was refused (not_this_server) and its stops failed for hours.
   it('INCIDENT SHAPE: a fire another home of the same Walnut asks for keeps the last starter as the owner', async () => {

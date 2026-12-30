@@ -1,12 +1,10 @@
 /**
  * summarizeConnectFailure — log-noise control for the 60s connect failure cache.
  *
- * 2026-08-22: one real ssh failure (a host entering its patch reboot) produced
- * **870** deploy-failure warn lines inside a single hour, 864 of them replays of
- * the SAME cached error. The cached string is re-thrown to every caller for 60s
- * and every caller logs it, so a multi-line ssh error multiplies by every
- * in-flight operation. The log became unreadable exactly when it was needed to
- * diagnose the outage.
+ * The cached string is re-thrown to every caller for 60s and every caller logs
+ * it, so a multi-line ssh error multiplies by every in-flight operation. The log
+ * must stay readable while a host is unreachable, because that is when it is
+ * needed for diagnosis.
  *
  * Contract: ONE line, bounded length, and it keeps the part that says what went
  * wrong rather than the echoed ssh command line.
@@ -16,9 +14,9 @@ import { summarizeConnectFailure } from '../../src/providers/daemon-connection.j
 import { classifyHostConnectError } from '../../src/core/sessions/host-connect-hint.js'
 
 describe('summarizeConnectFailure', () => {
-  it('collapses the real incident error to one line naming the failure', () => {
+  it('collapses a multi-line deploy error to one line naming the failure', () => {
     const raw = [
-      'Failed to deploy daemon source to clouddev: Command failed: ssh -o BatchMode=yes'
+      'Failed to deploy daemon source to box-one: Command failed: ssh -o BatchMode=yes'
         + ' -o StrictHostKeyChecking=no user@host.example.com mkdir -p /tmp/open-walnut'
         + ' && rm -f /tmp/open-walnut/daemon.js',
       'Connection closed by UNKNOWN port 65535',
@@ -36,7 +34,7 @@ describe('summarizeConnectFailure', () => {
 
   it('flattens an embedded stack trace to a single bounded line', () => {
     const raw = [
-      'Failed to deploy daemon binary to clouddev: Command failed: ssh -o BatchMode=yes host',
+      'Failed to deploy daemon binary to box-one: Command failed: ssh -o BatchMode=yes host',
       '/snapshot/build/node_modules/ws/lib/websocket.js:335',
       '      throw err;',
       'Error: WebSocket is not open: readyState 2 (CLOSING)',
@@ -92,9 +90,9 @@ describe('summarizeConnectFailure', () => {
   })
 
   it('the local credential evidence rides the summary, so the cached error still says why', () => {
-    const raw = 'Command failed: ssh me@devbox sh -s\nme@devbox: Permission denied (publickey).\nwalnut-ssh-evidence: cert-expired (SSH certificate expired at 2026-09-24 08:00)'
+    const raw = 'Command failed: ssh me@devbox sh -s\nme@devbox: Permission denied (publickey).\nwalnut-ssh-evidence: cert-expired (SSH certificate expired at 2020-01-01 08:00)'
     const out = summarizeConnectFailure(raw)
-    expect(out).toBe('me@devbox: Permission denied (publickey). [walnut-ssh-evidence: cert-expired (SSH certificate expired at 2026-09-24 08:00)]')
+    expect(out).toBe('me@devbox: Permission denied (publickey). [walnut-ssh-evidence: cert-expired (SSH certificate expired at 2020-01-01 08:00)]')
     expect(classifyHostConnectError(out, 'me@devbox').kind).toBe('cert_expired')
     // Bounded even when the evidence is long: the tag is kept, the signal is clipped.
     const long = summarizeConnectFailure(raw.replace('Permission denied', 'Permission denied ' + 'x'.repeat(300)))
@@ -110,12 +108,12 @@ describe('summarizeConnectFailure', () => {
   })
 
   it("a proxy's expired login survives the summary as a tag, and colour codes are dropped", () => {
-    // The shape a ProxyCommand printed on 2026-09-27 (names neutralized). Its one
-    // sentence runs past 160 characters, so the summary cut it before "cookie is
-    // invalid" and every fail-fast re-throw read as a plain, retryable proxy failure.
+    // A ProxyCommand can print a message that runs past 160 characters. Clipping it
+    // before "cookie is invalid" would make every fail-fast re-throw read as a plain,
+    // retryable proxy failure, so the summary carries the reason as a tag.
     const raw = [
       'Command failed: ssh me@devbox.example.test sh -s',
-      '\u001b[31m Error: Acme SSH Client returned an error when reaching to Acme SSH Proxy: \u001b[31m An error occured during the Acme authentication process. This is likely because your Acme cookie is invalid or expired. Please run "acme-login" to re-authenticate, then retry.',
+      '\u001b[31m Error: Northwind relay returned an error when contacting the Northwind workshop proxy: \u001b[31m The authentication step for this host did not finish. This is likely because your Northwind cookie is invalid or expired. Please run "demo-login" to re-authenticate, then retry.',
       ' \u001b[0m',
       'Connection closed by UNKNOWN port 65535',
     ].join('\n')
@@ -123,7 +121,7 @@ describe('summarizeConnectFailure', () => {
     expect(out).not.toContain('\u001b')
     expect(out).not.toContain('\n')
     expect(out.length).toBeLessThanOrEqual(160)
-    expect(out.startsWith('Error: Acme SSH Client returned an error')).toBe(true)
+    expect(out.startsWith('Error: Northwind relay returned an error')).toBe(true)
     expect(out).toContain('[walnut-ssh-evidence: proxy-login')
     expect(classifyHostConnectError(out, 'me@devbox.example.test').kind).toBe('proxy_login')
     // A proxy failure of another kind gets no tag.

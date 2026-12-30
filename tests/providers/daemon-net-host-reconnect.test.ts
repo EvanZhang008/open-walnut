@@ -2,12 +2,12 @@
  * A host network machine's reconnect loop survives a failed attempt, and a machine
  * taken out leaves no loop behind.
  *
- * 2026-11-03 on the Mac: a machine was removed from the host network and a new one
- * joined under the same name. The old connection's reconnect failed at once ("is not
- * a member"); its failure handling read the SSH target, which throws for a machine
- * with no SSH, so no cause was recorded and no next attempt was scheduled. The host
- * read "Reaching devbox-clean through the host network" for good, the warmup took
- * that for a dial in flight, and nothing ever dialled the machine that joined.
+ * A machine can be removed from the host network and a new one can join under the
+ * same name. The old connection's reconnect then fails at once ("is not a member").
+ * Failure handling must not read the SSH target, which throws for a machine with no
+ * SSH: the cause would go unrecorded and no next attempt would be scheduled. The host
+ * would stay in a connecting phase for good, the warmup would take that for a dial in
+ * flight, and nothing would dial the machine that joined.
  *
  * reconnect() is stubbed: no walnut-net, socket or ssh.
  */
@@ -21,9 +21,9 @@ import { CONNECT_IN_FLIGHT_PHASES } from '../../src/core/sessions/host-connect-h
 type Priv = Record<string, (...args: unknown[]) => unknown>
 const priv = (conn: DaemonConnection) => conn as unknown as Priv
 
-const HOST = 'devbox-clean'
-const OLD = { hostname: 'devbox-clean.walnut-net.invalid', via: 'net' as const, endpoint: '60d53783dcf0c6e95fe6c2ff390fd3131d42a167eecee7eac15e57e69ed36f5b' }
-const NEW = { ...OLD, endpoint: 'e52bff6b6d387bb59475c13291cef96b4e6ec51065a85d20ba309edf8f9fe8ee' }
+const HOST = 'box-one'
+const OLD = { hostname: 'box-one.walnut-net.invalid', via: 'net' as const, endpoint: '0000000000000000000000000000000000000000000000000000000000000001' }
+const NEW = { ...OLD, endpoint: '0000000000000000000000000000000000000000000000000000000000000002' }
 
 let conn: DaemonConnection | null = null
 beforeEach(() => { vi.useFakeTimers() })

@@ -3,8 +3,8 @@
  * (noteUpdateRunnerAtWork, daemon-update-claim.ts), so a link lost while that runner swaps the
  * daemon is judged when it is back instead of counted as a fault (link-lost-metric.ts).
  *
- * 2026-12-05 05:12Z: clouddev's and newdev's tries had both just been told "still running on the
- * host" (neither held a claim) when that runner switched builds; each link's loss was counted.
+ * A try that is told "still running on the host" holds no claim of its own, so when that runner
+ * switches builds, the lost link would be counted as a fault unless the try noted the runner.
  * A new postponement for a runner at work, or a new catch of the held error, fails here until it
  * notes the runner too.
  */

@@ -1,12 +1,12 @@
 /**
  * A server restart keeps the host's SSH ControlMaster, so it needs no new login.
  *
- * 2026-10-07: the user's SSH certificate expired at 04:45; the master the server
- * had authenticated at 04:38 kept the host working. A deploy at 05:09 restarted
- * the server: the old process sent `-O exit`, the new one built a socket path from
- * its own pid, had to log in again and could not. Every session on that host
- * stopped answering ("Couldn't start a session", "Message couldn't be delivered")
- * until the user logged in again.
+ * An authenticated master keeps a host working after the SSH credential expires.
+ * A restart must not lose it: if the old process sends `-O exit`, or the new one
+ * builds a socket path from its own pid, the new process has to log in again and
+ * cannot with an expired credential. Every session on that host then stops
+ * answering ("Couldn't start a session", "Message couldn't be delivered") until
+ * a new login.
  *
  * MACHINE SAFETY: no real ssh. `ssh` on PATH is tests/providers/fixtures/
  * fake-ssh-master.mjs (in front of the exec guard), whose master is a real

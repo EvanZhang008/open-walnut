@@ -1,12 +1,11 @@
 /**
  * Daemon `fs.ls` — symlink classification.
  *
- * Shipped report (2026-09-14): on dev boxes `/home/<user>` is a symlink to
- * `/local/home/<user>`. `readdir({withFileTypes})` has lstat semantics, so the
- * daemon reported the link as `type: 'other'`, the picker's BFS dropped it, and
- * the user's own home was invisible under `/home/` ("host tab visible, no
- * folders"). The fix follows the link once and marks it `symlink: true` so
- * walkers list it without descending.
+ * A home directory can be a symlink to a directory elsewhere on the host.
+ * `readdir({withFileTypes})` has lstat semantics, so an unfollowed link would be
+ * reported as `type: 'other'`, the picker's BFS would drop it, and that home
+ * would be invisible under `/home/`. The daemon therefore follows the link once
+ * and marks it `symlink: true` so walkers list it without descending.
  *
  * Two layers:
  *   1. real binary: spawn dist/daemon-binaries/daemon-darwin-arm64 against an
@@ -48,16 +47,16 @@ async function waitFor(cond: () => boolean, ms: number, label = 'condition'): Pr
 d('fs.ls against the real daemon binary — symlinks', () => {
   beforeAll(async () => {
     // DATA_DIR/
-    //   home/ec2-user/            real dir
-    //   home/marina -> ../local/marina   symlink to a dir (the dev-box shape)
-    //   home/notes.md -> ../local/marina/notes.md   symlink to a file
+    //   home/carol/            real dir
+    //   home/alice -> ../local/alice   symlink to a dir (a linked home)
+    //   home/notes.md -> ../local/alice/notes.md   symlink to a file
     //   home/broken -> ../nowhere   dangling
-    //   local/marina/bin/           real dir behind the link
-    fs.mkdirSync(path.join(DATA_DIR, 'home/ec2-user'), { recursive: true })
-    fs.mkdirSync(path.join(DATA_DIR, 'local/marina/bin'), { recursive: true })
-    fs.writeFileSync(path.join(DATA_DIR, 'local/marina/notes.md'), 'hi')
-    fs.symlinkSync('../local/marina', path.join(DATA_DIR, 'home/marina'))
-    fs.symlinkSync('../local/marina/notes.md', path.join(DATA_DIR, 'home/notes.md'))
+    //   local/alice/bin/           real dir behind the link
+    fs.mkdirSync(path.join(DATA_DIR, 'home/carol'), { recursive: true })
+    fs.mkdirSync(path.join(DATA_DIR, 'local/alice/bin'), { recursive: true })
+    fs.writeFileSync(path.join(DATA_DIR, 'local/alice/notes.md'), 'hi')
+    fs.symlinkSync('../local/alice', path.join(DATA_DIR, 'home/alice'))
+    fs.symlinkSync('../local/alice/notes.md', path.join(DATA_DIR, 'home/notes.md'))
     fs.symlinkSync('../nowhere', path.join(DATA_DIR, 'home/broken'))
 
     const env: NodeJS.ProcessEnv = { ...process.env, WALNUT_DAEMON_DIR: DAEMON_DIR }
@@ -85,9 +84,9 @@ d('fs.ls against the real daemon binary — symlinks', () => {
       const res = await conn.send('fs.ls', { path: path.join(DATA_DIR, 'home') })
       expect(res.ok).toBe(true)
       const byName = new Map((res.entries as Array<{ name: string; type: string; symlink?: boolean }>).map(e => [e.name, e]))
-      expect(byName.get('ec2-user')).toMatchObject({ type: 'dir' })
-      expect(byName.get('ec2-user')?.symlink).toBeUndefined()
-      expect(byName.get('marina')).toMatchObject({ type: 'dir', symlink: true })
+      expect(byName.get('carol')).toMatchObject({ type: 'dir' })
+      expect(byName.get('carol')?.symlink).toBeUndefined()
+      expect(byName.get('alice')).toMatchObject({ type: 'dir', symlink: true })
       expect(byName.get('notes.md')).toMatchObject({ type: 'file', symlink: true })
       expect(byName.get('broken')).toMatchObject({ type: 'other', symlink: true })
     } finally {

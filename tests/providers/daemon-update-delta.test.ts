@@ -2,9 +2,9 @@
  * A host network daemon update sends only the blocks of the new walnut file that differ
  * from the file the host's service runs now (daemon-service-update.ts planHostDelta,
  * walnut-file-delta.ts), and the host builds the new file from both, in a real /bin/sh
- * (tests/helpers/net-update-lab.ts). 2026-11-19: home-pc's link carried about 30 KB/s and
- * every update sent the whole 85 MB file; 415 of its 625 blocks were the same as the
- * installed build's.
+ * (tests/helpers/net-update-lab.ts). The walnut file is large and most of its blocks are
+ * usually the same as the installed build's, so sending the whole file on every update is
+ * too slow for a host on a slow link.
  *
  * Proven here: a delta goes up and builds the exact new file; a base that changed after it
  * was hashed builds wrong and the whole file goes up at once instead; no base, or most

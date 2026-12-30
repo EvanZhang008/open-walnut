@@ -66,7 +66,8 @@ const clients: net.Socket[] = []
 const conns: DaemonConnection[] = []
 let rpcId = 1
 const HOME = '/walnut/primary-home'
-const ENDPOINT = '60d53783dcf0c6e95fe6c2ff390fd3131d42a167eecee7eac15e57e69ed36f5b'
+// Placeholder id: the public Ed25519 base point, so it is well formed but belongs to no device.
+const ENDPOINT = '58' + '66'.repeat(31)
 
 function forwardsFile(): string { return path.join(daemonDir, 'net', 'hub-forwards.json') }
 function writeForwards(forwards: Array<Record<string, unknown>>): void {

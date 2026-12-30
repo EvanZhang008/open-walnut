@@ -3,10 +3,9 @@
  * not closed (src/providers/net-link-hold.ts), and closed at once when walnut-net dials another
  * connection or holds none.
  *
- * 2026-12-11 on a shuttle's Wi-Fi (the Mac's walnut-net log and the dev box's): at 17:59:04Z and
- * 18:01:32Z a 3 s read probe closed the link to clouddev in 19 to 20 s outages that walnut-net's
- * connection rode out on both machines. The redial rode that same connection and waited out the
- * outage, then a handshake: the link came back 11 s and 9 s after the network did.
+ * Why: on an unsteady network, a short read probe would close the link during an outage that
+ * walnut-net's connection rides out on both machines. The redial rides that same connection, so it
+ * waits out the outage and then a handshake too: the link comes back well after the network does.
  *
  * Real pieces: DaemonConnection over a loopback WebSocket to a MockDaemon, through a proxy that can
  * go silent and come back; walnut-net's answer (which connection it holds) is the test's.

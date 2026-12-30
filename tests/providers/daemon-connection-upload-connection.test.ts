@@ -1,14 +1,13 @@
 /**
  * Uploads never ride the shared SSH master.
  *
- * 2026-10-14: the user's SSH certificate expired at 04:15, and the master the
- * server had authenticated earlier was the only connection that could still log
- * in. At 08:01 a deploy pushed a 9.6 MB host-server package over that master,
- * the proxy cut the connection mid-transfer, and with it every session on the
- * host; no new login worked until the user renewed the certificate. Every
- * upload (one stream, and each chunk) now opens its own connection
- * (`ControlMaster=no`, `ControlPath=none`), and a refused login ends the upload
- * at once instead of retrying the same refusal chunk after chunk.
+ * A proxy can cut a connection in the middle of a large transfer. If that
+ * connection is the shared master, every session on the host is lost with it,
+ * and when the login credential has expired since the master was authenticated,
+ * no new login can replace it. So every upload (one stream, and each chunk)
+ * opens its own connection (`ControlMaster=no`, `ControlPath=none`), and a
+ * refused login ends the upload at once instead of retrying the same refusal
+ * chunk after chunk.
  *
  * ssh is stubbed at spawn (one fake process per call) and at sshExec, so no
  * process, socket or upload is created.
@@ -109,7 +108,7 @@ describe('uploadFile connections', () => {
 
   it('an expired certificate reads as cert_expired', async () => {
     const { conn } = setup()
-    replies.push({ code: 255, stderr: 'Permission denied (publickey).\nwalnut-ssh-evidence: cert-expired (SSH certificate expired at 2026-10-14 04:15)\n' })
+    replies.push({ code: 255, stderr: 'Permission denied (publickey).\nwalnut-ssh-evidence: cert-expired (SSH certificate expired at 2000-01-01 00:00)\n' })
     const err = await conn.uploadFile('/home/me/x.tgz', DATA).catch((e: unknown) => e)
     expect((err as Error).message).toContain('refused (cert_expired)')
   })

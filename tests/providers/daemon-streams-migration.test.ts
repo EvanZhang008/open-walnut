@@ -1,6 +1,6 @@
 /**
  * Streams-under-HOME lifecycle — migration + retention + fresh-spawn epoch
- * (incident 019a7fe5: /tmp wiped on reboot → recreated stream file → stale
+ * (incident ab0001cd: /tmp wiped on reboot → recreated stream file → stale
  * watermark vetoed every snapshot; streams moved to ~/.open-walnut/tmp/streams).
  *
  * Runs the REAL daemon (daemon-standalone.ts under bun) in fully isolated temp

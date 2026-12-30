@@ -48,7 +48,7 @@ vi.mock('../../src/lib/link-stream.js', async (importOriginal) => {
 import { DaemonConnection } from '../../src/providers/daemon-connection.js'
 import { createStreamRelay } from '../../src/providers/stream-relay-core.js'
 
-const target = { hostname: 'joined-box.walnut-net.invalid', via: 'net' as const, endpoint: '60d53783dcf0c6e95fe6c2ff390fd3131d42a167eecee7eac15e57e69ed36f5b' }
+const target = { hostname: 'joined-box.walnut-net.invalid', via: 'net' as const, endpoint: `58${'66'.repeat(31)}` }
 const conns: DaemonConnection[] = []
 const servers: net.Server[] = []
 

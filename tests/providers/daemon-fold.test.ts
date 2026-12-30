@@ -426,7 +426,7 @@ describe('foldLine — result and state transitions', () => {
     expect(s.turnActive).toBe(false)
   })
 
-  it('notification-origin result IS a turn verdict here — the followup turn settles (incident b07ee156)', () => {
+  it('notification-origin result IS a turn verdict here — the followup turn settles (incident ab0064cd)', () => {
     // The CLI's notification FOLLOWUP turn (bg task completes while idle →
     // autonomous init + running + summary) CLOSES with a notification-origin
     // result. Excluding it made the fold asymmetric — anchor accepted, verdict
@@ -438,7 +438,7 @@ describe('foldLine — result and state transitions', () => {
     expect(s.turnActive).toBe(false)
   })
 
-  it('INCIDENT b07ee156 SHAPE: real turn settles, then the notification followup also settles', () => {
+  it('INCIDENT ab0064cd SHAPE: real turn settles, then the notification followup also settles', () => {
     const s = fold([
       userEvent(), resultEvent(), stateEvent('idle'),          // real turn ends
       stateEvent('running'), initEvent(),                      // followup opens (anchor-equivalent)
@@ -1314,7 +1314,7 @@ describe('assembleSnapshot — detachedBgCount', () => {
       resultEvent(),
       stateEvent('idle'),
     ])
-    expect(gating(s)).toBe(0)      // detached from turn-over (07fffbe5)
+    expect(gating(s)).toBe(0)      // detached from turn-over (ab0132cd)
     expect(detached(s)).toBe(1)    // …but still real work in flight
     // Turn settles (idle + no gating) — cliState idle while the command runs;
     // the PROJECTION (session-snapshot-apply) maps detached>0 to 'running'.

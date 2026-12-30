@@ -1,7 +1,7 @@
 /**
  * The session daemon (daemon-standalone.ts), booted for real, puts back their own runtime files after the temp
- * cleanup removes them under a running daemon (keepRuntimeFiles, daemon-core.ts; 2026-11-02:
- * a Mac whose Walnut had run 26 days had lost daemon.pid, daemon.port and sessions.json).
+ * cleanup removes them under a running daemon (keepRuntimeFiles, daemon-core.ts): a daemon that
+ * runs for a long time can lose daemon.pid, daemon.port and sessions.json to that cleanup.
  * WALNUT_RUNTIME_KEEP_MS runs the hourly clock every 300 ms here.
  *
  * MACHINE SAFETY: HOME and the daemon dir are temp dirs, PATH is system dirs only, a random
@@ -163,9 +163,9 @@ describe.skipIf(!BUN)('standalone daemon (bun)', () => {
     }
   }, 60_000)
 
-  // 2026-11-25: a Mac's 15-day-old daemon lost daemon.port, daemon.pid and daemon.instance; every
-  // session start since spawned a new daemon that met the old one's instance lock and exited, and
-  // the server waited for a port file that never came ("port file not created within 10s").
+  // When a live daemon has lost daemon.port, daemon.pid and daemon.instance, a session start spawns
+  // a new daemon that meets the old one's instance lock. If it only exited, the server would wait
+  // for a port file that never comes ("port file not created within 10s").
   it('a second --start meets the live owner, writes its door files back and prints its port', async () => {
     root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'walnut-runtime-keep-')))
     const daemonDir = path.join(root, 'daemon')
@@ -210,7 +210,7 @@ describe.skipIf(!BUN)('standalone daemon (bun)', () => {
     expect(fs.readFileSync(file('daemon.port'), 'utf8')).toBe(String(port))
   }, 60_000)
 
-  // The case as it was: the daemon that lost its files is an older build than the server's.
+  // The daemon that lost its files can be an older build than the server's.
   // Found through its lock, it goes through the update like any running daemon of another build.
   it('an older build that lost its door files is found and replaced by the server build', async () => {
     root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'walnut-runtime-keep-')))
@@ -242,8 +242,8 @@ describe.skipIf(!BUN)('standalone daemon (bun)', () => {
   }, 90_000)
 
   // The remote host's start (daemon-connection.ts startDaemon) runs this shell over ssh: it polls
-  // daemon.port and daemon.pid, then asks --status. A dev desk's 13-day-old daemon lost both to
-  // systemd-tmpfiles (2026-11-25) and every connect failed with "did not start".
+  // daemon.port and daemon.pid, then asks --status. systemd-tmpfiles can remove both under a live
+  // daemon, and without the write-back every connect would fail with "did not start".
   it('the remote start command gets the port of a live daemon that lost its door files', async () => {
     root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'walnut-runtime-keep-')))
     const daemonDir = path.join(root, 'daemon')

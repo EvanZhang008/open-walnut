@@ -1,8 +1,8 @@
 /**
  * A change to the armed trigger set on a connection whose last push the daemon took sends only
  * the defs that moved and the ids gone (triggers-delta-v1), and the daemon ends up with exactly
- * the set the server compiled. 2026-11-20: a change of one of 109 triggers sent all of them
- * (about 118 KB) up newdev's SSH link, which a relay on that path ends every few MB carried up.
+ * the set the server compiled. Sending the whole set for a change of one trigger wastes upload on
+ * an SSH link, and a relay on the path may end the link after a limited amount of data sent up.
  *
  * Real layer: real DaemonConnections over real WebSockets to MockDaemon, which makes the set from
  * a delta with the same core function both daemon twins use (their side:

@@ -1,5 +1,5 @@
 /**
- * E2E (incident a172ce49): the daemon's tailer intercept must clear pendingCtrl
+ * E2E (incident ab0054cd): the daemon's tailer intercept must clear pendingCtrl
  * when the CLI withdraws a pending can_use_tool via control_cancel_request.
  *
  * Runs the REAL daemon (daemon-standalone.ts under bun, not a mock). The "CLI" is a shell script whose stdout the daemon

@@ -351,7 +351,7 @@ describe('daemon wiring: session reap, registry, orphan poll, send paths and str
     expect(standaloneSrc).toMatch(/CLAUDE_CODE_MAX_RETRIES:\s*cliMaxRetries/)
   })
 
-  // Streams under HOME (incident 019a7fe5): /tmp is wiped on reboot, which
+  // Streams under HOME (incident ab0001cd): /tmp is wiped on reboot, which
   // vaporized every stream file and left walnut's byte watermarks pointing into
   // dead files. The daemon must derive the prod dir from HOME, migrate legacy
   // files at startup (skipping live pgids — the CLI holds an fd on the old

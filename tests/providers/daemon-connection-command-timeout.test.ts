@@ -1,17 +1,16 @@
 /**
  * DaemonConnection per-command timeout override.
  *
- * Regression for the ACP lazy re-attach failure: a cold `acpStart` (daemon
- * spawns a worker, then runs `initialize` + `session/load` against a real Codex
- * app-server, each budgeted 120s worker-side) could legitimately take longer
- * than the flat 30s command timeout. When it did, `send('acpStart')` rejected
- * with `daemon command timeout: acpStart (30000ms)`, which cascaded into
+ * Guards ACP lazy re-attach: a cold `acpStart` (daemon spawns a worker, then
+ * runs `initialize` + `session/load` against a real Codex app-server, each
+ * budgeted 120s worker-side) can legitimately take longer than the flat 30s
+ * command timeout. With only that timeout, `send('acpStart')` rejects with
+ * `daemon command timeout: acpStart (30000ms)`, which cascades into
  * `acp: re-attach from record failed`, `processNext failed after result/error`,
- * and `failed to restore pending session permissions` (prod 2026-07-19,
- * session 019f791f, traceId 9c7cb17c). Fix: `send()` accepts a per-command
- * timeout; cold-resume ops pass a budget that clears the worker's own op
- * ceiling. This test pins that a slow-but-healthy reply survives a generous
- * override and that the default budget is unchanged.
+ * and `failed to restore pending session permissions`. So `send()` accepts a
+ * per-command timeout, and cold-resume ops pass a budget that clears the
+ * worker's own op ceiling. This test pins that a slow-but-healthy reply
+ * survives a generous override and that the default budget is unchanged.
  */
 
 import { describe, it, expect, afterEach } from 'vitest'
@@ -67,7 +66,7 @@ describe('DaemonConnection per-command timeout', () => {
   it('a slow reply (>30s default) is rejected without an override but accepted with a generous one', async () => {
     const port = await freePort()
     // Reply after 120ms: comfortably past a tiny default we set below, so we can
-    // prove the timeout is what governs — without waiting a real 30s.
+    // prove the timeout is what governs, without waiting a real 30s.
     wss = startDelayedDaemon(port, 120)
     conn = new DaemonConnection('slow-host', TARGET)
     await conn.connectDirect(`ws://127.0.0.1:${port}`)

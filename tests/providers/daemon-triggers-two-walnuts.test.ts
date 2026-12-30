@@ -1,10 +1,10 @@
 /**
  * One daemon, two Walnuts: each keeps its own trigger set, on the real daemon.
  *
- * 2026-11-03: a host shared by the user's Walnut and another person's held ONE
- * trigger set. Each server's triggers.configure replaced the other's, so the second
- * Walnut to connect disarmed every check of the first, and every fire went to both.
- * Now a push names its Walnut (`home`) and replaces only that Walnut's set; fires go
+ * Two Walnut servers can share one host. With a single trigger set per daemon, each
+ * server's triggers.configure would replace the other's, so the second Walnut to
+ * connect would disarm every check of the first, and every fire would go to both.
+ * So a push names its Walnut (`home`) and replaces only that Walnut's set; fires go
  * only to that Walnut's sockets; run, ack, claim and test reach only its triggers;
  * each set is kept in its own file and reloaded at boot. A push with no home (an
  * older server) is the unnamed set, kept where it always was. A set an older daemon

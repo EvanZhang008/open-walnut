@@ -97,7 +97,7 @@ describe('golden 3 — restart-in-result-window (server restart landed between r
   })
 })
 
-describe('golden 4 — whale turn (multi-MB single turn, incident 57b125ab shape)', () => {
+describe('golden 4 — whale turn (multi-MB single turn, incident ab0138cd shape)', () => {
   it('folds a ~3MB assistant flood and still settles on the trailing result + idle', () => {
     const filler = line({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text: 'x'.repeat(4000) }] } })
     const lines = [initLine(), userLine('the whale turn')]

@@ -114,7 +114,7 @@ describe('versioned events + task state', () => {
   // Incident-D fix (bash task is_backgrounded gating): both sides must carry
   // the isBackgrounded field end-to-end — task-state entry, the running-count
   // exclusion, and the sticky set-from-patch in applyTaskEvent. Without this,
-  // one side could silently drop the gating exclusion (incident 07fffbe5
+  // one side could silently drop the gating exclusion (incident ab0132cd
   // reopening) while this whole describe block stayed green.
   it('daemon: declare isBackgrounded on the task-state entry (object literal in applyTaskEvent)', () => {
     const re = /isBackgrounded:\s*isBackgrounded\s*\|\|\s*undefined/
@@ -361,7 +361,7 @@ describe('durable-cron death-funnel strip', () => {
 describe('control_cancel_request pendingCtrl clear', () => {
   const standaloneSrc = readFile(path.join(ROOT, 'src/providers/daemon-standalone.ts'))
 
-  // Incident a172ce49: the CLI withdraws a pending can_use_tool via
+  // Incident ab0054cd: the CLI withdraws a pending can_use_tool via
   // control_cancel_request (turn abort / restart). Without these two pieces the
   // daemon's pendingCtrl stays set forever → snapshot waiting=true → permanent
   // amber "Waiting" badge + an unanswerable permission card in the UI.

@@ -19,7 +19,7 @@ const existing = '/home/walnut/.local/share/open-walnut/daemon/versions/walnut-d
 const RM = `rm -rf ${remote}`
 
 // The upload, tail and install cases pin the plain service's lines: the chunks, the tail and the
-// detached runner are the same under the launcher, whose words (on by default since 2026-11-24, the
+// detached runner are the same under the launcher, whose words (on by default, the
 // experiment service_launcher) have their own cases in "the host's mode on the update line".
 let launcherEnv: string | undefined
 beforeEach(async () => {
@@ -207,8 +207,8 @@ describe('managed daemon upload and update', () => {
     expect(l.calls).not.toContain(RM)
   })
 
-  // 2026-11-18: home-pc's link carried about 30 KB/s and dropped every few minutes; each try
-  // began again from the first chunk, so a 30 MB daemon never got there.
+  // On a slow link that drops often, a try that begins again from the first chunk may never deliver
+  // a large daemon, so each try must resume from the chunks the host already holds.
   it('a try after a dropped or refused one sends only the chunks the host does not hold yet', async () => {
     const first = lab('service')
     await expect(updateRemoteDaemonService({ binary }, version, first)).rejects.toThrow('busy')

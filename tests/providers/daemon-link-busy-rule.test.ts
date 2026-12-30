@@ -1,9 +1,9 @@
 /**
  * Every liveness closer of DaemonConnection asks the one "still sending" rule before it closes a
- * link or counts a miss toward closing it. 2026-11-23: the read probe kept clouddev up while an
- * upload went out, and the quiet check (host_exec's) closed it 2 s later, because only the read
- * probe asked; a read probe also closed clouddev while olddev's 34 MB update filled the one
- * walnut-net both ride. A new closer that does not ask fails here.
+ * link or counts a miss toward closing it. If only the read probe asks, the quiet check
+ * (host_exec's) can close a link that is still sending an upload. A large transfer to one host can
+ * also fill the walnut-net it shares with another host, so a silent link there is not a dead one.
+ * A new closer that does not ask fails here.
  *
  * The closers are found in the source: every `this.dropSilentLink(` call and every miss count
  * (`_missedPongs += 1`). Each must sit after a `busySending(` call in the same method, or (the
@@ -51,7 +51,7 @@ describe('the one busy rule for every liveness closer', () => {
   it('the read probe, the quiet check and the ping loop share busySending, not a rule of their own', () => {
     expect(SRC).toMatch(/const sending = this\.busySending\(kind\)/)
     expect(SRC).toMatch(/this\.busySending\('ping'\)/)
-    // The old read-only exemption is gone.
+    // No exemption for the read probe alone: the rule covers every kind.
     expect(SRC).not.toMatch(/kind === 'read' && this\.sentOnLinkWithin/)
   })
 })

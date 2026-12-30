@@ -1,8 +1,8 @@
 /**
  * One daemon, two names, one bridge name. A real DaemonConnection per alias over a real WebSocket
- * to ONE MockDaemon (both hellos name the same process). 2026-11-20: each link pushed its own
- * alias, the daemon's bridge took the name of the link that pushed last (`newdev`, found in
- * ~/.ssh/config), and with the Mac asleep the phone found `clouddev` unreachable.
+ * to ONE MockDaemon (both hellos name the same process). Every link must push the same alias: the
+ * daemon's bridge takes the name pushed last, so if each link pushed its own, a name found in
+ * ~/.ssh/config could replace the configured one and leave that host unreachable via the bridge.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { MockDaemon } from '../helpers/mock-daemon.js'
