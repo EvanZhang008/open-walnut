@@ -1121,9 +1121,9 @@ interface SearchResultRow {
   stringScore?: number
   semanticScore?: number
   matchedTags?: string[]
-  /** Folder whose NAME matched the query (query "dairy" → "Areas/Journal/Dairy"). */
+  /** Folder whose NAME matched the query (query "roses" → "Projects/Garden/Roses"). */
   folderMatch?: string
-  /** Section heading that matched the query (query "sin" → "SIN"). */
+  /** Section heading that matched the query (query "rye" → "RYE"). */
   headingMatch?: string
 }
 
@@ -1169,7 +1169,7 @@ function cleanSnippetText(s: string): string {
 
 // ── Token-aware snippet + highlight ─────────────────────────────────────────
 //
-// A multi-word query ("canada non resident tax") almost never occurs in a note
+// A multi-word query ("garden spring seed list") almost never occurs in a note
 // as a contiguous phrase, so a whole-query indexOf produced NO window and NO
 // highlight for most real queries — rows fell back to the note's opening line
 // (often its own title, which the FE then hides as an echo). The unit of
@@ -1336,7 +1336,7 @@ const BIG = 1_000_000
 
 /**
  * Semantic-only relevance floor + cap. The index happily returns low-score noise
- * ("Shoping", "Post office" for query "dental") which made search feel broken.
+ * ("Shelf labels", "Oven timer" for query "garden") which made search feel broken.
  * We keep semantic hits that either (a) ALSO matched as a string (matchType
  * 'both', no floor) or (b) clear the floor; and we cap how many semantic-ONLY
  * rows survive so the list isn't flooded with weak matches.
@@ -1667,10 +1667,10 @@ async function performNotesSearchInner(opts: {
     // Cap semantic-only rows so weak matches don't flood the list, while never
     // touching exact/both hits (they're all kept, up to the overall limit).
     //
-    // FOLDER-only rows get their own cap for the same reason: query "journal"
-    // matches 233 notes under Areas/Journal/, and listing 30 date-named children
-    // buries every other kind of match. The folder ROW above already says "233
-    // notes" and opens the folder, so a handful of samples is enough. A note that
+    // FOLDER-only rows get their own cap for the same reason: query "garden"
+    // can match hundreds of notes under Projects/Garden/, and listing them all
+    // buries every other kind of match. The folder ROW above already shows the
+    // note count and opens the folder, so a handful of samples is enough. A note that
     // ALSO matched by title/body/semantics is not folder-only and is never capped.
     const capped: SearchResultRow[] = []
     let semanticOnly = 0

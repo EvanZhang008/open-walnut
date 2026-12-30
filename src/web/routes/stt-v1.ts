@@ -58,11 +58,10 @@ function sendError(res: Response, status: number, code: string, message: string)
  * The engine's failure, in words a phone can show.
  *
  * The iOS app renders this string verbatim in a TWO-LINE caption above the
- * composer. It used to be the engine's raw stderr, and a real screenshot from
- * the simulator (2026-08-31) showed the composer displaying
- * "Voice unavailable: Command failed: ffmpeg -y -i /var/folders/ph/qftcnrr…" —
- * forty lines of ffmpeg build configuration, truncated mid-path, as the entire
- * explanation for a recording the app was holding on to.
+ * composer, so it must never be the engine's raw stderr. That text starts with
+ * "Command failed: ffmpeg -y -i <temp path>" and continues with the ffmpeg build
+ * configuration; cut to two lines, it explains nothing about a recording the
+ * app is still holding on to.
  *
  * Two rules, no status or code change (the frozen v1 shape is untouched, and the
  * raw text still goes to the server log where it is actually useful):

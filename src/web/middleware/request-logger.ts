@@ -69,7 +69,7 @@ declare global {
 
 /**
  * A path segment that is an identifier, not part of the route template:
- * UUIDs, hex ids, walnut ids like `ms4utt4g-1bc6`, numeric ids. Heuristic:
+ * UUIDs, hex ids, walnut ids like `mab097cd-a097`, numeric ids. Heuristic:
  * pure number, or ≥8 chars containing ≥2 digits. Route WORDS with a version
  * suffix (`notes-v2`, `search-memory-v1`) have only ONE digit and stay intact;
  * real ids always carry several. Errs toward collapsing — one id per request

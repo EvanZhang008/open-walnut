@@ -53,9 +53,9 @@ export async function resolveTerminalRoute(host: string): Promise<TerminalRoute>
   if (iso.mode === 'isolated') TEST_SERVER_TERMINAL_HOSTS.add(host)
   if (overLink) return { via: 'link', link: overLink }
   // An SSH host whose daemon is connected with terminal streams rides that connection too: the
-  // daemon's tunnel is already up, while a fresh ssh login may not be (2026-11-19: newdev's
-  // sessions and previews ran over its daemon's tunnel while every new `ssh newdev` was refused,
-  // so only its Terminal failed). A test server keeps ssh: its own dirs there are ssh's.
+  // daemon's tunnel is already up, while a fresh ssh login may be refused. Without this, the
+  // host's sessions and previews would keep working over the tunnel and only its Terminal would
+  // fail. A test server keeps ssh: its own dirs there are ssh's.
   if (iso.mode === 'shared' && await daemonRunsTerminals(host)) return { via: 'link', link: 'ssh-tunnel' }
   return { via: 'ssh', target: linkTarget(host, config) }
 }
@@ -84,8 +84,8 @@ export function terminalControlSocket(host: string): string {
 
 /**
  * SSH ControlMaster args shared by the dtach probe/provision AND the terminal
- * spawn for a host. WHY: a fresh SSH connection to a remote dev host behind a
- * proxy can cost 2-21s (highly variable). Without muxing, the probe pays that
+ * spawn for a host. WHY: a fresh SSH connection to a remote host behind a
+ * proxy can take many seconds (highly variable). Without muxing, the probe pays that
  * once and the spawn pays it AGAIN moments later. With a shared ControlPath the
  * probe establishes the master connection and the spawn reuses it instantly
  * (ControlPersist keeps it warm). Same pattern the session daemon uses.

@@ -16,7 +16,7 @@
 // matchAll — which clones per spec) live in this file.
 const ENTITY_REF_RE = /<(task|session|project|source)-ref\s+id="([^"]*)"(?:\s+label="([^"]*)")?\s*\/?>/g
 
-/** Legacy bracket ref: [mr9i88ys-87a4|Some Label] → Some Label. */
+/** Legacy bracket ref: [mab094cd-a094|Some Label] → Some Label. */
 const LEGACY_REF_RE = /\[([a-z0-9]{7,10}-[a-f0-9]{4})\|([^\]]+)\]/g
 
 /**

@@ -19,7 +19,7 @@
  * see the LATENCY CONTRACT in src/core/session-projection.ts. Anything the
  * replica does THROUGH this bridge (e.g. a session launch) must be seeded
  * locally (src/core/sessions/launch-seed.ts) rather than waiting for the
- * projection to echo it back (2026-08-07: missing seed = 404 storm on
+ * projection to echo it back (a missing seed means repeated 404s on
  * every just-launched session).
  */
 
@@ -202,10 +202,10 @@ const bridgeWaiters = new Map<string, Set<(connected: boolean) => void>>()
  * is always the LATEST loss of a link this process actually had — never an
  * invented duration on a freshly restarted replica.
  *
- * Exists because "no live bridge" alone is not actionable: the 2026-09-17 report
- * was a laptop asleep with the lid shut (deep sleep, ~45s dark-wake windows,
- * holes of 8 to 15 minutes), and the phone's error read exactly like a 2-second
- * redial hole. Naming the duration is what tells the user to open the lid.
+ * Exists because "no live bridge" alone is not actionable: a host in deep sleep
+ * wakes only for short windows and can be unreachable for minutes at a time,
+ * which without a duration reads exactly like a brief redial hole. Naming the
+ * duration is what tells the user to wake the host.
  */
 const bridgeLossAt = new Map<string, number>()
 

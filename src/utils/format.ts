@@ -2,14 +2,14 @@ import crypto from 'node:crypto';
 
 /**
  * Words a sentence period follows ("<what failed>: <why>. <next>"), their own end stop and trailing
- * space dropped: a message that already ends in a period never reads "id.." (2026-11-25: an engine
- * switch said "retry task_start with the same id.. The task stays on Claude.").
+ * space dropped: a message that already ends in a period never reads "id.." when the next sentence
+ * is joined to it ("retry with the same id.. The task is unchanged.").
  * tests/utils/clause-guard.test.ts keeps every such join in src going through here.
  */
 export function clause(text: unknown): string {
   // As `${text}` reads it (undefined, an Error and the rest), then its end stop dropped. A loop from
   // the end, not /[.\s]+$/: that regex retries from every dot or space, quadratic on a long run of
-  // them in the middle of outside text (100k characters took 14 to 23 s).
+  // them in the middle of outside text (many seconds for 100k characters).
   const s = String(text);
   let end = s.length;
   while (end > 0 && isStopOrSpace(s.charCodeAt(end - 1))) end--;
@@ -71,7 +71,7 @@ export function shortDate(isoString: string): string {
  * dropped — the registry's `remote_list` alias remembers the full display name
  * so pushes keep landing in the same remote list).
  *
- * "Work / VPA" → "VPA";  "A / B / C" → "B / C";  "personal" → "Personal".
+ * "Garden / Seed List" → "Seed List";  "A / B / C" → "B / C";  "personal" → "Personal".
  *
  * NOTE: this is the raw split only. Sync pulls must go through
  * `routePulledListToProject` so the retired grouping names route to Inbox.
@@ -80,7 +80,7 @@ export function parseProjectFromListName(listDisplayName: string): string {
   const sep = ' / ';
   const raw = (listDisplayName ?? '').trim();
   const idx = raw.indexOf(sep);
-  // Trim the extracted segment too: "Work / VPA " must yield "VPA", not "VPA ".
+  // Trim the extracted segment too: "Garden / Seed List " must yield "Seed List", not "Seed List ".
   // The registry trims on insert but JS-side lookups compare lowercase WITHOUT
   // trimming, so a trailing space here made a task invisible in its project lane
   // and re-dirtied the delta-pull catch-up on every sync tick.
@@ -108,7 +108,7 @@ export function isLegacyInboxGroup(name: string): boolean {
  * the v4→v5 migration routes the degenerate legacy groups to Inbox — 'Quick
  * Start' under ANY category, and the 'Inbox' category itself (see
  * `promoteLegacyGroup` in src/core/task-db.ts). The remote lists still carry
- * those names ("Passion / Quick Start", "Inbox / Quick Start", "Inbox"), so a
+ * those names ("Garden / Quick Start", "Inbox / Quick Start", "Inbox"), so a
  * pull that only split the name would re-create 'Quick Start'/'Inbox' as real
  * projects and its catch-up pass would rewrite `project='Quick Start'` back onto
  * the migrated tasks — i.e. sync would silently undo the migration. The two

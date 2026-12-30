@@ -1,18 +1,16 @@
 /**
- * Chunked bundle push — the big-push channel that survives hostile networks.
+ * Chunked bundle push: the big-push channel that survives unreliable networks.
  *
- * Why this exists (2026-08-22, T60/T65): endpoint-security network filters on
- * some client machines corrupt long sustained TLS uploads. A `git push` of a
- * pack past a few dozen MB dies mid-stream with "SSL bad record mac" while
- * a 25MB push sails through — and the killed receive-pack strands a quarantine
- * dir on the hub every time (the disk-fill debris chain). Controlled
- * experiment: the same 250MB pack pushed locally on the hub box succeeds, so
- * the server is healthy; the wire from the client is the problem, and it is
- * not something we can configure away on machines we don't administer.
+ * Why this exists: some network paths between a client and the hub break long
+ * sustained TLS uploads. A `git push` of a large pack can then die mid-stream
+ * with "SSL bad record mac" while a small push succeeds, and each killed
+ * receive-pack strands a quarantine dir on the hub, which fills the disk over
+ * time. The fault is on the wire, not in the server, so server settings cannot
+ * fix it and the transfer itself has to tolerate it.
  *
- * The daemon deployer solved the identical problem long ago: split the payload
- * into small pieces, one HTTP request per piece — filters that murder a long
- * stream leave short requests alone. This route brings that to git sync:
+ * The daemon deployer uses the same approach: split the payload into small
+ * pieces, one HTTP request per piece, because short requests get through where
+ * a long stream is cut. This route brings that to git sync:
  *
  *   client: git bundle create <tmp> ^<remote-tip>.. main   (self-contained delta)
  *           split into CHUNK_BYTES pieces

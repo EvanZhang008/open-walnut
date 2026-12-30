@@ -3,8 +3,8 @@
  * into an absolute file under the vault root for the `/api/notes-v2/attachment`
  * route (defined in notes-v2.ts) to stream.
  *
- * Why a notes-owned endpoint (not /api/local-image): local-image.ts is owned by
- * another session and only allows png/jpg/jpeg/gif/webp (no PDF). The notes
+ * Why a notes-owned endpoint (not /api/local-image): local-image.ts is a
+ * separate contract and only allows png/jpg/jpeg/gif/webp (no PDF). The notes
  * attachment route serves ONE contract for all attachment types so the editor's
  * embed node never has to branch on file type or know where files physically
  * live — it just sends the raw `![[...]]` inner text.
@@ -17,16 +17,16 @@
  *      means that path first.
  *   1. Exact vault-relative path       `![[Areas/x/_attachment/Foo.png]]`
  *   2. Same, after stripping a legacy `Notion/` vault root that no longer exists
- *   3. LONGEST MATCHING PATH SUFFIX    `![[Notion/Areas/Records/_attachment/Untitled 5.png]]`
- *      → the file whose vault path ends with `Records/_attachment/Untitled 5.png`,
+ *   3. LONGEST MATCHING PATH SUFFIX    `![[Notion/Areas/Garden/_attachment/Untitled 5.png]]`
+ *      → the file whose vault path ends with `Garden/_attachment/Untitled 5.png`,
  *      else `_attachment/Untitled 5.png`, else the bare `Untitled 5.png`.
  *   4. Ambiguity tiebreak: prefer the candidate physically NEAREST the embedding
  *      note (longest shared directory prefix with `noteDir`), then a hit inside
  *      an `_attachment/` folder, then the shallowest path, then lexicographic
  *      (so the answer is deterministic run to run).
  *
- * Why suffix matching and not basename matching (the 2026-08 bug): this vault
- * has 51 image basenames that exist in more than one folder (`Untitled 5.png`
+ * Why suffix matching and not basename matching: a vault can
+ * hold many image basenames that exist in more than one folder (`Untitled 5.png`
  * lives in SEVEN different `_attachment/` dirs, all different pictures). The old
  * code threw away every path segment and matched the basename alone, so an embed
  * naming its folder explicitly still got whichever copy the directory walk

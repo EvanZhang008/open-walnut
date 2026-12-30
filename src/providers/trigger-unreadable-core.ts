@@ -1,9 +1,9 @@
 /**
- * A trigger check that could not read what it watches (2026-12-20: a sign-in on a dev host expired
- * at 04:00 UTC, and for twelve hours every check that read code reviews or a prod dashboard there
- * printed `{"fire": false}`. Each looked like "nothing changed"; none had read anything.)
+ * A trigger check that could not read what it watches. When a sign-in on a host expires, a check
+ * that needs it can read nothing; if it then prints `{"fire": false}`, that looks the same as
+ * "nothing changed", so the failure stays hidden.
  *
- * Scripts stayed quiet on purpose: five errors in a row stop a trigger, and a trigger stopped over
+ * Reporting a script error is no way out: five errors in a row stop a trigger, and one stopped over
  * an expired sign-in does not come back when the sign-in does. So the contract has a third answer
  * besides fire and quiet: `{"fire": false, "unreadable": "<why>"}`. It is reported as an error ("could
  * not read: <why>"), never counts toward the stop, keeps the script's cursor, and tells the trigger's

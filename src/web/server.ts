@@ -1049,12 +1049,10 @@ let exitDiagnosticsInstalled = false
  *     registered only after `await startServer()` RESOLVED. A `kill -15` landing
  *     in that window — exactly what every dev-prod.sh deploy sends to the
  *     outgoing listener — was logged as "SERVER EXIT: SIGTERM" and then ignored.
- *   - Result measured on 2026-08-09: 62 unkillable servers, median survival 107
- *     minutes past their own SIGTERM, peak 43 alive at once, each running its own
- *     health monitor, cron, git auto-commit and plugin polling. Load average
- *     reached 94 on 14 cores; macOS then SIGTERM/SIGKILLed the user's GUI apps
- *     and relaunched the login session — experienced as "all my applications
- *     suddenly quit with no warning".
+ *   - A server that ignores its SIGTERM lives on beside its successors, each
+ *     running its own health monitor, cron, git auto-commit and plugin polling.
+ *     Enough of them overload the machine, and macOS can then SIGTERM/SIGKILL
+ *     unrelated GUI apps and relaunch the login session.
  *
  * So: handlers first, always fatal by default, graceful only when an owner has
  * explicitly armed itself via armGracefulSignalExit(). Idempotent — repeated
@@ -1606,16 +1604,16 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
 
   // FIRST, before any await: install exit diagnostics + always-fatal SIGTERM/
   // SIGHUP handlers. A `kill -15` during the multi-second boot below must kill
-  // this process — a boot-window signal that gets logged and ignored is how 43
-  // unkillable servers accumulated and starved the machine on 2026-08-09.
+  // this process — a boot-window signal that gets logged and ignored lets
+  // unkillable servers accumulate and starve the machine.
   installExitDiagnostics()
 
   // A server on a copy of the person's data (an ephemeral server, a snapshot the ephemeral launcher
   // marked) holds his accounts with their live credentials: every door that reaches one
   // (mail, calendar, push, trackers, plugins, MCP writes, the data repo, the companion) stays closed
   // for its whole life, whatever the permit says (core/leader/switch/doors.ts closeAccountDoors).
-  // Decided again on every boot, before anything syncs, sends or marks (2026-11-27: an ephemeral
-  // server's Mail page marked the person's real Gmail messages read).
+  // Decided again on every boot, before anything syncs, sends or marks: opening the Mail page
+  // of an ephemeral server must not mark messages read in the live mailbox.
   {
     const { accountIsolationReason } = await import('../core/remote-sync-isolation.js')
     // A data dir copied by hand on this machine, served by a plain `walnut web` while the original runs too.
@@ -4040,17 +4038,15 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
     // tsup inlines this into both dist/web/server.js and dist/cli.js,
     // so import.meta.url varies per bundle — walk up to find dist/web/static/.
     const staticDir = resolveStaticDir(import.meta.url)
-    // The static root can DISAPPEAR under a running server, and it has now done
-    // so TWICE in one evening (2026-09-02). Deploys boot from a staged copy under
+    // The static root can DISAPPEAR under a running server.
+    // Deploys boot from a staged copy under
     // TMPDIR; anything that cleans that temp space — another deploy's reap, an OS
     // sweep, a stray rm — takes the web app down while cli.js keeps running from
     // memory. So /api/config and every route stay green while `/` and each hashed
-    // asset answer ENOENT. The first occurrence lasted four hours and reached the
-    // user as "the Mac app is laggy", never as "the app is broken", because open
-    // windows kept running their in-memory bundle with every lazy chunk and image
-    // gone.
+    // asset answer ENOENT. The failure is easy to miss, because open windows keep
+    // running their in-memory bundle with every lazy chunk and image gone.
     //
-    // Two independent answers, because detection alone was not enough: keep a
+    // Two independent answers, because detection alone is not enough: keep a
     // DURABLE mirror outside the temp volume and serve it behind the primary,
     // and say loudly when the primary breaks. The mirror is best effort in every
     // failure mode — if it cannot be made, behaviour is exactly what it was
@@ -5980,7 +5976,7 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
     // A permission request cannot outlive its CLI process, but until the
     // control_cancel_request handler existed nothing cleared the persisted
     // copy on dead sessions — leaving permanent "Waiting" badges and
-    // unanswerable cards (incident a172ce49; 28 stale rows found). Runs after
+    // unanswerable cards (incident ab0054cd; 28 stale rows found). Runs after
     // listen, best-effort, off the startup critical path.
     // -- …then expire the NOTIFICATION half of those same dead requests --
     // The record-side clear above always left the durable notification
@@ -6564,7 +6560,7 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
     streamingPhaseChecked.add(sessionId)
     void (async () => {
       try {
-        // Guard (incident 10e7df54): a daemon REPLAY delta must never raise the phase.
+        // Guard (incident ab0007cd): a daemon REPLAY delta must never raise the phase.
         // After a server restart the fresh session object has an empty stream-dedup set,
         // so replayed deltas pass upstream dedup and land here looking like live output —
         // in that incident one raised WAIT back to IN_PROGRESS on a session
@@ -6761,8 +6757,8 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
         sendStreamEvent(sessionId, event.name, event.data)
         // Agent blocked on a human decision → the task goes red NOW
         // (session:awaiting-human → NEED_ACTION), not when the turn ends.
-        // 2026-08-18 user call: permission / AskUserQuestion / plan approval
-        // all mean "agent 完事要等" — same handed-back semantics as a result.
+        // Permission / AskUserQuestion / plan approval all mean the agent cannot
+        // go on without a human, so they hand the task back just as a result does.
         // Auto-approved prompts never reach this branch (bypass auto-allow and
         // ACP full-access answer before the bus emit). The 60s re-emit lands
         // here again but applySessionPhase no-ops on NEED_ACTION.
@@ -6989,15 +6985,14 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
           // streaming, gone when done" class → auto-incident.
           // Subagent-lane blocks (parentToolUseId set) are EXCLUDED: their
           // transcript persists to a separate subagents/agent-<id>.jsonl, so
-          // they are never in THIS session's history — checking them produced
-          // 49-id false VIOLATIONs on every background-agent turn (0b253ffe).
+          // they are never in THIS session's history, and checking them would
+          // report false VIOLATIONs on every background-agent turn.
           // Replies of only card lines are left out (streamedTextIdsToCheck): history draws no
           // row for them by design.
           // None for a turn end heard late (BusEvent.late: a host's facts read back after its link
           // returned, or a stand-down's held end said at its deadline): the check is a sentinel only,
-          // and its whole-history read 15 s later came once per such end, all at once after a wake.
-          // 2026-12-16 18:10Z, the Mac: 59 late ends after a wake, then 8 whole-history reads of their
-          // sessions began within one second, 15 s on (tests/web/late-turn-end-work.test.ts).
+          // and its whole-history read 15 s later would come once per such end, all at once after a wake
+          // (tests/web/late-turn-end-work.test.ts).
           if (event.name === 'session:result' && !event.late) {
             // A copy of the list: the buffer is cleared after this turn, and the import is async.
             const blocks = sessionStreamBuffer.getSnapshot(sid).blocks.slice()
@@ -7419,12 +7414,11 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
         // Detached (run_in_background) command still working: the reply was
         // delivered (real turn-over — triage and session:ended proceed as
         // normal below) but the agent is NOT done, so the task must not flip
-        // NEED_ACTION (user decision 2026-08-28, inc-1787893885321). The
+        // NEED_ACTION, which would ask for attention while work still runs. The
         // runner's followup-closure applies the final flip when the last
         // detached task drains.
-        // Same rule for an armed ScheduleWakeup (user decision 2026-09-01,
-        // inc-1788284320937): the model ended its turn only to be re-invoked
-        // by the timer — the fired turn that does NOT re-arm hands back.
+        // Same rule for an armed ScheduleWakeup: the model ended its turn only to be
+        // re-invoked by the timer. The fired turn that does NOT re-arm hands back.
         // An ACP turn the model's safeguards refused ends "clean" (stopReason refusal): while the
         // safeguard switch moves the session, its task keeps its phase (sessions/safeguard-switch.ts).
         if (turnKept) log.session.info('session result phase held: Walnut continues this turn', { sessionId, taskId, reason: takenBy })
@@ -7434,7 +7428,7 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
             // turnGen threads the emitting session's turn generation into the
             // stale-result gate: by the time this flip runs (enrichment above adds
             // ~800ms) the CLI may already be running the NEXT turn (incident
-            // ed347bde). Undefined on non-CLI emitters → gate fails open.
+            // ab0152cd). Undefined on non-CLI emitters → gate fails open.
             // A death the runner reports as the turn's end says so: restart recovery may hold it.
             await applySessionPhase(taskId, 'session:result', 'server.ts:session-result', { sessionId, turnGen, ...(processDied ? { processAlive: false } : {}) })
           } catch (err) {

@@ -207,10 +207,10 @@ export function buildTriggerMessage(
  * A clock routine's run: the routine's prompt, and the slot it stands for, so the session sees
  * one shape whether the server's timer or a host's daemon kept the clock
  * (note="scheduled"; the console's card reads it as "Routine ran on schedule").
- * The slot is said in the routine's own zone with its date (2026-11-28: a daily 20:00 reflection
- * delivered to a session on a sleeping Mac ran its turn 1h44m later, read "today" from another
- * timestamp in its context and skipped the day as already done). A run delivered long after its
- * slot (no session was live on the host and the Mac was away) says so too; the note stays `scheduled`.
+ * The slot is said in the routine's own zone with its date: a turn can run long after its slot (the
+ * host was asleep), and without the date the session can read "today" from another timestamp in its
+ * context and skip the day as already done. A run delivered long after its slot (no session was live
+ * on the host and the host was away) says so too; the note stays `scheduled`.
  */
 export function buildScheduledMessage(
   name: string,

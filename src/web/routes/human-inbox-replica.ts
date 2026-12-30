@@ -221,10 +221,10 @@ function deliveringStatus(result: Record<string, unknown>): number {
 /**
  * POST /human-inbox/:id/{human-reply,answer} on the companion.
  *
- * 2026-11-05: the user answered a letter by voice on the phone while the Mac was away;
- * this route only relayed, answered `503 bridge_offline` in 1 ms, and the reply reached the
- * Mac 1h45m later when the phone resent its draft. Now the Mac is asked first, as before,
- * and every answer it gives (its refusals included) is passed through unchanged. When the
+ * A reply must be accepted while the Mac is unreachable: a route that only relays answers
+ * `503 bridge_offline`, and the reply then waits until the client resends its draft. So the
+ * Mac is asked first, and every answer it gives (its refusals included) is passed through
+ * unchanged. When the
  * Mac provably did not take the request (no bridge, a daemon with no server behind it, a
  * Mac too old for the action), the turn goes into the companion's journal (`inbox-reply`,
  * core/companion-journal.ts journalInboxReply) and the answer is the Mac's own shape:

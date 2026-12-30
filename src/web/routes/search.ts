@@ -162,16 +162,16 @@ async function threadsMeaningPending(): Promise<PartialNote | null> {
 async function searchHere(req: Request, res: Response, next: NextFunction, partial: PartialNote | null): Promise<void> {
   // The search box drops the request it typed past (web/src/hooks/useTaskSearch.ts aborts it): its
   // lanes not yet asked are not asked, and its reads still queued for the index's search worker leave
-  // the queue, so the request he types now does not wait behind them.
+  // the queue, so the request being typed now does not wait behind them.
   const dropped = new AbortController()
   res.on('close', () => { if (!res.writableFinished) dropped.abort() })
   // Gone already, while the route awaited what came before this (its imports, the thread switch).
   if (res.destroyed && !res.writableFinished) dropped.abort()
   try {
     const q = (req.query.q as string) ?? ''
-    // `type` (singular) is accepted as an alias: it was silently ignored for
-    // months and every caller who guessed the param name got the default lanes
-    // with no signal anything was wrong (the 2026-08-15 star-system hunt).
+    // `type` (singular) is accepted as an alias: if it were ignored, a caller
+    // who guesses that param name would get the default lanes with no signal
+    // that anything is wrong.
     const typesParam = (req.query.types ?? req.query.type) as string | undefined
     let types: SearchType[] | undefined
     if (typesParam) {

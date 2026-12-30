@@ -296,18 +296,18 @@ async function runAction(action: string, body: Body): Promise<Record<string, unk
       const argv = ['git', '-C', repository, 'push', 'origin', `HEAD:refs/heads/${branch}`]
       const command = argv.join(' ')
       const context = JSON.stringify({
-        argv, command, commitSha: 'da21d9c6ebf95b2d1003c6af76bb17894603c207', cwd: repository, localRef: `refs/heads/${branch}`,
+        argv, command, commitSha: 'abc1234def5678abc1234def5678abc1234def56', cwd: repository, localRef: `refs/heads/${branch}`,
         operation: 'push', remote: 'origin', remoteRef: `refs/heads/${branch}`, repository, version: 'walnut-git-operation-v1',
       })
       // A dialog fixture: its specs show several at once with nobody in a chat (single-use-fence.ts).
       // `fenced`: asked as the Git gate asks, through the fence (held while the person is away).
       const { _unfencedForFixture } = await import('../../core/approvals/single-use-fence.js')
       const make = () => createApproval({
-        what: `Push commit da21d9c to origin ${branch} in ${repository.split('/').pop()}`, detail: context, detailRole: 'technical',
+        what: `Push commit abc1234 to origin ${branch} in ${repository.split('/').pop()}`, detail: context, detailRole: 'technical',
         singleUse: true, outsideSwitch: true,
         requester: {
           host: str(body.host) ?? 'this computer', local: !str(body.host), taskId: str(body.taskId) ?? 't-fixture',
-          taskTitle: str(body.taskTitle) ?? 'Platform Lead', sessionId: str(body.sessionId) ?? 's-fixture', cwd: repository, command, identity: 'verified',
+          taskTitle: str(body.taskTitle) ?? 'Repaint the shed', sessionId: str(body.sessionId) ?? 's-fixture', cwd: repository, command, identity: 'verified',
         },
       })
       if (body.fenced === true) {

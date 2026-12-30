@@ -1,8 +1,8 @@
 /**
  * What a check says it must have told by a time: `"due": [{"id", "at", "what", "sign_in"?}]` in its
- * answer (2026-12-22: a watch's early reminder about an expiring sign-in was due at 17:44Z; the script
- * took an open letter about something else for its own and stayed quiet, and a quiet run reads as
- * "nothing to tell", so nobody knew the reminder was missing).
+ * answer. A quiet run reads as "nothing to tell", so a script that stays quiet by mistake (it takes an
+ * open letter about another subject for its own) would hide a missing reminder; `due` makes that gap
+ * visible.
  *
  * The script works `due` out from the facts it reads (an expiry, a date), never from whether it
  * believes it already told. Walnut judges that by itself (core/watch-guard/due.ts): the trigger fired

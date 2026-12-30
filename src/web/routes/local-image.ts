@@ -1,17 +1,17 @@
 /**
  * Serve image files referenced by absolute path.
  *
- * GET /api/local-image?path=/absolute/path/to/file.png[&host=clouddev]
+ * GET /api/local-image?path=/absolute/path/to/file.png[&host=box-one]
  *
  * An explicit remote `host` selects that machine, even when the path exists locally. The one
  * exception is a file in this server's own picture store (IMAGES_DIR): a picture a person sent is
  * saved there, the chat of a session on another host asks for it WITH that host, and it is served
- * from this disk (2026-12-11: asked of the host, which never had it, it answered 404).
+ * from this disk (the host never had the file, so asking it would answer 404).
  * The bytes come from its daemon and are cached in the REMOTE_IMAGES_DIR
  * mirror (with a .src.json sidecar recording their origin). Mirror hits are
  * revalidated against the remote mtime/size before serving, so an image the
- * session regenerated on the remote host shows its NEW bytes — the old
- * download-once behavior served the first version forever. A mirror slot whose
+ * session regenerated on the remote host shows its NEW bytes; a
+ * download-once cache would serve the first version forever. A mirror slot whose
  * download is still in flight is waited for, not answered with a 404.
  *
  * A row of a host session keeps the words its writer wrote (a history read never waits for a
@@ -25,8 +25,8 @@
  *
  * Freshness: responses carry `Cache-Control: no-cache` + a strong ETag. The
  * browser revalidates each render and gets a bodyless 304 unless the bytes
- * actually changed — the previous `max-age=3600` made the BROWSER pin stale
- * bytes for an hour even after the server had fresh ones.
+ * actually changed; a `max-age=3600` would make the BROWSER pin stale
+ * bytes for an hour even after the server has fresh ones.
  *
  * Security:
  * - Extension whitelist (png, jpg, jpeg, gif, webp) — no SVG (XSS risk)
@@ -201,7 +201,7 @@ localImageRouter.get('/', async (req: Request, res: Response, next: NextFunction
     if (!buffer && !planned && cachePath) buffer = await downloadToMirror(host as string, filePath, cachePath)
 
     // Auto-detect remote session images: /tmp/open-walnut/images/remote/<sessionId>/file.png
-    // The path is identical on the remote host (EKS MCP writes there directly).
+    // The path is identical on the remote host (a tool running on that host writes there directly).
     if (!buffer && !waitedOnPending && !planned && !remote && filePath.startsWith(REMOTE_IMAGES_DIR + '/')) {
       const relToRemote = filePath.slice(REMOTE_IMAGES_DIR.length + 1)
       const slashIdx = relToRemote.indexOf('/')
