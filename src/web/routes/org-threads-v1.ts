@@ -124,7 +124,7 @@ import { sendOwnAnswer } from '../middleware/coded-refusal-answer.js'
 import { keepsThreads, threadsForEveryTask, threadsLeader, threadsOnNow } from '../../core/org/keeps-threads.js'
 import { askThreadsOn, askThreadsServed, holdsAskThreadsOnly, isAskThread } from '../../core/org/ask-threads.js'
 import type { ThreadWhere } from '../../core/org/thread-where.js'
-import { carriedRows, elsewhereThread, poppedIndex, poppedOne, threadsPopUpOn, threadWhereItLives, watchedBelow, wheresFor } from '../../core/org/thread-popup.js'
+import { carriedRows, elsewhereThread, keptFromViewer, poppedIndex, poppedOne, threadsPopUpOn, threadWhereItLives, watchedBelow, wheresFor } from '../../core/org/thread-popup.js'
 import { checkRequestCalls, requestCallOf, requestDone, writeRequestCalls } from '../../core/org/request-call.js'
 import { requestResponseNow } from '../../core/org/request-response-switch.js'
 import { requestsField } from '../../core/org/requests-served.js'
@@ -499,7 +499,10 @@ orgThreadsV1Router.get('/tasks/:id/threads', fromCopyOr(leaderOnly), route(async
   const answerMax = positive(req.query.answer_max)
   const popUp = !closedOnly && !askOnly && await threadsPopUpOn()
   const popped = popUp ? (await poppedIndex({ onlyViewer: task.id, answerable: true, reader: 'above-list' })).byViewer.get(task.id) ?? [] : []
-  const below = popUp && view.carried.length ? [...popped, ...await carriedRows(view.carried, popped, { answerable: true })] : popped
+  const listedBelow = popUp && view.carried.length ? [...popped, ...await carriedRows(view.carried, popped, { answerable: true })] : popped
+  // His page lists what a task kept local below asks him; an agent's read leaves it out (thread-popup.ts keptFrom).
+  const keptBelow = callerSidOrOutside(req) !== undefined && listedBelow.length ? await keptFromViewer(task.id) : null
+  const below = keptBelow ? listedBelow.filter((t) => !keptBelow(t.owner.task_id)) : listedBelow
   // Judged over ALL the node's threads and the ones below (an answer shared with a closed thread
   // counts). `shown`: his list holds it (thread-view.ts listedForHim). `counted`: it waits on him
   // (thread-groups.ts threadsForHim), the rule `user_status.threads` and `shown_count` count by, so
@@ -727,6 +730,9 @@ orgThreadsV1Router.get('/tasks/:id/threads/:thread', fromCopyOr(leaderOnly), rou
     // A session reads any thread it may write (threadTask), but not the emptied record a merge left where the thread
     // went: its answer is what became of it (merged_from).
     const there = named ?? (named === null ? null : header(req, 'x-walnut-caller-sid') && !record ? await threadWhereItLives(task.id, id) : await elsewhereThread(task.id, id))
+    // An agent asks for a thread of a task kept local from this one: it is told that, and nothing of the thread.
+    // A task named on a thread handed to it reads it: the hand-off is the private task's own word.
+    if (there && callerSidOrOutside(req) !== undefined && !(there.thread.tasks ?? []).includes(task.id) && (await keptFromViewer(task.id))(there.node)) throw new RouteError(403, 'kept_private', `Thread ${id} is kept private by its task.`)
     if (there) {
       const carries = view.carried.find((c) => c.thread.id === id)?.carries
       const one = { ...await poppedOne(there), ...(carries ? { carries } : {}) }

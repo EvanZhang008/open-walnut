@@ -441,6 +441,9 @@ async function othersOf(nodeId: string, now: number): Promise<Others> {
     const view = await (await import('./node-view.js')).nodeThreadsView(nodeId, { reader: 'held' });
     rows = view.carried.length ? [...popped, ...await popup.carriedRows(view.carried, popped)] : popped;
   }
+  // His page lists what a task kept local asks him; its agent above is told none of it (thread-popup.ts keptFrom). A hand-off is the task's own word.
+  const kept = await popup.keptFromViewer(nodeId);
+  rows = rows.filter((t) => !t.owner || !kept(t.owner.task_id));
   const listed = new Set(rows.map((t) => t.id));
   rows = [...rows, ...(await handedToTask(nodeId)).filter((t) => !listed.has(t.id))];
   const shown = new Set(rows.map((t) => t.id));
@@ -530,8 +533,9 @@ export async function createdAnswerFor(taskId: string, thread: Pick<OrgThread, '
     const now = Date.now();
     const mine = await workOn(taskId);
     const rows: HeldRow[] = (await readThreads(taskId)).threads.filter((t) => !t.closed && !t.movedTo && !heldAsChat(t)).map((t) => rowOf(t, now, mine));
+    const kept = await (await import('./thread-popup.js')).keptFromViewer(taskId);
     for (const t of tasks) {
-      if (t.id === taskId) continue;
+      if (t.id === taskId || kept(t.id)) continue;
       const theirs = (await readThreads(t.id).catch(() => null))?.threads ?? [];
       const work = await workOn(t.id);
       for (const x of theirs) if (!x.closed && !x.movedTo && !heldAsChat(x)) rows.push(rowOf(x, now, work, { id: t.id, title: t.title }));
