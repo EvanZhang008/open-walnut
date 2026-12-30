@@ -58,6 +58,7 @@ import { encodeProjectPath } from '../../../src/core/session-history.js'
 import { buildSessionTranscript } from '../../../src/core/session-projection.js'
 import { tailReadOf, TAIL_WINDOW_STEPS } from '../../../src/core/sessions/transcript-tail-window.js'
 import { replyAsRead } from '../../../src/core/sessions/reply-as-read.js'
+import type { ReplyCardPlace } from '../../../src/lib/reply-card-places.js'
 import { transcriptRowsFromJsonl } from '../../../src/core/sessions/transcript-from-jsonl.js'
 import { HIDDEN_FROM_CHAT_MARK, SENT_BACK_FOR_LANGUAGE } from '../../../src/lib/hidden-from-chat.js'
 import { shownAcpMessages } from '../../../src/providers/acp-journal-projector.js'
@@ -118,7 +119,7 @@ const CASES = (JSON.parse(fs.readFileSync(path.join(ROOT, 'tests/fixtures/intern
 
 const REPLIES: WrittenReply[] = [...KNOWN, ...CASES.map((c) => ({ written: c.text }))]
 
-type Row = { role: string; text: string; kind?: string; cliError?: true; about?: string[]; aboutTagged?: true }
+type Row = { role: string; text: string; kind?: string; cliError?: true; about?: string[]; aboutTagged?: true; cards?: ReplyCardPlace[] }
 /** The rows that are a reply's words. */
 const replyRows = (rows: readonly Row[]): Row[] => rows.filter((r) => r.role === 'assistant' && !r.kind && !r.cliError)
 
@@ -164,6 +165,15 @@ describe('a reply row is the reply as a person reads it, whichever parser built 
     // Nothing else moved: the same rows of every kind, in the same order.
     const shape = (rows: readonly Row[]) => rows.map((r) => `${r.role}${r.kind ? `:${r.kind}` : ''}`)
     expect(shape(tail)).toEqual(shape(leader))
+  })
+
+  it('a reply with card lines says the same cards on both, each a run of its own row\'s text (lib/reply-card-places.ts)', () => {
+    const cards = (rows: readonly Row[]) => replyRows(rows).map((r) => r.cards)
+    expect(cards(leader).some((c) => c?.length)).toBe(true)
+    expect(cards(tail)).toEqual(cards(leader))
+    for (const r of replyRows(leader)) for (const c of r.cards ?? []) expect(r.text.slice(c.from, c.to).trim()).not.toBe('')
+    // A reply with none has no such field at all.
+    expect(replyRows(leader).some((r) => !('cards' in r))).toBe(true)
   })
 
   it('a tagged reply names the same tasks on both, and the about line is on neither row', () => {

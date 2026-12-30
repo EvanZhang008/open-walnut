@@ -3521,6 +3521,14 @@ directory on that host.
   `config.ui.show_hidden_lines: true` (resolved on the primary: unset is on where the server
   runs from its source checkout, off elsewhere; a replica leaves the key out while it is unset,
   and a client keeps what it last read); it is set with `PUT /api/v1/config/ui`.
+  `cards` (additive, 2026-12-29) rides an assistant text row whose reply answers threads, on every
+  read of this route: `[ { thread, from, to, also? } ]`, whose words are whose in this row's own
+  `text`. `from` and `to` are UTF-16 code units into `text` exactly as sent (after its trim and its
+  clip), `to` past the last unit; `also` (optional) lists the card's later runs `{ from, to }`, where
+  words of another card stand between. One entry per card, in the order they start; the text outside
+  every run is the reply's own. The card lines themselves are never in `text`. Absent on a reply that
+  names no thread, on one whose words cannot be placed, and from an older server: a client then draws
+  the reply plain. The companion's rows, read from a host's stream file, say the same.
   `injectedAfter` (additive, 2026-10-30) rides any row the CLI put lines in after
   (a loaded skill's text, a hook's added context, a continuation summary):
   `[ { kind: "skill" | "hook" | "context", label, text } ]`, drawn as one closed row each

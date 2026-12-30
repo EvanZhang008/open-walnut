@@ -60,6 +60,7 @@ import { sentBackReply, stopHookNote, asksWholeAgain } from '../../lib/hidden-fr
 import { sentFromOfHints, type SentFrom } from './sent-from.js'
 import { drainedSendIsAgent, joinedRun, mergedSendUuidsOf } from '../drained-sends.js'
 import { replyAsRead } from './reply-as-read.js'
+import { replyCardPlaces, type ReplyCardPlace } from '../../lib/reply-card-places.js'
 import { saidAloudRow } from './said-aloud-row.js'
 import { endsInWords } from '../../lib/turn-end-marker.js'
 import { replyMessagesOf, writtenTextOf, type ReplyBlock, type ReplyMessage } from './reply-messages.js'
@@ -86,6 +87,8 @@ export type TranscriptRow = InjectedCarrier & {
   /** A reply's row: the tasks its about line named (the line is off `text`), as the primary's row carries them. */
   about?: string[]
   aboutTagged?: true
+  /** A reply's row: the threads' parts of its `text`, as the primary's row says them (lib/reply-card-places.ts). */
+  cards?: ReplyCardPlace[]
 }
 
 export function transcriptFromJsonl(sessionId: string, main: string): Record<string, unknown> {
@@ -381,6 +384,8 @@ export function transcriptRowsFromJsonl(main: string, o: { cut?: boolean } = {})
       const reply = message.textAt === i ? replyAsRead(writtenTextOf(message)) : undefined
       if (reply?.text) {
         const said: TranscriptRow = { role: 'assistant', text: clip(reply.text), timestamp: times.of(i), ...(reply.about ? { about: reply.about, aboutTagged: true as const } : {}) }
+        const cards = replyCardPlaces(writtenTextOf(message), said.text)
+        if (cards) said.cards = cards
         textRow.set(message, said)
         // The rewrite of a reply sent back: that one stays out.
         sentBack = undefined

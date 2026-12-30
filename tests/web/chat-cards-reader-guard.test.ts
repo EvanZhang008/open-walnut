@@ -3,7 +3,8 @@
  * own readers, never a parser of their own, so the chat and the stored card never disagree on what a
  * part is. Read from the source: no file under web/src holds a card tag pattern of its own (a new one
  * fails here), the one splitter (src/lib/card-chat-pieces.ts) goes through the shared readers, and the
- * web client reaches it from one place.
+ * web client reaches it from one place. On the server one module does: it tells the phone, which has
+ * only a row's text, where the same cards stand in it (src/lib/reply-card-places.ts).
  */
 import { describe, expect, it } from 'vitest'
 import fs from 'node:fs'
@@ -43,9 +44,12 @@ describe('the chat\'s thread cards read a reply with the shared readers only', (
     expect(src).toContain('`<${CARD_TAG_NAME}`')
   })
 
-  it('only the web client imports the splitter: it reads with every switched attribute, as the live card', () => {
+  it('only the web client and the row\'s `cards` import the splitter: it reads with every switched attribute, as the live card, and writes nothing', () => {
     const importers = [...walk('src'), ...WEB].filter((f) => f !== 'src/lib/card-chat-pieces.ts' && /card-chat-pieces/.test(codeOf(f).join('\n')))
-    expect(importers.every((f) => f.startsWith('web/src/')), importers.join(', ')).toBe(true)
+    expect(importers.filter((f) => !f.startsWith('web/src/'))).toEqual(['src/lib/reply-card-places.ts'])
+    // Every builder of a transcript row says them through that one module.
+    const builders = walk('src').filter((f) => /\breplyCardPlaces\(/.test(codeOf(f).join('\n')) && f !== 'src/lib/reply-card-places.ts').sort()
+    expect(builders).toEqual(['src/core/session-projection.ts', 'src/core/sessions/transcript-from-jsonl.ts'])
   })
 
   it('the web client cuts a reply for its cards in one place, and draws it in the chat\'s message row', () => {

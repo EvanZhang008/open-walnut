@@ -95,6 +95,8 @@ import { cliAddedOf, walnutAddedOf, type CliAddedItem, type WalnutAddedItem } fr
 import { InjectedLines } from './sessions/transcript-injected.js'
 import { sendTargetRefs } from '../lib/send-targets.js'
 import { cutEnd } from './text-cut.js'
+import { rawTextOf } from '../lib/raw-reply.js'
+import { replyCardPlaces, type ReplyCardPlace } from '../lib/reply-card-places.js'
 import { EDGE_ROWS } from './sessions/turn-end-transcript.js'
 import { archiveHeadOf, noteTailWritten, saveTranscriptExportMemo, sourceUnchanged, tailDigest, tailSourcesOf, tailUnchanged, UNCHANGED_TAIL_REWRITE_MS, withConfirmedAge, type ArchiveHead } from './transcript-export-memo.js'
 import type { ReplyThread } from './org/reply-thread.js'
@@ -517,6 +519,9 @@ export interface ProjectedTranscriptMessage {
    *  left out of `text` (its status lines: history-parse `hidden`), which a developer's phone shows
    *  folded under the reply when `ui.show_hidden_lines` is on. */
   hidden?: string
+  /** Assistant text rows only (additive, 2026-12-29), on a reply that has any: whose words are whose
+   *  in this row's own `text` (UTF-16 offsets, lib/reply-card-places.ts), for a chat that draws thread cards. */
+  cards?: ReplyCardPlace[]
   /** Assistant text rows only (additive, 2026-12-02): this reply is the rewrite of one the turn-end
    *  reply-language check sent back (history-parse `sentBack`); the user never saw that one as a
    *  reply. An agent reading a task's history (task_history) counts this row, never the one before. */
@@ -1059,9 +1064,12 @@ async function buildSessionTranscriptNow(
     if (said) {
       messages.push({ ...said, timestamp: m.timestamp, ...(m.walnutMessageId ? { walnutMessageId: m.walnutMessageId } : {}) })
     } else if (text) {
+      const sent = opts?.full ? text : clipTranscriptText(text, opts?.live || wantRich ? 'live' : 'tail')
+      // The threads' parts of the very text sent (the slim tail too: a few numbers, on a reply with card lines only).
+      const places = m.role === 'assistant' && !lean ? replyCardPlaces(rawTextOf(m), sent) : undefined
       messages.push({
         role: m.role,
-        text: opts?.full ? text : clipTranscriptText(text, opts?.live || wantRich ? 'live' : 'tail'),
+        text: sent,
         timestamp: m.timestamp,
         // From the whole text, before the clip: an envelope cut short reads as prose.
         // An injected line that got here is a Walnut message the CLI delivered: read as one.
@@ -1076,6 +1084,7 @@ async function buildSessionTranscriptNow(
         ...(m.cliError ? { cliError: true as const } : {}),
         // What Walnut hid from the reply, for a developer's fold (rich reads only: the slim tail rides the bridge).
         ...(m.role === 'assistant' && wantRich && m.hidden ? { hidden: m.hidden } : {}),
+        ...(places ? { cards: places } : {}),
         ...(m.role === 'assistant' && m.sentBack ? { rewroteSentBack: true as const } : {}),
       })
     }
