@@ -176,7 +176,8 @@ test('a write the server refuses puts the count back and says so', async ({ page
   await page.route(`**/api/v1/tasks/${ids.lead}/threads/*`, async (route) => {
     if (route.request().method() !== 'PATCH') return route.continue()
     await new Promise((r) => setTimeout(r, 1_200))
-    await route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: { code: 'internal', message: 'disk full' } }) })
+    // A refusal the server means (4xx). A 5xx is sent again for 10 s and more before the count comes back (web/src/api/kept-writes.ts).
+    await route.fulfill({ status: 400, contentType: 'application/json', body: JSON.stringify({ error: { code: 'bad_input', message: 'refused by the test' } }) })
   })
   await card(page, d).getByTestId('org-thread-ack').click()
   await expect(badge(page)).toHaveAttribute('aria-label', threads(String(before - 1)), { timeout: INSTANT_MS })
