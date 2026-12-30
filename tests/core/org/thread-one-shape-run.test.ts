@@ -302,9 +302,16 @@ describe.each([['the JSON files', false], ['the Threads database', true]] as con
     expect((await copiesIn(copy(''))).filter((x) => x.startsWith('bed-'))).toEqual(['bed-a.json'])
     expect((await both()).wrote).toMatchObject({ nodes: { written: 0, done_before: 2 } })
     const dry = await takeOneShapeBack(['bed-a', 'bed-b'], { dryRun: true, step: 'told' })
-    expect(dry).toMatchObject({ nodes: { all: 1 }, written_down: { nodes: 1, copies: 1, failed: [] } })
-    await takeOneShapeBack(['bed-a', 'bed-b'], { dryRunAt: dry.at, step: 'told' })
+    expect(dry).toMatchObject({ nodes: { all: 2, taken_back: 1, none: 1 }, written_down: { nodes: 1, copies: 1, failed: [] } })
+    // A thread of the unchanged node that went since shows in the numbers, though nothing of that node is taken back.
+    const gone = structuredClone(old['bed-b']); gone.threads.pop()
+    await store.rewriteThreads('bed-b', () => ({ file: gone, ids: new Set() }))
+    expect((await takeOneShapeBack('all', { dryRun: true, step: 'told' })).before.threads).toBe(dry.before.threads - 1)
+    await store.rewriteThreads('bed-b', () => ({ file: old['bed-b'], ids: new Set() }))
+    await takeOneShapeBack(['bed-a', 'bed-b'], { dryRunAt: (await takeOneShapeBack(['bed-a', 'bed-b'], { dryRun: true, step: 'told' })).at, step: 'told' })
     expect(await stored()).toEqual(old)
+    // Made again, the step looks at both: what it passed by the first time is not held as done.
+    expect((await both()).wrote).toMatchObject({ nodes: { all: 2, written: 1, done_before: 0 } })
   })
 
   it('copies a run before kept unpacked are packed, and the store goes back by them to what it was', async () => {
@@ -356,9 +363,7 @@ describe.each([['the JSON files', false], ['the Threads database', true]] as con
     expect((await both(TWO)).wrote).toMatchObject({ nodes: { done_before: 4, written: 0 } })
     // The last step alone goes back: what stood before it, the first step's work with it, and it can be made again.
     const back = await undo(null)
-    expect(back).toMatchObject({ step: 'words_and_decision', messages: { back: 2, kept_as_now: 0 }, nodes: { all: 1, taken_back: 1 } })
-    // Of the one node it changed: what the write took away of its messages is there again.
-    for (const k of ['messages', 'unread', 'characters'] as const) expect(back.after[k] - back.before[k]).toBe(wrote.before[k] - wrote.after[k])
+    expect(back).toMatchObject({ step: 'words_and_decision', messages: { back: 2, kept_as_now: 0 }, before: wrote.after, after: wrote.before })
     expect(await stored()).toEqual(first)
     expect((await both(TWO)).wrote).toMatchObject({ nodes: { written: 1, refused: 0 }, joined: { count: 1 } })
     expect(await stored()).toEqual(now)

@@ -38,13 +38,24 @@ describe('one copy', () => {
     expect((await readCopy(at('bed-a.json')))!.toString('utf8')).toBe(text(4))
   })
 
+  it('one that lies both ways, its packing cut short, is written packed and leaves no second text; two texts are not written over', async () => {
+    fs.writeFileSync(at('bed-a.json'), text(3))
+    fs.writeFileSync(at('bed-a.json.gz'), zlib.gzipSync(text(3)))
+    await writeCopy(at('bed-a.json'), text(4))
+    expect(names()).toEqual(['bed-a.json.gz'])
+    expect((await readCopy(at('bed-a.json')))!.toString('utf8')).toBe(text(4))
+    fs.writeFileSync(at('bed-a.json'), text(5))
+    await expect(writeCopy(at('bed-a.json'), text(6))).rejects.toThrow('two texts')
+    expect(names()).toEqual(['bed-a.json', 'bed-a.json.gz'])
+  })
+
   it('no copy is no copy; one that cannot be read, is cut short or has two texts is an error, never "none"', async () => {
     expect(await readCopy(at('none.json'))).toBeNull()
     expect(await copyHash(at('none.json'))).toBeUndefined()
     fs.mkdirSync(at('dir.json'))
     await expect(copyHash(at('dir.json'))).rejects.toThrow()
     fs.writeFileSync(at('cut.json.gz'), zlib.gzipSync(text(50)).subarray(0, 60))
-    await expect(readCopy(at('cut.json'))).rejects.toThrow()
+    await expect(readCopy(at('cut.json'))).rejects.toThrow('cut.json.gz cannot be unpacked')
     fs.writeFileSync(at('two.json'), text(1))
     fs.writeFileSync(at('two.json.gz'), zlib.gzipSync(text(2)))
     await expect(readCopy(at('two.json'))).rejects.toThrow('two texts')
@@ -67,6 +78,13 @@ describe('packing the older ones', () => {
       expect(fs.statSync(packedOf(at(n))).mtimeMs).toBe((1000 + i) * 1000)
     }
     expect(await packCopies(dir, 1e9)).toEqual({ packed: 0, from_bytes: 0, to_bytes: 0, left: 0, failed: [] })
+  })
+
+  it('what a write cut short left goes once it is old, and no other hidden file', async () => {
+    for (const n of ['.open-walnut-0123456789abcdef.tmp', '.open-walnut-fedcba9876543210.tmp', '.other.tmp']) fs.writeFileSync(at(n), 'x')
+    fs.utimesSync(at('.open-walnut-0123456789abcdef.tmp'), 1, 1)
+    await packCopies(dir, 1e9)
+    expect(names()).toEqual(['.open-walnut-fedcba9876543210.tmp', '.other.tmp'])
   })
 
   it('takes the oldest first, up to its bytes, and goes on the next time', async () => {

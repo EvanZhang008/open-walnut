@@ -880,15 +880,15 @@ async function shapeBack(which: readonly string[] | 'all', o: ShapeBack): Promis
   const step = o.step ?? last ?? STEPS[0], { written } = o;
   // A step made by its name is a write of its own; the others of one write stand on each other.
   const back = written === undefined ? stepsFrom(step) : isByName(step) ? [step] : stepsFrom(step).filter((s) => !isByName(s));
-  const done = Object.keys(kept.nodes).filter((n) => (written === undefined ? stands(kept.nodes[n]!, step) : writesOf(kept.nodes[n]!, step).includes(written)));
+  // With those the step was made on and changed nothing of: they have no copy of it (writeOne), are only read, and count in
+  // the numbers, so what went from one since shows; and the step is taken off their notes, for its next make looks at them again.
+  const unchanged = (d: NodeDone): boolean => !d.undone && (written === undefined ? d.steps.some((s) => back.includes(s as ShapeStep)) : d.at === written && d.steps.includes(step));
+  const done = Object.keys(kept.nodes).filter((n) => (written === undefined ? stands(kept.nodes[n]!, step) : writesOf(kept.nodes[n]!, step).includes(written)) || unchanged(kept.nodes[n]!));
   if (written !== undefined && !done.length) {
     const all = [...new Set(Object.values(kept.nodes).flatMap((d) => writesOf(d, step)))].sort();
     throw new ShapeRefused(404, 'unknown_write', `No write of ${step} at ${written} stands: never made, or taken back already. Those that stand: ${all.slice(-LISTED).join(', ') || 'none'}.`);
   }
   let nodes = which === 'all' ? done : [...new Set(which)];
-  // A node the step was made on that has no copy was not changed by it: nothing to take back, and no error.
-  const unchanged = (n: string): boolean => { const d = kept.nodes[n]; return written === undefined && !!d && !d.undone && !d.copies.length && d.steps.includes(step); };
-  nodes = nodes.filter((n) => !unchanged(n));
   const never = nodes.filter((n) => !done.includes(n));
   if (never.length) throw new ShapeRefused(404, 'nothing_to_take_back', `Never written, or taken back already: ${never.slice(0, LISTED).join(', ')}`);
   if (!o.dryRun) {

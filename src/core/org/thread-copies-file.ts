@@ -29,7 +29,7 @@ const orNone = async <T>(p: Promise<T>): Promise<T | null> => p.catch((err: Node
 export async function readCopy(file: string): Promise<Buffer | null> {
   const [plain, packed] = [await orNone(fs.readFile(file)), await orNone(fs.readFile(packedOf(file)))];
   if (!packed) return plain;
-  const text = await gunzip(packed);
+  const text = await gunzip(packed).catch((err: Error) => { throw new Error(`${packedOf(file)} cannot be unpacked: ${err.message}`); });
   if (plain && !plain.equals(text)) throw new Error(`${file} and its packed twin hold two texts.`);
   return text;
 }
@@ -73,11 +73,13 @@ async function putPacked(file: string, text: Buffer, times?: { atime: Date; mtim
   return packed.length;
 }
 
-/** Write a copy's text and read it back. New ones are packed; one that lies unpacked is written over as it lies, so there are never two texts of one name. */
+/** Write a copy's text and read it back. New ones are packed. One that lies unpacked is written over as it lies, and one that lies both ways (packing cut short: one text) loses the unpacked file first, so there are never two texts of one name. */
 export async function writeCopy(file: string, text: string): Promise<void> {
   const bytes = Buffer.from(text, 'utf8');
   await fs.mkdir(path.dirname(file), { recursive: true });
-  if (await orNone(fs.stat(file))) await writeTextFile(file, text, { durable: true });
+  const plain = await orNone(fs.stat(file)), packed = await orNone(fs.stat(packedOf(file)));
+  if (plain && packed) { await readCopy(file); await gated(() => fs.unlink(file)); }
+  if (plain && !packed) await writeTextFile(file, text, { durable: true });
   else await putPacked(file, bytes);
   if (!(await readCopy(file))?.equals(bytes)) throw new Error(`${file} does not read back as it was written.`);
 }
@@ -87,10 +89,17 @@ export interface Packed { packed: number; from_bytes: number; to_bytes: number; 
 /** `<node>.json`, `<node>.<n>.json`: not the run's own notes, nor a list a run found or was given (it has a time in its name). */
 const isCopy = (name: string): boolean => name.endsWith('.json') && name !== 'run.json' && name !== 'under-way.json' && !/\d{4}-\d\d-\d\dT/.test(name);
 
+/** What a write that was cut short left under its own name, once it is too old to be one still going on. */
+const LEFT = /^\.open-walnut-[0-9a-f]{16}\.tmp$/, LEFT_MS = 60 * 60_000;
+
 /** Pack the copies in `dir` and its `made/`, the oldest first, until `maxBytes` of text were read. Bytes alone: nothing of them is parsed or told. */
 export async function packCopies(dir: string, maxBytes: number, stopping: () => boolean = () => false): Promise<Packed> {
   const out: Packed = { packed: 0, from_bytes: 0, to_bytes: 0, left: 0, failed: [] }, all: Array<{ file: string; at: number }> = [];
   for (const d of [dir, path.join(dir, 'made')]) for (const name of (await orNone(fs.readdir(d))) ?? []) {
+    if (LEFT.test(name)) {
+      const at = (await orNone(fs.lstat(path.join(d, name))))?.mtimeMs;
+      if (at !== undefined && Date.now() - at > LEFT_MS) await fs.rm(path.join(d, name), { force: true });
+    }
     if (!isCopy(name)) continue;
     const is = await orNone(fs.lstat(path.join(d, name)));
     if (is?.isFile()) all.push({ file: path.join(d, name), at: is.mtimeMs });
