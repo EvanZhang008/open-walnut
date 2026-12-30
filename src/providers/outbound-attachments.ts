@@ -45,20 +45,22 @@ export interface AttachmentOwner {
 /** The part of a host's command link the copy needs (DaemonConnection has it). */
 export type AttachmentLink = Pick<DaemonConnection, 'connected' | 'send' | 'hasCapability' | 'remoteDaemonDir'>
 
+const isThere = (p: string): Promise<boolean> => fs.promises.access(p).then(() => true, () => false)
+
 /** The files of this machine `message` names that `prepare` would copy or mark. No link is touched to ask. */
-function localAttachmentPaths(message: string): string[] {
+async function localAttachmentPaths(message: string): Promise<string[]> {
   if (!message) return []
-  const found = new Set(findLocalImagePaths(message))
+  const found = new Set(await findLocalImagePaths(message))
   for (const block of attachmentBlocks(message)) {
     if (block.kind === 'narration') continue
-    for (const p of block.paths) if (path.isAbsolute(p) && fs.existsSync(p)) found.add(p)
+    for (const p of block.paths) if (path.isAbsolute(p) && await isThere(p)) found.add(p)
   }
   return [...found]
 }
 
 /** Does `message` name a file of this machine that `prepare` would copy or mark? */
-export function namesLocalAttachment(message: string): boolean {
-  return localAttachmentPaths(message).length > 0
+export async function namesLocalAttachment(message: string): Promise<boolean> {
+  return (await localAttachmentPaths(message)).length > 0
 }
 
 /**
@@ -135,7 +137,7 @@ export class OutboundAttachments {
     // the files header) is read whole by fs.write here, so a path listed under a
     // files or paste header takes shipLocalFiles' chunked lane, whatever its extension.
     const asFiles = attachedFilePaths(message)
-    const imagePaths = findLocalImagePaths(message).filter((p) => !asFiles.has(p))
+    const imagePaths = (await findLocalImagePaths(message)).filter((p) => !asFiles.has(p))
     // A picture the host would not take keeps its local path WITH the reason after it (the
     // files lane's note, outbound-uploads.ts rewriteShipped): before, the bare local path went
     // on, and the agent was handed a file that does not exist there with no word why.
@@ -360,7 +362,7 @@ async function hostLink(hosts: readonly string[]): Promise<AttachmentLink | null
 export async function shipForHostSession(host: string, message: string, owner: AttachmentOwner = {}, alias?: string | null, record?: CopyRecord): Promise<string> {
   if (isOwnMachineHost(host) || !message) return message
   const words = record ? withCopied(message, record) : message
-  const local = localAttachmentPaths(words)
+  const local = await localAttachmentPaths(words)
   if (local.length === 0) return words
   if (record && local.every((p) => record.failed.has(p))) return rewriteShipped(words, new Map(), record.failed)
   const hosts = alias && alias !== host && !isOwnMachineHost(alias) ? [host, alias] : [host]

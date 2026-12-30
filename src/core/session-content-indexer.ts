@@ -227,12 +227,11 @@ export function buildIndexedContent(
   let truncated = false;
 
   if (rawBytes > maxBytes) {
-    // Tail-keep: drop oldest turns until under cap. Recompute size each step
-    // since multi-byte chars make char-count an unreliable proxy for bytes.
-    while (blocks.length > 1 && Buffer.byteLength(blocks.join('\n\n')) > maxBytes) {
-      blocks.shift();
-    }
-    body = '[...earlier turns omitted]\n\n' + blocks.join('\n\n');
+    // Tail-keep: drop oldest turns until under cap, each turn's bytes counted once (2026-12-29: the
+    // whole rest was joined and counted again for every turn dropped, up to 0.8 s of the event loop).
+    let first = 0;
+    for (let bytes = rawBytes; first < blocks.length - 1 && bytes > maxBytes; first++) bytes -= Buffer.byteLength(blocks[first]!) + 2;
+    body = '[...earlier turns omitted]\n\n' + blocks.slice(first).join('\n\n');
     truncated = true;
   }
 

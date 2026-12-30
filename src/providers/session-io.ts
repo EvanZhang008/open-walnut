@@ -638,10 +638,11 @@ export function findRelativeImageNames(text: string, opts?: FindImagePathOpts): 
  * Find local image file paths referenced in a text string.
  * Returns deduplicated list of paths that actually exist on the local filesystem.
  */
-export function findLocalImagePaths(text: string): string[] {
-  return findImagePaths(text).filter((p) => {
-    try { return fs.statSync(p).isFile() } catch { return false }
-  })
+export async function findLocalImagePaths(text: string): Promise<string[]> {
+  // Asked off the loop: one file's stat waited 1.2 s, and all of Walnut with it (2026-12-29).
+  const there: string[] = []
+  for (const p of findImagePaths(text)) if (await fs.promises.stat(p).then((s) => s.isFile(), () => false)) there.push(p)
+  return there
 }
 
 // ── Remote image path detection ──

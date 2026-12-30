@@ -917,7 +917,11 @@ export class RemoteSessionManager implements SessionManager {
     let cloudTried = false
     const viaCloud = async (prepared: string): Promise<Record<string, unknown> | null> => {
       if (cloudTried || IS_EPHEMERAL || !this.isRemote || this.hostKey === '__cloudbox__'
-        || !opts?.uuid || !opts.markers?.length || findLocalImagePaths(message).length > 0) return null
+        || !opts?.uuid || !opts.markers?.length) return null
+      // Let go or renamed while the files are looked for: these words are held, as when its link is cancelled.
+      const generation = this.cloudGeneration
+      if ((await findLocalImagePaths(message)).length > 0) return null
+      if (generation !== this.cloudGeneration || this._sid !== sid) throw new SendHeldError('Not sent yet: the cloud session connection was cancelled')
       cloudTried = true
       await this.ensureCloudLink(sid)
       const { postToCloudSessionSend } = await import('../core/cloud-ingest.js')

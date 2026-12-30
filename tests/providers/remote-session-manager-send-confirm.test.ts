@@ -408,10 +408,20 @@ describe('RemoteSessionManager: a send whose answer never came', () => {
 
   it('never sends a local image over the cloud route without uploading it', async () => {
     // A file fact only: no local file is created or read and no daemon is contacted.
-    const stat = vi.spyOn(fs, 'statSync').mockReturnValue({ isFile: () => true } as fs.Stats)
+    const stat = vi.spyOn(fs.promises, 'stat').mockResolvedValue({ isFile: () => true } as fs.Stats)
     const mgr = new RemoteSessionManager('sid-1', 'remote-box', null)
     Object.assign(mgr, { _sid: 'sid-1' })
     await expect(mgr.writeMessage('see /tmp/image.png', { uuid: 'u-1', markers })).rejects.toBeInstanceOf(SendHeldError)
+    expect(fallback.send).not.toHaveBeenCalled()
+    stat.mockRestore()
+  })
+
+  it('holds a line whose session was let go while its files were looked for', async () => {
+    const mgr = new RemoteSessionManager('sid-1', 'remote-box', null)
+    Object.assign(mgr, { _sid: 'sid-1' })
+    const stat = vi.spyOn(fs.promises, 'stat').mockImplementation(async () => { mgr.detach(); throw new Error('ENOENT') })
+    await expect(mgr.writeMessage('see /tmp/image.png', { uuid: 'u-1', markers })).rejects.toBeInstanceOf(SendHeldError)
+    expect(stat).toHaveBeenCalled()
     expect(fallback.send).not.toHaveBeenCalled()
     stat.mockRestore()
   })
@@ -422,7 +432,7 @@ describe('RemoteSessionManager: a send whose answer never came', () => {
     const mgr = new RemoteSessionManager('sid-1', 'remote-box', null)
     Object.assign(mgr, { conn, _sid: 'sid-1', _hasPipe: true })
     // File identity only, without reading an actual image or sending to a real daemon.
-    const stat = vi.spyOn(fs, 'statSync').mockReturnValue({ isFile: () => true } as fs.Stats)
+    const stat = vi.spyOn(fs.promises, 'stat').mockResolvedValue({ isFile: () => true } as fs.Stats)
     const image = 'see /tmp/image.png'
     const imageOpts = { uuid: 'u-image', markers: [{ message: image, messageId: 'qm-image' }] }
     const textOpts = { uuid: 'u-text', markers: [{ message: 'then answer', messageId: 'qm-text' }] }

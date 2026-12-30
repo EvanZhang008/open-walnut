@@ -210,10 +210,20 @@ describe('a picture in a message to a session its host runs', () => {
 })
 
 describe('a message that names no file of this machine', () => {
+  it('looks for the files its words name without holding the event loop', async () => {
+    const calls = (['statSync', 'existsSync', 'realpathSync', 'accessSync', 'lstatSync'] as const).map((name) => vi.spyOn(fs, name))
+    for (const words of ['plain words', 'see /tmp/not-there.png', withImagePaths('gone', ['/tmp/open-walnut-images/gone.png'])]) {
+      await namesLocalAttachment(words)
+      await shipForHostSession('devbox', words, { sessionId: SID })
+    }
+    const made = calls.map((c) => c.mock.calls.length)
+    calls.forEach((c) => c.mockRestore())
+    expect(made).toEqual([0, 0, 0, 0, 0])
+  })
   it('comes back as it is and no link is asked for or dialled', async () => {
     const words = ['plain words', withImagePaths('already there', ['/tmp/open-walnut-images/on-the-host.png']), '']
     for (const message of words) {
-      expect(namesLocalAttachment(message)).toBe(false)
+      expect(await namesLocalAttachment(message)).toBe(false)
       expect(await shipForHostSession('devbox', message, { sessionId: SID })).toBe(message)
     }
     expect(asked).not.toHaveBeenCalled()

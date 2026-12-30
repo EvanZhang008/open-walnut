@@ -443,16 +443,16 @@ describe('createSessionIO', () => {
 // ═══════════════════════════════════════════════════════════════════
 
 describe('findLocalImagePaths', () => {
-  it('detects image paths in <attached-images> blocks', () => {
+  it('detects image paths in <attached-images> blocks', async () => {
     const imgPath = path.join(tmpBase, 'test-image.png')
     fs.writeFileSync(imgPath, 'fake-png-data')
 
     const text = `Here is context.\n<attached-images>\n${imgPath}\n</attached-images>\nPlease investigate.`
-    const result = findLocalImagePaths(text)
+    const result = await findLocalImagePaths(text)
     expect(result).toEqual([imgPath])
   })
 
-  it('detects multiple image paths and deduplicates', () => {
+  it('detects multiple image paths and deduplicates', async () => {
     const img1 = path.join(tmpBase, 'shot1.png')
     const img2 = path.join(tmpBase, 'shot2.jpg')
     fs.writeFileSync(img1, 'data1')
@@ -460,34 +460,34 @@ describe('findLocalImagePaths', () => {
 
     // img1 appears twice — should be deduplicated
     const text = `Look at ${img1} and ${img2} and also ${img1}`
-    const result = findLocalImagePaths(text)
+    const result = await findLocalImagePaths(text)
     expect(result).toHaveLength(2)
     expect(result).toContain(img1)
     expect(result).toContain(img2)
   })
 
-  it('ignores non-image extensions', () => {
+  it('ignores non-image extensions', async () => {
     const txtFile = path.join(tmpBase, 'notes.txt')
     fs.writeFileSync(txtFile, 'just text')
 
     const text = `Read ${txtFile}`
-    const result = findLocalImagePaths(text)
+    const result = await findLocalImagePaths(text)
     expect(result).toEqual([])
   })
 
-  it('ignores paths that do not exist on disk', () => {
+  it('ignores paths that do not exist on disk', async () => {
     const text = 'Check /nonexistent/path/screenshot.png'
-    const result = findLocalImagePaths(text)
+    const result = await findLocalImagePaths(text)
     expect(result).toEqual([])
   })
 
-  it('returns empty array when no image paths in text', () => {
+  it('returns empty array when no image paths in text', async () => {
     const text = 'No images here, just text about debugging.'
-    const result = findLocalImagePaths(text)
+    const result = await findLocalImagePaths(text)
     expect(result).toEqual([])
   })
 
-  it('handles various image extensions', () => {
+  it('handles various image extensions', async () => {
     const extensions = ['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp', 'tiff']
     const created: string[] = []
     for (const ext of extensions) {
@@ -497,19 +497,19 @@ describe('findLocalImagePaths', () => {
     }
 
     const text = created.join('\n')
-    const result = findLocalImagePaths(text)
+    const result = await findLocalImagePaths(text)
     expect(result).toHaveLength(extensions.length)
     for (const p of created) {
       expect(result).toContain(p)
     }
   })
 
-  it('handles paths with hyphens and underscores', () => {
+  it('handles paths with hyphens and underscores', async () => {
     const imgPath = path.join(tmpBase, 'my-screenshot_2024.png')
     fs.writeFileSync(imgPath, 'data')
 
     const text = `See ${imgPath}`
-    const result = findLocalImagePaths(text)
+    const result = await findLocalImagePaths(text)
     expect(result).toEqual([imgPath])
   })
 })

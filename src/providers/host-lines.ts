@@ -51,7 +51,7 @@ export async function linesForHost(sid: string, host: string, lines: readonly Qu
   const record = newCopyRecord()
   let owner: { sessionId: string; taskId?: string; alias?: string } | undefined
   const forHost = async (words: string): Promise<string> => {
-    if (!namesLocalAttachment(words)) return words
+    if (!await namesLocalAttachment(words)) return words
     if (!owner) {
       const { getSessionByClaudeId } = await import('../core/session-tracker.js')
       const row = await getSessionByClaudeId(sid).catch(() => null)

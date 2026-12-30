@@ -3,7 +3,7 @@
  * Covers code-block collapsing, tool/thinking filtering, blob stripping,
  * size cap (tail-keep), turn headings, and empty input.
  */
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { buildIndexedContent, extractCommitShas } from '../../src/core/session-content-indexer.js';
 import type { SessionHistoryMessage } from '../../src/core/session-history.js';
 
@@ -155,6 +155,25 @@ describe('buildIndexedContent', () => {
     // Oldest turn dropped, newest retained
     expect(out.body).not.toContain('turn 0 ');
     expect(out.body).toContain('turn 49 ');
+  });
+
+  it('counts a long session a fixed number of times, however many turns the cap drops', () => {
+    const turns = Array.from({ length: 1_500 }, (_, i) => msg({ role: i % 2 ? 'assistant' : 'user', text: `turn ${i} caf\u00e9 \u4e2d\u6587 ${'word '.repeat(i % 90)}` }));
+    const whole = buildIndexedContent(turns, { maxBytes: 1e9 });
+    // What it kept before: the most turns from the end whose joined bytes fit.
+    const kept = (max: number) => {
+      const blocks = whole.body.split(/\n\n(?=## Turn)/);
+      while (blocks.length > 1 && Buffer.byteLength(blocks.join('\n\n')) > max) blocks.shift();
+      return `[...earlier turns omitted]\n\n${blocks.join('\n\n')}`;
+    };
+    let counted = 0;
+    const real = Buffer.byteLength;
+    const spy = vi.spyOn(Buffer, 'byteLength').mockImplementation((text, encoding) => { counted += (text as string).length; return real(text, encoding); });
+    const out = buildIndexedContent(turns, { maxBytes: 20_000 });
+    spy.mockRestore();
+    expect(counted).toBeLessThan(whole.body.length * 3);
+    expect(out.body).toBe(kept(20_000));
+    for (const max of [1, 5_001, 5_002, 77_777]) expect(buildIndexedContent(turns, { maxBytes: max }).body, String(max)).toBe(kept(max));
   });
 
   it('does not mark truncated when under cap', () => {

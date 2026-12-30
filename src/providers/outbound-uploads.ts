@@ -106,13 +106,16 @@ export interface ShippableFile {
 /** The Walnut-owned files `text` lists under a files or paste header at its top. */
 export function findShippableFiles(text: string, roots: ShipRoots): ShippableFile[] {
   const out: ShippableFile[] = []
+  // Most messages list no file: nothing is asked of the disk for them.
+  const listed = attachedFilePaths(text)
+  if (listed.size === 0) return out
   const seen = new Set<string>()
   const real = {
     uploads: realRoots(roots.uploads),
     tasks: realRoots(roots.tasks),
     pastes: realRoots(roots.pastes),
   }
-  for (const localPath of attachedFilePaths(text)) {
+  for (const localPath of listed) {
     if (seen.has(localPath)) continue
     seen.add(localPath)
     const file = shippable(localPath, real)
