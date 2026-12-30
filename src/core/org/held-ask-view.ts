@@ -9,12 +9,24 @@ import type { ThreadHeldAsk } from './thread-view.js';
 import type { OrgThread } from './threads-model.js';
 import { holdsItsAsk } from './held-marks.js';
 import { standsIn } from './thread-text-stands.js';
-import { cardSays } from './thread-said.js';
+import { cardSays, lastMessageOf } from './thread-said.js';
+import type { ThreadReply } from './thread-requests.js';
 
 /** `copy` is `whole` on one line, cut short or not. */
 const isCopyOf = (copy: string, whole: string): boolean => {
   const line = (s: string) => s.replace(/\s+/g, ' ').trim();
   return line(whole).startsWith(line(copy).replace(/\u2026$/, '').trimEnd());
+};
+
+/**
+ * The card's own words were said before the question `id` was put, and are a message of the card (its id is kept, OrgThread.last): they
+ * stand there, read or not, and are no part of the question. Joined to it, an older answer would
+ * read as part of what is asked now. A card that names no such message, or one that says less, keeps them with the
+ * question, or they would stand nowhere.
+ */
+const saidBefore = (t: OrgThread, id: string, at: string | undefined): boolean => {
+  const is = lastMessageOf<ThreadReply>(t), put = t.reportAsk?.id === id ? t.reportAsk.at : at;
+  return !!is && !!put && is.askId !== id && is.explains !== id && is.at < put && standsIn(cardSays(t)?.text ?? '', is.text);
 };
 
 /** `t` reading as it holds `ask`: needs, the ask's id and words, its summary leading with the question, and `heldAsk` (`at`: when it was asked; `decision`: its report's, when its item has another id). Pure. */
@@ -30,7 +42,7 @@ export function heldOn<T extends OrgThread>(t: T, ask: TaskAsk, at: string | und
   const kept = t.reportAsk?.explained, said = kept?.trim() ? kept : ask.more;
   const more = !said?.trim() ? undefined : post && isCopyOf(said, post.text) ? post.text : said;
   // The agent's own last words may be the very ones its report says under the question: said once, there. The message they are stays as he left it, read or not.
-  const own = cardSays(t)?.text, reply = own?.trim() && !(more && standsIn(own, more)) ? own : undefined;
+  const own = saidBefore(t, ask.id, at) ? undefined : cardSays(t)?.text, reply = own?.trim() && !(more && standsIn(own, more)) ? own : undefined;
   // The other way round, the detail has said more since: the post reads as it, so no card says one text twice.
   const grown = post && more && more !== post.text && isCopyOf(post.text, more) ? { opener: { ...post, text: more } } : {};
   const heldAsk: ThreadHeldAsk = { id: ask.id, ask: ask.ask, ...(more ? { more } : {}), ...(reply ? { reply } : {}), was: t.state, ...(at ? { at } : {}) };

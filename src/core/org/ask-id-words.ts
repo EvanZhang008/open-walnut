@@ -255,6 +255,7 @@ export const ASK_ID_READERS: Readonly<Record<string, { how: 'own' | 'carries' | 
   'src/core/org/ask-on-reply.ts#withExplanation': { how: 'other', why: 'the id on the card\'s question reply, to file what the report said about it under the same head' },
   'src/core/org/ask-explained.ts#withTakenExplained': { how: 'own', why: 'the id of the card\'s own question, to file what the report said about it under that very message' },
   'src/core/org/report-said.ts#isAsk': { how: 'own', why: 'which message of the thread asks the question the card itself names' },
+  'src/core/org/held-ask-view.ts#saidBefore': { how: 'own', why: 'whether the message the card\'s own words are asks the question this card holds' },
   'src/core/org/report-said.ts#worded': { how: 'own', why: 'which messages of this card ask the question the report asks here, to tell whether words were said for it' },
   'src/core/org/ask-wordings.ts#askingOf': { how: 'own', why: 'which message of this card asks the question whose earlier words are kept with it' },
   'src/core/org/thread-requests-replies.ts#saidAgain': { how: 'own', why: 'the words of this card\'s own question that stand as his answer, which the question says again' },

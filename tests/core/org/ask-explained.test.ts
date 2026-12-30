@@ -584,7 +584,9 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
     await later(); await patchThread(id, c.id, { state: 'answered', reply: 'Noted.' } as Any, `task:${id}` as Any); await anew(NEW)
     const [t, ...more] = await asking(), page = drawn(t)
     expect([t.id, more, page.says, decided(t)]).toEqual([c.id, [], NEW, [kept]])
-    expect([page.open.filter(Boolean), behind(t)], 'the words he decided on stand with his answer alone').toEqual([['Noted.'], []])
+    expect([page.open.filter(Boolean), behind(t)], 'the words he decided on stand with his answer alone').toEqual([[], []])
+    // Said before this question was put: a message of its own, his to read, and no part of the question (held-ask-view.ts saidBefore).
+    expect(replies(t).filter((r) => r.text === 'Noted.').map((r) => [r.kind, r.acted])).toEqual([['answer', undefined]])
     await quiet()
   })
   it.each(['Oak\n\nbut only after the frost', 'Oak\nbut only after the frost'])('a choice he picks or types on the page with words of his under it is that choice: %j', async (said) => {
