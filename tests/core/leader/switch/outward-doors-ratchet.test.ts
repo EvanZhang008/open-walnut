@@ -187,9 +187,11 @@ describe('every outward primitive is called only where a door guards it (source)
   it('an MCP tool runs only from McpConnection.call and a host\'s mcp.call, each behind its door', () => {
     // Any 'tools/call' literal: a request from Walnut's server (connection.ts), a host's daemon
     // (host-mcp-core.ts, which runs only what the server's hostMcpCall sends it), and Walnut's own
-    // MCP server answering one (walnut-mcp-stdio.ts, a `case`, which calls nothing).
+    // MCP server answering one (walnut-mcp-stdio.ts, a `case`, which calls nothing). And an agent's own
+    // `walnut search-web` (search-web.ts): a read of a public search service in the agent's command on its
+    // machine, never the server's, so no door (two machines searching send nothing twice).
     expect(sites(/['"]tools\/call['"]/), NEW_SITE).toEqual({
-      'core/mcp-servers/connection.ts': 1, 'providers/host-mcp-core.ts': 1, 'providers/walnut-mcp-stdio.ts': 1,
+      'core/mcp-servers/connection.ts': 1, 'providers/host-mcp-core.ts': 1, 'providers/walnut-mcp-stdio.ts': 1, 'providers/search-web.ts': 1,
     })
     expect(code(path.join(SRC, 'providers/walnut-mcp-stdio.ts'))).toMatch(/case 'tools\/call':/)
     // The server asks a host to call a tool only from hostMcpCall.

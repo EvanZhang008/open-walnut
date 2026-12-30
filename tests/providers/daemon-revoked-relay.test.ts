@@ -75,6 +75,9 @@ describe('a revoked host\'s daemon link, under another name of its machine', () 
   })
 })
 
+/** The first push loads the bridge's modules: 0.7 to 0.9 s on a busy host, past waitFor's own 1 s now and then. */
+const FIRST_LOAD = { timeout: 10_000 }
+
 describe('a revoked host\'s daemon link is pushed none of this Walnut\'s copies', () => {
   const PUSHES = ['pushHostSlice', 'pushHostReplica', 'pushSkillSync', 'pushTriggersNow'] as const
   function linked(hostKey: string) {
@@ -109,13 +112,13 @@ describe('a revoked host\'s daemon link is pushed none of this Walnut\'s copies'
     bridgeConfig.mockClear()
     const off = linked('devbox-a')
     off.c.pushBridgeConfig()
-    await vi.waitFor(() => expect(off.sent.map((s) => s.cmd)).toEqual(['bridge.configure']))
+    await vi.waitFor(() => expect(off.sent.map((s) => s.cmd)).toEqual(['bridge.configure']), FIRST_LOAD)
     expect(off.sent[0]!.params).toMatchObject({ enabled: false })
     expect(JSON.stringify(off.sent[0]!.params)).not.toMatch(/machine-token/)
     expect(bridgeConfig).not.toHaveBeenCalled()
     const on = linked('devbox-c')
     on.c.pushBridgeConfig()
-    await vi.waitFor(() => expect(on.sent.map((s) => s.cmd)).toEqual(['bridge.configure']))
+    await vi.waitFor(() => expect(on.sent.map((s) => s.cmd)).toEqual(['bridge.configure']), FIRST_LOAD)
     expect(bridgeConfig).toHaveBeenCalledWith('devbox-c')
   })
 })

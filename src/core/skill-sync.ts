@@ -140,7 +140,7 @@ export async function buildSkillSyncPayload(hostHas: (capability: string) => boo
   // A config nobody could read says nothing about a switch: taking a skill off every host over it would be wrong.
   const { experimentalConfig, readsSwitches } = await import('./config-manager.js')
   if (!readsSwitches(await experimentalConfig())) return null
-  const { isEligible, parseFrontmatter } = await import('./skill-loader.js')
+  const { skillExperimentOf, skillExperimentOn } = await import('./skill-experiment.js')
   const entries: SkillSyncEntry[] = []
   const retired: string[] = []
   for (const name of DISTRIBUTED_SKILL_NAMES) {
@@ -148,8 +148,8 @@ export async function buildSkillSyncPayload(hostHas: (capability: string) => boo
     if (needs && !hostHas(needs)) continue
     const content = await readShippedSkill(name)
     if (!content) continue
-    // Its own `requires` decides, as in every other list of skills (skill-loader.ts).
-    if (!(await isEligible(parseFrontmatter(content, name).frontmatter))) { retired.push(name); continue }
+    // The experiment its frontmatter names decides, as in this Walnut's own lists (skill-experiment.ts).
+    if (!(await skillExperimentOn(skillExperimentOf(content)))) { retired.push(name); continue }
     entries.push({ name, skill: withReadOnlyBanner(content) })
   }
   entries.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))

@@ -157,6 +157,8 @@ export function createDaemonSkills<W>(deps: DaemonSkillsDeps) {
     }
     const wrote: string[] = []
     let canonicalFailed = false
+    // Every engine folder a link went into: a retired skill's links are looked for in the same ones.
+    const engineSkillDirs = new Set<string>()
 
     // One skill's real copy plus its per-engine links. Every guard reads the
     // entry's own name, so two skills in one payload never touch each other.
@@ -187,6 +189,7 @@ export function createDaemonSkills<W>(deps: DaemonSkillsDeps) {
     // to the v1 file); we refresh just our SKILL.md inside it. Anything
     // unowned is the user's and stays untouched.
     function ensureLink(skillsDir: string) {
+      engineSkillDirs.add(skillsDir)
       const link = path.join(skillsDir, name)
       try {
         let st: ReturnType<typeof fs.lstatSync> | null = null
@@ -241,8 +244,8 @@ export function createDaemonSkills<W>(deps: DaemonSkillsDeps) {
       const file = path.join(canonicalDir, 'SKILL.md')
       try {
         if (!fs.existsSync(file) || !fs.readFileSync(file, 'utf-8').includes(SKILL_SYNC_MARKER)) continue
-        for (const dir of [['.claude', 'skills'], ['.agents', 'skills'], ['.gemini', 'skills'], ['.gemini', 'config', 'skills']]) {
-          const link = path.join(HOME_DIR, ...dir, name)
+        for (const skillsDir of engineSkillDirs) {
+          const link = path.join(skillsDir, name)
           let leadsTo = ''
           try { leadsTo = fs.readlinkSync(link) } catch { /* no link: nothing there, or the user's own directory */ }
           if (leadsTo.endsWith(path.join('.open-walnut', 'distributed-skills', name))) { fs.unlinkSync(link); wrote.push(link) }

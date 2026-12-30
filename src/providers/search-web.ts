@@ -9,6 +9,7 @@
  * (src/data/skills/walnut-web-search) says what must never be in one.
  */
 import crypto from 'node:crypto'
+import { awakeTimeoutSignal } from '../lib/awake-deadline.js'
 
 export interface WebResult { title: string; url: string; published: string | null; text: string }
 export interface WebAnswer { service: string; results: WebResult[] }
@@ -93,7 +94,7 @@ async function ask(service: Service, query: string, limit: number, fetchFn: type
       method: 'POST',
       headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
       body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: service.tool, arguments: service.args(query, limit) } }),
-      signal: AbortSignal.timeout(SERVICE_TIMEOUT_MS),
+      signal: awakeTimeoutSignal(SERVICE_TIMEOUT_MS),
     })
     status = res.status
     body = await res.text()

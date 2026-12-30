@@ -404,12 +404,7 @@ async function isEligible(fm: SkillFrontmatter): Promise<boolean> {
     if (!normalised.includes(platform)) return false;
   }
 
-  if (req.experiment) {
-    const { EXPERIMENTAL_FEATURES, experimentalEnabled } = await import('./experimental.js');
-    const { experimentalConfig } = await import('./config-manager.js');
-    const id = EXPERIMENTAL_FEATURES.find((f) => f.id === req.experiment)?.id;
-    if (!id || !experimentalEnabled((await experimentalConfig()).experimental, id)) return false;
-  }
+  if (req.experiment && !(await (await import('./skill-experiment.js')).skillExperimentOn(req.experiment))) return false;
 
   // Last: the only check that may spawn a process.
   if (req.bins) {
