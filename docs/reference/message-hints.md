@@ -151,7 +151,7 @@ and recorded as told once the CLI names its session. A fork, a rewind and a tran
 conversation and get none. Before 2026-11-05 a session's `session_start` hints went out on its
 second message, which a one-turn worker never received.
 
-`still-lead` (a lead and a Pure leader, never Main or a worker; every 5 messages): one sentence
+`still-lead` (a lead and a Pure leader, never Main or a worker; every 20 messages, 5 until 2026-12-30: seven days at 5 showed no difference a lead could be seen to act on): one sentence
 that it still leads and why it hands the work on (2026-12-23: asked for as a short line every few
 messages, so the rule holds and the context stays small). A hint
 may name kinds that say it in full (`coveredBy`: here `hand-on` and the rules after a compaction):

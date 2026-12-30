@@ -372,13 +372,13 @@ const BUILT_IN: readonly HintSpec[] = [
   {
     kind: 'still-lead',
     label: 'You still lead',
-    description: 'A lead (a VP or another lead, and a Pure leader): one sentence every 5 messages that it still leads and why it hands the work on. Not on a message that already carries its hand-on note or its rules after a compaction.',
+    description: 'A lead (a VP or another lead, and a Pure leader): one sentence every 20 messages that it still leads and why it hands the work on. Not on a message that already carries its hand-on note or its rules after a compaction.',
     allowed: ['every_n_turns'],
     // 2026-12-23: asked for as a short line every few messages, so the rule holds and the context
     // stays small. Between compactions a lead drifts into doing the
     // work (one VP session ran 19 commands of its own in 83 turns); its full rules come only at the
     // start and after a compaction, so this is one sentence, and never beside them.
-    defaults: { enabled: true, triggers: ['every_n_turns'], every_turns: 5, placement: 'after' },
+    defaults: { enabled: true, triggers: ['every_n_turns'], every_turns: 20, placement: 'after' },
     coveredBy: ['hand-on', ROLE_RULES_HINT],
     identity: (i) => (i.role === 'lead' || i.pureLeader ? 'lead' : null),
     render: () => ({ text: STILL_LEAD_TEXT }),
