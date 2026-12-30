@@ -445,6 +445,69 @@ describe('task_move', () => {
     expect(git(dest, ['show', 'HEAD:b.txt'])).toBeTruthy();
   }, 120_000);
 
+  describe('a move that would lose part of the conversation', () => {
+    const rounds = (n: number, words: number) => Array.from({ length: n }, (_, i) => [
+      { role: 'user', text: `Round ${i + 1}: check the parser`, timestamp: `2026-10-31T05:${String(i).padStart(2, '0')}:00Z` },
+      { role: 'assistant', text: `Round ${i + 1} done. ${'word '.repeat(words)}`, timestamp: `2026-10-31T05:${String(i).padStart(2, '0')}:30Z` },
+    ]).flat();
+    /** Refused with its reason, and nothing of the task was touched. */
+    const refusedUntouched = async (taskId: string, sid: string) => {
+      const asked = requestEngineSwitch({ taskId, engine: 'claude', host: 'cloud', message: 'Carry on.', source: 'test' });
+      await expect(asked).rejects.toMatchObject({ status: 409, code: 'conversation_too_long', message: expect.stringMatching(/^The move to cloud did not happen: this conversation is too long to go along whole \(about \d+K tokens; the new session has room for \d+K\)/) });
+      await expect(asked).rejects.toThrow('mode=brief');
+      expect(W.stops).toEqual([]);
+      expect(W.starts).toEqual([]);
+      expect((await getSessionByClaudeId(sid))?.archived).toBeFalsy();
+      expect((await taskConversation(taskId))?.claudeSessionId).toBe(sid);
+      expect((await getTask(taskId)).engine_switch).toMatchObject({ state: 'failed', error: expect.stringContaining('its older part would be lost') });
+      expect(fs.existsSync(`${W.homes.cloud}/tasks/${taskId}`)).toBe(false);
+    };
+
+    it('is refused before anything changes, and says why and what to do instead', async () => {
+      const { taskId, sid } = await taskInSharedCheckout();
+      W.history[sid] = rounds(40, 4_000);
+      await refusedUntouched(taskId, sid);
+    }, 60_000);
+
+    it('is refused when the older part is one turn an earlier move carried', async () => {
+      const { taskId, sid } = await taskInSharedCheckout();
+      W.history[sid] = [
+        { role: 'user', text: `This task moved from cloud to this Mac. ${'An older turn of it. '.repeat(18_000)}`, timestamp: '2026-10-31T04:00:00Z' },
+        { role: 'assistant', text: 'Going on.', timestamp: '2026-10-31T04:01:00Z' },
+        ...rounds(3, 8_000),
+      ];
+      await refusedUntouched(taskId, sid);
+    }, 60_000);
+
+    it('is refused at once while the session is busy, never parked until its turn ends', async () => {
+      const { taskId, sid } = await taskInSharedCheckout();
+      W.history[sid] = rounds(40, 4_000);
+      await updateSessionRecord(sid, { process_status: 'running' } as never);
+      await refusedUntouched(taskId, sid);
+    }, 60_000);
+
+    it('a long conversation that fits still moves, with its first turn', async () => {
+      const { taskId, sid } = await taskInSharedCheckout();
+      W.history[sid] = rounds(20, 3_000);
+      const res = await requestEngineSwitch({ taskId, engine: 'claude', host: 'cloud', message: 'Carry on.', source: 'test' });
+      expect(res).toMatchObject({ state: 'done', trimmedTurns: 0 });
+      expect(String(W.starts[0].message)).toContain('Round 1 done.');
+    }, 120_000);
+
+    it('asks nothing of a switch in place, a move from a brief, or one off a lost host; a start that was not read is a loss', async () => {
+      const { guardsConversation, carryShortfall } = await import('../../../src/core/sessions/engine-switch-loss.js');
+      expect(guardsConversation({ move: true })).toBe(true);
+      expect(guardsConversation({})).toBe(false);
+      expect(guardsConversation({ move: true, brief: true })).toBe(false);
+      expect(guardsConversation({ move: true, from_host_lost: { error: 'no answer' } as never })).toBe(false);
+      const ctx = { messages: rounds(2, 10) as never, compacted: false, source: 'history' as const };
+      expect(await carryShortfall(ctx, { from: 'claude', to: 'claude', windowTokens: 200_000 })).toBeNull();
+      expect(await carryShortfall({ ...ctx, startCut: true }, { from: 'claude', to: 'claude', windowTokens: 200_000 })).toContain('too large to read back to its start');
+      // A context an earlier switch left and nobody read yet goes along too: it counts.
+      expect(await carryShortfall(ctx, { from: 'claude', to: 'claude', windowTokens: 200_000, unread: 'word '.repeat(100_000) })).toContain('too long to go along whole');
+    });
+  });
+
   it('a task that worked IN the shared checkout carries only the files its session changed there', async () => {
     const { taskId, sid, clone } = await taskInSharedCheckout();
     // No clone of its own this time; it edited own.txt in the shared checkout itself.

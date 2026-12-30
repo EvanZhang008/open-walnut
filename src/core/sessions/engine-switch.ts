@@ -64,6 +64,7 @@ import { endOfSwitch, isRecordedFailure, noteRecordedFailure, tellSwitchAsker, t
 import { cutMoveDecided, inFlight, inLine, isSwitching, movingFrom, switchingFrom } from './switch-flight.js';
 export { isSwitching, movingFrom, switchingFrom };
 import { settingPreflight, settingRefusal } from './engine-switch-setting.js';
+import { carryShortfall, guardsConversation, lossPreflight, lossRefusal } from './engine-switch-loss.js';
 import { carriesRecords, carryForMove, carryRecordsWanted, stopInDoubtStart } from './engine-switch-records.js';
 import { FIRST_STEP_LINK_WAIT_MS, MOVE_LINK_WAIT_MS, noLinkWait, withLinkWait } from '../transfer/link-wait.js';
 import { errClause, clause } from '../../utils/format.js';
@@ -554,6 +555,8 @@ async function switchFrom(req: EngineSwitchRequest, task: Task): Promise<EngineS
     // A switch a setting refuses is refused now, not parked until the turn ends (the run asks again).
     const setting = await settingPreflight({ engine, host }, { engine: old.engine, move }, switchError);
     if (setting) throw await fail(task.id, state, setting.words, setting.as);
+    const loss = await moveLoss(old, state, engine, host);
+    if (loss) throw await fail(task.id, state, loss.words, loss.as);
     if (req.inLine) inLine.add(switchId);
     await tm.updateTaskRaw(task.id, { engine_switch: { ...state, ...(req.inLine ? { in_line: true as const } : {}) } }, { source: 'engine-switch', emitEvent: true });
     // Its asker runs it when its place comes (runLine); after a restart the boot's resume does.
@@ -818,6 +821,8 @@ async function execute(taskId: string, state: EngineSwitchState, opts: SwitchRun
       throw await fail(taskId, state, err);
     }
   }
+  const loss = await moveLoss(old, state, engine, host);
+  if (loss) throw await fail(taskId, state, loss.words, loss.as);
   log.session.info('engine switch: starting', { taskId, switchId: state.id, from: old.claudeSessionId, fromEngine: resolveEngine(old.engine), to: engine, host });
   // Walnut's status question to the old session: none starts now, one in flight finishes first.
   const { settleStatusQuestion } = await import('./status-question.js');
@@ -1081,6 +1086,14 @@ async function handOver(
   };
 }
 
+/** The refusal of a move that would lose part of the conversation. A check that breaks judges nothing: prepare reads it again. */
+function moveLoss(old: SessionRecord, state: EngineSwitchState, engine: SessionEngine, host: string): ReturnType<typeof lossPreflight> {
+  return lossPreflight(old, state, { engine, host }, async () => (await keptSettings(old, state, engine, host)).model, switchError).catch((err: unknown) => {
+    log.session.warn('task move: whether the conversation fits could not be worked out yet', { switchId: state.id, error: err instanceof Error ? err.message : String(err) });
+    return null;
+  });
+}
+
 /** Everything the new session needs, computed while nothing has changed yet. */
 async function prepare(task: Task, old: SessionRecord, rows: SessionRecord[], state: EngineSwitchState, engine: SessionEngine, host: string, turnCut = false, progress: SwitchProgress = newSwitchProgress()) {
   const oldHost = normalizeHost(old.host);
@@ -1243,6 +1256,11 @@ async function prepare(task: Task, old: SessionRecord, rows: SessionRecord[], st
   const tracker = await import('../session-tracker.js');
   const unread = (await tracker.getSessionByClaudeId(old.claudeSessionId).catch(() => undefined))?.switchContext?.text;
   const budget = Math.floor(window * CARRY_WINDOW_SHARE);
+  // Checked again over what was really read (a turn since the ask, a transcript that could not be continued after all).
+  if (guardsConversation(state) && !fork) {
+    const why = await carryShortfall(ctx, { from: old.engine, to: engine, windowTokens: window, ...(unread ? { unread } : {}) });
+    if (why) throw lossRefusal(why, host, switchError).as;
+  }
   // One budget for everything the next message carries (review round 5: two blocks each under it
   // could pass the window together): over it, the task's whole transcript (written above for this
   // switch) is named instead.

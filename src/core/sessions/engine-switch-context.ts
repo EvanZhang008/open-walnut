@@ -49,6 +49,8 @@ export interface ActiveContext {
   source: 'cli-chain' | 'acp-journal' | 'history' | 'history-cache';
   /** The old session's own transcript file (Claude Code's JSONL), when Walnut found it. */
   rawTranscriptPath?: string;
+  /** Only the end of the transcript was read (it is over the read limit), and no compaction is in it: older turns are missing. */
+  startCut?: true;
 }
 
 /** Yield to the event loop every so often: a long transcript is tens of MB. */
@@ -80,8 +82,9 @@ async function readActiveContextHere(record: SessionRecord): Promise<ActiveConte
   }
   const { readProviderSessionHistory } = await import('./session-lifecycle.js');
   const { messages } = await readProviderSessionHistory(record.claudeSessionId, record, record.host, true);
+  const { isWindowedHistory } = await import('../session-history.js');
   const cut = lastCompactionIndex(messages);
-  return { messages: cut >= 0 ? messages.slice(cut) : messages, compacted: cut >= 0, source: 'history' };
+  return { messages: cut >= 0 ? messages.slice(cut) : messages, compacted: cut >= 0, source: 'history', ...(cut < 0 && isWindowedHistory(messages) ? { startCut: true as const } : {}) };
 }
 
 /**
