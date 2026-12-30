@@ -116,9 +116,9 @@ struct TimelineCardFootView: View {
                 OrgBoxFieldRow(writing: false) {
                     TimelineCardFootWords(foot: foot)
                 } stand: {
-                    Button { act(.write(foot)) } label: { OrgBoxFieldStand() }
+                    Button { act(.write(foot)) } label: { OrgBoxFieldStand(words: foot.resting) }
                         .buttonStyle(.plain)
-                        .accessibilityLabel("Reply to \(foot.title)")
+                        .accessibilityLabel(foot.fieldLabel)
                         .accessibilityIdentifier("chat.card.reply.\(foot.threadId)")
                 } field: {
                     EmptyView()
@@ -155,7 +155,7 @@ struct TimelineCardFootWords: View {
     }
 }
 
-/// The key beside the box: Acknowledge, or the way to the thread's options.
+/// The key beside the box: Acknowledge, its Undo, or the way to the thread. None beside an answer in his own words.
 struct TimelineCardKey: View {
     let foot: TimelineCardFoot
     /// On the line over the field while he writes: small words, the same press.

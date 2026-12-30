@@ -46,7 +46,7 @@ extension TimelineRowBuilder {
                 }
                 next += body.count
                 rows += body.map { $0.inCard(place) }
-                if let answer, let choice = answer.choice { rows.append(optionsRow(place, fact: fact, answer: answer, choice: choice, foldKey: key, width: width)) }
+                if let answer, let choice = answer.choice, !choice.options.isEmpty { rows.append(optionsRow(place, fact: fact, answer: answer, choice: choice, message: message, foldKey: key, width: width)) }
                 if closed {
                     rows.append(footRow(place, fact: fact, answer: answer, message: message, words: words, note: cards.notes[key]))
                 }
@@ -133,13 +133,16 @@ extension TimelineRowBuilder {
     private func footRow(_ place: TimelineCardPlace, fact: ChatCardFact, answer: ChatCardFact.Answer?, message: ChatMessage, words: String,
                          note: String?) -> TimelineRow {
         let keys = cards ?? TimelineCards()
-        let key: TimelineCardFoot.Key = answer?.decides == true || !fact.takesWords ? .openThread
+        // Till he answered it: from then his words are a reply like any other, never a second answer.
+        let asks = answer?.decides == true && answer?.choice?.word == nil ? answer?.choice : nil
+        let takesWords = asks != nil || (fact.takesWords && (answer?.decides != true || answer?.choice != nil))
+        let key: TimelineCardFoot.Key = asks != nil ? .none : !takesWords ? .openThread
             : answer?.ackAt.map { .acknowledge(at: $0) } ?? (keys.undoable.contains(TimelineCards.foldKey(fact.threadId, answer?.key)) ? .undo : .none)
         let foot = TimelineCardFoot(
             card: place.id, threadId: fact.threadId, title: fact.title, answer: answer?.key,
             line: note ?? Self.clock(message.createdAt), draftKey: keys.draftKey(fact.threadId, answer?.key),
             cardKey: keys.draftKey(fact.threadId, nil), said: TimelineCardFoot.said(words),
-            rowAt: ChatCardPieces.isSaved(message) ? message.createdAt : nil, key: key, takesWords: fact.takesWords && answer?.decides != true,
+            rowAt: ChatCardPieces.isSaved(message) ? message.createdAt : nil, asks: asks, key: key, takesWords: takesWords,
             stacked: OrgThreadCardLayout.actionsStack(Self.typeSize(TimelineTextStyler.adoptedCategory)))
         return TimelineRow(id: "\(place.id)foot", revision: 0,
                            content: .threadCard(TimelineCardRow(part: .foot(foot), threadId: fact.threadId, title: fact.title, word: "")),
@@ -147,8 +150,8 @@ extension TimelineRowBuilder {
     }
 
     /// A decision's options (`OrgOptionButtons`), each as tall as its words make it.
-    private func optionsRow(_ place: TimelineCardPlace, fact: ChatCardFact, answer: ChatCardFact.Answer, choice: ChatCardFact.Choice, foldKey: String,
-                            width: CGFloat) -> TimelineRow {
+    private func optionsRow(_ place: TimelineCardPlace, fact: ChatCardFact, answer: ChatCardFact.Answer, choice: ChatCardFact.Choice, message: ChatMessage,
+                            foldKey: String, width: CGFloat) -> TimelineRow {
         let label = UIFont.systemFont(ofSize: TimelineTextStyler.subheadlineFont.pointSize, weight: .medium), small = TimelineTextStyler.captionFont
         let room = TimelineCardLook.width(width) - TimelineMetrics.hMargin * 2 - Theme.Space.md * 2
         let heights = choice.options.map { o -> CGFloat in
@@ -162,7 +165,7 @@ extension TimelineRowBuilder {
             let detail = o.detail.map { $0.isEmpty ? 0 : Theme.Space.xxs + tall($0, small) } ?? 0
             return max(Theme.Control.height, tall(shown.label, label) + detail + Theme.Space.s * 2)
         }
-        let row = TimelineCardOptions(threadId: fact.threadId, words: answer.words, foldKey: foldKey, choice: choice)
+        let row = TimelineCardOptions(threadId: fact.threadId, foldKey: foldKey, rowAt: ChatCardPieces.isSaved(message) ? message.createdAt : nil, choice: choice)
         return TimelineRow(id: "\(place.id)options", revision: 0,
                            content: .threadCard(TimelineCardRow(part: .options(row), threadId: fact.threadId, title: fact.title, word: "")),
                            height: heights.reduce(0, +) + OrgOptionButtons.gap * CGFloat(max(0, heights.count - 1)) + 2,

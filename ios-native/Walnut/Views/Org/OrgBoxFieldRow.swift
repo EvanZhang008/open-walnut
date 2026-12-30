@@ -39,8 +39,10 @@ struct OrgBoxFieldRow<Status: View, Stand: View, Field: View, Ack: View, SmallAc
 
 /// The input box as it stands at rest: `ReplyBox`'s own ground, corner, height and placeholder.
 struct OrgBoxFieldStand: View {
+    var words = "Reply\u{2026}"
+
     var body: some View {
-        Text("Reply\u{2026}")
+        Text(words)
             .font(.body)
             .lineLimit(1)
             .foregroundStyle(.secondary)

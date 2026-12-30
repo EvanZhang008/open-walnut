@@ -38,9 +38,10 @@ extension OrgThreadsStore {
     /// His answer to the question `asked` of `t`, by an option (`pick`), in words, or both: to the reply that asks it when that is
     /// not the card's own. `asked` nil: words to the thread. An option is marked on its decision, no message drawn (`asMessage`).
     func answerFromCard(_ t: OrgThread, _ text: String, images: [SelectedImage], asked: OrgThreadAsked?, pick: String? = nil, sessionId: String,
-                        draftKey: String?, marksCard: Bool = false, staysInPlace: Bool, asMessage: Bool = true, on: OrgThreadSent.On? = nil) async -> FollowUpOutcome {
+                        draftKey: String?, cardAt: String? = nil, marksCard: Bool = false, staysInPlace: Bool, asMessage: Bool = true,
+                        on: OrgThreadSent.On? = nil) async -> FollowUpOutcome {
         await sendFromCard(t, to: asked?.to, sessionId: sessionId, draftKey: draftKey, text: text, images: images, pick: pick,
-                           marksCard: marksCard, staysInPlace: staysInPlace, asMessage: asMessage, reaches: asked?.to == nil,
+                           cardAt: cardAt, marksCard: marksCard, staysInPlace: staysInPlace, asMessage: asMessage, reaches: asked?.to == nil,
                            question: asked?.to == nil ? nil : asked?.id, press: asked?.press(pick), on: on)
     }
 }

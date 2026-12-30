@@ -878,7 +878,7 @@ struct OrgThreadBoxRow: View {
 
     /// The last of a decision's choices, or its only one: his own words (2026-12-25, the user: "like Claude
     /// Code, it gives me a few options, and the last one is where I write; sometimes there is no option").
-    static let ownAnswerLabel = "Write your own answer\u{2026}"
+    nonisolated static let ownAnswerLabel = "Write your own answer\u{2026}"
     private func ownAnswer(_ k: OrgBoxBelow) -> Bool { box.kind == .decision && k.canReply && !earlier && !k.closed }
     private func asksOwnAnswer(_ k: OrgBoxBelow) -> Bool { ownAnswer(k) && choseWord == nil }
 

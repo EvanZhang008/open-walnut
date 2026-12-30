@@ -186,12 +186,13 @@ final class TimelineCardsTests: XCTestCase {
         [.init(id: "a", label: "Warm white", detail: "The one on the sample, a little yellow in the evening and close to the old wall", recommended: true),
          .init(id: "b", label: "Grey (Recommended)"), .init(id: "c", label: "Leave the wall as it is and paint only the door and its frame this year")]
     }
+    private let tilesWords = "The tiles come on Friday."
     private func asking(_ choice: ChatCardFact.Choice?) -> ChatCardFact.Answer {
         .init(key: "tm-aaaaaa", words: "The tiles come on Friday.", at: ChatCardFact.milliseconds(at), answersHim: true, decides: true, choice: choice)
     }
 
     func testAWaitingDecisionShowsItsOptionsOnItsCardAndTheOneHeTookStands() async throws {
-        let choice = ChatCardFact.Choice(ask: "q1", options: colours), f = fact(tiles, "Kitchen tiles", [asking(choice)])
+        let choice = ChatCardFact.Choice(ask: "q1", words: tilesWords, options: colours), f = fact(tiles, "Kitchen tiles", [asking(choice)])
         let waits = await rows(input([both], cards: TimelineCards(taskId: "t1", facts: [tiles: f])))
         let i = try XCTUnwrap(waits.firstIndex { row in part(row).map { if case .options = $0.part { true } else { false } } ?? false })
         XCTAssertNotNil(waits[i + 1].cardFoot, "its options are not right over its foot")
@@ -199,26 +200,58 @@ final class TimelineCardsTests: XCTestCase {
         guard case .options(let row)? = part(waits[i])?.part else { return XCTFail("no options") }
         XCTAssertEqual(row.choice, choice)
         XCTAssertFalse(waits.contains { $0.card?.greyed == true })
+        // Under them, the box of an answer in his own words, alone on its row.
+        let foot = try XCTUnwrap(waits[i + 1].cardFoot)
+        XCTAssertEqual(foot.asks, choice)
+        XCTAssertEqual(foot.key, .none)
+        XCTAssertTrue(foot.takesWords)
+        XCTAssertEqual(foot.resting, OrgThreadBoxRow.ownAnswerLabel)
 
         // Chosen: the thread moved on, and the card stands greyed with what he took.
         var took = choice
         took.picked = "b"
         took.word = OrgAckStay.choseWord(colours[1].label)
         let moved = fact(tiles, "Kitchen tiles", [answer("tm-aaaaaa", "The tiles come on Friday.", done: true), answer("tm-cccccc", "Newer words.")])
-        let drawn = ChatCardsModel.picked(.init(words: "The tiles come on Friday.", choice: took), on: moved)
+        let drawn = ChatCardsModel.picked(took, on: moved)
         XCTAssertEqual(drawn.answers.map(\.choice), [took, nil])
         let after = await rows(input([both], cards: TimelineCards(taskId: "t1", facts: [tiles: drawn])))
         XCTAssertEqual(after.compactMap(part).first?.word, took.word)
         XCTAssertEqual(after.first { $0.card != nil }?.card?.greyed, true)
+        XCTAssertNil(after.compactMap(\.cardFoot).first?.asks, "words after his answer are a reply, never a second answer")
         XCTAssertEqual(OrgOptionButtons.taken(colours, answered: took.word, picked: "b"), "b")
 
         // Another question on the same words is not answered by that choice.
-        let next = fact(tiles, "Kitchen tiles", [asking(.init(ask: "q2", options: colours))])
-        XCTAssertEqual(ChatCardsModel.picked(.init(words: "The tiles come on Friday.", choice: took), on: next).answers.first?.choice?.ask, "q2")
+        let next = fact(tiles, "Kitchen tiles", [asking(.init(ask: "q2", words: tilesWords, options: colours))])
+        XCTAssertEqual(ChatCardsModel.picked(took, on: next).answers.first?.choice?.ask, "q2")
+    }
+
+    func testAQuestionWithNoOptionsHasItsBoxAndSaysReplied() async throws {
+        var choice = ChatCardFact.Choice(ask: "q1", words: tilesWords, options: [])
+        let waits = await rows(input([both], cards: TimelineCards(taskId: "t1", facts: [tiles: fact(tiles, "Kitchen tiles", [asking(choice)])])))
+        XCTAssertFalse(waits.contains { row in part(row).map { if case .options = $0.part { true } else { false } } ?? false })
+        XCTAssertEqual(waits.compactMap(\.cardFoot).first?.asks, choice)
+        // The list may still say it asks (his Mac away): the card says what he did.
+        choice.word = OrgStatusWords.replied
+        let drawn = ChatCardsModel.picked(choice, on: fact(tiles, "Kitchen tiles", [asking(.init(ask: "q1", words: tilesWords, options: []))]))
+        let after = await rows(input([both], cards: TimelineCards(taskId: "t1", facts: [tiles: drawn])))
+        XCTAssertEqual(after.compactMap(part).first?.word, OrgStatusWords.replied)
+        XCTAssertEqual(after.first { $0.card != nil }?.card?.greyed, true)
+        XCTAssertNil(after.compactMap(\.cardFoot).first?.asks)
+        XCTAssertEqual(after.compactMap(\.cardFoot).first?.takesWords, true)
+    }
+
+    func testTheBoxAndItsAcknowledgeStandOnOneRowOf375Points() {
+        let inner = TimelineCardLook.width(375) - TimelineMetrics.hMargin * 2
+        func natural(_ view: some View) -> CGSize { UIHostingController(rootView: view.dynamicTypeSize(.large)).sizeThatFits(in: CGSize(width: 1000, height: 1000)) }
+        let key = natural(Button("Acknowledge") {}.buttonStyle(.walnut(.secondary, size: .small)).fixedSize()).width
+        let words = natural(Text("Reply\u{2026}").font(.body).fixedSize()).width + 24
+        XCTAssertGreaterThan(inner - 8 - key, words, "the box has no room for its own word beside a key of \(key)")
+        XCTAssertGreaterThan(inner, natural(Text(OrgThreadBoxRow.ownAnswerLabel).font(.body).fixedSize()).width + 24)
+        XCTAssertFalse(OrgThreadCardLayout.actionsStack(.large), "they stack at the usual size")
     }
 
     func testTheOptionsFitTheirRow() async throws {
-        let f = fact(tiles, "Kitchen tiles", [asking(.init(ask: "q1", options: colours))])
+        let f = fact(tiles, "Kitchen tiles", [asking(.init(ask: "q1", words: tilesWords, options: colours))])
         let all = await rows(input([both], cards: TimelineCards(taskId: "t1", facts: [tiles: f])))
         let row = try XCTUnwrap(all.first { row in part(row).map { if case .options = $0.part { true } else { false } } ?? false })
         let host = UIHostingController(rootView: OrgOptionButtons(choices: colours) { _ in }.padding(.horizontal, TimelineMetrics.hMargin))

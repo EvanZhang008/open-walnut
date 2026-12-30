@@ -28,6 +28,9 @@ final class AnswerFields {
         if fields[key]?.owner == ObjectIdentifier(owner) { fields[key] = nil }
     }
 
+    /// A box on screen under one of `keys` has something to send.
+    func holds(_ keys: [String]) -> Bool { keys.contains { fields[$0]?.field.holds() == true } }
+
     /// He pressed an option. `keys`: the drafts whose words answer this decision now; words begun for
     /// something else (a reply to another message) are not among them and stay where they are. `send`
     /// gets the words, the pictures and the draft they are in (nil: he typed none).

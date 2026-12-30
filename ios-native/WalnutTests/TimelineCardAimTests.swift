@@ -13,7 +13,7 @@ final class TimelineCardAimTests: XCTestCase {
     private func foot(_ answer: String?, said: String, thread: String? = nil, card: String = "c", takesWords: Bool = true, rowAt: String? = nil) -> TimelineCardFoot {
         let thread = thread ?? tiles, cards = TimelineCards(taskId: "t1")
         return TimelineCardFoot(card: card, threadId: thread, title: "Kitchen tiles", answer: answer, line: "9:00",
-                                draftKey: cards.draftKey(thread, answer), cardKey: cards.draftKey(thread, nil), said: said, rowAt: rowAt,
+                                draftKey: cards.draftKey(thread, answer), cardKey: cards.draftKey(thread, nil), said: said, rowAt: rowAt, asks: nil,
                                 key: takesWords ? .none : .openThread, takesWords: takesWords, stacked: false)
     }
 
@@ -73,6 +73,16 @@ final class TimelineCardAimTests: XCTestCase {
         XCTAssertEqual(TimelineCardAim.answer(of: early, drawn: foot("tm-aaaaaa", said: "The tiles come on Friday.")), "tm-aaaaaa")
         XCTAssertNil(TimelineCardAim.answer(of: early, drawn: foot("tm-bbbbbb", said: "Newer.")))
         XCTAssertNil(TimelineCardAim.answer(of: early, drawn: nil))
+    }
+
+    func testWordsInADecisionsBoxAreBegunForThatQuestion() {
+        let touched = foot("tm-aaaaaa", said: "Which tiles?"), lock = OrgKeysBelow.decisionLock("Which tiles?")
+        var aim = ChatCardsModel.Aim(foot: touched, answer: "tm-aaaaaa", ref: nil, cardAt: at)
+        XCTAssertEqual(aim.begins, "tm-aaaaaa", "a reply is begun for the answer it stands under")
+        aim.asks = .init(choice: .init(ask: "q1", words: "Which tiles?", options: []), asked: .init(id: "q1"), lock: lock)
+        XCTAssertEqual(aim.begins, lock)
+        XCTAssertTrue(OrgKeysBelow.answersDecision(open: aim.asks?.lock, lock: aim.begins))
+        XCTAssertFalse(OrgKeysBelow.answersDecision(open: aim.asks?.lock, lock: "tm-aaaaaa"), "words begun as a reply answer nothing")
     }
 
     // MARK: - His words, when his card has another draft

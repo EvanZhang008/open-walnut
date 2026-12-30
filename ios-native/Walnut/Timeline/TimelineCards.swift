@@ -31,16 +31,18 @@ struct ChatCardFact: Hashable, Sendable {
         /// It is the question the thread waits on him with; the question's own words, where these do not say it.
         var decides = false
         var question: String?
-        /// Its options, while it waits and for the rest of the visit he chose in.
+        /// What he can answer it with, while it waits and for the rest of the visit he answered it in.
         var choice: Choice?
     }
 
-    /// The options of a decision (`OrgOptionButtons`).
+    /// A decision to answer on its card: by an option (`OrgOptionButtons`; it may offer none) or in his own words.
     struct Choice: Hashable, Sendable {
-        /// The question they answer: its id, else its words. Another question is another choice.
+        /// The question: its id, else its words. Another question is another choice.
         let ask: String
+        /// The words of the answer that asks (`Answer.words`): what its card is known by once he answered.
+        let words: String
         let options: [OrgThread.Option]
-        /// The one he pressed here, and what the card says of it ("Chose ...").
+        /// The option he pressed here, and what the card says of his answer ("Chose ...", "Replied").
         var picked: String?
         var word: String?
     }
@@ -157,9 +159,9 @@ struct TimelineCardRow: Hashable {
 /// The options under a decision's words.
 struct TimelineCardOptions: Hashable {
     let threadId: String
-    /// The words of the answer that asks (`ChatCardFact.Answer.words`): what the card is known by once he chose.
-    let words: String
     let foldKey: String
+    /// `TimelineCardFoot.rowAt`.
+    let rowAt: String?
     let choice: ChatCardFact.Choice
 }
 
@@ -169,7 +171,7 @@ struct TimelineCardFoot: Hashable {
         case none
         /// `at`: the time of the words the card draws; a press reads those and no newer ones.
         case acknowledge(at: String)
-        /// The thread waits on his decision: an answer in his own words is given on the Threads page.
+        /// Words typed here could only answer another card's question: they are written on the Threads page.
         case openThread
         /// He acknowledged it on this visit.
         case undo
@@ -189,11 +191,17 @@ struct TimelineCardFoot: Hashable {
     let said: String
     /// When its reply was written. Nil: this phone's own guess, on a row the server has not saved yet.
     let rowAt: String?
+    /// The question its box answers in his own words. Nil: a reply.
+    let asks: ChatCardFact.Choice?
     let key: Key
     let takesWords: Bool
     let stacked: Bool
     /// It says the words he left unsent: of the cards that share a draft, the last.
     var tellsDraft = true
+
+    /// The words of its box at rest.
+    var resting: String { asks == nil ? "Reply\u{2026}" : OrgThreadBoxRow.ownAnswerLabel }
+    var fieldLabel: String { asks == nil ? "Reply to \(title)" : "Write your own answer to \(title)" }
 
     static func said(_ words: String) -> String { String(OrgThreadEntries.flat(String(words.prefix(400))).prefix(200)) }
 

@@ -324,6 +324,43 @@ final class ChatThreadCardsUITests: XCTestCase {
         shot(app, "8-folded-card-opened")
     }
 
+    /// A decision is answered on its card in his own words too: the box under its options, for that very question.
+    func testADecisionIsAnsweredInHisOwnWordsOnTheCardInTheChat() throws {
+        state.asks = true
+        try startFixture()
+        let app = try openChat()
+        XCTAssertTrue(words(app, Self.hoseWords).waitForExistence(timeout: 30), "the reply is not in the chat")
+        pickCards(app)
+        let hose = element(app, "chat.card.title.\(Self.hoseID)")
+        XCTAssertTrue(hose.waitForExistence(timeout: 20), "the hose's part is no card")
+        let stand = element(app, "chat.card.reply.\(Self.hoseID)")
+        XCTAssertTrue(stand.waitForExistence(timeout: 15), "the decision's card has no box")
+        XCTAssertTrue(bringIntoSight(app, stand), "the decision's box is not in sight")
+        let root = try app.snapshot()
+        let last = try XCTUnwrap(root.first(id: "chat.card.option.\(Self.hoseID).o2"), "the decision has no options").frame
+        XCTAssertGreaterThanOrEqual(try XCTUnwrap(root.first(id: "chat.card.reply.\(Self.hoseID)")).frame.minY, last.maxY, "the box is not under the options")
+        shot(app, "13-decision-box")
+        stand.tap()
+        let input = element(app, "chat.card.box.\(Self.hoseID).input")
+        XCTAssertTrue(input.waitForExistence(timeout: 10), "the box did not open")
+        XCTAssertTrue(app.keyboards.element.waitForExistence(timeout: 10), "no keyboard for the decision's box")
+        input.typeWhole("Forty, to reach the pond")
+        XCTAssertTrue(waitForValue(input, "Forty, to reach the pond"), "his words are not in the decision's box")
+        let send = element(app, "chat.card.box.\(Self.hoseID).send")
+        XCTAssertTrue(send.waitForExistence(timeout: 5), "the decision's box has no Send")
+        XCTAssertTrue(bringIntoSight(app, send, avoiding: input), "Send is not in sight above the keyboard (top \(keyboardTop(app) ?? -1))")
+        send.tap()
+        XCTAssertTrue(poll { self.state.sends.count == 1 }, "his answer was not sent")
+        let sent = try XCTUnwrap(state.sends.first)
+        XCTAssertEqual(sent["text"] as? String, "Forty, to reach the pond")
+        XCTAssertEqual(sent["threadId"] as? String, Self.hoseID)
+        XCTAssertEqual(sent["threadAsk"] as? String, "ask-hose", "his words do not name the question they answer")
+        XCTAssertNil(sent["threadPick"], "his own words went as an option")
+        XCTAssertEqual(settledLabel(hose, "Replied, Garden hose"), "Replied, Garden hose")
+        XCTAssertTrue(input.waitForNonExistence(timeout: 15), "the box stayed open after his answer went")
+        shot(app, "14-decision-replied")
+    }
+
     /// A decision is answered on its card by an option, which stands marked; an Acknowledge there has its Undo.
     func testADecisionIsAnsweredAndAnAcknowledgeUndoneOnTheCardInTheChat() throws {
         state.asks = true

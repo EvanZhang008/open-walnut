@@ -13,13 +13,12 @@ final class ChatCardsModel {
     private(set) var notes: [String: String] = [:]
     /// The record of each Acknowledge he pressed here, for its Undo, by `foldKey` (`OrgAckStay.filedPress`).
     private(set) var presses: [String: OrgThreadAckPress] = [:]
-    /// What he chose here, by its thread: it stands on its card for the visit, or till it is known not to have gone.
-    private(set) var picks: [String: Pick] = [:]
-    struct Pick: Equatable {
-        /// The words of the answer that asked: its card is known by them once the question is over.
-        let words: String
-        let choice: ChatCardFact.Choice
-    }
+    /// What he answered here, by its thread: it stands on its card for the visit, or till it is known not to have gone.
+    private(set) var picks: [String: ChatCardFact.Choice] = [:]
+    /// The box on screen, for an option pressed beside it (its words go along, `ReplyBox`'s own send).
+    @ObservationIgnored let answerFields = AnswerFields()
+    /// How often the words of a box went with an option, by its draft: it lets go then, as after its own Send.
+    private(set) var went: [String: Int] = [:]
     @ObservationIgnored private var undoing: Set<String> = []
 
     /// Why the last send from a card's box was refused, in the server's words, by its draft.
@@ -37,7 +36,7 @@ final class ChatCardsModel {
     @ObservationIgnored private var met: Set<String> = []
     @ObservationIgnored private var facts: (named: Set<String>, of: [OrgThread], switches: [Bool], cards: [String: ChatCardFact])?
     /// What was handed out last: made again only from other facts or notes.
-    @ObservationIgnored private var made: (cards: TimelineCards, picks: [String: Pick])?
+    @ObservationIgnored private var made: (cards: TimelineCards, picks: [String: ChatCardFact.Choice])?
     @ObservationIgnored private var names = ChatCardNames()
 
     /// The cards for the threads the page's replies name. Read in the page's body, so a thread that changes
@@ -64,10 +63,10 @@ final class ChatCardsModel {
 
     /// `fact` with his choice standing on the answer that asked it, also once the thread has moved on; never on
     /// another question it asks now. Pure.
-    static func picked(_ pick: Pick, on fact: ChatCardFact) -> ChatCardFact {
+    static func picked(_ pick: ChatCardFact.Choice, on fact: ChatCardFact) -> ChatCardFact {
         var fact = fact
-        for i in fact.answers.indices where fact.answers[i].words == pick.words && (fact.answers[i].choice.map { $0.ask == pick.choice.ask } ?? true) {
-            fact.answers[i].choice = pick.choice
+        for i in fact.answers.indices where fact.answers[i].words == pick.words && (fact.answers[i].choice.map { $0.ask == pick.ask } ?? true) {
+            fact.answers[i].choice = pick
         }
         return fact
     }
@@ -99,14 +98,14 @@ final class ChatCardsModel {
         func answer(_ b: OrgThreadBoxes.Box, earlier: Bool) -> ChatCardFact.Answer {
             let said = OrgKeysBelow.status(b, earlier: earlier, closed: reads.closed, served: t.status5?.boxes)
             let decides = b.kind == .decision && !reads.closed && !earlier
-            let options = decides && reads.waitsOnHim ? reads.choices : []
+            let words = OrgThreadEntries.flat(b.text ?? "")
             return ChatCardFact.Answer(
-                key: b.key, words: OrgThreadEntries.flat(b.text ?? ""), at: ChatCardFact.milliseconds(b.answer?.at ?? b.at),
+                key: b.key, words: words, at: ChatCardFact.milliseconds(b.answer?.at ?? b.at),
                 answersHim: b.answer != nil, cut: b.cut, ackAt: decides || earlier ? nil : b.ack?.at,
                 // An older update that newer words took the place of was not read for that.
                 acknowledged: said == .acknowledged && !b.history && !decides,
                 decides: decides, question: decides ? OrgThreadBoxes.ownQuestion(t.ask, title: t.title, words: b.text) : nil,
-                choice: options.isEmpty ? nil : .init(ask: Self.askKey(asked, t), options: options))
+                choice: decides && reads.waitsOnHim ? .init(ask: Self.askKey(asked, t), words: words, options: reads.choices) : nil)
         }
         return ChatCardFact(
             threadId: t.id, title: t.title,
@@ -156,46 +155,64 @@ final class ChatCardsModel {
         AccessibilityNotification.Announcement(why).post()
     }
 
+    /// The thread as its card asks him now, while question `ask` still waits there and he has not answered it here.
+    private func asking(_ threadId: String, _ ask: String) -> (t: OrgThread, asked: OrgThreadAsked, reads: OrgThreadReads)? {
+        guard let held = thread(threadId), picks[threadId]?.ask != ask else { return nil }
+        let (t, asked) = OrgThreadItems.asking(held)
+        let reads = OrgThreadReads(thread: t, shared: OrgThreadModel.sharedAnswers(threads.threads ?? []), now: AppClock.now())
+        return reads.waitsOnHim && Self.askKey(asked, t) == ask ? (t, asked, reads) : nil
+    }
+
     /// An option of the question his thread waits on, pressed on its card: the Threads page's own answer, with the
-    /// words he typed for that very question. The card says it at once, and takes it back when it did not go.
+    /// words he typed for that very question.
     func choose(_ row: TimelineCardOptions, _ option: OrgThread.Option) {
-        guard let held = thread(row.threadId), picks[row.threadId]?.choice.ask != row.choice.ask else { return }
-        let (t, asked) = OrgThreadItems.asking(held), list = threads.threads ?? []
-        let reads = OrgThreadReads(thread: t, shared: OrgThreadModel.sharedAnswers(list), now: AppClock.now())
         // Asked and answered elsewhere since: the card draws that next.
-        guard reads.waitsOnHim, Self.askKey(asked, t) == row.choice.ask else { return }
+        guard let (t, asked, reads) = asking(row.threadId, row.choice.ask) else { return }
         let card = OrgThreadFollowUpDraft.key(nodeId: taskId, threadId: t.id), drafts = ComposerDrafts.shared
         let boxes = reads.boxes(byReply: ServerClientSettings.shared.acksByReply, sent: [])
         let field = OrgKeysBelow.fieldTarget(boxes, open: reads.decisionLock, lock: OrgThreadFollowUpDraft.lock(card: card), greyed: [])
-        let draft = OrgKeysBelow.decisionDrafts(card: card, field: field, decision: boxes?.decision, open: reads.decisionLock).first(where: drafts.holds)
-        guard OrgThreadFollowUpSends.shared.begin(card, from: draft) else { return }
+        let keys = OrgKeysBelow.decisionDrafts(card: card, field: field, decision: boxes?.decision, open: reads.decisionLock)
+        let at = Self.cardAt(rowAt: row.rowAt, answered: boxes?.decision.map { OrgThreadBoxes.wholeAt($0, on: t) })
         var choice = row.choice
         choice.picked = option.id
         choice.word = OrgAckStay.choseWord(option.label)
-        picks[row.threadId] = Pick(words: row.words, choice: choice)
-        notes[row.foldKey] = nil
-        let words = draft.map(drafts.draft) ?? "", pictures = draft.map(drafts.images) ?? []
-        Task {
+        let goes: @MainActor (String, [SelectedImage], String?) async -> Bool = { [self] words, images, draft in
+            guard OrgThreadFollowUpSends.shared.begin(card, from: draft) else { return false }
             defer { OrgThreadFollowUpSends.shared.end(card) }
-            let typed = draft.map { key in
-                let suggest = ComposerSuggestController()
-                suggest.attach(draftKey: key)
-                return suggest.outgoing(words)
-            } ?? ""
-            let outcome = await threads.answerFromCard(t, AnswerFields.optionWithWords(option.label, typed), images: pictures, asked: asked, pick: option.label,
-                                                       sessionId: sessionId, draftKey: draft, staysInPlace: true, asMessage: false)
+            notes[row.foldKey] = nil
+            let outcome = await answers(t, row.threadId, choice, AnswerFields.optionWithWords(option.label, words), images, asked: asked,
+                                        pick: option.label, draftKey: draft, cardAt: at)
             switch outcome {
-            case .notSent(let why):
-                picks[row.threadId] = nil
-                notes[row.foldKey] = why ?? Self.choiceRefused
-            case .taken, .queued:
-                if outcome == .queued { notes[row.foldKey] = Self.queued }
-                guard let draft else { return }
-                let after = ReplyBox.afterReceipt(sent: words, sentPictures: pictures.map(\.id), draft: drafts.draft(draft), draftPictures: drafts.images(draft).map(\.id))
-                drafts.setImages(drafts.images(draft).filter { after.pictures.contains($0.id) }, key: draft)
-                drafts.setDraft(after.words, key: draft)
+            case .notSent(let why): notes[row.foldKey] = why ?? Self.choiceRefused
+            case .queued: notes[row.foldKey] = Self.queued
+            case .taken: break
             }
+            if outcome.went, let draft { went[draft, default: 0] += 1 }
+            return outcome.went
         }
+        // The box he types in sends its own words, a dictation still coming in with them.
+        if answerFields.holds(keys) { return answerFields.press(keys, send: goes) }
+        guard let draft = keys.first(where: drafts.holds) else { Task { _ = await goes("", [], nil) }; return }
+        let words = drafts.draft(draft), pictures = drafts.images(draft), suggest = ComposerSuggestController()
+        suggest.attach(draftKey: draft)
+        Task {
+            guard await goes(suggest.outgoing(words), pictures, draft) else { return }
+            let after = ReplyBox.afterReceipt(sent: words, sentPictures: pictures.map(\.id), draft: drafts.draft(draft), draftPictures: drafts.images(draft).map(\.id))
+            drafts.setImages(drafts.images(draft).filter { after.pictures.contains($0.id) }, key: draft)
+            drafts.setDraft(after.words, key: draft)
+        }
+    }
+
+    /// His answer to a question of thread `card`, by an option or in words, the way the Threads page sends one. The
+    /// card says it from the press on (`said`), and takes it back when it did not go.
+    private func answers(_ t: OrgThread, _ card: String, _ said: ChatCardFact.Choice, _ text: String, _ images: [SelectedImage], asked: OrgThreadAsked,
+                         pick: String?, draftKey: String?, cardAt: String?) async -> OrgThreadsStore.FollowUpOutcome {
+        let was = picks[card]
+        picks[card] = said
+        let outcome = await threads.answerFromCard(t, text, images: images, asked: asked, pick: pick, sessionId: sessionId, draftKey: draftKey,
+                                                   cardAt: cardAt, staysInPlace: true, asMessage: pick == nil)
+        if !outcome.went, picks[card] == said { picks[card] = was }
+        return outcome
     }
     static let choiceRefused = "Not sent. Try again."
 
@@ -211,6 +228,22 @@ final class ChatCardsModel {
         let ref: OrgThreadBoxes.Ref?
         /// How far his card goes: no words written after it.
         let cardAt: String?
+        /// The question it asked him then, which his words in its box answer.
+        var asks: Asks? = nil
+        struct Asks {
+            let choice: ChatCardFact.Choice
+            let asked: OrgThreadAsked
+            /// What words begun for it are kept with (`OrgThreadFollowUpDraft.lock`).
+            let lock: String
+        }
+        /// What words he begins in its box are for.
+        var begins: String { asks?.lock ?? answer ?? "card" }
+    }
+
+    /// He opened the box of `foot`: words left there for a question that is over are none for this one.
+    func opened(_ foot: TimelineCardFoot) {
+        guard let ask = foot.asks?.ask, let open = asking(foot.threadId, ask)?.reads.decisionLock else { return }
+        OrgThreadFollowUpDraft.rehomeAnswer(card: foot.cardKey, open: open)
     }
 
     func aim(_ foot: TimelineCardFoot, answer: String? = nil) -> Aim {
@@ -218,8 +251,12 @@ final class ChatCardsModel {
         guard let answer, let t = thread(foot.threadId), let box = Self.box(answer, on: t, in: threads.threads ?? []) else {
             return Aim(foot: foot, answer: answer, ref: nil, cardAt: foot.rowAt)
         }
+        let asks: Aim.Asks? = foot.asks.flatMap { choice in
+            guard let (_, asked, reads) = asking(foot.threadId, choice.ask), let lock = reads.decisionLock else { return nil }
+            return .init(choice: choice, asked: asked, lock: lock)
+        }
         return Aim(foot: foot, answer: answer, ref: OrgKeysBelow.replyRef(box, reads: true),
-                   cardAt: Self.cardAt(rowAt: foot.rowAt, answered: OrgThreadBoxes.wholeAt(box, on: t)))
+                   cardAt: Self.cardAt(rowAt: foot.rowAt, answered: OrgThreadBoxes.wholeAt(box, on: t)), asks: asks)
     }
 
     /// How far a card of the chat goes: to when its reply was written, and to when the thread had all of the answer it
@@ -250,8 +287,27 @@ final class ChatCardsModel {
         guard let t = thread(aim.foot.threadId), OrgThreadFollowUpSends.shared.begin(aim.foot.cardKey, from: aim.foot.draftKey) else { return false }
         defer { OrgThreadFollowUpSends.shared.end(aim.foot.cardKey) }
         refusals[aim.foot.draftKey] = nil
+        if let asks = aim.asks, answersIt(asks, aim) {
+            var said = asks.choice
+            said.word = OrgStatusWords.replied
+            let outcome = await answers(OrgThreadItems.asking(t).0, aim.foot.threadId, said, text, images, asked: asks.asked, pick: nil,
+                                        draftKey: aim.foot.draftKey, cardAt: aim.cardAt)
+            return settles(outcome, aim, key)
+        }
         let outcome = await threads.sendFromCard(t, to: Self.ref(t, aim, in: threads.threads ?? []), sessionId: sessionId, draftKey: aim.foot.draftKey,
                                                  text: text, images: images, cardAt: aim.cardAt, staysInPlace: true)
+        return settles(outcome, aim, key)
+    }
+
+    /// His words from the box of a decision answer it: begun for it, not answered here since (they are a reply then),
+    /// and the question still there, or one the server knows by its id: that one is credited, whatever stands in its place.
+    private func answersIt(_ asks: Aim.Asks, _ aim: Aim) -> Bool {
+        guard OrgKeysBelow.answersDecision(open: asks.lock, lock: OrgThreadFollowUpDraft.lock(card: aim.foot.draftKey)),
+              picks[aim.foot.threadId]?.ask != asks.choice.ask else { return false }
+        return asks.asked.id != nil || asks.asked.to != nil || asking(aim.foot.threadId, asks.choice.ask) != nil
+    }
+
+    private func settles(_ outcome: OrgThreadsStore.FollowUpOutcome, _ aim: Aim, _ key: String) -> Bool {
         switch outcome {
         case .notSent(let words): refusals[aim.foot.draftKey] = words
         case .taken: notes[key] = Self.sent
@@ -328,15 +384,15 @@ struct ChatCardField: View {
             EmptyView()
         } field: {
             ReplyBox(
-                placeholder: "Reply\u{2026}", draftKey: target.draftKey, idPrefix: "chat.card.box.\(target.threadId)",
+                placeholder: target.resting, draftKey: target.draftKey, idPrefix: "chat.card.box.\(target.threadId)",
                 scope: .init(selfTaskId: model.taskId, commands: true),
-                fieldLabel: "Reply to \(target.title)", voiceBox: "thread-box-follow-up",
+                fieldLabel: target.fieldLabel, voiceBox: "thread-box-follow-up",
                 draftFamily: (OrgThreadFollowUpDraft.prefix, OrgThreadFollowUpDraft.kept),
                 busy: OrgThreadFollowUpSends.shared.inFlight.contains(target.cardKey),
                 failureNote: "Not sent. Your words and pictures are still here.",
                 // The box is as big as its row: a list floating over it would take no touch there.
                 requiresWords: false, listOpensBelow: true, letsGo: went, slim: true, failureWords: model.refusals[target.draftKey], focusRequest: focus,
-                onEmpty: hooks.empty,
+                onEmpty: hooks.empty, answers: model.answerFields,
                 drew: { model.threads.threads?.first { $0.id == target.threadId }?.drawn_to }
             ) { text, images in
                 let sent = await model.send(aim, drawn: drawn, text, images)
@@ -364,8 +420,13 @@ struct ChatCardField: View {
         // What his words were begun for, kept beside them as on the Threads page: a question that comes while he types is
         // not answered by them, here or there.
         .onChange(of: ComposerDrafts.shared.holds(target.draftKey), initial: true) { _, holds in
-            let begun = OrgThreadFollowUpDraft.lock(card: target.draftKey) ?? target.answer ?? "card"
+            let begun = OrgThreadFollowUpDraft.lock(card: target.draftKey) ?? aim.begins
             OrgThreadFollowUpDraft.setLock(holds ? begun : nil, card: target.draftKey)
+        }
+        .onAppear { model.opened(target) }
+        .onChange(of: model.went[target.draftKey]) { _, _ in
+            went = true
+            hooks.sent()
         }
         .onChange(of: went) { _, gone in
             guard gone else { return }
