@@ -19,6 +19,7 @@ import type { SessionEngine } from '../types.js';
 import { log } from '../../logging/index.js';
 import { clause, errClause } from '../../utils/format.js';
 import { thisMachine } from '../own-machine.js';
+import { interruptedByShutdown } from '../server-stopping.js';
 import { hostDisplayName } from '../hosts/host-display-name.js';
 import { engineCaps } from '../agents/engine-registry.js';
 import { SIGN_IN_REQUIRED } from '../../ops/own-refusal.js';
@@ -71,12 +72,14 @@ const TARGET_MS = 22_000;
 /** Free inodes under which a disk takes practically no new file. */
 const MIN_FREE_INODES = 20_000;
 
-/** `p`, or null once `ms` passed or it failed: a probe that gives no answer is unknown. */
+/** `p`, or null once `ms` passed or it failed: a probe that gives no answer is unknown. Throws only for this server's stop. */
 async function answered<T>(p: Promise<T>, ms: number = PROBE_MS): Promise<T | null> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     return await Promise.race([p, new Promise<null>((r) => { timer = setTimeout(() => r(null), ms); timer.unref?.(); })]);
-  } catch {
+  } catch (err) {
+    // This server's own stop is no answer about the host.
+    if (interruptedByShutdown(err)) throw err;
     return null;
   } finally {
     clearTimeout(timer);
@@ -235,7 +238,7 @@ export async function moveRefusal(
   return makeError(words, 409, first.code, { blockers });
 }
 
-/** What `to` lacks of `from`'s setup for this engine; null when either could not be read. Never throws. */
+/** What `to` lacks of `from`'s setup for this engine; null when either could not be read. Throws only for this server's stop. */
 export async function readSetupGaps(from: string, to: string, engine: SessionEngine, cwd?: string): Promise<SetupGap[] | null> {
   const { probeHostSetup } = await import('./daemon-transfer-client.js');
   const { noLinkWait } = await import('./link-wait.js');
@@ -246,7 +249,7 @@ export async function readSetupGaps(from: string, to: string, engine: SessionEng
 
 /** The line a finished move and its new session read of the new host's setup; undefined when it lacks nothing or was not read. */
 export async function setupLine(from: string, to: string, engine: SessionEngine, cwd?: string): Promise<string | undefined> {
-  const gaps = await readSetupGaps(from, to, engine, cwd).catch(() => null);
+  const gaps = await readSetupGaps(from, to, engine, cwd).catch((err: unknown) => { if (interruptedByShutdown(err)) throw err; return null; });
   if (!gaps?.length) return undefined;
   return `Not set up on ${await nameOf(to)}, though ${await nameOf(from)} has it: ${gaps.map((g) => g.words).join('; ')}. Settings, keys and sign-ins never move by themselves.`;
 }

@@ -293,9 +293,10 @@ describe('a long transfer waits out a dropped link', () => {
     expect(hand.indexOf('landHeldRows(')).toBeGreaterThan(0)
     expect(hand.indexOf('landHeldRows(')).toBeLessThan(hand.indexOf('clearMovedCopies('))
     const leavers = SOURCES.filter((f) => /\bnoLinkWait\(/.test(f.text) && f.rel !== 'src/core/transfer/link-wait.ts').map((f) => f.rel).sort()
-    expect(leavers).toEqual(['src/core/sessions/endpoint-wait.ts', file, 'src/core/sessions/task-start.ts'])
+    expect(leavers).toEqual(['src/core/sessions/endpoint-wait.ts', file, 'src/core/sessions/task-start.ts', 'src/core/transfer/move-check.ts'])
     expect(read('src/core/sessions/endpoint-wait.ts')).toContain('noLinkWait(() => probeModelEndpoint(')
     expect(read('src/core/sessions/task-start.ts')).toContain('noLinkWait(() => placeStartByLoad(')
+    expect(read('src/core/transfer/move-check.ts')).toContain('noLinkWait(() => Promise.all([answered(probeHostSetup(')
   })
 
   it('every bound of a link wait counts awake time only, never Date.now (a sleep never uses it up)', () => {
