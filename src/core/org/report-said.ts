@@ -300,15 +300,15 @@ export function sayUnderOpen(t: OrgThread, askId: string, text: string, said: st
 /**
  * The last word of every write on a card whose description held a report's part before it (`before`) and does not now: that
  * part goes behind Earlier, off the message that asked the question too: the agent asks it in words of its own now. Nothing when
- * the part stands, the new words say it themselves, or the write asks nothing while the question waits.
+ * the part stands, or the new words say it themselves. A write that asks nothing, or another question, leaves the message as he saw it.
  */
 export function settleReport(e: Edit, before: OrgThread | undefined, at: string): void {
   const now = reportSaidOn(e.t), was = before && reportSaidOn(before);
   if (e.t.reportSaid && !now) e.setThread({ reportSaid: undefined });
   if (!was || now?.text === was.text) return;
   const words = descriptionOf(e.t) ?? '', askId = before.askId, asks = isAsk(askId), head = headWith(e, asks);
-  // The write asks nothing and the question still waits: its message says all he decides by, the report's part too (2026-12-28: 9 cards lost it to "working on it").
-  if (head && e.t.state !== 'needs') { replaceIn(head, asks, (r) => (endsWithPart(r.text, was.text) ? { ...r, reported: { text: was.text, at: was.at } } : r)); return; }
+  // The write asks nothing and the question still waits, or it asks another one (told by the id): its message says all he decides by, the report's part too (2026-12-28: 9 cards lost it to "working on it").
+  if (head && (e.t.state !== 'needs' || (askId && e.t.askId && e.t.askId !== askId))) { replaceIn(head, asks, (r) => (endsWithPart(r.text, was.text) ? { ...r, reported: { text: was.text, at: was.at } } : r)); return; }
   // One made of the new parts already (sayUnderQuestion) stays as it is.
   if (head) replaceIn(head, asks, (r) => (now && norm(r.text) === norm(splitEarlier(words).head) ? r : saying(r, withoutReport(r.text, was, before.ask))));
   if (!standsIn(was.text, words)) reworded(e, askId, { text: was.text, at: was.at }, at);

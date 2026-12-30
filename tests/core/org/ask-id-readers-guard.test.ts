@@ -54,6 +54,8 @@ const READS: Readonly<Record<string, number>> = {
   'web/src/components/org/news-later.ts#readOn': 2,
   'src/core/approvals/led-mirrors.ts#readLedAskState': 3,
   'src/core/org/report-said.ts#worded': 3,
+  // The card's own question before the write and after it.
+  'src/core/org/report-said.ts#settleReport': 2,
   'src/core/org/thread-older-wordings.ts#olderOn': 2,
   'src/core/org/thread-one-shape-once.ts#saidOnce': 2,
   'src/core/org/thread-one-shape-steps.ts#askedTime': 2,
