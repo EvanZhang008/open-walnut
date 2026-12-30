@@ -238,11 +238,8 @@ describe('the replay\'s shape: the node opens a needs card for the task\'s quest
       expect(plain.status, message(plain)).toBe(409)
       expect(message(plain)).toContain(stated)
     }
-    // Said the other way round: the node's card stays, and the refusal names the way that goes.
-    const wrong = await call(`/tasks/${id}/threads/${card}`, 'PATCH', { merge_into: request, left_open: 'none', decision: 'same' }, sid)
-    expect(wrong.status, message(wrong)).toBe(409)
-    expect(message(wrong)).toContain(stated)
-    const ok = await call(`/tasks/${id}/threads/${request}`, 'PATCH', { merge_into: card, left_open: 'none', decision: 'same' }, sid)
+    // Said the other way round it goes too, and the node's card is the one that stays.
+    const ok = await call(`/tasks/${id}/threads/${card}`, 'PATCH', { merge_into: request, left_open: 'none', decision: 'same' }, sid)
     expect(ok.status, message(ok)).toBe(200)
     expect(ok.body.merged).toBe(request)
     // One card: the node's, still waiting on him with its buttons, his words under it.

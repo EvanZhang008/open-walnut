@@ -74,6 +74,7 @@ beforeAll(async () => {
     asked('th-c00001', 'the image build is red again'),
     asked('th-c00002', 'why does the launch wait?'),
     asked('th-c00007', 'docs for the launch'),
+    asked('th-c00010', 'which seed for the long bed?'),
     asked('th-c00009', 'can the image ship Friday?', { state: 'needs' }),
     asked('th-c0000a', 'which base image?', { state: 'needs' }),
     asked('th-c0000b', 'ship the image Friday?', { state: 'needs' }),
@@ -169,13 +170,13 @@ describe('merge_into a thread on another task of the same tree', () => {
     expect((await stored(child, 'th-c00005'))?.movedTo?.task).toBe(parent)
   })
 
-  it('a merge the target would refuse moves nothing', async () => {
-    const r = await api<{ error?: { message?: string } }>('PATCH', `/tasks/${child}/threads/th-c00006`, { merge_into: 'th-c00007' })
-    expect(r.status).toBe(409)
-    expect(r.json.error?.message).toContain('{"id":"th-c00007","merge_into":"th-c00006","left_open":"..."}')
-    const kept = await stored(child, 'th-c00006')
-    expect(kept?.closed).toBeUndefined()
-    expect(await stored(parent, 'th-c00006')).toBeUndefined()
+  it('the one that has to stay stays on its task, asked the other way round: the target comes to it', async () => {
+    const r = await api<{ thread: OrgThread; merged?: string; merged_on?: { task: string } }>('PATCH', `/tasks/${child}/threads/th-c00006`, { merge_into: 'th-c00010' })
+    expect(r.status, JSON.stringify(r.json)).toBe(200)
+    expect([r.json.thread.id, r.json.merged, r.json.merged_on]).toEqual(['th-c00006', 'th-c00010', undefined])
+    expect((await stored(child, 'th-c00006'))?.closed).toBeUndefined()
+    expect((await stored(child, 'th-c00006'))?.messages.map((m) => m.text)).toEqual(['which seed for the long bed?'])
+    expect((await stored(parent, 'th-c00010'))?.movedTo?.task).toBe(child)
   })
 
   it('a thread outside the tree is merged there too (2026-12-21); an id no node holds is refused and moves nothing', async () => {

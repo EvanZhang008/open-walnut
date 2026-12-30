@@ -76,10 +76,10 @@ async function taskWithSession(title: string, sid: string): Promise<string> {
 const askItem = (t: Task) => t.user_status?.actions?.find((i) => i.kind === 'ask')
 
 /** The merge saying the two cards ask him one decision (thread_update decision "same"), through the real route. */
-async function statedMerge(id: string, sid: string, from: string, into: string): Promise<OrgThread> {
+async function statedMerge(id: string, sid: string, from: string, into: string, goes = from): Promise<OrgThread> {
   const r = await call(`/tasks/${id}/threads/${from}`, 'PATCH', { merge_into: into, left_open: 'none', decision: 'same' }, sid)
   expect(r.status, message(r)).toBe(200)
-  expect(r.body.merged).toBe(from)
+  expect(r.body.merged).toBe(goes)
   return r.body.thread as OrgThread
 }
 /** The call a refusal names for the merge that says the two are one decision. */
@@ -160,7 +160,7 @@ describe('the task\'s own question and a needs card about one decision', () => {
   for (const where of PLACES) for (const [n, opened, crop] of [[1, false, 'tomatoes'], [2, true, 'peppers']] as const) {
     const k = `${PLACES.indexOf(where)}${n}`
     const SID = `merge-deadlock-same-${k}`
-    it(`a plain merge is refused both ways naming the stated one, which goes and carries both (${opened ? 'the node\'s card' : 'his request'}; the question on ${PLACE_NAMES[where]})`, async () => {
+    it(`a plain merge is refused both ways naming the stated one, which goes either way and carries both (${opened ? 'the node\'s card' : 'his request'}; the question on ${PLACE_NAMES[where]})`, async () => {
       const id = await taskWithSession(`Tomato beds ${k}`, SID)
       // The card in needs is older than the card the task's question sits on.
       const { place, card, keep, moving } = await pairOf(where, id, SID,
@@ -180,12 +180,8 @@ describe('the task\'s own question and a needs card about one decision', () => {
         expect(message(plain)).not.toMatch(/task_report_set/)
       }
       expect((await readThreads(id)).threads.filter((t) => !t.closed && !t.movedTo).map((t) => t.id).sort()).toEqual([place.id, card.id].sort())
-      // Said the other way round, the caller's word is refused, naming the call that goes.
-      const wrong = await call(`/tasks/${id}/threads/${keep.id}`, 'PATCH', { merge_into: moving.id, left_open: 'none', decision: 'same' }, SID)
-      expect(wrong.status, message(wrong)).toBe(409)
-      expect(message(wrong)).toContain(statedCall(moving.id, keep.id))
-
-      await statedMerge(id, SID, moving.id, keep.id)
+      // Said to be one, they are joined in one call whichever way it is asked: the one that stays is Walnut's to read.
+      await statedMerge(id, SID, ...(Number(k) % 2 ? [keep.id, moving.id] as const : [moving.id, keep.id] as const), moving.id)
       const kept = (await readThreads(id)).threads.find((t) => t.id === keep.id)!
       // One decision: the card holds it as the task's own question (read as needs while the task asks
       // it, under the task's decision id), never as a second needs with an id of its own.
@@ -347,7 +343,7 @@ describe('after the merge the decision is one, end to end', () => {
 })
 
 describe('one decision id, two cards opened at one time', () => {
-  it('two needs cards of one decision opened at one time merge one way, and the refusal names it', async () => {
+  it('two needs cards of one decision opened at one time merge one way, whichever way it is asked', async () => {
     const SID = 'merge-deadlock-tie-1'
     const id = await taskWithSession('Radish rows', SID)
     const born = ago(60)
@@ -361,12 +357,10 @@ describe('one decision id, two cards opened at one time', () => {
     const a = card('th-72b72b72', 'Sow the radishes this week or next week?')
     const b = card('th-72c72c72', 'Sow the radishes this week or next week?')
     await writeThreadsFor(id, (cur) => ({ file: { ...cur, threads: [...cur.threads, a, b] }, out: null }))
-    // Of two opened at one time, the first by id stays: the other way is refused, naming this one.
+    // Of two opened at one time, the first by id stays, asked the other way round too.
     const ab = await call(`/tasks/${id}/threads/${a.id}`, 'PATCH', { merge_into: b.id, left_open: 'none' }, SID)
-    expect(ab.status, message(ab)).toBe(409)
-    expect(message(ab)).toContain(`thread_update {"id":"${b.id}","merge_into":"${a.id}","left_open":"..."}`)
-    const ba = await call(`/tasks/${id}/threads/${b.id}`, 'PATCH', { merge_into: a.id, left_open: 'none' }, SID)
-    expect(ba.status, message(ba)).toBe(200)
+    expect(ab.status, message(ab)).toBe(200)
+    expect(ab.body).toMatchObject({ merged: b.id, thread: { id: a.id } })
     const open = (await readThreads(id)).threads.filter((t) => !t.closed && !t.movedTo)
     expect(open.map((t) => t.id)).toEqual([a.id])
     expect(open[0]).toMatchObject({ state: 'needs' })

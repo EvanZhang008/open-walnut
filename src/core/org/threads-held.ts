@@ -398,9 +398,9 @@ async function othersOf(nodeId: string, now: number): Promise<Others> {
   const hit = belowCache.get(nodeId);
   if (hit && now - hit.at < BELOW_TTL_MS) return hit;
   const popup = await import('./thread-popup.js');
-  let rows: OwnedThread[] = [], open: OwnedThread[] = [];
+  const open: OwnedThread[] = await popup.openBelow(nodeId);
+  let rows: OwnedThread[] = [];
   if (await popup.threadsPopUpOn()) {
-    open = await popup.openBelow(nodeId);
     const popped = await popup.poppedThreadsFor(nodeId, { reader: 'above-held' });
     const view = await (await import('./node-view.js')).nodeThreadsView(nodeId, { reader: 'held' });
     rows = view.carried.length ? [...popped, ...await popup.carriedRows(view.carried, popped)] : popped;
