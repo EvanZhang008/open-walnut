@@ -243,7 +243,10 @@ final class SinceReadReachTests: XCTestCase {
         [.text],
     ]
 
-    func testEveryPairingOfBuildersLeavesThePageWhole() async {
+    /// Each pairing has a server, a page and a clock of its own and mostly waits for them to settle, so a
+    /// few run side by side.
+    func testEveryPairingOfBuildersLeavesThePageWhole() async throws {
+        var pairings: [(last: [Part], newest: Newest, above: Above, more: Int, pageRows: Int, what: String)] = []
         for (r, last) in Self.lastReplies.enumerated() {
             for newest in Newest.allCases {
                 for above in Above.allCases {
@@ -253,12 +256,15 @@ final class SinceReadReachTests: XCTestCase {
                         if !short, above != .host { continue }
                         // A page above of a few rows starts inside the session, often inside a reply.
                         for pageRows in short && above != .none ? [60, 7, 4] : [60] {
-                            await pairing(last: last, newest: newest, above: above, more: more, pageRows: pageRows,
-                                          "reply \(r), \(newest), above \(above) of \(pageRows), \(more) turns after")
+                            pairings.append((last, newest, above, more, pageRows,
+                                             "reply \(r), \(newest), above \(above) of \(pageRows), \(more) turns after"))
                         }
                     }
                 }
             }
+        }
+        try await sideBySide(pairings, lanes: 4) { [self] p in
+            await pairing(last: p.last, newest: p.newest, above: p.above, more: p.more, pageRows: p.pageRows, p.what)
         }
     }
 

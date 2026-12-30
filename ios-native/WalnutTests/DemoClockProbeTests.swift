@@ -48,9 +48,8 @@ final class DemoClockProbeTests: XCTestCase {
     private func date(_ iso: String?) -> Date? { iso.flatMap { Self.iso.date(from: $0) } }
     private func date(ms: Double?) -> Date? { ms.map { Date(timeIntervalSince1970: $0 / 1000) } }
 
-    /// One moment, as the gate printed it.
-    func probe(_ c: DemoClock) -> String {
-        let state = DemoFixtures.seed(c)
+    /// One moment, as the gate printed it. `state`: the demo seeded at `c`.
+    func probe(_ c: DemoClock, _ state: DemoState) -> String {
         let plan = c.plan()
         var out: [String] = []
         out.append("=== NOW \(stamp(c.now, c)) plan.day=\(plan.day) call=\(stamp(plan.call, c)) review=\(stamp(plan.review, c)) asked=\(stamp(plan.askedAt, c))")
@@ -92,8 +91,9 @@ final class DemoClockProbeTests: XCTestCase {
         var all: [String] = []
         for (weekday, hour, minute) in Self.moments {
             let c = clock(weekday, hour, minute)
-            all.append(probe(c))
-            try checkRules(c, weekday: weekday, hour: hour)
+            let state = DemoFixtures.seed(c)
+            all.append(probe(c, state))
+            try checkRules(c, state, weekday: weekday, hour: hour)
         }
         let output = all.joined(separator: "\n")
         for line in output.components(separatedBy: "\n") { print("CLOCKPROBE " + line) }
@@ -110,9 +110,10 @@ final class DemoClockProbeTests: XCTestCase {
         for weekday in 1...7 {
             for hour in 0..<24 {
                 let c = clock(weekday, hour, 0)
-                try checkRules(c, weekday: weekday, hour: hour)
-                lines.append(summary(c))
-                full.append(probe(c))
+                let state = DemoFixtures.seed(c)
+                try checkRules(c, state, weekday: weekday, hour: hour)
+                lines.append(summary(c, state))
+                full.append(probe(c, state))
             }
         }
         XCTAssertEqual(lines.count, 168)
@@ -122,9 +123,8 @@ final class DemoClockProbeTests: XCTestCase {
     }
 
     /// The rules the gate checked, at one moment.
-    private func checkRules(_ c: DemoClock, weekday: Int, hour: Int) throws {
+    private func checkRules(_ c: DemoClock, _ state: DemoState, weekday: Int, hour: Int) throws {
         let at = stamp(c.now, c)
-        let state = DemoFixtures.seed(c)
         let plan = c.plan()
         let cal = c.calendar
 
@@ -200,8 +200,7 @@ final class DemoClockProbeTests: XCTestCase {
 
     /// One line per moment: the plan's title, the call, the review, the
     /// TestFlight build, what waits, and how long ago the chat was last written.
-    private func summary(_ c: DemoClock) -> String {
-        let state = DemoFixtures.seed(c)
+    private func summary(_ c: DemoClock, _ state: DemoState) -> String {
         let plan = c.plan()
         let today = state.conversations.first { $0.id == "c-today" }
         let chat = date(today?.updatedAt)

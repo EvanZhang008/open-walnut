@@ -59,6 +59,21 @@ final class DemoStoryTests: XCTestCase {
         return clocks
     }
 
+    /// The demo at each of those moments. It is worked out from the clock alone and takes about 16 ms on a
+    /// CI runner, so the tests below share one set, let go with the class.
+    private static var seededWeek: [(DemoClock, DemoState)]?
+    private var everySeededHour: [(DemoClock, DemoState)] {
+        if let made = Self.seededWeek { return made }
+        let made = everyHourOfTheWeek.map { ($0, seed($0)) }
+        Self.seededWeek = made
+        return made
+    }
+
+    override class func tearDown() {
+        seededWeek = nil
+        super.tearDown()
+    }
+
     private func label(_ c: DemoClock) -> String {
         let f = DateFormatter()
         f.calendar = c.calendar
@@ -220,10 +235,9 @@ final class DemoStoryTests: XCTestCase {
     /// typed reply name the same times. Late in the day it plans tomorrow and
     /// says so (App Store gate, 2026-10-02: at 11:15 PM it named 10:30 AM today).
     func testThePlanReadsTrueAtEveryHourOfEveryWeekday() throws {
-        for c in everyHourOfTheWeek {
+        for (c, state) in everySeededHour {
             let at = label(c)
             let cal = c.calendar
-            let state = seed(c)
             let plan = c.plan()
             let call = try date(state.tasks.first { $0.id == "t-dentist" }?.startDate)
             let review = try date(state.tasks.first { $0.id == "t-crash" }?.startDate)
@@ -306,9 +320,17 @@ final class DemoStoryTests: XCTestCase {
     /// "by Thursday" read as the past on a Friday (App Store gate, 2026-10-02).
     func testEveryWeekdayNameIsTheDateItNames() throws {
         let weekdays = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"]
-        for c in everyHourOfTheWeek {
+        // Most texts are the same at every hour: each is searched once.
+        var namedIn: [String: [String]] = [:]
+        func named(_ text: String) -> [String] {
+            if let known = namedIn[text] { return known }
+            let plain = text.replacingOccurrences(of: "Saturday market", with: "market")
+            let names = weekdays.filter { plain.contains($0) }
+            namedIn[text] = names
+            return names
+        }
+        for (c, state) in everySeededHour {
             let at = label(c)
-            let state = seed(c)
             let callback = c.weekdayName(DemoClock.quotesCallbackInDays)
             let due = c.weekdayName(DemoClock.quotesDueInDays)
             let quotes = try XCTUnwrap(state.tasks.first { $0.id == "t-quotes" })
@@ -344,8 +366,7 @@ final class DemoStoryTests: XCTestCase {
             let allowed: Set<String> = [callback, due, c.weekdayName(1), c.weekdayName(callDay),
                                         c.weekdayName(reviewDay), c.weekdayName(shipDay)]
             for (source, _, text) in datedTexts(state) + [("kitchen reply", c.now, kitchen), ("trip reply", c.now, train)] {
-                let plain = text.replacingOccurrences(of: "Saturday market", with: "market")
-                for name in weekdays where plain.contains(name) {
+                for name in named(text) {
                     XCTAssertTrue(allowed.contains(name), "\(at): \(source) names \(name)")
                 }
             }
@@ -442,12 +463,28 @@ final class DemoStoryTests: XCTestCase {
     /// was dated a week back while naming tasks filed days later (App Store
     /// gate, 2026-10-02); the plan named a pull request opened after it.
     func testNothingIsDatedBeforeWhatItReports() throws {
-        for c in everyHourOfTheWeek {
-            let state = seed(c)
+        // Which facts a text reports, by their place in `facts`. Most texts and all the words are the same at
+        // every hour, so each text is searched once for the same words.
+        var reportedIn: [String: [Int]] = [:]
+        var searchedFor: [[String]] = []
+        for (c, state) in everySeededHour {
             let facts = try facts(c, state)
+            let words = facts.map(\.2)
+            if words != searchedFor {
+                searchedFor = words
+                reportedIn = [:]
+            }
             for (source, when, text) in datedTexts(state) {
-                let lower = text.lowercased()
-                for (fact, happened, words) in facts where words.contains(where: { lower.contains($0) }) {
+                let reported: [Int]
+                if let known = reportedIn[text] {
+                    reported = known
+                } else {
+                    let lower = text.lowercased()
+                    reported = words.indices.filter { words[$0].contains { lower.contains($0) } }
+                    reportedIn[text] = reported
+                }
+                for i in reported {
+                    let (fact, happened, _) = facts[i]
                     XCTAssertGreaterThanOrEqual(when.timeIntervalSince(happened), -1,
                                                 "\(label(c)): \(source) reports \(fact) before it happened")
                 }
@@ -470,9 +507,8 @@ final class DemoStoryTests: XCTestCase {
     }
 
     func testRoutinesRunWhenTheirSchedulesSay() throws {
-        for c in everyHourOfTheWeek {
+        for (c, state) in everySeededHour {
             let at = label(c)
-            let state = seed(c)
             let cal = c.calendar
             func runs(_ id: String) throws -> (last: Date, next: Date) {
                 let job = try XCTUnwrap(state.routines.first { $0.id == id })
@@ -504,8 +540,7 @@ final class DemoStoryTests: XCTestCase {
 
     /// The journal entry is yesterday's, written yesterday evening.
     func testTheJournalIsYesterdaysAndWrittenThen() throws {
-        for c in everyHourOfTheWeek {
-            let state = seed(c)
+        for (c, state) in everySeededHour {
             let journal = try XCTUnwrap(state.notes.first { $0.path.hasPrefix("Journal/") })
             XCTAssertEqual(journal.path, "Journal/\(c.day(-1)).md")
             let written = try date(journal.updatedAt)
@@ -570,15 +605,16 @@ final class DemoStoryTests: XCTestCase {
     /// letter written at 3:42 AM and a note saved at 2:51 AM). Opened at night,
     /// the day reads as if it ended at 9:00 PM.
     func testEveryShownTimeIsInWakingHours() throws {
-        for c in everyHourOfTheWeek {
+        let awake = (DemoClock.wakingStartHour * 3600)...(DemoClock.wakingEndHour * 3600)
+        for (c, state) in everySeededHour {
             let at = label(c)
             let cal = c.calendar
-            for (what, when, isPast) in try shownTimes(c, seed(c)) {
+            for (what, when, isPast) in try shownTimes(c, state) {
                 let parts = cal.dateComponents([.hour, .minute, .second], from: when)
                 let seconds = parts.hour! * 3600 + parts.minute! * 60 + parts.second!
-                XCTAssertTrue((DemoClock.wakingStartHour * 3600)...(DemoClock.wakingEndHour * 3600) ~= seconds,
-                              "\(at): \(what) at \(parts.hour!):\(parts.minute!)")
-                if isPast { XCTAssertLessThanOrEqual(when, c.now, "\(at): \(what) is after now") }
+                // Compared first: an assertion costs more than the comparison, and there are hundreds of thousands.
+                if !(awake ~= seconds) { XCTFail("\(at): \(what) at \(parts.hour!):\(parts.minute!)") }
+                if isPast, !(when <= c.now) { XCTAssertLessThanOrEqual(when, c.now, "\(at): \(what) is after now") }
             }
         }
     }
@@ -587,22 +623,13 @@ final class DemoStoryTests: XCTestCase {
     /// what it reports), leaves daytime alone, and never moves a past time
     /// after now: checked every 7 minutes over the 12 days before each clock.
     func testWakingHoursKeepTheOrderOfEverything() {
-        for c in everyHourOfTheWeek {
+        // A million moments, each worked out from its clock alone: every core takes clocks.
+        let clocks = everyHourOfTheWeek
+        let moved = onEveryCore(clocks.count) { Self.movedOutOfOrder(clocks[$0]) }
+        for (c, wrong) in zip(clocks, moved) {
             let at = label(c)
+            for what in wrong { XCTFail("\(at): \(what)") }
             let cal = c.calendar
-            var previous: Date?
-            var t = c.now.addingTimeInterval(-12 * 86_400)
-            while t <= c.now {
-                let shown = c.waking(t)
-                if let previous { XCTAssertGreaterThan(shown, previous, "\(at): order lost at \(t)") }
-                XCTAssertLessThanOrEqual(shown, c.now, at)
-                let hour = cal.component(.hour, from: t)
-                if (DemoClock.wakingStartHour..<DemoClock.eveningStartHour).contains(hour) {
-                    XCTAssertEqual(shown, t, "\(at): a daytime moment moved")
-                }
-                previous = shown
-                t = t.addingTimeInterval(7 * 60)
-            }
             // The last minutes before now stay as they are in the day and the
             // early evening, and fold into the evening at night.
             let recent = c.now.addingTimeInterval(-10 * 60)
@@ -614,13 +641,31 @@ final class DemoStoryTests: XCTestCase {
         }
     }
 
+    /// Each of those moments that breaks a rule, and which.
+    private static func movedOutOfOrder(_ c: DemoClock) -> [String] {
+        var wrong: [String] = []
+        let daytime = DemoClock.wakingStartHour..<DemoClock.eveningStartHour
+        var previous: Date?
+        var t = c.now.addingTimeInterval(-12 * 86_400)
+        while t <= c.now {
+            let shown = c.waking(t)
+            if let previous, !(shown > previous) { wrong.append("order lost at \(t): \(shown) is not after \(previous)") }
+            if !(shown <= c.now) { wrong.append("\(t) shows as \(shown), after now") }
+            if daytime.contains(c.calendar.component(.hour, from: t)), shown != t {
+                wrong.append("a daytime moment moved: \(t) shows as \(shown)")
+            }
+            previous = shown
+            t = t.addingTimeInterval(7 * 60)
+        }
+        return wrong
+    }
+
     /// The Tasks drawer's sample history opens each thing after it existed, at every
     /// hour of every weekday: a conversation after it started, a task page after the
     /// task was made, and the finished cache upgrade's page after it was done.
     func testTheSampleHistoryOpensEachThingAfterItExisted() throws {
-        for c in everyHourOfTheWeek {
+        for (c, state) in everySeededHour {
             let at = label(c)
-            let state = seed(c)
             let entries = DemoFixtures.recentOpens(state, c)
             XCTAssertEqual(entries.count, 4, at)
             for entry in entries {
@@ -642,8 +687,8 @@ final class DemoStoryTests: XCTestCase {
     /// The routines run in waking hours, each on its own schedule, so a last
     /// run never lands at night (the crash check ran every 6 hours, at 3:00 AM).
     func testTheCrashCheckRunsDailyInTheDay() throws {
-        for c in everyHourOfTheWeek {
-            let job = try XCTUnwrap(seed(c).routines.first { $0.id == "r-crashes" })
+        for (c, state) in everySeededHour {
+            let job = try XCTUnwrap(state.routines.first { $0.id == "r-crashes" })
             XCTAssertEqual(job.schedule.expr, "0 13 * * *")
             let last = Date(timeIntervalSince1970: try XCTUnwrap(job.state?.lastRunAtMs) / 1000)
             let next = Date(timeIntervalSince1970: try XCTUnwrap(job.state?.nextRunAtMs) / 1000)
@@ -662,8 +707,8 @@ final class DemoStoryTests: XCTestCase {
     /// tiers, as an older client may have; they show in Satellite, and no Backlog or Parked
     /// chip comes back (2026-11-11, the two-tier board).
     func testTheDemoBoardHasAChipForEveryTierOnEveryHour() {
-        for c in everyHourOfTheWeek {
-            let tasks = seed(c).tasks
+        for (c, state) in everySeededHour {
+            let tasks = state.tasks
             var tierOf: [String: String] = [:]
             var order: [String: [String]] = [:]
             for task in tasks.filter(\.pinned).sorted(by: { ($0.pinOrder ?? 0) < ($1.pinOrder ?? 0) }) {

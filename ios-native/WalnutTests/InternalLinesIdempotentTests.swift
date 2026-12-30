@@ -35,23 +35,24 @@ final class InternalLinesIdempotentTests: XCTestCase {
     }
 
     /// One pass, and a second changes nothing; and no word a first pass shows is taken by a second.
-    /// Each reply is stripped twice per strip, both checks read the same two passes.
+    /// Each reply is stripped twice per strip, both checks read the same two passes. A strip is pure, so
+    /// every core takes replies.
     func testOnePassAndASecondChangesNothingNorTakesAWord() {
+        let replies = Self.replies
         for s in Self.strips {
-            var changed: [String] = []
-            var taken: [String] = []
-            for x in Self.replies {
-                let once = s.strip(x)
+            let found = onEveryCore(replies.count) { i -> (changed: Bool, taken: Bool) in
+                let once = s.strip(replies[i])
                 let twice = s.strip(once)
-                if twice == once { continue }
-                changed.append(x)
+                if twice == once { return (false, false) }
                 let left = Set(twice.components(separatedBy: "\n"))
                 let words = once.components(separatedBy: "\n").filter { line in
                     let t = InternalLines.trimmed(line)
                     return Self.wordsLine.firstMatch(in: t, range: NSRange(location: 0, length: (t as NSString).length)) != nil
                 }
-                if words.contains(where: { !left.contains($0) }) { taken.append(x) }
+                return (true, words.contains { !left.contains($0) })
             }
+            let changed = replies.indices.filter { found[$0].changed }.map { replies[$0] }
+            let taken = replies.indices.filter { found[$0].taken }.map { replies[$0] }
             if s.listHidden {
                 XCTAssertLessThanOrEqual(changed.count, Self.listResidueMax, s.name)
             } else {
@@ -66,8 +67,10 @@ final class InternalLinesIdempotentTests: XCTestCase {
         let once = TimelineTurnMarker.strip(x, listHidden: false)
         XCTAssertEqual(once, "Words.")
         XCTAssertEqual(TimelineTurnMarker.strip(once, listHidden: false), once)
+        let replies = Self.spanReplies
         for s in Self.strips {
-            let changed = Self.spanReplies.filter { let once = s.strip($0); return s.strip(once) != once }
+            let found = onEveryCore(replies.count) { let once = s.strip(replies[$0]); return s.strip(once) != once }
+            let changed = replies.indices.filter { found[$0] }.map { replies[$0] }
             if s.listHidden {
                 XCTAssertLessThanOrEqual(changed.count, Self.spanListResidueMax, s.name)
             } else {

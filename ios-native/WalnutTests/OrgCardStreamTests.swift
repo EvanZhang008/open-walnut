@@ -483,20 +483,37 @@ final class OrgCardStreamTests: XCTestCase {
         var sent: [String] = []
         for (k, text) in texts.enumerated() {
             if k > 0 { f.toolStarted() }
+            // The whole read (`CardStream.parts(sent)`), with the messages before this one read once: they
+            // stay the same while this one is written.
+            let before = sent.map(CardOpenInline.alone).reduce(CardPairs.Carry()) { CardStream.read($1, $0) }
             sent.append("")
+            let end = text.count - 1
             var chunk = ""
             for (n, ch) in text.enumerated() {
                 chunk.append(ch)
-                guard n % 5 == 4 || n == text.count - 1 else { continue }
+                guard n % 5 == 4 || n == end else { continue }
                 f.delta(chunk)
-                sent[sent.count - 1] += chunk
+                sent[k] += chunk
                 chunk = ""
+                let whole = CardStream.parts(last: sent[k], after: before)
                 for ended in [false, true] {
-                    let want = OrgCardStream.liveCardsOf(sent, ended: ended).list.map { [$0.thread, $0.words, "\($0.writing)"].map { Array($0.utf16) } }
-                    let got = f.cards(ended: ended).list.map { [$0.thread, $0.words, "\($0.writing)"].map { Array($0.utf16) } }
-                    if got != want { XCTAssertEqual(got, want, "\(label) at \(sent.map(\.utf16.count))"); return }
+                    // At the end of each message, the read as the app asks for it.
+                    let want = (n == end ? OrgCardStream.liveCardsOf(sent, ended: ended) : OrgCardStream.cardsOf(whole, ended: ended)).list
+                    let got = f.cards(ended: ended).list
+                    if !sameUnits(got, want) { XCTAssertEqual(units(got), units(want), "\(label) at \(sent.map(\.utf16.count))"); return }
                 }
             }
+        }
+    }
+
+    private func units(_ cards: [OrgCardStream.LiveCard]) -> [[[UInt16]]] {
+        cards.map { [$0.thread, $0.words, "\($0.writing)"].map { Array($0.utf16) } }
+    }
+
+    /// `units(a) == units(b)`, without building them: a String's own `==` takes two spellings of a letter for one.
+    private func sameUnits(_ a: [OrgCardStream.LiveCard], _ b: [OrgCardStream.LiveCard]) -> Bool {
+        a.count == b.count && zip(a, b).allSatisfy {
+            $0.writing == $1.writing && $0.thread.utf8.elementsEqual($1.thread.utf8) && $0.words.utf8.elementsEqual($1.words.utf8)
         }
     }
 
