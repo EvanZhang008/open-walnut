@@ -128,7 +128,9 @@ extension ThreadsLightUITests {
         rest(2)
         XCTAssertTrue(acknowledged(D.counter), "the card does not say it is acknowledged")
         XCTAssertFalse(key.exists, "it asks again")
-        XCTAssertFalse(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'closed it without choosing' OR label BEGINSWITH 'Chose '")).firstMatch.exists, "its words are drawn, or an option reads as chosen")
+        XCTAssertFalse(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'closed it without choosing'")).firstMatch.exists, "its words are drawn")
+        // An option keeps room for "Chose ..." under what it shows, so only the row itself tells how it reads.
+        XCTAssertFalse(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Chose ' OR (identifier BEGINSWITH 'org.thread.option' AND isSelected == true)")).firstMatch.exists, "an option reads as chosen")
         same(before, reads(), "sent")
         shot("92-acknowledged")
     }
