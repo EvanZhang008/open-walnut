@@ -8,12 +8,14 @@
 import { randomUUID } from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
-import { isMoved, knownFiles, lineToMove, lostWords, notMoved, readEntries, wanted, type Line } from './entries'
-import { dropAsides, dropDamaged, exportFile, giveUpDamaged, keepAsides, lastExport, readExport, readMoveState, saveMoveState, type Exported } from './file'
-import { OLD_APP_OPEN, STARTS, type Notice } from './notice'
+import { compare } from './both'
+import { isMoved, knownFiles, lineToMove, lostWords, marksOf, notMoved, readEntries, wanted, type Line } from './entries'
+import { dropAsides, dropDamaged, exportFile, giveUpDamaged, keepAsides, lastExport, readExport, readMoveState, saveMoveState } from './file'
+import { notMovedYet, OLD_APP_OPEN, STARTS, type Notice } from './notice'
+import type { Exported } from './old-store'
 import type { Report } from './page'
-import { isSettled, nameOf } from './plan'
-import { addToRecord, readRecord, type MoveRecord } from './record'
+import { isSettled, nameOf, timesIn, TIMES } from './plan'
+import { addToRecord, readRecord, recordSize, type MoveRecord } from './record'
 import { oweCheck } from './server-check'
 
 /** The checked export goes after this long; until then it is the way back for any word. */
@@ -25,6 +27,10 @@ export interface MovePage { call<T>(js: string): Promise<T>; close(): void }
 export interface Host {
   /** The folder of the move. */
   dir: string
+  /** The folder where the other app keeps the record of what it took in from this one; null: it takes nothing in. */
+  other: string | null
+  /** Which app the words come from: it is called by its name (notice.ts). */
+  from: 'swift' | 'chromium'
   /** The old app's store, when this app took its place; null beside it, where only an export put into the folder by hand moves. */
   store: string | null
   /** How that store's files look now (storeSign); null with no store. */
@@ -54,7 +60,11 @@ async function checkMark(h: Host, page: MovePage, origin: string, all: Line[], r
   const mark = await page.call<string | null>('walnutMove.mark()')
   const lost = batches.filter(([id]) => id !== mark).flatMap(([, p]) => p.versions)
   // Some of the words may be there without the rest.
-  if (lost.length > 0) oweCheck(h.dir, origin, all.filter((l) => lost.includes(l.version) || l.items.some((v) => lost.includes(v))))
+  if (lost.length > 0) {
+    oweCheck(h.dir, origin, all.filter((l) => lost.includes(l.version) || l.items.some((v) => lost.includes(v))))
+    // The export is gone through again, for what ended there is no entry of it. Written first: only this start knows of the loss.
+    saveMoveState(h.dir, { ...readMoveState(h.dir), id: undefined })
+  }
   addToRecord(h.dir, record, [...lost.map((v) => `lost ${v}`), ...batches.map(([id]) => `checked ${id}`)])
   if (lost.length > 0) h.log('drafts_lost_since', { versions: lost.length })
   await page.call('walnutMove.unmark()')
@@ -70,7 +80,10 @@ async function checkMarks(h: Host, entries: Map<string, Line[]>, record: MoveRec
 
 interface Tally { counts: Record<string, number>; problems: string[]; left: Map<string, string>; unchecked: boolean }
 
-async function moveOrigin(h: Host, origin: string, all: Line[], record: MoveRecord, tally: Tally): Promise<void> {
+/** The other app's side of an address: its record as it was when its export was made, and the mark in its store. */
+interface There { record(origin: string): MoveRecord | null; mark(origin: string): string | null }
+
+async function moveOrigin(h: Host, origin: string, all: Line[], record: MoveRecord, tally: Tally, there: There): Promise<void> {
   const batch = randomUUID()
   const run = (page: MovePage, write: boolean): Promise<Report> => page.call<Report>(`walnutMove.moveIn(${write}, ${JSON.stringify(batch)})`)
   let page = await h.openPage(origin)
@@ -80,21 +93,24 @@ async function moveOrigin(h: Host, origin: string, all: Line[], record: MoveReco
   const mine = new Map<Line, string[]>()
   try {
     await checkMark(h, page, origin, all, record)
-    const here = await page.call<Record<string, number>>('walnutMove.times()')
-    const known = knownFiles(all, record, here)
+    const here = readEntries({ lines: await page.call<string[]>('walnutMove.hold()') }).get(origin) ?? []
+    const theirs = there.record(origin)
+    const { both, versions, ends } = compare(all, here, { mine: record, theirs, mark: there.mark(origin) })
+    const known = knownFiles(all, { ...record, moved: new Set([...record.moved, ...theirs?.moved ?? []]) }, timesIn([here.find((l) => l.key === TIMES[0])?.value as string | undefined]))
     keepAsides(h.dir, known.asides)
-    addToRecord(h.dir, record, known.versions.map((v) => `moved ${origin} ${batch} ${v}`))
+    addToRecord(h.dir, record, [...versions, ...known.versions].map((v) => `had ${v}`))
     const lines = wanted(all, record)
     counted = lines.filter((l) => l.kind !== 'database')
-    texts = lines.map((l) => lineToMove(l, record))
+    texts = [...lines.map((l) => lineToMove(l, record)), JSON.stringify({ at: origin, kind: 'both', both })]
     await loadLines(page, texts)
     keepAsides(h.dir, (await run(page, false)).asides)
     oweCheck(h.dir, origin, lines)
+    addToRecord(h.dir, record, [...new Set(counted.flatMap((l) => [l.version, ...l.items, ...l.bare]))].filter((v) => !record.moved.has(v) && !record.tried.has(v)).map((v) => `trying ${v}`))
     const moved = await run(page, true)
     // The same as before the writes, unless a database was not there to be looked into.
     keepAsides(h.dir, moved.asides)
     counted.forEach((l, i) => { if (moved.outcomes[i] !== 'failed') mine.set(l, [l.version, ...l.items, ...l.bare].filter((v) => !record.moved.has(v))) })
-    addToRecord(h.dir, record, [...new Set([...mine.values()].flat())].map((v) => `moved ${origin} ${batch} ${v}`))
+    addToRecord(h.dir, record, [...new Set([...[...mine.values()].flat(), ...ends])].map((v) => `moved ${origin} ${batch} ${v}`))
     for (const o of moved.outcomes) tally.counts[o] = (tally.counts[o] ?? 0) + 1
     tally.problems.push(...moved.problems)
   } finally { page.close() }
@@ -111,10 +127,10 @@ async function moveOrigin(h: Host, origin: string, all: Line[], record: MoveReco
   } finally { page.close() }
 }
 
-async function moveAll(h: Host, entries: Map<string, Line[]>, record: MoveRecord): Promise<Tally> {
+async function moveAll(h: Host, entries: Map<string, Line[]>, record: MoveRecord, there: There): Promise<Tally> {
   const tally: Tally = { counts: {}, problems: [], left: new Map(), unchecked: false }
   for (const [origin, all] of entries) {
-    try { if (wanted(all, record).length > 0) await moveOrigin(h, origin, all, record, tally) } catch (err) {
+    try { if (wanted(all, record).length > 0 || there.mark(origin) !== null) await moveOrigin(h, origin, all, record, tally, there) } catch (err) {
       if (h.stopped()) throw err
       tally.unchecked = true
       tally.problems.push((err as Error).message)
@@ -130,7 +146,7 @@ export function failedStart(h: Host, begun: boolean): Notice {
   const { tries = 0, ...state } = readMoveState(h.dir)
   if (tries + 1 < STARTS) {
     saveMoveState(h.dir, { ...state, tries: tries + 1 })
-    return tries > 0 ? null : { kind: 'not-moved', message: 'The unsent drafts of the old Walnut app were not moved yet.', detail: 'Nothing is lost: the old app still has them. Walnut tries again the next time it opens.' }
+    return tries > 0 ? null : notMovedYet(h.from)
   }
   const { e } = begun ? lastExport(h.dir, () => {}) : { e: null }
   saveMoveState(h.dir, {
@@ -171,11 +187,12 @@ export async function runMove(h: Host, begin: () => void): Promise<Notice> {
     // The next export takes the place of this one. If the old app dropped them since (the server told it to), these have no other copy.
     const lost = lostWords(entries.values(), record)
     keepAsides(dir, lost)
+    const theirRecord = h.other === null ? undefined : recordSize(h.other)
     const { result, report } = await h.exportStore()
     if (h.stopped()) throw new Error('stopped')
     h.log('old_store_exported', { result, report })
     const made = result === 'written' ? readExport(exportFile(dir)) : null
-    if (made) { e = made; entries = readEntries(made) }
+    if (made) { e = made; entries = readEntries(made); state = { ...state, theirRecord } }
     if (result !== 'nothing') dropAsides(dir, lost.filter((a) => [...entries.values()].flat().some((l) => l.key === a.label && l.value === a.text)))
     if (result === 'old app open') return OLD_APP_OPEN
     if (result === 'failed') throw new Error('the old store could not be read')
@@ -193,7 +210,10 @@ export async function runMove(h: Host, begin: () => void): Promise<Notice> {
   else if (again) {
     saveMoveState(dir, { ...state, id: e.id, tries: state.tries ?? 0 })
     begin()
-    finish(h, await moveAll(h, entries, record))
+    const marks = marksOf(e)
+    const { addresses } = e
+    const theirs = (origin: string): MoveRecord | null => (h.other === null ? null : readRecord(h.other, (addresses ? addresses[origin]?.record : state.theirRecord) ?? 0))
+    finish(h, await moveAll(h, entries, record, { record: theirs, mark: (origin) => marks.get(origin) ?? null }))
   } else if (state.at !== undefined && Date.now() - state.at > KEPT_MS && record.pending.size === 0 && [...entries.values()].flat().every((l) => l.kind === 'database' || isMoved(l, record))) {
     dropDamaged(dir)
     fs.rmSync(exportFile(dir))

@@ -25,7 +25,7 @@ LAUNCHER=(
     # What the app that takes the installed one's place asks (AppCore.swift says from which file).
     "$HERE/launcher/AppCore.swift" "$HERE/helper/HelperLine.swift" "$HERE/helper/HelperLogger.swift"
     "$SWIFT/BundledRuntime.swift" "$SWIFT/AppBuiltCheckout.swift" "$SWIFT/CommandLineTool.swift"
-    "$SWIFT/AppUpdateMachine.swift" "$SWIFT/AppUpdater.swift" "$SWIFT/DesktopDiagnostics.swift"
+    "$SWIFT/AppUpdateMachine.swift" "$SWIFT/AppUpdater.swift" "$SWIFT/AppUpdateCheck.swift" "$SWIFT/DesktopDiagnostics.swift"
 )
 swiftc -O -module-name WalnutLauncher -D WALNUT_APP -D WALNUT_ELECTRON -target "$TARGET" "${LAUNCHER[@]}" \
     -o "$APP/Contents/MacOS/$(plist CFBundleExecutable)"

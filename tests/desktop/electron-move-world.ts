@@ -20,13 +20,13 @@ import { mergeDrafts } from '../../src/web/routes/drafts.js'
 import { hasCredential, isDraftKey, planDraftMerge } from '../../web/src/utils/draft-merge.js'
 
 const PAGE = buildSync({ entryPoints: [path.join(__dirname, '../../desktop/electron/src/move/page.ts')], bundle: true, write: false, format: 'iife', platform: 'browser', target: 'es2022' }).outputFiles[0]!.text
-const ORIGIN = 'http://localhost:3456'
+export const ORIGIN = 'http://localhost:3456'
 const META = 'walnut-drafts-meta'
 const FILES = 'walnut-file-drafts'
 const STASH = 'walnut-file-draft-stash:'
 
 /** A text box, a list, or the unsaved text of a file. `stamped`: the console keeps the time it was written. */
-interface Box { key: string; kind: 'text' | 'list' | 'file'; stamped: boolean; base?: boolean }
+export interface Box { key: string; kind: 'text' | 'list' | 'file'; stamped: boolean; base?: boolean }
 export const BOXES: Box[] = [
   { key: 'draft:a', kind: 'text', stamped: true },
   { key: 'draft:b', kind: 'text', stamped: true },
@@ -37,19 +37,19 @@ export const BOXES: Box[] = [
   { key: 'open-walnut-diff-review:s', kind: 'list', stamped: false },
   { key: 'local /a.md', kind: 'file', stamped: true },
 ]
-const boxOf = (key: string): Box => BOXES.find((b) => b.key === key)!
+export const boxOf = (key: string): Box => BOXES.find((b) => b.key === key)!
 
 /** One thing the person typed. The same words typed again are another. `exempt`: nothing is asked of it; `mayReturn`: it may be in its box after it was sent. */
-interface Typed { by: Who; text: string; box: string; /** Typed in this app, or seen here since. */ inNew: boolean; endedOld: boolean; endedNew: boolean; exempt: boolean; mayReturn: boolean }
+export interface Typed { by: Who; text: string; box: string; /** Typed in this app, or seen here since. */ inNew: boolean; endedOld: boolean; endedNew: boolean; exempt: boolean; mayReturn: boolean }
 
-class Dead extends Error {}
+export class Dead extends Error {}
 export type Fault = 'crash' | 'page' | 'quit' | 'full'
 /** `server`: none is there, so the person quits before a console opens; or it is, and does not say what drafts it has, or not to the console either. */
 export interface Start { fault?: Fault; at?: number; exporter?: 'old app open' | 'failed'; unseen?: boolean; server?: 'away' | 'no answer' | 'no drafts' }
 export type Who = 'old' | 'new' | 'other'
 const NAMES: Record<Who, string> = { old: 'old', new: 'new', other: 'another browser' }
 
-class Local {
+export class Local {
   map = new Map<string, string>()
   constructor(private step: (full?: boolean) => void = () => {}) {}
   get length(): number { return this.map.size }
@@ -60,7 +60,7 @@ class Local {
   removeItem(k: string): void { this.step(); this.map.delete(k) }
 }
 
-interface App { local: Local; idb: IDBFactory }
+export interface App { local: Local; idb: IDBFactory }
 const done = <T>(r: IDBRequest<T>): Promise<T> => new Promise((yes, no) => { r.onsuccess = () => yes(r.result); r.onerror = () => no(r.error) })
 async function filed<T>(a: App, use: (s: IDBObjectStore) => IDBRequest<T>): Promise<T> {
   const r = a.idb.open(FILES, 1)
@@ -76,74 +76,76 @@ export class World {
   gaveUp = false
   exports = 0
   notices = 0
-  private old: App = { local: new Local(), idb: new IDBFactory() }
-  private new: App = { local: new Local((longer) => this.pageStep(longer)), idb: new IDBFactory() }
+  protected old: App = { local: new Local(), idb: new IDBFactory() }
+  protected new: App = { local: new Local((longer) => this.pageStep(longer)), idb: new IDBFactory() }
   /** This app's localStorage after each write since this start: a power cut goes back to one of them. */
-  private disk: Array<Map<string, string>> = [new Map()]
-  private since: Array<{ at: number; undo(): unknown }> = []
+  protected disk: Array<Map<string, string>> = [new Map()]
+  protected since: Array<{ at: number; undo(): unknown }> = []
   /** The other browser is on another device, and keeps nothing the move ever sees. */
-  private other: App = { local: new Local(), idb: new IDBFactory() }
-  private server: ServerDrafts = {}
+  protected other: App = { local: new Local(), idb: new IDBFactory() }
+  protected server: ServerDrafts = {}
   /** The server answers the consoles now. */
   online = true
   /** What was in a box of this app when a console of it had last run: from then on the console's own rule holds for it. */
-  private known = new Set<string>()
+  protected known = new Set<string>()
   /** All that was in one since this start began. */
-  private everKnown = new Set<string>()
+  protected everKnown = new Set<string>()
   /** How many texts were wiped by the server's entry as the console first opened on them. */
   wiped = 0
-  private toldFiles = new Set<string>()
-  private saves = 0
-  private changed = false
+  protected toldFiles = new Set<string>()
+  protected saves = 0
+  protected changed = false
   // The start that runs.
-  private steps = 0
-  private how: Start = {}
-  private dead = false
-  private stopped = false
-  private page: { gone: boolean; writing: boolean } | null = null
+  protected steps = 0
+  protected how: Start = {}
+  protected dead = false
+  protected stopped = false
+  protected page: { gone: boolean; writing: boolean } | null = null
 
-  constructor(readonly dir: string, private pick: <T>(from: readonly T[]) => T) { this.old.local.setItem('open-walnut-theme', 'dark') }
+  constructor(readonly dir: string, protected pick: <T>(from: readonly T[]) => T) { this.old.local.setItem('open-walnut-theme', 'dark') }
 
   // ---- faults ----
   /** Every write to a file and every call of a page is a step. */
-  private step(): boolean {
+  protected step(): boolean {
     if (this.dead) throw new Dead('no process')
     this.steps++
     const due = this.how.fault !== undefined && this.steps >= this.how.at!
     if (due && this.how.fault === 'crash') { this.dead = true; return true }
-    if (due && this.how.fault === 'quit') { this.stopped = true; if (this.page) this.page.gone = true }
+    if (due && this.how.fault === 'quit') { if (this.page?.writing && !this.page.gone) this.nothingSaysSo(); this.stopped = true; if (this.page) this.page.gone = true }
     return false
   }
+  /** It may be written, and no record says so: what has no time of its own may come back once (README, accepted). */
+  private nothingSaysSo(): void { for (const t of this.typed) if (!(boxOf(t.box).stamped && boxOf(t.box).kind === 'text')) t.mayReturn = true }
   /** For the spies on node:fs. True: the process ends in the middle of this one. */
   fileStep(): boolean { return this.step() }
-  private pageStep(longer = false): void {
+  protected pageStep(longer = false): void {
     if (!this.page) return // The console, not the move.
     if (this.step()) throw new Dead('no process')
     if (this.how.fault === 'page' && this.steps >= this.how.at! && !this.page.gone) {
       this.page.gone = true
       this.how = {}
-      // Written, and nothing says so: what has no time of its own may come back once (README, accepted).
-      if (this.page.writing) for (const t of this.typed) if (!(boxOf(t.box).stamped && boxOf(t.box).kind === 'text')) t.mayReturn = true
+      if (this.page.writing) this.nothingSaysSo()
     }
     if (this.page.gone) throw new Error('the page stopped')
     if (longer && this.how.fault === 'full' && this.page.writing && this.steps >= this.how.at!) { this.how = {}; throw new DOMException('full', 'QuotaExceededError') }
   }
 
   // ---- the move ----
-  private load(a: App): { walnutMove: Record<string, unknown> } {
+  protected load(a: App): { walnutMove: Record<string, unknown> } {
     const scope = {} as { walnutMove: Record<string, unknown> }
-    new Function('localStorage', 'indexedDB', 'location', 'globalThis', PAGE)(a.local, a.idb, { origin: ORIGIN }, scope)
+    new Function('localStorage', 'indexedDB', 'location', 'globalThis', 'document', PAGE)(a.local, a.idb, { origin: ORIGIN }, scope, { hidden: true })
     return scope
   }
-  private host(): Host {
+  /** The move into this app; into the other one it is electron-both-ways-world.ts. */
+  protected host(into: App = this.new): Host {
     return {
-      dir: this.dir, store: '/made-up', sign: () => String(this.saves), stopped: () => this.stopped, flush: () => {},
+      dir: this.dir, other: null, from: 'swift', store: '/made-up', sign: () => String(this.saves), stopped: () => this.stopped, flush: () => {},
       log: (event, d) => {
         this.trace.push(`    ${event} ${JSON.stringify(d ?? {})}`)
       },
       openPage: async (): Promise<MovePage> => {
         if (this.stopped) throw new Error('stopped')
-        const { walnutMove } = this.load(this.new)
+        const { walnutMove } = this.load(into)
         const page = { gone: false, writing: false }
         this.page = page
         return {
@@ -230,9 +232,9 @@ export class World {
   }
 
   // ---- the person ----
-  private meta(a: App): Record<string, number> { return JSON.parse(a.local.getItem(META) ?? '{}') as Record<string, number> }
-  private stamp(a: App, key: string): void { const m = this.meta(a); m[key] = Math.max(this.now, (m[key] ?? 0) + 1); a.local.setItem(META, JSON.stringify(m)) }
-  private list(a: App, key: string): Array<Record<string, unknown>> { return JSON.parse(a.local.getItem(key) ?? '[]') as Array<Record<string, unknown>> }
+  protected meta(a: App): Record<string, number> { return JSON.parse(a.local.getItem(META) ?? '{}') as Record<string, number> }
+  protected stamp(a: App, key: string): void { const m = this.meta(a); m[key] = Math.max(this.now, (m[key] ?? 0) + 1); a.local.setItem(META, JSON.stringify(m)) }
+  protected list(a: App, key: string): Array<Record<string, unknown>> { return JSON.parse(a.local.getItem(key) ?? '[]') as Array<Record<string, unknown>> }
   /** What the person sees in a box. */
   async shown(a: App, box: Box): Promise<string[]> {
     if (box.kind === 'file') { const r = await filed(a, (s) => s.get(box.key)) as { text: string } | undefined; return r ? [r.text] : [] }
@@ -241,16 +243,16 @@ export class World {
     return v ? [v] : []
   }
   /** All that is in the boxes of this app; with `among`, of that only. */
-  private async inBoxes(among?: Set<string>): Promise<Set<string>> {
+  protected async inBoxes(among?: Set<string>): Promise<Set<string>> {
     const all = new Set<string>()
     for (const box of BOXES) for (const t of await this.shown(this.new, box)) if (!among || among.has(`${box.key} ${t}`)) all.add(`${box.key} ${t}`)
     return all
   }
   /** The console has these before it. */
-  private async note(): Promise<void> { this.known = await this.inBoxes(); for (const k of this.known) this.everKnown.add(k) }
-  private app(who: Who): App { return who === 'old' ? this.old : who === 'new' ? this.new : this.other }
+  protected async note(): Promise<void> { this.known = await this.inBoxes(); for (const k of this.known) this.everKnown.add(k) }
+  protected app(who: Who): App { return who === 'old' ? this.old : who === 'new' ? this.new : this.other }
   /** The unsaved text of a file, in the console's own database. */
-  private async file(who: Who, key: string, record?: unknown): Promise<void> {
+  protected async file(who: Who, key: string, record?: unknown): Promise<void> {
     const a = this.app(who)
     const put = (v: unknown): Promise<unknown> => filed(a, (s) => (v === undefined ? s.delete(key) : s.put(v, key)) as IDBRequest<unknown>)
     const was = await filed(a, (s) => s.get(key)) as unknown
@@ -258,7 +260,7 @@ export class World {
     if (who === 'new') this.since.push({ at: this.disk.length, undo: () => put(was) })
   }
   /** The console takes up the text it stashed as it closed, and what the server has. */
-  private async openConsole(who: Who): Promise<void> {
+  protected async openConsole(who: Who): Promise<void> {
     const a = this.app(who)
     for (const k of [...a.local.map.keys()].filter((x) => x.startsWith(STASH))) {
       const rec = JSON.parse(a.local.getItem(k)!) as { updatedAt: number }
@@ -269,7 +271,7 @@ export class World {
     if (this.online) await this.pull(who)
   }
   /** As pull() of web/src/utils/draft-mirror.ts. */
-  private async pull(who: Who): Promise<void> {
+  protected async pull(who: Who): Promise<void> {
     const { local } = this.app(who)
     const meta = this.meta(this.app(who))
     const plan = planDraftMerge(this.server, { get: (k) => local.getItem(k), ts: (k) => meta[k], keys: () => [...local.map.keys()] }, this.now)
@@ -288,7 +290,7 @@ export class World {
     if (Object.keys(meta).length > 0) local.setItem(META, JSON.stringify(meta))
   }
   /** The server's entry took the place of what was in a box. */
-  private async brought(who: Who, box: Box, before: string[]): Promise<void> {
+  protected async brought(who: Who, box: Box, before: string[]): Promise<void> {
     const now = await this.shown(this.app(who), box)
     for (const t of this.typed.filter((x) => x.box === box.key)) {
       if (who === 'new' && now.includes(t.text)) t.inNew = true
@@ -309,7 +311,7 @@ export class World {
     if (who === 'old' && now.length === 0) for (const t of this.typed) if (t.box === `walnut.attachments:${box.key}` && this.typed.some((x) => x !== t && x.box === t.box && x.text === t.text && x.inNew)) t.exempt = true
   }
   /** A draft goes up as it is written; true: the server has it. */
-  private push(who: Who, key: string): boolean {
+  protected push(who: Who, key: string): boolean {
     if (!this.online || !isDraftKey(key)) return false
     const v = this.app(who).local.getItem(key)
     this.server = mergeDrafts(this.server, { [key]: { v: v !== null && hasCredential(v) ? null : v, ts: this.meta(this.app(who))[key]! } }, this.now)
@@ -320,12 +322,12 @@ export class World {
   closeOld(): void { if (this.changed) this.saves++; this.changed = false }
 
   /** What they did here can be undone by a power cut. */
-  private did(who: Who, undo: () => void): void {
+  protected did(who: Who, undo: () => void): void {
     if (who !== 'new') return
     this.disk.push(new Map(this.new.local.map))
     this.since.push({ at: this.disk.length - 1, undo })
   }
-  private end(who: Who, box: string, texts: string[]): Typed[] {
+  protected end(who: Who, box: string, texts: string[]): Typed[] {
     const field = who === 'new' ? 'endedNew' : 'endedOld'
     const same = this.typed.filter((t) => t.box === box && texts.includes(t.text) && !t[field])
     // The same words typed in the old app too, and not seen to have come: nothing is asked of them.
@@ -335,9 +337,9 @@ export class World {
     return those
   }
   /** A power cut undoes it here. What the server heard of stays sent, though the box may have it again until the console asks. */
-  private notEnded(ended: Typed[], heard: boolean): void { for (const t of ended) if (heard) t.mayReturn = true; else t.endedNew = false }
+  protected notEnded(ended: Typed[], heard: boolean): void { for (const t of ended) if (heard) t.mayReturn = true; else t.endedNew = false }
   /** Everything of a list is written again when its stamp moves. */
-  private rewritten(who: Who, box: string, texts: string[]): void {
+  protected rewritten(who: Who, box: string, texts: string[]): void {
     for (const text of texts) this.typed.push({ by: who, text, box, inNew: who === 'new', endedOld: false, endedNew: false, exempt: this.typed.some((t) => t.box === box && t.text === text && t.exempt), mayReturn: false })
   }
 
@@ -413,7 +415,7 @@ export class World {
 
   // ---- what must hold ----
   /** Nothing in a box was sent, cleared or typed over in this app before. */
-  private async nothingCameBack(whole: boolean): Promise<void> {
+  protected async nothingCameBack(whole: boolean): Promise<void> {
     for (const box of BOXES) {
       for (const text of await this.shown(this.new, box)) {
         if (!this.typed.some((t) => t.box === box.key && t.text === text && (!t.endedNew || t.mayReturn))) throw new Error(`back in ${box.key}: ${text}`)
@@ -423,7 +425,7 @@ export class World {
       }
     }
   }
-  private files(): string[] {
+  protected files(): string[] {
     const dir = otherVersions(this.dir)
     return fs.existsSync(dir) ? fs.readdirSync(dir).filter((f) => f.endsWith('.txt')).map((f) => fs.readFileSync(path.join(dir, f), 'utf8')) : []
   }
@@ -433,7 +435,7 @@ export class World {
    * in the old app after it moved: it may be here still (README).
    */
   async nothingIsLost(): Promise<void> {
-    const kept = [...this.toldFiles].map((f) => fs.readFileSync(path.join(otherVersions(this.dir), f), 'utf8'))
+    const kept = this.toldTexts()
     for (const t of this.typed) {
       if (t.endedOld || t.endedNew || t.exempt) continue
       if ((await this.shown(this.new, boxOf(t.box))).includes(t.text) || kept.some((k) => k.includes(t.text))) continue
@@ -441,5 +443,6 @@ export class World {
       throw new Error(`lost: ${t.text} of ${t.box}`)
     }
   }
+  protected toldTexts(): string[] { return [...this.toldFiles].map((f) => fs.readFileSync(path.join(otherVersions(this.dir), f), 'utf8')) }
   everything(): string { return JSON.stringify([...this.new.local.map]) }
 }

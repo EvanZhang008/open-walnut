@@ -55,8 +55,10 @@ describe('open-walnut links', () => {
 
   it('does not claim the scheme while it is tried beside the installed app', () => {
     const read = (f: string) => fs.readFileSync(path.join(ELECTRON, f), 'utf8')
-    expect(JSON.parse(read('src/flavor.json'))).toEqual({ replacesInstalledApp: false })
-    // Both places read the one switch.
+    // Chosen at a build, and written into that app; no file here turns it on.
+    expect(read('src/flavor.ts')).toMatch(/REPLACES_INSTALLED_APP: boolean = process\.env\.WALNUT_APP_REPLACES === '1' \|\| \(process\.defaultApp/)
+    expect(read('build.mjs')).toContain("'WALNUT_APP_REPLACES'")
+    expect(read('package-mac.mjs')).toContain("const replacesInstalledApp = process.env.WALNUT_APP_REPLACES === '1'\n")
     expect(read('package-mac.mjs')).toMatch(/replacesInstalledApp \? \{ protocols/)
     expect(read('src/main.ts').match(/.*setAsDefaultProtocolClient.*/g)).toEqual([expect.stringContaining('if (REPLACES_INSTALLED_APP && app.isPackaged && !BACKGROUND)')])
   })

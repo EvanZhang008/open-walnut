@@ -3,6 +3,7 @@
  * no Swift: the same lines, answers a test sets in the JSON file CORE_WORLD names, read at every
  * question. It installs a file, starts nothing and stops nothing. `asked` gets each question's name.
  *   dir (where Walnut is installed), carried, gate (an install waits for this file), installFails,
+ *   found (the other edition a check finds), editionFails (why its download fails),
  *   server (STANDIN of the server that is started), update (the app update's state), asked (a file)
  */
 const fs = require('node:fs')
@@ -42,12 +43,15 @@ const answers = {
   reclaim: () => ({ state: 'none' }),
   replace: () => ({ state: 'none' }),
   'walnut-command': ({ asked }) => (asked ? 'Installed the walnut command in ~/.local/bin.' : null),
-  update: ({ op }) => {
+  update: ({ op }, w) => {
     const change = (more) => { update = { ...update, ...more }; say({ event: 'update', state: update }) }
     if (op === 'download') change({ status: 'downloaded', downloadedVersion: update.availableVersion, downloadPercent: 100 })
-    if (op === 'install') setTimeout(() => say({ event: 'quit-for-update', seconds: 5 }), 50)
+    if (op === 'check' && w.found) change({ otherEdition: w.found })
+    if (op === 'downloadEdition' && w.editionFails) { change({ message: w.editionFails, errorContext: 'change' }); return { state: update, installable: false, accepted: true, completed: false } }
+    if (op === 'downloadEdition') change({ otherEdition: { ...update.otherEdition, step: 'downloaded' } })
+    if (op === 'install' || op === 'changeEdition') setTimeout(() => say({ event: 'quit-for-update', seconds: 5 }), 50)
     if (op === 'release') return null
-    return { state: update, installable: update.status === 'downloaded', ...(op === 'install' ? { accepted: true, completed: false, failed: false } : {}), ...(op === 'download' ? { accepted: true, completed: true } : {}) }
+    return { state: update, installable: update.status === 'downloaded', ...(op === 'install' || op === 'changeEdition' ? { accepted: true, completed: false, failed: false } : {}), ...(op === 'download' || op === 'downloadEdition' ? { accepted: true, completed: true } : {}) }
   },
 }
 

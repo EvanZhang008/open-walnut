@@ -17,8 +17,9 @@
 import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
+import { isMain } from '../../../scripts/lib/is-main.mjs'
 
-const here = path.dirname(new URL(import.meta.url).pathname)
+const here = import.meta.dirname
 const repo = path.resolve(here, '../../..')
 const outArg = process.argv.indexOf('--out')
 const outDir = path.resolve(outArg > 0 ? process.argv[outArg + 1] : path.join(here, 'dist'))
@@ -220,7 +221,7 @@ function plistValue(v, indent) {
 const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n<plist version="1.0">\n${plistValue(workflow, 0)}\n</plist>\n`
 
 // Imported (the workflow graph test reads `workflow`), it writes nothing.
-if (process.argv[1] && path.resolve(process.argv[1]) === new URL(import.meta.url).pathname) {
+if (isMain(import.meta.url)) {
   const folder = path.join(outDir, 'Walnut')
   fs.rmSync(folder, { recursive: true, force: true })
   fs.mkdirSync(folder, { recursive: true })

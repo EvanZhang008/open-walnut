@@ -9,7 +9,8 @@
  *
  *   bun scripts/previous-mac-release.mjs --before 0.7.0 --arch arm64   (GH_REPO, GH_TOKEN as gh reads them)
  */
-import { execFileSync } from 'node:child_process'
+import { ghRead } from './lib/gh-read.mjs'
+import { isMain } from './lib/is-main.mjs'
 import { compareVersions } from './release-rehearsal/version-order.mjs'
 
 const STABLE_TAG = /^v(\d+\.\d+\.\d+)$/
@@ -33,7 +34,7 @@ export function previousMacRelease(releases, before, arch) {
   return best
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (isMain(import.meta.url)) {
   const args = process.argv.slice(2)
   const val = (flag) => { const i = args.indexOf(flag); return i >= 0 ? args[i + 1] : undefined }
   const before = val('--before')
@@ -43,7 +44,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     process.exit(2)
   }
   const repo = process.env.GH_REPO
-  const pages = execFileSync('gh', ['api', '--paginate', '--slurp', `repos/${repo ?? '{owner}/{repo}'}/releases?per_page=100`], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 })
+  const pages = ghRead(['api', '--paginate', '--slurp', `repos/${repo ?? '{owner}/{repo}'}/releases?per_page=100`])
   const found = previousMacRelease(JSON.parse(pages).flat(), before, arch)
   if (found) process.stdout.write(`${found}\n`)
 }

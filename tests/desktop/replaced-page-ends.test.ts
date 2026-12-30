@@ -124,6 +124,7 @@ describe('a page process is ended only by a deliberate swap', () => {
   const stripped = (file: string) => fs.readFileSync(path.join(ROOT, file), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '')
   /** Functions that end a live page process, each with why a new process is the point. */
   const SWAPS: Record<string, string> = {
+    'desktop/WordsBack.swift:close': 'no swap: an empty page that was never shown, ended so that nothing of it runs beside the console',
     'desktop/main.swift:loadWebUI': 'the swap itself, reached with newProcess: true (recycleWebContent) or for a page built for another port',
     'desktop/main.swift:replacePopout': 'a popout window\'s watchdog swap (recyclePopout), a new process like the main window\'s',
     'desktop/DemoApp.swift:run': 'the separate demo app starting or resetting its demo: a new demo server, never a deploy of the person\'s',

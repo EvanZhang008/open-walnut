@@ -291,6 +291,8 @@ final class CoreUpdate {
         case "getState": reply([:])
         case "check": updater.check(reason: "app", asked: true) { reply(["checked": $0]) }
         case "download": updater.download { reply(["accepted": $0, "completed": $1]) }
+        case "downloadEdition": updater.downloadEdition { reply(["accepted": $0, "completed": $1, "why": $2 ?? ""]) }
+        case "changeEdition": updater.changeEdition { reply(["accepted": $0, "completed": false, "failed": $1, "why": $2 ?? ""]) }
         case "install": updater.install { reply(["accepted": $0, "completed": false, "failed": $1]) }
         case "release": done(updater.releaseURL(version: version ?? "")?.absoluteString)
         default: done(nil)

@@ -72,6 +72,12 @@ export function getAppUpdateActionError(result: AppUpdateActionResult): string |
   return message.length > 0 ? message : null;
 }
 
+/** The same for a step of the change to the other Mac app, which the person asked for: one not taken says why too. */
+export function getEditionChangeError(result: AppUpdateActionResult): string | null {
+  if (result.accepted) return getAppUpdateActionError(result);
+  return result.cancelled ? null : result.why?.trim() || 'Walnut is busy with an update. Try again in a moment.';
+}
+
 export function shouldToastAppUpdateActionResult(result: AppUpdateActionResult): boolean {
   return getAppUpdateActionError(result) !== null;
 }
@@ -81,8 +87,13 @@ export function canCheckForUpdate(state: AppUpdateState | null): boolean {
   return state.status !== 'checking' && state.status !== 'downloading' && state.status !== 'disabled';
 }
 
+/** The download that runs is the other Mac app's: Settings shows it, the update notice does not. */
+export function isChangingEdition(state: AppUpdateState | null): boolean {
+  return state?.status === 'downloading' && state.otherEdition?.step === 'downloading';
+}
+
 /** The update control shows once there is something to do or a download running. */
 export function shouldShowAppUpdateItem(state: AppUpdateState | null): boolean {
-  if (!state || !state.enabled) return false;
+  if (!state || !state.enabled || isChangingEdition(state)) return false;
   return resolveAppUpdateButtonAction(state) !== 'none' || state.status === 'downloading';
 }

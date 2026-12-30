@@ -5,7 +5,7 @@
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
-  canCheckForUpdate, getAppUpdateActionError, getAppUpdateButtonTooltip,
+  canCheckForUpdate, getAppUpdateActionError, getAppUpdateButtonTooltip, getEditionChangeError,
   getArm64IntelBuildWarningDescription, isAppUpdateButtonDisabled, resolveAppUpdateButtonAction,
   shouldShowAppUpdateItem, shouldShowArm64IntelBuildWarning, shouldToastAppUpdateActionResult,
 } from '@/components/layout/app-update-logic';
@@ -69,6 +69,17 @@ describe('app update button state', () => {
     const state: AppUpdateState = { ...baseState, status: 'downloading', availableVersion: '1.1.0', downloadPercent: 42.5 };
     expect(isAppUpdateButtonDisabled(state)).toBe(true);
     expect(getAppUpdateButtonTooltip(state)).toContain('42%');
+  });
+});
+
+describe('getEditionChangeError', () => {
+  const no = { accepted: false, completed: false, state: baseState };
+  it('a step that was refused always says why; one the person called off, or that went on, says nothing', () => {
+    expect(getEditionChangeError({ ...no, why: 'Walnut is downloading.' })).toBe('Walnut is downloading.');
+    expect(getEditionChangeError({ ...no, failed: false, why: '' })).toContain('busy with an update');
+    expect(getEditionChangeError({ ...no, cancelled: true })).toBeNull();
+    expect(getEditionChangeError({ ...no, accepted: true })).toBeNull();
+    expect(getEditionChangeError({ ...no, accepted: true, state: { ...baseState, message: 'offline' } })).toBe('offline');
   });
 });
 
@@ -141,6 +152,10 @@ describe('the update notice (Walnut: shown only with something to do)', () => {
     expect(shouldShowAppUpdateItem({ ...baseState, status: 'error', errorContext: 'check', message: 'offline' })).toBe(false);
     expect(shouldShowAppUpdateItem({ ...baseState, status: 'available', availableVersion: '1.1.0' })).toBe(true);
     expect(shouldShowAppUpdateItem({ ...baseState, status: 'downloading', availableVersion: '1.1.0', downloadPercent: 3 })).toBe(true);
+    // The other Mac app's download is Settings' to show.
+    const otherEdition = { edition: 'chromium' as const, available: true, version: '1.1.0' };
+    expect(shouldShowAppUpdateItem({ ...baseState, status: 'downloading', downloadPercent: 3, otherEdition: { ...otherEdition, step: 'downloading' } })).toBe(false);
+    expect(shouldShowAppUpdateItem({ ...baseState, status: 'up-to-date', otherEdition: { ...otherEdition, step: 'downloaded' } })).toBe(false);
     expect(shouldShowAppUpdateItem({ ...baseState, status: 'downloaded', downloadedVersion: '1.1.0', availableVersion: '1.1.0' })).toBe(true);
   });
 

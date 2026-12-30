@@ -54,7 +54,9 @@ extension AppDelegate: WKScriptMessageHandlerWithReply {
             updater.download { accepted, completed in reply(["accepted": accepted, "completed": completed]) }
         case "confirmInstall":
             confirmInstall(from: message.webView) { ok in replyHandler(ok, nil) }
-        case "install":
+        case "downloadEdition":
+            updater.downloadEdition { accepted, completed, why in reply(["accepted": accepted, "completed": completed, "why": why ?? ""]) }
+        case "install", "changeEdition":
             let source = message.webView
             // force: the page listed every window's unsent work and the person chose to restart anyway.
             let force = body["force"] as? Bool == true
@@ -63,7 +65,10 @@ extension AppDelegate: WKScriptMessageHandlerWithReply {
                     replyHandler(nil, "Save edits and send or clear unsent messages in every Walnut window before restarting.")
                     return
                 }
-                updater.install { accepted, failed in reply(["accepted": accepted, "completed": false, "failed": failed]) }
+                let swapped: (Bool, Bool, String?) -> Void = { accepted, failed, why in
+                    reply(["accepted": accepted, "completed": false, "failed": failed, "why": why ?? ""])
+                }
+                if op == "changeEdition" { updater.changeEdition(done: swapped) } else { updater.install { swapped($0, $1, nil) } }
             }
         case "unsavedWindows":
             listUnsavedWindows(source: message.webView) { windows in replyHandler(["windows": windows], nil) }

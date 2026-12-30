@@ -63,7 +63,7 @@ export function nextAutoStep(input: AutoInput): AutoStep {
   const action = resolveAppUpdateButtonAction(shell);
   // Available, or its download failed (a dropped connection): the failed one only once its backoff ran out.
   const downloadable = shell.status === 'available' || (shell.status === 'error' && shell.errorContext === 'download');
-  if (action === 'download' && downloadable && shell.availableVersion) {
+  if (action === 'download' && downloadable && !shell.didNotStart && shell.availableVersion) {
     const version = shell.availableVersion;
     if (input.now < downloadRetryAt(input.tried, version)) return null;
     return gate(input, { step: 'download', version });

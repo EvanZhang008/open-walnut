@@ -137,7 +137,8 @@ test('every word is there before the console runs, once, and is found again afte
     await quit()
     const again = await open()
     expect(again.first.has('draft:session:aaaa-1111')).toBe(false)
-    expect(again.first.has('walnut.moved-in')).toBe(false)
+    // Seen: what stays says only that this is the store words were moved to.
+    expect(again.first.get('walnut.moved-in')).toBe('-')
     expect(again.first.get('draft:session:bbbb-2222')).toHaveLength(LOCAL[1]![1]!.length)
     expect(events('drafts_moved')).toHaveLength(1)
   })
@@ -169,7 +170,8 @@ test('stopped half way: the next start goes on, and nothing is there twice', asy
   app = await _electron.launch(launch(APP, { MOVE_HOOK: 'stop-half-way' })).catch(() => null)
   await expect.poll(() => fs.existsSync(path.join(data, 'stopped-half-way')), { timeout: 60_000 }).toBe(true)
   await app?.close().catch(() => {})
-  expect(fs.existsSync(path.join(moved(), 'moved.log'))).toBe(false)
+  // Only what was about to be written.
+  expect(fs.readFileSync(path.join(moved(), 'moved.log'), 'utf8').trim()).toMatch(/^(trying [0-9a-f]{64}\s*)+$/)
 
   const { first } = await open()
   expect(first.get('draft:session:aaaa-1111')).toBe('Please look at the log first')
@@ -258,7 +260,7 @@ test.describe('the app that replaces the old one', () => {
     for (const part of ['out', 'ui', 'package.json']) fs.cpSync(path.join(APP, part), path.join(place, 'app', part), { recursive: true })
     const main = path.join(place, 'app/out/main.js')
     const code = fs.readFileSync(main, 'utf8')
-    const turned = code.replace(/(REPLACES_INSTALLED_APP = |replacesInstalledApp: )false/, '$1true')
+    const turned = code.replace(/(REPLACES_INSTALLED_APP = )[^;]*;/, '$1true;')
     expect(turned).not.toBe(code)
     fs.writeFileSync(main, turned)
     fs.mkdirSync(res())
@@ -340,6 +342,27 @@ exit "$CODE"
     expect(others()).toEqual(['more about b'])
     expect(exporterRuns()).toHaveLength(3)
     for (const line of exporterRuns()) expect(line).toMatch(/ --parent \d+$/)
+  })
+
+  test('the words are in a file for the Swift app once this one is quit, and a quit with nothing new leaves the file alone', async () => {
+    oldAppHolds([entry('draft:a', 'from the old app'), meta({ 'draft:a': 100 })])
+    const { run } = await start()
+    await run(`localStorage.setItem('draft:b', 'typed here'); localStorage.setItem('${META}', '{"draft:a":100,"draft:b":200}')`)
+    await quit()
+    const file = path.join(data, 'words-back/export.jsonl')
+    const text = fs.readFileSync(file, 'utf8')
+    expect(text).toContain('typed here')
+    expect(text).toContain('from the old app')
+    expect(fs.statSync(file).mode & 0o777).toBe(0o600)
+    expect(events('words_kept')).toHaveLength(1)
+    // This start finds the moved words on the disk and says so in the record: the file goes with it, once.
+    await start()
+    await quit()
+    const seen = fs.readFileSync(file, 'utf8')
+    expect(JSON.parse(seen.split('\n')[0]!).addresses).not.toEqual(JSON.parse(text.split('\n')[0]!).addresses)
+    await start()
+    await quit()
+    expect(fs.readFileSync(file, 'utf8')).toBe(seen)
   })
 
   const meta = (t: Record<string, number>): string => entry(META, JSON.stringify(t))

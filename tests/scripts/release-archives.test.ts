@@ -594,7 +594,7 @@ describe('the Mac app', () => {
     const build = read('desktop/build-release.sh')
     expect(build).toContain('"${WALNUT_BUN:-bun}" "$SCRIPT_DIR/../scripts/desktop-carry-release.mjs" --app "$APP_BUNDLE"')
     expect(build).toContain('--file "$WALNUT_APP_RUNTIME" --sums')
-    expect(build).toContain('DMG_OUT="$SCRIPT_DIR/$APP_NAME-$CARRIED_ARCH.dmg"')
+    expect(build).toContain('DMG_OUT="$SCRIPT_DIR/$DMG_NAME-$CARRIED_ARCH.dmg"')
     // Carried once the identity is chosen, signed by it with the file's own
     // entitlements, and the app signed again over it before it is notarized: the
     // file is part of what is sealed, and notarization looks at every binary.

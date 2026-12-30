@@ -78,6 +78,24 @@ swiftc \
     -o "$OUT_DIR/walnut-app-update-tests"
 "$OUT_DIR/walnut-app-update-tests"
 
+# The updater itself, in a home and a folder of its own: it looks beside its program and in its caches.
+UPDATER="$(cd "$(mktemp -d "$OUT_DIR/walnut-app-updater.XXXXXX")" && pwd -P)"
+mkdir -p "$UPDATER/home/Library/Caches/Walnut/Updates" "$UPDATER/apps/test"
+swiftc \
+    "$ROOT/desktop/AppUpdateMachine.swift" "$ROOT/desktop/AppUpdater.swift" \
+    "$ROOT/tests/desktop/app-updater-tests.swift" \
+    -o "$UPDATER/apps/test/app-updater-tests"
+HOME="$UPDATER/home" CFFIXED_USER_HOME="$UPDATER/home" XDG_CACHE_HOME="$UPDATER/home/Library/Caches" APP_UPDATER_TEST_HOME="$UPDATER/home" RELEASES_PAGE="$UPDATER/page" \
+    WALNUT_UPDATE_STARTUP_DELAY_MS=9999999 WALNUT_UPDATE_POLL_MS=9999999 \
+    "${WALNUT_BUN:-bun}" "$ROOT/tests/fixtures/releases-page.mjs" "$UPDATER/apps/test/app-updater-tests"
+rm -rf "$UPDATER"
+
+swiftc \
+    "$ROOT/desktop/WordsBackDecisions.swift" \
+    "$ROOT/tests/desktop/words-back-tests.swift" \
+    -o "$OUT_DIR/walnut-words-back-tests"
+"$OUT_DIR/walnut-words-back-tests"
+
 swiftc \
     "$ROOT/desktop/DesktopDiagnostics.swift" \
     "$ROOT/tests/desktop/server-lock-tests.swift" \

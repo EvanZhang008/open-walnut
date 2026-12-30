@@ -361,7 +361,14 @@ with every row of the binary matrix it calls (`scripts/ci-gate.mjs`).
   launch starts by itself (no setup screen), runs the bundled `install.sh` on what it carries
   (or downloads it with a progress bar read off curl's, `OPEN_WALNUT_PROGRESS=1`), starts the
   server as `bin/walnut web` and opens the console. The app updates itself from these same DMGs
-  (see Updates below), so their names and the app's `WalnutUpdateFeed` must stay as they are. A
+  (see Updates below), so their names and the app's `WalnutUpdateFeed` must stay as they are.
+  `Walnut-<arch>.dmg` holds the Swift app in every release: published apps on macOS 12, and all that update
+  without a click, take whatever has that name. The app on Chromium is a second file,
+  `Walnut-Chromium-<arch>.dmg` (`WALNUT_APP_EDITION=chromium bash desktop/build-release.sh`), reached only by a
+  person's click inside the app ([Two editions](../../desktop/README.md#two-editions)); no README, page or cask
+  links it. `mac-app.yml` does not build it yet. `scripts/check-mac-edition.mjs --dmg <file> --version <x.y.z>`
+  says whether a finished file is what its name promises, and `scripts/mac-app-every-version.mjs` whether every
+  published app still opens after it updated to a new one. A
   team's first notarizations can take over an hour, later ones minutes: a job that waited 45
   minutes fails naming the submission, and runs again once `xcrun notarytool info <id>` says
   Accepted.
@@ -377,7 +384,7 @@ with every row of the binary matrix it calls (`scripts/ci-gate.mjs`).
   has it, downloads it (by itself with `updates.auto` on, the default; when the user says so with
   it off), accepts it only when it satisfies the running app's designated requirement, and on
   "Restart to update" swaps itself and relaunches; the new app then installs the Walnut it carries
-  over an older one. With `updates.auto` on the page restarts into it by itself once the server's
+  over an older one. It stays within its own edition. With `updates.auto` on the page restarts into it by itself once the server's
   idle gate says nobody used Walnut for 10 minutes and no window holds unsaved work; a download
   that failed is tried again after 1, 2, 4 and 8 minutes, five tries per version in all
   (`web/src/components/layout/app-auto-update.ts`). `scripts/desktop-update-e2e.mjs --auto` runs

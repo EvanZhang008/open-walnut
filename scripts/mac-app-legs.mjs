@@ -7,12 +7,16 @@
  * 2026-12-22: the arm64 app was attached by the first attempt, then built again by
  * six more, none of which got an Apple silicon runner, so the cask was never written).
  *
- *   bun scripts/mac-app-legs.mjs --version 0.7.0 [--all]   (GH_REPO, GH_TOKEN as gh reads them)
+ *   bun scripts/mac-app-legs.mjs --version 0.7.0 [--all] [--editions]   (GH_REPO, GH_TOKEN as gh reads them)
  *
- * Prints the job's matrix rows as JSON; [] when both DMGs are attached.
+ * Prints the job's matrix rows as JSON; [] when both DMGs are attached. `--editions`: the app on Chromium
+ * counts too, and each row says which of the two is missing: one that is attached is never built again
+ * (the cask has its sha256).
  */
-import { execFileSync } from 'node:child_process'
 import { DMG_ARCHES, dmgName } from './homebrew/cask.mjs'
+import { ghRead } from './lib/gh-read.mjs'
+import { isMain } from './lib/is-main.mjs'
+import { EDITIONS, editionDmgName } from './mac-editions.mjs'
 
 // GitHub often has no Apple silicon runner to give (release-archives.yml, job
 // `homebrew`), so only the app that needs one waits for one.
@@ -25,15 +29,22 @@ export function legsToBuild(assets) {
   return LEGS.filter(({ arch }) => !attached.has(dmgName(arch)))
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+/** The same for a release with both editions; `all`: both, whatever is attached. */
+export function editionLegs(assets, all = false) {
+  const attached = new Set(all ? [] : (assets ?? []).filter((a) => a?.state === 'uploaded').map((a) => a.name))
+  return LEGS.map((leg) => ({ ...leg, ...Object.fromEntries(Object.keys(EDITIONS).map((e) => [e, !attached.has(editionDmgName(e, leg.arch))])) }))
+    .filter((leg) => leg.swift || leg.chromium)
+}
+
+if (isMain(import.meta.url)) {
   const args = process.argv.slice(2)
   const version = args[args.indexOf('--version') + 1]
   if (!args.includes('--version') || !/^\d+\.\d+\.\d+$/.test(version ?? '')) {
-    console.error('usage: mac-app-legs.mjs --version <x.y.z> [--all]')
+    console.error('usage: mac-app-legs.mjs --version <x.y.z> [--all] [--editions]')
     process.exit(2)
   }
-  const legs = args.includes('--all')
-    ? LEGS
-    : legsToBuild(JSON.parse(execFileSync('gh', ['release', 'view', `v${version}`, '--json', 'assets'], { encoding: 'utf8', maxBuffer: 256 << 20 })).assets)
+  const all = args.includes('--all')
+  const assets = all ? [] : JSON.parse(ghRead(['release', 'view', `v${version}`, '--json', 'assets'])).assets
+  const legs = args.includes('--editions') ? editionLegs(assets, all) : all ? LEGS : legsToBuild(assets)
   process.stdout.write(`${JSON.stringify(legs)}\n`)
 }

@@ -10,8 +10,9 @@ import os from 'node:os'
 import path from 'node:path'
 import { decode, encode, line, type Encoded } from '../../desktop/electron/src/move/codec.js'
 import { knownFiles, lineToMove, lostWords, notMoved, readEntries, versionOf, wanted, type Line } from '../../desktop/electron/src/move/entries.js'
-import { asideKept, exportFile, exportOldStore, keepAsides, lastExport, otherVersions, readExport, readMoveState, storeSign } from '../../desktop/electron/src/move/file.js'
+import { asideKept, exportFile, keepAsides, lastExport, otherVersions, readExport, readMoveState } from '../../desktop/electron/src/move/file.js'
 import { NOT_KEPT, toTell } from '../../desktop/electron/src/move/notice.js'
+import { exportOldStore, storeSign } from '../../desktop/electron/src/move/old-store.js'
 import { applyPlan, isDraft, isSettled, isWords, laterRecord, nameOf, planLocal, type Outcome } from '../../desktop/electron/src/move/plan.js'
 import { addToRecord, readRecord } from '../../desktop/electron/src/move/record.js'
 import { askServer, oweCheck, wouldGo, type Held, type ServerDrafts } from '../../desktop/electron/src/move/server-check.js'
@@ -283,7 +284,7 @@ describe('which entries of an export are new here', () => {
   const site = 'http://localhost:3456'
   const local = (key: string, value: string, where = site): string => JSON.stringify({ at: where, kind: 'local', key, value })
   const read = (...lines: string[]): Line[] => [...readEntries({ id: 'e', from: '', at: '', lines }).values()].flat()
-  const having = (...lines: Line[]): ReturnType<typeof readRecord> => ({ moved: new Set(lines.flatMap((l) => [l.version, ...l.items, ...l.bare])), lost: new Set(), pending: new Map() })
+  const having = (...lines: Line[]): ReturnType<typeof readRecord> => ({ moved: new Set(lines.flatMap((l) => [l.version, ...l.items, ...l.bare])), tried: new Set(), lost: new Set(), pending: new Map() })
   const keys = (lines: Line[]): unknown[] => lines.map((l) => l.key)
 
   it('a draft goes by its words and their time; its files and its base go by its time', () => {

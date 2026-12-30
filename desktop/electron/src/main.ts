@@ -4,7 +4,7 @@
  * Walnut.app (desktop/main.swift, src/flavor.ts) it has its own name, bundle id and data, and never
  * starts, stops or updates a server; in that app's place it does (server/installed.ts).
  */
-import { takeOldChoices, versionStarted } from './first-start'
+import { shareChoice, takeOldChoices, versionStarted } from './first-start'
 import './quit-ends'
 import { app, BrowserWindow, clipboard, dialog, ipcMain, nativeTheme, powerMonitor, screen, session, shell, systemPreferences, type IpcMainEvent, type IpcMainInvokeEvent, type WebContents } from 'electron'
 import path from 'node:path'
@@ -15,6 +15,7 @@ import { APP_NAME as NAME, BUNDLE_ID, REPLACES_INSTALLED_APP, VERSION } from './
 import { dressPage, setGlass } from './glass'
 import { dictationMenu, setDictationPort, startDictation } from './dictation'
 import { watchInstalledApp } from './installed-app'
+import { consoleOpens, startKeepingWords } from './move/keep-words'
 import { beforeConsole, moveDraftsIn, stopMove, tell } from './move/move-in'
 import { installMenuBar, showContextMenu } from './menus'
 import { answerNotice } from './notices'
@@ -274,6 +275,7 @@ async function showConsole(at?: string): Promise<void> {
     port = found
     setDictationPort(found)
     log('console_opened', { port })
+    consoleOpens(port)
     because(main.webContents, 'console_opened')
     main.setTitle(`${NAME} \u2014 localhost:${port}`)
   } finally { waiting = false }
@@ -390,11 +392,11 @@ function menu(): void {
       if (!wc) return
       const zoom = step === 'reset' ? 1 : zoomStep(wc.getZoomFactor(), step)
       wc.setZoomFactor(zoom)
-      saveState({ zoom })
+      shareChoice({ zoom })
     },
     reducesGlass: () => readState().reduceGlass === true,
     reduceGlass: (on) => {
-      saveState({ reduceGlass: on })
+      shareChoice({ reduceGlass: on })
       for (const w of BrowserWindow.getAllWindows()) if (!quickBar.owns(w)) setGlass(w.webContents, on)
     },
     demo: (what) => {
@@ -468,6 +470,7 @@ else {
     startDictation({ fromConsole, menuChanged: menu })
     menu()
     createMain()
+    startKeepingWords({ page: () => (main && isOwnPage(main.webContents.getURL(), true, port) ? main : null) })
     tell(moved, main)
     // Another app can still call a logout off: then the questions come back.
     powerMonitor.on('shutdown', () => { shutdown = true; setTimeout(() => { shutdown = false }, 60_000) })

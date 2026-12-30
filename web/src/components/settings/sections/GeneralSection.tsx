@@ -12,6 +12,7 @@ import { useUpdateStatus } from '@/hooks/useUpdateStatus';
 import { setTaskbarHideRecentOnly, setTaskbarLeaving, useTaskbarSettings } from '@/hooks/useTaskbarSettings';
 import type { TaskbarLeaving } from '@/pages/sessionTaskbar';
 import { AppUpdateRow } from '../AppUpdateRow';
+import { MacEditionRow } from '../MacEditionRow';
 import { ApprovalsAskRow } from './ApprovalsAskRow';
 import { MicInput } from '@/components/common/BoxMic';
 import '@/styles/settings-mic.css';
@@ -258,6 +259,7 @@ export function GeneralSection({ config, onSave }: Props) {
         <ApprovalsAskRow config={config} save={save} />
         <UpdateOnStartRow config={config} save={save} />
         <AppUpdateRow />
+        <MacEditionRow />
       </SettingsGroup>
     </SettingsSection>
   );

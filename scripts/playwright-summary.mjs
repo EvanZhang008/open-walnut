@@ -10,6 +10,7 @@
  * `--keys` prints only the failing keys, one per line, sorted.
  */
 import fs from 'node:fs'
+import { isMain } from './lib/is-main.mjs'
 
 /** The first line of a failed test's last error, without terminal colours. */
 function errorLine(test) {
@@ -75,7 +76,7 @@ export function summarize(report) {
   return `${lines.join('\n')}\n`
 }
 
-if (process.argv[1] && fs.realpathSync(process.argv[1]) === fs.realpathSync(new URL(import.meta.url).pathname)) {
+if (isMain(import.meta.url)) {
   const file = process.argv[2]
   if (!file) {
     process.stderr.write('usage: playwright-summary.mjs <report.json> [--keys]\n')

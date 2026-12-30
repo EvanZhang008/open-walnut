@@ -1,6 +1,6 @@
 #!/bin/bash
 # The macOS half of the packaging: builds the native parts (native/build-native.sh) and signs the app. The
-# app that takes the installed one's place (src/flavor.json) also gets its two extensions: the
+# app that takes the installed one's place (WALNUT_APP_REPLACES=1 at the packaging) also gets its two extensions: the
 # Spotlight and Shortcuts actions, and the one for Safari. The version beside it must not add a
 # second set of either.
 #   finish-mac.sh <path to the app>

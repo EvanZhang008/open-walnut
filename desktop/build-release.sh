@@ -9,6 +9,9 @@ set -euo pipefail
 # notarization requires. Knobs (the release workflow, .github/workflows/mac-app.yml,
 # sets them all):
 #   WALNUT_APP_VERSION            CFBundleShortVersionString (default: package.json)
+#   WALNUT_APP_EDITION            swift (the default) or chromium: which of a release's two apps
+#                                 (scripts/mac-editions.mjs). The app on Electron (desktop/electron)
+#                                 is Walnut-Chromium-<arch>.dmg, never the name without it
 #   WALNUT_APP_UPDATE_FEED        where the app checks for its updates (default: the GitHub releases)
 #   WALNUT_SIGN_IDENTITY          the identity to use, instead of searching
 #   WALNUT_SIGN_KEYCHAIN          the keychain that holds it
@@ -17,6 +20,11 @@ set -euo pipefail
 #                                 an App Store Connect API key (.p8 path, key id,
 #                                 issuer id): notarize and staple the app, then
 #                                 the DMG
+#   WALNUT_APP_HALF               unsigned or signed: one half of the build (unset: both, one after the
+#                                 other). `unsigned` installs, compiles and packages, and stops at an app
+#                                 nobody signed; `signed` takes that app and runs no package manager and
+#                                 no bundler. A release puts its certificate on the Mac between the two,
+#                                 so no third-party build code runs beside it
 #   WALNUT_APP_RUNTIME, WALNUT_APP_RUNTIME_SUMS
 #                                 a release's walnut-<version>-darwin-<arch>.gz (the
 #                                 compiled Walnut, scripts/release-files.mjs) and its
@@ -34,7 +42,22 @@ MACOS="$CONTENTS/MacOS"
 RESOURCES="$CONTENTS/Resources"
 # Icon ships in the repo's web assets (source-controlled — no build required).
 ICON_SRC="$SCRIPT_DIR/../web/public/walnut-icon.png"
-DMG_OUT="$SCRIPT_DIR/$APP_NAME.dmg"
+EDITION="${WALNUT_APP_EDITION:-swift}"
+case "$EDITION" in
+    swift) DMG_NAME="$APP_NAME" ;;
+    chromium) DMG_NAME="$APP_NAME-Chromium" ;;
+    *) echo "No edition is called '$EDITION' (swift or chromium)" >&2; exit 1 ;;
+esac
+HALF="${WALNUT_APP_HALF:-}"
+case "$HALF" in
+    '' | unsigned | signed) ;;
+    *) echo "No half of the build is called '$HALF' (unsigned or signed)" >&2; exit 1 ;;
+esac
+# What the first half leaves for the second: each edition its own, so both can wait here.
+UNSIGNED="$SCRIPT_DIR/.unsigned-$EDITION"
+# A switch for one's own Mac (build.sh). Here only the edition decides, which also names the file.
+unset WALNUT_APP_REPLACES
+DMG_OUT="$SCRIPT_DIR/$DMG_NAME.dmg"
 ENTITLEMENTS="$SCRIPT_DIR/Walnut.entitlements"
 # The carried file's own: what its JavaScript engine needs under the hardened runtime.
 FILE_ENTITLEMENTS="$SCRIPT_DIR/walnut-file.entitlements"
@@ -47,17 +70,23 @@ esac
 
 UPDATE_FEED="${WALNUT_APP_UPDATE_FEED:-https://github.com/EvanZhang008/open-walnut/releases}"
 rm -rf "$APP_BUNDLE" "$DMG_OUT"
+[ "$HALF" = signed ] || rm -rf "$UNSIGNED"
 
-# The app on Chromium (desktop/electron), once src/flavor.json gives it this one's place. Electron has
-# one app per architecture: the carried release's, else this Mac's. From the signing on, both are
-# built the same way.
+# The app on Chromium (desktop/electron). Electron has one app per architecture: the carried release's,
+# else this Mac's. From the signing on, both editions are built the same way.
 FINISH=""
 source "$SCRIPT_DIR/electron/make-app.sh"
-if electron_replaces; then
+if [ "$EDITION" = chromium ]; then
     case "${WALNUT_APP_RUNTIME:-$(uname -m)}" in *darwin-arm64* | arm64) ELECTRON_ARCH=arm64 ;; *) ELECTRON_ARCH=x64 ;; esac
+    ENTITLEMENTS="$SCRIPT_DIR/electron/launcher.entitlements"
+    electron_finish "$ELECTRON_ARCH"
+fi
+if [ "$HALF" = signed ]; then
+    [ -d "$UNSIGNED/$APP_NAME.app" ] || { echo "No unsigned app to sign: run this with WALNUT_APP_HALF=unsigned first." >&2; exit 1; }
+    mv "$UNSIGNED/$APP_NAME.app" "$APP_BUNDLE"
+elif [ "$EDITION" = chromium ]; then
     echo "=== Building $APP_NAME.app on Electron ($ELECTRON_ARCH) ==="
     WALNUT_APP_VERSION="$APP_VERSION" WALNUT_APP_UPDATE_FEED="$UPDATE_FEED" electron_app "$APP_BUNDLE" "$ELECTRON_ARCH"
-    ENTITLEMENTS="$SCRIPT_DIR/electron/launcher.entitlements"
 else
 echo "=== Building $APP_NAME.app (Universal Binary) ==="
 mkdir -p "$MACOS" "$RESOURCES"
@@ -67,9 +96,9 @@ SOURCES=(
     "$SCRIPT_DIR/main.swift" "$SCRIPT_DIR/DesktopDiagnostics.swift" "$SCRIPT_DIR/GlobalDictation.swift" "$SCRIPT_DIR/DictationHUD.swift" "$SCRIPT_DIR/DictationPillView.swift" "$SCRIPT_DIR/DictationGuard.swift" "$SCRIPT_DIR/DictationShortcut.swift" "$SCRIPT_DIR/DictationBridge.swift" "$SCRIPT_DIR/QuickBarPanel.swift" "$SCRIPT_DIR/NoticeCardView.swift" \
     "$SCRIPT_DIR/WebContentPolicy.swift" "$SCRIPT_DIR/WebContentHolds.swift" "$SCRIPT_DIR/WebContentWatchdog.swift" "$SCRIPT_DIR/WebContentProcess.swift" "$SCRIPT_DIR/QuietKeyWindow.swift" "$SCRIPT_DIR/LinkPolicy.swift" \
     "$SCRIPT_DIR/SessionHost.swift" "$SCRIPT_DIR/CalendarBridge.swift" "$SCRIPT_DIR/ReaderBridge.swift" "$SCRIPT_DIR/ClaudeSignInBridge.swift" \
-    "$SCRIPT_DIR/BundledRuntime.swift" "$SCRIPT_DIR/AppBuiltCheckout.swift" "$SCRIPT_DIR/AppUpdateMachine.swift" "$SCRIPT_DIR/AppUpdater.swift" \
+    "$SCRIPT_DIR/BundledRuntime.swift" "$SCRIPT_DIR/AppBuiltCheckout.swift" "$SCRIPT_DIR/AppUpdateMachine.swift" "$SCRIPT_DIR/AppUpdater.swift" "$SCRIPT_DIR/AppUpdateCheck.swift" \
     "$SCRIPT_DIR/AppUpdateBridge.swift" "$SCRIPT_DIR/NotificationBridge.swift" "$SCRIPT_DIR/DesktopUpdateBridge.swift" "$SCRIPT_DIR/AppLink.swift" "$SCRIPT_DIR/CommandLineTool.swift" \
-    "$SCRIPT_DIR/../src/data/walnut-calendar.swift" "$SCRIPT_DIR/../src/data/walnut-reader.swift" "$SCRIPT_DIR/WalnutIntents.swift"
+    "$SCRIPT_DIR/../src/data/walnut-calendar.swift" "$SCRIPT_DIR/../src/data/walnut-reader.swift" "$SCRIPT_DIR/WalnutIntents.swift" "$SCRIPT_DIR/WordsBack.swift" "$SCRIPT_DIR/WordsBackDecisions.swift"
 )
 FRAMEWORKS=(-framework Cocoa -framework WebKit -framework AVFoundation -framework Carbon -framework EventKit -framework Security -framework UserNotifications -Xlinker -weak_framework -Xlinker AppIntents)
 # The Spotlight and Shortcuts actions are listed from the arm64 compile's constants (app-intents.sh);
@@ -109,6 +138,8 @@ chmod 755 "$RESOURCES/install.sh"
 # The app's update swaps itself with this once it has quit (AppUpdater.swift).
 cp "$SCRIPT_DIR/apply-update.sh" "$RESOURCES/apply-update.sh"
 chmod 755 "$RESOURCES/apply-update.sh"
+# How it takes in the unsent words of the edition on Chromium (WordsBack.swift).
+"${WALNUT_BUN:-bun}" "$SCRIPT_DIR/build-words-back.mjs" "$RESOURCES/words-back.js"
 
 # Create Info.plist
 cat > "$CONTENTS/Info.plist" << 'EOF'
@@ -130,6 +161,9 @@ cat > "$CONTENTS/Info.plist" << 'EOF'
          releases page; a local build (build.sh) has none and never updates. -->
     <key>WalnutUpdateFeed</key>
     <string>@UPDATE_FEED@</string>
+    <!-- The app that installs this one keeps the old one until it did (AppUpdateStarts). -->
+    <key>WalnutSaysItStarted</key>
+    <true/>
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleExecutable</key>
@@ -211,6 +245,18 @@ if [ -f "$ICON_SRC" ]; then
     iconutil -c icns "$ICONSET" -o "$RESOURCES/AppIcon.icns"
     rm -rf "$ICONSET"
 fi
+# The pages of its Safari extension, bundled before anything is signed (package-mac.mjs does it for the other app).
+bash "$SCRIPT_DIR/build-safari-extension.sh" --pages "$UNSIGNED/safari-pages"
+fi
+
+# Before anything is signed: this app is the edition its file will be named for.
+check_edition() { "${WALNUT_BUN:-bun}" "$SCRIPT_DIR/../scripts/check-mac-edition.mjs" "$@" --version "$APP_VERSION"; }
+check_edition --app "$APP_BUNDLE" --edition "$EDITION"
+if [ "$HALF" = unsigned ]; then
+    mkdir -p "$UNSIGNED"
+    mv "$APP_BUNDLE" "$UNSIGNED/$APP_NAME.app"
+    echo "=== The unsigned app is ready ($EDITION): WALNUT_APP_HALF=signed goes on from here ==="
+    exit 0
 fi
 
 # Sign with a Developer ID Application identity when one exists, falling back
@@ -297,7 +343,7 @@ if [ -n "${WALNUT_APP_RUNTIME:-}" ]; then
         echo "Walnut.app $APP_VERSION would carry Walnut $CARRIED_VERSION" >&2
         exit 1
     fi
-    DMG_OUT="$SCRIPT_DIR/$APP_NAME-$CARRIED_ARCH.dmg"
+    DMG_OUT="$SCRIPT_DIR/$DMG_NAME-$CARRIED_ARCH.dmg"
     rm -f "$DMG_OUT"
     echo "Carries: $(basename "$WALNUT_APP_RUNTIME") ($(du -h "$WALNUT_APP_RUNTIME" | cut -f1))"
     if [ -n "$SIGNED_WITH" ]; then sign_app "$SIGNED_WITH"; else codesign --force --sign - "$APP_BUNDLE"; fi
@@ -310,7 +356,7 @@ WALNUT_DEMO_UNIVERSAL=1 WALNUT_SIGN_IDENTITY="${SIGNED_WITH:--}" bash "$SCRIPT_D
 # The Walnut extension for Safari, signed before the parent is notarized like the Demo copies.
 # finish-mac.sh may have put it in already.
 compgen -G "$CONTENTS/PlugIns/*Safari*.appex" > /dev/null || \
-WALNUT_SAFARI_UNIVERSAL=1 WALNUT_SIGN_TIMESTAMP=1 WALNUT_SIGN_IDENTITY="${SIGNED_WITH:--}" bash "$SCRIPT_DIR/build-safari-extension.sh" "$APP_BUNDLE"
+WALNUT_SAFARI_EXTENSION_DIR="$UNSIGNED/safari-pages" WALNUT_SAFARI_UNIVERSAL=1 WALNUT_SIGN_TIMESTAMP=1 WALNUT_SIGN_IDENTITY="${SIGNED_WITH:--}" bash "$SCRIPT_DIR/build-safari-extension.sh" "$APP_BUNDLE"
 if [ -n "$SIGNED_WITH" ]; then sign_app "$SIGNED_WITH"; else codesign --force --sign - "$APP_BUNDLE"; fi
 codesign --verify --deep --strict --verbose=2 "$APP_BUNDLE"
 
@@ -358,14 +404,15 @@ ln -s /Applications "$DMG_TEMP/Applications"
 source "$SCRIPT_DIR/make-dmg.sh"
 make_dmg "$APP_NAME" "$DMG_TEMP" "$DMG_OUT"
 
-rm -rf "$DMG_TEMP"
+rm -rf "$DMG_TEMP" "$UNSIGNED"
+check_edition --dmg "$DMG_OUT"
 
 if [ -n "$SIGNED_WITH" ]; then
     codesign --force --timestamp "${KEYCHAIN_ARGS[@]+"${KEYCHAIN_ARGS[@]}"}" --sign "$SIGNED_WITH" "$DMG_OUT"
 fi
 if [ -n "$NOTARIZE" ]; then
     echo ""
-    echo "=== Notarizing $APP_NAME.dmg ==="
+    echo "=== Notarizing $(basename "$DMG_OUT") ==="
     notarize "$DMG_OUT"
     staple "$DMG_OUT"
     # What Gatekeeper decides for a DMG a browser downloaded.

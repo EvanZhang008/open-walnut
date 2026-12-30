@@ -1,5 +1,5 @@
 // Puts "Walnut Preview.app" together in dist/ from Electron's own macOS build; runs on Linux too. When
-// src/flavor.json says it takes the installed app's place: "Walnut.app", with what its release has.
+// WALNUT_APP_REPLACES=1 says it takes the installed app's place: "Walnut.app", with what its release has.
 // finish-mac.sh then builds the native parts and signs it, which only a Mac can do.
 //   node package-mac.mjs [arm64|x64]
 import { flipFuses, FuseV1Options, FuseVersion } from '@electron/fuses'
@@ -12,8 +12,8 @@ const here = import.meta.dirname
 const testId = process.env.WALNUT_APP_BUNDLE_ID
 const arch = process.argv[2] ?? 'arm64'
 const png = fs.readFileSync(process.env.WALNUT_APP_ICON ?? path.join(here, '..', 'assets', 'walnut-preview-icon.png'))
-// As src/flavor.ts reads it.
-const replacesInstalledApp = JSON.parse(fs.readFileSync(path.join(here, 'src', 'flavor.json'), 'utf8')).replacesInstalledApp || process.env.WALNUT_APP_REPLACES === '1'
+// As build.mjs writes it into src/flavor.ts.
+const replacesInstalledApp = process.env.WALNUT_APP_REPLACES === '1'
 const name = replacesInstalledApp ? 'Walnut' : 'Walnut Preview'
 // An .icns file: a header, then the 1024 px PNG as one entry (macOS makes the small sizes from it).
 const entry = (type, data) => Buffer.concat([Buffer.from(type, 'latin1'), Buffer.from(Uint32Array.of(data.length + 8).buffer).swap32(), data])
@@ -53,6 +53,8 @@ const [out] = await packager({
     ...(testId ? { LSUIElement: true } : {}),
     // The app that installs this one keeps the old one until it did (AppUpdateStarts, first-start.ts).
     WalnutSaysItStarted: replacesInstalledApp,
+    // Which of a release's two Mac apps this is (AppEdition in AppUpdateMachine.swift); the Swift one has no such key.
+    WalnutEdition: 'chromium',
     CFBundleIconFile: 'AppIcon.icns',
     // Where the app looks for its own updates (AppUpdater.swift); a build made to try has none.
     ...(process.env.WALNUT_APP_UPDATE_FEED ? { WalnutUpdateFeed: process.env.WALNUT_APP_UPDATE_FEED } : {}),
@@ -91,8 +93,6 @@ if (replacesInstalledApp) {
   // The two extensions are built on the Mac from today's app's own files; Safari's pages are made here.
   const desktop = path.join(out, 'finish', 'desktop')
   for (const f of ['WalnutIntents.swift', 'app-intents.sh', 'build-safari-extension.sh', 'safari-extension']) fs.cpSync(path.join(here, '..', f), path.join(desktop, f), { recursive: true })
-  const pages = path.join(here, 'dist', 'extension')
-  execFileSync('bun', [path.join(here, '..', '..', 'scripts', 'build-extension.mjs'), '--out', pages, '--no-zip'], { stdio: 'inherit' })
-  fs.cpSync(path.join(pages, 'safari'), path.join(desktop, 'safari-pages'), { recursive: true })
+  execFileSync('bash', [path.join(here, '..', 'build-safari-extension.sh'), '--pages', path.join(desktop, 'safari-pages')], { stdio: 'inherit' })
 }
 console.log(out)

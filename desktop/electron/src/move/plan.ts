@@ -9,8 +9,12 @@
  * the server goes by it, so the times move with the words.
  */
 
+import { line, type Encoded } from './codec'
+
 /** When each draft, and each layout setting, was last written or removed. */
 export const TIMES = ['walnut-drafts-meta', 'open-walnut-ui-prefs-sync-meta'] as const
+/** Written after an origin's words, in the same store: found at the next start, they are on the disk. Never moved. */
+export const MARK = 'walnut.moved-in'
 const DRAFTS = ['draft:', 'side-thread-draft:']
 const ATTACHMENTS = 'walnut.attachments:'
 /** Text typed into a file as its page closed. The console puts it into FILE_DRAFTS as it opens, if it is the later one there. */
@@ -60,7 +64,23 @@ export function nameOf(e: { at: string; kind: string; key?: unknown; name?: stri
 export type Outcome = 'placed' | 'joined' | 'replaced' | 'settled' | 'aside' | 'removed' | 'older' | 'setting'
 export const isSettled = (o: string): boolean => o !== 'placed' && o !== 'joined' && o !== 'replaced' && o !== 'failed'
 export interface Aside { label: string; text: string }
+/** What the two apps know of each other (both.ts). Records go by recordId. */
+export interface Both {
+  /** Entries here that the other app had just as they are: what it holds in their place comes after them, and they are no second version. */
+  had: string[]
+  hadRecords: string[]
+  /** Its drafts that this app had just so. They are no second version either. */
+  seen: string[]
+  /** Sent, cleared or taken out there since. `things`: of a list, only these. `file`: it never saw these words. */
+  gone: Array<{ key: string; things?: string[]; file?: boolean }>
+  goneRecords: string[]
+}
+export const recordId = (database: string, store: string, key: Encoded): string => line([database, store, key])
+export const NOTHING_KNOWN: Both = { had: [], hadRecords: [], seen: [], gone: [], goneRecords: [] }
+
 export interface LocalPlan {
+  /** What goes from here first: null for all of it, else what stays of a list. */
+  ends: Array<[string, string | null]>
   /** Words first: if the store fills up, it is a setting that stays out. */
   writes: Array<[string, string]>
   outcomes: Outcome[]
@@ -120,7 +140,10 @@ export const asideOf = (label: string, value: unknown, kept: string): Aside => (
 export interface Filed { here(file: string): unknown; old(file: string): unknown }
 const NOTHING_FILED: Filed = { here: () => undefined, old: () => undefined }
 
-export function planLocal(old: ReadonlyArray<readonly [string, string]>, here: (key: string) => string | null, now = Date.now(), filed = NOTHING_FILED): LocalPlan {
+export function planLocal(old: ReadonlyArray<readonly [string, string]>, store: (key: string) => string | null, now = Date.now(), filed = NOTHING_FILED, both = NOTHING_KNOWN): LocalPlan {
+  const ends = new Map<string, string | null>()
+  /** What is here once the ends are done. */
+  const here = (key: string): string | null => (ends.has(key) ? ends.get(key)! : store(key))
   const before = new Map(old)
   const oldTimes = timesIn(TIMES.map((k) => before.get(k)))
   const myTimes = timesIn(TIMES.map((k) => here(k)))
@@ -140,8 +163,24 @@ export function planLocal(old: ReadonlyArray<readonly [string, string]>, here: (
 
   const aside = (a: Aside): void => { if (a.text.trim() !== '') asides.push(a) }
 
+  for (const { key, things, file } of both.gone) {
+    const mine = store(key)
+    if (mine === null) continue
+    if (things === undefined) {
+      if (file) aside({ label: key, text: mine })
+      ends.set(key, null)
+      if (store(`${key}:base`) !== null) ends.set(`${key}:base`, null)
+      continue
+    }
+    const list = parse(mine)
+    const rest = isList(list) ? list.filter((v) => !things.includes(contentOf(v))) : []
+    if (isList(list) && rest.length < list.length) ends.set(key, rest.length > 0 ? JSON.stringify(rest) : null)
+  }
+
   const one = (key: string, value: string): Outcome => {
     let mine = here(key)
+    let had = both.had.includes(key)
+    const seen = both.seen.includes(key)
     if (mine === value) {
       // The same words, written later there. (So also after a stop between the words and their time.)
       if ((oldTimes[key] ?? 0) > (myTimes[key] ?? 0)) set[key] = oldTimes[key]!
@@ -151,11 +190,14 @@ export function planLocal(old: ReadonlyArray<readonly [string, string]>, here: (
       const file = key.slice(STASH.length)
       if (laterRecord(parse(value), filed.old(file)) === 'old') return 'older'
       const mineFiled = filed.here(file)
-      if (mineFiled !== undefined && (mine === null || laterRecord(parse(mine), mineFiled) === 'old')) mine = JSON.stringify(mineFiled)
+      if (mineFiled !== undefined && (mine === null || laterRecord(parse(mine), mineFiled) === 'old')) {
+        mine = JSON.stringify(mineFiled)
+        had = both.hadRecords.includes(recordId(FILE_DRAFTS.name, FILE_DRAFTS.store, file))
+      }
     }
     if (mine === null) {
       if (removedHere(stampKey(key))) {
-        if (isWords(key)) aside({ label: key, text: value })
+        if (isWords(key) && !seen) aside({ label: key, text: value })
         return 'removed'
       }
       place(key, value)
@@ -172,8 +214,9 @@ export function planLocal(old: ReadonlyArray<readonly [string, string]>, here: (
     }
     const file = key.startsWith(STASH)
     if (file && sameText(a, b)) return 'settled'
-    const later = (oldTimes[key] ?? updatedAt(b)) > (myTimes[key] ?? updatedAt(a))
-    aside(file ? asideOf(key, later ? a : b, later ? mine : value) : { label: key, text: later ? mine : value })
+    const [theirAt, myAt] = [oldTimes[key] ?? updatedAt(b), myTimes[key] ?? updatedAt(a)]
+    const later = theirAt > myAt || (had && theirAt === 0 && myAt === 0)
+    if (!(later ? had : seen)) aside(file ? asideOf(key, later ? a : b, later ? mine : value) : { label: key, text: later ? mine : value })
     if (later) place(key, value)
     return later ? 'replaced' : 'aside'
   }
@@ -202,13 +245,13 @@ export function planLocal(old: ReadonlyArray<readonly [string, string]>, here: (
   const timesOf = (which: string, refused: ReadonlySet<string> = new Set()): string | null => {
     const mine = times(here(which))
     const next = { ...mine }
-    for (const [key, at] of Object.entries(times(before.get(which)))) if (next[key] === undefined && here(key) === null && !before.has(key)) next[key] = at
+    for (const [key, at] of Object.entries(times(before.get(which)))) if ((next[key] ?? 0) < at && here(key) === null && !before.has(key)) next[key] = at
     for (const [key, at] of Object.entries(set)) if ((which === TIMES[0]) === isDraft(key) && !refused.has(key)) next[key] = at
     return JSON.stringify(next) === JSON.stringify(mine) ? null : JSON.stringify(next)
   }
   for (const k of TIMES) if (before.has(k)) outcomes.set(k, timesOf(k) === null ? 'settled' : 'placed')
   writes.sort((x, y) => Number(isWords(y[0])) - Number(isWords(x[0])))
-  return { writes, outcomes: old.map(([key]) => outcomes.get(key)!), asides, times: timesOf }
+  return { ends: [...ends], writes, outcomes: old.map(([key]) => outcomes.get(key)!), asides, times: timesOf }
 }
 
 export interface Store { get(key: string): string | null; set(key: string, value: string): void; remove(key: string): void }
@@ -229,6 +272,11 @@ export function applyPlan(plan: LocalPlan, store: Store): Map<string, string> {
       else store.set(base, was)
       refused.set(base, refused.get(key)!)
     }
+  }
+  // Never longer than before, so there is room.
+  for (const [key, value] of plan.ends) {
+    if (value === null) store.remove(key)
+    else store.set(key, value)
   }
   for (const [which, mine] of [[TIMES[0], true], [TIMES[1], false]] as const) {
     for (const [key, value] of plan.writes) {

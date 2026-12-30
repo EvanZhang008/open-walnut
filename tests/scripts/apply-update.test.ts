@@ -290,30 +290,35 @@ describe('apply-update.sh', () => {
 
   describe('with a new app that says when it starts (WALNUT_APPLY_UPDATE_STARTING)', () => {
     /** The old app quits; what is opened is written down, and `newApp` runs when that is the new one. */
-    async function update(newApp: (mark: string) => string) {
+    async function update(newApp: (mark: string) => string, before = '1.0.9\n') {
       const s = scratch();
       const mark = path.join(s.dir, 'starting');
-      fs.writeFileSync(`${mark}.failed`, '1.0.9');
+      const failedFile = `${mark}.chromium.failed`;
+      fs.writeFileSync(failedFile, before);
+      // The other edition's: nothing here is about it.
+      fs.writeFileSync(`${mark}.failed`, '1.1.0\n');
       const version = path.join(s.target, 'Contents', 'version');
       fs.writeFileSync(s.opener, `#!/bin/sh\necho "$(cat "${version}")" >> "${s.opened}"\n[ "$(cat "${version}")" = 1.0.0 ] || { ${newApp(mark)}; }\n`, { mode: 0o755 });
       const app = spawn('/bin/sleep', ['0.3'], { stdio: 'ignore' });
       const { status } = await run([String(app.pid), s.target, s.staged, s.log], {
-        WALNUT_APPLY_UPDATE_OPEN: s.opener, WALNUT_APPLY_UPDATE_STARTING: mark, WALNUT_APPLY_UPDATE_VERSION: '1.1.0', WALNUT_APPLY_UPDATE_MISSING_LOOKS: '2',
+        WALNUT_APPLY_UPDATE_OPEN: s.opener, WALNUT_APPLY_UPDATE_STARTING: mark, WALNUT_APPLY_UPDATE_VERSION: '1.1.0', WALNUT_APPLY_UPDATE_FAILED: failedFile, WALNUT_APPLY_UPDATE_MISSING_LOOKS: '2',
       });
-      const failed = fs.existsSync(`${mark}.failed`) ? fs.readFileSync(`${mark}.failed`, 'utf8').trim() : null;
+      expect(fs.readFileSync(`${mark}.failed`, 'utf8')).toBe('1.1.0\n');
+      const failed = fs.readFileSync(failedFile, 'utf8');
       return { status, failed, version: fs.readFileSync(version, 'utf8'), opened: fs.readFileSync(s.opened, 'utf8').trim().split('\n'), log: fs.readFileSync(s.log, 'utf8'), left: fs.readdirSync(path.dirname(s.target)) };
     }
 
     it('keeps the new app, opened once, and deletes the old one', async () => {
       const u = await update((mark) => `rm "${mark}"`);
-      expect(u).toMatchObject({ status: 0, failed: null, version: '1.1.0', opened: ['1.1.0'], left: ['Walnut.app'] });
+      expect(u).toMatchObject({ status: 0, failed: '1.0.9\n', version: '1.1.0', opened: ['1.1.0'], left: ['Walnut.app'] });
       expect(u.log).toContain('updated');
     });
 
     it('puts the old app back and opens it when the new one ends without a word, and names the version that failed', async () => {
       const u = await update(() => ':');
-      expect(u).toMatchObject({ status: 1, failed: '1.1.0', version: '1.0.0', opened: ['1.1.0', '1.0.0'], left: ['Walnut.app'] });
+      expect(u).toMatchObject({ status: 1, failed: '1.0.9\n1.1.0\n', version: '1.0.0', opened: ['1.1.0', '1.0.0'], left: ['Walnut.app'] });
       expect(u.log).toContain('the new app did not start');
+      expect((await update(() => ':', '1.1.0\n')).failed).toBe('1.1.0\n');
     });
   });
 
@@ -327,11 +332,41 @@ describe('apply-update.sh', () => {
   });
 });
 
+describe('an update from a published app to one that says when it starts', () => {
+  // What those apps run is the script they carry; each published wording of it is kept here, by its first release.
+  const OLD = path.join(ROOT, 'tests/fixtures/published-apply-update');
+  const scripts = fs.readdirSync(OLD);
+
+  it.each(scripts)('%s swaps it in and opens it once, and waits for no word from it', async (name) => {
+    const s = scratch();
+    const app = spawn('/bin/sleep', ['0.3'], { stdio: 'ignore' });
+    const started = spawn('/bin/sh', [path.join(OLD, name), String(app.pid), s.target, s.staged, s.log], {
+      stdio: 'ignore', env: { ...process.env, WALNUT_APPLY_UPDATE_OPEN: s.opener },
+    });
+    const status = await new Promise((resolve) => started.on('exit', resolve));
+    expect(status).toBe(0);
+    expect(fs.readFileSync(path.join(s.target, 'Contents', 'version'), 'utf8')).toBe('1.1.0');
+    expect(fs.readFileSync(s.opened, 'utf8').trim()).toBe(s.target);
+    expect(fs.readdirSync(path.dirname(s.target))).toEqual(['Walnut.app']);
+  });
+
+  it('both Mac apps carry the key, and say it with their first window or at a quit', () => {
+    const read = (f: string) => fs.readFileSync(path.join(ROOT, f), 'utf8');
+    for (const f of ['desktop/build.sh', 'desktop/build-release.sh']) expect(read(f)).toMatch(/<key>WalnutSaysItStarted<\/key>\s*<true\/>/);
+    expect(read('desktop/electron/package-mac.mjs')).toContain('WalnutSaysItStarted: replacesInstalledApp');
+    const main = read('desktop/main.swift');
+    const says = 'appUpdater?.starts.started()';
+    const part = (from: string, to: string) => main.slice(main.indexOf(from), main.indexOf(to, main.indexOf(from)));
+    expect(part('window.makeKeyAndOrderFront(nil)', 'if let config = loadConfig()')).toContain(says);
+    expect(part('func applicationWillTerminate', 'stopServer()')).toContain(says);
+  });
+});
+
 describe('the build scripts ship the updater', () => {
   for (const script of ['desktop/build.sh', 'desktop/build-release.sh']) {
     it(`${script} compiles the updater and copies apply-update.sh`, () => {
       const text = fs.readFileSync(path.join(ROOT, script), 'utf8');
-      for (const file of ['AppUpdateMachine.swift', 'AppUpdater.swift', 'AppUpdateBridge.swift']) {
+      for (const file of ['AppUpdateMachine.swift', 'AppUpdater.swift', 'AppUpdateCheck.swift', 'AppUpdateBridge.swift']) {
         const compiles = swiftCompiles(text);
         expect(compiles.length).toBeGreaterThan(0);
         for (const c of compiles) expect(c).toContain(file);

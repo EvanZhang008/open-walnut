@@ -150,6 +150,8 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
         setupMainMenu()
         startAppUpdater()
+        // Unsent words from the edition on Chromium, before the console's page (loadWebUI waits for them).
+        WordsBack.shared.begin()
         // Approval notices (NotificationBridge.swift): a click opens the request in the window.
         NotificationBridge.shared.fallbackWebView = { [weak self] in self?.activeWebView ?? self?.webView }
         NotificationBridge.shared.install()
@@ -198,6 +200,8 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             window.makeKeyAndOrderFront(nil)
             NSApp.activate(ignoringOtherApps: true)
         }
+        // This version shows a window: apply-update.sh deletes the app before it.
+        appUpdater?.starts.started()
 
         if let config = loadConfig(),
            FileManager.default.fileExists(atPath: config.walnutHome),
@@ -377,6 +381,8 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationWillTerminate(_ notification: Notification) {
         isTerminating = true
+        // Quit before its window was up: the version works all the same.
+        appUpdater?.starts.started()
         DesktopLogger.shared.log("app_terminating")
         dictation?.unregisterHotKey()
         bootstrapProcess?.terminate()
@@ -1604,6 +1610,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     /// already there for this port; a server found again only loads that page again.
     func loadWebUI(url initialURL: URL? = nil, newProcess: Bool = false) {
         guard let port = serverPort else { return }
+        if WordsBack.shared.holdsConsole(port: port, window: window, open: { [weak self] in self?.loadWebUI(url: initialURL) }) { return }
         let url = initialURL ?? URL(string: "http://localhost:\(port)")!
         // A server found again on the port the page already talks to (a restart, every deploy):
         // the page loads again in its own process. Ending that process instead left the graphics

@@ -5,19 +5,22 @@
  *   native/old-app-store ──> moved-in/export.jsonl ──> an empty page of the console's address ──> read back
  *
  * The export only reads: the old app finds everything as it left it, and what is typed there later is
- * moved at the next start of this one. What was moved is in one record (record.ts), and is not
+ * moved at the next start of this one, and what is typed here goes back to it (keep-words.ts). What was moved is in one record (record.ts), and is not
  * moved again. Chromium puts localStorage on the disk some seconds late, so each batch leaves a mark
  * after its words, which the next start looks for. The steps are in steps.ts, and the look at the
  * server's drafts right before the console loads in server-check.ts; here is what they need of Electron.
  */
-import { app, BrowserWindow, dialog, session, shell } from 'electron'
+import { app, dialog, session, shell, type BrowserWindow } from 'electron'
 import fs from 'node:fs'
 import path from 'node:path'
 import { BACKGROUND, log } from '../shell-state'
-import { exportOldStore, folder, storeSign } from './file'
-import { NOT_KEPT, toTell, type Notice } from './notice'
-import { askServer, heldWords, type Held, type ServerDrafts } from './server-check'
-import { failedStart, runMove, type Host, type MovePage } from './steps'
+import { openEmptyPage, withEmptyPages } from './empty-page'
+import { backFolder, folder } from './file'
+import type { Notice } from './notice'
+import { exportOldStore, storeSign } from './old-store'
+import type { ServerDrafts } from './server-check'
+import { Start } from './start'
+import type { Host } from './steps'
 
 const oldStore = (): string => path.join(app.getPath('home'), 'Library/WebKit/com.local.walnut-desktop')
 /** A page that hangs must not keep the console from opening. */
@@ -25,37 +28,10 @@ const DEADLINE_MS = 180_000
 /** The window waits this long for the server's drafts, once after each move. */
 const SERVER_MS = 4000
 
-const script = (): string => path.join(__dirname, 'move-page.js')
-
-let open: MovePage | null = null
 /** Past the deadline, or the person quits: nothing more is written. */
 const stop = new AbortController()
 
-/** An empty page at `origin`, which no server is asked for: the store is the origin's, the code is ours. */
-async function openPage(origin: string): Promise<MovePage> {
-  if (stop.signal.aborted) throw new Error('stopped')
-  const win = new BrowserWindow({ show: false, webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false } })
-  const close = (): void => { if (!win.isDestroyed()) win.destroy() }
-  const gone = new Promise<never>((_yes, no) => {
-    win.webContents.once('render-process-gone', () => no(new Error('the page stopped')))
-    win.once('closed', () => no(new Error('the page was closed')))
-  })
-  gone.catch(() => {})
-  const call = <T>(js: string): Promise<T> => Promise.race([win.webContents.executeJavaScript(js) as Promise<T>, gone])
-  open = { call, close }
-  try {
-    await Promise.race([win.loadURL(`${origin}/walnut-move-in`), gone])
-    if (await call('document.title') !== 'walnut-move-in') throw new Error('another page answered')
-    await call(fs.readFileSync(script(), 'utf8') + ';0')
-    return open
-  } catch (err) { close(); throw err }
-}
-
-let host: Host | null = null
-/** Words the server has to be asked about before the console opens; what the person is told waits for that too. */
-let held: Held[] = []
-let heading: Notice = null
-let told = false
+let start: Start | null = null
 
 /**
  * Runs before the first window. Never throws and never holds the console back for long; what could
@@ -64,37 +40,22 @@ let told = false
  * one's store; beside it, it only moves an export that was put into its folder by hand.
  */
 export async function moveDraftsIn(replaces: boolean): Promise<Notice> {
-  const dir = folder(app.getPath('userData'))
+  const userData = app.getPath('userData')
+  const dir = folder(userData)
   if (!(replaces && fs.existsSync(oldStore())) && !fs.existsSync(dir)) return null
-  const h: Host = host = {
-    dir, store: replaces ? oldStore() : null, openPage, log, sign: () => storeSign(oldStore()), stopped: () => stop.signal.aborted, flush: () => session.defaultSession.flushStorageData(),
+  const h: Host = {
+    dir, other: replaces ? backFolder(userData) : null, from: 'swift', store: replaces ? oldStore() : null, openPage: (origin) => openEmptyPage(origin, stop.signal), log, sign: () => storeSign(oldStore()), stopped: () => stop.signal.aborted, flush: () => session.defaultSession.flushStorageData(),
     // The tool cannot look into the app's archive, so the page's code is also a file beside it.
     exportStore: () => exportOldStore(path.join(process.resourcesPath, 'old-app-store'), dir, path.join(process.resourcesPath, 'move-page.js'), stop.signal),
   }
-  const { protocol } = session.defaultSession
-  // The console's address answers with an empty page, whatever server runs there.
-  protocol.handle('http', (r) => (new URL(r.url).pathname === '/walnut-move-in'
-    ? new Response('<!doctype html><title>walnut-move-in</title>', { headers: { 'Content-Type': 'text/html', 'Cache-Control': 'no-store' } })
-    : new Response(null, { status: 404 })))
+  const begun = start = new Start(h)
   let timer: NodeJS.Timeout | undefined
-  let begun = false
-  try {
-    const stopped = new Promise<never>((_yes, no) => {
-      stop.signal.addEventListener('abort', () => { open?.close(); no(new Error(String(stop.signal.reason))) })
-      timer = setTimeout(() => stop.abort('took too long'), DEADLINE_MS)
-    })
-    try { heading = await Promise.race([runMove(h, () => { begun = true }), stopped]) } catch (err) {
-      log('drafts_not_moved', { error: (err as Error).message })
-      // A quit is no failure: the next start goes on.
-      if (stop.signal.reason === QUIT) return null
-      try { heading = failedStart(h, begun) } catch (e) { log('drafts_state_not_written', { error: (e as Error).message }) }
-    }
-    held = await heldWords(h)
-    return held.length > 0 ? null : toTell(h, heading)
-  } finally {
-    clearTimeout(timer)
-    protocol.unhandle('http')
-  }
+  const stopped = new Promise<never>((_yes, no) => {
+    stop.signal.addEventListener('abort', () => no(new Error(String(stop.signal.reason))))
+    timer = setTimeout(() => stop.abort('took too long'), DEADLINE_MS)
+  })
+  stopped.catch(() => {})
+  try { return await withEmptyPages(() => begun.run(stopped, () => stop.signal.reason === QUIT)) } finally { clearTimeout(timer) }
 }
 
 /** The server's drafts as the console will read them (src/web/routes/drafts.ts: this Mac needs no token); null when it does not say. */
@@ -108,17 +69,7 @@ async function serverDrafts(port: number): Promise<ServerDrafts | null> {
 
 /** A server answers at `port` and its console is about to load: what that would wipe is a file first. Never throws. */
 export async function beforeConsole(port: number, win: () => BrowserWindow | null): Promise<void> {
-  if (!host || held.length === 0) return
-  const before = held
-  try { held = await askServer(host, held, port, () => serverDrafts(port)) } catch (err) {
-    log('drafts_not_checked', { error: (err as Error).message })
-    held = []
-    heading ??= NOT_KEPT
-  }
-  if (held === before && told) return
-  told = true
-  tell(toTell(host, heading), win())
-  heading = null
+  if (start?.holds) tell(await start.beforeConsole(port, () => serverDrafts(port)), win())
 }
 
 const QUIT = 'the app quits'

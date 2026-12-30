@@ -6,7 +6,7 @@
 import { createHash } from 'node:crypto'
 import { decode, line, type Encoded } from './codec'
 import type { Export } from './file'
-import { contentOf, draftOfBase, FILE_DRAFTS, isDraft, isList, isTimes, isWords, parse, stampKey, STASH, timesIn, type Aside } from './plan'
+import { contentOf, draftOfBase, FILE_DRAFTS, isDraft, isList, isTimes, isWords, MARK, parse, stampKey, STASH, timesIn, type Aside } from './plan'
 import type { MoveRecord } from './record'
 
 /**
@@ -14,7 +14,7 @@ import type { MoveRecord } from './record'
  * rest (a draft moves whole). `bare`: of the files beside a draft, the same without the draft's time. `wordsAt`: when the
  * words beside those files were written there, 0 with none.
  */
-export interface Line { text: string; version: string; items: string[]; bare: string[]; wordsAt: number; at: string; kind: string; key?: unknown; value?: unknown; name?: string; what?: string }
+export interface Line { text: string; version: string; items: string[]; bare: string[]; wordsAt: number; at: string; kind: string; key?: unknown; value?: unknown; name?: string; store?: string; what?: string }
 
 export const versionOf = (text: string, stamp?: number): string => createHash('sha256').update(stamp === undefined ? text : `${text}\n${stamp}`, 'utf8').digest('hex')
 
@@ -27,13 +27,23 @@ function fileText(l: Line): string | null {
   return typeof v?.text === 'string' && typeof v.updatedAt === 'number' ? line([l.at, key, v.text, v.updatedAt]) : null
 }
 
-export function readEntries(e: Export): Map<string, Line[]> {
+/** The mark of the last batch in the store the export is of, by address (page.ts). */
+export function marksOf(e: Export): Map<string, string> {
+  const marks = e.lines.filter((l) => l.includes(`"${MARK}"`)).map((l) => JSON.parse(l) as { at: string; kind: string; key?: unknown; value: string })
+  return new Map(marks.filter((l) => l.kind === 'local' && l.key === MARK).map((l) => [l.at, l.value]))
+}
+
+export function readEntries(e: Pick<Export, 'lines'>): Map<string, Line[]> {
   const out = new Map<string, Line[]>()
   for (const text of e.lines) {
     const l = { ...JSON.parse(text) as Line, text, version: '', items: [], bare: [], wordsAt: 0 }
+    // An address with nothing else left is still one: all that was there is gone.
+    if (l.kind === 'local' && l.key === MARK) { out.set(l.at, out.get(l.at) ?? []); continue }
     // Never written anywhere, and said by name like all that cannot be moved.
     if (!/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(l.at)) Object.assign(l, { kind: 'unreadable', what: 'an entry of another site' })
-    out.set(l.at, [...(out.get(l.at) ?? []), l])
+    const its = out.get(l.at)
+    if (its) its.push(l)
+    else out.set(l.at, [l])
   }
   for (const lines of out.values()) {
     const times = timesIn(lines.filter((l) => l.kind === 'local' && isTimes(String(l.key))).map((l) => String(l.value)))

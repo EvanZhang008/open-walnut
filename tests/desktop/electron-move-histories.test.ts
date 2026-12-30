@@ -11,6 +11,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { numbers, watchFiles } from './electron-move-faults.js'
 import { BOXES, World, type Fault, type Start, type Who } from './electron-move-world.js'
 
 /** The two parts the histories must be able to miss: a test that finds nothing without them proves nothing. */
@@ -29,30 +30,6 @@ let world: World | null = null
 beforeAll(() => { root = fs.mkdtempSync(path.join(os.tmpdir(), 'walnut-histories-')) })
 afterAll(() => { fs.rmSync(root, { recursive: true, force: true }) })
 afterEach(() => { vi.restoreAllMocks(); world = null })
-
-/** The files of the move are written through these: a crash can come before, after, or in the middle of one. */
-function watchFiles(): void {
-  const { writeFileSync, renameSync } = fs
-  vi.spyOn(Date, 'now').mockImplementation(() => world?.now ?? 0)
-  vi.spyOn(fs, 'fsyncSync').mockImplementation(() => {})
-  vi.spyOn(fs, 'writeFileSync').mockImplementation(((file: fs.PathOrFileDescriptor, data: string, o?: fs.WriteFileOptions) => {
-    if (!world?.fileStep()) return writeFileSync(file, data, o)
-    writeFileSync(file, data.slice(0, Math.floor(data.length * 0.6)), o)
-    throw new Error('no process')
-  }) as typeof fs.writeFileSync)
-  vi.spyOn(fs, 'renameSync').mockImplementation((from, to) => { if (world?.fileStep()) throw new Error('no process'); renameSync(from, to) })
-}
-
-/** The same numbers for the same seed. */
-function numbers(seed: number): () => number {
-  let a = seed * 0x9e3779b1 >>> 0
-  return () => {
-    a = a + 0x6d2b79f5 >>> 0
-    let t = Math.imul(a ^ a >>> 15, 1 | a)
-    t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t
-    return ((t ^ t >>> 14) >>> 0) / 4294967296
-  }
-}
 
 async function history(seed: number, only?: string[]): Promise<World> {
   const random = numbers(seed)
@@ -109,7 +86,7 @@ async function history(seed: number, only?: string[]): Promise<World> {
 
 /** Runs the histories from `from` on; with `enough`, until that many of them failed; with `boxes`, in these alone. */
 async function run(from: number, to: number, enough = Infinity, boxes?: string[]): Promise<{ failed: string[]; gaveUp: number; wiped: number }> {
-  watchFiles()
+  watchFiles(() => world)
   const out = { failed: [] as string[], gaveUp: 0, wiped: 0 }
   for (let seed = from; seed <= to && out.failed.length < enough; seed++) {
     try { await history(seed, boxes) } catch (err) { out.failed.push(`seed ${seed}: ${(err as Error).message}${out.failed.length === 0 ? `\n${world!.trace.join('\n')}` : ''}`) }

@@ -15,6 +15,18 @@ import { log } from '@/utils/log';
 export type AppUpdateStatus =
   | 'disabled' | 'idle' | 'checking' | 'up-to-date' | 'available' | 'downloading' | 'downloaded' | 'error';
 
+/** Twin of AppOtherEdition: the other Mac app, of the newest release known to have it, which only the person's click changes to. */
+export interface OtherEdition {
+  edition: 'swift' | 'chromium';
+  /** The release has it for this Mac, and this macOS opens it. */
+  available: boolean;
+  minMacos?: string;
+  version?: string;
+  step?: 'downloading' | 'downloaded';
+  /** It was tried here and did not start. */
+  didNotStart?: boolean;
+}
+
 /** Twin of AppUpdateState in desktop/AppUpdateMachine.swift. */
 export interface AppUpdateState {
   enabled: boolean;
@@ -28,15 +40,23 @@ export interface AppUpdateState {
   downloadPercent: number | null;
   checkedAt: string | null;
   message: string | null;
-  errorContext: 'check' | 'download' | 'install' | null;
+  errorContext: 'check' | 'download' | 'install' | 'change' | null;
   canRetry: boolean;
   disabledReason: string | null;
+  /** Absent in an app from before there were two. */
+  otherEdition?: OtherEdition | null;
+  /** `availableVersion` did not start on this Mac and was put back: only the person's click takes it again. */
+  didNotStart?: boolean;
 }
 
 export interface AppUpdateActionResult {
   accepted: boolean;
   completed: boolean;
   failed?: boolean;
+  /** Not accepted, for this reason. */
+  why?: string;
+  /** The person called it off in the app's own question. */
+  cancelled?: boolean;
   state: AppUpdateState;
 }
 
@@ -82,6 +102,9 @@ export const appUpdateBridge = {
   confirmInstall: () => ask<boolean>('confirmInstall'),
   /** `force`: the page checked every window and the user chose to restart anyway. */
   install: (force = false) => ask<AppUpdateActionResult>('install', force ? { force: true } : {}),
+  downloadEdition: () => ask<AppUpdateActionResult>('downloadEdition'),
+  /** The downloaded other app takes this one's place; `force` as for an install. */
+  changeEdition: (force = false) => ask<AppUpdateActionResult>('changeEdition', force ? { force: true } : {}),
   /** Unsent work in every app window (desktop/AppUpdateBridge.swift); rejects on a shell without it. */
   unsavedWindows: () => ask<{ windows: UnsavedWindow[] }>('unsavedWindows'),
   /** Bring item `index` of window `window` into view (it becomes the key window). */

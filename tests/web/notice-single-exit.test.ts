@@ -44,6 +44,7 @@ const ERROR_CARD_SITES: Record<string, string> = {
   'components/common/NotificationActionButtons.tsx': 'a button the person pressed on a card',
   'components/layout/SidebarStatusItems.tsx': 'a status item action the person clicked',
   'components/layout/useAppUpdateActions.ts': 'the update button the person pressed',
+  'components/settings/MacEditionRow.tsx': 'the change of the Mac app the person pressed, once they left its row in Settings',
   'components/org/LateRefusals.tsx': 'what the person pressed or wrote while Walnut was away, refused once it was back',
   'components/sessions/ComposerModelPill.tsx': 'a model the person picked',
   'components/sessions/SessionPanel.tsx': 'Open in VS Code, clicked',

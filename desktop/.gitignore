@@ -1,6 +1,9 @@
 # Build artifacts produced by build.sh / build-release.sh
 Walnut.app/
 Walnut.dmg
+Walnut-*.dmg
 AppIcon.iconset/
 dmg_staging/
 .icon-rounded.png
+# The first half of a release build, waiting for its signing
+.unsigned-*/

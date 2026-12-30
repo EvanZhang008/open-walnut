@@ -54,7 +54,18 @@ Two scripts, same output bundle (`Walnut.app` in this directory):
 # A release's: carries that release's file for one Mac, + Walnut-<arch>.dmg
 WALNUT_APP_VERSION=0.7.0 WALNUT_APP_RUNTIME=walnut-0.7.0-darwin-arm64.gz \
   WALNUT_APP_RUNTIME_SUMS=SHA256SUMS ./build-release.sh
+
+# The other Mac app of the release, on Chromium: + Walnut-Chromium-<arch>.dmg
+WALNUT_APP_EDITION=chromium ./build-release.sh
 ```
+
+One command builds and signs. A release runs it twice, `WALNUT_APP_HALF=unsigned` and then `=signed`, and puts
+its certificate on the Mac between the two: everything that installs, bundles, compiles or packages is in the
+first half, so no third-party build code runs beside the certificate.
+
+A release has two Mac apps ("Two editions" below). `build-release.sh` checks the app it made before it
+signs it, and the DMG after (`scripts/check-mac-edition.mjs`): the edition, id, version, macOS and
+architecture each file name promises.
 
 ### Signing
 
@@ -212,10 +223,11 @@ rules in `AppUpdateMachine.swift`):
    step (the old one comes back if anything fails, or the script is stopped), ends the session hosts
    that ran from the old app so they start again under the new one, deletes the
    old app and opens the new one. Sessions run in the session daemon, which keeps
-   them for its successor, so they keep going across the restart. The app on
-   Electron (`electron/`) also says that it started (`WalnutSaysItStarted` in its
-   Info.plist): only then does the script delete the one before it; a new app that ends
-   or hangs first is taken out again, and offered again once the person asks for updates.
+   them for its successor, so they keep going across the restart. Both apps say
+   that they started (`WalnutSaysItStarted` in Info.plist, with the first window or when
+   the person quits before it): only then does the script delete the one before it; a new app that ends
+   or hangs first is taken out again, and offered again once the person asks for updates. The
+   published apps up to 0.6.53 carry a script from before this and go back only when the swap itself fails.
 4. **The Walnut inside.** The new app carries the new release's Walnut. On its
    first launch it installs that copy over the older one before the server
    starts (offline, a few seconds), and never over a newer one (a runtime that
@@ -238,6 +250,34 @@ rules in `AppUpdateMachine.swift`):
    the next start runs the file. An archive on a prerelease waits for an app
    that carries a newer file.
 
+### Two editions
+
+| | File of a release | Info.plist | macOS |
+|---|---|---|---|
+| The Swift app (this folder) | `Walnut-<arch>.dmg`, in every release, for good | no `WalnutEdition` | 12 |
+| The app on Chromium (`electron/`) | `Walnut-Chromium-<arch>.dmg` | `WalnutEdition` = `chromium` | 13 |
+
+One bundle id, one signature, one data home (`AppEdition` in `AppUpdateMachine.swift`,
+`scripts/mac-editions.mjs`). The published apps ask for the first name only, and check nothing but its
+version, so the app on Chromium never goes under it.
+
+An app updates within its own edition. **Changing it is always the person's click**: a row in Settings,
+General, under the app's update (**Use the new Mac app**, or **Go back to the previous Mac app**), and in the app on
+Chromium also **Go Back to the Previous Mac App…** in the app menu, which works when the page does not.
+The row shows once a release is known to have the other file for this Mac and this copy can update; on a macOS
+too old for it the row only says so. It is two presses, as an update is: Download, then Restart to Switch
+(`AppUpdater.downloadEdition`, `changeEdition`). The file is the newest release's that has it. A release is tagged
+before its files are up, so one without it takes away nothing that was found before, and an app that knows of
+none asks the release it came from (`AppUpdateMachine.otherEditionReleases`). It is checked as an update is, and
+must be the edition asked for. A check that runs at that moment is waited for; a press that is refused says why.
+Unsaved work is asked about as before an update, and the app comes back by itself when the other one does not
+start. Each edition keeps its own list of versions that did not start (`starting.failed`,
+`starting.chromium.failed` beside the downloads): nothing downloads one of them by itself, and only the person's
+own try of that edition and version takes it off. The text size and Reduce Transparency are one choice in both.
+A change's download is never kept for a later run. `tests/desktop/mac-editions.test.ts` fails
+on any new place that builds Electron under the old name, points a first download at the new one, or
+changes the edition without a click.
+
 Updates are off in a build with no feed (`build.sh`; a release build names the
 GitHub releases page in Info.plist as `WalnutUpdateFeed`), in an ad-hoc signed
 build, with `WALNUT_DISABLE_AUTO_UPDATE=1`, and in an app that runs from the DMG
@@ -246,7 +286,9 @@ or from App Translocation (move it to Applications). Downloads are kept in
 `WALNUT_UPDATE_STARTUP_DELAY_MS`, `WALNUT_UPDATE_POLL_MS`; and
 `scripts/desktop-update-e2e.mjs` runs the whole flow between two local builds
 signed with the same identity, with a local releases page and the page's own
-update item clicked by the app (`WALNUT_DESKTOP_E2E_UPDATE_CLICKS=1`).
+update item clicked by the app (`WALNUT_DESKTOP_E2E_UPDATE_CLICKS=1`). `--change <app>` adds the app on
+Chromium to that page and goes there and back; `scripts/mac-app-every-version.mjs` updates every published
+version to a new DMG, on a CI Mac.
 
 Config (chosen home, source dir and, for the self-contained copy, its install
 dir) is stored at `~/Library/Application Support/Walnut/config.json`. Use **Reset Setup…** from the

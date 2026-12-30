@@ -1,10 +1,14 @@
 #!/bin/bash
-# The Mac app on Chromium in the Swift app's place, on a CI Mac only: it starts apps. Made-up data only.
-#  1. The Swift app updates to it, and the drafts it held are there, letter for letter.
-#  2. A version of it that does not start gives the place back to the one before it.
-#  3. Its keys, typing into another app, camera, microphone and a notice (tests/desktop/app-keys.mjs):
+# The two Mac apps of a release, on a CI Mac only: it starts apps. Made-up data only.
+#  1. An old Swift app updates to the new Swift one, changes to the one on Chromium in Settings (the drafts
+#     it held are there, letter for letter), and goes back in Settings.
+#  2. The same change, and back by the app menu while the page is a dead one.
+#     Both ways back bring along made-up words typed there that the server never got (a draft over 64 KB).
+#  3. An app on Chromium that does not start gives the place back: after a change to the Swift app, after
+#     an update to the version before it.
+#  4. Its keys, typing into another app, camera, microphone and a notice (tests/desktop/app-keys.mjs):
 #     to read, never a failure: macOS may not let a CI Mac try them.
-#  4. The memory of both on one page (tests/desktop/app-memory.mjs): numbers to read, never a failure.
+#  5. The memory of both on one page (tests/desktop/app-memory.mjs): numbers to read, never a failure.
 set -euo pipefail
 if [ "${GITHUB_ACTIONS:-}" != true ]; then
     echo "test-desktop-electron: runs on a CI Mac only, never on a Mac a person uses"
@@ -31,6 +35,15 @@ mv desktop/Walnut.app "$SWIFT"
 rm -rf "$SWIFT/Contents/PlugIns" "$SWIFT/Contents/Resources/Metadata.appintents"
 /usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier $ID" -c 'Add :LSUIElement bool true' "$SWIFT/Contents/Info.plist"
 sign "$SWIFT" desktop/Walnut.entitlements
+# The same app as the Swift file of two later releases.
+swift_copy() {
+    mkdir -p "$OUT/swift-$1"
+    ditto "$SWIFT" "$OUT/swift-$1/Walnut.app"
+    /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $1" "$OUT/swift-$1/Walnut.app/Contents/Info.plist"
+    sign "$OUT/swift-$1/Walnut.app" desktop/Walnut.entitlements
+}
+swift_copy 9.0.1
+swift_copy 9.0.2
 
 say "the app on Chromium: 9.0.1, and 9.0.2, which does not start"
 export WALNUT_APP_REPLACES=1
@@ -70,8 +83,11 @@ update() {
     }
     rm -rf "$OUT/$name"
 }
-update to-chromium "$SWIFT" "$CHROMIUM" --seed
-update back "$CHROMIUM" "$OUT/9.0.2/Walnut.app" --back
+NEW_SWIFT="$OUT/swift-9.0.1/Walnut.app"
+update change-and-back "$SWIFT" "$NEW_SWIFT" --change "$CHROMIUM" --seed
+update back-by-menu "$NEW_SWIFT" "$NEW_SWIFT" --change "$CHROMIUM" --by-menu
+update change-fails "$OUT/swift-9.0.2/Walnut.app" "$OUT/swift-9.0.2/Walnut.app" --change "$OUT/9.0.2/Walnut.app" --back
+update update-fails "$CHROMIUM" "$OUT/9.0.2/Walnut.app" --back
 
 say "keys, typing, camera, microphone, a notice"
 # Its entry point has to be in a file named main.swift.

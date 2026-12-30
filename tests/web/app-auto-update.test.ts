@@ -50,6 +50,12 @@ describe('nextAutoStep', () => {
     expect(nextAutoStep(input({ shell: shell({ enabled: false }) }))).toBeNull();
   });
 
+  it('a version that was put back because it did not start waits for the person, however it came on offer', () => {
+    expect(nextAutoStep(input({ shell: shell({ didNotStart: true }) }))).toBeNull();
+    expect(nextAutoStep(input({ shell: shell({ didNotStart: true, status: 'error', errorContext: 'download', message: 'offline' }) }))).toBeNull();
+    expect(nextAutoStep(input({ shell: shell({ didNotStart: false }) }))).toEqual({ step: 'download', version: '1.1.0' });
+  });
+
   it('download once per version: done in this window means not again; a newer version is asked again', () => {
     expect(nextAutoStep(input({ done: new Set(['download:1.1.0']) }))).toBeNull();
     expect(nextAutoStep(input({ done: new Set(['download:1.1.0']), shell: shell({ availableVersion: '1.2.0' }) })))

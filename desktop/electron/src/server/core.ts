@@ -38,7 +38,7 @@ export interface Holder { pid: number; port: number | null }
 export interface Stopped { state: 'none' | 'stale' | 'gone' | 'alive'; pid?: number }
 export interface Installed { ok: boolean; output: string; installed: boolean; version: string | null }
 export interface InstallStep { status: string; fraction: number | null }
-export interface UpdateAnswer { state: UpdateState; installable: boolean; checked?: boolean; accepted?: boolean; completed?: boolean; failed?: boolean }
+export interface UpdateAnswer { state: UpdateState; installable: boolean; checked?: boolean; accepted?: boolean; completed?: boolean; failed?: boolean; /** Not accepted, for this reason. */ why?: string; /** The person called it off. */ cancelled?: boolean }
 /** AppUpdateState in desktop/AppUpdateMachine.swift; the page has the whole of it (web/src/hooks/useAppUpdate.ts). */
 export interface UpdateState {
   enabled: boolean
@@ -50,7 +50,10 @@ export interface UpdateState {
   message: string | null
   errorContext: string | null
   disabledReason: string | null
+  /** The previous Mac app, in the newest release known to have it (AppOtherEdition). */
+  otherEdition?: { edition: string; available: boolean; minMacos?: string; version?: string; step?: 'downloading' | 'downloaded'; didNotStart?: boolean } | null
 }
+export type UpdateOp = 'getState' | 'check' | 'download' | 'install' | 'downloadEdition' | 'changeEdition'
 
 export interface Core {
   saved(setup: Setup): Promise<'none' | 'runs' | 'old-app'>
@@ -69,7 +72,7 @@ export interface Core {
   install(what: 'setup' | 'upgrade' | 'move', dir: string): Promise<Installed>
   stopInstall(): void
   plannedRestart(home: string): Promise<void>
-  update(op: 'getState' | 'check' | 'download' | 'install', home: string | null): Promise<UpdateAnswer>
+  update(op: UpdateOp, home: string | null): Promise<UpdateAnswer>
   /** This version shows a window, or was quit: apply-update.sh deletes the one before it. */
   started(): void
   releasePage(version: string): Promise<string | null>

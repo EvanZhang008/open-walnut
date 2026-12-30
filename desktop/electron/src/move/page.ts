@@ -4,7 +4,7 @@
  * this app's Chromium (move-in.ts). The page is empty: none of the console's code runs beside it.
  */
 import { decode, encode, line, type Encoded } from './codec'
-import { applyPlan, asideOf, draftOfBase, FILE_DRAFTS, isDraft, isWords, laterRecord, parse, planLocal, sameText, STASH, TIMES, timesIn, type Aside, type Outcome } from './plan'
+import { applyPlan, asideOf, draftOfBase, FILE_DRAFTS, isDraft, isTimes, isWords, laterRecord, MARK, NOTHING_KNOWN, parse, planLocal, recordId, sameText, STASH, TIMES, timesIn, type Aside, type Both, type Outcome } from './plan'
 
 interface StoreShape { name: string; keyPath: string | string[] | null; autoIncrement: boolean; indexes: Array<{ name: string; keyPath: string | string[]; unique: boolean; multiEntry: boolean }> }
 export type Entry =
@@ -12,12 +12,11 @@ export type Entry =
   | { at: string; kind: 'database'; name: string; version: number; stores: StoreShape[] }
   | { at: string; kind: 'record'; name: string; store: string; key: Encoded; value: Encoded }
   | { at: string; kind: 'unreadable'; what: string; why: string }
+  | { at: string; kind: 'both'; both: Both }
 
 /** Copies of what the server or a disk holds, made again by themselves. Every other database moves. */
 const CACHES = ['walnut-filecontent-cache', 'walnut-history-cache', 'walnut-dirlist-cache']
 const isCache = (name: string): boolean => CACHES.some((c) => name.startsWith(c))
-/** Written after an origin's words, in the same store: found at the next start, they are on the disk. */
-const MARK = 'walnut.moved-in'
 
 const wait = <T>(r: IDBRequest<T>): Promise<T> => new Promise((yes, no) => { r.onsuccess = () => yes(r.result); r.onerror = () => no(r.error) })
 /** Opens a database as it is, or with the stores it needs; never one that was not asked for. */
@@ -45,8 +44,8 @@ const shapes = (db: IDBDatabase): StoreShape[] => [...db.objectStoreNames].map((
 /** What a report may say of a key: its kind, never its words or which thing it belongs to. */
 export const family = (key: string): string => (isDraft(key) ? 'draft' : isWords(key) ? key.split(':')[0]! : 'setting')
 
-/** Everything this origin holds, one line of JSON each, to `post`. Reads only. */
-export async function send(post: (text: string) => unknown): Promise<{ entries: number; unreadable: number; sizes: Record<string, { count: number; characters: number }> }> {
+/** Everything this origin holds, one line of JSON each, to `post`; with `wordsOnly`, not the settings. Reads only. */
+export async function send(post: (text: string) => unknown, wordsOnly = false): Promise<{ entries: number; unreadable: number; sizes: Record<string, { count: number; characters: number }> }> {
   const at = location.origin
   const out = { entries: 0, unreadable: 0, sizes: {} as Record<string, { count: number; characters: number }> }
   const put = async (e: Entry, group: string): Promise<void> => {
@@ -60,6 +59,7 @@ export async function send(post: (text: string) => unknown): Promise<{ entries: 
   }
   for (let i = 0; i < localStorage.length; i++) {
     const key = localStorage.key(i)!
+    if (wordsOnly && !isWords(key) && !isTimes(key)) continue
     await put({ at, kind: 'local', key, value: localStorage.getItem(key)! }, family(key))
   }
   for (const { name, version } of await indexedDB.databases()) {
@@ -81,9 +81,16 @@ export async function send(post: (text: string) => unknown): Promise<{ entries: 
   return out
 }
 
+/** The words this origin holds, as `send` has them. */
+export async function hold(): Promise<string[]> {
+  const lines: string[] = []
+  await send((text) => { lines.push(text) }, true)
+  return lines
+}
+
 let entries: Entry[] = []
 /** The lines of this origin, in as many calls as it takes. */
-export function load(lines: string[]): void { entries.push(...lines.map((l) => JSON.parse(l) as Entry)) }
+export function load(lines: string[]): void { for (const l of lines) entries.push(JSON.parse(l) as Entry) }
 
 type Record_ = Extract<Entry, { kind: 'record' }>
 export interface Report {
@@ -112,7 +119,8 @@ export async function moveIn(write: boolean, mark: string): Promise<Report> {
     db.close()
   }
 
-  const plan = planLocal(mine.map((e) => [e.key, e.value] as const), local.get, Date.now(), { here: (f) => filed.get(f), old: (f) => filedOld.get(f) })
+  const both = entries.find((e) => e.kind === 'both')?.both ?? NOTHING_KNOWN
+  const plan = planLocal(mine.map((e) => [e.key, e.value] as const), local.get, Date.now(), { here: (f) => filed.get(f), old: (f) => filedOld.get(f) }, both)
   report.asides = plan.asides
   let refused = new Map<string, string>()
   if (write) {
@@ -124,6 +132,7 @@ export async function moveIn(write: boolean, mark: string): Promise<Report> {
   report.timesLeft = TIMES.some((k) => plan.times(k) !== null)
   const locals = plan.outcomes.map((o, i) => (refused.has(mine[i]!.key) ? 'failed' : o))
 
+  if (write) for (const id of both.goneRecords) await endRecord(id)
   const records: Array<Outcome | 'failed'> = []
   const dbs = new Map<string, IDBDatabase | Error | null>()
   for (const e of entries) {
@@ -136,7 +145,7 @@ export async function moveIn(write: boolean, mark: string): Promise<Report> {
       const db = dbs.get(e.name)
       if (db === undefined) throw new Error('its database is not in the file')
       if (db instanceof Error) throw db
-      records.push(await moveRecord(db, e, write, report))
+      records.push(await moveRecord(db, e, write, report, both))
     } catch (err) { records.push('failed'); report.problems.push(`${e.name}: ${String(err)}`) }
   }
   for (const db of dbs.values()) if (db && !(db instanceof Error)) db.close()
@@ -157,31 +166,45 @@ async function databaseFor(e: Extract<Entry, { kind: 'database' }>, write: boole
   return openDatabase(e.name)
 }
 
-async function moveRecord(db: IDBDatabase | null, e: Record_, write: boolean, report: Report): Promise<Outcome> {
+/** Deletes a record that was saved or discarded in the other app. Its database is here, or the record would not be. */
+async function endRecord(id: string): Promise<void> {
+  const [name, store, key] = JSON.parse(id) as [string, string, Encoded]
+  const db = await openDatabase(name)
+  try {
+    const t = db.transaction(store, 'readwrite', { durability: 'strict' })
+    const done = finished(t)
+    t.objectStore(store).delete(decode(key) as IDBValidKey)
+    await done
+  } finally { db.close() }
+}
+const finished = (t: IDBTransaction): Promise<void> => new Promise((yes, no) => { t.oncomplete = () => yes(); t.onabort = () => no(t.error); t.onerror = () => no(t.error) })
+
+async function moveRecord(db: IDBDatabase | null, e: Record_, write: boolean, report: Report, both: Both): Promise<Outcome> {
   const key = decode(e.key) as IDBValidKey
   // A look before the writes says what they will do, so that what they push aside is a file first.
   const there = db !== null && (write || db.objectStoreNames.contains(e.store))
   let mine: unknown = there ? await wait(db.transaction(e.store).objectStore(e.store).get(key)) : undefined
   const old = decode(e.value)
+  let had = both.hadRecords.includes(recordId(e.name, e.store, e.key))
   if (e.name === FILE_DRAFTS.name) {
     // The console puts a stash over an earlier record as it opens.
     const theirs = entries.find((x) => x.kind === 'local' && x.key === STASH + String(key))
     if (theirs?.kind === 'local' && laterRecord(old, parse(theirs.value)) === 'old') return 'older'
     const stash = parse(localStorage.getItem(STASH + String(key)))
-    if (stash !== undefined && (mine === undefined || laterRecord(mine, stash) === 'old')) mine = stash
+    if (stash !== undefined && (mine === undefined || laterRecord(mine, stash) === 'old')) { mine = stash; had = both.had.includes(STASH + String(key)) }
     if (sameText(mine, old)) return 'settled'
   }
   const mineText = mine === undefined ? null : line(await encode(mine))
   const oldText = line(e.value)
   if (mineText === oldText) return 'settled'
   const inPlace = mine === undefined ? 'old' : laterRecord(mine, old)
-  if (mine !== undefined) report.asides.push(asideOf(`${e.name}/${e.store}`, inPlace === 'old' ? mine : old, inPlace === 'old' ? mineText! : oldText))
+  if (mine !== undefined && !(inPlace === 'old' && had)) report.asides.push(asideOf(`${e.name}/${e.store}`, inPlace === 'old' ? mine : old, inPlace === 'old' ? mineText! : oldText))
   if (inPlace === 'mine') return 'aside'
   if (write && db) {
     // Strict: on the disk before it counts as written.
     const t = db.transaction(e.store, 'readwrite', { durability: 'strict' })
     const store = t.objectStore(e.store)
-    const done = new Promise<void>((yes, no) => { t.oncomplete = () => yes(); t.onabort = () => no(t.error); t.onerror = () => no(t.error) })
+    const done = finished(t)
     if (store.keyPath === null) store.put(old, key)
     else store.put(old)
     await done
@@ -203,6 +226,44 @@ export function words(boxes: string[]): { words: Record<string, string>; times: 
 }
 
 export const mark = (): string | null => localStorage.getItem(MARK)
-export const unmark = (): void => localStorage.removeItem(MARK)
+/** Seen. What stays says that this store is the one words were moved to: gone with the store, nothing missing there counts as sent (both.ts). */
+export const unmark = (): void => localStorage.setItem(MARK, '-')
 
-Object.assign(globalThis, { walnutMove: { send, load, moveIn, words, times, mark, unmark } })
+/** What is here now, for telling whether it changed: the words, and all. Files by their size, so none is read. */
+export async function sign(): Promise<{ words: string; all: string }> {
+  const [words, rest]: [string[], string[]] = [[], []]
+  for (let i = 0; i < localStorage.length; i++) {
+    const key = localStorage.key(i)!
+    if (key !== MARK) (isWords(key) || key === TIMES[0] ? words : rest).push(`${JSON.stringify(key)} ${JSON.stringify(localStorage.getItem(key))}`)
+  }
+  for (const { name } of await indexedDB.databases()) {
+    if (!name || isCache(name)) continue
+    // One that cannot be read is in the file by name (`send`), and holds nothing else up.
+    let db: IDBDatabase
+    try { db = await openDatabase(name) } catch { words.push(`${name} not opened`); continue }
+    for (const s of db.objectStoreNames) {
+      try {
+        const store = db.transaction(s).objectStore(s)
+        const [keys, values] = await Promise.all([wait(store.getAllKeys()), wait(store.getAll() as IDBRequest<unknown[]>)])
+        words.push(`${name}/${s} ${JSON.stringify([keys, values], (_k, v: unknown) => (v instanceof Blob ? ['file', v.size, v.type] : v))}`)
+      } catch { words.push(`${name}/${s} not read`) }
+    }
+    db.close()
+  }
+  const hash = async (list: string[]): Promise<string> => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(list.sort().join('\n'))))].map((b) => b.toString(16).padStart(2, '0')).join('')
+  const w = await hash(words)
+  return { words: w, all: await hash([w, ...rest]) }
+}
+
+export interface Kept { words: string; all: string; lines?: string[] }
+/** What is here, unless it is as `last` says; `calm`: only the words count, and only while the page has nothing else to do. */
+export async function keep(last: { words?: string; all?: string }, calm: boolean): Promise<Kept | null> {
+  if (calm && !document.hidden && !await new Promise<boolean>((yes) => { requestIdleCallback(() => yes(true)); setTimeout(() => yes(false), 5000) })) return null
+  const now = await sign()
+  if (calm ? now.words === last.words : now.all === last.all) return now
+  const lines: string[] = []
+  await send((text) => { lines.push(text) })
+  return { ...now, lines }
+}
+
+Object.assign(globalThis, { walnutMove: { send, hold, keep, load, moveIn, words, times, mark, unmark } })

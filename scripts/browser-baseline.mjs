@@ -57,6 +57,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { testsOf } from './playwright-summary.mjs'
+import { isMain } from './lib/is-main.mjs'
 
 export const DEFAULT_BASELINE = 'tests/setup/known-failures-browser.json'
 
@@ -314,6 +315,6 @@ function main(argv) {
   return v.regressions.length || errors.length || v.unfinished.length ? 1 : 0
 }
 
-if (process.argv[1] && fs.realpathSync(process.argv[1]) === fs.realpathSync(new URL(import.meta.url).pathname)) {
+if (isMain(import.meta.url)) {
   process.exit(main(process.argv.slice(2)))
 }

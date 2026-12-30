@@ -2,7 +2,7 @@
  * The Electron app's Spotlight and Shortcuts actions: an App Intents extension that holds
  * desktop/WalnutIntents.swift, because the app's own program has no Swift for the system to run.
  * It is built by build-intents-extension.sh, and only for the app that takes the place of the
- * installed one (src/flavor.json).
+ * installed one (src/flavor.ts).
  *
  * It is a process of its own, sandboxed, and the system starts it without starting the app. So it
  * finds the server, starts the app and opens a task by itself.

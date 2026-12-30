@@ -1,11 +1,13 @@
 /** The export file and what is known of the move: no Electron here, so it is tested in Node. */
-import { execFile } from 'node:child_process'
-import { createHash } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import type { Aside } from './plan'
 
-export interface Export { id: string; from: string; at: string; lines: string[] }
+/** Of one address in the file of kept-file.ts: what its words and all of it hash to (page.ts), and how long the record of the app was as it was read. Empty: not read yet. */
+export interface Address { words?: string; all?: string; record?: number }
+/** `addresses`: an export of the Swift app's store has none (MoveState has the length of that app's record). */
+export interface Export { id: string; from: string; at: string; lines: string[]; addresses?: Record<string, Address> }
 
 /**
  * The file is lines of JSON: a header, the entries, and a last line with their count and the
@@ -17,14 +19,22 @@ export function readExport(file: string): Export {
   const end = JSON.parse(text.slice(cut)) as { end?: boolean; sha256?: string }
   if (end.end !== true || end.sha256 !== createHash('sha256').update(text.slice(0, cut), 'latin1').digest('hex')) throw new Error('the export is not whole')
   const [first, ...lines] = text.slice(0, cut - 1).split('\n')
-  const head = JSON.parse(first!) as { walnutStore?: number; id?: string; from?: string; at?: string }
+  const head = JSON.parse(first!) as { walnutStore?: number; id?: string; from?: string; at?: string; addresses?: Record<string, Address> }
   if (head.walnutStore !== 1 || !head.id) throw new Error('not an export this app knows')
-  return { id: head.id, from: head.from ?? '', at: head.at ?? '', lines }
+  return { id: head.id, from: head.from ?? '', at: head.at ?? '', lines, ...(head.addresses ? { addresses: head.addresses } : {}) }
+}
+
+/** An export of these lines, as readExport takes it. */
+export function exportText(head: { from: string; addresses?: Record<string, Address> }, lines: string[]): string {
+  const body = [JSON.stringify({ walnutStore: 1, id: randomUUID(), at: new Date().toISOString(), ...head }), ...lines].join('\n') + '\n'
+  return `${body}${JSON.stringify({ end: true, entries: lines.length, sha256: createHash('sha256').update(body, 'latin1').digest('hex') })}\n`
 }
 
 export interface MoveState {
   /** The export this is about. */
   id?: string
+  /** How long the other app's own record was when this export was made. */
+  theirRecord?: number
   /** The old app's store as the last export left it (storeSign). */
   store?: string
   /** Set until the move of this export is finished: how many starts left something of it behind. */
@@ -44,7 +54,9 @@ export interface MoveState {
   unasked?: Record<string, string[]>
 }
 
+/** What this app took in from the Swift one, and what the Swift one takes in from this. Each app keeps its record in its own, and reads the other's. */
 export const folder = (userData: string): string => path.join(userData, 'moved-in')
+export const backFolder = (userData: string): string => path.join(userData, 'words-back')
 export const exportFile = (dir: string): string => path.join(dir, 'export.jsonl')
 /** A damaged export, set aside. It is there until another one was made. */
 const damagedFile = (dir: string): string => path.join(dir, 'export.damaged.jsonl')
@@ -96,36 +108,8 @@ export function dropAsides(dir: string, asides: Aside[]): void {
   const { toldFiles = [] } = readMoveState(dir)
   for (const a of asides) if (!toldFiles.includes(asideName(a))) fs.rmSync(asideFile(dir, a), { force: true })
 }
+/** As a file has it: half of a surrogate pair is no text. */
+const wellFormed = (text: string): string => text.replace(/[\ud800-\udfff]/gu, '\ufffd')
 export function asideKept(dir: string, a: Aside): boolean {
-  try { return fs.readFileSync(asideFile(dir, a), 'utf8') === Buffer.from(a.text, 'utf8').toString('utf8') } catch { return false }
-}
-
-/**
- * Whether the old app wrote to its store since: names, sizes and times of the database files WebKit
- * keeps localStorage and IndexedDB in (desktop/electron/README.md says why this is enough). Null
- * with no store at all, '' with one that holds no database.
- */
-export function storeSign(store: string): string | null {
-  if (!fs.existsSync(store)) return null
-  return fs.readdirSync(store, { recursive: true, withFileTypes: true })
-    // `-shm` is an index of the log beside it, touched by a mere look.
-    .filter((f) => f.isFile() && !f.name.endsWith('-shm') && /\/(LocalStorage|IndexedDB)(\/|$)/.test(f.parentPath))
-    .map((f) => path.join(f.parentPath, f.name))
-    .flatMap((f) => { try { const s = fs.statSync(f); return s.size > 0 ? [`${path.relative(store, f)} ${s.size} ${s.mtimeMs}`] : [] } catch { return [] } })
-    .sort().join('\n')
-}
-
-/** The old app's own store, written out by the program that can open it (native/old-app-store.swift). */
-export type Exported = 'written' | 'nothing' | 'old app open' | 'failed'
-export function exportOldStore(tool: string, dir: string, page: string, signal?: AbortSignal): Promise<{ result: Exported; report: string }> {
-  fs.mkdirSync(dir, { recursive: true, mode: 0o700 })
-  return new Promise((done) => {
-    // This app may carry the old one's bundle id: the program must not take it for that one.
-    execFile(tool, ['--page', page, '--out', exportFile(dir), '--parent', String(process.pid)], { timeout: 60_000, maxBuffer: 1_000_000, signal }, (err, stdout, stderr) => {
-      const code = err ? (err as { code?: unknown }).code : 0
-      // 5: written, with something in it that could not be read; the file says what.
-      const result: Exported = code === 0 || code === 5 ? 'written' : code === 4 ? 'nothing' : code === 3 ? 'old app open' : 'failed'
-      done({ result, report: (stdout.trim() || stderr.trim() || String(err?.message ?? '')).slice(0, 2000) })
-    })
-  })
+  try { return fs.readFileSync(asideFile(dir, a), 'utf8') === wellFormed(a.text) } catch { return false }
 }

@@ -28,8 +28,10 @@
 # WALNUT_APPLY_UPDATE_STARTING=<file>: the new app says when it starts. The file is
 # made before the swap and the app removes it (AppUpdateStarts; removing works on a full
 # disk). An app that ends without that, or still has not after ten minutes, goes out
-# again, and <file>.failed then holds $WALNUT_APPLY_UPDATE_VERSION, so it is not
-# offered by itself again. Exit codes: 0 updated, 1 the old app kept, 2 bad arguments.
+# again, and $WALNUT_APPLY_UPDATE_FAILED (<file>.failed without it) then has a line with
+# $WALNUT_APPLY_UPDATE_VERSION, so it is not offered by itself again. Only the app takes a
+# line out, when the person tries that one again.
+# Exit codes: 0 updated, 1 the old app kept, 2 bad arguments.
 
 pid="$1"; target="$2"; staged="$3"; log="${4:-/dev/null}"
 # Tests swap the opener for a stub (tests/scripts/apply-update.test.ts).
@@ -273,7 +275,6 @@ update() {
   fi
   [ -n "$old" ] || go_back "could not look at $target; update not applied"
   if [ -n "$starting" ]; then
-    rm -f "$starting.failed"
     printf '%s' "${WALNUT_APPLY_UPDATE_VERSION:-}" > "$starting"
     [ -e "$starting" ] || go_back "could not make $starting (a full disk?); update not applied"
   fi
@@ -287,7 +288,8 @@ update() {
     by_hand
     open_it "$target"
     if ! did_start; then
-      printf '%s\n' "${WALNUT_APPLY_UPDATE_VERSION:-}" > "$starting.failed"
+      failed="${WALNUT_APPLY_UPDATE_FAILED:-$starting.failed}"
+      grep -qxF -e "${WALNUT_APPLY_UPDATE_VERSION:-}" "$failed" 2>/dev/null || printf '%s\n' "${WALNUT_APPLY_UPDATE_VERSION:-}" >> "$failed"
       go_back "the new app did not start"
     fi
   fi

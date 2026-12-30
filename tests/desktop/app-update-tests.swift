@@ -72,6 +72,100 @@ struct AppUpdateTests {
             let n = AppUpdateMachine.onDownloadFailure(s, message: "gone")
             precondition(n.status == .error && !n.canRetry)
         }
+        // the two editions: their names in Info.plist, in a release and in the cache
+        do {
+            precondition(AppEdition.of([:]) == .swift && AppEdition.of(nil) == .swift)
+            precondition(AppEdition.of(["WalnutEdition": "chromium"]) == .chromium && AppEdition.of(["WalnutEdition": "later"]) == nil)
+            // Every published app asks for this name: it never becomes another one.
+            precondition(AppUpdateFeed.dmgName(arch: "arm64", edition: .swift) == "Walnut-arm64.dmg")
+            precondition(AppUpdateFeed.dmgName(arch: "x64", edition: .chromium) == "Walnut-Chromium-x64.dmg")
+            precondition(AppEdition.swift.folder("0.7.0") != AppEdition.chromium.folder("0.7.0"))
+            for edition in AppEdition.allCases {
+                let kept = AppEdition.download(folder: edition.folder("0.7.0"))
+                precondition(kept?.version == "0.7.0" && kept?.edition == edition)
+            }
+            precondition(AppEdition.download(folder: "apply-update.log") == nil && AppEdition.download(folder: "x-chromium") == nil)
+        }
+        // a download is refused unless it is the app asked for
+        do {
+            let mac = OperatingSystemVersion(majorVersion: 12, minorVersion: 7, patchVersion: 0)
+            func refusal(_ edition: AppEdition, _ more: [String: Any] = [:], os: OperatingSystemVersion = mac) -> String? {
+                let info: [AnyHashable: Any] = (["CFBundleIdentifier": "app", "CFBundleShortVersionString": "0.7.0", "LSMinimumSystemVersion": "12.0"] as [String: Any]).merging(more) { $1 }
+                return AppUpdatePolicy.refusal(info, version: "0.7.0", edition: edition, bundleId: "app", os: os)
+            }
+            let chromium: [String: Any] = ["WalnutEdition": "chromium", "LSMinimumSystemVersion": "13.0"]
+            let newer = OperatingSystemVersion(majorVersion: 13, minorVersion: 0, patchVersion: 0)
+            precondition(refusal(.swift) == nil && refusal(.chromium, chromium, os: newer) == nil)
+            precondition(refusal(.swift, chromium, os: newer) == "The download is the new Mac app, not the previous Mac app.")
+            precondition(refusal(.chromium) == "The download is the previous Mac app, not the new Mac app.")
+            precondition(refusal(.chromium, ["WalnutEdition": "later"]) != nil)
+            precondition(refusal(.chromium, chromium) == "Walnut 0.7.0 needs macOS 13.0 or later.")
+            precondition(refusal(.swift, ["CFBundleShortVersionString": "0.6.9"]) != nil && refusal(.swift, ["CFBundleIdentifier": "b"]) != nil)
+        }
+        // a change downloads as an update does, and leaves the update where it was
+        do {
+            var s = base(); s.status = .available; s.availableVersion = "1.1.0"
+            precondition(!AppUpdateMachine.canChange(s))
+            s = AppUpdateMachine.onOtherEdition(s, AppOtherEdition(edition: .chromium, available: true, version: "1.1.0"))
+            precondition(AppUpdateMachine.canChange(s))
+            let started = AppUpdateMachine.onChangeStart(s)
+            precondition(started.status == .downloading && started.downloadPercent == 0 && started.otherEdition?.step == .downloading)
+            let half = AppUpdateMachine.onDownloadProgress(started, percent: 50)
+            let failed = AppUpdateMachine.onChangeFailure(half, before: s, message: "no")
+            precondition(failed.status == .available && failed.message == "no" && failed.errorContext == .change && failed.otherEdition?.step == nil)
+            precondition(AppUpdateMachine.canChange(failed))
+            let there = AppUpdateMachine.onChangeDownloaded(half, before: s)
+            precondition(there.status == .available && there.downloadedVersion == nil && there.otherEdition?.step == .downloaded)
+            // The update's own restart never takes the other edition for its download.
+            precondition(!AppUpdateMachine.isInstallable(there) && !AppUpdateMachine.isInstallable(failed))
+            // Found again: still downloaded. A newer release that has it: not any more.
+            let again = { (v: String, there_: Bool) in AppUpdateMachine.onOtherEdition(there, AppOtherEdition(edition: .chromium, available: there_, version: v)).otherEdition }
+            precondition(again("1.1.0", true)?.step == .downloaded && again("1.2.0", true)?.step == nil)
+            // A release that is tagged and still builds its files takes nothing away, for as long as that lasts.
+            precondition(again("1.2.0", false) == there.otherEdition && again("1.1.0", false) == there.otherEdition)
+            precondition(AppUpdateMachine.onOtherEdition(half, AppOtherEdition(edition: .chromium, available: true, version: "1.2.0")).otherEdition == half.otherEdition)
+            var had = s; had.status = .downloaded; had.downloadedVersion = "1.1.0"
+            precondition(AppUpdateMachine.isInstallable(AppUpdateMachine.onChangeFailure(half, before: had, message: "no")))
+        }
+        // the way to the other edition never waits for the newest release: the app's own has it too
+        do {
+            var s = base()
+            let ask = { (newest: String?) in AppUpdateMachine.otherEditionReleases(s, newest: newest) }
+            precondition(ask("1.1.0") == ["1.1.0", "1.0.0"] && ask("1.0.0") == ["1.0.0"] && ask(nil) == ["1.0.0"])
+            s = AppUpdateMachine.onOtherEdition(s, AppOtherEdition(edition: .swift, available: false, version: "1.1.0"))
+            precondition(ask("1.1.0") == ["1.1.0", "1.0.0"])
+            s = AppUpdateMachine.onOtherEdition(s, AppOtherEdition(edition: .swift, available: true, version: "1.0.0"))
+            precondition(ask("1.1.0") == ["1.1.0"] && ask("1.0.0").isEmpty && ask(nil).isEmpty)
+        }
+        // a refused step says why, and blames nothing it does not know
+        do {
+            var s = base()
+            precondition(AppUpdateMachine.whyNoChange(s).contains("does not know yet"))
+            s.otherEdition = AppOtherEdition(edition: .chromium, available: false, minMacos: "13.0", version: "1.1.0")
+            precondition(AppUpdateMachine.whyNoChange(s) == "It needs macOS 13.0 or later.")
+            s.otherEdition = AppOtherEdition(edition: .chromium, available: false, version: "1.1.0")
+            precondition(AppUpdateMachine.whyNoChange(s).contains("no download"))
+            s.otherEdition?.available = true
+            precondition(AppUpdateMachine.whyNoChange(s).contains("busy") && AppUpdateMachine.whyNoChange(s, swap: true).contains("Download it first"))
+            s.status = .downloading
+            precondition(AppUpdateMachine.whyNoChange(s).contains("is downloading"))
+            s.enabled = false; s.disabledReason = "off"
+            precondition(AppUpdateMachine.whyNoChange(s) == "off")
+        }
+        // a version that was put back says so while it is on offer, so nothing downloads it by itself
+        do {
+            let s = AppUpdateMachine.onUpdateAvailable(base(), version: "1.1.0", checkedAt: t0, didNotStart: true)
+            precondition(s.didNotStart && s.json().contains("\"didNotStart\":true"))
+            precondition(!AppUpdateMachine.onDownloadStart(s).didNotStart && !AppUpdateMachine.onNoUpdate(s, checkedAt: t0).didNotStart)
+            precondition(!AppUpdateMachine.onUpdateAvailable(s, version: "1.2.0", checkedAt: t0).didNotStart)
+        }
+        // the page reads the other edition, and null before it is known
+        do {
+            var s = base()
+            precondition(s.json().contains("\"otherEdition\":null"))
+            s.otherEdition = AppOtherEdition(edition: .chromium, available: false, minMacos: "13.0")
+            precondition(s.json().contains("\"edition\":\"chromium\"") && s.json().contains("\"minMacos\":\"13.0\""))
+        }
         // transitions to downloaded and then preserves install retry state
         do {
             var s = base(); s.status = .downloading; s.availableVersion = "1.1.0"
@@ -155,9 +249,9 @@ struct AppUpdateTests {
         precondition(AppUpdateFeed.version(fromRedirect: gh) == nil)
         precondition(AppUpdateFeed.version(fromRedirect: gh + "/tag/nightly") == nil)
         precondition(AppUpdateFeed.version(fromRedirect: gh + "/tag/vnext") == nil)
-        precondition(AppUpdateFeed.dmgURL(base: gh, version: "0.6.9", arch: "arm64")?.absoluteString
+        precondition(AppUpdateFeed.dmgURL(base: gh, version: "0.6.9", arch: "arm64", edition: .swift)?.absoluteString
             == gh + "/download/v0.6.9/Walnut-arm64.dmg")
-        precondition(AppUpdateFeed.dmgURL(base: gh, version: "0.6.9", arch: "x64")?.absoluteString
+        precondition(AppUpdateFeed.dmgURL(base: gh, version: "0.6.9", arch: "x64", edition: .swift)?.absoluteString
             == gh + "/download/v0.6.9/Walnut-x64.dmg")
         precondition(AppUpdateFeed.releaseURL(base: gh, version: "0.6.9")?.absoluteString == gh + "/tag/v0.6.9")
 
@@ -185,20 +279,27 @@ struct AppUpdateTests {
         precondition(!AppUpdatePolicy.runs(on: ventura, needs: "13.3"))
         precondition(!AppUpdatePolicy.runs(on: ventura, needs: "14"))
 
-        // A version that did not start is offered again only once the person asks; the next one is.
+        // A version that did not start is tried again only by the person, who asks for that edition of it.
         let cache = FileManager.default.temporaryDirectory.appendingPathComponent("walnut-starts-\(getpid())")
         defer { try? FileManager.default.removeItem(at: cache) }
         let starts = AppUpdateStarts(cacheRoot: cache)
-        precondition(!starts.failed("1.1.0"))
+        precondition(!starts.failed("1.1.0", .swift))
         starts.started() // with nobody waiting
         try! FileManager.default.createDirectory(at: cache, withIntermediateDirectories: true)
         try! "1.1.0".write(to: starts.mark, atomically: true, encoding: .utf8)
         starts.started()
         precondition(!FileManager.default.fileExists(atPath: starts.mark.path))
-        try! "1.1.0\n".write(to: starts.failedMark, atomically: true, encoding: .utf8)
-        precondition(starts.failed("1.1.0") && !starts.failed("1.2.0"))
-        starts.offerAgain()
-        precondition(!starts.failed("1.1.0"))
+        try! "1.1.0\n1.2.0\n".write(to: starts.failedMark(.swift), atomically: true, encoding: .utf8)
+        precondition(starts.failed("1.1.0", .swift) && starts.failed("1.2.0", .swift) && !starts.failed("1.3.0", .swift) && !starts.failed("1.1.0", .chromium))
+        starts.tryAgain("1.1.0", .chromium)
+        starts.tryAgain("1.3.0", .swift)
+        precondition(starts.failed("1.1.0", .swift))
+        starts.tryAgain("1.1.0", .swift)
+        precondition(!starts.failed("1.1.0", .swift) && starts.failed("1.2.0", .swift))
+        starts.tryAgain("1.2.0", .swift)
+        precondition(!FileManager.default.fileExists(atPath: starts.failedMark(.swift).path))
+        // What a published app's script writes, and what each edition's is named.
+        precondition(starts.failedMark(.swift).lastPathComponent == "starting.failed" && starts.failedMark(.chromium).lastPathComponent == "starting.chromium.failed")
 
         // The old app waits only for one that says it answers: every Swift release has no such key.
         let next = cache.appendingPathComponent("next")

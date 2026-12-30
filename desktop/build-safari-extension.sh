@@ -9,6 +9,9 @@ set -euo pipefail
 # (safari-extension/SafariWebExtensionHandler.swift).
 #
 # Usage: build-safari-extension.sh <Walnut.app>
+#        build-safari-extension.sh --pages <new directory>   only the pages: installs what they are
+#                          bundled with, needs no app and no identity. A release build runs it before
+#                          its certificate is on the Mac and passes them in WALNUT_SAFARI_EXTENSION_DIR
 #   WALNUT_SIGN_IDENTITY   the parent's identity ("-" or unset: ad-hoc); signed with the hardened
 #                          runtime and the sandbox Safari requires, before the parent is signed again
 #   WALNUT_SIGN_KEYCHAIN   the keychain that identity is in
@@ -19,23 +22,37 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$SCRIPT_DIR/.."
+
+# Built from this checkout every time, never a copy left in dist/ by an older build (it would ship
+# pages that do not match this Walnut). A release checkout has no node_modules: install them first.
+build_pages() {
+    local bun="${WALNUT_BUN:-bun}" out
+    [ -d "$ROOT/node_modules" ] || (cd "$ROOT" && "$bun" install --frozen-lockfile)
+    out="$(mktemp -d "${TMPDIR:-/tmp}/walnut-safari-ext.XXXXXX")"
+    "$bun" "$ROOT/scripts/build-extension.mjs" --out "$out" --no-zip
+    mkdir -p "$(dirname "$1")"
+    rm -rf "$1"
+    mv "$out/safari" "$1"
+    rm -rf "$out"
+}
+if [ "${1:-}" = --pages ]; then
+    build_pages "${2:?Pass the directory the pages go into}"
+    exit 0
+fi
+
 APP="${1:?Pass the Walnut.app the extension goes into}"
 [ -f "$APP/Contents/Info.plist" ] || { echo "No app at $APP" >&2; exit 1; }
 APP_ID=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$APP/Contents/Info.plist")
 APP_VERSION=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP/Contents/Info.plist")
 APP_BUILD=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$APP/Contents/Info.plist" 2>/dev/null || echo "$APP_VERSION")
-# Built from this checkout every time, never a copy left in dist/ by an older build (it would ship
-# pages that do not match this Walnut). A release checkout has no node_modules: install them first.
 if [ -n "${WALNUT_SAFARI_EXTENSION_DIR:-}" ]; then
     EXT_SRC="$WALNUT_SAFARI_EXTENSION_DIR"
     [ -f "$EXT_SRC/manifest.json" ] || { echo "WALNUT_SAFARI_EXTENSION_DIR has no manifest.json: $EXT_SRC" >&2; exit 1; }
 else
-    BUN="${WALNUT_BUN:-bun}"
-    [ -d "$ROOT/node_modules" ] || (cd "$ROOT" && "$BUN" install --frozen-lockfile)
-    EXT_OUT="$(mktemp -d "${TMPDIR:-/tmp}/walnut-safari-ext.XXXXXX")"
+    EXT_OUT="$(mktemp -d "${TMPDIR:-/tmp}/walnut-safari-pages.XXXXXX")"
     trap 'rm -rf "$EXT_OUT"' EXIT
-    "$BUN" "$ROOT/scripts/build-extension.mjs" --out "$EXT_OUT" --no-zip
     EXT_SRC="$EXT_OUT/safari"
+    build_pages "$EXT_SRC"
 fi
 
 APPEX="$APP/Contents/PlugIns/Walnut Safari Extension.appex"

@@ -7,7 +7,9 @@
  */
 import { dialog, ipcMain, shell, type BrowserWindow, type IpcMainInvokeEvent, type MenuItemConstructorOptions, type WebContents } from 'electron'
 import { BACKGROUND, log } from '../shell-state'
-import type { Core, UpdateState } from './core'
+import { keepWords } from '../move/keep-words'
+import { startChange } from './change'
+import type { Core, UpdateAnswer, UpdateOp, UpdateState } from './core'
 
 export interface UpdateDeps {
   core: Core
@@ -39,7 +41,7 @@ export function startUpdate(deps: UpdateDeps): AppUpdate {
   let state: UpdateState | null = null
   let installable = false
   let confirming = false
-  const run = async (op: 'getState' | 'check' | 'download' | 'install'): Promise<Record<string, unknown> & { state: UpdateState }> => {
+  const run = async (op: UpdateOp): Promise<Omit<UpdateAnswer, 'installable'>> => {
     const { installable: may, ...answer } = await deps.core.update(op, deps.dataHome())
     installable = may
     return answer
@@ -57,6 +59,11 @@ export function startUpdate(deps: UpdateDeps): AppUpdate {
     const all = deps.windows()
     return all.find((w) => w === deps.front()) ?? all[0] ?? null
   }
+
+  const change = startChange({
+    run, state: () => state, windows: deps.windows, asking: () => asking() ?? deps.main(), unsaved: deps.unsaved, keepWords, releasePage: (v) => deps.core.releasePage(v), yes: CLICKS,
+    pressFile: BACKGROUND ? process.env.WALNUT_DESKTOP_E2E_GO_BACK : undefined,
+  })
 
   /** checkUpdateWindows: every window answered that a restart loses nothing, and none came or went meanwhile. */
   async function clean(): Promise<boolean> {
@@ -115,12 +122,12 @@ export function startUpdate(deps: UpdateDeps): AppUpdate {
   async function take(e: IpcMainInvokeEvent, body: Record<string, unknown>): Promise<unknown> {
     const win = deps.windows().find((w) => w.webContents === e.sender) ?? null
     switch (body.op) {
-      case 'getState': case 'check': case 'download': return run(body.op)
+      case 'getState': case 'check': case 'download': case 'downloadEdition': return run(body.op)
       case 'confirmInstall': return confirm(win)
-      case 'install':
+      case 'install': case 'changeEdition':
         // `force`: the page listed every window's unsent work, and the person chose to restart anyway.
         if (!win || (body.force !== true && !await clean())) throw new Error(`${UNSAVED} before restarting.`)
-        return run('install')
+        return body.op === 'install' ? run('install') : change.swap()
       case 'unsavedWindows': return { windows: await unsavedWindows(e.sender) }
       case 'revealUnsaved': return reveal(String(body.window ?? ''), Number.isInteger(body.index) ? body.index as number : -1)
       case 'openRelease': {
@@ -143,6 +150,7 @@ export function startUpdate(deps: UpdateDeps): AppUpdate {
     state = next
     installable = !!next.downloadedVersion && (next.status === 'downloaded' || (next.status === 'error' && (next.errorContext === null || next.errorContext === 'install')))
     for (const win of deps.windows()) send(win.webContents, next)
+    change.changed(next)
     deps.menuChanged()
   }
 
@@ -171,7 +179,7 @@ export function startUpdate(deps: UpdateDeps): AppUpdate {
       if (CLICKS) void wc.executeJavaScript(CLICKER).catch(() => {})
     },
     menu() {
-      if (state && !state.enabled) return [] // Settings > General says why.
+      if (state && !state.enabled) return change.menu() // Settings > General says why.
       const [label, enabled] = ((): [string, boolean] => {
         if (state && installable) return [`Restart to Update to ${state.downloadedVersion ?? ''}\u2026`, true]
         switch (state?.status) {
@@ -181,7 +189,7 @@ export function startUpdate(deps: UpdateDeps): AppUpdate {
           default: return ['Check for Updates\u2026', true]
         }
       })()
-      return [{ label, enabled, click: () => void fromMenu().catch((err: Error) => log('app_update_menu_failed', { error: err.message })) }]
+      return [{ label, enabled, click: () => void fromMenu().catch((err: Error) => log('app_update_menu_failed', { error: err.message })) }, ...change.menu()]
     },
   }
 }

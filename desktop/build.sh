@@ -46,12 +46,12 @@ opens_here() {
 }
 SIGNED_WITH=""
 
-# The app on Chromium, once it has this one's place (desktop/electron/src/flavor.json). finish-mac.sh
-# signs it and all it holds.
+# The app on Chromium in this one's place, on one's own Mac: WALNUT_APP_REPLACES=1. finish-mac.sh signs it
+# and all it holds.
 source "$SCRIPT_DIR/electron/make-app.sh"
 # A Mac that has that one already gets it again, never the Swift app in its place.
 if [ -d "${WALNUT_INSTALLED_APP:-/Applications/Walnut.app}/Contents/Frameworks/Electron Framework.framework" ]; then export WALNUT_APP_REPLACES=1; fi
-if electron_replaces; then
+if [ "${WALNUT_APP_REPLACES:-}" = 1 ]; then
     ELECTRON_ARCH=x64; [ "$(uname -m)" = arm64 ] && ELECTRON_ARCH=arm64
     WALNUT_APP_VERSION="${WALNUT_APP_VERSION:-1.0}" electron_app "$APP_BUNDLE" "$ELECTRON_ARCH"
     WALNUT_SIGN_IDENTITY=- bash "$SCRIPT_DIR/build-demo.sh" "$APP_BUNDLE" "$CONTENTS/Helpers/Walnut Demo.app" --uses-parent-release
@@ -73,9 +73,9 @@ SOURCES=(
     "$SCRIPT_DIR/main.swift" "$SCRIPT_DIR/DesktopDiagnostics.swift" "$SCRIPT_DIR/GlobalDictation.swift" "$SCRIPT_DIR/DictationHUD.swift" "$SCRIPT_DIR/DictationPillView.swift" "$SCRIPT_DIR/DictationGuard.swift" "$SCRIPT_DIR/DictationShortcut.swift" "$SCRIPT_DIR/DictationBridge.swift" "$SCRIPT_DIR/QuickBarPanel.swift" "$SCRIPT_DIR/NoticeCardView.swift" \
     "$SCRIPT_DIR/WebContentPolicy.swift" "$SCRIPT_DIR/WebContentHolds.swift" "$SCRIPT_DIR/WebContentWatchdog.swift" "$SCRIPT_DIR/WebContentProcess.swift" "$SCRIPT_DIR/QuietKeyWindow.swift" "$SCRIPT_DIR/LinkPolicy.swift" \
     "$SCRIPT_DIR/SessionHost.swift" "$SCRIPT_DIR/CalendarBridge.swift" "$SCRIPT_DIR/ReaderBridge.swift" "$SCRIPT_DIR/ClaudeSignInBridge.swift" \
-    "$SCRIPT_DIR/BundledRuntime.swift" "$SCRIPT_DIR/AppBuiltCheckout.swift" "$SCRIPT_DIR/AppUpdateMachine.swift" "$SCRIPT_DIR/AppUpdater.swift" \
+    "$SCRIPT_DIR/BundledRuntime.swift" "$SCRIPT_DIR/AppBuiltCheckout.swift" "$SCRIPT_DIR/AppUpdateMachine.swift" "$SCRIPT_DIR/AppUpdater.swift" "$SCRIPT_DIR/AppUpdateCheck.swift" \
     "$SCRIPT_DIR/AppUpdateBridge.swift" "$SCRIPT_DIR/NotificationBridge.swift" "$SCRIPT_DIR/DesktopUpdateBridge.swift" "$SCRIPT_DIR/AppLink.swift" "$SCRIPT_DIR/CommandLineTool.swift" \
-    "$SCRIPT_DIR/../src/data/walnut-calendar.swift" "$SCRIPT_DIR/../src/data/walnut-reader.swift" "$SCRIPT_DIR/WalnutIntents.swift"
+    "$SCRIPT_DIR/../src/data/walnut-calendar.swift" "$SCRIPT_DIR/../src/data/walnut-reader.swift" "$SCRIPT_DIR/WalnutIntents.swift" "$SCRIPT_DIR/WordsBack.swift" "$SCRIPT_DIR/WordsBackDecisions.swift"
 )
 source "$SCRIPT_DIR/app-intents.sh"
 # Scratch for the compiler and the processor; its log stays there when listing fails.
@@ -94,6 +94,8 @@ chmod 755 "$RESOURCES/install.sh"
 # The app's update swaps itself with this once it has quit (AppUpdater.swift).
 cp "$SCRIPT_DIR/apply-update.sh" "$RESOURCES/apply-update.sh"
 chmod 755 "$RESOURCES/apply-update.sh"
+# How it takes in the unsent words of the edition on Chromium (WordsBack.swift).
+"${WALNUT_BUN:-bun}" "$SCRIPT_DIR/build-words-back.mjs" "$RESOURCES/words-back.js"
 
 # Create Info.plist
 cat > "$CONTENTS/Info.plist" << 'EOF'
@@ -111,6 +113,9 @@ cat > "$CONTENTS/Info.plist" << 'EOF'
     <string>@APP_VERSION@</string>
     <key>CFBundleShortVersionString</key>
     <string>@APP_VERSION@</string>
+    <!-- The app that installs this one keeps the old one until it did (AppUpdateStarts). -->
+    <key>WalnutSaysItStarted</key>
+    <true/>
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleExecutable</key>

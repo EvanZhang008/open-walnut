@@ -84,7 +84,7 @@ describe('no copy of Walnut.app beside it', () => {
   it('the app updater places nothing beside the app but the new app apply-update.sh moves in', () => {
     const text = fs.readFileSync(path.join(ROOT, 'desktop/AppUpdater.swift'), 'utf8');
     const placed = [...text.matchAll(/appendingPathComponent\("([^"]*\.app)"/g)].map((m) => m[1]);
-    // `Walnut.app` is the app inside a download; `.Walnut-<version>.app` is the new app placed beside it.
-    expect(new Set(placed)).toEqual(new Set(['Walnut.app', '.Walnut-\\(version).app']));
+    // `Walnut.app` is the app inside a download; `.Walnut-<version>[-<edition>].app` is the new app placed beside it.
+    expect(new Set(placed)).toEqual(new Set(['Walnut.app', '.Walnut-\\(wanted.folder).app']));
   });
 });

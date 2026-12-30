@@ -18,7 +18,8 @@ export function useLendAppUpdateToasts(notify: Notify): void {
   }, [notify]);
 }
 
-function notify(n: NotificationInput): void {
+/** For the other rows about the app; the update's own steps use it below. */
+export function notifyAppUpdate(n: NotificationInput): void {
   if (lent) lent(n);
   else log.warn('app-update', 'no toast surface for an update message', { title: n.title });
 }
@@ -31,7 +32,7 @@ export function useAppUpdateActions(state: AppUpdateState | null) {
   const toastError = useCallback((title: string, body: string, auto = false) => {
     if (auto) { log.warn('app-update', 'automatic update step failed', { title, body }); return; }
     if (!lent) setError(body || title);
-    else notify({ kind: 'operation-error', toastReason: 'failure', severity: 'error', persistent: false, title, body, dedupKey: `app-update:${title}` });
+    else notifyAppUpdate({ kind: 'operation-error', toastReason: 'failure', severity: 'error', persistent: false, title, body, dedupKey: `app-update:${title}` });
   }, []);
 
   /** `checked`: the update notice already looked at every window and asked (StaleBuildPill), so the
@@ -51,7 +52,7 @@ export function useAppUpdateActions(state: AppUpdateState | null) {
           log.info('app-update', 'update downloaded by itself', { version: getAppUpdateDownloadedVersion(result.state) });
         } else if (result.completed) {
           const version = getAppUpdateDownloadedVersion(result.state);
-          notify({
+          notifyAppUpdate({
             kind: 'hint', toastReason: 'out-of-sight', severity: 'success', persistent: false,
             title: 'Update downloaded',
             body: 'Use Restart in the update notice to install it.',

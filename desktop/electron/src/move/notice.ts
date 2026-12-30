@@ -7,23 +7,29 @@ export const STARTS = 3
 /** Nothing when all went well. `seen`: they answered. */
 export type Notice = { kind: string; message: string; detail: string; show?: string; seen?: () => void } | null
 
+/** Said at the first start that could not move anything (steps.ts). */
+export const notMovedYet = (from: 'swift' | 'chromium'): Notice => ({
+  kind: 'not-moved', message: `The unsent drafts of the ${from === 'swift' ? 'old' : 'new'} Walnut app were not moved yet.`,
+  detail: `Nothing is lost: ${from === 'swift' ? 'the old app still has them' : 'they are kept on this Mac'}. Walnut tries again the next time it opens.`,
+})
 export const OLD_APP_OPEN: Notice = { kind: 'old-app-open', message: 'Your unsent drafts are still in the old Walnut app.', detail: 'Quit the old Walnut app, then open this one again: they are moved as it starts.' }
-export const NOT_KEPT: Notice = { kind: 'not-kept', message: 'Some unsent drafts could not be kept as text files.', detail: 'The disk may be full. If you wrote in the same boxes in another browser later, those words are in Walnut now, and these are only in the export of the old app, in the folder shown here.' }
+export const NOT_KEPT: Notice = { kind: 'not-kept', message: 'Some unsent drafts could not be kept as text files.', detail: 'The disk may be full. If you wrote in the same boxes in another browser later, those words are in Walnut now, and these are only in the export of the other app, in the folder shown here.' }
 
 const drafts = (n: number, was: string, were: string): string => `${n} unsent ${n === 1 ? `draft ${was}` : `drafts ${were}`}`
 
 /** `heading`, and all that the files say the person was not told yet. That counts as told once they saw it, not when it was written. */
-export function toTell({ dir, store }: { dir: string; store: string | null }, heading: Notice): Notice {
+export function toTell({ dir, store, from }: { dir: string; store: string | null; from?: 'swift' | 'chromium' }, heading: Notice): Notice {
+  const [name, keeps] = from === 'chromium' ? ['new', 'They are kept in the folder shown here.'] : ['old', 'They are still in the old app, which keeps them in the folder shown here.']
   const { unsaid = [], gaveUp, toldFiles = [], copies = [] } = readMoveState(dir)
   const files = newOthers(dir, toldFiles)
   const both = files.filter((f) => copies.includes(f)).length
   const apart = files.length - both
   const parts: Array<NonNullable<Notice>> = heading ? [heading] : []
-  if (gaveUp) parts.push({ kind: 'gave-up', message: 'The unsent drafts of the old Walnut app could not be moved.', detail: `Walnut tried at ${STARTS} starts. They are still in the old app, which keeps them in the folder shown here.`, show: store ?? dir })
+  if (gaveUp) parts.push({ kind: 'gave-up', message: `The unsent drafts of the ${name} Walnut app could not be moved.`, detail: `Walnut tried at ${STARTS} starts. ${keeps}`, show: store ?? dir })
   if (unsaid.length > 0) {
     parts.push({
-      kind: 'left-behind', message: `${unsaid.length} ${unsaid.length === 1 ? 'entry' : 'entries'} of the old Walnut app could not be moved.`, show: dir,
-      detail: [...unsaid.slice(0, 5), ...(unsaid.length > 5 ? [`and ${unsaid.length - 5} more, listed in not-moved.txt`] : []), '', 'The old app still has them. Everything else was moved.'].join('\n'),
+      kind: 'left-behind', message: `${unsaid.length} ${unsaid.length === 1 ? 'entry' : 'entries'} of the ${name} Walnut app could not be moved.`, show: dir,
+      detail: [...unsaid.slice(0, 5), ...(unsaid.length > 5 ? [`and ${unsaid.length - 5} more, listed in not-moved.txt`] : []), '', `The ${name} app still has them. Everything else was moved.`].join('\n'),
     })
   }
   if (apart > 0) {

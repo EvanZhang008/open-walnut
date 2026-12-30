@@ -26,6 +26,8 @@ const NOTICES_OUT_OF_SIGHT = [
   'components/chat/AskObjectDrawer.tsx :: `Task created: ${task.title}` :: out-of-sight',
   // An update downloaded in the background.
   "components/layout/useAppUpdateActions.ts :: 'Update downloaded' :: out-of-sight",
+  // Raised only once the person left Settings, where the row says it in place.
+  "components/settings/MacEditionRow.tsx :: 'The other Mac app is downloaded' :: out-of-sight",
   // A drag switched the list's sort mode to Manual: the mode itself is not on screen.
   "components/tasks/TodoPanel.tsx :: 'Sort' :: out-of-sight",
   // The bar is gone; the line says where it comes back, and its Undo brings it now.

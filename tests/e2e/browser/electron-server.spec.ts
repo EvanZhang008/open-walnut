@@ -214,6 +214,57 @@ test('"Restart to Update" in the menu asks in the pop-out when that is the only 
   })
 })
 
+test.describe('back to the previous Mac app from the menu', () => {
+  const GO_BACK = 'Go Back to the Previous Mac App\u2026'
+  const PREVIOUS = { edition: 'swift', available: true, version: '1.1.0' }
+  /** Answers each question by its first words; what was asked, in order. */
+  const answers = (a: ElectronApplication, first: string[]): Promise<void> => a.evaluate(({ dialog }, yes) => {
+    const questions: string[] = []
+    const reasons: string[] = []
+    Object.assign(globalThis, { questions, reasons })
+    dialog.showMessageBox = (async (...args: unknown[]) => {
+      const { message, detail } = args.at(-1) as { message: string; detail: string }
+      questions.push(message)
+      reasons.push(detail.split('\n')[0])
+      return { response: yes.some((y) => message.startsWith(y)) ? 0 : 1, checkboxChecked: false }
+    }) as never
+  }, first)
+  const questions = (a: ElectronApplication): Promise<string[]> => a.evaluate(() => (globalThis as unknown as { questions: string[] }).questions)
+
+  test('works while the page is a dead one, and stops our server first', async () => {
+    world({ update: { ...UPDATE, status: 'up-to-date', availableVersion: null }, found: PREVIOUS })
+    const a = await launch()
+    const page = await consoleOf(a)
+    const pid = serverPid()
+    void page.evaluate(() => { for (;;) { /* never answers again */ } }).catch(() => {})
+    await answers(a, ['Go back to the previous', 'Go back and discard'])
+    const gone = new Promise((r) => a.process().once('exit', r))
+    await clickMenu(a, 'Walnut', GO_BACK)
+    await gone
+    app = null
+    expect(asked().filter((q) => /update (check|downloadEdition|changeEdition|install)/.test(q))).toEqual(['update check', 'update downloadEdition', 'update changeEdition'])
+    expect(alive(pid)).toBe(false)
+  })
+
+  test('says why when it cannot, and shows where to download it', async () => {
+    world({ update: { ...UPDATE, otherEdition: PREVIOUS }, editionFails: 'The download stopped: offline' })
+    const a = await launch()
+    await consoleOf(a)
+    await answers(a, ['Go back to the previous', 'Could not go back'])
+    await clickMenu(a, 'Walnut', GO_BACK)
+    await expect.poll(() => questions(a)).toEqual(['Go back to the previous Mac app?', 'Could not go back to the previous Mac app'])
+    await expect.poll(() => a.evaluate(() => (globalThis as unknown as { opened: string[] }).opened)).toEqual(['https://github.com/EvanZhang008/open-walnut/releases/latest'])
+    expect(await a.evaluate(() => (globalThis as unknown as { reasons: string[] }).reasons[1])).toBe('The download stopped: offline')
+    expect(asked()).not.toContain('update changeEdition')
+    // Said no at the question: nothing is downloaded.
+    await answers(a, [])
+    fs.writeFileSync(file('asked'), '')
+    await clickMenu(a, 'Walnut', GO_BACK)
+    await expect.poll(() => questions(a)).toEqual(['Go back to the previous Mac app?'])
+    expect(asked().filter((q) => q.includes('Edition'))).toEqual([])
+  })
+})
+
 test('a server that could not start: the main window opened again says so, with its Retry', async () => {
   world({ server: { exit: 2, say: 'cannot read the data folder' } })
   const a = await launch({}, ['-r', path.join(FIXTURES, 'electron-blank-window.cjs')])

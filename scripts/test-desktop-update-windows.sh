@@ -13,7 +13,7 @@ assert source.count('private(set) var state: AppUpdateState') == 1
 source = source.replace('private(set) var state: AppUpdateState', 'var state: AppUpdateState')
 start = source.index('    func install(done:')
 end = source.index('    private func launchApplyScript', start)
-source = source[:start] + '    var testInstallCalls = 0\n    func install(done: @escaping (Bool, Bool) -> Void) { testInstallCalls += 1; done(true, false) }\n\n' + source[end:]
+source = source[:start] + '    var testInstallCalls = 0\n    func install(done: @escaping (Bool, Bool) -> Void) { testInstallCalls += 1; done(true, false) }\n    func changeEdition(done: @escaping (Bool, Bool, String?) -> Void) { testInstallCalls += 1; done(true, false, nil) }\n\n' + source[end:]
 (out / 'AppUpdater.swift').write_text(source)
 PY
 # The whole app (scripts/lib/desktop-app-sources.sh), with main.swift cut before its entry point and the updater's install stubbed.

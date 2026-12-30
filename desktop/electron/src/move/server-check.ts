@@ -60,7 +60,7 @@ export function wouldGo({ words, times }: Held, server: ServerDrafts | null): As
   return [...boxes].flatMap((k) => (words[k]?.trim() ? [{ label: k, text: words[k] }] : []))
 }
 
-const portOf = (origin: string): number => Number(new URL(origin).port || 80)
+export const portOf = (origin: string): number => Number(/:(\d+)$/.exec(origin)?.[1] ?? 80)
 
 /** The console of the server at `port` is about to open. Returns what is held for other ports still. Throws when a file cannot be written. */
 export async function askServer(h: Host, held: Held[], port: number, read: () => Promise<ServerDrafts | null>): Promise<Held[]> {

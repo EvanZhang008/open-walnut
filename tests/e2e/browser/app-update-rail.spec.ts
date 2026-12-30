@@ -16,7 +16,8 @@ interface State {
   enabled: boolean; status: Status; currentVersion: string; hostArch: string; appArch: string
   runningUnderArm64Translation: boolean; availableVersion: string | null; downloadedVersion: string | null
   downloadPercent: number | null; checkedAt: string | null; message: string | null
-  errorContext: 'check' | 'download' | 'install' | null; canRetry: boolean; disabledReason: string | null
+  errorContext: 'check' | 'download' | 'install' | 'change' | null; canRetry: boolean; disabledReason: string | null
+  otherEdition?: { edition: string; available: boolean; version?: string; step?: string; minMacos?: string; didNotStart?: boolean } | null
 }
 const IDLE: State = {
   enabled: true, status: 'up-to-date', currentVersion: '0.6.8', hostArch: 'arm64', appArch: 'arm64',
@@ -45,7 +46,7 @@ async function installShell(page: Page, initial: State): Promise<void> {
         bodies.push(body)
         if (body.op === 'getState') return Promise.resolve({ state })
         if (body.op === 'check') return Promise.resolve({ checked: true, state })
-        if (body.op === 'download' || body.op === 'confirmInstall' || body.op === 'install') {
+        if (body.op === 'download' || body.op === 'confirmInstall' || body.op === 'install' || body.op === 'downloadEdition' || body.op === 'changeEdition') {
           return new Promise((resolve) => { waiting[body.op] = resolve })
         }
         if (body.op === 'openRelease') return Promise.resolve(true)
@@ -420,4 +421,78 @@ test('UC-7: an app that cannot update itself explains why in Settings and offers
   await expect(page.getByTestId('settings-app-update-row')).toContainText('Move Walnut to the Applications folder to get updates.')
   await expect(page.getByTestId('settings-app-update-btn')).toHaveCount(0)
   await page.getByTestId('settings-app-update-row').screenshot({ path: `${SHOTS}/uc7-settings-updates-off.png` })
+})
+
+test('UC-7: the other Mac app: Download, then Restart to Switch, in Settings only and on a press only', async ({ page, browserName }) => {
+  const other = { edition: 'chromium', available: true, version: '0.6.9' }
+  await installShell(page, IDLE)
+  await loadApp(page)
+  await page.getByTestId('sidebar-core-app-settings').click()
+  await expect(page.getByTestId('settings-app-update-row')).toBeVisible()
+  const row = page.getByTestId('settings-mac-edition-row')
+  const btn = page.getByTestId('settings-mac-edition-btn')
+  // Not known yet, or not in the release: nothing is offered. For a newer macOS: that is said, with no button.
+  await expect(row).toHaveCount(0)
+  await shell.push(page, { ...IDLE, otherEdition: { ...other, available: false, minMacos: '13.0' } })
+  await expect(row).toContainText('It needs macOS 13.0 or later.')
+  await expect(btn).toHaveCount(0)
+  await row.screenshot({ path: `${SHOTS}/uc7-old-macos-${browserName}.png` })
+  await shell.push(page, { ...IDLE, otherEdition: { ...other, available: false } })
+  await expect(row).toHaveCount(0)
+
+  const offered: State = { ...IDLE, otherEdition: other }
+  await shell.push(page, offered)
+  await expect(row).toContainText('Use the new Mac app')
+  await expect(row).toContainText('Same Walnut on the engine Chrome uses. You can switch back at any time.')
+  await expect(btn).toHaveText('Download')
+  await page.locator('#general').screenshot({ path: `${SHOTS}/uc7-offered-${browserName}.png` })
+  await btn.click()
+  await expect.poll(() => shell.waiting(page, 'downloadEdition')).toBe(true)
+  const loading: State = { ...offered, status: 'downloading', downloadPercent: 40, otherEdition: { ...other, step: 'downloading' } }
+  await shell.push(page, loading)
+  await expect(row).toContainText('Downloading (40%).')
+  await expect(btn).toBeDisabled()
+  // It is not the update: that row and the notice say nothing of it.
+  await expect(page.getByTestId('settings-app-update-row')).toContainText('Current version of the app.')
+  await expect(pill(page)).toHaveCount(0)
+  await row.screenshot({ path: `${SHOTS}/uc7-downloading-${browserName}.png` })
+
+  // A failure stays readable on the row, and the next press tries again.
+  const broken: State = { ...offered, message: 'The download stopped: offline', errorContext: 'change' }
+  await shell.push(page, broken)
+  await shell.answer(page, 'downloadEdition', { accepted: true, completed: false, state: broken })
+  await expect(row).toContainText('The download stopped: offline')
+  await expect(btn).toHaveText('Download')
+  await btn.click()
+  const ready: State = { ...offered, otherEdition: { ...other, step: 'downloaded' } }
+  await expect.poll(() => shell.waiting(page, 'downloadEdition')).toBe(true)
+  await shell.push(page, ready)
+  await shell.answer(page, 'downloadEdition', { accepted: true, completed: true, state: ready })
+  await expect(btn).toHaveText('Restart to Switch')
+  await expect(pill(page)).toHaveCount(0)
+  expect(await shell.calls(page)).not.toContain('changeEdition')
+
+  // Refused, though nothing failed: the row still says why.
+  await btn.click()
+  await expect.poll(() => shell.waiting(page, 'changeEdition')).toBe(true)
+  await shell.answer(page, 'changeEdition', { accepted: false, completed: false, failed: false, why: 'Walnut is downloading. Try again once that has ended.', state: ready })
+  await expect(row).toContainText('Walnut is downloading. Try again once that has ended.')
+  await expect(btn).toHaveText('Restart to Switch')
+
+  // Another window holds unsent work: the same question as for an update.
+  await page.evaluate(() => { (window as unknown as Record<string, unknown>).__shellWindows = [{ id: '2', title: 'Plan', isSource: false, items: [{ what: 'Unsent message', where: 'Plan' }] }] })
+  await btn.click()
+  await expect(page.getByTestId('unsaved-work')).toContainText('Unsent message in Plan')
+  expect((await shell.calls(page)).filter((c) => c === 'changeEdition')).toHaveLength(1)
+  await page.getByRole('button', { name: 'Restart Anyway' }).click()
+  await expect.poll(() => shell.waiting(page, 'changeEdition')).toBe(true)
+  await expect(btn).toHaveText('Restarting...')
+  expect(await shell.calls(page)).not.toContain('install')
+
+  // The way back, in that app.
+  await shell.answer(page, 'changeEdition', { accepted: true, completed: false, failed: false, state: ready })
+  await shell.push(page, { ...IDLE, otherEdition: { edition: 'swift', available: true, version: '0.6.8' } })
+  await expect(row).toContainText('Go back to the previous Mac app')
+  await expect(row).toContainText('Your drafts and settings stay.')
+  await row.screenshot({ path: `${SHOTS}/uc7-back-${browserName}.png` })
 })

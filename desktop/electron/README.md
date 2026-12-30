@@ -19,13 +19,13 @@ that app's own update is not shown here.
 | `src/policy.ts` | plain rules, tested in `tests/desktop/electron-policy.test.ts`: links, colours, zoom, window place |
 | `src/quickbar.ts`, `src/quickbar-rules.ts`, `src/quickbar-preload.ts` | the quick bar's panel over any app, its system-wide key, its screenshots |
 | `src/app-link.ts` | `open-walnut://` links |
-| `src/flavor.json` | the one switch for the app that takes the installed one's place: its bundle id, its links, its two extensions |
+| `src/flavor.ts` | which of the two this build is: the one beside the installed app, or the one in its place (its bundle id, its links, its two extensions). Chosen at the build, never by a file |
 | `native/IntentsExtension.swift`, `native/build-intents-extension.sh` | Shortcuts and Spotlight actions: `desktop/WalnutIntents.swift` in an App Intents extension |
 | `src/quit-ends.ts` | a quit ends the process within ten seconds, also when Chromium waits on a busy Mac; the pages' storage is told to write first |
 | `src/page-loads.ts` | a `page_load` line with its reason in `desktop.log` for every whole load of a page. An open page loads again only when its process died, or, after five minutes without a touch on the Mac, for too much memory. Never for a newer build: the page says one is there and the reload is the reader's press |
 | `src/page-care.ts`, `src/page-rules.ts`, `src/notice-card.ts` | a page that stays open for days: too much memory and the card that asks; a newer build is only written to the log |
 | `src/glass.ts`, `src/demo.ts` | View > Reduce Transparency; Open Demo and Reset Demo |
-| `src/first-start.ts` | the first lines that run: the app's name and folder, the first start of a version (below), the text size and Reduce Transparency of the Swift app |
+| `src/first-start.ts` | the first lines that run: the app's name and folder, the first start of a version (below), the text size and Reduce Transparency it shares with the Swift app |
 | `src/main.ts` | windows, links, permissions, a page process that dies, waiting for the server |
 | `src/menus.ts` | the menu bar and the right-click menu |
 | `src/notices.ts` | macOS notifications for approvals |
@@ -61,7 +61,7 @@ the lines the two exchange.
 
 ## In the installed app's place
 
-With `src/flavor.json` true (or built with `WALNUT_APP_REPLACES=1`, for one's own Mac) it does all the installed app does for a server; as the preview it does
+Built with `WALNUT_APP_REPLACES=1` (which a release's `WALNUT_APP_EDITION=chromium` sets) it does all the installed app does for a server; as the preview it does
 none of this and asks the launcher nothing.
 
 | File | What it holds |
@@ -71,6 +71,7 @@ none of this and asks the launcher nothing.
 | `screen.ts`, `ui/start.html` | the screen over the window until the console shows |
 | `opening.ts` | the console from the page kept last time when the server takes over 1.5 s |
 | `update.ts` | the page's `walnutUpdate` requests, the menu item, the ask before a restart with unsent words |
+| `change.ts` | back to the previous Mac app: the menu item, the words kept first, the swap |
 | `core.ts` | the questions to the launcher |
 | `installed.ts` | all of it put together for `main.ts` |
 
@@ -93,16 +94,18 @@ minutes, is taken out and the old one is opened. The first start of a version en
 since Electron would go on with nothing on the screen. A version that was taken out is passed over by the
 checks the app makes by itself, and offered again once the person asks for updates.
 
-**Known limits of the first update, from the Swift app to this one.** The Swift app that is installed does
-that update, with its own copy of the script:
+**It is the `chromium` edition of a release**, a second file beside the Swift app's (`desktop/README.md`,
+"Two editions"). It updates to newer versions of itself, never to the Swift app, and the Swift app never
+updates to it: a person changes, both ways, by a click. Back is in Settings, General and in the app menu
+(`change.ts`). The menu's way needs no page: it asks with macOS's own dialogs, shows the download in the
+Dock, and a page that does not answer within three seconds is asked about instead of waited for. Before the
+swap `src/move/keep-words.ts` writes down what only this app has; if that fails or takes over ten seconds the
+change stops and says so, and only the person can go on without it. When the app cannot go back by itself
+(updates off, no network) it writes the words all the same, says why, and opens the download page of the
+release it came from.
 
-- A Swift release with `WalnutSaysItStarted` in its updater (`AppUpdateStarts.mark(for:)`) goes back as above,
-  and refuses a Mac with an older macOS than the new app needs. It has to be out before the switch is turned on.
-- A copy older than that release deletes itself as soon as this app is in place. If this app does not
-  start there, the person has to download Walnut again.
-- The same old copy does not look at the macOS version. It runs on macOS 12 and this app needs 13, so on
-  macOS 12 it ends with an app that does not open. Nothing in a new release can change what those copies do;
-  only the release feed could keep this app from them. Homebrew does refuse macOS 12.
+The text size and View > Reduce Transparency are written to the Swift app's defaults too (`walnutPageZoom`,
+`walnutReduceGlass`), and read from there at each start, so a choice made in either app is in both.
 
 **A slow server.** Chromium has the page's code in its cache but asks the server for the page itself.
 `opening.ts` keeps that page and answers the one request with it through Chromium's debugger protocol,
@@ -112,11 +115,11 @@ that has loaded nothing.)
 Its tests give it a stand-in server and launcher (`tests/fixtures/standin-*.cjs`):
 `tests/desktop/electron-server.test.ts`, `electron-setup.test.ts`, `electron-first-start.test.ts` and
 `tests/e2e/browser/electron-server.spec.ts`. An unpackaged run takes `WALNUT_DESKTOP_REPLACES=1` (as if
-the switch were on) and `WALNUT_DESKTOP_CORE=<script>`; a packaged app reads neither.
+built to take that place) and `WALNUT_DESKTOP_CORE=<script>`; a packaged app reads neither.
 
-**Its release** is `desktop/build-release.sh` (and `build.sh` on one's own Mac): with the switch on they
-build this app through `make-app.sh`, one per architecture, and the rest of the release is the same.
-Electron asks for macOS 13; the Swift app ran on 12.
+**Its release** is `desktop/build-release.sh` with `WALNUT_APP_EDITION=chromium` (and `build.sh` with
+`WALNUT_APP_REPLACES=1` on one's own Mac): they build this app through `make-app.sh`, one per architecture, and
+the rest of the release is the same. Electron asks for macOS 13; the Swift app runs on 12.
 
 ## What it has not yet
 
@@ -126,7 +129,7 @@ Electron asks for macOS 13; the Swift app ran on 12.
 
 ## The two extensions
 
-Built by `finish-mac.sh`, only when `replacesInstalledApp` is true: macOS lists an app's actions and
+Built by `finish-mac.sh`, only for the app in the installed one's place: macOS lists an app's actions and
 Safari its extension by bundle id, so the version tried beside the installed app would show a second
 set of both.
 
@@ -198,13 +201,11 @@ this app's, with no file of the other.
 8. The person is told of every file in `other-versions/` they were not told of before
    (`toldFiles` in `state.json`, written once they answered), so a quit in between loses no notice.
 
-Four limits, all accepted. If the page dies in the moment between its writes and their record, a review
+Limits, all accepted. If the page dies in the moment between its writes and their record, a review
 comment, a file of a draft or an unsaved file text that is submitted right then can come back once at the
-next start. And an entry with no time of its own, typed again word for word in the old app after it was
-submitted here, counts as the one submitted. What is sent or saved in the old app after it moved stays
-here, unless the server says it was sent: review comments, files and unsaved file text never go there.
-And a file sent here that the old app still shows beside later words from another browser comes back
-beside those words.
+next start. An entry with no time of its own, typed again word for word in one app after it was
+submitted in the other, counts as the one submitted. And a file sent here that the old app still shows
+beside later words from another browser comes back beside those words.
 
 The export is kept 30 days after that, then removed; it stays while something in it is not moved, and
 `other-versions/` always stays. `desktop.log` has counts only. The switch is `REPLACES_INSTALLED_APP`
@@ -215,10 +216,52 @@ app closed:
 cd "Walnut Preview.app/Contents/Resources" && ./old-app-store --page move-page.js --dry-run
 ```
 
+### And back to the Swift app
+
+A person can go back at any time, with the words typed here. This app leaves them in a file, and the Swift
+app takes them in before its console opens. There is one set of rules, `src/move/`, for both directions.
+
+1. `src/move/keep-words.ts` writes `words-back/export.jsonl` in the data folder both apps share: the same
+   format, checksum and mode 0600 as `moved-in/export.jsonl`, whole or not at all. It is written at a quit (once
+   every window is closed, 5 seconds at most), when the app is about to be swapped (`keepWords()`), and by
+   itself when words changed, at most once a minute, less often when the file is large, and only while the page is idle.
+   So the words are there also when this app does not open any more and the Swift one is installed by hand.
+   `src/move/kept-file.ts` says what goes in: every address a console ran at, each with the length of this
+   app's record as it was read. An address that does not answer keeps what the file had of it. Nothing is written
+   when nothing changed, neither the page nor the record: words that came in, and were sent before anyone
+   looked, leave the page as it was, and only the record says so.
+2. `desktop/build-words-back.mjs` makes `words-back.js` of `src/move/swift/app.ts` for the Swift app's Resources. The
+   steps run there in a bare JavaScript context on a queue of its own, and `page.ts` in an empty web view.
+   `desktop/WordsBack.swift` gives them files, a hash and that view (`src/move/swift/host.ts`), and
+   `desktop/WordsBackDecisions.swift` decides which file counts as taken in, when the console waits, when a notice
+   shows and when its OK counts (`tests/desktop/words-back-tests.swift`).
+   With nothing to take in it is one `stat`. The console waits 10 seconds at most; the rest is tried at the next start,
+   and a script that says nothing at three starts is not started again for the same file.
+3. Each app keeps a record of what it took in: `moved-in/moved.log` here, `words-back/moved.log` there.
+   `src/move/both.ts` reads both. What the other app had and holds no more was sent, cleared or typed over
+   there, so it goes here too, once and without a file; words it never saw become a file. An earlier state of
+   words written on in the other app is no second version. Without a time of its own a thing goes only
+   while the other store still has the mark of a move (`walnut.moved-in`): an empty new store says nothing of what was
+   sent. An export names how long the record of its app was then, so an old file is not read with a newer record.
+4. A Swift app older than this has no such script. It finds its own store as it left it, and what it sent
+   stays here as long as no time says so.
+
+What it does not do:
+
+- A logout or a crash is not waited for: the file is then that of the last save. Something with no time of its own
+  (a review comment, a question that was not saved) that was sent in that last minute can come back once in the Swift app.
+  So can one that the 10 seconds, or a crash, caught between its place in the store and its line in the record.
+- The file holds what the browser store holds, a draft with a credential in it included. It is in the same folder
+  as that store, readable by this person only (mode 0600), and goes nowhere else. The Swift app removes it a month
+  after all of it is in. For a person who stays with this app it stays, and is written anew as they type.
+
 `tests/desktop/electron-move-histories.test.ts` runs the steps under hundreds of made-up histories (two
 apps, another browser, a server that is there or not, sends, crashes at any step, power cuts): no text is
 lost and none comes back. It also shows that it finds the fault when step 7, or the rule for files in
-step 4, is switched off.
+step 4, is switched off. `electron-both-ways-histories.test.ts` does the same for both directions, any number of
+changes in a row, and shows that words come back without the other app's record. `electron-keep-words.test.ts`
+is about the file. `electron-both-ways.test.ts` runs the script of the Swift app, and
+`tests/e2e/browser/words-back.webkit.spec.ts` runs it on a real WebKit store.
 
 `tests/desktop/old-app-store-check.sh` proves the export, and whom it refuses, on a Mac with a made-up
 app and store; its output is the fixture of `electron-move.test.ts` and `electron-move.spec.ts`.
@@ -245,5 +288,7 @@ background knob the helper takes no key, opens no microphone, asks for nothing a
 `WALNUT_APP_BUNDLE_ID` at packaging gives a test copy an id of its own. Only such a copy takes switches
 for Chromium: on its command line or in `WALNUT_TEST_SWITCHES`.
 
-`scripts/test-desktop-electron.sh` (a CI Mac only, in the nightly extra tests) updates the Swift app to
-this one with drafts in it, updates to a version that does not start, and measures the memory of both.
+`scripts/test-desktop-electron.sh` (a CI Mac only, in the nightly extra tests) changes the Swift app to
+this one with drafts in it and goes back, in Settings and by the menu with a dead page, each time with words
+typed here that the server never got, changes and updates to one that does not start, and measures the memory of both. `WALNUT_DESKTOP_E2E_GO_BACK=<file>` (with the
+background knob) presses the menu item once that file is there.

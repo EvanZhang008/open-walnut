@@ -26,6 +26,7 @@ import { ACTIONS, mulberry32 } from './actions.mjs';
 import { createDriver, APP_ID, parseHierarchyCsv } from './maestro-driver.mjs';
 import { createOracles } from './oracles.mjs';
 import { judge, pickAction, pickActionAI } from './brain.mjs';
+import { isMain } from '../lib/is-main.mjs';
 
 // Journals and replays are read after the episode (robot.sh, a replay), so not in /tmp.
 const JOURNAL_ROOT = evidenceDir('walnut-robot');
@@ -635,8 +636,7 @@ async function main() {
   return res.exitCode;
 }
 
-const isMain = process.argv[1] && path.resolve(process.argv[1]) === path.resolve(new URL(import.meta.url).pathname);
-if (isMain) {
+if (isMain(import.meta.url)) {
   main().then((code) => process.exit(code)).catch((e) => {
     process.stderr.write(`robot episode crashed: ${e && e.stack}\n`);
     process.exit(1);
