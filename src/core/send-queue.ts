@@ -76,7 +76,7 @@ import { withFileLock } from '../utils/file-lock.js';
 import { CLOUD_MODE, SEND_QUEUE_DIR } from '../constants.js';
 import { writeJsonFile } from '../utils/fs.js';
 import { log } from '../logging/index.js';
-import { followUpWire } from './org/box-ref.js';
+import { followUpWire, holdWire } from './org/box-ref.js';
 import { readSendOutcome, unknownFateMessage } from './send-outcomes.js';
 import { removeHeldImages, storeHeldImages, withImagePaths, type SessionImage } from './sessions/cloud-images.js';
 
@@ -248,7 +248,7 @@ export async function enqueueSessionSend(
     ...(opts.macLinkDown ? { macLinkDown: true } : {}),
     ...(behindMac ? { behindMac: true } : {}),
     ...(images.length ? { heldImages: images.map((img) => img.mediaType) } : {}),
-    ...(opts.threadId ? { threadId: opts.threadId, ...followUpWire(opts) } : {}),
+    ...(opts.threadId ? { threadId: opts.threadId, ...followUpWire(opts) } : holdWire(opts)),
     ...(opts.person === true ? { person: true as const } : {}),
     ...(opts.person === true && typeof opts.sentFrom === 'string' ? { sentFrom: opts.sentFrom } : {}),
   };

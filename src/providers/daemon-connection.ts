@@ -4930,6 +4930,10 @@ export class DaemonConnection {
           clock.mark('enqueue')
           await outputMode.commit()
           clock.mark('commit')
+          // Named with no thread: the box of a thing a close left him, over once his words are queued, as on the leader's routes (core/sessions/hold-box.ts).
+          if (!threadId && framed.person === true) {
+            await (await import('../core/sessions/hold-box.js')).saidInHoldBox(record.taskId, { id: msg.id, sessionId: msg.sessionId ?? sessionId }, (await import('../core/org/box-ref.js')).pressOfWire(framed))
+          }
           log.session.info('DaemonConnection: message relay enqueued (durable)', {
             host: this.hostKey, relayId, sessionId, messageId: msg.id,
           })

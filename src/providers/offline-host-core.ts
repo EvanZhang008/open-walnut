@@ -5241,7 +5241,10 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
       const thread = sender.threadId
       const keep = sender.person === true
       // With the thread, the box of its card it was typed in (threads_box_input), so the server files it reading nothing more.
-      const heard = keep ? { person: true as const, words: body, ...(typeof thread === 'string' && /^th-[a-f0-9]{6,32}$/.test(thread) ? { threadId: thread, ...followUpWire(sender) } : {}) } : {}
+      // With none, the box of a thing a close left him (org/box-ref.ts holdWire), which the server ends when it files the words.
+      const from = typeof thread === 'string' && /^th-[a-f0-9]{6,32}$/.test(thread) ? { threadId: thread, ...followUpWire(sender) }
+        : typeof sender.threadAsk === 'string' ? followUpWire({ threadAsk: sender.threadAsk, threadPick: sender.threadPick }) : {}
+      const heard = keep ? { person: true as const, words: body, ...from } : {}
       // The session is told the card with the words; the record keeps the words as he sent them (org/card-note.ts).
       const told = deps.cardNote?.(body, sender) ?? body
       // A session's task start that continued a session here (replica/away-starts.ts): the work it hands

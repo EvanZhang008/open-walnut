@@ -20,7 +20,7 @@ import { inHostTerms } from '../../core/hosts/host-display-name.js'
 import type { BankOptions } from '../../core/send-queue.js'
 import type { DirectSendOutcome } from '../../core/sessions/direct-host-send.js'
 import { log } from '../../logging/index.js'
-import { followUpWire } from '../../core/org/box-ref.js'
+import { followUpWire, holdWire } from '../../core/org/box-ref.js'
 import {
   sendError, untilDeadline, notConnectedSentence, relayFailureSentence, unbankSend, drainBankedSends, NOT_SAVED_SENTENCE,
 } from './cloud-send-words.js'
@@ -158,7 +158,7 @@ async function settleDirect(ctx: DirectContext, outcome: DirectSendOutcome, answ
     await queue.markSendOutcome(sessionId, messageId, 'delivered-direct')
     // The leader never saw it: a person's words are saved for its Threads (sessions/sent-without-leader.ts).
     const { noteSentWithoutLeader } = await import('../../core/sessions/sent-without-leader.js')
-    await noteSentWithoutLeader({ sessionId, messageId, text: ctx.text, madeAt: ctx.acceptedAt, how: 'direct', person: ctx.person === true, ...(ctx.threadId ? { threadId: ctx.threadId, ...followUpWire(ctx) } : {}) })
+    await noteSentWithoutLeader({ sessionId, messageId, text: ctx.text, madeAt: ctx.acceptedAt, how: 'direct', person: ctx.person === true, ...(ctx.threadId ? { threadId: ctx.threadId, ...followUpWire(ctx) } : holdWire(ctx)) })
     if (answer) res.status(202).json({ messageId })
     else await unbankSend(messageId)
     return

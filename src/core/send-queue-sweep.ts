@@ -22,7 +22,7 @@ import { writeJsonFile } from '../utils/fs.js';
 import { log } from '../logging/index.js';
 import type { QueuedSessionSend } from './send-queue.js';
 import { directSendRunning } from './sessions/direct-host-send.js';
-import { boxHopRefusal, boxOfWire, followUpWire, THREAD_BOX_CAP } from './org/box-ref.js';
+import { boxHopRefusal, boxOfWire, followUpWire, holdWire, THREAD_BOX_CAP } from './org/box-ref.js';
 import {
   CloudImageError, imageSaveInFlight, readHeldImages, removeHeldImages, saveImagesViaBridge, withImagePaths,
 } from './sessions/cloud-images.js';
@@ -285,7 +285,7 @@ export async function flushOnce(onlyHost?: string): Promise<{ sent: number; wait
       reply = await bridgeRequest(op.host, 'session.message', {
         sessionId: op.sessionId, message: op.message, messageId: op.messageId, stopFence: op.stopFence ?? null,
         // The thread a Follow up named rides the frame (core/org/thread-follow-up-intent.ts), and the person's mark.
-        ...(typeof op.threadId === 'string' ? { threadId: op.threadId, ...followUpWire(op) } : {}), ...(op.person === true ? { person: true } : {}),
+        ...(typeof op.threadId === 'string' ? { threadId: op.threadId, ...followUpWire(op) } : holdWire(op)), ...(op.person === true ? { person: true } : {}),
         // And the app it was sent from (core/sessions/sent-from.ts); an older leader ignores it.
         ...(op.person === true && typeof op.sentFrom === 'string' ? { sentFrom: op.sentFrom } : {}),
         // And when he sent it: what he did after it stands (core/phase.ts sentAt).
@@ -396,7 +396,7 @@ async function noteDirectDelivery(op: QueuedSessionSend, how: 'direct' | 'host' 
   await noteSentWithoutLeader({
     sessionId: op.sessionId, messageId: op.messageId, text: op.message, madeAt: rowAcceptedAt(op), how,
     person: op.person === true,
-    ...(typeof op.threadId === 'string' ? { threadId: op.threadId, ...followUpWire(op) } : {}),
+    ...(typeof op.threadId === 'string' ? { threadId: op.threadId, ...followUpWire(op) } : holdWire(op)),
   });
 }
 

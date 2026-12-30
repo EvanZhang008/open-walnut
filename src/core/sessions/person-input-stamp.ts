@@ -25,12 +25,12 @@ export function personInputStamp(cur: InputRecord, at: string, sent: ReadonlyArr
   return { humanInputAt: at, ...(now.some((i) => i.chat) ? { chatInputAt: at } : {}), personInputs: [...before.filter((i) => !i.row || !now.some((n) => n.row === i.row)), ...now].slice(-PERSON_INPUTS_MAX) };
 }
 
-/** What he sent as `row` at `at` speaks to `to` alone (sessions/hold-box.ts), whether or not the send stamped it yet. Never throws. */
+/** What he sent as `row` at `at` speaks to `to` alone (sessions/hold-box.ts), whether or not the send stamped it yet. One heard of late takes its place in time: readers take the last for the newest. Never throws. */
 export async function inputSpeaksTo(sessionId: string, row: string, to: string, at: string): Promise<void> {
   const { updateSessionRecordConditionally } = await import('../session-tracker.js');
   await updateSessionRecordConditionally(sessionId, (cur) => {
     const kept = cur.personInputs ?? [];
-    return { personInputs: kept.some((i) => i.row === row) ? kept.map((i) => (i.row === row ? { ...i, to } : i)) : [...kept, { at, row, chat: true as const, to }].slice(-PERSON_INPUTS_MAX) };
+    return { personInputs: kept.some((i) => i.row === row) ? kept.map((i) => (i.row === row ? { ...i, to } : i)) : [...kept, { at, row, chat: true as const, to }].sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0)).slice(-PERSON_INPUTS_MAX) };
   }, () => true, { preserveLastActiveAt: true, judgeStub: true })
     .catch((err: unknown) => log.session.warn('what his words speak to was not noted on their session', { sessionId, error: err instanceof Error ? err.message : String(err) }));
 }

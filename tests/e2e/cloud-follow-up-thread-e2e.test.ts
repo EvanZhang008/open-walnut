@@ -18,6 +18,8 @@
  *                          and the sweep's relay names it when the host is back (b). The Mac's
  *                          memory of announces is cleared in between: a restart of the Mac loses
  *                          exactly that memory, and nothing else on this path lives in it (b')
+ *   a held thing           words typed in the box of a thing a close left him name it and no thread
+ *                          (sessions/hold-box.ts): each way above ends that thing alone on the Mac
  *   a retry                the phone's resend of the same id is one message, one turn
  *   delivered directly     the Mac's link to the host severed, the host on the companion's bridge:
  *                          the host's direct path takes it at once (c), the companion journals it,
@@ -101,6 +103,10 @@ const MAC_PING_MS = 1_000
 let severedAt = 0
 /** The Garden lead's session, on the host. */
 const SID = crypto.randomUUID()
+/** The session, on the host too, of a task whose close left him a thing for each way a send takes. */
+const BED_SID = crypto.randomUUID()
+let bedId = ''
+const LEFT = ['order the netting', 'oil the hinge', 'pick the paint', 'sweep the path']
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
@@ -159,6 +165,27 @@ async function answeredThread(text: string): Promise<OrgThread> {
   })
   expect(done.status, await done.clone().text()).toBe(200)
   return t
+}
+
+/** The things the bed's close left him that still wait, and the box of one of them. */
+async function bedOwes(): Promise<{ items: string[]; boxOf: (about: string) => string }> {
+  const { getTask } = await import('../../src/core/task-manager.js')
+  const { openOwed } = await import('../../src/core/peers/structured-reply.js')
+  const owed = openOwed((await getTask(bedId)).result_report)
+  return {
+    items: (owed?.items ?? []).map((i) => LEFT.find((l) => i.includes(l)) ?? i),
+    boxOf: (about) => owed!.item_ids![owed!.items.find((i) => i.includes(about))!]!,
+  }
+}
+/** The phone's words in the box of that thing: its id, and no thread. */
+const inBoxOf = async (about: string, tag: string, messageId: string) =>
+  phone(`/sessions/${BED_SID}/messages`, { method: 'POST', body: { text: `snapshot-clean-turn:${tag}`, messageId, threadAsk: (await bedOwes()).boxOf(about) } })
+/** Those words ended that thing alone, and reached the session once. */
+async function expectOver(about: string, tag: string): Promise<void> {
+  const left = (await bedOwes()).items.filter((i) => i !== about)
+  await waitFor(async () => !(await bedOwes()).items.includes(about), 90_000, `"${about}" over on the Mac`)
+  expect((await bedOwes()).items).toEqual(left)
+  await waitFor(() => answers(tag, BED_SID) === 1, 90_000, `the host to answer ${tag}`)
 }
 
 /** The pressed thread holds the Follow up once; no other thread holds it. */
@@ -228,9 +255,9 @@ function savedBridge(): { url: string; token: string; hostAlias: string; home: s
 }
 
 /** How many times the CLI on the host answered `tag` (one answer per delivery). */
-const answers = (tag: string) => {
+const answers = (tag: string, sid = SID) => {
   let out = ''
-  try { out = fs.readFileSync(path.join(hostDirs.streams, `${SID}.jsonl`), 'utf-8') } catch { /* none yet */ }
+  try { out = fs.readFileSync(path.join(hostDirs.streams, `${sid}.jsonl`), 'utf-8') } catch { /* none yet */ }
   return out.split('\n').filter((l) => l.includes('"type":"result"') && l.includes(`"result":"${tag}"`)).length
 }
 
@@ -287,10 +314,12 @@ beforeAll(async () => {
   await fsp.writeFile(shim,
     `#!/bin/sh\n[ "$1" = "--version" ] && { echo "9.9.9 (Claude Code)"; exit 0; }\nexec ${JSON.stringify(process.execPath)} ${JSON.stringify(MOCK_CLI)} "$@"\n`, { mode: 0o755 })
   // The daemon's proof that the session lived on this host (a resume refuses without it).
-  fs.writeFileSync(path.join(hostDirs.streams, `${SID}.jsonl`), [
-    { type: 'system', subtype: 'init', session_id: SID, cwd: hostDirs.cwd, model: 'mock-model' },
-    { type: 'result', subtype: 'success', is_error: false, result: 'an earlier answer', session_id: SID },
-  ].map((l) => JSON.stringify(l)).join('\n') + '\n')
+  for (const sid of [SID, BED_SID]) {
+    fs.writeFileSync(path.join(hostDirs.streams, `${sid}.jsonl`), [
+      { type: 'system', subtype: 'init', session_id: sid, cwd: hostDirs.cwd, model: 'mock-model' },
+      { type: 'result', subtype: 'success', is_error: false, result: 'an earlier answer', session_id: sid },
+    ].map((l) => JSON.stringify(l)).join('\n') + '\n')
+  }
   hostDaemon = await startHostDaemon()
   proxy = await startSilentLinkProxy(hostDaemon.port)
 
@@ -312,6 +341,15 @@ beforeAll(async () => {
   const { createSessionRecord } = await import('../../src/core/session-tracker.js')
   leadId = (await ensureProjectLead('Garden')).id
   await createSessionRecord(SID, leadId, 'Garden', hostDirs.cwd, { host: HOST, cliModel: 'sonnet', title: 'Garden lead', initialProcessStatus: 'stopped' })
+  // The Mac refuses the bed's close over the steps of his in its note, and leaves him each of them.
+  // In a project of its own: under the Garden lead, what he writes there is news in the lead's next message.
+  const { addTask, updateTaskRaw } = await import('../../src/core/task-manager.js')
+  bedId = (await addTask({ title: 'Herb bed', project: 'Yard' })).task.id
+  await createSessionRecord(BED_SID, bedId, 'Yard', hostDirs.cwd, { host: HOST, cliModel: 'sonnet', title: 'Herb bed', initialProcessStatus: 'stopped' })
+  await updateTaskRaw(bedId, { note: `## Progress\n${LEFT.map((s) => `- [WAIT] You: ${s}\n`).join('')}` } as never, { source: 'test' })
+  const closed = await mac(`/api/v1/tasks/${bedId}/complete`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-walnut-caller-sid': BED_SID }, body: '{}' })
+  expect(closed.status, await closed.clone().text()).toBe(409)
+  expect((await bedOwes()).items).toEqual(LEFT)
 
   const { getDaemonConnection } = await import('../../src/providers/daemon-connection.js')
   await getDaemonConnection('__local__', { hostname: '__local__' })
@@ -322,6 +360,7 @@ beforeAll(async () => {
   }, 120_000, 'both daemons on the companion bridge')
   // The companion must know the session's host before the phone sends to it.
   await waitFor(async () => (await phone(`/sessions/${SID}`)).status === 200, 120_000, 'the companion to list the lead\'s session')
+  await waitFor(async () => (await phone(`/sessions/${BED_SID}`)).status === 200, 120_000, 'the companion to list the bed\'s session')
 }, 420_000)
 
 afterAll(async () => {
@@ -356,6 +395,13 @@ describe.skipIf(!BUN)('a phone Follow up through the companion lands in its thre
     await waitFor(() => answers('fu-relayed') === 1, 90_000, 'the host to answer fu-relayed')
   }, 240_000)
 
+  it('words in the box of a thing a close left him, relayed at once: that thing alone is over on the Mac', async () => {
+    const sent = await inBoxOf('order the netting', 'hold-relayed', 'qm-mobile-futhrd00011')
+    expect(sent.status, sent.body).toBe(202)
+    expect(sent.json?.queued, sent.body).toBeUndefined()
+    await expectOver('order the netting', 'hold-relayed')
+  }, 240_000)
+
   it('held while the host is off the companion, the Mac\'s memory lost meanwhile: the sweep\'s relay files it in its thread', async () => {
     const mulch = await answeredThread('Order more mulch for the beds')
     const saved = savedBridge()
@@ -364,6 +410,10 @@ describe.skipIf(!BUN)('a phone Follow up through the companion lands in its thre
     const held = await followUp('fu-held', 'qm-mobile-futhrd00002', mulch.id)
     expect(held.status, held.body).toBe(202)
     expect(held.json?.queued, held.body).toBe(true)
+    const inBox = await inBoxOf('oil the hinge', 'hold-held', 'qm-mobile-futhrd00012')
+    expect(inBox.status, inBox.body).toBe(202)
+    expect(inBox.json?.queued, inBox.body).toBe(true)
+    expect((await bedOwes()).items, 'held, it waits for him still').toContain('oil the hinge')
     // What a restart of the Mac loses on this path (b'): its memory of announced Follow ups.
     const { _resetFollowUpIntents } = await import('../../src/core/org/thread-follow-up-intent.js')
     _resetFollowUpIntents()
@@ -371,6 +421,7 @@ describe.skipIf(!BUN)('a phone Follow up through the companion lands in its thre
     await waitFor(async () => (await bridgeHosts()).includes(HOST), 60_000, 'the host back on the companion')
     await expectFiledIn(mulch.id, 'fu-held')
     await waitFor(() => answers('fu-held') === 1, 90_000, 'the host to answer fu-held')
+    await expectOver('oil the hinge', 'hold-held')
     const status = await phone(`/sessions/${SID}/messages/qm-mobile-futhrd00002`)
     expect(status.json?.state, status.body).toBe('delivered')
   }, 300_000)
@@ -405,6 +456,11 @@ describe.skipIf(!BUN)('a phone Follow up through the companion lands in its thre
     expect(sent.json?.queued, `delivered directly, not held: ${sent.body}`).toBeUndefined()
     await waitFor(() => answers('fu-direct') === 1, 60_000, 'the host to answer fu-direct')
     await expectFiledIn(roses.id, 'fu-direct')
+    const inBox = await inBoxOf('pick the paint', 'hold-direct', 'qm-mobile-futhrd00013')
+    expect(inBox.status, inBox.body).toBe(202)
+    expect(inBox.json?.queued, inBox.body).toBeUndefined()
+    await expectOver('pick the paint', 'hold-direct')
+    expect((await bedOwes()).items).toEqual(['sweep the path'])
     // A send with no thread: filed by Walnut's pick, as the Mac's route would have filed it.
     const plain = await followUp('fu-direct-plain', 'qm-mobile-futhrd00004')
     expect(plain.status, plain.body).toBe(202)

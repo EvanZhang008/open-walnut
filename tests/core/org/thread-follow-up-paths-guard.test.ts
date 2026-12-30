@@ -336,6 +336,28 @@ describe('a thread Follow up keeps its thread on every way to the session', () =
     expect(queue).toMatch(/opts\.threadId \? \{ threadId: opts\.threadId, \.\.\.followUpWire\(opts\) \}/)
   })
 
+  // The box of a thing a close left him names no thread (core/sessions/hold-box.ts): a hop that hands on what he answers only
+  // beside a thread drops its id, and that thing waits for him still, answered or not (2026-12-30: every hop of the companion did).
+  it('a hop that hands on what he answers beside a thread hands it on with none too', () => {
+    const HANDS_ON = /\b(?:followUpWire|pressWire|threadBoxOf)\([^()\n]*\) \} :(?= (\S+))/g
+    const hops: Record<string, number> = {}, drops: string[] = []
+    for (const { file, code: c } of CODE) {
+      for (const m of c.matchAll(HANDS_ON)) { hops[file] = (hops[file] ?? 0) + 1; if (m[1]!.startsWith('{}')) drops.push(file) }
+    }
+    expect(drops, 'with no thread it drops the box he typed in: hand on holdWire (core/org/box-ref.ts)').toEqual([])
+    // Wrapped in the daemon's core, whose factory reads one name of box-ref.ts (tests/providers/offline-host-core.test.ts).
+    expect(read('src/providers/offline-host-core.ts')).toMatch(/\.\.\.followUpWire\(sender\) \}\n\s*: typeof sender\.threadAsk === 'string' \? followUpWire\(\{ threadAsk: sender\.threadAsk, threadPick: sender\.threadPick \}\) : \{\}/)
+    expect(hops, 'every hop the pattern reads: one written another way is one it cannot judge').toEqual({
+      'src/web/routes/cloud-session-send.ts': 2, 'src/web/routes/cloud-send-direct.ts': 1, 'src/core/send-queue.ts': 1, 'src/core/send-queue-sweep.ts': 2,
+      'src/core/sessions/sent-without-leader.ts': 1, 'src/providers/daemon-bridge-relays.ts': 1,
+      'src/replica/write-port.ts': 1, 'src/replica/away-writes.ts': 1, 'src/replica/ws-writes.ts': 1,
+    })
+    // Every place his words arrive at the leader ends the thing they name.
+    expect(callCounts(/(?<!function )\bsaidInHoldBox\(/), 'an arrival of his words: what they name is over').toEqual({
+      'src/web/routes/session-send-v1.ts': 1, 'src/web/routes/session-chat.ts': 1, 'src/providers/daemon-connection.ts': 1, 'src/core/org/delivered-send-filing.ts': 1,
+    })
+  })
+
   it('every delivery that skips the leader is journaled for it, or says why not', () => {
     const callers = (re: RegExp, def: string) => { const { [def]: _d, ...rest } = callCounts(re); return rest }
     checkSkips(DIRECT_CALLS, callers(/\bdeliverDirectToHost\(/, 'src/core/sessions/direct-host-send.ts'), 'deliverDirectToHost')

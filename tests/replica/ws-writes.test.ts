@@ -67,7 +67,7 @@ function rig(opts: { lose?: (n: number) => boolean } = {}) {
   const request = async (cmd: string, params: Record<string, unknown>) => {
     calls.push({ cmd, params: JSON.parse(JSON.stringify(params)) })
     const r = cmd === 'follower.send'
-      ? await host.deliverHuman(JHOME, String(params.sid), params.text, params.messageId, { threadId: params.threadId, person: params.person })
+      ? await host.deliverHuman(JHOME, String(params.sid), params.text, params.messageId, { threadId: params.threadId, person: params.person, threadAsk: params.threadAsk, threadPick: params.threadPick })
       : { ok: false as const, error: { code: 'not_found', message: 'no such command here' } }
     n++
     if (opts.lose?.(n)) throw new Error('follower.send: timed out')
@@ -128,6 +128,13 @@ describe('a /ws session:send while the Mac is away', () => {
     const next = await rpc(ws, 'session:send', { sessionId: SID_A, message: 'And tag the build' }, 'op-ws-send-000002')
     expect(next).toMatchObject({ ok: true, payload: { messageId: 'qm-op-ws-send-000002' } })
     expect(r.delivered.map((d) => d.body)).toEqual(['Ship it after the drill', 'And tag the build'])
+  })
+
+  it('words in the box of a thing a close left him name that thing on the delivery record', async () => {
+    const r = rig()
+    const ws = await connect()
+    expect(await rpc(ws, 'session:send', { sessionId: SID_A, message: 'Ordered', threadAsk: 'hold-0a1b2c3d4e5f' }, 'op-ws-send-hold01')).toMatchObject({ ok: true })
+    expect(r.deliveries()).toEqual([expect.objectContaining({ words: 'Ordered', threadAsk: 'hold-0a1b2c3d4e5f' })])
   })
 
   /** His word as the session gets it: with the note of the card it came from (core/org/card-note.ts). */

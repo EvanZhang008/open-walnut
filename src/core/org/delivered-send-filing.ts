@@ -35,7 +35,7 @@ export interface DeliveredSend {
   threadId?: string;
   /** With it, the box of its card it was typed in (box-ref.ts): filed with that box, so it reads nothing more. */
   box?: import('./box-ref.js').BoxRef;
-  /** With it, what his press answers (box-ref.ts PressRef). */
+  /** What his press answers (box-ref.ts PressRef); with no thread, the thing a close left him whose box it was typed in (sessions/hold-box.ts). */
   press?: import('./box-ref.js').PressRef;
   /** When it was sent, on this leader's clock. */
   at: number;
@@ -86,6 +86,8 @@ export async function fileDeliveredSend(input: DeliveredSend): Promise<'filed' |
     if (onCard) readAnswer();
     return 'answered';
   }
+  // Typed in the box of a thing a close left him: that thing is over, as on the leader's own route.
+  if (!input.threadId) await (await import('../sessions/hold-box.js')).saidInHoldBox(task.id, { id: input.messageId, sessionId: input.sessionId, at: new Date(input.at).toISOString() }, input.press);
   // Words with pictures on a thread whose decision is open stayed a follow-up: the node is told why, once, quietly.
   const left = input.threadId && !input.box ? await (await import('./follow-up-answer.js')).picturesLeftDecision(task.id, input.threadId, words, input.pictures) : null;
   if (left) await (await import('./follow-up-answer.js')).tellPicturesLeftDecision(input.sessionId, input.messageId, left);

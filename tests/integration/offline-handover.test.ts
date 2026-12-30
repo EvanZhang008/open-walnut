@@ -417,6 +417,22 @@ describe('runOfflineHandover', () => {
     expect((await threads.readThreads(lead)).threads.flatMap((x) => x.messages).filter((m) => m.text === 'Order more posts')).toHaveLength(1)
   })
 
+  it('his words in the box of a thing a close left him, delivered by a host alone: that thing is over once the record drains', async () => {
+    const id = await newTask('Pear bed', { project: 'Orchard' })
+    const S = '0c4a2d11-0026-4026-8026-000000000026'
+    await createSessionRecord(S, id, 'Orchard', '/work', { host: 'devbox', title: 'Pear bed' })
+    const at = new Date(Date.now() - 120_000).toISOString(), box = 'hold-0a1b2c3d4e5f'
+    await updateTaskRaw(id, { result_report: { status: 'done', at, owed: { items: ['order the netting', 'oil the hinge'], ask: 'order the netting', at, by: 'test', item_ids: { 'order the netting': box, 'oil the hinge': 'hold-111111111111' } } } } as never)
+    let drained = 0
+    const send = async (cmd: string) => {
+      if (cmd !== 'offline.drain') return { ok: true, remaining: 0 }
+      if (drained++) return { ok: true, records: [] }
+      return { ok: true, records: [{ seq: 1, at: Date.now() - 60_000, kind: 'delivery', fromSessionId: '', toSessionId: S, messageId: 'qm-alone-pear1', person: true, words: 'Ordered', threadAsk: box }], more: false }
+    }
+    await runOfflineHandover({ hostKey: 'devbox', send } as never)
+    expect((await task(id)).result_report?.owed).toMatchObject({ items: ['oil the hinge'], ended: [{ item: 'order the netting', by: 'human', row: 'qm-alone-pear1' }] })
+  })
+
   it("a host's replayed delivery is the program's by the sender it recorded, complete or not", async () => {
     // core/sessions/plugin-run.ts programRunDelivery: `external` (a job online) is the program's in any
     // program run; no sender and no person's mark ('', a job's follower.send) is the program's in a

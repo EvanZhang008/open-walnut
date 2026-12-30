@@ -181,6 +181,13 @@ describe('a send the host took is filed in the Mac\'s Threads when it drains', (
     expect(journaled()).toEqual([expect.objectContaining({ messageId: 'qm-mobile-j7', text: 'Yes, plant it', ...press })])
   })
 
+  it('from the box of a thing a close left him, which names no thread: the record names that thing', async () => {
+    const box = { threadAsk: 'hold-0a1b2c3d4e5f' }
+    expect((await send({ text: 'Ordered', messageId: 'qm-mobile-j8', ...box })).status).toBe(202)
+    expect(journaled()).toEqual([expect.objectContaining({ messageId: 'qm-mobile-j8', text: 'Ordered', ...box })])
+    expect('threadId' in journaled()[0]!).toBe(false)
+  })
+
   it('taken (202) with pictures: the record counts them, which its words do not name (the host saved them)', async () => {
     const png = { data: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAC0lEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', mediaType: 'image/png' }
     const r = await send({ text: 'this one', messageId: 'qm-mobile-j6', threadId: 'th-0a1b2c3d4e5f', images: [png, png] })

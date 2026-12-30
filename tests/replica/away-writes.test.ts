@@ -64,7 +64,7 @@ function rig(delivered: string[] = [], opts: { journal?: Partial<OfflineJournalD
   ] })
   const reqLink = async (_cmd: string, params: Record<string, unknown>) => {
     const r = _cmd === 'follower.op' ? host.handleFollower(JHOME, params as never)
-      : _cmd === 'follower.send' ? await host.deliverHuman(JHOME, String(params.sid), params.text, params.messageId, { threadId: params.threadId, person: params.person })
+      : _cmd === 'follower.send' ? await host.deliverHuman(JHOME, String(params.sid), params.text, params.messageId, { threadId: params.threadId, person: params.person, threadAsk: params.threadAsk, threadPick: params.threadPick })
       : { ok: false as const, error: { code: 'not_found', message: 'no such command here' } }
     return r.ok ? { ok: true, ...r.result } : { ok: false, error: r.error.message, errorKind: r.error.code, ...(r.error.detail !== undefined ? { detail: r.error.detail } : {}) }
   }
@@ -239,6 +239,17 @@ describe('away routes: what a person\'s write becomes', () => {
     const third = r.records().filter((x) => x.kind === 'delivery')[2] as Record<string, unknown>
     expect(delivered[2]).toBe('an agent wrote this')
     expect('words' in third).toBe(false)
+  })
+
+  it('words in the box of a thing a close left him, sent away: the delivery record names that thing, with no thread', async () => {
+    const delivered: string[] = []
+    const r = rig(delivered)
+    const HOLD = { threadAsk: 'hold-0a1b2c3d4e5f', threadPick: 'Ordered' }
+    expect((await request(r.app).post(`/api/v1/sessions/${SID_A}/messages`).set(auth).send({ text: 'Ordered', ...HOLD })).status).toBe(202)
+    expect(delivered).toEqual(['Ordered'])
+    const [rec] = r.records().filter((x) => x.kind === 'delivery') as Array<Record<string, unknown>>
+    expect(rec).toMatchObject({ words: 'Ordered', person: true, ...HOLD })
+    expect('threadId' in rec!).toBe(false)
   })
 
   it('a send to this host\'s session goes to the daemon; to a Mac session it needs the Mac; a Board post journals', async () => {

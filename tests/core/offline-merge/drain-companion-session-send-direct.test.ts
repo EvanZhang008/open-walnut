@@ -23,6 +23,7 @@
  *   - no log row carries his words;
  *   - a plugin's program run he wrote to is his from then on, and one complete when he wrote works
  *     again (sessions/person-delivery.ts); a record without the mark leaves it the program's;
+ *   - words typed in the box of a thing a close left him end that thing, at the time he sent them (sessions/hold-box.ts);
  *   - a Follow up on a thread holding a live decision letter answers it once with his words (it no
  *     longer waits on him, its turn names the delivery the words had), nothing is delivered, nothing
  *     is filed as a follow-up, and a redrain is the same answer (org/follow-up-answer.ts).
@@ -637,6 +638,23 @@ describe('a send the companion delivered without the Mac, filed when the Mac dra
     } finally {
       await mac.config.updateConfig({ experimental: { letters_as_threads: false, threads_one_card: false } } as never)
     }
+  })
+
+  it('typed in the box of a thing a close left him: that thing alone is over, and his words are known by when he sent them', async () => {
+    const box = 'hold-0a1b2c3d4e5f', madeAt = Date.now() - 120_000
+    await mac.tasks.updateTaskRaw(workerId, { result_report: { status: 'done', at: iso(madeAt - 60_000), owed: { items: ['order the netting', 'oil the hinge'], ask: 'order the netting', at: iso(madeAt - 60_000), by: 'test', item_ids: { 'order the netting': box, 'oil the hinge': 'hold-111111111111' } } } } as never)
+    // The Mac heard him write in this session since: that stays the newest it knows.
+    const since = { at: iso(madeAt + 60_000), row: 'qm-later', chat: true as const }
+    await mac.sessions.updateSessionRecord(WORKER_SID, { humanInputAt: since.at, chatInputAt: since.at, personInputs: [since] })
+    await companion.sent.noteSentWithoutLeader({ sessionId: WORKER_SID, messageId: 'qm-mobile-sd0000000040', text: 'Ordered, it comes on Thursday', threadAsk: box, madeAt, how: 'direct', person: true })
+    expect(await mac.drain.drainCompanionJournalNow()).toMatchObject({ failed: 0 })
+    const owed = (await mac.tasks.getTask(workerId)).result_report!.owed!
+    expect(owed.items).toEqual(['oil the hinge'])
+    expect(owed.ended).toEqual([expect.objectContaining({ item: 'order the netting', by: 'human', row: 'qm-mobile-sd0000000040' })])
+    const inputs = (await mac.sessions.getSessionByClaudeId(WORKER_SID))!.personInputs!
+    expect(inputs).toEqual([{ at: expect.any(String), row: 'qm-mobile-sd0000000040', chat: true, to: box }, since])
+    expect(Math.abs(Date.parse(inputs[0]!.at) - madeAt)).toBeLessThan(5_000) // wall-clock-ok: the stamp is madeAt moved by the measured clock offset, not a span
+    expect(delivered.sends).toEqual([])
   })
 
   it('an older Mac (its drain does not name the kind) gets no record', async () => {

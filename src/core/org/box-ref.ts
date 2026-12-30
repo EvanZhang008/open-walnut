@@ -143,7 +143,8 @@ export function boxOfWire(x: BoxWireIn): BoxRef | undefined {
  * still drew the question before sent "Oak", and it was stored as his answer to the one that had taken its place). On the wire
  * `threadAsk` and `threadPick`, beside `threadId`; a hop that drops them leaves the words, read as an older page's are.
  * `drewTo` as a box's (BoxRef), in the same field of the wire.
- * With no `threadId`, `threadAsk` names a thing a task's close left him, by the id of its box (sessions/hold-box.ts).
+ * With no `threadId`, `threadAsk` names a thing a task's close left him, by the id of its box (sessions/hold-box.ts); every hop
+ * carries it on (holdWire), and one that drops it leaves that thing waiting for him, answered or not.
  */
 export interface PressRef { ask: string; pick?: string; drewTo?: string }
 export interface PressWire { threadAsk?: string; threadPick?: string; threadDrewTo?: string }
@@ -159,6 +160,8 @@ export const pressWire = (p: PressRef | undefined): PressWire => (p ? { threadAs
 export const pressOfWire = (x: PressWireIn): PressRef | undefined => (x ? pressRefOf(x.threadAsk, x.threadPick, x.threadDrewTo) : undefined);
 /** All a Follow up says beside its thread, box and press, from one frame or record onto the next. Pure. */
 export const followUpWire = (x: BoxWireIn & PressWireIn): BoxWire & PressWire => ({ ...boxWire(boxOfWire(x)), ...pressWire(pressOfWire(x)) });
+/** What a send that names no thread says: the thing a close left him whose box it was typed in, from one frame or record onto the next ({} for the chat). Pure. */
+export const holdWire = (x: PressWireIn): PressWire => pressWire(pressOfWire(x));
 
 /**
  * One entry his card drew at his press. No server reads such a list any more: his answer to a decision

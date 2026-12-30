@@ -23,7 +23,7 @@ import type { PortAnswer, WritePort } from './write-port.js'
 import { leaderWords } from '../core/replication/needs-leader.js'
 import { followUpThreadOf } from '../core/org/thread-follow-up-intent.js'
 import { socketIsPerson } from '../core/sessions/send-sent-by.js'
-import { threadBoxOf } from '../core/org/box-ref.js'
+import { holdWire, threadBoxOf } from '../core/org/box-ref.js'
 import { ambientTestRun } from '../core/test-run.js'
 
 const TRIES = 3
@@ -120,7 +120,7 @@ export function wsWrites(deps: WsWritesDeps): (method: string, payload: unknown,
         }
         // The person's own socket, no browser under automation (send-sent-by.ts): only then kept as his words.
         const person = socketIsPerson()
-        const sent = await deps.port.send(w, sid, text, messageId, { ...(threadId ? { threadId, ...threadBoxOf(p) } : {}), ...(person ? { person } : {}) })
+        const sent = await deps.port.send(w, sid, text, messageId, { ...(threadId ? { threadId, ...threadBoxOf(p) } : threadBoxOf(holdWire(p))), ...(person ? { person } : {}) })
         // It may have gone in, or the leader is back this second: the page asks the leader again, which knows the same send.
         if (key && !sent.answered && UNSURE.has(String((sent.body.error as { code?: unknown } | undefined)?.code))) throw new Error('needs_leader: needs_mac')
         const answer = rpcResult(sent)

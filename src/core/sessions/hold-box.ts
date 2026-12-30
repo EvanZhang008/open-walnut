@@ -28,8 +28,11 @@ function itemsOfBox(cur: Pick<Task, 'result_report' | 'status_report'>, ask: str
   return item !== undefined ? [item] : asksByName(r, ask) ? heldItems(openOwed(cur.result_report), { ask: r.ask, id: r.ask_id }) : [];
 }
 
-/** He sent `row` from the box `press` names: when that is an item `taskId` left him, it is over. Called once the words are queued. Never throws. */
-export async function saidInHoldBox(taskId: string | undefined, sent: { id: string; sessionId: string }, press: PressRef | undefined): Promise<boolean> {
+/**
+ * He sent `row` from the box `press` names: when that is an item `taskId` left him, it is over. Called once the words are queued,
+ * or, where the session had them without this leader, when it hears of them (`at`: when he sent them). Never throws.
+ */
+export async function saidInHoldBox(taskId: string | undefined, sent: { id: string; sessionId: string; at?: string }, press: PressRef | undefined): Promise<boolean> {
   if (!taskId || !press) return false;
   try {
     const { getTask, updateTaskRaw } = await import('../task-manager.js');
@@ -40,7 +43,7 @@ export async function saidInHoldBox(taskId: string | undefined, sent: { id: stri
       return next.result_report ? next : null;
     }, { emitEvent: true, source: 'status-report' });
     // Over already, answered on another page: the words are to it all the same, never to a question asked since.
-    await inputSpeaksTo(sent.sessionId, sent.id, press.ask, at);
+    await inputSpeaksTo(sent.sessionId, sent.id, press.ask, sent.at ?? at);
     return changed;
   } catch (err) {
     failed('words in the box of a thing a close left him ended nothing', { taskId, messageId: sent.id })(err);

@@ -388,3 +388,41 @@ describe('the box of the card it was typed in rides with the thread', () => {
     expect(journaled()[0]).toMatchObject({ threadId: THREAD, ...BOX, how: 'direct' })
   })
 })
+
+// core/sessions/hold-box.ts: his words in the box of a thing a close left him name that thing (`threadAsk`) and no thread. The id
+// rides every way to the leader, which ends that thing alone; dropped on one of them, the thing he answered waits for him still.
+describe('the box of a thing a close left him, which names no thread', () => {
+  const HOLD = { threadAsk: 'hold-0a1b2c3d4e5f', threadPick: 'Ordered' }
+  const only = (x: Record<string, unknown>) => ({ threadAsk: x.threadAsk, threadPick: x.threadPick, thread: 'threadId' in x, person: x.person })
+  const NAMED = { ...HOLD, thread: false, person: true }
+  it('relayed at once: the frame names it', async () => {
+    leaderTakes()
+    expect((await post({ text: 'Ordered', messageId: 'qm-mobile-fuh000000001', ...HOLD })).status).toBe(202)
+    expect(frames().map(only)).toEqual([NAMED])
+  })
+  it('held: banked with it, and the sweep\'s relay names it', async () => {
+    bridgeRequestMock.mockRejectedValue(new BridgeOfflineError('devbox'))
+    expect((await post({ text: 'Ordered', messageId: 'qm-mobile-fuh000000002', ...HOLD })).body.queued).toBe(true)
+    expect((await listBankedSends()).map((r) => only(r as never))).toEqual([NAMED])
+    leaderTakes()
+    bridgeRequestMock.mockClear()
+    await flushSendQueue()
+    expect(frames().map(only)).toEqual([NAMED])
+  })
+  it('delivered directly, by the route and by the sweep: the record for the leader names it, and the session gets his words alone', async () => {
+    hostWithoutLeader()
+    expect((await post({ text: 'Ordered', messageId: 'qm-mobile-fuh000000003', ...HOLD })).status).toBe(202)
+    bridgeRequestMock.mockReset()
+    bridgeRequestMock.mockRejectedValue(new BridgeOfflineError('devbox'))
+    expect((await post({ text: 'Oiled', messageId: 'qm-mobile-fuh000000004', ...HOLD })).body.queued).toBe(true)
+    hostWithoutLeader()
+    await flushSendQueue()
+    expect(directSends()).toEqual(['Oiled'])
+    expect(journaled().map((r) => [r.text, only(r)])).toEqual([['Ordered', NAMED], ['Oiled', NAMED]])
+  })
+  it('an agent\'s send names nothing of his', async () => {
+    leaderTakes()
+    await request(createApp()).post(`/api/v1/sessions/${SID}/messages`).set('x-walnut-caller-sid', 'aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa').send({ text: 'Ordered', messageId: 'qm-mobile-fuh000000005', ...HOLD })
+    expect(frames().map((x) => 'threadAsk' in x)).toEqual([false])
+  })
+})

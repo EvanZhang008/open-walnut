@@ -473,7 +473,7 @@ export function createWritePort(deps: WritePortDeps): WritePort {
       // A session this host judges: its runner watches the CLI before the line goes in (host-judged-lines.ts).
       await attachJudgeFirst(sid, 'write-port.send')
       // The person's words and the Follow up's thread ride the daemon's record of it, for the leader's Threads (an older daemon drops both).
-      const r = await w.call('follower.send', { sid, text: body, messageId: sendMessageId(messageId, w.opId), ...(opts?.threadId ? { threadId: opts.threadId, ...boxWire(opts.threadBox), ...pressWire(opts.threadPress) } : {}), ...(opts?.person ? { person: true } : {}), ...(opts?.handOff ? { handOff: opts.handOff, handOffFrom: opts.handOff.by } : {}) })
+      const r = await w.call('follower.send', { sid, text: body, messageId: sendMessageId(messageId, w.opId), ...(opts?.threadId ? { threadId: opts.threadId, ...boxWire(opts.threadBox), ...pressWire(opts.threadPress) } : pressWire(opts?.threadPress)), ...(opts?.person ? { person: true } : {}), ...(opts?.handOff ? { handOff: opts.handOff, handOffFrom: opts.handOff.by } : {}) })
       if (r.kind === 'answered') return { answered: true }
       if (r.kind === 'refused') return refusalAnswer(r.code, r.message, r.detail, r.retryAfterMs)
       log('info', 'replica: a message went to a session on this host while the Mac is away', { sessionId: sid, messageId: r.reply.messageId, opId: w.opId })

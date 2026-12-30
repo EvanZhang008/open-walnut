@@ -21,6 +21,7 @@ import { WALNUT_HOME } from '../../src/constants.js'
 import { startServer, stopServer } from '../../src/web/server.js'
 import { getTask, listTasks, updateTask, updateTaskRaw } from '../../src/core/task-manager.js'
 import { sessionRunner } from '../../src/providers/claude-code-session.js'
+import { DaemonConnection } from '../../src/providers/daemon-connection.js'
 import { createSessionRecord, updateSessionRecord } from '../../src/core/session-tracker.js'
 import { askThreadsNow } from '../../src/core/org/keeps-threads.js'
 import { eachMessageRead } from '../../src/core/org/reads-nothing.js'
@@ -260,7 +261,25 @@ describe('the box of one held thing', () => {
     expect(new Set(await onHim(parsnip))).toEqual(new Set([`${LEFT}${NETTING}`, ...(named ? [] : [D.ask])]))
     expect(new Set(await owes(parsnip))).toEqual(new Set([`[WAIT] You: ${NETTING}`, ...(named ? [] : [D.ask])]))
   })
-  it('words with no id, as an older page and the phone send them, end nothing of the hold', async () => {
+  it('words from the phone through the cloud companion end the thing they name, and only where the frame says they are his', async () => {
+    const fennel = await twoSteps('Fennel')
+    const box = (await items(fennel)).find((a) => a.summary.includes(NETTING))!.hold!
+    const relay = async (messageId: string, frame: object): Promise<void> => {
+      const conn = new DaemonConnection('__local__', null), sent: unknown[] = []
+      Object.assign(conn, { send: async (_cmd: string, params: unknown) => { sent.push(params); return { ok: true } } })
+      await (conn as unknown as { handleMessageRequest(e: object): Promise<void> }).handleMessageRequest({ ev: 'message-request', relayId: 1, sessionId: fennel.sid, message: 'Ordered, it comes on Thursday.', messageId, ...frame })
+      expect(sent).toEqual([expect.objectContaining({ result: { messageId } })])
+    }
+    await relay('qm-mobile-hold0001', { threadAsk: box })
+    await relay('qm-mobile-hold0002', { person: true })
+    expect(await owes(fennel)).toHaveLength(2)
+    await relay('qm-mobile-hold0003', { person: true, threadAsk: box })
+    expect(await owes(fennel)).toEqual(['[WAIT] You: oil the hinge'])
+    await allPasses(fennel)
+    expect(await onHim(fennel)).toEqual([expect.stringContaining('oil the hinge')])
+    await vi.waitFor(async () => expect((await getSessionByClaudeId(fennel.sid))?.personInputs?.filter((i) => i.row === 'qm-mobile-hold0003')).toEqual([expect.objectContaining({ to: box, chat: true })]), SOON)
+  })
+  it('words with no id, as an older page and an older phone send them, end nothing of the hold', async () => {
     const chives = await twoSteps('Chives')
     await send(chives, `Answer to "${LEFT}${NETTING}": Ordered.`)
     await works(chives)
