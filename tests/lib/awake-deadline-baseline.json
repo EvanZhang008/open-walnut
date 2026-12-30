@@ -121,8 +121,6 @@
   "src/integrations/calendar/caldav/net-policy.ts": 1,
   "src/integrations/calendar/source-set.ts": 1,
   "src/integrations/cloud-bridge-config.ts": 3,
-  "src/integrations/git-bundle-client.ts": 1,
-  "src/integrations/git-compaction-chain.ts": 1,
   "src/integrations/git-compaction.ts": 1,
   "src/integrations/mail-imap/client.ts": 1,
   "src/integrations/mail/contract.ts": 1,

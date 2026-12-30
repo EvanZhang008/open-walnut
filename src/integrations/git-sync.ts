@@ -55,6 +55,7 @@ import {
   type StagePlan,
 } from './git-sync-large-files.js';
 import { removeTreeSync } from '../utils/remove-tree.js';
+import { setAwakeTimeout } from '../lib/awake-deadline.js';
 
 export interface SyncStatus {
   initialized: boolean;
@@ -339,6 +340,10 @@ export async function execGitGroup(
     cwd: string; timeout: number; env?: NodeJS.ProcessEnv;
     /** Asked every few seconds while it runs: a reason to stop it now, the way the timeout does (GitStopped). */
     stopWhen?: { ask: () => Promise<string | null>; everyMs: number };
+    /** Maintenance nobody waits on: its time is awake time with no wall clock ceiling (lib/awake-deadline.ts). */
+    background?: boolean;
+    /** Told the group's leader, which outlives this server when it stops. */
+    onStart?: (pid: number) => void;
   },
 ): Promise<string> {
   return new Promise<string>((resolve, reject) => {
@@ -357,6 +362,8 @@ export async function execGitGroup(
       stdio: ['ignore', 'pipe', 'pipe'],
     });
     trackOwnGit(opts.cwd, child);
+    // The pid is known from 'spawn' on (lib/spawn-off-thread.ts).
+    if (opts.onStart) child.once('spawn', () => { if (child.pid) opts.onStart!(child.pid); });
 
     let stdout = '';
     let stderr = '';
@@ -377,10 +384,12 @@ export async function execGitGroup(
       killGroup('SIGTERM');
       setTimeout(() => killGroup('SIGKILL'), KILL_GRACE_MS).unref?.();
     };
-    const timer = setTimeout(() => {
+    // Awake time: on 2026-12-30 a repack was killed at "30 minutes" of which a Mac with its lid shut
+    // had been awake 31 seconds, and its work was lost. A machine asleep runs no git.
+    const timer = setAwakeTimeout(() => {
       timedOut = true;
       end();
-    }, opts.timeout);
+    }, opts.timeout, { wallCeiling: !opts.background });
     timer.unref?.();
     const watch = opts.stopWhen && setInterval(() => {
       void opts.stopWhen!.ask().then((why) => {
@@ -392,13 +401,13 @@ export async function execGitGroup(
     watch?.unref?.();
 
     child.on('error', (err) => {
-      clearTimeout(timer);
+      timer.clear();
       clearInterval(watch);
       reject(err);
     });
 
     child.on('close', (code) => {
-      clearTimeout(timer);
+      timer.clear();
       clearInterval(watch);
       if (stopped && code !== 0) {
         reject(new GitStopped(stopped));
@@ -418,7 +427,7 @@ export class GitStopped extends Error {}
 
 export async function execGitArgsGroup(
   args: string[],
-  opts: { cwd: string; timeout: number; env?: NodeJS.ProcessEnv; /** Written to git's stdin, which is closed otherwise. */ input?: string; holdsNoLock?: boolean; nice?: boolean },
+  opts: { cwd: string; timeout: number; env?: NodeJS.ProcessEnv; /** Written to git's stdin, which is closed otherwise. */ input?: string; holdsNoLock?: boolean; nice?: boolean; background?: boolean },
 ): Promise<string> {
   const { code, stdout, stderr } = await execGitArgsStatus(args, opts);
   if (code === 0) return stdout.trim();
@@ -438,6 +447,8 @@ export async function execGitArgsStatus(
     holdsNoLock?: boolean;
     /** Long background work: `nice -n 10`, as git-maintenance.ts runs its own. */
     nice?: boolean;
+    /** As execGitGroup's. */
+    background?: boolean;
   },
 ): Promise<{ code: number; stdout: string; stderr: string }> {
   const { code, stdout, stderr } = await execGitArgsRaw(args, opts);
@@ -451,7 +462,7 @@ export async function execGitArgsStatus(
  */
 export async function execGitArgsRaw(
   args: string[],
-  opts: { cwd: string; timeout: number; env?: NodeJS.ProcessEnv; input?: string; stdoutFd?: number; holdsNoLock?: boolean; nice?: boolean },
+  opts: { cwd: string; timeout: number; env?: NodeJS.ProcessEnv; input?: string; stdoutFd?: number; holdsNoLock?: boolean; nice?: boolean; background?: boolean },
 ): Promise<{ code: number; stdout: Buffer; stderr: string }> {
   return new Promise((resolve, reject) => {
     refuseGitInQuiet(opts.cwd, args);
@@ -480,19 +491,19 @@ export async function execGitArgsRaw(
     const killGroup = (signal: NodeJS.Signals): void => {
       killChildGroup(child, signal);
     };
-    const timer = setTimeout(() => {
+    const timer = setAwakeTimeout(() => {
       timedOut = true;
       killGroup('SIGTERM');
       setTimeout(() => killGroup('SIGKILL'), KILL_GRACE_MS).unref?.();
-    }, opts.timeout);
+    }, opts.timeout, { wallCeiling: !opts.background });
     timer.unref?.();
 
     child.on('error', (error) => {
-      clearTimeout(timer);
+      timer.clear();
       reject(error);
     });
     child.on('close', (code) => {
-      clearTimeout(timer);
+      timer.clear();
       if (timedOut) reject(new Error(`git timed out after ${opts.timeout}ms (process group killed)`));
       else resolve({ code: code ?? -1, stdout: Buffer.concat(chunks), stderr });
     });

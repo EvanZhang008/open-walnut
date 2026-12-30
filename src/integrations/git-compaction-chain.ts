@@ -19,6 +19,7 @@ import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { gitChildEnv } from '../lib/git-env.js';
 import { removeTree } from '../utils/remove-tree.js';
+import { setAwakeTimeout } from '../lib/awake-deadline.js';
 
 export interface ChainCommit {
   hash: string;
@@ -36,16 +37,16 @@ function gitOut(repoDir: string, args: string[], input?: string): Promise<string
     const out: Buffer[] = [];
     let size = 0;
     let err = '';
-    const timer = setTimeout(() => { child.kill('SIGKILL'); reject(new Error(`git ${args[0]} timed out`)); }, 600_000);
+    const timer = setAwakeTimeout(() => { child.kill('SIGKILL'); reject(new Error(`git ${args[0]} timed out`)); }, 600_000);
     child.stdout.on('data', (c: Buffer) => {
       size += c.length;
       if (size > BIG) { child.kill('SIGKILL'); return; }
       out.push(c);
     });
     child.stderr.on('data', (c: Buffer) => { err = (err + c.toString('utf-8')).slice(-2000); });
-    child.on('error', (e) => { clearTimeout(timer); reject(e); });
+    child.on('error', (e) => { timer.clear(); reject(e); });
     child.on('close', (code) => {
-      clearTimeout(timer);
+      timer.clear();
       if (code === 0 && size <= BIG) resolve(Buffer.concat(out).toString('utf-8'));
       else reject(new Error(`git ${args.join(' ')} exited ${code}: ${err.trim()}`));
     });

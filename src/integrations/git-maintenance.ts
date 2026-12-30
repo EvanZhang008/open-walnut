@@ -31,6 +31,11 @@
  * SIZE_TRIGGER_BYTES (size trigger — same philosophy as checkRepoSize, but
  * acting instead of just warning).
  *
+ * How much a gc rewrites: the big pack is old history that hardly changes, so the weekly gc leaves it
+ * as it is and joins only the packs beside it (`gc --keep-largest-pack`). Then it asks git what the
+ * repo still holds, and only when a good part of the packs is dead is the big one written anew, on
+ * its own ('dead'). On 2026-12-30 the weekly gc of a Mac wrote 5.5 GB of which all but 1% was alive.
+ *
  * Disk room: a gc writes the new pack beside the old ones, so it starts only when the disk can hold
  * both (git-repack-room.ts). One that cannot start is remembered in the marker (`waiting`), with
  * its reason, and looked at again every hour until it ran. What frees space without rewriting the
@@ -60,7 +65,7 @@ import { hasCapability } from '../core/capabilities.js';
 import type { DiskReservation, ReserveResult } from '../core/disk-reserve.js';
 import { ensureHubGcHook } from './git-hub-gc.js';
 import { estimateLooseBytes, freeLooseSpace } from './git-loose-space.js';
-import { BRAKE_POLL_MS, GC_TIMEOUT_MS, packBytesToRewrite, liveGc, packWriterAt, reachableBytes, readDisk, repackBrake, reserveForRepack, type ReadDisk } from './git-repack-room.js';
+import { BRAKE_POLL_MS, GC_TIMEOUT_MS, execRepack, gcPacks, packBytesToRewrite, liveGc, packWriterAt, reachableBytes, readDisk, repackBrake, reserveForRepack, type ReadDisk } from './git-repack-room.js';
 import { removeTreeSync } from '../utils/remove-tree.js';
 
 /** Run at most once per this many days (unless the size trigger fires). */
@@ -90,6 +95,10 @@ export const COMPACTION_BACKUP_MAX_AGE_DAYS = 7;
  * one of them killed at the 30-minute budget, leaving 856MB of tmp_pack).
  */
 export const SIZE_REGROWTH_RATIO = 1.1;
+/** Packs smaller than this together are simply rewritten whole: seconds, and one pack is the better repo. */
+export const SMALL_PACKS_BYTES = 512 * 1024 * 1024;
+/** The dead share of the packs from which writing the big one anew is worth its time and disk. */
+export const DEAD_SHARE = 0.25;
 /** How often the scheduler re-evaluates whether maintenance is due. */
 const CHECK_INTERVAL_MS = 24 * 60 * 60 * 1000;
 /** How often a gc that waits for free disk space is looked at again. */
@@ -114,7 +123,7 @@ const GC_DONE_FILE = 'walnut-gc-done';
 export const REWRITE_MAINTENANCE_DELAY_MS = 60_000;
 
 /** The reasons that end in a gc; 'loose' does not (freeLooseSpace). */
-const GC_REASONS = ['interval', 'size', 'debris', 'backup', 'rewrite', 'forced'] as const;
+const GC_REASONS = ['interval', 'size', 'debris', 'backup', 'rewrite', 'dead', 'forced'] as const;
 type GcReason = (typeof GC_REASONS)[number];
 export type MaintenanceReason = GcReason | 'loose';
 
@@ -239,6 +248,8 @@ export interface LastRun {
   packBytesAfter?: number;
   /** Last run that failed or was killed at its budget; undefined when the last run succeeded. */
   failedAt?: number;
+  /** The last gc left the big pack alone, and what is dead in it is still to be measured (measureDead). */
+  unmeasured?: true;
   /** A gc that is due and has not started for want of disk space. Gone once one started. */
   waiting?: WaitingGc;
 }
@@ -271,7 +282,7 @@ export function readLastRun(gitDir: string): LastRun {
   try { done = fs.readFileSync(path.join(gitDir, GC_DONE_FILE), 'utf-8').trim().split(' ').map(Number); } catch { /* none yet */ }
   const [startedAt = 0, endedSec = 0] = done;
   if (!(endedSec * 1000 > last.at)) return last;
-  return { at: endedSec * 1000, packBytesAfter: packBytesToRewrite(gitDir), waiting: waitingSince(last, startedAt) };
+  return { at: endedSec * 1000, packBytesAfter: packBytesToRewrite(gitDir), unmeasured: true, waiting: waitingSince(last, startedAt) };
 }
 
 /** A wait noted after a gc started is not answered by it: it had already counted what is dead. */
@@ -283,12 +294,13 @@ function readMarker(gitDir: string): LastRun {
   try {
     const raw = fs.readFileSync(path.join(gitDir, LAST_RUN_FILE), 'utf-8').trim();
     if (raw.startsWith('{')) {
-      const parsed = JSON.parse(raw) as { at?: unknown; packBytesAfter?: unknown; failedAt?: unknown; waiting?: unknown };
+      const parsed = JSON.parse(raw) as { at?: unknown; packBytesAfter?: unknown; failedAt?: unknown; unmeasured?: unknown; waiting?: unknown };
       const at = typeof parsed.at === 'number' ? parsed.at : Date.parse(String(parsed.at));
       return {
         at: Number.isFinite(at) ? at : 0,
         packBytesAfter: typeof parsed.packBytesAfter === 'number' ? parsed.packBytesAfter : undefined,
         failedAt: typeof parsed.failedAt === 'number' ? parsed.failedAt : undefined,
+        unmeasured: parsed.unmeasured === true ? true : undefined,
         waiting: readWaiting(parsed.waiting),
       };
     }
@@ -404,8 +416,9 @@ export function maintenanceDue(
   opts: { afterRewrite?: boolean } = {},
 ): GcReason | null {
   const last = readLastRun(gitDir);
-  // Due until it ran, whatever made it due then.
-  if (last.waiting) return last.waiting.reason;
+  // Due until it ran, whatever made it due then. A rewrite of the big pack that waits for room holds
+  // up none of the others, which need far less.
+  if (last.waiting && last.waiting.reason !== 'dead') return last.waiting.reason;
   // Finished packs only: the temp file of another git's repack is no growth (2026-12-23: an orphan's
   // read as 'size' and started a second gc beside it).
   const pack = packBytesToRewrite(gitDir);
@@ -418,7 +431,7 @@ export function maintenanceDue(
   if (staleCompactionBackups(gitDir, now).length > 0 && !recentlyFailed) return 'backup';
   if (opts.afterRewrite && !recentlyFailed) return 'rewrite';
   if (now - last.at >= MAINTENANCE_INTERVAL_DAYS * 86_400_000) return 'interval';
-  return null;
+  return last.waiting?.reason ?? null;
 }
 
 function hasPackWithoutIndex(gitDir: string): boolean {
@@ -443,22 +456,53 @@ function hasPackWithoutIndex(gitDir: string): boolean {
  *  - `gc.cruftPacks` (the default since git 2.41): dead objects too young to prune go into one pack.
  *    Before, each became a loose file of its own, 20 to 40 times its packed size. Left at git's own
  *    default beside a pack with no index (a git killed between the two files): 2.37 to 2.40 fail on it.
+ *  - `keepBig`: the largest pack stays as it is (--keep-largest-pack).
  *  - reflog expiry via config: unreachable reflog entries (the adopted-away
  *    pre-compaction chain) age out after a day instead of git's default 30/90.
  */
-async function runGc(repoDir: string, gitDir: string, read: ReadDisk | undefined, brakePollMs: number, startedAt: number): Promise<void> {
+async function runGc(repoDir: string, gitDir: string, read: ReadDisk | undefined, brakePollMs: number, startedAt: number, keepBig: boolean, room: DiskReservation | null): Promise<void> {
   const doneFile = path.resolve(gitDir, GC_DONE_FILE).replaceAll("'", `'\\''`);
   const ask = repackBrake(gitDir, await (read ?? readDisk)(gitDir), read);
-  await execGitGroup(
+  await execRepack(
     'nice -n 10 git '
     + `-c gc.autoDetach=false ${hasPackWithoutIndex(gitDir) ? '' : '-c gc.cruftPacks=true '}`
-    + '-c pack.threads=1 -c pack.windowMemory=256m '
+    + '-c pack.threads=1 -c pack.windowMemory=256m -c gc.bigPackThreshold=0 '
     + '-c gc.reflogExpire=7.days.ago -c gc.reflogExpireUnreachable=1.day.ago '
-    + 'gc --prune=1.hour.ago --quiet'
+    + `gc --prune=1.hour.ago --quiet${keepBig ? ' --keep-largest-pack' : ''}`
     // The gc's own exit code is the answer; a done file a full disk refuses costs nothing.
     + `; code=$?; [ $code -ne 0 ] || echo "${startedAt} $(date +%s)" > '${doneFile}'; exit $code`,
-    { cwd: repoDir, timeout: GC_TIMEOUT_MS, stopWhen: { ask, everyMs: brakePollMs } },
+    repoDir, room, { ask, everyMs: brakePollMs },
   );
+}
+
+/**
+ * Whether this gc writes every pack anew, or leaves the big one as it is. Never while a pack of dead
+ * objects is the largest: git before 2.41 takes that for the one to keep, and it would never go.
+ */
+function rewritesAll(gitDir: string, due: MaintenanceReason, smallPacksBytes: number): boolean {
+  const packs = gcPacks(gitDir);
+  return due === 'dead' || due === 'forced' || packs[0]?.cruft === true || livePackBytes(gitDir) < smallPacksBytes;
+}
+
+const livePackBytes = (gitDir: string): number => gcPacks(gitDir).reduce((n, p) => n + (p.cruft ? 0 : p.bytes), 0);
+
+/**
+ * After a gc that left the big pack alone, what is dead is in there: worth a rewrite ('dead', its own
+ * pass at the next look, with its own room and its own sync pause) or not. The marker says it is still
+ * to be asked until git answered, so a restart in between loses nothing.
+ */
+async function measureDead(repoDir: string, gitDir: string): Promise<void> {
+  const packed = livePackBytes(gitDir);
+  const alive = await reachableBytes(repoDir, gitDir, []);
+  log.git.info('git-maintenance measured the packs', { repo: repoDir, packedBytes: packed, aliveBytes: alive });
+  if (alive === null) return;
+  const last = readLastRun(gitDir);
+  const before = last.waiting?.reason === 'dead' ? last.waiting : undefined;
+  // A git that cannot say rewrites, as it did before.
+  const dead = alive === 'cannot' || packed - alive >= packed * DEAD_SHARE;
+  const measured = alive === 'cannot' ? {} : { measuredAt: Date.now(), reachableBytes: alive };
+  const waiting: WaitingGc | undefined = dead ? { ...(before ?? { since: Date.now(), reason: 'dead' }), ...measured } : undefined;
+  writeLastRun(gitDir, { ...last, unmeasured: undefined, waiting: last.waiting && !before ? last.waiting : waiting });
 }
 
 /**
@@ -554,7 +598,7 @@ export function sweepKilledGcPacks(gitDir: string, before: Set<string>): number 
  * once a day, without deleting anything for it.
  */
 async function reserveForGc(
-  repoDir: string, gitDir: string, reason: GcReason, read: ReadDisk | undefined, afterRewrite: boolean,
+  repoDir: string, gitDir: string, reason: GcReason, read: ReadDisk | undefined, afterRewrite: boolean, keepBig: boolean,
 ): Promise<{ ok: true; reservation: DiskReservation } | { ok: false; why: string; waiting: WaitingGc }> {
   const now = Date.now();
   const last = readLastRun(gitDir);
@@ -566,15 +610,18 @@ async function reserveForGc(
   const ask = (needBytes: number): Promise<ReserveResult> => reserveForRepack({
     gitDir, needBytes, readDisk: read, label: 'the weekly repack of the data repo',
     lastResort: reason === 'forced' || now - waiting.since >= WAIT_PATIENCE_MS,
+    yields: reason === 'dead',
   });
-  const most = packBytesToRewrite(gitDir) + await estimateLooseBytes(gitDir);
+  const kept = keepBig ? gcPacks(gitDir)[0]?.bytes ?? 0 : 0;
+  const most = packBytesToRewrite(gitDir) - kept + await estimateLooseBytes(gitDir);
   let room = await ask(most);
   if (room.ok) return room;
   // An adopted rewrite put a second copy of the history beside the measured one.
   if (afterRewrite || waiting.measuredAt === undefined || now - waiting.measuredAt >= WAITING_WORK_MS) {
     const dropped = staleCompactionBackups(gitDir, now);
     if (await agedRewriteBackup(repoDir) !== null) dropped.push(REWRITE_BACKUP);
-    waiting.reachableBytes = await reachableBytes(repoDir, gitDir, dropped) ?? undefined;
+    const alive = await reachableBytes(repoDir, gitDir, dropped);
+    waiting.reachableBytes = typeof alive === 'number' ? alive : undefined;
     waiting.measuredAt = now;
   }
   if (waiting.reachableBytes !== undefined) {
@@ -599,7 +646,7 @@ async function reserveForGc(
  */
 export async function maintainRepo(
   repoDir: string,
-  opts: { pauseSync?: boolean; force?: boolean; afterRewrite?: boolean; looseTriggerBytes?: number; /** Tests: a fake disk. */ readDisk?: ReadDisk; brakePollMs?: number } = {},
+  opts: { pauseSync?: boolean; force?: boolean; afterRewrite?: boolean; looseTriggerBytes?: number; smallPacksBytes?: number; /** Tests: a fake disk. */ readDisk?: ReadDisk; brakePollMs?: number } = {},
 ): Promise<MaintenanceResult> {
   const gitDir = resolveGitDir(repoDir);
   const result: MaintenanceResult = {
@@ -617,6 +664,7 @@ export async function maintainRepo(
   const last = readLastRun(gitDir);
   // A gc that outlived its server is written down once: the size it left is the floor from here on.
   if (last.at > readMarker(gitDir).at) writeLastRun(gitDir, last);
+  if (last.unmeasured) await measureDead(repoDir, gitDir);
   let due: MaintenanceReason | null = opts.force ? 'forced' : maintenanceDue(gitDir, Date.now(), { afterRewrite: opts.afterRewrite });
   const looseBackoff = last.failedAt !== undefined && Date.now() - last.failedAt < FAILED_GC_BACKOFF_MS;
   if (!due && !looseBackoff && await estimateLooseBytes(gitDir) >= looseTrigger) due = 'loose';
@@ -639,8 +687,9 @@ export async function maintainRepo(
   }
 
   let room: DiskReservation | null = null;
+  const keepBig = !rewritesAll(gitDir, due, opts.smallPacksBytes ?? SMALL_PACKS_BYTES);
   if (due !== 'loose') {
-    const asked = await reserveForGc(repoDir, gitDir, due, opts.readDisk, opts.afterRewrite === true);
+    const asked = await reserveForGc(repoDir, gitDir, due, opts.readDisk, opts.afterRewrite === true, keepBig);
     if (asked.ok) room = asked.reservation;
     else {
       result.waiting = asked.why;
@@ -656,10 +705,12 @@ export async function maintainRepo(
     }
   }
   try {
-    await maintainWithRoom(repoDir, gitDir, due, opts, looseTrigger, result);
+    await maintainWithRoom(repoDir, gitDir, due, opts, looseTrigger, result, keepBig, room);
   } finally {
     await room?.release();
   }
+
+  if (result.ran && due !== 'loose' && keepBig) await measureDead(repoDir, gitDir);
 
   result.packBytesAfter = packDirBytes(gitDir);
   if (result.ran) {
@@ -687,7 +738,7 @@ function waitForWriter(repoDir: string, gitDir: string, due: MaintenanceReason, 
 /** The heavy half of maintainRepo, sync paused: the gc, or only the loose objects (a loose pass, a gc that waits). */
 async function maintainWithRoom(
   repoDir: string, gitDir: string, due: MaintenanceReason, opts: { pauseSync?: boolean; readDisk?: ReadDisk; brakePollMs?: number },
-  looseTrigger: number, result: MaintenanceResult,
+  looseTrigger: number, result: MaintenanceResult, keepBig: boolean, room: DiskReservation | null,
 ): Promise<void> {
   const mustPause = opts.pauseSync === true;
   if (mustPause) {
@@ -714,9 +765,11 @@ async function maintainWithRoom(
       await expireBackupBranch(repoDir);
       await expireCompactionBackups(repoDir);
       const startedAt = Date.now();
-      await runGc(repoDir, gitDir, opts.readDisk, opts.brakePollMs ?? BRAKE_POLL_MS, startedAt);
+      await runGc(repoDir, gitDir, opts.readDisk, opts.brakePollMs ?? BRAKE_POLL_MS, startedAt, keepBig, room);
       result.ran = true;
-      writeLastRun(gitDir, { at: Date.now(), packBytesAfter: packBytesToRewrite(gitDir), waiting: waitingSince(readMarker(gitDir), startedAt) });
+      const before = readMarker(gitDir);
+      const waiting = keepBig && before.waiting?.reason === 'dead' ? before.waiting : waitingSince(before, startedAt);
+      writeLastRun(gitDir, { at: Date.now(), packBytesAfter: packBytesToRewrite(gitDir), unmeasured: keepBig || undefined, waiting });
     } else {
       // Before the work, so one that fails or is cut short is not tried again every hour.
       const last = readLastRun(gitDir);
@@ -735,6 +788,9 @@ async function maintainWithRoom(
     // before keeps its place; both are held off for a day (reserveForGc). A failed cleaning of the
     // loose objects while a gc waits does not hold the gc off.
     let waiting = last.waiting;
+    // The rewrite of the big pack only saves space: one that fails is not tried every day, the next
+    // weekly gc measures again.
+    if (due === 'dead' && !(err instanceof GitStopped)) waiting = undefined;
     if (gcStarts && err instanceof GitStopped) {
       // The next cleaning in two hours: by then `git prune` takes the tmp pack it left on a hub too.
       waiting = { ...(waiting ?? { since: Date.now(), reason: due === 'forced' ? 'interval' : due as GcReason }), freedAt: Date.now() - WAITING_WORK_MS + 2 * PRUNE_AGE_MS };

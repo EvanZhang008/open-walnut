@@ -13,6 +13,10 @@
  *  - after a week of waiting the floor drops to what keeps the disk watermark out of its write
  *    block (core/disk-watermark.ts CRITICAL_*), so a disk that is always fairly full still gets one.
  *
+ * A rewrite of the big pack only saves space, so it also keeps to the line this machine sets for its
+ * tests and builds (disk-reserve.ts testRunFloors) for that first week: on 2026-12-30 one took a Mac
+ * from 29.4 to 23.4 GiB free, where those have to stop.
+ *
  * Guard: tests/integrations/git-repack-room.test.ts lists every git command in src/ that packs a
  * repo, and fails on a new one that does not ask.
  */
@@ -22,11 +26,11 @@ import fsp from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { pidAlive } from '../core/self-update/install-lock.js';
-import { reserveDisk, startFloorBytes, type ReserveResult } from '../core/disk-reserve.js';
+import { reserveDisk, startFloorBytes, testRunFloors, type DiskReservation, type ReserveResult } from '../core/disk-reserve.js';
 import { CRITICAL_MIN_AVAIL_BYTES, CRITICAL_PCT, HYSTERESIS_AVAIL_BYTES, WARN_PCT } from '../core/disk-watermark.js';
-import { execGitArgsGroup } from './git-sync.js';
+import { execGitArgsGroup, execGitGroup } from './git-sync.js';
 
-/** Hard budget for one gc or repack: group-killed past this (see execGitGroup). */
+/** Hard budget for one gc or repack, in time this machine was awake: group-killed past this (see execGitGroup). */
 export const GC_TIMEOUT_MS = 30 * 60_000;
 
 export interface DiskReading {
@@ -56,10 +60,11 @@ export const LAST_RESORT_MAX_BYTES = CRITICAL_MIN_AVAIL_BYTES + HYSTERESIS_AVAIL
 /**
  * Free bytes that must be left once `needBytes` are written. `lastResort`: only what keeps the disk
  * out of the write block, which needs BOTH a high used% and few free bytes, so either is enough.
+ * `line`: the free bytes this machine keeps in ordinary times.
  */
-export function repackFloor(needBytes: number, disk: DiskReading, lastResort = false): number {
+export function repackFloor(needBytes: number, disk: DiskReading, lastResort = false, line = startFloorBytes()): number {
   if (needBytes <= disk.freeBytes * SMALL_SHARE) return 0;
-  const usual = Math.min(startFloorBytes(), disk.totalBytes * (100 - WARN_PCT) / 100);
+  const usual = Math.min(line, disk.totalBytes * (100 - WARN_PCT) / 100);
   if (!lastResort) return usual;
   return Math.min(usual, LAST_RESORT_MAX_BYTES, disk.totalBytes * LAST_RESORT_PCT / 100);
 }
@@ -79,6 +84,20 @@ export function packBytesToRewrite(gitDir: string, onlyChangedSince = 0): number
     } catch { /* raced */ }
   }
   return total;
+}
+
+/** The packs a gc works on, largest first: complete ones, no temp file, none a `.keep` pins. */
+export function gcPacks(gitDir: string): { name: string; bytes: number; cruft: boolean }[] {
+  const packDir = path.join(gitDir, 'objects', 'pack');
+  let names = new Set<string>();
+  try { names = new Set(fs.readdirSync(packDir)); } catch { return []; }
+  const packs: { name: string; bytes: number; cruft: boolean }[] = [];
+  for (const n of names) {
+    const base = n.replace(/\.pack$/, '');
+    if (base === n || !n.startsWith('pack-') || !names.has(`${base}.idx`) || names.has(`${base}.keep`)) continue;
+    try { packs.push({ name: base, bytes: fs.statSync(path.join(packDir, n)).size, cruft: names.has(`${base}.mtimes`) }); } catch { /* raced */ }
+  }
+  return packs.sort((a, b) => b.bytes - a.bytes);
 }
 
 /** How far back a gc keeps reflog entries no ref reaches (git-maintenance.ts runGc, reflogExpireUnreachable). */
@@ -177,20 +196,22 @@ export async function packWriterAt(gitDir: string): Promise<string | null> {
  * reaches, without the branches that gc drops first (`droppedBranches`). A repo that is mostly dead
  * history needs far less room than its packs take, and is the one whose gc matters most: 9.5 GB of
  * packs held 1.7 GB on the box that filled up on 2026-08-12. Read only. A walk of the whole history
- * (the one gc makes itself), so it is asked only when the packs' own size does not fit. Null: git
- * could not say (older than 2.31, or out of time).
+ * (the one gc makes itself), so it is asked only when the packs' own size does not fit, and once after
+ * a gc that left the big pack alone. Null: git could not say this time. 'cannot': it never will (older
+ * than 2.31).
  */
-export async function reachableBytes(repoDir: string, gitDir: string, droppedBranches: readonly string[]): Promise<number | null> {
+export async function reachableBytes(repoDir: string, gitDir: string, droppedBranches: readonly string[]): Promise<number | 'cannot' | null> {
   try {
     const tips = await youngReflogTips(gitDir, droppedBranches);
     const out = await execGitArgsGroup(
       ['rev-list', '--objects', '--disk-usage', '--ignore-missing', '--indexed-objects', ...droppedBranches.map((b) => `--exclude=refs/heads/${b}`), '--all', '--stdin'],
-      { cwd: repoDir, timeout: 15 * 60_000, input: tips.map((t) => `${t}\n`).join(''), holdsNoLock: true, nice: true },
+      { cwd: repoDir, timeout: 15 * 60_000, input: tips.map((t) => `${t}\n`).join(''), holdsNoLock: true, nice: true, background: true },
     );
     const bytes = Number(out);
     return out !== '' && Number.isFinite(bytes) ? bytes : null;
-  } catch {
-    return null;
+  } catch (err) {
+    // 129: git's usage error, for an option it does not know.
+    return err instanceof Error && err.message.startsWith('git exited 129') ? 'cannot' : null;
   }
 }
 
@@ -213,12 +234,30 @@ export function repackBrake(gitDir: string, start: DiskReading | null, read: Rea
   };
 }
 
+/**
+ * Runs a repack in `repoDir`, its room held in its own name: it goes on when this server stops, and a
+ * deploy or a test that starts after the restart must still count what it has yet to write.
+ */
+export async function execRepack(
+  command: string, repoDir: string, room: DiskReservation | null, stopWhen: { ask: () => Promise<string | null>; everyMs: number },
+): Promise<void> {
+  let handed: Promise<void> | undefined;
+  try {
+    await execGitGroup(command, { cwd: repoDir, timeout: GC_TIMEOUT_MS, background: true, stopWhen, onStart: (pid) => { handed = room?.handTo(pid); } });
+  } finally {
+    // Before the caller releases it, however short the repack was.
+    await handed;
+  }
+}
+
 /** Asks for the room to write `needBytes` of packs into `gitDir`. Release the reservation once git ended. */
 export async function reserveForRepack(opts: {
   gitDir: string;
   needBytes: number;
   label: string;
   lastResort?: boolean;
+  /** It can wait for a better day: keep to this machine's own line for its tests and builds. */
+  yields?: boolean;
   readDisk?: ReadDisk;
 }): Promise<ReserveResult> {
   const read = opts.readDisk;
@@ -227,7 +266,7 @@ export async function reserveForRepack(opts: {
     path: opts.gitDir,
     needBytes: opts.needBytes,
     label: opts.label,
-    floorBytes: disk ? repackFloor(opts.needBytes, disk, opts.lastResort) : 0,
+    floorBytes: disk ? repackFloor(opts.needBytes, disk, opts.lastResort, opts.yields ? Math.max(startFloorBytes(), testRunFloors().startBytes) : startFloorBytes()) : 0,
     ...(read ? { freeBytes: async (dir: string) => (await read(dir))?.freeBytes ?? null } : {}),
   });
 }

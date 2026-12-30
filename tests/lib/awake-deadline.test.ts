@@ -63,6 +63,20 @@ function call(ms: number, timer: (fn: () => void, ms: number) => { clear(): void
   return { out, answer() { if (!out.result) { out.result = 'answered'; t.clear() } } }
 }
 
+describe('local work nobody waits on', () => {
+  it('a night of dark wakes ends it no sooner than its awake time, and a call that has a ceiling ends', () => {
+    const m = machine()
+    let ended = 0
+    let called = 0
+    setAwakeTimeout(() => { ended++ }, 30 * MIN, { ...m.timers, wallCeiling: false })
+    setAwakeTimeout(() => { called++ }, 30 * MIN, m.timers)
+    for (let i = 0; i < 30; i++) { m.sleep(16 * MIN); m.awake(30_000) } // 8 hours, 15 minutes awake
+    expect([ended, called]).toEqual([0, 1])
+    m.awake(16 * MIN)
+    expect(ended).toBe(1)
+  })
+})
+
 describe('a deadline armed, a sleep longer than it, and the call still answered after the wake', () => {
   it('a plain timer gives the call up at the wake (the bug this replaces)', () => {
     const m = machine()

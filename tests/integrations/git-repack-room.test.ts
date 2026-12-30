@@ -28,8 +28,10 @@ import {
   readLastRun, startGitMaintenance,
 } from '../../src/integrations/git-maintenance.js'
 import { LOOSE_SAMPLE_DIRS } from '../../src/integrations/git-loose-space.js'
-import { autoGcHub, ensureHubGcHook } from '../../src/integrations/git-hub-gc.js'
-import { packBytesToRewrite, liveGc, reachableBytes, repackFloor, type DiskReading } from '../../src/integrations/git-repack-room.js'
+import { HUB_GC_SETTINGS, autoGcHub, ensureHubGcHook } from '../../src/integrations/git-hub-gc.js'
+import { gcPacks, reserveForRepack, packBytesToRewrite, liveGc, reachableBytes, repackFloor, type DiskReading } from '../../src/integrations/git-repack-room.js'
+import { execGitArgsGroup, execGitGroup } from '../../src/integrations/git-sync.js'
+import { __resetSleepLedgerForTest } from '../../src/lib/sleep-ledger.js'
 import { nextLevel } from '../../src/core/disk-watermark.js'
 import { WALNUT_HOME } from '../../src/constants.js'
 
@@ -361,6 +363,144 @@ describe('a due gc on a disk without room', () => {
   })
 })
 
+describe('the big pack is written anew only when that frees something', () => {
+  const pack = (n: string): string => path.join(gitDir, 'objects', 'pack', n)
+  /** 3 MB in two packs, the larger first; treated as a big repo. */
+  const BIG = { smallPacksBytes: 1 }
+  const due = (reason: string): void => {
+    const last = readLastRun(gitDir)
+    fs.writeFileSync(path.join(gitDir, 'walnut-last-maintenance'), JSON.stringify({ ...last, at: Date.now(), waiting: { since: Date.now(), reason } }))
+  }
+
+  it('the weekly gc of a repo that is alive joins the packs beside the big one, on a disk that could not hold it twice', async () => {
+    // 2026-12-30: 5.5 GB written on a Mac at 29 GiB free, of which all but 1% was alive.
+    await commitBytes('c.bin', 1)
+    run('git repack -d -q', repo)
+    const [big] = gcPacks(gitDir)
+    expect(packs()).toHaveLength(3)
+    const ino = fs.statSync(pack(`${big!.name}.pack`)).ino
+    // 5 MB of packs. The two small ones are 2 MB: 24 of 100 MB free leaves 20 for them, not for all.
+    const r = await maintainRepo(repo, { pauseSync: true, readDisk: disk(23 * MB, 100 * MB), ...BIG })
+    expect(r).toMatchObject({ ran: true, reason: 'interval' })
+    expect(packs()).toHaveLength(2)
+    expect(fs.statSync(pack(`${big!.name}.pack`)).ino).toBe(ino)
+    expect(readLastRun(gitDir).waiting).toBeUndefined()
+    expect(maintenanceDue(gitDir)).toBeNull()
+    expect(run('git fsck --no-progress', repo)).not.toMatch(/missing|error/i)
+  })
+
+  it('what died in the big pack is seen after it, and goes in a pass of its own', async () => {
+    run('git repack -a -d -q && git checkout -q --orphan fresh && git rm -rfq . && git commit -q --allow-empty -m new && git branch -M fresh main', repo)
+    await commitBytes('small.bin', 0.2)
+    ageReflogs()
+    agePacks()
+    expect((await maintainRepo(repo, { pauseSync: true, readDisk: ROOMY, ...BIG })).ran).toBe(true)
+    expect(packDirBytes(gitDir)).toBeGreaterThan(3 * MB)
+    expect(maintenanceDue(gitDir)).toBe('dead')
+    agePacks()
+    expect(await maintainRepo(repo, { pauseSync: true, readDisk: ROOMY, ...BIG })).toMatchObject({ ran: true, reason: 'dead' })
+    expect(packDirBytes(gitDir)).toBeLessThan(0.3 * MB)
+    expect(maintenanceDue(gitDir)).toBeNull()
+    expect(run('git fsck --no-progress', repo)).not.toMatch(/missing|error/i)
+  })
+
+  it('a repo of many packs that is mostly dead gets its gc on a tight disk: what lives is what it needs', async () => {
+    run('git checkout -q --orphan fresh && git rm -rfq . && git commit -q --allow-empty -m new && git branch -M fresh main', repo)
+    ageReflogs()
+    agePacks()
+    // 1 MB beside the big pack, 0.9 MB free.
+    expect(await maintainRepo(repo, { readDisk: disk(0.9 * MB), ...BIG })).toMatchObject({ ran: true })
+    expect(maintenanceDue(gitDir)).toBe('dead')
+  })
+
+  it('while that pass waits for room the weekly gc goes on, and it keeps its place in line', async () => {
+    run('git repack -a -d -q && git checkout -q --orphan fresh && git rm -rfq . && git commit -q --allow-empty -m new && git branch -M fresh main', repo)
+    ageReflogs()
+    agePacks()
+    await maintainRepo(repo, { readDisk: ROOMY, ...BIG })
+    const { at, waiting } = readLastRun(gitDir)
+    expect(waiting?.reason).toBe('dead')
+    const eightDays = 8 * 24 * HOUR
+    fs.writeFileSync(path.join(gitDir, 'walnut-last-maintenance'), JSON.stringify({ at: at - eightDays, waiting: { ...waiting, since: waiting!.since - eightDays } }))
+    fs.rmSync(path.join(gitDir, 'walnut-gc-done'))
+    expect(await maintainRepo(repo, { readDisk: ROOMY, ...BIG })).toMatchObject({ ran: true, reason: 'interval' })
+    expect(readLastRun(gitDir).waiting).toMatchObject({ reason: 'dead', since: waiting!.since - eightDays })
+  })
+
+  it('what a gc that outlived its server left dead is measured by the next one', async () => {
+    run('git repack -a -d -q && git checkout -q --orphan fresh && git rm -rfq . && git commit -q --allow-empty -m new && git branch -M fresh main', repo)
+    ageReflogs()
+    agePacks()
+    await maintainRepo(repo, { readDisk: ROOMY, ...BIG })
+    fs.writeFileSync(path.join(gitDir, 'walnut-last-maintenance'), JSON.stringify({ at: 0 }))
+    expect(maintenanceDue(gitDir)).toBeNull()
+    agePacks()
+    expect(await maintainRepo(repo, { readDisk: ROOMY, ...BIG })).toMatchObject({ ran: true, reason: 'dead' })
+    expect(packDirBytes(gitDir)).toBeLessThan(0.1 * MB)
+  })
+
+  it('counts only packs a gc can work on, and rewrites all while the largest holds dead objects', async () => {
+    await fsp.writeFile(pack('pack-orphan.pack'), 'x'.repeat(4 * MB))
+    expect(gcPacks(gitDir).map((p) => p.name)).not.toContain('pack-orphan')
+    fs.rmSync(pack('pack-orphan.pack'))
+    const [big, small] = gcPacks(gitDir)
+    fs.writeFileSync(pack(`${small!.name}.mtimes`), '')
+    expect(gcPacks(gitDir)).toMatchObject([{ name: big!.name, cruft: false }, { name: small!.name, cruft: true }])
+  })
+
+  it('that pass keeps to the line the machine sets for its tests and builds, for a week; the others do not', async () => {
+    // 60 GiB of 926 free would do for the usual 13; this machine keeps 100.
+    fs.writeFileSync(process.env.WALNUT_DISK_FLOOR_ENV!, 'DISK_FLOOR_START_GB=100\n')
+    try {
+      const need = 5 * GiB
+      const ask = (yields: boolean, lastResort = false) => reserveForRepack({ gitDir, needBytes: need, label: 'x', yields, lastResort, readDisk: disk(60 * GiB, 926 * GiB) })
+      expect(await ask(true)).toMatchObject({ ok: false })
+      for (const got of [await ask(false), await ask(true, true)]) {
+        expect(got.ok).toBe(true)
+        if (got.ok) await got.reservation.release()
+      }
+    } finally { fs.rmSync(process.env.WALNUT_DISK_FLOOR_ENV!, { force: true }) }
+  })
+
+  it('one that fails is not tried again every day', async () => {
+    due('dead')
+    fs.writeFileSync(path.join(gitDir, 'refs', 'heads', 'broken'), `${'a'.repeat(40)}\n`)
+    expect((await maintainRepo(repo, { readDisk: ROOMY })).error).toBeTruthy()
+    expect(readLastRun(gitDir).waiting).toBeUndefined()
+  })
+
+  it('the room of a gc is held for the gc itself, which goes on when the server stops', async () => {
+    await commitBytes('big.bin', 60)
+    let line = ''
+    const ledger = process.env.WALNUT_DISK_RESERVE_DIR!
+    const watch = setInterval(() => {
+      for (const n of fs.existsSync(ledger) ? fs.readdirSync(ledger) : []) {
+        try { const t = fs.readFileSync(path.join(ledger, n), 'utf-8'); if (Number(t.split('\t')[0]) !== process.pid && t.includes('repack')) line ||= t } catch { /* renamed */ }
+      }
+    }, 5)
+    try { expect((await maintainRepo(repo, { readDisk: ROOMY })).ran).toBe(true) } finally { clearInterval(watch) }
+    expect(Number(line.split('\t')[0])).toBeGreaterThan(1)
+    expect(fs.readdirSync(ledger).filter((n) => n.endsWith('.res'))).toEqual([])
+  })
+})
+
+describe('a git child and a machine asleep', () => {
+  afterEach(() => { __resetSleepLedgerForTest(null) })
+
+  it('is not killed for the time the machine slept', async () => {
+    // 2026-12-30: "timed out after 1800000ms", of which the Mac had been awake 31 seconds.
+    let slept = 0
+    __resetSleepLedgerForTest({ now: () => Date.now() + slept, monoNow: () => performance.now() })
+    const running = [execGitGroup('sleep 1; echo done', { cwd: repo, timeout: 200, background: true }), execGitArgsGroup(['-c', 'alias.nap=!sleep 1; echo done', 'nap'], { cwd: repo, timeout: 200 })]
+    slept = 30 * 60_000
+    expect((await Promise.all(running)).map((o) => o.trim())).toEqual(['done', 'done'])
+  })
+
+  it('is killed at its limit all the same while the machine is awake', async () => {
+    await expect(execGitGroup('sleep 20', { cwd: repo, timeout: 200, background: true })).rejects.toThrow(/timed out/)
+  })
+})
+
 describe('one repack at a time, and none twice', () => {
   const pack = (n: string): string => path.join(gitDir, 'objects', 'pack', n)
 
@@ -492,7 +632,7 @@ describe('the hub after a push', () => {
   })
   afterEach(() => { process.env.PATH = PATH })
   /** A gc --auto as the box's own timer runs it, kept in the foreground. */
-  const timerGc = (): string => run('git -c gc.autoDetach=false -c gc.auto=6700 -c gc.autoPackLimit=8 gc --auto --quiet', hub)
+  const timerGc = (): string => run(`git -c gc.autoDetach=false ${HUB_GC_SETTINGS.map((s) => `-c ${s}`).join(' ')} gc --auto --quiet`, hub)
 
   it("holds every gc --auto while the disk has no room, the box's own timer's too, and lets it go with room", async () => {
     await ensureHubGcHook(hub)
@@ -504,6 +644,26 @@ describe('the hub after a push', () => {
     df(1_000_000, 900_000)
     timerGc()
     expect(packs(hub).length).toBeLessThan(before.length)
+  })
+
+  it('goes on doing so while a big pack stays, and the timer of the box runs with the same settings', async () => {
+    // A warning in gc.log stops every gc --auto for a day: the packs then pile up, one a push.
+    df(1_000_000, 900_000)
+    await ensureHubGcHook(hub)
+    run('git repack -a -d -q', hub)
+    const [big] = gcPacks(hub)
+    const settings = HUB_GC_SETTINGS.map((s) => `-c ${s.replace('512m', '2m')}`).join(' ')
+    for (let round = 0; round < 2; round++) {
+      for (let i = 0; i < 9; i++) run('head -c 20000 /dev/urandom | git hash-object -w --stdin | git pack-objects -q objects/pack/pack && git prune-packed -q', hub)
+      const before = packs(hub).length
+      run(`git ${settings} gc --auto --quiet`, hub) // detached, as in life
+      await vi.waitFor(() => expect(packs(hub).length).toBeLessThan(before), { timeout: 20_000, interval: 100 })
+      await vi.waitFor(() => expect(fs.existsSync(path.join(hub, 'gc.pid'))).toBe(false), { timeout: 20_000, interval: 100 })
+      expect(packs(hub)).toContain(`${big!.name}.pack`)
+      expect(fs.existsSync(path.join(hub, 'gc.log')) ? fs.readFileSync(path.join(hub, 'gc.log'), 'utf-8') : '').toBe('')
+    }
+    const setup = fs.readFileSync(path.join(ROOT, 'scripts/cloud/setup.sh'), 'utf-8')
+    expect(setup).toContain(`$HUB_REPO ${HUB_GC_SETTINGS.map((s) => `-c ${s}`).join(' ')} gc --auto --quiet`)
   })
 
   it('says the same as repackFloor, on disks of every size', async () => {
@@ -579,7 +739,7 @@ describe('guard: every git command that packs a repo asks for room', () => {
     // git() and gitSafe() kill their direct child only: that left the orphan repack of 2026-12-23.
     for (const [f, p] of Object.entries(PACKERS)) {
       const text = fs.readFileSync(path.join(ROOT, f), 'utf-8')
-      const grouped = [...callsOf(text, 'execGitGroup'), ...callsOf(text, 'execGitArgsGroup')]
+      const grouped = [...callsOf(text, 'execGitGroup'), ...callsOf(text, 'execGitArgsGroup'), ...callsOf(text, 'execRepack')]
       // The hub's gc --auto detaches itself; nothing here has a limit that would stop its parent alone.
       const own = f.endsWith('git-hub-gc.ts') ? callsOf(text, 'spawn') : []
       expect(count([...grouped, ...own].join('\n')), f).toBe(p.calls)

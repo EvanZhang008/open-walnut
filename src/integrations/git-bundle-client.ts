@@ -50,6 +50,7 @@ import { WALNUT_HOME } from '../constants.js'
 import { log } from '../logging/index.js'
 import { killChildGroup } from '../core/process-group-kill.js'
 import { removeTree } from '../utils/remove-tree.js'
+import { setAwakeTimeout } from '../lib/awake-deadline.js'
 
 /** Chunk size — small enough that filters ignore it, big enough to be quick.
  *  The daemon deployer's proven value is 1MB; 8MB keeps request count sane
@@ -217,15 +218,15 @@ function runGit(repoDir: string, args: string[], timeoutMs: number, stdin?: stri
     trackOwnGit(repoDir, child, false)
     let out = ''
     let err = ''
-    const timer = setTimeout(() => {
+    const timer = setAwakeTimeout(() => {
       if (!killChildGroup(child, 'SIGKILL')) { try { child.kill('SIGKILL') } catch { /* gone */ } }
       reject(new Error(`git ${args[0]} timed out`))
     }, timeoutMs)
     child.stdout?.on('data', (c: Buffer) => { out += c.toString('utf-8') })
     child.stderr?.on('data', (c: Buffer) => { err = (err + c.toString('utf-8')).slice(-2000) })
-    child.on('error', (e) => { clearTimeout(timer); reject(e) })
+    child.on('error', (e) => { timer.clear(); reject(e) })
     child.on('close', (code) => {
-      clearTimeout(timer)
+      timer.clear()
       if (code === 0) resolve(out.trim())
       else reject(new Error(`git ${args.join(' ')} exited ${code}: ${err.trim()}`))
     })

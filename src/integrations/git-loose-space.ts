@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { log } from '../logging/index.js';
 import { GitStopped, execGitArgsGroup, execGitGroup } from './git-sync.js';
-import { BRAKE_POLL_MS, GC_TIMEOUT_MS, readDisk, repackBrake, reserveForRepack, type ReadDisk } from './git-repack-room.js';
+import { BRAKE_POLL_MS, GC_TIMEOUT_MS, execRepack, readDisk, repackBrake, reserveForRepack, type ReadDisk } from './git-repack-room.js';
 
 /** The fan-out dirs estimateLooseBytes reads: 16 of the 256, spread across the hash space. */
 export const LOOSE_SAMPLE_DIRS: readonly string[] = Array.from({ length: 16 }, (_, i) => (i * 16 + 7).toString(16).padStart(2, '0'));
@@ -62,14 +62,14 @@ export async function estimateLooseBytes(gitDir: string, sampleDirs: readonly st
  * is no refusal: the prune goes first, it writes nothing, and the rest is packed in pieces.
  */
 export async function freeLooseSpace(repoDir: string, gitDir: string, packFrom: number, read: ReadDisk | undefined): Promise<void> {
-  const prune = (): Promise<string> => execGitGroup('nice -n 10 git prune --expire=1.hour.ago', { cwd: repoDir, timeout: GC_TIMEOUT_MS });
+  const prune = (): Promise<string> => execGitGroup('nice -n 10 git prune --expire=1.hour.ago', { cwd: repoDir, timeout: GC_TIMEOUT_MS, background: true });
   const needBytes = await estimateLooseBytes(gitDir);
   if (needBytes < packFrom) { await prune(); return; }
   const room = await reserveForRepack({ gitDir, needBytes, label: 'packing the data repo\'s loose objects', lastResort: true, readDisk: read });
   if (room.ok) {
     try {
       const ask = repackBrake(gitDir, await (read ?? readDisk)(gitDir), read);
-      await execGitGroup('nice -n 10 git -c pack.threads=1 -c pack.windowMemory=256m repack -d -q', { cwd: repoDir, timeout: GC_TIMEOUT_MS, stopWhen: { ask, everyMs: BRAKE_POLL_MS } });
+      await execRepack('nice -n 10 git -c pack.threads=1 -c pack.windowMemory=256m repack -d -q', repoDir, room.reservation, { ask, everyMs: BRAKE_POLL_MS });
       await prune();
       return;
     } catch (err) {
@@ -102,9 +102,9 @@ async function packLooseInPieces(repoDir: string, gitDir: string, read: ReadDisk
     if (ids.length > 0) {
       await execGitArgsGroup(
         ['-c', 'pack.threads=1', '-c', 'pack.windowMemory=256m', 'pack-objects', '-q', '--incremental', '--non-empty', path.join(gitDir, 'objects', 'pack', 'pack')],
-        { cwd: repoDir, timeout: GC_TIMEOUT_MS, input: ids.join('\n') + '\n', nice: true },
+        { cwd: repoDir, timeout: GC_TIMEOUT_MS, input: ids.join('\n') + '\n', nice: true, background: true },
       );
-      await execGitGroup('nice -n 10 git prune-packed -q', { cwd: repoDir, timeout: GC_TIMEOUT_MS });
+      await execGitGroup('nice -n 10 git prune-packed -q', { cwd: repoDir, timeout: GC_TIMEOUT_MS, background: true });
     }
     ids = [];
     bytes = 0;

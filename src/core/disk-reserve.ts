@@ -54,8 +54,9 @@ export const startFloorBytes = (): number => int(process.env.DISK_FLOOR_START_GB
 /**
  * The floors of a test run on this machine: the environment, then the machine's own line for its
  * tests and recordings (~/.config/walnut/disk-floor.env, the file scripts/lib/disk-floor.sh reads),
- * then the defaults above. Never for a writer the product needs (a restore drill, a git gc): those
- * keep startFloorBytes and stopFloorBytes, whatever line a machine sets for its tests.
+ * then the defaults above. Never for a writer the product needs (a restore drill): that keeps
+ * startFloorBytes and stopFloorBytes, whatever line a machine sets for its tests. A git rewrite that
+ * only saves space keeps to it for a week (integrations/git-repack-room.ts).
  */
 export function testRunFloors(): { startBytes: number; stopBytes: number } {
   let text = '';

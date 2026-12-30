@@ -6,11 +6,15 @@
  * the 2026-08 incident hub reached 32 packs/9.9GB, which made every fetch's object walk slower than
  * the Mac's 15s client timeout, and the retry loop then buried the box. `gc --auto` is a cheap
  * threshold check that no-ops almost always; the -c overrides force consolidation at 8 packs (default
- * 50 is far too lax for a push-every-30s repo) and write bitmaps so fetch stays O(refs). gc
+ * 50 is far too lax for a push-every-30s repo). gc
  * self-daemonizes (setsid): spawn-and-forget, it never blocks a request.
  *
- * Once it does act it rewrites every pack, which takes the hub's size a second time on the disk
- * (git-repack-room.ts). The check for that room is the hub's own `pre-auto-gc` hook: git runs it
+ * Packs over 512 MB stay as they are (gc.bigPackThreshold), or every eighth push would write the
+ * whole hub anew; what dies in them is the weekly pass's (git-maintenance.ts DEAD_SHARE). Bitmaps are
+ * left to git, which writes them for a bare repo whenever it packs all of it: asked for by name while
+ * a big pack stays, git warns, the warning lands in gc.log, and a gc.log stops every gc --auto for a day.
+ *
+ * Once it does act it can still take the hub's size a second time on the disk (git-repack-room.ts). The check for that room is the hub's own `pre-auto-gc` hook: git runs it
  * before every `gc --auto` that would act, whoever asked, so the box's 6-hourly systemd timer
  * (scripts/cloud/setup.sh), which this server does not start, is held too. A gc it holds back is
  * asked for again by the next push, and the daily pass (git-maintenance.ts), which measures what the
@@ -66,6 +70,9 @@ export async function ensureHubGcHook(hubRepo: string): Promise<'ready' | 'custo
   return 'ready';
 }
 
+/** The hub's own gc settings: the box's systemd timer (scripts/cloud/setup.sh) runs with the same. */
+export const HUB_GC_SETTINGS = ['gc.auto=6700', 'gc.autoPackLimit=8', 'gc.bigPackThreshold=512m'];
+
 let customSaid = false;
 
 /** Starts the hub's `gc --auto`, its hook in place first. Never throws. */
@@ -77,7 +84,7 @@ export async function autoGcHub(hubRepo: string): Promise<void> {
     }
     const gc = spawn('git', [
       '-C', hubRepo,
-      '-c', 'gc.auto=6700', '-c', 'gc.autoPackLimit=8', '-c', 'repack.writeBitmaps=true',
+      ...HUB_GC_SETTINGS.flatMap((s) => ['-c', s]),
       'gc', '--auto', '--quiet',
     ], { stdio: 'ignore', detached: true, env: gitChildEnv() });
     gc.on('error', (err) => log.web.warn('hub gc --auto failed to spawn', { error: err.message }));

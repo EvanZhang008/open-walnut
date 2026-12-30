@@ -87,9 +87,9 @@ export function awakeSinceMs(mark: AwakeMark): number {
  * machine never slept in it (the caller's own timer judges that wait, as before). A wait slept
  * through gets back the awake time it has not had, and at least `graceMs` after the latest wake,
  * while it has run less than AFTER_WAKE_EXTRA_MAX_MS awake past `ms`, and never past its wall
- * ceiling (AWAKE_WALL_FACTOR, AWAKE_WALL_CAP_MS).
+ * ceiling (AWAKE_WALL_FACTOR, AWAKE_WALL_CAP_MS), unless it has none (AwakeOpts.wallCeiling).
  */
-export function awakeLeftMs(mark: AwakeMark, ms: number, graceMs = AFTER_WAKE_GRACE_MS): number {
+export function awakeLeftMs(mark: AwakeMark, ms: number, graceMs = AFTER_WAKE_GRACE_MS, wallCeiling = true): number {
   const wall = sleepLedgerNow()
   const slept = sleepIntervals(mark.wall, wall)
   // A full wake that ended a dark wake with no sleep is a wake too: the grace runs from it.
@@ -97,7 +97,7 @@ export function awakeLeftMs(mark: AwakeMark, ms: number, graceMs = AFTER_WAKE_GR
   if (wakes.length === 0) return 0
   // Awake time on the monotonic clock alone: a step of the wall clock moves none of it.
   const awake = Math.max(0, sleepLedgerMonoNow() - mark.mono)
-  const ceilingLeft = Math.min(...wakes) + AWAKE_WALL_FACTOR * ms + AWAKE_WALL_CAP_MS - wall
+  const ceilingLeft = !wallCeiling ? Infinity : Math.min(...wakes) + AWAKE_WALL_FACTOR * ms + AWAKE_WALL_CAP_MS - wall
   let left = ms - awake
   if (awake < ms + AFTER_WAKE_EXTRA_MAX_MS) left = Math.max(left, graceMs - (wall - Math.max(...wakes)))
   return Math.max(0, Math.ceil(Math.min(left, ceilingLeft)))
@@ -126,6 +126,8 @@ export type AwakeOpts = {
   setTimer?: (fn: () => void, ms: number) => unknown
   clearTimer?: (t: unknown) => void
   graceMs?: number
+  /** False: no wall clock ceiling, for local work nobody waits on, which goes on where it was after a night asleep. */
+  wallCeiling?: boolean
 }
 
 /** setTimeout, counted in awake time (awakeLeftMs): `fn` runs once the wait had its time awake. */
@@ -142,7 +144,7 @@ export function setAwakeTimeout(fn: () => void, ms: number, timers: AwakeOpts = 
   }
   function fire(): void {
     if (cleared) return
-    const left = awakeLeftMs(mark, ms, timers.graceMs)
+    const left = awakeLeftMs(mark, ms, timers.graceMs, timers.wallCeiling)
     if (left > 0) return arm(left)
     cleared = true
     fn()

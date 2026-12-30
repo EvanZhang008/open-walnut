@@ -468,7 +468,7 @@ Description=GC the walnut data hub bare repo (defense against pack accumulation)
 [Service]
 Type=oneshot
 User=$WALNUT_USER
-ExecStart=$GIT_BIN -C $HUB_REPO -c gc.auto=6700 -c gc.autoPackLimit=8 -c repack.writeBitmaps=true gc --auto --quiet
+ExecStart=$GIT_BIN -C $HUB_REPO -c gc.auto=6700 -c gc.autoPackLimit=8 -c gc.bigPackThreshold=512m gc --auto --quiet
 Nice=10
 UNIT
 cat > /etc/systemd/system/walnut-hub-gc.timer <<UNIT
