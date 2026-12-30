@@ -242,13 +242,13 @@ const answeredPlace = (t: OrgThread, ask: TaskAsk): boolean => t.reportAsk?.id =
 const askedAtBy = (r: StatusReport): string => r.own_write_at ?? r.at;
 
 /**
- * His act on the question `ask` stands on the card's own message that asks it (an option, his Acknowledge, any words he wrote to it
+ * The card where his act on the question `ask` stands on its own message that asks it (an option, his Acknowledge, any words he wrote to it
  * there, words the agent said answer it), not taken back, and the task has not asked it anew since: it is over by that record, whether or not
- * the agent's reply stands there yet, so its place stays as it is. Taken off until that reply came, it was placed again as asked
+ * the agent's reply stands there yet, so its place there stays as it is. Taken off until that reply came, it was placed again as asked
  * after his answer, and the card asked him once more. Pure.
  */
-const overByHisAct = (threads: readonly OrgThread[], ask: TaskAsk): boolean => !!ask.reported && threads.some((t) => t.reportAsk?.id === ask.id && !t.closed && !t.movedTo
-  && repliesOn(t).some((r) => r.kind === 'ask' && r.askId === ask.id && decisionSettled(r) && hisOwnAct(r.acted?.how) && r.acted!.at > ask.reported!));
+const overByHisAct = (threads: readonly OrgThread[], ask: TaskAsk): OrgThread | undefined => (!ask.reported ? undefined : threads.find((t) => t.reportAsk?.id === ask.id && !t.closed && !t.movedTo
+  && repliesOn(t).some((r) => r.kind === 'ask' && r.askId === ask.id && decisionSettled(r) && hisOwnAct(r.acted?.how) && r.acted!.at > ask.reported!)));
 
 /**
  * The file with `ask` placed on its thread: once per decision (a thread that already holds it keeps
@@ -259,7 +259,9 @@ const overByHisAct = (threads: readonly OrgThread[], ask: TaskAsk): boolean => !
  * file when nothing changes. The place moves no clock: nothing he reads changed yet. Pure.
  */
 export function placeAsk(file: ThreadsFile, ask: TaskAsk | null, at: string, named?: string): ThreadsFile {
-  if (ask && overByHisAct(file.threads, ask)) return file;
+  const over = ask && overByHisAct(file.threads, ask);
+  // Over by his act: its place stays on that card, and no other card keeps one of this task's.
+  if (over) return file.threads.some((t) => t.reportAsk && t !== over) ? { ...file, threads: file.threads.map((t) => (t === over ? t : withoutPlace(t))) } : file;
   // A decision a thread already carries in needs is that thread's: no place beside it (needsThreadOf).
   if (ask && needsThreadOf(file.threads, taskAskWords(ask))) ask = null;
   const words = ask ? taskAskWords(ask) : null;
@@ -307,15 +309,15 @@ export function placeOnThreads(
   // shows the ask on a card in needs, so its own thread, which does, would close. Who keeps the place (onePlace) and who may take it (the
   // pool) are one rule: judged by two, a place was taken off here and given back there on every
   // look, for as long as the server ran (2026-12-23, ask-place-brake.ts).
-  const words = ask ? taskAskWords(ask) : null, over = !!ask && overByHisAct(file.threads, ask);
-  const takes = (t: OrgThread) => (!scope.markedOnly || !!t.askThread)
+  const words = ask ? taskAskWords(ask) : null, over = (ask && overByHisAct(file.threads, ask)) ?? undefined;
+  const takes = (t: OrgThread) => t === over || (!scope.markedOnly || !!t.askThread)
     && (!t.askThread || t.askThread.id === ask?.id || (!!words && t.reportAsk?.id === words.id && (openNotWaiting(t) || closedOnHisWord(t)) && !askThreadOfAnother(t, words)));
-  const base = ask && !over ? onePlace(freeClosedPlace(file, ask.id), ask.id, takes) : file;
+  const base = ask ? onePlace(freeClosedPlace(file, ask.id), ask.id, takes, over) : file;
   const pool: ThreadsFile = { ...base, threads: base.threads.filter(takes) };
   const holder = ask && !over && needsThreadOf(pool.threads, taskAskWords(ask)), asked = ask && !over && !holder ? ask : null;
   // Its own ask thread first, so the same decision (and the experiment turned on again) finds the same thread.
   const start = asked && !pool.threads.some((t) => t.reportAsk?.id === asked.id) ? ownAskThreadAgain(pool, asked, at) ?? pool : pool;
-  let placed = over ? pool : placeAsk(start, ask, at, named);
+  let placed = placeAsk(start, ask, at, named);
   if (asked && !placed.threads.some((t) => t.reportAsk?.id === asked.id)) placed = open(placed, asked);
   const inPool = new Set(pool.threads.map((t) => t.id));
   const byId = new Map(placed.threads.map((t) => [t.id, t] as const));
@@ -358,10 +360,10 @@ const placeFreed = (t: OrgThread, id: string): boolean => t.reportAsk?.id === id
  * closes (closeEndedAskThreads). Only one that may take the ask (`takes`) keeps it. The same file
  * when no other holds it. Pure.
  */
-function onePlace(file: ThreadsFile, id: string, takes: (t: OrgThread) => boolean): ThreadsFile {
+function onePlace(file: ThreadsFile, id: string, takes: (t: OrgThread) => boolean, over?: OrgThread): ThreadsFile {
   const holders = file.threads.filter((t) => t.reportAsk?.id === id);
   const able = holders.filter(takes);
-  const keep = able.find((t) => !t.askThread) ?? able[0];
+  const keep = over ?? able.find((t) => !t.askThread) ?? able[0];
   if (holders.every((t) => t === keep)) return file;
   return { ...file, threads: file.threads.map((t) => (t.reportAsk?.id === id && t !== keep ? withoutPlace(t) : t)) };
 }
@@ -469,6 +471,8 @@ export function withHeldAsk<T extends OrgThread>(task: AskingTask | null | undef
   // A card keeps that very decision open (a place from before the report's was taken off): it is asked there alone, by its own message.
   const kept = threads.some((t) => t.reportAsk?.id === placedId) ? decisionOn(threads, taskAskWords({ ...ask, id: placedId, ...asked })) : null;
   if (kept && kept.as !== kept.card) return [...threads];
+  // He answered it there before the turn that asked it ended: the end moved the status's time and asked nothing anew.
+  if (task?.status_report && overByHisAct(threads, { ...ask, id: placedId, reported: askedAtBy(task.status_report) })) return [...threads];
   return threads.map((t) => {
     // Put aside by him (its Snoozed section), it reads as stored: the task's own ask still shows where it lives.
     if (!openNotWaiting(t) || t.reportAsk?.id !== placedId || snoozed(t)) return t;

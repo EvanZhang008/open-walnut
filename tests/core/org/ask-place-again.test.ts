@@ -16,10 +16,11 @@ import { answerSaid } from '../../../src/core/org/answer-said.js'
 import { waitingOnCard } from '../../../src/core/org/asked-answer.js'
 import { DECISION_ACK_TEXT } from '../../../src/core/org/decision-ack.js'
 import { pickNow } from '../../../src/core/org/thread-repick.js'
-import { keepAskOnThread } from '../../../src/core/org/thread-report-ask.js'
+import { askScopeOf } from '../../../src/core/org/ask-threads.js'
+import { keepAskOnThread, withHeldAsk } from '../../../src/core/org/thread-report-ask.js'
 import { _resetThreadsBackendForTesting } from '../../../src/core/org/threads-backend.js'
 import { closeThreadsDb } from '../../../src/core/org/threads-db.js'
-import { fileThreadMessage, noteWordsTakenBack, patchThread, readThreads } from '../../../src/core/org/threads-store.js'
+import { askThreadsPlaced, fileThreadMessage, noteWordsTakenBack, patchThread, readThreads } from '../../../src/core/org/threads-store.js'
 import { refreshPromptInputs } from '../../../src/core/sessions/prompt-inputs.js'
 
 type Any = any
@@ -44,6 +45,8 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
   const thread = async (): Promise<Any> => (await readThreads(id)).threads.find((t) => t.id === T)
   const place = async () => { const p = (await thread()).reportAsk; return [p.at, p.options] }
   const says = (text: string, min: number) => { now(min); return fileThreadMessage(id, { text, via: 'follow-up', threadId: T, at: at(min), key: `k${n}-${min}`, answers: { ask_id: ID } } as Any) }
+  /** The cards that ask him, as the page is served them. */
+  const served = async (t: Any): Promise<string[]> => withHeldAsk(t, (await readThreads(id)).threads).filter((c) => c.heldAsk || c.state === 'needs').map((c) => c.id)
   const kept = async () => (await thread()).messages.flatMap((m: Any) => m.replies ?? []).filter((r: Any) => r.kind === 'ask').map((r: Any) => [r.options, r.acted?.pick?.label ?? r.acted?.how])
 
   beforeAll(async () => {
@@ -111,9 +114,26 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
     const own = task('needs', ['Oak', 'Ash'], 30); own.status_report.own_write_at = at(22)
     now(30); await keepAskOnThread(own)
     expect(waitingOnCard(await thread()).map((w) => w.kind)).toEqual(waits)
+    // The card as he is served it reads the status, whose time is the turn's end by then.
+    expect(await served(own)).toEqual(waits.length ? [T] : [])
     // A later report that asks it again is a new asking, whatever ended the one before.
     now(32); await keepAskOnThread(task('needs', ['Oak', 'Ash'], 31))
     expect(waitingOnCard(await thread()).map((w) => w.kind)).toEqual(['report'])
+    expect(await served(task('needs', ['Oak', 'Ash'], 31))).toEqual([T])
+  })
+
+  it.each([['an older question', 'ask-garden0'], ['the same question', ID]])('his answer leaves the place on its card alone: one of %s on another card goes', async (_what, other) => {
+    id = `garden1${n}-aaaa`
+    now(20); T = (await fileThreadMessage(id, { text: 'How is the gate?', via: 'chat', at: at(20) } as Any)).thread.id
+    now(21); await patchThread(id, T, { state: 'working', reply: 'Nearly done.' } as Any, `task:${id}` as Any)
+    now(23); await keepAskOnThread(task('needs', ['Oak', 'Ash'], 22))
+    await says('Oak', 25)
+    const file = await readThreads(id), its = file.threads.find((t) => t.id === T)!
+    const second = { ...its, id: 'th-00000000be02', title: 'The fence', messages: [], reportAsk: { ...its.reportAsk!, id: other } } as Any
+    const own = task('needs', ['Oak', 'Ash'], 30); own.status_report.own_write_at = at(22)
+    const made = askThreadsPlaced(id, { ...file, threads: [second, its] } as Any, { id: ID, ask: ASK, reported: at(22) } as Any, at(30), undefined, askScopeOf(own, own.status_report))
+    expect(made.threads.filter((t) => t.reportAsk).map((t) => [t.id, t.reportAsk!.id])).toEqual([[T, ID]])
+    expect(withHeldAsk(own, made.threads).filter((t) => t.heldAsk || t.state === 'needs')).toEqual([])
   })
 
   it.each(['Oak', 'Which of them lasts longer?'])('an answer he took back before the agent had it is no answer, and the question waits as before: %s', async (text) => {
