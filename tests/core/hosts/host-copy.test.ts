@@ -791,6 +791,37 @@ describe('a copy refused the same way again logs one warn line (2026-12-15 log s
     expect(count()).toEqual({ warn: 3, info: 2 })
   })
 
+  // A retry loop meets the same outage with every file; a copy that gets through does not end it.
+  it('a host away is one warn line an hour for each task and pair of hosts, whichever file met it', async () => {
+    // The count is per clock hour: run it from the middle of one.
+    const now = Date.now.bind(Date)
+    const shift = 1_800_000 - (now() % 3_600_000)
+    vi.spyOn(Date, 'now').mockImplementation(() => now() + shift)
+    for (const f of ['a.tgz', 'b.sh']) put('devbox', f, 'bytes')
+    const count = lines()
+    const send = (f: string) => copyBetweenHosts({ from: `~/${f}`, to_host: 'macbox', to: `~/in/${f}` }, SID)
+    const reads = (cmd: string) => cmd === 'fs.readRange'
+    for (let i = 0; i < 3; i++) {
+      hosts.macbox!.knobs.hangs = reads
+      for (const f of ['a.tgz', 'b.sh']) expect(await refusal(send(f))).toMatchObject({ status: 503, code: 'host_offline' })
+      // The link comes back for a moment and a copy gets through: still the same outage.
+      hosts.macbox!.knobs.hangs = undefined
+      await send('a.tgz')
+    }
+    expect(count()).toEqual({ warn: 1, info: 5 })
+    // Another task that meets it is its own first.
+    as('task-2')
+    hosts.macbox!.knobs.hangs = reads
+    await refusal(send('b.sh'))
+    expect(count()).toEqual({ warn: 2, info: 5 })
+    // An error that names the host away is counted by that host: its first is a warn, the next is not.
+    hosts.macbox!.knobs.hangs = undefined
+    hosts.macbox = null
+    expect(await refusal(send('b.sh'))).toMatchObject({ code: 'host_offline' })
+    await refusal(send('a.tgz'))
+    expect(count()).toEqual({ warn: 3, info: 6 })
+  })
+
   it('a failure of the copy itself (a 5xx) stays a warn line each', async () => {
     put('devbox', 'src.tgz', crypto.randomBytes(3000))
     hosts.macbox!.knobs.corrupt = true

@@ -429,10 +429,17 @@ async function runCopy(job: CopyJob, mine: { from: boolean; to: boolean }, grant
     // line at info. 2026-12-15: a session polled host_copy for a `.done` marker on clouddev every
     // 15 s; each source_missing logged a warn here (51 in an hour) until the log-spike alarm rang.
     // The route's own line and the answer's `repeats` are counted there, per caller
-    // (handled-failure.ts markHostRefusalRepeat). A 5xx (a deadline, a checksum, a host away) stays a warn each.
+    // (handled-failure.ts markHostRefusalRepeat). A fault of the copy itself (a deadline, a checksum, a
+    // failed read or write) stays a warn each.
     // A new file name each round is bounded per rule (noteRuleRefusal), as the route's line is.
+    // A host away or lost, or this server's own stop, is one signal for each task, pair of hosts, host
+    // away (when the error names it) and clock hour: a retry loop meets the same outage with every file,
+    // and a copy that gets through in between does not make the next drop a new one.
     let repeats = 0
-    if (failure.status < 500) {
+    if (failure.code === 'host_offline' || failure.code === 'server_restarting') {
+      const away = (err as { host?: unknown } | null)?.host
+      repeats = noteRuleRefusal(['copyaway', job.taskId, failure.code, job.fromHost, job.toHost, typeof away === 'string' ? away : ''].join('\u0000'))
+    } else if (failure.status < 500) {
       repeats = noteFinalAnswer(`copyfail\u0000${job.taskId}\u0000${failure.code}\u0000${job.fromHost}\u0000${job.from}\u0000${job.toHost}\u0000${job.to}`)
       if (repeats === 0) {
         const others = noteRuleRefusal(`copyfail\u0000${job.taskId}\u0000${failure.code}\u0000${job.fromHost}\u0000${job.toHost}`)
