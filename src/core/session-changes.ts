@@ -53,6 +53,7 @@ import {
   reconstructFile,
   headPathForModify,
   isExcludedPath,
+  folderAsSpelled,
   groupMeta,
   toLightChangesResult,
   type FileAccum,
@@ -1170,19 +1171,28 @@ async function computeSessionChangesInner(
   // comparison modes can't diff such a file (it's in no repo), so to keep every
   // mode showing the SAME set of files, we drop orphans.
   // (gitRootByDir is hoisted above and persisted in the cache across recomputes.)
+  const gitRootOf = async (dir: string): Promise<string | null> => {
+    if (gitRootByDir.has(dir)) return gitRootByDir.get(dir)!;
+    const root = await findGitRoot(dir, reader, isRemote);
+    gitRootByDir.set(dir, root);
+    return root;
+  };
+  const realDirs = new Map<string, Promise<string>>();
+  const realDirOf = (dir: string): Promise<string> => {
+    let p = realDirs.get(dir);
+    if (!p) { p = fsp.realpath(dir).catch(() => dir); realDirs.set(dir, p); }
+    return p;
+  };
   const resolveRepoRoot = async (filePath: string, fileCwd?: string): Promise<{ root: string; orphan: boolean }> => {
     const dir = path.dirname(filePath);
-    let gitRoot: string | null;
-    if (gitRootByDir.has(dir)) {
-      gitRoot = gitRootByDir.get(dir)!;
-    } else {
-      gitRoot = await findGitRoot(dir, reader, isRemote);
-      gitRootByDir.set(dir, gitRoot);
-    }
+    const gitRoot = await gitRootOf(dir);
     if (gitRoot) return { root: gitRoot, orphan: false };
     if (cwdRepoRoot && isUnder(filePath, cwdRepoRoot)) return { root: cwdRepoRoot, orphan: false };
     if (effectiveCwd && isUnder(filePath, effectiveCwd)) return { root: effectiveCwd, orphan: false };
     if (fileCwd && isUnder(filePath, fileCwd)) return { root: fileCwd, orphan: false };
+    // Only this machine's links can be read here; a remote host's own server reads its own.
+    const linked = isRemote ? null : await folderAsSpelled(dir, [effectiveCwd, fileCwd], realDirOf, gitRootOf);
+    if (linked) return { root: linked, orphan: false };
     return { root: dir, orphan: true };
   };
 

@@ -940,6 +940,29 @@ async function readHeadBlobs(
 }
 
 /**
+ * The folder above `dir` that is one of `folders` under another name, spelled as `dir` spells it; null
+ * when none is. A home is often a link (/home/u to /local/home/u), and a session that runs in one names
+ * its files by the other: compared as text, such a file looked like a stray outside the session's folder
+ * and was dropped. Walked up from the file, so a link further down or a folder since removed still counts.
+ * Never `/`, and never a folder in a repository: the path would then be read from the repository's root.
+ */
+export async function folderAsSpelled(
+  dir: string,
+  folders: Array<string | null | undefined>,
+  realDirOf: (dir: string) => Promise<string>,
+  gitRootOf: (dir: string) => Promise<string | null>,
+): Promise<string | null> {
+  const real = new Set<string>();
+  for (const folder of folders) if (folder && !(await gitRootOf(folder))) real.add(await realDirOf(folder));
+  if (!real.size) return null;
+  for (let at = dir; path.dirname(at) !== at; at = path.dirname(at)) {
+    const realAt = await realDirOf(at);
+    if (real.has(realAt) && !(await gitRootOf(realAt))) return at;
+  }
+  return null;
+}
+
+/**
  * The repo root of every file the Changed view can show (not excluded, not an
  * orphan), keyed by its path as written. One repo can be reached by two
  * spellings through a symlink (a symlinked home: /home/u/repo and
@@ -1089,6 +1112,12 @@ export async function computeHostLocalChanges(opts: HostLocalComputeOptions): Pr
   const cwdRepoRoot = effectiveCwd ? await findGitRootHostLocal(effectiveCwd) : null;
   const isUnder = (child: string, ancestor: string): boolean =>
     child === ancestor || child.startsWith(ancestor + path.sep);
+  const realDirs = new Map<string, Promise<string>>();
+  const realDirOf = (dir: string): Promise<string> => {
+    let p = realDirs.get(dir);
+    if (!p) { p = fsp.realpath(dir).catch(() => dir); realDirs.set(dir, p); }
+    return p;
+  };
   const resolveRepoRoot = async (filePath: string, fileCwd?: string): Promise<{ root: string; orphan: boolean }> => {
     const dir = path.dirname(filePath);
     const gitRoot = await gitRootOf(dir);
@@ -1096,15 +1125,11 @@ export async function computeHostLocalChanges(opts: HostLocalComputeOptions): Pr
     if (cwdRepoRoot && isUnder(filePath, cwdRepoRoot)) return { root: cwdRepoRoot, orphan: false };
     if (effectiveCwd && isUnder(filePath, effectiveCwd)) return { root: effectiveCwd, orphan: false };
     if (fileCwd && isUnder(filePath, fileCwd)) return { root: fileCwd, orphan: false };
+    const linked = await folderAsSpelled(dir, [effectiveCwd, fileCwd], realDirOf, gitRootOf);
+    if (linked) return { root: linked, orphan: false };
     return { root: dir, orphan: true };
   };
 
-  const realDirs = new Map<string, Promise<string>>();
-  const realDirOf = (dir: string): Promise<string> => {
-    let p = realDirs.get(dir);
-    if (!p) { p = fsp.realpath(dir).catch(() => dir); realDirs.set(dir, p); }
-    return p;
-  };
   const realCwdRepoRoot = cwdRepoRoot ? await realDirOf(cwdRepoRoot) : null;
 
   const prevMemo = opts.changesMemo;
