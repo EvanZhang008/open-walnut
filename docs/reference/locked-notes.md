@@ -60,13 +60,16 @@ searched first, then locked, edited and read by an approved agent):
 - the Passwords vault: the key, sealed with the master password;
 - the notes index and the search index (`notes-index.sqlite`, `search.sqlite` and their `-wal`
   files): once both hold the stub, `src/core/notes/locked-note-residue.ts` merges their full-text
-  segments, writes zeros over their free pages and truncates their write-ahead logs, in small
-  steps that never wait inside SQLite for another connection (a busy step is tried again after a
-  pause), several locks in one round; both open with `secure_delete = FAST`, so a later delete
-  zeroes what it frees in a page. The merge rewrites the full-text index, so on a large search
-  database a lock costs about a minute of background work and about as much written as the index
-  holds. A wipe that did not finish (a restart, a database busy the whole time) leaves
-  `locked-notes-wipe-pending` in the data folder, and the next start runs it again;
+  segments in small steps and then writes each file anew and empties its log on a worker
+  (`src/lib/sqlite-vacuum.ts`), several locks in one round. Zeroing the free pages in place, as it did
+  before, left old words in the unused part of pages still in use. While a file is written anew (about
+  20 s per 800 MB) searches read on; a note saved then waits for its row, and a task or session for its
+  search document. On a large search database a lock costs a few minutes of background work and about
+  three times the database in writes, and needs twice its size free. A wipe that did not finish (a
+  restart, a full disk, a database busy the whole time) leaves `locked-notes-wipe-pending` in the data
+  folder: it is tried again half an hour later and at the next start. The first start of this version
+  writes both files anew once where a note was ever locked, for what the older wipe left. Both databases open
+  with `secure_delete = FAST`, so a later delete zeroes what it frees in a page;
 - Walnut's logs: they carry paths, never a note's text;
 - git commits made after the lock: the ciphertext only.
 

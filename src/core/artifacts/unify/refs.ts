@@ -11,7 +11,7 @@
 import path from 'node:path';
 import { log } from '../../../logging/index.js';
 import { modifyConfigDoc } from '../../config-store.js';
-import { renameIndexedPaths } from '../../notes-index.js';
+import { notesIndexWritable, renameIndexedPaths } from '../../notes-index.js';
 
 export interface RefsReport { index: { notes: number; attachments: number }; search: number; config: number; tracking: number }
 
@@ -125,7 +125,7 @@ export async function rewriteNoteRefs(move: RefMove): Promise<RefsReport> {
   const step = async (name: string, run: () => Promise<void> | void): Promise<void> => {
     try { await run(); } catch (err) { log.memory.warn(`one tree: ${name} not re-pointed`, { error: err instanceof Error ? err.message : String(err) }); }
   };
-  await step('the Notes index', () => { report.index = renameIndexedPaths(move.pairs); });
+  await step('the Notes index', async () => { await notesIndexWritable(); report.index = renameIndexedPaths(move.pairs); });
   await step('the search index', async () => { report.search = await rewriteSearch(move); });
   await step('the bookmarks and left-out folders', async () => { report.config = await rewriteConfig(move); });
   await step('the projects\' tracking notes', async () => { report.tracking = await rewriteTracking(move.remap); });

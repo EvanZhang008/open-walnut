@@ -9,7 +9,7 @@ import { getConfig, updateConfig } from './config-manager.js'
 import { moveDrawingCompanion } from './drawings/companion-sync.js'
 import { moveNarration } from './drawings/narration-store.js'
 import { bus, EventNames } from './event-bus.js'
-import { updateNotePath } from './notes-index.js'
+import { notesIndexWritable, updateNotePath } from './notes-index.js'
 import { scheduleNotesIndexUpdate } from './notes-indexer.js'
 
 /**
@@ -61,6 +61,7 @@ export async function pruneFavoriteNotes(
  */
 export async function followMovedNote(fromRel: string, toRel: string, opts: { indexed?: boolean } = {}): Promise<void> {
   if (opts.indexed !== false) {
+    await notesIndexWritable()
     updateNotePath(fromRel, toRel)
     scheduleNotesIndexUpdate(fromRel)
     scheduleNotesIndexUpdate(toRel)

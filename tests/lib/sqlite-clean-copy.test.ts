@@ -8,49 +8,13 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import Database from '../../src/lib/sqlite.js'
+import { churned, DROPPED } from '../helpers/churned-db.js'
 import { cleanCopyMiddle, writeCleanCopy } from '../../src/lib/sqlite-clean-copy.js'
 
-const DROPPED = 'wombatlighthousesecret'
 const dirs: string[] = []
 afterEach(() => { for (const d of dirs.splice(0)) fs.rmSync(d, { recursive: true, force: true }) })
 const tempDir = () => { const d = fs.mkdtempSync(path.join(os.tmpdir(), 'clean-copy-')); dirs.push(d); return d }
 const holds = (file: string) => fs.existsSync(file) && fs.readFileSync(file).includes(DROPPED)
-
-/** The same numbers each run. */
-function numbers(seed: number): (n: number) => number {
-  let x = seed
-  return (n) => { x = (Math.imul(x, 1103515245) + 12345) >>> 0; return Math.floor((x / 2 ** 32) * n) }
-}
-
-/** Rows of every size, a third of them holding the word, written, replaced and at last dropped. */
-function churned(file: string, seed: number): InstanceType<typeof Database> {
-  const rnd = numbers(seed)
-  const db = new Database(file)
-  db.pragma('journal_mode = WAL')
-  db.pragma('synchronous = OFF')
-  db.exec(`CREATE TABLE d (id INTEGER PRIMARY KEY, ref TEXT UNIQUE, body TEXT);
-    CREATE VIRTUAL TABLE t USING fts5(body, content='', contentless_delete=1)`)
-  const row = db.prepare('INSERT INTO d VALUES (?, ?, ?)')
-  const words = db.prepare('INSERT INTO t (rowid, body) VALUES (?, ?)')
-  const held: number[] = []
-  let id = 0
-  const add = (word: string) => {
-    id++
-    const size = [60, 300, 900, 3000, 9000][rnd(5)]!
-    let body = ''
-    while (body.length < size) body += ` ${word} w${rnd(30_000).toString(36)}`
-    row.run(id, `${word}/${rnd(1e9)}/${id}`, body)
-    words.run(id, body)
-    if (word === DROPPED) held.push(id)
-  }
-  const drop = (i: number) => { db.prepare('DELETE FROM d WHERE id = ?').run(i); db.prepare('DELETE FROM t WHERE rowid = ?').run(i) }
-  for (let k = 0; k < 150; k++) {
-    add(k % 3 === 0 ? DROPPED : 'plain')
-    if (rnd(4) === 0 && held.length) { drop(held.splice(rnd(held.length), 1)[0]!); add(DROPPED) }
-  }
-  for (const i of held) drop(i)
-  return db
-}
 
 describe('writeCleanCopy', () => {
   it('leaves no dropped word in the copy and every row that stays, and leaves the database as it was', async () => {

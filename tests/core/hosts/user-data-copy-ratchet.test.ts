@@ -66,7 +66,6 @@ const NOT_STORES: Record<string, string> = {
   'src/binary/selftest.ts': 'a throwaway table that proves the SQLite binding loads',
   'src/lib/hybrid-search/query.ts': "a vocabulary view over the search index's own tables (db.ts is that store)",
   'src/core/usage/tracker.ts': 'the usage table of usage.sqlite, whose cost rollup (cost-rollup.ts) carries a table of its own',
-  'src/core/notes/locked-note-residue.ts': 'names only the notes index tables (notes-index.ts is that store)',
   'src/core/leader/switch/session-hosts.ts': 'tables of the sessions database (session-db.ts is that store)',
   'src/core/companion-bases.ts': "a follower's merge bases of task writes it queued; its tasks database is task-db.ts",
 }

@@ -71,6 +71,7 @@ const VAULT_WRITERS_OK: Record<string, string> = {
   'src/core/attachment-replica.ts#syncAttachments': 'only reads the vault (attachmentEntries) and sends copies to a replica; its one write is the hash cache in the Walnut home',
   'src/core/init.ts#initDirectories': 'only makes the vault folder; the file it moves (migrateLegacyMemoryFile) is MEMORY.md in the Walnut home',
   'src/core/search/wiring.ts#sweepSearchV2Files': 'only reads the vault; what it changes is the search index (getSearchV2Index)',
+  'src/core/notes/locked-note-residue.ts#resume': 'reads no note and writes none: it writes the two search databases anew, and its own mark in the Walnut home',
   'src/core/notes-migration.ts#migrateGlobalNotes': 'a boot step from before global-notes.md existed, run only while global-notes.md is missing',
   'src/core/offline-merge/apply-note-attachment.ts#applyNoteAttachment': 'places a picture or file saved away, refusing a .md path, and never over a file',
   'src/web/routes/notes-v2.ts#deleteNoteAttachment': 'deletes an attachment (a .md path is refused) and a drawing\'s companion note only when it is Walnut\'s own, which a locked note never is (companion-sync.ts isOwnCompanion)',

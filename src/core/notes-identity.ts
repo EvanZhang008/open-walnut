@@ -39,6 +39,7 @@ import {
 import {
   divergentCopyGroups,
   repointLinks,
+  notesIndexWritable,
   setIndexMeta,
 } from './notes-index.js'
 import { reconcileNote, collectIndexableNotePaths, settleAllLinks, withIndexQueueHeld, announceNotesIndexReady } from './notes-indexer.js'
@@ -114,6 +115,7 @@ export async function stampAllIds(): Promise<StampAllResult> {
       skipped++
     }
   }
+  await notesIndexWritable()
   setIndexMeta('last_stamp_all', new Date().toISOString())
   log.memory.info('notes-identity: stamp-all complete', {
     scanned: relPaths.length,
@@ -193,6 +195,7 @@ async function mergeEachGroup(): Promise<MergeResult> {
   }
   if (merged > 0) {
     await settleAllLinks()
+    await notesIndexWritable()
     setIndexMeta('last_id_merge', new Date().toISOString())
     // What a page read since the first group has the links of the middle of the merge.
     announceNotesIndexReady()
@@ -223,6 +226,7 @@ export async function mergeNoteIds(opts: {
   // Re-point inbound edges first (index op — links key on id). repointLinks also
   // drops the loser's own note row + outgoing edges/tags and rewrites ambiguous
   // candidate lists that named the loser.
+  await notesIndexWritable()
   const repointed = repointLinks(loserId, winnerId)
   // Converge the loser FILE's id line to the winner (guarded). We do NOT reconcile
   // the loser path afterward: the winner already owns the id at the winner path,

@@ -13,7 +13,7 @@
  * - IDENTITY: id stamped at create-time by the route; this reconciler is the
  *   FALLBACK authority for files that arrive without one (git pull / AI write),
  *   with a guarded byte-preserving back-write (never clobbers an in-flight edit).
- * - withFileLock on every index write, withUserFileLock on every id back-write.
+ * - withNotesIndexWrite (the index's file lock) on every index write, withUserFileLock on every id back-write.
  *
  * Files stay the source of truth; the index is rebuildable (rebuildIndex()).
  */
@@ -24,12 +24,13 @@ import path from 'node:path'
 import { noteAbs, noteRelOf, notesRoot } from './notes/note-paths.js'
 import { bootPolicy } from './boot-policy.js'
 import { searchFirstPassPending } from './search/first-pass.js'
-import { FileLockTimeoutError, withFileLock } from '../utils/file-lock.js'
+import { FileLockTimeoutError } from '../utils/file-lock.js'
 import { notesIndexBuildingError, notesIndexFailedError } from './notes-index-errors.js'
 import { ServerStoppingError } from './server-stopping.js'
 import { withUserFileLock } from '../utils/user-file-lock.js'
 import {
-  NOTES_INDEX_PATH,
+  withNotesIndexWrite,
+  notesIndexWritable,
   upsertNote,
   upsertNotes,
   type NoteWrite,
@@ -259,7 +260,7 @@ async function reconcileNoteInternal(
   } catch (err: any) {
     if (err?.code === 'ENOENT') {
       // Deletion.
-      await withFileLock(NOTES_INDEX_PATH, async () => { deleteNoteByPath(relPath) })
+      await withNotesIndexWrite(async () => { deleteNoteByPath(relPath) })
       options?.rowDone?.()
       if (!options?.deferSemantic) await removeSemantic(relPath)
       return null
@@ -275,7 +276,7 @@ async function reconcileNoteInternal(
     // 7,400 unchanged notes were reconciled three times in 25 minutes on the maintainer's Mac).
     const modified = stat.mtime.toISOString()
     if (noteStatIs(relPath, modified, stat.size)) return null
-    await withFileLock(NOTES_INDEX_PATH, async () => {
+    await withNotesIndexWrite(async () => {
       touchNoteStat(relPath, modified, stat.size)
     })
     return null
@@ -372,7 +373,7 @@ async function reconcileNoteInternal(
     options.collect({ relPath, write: { note: row, links, tags } })
     return id
   }
-  await withFileLock(NOTES_INDEX_PATH, async () => {
+  await withNotesIndexWrite(async () => {
     upsertNote(row, links, tags)
   })
   options?.rowDone?.()
@@ -683,14 +684,14 @@ async function writeRebuildBatch(batch: RebuildNote[]): Promise<void> {
   if (stopped) return
   const writes = batch.filter((_, i) => unchanged[i]).map((n) => n.write)
   try {
-    await withFileLock(NOTES_INDEX_PATH, async () => { upsertNotes(writes) })
+    await withNotesIndexWrite(async () => { upsertNotes(writes) })
   } catch {
     // A note the index refuses takes its whole transaction back: write the batch's notes each on
     // its own, so that the others are indexed as they were when every note had its own.
     for (const { note, links, tags } of writes) {
       if (stopped) return
       try {
-        await withFileLock(NOTES_INDEX_PATH, async () => { upsertNote(note, links, tags) })
+        await withNotesIndexWrite(async () => { upsertNote(note, links, tags) })
       } catch (err) {
         log.memory.debug('notes-indexer: rebuild reconcile failed', { path: note.path, error: err instanceof Error ? err.message : String(err) })
       }
@@ -719,7 +720,7 @@ export async function settleAllLinks(): Promise<void> {
   await withIndexQueueHeld(() => reresolveAllEdges(async (steps) => {
     for (let tries = 1; ; tries++) {
       try {
-        return await withFileLock(NOTES_INDEX_PATH, steps)
+        return await withNotesIndexWrite(steps)
       } catch (err) {
         if (!(err instanceof FileLockTimeoutError) || tries >= LINK_LOCK_TRIES) throw err
         if (stopped) return
@@ -750,7 +751,7 @@ async function performRebuild(options: RebuildIndexOptions): Promise<void> {
   }
   try {
     if (stopped) return
-    await withFileLock(NOTES_INDEX_PATH, async () => {
+    await withNotesIndexWrite(async () => {
       setIndexMeta(REBUILD_UNFINISHED_META, '1')
       clearAll()
     })
@@ -786,6 +787,7 @@ async function performRebuild(options: RebuildIndexOptions): Promise<void> {
     // (resolved / ambiguous / unresolved) against the complete notes table.
     await settleAllLinks()
     if (stopped) return
+    await notesIndexWritable()
     setIndexMeta('last_full_rebuild', new Date().toISOString())
     setIndexMeta(REBUILD_UNFINISHED_META, '0')
     whole = true
@@ -958,7 +960,7 @@ async function scanFiles(): Promise<DriftScanResult> {
     if (stopped || rebuilding) break
     await yieldIfSliceSpent()
     try {
-      await withFileLock(NOTES_INDEX_PATH, async () => { deleteNoteByPath(relPath) })
+      await withNotesIndexWrite(async () => { deleteNoteByPath(relPath) })
       await removeSemantic(relPath)
       deleted++
     } catch { /* logged inside */ }

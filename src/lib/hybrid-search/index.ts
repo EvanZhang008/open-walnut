@@ -71,6 +71,7 @@ import { keptReader, readFallback, ReaderClosedError } from '../sqlite-read-work
 import { searchReader as createSearchReader, SearchWorkerError } from './search-reader.js';
 import { isSqliteBusy } from '../sqlite.js';
 import { lateIndexBuild } from '../sqlite-late-index.js';
+import { vacuumRunning } from '../sqlite-vacuum.js';
 import { createEmbedder, embedFailureKind, RESCORE_BUDGET_MS, type EmbedCounts, type Embedder, type RescoreStats } from './embedder.js';
 import type { EmbedElsewhere, EmbedSpace, PassageSource } from './embed-elsewhere.js';
 import { createVectorReads, withinMs } from './vector-reads.js';
@@ -519,8 +520,9 @@ export interface SearchIndex {
    *  any other failure, or once the index is closed. */
   whenUnlocked<T>(write: () => T): Promise<T>;
   /** While this file's late indexes are built (sqlite-late-index.ts: the build holds the write
-   *  lock, about 10 s once per file on a large index), settled when the build ends; else null. A
-   *  write refused meanwhile can go again then, not on its caller's backoff. */
+   *  lock, about 10 s once per file on a large index), or the file is written anew after a lock of
+   *  a note (sqlite-vacuum.ts, which holds it longer), settled when that ends; else null. A write
+   *  refused meanwhile can go again then, not on its caller's backoff. */
   lateIndexBuild(): Promise<void> | null;
   /** The semantic lane's model for a caller's own short texts, not docs of the index, on its
    *  workers ONLY while they already run: neither call ever starts one (a model copy is about
@@ -1606,7 +1608,7 @@ export function createSearchIndex(options: SearchIndexOptions): SearchIndex {
     rescoreStats: () => embedder?.rescoreStats?.() ?? null,
     beginBusyRefusals: () => beginBusy,
     whenUnlocked,
-    lateIndexBuild: () => (closed || options.dbPath === ':memory:' ? null : lateIndexBuild(options.dbPath)),
+    lateIndexBuild: () => (closed || options.dbPath === ':memory:' ? null : lateIndexBuild(options.dbPath) ?? vacuumRunning(options.dbPath)),
     suspendEmbedder: async () => { await embedder?.suspend(); },
     releasePassageWorker: async () => (embedder ? embedder.releasePassageWorker() : false),
     resumeEmbedder: () => { embedder?.resume(); },

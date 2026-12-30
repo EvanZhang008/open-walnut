@@ -918,7 +918,8 @@ export async function deleteNoteAttachment(relPath: unknown): Promise<{ ok: true
     await deleteNarration(noteRelOf(fullPath))
   }
   try {
-    const { deleteAttachmentText } = await import('../../core/notes-index.js')
+    const { deleteAttachmentText, notesIndexWritable } = await import('../../core/notes-index.js')
+    await notesIndexWritable()
     deleteAttachmentText(noteRelOf(fullPath))
   } catch { /* best-effort */ }
   // Drop the resolver's index so a deleted file can't keep answering requests
@@ -992,7 +993,8 @@ export async function deleteNotesFolder(folderPath: unknown, opts: { person?: bo
   for (const rel of containedNotes) scheduleNotesIndexUpdate(rel)
   // Drop extracted-text rows for attachments that lived under the folder.
   try {
-    const { attachmentPathsUnder, deleteAttachmentText } = await import('../../core/notes-index.js')
+    const { attachmentPathsUnder, deleteAttachmentText, notesIndexWritable } = await import('../../core/notes-index.js')
+    await notesIndexWritable()
     for (const rel of attachmentPathsUnder(relPrefix)) deleteAttachmentText(rel)
   } catch { /* best-effort */ }
 

@@ -113,8 +113,8 @@ describe('the server\'s ends and opens', () => {
 
   it('no store empties its WAL at its open without asking whether a restart left it', () => {
     const files = execFileSync('git', ['grep', '-lE', "pragma\\('wal_checkpoint\\(TRUNCATE\\)'\\)", '--', 'src'], { cwd: repoRoot, encoding: 'utf8' }).split('\n').filter(Boolean).sort()
-    // The last three empty it for their own reason (a table dropped, a value erased), never at each open.
-    expect(files).toEqual(['src/core/health/db.ts', 'src/core/health/settings.ts', 'src/core/notes/locked-note-residue.ts', 'src/core/session-db.ts', 'src/core/task-db.ts'])
+    // The health files empty it for their own reason (a table dropped, a value erased), never at each open.
+    expect(files).toEqual(['src/core/health/db.ts', 'src/core/health/settings.ts', 'src/core/session-db.ts', 'src/core/task-db.ts'])
     for (const f of ['src/core/session-db.ts', 'src/core/task-db.ts']) expect(read(f), f).toMatch(/walLeftAtOpen\([A-Z_]+\)\) \{\n(?:\s*try \{\n)\s*checkpoint = handle\.pragma/)
   })
 })

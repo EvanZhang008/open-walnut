@@ -453,7 +453,7 @@ describe('the readers of the index, in the source', () => {
     'core/attachment-text.ts': 'the attachment rows only, which a build of the notes leaves alone',
     'core/note-moves.ts': 'writes a moved row',
     'core/artifacts/unify/refs.ts': 'writes moved rows',
-    'core/notes/locked-note-residue.ts': 'wipes freed pages, reads no row',
+    'core/notes/locked-note-residue.ts': 'writes the file anew after a lock; its one read is a look for a locked note, asked again at the next start',
     'core/offline-merge/apply-note-move.ts': 'KNOWN GAP: looks a note up by its id without asking. During a build a note moved on the leader reads as gone, and its move is dropped with no letter',
     'core/offline-merge/notes.ts': 'KNOWN GAP: looks a note up by its id without asking, and writes note files. During a build an edit of a note moved on the leader goes to its old path',
     'core/mention-sources/notes-source.ts': 'every read asks first, checked below',
@@ -461,7 +461,8 @@ describe('the readers of the index, in the source', () => {
     'web/routes/notes-extras-v1.ts': 'every read asks first, checked below',
   }
   /** What the checked modules take from notes-index.ts that answers with no note, link or tag. Any other function of it is a read. */
-  const NOT_READS = new Set(['normalizeExcludeFolders', 'isPathExcluded', 'contentTokens', 'closeNotesIndexDb', 'dbSizeBytes', 'deleteAttachmentText'])
+  const NOT_READS = new Set([
+    'notesIndexWritable', 'withNotesIndexWrite', 'rewriteNotesIndex', 'normalizeExcludeFolders', 'isPathExcluded', 'contentTokens', 'closeNotesIndexDb', 'dbSizeBytes', 'deleteAttachmentText'])
   /**
    * Functions of the checked modules that read the index for their caller without asking: a call of
    * one is a read of the caller's. A helper named in NO_WAIT below belongs here too.

@@ -21,6 +21,7 @@ const ALLOWED = [
   /^\.\.\/sqlite-late-index\.js$/,
   /^\.\.\/sqlite-read-worker\.js$/,
   /^\.\.\/sqlite-row-pad\.js$/, // a row's size, and the pad column; SQLite only
+  /^\.\.\/sqlite-vacuum\.js$/, // whether the file is being written anew; SQLite and node only
   /^\.\.\/usable-cores\.js$/, // the cores this process may use; node: only
   /^\.\.\/sqlite-fts-merge\.js$/, // an index's merge settings; SQLite only
   /^\.\.\/worker-census\.js$/, // counts its worker threads; imports nothing

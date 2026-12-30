@@ -225,6 +225,7 @@ const EXEMPT: Record<string, string> = {
   'src/hooks/session-status-store.ts': 'opens the path it is given and closes it in the same call',
   'src/lib/sqlite.ts': 'the VACUUM INTO and inspect workers: one read-only connection per copy or check, ended with it',
   'src/lib/sqlite-clean-copy.ts': 'the clean copy worker: one connection to the database, read-only, and one to its own first copy, each closed before the next step',
+  'src/lib/sqlite-vacuum.ts': 'the VACUUM worker: one connection for the VACUUM and one to empty the log, each closed before its answer; opened with create: false, so it never makes a file that is gone',
   'src/lib/sqlite-late-index.ts': 'the late index worker: one connection per build, closed with it; it never makes a file that is gone',
   'src/core/sqlite-wal-checkpoint.ts': 'the off-thread checkpoint worker: one connection per checkpoint, closed with it; opened with create: false, so it never makes a file that is gone',
   'src/lib/sqlite-read-worker.ts': 'the off-thread read worker: one read-only connection per read, closed with it; opened with create: false, so it never makes a file that is gone',

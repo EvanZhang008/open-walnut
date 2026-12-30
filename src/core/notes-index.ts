@@ -19,10 +19,13 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { WALNUT_HOME } from '../constants.js'
 import { reopenIfWiped } from '../lib/sqlite-wiped.js'
-import { ensureLateIndexes, type LateIndex } from '../lib/sqlite-late-index.js'
+import { ensureLateIndexes, lateIndexBuild, type LateIndex } from '../lib/sqlite-late-index.js'
+import { vacuumOffThread, vacuumRunning } from '../lib/sqlite-vacuum.js'
+import { FileLockTimeoutError, withFileLock } from '../utils/file-lock.js'
 import { setFtsMerge } from '../lib/sqlite-fts-merge.js'
 import { lateIndexReport } from './late-index-report.js'
 import { log } from '../logging/index.js'
+import { noteDiskWrite } from './observability/disk-writes.js'
 import { bootPolicy } from './boot-policy.js'
 import { movedNotePath } from './notes/note-path-moves.js'
 import { keptReader, READ_FALLBACK_WARN_EVERY_MS, readFallback, readInPlace, readOffThread, ReaderClosedError, type KeptReader, type ReadQuery, type ReadRows } from '../lib/sqlite-read-worker.js'
@@ -294,6 +297,70 @@ export function closeNotesIndexDb(): void {
     db = null
   }
   initAttempted = false
+}
+
+// ── The file written anew (a locked note's old text, locked-note-residue.ts) ──
+
+/** Settled once the rewrite below let go of the write lock; null when none runs. */
+let rewriting: Promise<void> | null = null
+/** How many rewrites began. */
+let rewrites = 0
+
+/**
+ * Settled when a write may go in: at once, but while the file is written anew. A write on the loop
+ * meanwhile would be refused for the lock, so every caller of a write below awaits this right before it
+ * (withNotesIndexWrite does).
+ */
+export async function notesIndexWritable(): Promise<void> {
+  while (rewriting) await rewriting
+}
+
+/** `write` alone on this index: no other writer of it runs, in this process or another. */
+export async function withNotesIndexWrite<T>(write: () => Promise<T>): Promise<T> {
+  for (;;) {
+    await notesIndexWritable()
+    const seen = rewrites
+    try {
+      return await withFileLock(NOTES_INDEX_PATH, write)
+    } catch (err) {
+      // In the line for the file lock when a rewrite took it for longer than the line waits: again after it.
+      if (!(err instanceof FileLockTimeoutError) || rewrites === seen) throw err
+    }
+  }
+}
+
+/**
+ * Write the index's file anew, so that it holds no text its rows let go of (sqlite-vacuum.ts). Writes
+ * wait meanwhile, reads go on. True when the file and its log are clean; null when there is no index.
+ */
+export async function rewriteNotesIndex(): Promise<boolean | null> {
+  const d = getNotesIndexDb()
+  if (!d) return null
+  await notesIndexWritable()
+  let open = (): void => {}
+  rewriting = new Promise<void>((resolve) => { open = resolve })
+  rewrites += 1
+  const letWritesIn = (): void => { rewriting = null; open() }
+  let work: Promise<boolean> | null = null
+  try {
+    await withFileLock(NOTES_INDEX_PATH, async () => {
+      await lateIndexBuild(NOTES_INDEX_PATH)
+      if (!d.open) throw new Error('the notes index closed')
+      // A write that did not wait is refused at once: the wait inside SQLite would hold the loop.
+      const was = Number(d.pragma('busy_timeout', { simple: true }))
+      d.pragma('busy_timeout = 0')
+      try {
+        work = vacuumOffThread(NOTES_INDEX_PATH, noteDiskWrite)
+        work.catch(() => { /* awaited below */ })
+        await vacuumRunning(NOTES_INDEX_PATH)
+      } finally {
+        if (d.open) d.pragma(`busy_timeout = ${was}`)
+      }
+    })
+  } finally {
+    letWritesIn()
+  }
+  return work
 }
 
 // ── Reads off the loop thread ───────────────────────────────────────────────

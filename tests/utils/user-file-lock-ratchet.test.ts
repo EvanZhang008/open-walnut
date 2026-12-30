@@ -52,7 +52,7 @@ const STORE_LOCKS = new Set<string>([
   'src/core/feature-nodes/node-store.ts: this.filePath',         // dedicated node store, isolated path in tests
   'src/core/human-inbox/item-ledger.ts: FILE',                  // WALNUT_HOME/human-inbox/item-ledger.json
   'src/core/memory-telemetry.ts: file',                         // telemetry under WALNUT_HOME
-  'src/core/notes-indexer.ts: NOTES_INDEX_PATH',                // the notes index (not a note)
+  'src/core/notes-index.ts: NOTES_INDEX_PATH',                // the notes index (not a note)
   'src/core/plugins/boot-sentinel.ts: this.filePath',           // plugin boot record
   'src/core/project-memory.ts: memFile',                        // project memory under WALNUT_HOME
   'src/core/routines/trigger-state.ts: file',                   // trigger state
@@ -277,7 +277,7 @@ describe('user-file lock ratchet', () => {
   it('the scan sees the store sites at all (a broken walker would pass everything)', () => {
     const { counts } = scan();
     expect(counts.get('src/core/task-manager.ts: TASKS_FILE')).toBeGreaterThan(0);
-    expect(counts.get('src/core/notes-indexer.ts: NOTES_INDEX_PATH')).toBeGreaterThan(0);
+    expect(counts.get('src/core/notes-index.ts: NOTES_INDEX_PATH')).toBeGreaterThan(0);
     // Every listed site is still there: an entry nothing calls any more is taken out.
     expect([...STORE_LOCKS].filter((key) => !counts.has(key))).toEqual([]);
   });

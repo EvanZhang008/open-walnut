@@ -27,6 +27,7 @@ import {
   deleteAttachmentText,
   listAttachmentMeta,
   scanUntilRead,
+  notesIndexWritable,
 } from './notes-index.js'
 import { isFollower } from './server-role.js'
 
@@ -121,6 +122,7 @@ async function extractOne(relPath: string): Promise<void> {
   try {
     stat = await fsp.stat(abs)
   } catch {
+    await notesIndexWritable()
     deleteAttachmentText(relPath) // gone → drop its text
     return
   }
@@ -137,12 +139,16 @@ async function extractOne(relPath: string): Promise<void> {
     // The row takes the file's stat, so the next backfill skips it on stat alone. Without this a
     // file touched with the same bytes (its mtime moved) was hashed again on every boot: 866 of
     // 3,659 files, 722 MB read on each of about 50 restarts a day (2026-12-03).
-    if (existing.mtime !== mtime || existing.size !== stat.size) setAttachmentStat(relPath, mtime, stat.size)
+    if (existing.mtime !== mtime || existing.size !== stat.size) {
+      await notesIndexWritable()
+      setAttachmentStat(relPath, mtime, stat.size)
+    }
     return
   }
 
   const bin = await ensureHelper(HELPER_SPEC, 'walnut-extract.swift')
   if (!bin) {
+    await notesIndexWritable()
     upsertAttachmentText({
       path: relPath, content_hash: hash, text: '', method: 'none',
       status: 'unavailable', mtime, size: stat.size,
@@ -152,6 +158,7 @@ async function extractOne(relPath: string): Promise<void> {
   const started = Date.now()
   const { ok, text } = await runExtractor(bin, abs)
   const method = path.extname(relPath).toLowerCase() === '.pdf' ? 'pdf' : 'ocr'
+  await notesIndexWritable()
   upsertAttachmentText({
     path: relPath,
     content_hash: hash,
@@ -222,7 +229,9 @@ export async function backfillAttachments(): Promise<{ queued: number; total: nu
   // Deletions: extracted rows whose file vanished.
   const onDisk = new Set(all)
   for (const rel of known.keys()) {
-    if (!onDisk.has(rel)) deleteAttachmentText(rel)
+    if (onDisk.has(rel)) continue
+    await notesIndexWritable()
+    deleteAttachmentText(rel)
   }
   if (queued > 0) {
     log.memory.info('attachment-text: backfill queued', { queued, total: all.length })
