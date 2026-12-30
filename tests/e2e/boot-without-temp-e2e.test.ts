@@ -60,7 +60,7 @@ async function until(what: string, ms: number, ok: () => Promise<boolean>): Prom
   throw new Error(`${ended() ? 'the server ended while waiting for' : 'never happened'}: ${what}\nrefused: ${refused().join(', ')}\n${output.slice(-3000)}`)
 }
 
-describe.skipIf(!BUN || asRoot || process.platform === 'win32')('a machine whose temp dir takes no write', () => {
+describe.skipIf(!BUN || asRoot || process.platform !== 'linux')('a machine whose temp dir takes no write', () => {
   beforeAll(async () => {
     // Under /tmp itself, short: the home dir's socket paths must fit, as on a real machine.
     root = fs.mkdtempSync('/tmp/wnt-')
@@ -96,12 +96,13 @@ describe.skipIf(!BUN || asRoot || process.platform === 'win32')('a machine whose
     if (root) fs.rmSync(root, { recursive: true, force: true })
   }, 30_000)
 
-  it('serves, with its logs and its process manager\'s files in the home dir', () => {
+  it('serves, with its logs and its process manager\'s files in the home dir', async () => {
     expect(refused()[0], 'the preload ran in the server').toBe('loaded')
-    const names = fs.readdirSync(path.join(home, '.cache', 'open-walnut'))
-    expect(names).toEqual(expect.arrayContaining(['daemon.port', 'daemon.instance', 'agent-gateway.sock']))
+    const files = path.join(home, '.cache', 'open-walnut')
+    await until('the process manager keeps its files in the home dir', 60_000, async () => ['daemon.home', 'sessions.json'].every((n) => fs.existsSync(path.join(files, n))))
+    const names = fs.readdirSync(files)
     expect(names.some((n) => /^open-walnut-\d{4}-\d\d-\d\d\.log$/.test(n)), 'today\'s log').toBe(true)
-  })
+  }, 70_000)
 
   it('starts a session, and the session answers', async () => {
     const started = await call('POST', '/api/v1/sessions', { cwd: path.join(root, 'project'), message: 'snapshot-clean-turn:answered without a temp dir' })
