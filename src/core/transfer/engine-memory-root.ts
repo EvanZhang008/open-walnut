@@ -14,6 +14,7 @@
  */
 import path from 'node:path';
 import type { RecordsIo } from './engine-records.js';
+import { TransferCommandError } from './transfer-errors.js';
 
 const up = path.posix;
 /** A `.git` file, `commondir`: one short line each. */
@@ -26,11 +27,29 @@ function upward(dir: string): string[] {
   return out;
 }
 
-/** That folder for a session that runs in `cwd` on `host`, as a real path there. */
+/** The real path of `cwd` on `host`: as written when the host says it is not there (a folder deleted since). */
+export async function realDirOn(io: Pick<RecordsIo, 'realpath'>, host: string, cwd: string): Promise<string> {
+  try { return await io.realpath(host, cwd); } catch (e) {
+    if (e instanceof TransferCommandError || (e as NodeJS.ErrnoException)?.code === 'ENOENT') return cwd;
+    throw e;
+  }
+}
+
+/**
+ * That folder for a session that runs in `cwd` on `host`, as a real path there. Throws when the host does not
+ * answer: a guess would put the memory where no session reads it, and call it placed.
+ */
 export async function memoryRootOn(io: Pick<RecordsIo, 'realpath' | 'read' | 'exists'>, host: string, cwd: string): Promise<string> {
-  const real = await io.realpath(host, cwd).catch(() => cwd);
-  const line = async (p: string) => (await io.read(host, p, POINTER_MAX).catch(() => null))?.toString('utf8').trim() ?? '';
-  const there = (p: string) => io.exists(host, p).catch(() => false);
+  const real = await realDirOn(io, host, cwd);
+  const line = async (p: string) => {
+    const b = await io.read(host, p, POINTER_MAX).catch((e: unknown) => {
+      // A `.git` folder that holds no repository names no other store.
+      if (/\bEISDIR\b/.test(String((e as Error)?.message))) return null;
+      throw e;
+    });
+    return b?.toString('utf8').trim() ?? '';
+  };
+  const there = (p: string) => io.exists(host, p);
   const dirs = upward(real);
   const held = await Promise.all(dirs.map((d) => there(up.join(d, '.git'))));
   const root = dirs[held.indexOf(true)];

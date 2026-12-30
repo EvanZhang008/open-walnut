@@ -68,7 +68,8 @@ export function folderRecordsIo(h: FolderHosts): RecordsIo {
       if (h.failRename?.has(a)) throw new Error('the rename failed');
       fs.renameSync(at(host, a), at(host, b));
     },
-    exists: async (host, p) => fs.existsSync(at(host, p)),
+    // Above the test hosts there is nothing, as a host answers of a path it does not hold (a repository is looked for upward).
+    exists: async (host, p) => (path.dirname(h.homes[host]!) + '/').startsWith(path.dirname(p) + '/') || path.dirname(p) === '/' ? false : fs.existsSync(at(host, p)),
     engineDirOn: async (host) => fs.realpathSync(at(host, '~/.claude')),
     moveDir: (host, moveId) => path.join(h.homes[host], '.open-walnut-transfers', moveId),
   };

@@ -43,7 +43,7 @@ import { errClause } from '../../utils/format.js';
 import { LOCAL_HOST } from './planner.js';
 import { transfersDir } from './workspace.js';
 import { heldByPath, isWalnutDataFolder, type LeftFolder } from './held-folder.js';
-import { memoryRootOn } from './engine-memory-root.js';
+import { memoryRootOn, realDirOn } from './engine-memory-root.js';
 import { forEachBounded } from '../../providers/fs-find-core.js';
 import type { EngineRecordsCarry, MissedPiece } from './carry-types.js';
 export type { EngineRecordsCarry, MissedPiece } from './carry-types.js';
@@ -132,17 +132,19 @@ async function carryFolderMemory(io: RecordsIo, i: CarryRecordsInput, src: Carry
   // Every session that ran in a home or temp folder writes its notes to that folder's one memory. Walnut's data folder is its agents' own.
   if (heldOf(i) === 'shared') { stays(i.sourceCwd); return; }
   const root = i.copy ? null : await memoryRootOn(io, i.sourceHost, i.sourceCwd);
-  // A home kept in git: its memory is that of every folder in it.
-  if (root && heldByPath(root, i.sourceHost) === 'shared') { stays(root); return; }
+  // A repository that is a home or Walnut's data: its memory is about everything there, not this session's folder.
+  const everyones = !!root && heldByPath(root, i.sourceHost) !== null && root !== await realDirOn(io, i.sourceHost, i.sourceCwd);
+  if (everyones) stays(root);
   const dstRoot = await memoryRootOn(io, i.targetHost, i.targetCwd);
   const dstName = folderNamed(dstRoot);
   const memoryOf = (name: string) => join(srcDir, 'projects', name, 'memory');
-  const rootName = root && folderNamed(root);
-  const srcName = rootName && await io.exists(src.sourceHost, memoryOf(rootName)) ? rootName : srcFolder;
+  const rootName = root && !everyones ? folderNamed(root) : null;
+  // An empty folder is none: the notes may still lie where an older CLI kept them.
+  const srcName = rootName && (await io.list(src.sourceHost, memoryOf(rootName)))?.length ? rootName : srcFolder;
   if (!srcName || !dstName) { miss(out, 'The folder\'s memory could not be placed: a folder name is longer than Claude Code names a folder by.', { kind: 'memory' }); return; }
   // Others read and write that memory too: Walnut's data folder (every ask runs there, so its notes may be newer than
   // what this session brings back), and a repository the new folder is only a part or a worktree of.
-  const shared = isWalnutDataFolder(i.targetCwd, i.targetHost) || dstRoot !== await io.realpath(i.targetHost, i.targetCwd).catch(() => i.targetCwd);
+  const shared = isWalnutDataFolder(i.targetCwd, i.targetHost) || dstRoot !== await realDirOn(io, i.targetHost, i.targetCwd);
   await carryMemory(io, src, memoryOf(srcName), join(dstDir, 'projects', dstName, 'memory'), shared, out);
 }
 
@@ -495,7 +497,12 @@ export async function carryEngineRecords(i: CarryRecordsInput): Promise<{ carry:
     const archive = join(io.moveDir(i.targetHost, i.moveId), 'claude');
     out.archive = archive;
     if (!i.targetCwd || !i.sourceCwd) miss(out, 'The folder\'s memory and scheduled tasks could not be placed: the old or the new folder is not known.', { kind: 'memory' }, { kind: 'scheduled' });
-    else await carryFolderMemory(io, i, src, srcDir, srcFolder, dstDir, out);
+    else {
+      await carryFolderMemory(io, i, src, srcDir, srcFolder, dstDir, out).catch((e: unknown) => {
+        if (interruptedByShutdown(e)) throw e;
+        miss(out, `The folder's memory did not come: where Claude Code keeps it could not be read (${errClause(e)}).`, { kind: 'memory' });
+      });
+    }
     if (srcFile) {
       try {
         const r = await io.relay(src.sourceHost, srcFile, i.targetHost, join(archive, `${i.sessionId}.jsonl`));
@@ -580,6 +587,14 @@ let testIo: RecordsIo | undefined;
 /** Tests: the hosts' files as a test gives them (null: the daemons again). */
 export function __setRecordsIoForTesting(io: RecordsIo | null): void { testIo = io ?? undefined; }
 
+/** The stat of `p`, or null when nothing is there to read; a host that did not answer throws, never reads as "not there". */
+async function statOrNone(r: { stat(p: string): Promise<unknown> }, p: string): Promise<unknown> {
+  try { return await r.stat(p); } catch (e) {
+    if (/\b(?:ENOTDIR|EACCES|EPERM|ELOOP|ENAMETOOLONG)\b/.test(String((e as Error)?.message))) return null;
+    throw e;
+  }
+}
+
 /** The hosts' daemons: reads, writes and relays through the move's own commands. */
 export function defaultRecordsIo(): RecordsIo {
   const reader = async (host: string) => new (await import('../daemon-file-reader.js')).DaemonFileReader(host);
@@ -588,8 +603,11 @@ export function defaultRecordsIo(): RecordsIo {
     realpath: async (host, p) => (await import('./daemon-transfer-client.js')).realpathOn(host, p),
     list: async (host, dir) => {
       const r = await reader(host);
-      if (!await r.stat(dir).catch(() => null)) return null;
-      return (await r.listDirDetailed(dir)).map((e) => ({ name: e.name, type: e.type, ...(e.size !== undefined ? { size: e.size } : {}) }));
+      if (!await statOrNone(r, dir)) return null;
+      const entries = await r.listDirDetailed(dir);
+      // Empty is also what a folder that could not be read answers: asked again so that one is said.
+      if (!entries.length) await r.listDirStrict(dir);
+      return entries.map((e) => ({ name: e.name, type: e.type, ...(e.size !== undefined ? { size: e.size } : {}) }));
     },
     read: async (host, p, max) => (await reader(host)).readFileBytes(p, max),
     write: async (host, p, data) => {
@@ -603,7 +621,7 @@ export function defaultRecordsIo(): RecordsIo {
       return { bytes: r.bytes, sha256: r.sha256 };
     },
     rename: async (host, from, to) => (await reader(host)).renamePath(from, to),
-    exists: async (host, p) => !!(await (await reader(host)).stat(p).catch(() => null)),
+    exists: async (host, p) => !!(await statOrNone(await reader(host), p)),
     engineDirOn: async (host) => {
       if (host === LOCAL_HOST) {
         const { localEngineDir } = await import('../leader/switch/session-carry.js');

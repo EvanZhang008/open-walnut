@@ -195,10 +195,50 @@ describe('carryEngineRecords', () => {
 
     it('a home kept in git: its memory is every folder\'s there, so it stays and the move says so', async () => {
       const base = folderRecordsIo(hosts);
-      const io = { ...base, exists: async (h: string, p: string) => p === '/home/pier/.git' || p === '/home/pier/.git/HEAD' || (p.startsWith(root) && base.exists(h, p)) };
-      const { carry } = await carryEngineRecords({ ...input(), sourceCwd: '/home/pier/notes', io });
+      // Walnut's data folder kept in git (its sync), with a task's folder in it, is the same case.
+      for (const [home, cwd] of [['/home/pier', '/home/pier/notes'], ['/home/pier/.open-walnut', '/home/pier/.open-walnut/tasks/t1']] as const) {
+        const io = {
+          ...base,
+          realpath: async (h: string, p: string) => (p.startsWith(root) ? base.realpath(h, p) : p),
+          exists: async (h: string, p: string) => p === `${home}/.git` || p === `${home}/.git/HEAD` || (p.startsWith(root) && base.exists(h, p)),
+        };
+        const { carry } = await carryEngineRecords({ ...input(), sourceCwd: cwd, io });
+        expect(carry.memory).toBeUndefined();
+        expect(carry.missed.join(' ')).toContain(`The memory of ${home} stays on the old host`);
+      }
+    });
+
+    it('an empty memory folder of the repository does not hide the notes an older Claude Code left', async () => {
+      const repo = repoAt(path.join(A, 'code', 'repo'));
+      const sub = ranIn(path.join(repo, 'sub', 'x'));
+      noted(sub);
+      fs.mkdirSync(path.join(projects(A, repo), 'memory'), { recursive: true });
+      await carryEngineRecords({ ...input(), sourceCwd: sub });
+      expect(fs.readFileSync(arrived(), 'utf8')).toBe('The answer is 42.\n');
+    });
+
+    it('a .git folder that holds no repository is no reason to fail: the notes of the folder come', async () => {
+      const dir = path.join(A, 'code', 'odd');
+      fs.mkdirSync(path.join(dir, '.git'), { recursive: true });
+      ranIn(dir);
+      noted(dir);
+      const { carry } = await carryEngineRecords({ ...input(), sourceCwd: dir });
+      expect(carry.missed).toEqual([]);
+      expect(fs.readFileSync(arrived(), 'utf8')).toBe('The answer is 42.\n');
+    });
+
+    it.each(['realpath', 'exists', 'list'] as const)('a host that does not answer (%s) is said: nothing is placed on a guess', async (op) => {
+      const repo = repoAt(path.join(A, 'code', 'repo'));
+      const sub = ranIn(path.join(repo, 'sub', 'x'));
+      noted(repo);
+      const there = repoAt(path.join(B, 'code', 'repo'));
+      const base = folderRecordsIo(hosts);
+      const drops = (h: string, p: string) => (op === 'list' ? h === '__local__' && p.endsWith('/memory') : h === 'cloud' && p.startsWith(there));
+      const io = { ...base, [op]: async (h: string, p: string) => { if (drops(h, p)) throw new Error('the link dropped'); return (base[op] as (h: string, p: string) => Promise<unknown>)(h, p); } };
+      const { carry } = await carryEngineRecords({ ...input(), sourceCwd: sub, targetCwd: path.join(there, 'sub', 'x'), io });
       expect(carry.memory).toBeUndefined();
-      expect(carry.missed.join(' ')).toContain('The memory of /home/pier stays on the old host');
+      expect(carry.missed.join(' ')).toMatch(/memory did not come: .*the link dropped/);
+      expect(hosts.writes.filter((w) => w.includes('/memory/'))).toEqual([]);
     });
   });
 
