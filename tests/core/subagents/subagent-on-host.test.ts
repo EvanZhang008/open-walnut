@@ -419,6 +419,16 @@ describe('subagent_run on another host', () => {
     expect(listLeftRuns()).toEqual([])
   }, 90_000)
 
+  it('from a home folder it starts in an empty folder: nothing of the home is copied', async () => {
+    write(path.join(W.homes.cloud, 'notes', 'foreign.md'), 'another task\'s note\n')
+    const { placeWorkCopy, removeWorkCopy } = await import('../../../src/core/subagents/work-copy.js')
+    // The cloud's packs are written under its home, so its daemon cannot pack that home.
+    const copy = await placeWorkCopy({ runId: 'run-home', fromHost: 'cloud', fromCwd: W.homes.cloud, toHost: '__local__' })
+    expect(copy.lines.join('\n')).toContain(`${W.homes.cloud} was not copied (a home`)
+    expect(tree(copy.cwd)).toEqual([])
+    expect(await removeWorkCopy(copy, 'run-home')).toBe(true)
+  }, 90_000)
+
   it('refuses a cwd that is not an absolute path', async () => {
     await expect(startLightSubagent(SID, { host: 'cloud', prompt: 'x', cwd: 'relative/dir' })).rejects.toMatchObject({ code: 'bad_request' })
     await expect(startLightSubagent(SID, { host: 'cloud', prompt: 'x', cwd: '/a/../b' })).rejects.toMatchObject({ code: 'bad_request' })

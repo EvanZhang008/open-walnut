@@ -40,6 +40,7 @@ import { interruptedByShutdown } from '../server-stopping.js';
 import { errClause } from '../../utils/format.js';
 import { LOCAL_HOST } from './planner.js';
 import { transfersDir } from './workspace.js';
+import { heldByPath, type Held } from './held-folder.js';
 import { forEachBounded } from '../../providers/fs-find-core.js';
 import type { EngineRecordsCarry, MissedPiece } from './carry-types.js';
 export type { EngineRecordsCarry, MissedPiece } from './carry-types.js';
@@ -86,6 +87,8 @@ export interface CarryRecordsInput {
    * the task list); what lives only on the old host (plans, pictures, the folder's scheduled tasks) is said as missed.
    */
   copy?: { host: string; engineDir: string };
+  /** The old folder is one never copied whole (MovedWork.held), as the move of the work found it; unset: by its path. */
+  held?: Held | null;
   io?: RecordsIo;
 }
 
@@ -284,11 +287,15 @@ async function carryPlans(io: RecordsIo, i: CarryRecordsInput, plans: string[], 
   if (placed.length) out.plans = placed;
 }
 
+const heldOf = (i: CarryRecordsInput): Held | null => (i.held !== undefined ? i.held : i.sourceCwd ? heldByPath(i.sourceCwd, i.sourceHost) : null);
+
 async function carryImages(io: RecordsIo, i: CarryRecordsInput, images: string[], to: string, out: EngineRecordsCarry, by: number): Promise<void> {
   const inside = (p: string, dir?: string) => !!dir && (p === dir || p.startsWith(dir.replace(/\/+$/, '') + '/'));
   const took: Array<{ from: string; to: string }> = [];
+  // A folder that did not ride (held-folder.ts): a picture in it is outside the task like any other.
+  const cwdStays = heldOf(i) !== null;
   for (const p of images) {
-    if (inside(p, i.sourceTaskDir) || inside(p, i.sourceCwd) || p.startsWith('~')) continue;
+    if (inside(p, i.sourceTaskDir) || (!cwdStays && inside(p, i.sourceCwd)) || p.startsWith('~')) continue;
     if (took.length >= IMAGES_MAX) { miss(out, `The conversation names more than ${IMAGES_MAX} pictures outside the task: the rest stayed on the old host.`, { kind: 'picture' }); break; }
     if (Date.now() > by) { miss(out, 'Pictures the conversation names past those listed stayed on the old host (the copy took too long).', { kind: 'picture' }); break; }
     const dest = join(to, `${took.length + 1}-${path.posix.basename(p)}`);
@@ -306,6 +313,11 @@ async function carryDurableCrons(io: RecordsIo, i: CarryRecordsInput, out: Engin
   if (!i.sourceCwd || !i.targetCwd) return;
   const from = join(i.sourceCwd, CRON_FILE);
   if (!await io.exists(i.sourceHost, from).catch((e: unknown) => { if (interruptedByShutdown(e)) throw e; return false; })) return;
+  // Every session that ran in a home, a temp folder or Walnut's data folder keeps its scheduled tasks in this one file.
+  if (heldOf(i)) {
+    miss(out, `The scheduled tasks of ${i.sourceCwd} (${from}) stay on the old host and run there: other sessions share them.`, { kind: 'scheduled' });
+    return;
+  }
   const to = join(i.targetCwd, CRON_FILE);
   try {
     let carried = false;
@@ -430,6 +442,8 @@ export async function carryEngineRecords(i: CarryRecordsInput): Promise<{ carry:
     const by = t0 + ARCHIVE_MS_MAX;
     out.archive = archive;
     if (!i.targetCwd || !i.sourceCwd) miss(out, 'The folder\'s memory and scheduled tasks could not be placed: the old or the new folder is not known.', { kind: 'memory' }, { kind: 'scheduled' });
+    // Every session that ran in a home or temp folder writes its notes to that folder's one memory. Walnut's data folder is its agents' own.
+    else if (heldOf(i) === 'shared') miss(out, `The memory of ${i.sourceCwd} stays on the old host: every session that ran in that folder shares it.`, { kind: 'memory' });
     else if (srcFolder && dstFolder) await carryMemory(io, src, join(srcDir, 'projects', srcFolder, 'memory'), join(dstDir, 'projects', dstFolder, 'memory'), out);
     else miss(out, 'The folder\'s memory could not be placed: a folder name is longer than Claude Code names a folder by.', { kind: 'memory' });
     if (srcFile) {

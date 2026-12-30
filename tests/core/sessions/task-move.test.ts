@@ -62,6 +62,8 @@ const W = vi.hoisted(() => {
     changes: [] as Array<{ repoRoot: string; label: string; kind: string; files: Array<Record<string, unknown> & { relPath: string }> }>,
     /** The Changed tab's list cannot be read (a timeout). */
     changesFail: false,
+    /** Capabilities the hosts' daemons do not have yet (an older version). */
+    lacks: [] as string[],
     /** Every transfer.pack the daemons ran: where, and with which of the base options. */
     packs: [] as Array<{ cwd: string; haves: boolean; noBundle: boolean }>,
     /** The Claude Code version every host's probe reports (null: no answer), and the experiments the config holds. */
@@ -246,10 +248,11 @@ function daemonFor(host: string): TransferConn {
     }
   };
   return {
-    hasCapability: () => true,
+    hasCapability: (c: string) => !W.lacks.includes(c),
     send: async (cmd, p) => {
       switch (cmd) {
         case 'transfer.pack': W.packs.push({ cwd: String(p.cwd), haves: Array.isArray(p.haves), noBundle: p.noBundle === true }); return answer(() => pack.pack(p));
+        case 'transfer.realpath': return answer(async () => ({ path: fs.realpathSync(expand(String(p.path))) }));
         case 'transfer.scan': return answer(() => pack.scan(p));
         case 'transfer.apply': return W.failApply ? { ok: false, error: 'clone: the network is down', code: 'apply_failed' } : answer(() => pack.apply(p));
         case 'transfer.clear': return answer(() => pack.clear(p));
@@ -333,7 +336,7 @@ beforeEach(async () => {
   for (const h of Object.values(W.homes)) { fs.rmSync(h, { recursive: true, force: true }); fs.mkdirSync(h, { recursive: true }); }
   W.owner.clear(); W.stopRefused.clear(); W.stopsAtStart.length = 0;
   __setOwnerViewForTesting(async (rec) => W.owner.get(rec.claudeSessionId) ?? null);
-  W.starts.length = 0; W.stops.length = 0; W.failStart = false; W.failWith = null; W.stopAtStart = false; W.history = {}; W.changes = []; W.changesFail = false; W.packs = []; W.gate = null; W.failList = false; W.failApply = false; W.failTranscript = false;
+  W.starts.length = 0; W.stops.length = 0; W.failStart = false; W.failWith = null; W.stopAtStart = false; W.history = {}; W.changes = []; W.changesFail = false; W.packs = []; W.lacks = []; W.gate = null; W.failList = false; W.failApply = false; W.failTranscript = false;
   W.claudeVersion = null; W.experimental = {}; W.wentBack = {};
   await mutateStore((st) => { st.queues = {}; }, false, true);
   _resetSwitchFlightForTesting();
@@ -352,6 +355,7 @@ afterEach(async () => {
   __setOwnerViewForTesting(null);
   __setTransferConnectionResolverForTesting(null);
   __setPathsCheckerForTesting(null);
+  __setHostProbeForTesting(null);
   await endKeptWork();
   closeTaskDb(); closeSessionDb();
   await fsp.rm(WALNUT_HOME, { recursive: true, force: true, maxRetries: 3 }).catch(() => {});
@@ -440,7 +444,7 @@ describe('task_move', () => {
     const fresh = await resolveTaskLaunchReadOnly(moved, { taskIdPrefix: taskId, source: 'fixture' });
     expect(fresh).toMatchObject({ host: 'cloud', cwd: dest });
     // Its packs leave both hosts once it is done, and the moved repository needs none of them (2026-12-26: 1 GB stayed).
-    await vi.waitFor(async () => expect([await moveFiles('__local__', res.switchId), await moveFiles('cloud', res.switchId)]).toEqual([[], []]));
+    await vi.waitFor(async () => expect([await moveFiles('__local__', res.switchId), await moveFiles('cloud', res.switchId)]).toEqual([[], []]), { timeout: loadScaled(15_000) });
     git(dest, ['fsck', '--full']);
     expect(git(dest, ['show', 'HEAD:b.txt'])).toBeTruthy();
   }, 120_000);
@@ -552,7 +556,7 @@ describe('task_move', () => {
     expect(backups).toHaveLength(1);
     expect(fs.readdirSync(`${W.homes.__local__}/tasks/${taskId}/moved-out/${backups[0]}`)).toContain('untracked.tgz');
     // The backup is a copy of its own: the pack it was made from leaves the old host after it.
-    await vi.waitFor(async () => expect(await moveFiles('__local__', res.switchId)).toEqual([]));
+    await vi.waitFor(async () => expect(await moveFiles('__local__', res.switchId)).toEqual([]), { timeout: loadScaled(15_000) });
     expect(fs.statSync(`${W.homes.__local__}/tasks/${taskId}/moved-out/${backups[0]}/untracked.tgz`).size).toBeGreaterThan(0);
     // Never another writer's files.
     expect(fs.readFileSync(path.join(shared, 'a.txt'), 'utf8')).toBe('FOREIGN edit\n');
@@ -584,6 +588,121 @@ describe('task_move', () => {
     const bundles = (dir: string) => (fs.existsSync(dir) ? execFileSync('find', [dir, '-name', 'repo.bundle*'], { encoding: 'utf8' }).trim() : '');
     expect(bundles(W.homes.__local__)).toBe('');
     expect(bundles(W.homes.cloud)).toBe('');
+  }, 120_000);
+
+  it('a session that ran in a home folder moves: only the files it wrote there ride, never the home', async () => {
+    __setHostProbeForTesting(async () => ({ reachable: true }));
+    const { task } = await addTask({ title: 'Sort the pier notes', project: 'Marina' } as never);
+    const { clone } = world(task.id);
+    fs.rmSync(path.dirname(clone), { recursive: true, force: true });
+    const home = W.homes.cloud;
+    const repo = path.join(home, 'marina');
+    git(home, ['clone', '-q', path.join(W.root, 'world', 'remote.git'), repo]);
+    git(repo, ['remote', 'set-url', 'origin', URL]);
+    await recordRepoPath('__local__', repoKey(URL, 'marina'), targetBase);
+    write(path.join(home, 'tasks', task.id, 'plan.md'), '# plan\n');
+    write(path.join(home, 'notes', 'own.md'), 'the task\'s note\n');
+    write(path.join(home, 'notes', 'foreign.md'), 'FOREIGN note\n');
+    // The task renamed a file from elsewhere: the record keeps only that file's bare name, which another one has here.
+    write(path.join(home, 'moved-in.md'), 'FOREIGN namesake\n');
+    write(path.join(home, 'big', 'foreign.bin'), 'FOREIGN data\n');
+    write(path.join(home, '.config', 'tool.toml'), 'edited by the task\n');
+    write(path.join(repo, 'b.txt'), 'b edited by the task\n');
+    write(path.join(repo, 'foreign.txt'), 'FOREIGN untracked\n');
+    // A repository under Walnut's data folder with the task's own branch, all committed; the data beside it.
+    const plugin = path.join(home, '.open-walnut', 'plugins', 'pier');
+    git(home, ['clone', '-q', path.join(W.root, 'world', 'remote.git'), plugin]);
+    git(plugin, ['remote', 'set-url', 'origin', 'https://example.invalid/acme/pier.git']);
+    git(plugin, ['checkout', '-q', '-b', 'fix/pier']);
+    write(path.join(plugin, 'pier.txt'), 'the task\'s commit\n');
+    git(plugin, ['add', '-A']);
+    git(plugin, ['commit', '-q', '-m', 'pier']);
+    write(path.join(home, '.open-walnut', 'memory', 'note.md'), 'Walnut data\n');
+    await recordRepoPath('__local__', repoKey('https://example.invalid/acme/pier.git', 'pier'), targetBase);
+    // The machine's live settings, kept in git, and edited by the task: they stay, exactly as they are.
+    const dots = path.join(home, '.toolrc');
+    git(home, ['clone', '-q', path.join(W.root, 'world', 'remote.git'), dots]);
+    git(dots, ['remote', 'set-url', 'origin', 'https://example.invalid/acme/dots.git']);
+    write(path.join(dots, 'b.txt'), 'live setting\n');
+    fs.symlinkSync(dots, path.join(home, 'cfg'));
+    write(path.join(plugin, 'b.txt'), 'live plugin edit\n');
+    // The session names the home by a link to it, as /home is one on some hosts; its record names the real path.
+    const link = path.join(W.root, 'home-link');
+    fs.rmSync(link, { force: true });
+    fs.symlinkSync(home, link);
+    // ...and one repository in it by a third name.
+    const alias = path.join(W.root, 'home-alias');
+    fs.rmSync(alias, { force: true });
+    fs.symlinkSync(home, alias);
+    const f = (relPath: string, root: string, more: Record<string, unknown> = {}) => ({ relPath, filePath: path.join(root, relPath), status: 'modified', before: '', after: 'x', ops: 1, partial: false, ...more });
+    W.changes = [
+      { repoRoot: home, label: 'home', kind: 'cwd', files: [
+        f('notes/own.md', home, { status: 'renamed', oldRelPath: 'moved-in.md' }), f('notes/gone.md', home), f('.config/tool.toml', home), f('.open-walnut/memory/note.md', home), f(`tasks/${task.id}/plan.md`, home),
+      ] },
+      { repoRoot: path.join(W.root, 'home-alias', 'marina'), label: 'marina', kind: 'other', files: [f('b.txt', repo, { before: 'b1\n' })] },
+      { repoRoot: path.join(home, 'cfg'), label: 'toolrc', kind: 'other', files: [f('b.txt', dots, { before: 'b1\n' })] },
+      { repoRoot: plugin, label: 'pier', kind: 'other', files: [f('pier.txt', plugin), f('b.txt', plugin, { before: 'b1\n' })] },
+      { repoRoot: '/work/elsewhere', label: 'elsewhere', kind: 'other', files: [f('x.txt', '/work/elsewhere')] },
+    ];
+    await createSessionRecord('home-sid', task.id, 'Marina', link);
+    await updateSessionRecord('home-sid', { host: 'cloud', process_status: 'idle', messageCount: 4 } as never);
+    W.history['home-sid'] = [{ role: 'user', text: 'Sort the notes', timestamp: '2026-10-31T04:00:00Z' }];
+
+    const res = await requestEngineSwitch({ taskId: task.id, engine: 'claude', host: '__local__', message: 'Carry on.', source: 'test' });
+
+    expect(res).toMatchObject({ state: 'done', host: '__local__' });
+    const dest = `${W.homes.__local__}/tasks/${task.id}`;
+    expect(W.starts[0]).toMatchObject({ cwd: dest });
+    const arrived = execFileSync('find', [dest, '-name', '.git', '-prune', '-o', '-type', 'f', '-print'], { encoding: 'utf8' }).trim().split('\n').map((p) => path.relative(dest, p)).sort();
+    expect(arrived).toEqual(['cloud-home-files/notes/own.md', 'marina/a.txt', 'marina/b.txt', 'pier/a.txt', 'pier/b.txt', 'pier/pier.txt', 'plan.md']);
+    expect(fs.readFileSync(`${dest}/marina/b.txt`, 'utf8')).toBe('b edited by the task\n');
+    expect(git(`${dest}/pier`, ['rev-parse', 'HEAD'])).toBe(git(plugin, ['rev-parse', 'HEAD']));
+    // What rode and what stayed is said.
+    const said = res.moved!.join('\n');
+    expect(said).toContain(`${home} -> ${dest}/cloud-home-files: only the 1 file this task wrote there (notes/own.md)`);
+    expect(said).toMatch(/: not copied \(a home, system or temp folder.*only what this task's record says it wrote there\. Every other file there stayed\./);
+    expect(said).toMatch(/1 file this task changed in .* did not ride \(notes\/gone\.md\)/);
+    expect(said).toMatch(/3 files this task changed under dot folders of .* \(cfg\/b\.txt, \.config\/tool\.toml, \.open-walnut\/memory\/note\.md\) stayed on the old host/);
+    expect(said).toMatch(/1 file this task changed outside .* \(\/work\/elsewhere\/x\.txt\) stayed on the old host/);
+    // The home is as it was but for the checkout's own file, which moved.
+    expect(fs.readFileSync(path.join(home, 'notes', 'own.md'), 'utf8')).toBe('the task\'s note\n');
+    expect(fs.readFileSync(path.join(repo, 'foreign.txt'), 'utf8')).toBe('FOREIGN untracked\n');
+    expect(git(repo, ['status', '--porcelain'])).toBe('?? foreign.txt');
+    expect(fs.readFileSync(path.join(dots, 'b.txt'), 'utf8')).toBe('live setting\n');
+    expect(fs.readFileSync(path.join(plugin, 'b.txt'), 'utf8')).toBe('live plugin edit\n');
+    expect(fs.readFileSync(`${dest}/pier/b.txt`, 'utf8')).toBe('live plugin edit\n');
+  }, 120_000);
+
+  it('a session that ran in a home folder moves from a host whose daemon is older: its files stay and are named, never the home packed', async () => {
+    __setHostProbeForTesting(async () => ({ reachable: true }));
+    const { task } = await addTask({ title: 'Count the boats', project: 'Marina' } as never);
+    const home = W.homes.cloud;
+    write(path.join(home, 'notes', 'own.md'), 'the task\'s note\n');
+    W.lacks = ['task-move-own-v1'];
+    W.changes = [{ repoRoot: home, label: 'home', kind: 'cwd', files: [{ relPath: 'notes/own.md', filePath: path.join(home, 'notes', 'own.md'), status: 'modified', before: '', after: 'x' }] }];
+    await createSessionRecord('home-sid', task.id, 'Marina', home);
+    await updateSessionRecord('home-sid', { host: 'cloud', process_status: 'idle', messageCount: 4 } as never);
+    W.history['home-sid'] = [{ role: 'user', text: 'Count them', timestamp: '2026-10-31T04:00:00Z' }];
+    const res = await requestEngineSwitch({ taskId: task.id, engine: 'claude', host: '__local__', message: 'Carry on.', source: 'test' });
+    expect(res).toMatchObject({ state: 'done', host: '__local__' });
+    expect(res.moved!.join('\n')).toMatch(/1 file this task wrote in .* \(notes\/own\.md\) stayed on the old host: its Walnut server is too old/);
+    // Only the look at what the folder is ever asked for a pack of it.
+    expect(W.packs.filter((p) => p.cwd === home)).toHaveLength(1);
+    expect(fs.existsSync(`${W.homes.__local__}/tasks/${task.id}/cloud-home-files`)).toBe(false);
+  }, 120_000);
+
+  it('a session that ran in a home folder moves when what it wrote there cannot be read, and says so', async () => {
+    __setHostProbeForTesting(async () => ({ reachable: true }));
+    const { task } = await addTask({ title: 'Read the tide table', project: 'Marina' } as never);
+    write(path.join(W.homes.cloud, 'notes', 'foreign.md'), 'FOREIGN note\n');
+    await createSessionRecord('home-sid', task.id, 'Marina', W.homes.cloud);
+    await updateSessionRecord('home-sid', { host: 'cloud', process_status: 'idle', messageCount: 4 } as never);
+    W.history['home-sid'] = [{ role: 'user', text: 'Read it', timestamp: '2026-10-31T04:00:00Z' }];
+    W.changesFail = true;
+    const res = await requestEngineSwitch({ taskId: task.id, engine: 'claude', host: '__local__', message: 'Carry on.', source: 'test' });
+    expect(res).toMatchObject({ state: 'done', host: '__local__' });
+    expect(res.moved!.join('\n')).toMatch(/Which files this task wrote in .* could not be read: any it wrote there stayed on the old host/);
+    expect(fs.readdirSync(`${W.homes.__local__}/tasks/${task.id}`).filter((x) => x !== TASK_DIR_MARKER)).toEqual([]);
   }, 120_000);
 
   it('a session that changed two files of a shared checkout carries exactly those two', async () => {

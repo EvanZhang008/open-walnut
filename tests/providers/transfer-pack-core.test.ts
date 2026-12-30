@@ -290,6 +290,26 @@ describe('transfer.pack: git repos', () => {
     expect(fs.existsSync(path.join(out, 'repo.bundle'))).toBe(false)
   })
 
+  it('packs only the named files of a folder that holds outDir, and still refuses it whole', async () => {
+    const home = dir('home')
+    const out = path.join(home, '.transfers', 'pack')
+    write(path.join(home, 'notes/own.md'), 'own')
+    write(path.join(home, '-odd name.md'), 'odd')
+    write(path.join(home, 'notes/foreign.md'), 'foreign')
+    fs.symlinkSync(path.join(home, 'notes/foreign.md'), path.join(home, 'link.md'))
+    const r = await packer.pack({ cwd: home, outDir: out, asDir: true, paths: ['notes/own.md', '-odd name.md', 'notes', 'link.md', 'gone.md', '.transfers/pack/meta.json'] })
+    expect(r.meta).toMatchObject({ kind: 'dir', root: home, own: ['notes/own.md', '-odd name.md'] })
+    const names = execFileSync('tar', ['-tzf', path.join(out, 'workspace.tgz')]).toString('utf8').trim().split('\n').sort()
+    expect(names).toEqual(['./-odd name.md', './notes/own.md'])
+    const over = await packer.pack({ cwd: home, outDir: out, asDir: true, paths: ['notes/own.md'], maxTarBytes: 2 })
+    expect(over.meta.tooLarge).toBe(true)
+    expect(over.files.map((f) => f.name)).toEqual(['meta.json'])
+    const probe = await packer.pack({ cwd: home, outDir: out, paths: [] })
+    expect(probe.meta).toMatchObject({ kind: 'dir', root: home, relCwd: '', holdsTransfers: true })
+    await expect(packer.pack({ cwd: home, outDir: out })).rejects.toMatchObject({ code: 'bad_request' })
+    await expect(packer.pack({ cwd: home, outDir: out, asDir: true })).rejects.toMatchObject({ code: 'bad_request' })
+  })
+
   it('refuses a cwd that is not a folder and a relative path', async () => {
     await expect(packer.pack({ cwd: path.join(tmp, 'nope'), outDir: path.join(tmp, 'o1') })).rejects.toMatchObject({ code: 'not_found' })
     await expect(packer.pack({ cwd: 'relative/dir', outDir: path.join(tmp, 'o2') })).rejects.toMatchObject({ code: 'bad_request' })

@@ -9,6 +9,7 @@ export interface WorkPiece {
   source: string;
   /** Under the task directory on the target ('' = the task directory itself). */
   rel: string;
+  own?: MovedPiece['own'];
 }
 
 export interface MovedPiece {
@@ -26,6 +27,8 @@ export interface MovedPiece {
   untracked?: number;
   /** Files of a shared checkout that are not this task's and stayed. */
   leftOut?: { count: number; sample: string[] };
+  /** `files` out of a folder never copied whole (a home folder): only these, the ones the task wrote there. */
+  own?: { count: number; sample: string[] };
   bytes: number;
   error?: string;
   /** The new session's steps when the target did not set it up. */

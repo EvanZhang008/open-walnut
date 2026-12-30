@@ -11,7 +11,8 @@
  *   - the task directory's loose files (drafts, plans, notes), without its repositories;
  *   - the session's folder when it lies outside the task directory: only the files the
  *     session itself changed there ride (Changed tab's list, session-changes.ts), never
- *     another writer's; when that list cannot be read, only the committed state.
+ *     another writer's; when that list cannot be read, only the committed state. A home folder
+ *     or another folder never copied whole gives only the files the session wrote (held-folder.ts).
  * Each piece is packed on the source host (transfer-pack-core.ts), copied (workspace.ts
  * copyPack) and set up under the task directory on the target host by the target's own
  * daemon (`transfer.apply`). A piece the target could not set up becomes steps for the
@@ -31,6 +32,7 @@ import { MOVE_MIN_FREE_BYTES } from './move-room.js';
 import { copyNow, earlierPiece } from './move-resume.js';
 import { packAgainstTarget, setUpFrom } from './target-base.js';
 import { ownFiles } from './own-files.js';
+import { lookAtFolder, ownOf, type Held } from './held-folder.js';
 import type { WorkPiece, MovedPiece } from './carry-types.js';
 export type { WorkPiece, MovedPiece } from './carry-types.js';
 
@@ -43,6 +45,8 @@ export interface MovedWork {
   cleanRepos: Array<{ source: string; url?: string }>;
   /** Plain words for the outcome and the new session: what moved and what did not. */
   summary: string[];
+  /** Why the session's folder did not ride whole when it never does (held-folder.ts), else null. */
+  held: Held | null;
   /** The `ownRoots` folder that rode whole (the session ran inside it), when one did. */
   ownRootMoved?: string;
   /** A shared checkout's own files that rode: cleared from it once the move is done (clearMovedCopies). */
@@ -85,19 +89,6 @@ export function sameRepoUrl(a: string | undefined, b: string | undefined): boole
 export function cloneUrlOf(meta: PackMeta): string | undefined {
   if (meta.upstreamUrl) return meta.upstreamUrl;
   return meta.remotes?.find((r) => !/^(\/|~\/|file:\/\/)/.test(r.url))?.url;
-}
-
-/**
- * A folder never copied whole: the root, a home folder, a system folder, the machine's temp folder
- * (everyone's scratch files), Walnut's own data. macOS names /tmp, /var and /etc by their real path, under
- * /private; its per-user temp folder is /var/folders/<a>/<b>/T.
- */
-export function unmovableFolder(dir: string): boolean {
-  const d = dir.replace(/\/+$/, '').replace(/^\/private(?=\/(?:tmp|var|etc)(?:\/|$))/, '') || '/';
-  if (/^\/(?:[^/]+)?$/.test(d)) return true;
-  if (/^\/var\/(?:[^/]+|folders(?:\/[^/]+){1,3})$/.test(d)) return true;
-  if (/^\/(?:home|Users)\/[^/]+$/.test(d) || /^\/local\/home\/[^/]+$/.test(d)) return true;
-  return /(^|\/)\.open-walnut(\/|$)/.test(d);
 }
 
 function inside(child: string, parent: string): boolean {
@@ -250,7 +241,11 @@ async function moveWork(opts: MoveTaskWorkOptions): Promise<MovedWork> {
   // Where in its repository the session ran, kept when it continues in another copy of it.
   let relCwd = cwdPiece && cwd ? path.posix.relative(cwdPiece.piece.source, cwd) : '';
   const notes: string[] = [];
+  let held: Held | null = null;
   const clearable: MovedWork['clearable'] = [];
+  const noteClearable = (root: string, pack: PackReply): void => {
+    if (pack.meta.limited?.files?.length) clearable.push({ root, files: pack.meta.limited.files, backupFrom: pack.outDir, leftUntracked: pack.meta.untracked?.skippedCount ?? 0 });
+  };
   const ownRoot = cwd ? opts.ownRoots?.map((r) => r.replace(/\/+$/, '')).find((r) => r && inside(cwd, r)) : undefined;
   if (!cwdPiece && ownRoot && !(sourceTaskDir && inside(cwd, sourceTaskDir))) {
     // The task's isolated workspace: its commits, changes and untracked files are all the task's.
@@ -262,14 +257,14 @@ async function moveWork(opts: MoveTaskWorkOptions): Promise<MovedWork> {
     packed.push(cwdPiece);
   }
   if (!cwdPiece && cwd && !(sourceTaskDir && inside(cwd, sourceTaskDir))) {
-    // What it is only, never its commits: noBundle, and noFullBundle for an older daemon that ignores it.
-    const probe = await client.packWorkspace(sourceHost, { cwd, outDir: outDir(n++), paths: [], noBundle: true, noFullBundle: true });
-    relCwd = probe.meta.relCwd ?? '';
-    if (probe.meta.kind === 'git') {
+    const probe = await lookAtFolder(client, sourceHost, cwd, outDir(n++));
+    held = probe.kind === 'held' ? probe.held : null;
+    if (probe.kind === 'git') {
+      relCwd = probe.meta.relCwd ?? '';
       const root = probe.meta.root;
       const same = packed.find((p) => p.pack.meta.kind === 'git' && (sameRepoUrl(cloneUrlOf(p.pack.meta), cloneUrlOf(probe.meta))
         || p.pack.meta.remotes?.some((r) => r.url.replace(/\/+$/, '') === root)));
-      const mine = await ownFiles(session, root, sourceHost);
+      const mine = await ownFiles(session, root, sourceHost, relCwd ? cwd.slice(0, -relCwd.length) : cwd);
       const own = mine?.paths ?? [];
       // Files changed there that the session's edit tools did not write: by command, or another session's.
       const lim = probe.meta.limited;
@@ -292,20 +287,30 @@ async function moveWork(opts: MoveTaskWorkOptions): Promise<MovedWork> {
         // target holds: a bundle of just what the target's copy lacks.
         const pack = await packAgainstTarget(against(rootsOf(probe.meta)), { cwd, outDir: outDir(n++), paths: own, ...(mine ? { ownBefore: mine.before } : {}) });
         cwdPiece = { piece: { kind: 'checkout', source: root, rel: nameFor(path.posix.basename(root)) }, pack };
-        if (pack.meta.limited?.files?.length) clearable.push({ root, files: pack.meta.limited.files, backupFrom: pack.outDir, leftUntracked: pack.meta.untracked?.skippedCount ?? 0 });
+        noteClearable(root, pack);
         if (branch) notes.push(`${root}: the session's branch ${probe.meta.branch} rode with its ${branch.ahead} commit${branch.ahead === 1 ? '' : 's'} past ${branch.of}.`);
         packed.push(cwdPiece);
       }
-    } else if (unmovableFolder(probe.meta.root)) {
-      // A home folder, the root or Walnut's data never ride (dotfiles, credentials): the session continues in the task directory.
-      notes.push(`${probe.meta.root}: not copied (a home, system or Walnut data folder); the session continues in the task directory.`);
+    } else if (probe.kind === 'held' && probe.held === 'data') {
+      notes.push(`${probe.root}: Walnut's data folder; nothing of it was copied and nothing in it changed. The session reads and writes what is in it through Walnut's tools (memory_read, note_read, task_get, ...).`);
+    } else if (probe.kind === 'held') {
+      const own = await ownOf({
+        client, host: sourceHost, session, root: probe.root, cwd, taskDir: sourceTaskDir, maxBytes: MAX_LOOSE_BYTES, outDir: () => outDir(n++),
+        packCheckout: (meta, o) => packAgainstTarget(against(rootsOf(meta)), { ...o, outDir: outDir(n++) }),
+      });
+      if (own.loose) packed.push({ piece: { kind: 'files', source: probe.root, rel: nameFor(`${path.posix.basename(probe.root) || 'root'}-files`), own: own.loose.own }, pack: own.loose.pack });
+      for (const c of own.checkouts) {
+        packed.push({ piece: { kind: 'checkout', source: c.root, rel: nameFor(path.posix.basename(c.root)) }, pack: c.pack });
+        if (c.clear) noteClearable(c.root, c.pack);
+      }
+      notes.push(`${probe.root}: not copied (a home, system or temp folder, or one that holds Walnut's data)${own.loose || own.checkouts.length ? ', only what this task\'s record says it wrote there' : '; its record names no file it wrote there that could ride'}. Every other file there stayed. The session continues in the task directory.`, ...own.stayed);
     } else {
       // A plain folder outside the task directory (notes, a scratch dir): it moves whole, up to the size cap.
       const pack = await client.packWorkspace(sourceHost, { cwd, outDir: outDir(n++), asDir: true, maxTarBytes: MAX_LOOSE_BYTES });
       if (pack.meta.tooLarge) {
-        notes.push(`${probe.meta.root}: not copied, over ${MAX_LOOSE_BYTES / 1024 ** 2} MB; the session continues in the task directory.`);
+        notes.push(`${probe.root}: not copied, over ${MAX_LOOSE_BYTES / 1024 ** 2} MB; the session continues in the task directory.`);
       } else {
-        cwdPiece = { piece: { kind: 'files', source: probe.meta.root, rel: nameFor(path.posix.basename(probe.meta.root)) }, pack };
+        cwdPiece = { piece: { kind: 'files', source: probe.root, rel: nameFor(path.posix.basename(probe.root)) }, pack };
         packed.push(cwdPiece);
       }
     }
@@ -353,7 +358,7 @@ async function moveWork(opts: MoveTaskWorkOptions): Promise<MovedWork> {
     const url = m.kind === 'git' ? cloneUrlOf(m) : undefined;
     const knownPath = m.kind === 'git' ? profile?.observed.repoPaths[repoKey(url, path.posix.basename(m.root))]?.path : undefined;
     const base: MovedPiece = {
-      kind: p.piece.kind, source: p.piece.source, dest, applied: false, bytes: moved.bytes,
+      kind: p.piece.kind, source: p.piece.source, dest, applied: false, bytes: moved.bytes, ...(p.piece.own ? { own: p.piece.own } : {}),
       ...(m.kind === 'git' ? { branch: m.branch ?? null, head: m.head ?? null, changes: moved.files.includes('changes.patch'), untracked: moved.files.includes('untracked.tgz') ? m.untracked?.count ?? 0 : 0 } : {}),
       ...(m.print ? { print: m.print } : {}),
       ...(m.ahead ? { commits: m.ahead } : {}),
@@ -416,7 +421,7 @@ async function moveWork(opts: MoveTaskWorkOptions): Promise<MovedWork> {
     return relCwd && !relCwd.startsWith('..') ? `${piece.dest}/${relCwd}` : piece.dest;
   })();
   return {
-    cwd: cwdOnTarget, targetTaskDir, pieces, cleanRepos, summary: [...describeMovedWork(pieces, cleanRepos), ...notes],
+    cwd: cwdOnTarget, targetTaskDir, pieces, cleanRepos, held, summary: [...describeMovedWork(pieces, cleanRepos), ...notes],
     ...(ownRoot && cwdPiece?.piece.source === ownRoot ? { ownRootMoved: ownRoot } : {}),
     // Only a whole move clears anything: every piece set up on the target.
     clearable: pieces.every((p) => p.applied) ? clearable : [],
@@ -480,7 +485,8 @@ export function describeMovedWork(pieces: readonly MovedPiece[], cleanRepos: Mov
   const lines: string[] = [];
   for (const p of pieces) {
     const what: string[] = [];
-    if (p.kind === 'files') what.push('its files');
+    if (p.own) what.push(`only the ${p.own.count} file${p.own.count === 1 ? '' : 's'} this task wrote there (${p.own.sample.join(', ')}${p.own.count > p.own.sample.length ? ', …' : ''})`);
+    else if (p.kind === 'files') what.push('its files');
     else {
       what.push(`branch ${p.branch ?? '(detached)'}${p.head ? ` at ${p.head.slice(0, 12)}` : ''}`);
       if (p.commits) what.push(`${p.commits} commit${p.commits === 1 ? '' : 's'} no remote has`);

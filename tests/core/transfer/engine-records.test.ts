@@ -182,6 +182,25 @@ describe('carryEngineRecords', () => {
     expect(await finishEngineRecords(same.carry, '__local__', 'xf-1', folderRecordsIo(hosts))).toContain('set aside');
   });
 
+  it('a home folder\'s memory and scheduled tasks are every session\'s there: they stay, and the move says so', async () => {
+    const wrote: string[] = [];
+    const base = folderRecordsIo(hosts);
+    const io = {
+      ...base,
+      exists: async (h: string, p: string) => p === '/home/pier/.claude/scheduled_tasks.json' || base.exists(h, p),
+      write: async (h: string, p: string, b: Buffer) => { wrote.push(p); return base.write(h, p, b); },
+    };
+    const { carry } = await carryEngineRecords({ ...input(), sourceCwd: '/home/pier', io });
+    expect(carry.crons?.durable).toBeUndefined();
+    expect(carry.missed.join(' ')).toContain('The scheduled tasks of /home/pier (/home/pier/.claude/scheduled_tasks.json) stay on the old host');
+    expect(carry.missed.join(' ')).toContain('The memory of /home/pier stays on the old host');
+    expect(carry.memory).toBeUndefined();
+    expect(wrote.filter((p) => /scheduled_tasks|\/memory\//.test(p))).toEqual([]);
+    // A home at a path no rule knows: the move of the work found it held, and that answer counts here too.
+    const found = await carryEngineRecords({ ...input(), held: 'shared' });
+    expect(found.carry.memory).toBeUndefined();
+  });
+
   it('a move whose folder is not known places no memory and no crons, and says so', async () => {
     seedSource();
     const { carry, lines } = await carryEngineRecords({ ...input(), targetCwd: '' });

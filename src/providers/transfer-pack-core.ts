@@ -3,7 +3,9 @@
  * shared by both daemon twins. Everything runs here, next to the files: async
  * git and tar children with fixed argv and timeouts, never a shell.
  *
- * Into `outDir` (refused when it lies inside the workspace, which would pack itself):
+ * Into `outDir` (refused when it lies inside the workspace, which would pack itself; a probe,
+ * `paths: []`, answers `holdsTransfers` instead: a home folder holds the transfers folder, and
+ * the caller only asks what the folder is):
  *   meta.json       always: what the workspace is and how to rebuild it
  *   changes.patch   git: `git diff --binary HEAD` (staged and unstaged), when not empty
  *   untracked.tgz   git: the untracked, not ignored files (every file of a repo with
@@ -16,7 +18,8 @@
  *                   all or no remote another host can reach (none, or only folders on this
  *                   host); none with `noBundle`
  *   workspace.tgz   not git: the folder without node_modules, .git, .venv, dist, build,
- *                   target, __pycache__; cut and deleted past maxTarBytes (meta.tooLarge)
+ *                   target, __pycache__; cut and deleted past maxTarBytes (meta.tooLarge);
+ *                   with `paths`, only those files of it ('task-move-own-v1')
  *
  * The reply lists each file with its size and a streamed sha256.
  *
@@ -97,6 +100,11 @@ export interface PackMeta {
     files?: PackedFile[]
   }
   // dir only
+  /** A probe's answer for a folder the packs themselves are written under (a home folder, or a
+   *  repository around one): never packed whole. `relCwd` is where cwd lies in it. */
+  holdsTransfers?: boolean
+  /** Packed with `paths`: the files that rode (those still there as plain files). */
+  own?: string[]
   tooLarge?: boolean
   /** Bytes of workspace.tgz; a lower bound when tooLarge (the tar was cut there). */
   tarBytes?: number
@@ -646,6 +654,29 @@ export function createTransferPack(deps: TransferPackDeps) {
     return meta
   }
 
+  /** Only the files of `only` that are still there as plain files, never one of the packs themselves. */
+  async function packOwn(cwd: string, outDir: string, maxTar: number, written: string[], only: string[]): Promise<PackMeta> {
+    var root = await deps.fs.promises.realpath(cwd).then(function (p) { return p }, function () { return cwd })
+    var realOut = await deps.fs.promises.realpath(outDir)
+    var own: string[] = []
+    var bytes = 0
+    for (var i = 0; i < only.length; i++) {
+      var abs = deps.path.join(root, only[i])
+      if (inside(abs, realOut) || inside(abs, outDir)) continue
+      var st = await deps.fs.promises.lstat(abs).then(function (x) { return x }, function () { return null })
+      if (!st || !st.isFile()) continue
+      own.push(only[i])
+      bytes += st.size
+    }
+    var meta: PackMeta = { kind: 'dir', root: root, relCwd: '', createdAt: '', own: own, tarBytes: bytes }
+    if (bytes > maxTar) meta.tooLarge = true
+    else if (own.length) {
+      await tarList(root, deps.path.join(outDir, 'workspace.tgz'), own)
+      written.push('workspace.tgz')
+    }
+    return meta
+  }
+
   /**
    * What a task directory holds ('task-move-v1', `transfer.scan`): every git
    * repository in it (a folder holding `.git`, a worktree's file included), never
@@ -1014,6 +1045,13 @@ export function createTransferPack(deps: TransferPackDeps) {
     return { dest: dest, kind: 'git', head: nowHead, branch: meta.branch || null, clonedFrom: clonedFrom, steps: steps, untracked: untracked, patched: patched }
   }
 
+  /** A probe's answer for a folder the packs are written under: what it is, nothing in it read. */
+  async function holder(cwd: string, root: string): Promise<PackMeta> {
+    var realCwd = await deps.fs.promises.realpath(cwd).then(function (p) { return p }, function () { return cwd })
+    var rel = deps.path.relative(root, realCwd)
+    return { kind: 'dir', root: root, relCwd: rel.indexOf('..') === 0 || deps.path.isAbsolute(rel) ? '' : rel, createdAt: '', holdsTransfers: true }
+  }
+
   async function pack(cmd: Record<string, unknown>): Promise<PackReply> {
     var startedAt = now()
     var cwd = localPath(cmd.cwd, 'cwd')
@@ -1029,14 +1067,19 @@ export function createTransferPack(deps: TransferPackDeps) {
     var root = top ? deps.path.resolve(top) : await deps.fs.promises.realpath(cwd).then(function (p) { return p }, function () { return cwd })
     await deps.fs.promises.mkdir(outDir, { recursive: true })
     var realOut = await deps.fs.promises.realpath(outDir)
-    if (inside(realOut, root) || inside(outDir, root)) throw fail('bad_request', 'outDir must lie outside the workspace ' + root)
+    var probe = !!only && only.length === 0
+    var holds = inside(realOut, root) || inside(outDir, root)
+    // Named files of a plain folder never sweep the packs in, so they may lie under it.
+    if (holds && !probe && !(only && !top)) throw fail('bad_request', 'outDir must lie outside the workspace ' + root)
     for (var i = 0; i < NAMES.length; i++) await deps.fs.promises.unlink(deps.path.join(outDir, NAMES[i])).catch(function () { /* none */ })
     var written: string[] = []
     // `paths: []` of a plain folder asks only what it is (a probe): nothing is archived.
     var ownBefore = cmd.ownBefore && typeof cmd.ownBefore === 'object' ? cmd.ownBefore as Record<string, unknown> : null
     var haves = Array.isArray(cmd.haves) ? cmd.haves.filter(function (h): h is string { return typeof h === 'string' && /^[0-9a-f]{40}$/.test(h) }).slice(0, 64) : []
-    var meta = top ? await packGit(cwd, root, outDir, maxUntracked, written, only, ownBefore, { noFullBundle: cmd.noFullBundle === true, noBundle: cmd.noBundle === true, haves: haves, startedAt: startedAt })
-      : only && only.length === 0 ? { kind: 'dir' as const, root: root, relCwd: '', createdAt: '' }
+    var meta = holds && probe ? await holder(cwd, root)
+      : top ? await packGit(cwd, root, outDir, maxUntracked, written, only, ownBefore, { noFullBundle: cmd.noFullBundle === true, noBundle: cmd.noBundle === true, haves: haves, startedAt: startedAt })
+      : probe ? { kind: 'dir' as const, root: root, relCwd: '', createdAt: '' }
+      : only ? await packOwn(cwd, outDir, maxTar, written, only)
       : await packDir(cwd, outDir, maxTar, written, exclude)
     meta.createdAt = new Date(now()).toISOString()
     await deps.fs.promises.writeFile(deps.path.join(outDir, 'meta.json'), JSON.stringify(meta, null, 2) + '\n')

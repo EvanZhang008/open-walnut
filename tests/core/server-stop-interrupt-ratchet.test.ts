@@ -216,7 +216,8 @@ describe('a long transfer waits out a dropped link', () => {
   /** Each file that calls a long transfer step, its count, and how a dropped link is handled there. */
   const CALLERS: Record<string, { count: number; way: string }> = {
     'src/core/sessions/engine-switch.ts': { count: 1, way: 'task_move: runEngineSwitch runs a move under the link wait up to its start' },
-    'src/core/transfer/task-work.ts': { count: 7, way: 'inside moveWork, which moveTaskWork runs under withLinkWait' },
+    'src/core/transfer/task-work.ts': { count: 6, way: 'inside moveWork, which moveTaskWork runs under withLinkWait' },
+    'src/core/transfer/held-folder.ts': { count: 3, way: 'lookAtFolder and ownOf: called from moveWork and from work-copy\'s place, each under withLinkWait' },
     'src/core/transfer/move-resume.ts': { count: 1, way: 'copyNow, the probe pack, called from moveWork only' },
     'src/core/transfer/target-base.ts': { count: 3, way: 'packAgainstTarget: called from moveWork (under withLinkWait) and from start-placement\'s setUpOn (its own deadline)' },
     'src/core/transfer/workspace.ts': { count: 2, way: 'copyPack\'s direct copy and relay: called from waits only (task-work under withLinkWait, work-copy) and start-placement (its own deadline)' },
@@ -226,7 +227,7 @@ describe('a long transfer waits out a dropped link', () => {
     'src/core/pods/manager.ts': { count: 1, way: 'what was kept, put back on a pod opened again: a copy that fails fails the open, everything stays kept here, and the next message tries once more' },
     'src/core/pods/closing.ts': { count: 1, way: 'what is kept of a done task\'s pod: a copy that fails keeps the pod, and the look is made again in 6 hours' },
     'src/core/hosts/host-copy.ts': { count: 1, way: 'host_copy: its own deadline and grant gate; a dropped link answers "Copy it again"' },
-    'src/core/subagents/work-copy.ts': { count: 5, way: 'subagent_run with host: placeWorkCopy runs the copy under withLinkWait (2 min), inside the run\'s own deadline' },
+    'src/core/subagents/work-copy.ts': { count: 4, way: 'subagent_run with host: placeWorkCopy runs the copy under withLinkWait (2 min), inside the run\'s own deadline' },
   }
 
   it('every caller of a long transfer step is listed with how it handles a dropped link', () => {

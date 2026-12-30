@@ -168,7 +168,8 @@ async function call<T>(host: string, capability: string, command: string, params
 
 export interface PackOptions {
   cwd: string; outDir: string; maxUntrackedBytes?: number; maxTarBytes?: number; timeoutMs?: number
-  /** Only these repository paths' changes ride ('task-move-v1'). */
+  /** Only these repository paths' changes ride ('task-move-v1'); of a plain folder, only these files
+   *  (ask hostCanPackOwn first: an older daemon packs the folder whole). */
   paths?: string[]
   /** With `paths`: the sha256 of each file when the session first touched it, so the pack can
    *  tell which files hold only this task's change ('task-move-clear-v1'; older daemons ignore it). */
@@ -237,6 +238,14 @@ export async function recentCommits(host: string, roots: string[], contains?: st
     return (r.roots ?? []).map((x) => ({ ...x, commits: Array.isArray(x.commits) ? x.commits : [] }))
   } catch (err) {
     if (err instanceof DaemonNeedsUpgradeError) return null
+    throw err
+  }
+}
+
+/** The host's daemon packs only the named files of a plain folder ('task-move-own-v1'). Offline throws. */
+export async function hostCanPackOwn(host: string): Promise<boolean> {
+  try { await connectionFor(host, 'task-move-own-v1'); return true } catch (err) {
+    if (err instanceof DaemonNeedsUpgradeError) return false
     throw err
   }
 }

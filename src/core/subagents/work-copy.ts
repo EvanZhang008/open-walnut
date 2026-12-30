@@ -16,7 +16,7 @@
  *
  *   caller's cwd is in a git repository  → that repository whole, the run starts where the caller is in it
  *   caller's cwd is a plain folder        → each repository in it whole, plus its loose files (200 MB cap)
- *   a home, system or Walnut data folder  → never copied: the run starts in an empty folder
+ *   a folder never copied whole (held-folder.ts: a home) → not copied: the run starts in an empty folder
  */
 import crypto from 'node:crypto'
 import path from 'node:path'
@@ -65,7 +65,8 @@ async function place(o: PlaceOptions): Promise<WorkCopy> {
   const client = await import('../transfer/daemon-transfer-client.js')
   const { transfersDir, copyPack, dropPack } = await import('../transfer/workspace.js')
   const { packAgainstTarget, setUpFrom } = await import('../transfer/target-base.js')
-  const { cloneUrlOf, unmovableFolder } = await import('../transfer/task-work.js')
+  const { cloneUrlOf } = await import('../transfer/task-work.js')
+  const { lookAtFolder } = await import('../transfer/held-folder.js')
   const { readHostProfile, repoKey } = await import('../hosts/host-profile.js')
   for (const host of [o.fromHost, o.toHost]) {
     const can = await client.hostCanMove(host).catch((err: unknown) => { throw failed(`reaching ${host === LOCAL ? 'this machine' : host}`, err) })
@@ -93,14 +94,13 @@ async function place(o: PlaceOptions): Promise<WorkCopy> {
     { cwd: root, outDir: outDir() },
   )
   try {
-    // What the folder is, never its commits (noBundle; noFullBundle for an older daemon).
-    const probe = await client.packWorkspace(o.fromHost, { cwd, outDir: outDir(), paths: [], noBundle: true, noFullBundle: true })
+    const probe = await lookAtFolder(client, o.fromHost, cwd, outDir())
     stop()
-    if (probe.meta.kind === 'git') {
+    if (probe.kind === 'git') {
       pieces.push({ pack: await packRepo(probe.meta.root, cloneUrlOf(probe.meta)), rel: path.posix.basename(probe.meta.root) || 'workspace' })
       relCwd = probe.meta.relCwd ?? ''
-    } else if (unmovableFolder(probe.meta.root)) {
-      lines.push(`${probe.meta.root} was not copied (a home, system or Walnut data folder): the subagent starts in an empty folder.`)
+    } else if (probe.kind === 'held') {
+      lines.push(`${probe.root} was not copied (a home, system or temp folder, or one that holds Walnut's data): the subagent starts in an empty folder.`)
     } else {
       const scan = await client.scanWorkDir(o.fromHost, cwd)
       for (const repo of scan.repos) {

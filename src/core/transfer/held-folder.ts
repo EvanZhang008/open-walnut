@@ -1,0 +1,202 @@
+/**
+ * A folder a move never copies whole, because it holds far more than one task's work: a home folder,
+ * a system or temp folder, Walnut's own data (nothing of it rides, see isWalnutDataFolder), and any
+ * folder the packs are written under (`~/.open-walnut-transfers` lies in every home, so a pack of the
+ * home would pack itself). A task whose session ran in one still moves: it continues in its task
+ * directory on the target, with the files its session's record says it wrote there.
+ *
+ *   lookAtFolder   what the session's folder is, asked before anything is packed. The folder is judged
+ *                  here first: asking a home folder's daemon for a pack was refused, so no task that
+ *                  ran in one could move.
+ *   ownOf          what of it is this task's, by the session's record of what it changed:
+ *                    loose files            → one piece of just those files
+ *                    a checkout inside it   → that repository with only those files' changes and its
+ *                                             own branch, as a shared checkout the session ran in
+ *                    under a dot folder     → stays, named (`~/.ssh`, `~/.claude`: this machine's own, kept
+ *                                             in git or not), but for a plugin's or a worktree of Walnut's
+ *                    outside it             → stays, named
+ *                  Everything else stays and is never read.
+ */
+import path from 'node:path';
+import type { SessionRecord } from '../types.js';
+import { ownGroups } from './own-files.js';
+import { TransferCommandError } from './transfer-errors.js';
+import { interruptedByShutdown } from '../server-stopping.js';
+import { WALNUT_HOME } from '../../constants.js';
+import { LOCAL_HOST } from './planner.js';
+import type { PackMeta, PackOptions, PackReply } from './daemon-transfer-client.js';
+
+type Client = typeof import('./daemon-transfer-client.js');
+
+const bare = (dir: string) => dir.replace(/\/+$/, '').replace(/^\/private(?=\/(?:tmp|var|etc)(?:\/|$))/, '') || '/';
+
+/**
+ * A home folder, the folder above the homes, the root or the machine's temp folder: everyone's, whatever it
+ * is kept in. macOS names /tmp, /var and /etc by their real path, under /private; its per-user temp folder
+ * is /var/folders/<a>/<b>/T.
+ */
+function homeOrTemp(dir: string): boolean {
+  const d = bare(dir);
+  return /^\/(?:|home|Users|root|tmp|var|local|local\/home|var\/tmp|var\/folders(?:\/[^/]+){0,3})$/.test(d)
+    || /^\/(?:home|Users|local\/home)\/[^/]+$/.test(d);
+}
+
+/** As a plain folder, a system folder too (/etc, /opt, /var/log). A repository checked out at one (/workspace, /srv) is a checkout. */
+const systemFolder = (dir: string): boolean => homeOrTemp(dir) || /^\/(?:var\/)?[^/]+$/.test(bare(dir));
+
+const under = (child: string, parent: string): string | null => {
+  const rel = path.posix.relative(parent, child);
+  return rel === '' || (!rel.startsWith('..') && !path.posix.isAbsolute(rel)) ? rel : null;
+};
+
+/**
+ * Walnut's data folder itself. Nothing of it rides and nothing of it is cleared, whoever wrote it: the
+ * data stays with the machine that holds it, and a session reads and writes it through Walnut's tools. A
+ * repository under it (a plugin's) is a checkout like any other.
+ */
+export function isWalnutDataFolder(dir: string, host: string): boolean {
+  const d = dir.replace(/\/+$/, '');
+  return /\/\.open-walnut$/.test(d) || (host === LOCAL_HOST && !!d && d === WALNUT_HOME.replace(/\/+$/, ''));
+}
+
+const inWalnutData = (dir: string, host: string): boolean =>
+  /\/\.open-walnut(\/|$)/.test(dir) || (host === LOCAL_HOST && under(dir, WALNUT_HOME.replace(/\/+$/, '')) !== null);
+
+/** Why a folder is never copied whole: everyone on the machine works in it, or it is Walnut's own data (of which nothing rides at all). */
+export type Held = 'shared' | 'data';
+
+/** The answer by the path alone, for a folder nothing looked at. */
+export function heldByPath(dir: string, host: string): Held | null {
+  return isWalnutDataFolder(dir, host) ? 'data' : homeOrTemp(dir) ? 'shared' : null;
+}
+
+/** `root` is the folder's real path: a home is often a link (/home to /local/home), and a session's files are named by either. */
+export type FolderLook =
+  | { kind: 'held'; root: string; held: Held }
+  /** A plain folder of its own. */
+  | { kind: 'plain'; root: string }
+  | { kind: 'git'; root: string; meta: PackMeta };
+
+/** The real path of `dir` on `host`; as it is when the host cannot say (an answer, never a lost link). */
+async function realOn(client: Client, host: string, dir: string): Promise<string> {
+  try { return await client.realpathOn(host, dir); } catch (err) {
+    if (err instanceof TransferCommandError) return dir;
+    throw err;
+  }
+}
+
+/** What the folder at `cwd` on `host` is, never its commits. `outDir` is where the look's own meta.json goes. */
+export async function lookAtFolder(client: Client, host: string, cwd: string, outDir: string): Promise<FolderLook> {
+  const real = await realOn(client, host, cwd);
+  const plain = (root: string): FolderLook => {
+    const held: Held | null = inWalnutData(root, host) ? 'data' : systemFolder(root) ? 'shared' : null;
+    return held ? { kind: 'held', root, held } : { kind: 'plain', root };
+  };
+  // Judged by its name first: a home folder's daemon of an older version refuses even this look.
+  const named = heldByPath(real, host) ?? heldByPath(cwd, host);
+  if (named) return { kind: 'held', root: real, held: named };
+  // noBundle, and noFullBundle for an older daemon that ignores it.
+  const { meta } = await client.packWorkspace(host, { cwd, outDir, paths: [], noBundle: true, noFullBundle: true });
+  const above = heldByPath(meta.root, host);
+  // A folder inside a home that is kept in git is a folder of its own, not a checkout of the home.
+  if (above === 'shared' && meta.relCwd) return plain(path.posix.join(meta.root, meta.relCwd));
+  if (above || meta.holdsTransfers) return { kind: 'held', root: meta.root, held: above ?? 'shared' };
+  return meta.kind === 'git' ? { kind: 'git', root: meta.root, meta } : plain(meta.root);
+}
+
+export interface OwnOf {
+  /** The loose files' pack. */
+  loose?: { pack: PackReply; own: { count: number; sample: string[] } };
+  /** `clear`: the old copy may be cleared after the move; never one a machine runs from (a plugin's). */
+  checkouts: Array<{ root: string; pack: PackReply; clear: boolean }>;
+  /** Plain words: what of the task's own stayed, and why. */
+  stayed: string[];
+}
+
+export interface OwnOfOptions {
+  client: Client; host: string; session: SessionRecord;
+  /** The held folder (lookAtFolder), and the session's name for it (a home is often a link). */
+  root: string; cwd: string;
+  /** The task directory: what lies in it rides as the task's work already. */
+  taskDir?: string | null;
+  maxBytes: number;
+  outDir(): string;
+  /** Pack a checkout's own files on a commit the target holds (target-base.ts). */
+  packCheckout(meta: PackMeta, opts: Omit<PackOptions, 'outDir'>): Promise<PackReply>;
+}
+
+/** The most paths one pack takes (transfer-pack-core.ts relList). */
+const MAX_FILES = 5000;
+
+const some = (names: readonly string[]) => `${names.slice(0, 5).join(', ')}${names.length > 5 ? `, and ${names.length - 5} more` : ''}`;
+const files = (n: number) => `${n} file${n === 1 ? '' : 's'}`;
+
+export async function ownOf(o: OwnOfOptions): Promise<OwnOf> {
+  const out: OwnOf = { checkouts: [], stayed: [] };
+  const groups = await ownGroups(o.session, o.host);
+  if (!groups) {
+    out.stayed.push(`Which files this task wrote in ${o.root} could not be read: any it wrote there stayed on the old host.`);
+    return out;
+  }
+  const taskDirs = o.taskDir ? [o.taskDir, await realOn(o.client, o.host, o.taskDir)] : [];
+  const inTaskDir = (p: string) => taskDirs.some((d) => under(p, d) !== null);
+  const within = (p: string) => under(p, o.root) ?? under(p, o.cwd);
+  const hidden = (rel: string) => rel.split('/').some((x) => x.startsWith('.'));
+  const loose: string[] = [];
+  const machines: string[] = [];
+  const outside: string[] = [];
+  const failed = (what: string, err: unknown) => {
+    // Only the host's own answer about this one is a reason to leave it: a lost link ends the move.
+    if (!(err instanceof TransferCommandError)) throw err;
+    out.stayed.push(`${what} stayed on the old host: ${err.message}.`);
+  };
+  for (const g of groups) {
+    // By its real path: a session often names its files through the link (`~`) and its folder without it.
+    const real = await realOn(o.client, o.host, g.root);
+    const root = within(g.root) === null ? real : g.root;
+    if (inTaskDir(root)) continue;
+    const rel = within(root);
+    if (rel === null) { outside.push(...g.paths.map((p) => path.posix.join(g.root, p))); continue; }
+    // A link with a plain name may lead to a dot folder.
+    const dotted = hidden(rel) || hidden(within(real) ?? '');
+    const asLoose = () => { for (const p of g.paths) if (!inTaskDir(path.posix.join(root, p))) (dotted ? machines : loose).push(path.posix.join(rel, p)); };
+    // A repository under a dot folder is that machine's live settings (`~/.claude`, `~/.config/x`), unless
+    // Walnut keeps it there: a plugin's, or a task's worktree.
+    if (rel === '' || isWalnutDataFolder(root, o.host) || (dotted && !/(^|\/)\.open-walnut(-worktrees)?\/./.test(rel))) { asLoose(); continue; }
+    try {
+      const look = (paths: string[]) => o.client.packWorkspace(o.host, { cwd: g.root, outDir: o.outDir(), paths, noBundle: true, noFullBundle: true });
+      const { meta } = await look([]);
+      if (meta.kind !== 'git') { asLoose(); continue; }
+      const paths = [...g.paths, ...g.renamedFrom];
+      // Its uncommitted files, or a branch of its own past the default one, as for a checkout the session ran in.
+      if (!meta.branchAhead && !(await look(paths)).meta.dirty) {
+        out.stayed.push(`${meta.root}: nothing this task changed there is uncommitted, and it is on its default branch (${meta.branch ?? 'detached'}); the checkout stayed on the old host.`);
+        continue;
+      }
+      out.checkouts.push({ root: meta.root, clear: !dotted, pack: await o.packCheckout(meta, { cwd: g.root, paths, ownBefore: await g.before() }) });
+    } catch (err) { if (interruptedByShutdown(err)) throw err; failed(`${files(g.paths.length)} this task changed in ${g.root}`, err); }
+  }
+  const stays = (rel: string) => hidden(rel) || inWalnutData(path.posix.join(o.root, rel), o.host);
+  const mine = [...new Set(loose)];
+  machines.push(...mine.filter(stays));
+  const take = mine.filter((p) => !stays(p));
+  if (take.length) {
+    const what = `${files(take.length)} this task wrote in ${o.root} (${some(take)})`;
+    if (!(await o.client.hostCanPackOwn(o.host))) out.stayed.push(`${what} stayed on the old host: its Walnut server is too old to pack only those (it updates by itself).`);
+    else {
+      try {
+        const pack = await o.client.packWorkspace(o.host, { cwd: o.root, outDir: o.outDir(), asDir: true, paths: take.slice(0, MAX_FILES), maxTarBytes: o.maxBytes });
+        const own = pack.meta.own ?? [];
+        const not = take.filter((p) => !own.includes(p));
+        if (pack.meta.tooLarge) out.stayed.push(`${what} stayed on the old host: together they are over ${o.maxBytes / 1024 ** 2} MB.`);
+        else {
+          if (own.length) out.loose = { pack, own: { count: own.length, sample: own.slice(0, 5) } };
+          if (not.length) out.stayed.push(`${files(not.length)} this task changed in ${o.root} did not ride (${some(not)}): gone since, a link or a folder${take.length > MAX_FILES ? `, or past the ${MAX_FILES} files a move takes` : ''}.`);
+        }
+      } catch (err) { if (interruptedByShutdown(err)) throw err; failed(what, err); }
+    }
+  }
+  if (machines.length) out.stayed.push(`${files(machines.length)} this task changed under dot folders of ${o.root} (${some(machines)}) stayed on the old host: such folders hold that machine's own settings and Walnut's data.`);
+  if (outside.length) out.stayed.push(`${files(outside.length)} this task changed outside ${o.root} (${some(outside)}) stayed on the old host.`);
+  return out;
+}

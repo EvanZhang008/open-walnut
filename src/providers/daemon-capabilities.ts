@@ -1253,6 +1253,12 @@ export const ADVERTISED_DAEMON_CAPABILITIES = [
   // ships what it lacks, not every commit since the remote's merge base. Read only, not
   // bridge-reachable, not for followers. Optional: without it the base comes from the remote.
   'task-move-base-v1',
+  // 'task-move-own-v1' (transfer-pack-core.ts): `transfer.pack` of a plain folder with `paths` packs
+  // only those files of it, and may write under that folder; a probe (`paths: []`) of a folder that
+  // holds the transfers folder answers `holdsTransfers` instead of refusing. A task that ran in a home
+  // folder then takes the files it wrote there. Read only of the folder, not bridge-reachable, not for
+  // followers. Optional: without it those files are named as left behind.
+  'task-move-own-v1',
   // 'host-vitals-v1' (host-vitals-core.ts): `host.vitals {days?, bucketMinutes?}` answers
   // how this host is doing (CPU use, load, memory available, uptime, linked, running
   // sessions) and folds the minute ledger the daemon writes under HOME (31 days) into

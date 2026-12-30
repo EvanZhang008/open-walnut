@@ -3379,7 +3379,11 @@ daemon sets each repository up (`transfer.apply`, capability `task-move-v1`); a
 piece it could not becomes the new session's first steps. The old copies stay,
 and nothing the target already holds is reused or removed: a move back lands
 beside its earlier copy (`marina-2`), and a failed set-up removes only what that
-set-up made. A home, system or Walnut data folder is never copied whole. A
+set-up made. A home, system or temp folder is never copied whole: a task whose
+session ran in one moves with only the files its edit tools wrote there (loose
+ones in `<home name>-files`, those in a checkout inside it as that checkout's),
+and continues in its task directory; dot folders stay. Of Walnut's data folder
+nothing rides. The outcome's lines name what rode and what stayed. A
 message sent to the task while it moves is held on the old session (parked,
 `parkedReason` "Held while its task moves to another host") and goes with the
 task, or back to the old session when the move fails; it never waits for the copy.

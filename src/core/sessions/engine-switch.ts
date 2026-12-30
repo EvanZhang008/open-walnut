@@ -1116,6 +1116,8 @@ async function prepare(task: Task, old: SessionRecord, rows: SessionRecord[], st
   let moved: string[] | undefined;
   let clearable: Pick<import('../transfer/task-work.js').MovedWork, 'clearable' | 'waiting'> | undefined;
   let leftCopies: import('../transfer/task-work.js').LeftCopy[] | undefined;
+  /** Why the old folder did not ride whole when it never does (transfer/held-folder.ts), as the move of the work found it. */
+  let held: import('../transfer/task-work.js').MovedWork['held'] | undefined;
   const { isLaunchReady } = await import('../workspaces/decisions.js');
   const ws = state.move && task.workspace && isLaunchReady(task.workspace) && !task.workspace.left && normalizeHost(task.workspace.host) === oldHost ? task.workspace : undefined;
   const wsRoot = ws ? (ws.root ?? ws.cwd) : undefined;
@@ -1166,6 +1168,7 @@ async function prepare(task: Task, old: SessionRecord, rows: SessionRecord[], st
     const { setupLine } = await import('../transfer/move-check.js');
     const lacks = await setupLine(oldHost, host, engine, old.cwd ?? undefined);
     if (lacks) moved = [...moved, lacks];
+    held = work.held;
     moveMeta = {
       fromHost: label(oldHost), toHost: label(host), ...(old.cwd ? { fromCwd: old.cwd } : {}), cwd: work.cwd,
       work: moved, steps: work.pieces.filter((p) => p.steps).map((p) => `### ${p.dest}\n${p.steps}`),
@@ -1217,7 +1220,7 @@ async function prepare(task: Task, old: SessionRecord, rows: SessionRecord[], st
     if (transcriptError !== undefined) throw new EngineSwitchError(`The task's transcript could not be written on ${label(host)} (${errClause(transcriptError)}), so the move did not happen. The task stays where it was.`, 502, 'transcript_not_written');
     const { taskDirForHost } = await import('./task-dir-place.js');
     const sourceTaskDir = await taskDirForHost(task.id, oldHost).catch(() => null);
-    const carried = await carryForMove({ old, state, host, cwd, messages: ctx.messages, ...(sourceTaskDir ? { sourceTaskDir } : {}) });
+    const carried = await carryForMove({ old, state, host, cwd, messages: ctx.messages, ...(sourceTaskDir ? { sourceTaskDir } : {}), ...(held !== undefined ? { held } : {}) });
     records = carried.carry;
     moveMeta.records = carried.lines;
   }
