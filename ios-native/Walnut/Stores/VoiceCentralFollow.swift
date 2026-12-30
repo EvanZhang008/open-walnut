@@ -53,7 +53,7 @@ extension VoiceCentral: Equatable {
     }
 
     /// The same words again keep their id, so that a send whose answer was lost is not said twice.
-    fileprivate func post(_ words: String, to session: String) async -> SessionSendReceipt? {
+    fileprivate func postElsewhere(_ words: String, to session: String) async -> SessionSendReceipt? {
         let id = posting.flatMap { $0.words == words ? $0.id : nil } ?? SendRetryPolicy.newMessageId()
         posting = (words, id)
         guard let receipt = await deliver(session, words, id) else { return nil }
@@ -83,7 +83,7 @@ extension VoiceModeController {
     /// Their words, to the session Main talks in now. `here`: to the one on the page.
     func sendToMain(_ words: String, here: (String) async -> Bool) async -> Bool {
         guard let central, let now = await central.elsewhere() else { return await here(words) }
-        guard let receipt = await central.post(words, to: now) else { return false }
+        guard let receipt = await central.postElsewhere(words, to: now) else { return false }
         AppLog.info("voice-mode", "Main has a new session, sent there", ["sessionId": now, "inFront": String(isAppActive()), "held": String(receipt.queued)])
         if isAppActive(), !receipt.queued {
             await goOn(in: now)
