@@ -398,6 +398,11 @@ describe('runner spawn sites stay behind the shared gates', () => {
       // its rewind point (2026-12-23: three doors named or went past such a session, each its own
       // way). A rewind reads the transcript it goes back in, so a session with none is refused there.
       if (f !== 'core/sessions/session-rewind.ts') expect(src, `${f} asks what the copy is made of`).toMatch(/\bcopySourceFor\(/)
+      // A door that keeps its source's profile (persona, tool list) on the row gives it to the start
+      // too: the copy's first process reads the start, and ran with every tool (2026-12-30, a rewind).
+      const starts = src.indexOf('bus.emit(EventNames.SESSION_START', seeds)
+      const keeps = /\bprofile: \w+\.profile\b/
+      expect(keeps.test(src.slice(starts)), `${f}: the row and the start agree on the profile`).toBe(keeps.test(src.slice(seeds, starts)))
     }
     // A task's move forks its old session's transcript through task-start.ts (engine-switch.ts, the
     // second tier). That is a copy of a session too: a session that went back in place and wrote no

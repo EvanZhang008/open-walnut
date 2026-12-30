@@ -70,6 +70,10 @@ export class SessionControlError extends Error {
  * restored. A row seeded for a refused copy stayed behind as a fork of the source (2026-12-23).
  */
 export async function assertMayCopy(source: import('./copy-scope.js').CopySource): Promise<void> {
+  // A copy of the companion's stand-in chat would run outside the limits that keep that chat closed.
+  if ((await import('./cloud-chat-lane.js')).isCloudChatLaneKey(source.lane)) {
+    throw new SessionControlError('The cloud companion answers this chat in a closed session, which cannot be copied', 409);
+  }
   const scope = await (await import('./copy-scope.js')).copyScopeOf(source);
   if (scope.scope === 'scoped') {
     throw new SessionControlError('An area conversation cannot be copied into another task.', 409, { code: 'area_scoped' });
@@ -900,8 +904,6 @@ export async function forkSessionToTask(
   const sourceRecord = await getSessionByClaudeId(sourceSessionId);
   if (!sourceRecord) throw new SessionControlError('Source session not found', 404);
   await assertMayCopy(sourceRecord);
-  // The fork starts without its source's profile, so without the tool list that keeps the chat lane closed.
-  await (await import('./cloud-chat-lane.js')).assertModeFree(sourceRecord);
 
   // Codex sessions run through ACP. The installed adapter does not advertise
   // ACP session.fork, and falling through to Claude's native --fork-session

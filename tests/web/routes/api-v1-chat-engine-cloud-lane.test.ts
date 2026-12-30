@@ -422,7 +422,12 @@ describe('the Mac is provably away and this box answers turns: the engine is its
       expect([p, r.status]).toEqual([p, 409])
       if (p.startsWith('/api/v1/')) expect([p, errorCode(r.body)]).toEqual([p, 'conflict'])
     }
-    expect((await getSessionByClaudeId(sid))?.mode).toBe('dontAsk')
+    const lane = (await getSessionByClaudeId(sid))!
+    expect(lane.mode).toBe('dontAsk')
+    // Nor is it copied: every copy (fork, rewind into a copy, side thread) asks this first (router-session-entry.test.ts).
+    const { assertMayCopy } = await import('../../../src/core/sessions/session-controls.js')
+    await expect(assertMayCopy(lane)).rejects.toMatchObject({ statusCode: 409 })
+    await expect(assertMayCopy({ ...lane, lane: undefined })).resolves.toBeUndefined()
   }, 60_000)
 })
 

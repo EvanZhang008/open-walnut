@@ -29,7 +29,7 @@
 import { HOST_COPY_SCOPE_ASK } from '../../lib/plugin-backend-names.js'
 import type { SessionRecord } from '../types.js'
 
-export type CopySource = Pick<SessionRecord, 'claudeSessionId' | 'profile' | 'taskId'>
+export type CopySource = Pick<SessionRecord, 'claudeSessionId' | 'profile' | 'taskId' | 'lane'>
 
 /**
  * `read`: who read the source (its row or its task): this server (`here`), or its leader for it,

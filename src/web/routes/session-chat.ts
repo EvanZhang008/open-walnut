@@ -247,6 +247,9 @@ export function registerSessionChatRpc(): void {
     // through POST /api/sessions/:id/effort → applyEffort() (apply_flag_settings
     // control_request, no respawn).
 
+    // A mode this session may not take refuses the whole send, before its model is changed.
+    if (record && typeof data.mode === 'string') await (await import('../../core/sessions/cloud-chat-lane.js')).assertModeFree(record, data.mode)
+
     // Model switch: SAME live mechanism as the /model route — apply_flag_settings
     // control_request (no respawn, running turn untouched) + persisted cliModel for
     // cold resume.
@@ -267,7 +270,6 @@ export function registerSessionChatRpc(): void {
     // session stores the requested mode for its next cold resume.
     if (typeof data.mode === 'string') {
       const nextMode = data.mode as SessionMode
-      if (record) await (await import('../../core/sessions/cloud-chat-lane.js')).assertModeFree(record, nextMode)
       const application = await sessionRunner.changePermissionMode(data.sessionId, nextMode)
       const { pickedModeFields } = await import('../../core/sessions/imported-mode.js')
       await updateSessionRecord(data.sessionId, { mode: nextMode, modeChosen: true, ...pickedModeFields(record) })

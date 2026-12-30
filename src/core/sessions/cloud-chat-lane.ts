@@ -101,8 +101,9 @@ export function isCloudChatLaneKey(lane: string | undefined | null): boolean {
 
 /**
  * Every way to change a session's mode asks this first, in the core, whatever route it came by
- * (`mode`: the mode asked for; absent = a run that picks a looser one itself, or a copy): the chat
- * lane keeps its own. 409 for it, nothing for any other session.
+ * (`mode`: the mode asked for; absent = a run that picks a looser one itself): the chat
+ * lane keeps its own. 409 for it, nothing for any other session. A copy of it is refused where every
+ * copy asks first (session-controls.ts assertMayCopy).
  */
 export async function assertModeFree(record: Pick<SessionRecord, 'lane'>, mode?: string): Promise<void> {
   if (!isCloudChatLaneKey(record.lane) || mode === CLOUD_CHAT_MODE) return;

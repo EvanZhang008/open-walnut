@@ -783,6 +783,8 @@ async function rewindNow(
     title,
     ...(record.host ? { host: record.host } : {}),
     ...(record.lane ? { lane: record.lane } : {}),
+    // The copy's first process takes its persona and its tool list from here, not from the row.
+    ...(record.profile ? { profile: record.profile } : {}),
     forkedFromSessionId: sessionId,
     resumeSessionAtMessageUuid: resumeAnchorUuid,
     ...(rewoundAtRowId ? { rewoundAtRowId } : {}),
