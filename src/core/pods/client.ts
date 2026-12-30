@@ -9,6 +9,9 @@ import { podTokenFile } from './config.js'
 
 const CALL_MS = 20_000
 
+/** The controller was not reached at all: the link to its host is down. Every call but `close` may be asked again. */
+export class ControllerAwayError extends PodsError {}
+
 export interface PodsClient {
   status(): Promise<PodsStatus>
   open(name: string, req: { taskId: string; invite: string }): Promise<PodView>
@@ -51,7 +54,7 @@ export function podsClient(b: PodBackendConfig): PodsClient {
         ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
       })
     } catch (err) {
-      throw new PodsError(502, 'cluster', `The pod controller could not be reached: ${(err as Error).message}`)
+      throw new ControllerAwayError(502, 'cluster', `The pod controller could not be reached: ${(err as Error).message}`)
     }
     let parsed: unknown
     try { parsed = JSON.parse(answer.body) } catch { throw new PodsError(502, 'cluster', `The pod controller answered ${answer.status} with no JSON`) }

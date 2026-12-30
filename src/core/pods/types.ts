@@ -76,7 +76,14 @@ export interface PodsConfig {
   prefer?: string
   /** Days after its task is done that a pod and its disk go (default 2). */
   delete_after_days?: number
+  /** No new pod opens in any cluster once this month's estimates together reach it, US dollars (default 5000). */
+  month_stop_usd?: number
+  /** The user is told once when they pass this (default 1500; 0: never). */
+  month_tell_usd?: number
 }
+
+/** The month over every cluster, and this Walnut's own lines for it (core/pods/spend.ts). */
+export interface PodsMonth { month: string; usd: number; stop_usd: number; tell_usd: number }
 
 /** Every backend and pod as Settings and the pods_list op show them (core/pods/manager.ts podsOverview). */
 export interface PodsOverview {
@@ -84,6 +91,8 @@ export interface PodsOverview {
   on: boolean
   backends: Array<{ id: string; label: string; opens: boolean; error?: string; status?: PodsStatus }>
   pods: PodOverviewRow[]
+  /** Every cluster together. */
+  month?: PodsMonth
 }
 export interface PodOverviewRow {
   name: string

@@ -1,7 +1,7 @@
 {
   "backend": "agent-sandbox",
-  "maxAwake": 10,
-  "monthUsd": 600,
+  "maxAwake": 200,
+  "monthUsd": 5000,
   "awakeUsdPerHour": 0.28,
   "keptUsdPerGbMonth": 0.08,
   "tailMinutes": 3,

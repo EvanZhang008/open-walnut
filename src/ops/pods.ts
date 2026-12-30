@@ -17,16 +17,17 @@ defineOp({
   description:
     'Every pod a coding task of the user\'s runs in, one per task: its state (opening, awake, asleep, waking, crashed, failed), its task, '
     + 'the disk it keeps, its estimated cost this month, and when it goes or why it is kept; and each cluster with how many pods are awake '
-    + 'of how many may be, and the month\'s estimate against its limit. Such a pod is the task\'s host, and host_list leaves it out. Read-only.',
+    + 'of how many may be, and its month\'s estimate; and every cluster\'s month together against this Walnut\'s own limit. Such a pod is the task\'s host, and host_list leaves it out. Read-only.',
   input: {},
   bind: { method: 'GET', path: '/pods' },
   timeoutMs: 30_000,
   mapResult: ({ body }) => {
     const b = (body ?? {}) as Partial<PodsOverview>
     const clusters = (b.backends ?? []).map((k) => k.status
-      ? `${k.label}: ${k.status.awake} of ${k.status.limits.maxAwake} pods awake, about $${k.status.month.usd} of $${k.status.limits.monthUsd} this month`
+      ? `${k.label}: ${k.status.awake} of ${k.status.limits.maxAwake} pods awake, about $${k.status.month.usd} this month`
       : `${k.label}: ${k.error ?? 'not read'}`)
-    const lines = [...clusters, ...(b.pods ?? []).map(podLine)]
+    const month = b.month ? [`All pods this month: about $${b.month.usd}; no new one opens from $${b.month.stop_usd}. This and the number awake are this Walnut's own settings, not the clusters' limits.`] : []
+    const lines = [...clusters, ...month, ...(b.pods ?? []).map(podLine)]
     return withOutcome(b as Record<string, unknown>, !b.on ? 'Coding tasks run in no Kubernetes cluster: the experiment is off, or no cluster is set up.' : lines.join('\n') || 'No pod now.', // empty-state-ok: an op's answer
       'pod_wake {"name":"<pod>"} wakes one that sleeps; a message to its task wakes it too.')
   },

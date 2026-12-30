@@ -7,7 +7,8 @@ kind: Namespace
 metadata:
   name: walnut-tasks
 ---
-# The controller keeps the cap; this holds even if it is wrong. A pod being stopped still counts.
+# The controller keeps the cap (config.json's maxAwake, 200); this holds even if it is wrong. A pod
+# being stopped still counts. Both are Walnut's own safety lines, not the cluster's: raise them together.
 apiVersion: v1
 kind: ResourceQuota
 metadata:
@@ -15,7 +16,7 @@ metadata:
   namespace: walnut-tasks
 spec:
   hard:
-    pods: "11"
+    pods: "230"
 ---
 # Delete: a pod's disk goes when the controller closes it, which Walnut asks only once nothing on
 # it would be lost. A suspended pod keeps its claim, so its disk stays.
@@ -53,7 +54,7 @@ spec:
           values: ["on-demand"]
         - key: eks.amazonaws.com/instance-family
           operator: In
-          values: ["m7a", "m8a"]
+          values: ["m8a", "m7a", "m7i", "m6a", "m6i"]
         - key: eks.amazonaws.com/instance-cpu
           operator: In
           values: ["4"]
@@ -64,7 +65,8 @@ spec:
     consolidationPolicy: WhenEmpty
     consolidateAfter: 1m
   limits:
-    cpu: "48"
+    # A machine of 4 for each of 230 pods. The account's own quota of vCPUs may end sooner.
+    cpu: "920"
 ---
 # Nothing reaches a task pod; it reaches the internet and the cluster's DNS, not the machine's
 # metadata address, other pods, or the private networks around it.

@@ -131,11 +131,25 @@ root through `sudo`.
 
 | Key | Meaning |
 |---|---|
-| `maxAwake`, `monthUsd` | At most this many awake; no new pod from this month's estimate on. A pod that exists still wakes, and its disk is still paid for, so a month can end above it |
+| `maxAwake`, `monthUsd` | At most this many awake (200); no new pod from this month's estimate on (5000). A pod that exists still wakes, and its disk is still paid for, so a month can end above it |
 | `awakeUsdPerHour`, `keptUsdPerGbMonth`, `fixedUsdPerMonth` | What the estimate is made from: your prices |
 | `tailMinutes` | How long a machine is paid for after its pod left |
 | `leaderGoneMinutes` | Above; 0 turns it off |
 | `spec` | The Sandbox a new pod is made from: image, size, disk |
+
+### How many at once, and what stops them
+
+None of these is a limit of agent-sandbox or Kubernetes. All but the last are Walnut's own, to stop a
+runaway, and each is changed where it stands:
+
+| What | Now | Where |
+|---|---|---|
+| Pods awake at once, per cluster | 200 | `maxAwake` in the controller's `config.json`, then `install.sh` again |
+| The same, held by the cluster | 230 pods, 920 vCPUs | the `ResourceQuota` and the `NodePool` in `tasks.yaml` |
+| A month, per cluster | $5,000 | `monthUsd` in the controller's `config.json` |
+| A month, every cluster together | $5,000, and the user is told at $1,500 | `pods.month_stop_usd` and `pods.month_tell_usd` in `config.yaml` |
+| Machines on the host network, pods asleep too | 1,024 | `MAX_MEMBERS` in `src/core/net/net-store.ts` |
+| The cloud account's vCPUs | your quota | ask the cloud (AWS: Service Quotas, `L-1216C47A`) |
 
 The estimate is the controller's own count of time at these prices, kept in the cluster (the config map
 `walnut-pods-estimate`). It is no bill: traffic and models are not in it.

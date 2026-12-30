@@ -21,9 +21,10 @@ let file = ''
 beforeEach(() => {
   dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wn-net-store-'))
   file = path.join(dir, 'state', 'net-members.json')
+  process.env.WALNUT_NET_STORE_FILE = file
   resetInvitesForTest()
 })
-afterEach(() => { fs.rmSync(dir, { recursive: true, force: true }) })
+afterEach(() => { delete process.env.WALNUT_NET_STORE_FILE; fs.rmSync(dir, { recursive: true, force: true }) })
 
 describe('ids, names and codes', () => {
   it('accepts only 64 lowercase hex ids', () => {
@@ -56,6 +57,24 @@ describe('ids, names and codes', () => {
 })
 
 describe('invites', () => {
+  it('an open invite outlives a restart, and one used before it stays used', () => {
+    const t0 = 1_000_000
+    const open = makeInvite({ name: 'pod-a' }, t0), used = makeInvite({ name: 'pod-b' }, t0)
+    redeemInvite({ code: used.code, endpointId: id('b') }, t0 + 1, file)
+    const kept = path.join(dir, 'state', 'net-invites.json')
+    expect(fs.statSync(kept).mode & 0o777).toBe(0o600)
+    expect(fs.readFileSync(kept, 'utf8')).not.toContain(open.code)
+    resetInvitesForTest()
+    expect(() => redeemInvite({ code: used.code, endpointId: id('c') }, t0 + 2, file)).toThrow(/not valid any more/)
+    expect(redeemInvite({ code: open.code, endpointId: id('a') }, t0 + 2, file).name).toBe('pod-a')
+    resetInvitesForTest()
+    fs.writeFileSync(kept, 'not json')
+    expect(peekInvite(open.code, t0 + 3)).toBeNull()
+  })
+  it('two hundred pods may be on their way in at once', () => {
+    for (let i = 0; i < 200; i++) makeInvite({ name: `pod-${i}` }, 1_000_000)
+    expect(makeInvite({ name: 'desk' }, 1_000_000).name).toBe('desk')
+  })
   it('one code, one machine: the second use is refused and the status names the member', () => {
     const t0 = 1_000_000
     const inv = makeInvite({}, t0)
@@ -95,8 +114,8 @@ describe('invites', () => {
     expect(() => makeInvite({ name: 'local' }, 0)).toThrow(/Name the machine/)
   })
 
-  it('refuses a ninth open invite', () => {
-    for (let i = 0; i < 8; i++) makeInvite({}, 0)
+  it('refuses an open invite past the most it holds', () => {
+    for (let i = 0; i < 256; i++) makeInvite({}, 0)
     expect(() => makeInvite({}, 0)).toThrow(/Too many open invites/)
   })
 
@@ -111,8 +130,8 @@ describe('invites', () => {
     expect(cancelInvite(used.id, 6)).toEqual({ state: 'joined' })
     expect(inviteStatus(used.id, 7)).toMatchObject({ state: 'joined' })
     expect(() => cancelInvite('ni-nope', 8)).toThrow(/No such invite/)
-    // A link called back no longer counts as open: eight fit again.
-    for (let i = 0; i < 7; i++) makeInvite({}, 9)
+    // A link called back no longer counts as open: all of them fit again.
+    for (let i = 0; i < 255; i++) makeInvite({}, 9)
     const last = makeInvite({}, 9)
     expect(() => makeInvite({}, 9)).toThrow(/Too many open invites/)
     cancelInvite(last.id, 10)

@@ -7,7 +7,7 @@ import { pickDraftPod, placeNamesMachine, podLaunchOf, podOf, podOptionLine, res
 import { withPodTabs, type HostTab } from '../../web/src/components/sessions/path-selector/host-tabs'
 import { podStaysWords } from '../../web/src/components/pods/PodStaysLine'
 import { podWakingWords } from '../../web/src/components/pods/PodWakingLine'
-import { clusterSummary, podFacts } from '../../web/src/components/settings/sections/PodClusterRows'
+import { clusterSummary, monthWords, podFacts } from '../../web/src/components/settings/sections/PodClusterRows'
 import { startQueueWords } from '../../web/src/utils/start-queue-words'
 import { hostDisplayLabel } from '../../web/src/utils/host-display-label'
 import { waitingStartColumnOf } from '../../web/src/components/workspaces/preparing-columns'
@@ -79,8 +79,9 @@ describe('words', () => {
   })
   it('Settings sums a cluster up in one line, and a pod in one', () => {
     const status = { awake: 3, limits: { maxAwake: 10, monthUsd: 600 }, month: { month: '2026-12', usd: 41.4 } } as never
-    expect(clusterSummary({ id: 'east', label: 'k8s cluster', opens: true, status })).toBe('3 of 10 pods awake, $41 of $600 this month (estimate)')
+    expect(clusterSummary({ id: 'east', label: 'k8s cluster', opens: true, status })).toBe('3 of 10 pods awake, $41 this month (estimate)')
     expect(clusterSummary({ id: 'east', label: 'k8s cluster', opens: true, error: 'not connected' })).toBe('Cannot be read')
+    expect(monthWords({ month: '2030-01', usd: 41.2, stop_usd: 5000, tell_usd: 1500 })).toContain('$41 of $5,000 (estimate). No new pod opens past that. This and the number awake are limits of this Walnut, not of the clusters')
     expect(podFacts({ name: 'pod-a', backend: 'east', state: 'asleep', kept_gb: 40, month_usd: 1.5, delete_at: '2026-12-30T00:00:00Z' }, () => 'Dec 30')).toBe('40 GB disk, $1.50 this month, Goes Dec 30')
     expect(podFacts({ name: 'pod-a', backend: 'east', state: 'asleep', delete_at: 'x', kept_reason: 'marina has 1 uncommitted change.' }, () => '')).toBe('Kept: marina has 1 uncommitted change')
   })

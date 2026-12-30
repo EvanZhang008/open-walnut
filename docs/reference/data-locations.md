@@ -383,6 +383,7 @@ for both (`WALNUT_DAEMON_DIR`). The rule is in `src/lib/daemon-dir.ts`.
 | `$XDG_STATE_HOME/open-walnut/machine-id` | machine | no | This machine's stable id (always under ~/.local/state): sent in the Walnut server's hello, and the holder id of a switchable leader's write permission |
 | `$XDG_STATE_HOME/open-walnut/host-credentials/` | machine | yes | This host's door credential for each Walnut it serves (always under ~/.local/state, next to the machine id): the token it dials its leader's door with and the key that proves the leader |
 | `$XDG_STATE_HOME/open-walnut/net-members.json` | machine | no | The companion's list of machines allowed on the host network |
+| `$XDG_STATE_HOME/open-walnut/net-invites.json` | machine | no | The companion's open invites to the host network, each a hash good for 10 minutes |
 | `$XDG_STATE_HOME/open-walnut/clone-identity/` | machine | no | Pending clone identity marks of this machine's sessions |
 | `$XDG_STATE_HOME/open-walnut/daemon-previous/` | machine | no | The previous Walnut server build, kept for a rollback |
 | `$XDG_STATE_HOME/open-walnut/primary-daemon/` | machine | no | The Walnut server of this machine that its tunnel reaches |

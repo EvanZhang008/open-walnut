@@ -34,7 +34,12 @@ const usd = (n: number) => `$${n < 10 ? n.toFixed(2) : Math.round(n).toLocaleStr
 export function clusterSummary(b: PodsOverview['backends'][number]): string {
   if (!b.status) return b.error ? 'Cannot be read' : 'Not read yet';
   const { awake, limits, month } = b.status;
-  return `${awake} of ${limits.maxAwake} pods awake, ${usd(month.usd)} of ${usd(limits.monthUsd)} this month (estimate)`;
+  return `${awake} of ${limits.maxAwake} pods awake, ${usd(month.usd)} this month (estimate)`;
+}
+
+/** The month over every cluster, and whose limits these are. Pure. */
+export function monthWords(m: NonNullable<PodsOverview['month']>): string {
+  return `${usd(m.usd)} of ${usd(m.stop_usd)} (estimate). No new pod opens past that. This and the number awake are limits of this Walnut, not of the clusters: pods.month_stop_usd in config.yaml, and maxAwake in each controller's config.json.`;
 }
 
 /** What a pod keeps, costs and when it goes, in one line. Pure. */
@@ -66,7 +71,12 @@ export function PodClusterRows() {
       help={b.error ?? (b.opens ? 'New coding tasks on the repositories you chose run here, one pod each.' : 'This cluster opens no new pod; the ones it has go on.')}>
       <PodLines rows={data.pods.filter((p) => p.backend === b.id)} onChanged={load} />
     </SettingsDisclosure>
-  ))}</>;
+  ))}
+    {data.month && <div className="settings-row" data-testid="pods-month"><span className="settings-row-copy">
+      <span className="settings-row-label">All pods this month</span>
+      <span className="settings-row-help">{monthWords(data.month)}</span>
+    </span></div>}
+  </>;
 }
 
 function PodLines({ rows, onChanged }: { rows: PodOverviewRow[]; onChanged: () => Promise<void> }) {

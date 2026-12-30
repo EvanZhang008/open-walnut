@@ -76,6 +76,7 @@ const STORE_WRITERS: Record<string, { calls: number; what: string }> = {
   'core/plugins/plugin-notifications.ts': { calls: 3, what: 'a plugin\'s notify and reminder (user), its error() (health unless needsYou: true)' },
   'core/plugins/server-api.ts': { calls: 1, what: 'a plugin handler that threw (health)' },
   'core/pods/closing.ts': { calls: 1, what: 'a done task\'s pod that was kept, and why (user, kind cron, feed only)' },
+  'core/pods/spend.ts': { calls: 1, what: 'once a month: the pods passed the amount the user is told at (user, kind cron, feed only)' },
   'core/workspaces/manager.ts': { calls: 1, what: 'a workspace cleanup receipt (user, kind cron, feed only)' },
   'core/chat-history.ts': { calls: 1, what: 'a chat message of the person\'s a restart left unanswered (user, own-action)' },
   'core/hosts/found-host-alert.ts': { calls: 1, what: 'a found host the person said Connect to that cannot be added (user, own-action)' },

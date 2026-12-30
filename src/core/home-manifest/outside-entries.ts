@@ -26,6 +26,7 @@ export const OUTSIDE_ENTRIES: readonly OutsideEntry[] = [
   outside('machine', 'xdg-state', 'state.machine-id', 'open-walnut/machine-id', 'file', 'This machine\'s stable id (always under ~/.local/state): sent in the Walnut server\'s hello, and the holder id of a switchable leader\'s write permission'),
   outside('machine', 'xdg-state', 'state.host-credentials', 'open-walnut/host-credentials', 'dir', 'This host\'s door credential for each Walnut it serves (always under ~/.local/state, next to the machine id): the token it dials its leader\'s door with and the key that proves the leader', { sensitive: true }),
   outside('machine', 'xdg-state', 'state.net-members', 'open-walnut/net-members.json', 'file', 'The companion\'s list of machines allowed on the host network'),
+  outside('machine', 'xdg-state', 'state.net-invites', 'open-walnut/net-invites.json', 'file', 'The companion\'s open invites to the host network, each a hash good for 10 minutes'),
   outside('machine', 'xdg-state', 'state.clone-identity', 'open-walnut/clone-identity', 'dir', 'Pending clone identity marks of this machine\'s sessions'),
   outside('machine', 'xdg-state', 'state.daemon-previous', 'open-walnut/daemon-previous', 'dir', 'The previous Walnut server build, kept for a rollback'),
   outside('machine', 'xdg-state', 'state.primary-daemon', 'open-walnut/primary-daemon', 'dir', 'The Walnut server of this machine that its tunnel reaches'),

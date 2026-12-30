@@ -11,9 +11,10 @@
  * on the companion too, so while the companion is down no one joins, a link already up
  * directly stays up, and a new link needs the relay back.
  *
- * An invite is one use and lives 10 minutes, in memory only: only its hash is held, and a
- * companion restart drops every open invite (make a new one). A wrong code counts toward
- * the caller's auth rate limit (routes/net-v1.ts).
+ * An invite is one use and lives 10 minutes. Only its hash is held, in a file beside the list,
+ * so a restart of the companion (an update) keeps it: a pod that was starting meanwhile was
+ * refused and waited for nothing (2026-12-30). A wrong code counts toward the caller's auth
+ * rate limit (routes/net-v1.ts).
  */
 import crypto from 'node:crypto'
 import fs from 'node:fs'
@@ -22,7 +23,8 @@ import path from 'node:path'
 import { isEd25519Point } from './ed25519-point.js'
 
 export const INVITE_TTL_MS = 10 * 60_000
-const MAX_OPEN_INVITES = 8
+/** Each pod on its way in holds one (core/pods/manager.ts). */
+const MAX_OPEN_INVITES = 256
 /** A used invite is still answered this long, so the Mac's watch sees who joined. */
 const USED_KEPT_MS = 30 * 60_000
 const ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
@@ -30,7 +32,8 @@ const ID_RE = /^[0-9a-f]{64}$/
 /** Names a machine may take: a plain host alias, never this Mac's own or the cloud box's. */
 const NAME_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$/
 const RESERVED = new Set(['local', '__local__', '__cloudbox__', 'cloud', 'companion', 'mac'])
-const MAX_MEMBERS = 128
+/** Every pod counts, asleep too: it is a member until it is deleted. */
+const MAX_MEMBERS = 1024
 
 export type NetRole = 'mac' | 'host'
 
@@ -184,10 +187,39 @@ interface Invite {
 }
 
 const invites = new Map<string, Invite>()
+let invitesRead = false
+
+function invitesFile(): string {
+  return path.join(path.dirname(netStoreFile()), 'net-invites.json')
+}
+
+/** The invites of the run before, once. A file that cannot be read means none: each lives ten minutes. */
+function readInvites(): void {
+  if (invitesRead) return
+  invitesRead = true
+  try {
+    const raw = JSON.parse(fs.readFileSync(invitesFile(), 'utf8')) as { invites?: unknown }
+    for (const i of Array.isArray(raw.invites) ? raw.invites as Invite[] : []) {
+      if (i && typeof i.id === 'string' && /^[0-9a-f]{64}$/.test(i.hash) && Number.isFinite(i.expiresAt) && !invites.has(i.id)) invites.set(i.id, i)
+    }
+  } catch { /* none kept */ }
+}
+
+/** Best effort: an invite that could not be kept still works until this process ends. */
+function keepInvites(): void {
+  try {
+    const file = invitesFile()
+    fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 })
+    const tmp = `${file}.tmp-${process.pid}-${crypto.randomBytes(4).toString('hex')}`
+    fs.writeFileSync(tmp, JSON.stringify({ version: 1, invites: [...invites.values()] }) + '\n', { mode: 0o600 })
+    fs.renameSync(tmp, file)
+  } catch { /* as above */ }
+}
 
 const sha = (s: string) => crypto.createHash('sha256').update(s).digest('hex')
 
 function sweep(now: number): void {
+  readInvites()
   for (const [id, inv] of invites) {
     if (inv.used ? now - inv.used.at > USED_KEPT_MS : now > inv.expiresAt) invites.delete(id)
   }
@@ -228,6 +260,7 @@ export function makeInvite(input: { name?: unknown }, now = Date.now()): { id: s
   const id = `ni-${crypto.randomBytes(9).toString('base64url')}`
   const expiresAt = now + INVITE_TTL_MS
   invites.set(id, { id, hash, ...(name ? { name } : {}), expiresAt })
+  keepInvites()
   return { id, code, expiresAt, ...(name ? { name } : {}) }
 }
 
@@ -266,6 +299,7 @@ export function redeemInvite(input: { code: unknown; endpointId: unknown; hostna
     const member: NetMember = { id: input.endpointId, name, role: 'host', ...(platform ? { platform } : {}), addedAt: now }
     writeMembers(file, [...members.filter((m) => m.id !== input.endpointId), member], st.other)
     inv.used = { at: now, memberId: member.id, name, ...(platform ? { platform } : {}) }
+    keepInvites()
     return member
   } catch (err) {
     // Not joined: the code stays good while it has not expired.
@@ -284,6 +318,7 @@ export function cancelInvite(id: string, now = Date.now()): { state: 'cancelled'
   if (!inv) throw new NetStoreError(404, 'unknown_invite', 'No such invite (it may have expired)')
   if (inv.used) return { state: 'joined' }
   invites.delete(id)
+  keepInvites()
   return { state: now > inv.expiresAt ? 'expired' : 'cancelled' }
 }
 
@@ -298,4 +333,5 @@ export function inviteStatus(id: string, now = Date.now()): { state: 'waiting' |
 /** Tests. */
 export function resetInvitesForTest(): void {
   invites.clear()
+  invitesRead = false
 }

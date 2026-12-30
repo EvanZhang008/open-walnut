@@ -11,7 +11,7 @@ const w = vi.hoisted(() => ({
   rows: new Map<string, { on: boolean }>(),
   joins: true, runs: [] as string[] | null, sessions: [] as Array<Record<string, unknown>>, pending: [] as string[],
   work: { alive: false, working: false, inTurn: false, outliving: [] as string[] } as object | null,
-  beingClosed: false, dropped: [] as string[], restored: [] as string[], sent: [] as string[], poked: 0, copyFails: false, slept: 0,
+  beingClosed: false, away: 0, told: [] as string[], dropped: [] as string[], restored: [] as string[], sent: [] as string[], poked: 0, copyFails: false, slept: 0,
 }))
 vi.mock('../../../src/lib/sleep-ledger.js', async (orig) => ({ ...await orig<object>(), awakeBetween: (from: number, to: number) => Math.max(0, to - from - w.slept) }))
 vi.mock('../../../src/core/config-manager.js', () => ({ getConfig: async () => ({ ...w.config, hosts: Object.fromEntries([...w.rows].map(([n, r]) => [n, { enabled: r.on, pod: { backend: 'one', task: n.slice(4) } }])) }) }))
@@ -34,12 +34,14 @@ vi.mock('../../../src/core/sessions/start-queue.js', () => ({ pokeStarts: () => 
 vi.mock('../../../src/core/pods/closing.js', () => ({ beingClosed: () => w.beingClosed, dropUnusedPod: async (_b: unknown, n: string) => { w.dropped.push(n) } }))
 vi.mock('../../../src/core/pods/saved.js', () => ({ restoreSaved: async (n: string) => { w.restored.push(n); return 2 } }))
 vi.mock('../../../src/core/event-bus.js', () => ({ EventNames: { SESSION_SEND: 'send' }, bus: { emit: (_e: string, d: { sessionId: string }) => { w.sent.push(d.sessionId) } } }))
+vi.mock('../../../src/core/notifications/store.js', () => ({ addNotification: async (n: { dedupKey: string }) => { w.told.push(n.dedupKey) } }))
 vi.mock('../../../src/core/session-tracker.js', () => ({ listSessionsWhere: async (k: (s: unknown) => boolean) => w.sessions.filter(k) }))
 vi.mock('../../../src/core/session-message-queue.js', () => ({ getAllSessionsWithPending: async () => w.pending }))
 vi.mock('../../../src/core/sessions/host-work.js', () => ({ hostWorkOf: async () => w.work }))
 
 const { driveOpen, driveWake, wakeForHost, sweepPods, sleepPod, backendWithRoom } = await import('../../../src/core/pods/manager.js')
 const { setPodsTransportForTest } = await import('../../../src/core/pods/client.js')
+const { monthReached, monthTogether, noteMonth, resetMonthForTest, tellMonth } = await import('../../../src/core/pods/spend.js')
 
 class Cluster implements PodDriver {
   backend = 'one'; capabilities: PodDriver['capabilities'] = []
@@ -60,13 +62,14 @@ const put = (pod: object, id = 't1') => w.tasks.set(id, { id, title: id, phase: 
 
 beforeEach(() => {
   cluster = new Cluster()
-  Object.assign(w, { joins: true, beingClosed: false, runs: [], sessions: [], pending: [], work: { alive: false, working: false, inTurn: false, outliving: [] }, dropped: [], restored: [], sent: [], poked: 0, copyFails: false, slept: 0 })
+  Object.assign(w, { joins: true, beingClosed: false, away: 0, told: [], runs: [], sessions: [], pending: [], work: { alive: false, working: false, inTurn: false, outliving: [] }, dropped: [], restored: [], sent: [], poked: 0, copyFails: false, slept: 0 })
   w.tasks.clear(); w.rows.clear()
   w.config = { experimental: { task_pods: true }, pods: { backends: [{ id: 'one', host: 'ctl', idle_sleep_minutes: 0 }] } }
   const c = new PodController(cluster, { maxAwake: 1, monthUsd: 100, awakeUsdPerHour: 1, keptUsdPerGbMonth: 0.1 })
   setPodsTransportForTest({
     token: async () => 'x'.repeat(40),
     http: async (_h, req) => {
+      if (w.away > 0) { w.away--; throw new Error('the link stopped answering') }
       const [, , , name, verb] = new URL(req.url).pathname.split('/')
       const body = req.body ? JSON.parse(req.body) as never : {} as never
       try {
@@ -92,6 +95,12 @@ describe('opening', () => {
     expect(w.dropped).toEqual(['pod-t1'])
     await vi.waitFor(() => expect(w.poked).toBe(1))
   })
+  it('waits out a link to the controller that is down for a moment', async () => {
+    put({ state: 'wanted', wants: 'open' })
+    w.away = 1
+    await driveOpen('t1', ASK)
+    expect(podOf()).toMatchObject({ state: 'awake', ready_at: expect.any(String) })
+  }, 15_000)
   it('asked twice opens one pod', async () => {
     put({ state: 'wanted', wants: 'open' })
     const open = vi.spyOn(cluster, 'open')
@@ -163,7 +172,7 @@ describe('room', () => {
   it('none at the cap, and the reason is a sentence\'s part', async () => {
     expect((await backendWithRoom()).backend?.id).toBe('one')
     cluster.pods.set('pod-x', { name: 'pod-x', taskId: 'x', state: 'awake' })
-    expect(await backendWithRoom()).toEqual({ why: 'all 1 pods are in use' })
+    expect(await backendWithRoom()).toEqual({ why: '1 pods are awake, as many as this Walnut is set to allow' })
   })
 })
 
@@ -262,5 +271,28 @@ describe('sleeping', () => {
   it('a pod whose task was deleted sleeps and is never closed', async () => {
     w.tasks.clear(); await sweepPods()
     expect(cluster.pods.get('pod-t1')!.state).toBe('asleep')
+  })
+})
+
+describe('the month over every cluster', () => {
+  beforeEach(() => { resetMonthForTest(); w.config = { ...w.config, pods: { ...(w.config.pods as object), month_stop_usd: 5, month_tell_usd: 2 } } })
+  it('stops new pods everywhere at its line, counting a cluster that is away with what it last said', async () => {
+    const month = new Date().toISOString().slice(0, 7)
+    noteMonth('one', { month, usd: 0 }); noteMonth('two', { month, usd: 6 })
+    expect(monthReached(monthTogether({ month_stop_usd: 5 }, ['one', 'two']))).toContain('$5 a month')
+    expect(monthReached(monthTogether({ month_stop_usd: 5 }, ['one']))).toBeNull()
+    expect(monthTogether(undefined, ['one', 'two'])).toMatchObject({ usd: 6, stop_usd: 5000, tell_usd: 1500 })
+    noteMonth('two', { month: '2001-01', usd: 6 })
+    expect(monthTogether(undefined, ['one', 'two']).usd).toBe(0)
+    w.config = { ...w.config, pods: { backends: [...(w.config.pods as { backends: object[] }).backends, { id: 'two', host: 'ctl2', open: false }], month_stop_usd: 5 } }
+    cluster.note = JSON.stringify({ month, usd: 9, at: Date.now(), perPod: {} })
+    expect((await backendWithRoom()).why).toContain('$5 a month this Walnut is set to allow')
+  })
+  it('tells the user when it passes the lower line, and nothing before', async () => {
+    const month = new Date().toISOString().slice(0, 7)
+    await tellMonth({ month, usd: 1, stop_usd: 5, tell_usd: 2 })
+    expect(w.told).toEqual([])
+    await tellMonth({ month, usd: 3, stop_usd: 5, tell_usd: 2 })
+    expect(w.told).toEqual([`pods-month:${month}:2`])
   })
 })

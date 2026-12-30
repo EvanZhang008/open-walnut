@@ -137,7 +137,7 @@ export class PodController {
 
   private place(pods: DriverPod[]): void {
     const awake = pods.filter((p) => AWAKE_STATES.has(p.state)).length
-    if (awake >= this.o.maxAwake) throw new PodsError(409, 'full', `${awake} of ${this.o.maxAwake} pods are awake`)
+    if (awake >= this.o.maxAwake) throw new PodsError(409, 'full', `${awake} pods are awake, as many as this controller is set to allow (maxAwake)`)
   }
 
   private async after(name: string, state: DriverPod['state'], taskId: string): Promise<PodView> {
@@ -155,7 +155,7 @@ export class PodController {
       if (!req.taskId || !req.invite) throw new PodsError(400, 'bad_request', 'taskId and invite are needed')
       this.place(pods)
       const e = await this.count(pods)
-      if (e.usd >= this.o.monthUsd) throw new PodsError(409, 'budget', `This month's estimate is $${round(e.usd)}, and no new pod opens from $${this.o.monthUsd}`)
+      if (e.usd >= this.o.monthUsd) throw new PodsError(409, 'budget', `This month's estimate is $${round(e.usd)}, and this controller is set to open no new pod from $${this.o.monthUsd} (monthUsd)`)
       await this.driver.open(name, req)
       this.log(`opened ${name} for ${req.taskId}`)
       return this.after(name, 'opening', req.taskId)
