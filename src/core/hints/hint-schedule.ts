@@ -39,8 +39,7 @@ export function dueReasons(i: HintDueInput): MessageHintTrigger[] {
         break;
       case 'every_n_turns': {
         const n = i.everyTurns && i.everyTurns > 0 ? i.everyTurns : DEFAULT_EVERY_TURNS;
-        // Counted from the last whole statement: a note of what changed does not put the whole one off.
-        if (i.send - (told?.whole?.send ?? told?.send ?? 0) >= n) out.push(t);
+        if (i.send - (told?.send ?? 0) >= n) out.push(t);
         break;
       }
       case 'session_start':

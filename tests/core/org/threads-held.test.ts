@@ -1,14 +1,14 @@
 /**
  * What a node holds on its Threads, told to its own AI (src/core/org/threads-held.ts, hint
  * `threads-held` in hint-registry.ts): the inventory's text and caps, the hint's schedule (at
- * session start, every 10 messages, after a change made by someone else, never twice in a row for a
- * change, never with no open thread; the whole list each time, each with its TL;DR), and
+ * session start and after a compaction whole, from then on only what changed: on the next message for a
+ * change made by someone else, never twice in a row, else 10 messages later; never with no open thread), and
  * thread_create's answer listing the other open threads.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { OrgThread } from '../../../src/core/org/threads-model.js'
 import {
-  BENEATH_HEAD, CREATED_LINES_MAX, HELD_LINES_MAX, NO_DESCRIPTION, NO_TLDR, THREADS_HELD_MAX_BYTES, changedByOthers, createdAnswer, foreignChanges, heldIdentity, heldStateOf, threadsHeldText,
+  BENEATH_HEAD, CREATED_LINES_MAX, HELD_TITLES_BYTES, HELD_TLDRS_BYTES, HELD_TLDRS_MAX, NO_DESCRIPTION, NO_TLDR, changedByOthers, createdAnswer, foreignChanges, heldIdentity, heldKeyOf, heldStateOf, threadsHeldChangeText, threadsHeldText,
   type HeldRow, type ThreadsHeldState,
 } from '../../../src/core/org/threads-held.js'
 import { choiceOptions } from '../../helpers/choice-card.js'
@@ -27,7 +27,7 @@ const hex = (n: number) => n.toString(16).padStart(12, '0')
 const asked = (n: number, replies: unknown[] = []) => ({ opener: undefined, messages: [{ id: `tm-${hex(n)}`, text: 'When do I prune the larch?', at: at(50), via: 'chat', req: n, round: 'A', replies }] as never })
 /** A thread that waits on his decision, with its choices, as the store keeps one. */
 const DECIDE: Partial<OrgThread> = { state: 'needs', ask: 'Which hedge?', options: choiceOptions('Larch', 'Oak') }
-// The clock at NOW: a list told at NOW or minutes before it is not four hours old (threads-held.ts heldStale reads the clock).
+// The clock at NOW: a list told at NOW or minutes before it is not four hours old.
 beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(NOW) })
 afterEach(() => { vi.useRealTimers() })
 
@@ -100,34 +100,42 @@ describe('the inventory text', () => {
     expect(heldIdentity(s, undefined, undefined)).toBeNull()
   })
 
-  it('names the open threads of tasks below after its own, those changed last first, in the same room, and never as a change', () => {
+  it('names the open threads of tasks below after its own, those changed last first, every one, and never as a reason for a note', () => {
     const rows = (n: number) => Array.from({ length: n }, (_, i) => ({ id: `th-${hex(500 + i)}`, title: `Shed shelf ${i}`, updatedAt: at(i), latest: 'Sawing', task: { id: 'sub-task-2', title: 'Shelves' } }))
     const own = heldStateOf(NODE, [thread(1, DECIDE), thread(2)], [below(7)], NOW), text = threadsHeldText({ ...own, beneath: rows(2) })!, lines = text.split('\n')
     expect(lines.slice(0, 5)).toEqual(threadsHeldText(own)!.split('\n').slice(0, 5))
     expect(lines.slice(lines.indexOf(BENEATH_HEAD), lines.indexOf(BENEATH_HEAD) + 3)).toEqual([BENEATH_HEAD, `- ${rows(1)[0]!.id} "Shed shelf 0": Sawing (task "Shelves" sub-task-2)`, `- ${rows(2)[1]!.id} "Shed shelf 1": Sawing (task "Shelves" sub-task-2)`])
-    // Many of them: its own all stand, and the list says it is not the whole.
-    const many = threadsHeldText({ ...own, beneath: rows(80) })!, shown = many.split('\n').filter((l) => l.startsWith('- '))
-    expect(Buffer.byteLength(many, 'utf8')).toBeLessThanOrEqual(THREADS_HELD_MAX_BYTES)
-    expect(shown.length).toBeLessThanOrEqual(HELD_LINES_MAX)
-    for (const n of [1, 2, 7]) expect(many).toContain(thread(n).id)
-    expect(many).toContain(`and ${83 - shown.length} more: thread_list (with task="<its id>" a task below's).`)
-    // One opened there is no news of its own: the list says it when it is due.
-    const key = heldIdentity(own, undefined, undefined)!
-    expect(heldIdentity({ ...own, beneath: rows(3) }, key, 5, at(1), NOW)).toBe(key)
+    // Many of them: every one is named, the first rows with their one line too.
+    const many = threadsHeldText({ ...own, beneath: rows(40) })!, shown = many.split('\n').filter((l) => l.startsWith('- '))
+    expect(shown).toHaveLength(43)
+    for (const r of rows(40)) expect(many).toContain(`- ${r.id} "${r.title}"`)
+    expect(shown.filter((l) => l.includes('": Sawing'))).toHaveLength(HELD_TLDRS_MAX - 3)
+    expect(many).not.toContain('more: thread_list')
+    // A list no node should have ends in a count.
+    const huge = threadsHeldText({ ...own, beneath: rows(400) })!, some = huge.split('\n').filter((l) => l.startsWith('- ')).length
+    expect(Buffer.byteLength(huge, 'utf8')).toBeLessThanOrEqual(HELD_TITLES_BYTES)
+    expect(huge).toContain(`and ${403 - some} more: thread_list (with task="<its id>" a task below's).`)
+    // One opened there makes no note of its own; the next note names it, once.
+    const key = heldIdentity(own, undefined, undefined)!, more = { ...own, beneath: rows(1) }
+    expect(heldIdentity(more, key, 5, at(1))).toBe(key)
+    expect(threadsHeldChangeText(more, key, at(1))).toContain(`${BENEATH_HEAD}\n- ${rows(1)[0]!.id} "Shed shelf 0"`)
+    expect(threadsHeldChangeText(more, heldKeyOf(more), at(1))).toBe('')
     // A node that holds none itself hears of them.
     const none = { ...heldStateOf(NODE, [], [], NOW), beneath: rows(1) }
     expect(threadsHeldText(none)).toContain(rows(1)[0]!.id)
     expect(heldIdentity(none, undefined, undefined)).not.toBeNull()
   })
 
-  it('stays within its line and byte caps, the rest a count that points to thread_list', () => {
-    const many = Array.from({ length: 60 }, (_, i) => thread(i + 1, { title: `A rather long garden subject title number ${i + 1} that runs past sixty characters easily` }))
+  it('names every open thread; long titles leave the one lines less room, never a title', () => {
+    const many = Array.from({ length: 60 }, (_, i) => thread(i + 1, { latest: 'Dug over, the string is up', title: `A rather long garden subject title number ${i + 1} that runs past sixty characters easily` }))
     const text = threadsHeldText(heldStateOf(NODE, many, [], NOW))!
-    expect(Buffer.byteLength(text, 'utf8')).toBeLessThanOrEqual(THREADS_HELD_MAX_BYTES)
     const lines = text.split('\n').filter((l) => l.startsWith('- '))
-    expect(lines.length).toBeLessThanOrEqual(HELD_LINES_MAX)
-    // The count, then the label ask's line (thread-label-check.ts).
-    expect(text).toMatch(new RegExp(`and ${60 - lines.length} more: thread_list\\.\\n${60} of yours to fix now`))
+    for (const t of many) expect(text).toContain(t.id)
+    expect(lines).toHaveLength(60)
+    // 60 long titles pass the room of the one lines by themselves: none carries one.
+    expect(Buffer.byteLength(text, 'utf8')).toBeGreaterThan(HELD_TLDRS_BYTES)
+    expect(text).not.toContain('": Dug over')
+    expect(text).toContain('60 of yours to fix now')
     // Titles are cut to 60 characters.
     expect(lines.every((l) => l.length < 3 + 15 + 66 + UNREAD_MARKS.length)).toBe(true)
     // The largest text (the measured cap) and a typical one, for the hint's byte budget.
@@ -190,7 +198,7 @@ describe('the hint\'s schedule', () => {
   type Rec = { claudeSessionId: string; hintState?: SessionHintState; lastCompactUuid?: string }
   const send = (rec: Rec, s: ThreadsHeldState) => {
     const plan = planHints({ hints: effectiveHints(null).filter((h) => h.kind === 'threads-held'), target: { sessionId: rec.claudeSessionId, role: 'lead' }, record: rec, config: null, threadsHeld: s })
-    rec.hintState = advanceHintState(rec.hintState, rec, plan.told, { now: Date.now(), ...(plan.part ? { part: plan.part } : {}) })
+    rec.hintState = advanceHintState(rec.hintState, rec, plan.told, { now: Date.now() })
     lastText = plan.carried[0]?.text ?? null
     return plan.carried.length ? plan.reasons['threads-held'] : null
   }
@@ -203,21 +211,40 @@ describe('the hint\'s schedule', () => {
     expect(h.triggers).not.toContain('every_turn')
   })
 
-  it('goes out at the start and every 10 messages, not between, while only the node changes its threads', () => {
+  /** One with its whole label, so the list asks for nothing. */
+  const whole = (n: number, over: Partial<OrgThread> = {}) => thread(n, { latest: 'Dug over', description: 'One row of the garden', ...over })
+
+  it('is whole at the start, then 10 messages later only what says something else, and nothing when nothing does', () => {
     const rec: Rec = { claudeSessionId: 's-held-1' }
-    let threads = [thread(1), thread(2)]
-    const sent: Array<string[] | null> = []
-    for (let i = 0; i < 21; i++) {
-      // The node opens one of its own every other message: no news to it.
-      if (i % 2) threads = [...threads, thread(100 + i)]
-      sent.push(send(rec, heldStateOf(NODE, threads, [], NOW)))
-    }
-    expect(sent[0]).toEqual(['session_start'])
-    expect(sent[10]).toEqual(['every_n_turns'])
-    // The scheduled one is the whole list.
-    expect(lastText).toMatch(/^Your \d+ open threads/)
-    expect(sent[20]).toEqual(['every_n_turns'])
-    expect(sent.filter(Boolean)).toHaveLength(3)
+    let threads = [whole(1), whole(2), whole(3)]
+    const sent = Array.from({ length: 14 }, (_, i) => {
+      // The node opens one of its own: no news to it.
+      if (i === 4) threads = [...threads, whole(104)]
+      return send(rec, heldStateOf(NODE, threads, [], NOW))
+    })
+    expect(sent.map((r) => r?.join() ?? '')).toEqual(['session_start', ...Array(13).fill('')])
+    // One is renamed, one read by him: those two rows, once.
+    threads = threads.map((t) => (t.id === thread(2).id ? { ...t, title: 'Garden rows by the wall' } : t))
+    expect(send(rec, heldStateOf(NODE, threads, [], NOW))).toEqual(['every_n_turns'])
+    expect(lastText).toBe(`Your list of open threads changed since you last read it (4 on it now; thread_list reads them all):\nNew or changed on it:\n- ${thread(2).id} [FYI] "Garden rows by the wall": Dug over${UNREAD}`)
+    for (let i = 0; i < 12; i++) expect(send(rec, heldStateOf(NODE, threads, [], NOW))).toBeNull()
+  })
+
+  it('what the list asks for comes back every 10 messages, with the rows it is about', () => {
+    const rec: Rec = { claudeSessionId: 's-held-8' }
+    const s = heldStateOf(NODE, [whole(1), thread(2)], [], NOW)
+    const sent = Array.from({ length: 21 }, () => { const r = send(rec, s); return r ? lastText! : null })
+    expect(sent.map((t, i) => (t ? i : -1)).filter((i) => i >= 0)).toEqual([0, 10, 20])
+    expect(sent[10]).toContain(`Your 2 open threads (thread_list reads them all):\n- ${thread(2).id} [FYI] "Garden row 2"${UNREAD_MARKS}\n1 of yours to fix now (each marked [fix: ...])`)
+    expect(sent[10]).not.toContain(thread(1).id)
+  })
+
+  it('a list told before every title was in it is told whole once', () => {
+    const rec: Rec = { claudeSessionId: 's-held-9', hintState: { sends: 5, told: { 'threads-held': { send: 1, hash: `held:${thread(1).id}|`, at: at(5) } } } }
+    const s = heldStateOf(NODE, [whole(1)], [], NOW)
+    expect(send(rec, s)).toEqual(['on_change'])
+    expect(lastText).toBe(threadsHeldText(s))
+    expect(send(rec, s)).toBeNull()
   })
 
   it('a change by someone else goes out on the next message, never on two in a row', () => {
@@ -229,8 +256,8 @@ describe('the hint\'s schedule', () => {
     expect(send(rec, heldStateOf(NODE, [thread(1)], [below(7)], NOW))).toEqual(['on_change'])
     // Only what changed (2026-12-23: the whole 2 KB list went out 8 times in 90 minutes for a row or two each).
     expect(lastText).toBe([
-      'Your list of open threads changed through someone else since you last read it (2 on it now; thread_list reads them all):',
-      'New on it:',
+      'Your list of open threads changed since you last read it (2 on it now; thread_list reads them all):',
+      'New or changed on it:',
       `- ${thread(7).id} [Needs you] "Garden row 7"${UNREAD} (task "Fence repair" sub-task-1)`,
     ].join('\n'))
     // Another one right after: not twice in a row.
@@ -241,7 +268,7 @@ describe('the hint\'s schedule', () => {
     // One that left: named by its id.
     expect(send(rec, heldStateOf(NODE, [thread(1)], [below(8)], NOW))).toBeNull()
     expect(send(rec, heldStateOf(NODE, [thread(1)], [below(8)], NOW))).toEqual(['on_change'])
-    expect(lastText).toBe(`Your list of open threads changed through someone else since you last read it (2 on it now; thread_list reads them all):\nOff it now (closed, merged, or its task took it back to work; thread_get says which): ${thread(7).id}.`)
+    expect(lastText).toBe(`Your list of open threads changed since you last read it (2 on it now; thread_list reads them all):\nOff it now (closed, merged, or its task took it back to work; thread_get says which): ${thread(7).id}.`)
     Object.assign(rec, { hintState: undefined })
     expect(send(rec, heldStateOf(NODE, [thread(1)], [below(8)], NOW))).toEqual(['session_start'])
     send(rec, heldStateOf(NODE, [thread(1)], [below(7), below(8)], NOW))
@@ -250,47 +277,19 @@ describe('the hint\'s schedule', () => {
     expect(send(rec, heldStateOf(NODE, [thread(1)], [below(7), below(8)], NOW))).toBeNull()
   })
 
-  it('a change note does not put the whole list off: it comes 10 messages and 4 hours after the last whole one (QA 2026-12-18 N1)', () => {
-    const rec: Rec = { claudeSessionId: 's-held-5' }
-    const sent: Array<string[] | null> = []
-    const texts: Array<string | null> = []
-    // Someone else opens one every third message.
-    for (let i = 0; i < 11; i++) {
-      sent.push(send(rec, heldStateOf(NODE, [thread(1)], Array.from({ length: Math.floor(i / 3) }, (_, k) => below(20 + k)), NOW)))
-      texts.push(lastText)
-    }
-    expect(sent[0]).toEqual(['session_start'])
-    const notes = sent.map((r, i) => (r?.join() === 'on_change' ? i : -1)).filter((i) => i > 0)
-    expect(notes.length).toBeGreaterThanOrEqual(2)
-    for (const i of notes) expect(texts[i]).toMatch(/^Your list of open threads changed through someone else/)
-    // The 10th message after the whole list: the whole list, whatever notes went between.
-    expect(sent[10]).toContain('every_n_turns')
-    expect(texts[10]).toMatch(/^Your 4 open threads/)
-    // Four hours after the last whole list, a change brings the whole list, not a note.
-    vi.setSystemTime(NOW + 4 * 3600_000 + 60_000)
-    send(rec, heldStateOf(NODE, [thread(1)], [below(20), below(21), below(22), below(30)], NOW))
-    expect(lastText).toMatch(/^Your 5 open threads/)
-  })
-
-  it('a fork\'s compaction between change notes leaves the whole list its clock, and a change as long as the list is the list', () => {
+  it('a fork\'s compaction tells the session itself nothing: the next note is what changed since its own last one', () => {
     const rec: Rec & { lastCompactAt?: string } = { claudeSessionId: 's-held-6', lastCompactUuid: 'c0', lastCompactAt: at(600) }
-    const state = (n: number) => heldStateOf(NODE, [thread(1)], Array.from({ length: n }, (_, k) => below(40 + k)), NOW)
-    const whole: number[] = []
-    for (let i = 0; i < 24; i++) {
-      vi.setSystemTime(NOW + i * 60_000)
-      // Every 4 messages a fork compacts and its hooks state the list (void: no boundary of the session's near).
-      if (i && i % 4 === 0) {
-        const hook = planHints({ hints: effectiveHints(null).filter((h) => h.kind === 'threads-held'), target: { sessionId: rec.claudeSessionId, role: 'lead' }, record: rec, config: null, afterCompaction: true, threadsHeld: state(Math.floor(i / 4)) })
-        rec.hintState = advanceHintState(rec.hintState, rec, hook.told, { now: Date.now() - 45_000, byHook: true, count: false })
-      }
-      send(rec, state(Math.floor(i / 4)))
-      if (lastText?.startsWith('Your ') && /^Your \d+ open threads/.test(lastText)) whole.push(i)
-    }
-    expect(whole).toEqual([0, 10, 20])
+    const state = (n: number) => heldStateOf(NODE, [whole(1)], Array.from({ length: n }, (_, k) => below(40 + k)), NOW)
+    send(rec, state(1))
+    vi.setSystemTime(NOW + 10 * 60_000)
+    const hook = planHints({ hints: effectiveHints(null).filter((h) => h.kind === 'threads-held'), target: { sessionId: rec.claudeSessionId, role: 'lead' }, record: rec, config: null, afterCompaction: true, threadsHeld: state(2) })
+    rec.hintState = advanceHintState(rec.hintState, rec, hook.told, { now: Date.now() - 45_000, byHook: true, count: false })
+    send(rec, state(2)); send(rec, state(2))
+    expect(lastText).toContain('Your list of open threads changed')
+    expect(lastText).toContain(thread(41).id)
     // 40 new at once: the list, not a note of 40 rows.
-    vi.setSystemTime(NOW + 26 * 60_000)
-    send(rec, state(46)); send(rec, state(46)); send(rec, state(46))
-    expect(lastText === null || /^Your 47 open threads/.test(lastText)).toBe(true)
+    send(rec, state(42)); send(rec, state(42)); send(rec, state(42))
+    expect(lastText === null || /^Your 43 open threads by the status/.test(lastText)).toBe(true)
   })
 
   it('a thread that moved to a task below is new on the list, never off it', () => {

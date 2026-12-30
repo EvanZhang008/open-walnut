@@ -1,12 +1,10 @@
 /**
- * A node with open threads that was last given its open-thread list HELD_WAKE_MS
- * ago (threads-held.ts), whose list changed through someone else since (a thread a task below opened or
- * ended, his close, a merge Walnut made: threads-held.ts heldChangedSince), and has sent nothing since is
- * woken once with a note, which carries the list
- * (the hint's identity reads it as due: threads-held.ts heldIdentity). Since 2026-12-18 the list is due
- * after ten messages or HELD_WAKE_MS, and a node with open threads is woken for it, which costs slightly
- * more: counted from the last list, never from the last word, so a few words now and
- * then never put it off. A node that got no message since its last list already holds that list and is
+ * A node with open threads that was last told its list HELD_WAKE_MS ago (threads-held.ts), whose list
+ * changed through someone else since (a thread a task below opened or ended, his close, a merge Walnut
+ * made: threads-held.ts heldChangedSince), and has sent nothing since is woken once with a note, which
+ * carries what changed: it costs one turn, and no change is left unknown to the node that works on it.
+ * Counted from the last note, never from the last word, so a few words now and then never put it
+ * off. A node that got no message since its last list already holds that list and is
  * never woken: 2026-12-19, the first day live woke 108 nodes 193 times in six hours, most idle for days
  * (their last list 28 to 442 hours old), each wake a full read of its context, again every 4 hours.
  * A message after the list was not enough either: on the next day a node
@@ -31,8 +29,8 @@ const listless = new Map<string, string>();
 export function heldWakeMessage(hours: number): string {
   return buildWalnutMessage({
     kind: 'notification',
-    attrs: { from: 'Walnut: threads', outcome: 'threads-held', note: `your open threads, ${hours} hours after the last list` },
-    body: `It is ${hours} hours since your last list of open threads; it is below. Where a thread changed, bring its state and TL;DR up to date with thread_update. Write nothing in the chat for him unless a thread has news he must read.`,
+    attrs: { from: 'Walnut: threads', outcome: 'threads-held', note: `your open threads, ${hours} hours after you were last told them` },
+    body: `It is ${hours} hours since you were last told your open threads; what changed is below. Where a thread changed, bring its state and TL;DR up to date with thread_update. Write nothing in the chat for him unless a thread has news he must read.`,
   });
 }
 
@@ -40,7 +38,7 @@ export function heldWakeMessage(hours: number): string {
 export function heldWakeDue(session: Pick<SessionRecord, 'hintState' | 'lastCompactAt'> | undefined, nodeId: string, nowMs: number, woke: ReadonlyMap<string, number> = wokeAt): boolean {
   // What the conversation holds: a fork's statement (void) is not a list it read (sessions/hook-statement.ts).
   const told = heldStatement(session?.hintState?.told?.['threads-held'], session ?? {});
-  if (!told || !heldStale(told.whole?.at ?? told.at, nowMs)) return false;
+  if (!told || !heldStale(told.at, nowMs)) return false;
   // Nothing came after the list (its send is the last one): the node holds it as it is, so a wake would only re-read its context.
   if ((session?.hintState?.sends ?? 0) <= told.send) return false;
   const last = woke.get(nodeId);
@@ -67,8 +65,7 @@ export async function runHeldWake(nodes: readonly Task[], nowMs = Date.now()): P
       // Nothing changed through someone else since the list: the node holds it as it is.
       if (!state || !held.heldChangedSince(state, target.hintState!.told['threads-held']!.hash, toldAt)) continue;
       if (await recheck.inTurnNow(target)) continue;
-      const whole = target.hintState!.told['threads-held']!.whole?.at ?? toldAt;
-      const hours = Math.floor((nowMs - Date.parse(whole)) / 3600_000);
+      const hours = Math.floor((nowMs - Date.parse(toldAt)) / 3600_000);
       try {
         await recheck.sendThreadNote(target.claudeSessionId, heldWakeMessage(hours), node.id);
         wokeAt.set(node.id, nowMs);

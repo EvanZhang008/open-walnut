@@ -5,7 +5,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { TASKS_DONE_NAMED, tasksDone, tasksDoneLine } from '../../../src/core/org/thread-tasks-done.js'
-import { heldStateOf, THREADS_HELD_MAX_BYTES } from '../../../src/core/org/threads-held.js'
+import { heldStateOf, HELD_TITLES_BYTES } from '../../../src/core/org/threads-held.js'
 import { effectiveHints } from '../../../src/core/hints/hint-registry.js'
 import { advanceHintState, planHints } from '../../../src/core/hints/hint-send.js'
 import { moveThreadIn, THREAD_STATES, type OrgThread } from '../../../src/core/org/threads-model.js'
@@ -106,7 +106,7 @@ describe('said by the list, once', () => {
     const ids = Array.from({ length: 60 }, (_, i) => `th-${String(i).padStart(12, '0')}`)
     const box = { threads: ids.map((id, i) => card(id, { title: `Garden row ${i} by the long wall`, latest: 'Waits for the paint to dry before the next coat goes on, then the gate' } as never)) }
     const texts = run({ claudeSessionId: 's-2' }, box, store(['t-fence', 'COMPLETE', 10]), NOW, 81)
-    for (const t of texts) expect(Buffer.byteLength(t, 'utf8')).toBeLessThanOrEqual(THREADS_HELD_MAX_BYTES)
+    for (const t of texts) expect(Buffer.byteLength(t, 'utf8')).toBeLessThanOrEqual(HELD_TITLES_BYTES)
     const named = texts.flatMap((t) => /^Every task on (.*?) is complete/m.exec(t)?.[1]!.split(', ') ?? [])
     expect(named.sort()).toEqual(ids)
   })

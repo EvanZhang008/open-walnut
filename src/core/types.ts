@@ -452,8 +452,6 @@ export interface SessionHintTold {
    * (sessions/hook-statement.ts) and the conversation still holds this one.
    */
   prior?: Omit<SessionHintTold, 'prior'>;
-  /** The send and time of the last whole statement, when the last one told only what changed. */
-  whole?: { send: number; at: string };
 }
 
 /** One input of his to a session (SessionRecord.personInputs): `row`, the queue row his message was filed under; `chat`, typed into the chat;

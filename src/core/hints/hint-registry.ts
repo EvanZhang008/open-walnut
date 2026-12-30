@@ -36,7 +36,7 @@ import { ASK_THREAD_RE, askHintText, askNameOf } from '../sessions/ask-thread.js
 import { briefHintText, type BriefHintState } from '../sessions/brief-hint.js';
 import { threadHintText, threadsTidyText, type ThreadHintState, type ThreadsTidyState } from '../org/thread-capture.js';
 import { tasksDoneNamed, type TasksDoneSaid } from '../org/thread-tasks-done.js';
-import { heldIdentity, threadsHeldChangeText, threadsHeldText, type ThreadsHeldState } from '../org/threads-held.js';
+import { heldIdentity, heldKeyOf, threadsHeldChangeText, threadsHeldText, type ThreadsHeldState } from '../org/threads-held.js';
 import { pilesDue, pileText } from '../org/unread-pile.js';
 import { ROLE_RULES_HINT, USER_WORDS_HINT, WALNUT_ONLY_KINDS } from './hint-origin.js';
 import { threadsOnNow } from '../org/keeps-threads.js';
@@ -81,8 +81,6 @@ export interface HintContentInput {
   /** Messages since this hint was last told to the session, and when; absent when never told. */
   sinceTold?: number;
   toldAt?: string;
-  /** When its last whole statement went out (the last one may have told only what changed). */
-  wholeAt?: string;
   /** The role of the session's task, as the audience rules see it (hint-send.ts hintTargetOf). */
   role?: MessageHintRole;
   /** The session's task is a Pure leader (org/pure-leader.ts isPureLeader): it hears the hand-on hint by its own switch. */
@@ -101,8 +99,8 @@ export interface HintContentInput {
   voiceState?: VoiceState | null;
 }
 
-/** `part`: this text is only what changed; the whole statement keeps its place in the schedule (hint-schedule.ts). */
-export interface HintRender { text: string; arg?: string; part?: boolean; /** The cards the list of threads names as having every task complete: kept as said once the message is out (thread-tasks-done.ts). */ tasksDone?: TasksDoneSaid }
+/** `told`: what the session holds after this text, when that is more than the identity that made it due (threads-held.ts heldKeyOf). */
+export interface HintRender { text: string; arg?: string; told?: string; /** The cards the list of threads names as having every task complete: kept as said once the message is out (thread-tasks-done.ts). */ tasksDone?: TasksDoneSaid }
 
 interface HintSpec {
   kind: string;
@@ -296,22 +294,20 @@ const BUILT_IN: readonly HintSpec[] = [
   {
     kind: 'threads-held',
     label: 'Threads you hold',
-    description: 'Main, the leads and a task with Threads on: the ids and titles of their open threads (and those of tasks below shown on them; with threads_explicit_open each with its one-line summary), grouped by what each waits on, with counts, at session start, after a compaction and every 10 messages (with threads_explicit_open also on any message 4 hours after the last list, and a node whose list changed through someone else since, that got a message after it but sends none in that time, is woken once to get it, each row with how many replies he has not read); when they changed through someone else, only the rows that are new and the ids that left; the whole list keeps its own clock. Never on two messages in a row for a change, never with no open thread.',
+    description: 'Main, the leads and a task with Threads on: the ids and titles of all their open threads, and of those of the tasks below (the first ones each with its one-line summary and how many replies he has not read), grouped by what each waits on, with counts. Whole at session start and after a compaction; from then on only the rows that are new or say something else and the ids that left: on the next message when someone else changed them, else 10 messages after the last note, and nothing when nothing changed. Never on two messages in a row for a change, never with no open thread. A node whose threads someone else changed and that sends nothing for 4 hours is woken once to be told.',
     allowed: SCHEDULED,
     // 2026-11-29, the user, paraphrased: the node must know which threads it holds, after a compaction and every so many turns, like a todo list.
     defaults: { enabled: true, triggers: ['session_start', 'after_compaction', 'every_n_turns', 'on_change'], every_turns: 10, placement: 'after' },
-    identity: (i) => heldIdentity(i.threadsHeld, i.toldHash, i.sinceTold, i.toldAt, Date.now(), i.wholeAt),
-    // A change through someone else is told as that change alone (2026-12-23: a lead with 41 threads
-    // read the whole 2 KB list 8 times in 90 minutes, each for one or two rows). The note is a part:
-    // the whole list still comes 10 messages and 4 hours after the last WHOLE one (hint-schedule.ts),
-    // which a change note alone used to put off (QA 2026-12-18 N1).
+    identity: (i) => heldIdentity(i.threadsHeld, i.toldHash, i.sinceTold, i.toldAt),
+    // The whole list at a start and after a compaction; then only the rows that say something else
+    // (a whole list told again for one or two rows costs the context of all the others).
     render: (i, reasons) => {
       if (!i.threadsHeld) return null;
-      const change = [...reasons].every((r) => r === 'on_change') ? threadsHeldChangeText(i.threadsHeld, i.toldHash, i.toldAt, i.wholeAt) : null;
-      if (change) return { text: change, part: true };
-      const text = threadsHeldText(i.threadsHeld);
-      const done = tasksDoneNamed(i.threadsHeld.tasksDone ?? []);
-      return text ? { text, ...(done.length ? { tasksDone: { node: i.threadsHeld.node, said: done } } : {}) } : null;
+      const asks = [...reasons].some((r) => r !== 'on_change');
+      const change = reasons.has('after_compaction') ? null : threadsHeldChangeText(i.threadsHeld, i.toldHash, i.toldAt, asks);
+      const text = change ?? threadsHeldText(i.threadsHeld);
+      const done = asks || change === null ? tasksDoneNamed(i.threadsHeld.tasksDone ?? []) : [];
+      return text ? { text, told: heldKeyOf(i.threadsHeld), ...(done.length ? { tasksDone: { node: i.threadsHeld.node, said: done } } : {}) } : null;
     },
   },
   {

@@ -306,33 +306,24 @@ the card, how many replies stand in which Request and their times, never their w
 no more: where it stands, each question of his with a short answer, what is not done or went wrong or may, what he has to decide; the way there stays folded on the card. A card is named again after three more replies, or a
 day later while the pile stands, and at most two cards at a time; none on a card he put aside, nor while a question of his waits there (`src/core/org/unread-pile.ts`; decided 2026-12-27: one summary
 takes the place of reading each reply, and Walnut's part is limited to the hint).
-`threads-held` (Main, the leads and a task with Threads on; at session start, after a compaction,
-every 10 messages, on any message 4 hours after the last list, and when the set of its open threads
-changed through someone else): the ids and titles of the node's open threads, and of the tasks below
-shown on its Threads (each with its task), grouped as waiting on him, answered, working or waiting,
-newest first, with counts and the number closed in the last 24 hours; each row carries its one line
-(TL;DR, or `(no TL;DR yet)`) and how many replies he has not read, and an own thread with no
-description is marked `[no description]` and the list asks the node to write each; no summaries,
-the node reads one with `thread_get` (`src/core/org/threads-held.ts`; decided 2026-11-29: a node
-needs a recurring list of its open threads to decide on its own where a new subject
-belongs; the one lines and unread counts 2026-12-18; the
-description mark 2026-12-19). His held chat is never listed. A change through someone else is told
-as that change alone (the new rows, the ids that left), and the whole list keeps its own clock: 10
-messages and 4 hours from the last whole one, never from a change note (`SessionHintTold.whole`;
-2026-12-23). The 4 hours count from the last list, never from the last word; a node with open threads whose list changed through someone else since
-(`heldChangedSince`) and that got a message after it but sends nothing in that time is woken once
-by the re-check pass to get it (`src/core/org/threads-held-wake.ts`). These were the
-`threads_explicit_open` switch's until 2026-12-19, and are everyone's since. A change the node made
-itself (its own open, close or merge) is no news; one by someone else (a task below opened or closed
-one shown here, his close, a merge Walnut made: the merger is kept with the merge, `wasBy`, never
-read from the kept card's last writer; a card it opened after the last list that someone else then
-ended counts too) sends the whole list on the next message, never on two messages in a row for a
-change (`heldIdentity`, `HELD_MIN_GAP`), never with no open thread. Until 2026-12-19 a change alone
-sent only what changed (`+ th-x "title"`, `- th-y`); every reason now sends the whole list, since
-every send counts the next 10 messages from it. At most 18 thread lines and 3,000 bytes
-(`THREADS_HELD_MAX_BYTES`), the rest a count that points to `thread_list`. Measured 2026-11-29,
-before the one lines: about 820 bytes for nine open threads (880 as a block), 1,410 bytes at the
-line cap with long titles.
+`threads-held` (Main, the leads and a task with Threads on): the ids and titles of all the node's open
+threads and of those of the tasks below (each with its task), so it can see for itself whether a new subject
+has one already. Whole at session start and after a compaction: grouped by the word his page shows, newest
+first, with counts and the number closed in the last 24 hours. The first 18 rows (`HELD_TLDRS_MAX`) carry
+their one line (TL;DR, or `(no TL;DR yet)`), every other its title alone; how many replies he has not read is
+on each; an own thread with a piece of its label missing is marked and the list asks for it. No summaries: the
+node reads one with `thread_get` (`src/core/org/threads-held.ts`). His held chat is never listed. Until
+2026-12-30 the list was cut at 18 rows, and the thread for a matter was often among the rest: on made-up
+tasks with 40 open threads (about 3,100 bytes whole, 1,800 cut) a second thread for the same matter was left
+in 6 of 30 runs, in 9 with the cut list, and a first call that answered the list and opened nothing left 10.
+After the whole list only what changed since the last note is told (`threadsHeldChangeText`): the rows that are
+new or say something else (their marks are in the hint's identity, `heldKeyOf`) and the ids that left. A
+change through someone else (a task below opened or closed one shown here, his close, a merge Walnut made: the
+merger is kept with the merge, `wasBy`) goes out on the next message, never on two in a row (`heldIdentity`,
+`HELD_MIN_GAP`); anything else, and what the list asks of the node, 10 messages after the last note; nothing
+when nothing changed. A node whose list changed through someone else since (`heldChangedSince`) and that got a
+message after it but sends nothing for 4 hours is woken once by the re-check pass to be told
+(`src/core/org/threads-held-wake.ts`).
 
 `hand-on` (Main and the leads by its default audience, a Pure leader by its own switch; at session start
 only): how a session that leads gets a fact: the task that owns it, else one read-only subagent with one question, a

@@ -60,8 +60,6 @@ export interface HintPlan {
   carried: CarriedHint[];
   /** Kind → identity, for each hint this message tells. */
   told: Record<string, string>;
-  /** Kinds told only in part (what changed): their whole statement keeps its place in the schedule. */
-  part?: string[];
   /** The cards its list of threads names as having every task complete (HintRender.tasksDone). */
   tasksDone?: TasksDoneSaid;
   /** Kind → the triggers that sent it: always some of that hint's own (tests/core/hints/hint-triggers-only.test.ts). */
@@ -180,7 +178,7 @@ export function planHints(input: {
       ...(away ? { away } : {}), ...(input.focus !== undefined ? { focus: input.focus } : {}), ...(input.brief ? { brief: input.brief } : {}),
       ...(input.thread ? { thread: input.thread } : {}),
       ...(input.threadsTidy ? { threadsTidy: input.threadsTidy } : {}),
-      ...(input.threadsHeld ? { threadsHeld: input.threadsHeld } : {}), ...(told ? { sinceTold: send - told.send, toldAt: told.at, wholeAt: told.whole?.at ?? told.at } : {}),
+      ...(input.threadsHeld ? { threadsHeld: input.threadsHeld } : {}), ...(told ? { sinceTold: send - told.send, toldAt: told.at } : {}),
       ...(input.teamGuidance ? { teamGuidance: input.teamGuidance } : {}),
       ...(input.orgRules ? { orgRules: input.orgRules } : {}),
       ...(input.roleRules ? { roleRules: input.roleRules } : {}),
@@ -222,9 +220,8 @@ export function planHints(input: {
     const block = renderHintBlock(hint.kind, rendered.text, rendered.arg);
     (hint.placement === 'before' ? plan.before : plan.after).push(block);
     plan.carried.push({ kind: hint.kind, ...(rendered.arg ? { arg: rendered.arg } : {}), text: rendered.text });
-    if (rendered.part) (plan.part ??= []).push(hint.kind);
     if (rendered.tasksDone) plan.tasksDone = rendered.tasksDone;
-    plan.told[hint.kind] = identity;
+    plan.told[hint.kind] = rendered.told ?? identity;
     plan.reasons[hint.kind] = reasons;
   }
   // A hint another one on this message says in full adds no text and counts as told: its clock starts again.
@@ -248,7 +245,7 @@ export function advanceHintState(
   cur: SessionHintState | undefined,
   record: HintRecord | null | undefined,
   told: Record<string, string>,
-  opts: { now: number; byHook?: boolean; count?: boolean; part?: readonly string[] },
+  opts: { now: number; byHook?: boolean; count?: boolean },
 ): SessionHintState {
   const base = cur ?? seededState(record);
   const sends = base.sends + (opts.count === false ? 0 : 1);
@@ -265,15 +262,11 @@ export function advanceHintState(
   for (const [kind, hash] of Object.entries(told)) {
     // A hook's statement may be a fork's: what the conversation held before it is kept beside it.
     const held = opts.byHook ? heldStatement(base.told[kind], record ?? {}) : undefined;
-    // A note of what changed leaves the last whole statement's send and time where they were.
-    const was = opts.part?.includes(kind) ? heldStatement(base.told[kind], record ?? {}) : undefined;
-    const whole = was ? was.whole ?? { send: was.send, at: was.at } : undefined;
     next.told[kind] = {
       send: sends, hash, at,
       ...(record?.lastCompactUuid ? { compact: record.lastCompactUuid } : {}),
       ...(opts.byHook ? { byHookAt: at } : {}),
       ...(held ? { prior: held } : {}),
-      ...(whole ? { whole } : {}),
     };
   }
   return next;
@@ -757,7 +750,7 @@ async function hintedSendInScope(
         const ask = plan.carried.find((h) => h.kind === 'question' && h.arg);
         const askName = ask ? /<walnut-ask thread="[^"]*"(?: name="([^"]*)")?>/.exec(ask.text)?.[1] ?? '' : '';
         await writeHintState(sid, (cur) => ({
-          hintState: advanceHintState(cur.hintState, cur, { ...plan.told, ...standing.told }, { now: at, ...(plan.part ? { part: plan.part } : {}) }),
+          hintState: advanceHintState(cur.hintState, cur, { ...plan.told, ...standing.told }, { now: at }),
           ...(ask?.arg ? { asksSent: withAskSent(cur.asksSent, { thread: ask.arg, name: askName, words: body, at }) } : {}),
           // Kept for a rollback: the release before the registry reads its rich edge here.
           ...(plan.told['rich-output'] ? { output_mode_injected: plan.told['rich-output'] === 'rich' ? 'rich' : 'markdown' } : {}),
@@ -870,7 +863,7 @@ export async function prepareStartHints<T extends StartHintData>(data: T, opts: 
       data: { ...data, message },
       async commit(sessionId: string): Promise<void> {
         await writeHintState(sessionId, (cur) => ({
-          hintState: advanceHintState(cur.hintState, cur, plan.told, { now: now(), ...(plan.part ? { part: plan.part } : {}) }),
+          hintState: advanceHintState(cur.hintState, cur, plan.told, { now: now() }),
           ...(plan.told['rich-output'] ? { output_mode_injected: plan.told['rich-output'] === 'rich' ? 'rich' : 'markdown' } : {}),
         }));
         if (plan.tasksDone) await noteTasksDoneSaid(plan.tasksDone);
@@ -925,7 +918,7 @@ async function compactionNet(sessionId: string, message: string): Promise<Prepar
     const enqueueText = composeEscaped(plain.enqueueText, { before: plan.before, after: plan.after });
     return {
       ...plain, enqueueText, changed: true,
-      commit: (into?: string) => writeHintState(into ?? sessionId, (cur) => ({ hintState: advanceHintState(cur.hintState, cur, plan.told, { now: Date.now(), count: false, ...(plan.part ? { part: plan.part } : {}) }) })),
+      commit: (into?: string) => writeHintState(into ?? sessionId, (cur) => ({ hintState: advanceHintState(cur.hintState, cur, plan.told, { now: Date.now(), count: false }) })),
     };
   } catch {
     return plain;
