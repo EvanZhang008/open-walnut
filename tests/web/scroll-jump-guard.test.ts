@@ -17,7 +17,7 @@ import path from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import { parseHTML } from 'linkedom'
 import { jumpEndsAt, SCROLL_JUMP_EVENT, stepJump } from '../../web/src/hooks/scroll-anchor'
-import { jumpStays, jumpTo } from '../../web/src/hooks/scroll-jump'
+import { followGrown, jumpStays, jumpTo } from '../../web/src/hooks/scroll-jump'
 
 const ROOT = process.cwd()
 const WRITE = /scrollIntoView\??\.?\(|\.scrollTo\(|\.scrollBy\(|\.scroll\(|\.scrollTop\s*(\+|-)?=[^=]/
@@ -178,7 +178,7 @@ describe('every scroll write in the Threads list\'s code', () => {
 
   it('the focus by id, a group he opens, a card he sent, the field a message\'s Reply opens (and as his words make it higher), a conversation opened at his message, a chat card\'s link to its thread\'s latest reply, a thread clicked in a chat row and the panel of an Organize run brought under the list\'s bar row (thread-focus.ts bringUnderBar, the one write for it) scroll through jumpTo; a greyed old card\'s Undo scrolls nothing (2026-12-14: it is drawn where his press was)', () => {
     const jumps = writes().filter((w) => w.jump).map((w) => w.site.split(':')[0])
-    expect(new Set(jumps)).toEqual(new Set(['web/src/components/org/answer-fields.tsx', 'web/src/components/org/open-reply.tsx', 'web/src/components/org/land-on-decision.ts', 'web/src/components/org/undelivered-answers.tsx', 'web/src/components/sessions/ChatThreadRef.tsx', 'web/src/components/sessions/ChatThreadRefs.tsx', 'web/src/components/org/thread-focus.ts', 'web/src/components/org/OrgThreadsByState.tsx', 'web/src/components/org/thread-box-reply.tsx', 'web/src/components/org/thread-light-reply.tsx', 'web/src/components/sessions/ThreadsOnlyView.tsx', 'web/src/components/sessions/chat-thread-card-foot.tsx', 'web/src/utils/open-at-newest.ts', 'web/src/hooks/useOverlayLayer.ts']))
+    expect(new Set(jumps)).toEqual(new Set(['web/src/hooks/scroll-jump.ts', 'web/src/components/org/answer-fields.tsx', 'web/src/components/org/land-on-decision.ts', 'web/src/components/org/undelivered-answers.tsx', 'web/src/components/sessions/ChatThreadRef.tsx', 'web/src/components/sessions/ChatThreadRefs.tsx', 'web/src/components/org/thread-focus.ts', 'web/src/components/org/OrgThreadsByState.tsx', 'web/src/components/org/thread-box-reply.tsx', 'web/src/components/org/thread-light-reply.tsx', 'web/src/components/sessions/ThreadsOnlyView.tsx', 'web/src/components/sessions/chat-thread-card-foot.tsx', 'web/src/utils/open-at-newest.ts', 'web/src/hooks/useOverlayLayer.ts']))
   })
 
   it('jumpTo tells the keeper before it scrolls, unless the scroll moves nothing', () => {
@@ -209,6 +209,32 @@ describe('jumpStays counts the room an element keeps on each side', () => {
     ['in view, in the room the list keeps at its end', { top: 550, bottom: 590 }, {}, { scrollPaddingBottom: '60px' }, true],
     ['in view, in the room the list keeps at its top', { top: 40, bottom: 80 }, {}, { scrollPaddingTop: '60px' }, true],
   ] as const)('%s', (_name, at, room, pads, moves) => { expect(scrolls(at, room, pads)).toBe(moves) })
+})
+
+describe('a field that grows as he dictates (followGrown)', () => {
+  // Each new line of a dictated Reply took the chat back to the field, 128 and then 226 px, from what he had scrolled up to read.
+  const follows = (at: { top: number; bottom: number }, was: number) => {
+    let scrolled = 0
+    const box = { clientTop: 0, clientHeight: 600, scrollHeight: 2000, scrollTop: 300, parentElement: null, getBoundingClientRect: () => ({ top: 0, bottom: 600 }) }
+    const el = { parentElement: box, getBoundingClientRect: () => ({ ...at, height: at.bottom - at.top }), dispatchEvent: () => true, scrollIntoView: () => { scrolled++ } }
+    vi.stubGlobal('getComputedStyle', (x: unknown) => (x === box ? { overflowY: 'auto', scrollPaddingBottom: '100px' } : { overflowY: 'visible' }))
+    try { followGrown(el as unknown as Element, was); return scrolled > 0 } finally { vi.unstubAllGlobals() }
+  }
+  it.each([
+    ['it stood at the end of what shows: its new line comes into sight', { top: 454, bottom: 520 }, 46, true],
+    ['it still fits', { top: 300, bottom: 366 }, 46, false],
+    ['he scrolled away and it is under the end', { top: 580, bottom: 646 }, 46, false],
+    ['half of it is under the end', { top: 480, bottom: 546 }, 46, false],
+    ['it is over the top', { top: -90, bottom: -24 }, 46, false],
+  ] as const)('%s', (_name, at, was, moves) => { expect(follows(at, was)).toBe(moves) })
+
+  it('is the one way a size change scrolls: no ResizeObserver of the chat or the Threads list calls jumpTo', () => {
+    const bad = ['web/src/components/sessions', 'web/src/components/org'].flatMap((dir) => fs.readdirSync(path.join(ROOT, dir)).filter((f) => /\.tsx?$/.test(f)).flatMap((f) => {
+      const src = fs.readFileSync(path.join(ROOT, dir, f), 'utf8')
+      return src.split('new ResizeObserver(').slice(1).filter((after) => /\b(?:jumpTo|scrollIntoView)\??\.?\(/.test(after.slice(0, after.search(/\.observe\(/)))).map(() => `${dir}/${f}`)
+    }))
+    expect(bad).toEqual([])
+  })
 })
 
 describe('jumpTo on an element of another window', () => {

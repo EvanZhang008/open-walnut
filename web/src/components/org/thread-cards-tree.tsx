@@ -57,6 +57,7 @@ import { KEEPS_WRITING } from '@/utils/composer-caret-keep';
 import { dropPlace, keepPlace, listKeyOf, placesOf } from './thread-place-store';
 import { READ_BY, ownerOfRow, partStands, partsRead, rowRead } from './thread-row-read';
 import { CARD_HEAD, askThreadFocus, endThreadFocus, threadFocusAsk, whileSettling } from './thread-focus';
+import { BAR_ROW } from './thread-list-bar-model';
 import { STAND_IN, cardKey, useSoon } from './cards-soon';
 import { TREE_FRAME_CLASS, TreeRowContext, treeRowStore, type TreeRowsNow } from './thread-tree-row';
 // The Tree's hint, indent and named parents (org-requests.css).
@@ -491,12 +492,12 @@ export function useCardsTree(node: string, owner: string | undefined, all: reado
     // one rule for that (thread-focus.ts whileSettling: his input ends it, and it ends by itself once
     // the list is drawn), and `go` saves it, not the short scroll, if he leaves with the list still
     // where this left it. Till the card he read was put there drawn, no title of it any more, only what he does in this
-    // list ends it: a pointer that moves, or a press or a key in the chat, picks no other place in it (2026-12-30: another card's title
+    // list ends it: a pointer that moves, a press or a key in the chat, or a press on the list's bar, picks no other place in it (2026-12-30: another card's title
     // held then, and his was drawn 550 px away). Asked of the place taken, not of the page: he may press between its draw and its place.
     let put = !asCards(shown) || !rowEl()?.matches(STAND_IN);
     const waits = (e?: Event): boolean => {
       const at = e?.target instanceof Element ? e.target : null;
-      return !put && !(e && ((e.type !== 'pointermove' && !!at && box.contains(at)) || isHisScrollOf(box, e as KeyboardEvent & WheelEvent, at)));
+      return !put && !(e && ((e.type !== 'pointermove' && !!at && box.contains(at) && !at.closest(`.${BAR_ROW}`)) || isHisScrollOf(box, e as KeyboardEvent & WheelEvent, at)));
     };
     const short = (): void => { unreached.current = { node: list, view: shown, place, at: listTopIn(box, root.current) }; };
     if (reached) unreached.current = null; else short();

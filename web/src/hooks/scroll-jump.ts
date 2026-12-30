@@ -50,6 +50,18 @@ function pastPins(el: Element, box: Element): { over: number; under: number } {
 }
 
 /**
+ * `el`, `was` px tall a moment ago, grew at its end with no press of his (words he dictates wrap to a new line): whole in sight
+ * again only where it was whole in sight before it grew. Scrolled away from it he reads something else, and no word that comes
+ * may take him back (2026-12-30: each new line of a dictated Reply did, 128 and then 226 px).
+ */
+export function followGrown(el: Element, was: number): boolean {
+  const box = scrollerOf(el), grew = el.getBoundingClientRect().height - was;
+  if (grew <= 0 || !box) return false;
+  const { over, under } = pastPins(el, box);
+  return under > 0 && over <= 1 && under - grew <= 1 && jumpTo(el, { block: 'nearest' });
+}
+
+/**
  * The two things a writer outside the keeper can tell the keepers of a box. They are kept apart:
  *
  * - tellKeepers: a scroll of his own follows (jumpTo). Each keeper above `el` lets go of the place it
@@ -164,10 +176,11 @@ type ScrolledBox = Pick<Element, 'contains' | 'scrollHeight' | 'clientHeight'>;
  * over the box (`over`: the input's target; another column's scroll is not this list's), or a key
  * that scrolls, pressed on the page itself or in the box (never in a field, a menu or another
  * column). Only a box that has somewhere to scroll to: a wheel over a list still being read moves
- * nothing. Pure.
+ * nothing. A press or a move of the pointer over the box scrolls nothing (2026-12-30: a press on the list's
+ * bar as it was drawn read as a scroll, and the place kept across a reload was given up). Pure.
  */
 export function isHisScrollOf(box: ScrolledBox | null, e: { type: string; key?: string; deltaY?: number }, over: Element | null): boolean {
-  if (!box || box.scrollHeight <= box.clientHeight) return false;
+  if (!box || box.scrollHeight <= box.clientHeight || !(HIS_SCROLL_EVENTS as readonly string[]).includes(e.type)) return false;
   if (e.type === 'keydown') return SCROLL_KEYS.has(e.key ?? '') && (!over || over.tagName === 'BODY' || box.contains(over));
   if (e.type === 'wheel' && !e.deltaY) return false;
   return !!over && box.contains(over);

@@ -12,11 +12,13 @@
  * the box of another size.
  *
  * Costs next to nothing while nothing changes: it reads the page only for a few frames after a row changed size,
- * the box scrolled or its scroll position was written, and once after it went quiet (the line it measures from).
+ * the box scrolled or its scroll position was written, once after it went quiet (the line it measures from), and four
+ * lines at a press while the box is on screen.
  */
 import { topLineIn } from '@/components/sessions/line-anchor';
 import { READER_SCROLL_EVENT } from '@/components/sessions/phone-session-layer';
 import { SCROLL_JUMP_EVENT } from '@/hooks/scroll-anchor';
+import { HOME_AWAY_CLASS } from './home-away';
 import { log } from './log';
 import { whenPressServed } from './press-served';
 
@@ -285,12 +287,14 @@ export function watchStill(box: HTMLElement, { name, of, rows, follows, far, on 
     pressWrites = [];
     pressLine = null;
     flash = 0;
-    if (!(e.target instanceof Element) || !box.isConnected || box.clientHeight === 0) return;
+    if (!(e.target instanceof Element) || !box.isConnected || box.clientHeight === 0 || box.closest(`.${HOME_AWAY_CLASS}`)) return;
     const inside = box.contains(e.target), r = box.getBoundingClientRect(), at = performance.now(), from = box.scrollTop, tall = box.scrollHeight, wheel = wheeled, finger = dragged;
-    const key = e.target.closest('[data-testid]')?.getAttribute('data-testid') ?? nameOf(e.target);
+    // Beside the box a test id may hold a name he gave (a tag, a project): the element's own name alone.
+    const key = (inside ? e.target.closest('[data-testid]')?.getAttribute('data-testid') : null) ?? nameOf(e.target);
     const lines = [inside ? e.clientY : r.top + r.height * 0.35, r.top + r.height * 0.2, r.top + r.height * 0.5, r.top + r.height * 0.8].map((y) => document.elementFromPoint(r.left + r.width * 0.4, y)).filter((el): el is Element => !!el && el !== box && box.contains(el))
       .map((el) => ({ el, row: el.closest(ROW), top: el.getBoundingClientRect().top }));
-    pressLine = lines.at(-2) ?? null;
+    const middle = r.top + r.height / 2;
+    pressLine = lines.reduce<typeof lines[number] | null>((best, l) => (!best || Math.abs(l.top - middle) < Math.abs(best.top - middle) ? l : best), null);
     const had = key.endsWith('send') ? { row: lines.at(-2)?.row ?? null, parts: partsOf(lines.at(-2)?.row ?? null) } : null;
     pressed = setTimeout(() => whenPressServed('still watch', onPress, () => {
       pressed = undefined;
@@ -301,11 +305,14 @@ export function watchStill(box: HTMLElement, { name, of, rows, follows, far, on 
     }), PRESS_MS);
   };
   window.addEventListener('pointerdown', onPress, { capture: true, passive: true });
-  // A part of the page is brought into view (scroll-jump.ts jumpTo): it writes no scrollTop, so it is named here.
+  // A part of the page is brought into view (scroll-jump.ts jumpTo), mostly with no scrollTop written: named once this box scrolled for it.
   const onJump = (e: Event) => {
-    const who = `to ${e.target instanceof Element ? nameOf(e.target) : '?'} by ${writersOf(new Error().stack)}`;
-    if (pressed && pressWrites.length < 6) pressWrites.push(who);
-    if (line && writes.length < 6) writes.push(who);
+    const at = box.scrollTop, who = `to ${e.target instanceof Element ? nameOf(e.target) : '?'} by ${writersOf(new Error().stack)}`;
+    queueMicrotask(() => {
+      if (stopped || Math.abs(box.scrollTop - at) <= MOVED_PX) return;
+      if (pressed && pressWrites.length < 6) pressWrites.push(who);
+      if (line && writes.length < 6) writes.push(who);
+    });
   };
   box.addEventListener(SCROLL_JUMP_EVENT, onJump);
 

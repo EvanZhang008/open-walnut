@@ -210,6 +210,7 @@ describe('the place taken again after a reload', () => {
     // The list is still being read: its box has nowhere to scroll to, or is not drawn.
     expect(isHisScrollOf({ ...box, scrollHeight: 800 }, { type: 'wheel', deltaY: 120 }, inside)).toBe(false)
     expect(isHisScrollOf(null, { type: 'wheel', deltaY: 120 }, chat)).toBe(false)
+    for (const type of ['pointerdown', 'pointermove', 'click', 'focusin']) expect(isHisScrollOf(box, { type }, inside), `${type} scrolls nothing`).toBe(false)
   })
 })
 

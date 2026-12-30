@@ -371,15 +371,20 @@ test(`he leaves half a sentence in ${what} he is done with: its field stands whe
   const again = what === 'a Request' ? null : await thread(request)
   await open(page)
   const mine = page.locator(`${BOX()} ${CARD}[data-thread-id="${again ?? await page.locator(`${BOX()} ${CARD}`).nth(3).getAttribute('data-thread-id')}"]`)
-  // An answer over the field, read and out of the way: drawn again as he comes back.
+  // The answer over the field is a line in its message, read before: drawn whole again as he comes back, 163 px taller.
   if (again) {
-    const second = mine.getByTestId('org-thread-entry').filter({ hasText: `Bed ${n} second, line 1` }).first()
-    await second.getByTestId('org-thread-box-reply').first().click()
-    await mine.locator('textarea:focus').pressSequentially('Then put the netting on')
+    const foot = mine.getByTestId('org-thread-follow-input').last()
+    await foot.scrollIntoViewIfNeeded()
+    await foot.click()
+    await page.keyboard.type('Then put the netting on')
     await page.keyboard.press('Enter')
     await expect(mine).toContainText('Then put the netting on')
+    await agent(request, again, { state: 'working' })
     await agent(request, again, { latest: 'The netting is on', reply: 'The netting is on, held by nine pegs.', state: 'answered' })
     await shows(page, again, 'nine pegs')
+    await page.reload()
+    await expect(mine).toContainText('nine pegs', { timeout: 60_000 })
+    await expect(page.locator(`${BOX()} .is-soon`)).toHaveCount(0, { timeout: 30_000 })
   }
   const key = mine.getByRole('button', { name: /^Acknowledge( all \d+)?$/ }).filter({ visible: true })
   while (await key.count()) { await key.last().click(); await rests(page, 400) }
@@ -392,6 +397,7 @@ test(`he leaves half a sentence in ${what} he is done with: its field stands whe
   await rests(page, 1200)
   const at = await top()
   expect(at, 'his field is on the page').not.toBeNull()
+  if (again) await expect(mine.getByText(/second, line 2:/), 'the answer over his field is a line').toHaveCount(0)
   for (const to of ['Settings', 'Home']) { await page.locator('#primary-sidebar').getByRole('link', { name: to, exact: true }).click(); await rests(page, 1500) }
   const back = await top()
   expect(back, 'his field, with his words in it, is on the page').not.toBeNull()
@@ -583,7 +589,7 @@ test('he sends several lines from the foot of a card with answers on it: the wor
 
 // 2026-12-30: the list came back in another order, the card he read a title still, and he was put where another card had been. His
 // press before the rest was drawn left him there.
-test('he loads the page again after the order of the list has changed, and presses before it is all drawn: the line he reads is where it was', async ({ page, request }) => {
+for (const on of ['the page', 'List in its bar'] as const) test(`he loads the page again after the order of the list has changed, and presses ${on} before it is all drawn: the line he reads is where it was`, async ({ page, request }) => {
   for (let k = 0; k < 6; k++) ids.threads.push(await thread(request, []))
   await open(page)
   const { id } = await read(page, 5)
@@ -594,10 +600,14 @@ test('he loads the page again after the order of the list has changed, and press
   // In the window, and in the list: a notice over the list that goes meanwhile moves the list, and he sees the window.
   const top = () => page.evaluate(({ box, card, id }) => { const b = document.querySelector(box), c = b?.querySelector(`${card}[data-thread-id="${id}"]`), y = c?.getBoundingClientRect().top; return b && y !== undefined ? { seen: y, list: y - b.getBoundingClientRect().top } : null }, { box: BOX(), card: CARD, id })
   const was = (await top())!
-  await page.addInitScript((box) => {
-    const press = () => { const c = document.querySelector(`${box} li.org-thread`); if (!c) { requestAnimationFrame(press); return } requestAnimationFrame(() => window.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))) }
+  await page.addInitScript(({ box, inBar }) => {
+    const press = () => {
+      const at = inBar ? document.querySelector(`${box} [data-testid="org-threads-view-list"]`) : window
+      if (!document.querySelector(`${box} li.org-thread`) || !at) { requestAnimationFrame(press); return }
+      requestAnimationFrame(() => { at.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })); if (at instanceof HTMLElement) at.click() })
+    }
     requestAnimationFrame(press)
-  }, BOX())
+  }, { box: BOX(), inBar: on === 'List in its bar' })
   await page.reload()
   await expect.poll(top, { timeout: 60_000 }).not.toBeNull()
   await expect(page.locator(`${BOX()} .is-soon`)).toHaveCount(0, { timeout: 30_000 })

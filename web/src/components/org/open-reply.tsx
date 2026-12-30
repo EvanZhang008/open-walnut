@@ -9,7 +9,7 @@
  * (styles/open-reply.css), so neither the box nor the press on it moves anything.
  */
 import { useEffect, useRef, type DragEvent, type FocusEvent, type KeyboardEvent, type ReactNode, type Ref, type RefObject } from 'react';
-import { jumpTo } from '@/hooks/scroll-jump';
+import { followGrown } from '@/hooks/scroll-jump';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { STAY_LIVE } from '@/utils/stay-live';
 import type { OrgThread } from '@/api/org-threads';
@@ -99,7 +99,8 @@ export function useLeftEmpty(root: RefObject<HTMLElement | null>, close: () => v
   return { onFocus, onBlur };
 }
 
-/** His words wrap and the composer in `root` grows: it stays whole in sight, as it came, so what he types is never under the list's end and his send moves nothing. */
+/** His words wrap and the composer in `root` grows: it stays whole in sight, as it came, so what he types is never under the list's end and his send moves nothing.
+ *  Not once he scrolled away from it, to read as he dictates (scroll-jump.ts followGrown). */
 export function useWholeInSight(root: RefObject<HTMLElement | null>, open: boolean): void {
   useEffect(() => {
     const row = root.current;
@@ -107,7 +108,8 @@ export function useWholeInSight(root: RefObject<HTMLElement | null>, open: boole
     let high = row.offsetHeight;
     const grows = new ResizeObserver(() => {
       const now = row.offsetHeight;
-      if (now > high && row.contains(document.activeElement)) jumpTo(row.closest('.reply-open') ?? row, { block: 'nearest' });
+      const field = row.closest('.reply-open') ?? row;
+      if (now > high && row.contains(document.activeElement)) followGrown(field, field.getBoundingClientRect().height - (now - high));
       high = now;
     });
     grows.observe(row);

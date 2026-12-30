@@ -30,6 +30,7 @@ import { holdServerFlags, type RestoreServerFlags } from './server-flags'
 import { removeTask, send, writeLeadThreads } from './thread-reply-card-helpers'
 import { gateFiles } from './gate-files'
 import { goesOn, wordsBy } from './goes-on-helpers'
+import { framesDrawn } from './thread-close-motion-helpers'
 import { sayDirective } from './card-stream-helpers'
 import { cardOpenLine } from '../../../src/lib/card-tag'
 import { THREAD_BOX_CAP } from '../../../src/core/org/box-ref'
@@ -374,6 +375,40 @@ test('a greyed card keeps its grey through a Reply; at a 420 px column the key a
   await expect(sent.getByTestId('org-thread-bubble')).toContainText('CR_SEEDREPLY', { timeout: 30_000 })
   await expect(seed.getByTestId('chat-thread-card-waits')).toHaveText(WAITING_WORDS)
   await expect(hist.getByTestId('chat-thread-card-sent').filter({ hasText: 'CR_SEEDREPLY' })).toHaveCount(1)
+  expect(errors).toEqual([])
+})
+
+test('words he dictates into a Reply never bring the chat back to it once he scrolled away to read; with the field in sight it stays whole in sight', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  const above = Array.from({ length: 60 }, (_, i) => `CR_ABOVE row ${i + 1}: carrots, peas and beans in the community garden.`).join('\n\n')
+  const { hist, errors } = await openChat(page, [{ role: 'assistant', text: above, timestamp: beforeAnySend(at(30)), msgId: 'cr-0' }, ...ROWS])
+  const drip = cardOf(hist, T.drip), field = fieldOf(drip), row = drip.getByTestId('chat-thread-card-reply-row')
+  await drip.getByTestId('chat-thread-card-reply').click()
+  await expect(field).toBeFocused()
+  // Dictated words come with no key: the box's text is written and its owner told (useBoxDictation.ts).
+  const heard = (n: number) => field.evaluate(async (el, count) => {
+    const was = el.clientHeight, set = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!, box = el as HTMLTextAreaElement
+    for (let line = 0, high = was; line < count; line++, high = box.clientHeight) {
+      for (let word = 0; word < 60 && box.clientHeight === high; word++) { set.call(box, `${box.value}tray `); box.dispatchEvent(new Event('input', { bubbles: true })); await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))) }
+    }
+    return box.clientHeight - was
+  }, n)
+  const under = () => row.evaluate((el) => { const box = el.closest('.session-history')!, r = box.getBoundingClientRect(); return Math.round(el.getBoundingClientRect().bottom - (r.top + box.clientHeight - (parseFloat(getComputedStyle(box).scrollPaddingBottom) || 0))) })
+  // Its foot at the end of what shows, by his own wheel: a new line goes up into sight.
+  await hist.hover()
+  await expect.poll(async () => { const by = await under(); if (Math.abs(by) > 1) await page.mouse.wheel(0, by); return Math.abs(by) }, { timeout: 20_000 }).toBeLessThanOrEqual(1)
+  expect(await heard(1), 'a new line of the field').toBeGreaterThan(0)
+  await expect.poll(under).toBeLessThanOrEqual(1)
+  // He scrolls up to read; each new line he says leaves what he reads where it is.
+  await page.mouse.wheel(0, -200)
+  await expect.poll(under, 'the field is out of sight').toBeGreaterThan(100)
+  const top = () => hist.evaluate((el) => Math.round(el.scrollTop))
+  const reads = await top()
+  expect(await heard(2), 'two more lines of the field').toBeGreaterThan(20)
+  await framesDrawn(page, 20)
+  expect(await top(), 'the chat stays at what he reads').toBe(reads)
+  await field.fill('')
+  await field.press('Escape')
   expect(errors).toEqual([])
 })
 
