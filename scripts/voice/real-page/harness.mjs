@@ -107,6 +107,8 @@ const film = (page, file) => recordPage(page, file, { sound: SOUND })
  */
 const CUE = !args['no-cue']
 const CUE_WAIT_MS = 3000
+/** How long before the answer the cue must have begun for the take to be one (ms): about the second real use has. */
+const CUE_BEFORE_MS = [700, 1300]
 /** A control has no moment a voice comes at: its audio is judged on the 6 s of its answer that lost the most, as long as the longest wait for a lone "Stop.". */
 const CONTROL_WINDOW_MS = 6000
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
@@ -370,8 +372,9 @@ const SCENARIOS = [
   // The person's voice as a room gives it (reverberation, weaker with distance), 3 s into the answer as `c`.
   // A lone "Stop." is transcribed as "Stop." (`stt`), another lone word as itself (ROOM_WORDS), a sentence as an ordinary one.
   // (`r-...6`, `r-...12`: the same 6 and 12 s into the answer, when the stop word's listener has had the answer for
-  // longer; `r-...-2nd`: 3 s into a second answer, which the listener meets with the room already learned.)
-  ...[...ROOM_STEMS, ...ROOM_WORD_STEMS].flatMap((stem) => [['', 3000], ['1', 1000], ['2', 2000], ['6', 6000], ['12', 12000], ['-2nd', 3000]].map(([tail, atMs]) => ({ id: `r-${stem}${tail}`, ...(tail === '-2nd' ? { second: true } : {}), leak: 1, voice: stem.split('-')[2], phrase: stem.split('-')[1] === 'sentence' ? 'flow' : stem.split('-')[1], file: `${stem}.wav`, what: 'answer', atMs,
+  // longer; `r-...-2nd`: 3 s into a second answer, which the listener meets with the room already learned;
+  // `r-...1-2nd`, `r-...1-3rd`: 1 s into the second and the third answer of a conversation, each after the waiting cue.)
+  ...[...ROOM_STEMS, ...ROOM_WORD_STEMS].flatMap((stem) => [['', 3000], ['1', 1000], ['2', 2000], ['6', 6000], ['12', 12000], ['-2nd', 3000, 2], ['1-2nd', 1000, 2], ['1-3rd', 1000, 3]].map(([tail, atMs, round]) => ({ id: `r-${stem}${tail}`, ...(round ? { second: true, round } : {}), leak: 1, voice: stem.split('-')[2], phrase: stem.split('-')[1] === 'sentence' ? 'flow' : stem.split('-')[1], file: `${stem}.wav`, what: 'answer', atMs,
     ...(stem.split('-')[1] === 'sentence' ? {} : { stt: ROOM_WORDS[stem.split('-')[1]] ?? { text: 'Stop.', draft: 'Stop' } }) }))),
   // Nobody talks over a second answer (used with --collect to learn its texts).
   { id: 'a-2nd', leak: 1, voice: 'none', what: 'answer', second: true },
@@ -640,15 +643,20 @@ async function takeOne(mic, set, sc, rep) {
     // What is sent from here on is counted against the answer the person talks over (`sent`).
     let sendsBefore = await sendsNow()
 
-    if (sc.second) {
-      // A first answer, read to its end with nobody talking; then the person asks again.
-      await injectEvent('session:result', { sessionId: MOCK_SESSION_ID, result: ANSWER })
-      if (!(await reach('speaking', 20_000)) || !(await leave('speaking', 60_000))) return await save('setup: the first answer was not read to its end')
+    // Which answer of the conversation the take is about (`r-...-3rd`: the third), and each answer's words: every second one
+    // begins with a sentence of its own, so no two in a row are the same text.
+    const round = sc.round ?? (sc.second ? 2 : 1)
+    const answerOf = (n) => (n % 2 === 0 ? `And one more thing. ${ANSWER}` : ANSWER)
+    result.round = round
+    for (let n = 1; n < round; n++) {
+      // An earlier answer, read to its end with nobody talking; then the person asks again.
+      await injectEvent('session:result', { sessionId: MOCK_SESSION_ID, result: answerOf(n) })
+      if (!(await reach('speaking', 20_000)) || !(await leave('speaking', 60_000))) return await save(`setup: answer ${n} was not read to its end`)
       await logsReady()
-      result.firstAnswerEvent = run.logs.find((l) => l.text.startsWith('[voice] speaking ->'))?.data?.event
-      if (!(await reach('listening', 10_000))) return await save('setup: no listening after the first answer')
+      if (n === 1) result.firstAnswerEvent = run.logs.find((l) => l.text.startsWith('[voice] speaking ->'))?.data?.event
+      if (!(await reach('listening', 10_000))) return await save(`setup: no listening after answer ${n}`)
       const again = await firstRound()
-      if (!again.ok) return await save('setup: the second question was not heard and sent')
+      if (!again.ok) return await save(`setup: question ${n + 1} was not heard and sent`)
       sendsBefore = await sendsNow()
     }
     // An answer: read aloud into the loop device, which the mic hears at unity.
@@ -659,17 +667,22 @@ async function takeOne(mic, set, sc, rep) {
       if (sc.voice !== 'none') setTimeout(() => { voiceRec = say(sc.voice, sc.phrase, sc.file) }, sc.atMs ?? 0)
       if (JUMP) jumpTimer = setTimeout(() => { jumped.at = Date.now(); JUMP.jump().then(() => { jumped.tookMs = Date.now() - jumped.at }, (e) => { jumped.error = String(e) }) }, JUMP.atMs)
     }
+    // The cue of this wait only: a later answer's take had a wait before each earlier answer too.
+    const waitFrom = Date.now()
+    const cueNotes = async () => ((await ev('window.__cueNotes')) ?? []).filter((t) => t >= waitFrom)
     if (CUE) {
-      // The cue of this wait only: a second answer's take had a wait before its first answer too.
-      const waitFrom = Date.now()
       await sleep(CUE_WAIT_MS)
-      // How long before the answer was handed to the page each note began.
-      result.cueNotesBeforeMs = ((await ev('window.__cueNotes')) ?? []).filter((t) => t >= waitFrom).map((t) => Date.now() - t)
+      // How long before the answer was handed to the page each note began: about a second, as in real use. A cue
+      // that had only just begun (a wait that came back late) or began long before is another test.
+      result.cueNotesBeforeMs = (await cueNotes()).map((t) => Date.now() - t)
       if (!result.cueNotesBeforeMs.length) return await save('setup: the waiting cue did not sound before the answer')
+      if (!result.cueNotesBeforeMs.some((ms) => ms >= CUE_BEFORE_MS[0] && ms <= CUE_BEFORE_MS[1])) return await save(`setup: the waiting cue began ${result.cueNotesBeforeMs.join(', ')} ms before the answer, not about a second`)
     }
     const injectedAt = Date.now()
-    await injectEvent('session:result', { sessionId: MOCK_SESSION_ID, result: sc.second ? `And one more thing. ${ANSWER}` : ANSWER })
+    await injectEvent('session:result', { sessionId: MOCK_SESSION_ID, result: answerOf(round) })
     if (!(await reach('speaking', 20_000))) return await save('setup: the answer was never read')
+    // A take made with --no-cue is one in which no cue sounded: said from what the page did, not from when the answer was handed over.
+    if (!CUE && (await cueNotes()).length) return await save('setup: a waiting cue sounded before the answer, in a take made with --no-cue')
     // Half a second before now, or before the page's own time of `speaking` where the wait came back late.
     const speakingT = (await phases()).filter((p) => p.phase === 'speaking' && p.t >= injectedAt - 50).at(-1)?.t ?? Date.now()
     const since = Math.min(Date.now(), speakingT + 300) - 500
@@ -715,6 +728,12 @@ async function takeOne(mic, set, sc, rep) {
     if (sc.voice === 'none') return await save(event === 'speech-done' ? 'read to its end' : `stopped itself (${event})${then}`, more)
     const onset = voiceRec === null ? null : voiceRec.t + ONSET_MS
     const heardAfterMs = onset === null || !after ? null : after.t - onset
+    // `heardAfterMs` is when the answer first left `speaking`, which a talk-over hold does too, a fifth of a second
+    // after any loud sound. When the stop word itself was read is the page's own line of it, and what ended the
+    // take is said apart: the stop word alone, the stop word after a hold, or a hold with no stop word read.
+    const stopLine = run.logs.find((l) => l.t >= since && /a stop word was heard/.test(l.text))
+    more.stopWordAfterMs = stopLine && onset !== null ? stopLine.t - onset : null
+    more.endedBy = stopLine && (more.lastEvent === 'stop-word' || more.stopInHold) ? (holds > 0 ? 'stop-word-after-hold' : 'stop-word') : holds > 0 ? 'hold' : null
     const outcome = event !== 'barge-in' ? `not heard (${event})` : heardAfterMs !== null && heardAfterMs < 0 ? `stopped itself before the sound${then}` : `heard: the reading stopped${then}`
     return await save(outcome, { ...more, heardAfterMs })
   } catch (e) {

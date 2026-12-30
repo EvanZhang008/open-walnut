@@ -14,7 +14,9 @@
  * subtracts its estimate, all the time something is played. It learns first from the sound kept
  * while the delay was looked for, several times over (KEPT_PASSES), so the room is known when the
  * delay is and not seconds later. No rule stops it learning while a
- * person talks: its step is small enough that a word moves it little (MU below). A delay that
+ * person talks: its step is small enough that a word moves it little (MU below), and what it still
+ * takes of a word is put right in the word's clip, which is made again with the filter of before
+ * the word (echo-before.ts). A delay that
  * creeps (two devices on two clocks) is followed sample by sample (FOLLOW_STEP below).
  * (Tried first and dropped, 2026-12-22, on simulated rooms with reverberation: a filter that
  * stops learning while something louder than the echo sounds, and a learner whose copy
@@ -29,6 +31,7 @@
  * in tests on recorded and simulated rooms alike.
  */
 
+import { FiltersBefore, SINC, SINC_HALF, SINC_PLACES } from './echo-before';
 import {
   ABSENT_AFTER, ANOTHER_ONSET, ANOTHER_SOUND, LAG_EARLY, LAG_EARLY_EVERY, LAG_EARLY_SOUND, LAG_EVERY, LAG_FIRST_EVERY, LAG_FIRST_SAMPLES, LAG_GUARD, LAG_MIN_RMS, LAG_WINDOW,
   lookForDelay, staysAtRoom, SUBTRACT_RATE, UNHEARD_BLOCK,
@@ -200,29 +203,6 @@ const FOLLOW_USUAL_OVER = SUBTRACT_RATE * 5;
 const FOLLOW_GAP_MOST = SUBTRACT_RATE * 2;
 /** The follower starts once the filter has learned for this long on a new delay. */
 const FOLLOW_AFTER = SUBTRACT_RATE / 2;
-/** The played sound at a delay that is no whole number of samples: a windowed sinc of this many points on each side, */
-const SINC_HALF = 8;
-// (So the delay in use is never under SINC_HALF samples, half a millisecond: an echo sooner than that is not
-// taken out, and the delay search starts the filter afresh again and again. No page has one: its sound
-// devices alone take several milliseconds.)
-/** read from a table of this many places between two samples. */
-const SINC_PLACES = 128;
-const SINC = (() => {
-  const table = new Float32Array((SINC_PLACES + 1) * SINC_HALF * 2);
-  for (let p = 0; p <= SINC_PLACES; p++) {
-    const frac = p / SINC_PLACES;
-    let sum = 0;
-    for (let j = 0; j < SINC_HALF * 2; j++) {
-      const u = j - SINC_HALF + 1 - frac;
-      const c = (u === 0 ? 1 : Math.sin(Math.PI * u) / (Math.PI * u)) * (0.5 + 0.5 * Math.cos(Math.PI * u / SINC_HALF));
-      table[p * SINC_HALF * 2 + j] = c;
-      sum += c;
-    }
-    for (let j = 0; j < SINC_HALF * 2; j++) table[p * SINC_HALF * 2 + j] = table[p * SINC_HALF * 2 + j]! / sum;
-  }
-  return table;
-})();
-
 export class EchoSubtractor {
   private readonly taps: number;
   private readonly maxLag: number;
@@ -300,12 +280,15 @@ export class EchoSubtractor {
   /** Its usual power per sample (a running mean over STEADY_SECONDS of what was played) and the samples in it. */
   private usual = 0;
   private usualOf = 0;
+  /** Both sounds of the last seconds and the filter as it was through them (echo-before.ts). */
+  private readonly before: FiltersBefore;
 
   constructor(options: EchoSubtractOptions = ECHO_SUBTRACT_OPTIONS) {
     this.taps = options.taps;
     this.maxLag = Math.round(options.maxLagMs / 1000 * SUBTRACT_RATE);
     this.w = new Float32Array(this.taps);
     this.size = this.maxLag + this.taps + LAG_GUARD;
+    this.before = new FiltersBefore(this.taps, this.size, PRE_EMPHASIS);
     this.hist = new Float32Array(this.size * 2);
     this.fed = new Float32Array(this.taps * 2);
   }
@@ -323,6 +306,14 @@ export class EchoSubtractor {
     return this.back !== null && this.heardNow > 0 ? Math.min(1, Math.sqrt(this.leftNow / this.heardNow)) : null;
   }
 
+  /**
+   * A clip made again: what is left of the `length` samples that ended `ago` samples ago, taken out with the filter
+   * held still, as it was before the clip's sound (`lead` samples into it) and as it is now (echo-before.ts). Null: the clip stays as it was cut.
+   */
+  clipAgain(length: number, ago: number, lead: number): Float32Array | null {
+    return this.before.left(length, ago, lead, this.back === null ? null : this.w, this.at, this.usualRate);
+  }
+
   /** The delay in use (ms), for the log; null before one was found. */
   get lagMs(): number | null {
     return this.back === null ? null : Math.round((this.at + LAG_GUARD) / SUBTRACT_RATE * 1000);
@@ -336,6 +327,7 @@ export class EchoSubtractor {
    */
   process(ref: Float32Array, mic: Float32Array, left: Float32Array, echo: Float32Array): void {
     const { taps, w, hist, size, fed } = this;
+    this.before.heard(ref, mic, this.back === null ? null : w, this.at, this.usualRate);
     for (let n = 0; n < mic.length; n++) {
       // The delay is looked for in the sounds as they are; the filter gets them pre-emphasised.
       // (Both read first: `left` may be the very array `mic` is.)
@@ -459,6 +451,7 @@ export class EchoSubtractor {
     this.loudest = 0;
     this.sinceLoudest = 0;
     this.lately.fill(0);
+    this.before.forget();
     this.back = null;
     this.candidate = null;
     this.absent = false;
@@ -510,6 +503,7 @@ export class EchoSubtractor {
     this.sinceKept = 0;
     this.heardNow = this.leftNow = 0;
     this.fell = false;
+    this.before.forget();
     // The filter's window as it stands now at that delay, and its power.
     let p = 0;
     for (let k = 0; k < this.taps; k++) {

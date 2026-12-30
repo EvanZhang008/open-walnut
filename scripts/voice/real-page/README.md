@@ -230,6 +230,21 @@ reads the numbers before its lone "Stop." the same way (`audioLostMs` and `captu
 `walk.json`; `audioLostTalkOverMs` is the same under the first answer and spoils nothing;
 `audioLostWalkMs` and `audioFalls` are for all of the walk that was read).
 
+A speech engine that was stuck spoils a take the same way: one whose reading of any clip took over
+6 s is `spoiled: "the speech engine took N s over one clip"` (`ENGINE_SLOW_MS` in `heard-runs.mjs`).
+The word was cut and sent, and the answer read on while the engine sat on it, so the take says nothing
+of the page. The line was taken from the takes of 2026-12-29: where the engine kept up a reading took
+1.7 to 3.3 s and 5 in 100 took over 6 s; in the one folder where it was stuck the usual reading took
+7.2 s. The rule is the same for every side of a comparison, so compare sides only by the takes that
+count, and make enough takes that each side still has as many as you need.
+
+For a lone stop word the lines that end the run also say how the takes that heard it ended: by the stop
+word alone, or by the stop word read while a talk-over hold held the answer; and how many a hold ended
+with no stop word read, which is in none of the counts of heard. A take's result has `endedBy`
+(`stop-word`, `stop-word-after-hold`, `hold`) and `stopWordAfterMs`: when the page's own line of the stop
+word came, after the word began. `heardAfterMs` is when the answer first left `speaking`, and a hold
+does that too, a fifth of a second after any loud sound: do not read it as the stop word's time.
+
 To see what the stop word's listener worked on, sample for sample:
 
 ```bash
@@ -300,6 +315,7 @@ take is transcribed to (the true words of the file played), and the answer's voi
 | `r-room-stop-*`, `r-room-stopslow-*` | a lone "Stop." the same way; not in the record |
 | `r-room-...1`, `...2`, `...6`, `...12` (any of the room scenarios with that number after it) | the same 1, 2, 6 or 12 s into the answer instead of 3: how soon after an answer's first sound the stop word's listener hears a word |
 | `r-room-...-2nd` | the same 3 s into a second answer of the round |
+| `r-room-...1-2nd`, `r-room-...1-3rd` | the same 1 s into the second and into the third answer of a conversation: the earlier answers are read to their end with nobody talking, and the one the take is about comes after the waiting cue like a first one; not in the record |
 | `r-room-ting-*`, `r-room-dengyixia-*` | a lone Chinese stop word the same way (made by `make-speech.sh` when a Chinese voice is there: `VOICE_ZH_SPEAK`, else `espeak-ng -v cmn`); check first that the engine reads the clean file as that word |
 | `r-room-start-*`, `-still-*`, `-top-*`, `-store-*` | a lone word that only sounds like "stop", the same way: the answer must read on (a stop is a false one); needs `--stt`, not in the record |
 | `r-room-sida-*`, `r-room-sidabu-*`, `r-room-dabo-*` | the same in Chinese ("si da", "si da bu", "da bo": the sounds of "stop" as Mandarin has them), made with the Chinese stop words |
@@ -311,8 +327,10 @@ The rest of the list is `SCENARIOS` in `harness.mjs`. Ids with a number of takes
 In every take the answer comes 3 s after the question. The waiting cue begins 2 s into a wait
 (`web/src/voice/waiting-cue.ts`), so the answer follows it by a second, as it does in real use whenever
 the session takes over 2 s to say something. A take whose cue did not sound is a setup failure, and its
-result has `cueNotesBeforeMs` (how long before the answer the note began). `--no-cue` is the other
-order: the answer is there at once and no cue sounds. A run of the record says which it was ("the
+result has `cueNotesBeforeMs` (how long before the answer the note began). So is one whose cue began
+under 0.7 s or over 1.3 s before the answer: a cue that had only just begun is another test. `--no-cue`
+is the other order: the answer is there at once and no cue sounds, and a take in which the page started
+a cue all the same is a setup failure too. A run of the record says which it was ("the
 waiting cue a second before the answer", "no waiting cue before the answer").
 
 Until 2026-12-29 the answer came at once in every take but three (`a-cue`, `r-room-stop-near1-cue`,

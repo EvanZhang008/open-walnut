@@ -4,6 +4,15 @@ import { clockSpoiled } from './audio-clock.mjs'
 
 /** The takes a run of the record needs (scripts/voice/hearing-rules.ts). */
 export const RECORD_TAKES = 3
+/**
+ * A reading of one clip that took the speech engine longer than this is an engine that was stuck, and its take
+ * is no test of the page: the word was cut and sent, and the answer read on while the engine sat on it.
+ * Chosen from the takes of 2026-12-29 (a 1.7B engine on two cores of a busy host): of 461 readings in the
+ * folders whose engine kept up, 16 in 100 took over 4 s, 5 over 6 s and 2 over 8 s (the usual one 1.7 to 3.3 s);
+ * in the one folder whose engine was stuck the usual reading took 7.2 s and 6 of its 9 takes had one over 6 s.
+ * The page itself gives a reading 10 s (READ_DEADLINE_MS).
+ */
+export const ENGINE_SLOW_MS = 6000
 
 const TALK_OVER = ['voice-activity', 'answer-duck']
 const STOP = ['echo-subtract', 'stop-word']
@@ -26,6 +35,9 @@ const FORMS = {
     [['1', 1], ['2', 2], ['', 3], ['6', 6], ['12', 12]].map(([tail, s]) =>
       [`r-room-stop-${at}${tail}`, ['stop', `a quick lone "Stop." said ${where} in a made-up room, ${s} s into the first answer`]]))),
   'r-room-stopslow-1m12': ['stop', 'a slow lone "Stop." said 1 m away in a made-up room, 12 s into the first answer'],
+  // And into a later answer of one conversation: the answers before it were read to their end.
+  'r-room-stop-near1-2nd': ['stop', 'a quick lone "Stop." said close by in a made-up room, 1 s into the second answer of a conversation'],
+  'r-room-stop-near1-3rd': ['stop', 'a quick lone "Stop." said close by in a made-up room, 1 s into the third answer of a conversation'],
 }
 
 /** The kind of run a scenario is in the record, or null when the record has no form for it. */
@@ -88,7 +100,7 @@ export function heardRuns(takes, { commit, date, stopWord, muted, gain, bed, cue
 /**
  * Why a take is no test of the rules, or null: it never got to its answer, the browser's canceller had
  * not settled (read from the microphone, which with the stop word on is the unprocessed one and says
- * nothing of it), a clip nobody read, the listener's sound took the detour of --dump-streams, the
+ * nothing of it), a clip nobody read or one the speech engine sat on (ENGINE_SLOW_MS), the listener's sound took the detour of --dump-streams, the
  * machine's audio fell behind the clock under the answer (rendering it, or capturing the microphone),
  * or nobody read that clock over the whole of it (a take that was not measured is no clean take).
  */
@@ -96,8 +108,25 @@ export function spoiledWhy(r, { stopWord }) {
   if (/^(setup|harness)/.test(r.outcome ?? '')) return 'the page was not ready or the take broke off'
   if (!stopWord && typeof r.answerResidual === 'number' && r.answerResidual > 0.01) return 'the browser had not cancelled the answer in its microphone'
   if (r.unreadClips) return 'the speech engine did not read every clip'
+  const slowest = Math.max(0, ...(r.stopClips ?? []).map((c) => c.ms ?? 0))
+  if (slowest > ENGINE_SLOW_MS) return `the speech engine took ${Math.round(slowest / 100) / 10} s over one clip`
   if (r.streams) return 'made with --dump-streams: the listener got its sound by a detour through the page'
   return clockSpoiled(r.audioLostMs, r.audioClock?.capture ?? null)
+}
+
+/**
+ * How the takes that heard a lone stop word ended, and how soon: by the stop word alone, or by the stop word
+ * read while a talk-over hold held the answer; and of all the takes, those a hold ended with no stop word read
+ * (a hold is no stop word read, and is in none of the counts of heard). The time is the page's own line of the
+ * stop word after the word began (`stopWordAfterMs`), not when the answer first left `speaking`: a hold does
+ * that too, a fifth of a second after any loud sound.
+ */
+function stopWays(heardTakes, all) {
+  const alone = heardTakes.filter((r) => r.endedBy === 'stop-word').length
+  const afterHold = heardTakes.filter((r) => r.endedBy === 'stop-word-after-hold').length
+  const hold = all.filter((r) => r.endedBy === 'hold').length
+  const ms = heardTakes.map((r) => r.stopWordAfterMs).filter((x) => typeof x === 'number').sort((a, b) => a - b)
+  return ` (by the stop word alone ${alone}, by the stop word after a talk-over hold ${afterHold}; a hold with no stop word read in ${hold} more${ms.length ? `; the stop word was read ${ms[0]} to ${ms.at(-1)} ms after it began, ${ms[ms.length >> 1]} in the middle` : ''})`
 }
 
 /** The run in lines a person reads: per scenario and setting the takes that count, and each one left out with its reason. */
@@ -106,7 +135,8 @@ export function summary(takes) {
   for (const r of takes) groups.set(`${r.set} ${r.scenario}`, [...(groups.get(`${r.set} ${r.scenario}`) ?? []), r])
   const lines = []
   for (const [key, all] of groups) {
-    const kind = recordable(all[0].scenario), good = counted(kind, all)
+    // A lone stop word is counted as one whether the record has a form for its scenario or not (a later answer of a conversation).
+    const kind = recordable(all[0].scenario) ?? (/^stop/.test(all[0].phrase ?? '') ? 'stop' : null), good = counted(kind, all)
     const loads = all.map((r) => r.load?.[0]).filter((x) => typeof x === 'number')
     const tally = {}
     for (const r of good) tally[r.outcome] = (tally[r.outcome] ?? 0) + 1
@@ -114,7 +144,7 @@ export function summary(takes) {
     const later = all.some((r) => r.sttDeferred)
     const said = kind === 'stop' && later ? '; whether the word was read is said afterwards (read-deferred.mjs)'
       : kind === 'control' && good.length ? `; the answer stopped in ${good.filter(stopped).length} of them${later ? ' (by the talk-over rules; whether a clip held a stop word is said afterwards, read-deferred.mjs)' : ''}`
-        : kind && good.length ? `; heard in ${good.filter((r) => heard(kind, r)).length} of them` : ''
+        : kind && good.length ? `; heard in ${good.filter((r) => heard(kind, r)).length} of them${kind === 'stop' ? stopWays(good.filter((r) => heard(kind, r)), good) : ''}` : ''
     const short = kind && good.length < RECORD_TAKES && all.length > good.length ? `; under the ${RECORD_TAKES} takes a run of the record needs, with ${all.length - good.length} left out` : ''
     lines.push(`${key}: ${good.length} of ${all.length} takes count${said}${short}${loads.length ? `; load ${Math.min(...loads)} to ${Math.max(...loads)}` : ''}${good.length ? `; ${JSON.stringify(tally)}` : ''}`)
     for (const r of all.filter((x) => x.spoiled)) lines.push(`  ${good.includes(r) ? 'counted, as its answer stopped' : 'left out'}, #${r.rep}: ${r.spoiled} (it ended as: ${r.outcome})`)

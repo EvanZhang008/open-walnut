@@ -107,6 +107,14 @@ export class ShortSoundFinder {
   private began: number | null = null;
   private lastLoudEnd = 0;
   private blocks = 0;
+  /** Of the clip answered last: the sample after its last one, and the samples in it before its sound's first loud block. */
+  private clipTo = 0;
+  private clipLead = 0;
+
+  /** Where the clip answered last lies: the samples fed since its last one, and the samples in it before its sound's first loud block. */
+  get lastClip(): { ago: number; lead: number } {
+    return { ago: this.written - this.clipTo, lead: this.clipLead };
+  }
 
   /**
    * The subtraction is not ready (it started afresh): a sound that was on is forgotten, what the
@@ -192,6 +200,8 @@ export class ShortSoundFinder {
     const to = Math.min(this.written, this.lastLoudEnd + TAIL_BLOCKS * BLOCK);
     const clip = new Float32Array(to - from);
     for (let i = from; i < to; i++) clip[i - from] = this.ring[i % RING]!;
+    this.clipTo = to;
+    this.clipLead = began - from;
     return clip;
   }
 }
@@ -280,6 +290,11 @@ export class ClipCutter {
     return this.left.subarray(0, this.count);
   }
 
+  /** How many samples (16 kHz) before the last one pushed the last clip ended: a tool places the clip in the take by it. */
+  get lastClipAgo(): number {
+    return this.finder.lastClip.ago;
+  }
+
   /** One chunk of the mic and of what was played over the same time, at the context's rate. */
   push(mic: Float32Array, played: Float32Array): Float32Array | null {
     if (this.mic.length < mic.length) {
@@ -303,7 +318,11 @@ export class ClipCutter {
         this.leftPower += left[i]! * left[i]!;
       }
     }
-    return this.finder.feed(left, echo);
+    const clip = this.finder.feed(left, echo);
+    if (!clip) return null;
+    // The clip once more, with the filter as it was before its sound: the one that goes on learning took part of a word for the answer (echo-before.ts).
+    const { ago, lead } = this.finder.lastClip;
+    return this.subtractor.clipAgain(clip.length, ago, lead) ?? clip;
   }
 }
 

@@ -11,7 +11,10 @@
  * the microphone (0.41 is someone beside it, 0.17 someone a metre off, as the real page measured them).
  * The word is a mono 16-bit WAV. A place is left out in a take whose own word would sound over it.
  * Per run: whether a clip holds the word, where that clip begins, how loud what it holds before the
- * word is against the word, and how far the word stands over what is left of the answer there.
+ * word is against the word, how far the word stands over what is left of the answer there, how much
+ * of the word the filter that goes on learning kept and how far the word stands over all else in what
+ * that filter leaves, and the same two of the clip (which is made again with the filter of before its
+ * sound, echo-before.ts).
  *
  * The last lines count the clips that hold no word (per minute of answer): what the engine reads for nothing.
  */
@@ -85,13 +88,17 @@ interface Run {
   /** What was left, and the mic as the cutter got it, at 16 kHz. */
   left: Float32Array;
   mic16: Float32Array;
-  /** Each clip's first and last sample at 16 kHz. */
-  clips: { from: number; to: number }[];
+  /** Each clip's first and last sample at 16 kHz, and its sound as the engine gets it. */
+  clips: { from: number; to: number; sound: Float32Array }[];
   lagMs: number;
 }
 
-/** One take through the cutter, in the chunks the worker gets. */
-function run(mic: Float32Array, played: Float32Array, rate: number, msOf: (n: number) => number): Run {
+/**
+ * One take through the cutter, in the chunks the worker gets. `answerAtMs`: when the take says its answer began
+ * (the harness's clock); the answer's first sound is the first played from then on. What sounds before it is the
+ * waiting cue, which every take has had since 2026-12-29. Null (a take that does not say): the first sound played.
+ */
+function run(mic: Float32Array, played: Float32Array, rate: number, msOf: (n: number) => number, answerAtMs: number | null): Run {
   const cutter = new ClipCutter(rate);
   const down = new Downsampler(rate);
   const out: Run = { answer: -1, lagAt: null, cutAt: null, turns: [], rows: [], left: new Float32Array(Math.ceil(mic.length * SUBTRACT_RATE / rate) + 1), mic16: new Float32Array(Math.ceil(mic.length * SUBTRACT_RATE / rate) + 1), clips: [], lagMs: 100 };
@@ -103,7 +110,7 @@ function run(mic: Float32Array, played: Float32Array, rate: number, msOf: (n: nu
     const m = mic.subarray(i, i + CH);
     const p = played.subarray(i, i + CH);
     const loud = rms(p);
-    if (out.answer < 0 && loud > 0.002) out.answer = i;
+    if (out.answer < 0 && loud > 0.002 && (answerAtMs === null || msOf(i + CH) >= answerAtMs)) out.answer = i;
     const clip = cutter.push(m, p);
     out.mic16.set(scratch.subarray(0, down.push(m, scratch)), n16);
     out.left.set(cutter.lastLeft, n16);
@@ -120,7 +127,10 @@ function run(mic: Float32Array, played: Float32Array, rate: number, msOf: (n: nu
       was = cutter.ready;
     }
     out.rows.push({ t: msOf(i + CH), mic: rms(m), left: rms(cutter.lastLeft), played: loud, ready: cutter.ready });
-    if (clip) out.clips.push({ from: n16 - clip.length, to: n16 });
+    if (clip) {
+      const to = n16 - cutter.lastClipAgo;
+      out.clips.push({ from: to - clip.length, to, sound: clip.slice() });
+    }
   }
   out.lagMs = cutter.lagMs ?? 100;
   return out;
@@ -129,7 +139,7 @@ function run(mic: Float32Array, played: Float32Array, rate: number, msOf: (n: nu
 /** Seconds after the answer's first sound at which the clips that hold no word are counted apart. */
 const PARTS = [0, 3.2, 14, Infinity];
 const tally = { takes: 0, answerS: 0, noWord: 0, parts: PARTS.slice(1).map(() => ({ clips: 0, answerS: 0 })), cutAt: [] as number[], lagAt: [] as number[], spans: SPANS.map(() => [] as number[]) };
-const mixed = new Map<number, { runs: number; held: number; cutAt: number[]; over: number[]; lead: number[]; kept: number[] }>();
+const mixed = new Map<number, { runs: number; held: number; cutAt: number[]; over: number[]; lead: number[]; kept: number[]; stands: number[]; inClip: number[]; clear: number[] }>();
 
 for (const line of fs.readFileSync(path.join(OUT, 'results.jsonl'), 'utf8').trim().split('\n')) {
   const r = JSON.parse(line);
@@ -143,7 +153,8 @@ for (const line of fs.readFileSync(path.join(OUT, 'results.jsonl'), 'utf8').trim
   const start = meta.chunks[0][0] - CH / rate * 1000;
   const msOf = (n: number): number => start + n / rate * 1000;
   const to16 = (n: number): number => Math.round(n * SUBTRACT_RATE / rate);
-  const plain = run(mic, played, rate, msOf);
+  const answerAtMs: number | null = typeof r.answerAtMs === 'number' ? r.answerAtMs : null;
+  const plain = run(mic, played, rate, msOf, answerAtMs);
   const { rows, lagMs: lag } = plain;
   const answerAt = msOf(plain.answer);
   const person: number | null = r.voiceMic?.personAt ?? null;
@@ -204,38 +215,56 @@ for (const line of fs.readFileSync(path.join(OUT, 'results.jsonl'), 'utf8').trim
     if (own && to16(from + said.length) + SUBTRACT_RATE * 0.25 > own[0] + SUBTRACT_RATE * 0.3) continue;
     const withWord = mic.slice();
     for (let i = 0; i < said.length && from + i < withWord.length; i++) withWord[from + i] = withWord[from + i]! + said[i]! * gain;
-    const got = run(withWord, played, rate, msOf);
+    const got = run(withWord, played, rate, msOf, answerAtMs);
     const w0 = to16(from + first);
     const w1 = to16(from + last);
     // The word as it reached the cutter, and what the cutter made of it: this run less the one without the word.
-    const word16 = new Float32Array(got.left.length);
-    new Downsampler(rate).push(withWord.map((v, i) => v - mic[i]!), word16);
+    const word16 = got.mic16.map((v, i) => v - plain.mic16[i]!);
     let dot = 0;
     let own2 = 0;
+    let bent = 0;
     for (let i = w0; i < w1; i++) {
       dot += (got.left[i]! - plain.left[i]!) * word16[i]!;
       own2 += word16[i]! * word16[i]!;
+      bent += (got.left[i]! - word16[i]!) ** 2;
     }
+    // How far the word stands over all else in what the learning filter leaves of its stretch: the answer left, and what the filter made of the word that is not the word.
+    const stands = Math.sqrt(own2 / bent);
     // A clip holds the word when it holds that sound from end to end.
     const clip = got.clips.find((c) => c.from <= w0 && c.to >= w1);
     const others = got.clips.filter((c) => c !== clip && c.to > w0 - SUBTRACT_RATE * 0.3 && c.from < w1 + SUBTRACT_RATE * 0.3);
     // What is left of the answer under the word (the run without it) against the word; what the clip holds before the word against the word in it.
     const over = rms(word16, w0, w1) / rms(plain.left, w0, w1);
-    const lead = clip ? rms(got.left, clip.from, w0) / rms(got.left, w0, w1) : NaN;
-    const sum = mixed.get(at) ?? { runs: 0, held: 0, cutAt: [], over: [], lead: [], kept: [] };
+    const lead = clip ? rms(clip.sound, 0, w0 - clip.from) / rms(clip.sound, w0 - clip.from, w1 - clip.from) : NaN;
+    // The clip itself against the word: how much of the word it holds, and how far the word stands over all else in its stretch of the clip.
+    let inClip = NaN;
+    let clear = NaN;
+    if (clip) {
+      let held = 0;
+      let rest = 0;
+      for (let i = w0; i < w1; i++) {
+        const v = clip.sound[i - clip.from]!;
+        held += (v - plain.left[i]!) * word16[i]!;
+        rest += (v - word16[i]!) ** 2;
+      }
+      inClip = held / own2;
+      clear = Math.sqrt(own2 / rest);
+    }
+    const sum = mixed.get(at) ?? { runs: 0, held: 0, cutAt: [], over: [], lead: [], kept: [], stands: [], inClip: [], clear: [] };
     mixed.set(at, sum);
     sum.runs++;
-    if (clip) { sum.held++; sum.lead.push(lead); }
+    if (clip) { sum.held++; sum.lead.push(lead); sum.inClip.push(inClip); sum.clear.push(clear); }
     if (got.cutAt !== null) sum.cutAt.push(got.cutAt);
     sum.over.push(over);
     sum.kept.push(dot / own2);
-    console.log(`   + a word at ${at} s, ${LEVEL} of the answer: cutting from +${got.cutAt}; the word ${r2(over)} times what is left of the answer under it, ${r2(dot / own2)} of it kept; ${clip ? `a clip holds it, from ${Math.round((w0 - clip.from) / 16)} ms before it, ${Math.round((clip.to - clip.from) / 16)} ms long, what it holds before the word ${r2(lead)} of the word` : `NO clip holds it${others.length ? ` (${others.map((c) => `${Math.round((c.from - w0) / 16)}..${Math.round((c.to - w0) / 16)} ms`).join(', ')} of it cut)` : ''}`}`);
+    sum.stands.push(stands);
+    console.log(`   + a word at ${at} s, ${LEVEL} of the answer: cutting from +${got.cutAt}; the word ${r2(over)} times what is left of the answer under it, ${r2(dot / own2)} of it kept by the filter that goes on learning, where it stands ${r2(stands)} times over all else; ${clip ? `a clip holds it, from ${Math.round((w0 - clip.from) / 16)} ms before it, ${Math.round((clip.to - clip.from) / 16)} ms long, what it holds before the word ${r2(lead)} of the word; in the clip ${r2(inClip)} of the word, ${r2(clear)} times all else there` : `NO clip holds it${others.length ? ` (${others.map((c) => `${Math.round((c.from - w0) / 16)}..${Math.round((c.to - w0) / 16)} ms`).join(', ')} of it cut)` : ''}`}`);
   }
 }
 
 const median = (xs: number[]): number => xs.length ? [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)]! : NaN;
 for (const [at, sum] of mixed) {
-  console.log(`a word at ${at} s, ${LEVEL} of the answer: a clip holds it in ${sum.held} of ${sum.runs} takes; cutting from +${Math.round(median(sum.cutAt))} ms (median); the word ${r2(median(sum.over))} times what is left under it (median), ${r2(median(sum.kept))} of it kept; what its clip holds before it ${r2(median(sum.lead))} of the word (median)`);
+  console.log(`a word at ${at} s, ${LEVEL} of the answer: a clip holds it in ${sum.held} of ${sum.runs} takes; cutting from +${Math.round(median(sum.cutAt))} ms (median); the word ${r2(median(sum.over))} times what is left under it (median), ${r2(median(sum.kept))} of it kept by the filter that goes on learning, where it stands ${r2(median(sum.stands))} times over all else; what its clip holds before it ${r2(median(sum.lead))} of the word (median); in the clip ${r2(median(sum.inClip))} of the word, ${r2(median(sum.clear))} times all else there (medians; least ${r2(Math.min(...sum.inClip))} and ${r2(Math.min(...sum.clear))})`);
 }
 console.log(`the delay known from +${median(tally.lagAt)} ms, clips cut from +${median(tally.cutAt)} ms (medians of ${tally.takes} takes; latest +${Math.max(...tally.cutAt)}); left of the mic (median): ${SPANS.map(([a, b], at) => `${a}-${b} s: ${r3(median(tally.spans[at]!))}`).join(', ')}`);
 console.log(`clips that hold no word: ${tally.noWord} in ${tally.takes} takes, ${r2(tally.answerS / 60)} minutes of answer (${r2(tally.noWord / (tally.answerS / 60))} a minute); ${tally.parts.map((part, at) => `${part.clips} ${PARTS[at + 1] === Infinity ? `after ${PARTS[at]} s` : `at ${PARTS[at]}-${PARTS[at + 1]} s`} (${r2(part.clips / (part.answerS / 60))} a minute)`).join(', ')}`);
