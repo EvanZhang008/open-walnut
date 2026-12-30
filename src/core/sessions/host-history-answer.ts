@@ -119,10 +119,15 @@ export interface HistoryReadTag { id: string; known?: string; asides?: boolean; 
 
 /** The rows a leader that asked for no asides gets, by the array the reader handed out: the same array each time, so the version's memo holds. */
 const plainRows = new WeakMap<object, SessionHistoryMessage[]>()
-function withoutAsidesIn(value: unknown): unknown {
+/** `marks` puts what a parse says of itself (a tail window, say) on the copy: without it the end of a long transcript read as all of it. */
+function withoutAsidesIn(value: unknown, marks: (from: object, to: object) => void): unknown {
   const plain = (rows: SessionHistoryMessage[]): SessionHistoryMessage[] => {
     let out = plainRows.get(rows)
-    if (!out) { out = withoutRowAsides(rows); plainRows.set(rows, out) }
+    if (!out) {
+      out = withoutRowAsides(rows)
+      if (out !== rows) marks(rows, out)
+      plainRows.set(rows, out)
+    }
     return out
   }
   if (Array.isArray(value)) return plain(value as SessionHistoryMessage[])
@@ -345,7 +350,8 @@ export async function answerHistoryRead(sid: string, member: string, args: reado
     if ((err as { code?: unknown })?.code === 'bad_request') return { ok: false, error: 'bad_request' }
     throw err
   }
-  const asked = (v: unknown): unknown => (tag?.asides === true ? v : withoutAsidesIn(v))
+  const { historyRowsMeta, markHistoryRows } = await sh()
+  const asked = (v: unknown): unknown => (tag?.asides === true ? v : withoutAsidesIn(v, (from, to) => markHistoryRows(to, historyRowsMeta(from))))
   let readMs = Date.now() - readAt
   let encodeAt = Date.now()
   let e = await encode(asked(value))

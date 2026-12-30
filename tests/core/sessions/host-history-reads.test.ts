@@ -182,6 +182,12 @@ describe('a host-judged session is read on its host', () => {
     expect(off.length).toBeGreaterThan(1)
     expect(off.filter((r) => r.asides)).toEqual([])
     expect(reads().at(-1)!.read).not.toHaveProperty('asides')
+    // Rows without them are still what the parse said of itself: found, and a window where it is one
+    // (a tail that lost that read as the whole conversation, and a move said its transcript was complete).
+    expect(isSourceFoundHistory(off)).toBe(true)
+    const range = await readSessionHistoryRange(SID, CWD, HOST, 0, 1_000_000)
+    expect(range!.messages.filter((r) => r.asides)).toEqual([])
+    expect(isWindowedHistory(range!.messages)).toBe(true)
     // The same rows read here hold one: the host took it off, the parse did not lose it.
     _resetHistoryCacheForTesting()
     const local = await readSessionHistory(SID, CWD, undefined, undefined, { skipSubagents: true })
