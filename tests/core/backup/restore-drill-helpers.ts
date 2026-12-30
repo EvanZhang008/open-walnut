@@ -45,7 +45,7 @@ export async function makeFullHome(home: string): Promise<void> {
   // Rebuildable: never in a backup, never asked for.
   makeDb(path.join(home, 'search.sqlite'), ['CREATE TABLE idx (t TEXT)']);
   await write(home, 'memory/MEMORY.md', '# Memory\n\nThe user likes tea.\n');
-  await write(home, 'artifacts/notes/journal/2026-11-20.md', '# 20 Nov\n\nRan 5 km. 今天很好。\n'.repeat(50));
+  await write(home, 'artifacts/notes/journal/2026-11-20.md', '# 20 Nov\n\nSow peas. 种子清单。\n'.repeat(50));
   await write(home, 'config.yaml', 'backup:\n  enabled: true\n');
   await write(home, 'auth.json', JSON.stringify({ instance: 'x' }));
   await write(home, 'secrets/plugins/mail.json', JSON.stringify({ password: 'fixture-only' }));

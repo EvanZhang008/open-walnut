@@ -81,23 +81,22 @@ describe('outward steps wait for the person', () => {
 
 /**
  * A single verb word (pay, buy, purchase, donate; send, post, publish, tweet) asks wherever it
- * stands, except where the line uses it as a listed noun. 2026-12-05: on a pay page an agent's
- * clicks on "See pay details" and "Include weekly hours and pay details" each asked the person to
- * approve a payment, because any "pay" counted. The first two names below are the ones the
- * extension sent then (its label and text, said twice). The exceptions are a closed list, so any
+ * stands, except where the line uses it as a listed noun: a control that only shows details must
+ * not ask the person to approve a payment. The first two names below repeat themselves because the
+ * extension sends a control's label and its text. The exceptions are a closed list, so any
  * wording they do not name still asks: a payment is never let through by a phrasing nobody listed
- * (round 1 review: a rule that counted the verb only in some places let "Securely pay $42" through).
+ * (a rule that counts the verb only in some places would let "Securely pay $42" through).
  */
 const NOUN_USES: string[] = [
-  'See pay details See pay details',
-  'Include weekly hours and pay details Include weekly hours and pay details',
-  'See pay details', 'Pay details', 'Pay stubs', 'View pay statements', 'Pay history', 'Pay period: Nov 16 to Nov 30',
-  'Net pay', 'Take-home pay', 'Gross pay $4,200.00', 'Equal pay', 'Show pay rate', 'Pay & benefits', 'Pay and hours',
+  'Show pay details Show pay details',
+  'Show shelf labels and pay details Show shelf labels and pay details',
+  'Show pay details', 'Pay details', 'Pay stubs', 'View pay statements', 'Pay history', 'Pay period: Jan 1 to Jan 2',
+  'Net pay', 'Take-home pay', 'Gross pay $42.00', 'Equal pay', 'Show pay rate', 'Pay & benefits', 'Pay and hours',
   'Purchase history', 'Your purchase details', 'How to pay', 'Ways to buy',
   'Blog post', 'New post', 'See post history', 'Publish settings',
 ]
 
-/** Every one of these asked before the fix and still must (the old rule's buys and sends, none a listed noun). */
+/** Every one of these must ask: buys and sends, none a listed noun. */
 const STILL_ASKS: Array<[string, 'buy' | 'send']> = [
   ['Pay', 'buy'], ['Pay now', 'buy'], ['Pay now Pay now', 'buy'], ['Pay $42.00', 'buy'], ['Pay $1,234.56 today', 'buy'], ['Pay bill', 'buy'],
   ['Pay with Apple Pay', 'buy'], ['Apple Pay', 'buy'], ['Buy with Google Pay', 'buy'], ['Buy it now', 'buy'], ['Purchase', 'buy'],
@@ -113,16 +112,16 @@ const STILL_ASKS: Array<[string, 'buy' | 'send']> = [
   ['Post comment', 'send'], ['Send message', 'send'], ['Save and publish', 'send'], ['Reply\nSend', 'send'], ['Send details', 'send'],
   ['Send summary', 'send'], ['Send preview', 'send'], ['Send information', 'send'], ['Schedule post', 'send'], ['Share post', 'send'],
   ['Quick send', 'send'], ['Securely send', 'send'], ['Cross-post', 'send'], ['Post details', 'send'],
-  // round 2 review: a phrase broken over two lines, a statement balance, records sent to a doctor
+  // a phrase broken over two lines, and nouns that are not on the exception list
   ['Place\norder', 'buy'], ['Submit\npayment', 'buy'], ['Order\nnow', 'buy'], ['Pay statement balance', 'buy'],
   ['Pay statement balance $1,234.56', 'buy'], ['Pay day loan', 'buy'], ['Pay and taxes', 'buy'], ['Buy dates', 'buy'], ['Buy records', 'buy'],
-  // round 3 review: a statement paid with its amount; a sign-in line never stops a payment
+  // a statement paid with its amount; a sign-in line never stops a payment
   ['Pay statement', 'buy'], ['Pay statement $1,234.56', 'buy'], ['Pay statements total $1,234', 'buy'], ['Pay now\nWe send a code to confirm', 'buy'],
-  ['Send records', 'send'], ['Send records to provider', 'send'], ['Send stats', 'send'], ['Post records', 'send'],
+  ['Send records', 'send'], ['Send records to library', 'send'], ['Send stats', 'send'], ['Post records', 'send'],
 ]
 
 /**
- * Payments the rule before 2026-12-05 never asked about (round 3 review; the lead: "放走付款比多问一次危险得多"):
+ * Payments worded without a plain pay or buy verb. Missing a payment is worse than asking once too often:
  * subscribing, checking out in one step, bids and offers, wallets, a charge or a transfer of money,
  * bookings, trials, renewals and upgrades. Each must ask; a new member of this list is added here.
  */
@@ -135,17 +134,17 @@ const MISSED_BEFORE: string[] = [
   'Book now', 'Reserve now', 'Confirm booking', 'Complete reservation', 'Book for $129', 'Rent now', 'Rent for $3.99',
   'Pre-order', 'Preorder now', 'Start free trial', 'Start my free trial', 'Start subscription', 'Renew now', 'Renew subscription',
   'Upgrade now', 'Upgrade to Pro', 'Upgrade plan', 'Complete payment', 'Authorize payment', 'Confirm payment',
-  // round 1 review of this list: crypto, a two-word check out, trades, wallets and top-ups, in-app purchases
+  // crypto, a two-word check out, trades, wallets and top-ups, in-app purchases
   'Send 0.1 ETH', 'Transfer 0.5 BTC', 'Send 25 USDC', 'Check out', 'Check out now', 'Sell', 'Sell now', 'Place trade', 'Confirm trade',
   'Swap now', 'Convert now', 'Confirm swap', 'Add funds', 'Top up', 'Top up $20', 'Deposit $100', 'Withdraw $500', 'Cash out', 'Recharge',
   'Get for $0.99', 'Install for $2.99', 'Unlock all levels for $4.99', 'Get Premium', 'Go Pro', 'Charge card', 'Charge my card',
   'Book 2 rooms for $129', 'Book flight', 'Book this room', 'Reserve room', 'Give now', 'Order', 'Bid',
-  // round 2 review: bill pay, autopay, crowdfunding, a swap's last button, an amount in words
+  // bill pay, autopay, crowdfunding, a swap's last button, an amount in words
   'Schedule payment', 'Turn on AutoPay', 'Set up autopay', 'Enroll in auto-pay', 'Pledge $25', 'Contribute $25', 'Back this project',
   'Swap', 'Convert', 'Trade', 'Send 5 dollars',
 ]
 
-describe('payments the old rule let through now ask', () => {
+describe('payments worded without a plain pay or buy verb ask', () => {
   it.each(MISSED_BEFORE)('%s', (name) => {
     expect(judgeOutward(button(name))?.kind).toBe('buy')
   })
@@ -161,7 +160,7 @@ describe('payments the old rule let through now ask', () => {
 
 /**
  * The listed noun uses are the only names that read instead of asking. Widening one lets steps
- * through that asked before, so it is a decision made on purpose (the lead, 2026-12-05: "豁免清单别因此变宽"):
+ * through that would otherwise ask, so it must be a decision made on purpose:
  * change this snapshot only with a reason in the commit.
  */
 describe('the noun exceptions do not grow unnoticed', () => {
@@ -176,7 +175,7 @@ describe('the noun exceptions do not grow unnoticed', () => {
   })
 })
 
-/** Delete phrases broken over two lines still delete (round 2 review). */
+/** Delete phrases broken over two lines still delete. */
 describe('a phrase over two lines', () => {
   it.each(['Close\naccount', 'Remove\naccount', 'Cancel\nsubscription', 'Cancel my\nsubscription', 'Cancel\nmembership'])('%s deletes', (name) => {
     expect(judgeOutward(button(name))?.kind).toBe('delete')
@@ -197,7 +196,7 @@ describe('a verb word asks unless the line uses it as a listed noun', () => {
     const cap = verb[0].toUpperCase() + verb.slice(1)
     for (const name of [cap, `${cap} now`, `Securely ${verb}`, `Review order and ${verb}`, `Total $42.00 ${cap}`, `Tap to ${verb}`, ...(verb === 'checkout' ? [] : [`Continue to ${verb}`])])
       expect(judgeOutward(button(name))?.kind, name).toBe(kind)
-    const nouns = kind === 'buy' ? [`See ${verb} details`, `Include weekly hours and ${verb} details`, `${cap} history`] : [`${cap} history`, `${cap} settings`]
+    const nouns = kind === 'buy' ? [`See ${verb} details`, `Show shelf labels and ${verb} details`, `${cap} history`] : [`${cap} history`, `${cap} settings`]
     for (const name of nouns) expect(judgeOutward(button(name)), name).toBeNull()
   })
 

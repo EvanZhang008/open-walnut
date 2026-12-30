@@ -14,7 +14,7 @@ const NOW = Date.parse('2026-11-19T20:00:00Z')
 const LATER = '2026-11-19T21:00:00.000Z'
 const EARLIER = '2026-11-19T19:00:00.000Z'
 
-const approval: ActionItem = { kind: 'approval', id: 'apr-1', summary: 'Push commit d0f4f51 to origin main', at: EARLIER }
+const approval: ActionItem = { kind: 'approval', id: 'apr-1', summary: 'Push commit 0000001 to origin main', at: EARLIER }
 const letter: ActionItem = { kind: 'letter', id: 'lt-1', summary: 'Pick the bucket policy', options: [{ id: 'a', label: 'A' }, { id: 'b', label: 'B' }] }
 
 describe('applyActions: the state an open item gives a task', () => {
@@ -40,7 +40,7 @@ describe('applyActions: the state an open item gives a task', () => {
   })
 
   it('its own ask keeps its whole why (its card folds it), a letter keeps its preview\'s head', () => {
-    // 2026-11-23: a why cut at 240 here ended mid-word in the card, so Show more never showed the rest.
+    // A why cut at 240 here would end mid-word in the card, and Show more could never show the rest.
     const why = 'Each page shows the same card at three widths, with the old one beside it. '.repeat(8).trim()
     const own: UserStatus = { state: 'needs', source: 'session', ask: 'Ship the long card?', askForm: askFormFrom('Ship the long card?', 'yes_no', undefined, why) }
     expect(ownItemOf(own)?.detail).toBe(why)
@@ -145,9 +145,9 @@ describe('the items, from their facts', () => {
   it('a letter\'s line of why drops the kind words Walnut leads it with, in every language, and keeps the reason', () => {
     for (const lang of Object.keys(USER_KIND_LEAD_WORDS) as Array<keyof typeof USER_KIND_LEAD_WORDS>) {
       for (const kind of ['user_own', 'spending', 'a_new_kind']) {
-        const textPreview = `${USER_KIND_LEAD_WORDS[lang](kind, 'Only you can sign it.')} The landlord sent the final terms.`
-        const item = letterItem({ id: 'lt-1', subject: 'Sign the lease?', createdAt: NOW, textPreview })
-        expect(item.detail, `${lang} ${kind}`).toBe('Only you can sign it. The landlord sent the final terms.')
+        const textPreview = `${USER_KIND_LEAD_WORDS[lang](kind, 'Only you can pick it.')} The library sent the final colors.`
+        const item = letterItem({ id: 'lt-1', subject: 'Pick the shelf labels?', createdAt: NOW, textPreview })
+        expect(item.detail, `${lang} ${kind}`).toBe('Only you can pick it. The library sent the final colors.')
       }
     }
   })

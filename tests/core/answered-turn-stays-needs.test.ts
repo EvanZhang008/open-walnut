@@ -1,11 +1,10 @@
 /**
  * A turn that answered a message the user sent never parks its task: WAITING is for a wait on
- * something external, and an answer the user has not read yet is not one (2026-10-31 incident: a
- * walkthrough the user had requested went to WAITING 10 s after it ended, because the
- * task also waited on a CR approval). The answer is the user's to read first: the task stays on
+ * something external, and an answer the user has not read yet is not one, even when the task also
+ * waits on something outside. The answer is the user's to read first: the task stays on
  * their list (NEED_ACTION) until they write again or a later turn of its own (a trigger's fire, a
  * peer) parks it. Its status reads the answer as something to read, never as Needs you, which is
- * kept for a real ask (2026-11-02: a Q&A session whose answer was complete sat there).
+ * kept for a real ask: a complete answer to a question asks for nothing.
  *
  * Guard for the class: every path that lands WAITING after a turn is listed in
  * tests/core/park-gate-ratchet.test.ts with how it keeps this rule; here, each gate's behaviour on
@@ -24,7 +23,7 @@ import { applyStatusAnswer } from '../../src/core/sessions/status-question.js'
 import { addTask, getTask, updateTaskRaw } from '../../src/core/task-manager.js'
 import { createSessionRecord, updateSessionRecord } from '../../src/core/session-tracker.js'
 
-const T = Date.parse('2026-10-31T21:47:10Z')
+const T = Date.parse('2026-01-15T12:00:00Z')
 const iso = (ms: number) => new Date(ms).toISOString()
 const KINDS: (WaitKind | undefined)[] = ['outside', 'task', 'lead', 'machine', 'other', undefined]
 
@@ -42,7 +41,7 @@ describe('which turn answered a person', () => {
     // Asked again for the same turn (the reconcile loop): what the first ask found.
     expect(turnAnsweredPerson(iso(T - 60_000), T, { at: iso(T + 5_000), turn_ended_at: iso(T), answered_person: true })).toBe(true)
     expect(turnAnsweredPerson(iso(T - 60_000), T, { at: iso(T + 5_000), turn_ended_at: iso(T) })).toBe(false)
-    // A lead's task_report_set covers no turn: it is no boundary (2026-10-31 review).
+    // A lead's task_report_set covers no turn: it is no boundary.
     expect(turnAnsweredPerson(iso(T - 5 * 60_000), T, { at: iso(T - 60_000) })).toBe(true)
   })
 })
@@ -52,7 +51,7 @@ describe('its report never parks it', () => {
     for (const task of [{}, { parent_task_id: 'lead' }]) {
       for (const kind of KINDS) {
         for (const armed of [true, false, 'unknown'] as const) {
-          const r = { state: 'waiting' as const, waiting_kind: kind, waiting_on: 'A colleague\'s CR approval' }
+          const r = { state: 'waiting' as const, waiting_kind: kind, waiting_on: 'The bakery\'s rye order' }
           expect(phaseForReport({ ...r, answered_person: true }, task, true, armed), `${kind} ${armed}`).toBe('NEED_ACTION')
           // The same report from a turn nobody wrote into parks as before.
           if (kind === 'outside' || armed !== false) expect(phaseForReport(r, task, true, armed), `${kind} ${armed}`).toBe('WAITING')
@@ -62,12 +61,12 @@ describe('its report never parks it', () => {
   })
 
   it('reads its answer to read first, even with a trigger armed, never Needs you', () => {
-    const report: StatusReport = { state: 'waiting', waiting_kind: 'outside', waiting_on: 'A colleague\'s CR approval', at: iso(T + 10_000), answered_person: true }
-    const input = { phase: 'NEED_ACTION' as const, phaseChangedAt: iso(T), hasSession: true, processStatus: 'idle' as const, report, triggers: ['CR approval watch'] }
-    expect(deriveUserStatus(input, T + 20_000)).toMatchObject({ state: 'read', toRead: 'answer', waitingOn: `${ANSWER_TO_READ}; then it waits on: A colleague's CR approval` })
+    const report: StatusReport = { state: 'waiting', waiting_kind: 'outside', waiting_on: 'The bakery\'s rye order', at: iso(T + 10_000), answered_person: true }
+    const input = { phase: 'NEED_ACTION' as const, phaseChangedAt: iso(T), hasSession: true, processStatus: 'idle' as const, report, triggers: ['Rye order watch'] }
+    expect(deriveUserStatus(input, T + 20_000)).toMatchObject({ state: 'read', toRead: 'answer', waitingOn: `${ANSWER_TO_READ}; then it waits on: The bakery's rye order` })
     // No trigger, no lead: the same, never the bare "its turn ended" line.
     expect(deriveUserStatus({ ...input, triggers: [] }, T + 20_000)).toMatchObject({ state: 'read', toRead: 'answer' })
-    // An answer whose report said needs-you with no ask (a Q&A answer, 2026-11-02) reads the same.
+    // An answer whose report said needs-you with no ask (a Q&A answer) reads the same.
     expect(deriveUserStatus({ ...input, report: { state: 'needs', at: iso(T + 10_000), answered_person: true } }, T + 20_000))
       .toMatchObject({ state: 'read', toRead: 'answer', waitingOn: ANSWER_TO_READ })
     // A turn nobody wrote into: the watch.
@@ -92,23 +91,23 @@ describe('on a real task', () => {
     await updateTaskRaw(id, { phase: 'NEED_ACTION', phase_changed_at: iso(endedAt) }, { source: 'test' })
     await updateSessionRecord(SID, { process_status: 'idle' })
   }
-  const waitingOnCr = { state: 'waiting' as const, waiting_kind: 'outside' as const, waiting_on: 'A colleague\'s CR approval', at: '' }
+  const waitingOnOrder = { state: 'waiting' as const, waiting_kind: 'outside' as const, waiting_on: 'The bakery\'s rye order', at: '' }
 
   it('the user\'s turn stays Needs you; a later turn nobody wrote into parks', async () => {
     const userTurnEnd = Date.now() - 60_000
     await updateSessionRecord(SID, { humanInputAt: iso(userTurnEnd - 30_000), process_status: 'running' })
     await updateTaskRaw(id, { phase: 'IN_PROGRESS' }, { source: 'test' })
     await handBack(userTurnEnd)
-    expect(await applyStatusAnswer(id, SID, { ...waitingOnCr, at: iso(userTurnEnd + 10_000) }, userTurnEnd)).toBe(true)
+    expect(await applyStatusAnswer(id, SID, { ...waitingOnOrder, at: iso(userTurnEnd + 10_000) }, userTurnEnd)).toBe(true)
     let t = await getTask(id)
     expect(t.phase).toBe('NEED_ACTION')
     expect(t.status_report?.answered_person).toBe(true)
 
 
-    // A trigger's fire turn: no message from him since.
+    // A trigger's fire turn: no message from the user since.
     const fireEnd = Date.now()
     await handBack(fireEnd)
-    expect(await applyStatusAnswer(id, SID, { ...waitingOnCr, at: iso(fireEnd + 5_000) }, fireEnd)).toBe(true)
+    expect(await applyStatusAnswer(id, SID, { ...waitingOnOrder, at: iso(fireEnd + 5_000) }, fireEnd)).toBe(true)
     t = await getTask(id)
     expect(t.status_report?.answered_person).toBeUndefined()
     expect(t.phase).toBe('WAITING')
@@ -122,7 +121,7 @@ describe('guard: every writer of a task report', () => {
     'src/core/sessions/status-question.ts': 'the turn\'s own report (native side question and summary): stamps answered_person',
     'src/core/sessions/report-set.ts': 'a person\'s or a lead\'s deliberate change (task_report_set), no turn\'s report',
     'src/core/router/processing.ts': 'a receiving task\'s own saved findings, built with report-set\'s reportOfChange, no turn\'s report',
-    'src/core/org/thread-report-ask.ts': 'takes the ask off the stored report when a thread of the task now carries that decision (askNowOnThread), and brings that ask back on the same report when the card stops asking, never after a word of his (askTakenBack): every other field stays as stored, answered_person too',
+    'src/core/org/thread-report-ask.ts': 'takes the ask off the stored report when a thread of the task now carries that decision (askNowOnThread), and brings that ask back on the same report when the card stops asking, never after the user has written (askTakenBack): every other field stays as stored, answered_person too',
   }
   it('no other file writes status_report', async () => {
     const path = await import('node:path')

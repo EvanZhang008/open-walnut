@@ -1,8 +1,8 @@
 /**
  * A browser step answers before Walnut stops waiting, and says where its time went
  * (packages/browser-extension/src/step-time.ts, tab-turn.ts, agent-replay.ts; src/core/browser-control/hub.ts).
- * 2026-12-16: steps on one heavy site came back as "The browser did not answer within 30 s"; the
- * extension's answer reached Walnut a second after it gave up, and nothing said what took the time.
+ * On a heavy page, an answer that arrives after Walnut gives up is lost, and a bare "The browser did
+ * not answer within 30 s" does not say what took the time.
  * Guards:
  *   - every command a poll hands over carries the time Walnut still waits for it (`ms`);
  *   - the extension's own "out of time" answer is a 504 browser_timeout, with each part's time;
@@ -26,7 +26,7 @@ const fake = { hang: false, session: {} as Record<string, unknown> }
     local: { get: async () => ({}), set: async () => {} },
     onChanged: ev(),
   },
-  tabs: { onRemoved: ev(), onUpdated: ev(), get: async (id: number) => ({ id, windowId: 3, active: true, url: 'https://hr.example.test/' }), query: async () => [] },
+  tabs: { onRemoved: ev(), onUpdated: ev(), get: async (id: number) => ({ id, windowId: 3, active: true, url: 'https://library.example.test/' }), query: async () => [] },
   windows: { get: async () => ({ state: 'normal' }), onRemoved: ev() },
   permissions: { contains: async () => true },
 }
@@ -144,7 +144,7 @@ describe('a replay picture with no step waiting is taken and posted as before', 
     const posts: unknown[] = []
     await replayStep('tok', 6, { ok: true }, [], async (b) => { posts.push(b) }, turns.inTurn)
     expect(posts).toHaveLength(1)
-    expect(posts[0]).toMatchObject({ token: 'tok', tab: 6, ok: true, url: 'https://hr.example.test/' })
+    expect(posts[0]).toMatchObject({ token: 'tok', tab: 6, ok: true, url: 'https://library.example.test/' })
   })
 })
 

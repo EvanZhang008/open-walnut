@@ -1,12 +1,11 @@
 /**
- * A reworded ask is the same ask, never news (2026-11-09, the CEO gathering five VP reflections: a
- * blog task reworded one question four times in a day, six asks sat in front of the user three to
- * four days reading as new at every refresh, and all five "changes" of one Brief refresh were new
- * words with no new fact).
+ * A reworded ask is the same ask, never news. A task can word one question differently at every turn;
+ * if new words counted as a change, a waiting ask would read as new at every refresh and a Brief
+ * refresh would list changes that carry no new fact.
  *
  * Two halves:
- *  1. The corpus: rewordings in the shapes of 2026-11-08 (subjects invented, each rewording kept as
- *     it was made: a question tacked on, a time estimate added, clauses moved, synonyms) go through the
+ *  1. The corpus: invented asks, each reworded in a common way (a question tacked on, a time
+ *     estimate added, clauses moved, synonyms), go through the
  *     report writer and then every path that tells someone an ask changed. Each must read no change.
  *     The facts that are news (another decision, a new fact named, new options, a new deadline, new
  *     evidence) must read as change on the same paths.
@@ -88,11 +87,11 @@ const REWORDINGS: Array<{ name: string; asks: string[]; numbersReplaced?: true }
     '\u8981\u4e0d\u8981\u73b0\u5728\u4ee5\u4f60\u7684\u540d\u4e49\u7ed9\u82b1\u5e97\u53d1\u50ac\u5355\u90ae\u4ef6,\u8981\u6c42 11/13 \u524d\u4e66\u9762\u7ed9\u51fa $249 \u7684\u82b1\u7bee\u62a5\u4ef7?\u5efa\u8bae\u53d1\u3002',
     '\u8981\u4e0d\u8981\u73b0\u5728\u4ee5\u4f60\u7684\u540d\u4e49\u7ed9\u82b1\u5e97\u53d1\u50ac\u5355\u90ae\u4ef6,\u8981\u6c42\u4ed6\u4eec 11/13 \u524d\u4e66\u9762\u7ed9\u51fa $249 \u7684\u82b1\u7bee\u62a5\u4ef7?\u5efa\u8bae\u53d1\u3002',
   ] },
-  // 2026-11-10: a task's own trigger put an ask its VP had answered back on the user's list, reworded;
-  // the "to" inside a Latin name with a CJK verb after it read as pointing elsewhere.
+  // An answered ask must not return to the user's list because it was reworded: the "to" inside a
+  // Latin name with a CJK verb after it must not read as pointing elsewhere.
   { name: 'a Latin name with "to" in it, the CJK verb after it changed', asks: [
-    '\u4f9b\u5e94\u5546\u8bc4\u5ba1\u8868\u5df2\u7ecf\u586b\u597d\u5e76\u9009\u4e86 Yes\uff0c\u4f60\u770b\u5b8c\u540e\u5728 Door to Door \u70b9\u4e00\u4e0b Submit \u5c31\u884c\u3002',
-    '\u4f9b\u5e94\u5546\u8bc4\u5ba1\u8868\u5df2\u586b\u597d\u5e76\u9009\u4e86 Yes\uff0c\u8bf7\u4f60\u5728 Door to Door \u4e0a\u68c0\u67e5\u4e00\u904d\u540e\u70b9 Submit\u3002',
+    '\u7eb8\u8239\u989c\u8272\u6e05\u5355\u5df2\u7ecf\u586b\u597d\u5e76\u9009\u4e86 Yes\uff0c\u4f60\u770b\u5b8c\u540e\u5728 Pond to Pond \u70b9\u4e00\u4e0b Submit \u5c31\u884c\u3002',
+    '\u7eb8\u8239\u989c\u8272\u6e05\u5355\u5df2\u586b\u597d\u5e76\u9009\u4e86 Yes\uff0c\u8bf7\u4f60\u5728 Pond to Pond \u4e0a\u68c0\u67e5\u4e00\u904d\u540e\u70b9 Submit\u3002',
   ] },
   { name: 'English, reordered with a recommendation', asks: [
     'Approve testing on your real iPhone?',
@@ -619,8 +618,8 @@ describe('every path that tells an ask changed compares the decision', () => {
   })
 
   it('the user\'s words since the ask are checked on any reworded ask, whatever its decision', () => {
-    // 2026-11-09 review: a lead rewording "staging" into "production" after the user wrote "never
-    // touch production" kept the id and skipped the check. The id only keeps a rewording quiet.
+    // A rewording can keep the id yet change the target to one the user has ruled out since the ask,
+    // so a kept id must not skip the check. The id only keeps a rewording quiet.
     const set = code('src/core/sessions/report-set.ts')
     const gate = set.match(/if \('ask' in open[^\n]*/)?.[0] ?? ''
     expect(gate).toMatch(/askKey\(report\.ask\) === askKey\(open\.ask\)/)
@@ -664,16 +663,16 @@ describe('the 2026-11-10 refresh, replayed', () => {
     return { kinds: changes.map((c) => c.kind), body }
   }
   it('a question that gained its answers as buttons: the same ask, with its new options', () => {
-    const ask = 'Blog note one (first person): add an "I" paragraph only at the start and the end, keep "we" elsewhere: is that the right amount?'
+    const ask = 'Shelf label one (green tape): add a "G" sticker only at the start and the end, keep "W" elsewhere: is that the right amount?'
     const b = turn(answer(ask), null, NOW - 4 * 3_600_000)
-    const next = turn(answer(ask, ['FOR_USER_ASK_KIND: single', 'FOR_USER_ASK_OPTIONS: yes, only two places | the whole start as "I" | none, keep "we"']), b, NOW)
+    const next = turn(answer(ask, ['FOR_USER_ASK_KIND: single', 'FOR_USER_ASK_OPTIONS: yes, only two places | the whole start as "G" | none, keep "W"']), b, NOW)
     expect(next.ask_id).toBe(b.ask_id)
     const { kinds, body } = told(b, next)
     expect(kinds).toEqual(['fact'])
     expect(body).toContain('the same ask, with a new fact: "new options: yes, only two places')
     expect(body).not.toContain('now asks another decision')
   })
-  // Review 2026-11-11: a fact told at an earlier revision is never told again as this change's.
+  // A fact told at an earlier revision is never told again as this change's.
   it('only the deadline moved after a fact was told: the deadline is the news, never the old fact', () => {
     const b = turn(answer('Send the reminder to the supplier?', ['FOR_USER_ASK_NEW: two new drafts are ready']), turn(answer('Send the reminder to the supplier?'), null, NOW - 5 * 3_600_000), NOW - 4 * 3_600_000)
     expect(b.ask_rev).toBe(1)
@@ -688,8 +687,8 @@ describe('the 2026-11-10 refresh, replayed', () => {
     expect(body).not.toContain('two new drafts are ready')
   })
   it("a day's new batch with other picks, named by the session: the same ask with that fact", () => {
-    const b = turn(answer('Today\'s 10 drafts are in the outreach chat: post the recommended first and sixth?'), null, NOW - 12 * 3_600_000)
-    const next = turn(answer('Today\'s 10 drafts are in the outreach chat: post the recommended first (a forum comment) and second?', ['FOR_USER_ASK_NEW: a new batch of 10 today; the top picks are now the first and the second']), b, NOW)
+    const b = turn(answer('Today\'s 10 drafts are in the garden chat: post the recommended first and sixth?'), null, NOW - 12 * 3_600_000)
+    const next = turn(answer('Today\'s 10 drafts are in the garden chat: post the recommended first (a watering note) and second?', ['FOR_USER_ASK_NEW: a new batch of 10 today; the top picks are now the first and the second']), b, NOW)
     expect(next.ask_id).toBe(b.ask_id)
     const { kinds, body } = told(b, next)
     expect(kinds).toEqual(['fact'])
@@ -697,16 +696,16 @@ describe('the 2026-11-10 refresh, replayed', () => {
     expect(body).not.toContain('now asks another decision')
   })
   it('a deadline in the proposed message moved, named by the session: the same ask with that fact', () => {
-    const b = turn(answer('Send the reminder to the supplier in your name, asking for a written quote by 11/13? Recommended.'), null, NOW - 12 * 3_600_000)
-    const next = turn(answer('Send the reminder to the supplier in your name now, asking for a written quote by 11/24? Recommended.', [`FOR_USER_ASK_ID: ${b.ask_id}`, 'FOR_USER_ASK_NEW: the reply date moved from 11/13 to 11/24, the old one was three days out']), b, NOW)
+    const b = turn(answer('Send the reminder to the bakery in your name, asking for a written rye order by 11/13? Recommended.'), null, NOW - 12 * 3_600_000)
+    const next = turn(answer('Send the reminder to the bakery in your name now, asking for a written rye order by 11/24? Recommended.', [`FOR_USER_ASK_ID: ${b.ask_id}`, 'FOR_USER_ASK_NEW: the reply date moved from 11/13 to 11/24, the old one was three days out']), b, NOW)
     expect(next.ask_id).toBe(b.ask_id)
     const { kinds, body } = told(b, next)
     expect(kinds).toEqual(['fact'])
     expect(body).toContain('the reply date moved from 11/13 to 11/24')
   })
   it('another question about the same machine: another decision', () => {
-    const b = turn(answer('Once home, allow the read-only chat task read, write and run rights, and click the Windows prompt once more?'), null, NOW - 12 * 3_600_000)
-    const next = turn(answer('Can you see that Windows computer\'s screen right now?', ['FOR_USER_ASK_ID: new']), b, NOW)
+    const b = turn(answer('Allow the lighthouse model task read, write and run rights on box-one, and click its prompt once more?'), null, NOW - 12 * 3_600_000)
+    const next = turn(answer('Can you see the screen of box-one right now?', ['FOR_USER_ASK_ID: new']), b, NOW)
     expect(next.ask_id).not.toBe(b.ask_id)
     const { kinds, body } = told(b, next)
     expect(kinds).toEqual(['changed'])

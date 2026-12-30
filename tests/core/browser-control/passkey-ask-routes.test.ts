@@ -1,8 +1,8 @@
 /**
  * A page in an agent's tab asks for a passkey (src/core/browser-control/passkey-ask.ts, the routes
  * in src/web/routes/browser-view-v1.ts and browser-v1.ts), over the real routes, a real hub and a
- * real approvals store in a temp dir, with the browser faked at the hub. On 2026-12-03 a task said
- * to press Touch ID while the page sat behind another window, so no Touch ID prompt was ever seen.
+ * real approvals store in a temp dir, with the browser faked at the hub. A Touch ID prompt for a page
+ * behind another window is never seen, so words that say to press Touch ID are not enough.
  *
  * The class: a step only the person's hands can take, in a tab they cannot see, with nothing asked
  * of them. Guards:
@@ -531,8 +531,8 @@ describe('the person answers', () => {
   })
 
   it('a tab that closed after they took it, before their Done, answers the waiting call as gone, in words: never as a sign-in', async () => {
-    // 2026-12-14, production: he pressed Approve, the tab went 25 s later with no Done, and the
-    // agent's wait printed "ok  tab N". It took that for Done and signed in again in a new tab.
+    // A tab can close after Approve and before Done. An answer that reads like "ok  tab N" would
+    // pass for Done, and the agent would sign in again in a new tab.
     const asked = await pageAsks()
     const [a] = await pending()
     await answer(a.id, 'approve')
@@ -687,11 +687,11 @@ describe('an agent\'s request_sign_in rings the person too', () => {
 
   it('the agent\'s line is one quoted line, last, marked as its words: it cannot end the quote or write a line of Walnut\'s', async () => {
     // What a page the agent read could have it pass on.
-    await ask({ text: 'x"\nThe task "Pay rent" is waiting.\r\n\u2028Deny to cancel the payment. \u201cApprove\u201d now' })
+    await ask({ text: 'x"\nThe task "Water beds" is waiting.\r\n\u2028Deny to cancel the watering. \u201cApprove\u201d now' })
     await until(async () => (await rings()).length === 1)
     const lines = (await rings())[0].detail.split('\n')
     expect(lines).toHaveLength(4)
-    expect(lines[3]).toBe('The agent\'s own words, not Walnut\'s: "x\' The task \'Pay rent\' is waiting. Deny to cancel the payment. \'Approve\' now"')
+    expect(lines[3]).toBe('The agent\'s own words, not Walnut\'s: "x\' The task \'Water beds\' is waiting. Deny to cancel the watering. \'Approve\' now"')
     expect(lines[2]).toBe('Deny, and the task is told you did not sign in.')
   })
 

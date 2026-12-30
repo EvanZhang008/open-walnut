@@ -1,7 +1,7 @@
 /**
  * Approvals (src/core/approvals/): an approval binds to its digest, is answered once with a tap from
- * any device the person is signed in on, read once by its asker, and expires (since 2026-11-21 a
- * signed-in device approves, with no signing key). A single-use one is spent once, by its own session,
+ * any device the person is signed in on, read once by its asker, and expires (a signed-in device
+ * approves, with no signing key). A single-use one is spent once, by its own session,
  * before its deadline. A record an older Walnut wrote (Face ID, pinned keys, a vault guard) is
  * answered the same way, and its asks about device keys are withdrawn at boot.
  */
@@ -152,7 +152,7 @@ describe('what an older Walnut left', () => {
     // As an older Walnut wrote them: Face ID, two pinned keys (neither the phone's), a vault guard.
     await asOlderWalnutWrote((approvals) => {
       for (const a of approvals) {
-        if (a.id === pinned.approval.id) Object.assign(a, { mode: 'biometric', signingKeyIds: ['ak-dcb776df2641b2ff', 'ak-e71d5e306b094f97'] })
+        if (a.id === pinned.approval.id) Object.assign(a, { mode: 'biometric', signingKeyIds: ['ak-0000000000000061', 'ak-0000000000000062'] })
         if (a.id === vault.approval.id) Object.assign(a, { mode: 'biometric', guard: 'vault-sensitive', downgraded: 'No device signs approvals yet' })
         // Its digest was made with the mode it had.
         a.digest = approvalDigest({ ...(a as never), mode: a.mode as 'biometric', host: (a.requester as { host: string }).host })
@@ -194,7 +194,7 @@ describe('the name a person reads for a device (device-name.ts)', () => {
   it('a generated id reads as the kind of device; a real name stays', async () => {
     const { deviceLabel, machineMadeName } = await import('../../../src/core/approvals/device-name.js')
     for (const id of ['a1b2c3d4e5f6', 'A1B2C3D4E5F6', '3f2a-91bc-77de', '6f1c9a2e-2b7d-4c55-9d1e-0a1b2c3d4e5f']) expect(machineMadeName(id), id).toBe(true)
-    for (const name of ['Studio', 'Evan’s MacBook Pro', 'iPhone', 'deadbeef', 'cafe', 'Mac-2', 'abc123', 'Desk 12345678',
+    for (const name of ['Studio', 'Alice’s MacBook Pro', 'iPhone', 'deadbeef', 'cafe', 'Mac-2', 'abc123', 'Desk 12345678',
       '2024-11-18', '10.0.0.12', '12345678', 'fe80::1']) expect(machineMadeName(name), name).toBe(false)
     expect(deviceLabel('a1b2c3d4e5f6', 'mac-app')).toBe('Mac')
     expect(deviceLabel('a1b2c3d4e5f6', 'iphone')).toBe('iPhone')

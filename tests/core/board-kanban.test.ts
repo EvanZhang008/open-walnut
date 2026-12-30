@@ -56,14 +56,14 @@ beforeEach(() => { events = [] })
 
 describe('the first kanban write (C27)', () => {
   it('creates the board file with an empty page at version 0, and the team still resolves to the owner', async () => {
-    const owner = await task('Payments resolver group')
-    const worker = await task('V1000000101 refund stuck', owner, ['ticket:V1000000101'])
+    const owner = await task('Village library group')
+    const worker = await task('T-100101 returns box stuck', owner, ['ticket:T-100101'])
     expect(await getBoard(owner)).toBeNull()
-    const out = await setBoardCard(owner, worker, { summary: 'Refund job stuck on one shard' }, { by: HUMAN })
+    const out = await setBoardCard(owner, worker, { summary: 'Returns box stuck on one shelf' }, { by: HUMAN })
     const board = await getBoard(owner)
     expect(board).toMatchObject({ html: '', version: 0, task_id: owner })
     await expect(fs.stat(_boardFilePath(owner))).resolves.toBeTruthy()
-    expect(board!.cards[worker]).toMatchObject({ summary: 'Refund job stuck on one shard', summary_by: 'human' })
+    expect(board!.cards[worker]).toMatchObject({ summary: 'Returns box stuck on one shelf', summary_by: 'human' })
     expect(out.lane_effective).toBe('new')
     const resolved = await resolveTeamBoardTask(worker)
     expect(resolved).toMatchObject({ taskId: owner, hasBoard: true, self: false })
@@ -71,13 +71,13 @@ describe('the first kanban write (C27)', () => {
   })
 
   it('materializes the template the team tags pick and keeps it when the tags change later', async () => {
-    const owner = await task('Checkout latency follow up')
-    const worker = await task('Profile the cart service', owner)
-    await setBoardCard(owner, worker, { waiting_on: 'CR review' }, { by: HUMAN })
+    const owner = await task('Garden shed follow up')
+    const worker = await task('Repaint the garden shed', owner)
+    await setBoardCard(owner, worker, { waiting_on: 'paint sample' }, { by: HUMAN })
     let board = await getBoard(owner)
     expect(board!.lanes_template).toBe('general')
     expect(board!.lanes!.map((l) => l.id)).toEqual(['todo', 'in-progress', 'waiting', 'review', 'done'])
-    await task('V1000000102 timeout spike', owner, ['ticket:V1000000102'])
+    await task('T-100102 oven timer late', owner, ['ticket:T-100102'])
     await setBoardCard(owner, worker, { summary: 'still general' }, { by: HUMAN })
     board = await getBoard(owner)
     expect(board!.lanes_template).toBe('general')
@@ -135,8 +135,8 @@ describe('the writer of a card\'s words (2026-11-07 link source)', () => {
 
 describe('the user vs a session (C11, G10)', () => {
   it('a session moving a card the user placed is refused, the whole write with it, and its lane is kept as a suggestion', async () => {
-    const owner = await task('Triage board for refunds')
-    const worker = await task('V1000000103 duplicate charge', owner, ['ticket:V1000000103'])
+    const owner = await task('Triage board for shelf labels')
+    const worker = await task('T-100103 duplicate label', owner, ['ticket:T-100103'])
     const leader = `task:${owner}` as const
     await moveBoardCard(owner, worker, { lane: 'waiting-cr', order: [worker] }, { by: HUMAN })
     events = []
@@ -164,7 +164,7 @@ describe('the user vs a session (C11, G10)', () => {
 
   it('accept is the answerer\'s move to the suggested lane, dismiss only forgets it; a session answers as the user would', async () => {
     const owner = await task('Suggestion board')
-    const worker = await task('V1000000104 webhook retries', owner, ['ticket:V1000000104'])
+    const worker = await task('T-100104 lighthouse model', owner, ['ticket:T-100104'])
     const leader = `task:${owner}` as const
     await moveBoardCard(owner, worker, { lane: 'investigating', order: [] }, { by: HUMAN })
     await boardError(() => setBoardCard(owner, worker, { lane: 'mitigating' }, { by: leader }))
@@ -189,7 +189,7 @@ describe('the user vs a session (C11, G10)', () => {
 
   it('a human drag clears a pending suggestion; a refused clear writes nothing', async () => {
     const owner = await task('Drag clears board')
-    const worker = await task('V1000000105 ledger drift', owner, ['ticket:V1000000105'])
+    const worker = await task('T-100105 seed list order', owner, ['ticket:T-100105'])
     const leader = `task:${owner}` as const
     await moveBoardCard(owner, worker, { lane: 'investigating' }, { by: HUMAN })
     await boardError(() => setBoardCard(owner, worker, { lane: 'mitigating' }, { by: leader }))
@@ -206,10 +206,10 @@ describe('the user vs a session (C11, G10)', () => {
 describe('reorder and the move route (C68)', () => {
   it('a same-lane reorder ranks the cards shown there without taking their lane; a session may then move an auto card', async () => {
     const owner = await task('Reorder board')
-    const a = await task('V1000000106 a', owner, ['ticket:V1000000106'])
-    const b = await task('V1000000107 b', owner)
-    const c = await task('V1000000108 c', owner)
-    const done = await task('V1000000109 done one', owner)
+    const a = await task('T-100106 a', owner, ['ticket:T-100106'])
+    const b = await task('T-100107 b', owner)
+    const c = await task('T-100108 c', owner)
+    const done = await task('T-100109 done one', owner)
     await updateTask(done, { phase: 'COMPLETE' })
     // All four TODO with no session show in New; the done one in Resolved is ignored.
     const out = await moveBoardCard(owner, c, { lane: 'new', order: [c, a, 'zzzz-not-a-task', done, b], rank_only: true }, { by: HUMAN })
@@ -229,7 +229,7 @@ describe('reorder and the move route (C68)', () => {
 
   it('a done lane keeps no order, and an unknown lane is 409 lane_not_found with the lanes', async () => {
     const owner = await task('Done order board')
-    const a = await task('V1000000110 a', owner, ['ticket:V1000000110'])
+    const a = await task('T-100110 a', owner, ['ticket:T-100110'])
     const out = await moveBoardCard(owner, a, { lane: 'resolved', order: [a] }, { by: HUMAN })
     expect(out.card).toMatchObject({ lane: 'resolved', lane_by: 'human' })
     expect(out.card.rank).toBeUndefined()
@@ -251,8 +251,8 @@ describe('lanes', () => {
 
   it('deleting a lane clears the lane and rank of its cards in the same write; new lanes get ln- ids', async () => {
     const owner = await task('Lane delete board')
-    const a = await task('V1000000111 a', owner, ['ticket:V1000000111'])
-    const b = await task('V1000000112 b', owner)
+    const a = await task('T-100111 a', owner, ['ticket:T-100111'])
+    const b = await task('T-100112 b', owner)
     await moveBoardCard(owner, a, { lane: 'mitigating', order: [a] }, { by: HUMAN })
     await moveBoardCard(owner, b, { lane: 'investigating', order: [b] }, { by: HUMAN })
     const lanes = (await getBoard(owner))!.lanes!.filter((l) => l.id !== 'mitigating')
@@ -347,21 +347,21 @@ describe('membership and cleanup', () => {
 
 describe('a task added from a lane (C17 server half)', () => {
   it('is a subtask of the owner in its project and folder, tagged, with no session, placed in the lane', async () => {
-    const owner = await task('Add task board', undefined, ['ticket:V1000000139'])
+    const owner = await task('Add task board', undefined, ['ticket:T-100139'])
     const out = await createBoardCardTask(owner, {
-      title: 'V1000000140 checkout latency', lane: 'investigating', tags: ['ticket:V1000000140', 'sev:2'],
+      title: 'T-100140 shelf label order', lane: 'investigating', tags: ['ticket:T-100140', 'sev:2'],
     }, { by: HUMAN })
     expect(out.card).toMatchObject({ lane: 'investigating', lane_by: 'human' })
     expect(out.warning).toBeUndefined()
-    expect(out.task).toMatchObject({ title: 'V1000000140 checkout latency', parent_task_id: owner, project: 'acme' })
-    expect(out.task.tags).toEqual(expect.arrayContaining(['ticket:V1000000140', 'sev:2']))
+    expect(out.task).toMatchObject({ title: 'T-100140 shelf label order', parent_task_id: owner, project: 'acme' })
+    expect(out.task.tags).toEqual(expect.arrayContaining(['ticket:T-100140', 'sev:2']))
     expect(out.task.session_ids ?? []).toEqual([])
     expect((await getBoard(owner))!.cards[out.task.id]).toMatchObject({ lane: 'investigating' })
   })
 
   it('a braked session adds one too: the card is its, a long title is cut with the long form kept, the depth cap holds', async () => {
     const owner = await task('Agent add board')
-    const long = 'Investigate why the checkout latency doubled after the cache change went out on Tuesday night'
+    const long = 'Find out why the oven timer rings twice after the rye order is moved to the second baking tray'
     const out = await createBoardCardTask(owner, { title: long }, { by: `task:${owner}`, braked: true })
     expect(out.card).toMatchObject({ lane: 'todo', lane_by: `task:${owner}` })
     expect(out.task.title.length).toBeLessThanOrEqual(60)
@@ -392,9 +392,9 @@ describe('a task added from a lane (C17 server half)', () => {
 
   it('a ticket: tag on the first task added to a board still on its template keeps the lanes the user added it from', async () => {
     const owner = await task('Fresh general board')
-    await task('Profile the cart service', owner)
+    await task('Repaint the garden shed', owner)
     expect(await getBoard(owner)).toBeNull()
-    const out = await createBoardCardTask(owner, { title: 'Fix login', lane: 'todo', tags: ['ticket:V1000000150'] }, { by: HUMAN })
+    const out = await createBoardCardTask(owner, { title: 'Fix login', lane: 'todo', tags: ['ticket:T-100150'] }, { by: HUMAN })
     expect(out.warning).toBeUndefined()
     expect(out.card).toMatchObject({ lane: 'todo', lane_by: 'human' })
     const board = await getBoard(owner)
@@ -406,7 +406,7 @@ describe('a task added from a lane (C17 server half)', () => {
 describe('the latest event wins after a completion (C12, N16)', () => {
   it('a user moving a completed card back to its old explicit lane puts it there, and a reload agrees', async () => {
     const owner = await task('Latest event board')
-    const a = await task('V1000000120 settled twice', owner, ['ticket:V1000000120'])
+    const a = await task('T-100120 watered twice', owner, ['ticket:T-100120'])
     const first = await moveBoardCard(owner, a, { lane: 'mitigating', order: [a] }, { by: HUMAN })
     await new Promise((r) => setTimeout(r, 15))
     await updateTask(a, { phase: 'COMPLETE' })
@@ -423,7 +423,7 @@ describe('the latest event wins after a completion (C12, N16)', () => {
 
   it('a session writing the lane the user picked keeps the user\'s time, and the lanes 409 says when in words', async () => {
     const owner = await task('Readable time board')
-    const a = await task('V1000000121 picked by the user', owner, ['ticket:V1000000121'])
+    const a = await task('T-100121 picked by the user', owner, ['ticket:T-100121'])
     const picked = await moveBoardCard(owner, a, { lane: 'waiting-cr', order: [a] }, { by: HUMAN })
     await new Promise((r) => setTimeout(r, 15))
     const same = await setBoardCard(owner, a, { lane: 'waiting-cr' }, { by: `task:${owner}` })

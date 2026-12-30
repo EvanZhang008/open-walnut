@@ -1,16 +1,16 @@
 /**
  * The extension's half of the live Browser view, Take over and the task's tab group
  * (packages/browser-extension/src/agent-view.ts, agent-takeover.ts, agent-groups.ts), against a
- * fake browser. Until 2026-11-08 the view lagged well behind the page because each screenshot was
- * slow. The person must also be able to take the tab over when needed, and Chrome must show the
- * task's tabs in a group named after the task.
+ * fake browser. The view must keep up with the page even though a single screenshot is slow. The
+ * person must also be able to take the tab over when needed, and Chrome must show the task's tabs
+ * in a group named after the task.
  *
  *   - one watch starts one stream, which posts each picture at the screen's own pixels (never
  *     shrunk), a repeat without its bytes, and stops when Walnut says nobody watches or the tab went;
  *   - Take over marks the tab the person's, brings its window and tab forward, and every agent
  *     command there is refused until Hand back; another owner's tab is never taken over;
  *   - an agent's tab goes into one group per task per window, named walnut-<task name>: the agent
- *     window's own, and (2026-11-09, Act in tab) one in the person's window for a tab held there,
+ *     window's own, and (Act in tab) one in the person's window for a tab held there,
  *     never folded, left when the agent lets the tab go (more in extension-agent-release.test.ts).
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -279,14 +279,14 @@ describe('Take over', () => {
 describe('the task\'s tab group', () => {
   it('is named walnut-<task name>, short', () => {
     expect(groupTitle('Order printer paper')).toBe('walnut-order-printer-paper')
-    expect(groupTitle('Interview')).toBe('walnut-interview')
+    expect(groupTitle('Seedlings')).toBe('walnut-seedlings')
     expect(groupTitle(undefined)).toBe('walnut-agent')
     expect(groupTitle('  A/B: test, the "checkout" flow!!  ')).toBe('walnut-a-b-test-the-checkout')
     expect([...groupTitle('x'.repeat(80))].length).toBeLessThanOrEqual(32)
     // Exactly at a word's end: nothing lost.
-    expect(groupTitle('Pay the electricity bill now')).toBe('walnut-pay-the-electricity-bill')
-    // Not Latin: kept as written (面试 is a two-character word).
-    expect(groupTitle('面试 prep')).toBe('walnut-面试-prep')
+    expect(groupTitle('Weed the strawberry beds now')).toBe('walnut-weed-the-strawberry-beds')
+    // Not Latin: kept as written (浇花 is a two-character word).
+    expect(groupTitle('浇花 prep')).toBe('walnut-浇花-prep')
   })
 
   it('one group per task per window: the agent window\'s made once, named, reused; a held tab of the person\'s window joins that window\'s own, never folded, and goes back after', async () => {

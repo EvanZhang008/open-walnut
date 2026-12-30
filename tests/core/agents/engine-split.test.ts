@@ -19,9 +19,9 @@ describe('splitBuildersFor (the projects the split shares)', () => {
   });
 
   it('gives a task outside the named projects no entries, matching names case-insensitively', () => {
-    const config = { defaults: { ...split, engine_split_projects: ['Walnut', ' walnut-idea '] } };
+    const config = { defaults: { ...split, engine_split_projects: ['Walnut', ' seed-list '] } };
     expect(splitBuildersFor(config, { project: 'walnut' })).toHaveLength(2);
-    expect(splitBuildersFor(config, { project: 'Walnut-Idea' })).toHaveLength(2);
+    expect(splitBuildersFor(config, { project: 'Seed-List' })).toHaveLength(2);
     expect(splitBuildersFor(config, { project: 'Lighthouse' })).toEqual([]);
     // The Inbox is a project too: not named, not shared.
     expect(splitBuildersFor(config, { project: '' })).toEqual([]);

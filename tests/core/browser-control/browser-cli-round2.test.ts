@@ -69,8 +69,8 @@ describe('status when no browser lets agents in', () => {
   })
 
   it('names a browser that went quiet with agents on, and never asks for the switch then', () => {
-    const line = noBrowserLine({ label: 'Walnut extension (Chrome on Mac)', at: '2026-11-18T03:47:05.000Z', why: 'quiet' })
-    expect(line).toContain('last reached Walnut at 2026-11-18T03:47:05.000Z with agents still on')
+    const line = noBrowserLine({ label: 'Walnut extension (Chrome on Mac)', at: '2030-01-01T12:00:00.000Z', why: 'quiet' })
+    expect(line).toContain('last reached Walnut at 2030-01-01T12:00:00.000Z with agents still on')
     expect(line).not.toMatch(/turn(ed)? (agents )?(on|off)/)
     expect(noBrowserNext({ label: 'x', why: 'quiet' })).toMatch(/never open it yourself/)
     expect(noBrowserNext({ label: 'x', why: 'quiet' })).not.toContain('Let Walnut agents use this browser')

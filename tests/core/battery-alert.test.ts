@@ -3,7 +3,7 @@
  * (src/core/battery.ts).
  *
  * The class guarded here: the Mac stops on a flat battery and nobody was told before. Every shape
- * pmset prints is read right (one case each, so a new shape is one more row), the 2026-12-17 drain
+ * pmset prints is read right (one case each, so a new shape is one more row), a full drain
  * is replayed minute by minute (one letter and both notifications well before 1%), and a loose
  * cable, a restart, a failed send, a jump straight to near empty and the switch off each keep the
  * promise: at most one letter an episode, archived once the Mac is on power.
@@ -25,7 +25,7 @@ import { MAC_BATTERY_LOW, batteryPushWords } from '../../src/core/human-inbox/wa
 const ROOT = path.resolve(__dirname, '../..')
 const ON_BATTERY = "Now drawing from 'Battery Power'\n"
 const ON_AC = "Now drawing from 'AC Power'\n"
-const line = (rest: string) => ` -InternalBattery-0 (id=23461987)\t${rest} present: true\n`
+const line = (rest: string) => ` -InternalBattery-0 (id=10000001)\t${rest} present: true\n`
 
 describe('parsePmsetBatt: every shape pmset prints', () => {
   it.each<[string, string, BatteryReading | null]>([
@@ -39,7 +39,7 @@ describe('parsePmsetBatt: every shape pmset prints', () => {
     ['AC attached, not charging (battery health hold)', ON_AC + line('80%; AC attached; not charging'), { pct: 80, onAc: true, remainingMin: null, charging: false }],
     ['finishing charge', ON_AC + line('98%; finishing charge; 0:05 remaining'), { pct: 98, onAc: true, remainingMin: null, charging: true }],
     ['AC attached on the battery line only', line('80%; AC attached; not charging'), { pct: 80, onAc: true, remainingMin: null, charging: false }],
-    ['a charger too weak for the load (2026-12-21): AC and discharging', ON_AC + line('5%; discharging; (no estimate)'), { pct: 5, onAc: true, remainingMin: null, charging: false }],
+    ['a charger too weak for the load: AC and discharging', ON_AC + line('5%; discharging; (no estimate)'), { pct: 5, onAc: true, remainingMin: null, charging: false }],
     ['a desktop Mac: no battery line', ON_AC, null],
     ['empty output', '', null],
   ])('%s', (_name, stdout, want) => {
@@ -162,10 +162,10 @@ describe('createBatteryAlert', () => {
     expect(fs.existsSync(path.join(dir, 'battery-alert.json'))).toBe(false)
   })
 
-  it('replays 2026-12-19: told at 22% and 9%, still on battery at 2%: near empty it rings every 3 minutes until plugged in', async () => {
+  it('replays a full drain: told at 22% and 9%, still on battery at 2%: near empty it rings every 3 minutes until plugged in', async () => {
     const alert = make()
-    const start = Date.UTC(2026, 11, 19, 2, 30)
-    // What the Mac read that night (its log): 26 minutes left at 22%, 9 minutes at 9%, plugged in at 2%.
+    const start = Date.UTC(2027, 0, 1, 12, 0)
+    // Each row: minute, charge in percent, minutes left as pmset estimates them. The drain ends at 2%.
     const night: Array<[number, number, number | null]> = [
       [0, 23, 28], [2, 22, 26], [6, 19, 22], [10, 15, 17], [14, 11, 12], [15, 10, 10], [16, 9, 9], [18, 6, 5],
       [19, 6, 5], [20, 5, 4], [21, 5, 4], [22, 4, 3], [23, 4, 3], [24, 3, 2], [25, 3, 2], [26, 2, 1], [27, 2, 1],
@@ -338,7 +338,7 @@ describe('createBatteryAlert', () => {
     expect(src).toContain("collapseId: `mac-battery:${n.opKey}:${n.level}${n.weak ? ':weak' : ''}")
   })
 
-  /** The charge the Mac's own power log shows for the night of 2026-12-22, by minutes from 23:00. */
+  /** A slow drain on a weak charger, then a recovery: [minutes from the start, charge in percent]. */
   const NIGHT: Array<[number, number]> = [
     [0, 100], [20, 99], [40, 97], [69, 96], [78, 94], [87, 84], [97, 79], [125, 74], [139, 72], [159, 69], [179, 66],
     [199, 61], [219, 55], [239, 48], [259, 42], [279, 39], [299, 37], [330, 38], [360, 40], [456, 43],
@@ -346,7 +346,7 @@ describe('createBatteryAlert', () => {
   ]
   const nightPct = (m: number) => { let p = NIGHT[0]!; for (const n of NIGHT) if (n[0] <= m) p = n; return p[1] }
 
-  it('replays the night of 2026-12-22: plugged in, "charging", 100% to 37%, a restart every 12 minutes: one letter at 75% or just under, with its watts', async () => {
+  it('replays a slow drain on a weak charger: plugged in, "charging", 100% to 37%, a restart every 12 minutes: one letter at 75% or just under, with its watts', async () => {
     const power = async () => ({ chargerW: 45, usesW: 57 })
     let alert = make({ power })
     const start = clock
@@ -366,7 +366,7 @@ describe('createBatteryAlert', () => {
     expect(letters[0]!.subject).toBe('Your Mac is plugged in, but its battery fell from 100% to 74%')
     expect(letters[0]!.markdown).toContain('gives 45 W at most right now and the Mac uses about 57 W')
     expect(letters[0]!.ring).toBe(true)
-    // About two hours in (01:05), hours before the 37% at 04:00.
+    // About two hours in, long before the charge reaches its lowest point of 37%.
     expect(toldAt).toBeGreaterThanOrEqual(125)
     expect(toldAt).toBeLessThanOrEqual(131)
     // Nothing near empty: no notification through quiet. Charged above 80% again: archived.
@@ -748,7 +748,7 @@ describe('fuzz: random days on and off power keep the promises', () => {
         clock += 60_000
         // Unplug, plug in, a loose cable, a restart, a heavy load: each at random.
         const roll = rand()
-        // A weak charger (2026-12-21): AC, and the charge falls; pmset says not charging, or (falling)
+        // A weak charger: AC, and the charge falls; pmset says not charging, or (falling)
         // still says charging. A plug-in may read "not charging" once before it charges.
         if (r.onAc && roll < 0.01) { r = bat(pct); unplugs++; weakMode = null }
         else if (!r.onAc && roll < 0.004) { r = rand() < 0.3 ? weakAc(pct) : ac(pct); weakMode = null }

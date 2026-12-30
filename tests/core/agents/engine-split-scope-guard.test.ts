@@ -1,7 +1,7 @@
 /**
  * Every start that takes a pick of the engine split reads its entries through splitBuildersFor,
- * which leaves out a task in a project the split does not share (2026-11-10: a lead's org demo in
- * another project was given Codex, though the user meant the split for Walnut's own work). Fails
+ * which leaves out a task in a project the split does not share: a split set up for one project
+ * must not choose the engine (Codex, for example) of a task in another project. Fails
  * on a new caller of pickSplitEngine, or of the unscoped splitBuilders, until it is listed here.
  */
 import { describe, expect, it } from 'vitest';

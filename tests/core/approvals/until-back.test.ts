@@ -1,9 +1,9 @@
 /**
  * An ask of a task or a session stays open until the person answers, while they are away too, with
  * no clock of its own (src/core/approvals/store.ts `untilBack`, only OPEN_MS as a keep limit).
- * 2026-11-26: a $30 payment's ask in the browser expired in 10 minutes twice while the person was
- * away. 2026-11-29: a Git gate's single-use ask expired in 5 minutes while Walnut restarted, and
- * the person never saw it, so single-use asks have no expiry clock either.
+ * A short clock would expire a browser step's ask while the person is away. Single-use asks (a Git
+ * gate's, for one) have no expiry clock either: a restart of Walnut can outlast a short clock
+ * before the person sees the ask.
  * Real store on a temp data dir; nothing reaches a device.
  *
  * The class: every place that asks the person through createApproval (a browser step that buys,
@@ -40,17 +40,17 @@ import { approvalCreatorCalls, argsAt, code, rel, srcFiles } from '../../helpers
 
 const ROOT = path.resolve(__dirname, '../../..')
 const MIN = 60_000
-const requester = { host: 'build-box', taskId: 't-bill', taskTitle: 'Pay the power bill', sessionId: 's-bill' }
-const PAY: Hold = { kind: 'buy', why: '"Pay $30.00" buys or pays', what: 'click button "Pay $30.00"', url: 'https://pay.example.test/bill', sig: 'buy|click button "Pay $30.00"|https://pay.example.test/bill||$30.00', total: '$30.00' }
+const requester = { host: 'build-box', taskId: 't-beds', taskTitle: 'Order the garden seeds', sessionId: 's-beds' }
+const PAY: Hold = { kind: 'buy', why: '"Buy seeds $3.00" buys or pays', what: 'click button "Buy seeds $3.00"', url: 'https://shop.example.test/seeds', sig: 'buy|click button "Buy seeds $3.00"|https://shop.example.test/seeds||$3.00', total: '$3.00' }
 const tap = (id: string, digest: string, decision: 'approve' | 'deny' = 'approve') =>
   answerApproval(id, { decision, digest, device: { name: 'Phone', kind: 'iphone' } })
 
-let t = Date.parse('2026-11-26T16:14:00Z')
+let t = Date.parse('2026-11-05T16:00:00Z')
 const at = (ms: number) => { t += ms; vi.setSystemTime(t) }
 
 beforeEach(async () => {
   vi.useFakeTimers({ toFake: ['Date'] })
-  t = Date.parse('2026-11-26T16:14:00Z')
+  t = Date.parse('2026-11-05T16:00:00Z')
   vi.setSystemTime(t)
   _resetApprovalTimersForTesting()
   _resetOutwardAsksForTesting()
@@ -65,7 +65,7 @@ afterEach(() => { vi.useRealTimers(); _setFenceDepsForTest(null) })
 describe('the store: an ask of a task or a session has no clock of its own', () => {
   it('open OPEN_MS whatever the asker\'s timeout, and says so; untilBack:false keeps its own clock', async () => {
     for (const untilBack of [true, undefined]) {
-      const long = await createApproval({ what: `Pay the bill ${untilBack}`, timeoutMs: 10 * MIN, ...(untilBack ? { untilBack } : {}), requester })
+      const long = await createApproval({ what: `Water the beds ${untilBack}`, timeoutMs: 10 * MIN, ...(untilBack ? { untilBack } : {}), requester })
       expect(long.approval.untilBack).toBe(true)
       expect(Date.parse(long.approval.expiresAt) - t).toBe(OPEN_MS)
     }
@@ -129,7 +129,7 @@ describe('the store: an ask of a task or a session has no clock of its own', () 
 
   it('a task that finished takes back its single-use ask without tripping the retry fence for the next one', async () => {
     await createApproval({ what: 'Push 1', detail: 'sha 1', singleUse: true, timeoutMs: 5 * MIN, untilBack: true, requester })
-    expect(await withdrawTaskAsks('t-bill', 'Its task finished')).toBe(1)
+    expect(await withdrawTaskAsks('t-beds', 'Its task finished')).toBe(1)
     // Nothing he did since: the next task's step still goes to his devices (he is at hand).
     _setFenceDepsForTest({ activity: async () => ({ lastSeenAt: Date.now() - MIN, streaming: false }) })
     const next = await createApproval({ what: 'Push 2', detail: 'sha 2', singleUse: true, timeoutMs: 5 * MIN, untilBack: true, requester: { ...requester, taskId: 't-other', sessionId: 's-other' } })
@@ -139,7 +139,7 @@ describe('the store: an ask of a task or a session has no clock of its own', () 
   it('a held ask of a task goes when its own older single-use ask is all that waits: that one is replaced, never a block', async () => {
     await createApproval({ what: 'Push 1', detail: 'sha 1', singleUse: true, timeoutMs: 5 * MIN, untilBack: true, requester })
     const verdict = await heldSweepDeps(async () => true).verdict()
-    expect(verdict({ requester: { taskId: 't-bill' }, what: 'Push 2' } as unknown as HeldAsk)).toBe('go')
+    expect(verdict({ requester: { taskId: 't-beds' }, what: 'Push 2' } as unknown as HeldAsk)).toBe('go')
     expect(verdict({ requester: { taskId: 't-other' }, what: 'Push 2' } as unknown as HeldAsk)).toBe('wait')
   })
 
@@ -170,7 +170,7 @@ describe('the store: an ask of a task or a session has no clock of its own', () 
   })
 
   it('answered after days away, it is the same ask, and one tap approves it', async () => {
-    const { approval } = await createApproval({ what: 'Pay the bill', timeoutMs: 10 * MIN, untilBack: true, requester })
+    const { approval } = await createApproval({ what: 'Water the beds', timeoutMs: 10 * MIN, untilBack: true, requester })
     at(4 * 24 * 60 * MIN)
     expect((await getApproval(approval.id))?.status).toBe('pending')
     await tap(approval.id, approval.digest)
@@ -178,20 +178,20 @@ describe('the store: an ask of a task or a session has no clock of its own', () 
   })
 
   it('a task that finished, or was deleted, takes back its asks still waiting', async () => {
-    const mine = await createApproval({ what: 'Pay', untilBack: true, requester })
-    const theirs = await createApproval({ what: 'Pay', untilBack: true, requester: { ...requester, taskId: 't-other', sessionId: 's-other' } })
-    const done = { name: EventNames.TASK_PHASE_CHANGED, data: { task: { id: 't-bill' }, oldPhase: 'IN_PROGRESS', newPhase: 'COMPLETE' } }
-    expect(taskDoneOf(done)).toBe('t-bill')
+    const mine = await createApproval({ what: 'Order', untilBack: true, requester })
+    const theirs = await createApproval({ what: 'Order', untilBack: true, requester: { ...requester, taskId: 't-other', sessionId: 's-other' } })
+    const done = { name: EventNames.TASK_PHASE_CHANGED, data: { task: { id: 't-beds' }, oldPhase: 'IN_PROGRESS', newPhase: 'COMPLETE' } }
+    expect(taskDoneOf(done)).toBe('t-beds')
     expect(taskDoneOf({ ...done, data: { ...done.data, oldPhase: 'COMPLETE' } })).toBeNull()
     expect(taskDoneOf({ ...done, data: { ...done.data, newPhase: 'NEED_ACTION' } })).toBeNull()
     expect(taskDoneOf({ name: EventNames.TASK_DELETED, data: { task: { id: 't-x' } } })).toBe('t-x')
-    expect(await withdrawTaskAsks('t-bill', 'Its task finished')).toBe(1)
+    expect(await withdrawTaskAsks('t-beds', 'Its task finished')).toBe(1)
     expect(await getApproval(mine.approval.id)).toMatchObject({ status: 'canceled', canceledReason: 'Its task finished' })
     expect((await getApproval(theirs.approval.id))?.status).toBe('pending')
   })
 
   it('it runs out only at its keep limit, and the asker is told not to ask again by itself', async () => {
-    const { approval } = await createApproval({ what: 'Pay the bill', timeoutMs: 10 * MIN, untilBack: true, requester })
+    const { approval } = await createApproval({ what: 'Water the beds', timeoutMs: 10 * MIN, untilBack: true, requester })
     at(OPEN_MS - MIN)
     expect((await getApproval(approval.id))?.status).toBe('pending')
     at(2 * MIN)
@@ -203,7 +203,7 @@ describe('the store: an ask of a task or a session has no clock of its own', () 
   })
 
   it('approved: Walnut\'s own ask says to make the same call again; a script\'s ask says to run its command again as it was', async () => {
-    const own = await createApproval({ what: 'Pay', detail: 'The task wants to pay.', detailRole: 'summary', timeoutMs: 10 * MIN, untilBack: true, requester })
+    const own = await createApproval({ what: 'Order', detail: 'The task wants to pay.', detailRole: 'summary', timeoutMs: 10 * MIN, untilBack: true, requester })
     await tap(own.approval.id, own.approval.digest)
     expect(askerNoticeFor((await getApproval(own.approval.id))!)?.body).toMatch(new RegExp(`request "${own.approval.id}"[^]*password_wait[^]*locked_note_wait`))
     const script = await createApproval({ what: 'Deploy', detail: 'diff', timeoutMs: 10 * MIN, untilBack: true, requester })
@@ -254,7 +254,7 @@ describe('walnut approve: a run that stops waiting leaves the ask open, and the 
     const io = { say: (l: string) => { says.push(l) }, out: () => undefined, sleep: async () => undefined, tokenDir: dir, now: () => (clock += 20_000) }
     return { dir, says, names, io, done: () => fs.rmSync(dir, { recursive: true, force: true }) }
   }
-  const args = { what: 'Publish', timeoutMs: 60_000, json: false, askerSession: 's-bill' }
+  const args = { what: 'Publish', timeoutMs: 60_000, json: false, askerSession: 's-beds' }
   const answered = (ms: number, decision = 'approve') => ({ decision, mode: 'tap', at: new Date(ms).toISOString(), device: { name: 'Phone', kind: 'iphone' } })
 
   // 2026-12-11: the leader went silent while a push's ask waited on it. The host's own server
@@ -476,7 +476,7 @@ describe('the words the asking agent reads', () => {
 })
 
 describe('the browser\'s asks keep a long ask, one per step, past their old 10 minutes', () => {
-  const owner = 'task:t-bill'
+  const owner = 'task:t-beds'
   const args = (ref: string) => ({ ref })
 
   it('Pay: open until answered; the same button after 11 minutes (a new ref, another tab) is the same ask; one tap lets it through', async () => {
@@ -509,9 +509,9 @@ describe('the browser\'s asks keep a long ask, one per step, past their old 10 m
     expect(settled.filter((s) => s.status === 'rejected').map((s) => ((s as PromiseRejectedResult).reason as { code?: string }).code)).toEqual(['no_such_request', 'no_such_request'])
   })
 
-  it('another page (another invoice) is another ask; a yes nobody took within TAKE_MS is not spent later', async () => {
+  it('another page (another seed list) is another ask; a yes nobody took within TAKE_MS is not spent later', async () => {
     const first = await askOutward({ owner, tab: 7, action: 'click', args: args('e12'), hold: PAY, requester })
-    const other = await askOutward({ owner, tab: 8, action: 'click', args: args('e12'), hold: { ...PAY, url: 'https://pay.example.test/bill?invoice=2' }, requester })
+    const other = await askOutward({ owner, tab: 8, action: 'click', args: args('e12'), hold: { ...PAY, url: 'https://shop.example.test/seeds?list=2' }, requester })
     expect(other.request).not.toBe(first.request)
     const id = String(first.request)
     await tap(id, (await getApproval(id))!.digest)
@@ -529,15 +529,15 @@ describe('the browser\'s asks keep a long ask, one per step, past their old 10 m
   })
 
   it('a new sign-in and an upload: the same ask after 11 minutes', async () => {
-    const scope = { owner, device: 'mac', tab: 7, site: 'pay.example.test' }
+    const scope = { owner, device: 'mac', tab: 7, site: 'shop.example.test' }
     const s1 = await askFreshSignIn({ ...scope, theirs: [{ id: 3 }], requester })
     expect(s1).toMatchObject({ untilBack: true })
     at(11 * MIN)
     expect((await askFreshSignIn({ ...scope, theirs: [{ id: 3 }], requester })).request).toBe(s1.request)
-    const u1 = await askUpload({ taskId: 't-bill', paths: ['/Users/someone/bill.pdf'], site: 'pay.example.test', requester })
+    const u1 = await askUpload({ taskId: 't-beds', paths: ['/Users/someone/seeds.pdf'], site: 'shop.example.test', requester })
     expect(u1.end.untilBack).toBe(true)
     at(11 * MIN)
-    expect(await askUpload({ taskId: 't-bill', paths: ['/Users/someone/bill.pdf'], site: 'pay.example.test', requester })).toMatchObject({ id: u1.id, reused: true })
+    expect(await askUpload({ taskId: 't-beds', paths: ['/Users/someone/seeds.pdf'], site: 'shop.example.test', requester })).toMatchObject({ id: u1.id, reused: true })
   })
 })
 

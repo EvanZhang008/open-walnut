@@ -217,8 +217,8 @@ describe('a task\'s tabs for its Browser view', () => {
   })
 
   it('a restarted server learns the tabs and their titles back from the next report', async () => {
-    await hub.poll({ ...info(), tabs: [{ id: 9, owner, url: 'https://bank.example.test/', title: 'Bank', window: 'person' }] }, 10)
-    expect(hub.viewOf(owner).tabs).toMatchObject([{ tab: 9, title: 'Bank', window: 'person', url: 'https://bank.example.test/' }])
+    await hub.poll({ ...info(), tabs: [{ id: 9, owner, url: 'https://library.example.test/', title: 'Library', window: 'person' }] }, 10)
+    expect(hub.viewOf(owner).tabs).toMatchObject([{ tab: 9, title: 'Library', window: 'person', url: 'https://library.example.test/' }])
   })
 
   it('says why the last tab went: closed, given back, stopped, gone from the report, the browser left', async () => {

@@ -204,16 +204,16 @@ describe('projects', () => {
 
   it('card text: trimmed, kept by later writes, "" clears; latest_at moves only when latest does; text alone keeps a project', async () => {
     const first = await setBoardProject(T, 'cause-a', {
-      title: 'Bus race', summary: '  A teardown deletes its own bus. ', latest: 'Fix in review.', next: 'Deploy Monday.', waiting: '3 CRs', meta: '6 tickets',
+      title: 'Shelf labels', summary: '  The returns box hides its own label. ', latest: 'Labels are printed.', next: 'Paint the shelf.', waiting: '3 labels', meta: '6 shelves',
     }, { by: 'task:lead' })
-    expect(first).toMatchObject({ summary: 'A teardown deletes its own bus.', latest: 'Fix in review.', next: 'Deploy Monday.', waiting: '3 CRs', meta: '6 tickets' })
+    expect(first).toMatchObject({ summary: 'The returns box hides its own label.', latest: 'Labels are printed.', next: 'Paint the shelf.', waiting: '3 labels', meta: '6 shelves' })
     expect(first!.latest_at).toBe(first!.updated_at)
     await new Promise((r) => setTimeout(r, 5))
     // Another field, or the same latest again: the stamp stays.
-    const same = await setBoardProject(T, 'cause-a', { status: 'wait', latest: 'Fix in review.' }, { by: 'task:lead' })
-    expect(same).toMatchObject({ status: 'wait', summary: 'A teardown deletes its own bus.', latest_at: first!.latest_at })
+    const same = await setBoardProject(T, 'cause-a', { status: 'wait', latest: 'Labels are printed.' }, { by: 'task:lead' })
+    expect(same).toMatchObject({ status: 'wait', summary: 'The returns box hides its own label.', latest_at: first!.latest_at })
     await new Promise((r) => setTimeout(r, 5))
-    const moved = await setBoardProject(T, 'cause-a', { latest: 'Deployed to gamma.' }, { by: 'task:lead' })
+    const moved = await setBoardProject(T, 'cause-a', { latest: 'Labels are on the shelf.' }, { by: 'task:lead' })
     expect(moved!.latest_at).not.toBe(first!.latest_at)
     expect(moved!.latest_at).toBe(moved!.updated_at)
     const cleared = await setBoardProject(T, 'cause-a', { latest: '', next: null, waiting: '' }, { by: 'task:lead' })
@@ -221,9 +221,9 @@ describe('projects', () => {
     expect(cleared).not.toHaveProperty('latest_at')
     expect(cleared).not.toHaveProperty('next')
     expect(cleared).not.toHaveProperty('waiting')
-    expect(cleared).toMatchObject({ summary: 'A teardown deletes its own bus.', meta: '6 tickets' })
+    expect(cleared).toMatchObject({ summary: 'The returns box hides its own label.', meta: '6 shelves' })
     // Text alone is a project; with the text gone too it is removed.
-    expect(await setBoardProject(T, 'cause-a', { title: '', status: '' }, { by: 'task:lead' })).toMatchObject({ summary: 'A teardown deletes its own bus.' })
+    expect(await setBoardProject(T, 'cause-a', { title: '', status: '' }, { by: 'task:lead' })).toMatchObject({ summary: 'The returns box hides its own label.' })
     expect(await setBoardProject(T, 'cause-a', { summary: '', meta: '' }, { by: 'task:lead' })).toBeNull()
     // Too long, or not a string: refused, nothing written.
     const before = await rawFile()
@@ -297,9 +297,9 @@ describe('projects', () => {
 describe('threadHeading', () => {
   it('names a thread the page shows by its title, and a project\'s own thread by the project', async () => {
     const html = '<walnut-thread id="t1" title="Cache talk"></walnut-thread>'
-    const projects = { 'cause-a': { title: 'Bus race' }, 'cause-c': {} }
+    const projects = { 'cause-a': { title: 'Shelf labels' }, 'cause-c': {} }
     expect(await threadHeading(html, 't1', projects)).toBe('Board thread "Cache talk"')
-    expect(await threadHeading(html, 'cause-a', projects)).toBe('Board project "Bus race" (thread cause-a)')
+    expect(await threadHeading(html, 'cause-a', projects)).toBe('Board project "Shelf labels" (thread cause-a)')
     expect(await threadHeading(html, 'cause-c', projects)).toBe('Board project "cause-c" (thread cause-c)')
     expect(await threadHeading(html, 'cause-b', projects)).toBe('Board thread "cause-b"')
     expect(await threadHeading(html, 'cause-a')).toBe('Board thread "cause-a"')

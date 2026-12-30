@@ -1,11 +1,11 @@
 /**
  * Walnut's agent window stays visible to the person and never takes focus
- * (packages/browser-extension/src/agent-window.ts; 2026-11-07: an old relay's agent window was
- * always minimized, and a session signed in to the person's bank there without him seeing it).
+ * (packages/browser-extension/src/agent-window.ts): in a minimized window a session could act on
+ * a signed-in site without the person seeing it.
  * The window is made unfocused and in no minimized state, a second tab opens in it without
  * raising it, and which window a tab is in goes into the answers. Every tab opens blank and is
- * muted before its page loads (2026-10-29: an agent's page played video with sound in the person's
- * meeting). A resize sizes the agent window alone, never the person's, and only its size. A scan
+ * muted before its page loads, so a page that plays media never makes sound the person did not
+ * ask for. A resize sizes the agent window alone, never the person's, and only its size. A scan
  * of the extension's agent code keeps any minimize or focus of a window out of it.
  */
 import { describe, expect, it } from 'vitest'

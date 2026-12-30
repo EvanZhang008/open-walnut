@@ -22,7 +22,7 @@ describe('matter keys', () => {
 
   it('finds a known key as a whole token in any language, never inside a longer id or a plain word', () => {
     const known = new Set(['tkt-1101', 'alm-2203'])
-    // "New high-severity ticket **TKT-1101** (confirmed)".
+    // "New **TKT-1101** (confirmed)" in Chinese.
     expect(matterKeysInText('\u65b0 **TKT-1101**\uff08\u5df2\u786e\u8ba4\uff09', known)).toEqual(['tkt-1101'])
     expect(matterKeysInText('See TKT-11011 and xTKT-1101', known)).toEqual([])
     expect(matterKeysInText('Alarm ALM-2203.', known)).toEqual(['alm-2203'])
@@ -30,8 +30,8 @@ describe('matter keys', () => {
   })
 
   it("an ask's matter is its task's own keys plus what its words name; a task's id names it", () => {
-    const index = matterIndex([task('mwmerk-b675', ['ticket:TKT-1101']), task('lead-1234', ['ticket:TKT-1001']), task('done-9999', ['ticket:TKT-1777'], { phase: 'COMPLETE' } as Partial<Task>)])
-    expect([...askMatter('lead-1234', 'Who deletes it? Reply in mwmerk-b675', index)].sort()).toEqual(['lead-1234', 'mwmerk-b675', 'tkt-1001'])
+    const index = matterIndex([task('rowing-b002', ['ticket:TKT-1101']), task('lead-1234', ['ticket:TKT-1001']), task('done-9999', ['ticket:TKT-1777'], { phase: 'COMPLETE' } as Partial<Task>)])
+    expect([...askMatter('lead-1234', 'Who deletes it? Reply in rowing-b002', index)].sort()).toEqual(['lead-1234', 'rowing-b002', 'tkt-1001'])
     // A finished task's ticket is still a word to look for (its result is news), a plain word never.
     expect([...askMatter('lead-1234', 'About TKT-1777', index)]).toContain('tkt-1777')
     expect([...askMatter('lead-1234', 'About the record', index)]).toEqual(['tkt-1001', 'lead-1234'])
@@ -70,11 +70,11 @@ describe('matterReportsOf: another team\'s latest word on the matter', () => {
     expect(matterReportsOf('ask-0001', keys, all, index(all).own, now)).toEqual([])
   })
 
-  // 2026-12-20: a VP's daily reflection line was read as its news on the one ticket its task is tagged with.
+  // A lead's general status line is not news on the one ticket its task is tagged with.
   it('a lead\'s line counts only when it names the matter; a task of its own speaks of its matter', () => {
     const keys = new Set(['tkt-1800'])
     const below = task('sub-0001', [], { project: 'B', parent_task_id: 'rep-0001' } as Partial<Task>)
-    let all = [asker, reporter({ user_status: { state: 'working', now: 'The daily reflection is written', at } as never }), below]
+    let all = [asker, reporter({ user_status: { state: 'working', now: 'The seed list is written', at } as never }), below]
     expect(matterReportsOf('ask-0001', keys, all, index(all).own, now)).toEqual([])
     all = [asker, reporter({ user_status: { state: 'working', now: 'TKT-1800 switched back', at } as never }), below]
     expect(matterReportsOf('ask-0001', keys, all, index(all).own, now).map((r) => r.said)).toEqual(['TKT-1800 switched back'])

@@ -30,7 +30,7 @@ const HOME = {
   tabs: [{ label: 'All', count: '128', on: true }, { label: 'Focus', count: '12' }],
   heading: 'Needs you (5)',
   rows: [
-    { title: 'Rotate the expired API key on Lab Accounts', meta: 'Ops', line: 'Decide: Rotate now or wait for the release?', time: '6m', needs: true },
+    { title: 'Repaint the garden shed by the seed beds', meta: 'Garden', line: 'Decide: Paint now or wait for dry weather?', time: '6m', needs: true },
     { title: 'Ship the extension first page', meta: 'Walnut', line: '', time: 'now', needs: false },
   ],
 }
@@ -56,10 +56,10 @@ describe('the first page\'s words, kept', () => {
 
   it('keeps them, and the page the view is on, only while a Walnut is connected', async () => {
     await keepHomeSnap(HOME, 10)
-    await keepMode('task', 'Rotate the expired API key', 11)
+    await keepMode('task', 'Repaint the garden shed', 11)
     let back = await homeOf(20)
     expect(back.home?.rows[0].title).toBe(HOME.rows[0].title)
-    expect(back.mode).toEqual({ mode: 'task', title: 'Rotate the expired API key', at: 11 })
+    expect(back.mode).toEqual({ mode: 'task', title: 'Repaint the garden shed', at: 11 })
     await keepMode('home', 'ignored', 12)
     back = await homeOf(20)
     expect(back.mode).toEqual({ mode: 'home', at: 12 })
@@ -83,7 +83,7 @@ describe('the drawing of the first page', () => {
   const box = () => document.createElement('div')
 
   it('has the view\'s places (design C): the header with the relay and the key, the tabs, the rows, New task docked last', () => {
-    const el = drawHomeLook({ surface: 'panel', home: { at: 1, ...HOME }, page: { title: 'Lab Accounts', host: 'accounts.example.test' }, locked: true, relay: 'tab', settings: false }, box())
+    const el = drawHomeLook({ surface: 'panel', home: { at: 1, ...HOME }, page: { title: 'Seed List', host: 'garden.example.test' }, locked: true, relay: 'tab', settings: false }, box())
     expect(el.dataset.look).toBe('home')
     expect(el.querySelector('[data-testid="panel-snap-relay"]')?.textContent).toBe('Agent in tab')
     expect(el.querySelector('[data-testid="panel-snap-locked"]')).not.toBeNull()
@@ -91,7 +91,7 @@ describe('the drawing of the first page', () => {
     // Docked on one line: "This page" (its title on hover) and send; Act in this tab only once it grows.
     const chip = el.querySelector('[data-testid="panel-snap-page"]')!
     expect(chip.textContent).toContain('This page')
-    expect(chip.getAttribute('title')).toBe('Walnut reads this page with your next message: Lab Accounts · accounts.example.test')
+    expect(chip.getAttribute('title')).toBe('Walnut reads this page with your next message: Seed List · garden.example.test')
     expect(el.querySelector('.look-home-act')).toBeNull()
     expect(el.querySelector('.look-home-composer.is-docked .look-send')).not.toBeNull()
     const order = [...el.children].map((c) => c.className.split(' ')[0])
@@ -101,7 +101,7 @@ describe('the drawing of the first page', () => {
     const rows = el.querySelectorAll('.look-home-row')
     expect(rows).toHaveLength(2)
     expect(rows[0].querySelector('.look-dot.is-needs')).not.toBeNull()
-    expect(rows[0].textContent).toContain('Decide: Rotate now or wait for the release?')
+    expect(rows[0].textContent).toContain('Decide: Paint now or wait for dry weather?')
   })
 
   it('says the same words as the view', () => {
@@ -127,10 +127,10 @@ describe('the drawing of the first page', () => {
   })
 
   it('a task opened there draws its Back and title', () => {
-    const el = drawTaskLook({ title: 'Rotate the expired API key', locked: true }, box())
+    const el = drawTaskLook({ title: 'Repaint the garden shed', locked: true }, box())
     expect(el.dataset.look).toBe('task')
     expect(el.querySelector('.look-home-back')?.textContent).toBe('Back')
-    expect(el.querySelector('[data-testid="panel-snap-title"]')?.textContent).toBe('Rotate the expired API key')
+    expect(el.querySelector('[data-testid="panel-snap-title"]')?.textContent).toBe('Repaint the garden shed')
     expect(el.querySelector('[data-testid="panel-snap-placeholder"]')?.textContent).toBe('Ask a follow-up…')
   })
 

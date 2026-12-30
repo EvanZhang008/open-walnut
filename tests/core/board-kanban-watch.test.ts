@@ -54,7 +54,7 @@ beforeAll(async () => {
     const d = e.data as Record<string, unknown>
     if (d.kind === 'card') cardEvents.push(d)
   }, { global: true, interest: [EventNames.BOARD_CHANGED] })
-  owner = await task('Payments resolver group', undefined, ['ticket:V1000000200'])
+  owner = await task('Village library shelves', undefined, ['ticket:T-100200'])
   await setBoardHtml(owner, '<h1>Team page</h1>', { by: 'human' })
 })
 
@@ -68,7 +68,7 @@ beforeEach(() => { cardEvents = [] })
 
 describe('lane_auto (4.2 table)', () => {
   it('walks todo, active, wait, active, done, active, and never moves on NEED_ACTION, idle or a turn end (C56)', async () => {
-    const id = await task('V1000000201 refund stuck', owner, ['ticket:V1000000201'])
+    const id = await task('T-100201 returns box stuck', owner, ['ticket:T-100201'])
     await settle()
     expect((await card(owner, id)).lane_auto?.lane).toBe('new')
     const sid = 'aaaaaaaa-0000-0000-0000-000000000201'
@@ -112,7 +112,7 @@ describe('lane_auto (4.2 table)', () => {
 
 describe('handed_back_at, worker_summary_at and output_at', () => {
   it('handed_back_at only when the worker\'s own session sets NEED_ACTION', async () => {
-    const id = await task('V1000000202 ledger drift', owner)
+    const id = await task('T-100202 shelf labels faded', owner)
     const own = 'aaaaaaaa-0000-0000-0000-000000000202'
     const leaderSid = 'aaaaaaaa-0000-0000-0000-000000000299'
     await linkSessionSlot(id, own, 'exec')
@@ -133,7 +133,7 @@ describe('handed_back_at, worker_summary_at and output_at', () => {
   })
 
   it('worker_summary_at on a summary change; output_at only when a turn ends with a changed summary', async () => {
-    const id = await task('V1000000203 webhook retries', owner)
+    const id = await task('T-100203 oven timer repeats', owner)
     const sid = 'aaaaaaaa-0000-0000-0000-000000000203'
     await linkSessionSlot(id, sid, 'exec')
     status(sid, id, 'running')
@@ -145,7 +145,7 @@ describe('handed_back_at, worker_summary_at and output_at', () => {
     status(sid, id, 'idle')
     status(sid, id, 'running')
     await settle()
-    await updateSummary(id, 'Retries pile up after the partner timeout; a backoff fix is in review.')
+    await updateSummary(id, 'The oven timer rings twice after a reset; a longer pause is being tried.')
     await settle()
     const mid = await card(owner, id)
     expect(mid.worker_summary_at).toMatch(/^\d{4}-/)
@@ -155,7 +155,7 @@ describe('handed_back_at, worker_summary_at and output_at', () => {
     const after = await card(owner, id)
     expect(after.output_at).toMatch(/^\d{4}-/)
     expect(after.worker_summary_at).toBe(mid.worker_summary_at)
-    await updateTask(id, { title: 'V1000000203 webhook retries again' })
+    await updateTask(id, { title: 'T-100203 oven timer repeats again' })
     await settle()
     expect((await card(owner, id)).worker_summary_at).toBe(mid.worker_summary_at)
   })
@@ -175,8 +175,8 @@ describe('handed_back_at, worker_summary_at and output_at', () => {
   })
 
   it('C57: a hand back reaches a top-level leader with no board file yet (it gets one); a nested leader under a board never gets its own', async () => {
-    const bare = await task('Payments resolver group, no page yet')
-    const kid = await task('V1000000203 wallet top up error', bare)
+    const bare = await task('Village library shelves, no board yet')
+    const kid = await task('T-100203 seed list out of order', bare)
     const own = 'aaaaaaaa-0000-0000-0000-000000000203'
     await linkSessionSlot(kid, own, 'exec')
     await updateTask(kid, { phase: 'IN_PROGRESS' })
@@ -192,7 +192,7 @@ describe('handed_back_at, worker_summary_at and output_at', () => {
     expect(cardEvents.some((e) => e.taskId === bare && e.task === kid)).toBe(true)
     // A leader nested under `owner` (which has a board): its worker's hand back creates nothing.
     const mid = await task('Nested leader', owner)
-    const deep = await task('V1000000204 nested worker', mid)
+    const deep = await task('T-100204 nested worker', mid)
     const deepSid = 'aaaaaaaa-0000-0000-0000-000000000204'
     await linkSessionSlot(deep, deepSid, 'exec')
     await updateTask(deep, { phase: 'IN_PROGRESS' })

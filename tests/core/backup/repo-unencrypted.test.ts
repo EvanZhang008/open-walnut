@@ -1,5 +1,5 @@
 /**
- * Unencrypted backups (encryption off, the default since 2026-11-19; repo-mode.ts) on
+ * Unencrypted backups (encryption off, the default; repo-mode.ts) on
  * real stores, and both kinds side by side at one destination: a switch either way
  * starts (or goes back to) the other repository, and every backup made before stays
  * restorable. Encryption is opt-in.
@@ -49,7 +49,7 @@ beforeEach(async () => {
   await fsp.mkdir(home);
   video = randomBytes(200_000);
   await write('auth.json', JSON.stringify({ secret: 'token-123' }));
-  await write('notes/日记/run.md', '# Run\n\nRan 5 km.\n'.repeat(100));
+  await write('notes/花园/bed.md', '# Bed\n\nBed 5 ok.\n'.repeat(100));
   await write('notes/_attachment/clip.mp4', video);
 });
 
@@ -140,7 +140,7 @@ describe.each(stores)('unencrypted backups on %s', (_name, make) => {
       const target = path.join(root, 'restored');
       const r = await restoreEncryptedBackup(plainCfg(), { dataDir: home, store, snapshotId: 'latest', targetDir: target });
       expect(r.restoredFiles).toBe(second.fileCount);
-      for (const f of ['auth.json', 'notes/日记/run.md', 'notes/_attachment/clip.mp4']) {
+      for (const f of ['auth.json', 'notes/花园/bed.md', 'notes/_attachment/clip.mp4']) {
         expect((await fsp.readFile(path.join(target, f))).equals(await fsp.readFile(path.join(home, f))), f).toBe(true);
       }
       const listing = await listEncryptedBackups(plainCfg(), { dataDir: home, store });
@@ -163,7 +163,7 @@ describe('both kinds at one destination', () => {
     expect(key).toMatch(/^WB1-/);
     const encObjects = (await store.list('')).filter((o) => !o.key.startsWith(PLAIN_ROOT));
 
-    await write('notes/日记/run.md', '# Run\n\nRan 7 km.\n');
+    await write('notes/花园/bed.md', '# Bed\n\nBed 7 ok.\n');
     const plain1 = await runEncryptedBackup(plainCfg({ recovery_key_saved_at: '2026-11-19T00:00:00Z', encrypt: false }), { dataDir: home, store });
     // The unencrypted run and its prune left the encrypted repository exactly as it was.
     const encAfter = (await store.list('')).filter((o) => !o.key.startsWith(PLAIN_ROOT));
@@ -182,7 +182,7 @@ describe('both kinds at one destination', () => {
     expect(left).toHaveLength(1);
     expect(left[0].id).not.toBe(plain1.snapshotId);
     // plain1 restores no more (forgotten); the test below needs one: make it again.
-    await write('notes/日记/run.md', '# Run\n\nRan 7 km.\n');
+    await write('notes/花园/bed.md', '# Bed\n\nBed 7 ok.\n');
     const plain2 = await runEncryptedBackup(plainCfg({ encrypt: false }), { dataDir: home, store });
 
     const asPlain = await listEncryptedBackups(plainCfg(), { dataDir: home, store });
@@ -201,10 +201,10 @@ describe('both kinds at one destination', () => {
     // Each restores by id whichever kind is set now.
     const oldEnc = path.join(root, 'old-enc');
     await restoreEncryptedBackup(plainCfg(), { dataDir: home, store, snapshotId: enc1.snapshotId, targetDir: oldEnc });
-    expect(await fsp.readFile(path.join(oldEnc, 'notes/日记/run.md'), 'utf8')).toContain('Ran 5 km');
+    expect(await fsp.readFile(path.join(oldEnc, 'notes/花园/bed.md'), 'utf8')).toContain('Bed 5 ok');
     const oldPlain = path.join(root, 'old-plain');
     await restoreEncryptedBackup(encCfg(), { dataDir: home, store, snapshotId: plain2.snapshotId, targetDir: oldPlain });
-    expect(await fsp.readFile(path.join(oldPlain, 'notes/日记/run.md'), 'utf8')).toContain('Ran 7 km');
+    expect(await fsp.readFile(path.join(oldPlain, 'notes/花园/bed.md'), 'utf8')).toContain('Bed 7 ok');
 
     // 'latest' is the newest of both kinds, whichever is set: here the encrypted enc2.
     const latest = path.join(root, 'latest');

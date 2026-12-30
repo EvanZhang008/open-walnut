@@ -1,11 +1,11 @@
 /**
  * The agent window stops being Walnut's the moment the person uses it (agent-window-own.ts).
- * 2026-11-17, the user's Chrome: the agent window had become his main window (26 tabs of his own,
- * his New Tabs and links in it), and every agent step put an agent's tab or the "Walnut agent
- * window" page in front of it while he was in another app, so it kept jumping in front of him.
- * Here: what counts as his tab, the window given up once (Walnut's page closed, the agents' tabs
- * moved to a new window behind his, his own tabs untouched), and that no front tab of his window
- * changes afterwards (frontInWindow, the fold, a new open).
+ * A person can browse in the agent window (New Tabs, links). If it stayed Walnut's, every agent
+ * step would put an agent's tab or the "Walnut agent window" page in front of the person's tabs,
+ * and the window could jump forward while another app is in use.
+ * Here: what counts as a person's tab, the window given up once (Walnut's page closed, the agents'
+ * tabs moved to a new window behind it, the person's tabs untouched), and that no front tab of the
+ * person's window changes afterwards (frontInWindow, the fold, a new open).
  */
 import { beforeEach, describe, expect, it } from 'vitest'
 import { _resetOwnForTesting, isPersonsTab, noteAgentTabMaking, ownAgentWindow, setScreenSharing } from '../../../packages/browser-extension/src/agent-window-own'

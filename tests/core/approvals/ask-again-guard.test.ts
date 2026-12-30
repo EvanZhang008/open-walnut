@@ -1,7 +1,7 @@
 /**
  * Class guard: an ask whose answer is lost on the way is asked once (2026-12-02: a Git push's
  * single-use ask was made, the server's own call to its API gave up on the answer after 10.9 s, the
- * asker asked anew, and the person approved the same push twice: apr-KsFfHTKFbmCX, apr-WxG0HfGNfLuo).
+ * asker asked anew, and the person approved the same push twice: apr-aaaaaaaa0064, apr-aaaaaaaa0063).
  * Each half of the fix is enumerated from the source, so a new member fails here:
  *
  *  1. Every place that makes an ask through the approvals store either keys it by the asking

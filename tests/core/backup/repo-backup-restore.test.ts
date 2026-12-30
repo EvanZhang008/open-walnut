@@ -45,7 +45,7 @@ async function write(rel: string, body: string | Buffer, mtime?: Date): Promise<
 async function seedHome(): Promise<void> {
   await write('config.yaml', 'backup:\n  enabled: true\n');
   await write('auth.json', JSON.stringify({ secret: 'token-123' }));
-  await write('notes/日记/2026-11-04 晨跑.md', '# 晨跑\n\nRan 5 km.\n'.repeat(200));
+  await write('notes/花园/2026-01-01 浇花.md', '# 浇花\n\nWatered 5 beds.\n'.repeat(200));
   await write('notes/empty.md', '');
   await write('notes/_attachment/video.mp4', randomBytes(3 * 1024 * 1024 + 17));
   await write('notes/big-log.txt', 'line of a log that compresses well\n'.repeat(150_000));
@@ -112,7 +112,7 @@ describe.each(stores)('encrypted backup on %s', (_name, make) => {
       for (const o of objs.filter((x) => x.key !== REPO_CONFIG_KEY)) {
         const body = await store.get(o.key);
         expect(body.includes(Buffer.from('token-123'))).toBe(false);
-        expect(body.includes(Buffer.from('晨跑'))).toBe(false);
+        expect(body.includes(Buffer.from('浇花'))).toBe(false);
         expect(body.includes(Buffer.from('line of a log'))).toBe(false);
       }
       if (fake) expect(fake.requests.some((r) => r.startsWith('GET /b/walnut-backup/'))).toBe(true);
@@ -123,7 +123,7 @@ describe.each(stores)('encrypted backup on %s', (_name, make) => {
       expect(second.uploadedBytes).toBeLessThan(first.uploadedBytes / 10);
 
       // Change one note: only that note's chunk is new.
-      await write('notes/日记/2026-11-04 晨跑.md', '# 晨跑\n\nRan 7 km today.\n');
+      await write('notes/花园/2026-01-01 浇花.md', '# 浇花\n\nWatered 7 beds today.\n');
       const third = await runRepoBackup(store, raw, { dataDir: home, writer: A });
       expect(third.changedFiles).toBeLessThanOrEqual(2);
 
@@ -135,7 +135,7 @@ describe.each(stores)('encrypted backup on %s', (_name, make) => {
       expect((await fsp.stat(path.join(target, 'notes'))).mode & 0o777).toBe(0o700);
       const restored = await listFiles(target);
       expect(restored).toContain('tasks/tasks.sqlite');
-      expect(restored).toContain('notes/日记/2026-11-04 晨跑.md');
+      expect(restored).toContain('notes/花园/2026-01-01 浇花.md');
       expect(restored).toContain('notes/empty.md');
       expect(restored.some((f) => f.startsWith('cache/') || f.startsWith('tmp/') || f.startsWith('health/'))).toBe(false);
       for (const f of restored.filter((x) => !x.endsWith('.sqlite'))) {
@@ -154,7 +154,7 @@ describe.each(stores)('encrypted backup on %s', (_name, make) => {
       expect(snapshots).toHaveLength(3);
       const old = path.join(root, 'restored-old');
       await restoreRepoSnapshot(store, raw, old, { snapshotId: snapshots[2].id });
-      expect((await fsp.readFile(path.join(old, 'notes/日记/2026-11-04 晨跑.md'), 'utf8'))).toContain('Ran 5 km');
+      expect((await fsp.readFile(path.join(old, 'notes/花园/2026-01-01 浇花.md'), 'utf8'))).toContain('Watered 5 beds');
     } finally {
       await close();
     }

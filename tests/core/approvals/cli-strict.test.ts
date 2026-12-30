@@ -117,7 +117,7 @@ describe('single-use: wait, check, consume', () => {
   })
 
   it('an older Walnut\'s record (Face ID, pinned keys) approved with a tap is checked by its own digest and consumed', async () => {
-    const rec = pendingRec({ mode: 'biometric', signingKeyIds: ['ak-dcb776df2641b2ff', 'ak-e71d5e306b094f97'] })
+    const rec = pendingRec({ mode: 'biometric', signingKeyIds: ['ak-0000000000000061', 'ak-0000000000000062'] })
     const s = server({ asked: rec, answered: approved(rec) })
     expect(await runApprove(strict, io(s.call))).toBe(APPROVE_EXIT.approved)
     expect(s.names()).toEqual(['approval_request', 'approval_wait', 'approval_consume'])
@@ -275,7 +275,7 @@ describe('ask now, wait later', () => {
     await runApprove({ ...strict, requestOnly: true }, io(server({ answered: pendingRec() }).call))
     const file = path.join(dir, 'apr-abc_1.json')
     const old = JSON.parse(fs.readFileSync(file, 'utf8'))
-    fs.writeFileSync(file, JSON.stringify({ ...old, signingKeyId: 'ak-dcb776df2641b2ff', signingKeyPath: '/keys/phone.pem' }), { mode: 0o600 })
+    fs.writeFileSync(file, JSON.stringify({ ...old, signingKeyId: 'ak-0000000000000061', signingKeyPath: '/keys/phone.pem' }), { mode: 0o600 })
     const s = server({ answered: approved(pendingRec()) })
     expect(await runApprove({ ...strict, approvalId: 'apr-abc_1' }, io(s.call))).toBe(APPROVE_EXIT.approved)
   })

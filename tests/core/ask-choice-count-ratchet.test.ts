@@ -1,7 +1,7 @@
 /**
- * A question the user answers with one click may offer ONE option (2026-11-30: a task asking the
- * user to say "I am ready" had to make up a second answer, "not today, try tomorrow", because
- * task_report_set's ask_kind single took 2 to 5 options). The count is one rule,
+ * A question the user answers with one click may offer ONE option: a task that only needs a
+ * confirmation such as "I am ready" must not have to make up a second answer to be accepted
+ * (task_report_set's ask_kind single included). The count is one rule,
  * src/core/ask-choice-count.ts (choiceCountHolds), for every door that takes a choice's options and
  * every reader that shows them.
  *

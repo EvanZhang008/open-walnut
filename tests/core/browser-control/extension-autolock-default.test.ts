@@ -1,9 +1,9 @@
 /**
  * The extension follows Walnut's own unlock length unless the person picked a lock of its own
  * (packages/browser-extension/src/settings.ts). An older extension defaulted to "After 15 minutes"
- * and wrote that default with every setting it saved, so after an update its idle alarm still
- * locked 15 minutes after the unlock: 2026-11-07, the person unlocked at night and was asked
- * again (an extension `POST /vault/lock` 16 minutes after the unlock). Only a pick made here keeps 15.
+ * and wrote that default with every setting it saved. After an update that saved default must not
+ * count as a choice, or the idle alarm sends `POST /vault/lock` 15 minutes after an unlock and
+ * overrides Walnut's longer unlock length. Only a pick made here keeps 15.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 

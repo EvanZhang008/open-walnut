@@ -1,9 +1,8 @@
 /**
  * An asker takes back its own ask (src/core/approvals/withdraw.ts, store.ts cancelApproval).
- * 2026-12-05: a task's two browser clicks Walnut held as payments stayed on the person's devices
- * after the task finished another way; it could not withdraw them: the agent holds only the
- * request id, no wait token. The asking task's own session now withdraws by id; nobody else does,
- * and a withdrawal is never an answer.
+ * An ask for a held browser click must not stay on the person's devices after the task finishes
+ * another way, and its agent holds only the request id, no wait token. So the asking task's own
+ * session withdraws by id; nobody else does, and a withdrawal is never an answer.
  *
  * The class: every place that asks the person (createApproval), enumerated from the source. Each
  * says how its asker takes the ask back; one whose agent gets no token tells the agent how
@@ -27,9 +26,9 @@ import { _resetFreshSignInForTesting, answerFreshSignIn, askFreshSignIn } from '
 import { _resetUploadGrantsForTesting, answerUpload, askUpload } from '../../../src/core/browser-control/upload-grants.js'
 import { ROOT, approvalCreatorCalls, code } from '../../helpers/approval-creators.js'
 
-const requester = { host: 'build-box', taskId: 't-bill', taskTitle: 'Pay the power bill', sessionId: 's-bill', identity: 'verified' as const }
-const own: WithdrawCaller = { taskId: 't-bill', sessionId: 's-bill', identity: 'verified' }
-const PAY: Hold = { kind: 'buy', why: '"Pay $30.00" buys or pays', what: 'click button "Pay $30.00"', url: 'https://pay.example.test/bill', sig: 'buy|pay|https://pay.example.test/bill' }
+const requester = { host: 'box-one', taskId: 't-rye', taskTitle: 'Order the rye flour', sessionId: 's-rye', identity: 'verified' as const }
+const own: WithdrawCaller = { taskId: 't-rye', sessionId: 's-rye', identity: 'verified' }
+const BUY: Hold = { kind: 'buy', why: '"Place order" buys or pays', what: 'click button "Place order"', url: 'https://bakery.example.test/rye', sig: 'buy|order|https://bakery.example.test/rye' }
 
 beforeEach(async () => {
   _resetApprovalTimersForTesting()
@@ -43,30 +42,30 @@ const refusal = (p: Promise<unknown>) => p.then(() => null, (e: unknown) => e as
 
 describe('who withdraws an ask with no token', () => {
   it('the asking task\'s own session, seen inside it; also a later session of the same task', async () => {
-    const a = await createApproval({ what: 'Pay the bill', untilBack: true, requester })
+    const a = await createApproval({ what: 'Order the rye', untilBack: true, requester })
     expect((await cancelApproval(a.approval.id, undefined, 'went another way', own)).status).toBe('canceled')
     const rec = await getApproval(a.approval.id)
     expect(rec).toMatchObject({ status: 'canceled', canceledReason: 'went another way' })
     expect(rec?.answer).toBeUndefined()
-    const b = await createApproval({ what: 'Pay the bill again', untilBack: true, requester })
-    expect((await cancelApproval(b.approval.id, undefined, 'r', { ...own, sessionId: 's-bill-2' })).status).toBe('canceled')
+    const b = await createApproval({ what: 'Order the rye again', untilBack: true, requester })
+    expect((await cancelApproval(b.approval.id, undefined, 'r', { ...own, sessionId: 's-rye-2' })).status).toBe('canceled')
   })
 
   it('nobody else: another task, a caller not seen inside its session, no session, an ask of no task', async () => {
-    const a = await createApproval({ what: 'Pay the bill', untilBack: true, requester })
+    const a = await createApproval({ what: 'Order the rye', untilBack: true, requester })
     const cases: Array<[WithdrawCaller | undefined, RegExp]> = [
       [undefined, /names no task session/],
       [{ taskId: 't-other', sessionId: 's-other', identity: 'verified' }, /another task asked it/],
       [{ ...own, identity: 'unverified', check: 'outside' }, /not inside the session it names/],
       [{ ...own, identity: 'unverified', check: 'unchecked' }, /could not check/],
-      [{ taskId: 't-bill', identity: 'none' }, /names no session/],
+      [{ taskId: 't-rye', identity: 'none' }, /names no session/],
     ]
     for (const [caller, why] of cases) {
       const err = await refusal(cancelApproval(a.approval.id, undefined, 'r', caller))
       expect(err, JSON.stringify(caller)).toMatchObject({ status: 403, code: 'not_asker' })
       expect(err!.message).toMatch(why)
     }
-    const script = await createApproval({ what: 'Deploy', requester: { host: 'build-box' } })
+    const script = await createApproval({ what: 'Deploy', requester: { host: 'box-one' } })
     expect(await refusal(cancelApproval(script.approval.id, undefined, 'r', own))).toMatchObject({ code: 'not_asker' })
     expect(notAskerWhy({ requester: { host: 'x' } }, own)).toMatch(/outside any task/)
     // The token still works, and a wrong one is refused even from the asking session.
@@ -76,12 +75,12 @@ describe('who withdraws an ask with no token', () => {
   })
 
   it('a withdrawal is never an answer: an answered ask stays as the person answered it', async () => {
-    const a = await createApproval({ what: 'Pay the bill', untilBack: true, requester })
+    const a = await createApproval({ what: 'Order the rye', untilBack: true, requester })
     await answerApproval(a.approval.id, { decision: 'approve', digest: a.approval.digest, device: { name: 'Phone', kind: 'iphone' } })
     expect(await refusal(cancelApproval(a.approval.id, undefined, 'r', own))).toMatchObject({ status: 409, code: 'already_answered' })
     expect((await getApproval(a.approval.id))?.status).toBe('approved')
     // Withdrawn twice: the second reads the same withdrawal.
-    const b = await createApproval({ what: 'Pay twice', untilBack: true, requester })
+    const b = await createApproval({ what: 'Order twice', untilBack: true, requester })
     await cancelApproval(b.approval.id, undefined, 'r', own)
     expect((await cancelApproval(b.approval.id, undefined, 'again', own)).status).toBe('canceled')
   })
@@ -89,7 +88,7 @@ describe('who withdraws an ask with no token', () => {
 
 describe('an ask Walnut made for a task\'s step: withdrawn, the agent reads it so, and the same step asks anew', () => {
   it('a browser click that buys, sends or deletes', async () => {
-    const step = { owner: 'agent:t-bill', tab: 3, action: 'click', args: { ref: 'e1' }, hold: PAY }
+    const step = { owner: 'agent:t-rye', tab: 3, action: 'click', args: { ref: 'e1' }, hold: BUY }
     const asked = await askOutward({ ...step, requester })
     const id = String(asked.request)
     expect(asked.error).toContain(WITHDRAW_WORDS(id))
@@ -105,8 +104,8 @@ describe('an ask Walnut made for a task\'s step: withdrawn, the agent reads it s
   })
 
   it('a new sign-in on a site the person has open', async () => {
-    const scope = { owner: 'agent:t-bill', device: 'dev-1', tab: 4, site: 'pay.example.test' }
-    const asked = await askFreshSignIn({ ...scope, theirs: [{ id: 9, title: 'Billing' }], requester })
+    const scope = { owner: 'agent:t-rye', device: 'dev-1', tab: 4, site: 'bakery.example.test' }
+    const asked = await askFreshSignIn({ ...scope, theirs: [{ id: 9, title: 'Rye orders' }], requester })
     const id = String(asked.request)
     expect(asked.error).toContain(WITHDRAW_WORDS(id))
     await cancelApproval(id, undefined, 'r', own)
@@ -117,10 +116,10 @@ describe('an ask Walnut made for a task\'s step: withdrawn, the agent reads it s
   })
 
   it('an upload of files from the person\'s computer', async () => {
-    const input = { taskId: 't-bill', paths: ['/Users/me/bill.pdf'], site: 'pay.example.test', requester }
+    const input = { taskId: 't-rye', paths: ['/Users/me/seed-list.pdf'], site: 'bakery.example.test', requester }
     const asked = await askUpload(input)
     await cancelApproval(asked.id, undefined, 'r', own)
-    expect(await answerUpload({ id: asked.id, taskId: 't-bill', site: input.site, paths: input.paths, holdMs: 0 })).toBe('withdrawn')
+    expect(await answerUpload({ id: asked.id, taskId: 't-rye', site: input.site, paths: input.paths, holdMs: 0 })).toBe('withdrawn')
     const again = await askUpload(input)
     expect(again).toMatchObject({ reused: false })
     expect(again.id).not.toBe(asked.id)

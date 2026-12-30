@@ -56,8 +56,8 @@ describe('parsing the new forms', () => {
 
   it('dialog: read, accept with a prompt\'s text', () => {
     expect(parseBrowserArgv(['dialog', 'read'])).toMatchObject({ args: { action: 'dialog', read: true } })
-    const a = parseBrowserArgv(['dialog', 'accept', '--text', 'Ana'])
-    expect(a).toMatchObject({ args: { action: 'dialog', accept: true, text: 'Ana' } })
+    const a = parseBrowserArgv(['dialog', 'accept', '--text', 'Alice'])
+    expect(a).toMatchObject({ args: { action: 'dialog', accept: true, text: 'Alice' } })
     expect(a.ok && a.args.read).toBe(undefined)
   })
 })

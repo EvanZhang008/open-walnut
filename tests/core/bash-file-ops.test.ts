@@ -15,8 +15,8 @@ describe('parseBashFileOps — renames (mv / git mv)', () => {
   });
 
   it('handles quoted paths with spaces', () => {
-    const ops = parseBashFileOps('git mv "Areas/Career/Marina Renewal" "Projects/Marina Renewal"', CWD);
-    expect(ops).toEqual([{ kind: 'rename', from: `${CWD}/Areas/Career/Marina Renewal`, path: `${CWD}/Projects/Marina Renewal` }]);
+    const ops = parseBashFileOps('git mv "Areas/Garden/Seed List" "Projects/Seed List"', CWD);
+    expect(ops).toEqual([{ kind: 'rename', from: `${CWD}/Areas/Garden/Seed List`, path: `${CWD}/Projects/Seed List` }]);
   });
 
   it('follows the `git mv ... || mv ...` fallback idiom (both statements → two renames of the same move)', () => {
@@ -104,28 +104,28 @@ describe('parseBashFileOps — conservative refusals (correctness over recall)',
   });
 });
 
-describe('parseBashFileOps — multi-statement real-world command', () => {
-  it('parses a cd + several git mv chained with newlines (the notes-reorg case)', () => {
+describe('parseBashFileOps: multi-statement command', () => {
+  it('parses a cd + several git mv chained with newlines', () => {
     const command = [
       'cd /home/u/notes',
       '# move the stray file first',
-      'git mv "Projects/Perm.md" "Areas/Career/PERM/Perm-old.md" 2>/dev/null || mv "Projects/Perm.md" "Areas/Career/PERM/Perm-old.md"',
-      'git mv "Areas/Career/PERM" "Projects/PERM" 2>/dev/null || mv "Areas/Career/PERM" "Projects/PERM"',
+      'git mv "Projects/Shed.md" "Areas/Garden/SHED/Shed-old.md" 2>/dev/null || mv "Projects/Shed.md" "Areas/Garden/SHED/Shed-old.md"',
+      'git mv "Areas/Garden/SHED" "Projects/SHED" 2>/dev/null || mv "Areas/Garden/SHED" "Projects/SHED"',
       'echo "=== done ===" && ls Projects/',
     ].join('\n');
     const ops = parseBashFileOps(command, '/wherever');
     const renames = ops.filter((o) => o.kind === 'rename');
     // Both `git mv` lines (and their `|| mv` fallbacks) resolve against /home/u/notes.
-    expect(renames.some((o) => o.from === '/home/u/notes/Projects/Perm.md' && o.path === '/home/u/notes/Areas/Career/PERM/Perm-old.md')).toBe(true);
-    expect(renames.some((o) => o.from === '/home/u/notes/Areas/Career/PERM' && o.path === '/home/u/notes/Projects/PERM')).toBe(true);
+    expect(renames.some((o) => o.from === '/home/u/notes/Projects/Shed.md' && o.path === '/home/u/notes/Areas/Garden/SHED/Shed-old.md')).toBe(true);
+    expect(renames.some((o) => o.from === '/home/u/notes/Areas/Garden/SHED' && o.path === '/home/u/notes/Projects/SHED')).toBe(true);
   });
 });
 
 describe('parseBashFileOps — heredoc bodies and JS arrows are NOT file ops', () => {
-  it('does not fabricate creates from a heredoc SCRIPT body (the "n/a)" incident)', () => {
-    // Real incident (2026-08-13): a `cat > file <<'EOF' … EOF` Playwright script
-    // contained `.catch(() => 'n/a')` and page.on handlers with `=>` — the body
-    // was parsed as shell and `=> 'n/a')` became a created file named "n/a)".
+  it('does not fabricate creates from a heredoc SCRIPT body', () => {
+    // A `cat > file <<'EOF' … EOF` Playwright script can contain
+    // `.catch(() => 'n/a')` and page.on handlers with `=>`. Parsing the body as
+    // shell would turn `=> 'n/a')` into a created file named "n/a)".
     const command = [
       "cat > /tmp/pw-test.mjs <<'EOF'",
       "import { chromium } from 'playwright';",
@@ -173,9 +173,9 @@ describe('parseBashFileOps — heredoc bodies and JS arrows are NOT file ops', (
 });
 
 /**
- * Commands that rewrite the files they name, in place (2026-11-01: a `sed -i` in a shared
- * checkout was not counted as the session's change, so a task move left it behind). One
- * case per IN_PLACE_WRITERS entry: a writer added there without a case here fails.
+ * Commands that rewrite the files they name, in place. A `sed -i` in a shared checkout must
+ * count as the session's change, or a task move leaves it behind. One case per
+ * IN_PLACE_WRITERS entry: a writer added there without a case here fails.
  */
 const WRITER_CASES: Record<string, Array<[string, string[]]>> = {
   sed: [

@@ -43,7 +43,7 @@ afterAll(async () => {
 describe('kanban seen baseline', () => {
   it('a session marks cards seen into its own baseline; the user\'s baseline survives it and moves only when the user looks', async () => {
     const owner = await task('Seen by an agent board')
-    const a = await task('V1000000311 a', owner)
+    const a = await task('T-100311 a', owner)
     const out = await setKanbanSeen(owner, { cards: 'all' }, { by: `task:${owner}` })
     expect(out.kanban_seen).toMatchObject({ by: `task:${owner}`, cards: { [a]: expect.any(Object) } })
     let stored = (await getBoard(owner))!
@@ -62,9 +62,9 @@ describe('kanban seen baseline', () => {
   })
 
   it('the first write creates the file and the baseline; all and visit_end move at to previous_at', async () => {
-    const owner = await task('Seen board', undefined, ['ticket:V1000000300'])
-    const a = await task('V1000000301 a', owner)
-    const b = await task('V1000000302 b', owner)
+    const owner = await task('Seen board', undefined, ['ticket:T-100300'])
+    const a = await task('T-100301 a', owner)
+    const b = await task('T-100302 b', owner)
     await updateSummary(b, '**Bold** worker summary')
     const first = await setKanbanSeen(owner, { cards: 'all' }, { by: 'human' })
     expect((await getBoard(owner))).toMatchObject({ html: '', version: 0 })
@@ -85,10 +85,10 @@ describe('kanban seen baseline', () => {
   })
 
   it('a snapshot entry is what the user saw and wins; listed ids without one are computed; deleted tasks drop out', async () => {
-    const owner = await task('Snapshot board', undefined, ['ticket:V1000000310'])
-    const a = await task('V1000000311 a', owner)
-    const b = await task('V1000000312 b', owner)
-    const gone = await task('V1000000313 gone', owner)
+    const owner = await task('Snapshot board', undefined, ['ticket:T-100310'])
+    const a = await task('T-100311 a', owner)
+    const b = await task('T-100312 b', owner)
+    const gone = await task('T-100313 gone', owner)
     await setBoardCard(owner, a, { summary: 'Card words', lane: 'mitigating' }, { by: `task:${owner}` })
     const out = await setKanbanSeen(owner, {
       cards: [a, b, gone, 'zzzz-not-on-team'],

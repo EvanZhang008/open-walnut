@@ -1,7 +1,7 @@
 /**
  * A window an agent's page opens (packages/browser-extension/src/agent-popups.ts, agent-page.ts
- * watchOpened). 2026-11-19, the user's Chrome: an agent's `evaluate` clicked a site's "Sign in with
- * GitHub"; the popup window came in front of him, listed as his, and the agent could not close it.
+ * watchOpened). A page step such as `evaluate` can click a link that opens a popup window. That window
+ * must not come in front of the user or be listed as the user's, and the agent must be able to close it.
  * Guards:
  *   - the page's window.open never opens a window itself (Chrome would show the agent window for
  *     it): it asks the extension and gets a stand-in, except for names that open no window;

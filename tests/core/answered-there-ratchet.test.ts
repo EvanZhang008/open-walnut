@@ -1,7 +1,7 @@
 /**
  * An ask about a place outside Walnut is read there again, the user's own replies included, before
- * it is asked, reworded or kept (src/core/answered-there.ts; 2026-11-20: a Slack monitor task asked
- * the user for two hours what he had already answered in the same DM).
+ * it is asked, reworded or kept (src/core/answered-there.ts). Without that read, a task can keep
+ * asking for something the user has already answered in that place.
  *
  * Every reader of the rule is listed here: the charter every task and lead gets, and the needs
  * re-check. A reader that loses the rule fails, and so does a rule that loses the words that make it work.
@@ -12,7 +12,7 @@ import { TELL_AND_ASK_RULE } from '../../src/core/tell-and-ask-rule.js'
 import { TEAM_CHARTER } from '../../src/core/team-charter.js'
 import { recheckBody } from '../../src/core/sessions/needs-recheck.js'
 
-const T0 = Date.parse('2026-11-20T19:00:00Z')
+const T0 = Date.parse('2030-01-01T12:00:00Z')
 
 describe('the answered-there rule', () => {
   it('names the places, the user\'s own messages, and dropping the ask', () => {
@@ -23,15 +23,15 @@ describe('the answered-there rule', () => {
     expect(TELL_AND_ASK_RULE).toMatch(/drop the ask/)
     // Consent: agreeing to one thing never covers a step that touches others or cannot be undone.
     expect(TELL_AND_ASK_RULE).toMatch(/needs their own yes for that step, every time/)
-    // A rule the user states is their yes ahead, in its words (2026-12-24: despite a standing rule to merge after approval,
-    // a lead asked again for each later change). One yes still covers one thing; money, people and deletes only when
-    // the rule names them (a first wording merged a change that handed out payment cards, unasked); and the rule
-    // goes in the note: after a compaction the note is the only place it lives.
+    // A rule the user states is their yes ahead, in its words, so a lead does not ask again for each later step the
+    // rule covers. One yes still covers one thing; money, people and deletes only when the rule names them, so a
+    // broad rule never approves such a step by accident; and the rule goes in the note: after a compaction the
+    // note is the only place it lives.
     expect(TELL_AND_ASK_RULE).toMatch(/A yes covers one thing; a rule they state is their yes ahead in its words \(money, people, deletes only if named\): keep it in your note\./)
-    // A press is his message, so "I" on a button changes person (2026-12-24: he pressed "raise it to Level 1, I do it",
-    // meaning the agent; it read "I" as him and waited six days). Only the button names the actor, and with the why.
+    // A press is sent as the user's message, so "I" on a button changes person: written for the agent, it reads as
+    // the user, and the agent waits for them. Only the button names the actor, and with the why.
     expect(TELL_AND_ASK_RULE).toContain('makes every answer a button that says what happens next; where who acts differs, only the button says "agent" or "human": pressed, its "I" would mean them.')
-    // The sentence it replaced read as "his words are never a rule".
+    // The rule must not read as if the user's words could never be a standing rule.
     expect(TELL_AND_ASK_RULE).not.toMatch(/cover only what they were about/)
     expect(ANSWERED_THERE_RECHECK).toMatch(/close the thread or set it answered/)
   })
@@ -41,7 +41,7 @@ describe('the answered-there rule', () => {
   })
 
   it('rides the needs re-check', () => {
-    expect(recheckBody('Pick 4:00 or 4:30 for the meeting move', new Date(T0 - 5 * 3_600_000).toISOString(), T0)).toContain(ANSWERED_THERE_RECHECK)
+    expect(recheckBody('Pick blue or green for the shed repaint', new Date(T0 - 5 * 3_600_000).toISOString(), T0)).toContain(ANSWERED_THERE_RECHECK)
   })
 })
 

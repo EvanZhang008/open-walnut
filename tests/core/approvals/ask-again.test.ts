@@ -1,7 +1,7 @@
 /**
  * A copy of the write that asked is the same ask (src/core/approvals/ask-again.ts). 2026-12-02: a
- * Git push's single-use ask was made (apr-KsFfHTKFbmCX), its answer was lost on the way (the
- * server's own call to its API gave up after 10.9 s), the asker asked again (apr-WxG0HfGNfLuo) and
+ * Git push's single-use ask was made (apr-aaaaaaaa0064), its answer was lost on the way (the
+ * server's own call to its API gave up after 10.9 s), the asker asked again and
  * the person approved the same push twice. Now the copy, under the same op id, is answered with
  * the first ask and a wait token of its own, whether that ask is still open, answered or used.
  */

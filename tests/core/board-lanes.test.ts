@@ -16,14 +16,14 @@ const T = (iso: string) => `2026-10-0${iso}Z`;
 describe('templates (C2)', () => {
   it('a team with a ticket tag gets the triage lanes, in order', () => {
     expect(pickLaneTemplate(['sev:2', 'ticket:T-101'])).toBe('triage');
-    expect(pickLaneTemplate(['Ticket-Id:V1000000102'])).toBe('triage');
+    expect(pickLaneTemplate(['Ticket-Id:T-100001'])).toBe('triage');
     expect(templateLanes('triage').map((l) => l.name)).toEqual(
       ['New', 'Investigating', 'Mitigating', 'Waiting on others', 'Waiting on CR', 'Resolved']);
     expect(TRIAGE_LANES.map((l) => l.id)).toEqual(['new', 'investigating', 'mitigating', 'waiting-others', 'waiting-cr', 'resolved']);
   });
 
   it('any other team gets the general lanes', () => {
-    expect(pickLaneTemplate(['sev:2', 'area:payments', 'tickets'])).toBe('general');
+    expect(pickLaneTemplate(['sev:2', 'area:garden', 'tickets'])).toBe('general');
     expect(templateLanes('general').map((l) => `${l.id}:${l.kind}`)).toEqual(
       ['todo:todo', 'in-progress:active', 'waiting:wait', 'review:review', 'done:done']);
     expect(GENERAL_LANES.map((l) => l.name)).toEqual(['To do', 'In progress', 'Waiting', 'Review', 'Done']);
@@ -209,17 +209,17 @@ describe('summary choice and plain text (G11, G34)', () => {
   });
 
   it('markdown becomes plain text', () => {
-    expect(stripMarkdown('## Status\n- **Bold** fix in `checkout-api`, see [the runbook](https://example.test/rb)'))
-      .toBe('Status: Bold fix in checkout-api, see the runbook');
+    expect(stripMarkdown('## Status\n- **Bold** fix in `seed-list`, see [the guide](https://example.com/guide)'))
+      .toBe('Status: Bold fix in seed-list, see the guide');
     expect(stripMarkdown('1. first *one*\n> quoted <b>tag</b>')).toBe('first one. quoted tag');
     expect(stripMarkdown('a < b and snake_case_name stay')).toBe('a < b and snake_case_name stay');
   });
 
   it('R3-11: headings, list items and paragraphs read as sentences, soft wraps join', () => {
-    const md = '## Status\n**Mitigated** for now: the shard limit is applied.\n- Root cause: a retry loop on one shard\n'
-      + '- Next: confirm the backfill finished\n\nThe export window reopens at 09:00';
-    expect(stripMarkdown(md)).toBe('Status: Mitigated for now: the shard limit is applied. Root cause: a retry loop on one shard. '
-      + 'Next: confirm the backfill finished. The export window reopens at 09:00');
+    const md = '## Status\n**Painted** for now: the first coat is applied.\n- Still open: a loose hinge on one door\n'
+      + '- Next: confirm the paint dried\n\nThe garden shed reopens at 09:00';
+    expect(stripMarkdown(md)).toBe('Status: Painted for now: the first coat is applied. Still open: a loose hinge on one door. '
+      + 'Next: confirm the paint dried. The garden shed reopens at 09:00');
     expect(stripMarkdown('one sentence that\nwraps on two lines')).toBe('one sentence that wraps on two lines');
     expect(stripMarkdown('- an item that\n  wraps under it\n- next')).toBe('an item that wraps under it. next');
     expect(stripMarkdown('# Done:\nall good')).toBe('Done: all good');

@@ -1,7 +1,7 @@
 /**
  * OK on a page's confirm or prompt is the step it asks about (packages/browser-extension/src/
  * dialog-outward.ts). Only one whose words buy or pay waits for the person's yes, as the click
- * that would do it does (only payments need the person's approval, since 2026-11-17); every other
+ * that would do it does (only payments need the person's approval); every other
  * dialog is the agent's to decide, a confirm that deletes or a prompt that posts included. Cancel
  * and an alert never wait. The signature names the dialog, the page and a prompt's text, so one
  * yes never gives another answer.
@@ -42,10 +42,10 @@ describe('accepting a dialog', () => {
     expect(b!.sig).not.toBe(a!.sig)
   })
 
-  it('a question to pay waits; a dialog that only names pay does not (2026-12-05)', () => {
-    for (const message of ['Do you want to pay $42 now?', 'Are you sure you want to purchase this plan?', 'Pay $42 to Acme?', 'Your total is $42. Proceed with checkout and pay?', 'Confirm your purchase of $42?', 'Pay statement balance of $1,234?', 'Place\norder for $42?', 'Pay $42 and we will send a code?', 'Delete the draft cart. Place your order for $42?', 'You will be charged $42.00. Continue?', 'Charge $42 to your card?', 'Send $50 to Alex?', 'Subscribe for $9.99 a month?', 'Send 0.1 ETH to this address?'])
+  it('a question to pay waits; a dialog that only names pay does not', () => {
+    for (const message of ['Do you want to pay $42 now?', 'Are you sure you want to purchase this plan?', 'Pay $42 to Acme?', 'Your total is $42. Proceed with checkout and pay?', 'Confirm your purchase of $42?', 'Pay statement balance of $1,234?', 'Place\norder for $42?', 'Pay $42 and we will send a code?', 'Delete the draft cart. Place your order for $42?', 'You will be charged $42.00. Continue?', 'Charge $42 to your card?', 'Send $50 to Bob?', 'Subscribe for $9.99 a month?', 'Send 0.1 ETH to this address?'])
       expect(dialogOutward({ type: 'confirm', message }, true, undefined, URL_), message).toMatchObject({ kind: 'buy' })
-    for (const message of ['Send feedback? You saved $5 today.', 'Include weekly hours and pay details?', 'Show your pay history for 2026?', 'Open the purchase details?'])
+    for (const message of ['Send feedback? You saved $5 today.', 'Include shelf labels and pay details?', 'Show your pay history for 2026?', 'Open the purchase details?'])
       expect(dialogOutward({ type: 'confirm', message }, true, undefined, URL_), message).toBeNull()
   })
 })
