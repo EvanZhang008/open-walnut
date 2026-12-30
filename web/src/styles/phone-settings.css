@@ -175,6 +175,29 @@
     flex-wrap: wrap;
   }
 
+  /* A row that opens what is under it is no control to stack: its fold mark stays at the row's right
+     edge, level with its words, as at every other width and in every menu row, and its summary reads
+     under them. (2026-12-30: stacked, the mark stood on a line of its own at the left, 14, 39 or
+     80 px in after a summary of that length, and each row was 24 px taller.) */
+  .app-shell-navigation .settings-layout[data-phone-settings] .settings-row.settings-disclosure-row:has(> .settings-row-copy):has(> .settings-row-actions) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    align-content: center;
+    gap: 0 8px;
+  }
+  .app-shell-navigation .settings-layout[data-phone-settings] .settings-row.settings-disclosure-row:has(> .settings-row-copy):has(> .settings-row-actions) > .settings-row-actions { display: contents; }
+  .app-shell-navigation .settings-layout[data-phone-settings] .settings-disclosure-row > .settings-row-copy { grid-column: 1; grid-row: 1; }
+  .app-shell-navigation .settings-layout[data-phone-settings] .settings-disclosure-row > .settings-row-actions > .btn-icon { grid-column: 2; grid-row: 1; }
+  .app-shell-navigation .settings-layout[data-phone-settings] .settings-disclosure-row > .settings-row-actions > .settings-disclosure-summary {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    justify-self: start;
+    margin-top: 6px;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
   .app-shell-navigation .settings-layout[data-phone-settings] .settings-row > .settings-row-actions > :is(input, textarea, select, .settings-input) {
     width: 100%;
     max-width: none;

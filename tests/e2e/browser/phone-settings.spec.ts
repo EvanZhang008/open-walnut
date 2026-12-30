@@ -142,7 +142,8 @@ test.describe('on the computer Walnut runs on, phone sized', () => {
       if (testId === 'settings-nav-devices') { await landedTab(page); await openWay(page, 'wifi') }
       await page.waitForTimeout(1_500)
       const stacked = await page.locator('.settings-pane .settings-row').evaluateAll((els) => els
-        .filter((el) => el.querySelector(':scope > .settings-row-copy') && el.querySelector(':scope > .settings-row-actions'))
+        // A row that opens what is under it is no control to stack: its own test follows.
+        .filter((el) => el.querySelector(':scope > .settings-row-copy') && el.querySelector(':scope > .settings-row-actions') && !el.classList.contains('settings-disclosure-row'))
         .filter((el) => (el as HTMLElement).offsetParent !== null)
         .map((el) => {
           const copy = el.querySelector(':scope > .settings-row-copy')!.getBoundingClientRect()
@@ -166,6 +167,35 @@ test.describe('on the computer Walnut runs on, phone sized', () => {
       await expect(page.locator('.settings-layout[data-phone-settings="list"]')).toBeVisible()
     }
     expect(await findSmallTargets(page, '.settings-nav'), 'list: targets under 44 px').toEqual([])
+  })
+
+  test('a row that opens what is under it keeps its fold mark at the right edge, level with its words', async ({ page }) => {
+    // Stacked like a control, the mark stood on a line of its own at the left, after a summary of any
+    // length (14, 39 or 80 px in), and each row was 24 px taller.
+    await page.goto('/')
+    await openSettings(page)
+    await openPane(page, 'settings-nav-advanced', 'Advanced')
+    const rows = page.locator('.settings-pane .settings-disclosure-row')
+    await expect(rows.first()).toBeVisible({ timeout: 20_000 })
+    const folds = await rows.evaluateAll((els) => els
+      .filter((el) => (el as HTMLElement).offsetParent !== null)
+      .map((el) => {
+        const row = el.getBoundingClientRect()
+        const copy = el.querySelector(':scope > .settings-row-copy')!.getBoundingClientRect()
+        const mark = el.querySelector('.settings-disclosure-chevron')!.closest('.btn-icon')!.getBoundingClientRect()
+        const summary = el.querySelector('.settings-disclosure-summary')?.getBoundingClientRect()
+        return {
+          label: el.querySelector('.settings-row-label')?.textContent ?? '',
+          fromEnd: Math.round(row.right - mark.right),
+          offLevel: Math.round(Math.abs((mark.top + mark.bottom) / 2 - (copy.top + copy.bottom) / 2)),
+          wordsUnderMark: copy.right > mark.left + 1,
+          summaryBeside: !!summary && summary.top < copy.bottom - 1,
+        }
+      }))
+    expect(folds.length).toBeGreaterThanOrEqual(2)
+    expect(folds.filter((r) => r.fromEnd < 0 || r.fromEnd > 20 || r.offLevel > 1 || r.wordsUnderMark || r.summaryBeside)).toEqual([])
+    expect(await page.locator('.settings-pane').evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0)
+    await shot(page, 'fold-rows')
   })
 
   for (const size of [{ width: 375, height: 667 }, { width: 320, height: 568 }]) {
