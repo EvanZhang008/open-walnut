@@ -8,9 +8,15 @@ import type { SessionHistoryMessage } from '../session-history.js';
 import { renderTranscriptSeed } from './transcript.js';
 import { log } from '../../logging/index.js';
 import { fastCallText } from '../cheap-model.js';
+import { estimateTokens } from '../sessions/engine-switch-context.js';
 
 const BRIEF_INPUT_CHARS = 160_000;
 const BRIEF_TIMEOUT_MS = 120_000;
+const BRIEF_MAX_TOKENS = 4_000;
+/** A part of a conversation read whole: well within any main model's window. */
+const PART_TOKENS = 100_000;
+/** About 2M tokens: more than any one context holds. */
+const PARTS_MAX = 20;
 
 const BRIEF_SYSTEM = [
   'You write handoff briefs. A coding session is moving to a new agent that cannot see the old conversation.',
@@ -26,14 +32,11 @@ const BRIEF_SYSTEM = [
   'Describe only the transcript: your own environment (working directory, tools, machine) is not the session\'s, so never mention it.',
 ].join('\n');
 
-export interface HandoffBrief { text: string; byModel: boolean }
+/** `omittedTurns`: turns between the first message and the newest part that it was not written from. */
+export interface HandoffBrief { text: string; byModel: boolean; omittedTurns: number }
 
-export async function writeHandoffBrief(
-  messages: readonly SessionHistoryMessage[],
-  meta: { title: string; sourceEngine: string; sourceHost: string; taskId?: string; sessionId?: string },
-): Promise<HandoffBrief> {
-  const seed = renderTranscriptSeed(messages, BRIEF_INPUT_CHARS);
-  if (!seed.text) return { text: '_The source conversation was empty._', byModel: false };
+/** One brief by the main model from `content`; null when it could not be written. */
+async function askForBrief(content: string, ids: { taskId?: string; sessionId?: string }): Promise<string | null> {
   try {
     const { sendMessage } = await import('../../model/model.js');
     const controller = new AbortController();
@@ -41,28 +44,70 @@ export async function writeHandoffBrief(
     try {
       const result = await sendMessage({
         system: BRIEF_SYSTEM,
-        messages: [{
-          role: 'user',
-          content: `Task: ${meta.title}\nThe old session ran ${meta.sourceEngine} on ${meta.sourceHost}.\n\nTranscript:\n${seed.text}\n\nWrite the brief.`,
-        }],
-        config: { maxTokens: 4_000 },
+        messages: [{ role: 'user', content }],
+        config: { maxTokens: BRIEF_MAX_TOKENS },
         signal: controller.signal,
-        usage: {
-          source: 'transfer',
-          ...(meta.taskId ? { taskId: meta.taskId } : {}),
-          ...(meta.sessionId ? { sessionId: meta.sessionId } : {}),
-        },
+        usage: { source: 'transfer', ...(ids.taskId ? { taskId: ids.taskId } : {}), ...(ids.sessionId ? { sessionId: ids.sessionId } : {}) },
       });
-      const text = fastCallText(result);
-      if (text) return { text, byModel: true };
+      return fastCallText(result) || null;
     } finally {
       clearTimeout(timer);
     }
   } catch (err) {
-    log.session.warn('transfer: the handoff brief model call failed; using the transcript tail', {
-      error: err instanceof Error ? err.message : String(err),
-    });
+    log.session.warn('transfer: the handoff brief model call failed', { error: err instanceof Error ? err.message : String(err) });
+    return null;
   }
+}
+
+/** `text` in parts of at most about `tokens`, cut between messages where it can be. */
+export function briefParts(text: string, tokens: number): string[] {
+  const out: string[] = [];
+  let part = '';
+  let size = 0;
+  for (const para of text.split('\n\n')) {
+    // One paragraph over the limit is cut inside: no part ever passes it.
+    const cost = estimateTokens(para);
+    const pieces = cost <= tokens ? [para] : Array.from({ length: Math.ceil(cost / tokens) }, (_, i, n = Math.ceil(para.length / Math.ceil(cost / tokens))) => para.slice(i * n, (i + 1) * n));
+    for (const piece of pieces) {
+      const add = pieces.length === 1 ? cost : estimateTokens(piece);
+      if (part && size + add > tokens) { out.push(part); part = ''; size = 0; }
+      part += part ? `\n\n${piece}` : piece;
+      size += add;
+    }
+  }
+  if (part) out.push(part);
+  return out;
+}
+
+/**
+ * A brief of the WHOLE conversation, read from its start in parts, each one bringing the brief so far up to
+ * date (sessions/handoff-summary.ts, when the session itself could not write it). Null when any part could
+ * not be read: a brief that lacks a part would read as if it knew everything.
+ */
+export async function writeWholeBrief(
+  conversation: string, meta: { title: string; taskId?: string; sessionId?: string },
+): Promise<string | null> {
+  const parts = briefParts(conversation, PART_TOKENS);
+  if (parts.length === 0 || parts.length > PARTS_MAX) return null;
+  let brief: string | null = null;
+  for (const [i, part] of parts.entries()) {
+    brief = await askForBrief(parts.length === 1
+      ? `Task: ${meta.title}\n\nTranscript:\n${part}\n\nWrite the brief.`
+      : `Task: ${meta.title}\n\n${brief ? `The brief of the conversation up to here:\n${brief}\n\n` : ''}Part ${i + 1} of ${parts.length} of the transcript:\n${part}\n\n`
+        + (brief ? 'Write the brief again, complete, brought up to date with this part: keep what still holds, change what this part changed.' : 'Write the brief of this part; the next ones follow.'), meta);
+    if (!brief) return null;
+  }
+  return brief;
+}
+
+export async function writeHandoffBrief(
+  messages: readonly SessionHistoryMessage[],
+  meta: { title: string; sourceEngine: string; sourceHost: string; taskId?: string; sessionId?: string },
+): Promise<HandoffBrief> {
+  const seed = renderTranscriptSeed(messages, BRIEF_INPUT_CHARS);
+  if (!seed.text) return { text: '_The source conversation was empty._', byModel: false, omittedTurns: 0 };
+  const text = await askForBrief(`Task: ${meta.title}\nThe old session ran ${meta.sourceEngine} on ${meta.sourceHost}.\n\nTranscript:\n${seed.text}\n\nWrite the brief.`, meta);
+  if (text) return { text, byModel: true, omittedTurns: seed.omittedTurns };
   const tail = renderTranscriptSeed(messages, 24_000);
-  return { text: `_No summary could be written; the newest part of the conversation follows._\n\n${tail.text}`, byModel: false };
+  return { text: `_No summary could be written; the newest part of the conversation follows._\n\n${tail.text}`, byModel: false, omittedTurns: tail.omittedTurns };
 }

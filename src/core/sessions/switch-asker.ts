@@ -75,6 +75,8 @@ export function endOfFailure(err: unknown, asked: Omit<SwitchEnd, 'error'>): Swi
 
 /** A run nobody waits for ended with `err`: its asker is told, unless a restart runs it again. Never throws. */
 export async function tellSwitchFailed(taskId: string, state: EngineSwitchState, err: unknown): Promise<void> {
+  // Cancelled (while its summary was written, say): told by whoever did.
+  if ((err as { code?: unknown } | null)?.code === 'switch_cancelled') return;
   const end = endOfFailure(err, endOfSwitch(taskId, state, ''));
   if (end) await tellSwitchAsker([end]);
 }

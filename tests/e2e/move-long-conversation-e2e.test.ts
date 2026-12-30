@@ -70,7 +70,7 @@ describe.skipIf(!RUN)('a long conversation moved to another machine as text', ()
   }
 
   async function moveTo(host: string, from: string, message: string): Promise<string> {
-    const r = await h.c.mac('POST', `/api/v1/tasks/${taskId}/move`, { host, message, wait_ms: 25_000 })
+    const r = await h.c.mac('POST', `/api/v1/tasks/${taskId}/move`, { host, text: message, wait_ms: 25_000 })
     expect(r.status, say(JSON.stringify(r.json))).toBeLessThan(300)
     const ended = await waitFor(async () => {
       const s = (await h.c.mac('GET', `/api/v1/tasks/${taskId}/sessions`)).json as Row

@@ -748,6 +748,14 @@ export const EXPERIMENTAL_FEATURES = [
     default: false,
   },
   {
+    id: 'move_writes_summary',
+    category: 'hosts',
+    name: 'A long conversation moves as a summary',
+    description: 'When a task moves to another machine and its conversation is too long to go along whole, its session writes a summary first and the new session starts from that, the newest messages and the whole transcript as a file. When the session cannot write it, Walnut does. A conversation that fits still goes whole. "Start from a brief", on another machine or the same one, gets its brief written the same way. Off: a move that would leave part of the conversation behind does not happen, and says why.',
+    summary: 'A conversation too long to move whole is summarised by its own session first.',
+    default: false,
+  },
+  {
     id: 'move_resumes_transcript',
     category: 'hosts',
     name: 'Moves continue the conversation itself',

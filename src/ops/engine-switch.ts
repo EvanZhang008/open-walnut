@@ -98,6 +98,7 @@ defineOp({
     text: z.string().optional().describe('The message the new session starts with; default: check the work is set up, then carry on'),
     engine: z.enum(SESSION_ENGINE_IDS).optional().describe('Engine on the new host; default the task\'s own'),
     model: z.string().min(1).optional().describe('Model for the new session; default the engine\'s'),
+    carry: z.enum(['whole', 'summary']).optional().describe('How the conversation goes: summary (its session writes one first), or whole (all of it, else no move). Leave it out: whole when it fits'),
     team: z.boolean().optional().describe('Move every open task under this one too'),
     when: z.enum(['now', 'turn_end']).optional().describe('"now": stop its running turn and move at once (a move that already waits runs now). Default "turn_end". Your own session always waits for your turn'),
     preview: z.boolean().optional().describe('Only say what would stop or stay behind, and what holds the move; nothing moves'),

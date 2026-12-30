@@ -67,7 +67,8 @@ import { endOfSwitch, isRecordedFailure, noteRecordedFailure, tellSwitchAsker, t
 import { cutMoveDecided, inFlight, inLine, isSwitching, movingFrom, switchingFrom } from './switch-flight.js';
 export { isSwitching, movingFrom, switchingFrom };
 import { settingPreflight, settingRefusal } from './engine-switch-setting.js';
-import { carryShortfall, guardsConversation, lossPreflight, lossRefusal } from './engine-switch-loss.js';
+import { carryShortfall, fellThrough, guardsConversation, lossRefusal, moveShortfall, writesSummary, type Shortfall } from './engine-switch-loss.js';
+import { writeHandoffSummary, type HandoffSummary } from './handoff-summary.js';
 import { carriesRecords, carryForMove, carryRecordsWanted, stopInDoubtStart } from './engine-switch-records.js';
 import { FIRST_STEP_LINK_WAIT_MS, MOVE_LINK_WAIT_MS, noLinkWait, withLinkWait } from '../transfer/link-wait.js';
 import { errClause, clause } from '../../utils/format.js';
@@ -131,6 +132,8 @@ export interface EngineSwitchRequest {
   overrideReadiness?: boolean;
   /** Start the new session from a handoff brief instead of the carried conversation (a transfer's brief mode). */
   brief?: boolean;
+  /** `whole`: all of the conversation or no move; unset: a summary when it does not fit (a summary asked for is `brief`). */
+  carry?: 'whole';
   /** The text the new session receives after the carried context (image refs and reference cards included).
    *  Empty: the new session starts with the carried context alone and answers one ready line. */
   message?: string;
@@ -489,17 +492,7 @@ async function switchFrom(req: EngineSwitchRequest, task: Task): Promise<EngineS
   }
   // A move from a host that is gone: the old session is stopped here and the work goes on from
   // Walnut's copy of the conversation (host-lost.ts), never a wait for a turn that cannot end.
-  const { getConnectedDaemonConnection } = await import('../../providers/daemon-connection.js');
-  const fromGone = move && !getConnectedDaemonConnection(oldHost) ? await hostGone(oldHost, { target: host }) : null;
-  if (fromGone && !fromGone.gone && fromGone.unreachable) {
-    // Packing the work needs the old host; say why it may not go on without it (it was a 502).
-    throw new EngineSwitchError(notYetOffWords(oldHost, fromGone.why), 409, 'host_unreachable');
-  }
-  const lost = fromGone?.gone ? { at: new Date().toISOString(), error: fromGone.error } : undefined;
-  if (lost && isAcpEngine(old.engine)) {
-    // Its host's ACP worker cannot be told to stop when the host comes back: two agents on one task.
-    throw new EngineSwitchError(acpLostWords(oldHost, old.engine), 409, 'host_lost_acp');
-  }
+  const lost = move ? await lostHostOf(old, host) : undefined;
   if (lost) log.session.warn('task move: the old host cannot be reached; the session is stopped here and the work goes on', { taskId: task.id, from: oldHost, to: host, error: lost.error });
   const blocker = await switchHostBlocker(host, engine);
   if (blocker) {
@@ -563,8 +556,8 @@ async function switchFrom(req: EngineSwitchRequest, task: Task): Promise<EngineS
       ...(req.permissionMode ? { permission_mode: req.permissionMode } : {}), host,
       ...(toCwd && (fresh || move) ? { cwd: toCwd } : {}),
     },
-    ...(req.brief ? { brief: true as const } : {}),
-    ...(move ? { move: true, from_host: oldHost, ...(old.cwd ? { from_cwd: old.cwd } : {}), ...(await carryRecordsWanted(req.carryRecords) ? { carry_records: true } : {}) } : {}),
+    ...(req.brief ? { brief: true as const } : req.carry ? { carry: req.carry } : {}),
+    ...(move ? { move: true, from_host: oldHost, ...(old.cwd ? { from_cwd: old.cwd } : {}), ...(await carryRecordsWanted(req.carryRecords) ? { carry_records: true } : {}), ...(fellThrough(task.engine_switch, old.claudeSessionId) && await writesSummary() ? { as_text: true as const } : {}) } : {}),
     ...(req.queueRides ? { queue_rides: true as const } : {}),
     ...(move && req.overrideReadiness ? { override_readiness: true as const } : {}),
     ...(lost ? { from_host_lost: lost } : {}),
@@ -584,8 +577,8 @@ async function switchFrom(req: EngineSwitchRequest, task: Task): Promise<EngineS
     // A switch a setting refuses is refused now, not parked until the turn ends (the run asks again).
     const setting = await settingPreflight({ engine, host }, { engine: old.engine, move }, switchError);
     if (setting) throw await fail(task.id, state, setting.words, setting.as);
-    const loss = await moveLoss(old, state, engine, host);
-    if (loss) throw await fail(task.id, state, loss.words, loss.as);
+    const { refusal } = await planCarry(old, state, engine, host);
+    if (refusal) throw await fail(task.id, state, refusal.words, refusal.as);
     // That read a transcript: another switch may have begun meanwhile, and its record is not this one's to write over.
     if (isSwitching(task.id)) throw new EngineSwitchError(SWITCH_BUSY, 409, 'switch_in_progress');
     if (req.inLine) inLine.add(switchId);
@@ -621,9 +614,10 @@ export async function cancelPendingSwitch(taskId: string, opts: { deliver?: bool
   let held: EngineSwitchState | undefined;
   await tm.updateTaskRaw(taskId, (cur) => {
     const sw = cur.engine_switch;
-    if (sw?.state === 'pending') {
+    // While its summary is written nothing of the task has changed: a move waiting on that can still be called off.
+    if (sw?.state === 'pending' || (sw?.state === 'switching' && sw.step === 'writing_summary' && writing.has(sw.id))) {
       held = sw;
-      return { engine_switch: { ...sw, state: 'failed', error: 'cancelled', message: undefined, display_text: undefined, dictation: undefined, file_words: undefined } };
+      return { engine_switch: { ...sw, state: 'failed', error: 'cancelled', step: undefined, message: undefined, display_text: undefined, dictation: undefined, file_words: undefined } };
     }
     if (sw?.state === 'failed' && sw.message) {
       held = sw;
@@ -633,7 +627,9 @@ export async function cancelPendingSwitch(taskId: string, opts: { deliver?: bool
   }, { source: 'engine-switch', emitEvent: true });
   if (!held) return { cancelled: false };
   let cancelled: SwitchEnd | undefined;
-  if (held.state === 'pending') {
+  if (held.state !== 'failed') {
+    writing.get(held.id)?.abort();
+    await inFlight.get(taskId)?.work.catch(() => {});
     await releaseToOldSession(taskId, held.from_session_id);
     const { resolveCaller } = await import('./session-send-core.js');
     const caller = await resolveCaller(opts.callerSid);
@@ -660,6 +656,9 @@ export async function cancelPendingSwitch(taskId: string, opts: { deliver?: bool
   if (cancelled) void tellSwitchAsker([cancelled]);
   return { cancelled: true };
 }
+
+/** Runs whose old session writes its summary now, by switch id: a cancel ends that wait. */
+const writing = new Map<string, AbortController>();
 
 /** `now`: a person's pick, run over whatever holds the session (its turn is stopped first). */
 type SwitchRunOpts = { overBackground?: boolean; now?: boolean };
@@ -837,6 +836,8 @@ async function execute(taskId: string, state: EngineSwitchState, opts: SwitchRun
   if (!old || isSupersededSession(old)) {
     throw await fail(taskId, state, new EngineSwitchError('The session this switch started from is gone or already replaced', 409, 'switch_stale'));
   }
+  // Where a run a restart cut had got to: this one starts over.
+  if (state.step) state = { ...state, step: undefined };
   const engine = resolveEngine(state.to.engine);
   // A lost host that answers again by now (the probe's own connect, a restart picking the move
   // up later): the move goes the usual way, its work packed there and its turn waited for.
@@ -847,6 +848,11 @@ async function execute(taskId: string, state: EngineSwitchState, opts: SwitchRun
   // The old session's host, except for a move (task_move); a pending switch an older
   // Walnut recorded with `confirm_move` stays put.
   const host = state.move ? normalizeHost(state.to.host) : normalizeHost(old.host);
+  const parkedAgain = async (waitsFor: SwitchHold): Promise<EngineSwitchResult> => {
+    const { watchPendingSwitch } = await import('./engine-switch-watch.js');
+    watchPendingSwitch(taskId, old.claudeSessionId);
+    return { state: 'pending', taskId, switchId: state.id, fromSessionId: old.claudeSessionId, engine, host, waitsFor };
+  };
   // A lost host's session runs no turn this server can wait for (host-lost.ts).
   const hold = state.from_host_lost ? 'free' : await switchHold(old, { queue: !state.queue_rides, detail: !!state.move });
   if (!holdsNothing(hold) && !opts.now && !(hold === 'background' && opts.overBackground)) {
@@ -858,9 +864,7 @@ async function execute(taskId: string, state: EngineSwitchState, opts: SwitchRun
       return { engine_switch: { ...state, state: 'pending' } };
     }, { source: 'engine-switch', emitEvent: true });
     if (!parked) throw new EngineSwitchError('This switch was cancelled or replaced', 409, 'switch_cancelled');
-    const { watchPendingSwitch } = await import('./engine-switch-watch.js');
-    watchPendingSwitch(taskId, old.claudeSessionId);
-    return { state: 'pending', taskId, switchId: state.id, fromSessionId: old.claudeSessionId, engine, host, waitsFor: hold };
+    return parkedAgain(hold);
   }
   if (hold === 'background') state = { ...state, background_cut: true };
   // Read before anything is stopped, and kept on the switch: a run after a restart finds the old CLI gone.
@@ -891,8 +895,8 @@ async function execute(taskId: string, state: EngineSwitchState, opts: SwitchRun
       throw await fail(taskId, state, err);
     }
   }
-  const loss = await moveLoss(old, state, engine, host);
-  if (loss) throw await fail(taskId, state, loss.words, loss.as);
+  const plan = await planCarry(old, state, engine, host);
+  if (plan.refusal) throw await fail(taskId, state, plan.refusal.words, plan.refusal.as);
   log.session.info('engine switch: starting', { taskId, switchId: state.id, from: old.claudeSessionId, fromEngine: resolveEngine(old.engine), to: engine, host });
   // Walnut's status question to the old session: none starts now, one in flight finishes first.
   const { settleStatusQuestion } = await import('./status-question.js');
@@ -921,6 +925,49 @@ async function execute(taskId: string, state: EngineSwitchState, opts: SwitchRun
     throw await fail(taskId, state, err);
   }
 
+  // The summary, while the old session can still write it: nothing of the task has changed yet.
+  let summary: HandoffSummary | undefined;
+  if (plan.summarise) {
+    let refusal: ReturnType<typeof lossRefusal> | undefined;
+    const flight = inFlight.get(taskId);
+    // A message for the task is held from here until its rows are taken (retire), as for a move: one the old
+    // session answered now would be in neither the summary nor what is read after it.
+    if (flight) { flight.holds = true; flight.held = true; }
+    const cancelled = new AbortController();
+    writing.set(state.id, cancelled);
+    try {
+      let mine = await noteStep(taskId, state, 'writing_summary');
+      const label = (h: string) => (h === LOCAL_HOST ? thisMachine() : h);
+      if (mine) {
+        summary = await writeHandoffSummary({
+          task, old, away: !!state.from_host_lost, chosen: !!state.brief, signal: cancelled.signal, ...(old.switchContext?.text ? { unread: old.switchContext.text } : {}),
+          // Walnut reads what can be read: of a file whose start cannot, its summary would leave out what the move must not lose.
+          sessionOnly: guardsConversation(state) && plan.short?.why === 'start_unreadable',
+          messages: async () => (state.from_host_lost ? await readCachedContext(old) : await readActiveContext(old)).messages,
+          where: state.move ? `from ${label(normalizeHost(old.host))} to ${label(host)}` : 'to a new session',
+        }) ?? undefined;
+        mine = await noteStep(taskId, state, undefined);
+      }
+      if (!mine) throw new EngineSwitchError('This switch was cancelled or replaced', 409, 'switch_cancelled');
+      if (!summary && plan.short && guardsConversation(state)) {
+        refusal = lossRefusal(plan.short, host, switchError, { summary: 'failed' });
+        throw refusal.as;
+      }
+      // A turn that started while it was written (a trigger, a background command's end) is never cut: the move waits for it.
+      if (!retiredEarly && !state.from_host_lost && (await turnHold(old, { queue: false, owner: true })) === 'turn') {
+        await tm.updateTaskRaw(taskId, (cur) => (cur.engine_switch?.id === state.id && cur.engine_switch.state === 'switching' ? { engine_switch: { ...state, state: 'pending', left_running: undefined, background_cut: undefined } } : null), { source: 'engine-switch', emitEvent: true });
+        return await parkedAgain('turn');
+      }
+    } catch (err) {
+      if (retiredEarly) await restore(taskId, old, undefined, new Date().toISOString(), state.id, err);
+      // A cancel is on the task already; anything else left the switch under way.
+      if ((err as { code?: unknown } | null)?.code === 'switch_cancelled') throw err;
+      throw await fail(taskId, state, refusal?.words ?? err, refusal?.as);
+    } finally {
+      writing.delete(state.id);
+    }
+  }
+
   // Retire the old session: from here its stop is history, not the task's. Its CLI is stopped
   // through its owner whatever its record says, and nothing new starts until that stop is
   // confirmed (replaced-session.ts; 2026-11-08: a record that said `stopped` over a live CLI got
@@ -934,6 +981,8 @@ async function execute(taskId: string, state: EngineSwitchState, opts: SwitchRun
     // a restart from here on finds them there, never only in this run's memory. A take that
     // cannot be written leaves them on the old session, which stays the task's.
     let taken: HeldRow[];
+    const flight = inFlight.get(taskId);
+    if (flight) flight.holds = undefined;
     try {
       taken = await takeQueuedRows(old.claudeSessionId, state.id);
     } catch (err) {
@@ -961,7 +1010,7 @@ async function execute(taskId: string, state: EngineSwitchState, opts: SwitchRun
   if (!state.move) {
     // Read and render before anything changes: a failure here leaves the task as it was.
     try {
-      prepared = await prepare(task, old, rows, state, engine, host, retiredEarly || !!state.turn_cut);
+      prepared = await prepare(task, old, rows, state, engine, host, retiredEarly || !!state.turn_cut, undefined, summary);
     } catch (err) {
       // Retired early to stop its turn: it is the task's session again, unlocked and asked as before.
       if (retiredEarly) await restore(taskId, old, undefined, new Date().toISOString(), state.id, err);
@@ -972,7 +1021,7 @@ async function execute(taskId: string, state: EngineSwitchState, opts: SwitchRun
     // A move stops the old session before its work is copied, so nothing changes under the copy.
     held = await retire();
     try {
-      prepared = await prepare(task, old, rows, state, engine, host, !!state.turn_cut, progress);
+      prepared = await prepare(task, old, rows, state, engine, host, !!state.turn_cut, progress, summary);
     } catch (err) {
       await restore(taskId, old, undefined, new Date().toISOString(), state.id, err);
       throw await fail(taskId, state, err, err instanceof EngineSwitchError ? err : new EngineSwitchError(
@@ -1107,7 +1156,8 @@ async function handOver(
   const { retargetRequestsToSession } = await import('../session-requests.js');
   const movedRequests = await retargetRequestsToSession(old.claudeSessionId, sessionId).catch(() => 0);
   // Messages that came during a move (or before a restart cut an earlier try of it) are on the old session: they go too.
-  if (state.move) {
+  // So does one held while a summary was written that was stored only after the take.
+  if (state.move || inFlight.get(taskId)?.held) {
     // From here a message waits for the move and goes to the new session (carryLateRows takes
     // one that resolved to the old session before this).
     const flight = inFlight.get(taskId);
@@ -1159,7 +1209,7 @@ async function handOver(
     ...takeoverPlace(cur, { ...state, ...(prepared.returnedInto ? { returned_into: prepared.returnedInto } : {}) }, old.host, host, ranIn),
     engine_switch: {
       ...state, state: 'done', message: undefined, display_text: undefined, dictation: undefined, held_rows: undefined, left_running: undefined, session_id: sessionId,
-      error: undefined, interrupted: undefined, carried_turns: prepared.carried.carriedTurns, trimmed_turns: prepared.carried.trimmedTurns,
+      error: undefined, interrupted: undefined, step: undefined, carried: prepared.carry, carried_turns: prepared.carried.carriedTurns, trimmed_turns: prepared.carried.trimmedTurns,
       ...(prepared.transcriptPath ? { transcript_path: prepared.transcriptPath } : {}),
       ...(prepared.moved ? { moved: prepared.moved } : {}),
       ...(state.move && prepared.running.length ? { running: prepared.running } : {}),
@@ -1187,16 +1237,70 @@ async function handOver(
   };
 }
 
-/** The refusal of a move that would lose part of the conversation. A check that breaks judges nothing: prepare reads it again. */
-function moveLoss(old: SessionRecord, state: EngineSwitchState, engine: SessionEngine, host: string): ReturnType<typeof lossPreflight> {
-  return lossPreflight(old, state, { engine, host }, async () => (await keptSettings(old, state, engine, host)).model, switchError).catch((err: unknown) => {
+/**
+ * How this run takes the conversation along (engine-switch-loss.ts): `refusal` when part of it would be lost,
+ * `summarise` when its session writes a summary first. A check that breaks judges nothing: prepare reads it again.
+ */
+async function planCarry(old: SessionRecord, state: EngineSwitchState, engine: SessionEngine, host: string): Promise<{ short: Shortfall | null; summarise: boolean; refusal?: { words: Error; as: Error } }> {
+  const summaries = await writesSummary();
+  if (state.brief) return { short: null, summarise: summaries };
+  const short = await moveShortfall(old, state, { engine, host }, async () => (await keptSettings(old, state, engine, host)).model).catch((err: unknown) => {
     log.session.warn('task move: whether the conversation fits could not be worked out yet', { switchId: state.id, error: err instanceof Error ? err.message : String(err) });
     return null;
   });
+  if (!short) return { short, summarise: false };
+  if (summaries && state.carry !== 'whole' && short.why !== 'no_copy') return { short, summarise: true };
+  return { short, summarise: false, ...(guardsConversation(state) ? { refusal: lossRefusal(short, host, switchError) } : {}) };
+}
+
+/**
+ * The lost host a move of `old` to `host` leaves (host-lost.ts), or undefined when its host answers. Throws why the
+ * task may not leave a host that does not. Asked by the move and by its plan (carryPlan), so the two judge alike.
+ */
+async function lostHostOf(old: SessionRecord, host: string): Promise<EngineSwitchState['from_host_lost']> {
+  const oldHost = normalizeHost(old.host);
+  const { getConnectedDaemonConnection } = await import('../../providers/daemon-connection.js');
+  const fromGone = !getConnectedDaemonConnection(oldHost) ? await hostGone(oldHost, { target: host }) : null;
+  if (fromGone && !fromGone.gone && fromGone.unreachable) {
+    // Packing the work needs the old host; say why it may not go on without it (it was a 502).
+    throw new EngineSwitchError(notYetOffWords(oldHost, fromGone.why), 409, 'host_unreachable');
+  }
+  const lost = fromGone?.gone ? { at: new Date().toISOString(), error: fromGone.error } : undefined;
+  if (lost && isAcpEngine(old.engine)) {
+    // Its host's ACP worker cannot be told to stop when the host comes back: two agents on one task.
+    throw new EngineSwitchError(acpLostWords(oldHost, old.engine), 409, 'host_lost_acp');
+  }
+  return lost;
+}
+
+/** How a move of `old` to another host would take its conversation (GET /tasks/:id/carry-plan); `part`: off a lost host, only its newest part; `refused`: too long, and the summary is switched off. Changes nothing. */
+export async function carryPlan(old: SessionRecord, to: { host: string; engine?: SessionEngine; model?: string }): Promise<{ carries: 'whole' | 'summary' | 'part' | 'refused'; why?: 'too_long' | 'start_unreadable' }> {
+  const engine = to.engine ?? resolveEngine(old.engine);
+  const host = normalizeHost(to.host);
+  const carry_records = await carryRecordsWanted(undefined);
+  // Off a lost host, Walnut's own copy of the conversation is what would go.
+  const lost = await lostHostOf(old, host);
+  const state = { move: true, ...(lost ? { from_host_lost: lost } : {}), to: { engine, host, ...(to.model ? { model: to.model } : {}) }, ...(carry_records ? { carry_records } : {}) };
+  const short = await moveShortfall(old, state, { engine, host }, async () => (await keptSettings(old, state, engine, host)).model);
+  if (!short) return { carries: 'whole' };
+  // Walnut holds no copy of a lost host's conversation: what it recorded of the task is all that goes.
+  if (short.why === 'no_copy') return { carries: 'part' };
+  return { carries: await writesSummary() ? 'summary' : lost ? 'part' : 'refused', why: short.why === 'start_unreadable' ? short.why : 'too_long' };
+}
+
+/** What the switch does now, for the page (EngineSwitchState.step); unset = nothing worth naming. False when it is no longer this run's (cancelled, replaced). */
+async function noteStep(taskId: string, state: EngineSwitchState, step: EngineSwitchState['step'] | undefined): Promise<boolean> {
+  const tm = await import('../task-manager.js');
+  let mine = true;
+  await tm.updateTaskRaw(taskId, (cur) => {
+    mine = cur.engine_switch?.id === state.id && cur.engine_switch.state === 'switching';
+    return mine ? { engine_switch: { ...cur.engine_switch!, step } } : null;
+  }, { source: 'engine-switch', emitEvent: true }).catch(() => {});
+  return mine;
 }
 
 /** Everything the new session needs, computed while nothing has changed yet. */
-async function prepare(task: Task, old: SessionRecord, rows: SessionRecord[], state: EngineSwitchState, engine: SessionEngine, host: string, turnCut = false, progress: SwitchProgress = newSwitchProgress()) {
+async function prepare(task: Task, old: SessionRecord, rows: SessionRecord[], state: EngineSwitchState, engine: SessionEngine, host: string, turnCut = false, progress: SwitchProgress = newSwitchProgress(), summary?: HandoffSummary) {
   const oldHost = normalizeHost(old.host);
   // A session that kept no folder: the task's recorded one, only when it lives on the session's host (launch-place.ts).
   let cwd = old.cwd ?? undefined;
@@ -1363,18 +1467,26 @@ async function prepare(task: Task, old: SessionRecord, rows: SessionRecord[], st
   const resume = 'plan' in planned ? planned.plan : undefined;
   // The second tier: the new session forks the old transcript placed under its folder, so the context says only
   // where it is now and what came along (engine-records.ts placeForResume); else the conversation goes as text.
-  const fork = records?.resumed && moveMeta && !state.brief ? old.claudeSessionId : undefined;
+  const fork = records?.resumed && moveMeta && !state.brief && !summary ? old.claudeSessionId : undefined;
   // An old session that went back in place and wrote no line since still ends, in its transcript, on the
   // turns it took back: the fork starts at the point it went back to, as every copy of it does (copy-source.ts).
   const forkCut = fork ? await (await import('./copy-source.js')).pendingCutOf(old).catch(() => undefined) : undefined;
-  const brief = state.brief ? await briefOf(task, old, ctx.messages, oldHost) : undefined;
+  // A context an earlier switch left for this session's next message, never read (review round 3:
+  // Claude -> Pi -> Codex with no message lost Claude's conversation): it goes along. A session
+  // holding one ran no turn since, so its own history adds nothing but what it resumed with. A
+  // summary was written from it too (handoff-summary.ts), so there only its newest messages go.
+  const tracker = await import('../session-tracker.js');
+  const waiting = (await tracker.getSessionByClaudeId(old.claudeSessionId).catch(() => undefined))?.switchContext?.text;
+  const unread = summary ? undefined : waiting;
+  const brief = summary ? { ...summary, asked: !!state.brief }
+    : state.brief ? { ...await briefOf(task, old, ctx.messages, oldHost), by: 'walnut' as const, asked: true } : undefined;
   const carried = fork && moveMeta ? renderResumedMoveContext(ctx.messages, moveMeta, { ...(transcriptPath ? { transcriptPath } : {}), ...transcriptGaps, ...(records?.resumed?.asOf ? { copyAsOf: records.resumed.asOf } : {}) }) : await renderCarriedContext(ctx.messages, {
     fromEngine: resolveEngine(old.engine), fromModel: old.cliModel || old.model || old.acpModel || undefined,
     toEngine: engine, ...(transcriptPath ? { transcriptPath } : {}), ...transcriptGaps, ...(ctx.missing ? { missing: ctx.missing } : {}),
     ...(ctx.rawTranscriptPath ? { rawTranscriptPath: hostPath(ctx.rawTranscriptPath, oldHost, host) } : {}), compacted: ctx.compacted,
     ...(moveMeta ? { move: moveMeta } : {}),
     ...(!moveMeta && state.to.cwd && cwd ? { folder: { to: cwd, ...(old.cwd ? { from: old.cwd } : {}) } } : {}),
-    ...(brief ? { brief } : {}),
+    ...(brief ? { brief } : {}), ...(summary && waiting ? { unread: waiting } : {}),
   }, Math.floor(window * CARRY_WINDOW_SHARE));
   const { composeHinted, renderHintBlock } = await import('../hints/hint-format.js');
   // No message: no turn now. The context waits for the session's next message (stashSwitchContext),
@@ -1386,11 +1498,6 @@ async function prepare(task: Task, old: SessionRecord, rows: SessionRecord[], st
   const lostMidTurn = !!state.from_host_lost && !turnCut && !owed && await lostInTurn(old, ctx.messages);
   const cut = (running.brief ? `\n\n${running.brief}` : state.background_cut ? `\n\n${BACKGROUND_CUT_NOTE}` : '')
     + (state.asked_person ? `\n\n${ASKED_PERSON_NOTE}` : turnCut ? `\n\n${state.move ? MOVE_TURN_CUT_NOTE : TURN_CUT_NOTE}` : '') + (lostMidTurn ? `\n\n${LOST_TURN_NOTE}` : '');
-  // A context an earlier switch left for this session's next message, never read (review round 3:
-  // Claude -> Pi -> Codex with no message lost Claude's conversation): it goes along. A session
-  // holding one ran no turn since, so its own history adds nothing but what it resumed with.
-  const tracker = await import('../session-tracker.js');
-  const unread = (await tracker.getSessionByClaudeId(old.claudeSessionId).catch(() => undefined))?.switchContext?.text;
   const budget = Math.floor(window * CARRY_WINDOW_SHARE);
   // One budget for everything the next message carries (review round 5: two blocks each under it
   // could pass the window together): over it, the task's transcript (written above for this
@@ -1409,8 +1516,8 @@ async function prepare(task: Task, old: SessionRecord, rows: SessionRecord[], st
   // Checked again over what the new session would really be given (a turn since the ask, a transcript that could not be
   // continued after all, the move's own lines), so a move that is done has lost nothing.
   if (guardsConversation(state) && !fork) {
-    const short = await carryShortfall(ctx, { from: old.engine, to: engine, windowTokens: window, ...(unread ? { unread } : {}) });
-    if (short || dropped || carried.partial) throw lossRefusal(short, host, switchError, true).as;
+    const short = summary ? null : await carryShortfall(ctx, { from: old.engine, to: engine, windowTokens: window, ...(unread ? { unread } : {}) });
+    if (short || dropped || carried.partial) throw lossRefusal(short, host, switchError, { late: true, ...(!summary && state.carry !== 'whole' && await writesSummary() ? { summary: 'next' as const } : {}) }).as;
   }
   if (carried.trimmedTurns > 0) {
     // The user is told in the session (a system row) as well as the model in its context.
@@ -1430,7 +1537,7 @@ async function prepare(task: Task, old: SessionRecord, rows: SessionRecord[], st
   const { model, effort, subagentModel } = kept;
   const carriedAs = fork ? 'transcript' as const : brief ? 'brief' as const : 'text' as const;
   return {
-    carriedAs, message, context: words ? undefined : blocks.join('\n'), cwd, carried, transcriptPath, compacted: ctx.compacted, source: ctx.source, mode, codexPreset, model, effort, subagentModel, left, moved, files, returnedInto, clearable, leftCopies, records, running: running.items,
+    carriedAs, carry: { as: brief && !('byModel' in brief && brief.byModel === false) ? 'summary' as const : brief ? 'part' as const : carried.partial ? 'part' as const : 'whole' as const, ...(brief ? { by: brief.by } : {}) }, message, context: words ? undefined : blocks.join('\n'), cwd, carried, transcriptPath, compacted: ctx.compacted, source: ctx.source, mode, codexPreset, model, effort, subagentModel, left, moved, files, returnedInto, clearable, leftCopies, records, running: running.items,
     ...(fork ? { fork, ...(forkCut ? { forkCut } : {}) } : {}),
     ...(resume && resumeBlock ? { resume: { ...resume, message: words ? composeHinted(words, { before: [resumeBlock], after: [] }) : '', context: words ? undefined : resumeBlock } } : {}),
   };

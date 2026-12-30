@@ -72,14 +72,36 @@ describe('engine switch carried context', () => {
     expect(out.text).toContain('word HERON');
   });
 
-  it('a brief replaces the turns: only the brief and the transcript path go', async () => {
-    const out = await renderCarriedContext([user('SECRET OLD TURN'), asst('old answer')],
-      { ...meta, brief: '## Goal\nShip the parser' }, 100_000);
-    expect(out.text).toContain('start you from a handoff brief');
-    expect(out.text).toContain('## Handoff brief\n\n## Goal\nShip the parser');
+  it('a summary stands for the turns: it leads, the newest messages follow as they were, and it says who wrote it', async () => {
+    const turns = Array.from({ length: 40 }, (_, i) => [user(`QUESTION-${i};`), asst(`ANSWER-${i}; ${'a long line of work '.repeat(300)}`)]).flat();
+    const out = await renderCarriedContext(turns, { ...meta, brief: { text: '## Goal\nShip the parser', by: 'session' } }, 100_000);
+    expect(out.text).toContain('too long to come along whole');
+    expect(out.text).toContain('written by the earlier session itself');
+    expect(out.text).toContain('## Goal\nShip the parser');
     expect(out.text).toContain('/x/transcript.md');
-    expect(out.text).not.toContain('SECRET OLD TURN');
-    expect(out.carriedTurns).toBe(0);
+    expect(out.text).toContain('ANSWER-39;');
+    expect(out.text).not.toContain('QUESTION-0;');
+    expect(out.text.indexOf('Ship the parser')).toBeLessThan(out.text.indexOf('ANSWER-39;'));
+    expect(out.tokens).toBeLessThan(25_000);
+    expect(out.partial).toBeUndefined();
+    const chosen = await renderCarriedContext(turns, { ...meta, brief: { text: 'S', by: 'walnut', asked: true } }, 100_000);
+    expect(chosen.text).toContain('set to start from a summary');
+    expect(chosen.text).toContain('written by Walnut');
+    const gappy = await renderCarriedContext([user('ASK;'), asst('answered')], { ...meta, brief: { text: 'THE BRIEF', by: 'walnut', asked: true, byModel: true, omittedTurns: 12 } }, 100_000);
+    expect(gappy.text).toContain('12 turns between them are not in it');
+    const none = await renderCarriedContext([user('ASK;'), asst('answered')], { ...meta, brief: { text: 'THE TAIL', by: 'walnut', asked: true, byModel: false } }, 100_000);
+    expect(none.text).toContain('No summary of it could be written');
+    expect(none.text).not.toContain('Below is a summary');
+  });
+
+  it('a summary a move wrote is kept by the next one, however many messages follow it', async () => {
+    const first = await renderCarriedContext([user('the parser'), asst('OLDEST; done')], { ...meta, brief: { text: '## Goal\nShip the PARSER-GOAL', by: 'session' } }, 100_000);
+    const next = [{ ...user('go on'), hints: [{ kind: ENGINE_SWITCH_HINT, text: first.text }] },
+      ...Array.from({ length: 20 }, (_, i) => [user(`Q-${i};`), asst(`A-${i}; ${'word '.repeat(2_000)}`)]).flat()] as never;
+    const out = await renderCarriedContext(next, meta, 20_000);
+    expect(out.partial).toBe(true);
+    expect(out.text).toContain('PARSER-GOAL');
+    expect(out.text).not.toContain('OLDEST;');
   });
 
   describe('over the budget', () => {

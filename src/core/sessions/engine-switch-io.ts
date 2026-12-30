@@ -11,6 +11,7 @@ import { LOCAL_HOST, normalizeHost } from '../transfer/planner.js';
 import { HINT_AUTHOR, HINT_TAG } from '../hints/hint-format.js';
 import { ENGINE_SWITCH_HINT } from './engine-switch-context.js';
 import { fileSizeText } from './transcript-pointer.js';
+import type { HandoffBrief } from '../transfer/brief.js';
 import { closeTaken, leftParked, stampTaken } from '../queue-held-spans.js';
 import { keepStoreWork } from '../../lib/kept-work.js';
 
@@ -20,13 +21,12 @@ export function hostPath(p: string, fromHost: string, toHost: string): string {
 }
 
 /** The handoff brief a switch with `brief` starts its new session from (transfer/brief.ts; never fails: it falls back to the transcript's newest part). */
-export async function briefOf(task: Task, old: SessionRecord, messages: readonly SessionHistoryMessage[], oldHost: string): Promise<string> {
+export async function briefOf(task: Task, old: SessionRecord, messages: readonly SessionHistoryMessage[], oldHost: string): Promise<HandoffBrief> {
   const { writeHandoffBrief } = await import('../transfer/brief.js');
-  const brief = await writeHandoffBrief(messages, {
+  return writeHandoffBrief(messages, {
     title: task.title, sourceEngine: engineCaps(old.engine).displayName,
     sourceHost: oldHost === LOCAL_HOST ? thisMachine() : oldHost, taskId: task.id, sessionId: old.claudeSessionId,
   });
-  return brief.text;
 }
 
 /** The task's conversation written as a file, and what of it the file does not hold. */

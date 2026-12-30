@@ -4101,6 +4101,14 @@ export interface EngineSwitchState {
   to: { engine: SessionEngine; model?: string; effort?: SessionEffort; permission_mode?: SessionMode; host?: string; cwd?: string };
   /** The new session starts from a handoff brief Walnut writes instead of the carried conversation (a transfer's "Start from a brief"). */
   brief?: true;
+  /** All of the conversation or no move; unset: its session writes a summary when it does not fit (engine-switch-loss.ts). */
+  carry?: 'whole';
+  /** The try before could not continue the transcript itself after all (engine-switch-loss.ts fellThrough): this one is planned as text. */
+  as_text?: true;
+  /** While `switching`: the old session (or Walnut) is writing the summary the new one starts from. */
+  step?: 'writing_summary';
+  /** What of the conversation went along (done): all of it, a summary and who wrote it, or (off a lost host only) its newest part. */
+  carried?: { as: 'whole' | 'summary' | 'part'; by?: 'session' | 'walnut' };
   /** The message the new session starts with (the text the CLI receives), kept only while pending. */
   message?: string;
   /** The words the user typed, for the composer's pending row. */

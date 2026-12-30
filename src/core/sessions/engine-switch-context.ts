@@ -26,6 +26,7 @@ import { log } from '../../logging/index.js';
 import { noteTranscriptLinesParsed } from '../../providers/line-parse-count.js';
 import { readChainBackwards, transcriptLinesOf, type BackLine } from './transcript-back-read.js';
 import { fileSizeText, transcriptPointer, withoutFullTranscriptClaim } from './transcript-pointer.js';
+import { parseHinted } from '../hints/hint-format.js';
 import { viaJudgingHost } from './host-history-reads.js';
 import { readHostOf } from './session-row-owner.js';
 
@@ -368,7 +369,7 @@ function carriedPieces(text: string): Piece[] {
   }));
 }
 
-async function piecesOf(messages: readonly SessionHistoryMessage[]): Promise<Piece[]> {
+async function piecesOf(messages: readonly SessionHistoryMessage[], unread?: string): Promise<Piece[]> {
   const { head, turns } = splitTurns(messages);
   const pieces: Piece[] = head.map((m) => ({ text: renderRow(m), startsTurn: false, pinned: false }));
   for (let i = 0; i < turns.length; i++) {
@@ -380,6 +381,9 @@ async function piecesOf(messages: readonly SessionHistoryMessage[]): Promise<Pie
       for (const hint of carried) pieces.push(...carriedPieces(withoutFullTranscriptClaim(hint.text)));
       if (carried.length === 0 || m.text.trim() || m.tools?.length) pieces.push({ text: renderRow(m), startsTurn: at === 0, pinned: false });
     });
+  }
+  for (const hint of unread ? parseHinted(unread).hints : []) {
+    if (hint.kind === ENGINE_SWITCH_HINT) pieces.push(...carriedPieces(withoutFullTranscriptClaim(hint.text)));
   }
   return pinSummaries(pieces);
 }
@@ -395,6 +399,8 @@ function newestPart(piece: Piece, tokens: number): Piece {
 }
 /** A message that does not fit whole goes in part when at least this many tokens are left for it. */
 const PART_MIN_TOKENS = 500;
+/** The newest messages that go along after a summary, as they were. */
+const BRIEF_NEWEST_TOKENS = 20_000;
 
 export interface CarriedContext {
   text: string;
@@ -418,12 +424,18 @@ export interface CarryMeta {
   /** The old session's own transcript file, kept where its engine wrote it. */
   rawTranscriptPath?: string;
   compacted: boolean;
+  /** A context an earlier switch left that the session never read, as its next message would have held it: part of the conversation. */
+  unread?: string;
   /** The context could not be read back to its start (ActiveContext). */
   missing?: ActiveContext['missing'];
   /** The new session runs in another folder of the same host than the earlier one (a transfer to another directory). */
   folder?: { from?: string; to: string };
-  /** The new session starts from this handoff brief instead of the turns (a transfer's brief mode, transfer/brief.ts). */
-  brief?: string;
+  /** The new session starts from this summary and the newest messages (handoff-summary.ts); `asked`: someone chose it, else it did not fit whole. */
+  brief?: {
+    text: string; by: 'session' | 'walnut'; asked?: boolean;
+    /** Turns it was not written from (transfer/brief.ts), and `byModel: false`: no summary, only the newest part. */
+    omittedTurns?: number; byModel?: boolean;
+  };
   /** A move to another host (task_move): the hosts, and what of the work came along. */
   move?: {
     fromHost: string; toHost: string; fromCwd?: string; cwd: string; work: string[]; steps: string[];
@@ -435,6 +447,15 @@ export interface CarryMeta {
   };
 }
 
+/** What the new session is told its summary is: who wrote it, and what it was not written from. */
+function briefHeader(b: NonNullable<CarryMeta['brief']>): string {
+  const why = b.asked ? 'You were set to start from a summary of the earlier conversation, not from all of it. ' : 'The earlier conversation was too long to come along whole. ';
+  if (b.byModel === false) return `${why}No summary of it could be written, so below is only its newest part. `;
+  const from = b.by === 'session' ? 'the earlier session itself before it stopped'
+    : b.omittedTurns ? `Walnut from its first message and its newest part (${b.omittedTurns} turn${b.omittedTurns === 1 ? '' : 's'} between them ${b.omittedTurns === 1 ? 'is' : 'are'} not in it)` : 'Walnut from the conversation\'s text';
+  return `${why}Below is a summary of it, written by ${from}, then its newest messages as they were. `;
+}
+
 /**
  * The carried context as one text: a short header, the summary (when compacted),
  * then every message in order. Messages that do not fit `budgetTokens` are left out
@@ -443,7 +464,7 @@ export interface CarryMeta {
 export async function renderCarriedContext(
   messages: readonly SessionHistoryMessage[], meta: CarryMeta, budgetTokens: number,
 ): Promise<CarriedContext> {
-  const pieces = await piecesOf(messages);
+  const pieces = await piecesOf(messages, meta.unread);
   const pinned = pieces.filter((p) => p.pinned);
   const rest = pieces.filter((p) => !p.pinned);
   const headText = pinned.map((p) => p.text).join('\n\n');
@@ -477,7 +498,9 @@ export async function renderCarriedContext(
   const cutTurn = carriedTurns > 0 && (inside || (inPart && starts(first, first + 1) > 0));
   // Anything left out at all: a long stretch of work with no turn of its own in it counts too.
   const leftOut = first > 0 || inPart || summaryCut;
-  const partial = !meta.brief && (leftOut || !!meta.missing);
+  // Off a lost host Walnut may hold no copy of the conversation at all.
+  const noCopy = !!meta.move?.lost && !meta.move.lost.cached && pieces.length === 0;
+  const partial = !meta.brief && (leftOut || !!meta.missing || noCopy);
   const from = `${engineCaps(meta.fromEngine as never).displayName}${meta.fromModel ? ` (${meta.fromModel})` : ''}`;
   const folder = meta.folder ? ` You run in ${meta.folder.to}${meta.folder.from ? `; the earlier session ran in ${meta.folder.from}` : ''}.` : '';
   const sameEngine = engineCaps(meta.fromEngine as never).id === engineCaps(meta.toEngine as never).id;
@@ -488,8 +511,8 @@ export async function renderCarriedContext(
       ? `This task goes on in a new session: same task, same conversation, and you are its session now.${folder} `
       : `The user switched this task from ${from} to ${engineCaps(meta.toEngine as never).displayName}. You take the conversation over.${folder} `;
   const lines: string[] = [
-    situation + (meta.brief
-      ? 'The user chose to start you from a handoff brief: below is that brief of the earlier conversation, not its turns. '
+    situation + (meta.brief ? briefHeader(meta.brief) : noCopy
+      ? 'Nothing of the earlier conversation could be brought along. '
       : partial
         ? `Below is the newest part of what the earlier session had in its context${pinned.length ? ', after its compaction summary' : ''}, in order (the newest last). `
         : `Below is everything the earlier session had in its context, ${pinned.length ? 'its compaction summary and then every turn after it' : 'every turn'}, in order (the newest last). `)
@@ -518,7 +541,8 @@ export async function renderCarriedContext(
   }
   if (cutTurn && !meta.brief) lines.push('The oldest turn below is without its start, which did not fit.');
   else if (leftOut && trimmedTurns === 0 && !meta.brief) lines.push(`${first > 0 ? 'The oldest part of it' : 'The start of its summary'} did not fit your context window and is left out here.`);
-  if (meta.missing) {
+  // A session that wrote its own summary knew all of it, whatever could be read here.
+  if (meta.missing && meta.brief?.by !== 'session') {
     const { skippedBytes, totalBytes } = meta.missing;
     lines.push(`The earlier session's own transcript file is too large to read whole${skippedBytes && totalBytes
       ? `: its oldest ${fileSizeText(skippedBytes)} of ${fileSizeText(totalBytes)} were not read`
@@ -529,8 +553,15 @@ export async function renderCarriedContext(
   if (meta.rawTranscriptPath) lines.push(`The earlier session's own transcript file is still at ${meta.rawTranscriptPath}.`);
   lines.push('Paths, branches and results in it are from this same task; check live state before relying on it.');
   if (meta.brief) {
-    const text = `${lines.join(' ')}\n\n## Handoff brief\n\n${meta.brief}`;
-    return { text, carriedTurns: 0, trimmedTurns: 0, tokens: estimateTokens(text), budgetTokens };
+    // In the form of a compaction, so the next move keeps the summary when it has to cut (pinSummaries).
+    const summary = `${COMPACTED_LINE}\n\n${LABEL.context}\n${meta.brief.text}`;
+    let room = Math.min(BRIEF_NEWEST_TOKENS, budgetTokens - fixed - estimateTokens(summary));
+    let from = rest.length;
+    while (from > 0 && estimateTokens(rest[from - 1].text) < room) room -= estimateTokens(rest[--from].text) + 1;
+    const newest = rest.slice(from);
+    if (from > 0 && room >= PART_MIN_TOKENS) newest.unshift(newestPart(rest[--from], room - 20));
+    const text = [lines.join(' '), summary, ...newest.map((p) => p.text)].join('\n\n');
+    return { text, carriedTurns: starts(from, rest.length), trimmedTurns: 0, tokens: estimateTokens(text), budgetTokens };
   }
   const body = [headKept, ...(meta.missing ? ['[What came before this could not be read]'] : []), ...(trimmedTurns > 0 ? [`[${trimmedTurns} older turn${trimmedTurns === 1 ? '' : 's'} left out here]`] : []), ...kept.map((p) => p.text)]
     .filter((p) => p.trim());

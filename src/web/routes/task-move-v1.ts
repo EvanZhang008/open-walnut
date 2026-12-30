@@ -2,7 +2,7 @@
  * Move a task to another host in one step (core/sessions/engine-switch.ts, `move`), and
  * read every host's load (core/hosts/placement.ts).
  *
- *   POST /tasks/:id/move   { host, text?, engine?, model?, team?, when?, preview?, wait_ms?, user_request?, reason?, override_readiness?, check_only? }
+ *   POST /tasks/:id/move   { host, text?, engine?, model?, carry?, team?, when?, preview?, wait_ms?, user_request?, reason?, override_readiness?, check_only? }
  *                          → 200 done (same task id, its new session, what moved), 202 pending
  *                          (its turn ends first) or moving (still copying after wait_ms).
  *                          wait_ms 0: 202 switching once the move is checked and under way.
@@ -19,6 +19,7 @@
  *                          and what would stay, with why. Nothing is packed or written (core/transfer/work-look.ts).
  *   POST /tasks/:id/move/cancel  { cancelled: [taskId] } those of the last team move not under way yet
  *                          (Task.team_move) do not move; one that arrived stays
+ *   GET  /tasks/:id/carry-plan?host=&engine=&model=   { carries: 'whole' | 'summary' | 'part' | 'refused', why? }: how a move would take the conversation
  *   GET  /hosts/load       { hosts: [...] } each host's numbers, whether it is over a cap and why
  */
 import { Router, type Request, type Response, type NextFunction } from 'express'
@@ -37,6 +38,10 @@ import { callerSid, sendSwitchError, switchWithin } from './session-switch-route
 export const taskMoveV1Router = Router()
 
 const DEFAULT_TEXT = 'Your task moved to this host. Check that its work is set up here (the move note above says where), then carry on where it stood. If it was waiting on someone, say so and stop.'
+
+/** A conversation of hundreds of MB is read in about a second; a host slow to answer must not hold the page. */
+const CARRY_PLAN_MS = 20_000
+
 
 function followerRefused(_req: Request, res: Response, next: NextFunction): void {
   if (!isFollower()) { next(); return }
@@ -78,7 +83,7 @@ async function answerCheck(req: Request, res: Response, asked: unknown, askedEng
   res.json({ taskId: task.id, ...(await checkMove({ host, fromHost, engine, fromEngine: resolveEngine(conversation?.engine), ...(conversation ? {} : { unstarted: true }), ...(now.cwd ? { cwd: now.cwd } : {}) })) })
 }
 
-taskMoveV1Router.use('/tasks/:id/move-check', followerRefused)
+taskMoveV1Router.use(['/tasks/:id/move-check', '/tasks/:id/carry-plan'], followerRefused)
 taskMoveV1Router.get('/tasks/:id/move-check', async (req: Request, res: Response, next: NextFunction) => {
   try { await answerCheck(req, res, req.query.host, req.query.engine) } catch (err) { sendSwitchError(res, err, next) }
 })
@@ -176,8 +181,12 @@ taskMoveV1Router.post('/tasks/:id/move', async (req: Request, res: Response, nex
     const waitFor = Math.min(Math.max(Number(body.wait_ms ?? 25_000) || 0, 0), 180_000)
     // wait_ms 0 answers once the move is checked and under way: a refusal still answers as one.
     const override = body.override_readiness === true ? { overrideReadiness: true } : {}
+    if (body.carry !== undefined && body.carry !== 'whole' && body.carry !== 'summary') {
+      res.status(400).json({ error: 'carry is whole or summary', code: 'bad_carry' }); return
+    }
+    const carry = body.carry === 'summary' ? { brief: true } : body.carry === 'whole' ? { carry: 'whole' as const } : {}
     const ask = () => requestEngineSwitch({
-      ...override, taskId: task.id, engine, host, message: textFor(task), ...(userWords ? { userWords } : {}), ...(reason ? { reason } : {}), ...(waitFor === 0 ? { detach: true } : {}), ...(when ? { when } : {}),
+      ...override, taskId: task.id, engine, host, message: textFor(task), ...carry, ...(userWords ? { userWords } : {}), ...(reason ? { reason } : {}), ...(waitFor === 0 ? { detach: true } : {}), ...(when ? { when } : {}),
       ...(typeof body.model === 'string' && body.model ? { model: body.model } : {}),
       callerSid: caller, callerUnproven: callerUnprovenOf(req), source,
     })
@@ -212,7 +221,7 @@ taskMoveV1Router.post('/tasks/:id/move', async (req: Request, res: Response, nex
         if (teamId && !await stillNext(task.id, teamId, t.id)) continue
         try {
           const r = await requestEngineSwitch({
-            ...override, taskId: t.id, engine: resolveEngine((await taskConversation(t.id))?.engine), host, message: textFor(t), inLine: true,
+            ...override, taskId: t.id, engine: resolveEngine((await taskConversation(t.id))?.engine), host, message: textFor(t), inLine: true, ...carry,
             ...(userWords ? { userWords } : {}), ...(reason ? { reason } : {}), callerSid: caller, callerUnproven: callerUnprovenOf(req), source,
           })
           line.push({ taskId: t.id, switchId: r.switchId })
@@ -274,6 +283,29 @@ taskMoveV1Router.get('/tasks/:id/move-files', async (req: Request, res: Response
     const slow = new Promise<null>((r) => { timer = setTimeout(() => r(null), FILES_LOOK_MS) })
     const look = await Promise.race([lookAtMoveFiles(String(req.params.id), host), slow]).finally(() => clearTimeout(timer))
     res.json(look ?? { known: false, code: 'slow', error: `Looking at the task's files took longer than ${FILES_LOOK_MS / 1000} seconds` })
+  } catch (err) { sendSwitchError(res, err, next) }
+})
+
+/** How a move to `host` would take the conversation: { carries: 'whole' | 'summary' | 'part' | 'refused', why? } (`part`: its host is lost, so only the newest part goes; `refused`: too long, and the experiment `move_writes_summary` is off). Changes nothing. */
+taskMoveV1Router.get('/tasks/:id/carry-plan', async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const asked = (k: string) => (typeof req.query[k] === 'string' && (req.query[k] as string).trim() ? (req.query[k] as string).trim() : undefined)
+    const to = asked('host')
+    if (!to) { res.status(400).json({ error: 'host names where the task would go', code: 'host_required' }); return }
+    const { getTask } = await import('../../core/task-manager.js')
+    const task = await getTask(String(req.params.id)).catch(() => null)
+    if (!task) { res.status(404).json({ error: 'Task not found', code: 'not_found' }); return }
+    const { taskConversation } = await import('../../core/sessions/task-session-claim.js')
+    const conversation = await taskConversation(task.id)
+    if (!conversation) { res.status(409).json({ error: 'This task has no session yet', code: 'no_conversation' }); return }
+    const { carryPlan } = await import('../../core/sessions/engine-switch.js')
+    const { isKnownEngine } = await import('../../core/agents/engine-registry.js')
+    const engine = asked('engine')
+    const plan = carryPlan(conversation, { host: to, ...(engine && isKnownEngine(engine) ? { engine: engine as SessionEngine } : {}), ...(asked('model') ? { model: asked('model')! } : {}) })
+    const late = new Promise<null>((resolve) => { setTimeout(() => resolve(null), CARRY_PLAN_MS).unref() })
+    const answer = await Promise.race([plan, late])
+    if (!answer) { plan.catch(() => {}); res.status(504).json({ error: 'The conversation could not be read in time', code: 'carry_plan_late' }); return }
+    res.json(answer)
   } catch (err) { sendSwitchError(res, err, next) }
 })
 

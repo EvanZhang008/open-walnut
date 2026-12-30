@@ -163,13 +163,15 @@ describe('a move a server stop cuts short is paused for the next boot', () => {
       // switchFrom: a pick that would wait for the turn, refused by a setting first (nothing done yet).
       'if (setting) throw await fail(task.id, state, setting.words, setting.as);',
       // switchFrom: the same pick, refused because part of the conversation would be lost (nothing done yet).
-      'if (loss) throw await fail(task.id, state, loss.words, loss.as);',
+      'if (refusal) throw await fail(task.id, state, refusal.words, refusal.as);',
       // execute: the session it started from is gone, before the claim (nothing done yet).
       "throw await fail(taskId, state, new EngineSwitchError('The session this switch started from is gone or already replaced', 409, 'switch_stale'));",
       // execute: a setting refuses the start, right after the claim (nothing done yet).
       'if (setting) throw await fail(taskId, state, setting.words, setting.as);',
       // execute: part of the conversation would be lost, right after it (nothing done yet).
-      'if (loss) throw await fail(taskId, state, loss.words, loss.as);',
+      'if (plan.refusal) throw await fail(taskId, state, plan.refusal.words, plan.refusal.as);',
+      // execute: no summary could be written (a stop that cut the writing pauses the move: fail() reads the stop itself).
+      'throw await fail(taskId, state, refusal.words, refusal.as);',
     ])
   })
 

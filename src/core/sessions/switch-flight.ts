@@ -19,6 +19,10 @@ export interface SwitchFlight {
   work: Promise<EngineSwitchResult>;
   maxMs: number;
   move: boolean;
+  /** Not a move, but its old session writes a summary now: a message for it is held as a move's is. */
+  holds?: boolean;
+  /** It held messages at some point: one stored late is still carried after the take. */
+  held?: boolean;
   /** A move took the old session's held rows; a message from then on waits for it and goes to the new session. */
   handedOver?: boolean;
 }
@@ -75,16 +79,18 @@ export function switchingFrom(sessionId: string): string | undefined {
   return undefined;
 }
 
-/** The session a running MOVE replaces, for `sessionId` or for its task: a message for it is held, never waited on. */
+const heldFor = (sw: SwitchFlight): boolean => (sw.move || !!sw.holds) && !sw.handedOver;
+
+/** The session a running MOVE (or a switch that `holds`) replaces, for `sessionId` or for its task: a message for it is held, never waited on. */
 export function movingFrom(sessionIdOrTask: { sessionId?: string; taskId?: string }): string | undefined {
   const { sessionId, taskId } = sessionIdOrTask;
   if (taskId) {
     const sw = inFlight.get(taskId);
-    if (sw) return sw.move && !sw.handedOver ? sw.from : undefined;
+    if (sw) return heldFor(sw) ? sw.from : undefined;
     return cutMoves.get(taskId);
   }
   if (!sessionId) return undefined;
-  for (const sw of inFlight.values()) if (sw.move && !sw.handedOver && sw.from === sessionId) return sw.from;
+  for (const sw of inFlight.values()) if (heldFor(sw) && sw.from === sessionId) return sw.from;
   for (const from of cutMoves.values()) if (from === sessionId) return from;
   return undefined;
 }
