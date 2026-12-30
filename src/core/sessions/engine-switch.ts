@@ -57,7 +57,7 @@ import { describeRunning, liveNow, tellCutShort, watchesOn } from './left-runnin
 import { keepRunning, keptWork } from '../../lib/kept-work.js';
 import { writeMarksWhenHere } from './held-session-marks.js';
 import { rowsInCli, takeUnreadLines } from './unread-lines.js';
-import { pushHostSliceForSession } from '../host-slice-sync.js';
+import { pushHostSliceForSession, takeSessionFromHostCopy } from '../host-slice-sync.js';
 import { carryPersonStop } from './person-stop.js';
 import { briefOf, hostPath, landHeldRows, releaseMoveHeld, releaseToOldSession, stashSwitchContext, takeQueuedRows, untilRowHere, writeTaskTranscript, type HeldRow } from './engine-switch-io.js';
 import { newSwitchProgress, pauseForRestart, type SwitchProgress } from './engine-switch-restart.js';
@@ -937,6 +937,8 @@ async function execute(taskId: string, state: EngineSwitchState, opts: SwitchRun
       // Retired before its turn is stopped, so the stop is history, not the task's (no hand-back,
       // no notice to its leader); a failure from here un-retires it (restore).
       await tracker.updateSessionRecord(old.claudeSessionId, { archived: true, archive_reason: engineSwitchedReason(engine) }).catch(() => {});
+      // The stop may end its process already, so its host is told now, not only before the stop below (replaced-session.ts).
+      void takeSessionFromHostCopy(old.claudeSessionId);
       await stopTurnForSwitch(old.claudeSessionId);
       stoppedOld.add(state.id);
     }

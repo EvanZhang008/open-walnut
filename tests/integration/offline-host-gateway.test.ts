@@ -359,6 +359,18 @@ describe.skipIf(!BUN)('same-host messages while the server answers, on the real 
   let server: WebSocket
   const relayed: Array<{ name: string; args: Record<string, unknown> }> = []
   let nudges = 0
+  /** The stand-in server answers every call this host relays to it. */
+  const answerRelays = (ws: WebSocket) => {
+    ws.on('message', (raw) => {
+      const msg = JSON.parse(raw.toString()) as Record<string, unknown>
+      if (msg.ev === 'offline-journal') nudges++
+      if (msg.ev === 'gateway-request') {
+        const ev = (msg.data ?? msg) as { relayId: number; payload: { name?: string; args?: Record<string, unknown> } }
+        relayed.push({ name: String(ev.payload?.name), args: ev.payload?.args ?? {} })
+        ws.send(JSON.stringify({ id: nextId++, cmd: 'gateway-result', relayId: ev.relayId, result: { fromHub: true } }))
+      }
+    })
+  }
   const live = () => slice({
     sessions: [...slice().sessions, { sid: C, taskId: TASK_C, title: 'Reviewer' }],
     tasks: [...slice().tasks, { id: TASK_C, title: 'Reviewer', phase: 'IN_PROGRESS', project: 'Acme' }],
@@ -369,15 +381,7 @@ describe.skipIf(!BUN)('same-host messages while the server answers, on the real 
     const mock = path.join(d.dir, 'mock-cli.cjs')
     fs.writeFileSync(mock, MOCK_CLI)
     server = await connectWs(d.port)
-    server.on('message', (raw) => {
-      const msg = JSON.parse(raw.toString()) as Record<string, unknown>
-      if (msg.ev === 'offline-journal') nudges++
-      if (msg.ev === 'gateway-request') {
-        const ev = (msg.data ?? msg) as { relayId: number; payload: { name?: string; args?: Record<string, unknown> } }
-        relayed.push({ name: String(ev.payload?.name), args: ev.payload?.args ?? {} })
-        server.send(JSON.stringify({ id: nextId++, cmd: 'gateway-result', relayId: ev.relayId, result: { fromHub: true } }))
-      }
-    })
+    answerRelays(server)
     for (const [sid, task] of [[A, TASK_A], [B, TASK_B], [C, TASK_C]] as const) {
       const started = await cmd(server, {
         cmd: 'start', sid, cwd: d.dir, message: 'init',
@@ -507,6 +511,26 @@ describe.skipIf(!BUN)('same-host messages while the server answers, on the real 
     const records = drained.records as OfflineRecord[]
     expect(records.map((r) => `${r.kind}:${r.online === true}`)).toEqual(['delivery:false'])
     await cmd(server, { cmd: 'offline.ack', home: HOME, upTo: Math.max(...records.map((r) => r.seq)) })
+  })
+
+  // 2026-12-30: a restart of the server right after a task moved away had this host hand the task's messages to the session it had left.
+  it('a session its task left takes no message of the task, the server answering or gone, until a later copy names it again', async () => {
+    answerRelays(server)
+    const left = data(await cmd(server, { cmd: 'session.left', home: HOME, sid: B, at: Date.now() }))
+    expect(left.applied).toBe(true)
+    const before = inboxOf(d.dir, B).length
+    const online = await gateway(d.sock, A, 'task_send', { to: TASK_B, text: 'After the move, server here', expect_reply: false })
+    expect(online.ok && online.result.fromHub).toBe(true)
+    server.close()
+    await new Promise((r) => setTimeout(r, 300))
+    // Its server gone: never written to the CLI that still runs here (this bare server drains no held call, so it is refused).
+    const gone = await gateway(d.sock, A, 'task_send', { to: TASK_B, text: 'After the move, server gone', expect_reply: false })
+    expect(gone.ok, JSON.stringify(gone)).toBe(false)
+    expect(inboxOf(d.dir, B)).toHaveLength(before)
+    server = await connectWs(d.port)
+    await cmd(server, { cmd: 'host.slice', slice: { ...live(), hash: 'h-back', asOf: Date.now() + 1 } })
+    const back = await gateway(d.sock, A, 'task_send', { to: TASK_B, text: 'The move failed: yours again', expect_reply: false })
+    expect(back.ok && back.result).toMatchObject({ via: 'host', targetSessionId: B })
   })
 
   it('the Mac\'s installed walnut CLI sends through the daemon too, never over HTTP', async () => {

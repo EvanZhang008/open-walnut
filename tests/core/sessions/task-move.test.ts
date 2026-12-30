@@ -3525,6 +3525,8 @@ describe('task_move takes along what was running', () => {
       expect(res).toMatchObject({ state: 'done', switchId: first.switchId });
       expect(String(W.starts[0]!.message)).toContain(MOVE_TURN_CUT_NOTE);
       expect((await getSessionByClaudeId(sid))?.archived).toBe(true);
+      // Its host is told before the turn is stopped, for that stop may end the CLI, and again before the stop of the CLI.
+      expect(W.hostTold).toEqual([{ sid, archived: true }, { sid, archived: true }]);
     } finally { bus.unsubscribe('test-interrupt'); }
   }, 120_000);
 
