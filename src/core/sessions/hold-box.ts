@@ -22,6 +22,12 @@ export const ANSWERED_IN_BOX = 'You answered it in its own box.';
 
 const failed = (what: string, at: object) => (err: unknown): void => log.session.warn(what, { ...at, error: err instanceof Error ? err.message : String(err) });
 
+/** The question of the task's report is one of the things a close left for him. Only words that name it end it. Pure. */
+export function leftQuestion(task: Pick<Task, 'status_report' | 'result_report'>): boolean {
+  const r = task.status_report;
+  return r?.state === 'needs' && heldItems(openOwed(task.result_report), { ask: r.ask, id: r.ask_id }).length > 0;
+}
+
 /** The items of the open hold the box `ask` is of: the one of that box, or the question of the report that goes by that id. */
 function itemsOfBox(cur: Pick<Task, 'result_report' | 'status_report'>, ask: string): string[] {
   const item = isItemBox(ask) ? itemOfBox(cur.result_report, ask) : undefined, r = cur.status_report;

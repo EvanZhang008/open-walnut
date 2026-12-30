@@ -41,6 +41,13 @@ describe('the questions of the report his words end are told wherever his words 
 
   it('a message no thread takes says it too, and one place reads which questions wait', () => {
     expect(code('src/core/hints/hint-send.ts')).toMatch(/withReportEnded\(/)
-    expect(callersOf('reportAsksWaiting')).toEqual(['src/core/hints/hint-send.ts', 'src/core/recent-answers.ts'])
+    expect(callersOf('reportAsksLineEnds')).toEqual(['src/core/hints/hint-send.ts'])
+    expect(callersOf('reportAsksWaiting')).toEqual(['src/core/recent-answers.ts', 'src/core/sessions/report-asks-now.ts'])
+  })
+
+  it('each route that hears of a box in the chat (saidInHoldBox) says it to the note too, or the words would be told as ending another question', () => {
+    const routes = callersOf('saidInHoldBox').filter((f) => !FILES_ONLY[f])
+    expect(routes.length).toBeGreaterThanOrEqual(3)
+    for (const f of routes) expect(/prepareHintedSend\(/.test(code(f)) && /\.\.\.\(holdBox \? \{ holdBox \} : \{\}\)/.test(code(f)), f).toBe(true)
   })
 })

@@ -440,7 +440,7 @@ export function registerSessionChatRpc(): void {
       // Sent from a thread's Follow up on the Org page's Threads (core/org/thread-capture.ts), and
       // the box of its card it was typed in (threads_box_input: additive, an unknown one is ignored).
       ...(namedThread ? { threadId: namedThread } : {}),
-      ...(namedBox ? { threadBox: namedBox } : {}), ...(namedPress ? { threadPress: namedPress } : {}),
+      ...(namedBox ? { threadBox: namedBox } : {}), ...(namedPress ? { threadPress: namedPress } : {}), ...(holdBox ? { holdBox } : {}),
       ...(ownId ? { threadKey: ownId } : {}),
       // His late words are filed as said when he said them: what came since is still his to read.
       ...(late ? { threadAt: late } : {}),

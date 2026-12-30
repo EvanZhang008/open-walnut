@@ -263,7 +263,7 @@ export async function postSessionMessage(req: Request, res: Response, next: Next
       // Sent from a thread's Follow up: filed under that thread (the console's `session:send` threadId),
       // and the box of its card it was typed in (`threadRe`, `threadReAt`: threads_box_input, additive).
       ...(namedThread ? { threadId: namedThread } : {}),
-      ...(namedBox ? { threadBox: namedBox } : {}), ...(namedPress ? { threadPress: namedPress } : {}),
+      ...(namedBox ? { threadBox: namedBox } : {}), ...(namedPress ? { threadPress: namedPress } : {}), ...(holdBox ? { holdBox } : {}),
       clock: steps,
     })
     steps.mark('hints')

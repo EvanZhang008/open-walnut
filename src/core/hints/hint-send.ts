@@ -364,7 +364,7 @@ async function reportAsksOf(record: HintRecord | null | undefined, task: Task | 
   try {
     const [{ answerBeforeAskNow }, { isFollower }] = await Promise.all([import('../org/answer-before-ask-switch.js'), import('../server-role.js')]);
     const node = answerBeforeAskNow() && !isFollower() ? await sentTask(record, task) : undefined;
-    return node && !node.org_role ? await (await import('../sessions/report-asks-now.js')).reportAsksWaiting(node) : [];
+    return node && !node.org_role ? await (await import('../sessions/report-asks-now.js')).reportAsksLineEnds(node, opts.holdBox?.ask) : [];
   } catch (err) {
     log.session.warn('message hints: the questions of the report were not read', { sessionId: record.claudeSessionId, error: err instanceof Error ? err.message : String(err) });
     return [];
@@ -573,6 +573,8 @@ export interface HintSendOptions {
   threadBox?: import('../org/thread-box-follow-up.js').BoxRef;
   /** With `threadId`: the question his press answers and the option he pressed (org/box-ref.ts). */
   threadPress?: import('../org/box-ref.js').PressRef;
+  /** With no `threadId`: the question or thing whose own box in the chat he typed it in (sessions/hold-box.ts): his words speak to that alone. */
+  holdBox?: import('../org/box-ref.js').PressRef;
   /** With `threadId`: when he said it, for words his page kept while Walnut was away (org/held-press.ts). */
   threadAt?: string;
   /** False: not one of the user's requests to file (a side question asked beside the chat, a

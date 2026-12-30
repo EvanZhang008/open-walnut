@@ -283,7 +283,9 @@ When he types a line in the chat, on no card, while the task's report asks him s
 the line is about: the note (any task hears it) names the question with its id and says no option was chosen, in the sentence a
 card's own words are told with (`src/core/sessions/report-asks-now.ts` which ones, `thread-capture.ts` `endedQuestionWords` the
 sentence). Once, on that one message. A line that opens with a choice of it may answer something else ("Yes"), so it is told as
-ended with no word on a choice; a press on the question's own card is told as the press alone. A card that still asks is named as waiting
+ended by name with no word on a choice; a press on the question's own card is told as the press alone. Words typed in the box of
+another thing, and a question a close left him (only its own box ends it), are told as nothing ended. A slash command carries no
+note, and neither does his Retry of a send that failed, though both count as his word. A card that still asks is named as waiting
 beside it (guard: `tests/core/org/report-question-told-guard.test.ts`).
 Only a message that is exactly a label is called a press. A label with more words after it may be a press with
 words beside it or words he typed, so the line names the button and says the rest is his own; words Walnut

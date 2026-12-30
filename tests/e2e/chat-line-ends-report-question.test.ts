@@ -25,7 +25,7 @@ import { sessionRunner } from '../../src/providers/claude-code-session.js'
 import { createSessionRecord, getSessionByClaudeId, updateSessionRecord } from '../../src/core/session-tracker.js'
 import { askThreadsNow } from '../../src/core/org/keeps-threads.js'
 import { answerBeforeAskNow } from '../../src/core/org/answer-before-ask-switch.js'
-import { ENDED_QUESTION_WORDS, endedQuestionWords } from '../../src/core/org/thread-capture.js'
+import { endedQuestionWords } from '../../src/core/org/thread-capture.js'
 import { askAnswerText, askFormFrom } from '../../src/core/user-status.js'
 import { settleUserStatusSync, syncUserStatuses } from '../../src/core/user-status-sync.js'
 
@@ -131,11 +131,14 @@ describe.each([['keeps Threads', true], ['keeps none', false]] as const)('the re
   })
 
   it('a line that opens with a choice may answer something else: told as ended, never as "no option chosen"; a question with no choices is named', async () => {
-    const w = await node(threads)
-    await report(w, HEDGE)
-    const said = await told(w, 'Friday, after lunch')
-    expect(said).toContain(ENDED_QUESTION_WORDS)
-    expect(said).not.toContain('no option chosen')
+    for (const words of ['Friday, after lunch', 'friday works', 'Friday.']) {
+      const w = await node(threads), id = await report(w, HEDGE)
+      const said = await told(w, words)
+      expect(said, words).toContain(endedQuestionWords(undefined, `"${HEDGE}" (${id})`))
+      expect(said, words).not.toContain('no option chosen')
+    }
+    const gate = await node(threads), yes = await report(gate, 'Shall I close the gate at night?', { ask_kind: 'yes_no' })
+    expect(await told(gate, 'Yes please')).toContain(`${ENDED}: "Shall I close the gate at night?" (${yes}).`)
     const open = await node(threads), id = await report(open, 'What shall the gate be called?', {})
     expect(await told(open, WORDS)).toContain(endedWith('What shall the gate be called?', id))
   })
@@ -182,4 +185,51 @@ it.each([['keeps Threads', true], ['keeps none', false]] as const)('sent from th
   const pressed = await told(other, askAnswerText(form, { picked: [form.options![0]!.id] }))
   expect(pressed).toContain('Its buttons: "Friday"')
   expect(pressed).not.toContain('Answer each thing he says first')
+})
+
+describe.each([['keeps Threads', true], ['keeps none', false]] as const)('a line that ends nothing of the report of a task that %s says nothing of it', (_what, threads) => {
+  const HINGE = 'oil the hinge'
+  /** The task's report asks HEDGE, and its close is refused over that and a step of his in its note. */
+  async function leftBoth(): Promise<{ w: Node; id: string }> {
+    const w = await node(threads), id = await report(w, HEDGE)
+    await updateTaskRaw(w.id, { note: `## Progress\n- [WAIT] You: ${HINGE}\n` } as never, { source: 'test' })
+    const closed = await fetch(`http://127.0.0.1:${port}/api/v1/tasks/${w.id}/complete`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-walnut-caller-sid': w.sid }, body: '{}' })
+    expect(closed.status).toBe(409)
+    await settled(w)
+    return { w, id }
+  }
+
+  it('a question a close left him is ended by words in its own box alone, and told then', async () => {
+    const { w, id } = await leftBoth()
+    expect(await told(w, WORDS)).not.toContain(ENDED)
+    expect(await told(w, 'And the ladder?')).not.toContain(ENDED)
+    expect((await getTask(w.id)).user_status, 'it still waits on him').toMatchObject({ state: 'needs' })
+    // On a card that holds it, the card's own sentence names it.
+    expect(await told(w, `Answer to "${HEDGE}": Not before the birds are gone`, 'web', { threadAsk: id })).toContain(`, no option chosen: "${HEDGE}" (${id}).`)
+  })
+
+  it.each(['web', 'phone'] as const)('words typed in the box of another thing, from the %s, are to that thing alone', async (from) => {
+    const w = await node(threads)
+    await updateTaskRaw(w.id, { note: `## Progress\n- [WAIT] You: ${HINGE}\n- [WAIT] You: order the netting\n` } as never, { source: 'test' })
+    const closed = await fetch(`http://127.0.0.1:${port}/api/v1/tasks/${w.id}/complete`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-walnut-caller-sid': w.sid }, body: '{}' })
+    expect(closed.status).toBe(409)
+    await settled(w)
+    const box = (await getTask(w.id)).user_status?.actions?.find((a) => a.summary.includes(HINGE))
+    expect(box?.hold, 'the box names its thing').toBeTruthy()
+    const id = await report(w, HEDGE)
+    expect(await told(w, `Answer to "${box!.summary}": It is done.`, from, { threadAsk: box!.hold })).not.toContain(ENDED)
+    expect(await told(w, WORDS, from), 'the question waited until this line').toContain(endedWith(HEDGE, id))
+  })
+
+  it('what a task asked before a close that stood is over already; after a close undone at once it still stands', async () => {
+    const closedFor = async (hours: number): Promise<{ said: string; id: string }> => {
+      const w = await node(threads), id = await report(w, HEDGE)
+      const at = (h: number): string => new Date(Date.now() - h * 3_600_000).toISOString()
+      await updateTaskRaw(w.id, (cur) => ({ phase: 'COMPLETE', status: 'done', completed_at: at(hours), status_report: { ...cur.status_report!, at: at(hours + 1) } }) as never, { source: 'test' })
+      return { said: await told(w, WORDS), id }
+    }
+    expect((await closedFor(48)).said).not.toContain(ENDED)
+    const slip = await closedFor(0.1)
+    expect(slip.said).toContain(endedWith(HEDGE, slip.id))
+  })
 })

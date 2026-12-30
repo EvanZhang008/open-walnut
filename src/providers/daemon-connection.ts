@@ -4983,9 +4983,10 @@ export class DaemonConnection {
           const leftBlock = left && pictures ? pictures.decisionPicturesBlock(left) : null
           // Before the message is worded: the cut it tells, and those the companion told without this server.
           ;(await import('../core/sessions/voice-cut.js')).takeVoiceCutWire(record.claudeSessionId ?? sessionId, framed.voiceCut)
+          const holdBox = threadId ? undefined : await this.holdBoxOf(framed)
           const outputMode = await prepareHintedSend(sessionId, record, left && pictures ? pictures.withDecisionPicturesBlock(message, left) : message, {
             // With the thread the frame names, the box of its card it was typed in (org/box-ref.ts).
-            sentBy: 'person', sentFrom, upstreamBlocks: [...upstreamPersonBlocks(), ...(leftBlock ? [leftBlock] : [])], threadKey: messageId, ...(threadId ? { threadId, ...(followUpThreadOf(framed.threadId) ? (await import('../core/org/box-ref.js')).threadBoxOf(framed) : {}) } : {}), clock,
+            sentBy: 'person', sentFrom, upstreamBlocks: [...upstreamPersonBlocks(), ...(leftBlock ? [leftBlock] : [])], threadKey: messageId, ...(threadId ? { threadId, ...(followUpThreadOf(framed.threadId) ? (await import('../core/org/box-ref.js')).threadBoxOf(framed) : {}) } : {}), ...(holdBox ? { holdBox } : {}), clock,
           })
           clock.mark('hints')
           const { sendMessageToSession } = await import('../core/session-message-queue.js')
@@ -5020,8 +5021,12 @@ export class DaemonConnection {
 
   /** A relayed frame that names no thread may name the box of a thing a close left him: over once his words are queued, as on the leader's routes (core/sessions/hold-box.ts). */
   private async relayedFromHoldBox(taskId: string | undefined, sent: { id: string; sessionId: string }, framed: { threadId?: unknown; person?: unknown; threadAsk?: unknown; threadPick?: unknown }): Promise<void> {
-    if (framed.person !== true || typeof framed.threadId === 'string') return
-    await (await import('../core/sessions/hold-box.js')).saidInHoldBox(taskId, sent, (await import('../core/org/box-ref.js')).pressOfWire(framed))
+    const box = await this.holdBoxOf(framed)
+    if (box) await (await import('../core/sessions/hold-box.js')).saidInHoldBox(taskId, sent, box)
+  }
+  /** The box in the chat his relayed words were typed in, for a person's send that names no thread. */
+  private async holdBoxOf(framed: { threadId?: unknown; person?: unknown; threadAsk?: unknown; threadPick?: unknown }): Promise<import('../core/org/box-ref.js').PressRef | undefined> {
+    return framed.person !== true || typeof framed.threadId === 'string' ? undefined : (await import('../core/org/box-ref.js')).pressOfWire(framed)
   }
 
   /**

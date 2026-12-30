@@ -16,8 +16,10 @@ import { isDecisionAck } from '../org/decision-ack.js';
 import { pickedLabel } from '../org/card-answer-thread.js';
 import { repliedSinceAsk } from '../org/ask-threads.js';
 import type { OrgThread } from '../org/threads-model.js';
+import { reportAfterReopen } from '../org/ask-taken-report.js';
 import type { Task } from '../types.js';
-import { personInputAtOf, reportQuestionIds } from './person-inputs.js';
+import { leftQuestion } from './hold-box.js';
+import { asksByName, personInputAtOf, reportQuestionIds } from './person-inputs.js';
 
 /** A question the report asks him: its decision id, its words, and the labels of its choices. */
 export interface ReportAsk { id?: string; ask: string; labels: readonly string[] }
@@ -26,9 +28,10 @@ type AskingTask = Pick<Task, 'id' | 'session_id' | 'session_ids' | 'status_repor
 
 /**
  * The questions of the task's report that wait on him: none he answered in the task's chat, on the card that holds it, or
- * through a task above. Read from the records, never from words. `threads`: the task's own, when they are read already.
+ * through a task above. Read from the records, never from words. `threads`: the task's own, when they are read already. `named`:
+ * only words of his that name the question count as his answer to it (person-inputs.ts spokeTimes).
  */
-export async function reportAsksWaiting(task: AskingTask, threads?: readonly OrgThread[]): Promise<ReportAsk[]> {
+export async function reportAsksWaiting(task: AskingTask, threads?: readonly OrgThread[], named = false): Promise<ReportAsk[]> {
   const r = task.status_report;
   // First, with no read: a task that asks nothing is the usual one, and each of his messages passes here.
   if (!r || !reportAsksOwn(r)) return [];
@@ -36,21 +39,33 @@ export async function reportAsksWaiting(task: AskingTask, threads?: readonly Org
   const own = threads ?? (await (await import('../org/threads-store.js')).readThreads(task.id).catch(() => ({ threads: [] }))).threads;
   if (r.ask_id && own.some((t) => t.reportAsk?.id === r.ask_id && repliedSinceAsk(t, r.at))) return [];
   // His answer to another question of the task is no word on this one.
-  const spoke = await personInputAtOf(task, reportQuestionIds(r));
+  const spoke = await personInputAtOf(task, reportQuestionIds(r), named);
   if (spoke && Date.parse(spoke) >= Date.parse(r.at)) return [];
   const form = askFormFrom(r.ask!, r.ask_kind, r.ask_options);
   const labels = form.kind === 'yes_no' ? ['Yes', 'No'] : (form.options ?? []).map((o) => o.label);
   return [{ ...(r.ask_id ? { id: r.ask_id } : {}), ask: r.ask!.trim(), labels }];
 }
 
-/** A question his chat message ended. `named`: the note may name it as one he chose nothing of. */
-export interface EndedAsk extends ReportAsk { named: boolean }
+/**
+ * Those of them a line he types in the task's chat ends. `box`: the question or thing whose own box he typed it in, by the id
+ * that names it (org/box-ref.ts PressRef, sessions/hold-box.ts): it speaks to that alone. A question a close left him is ended
+ * by its own box only (user-status-sync.ts readSpokeToReport). One a completed task asked before a close that stood is over
+ * already: this send opens the task again without it (reportAfterReopen).
+ */
+export async function reportAsksLineEnds(task: AskingTask & Pick<Task, 'phase' | 'completed_at' | 'result_report'>, box?: string): Promise<ReportAsk[]> {
+  if (box !== undefined ? !asksByName(task.status_report, box) : leftQuestion(task)) return [];
+  if (task.phase === 'COMPLETE' && reportAfterReopen(task.status_report, task.completed_at, new Date().toISOString())) return [];
+  return reportAsksWaiting(task, undefined, leftQuestion(task));
+}
+
+/** A question his chat message ended. `chose`: his line may be his choice of an option. */
+export interface EndedAsk extends ReportAsk { chose?: true }
 
 /**
  * What his chat message `text` ends of `asks`: every one, but for one whose own card sent it with a choice of his, which is
- * his pick and told as that (org/thread-pressed.ts); his Acknowledge says itself what it closes. A line that opens with the
- * label of a choice may be his choice of it or an answer to something else ("Yes"): it is told as ended, never as "no option
- * chosen", and the session reads which of the two it is. Pure.
+ * his pick and told as that (org/thread-pressed.ts); his Acknowledge says itself what it closes. A line that begins as a choice
+ * does may be his choice of it or an answer to something else ("Yes please"): it is told as ended, never as "no option chosen",
+ * and the session reads which of the two it is. Pure.
  */
 export function endedByLine(asks: readonly ReportAsk[], text: string): EndedAsk[] {
   if (!asks.length || isDecisionAck(text)) return [];
@@ -59,7 +74,8 @@ export function endedByLine(asks: readonly ReportAsk[], text: string): EndedAsk[
     // Sent from the question's own card, the message quotes it first: his words are what follows.
     const asIs = [exactWords(a.ask), exactWords(askFormFrom(a.ask).summary)];
     const quoted = readings.filter((x) => asIs.includes(exactWords(x.ask))).at(-1)?.words;
-    const chose = !!pickedLabel(quoted ?? text, a.labels);
-    return chose && quoted !== undefined ? [] : [{ ...a, named: !chose }];
+    if (quoted !== undefined && pickedLabel(quoted, a.labels)) return [];
+    const said = exactWords(quoted ?? text);
+    return [{ ...a, ...(a.labels.some((l) => said.startsWith(exactWords(l))) ? { chose: true as const } : {}) }];
   });
 }

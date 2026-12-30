@@ -91,8 +91,8 @@ export interface ThreadHintState {
   ackedLate?: true;
   /** Each question they ended, in quotes and with its id, on one line (endedQuestionOf). Absent: it is not known which. */
   endedQuestion?: string;
-  /** His words in the chat ended questions of the task's report (sessions/report-asks-now.ts): those with no option chosen, as `endedQuestion` names one. */
-  endedReport?: { question?: string };
+  /** His words in the chat ended questions of the task's report (sessions/report-asks-now.ts): each as `endedQuestion` names one, those with no option chosen, and those his line may choose an option of. */
+  endedReport?: { question?: string; chose?: string };
   /** Only that is told: the task keeps no Threads, so where his words were filed means nothing to it (askThreadCapture). */
   endedOnly?: true;
   /** His message pressed one of the card's buttons (thread-pressed.ts): the line that says so names them all (pressed-button.ts). */
@@ -440,11 +440,11 @@ function windowMs(name: string, fallback: number): number {
  */
 const ENDED_ASK_RULE = 'Answer each thing he says first. If the matter still waits on him then (a question, "let me understand first", "not yet"), end that same reply with the decision asked again, fitted to his words: else the card reads finished and nobody raises it again. If his words settled or dropped it, ask nothing. The question back with no answer reads as his words being ignored. Only what he said yes to is a yes.';
 /** `question`: each one they ended, in quotes with its id, so the agent asks that one again and no other, and never takes his words for a choice. */
-const endedWords = (what: string, question?: string): string => `${what}${question ? `, no option chosen: ${question}.` : '.'} ${ENDED_ASK_RULE}`;
+const endedWords = (what: string, question?: string, chose?: string): string => `${[question || !chose ? `${what}${question ? `, no option chosen: ${question}.` : '.'}` : '', chose ? `${what}: ${chose}.` : ''].filter(Boolean).join(' ')} ${ENDED_ASK_RULE}`;
 export const endedAskWords = (question?: string): string => endedWords('It ended the decision that waited there', question);
 export const ENDED_ASK_WORDS = endedAskWords();
-/** The same to a task that keeps no Threads: his words are on the question it asked him. */
-export const endedQuestionWords = (question?: string): string => endedWords('His words ended the question you had waiting on him', question);
+/** The same of the question the task itself asked him. `chose`: the ones his words may choose an option of, so the note claims nothing of that. */
+export const endedQuestionWords = (question?: string, chose?: string): string => endedWords('His words ended the question you had waiting on him', question, chose);
 export const ENDED_QUESTION_WORDS = endedQuestionWords();
 
 /** The named question at most: 80 letters, a wide one (Chinese) counted as two, cut at a word (thread-latest.ts cutToWidth). */
@@ -460,10 +460,10 @@ function endedQuestions(asks: ReadonlyArray<{ ask: string; id?: string }>): Pick
     .map((x) => `"${cutToWidth(x.ask.replace(/"/g, "'"), ENDED_QUESTION_MAX)}"${x.id ? ` (${x.id})` : ''}`);
   return each.length ? { endedQuestion: each.join(' and ') } : {};
 }
-/** The questions of the report his words ended, as the note names them: "no option chosen" only of those his line opens with no choice of. */
+/** The questions of the report his words ended, as the note names them. */
 const reportEnded = (asks: readonly EndedAsk[]): NonNullable<ThreadHintState['endedReport']> => {
-  const { endedQuestion: question } = endedQuestions(asks.filter((a) => a.named));
-  return question ? { question } : {};
+  const { endedQuestion: question } = endedQuestions(asks.filter((a) => !a.chose)), { endedQuestion: chose } = endedQuestions(asks.filter((a) => a.chose));
+  return { ...(question ? { question } : {}), ...(chose ? { chose } : {}) };
 };
 /** `hint` with the questions of the report his words `text` ended, for a chat message no thread took (a task that keeps none). None ended: `hint` itself. Pure. */
 export function withReportEnded(hint: ThreadHintState | undefined, asks: readonly ReportAsk[], text: string): ThreadHintState | undefined {
@@ -507,7 +507,7 @@ export function endedByWords(t: OrgThread, m: ThreadMessage): string {
  */
 export function threadHintText(s: ThreadHintState): string {
   if (s.endedOnly) return endedQuestionWords(s.endedQuestion);
-  const ended = s.endedReport ? endedQuestionWords(s.endedReport.question) : '';
+  const ended = s.endedReport ? endedQuestionWords(s.endedReport.question, s.endedReport.chose) : '';
   if (s.pressedOnly) return [s.pressed ? pressedButtonLine(s.pressed) : '', ended].filter(Boolean).join(' ');
   let text: string;
   if (s.movedTo && s.popped) return `his reply in thread ${s.threadId} ${q(s.title)} of ${s.movedTo.title} (${s.movedTo.task}), a task below you: filed there, and it goes to that task. Not yours to act on.`;

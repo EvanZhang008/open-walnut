@@ -68,7 +68,8 @@ import { briefOffNow, setBriefOff } from './org/brief-off.js';
 import { threadsPopUpNow as popUpNow } from './org/thread-popup-rules.js';
 import { isChoiceThread } from './boards/choice-threads.js';
 import { applyActions, ownItemOf, withLeftToo, wordsItemId, type ActionItem } from './action-needed.js';
-import { askedBeside, cut, heldItems, heldPlain, heldWords, isHeldItem } from './sessions/hold-items.js';
+import { leftQuestion } from './sessions/hold-box.js';
+import { askedBeside, cut, heldPlain, heldWords, isHeldItem } from './sessions/hold-items.js';
 import { placeOf, quietLetters } from './sessions/hold-places.js';
 import { takenAsksOf } from './org/ask-taken-report.js';
 import { taskLines, withLineSince } from './task-lines.js';
@@ -1504,12 +1505,6 @@ function markLeft(s: UserStatus, input: UserStatusInput): UserStatus {
   const lineOf = (i: ActionItem): HeldLine | undefined => lines.find((l) => (l.letter ? i.id === l.letter : l.choice ? i.kind === 'choice' && i.id === l.choice.id && i.board === l.choice.board : i.kind === 'ask' && !i.form && i.summary === l.words));
   if (!lines.length || !s.actions?.length) return s;
   return { ...s, actions: s.actions.map((i) => { const l = lineOf(i); return l ? { ...i, left: true as const, ...(l.box && i.kind === 'ask' ? { hold: l.box } : {}) } : i; }) };
-}
-
-/** The question of the task's report is one of the things a close left for him. */
-function leftQuestion(task: Task): boolean {
-  const r = task.status_report;
-  return r?.state === 'needs' && heldItems(openOwed(task.result_report), { ask: r.ask, id: r.ask_id }).length > 0;
 }
 
 /** That question, by the id its box sends with his words where no card holds it: a line that names nothing does not answer it. */
