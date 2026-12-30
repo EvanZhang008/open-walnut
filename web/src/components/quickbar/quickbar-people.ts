@@ -1,7 +1,7 @@
 /**
  * Who the quick bar talks to: the order of its people list, the person it starts on (the last one
- * chosen), the one Shift-Tab switches to, and the name said at the start of a dictation ("to
- * Walnut VP, ..."), which picks that person. Pure functions, so tests/web/quickbar-people.test.ts
+ * chosen), the one Shift-Tab switches to, and a person's exact name with a
+ * comma or colon at the start of the words ("Walnut VP, ..."), which picks that person. Pure functions, so tests/web/quickbar-people.test.ts
  * pins every rule.
  */
 
@@ -139,81 +139,25 @@ export function quickSwitchTarget(
   return undefined;
 }
 
-const GAP = /[\s\p{P}\p{S}]/u;
-
-/** Lowercase, no spaces or punctuation: "Walnut VP", "walnut-vp" and "WalnutVP" are one name. */
-function squash(text: string): string {
-  return text.toLowerCase().replace(/[\s\p{P}\p{S}]+/gu, '');
-}
-
-/** The names a person answers to: the title, and a VP's title without its "VP". */
-export function namesOf(person: QuickPerson): string[] {
-  const names = [person.title];
-  if (person.kind === 'vp') {
-    const bare = person.title.replace(/\s*\bVP\b\s*/i, ' ').trim();
-    if (bare && bare !== person.title) names.push(bare);
-  }
-  if (person.kind === 'ceo') names.push('CEO', 'Main');
-  return names.map(squash).filter((n) => n.length >= 2);
-}
+/** What ends an address: a comma or a colon, ASCII or full width (escaped: code holds no CJK text). */
+const END_MARKS = [',', ':', '\uff0c', '\uff1a'];
 
 /**
- * Words that open an address: English "to / tell / ask / for / hey", and the Chinese gei, gen,
- * gaosu, dui, he, wen (escaped: code holds no CJK text).
- */
-const LEADS = /^(?:to|tell|ask|for|hey|\u7ed9|\u8ddf|\u544a\u8bc9|\u5bf9|\u548c|\u95ee)\s*/i;
-/** "say" after the name: Chinese shuo yixia or shuo. */
-const SAY = /^\s*(?:\u8bf4\u4e00\u4e0b|\u8bf4)/;
-/** Punctuation that ends an address: comma or colon, ASCII or full width, the ideographic comma, a dash. */
-const END_MARK = /[,:\uff0c\u3001\uff1a-]/;
-const SEPARATOR = /^\s*[,:\uff0c\u3001\uff1a-]\s*|^\s+/;
-
-/**
- * A dictation that starts with a person's name picks that person: "to Walnut VP, ...",
- * "Garden VP: ...", the Chinese "gei Walnut VP, ...". Only at the very start, and only a name
- * followed by a comma or colon (or, after a lead word, a space), so a sentence that merely
- * names a VP later on goes as it is. The longest matching name wins ("Walnut VP" over "Walnut").
+ * Words that open with a listed person's exact name and a comma or colon ("Walnut VP, ...",
+ * "Garden VP: ...") go to that person, without the name. A record check, on purpose: the name is
+ * the list's own, and no word around it ("tell", "ask", in any language) is read, since no list of
+ * those is ever complete. Any other sentence goes whole to the person the bar shows, whose agent
+ * reads what it asks. The longest name wins ("Walnut VP" over a task called "Walnut").
  */
 export function addresseeOf(text: string, people: readonly QuickPerson[]): { person: QuickPerson; rest: string } | null {
   const head = text.trimStart();
-  const lead = LEADS.exec(head);
-  const afterLead = lead ? head.slice(lead[0].length) : head;
-  // Every name the text starts with; the longest one is what was said ("Walnut VP," is never
-  // read as "Walnut" with "VP," after it), and at one length a full title beats a short form.
-  const said: Array<{ person: QuickPerson; end: number; score: number }> = [];
-  for (const person of people) {
-    namesOf(person).forEach((name, i) => {
-      const end = prefixEnd(afterLead, name);
-      if (end !== null) said.push({ person, end, score: name.length * 2 + (i === 0 ? 1 : 0) });
-    });
+  let person: QuickPerson | null = null;
+  for (const p of people) {
+    if (!p.title || !head.startsWith(p.title) || !END_MARKS.includes(head.charAt(p.title.length))) continue;
+    if (!person || p.title.length > person.title.length) person = p;
   }
-  if (said.length === 0) return null;
-  const { person, end } = said.reduce((a, b) => (b.score > a.score ? b : a));
-  let at = end;
-  const say = SAY.exec(afterLead.slice(at));
-  if (say) at += say[0].length;
-  // After "say" the words may follow at once (Chinese runs them together).
-  const sep = SEPARATOR.exec(afterLead.slice(at)) ?? (say ? [''] : null);
-  // Without a lead word the name must end in punctuation: "Walnut is slow" is no address.
-  if (!sep || (!lead && !say && !END_MARK.test(sep[0]))) return null;
-  const rest = afterLead.slice(at + sep[0].length).trimStart();
-  return rest ? { person, rest } : null;
-}
-
-/** Where `name` (squashed) ends when read from the start of `text`, skipping spaces and punctuation inside it. */
-function prefixEnd(text: string, name: string): number | null {
-  let j = 0;
-  for (let i = 0; i < text.length; i++) {
-    if (j === name.length) return i;
-    const c = text[i].toLowerCase();
-    if (GAP.test(c)) {
-      if (j === 0) return null;
-      continue;
-    }
-    if (c !== name[j]) return null;
-    j++;
-  }
-  return j === name.length ? text.length : null;
+  const rest = person ? head.slice(person.title.length + 1).trimStart() : '';
+  return person && rest ? { person, rest } : null;
 }
 
 /** People whose title (or project) holds every word typed, best first. */

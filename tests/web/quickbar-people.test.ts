@@ -82,31 +82,33 @@ describe('quickSwitchTarget (Shift-Tab)', () => {
 });
 
 describe('addresseeOf', () => {
-  it('picks the person named first, English and Chinese, and strips the address', () => {
-    expect(addresseeOf('to Walnut VP, ship the bar first', people)).toMatchObject({ person: { id: 'v1' }, rest: 'ship the bar first' });
-    expect(addresseeOf('Garden VP: water the beds', people)).toMatchObject({ person: { id: 'v2' }, rest: 'water the beds' });
-    expect(addresseeOf('tell the CEO... no', people)).toBeNull();
-    expect(addresseeOf('tell CEO that the demo moved', people)).toMatchObject({ person: { id: 'm1' }, rest: 'that the demo moved' });
-    // "gei Walnut VP, ..." with a full-width comma (U+FF0C).
-    expect(addresseeOf('\u7ed9 Walnut VP\uff0c\u5148\u505a\u7b2c\u4e00\u7248', people)).toMatchObject({ person: { id: 'v1' }, rest: '\u5148\u505a\u7b2c\u4e00\u7248' });
-    // "gen Garden VP shuo ..." with no comma: "say" ends the address.
-    expect(addresseeOf('\u8ddfGarden VP\u8bf4\u660e\u5929\u6d47\u6c34', people)).toMatchObject({ person: { id: 'v2' }, rest: '\u660e\u5929\u6d47\u6c34' });
-    // A VP by its bare name, and names said with odd spacing.
-    expect(addresseeOf('Walnut, check the build', people)).toMatchObject({ person: { id: 'v1' } });
-    expect(addresseeOf('walnut vp - check the build', people)).toMatchObject({ person: { id: 'v1' }, rest: 'check the build' });
+  it('picks the person whose exact name opens the words, and strips the name', () => {
+    expect(addresseeOf('Walnut VP, ship the bar first', people)).toMatchObject({ person: { id: 'v1' }, rest: 'ship the bar first' });
+    expect(addresseeOf('  Garden VP: water the beds', people)).toMatchObject({ person: { id: 'v2' }, rest: 'water the beds' });
+    expect(addresseeOf('Plan the beds, start with the roses', people)).toMatchObject({ person: { id: 't2' }, rest: 'start with the roses' });
+    // The full-width comma (U+FF0C) and colon (U+FF1A), with Chinese words after them.
+    expect(addresseeOf('Walnut VP\uff0c\u5148\u505a\u7b2c\u4e00\u7248', people)).toMatchObject({ person: { id: 'v1' }, rest: '\u5148\u505a\u7b2c\u4e00\u7248' });
+    expect(addresseeOf('CEO\uff1a\u660e\u5929\u6d47\u6c34', people)).toMatchObject({ person: { id: 'm1' }, rest: '\u660e\u5929\u6d47\u6c34' });
   });
 
-  it('leaves a sentence that only mentions someone, or has nothing after the name', () => {
-    expect(addresseeOf('Walnut is slow today', people)).toBeNull();
-    expect(addresseeOf('the Walnut VP said hi', people)).toBeNull();
-    expect(addresseeOf('to Walnut VP,', people)).toBeNull();
-    expect(addresseeOf('', people)).toBeNull();
+  it('leaves every other sentence whole for the person the bar shows', () => {
+    for (const words of [
+      // A word before the name, in English and in Chinese ("gei", "gaosu"): only the agent reads it.
+      'to Walnut VP, ship the bar first', 'tell CEO that the demo moved', '\u7ed9 Walnut VP\uff0c\u5148\u505a', '\u544a\u8bc9 Walnut VP\uff0c\u5148\u505a',
+      // A name that is not the list's own.
+      'Walnut, check the build', 'walnut vp, check the build', 'Main, check the build',
+      // The name with no comma or colon, later on, or with nothing after it.
+      'Walnut VP is slow today', 'Walnut VP - check the build', 'the Walnut VP, as I said', 'Walnut VP,', '',
+    ]) expect(addresseeOf(words, people), words).toBeNull();
   });
 
-  it('prefers the longest name: "Walnut VP" over a task called "Walnut"', () => {
-    const both = [...people, p('t3', 'Walnut', 'task')];
-    expect(addresseeOf('to Walnut VP, hi there', both)?.person.id).toBe('v1');
-    expect(addresseeOf('to Walnut, hi there', both)?.person.id).toBe('t3');
+  it('prefers the longest name, whatever the order of the list', () => {
+    const comma = p('t4', 'Walnut', 'task');
+    const long = p('t5', 'Walnut, the tree', 'task');
+    for (const both of [[comma, long], [long, comma]]) {
+      expect(addresseeOf('Walnut, the tree: hi there', both)?.person.id).toBe('t5');
+      expect(addresseeOf('Walnut, hi there', both)?.person.id).toBe('t4');
+    }
   });
 });
 

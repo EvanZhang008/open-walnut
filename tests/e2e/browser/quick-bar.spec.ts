@@ -3,7 +3,7 @@
  *   - off, Control-Option-Command-Space does nothing; turned on with the page open, the key and the
  *     rail's magnifier (QuickBarRailButton.tsx) both open the bar, no reload needed;
  *   - on, the key opens the bar listening at once, the live words show as they are said, the
- *     name said first ("to Walnut VP, ...") picks who gets them, and two seconds after the take
+ *     name said first ("Walnut VP, ...") picks who gets them, and two seconds after the take
  *     ends the words go to that person; the receipt in the corner follows the reply;
  *   - the bar opens again on the person sent to last; Esc during the count stops the send and
  *     Enter sends the edited words; Tab opens the people list, Cmd-number and typed words pick;
@@ -122,9 +122,9 @@ test('speak, the name said first picks the VP, and two seconds later it sends an
 
 test('Enter during the take closes the bar at once; the last words are written out and sent after, once, to the first name only', async ({ page }) => {
   await pinFlag(page, true)
-  // The second "to ..." is part of what was said: only the first picks who gets it. "ship it" comes
+  // The second name is part of what was said: only the first picks who gets it. "ship it" comes
   // only with the final words, and the engine holds them until the bar has closed.
-  const sends = await stubAll(page, { draft: 'to CEO, to Walnut VP,', final: 'to CEO, to Walnut VP, ship it' })
+  const sends = await stubAll(page, { draft: 'CEO, Walnut VP,', final: 'CEO, Walnut VP, ship it' })
   let releaseFinal: () => void = () => {}
   const finalHeld = new Promise<void>((done) => { releaseFinal = done })
   // Ahead of the stub's own answer (the route added last runs first): a bar that waited for the
@@ -133,13 +133,13 @@ test('Enter during the take closes the bar at once; the last words are written o
   await openApp(page)
   await page.keyboard.press(KEY)
   await expect(bar(page)).toHaveAttribute('data-recording', 'true', { timeout: 10_000 })
-  await expect(box(page)).toHaveValue('to CEO, to Walnut VP,', { timeout: 15_000 })
+  await expect(box(page)).toHaveValue('CEO, Walnut VP,', { timeout: 15_000 })
   await box(page).press('Enter')
   await expect(bar(page)).toBeHidden()
   expect(sends.bodies).toHaveLength(0)
   releaseFinal()
   await expect.poll(() => sends.bodies.length, { timeout: 10_000 }).toBe(1)
-  expect(sends.bodies[0]).toEqual({ text: 'to Walnut VP, ship it', follow: true, userUuid: expect.any(String) })
+  expect(sends.bodies[0]).toEqual({ text: 'Walnut VP, ship it', follow: true, userUuid: expect.any(String) })
   await expect(bar(page)).toBeHidden()
   // The words left with the send: nothing waits in the draft store to go again on the next open.
   await expect.poll(() => page.evaluate(() => localStorage.getItem('draft:quickbar'))).toBeNull()
@@ -206,10 +206,10 @@ test('Tab during a take that starts like a keyword picks who gets it, never a mo
 
 test('words emptied elsewhere (the other window sent them): the next take reads its name again', async ({ page }) => {
   await pinFlag(page, true)
-  const sends = await stubAll(page, { draft: 'to Walnut VP, move the review', final: 'to Walnut VP, move the review' })
+  const sends = await stubAll(page, { draft: 'Walnut VP, move the review', final: 'Walnut VP, move the review' })
   await openApp(page)
   await page.keyboard.press(KEY)
-  await expect(box(page)).toHaveValue('to Walnut VP, move the review', { timeout: 15_000 })
+  await expect(box(page)).toHaveValue('Walnut VP, move the review', { timeout: 15_000 })
   await box(page).press('Escape')
   await expect(box(page)).toHaveValue('move the review', { timeout: 10_000 })
   await box(page).press('Escape')
@@ -221,7 +221,7 @@ test('words emptied elsewhere (the other window sent them): the next take reads 
   })
   await page.keyboard.press(KEY)
   await expect(bar(page)).toHaveAttribute('data-recording', 'true', { timeout: 10_000 })
-  await expect(box(page)).toHaveValue(/to Walnut VP, move the review/, { timeout: 15_000 })
+  await expect(box(page)).toHaveValue(/Walnut VP, move the review/, { timeout: 15_000 })
   await box(page).press('Enter')
   await expect.poll(() => sends.bodies.length, { timeout: 10_000 }).toBe(1)
   expect(sends.bodies[0]).toMatchObject({ to: 'pw-vp-walnut' })

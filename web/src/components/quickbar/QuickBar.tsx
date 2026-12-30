@@ -1,6 +1,6 @@
 /**
  * The quick bar (experimental `quick_bar`): pressed open with Control-Option-Command-Space, it
- * listens at once and shows the words as they are said; the name said first ("to Walnut VP,
+ * listens at once and shows the words as they are said; the name said first ("Walnut VP,
  * ...") or the picker (Tab) chooses who gets them; two seconds after the take ends it sends,
  * unless Esc stops the count or a key is typed into the words. Enter sends at once: the bar
  * leaves at that moment and a take still running finishes and goes from here, out of sight.

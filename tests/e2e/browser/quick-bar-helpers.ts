@@ -9,8 +9,8 @@ import { stubSttStatus } from './voice-selection-helpers'
 
 export const SHOT_DIR = process.env.WALNUT_TASK_DIR ? path.join(process.env.WALNUT_TASK_DIR, 'shots') : '/tmp/quick-bar/shots'
 export const KEY = 'Control+Alt+Meta+Space'
-export const DRAFT = 'to Walnut VP, ship the'
-export const FINAL = 'to Walnut VP, ship the quick bar first'
+export const DRAFT = 'Walnut VP, ship the'
+export const FINAL = 'Walnut VP, ship the quick bar first'
 
 export const PEOPLE = [
   { id: 'pw-ceo', title: 'CEO', kind: 'ceo', project: '', state: 'waiting', stateLabel: 'Waiting', line: 'Your next message', needs: 0 },
@@ -62,9 +62,9 @@ export async function stubAll(page: Page, said: { draft?: string; final?: string
   await stubSttStatus(page)
   await page.route('**/api/stt/warmup', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: '{"ok":true}' }))
   // The live words grow over two drafts, as they do while one talks: the second must replace the
-  // first, never land beside it (2026-11-20: "to Walnut VP to Walnut VP, ..." in the proof video).
+  // first, never land beside it (2026-11-20: "Walnut VP Walnut VP, ..." in the proof video).
   let drafts = 0
-  await page.route('**/api/stt/draft', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ text: said.draft ?? (drafts++ === 0 ? 'to Walnut VP' : DRAFT), durationMs: 30 }) }))
+  await page.route('**/api/stt/draft', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ text: said.draft ?? (drafts++ === 0 ? 'Walnut VP' : DRAFT), durationMs: 30 }) }))
   await page.route('**/api/stt/transcribe**', async (r) => {
     sends.takes++
     // A slow engine: the last words come in well after the key that ended the take.

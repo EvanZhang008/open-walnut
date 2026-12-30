@@ -163,7 +163,7 @@ test('notices of common kinds are one card at the bottom left; a click on an ask
   await page.keyboard.press('Control+Alt+Meta+Space')
   const box = page.getByRole('textbox', { name: 'Message' })
   await expect(box).toBeVisible({ timeout: 15_000 })
-  await box.fill('to Walnut VP, ship the notices')
+  await box.fill('Walnut VP, ship the notices')
   await box.press('Enter')
   const receipt = page.locator('.qb-receipt').first()
   await expect(receipt).toBeVisible({ timeout: 15_000 })

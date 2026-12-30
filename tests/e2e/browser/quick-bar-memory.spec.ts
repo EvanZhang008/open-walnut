@@ -8,7 +8,7 @@
  *   - Shift-Tab goes to the CEO, and from the CEO back to the one chosen before; the foot names
  *     who it goes to;
  *   - with nobody to go back to, Shift-Tab on the CEO opens the Tab list;
- *   - over a typed address ("to Walnut VP, ..."), Shift-Tab's pick is what the chip names and the
+ *   - over a typed address ("Walnut VP, ..."), Shift-Tab's pick is what the chip names and the
  *     send takes.
  * The people list and the send are stubbed (quick-bar-helpers.ts); the rest is the real app.
  */
@@ -111,11 +111,11 @@ test('nothing chosen yet: the bar opens on the CEO, Shift-Tab there opens the Ta
 
   // A typed address names Walnut VP; Shift-Tab picks the CEO (the person the bar already holds),
   // the chip says so at once, and the words go to the CEO as typed.
-  await box(page).fill('to Walnut VP, ship it')
+  await box(page).fill('Walnut VP, ship it')
   await expect(chip(page)).toHaveText('Walnut VP')
   await box(page).press('Shift+Tab')
   await expect(chip(page)).toHaveText('CEO')
   await box(page).press('Enter')
-  await expect.poll(() => sends.bodies.at(-1)?.text).toBe('to Walnut VP, ship it')
+  await expect.poll(() => sends.bodies.at(-1)?.text).toBe('Walnut VP, ship it')
   expect(sends.bodies.at(-1)?.to).toBeUndefined()
 })
