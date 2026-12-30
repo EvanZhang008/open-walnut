@@ -37,10 +37,13 @@ async function byThread(list: OrgThread[], light: boolean): Promise<void> {
   flags.threads_light_card = light
   api.list = list
   await mountPane()
-  // The switch by its keys: this DOM has no radio a click picks. Time starts By thread.
-  const End = Object.assign(new (window as unknown as { Event: typeof Event }).Event('keydown', { bubbles: true, cancelable: true }), { key: 'End' })
-  await act(async () => { byTestId(rig.host, 'org-threads-view-time')!.dispatchEvent(End) })
+  // The switch by its keys: this DOM has no radio a click picks. Enter on Time itself, not End: Time is not the last view
+  // where the Card view is on, and the list was then never drawn. Time starts By thread.
+  const time = () => byTestId(rig.host, 'org-threads-view-time')!
+  const Enter = Object.assign(new (window as unknown as { Event: typeof Event }).Event('keydown', { bubbles: true, cancelable: true }), { key: 'Enter' })
+  await act(async () => { time().dispatchEvent(Enter) })
   await mountPane()
+  expect(time().getAttribute('aria-checked'), 'Time is the view on the page').toBe('true')
 }
 const above = () => [...(byTestId(rig.host, 'org-thread-list')?.querySelectorAll('[data-testid="org-thread"]') ?? [])].map((x) => x.getAttribute('data-thread-id'))
 

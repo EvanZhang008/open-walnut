@@ -369,9 +369,10 @@ describe('he types on after a send, a question on the card or one that comes', (
     await act(async () => { root!.render(createElement(MemoryRouter, null, threads, createElement('textarea', { 'data-draft-key': 'chat:s', id: 'chat' }))) })
   }
   // The switch by its keys: this DOM has no radio a click picks.
-  const pick = (id: string, key: 'Home' | 'End') => act(async () => { host.querySelector(`[data-testid="${id}"]`)?.dispatchEvent(Object.assign(new window.Event('keydown', { bubbles: true, cancelable: true }), { key })) })
+  const pick = (id: string, key: 'Home' | 'End' | 'Enter') => act(async () => { host.querySelector(`[data-testid="${id}"]`)?.dispatchEvent(Object.assign(new window.Event('keydown', { bubbles: true, cancelable: true }), { key })) })
   const view = async (which: (typeof VIEWS)[number]) => {
-    await pick('org-threads-view-time', 'End')
+    // Enter on Time itself: it is not the last view where the Card view is on.
+    await pick('org-threads-view-time', 'Enter')
     if (which !== 'List') await pick('org-threads-time-conversation', which === 'Time by thread' ? 'Home' : 'End')
     else await pick('org-threads-view-time', 'Home')
   }
