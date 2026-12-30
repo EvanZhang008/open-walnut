@@ -268,6 +268,7 @@ export const ASK_ID_READERS: Readonly<Record<string, { how: 'own' | 'carries' | 
   'src/core/org/report-said.ts#settlePlace': { how: 'other', why: 'the id on the message of the question the place asked, to keep under it what the place said' },
   'src/core/org/report-said.ts#sayUnderQuestion': { how: 'own', why: 'the card\'s own question, whose message says the report\'s words' },
   'src/core/org/report-said.ts#settleReport': { how: 'own', why: 'the same card\'s question before the write, whose message says the report\'s words no more, but for a write that asks another one' },
+  'src/core/org/thread-report-ask.ts#overByHisAct': { how: 'own', why: 'the message of the card that asks the report\'s question, by the id its place holds' },
   'src/core/org/thread-report-ask.ts#markThreadDecision': { how: 'own', why: 'the card holds this id already: nothing to write' },
   'web/src/components/org/useAckStay.tsx#useAckStay': { how: 'own', why: 'the key of his pick while it is on its way, told from his pick on another question of the same card' },
   'web/src/components/org/thread-light-reply.tsx#Field': { how: 'own', why: 'his words from the foot of a card that waits on him name the question that card shows' },

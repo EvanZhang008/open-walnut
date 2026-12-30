@@ -1,7 +1,7 @@
 /**
  * A task asks the same question again, under the same id and with no pause, after he answered it: its place on the thread
  * is made anew (src/core/org/thread-report-ask.ts answeredPlace), so his next answer is kept with the question as it is
- * asked now. Through keepAskOnThread and the store, on both backends, with the switches of daily use. Invented garden data.
+ * asked now; and a question he answered stays over while its report has not asked it again (overByHisAct). Through keepAskOnThread and the store, on both backends, with the switches of daily use. Invented garden data.
  */
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import fsp from 'node:fs/promises'
@@ -12,11 +12,14 @@ vi.mock('../../../src/constants.js', () => createMockConstants('walnut-ask-place
 
 import { WALNUT_HOME } from '../../../src/constants.js'
 import { updateConfig } from '../../../src/core/config-manager.js'
+import { answerSaid } from '../../../src/core/org/answer-said.js'
+import { waitingOnCard } from '../../../src/core/org/asked-answer.js'
+import { DECISION_ACK_TEXT } from '../../../src/core/org/decision-ack.js'
 import { pickNow } from '../../../src/core/org/thread-repick.js'
 import { keepAskOnThread } from '../../../src/core/org/thread-report-ask.js'
 import { _resetThreadsBackendForTesting } from '../../../src/core/org/threads-backend.js'
 import { closeThreadsDb } from '../../../src/core/org/threads-db.js'
-import { fileThreadMessage, patchThread, readThreads } from '../../../src/core/org/threads-store.js'
+import { fileThreadMessage, noteWordsTakenBack, patchThread, readThreads } from '../../../src/core/org/threads-store.js'
 import { refreshPromptInputs } from '../../../src/core/sessions/prompt-inputs.js'
 
 type Any = any
@@ -79,5 +82,50 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
   it('the report he answered, read again later, keeps the place as it was', async () => {
     now(9); expect(await keepAskOnThread(task('needs', ['Oak', 'Ash'], 2))).toBe(false)
     expect(await place()).toEqual([at(3), ['Oak', 'Ash']])
+  })
+
+  /** A status check that falls between his answer and the agent's own reply reads the act on the question: found over there, it stays over once the reply is written. */
+  it.each([
+    ['an option he picked', () => says('Oak', 25), []],
+    ['his Acknowledge of it', () => says(DECISION_ACK_TEXT, 25), []],
+    ['words of his the agent said answer it', async () => {
+      now(25); await fileThreadMessage(id, { text: 'The one that lasts longer', via: 'chat', at: at(25), key: `k${n}-25` } as Any)
+      now(26); expect(await answerSaid(id, T, 'The one that lasts longer', { writer: id })).toBeNull()
+    }, []],
+    ['a question back, written on the card', () => says('Which of them lasts longer?', 25), []],
+    // No act on the question: it never left the card.
+    ['words in the chat that nobody said answer it', () => { now(25); return fileThreadMessage(id, { text: 'Which of them lasts longer?', via: 'chat', at: at(25), key: `k${n}-25` } as Any) }, ['report']],
+  ] as const)('checked before the agent writes, then after: %s', async (_what, answer, waits) => {
+    id = `garden1${n}-aaaa`
+    now(20); T = (await fileThreadMessage(id, { text: 'How is the gate?', via: 'chat', at: at(20) } as Any)).thread.id
+    now(21); await patchThread(id, T, { state: 'working', reply: 'Nearly done.' } as Any, `task:${id}` as Any)
+    now(23); await keepAskOnThread(task('needs', ['Oak', 'Ash'], 22))
+    expect(waitingOnCard(await thread()).map((w) => w.kind)).toEqual(['report'])
+    await answer()
+    now(27); await keepAskOnThread(task('needs', ['Oak', 'Ash'], 22))
+    expect(waitingOnCard(await thread()).map((w) => w.kind)).toEqual(waits)
+    now(28); await patchThread(id, T, { state: 'working', reply: 'I have written that down.' } as Any, `task:${id}` as Any)
+    now(29); await keepAskOnThread(task('needs', ['Oak', 'Ash'], 22))
+    expect(waitingOnCard(await thread()).map((w) => w.kind)).toEqual(waits)
+    // The end of the turn that asked it keeps the report the task wrote, with a time of its own: nothing is asked anew.
+    const own = task('needs', ['Oak', 'Ash'], 30); own.status_report.own_write_at = at(22)
+    now(30); await keepAskOnThread(own)
+    expect(waitingOnCard(await thread()).map((w) => w.kind)).toEqual(waits)
+    // A later report that asks it again is a new asking, whatever ended the one before.
+    now(32); await keepAskOnThread(task('needs', ['Oak', 'Ash'], 31))
+    expect(waitingOnCard(await thread()).map((w) => w.kind)).toEqual(['report'])
+  })
+
+  it.each(['Oak', 'Which of them lasts longer?'])('an answer he took back before the agent had it is no answer, and the question waits as before: %s', async (text) => {
+    id = `garden1${n}-aaaa`
+    now(20); T = (await fileThreadMessage(id, { text: 'How is the gate?', via: 'chat', at: at(20) } as Any)).thread.id
+    now(21); await patchThread(id, T, { state: 'working', reply: 'Nearly done.' } as Any, `task:${id}` as Any)
+    now(23); await keepAskOnThread(task('needs', ['Oak', 'Ash'], 22))
+    await says(text, 25)
+    now(26); await keepAskOnThread(task('needs', ['Oak', 'Ash'], 22))
+    expect(waitingOnCard(await thread())).toEqual([])
+    now(27); await noteWordsTakenBack(id, `k${n}-25`)
+    now(28); await keepAskOnThread(task('needs', ['Oak', 'Ash'], 22))
+    expect(waitingOnCard(await thread()).map((w) => w.kind)).toEqual(['report'])
   })
 })
