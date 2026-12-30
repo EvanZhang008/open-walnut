@@ -83,6 +83,8 @@ final class VoiceModeController {
     @ObservationIgnored var duplex: VoiceDuplex?
     /// Listens on its own, sends on a pause, listens again after the answer.
     let handsFree: Bool
+    /// The page is the CEO's session, which also answers others (VoiceModeController+Central.swift).
+    var central: VoiceCentral?
     /// The session's timeline scope: where what was read aloud is noted (`ReadAloudRows`).
     @ObservationIgnored let scope: String
     /// The words of the take being recorded, shown in the box (hands-free only).
@@ -574,6 +576,7 @@ final class VoiceModeController {
             forgetWhatItBegan()
         }
         hangUpBeside()
+        let waitsItsTurn = isBusyElsewhere
         if savesSends { sending = trimmed }
         saveUnsent()
         awaitingAnswer = true
@@ -595,7 +598,10 @@ final class VoiceModeController {
             if !ownerShowsUnsent(trimmed) { keepUnsent(trimmed) }
         }
         lastWord = Date()
-        if sent { askBeside(trimmed) }
+        if sent {
+            askBeside(trimmed)
+            if waitsItsTurn { sayGotIt(trimmed) }
+        }
         sending = nil
         saveUnsent()
     }
@@ -765,6 +771,7 @@ final class VoiceModeController {
         enqueueChain?.cancel()
         speaker.stop(handoff: false)
         duplex?.stop()
+        endCentral()
         endCard()
         if recorder.state == .recording { recorder.preserveAndStop(reason: "view-dismissed") }
         if closesInto != nil, let words = unsentText {

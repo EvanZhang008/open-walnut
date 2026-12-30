@@ -65,6 +65,11 @@ struct VoiceModeBar: View {
                 .frame(maxWidth: .infinity)
                 .accessibilityIdentifier("voiceMode.status")
             if voice.notAloud { notAloudRow }
+            if let reports = voice.reportsKey {
+                Button { Task { await voice.readReports() } } label: { Label(reports, systemImage: "play.fill") }
+                    .buttonStyle(.walnut(.secondary, size: .small))
+                    .accessibilityIdentifier("voiceMode.reports")
+            }
             if showsWordsBox { wordsBox }
             if let reading = shownReading ?? stoppedReading { readingBox(reading) }
             if let notice = voice.notice {
@@ -132,18 +137,22 @@ struct VoiceModeBar: View {
                 ? "Listening \(Self.clock(voice.recorder.elapsed)). Pause and it sends."
                 : voice.takeHeardSoftVoice ? "Heard a soft voice. Was it you? Tap to send."
                 : compacting && working ? Self.compactingLine
-                : working && voice.beside?.isOn() == true ? VoiceWorks.line : "Listening. Just talk."
+                : working && voice.beside?.isOn() == true && voice.worksForThem ? VoiceWorks.line : "Listening. Just talk."
         case .transcribing:
             return "Sending what you said…"
         case .speaking:
+            if voice.central?.isQueued == true, voice.speaker.reading?.id.hasPrefix(VoiceModeController.gotItPrefix) != false {
+                return VoiceCentral.queuedLine
+            }
             return "Reading the answer. " + (voice.duplex?.isOn == true ? "Talk to stop it." : "Tap the mic to talk.")
         case .waiting:
             if compacting { return Self.compactingLine }
+            if voice.central?.isQueued == true { return VoiceCentral.queuedLine }
             if let activity, !activity.isEmpty { return "Working: \(activity)" }
             return working ? "Working on it…" : "Sent. Waiting for the answer…"
         case .ready:
             if voice.pausedByPerson {
-                if working { return "Paused while it works. Tap the mic to talk." }
+                if working, voice.worksForThem { return "Paused while it works. Tap the mic to talk." }
                 return "Paused. Tap the mic to talk."
             }
             return "Listening…"

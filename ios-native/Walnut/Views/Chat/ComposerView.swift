@@ -2790,7 +2790,8 @@ private struct RecordingIndicator: View {
 struct ComposerView: View {
     @Environment(ChatStore.self) private var chat
     @Environment(ConnectionStore.self) private var connection
-    /// "Talk to Walnut": a voice conversation, opened from the send seat.
+    /// "Talk to Walnut": a voice conversation, opened from the send seat. With `voice_central` it is with the
+    /// CEO, in its own session.
     @State private var showVoiceAsk = false
     /// The words put aside with "Save for later", for the conversation's lane session.
     @State private var savedLane = ChatSavedLane()
@@ -2888,7 +2889,12 @@ struct ComposerView: View {
         }
         .panel(isPresented: $showVoiceAsk) {
             NavigationStack {
-                VoiceAskPage(agentID: chat.activeAgentID, agentName: chat.activeAgentName, draftKey: chatDraftKey)
+                let ask = VoiceAskPage(agentID: chat.activeAgentID, agentName: chat.activeAgentName, draftKey: chatDraftKey)
+                if VoiceCentral.opens(for: chat.activeAgentID) {
+                    VoiceCentralPage(otherwise: ask)
+                } else {
+                    ask
+                }
             }
         }
     }

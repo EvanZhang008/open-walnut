@@ -21,6 +21,8 @@ final class VoicePageLink {
         let liveBytes: Int
         /// Turn ends counted: a turn's end, told from the page pausing.
         let turnEnds: Int
+        /// What the turn is for: told as the session takes a line, before it writes.
+        let purpose: VoiceTurns.Purpose?
     }
 
     private var follows: [any VoiceFollowing] = []
@@ -31,7 +33,7 @@ final class VoicePageLink {
             guard let voice, let store else { return }
             // At once: the last words before the call may not be on the page yet.
             Self.show(store, to: voice, live: closed.utf8.count > store.liveText.utf8.count ? closed : store.liveText)
-            voice.partClosed(closed)
+            voice.partClosed(Self.ofTurn(closed, in: store, for: voice))
         }
         follows = [
             // At once too: a turn may run already, and its end is told from having seen it.
@@ -40,7 +42,7 @@ final class VoicePageLink {
                 return TurnKey(
                     rows: store.historyMessages.count, lastID: last?.id, lastLength: last?.text.utf8.count ?? 0,
                     streaming: store.streaming, turnRowsPending: store.turnRowsPending,
-                    liveBytes: store.liveText.utf8.count, turnEnds: store.turnEnds
+                    liveBytes: store.liveText.utf8.count, turnEnds: store.turnEnds, purpose: store.voiceTurns.purpose
                 )
             } changed: { _ in
                 Self.show(store, to: voice, live: store.liveText)
@@ -53,12 +55,20 @@ final class VoicePageLink {
             } changed: { voice.card?.show($0) },
         ]
         // A turn that runs already: where its newest part begins.
-        if store.streaming, !store.closedLive.isEmpty, store.liveText.hasPrefix(store.closedLive) { voice.partClosed(store.closedLive) }
+        if store.streaming, !store.closedLive.isEmpty, store.liveText.hasPrefix(store.closedLive) {
+            voice.partClosed(Self.ofTurn(store.closedLive, in: store, for: voice))
+        }
+    }
+
+    /// The part of `words` voice mode was shown (`VoiceTurns.words`).
+    private static func ofTurn(_ words: String, in store: SessionConversationStore, for voice: VoiceModeController) -> String {
+        voice.central == nil ? words : store.voiceTurns.words(of: words)
     }
 
     private static func show(_ store: SessionConversationStore, to voice: VoiceModeController, live: String) {
-        voice.observe(rows: store.messages, streaming: store.streaming, turnRowsPending: store.turnRowsPending,
-                      liveText: live, liveTextTruncated: store.liveTextTruncated, turnEnds: store.turnEnds)
+        voice.show(VoicePage(
+            rows: store.messages, streaming: store.streaming, turnRowsPending: store.turnRowsPending,
+            liveText: live, liveTextTruncated: store.liveTextTruncated, turnEnds: store.turnEnds, turns: store.voiceTurns))
     }
 
     func stop() {

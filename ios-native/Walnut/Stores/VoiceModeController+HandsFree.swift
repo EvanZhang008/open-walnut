@@ -60,6 +60,7 @@ extension VoiceModeController {
     func resumeIfQuiet() {
         closeIfPaused()
         sayBeside()
+        sayReports()
         // A card that came while an answer was read, or while they talked.
         if handsFree, hasCardToSay, isPresent, !pausedForAway, !speaker.isSpeaking, !speakingSoon,
            recorder.state == .idle, !takeOpens, !isClosed {
@@ -455,6 +456,7 @@ extension VoiceModeController {
     /// Walnut leaves the front. With its card showing, voice mode goes on. Without: a take nobody
     /// spoke into is dropped and listening waits for the return; words already said are sent.
     func appWillResign() {
+        reportsStayUnread()
         guard !goesOnAway else {
             AppLog.info("voice-mode", "going on with Walnut left", [:])
             closeIfPaused(leaving: true)

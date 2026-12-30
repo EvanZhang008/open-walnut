@@ -175,6 +175,8 @@ final class SessionConversationStore {
     /// Turn ends seen, so a read knows whether it started after the latest one, and
     /// voice mode tells a turn's end from the page pausing (`VoiceModeController.observe`).
     @ObservationIgnored private(set) var turnEnds = 0
+    /// What the turns of this session are for (voice mode in the CEO's session).
+    private(set) var voiceTurns = VoiceTurns()
     /// Reads left for an ended turn no read has carried yet (`loadTranscript`); filled at
     /// each turn end and when the screen comes back.
     @ObservationIgnored private var owedReadsLeft = 0
@@ -716,7 +718,10 @@ final class SessionConversationStore {
             bubble.uploadHeld = entry.held
             let jpegs = PendingFileSends.images(of: entry)
             if !jpegs.isEmpty { bubble.localImages = jpegs }
-            if entry.voice { voiceBubbleIDs.insert(entry.bubbleID) }
+            if entry.voice {
+                voiceBubbleIDs.insert(entry.bubbleID)
+                voiceTurns.said(entry.messageID)
+            }
             // No baseline: only a row naming this send's own upload ids (or, for words
             // alone, its message id first: `bubblesAbsorbed`) is its row, so an older
             // row can never take it.
@@ -1652,6 +1657,7 @@ final class SessionConversationStore {
             row.aboutTagged = m.aboutTagged
             row.thread = m.thread
             row.opensTurn = m.opensTurn
+            row.taskReport = m.taskReport
             row.hidden = m.hidden
             row.cards = m.cards
             return row
@@ -1817,6 +1823,7 @@ final class SessionConversationStore {
         row.aboutTagged = m.aboutTagged
         row.thread = m.thread
         row.opensTurn = m.opensTurn
+        row.taskReport = m.taskReport
         row.hidden = m.hidden
         row.cards = m.cards
         return row
@@ -1948,6 +1955,7 @@ final class SessionConversationStore {
         // goes out with `voice: true`.
         if voice {
             voiceBubbleIDs.insert(optimistic.id)
+            voiceTurns.said(optimistic.clientMessageId)
             lastSpoken = (text, optimistic.id, optimistic.clientMessageId)
         }
         if interrupt { interruptBubbleIDs.insert(optimistic.id) }
@@ -2673,6 +2681,10 @@ final class SessionConversationStore {
         let parentToolUseId: String?
         var variant: String?
         var progress: Bool?
+        /// `user_line`: the session took a line here (`VoiceTurns.Line`).
+        var rowIds: [String]?
+        var voice: Bool?
+        var taskReport: Bool?
     }
 
     /// Payloads at or above this many JSON bytes decode OFF the MainActor
@@ -2811,6 +2823,11 @@ final class SessionConversationStore {
             liveTextBreaksBeforeNext = false
             clearLiveThinking()
             setActivity(nil)
+        case "line-taken":
+            if let line = try? JSONDecoder().decode(VoiceTurns.Line.self, from: data) {
+                // A new turn's line may come before its `turn-start`.
+                voiceTurns.took(line, shown: streaming ? liveText + pendingDelta : "")
+            }
         case "text-delta":
             if let p = try? JSONDecoder().decode(DeltaPayload.self, from: data) {
                 setStreaming(true)
@@ -2919,6 +2936,8 @@ final class SessionConversationStore {
         let hasBlocks: Bool
         /// The words after the newest tool call; nil with no call.
         let openPart: String?
+        /// The lines the running turn took, each with the turn's words before it.
+        var linesTaken: [(line: VoiceTurns.Line, shown: String)] = []
         /// The live turn as the thread cards read it (threads_card_stream: OrgCardTurnFeed).
         var cardSeed = OrgCardTurnFeed.Seed()
     }
@@ -2952,6 +2971,12 @@ final class SessionConversationStore {
             $0.type == "tool_call" && $0.parentToolUseId == nil && $0.status == "calling"
         })?.name
         let lastMain = live.last { $0.parentToolUseId == nil && ($0.type == "text" || $0.type == "tool_call") }
+        let took = live.indices.compactMap { at -> (line: VoiceTurns.Line, shown: String)? in
+            guard live[at].type == "user_line", let ids = live[at].rowIds else { return nil }
+            let before = trimmed ? "" : live[..<at].filter { $0.type == "text" && $0.parentToolUseId == nil }
+                .compactMap(\.content).joined(separator: "\n\n")
+            return (.init(messageIds: ids, voice: live[at].voice, taskReport: live[at].taskReport), before)
+        }
         return SnapshotSeed(
             liveText: joined,
             liveTextTruncated: trimmed || kept.count < texts.count,
@@ -2964,6 +2989,7 @@ final class SessionConversationStore {
                 live[(call + 1)...].filter { $0.type == "text" && $0.parentToolUseId == nil }.compactMap(\.content)
                     .joined(separator: "\n\n")
             },
+            linesTaken: took,
             cardSeed: .of(texts, endsOnTool: lastMain?.type == "tool_call", from: snap.completedLen)
         )
     }
@@ -3080,6 +3106,7 @@ final class SessionConversationStore {
         seeding = true
         setStreaming(seed.isStreaming && SessionStatus(seed.processStatus).isAlive)
         seeding = false
+        if streaming, !seed.linesTaken.isEmpty { voiceTurns.started(over: seed.linesTaken) }
         cardStream.feedSeed(seed.cardSeed, streaming: seed.isStreaming && SessionStatus(seed.processStatus).isAlive)
         pendingDelta = "" // snapshot resets the live region wholesale
         // Reasoning is part of that live region, and the snapshot carries none
@@ -3428,6 +3455,7 @@ final class SessionConversationStore {
         // keep the reader glued to the end of the reply they were watching.
         if isActive && wasPinned { scrollToBottomSignal += 1 }
         turnEnds += 1
+        voiceTurns.turnEnded()
         owedReadsLeft = Self.owedReads
         turnEndedAt = clock.now()
         if !turnRowsPending { turnRowsPending = true }

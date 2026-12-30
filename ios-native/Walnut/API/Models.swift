@@ -264,6 +264,9 @@ struct ChatMessage: Codable, Identifiable, Equatable {
     /// on this row from a line no row shows (a background agent's notification). The turn
     /// shape starts a turn here as at a sent user row (`TimelineTurnShape.shape`).
     var opensTurn: Bool? = nil
+    /// User rows (additive 2026-12-29, server `sessions/line-taken.ts`): the row brought the report of a task
+    /// this session handed work to. Voice mode reads the answer to it aloud. nil on an older server.
+    var taskReport: Bool? = nil
 
     /// The bubble's long-press item that shows or hides what Walnut added to this
     /// message (set by `TimelineTurnFold` on the copy it draws; never on the wire).
@@ -310,6 +313,7 @@ struct ChatMessage: Codable, Identifiable, Equatable {
         case thinkingText, inputPreview, detailRef, inFlight, answeredBy, isError
         case messageId, sentBy, added, textWithoutContext, injectedAfter, injectedBefore, sentTo
         case about, aboutTagged, walnutMessageId, saidFor, saidInstead, saidParts, opensTurn, thread, hidden, cards
+        case taskReport
     }
 
     init(id: String, role: String, text: String, createdAt: String, kind: Kind?, source: String? = nil,
@@ -1439,6 +1443,8 @@ struct SessionTranscript: Codable {
         /// Any row: the CLI began a turn here on a hidden line (additive 2026-11-19). See
         /// `ChatMessage.opensTurn`.
         var opensTurn: Bool? = nil
+        /// User rows (additive 2026-12-29). See `ChatMessage.taskReport`.
+        var taskReport: Bool? = nil
         /// Rich reads, assistant text rows: the lines Walnut left out of the reply
         /// (additive 2026-11-25). See `ChatMessage.hidden`.
         var hidden: String? = nil

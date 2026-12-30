@@ -15,6 +15,8 @@ struct SessionConversationView: View {
     enum VoiceModeOnOpen {
         case off
         case awaitingAnswer
+        /// Listening, in the CEO's session, from the Chat page's voice key (`VoiceCentralPage`).
+        case central
     }
 
     let session: WalnutSession
@@ -521,9 +523,9 @@ struct SessionConversationView: View {
             lifecycle.statusSink = store
             lifecycle.start()
             queue.start { [store] in store.streaming }
-            if voiceModeOnOpen == .awaitingAnswer, !voiceModeOnOpenDone {
+            if voiceModeOnOpen != .off, !voiceModeOnOpenDone {
                 voiceModeOnOpenDone = true
-                startVoiceMode(awaitingAnswer: true)
+                startVoiceMode(awaitingAnswer: voiceModeOnOpen == .awaitingAnswer, central: voiceModeOnOpen == .central)
             }
             await pageOperations.refresh()
         }
@@ -808,8 +810,8 @@ struct SessionConversationView: View {
     }
 
     /// Voice mode on: what is on the page now is never read, only what comes next.
-    private func startVoiceMode(awaitingAnswer: Bool) {
-        let voice = VoiceModeController.sessionPage(store, sessionID: session.id, awaitingAnswer: awaitingAnswer)
+    private func startVoiceMode(awaitingAnswer: Bool, central: Bool = false) {
+        let voice = VoiceModeController.sessionPage(store, sessionID: session.id, awaitingAnswer: awaitingAnswer, central: central)
         voice.closesInto = "session:\(session.id)"
         voiceMode = voice
         voiceLink = VoicePageLink(voice: voice, store: store, lifecycle: lifecycle)

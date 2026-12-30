@@ -31,7 +31,7 @@ extension VoiceModeController {
         if notAloud, needsAnswer, phase == .listening { return .needsAnswer }
         return VoicePanelStatus(
             phase: phase, handsFree: handsFree, pausedByPerson: pausedByPerson,
-            working: working, needsAnswer: needsAnswer)
+            working: working && worksForThem, needsAnswer: needsAnswer)
     }
 
     func cardState(working: Bool, needsAnswer: Bool) -> VoiceActivityAttributes.ContentState {

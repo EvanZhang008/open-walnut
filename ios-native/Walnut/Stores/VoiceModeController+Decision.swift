@@ -68,7 +68,7 @@ extension VoiceModeController {
     static func sessionPage(
         _ store: SessionConversationStore, sessionID: String, awaitingAnswer: Bool,
         speaker: (any VoiceSpeaker)? = nil, isAppActive: (() -> Bool)? = nil,
-        notifications: NotificationCenter = .default, handsFree: Bool? = nil
+        notifications: NotificationCenter = .default, handsFree: Bool? = nil, central: Bool = false
     ) -> VoiceModeController {
         let voice = VoiceModeController(
             sessionID: sessionID, rows: store.messages, awaitingAnswer: awaitingAnswer,
@@ -86,6 +86,7 @@ extension VoiceModeController {
         }
         // Only the open microphone can go on with Walnut left: iOS lets no app open one from behind.
         if voice.handsFree, voice.duplex != nil { voice.card = VoiceLiveActivity() }
+        if central, voice.handsFree { voice.beginCentral(VoiceCentral()) }
         return voice
     }
 }

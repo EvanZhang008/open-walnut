@@ -491,7 +491,7 @@ extension VoiceModeController {
     }
 
     /// Said by Walnut itself, no answer of the session's.
-    static func isOwnLine(_ id: String) -> Bool { id.hasPrefix("needs-answer-") }
+    static func isOwnLine(_ id: String) -> Bool { id.hasPrefix("needs-answer-") || id.hasPrefix(gotItPrefix) }
 
     func sendCutReport(heard: String, unheard: String? = nil) {
         // It may be no person at all: told once their words are heard (`cutHeldAnswer`).
