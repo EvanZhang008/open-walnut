@@ -36,7 +36,9 @@ import { noteHeldOnHost, noteHostReportsLines, startHostHeldLines } from '../../
 import { cardsWritten } from '../../src/core/sessions/status-thread-carded.js'
 import { SAME_END_MS } from '../../src/core/sessions/turn-ends.js'
 import { log } from '../../src/logging/index.js'
-import { readThreads } from '../../src/core/org/threads-store.js'
+import { patchThread, readThreads, splitThread } from '../../src/core/org/threads-store.js'
+import { unansweredOf } from '../../src/core/org/thread-status5.js'
+import { requestsOf } from '../../src/core/org/thread-requests.js'
 import { forgetHostJudged, noteHostJudged } from '../../src/core/sessions/judge-of.js'
 
 const SID = '5e55104a-0000-4000-8000-0000000a7e44'
@@ -171,6 +173,42 @@ describe('several turns end while the leader is away, and the newest is written 
     await hostTurnEnds([...q1, ...q2], `The key and its spare hang by the door.\n\n<walnut-card thread="${gate}" state="done" latest="Both hang by the door"/>`)
     await written(was)
     for (const text of ['Who has the gate key?', 'And is there a spare?']) expect(await at(text), text).toMatchObject({ thread: gate, answer: expect.stringContaining('hang by the door') })
+  }, 90_000)
+
+  // The card keeps one reply for both, under the newest of them: whichever leaves, the words stay, and the one that left waits.
+  it.each([['the one its card keeps the words under', 1, false], ['the other', 0, false], ['the one its card keeps the words under, into another thread', 1, true]])('taken elsewhere by an agent, %s has no answer there', async (_which, leaves, into) => {
+    const n = `${leaves}${into}`, shelf = await card(`Is the shelf ${n} level?`, `The shelf ${n} is level.`)
+    const other = into ? await card(`Is the stool ${n} dry?`, `The stool ${n} is dry.`) : undefined
+    await apart()
+    const texts = [`Who built the shelf ${n}?`, `And what holds it ${n}?`]
+    const qs = [...await ask(texts[0]!), ...await ask(texts[1]!)]
+    hostLineStarts(qs)
+    const was = rows('reply card lines applied')
+    await hostTurnEnds(qs, `Four oak pegs hold the shelf ${n}.\n\n<walnut-card thread="${shelf}" state="done" latest="Oak pegs"/>`)
+    await written(was)
+    const read = async (text: string) => { for (const t of (await readThreads(flow.taskId)).threads) for (const m of t.messages) if (m.text === text) return { t, m }; throw new Error(`no message ${text}`) }
+    const goes = await read(texts[leaves]!)
+    const r = await splitThread(flow.taskId, shelf, goes.m.id, 'agent', into ? { mergeInto: other! } : {})
+    const said = (m: { replies?: Array<{ text: string }>; answer?: { text: string } }) => [...(m.replies ?? []), ...(m.answer ? [m.answer] : [])].filter((x) => x.text.includes('oak pegs')).length
+    const [left, stays] = [await read(texts[leaves]!), await read(texts[1 - leaves]!)]
+    expect(left.t.id).toBe(into ? other : r.thread.id)
+    expect(said(left.m as never)).toBe(0)
+    expect(stays.t.id).toBe(shelf)
+    expect((stays.m.replies ?? []).filter((x) => x.text.includes('oak pegs'))).toHaveLength(1)
+    // What he reads: the one that left waits, the one that stayed does not.
+    expect(unansweredOf(left.t as never)).toEqual([left.m.id])
+    expect(unansweredOf(stays.t as never)).toEqual([])
+  }, 120_000)
+
+  it('an answer taken off his message leaves no reply of it as his answer', async () => {
+    const shed = await card('Is the shed roof sound?', 'The roof took a new sheet of tin.')
+    const now = async () => (await readThreads(flow.taskId)).threads.find((t) => t.id === shed)!
+    const his = (await now()).messages[0]!, words = requestsOf(await now() as never)[0]!.replies[0]!
+    expect(unansweredOf(await now() as never)).toEqual([])
+    await patchThread(flow.taskId, shed, { answer_off: his.id }, 'agent')
+    // Its words stay on the card, as words that answer none of his, and his question waits.
+    expect(requestsOf(await now() as never)[0]!.replies).toMatchObject([{ id: words.id, text: words.text, noAnswer: true }])
+    expect(unansweredOf(await now() as never)).toEqual([his.id])
   }, 90_000)
 
   it('two ends of the gap write one card, the newer first: each message has its own answer, and the card says what the newer reply says', async () => {

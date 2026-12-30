@@ -102,7 +102,8 @@ import { ackHoldsResult, lineMay, NO_LINE_REPLY } from './thread-known.js';
 import { reactionHomeClear } from './thread-agent-files.js';
 import { inReplyTurn, isPlainReaction, mergedState, wordsKey, type ReplyTurn } from './thread-question.js';
 import { mergedAway, mergeKeptOf, normalizeMergedRecord, threadsAfterMerge, validMerged } from './thread-merged-record.js';
-import { carryAnswer, normalizedAnswerOff, sharedAnswerStays, takeAnswerOff } from './thread-answer-off.js';
+import { carryAnswer, normalizedAnswerOff } from './thread-answer-off.js';
+import { sharedAnswerStays, takeAnswerOff } from './answer-comes-off.js';
 import { fileAnswer, THREAD_ANSWER_MAX, verifiedSource, withSource, type ThreadAnswer, type ThreadTextSource } from './thread-answer-write.js';
 import { isTold, normalizeRequestFields, numberedHolds, stillHis, validTno, type RequestThread } from './thread-requests.js';
 import { asideNow } from './thread-message-fields.js';
@@ -1775,8 +1776,9 @@ export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, 
   const next: OrgThread = patch.reopen ? { ...reopened(cur, at, true), by, ...(by === 'human' ? { reopenedByHim: at } : {}) } : { ...cur, updatedAt: at, by };
   if (patch.answer_off !== undefined) {
     const off = takeAnswerOff(patch.reopen ? { ...cur, closed: undefined } : cur, patch.answer_off, by, at);
-    if (!Array.isArray(off)) throw new ThreadError(off.code, off.status, off.message);
-    next.messages = off;
+    if ('code' in off) throw new ThreadError(off.code, off.status, off.message);
+    next.messages = off.messages;
+    if (off.opener) next.opener = off.opener;
   }
   // Any writer's title is written, as often as it changes (2026-12-21: no subject is kept from a later rename).
   if (patch.title !== undefined) { next.title = clip(credentialFreeTitle(patch.title, cur.opener?.text ?? cur.messages[0]?.text), THREAD_TITLE_MAX); next.titled = true; delete next.titleHeld; }
@@ -2450,8 +2452,8 @@ export function splitThreadMessage(file: ThreadsFile, threadId: string, messageI
   const was = preserveReaction(found);
   if (!was.messages.some((m) => m.id === messageId)) throw new ThreadError('no_message', 404, `No message ${messageId} in thread ${threadId}.`);
   const going = new Set([messageId, ...(opts.along ?? []).filter((id) => was.messages.some((m) => m.id === id))]);
-  // An answer that others of his here share is this thread's: an agent that takes one of them elsewhere leaves it (thread-answer-off.ts). His own Branch out keeps what he saw.
-  const cur = by === 'human' ? was : { ...was, messages: sharedAnswerStays(was.messages, going, by, at) };
+  // An answer that others of his here share is this thread's: an agent that takes one of them elsewhere leaves it (answer-comes-off.ts). His own Branch out keeps what he saw.
+  const cur = by === 'human' ? was : sharedAnswerStays(was, going, by, at);
   const msg = cur.messages.find((m) => m.id === messageId)!;
   const from = withoutMessages(cur, going, by, at);
   // The first message names a thread Walnut titled: it follows the message that is now first.

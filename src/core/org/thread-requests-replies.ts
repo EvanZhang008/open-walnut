@@ -518,7 +518,7 @@ function takeOff(e: Edit, key: string, words: string): void {
 }
 
 /** Puts the reply `was` under request `key`, saying `reply` there, on message `at` of his (none: where it stands). It is named anew under another request. */
-function moveReply(e: Edit, was: { key: string; r: ThreadReply }, key: string, reply: ThreadReply, at: number | undefined): void {
+export function moveReply(e: Edit, was: { key: string; r: ThreadReply }, key: string, reply: ThreadReply, at: number | undefined): void {
   const from = e.head(was.key)!;
   const { for: others, ...rest } = reply;
   const now = { ...rest, ...(others?.length ? { for: others } : {}) } as ThreadReply;

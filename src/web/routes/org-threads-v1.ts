@@ -1331,7 +1331,7 @@ orgThreadsV1Router.post('/tasks/:id/threads/:thread/split', leaderOnly, route(as
   // Additive: `from_closed` when the source closed with it (nothing was left open on it), `merged_into`
   // when the message went straight into that thread (`thread` is then that thread, not a new one),
   // `already_split` when Walnut had taken it out before this call (thread-join-check.ts splitWhereItIs),
-  // `answer_stayed` when the answer it shared with messages that stay was left with them (thread-answer-off.ts sharedAnswerStays).
+  // `answer_stayed` when the answer it shared with messages that stay was left with them (answer-comes-off.ts sharedAnswerStays).
   const [thread, from] = await inTheirTree(node, [out.thread, out.from])
   res.status(mergeInto || out.already ? 200 : 201).json({
     task_id: task.id, thread, from,

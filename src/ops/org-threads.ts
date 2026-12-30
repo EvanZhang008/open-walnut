@@ -433,7 +433,7 @@ defineOp({
       body,
       body.merged ? `Thread ${body.merged} is now under ${body.thread.id} "${body.thread.title}"${body.merged_on ? ` on ${body.merged_on.title}'s Threads (${body.merged_on.task}; yours closed as moved)` : ''} (${body.thread.messages?.length ?? 0} messages).`
         : `${typeof patch.answer_off === 'string' ? `The answer under ${patch.answer_off} is off and never goes back; its question waits for your answer. ` : ''}Thread ${body.thread.id} "${body.thread.title}": ${was ? `was closed already (${[was.how, was.by ? `by ${was.by === 'human' ? 'the user' : was.by === 'agent' ? 'Walnut' : was.by}` : '', was.at ?? ''].filter(Boolean).join(', ')}); this call closed nothing and its ${CLOSE_WHY_FIELD} was not kept` : body.thread.closed ? `closed (${body.thread.closed.how})` : body.thread.state}${body.thread.snoozed && !body.thread.closed && Date.parse(body.thread.snoozed.until) > Date.now() ? `, snoozed until ${body.thread.snoozed.until}` : ''}${body.thread.watched && !body.thread.closed ? `, watched${body.thread.watched.by === 'human' ? ' by the user' : ''}` : ''}${body.thread.askedIn ? `, its decision asked in ${body.thread.askedIn.title} (${body.thread.askedIn.task})` : ''}${body.thread.ackPlaced && !body.thread.closed ? `, placed in ${body.thread.ackPlaced.to}` : ''}.`,
-      long ?? (body.merged ? 'Its title, tldr or description no longer say the whole matter? Rewrite them with a thread_update.' : 'No further action is required.'),
+      long ?? (body.merged ? 'Its title, tldr or description no longer say the whole matter? Rewrite them with a thread_update.' : typeof patch.answer_off === 'string' && !body.thread?.closed ? `Answer his question on ${body.thread.id}.` : 'No further action is required.'),
     )
   },
   answer: {
@@ -605,8 +605,10 @@ defineOp({
       const all = [...keys, ...(title.words ? ['title'] : [])]
       return all.length ? { ...body, not_applied: all } : body
     }
-    const giveTitle = (ifNone = '') => title.thread ? 'No further action is required.'
-      : `Give it a title with thread_update {"id":"${body.thread.id}","title":"..."}${ifNone}.`
+    // It left its answer behind: his question waits, which is what comes next, before any title.
+    const answerIt = body.answer_stayed === true ? `Answer his question on ${body.thread.id}.` : ''
+    const giveTitle = (ifNone = '') => title.thread ? answerIt || 'No further action is required.'
+      : `${answerIt && `${answerIt} `}Give it a title with thread_update {"id":"${body.thread.id}","title":"..."}${ifNone}.`
     // Walnut took it out before this call, or it was alone on its thread: done, nothing moved.
     if (body.already_split && !body.merged_into) {
       return withOutcome(marked(), `Already done: ${String(args.message)} is its own thread ${body.thread.id}${named}.${titleWords}`, giveTitle(' if it has none'))
@@ -621,7 +623,7 @@ defineOp({
     }
     if (body.merged_into) {
       return withOutcome(marked(), `Moved ${String(args.message)} into ${body.thread.id} "${body.thread.title}" (${body.thread.messages?.length ?? 0} messages, ${body.thread.state}).${source}${titleWords}`,
-        `Update ${body.thread.id} with thread_update {"id":"${body.thread.id}",...} if its ${title.words ? 'title or ' : ''}summary changed.`)
+        `${answerIt && `${answerIt} `}Update ${body.thread.id} with thread_update {"id":"${body.thread.id}",...} if its ${title.words ? 'title or ' : ''}summary changed.`)
     }
     // threads_layers: a split of the thread's own message hangs under it; one a merge brought in stands alone (threads-store.ts splitThread).
     const under = (body.thread as { branchOf?: { id?: string } }).branchOf?.id

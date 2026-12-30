@@ -255,6 +255,13 @@ describe('thread_split takes a title for the thread it makes (real use, 2026-11-
     expect(answer.next).toBe('No further action is required.')
   })
 
+  it('a split that left its answer behind, and an answer taken off, say the question is to be answered next', async () => {
+    const split = await run('thread_split', { id: 'th-a0a0a0', message: 'tm-100027', title: 'Seed trays' }, routes({ thread: made(), answer_stayed: true }))
+    expect(split.answer.next).toBe('Answer his question on th-e0e0e0.')
+    const off = await run('thread_update', { id: 'th-e0e0e0', answer_off: 'tm-100027' }, routes({ thread: made() }))
+    expect(off.answer.next).toBe('Answer his question on th-e0e0e0.')
+  })
+
   it('with merge_into the title is not applied (the thread it joins keeps its own), and the answer says so in not_applied', async () => {
     const target = longThread('th-c0c0c0', 41)
     const { calls, answer } = await run('thread_split', { id: 'th-a0a0a0', message: 'tm-100027', merge_into: 'th-c0c0c0', title: 'Seed trays' }, routes({ thread: target, merged_into: 'th-c0c0c0' }))

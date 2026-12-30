@@ -8,7 +8,6 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { parseSessionMessages } from '../../../src/core/session-history.js'
 import { hisRowsOf } from '../../../src/core/org/turn-lines-durable.js'
 import { allTaken, mayHaveRead, namedTurn, type TurnEvidence } from '../../../src/core/org/turn-read-his.js'
-import { sharedAnswerStays } from '../../../src/core/org/thread-answer-off.js'
 import { noteEndHeard, noteLinesTaken, resetLinesTakenForTesting, takenByTurn, takenSinceLastEnd } from '../../../src/providers/lines-taken-since.js'
 import { answeringEnds, endSaid, noteTurnEnd, resetTurnEnds } from '../../../src/core/sessions/turn-ends.js'
 import type { ThreadMessage } from '../../../src/core/org/thread-message-types.js'
@@ -151,20 +150,4 @@ it('what a turn may have read: this session\'s, by its end, in the span or held 
   ]
   expect(mayHaveRead(threads, { ...turn, queued: ['line'] }).map((m) => m.id)).toEqual(['old', 'in'])
   expect(mayHaveRead(threads, { ...turn, queuedAll: true })).toEqual([])
-})
-
-describe('an agent takes a message elsewhere: an answer it shares with one that stays is left behind', () => {
-  const shared = { at: at(31), text: 'Barley straw keeps the pond clear.' }
-  it('the one that goes is unanswered there, and those that stay keep it', () => {
-    const [a, c] = sharedAnswerStays([msg('a', WALK, at(10), { answer: shared }), msg('c', POND, at(30), { answer: shared })], new Set(['a']), 'session', at(40))
-    expect(a!.answer).toBeUndefined()
-    expect(a!.answerOff).toMatchObject({ replyAt: shared.at })
-    expect(c!.answer).toEqual(shared)
-  })
-  it('an answer of its own goes with it, and one all of whose messages go goes with them', () => {
-    const own = [msg('a', WALK, at(10), { answer: { at: at(11), text: 'It takes a barrow.' } }), msg('c', POND, at(30), { answer: shared })]
-    expect(sharedAnswerStays(own, new Set(['a']), 'session', at(40))[0]!.answer?.text).toBe('It takes a barrow.')
-    const both = [msg('a', WALK, at(10), { answer: shared }), msg('c', POND, at(30), { answer: shared })]
-    expect(sharedAnswerStays(both, new Set(['a', 'c']), 'session', at(40)).map((m) => m.answer)).toEqual([shared, shared])
-  })
 })

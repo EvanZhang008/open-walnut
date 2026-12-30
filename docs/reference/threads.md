@@ -421,9 +421,11 @@ reader of a turn (the join, the parts, held back answers) follows them.
   message named by its number is always taken.
 - **`thread_split` by an agent** leaves an answer behind that messages which stay share (`sharedAnswerStays`): the one that goes is
   a question with no answer, and the call's reply says so (`answer_stayed`). An answer of its own goes with it, and the user's
-  own Branch out keeps what he saw.
+  own Branch out keeps what he saw. The card's own copy of that answer (the reply under one of its messages, which is what he
+  reads) goes with it: it moves to a message that stays and has the answer, with its id and read mark. `answer_off` takes the
+  same step; where no other message has the answer, its words stay on the card as words that answer none of his (`noAnswer`).
 
-Tests: `tests/core/org/turn-read-his.test.ts` (the evidence and its order), `tests/e2e/turn-reads-after-gap.test.ts` (a real
+Tests: `tests/core/org/answer-comes-off.test.ts` (what comes off, what stays), `tests/core/org/turn-read-his.test.ts` (the evidence and its order), `tests/e2e/turn-reads-after-gap.test.ts` (a real
 server: the newest of three ends written first, no transcript to read, several messages one turn read together).
 
 ## Requests and replies: the new model's storage (2026-12-08)

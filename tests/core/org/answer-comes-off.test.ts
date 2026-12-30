@@ -1,0 +1,88 @@
+/**
+ * An answer comes off a message of his (src/core/org/answer-comes-off.ts): `answer_off`, and an agent's split of a message whose
+ * answer others share. The card keeps an answer on each message it answers and once more as a reply, which is what he reads:
+ * the question must read as unanswered, the words are never lost, and nothing else on the card changes. Invented garden data.
+ */
+import { describe, expect, it } from 'vitest'
+import { sharedAnswerStays, takeAnswerOff } from '../../../src/core/org/answer-comes-off.js'
+import { unansweredOf } from '../../../src/core/org/thread-status5.js'
+import type { ThreadReply } from '../../../src/core/org/thread-requests.js'
+import type { ThreadMessage } from '../../../src/core/org/thread-message-types.js'
+import type { OrgThread } from '../../../src/core/org/thread-types.js'
+
+const at = (min: number, s = 0) => new Date(Date.UTC(2026, 11, 8, 9, min) + s * 1000).toISOString()
+const STRAW = 'Barley straw keeps the pond clear, one bale for the whole summer.'
+const shared = { at: at(31), text: STRAW }
+/** The card's own copy, filed by the turn's card line a moment after the chat's time of the words. */
+const copy = (more: Partial<ThreadReply> = {}): ThreadReply => ({ id: 'rp-0000000000a1', name: 'A1', from: 'summary', kind: 'answer', at: at(31, 1), filedAt: at(31, 1), text: STRAW, placed: true, ...more })
+const msg = (id: string, min: number, req: number, round: string | undefined, more: object = {}): ThreadMessage => ({ id, text: `Question ${id}?`, at: at(min), via: 'chat', req, ...(round ? { round } : {}), ...more } as ThreadMessage)
+const card = (...messages: ThreadMessage[]): OrgThread => ({ id: 'th-0000000000a1', title: 'Pond', state: 'answered', createdAt: at(1), updatedAt: at(40), messages } as unknown as OrgThread)
+const off = (t: OrgThread, id: string): OrgThread => { const r = takeAnswerOff(t, id, 'agent', at(90)); if ('code' in r) throw new Error(r.message); return r }
+const split = (t: OrgThread, ...ids: string[]): OrgThread => sharedAnswerStays(t, new Set(ids), 'agent', at(90))
+const of = (t: OrgThread, id: string) => t.messages.find((m) => m.id === id)! as ThreadMessage & { replies?: ThreadReply[] }
+
+describe('an agent takes a message elsewhere: an answer it shares with one that stays is left behind', () => {
+  it('the copy under the one that goes moves to the one that stays, with its id and his read mark', () => {
+    const acted = { at: at(35), how: 'ack' as const }
+    const t = split(card(msg('a', 10, 1, 'A', { answer: shared, replies: [copy({ for: [2], acted })] }), msg('c', 30, 2, 'B', { answer: shared })), 'a')
+    expect([of(t, 'a').answer, of(t, 'a').replies]).toEqual([undefined, undefined])
+    expect(of(t, 'a').answerOff).toMatchObject({ replyAt: shared.at })
+    expect(of(t, 'c').answer).toEqual(shared)
+    expect(of(t, 'c').replies).toEqual([copy({ name: 'B1', acted })])
+  })
+  it('the copy under the one that stays is left there, and names the Request that left no more', () => {
+    const t = split(card(msg('a', 10, 1, 'A', { answer: shared }), msg('c', 30, 2, 'B', { answer: shared, replies: [copy({ name: 'B1', for: [1] })] })), 'a')
+    expect(of(t, 'c').replies).toEqual([copy({ name: 'B1' })])
+  })
+  it('moved to a later message of a Request, it takes that Request\'s round and next name', () => {
+    const own = copy({ id: 'rp-0000000000a2', name: 'B1', text: 'It takes a barrow.', at: at(21), filedAt: at(21) })
+    const t = split(card(msg('b', 20, 2, 'B', { replies: [own] }), msg('c', 25, 2, undefined, { answer: shared }), msg('d', 30, 3, 'C', { answer: shared, replies: [copy({ name: 'C1', for: [2] })] })), 'd')
+    expect(of(t, 'c').replies).toMatchObject([{ id: 'rp-0000000000a1', name: 'B2' }])
+    expect(of(t, 'b').replies).toEqual([own])
+  })
+  it('only the copy says it answers one that stays: it goes there', () => {
+    const t = split(card(msg('a', 10, 1, 'A'), msg('c', 30, 2, 'B', { answer: shared, replies: [copy({ name: 'B1', for: [1] })] })), 'c')
+    expect(of(t, 'a').replies).toMatchObject([{ id: 'rp-0000000000a1', name: 'A1' }])
+    expect([of(t, 'c').answer, of(t, 'c').replies]).toEqual([undefined, undefined])
+  })
+  it('an answer of its own goes with it, and one all of whose messages go goes with them: nothing is written', () => {
+    const own = card(msg('a', 10, 1, 'A', { answer: { at: at(11), text: 'It takes a barrow.' } }), msg('c', 30, 2, 'B', { answer: shared, replies: [copy({ name: 'B1' })] }))
+    expect(split(own, 'a')).toBe(own)
+    const both = card(msg('a', 10, 1, 'A', { answer: shared }), msg('c', 30, 2, 'B', { answer: shared, replies: [copy({ name: 'B1', for: [1] })] }))
+    expect(split(both, 'a', 'c')).toBe(both)
+  })
+})
+
+describe('answer_off', () => {
+  it.each([['a moment after the words in the chat', at(31, 1)], ['minutes before them, by a call of the same turn', at(20)]])('the only question it answers waits, and its words stay as no answer: the copy filed %s', (_when, filed) => {
+    const t = card(msg('a', 10, 1, 'A', { answer: shared, replies: [copy({ at: filed, filedAt: filed })] }))
+    expect(unansweredOf(t as never)).toEqual([])
+    const after = off(t, 'a')
+    expect(of(after, 'a').replies).toMatchObject([{ id: 'rp-0000000000a1', text: STRAW, kind: 'update', noAnswer: true }])
+    expect(unansweredOf(after as never)).toEqual(['a'])
+  })
+  it('a copy that grew from the answer comes off as well', () => {
+    const after = off(card(msg('a', 10, 1, 'A', { answer: shared, replies: [copy({ text: `${STRAW}\n\nThe spare bale is in the shed.` })] })), 'a')
+    expect(unansweredOf(after as never)).toEqual(['a'])
+  })
+  it('another question that has the answer keeps it', () => {
+    const after = off(card(msg('a', 10, 1, 'A', { answer: shared, replies: [copy({ for: [2] })] }), msg('c', 30, 2, 'B', { answer: shared })), 'a')
+    expect([of(after, 'a').answer, of(after, 'a').replies]).toEqual([undefined, undefined])
+    // `for` gone: it says no more that it answers the question it came off.
+    expect(of(after, 'c').replies).toEqual([copy({ name: 'B1' })])
+  })
+  it.each([['words of their own', 'It takes a barrow.', STRAW], ['the same short words', 'Done.', 'Done.']])('replies stored before they had a place, all under the first message of the number, with %s: the one of that message comes off', (_what, first, second) => {
+    const old = (id: string, name: string, text: string, when: string) => { const { placed: _p, ...r } = copy({ id, name, text, at: when, filedAt: when }); return r }
+    const t = card(msg('a', 10, 1, 'A', { answer: { at: at(12), text: first }, replies: [old('rp-0000000000a1', 'A1', first, at(12)), old('rp-0000000000a2', 'A2', second, at(31))] }), msg('b', 30, 1, undefined, { answer: { at: at(31), text: second } }))
+    const after = off(t, 'b')
+    expect(of(after, 'a').replies![0]).toEqual(of(t, 'a').replies![0])
+    expect(of(after, 'a').replies![1]).toMatchObject({ kind: 'update', noAnswer: true })
+    expect(unansweredOf(after as never)).toEqual(['b'])
+  })
+  it('the same short words said later to another message are its own answer, and stay', () => {
+    const done = { at: at(12), text: 'Done.' }, later = copy({ id: 'rp-0000000000a2', name: 'A2', text: 'Done.', at: at(50), filedAt: at(50) })
+    const after = off(card(msg('a', 10, 1, 'A', { answer: done, replies: [copy({ text: 'Done.', at: at(12), filedAt: at(12) })] }), msg('b', 40, 1, undefined, { replies: [later] })), 'a')
+    expect(of(after, 'b').replies).toEqual([later])
+    expect(unansweredOf(after as never)).not.toContain('b')
+  })
+})
