@@ -428,10 +428,6 @@ export async function readSessionJsonlContent(
       // throwing — the local daemon may be mid-restart while the streams file
       // (written directly by LocalIO) is still readable.
       if (host) {
-        // A pod that is gone: its conversation as this machine kept it (pods/saved.ts).
-        const { savedTranscript } = await import('./pods/saved.js');
-        const kept = await savedTranscript(host, sessionId).catch(() => null);
-        if (kept) return withFoundCwd(kept, 'remote');
         // In the host's own name (a person reads this as the stale-history reason).
         const [{ hostDisplayNameFor, inHostTerms }, { RemoteReadError }, { causeKeyForError }] = await Promise.all([
           import('./hosts/host-display-name.js'), import('./hosts/remote-read-error.js'),
@@ -570,7 +566,7 @@ export async function readSingleSubagentContent(
       });
     }
   }
-  return host ? (await (await import('./pods/saved.js')).savedSubagents(host, sessionId)).get(agentId) ?? null : null;
+  return null;
 }
 
 /**
@@ -595,11 +591,9 @@ async function readSubagentContentsViaDaemon(
 ): Promise<Map<string, string>> {
   const { DaemonFileReader } = await import('./daemon-file-reader.js');
   const reader = new DaemonFileReader(host);
-  // A pod that is gone: its subagents as this machine kept them (none for any other host).
-  const kept = async () => (await import('./pods/saved.js')).savedSubagents(host, sessionId);
 
   const subDir = await resolveSubagentDir(sessionId, cwd, host);
-  if (!subDir) return kept();
+  if (!subDir) return new Map();
 
   try {
     const fileMap = await reader.batchReadSubagents(subDir);
@@ -616,7 +610,7 @@ async function readSubagentContentsViaDaemon(
       host, sessionId,
       error: err instanceof Error ? err.message : String(err),
     });
-    return kept();
+    return new Map();
   }
 }
 

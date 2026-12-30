@@ -67,6 +67,7 @@ import { isByteCeilingError } from './byte-ceiling.js';
 import { registerMemoryHolder } from './observability/memory-ledger.js';
 import { jsonlLineCheckOf, jsonlLineMatches } from '../lib/jsonl-line-check.js';
 import { connectedDaemonWith } from './daemon-capable-connection.js';
+import { textFromOps } from './session-changes-unread.js';
 
 // The compute PRIMITIVES (op parse, reverse-apply reconstruction, grouping
 // policy) live in providers/session-changes-core.ts, shared verbatim with the
@@ -1135,6 +1136,11 @@ async function computeSessionChangesInner(
       // renamedFrom is absolute here; converted to a repo-relative oldRelPath once
       // the repo root is known (grouping step below).
       if (renamedFrom !== undefined) change.oldRelPath = renamedFrom;
+      const told = failedPaths.has(accum.filePath) ? textFromOps(accum.ops) : null;
+      if (told) {
+        Object.assign(change, told, { partial: true });
+        if (change.status !== 'renamed') change.status = told.before === '' ? 'added' : 'modified';
+      }
       changesByPath.set(accum.filePath, change);
     }
   };

@@ -127,12 +127,12 @@ describe('ratchet: the direct read keeps every hold a command has; only the enco
     expect(fn).toMatch(/admitCommand\(/)
   })
 
-  it('the reader takes link() once per read and hands the link to each range', () => {
+  it('the reader takes its link (readLink: link(), or a gone pod\'s copy) once per read and hands the link to each range', () => {
     const reader = src('src/core/daemon-file-reader.ts')
     expect(reader).not.toMatch(/inProcessDaemonRuntime/)
     const chunked = body(reader, '  private async readFileRangeBufferOnce(')
-    expect(chunked.match(/\blink\(/g)?.length).toBe(1)
-    expect(chunked.indexOf('link(this.host)')).toBeLessThan(chunked.indexOf('for (;;)'))
+    expect(chunked.match(/\breadLink\(/g)?.length).toBe(1)
+    expect(chunked.indexOf('this.readLink()')).toBeLessThan(chunked.indexOf('for (;;)'))
     expect(chunked).toMatch(/this\.rangeOnce\(conn,/)
   })
 })

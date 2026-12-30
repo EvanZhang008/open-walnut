@@ -2,7 +2,7 @@
  * What this machine keeps of a pod before its disk goes: every conversation with its subagents, and
  * the files its tasks delivered, under `pods-saved/<pod>/home/<path under the pod's home>`, with
  * `manifest.json` naming each with its size and SHA-256. The pod's own name is the folder's, so a
- * session or a file of a pod that is gone is found from its host name alone (savedTranscript,
+ * session or a file of a pod that is gone is found from its host name alone (saved-link.ts,
  * savedFile): no list to keep in step.
  *
  * A file is kept only when the bytes here have the SHA-256 the pod gave for it, and nothing it
@@ -14,7 +14,6 @@ import fsp from 'node:fs/promises'
 import path from 'node:path'
 import readline from 'node:readline'
 import zlib from 'node:zlib'
-import { promisify } from 'node:util'
 import { WALNUT_HOME } from '../../constants.js'
 import { writeJsonFile } from '../../utils/fs.js'
 import { POD_NAME_RE } from '../../pods/protocol.js'
@@ -206,44 +205,20 @@ export async function restoreSaved(pod: string, copy: string, relay: (from: stri
   return files.length
 }
 
-const gunzip = promisify(zlib.gunzip)
-
 /**
- * The manifest of a pod that is gone; null while the pod is still a host, awake or asleep. The three
- * readers below all ask this: a pod checked and kept, or opened again, has gone on since its copy was
- * made, and the copy would read as its conversation now (and replace the newer rows cached here).
+ * Whether `host` is a pod that is gone: not a host any more, awake or asleep. What is kept is read only
+ * then (here and in saved-link.ts): a pod checked and kept, or opened again, has gone on since its copy
+ * was made, and the copy would read as its conversation now (and replace the newer rows cached here).
  */
-async function goneManifest(host: string | undefined): Promise<SavedManifest | null> {
-  if (!host || !POD_NAME_RE.test(host)) return null
+export async function isGonePod(host: string | undefined): Promise<boolean> {
+  if (!host || !POD_NAME_RE.test(host)) return false
   const { getConfig } = await import('../config-manager.js')
-  return Object.hasOwn((await getConfig()).hosts ?? {}, host) ? null : readManifest(host)
-}
-
-/** A session's conversation as kept from its pod that is gone, or null. */
-export async function savedTranscript(host: string | undefined, sessionId: string): Promise<string | null> {
-  const m = await goneManifest(host)
-  const hit = m?.files.filter((f) => [`${sessionId}.jsonl`, `${sessionId}.jsonl.gz`].includes(path.posix.basename(f.path))).sort((a, b) => b.bytes - a.bytes)[0]
-  if (!hit) return null
-  const raw = await fsp.readFile(localOf(host!, hit.path)).catch(() => null)
-  return raw ? (hit.path.endsWith('.gz') ? await gunzip(raw) : raw).toString('utf8') : null
-}
-
-/** Its subagents' conversations as kept, by agent id. */
-export async function savedSubagents(host: string | undefined, sessionId: string): Promise<Map<string, string>> {
-  const out = new Map<string, string>()
-  const m = await goneManifest(host)
-  for (const f of m?.files ?? []) {
-    const at = f.path.indexOf(`/${sessionId}/subagents/agent-`)
-    const id = at < 0 ? undefined : /^(.+)\.jsonl(?:\.gz)?$/.exec(f.path.slice(at + `/${sessionId}/subagents/agent-`.length))?.[1]
-    const raw = id ? await fsp.readFile(localOf(host!, f.path)).catch(() => null) : null
-    if (id && raw?.length) out.set(id, (f.path.endsWith('.gz') ? await gunzip(raw) : raw).toString('utf8'))
-  }
-  return out
+  return !Object.hasOwn((await getConfig()).hosts ?? {}, host)
 }
 
 /** Where a file of a pod that is gone is on this machine, or null (the pod is still a host, or it was not kept). */
 export async function savedFile(host: string | undefined, file: string): Promise<string | null> {
-  const m = await goneManifest(host)
+  const m = await isGonePod(host) ? await readManifest(host!) : null
   if (!m) return null
   const rel = file.startsWith('~/') ? file.slice(2) : file.startsWith(`${m.home}/`) ? file.slice(m.home.length + 1) : null
   return rel && m.files.some((f) => f.path === rel) ? localOf(host!, rel) : null

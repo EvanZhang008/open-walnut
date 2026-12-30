@@ -18,7 +18,9 @@ vi.mock('../../../src/constants.js', async (orig) => ({ ...await orig<object>(),
 
 const { closePodIfSafe, closeVerdict, dropUnusedPod, onPodTaskCompleted, onPodTaskReopened, parseScan, setClosingDepsForTest, sweepPodClosing, CHECK_EVERY_MS } = await import('../../../src/core/pods/closing.js')
 const { REMOTE_SCRIPT } = await import('../../../src/core/pods/closing-scripts.js')
-const { namedPathsIn, readManifest, savedSubagents, savedTranscript, savedRoot } = await import('../../../src/core/pods/saved.js')
+const { namedPathsIn, readManifest, savedRoot } = await import('../../../src/core/pods/saved.js')
+const { savedLink } = await import('../../../src/core/pods/saved-link.js')
+const { DaemonFileReader } = await import('../../../src/core/daemon-file-reader.js')
 
 const POD = 'pod-demo-1'
 const SID = '11111111-2222-4333-8444-555555555555'
@@ -149,19 +151,29 @@ describe('a done task\'s pod whose work is all elsewhere', () => {
     expect(files).toEqual(expect.arrayContaining(['out/report.html', 'out/clip.mp4', '.local/state/open-walnut/tasks/demo-1/notes.md']))
     expect(files).not.toContain('out/other.txt')
     expect(files.some((f) => f.includes('demo/a.txt'))).toBe(false)
-    expect(await savedTranscript(POD, SID)).toContain('The report is at')
-    expect([...(await savedSubagents(POD, SID)).keys()]).toEqual(['abc'])
-    expect(await savedTranscript('devbox', SID)).toBeNull()
+    const link = (await savedLink(POD))!
+    const [talk] = (await link.send('fs.find', { name: `${SID}.jsonl` })).files as string[]
+    expect((await link.send('fs.read', { path: talk, encoding: 'utf-8' })).data).toContain('The report is at')
+    expect((await link.send('fs.ls', { path: talk.replace('.jsonl', '/subagents') })).entries).toMatchObject([{ name: 'agent-abc.jsonl' }])
+    expect(await savedLink('devbox')).toBeNull()
   })
 
   it('a conversation archived on it is kept as it is, with the files only it names, and read back', async () => {
-    const zip = (p: string) => { fs.writeFileSync(`${p}.gz`, zlib.gzipSync(fs.readFileSync(p))); fs.rmSync(p) }
-    zip(`/tmp/pod-closing-test/home/.claude/projects/-demo/${SID}.jsonl`)
-    zip(`/tmp/pod-closing-test/home/.claude/projects/-demo/${SID}/subagents/agent-abc.jsonl`)
+    // As its host packs it (transcript-archive.ts): each file gzipped, one manifest beside them.
+    const project = '/tmp/pod-closing-test/home/.claude/projects/-demo'
+    const packed = [`${SID}.jsonl`, `${SID}/subagents/agent-abc.jsonl`].map((rel) => {
+      const data = fs.readFileSync(`${project}/${rel}`)
+      fs.writeFileSync(`${project}/${rel}.gz`, zlib.gzipSync(data))
+      fs.rmSync(`${project}/${rel}`)
+      return { rel, size: data.length, mtimeMs: 1_900_000_000_000, sha256: crypto.createHash('sha256').update(data).digest('hex') }
+    })
+    fs.writeFileSync(`${project}/${SID}.walnut-archive.json`, JSON.stringify({ version: 1, sessionId: SID, archivedAt: '2030-05-01T12:00:00.000Z', files: packed }))
     expect(await closePodIfSafe('demo-1')).toBe('closed')
     expect((await readManifest(POD))!.files.map((f) => f.path)).toEqual(expect.arrayContaining(['out/report.html', 'out/clip.mp4']))
-    expect(await savedTranscript(POD, SID)).toContain('The report is at')
-    expect(await savedSubagents(POD, SID)).toEqual(new Map([['abc', '{"type":"user"}\n']]))
+    const reader = new DaemonFileReader(POD)
+    const talk = (await reader.findSession(SID))!
+    expect(talk.content).toContain('The report is at')
+    expect(await reader.batchReadSubagents(talk.path.replace('.jsonl', '/subagents'))).toEqual(new Map([['agent-abc.jsonl', '{"type":"user"}\n']]))
   })
 
   it('goes when its commit landed under another hash', async () => {

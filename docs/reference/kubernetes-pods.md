@@ -15,7 +15,7 @@ A task pod is such a host too, made and removed by Walnut, and left out of every
 
 | Part | Where | What it does |
 |---|---|---|
-| The leader's side | `src/core/pods/` | Which start gets a pod (`start.ts`), open, wake and sleep (`manager.ts`), the pod as a host and its copy of the repository (`host.ts`, `scripts.ts`), save and delete (`saved.ts`, `closing.ts`), the clock (`watch.ts`) |
+| The leader's side | `src/core/pods/` | Which start gets a pod (`start.ts`), open, wake and sleep (`manager.ts`), the pod as a host and its copy of the repository (`host.ts`, `scripts.ts`), save and delete (`saved.ts`, `closing.ts`), reading what was kept once a pod is gone (`saved-link.ts`), the clock (`watch.ts`) |
 | The protocol | `src/pods/protocol.ts` | What the leader and a controller say: `open`, `sleep`, `wake`, `recover`, `close`, and the list |
 | The controller | `src/pods/controller.ts`, `http.ts`, `main.ts` | The one program that may touch pods: the caps, the month's estimate, the token. It runs in the cluster and runs no agent |
 | A backend | `src/pods/driver.ts`, `agent-sandbox.ts` | What one kind of cluster does for the five verbs |

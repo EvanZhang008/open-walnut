@@ -36,7 +36,7 @@ import { startDaemonTwin, type DaemonTwin } from '../helpers/daemon-twin.js'
 const POD = 'pod-demo-1'
 const AGENT = 'abc123'
 const sid = (n: number) => `aaaaaaaa-0000-4000-8000-00000000000${n}`
-const AWAKE = sid(1), ASLEEP = sid(2), GONE = sid(3), GONE_GZ = sid(4), GONE_NO_CWD = sid(5), GONE_UNKEPT = sid(6)
+const AWAKE = sid(1), ASLEEP = sid(2), GONE = sid(3), GONE_GZ = sid(4), GONE_NO_CWD = sid(5), GONE_UNKEPT = sid(6), LONG = sid(7)
 const BINARY = Buffer.from([0x50, 0x4b, 0x03, 0x04, 0x00, 0xff, 0xfe, 0x80, 0x00, 0x0a])
 
 let server: HttpServer, port: number, isolation: SshIsolation, pod: DaemonTwin
@@ -45,8 +45,10 @@ const kept: Array<{ path: string; bytes: number; sha256: string }> = []
 
 const get = (p: string, headers: Record<string, string> = {}) => fetch(`http://127.0.0.1:${port}${p}`, { headers })
 const json = async (p: string) => { const r = await get(p); return { status: r.status, body: await r.json() as Record<string, any> } }
-const history = (id: string) => json(`/api/sessions/${id}/history?tail=400&turns=10`)
-const subagent = (id: string) => json(`/api/sessions/${id}/subagent/${AGENT}/history`)
+const history = (id: string, tail = 400) => json(`/api/sessions/${id}/history?tail=${tail}&turns=10`)
+const subagent = (id: string, agent = AGENT, more = '') => json(`/api/sessions/${id}/subagent/${agent}/history${more}`)
+const workflow = async (id: string) => { const r = await get(`/api/sessions/${id}/workflow`); return { status: r.status, body: r.status === 204 ? null : await r.json() as Record<string, any> } }
+const changed = (body: Record<string, any>) => ((body.groups ?? []) as Array<{ files: Array<{ relPath: string; after: string; additions?: number }> }>).flatMap((g) => g.files)
 const fileUrl = (file: string, more = '') => `/api/file-content?${new URLSearchParams({ path: file, host: POD })}${more}`
 const at = (rel: string) => path.join(podHome, rel)
 const said = (body: Record<string, any>) => ((body.messages ?? []) as Array<{ text?: string }>).map((m) => m.text)
@@ -55,6 +57,29 @@ const transcript = (id: string, words: string) => [
   { type: 'user', uuid: `u-${id}`, parentUuid: null, sessionId: id, timestamp: '2030-05-01T10:00:00.000Z', message: { role: 'user', content: 'How is the garden plan?' } },
   { type: 'assistant', uuid: `a-${id}`, parentUuid: `u-${id}`, sessionId: id, timestamp: '2030-05-01T10:00:05.000Z', message: { id: `m-${id}`, role: 'assistant', content: [{ type: 'text', text: words }] } },
 ].map((l) => `${JSON.stringify(l)}\n`).join('')
+
+/** A Write of `file` and its result, as a transcript records them. */
+const wrote = (id: string, file: string, content: string) => [
+  { type: 'assistant', uuid: `w-${id}-${file}`, sessionId: id, cwd, timestamp: '2030-05-01T10:00:06.000Z', message: { id: `mw-${id}-${file}`, role: 'assistant', content: [{ type: 'tool_use', id: `t-${file}`, name: 'Write', input: { file_path: file, content } }] } },
+  { type: 'user', uuid: `r-${id}-${file}`, parentUuid: `w-${id}-${file}`, sessionId: id, cwd, timestamp: '2030-05-01T10:00:07.000Z', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: `t-${file}`, content: 'File created' }] }, toolUseResult: { type: 'create', filePath: file, content, originalFile: null } },
+].map((l) => `${JSON.stringify(l)}\n`).join('')
+/** An Edit of `file`, a checkout's file the copy does not hold. */
+const edited = (id: string, file: string, from: string, to: string) => `${JSON.stringify({ type: 'assistant', uuid: `e-${id}-${from}`, sessionId: id, cwd, timestamp: '2030-05-01T10:00:08.000Z', message: { id: `me-${id}-${from}`, role: 'assistant', content: [{ type: 'tool_use', id: `te-${from}`, name: 'Edit', input: { file_path: file, old_string: from, new_string: to } }] } })}\n`
+/** `n` turns, a minute apart. */
+const turns = (id: string, n: number) => Array.from({ length: n }, (_, i) => {
+  const at = (s: number) => new Date(Date.UTC(2030, 4, 1, 8, i, s)).toISOString()
+  return [
+    { type: 'user', uuid: `u${i}-${id}`, parentUuid: i ? `a${i - 1}-${id}` : null, sessionId: id, cwd, timestamp: at(0), message: { role: 'user', content: `question ${i}` } },
+    { type: 'assistant', uuid: `a${i}-${id}`, parentUuid: `u${i}-${id}`, sessionId: id, cwd, timestamp: at(5), message: { id: `m${i}-${id}`, role: 'assistant', content: [{ type: 'text', text: `answer ${i}` }] } },
+  ].map((l) => `${JSON.stringify(l)}\n`).join('')
+}).join('')
+const run = (words: string) => JSON.stringify({
+  runId: 'wf_demo', workflowName: 'garden-check', summary: words, script: 'export const meta = {}', startTime: 1,
+  workflowProgress: [
+    { type: 'workflow_phase', index: 1, title: 'Plan' },
+    { type: 'workflow_agent', index: 1, label: 'planner', phaseIndex: 1, phaseTitle: 'Plan', agentId: 'wf1', state: 'done' },
+  ],
+})
 
 /** One file as the copy holds it, named in the manifest unless `listed` is false. */
 async function keep(rel: string, data: string | Buffer, listed = true): Promise<void> {
@@ -82,13 +107,23 @@ beforeAll(async () => {
   await fs.mkdir(cwd, { recursive: true })
   const project = `.claude/projects/${cwd.replace(/[^a-zA-Z0-9]/g, '-')}`
 
-  for (const id of [AWAKE, ASLEEP, GONE, GONE_NO_CWD]) {
-    await keep(`${project}/${id}.jsonl`, transcript(id, 'words of the copy'))
-    await keep(`${project}/${id}/subagents/agent-${AGENT}.jsonl`, transcript(id, 'subagent of the copy'))
-  }
-  await keep(`${project}/${GONE_GZ}.jsonl.gz`, zlib.gzipSync(transcript(GONE_GZ, 'words of the packed copy')))
-  await onPod(`${project}/${AWAKE}.jsonl`, transcript(AWAKE, 'words of the pod'))
-  await onPod(`${project}/${AWAKE}/subagents/agent-${AGENT}.jsonl`, transcript(AWAKE, 'subagent of the pod'))
+  /** A session's whole data, each file in the words of where it is. */
+  const session = (id: string, whose: string): Array<[string, string]> => [
+    [`${id}.jsonl`, transcript(id, `words of the ${whose}`) + wrote(id, path.join(cwd, 'plan.md'), `plan of the ${whose}\n`) + edited(id, path.join(cwd, 'shed.md'), 'one door', 'two doors')],
+    [`${id}/subagents/agent-${AGENT}.jsonl`, transcript(id, `subagent of the ${whose}`) + wrote(id, path.join(cwd, 'beds.md'), `beds of the ${whose}\n`)],
+    [`${id}/workflows/wf_demo.json`, run(`run of the ${whose}`)],
+    [`${id}/subagents/workflows/wf_demo/agent-wf1.jsonl`, transcript(id, `workflow agent of the ${whose}`)],
+  ]
+  for (const id of [AWAKE, ASLEEP, GONE, GONE_NO_CWD]) for (const [rel, text] of session(id, 'copy')) await keep(`${project}/${rel}`, text)
+  for (const [rel, text] of session(AWAKE, 'pod')) await onPod(`${project}/${rel}`, text)
+  await keep(`${project}/${LONG}.jsonl`, turns(LONG, 40))
+  // An old session as its host packs it (transcript-archive.ts): each file gzipped, one manifest.
+  const packed = session(GONE_GZ, 'packed copy')
+  for (const [rel, text] of packed) await keep(`${project}/${rel}.gz`, zlib.gzipSync(text))
+  await keep(`${project}/${GONE_GZ}.walnut-archive.json`, JSON.stringify({
+    version: 1, sessionId: GONE_GZ, archivedAt: '2030-05-01T12:00:00.000Z',
+    files: packed.map(([rel, text]) => ({ rel, size: Buffer.byteLength(text), mtimeMs: 1_900_000_000_000, sha256: crypto.createHash('sha256').update(text).digest('hex') })),
+  }))
 
   await keep('out/report.md', '# Report of the copy\n')
   await keep('out/données 1.bin', BINARY)
@@ -100,7 +135,7 @@ beforeAll(async () => {
 
   server = await startServer({ port: 0, dev: true })
   port = (server.address() as net.AddressInfo).port
-  for (const id of [AWAKE, ASLEEP, GONE, GONE_GZ, GONE_UNKEPT]) await createSessionRecord(id, `task-${id.slice(-1)}`, 'Example', cwd, { host: POD })
+  for (const id of [AWAKE, ASLEEP, GONE, GONE_GZ, GONE_UNKEPT, LONG]) await createSessionRecord(id, `task-${id.slice(-1)}`, 'Example', cwd, { host: POD })
   await createSessionRecord(GONE_NO_CWD, 'task-5', 'Example', undefined, { host: POD })
   pod = await startDaemonTwin({ home: podHome, mockCli: path.join(podHome, 'no-cli.mjs') })
 }, 90_000)
@@ -118,6 +153,11 @@ describe('asleep (its row there, off): the copy is not the answer', () => {
     await setPodRow({ hostname: `${POD}.invalid`, enabled: false, pod: { backend: 'demo' } })
     expect(JSON.stringify((await history(ASLEEP)).body)).not.toContain('of the copy')
     expect(JSON.stringify((await subagent(ASLEEP)).body)).not.toContain('of the copy')
+    expect(JSON.stringify((await subagent(ASLEEP, 'wf1', '?workflow=1')).body)).not.toContain('of the copy')
+    expect(JSON.stringify((await workflow(ASLEEP)).body)).not.toContain('of the copy')
+    const changes = await json(`/api/sessions/${ASLEEP}/changes`)
+    expect(changes.status).toBeGreaterThanOrEqual(500)
+    expect(JSON.stringify(changes.body)).not.toContain('of the copy')
     const file = await json(fileUrl(at('out/report.md')))
     expect(file.body.content).toBeNull()
     expect(file.body.error).toBeTruthy()
@@ -133,13 +173,62 @@ describe('once the pod is gone (no row in config), the copy answers', () => {
   it('the conversation, as a whole answer and not as a stale one', async () => {
     const { status, body } = await history(GONE)
     expect(status).toBe(200)
-    expect(said(body)).toEqual(['How is the garden plan?', 'words of the copy'])
+    expect(said(body).filter(Boolean)).toEqual(['How is the garden plan?', 'words of the copy'])
     expect(body.stale).toBeUndefined()
     expect(body.historyUnavailable).toBeUndefined()
   })
 
-  it('a conversation the pod had packed (.jsonl.gz)', async () => {
+  it('an old conversation the pod had packed, and all that goes with it', async () => {
     expect(said((await history(GONE_GZ)).body)).toContain('words of the packed copy')
+    expect(said((await subagent(GONE_GZ)).body)).toContain('subagent of the packed copy')
+    expect((await workflow(GONE_GZ)).body).toMatchObject({ workflowDescription: 'run of the packed copy' })
+    expect(said((await subagent(GONE_GZ, 'wf1', '?workflow=1')).body)).toContain('workflow agent of the packed copy')
+  })
+
+  it('the older turns of a long conversation, page by page to its start', async () => {
+    const newest = (await history(LONG, 1)).body
+    expect(said(newest)).toContain('answer 39')
+    expect(said(newest)).not.toContain('question 0')
+    let rows = newest.messages as Array<{ text?: string; timestamp: string }>
+    for (let page = 0; page < 10 && !rows.some((m) => m.text === 'question 0'); page++) {
+      const { status, body } = await json(`/api/sessions/${LONG}/history?turns=10&before=${encodeURIComponent(rows[0].timestamp)}`)
+      expect(status, JSON.stringify(body)).toBe(200)
+      expect(body.messages.length).toBeGreaterThan(0)
+      rows = [...body.messages, ...rows]
+    }
+    expect(rows.map((m) => m.text).filter((t) => t?.startsWith('question'))).toEqual(Array.from({ length: 40 }, (_, i) => `question ${i}`))
+  })
+
+  it('the workflow panel and a workflow agent\'s conversation, with the session\'s folder known or not', async () => {
+    for (const id of [GONE, GONE_NO_CWD]) {
+      const { status, body } = await workflow(id)
+      expect(status, id).toBe(200)
+      expect(body, id).toMatchObject({ workflowName: 'garden-check', workflowDescription: 'run of the copy', inFlight: 0 })
+      expect(body!.agents, id).toHaveLength(1)
+      expect(said((await subagent(id, 'wf1', '?workflow=1')).body), id).toContain('workflow agent of the copy')
+    }
+    // A session that ran none: no panel, as on a host that is there.
+    expect((await workflow(LONG)).status).toBe(204)
+  })
+
+  it('Changes: the files the session and its subagent wrote, and one of them opened', async () => {
+    for (const id of [GONE, GONE_NO_CWD]) {
+      const { status, body } = await json(`/api/sessions/${id}/changes`)
+      expect(status, JSON.stringify(body)).toBe(200)
+      expect(changed(body).map((f) => [f.relPath, f.after]), id).toEqual([['beds.md', 'beds of the copy\n'], ['plan.md', 'plan of the copy\n'], ['shed.md', 'two doors']])
+      const one = await json(`/api/sessions/${id}/changes/file?path=${encodeURIComponent(path.join(cwd, 'beds.md'))}`)
+      expect(one.status, id).toBe(200)
+      expect(JSON.stringify(one.body), id).toContain('beds of the copy')
+      // As the page asks: the list without contents, the last one at once.
+      const light = await json(`/api/sessions/${id}/changes?light=1&swr=1`)
+      expect(changed(light.body).map((f) => [f.relPath, f.additions]), id).toEqual([['beds.md', 1], ['plan.md', 1], ['shed.md', 1]])
+    }
+    // Compared with git: the checkout went with the pod. An error, never "nothing changed".
+    for (const base of ['uncommitted', 'previous', 'remote', 'branch']) {
+      const { status, body } = await json(`/api/sessions/${GONE}/changes?base=${base}`)
+      expect(status, base).toBe(502)
+      expect(body.error, base).toContain(POD)
+    }
   })
 
   it('a subagent\'s conversation, with the session\'s folder known or not', async () => {
@@ -210,6 +299,9 @@ describe('opened again (its row there, connected): the pod answers, never the co
     try {
       expect(said((await history(AWAKE)).body)).toContain('words of the pod')
       expect(said((await subagent(AWAKE)).body)).toContain('subagent of the pod')
+      expect((await workflow(AWAKE)).body).toMatchObject({ workflowDescription: 'run of the pod' })
+      expect(said((await subagent(AWAKE, 'wf1', '?workflow=1')).body)).toContain('workflow agent of the pod')
+      expect(JSON.stringify((await json(`/api/sessions/${AWAKE}/changes/file?path=${encodeURIComponent(path.join(cwd, 'beds.md'))}`)).body)).toContain('beds of the pod')
       expect((await json(fileUrl(at('out/report.md')))).body.content).toBe('# Report of the pod\n')
       expect(await (await get(fileUrl(at('out/report.md'), '&raw=1&download=1'))).text()).toBe('# Report of the pod\n')
       expect((await json(fileUrl(at('out/only-copy.txt')))).body).toMatchObject({ content: null, error: 'File not found' })

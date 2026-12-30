@@ -10,6 +10,7 @@ import { log } from '../logging/index.js'
 import { registerBurstContext } from './observability/memory-ledger.js'
 import { link, linkTarget } from './hosts/link.js'
 import { linkWithin } from './hosts/link-within.js'
+import type { ReadLink } from './pods/saved-link.js'
 import { lookupTranscript, type TranscriptUnknownNote } from './transcript-lookup.js'
 import { ReadProgress, creditCurrentRead, currentReadProgress, runWithReadProgress } from './hosts/read-progress.js'
 import { isSelfHost } from '../replica/self-host.js'
@@ -47,6 +48,24 @@ export class DaemonFileReader implements SessionFileReader {
     // no config entry.
     if (this.host !== '__local__' && !isSelfHost(this.host)) linkTarget(this.host, await getConfig())
     this.known = true
+  }
+
+  /**
+   * What a read asks: the host's link, or, once a task's pod is deleted, the copy this machine kept
+   * of it (pods/saved-link.ts). Every read of a file goes through here, so what a session page shows
+   * opens the same after the pod is gone. Writes, git, usage figures and what a resume proves by
+   * (probeSessionPath, streamHeldConversation) ask link() itself: those are for a host that is there.
+   */
+  private async readLink(): Promise<ReadLink> {
+    try {
+      await this.resolve()
+    } catch (err) {
+      if ((err as Error).name !== 'UnknownHostError') throw err
+      const kept = await (await import('./pods/saved-link.js')).savedLink(this.host)
+      if (!kept) throw err
+      return kept
+    }
+    return link(this.host)
   }
 
   /** Above this size, whole-file fs.read is unsafe as ONE WS frame — remote,
@@ -171,8 +190,7 @@ export class DaemonFileReader implements SessionFileReader {
   }
 
   async readFile(remotePath: string): Promise<string | null> {
-    await this.resolve()
-    const conn = await link(this.host)
+    const conn = await this.readLink()
 
     // Handle glob patterns by using fs.find
     if (remotePath.includes('*')) {
@@ -212,7 +230,7 @@ export class DaemonFileReader implements SessionFileReader {
     })
   }
 
-  private async readFilePlain(conn: Awaited<ReturnType<typeof link>>, remotePath: string): Promise<string | null> {
+  private async readFilePlain(conn: ReadLink, remotePath: string): Promise<string | null> {
     const result = await conn.send('fs.read', { path: remotePath, encoding: 'utf-8' })
     if (result.ok) return result.data as string
 
@@ -236,8 +254,7 @@ export class DaemonFileReader implements SessionFileReader {
    * any byte crosses the tunnel.
    */
   async readFileBytes(remotePath: string, maxBytes: number): Promise<Buffer | null> {
-    await this.resolve()
-    const conn = await link(this.host)
+    const conn = await this.readLink()
     const st = await this.stat(remotePath)
     if (st === null) return null
     if (st.size > maxBytes) {
@@ -577,7 +594,7 @@ export class DaemonFileReader implements SessionFileReader {
    * readRangeInProcess: no frame, no base64, the same gates and deadline); over any other link the
    * command's frame, as always.
    */
-  private async rangeOnce(conn: Awaited<ReturnType<typeof link>>, remotePath: string, start: number, length: number): Promise<{ buf: Buffer; fileSize: number; eof: boolean } | null> {
+  private async rangeOnce(conn: ReadLink, remotePath: string, start: number, length: number): Promise<{ buf: Buffer; fileSize: number; eof: boolean } | null> {
     const own = typeof conn.readRangeInProcess === 'function' ? await conn.readRangeInProcess({ path: remotePath, start, length }) : null
     if (own) {
       if (!own.ok) {
@@ -601,8 +618,7 @@ export class DaemonFileReader implements SessionFileReader {
   }
 
   private async readFileRangeBufferOnce(remotePath: string, start: number): Promise<{ buf: Buffer; fileSize: number } | null> {
-    await this.resolve()
-    const conn = await link(this.host)
+    const conn = await this.readLink()
     const chunks: Buffer[] = []
     let offset = start
     let fileSize = 0
@@ -649,8 +665,7 @@ export class DaemonFileReader implements SessionFileReader {
     start: number,
     length: number,
   ): Promise<{ buf: Buffer; fileSize: number; eof: boolean } | null> {
-    await this.resolve()
-    return this.rangeOnce(await link(this.host), remotePath, start, length)
+    return this.rangeOnce(await this.readLink(), remotePath, start, length)
   }
 
   private async readFileChunked(remotePath: string, size: number): Promise<string | null> {
@@ -688,8 +703,7 @@ export class DaemonFileReader implements SessionFileReader {
    * skip the cache and do a full read.
    */
   async stat(remotePath: string): Promise<{ mtimeMs: number; size: number; epoch?: string } | null> {
-    await this.resolve()
-    const conn = await link(this.host)
+    const conn = await this.readLink()
     const result = await conn.send('fs.stat', { path: remotePath })
     if (result.ok) {
       if (!result.exists) return null
@@ -708,16 +722,14 @@ export class DaemonFileReader implements SessionFileReader {
   }
 
   async listDir(remotePath: string): Promise<string[]> {
-    await this.resolve()
-    const conn = await link(this.host)
+    const conn = await this.readLink()
     const result = await conn.send('fs.ls', { path: remotePath })
     return result.ok ? (result.entries as { name: string }[]).map(e => e.name) : []
   }
 
   /** listDir that throws when the folder cannot be read (listDir answers [] then). */
   async listDirStrict(remotePath: string): Promise<string[]> {
-    await this.resolve()
-    const conn = await link(this.host)
+    const conn = await this.readLink()
     const result = await conn.send('fs.ls', { path: remotePath })
     if (!result.ok) throw new Error(`could not list ${remotePath}: ${String((result as { error?: unknown }).error ?? 'fs.ls failed')}`)
     return (result.entries as { name: string }[]).map(e => e.name)
@@ -729,8 +741,7 @@ export class DaemonFileReader implements SessionFileReader {
    * size as "unknown, assume changed".
    */
   async listDirDetailed(remotePath: string): Promise<Array<{ name: string; type: string; size?: number; mtimeMs?: number }>> {
-    await this.resolve()
-    const conn = await link(this.host)
+    const conn = await this.readLink()
     const result = await conn.send('fs.ls', { path: remotePath, detail: true })
     if (!result.ok) return []
     return result.entries as Array<{ name: string; type: string; size?: number; mtimeMs?: number }>
@@ -746,8 +757,7 @@ export class DaemonFileReader implements SessionFileReader {
    * (`dirPrefix`); a Walnut server that predates it ignores it and walks all.
    */
   async findSessionPath(sessionId: string, timeoutMs?: number, walked?: FindWalked, cwd?: string): Promise<string | null> {
-    await this.resolve()
-    const conn = await link(this.host)
+    const conn = await this.readLink()
     const dirPrefix = cwd ? sessionFolderPrefix(cwd) : undefined
     // The resolved transcripts root first (the local CLAUDE_CONFIG_DIR), then the
     // default one, which a daemon walks together with its own CLAUDE_CONFIG_DIR.
@@ -765,6 +775,8 @@ export class DaemonFileReader implements SessionFileReader {
       }
       if (result.ok && (result.files as string[])?.length) return (result.files as string[])[0]
     }
+    // Not "no conversation", which a page shows as an empty chat: it is only not in what was kept.
+    if (conn.gonePod) throw new Error(`this conversation is not in what was kept when ${conn.gonePod} was deleted`)
     return null
   }
 
@@ -853,8 +865,7 @@ export class DaemonFileReader implements SessionFileReader {
    * Returns a Map<filename, content>.
    */
   async batchReadSubagents(remoteDirPath: string): Promise<Map<string, string>> {
-    await this.resolve()
-    const conn = await link(this.host)
+    const conn = await this.readLink()
     const result = new Map<string, string>()
 
     const lsResult = await conn.send('fs.ls', { path: remoteDirPath })
