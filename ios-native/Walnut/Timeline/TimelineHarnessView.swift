@@ -241,7 +241,9 @@ final class TimelineHarnessStore {
                 self?.messages = ended.messages
             }
         } else if let said = arguments.first(where: { $0.contains("timeline-harness-said-beside") }) {
-            messages = TimelineSaidBesideFixtures.messages(asBefore: said.hasSuffix("-as-before"))
+            let before = said.hasSuffix("-as-before")
+            messages = said.contains("-in-one-row") ? TimelineSaidBesideFixtures.inOneRow(asBefore: before)
+                : TimelineSaidBesideFixtures.messages(asBefore: before)
         } else if arguments.contains(where: { $0.contains("timeline-harness-hidden-lines") }) {
             messages = TimelineHiddenLinesFixtures.messages()
         } else if arguments.contains(where: { $0.contains("timeline-harness-turns") }) {
