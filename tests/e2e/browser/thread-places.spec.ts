@@ -163,9 +163,13 @@ for (const theme of ['light', 'dark'] as const) {
     await key.click()
     await expect(page.getByTestId('thread-places-menu')).toBeVisible()
     const menuX = async () => (await page.getByTestId('thread-places-menu').boundingBox())!.x
-    const before = await menuX()
+    // Its opening motion is over: it stands still.
+    let at = -1
+    await expect.poll(async () => { const was = at; at = await menuX(); return Math.abs(at - was) < 0.1 }, { timeout: 10_000 }).toBe(true)
+    const before = at
     await place(page, name('House')).getByTestId('thread-place-name').click()
     expect(Math.abs((await menuX()) - before), 'the popover stays under the pointer when the key says a longer name').toBeLessThan(1)
+    expect((await place(page, name('Roof')).getByTestId('thread-place-name').boundingBox())!.height, 'a finger high').toBeGreaterThanOrEqual(44)
     await shot(page, `phone-2-${theme}`)
     await page.getByTestId('thread-places-close').click()
     await expect(key).toContainText('House')

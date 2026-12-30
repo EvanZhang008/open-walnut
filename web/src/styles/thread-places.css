@@ -53,6 +53,6 @@
 
 /* A finger on a phone: a row is 44 px tall, its chevron as wide. */
 @media (max-width: 768px), (pointer: coarse) and (max-height: 500px) {
-  .thread-place, .thread-place-key, .thread-place-more .btn-block { min-height: 44px; }
+  .thread-place, .thread-places-list .thread-place-key, .thread-place-more .btn-block { min-height: 44px; }
   .thread-place-open { width: 44px; }
 }

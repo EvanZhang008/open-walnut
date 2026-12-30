@@ -18,6 +18,7 @@ import { CARD_ROWS } from './leave-motion-names';
 import { listTopOf } from './shows-new-at-top';
 import { PLACES_MAX } from './thread-cards-tree-model';
 import { bringUnderBar } from './thread-focus';
+import { STAND_IN } from './thread-list-read';
 import { newsAt } from './thread-time-model';
 import { newVisit, type TimeVisit } from './thread-by-time';
 import { viewOf } from './useFeedHold';
@@ -96,7 +97,8 @@ export function listToTop(root: HTMLElement | null): void {
   box.scrollTop = 0;
   // Once the new order is drawn, in the frame that shows it.
   requestAnimationFrame(() => {
-    const first = root?.querySelector<HTMLElement>(`${CARD_ROWS}, .thread-time-item`);
+    // A card not drawn yet counts by its stand-in: else the first one drawn, somewhere down the list, was taken for the start.
+    const first = root?.querySelector<HTMLElement>(`${CARD_ROWS}, ${STAND_IN}, .thread-time-item`);
     if (first && first.getBoundingClientRect().bottom > viewOf(first).bottom) bringUnderBar(root!, first);
     DOT_AT.set(box, box.scrollTop);
   });
