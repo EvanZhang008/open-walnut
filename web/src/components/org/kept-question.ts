@@ -44,15 +44,21 @@ export function asAsked(t: OrgThread): OrgThread {
 /** Whether `t` asks him something now, a question it keeps open too: the one reading of it for the stay of his answer and for his fields (tests/web/asks-him-one-place.test.ts; 2026-12-26: read off the raw state, his answer to a kept question was nowhere on the card). */
 export const asksHim = (t: OrgThread): boolean => asAsked(t).state === 'needs';
 
+/** His message `m` on `t` was written in the box the question `id` stands in: it names that box and the question there, no decision. Pure. */
+const inBoxOf = (t: OrgThread, m: OrgThreadMessage, id: string): boolean => {
+  const head = m.re === 'opener' ? t.opener : m.re ? t.messages.find((x) => x.id === m.re) : undefined;
+  return !!(head as { replies?: ThreadReply[] } | undefined)?.replies?.some((r) => r.kind === 'ask' && r.askId === id && m.reReplies?.includes(r.name));
+};
+
 /**
  * The words of his that ended the decision of `was` were taken back (src/core/org/thread-take-back.ts: `delivery.withdrawn` on
  * the message whose `took` names what it ended), and `now`, the same thread, asks him again. One taken back by the time of `was`
- * says nothing of it. The question of the card's task, which the card only holds, is taken by no message of the thread: its
- * answer names it (`onQuestion`). Pure.
+ * says nothing of it. A question the card only holds, or keeps open, is taken by no message of the thread: its answer names it
+ * (`onQuestion`), or the box it stands in. Pure.
  */
 export function answerTakenBack(was: OrgThread, now: OrgThread): boolean {
   if (!asksHim(now) || now.closed) return false;
-  const id = asAsked(now).askId, last = (now.messages ?? []).filter((x) => x.took || (!!id && x.onQuestion?.askId === id)).at(-1);
+  const id = asAsked(now).askId, last = (now.messages ?? []).filter((x) => x.took || (!!id && (x.onQuestion?.askId === id || inBoxOf(now, x, id)))).at(-1);
   return !!last?.delivery?.withdrawn && !(was.messages ?? []).some((x) => x.id === last.id);
 }
 

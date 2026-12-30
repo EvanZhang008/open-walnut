@@ -57,6 +57,9 @@ describe('a choice he took back before anything read it', () => {
     const back = settle(went, named(BACK))
     expect(cardGreyed(back, ID)).toBe(false)
     expect(placeOnly(back.stays.get(ID)!)).toBe(true)
+    // Answered in the box it stands in, as a question the card keeps open is: the words name that box alone.
+    const boxed = (row: OrgThread): OrgThread => ({ ...row, askId: 'ask-aaaaaa', opener: { at: iso(0), replies: [{ name: 'A1', kind: 'ask', askId: 'ask-aaaaaa' }] }, messages: row.messages.map((m) => (m.id === PICK ? { ...m, took: undefined, re: 'opener', reReplies: ['A1'] } : m)) }) as unknown as OrgThread
+    expect(cardGreyed(settle(settle(chose(NO_STAYS, false, boxed(ASKS)), boxed(WENT)), boxed(BACK)), ID)).toBe(false)
     // One to another question of the card says nothing of this one.
     expect(cardGreyed(settle(went, { ...named(BACK), askId: 'ask-bbbbbb' } as OrgThread), ID)).toBe(true)
   })

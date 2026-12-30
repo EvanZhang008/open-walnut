@@ -469,11 +469,11 @@ for (const { how, width } of [{ how: 'press', width: 1568 }, { how: 'words', wid
     try {
       const bed = `Which bed for the asters ${width} ${STAMP}?`, picks = ['The north bed', 'The south bed'], kind = { user_kind: 'user_own', user_kind_why: 'He works in the garden himself' }
       const shed = await createTask(request, `Shed ${width} ${STAMP}`), lead = await startSession(request, shed, `Shed ${width} ready`)
-      const from = { headers: { 'x-walnut-caller-sid': lead } }
-      const opened = await request.post(`/api/v1/tasks/${shed}/threads/open`, { ...from, data: { title: `The asters ${width}`, text: 'The asters came up.', reply: 'Looking at it.', from: 'task', state: 'answered' } })
+      const headers = { 'x-walnut-caller-sid': lead }
+      const opened = await request.post(`/api/v1/tasks/${shed}/threads/open`, { headers, data: { title: `The asters ${width}`, text: 'The asters came up.', reply: 'Looking at it.', from: 'task', state: 'answered' } })
       expect(opened.status(), await opened.text()).toBe(201)
       const card = ((await opened.json()) as { thread: { id: string } }).thread.id
-      const put = await request.patch(`/api/v1/tasks/${shed}/threads/${card}`, { ...from, data: { state: 'needs', ask: bed, reply: 'Both beds are dug.', options: picks.map((label) => ({ label })), ...kind } })
+      const put = await request.patch(`/api/v1/tasks/${shed}/threads/${card}`, { headers, data: { state: 'needs', ask: bed, reply: 'Both beds are dug.', options: picks.map((label) => ({ label })), ...kind } })
       expect(put.ok(), await put.text()).toBe(true)
       type Card = { id: string; state: string; closed?: object; messages: object[] }
       const leads = async () => ((await (await request.get(`/api/v1/tasks/${shed}/threads?rows=whole&limit=100`)).json()) as { threads: Card[] }).threads.find((x) => x.id === card)!.state
@@ -503,20 +503,30 @@ for (const { how, width } of [{ how: 'press', width: 1568 }, { how: 'words', wid
         await expect.poll(async () => [(await t.owed()).includes(bed), await leads()], { timeout: 30_000 }).toEqual([false, 'working'])
       }
       await expect(own.locator('[data-decision-box]').last().getByTestId('org-answer-option')).toHaveCount(2, { timeout: 90_000 })
-      // The task goes to work on something else first, so his answer waits in its queue. A task at work asks nothing, so he
-      // answers on the page as it was a moment before: what it reads of its threads is kept back until then.
-      let hears = () => {}
-      const late = new Promise<void>((r) => { hears = r }), reads = (url: URL) => url.pathname === `/api/v1/tasks/${t.task}/threads`
-      await page.route(reads, async (route) => { await late; await route.fallback().catch(() => {}) })
-      await says('slow:900000 Rake the path first.')
-      await answers(picks[0]!).finally(hears)
-      await page.unroute(reads)
-      await panel.locator('.chat-stop-btn-icon').first().click()
-      await expect.poll(async () => [(await t.owed()).includes(bed), await leads()], { timeout: 60_000 }).toEqual([true, 'needs'])
-      // No reload and no other page: the choices and the field are his again where they were.
-      const box = own.locator('[data-decision-box]').last()
-      await expect(box.getByTestId('org-answer-option').filter({ hasText: picks[1]! })).toBeEnabled({ timeout: 30_000 })
-      await expect(own.locator('[data-ack-stay-box]')).toHaveCount(0)
+      for (const [n, pick] of [picks[0]!, picks[1]!].entries()) {
+        // A stopped mock session runs no slow turn: this short one ends its process, and the next starts anew.
+        if (n) {
+          await says('The rake is in the shed.')
+          await expect.poll(running, { timeout: 60_000 }).not.toBe('running')
+          await expect(own.locator('[data-decision-box]').last().getByTestId('org-answer-option').first()).toBeEnabled({ timeout: 60_000 })
+        }
+        // The task goes to work on something else first, so his answer waits in its queue. A task at work asks nothing, so he
+        // answers on the page as it was a moment before: what it reads of its threads is kept back until then.
+        let hears = () => {}
+        const late = new Promise<void>((r) => { hears = r }), reads = (url: URL) => url.pathname === `/api/v1/tasks/${t.task}/threads`
+        await page.route(reads, async (route) => { await late; await route.fallback().catch(() => {}) })
+        await says('slow:900000 Rake the path first.')
+        await answers(pick).finally(hears)
+        await page.unroute(reads)
+        // What he took back before is in his input again, where Send stands in the place of Stop: he clears it.
+        await panel.locator('.chat-input-textarea').first().fill('')
+        await panel.locator('.chat-stop-btn-icon').first().click()
+        await expect.poll(async () => [(await t.owed()).includes(bed), await leads()], { message: `taken back, time ${n + 1}`, timeout: 60_000 }).toEqual([true, 'needs'])
+        // No reload and no other page: the choices and the field are his again where they were, each time.
+        const box = own.locator('[data-decision-box]').last()
+        for (const p of picks) await expect(box.getByTestId('org-answer-option').filter({ hasText: p })).toBeEnabled({ timeout: 30_000 })
+        await expect(own.locator('[data-ack-stay-box]')).toHaveCount(0)
+      }
       await answers(picks[1]!)
       await expect.poll(async () => (await t.asks()).some((a) => a.summary === bed), { timeout: 60_000 }).toBe(false)
     } finally { await release(request) }
