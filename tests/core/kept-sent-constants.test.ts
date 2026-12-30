@@ -107,6 +107,7 @@ describe('the kept dirs for each log dir the machine can give', () => {
     platform: 'linux',
     bootTimeMs: () => 1_000,
     dirProblem: () => null,
+    list: () => [],
   })
 
   it.each(SENT_KINDS)('%s: /tmp/open-walnut is ours or free, so the bytes go to the state dir, never to the scratch path', (kind) => {

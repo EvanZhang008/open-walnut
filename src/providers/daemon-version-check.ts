@@ -512,6 +512,8 @@ export const DAEMON_SOURCE_FILES = [
   // The runtime dir rule `walnut daemon install` pins (~/.cache/open-walnut for a second user).
   'src/lib/daemon-dir.ts',
   'src/providers/daemon-service-files.ts',
+  // A login service pinned to /tmp/open-walnut leaves it at its first start after a boot.
+  'src/providers/daemon-service-dir-move.ts',
   // The store lock daemon-service-files.ts takes, bundled into daemon-service-cli.cjs: a lock
   // change must redeploy every host, or old and new lock code share the service files.
   'src/utils/file-lock.ts',

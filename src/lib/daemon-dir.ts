@@ -18,10 +18,13 @@
  *
  * Nothing that runs is moved: a daemon, and the sessions a daemon started since this machine booted,
  * keep the dir they are in (their registry, sockets and programs are there), so an existing install
- * changes dir only at its next reboot, when none of them is left. Older releases follow: they look
- * for a running daemon in $HOME/.cache/open-walnut too, and their daemons treat it as a production
- * dir (it has been the place for a second user of one machine since 2026-10-30, and for a host
- * whose /tmp cannot hold the daemon: providers/remote-daemon-dir.ts, the same rule for a host).
+ * changes dir only at its next reboot, when none of them is left. A login service set up before the
+ * move moves then too, by itself (serviceStartDir): its config names /tmp/open-walnut, an update
+ * keeps what it does not change, and until 2026-12-30 that kept every such host in the temp dir for
+ * good. Older releases follow: they look for a running daemon in $HOME/.cache/open-walnut too, and
+ * their daemons treat it as a production dir (it has been the place for a second user of one machine
+ * since 2026-10-30, and for a host whose /tmp cannot hold the daemon: providers/remote-daemon-dir.ts,
+ * the same rule for a host).
  * An older release that finds no daemon running starts its own in /tmp/open-walnut (after a
  * downgrade, or beside a newer server): the home daemon holds that dir's instance lock too and
  * leaves its registry linked there (providers/daemon-older-release-door.ts), so that daemon gives
@@ -32,8 +35,10 @@
  *   1. WALNUT_DAEMON_DIR, when set (tests, ephemeral and isolated servers; the LOG dir too).
  *   2. /tmp/open-walnut, then $HOME/.cache/open-walnut, when a daemon of ours runs there. A pid
  *      file written before the last boot is no running daemon.
- *   3. The one of the two this user's login service pins (`walnut daemon install` chose it), so
- *      the server waits for that daemon instead of starting a second one elsewhere.
+ *   3. The one of the two this user's login service runs from, so the server waits for that daemon
+ *      instead of starting a second one elsewhere: the one its config pins (`walnut daemon install`
+ *      chose it), except that a pin on /tmp/open-walnut holds only while the service ran there since
+ *      this machine booted (serviceStartDir).
  *   4. The one of the two a daemon of ours wrote its files in since this machine booted, the later
  *      one when both: sessions started there may still run, whether their daemon is a program
  *      that stopped, runs inside a server that is restarting, or lost its files to the cleanup.
@@ -100,6 +105,8 @@ export const DAEMON_STATE_MARKERS = ['daemon.instance', 'sessions.json', 'agent-
 export interface DaemonDirDeps {
   lstat(p: string): fs.Stats | null
   readFile(p: string): string | null
+  /** The names in a dir; none when it cannot be read. */
+  list(dir: string): string[]
   /** True when a process with this pid exists and is ours to signal. */
   alive(pid: number): boolean
   uid(): number | null
@@ -114,6 +121,7 @@ export interface DaemonDirDeps {
 export const realDaemonDirDeps: DaemonDirDeps = {
   lstat: (p) => { try { return fs.lstatSync(p) } catch { return null } },
   readFile: (p) => { try { return fs.readFileSync(p, 'utf8') } catch { return null } },
+  list: (dir) => { try { return fs.readdirSync(dir) } catch { return [] } },
   alive: (pid) => {
     try { process.kill(pid, 0); return true } catch { return false }
   },
@@ -217,12 +225,12 @@ function otherAccountPinsDir(dir: string, deps: DaemonDirDeps): boolean {
  * may still run. The home dir survives a reboot, and so does /tmp on many Linuxes: files from before
  * the boot belong to nothing that runs.
  */
-function daemonStateSinceBoot(dir: string, deps: DaemonDirDeps): number {
+function daemonStateSinceBoot(dir: string, deps: DaemonDirDeps, names: readonly string[] = DAEMON_STATE_MARKERS): number {
   if (dirState(dir, deps) !== 'ours') return 0
   const uid = deps.uid()
   const boot = deps.bootTimeMs() - BOOT_SLACK_MS
   let newest = 0
-  for (const name of DAEMON_STATE_MARKERS) {
+  for (const name of names) {
     const st = deps.lstat(path.join(dir, name))
     if (!st || st.isDirectory() || st.isSymbolicLink() || (uid !== null && st.uid !== uid)) continue
     // Whole seconds, as the shell copies of this rule read a file's time: two dirs written in the
@@ -269,7 +277,10 @@ export function chooseLocalDaemonDir(env: Env = process.env, deps: DaemonDirDeps
 
   if (servicePinsDir(user, env, deps)) return home('the login service runs the Walnut server from there')
   const sharedProblem = sharedDirProblem(deps)
-  if (!sharedProblem && servicePinsDir(SHARED_DAEMON_DIR, env, deps)) return shared('the login service runs the Walnut server from there')
+  if (!sharedProblem && servicePinsDir(SHARED_DAEMON_DIR, env, deps)) {
+    return serviceStaysShared(user, deps) ? shared('the login service runs the Walnut server from there')
+      : home('the login service moves there at its first start since this machine started')
+  }
 
   const usedShared = daemonStateSinceBoot(SHARED_DAEMON_DIR, deps)
   const usedHome = daemonStateSinceBoot(user, deps)
@@ -282,6 +293,35 @@ export function chooseLocalDaemonDir(env: Env = process.env, deps: DaemonDirDeps
   if (!homeProblem) return home('no temp cleanup empties it')
   if (!sharedProblem) return shared(`${user} cannot hold it (${homeProblem})`)
   return home(sharedProblem)
+}
+
+/**
+ * A login service whose config pins /tmp/open-walnut stays there: it ran there since this machine
+ * booted, so its sessions may still run with that dir in their environment, or the home dir cannot
+ * hold it.
+ */
+function serviceStaysShared(user: string, deps: DaemonDirDeps): boolean {
+  if (deps.dirProblem(user)) return true
+  // Any file of a daemon's, its log above all: a planned stop (every update's) removes the markers, and
+  // a service taken for moved there ran from another dir than its update waited in, and was put back.
+  const names = deps.list(SHARED_DAEMON_DIR).filter((n) => /^(daemon[.-]|sessions\.json$|agent-gateway\.sock$)/.test(n))
+  return !deps.dirProblem(SHARED_DAEMON_DIR) && daemonStateSinceBoot(SHARED_DAEMON_DIR, deps, names) > 0
+}
+
+/**
+ * Where a login service that starts with `env` (its config's) runs, when not where that env says: one
+ * pinned to /tmp/open-walnut moves to $HOME/.cache/open-walnut at its first start since this machine
+ * booted, the one moment none of its sessions is left, and its config names that dir from then on
+ * (providers/daemon-service-dir-move.ts); launchd and systemd go on handing the old env until they read
+ * the config again. Null: as the env says. The service's sessions and durable state are in its state
+ * dir, which does not move. The update's shell (providers/daemon-update-tail.ts dirLines) and
+ * scripts/lib/daemon-dir.sh follow the same rule.
+ */
+export function serviceStartDir(env: Env = process.env, deps: DaemonDirDeps = realDaemonDirDeps): string | null {
+  const named = env.WALNUT_DAEMON_DIR
+  if (!named || path.resolve(named) !== SHARED_DAEMON_DIR) return null
+  const user = homeDirOf(env, deps)
+  return user && (servicePinsDir(user, env, deps) || !serviceStaysShared(user, deps)) ? user : null
 }
 
 /**

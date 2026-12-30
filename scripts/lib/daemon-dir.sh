@@ -11,7 +11,9 @@
 #                      daemon program's sessions.json; a host's one service keeps that in its state
 #                      dir, src/providers/session-registry-path.ts): WALNUT_DAEMON_DIR when set; else the dir a daemon of ours runs in
 #                      (/tmp/open-walnut, then $HOME/.cache/open-walnut; a pid file from before the
-#                      last boot is no daemon); else the one a login service of ours pins; else the
+#                      last boot is no daemon); else the one a login service of ours pins (a pin on
+#                      /tmp/open-walnut only while it ran there since the boot: it moves to the
+#                      home dir at its first start after one, serviceStartDir); else the
 #                      one a daemon of ours wrote its files in since this machine booted (the later
 #                      one when both); else $HOME/.cache/open-walnut, which no temp cleanup empties;
 #                      /tmp/open-walnut only when the home dir cannot hold the daemon.
@@ -82,12 +84,12 @@ _wd_live() {
   [ -n "$_wd_p" ] && [ "$_wd_p" -gt 1 ] 2>/dev/null && kill -0 "$_wd_p" 2>/dev/null
 }
 
-# When a daemon of ours last wrote its files in $1 since the boot ($2), in seconds, or 0.
+# When a daemon of ours last wrote its files in $1 since the boot ($2), in seconds, or 0. With a third
+# word: any file of a daemon's counts, its log above all (a planned stop removes the others).
 _wd_used() {
   _wd_new=0
   if _wd_ours "$1"; then
-    for _wd_n in daemon.instance sessions.json agent-gateway.sock daemon.port daemon.pid; do
-      _wd_f="$1/$_wd_n"
+    for _wd_f in "$1/daemon.instance" "$1/sessions.json" "$1/agent-gateway.sock" "$1/daemon.port" "$1/daemon.pid" ${3:+"$1"/daemon.* "$1"/daemon-*}; do
       { [ -e "$_wd_f" ] && [ ! -d "$_wd_f" ] && [ ! -L "$_wd_f" ] && [ -O "$_wd_f" ]; } || continue
       _wd_m=$(_wd_mtime "$_wd_f")
       [ -n "$_wd_m" ] || continue
@@ -132,7 +134,10 @@ walnut_daemon_dir() {
   done
   if _wd_service_pins "$_wd_cache"; then printf '%s\n' "$_wd_cache"; return; fi
   _wd_problem=$(_wd_shared_problem "$_wd_shared")
-  if [ -z "$_wd_problem" ] && _wd_service_pins "$_wd_shared"; then printf '%s\n' "$_wd_shared"; return; fi
+  if [ -z "$_wd_problem" ] && _wd_service_pins "$_wd_shared"; then
+    if _wd_usable "$_wd_cache" && { [ "$(_wd_used "$_wd_shared" "$_wd_boot" any)" = 0 ] || ! _wd_usable "$_wd_shared"; }; then printf '%s\n' "$_wd_cache"; else printf '%s\n' "$_wd_shared"; fi
+    return
+  fi
   _wd_us=$(_wd_used "$_wd_shared" "$_wd_boot")
   _wd_uh=$(_wd_used "$_wd_cache" "$_wd_boot")
   if [ "$_wd_us" -gt "$_wd_uh" ] 2>/dev/null && _wd_usable "$_wd_shared"; then printf '%s\n' "$_wd_shared"; return; fi

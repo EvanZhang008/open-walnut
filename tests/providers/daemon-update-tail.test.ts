@@ -425,4 +425,31 @@ describe('the daemon dir the config pins, as the scripts read it', () => {
       })
     }
   }
+
+  // lib/daemon-dir.ts serviceStartDir: such a service moves to the home dir at its first start after a boot,
+  // and its config goes on naming the shared one.
+  for (const shell of [['/bin/sh'], ['bash', '--posix']]) {
+    it(`a service pinned to the shared dir is looked for where it runs, in ${shell.join(' ')}`, () => {
+      const shared = path.join(work, 'shared')
+      const home = path.join(work, 'home')
+      const moved = path.join(home, '.cache', 'open-walnut')
+      const from = (dir: string): string => {
+        const out = spawnSync(shell[0], [...shell.slice(1), '-c', [...dirLines(shared), `t_from '${dir}'`].join('\n')], { encoding: 'utf8', env: { PATH: guardedPath([], '/usr/bin:/bin'), HOME: home } })
+        expect(out.stderr).toBe('')
+        return out.stdout.trim()
+      }
+      fs.mkdirSync(shared)
+      fs.writeFileSync(path.join(shared, 'daemon.instance'), 'd-1')
+      expect(from(shared), 'it ran there since the boot').toBe(shared)
+      const beforeBoot = new Date(Date.now() - (os.uptime() + 3600) * 1000)
+      fs.utimesSync(path.join(shared, 'daemon.instance'), beforeBoot, beforeBoot)
+      expect(from(shared), 'nothing ran in the home dir yet').toBe(shared)
+      fs.mkdirSync(moved, { recursive: true })
+      fs.writeFileSync(path.join(moved, 'daemon.version'), 'v')
+      expect(from(shared), 'it moved').toBe(moved)
+      fs.writeFileSync(path.join(shared, 'daemon-d-12-ab.log'), 'x')
+      expect(from(shared), 'stopped by an update: only its log is left').toBe(shared)
+      expect(from('/elsewhere'), 'any other pin is where it runs').toBe('/elsewhere')
+    })
+  }
 })

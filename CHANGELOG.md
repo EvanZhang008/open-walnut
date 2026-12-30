@@ -30,6 +30,8 @@ breaking changes).
 - A Codex turn that a restart of the machine cut goes on by itself, as a Claude Code one does
 - Walnut starts on a machine whose temp folder cannot be written. It used to end at its start there; its
   logs now go to `~/.cache/open-walnut` in that case
+- A machine whose Walnut boot service was set up before 0.6.38 no longer keeps its files in the temp
+  folder for good: the service moves to `~/.cache/open-walnut` by itself at the machine's next reboot
 
 
 ## [0.6.53] - 2026-12-23

@@ -124,6 +124,7 @@ import { accountInfo, knownAccount, primeAccount } from '../lib/account.js'
 import { fillAccountEnv } from '../lib/account-env.js'
 import { dirStartRefusal, recordOwnerHome, startedInSession, type DirStart } from './daemon-dir-owner.js'
 import { isProductionDaemonDir } from '../lib/daemon-dir.js'
+import { applyServiceStartDir } from './daemon-service-dir-move.js'
 import { SHARED_PLACES_LEFT_ALONE, defaultDaemonDir, sharedPlacesAreOurs } from './daemon-shared-places.js'
 import { resolveAgentCommand } from './agent-command-map.js'
 import { createDaemonGit } from './daemon-git.js'
@@ -365,6 +366,9 @@ let serviceUpdateRequested = false
 // binary and cannot import it); any dir OTHER than this one is "isolated" —
 // sandbox, test, ephemeral demo — which decides CLI-reap-on-exit.
 const PROD_DAEMON_DIR = '/tmp/open-walnut'
+// A login service pinned to the shared dir leaves it at its first start after a boot (the walnut file's
+// entry did it already; a plain daemon binary run as the service does it here).
+if (options.mode === 'service') applyServiceStartDir(daemonEnv)
 // With no WALNUT_DAEMON_DIR, the shared dir only for the account's own daemon (daemon-shared-places.ts).
 // Every in-process caller names its dir, so the lookup (a spawnSync at worst) never runs in a server.
 const DEFAULT_DAEMON_DIR = daemonEnv.WALNUT_DAEMON_DIR ? null : defaultDaemonDir({

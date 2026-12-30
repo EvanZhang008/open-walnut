@@ -379,6 +379,7 @@ SOURCES=(
   src/lib/account-env.ts
   src/lib/daemon-dir.ts
   src/providers/daemon-service-files.ts
+  src/providers/daemon-service-dir-move.ts
   src/utils/file-lock.ts
   src/utils/write-gate.ts
   src/utils/ps-program.ts

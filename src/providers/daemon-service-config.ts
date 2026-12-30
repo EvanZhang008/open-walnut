@@ -2,7 +2,7 @@ import path from 'node:path'
 import { SERVICE_STDERR_LOG_NAME, SERVICE_STDOUT_LOG_NAME } from './service-log-trim.js'
 import {
   DAEMON_SERVICE_PLIST_NAME, DAEMON_SERVICE_UNIT_NAME,
-  defaultInstallRootUnder, isServiceSetId, serviceSetEnv, serviceSetNames, type ServiceSet,
+  defaultInstallRootUnder, isServiceSetId, serviceSetEnv, serviceSetNames, shq, type ServiceSet,
 } from './service-set.js'
 
 export { DAEMON_SERVICE_LABEL, DAEMON_SERVICE_PLIST_NAME, DAEMON_SERVICE_UNIT_NAME } from './service-set.js'
@@ -275,6 +275,17 @@ export function readDaemonServiceDir(platform: DaemonServicePlatform, text: stri
   return dir && dir.startsWith('/') ? dir : null
 }
 
+/** The same config, naming another daemon dir; everything else in it stays, byte for byte. */
+export function replaceDaemonServiceDir(platform: DaemonServicePlatform, text: string, dir: string): string {
+  checkAbsolutePath('runtimeDir', dir)
+  const updated = platform === 'darwin'
+    ? text.replace(/(<key>WALNUT_DAEMON_DIR<\/key>\s*<string>)[^<]*(?=<\/string>)/, (_m, key: string) => key + xmlText(dir))
+    : text.replace(/^Environment="WALNUT_DAEMON_DIR=(?:\\.|[^"\\\n])*"$/m, () => `Environment=${systemdQuoted(`WALNUT_DAEMON_DIR=${dir}`, false)}`)
+      .replace(/^export WALNUT_DAEMON_DIR=.*$/m, () => `export WALNUT_DAEMON_DIR=${shq(dir)}`)
+  if (readDaemonServiceDir(platform, updated) !== dir) throw new Error('The Walnut server dir of this service configuration is not recognized')
+  return updated
+}
+
 /** The account a system-scope unit runs the daemon as (`User=`), or null for a user unit. */
 export function readDaemonServiceUser(text: string): string | null {
   return /^User=(\S+)$/m.exec(text)?.[1] ?? null
@@ -311,13 +322,18 @@ export function serviceConfigRunsAs(platform: string, text: string, me: ServiceA
  * Does this config run the daemon of `dir`? One that pins a daemon dir governs
  * that dir only, whichever account it runs as (a daemon of another account in
  * this dir is no less a reason not to start one). One that pins none (a config
- * Walnut did not write) governs when it runs as `me`, to stay on the safe side.
+ * Walnut did not write) governs when it runs as `me`, to stay on the safe side. One of `me` that pins
+ * /tmp/open-walnut governs its home's dir too: it moves there after a reboot (lib/daemon-dir.ts
+ * serviceStartDir).
  */
 export function serviceConfigGovernsDir(platform: string, text: string, dir: string, me: ServiceAccount): boolean {
   if (platform !== 'linux' && platform !== 'darwin') return true
   const pinned = readDaemonServiceDir(platform, text)
-  if (pinned) return path.resolve(pinned) === path.resolve(dir)
-  return serviceConfigRunsAs(platform, text, me)
+  if (!pinned) return serviceConfigRunsAs(platform, text, me)
+  if (path.resolve(pinned) === path.resolve(dir)) return true
+  const home = readServiceEnv(platform, text, 'HOME')
+  return path.resolve(pinned) === '/tmp/open-walnut' && !!home && serviceConfigRunsAs(platform, text, me)
+    && path.resolve(dir) === path.join(path.resolve(home), '.cache', 'open-walnut')
 }
 
 export function replaceDaemonServiceExecutable(platform: DaemonServicePlatform, text: string, executable: string): string {

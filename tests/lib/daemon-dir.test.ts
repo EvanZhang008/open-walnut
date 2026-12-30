@@ -7,6 +7,7 @@ import {
   SHARED_DAEMON_DIR,
   chooseLocalDaemonDir,
   chooseLocalLogDir,
+  serviceStartDir,
   exitTraceFileFor,
   isProductionDaemonDir,
   realDaemonDirDeps,
@@ -35,6 +36,7 @@ function deps(files: Record<string, Entry>, live: number[] = [], uid: number | n
       return { uid: e.uid, mtimeMs: e.mtimeMs ?? BOOT + 60_000, isDirectory: () => e.kind === 'dir', isFile: () => e.kind === 'file', isSymbolicLink: () => e.kind === 'link' } as fs.Stats
     },
     readFile: (p) => (files[p]?.kind === 'file' ? files[p].text ?? '' : null),
+    list: (dir) => Object.keys(files).filter((p) => path.dirname(p) === dir).map((p) => path.basename(p)),
     alive: (pid) => live.includes(pid),
     uid: () => uid,
     userName: () => 'me',
@@ -184,17 +186,49 @@ describe('chooseLocalDaemonDir: the session daemon\'s own dir', () => {
     expect(chooseLocalDaemonDir(env, deps({ [USER_UNIT]: { kind: 'file', uid: ME, text: unitPinning(CACHE) } }))).toEqual({ dir: CACHE, explicit: false, why: pinned })
     const mac = chooseLocalDaemonDir(env, deps({ [PLIST]: { kind: 'file', uid: ME, text: `<key>WALNUT_DAEMON_DIR</key>\n\t\t<string>${CACHE}</string>` } }, [], ME, 'darwin'))
     expect(mac.dir).toBe(CACHE)
-    // An install from before the home dir was the default pins /tmp/open-walnut: its service starts there after a reboot.
-    expect(chooseLocalDaemonDir(env, deps({ [USER_UNIT]: { kind: 'file', uid: ME, text: unitPinning(SHARED_DAEMON_DIR) } }))).toEqual({ dir: SHARED_DAEMON_DIR, explicit: false, why: pinned })
+    // An install from before the home dir was the default pins /tmp/open-walnut: its service stays while it ran there since
+    // the boot (its home may have been used later, by a server started by hand), and moves at its first start after one.
+    const old = { [USER_UNIT]: { kind: 'file' as const, uid: ME, text: unitPinning(SHARED_DAEMON_DIR) } }
+    expect(chooseLocalDaemonDir(env, deps({ ...old, ...stateIn(SHARED_DAEMON_DIR), ...stateIn(CACHE, ['sessions.json'], BOOT + 90_000) }))).toEqual({ dir: SHARED_DAEMON_DIR, explicit: false, why: pinned })
+    expect(chooseLocalDaemonDir(env, deps({ ...old, ...stateIn(SHARED_DAEMON_DIR, undefined, BOOT - 3_600_000) }))).toMatchObject({ dir: CACHE, why: expect.stringContaining('login service moves there') })
     // A system unit counts only when it runs this account.
-    expect(chooseLocalDaemonDir(env, deps({ [SYSTEM_UNIT]: { kind: 'file', uid: 0, text: unitPinning(SHARED_DAEMON_DIR, 'me') } })).dir).toBe(SHARED_DAEMON_DIR)
-    expect(chooseLocalDaemonDir(env, deps({ [SYSTEM_UNIT]: { kind: 'file', uid: 0, text: unitPinning(SHARED_DAEMON_DIR, 'someone') } })).dir).toBe(CACHE)
+    const system = (user: string) => ({ [SYSTEM_UNIT]: { kind: 'file' as const, uid: 0, text: unitPinning(CACHE, user) }, ...stateIn(SHARED_DAEMON_DIR) })
+    expect(chooseLocalDaemonDir(env, deps(system('me'))).dir).toBe(CACHE)
+    expect(chooseLocalDaemonDir(env, deps(system('someone'))).dir).toBe(SHARED_DAEMON_DIR)
     // Pinned to /tmp/open-walnut, which another user now owns: the home dir, as for anyone else.
     const taken = { [SHARED_DAEMON_DIR]: { kind: 'dir' as const, uid: OTHER }, [USER_UNIT]: { kind: 'file' as const, uid: ME, text: unitPinning(SHARED_DAEMON_DIR) } }
     expect(chooseLocalDaemonDir(env, deps(taken)).dir).toBe(CACHE)
     // A daemon that runs wins over the pin.
     const files = { ...daemonIn(SHARED_DAEMON_DIR, 4242), [USER_UNIT]: { kind: 'file' as const, uid: ME, text: unitPinning(CACHE) } }
     expect(chooseLocalDaemonDir(env, deps(files, [4242])).dir).toBe(SHARED_DAEMON_DIR)
+  })
+
+  // Until 2026-12-30 such a service came back in the temp dir after every reboot and update, for good.
+  describe('a login service\'s own start (serviceStartDir)', () => {
+    const pinnedShared = { HOME, WALNUT_DAEMON_DIR: SHARED_DAEMON_DIR }
+    it('moves out of /tmp/open-walnut at the first start since the boot, and never while it ran there since', () => {
+      expect(serviceStartDir(pinnedShared, deps({}))).toBe(CACHE)
+      expect(serviceStartDir(pinnedShared, deps(stateIn(SHARED_DAEMON_DIR, undefined, BOOT - 3_600_000)))).toBe(CACHE)
+      expect(serviceStartDir(pinnedShared, deps(stateIn(SHARED_DAEMON_DIR)))).toBeNull()
+      // A planned stop (every update's) removes the markers and leaves its log: the next start stays, where its update waits.
+      expect(serviceStartDir(pinnedShared, deps(stateIn(SHARED_DAEMON_DIR, ['daemon-d-12-ab.log', 'daemon.serves.json'])))).toBeNull()
+      // The server's own logs in that dir are no daemon's.
+      expect(serviceStartDir(pinnedShared, deps(stateIn(SHARED_DAEMON_DIR, ['open-walnut-2026-12-30.log', 'images'])))).toBe(CACHE)
+      // Moved, and started again: still the home dir.
+      expect(serviceStartDir(pinnedShared, deps({ ...stateIn(CACHE), ...stateIn(SHARED_DAEMON_DIR, undefined, BOOT - 3_600_000) }))).toBe(CACHE)
+    })
+
+    it('follows a config that names the home dir already, whatever env its launcher still hands it', () => {
+      const moved = { [USER_UNIT]: { kind: 'file' as const, uid: ME, text: unitPinning(CACHE) } }
+      expect(serviceStartDir(pinnedShared, deps({ ...moved, ...stateIn(SHARED_DAEMON_DIR) }))).toBe(CACHE)
+    })
+
+    it('stays as its config says when the home dir cannot hold it, for root, and for any other dir', () => {
+      expect(serviceStartDir(pinnedShared, deps({}, [], ME, 'linux', 'it cannot be written'))).toBeNull()
+      expect(serviceStartDir(pinnedShared, deps({}, [], 0))).toBeNull()
+      expect(serviceStartDir({ HOME, WALNUT_DAEMON_DIR: '/srv/walnut' }, deps({}))).toBeNull()
+      expect(serviceStartDir({ HOME, WALNUT_DAEMON_DIR: CACHE }, deps({}))).toBeNull()
+    })
   })
 
   // Root always keeps /tmp/open-walnut, so this one needs an ordinary account.

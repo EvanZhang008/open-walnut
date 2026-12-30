@@ -49,9 +49,10 @@ the same cases):
   one that gave way to the first, so no session started. Nothing that runs is moved: a running
   daemon keeps its dir, so does the dir a login service pins, and so does the dir a daemon wrote
   its files in since the machine booted (its sessions may still run), so an existing install
-  with no boot service changes dir at its next reboot, and one with a boot service keeps the dir
-  its launcher names across reboots and updates (a Linux host set up before the move still ran
-  from `/tmp/open-walnut` after a reboot on 2026-12-05). `/tmp/open-walnut` is still the daemon's
+  changes dir at its next reboot. One with a boot service set up before the move does too
+  (`serviceStartDir`: the service moves at its first start since the boot, and its config names the
+  home dir from then on, so an older release put back finds it there; a system unit's config stays
+  as it is); until 2026-12-30 it kept the temp dir across reboots and updates for good. `/tmp/open-walnut` is still the daemon's
   dir when the home dir
   cannot hold it (its socket paths would be too long, or it cannot be written). The daemon ages
   its own scratch there (old daemons' logs after 14 days, pictures nobody read for 10 days:

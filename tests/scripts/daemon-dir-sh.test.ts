@@ -69,6 +69,7 @@ function server(env: Record<string, string> = {}, platform = 'linux'): { daemon:
     dirProblem: (p) => realDaemonDirDeps.dirProblem(map(p)),
     lstat: (p) => realDaemonDirDeps.lstat(map(p)),
     readFile: (p) => realDaemonDirDeps.readFile(map(p)),
+    list: (p) => realDaemonDirDeps.list(map(p)),
     bootTimeMs: () => BOOT_S * 1000,
     platform,
   }
@@ -166,13 +167,29 @@ describe.skipIf(process.platform === 'win32' || asRoot)('scripts/lib/daemon-dir.
     both({ daemon: 'shared', log: 'shared' })
   })
 
-  it('a login service of ours keeps the dir it pins, either one', () => {
-    write(path.join(home, '.config', 'systemd', 'user'), 'open-walnut-daemon.service', unit(SHARED_DAEMON_DIR))
+  it('a login service of ours keeps the dir it pins, the shared one only until the next boot', () => {
+    const file = path.join(home, '.config', 'systemd', 'user', 'open-walnut-daemon.service')
+    write(path.dirname(file), path.basename(file))
+    // One that pins the shared dir: only while it ran there since the boot, also when the home dir was used later.
     // The shell reads the unit for its own shared dir's name.
-    fs.writeFileSync(path.join(home, '.config', 'systemd', 'user', 'open-walnut-daemon.service'), unit(SHARED_DAEMON_DIR).replace(SHARED_DAEMON_DIR, shared))
-    expect(shell().daemon).toBe('shared')
-    fs.writeFileSync(path.join(home, '.config', 'systemd', 'user', 'open-walnut-daemon.service'), unit(SHARED_DAEMON_DIR))
-    expect(server().daemon).toBe('shared')
+    const pinsShared = (expected: Where): void => {
+      fs.writeFileSync(file, unit(shared))
+      expect(shell().daemon).toBe(expected)
+      fs.writeFileSync(file, unit(SHARED_DAEMON_DIR))
+      expect(server().daemon).toBe(expected)
+    }
+    pinsShared('home')
+    write(shared, 'daemon.instance', 'x', 7200)
+    pinsShared('home')
+    write(shared, 'daemon.instance', 'x', 600)
+    write(cache, 'daemon.instance', 'x', 60)
+    pinsShared('shared')
+    // A planned stop leaves only its log.
+    fs.rmSync(path.join(shared, 'daemon.instance'))
+    pinsShared('home')
+    write(shared, 'daemon-d-12-ab.log', 'x', 600)
+    pinsShared('shared')
+    fs.rmSync(path.join(shared, 'daemon-d-12-ab.log'))
     fs.writeFileSync(path.join(home, '.config', 'systemd', 'user', 'open-walnut-daemon.service'), unit(cache))
     write(shared, 'sessions.json')
     both({ daemon: 'home', log: 'shared' })

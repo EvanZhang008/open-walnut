@@ -90,6 +90,7 @@ if (first === '__selftest') {
   if (first === '__daemon') process.argv.splice(2, 1)
   // Before the service decides its role: the leader's and the follower's env are built from this one.
   ;(await import('../lib/account-env.js')).fillAccountEnv(process.env)
+  if (process.argv[2] === '--service') (await import('../providers/daemon-service-dir-move.js')).applyServiceStartDir(process.env)
   // The launcher's `--service`: the host's one Walnut service, as the follower or the leader, when
   // its mode file says so (service-entry.ts reads it and the spec before anything else loads; the
   // start hooks run first, service-start-hooks.ts), else the daemon.

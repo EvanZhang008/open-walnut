@@ -10,7 +10,7 @@ import {
   replaceDaemonServiceExecutable,
   readDaemonServiceExecutable,
   daemonServiceConfigFiles,
-  readDaemonServiceDir,
+  readDaemonServiceDir, replaceDaemonServiceDir,
   readDaemonServiceUser,
   serviceConfigGovernsDir,
   serviceConfigRunsAs,
@@ -513,6 +513,13 @@ describe('which daemon an installed config runs (two users on one machine)', () 
     expect(readDaemonServiceDir(platform, render(platform, odd))).toBe(odd)
   })
 
+  it.each(['linux', 'darwin'] as const)('changes only the pinned dir, as it would be rendered with that dir (%s)', (platform) => {
+    for (const dir of ['/home/walnut/.cache/open-walnut', '/home/a "b" $& 100% & <c>/.cache/open-walnut']) {
+      expect(replaceDaemonServiceDir(platform, render(platform, '/tmp/open-walnut'), dir)).toBe(render(platform, dir))
+    }
+    expect(() => replaceDaemonServiceDir(platform, 'names no dir', '/home/walnut/.cache/open-walnut')).toThrow('not recognized')
+  })
+
   it('reads an unquoted Environment= line too, and none from a config that names no dir', () => {
     expect(readDaemonServiceDir('linux', '[Service]\nEnvironment=WALNUT_DAEMON_DIR=/srv/x\n')).toBe('/srv/x')
     expect(readDaemonServiceDir('linux', '[Service]\nExecStart=/x\n')).toBeNull()
@@ -523,6 +530,15 @@ describe('which daemon an installed config runs (two users on one machine)', () 
     const text = render(platform, '/home/walnut/.cache/open-walnut')
     expect(serviceConfigGovernsDir(platform, text, '/home/walnut/.cache/open-walnut', ME)).toBe(true)
     expect(serviceConfigGovernsDir(platform, text, '/tmp/open-walnut', ME)).toBe(false)
+  })
+
+  // lib/daemon-dir.ts serviceStartDir: it moves to its home's dir at its first start after a boot.
+  it.each(['linux', 'darwin'] as const)('one of ours that pins /tmp/open-walnut governs its home\'s dir too (%s)', (platform) => {
+    const text = render(platform, '/tmp/open-walnut')
+    const home = platform === 'linux' ? '/home/walnut' : '/Users/example'
+    expect(serviceConfigGovernsDir(platform, text, '/tmp/open-walnut', ME)).toBe(true)
+    expect(serviceConfigGovernsDir(platform, text, `${home}/.cache/open-walnut`, ME)).toBe(true)
+    expect(serviceConfigGovernsDir(platform, text, '/home/someone/.cache/open-walnut', ME)).toBe(false)
   })
 
   it('a system unit runs one account: ours by name or uid', () => {
