@@ -20,7 +20,7 @@ export const POD_HOST = /^pod:([a-z0-9][a-z0-9-]{0,39})?$/
 
 export type PodStart =
   /** Run it here, in its pod. */
-  | { how: 'place'; host: string; cwd: string; lead: string }
+  | { how: 'place'; host: string; cwd: string }
   /** Its pod is on its way: queue it. */
   | { how: 'wait'; host: string; reason: string }
   /** No pod; `params` is the start without the pod it named, `lead` why, when it asked for one. */
@@ -112,7 +112,7 @@ export async function podStart(task: Task, params: SessionStartParams, engine: S
   if (pod && on && pod.state !== 'closed' && pod.state !== 'failed') {
     const ran = !!(task.session_id || task.exec_session_id || task.session_ids?.length)
     if (ran || (params.host !== undefined && !asked) || params.cwd !== undefined || (params.byPerson && params.queuedAt)) return { how: 'none' }
-    if (pod.ready_at && pod.cwd) return { how: 'place', host: pod.name, cwd: pod.cwd, lead: leadOf(task) }
+    if (pod.ready_at && pod.cwd) return { how: 'place', host: pod.name, cwd: pod.cwd }
     void driveOpen(task.id)
     if (params.queuedAt) throw new PodNotReadyError(pod.name)
     return { how: 'wait', host: pod.name, reason: 'its pod is opening' }
@@ -136,17 +136,17 @@ export async function podStart(task: Task, params: SessionStartParams, engine: S
   return { how: 'wait', host: name, reason: 'its pod is opening' }
 }
 
-/** What its first message opens with. The lasting facts are in the session's prompt (podPromptLines). */
-function leadOf(task: Task): string {
-  const p = task.pod!
-  const lines = [`Walnut opened a pod for this task. Your working copy is ${p.cwd} (branch walnut/${task.id}; its own commits are \`git config walnut.base\`..HEAD); work there.`]
+/** Where its working copy is, and what was made ready in it. In the prompt, never in the message: that one is the person's words. */
+function placeWords(id: string, p: NonNullable<Task['pod']>): string {
+  if (!p.cwd) return ''
+  const lines = [`Your working copy is ${p.cwd} (branch walnut/${id}; its own commits are \`git config walnut.base\`..HEAD); work there.`]
   if (p.note) lines.push(p.note)
   if (p.brought?.length) lines.push(`Files this task names were copied here: ${p.brought.map((f) => `${f.from} is ${f.to}`).join('; ')}.`)
-  return lines.join(' ')
+  return `${lines.join(' ')} `
 }
 
 /** Told in every prompt of a session in a pod: what kind of machine it is on. */
-export async function podPromptLines(task: Pick<Task, 'pod'>, host: string | undefined): Promise<string> {
+export async function podPromptLines(task: Pick<Task, 'id' | 'pod'>, host: string | undefined): Promise<string> {
   if (!task.pod || task.pod.name !== host) return ''
   const { getConfig } = await import('../config-manager.js')
   const config = await getConfig()
@@ -154,6 +154,7 @@ export async function podPromptLines(task: Pick<Task, 'pod'>, host: string | und
   const repo: PodRepoConfig | undefined = (config.pods?.repos ?? []).find((r) => r.name === name)
   return `This machine is a pod of this task's own in a Kubernetes cluster: install anything (sudo needs no password); there is no Docker, no Mac, and no cloud or cluster credentials. `
     + `It sleeps when nothing has run for a while and wakes on the next message: your home stays, /tmp and running programs do not. `
+    + placeWords(task.id, task.pod)
     + `Other machines' files are reached with host_exec and host_copy. ${repo?.instructions?.trim() ?? ''}\n\n`
 }
 

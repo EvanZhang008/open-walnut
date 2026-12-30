@@ -583,6 +583,7 @@ async function startSessionForTaskNow(params: SessionStartParams, picked: { spli
   // A start that waits for a workspace replays these later; a bad one fails now.
   validateLaunchChoices(params);
   // A pod of its own (core/pods/start.ts), before a workspace or placement by load is thought of.
+  let podNote: string | undefined;
   if (!area) {
     const { podStart } = await import('../pods/start.js');
     const pod = await podStart(task, params, engine);
@@ -592,7 +593,7 @@ async function startSessionForTaskNow(params: SessionStartParams, picked: { spli
     }
     if (pod.how === 'place') params = { ...params, host: pod.host, cwd: pod.cwd, noWorkspace: true, workspace: undefined };
     else if (params.host?.startsWith('pod:')) params = { ...params, host: undefined };
-    if (pod.lead) params = { ...params, message: [pod.lead, '', params.message?.trim() || task.description || `Working on task: ${task.title}`].join('\n') };
+    if (pod.how === 'none') podNote = pod.lead;
   }
   const workspaceFull: { refusal?: HostsFullError } = {};
   if (params.workspace) {
@@ -899,6 +900,8 @@ async function startSessionForTaskNow(params: SessionStartParams, picked: { spli
             ? [appState.briefs, firstMessage, appState.notes].filter(Boolean).join('\n\n')
             : `${appState.text}\n\n${firstMessage}`;
         }
+        // Why it runs here and not in the pod it asked for: Walnut's words, after the message and apart from it.
+        if (podNote && firstMessage.trim()) firstMessage = `${firstMessage}\n\n${frameAsWalnut(podNote, 'task-start')}`;
         const starting = spawnStill = sessionRunner.startSession({ ...launch, ...(subagentModel ? { subagentModel } : {}), message: firstMessage, namingMessage: startBody, attributed: true, attributionSource: params.source, preassignedSessionId: sid, runtimeId: sid ? undefined : runtimeId, waitForSpawn: true, ...(params.firstLineUuid && firstMessage.trim() ? { firstLineUuid: params.firstLineUuid } : {}), ...(params.codexPreset && params.source === 'engine-switch' ? { codexPreset: params.codexPreset } : {}), ...(params.forkedFromSessionId && params.source === 'engine-switch' ? { forkedFromSessionId: params.forkedFromSessionId, ...(params.forkCut?.rewoundAtMessageUuid ? { resumeSessionAtMessageUuid: params.forkCut.rewoundAtMessageUuid, ...(params.forkCut.rewoundAtRowId ? { rewoundAtRowId: params.forkCut.rewoundAtRowId } : {}) } : {}) } : {}) }).then(async (ready) => {
           appState?.markTold(ready.claudeSessionId);
           tellTeam(ready.claudeSessionId);

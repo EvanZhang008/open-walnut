@@ -85,7 +85,7 @@ describe('podStart', () => {
   it('a replay stays queued while the pod opens, runs in it once ready, and elsewhere when it failed', async () => {
     await expect(podStart(task({ pod: pod() }), ask({ queuedAt: 'Q' }), undefined)).rejects.toBeInstanceOf(PodNotReadyError)
     expect(await podStart(task({ pod: pod({ state: 'awake', wants: undefined, ready_at: 'T', cwd: '/home/w/t/marina', brought: [{ from: '/a/brief.md', to: '/home/w/t/brought/brief.md' }] }) }), ask({ queuedAt: 'Q' }), undefined))
-      .toMatchObject({ how: 'place', host: 'pod-t-1', cwd: '/home/w/t/marina', lead: expect.stringContaining('/a/brief.md is /home/w/t/brought/brief.md') })
+      .toEqual({ how: 'place', host: 'pod-t-1', cwd: '/home/w/t/marina' })
     expect(await podStart(task({ pod: pod({ state: 'failed', wants: undefined, message: 'no machine' }) }), ask({ queuedAt: 'Q' }), undefined))
       .toMatchObject({ how: 'none', lead: expect.stringContaining('no machine') })
   })
@@ -101,11 +101,14 @@ describe('podStart', () => {
 
 describe('what a session in a pod is told', () => {
   it('only on its own pod, with the repository\'s own lines', async () => {
-    const t = task({ pod: pod({ cwd: '/home/w/t/marina' }) })
+    const t = task({ pod: pod({ cwd: '/home/w/t/marina', brought: [{ from: '/a/brief.md', to: '/home/w/t/brought/brief.md' }] }) })
     expect(await podPromptLines(t, 'devbox')).toBe('')
     const said = await podPromptLines(t, 'pod-t-1')
     expect(said).toContain('Send a bundle.')
-    expect(Buffer.byteLength(said)).toBeLessThan(700)
+    // What its first message once opened with, in front of the person's own words.
+    expect(said).toContain('Your working copy is /home/w/t/marina')
+    expect(said).toContain('/a/brief.md is /home/w/t/brought/brief.md')
+    expect(Buffer.byteLength(said)).toBeLessThan(950)
   })
 })
 
