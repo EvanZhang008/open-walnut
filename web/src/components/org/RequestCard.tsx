@@ -298,7 +298,7 @@ export function RequestCard({ id, fromFoot, run, heads, h, t, now, state, leave,
   // (2026-12-29: two boxes said so with every message in them read and no key).
   // All he can read is read and a question of his has no answer: that says so beside its time, so nothing is said here, never "Acknowledged". One he put aside
   // says until when. Only a sentence drawn in none of its own places here (it stands in the decision's field, which has no time) is said to wait here.
-  const says = open && !needs && !all.some((x) => x.each.status === 'wait') ? (owed.every(drawnHere) ? null : NO_REPLY) : (chose || asksHim) && !needs ? null : status;
+  const says = open && !needs && !all.some((x) => x.each.status === 'wait') ? (owed.every(drawnHere) ? null : NO_REPLY) : chose && !needs ? null : asksHim && !needs ? eachWord('acknowledged') : status;
   // `lead`, the newest of them, is what the press is named by; one he greyed before is read already. Every Response drawn unread is
   // named too: a box's own mark knows one of its answers, and five drawn were two read (2026-12-24, QA).
   const acks = namesOf(all, left, reads.filter((b) => b === lead || (!b.live && !greyed(b))));

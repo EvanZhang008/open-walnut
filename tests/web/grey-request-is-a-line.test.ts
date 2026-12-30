@@ -156,4 +156,15 @@ describe('no grey Request stands whole', () => {
     expect(wrong(p)).toEqual([])
     expect(p.host.textContent).toContain('The hedge is cut, part 1.')
   })
+
+  it('two Requests he is done with, put together while the card is drawn, stay behind their line', async () => {
+    const hedge = mine('tm-0a1b2c3d7f12', 120, 'And the hedge?', { req: 2, round: 'B', asks: 'The hedge', replies: [reply(61, 110, 'The hedge is cut.', READ)] })
+    const pond = mine('tm-0a1b2c3d7f13', 40, 'And the pond?', { req: 3, round: 'C', asks: 'The pond', replies: [reply(62, 30, 'The pond is full.')] })
+    const p = await place(row([first(PARTS['an answer he read']!), hedge, pond]))
+    expect(greyWhole(p)).toEqual([])
+    const { asks: _asks, ...joined } = hedge
+    await p.draw(row([first(PARTS['an answer he read']!), { ...joined, sameAs: FIRST, req: 1, round: 'A' }, pond]))
+    expect(greyWhole(p)).toEqual([])
+    expect(p.host.textContent).toContain('The pond is full.')
+  })
 })

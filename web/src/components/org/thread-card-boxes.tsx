@@ -658,6 +658,8 @@ function BoxesGround({ t, boxes: given, description: described, now, state, leav
   const known = (runs: readonly Line[][]): string[] => runs.flatMap((x) => [headOfBox(heads, x[0]!.b)?.id ?? '', ...x.map((y) => y.b.key)]).filter(Boolean);
   const rows = (line: Line[]): ReactNode[] => {
     const out: ReactNode[] = [], runs = runsIn(line);
+    // Two of them put together while he looks were both done with: one that is, its boxes those of both.
+    if (inPlace && first?.done && one.size) { const done = new Map(first.done); for (const [k, to] of one) { const x = done.get(k), y = done.get(to); done.delete(k); if (x && y) done.set(to, new Set([...y, ...x])); } first.done = done; }
     // As this drawing starts; one that is not so any more, or that a message joins, is whole, and stays so.
     if (inPlace && first) { const isDone = new Map(runs.filter(doneRun).map((run) => [runKey(run[0]!.b), new Set(run.map((x) => x.b.key))])); first.done = first.done ? new Map([...first.done].filter(([k, keys]) => [...(isDone.get(k) ?? ['none'])].every((x) => keys.has(x)))) : isDone; }
     // What he is done with, side by side, is one line where it stands, however many Requests; open, they stand after it.
