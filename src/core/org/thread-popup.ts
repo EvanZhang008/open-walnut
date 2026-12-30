@@ -313,7 +313,9 @@ export async function watchedBelow(viewerId: string): Promise<PoppedThread[]> {
 export async function openBelow(viewerId: string): Promise<Array<OrgThread & { owner: { task_id: string; title: string } }>> {
   const c = await context();
   const store = await import('./threads-store.js');
-  const keepers = (keepersByViewer(c, new Set(await store.threadTaskIds())).get(viewerId) ?? []).filter(openTask);
+  // A task kept local (any sync_hold, one not judged yet too) keeps its threads to itself: no title, line or id of them reaches another task.
+  const { keptLocal } = await import('../private-tasks/visibility.js');
+  const keepers = (keepersByViewer(c, new Set(await store.threadTaskIds())).get(viewerId) ?? []).filter((o) => openTask(o) && !keptLocal(o));
   const out: Array<OrgThread & { owner: { task_id: string; title: string } }> = [];
   for (let i = 0; i < keepers.length; i += READ_AT_ONCE) {
     const some = keepers.slice(i, i + READ_AT_ONCE), files = await Promise.all(some.map((o) => ownerFile(store, o)));
