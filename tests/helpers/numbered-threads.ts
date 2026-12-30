@@ -4,11 +4,12 @@
  * A file built by hand with answer slots alone has no such message. `read`: threads whose replies his reaction at that
  * time read, each marked as the store marks one he reacted to.
  */
-import { emptyThreads, mergeThreads, type MergeOptions, type OrgThread, type ThreadsFile, type ThreadWriter } from '../../src/core/org/threads-model.js'
+import { emptyThreads, mergeThreads, normalizeThreads, type MergeOptions, type OrgThread, type ThreadsFile, type ThreadWriter } from '../../src/core/org/threads-model.js'
 import { asStored } from '../../src/core/org/thread-merge-keeps.js'
 import { statusItemsOf, messageStatus, type Status5Thread } from '../../src/core/org/thread-status5.js'
 import { FIRST_MARKS, withRequests } from '../../src/core/org/thread-requests-write.js'
 import { replyCardRead, setReadsNothingRead } from '../../src/core/org/reads-nothing.js'
+import { oldReadsOf, withOldReads } from '../../src/core/org/thread-old-reads.js'
 import type { ThreadReply } from '../../src/core/org/thread-requests.js'
 
 type Head = { replies?: ThreadReply[] }
@@ -37,7 +38,8 @@ export const messagesOn = (t: OrgThread, now: string): Array<[words: string, sta
 /**
  * What a browser test writes as a node's threads file, as JSON: a hand-made file as the store would keep it (`numbered`). A thread
  * written with numbers of its own is the store's form already and stays as it is. What he has read is asked with the reply as
- * the card, as the server has it (reads-nothing.ts): without it his next question reads the answer before it.
+ * the card, as the server has it (reads-nothing.ts). A server's start gives older cards the marks of what he had read
+ * (thread-old-reads.ts), and a test writes under a server that started already: so they are given here, the same way.
  */
 export const storedThreads = (file: { version: number; taskId: string; threads: readonly unknown[] }): string => {
   const all = file as unknown as ThreadsFile
@@ -47,7 +49,9 @@ export const storedThreads = (file: { version: number; taskId: string; threads: 
   try {
     const made = numbered({ ...all, threads: all.threads.filter((t) => !kept(t)) }, new Date().toISOString())
     const byId = new Map(made.threads.map((t) => [t.id, t]))
-    return JSON.stringify({ ...made, threads: all.threads.map((t) => byId.get(t.id) ?? t) })
+    const threads = all.threads.map((t) => byId.get(t.id) ?? t), now = Date.now(), since = new Date(now).toISOString()
+    const reads = normalizeThreads(JSON.parse(JSON.stringify({ ...made, threads })), all.taskId).threads.flatMap((t) => { const m = oldReadsOf(t, since, now); return m ? [[t.id, m] as const] : [] })
+    return JSON.stringify({ ...made, threads: withOldReads(threads, new Map(reads)) })
   } finally { setReadsNothingRead(() => was) }
 }
 

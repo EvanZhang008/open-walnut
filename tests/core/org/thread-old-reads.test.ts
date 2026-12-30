@@ -23,7 +23,7 @@ import { closeThreadsDb } from '../../../src/core/org/threads-db.js'
 import { _resetThreadsBackendForTesting, useThreadsDb } from '../../../src/core/org/threads-backend.js'
 import type { OrgThread } from '../../../src/core/org/threads-model.js'
 import { fileThreadMessage, giveOldReadsEverywhere, patchThread, readThreads, storedThreads } from '../../../src/core/org/threads-store.js'
-import { flushThreadsExports } from '../../../src/core/org/threads-sync.js'
+import { dbMutateThreads, dbPutOnThreads, flushThreadsExports } from '../../../src/core/org/threads-sync.js'
 import { at, card, cards, his, markedCards, next, readOne, said, slot, th, tm, type Raw } from '../../helpers/marked-cards.js'
 import { MADE_UP_NOW, madeUpThread, seeded } from '../../helpers/made-up-threads.js'
 
@@ -168,6 +168,23 @@ describe.each([['the JSON files', false], ['the Threads database', true]] as con
     await start()
     await giveOldReadsEverywhere()
     expect([await state(), (await stored()).map(plain)]).toEqual([{ since, left: [] }, want().map(plain)])
+  })
+
+  it.runIf(onDb)('a thread written to after it was made ready and before its marks are stored keeps both', async () => {
+    const ids = (await readThreads(N)).threads.map((t) => t.id)
+    const both = (t: OrgThread) => ({ ...t, title: `${t.title} (marked)` })
+    let other: Promise<boolean> | undefined
+    const put = (t: OrgThread) => {
+      // The first thread is ready: a write of the same one starts now, and is stored in the turn before the marks are.
+      other ??= dbMutateThreads(N, (f) => ({ ...f, threads: f.threads.map((x) => (x.id === ids[0] ? { ...x, tldr: 'Written meanwhile' } : x)) }), () => true)
+      return both(t)
+    }
+    expect(await dbPutOnThreads(N, ids, put, () => true)).toBe(true)
+    expect(await other).toBe(true)
+    await reopen()
+    const now = (await readThreads(N)).threads
+    expect(now.every((t) => t.title.endsWith(' (marked)'))).toBe(true)
+    expect(now.find((t) => t.id === ids[0])).toMatchObject({ tldr: 'Written meanwhile' })
   })
 
   it.skipIf(onDb)('a file that cannot be read is not one with no cards: its node stays to do', async () => {

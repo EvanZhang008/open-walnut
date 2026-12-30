@@ -35,7 +35,9 @@
  */
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { spawnSync } from 'node:child_process'
+import fsp from 'node:fs/promises'
 import os from 'node:os'
+import path from 'node:path'
 import { createMockConstants } from '../../helpers/mock-constants.js'
 
 vi.mock('../../../src/constants.js', () => createMockConstants('walnut-threads-boot-read-start'))
@@ -66,6 +68,7 @@ vi.mock('../../../src/web/handover/server-glue.js', async (importOriginal) => {
   return { ...actual, handoverPeerPid: () => lock.peer ?? actual.handoverPeerPid() }
 })
 
+import { WALNUT_HOME } from '../../../src/constants.js'
 import { _resetBlockingCallsForTesting, installBlockingCallTiming } from '../../../src/core/blocking-calls.js'
 import { _setLoopSqliteBudgetForTesting } from '../../../src/core/sqlite-loop-budget.js'
 import { withReadScope } from '../../../src/core/read-scope.js'
@@ -93,6 +96,10 @@ beforeAll(async () => {
   process.env.WALNUT_THREADS_FREEZE_READS = '0'
   _resetThreadsBackendForTesting(true)
   home = await fillMeasuredThreads()
+  // Every start but a home's first finds its older cards done (thread-old-reads.ts): their marks are that one start's, and
+  // tests/core/loop-sqlite-budget.test.ts judges the hold of writing them on the largest node.
+  await fsp.mkdir(path.join(WALNUT_HOME, 'org'), { recursive: true })
+  await fsp.writeFile(path.join(WALNUT_HOME, 'org', 'threads-old-reads.json'), JSON.stringify({ since: new Date().toISOString(), left: [] }))
 }, 600_000)
 
 afterAll(async () => {

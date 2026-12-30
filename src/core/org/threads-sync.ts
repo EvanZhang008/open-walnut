@@ -1173,40 +1173,61 @@ export async function dbPutOnThreads(node: string, ids: readonly string[], put: 
   inflight.add(write)
   try { return await write.done } finally { inflight.delete(write) }
 }
-/** Well under the loop's budget of one call (sqlite-loop-budget.ts): the last thread of a transaction and its commit come on top. */
-const PUT_SLICE_MS = 8
+/** Far under the loop's budget of one call (25 ms, sqlite-loop-budget.ts): the last thread of a step and the commit come on top. */
+const PUT_SLICE_MS = 4
+/** One thread made ready for its write, from the text it was read as: parsed, changed and put in the stored form. */
+interface ReadyThread { was: string; pos: number; snap: NodeSnapshot; thread: OrgThread; text: string }
 
 async function putNow(node: string, ids: readonly string[], put: (t: OrgThread) => OrgThread, stillOn: () => boolean): Promise<boolean> {
   const boot = bootReadOf(node)
   if (boot) await boot
   await syncFromJson(node)
-  for (let at = 0; at < ids.length; await yieldLoopTurn()) {
+  const placesIn = (view: ThreadsFile) => new Map(view.threads.map((t, i) => [t.id, i]))
+  const readyOf = (was: string, pos: number): ReadyThread => {
+    const own: ThreadsFile = { version: 1, taskId: node, threads: parseTexts([was]) }, snap = snapshotOf(own, [pos], [was])
+    const stored = storedForm(node, snap, { ...own, threads: [put(own.threads[0]!)] })
+    return { was, pos, snap, thread: stored.file.threads[0]!, text: stored.texts[0]! }
+  }
+  for (let at = 0; at < ids.length;) {
+    await yieldLoopTurn()
     if (!stillOn()) return false
-    const made = threadsDb().transaction(() => {
-      const from = performance.now()
-      // The node as the cache has it, asked now under the write lock as mutateNow asks: no row is read here for a node a boot read put in.
-      liveEntry(node, true)
-      const view = sharedView(node), c = cache.get(node)!, places = new Map(view.threads.map((t, i) => [t.id, i])), threads = [...view.threads], texts = [...c.texts]
-      let wrote = false
-      do {
-        const i = places.get(ids[at++]!)
-        if (i === undefined) continue
-        const own: ThreadsFile = { version: 1, taskId: node, threads: parseTexts([texts[i]!]) }, snap = snapshotOf(own, [c.pos[i]!], [texts[i]!])
-        const stored = storedForm(node, snap, { ...own, threads: [put(own.threads[0]!)] })
-        writeThread(node, snap, stored.file.threads[0]!)
-        threads[i] = stored.file.threads[0]!
-        texts[i] = stored.texts[0]!
-        wrote = true
-      } while (at < ids.length && performance.now() - from < PUT_SLICE_MS)
-      return wrote ? { view: { ...view, threads }, pos: c.pos, texts, cells: c.viewCells, bootVersion: c.bootVersion } : null
-    })()
-    if (!made) continue
-    // In the same step as the rows, and with no parse of the node: what the cache keeps of it, and the readers' view.
-    freezeReadForTests(made.view)
-    keepCache(node, made.view, made.pos, made.texts)
-    Object.assign(cache.get(node)!, { view: made.view, viewAt: Date.now(), viewCells: made.cells, bootVersion: made.bootVersion })
-    noteThreadsWrite()
-    changed(node)
+    // Made ready before the write lock is taken and a turn of the loop earlier: on a long thread that is as much work as its write.
+    const from = performance.now(), ready = new Map<string, ReadyThread>(), places = placesIn(sharedView(node)), kept = cache.get(node)!
+    do {
+      const id = ids[at++]!, i = places.get(id)
+      if (i !== undefined) ready.set(id, readyOf(kept.texts[i]!, kept.pos[i]!))
+    } while (at < ids.length && performance.now() - from < PUT_SLICE_MS)
+    while (ready.size) {
+      await yieldLoopTurn()
+      if (!stillOn()) return false
+      const made = threadsDb().transaction(() => {
+        const begun = performance.now()
+        // The node as the cache has it, asked now under the write lock as mutateNow asks: no row is read here for a node a boot read put in.
+        liveEntry(node, true)
+        const view = sharedView(node), c = cache.get(node)!, now = placesIn(view), threads = [...view.threads], texts = [...c.texts]
+        let wrote = false
+        for (const [id, was] of ready) {
+          ready.delete(id)
+          const i = now.get(id)
+          if (i === undefined) continue
+          // Written to since it was made ready: made anew from what is stored now, so no word of that write is lost.
+          const r = was.was === texts[i] && was.pos === c.pos[i] ? was : readyOf(texts[i]!, c.pos[i]!)
+          writeThread(node, r.snap, r.thread)
+          threads[i] = r.thread
+          texts[i] = r.text
+          wrote = true
+          if (performance.now() - begun >= PUT_SLICE_MS) break
+        }
+        return wrote ? { view: { ...view, threads }, pos: c.pos, texts, cells: c.viewCells, bootVersion: c.bootVersion } : null
+      })()
+      if (!made) continue
+      // In the same step as the rows, and with no parse of the node: what the cache keeps of it, and the readers' view.
+      freezeReadForTests(made.view)
+      keepCache(node, made.view, made.pos, made.texts)
+      Object.assign(cache.get(node)!, { view: made.view, viewAt: Date.now(), viewCells: made.cells, bootVersion: made.bootVersion })
+      noteThreadsWrite()
+      changed(node)
+    }
   }
   if (exportEveryMs() === 0) await exportWaiting(node)
   return true

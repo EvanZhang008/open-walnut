@@ -423,7 +423,6 @@ test('the card above the chat draws the same entries', async ({ page }) => {
     await expect.poll(() => fadedOverFirstLine(top), { message: `${width} x ${height}: a block faded over its first line` }).toEqual([])
     const room = await panel.getByTestId('session-top').getAttribute('data-room')
     const reads = await topFades(top)
-    if (process.env.WALNUT_TASK_DIR) fs.appendFileSync(`${process.env.WALNUT_TASK_DIR}/scratch/replydesc/shots/round2/fade-reads.jsonl`, `${JSON.stringify({ width, height, room, reads })}\n`)
     const entriesFade = reads.find((r) => r.block === 'org-thread-entries')
     if (entriesFade && room === 'full') expect(entriesFade.clearLines, `${width} x ${height}: answer lines above the fade`).toBeGreaterThanOrEqual(3)
     // Compact: the "N earlier answers" line opens the card whole, so the Earlier fold leaves it.
@@ -489,11 +488,12 @@ test('ask, read, ask again: every answer stays an entry until he acknowledges it
   await expect(card.getByTestId('org-thread-ack')).toHaveText('Acknowledge all · 3')
   await card.scrollIntoViewIfNeeded()
   await shot(card, 'ask-read-ask-again')
-  // The same exchanges stored before the mark: each follow-up read the answer above it, so only a3.
+  // The same exchanges stored before the mark: each follow-up read the answer above it, so only a3. The start gave those two
+  // their mark (thread-old-reads.ts), so the line counts them as it counts every answer with one.
   const before = cardIn(rail, T.before)
   await expect(entriesOf(before)).toHaveCount(1)
   await expect(entriesOf(before).nth(0)).toHaveAttribute('data-entry', 'tm-00000000e063')
-  await expect(before.getByTestId('org-thread-history')).toHaveText(/^Earlier · 2 messages$/)
+  await expect(before.getByTestId('org-thread-history')).toHaveText(/^Earlier · 2 messages, 2 acknowledged$/)
   await before.scrollIntoViewIfNeeded()
   await shot(before, 'stored-before-the-mark')
   // Acknowledge on a1: a2 and a3 stay.

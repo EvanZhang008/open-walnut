@@ -47,7 +47,7 @@ const SINCE = at(30)
 const OLD_ONE = 'th-0000000c7e01'
 const RECENT = 'th-0000000c7e02'
 const SETTLES = 'th-0000000c7e11'
-const KEEPS = 'th-0000000c7e12'
+const UPDATE = 'th-0000000c7e12'
 const HIS_CLOSE = 'th-0000000c7e21'
 const NODE_CLOSE = 'th-0000000c7e22'
 
@@ -64,8 +64,8 @@ const allotmentThreads = (): OrgThread[] => [
 const orchardThreads = (): OrgThread[] => [
   // His own question, answered, nothing asked of him and no summary: once its answer is read it has nothing left for him.
   thread(SETTLES, 'The apple store', [ask('tm-0000c7e111', 2, 'Are the apples wrapped?', { text: 'Wrapped and on the racks.', min: 4 })]),
-  // The same with the node's update on it, which only his own reaction on the card reads for the settled rule.
-  thread(KEEPS, 'The pear trees', [ask('tm-0000c7e121', 2, 'Are the pear trees pruned?', { text: 'Pruned last week.', min: 4 })],
+  // The same with the node's update on it: counted among the unread the batch reads, so the batch's mark says he read it too.
+  thread(UPDATE, 'The pear trees', [ask('tm-0000c7e121', 2, 'Are the pear trees pruned?', { text: 'Pruned last week.', min: 4 })],
     { reply: 'The pear trees are pruned and the cuttings are on the heap.', replyAt: at(10) }),
 ]
 
@@ -204,7 +204,7 @@ describe('with threads_requests on', () => {
 })
 
 describe('the settle pass after a batch', () => {
-  it('the next settle pass closes a card the batch read whole; undo opens it again and brings both cards back unread', async () => {
+  it('the next settle pass closes each card the batch read whole, one with an update of the node too; undo opens them again and brings both cards back unread', async () => {
     // Unread, nothing settles: he has not seen the answers.
     expect(await settleNode(orchard, 'turn')).toEqual([])
     expect(await older(orchard)).toMatchObject({ since: SINCE, node: 2 })
@@ -213,19 +213,18 @@ describe('the settle pass after a batch', () => {
     expect(out).toMatchObject({ cards: 2, answers: 3 })
     // The batch itself closes nothing.
     expect((await one(orchard, SETTLES)).closed).toBeUndefined()
-    expect((await one(orchard, KEEPS)).closed).toBeUndefined()
+    expect((await one(orchard, UPDATE)).closed).toBeUndefined()
 
-    // The node's next turn end: every answer on the apple store card is read now and it asks nothing.
-    // The pear trees card keeps its update, which only his own reaction on the card reads for that rule.
+    // The node's next turn end: every answer on both cards is read now, the update on the pear trees card by its own mark, and neither asks anything.
     const was = await one(orchard, SETTLES)
     const closed = await settleNode(orchard, 'turn')
-    expect(closed).toEqual([SETTLES])
-    expect((await one(orchard, SETTLES)).closed).toMatchObject({ by: 'agent', settled: 'chat' })
+    expect([...closed].sort()).toEqual([SETTLES, UPDATE])
+    for (const id of [SETTLES, UPDATE]) expect((await one(orchard, id)).closed, id).toMatchObject({ by: 'agent', settled: 'chat' })
     expect(await older(orchard)).toMatchObject({ node: 0 })
 
     const back = await undo(out.batch)
-    expect(back).toMatchObject({ cards: 2, answers: 3, gone: 0, reopened: 1 })
-    // The card Walnut closed is open again and unread, as it stood before the batch: no close, no
+    expect(back).toMatchObject({ cards: 2, answers: 3, gone: 0, reopened: 2 })
+    // Each card Walnut closed is open again and unread, as it stood before the batch: no close, no
     // seen mark of that close, its request no longer done, its time and last writer as they were.
     const settled = await one(orchard, SETTLES)
     expect(settled.closed).toBeUndefined()
@@ -234,7 +233,7 @@ describe('the settle pass after a batch', () => {
     expect(settled.known).toBeUndefined()
     expect(repliesOf(settled).map((r) => r.acted), JSON.stringify(repliesOf(settled))).toEqual([undefined])
     expect({ updatedAt: settled.updatedAt, by: settled.by }).toEqual({ updatedAt: was.updatedAt, by: was.by })
-    const kept = await one(orchard, KEEPS)
+    const kept = await one(orchard, UPDATE)
     expect(kept.closed).toBeUndefined()
     expect(readAts(kept)).toEqual([undefined])
     expect(kept.entriesRead).toBeUndefined()
