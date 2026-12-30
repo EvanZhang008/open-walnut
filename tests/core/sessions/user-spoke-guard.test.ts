@@ -227,10 +227,10 @@ describe('every path that settles an ask for the user reads his words first', ()
       // session, his close), read before the write (ask-taken.ts).
       // A word of his that names another decision is that one's answer, never this one's (sessions/person-inputs.ts).
       // With several taken, his word is judged per decision (ask-taken.ts hisWordOn, inputAnswers), and
-      // one his word settled leaves the chain in the same write.
-      expect(c).toMatch(/export async function askTakenBack[\s\S]*?now\.at !== was\.at \|\| !askTakenOf\(now\) \|\| asksOwnAsk\(now\) \|\| \(back && !stillTaken\(now, back\)\)\) return null[\s\S]*?status_report: takenAskedBack\(now, back, settled, /)
+      // one his word settled leaves the chain in the same write, also while the report asks another question.
+      expect(c).toMatch(/export async function askTakenBack[\s\S]*?now\.at !== was\.at \|\| !askTakenOf\(now\) \|\| \(back && \(asksOwnAsk\(now\) \|\| !stillTaken\(now, back\)\)\)\) return null[\s\S]*?status_report: takenAskedBack\(now, back, settled, /)
       const taken = code('src/core/org/ask-taken.ts')
-      expect(taken).toMatch(/export function takenAskHeld[\s\S]*?const since = Date\.parse\(taken\.asked_at \?\? r\.at\)[\s\S]*?closedOnHisWord\(card\)[\s\S]*?const alone = all\.length === 1 && !taken\.next_at[\s\S]*?hisOwnMessage\(m\) && Date\.parse\(m\.at\) >= since && \(mine\.has\(t\.id\) \|\| speaksTo\(t, m, reportQuestionIds\(taken\.ask\)\)\)\)\) : hisWordOn\(taken, all, threads, card, since\)\) return 'his_word'/)
+      expect(taken).toMatch(/export function takenAskHeld[\s\S]*?const since = Date\.parse\(taken\.asked_at \?\? r\.at\)[\s\S]*?closedOnHisWord\(card\)[\s\S]*?const alone = !asks && all\.length === 1 && !taken\.next_at[\s\S]*?hisOwnMessage\(m\) && Date\.parse\(m\.at\) >= since && \(mine\.has\(t\.id\) \|\| speaksTo\(t, m, reportQuestionIds\(taken\.ask\)\)\)\)\)\s*: hisWordOn\(taken, all, threads, card, since, asks \? r\.ask_id : undefined\)\) return 'his_word'/)
       expect(taken).toMatch(/export async function askAgainIfCardLeft[\s\S]*?takenAskHeld\(task, list, taken\)[\s\S]*?heSpokeSince\(task\.id, taken, was\.at, list\)[\s\S]*?if \(held === 'his_word' \|\| held === 'his_close'\) settled\.push\(taken\)[\s\S]*?else if \(held === null\) back \?\?= taken[\s\S]*?askTakenBack\(task\.id, was, back, settled, unnamed\)/)
       expect(read('src/core/ask-decision.ts')).toMatch(/export function sameTaskDecision[\s\S]*?isDecisionId\(a\.id\) && isDecisionId\(b\.id\) && a\.id\.toLowerCase\(\) === b\.id\.toLowerCase\(\)\) return true;\s*return sameOwnDecision\(/)
     },

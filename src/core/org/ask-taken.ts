@@ -41,7 +41,7 @@
  * one. While the report says itself what it asks, all wait ('asks'); else the oldest nothing holds
  * off is asked again, one at a time. With more than one asked, his word counts per decision: on its
  * own cards (hisWordOn), and his input to the session only before the task asked another one
- * (inputAnswers). One his word or his close settled leaves the report at that derive.
+ * (inputAnswers). One his word or his close settled leaves the report at that derive, also while the report asks.
  * Guards: tests/core/org/ask-taken-exits-guard.test.ts (every way a card leaves needs, from the
  * source), tests/core/org/ask-taken-writers-guard.test.ts (every writer of a task's report);
  * e2e: tests/e2e/task-ask-card-leaves-needs.test.ts.
@@ -50,7 +50,7 @@ import type { Task } from '../types.js';
 import type { OrgThread } from './threads-model.js';
 import { wasAnsweredThere } from './answered-there.js';
 import { answerBeforeAskNow } from './answer-before-ask-switch.js';
-import { wroteSinceNeeds } from './thread-return.js';
+import { endedUnanswered, wroteSinceNeeds } from './thread-return.js';
 import { log } from '../../logging/index.js';
 import { hisOwnMessage } from './thread-answer-facts.js';
 import { reportQuestionIds, speaksTo, spokeTimes } from '../sessions/person-inputs.js';
@@ -77,14 +77,15 @@ export function replacedBy(card: OrgThread | undefined, threads: readonly OrgThr
 }
 
 /** One of `threads`, whichever, asks him the taken question: by its decision id where both have one, the same words under another id being another decision; else in exactly its words with its choices (needsThreadOf). */
-function carriesTaken(threads: readonly OrgThread[], taken: AskTaken): boolean {
+function carrierOf(threads: readonly OrgThread[], taken: AskTaken): OrgThread | null {
   const words = takenWords(taken);
   for (let rest = threads; ;) {
     const on = decisionOn(rest, words);
-    if (!on || !holdsOther(on.as, taken.ask.ask_id)) return !!on;
+    if (!on || !holdsOther(on.as, taken.ask.ask_id)) return on?.card ?? null;
     rest = rest.filter((t) => t !== on.card);
   }
 }
+const carriesTaken = (threads: readonly OrgThread[], taken: AskTaken): boolean => !!carrierOf(threads, taken);
 /** The card holds a decision for certain, and it is not `id`. */
 const holdsOther = (t: OrgThread, id: string | undefined): boolean => isDecisionId(id) && isDecisionId(shownAskId(t)) && !holdsDecisionId(t, id);
 
@@ -105,33 +106,39 @@ export function takenAskHeld(task: TakenTask, threads: readonly OrgThread[], tak
   if (task.phase === 'COMPLETE' || task.status === 'done') return 'ended';
   // His word since the ask was asked, whichever newer report carries it now (withTakenCarried).
   const since = Date.parse(taken.asked_at ?? r.at);
-  // One ask at a time: while the report says itself what it asks (its own, or a pointer), every taken one waits.
-  if (asksOwn(r) || saysWhatItAsks(r)) return 'asks';
+  // One ask at a time: while the report says itself what it asks (its own, or a pointer), every taken one waits. One he settled
+  // meanwhile leaves it all the same: kept, five of them filled the report while a question of its own went unanswered (2026-12-30).
+  const asks = asksOwn(r) || saysWhatItAsks(r);
   const card = threads.find((t) => t.id === taken.thread);
-  if (carriesTaken(threads, taken) || pointsAway(card)) return 'carried';
+  const carrier = carrierOf(threads, taken);
+  // He answered it there and the task has not written so yet: settled too.
+  if (asks && carrier && endedUnanswered(carrier, true)) return 'his_word';
+  if (carrier || pointsAway(card)) return asks ? 'asks' : 'carried';
   // Replaced by the task's own new card: that card asks him in its place (2026-12-15 review: the old
   // words came back beside the card the task said replaced them), or he closed it on his word.
   const by = replacedBy(card, threads);
-  if (by && ((asksHim(by) && !asideNotByHim(by)) || closedOnHisWord(by))) return 'replaced';
+  if (by && ((asksHim(by) && !asideNotByHim(by)) || closedOnHisWord(by))) return asks ? 'asks' : 'replaced';
   if (card && closedOnHisWord(card) && !card.movedTo) return 'his_close';
   // His reply on that card ended the decision (threads_answer_before_ask): nothing puts it back by itself, only the task asking anew.
   if (card && answerBeforeAskNow() && !asksHim(card) && wroteSinceNeeds(card)) return 'his_word';
   // His answer on another card, of this task or of one above or below it, ended it on the card that took it.
   if (threads.some((t) => wasAnsweredThere(t, taken.ask.ask_id, since))) return 'his_word';
   // The only decision its report asked since: any word of his on a card of the task, but for his answer to another card's question.
-  const alone = all.length === 1 && !taken.next_at, mine = alone ? cardsOf(taken, threads, card) : undefined;
-  if (mine ? threads.some((t) => t.messages.some((m) => hisOwnMessage(m) && Date.parse(m.at) >= since && (mine.has(t.id) || speaksTo(t, m, reportQuestionIds(taken.ask))))) : hisWordOn(taken, all, threads, card, since)) return 'his_word';
+  const alone = !asks && all.length === 1 && !taken.next_at, mine = alone ? cardsOf(taken, threads, card) : undefined;
+  if (mine ? threads.some((t) => t.messages.some((m) => hisOwnMessage(m) && Date.parse(m.at) >= since && (mine.has(t.id) || speaksTo(t, m, reportQuestionIds(taken.ask)))))
+    : hisWordOn(taken, all, threads, card, since, asks ? r.ask_id : undefined)) return 'his_word';
+  if (asks) return 'asks';
   return card?.movedTo ? 'moved' : null;
 }
 
 /**
  * With other decisions asked beside it, his word on this one (2026-12-16 review: his answer to B on
  * B's card counted for A): a message of his since it was asked that answers its id anywhere, or that
- * stands on one of its own cards (cardsOf) answering no other taken decision. Pure.
+ * stands on one of its own cards (cardsOf) answering no other taken decision, nor the one the report asks now (`asksNow`). Pure.
  */
-function hisWordOn(taken: AskTaken, all: readonly AskTaken[], threads: readonly OrgThread[], card: OrgThread | undefined, since: number): boolean {
+function hisWordOn(taken: AskTaken, all: readonly AskTaken[], threads: readonly OrgThread[], card: OrgThread | undefined, since: number, asksNow?: string): boolean {
   const id = isDecisionId(taken.ask.ask_id) ? taken.ask.ask_id.toLowerCase() : null;
-  const others = new Set(all.filter((e) => e !== taken && isDecisionId(e.ask.ask_id) && e.ask.ask_id.toLowerCase() !== id).map((e) => e.ask.ask_id!.toLowerCase()));
+  const others = new Set([...all.map((e) => e.ask.ask_id), asksNow].filter(isDecisionId).map((x) => x.toLowerCase()).filter((x) => x !== id));
   const mine = cardsOf(taken, threads, card);
   return threads.some((t) => t.messages.some((m) => {
     if (!hisOwnMessage(m) || !(Date.parse(m.at) >= since)) return false;
@@ -211,7 +218,8 @@ export async function askAgainIfCardLeft(task: TakenTask, threads?: readonly Org
     const settled: AskTaken[] = [], unnamed: AskTaken[] = [];
     for (const taken of all) {
       let held = takenAskHeld(task, list, taken);
-      if (held === 'none' || held === 'ended' || held === 'asks') return false;
+      if (held === 'none' || held === 'ended') return false;
+      if (held === 'asks') continue;
       if (held === 'moved') held = (await movedCarries(list.find((t) => t.id === taken.thread)!, taken)) ? 'carried' : null;
       if (held === null && await heSpokeSince(task.id, taken, was.at, list)) held = 'his_word';
       if (held === 'his_word' || held === 'his_close') settled.push(taken);

@@ -190,7 +190,7 @@ const MOVES: Record<string, (keeper: Worker) => Promise<unknown>> = {
   'its report, in other words': (k) => turnEnd(k, AGAIN),
   'its report, the same words under a new id': (k) => turnEnd(k, FIRST, { askId: 'new' }),
   'its report, written by the session that replaced its own': async (k) => { k.sid = await newSession(k.id, k.sid); await turnEnd(k, AGAIN) },
-  'a card of its own': async (k) => { await putCard(k.id, card(k.id, 'th-90170001', AGAIN)); await turnEnd(k, AGAIN) },
+  'a card of its own': async (k) => { await putCard(k.id, card(k.id, 'th-90170001', AGAIN)); await turnEnd(k, AGAIN); await asksNothing(k) },
   'a card of its own, while it works on': async (k) => { await putCard(k.id, card(k.id, 'th-90170002', AGAIN)); await asksNothing(k) },
   'a letter': async (k) => {
     await sendLetter({ subject: AGAIN, type: 'action_required', markdown: 'The office is open until five.', sender: { sessionId: k.sid, host: 'local', taskId: k.id, taskTitle: k.title }, actions: [{ id: 'yes', label: 'I will sign' }, { id: 'no', label: 'Not today' }] } as NewLetter)
@@ -245,6 +245,16 @@ describe('the owner asks under another id, elsewhere or in other words', () => {
       expect(question).toContain('so your own ask is before him again: keep it only if you still need it.')
     })
   }
+
+  // What the owner says of its card's question is of that one alone: the first, unanswered and with no word that it is over, still waits on him.
+  it('a card of its own, with no word on the first: both are asked, and the follower stays behind the first', async () => {
+    const { keeper, follower, since } = await pair('Both')
+    await putCard(keeper.id, card(keeper.id, 'th-90170009', AGAIN))
+    await turnEnd(keeper, AGAIN)
+    expect((await getTask(keeper.id)).status_report).toMatchObject({ state: 'needs', ask: FIRST })
+    expect((await readThreads(keeper.id)).threads.find((t) => t.id === 'th-90170009')).toMatchObject({ state: 'needs', ask: AGAIN })
+    await behind(follower, keeper.id, since)
+  })
 
   it('naming that task again puts it back behind its new ask, and his answer there reaches it once', async () => {
     const { keeper, follower } = await pair('Again')

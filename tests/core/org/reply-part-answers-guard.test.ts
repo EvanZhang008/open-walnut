@@ -282,7 +282,6 @@ describe('every answer filed under a message goes through the rule that keeps a 
     'src/core/org/choice-thread-model.ts openChoiceThread': 'a Board choice\'s thread, listing its task: no message of his yet',
     'src/core/org/organize/close.action.ts closeStay': 'the options waitsOnHim reads (tasks by id): not a thread\'s list',
     'src/core/org/organize/guards.ts decisionHold': 'the options waitsOnHim reads (tasks by id): not a thread\'s list',
-    'src/core/org/own-card-asks.ts ownCardsBeside': 'a card\'s own list, read for whether its words may be told (mayRead): stored nowhere',
     'src/core/org/thread-ack-outcome.ts ackOutcome': 'what an acknowledged card waits on: not a thread\'s list',
     'src/core/org/thread-ack.ts settleKnown': 'the steps a Known card takes: not a thread\'s list',
     'src/core/org/thread-ack.ts withAwaits': 'the waits a read shows: not a thread\'s list',

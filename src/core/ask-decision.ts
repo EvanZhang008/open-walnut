@@ -67,6 +67,8 @@ export const ASK_OVER = {
 } as const;
 /** ASK_OVER.elsewhere where the card that asks it now is known, by its title, and that card's task when it is another one. */
 export const askedOnCard = (card: string, task?: string): string => `It is asked on "${card.replace(/\s+/g, ' ').trim().slice(0, 80)}"${task ? ` of "${task.replace(/\s+/g, ' ').trim().slice(0, 80)}"` : ''} now.`;
+/** The same for one the task handed a node above it to put before him (handed-asks.ts), by that node's title. */
+export const handedTo = (node: string): string => `The task handed it to "${node.replace(/\s+/g, ' ').trim().slice(0, 80)}", which has it now.`;
 
 
 /** The decision on a task's shown status (UserStatus.decision). */

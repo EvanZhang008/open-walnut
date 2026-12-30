@@ -32,7 +32,7 @@ import type { RolledAsk, StatusReport, UserStatus } from './user-status.js';
 import { matterWords } from './ask-matter.js';
 
 /** A deliberate second ask says why in at least this many characters. */
-export const SAME_ASK_REASON_MIN = 10;
+const SAME_ASK_REASON_MIN = 10;
 
 /**
  * Needs sources an ask can be folded from: a session's own question and a Board choice. Not a live

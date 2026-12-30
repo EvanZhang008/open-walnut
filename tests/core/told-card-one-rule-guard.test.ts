@@ -101,7 +101,10 @@ describe('whether a note may tell a task a card is asked in one place', () => {
     expect(refuse).toMatch(/const told = toldTo\(readerId, everything\)/)
     // The one it leaves to another file is asked there, for the task that reads it.
     expect(refuse).toMatch(/refuseRepeat\([^\n]*, readerId\)/)
-    expect(code('src/core/ask-repeat.ts')).toMatch(/const told = readerId === taskId \|\| await [^\n]*toldTo\(readerId, everything\)\([^\n]*\n[^\n]*\n\s*throw new SameAskError\([^\n]*repeatLine\(answer, found\.nodeTitle, told\)[^\n]*told \? place : askByIds\(place\)/)
+    const repeat = code('src/core/ask-repeat.ts')
+    expect(repeat).toMatch(/const may = told \|\| await [^\n]*toldTo\(readerId, everything\)\([^\n]*\n\s*return new SameAskError\([^\n]*repeatLine\(answer, nodeTitle, may\)[^\n]*may \? place : askByIds\(place\)/)
+    // Known already only of a card of the reader's own.
+    expect(repeat).toMatch(/throw await repeatRefusal\(found, what, readerId, everything, [^\n]*, readerId === taskId\)/)
     const question = tree.slice(tree.indexOf('export async function sameAskQuestionFor('))
     expect(question.indexOf('asks.filter(may)')).toBeGreaterThan(0)
     expect(question.indexOf('asks.filter(may)')).toBeLessThan(question.indexOf('asks.slice(0, QUESTION_ASKS_MAX)'))
@@ -111,7 +114,7 @@ describe('whether a note may tell a task a card is asked in one place', () => {
 
   it('each door where one task writes for another says who reads the refusal', () => {
     expect(code('src/core/boards/choice-same-ask.ts'), 'a choice about another task: the Board\'s own').toMatch(/refuseSameAsk\(c\.taskId, [^\n]*, boardTaskId\)/)
-    expect(code('src/core/sessions/report-set.ts'), 'a report: its writer').toMatch(/refuseSameAsk\(task\.id, [^\n]*, known\?\.taskId\)[\s\S]*refuseBesideOwnCard\(task\.id, [^\n]*, known\?\.taskId\)/)
+    expect(code('src/core/sessions/report-set.ts'), 'a report: its writer').toMatch(/refuseSameAsk\(task\.id, [^\n]*, known\?\.taskId\)/)
   })
 
   it('a new caller is seen by the send, by the name it takes, or by the call it writes out; a text written by hand is not', () => {

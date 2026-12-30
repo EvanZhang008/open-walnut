@@ -134,7 +134,7 @@ export function keepOwnAskWrite(report: StatusReport, prev: StatusReport | null 
  * stores it; or, where the caller says so (`other`), the letter (letter-pointer.ts) or the followed place (standing-pointer.ts)
  * it names. Only an answer that names that ask by its id (FOR_USER_ASK_ID) says the place is for it: with none, or
  * another, it may be for a question of this turn, and his answer there would end one he never saw answered. The
- * wordings are never compared, the place's or its own. Never a card of its own (org/own-card-asks.ts) nor over a place it waits at
+ * wordings are never compared, the place's or its own. Never a card of its own (org/thread-report-ask.ts askOnNeedsThread) nor over a place it waits at
  * already. `unused`: the place is not taken, and the line that tells the session which question stays where it is. Whether the place asks
  * him now is the binding's to say (decision-owner.ts bindDecisionOwnerNow).
  */

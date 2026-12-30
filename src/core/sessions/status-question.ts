@@ -136,21 +136,6 @@ async function turnEndReport(
 ): Promise<StatusReport | null> {
   const { taskId } = o;
   let report = settled;
-  // The ask the session wrote itself in an earlier turn (task_report_set) stays its ask (own-ask-write.ts).
-  const { keepOwnAskWrite, cardForOwnAsk } = await import('./own-ask-write.js');
-  report = keepOwnAskWrite(report, prev, sessionId, rec?.humanInputAt);
-  // A question he has not answered outlives an answer that asks nothing, whoever wrote it (open-ask-kept.ts).
-  const { askFactsOf, askStamped, leavesQuestion, leftElsewhere, withOpenQuestion } = await import('../open-ask-kept.js');
-  const facts = leavesQuestion(report, prev) ? await askFactsOf(current, prev) : {};
-  const open = withOpenQuestion(report, prev, facts, `task:${taskId}`, report.at);
-  report = open.report;
-  // Naming a card of another task, a letter, or a place it was told to leave the decision to, for that very ask by its id, gives way that earlier ask too.
-  const other = (await import('./letter-pointer.js')).letterIdOf(settled.same_as) ? 'letter' as const
-    : settled.same_as && (await import('./standing-pointer.js')).namesFollowed(current, settled.same_as) ? 'place' as const : undefined;
-  const { card, unused } = await cardForOwnAsk(taskId, report, settled, other);
-  if (card) report = { ...report, same_as: settled.same_as };
-  // Named anew at this turn's end, a task is bound by its ask of now (decision-owner.ts), never by the pointer carried over.
-  if (settled.same_as && settled.same_as.toLowerCase() === report.same_as?.toLowerCase() && (report.decision_owner?.apart || (await import('../decision-owner.js')).isTaskPointer(report.decision_owner))) report = { ...report, decision_owner: undefined };
   // An ask it said it handed a node above it (FOR_USER_ASK_SAME: rq-…) is a wait on that node, which
   // has it before the user, never a second ask on his Needs you (handed-asks.ts).
   if (report.same_as_request) {
@@ -160,6 +145,22 @@ async function turnEndReport(
   // A decision one of its threads already carries in needs (its card line put it up, or it names that card) is that
   // thread's: said again here, it is no second ask (org/thread-report-ask.ts askOnNeedsThread).
   if (o.holdsAsk) report = await (await import('../org/thread-report-ask.js')).askOnNeedsThread(taskId, report);
+  // What it asked went to that card or that node, so the place it named is of that question, and one kept below is not asked by it.
+  const placed = !!settled.ask && !report.ask;
+  // The ask the session wrote itself in an earlier turn (task_report_set) stays its ask (own-ask-write.ts) while the answer asks.
+  const { keepOwnAskWrite, cardForOwnAsk } = await import('./own-ask-write.js');
+  if (!placed) report = keepOwnAskWrite(report, prev, sessionId, rec?.humanInputAt);
+  // A question he has not answered outlives an answer that asks nothing, whoever wrote it (open-ask-kept.ts).
+  const { askStamped, keepOpenQuestion, leftElsewhere } = await import('../open-ask-kept.js');
+  const open = await keepOpenQuestion(current, settled, report, prev, `task:${taskId}`);
+  report = open.report;
+  // Naming a card of another task, a letter, or a place it was told to leave the decision to, for that very ask by its id, gives way that earlier ask too.
+  const other = (await import('./letter-pointer.js')).letterIdOf(settled.same_as) ? 'letter' as const
+    : settled.same_as && (await import('./standing-pointer.js')).namesFollowed(current, settled.same_as) ? 'place' as const : undefined;
+  const { card, unused } = await cardForOwnAsk(taskId, report, settled, other);
+  if (card) report = { ...report, same_as: settled.same_as };
+  // Named anew at this turn's end, a task is bound by its ask of now (decision-owner.ts), never by the pointer carried over.
+  if (settled.same_as && settled.same_as.toLowerCase() === report.same_as?.toLowerCase() && (report.decision_owner?.apart || (await import('../decision-owner.js')).isTaskPointer(report.decision_owner))) report = { ...report, decision_owner: undefined };
   report = stamp(report);
   // When it began asking, kept across asks in a row: a caller settling the ask reads the user's words since (user-spoke.ts).
   const { needsSinceOf } = await import('./user-spoke.js');
@@ -178,8 +179,8 @@ async function turnEndReport(
   const { admitTurnEndAsk } = await import('./turn-end-ask.js');
   const admitted = await admitTurnEndAsk(report, prev, { taskId, sessionId, compactedAt: rec?.lastCompactAt, midTurn: o.midTurn });
   if (!admitted) return null;
-  // Kept as it was, with the place it was left to: this answer named none, so there is none to bind or to tell it of.
-  if (open.kept && leftElsewhere(admitted) && !settled.same_as) { o.stays = true; return admitted; }
+  // Kept as it was, with the place it was left to: this answer named none for it, so there is none to bind or to tell it of.
+  if (open.kept && leftElsewhere(admitted) && (placed || !settled.same_as)) { o.stays = true; return admitted; }
   // At the place it named already: used all the same.
   return boundReport(current, sessionId, unused && admitted.same_as !== settled.same_as ? notUsed(admitted, prev, settled.same_as!, unused, o) : admitted, prev, o, admitted === report ? saidId : undefined);
 }
@@ -394,7 +395,7 @@ export async function askStatus(taskId: string, sessionId: string, turnEndedMs: 
     const recent = await (await import('../recent-answers.js')).recentAnswersFor(task);
     // Its open threads, each asked where it stands (status-thread-question.ts).
     const { threadQuestionFor } = await import('./status-thread-question.js');
-    const { readThreadLines } = await import('./status-threads.js');
+    const { placesAskOnThread, readThreadLines } = await import('./status-threads.js');
     // The turn it asks about began then (org/reply-card-op.ts answerBound): read once, for the question and its answer.
     const askedMidTurn = why === 'watch' && sessionRunner.isTurnRunning(sessionId);
     const bound = (await import('../org/reply-card-op.js')).answerBound(sessionId, rec, turnEndedMs, askedMidTurn);
@@ -424,14 +425,9 @@ export async function askStatus(taskId: string, sessionId: string, turnEndedMs: 
     // What the session is told once its report is stored (ask-repeat.ts: an ask he answered, left out when asked again).
     let afterStore: (() => Promise<void>) | undefined;
     if (read) {
-      // An ask put beside a card of its own threads that waits on him is asked once more: it says which it is
-      // (org/own-card-asks.ts). Its thread lines stay the first answer's: the second question is about the ask.
-      const own = await (await import('../org/own-card-asks.js')).askAgainBesideOwnCard({ sessionId, taskId, report: read, answer, prompt,
-        ask: (p) => sessionRunner.requestTurnCompleteSelfReport(sessionId, p, STATUS_TIMEOUT_MS), read: readStatusReport, turnRunning: () => sessionRunner.isTurnRunning(sessionId) });
-      read = own.report;
-      // An ask that repeats a decision he answered on a card elsewhere is asked once more too, with
+      // An ask that repeats a decision he answered on a card elsewhere is asked once more, with
       // where he answered and what he chose (ask-repeat.ts, experiment asks_once_across_org).
-      const again = await (await import('../ask-repeat.js')).askAgainIfRepeat({ sessionId, taskId, report: read, answer: own.lines ?? answer, prompt, prev: task.status_report,
+      const again = await (await import('../ask-repeat.js')).askAgainIfRepeat({ sessionId, taskId, report: read, answer, prompt, prev: task.status_report, holdsAsk: placesAskOnThread(task),
         ask: (p) => sessionRunner.requestTurnCompleteSelfReport(sessionId, p, STATUS_TIMEOUT_MS), read: readStatusReport,
         midTurn: askedMidTurn, turnRunning: () => sessionRunner.isTurnRunning(sessionId), inConversation: !sideOnly });
       // Given while a turn runs: not stored, that turn's own end is asked and checked.

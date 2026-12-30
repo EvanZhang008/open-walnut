@@ -188,8 +188,6 @@ describe('no text Walnut gives a session tells it to write the report in a reply
     'src/core/sessions/status-thread-title.ts',
     // Its rule for a line that asked the user to decide and was not written (2026-11-24).
     'src/core/sessions/status-thread-asked.ts',
-    // The status side question asked again about an ask beside a card of the task's own that waits on him (2026-12-25): it reads the line back.
-    'src/core/org/own-card-asks.ts',
     // The status side question asked again about an ask he answered on a card elsewhere (2026-12-17).
     'src/core/ask-repeat.ts',
     'src/core/ask-decision.ts',

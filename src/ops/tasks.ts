@@ -953,7 +953,7 @@ const REPORT_CHANGE = z.object({
   user_kind_about: z.string().max(200).optional().describe(USER_KIND_ABOUT_PARAM),
   same_as: z.string().max(200).optional().describe('With needs: the task in your team that owns this same decision, or the id of the card (th-..., one of this task\'s own threads too) or open letter (lt-...) that asks it. Keep it as a pointer, not a second Needs you ask. Its current decision must still be open.'),
   same_ask_reason: z.string().max(300).optional()
-    .describe('With needs: only after a 409 same_ask (a card of its own threads already asks the user, say), when this really is a different decision: one line saying why'),
+    .describe('With needs: only after a 409 same_ask, when this really is a different decision: one line saying why'),
   user_words: z.string().max(4000).optional()
     .describe(`Taking a task's ask off the user's Needs you after he wrote in it (409 user_spoke_since quotes his words): ${USER_WORDS_BACK}`),
 })
@@ -962,7 +962,7 @@ const REPORT_SET_TEXT = 'Set what a task waits on next, as its own turn-end repo
   + 'phase as that report would (needs = NEED_ACTION; waiting on something outside = WAITING). Needs always names the ask, '
   + 'at a glance, and says how the user answers in one click when it can (ask_kind, ask_options, ask_more). A task or lead putting a Needs you on the user names which of their kinds it is (user_kind, user_kind_why; 409 user_kind without them); a person\'s own line is never asked. '
   + 'The user sees one decision once: one another task already asks is not asked again, but pointed at with same_as. '
-  + 'A Needs you beside a card of its own threads that waits on him is asked back (409 same_ask): same_as that card when it is that decision. '
+  + 'When a card of its own threads already asks him this decision, give same_as that card, or he sees it twice and answers one. '
   + `${USER_SPOKE_TEXT}`
 
 defineOp({
@@ -1036,9 +1036,9 @@ defineOp({
     delete body.report
     const reported = report === undefined ? undefined
       : await call('PUT', `/tasks/${encodeURIComponent(String(id))}/report`, report) as { task?: unknown } | undefined
+    const kept = (reported as { ask_kept?: string } | undefined)?.ask_kept
     if (Object.keys(body).length === 0) {
       const said = userSaidLine((reported as { userSaid?: UserSaid } | undefined)?.userSaid)
-      const kept = (reported as { ask_kept?: string } | undefined)?.ask_kept
       return withOutcome({ ...headline(reported?.task), ...(reported ?? {}) },
         `Task line updated (report). No session was started or stopped by this.${said ? ` ${said}` : ''}${kept ? ` ${kept}` : ''}`, 'No further action is required. Its own next report replaces this.')
     }
@@ -1065,7 +1065,7 @@ defineOp({
       : ''
     const said = userSaidLine((patched as { userSaid?: UserSaid } | undefined)?.userSaid)
     const outcome = `${ignored}${fieldsLine}${cut}No session was started or stopped by this. `
-      + `Execution is unchanged.${said ? ` ${said}` : ''}`
+      + `Execution is unchanged.${said ? ` ${said}` : ''}${kept ? ` ${kept}` : ''}`
     const next = ignored
       ? 'Do not park this task again. End your turn as usual; arm a trigger with wait:false only for an outside event that sends no notice.'
       : body.phase === 'NEED_ACTION'

@@ -375,6 +375,9 @@ async function unboundPlace(task: Task, sameAs: string, all: readonly Task[]): P
   const named = sameAs.toLowerCase();
   if (namesFollowed(task, named)) return { code: 'standing_ended', say: 'That place no longer asks him that: it is no pointer. Ask what is still open in your own words, without same_as.' };
   if (THREAD_ID_RE.test(named)) {
+    const mine = await (await import('./org/threads-store.js')).readThreads(task.id).catch(() => null), own = mine?.threads.find((t) => t.id === threadIdNow(mine, named)), r = task.status_report;
+    if (own?.reportAsk && own.reportAsk.id === r?.ask_id && r.ask) return { code: 'card_own_report', say: `Card ${named} shows the question of this task's own report (${r.ask_id}): for that question pass ask_id "${r.ask_id}", for another leave same_as out.` };
+    if (own) return { code: 'card_own_ended', say: `Card ${named} is this task's own and asks him nothing now: it is no pointer. Ask what is still open in your own words, without same_as.` };
     const found = await cardInReach(task, named, all);
     const into = found && mergedAndAsks(named, found);
     return found

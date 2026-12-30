@@ -22,12 +22,15 @@
  */
 import type { Task } from './types.js';
 import type { StatusReport } from './user-status.js';
-import { answerContextOf, ASK_OVER, memoryOf, stampSaidDecision, type AskOver } from './ask-decision.js';
+import { answerContextOf, ASK_OVER, askedOnCard, handedTo, memoryOf, readDeclared, stampSaidDecision, type AskOver, type DecisionWords } from './ask-decision.js';
 import { besideQuestion } from './turn-said.js';
+import { sameDecisionExactly } from './org/ask-alike.js';
+import { sameDecisionId } from './org/ask-id-words.js';
+import { askTakenOf } from './org/ask-taken-report.js';
 import { closeWhyOf } from './org/thread-node-close.js';
 
 /** What he did about the open question since it was asked. */
-export interface AskFacts { /** A card of the task's own holds it now. */ onOwnCard?: boolean; /** On its card, or in words that name it. */ onCard?: boolean; inChat?: boolean; /** He closed its card. */ closed?: boolean; /** Who answered it for him. */ forHim?: string }
+export interface AskFacts { /** A card of the task's own holds it now. */ onOwnCard?: boolean; /** On its card, or in words that name it. */ onCard?: boolean; inChat?: boolean; /** He closed its card. */ closed?: boolean; /** Who answered it for him. */ forHim?: string; /** This report put that very question, and it is asked elsewhere from now on: on `card` of the task's own, or by the `node` it was handed to (their titles). */ takenBy?: { card?: string; node?: string } }
 
 /** The report asks him a question that can be lost: never a line he wrote himself. Pure. */
 export function openQuestion(r: StatusReport | null | undefined): r is StatusReport & { ask: string } {
@@ -53,10 +56,46 @@ export function withOpenQuestion(report: StatusReport, prev: StatusReport | null
   if (facts.onCard) return end({ why: ASK_OVER.card });
   if (facts.forHim) return end({ why: `Answered for you by ${facts.forHim}.` });
   if (why) return end({ why, by });
+  if (facts.takenBy) { const { card, node } = facts.takenBy; return card || node ? end({ why: card ? askedOnCard(card) : handedTo(node!) }) : { report: said }; }
   if (facts.closed) return end({ why: ASK_OVER.closed });
   if (facts.inChat) return end({ why: ASK_OVER.chat });
   if (report.by === 'human') return end({ why: ASK_OVER.set });
   return { report: besideQuestion(said, prev), kept: true };
+}
+
+/**
+ * withOpenQuestion for both writers, once what the report asks went where it said: `given` is the report as it was said, `report`
+ * what is left of it when a card of the task's own took its question (thread-report-ask.ts askOnNeedsThread) or it was handed to a
+ * node above (handed-asks.ts). Run before that, the report still asks, reads as a new question in place of the open one, and
+ * then asks nothing: the open one was gone, unanswered (2026-12-29, at a turn's end).
+ */
+export async function keepOpenQuestion(task: Parameters<typeof askFactsOf>[0], given: StatusReport, report: StatusReport, prev: StatusReport | null | undefined, by: string): Promise<ReturnType<typeof withOpenQuestion>> {
+  if (!leavesQuestion(report, prev)) return withOpenQuestion(report, prev, {}, by, report.at);
+  const facts = await askFactsOf(task, prev), takenBy = asksThatAgain(given, report, prev) ? await takerOf(task.id, report) : undefined;
+  return withOpenQuestion(report, prev, { ...facts, ...(takenBy ? { takenBy } : {}) }, by, report.at);
+}
+
+const wordsOf = (r: StatusReport): DecisionWords => ({ ask: r.ask, options: r.ask_options?.map((o) => o.label) });
+
+/** `given` puts the question `was` asks, or asked last: by the id it said, or word for word with the same choices. Never by likeness. Pure. */
+export function asksItAgain(given: StatusReport, was: StatusReport | null | undefined): boolean {
+  const before: DecisionWords | undefined = openQuestion(was) ? { id: was.ask_id, ...wordsOf(was) } : was?.last_ask;
+  return !!before && !!given.ask?.trim() && (sameDecisionId(readDeclared(given.ask_id, undefined).id, before.id) || sameDecisionExactly(wordsOf(given), before));
+}
+
+/** `given` put the question `prev` asks (asksItAgain), or its card took it under that id. Pure. */
+const asksThatAgain = (given: StatusReport, report: StatusReport, prev: StatusReport & { ask: string }): boolean =>
+  asksItAgain(given, prev) || (!!given.ask?.trim() && sameDecisionId(askTakenOf(report)?.ask.ask_id, prev.ask_id));
+
+/** Who asks now what the report put: the card of the task's own that took it, else the node it was handed to. */
+async function takerOf(taskId: string, report: StatusReport): Promise<{ card?: string; node?: string }> {
+  if (report.handed_ask) {
+    const node = (await (await import('./task-manager.js')).getTask(report.handed_ask.taskId).catch(() => null))?.title;
+    return node ? { node } : {};
+  }
+  const thread = askTakenOf(report)?.thread;
+  const card = thread && (await (await import('./org/threads-store.js')).readThreads(taskId).catch(() => null))?.threads.find((t) => t.id === thread)?.title;
+  return card ? { card } : {};
 }
 
 /**

@@ -14,10 +14,12 @@ import { userKindVerdict } from '../org/user-kind.js';
 import { ASK_KINDS, ASK_MORE_MAX, ASK_OPTIONS_MAX, ASK_OPTIONS_MIN, choiceCountHolds, type AskKind, type AskOption, type StatusLineBy, type StatusReport, type WaitKind } from '../user-status.js';
 import { AskOptionsError, readAskOptions } from '../ask-options.js';
 import { askSinceStamp, needsSinceOf, settleCheck, type UserSaid } from './user-spoke.js';
-import { readDeclared } from '../ask-decision.js';
+import { answerContextOf, readDeclared, stampSaidDecision } from '../ask-decision.js';
 import { openOwed } from '../peers/structured-reply.js';
 import { ANSWERED_THERE, endHeld, heldAfterReport, heldAgain, type HoldChange } from './hold-items.js';
-import { askFactsOf, askStamped, leavesQuestion, withOpenQuestion } from '../open-ask-kept.js';
+import { asksItAgain, askStamped, keepOpenQuestion } from '../open-ask-kept.js';
+import { placesAskOnThread } from './status-threads.js';
+import { SameAskError, sameAskReasonOf } from '../same-ask.js';
 import { askSnoozeCarried } from '../action-needed.js';
 import { closeWhyOf } from '../org/thread-node-close.js';
 import { withFileLock } from '../../utils/file-lock.js';
@@ -259,7 +261,9 @@ export async function heldWith(task: Task, prev: StatusReport | null | undefined
 
 /** What a report that asks nothing is told of the question it left standing: how to end it. */
 const askKeptLine = (ask: string, own: boolean): string =>
-  `${own ? 'Your' : 'Its'} question still waits on the user, who has not answered it: "${ask.slice(0, 120)}". Over? Send this report again with close_why (one line he reads on its card), or ask the new question that replaces it.`;
+  `${own ? 'Your' : 'Its'} question still waits on the user, who has not answered it: "${ask.slice(0, 120)}". Over? Send a working or waiting report with close_why (one line he reads on its card), or ask the new question that replaces it.`;
+
+const asReportError = (err: unknown): never => { throw err instanceof SameAskError ? new ReportChangeError(err.message, err.code, err.status) : err; };
 
 async function saveTaskReport(
   taskId: string, raw: unknown, setter: ReportSetter | null, nowMs: number,
@@ -270,15 +274,36 @@ async function saveTaskReport(
   if (task.phase === 'COMPLETE' || task.status === 'done') throw new ReportChangeError('the task is complete: reopen it first', 'conflict', 409);
   const known = setter && 'taskId' in setter ? setter : null;
   const by: StatusLineBy = !setter ? 'human' : !known ? 'unknown' : known.taskId === task.id ? 'self' : `task:${known.taskId}`;
-  let parsed = reportOfChange(raw, by, known && by !== 'self' ? known.title : undefined, nowMs);
+  /** An ask its tree asks already, or one he answered, is refused (same-ask.ts); `names`: the decision id the caller said. */
+  const refuseAsked = async (report: StatusReport, names: string | undefined): Promise<void> => {
+    const { refuseSameAsk } = await import('../same-ask-tree.js');
+    await refuseSameAsk(task.id, report.ask, 'report', raw as Record<string, unknown>, [], { ...answerContextOf(report, task.due_date), ...(names ? { names } : {}) }, known?.taskId).catch(asReportError);
+  };
+  const given = reportOfChange(raw, by, known && by !== 'self' ? known.title : undefined, nowMs);
+  let parsed = given;
   // Its ask is one it handed a node above it (handed-asks.ts): a wait on that node.
   if (parsed.same_as_request) {
     const { handedAsksOf, handedReport } = await import('../handed-asks.js');
     parsed = handedReport(parsed, by === 'self' ? await handedAsksOf(task.id) : []);
     if (parsed.state === 'needs') throw new ReportChangeError('same_as names no request this task handed a node above it in the last 12 hours.', 'same_ask', 409);
   }
-  // A card of its own threads: that card's decision alone (org/thread-report-ask.ts askOnNeedsThread).
-  if (parsed.same_as) parsed = await (await import('../org/thread-report-ask.js')).askOnNeedsThread(task.id, parsed);
+  // It names a card of its own that he answered: told his answer, and nothing is stored, unless it says why it asks all the same.
+  const { answeredOnNamed, refuseAnsweredOnNamed } = await import('../ask-repeat.js');
+  const answered = parsed.same_as && placesAskOnThread(task) ? await answeredOnNamed(task.id, parsed, task.status_report) : null;
+  if (answered) {
+    if (!sameAskReasonOf(raw as Record<string, unknown>)) await refuseAnsweredOnNamed(answered, known?.taskId).catch(asReportError);
+    const { same_as: _answered, ...asked } = parsed;
+    parsed = asked;
+  }
+  // A reason given for asking it anyway is the session saying it is another decision: its cards and the fold keep it apart too.
+  if (parsed.ask && by !== 'human' && !parsed.same_as && sameAskReasonOf(raw as Record<string, unknown>)) parsed = { ...parsed, ask_distinct: true };
+  // A card of its own threads, named or asking it already: that card's decision alone (org/thread-report-ask.ts askOnNeedsThread).
+  if (parsed.same_as || (by !== 'human' && placesAskOnThread(task))) {
+    const asks = parsed;
+    parsed = await (await import('../org/thread-report-ask.js')).askOnNeedsThread(task.id, parsed);
+    // Not named as that card's: one he answered already is told his answer, whichever card has it.
+    if (!asks.same_as && asks.ask && !parsed.ask) await refuseAsked(stampSaidDecision(asks, task.status_report), asks.ask_id);
+  }
   if (parsed.same_as) {
     const { listTasks } = await import('../task-manager.js');
     const { bindDecisionOwnerNow, unboundReason } = await import('../decision-owner.js');
@@ -294,15 +319,14 @@ async function saveTaskReport(
   const sid = known?.sessionId?.trim();
   // A question he has not answered outlives a report that asks nothing (open-ask-kept.ts).
   const prev = task.status_report;
-  const facts = leavesQuestion(rest, prev) ? await askFactsOf(task, prev) : {};
-  const open = withOpenQuestion(rest, prev, facts, known ? `task:${known.taskId}` : 'agent', rest.at);
+  const open = await keepOpenQuestion(task, given, rest, prev, known ? `task:${known.taskId}` : 'agent');
   const changed: StatusReport = sid ? { ...open.report, session_id: sid } : open.report;
   const needsSince = needsSinceOf(changed, task.status_report);
   // The decision it asks keeps its id across rewordings, unless the caller says it is new (ask-decision.ts).
   const decided: StatusReport = askStamped(needsSince ? { ...changed, needs_since: needsSince } : changed, prev, open);
   // When that decision began to be asked: the user's words for it must follow (user-spoke.ts).
   const askSince = askSinceStamp(decided, task.status_report);
-  let report: StatusReport = askSince ? { ...decided, ask_since: askSince } : decided;
+  const report: StatusReport = askSince ? { ...decided, ask_since: askSince } : decided;
   // Another task taking the ask off the user's Needs you (any line but the same ask) reads his words
   // in the task first, and passes back any he wrote since it asked (user-spoke.ts).
   let userSaid: UserSaid | undefined;
@@ -324,18 +348,8 @@ async function saveTaskReport(
   // A Needs you its tree already asks the user is not put on them twice (same-ask.ts); a person's own line is never asked.
   // Nor one kept from the report before: it passed these when it was asked.
   if (report.state === 'needs' && by !== 'human' && !report.decision_owner && !open.kept) {
-    const { refuseSameAsk } = await import('../same-ask-tree.js');
-    const { SameAskError } = await import('../same-ask.js');
-    const { answerContextOf } = await import('../ask-decision.js');
-    await refuseSameAsk(task.id, report.ask, 'report', raw as Record<string, unknown>, [], { ...answerContextOf(report, task.due_date), ...(rest.ask_id ? { names: rest.ask_id } : {}) }, known?.taskId).catch((err) => {
-      throw err instanceof SameAskError ? new ReportChangeError(err.message, err.code, err.status) : err;
-    });
-    // Nor beside a card of its own that waits on him, unless it says which of the two it is (org/own-card-asks.ts).
-    const beside = await (await import('../org/own-card-asks.js')).refuseBesideOwnCard(task.id, report, raw as Record<string, unknown>, known?.taskId);
-    if (beside) throw new ReportChangeError(beside, 'same_ask', 409);
-    // A reason given for asking it anyway is the session saying it is another decision: the fold keeps it apart too.
-    const { sameAskReasonOf } = await import('../same-ask.js');
-    if (sameAskReasonOf(raw as Record<string, unknown>)) report = { ...report, ask_distinct: true };
+    // Its own question word for word is that decision, as if it had said the id (open-ask-kept.ts asksItAgain).
+    await refuseAsked(report, rest.ask_id ?? (asksItAgain(given, prev) ? report.ask_id : undefined));
   }
   // The ask a card took off the stored report goes on with this one while it asks nothing itself,
   // his own too; `task.status_report` is what this one was made from (org/ask-taken-report.ts withTakenCarried).

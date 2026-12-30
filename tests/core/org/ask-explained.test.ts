@@ -26,7 +26,6 @@ import { descriptionOf, reportSaidOn } from '../../../src/core/org/thread-reply-
 import { standsIn } from '../../../src/core/org/thread-text-stands.js'
 import { cardView, changedForHimAt } from '../../../src/core/org/thread-view.js'
 import { status5Of } from '../../../src/core/org/thread-status5.js'
-import { __resetOwnCardAsks, askAgainBesideOwnCard } from '../../../src/core/org/own-card-asks.js'
 import { applyNeedsCard, upAlready } from '../../../src/core/org/reply-card-decision.js'
 import { keepAskOnThread, withHeldAsk } from '../../../src/core/org/thread-report-ask.js'
 import { prepareThreadCapture } from '../../../src/core/org/thread-capture.js'
@@ -86,7 +85,7 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
   beforeEach(async () => {
     closeThreadsDb(); _resetThreadsBackendForTesting(onDb)
     await fsp.rm(WALNUT_HOME, { recursive: true, force: true }); await fsp.mkdir(WALNUT_HOME, { recursive: true })
-    await updateConfig({ experimental: { ...LIVE_THREADS_FLAGS } } as Any); await refreshPromptInputs(); __resetOwnCardAsks()
+    await updateConfig({ experimental: { ...LIVE_THREADS_FLAGS } } as Any); await refreshPromptInputs()
     id = (await addTask({ title: 'Fence', category: 'Garden', project: 'Fence' } as Any)).task.id
     await updateTaskRaw(id, () => ({ threads_on: true, session_id: SID, phase: 'IN_PROGRESS', status: 'in_progress' } as Any), { push: false })
     T = (await fileThreadMessage(id, { text: 'Which wood for the fence?', via: 'chat', at: new Date().toISOString() } as Any)).thread.id
@@ -107,11 +106,6 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
   const WAYS: Record<string, [() => Promise<unknown>, (more: string) => Promise<unknown>]> = {
     'a status answer in the card\'s words': [onCard, (m) => turnEnds(answer(ASK, m))],
     'a status answer that names the card': [onCard, (m) => turnEnds(answer(OTHER_WORDS, m, `\nFOR_USER_ASK_SAME: ${T}`))],
-    'a status answer asked once more, that names the card then': [onCard, async (m) => {
-      const first = answer(OTHER_WORDS, m)
-      const out = await askAgainBesideOwnCard({ sessionId: SID, taskId: id, report: readStatusReport(first)!, answer: first, prompt: 'Where does it stand?', read: readStatusReport, ask: async () => answer(OTHER_WORDS, m, `\nFOR_USER_ASK_SAME: ${T}`) })
-      expect(await applyStatusAnswer(id, SID, out.report, Date.now())).toBe(true); await derive()
-    }],
     'task_report_set in the card\'s words': [onCard, (m) => report(m)],
     'task_report_set that names the card': [onCard, (m) => report(m, { ask: OTHER_WORDS, same_as: T })],
     'thread_update': [onCard, (m) => update({ state: 'needs', ask: ASK, reply: m })],

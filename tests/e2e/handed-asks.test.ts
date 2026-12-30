@@ -112,4 +112,25 @@ describe('a task that handed its VP a thing to tell the user', () => {
     const bad = await report(c.id, { state: 'needs', ...MORE, ask: 'Unlock step on the phone', ...KIND, same_as: 'rq-0123456789ab' }, c.sid)
     expect(bad.status, await bad.clone().text()).toBe(409)
   })
+
+  // Another question of the task's still waits on him: handing one matter over says nothing of that one. The very question it asked, handed over, is asked there.
+  it.each(['its report', 'the end of its turn'])('by %s: a question it hands over ends its own very question to him, never another one he has not answered', async (door) => {
+    const w = await worker('Garden shed', 'Vault'), SHED = 'Which day shall the shed be painted?', KEY = 'Unlock the shed door once'
+    const rq = await createSessionRequest({ fromSessionId: w.sid, toSessionId: VP_SID, toTaskId: vp, text: HANDED, fromTaskId: w.id })
+    const hands = async (ask: string): Promise<void> => {
+      if (door === 'its report') { const r = await report(w.id, { state: 'needs', ...MORE, ask, ...KIND, same_as: rq.id }, w.sid); expect(r.status, await r.clone().text()).toBe(200); return }
+      // A turn that ended after the report was written, hours on.
+      const past = new Date(Date.now() - 3 * 3_600_000).toISOString()
+      await updateTaskRaw(w.id, (cur) => ({ status_report: { ...cur.status_report!, at: past, turn_ended_at: past, own_write_at: past } }) as never, { source: 'test' })
+      const now = Date.now()
+      expect(await applyStatusAnswer(w.id, w.sid, { state: 'needs', ask, at: new Date(now).toISOString(), same_as_request: rq.id }, now)).toBe(true)
+    }
+    const put = await report(w.id, { state: 'needs', ...MORE, ask: SHED, ...KIND }, w.sid)
+    expect(put.status, await put.clone().text()).toBe(200)
+    await hands(KEY)
+    expect((await getTask(w.id))!.status_report).toMatchObject({ state: 'needs', ask: SHED, handed_ask: { request: rq.id, ask: KEY }, turn_said: { state: 'waiting' } })
+    await hands(SHED)
+    const r = (await getTask(w.id))!.status_report!
+    expect([r.state, r.ask, r.handed_ask?.ask]).toEqual(['waiting', undefined, SHED])
+  })
 })

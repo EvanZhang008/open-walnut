@@ -35,7 +35,8 @@ import type { AskOption, StatusReport, UserStatus } from '../user-status.js';
 import type { Task } from '../types.js';
 import { openNotWaiting, snoozedNow, type ThreadHeldAsk } from './thread-view.js';
 import { threadIdNow, type OrgThread, type ThreadReportAsk, type ThreadsFile } from './threads-model.js';
-import { answerContextOf, ASK_OVER, askedOnCard, isDecisionId, mintAskId, readDeclared, sameOwnDecision, stampSaidDecision, type DecisionWords } from '../ask-decision.js';
+import { answerContextOf, ASK_OVER, askedOnCard, isDecisionId, mintAskId, readDeclared, sameOwnDecision, stampAskDecision, stampSaidDecision, type DecisionWords } from '../ask-decision.js';
+import { asksItAgain } from '../open-ask-kept.js';
 import { choiceShapes } from './ask-card.js';
 import { declaresTaskDecision, sameDecisionExactly, threadWords, type DecisionLine } from './ask-alike.js';
 import { asksHim, asksOwn, decisionOn, hadByAnother, inNeeds, needsThreadOf, openTaskAsk, putUpByTask, reportWords } from './card-decision.js';
@@ -559,8 +560,8 @@ export async function endAskPlacedLate(taskId: string, id: string): Promise<void
 /**
  * One of the asks cards took off the report asked again as it was (`back`), and the ones his word or
  * his close settled taken off it (`settled`; `unnamed`: of those, the ones no word of his named); ask-taken.ts
- * askAgainIfCardLeft decides which, in one write that checks the report is still the one they were judged on, asking nothing of its own and
- * still holding `back`. Throws only what the write throws; true when the report changed.
+ * askAgainIfCardLeft decides which, in one write that checks the report is still the one they were judged on and, for `back`, asks nothing
+ * of its own and still holds it. Throws only what the write throws; true when the report changed.
  */
 export async function askTakenBack(taskId: string, was: StatusReport, back: AskTaken | null, settled: readonly AskTaken[] = [], unnamed: readonly AskTaken[] = []): Promise<boolean> {
   if (!back && !settled.length) return false;
@@ -568,7 +569,7 @@ export async function askTakenBack(taskId: string, was: StatusReport, back: AskT
   const { changed } = await updateTaskRaw(taskId, (cur) => {
     const now = cur.status_report;
     // Another report, or this one asking or changed meanwhile: that one stands as it is.
-    if (cur.phase === 'COMPLETE' || cur.status === 'done' || !now || now.at !== was.at || !askTakenOf(now) || asksOwnAsk(now) || (back && !stillTaken(now, back))) return null;
+    if (cur.phase === 'COMPLETE' || cur.status === 'done' || !now || now.at !== was.at || !askTakenOf(now) || (back && (asksOwnAsk(now) || !stillTaken(now, back)))) return null;
     const at = new Date().toISOString(), over = { at, by: 'human', note: ASK_OVER.card };
     // What he settled there is off what the task left him at its refused close too (sessions/hold-items.ts).
     const held = settled.filter((t) => !unnamed.includes(t)).reduce<HoldChange>((h, t) => ({ ...h, ...endHeld((h.result_report ?? cur.result_report), { ask: t.ask.ask, id: t.ask.ask_id }, over) }), {});
@@ -598,7 +599,8 @@ export function takeRefusedTold(taskId: string, card: string | null, ask?: strin
  * A status answer on its way to the store (sessions/status-question.ts saveStatusAnswer, before its
  * decision is stamped): when its ask is the decision one of the task's threads already carries in
  * needs, or names one of its cards as the place that asks it (`same_as`), it is stored asking nothing, exactly as if the
- * session had left FOR_USER_ASK out. The report door runs it for a named card. Never throws.
+ * session had left FOR_USER_ASK out. The report door runs it too, before it keeps an earlier open question (open-ask-kept.ts
+ * keepOpenQuestion). Never throws.
  */
 export async function askOnNeedsThread(taskId: string, report: StatusReport): Promise<StatusReport> {
   if (report.state !== 'needs' || !report.ask?.trim() || !threadsOnNow()) return report;
@@ -627,9 +629,12 @@ export async function askOnNeedsThread(taskId: string, report: StatusReport): Pr
     // Full (ask-taken-report.ts TAKEN_MAX): it keeps asking beside the card, two places at worst, never none.
     if (takenFull(prev, words)) { takeRefusedTold(taskId, held.id, report.ask); return report; }
     takeRefusedTold(taskId, null);
+    // Under the id of the report before only when it is that question for certain: by likeness it took the id of another one he
+    // has not answered, which then read as asked on this card (2026-12-30).
+    const said = asksItAgain(report, prev) ? readDeclared(report.ask_id, report.ask_new) : { isNew: true };
     // Kept under the id the card holds when the session named it, so the derive after finds that card (stampedAsCardHolds).
-    let asked = stampedAsCardHolds(stampSaidDecision(report, prev), on!.as, declared.id);
-    // The id it kept by its words alone may be one another card had: then this card's question gets a new one (hadByAnother).
+    let asked = stampedAsCardHolds(stampAskDecision(report, prev, said), on!.as, declared.id);
+    // The id it kept word for word may be one another card had: then this card's question gets a new one (hadByAnother).
     if (card && !declared.id && !asked.ask_said && asked.ask_id && hadByAnother(threads, asked.ask_id, card.id)) asked = { ...asked, ask_id: mintAskId() };
     if (card && !declared.id && asked.ask_id) await markThreadDecision(taskId, card.id, asked.ask_id, 'certain');
     // Found by its words alone: the report holds the id the card does.

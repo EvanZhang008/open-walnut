@@ -8,7 +8,8 @@
  * (ask-id-words.ts). Words are never compared, by code or by a model (2026-12-27: equal and similar
  * words refused questions that were other decisions, and each rule added for a case it missed made
  * one more). A question that says word for word what he answered elsewhere, with no id, is written: he may be asked twice,
- * and no question of a task is ever turned away for its words. What helps a task not to ask
+ * and no question of a task is ever turned away for its words, but for the very question its own report asked before, word for word
+ * with the same choices: that is one decision, as if it had said the id (open-ask-kept.ts asksItAgain). What helps a task not to ask
  * again is its status question, which lists what he is asked already (same-ask-tree.ts sameAskQuestionFor)
  * and, once, what he answered (recent-answers.ts).
  *
@@ -62,11 +63,17 @@ import { tasksByIdOf } from './task-tree-index.js';
 import { log } from '../logging/index.js';
 import { markerRe, wordOnAll } from './sessions/status-marker.js';
 import type { ProjectRecord, Task } from './types.js';
-import { threadIdNow, type OrgThread } from './org/threads-model.js';
+import { THREAD_ID_RE, threadIdNow, type OrgThread } from './org/threads-model.js';
+import { asksHim } from './org/ask-alike.js';
+import { withoutOwnAsk } from './org/ask-taken-report.js';
+import { hisOwnMessage } from './org/thread-answer-facts.js';
+import { threadAskText } from './org/thread-task-ask.js';
+import { asksItAgain, openQuestion } from './open-ask-kept.js';
 import { answeredAsksOn, asksAnew, askingNow, hisChoice, picksNone, type Asking } from './org/his-answers.js';
 import { endedUnanswered } from './org/thread-return.js';
 import { ASK_ANSWER_HOLD_MS, SameAskError, askKey, outletVerb, askByIds, readsPlace, taskNamed, type AnswerDecision, type AskOutlet, type TreeAsk } from './same-ask.js';
 import type { StatusReport } from './user-status.js';
+import { memoryOf } from './ask-decision.js';
 import { sameTaskArea } from './router/same-area.js';
 import { keptFromProviders } from './private-tasks/visibility.js';
 import { isInboxProject } from './inbox-project.js';
@@ -318,9 +325,13 @@ export async function refuseRepeat(
   await followHisPick(taskId, answer, true);
   log.task.info('ask-repeat: refused once, he answered it already', { taskId, node: answer.node, threadId: answer.threadId, what });
   // The lookup asked what `taskId` may be told; another task that reads this is asked for itself.
-  const told = readerId === taskId || await (await import('./same-ask-tree.js')).toldTo(readerId, everything)({ taskId: answer.node, lists: answer.tasks });
-  const place = placeOf(answer, found.nodeTitle);
-  throw new SameAskError(`${outletVerb(what)}: ${repeatLine(answer, found.nodeTitle, told)} Sent again as it is, it goes through.`, told ? place : askByIds(place));
+  throw await repeatRefusal(found, what, readerId, everything, 'Sent again as it is, it goes through.', readerId === taskId);
+}
+
+/** The refusal that says where he answered, with his words only where `readerId` may be told them (`told`: that is known already); `goes`: how the write goes through all the same. */
+async function repeatRefusal({ answer, nodeTitle }: AnsweredFound, what: AskOutlet, readerId: string | undefined, everything: readonly Task[], goes: string, told = false): Promise<SameAskError> {
+  const may = told || await (await import('./same-ask-tree.js')).toldTo(readerId, everything)({ taskId: answer.node, lists: answer.tasks }), place = placeOf(answer, nodeTitle);
+  return new SameAskError(`${outletVerb(what)}: ${repeatLine(answer, nodeTitle, may)} ${goes}`, may ? place : askByIds(place));
 }
 
 /** The writer was told what he chose on that card (`holds`), and hears another pick of his there (sessions/pick-follow.ts); or its ask went through all the same: its decision is another one. Never throws. */
@@ -345,27 +356,22 @@ async function heardBefore(taskId: string, a: HisAnswer): Promise<boolean> {
   }
 }
 
-/** The status question asked again after a new ask that is not stored yet. `byName`: `line` says what to write in each case, so nothing else is said to do with the ask. */
-export function repeatAskRetry(prompt: string, line: string, firstLines = '', byName = false): string {
+/** The status question asked again after a new ask that is not stored yet. */
+function repeatAskRetry(prompt: string, line: string, firstLines: string): string {
   const lines = firstLines.split('\n').filter((l) => /^\s*FOR_USER_[A-Z_]+:/.test(l)).join('\n').slice(0, 4_000);
   return `${prompt}\n\nYour FOR_USER_ASK is not shown to the user yet. ${line} Answer every line again, the same as before except `
-    + `${byName ? 'these two' : 'the ask: leave it out (with the state that is true without it) when that covers it, or keep it when it is another decision (kept, it is shown)'}.${lines ? `\nYour answer was:\n${lines}` : ''}`;
+    + `the ask: leave it out (with the state that is true without it) when that covers it, or keep it when it is another decision (kept, it is shown).${lines ? `\nYour answer was:\n${lines}` : ''}`;
 }
 
 /**
  * What an answer to repeatAskRetry says in FOR_USER_ASK_SAME though it left its question out or cut it short
- * (`read` then holds no ask, so no place): the one of `cards` it names, or `apart`, its word that it is none
- * of them (wordOnAll). Neither when it asks one. Pure.
+ * (`read` then holds no ask, so no place): its word that the ask is none of those it was told of (wordOnAll). None when it asks one. Pure.
  */
-export function sameWordAlone(answer: string, read: Pick<StatusReport, 'ask'> | null, cards: readonly string[]): { card?: string; apart?: 'different' | 'none' } {
-  const line = read?.ask ? '' : markerRe('FOR_USER_ASK_SAME', 'm').exec(answer)?.[1]?.toLowerCase() ?? '';
-  const apart = wordOnAll(line);
-  const card = apart ? undefined : cards.find((id) => line.includes(id));
-  return { ...(card ? { card } : {}), ...(apart ? { apart } : {}) };
-}
+const sameWordAlone = (answer: string, read: Pick<StatusReport, 'ask'> | null): 'different' | 'none' | null =>
+  wordOnAll(read?.ask ? '' : markerRe('FOR_USER_ASK_SAME', 'm').exec(answer)?.[1]?.toLowerCase() ?? '');
 
 /** The answer still asks him, but its question is not there to read: left out, or its kind cut short. Pure. */
-export const unsaidAsk = (read: Pick<StatusReport, 'state' | 'ask' | 'kindless_ask'> | null): boolean =>
+const unsaidAsk = (read: Pick<StatusReport, 'state' | 'ask' | 'kindless_ask'> | null): boolean =>
   !!read && !read.ask?.trim() && (read.state === 'needs' || read.kindless_ask === true);
 
 /**
@@ -392,6 +398,33 @@ export async function tellInConversation(o: { taskId: string; sessionId: string;
   return rideLine(o.sessionId, o.key, `- ${o.body}`) ? 'riding' : 'none';
 }
 
+/**
+ * The report `r` names a card of its own (`same_as`) as the place that asks its question, and he answered there what that card
+ * asked last (2026-12-30: said again, it took the place of another question he had not answered). Only the task can say
+ * whether what it asks now is that question, so it is told his answer and says (askAgainIfRepeat, refuseAnsweredOnNamed).
+ * `unread`: his words there are on their way to the task. Null: the card asks him now, or asked nothing he answered lately; his
+ * words picked no choice and the task answered them, so it may ask again (his-answers.ts picksNone); or `r` puts
+ * the question `prev` asks, which is not that card's. "new" as its decision id says only that it is not the question of the report before.
+ */
+export async function answeredOnNamed(taskId: string, r: StatusReport, prev: StatusReport | null | undefined): Promise<(AnsweredFound & { unread: boolean }) | null> {
+  const named = r.same_as?.toLowerCase();
+  if (r.state !== 'needs' || !r.ask?.trim() || !named || !THREAD_ID_RE.test(named)) return null;
+  const [{ readThreads }, { getTask }] = await Promise.all([import('./org/threads-store.js'), import('./task-manager.js')]);
+  const file = await readThreads(taskId).catch(() => null), id = file && threadIdNow(file, named), card = file?.threads.find((t) => t.id === id);
+  if (!file || !card || asksHim(card) || (openQuestion(prev) && asksItAgain(r, prev))) return null;
+  const unread = endedUnanswered(card, true), his = unread ? card.messages.filter(hisOwnMessage).at(-1) : undefined;
+  const kept = answersOn(taskId, file.threads).filter((a) => a.threadId === card.id && inWindow(a) && !(Date.parse(card.needsAt ?? '') > Date.parse(a.at)) && (a.unanswered || !picksNone(a)))
+    .reduce<HisAnswer | undefined>((best, a) => (best && best.at >= a.at ? best : a), undefined);
+  // Words of his that are no answer on record (he asked back) reach the task all the same: told as what he wrote.
+  const answer = kept ?? (his && { node: taskId, threadId: card.id, title: card.title, ask: his.took?.ask ?? threadAskText(card) ?? card.title, decision: '', certain: false, chose: his.text, at: his.at, tasks: [...new Set([taskId, ...(card.tasks ?? [])])] });
+  return answer ? { answer: { ...answer, own: true }, nodeTitle: (await getTask(taskId).catch(() => null))?.title ?? taskId, unread } : null;
+}
+
+/** The report door's word on a question that names a card he answered (answeredOnNamed), to the task that writes the report. Throws the SameAskError. */
+export async function refuseAnsweredOnNamed(found: AnsweredFound, readerId: string | undefined): Promise<never> {
+  throw await repeatRefusal(found, 'report', readerId, await (await import('./task-manager.js')).taskStoreSnapshot(), 'To ask it all the same, leave out same_as.');
+}
+
 /** Whether `card` is one of the task's own cards, by the id it has now; undefined: its Threads could not be read. */
 export async function isOwnCard(taskId: string, card: string): Promise<boolean | undefined> {
   const { readThreads } = await import('./org/threads-store.js');
@@ -409,7 +442,9 @@ export async function isOwnCard(taskId: string, card: string): Promise<boolean |
 export async function askAgainIfRepeat<R extends StatusReport>(opts: {
   sessionId: string; taskId: string; report: R;
   /** The lines of the answer `report` was read from (a rewrite's own, when one was kept). */
-  answer: string; prompt: string; prev?: Pick<StatusReport, 'state' | 'ask' | 'ask_id'> | null;
+  answer: string; prompt: string; prev?: StatusReport | null;
+  /** Its questions stand on cards of its own (status-threads.ts placesAskOnThread): one that names a card he answered is asked about too (answeredOnNamed). */
+  holdsAsk?: boolean;
   ask: (prompt: string) => Promise<string>; read: (answer: string) => R | null;
   /** The answer was asked for while a turn runs (a watch). */
   midTurn?: boolean;
@@ -423,9 +458,14 @@ export async function askAgainIfRepeat<R extends StatusReport>(opts: {
   try {
     if (r.state !== 'needs' || !r.ask?.trim()) return keep;
     // Read off the session's lines, not stamped yet: an id here is the session's own word (ask-decision.ts).
-    const found = await answeredAlready(opts.taskId, { id: r.ask_id, said: true });
+    // So is its own question of before, word for word (open-ask-kept.ts asksItAgain).
+    const named = opts.holdsAsk ? await answeredOnNamed(opts.taskId, r, opts.prev) : null;
+    const found = named ?? await answeredAlready(opts.taskId, { id: r.ask_id ?? (asksItAgain(r, opts.prev) ? memoryOf(opts.prev)?.id : undefined), said: true });
     if (!found) return keep;
-    const { answer } = found, key = spentKey(opts.taskId, answer), ids = { taskId: opts.taskId, sessionId: opts.sessionId, node: answer.node, threadId: answer.threadId };
+    // One that names the card is told of per question: each other one is asked about anew.
+    const { answer } = found, key = `${spentKey(opts.taskId, answer)}${named ? `:${JSON.stringify([r.ask, r.ask_options?.map((o) => o.label)])}` : ''}`, ids = { taskId: opts.taskId, sessionId: opts.sessionId, node: answer.node, threadId: answer.threadId };
+    // Told of it, and it says once more that the very question is that card's: he answered it there.
+    if (named && spent.has(key)) return { report: withoutOwnAsk(r) as R };
     if (spent.has(key)) { await followHisPick(opts.taskId, answer, false); return keep; }
     if (opts.midTurn || opts.turnRunning?.()) {
       log.session.info('ask-repeat: a status answer given while a turn runs asks a decision he answered, not stored', ids);
@@ -440,19 +480,24 @@ export async function askAgainIfRepeat<R extends StatusReport>(opts: {
       log.session.info('ask-repeat: a turn started while the status was asked again, not stored', ids);
       return null;
     }
+    // Not heard: whether it is that card's question is not known, and it is asked at the next check.
+    if (named && !again) { spent.delete(key); return null; }
+    /** The ask kept as another decision than the card's: that card is no place of it. */
+    const apartFromCard = <T extends StatusReport>(x: T): T => { const { same_as, ...rest } = x; return named && same_as?.toLowerCase() === r.same_as?.toLowerCase() ? rest as T : x; };
     const said = again ? opts.read(again) : null;
     // It says it is another decision, its question left out or cut short: the one it asked first stands. So does it when only the kind cannot be read.
-    const { apart } = sameWordAlone(again, said, []);
+    const apart = sameWordAlone(again, said);
     const adopted = (apart && unsaidAsk(said)) || said?.kindless_ask ? null : said;
     const stillAsks = !!adopted && adopted.state === 'needs' && !!adopted.ask?.trim();
     log.session.info('ask-repeat: the status answer names a decision he answered, asked once more', { ...ids, kept: adopted ? (stillAsks ? 'the ask' : 'no ask') : 'the first answer' });
-    if (!adopted) return apart === 'different' && unsaidAsk(said) && !r.same_as ? { report: { ...r, ask_distinct: true } } : keep;
+    if (!adopted) return apart === 'different' && unsaidAsk(said) && (named || !r.same_as) ? { report: { ...apartFromCard(r), ask_distinct: true } } : { report: apartFromCard(r) };
     // The second answer keeps the ask, or asks it in words that say how it differs.
-    if (stillAsks) return { report: adopted, lines: again };
+    if (stillAsks && named) spent.delete(key);
+    if (stillAsks) return { report: apartFromCard(adopted), lines: again };
     // It left the ask out: a native session heard that only in a side question, so it is told in its
     // conversation, once the report is stored (the turn that note starts reads the stored status).
     // Its status is put right each time; told once of that answer, it hears it no second time.
-    const tells = !opts.inConversation && !(await heardBefore(opts.taskId, answer));
+    const tells = !opts.inConversation && !named?.unread && !(await heardBefore(opts.taskId, answer));
     await followHisPick(opts.taskId, answer, true);
     // Told where he answered it, it left it out: the question the task's report asked before is over for that (open-ask-kept.ts).
     const same = opts.prev?.state === 'needs' && (askKey(opts.prev.ask) === askKey(r.ask) || (!!opts.prev.ask_id && opts.prev.ask_id === r.ask_id));
