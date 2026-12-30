@@ -79,6 +79,7 @@ export const OFFLINE_HOST_STATE: Record<string, { fold: string } | { stays: stri
   leaderOffsets: { fold: 'the leader\'s clock offset: to\'s own kept, else from\'s' },
   leaderAckAt: { fold: 'the leader\'s clock at its last ack: to\'s own kept, from\'s dropped (without it the offset is used)' },
   noteAwait: { fold: 'notes acked and waiting for a copy round: merged, to\'s kept' },
+  threadsTaken: { fold: 'thread ops the leader took and the companion\'s copy may lack yet: from\'s join to\'s, the newest kept' },
   noteViews: { fold: 'a cache of the note overlay: both dropped, built again from to\'s records' },
   onlineClaims: { fold: 'keyed <Walnut\'s home>\\n<message id> (walnutOf): one made before the alias, under from, is moved under to, where every later lookup by either name finds it' },
   peerInFlight: { fold: 'keyed <Walnut\'s home>\\n<op id> (walnutOf; a follower\'s op id, or ld-<message id> of a leader\'s delivery): moved under to as onlineClaims (dropInFlight follows it)' },
@@ -1331,6 +1332,13 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
       for (const [k, at] of waits) if (!m.has(k)) m.set(k, at)
       noteAwait.set(to, m)
       noteAwait.delete(from)
+    }
+    // What the leader took under `from` is in no journal any more: dropped here, a read would miss it until the next copy.
+    const taken = threadsTaken.get(from)
+    if (taken) {
+      const both = [...taken, ...(threadsTaken.get(to) ?? [])].sort((a, b) => Number(a.ackLeaderAt) - Number(b.ackLeaderAt))
+      threadsTaken.set(to, both.slice(-THREADS_TAKEN_MAX))
+      threadsTaken.delete(from)
     }
     // A view built from records `to` did not hold yet.
     noteViews.delete(from)

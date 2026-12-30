@@ -51,6 +51,19 @@ describe('a thread read asked of the companion', () => {
     expect(rows.map((w) => [(w.args as { latest: string }).latest, w.ackLeaderAt])).toEqual([['The herb bed is first', 1_798_600_000_000], ['The herb bed is planted', undefined]])
   })
 
+  it('one the leader took under a home that then became another name of this one is still sent, once', () => {
+    const { host, hold } = machine('__cloudbox__')
+    const MOVED = '/fixture/new-box/marina-home'
+    hold('thread_update', { id: THREAD, latest: 'The herb bed is first' })
+    const seq = host.threadWritesFor(JHOME, { name: 'thread_list' }).threadWrites![0]!.seq as number
+    host.drain(JHOME, [...MAC_DRAINS])
+    host.ack(JHOME, { seqs: [seq], leaderNow: 1_798_600_000_000 })
+    host.configure(jslice({ host: '__cloudbox__', home: MOVED }))
+    host.foldHome(JHOME, MOVED)
+    host.foldHome(JHOME, MOVED)
+    expect(host.threadWritesFor(MOVED, { name: 'thread_list' }).threadWrites!.map((w) => w.ackLeaderAt)).toEqual([1_798_600_000_000])
+  })
+
   it('past the size cap the oldest stay out, counted', () => {
     const { host, hold } = machine('__cloudbox__')
     for (let i = 0; i < 12; i++) hold('thread_update', { id: THREAD, reply: `${i} ${'x'.repeat(120_000)}` })
