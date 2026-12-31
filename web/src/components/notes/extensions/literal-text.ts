@@ -34,6 +34,7 @@
 
 import Text from '@tiptap/extension-text';
 import type { MarkdownSerializerState } from 'prosemirror-markdown';
+import { rulesOnce } from './rules-once';
 
 /**
  * A `<…>` run CommonMark can read as raw HTML or an autolink: `<` followed by a
@@ -102,6 +103,7 @@ export const LiteralText = Text.extend({
         },
         parse: {
           setup(md: any) {
+            rulesOnce(md); // here, since every notes editor has this node
             // A wiki link reads as its own literal text, so a `*`, `_` or backtick in a note's name
             // never opens emphasis or code inside it (which split the link across marks and lost
             // it on the next save). A table's `\|` alias pipe reads as `|`, as the escape rule

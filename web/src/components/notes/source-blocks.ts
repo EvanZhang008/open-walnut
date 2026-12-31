@@ -29,7 +29,7 @@ export interface Markdown {
   /** markdown-it's block tokens of `body`, of the same text `load` parses. */
   tokens(body: string): Token[];
 }
-export interface Token { type: string; tag: string; nesting: number; content: string; map: [number, number] | null; children: Token[] | null; attrGet(name: string): string | null }
+export interface Token { type: string; tag: string; nesting: number; level: number; content: string; map: [number, number] | null; children: Token[] | null; attrGet(name: string): string | null }
 
 /** A line of the result; `eol` undefined is a new line, which takes the source's line end. */
 interface Line { text: string; eol?: string }

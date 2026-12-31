@@ -22,7 +22,7 @@ declare module '@tiptap/core' {
       getMarkdown(): string;
       options: Record<string, unknown>;
       /** Markdown to the HTML setContent loads (FileMarkdownEditor's untouched spelling). */
-      parser: { parse(content: string, options?: { inline?: boolean }): string; /** markdown-it, with every rule the editor added once it has parsed. */ md: { parse(content: string, env: object): import('./source-blocks').Token[] } };
+      parser: { parse(content: string, options?: { inline?: boolean }): string; /** markdown-it, with every rule the editor added once it has parsed. */ md: { parse(content: string, env: object): import('./source-blocks').Token[]; render(content: string): string; core: { ruler: { before(name: string, rule: string, run: (state: { env: { references?: Record<string, { href: string; title: string }> } }) => void): void } } } };
       serializer: { serialize(content: import('@tiptap/pm/model').Node | import('@tiptap/pm/model').Fragment): string };
     };
     /**

@@ -20,7 +20,14 @@
  * document as `current` (components/notes/editor-keep-source.ts, which builds the note
  * block by block when it does not).
  */
-import { threeWayMerge } from '@open-walnut/three-way-merge';
+import { diffWordsWithSpace, type diffArrays } from 'diff';
+import { createThreeWayMerge, INLINE_BUDGET, INLINE_MAX_LINE, MAX_EDIT_LENGTH } from '@open-walnut/three-way-merge';
+import { diffLineArrays } from './line-diff';
+
+const { threeWayMerge } = createThreeWayMerge(
+  { diffArrays: diffLineArrays as unknown as typeof diffArrays, diffWordsWithSpace },
+  { maxEditLength: MAX_EDIT_LENGTH, inlineMaxLine: INLINE_MAX_LINE, inlineBudget: INLINE_BUDGET },
+);
 
 export function keepUntouchedSource(original: string, normalized: string, current: string): string {
   if (current === normalized) return original;

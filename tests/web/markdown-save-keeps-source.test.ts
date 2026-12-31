@@ -25,6 +25,7 @@ const ROOT = path.resolve(__dirname, '../../web/src')
 /** Modules that read the raw serializer output, how often, and why that is not a save. */
 const RAW_READS: Record<string, { count: number; why: string }> = {
   'components/notes/editor-keep-source.ts': { count: 2, why: 'the helper itself' },
+  'components/notes/note-pieces.ts': { count: 1, why: 'the part of the helper that writes a document piece by piece' },
   'components/common/FileMarkdownEditor.tsx': {
     count: 3,
     why: 'getValue hands the body to markdownKeepingSource; setValue and the clean check only compare',

@@ -11,30 +11,33 @@
  * for the guard that keeps every saving surface on this path.
  */
 import { createDocument, type Editor } from '@tiptap/core';
-import type { Fragment, Node as Doc } from '@tiptap/pm/model';
+import type { Node as Doc } from '@tiptap/pm/model';
 import { normalizeForEditor } from './notes-content-preprocess';
 import { entityRefsToMarkdownLinks } from '@/utils/markdown';
 import { keepUntouchedSource } from '@/utils/markdown-keep-source';
 import { log } from '@/utils/log';
 import { hiddenDifference } from './hidden-source';
+import { piecesOf } from './note-pieces';
 import { shownDifference } from './shown-difference';
 import { sourceAroundEdits, sourceWithEdits, type Markdown } from './source-blocks';
 import { settleRawText } from './unsaved-words';
 
-/** The document `body` loads as: the parse setContent runs. */
+// Normalized on the way in (an orphan checkbox), or `- [ ]` alone would not parse as one.
+const readable = (body: string): string => normalizeForEditor(entityRefsToMarkdownLinks(body));
+
+/** The document `body` loads as, of blocks no other document has: the parse setContent runs. */
 export function loadDocument(ed: Editor, body: string): Doc {
-  // Normalized on the way in (an orphan checkbox), or `- [ ]` alone would not parse as one.
-  const html = ed.storage.markdown.parser.parse(normalizeForEditor(entityRefsToMarkdownLinks(body))) as string;
-  return createDocument(html, ed.schema, ed.options.parseOptions);
+  return createDocument(ed.storage.markdown.parser.parse(readable(body)), ed.schema, ed.options.parseOptions);
 }
+
+/** The same document, only to be compared or written: blocks read before are the same objects, so it never goes in the editor. */
+const read = (ed: Editor, body: string): Doc => piecesOf(ed).doc(readable(body));
 
 /** The Markdown the editor would make of `body` with nobody touching it: the same
  *  parse setContent runs, then the serializer. */
 export function serializeUntouched(ed: Editor, body: string): string {
-  return spell(ed, loadDocument(ed, body));
+  return piecesOf(ed).spell(read(ed, body));
 }
-
-const spell = (ed: Editor, content: Doc | Fragment): string => ed.storage.markdown.serializer.serialize(content) as string;
 
 interface KeepCache {
   /** serializeUntouched(seed), computed once per seed: the base of the merge by lines. */
@@ -88,12 +91,11 @@ export const untouchedMarkdown = (ed: Editor, seed: string): string | null => ca
  */
 export function markdownKeepingSource(ed: Editor, seed: string | null | undefined): string {
   settleRawText(ed);
-  const spelled = (): string => ed.storage.markdown.getMarkdown() as string;
-  if (seed == null) return spelled();
+  if (seed == null) return ed.storage.markdown.getMarkdown() as string;
   const c = cacheOf(ed, seed);
   const doc = ed.state.doc;
   if (c.doc === doc) return c.text!;
-  const current = spelled();
+  const current = piecesOf(ed).spell(doc);
   c.text = mergedByLines(ed, seed, c.untouched, current) ?? builtByBlocks(ed, seed, doc) ?? current;
   c.doc = doc;
   return c.text;
@@ -121,7 +123,7 @@ export function builtByBlocks(ed: Editor, seed: string, doc: Doc): string | null
     try {
       was ??= documentOf(ed, seed, doc);
       const text = build(markdownOf(ed), seed, was, doc);
-      const difference = shownDifference(loadDocument(ed, text), doc) ?? hiddenDifference(markdownOf(ed).tokens, seed, text);
+      const difference = shownDifference(read(ed, text), doc) ?? hiddenDifference(markdownOf(ed).tokens, seed, text);
       if (difference) { wrong.push(`${way}: ${difference}`); continue; }
       saves[way]++;
       if (way === 'aroundEdits') log.info('notes', 'saved with every block from the first edit to the last respelled', { edit: shownDifference(was, doc), wrong, saves: { ...saves } });
@@ -137,23 +139,23 @@ export function builtByBlocks(ed: Editor, seed: string, doc: Doc): string | null
 /** What `body` was built from, while `now` still has a block of it; else (`body` was put in the editor again) what it loads as. */
 function documentOf(ed: Editor, body: string, now: Doc): Doc {
   const built = lastBuilt.get(ed);
-  if (built?.body !== body) return loadDocument(ed, body);
+  if (built?.body !== body) return read(ed, body);
   const blocks = new Set<Doc>();
   built.doc.descendants((n) => { if (n.isTextblock) blocks.add(n); });
   let left = false;
   now.descendants((n) => { left ||= blocks.has(n); return !left; }); // an edit leaves every other block the very same object
-  return left ? built.doc : loadDocument(ed, body);
+  return left ? built.doc : read(ed, body);
 }
 
 function markdownOf(ed: Editor): Markdown {
   return {
-    load: (body) => loadDocument(ed, body),
-    spell: (content) => spell(ed, content),
+    load: (body) => read(ed, body),
+    spell: (content) => ed.storage.markdown.serializer.serialize(content) as string,
     tokens: (body) => {
       const count = (text: string): number => text.split(/\r\n|\r|\n/).length;
-      const read = entityRefsToMarkdownLinks(body);
+      const linked = entityRefsToMarkdownLinks(body);
       // A reference written over two lines is a link on one: the lines have to be the source's.
-      return ed.storage.markdown.parser.md.parse(normalizeForEditor(count(read) === count(body) ? read : body), {});
+      return piecesOf(ed).tokens(normalizeForEditor(count(linked) === count(body) ? linked : body));
     },
   };
 }
