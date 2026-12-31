@@ -22,7 +22,7 @@ final class ApprovalSheetUITests: XCTestCase {
     private let lock = NSLock()
 
     static let approvalID = "apr-fixture-push"
-    static let summary = "Pushes the two tracking commits to the shared repo, so the team reads today's numbers."
+    static let summary = "Pushes the two seed list commits to the garden repo, so the shed page shows the new labels."
     static let leakWhat = "Publish a leak gate change: fix(leak-gate): the check before a push of main tries a failed read of GitHub again"
     static let leakWhy = "It edits scripts/leak-scan/check-on-github.sh, part of the check that guards the public repository, so only you can let it go to GitHub. Approving lets this exact change through for six hours."
 

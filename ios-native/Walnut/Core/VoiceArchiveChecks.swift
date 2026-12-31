@@ -3,8 +3,8 @@ import os
 
 /// Which recordings a pass of `VoiceHistorySync` asks the server about. A take whose backup and
 /// words the server has said it holds is asked about again once a day (a server that lost it gets it
-/// back), not at every take: with 503 recordings each take he spoke, and each return to the app,
-/// asked for all 503 one by one (2026-12-23: 3,384 requests in six minutes on his phone).
+/// back), not at every take: otherwise each new take, and each return to the app, asks for every
+/// recording one by one, and the number of requests grows with the size of the archive.
 struct VoiceArchiveChecks {
     static let every: TimeInterval = 24 * 3600
     private static let key = "walnut.voice.archiveChecked"
@@ -36,9 +36,9 @@ struct VoiceArchiveChecks {
     }
 
     /// The server took its copy out to stay within its limit (410): an answer, not a failed backup.
-    /// Taken for one, each such take was asked about at every return to the app (2026-12-30: 16
-    /// takes, 320 requests in a morning). It is asked about once a day like the rest, so a server
-    /// that has room again, or lost its archive, gets it back.
+    /// Taken for one, each such take would be asked about at every return to the app. It is asked
+    /// about once a day like the rest, so a server that has room again, or lost its archive, gets
+    /// it back.
     static let removed = "removed"
 
     /// Backed up where it belongs, with its words, and nothing went wrong since; or let go there, or

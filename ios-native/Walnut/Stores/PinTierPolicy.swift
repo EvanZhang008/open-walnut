@@ -4,7 +4,7 @@ import Foundation
 //
 // Two built-in tiers are offered, Focus and Satellite. Park was removed on 2026-11-11;
 // the vt tier comes from a plugin and stays as it is. Custom
-// and plugin tiers (`ct_*`, a Virtual Teammate's included) stay exactly as the registry gives
+// and plugin tiers (`ct_*`, a plugin's named one included) stay exactly as the registry gives
 // them. Backlog and Wait (the "Parked" shelf) are retired from every picker, band and chip.
 //
 // Backward compatible by construction: nothing on the wire or in storage changes. The split

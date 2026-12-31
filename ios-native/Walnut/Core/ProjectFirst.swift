@@ -31,7 +31,7 @@ enum ProjectFirst {
         return f == r || f.hasPrefix(r == "/" ? "/" : r + "/")
     }
 
-    /// A home folder: `~`, `/Users/<name>`, `/home/<name>`, `/local/home/<name>` (and the root).
+    /// A home folder: `~`, or a user's folder directly under a known parent of homes (and the root).
     static func isHome(_ folder: String) -> Bool {
         let path = PathInput.trimmedDir(folder)
         if path == "~" || path == "/" { return true }
@@ -152,7 +152,7 @@ enum ProjectFirst {
         return row?.home?.host ?? ""
     }
 
-    /// What Auto makes, in two or three words: "New worktree", "New Package workspace",
+    /// What Auto makes, in two or three words: "New worktree", "New plugin workspace",
     /// "Its folder notes", "Home folder".
     static func autoKind(_ kind: Kind) -> String {
         switch kind {

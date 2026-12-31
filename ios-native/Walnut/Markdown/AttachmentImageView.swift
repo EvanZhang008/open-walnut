@@ -223,10 +223,10 @@ final class AttachmentLoader {
             return sessionID?.isEmpty == false ? sessionID! : "chat"
         }
         // A vault-relative name is NOT host-dependent, but it IS note-dependent:
-        // `Untitled 5.png` exists in seven different `_attachment/` folders here,
-        // and the server now picks the copy nearest the embedding note. Caching
+        // the same file name (e.g. `image.png`) can exist in several `_attachment/`
+        // folders, and the server picks the copy nearest the embedding note. Caching
         // one name globally would hand note B whichever picture note A resolved
-        // first — the same cross-contamination the session scope fixed for
+        // first, the same cross-contamination the session scope prevents for
         // absolute paths. Scope by the note's own DIRECTORY (not the note file),
         // since proximity resolution can only differ between directories.
         guard let notePath, !notePath.isEmpty else { return "chat" }

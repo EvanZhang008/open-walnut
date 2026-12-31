@@ -93,14 +93,14 @@ final class TaskPropertyLogicTests: XCTestCase {
         XCTAssertEqual(TaskFilter.sessions.title, "Pins")
         let customChoices = PinTierPolicy.choices(custom: [
             FocusTierInfo(id: "ct_reading", label: "Reading"),
-            FocusTierInfo(id: "ct_helpers", label: "Virtual Teammate"),
+            FocusTierInfo(id: "ct_helpers", label: "Library Returns"),
         ])
         let current = TaskPropertyLogic.placement(pinned: true, tierId: "ct_helpers", tierChoices: customChoices)
-        XCTAssertEqual(TaskPropertyLogic.boardValueText(current, tierChoices: customChoices), "Virtual Teammate")
+        XCTAssertEqual(TaskPropertyLogic.boardValueText(current, tierChoices: customChoices), "Library Returns")
         XCTAssertEqual(
             TaskPropertyLogic.boardOptions(tierChoices: customChoices, current: current)
                 .filter(\.isCurrent).map(\.label),
-            ["Virtual Teammate"]
+            ["Library Returns"]
         )
         XCTAssertEqual(writes(picking: "ct_helpers", from: .notOnBoard), [.pin, .setTier("ct_helpers")])
         XCTAssertEqual(writes(picking: "ct_helpers", from: current), [.unpin],

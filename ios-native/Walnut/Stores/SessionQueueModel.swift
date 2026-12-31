@@ -347,8 +347,8 @@ final class SessionQueueModel {
     /// (`GET /sessions/:id/messages/:messageId`). The server that took a send keeps what became
     /// of it apart from the line: a replica that delivered it straight to the session's host
     /// answers "delivered" while the line, which it reads from the computer that leads, does
-    /// not answer (2026-12-08, the owner's phone: that computer was asleep, the session had
-    /// answered, and the bubble still read Queued). Any other answer, and a server that keeps
+    /// not answer (when the leader is unreachable, the session can have answered while the
+    /// bubble would still read Queued). Any other answer, and a server that keeps
     /// no such record (it answers 404), leave the Queued as it is. "delivered" is also what
     /// the replica says of a send it handed to the leader's line, where it may still wait
     /// behind a running turn: while the line cannot be read that is the best word there is,

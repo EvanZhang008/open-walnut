@@ -523,7 +523,7 @@ final class RoutineGroupsTests: XCTestCase {
         let accented = WalnutAPI.routineTaskSearchPath(query: "caf\u{00E9}")
         XCTAssertTrue(accented.hasPrefix("/api/tasks?q=caf%C3%A9&"), accented)
         XCTAssertNotNil(URL(string: "http://h" + accented))
-        XCTAssertEqual(WalnutAPI.routineTaskLookupPath(id: "mw20-fcd9"), "/api/tasks?ids=mw20-fcd9&fields=list&limit=8")
+        XCTAssertEqual(WalnutAPI.routineTaskLookupPath(id: "t000-0001"), "/api/tasks?ids=t000-0001&fields=list&limit=8")
         let json = #"{"tasks":[{"id":"a","title":"A","project":"Home","phase":"COMPLETE"},{"id":"b"},{"id":"c","title":"C","project":""}],"total":3}"#
         let tasks = try JSONDecoder().decode(RoutineTaskChoices.self, from: Data(json.utf8)).tasks
         XCTAssertEqual(tasks.map(\.id), ["a", "c"], "a row that does not decode costs that row")
@@ -764,7 +764,7 @@ final class RoutineGroupsTests: XCTestCase {
         XCTAssertEqual(RoutineGroups.urlBreaks("see a/b.c?x=1"), "see a/\(zw)b\(zw).c\(zw)?x\(zw)=1")
         XCTAssertEqual(RoutineGroups.urlBreaks("https://mail.example.com/inbox").replacingOccurrences(of: zw, with: ""),
                        "https://mail.example.com/inbox", "the address itself is unchanged")
-        XCTAssertEqual(RoutineGroups.plainExit("exit 2: the pipeline page timed out"), "exit code 2: the pipeline page timed out")
+        XCTAssertEqual(RoutineGroups.plainExit("exit 2: the seed list page timed out"), "exit code 2: the seed list page timed out")
         XCTAssertEqual(RoutineGroups.plainExit("timed out"), "timed out")
     }
 

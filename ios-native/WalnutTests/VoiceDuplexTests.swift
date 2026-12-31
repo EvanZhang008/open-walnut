@@ -545,7 +545,8 @@ final class VoiceDuplexTests: XCTestCase {
 
     // MARK: - Where the voice is, on screen and in what is reported
 
-    /// The walk of 2026-12-28 showed "ange, run the tests" and "sts and report back" at the front.
+    /// The window is cut by character count, so its edges must move to word boundaries: a cut inside
+    /// a word would show half of it ("ange" for "change") at the front.
     func testTheWindowShowsWholeWords() {
         let text = "Done. On your own computer I would make the change, run the tests and report back with a summary of it"
         let words = Set(text.split(separator: " ").map(String.init))

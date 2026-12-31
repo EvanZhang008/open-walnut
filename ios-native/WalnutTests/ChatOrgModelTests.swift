@@ -5,7 +5,7 @@ import XCTest
 /// (web/src/components/org/org-channels-model.ts): the CEO, then one row per VP with the
 /// projects under it folded in, by the same user status.
 final class ChatOrgModelTests: XCTestCase {
-    /// `GET /api/v1/org` as the live server answers it (trimmed): `vp: null` on a VP's own
+    /// The response shape of `GET /api/v1/org`, with invented data: `vp: null` on a VP's own
     /// project, teams the phone does not read, a VP-only project with no open work.
     private static let liveJSON = """
     {"tree":{"main":{"id":"main-1","title":"Main","phase":"IN_PROGRESS","hasSession":false},
@@ -310,13 +310,13 @@ final class ChatOrgModelTests: XCTestCase {
         XCTAssertEqual(ChatOrgModel.initials("Walnut"), "WA")
         XCTAssertEqual(ChatOrgModel.initials("Acme Marina Team"), "AM")
         XCTAssertEqual(ChatOrgModel.initials("ai-context"), "AC")
-        XCTAssertEqual(ChatOrgModel.initials("\u{5BB6}\u{5EAD}"), "\u{5BB6}\u{5EAD}")
+        XCTAssertEqual(ChatOrgModel.initials("\u{706F}\u{5854}"), "\u{706F}\u{5854}")
         // web/src/components/org/org-channels-model.ts avatarColor, same names.
         XCTAssertEqual(ChatOrgModel.avatarColor("Walnut"), 0x2AA7B8)
         XCTAssertEqual(ChatOrgModel.avatarColor("Marina"), 0x5B8DEF)
         XCTAssertEqual(ChatOrgModel.avatarColor("Personal"), 0x3BAA75)
         XCTAssertEqual(ChatOrgModel.avatarColor("Operations"), 0xE05297)
-        XCTAssertEqual(ChatOrgModel.avatarColor("\u{5BB6}\u{5EAD}"), 0x2AA7B8)
+        XCTAssertEqual(ChatOrgModel.avatarColor("\u{706F}\u{5854}"), 0x2AA7B8)
     }
 
     /// The session a tap opens is the web's (`resolveTaskSessionId`): the task's own slot first,

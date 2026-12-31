@@ -8,7 +8,7 @@ import XCTest
 /// writes against a scripted transport, in the order the server needs them.
 @MainActor
 final class PinTierPolicyTests: XCTestCase {
-    /// A custom tier made on the desktop, and a plugin's (a Virtual Teammate's) tier.
+    /// A custom tier made on the desktop, and a plugin's tier.
     private let later = FocusTierInfo(id: "ct_later", label: "Later")
     private let teammate = FocusTierInfo(id: "ct_vt0001", label: "Review bot")
 

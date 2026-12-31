@@ -6,7 +6,7 @@ import SwiftUI
 /// header. A routine is one line (dot, name, how often and when next, switch);
 /// tapping it opens its details: when it runs, its task, what it sends, its
 /// history, and Run Now, Edit and Delete. "+" creates one that runs in Walnut
-/// (2026-11-04: the phone does what the console's row does, RoutineEditor.swift).
+/// (the phone does what the console's row does, RoutineEditor.swift).
 ///
 /// The opened details are a list row of their own under the routine's line, so
 /// opening inserts a row instead of growing one: a growing cell clipped the top
@@ -518,8 +518,8 @@ struct RoutinesView: View {
                         .font(.body)
                         .foregroundStyle(job.enabled ? Color.primary : Theme.secondaryOnCard)
                         // Two lines (four at accessibility sizes), open or closed: one line
-                        // beside the chevron cut "Slack channel: new mentions" to "mentio…",
-                        // and a limit lifted on open pushed the line under it down 22pt (QA).
+                        // beside the chevron cuts "Village library: shelf labels" to "shelf lab…",
+                        // and a limit lifted on open pushes the line under it down.
                         .lineLimit(ax ? 4 : 2)
                         .fixedSize(horizontal: false, vertical: true)
                     timingLine(job, health)

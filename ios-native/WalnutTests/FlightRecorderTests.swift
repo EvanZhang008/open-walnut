@@ -7,11 +7,9 @@ import zlib
 /// NOT `NSData.decompressed(using: .zlib)`: that decoder expects a zlib
 /// wrapper, and `Gzip.compress` deliberately emits GZIP framing (that mismatch
 /// is the whole reason Gzip.swift exists rather than calling Foundation). Using
-/// it here failed with NSCocoaErrorDomain 5377 against a byte-perfect gzip
-/// stream — verified independently with `gunzip -t` and Python's gzip module —
-/// i.e. the test was wrong, not the product. This inflater asks zlib for the
-/// same `15 + 16` gzip-aware window the compressor used, so a failure here is a
-/// real framing bug.
+/// it here fails with NSCocoaErrorDomain 5377 even against a valid gzip stream.
+/// This inflater asks zlib for the same `15 + 16` gzip-aware window the
+/// compressor used, so a failure here is a real framing bug.
 private func gunzip(_ data: Data) -> Data? {
     guard !data.isEmpty else { return nil }
     var stream = z_stream()
@@ -144,7 +142,7 @@ final class FlightRecorderTests: XCTestCase {
             ClientLogWire.encodeLine(ts: "t2", level: "debug", subsystem: "heartbeat",
                                      message: "state", seq: 2, meta: nil),
         ]
-        for name in [#"Evan's iPhone"#, #"a "quoted" phone"#, "phone 📱", "back\\slash"] {
+        for name in [#"Alice's iPhone"#, #"a "quoted" phone"#, "phone 📱", "back\\slash"] {
             let body = ClientLogWire.encodeBody(
                 lines: lines, device: name, appVersion: "1.0.0 (36)", os: "iOS 26"
             )

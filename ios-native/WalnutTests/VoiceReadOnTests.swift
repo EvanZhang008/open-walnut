@@ -6,7 +6,7 @@ import XCTest
 @MainActor
 final class VoiceReadOnTests: XCTestCase {
     private var tempDir: URL!
-    private let answer = "The lights are on. The heating is set to come on at seven. The door is shut, and nobody is home yet."
+    private let answer = "The labels are on. The lantern is set to come on at seven. The roof is shut, and no paint is on yet."
 
     override func setUp() async throws {
         try await super.setUp()
@@ -58,7 +58,7 @@ final class VoiceReadOnTests: XCTestCase {
         XCTAssertEqual(p.room.said.count, 2)
         let rest = p.room.said.last ?? ""
         XCTAssertTrue(rest != answer && answer.hasSuffix(rest), "it did not go on where it was: \(rest)")
-        XCTAssertTrue(["The heating", "The door"].contains { rest.hasPrefix($0) }, "not from the start of a sentence: \(rest)")
+        XCTAssertTrue(["The lantern", "The roof"].contains { rest.hasPrefix($0) }, "not from the start of a sentence: \(rest)")
         await waitUntil("read to its end") { !p.voice.speaker.isSpeaking }
         XCTAssertEqual(p.voice.speaker.reading?.isDone, true)
         await waitUntil("listening again") { p.voice.phase == .listening }
@@ -219,15 +219,15 @@ final class VoiceReadOnTests: XCTestCase {
     }
 
     func testWhatTheSessionWroteDuringTheSoundIsReadAfterIt() async {
-        let first = "The lights are on. The heating is set to come on at seven. "
+        let first = "The labels are on. The lantern is set to come on at seven. "
         let p = await soundOverTheAnswer(hears: "", written: first)
         defer { p.end() }
-        p.writes(first + "The door is shut")
+        p.writes(first + "The roof is shut")
         // A tool call: the page begins a new part.
         p.writes("Now the garden. It is dry. ")
         await waitUntil("the new part") { p.room.said.contains { $0.contains("It is dry") } }
         let all = p.room.said.joined(separator: "|")
-        let door = all.range(of: "The door is shut"), garden = all.range(of: "Now the garden")
+        let door = all.range(of: "The roof is shut"), garden = all.range(of: "Now the garden")
         XCTAssertNotNil(door, "the end of the part before was never said: \(all)")
         XCTAssertNotNil(garden, "the new part lost its opening: \(all)")
         if let door, let garden { XCTAssertLessThan(door.lowerBound, garden.lowerBound) }
@@ -235,16 +235,16 @@ final class VoiceReadOnTests: XCTestCase {
     }
 
     func testATurnThatEndedDuringTheSoundIsReadToItsEndOnce() async {
-        let first = "The lights are on. The heating is set to come on at seven. "
+        let first = "The labels are on. The lantern is set to come on at seven. "
         let p = await soundOverTheAnswer(hears: "", written: first)
         defer { p.end() }
-        p.writes(first + "The door is shut.")
+        p.writes(first + "The roof is shut.")
         p.writes("Now the garden. It is dry.")
-        p.answer(first + "The door is shut.", then: "Now the garden. It is dry.")
+        p.answer(first + "The roof is shut.", then: "Now the garden. It is dry.")
         await waitUntil("the last words") { p.room.said.contains { $0.contains("It is dry") } }
         await waitUntil("read to its end") { p.voice.phase == .listening }
         let all = p.room.said.joined(separator: "|")
-        for once in ["The lights are on", "The door is shut", "Now the garden", "It is dry"] {
+        for once in ["The labels are on", "The roof is shut", "Now the garden", "It is dry"] {
             XCTAssertEqual(all.components(separatedBy: once).count - 1, 1, "\(once): \(all)")
         }
         XCTAssertEqual(p.cuts, [])

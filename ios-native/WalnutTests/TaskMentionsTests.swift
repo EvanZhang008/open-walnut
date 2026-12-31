@@ -141,7 +141,7 @@ final class TaskMentionsTests: XCTestCase {
         let short = MarkdownParser.inline("task mab115cd is done")
         XCTAssertEqual(plain(short), "task Ship the release notes is done")
         XCTAssertEqual(taskLinks(short).map { $0.id }, [Self.releaseID])
-        let uuidHead = MarkdownParser.inline("synced ab0020cd and ab0020cd-c19a")
+        let uuidHead = MarkdownParser.inline("synced ab0020cd and ab0020cd-1111")
         XCTAssertEqual(plain(uuidHead), "synced Synced from the calendar and Synced from the calendar")
         XCTAssertEqual(taskLinks(uuidHead).map { $0.id }, [Self.syncedID, Self.syncedID])
         let full = MarkdownParser.inline("synced \(Self.syncedID).")

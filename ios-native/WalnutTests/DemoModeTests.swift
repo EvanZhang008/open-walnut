@@ -18,9 +18,9 @@ final class DemoModeTests: XCTestCase {
     override func setUp() async throws {
         // The host app runs beside these tests: its task store's events feed, pointed
         // at the test blackhole, retries on a backoff clock, and a retry that lands
-        // inside a test is a "blocked" request this suite did not make (it failed
-        // `testEveryRouteTheAppCallsHasAnAnswer` twice running on 2026-10-08). The
-        // host's connections stay down for the whole class (`tearDown()` below).
+        // inside a test is a "blocked" request this suite did not make, which fails
+        // `testEveryRouteTheAppCallsHasAnAnswer`. The host's connections stay down
+        // for the whole class (`tearDown()` below).
         LifecycleHub.shared.teardownAll()
         savedURL = AppConfig.processServerURLOverride
         savedToken = AppConfig.processTokenOverride
@@ -197,8 +197,8 @@ final class DemoModeTests: XCTestCase {
         try await api.deleteNote(path: "Inbox/Route check.md")
         _ = try await api.searchNotes(query: "kitchen")
         _ = try await api.favoriteNotes()
-        _ = try await api.addFavoriteNote(path: "Travel/Coast trip.md")
-        _ = try await api.removeFavoriteNote(path: "Travel/Coast trip.md")
+        _ = try await api.addFavoriteNote(path: "Pebble/Release 2.4 plan.md")
+        _ = try await api.removeFavoriteNote(path: "Pebble/Release 2.4 plan.md")
         _ = try await api.uploadAttachment(notePath: "Inbox.md", data: DemoImage.png, mediaType: "image/png")
 
         // Inbox.

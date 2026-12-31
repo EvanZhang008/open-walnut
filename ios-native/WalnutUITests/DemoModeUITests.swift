@@ -293,7 +293,7 @@ final class DemoModeUITests: XCTestCase {
             XCTAssertFalse(app.buttons[retired].exists)
         }
         XCTAssertTrue(app.buttons["Satellite"].firstMatch.exists)
-        XCTAssertTrue(app.buttons["Virtual Teammate"].firstMatch.exists)
+        XCTAssertTrue(app.buttons["Library Returns"].firstMatch.exists)
         app.buttons["Focus"].firstMatch.tap()
         var observedTier: String?
         for _ in 0..<30 {
@@ -353,7 +353,7 @@ final class DemoModeUITests: XCTestCase {
         }
         XCTAssertFalse(afterUnpin["pinned"] as? Bool ?? false, "a second tap must persist the unpin")
         pin.tap()
-        let custom = app.buttons["Virtual Teammate"].firstMatch
+        let custom = app.buttons["Library Returns"].firstMatch
         XCTAssertTrue(custom.waitForExistence(timeout: 5), "a custom group belongs in Pin")
         for retired in ["Not pinned", "Unpin", "Parked"] {
             XCTAssertFalse(app.buttons[retired].exists, "Pin offers a retired action: \(retired)")
@@ -365,8 +365,8 @@ final class DemoModeUITests: XCTestCase {
         menuShot.lifetime = .keepAlways
         add(menuShot)
         custom.tap()
-        XCTAssertTrue(waitToMatch(pin, NSPredicate(format: "label CONTAINS %@", "Virtual Teammate"), timeout: 10),
-                      "the pin did not read Virtual Teammate after the custom group was chosen")
+        XCTAssertTrue(waitToMatch(pin, NSPredicate(format: "label CONTAINS %@", "Library Returns"), timeout: 10),
+                      "the pin did not read Library Returns after the custom group was chosen")
         func waitForStoredPin(_ pinned: Bool, tier: String? = nil) async throws {
             var state = try await storedTask()
             for _ in 0..<30 {
@@ -386,8 +386,8 @@ final class DemoModeUITests: XCTestCase {
         try await waitForStoredPin(false)
         pin.tap()
         custom.tap()
-        XCTAssertTrue(waitToMatch(pin, NSPredicate(format: "label CONTAINS %@", "Virtual Teammate"), timeout: 10),
-                      "the pin did not read Virtual Teammate again")
+        XCTAssertTrue(waitToMatch(pin, NSPredicate(format: "label CONTAINS %@", "Library Returns"), timeout: 10),
+                      "the pin did not read Library Returns again")
         try await waitForStoredPin(true, tier: customId)
         sheet.buttons["Done"].tap()
         let customChip = app.buttons["board.chip.\(customId)"]
@@ -399,7 +399,7 @@ final class DemoModeUITests: XCTestCase {
         app.buttons["Details, dates & priority"].tap()
         XCTAssertTrue(sheet.waitForExistence(timeout: 10))
         XCTAssertTrue(pin.label.hasPrefix("Pin"))
-        XCTAssertTrue(pin.label.contains("Virtual Teammate"))
+        XCTAssertTrue(pin.label.contains("Library Returns"))
         let savedShot = XCTAttachment(screenshot: app.screenshot())
         savedShot.name = "pin-custom-group-saved"
         savedShot.lifetime = .keepAlways
@@ -421,7 +421,7 @@ final class DemoModeUITests: XCTestCase {
         let offlinePin = offline.buttons["task.prop.board"]
         XCTAssertTrue(offlinePin.waitForExistence(timeout: 10))
         XCTAssertTrue(waitForLabelMatching(offlinePin) { $0.hasPrefix("Pin") })
-        XCTAssertTrue(waitForLabelMatching(offlinePin) { $0.contains("Virtual Teammate") }, "offline cache lost the custom placement")
+        XCTAssertTrue(waitForLabelMatching(offlinePin) { $0.contains("Library Returns") }, "offline cache lost the custom placement")
         let offlineShot = XCTAttachment(screenshot: offline.screenshot())
         offlineShot.name = "pin-offline-reopened"
         offlineShot.lifetime = .keepAlways
@@ -550,8 +550,8 @@ final class DemoModeUITests: XCTestCase {
         openBoard(app)
 
         // "Localize the settings screen" is the first Satellite row. It was pinned
-        // after "Write release notes for 2.4" and before "Get three quotes for the
-        // kitchen counters", the last two Focus rows, so in Focus it sits between them.
+        // after "Write release notes for 2.4" and before the sample row matched by
+        // `below`, the last two Focus rows, so in Focus it sits between them.
         func row(_ title: String) -> XCUIElement {
             app.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] %@", title)).firstMatch
         }

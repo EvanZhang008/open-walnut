@@ -2,10 +2,9 @@ import XCTest
 
 /// An Org node's chat the phone already holds opens on the tap in the drawer, before the server
 /// answers the read of the node's record (`GET /api/v1/tasks/<id>`, which names its newest chat).
-/// 2026-12-20, build 303 on the owner's phone: a VP's chat came up 0.6 to 1.6 s after the tap in
-/// the drawer, the time of that read, though the phone held the chat and drew its rows 0.1 s after
-/// the page was up. The fixture holds that read for the whole open, so the chat that comes up came
-/// from the phone alone.
+/// Waiting for that read would delay the chat by a full network round trip, though the phone holds
+/// the chat and can draw its rows at once. The fixture holds that read for the whole open, so the
+/// chat that comes up came from the phone alone.
 ///
 /// Paired to `ChatPlaceFixtureServer` with `OrgThreadsFixture` (a loopback server this runner
 /// hosts: no Walnut, nobody's data). Nothing here sends a message.

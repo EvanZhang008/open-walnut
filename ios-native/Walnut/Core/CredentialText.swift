@@ -1,8 +1,8 @@
 import Foundation
 
 /// The phone's copy of the credential rule (src/core/credential-text.ts): a code or a password never
-/// reaches a title, a preview, a quote or a receipt the app cuts from a message itself (2026-12-06:
-/// a message opened with a one-time code, and its stand-in title carried the code into a receipt).
+/// reaches a title, a preview, a quote or a receipt the app cuts from a message itself. A message can
+/// open with a one-time code, and a stand-in title cut from it would carry the code into a receipt.
 /// The message itself is never changed; only the shorter text cut from it is.
 ///
 /// Both rules answer the same cases: tests/fixtures/credential-text-cases.json, read by
@@ -375,7 +375,7 @@ enum CredentialText {
 
     /// A value one step away from its name: right after it with no glue (`use password hunter2 for the
     /// wifi`), or after the first "is", "was" or colon within `nearWords` words of it (`the pin code for
-    /// the door is 4821`). Only a value with a digit counts (nearValue), and for `code` and `pin` only a
+    /// the lighthouse model is 0000`). Only a value with a digit counts (nearValue), and for `code` and `pin` only a
     /// code's shape.
     private static func maskNear(_ line: String) -> String {
         if !has(#"[0-9]"#, line) { return line }

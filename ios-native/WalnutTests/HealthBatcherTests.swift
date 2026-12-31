@@ -6,13 +6,13 @@ import XCTest
 final class HealthBatcherTests: XCTestCase {
     private let header = try! JSONEncoder().encode(HealthSyncHeader(
         spec: .testRaw("sleep"), storeId: "hs-1",
-        device: .init(installId: "abc", model: "iPhone17,1", os: "iOS 26.0"), tz: "America/New_York"
+        device: .init(installId: "abc", model: "iPhone0,0", os: "iOS 26.0"), tz: "Etc/UTC"
     ))
 
     private func items(_ count: Int, padding: Int = 0) -> [Data] {
         (0..<count).map { i in
             HealthBatcher.encode([HealthWireSample(
-                uuid: "U\(i)", start: "2026-09-20T23:00:00-04:00", end: "2026-09-20T23:05:00-04:00", code: 3,
+                uuid: "U\(i)", start: "2030-01-01T00:00:00+00:00", end: "2030-01-01T01:00:00+00:00", code: 3,
                 source: HealthWireSource(bundleId: "com.apple.health.test", name: String(repeating: "w", count: padding))
             )])[0]
         }
@@ -87,7 +87,7 @@ final class HealthBatcherTests: XCTestCase {
         let generic = try JSONEncoder().encode(HealthSyncHeader(
             spec: .testBuckets("q.FlightsClimbed", generic: true), storeId: nil, device: nil, tz: "UTC"
         ))
-        let bucket = HealthBatcher.encode([HealthWireBucket(start: "2026-09-20T00:00:00+00:00", intervalSec: 86_400, sum: 12)])
+        let bucket = HealthBatcher.encode([HealthWireBucket(start: "2030-01-01T00:00:00+00:00", intervalSec: 86_400, sum: 12)])
         let body = try decode(HealthBatcher.batches(header: generic, itemsKey: "buckets", items: bucket, deleted: [])[0])
         XCTAssertEqual(body["kind"] as? String, "buckets")
         XCTAssertEqual(body["metric"] as? String, "q.FlightsClimbed")

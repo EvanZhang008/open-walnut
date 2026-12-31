@@ -342,10 +342,10 @@ final class Wave2ContractTests: XCTestCase {
               "kind": "tool", "detail": "ls docs/", "inputPreview": "ls -la docs/" },
             { "role": "assistant", "text": "Weighing two options",
               "timestamp": "2026-09-08T04:00:01Z", "kind": "thinking",
-              "thinkingText": "the kubelet log before the chart" } ] }
+              "thinkingText": "the seed list before the beds" } ] }
         """)
         XCTAssertEqual(rich.messages[0].inputPreview, "ls -la docs/")
-        XCTAssertEqual(rich.messages[1].thinkingText, "the kubelet log before the chart")
+        XCTAssertEqual(rich.messages[1].thinkingText, "the seed list before the beds")
         let slim = try decode(SessionTranscript.self, """
         { "sessionId": "s-1", "exportedAt": "2026-09-08T04:00:00Z", "truncated": false,
           "messages": [ { "role": "assistant", "text": "Bash",

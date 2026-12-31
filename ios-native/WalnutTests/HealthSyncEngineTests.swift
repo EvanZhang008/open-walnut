@@ -649,7 +649,7 @@ final class HealthSyncEngineTests: XCTestCase {
         let one = HealthCharacteristicKey.uuid(name: "DateOfBirth", code: 19_000_101, salt: a)
         XCTAssertEqual(one, HealthCharacteristicKey.uuid(name: "DateOfBirth", code: 19_000_101, salt: a))
         XCTAssertNotEqual(one, HealthCharacteristicKey.uuid(name: "DateOfBirth", code: 19_000_101, salt: b))
-        XCTAssertNotEqual(one, HealthCharacteristicKey.uuid(name: "DateOfBirth", code: 19_000_101, salt: a))
+        XCTAssertNotEqual(one, HealthCharacteristicKey.uuid(name: "DateOfBirth", code: 19_000_102, salt: a))
         XCTAssertEqual(one.count, "char-dateofbirth-h".count + 32)
         XCTAssertTrue(HealthCharacteristicKey.isLegacy("char-dateofbirth-19000101", name: "DateOfBirth"))
         XCTAssertFalse(HealthCharacteristicKey.isLegacy(one, name: "DateOfBirth"))

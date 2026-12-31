@@ -31,7 +31,7 @@ final class PlacesDemoRoutesTests: XCTestCase {
         XCTAssertEqual(empty.recording, false)
 
         let record = PlaceVisitRecord(id: "v-1", arrival: Date(timeIntervalSince1970: 1_790_000_000), departure: nil,
-                                      latitude: 38.7, longitude: -9.1, accuracyM: 30, timeZoneId: "UTC",
+                                      latitude: 10.0, longitude: -30.0, accuracyM: 30, timeZoneId: "UTC",
                                       recordedAt: Date())
         let body = PlacesSyncEngine.body([record], zone: "UTC", state: PlacesPhoneState(enabled: true, access: .always))
         guard case .ok(let result) = try await transport.placesSync(body: body, timeout: 30) else {

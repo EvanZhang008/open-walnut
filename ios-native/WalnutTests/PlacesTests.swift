@@ -6,7 +6,7 @@ import XCTest
 /// wire body, the sync's honesty (a visit leaves the queue only on a 200 for
 /// its current version), and when the in-chat offer appears. Invented places.
 final class PlacesTests: XCTestCase {
-    private let zone = TimeZone(identifier: "Europe/Lisbon")!
+    private let zone = TimeZone(identifier: "Etc/GMT-1")!
     private let t0 = Date(timeIntervalSince1970: 1_790_000_000)
 
     private func event(arrival: Date?, departure: Date?, lat: Double = 10.5, lon: Double = -30.5) -> PlaceVisitEvent {
@@ -31,7 +31,7 @@ final class PlacesTests: XCTestCase {
         XCTAssertEqual(second.id, first.id)
         XCTAssertEqual(second.version, 2)
         XCTAssertEqual(q.read().visits.count, 1)
-        XCTAssertEqual(q.read().visits[0].timeZoneId, "Europe/Lisbon")
+        XCTAssertEqual(q.read().visits[0].timeZoneId, "Etc/GMT-1")
         // The same delivery again changes nothing.
         let again = q.record(event(arrival: t0, departure: t0.addingTimeInterval(3600)), timeZone: zone)!
         XCTAssertEqual(again.version, 2)
@@ -145,11 +145,11 @@ final class PlacesTests: XCTestCase {
 
     func testBodyCarriesLocalTimesStateAndOnlyKnownFields() throws {
         var v = PlaceVisitRecord(id: "v-1", arrival: t0, departure: nil, latitude: 10.0, longitude: -30.0, accuracyM: 10.06,
-                                 timeZoneId: "Europe/Lisbon", recordedAt: t0)
+                                 timeZoneId: "Etc/GMT-1", recordedAt: t0)
         v.name = "Seed Garden"
-        let data = PlacesSyncEngine.body([v], zone: "Europe/Lisbon", state: PlacesPhoneState(enabled: true, access: .whenInUse))
+        let data = PlacesSyncEngine.body([v], zone: "Etc/GMT-1", state: PlacesPhoneState(enabled: true, access: .whenInUse))
         let object = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
-        XCTAssertEqual(object["tz"] as? String, "Europe/Lisbon")
+        XCTAssertEqual(object["tz"] as? String, "Etc/GMT-1")
         XCTAssertEqual(object["state"] as? [String: AnyHashable], ["enabled": true, "access": "when_in_use"])
         let item = try XCTUnwrap((object["visits"] as? [[String: Any]])?.first)
         XCTAssertEqual(item["arrival"] as? String, HealthWireTime.iso(t0, in: zone))

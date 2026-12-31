@@ -5,12 +5,11 @@ import Foundation
 /// one of the four views filters IDENTICALLY (a filter that only bit the month
 /// grid would be worse than no filter).
 ///
-/// Why this exists: the real store here carries 2,719 open tasks across 23
-/// projects, of which ~39 have any date at all. Before this, every dated task
-/// from every project landed in one band with no way to narrow it.
-/// The measured shape also decides the UI:
-/// project is the axis worth filtering (23 values), and "tasks vs device
-/// events" is the other real split.
+/// Why this exists: a store can hold many open tasks across many projects, with
+/// only a few of them dated. Without a filter, every dated task from every
+/// project lands in one band with no way to narrow it.
+/// That shape also decides the UI: project is the axis worth filtering, and
+/// "tasks vs device events" is the other useful split.
 struct CalendarFilter: Equatable, Codable {
     /// Projects to show. EMPTY = show every project (the default) — an empty
     /// set deliberately means "no restriction", not "show nothing", so a fresh
@@ -72,8 +71,8 @@ struct CalendarFilter: Equatable, Codable {
     /// already selects (so a selected project can always be deselected, even
     /// after its last dated task moved). Sorted A→Z with Inbox first.
     ///
-    /// Scoped to DATED tasks on purpose: 23 projects exist but most never touch
-    /// the calendar, and a picker listing them all would be noise.
+    /// Scoped to DATED tasks on purpose: many projects never touch the calendar,
+    /// and a picker listing them all would be noise.
     static func selectableProjects(
         from tasks: [WalnutTask], selected: Set<String>
     ) -> [String] {

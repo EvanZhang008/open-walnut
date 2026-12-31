@@ -113,7 +113,7 @@ final class ThreadDecisionStaysUITests: ThreadStagesUITestCase {
         shot("2a-2-asked-on-the-second-card")
         try picks("Wire", on: picked, data, to: "after-his-pick")
         shot("2a-3-after-his-pick")
-        let there = #"Reason: You answered this on "Spring budget": Wire."#
+        let there = #"Reason: You answered this on "Spring planting": Wire."#
         asksNoMore(other, "after his pick", data)
         brings(other, from: "finished")
         shot("2a-4-the-first-card-after-his-pick")

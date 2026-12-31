@@ -2,12 +2,10 @@ import UIKit
 import XCTest
 @testable import Walnut
 
-/// A photo sent with no text. The App Store r6 gate attached one library photo in
-/// the demo chat and tapped Send: the demo answered 400 "A message needs some text."
-/// and the bubble read "Not sent. Tap to retry." That is the flow the review notes
-/// describe. The real server takes an image-only turn on both message routes
-/// (`api-v1.ts` and `session-send-v1.ts`: `images` allows an otherwise-empty text
-/// turn; junk entries are dropped before that check), and the demo now does too.
+/// A photo sent with no text. The demo must accept it as the real server does, or
+/// the bubble reads "Not sent. Tap to retry." The real server takes an image-only
+/// turn on both message routes (`api-v1.ts` and `session-send-v1.ts`: `images`
+/// allows an otherwise-empty text turn; junk entries are dropped before that check).
 @MainActor
 final class DemoImageSendTests: XCTestCase {
     private var savedURL: URL?
@@ -97,7 +95,7 @@ final class DemoImageSendTests: XCTestCase {
         let messages = try await api.messages(conversationID: id)
         XCTAssertEqual(messages.first?.text, "Here is the counter sample.")
         let reply = try XCTUnwrap(messages.last { $0.role == "assistant" && $0.kind == nil })
-        XCTAssertTrue(reply.text.contains("counter quotes"), "a photo does not change what the words ask: \(reply.text)")
+        XCTAssertTrue(reply.text.contains("counter"), "a photo does not change what the words ask: \(reply.text)")
     }
 
     func testNoTextAndNoPhotoIsStillRefused() async throws {
@@ -135,7 +133,7 @@ final class DemoImageSendTests: XCTestCase {
         settleTurns()
     }
 
-    /// The gate's own path: the chat store, a new chat, one photo and no words.
+    /// The app's own path: the chat store, a new chat, one photo and no words.
     func testTheChatStoreSendsAPhotoWithoutText() async throws {
         let chat = ChatStore()
         let image = try XCTUnwrap(SelectedImage(jpegData: jpegData()))

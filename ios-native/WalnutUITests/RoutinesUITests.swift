@@ -124,7 +124,7 @@ final class RoutinesUITests: XCTestCase {
         reveal(app, element(app, "routines.group.global"), up: true)
 
         // Global first, then the projects by name.
-        let order = ["routines.group.global", "routines.group.project:Acme", "routines.group.project:Home Ops"]
+        let order = ["routines.group.global", "routines.group.project:Acme", "routines.group.project:Home Garden"]
         var previous: XCUIElement?
         for id in order {
             let header = element(app, id)
@@ -136,7 +136,7 @@ final class RoutinesUITests: XCTestCase {
             }
             previous = header
         }
-        XCTAssertTrue(element(app, "routines.group.project:Home Ops").label.contains("1 failing"))
+        XCTAssertTrue(element(app, "routines.group.project:Home Garden").label.contains("1 failing"))
 
         // The failing routine leads its section.
         let failing = element(app, "routines.row.r-router")
@@ -144,19 +144,19 @@ final class RoutinesUITests: XCTestCase {
         reveal(app, failing)
         XCTAssertTrue(failing.exists)
         reveal(app, calm)
-        XCTAssertLessThan(failing.frame.minY, calm.frame.minY, "the failing routine is not first in Home Ops")
+        XCTAssertLessThan(failing.frame.minY, calm.frame.minY, "the failing routine is not first in Home Garden")
 
         // One line until opened; opened, it shows its task, its error and its actions.
         XCTAssertFalse(app.buttons["routines.run.r-router"].exists, "actions show before the row is opened")
         failing.tap()
         let run = app.buttons["routines.run.r-router"]
         XCTAssertTrue(run.waitForExistence(timeout: 5), "the row did not open")
-        XCTAssertTrue(app.staticTexts["Home Ops watcher"].waitForExistence(timeout: 5), "the opened row does not name its task")
+        XCTAssertTrue(app.staticTexts["Home Garden watcher"].waitForExistence(timeout: 5), "the opened row does not name its task")
         // The error names the task by its title, and says what to do about a done task.
         let error = element(app, "routines.error.r-router")
         XCTAssertTrue(error.exists, "the opened row does not show the error")
-        XCTAssertEqual(error.label, "Its task \"Home Ops watcher\" is complete, so its last run went nowhere.")
-        XCTAssertFalse(error.label.contains("t-home-ops"), "the raw task id is shown: \(error.label)")
+        XCTAssertEqual(error.label, "Its task \"Home Garden watcher\" is complete, so its last run went nowhere.")
+        XCTAssertFalse(error.label.contains("t-home-garden"), "the raw task id is shown: \(error.label)")
         XCTAssertEqual(element(app, "routines.errorNext.r-router").label, "Point it at an open task with Edit, or turn it off.")
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Every hour\nNext run")).firstMatch.exists,
                       "the opened row does not say when it runs next")
@@ -197,7 +197,7 @@ final class RoutinesUITests: XCTestCase {
         XCTAssertTrue(openTask.exists, "no Open task on a routine with a task")
         openTask.tap()
         // Its task is asked for and shown over the list.
-        XCTAssertTrue(pollUntil(timeout: 15) { self.store.taskDetails.contains("t-home-ops") },
+        XCTAssertTrue(pollUntil(timeout: 15) { self.store.taskDetails.contains("t-home-garden") },
                       "the routine's task was never asked for")
         settle()
         XCTAssertFalse(openTask.isHittable, "the task sheet did not open over the routine")
@@ -574,8 +574,8 @@ final class RoutinesUITests: XCTestCase {
         let complete = waitToMatch(
             current, NSPredicate(format: "label CONTAINS %@", "complete: change it to an open task"), timeout: 5)
         XCTAssertTrue(complete, "the editor's Task did not say it is complete")
-        XCTAssertTrue(current.label.contains("Home Ops watcher"), current.label)
-        XCTAssertTrue(current.label.contains("Home Ops"), current.label)
+        XCTAssertTrue(current.label.contains("Home Garden watcher"), current.label)
+        XCTAssertTrue(current.label.contains("Home Garden"), current.label)
         // The first screen is the current task and one row: the schedule still shows.
         XCTAssertFalse(element(app, "routines.editor.taskSearch").exists, "the search shows before Change task")
         XCTAssertFalse(element(app, "routines.editor.taskHit.t-router-fw").exists, "a list of tasks before Change task")
@@ -588,7 +588,7 @@ final class RoutinesUITests: XCTestCase {
         // The latest open tasks before anything is typed; a complete one never.
         XCTAssertTrue(element(app, "routines.editor.taskHit.t-router-fw").waitForExistence(timeout: 5), "no open tasks offered")
         XCTAssertFalse(element(app, "routines.editor.taskHit.t-router-old").exists, "a complete task is offered")
-        XCTAssertTrue(store.taskQueries.contains { $0["ids"] == "t-home-ops" }, "the current task was not looked up")
+        XCTAssertTrue(store.taskQueries.contains { $0["ids"] == "t-home-garden" }, "the current task was not looked up")
         settle()
         shot("29-edit-task-section")
 
@@ -633,7 +633,7 @@ final class RoutinesUITests: XCTestCase {
         // No longer failing: the row and the header say so (the box still explains).
         let fixed = element(app, "routines.row.r-router")
         XCTAssertFalse(fixed.label.contains("failed"), fixed.label)
-        XCTAssertFalse(element(app, "routines.group.project:Home Ops").label.contains("failing"), element(app, "routines.group.project:Home Ops").label)
+        XCTAssertFalse(element(app, "routines.group.project:Home Garden").label.contains("failing"), element(app, "routines.group.project:Home Garden").label)
         settle()
         shot("32-task-saved")
     }
@@ -803,10 +803,10 @@ final class RoutinesUITests: XCTestCase {
     func testCronRangesAndStepsRead() throws {
         let app = try launchPaired()
         openRoutines(app)
-        let office = element(app, "routines.row.r-office")
-        reveal(app, office)
-        let officeWords = office.label.replacingOccurrences(of: "\u{202F}", with: " ").replacingOccurrences(of: "\u{00A0}", with: " ")
-        XCTAssertTrue(officeWords.contains("Every 15 min from 9:00 AM to 5:45 PM, weekdays"), office.label)
+        let timers = element(app, "routines.row.r-timers")
+        reveal(app, timers)
+        let timersWords = timers.label.replacingOccurrences(of: "\u{202F}", with: " ").replacingOccurrences(of: "\u{00A0}", with: " ")
+        XCTAssertTrue(timersWords.contains("Every 15 min from 3:00 AM to 8:45 PM, weekdays"), timers.label)
         let water = element(app, "routines.row.r-water")
         XCTAssertTrue(water.label.contains("Every 2 days at 8:30"), water.label)
         let quarter = element(app, "routines.row.r-quarter")
@@ -852,7 +852,7 @@ final class RoutinesUITests: XCTestCase {
         settle()
         shot("23-ax-collapsed")
 
-        let failingHeader = element(app, "routines.group.project:Home Ops")
+        let failingHeader = element(app, "routines.group.project:Home Garden")
         reveal(app, failingHeader)
         XCTAssertTrue(failingHeader.label.contains("1 failing"))
         let failing = element(app, "routines.row.r-router")
@@ -928,7 +928,7 @@ final class RoutinesUITests: XCTestCase {
         XCTAssertEqual(foldedHeader.frame.minX, open.minX, accuracy: 1, "the folded header moved sideways")
         XCTAssertEqual(foldedHeader.frame.minY, open.minY, accuracy: 2, "the folded header moved up or down")
         // A folded group leaves no section's gap before the next header.
-        let next = element(app, "routines.group.project:Home Ops")
+        let next = element(app, "routines.group.project:Home Garden")
         XCTAssertTrue(next.exists)
         XCTAssertLessThan(next.frame.minY - foldedHeader.frame.maxY, 40, "a tall gap under the folded group")
         shot("06-acme-folded")
@@ -977,7 +977,7 @@ final class RoutineFixtures: @unchecked Sendable {
     /// Runs the server took and has not recorded yet, by routine: a run is answered
     /// before it delivers, and its outcome lands on the routine a moment later.
     private var pendingRuns: [String: Double] = [:]
-    /// The tasks a session routine can run in: each project's watcher (Home Ops's is
+    /// The tasks a session routine can run in: each project's watcher (Home Garden's is
     /// complete, which is why its routine fails) and a few more open ones.
     private var tasks: [[String: Any]] = []
 
@@ -1062,8 +1062,9 @@ final class RoutineFixtures: @unchecked Sendable {
             sends: "Summarize the calendar, the tasks due and the new letters in five lines.")
         add("r-pr", "Weekday PR summary", project: nil, schedule: weekdays)
         add("r-break", "Lunch break nudge", project: nil, schedule: hourly)
-        // Crons with ranges and steps, and one with no words: the row must not show them raw.
-        add("r-office", "Oven timer ping", project: nil, schedule: ["kind": "cron", "expr": "*/15 9-17 * * 1-5"])
+        // Invented crons that cover a step, an hour range and a weekday range, and one with no words:
+        // the row must not show them raw.
+        add("r-timers", "Orchard bell chime", project: nil, schedule: ["kind": "cron", "expr": "*/15 3-20 * * 1-5"])
         add("r-water", "Water the balcony plants", project: nil, schedule: ["kind": "cron", "expr": "30 20 */2 * *"])
         add("r-quarter", "Quarterly seed list nudge", project: nil, schedule: ["kind": "cron", "expr": "0 9 1-7 * 1"])
         for (i, name) in ["Customer ticket digest", "Weekly status to the team", "Slack channel: new mentions",
@@ -1071,15 +1072,15 @@ final class RoutineFixtures: @unchecked Sendable {
             add("r-acme-\(i + 1)", name, project: "Acme", schedule: i % 2 == 0 ? every5 : weekdays,
                 enabled: i != 3, state: i == 3 ? ["pausedAtMs": now - 40 * 60_000] : [:])
         }
-        // Home Ops's watcher task is complete: only the router routine still runs in it.
+        // Home Garden's watcher task is complete: only the router routine still runs in it.
         let chores = (id: "t-home-chores", title: "Home chores")
-        add("r-backup", "Backup disk health", project: "Home Ops", schedule: every5, task: chores)
-        add("r-router", "Router uptime check", project: "Home Ops", schedule: hourly,
+        add("r-backup", "Backup disk health", project: "Home Garden", schedule: every5, task: chores)
+        add("r-router", "Router uptime check", project: "Home Garden", schedule: hourly,
             state: ["lastStatus": "error", "lastRunAtMs": now - 20 * 60_000,
-                    "lastError": "target task \(RoutineFixtures.taskId("Home Ops")) is complete; the trigger will not resurrect it"],
+                    "lastError": "target task \(RoutineFixtures.taskId("Home Garden")) is complete; the trigger will not resurrect it"],
             sends: "Ping the router's status page. If it was down in the last hour, say for how long and since when.")
         for name in ["Mail: new newsletter issue", "Model lighthouse clock", "Seed reminder"] {
-            add("r-home-\(name.count)", name, project: "Home Ops", schedule: evening, task: chores)
+            add("r-home-\(name.count)", name, project: "Home Garden", schedule: evening, task: chores)
         }
         for (i, name) in ["Paper of the day", "Spanish practice reminder", "Weekend reading list"].enumerated() {
             add("r-learn-\(i)", name, project: "Learning", schedule: i == 0 ? evening : hourly)
@@ -1118,21 +1119,21 @@ final class RoutineFixtures: @unchecked Sendable {
         }
         jobs = all
         var known: [[String: Any]] = []
-        for project in ["Acme", "Home Ops", "Learning", "Marina", "Studio", "Walnut"] {
+        for project in ["Acme", "Home Garden", "Learning", "Marina", "Studio", "Walnut"] {
             known.append(["id": RoutineFixtures.taskId(project), "title": "\(project) watcher", "project": project,
-                          "phase": project == "Home Ops" ? "COMPLETE" : "IN_PROGRESS"])
+                          "phase": project == "Home Garden" ? "COMPLETE" : "IN_PROGRESS"])
         }
         known += [
-            ["id": "t-home-chores", "title": "Home chores", "project": "Home Ops", "phase": "IN_PROGRESS"],
-            ["id": "t-router-fw", "title": "Router firmware upgrade", "project": "Home Ops", "phase": "IN_PROGRESS"],
-            ["id": "t-router-swap", "title": "Replace the hallway router", "project": "Home Ops", "phase": "TODO"],
-            ["id": "t-router-old", "title": "Router reset after the outage", "project": "Home Ops", "phase": "COMPLETE"],
+            ["id": "t-home-chores", "title": "Home chores", "project": "Home Garden", "phase": "IN_PROGRESS"],
+            ["id": "t-router-fw", "title": "Router firmware upgrade", "project": "Home Garden", "phase": "IN_PROGRESS"],
+            ["id": "t-router-swap", "title": "Replace the hallway router", "project": "Home Garden", "phase": "TODO"],
+            ["id": "t-router-old", "title": "Router reset after the outage", "project": "Home Garden", "phase": "COMPLETE"],
             ["id": "t-inbox-shelf", "title": "Sort the bookshelf", "project": "", "phase": "TODO"],
         ]
         tasks = known
     }
 
-    /// A project's watcher task id, as an id looks (no spaces): "t-home-ops".
+    /// A project's watcher task id, as an id looks (no spaces): "t-home-garden".
     static func taskId(_ project: String) -> String {
         "t-" + project.lowercased().replacingOccurrences(of: " ", with: "-")
     }

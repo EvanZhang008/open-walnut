@@ -3,10 +3,9 @@ import XCTest
 @testable import Walnut
 
 /// After Disconnect (or Leave demo) erases the app's data, the app keeps logging
-/// into a fresh log. Those lines must name nothing of the pairing just erased
-/// (App Store gate, 2026-10-01): the unregister result carried a 12-character
-/// push token prefix, and the heartbeat kept the old screen name, crumb trail
-/// and main-thread work trail.
+/// into a fresh log. Those lines must name nothing of the pairing just erased:
+/// the unregister result carries no push token prefix, and the heartbeat keeps
+/// no old screen name, crumb trail or main-thread work trail.
 @MainActor
 final class PostEraseLogTests: XCTestCase {
     override func tearDown() async throws {
@@ -18,11 +17,11 @@ final class PostEraseLogTests: XCTestCase {
         context.setScreen("tasks")
         context.setScreen("session:s-crash1")
         context.note("send", 42)
-        context.setHistoryRows(549, on: .session("s-crash1"))
+        context.setHistoryRows(500, on: .session("s-crash1"))
         context.setDraftChars(17)
-        let started = context.beginWork("tasks.loadSessions", count: 549)
+        let started = context.beginWork("tasks.loadSessions", count: 500)
         _ = context.endWork(startedAt: started)
-        _ = context.beginWork("tasks.load", count: 66)
+        _ = context.beginWork("tasks.load", count: 50)
         let before = context.snapshotMeta()
         XCTAssertTrue(before["ctxScreen"]?.contains("s-crash1") == true, "the setup did not take")
 
@@ -41,7 +40,7 @@ final class PostEraseLogTests: XCTestCase {
         XCTAssertEqual(after["ctxRowsOf"], "-")
         XCTAssertEqual(after["ctxDraftChars"], "0")
         for value in after.values {
-            XCTAssertFalse(value.contains("s-crash1") || value.contains("549") || value.contains("tasks."), value)
+            XCTAssertFalse(value.contains("s-crash1") || value.contains("500") || value.contains("tasks."), value)
         }
         // A screen left after the erase does not bring the old one back.
         context.clearScreen("session:s-crash1")
@@ -49,8 +48,8 @@ final class PostEraseLogTests: XCTestCase {
     }
 
     /// The pairing screen that replaces the tab view is the screen while it is
-    /// up. On a real Leave demo the retained tabs ran their appear and leave
-    /// hooks after it had appeared, and the heartbeat kept naming the Inbox.
+    /// up. Retained tabs can run their appear and leave hooks after it has
+    /// appeared, and the heartbeat must not name one of them.
     func testThePairingScreenStaysTheScreenWhileTheTabsGoAway() {
         let context = FreezeContext.shared
         defer { context.clearRoot("setup") }
@@ -95,9 +94,9 @@ final class PostEraseLogTests: XCTestCase {
         return condition()
     }
 
-    /// An image download still running at Disconnect used to finish after the
-    /// erase and leave its response in the HTTP cache (App Store gate,
-    /// 2026-10-02). The erase cancels it, so it never lands.
+    /// An image download still running at Disconnect must not finish after the
+    /// erase and leave its response in the HTTP cache. The erase cancels it, so
+    /// it never lands.
     func testADownloadStillRunningAtTheEraseIsCancelledAndCachesNothing() async throws {
         URLProtocol.registerClass(SlowImageProtocol.self)
         defer { URLProtocol.unregisterClass(SlowImageProtocol.self) }
@@ -121,8 +120,8 @@ final class PostEraseLogTests: XCTestCase {
         XCTAssertTrue(finished)
         XCTAssertEqual(outcome.error?.code, .cancelled, "the download was not cancelled by the erase")
         // The session calls the loader's stopLoading on its own thread, and may do so after it
-        // handed the cancellation to the completion (CI 2026-12-06: the error read cancelled and
-        // `stopped` was still false that instant), so the stop is waited for, not read at once.
+        // handed the cancellation to the completion (`stopped` can still be false when the error
+        // already reads cancelled), so the stop is waited for, not read at once.
         let stopped = await waitFor(3) { SlowImageProtocol.stopped }
         XCTAssertTrue(stopped, "the cancelled download's loader was never stopped")
         // Past the moment the stub would have answered: still nothing cached.
@@ -131,10 +130,10 @@ final class PostEraseLogTests: XCTestCase {
     }
 
     /// A response written just after the erase (a transfer that finished as it
-    /// was cancelled) does not outlive it. On the iOS 26.2 simulator no removal took one out
-    /// of the shared cache's memory once it had been there 300 ms or more, so this failed 18
-    /// runs in 30 until the shared cache kept nothing (`AppHTTP.keepNoSharedCache`); the erase's
-    /// passes themselves are checked on a cache of its own (the purge test below).
+    /// was cancelled) does not outlive it. On the iOS 26.2 simulator a removal may not take one
+    /// out of the shared cache's memory once it has been there a moment, so the shared cache
+    /// keeps nothing (`AppHTTP.keepNoSharedCache`); the erase's passes themselves are checked
+    /// on a cache of its own (the purge test below).
     func testAResponseCachedJustAfterTheEraseIsClearedToo() async throws {
         let url = URL(string: "https://late.walnut.invalid/api/v1/tasks?probe=\(UUID().uuidString)")!
         try erase()
@@ -181,8 +180,8 @@ final class PostEraseLogTests: XCTestCase {
 
         LocalDataReset.purgeHTTPCache(cache)
         // What it held on disk is gone. The same object's memory copy is not checked: iOS 26.0
-        // still answered from it 10 s after every removal call (2026-11-16 lane B), which is
-        // why the app keeps no HTTP cache at all (testTheAppsSessionsKeepNoHTTPCache).
+        // can still answer from it well after every removal call, which is why the app keeps
+        // no HTTP cache at all (testTheAppsSessionsKeepNoHTTPCache).
         let erased = await waitFor(10) { !onDisk(before) }
         XCTAssertTrue(erased, "the purge left a response on disk")
         XCTAssertEqual(cache.memoryCapacity, 4 << 20, "the purge shrank the cache for good")
@@ -214,7 +213,7 @@ final class PostEraseLogTests: XCTestCase {
 
         XCTAssertEqual(PushRegistration.unregisterOutcome(.failure(APIError.cancelled)).meta, ["error": "cancelled"])
         XCTAssertEqual(PushRegistration.unregisterOutcome(.failure(CancellationError())).meta, ["error": "cancelled"])
-        let server = APIError.server(status: 500, code: "x", message: "token 61d9d74bfddc at \(failingURL)",
+        let server = APIError.server(status: 500, code: "x", message: "token 0000aaaa1111 at \(failingURL)",
                                      serverHash: nil, serverContent: nil)
         XCTAssertEqual(PushRegistration.unregisterOutcome(.failure(server)).meta, ["error": "http 500"])
         for outcome in [success, unreachable] {
