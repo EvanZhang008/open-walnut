@@ -44,6 +44,8 @@ async function answer(req: Request, res: Response, next: NextFunction, work: () 
   } catch (err) {
     if (err instanceof HostExecError) {
       // The same final answer again (a poll of a gone id, a busy call asked again): logged at info (handled-failure.ts).
+      const b = (req.body ?? {}) as Record<string, unknown>
+      await (await import('../../core/pods/resting.js')).notePodAtRest(err, [b.from_host, b.to_host])
       markHostRefusalRepeat(req, res, err)
       res.status(err.status).json({ error: err.message, code: err.code, ...err.data })
       return

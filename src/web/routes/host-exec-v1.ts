@@ -77,6 +77,7 @@ async function answer(req: Request, res: Response, next: NextFunction, work: () 
       const retry = typeof err.data.retry_first_ms === 'number' ? err.data.retry_first_ms : err.data.retry_after_ms
       if (typeof retry === 'number') res.set('Retry-After', String(Math.ceil(retry / 1000)))
       // The same final answer again (a poll of a gone id, a busy call asked again): logged at info (handled-failure.ts).
+      await (await import('../../core/pods/resting.js')).notePodAtRest(err, [asked])
       markHostRefusalRepeat(req, res, err)
       res.status(err.status).json({ error: err.message, code: err.code, ...err.data, ...(said ? { note: said } : {}) })
       return

@@ -841,7 +841,7 @@ export async function sleepPod(name: string): Promise<{ state: string }> {
   const b = podBackend(await configNow(), task.pod!.backend)
   const live = !!b && (await podsClient(b).status()).capabilities.includes('live-sleep')
   const why = task.pod!.wants ? 'it is on its way' : await busyReason(name, live)
-  if (why) throw Object.assign(new Error(`It stays awake: ${clause(why)}.`), { statusCode: 409 })
+  if (why) throw Object.assign(new Error(`It stays awake: ${clause(why)}.`), { statusCode: 409, code: 'pod_busy' })
   await sleepPodQuiet(name)
   return { state: (await taskOf(task.id))?.pod?.state === 'awake' ? 'awake' : 'sleeping' }
 }

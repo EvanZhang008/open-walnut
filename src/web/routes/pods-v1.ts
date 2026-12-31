@@ -15,6 +15,7 @@
  */
 import { Router, type NextFunction, type Request, type Response } from 'express'
 import { NeedsLeaderError } from '../../core/replication/needs-leader.js'
+import { markRepeatAnswer } from '../middleware/handled-failure.js'
 import { isFollower } from '../../core/server-role.js'
 import { POD_NAME_RE } from '../../pods/protocol.js'
 
@@ -30,6 +31,8 @@ const handle = (work: Handler) => async (req: Request, res: Response, next: Next
     const e = err as { status?: unknown; statusCode?: unknown; code?: unknown; message?: string }
     const status = typeof e.statusCode === 'number' ? e.statusCode : err instanceof Error && err.name === 'PodsError' && typeof e.status === 'number' ? e.status : 0
     if (status >= 400 && status < 600 && !(err instanceof NeedsLeaderError)) {
+      // An answer and no failure: a caller asks again until the pod rests (2026-12-31: 67 warns in an hour).
+      if (e.code === 'pod_busy') markRepeatAnswer(res)
       res.status(status).json({ error: e.message ?? 'The pod refused', ...(typeof e.code === 'string' ? { code: e.code } : {}) })
       return
     }

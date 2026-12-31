@@ -57,7 +57,7 @@ import { killBypassRefusal } from './host-exec-kill.js'
 export { redact }
 import { GRANT_ID_RE, assertStillGranted, grantFor, isOwnHost, pinnedGrant } from './host-exec-grant.js'
 import { isDaemonDrainRefusal, markNeverTaken, neverTaken } from '../../providers/daemon-drain-resend.js'
-import { HostExecError, callRanOut, callerOf, hostAwayError, hostLostError, hostName, markOddLate, normHost, sayHostUpdating, targetHost, type Caller } from './host-exec-target.js'
+import { HostExecError, callRanOut, callerOf, hostAwayError, hostLostError, hostName, markExpectedRefusal, normHost, sayHostUpdating, targetHost, type Caller } from './host-exec-target.js'
 import { needCapability } from '../../providers/daemon-capability-need.js'
 import { getReconnectCause } from '../../providers/daemon-reconnect-cause.js'
 import { clause } from '../../utils/format.js'
@@ -436,7 +436,7 @@ export async function readJob(conn: HostLink, host: string, taskId: string, para
   } catch (err) {
     if (wait && callRanOut(err)) {
       noteHeldRead(host, wait, sentAt, { ranOutAfterMs: timeoutMs })
-      if (err instanceof HostExecError && err.data.answerLate === true && !answersLateOften(host)) markOddLate(err)
+      if (err instanceof HostExecError && err.data.answerLate === true && !answersLateOften(host)) markExpectedRefusal(err)
     }
     throw err
   } finally {
