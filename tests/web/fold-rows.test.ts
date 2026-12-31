@@ -186,12 +186,13 @@ describe('the rule', () => {
     const read = (text: string, lines?: string) => wordsAre({ text, lines, msgId: 'm1' }, calling)
     const plain = [
       'It is the same shelf list, so I reopen it.', 'Reading the list.\nThen the labels.', 'One.\nTwo.\nThree.\nFour.\nFive.\nSix.',
-      'The beans are the longest part. '.repeat(40), 'Shelf #4 is done, 3. floor next', '1.5 m of hose is left', 'a | b is the label',
+      'The beans are the longest part. '.repeat(40), 'Shelf #4 is done, 3. floor next', '1.5 m of hose is left', 'a | b is the label', '\n\nReading the list.\n\n',
     ]
     for (const t of plain) expect(read(t), t.slice(0, 40)).toBe('onTheWay')
     const laidOut = [
       '| a | b |\n|---|---|\n| 1 | 2 |', 'Bed | Seed\n--- | ---\nNorth | beans', '## Result\nDone.', '- one', '1. one', '> as you wrote',
       '```\ncode\n```', 'The two beds:\n\n- north', '<table><tr><td>1</td></tr></table>', 'Screenshot: /tmp/shots/a.png', 'Here it is ![shot](/api/images/a.png)',
+      'The bed is dug.\n\nThe beans go in first.', 'The bed is dug.\n \n\nThe beans go in first.',
     ]
     for (const t of laidOut) expect(read(t), t.slice(0, 40)).toBe('stands')
     // The agent's mark: on a line of its own, in the reply as written or among its row's hidden lines; never in code.

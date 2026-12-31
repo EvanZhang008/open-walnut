@@ -206,7 +206,7 @@ export function callingMessages(
  *  · a message that ended with no call is where the model stopped to speak: they stand. Claude Code writes a
  *    message's words and its calls under one id. An ACP engine writes each as an item of its own and ends the turn
  *    where the model stops, so its words before a step were on the way. A row with no such record stands;
- *  · a table, a heading, code, a list, a quote or a picture stands;
+ *  · a table, a heading, code, a list, a quote, a picture or a second paragraph stands;
  *  · the agent's own mark (answer-mark.ts) stands: plain words that are the answer, said before more work.
  * `lines`: the reply as written, or its row's hidden lines (where the mark is).
  */
@@ -219,8 +219,10 @@ export function wordsAre(w: { text: string; lines?: string; msgId?: string; call
 const LAID_OUT_LINE = /^\s*(?:#{1,6}\s|\||```|~~~|>|[-*+]\s|\d+[.)]\s|<[a-z]|:?-+:?\s*\|)/i;
 /** A picture it points to renders inline (an image path, a screenshot). */
 const PICTURE = /\.(?:png|jpe?g|gif|webp|svg|heic)\b|!\[[^\]]*\]\(/i;
+/** A second paragraph: words on the way to a call are one. */
+const PARAGRAPHS = /\S[^\S\n]*\n[^\S\n]*\n\s*\S/;
 /** Whether the words are laid out as more than plain sentences. Remembered: every row and live block, on every pass. */
-const isLaidOut = memoByText((text): boolean => PICTURE.test(text) || text.split('\n').some((l) => LAID_OUT_LINE.test(l)));
+const isLaidOut = memoByText((text): boolean => PICTURE.test(text) || PARAGRAPHS.test(text) || text.split('\n').some((l) => LAID_OUT_LINE.test(l)));
 
 /** Does the row join the stretch of quiet steps? The same answer in every turn
  *  kind, plus what a turn's shape folds on top: a whole hidden turn, and
