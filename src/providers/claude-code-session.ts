@@ -257,7 +257,7 @@ import { setRunnerLaunchReader } from '../core/sessions/running-prompt.js'
 import { deliveryLatency, deliverySeries, outOfPathBetween, REAL_WAITS, resumeMachineShare, type KnownLineFate, type OutOfPathWaits } from './delivery-latency.js'
 import { memoryPressureSeenSince } from '../core/memory-pressure.js'
 import { linkDownIntervals, loadHostLinkLedger, podWaitIntervals } from './host-link-ledger.js'
-import { POD_WAIT_METRIC } from '../core/pods/pod-wait-metric.js'
+import { isPodTrial, POD_WAIT_METRIC } from '../core/pods/pod-wait-metric.js'
 import { observe } from '../core/observability/metrics.js'
 import { joinAppendedPrompt, joinCallerAndContext } from '../core/sessions/prompt-blocks.js'
 import {
@@ -383,8 +383,8 @@ export function acpStartOf(
   }
 }
 
-/** The task an ACP start or attach names, or null (none, or not readable): acpStartOf reads its marker. */
-async function acpTaskOf(taskId: string | undefined): Promise<{ walnut_agent?: boolean } | null> {
+/** The task `taskId` names, or null (none, or not readable): acpStartOf reads its marker, logDeliveryLatency its tags. */
+async function taskOrNull(taskId: string | undefined): Promise<{ walnut_agent?: boolean; tags?: string[] } | null> {
   if (!taskId) return null
   return sessionPort().tasks.loadTaskManager().then(({ getTask }) => getTask(taskId)).catch(() => null)
 }
@@ -16598,7 +16598,7 @@ export class SessionRunner {
     // (core/sessions/acp-recorded-mode.ts).
     const recorded = recordedSessionMode(record)
     // Whether its task is an ask, which mounts Walnut's tools as its start did (acpStartOf).
-    const recordTask = await acpTaskOf(record.taskId)
+    const recordTask = await taskOrNull(record.taskId)
     try {
       session = new AcpSession({
         taskId: record.taskId ?? '',
@@ -17018,7 +17018,7 @@ export class SessionRunner {
       ? { model: draftModelBase, ...(draftModelEffort ? { reasoning_effort: draftModelEffort } : {}) }
       : undefined
     const startAt = Date.now()
-    const extras = await buildAcpStartExtras(acpStartOf(data.lane, await acpTaskOf(data.taskId), data.walnutAgent === true))
+    const extras = await buildAcpStartExtras(acpStartOf(data.lane, await taskOrNull(data.taskId), data.walnutAgent === true))
     const extrasMs = Date.now() - startAt
     const modeNamed = !!data.mode && VALID_SESSION_MODE_IDS.has(data.mode)
     const session = new AcpSession({
@@ -18807,7 +18807,9 @@ export class SessionRunner {
       ...(lat.writtenEarlier ? { writtenEarlier: true, fate: known?.fate } : {}),
     })
     // The pod's share is no part of deliveryMs, so it has a metric and an alarm of its own.
-    if (lat.podWaitMs !== undefined) observe(POD_WAIT_METRIC, lat.podWaitMs)
+    // A trial that breaks its pod on purpose is not counted; a task that cannot be read is.
+    const podWaitMs = lat.podWaitMs
+    if (podWaitMs !== undefined) void taskOrNull(target?.taskId).then((task) => { if (!isPodTrial(task)) observe(POD_WAIT_METRIC, podWaitMs) })
     if (lat.deliveryMs === undefined) return
     noteMeasured(msgs)
     // Stash on the target session instance for its next per-turn wide event

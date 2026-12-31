@@ -6,3 +6,10 @@
  * for it. The health alarm pods.slow_wake reads it.
  */
 export const POD_WAIT_METRIC = 'send.delivery.pod'
+
+/**
+ * Tag of a task whose pod is broken on purpose (a trial that deletes a disk, cuts a restore): its messages wait
+ * because of the trial, so that wait is in the log line and never in the metric. Whoever opens the trial puts it on.
+ */
+export const POD_TRIAL_TAG = 'trial:pods'
+export const isPodTrial = (task: { tags?: string[] | undefined } | null | undefined): boolean => !!task?.tags?.includes(POD_TRIAL_TAG)

@@ -44,7 +44,7 @@ interface ContainerState { waiting?: { reason?: string; message?: string }; term
 interface Pod { metadata: Meta & { uid?: string; ownerReferences?: Array<{ name: string }> }; status?: { phase?: string; conditions?: Condition[]; containerStatuses?: Array<{ name?: string; ready?: boolean; state?: ContainerState }> } }
 interface Claim { metadata: Meta; spec?: { resources?: { requests?: { storage?: string } } }; status?: { phase?: string; capacity?: { storage?: string } } }
 interface SeLinux { seLinuxOptions?: { level?: string } }
-interface KubeEvent { involvedObject?: { uid?: string }; message?: string; firstTimestamp?: string; lastTimestamp?: string; eventTime?: string }
+interface KubeEvent { involvedObject?: { uid?: string }; message?: string; firstTimestamp?: string; lastTimestamp?: string; eventTime?: string; series?: { lastObservedTime?: string } }
 
 /** The cloud's own word that the disk no longer exists, never that it cannot be attached now. */
 const DISK_GONE = /\bInvalidVolume\.NotFound\b/
@@ -63,13 +63,31 @@ function waitsForDisk(pod: Pod | undefined, now: number): boolean {
   return placed?.status === 'True' && now - Date.parse(placed.lastTransitionTime ?? '') >= DISK_GONE_MS
 }
 
-/** Every attach of this pod's disk was answered "no such disk", for a minute or more and still. */
+/** The cluster's words before the newest of many events it wrote as one: its first time is another answer's. */
+const COMBINED = /^\(combined from similar events\): /
+
+/**
+ * The cloud answered "no such disk" for this pod twice, a minute or more apart, and gave no other answer since the
+ * first. One before that says nothing of the disk: on a machine just opened, that its disk driver is not there yet.
+ * The cluster also writes one answer down again, with no new question: only answers whose words differ (each has its
+ * request's id) are two. A yes ends in the disk's claim being deleted, so what cannot be told is a no.
+ */
 export function diskGone(pod: Pod, events: KubeEvent[], now: number): boolean {
-  const mine = events.filter((e) => !!pod.metadata.uid && e.involvedObject?.uid === pod.metadata.uid)
-  if (!mine.length || !mine.every((e) => DISK_GONE.test(e.message ?? ''))) return false
-  const first = Math.min(...mine.map((e) => Date.parse(e.firstTimestamp ?? e.eventTime ?? '')))
-  const last = Math.max(...mine.map((e) => Date.parse(e.lastTimestamp ?? e.eventTime ?? '')))
-  return last - first >= DISK_GONE_MS && now - last < ANSWER_OLD_MS
+  let other = -Infinity
+  let last = -Infinity
+  const gone = new Map<string, number>()
+  for (const e of events) {
+    if (!pod.metadata.uid || e.involvedObject?.uid !== pod.metadata.uid) continue
+    const words = (e.message ?? '').replace(COMBINED, '')
+    const till = Date.parse(e.lastTimestamp ?? e.series?.lastObservedTime ?? e.eventTime ?? '')
+    const from = words === e.message ? Date.parse(e.firstTimestamp ?? e.eventTime ?? '') : till
+    if (Number.isNaN(from) || Number.isNaN(till)) return false
+    if (!DISK_GONE.test(words)) { other = Math.max(other, till); continue }
+    gone.set(words, Math.min(gone.get(words) ?? Infinity, from))
+    last = Math.max(last, till)
+  }
+  const answers = [...gone.values()].filter((t) => t > other)
+  return answers.length > 1 && Math.max(...answers) - Math.min(...answers) >= DISK_GONE_MS && now - last < ANSWER_OLD_MS
 }
 
 /**
@@ -195,7 +213,7 @@ export class AgentSandboxDriver implements PodDriver {
     this.listedAt = now
     // An install whose role may not read events yet says nothing of a lost disk, as before.
     const events = pods.items.some((p) => waitsForDisk(p, now))
-      ? await this.kube.get<{ items: KubeEvent[] }>(`/api/v1${this.ns}/events?fieldSelector=${encodeURIComponent('reason=FailedAttachVolume')}`).then((r) => r.items, () => [])
+      ? await Promise.all(['FailedAttachVolume', 'SuccessfulAttachVolume'].map((reason) => this.kube.get<{ items: KubeEvent[] }>(`/api/v1${this.ns}/events?fieldSelector=${encodeURIComponent(`reason=${reason}`)}`))).then((r) => r.flatMap((l) => l.items), () => [])
       : []
     const mine = sbs.items.filter((s) => s.metadata.labels?.[TASK] || s.metadata.annotations?.[TASK])
     return mine.map((s) => {

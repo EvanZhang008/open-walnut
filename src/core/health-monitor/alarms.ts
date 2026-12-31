@@ -198,7 +198,7 @@ export const BUILTIN_ALARMS: readonly AlarmDef[] = [
     // normally takes seconds to a few minutes and a new pod a few minutes, so past it a wake failed.
     id: 'pods.slow_wake',
     title: 'Messages wait long for a task\'s pod',
-    description: 'The longest wait of a delivered message for its task\'s pod to be ready (woken, opened, or made again), in each 30 minutes. The log line "message delivered" with podWaitMs names the session; the lines that start with "pods:" for its pod say why: a wake that failed and was tried again, a pod made again, or no free place under the cap (then raise the cap or let pods sleep sooner; nothing is broken). The message was delivered once the pod was ready; the resume itself is counted by send.resume.',
+    description: 'The longest wait of a delivered message for its task\'s pod to be ready (woken, opened, or made again), in each 30 minutes. The log line "message delivered" with podWaitMs names the session; the lines that start with "pods:" for its pod say why: a wake that failed and was tried again, a pod made again, or no free place under the cap (then raise the cap or let pods sleep sooner; nothing is broken). The message was delivered once the pod was ready; the resume itself is counted by send.resume. A task that breaks its pod on purpose carries the tag trial:pods and is not counted.',
     metric: POD_WAIT_METRIC, kind: 'gauge', stat: 'max', periodMin: 30, comparison: '>', threshold: 15 * 60_000,
     evaluationPeriods: 1, datapointsToAlarm: 1, missing: 'notBreaching',
     unit: 'ms', action: { then: 'fix-task' },

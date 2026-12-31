@@ -257,17 +257,33 @@ describe('agent-sandbox', () => {
     expect(stateOf(sb('Running'), pod({ status: { phase: 'Pending', conditions: [{ type: 'PodScheduled', status: 'True' }], containerStatuses: [{ state: { waiting: { reason: 'ErrImagePull', message: 'no such image' } } }] } }))).toMatchObject({ state: 'failed' })
   })
 
-  it('calls a disk gone only when the cloud says so for a minute, of this very pod, and nothing else', () => {
+  it('calls a disk gone only when the cloud says so twice, a minute apart, of this very pod, and nothing else since', () => {
     const p = { metadata: { name: 'pod-a', uid: 'u1' } }
     const at = (s: number) => new Date(Date.UTC(2030, 0, 1, 0, 0, s)).toISOString()
-    const ev = (s: number, message = "api error InvalidVolume.NotFound: The volume 'vol-1' does not exist.", uid = 'u1') => ({ involvedObject: { uid }, message, firstTimestamp: at(s), lastTimestamp: at(s) })
-    const now = Date.parse(at(80))
-    expect(diskGone(p, [ev(0), ev(5), ev(70)], now)).toBe(true)
-    expect(diskGone(p, [ev(0), ev(5), ev(70)], now + 10 * 60_000)).toBe(false)
-    expect(diskGone(p, [ev(0), ev(30)], now)).toBe(false)
-    expect(diskGone(p, [ev(0), ev(70, 'the volume is attached to another machine')], now)).toBe(false)
-    expect(diskGone(p, [ev(0, undefined, 'u0'), ev(70, undefined, 'u0')], now)).toBe(false)
-    expect(diskGone(p, [], now)).toBe(false)
+    /** Each answer of the cloud has its request's id; `to`: the cluster wrote it down again until then. */
+    const ev = (s: number, message = `RequestID: r${s}, api error InvalidVolume.NotFound: The volume 'vol-1' does not exist.`, to = s, uid = 'u1') => ({ involvedObject: { uid }, message, firstTimestamp: at(s), lastTimestamp: at(to) })
+    const gone = (events: unknown[], s = 80) => diskGone(p, events as never, Date.parse(at(s)))
+    expect(gone([ev(0), ev(5), ev(70)])).toBe(true)
+    expect(gone([ev(0), ev(5), ev(70)], 680)).toBe(false)
+    expect(gone([ev(0), ev(30)])).toBe(false)
+    expect(gone([ev(0), ev(70, 'the volume is attached to another machine')])).toBe(false)
+    expect(gone([ev(0, undefined, 0, 'u0'), ev(70, undefined, 70, 'u0')])).toBe(false)
+    expect(gone([])).toBe(false)
+    // A machine just opened: its disk driver was not there for the first tries.
+    const noDriver = 'CSINode i-1 does not contain driver ebs.csi.eks.amazonaws.com'
+    expect(gone([ev(0, noDriver, 1), ev(2), ev(9), ev(70)])).toBe(true)
+    // Another answer within the minute, or after it.
+    expect(gone([ev(0), ev(40, noDriver), ev(41), ev(70)])).toBe(false)
+    expect(gone([ev(0), ev(65), ev(70, 'AttachVolume.Attach succeeded for volume "pvc-1"')])).toBe(false)
+    // One answer, written down twice: a disk can read as missing for a moment.
+    expect(gone([ev(0, 'RequestLimitExceeded', 67), ev(132, undefined, 254)], 256)).toBe(false)
+    // Many events written as one: its first time is an older answer's.
+    const combined = (s: number, to: number) => ev(s, `(combined from similar events): RequestID: r${to}, api error InvalidVolume.NotFound: gone`, to)
+    expect(gone([ev(0, 'RequestLimitExceeded', 132), combined(254, 498)], 500)).toBe(false)
+    expect(gone([ev(0, noDriver), ev(5), combined(100, 200)], 205)).toBe(true)
+    // An answer with no time could be of any moment.
+    expect(gone([ev(2), ev(70), { ...ev(0, noDriver), firstTimestamp: null, lastTimestamp: null }])).toBe(false)
+    expect(gone([ev(2), ev(70), { ...ev(0, noDriver), firstTimestamp: null, lastTimestamp: null, eventTime: at(0), series: { lastObservedTime: at(69) } }])).toBe(false)
   })
 
   it.each([
@@ -278,7 +294,7 @@ describe('agent-sandbox', () => {
     ['it runs', { events: true, ready: true }, undefined],
   ])('a woken pod reads as lost or not: %s', async (_n, o: { events?: boolean; claim?: string; denied?: boolean; ready?: boolean }, lost) => {
     const ago = (s: number) => new Date(Date.now() - s * 1000).toISOString()
-    const events = [120, 10].map((s) => ({ involvedObject: { uid: 'u1' }, message: 'api error InvalidVolume.NotFound: gone', firstTimestamp: ago(s), lastTimestamp: ago(s) }))
+    const events = [120, 10].map((s) => ({ involvedObject: { uid: 'u1' }, message: `RequestID: r${s}, api error InvalidVolume.NotFound: gone`, firstTimestamp: ago(s), lastTimestamp: ago(s) }))
     const conditions = [{ type: 'PodScheduled', status: 'True', lastTransitionTime: ago(130) }, ...(o.ready ? [{ type: 'Ready', status: 'True', lastTransitionTime: ago(5) }] : [])]
     const answer = (p: string): unknown => {
       if (p.endsWith('/sandboxes')) return { items: [sb('Running', { 'openwalnut.dev/woken': 'T' })] }

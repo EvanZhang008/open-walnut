@@ -15,7 +15,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { BUILTIN_ALARMS } from '../../../src/core/health-monitor/alarms.js'
 import { healthSeriesNamesOf, MinuteCollector } from '../../../src/core/health-monitor/collect.js'
 import { OPEN_DEADLINE_MS } from '../../../src/core/pods/manager.js'
-import { POD_WAIT_METRIC } from '../../../src/core/pods/pod-wait-metric.js'
+import { isPodTrial, POD_TRIAL_TAG, POD_WAIT_METRIC } from '../../../src/core/pods/pod-wait-metric.js'
 import { deliveryLatency, type OutOfPathWaits } from '../../../src/providers/delivery-latency.js'
 import {
   __resetHostLinkLedgerForTest, flushHostLinkLedger, linkDownIntervals, loadHostLinkLedger,
@@ -105,7 +105,7 @@ describe('what the pod wait covers', () => {
 
 describe('the pod wait is still watched', () => {
   it('a delivery observes it, and the 35 minute wait rings pods.slow_wake while a normal wake does not', () => {
-    expect(read('src/providers/claude-code-session.ts')).toMatch(/if \(lat\.podWaitMs !== undefined\) observe\(POD_WAIT_METRIC, lat\.podWaitMs\)/)
+    expect(read('src/providers/claude-code-session.ts')).toMatch(/if \(podWaitMs !== undefined\) void taskOrNull\(target\?\.taskId\)\.then\(\(task\) => \{ if \(!isPodTrial\(task\)\) observe\(POD_WAIT_METRIC, podWaitMs\) \}\)/)
     expect(healthSeriesNamesOf(POD_WAIT_METRIC)).toEqual([POD_WAIT_METRIC])
     const c = new MinuteCollector({ dataDir: os.tmpdir() })
     c.observe(POD_WAIT_METRIC, 140_000, undefined)
@@ -116,6 +116,17 @@ describe('the pod wait is still watched', () => {
     expect(alarm.threshold).toBe(OPEN_DEADLINE_MS)
     expect(2_100_000).toBeGreaterThan(alarm.threshold)
     expect(280_000).toBeLessThan(alarm.threshold)
+  })
+})
+
+describe('a trial that breaks its pod on purpose', () => {
+  it('is told by its tag alone, and a task that has none or could not be read still counts', () => {
+    expect(isPodTrial({ tags: ['team:a', POD_TRIAL_TAG] })).toBe(true)
+    expect(isPodTrial({ tags: ['team:a'] })).toBe(false)
+    expect(isPodTrial({})).toBe(false)
+    expect(isPodTrial(null)).toBe(false)
+    expect(BUILTIN_ALARMS.find((x) => x.metric === POD_WAIT_METRIC)!.description).toContain(POD_TRIAL_TAG)
+    expect(read('docs/reference/kubernetes-pods.md')).toContain(`"${POD_TRIAL_TAG}"`)
   })
 })
 

@@ -255,10 +255,14 @@ leaves the copy before as it is, and the task's record says what is missing. Eac
 controller signs for that one file and fifteen minutes; the pod holds no credential, and the leader no
 cloud account. A task whose pod is gone with nothing kept on the leader (its disk was lost, not deleted)
 is opened again from this copy on the next message, over a new checkout of the newest main. The disk counts
-as lost when the pod's Sandbox is gone, when its claim reads `Lost`, or when every attach was answered
-`InvalidVolume.NotFound` for a minute (AWS; the controller's role reads events for this): then what is
+as lost when the pod's Sandbox is gone, when its claim reads `Lost`, or when the cloud answered an attach with
+`InvalidVolume.NotFound` twice, a minute or more apart, and nothing else since (AWS; the controller's role reads events for this): then what is
 left of the pod is deleted first. A disk that is only slow, or in a zone that is down, is waited for. What came
 while the leader's computer was away is copied once it is back (Asleep without the leader).
+
+A trial that breaks a pod on purpose (deletes its disk, cuts a restore) runs in a task with the tag `trial:pods`
+(`task_create` with `tags: ["trial:pods"]`): how long its messages wait stays in the log line "message delivered" and
+does not ring the alarm `pods.slow_wake`. The trial reads its own waits there.
 
 The controller's `config.json` takes `save: { bucket, region, prefix?, endpoint? }`; its identity needs
 `s3:PutObject` and `s3:GetObject` on `<bucket>/<prefix>*` (prefix `pods/`), on EKS with Pod Identity for
