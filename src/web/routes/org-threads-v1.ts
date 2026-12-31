@@ -799,7 +799,10 @@ orgThreadsV1Router.post('/tasks/:id/threads', leaderOnly, route(async (req, res)
     const boxed = box ? await (await import('../../core/org/thread-capture.js')).boxFields({ threadId: thread!, box, ...(notLive ? { fileOnly: true } : {}) }) : {}
     const r = await replyOnThread({ viewer: task.id, node: there.node, threadId: thread!, text, images, by, at: atIso, ...(notLive ? { notLive: true as const } : {}), ...boxed, ...(str(b, 'ask_id') ? { askId: str(b, 'ask_id') } : {}), ...(str(b, 'threadPick') ? { pick: str(b, 'threadPick') } : {}), ...(drewTo ? { drewTo } : {}), ...(str(b, 'key') ? { key: str(b, 'key') } : {}) })
     // Filed on a thread kept from this task: its id and the one sentence (thread-kept-gate.ts).
-    res.status(r.created ? 201 : 200).json(await shownUnlessKept(req, task.id, there, thread!, async () => ({ task_id: task.id, thread: await inItsTree(r.node, r.thread), message: r.message, created: r.created, duplicate: r.duplicate, owner: (await poppedOne({ node: r.node, thread: r.thread })).owner, delivery: r.message.delivery }), { message: { id: r.message.id }, created: r.created, duplicate: r.duplicate }))
+    res.status(r.created ? 201 : 200).json(await shownUnlessKept(req, task.id, there, thread!, async () => {
+      const owner = (await poppedOne({ node: r.node, thread: r.thread })).owner
+      return { task_id: task.id, thread: await inItsTree(r.node, r.thread), message: r.message, created: r.created, duplicate: r.duplicate, owner, delivery: r.message.delivery }
+    }, { message: { id: r.message.id }, created: r.created, duplicate: r.duplicate }))
     return
   }
   // Freedom first (the user, 12-21): a filing always goes through on its first call, whatever is open.
