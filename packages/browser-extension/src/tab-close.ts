@@ -2,8 +2,8 @@
  * Every close of a tab by the extension goes through here (ratchet:
  * tests/core/browser-control/extension-tab-close.test.ts). chrome.tabs.remove runs the page's
  * beforeunload first and never ends while its "Leave site?" is up (Chromium waits for the tab to
- * go), so nothing here waits on it longer than CLOSE_MS (2026-11-17: an agent's close hung 30 s,
- * and a tidy pass that waited on one would have held every later open behind it). Only an agent's
+ * go), so nothing here waits on it longer than CLOSE_MS (an unbounded wait would hang an agent's
+ * close, and a tidy pass waiting on one would hold every later open behind it). Only an agent's
  * own leave (agent-leave.ts) waits on its tab's close, while the debugger watches for that dialog.
  *
  * `skipLeave`: the tab closes without running its beforeunload at all (Target.closeTarget through
@@ -14,7 +14,7 @@
  * without it the close is only asked for.
  *
  * A tab of a task's group leaves it first: Chrome keeps a group whose last tab closed while still in
- * it as a saved group, out of every extension's reach (2026-11-29: the user's Chrome held 93 of them).
+ * it as a saved group, out of every extension's reach, so such groups would pile up with no way to clear them here.
  */
 import { ext } from './ext'
 import { more } from './agent-api'

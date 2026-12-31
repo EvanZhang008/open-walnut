@@ -225,8 +225,8 @@ function maybeStartAutofix(host: string, conn: PreflightConnection, answer: Host
     }
     const off = autofixDisabledReason(opts.env ?? process.env, def)
     // `hosts.<alias>.autofix: false` turns off the fixes nobody asked for; a person's Install
-    // or Update still runs there, alone (2026-11-03: the user clicked Install on such a host
-    // and nothing happened). The env switch turns off every fix on this Mac.
+    // or Update still runs there, alone, because an explicit click must never be a silent no-op.
+    // The env switch turns off every fix on this Mac.
     const agentsOnly = off === 'config'
     if (off === 'env' || (agentsOnly && !agents())) {
       log.session.info('host autofix off', { host, reason: off, problems: answer.problems.map((p) => p.kind), asked: agents() })

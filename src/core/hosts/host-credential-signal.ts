@@ -1,10 +1,9 @@
 /**
  * "I just ran my login command": notice a local SSH credential change while a
  * host waits on one, and redial that host now. An expired certificate or a
- * missing agent is fixed OUTSIDE Walnut, and the credential clock (then 1, 2, 5,
- * 10 minutes, then hourly; now every 5 at most) used to be the only thing that
- * noticed: on 2026-09-29 a certificate renewed at 08:00 left the host dark until
- * its next hourly re-dial.
+ * missing agent is fixed OUTSIDE Walnut, so without this signal only the
+ * credential clock (a re-dial every 5 minutes at most) would notice, and a host
+ * would stay dark after a renewal until its next scheduled re-dial.
  *
  * Two cheap observations, and only while some host waits on a credential:
  *  - files: every regular file in ~/.ssh (keys, certificates, config), never

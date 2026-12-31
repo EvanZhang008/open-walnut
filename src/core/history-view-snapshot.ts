@@ -6,7 +6,7 @@
  * transcript to read, so it served only the disk cache (history-disk-cache.ts). That cache holds
  * whole parses, never a windowed one, so a long session (over the 4 MB cold window, or over the
  * reader's byte ceiling) never had one: every open showed "Loading remote session..." until the
- * host answered, 4.4 to 5.7 s on a link that drops large transfers.
+ * host answered, which takes seconds on a link that drops large transfers.
  *
  * This is a separate store on purpose: it holds the tail the route last SERVED (fork prefix joined,
  * rewind cut applied, images rewritten), so it is a picture for the first paint only. The stale
@@ -16,11 +16,11 @@
  * Files: <HISTORY_CACHE_DIR>/views/<sessionId>.json, stamped with HISTORY_CACHE_SCHEMA (a parse shape
  * change drops them like the disk cache), coalesced writes, bounded by count, bytes and age, the
  * least recently used going first: an open touches its view, so the background refresher's writes
- * never push out what the user opens (2026-11-16: at 600 files the store held only the last 6.5 h
- * while 645 sessions were refreshed, so a session opened after a few idle hours had no copy and
- * waited 11 s for its host).
+ * never push out what the user opens. Without that, refreshing more sessions than the store holds
+ * would drop the copy of a session opened after a few idle hours, and its open would wait for the
+ * host.
  *
- * Two writers since 2026-11-11: the history route (what it served, `origin` absent) and the
+ * Two writers: the history route (what it served, `origin` absent) and the
  * session's daemon (`origin: 'ready'`, its ready view, history-ready-view.ts), which also carries
  * `readyKey`, the key the daemon gave that view. Beside each view a small `<sessionId>.meta` holds
  * `{savedAt, readyKey?, contentAt?}`, so the background refresher compares keys without reading
@@ -133,16 +133,15 @@ export const VIEW_MAX_BYTES = 8 * 1024 * 1024;
  * newest goes to the file when the gap is up, when memory lets the view go (remember), or when the
  * server stops (flushHistoryViews).
  *
- * Why (2026-12-10): a session at work got its whole view (about 1 MB) written again for each turn:
- * 28 to 71 writes and 33 to 71 MB in ten minutes on the live server, for about ten sessions. A view
+ * Why: without a gap, a running session gets its whole view (which can be about 1 MB) written again
+ * for each turn, so a few running sessions add up to heavy disk writes. A view
  * is the picture of an open's first paint, and while this process runs that picture comes from
  * memory. What a crash costs: a session's file is up to this far behind, so its first open after
  * the restart paints that older tail until the full read replaces it, as it does after any save.
  *
- * Thirty minutes since 2026-12-11 (ten before): about seventeen sessions at work still had their
- * views written 102 times an hour, 128 MB, the largest file writer left after the databases; and
- * a restart no longer starts the gap anew (a view the stop wrote is not written again seconds
- * after the start: the file's own time counts, utils/spaced-writes.ts `lastWrittenAt`).
+ * Thirty minutes, because a shorter gap still makes the views a large file writer when many sessions
+ * run at once. A restart does not start the gap anew (a view the stop wrote is not written again
+ * seconds after the start: the file's own time counts, utils/spaced-writes.ts `lastWrittenAt`).
  */
 export const VIEW_WRITE_GAP_MS = 30 * 60_000;
 

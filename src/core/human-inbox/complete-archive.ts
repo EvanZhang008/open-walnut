@@ -1,8 +1,8 @@
 /**
  * A completed task's own "please check this" letters leave the inbox.
  *
- * The user's rule (2026-10-27): a task that is closed was verified, mostly by
- * the user closing it, so nothing should still ask them to verify it. Its open
+ * A closed task counts as verified, since closing it is usually the user's own
+ * check, so nothing should still ask them to verify it. Its open
  * letters that only ask the user to look at, install or check that work (type
  * `review` or `completion`) are archived with the reason `task_completed`, never
  * deleted. A letter that needs the user's decision stays: `action_required`, a

@@ -35,9 +35,9 @@ import { viewLocal } from './space-storage'
  * overlap by construction; only the swimlanes use per-task merged blocks, where
  * overlap between different rows is fine because rows are already separate.
  *
- * Agents appear in the swimlanes only, as their own hatched row. A user once read
- * an agent's 8h57m as their own working day and reported the data as broken; the
- * fix is structural separation, not a colour.
+ * Agents appear in the swimlanes only, as their own hatched row. Agent time mixed
+ * into the person's own time reads as their working day and makes the totals look
+ * wrong, so the two are separated structurally, not just by colour.
  */
 
 /**

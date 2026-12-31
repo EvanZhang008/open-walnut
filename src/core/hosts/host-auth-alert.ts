@@ -1,9 +1,8 @@
 /**
  * ONE inbox letter when SSH refuses this machine's sign-in to remote hosts,
- * archived by itself once they connect again. 2026-10-27: the Mac's SSH login
- * expired, every dial to a dev box was refused for hours, and the work and
- * tests there sat stuck with nobody told: the banner only shows while someone
- * has Walnut open.
+ * archived by itself once they connect again. When an SSH login expires, every
+ * dial to a remote host is refused and the sessions there cannot continue. The
+ * banner alone is not enough, because it only shows while Walnut is open.
  *
  * A sign-in failure is something only the user can fix, which is what the
  * inbox is for. Network trouble or a host that is down is not: Walnut retries

@@ -197,7 +197,7 @@ async function realWorld(): Promise<{ make: import('./leader-switch/remote-rehea
     let realGate: import('./leader-switch/mac-gate-facts.js').GateFactsPayload | null = null
     if (macDial || s0) {
       const what = s0 ? '--real-dial mac --s0' : '--real-dial mac'
-      // One run only (Evan's word: run it once). A VOID or an ABORT cleans up and stops: there is no ledger and no automatic rerun.
+      // One run only, since it acts on a real Mac. A VOID or an ABORT cleans up and stops: there is no ledger and no automatic rerun.
       if (flag('--real-void-ledger')) { console.error('--real-void-ledger is gone: a Mac run is made once, a VOID or an ABORT stops it and the lead is told'); process.exit(2) }
       const need = ['--real-plan', '--real-token-file', '--real-gate', '--real-evidence'].filter((f) => !flag(f))
       if (need.length) { console.error(`${what} needs ${need.join(', ')}`); process.exit(2) }

@@ -4,8 +4,8 @@
   ios-run-audio.py <ios-native dir> <unit|ui|build|run> [ARGS...]
 
 The answer comes from what the run does, never from words about it: the tests it selects and
-what their sources call, or the command it runs (2026-11-11: a board test was refused on a Mac
-because its task's description quoted the user's "voice" message).
+what their sources call, or the command it runs. A task description may mention "voice" while
+its run touches no audio, so a description must never get a run refused.
 
   build  compiles only: never an audio run.
   unit   WalnutTests, narrowed by -only-testing / -skip-testing. Logic tests of voice code
@@ -14,10 +14,9 @@ because its task's description quoted the user's "voice" message).
   ui     WalnutUITests, narrowed the same way (-skip-testing of one test included). A UI test
          drives the app, whose voice screens open the microphone, so a selected test named for
          one (Voice, Talk, Dictation, ...) counts, as does one that taps a microphone control
-         (an identifier naming mic, talk, dictation or record, in its own body or a helper of
-         its file it calls; 2026-11-26: LetterReplyUITests recorded through "inbox.letter.mic"
-         on a Mac where a person sat, its class and test names said nothing of voice), and one
-         whose source starts audio hardware.
+         (an identifier naming mic, talk, dictation or record, in its own body or a helper it calls:
+         LetterReplyUITests records through "inbox.letter.mic" while its class and test names
+         say nothing of voice), and one whose source starts audio hardware.
   run    the command itself: an -only-testing it carries is judged as above, else its words.
 """
 import os, re, sys

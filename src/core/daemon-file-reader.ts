@@ -880,8 +880,8 @@ export class DaemonFileReader implements SessionFileReader {
       .filter(e => e.type === 'file' && e.name.startsWith('agent-') && e.name.endsWith('.jsonl'))
 
     for (const f of files) {
-      // Route through readFile so whale subagent JSONLs chunk too (observed
-      // 9.9MB on inc-1783842393500's session — same one-frame fs.read class).
+      // Route through readFile so very large subagent JSONLs chunk too: they can
+      // reach several MB, too much for a single one-frame fs.read.
       try {
         const content = await this.readFile(remoteDirPath + '/' + f.name)
         if (content) result.set(f.name, content)

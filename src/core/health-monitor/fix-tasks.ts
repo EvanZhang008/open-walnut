@@ -2,11 +2,11 @@
  * What an alarm in ALARM does about its fix: tell the task that owns the problem (reopened when it
  * closed), reuse its open fix task, reopen the one that fixed it before, or file a new one under the
  * daily caps. Every alarm kind goes through `take`: its owner first, the fix-task way only when it
- * has none or that task is gone (2026-12-16, Walnut VP: the disk alarm filed a fourth task about the
- * Mac's disk a minute after its owner task closed).
+ * has none or that task is gone. Otherwise an alarm files another task about a problem as soon as
+ * its owner task closes.
  *
- * One problem, one task (2026-12-15, the user's rule through Walnut VP: a host alarm that came back
- * after its fix task closed got a second task with the same title, and two tasks fixed one thing).
+ * One problem, one task: an alarm that comes back after its fix task closed must not get a second
+ * task with the same title, or two tasks fix one thing.
  * Every alarm kind reaches a new fix task only through `fixTask` below, and it first looks for the
  * task that fixed this alarm last (`StateFile.lastFix`, kept after the alarm itself is forgotten),
  * open or finished: an open one hears the new episode, a finished one is reopened and told it

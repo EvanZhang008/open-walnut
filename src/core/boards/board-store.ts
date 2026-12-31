@@ -67,8 +67,8 @@ const MESSAGE_ID_RE = /^bm-[a-f0-9]{6,32}$/;
 /**
  * Who wrote: the user ('human'), a session's task (`task:<id>`), or an agent Walnut
  * could not place ('agent': a session with no task, an env-less `walnut`). Every
- * action the user takes on a Board an agent may take too (2026-10-27, the user:
- * "all human action can be done by agent also"); the record says who did.
+ * action the user can take on a Board is open to an agent too, so each record
+ * says who wrote it.
  */
 export type BoardWriter = 'human' | 'agent' | `task:${string}`;
 /** A thread post's author: the user, a session's task, or an agent with no task ('agent'). */
@@ -116,7 +116,7 @@ export interface BoardMessage {
   images?: string[];
 }
 
-/** A note on the page. No `by`: the user wrote it (every mark before 2026-10-27 is the user's). */
+/** A note on the page. A missing `by` means a human mark, so marks stored without the field stay valid. */
 export interface BoardMark {
   state?: string;
   note?: string;

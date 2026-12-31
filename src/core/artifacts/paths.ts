@@ -1,9 +1,7 @@
 /**
- * Walnut's artifacts folder: one place per task for everything it makes and keeps (2026-11-19, the
- * user: "I want a unified way, to store all these ... we can have an artifacts folder, which has
- * skills, memory?"; 2026-11-20: "each session has a assign location to store all the artifacts ...
- * the folder should be named as artifacts, skills, memory, drawing whatever for that project").
- * Markdown where it can be, apart from the user's own notes.
+ * Walnut's artifacts folder: one place per task for everything it makes and keeps (skills, memory,
+ * drawings), so every session has an assigned location to store its output and nothing is scattered
+ * over separate stores. Markdown where it can be, apart from the user's own notes.
  *
  *   WALNUT_HOME/artifacts/
  *     org/skills/<name>/SKILL.md             the org's skills (every session may read them)
@@ -16,8 +14,8 @@
  *     shared/notes/*.md, shared/drawings/    what belongs to no one task
  *     .backup/<stamp>/                       the whole of what the move started from, untouched (migrate.ts)
  *
- * By task id, not by project: a task that moves to another project keeps its folder. The only place
- * since 2026-11-20 (the user: "only use now location please, migrate all"). The places before it
+ * By task id, not by project: a task that moves to another project keeps its folder. It is the
+ * only place in use, so no data is split between two layouts. The places before it
  * (agent-skills/*.json, agent-memory/<taskId>/, a task row's agent_memory, and this folder's first
  * name, knowledge/) are never written again: what an older release still writes there is taken in
  * and moved out (migrate.ts), and only migrate.ts and rollback.ts name them

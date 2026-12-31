@@ -1,7 +1,7 @@
 /**
- * A browser's sign-in renews itself (2026-11-04, the user asked for the way a
- * well-known dashboard keeps a phone signed in: a short-lived access token, and
- * a long-lived refresh token that only the renewal path ever sees).
+ * A browser's sign-in renews itself, so a phone stays signed in without a
+ * long-lived token in the page: a short-lived access token, and a long-lived
+ * refresh token that only the renewal path ever sees.
  *
  * A browser signed in with a code (routes/browser-pair.ts) holds two tokens:
  *  - the ACCESS token, in the page (localStorage, its headers, the WebSocket and

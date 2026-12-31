@@ -1,8 +1,8 @@
 /**
- * The agent's state outlives an extension reload (2026-11-10, seen in the user's Chrome: after a
- * self-update the agent window was no longer known, so the next open made a second one with the
- * old one left open; the agent's own tab there read as the person's, the sign-in hint asked the
- * person to hand it over, and nothing ever tidied it). Chrome clears storage.session on a reload
+ * The agent's state outlives an extension reload. Without this, a self-update makes the extension
+ * forget the agent window: the next open makes a second one and leaves the old one open, the
+ * agent's own tab there reads as the person's, the sign-in hint asks the person to hand it over,
+ * and nothing tidies it. The reason: Chrome clears storage.session on a reload
  * and keeps every window, tab and group with the same ids, so the keys session-keys.ts marks
  * `kept` are mirrored into storage.local (KEPT) and put back after a reload, before anything reads
  * them: the first poll then reports the same holdings, with the same grants, as before the reload,

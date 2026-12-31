@@ -4,7 +4,7 @@
  * Lives inside the cron module because every write here needs the same
  * discipline the timer uses: take the two-layer lock, RELOAD the store (another
  * process may have rewritten it while a fire was being delivered), mutate, then
- * persist. The 2026-08-04 re-fire storm is what a blind write costs.
+ * persist. A blind write can drop a recorded fire and make it fire again and again.
  *
  * What is deliberately NOT here: what a fire MEANS. The routines layer passes a
  * `deliver` callback (it owns the envelope and the executor), so this file only
@@ -35,8 +35,8 @@ const DUE_FIRED_MAX = 20;
 /** A fire's delivery must not hang the socket handler that started it. */
 const DELIVER_TIMEOUT_MS = 2 * 60_000;
 /**
- * A transiently failing delivery is never given up (2026-11-23, the user: "我们任何时候不应该造成这个
- * message loss，而且有 error 的话一直会 retry"): the fire stays unacked, so the daemon keeps replaying
+ * A transiently failing delivery is never given up, because giving up would lose the message:
+ * the fire stays unacked, so the daemon keeps replaying
  * it (about once a minute), until a try lands. The first FIRE_DELIVERY_FAST_ATTEMPTS tries go on each
  * replay, enough to ride out a tunnel flap. After that a try waits fireRetryWaitMs from the last one,
  * growing to an hour, so a session that cannot start is not re-spawned every minute: a replay that
@@ -152,7 +152,7 @@ export const WARNING_NOTICE_EVERY_MS = 24 * 60 * 60 * 1000;
 export const CHECK_ERROR_SESSION_NOTICE_EVERY_MS = 6 * 60 * 60 * 1000;
 /**
  * The owning task (or its lead) hears again about failures that go on this many checks, or this
- * long, whichever comes first. (The names are older than that: the user once heard it as a bell.)
+ * long, whichever comes first. (The USER in the names is historical: the notice goes to the task, not to a bell.)
  */
 export const CHECK_ERROR_USER_AFTER_ERRORS = 3;
 export const CHECK_ERROR_USER_AFTER_MS = 30 * 60 * 1000;

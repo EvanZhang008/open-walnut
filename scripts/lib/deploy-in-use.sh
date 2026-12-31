@@ -196,7 +196,7 @@ dq_quiet_left() {
   printf '%s' "$left"
 }
 # A dictation holds the stop past both of those: until it ends, and DQ_QUIET more for its last words to
-# land (2026-12-24, Walnut VP: 4 of 5 restarts that hit his input cut a dictation; nobody can pause in the
+# land (a restart during input is most likely to cut a dictation, since nobody can pause in the
 # middle of a sentence). At the longest until WALNUT_DEPLOY_TAKE_GAP_SECS (1800; 0: as typing) after the
 # last restart; when that is over as this deploy first waits for one, half of it from then (a last restart
 # hours ago would leave it no time at all).
@@ -334,9 +334,9 @@ dq_quiet_recheck() {
 # nothing: "broken:" (production is), "data:" (the user's words or data are lost), "security:", each with its why, which
 # waits for nothing; or, when none of those is there, "asked <message id>" (the user waits for it in a chat), which
 # waits for DQ_USE_GAP while they use Walnut and for a pause in what they type. Any other why is no kind and goes with
-# the batch (2026-12-28: "the page jumps" restarted production three times under its user).
+# the batch: an ordinary UI bug must not restart production while someone is using it.
 # One message lets one deploy through: a commit asked by a message that production ($1) already holds a commit for
-# goes with the batch, as any follow-up does, and so does one that names no message (2026-12-28: six commits of one message restarted it six times).
+# goes with the batch, as any follow-up does, and so does one that names no message (else each commit of one message would restart it).
 DQ_ASKED_BACK=600
 dq_urgent() {
   [[ -n "${1:-}" && -n "${2:-}" ]] || return 0

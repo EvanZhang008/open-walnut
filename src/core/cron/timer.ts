@@ -444,8 +444,8 @@ export function applyJobResult(
       }
     } else if (retryAt !== undefined) {
       // A start that broke (no room on the host) is tried again inside its own slot: a daily
-      // routine's next slot is a day away, and the 2026-11-08 reflection lost its day that way.
-      // A run held behind one that has not started looks again the same way (2026-11-12).
+      // routine's next slot is a day away, so waiting for it would lose the whole day's run.
+      // A run held behind one that has not started looks again the same way.
       job.state.nextRunAtMs = retryAt;
       armGuard(retryAt);
       state.deps.log.info(result.heldBy

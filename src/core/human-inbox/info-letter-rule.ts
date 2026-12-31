@@ -1,8 +1,7 @@
 /**
- * An `info` letter enters the inbox only when it is a report the user asked for (2026-11-20: a
- * plugin letter "Slack: 1 new (0 mentions, 1 DM)" marked info had reached the inbox).
- * The inbox holds what needs him: a decision, a review, or a report he asked for. A new-message
- * count, a digest nobody set up, a forwarded reminder or an FYI is not a letter.
+ * An `info` letter enters the inbox only when it is a report the user asked for.
+ * The inbox holds what needs the user: a decision, a review, or a requested report. A new-message
+ * count from a plugin, a digest nobody set up, a forwarded reminder or an FYI is not a letter.
  *
  * The rule is one check at the store's choke point (store.ts sendLetterOnce refuses an info letter
  * without the mark, 409 `info_not_inbox`), so no path goes around it. The mark is the sender's

@@ -1,9 +1,8 @@
 /**
  * Every sign-in the person must take with their own hands rings them. The tab is an agent's, in a
  * window behind theirs, so the ask on the task's Browser view alone reaches nobody who is not
- * looking at that task (seen 2026-12-03: a task said to press Touch ID, and no prompt for it reached
- * the person; the same for a code to their phone or a QR scan, a step asked of them with nothing in
- * front of them).
+ * looking at that task. This holds for every step only they can take: Touch ID, a code to their
+ * phone, a QR scan. Without a ring, the step is asked of them with nothing in front of them.
  *
  * `askPerson` is the one way an ask is made: the tab's sign-in ask (sign-in-ask.ts: the Browser
  * view asks over the picture, with Take over) and one approval, the prompt the person gets
@@ -13,8 +12,8 @@
  * closed or went on). Two kinds ask: an agent's `request_sign_in` (routes/browser-v1.ts), and a
  * page's passkey request, which Walnut hears by itself (passkey-ask.ts).
  *
- * A page waits for the person only so long (sign-in-late.ts; until 2026-12-05 a page handed to them
- * could run out without a word). Once a passkey's held request ran out, its card is replaced by one
+ * A page waits for the person only so long (sign-in-late.ts), and a page handed to them
+ * must not run out without a word. Once a passkey's held request ran out, its card is replaced by one
  * that says so (`lapse`, the one reminder); their yes on that card is "ready": the ask ends as
  * ready, the task is woken to do the step again, and the tab goes to them the moment the page asks
  * (`readyTakeOver`), with no second card. And an answer of theirs that no call of the agent's read
@@ -477,8 +476,8 @@ export async function onSignInAnswer(a: Pick<ApprovalView, 'id' | 'status'>, dep
     return
   }
   // Their yes on the reminder of a tab left with them is their Done: the agent gets the tab back,
-  // then the answer (as for their no, above). Never a second take-over: 2026-12-13 they had finished,
-  // pressed Approve, the tab came up again and a second reminder followed.
+  // then the answer (as for their no, above). Never a second take-over: a person who has
+  // finished and presses Approve must not get the tab again, nor a second reminder.
   if (p.still) {
     const waits = openAsk(p.device, p.tab, p.owner)
     const ended = waits ? await finishDone(waits, deps, true) : false

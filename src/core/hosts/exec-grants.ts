@@ -1,8 +1,8 @@
 /**
  * The user's grants for `host_exec` (host-exec.ts): may this task run commands
  * on that host? One grant covers one task on one host, any folder, until the
- * user revokes it. It has no time limit and is not tied to a folder: a grant of
- * 2 hours and one folder proved too tight.
+ * user revokes it. It has no time limit and is not tied to a folder, because a
+ * short limit or a single folder would make a long task ask again and again.
  *
  * A task without a grant gets ONE letter per host asking the user (Allow /
  * Deny), never one per command; while it waits every call is refused with
@@ -822,7 +822,7 @@ let wired = false
 export async function startExecGrantAnswers(): Promise<void> {
   if (wired) return
   wired = true
-  // The letters still waiting for tasks on the user's own hosts are settled now (2026-11-01).
+  // Settle letters still waiting for tasks on own hosts at boot: such a host needs no letter, so none may stay open.
   void import('./host-exec.js').then((m) => settleOwnHostAsks(m.isOwnHost)).then((n) => {
     if (n) log.session.info('host exec: own-host asks settled at boot', { count: n })
   }).catch((err) => log.session.warn('host exec: own-host asks not settled at boot', { error: String(err) }))

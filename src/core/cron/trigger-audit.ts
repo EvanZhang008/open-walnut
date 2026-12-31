@@ -2,11 +2,11 @@
  * A trigger's audit trail: what every check decided, and for a fire, what was
  * delivered where.
  *
- * Why it exists: `state.lastCheck` is ONE snapshot, so a trigger that fired at
- * 09:04 and has been quiet since looks — three hours later, from the UI — exactly
- * like a trigger that never ran. The user's question ("not sure if this works,
- * I don't see how it triggered, what got injected?") is unanswerable from a
- * single field, and answering it by grepping a daemon log is not a product.
+ * Why it exists: `state.lastCheck` is ONE snapshot, so a trigger that fired once
+ * and has been quiet since looks, from the UI, exactly like a trigger that never
+ * ran. Whether a trigger works, when it fired and what it injected cannot be
+ * read from a single field, and the UI must show it without anyone having to
+ * grep a daemon log.
  *
  * TWO bounded lists rather than one, because they answer different questions and
  * one would starve the other: a 30s trigger produces 120 quiet checks an hour, so
@@ -14,7 +14,7 @@
  *  - `checkLog` — the last N checks of ANY outcome: proof the clock is alive and
  *    where the errors are.
  *  - `fireLog` — the last N fires with the delivery result and a preview of the
- *    exact text the session received: the answer to "what did it inject".
+ *    exact text the session received: the record of what was injected.
  *
  * Everything here is pure so the shape is pinned by unit tests, and so the
  * append happens inside the same locked persist the check already does (no extra

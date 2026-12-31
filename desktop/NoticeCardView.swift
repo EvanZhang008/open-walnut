@@ -3,7 +3,7 @@ import AppKit
 /// The one card every Walnut notice is drawn as, here in AppKit: the web app's NoticeCard
 /// (web/src/components/common/NoticeCard.tsx, web/src/styles/notice-card.css) for what the Mac
 /// app draws itself, so a notice reads the same wherever it comes from: Walnut has a single
-/// notification system (since 2026-11-20). Frosted glass (NSVisualEffectView), a 14 pt
+/// notification system. Frosted glass (NSVisualEffectView), a 14 pt
 /// radius, one hairline all round and never a bar down one side, an avatar tile, a bold title,
 /// a status as a dot and a word, and up to two lines of preview; buttons go below in `accessory`.
 class NoticeCardView: NSVisualEffectView {
@@ -35,8 +35,8 @@ class NoticeCardView: NSVisualEffectView {
     /// .withinWindow for one laid over a window's content.
     init(blending: NSVisualEffectView.BlendingMode, accessory: NSView? = nil) {
         super.init(frame: .zero)
-        // .menu, the frosted material of a macOS menu: clearer than .popover (2026-11-20, the
-        // user asked for a stronger frosted glass; the web's frost tint went from 62% to 38%).
+        // .menu, the frosted material of a macOS menu: clearer than .popover, so the glass
+        // effect stays strong and matches the light 38% frost tint of the web card.
         material = .menu
         blendingMode = blending
         state = .active

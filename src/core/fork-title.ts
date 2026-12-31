@@ -211,7 +211,7 @@ export function titleCoversLabel(title: string, label: string): boolean {
 
 /** Separator between a title's stable head and the drifted topic appended after it. */
 const TOPIC_SEP = ' · ';
-/** The stacking era (2026-08-25 to 2026-09-24) wrote `Newer · New · original`:
+/** The legacy stacking format wrote `Newer · New · original`:
  *  a title with this many segments or more can only have come from it, and its
  *  ORIGINAL name is the last segment, not the first. */
 const LEGACY_STACKED_MIN_SEGMENTS = 3;
@@ -223,15 +223,15 @@ const LEGACY_STACKED_MIN_SEGMENTS = 3;
  * dropped) and ONE topic. A newer topic REPLACES the previous one; nothing
  * stacks.
  *
- * User direction 2026-09-24 (supersedes the 2026-08-25 newest-first stacking):
+ * Why head first and not newest first:
  * people find a task by its original keyword, so that keyword stays in front,
  * where a scanning eye and a truncating column both land first; the fresh
  * topic is context, so it rides at the end and the older context gives way.
  *
  * Legacy shape: a title with LEGACY_STACKED_MIN_SEGMENTS or more segments is
- * read tail-first (the stacking era kept the original LAST) and collapses to
+ * read tail-first (the stacking format kept the original LAST) and collapses to
  * `original · label`. A two-segment title is taken at face value (head first):
- * a stacking-era `Topic · original` pair looks exactly like the new shape and
+ * a legacy `Topic · original` pair looks exactly like the new shape and
  * nothing recorded which half was auto-added, so it settles into the new shape
  * on its next drift and no sooner.
  *

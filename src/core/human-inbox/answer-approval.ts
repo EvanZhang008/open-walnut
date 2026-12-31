@@ -2,10 +2,8 @@
  * A task answering a letter in the user's place quotes the user's own words, and an answer that
  * approves a step that is hard to undo or leaves Walnut needs words that name that step.
  *
- * 2026-10-29: Main answered two letters for the user from one ambiguous voice line, and its
- * answers approved a rewrite of public git history and an npm unpublish.
- * Both approvals were reversed three minutes later,
- * after one outward edit had already gone out. Answering for the user stays an agent action (AGENTS.md,
+ * One ambiguous line can otherwise be read as approval of a step it never mentions, and an outward
+ * step cannot be fully taken back once it has run. Answering for the user stays an agent action (AGENTS.md,
  * "Every human action is an agent action too"); what this adds is the team charter's approval rule
  * for outward and irreversible steps: the user's own words are the approval, so they are recorded
  * (`LetterAnsweredBy.userWords`) and must name the step they approve.
@@ -17,7 +15,7 @@
  * step ("don't forget to delete") asks for it. An answer that carries no meaning of its own ("Yes", "Option A", "as you recommend", "go
  * ahead") is read with the letter's subject and preview, since that is what it says yes to. Naming
  * the option is not enough: "all as recommended" does not name the deletes the recommendation
- * holds, and one vague line is exactly how 10-29 went.
+ * holds, and a vague line must not approve them.
  */
 import { isDecisionAck } from '../org/decision-ack.js';
 import type { LetterAction } from './types.js';
@@ -84,14 +82,14 @@ export type AnswerCheck =
 
 export const USER_WORDS_MIN = 2;
 
-/** His words, bare: no quotes, spaces or end marks. */
+/** The user's words, bare: no quotes, spaces or end marks. */
 const bare = (t: string): string => t.replace(/[\s"'\u201c\u201d.,!?\u3002\uff0c\uff01\uff1f\u3001]+/g, '').toLowerCase();
 
 /** Latin letters and digits, or CJK: what a label's words are made of. */
 const CJK = /^[\u3400-\u9fff\uf900-\ufaff]+$/;
 
 /**
- * Do his words name this option: its whole label, a whole word of it, or, in Chinese, its first
+ * Do the user's words name this option: its whole label, a whole word of it, or, in Chinese, its first
  * character or a whole run of its characters ("\u53d1" for "\u53d1\u65b0\u7248"). Never a piece of a
  * Latin word: "n" names nothing in "Release now". Pure.
  */
@@ -112,16 +110,16 @@ export type GuardOption = Pick<LetterAction, 'label'> & { recommended?: boolean 
 
 /**
  * Are these words enough to answer with, and do they pick this option by themselves?
- * `verified`: Walnut read them as his own message on that letter's card (its thread or its own
+ * `verified`: Walnut read them as the user's own message on that letter's card (its thread or its own
  * reply), written after the letter was sent (letter-ops.ts verifiedUserWords), not only as the
- * task quotes them. Only verified words are read loosely (2026-11-20: a card recommending a release
- * got a one-letter answer): a bare yes ("K", "ok") picks the option the letter marked recommended
+ * task quotes them. Only verified words are read loosely, since a very short answer on the card
+ * itself is clear in its place: a bare yes ("K", "ok") picks the option the letter marked recommended
  * and no other (none marked: it picks nothing), and short words pick the option they name
  * (namesOption). Words a task only quotes keep the strict rule: at least USER_WORDS_MIN
  * characters, and they never pick by themselves. Pure.
  */
 export function wordsAnswer(words: string, action?: GuardOption, verified = false): { ok: boolean; picks: boolean } {
-  // His Acknowledge of a decision (org/decision-ack.ts) says yes to nothing, so nothing is answered with it as his words.
+  // An Acknowledge of a decision (org/decision-ack.ts) says yes to nothing, so nothing is answered with it as the user's words.
   if (isDecisionAck(words)) return { ok: false, picks: false };
   if (!verified) return { ok: words.length >= USER_WORDS_MIN, picks: false };
   if (!words || !bare(words)) return { ok: false, picks: false };
@@ -141,7 +139,7 @@ export function checkTaskAnswer(input: {
   text?: string;
   userWords?: string;
   letter?: { subject?: string; preview?: string };
-  /** Walnut read `userWords` as his own message on that letter's card (see wordsAnswer). */
+  /** Walnut read `userWords` as the user's own message on that letter's card (see wordsAnswer). */
   verified?: boolean;
 }): AnswerCheck {
   const words = (input.userWords ?? '').trim();
@@ -157,8 +155,8 @@ export function checkTaskAnswer(input: {
           : ''),
     };
   }
-  // He picked this very option on its card (his yes to the one it recommends, or its name):
-  // he saw what it does there, so it needs no more words, risky or not.
+  // The words pick this very option on its card (a yes to the one it recommends, or its name):
+  // the card shows what it does, so it needs no more words, risky or not.
   if (read.picks) return { ok: true };
   const own = [input.action?.label, input.action?.description, input.text].filter((t): t is string => !!t?.trim()).join('\n');
   const vague = input.action

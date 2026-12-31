@@ -1,8 +1,8 @@
 /**
  * A Board choice waits on the user as a thread of the leader that keeps the Board (experiment
- * `brief_off`; the design, translated: "the Board stays only as the overview page the leader draws for
- * itself; the choices it asks of you no longer sit on it, they become threads"). The same conversion
- * decision letters take (human-inbox/letter-threads.ts).
+ * `brief_off`): the Board is only the overview page the leader draws for itself, so a choice that
+ * needs an answer is held by a thread instead of waiting on the page. The same conversion decision
+ * letters take (human-inbox/letter-threads.ts).
  *
  * Every unanswered `<walnut-choice>` on the Board of a task that keeps Threads (keepsThreads, open)
  * has one needs thread on that task, keyed by the Board and the choice (choiceThreadId): its title,

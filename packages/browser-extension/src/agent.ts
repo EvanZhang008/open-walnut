@@ -526,20 +526,20 @@ let running = false
 let loopGen = 0
 let loopBeat = 0
 /**
- * A loop that began no poll for this long is stuck on something that never answered (2026-12-15:
- * the user's extension stopped calling Walnut for 14 hours while its background ran on); the
- * agent alarm (once a minute) starts a new one, and the stuck one stops at its next turn.
+ * A loop that began no poll for this long is stuck on something that never answered (without this
+ * limit the extension stops calling Walnut for as long as its background runs on); the agent
+ * alarm (once a minute) starts a new one, and the stuck one stops at its next turn.
  */
 export const LOOP_STUCK_MS = 3 * 60_000
 /**
  * A loop that ended on a read that did not answer starts again by itself after these waits, one
  * per loop that ended so in a row; after the last it is left to the alarms again, so a background
- * whose reads never answer is still unloaded and loaded fresh. 2026-12-23, the user's Chrome with the Mac at load 180 to 245: the background
- * ran only when the browser handed it an event, so its reads and its timers came due together at
- * the next alarm. Where the alarm was handled first (a loop still running: nothing to start), the
- * time limit then ended the loop, and no poll was open until the alarm after it, 15 to 30 s later:
- * three of six failed steps of those ten minutes waited there. The reads of a background that
- * runs again answer in milliseconds, so the loop asks at once and never waits for an alarm.
+ * whose reads never answer is still unloaded and loaded fresh. On a heavily loaded machine the
+ * background can run only when the browser hands it an event, so its reads and its timers come due
+ * together at the next alarm. Where the alarm is handled first (a loop still running: nothing to
+ * start), the time limit then ends the loop, and without these waits no poll is open until the
+ * alarm after it, so steps sent meanwhile can fail. The reads of a background that runs again
+ * answer in milliseconds, so the loop asks at once and does not wait for an alarm.
  */
 export const UNREAD_AGAIN_MS = [0, 1000, 2000, 4000, 5000]
 let unreadTimes = 0

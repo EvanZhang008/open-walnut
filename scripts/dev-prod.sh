@@ -265,12 +265,12 @@ rehearsal_refuse_foreign_listeners() {
 rehearsal_refuse_foreign_listeners
 
 # ── An ended login session (macOS) ──────────────────────────────────────────
-# 2026-11-03: WindowServer crashed and macOS logged the user out; a deploy that
-# ran in those seconds could not load its launchd job, fell back to nohup, and
-# its server lived on in the ended session for hours: no user lookup (ssh: "No
-# user exists for uid 503"), no DNS configuration, and the build clone it ran in
-# was deleted. A process in such a session cannot start anything into the user's
-# new one, so the deploy refuses here, before anything is built or stopped, and
+# When WindowServer crashes, macOS ends the login session. A deploy that runs in
+# an ended session cannot load its launchd job, and a server started there with
+# the nohup fallback stays in that session: no user lookup (ssh: "No user exists
+# for uid ..."), no DNS configuration, and its build clone can be deleted under
+# it. A process in such a session cannot start anything into the new login
+# session, so the deploy refuses here, before anything is built or stopped, and
 # the server that runs keeps serving. src/core/login-session.ts reads the same
 # signals for a running server; LOGIN_SESSION_PROBE_SCRIPT there is this probe.
 # A dry run or a rehearsal may name its own probe (WALNUT_DEVPROD_LOGIN_PROBE_CMD).

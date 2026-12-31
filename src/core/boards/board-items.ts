@@ -14,9 +14,9 @@
  *               marks a section the leader changed since).
  *
  * Ticks, answers and sections seen are the user's, or an agent's acting as the user
- * would (2026-10-27, the user: "all human action can be done by agent also"): an
- * agent's record carries `by` (and `by_name`, which the Board shows beside it); a
- * record without `by` is the user's.
+ * would (every action open to the user is open to an agent too): an agent's record
+ * carries `by` (and `by_name`, which the Board shows beside it); a record without
+ * `by` is the user's.
  *
  * Checks and choices are validated against the html INSIDE the lock, so a
  * concurrent board_edit can never let a stale tick or a removed option through.

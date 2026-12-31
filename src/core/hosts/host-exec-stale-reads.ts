@@ -1,12 +1,11 @@
 /**
  * A loop that reads a host job which can no longer change is told so, once.
  *
- * Why (2026-11-21, health alarm log.spike:19jarl4): a task's session waited on a clouddev job with
+ * Why: a session may wait on a host job with a loop such as
  * `until walnut tools call host_exec_read ... | grep -q '"running":false'; do sleep 20; done`. The
- * CLI prints indented JSON (`"running": false`, with a space), so the test never held. The job
- * ended at 08:56; the loop read it every 20 s for an hour, then the host forgot the finished job
- * (it keeps one for an hour) and every read answered 404 `unknown_job` for half an hour more, until
- * the session noticed by itself. The task stood still for 90 minutes waiting on a job that was done.
+ * CLI prints indented JSON (`"running": false`, with a space), so that test never holds. The loop
+ * reads on after the job ends, and once the host forgets the finished job every read answers 404
+ * `unknown_job`. Without a notice the task stands still, waiting on a job that is done.
  *
  * Every read a caller makes of an existing job (host_exec_read, host_exec again with the same
  * job_id) reports here what it answered. A read of an ended job that answers exactly what the last
@@ -128,7 +127,7 @@ async function deliverNotice(seen: JobReadSeen, repeats: number, sinceMs: number
   const message = buildWalnutMessage({
     kind: 'notification', attrs: { from: 'Walnut', note: `job ${seen.jobId} cannot change any more` }, body: staleReadNotice(seen, repeats, sinceMs, endedSeen),
   })
-  // One notice per job while it waits unsent: a restart forgets `told`, and the loop reads on (2026-12-14).
+  // One notice per job while it waits unsent: a restart forgets `told`, and the loop reads on.
   const { wakeKey, wakeRowId } = await import('../sessions/event-rows.js')
   const messageId = await wakeRowId(record.claudeSessionId, wakeKey('stale-read', record.claudeSessionId, seen.jobId))
   await deliverToSession(record, { busText: message, enqueueText: message, source: 'walnut-notify', taskId: seen.taskId, messageId })

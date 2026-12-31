@@ -29,8 +29,8 @@ export const GRANT_ID_RE = /^xg-[A-Za-z0-9-]{4,64}$/
 /**
  * A call that names the grant it may use (`grant_id`): only that grant, never another. It makes
  * no grant (not even the own-host one) and asks no one, so a call refused here sends no letter
- * (2026-11-04: a task that must run only under a grant the user gave checked the grant first, and
- * a revoke between that check and its call made the call ask the user again by letter).
+ * (a separate check before the call is not enough for a task that must run only under a given
+ * grant: a revoke between that check and the call would make the call ask again by letter).
  */
 export async function pinnedGrant(caller: Caller, host: string, grantId: string): Promise<string> {
   const grants = await import('./exec-grants.js')

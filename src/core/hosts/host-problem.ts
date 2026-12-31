@@ -77,7 +77,7 @@ export const BLOCKING_READINESS_KINDS: readonly string[] = [
 ]
 /** Refused with allowOverride: an old or signed-out CLI may still work for the user. */
 export const OVERRIDABLE_KINDS: readonly string[] = ['claude_outdated', 'claude_not_logged_in']
-/** The HOME BANNER's readiness kinds: no session can start on the host at all (user rule 2026-09-26). A model's version
+/** The HOME BANNER's readiness kinds: only those where no session can start on the host at all. A model's version
  *  floor (`claude_outdated`) is not that: it lives in the picker note, the Start gate and Settings. */
 export const BANNER_READINESS_KINDS: readonly string[] = ['claude_missing', 'claude_needs_node', 'claude_error', 'claude_not_logged_in']
 /** Claude Code cannot run there at all, so no "Fix with agent" (routes/notifications.ts, web agentCannotRun). */

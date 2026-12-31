@@ -122,9 +122,9 @@ export async function prepareDemoHome(paths: DemoPaths): Promise<void> {
   await prepareDemoSsh(paths)
   const config = path.join(paths.data, 'config.yaml')
   try {
-    // The Demo is a new user's first run, so it asks the first-run questions too (the host
-    // step: 2026-11-12, the user saw no remote host in a new Demo). The pre-written file would
-    // otherwise keep the server's own stamp (stampFirstRun) from ever writing them.
+    // The Demo is a new user's first run, so it asks the first-run questions too (without the
+    // host step a new Demo offers no remote host). The pre-written file would otherwise keep
+    // the server's own stamp (stampFirstRun) from ever writing them.
     await fs.writeFile(config, demoConfigYaml(), { flag: 'wx', mode: 0o600 })
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error
@@ -158,8 +158,8 @@ export async function clearDemoHome(paths: DemoPaths, keepUnconfirmed = false): 
     const report = await sweepDemoResidualProcesses(paths)
     const kept = demoKeptBy(report)
     if (kept) return kept
-    // Act on this one look. A second look found a short-lived program of the account it could
-    // not judge on a busy Mac, and the reset stopped with "run it again" (2026-11-09 review).
+    // Act on this one look. On a busy Mac a second look can find a short-lived program of the
+    // account that it cannot judge, which would stop the reset with "run it again".
     assertResidualReportClean(report)
   } else await assertNoDemoResidualProcesses(paths)
   // First, while the data dir its marker names still exists: a dir that is not this Demo's throws and nothing is cleared.

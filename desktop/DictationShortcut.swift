@@ -1,7 +1,7 @@
 /**
  * The key that starts and stops dictation from any app, which the person can change
- * (Settings > Voice, in the Mac app). It was fixed at Control-Option-Command-D until
- * 2026-12-04, when the user asked to set it himself.
+ * (Settings > Voice, in the Mac app). It is configurable because any fixed key can clash with
+ * a shortcut in another app.
  *
  * A shortcut is the chord the settings page reads (web/src/keyboard/chords.ts, "Cmd+Ctrl+Alt+D":
  * modifiers in that order, then the key's name) and the Mac's virtual key for the physical key

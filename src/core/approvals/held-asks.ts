@@ -1,21 +1,21 @@
 /**
  * A single-use ask the fence holds back (single-use-fence.ts) waits here until the person is back,
- * and the task that asked is told then to ask again, once (2026-11-25, Walnut VP: a Git push and a
- * leak-gate approval were refused as "user_away", told "do not ask again", and nobody ever asked
- * again: a Slack fix waited five days).
+ * and the task that asked is told then to ask again, once. Without this, an ask refused as
+ * "user_away" and told "do not ask again" is never asked again, and the step it guards (a Git push,
+ * a leak-gate approval) waits with no end.
  *
  * The fence still decides when an ask may ring the person's devices; what changed is what a refusal
- * leaves behind. A refusal that only means "not now" (he is away, Walnut cannot tell, another
- * single-use ask is on his devices or is about to be, his last one ended unanswered and he has done
- * nothing since, too many asks wait) keeps a held ask, in a file beside the approvals (held.json; an
- * older Walnut never reads it). Nothing is sent to his devices while it is held.
+ * leaves behind. A refusal that only means "not now" (the person is away, Walnut cannot tell, another
+ * single-use ask is on their devices or is about to be, their last one ended unanswered and they have
+ * done nothing since, too many asks wait) keeps a held ask, in a file beside the approvals (held.json; an
+ * older Walnut never reads it). Nothing is sent to their devices while it is held.
  *
  *  - Release: once a fresh ask of it would be let through (store.ts heldSweepDeps makes the same
- *    checks createApproval makes: he is back, typed in a chat or a window or the phone app reported
- *    attention on any screen, or a phone streams a session; no other single-use ask is on his
+ *    checks createApproval makes: the person is back, typed in a chat or a window or the phone app reported
+ *    attention on any screen, or a phone streams a session; no other single-use ask is on their
  *    devices; the pending cap has room), the oldest held ask of its class is released: its task's
- *    session is told to take the step again now, and his devices are kept for that ask (the fence
- *    refuses another task's for RELEASE_GRACE_MS), so it goes to his devices, one tap.
+ *    session is told to take the step again now, and their devices are kept for that ask (the fence
+ *    refuses another task's for RELEASE_GRACE_MS), so it goes to their devices, one tap.
  *  - Once: one held ask per step of a task (the command and folder it runs, else its line); asking
  *    again while it is held finds it (a new commit's line takes its place), and an ask of that step
  *    that goes through marks it asked. A release whose ask is refused again waits again; past

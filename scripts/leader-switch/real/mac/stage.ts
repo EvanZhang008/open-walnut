@@ -141,8 +141,8 @@ export function renderSheet(i: StageInput, p: DialPlan, files: string[]): string
   return `# Operator sheet, run ${i.run}, commit ${i.commit}
 
 Host for every step: \`__local__\` (the Mac). Never pass allow_prompts, never retry a refused call. After EACH call, run the answer
-through \`bun scripts/leader-switch/real/mac/check-answer.ts\` (\`stop\` ends the run: C1 then report; \`needs-allow\` is Evan's one tap).
-The only things Evan does: says go, taps Allow once, and renews his own sign-in if S3 says it expired.
+through \`bun scripts/leader-switch/real/mac/check-answer.ts\` (\`stop\` ends the run: C1 then report; \`needs-allow\` is the owner's one tap).
+The only things the owner does: says go, taps Allow once, and renews the sign-in if S3 says it expired.
 
 Every step's own output (the gate, the freeze, ssh, the self test, the cleanup, the files written, each error text) names the Mac's
 processes, files or tasks: it is saved on the Mac in ${ev} (0700, made at F1), judged there, and never copied to clouddev. What
@@ -150,7 +150,7 @@ clouddev gets is the gate's facts (gate-facts.ts), fixed words and exit codes, t
 judge's verdict lines. Never print one of those files into an answer (no cat, no tail), also when a step fails: its exit code and the
 word it printed are the report, and a person reads the file on the Mac.
 S1  (its own step: read only but its one output file, one BatchMode ssh to ${i.cd} checks the way S3 goes; design/mac-step-commands.md section 12 lists what it touches; it can be approved alone, and S2 onward
-    waits for the VP's go) the first gate, before this stage: gate.sh inline with ROOT=/private/tmp/wrb-none CD=${i.cd} OUT=${FIRST_GATE_DIR}/gate.txt
+    waits for the owner's go) the first gate, before this stage: gate.sh inline with ROOT=/private/tmp/wrb-none CD=${i.cd} OUT=${FIRST_GATE_DIR}/gate.txt
     (after mkdir -m 700 -p of its folder), which prints one line; then its facts (without --run: only the placeholder root passes):
     ${c.S1}
     and save that JSON as ${gateFactsFile(i.evidence)}
@@ -171,11 +171,11 @@ F1  only after S1 says go, or its only wait is the check no-deploy-under-way (it
       held-by-run-freeze   a deploy waits in the queue, or a built one waits before it stops production, under this run's freeze
     freeze-ended (an earlier freeze's end: a deploy went on then), deploying or other (a deploy under way): keep the freeze, run F1
     again each minute (start overwrites the freeze: 45 minutes from then) until it is one of the two. Wait 30 minutes at most: when it
-    is still neither by then, run F2, do not run this time, and report to the lead (a new time is made with Evan).
+    is still neither by then, run F2, do not run this time, and report to the lead (a new time is set with the owner).
     missing or empty (no runner line), or a step-report error: stop, run F2, report to the lead.
     Save the two lines as ${i.evidence}/freeze-start.txt
-S1r with the freeze live and the runner one of the two words, at least a minute after S0 ended (the two clocks), and right before R (nothing else in between: Walnut.app
-    restarted between S1r and R in run c7a0ba, and the run ended at its first check; R refuses a gate read before S0's end, or less than a minute after it): read S1 again (always: a deploy under way at the first S1 is a wait there,
+S1r with the freeze live and the runner one of the two words, at least a minute after S0 ended (the two clocks), and right before R (nothing else in between: a restart of Walnut.app
+    between S1r and R ends the run at its first check; R refuses a gate read before S0's end, or less than a minute after it): read S1 again (always: a deploy under way at the first S1 is a wait there,
     and production's "before" may have changed since). Two calls: gate.sh inline with ROOT=${R} CD=${i.cd} OUT=${ev}/preflight.txt,
     which prints only "gate: written to ${ev}/preflight.txt"; then its facts:
     ${c.S1r}
@@ -195,7 +195,7 @@ S2  make the root (inline; run/started is the start second the cleanup compares 
     (${R}/${MAC_GATE_IN_ROOT}: the GO gate of S1r, the agent's "before" of the production and dialog watch: mac-watch.ts)
 S3  the ssh master, as its own background job (wait_for file ${R}/run/c), cwd ${R}/run; what ssh says goes to ${ev}/ssh-master.txt:
     ${c.S3}
-    The job ended, or no socket: stop here (C1, then report) with why in one word (signed-out: Evan renews his sign-in; name-not-resolved,
+    The job ended, or no socket: stop here (C1, then report) with why in one word (signed-out: the owner renews the sign-in; name-not-resolved,
     refused, timed-out, silent, other):
     ${c['S3 ended']}
 S4  pull and verify (background job or foreground under 10 minutes; "S4: exit 0" goes on, any other stops here):
@@ -251,6 +251,6 @@ Operator steps: the quiet window's own commands (\`walnut-cloud quiet on|off\`, 
     only when written from quiet-on to quiet-off (or to the post gate with no quiet-off line), ${OPERATOR_STEP_WINDOW_S} s either side
     (mac-written.ts); else it is of unknown source.
 After a VOID (a deploy of the Mac's production during the run) or an ABORT: C0, C1, C2 and F2 first, then stop and report to the lead (Z once the lead has the verdict). The run is made
-    once (Evan's word): no rerun, no ledger, no waiting for the production to settle and starting again.
+    once, so that it has one verdict: no rerun, no ledger, no waiting for the production to settle and starting again.
 `
 }

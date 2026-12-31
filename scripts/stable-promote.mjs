@@ -37,15 +37,15 @@ import { RELEASE_BODY_LIMIT, fitReleaseBody, releaseNotes } from './release-note
 export const PACKAGE = 'open-walnut'
 /**
  * The stable is the nightly that has been out 12 hours: it trails the newest green
- * commit by about half a day (2026-12-02, the maintainer: "the stable version just
- * 12h before the test passed one"). It was 24 until then.
+ * commit that passed CI by about half a day, long enough for a bad nightly to show
+ * and short enough that fixes reach stable users soon.
  */
 export const SOAK_HOURS = 12
 /**
  * Hours between two stables: about two a day, each the nightly of 12 hours before.
  * The schedule checks every hour and every finished run of main's CI asks too
  * (GitHub drops scheduled runs under load); this gap is what keeps that to one
- * release per half day. A run by hand passes 0. It was 23 (one a day) until 2026-12-02.
+ * release per half day. A run by hand passes 0.
  */
 export const MIN_GAP_HOURS = 11
 

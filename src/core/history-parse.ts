@@ -12,7 +12,7 @@
  * Diagnostics and the transcript-format canary go through `parseHooks`, which
  * session-history.ts points at the server's logger; the daemon leaves them quiet.
  *
- * Moved verbatim from session-history.ts (2026-11-11); the history docs there still describe it.
+ * The history docs in session-history.ts describe it.
  */
 
 import { endsInWords } from '../lib/turn-end-marker.js';
@@ -1090,16 +1090,16 @@ function messagesFromLines(parsedLines: RawJsonlLine[], opts?: ParseSessionMessa
   //   across DIFFERENT turns, so an unbounded forward search could claim a same-text user
   //   line hundreds of lines later — wrongly skipping THIS enqueue AND stealing the twin of
   //   a genuinely-Pattern-B enqueue (double corruption). Bounding the forward search to
-  //   PATTERN_A_LOOKAHEAD lines cuts true duplicates from 11→3 across the corpus vs. the
-  //   unbounded claim, with no observed message loss. Each real user STRING line is claimed
+  //   PATTERN_A_LOOKAHEAD lines leaves fewer true duplicates than the unbounded claim,
+  //   without losing messages. Each real user STRING line is claimed
   //   at most once (multiset) so N identical mid-turn sends still map 1:1 to N enqueues.
   const PATTERN_A_LOOKAHEAD = 50;
   // Collect the comparable text of every real user line so an enqueue can find its twin.
   // The CLI re-logs a mid-turn send either as a STRING content OR as an ARRAY content whose
-  // first text block holds the message (measured on the real corpus: of 2517 enqueues, 1952
-  // twins were string, 7 were array — the array ones carry image refs / long text like
-  // "[Image #2] looks the side…"). Missing the array shape leaves those 7 enqueues un-skipped,
-  // so the message renders twice. Extract the first text block for the array case.
+  // first text block holds the message (most twins are strings; the rare array ones carry
+  // an "[Image #N]" marker followed by text, or long text). Missing the array shape leaves
+  // those enqueues un-skipped, so the message renders twice. Extract the first text block for
+  // the array case.
   const userTwinTexts: Array<{ index: number; content: string; claimed: boolean; injected: boolean; sends?: number }> = [];
   for (let i = 0; i < rawMessages.length; i++) {
     const raw = rawMessages[i];
@@ -1497,9 +1497,9 @@ function messagesFromLines(parsedLines: RawJsonlLine[], opts?: ParseSessionMessa
     if (t && !firstEnqueueOf.has(t)) firstEnqueueOf.set(t, k);
   }
   /** A mid-turn take whose enqueue is not in this parse: a window or page of the transcript
-   *  starts between the two (2026-11-18: a 125 MB session's tail began 28 lines after the
-   *  enqueue of the user's "show me summary…" and before its take, so the refresh dropped the
-   *  message the reader saw). The attachment carries the enqueue's time, so the row is the one
+   *  starts between the two (the tail of a large session can begin after the enqueue and before
+   *  its take; without this row a refresh drops a message the reader already saw).
+   *  The attachment carries the enqueue's time, so the row is the one
    *  a parse holding the enqueue makes: the same `queue-<time>` id, here where it was taken. */
   const emitCutAwayTake = (i: number): void => {
     const att = rawMessages[i].attachment;
@@ -1532,9 +1532,9 @@ function messagesFromLines(parsedLines: RawJsonlLine[], opts?: ParseSessionMessa
   };
   // The engine's own state lines (a copy of each request, an attachment, a latch) come several
   // before every reply: one aside per place names them and counts each (`lines`), in the order
-  // first met. A line per line was 8% of a long session's parse; this is under 3%.
+  // first met. An aside per line would cost a long session's parse noticeably more.
   // It also keeps what the first few different lines hold (`lines`: each one's own fields, cut
-  // short), so the chat can open the count to them (2026-12-07, the user: show the detail). A
+  // short), so the chat can open the count to them and show the detail behind it. A
   // request copy is never parsed, so only its size is kept.
   const lineTallies = new Map<HistoryAside, Map<string, number>>();
   const pastDetailCap = new WeakSet<HistoryAside>();
@@ -1686,8 +1686,8 @@ function messagesFromLines(parsedLines: RawJsonlLine[], opts?: ParseSessionMessa
 
     // A hook's added context (`hook_additional_context`: Walnut's post-compaction
     // open items, its temp-write and clone-identity notes, the user's own hooks)
-    // reaches the model and was in no row (2026-10-29, the user: nothing added to
-    // a turn may stay invisible). It reads as an injected context row.
+    // reaches the model, so it needs a row: nothing added to a turn may stay
+    // invisible. It reads as an injected context row.
     if (raw.type === 'attachment' && raw.attachment?.type === 'hook_additional_context') {
       const added = hookContextText(raw.attachment.content, raw.attachment.hookEvent);
       if (added) {
@@ -2115,7 +2115,7 @@ function messagesFromLines(parsedLines: RawJsonlLine[], opts?: ParseSessionMessa
     // produced a response before the call was retried with a new message ID.
     if (msg.role === 'assistant' && !text && tools.length === 0) continue;
 
-    // A reply sent back for its language (2026-12-02, CEO for the user: he sees no line of it): its
+    // A reply sent back for its language shows no line in the chat: its
     // words ride the next reply's `hidden`, the developer's fold; a row with steps keeps the steps.
     if (msg.role === 'assistant' && text && sentBackIds.has(mapMsgId) && !msg.parentToolUseId) {
       sentBackText = joinLines(sentBackText, text);

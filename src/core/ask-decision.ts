@@ -345,7 +345,7 @@ export const answersOnly = (label: string): boolean => ANSWER_ONLY.test(label);
 
 /** Every option only says yes or no: the question as it was, with two buttons for its answers. Any
  *  option with words of its own may bring a new target, direction or number, so it is news
- *  (review 2026-11-11: "Yes, run tests on the production cluster" on a question about staging). */
+ *  (for example "Yes, water the beds by the shed" on a question about the beds by the gate). */
 function optionsAnswerAsk(labels: readonly string[]): boolean {
   return labels.length > 0 && labels.every((l) => ANSWER_ONLY.test(l));
 }

@@ -1,13 +1,13 @@
 /**
- * A write that names, by its id, a decision he answered in the last 7 days is told so once, whoever
- * writes it and wherever he answered (experiment asks_once_across_org): an
+ * A write that names, by its id, a decision the user answered in the last 7 days is told so once, whoever
+ * writes it and wherever the answer was given (experiment asks_once_across_org): an
  * option chosen on one card must keep other places from asking the same thing again.
  *
  * Only the id counts, and only when both hold it for certain: the writer named it itself
  * (StatusReport.ask_said, or the FOR_USER_ASK_ID line of its status answer) and his card held it for certain
- * (ask-id-words.ts). Words are never compared, by code or by a model (2026-12-27: equal and similar
- * words refused questions that were other decisions, and each rule added for a case it missed made
- * one more). A question that says word for word what he answered elsewhere, with no id, is written: he may be asked twice,
+ * (ask-id-words.ts). Words are never compared, by code or by a model: equal or similar
+ * words can belong to different decisions, so a comparison refuses questions that were never answered,
+ * and extra rules for missed cases only add more such refusals. A question that says word for word what he answered elsewhere, with no id, is written: he may be asked twice,
  * and no question of a task is ever turned away for its words, but for the very question its own report asked before, word for word
  * with the same choices: that is one decision, as if it had said the id (open-ask-kept.ts asksItAgain). What helps a task not to ask
  * again is its status question, which lists what he is asked already (same-ask-tree.ts sameAskQuestionFor)
@@ -20,9 +20,9 @@
  * task's own Threads), and through the agent's answer, the task's next report and another question on
  * that card. What is no answer of his (asked again since, he asked back, taken back) is said there; one its
  * task asks him anew, on another of its cards or in its report, is void while that waits (stillStands).
- * Not read, because no record holds it: an answer he typed in the task's own chat. Words of his that pick
- * none of the choices ("wait, let me look first") are no such answer for the task he wrote them to: once
- * it answered him, it asks again unrefused (answersFor; 2026-12-27).
+ * Not read, because no record holds it: an answer he typed in the task's own chat. A reply in free words that
+ * picks none of the choices settles nothing for the task it was written to: once that task has replied,
+ * it may ask again unrefused (answersFor).
  *
  * The op doors (refuseSameAsk: a report, a letter, a Board choice) refuse the first such write (409
  * `same_ask`) naming where he answered, the question that card asked and what he chose, and the same
@@ -101,7 +101,7 @@ export interface HisAnswer {
   options?: readonly string[];
   /** The choice he picked; absent when he answered in words of his own. */
   pick?: string;
-  /** Words of his that pick none of the choices, which the card's task has not answered yet (org/thread-return.ts endedUnanswered). */
+  /** A reply in free words that picks none of the choices, which the card's task has not answered yet (org/thread-return.ts endedUnanswered). */
   unanswered?: true;
   /** Words of his own that the agent said answer the question (his-answers.ts AnsweredAsk.marked). */
   marked?: true;
@@ -207,14 +207,14 @@ export function answerNamed(d: NamedDecision, answers: readonly HisAnswer[], now
 /** The place of `a` as a refusal names it. Pure. */
 const placeOf = (a: HisAnswer, title: string): TreeAsk => ({ taskId: a.node, title, ask: a.ask, relation: 'elsewhere', where: 'thread', threadId: a.threadId, threadTitle: a.title });
 
-/** His words in the line: a choice with a condition under it stays whole (2026-12-27: 80 characters cut the condition off). */
+/** His words in the line: a choice with a condition under it stays whole (a short limit such as 80 characters can cut the condition off). */
 const HIS_WORDS_MAX = 300;
 
 /** The line that says where he answered, what he chose, and what to do. `told` false: its reader may not be told the words, so it names the place by ids and the call that reads it. Pure. */
 export function repeatLine(a: HisAnswer, nodeTitle: string, told = true): string {
   const where = told ? `on the card "${clip(a.title, 60)}" of ${clip(nodeTitle, 40)} (${a.node})` : `on the card ${a.threadId} of ${taskNamed('', a.node)}`;
-  // Words of his own that pick no choice are told as what he wrote, never as a choice (2026-12-27: "wait, let me think" read as
-  // `he chose`), and whole enough to keep a condition he put under a choice.
+  // Words of his own that pick no choice are told as what he wrote, never as a choice (a reply that only postpones
+  // the decision must not read as `he chose`), and whole enough to keep a condition put under a choice.
   const typed = a.pick === undefined;
   return `The user already answered this ${where} at ${a.at.slice(5, 16).replace('T', ' ')} UTC${told ? `: asked "${clip(a.ask, LINE_ASK_MAX)}", ${typed ? 'he wrote' : 'he chose'} "${clip(hisChoice(a), HIS_WORDS_MAX)}"` : ` (${readsPlace(placeOf(a, ''))} reads it)`}. `
     + `${typed && told
@@ -399,11 +399,11 @@ export async function tellInConversation(o: { taskId: string; sessionId: string;
 }
 
 /**
- * The report `r` names a card of its own (`same_as`) as the place that asks its question, and he answered there what that card
- * asked last (2026-12-30: said again, it took the place of another question he had not answered). Only the task can say
- * whether what it asks now is that question, so it is told his answer and says (askAgainIfRepeat, refuseAnsweredOnNamed).
- * `unread`: his words there are on their way to the task. Null: the card asks him now, or asked nothing he answered lately; his
- * words picked no choice and the task answered them, so it may ask again (his-answers.ts picksNone); or `r` puts
+ * The report `r` names a card of its own (`same_as`) as the place that asks its question, and what that card asked last is
+ * already answered there. Asked again, it could take the place of another question that is still open. Only the task can say
+ * whether what it asks now is that question, so it is told the answer and says (askAgainIfRepeat, refuseAnsweredOnNamed).
+ * `unread`: the reply there is on its way to the task. Null: the card asks now, or asked nothing answered lately; the
+ * reply picked no choice and the task answered it, so it may ask again (his-answers.ts picksNone); or `r` puts
  * the question `prev` asks, which is not that card's. "new" as its decision id says only that it is not the question of the report before.
  */
 export async function answeredOnNamed(taskId: string, r: StatusReport, prev: StatusReport | null | undefined): Promise<(AnsweredFound & { unread: boolean }) | null> {

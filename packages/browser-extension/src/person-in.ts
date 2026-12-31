@@ -5,11 +5,12 @@
  * Chrome and Firefox: `windows.get().focused`, which is false whenever the browser is not the
  * front app.
  *
- * Safari 27.3 (2026-12-22, read in the user's Safari): `focused` names Safari's main window
+ * Safari (seen in 27.3): `focused` names Safari's main window
  * whether or not Safari is the front app, and a window made with `focused: false`, behind the
- * others, is that window from then on (no other window has the flag then). So Walnut's agent
- * window read as "the person is in it" from its first tab: no agent's tab was put in front there,
- * a picture never showed the tab it was asked for, a tidy never closed its front tab. There the
+ * others, is that window from then on (no other window has the flag then). By the flag alone,
+ * Walnut's agent window would read as "the person is in it" from its first tab: no agent's tab
+ * could be put in front there, a picture would not show the tab it was asked for, and a tidy
+ * would not close its front tab. So in Safari the
  * window's front page says it (`document.hasFocus()`: true only in the key window of the front
  * app, with the focus in the page), and the flag counts only where no page can be asked:
  *   - Walnut's own page in front (agent-window.html: nothing to read or use): not in it;

@@ -91,7 +91,7 @@ export interface CredentialAskContext {
 /**
  * The machines and credential kinds a letter names in its `credential_ask` field, each host the
  * machine that holds the credential; undefined without the field. A letter's words are never read
- * for one (the owner, 2026-12-23): a wrong guess folded a decision away or closed it.
+ * for one: a wrong guess would fold a decision away or close it.
  */
 export async function credentialAskOf(input: Pick<NewLetter, 'credentialAsk' | 'credential_ask'>, context: CredentialAskContext): Promise<CredentialAsk | undefined> {
   const explicit = input.credentialAsk ?? input.credential_ask
@@ -190,8 +190,8 @@ export function credentialAfterFold(asked: CredentialAsk, first: CredentialAsk):
 
 /**
  * Keep what the user was asked before a part leaves the letter's ask.
- * 2026-12-30: the user renewed one machine, its part left the letter, and the watch over early
- * reminders read that machine as never asked and had its task told to ask again.
+ * Once a machine is renewed, its part leaves the letter; without this record the watch over early
+ * reminders would read that machine as never asked and have its task told to ask again.
  */
 export function noteSignInsAsked(letter: LetterRecord): void {
   const asked = letter.credentialAsk

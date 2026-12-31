@@ -1,8 +1,8 @@
 /**
- * One tree for the user's notes and Walnut's artifacts, by project (decided 2026-11-20), so that
+ * One tree for the user's notes and Walnut's artifacts, by project, so that
  * everything a project needs, drawings included, is stored in one place:
  *
- *   artifacts/projects/<project>/notes/      his notes of that project
+ *   artifacts/projects/<project>/notes/      the user's notes of that project
  *   artifacts/projects/<project>/skills/     the skills of its tasks
  *   artifacts/projects/<project>/memory/<taskId>/   a task's MEMORY.md, notes, guidance, reflections
  *   artifacts/projects/<project>/drawings/   its tasks' drawings
@@ -40,7 +40,7 @@ const byBytes = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 const sortRules = (rules: MoveRule[]): MoveRule[] => [...rules].sort((a, b) => b.from.length - a.from.length || byBytes(a.from, b.from));
 
 /**
- * The vault's rules (the user's pick "A"): each `Projects/<folder>/` goes to that project's notes;
+ * The vault's rules: each `Projects/<folder>/` goes to that project's notes;
  * a top-level folder whose name is a project's (letter case aside) goes there whole; everything
  * else keeps its path under the root `notes/`. Drawings go to their project's `drawings/` (or the
  * root one), keeping the task folder they were in.

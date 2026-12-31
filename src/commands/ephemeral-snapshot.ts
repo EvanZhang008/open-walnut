@@ -155,11 +155,11 @@ const SESSION_QUEUE_STORE_FILE = 'session-message-queue.json'
 
 /**
  * Empty every session's queue in the snapshot. Returns how many rows were
- * dropped. The copied queue holds messages for the user's REAL sessions, and a
- * test server delivers pending rows at boot and on every daemon connect: on
- * 2026-10-24 one did, resuming seven of the user's sessions under their own ids,
- * so seven duplicate agents wrote into the real transcripts and ran real tool
- * calls. Parked rows go too: Retry on one is a resume as well. The `settled`
+ * dropped. The copied queue holds messages for REAL sessions, and a test server
+ * delivers pending rows at boot and on every daemon connect. Each delivery
+ * resumes the session under its own id, so a duplicate agent would write into
+ * the real transcript and run real tool calls.
+ * Parked rows go too: Retry on one is a resume as well. The `settled`
  * and `relay` records stay; they are bookkeeping and deliver nothing.
  * A missing store drops nothing. A store that cannot be read, parsed or
  * rewritten is removed (fail closed), and that is said on stderr.

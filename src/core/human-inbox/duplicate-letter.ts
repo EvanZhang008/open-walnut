@@ -1,16 +1,15 @@
 /**
  * One sender, one letter per question.
  *
- * 2026-11-02 (the org review): a lead sent the user the same decision letter three times in 47
- * seconds and another twice, two of them one second apart, and later posted the same reply in a
- * thread twice. Every copy buzzed the phone. So, for a session's letter (a sender task or session,
- * never an external or a plugin sender):
+ * A session can send the same letter, or post the same thread reply, more than once in quick
+ * succession, and every copy notifies the phone. So, for a session's letter (a sender task or
+ * session, never an external or a plugin sender):
  *  - a second letter with the same subject inside DUPLICATE_WINDOW_MS is refused (409
  *    `duplicate_letter`) with the first one named, unless `resend_reason` says why it goes again.
  *    The store checks again under its write lock, so two sends at once cannot both pass;
  *  - a decision letter sent while another of the sender's is unanswered goes out with a hint naming
- *    that one. Whether both ask one thing is the sender's to say: until 2026-12-28 a likeness of the
- *    two subjects said it (as it said when two replies were one), and it misread both ways;
+ *    that one. Whether both ask one thing is the sender's to say: a likeness of the two subjects
+ *    cannot decide it, since it misreads both ways (the same holds for two replies);
  *  - a thread reply word for word the sender's latest one there, inside the window, is refused (409
  *    `duplicate_reply`). Only the route and the relay ask for that check: Walnut's own folds into a
  *    thread (away-thread.ts) are not a session repeating itself.
@@ -56,7 +55,7 @@ export function findDuplicateLetter(
   return hit;
 }
 
-/** The sender's decision letters still waiting for his answer, newest first. */
+/** The sender's decision letters still waiting for the user's answer, newest first. */
 export function findOpenAsks(sender: LetterSender, letters: readonly LetterRecord[]): LetterRecord[] {
   const key = senderKey(sender);
   return key ? letters.filter((l) => senderKey(l.sender) === key && awaitsUserDecision(l)).sort((a, b) => b.createdAt - a.createdAt) : [];
@@ -97,7 +96,7 @@ export function duplicateReplyMessage(letterId: string, at: number, nowMs: numbe
     + 'The user has it; wait for their answer, or reply with something new.';
 }
 
-/** What the send of a decision letter answers when another one of the sender still waits for him. */
+/** What the send of a decision letter answers when another one of the sender still waits for the user. */
 export interface OpenAskHint {
   letterId: string;
   subject: string;

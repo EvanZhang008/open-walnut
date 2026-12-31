@@ -139,10 +139,9 @@ const BUILT_IN: readonly HintSpec[] = [
       const sent = i.record?.asksSent?.find((a) => a.thread === thread);
       const flat = /^\d+$/.test(thread) ? Number(thread) : null;
       const name = sent?.name ?? askNameOf(i.record?.threadMeta?.find((m) => (m.thread ?? (m.seq !== undefined ? String(m.seq) : '')) === thread || (flat !== null && m.seq === flat && !m.thread)), i.message);
-      // The answer is filed ONLY from the tag (2026-11-03, the user: "we must make it strict ...
-      // the thread-id and thread name in a html tag format, in the first send"; "each question has
-      // a thread id and thread name, and they must match, each ask from us in that thread also
-      // remind model about this, the thread can be nested"). The reader is web/src/utils/ask-answer.ts;
+      // The answer is filed ONLY from the tag, so matching stays strict: the first send gives the thread
+      // id and name as an HTML tag, both must match in the answer, and each follow-up in the thread
+      // repeats the reminder. Threads can be nested. The reader is web/src/utils/ask-answer.ts;
       // the Stop hook names a question still without one (src/core/sessions/ask-unanswered.ts).
       return { arg: thread, text: askHintText(thread, name) };
     },
@@ -152,7 +151,7 @@ const BUILT_IN: readonly HintSpec[] = [
     label: 'Rich output',
     description: 'Tells the model the session is on rich output (markdown first, HTML and SVG where markdown has no shape), and that it is off again after a switch. At session start, after a compaction and on a switch.',
     allowed: SCHEDULED,
-    // No reminder every few messages (2026-11-06, the user: "Yes reduce"): the start and the compaction carry it.
+    // No reminder every few messages, to save context: the start and the compaction carry it.
     // every_turns stays the spacing a person gets when they turn every_n_turns back on.
     defaults: { enabled: true, triggers: ['session_start', 'after_compaction', 'on_change'], every_turns: 5, placement: 'after' },
     identity: (i) => resolveEffectiveOutputMode(i.record, i.config),
@@ -228,8 +227,8 @@ const BUILT_IN: readonly HintSpec[] = [
     description: 'Main, the leads and a task with Threads on hear one line when the user has been away from this chat for a while, and one when he is back. What needs him then and is on none of his threads goes to his inbox; steps on the way stay in the status line until he is back.',
     allowed: SCHEDULED,
     defaults: { enabled: true, triggers: ['session_start', 'on_change', 'after_compaction'], placement: 'after' },
-    // 2026-10-31, the user: when he is not in a node's chat, an important update goes to his inbox.
-    // 2026-11-04, the user: one place per update; a thread's news stays in its thread (thread-rules.ts).
+    // While the user is not in a node's chat, an important update goes to the inbox, where it is seen.
+    // Each update has one place, so nothing is read twice: a thread's news stays in its thread (thread-rules.ts).
     // No time in it: a restart that forgets a heartbeat must not make the same absence news again.
     identity: (i) => (!i.away ? null : i.away.away ? 'away' : 'present'),
     render: (i) => {
@@ -245,7 +244,7 @@ const BUILT_IN: readonly HintSpec[] = [
     description: 'Main and the leads hear one line when the user enters a focus space (experiment focus_workspace), and one when he leaves it: while he focuses, only what is about his focus or cannot wait should reach him.',
     allowed: SCHEDULED,
     defaults: { enabled: true, triggers: ['session_start', 'on_change', 'after_compaction'], placement: 'after' },
-    // 2026-11-21, the user: a focus workspace where nothing else reaches him; Main still sees all.
+    // In a focus workspace nothing unrelated reaches the user unless it cannot wait; Main still sees all.
     identity: (i) => (i.focus === undefined ? null : i.focus ? `focus ${i.focus.name}|${i.focus.until ?? ''}` : 'none'),
     render: (i) => {
       if (i.focus === undefined) return null;
@@ -259,7 +258,7 @@ const BUILT_IN: readonly HintSpec[] = [
     label: 'Brief reminder',
     description: 'Main and the leads: keep the Brief (the letter above their chat) current, written by the node itself with brief_write. Every 3 messages, and when its team moved since it was written.',
     allowed: SCHEDULED,
-    // 2026-10-31, the user: "每三轮提示他一下 ... 你有什么新的 update，你要自己去写 ... 这就是一个 file".
+    // The Brief is a file the node writes itself, so a reminder every 3 messages keeps it current.
     defaults: { enabled: true, triggers: ['session_start', 'after_compaction', 'on_change', 'every_n_turns'], every_turns: 3, placement: 'after' },
     identity: (i) => (i.brief ? `${i.brief.at ?? 'none'}|${i.brief.key}` : null),
     render: (i, reasons) => {
@@ -274,8 +273,8 @@ const BUILT_IN: readonly HintSpec[] = [
     label: 'Threads',
     description: 'Main, the leads and a task with Threads on: one line on each message the user sends there, naming the Thread it was filed under (for a new thread, his other open ones to merge it into; for a message typed in one box of its card, the question it follows). Any task hears one line when the message is a button he pressed on its decision or question, with the buttons that stood there, or when his line in the chat ended the question its report asked him.',
     allowed: SCHEDULED,
-    // 2026-11-01, the user: every request of his becomes a thread the node keeps; "if my multiple
-    // ask is about the same thread, add it below that thread".
+    // Every user request becomes a thread the node keeps; requests on the same matter go below
+    // the same thread, so one matter is not split over several.
     defaults: { enabled: true, triggers: ['every_turn'], placement: 'after' },
     identity: (i) => (i.thread ? `${i.thread.threadId}|${i.thread.created ? 'new' : 'in'}` : null),
     render: (i) => (i.thread ? { text: threadHintText(i.thread) } : null),
@@ -285,8 +284,8 @@ const BUILT_IN: readonly HintSpec[] = [
     label: 'Threads cleanup',
     description: 'Main, the leads and a task with Threads on: one line naming the user\'s Threads that need the node\'s decision (did he react to your answer? needs a title; answered, still new). At session start, after a compaction and every 3 messages, when there is one; on a message that also files a thread it joins that line.',
     allowed: SCHEDULED,
-    // 2026-11-01, the user: "you should proactively clean the thread ... make sure this is a Walnut
-    // feature, not just your memory".
+    // The node cleans up its threads unprompted. The reminder is a product feature because a
+    // model's own memory of the duty does not carry over reliably.
     defaults: { enabled: true, triggers: ['session_start', 'after_compaction', 'every_n_turns'], every_turns: 3, placement: 'after' },
     identity: (i) => (i.threadsTidy ? i.threadsTidy.key : null),
     render: (i) => (i.threadsTidy ? { text: threadsTidyText(i.threadsTidy) } : null),
@@ -296,7 +295,7 @@ const BUILT_IN: readonly HintSpec[] = [
     label: 'Threads you hold',
     description: 'Main, the leads and a task with Threads on: the ids and titles of all their open threads, and of those of the tasks below (the first ones each with its one-line summary and how many replies he has not read), grouped by what each waits on, with counts. Whole at session start and after a compaction; from then on only the rows that are new or say something else and the ids that left: on the next message when someone else changed them, else 10 messages or 4 hours after the last note, and nothing when nothing changed. Never on two messages in a row for a change, never with no open thread. A node whose threads someone else changed and that sends nothing for 4 hours is woken once to be told.',
     allowed: SCHEDULED,
-    // 2026-11-29, the user, paraphrased: the node must know which threads it holds, after a compaction and every so many turns, like a todo list.
+    // The node must know which threads it holds, like a todo list, so it is told after a compaction and every so many turns.
     defaults: { enabled: true, triggers: ['session_start', 'after_compaction', 'every_n_turns', 'on_change'], every_turns: 10, placement: 'after' },
     identity: (i) => heldIdentity(i.threadsHeld, i.toldHash, i.sinceTold, i.toldAt),
     // The whole list at a start and after a compaction; then only the rows that say something else
@@ -315,7 +314,7 @@ const BUILT_IN: readonly HintSpec[] = [
     label: 'Unread replies pile up',
     description: 'Main, the leads and a task with Threads on: a card of its own where three or more replies wait for the user to read, and the call that puts one summary in their place. With the next message once there are three, again after three more, or a day later while the pile still stands; at most two cards at a time.',
     allowed: SCHEDULED,
-    // 2026-12-27, the user: three or more unread on one matter become one summary, written by the agent itself; "we just give a hint".
+    // Three or more unread replies on one matter become one summary. The agent writes it itself; Walnut only gives the hint.
     defaults: { enabled: true, triggers: ['session_start', 'on_change'], placement: 'after' },
     identity: (i) => pilesDue(i.threadsHeld?.piles?.() ?? [], i.toldHash, Date.now())?.key ?? null,
     render: (i) => { const now = pilesDue(i.threadsHeld?.piles?.() ?? [], i.toldHash, Date.now()); return now ? { text: pileText(now.due), standing: true } : null; },
@@ -325,9 +324,9 @@ const BUILT_IN: readonly HintSpec[] = [
     label: 'Hand the work on',
     description: 'Main, the leads and a Pure leader (by its own switch, whatever roles are ticked): how to get a fact without doing the work, the task that owns it first, then a read-only subagent; a look of its own is the exception. At session start; the readback after a compaction says it too.',
     allowed: SCHEDULED,
-    // 2026-11-03, the user: "walnut probally shoudo't stoop it, it shudo use prompt and in correct time
-    // to avoid forget, some instruction eaach compation or at start some ever xround".
-    // 2026-12-22, the user: "every turn reminds you, I think that is a waste": no longer every 3 messages.
+    // Walnut does not block a node from doing the work itself: it guides by prompt, at the start and
+    // after a compaction, when the rule is most easily forgotten.
+    // Not every 3 messages: repeating it that often wastes context.
     defaults: { enabled: true, triggers: ['session_start'], every_turns: 3, placement: 'after', audience: { roles: ['main', 'lead'] } },
     identity: (i) => handOnText(i.role, i.pureLeader),
     render: (i) => { const text = handOnText(i.role, i.pureLeader); return text ? { text } : null; },
@@ -337,7 +336,7 @@ const BUILT_IN: readonly HintSpec[] = [
     label: 'Team guidance',
     description: 'The lessons the reflection of the VP (or the CEO) that manages this task wrote for its team, one rule a line, and for a session that is no org node the index of the org\'s skills. At session start, after a compaction, and when they change (then only the lines that changed); nothing when there are none.',
     allowed: SCHEDULED,
-    // 2026-11-19, the user's lead for the user: the sessions under a VP read it when they start and after every compaction.
+    // The sessions under a VP read it when they start and after every compaction, when they do not hold it.
     defaults: { enabled: true, triggers: ['session_start', 'after_compaction', 'on_change'], placement: 'after' },
     identity: (i) => (i.teamGuidance ? teamGuidanceIdentity(i.teamGuidance) : null),
     // A change alone tells only what changed; a start or a compaction, where nothing is held, the whole.
@@ -349,7 +348,7 @@ const BUILT_IN: readonly HintSpec[] = [
     label: 'ORG rules and memory',
     description: 'The rules and memory the user set on the CEO, the VP and the Directors above this task (at most 20 of each a node, each 1 to 3 sentences), broadest first: every rule in full, memory while it fits. At session start, after a compaction, and when they change; nothing when there are none.',
     allowed: SCHEDULED,
-    // 2026-12-11, the user: each org level keeps at most 20 rules of 1 to 3 sentences, read by the sessions under it.
+    // Each org level keeps at most 20 rules of 1 to 3 sentences, so the sessions under it can read them all.
     defaults: { enabled: true, triggers: ['session_start', 'after_compaction', 'on_change'], placement: 'after' },
     identity: (i) => (i.orgRules ? orgRulesIdentity(i.orgRules) : null),
     // A change says the whole again: they change seldom, and a session's record keeps only their digest.
@@ -360,7 +359,7 @@ const BUILT_IN: readonly HintSpec[] = [
     label: 'Your words after a compaction',
     description: 'What you wrote in this task, in your own words, read back to a session whose conversation was compacted. Claude Code sessions read it right after the compaction; this carries it with the next message for what did not arrive then (another engine, a session started before that, a Walnut that was away).',
     allowed: ['after_compaction'],
-    // 2026-12-23, the user: "did u missi context?" (his pasted design came back as its first 160 characters).
+    // A long pasted text must not come back cut to its first characters: the session would miss context.
     defaults: { enabled: true, triggers: ['after_compaction'], placement: 'before' },
     identity: (i) => (i.userWords ? 'words' : null),
     render: (i) => (i.userWords ? { text: i.userWords } : null),
@@ -391,12 +390,12 @@ const BUILT_IN: readonly HintSpec[] = [
 ];
 
 /**
- * What of a node's work is worth words while nobody reads its chat. 2026-12-26: two tasks wrote 151 and
- * 111 texts in a night the user said nothing; he had to dig the result out of them. Most ended a
- * turn a job or another task had started: the prompt's "news goes in words" made every step news. Said
- * here and not in the prompt, so nothing changes while he is in the chat, where he wants each step. It
- * names the reminder because Claude Code's own (silent_turn_reminder) does not know he left, and brought
- * steps back in the trial. The trial: docs/reference/org-and-inbox.md, "Steps while he is away".
+ * What of a node's work is worth words while nobody reads its chat. Without this rule a long absence
+ * fills the chat with step texts that bury the result. Most would end a turn a job or another task
+ * started: the prompt's "news goes in words" makes every step news. Said here and not in the prompt, so
+ * nothing changes while the user is in the chat, where each step is useful. It names the reminder
+ * because Claude Code's own (silent_turn_reminder) does not know the user left, and can bring steps
+ * back. See docs/reference/org-and-inbox.md, "Steps while he is away".
  */
 const AWAY_STEPS_TEXT = 'Until he is back, a step on the way to what was asked (a test run, a review, a fix, a merge, a new time) is not written here, '
   + 'even when a reminder says he has not heard from you: your status report shows it, and he comes back to find one result, '

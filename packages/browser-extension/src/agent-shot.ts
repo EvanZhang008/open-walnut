@@ -7,8 +7,8 @@
  *
  * Where captureVisibleTab cannot picture the tab (other windows cover the agent window, it is
  * minimized, Chrome is hidden, or the tab is behind another tab), the picture comes through Chrome's
- * debugger (agent-live.ts), whether or not anyone watches the Browser view (2026-11-09, the user
- * wants the agent fully capable): drawn in place, so a tab behind another is never brought up for
+ * debugger (agent-live.ts), whether or not anyone watches the Browser view, so the agent can work
+ * without a visible window: drawn in place, so a tab behind another is never brought up for
  * it. Only an agent's own tab in Walnut's agent window; a tab of the person's is pictured only while
  * it is on screen in their window, as before.
  */
@@ -185,7 +185,7 @@ export async function screenshot(c: WireCommand, tabId: number, tab: Tab, rec: A
       out = await take(shooter(tabId, tab.windowId!, true, true))
     } catch (err) {
       // The debugger could not draw it (DevTools holds the tab, the page did not answer): the old
-      // way below, which brings the tab up in the agent window (review 2026-11-09). Anything else
+      // way below, which brings the tab up in the agent window. Anything else
       // (the page not ready, a page that is Walnut's) is the step's own answer.
       if (!(err instanceof AgentError) || !['shot_failed', 'window_covered'].includes(err.code) || await liveState(tabId) === 'on') throw err
     }

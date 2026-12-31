@@ -1348,7 +1348,7 @@ export const GRADUATED_THREADS_EXPERIMENTS: readonly string[] = [
   'threads_agent_files', 'threads_chat_first', 'threads_explicit_open',
   // 2026-12-25: every install with Threads on had these on; the behavior without each is gone.
   'threads_done_group', 'threads_close_settled', 'threads_reply_said',
-  // 2026-12-28: Walnut puts no thread under a parent by itself any more (the agent says it). What clients read by
+  // Walnut puts no thread under a parent by itself (the agent says it). What clients read by
   // this id is only whether to draw the parents it gave before, and those stay: told off, a phone would drop them.
   'threads_layers_auto',
   ...THREADS_ALWAYS_PARTS,
@@ -1357,8 +1357,8 @@ export const GRADUATED_THREADS_EXPERIMENTS: readonly string[] = [
 export type ExperimentalFeatureId = typeof EXPERIMENTAL_FEATURES[number]['id'] | typeof THREADS_ALWAYS_PARTS[number];
 
 /**
- * The groups Settings, Experimental draws its switches in (2026-12-21, the user: "can u category the
- * experimental, too messy": 87 switches in one list). Every registered experiment carries a
+ * The groups Settings, Experimental draws its switches in, since one flat list of every switch is
+ * too long to scan. Every registered experiment carries a
  * `category`, except the parts of Threads, which have no row (`needsThreads`):
  * tests/core/experimental-categories.test.ts fails on one without it, so a new experiment is placed
  * when it is added. The order here is the order on the page; inside a group the switches keep the
@@ -1401,15 +1401,15 @@ export function everyExperimentOn(flags: ExperimentalFlags | undefined): boolean
 }
 
 /**
- * Each experiment by its id, read once. Every card and row asks about its switches on every draw
- * (2026-12-11, his data: 2 minutes of the Org page under live traffic spent 0.9 s finding them in
- * the list, one search of 124 entries per question). tests/core/experimental-by-id.test.ts.
+ * Each experiment by its id, read once. Every card and row asks about its switches on every draw,
+ * so a search of the whole list per question adds up on a busy page; a map lookup does not.
+ * tests/core/experimental-by-id.test.ts.
  */
 const FEATURE_BY_ID: ReadonlyMap<string, (typeof EXPERIMENTAL_FEATURES)[number]> = new Map(EXPERIMENTAL_FEATURES.map((f) => [f.id, f]));
 const ownSwitchOnly = (feature: (typeof EXPERIMENTAL_FEATURES)[number]) => 'ownSwitchOnly' in feature && feature.ownSwitchOnly === true;
 
 /**
- * A part of Threads that comes on with Threads (`inThreadsSet: true` in the registry, 2026-12-19:
+ * A part of Threads that comes on with Threads (`inThreadsSet: true` in the registry:
  * Settings lists Threads as one switch, so turning Threads on turns on the whole set). A part out of
  * the set (`inThreadsSet: false`: a storage format, or one measured alone) reads as before.
  * tests/core/threads-part-values.test.ts holds that every part of Threads says which it is.
@@ -1438,9 +1438,8 @@ export function experimentSummary(feature: { description: string; summary?: stri
 }
 
 /**
- * Threads as a whole (2026-12-16, the user: "the thread thing should be disable for public customer,
- * I think it is not ready will creat so much confusing for people"): the experiment `threads`, off
- * by default, and every other experiment of Threads needs it (needsThreads).
+ * Threads as a whole: the experiment `threads`, off by default because an unfinished feature would
+ * confuse people who did not turn it on, and every other experiment of Threads needs it (needsThreads).
  */
 export const THREADS_EXPERIMENT = 'threads';
 

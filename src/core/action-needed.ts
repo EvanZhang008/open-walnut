@@ -1,7 +1,7 @@
 /**
- * Action needed: every open thing a task asks of the user, one list per task (2026-11-19, the user:
- * "如果他需要我什么东西，他可以不blocking的……会在这个 task 的 panel 上面……显示一个 approval,
- * action needed……我就可以直接在那里面 approve, make decision", and "这个东西本身 snooze").
+ * Action needed: every open thing a task asks of the user, one list per task. An ask does not have
+ * to block the session: it shows on the task's panel, where the user can approve or decide directly,
+ * and each ask can be snoozed by itself.
  *
  * A task's own state (Working, Waiting, ...) stays what it is; its open asks ride beside it as
  * `user_status.actions`: an approval its session asked for, a prompt its session waits on, a

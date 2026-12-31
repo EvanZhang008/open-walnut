@@ -1,9 +1,8 @@
 /**
  * The choices a person picks from with one click, as every writer hands them in: a report's
  * ask_options (sessions/report-set.ts) and a thread's options (org/threads-model.ts). One reader, so
- * a choice reads the same wherever it is shown (2026-11-20, the user, on a thread whose summary
- * listed A (recommended) and B with only Acknowledge under it: "why not give me some options ...
- * then I can just click").
+ * a choice reads the same wherever it is shown. Choices a writer lists are offered as options to
+ * click, since a summary that only names them in prose leaves nothing but Acknowledge to press.
  *
  * Each entry is a label, or { id?, label, detail?, recommended? }: a label of 1 to 80 characters, an
  * id of letters, digits, `_` or `-` (else `o1`, `o2`...), unique; a line of detail, cut to 200 (one
@@ -62,8 +61,8 @@ const oneLine = (t: string) => t.replace(/\s+/g, ' ').trim();
 
 /**
  * The option an answer's words name (its value or its label, case-blind, spaces folded), if any: a
- * Board choice's, a letter's, and a thread decision's (thread-requests-write.ts: his words that name an
- * option are his choice, never a new request). Pure.
+ * Board choice's, a letter's, and a thread decision's (thread-requests-write.ts: an answer that names an
+ * option is that choice, never a new request). Pure.
  */
 export function optionNamedBy(text: string, options: ReadonlyArray<{ value: string; label: string }>): string | undefined {
   const t = oneLine(text).toLowerCase();

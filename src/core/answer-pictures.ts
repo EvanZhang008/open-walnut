@@ -34,9 +34,9 @@ export function cleanPictureNames(raw: unknown): string[] {
  * Every picture is kept or this throws ImageAttachError (web/routes/images.ts) naming the one
  * that cannot go: a bad entry, more than MAX_ANSWER_PICTURES, an upload no longer on disk, a
  * save that failed. Every caller runs it before anything is recorded, so the answer is refused
- * with the reason and the box keeps the words and the pictures (2026-11-23, the user: messages,
- * and what they carry, are never lost). Before, a picture that could not be saved was logged
- * and left out, and the words went on without it.
+ * with the reason and the box keeps the words and the pictures: a message and what it carries
+ * must never be lost, so a picture that cannot be saved is never dropped while the words go on
+ * without it.
  */
 export async function saveAnswerPictures(body: { images?: unknown; imageRefs?: unknown }): Promise<string[]> {
   const { ImageAttachError, checkImageRefNames, checkImagePayloads, savePicturesToDisk } = await import('../web/routes/images.js');

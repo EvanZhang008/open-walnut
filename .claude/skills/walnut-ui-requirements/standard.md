@@ -75,12 +75,12 @@ Otherwise it shows as bare words (`tests/web/undrawn-key-guard.test.ts`).
 
 | Class | Use | Look |
 |---|---|---|
-| `.btn` | any action (Save draft, Edit, Retry) | a tint of the text colour, 8 % (18 % in dark), over whatever the key sits on (on the page it reads as the text colour mixed into the page colour; never mixed into `--bg`, which vanished on `--bg-tertiary` cards and settings groups in dark, 2026-11-27, `tests/web/btn-fill-surfaces.test.ts`); a key its view places over a document or a canvas sets `--btn-under: var(--bg)` and is solid; no border, round: a capsule (`--radius-full`; a row of a list, `.btn-block.btn-ghost`, keeps 8 px), min-height 34 px, padding 4 px 12 px, 13 px weight 500; hover +4 %, pressed +8 %; off (disabled), the off key below; `aria-pressed="true"` is the on state (`--accent-subtle` with a half-accent hairline and `--accent-text` label, kept under the pointer, so even in a chat, whose accent is grey, an on key never reads as merely hovered; `data-on="true"` is the same look), and so is a menu trigger whose menu is open (`aria-haspopup` with `aria-expanded="true"`): every family key that carries `aria-haspopup` carries `aria-expanded`, true while its menu or a picker that menu led to is open, and a key shown only while its row is under the pointer stays shown that long (`tests/web/menu-key-mark-guard.test.ts`) |
+| `.btn` | any action (Save draft, Edit, Retry) | a tint of the text colour, 8 % (18 % in dark), over whatever the key sits on (on the page it reads as the text colour mixed into the page colour; never mixed into `--bg`, which vanishes on `--bg-tertiary` cards and settings groups in dark, `tests/web/btn-fill-surfaces.test.ts`); a key its view places over a document or a canvas sets `--btn-under: var(--bg)` and is solid; no border, round: a capsule (`--radius-full`; a row of a list, `.btn-block.btn-ghost`, keeps 8 px), min-height 34 px, padding 4 px 12 px, 13 px weight 500; hover +4 %, pressed +8 %; off (disabled), the off key below; `aria-pressed="true"` is the on state (`--accent-subtle` with a half-accent hairline and `--accent-text` label, kept under the pointer, so even in a chat, whose accent is grey, an on key never reads as merely hovered; `data-on="true"` is the same look), and so is a menu trigger whose menu is open (`aria-haspopup` with `aria-expanded="true"`): every family key that carries `aria-haspopup` carries `aria-expanded`, true while its menu or a picker that menu led to is open, and a key shown only while its row is under the pointer stays shown that long (`tests/web/menu-key-mark-guard.test.ts`) |
 | `.btn-sm` | rows, toolbars, settings (`SettingsButton` is this; a settings page's header action too) | min-height 28 px, padding 2 px 10 px, 12 px |
 | `.btn-sm.btn-tight` | a small key in a row that must give up room before a control leaves it (the composer's condensed row; Mail's New message, filling the head of its folder column) | the sides narrow to 4 px |
 | `.btn-sm.btn-dense` | a small text key on a dense line of 24 px icon keys (the Agenda header's Today, zoom and 24h; a chat message's MD, Rich and Walnut added; the file picker's Select folder) | min-height 24 px, as the `.btn-icon.btn-sm` keys beside it, so the line keeps one height. The small keys of one line are one size, 24 or 28 px: a text key among 24 px icon keys is dense, an icon key among 28 px keys carries no `.btn-sm` (`tests/web/key-line-height-guard.test.ts`) |
-| `.btn-round` | a count that opens its list, on a header's line (the Org node's "5 threads", "51 working": the user's pick, 2026-11-23) | the plain key's fill, min-height 24 px, padding 0 10 px, round as every key, 12 px `--fg-secondary` label (`--fg` on hover) |
-| `.btn-outline` | the one key a row of quiet ones ends with, where the same key stands many times in a view (each answer of a lighter thread card: Acknowledge, then Undo in its seat: the user's pick, 2026-12-27) | no fill, a 1 px `--border-strong` line; hover as the plain key |
+| `.btn-round` | a count that opens its list, on a header's line (the Org node's "5 threads", "51 working") | the plain key's fill, min-height 24 px, padding 0 10 px, round as every key, 12 px `--fg-secondary` label (`--fg` on hover) |
+| `.btn-outline` | the one key a row of quiet ones ends with, where the same key stands many times in a view (each answer of a lighter thread card: Acknowledge, then Undo in its seat) | no fill, a 1 px `--border-strong` line; hover as the plain key |
 | `.btn-sm.btn-message` | Reply and Acknowledge in the one row under a message of a lighter thread card | 28 px as every small key, its words 13 px as the message's, padding 4 px 12 px; 12 px and 8 px where the card is narrow |
 | `.btn-sm.btn-foot` | "Reply to thread..." and "Acknowledge all 3" in the one row at the foot of a lighter thread card | 34 px, a step over the keys under one message, its words 13 px, padding 4 px 12 px; 36 px, 12 px and 8 px where the card is narrow |
 | `.btn-primary` | the one main action of a view | `--btn-primary-fill` (the accent 86 % toward black, 80 % in the dark theme, so white reads at 4.5:1 on every accent, a chat's grey included), `--on-accent` text, hover `--btn-primary-fill-hover` (74 %, dark 68 %) |
@@ -200,7 +200,7 @@ scope drawing the bare `button` element (`scopedButton`); and on a family key wh
 work without `aria-busy` (`busyWordsUnmarked`).
 
 Slots inside a key: `.btn-value` (a bold value) and `.btn-caret` (▾, turns over when
-`aria-expanded`) make a compound trigger such as "Cost $2,077 ▾"; `.btn-reserve` with `data-r1` and
+`aria-expanded`) make a compound trigger such as "Seeds 24 ▾"; `.btn-reserve` with `data-r1` and
 `data-r2` keeps a key's width when its label flips (Refresh / Refreshing...). Copy is always
 `components/common/CopyButton.tsx`. Every key is round (standard "Shapes"); write `--radius-full`, never a `999px` of its own.
 
@@ -209,7 +209,7 @@ A header row (a title and buttons in one line) follows the header rule in
 fold to icons (`FitButton`), then they go into one More menu (`HeaderFitMore`), and only then does
 the title cut, with its full text on hover. `tests/web/header-fit-ratchet.test.ts` counts the
 header rows not on it yet; `tests/e2e/browser/header-fit-sweep.spec.ts` sweeps the widths.
-The parts of a header row stand on one centre line (until 2026-11-23 the three parts of a node's header
+The parts of a header row stand on one centre line (before this rule the three parts of a node's header
 on the Org page were out of line). A head whose title wraps beside its keys, or has a line
 under it, keeps the keys at its top and is marked `data-fit-top`: the first line of its title then
 stands on the keys' centre line (`web/src/styles/header-fit.css`; a head whose keys are not 28 px
@@ -278,13 +278,13 @@ One shape family, the same everywhere (decided 2026-11-22, after every key had t
 
 ## Inputs
 
-Every box a person types a message in is ONE input box, with one shared shape (on 2026-11-21 the
-Threads reply box was found to be an oval of its own instead of using a unified input box). Its
+Every box a person types a message in is ONE input box, with one shared shape (a reply
+box drawn as an oval of its own would read as another kind of control). Its
 look lives in one file, `web/src/styles/input-box.css`:
 
 | Part | Look |
 |---|---|
-| Box | class `wn-input`; corner `--input-radius`: 20 px (the round card the user had), 12 px for a one-line box (`is-line`), never a pill; `--input-fill` (the fields' fill, below), a transparent 1 px edge that turns `--input-focus-edge` (`--border-strong`) on focus, no shadow, no ring |
+| Box | class `wn-input`; corner `--input-radius`: 20 px (a rounded card), 12 px for a one-line box (`is-line`), never a pill; `--input-fill` (the fields' fill, below), a transparent 1 px edge that turns `--input-focus-edge` (`--border-strong`) on focus, no shadow, no ring |
 | One line (`is-line`) | 34 px tall with its edges, a button's height; 46 px on a phone (a 44 px key and the two edges); it grows with the text |
 | Mic, attach | 28 px circles, transparent, `--fg-secondary` (off: `--btn-off-text`); `--bg-hover` on hover |
 | Send (`wn-input-send`) | the same 28 px circle, solid blue (`--chat-hue-accent`, blue even inside a chat), white arrow (`ICON_SEND`); grey while there is nothing to send |
@@ -390,7 +390,7 @@ width); it never gives them a fill, border, corner or size of its own, and never
 
 | Kind | Component | Use it for | Look | On state |
 |---|---|---|---|---|
-| Tabs | `Tabs` (items), or `TabList` + `Tab` for tabs that carry a close button | switching between the panels or pages of one view, at the top of a pane | text tabs on one line in a 32 px strip, 2 px apart, each a 26 px capsule (`--radius-full`), padding 0 10 px, 13 px weight 500 `--fg-secondary`, `--bg-hover` under the pointer; the selected one a capsule of `--accent-subtle` with `--accent-text` words (the 11-19 round tab the user asked back for); a 1 px `--border` line under the strip (`flush` drops it on a header that has its own); a count in 11 px `--fg-muted`, in the tab's own colour on the selected tab (as a selected chip's count: the grey falls under 4.5:1 on the tint); a vertical list (`aria-orientation="vertical"`, the model picker's engine rail) has no lines and draws the selected tab as a Nav item's current page (`--accent-subtle` fill, `--accent-text`, weight 500) | `aria-selected` on `role=tab`; arrows, Home and End move and select |
+| Tabs | `Tabs` (items), or `TabList` + `Tab` for tabs that carry a close button | switching between the panels or pages of one view, at the top of a pane | text tabs on one line in a 32 px strip, 2 px apart, each a 26 px capsule (`--radius-full`), padding 0 10 px, 13 px weight 500 `--fg-secondary`, `--bg-hover` under the pointer; the selected one a capsule of `--accent-subtle` with `--accent-text` words; a 1 px `--border` line under the strip (`flush` drops it on a header that has its own); a count in 11 px `--fg-muted`, in the tab's own colour on the selected tab (as a selected chip's count: the grey falls under 4.5:1 on the tint); a vertical list (`aria-orientation="vertical"`, the model picker's engine rail) has no lines and draws the selected tab as a Nav item's current page (`--accent-subtle` fill, `--accent-text`, weight 500) | `aria-selected` on `role=tab`; arrows, Home and End move and select |
 | Segmented | `SegmentedControl` (also exported as `Segmented`) | one of 2 to 6 values of a setting or a view mode, inline in a row or a toolbar | a 28 px `--choice-track` (`--bg-tertiary`) track, round (`--radius-full`), 2 px inset; segments 24 px, padding 0 12 px, round, 12 px weight 500 `--fg-secondary`; the selected one a lifted thumb (`--bg-elevated`, a white tint in dark) with a 1 px shadow and `--fg` text; `fill` makes equal segments across the line; `size="sm"` (segments padded 0 8 px) in a line of keys, a menu row or a popover, where on a phone it keeps this drawing (item 7); it never runs past its container (it shrinks and scrolls); icon segments are 28 px circles; `value={null}` picks nothing, for a setting that is not in effect yet (no vault for its length) | `aria-checked` on `role=radio` in a `role=radiogroup`; arrows move and select |
 | Chip | `Chip`, several in a `ChipGroup` | a filter over a list (one or many on), or a pick among options that wrap | 24 px, round (`--radius-full`), padding 0 8 px, 12 px weight 500; off `--bg-secondary` fill and `--fg-secondary` text, hover `--bg-tertiary`; on `--accent-subtle` fill, `--accent-text` text and an accent hairline; a count in 11 px `--fg-muted` | `aria-pressed` (or `aria-checked` on a `role=radio` chip) |
 | Switch | `ToggleSwitch` | an on/off setting that takes effect at once | 38 x 22 track (`size="sm"`: 28 x 16 in a menu row or a dense toolbar), off `--choice-switch-off`, on `--accent`, white round thumb; round, as every key | `aria-checked` on `role=switch` |
@@ -444,8 +444,8 @@ Apps page) are one set: a 24 box, a line of 2, round caps and joins; the rail's 
 panel icon and a plugin's app icon (the icon of its `web.tsx`, its `icon.svg`) draw the same line.
 On the rail a line icon reads that line whatever it declares (the rail's rule in `globals.css`: a
 plugin the user installed); an app whose icon is a picture of its own (an `<img>`) stays a picture
-(`tests/web/app-icon-line-guard.test.ts`). Source: the audit of 2026-12-09 on the user's data, when
-6 of the rail's 13 icons drew a 1.13 px line beside 7 at 1.33 px, on every page.
+(`tests/web/app-icon-line-guard.test.ts`). Reason: icons
+that draw lines of different widths side by side look like two sets, and the rail is on every page.
 A symbol that says a state or names a thing is an icon wherever it comes from: alone in an element,
 held in a table of data or a prop, or before or after words. The mark that was there stays, drawn.
 Beside words the icon sits in a span of its own,
@@ -563,8 +563,8 @@ view draws a toast of its own (the Sort view's inverted pill was removed). Ratch
 ## The chat transcript
 
 - **The chat uses the panel's width.** The timeline and the composer keep the panel's plain
-  gutter; no centred column, no wide margins around the composer (until 2026-11-22 a 496 px centred
-  column left the margins too big, and a half margin after it was still too much). A change to how
+  gutter; no centred column, no wide margins around the composer (a 496 px centred
+  column, or even half its margin, takes width the text needs). A change to how
   wide the chat reads needs the maintainer's approval first. A long code line scrolls in its block.
 - **Chat text keeps the chat's own size (14 px today, the one size the scale has yet to name)**;
   h1 and h2 are `--font-size-lg` (h1 700, h2 600), a smaller heading is the chat text in bold;
@@ -572,7 +572,7 @@ view draws a toast of its own (the Sort view's inverted pill was removed). Ratch
   is the line under a sent message that says its state (Queued, Delivered, not sent yet, a failed
   send): one caption, sentence case, muted, right-aligned to the bubble's edge, 2 px under it; only
   a failed send is red (`tests/web/message-state-line-guard.test.ts`).
-- **A row is one line or two** (the user, 2026-11-11); a message card, a thought row or a tool call whose
+- **A row is one line or two**; a message card, a thought row or a tool call whose
   words are cut shows its chevron at rest (`components/sessions/cut-cue.ts`), a row that shows all of them only on hover. The
   turn's "Worked for" line is `--font-size-md` secondary grey with a 16 px chevron in `--fg` and a hover fill,
   no box and no rule.
@@ -581,7 +581,7 @@ view draws a toast of its own (the Sort view's inverted pill was removed). Ratch
   there): `--font-size-xs` weight 500 `--fg-muted` words between two 1 px rules of `--border`,
   10 px apart; a stretch left out is dashed. Words to press on such a line (Show earlier messages)
   are a rank above: `--font-size-sm`, `--fg-secondary`. On a phone the words of every such line
-  are `--font-size-sm`. 2026-12-26, measured: the compaction line
+  are `--font-size-sm`. Measured: the compaction line
   drew 12 px weight 400 between `--border-strong` rules, 12 px apart, and the two topic lines
   12 px (`tests/web/words-line-guard.test.ts`).
 - **One condition is one notice.** When the panel shows a notice with its action (the folder-gone
@@ -658,16 +658,16 @@ menu, a long right-click menu) has one shape (`web/src/utils/menu-shape.ts`):
    `DisclosureChevron` at its right edge; no drawn arrow glyph (▶︎, ▸, ▾, ›). A setting row's value
    chip (`ContextMenuItem.value`) keeps its caret (a `MenuCaret`).
 7. Rows are the one menu row (6 px 12 px, icon and words 8 px apart, 12 px words, `--bg-hover` under
-   the pointer and under the keyboard's highlight: the same light grey in every menu, the user's pick,
-   2026-12-15, with blue left to the current value, the Picked row's name;
+   the pointer and under the keyboard's highlight: the same light grey in every menu,
+   with blue left to the current value, the Picked row's name;
    `tests/web/menu-row-family.test.ts`; the shared context menu also rings the row a key moved its
    highlight to, never the pointer's; a row that holds the keyboard's focus is that grey with the
    2 px `--accent` ring inside the row, by the family's one rule in `overlay-family.css`, never the
    browser's own ring, the text colour's or a ring outside the row, which a menu clips). Its height and words size come from the family (`--overlay-row-height`,
    `--overlay-row-font`), the same in every menu: 30 px, and 44 px for a finger on a phone, never a
-   menu's own (2026-11-26: at 390 wide the ⋮ menus' rows were 44 px and the others 30 px, and the
-   Display, mode and model menus drew 13 px words; `tests/web/menu-row-family.test.ts`). **Every row is one drawn icon and one line of words** (until 2026-11-23 the +
-   menu drew @, / and ··· in boxes): the icon slot holds an icon from
+   menu's own (so at 390 wide the ⋮ menus and the others share one row height, and the
+   Display, mode and model menus share one words size; `tests/web/menu-row-family.test.ts`). **Every row is one drawn icon and one line of words** (the +
+   menu included): the icon slot holds an icon from
    `Icons.tsx` ("Menu row icons"), never a typed character (@, /, arrows, quote marks, #) and never
    an outlined cap. No action row goes without its icon either (2026-11-26: the phone's session
    rows, a narrow header's "..." rows, the sync rows and the board card menu drew only words): the
@@ -934,24 +934,24 @@ around it.
   it sizes a head), and in a browser `tests/e2e/browser/pane-head-row.spec.ts` with
   `passwords.spec.ts` and `mail-app-design.spec.ts` (each head against the shell's header, where
   its column starts included; the Tasks page's toolbar stood 49 px tall and its line 7 px under
-  the shell's, Mail's two bars 53 px and theirs 11 px under, 2026-12-21).
-  Source: the audit at 1280 px on 2026-12-21, when the title's words were centred 20 px down in
-  Notes and Memory, 25.5 in Org, 26.5 in Passwords and 28.5 in Settings.
+  the shell's, Mail's two bars 53 px and theirs 11 px under).
+  Reason: when each page centres its title's words at its own height, the title jumps from page
+  to page.
 - Guard: `tests/web/page-head-guard.test.ts` (every `h1` in the console and the shipped plugins is a
   page or pane title, no other stylesheet sets their type, no typed "+" or Title Case create key;
   every routed page has a bar name, every title that is a page's name is a `.page-name`, and no
-  other stylesheet hides a title). Source for the phone rule: the audit at 390 px on 2026-11-26,
-  when the bar read "Walnut" on Org, Memory, Agents and Commands and five pages wrote their name
-  again under it.
-  Source: the UI audit of 2026-11-26 on the user's data, when page titles came in five sizes (28,
-  26, 24, 22, 20 px), pane titles in four sizes and two weights, and the New key three ways.
+  other stylesheet hides a title). Reason for the phone rule: at phone width a bar that
+  reads "Walnut" does not name the page, and a page that writes its name again under the bar
+  says it twice.
+  Reason for the type rule: without one shared style, page titles, pane titles and the New key
+  drift into several sizes and weights.
 
 ## Words
 
-Why (2026-11-21, the UI audit on the user's data): the composer showed "Bypass", "btw" and "Note"
-in one row with no word on what each does; the side chat was "btw" on its button, "Side thread"
-in the + menu and "Side threads" in its own header, beside the user's Threads; Settings said "Bar
-chips" and "org_send". `tests/web/ui-words-ratchet.test.ts` counts what breaks the rules below
+Why: labels such as "Bypass", "btw" and "Note" in one row do not say what each does; a side chat
+called "btw" on its button, "Side thread" in the + menu and "Side threads" in its own header reads
+as several features and is confused with Threads; "Bar chips" and "org_send" in Settings are
+internal names. `tests/web/ui-words-ratchet.test.ts` counts what breaks the rules below
 (per file, in `tests/web/ui-words-baseline.json`), and the counts only go down.
 
 1. **One name per concept**, the same on every screen:
@@ -1042,13 +1042,13 @@ or button shape.
 
 | Kind | Web | iOS |
 |---|---|---|
-| Accent | `--accent` blue | Walnut's brown, not the web's blue (decided 2026-11-24: the app keeps its earlier yellow-based look as part of Walnut's identity): `Theme.tint` (#8B5A2B / the golden #C99659) for links, selection and quiet actions; `Theme.accent` (the same colour) for a solid fill, with `Theme.onTint` words on it (white in light, #1C1207 in dark, where white on the golden reads only 2.2:1) |
-| Chat palette | `chat-palette.css` | the web's greys inside every chat (decided 2026-11-24: chats use neutral colours, with yellow at most a small accent): `Theme.Chat` (bubble #F0F0F0 / #2C2C2E, panel #F7F7F7 / #1C1C1E, accent #3A3A3C / #8E8E93 with white on a glyph key, `keyFill` #636366 in dark under words, soft grey #757579 / #8E8E93), set by `.walnutPalette(.chat)` at each chat root (the design system reads `\.walnutPalette`, a view writes `palette.tint`, a timeline cell `Theme.Chat` itself); the brown stays outside chats and on what waits on the person (a pending permission or question card, Action needed: `.walnutPalette(.app)`) |
+| Accent | `--accent` blue | Walnut's brown, not the web's blue (the warm, yellow-based look is part of Walnut's identity): `Theme.tint` (#8B5A2B / the golden #C99659) for links, selection and quiet actions; `Theme.accent` (the same colour) for a solid fill, with `Theme.onTint` words on it (white in light, #1C1207 in dark, where white on the golden reads only 2.2:1) |
+| Chat palette | `chat-palette.css` | the web's greys inside every chat (chats use neutral colours, with yellow at most a small accent): `Theme.Chat` (bubble #F0F0F0 / #2C2C2E, panel #F7F7F7 / #1C1C1E, accent #3A3A3C / #8E8E93 with white on a glyph key, `keyFill` #636366 in dark under words, soft grey #757579 / #8E8E93), set by `.walnutPalette(.chat)` at each chat root (the design system reads `\.walnutPalette`, a view writes `palette.tint`, a timeline cell `Theme.Chat` itself); the brown stays outside chats and on what waits on the person (a pending permission or question card, Action needed: `.walnutPalette(.app)`) |
 | Main action | `.btn-primary` | `.buttonStyle(.walnut(.primary))`: round, solid `Theme.accent`, `Theme.onTint` words, at most one per card or page |
 | Action | `.btn` | `.walnut(.secondary)`: `tertiarySystemFill`, primary words |
 | Tool | `.ask-card-tools .btn` | `.walnut(.tool)`: no fill, `Theme.secondaryOnCard`; a menu's label is `WalnutMenuLabel` ("Snooze ▾") |
 | Destructive | `.btn-danger` | `.walnut(.destructive)`: the grey fill, `Theme.dangerText` words |
-| Option | `AskOptions` row | `.walnut(.option(recommended:))` with `WalnutOptionLabel`: full width, hairline, a 12 pt corner (a long key: `WalnutButtonStyle.optionShape`, never a capsule), the recommended one solid `Theme.accent` with "Recommended" at its right. On a thread's card none is solid before he picks (the word alone says it): the picked one is, with its tick. Every choice of a question is one: a permission card's (never half-width keys side by side), an ask card's, a thread's, a letter's decision. The main action and the recommended choice are always solid in the accent, whatever the list names (2026-11-26, the team's rule: one look keeps its main action in the main colour): a permission list's first Allow (`PendingPermission.strongChoiceID`; the web's `strongChoiceId` fills the same one), an ask's or a letter's recommended choice; a refusal's words are `Theme.dangerText`. A label's own trailing "(Recommended)" is dropped from what shows and becomes the mark at the right (`WalnutOptionLabel.shown`; web `OptionLabel` in `components/common/option-label.ts`, guard `tests/web/option-recommended-mark-guard.test.ts`), and that row is solid; the answer sent keeps the label as written; a pick shows by its radio mark and a ring |
+| Option | `AskOptions` row | `.walnut(.option(recommended:))` with `WalnutOptionLabel`: full width, hairline, a 12 pt corner (a long key: `WalnutButtonStyle.optionShape`, never a capsule), the recommended one solid `Theme.accent` with "Recommended" at its right. On a thread's card none is solid before the user picks (the word alone says it): the picked one is, with its tick. Every choice of a question is one: a permission card's (never half-width keys side by side), an ask card's, a thread's, a letter's decision. The main action and the recommended choice are always solid in the accent, whatever the list names (one look keeps its main action in the main colour, so it is easy to find): a permission list's first Allow (`PendingPermission.strongChoiceID`; the web's `strongChoiceId` fills the same one), an ask's or a letter's recommended choice; a refusal's words are `Theme.dangerText`. A label's own trailing "(Recommended)" is dropped from what shows and becomes the mark at the right (`WalnutOptionLabel.shown`; web `OptionLabel` in `components/common/option-label.ts`, guard `tests/web/option-recommended-mark-guard.test.ts`), and that row is solid; the answer sent keeps the label as written; a pick shows by its radio mark and a ring |
 | Picker key | composer pills | `.walnutPickerKey(active:wraps:)` on every small picker key of a tool row (the composer's Mode and Model, the new-session row's folder, project, sync, mode and model keys, quick folders): a capsule beside the round +, mic and send, the 12 pt corner only once its words wrap; a picked value is `tintSoft` with an accent hairline. A row of them wraps onto a second line, never cuts a key at the screen's edge |
 | Chip, filter | none | `.walnutChip(selected:)`: round, 32 pt drawn, 44 pt touch; selected is `Theme.chipSelected` (a step stronger than `tintSoft`) with an accent hairline and primary words. A chip row that can be wider than the screen scrolls sideways, and a filter that is on says so in the list |
 | Badge | `.badge` | `WalnutBadge` (round, `Theme.TextSize.xs` semibold, one tone); a state is `WalnutStatusLabel` (dot and word) |

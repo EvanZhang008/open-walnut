@@ -83,8 +83,8 @@ export interface ApprovalRecord {
   /**
    * `summary`: the detail is the request said in words for the person (Walnut's own asks: a browser
    * step, a sign-in, a password), so every screen shows it whole, never in a fold; else it is
-   * technical (a command's context, a diff) and waits in Details (2026-11-14, the user: "summayr
-   * 一直都显示不需要点detail detail只是xommend detail啥的").
+   * technical (a command's context, a diff) and waits in Details, because a summary must be readable
+   * without a tap and only technical text belongs in the fold.
    */
   detailRole?: 'summary'
   /** What the person is asked: sha256 hex of canonicalText() (digest.ts); an answer names it. */

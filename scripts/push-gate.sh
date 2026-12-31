@@ -3,9 +3,9 @@
 # push touches, run on the commit being pushed BEFORE main moves. A push that fails them is
 # refused and told which tests failed and which commits it carries.
 #
-# Why: every team pushed to main without CI's checks, so one team's red test turned every later
-# run red and mailed "Run failed" every hour for a day (2026-11-04, the user: "this happens every
-# day"). CI's quick tier alone caught most of those (new ratchets and guards a commit missed).
+# Why: without CI's checks before a push, one red test on main turns every later run red, and each
+# of those runs mails "Run failed" until someone fixes it. CI's quick tier alone catches most such
+# failures (new ratchets and guards a commit missed).
 #
 # It runs from .husky/pre-push (args: the remote's name and URL; stdin: the pre-push lines
 # `<local ref> <local sha> <remote ref> <remote sha>`), and only judges a push to main.
@@ -16,9 +16,9 @@
 #
 # Where the tests run:
 #   on GitHub (the default, for a GitHub remote): the commit goes to `refs/gate/<sha>` of the same
-#     remote, a ref outside refs/heads that GitHub shows nowhere (a `gate/<sha>` branch put a
+#     remote, a ref outside refs/heads that GitHub shows nowhere (a `gate/<sha>` branch puts a
 #     "had recent pushes / Compare & pull request" banner on the repository's page for each run,
-#     2026-11-07, the user: "why has so many of this"), and the gate workflow is dispatched on
+#     which clutters it), and the gate workflow is dispatched on
 #     main for that commit (.github/workflows/push-gate.yml), which runs the tiers on CI's own
 #     runners and writes commit statuses; this waits for its own run's `walnut/push-gate`
 #     (WALNUT_PUSH_GATE_TIMEOUT minutes, default 75), then deletes the ref, also when a signal

@@ -1,10 +1,10 @@
 /**
  * Chrome on a Mac stops every extension of a profile when the profile's last window closes (the
  * app keeps running, the profile is put away): no poll, no alarm, nothing wakes it until a window
- * of that profile opens again. 2026-11-21, seen in the user's Chrome: the agent window was the
- * profile's only window, its tabs were closed one by one, and agents lost the browser for 1 h 46
- * min until the person opened Chrome himself. Reacting to the close is too late: by the time
- * windows.onRemoved would run, the extension is already stopped (tried in Chrome for Testing).
+ * of that profile opens again. When the agent window is the profile's only window, closing its last
+ * tab closes the window too, and agents lose the browser until a window is opened by hand.
+ * Reacting to the close is too late: by the time windows.onRemoved would run, the extension is
+ * already stopped (tried in Chrome for Testing).
  *
  * So while agents are on and the profile is down to one normal window, Walnut keeps one more: a
  * minimized window in the Dock holding its own page (KEEPER_PAGE), made unfocused, so closing that
@@ -93,7 +93,7 @@ export const DOCK_CHECKS_MS = [500, 1500, 3000, 6000, 10_000]
 
 /**
  * Minimize a keeper window. A starting browser or profile shows its new window again after the ask
- * (seen in Chrome for Testing 2026-11-28: the window read minimized, then normal): looked at again
+ * (in Chrome for Testing the window reads minimized, then normal): looked at again
  * for ten seconds and sent back to the Dock. Never later, so a keeper the person opens stays open.
  * Runs on its own, so a pass never waits for it.
  */
@@ -117,8 +117,8 @@ export function toDock(api: Pick<KeeperApi, 'windows'>, id: number, checks: read
 
 /**
  * Windows Walnut opened the browser with (WAKE_PATH). A window holding only Walnut's pages (the
- * woke page, and a keeper page the browser restored from its last run: seen in Chrome for Testing
- * 2026-11-28, the cold start put both in one window) keeps one, the keeper page, and goes to the
+ * woke page, and a keeper page the browser restored from its last run: in Chrome for Testing a
+ * cold start can put both in one window) keeps one, the keeper page, and goes to the
  * Dock as a keeper; elsewhere (beside the person's restored tabs) the woke page closes. The
  * keeper ids after it.
  */
@@ -186,7 +186,7 @@ export async function keepProfile(api: KeeperApi, wanted: boolean): Promise<Keep
   try {
     const w = await api.windows.create({ url: api.runtime.getURL(KEEPER_PAGE), type: 'normal', focused: false, state: 'minimized' })
     if (w.id !== undefined) await setKnown(api, [...keep, w.id])
-    // Chrome on a Mac makes it a normal window all the same (seen in Chrome for Testing 2026-11-21): to the Dock.
+    // Chrome on a Mac makes it a normal window all the same (as Chrome for Testing does): to the Dock.
     if (w.id !== undefined) void toDock(api, w.id)
   } finally { making = false }
   return 'made'
