@@ -16,8 +16,8 @@
  * What is replaced is the reply THIS slot was filed as, never any reply that happens to hold the same
  * words:
  *  - the slot is filed with the words it holds now (its `answerFiled` mark is the mark of its answer);
- *  - the reply it was filed as: the one of its request nearest the slot's own time, within one turn's end
- *    (one-reply.ts filedAt). None there: nothing says it was corrected, and it is drawn;
+ *  - the reply it was filed as: its copy, the same text at that turn's end (one-reply.ts filedAt), else the one
+ *    of the very time in its request. Neither there: nothing says it was corrected, and it is drawn;
  *  - a reply names it in `replaces`, written AFTER the slot's words (a slot rewritten back to words a
  *    replaced reply holds is the node's current word again: the revert A, B, A);
  *  - and that correction is the node's word on this message's request (stored under it or naming it
@@ -102,9 +102,9 @@ function replacedNow(t: { messages?: readonly object[]; opener?: object }, m: ob
   const mine = rawReplies(slot);
   if (!mine.some((r) => r.replaces) && filedAt(mine.filter((r) => r.kind !== 'ask'), a.at) && (slot === t.opener || msgs.includes(slot!))) return false;
   const all = [t.opener as RawSlot | undefined, ...msgs].flatMap((head): Holder[] => { const rs = rawReplies(head); return head ? rs.filter((r) => r.kind !== 'ask').map((r) => ({ r, rs, head })) : []; });
-  // One turn's correction of another request's answer stands there alone: this slot is its copy, the same text.
+  // Its copy, the same text at that turn's end, under another request too; else the one of its request of the very time. Any other is no proof.
   const at = a.at, of = (keep: (h: Holder) => boolean): Holder[] => { const xs = all.filter(keep), one = filedAt(xs.map((h) => h.r), at); return one ? xs.filter((h) => h.r.at === one.at) : []; };
-  const its = of((h) => answersRequest(h.r, h.head, own)), holders = its.length ? its : of((h) => h.r.text === a.text);
+  const copy = of((h) => h.r.text === a.text), holders = copy.length ? copy : all.filter((h) => h.r.at === at && answersRequest(h.r, h.head, own));
   if (!holders.length) return draftReplaced([t.opener, ...msgs].flatMap(rawReplies), a.at);
   return holders.every((h) => h.rs.some((x) => x !== h.r && x.replaces === h.r.name
     && typeof x.at === 'string' && x.at > a.at

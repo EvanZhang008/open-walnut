@@ -9,6 +9,7 @@ import { answerMark } from '../../../src/core/org/answer-mark.js'
 import { answerReplacedInRequests, setAnswerReplacedRead } from '../../../src/core/org/thread-answer-replaced.js'
 import { oneBody } from '../../../src/core/org/thread-one-body.js'
 import { pressedReplies } from '../../../src/core/org/thread-press-replies.js'
+import { repliedSeen } from '../../../src/core/org/thread-requests-ack.js'
 import { replyBox } from '../../../src/core/org/thread-requests.js'
 
 const at = (min: number) => new Date(Date.UTC(2026, 0, 5, 8) + min * 60_000).toISOString()
@@ -33,6 +34,19 @@ describe('the same words in two messages', () => {
     const t = { messages: [beans, peas] }
     expect(answerReplacedInRequests(t, peas)).toBe(true)
     expect(answerReplacedInRequests(t, beans)).toBe(false)
+  })
+
+  it('an answer of other words, filed moments from a corrected reply, is not that reply: it stays drawn', () => {
+    const a = { text: 'The peas wait for the net.', at: at(15) }
+    const peas = his('tm-peas', 2, 10, [reply(1, 15.2), reply(2, 20, { text: 'The peas are in as well.', replaces: 'A1' })], { answer: a, answerFiled: answerMark(a) })
+    expect(answerReplacedInRequests({ messages: [peas] }, peas)).toBe(false)
+  })
+
+  it('his words to one reply read its copy, and leave another answer of the same moment unread', () => {
+    const t = (text: string) => thread([his('tm-beans', 1, 1, [reply(1, 5.2)], { answer: { text, at: at(5) } })])
+    const seen = (text: string) => repliedSeen(t(text), [{ req: 1, name: 'A1' }]).map((x) => x.id)
+    expect(seen(SAME)).toEqual(['tm-beans'])
+    expect(seen('The hose is still missing.')).toEqual([])
   })
 
   it('a summary that says a holding answer again later is a word of its own; the one written with it is not', () => {
