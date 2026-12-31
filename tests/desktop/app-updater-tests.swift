@@ -44,8 +44,11 @@ enum AppUpdaterTests {
     }
     static func start() -> AppUpdater {
         let u = AppUpdater()
-        // configure() deletes old downloads: only ever this test's own.
-        precondition(u.cacheRoot.path.hasPrefix(ProcessInfo.processInfo.environment["APP_UPDATER_TEST_HOME"]! + "/"), "not this test's home: \(u.cacheRoot.path)")
+        // configure() deletes old downloads: only ever this test's own. Foundation says /var where the shell's
+        // pwd -P says /private/var: both are read the same way.
+        let home = URL(fileURLWithPath: ProcessInfo.processInfo.environment["APP_UPDATER_TEST_HOME"]!).resolvingSymlinksInPath().path
+        let cache = u.cacheRoot.resolvingSymlinksInPath().path
+        precondition(cache.hasPrefix(home + "/"), "not this test's home: \(cache) is not in \(home)")
         u.configure()
         return u
     }
