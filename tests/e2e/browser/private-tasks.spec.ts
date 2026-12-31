@@ -27,7 +27,6 @@ import { createTaskForLater } from './draft-outcome-helpers'
 import { openCalendarTaskCreator } from './calendar-helpers'
 import { isolateUiPrefs, presetPanelView } from './todo-panel-helpers'
 import { openPluginDetail } from './apps-store-helpers'
-import { openKebabGroup } from './kebab-group-helpers'
 
 const API = `http://localhost:${process.env.PW_TEST_PORT ?? 3457}`
 const SERVICE = 'plugin-a'
@@ -95,8 +94,7 @@ async function openRowMenu(page: Page, id: string): Promise<Locator> {
   await row.getByRole('button', { name: 'More actions' }).click()
   const menu = page.locator('.task-kebab-menu:visible')
   await expect(menu).toBeVisible()
-  // The Sync row sits under Move & transfer (TaskMenuRows).
-  await openKebabGroup(menu, 'kebab-group-move')
+  // The private row is on the first level: no group to open.
   return menu
 }
 
@@ -111,7 +109,7 @@ test('a synced task turns local from its menu, keeps its content, and syncs back
   let menu = await openRowMenu(page, task.id)
   const sync = menu.getByTestId('kebab-sync')
   await expect(sync).toHaveAttribute('data-sync-kind', 'synced')
-  await expect(menu.getByTestId('kebab-sync-toggle')).toContainText(`Sync: Syncs to ${SERVICE}`)
+  await expect(menu.getByTestId('kebab-sync-toggle')).toHaveText(`Make private (local)… syncs to ${SERVICE}`)
   // Collapsed until clicked.
   await expect(menu.getByTestId('kebab-make-local-keep')).toHaveCount(0)
   await menu.getByTestId('kebab-sync-toggle').click()

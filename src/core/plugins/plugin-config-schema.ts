@@ -27,19 +27,20 @@ export interface PluginFieldSchema {
   pattern?: string
   minItems?: number
   maxItems?: number
-  /** `password` marks a secret a person types, whatever its key is called. */
+  /** `password` marks a secret a person types, whatever its key is called; `multiline` is text of several lines. */
   format?: string
   writeOnly?: boolean
 }
 
 /** The control the generated form draws for a field. */
-export type PluginFieldKind = 'boolean' | 'text' | 'number' | 'integer' | 'list'
+export type PluginFieldKind = 'boolean' | 'text' | 'longtext' | 'choice' | 'number' | 'integer' | 'list'
 
 /** The control for this schema, or `null` for "not drawn by the form" (an object, a list of objects). */
 export function fieldKindFor(schema: PluginFieldSchema | undefined): PluginFieldKind | null {
   switch (schema?.type) {
     case 'boolean': return 'boolean'
-    case 'string': return 'text'
+    // A few fixed values are picked, never typed.
+    case 'string': return schema.format === 'multiline' ? 'longtext' : schema.enum?.length && schema.enum.length <= 6 && schema.enum.every((v) => typeof v === 'string') ? 'choice' : 'text'
     case 'number': return 'number'
     case 'integer': return 'integer'
     case 'array': return schema.items?.type === 'string' ? 'list' : null

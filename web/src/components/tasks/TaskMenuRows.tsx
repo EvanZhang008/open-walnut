@@ -175,6 +175,9 @@ export function TaskMenuRows(p: TaskMenuRowsProps) {
         afterAction={close}
       />
 
+      {/* First level, on a phone too: keeping one task of a synced project to oneself must be found without looking for it. */}
+      <TaskSyncMenuRows task={task} afterAction={close} />
+
       {!p.phoneMenu && (<>
         {/* The collapsed groups, after the one rule: Dates and plugin fields (such as the sprint)
             keep their own groups, separate from Pin to. */}
@@ -221,7 +224,6 @@ export function TaskMenuRows(p: TaskMenuRowsProps) {
           {list?.onUnhideGroup && task.group_id && list.isGroupHidden && (
             <Item icon={ICONS.ICON_EYE} onClick={act(() => list.onUnhideGroup!(task.group_id!))}>Unhide folder in Focus</Item>
           )}
-          <TaskSyncMenuRows task={task} afterAction={close} />
           <TaskSourceRow task={task} integrations={integrations} afterAction={close} />
         </KebabGroup>
 

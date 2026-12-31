@@ -45,6 +45,9 @@ describe('buildSessionContext (identity note)', () => {
     const { systemPrompt } = await buildSessionContext(await seedTask('marina'))
     expect(systemPrompt).toContain(PRIVATE_TASK_RULE)
     expect(PRIVATE_TASK_RULE).toMatch(/local:true/)
+    // One that turns private halfway, and a private line in a work task's note, are covered too.
+    expect(PRIVATE_TASK_RULE).toMatch(/task_make_local/)
+    expect(PRIVATE_TASK_RULE).toMatch(/no line of them goes into a synced task's note/)
   })
 
   it('names the task and project when the task resolves', async () => {

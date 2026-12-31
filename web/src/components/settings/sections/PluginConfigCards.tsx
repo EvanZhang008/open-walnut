@@ -13,6 +13,7 @@ import type { Config } from '@open-walnut/core';
 import { Link } from 'react-router-dom';
 import { ToggleSwitch } from '../inputs/ToggleSwitch';
 import { SettingsButton } from '../inputs/SettingsButton';
+import { SegmentedControl } from '../inputs/SegmentedControl';
 import { SettingsGroup, SettingsRow, SettingsTag } from '../SettingsSection';
 import { couldntSave } from '../inputs/useOptimisticSetting';
 import { saveErrorMessage, useSettingsSaved } from '../settings-pane-context';
@@ -334,6 +335,50 @@ export function PluginConfigCards({ config, onSave, excludeIds = [], onlyIds, ba
                         id={fieldId}
                         checked={(value as boolean) ?? (schema.default as boolean) ?? false}
                         onChange={v => setField(plugin.id, key, v)}
+                      />
+                    }
+                  />
+                );
+              }
+              if (kind === 'longtext') {
+                return (
+                  <SettingsRow
+                    key={key}
+                    wide
+                    className="settings-row-stacked"
+                    label={<>{label}{requiredTag(key)}</>}
+                    htmlFor={fieldId}
+                    help={help}
+                    state={isMissing ? 'warning' : undefined}
+                    control={
+                      <textarea
+                        id={fieldId}
+                        data-draft-key={isSecretKey(key) ? undefined : pluginDraftKey(plugin.id)}
+                        rows={3}
+                        className="settings-input settings-input--long"
+                        aria-invalid={isMissing || undefined}
+                        value={(value as string) ?? ''}
+                        onChange={e => setField(plugin.id, key, e.target.value)}
+                      />
+                    }
+                  />
+                );
+              }
+              if (kind === 'choice') {
+                const values = schema.enum as string[];
+                return (
+                  <SettingsRow
+                    key={key}
+                    label={<>{label}{requiredTag(key)}</>}
+                    help={help}
+                    state={isMissing ? 'warning' : undefined}
+                    control={
+                      <SegmentedControl
+                        id={fieldId}
+                        aria-label={label}
+                        value={values.find((v) => v === (value ?? schema.default)) ?? null}
+                        options={values.map((v) => ({ value: v, label: v.charAt(0).toUpperCase() + v.slice(1) }))}
+                        onChange={(v) => setField(plugin.id, key, v)}
                       />
                     }
                   />

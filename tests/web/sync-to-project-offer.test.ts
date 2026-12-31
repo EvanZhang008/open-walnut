@@ -46,6 +46,15 @@ describe('syncStanding: whether its project syncs now', () => {
   });
 });
 
+it('making a synced task private is on the menu\'s first level, on every surface that draws the menu', () => {
+  const src = fs.readFileSync(path.join(ROOT, 'web/src/components/tasks/TaskMenuRows.tsx'), 'utf8');
+  const at = src.indexOf('<TaskSyncMenuRows ');
+  expect(at).toBeGreaterThan(0);
+  const before = src.slice(0, at);
+  expect(before.split('<KebabGroup ').length).toBe(before.split('</KebabGroup>').length); // inside no group
+  expect(before).not.toContain('{!p.phoneMenu && (<>'); // the phone's short menu has it too
+});
+
 /** Files under `dir` (recursive) with one of `exts`. */
 function files(dir: string, exts: string[]): string[] {
   const out: string[] = [];

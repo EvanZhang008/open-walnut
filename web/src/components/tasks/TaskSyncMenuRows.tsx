@@ -1,7 +1,7 @@
 /**
- * The task menus' Sync row (the board's kebab and the session header's): where the task stands
- * against the outside service its project syncs to, collapsed to one line, and on click what
- * can change (a synced task can become local and stay in its project):
+ * The task menus' private row (the board's kebab and the session header's), on the menu's first
+ * level: "Make private (local)" on a synced task, or where a kept one stands, collapsed to one
+ * line, and on click what can change (a synced task can become local and stay in its project):
  *
  *   - a synced task: "Make local" with what happens to its copy there: keep it as it is, archive
  *     it, or neutralize it (title and text replaced, then archived);
@@ -54,13 +54,12 @@ export function TaskSyncMenuRows({ task, afterAction, onError }: {
   };
   const makeLocal = (outside: OutsideCopyAction) => run(`make local (${outside})`, () => makeTaskLocal(task.id, outside));
   const outsideKept = standing.kind === 'kept' && standing.hold?.outside?.state === 'kept';
-  const summary = standing.kind === 'synced' ? `Syncs to ${service}`
+  const summary = standing.kind === 'synced' ? 'Make private (local)…'
     : standing.kind === 'checking' ? 'Checking…'
     : `Local, not in ${service}`;
   const line = keptLine(standing, name);
   return (
     <>
-      <div className="task-kebab-divider" />
       <div className={`task-kebab-team${expanded ? ' open' : ''}`} data-testid="kebab-sync" data-sync-kind={standing.kind}>
         <button
           type="button"
@@ -72,7 +71,7 @@ export function TaskSyncMenuRows({ task, afterAction, onError }: {
           onClick={(e) => { e.stopPropagation(); setExpanded((v) => !v); }}
         >
           <span className="task-kebab-icon">{ICON_LOCK}</span>
-          <span className="task-kebab-team-label">Sync: <b>{summary}</b></span>
+          <span className="task-kebab-team-label">{summary}{standing.kind === 'synced' && <span className="task-kebab-group-hint"> syncs to {service}</span>}</span>
           <DisclosureChevron open={expanded} />
         </button>
         {expanded && (
@@ -96,7 +95,7 @@ export function TaskSyncMenuRows({ task, afterAction, onError }: {
                   title={`Stop syncing, replace its title and text in ${service} with nothing of the task, then close it`}
                   onClick={(e) => { e.stopPropagation(); makeLocal('neutralize'); }}>
                   <span className="task-kebab-icon" aria-hidden="true">{ICON_EYE_OFF}</span>
-                  <span>Make local, neutralize it in {service}</span>
+                  <span>Make local, erase its text in {service}</span>
                 </button>
               </>
             )}
@@ -121,7 +120,7 @@ export function TaskSyncMenuRows({ task, afterAction, onError }: {
                   title={`Replace the title and text of the copy it left in ${service}, then close it`}
                   onClick={(e) => { e.stopPropagation(); run('neutralize outside copy', () => changeOutsideCopy(task.id, 'neutralize')); }}>
                   <span className="task-kebab-icon" aria-hidden="true">{ICON_EYE_OFF}</span>
-                  <span>Neutralize its copy in {service}</span>
+                  <span>Erase the text of its copy in {service}</span>
                 </button>
               </>
             )}

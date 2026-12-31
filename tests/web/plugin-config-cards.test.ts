@@ -42,6 +42,11 @@ describe('fieldKindFor', () => {
     // moves, every plugin's form moves with it.
     expect(fieldKindFor({ type: 'boolean' })).toBe('boolean')
     expect(fieldKindFor({ type: 'string' })).toBe('text')
+    expect(fieldKindFor({ type: 'string', format: 'multiline' })).toBe('longtext')
+    // A few fixed values are picked; too many for one strip, or not all text, are typed.
+    expect(fieldKindFor({ type: 'string', enum: ['low', 'high'] })).toBe('choice')
+    expect(fieldKindFor({ type: 'string', enum: [] })).toBe('text')
+    expect(fieldKindFor({ type: 'string', enum: ['1', '2', '3', '4', '5', '6', '7'] })).toBe('text')
     expect(fieldKindFor({ type: 'number' })).toBe('number')
   })
 

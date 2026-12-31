@@ -18,6 +18,7 @@
  * the global word list and model switch.
  */
 import { useEffect, useRef, useState } from 'react'
+import { Link } from 'react-router-dom'
 import type { Config } from '@open-walnut/core'
 import { SettingsGroup, SettingsRow, SettingsSection } from '../SettingsSection'
 import { ToggleSwitch } from '../inputs/ToggleSwitch'
@@ -255,6 +256,11 @@ function ProviderCard({ provider: p, tint, save }: {
           />
         </>
       )}
+      <SettingsRow
+        label="Plugin settings"
+        help="What this plugin does with a task it syncs, its own checks included"
+        control={<Link className="btn btn-sm btn-link" data-testid={id('plugin-settings')} to={`/apps?plugin=${encodeURIComponent(p.id)}`}>Open</Link>}
+      />
     </SettingsGroup>
   )
 }

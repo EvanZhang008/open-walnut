@@ -87,7 +87,7 @@ describe('task menus share one row definition', () => {
   it('every move of the task sits under the one Move & transfer row', () => {
     const rows = files.find((f) => f.rel === ROWS_FILE)!.src;
     const group = rows.slice(rows.indexOf('label="Move & transfer"'), rows.indexOf('</KebabGroup>', rows.indexOf('label="Move & transfer"')));
-    for (const name of ['MoveToProjectSection', 'MoveHostMenuItems', 'TransferMenuItem', 'ListMoves', 'TaskSyncMenuRows']) {
+    for (const name of ['MoveToProjectSection', 'MoveHostMenuItems', 'TransferMenuItem', 'ListMoves']) {
       expect(group, `${name} belongs in Move & transfer`).toContain(`<${name}`);
     }
   });
