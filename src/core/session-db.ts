@@ -1005,13 +1005,13 @@ export async function companionSessionPlaces(dbPath: string): Promise<SessionPla
   if (!fs.existsSync(dbPath)) return [];
   const writes = copyWrites;
   const rows: SessionPlaceRow[] = [];
+  const pageAfter = companionCopyHandle(dbPath)
+    .prepare(`SELECT claude_session_id AS id, task_id, host, coalesce(archived, 0) AS archived, provider,
+      type, json_extract(payload, '$.legacyTaskId') AS legacy
+      FROM sessions WHERE claude_session_id > ? ORDER BY claude_session_id LIMIT ${PLACES_PAGE}`);
   let after = '';
   for (;;) {
-    const page = companionCopyHandle(dbPath)
-      .prepare(`SELECT claude_session_id AS id, task_id, host, coalesce(archived, 0) AS archived, provider,
-        type, json_extract(payload, '$.legacyTaskId') AS legacy
-        FROM sessions WHERE claude_session_id > ? ORDER BY claude_session_id LIMIT ${PLACES_PAGE}`)
-      .all(after) as Array<{ id: string; task_id: string | null; host: string | null; archived: number; provider: string | null; type: string | null; legacy: string | null }>;
+    const page = pageAfter.all(after) as Array<{ id: string; task_id: string | null; host: string | null; archived: number; provider: string | null; type: string | null; legacy: string | null }>;
     for (const r of page) {
       rows.push({
         claudeSessionId: r.id, taskId: r.task_id ?? '', ...(r.host ? { host: r.host } : {}), ...(r.archived ? { archived: true } : {}),
