@@ -220,7 +220,7 @@ describe('the sheet', () => {
   })
   const line7 = () => sheet.split('\n').slice(sheet.split('\n').findIndex((l) => l.startsWith('S7 '))).find((l) => /sandbox-exec/.test(l))!.trim()
   it('keeps the person\'s part to three things and never offers allow_prompts or a sign-in command to an agent', () => {
-    expect(sheet).toMatch(/says go, taps Allow once, and renews his own sign-in/)
+    expect(sheet).toMatch(/says go, taps Allow once, and renews the sign-in if S3/)
     expect(sheet).not.toMatch(/allow_prompts: ?true|allow_prompts=true/)
     expect(sheet).not.toMatch(/sign-in (command|tool)|renew(s)? the (login|certificate) (for|with) /i)
     expect(sheet).toMatch(/Never pass allow_prompts, never retry/)

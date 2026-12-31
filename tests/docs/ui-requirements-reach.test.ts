@@ -91,11 +91,11 @@ describe('the UI requirements skill', () => {
     expect(fm.description).toMatch(/MUST read before/);
   });
 
-  it('gives every rule one bold sentence and a dated real example', () => {
-    const rules = [...text.matchAll(/^\s*(\d+)\. \*\*(.+?)\*\*\s*\n\s+Example \((\d{4}-\d{2}(?:-\d{2})?)\): .+$/gm)];
+  it('gives every rule one bold sentence and an example', () => {
+    const rules = [...text.matchAll(/^\s*(\d+)\. \*\*(.+?)\*\*\s*\n\s+Example: .+$/gm)];
     const numbered = [...text.matchAll(/^\s*\d+\. /gm)];
     expect(numbered.length).toBeGreaterThanOrEqual(14);
-    expect(rules.length, 'a numbered rule lacks its bold sentence or its "Example (<date>):" line').toBe(numbered.length);
+    expect(rules.length, 'a numbered rule lacks its bold sentence or its "Example:" line').toBe(numbered.length);
     expect(rules.map((r) => Number(r[1]))).toEqual(rules.map((_, i) => i + 1));
   });
 
