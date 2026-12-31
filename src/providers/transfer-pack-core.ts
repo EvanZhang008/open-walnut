@@ -466,7 +466,7 @@ export function createTransferPack(deps: TransferPackDeps) {
       var fits = ref.length >= l.to[0].length + l.to[1].length && ref.indexOf(l.to[0]) === 0 && ref.slice(ref.length - l.to[1].length) === l.to[1]
       return fits ? ref.slice(l.to[0].length, ref.length - l.to[1].length) : null
     }
-    var branchOf = function (ref: string): string {
+    var remoteBranch = function (ref: string): string {
       // A pull request kept among the branches (refs/remotes/origin/pr/7) is none.
       if (others.some(function (l) { return star(l, ref) !== null })) return ''
       for (var i = 0; i < kept.length; i++) {
@@ -478,7 +478,7 @@ export function createTransferPack(deps: TransferPackDeps) {
     var at = kept.map(function (k) { return k.to.length === 1 ? k.to[0] : k.to[0].replace(/[^/]*$/, '') })
     return text(await git(dir, ['for-each-ref', '--format=%(objectname) %(refname) %(symref)'].concat(at))).split('\n').filter(Boolean).map(function (l) {
       var f = l.split(' ')
-      var branch = branchOf(f[2] || f[1])
+      var branch = remoteBranch(f[2] || f[1])
       return { sha: f[0], ref: f[1], branch: branch, isDefault: !!f[2] || branch === 'main' || branch === 'master' }
     }).filter(function (r) { return !!r.branch })
   }
