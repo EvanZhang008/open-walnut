@@ -37,6 +37,7 @@ extension WalnutAPI {
             let voice: Bool?
             let interrupt: Bool?
             let afterTurn: Bool?
+            let dictationIds: [String]?
         }
         struct Accepted: Codable { let messageId: String; let queued: Bool? }
         let validID = messageId.flatMap { SendRetryPolicy.isValidMessageId($0) ? $0 : nil }
@@ -44,7 +45,7 @@ extension WalnutAPI {
             "POST", "/sessions/\(escape(id))/messages",
             body: Body(text: text, images: images.isEmpty ? nil : images, messageId: validID,
                        voice: voice ? true : nil, interrupt: interrupt ? true : nil,
-                       afterTurn: interrupt ? nil : true),
+                       afterTurn: interrupt ? nil : true, dictationIds: DictatedTakes.ids(for: messageId)),
             timeout: images.isEmpty ? nil : 180,
             // The id makes the POST idempotent, the interrupt included (see above).
             retrySafe: validID != nil

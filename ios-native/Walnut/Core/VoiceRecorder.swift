@@ -1093,6 +1093,7 @@ final class VoiceRecorder: NSObject {
             AppLog.info("voice", "transcribed", ["chars": "\(trimmed.count)", "bytes": "\(bytes)", "id": id])
             FreezeContext.shared.note("voice-transcribed", trimmed.utf8.count)
             VoiceHistorySync.shared.kick()
+            if let serverID = result.recordingID { DictatedTakes.note(serverID, surface: surface) }
             return .text(trimmed)
         } catch let error as APIError {
             if error.isCancelled { return noteCancelled(id: id, trigger: trigger) }

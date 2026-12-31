@@ -1959,6 +1959,7 @@ final class SessionConversationStore {
         )
         optimistic.pending = true
         optimistic.clientMessageId = SendRetryPolicy.newMessageId()
+        DictatedTakes.claim(surface: ComposerSurfaceID.session(sessionId).raw, message: optimistic.clientMessageId)
         // Spoken (voice mode): every attempt of this bubble, retries included,
         // goes out with `voice: true`.
         if voice {

@@ -501,7 +501,7 @@ struct WalnutAPI {
     func sendSessionMessage(
         id: String, text: String, images: [ImagePayload], messageId: String?, hold: String?
     ) async throws -> SessionSendReceipt {
-        struct Body: Encodable { let text: String; let images: [ImagePayload]?; let messageId: String?; let threadAsk: String? }
+        struct Body: Encodable { let text: String; let images: [ImagePayload]?; let messageId: String?; let threadAsk: String?; let dictationIds: [String]? }
         struct Accepted: Codable { let messageId: String; let queued: Bool? }
         let accepted: Accepted = try await send(
             "POST", "/sessions/\(escape(id))/messages",
@@ -509,7 +509,8 @@ struct WalnutAPI {
                 text: text,
                 images: images.isEmpty ? nil : images,
                 messageId: messageId.flatMap { SendRetryPolicy.isValidMessageId($0) ? $0 : nil },
-                threadAsk: hold
+                threadAsk: hold,
+                dictationIds: DictatedTakes.ids(for: messageId)
             ),
             timeout: images.isEmpty ? nil : 180,
             // A send carrying a client-minted `qm-*` id IS idempotent: the
