@@ -68,7 +68,7 @@ describe('when the room is taken', () => {
 describe('a charger too weak for the load, while macOS says "charging"', () => {
   const pmset = (pct: number) => `Now drawing from 'AC Power'\n -InternalBattery-0 (id=1)\t${pct}%; charging; 20:00 remaining present: true\n`;
   const io = (w: number) => `      "AdapterDetails" = {"Description"="pd charger","Watts"=${w}}\n      "IsCharging" = Yes\n`;
-  const read = (pct: number, charger: string | null) => readBatteryAndCharger(async (cmd) => cmd.endsWith('pmset') ? { ok: true, stdout: pmset(pct) } : { ok: charger !== null, stdout: charger ?? '' });
+  const read = (pct: number, charger: string | null) => readBatteryAndCharger(CLEAR_PCT, async (cmd) => cmd.endsWith('pmset') ? { ok: true, stdout: pmset(pct) } : { ok: charger !== null, stdout: charger ?? '' });
 
   it('takes the room, and keeps it', async () => {
     const battery = await read(6, io(18));
@@ -77,6 +77,7 @@ describe('a charger too weak for the load, while macOS says "charging"', () => {
     expect(step({ battery, held: PIECES, free: 23 * GiB }).do).toBe('nothing');
   });
   it('a strong charger, or one that says no watts, gives it back', async () => {
+    expect((await read(6, io(18).replace('AdapterDetails', 'AppleRawAdapterDetails')))?.chargerW).toBe(18);
     for (const c of [io(96), '      "IsCharging" = Yes\n']) {
       expect(step({ battery: await read(6, c) }).do).toBe('nothing');
       expect(step({ battery: await read(6, c), held: PIECES, free: 23 * GiB }).do).toBe('release');
@@ -87,8 +88,8 @@ describe('a charger too weak for the load, while macOS says "charging"', () => {
     expect(battery).toBeNull();
     expect(step({ battery, held: PIECES, free: 23 * GiB }).do).toBe('nothing');
   });
-  it('back at 12% it goes back on any charger', async () => {
-    expect(step({ battery: await read(CLEAR_PCT, io(18)), held: PIECES, free: 23 * GiB }).do).toBe('release');
+  it('back at 12% it goes back on any charger, readable or not', async () => {
+    for (const c of [io(18), null]) expect(step({ battery: await read(CLEAR_PCT, c), held: PIECES, free: 23 * GiB }).do).toBe('release');
   });
 });
 

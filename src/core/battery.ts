@@ -96,7 +96,7 @@ export async function readBattery(exec: PmsetExec = defaultExec): Promise<Batter
 /** A charger under this gives less than a Mac at work uses. */
 export const WEAK_CHARGER_W = 60
 
-/** A reading with what the charger gives; null when it names none. Read only on AC. */
+/** A reading with what the charger gives; null when it names none, or was not asked. */
 export type ChargerReading = BatteryReading & { chargerW: number | null }
 
 /**
@@ -107,10 +107,10 @@ export function runsOut(r: ChargerReading): boolean {
   return !r.onAc || r.charging !== true || (r.chargerW !== null && r.chargerW < WEAK_CHARGER_W)
 }
 
-/** Read the battery and its charger; null when either could not be read. */
-export async function readBatteryAndCharger(exec: PmsetExec = defaultExec): Promise<ChargerReading | null> {
+/** Read the battery, and its charger when on AC under `underPct`; null when either could not be read. */
+export async function readBatteryAndCharger(underPct: number, exec: PmsetExec = defaultExec): Promise<ChargerReading | null> {
   const r = await readBattery(exec)
-  if (!r || !r.onAc) return r && { ...r, chargerW: null }
+  if (!r || !r.onAc || r.pct >= underPct) return r && { ...r, chargerW: null }
   const res = await exec('/usr/sbin/ioreg', ['-rn', 'AppleSmartBattery', '-w0'])
   return res.ok ? { ...r, chargerW: parsePowerNumbers(res.stdout)?.chargerW ?? null } : null
 }

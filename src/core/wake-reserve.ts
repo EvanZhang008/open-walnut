@@ -292,7 +292,7 @@ export async function startWakeReserve(): Promise<WakeReserve | null> {
   const execFileAsync = promisify(execFile);
   return createWakeReserve({
     files: reserveFilesIn(dir, (program, args) => execFileAsync(program, args, { timeout: 60_000 })),
-    battery: () => readBatteryAndCharger(),
+    battery: () => readBatteryAndCharger(CLEAR_PCT),
     free: () => freeBytesAt(path.dirname(dir)),
     memory: os.totalmem(),
     enabled: async () => {
