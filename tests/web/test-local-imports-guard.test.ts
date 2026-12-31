@@ -28,15 +28,9 @@ function files(dir: string): string[] {
   })
 }
 
-const parsed = new Map<string, ts.SourceFile>()
-function parse(file: string): ts.SourceFile {
-  let sf = parsed.get(file)
-  if (!sf) {
-    sf = ts.createSourceFile(file, fs.readFileSync(file, 'utf8'), ts.ScriptTarget.Latest, false, file.endsWith('x') ? ts.ScriptKind.TSX : ts.ScriptKind.TS)
-    parsed.set(file, sf)
-  }
-  return sf
-}
+/** Never kept: the trees of all 9,500 files hold 6 GB, and other guards run beside this one. What is asked twice is kept below. */
+const parse = (file: string): ts.SourceFile =>
+  ts.createSourceFile(file, fs.readFileSync(file, 'utf8'), ts.ScriptTarget.Latest, false, file.endsWith('x') ? ts.ScriptKind.TSX : ts.ScriptKind.TS)
 
 /** The aliases vitest resolves ('@' and '@open-walnut/*'), read from its own config so they never drift. */
 const ALIASES: Array<[string, string]> = (() => {
