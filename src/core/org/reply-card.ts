@@ -297,6 +297,12 @@ async function writeCards(x: { joinHis?: (file: ThreadsFile, decided?: boolean, 
         const was = current.find((t) => t.id === c.thread), keeps = !!was && saysSame(was, c);
         if (namesNoQuestion(c) && !keeps) refuse(refusal.noAsk(c));
         else if (namesNoQuestion(c) && !sameChoices(was!, c)) refuse(refusal.sameNoAsk(c));
+        // A decision that went up with no choices at all, none of its line's nor kept from the one waiting: he sees no buttons.
+        if (!c.options?.length) {
+          const up = (await store.readThreads(task.id)).threads.find((t) => t.id === (r.opened ?? c.thread));
+          const newest = up ? (await import('./undecided.js')).questionsOn(up).reduce<{ at: string; options?: unknown[] } | undefined>((a, q) => (!a || q.at >= a.at ? q : a), undefined) : undefined;
+          if (up && newest && !newest.options?.length && !up.options?.length) refuse(refusal.noOptions(up.id));
+        }
         // A new decision is its own thread: named, so the status question after this turn lists it.
         if (r.opened) { applied.push(r.opened); opened.push({ from: c.thread, thread: r.opened }); }
       } catch (err) {

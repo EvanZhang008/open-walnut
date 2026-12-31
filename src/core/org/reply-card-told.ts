@@ -38,6 +38,7 @@ import { log } from '../../logging/index.js';
 import { WORDS_ON_NO_CARD, type CardRead, type CardTag } from '../../lib/card-tag.js';
 import { LATER_WORDS_ON_NO_CARD } from '../../lib/card-merge-line.js'; import { endsTwice } from '../../lib/card-turn-blocks.js';
 import { partRefusal } from './reply-card-part.js';
+import { LINE_PARTS } from '../../lib/card-line-words.js';
 import type { PartFault } from '../../lib/card-tag-types.js';
 import { closeKey, needsKey } from './reply-card-decision.js';
 import { clause } from '../../utils/format.js';
@@ -182,6 +183,8 @@ export const refusal = {
   said: (r: SaidRefusal): LineRefusal => ({ kind: 'said', thread: r.thread, key: `said:${r.thread}:${r.what}:${r.code}`, reason: r.text, rideApart: r.what, ...(r.what === 'answers' || r.what === 'words' || r.code === 'meant' ? { notice: true as const } : {}), ...(r.code === 'asked' ? { decision: true as const, over: r.his ?? [] } : {}) }),
   /** A decision line with no ask=: its latest line heads the card, for no question is read out of its words (lib/card-question.ts); `sameNoAsk`: with decision="same" the question it names stays (needsPatch). Said once per session. */
   noAsk: (c: CardTag): LineRefusal => ({ kind: 'said', thread: c.thread, key: 'no-ask', reason: `${c.thread}: your line gave no ask=, so he reads its latest line as the question. Give a decision line ask="<the question>".`, rideApart: 'ask', standing: true, notice: true, acts: true }),
+  /** A decision written with no choices: a question with no buttons on his card. */
+  noOptions: (thread: string): LineRefusal => ({ kind: 'said', thread, key: `no-options:${thread}`, reason: `${thread}: your line asked him with no options=, so his decision has no buttons. Add them: ${LINE_PARTS.options.call(thread)}.`, rideApart: 'options', standing: true, notice: true, acts: true }),
   sameNoAsk: (c: CardTag): LineRefusal => ({ kind: 'said', thread: c.thread, key: 'same-no-ask', reason: `${c.thread}: your line said decision="same" with no ask=, so the question stays as it was, with the new choices. Give ask="<the question>" if it changed.`, rideApart: 'ask', standing: true, notice: true }),
   /** A decision the turn put up before a later line of its card, which took its place (turn-questions.ts). */
   askGone: (c: CardTag): LineRefusal => ({ kind: 'said', thread: c.thread, key: `ask-gone:${c.ask}`, reason: `${c.thread}: your question "${clause(c.ask!)}" is not on the card, for a later line of this turn there took its place. If he still has to decide it, ask it again as your last line there, with needs="you" and ask=.`, rideApart: 'ask', notice: true, decision: true }),
