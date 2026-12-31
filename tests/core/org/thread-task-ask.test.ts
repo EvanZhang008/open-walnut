@@ -144,15 +144,16 @@ describe('owner: the node named the task', () => {
     expect(threadAskedIn({ ...unlike, askOwner: incomplete }, NODE, byId(task('t-owner')))).toBeNull();
   })
 
-  it('a question he ended on the owner\'s card counts for a thread that holds its id, and for no other', () => {
+  it('a question he ended on the owner\'s card is linked by its id alone: the card holds it, or the lead names it; the link then stands', () => {
     const asked = { ask: REVIEW_ASK, ask_id: 'ask-aaaaaa' }
     const t = task('t-owner', { user_status: { state: 'working' }, status_report: { state: 'working', at: iso(1), last_ask: { id: 'ask-aaaaaa', ask: REVIEW_ASK, at: iso(1), over: { why: 'You answered it on this card.', at: iso(2), asked } } } } as unknown as Partial<Task>)
     const its = { askId: 'ask-aaaaaa' }, owner = askOwnerOf('t-owner', NODE, t, 'agent', iso(3), true, its)
     expect(owner).toMatchObject({ task: 't-owner', decision: 'ask-aaaaaa', ask: REVIEW_ASK })
-    expect(threadAskedIn({ state: 'needs', askOwner: owner, ...its }, NODE, byId(t), { nowMs: NOW })).toMatchObject({ answered: true })
+    expect(askOwnerOf('t-owner', NODE, t, 'agent', iso(3), true, {}, 'ask-aaaaaa')).toEqual(owner)
+    expect(() => askOwnerOf('t-owner', NODE, t, 'agent', iso(3), true, {}, 'ask-bbbbbb')).toThrow('ask-aaaaaa')
+    expect(threadAskedIn({ state: 'needs', askOwner: owner }, NODE, byId(t), { nowMs: NOW })).toMatchObject({ answered: true })
     for (const card of [undefined, {}, { askId: 'ask-bbbbbb' }]) {
       expect(() => askOwnerOf('t-owner', NODE, t, 'agent', iso(3), true, card)).toThrow(REVIEW_ASK.slice(0, 40))
-      expect(threadAskedIn({ state: 'needs', askOwner: owner, ...card }, NODE, byId(t), { nowMs: NOW })).toBeNull()
     }
     // Its threads kept from the reader: the id of the question, and none of its words.
     const said = (() => { try { askOwnerOf('t-owner', NODE, t, 'agent', iso(3), false, {}); return '' } catch (e) { return (e as Error).message } })()

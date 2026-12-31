@@ -295,14 +295,15 @@ describe('the same question word for word goes through at once', () => {
 
 describe('he answered the subtask, and the parent\'s card names it', () => {
   const D: Decision = { ask: 'Which wood is the new garden bench made of?', picks: ['Larch from the mill', 'The old oak boards'] }
+  const PAINT: Decision = { ask: 'Which paint for the shed door?', picks: ['The green one', 'The grey one'] }
   /** The subtask's question, which he ended on its card, off its report. */
-  async function ended(closes: boolean): Promise<{ shed: Node; bench: Node }> {
+  async function ended(closes: boolean): Promise<{ shed: Node; bench: Node; decision: string }> {
     const shed = await node('Shed'), bench = await node('Bench', shed.id)
     expect((await reportAsks(bench, D)).status).toBe(200)
-    const asking = (await reportCard(bench, D)).id
+    const asking = (await reportCard(bench, D)).id, decision = (await getTask(bench.id)).status_report!.ask_id!
     if (closes) went(await call('PATCH', `/api/v1/tasks/${bench.id}/threads/${asking}`, { close: 'dropped' })); else await pick(bench, asking, D.picks[0])
     await vi.waitFor(async () => { await settleUserStatusSync(); await syncUserStatuses(new Set([bench.id])); expect((await getTask(bench.id)).status_report?.ask).toBeUndefined() }, { timeout: 15_000, interval: 100 })
-    return { shed, bench }
+    return { shed, bench, decision }
   }
   it('the subtask is private and kept from it: the refusal names the ended question by its id, and says none of its words', async () => {
     const { shed, bench } = await ended(false), id = await plainCard(shed, 'The shed door'), askId = (await getTask(bench.id)).status_report!.last_ask!.id!
@@ -310,6 +311,17 @@ describe('he answered the subtask, and the parent\'s card names it', () => {
     const r = await call('PATCH', `/api/v1/tasks/${shed.id}/threads/${id}`, { ask_owner: bench.id }, shed.sid)
     expect(r.status, r.text).toBe(409)
     expect(r.text).toContain(askId)
+    for (const words of ['garden bench made of', ...D.picks]) expect(r.text).not.toContain(words)
+  })
+  it('the subtask is private and kept from it: the line of the write that links it names the question by its id, and says none of its words', async () => {
+    const shed = await node('Shed'), bench = await node('Bench', shed.id)
+    expect((await reportAsks(bench, D)).status).toBe(200)
+    await reportCard(bench, D)
+    const id = await plainCard(shed, 'The shed door')
+    await updateTaskRaw(bench.id, { sync_hold: { target: 'local', state: 'private', by: 'user', at: new Date().toISOString() } } as never, { source: 'test' })
+    const r = await cardAsks(shed, id, PAINT, { ask_owner: bench.id }), note = (JSON.parse(r.text) as { card_note?: string }).card_note ?? ''
+    went(r)
+    expect(note).toContain(`Linked to the question ${(await getTask(bench.id)).status_report!.ask_id} of ${bench.id}.`)
     for (const words of ['garden bench made of', ...D.picks]) expect(r.text).not.toContain(words)
   })
   it('it named the task while that one asked: the card stays pending and says where it is decided', async () => {
@@ -325,7 +337,61 @@ describe('he answered the subtask, and the parent\'s card names it', () => {
     await goesOn(bench)
     expect(asksHim(await cardOf(shed, id))).toBe(false)
   })
-  const PAINT: Decision = { ask: 'Which paint for the shed door?', picks: ['The green one', 'The grey one'] }
+  const settle = async (...ws: Node[]): Promise<void> => { for (let i = 0; i < 4; i++) { await settleUserStatusSync(); await syncUserStatuses(new Set(ws.map((w) => w.id))); await settleUserStatusSync() } }
+  /** The card of the lead named the subtask while that one asked. */
+  async function named(): Promise<{ shed: Node; bench: Node; id: string; asking: string }> {
+    const shed = await node('Shed'), bench = await node('Bench', shed.id)
+    expect((await reportAsks(bench, D)).status).toBe(200)
+    const asking = (await reportCard(bench, D)).id, id = await plainCard(shed, 'The garden bench')
+    went(await cardAsks(shed, id, D, { ask_owner: bench.id }))
+    await pick(bench, asking, D.picks[0]); await settle(shed, bench)
+    expect(asksHim(await cardOf(shed, id))).toBe(false)
+    return { shed, bench, id, asking }
+  }
+  it('he takes his answer back: one card asks him, the subtask\'s own', async () => {
+    const { shed, bench, id, asking } = await named()
+    went(await call('DELETE', `/api/v1/sessions/${bench.sid}/queue/${(await stored(bench, asking)).messages.at(-1)!.key!}`)); await settle(shed, bench)
+    expect([asksHim(await cardOf(bench, asking)), asksHim(await cardOf(shed, id))]).toEqual([true, false])
+    await pick(bench, asking, D.picks[1]); await settle(shed, bench)
+    expect([asksHim(await cardOf(bench, asking)), asksHim(await cardOf(shed, id))], 'answered again').toEqual([false, false])
+  })
+  it('the subtask asks another thing next: the card does not ask him again what he answered', async () => {
+    const { shed, bench, id } = await named()
+    await taken(bench)
+    went(await reportAsks(bench, { ask: 'Which side of the path does the bench stand on?', picks: ['The left side', 'The right side'] })); await settle(shed, bench)
+    expect(asksHim(await cardOf(shed, id))).toBe(false)
+  })
+  it('the write that links it says once which question it stands for, and the link comes off when that is another one', async () => {
+    const shed = await node('Shed'), bench = await node('Bench', shed.id)
+    expect((await reportAsks(bench, D)).status).toBe(200)
+    await reportCard(bench, D)
+    const id = await plainCard(shed, 'The shed door'), said = (r: Answer) => { went(r); return (JSON.parse(r.text) as { card_note?: string }).card_note ?? '' }
+    expect(said(await cardAsks(shed, id, PAINT, { ask_owner: bench.id }))).toContain(`"${D.ask}"`)
+    expect(said(await cardAsks(shed, id, PAINT, { ask_owner: bench.id }))).not.toContain(D.ask)
+    expect(asksHim(await cardOf(shed, id))).toBe(false)
+    went(await call('PATCH', `/api/v1/tasks/${shed.id}/threads/${id}`, { ask_owner: '' }, shed.sid))
+    expect(asksHim(await cardOf(shed, id))).toBe(true)
+  })
+  it('it names an ended question by its id and asks another thing in the same write: he is asked that one, no link is made, and the answer says so', async () => {
+    for (const next of [false, true]) {
+      const { shed, bench, decision } = await ended(false), id = await plainCard(shed, 'The shed door')
+      if (next) { await taken(bench); went(await reportAsks(bench, { ask: 'Which side of the path does the bench stand on?', picks: ['The left side', 'The right side'] })) }
+      const r = await cardAsks(shed, id, PAINT, { ask_owner: bench.id, decision }); went(r)
+      expect((JSON.parse(r.text) as { card_note?: string }).card_note).toContain(`The link to ${decision} was not made`)
+      await settle(shed, bench)
+      const card = await cardOf(shed, id)
+      expect([asksHim(card), !!card.askOwner], next ? 'the task asks another thing now' : 'the task asks nothing now').toEqual([true, false])
+    }
+  })
+  it('linked after he answered, by the id the refusal names: the card is settled there', async () => {
+    const { shed, bench } = await ended(false), id = await plainCard(shed, 'The garden bench')
+    went(await cardAsks(shed, id, D))
+    const link = (more: object) => call('PATCH', `/api/v1/tasks/${shed.id}/threads/${id}`, { ask_owner: bench.id, ...more }, shed.sid)
+    const no = await link({}), decision = /decision=\\"(ask-[a-z0-9]+)/.exec(no.text)?.[1]
+    expect([no.status, !!decision], no.text).toEqual([409, true])
+    went(await link({ decision })); await settle(shed, bench)
+    expect(await cardOf(shed, id)).toMatchObject({ state: 'pending', askedIn: { task: bench.id, answered: true } })
+  })
   it.each([
     ['another question, and he answered the subtask', PAINT, false], ['another question, and he closed the subtask\'s card', PAINT, true], ['the same words, and no id says it is that question', D, false],
   ])('it asks %s: naming the task is refused with the question he ended there, and the card goes on asking him', async (_what, asks, closes) => {

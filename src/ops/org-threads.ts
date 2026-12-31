@@ -326,7 +326,7 @@ const UPDATE_INPUT = {
   needs: NEEDS_ARG,
   state: stateArg([...THREAD_STATES, 'waiting', 'done']).describe('wip, snoozed (on others or a time: snooze, or 24 h) or done (his to read)'),
   ...ASK_INPUT,
-  ask_owner: z.string().max(128).optional().describe('A team task already asking him this decision: pending (askedIn) until that task stops asking; "" takes it off'),
+  ask_owner: z.string().max(128).optional().describe('A team task asking him this very decision: this card stands for it and goes quiet once he answers there; "" takes it off'),
   // As much as a message holds, stored whole (threads-model.ts setReply): cut at 2,000, a text he has to approve was given as a file path (2026-12-28).
   reply: z.string().max(THREAD_ANSWER_MAX).optional().describe('Words for his card, never what your chat reply says; with needs, all he decides on in one call, no update first: he would read it twice. Markdown ("" clears)'),
   covers: z.string().max(100).optional().describe('Time (at) of the newest unread one reply holds: all up to it fold, he reads reply; "#480 <at>": that Request only. Alone: what stands holds'),

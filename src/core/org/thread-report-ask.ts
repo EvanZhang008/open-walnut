@@ -38,7 +38,7 @@ import { threadIdNow, type OrgThread, type ThreadReportAsk, type ThreadsFile } f
 import { answerContextOf, ASK_OVER, askedOnCard, isDecisionId, mintAskId, readDeclared, sameOwnDecision, stampAskDecision, stampSaidDecision, type DecisionWords } from '../ask-decision.js';
 import { asksItAgain } from '../open-ask-kept.js';
 import { choiceShapes } from './ask-card.js';
-import { declaresTaskDecision, sameDecisionExactly, threadWords, type DecisionLine } from './ask-alike.js';
+import { declaresTaskDecision, sameDecisionExactly, stillAsks, threadWords, type DecisionLine } from './ask-alike.js';
 import { asksHim, asksOwn, decisionOn, hadByAnother, inNeeds, needsThreadOf, openTaskAsk, putUpByTask, reportWords } from './card-decision.js';
 import { endedUnanswered, repliesOn } from './thread-return.js';
 import { ownItemOf, type ActionItem } from '../action-needed.js';
@@ -372,6 +372,16 @@ export function placeAsk(file: ThreadsFile, ask: TaskAsk | null, at: string, nam
 /** The newest message of this task's cards that asks the question `id`, with its card. */
 const askingLast = (threads: readonly OrgThread[], id: string): { t: OrgThread; r: ThreadReply } | undefined =>
   threads.filter((t) => !t.movedTo).flatMap((t) => repliesOn(t).filter((r) => r.kind === 'ask' && r.askId === id).map((r) => ({ t, r }))).sort((a, b) => a.r.at.localeCompare(b.r.at)).pop();
+/**
+ * What the cards of its task say of the question `id`, by that id alone: it waits on him on one of them (asked anew after an answer, or
+ * an answer he took back, too), or his own act ended it. Undefined: they hold no word of it, or something else ended it. Pure.
+ */
+export function questionOnCards(threads: readonly OrgThread[], id: string): 'waits' | 'ended' | undefined {
+  if (threads.some((t) => !t.closed && !t.movedTo && stillAsks(t, id))) return 'waits';
+  const last = askingLast(threads, id);
+  if (standsOpen(last)) return 'waits';
+  return last && overByHisAct([last.t], { id, ask: last.r.ask ?? '', reported: last.r.at }) ? 'ended' : undefined;
+}
 /** It stands open there: nothing of his is on it, on an open card. */
 const standsOpen = (on: { t: OrgThread; r: ThreadReply } | undefined): boolean => !!on && !on.t.closed && !on.r.acted && !on.r.voidWhy;
 /**

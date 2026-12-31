@@ -97,6 +97,7 @@ import { boxRefOf, drewToOf, pressRefOf, QUESTION_CHANGED, QUESTION_REWORDED } f
 import { mergedAway, mergedEnd, mergedWords } from '../../core/org/thread-merged-record.js'
 import { CHANGE_KINDS, type UndoableChange } from '../../core/org/thread-undoable.js'
 import { isLineThreadId, lineThreads } from '../../core/org/line-threads.js'
+import { linkNote, linkNotMade } from '../../core/org/thread-task-ask.js'
 import { fileThreadMessage, mergeThread, nodeView, openNodeThread, patchThread, readThreads, threadHolder, type AckSkipped, splitThread } from '../../core/org/threads-store.js'
 import { keepWent, lastWentFor, wentWordsFor, wordlessRecord, type WentWords } from '../../core/org/thread-went-words.js'
 import { nodeThreadsView } from '../../core/org/node-view.js'
@@ -1220,6 +1221,8 @@ orgThreadsV1Router.patch('/tasks/:id/threads/:thread', leaderOnly, route(async (
   }
   // The card as it stood, for what this call hands on or tells its holder.
   const was = by === 'human' || !Object.keys(patch).length ? undefined : (await readThreads(there?.node ?? task.id)).threads.find((t) => t.id === id)
+  // Said to the caller, so by the rule of who has that task's threads (core/org/thread-kept-from.ts).
+  const linked = async (now: OrgThread) => (patch.ask_owner && !now.askOwner && patch.decision ? linkNotMade(patch.decision) : patch.ask_owner && now.askOwner ? linkNote(was, now, !(await (await import('../../core/org/thread-kept-from.js')).keptNodeFrom(asker ?? (by.startsWith('task:') ? by.slice(5).split(' ')[0]! : task.id), now.askOwner.task))) : undefined)
   // The places of its words the store could not make, for this answer (core/org/unnamed-answer.ts).
   const places: string[] = []
   let beside: string | undefined
@@ -1283,7 +1286,7 @@ orgThreadsV1Router.patch('/tasks/:id/threads/:thread', leaderOnly, route(async (
     res.json(await shownUnlessKept(req, task.id, { node: there.node, thread: was ?? there.thread }, id, async () => {
       // Still a result carried here: its card keeps `carries` (its Acknowledge), as the list reads it.
       const carries = (await nodeThreadsView(task.id, { reader: 'web' })).carried.find((c) => c.thread.id === id)?.carries
-      return { task_id: task.id, thread: { ...await poppedOne({ node: there.node, thread: await projected(there.node, wrote) }), ...(carries ? { carries } : {}) }, ...cardNote(unasked, beside, was ? await listedNote(was, wrote, by, patch) : undefined, snoozeRaisedNote(wrote, patch.snooze, by), hisSnoozeNote(wrote, patch.snooze, by), snoozeStandsNote(wrote, patch, by), waitNote(wrote, patch, by)), ...titlesDone, ...(heard.skipped?.length ? { skipped: heard.skipped } : {}), ...(await updateToFix(by, patch, wrote, places)), ...(await otherAsks(there.node, by, patch.state === 'needs', wrote, patch)) }
+      return { task_id: task.id, thread: { ...await poppedOne({ node: there.node, thread: await projected(there.node, wrote) }), ...(carries ? { carries } : {}) }, ...cardNote(unasked, await linked(wrote), beside, was ? await listedNote(was, wrote, by, patch) : undefined, snoozeRaisedNote(wrote, patch.snooze, by), hisSnoozeNote(wrote, patch.snooze, by), snoozeStandsNote(wrote, patch, by), waitNote(wrote, patch, by)), ...titlesDone, ...(heard.skipped?.length ? { skipped: heard.skipped } : {}), ...(await updateToFix(by, patch, wrote, places)), ...(await otherAsks(there.node, by, patch.state === 'needs', wrote, patch)) }
     }, { ...cardNote(unasked), ...(heard.skipped?.length ? { skipped: heard.skipped } : {}) }))
     return
   }
@@ -1341,7 +1344,7 @@ orgThreadsV1Router.patch('/tasks/:id/threads/:thread', leaderOnly, route(async (
   if (!thread) throw new RouteError(400, 'bad_request', 'Nothing to change: pass title, ask, ask_owner, state, reply, latest, description, options, tasks, add_tasks, drop_tasks, known, ack_answer, ack_answers, ack_replies, close, reopen, snooze, snooze_replies, watch, watch_at, request or merge_into.')
   log.task.info('org thread updated', { taskId: task.id, threadId: id, by, fields: Object.keys(patch), mergeInto, mergedOn: mergedOn?.task, snoozed: snoozes?.replies.length, titled: titles?.length })
   // Additive: `merged_on` names the task holding the merged thread when it is not this one.
-  res.json({ task_id: task.id, thread: await projected(mergedOn?.task ?? task.id, thread), ...(merged ? { merged } : {}), ...(mergedOn ? { merged_on: mergedOn } : {}), ...cardNote(unasked, beside, mergeInto || was ? await listedNote(was, thread, by, patch) : undefined, leftUnsaid, snoozeRaisedNote(thread, patch.snooze, by), hisSnoozeNote(thread, patch.snooze, by), snoozeStandsNote(thread, patch, by), merged ? undefined : waitNote(thread, patch, by), merged ? undefined : await askedBeside(req, task, by, patch, thread)), ...titlesDone, ...(heard.skipped?.length ? { skipped: heard.skipped } : {}), ...(await updateToFix(by, patch, thread, places)), ...(await otherAsks(task.id, by, patch.state === 'needs', thread, patch)) })
+  res.json({ task_id: task.id, thread: await projected(mergedOn?.task ?? task.id, thread), ...(merged ? { merged } : {}), ...(mergedOn ? { merged_on: mergedOn } : {}), ...cardNote(unasked, await linked(thread), beside, mergeInto || was ? await listedNote(was, thread, by, patch) : undefined, leftUnsaid, snoozeRaisedNote(thread, patch.snooze, by), hisSnoozeNote(thread, patch.snooze, by), snoozeStandsNote(thread, patch, by), merged ? undefined : waitNote(thread, patch, by), merged ? undefined : await askedBeside(req, task, by, patch, thread)), ...titlesDone, ...(heard.skipped?.length ? { skipped: heard.skipped } : {}), ...(await updateToFix(by, patch, thread, places)), ...(await otherAsks(task.id, by, patch.state === 'needs', thread, patch)) })
 }))
 
 orgThreadsV1Router.post('/tasks/:id/threads/:thread/split', leaderOnly, route(async (req, res) => {

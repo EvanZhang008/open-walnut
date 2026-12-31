@@ -31,7 +31,7 @@ import { namesRows, reportQuestionIds, spokeAt } from '../sessions/person-inputs
 import { asksDecision } from './undecided.js';
 import type { PointsThere } from './undecided-write.js';
 import { ownThreadTaskIds } from './thread-subject-pairs.js';
-import { withHeldAsk } from './thread-report-ask.js';
+import { questionOnCards, withHeldAsk } from './thread-report-ask.js';
 import { threadsPopUpNow } from './thread-popup-rules.js';
 import { clockAt, recordingClock, type ClockFact, type ViewClock } from './view-clock.js';
 import type { ThreadAskedIn, ThreadHeldAsk } from './thread-view.js';
@@ -169,8 +169,9 @@ export async function computeNodeView<T extends OrgThread>(taskId: string, threa
     inputs.own.push(...there.read);
     // The Threads of the few tasks a result here is linked to (and of one under them that asks now).
     const own = new Map<string, readonly OrgThread[]>();
-    if (results) {
-      const ids = ownThreadTaskIds(node, threads, around, clock, carry);
+    // And of each task a card here is linked to: its own cards say whether the question named then waits on him still (thread-task-ask.ts).
+    if (results || ids.size) {
+      const ids = new Set([...pointerTaskIds(threads), ...(results ? ownThreadTaskIds(node, threads, around, clock, carry) : [])]);
       await prefetchPointerReads(ids);
       for (const id of ids) {
         const read = await threadsForPointers(id);
@@ -179,7 +180,7 @@ export async function computeNodeView<T extends OrgThread>(taskId: string, threa
         inputs.own.push({ id, threads: read.threads });
       }
     }
-    const view = askPointerView(node, threads, around, { clock, personAt: there.personAt, threadsOf: (id) => own.get(id), carry });
+    const view = askPointerView(node, threads, around, { clock, personAt: there.personAt, threadsOf: (id) => own.get(id), questionOf: (id, ask) => questionOnCards(own.get(id) ?? [], ask), carry });
     const byId = tasksByIdOf(around);
     const carried = view.carried.flatMap((c) => {
       const task = byId.get(c.task.id);
@@ -220,10 +221,12 @@ export async function pointersOf(taskId: string, threads: readonly OrgThread[]):
     const around = treeAroundTasks(taskId, all, { allOpen: true }), byId = tasksByIdOf(around);
     const quiet = around.filter((t) => ids.has(t.id) && t.user_status?.state !== 'needs');
     const { personAt } = await wroteThere(quiet, quiet.length ? await personWroteAt(quiet) : { at: new Map<string, string>(), ok: true });
+    const own = new Map<string, readonly OrgThread[]>();
+    for (const id of ids) own.set(id, (await threadsForPointers(id)).threads);
     return (t, r) => {
       // The owner it named is of the question the card itself asks, never of an older one left open beside it.
-      const own = !r.askId || !t.askId || r.askId === t.askId;
-      return own && !!threadAskedIn({ state: 'needs', closed: t.closed, askOwner: t.askOwner }, node, byId, { personAt });
+      const its = !r.askId || !t.askId || r.askId === t.askId;
+      return its && !!threadAskedIn({ state: 'needs', closed: t.closed, askOwner: t.askOwner }, node, byId, { personAt, questionOf: (id, ask) => questionOnCards(own.get(id) ?? [], ask) });
     };
   } catch (err) {
     rethrowFrozenWrite(err);

@@ -69,7 +69,7 @@ import { recordPress, recordsShown, recordsShownUntil, undoLine, undoPress, with
 import { endingItems, ItemsOver, itemsOver, withoutItems, type Decides } from './held-over.js';
 import { dbDropExpired, dbMutateThreads, dbPutOnThreads, dbPrefetchFileChecks, dbReadThreads, dbRewriteNode, dbStoredNode, dbThreadNodes, dbThreadsVersion, flushNodeExport, jsonNodes, noteThreadsWrite, threadsJsonFile as threadsFile, VIEW_KEEP_MS, type Rewritten, type StoredThreads } from './threads-sync.js';
 import { freezeReadForTests } from './frozen-read.js';
-import { askOwnerKept, askOwnerOf, askOwnerTask } from './thread-task-ask.js';
+import { askOwnerKept, askOwnerOf, askOwnerTask, asksNow } from './thread-task-ask.js';
 import { forgetPointerThreads, pointersOf } from './node-view-compute.js';
 import { eachMessageRead } from './reads-nothing.js';
 import { ambientStandIn } from '../sessions/stand-in-client.js';
@@ -982,11 +982,17 @@ export async function patchThread(taskId: string, id: string, patch: ThreadPatch
         const quotes = !task || reader === undefined || !(await (await import('./thread-kept-from.js')).keptNodeFrom(reader, task.id));
         // The question the card asks once this is written: another one in the same write is not the one whose id it holds.
         const card = (await readThreads(taskId)).threads.find((t) => t.id === id);
-        owner = askOwnerOf(want, node, task, by, at, quotes, rest.ask === undefined || rest.ask.trim() === card?.ask?.trim() ? card : undefined);
+        const link = rest.decision !== undefined && rest.decision !== 'same' && rest.decision !== 'new' ? rest.decision : undefined;
+        const own = rest.ask !== undefined && rest.ask.trim() !== card?.ask?.trim();
+        // A question of its own beside the id of one the task does not ask now: the user is asked this one. A link would hide it (linkNotMade).
+        const shown = own && !!rest.ask?.trim() && !!link && !!task && !asksNow(task, link);
+        owner = shown ? undefined : askOwnerOf(want, node, task, by, at, quotes, own ? undefined : card, link);
+        // It named the question of that task, not one of this card (threads-model.ts reads `decision` as this card's own).
+        if (link) delete rest.decision;
       } catch (err) {
         throw new ThreadError('bad_input', 409, err instanceof Error ? err.message : String(err));
       }
-      rest.add_tasks = [...(rest.add_tasks ?? []), owner.task];
+      if (owner) rest.add_tasks = [...(rest.add_tasks ?? []), owner.task];
     }
   }
   let replaced: import('./thread-supersede.js').OpenAsk[] = [];
