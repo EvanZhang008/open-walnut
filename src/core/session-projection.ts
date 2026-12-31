@@ -1074,6 +1074,10 @@ async function buildSessionTranscriptNow(
       const sent = opts?.full ? text : clipTranscriptText(text, opts?.live || wantRich ? 'live' : 'tail')
       // The threads' parts of the very text sent (the slim tail too: a few numbers, on a reply with card lines only).
       const places = m.role === 'assistant' && !lean ? replyCardPlaces(rawTextOf(m), sent) : undefined
+      // A reply cut here is read out whole in voice mode: its handle on the rest.
+      const wholeRef = m.role === 'assistant' && wantRich && sent !== text
+        ? activityRef(sessionId, m.msgId, { kind: 'message' })
+        : undefined
       messages.push({
         role: m.role,
         text: sent,
@@ -1093,6 +1097,7 @@ async function buildSessionTranscriptNow(
         // What Walnut hid from the reply, for a developer's fold (rich reads only: the slim tail rides the bridge).
         ...(m.role === 'assistant' && wantRich && m.hidden ? { hidden: m.hidden } : {}),
         ...(places ? { cards: places } : {}),
+        ...(wholeRef ? { detailRef: wholeRef } : {}),
         ...(m.role === 'assistant' && m.sentBack ? { rewroteSentBack: true as const } : {}),
       })
     }

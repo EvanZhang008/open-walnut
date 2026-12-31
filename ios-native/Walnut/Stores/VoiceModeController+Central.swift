@@ -301,6 +301,7 @@ extension VoiceModeController {
         enqueueChain?.cancel()
         speakingFollow?.cancel()
         speakingSoon = false
+        calledOff += 1
         speaker.stop(handoff: true)
         followSpeaking()
     }

@@ -38,8 +38,8 @@ extension VoiceModeController {
     /// There were no words: read what the sound stopped, or what came while it was recorded and is newer.
     /// False: there is nothing to read.
     func readWhatTheSoundStopped() -> Bool {
-        // It waits for Read aloud.
-        guard !notAloud else { return false }
+        // It waits for Read aloud, or for the end of the call that took the audio.
+        guard !notAloud, !wasTaken else { return false }
         let row = leftForTake, at = leftAt
         leftForTake = nil
         leftAt = nil

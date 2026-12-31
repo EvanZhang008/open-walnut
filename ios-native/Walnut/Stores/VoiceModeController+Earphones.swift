@@ -22,11 +22,20 @@ extension VoiceModeController {
         )
     }
 
-    private var hasUnread: Bool { leftForTake != nil || leftTurn != nil || streamTurn?.heldForTake == true }
+    var hasUnread: Bool { leftForTake != nil || leftTurn != nil || streamTurn?.heldForTake == true }
 
     func earphonesLeft() {
         guard handsFree, !isClosed, !notAloud else { return }
         AppLog.info("voice-mode", "earphones out, not reading aloud", ["wasReading": String(speaker.isSpeaking)])
+        let stopped = keepTheRest()
+        notAloud = true
+        if stopped { resumeIfQuiet() }
+    }
+
+    /// The voice stops here (earphones out, a call), and what it had not said waits, marked at its sentence.
+    /// False: it was not reading.
+    @discardableResult
+    func keepTheRest() -> Bool {
         let sound = heldAnswer
         let reading = sound?.reading ?? speaker.reading
         // Also between two sentences of an answer still being written.
@@ -40,8 +49,7 @@ extension VoiceModeController {
             // Told once they say something.
             noteCut(goesOn: true)
         }
-        notAloud = true
-        guard sound != nil || reads else { return }
+        guard sound != nil || reads else { return false }
         let isReports = reportsWait(insteadOf: reading)
         // Said again once it reads aloud.
         if speaker.isSpeaking, let id = reading?.id, id.hasPrefix("needs-answer-"), !id.contains("not-sent") { announcedRequests.subtract(waitingCards) }
@@ -56,11 +64,14 @@ extension VoiceModeController {
             leftForTake = lastAnswer
             leftAt = reading
         }
-        guard sound == nil else { return }
+        if let row = rowBeingFetched { leave(row) }
+        rowBeingFetched = nil
+        calledOff += 1
+        guard sound == nil else { return false }
         speakingFollow?.cancel()
         speakingSoon = false
         speaker.stop(handoff: true)
-        resumeIfQuiet()
+        return true
     }
 
     /// `turn` as it waits to be read on from the sentence `reading` was in.

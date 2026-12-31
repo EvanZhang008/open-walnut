@@ -5,7 +5,7 @@ import Foundation
 ///   voice mode on ──▶ its card shows (Lock Screen, Dynamic Island) ──▶ the microphone opens
 ///   Walnut is left ──▶ it goes on: listens, sends, reads the answer
 ///   Turn off voice on the card, or the card swiped away ──▶ off
-///   a call, Siri ──▶ stopped; it goes on when iOS gives the microphone back, or when Walnut is opened
+///   a call, Siri ──▶ stopped, a reading at its sentence; it goes on when iOS gives the microphone back, or when Walnut is opened
 ///
 /// Only the person turns it off: a quiet minute, words that did not go out and earphones taken out do not.
 /// iOS lets no app open the microphone from behind, so the engine is never switched off on the way
@@ -87,10 +87,23 @@ extension VoiceModeController {
     // MARK: - The microphone taken and given back
 
     func followTheHardware(_ duplex: VoiceDuplex) {
-        duplex.onTaken = { [weak self] in
+        var stoppedAReading = false
+        duplex.onTaking = { [weak self] in
+            // A take over the answer may hold words: the answer is cut, as for any other end of that take.
+            guard let self, self.handsFree, !self.isClosed, !self.notAloud, self.heldAnswer == nil else { return }
+            // Read on from its sentence once the audio is back (`goOnAgain`).
+            stoppedAReading = self.keepTheRest()
+        }
+        duplex.onTaken = { [weak self] byACall in
             guard let self else { return }
-            if self.listensOnItsOwn { self.wasTaken = true }
+            if self.listensOnItsOwn || stoppedAReading {
+                self.wasTaken = true
+                self.takenWhilePaused = !self.listensOnItsOwn
+            }
             self.awayChanged()
+            // No call's end will say that the audio is back.
+            if stoppedAReading, !byACall { Task { await self.goOnAgain() } }
+            stoppedAReading = false
         }
         duplex.onGivenBack = { [weak self] in Task { await self?.goOnAgain() } }
     }
@@ -106,10 +119,10 @@ extension VoiceModeController {
         guard wasTaken, !isClosed, duplex.isOn || duplex.isBroken else { return }
         AppLog.info("voice-mode", "going on after the microphone was taken", ["inFront": String(isAppActive())])
         wasTaken = false
-        listensOnItsOwn = true
+        listensOnItsOwn = !takenWhilePaused
         awayChanged()
         evaluate(now: Date())
-        // Earphones put in during the call: what waited for them.
+        // What the call stopped, or what waited for earphones put in during it.
         if !speakingSoon, readWhatTheSoundStopped() { return }
         resumeIfQuiet()
     }

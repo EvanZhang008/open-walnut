@@ -84,7 +84,7 @@ extension VoiceModeController {
     /// the person cut it, it listens.
     private var mayListenOnItsOwn: Bool {
         handsFree && listensOnItsOwn && !retrying && !pausedForAway && isPresent
-            && !speaker.isSpeaking && !speakingSoon && (!answerIsDue || listensWhileItWorks && workIsQuiet)
+            && !speaker.isSpeaking && !speakingSoon && wholeOnItsWay == nil && (!answerIsDue || listensWhileItWorks && workIsQuiet)
     }
 
     /// Listen now, as a tap of the mic does (after Stop).
@@ -127,6 +127,7 @@ extension VoiceModeController {
             if noteCut(goesOn: true) || speaker.isSpeaking || speakingSoon { saidOver = "" }
             speakingFollow?.cancel()
             speakingSoon = false
+            calledOff += 1
             speaker.stop(handoff: true)
             await startTake(fromTap: true)
         }
@@ -144,6 +145,7 @@ extension VoiceModeController {
         holdAnswer()
         speakingFollow?.cancel()
         speakingSoon = false
+        calledOff += 1
         let said = speaker.reading.map { BargeIn.said(of: $0.text, at: $0.spoken) } ?? ""
         speaker.stop(handoff: true)
         saidOver = overNothing ? "" : said
@@ -225,8 +227,8 @@ extension VoiceModeController {
             if spokeBefore { evaluate(now: Date()) }
             return
         }
-        // With the earphones out, what is unread waits through every take.
-        if !notAloud, !aloudSoon, !answerWaits {
+        // With the earphones out, or a call that took the audio, what is unread waits through every take.
+        if !notAloud, !wasTaken, !aloudSoon, !answerWaits {
             leftForTake = nil
             leftAt = nil
             leftTurn = nil
@@ -245,6 +247,8 @@ extension VoiceModeController {
         ])
         let started = await openMic(preRoll: preRoll)
         takePreRoll = duplex != nil ? preRoll : 0
+        // The audio is back with nobody saying so.
+        let isBack = started && wasTaken
         if started { wasTaken = false }
         guard started else {
             cutHeldAnswer()
@@ -256,6 +260,12 @@ extension VoiceModeController {
         // the answer has the audio session, so the take gives way.
         guard listensOnItsOwn, !pausedForAway, isPresent, !speaker.isSpeaking, !speakingSoon else {
             yieldTake(reason: "opened too late")
+            return
+        }
+        if isBack, !fromTap, !notAloud, hasUnread {
+            yieldTake(reason: "gave way to what waited")
+            startingTake = false
+            if !readWhatTheSoundStopped() { resumeIfQuiet() }
             return
         }
         // What the session said meanwhile is told as unheard once these words go out.

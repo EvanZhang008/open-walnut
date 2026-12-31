@@ -56,8 +56,10 @@ final class VoiceDuplex {
     var isStandIn: Bool { standIn != nil }
     /// The person talked over the voice.
     var onBargeIn: (() -> Void)?
-    /// iOS took the audio (a call, Siri) and it is off now; and it can be had again.
-    var onTaken: (() -> Void)?
+    /// iOS took the audio (a call, Siri): about to switch off, the voice still where it was; off now (true:
+    /// `onGivenBack` follows, when it can be had again).
+    var onTaking: (() -> Void)?
+    var onTaken: ((Bool) -> Void)?
     var onGivenBack: (() -> Void)?
 
     private let engine = AVAudioEngine()
@@ -129,8 +131,9 @@ final class VoiceDuplex {
 
     private func taken(why: String, release: Bool = true) {
         AppLog.info("voice-mode", "the open mic was stopped by the system", ["why": why])
+        onTaking?()
         stop(release: release)
-        onTaken?()
+        onTaken?(!release)
     }
 
     private func changeOver() {

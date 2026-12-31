@@ -3754,7 +3754,8 @@ directory on that host.
   holds for that row. Parsed like `fresh`: **only the exact value `1` counts**,
   anything else (`rich=true`, `rich=0`, a bare `rich`) reads as absent.
   `kind: "tool"`/`kind: "thinking"` rows also gain `detailRef` when their excerpt
-  had to cut something: it is the handle for `GET /api/v1/activity/detail` (below),
+  had to cut something, and so does an assistant text row whose `text` was clipped
+  (additive, 2026-12): it is the handle for `GET /api/v1/activity/detail` (below),
   so a drawer can show the whole reasoning block or tool output without this tail
   carrying it. Three things to know before wiring a client to it:
   - **A rich request is never answered with slim rows** (fixed 2026-09). On the
@@ -3940,7 +3941,7 @@ one:
 
 - It is derived from the CLI's own ids: the message id (the API `message.id`, else
   the JSONL line `uuid`, both written once and never rewritten) plus the slot inside
-  that message (the reasoning, or the n-th tool call, in the order the message's
+  that message (its words, the reasoning, or the n-th tool call, in the order the message's
   content blocks are stored). Nothing positional, so appending turns, paging, or
   re-reading the same transcript never moves it.
 - Only the PRIMARY mints refs and only the primary resolves them; a replica passes
@@ -3967,7 +3968,7 @@ one:
 }
 ```
 
-  and for a tool row:
+  (`kind: "message"` for a clipped reply, with its whole words in `text`; `part=reasoning` pages it), and for a tool row:
 
 ```json
 {

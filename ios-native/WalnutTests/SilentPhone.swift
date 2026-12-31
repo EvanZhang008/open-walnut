@@ -158,6 +158,12 @@ final class SilentPhone {
         voice.observe(rows: rows([text] + (next.map { [$0] } ?? [])), streaming: writingOn)
     }
 
+    /// The answer's row as the server clips a very long one: its first part, and the handle on the rest.
+    func answerClipped(_ head: String, ref: String) {
+        voice.observe(rows: [asked, ChatMessage(id: "a1", role: "assistant", text: head + "\u{2026}",
+                                                createdAt: "2026-12-28T10:00:05Z", kind: nil, detailRef: ref)], streaming: false)
+    }
+
     /// The answer as far as the session has written it, below what it wrote `before`.
     func writes(_ text: String, after before: String? = nil) {
         voice.observe(rows: rows(before.map { [$0] } ?? []), streaming: true, liveText: text)

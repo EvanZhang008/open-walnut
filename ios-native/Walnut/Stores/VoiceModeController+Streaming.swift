@@ -137,8 +137,8 @@ extension VoiceModeController {
 
     /// A turn started writing.
     func beginStreamTurn(skippingShown: Bool) {
-        // The rest of the one before waits for Read aloud: this one may have nothing to read.
-        if notAloud, var left = streamTurn, left.heldForTake, left.read {
+        // The rest of the one before waits for Read aloud, or for a call's end: this one may have nothing to read.
+        if notAloud || wasTaken, var left = streamTurn, left.heldForTake, left.read {
             left.over = true
             leftTurn = left
         }
@@ -286,6 +286,12 @@ extension VoiceModeController {
             streamTurn = turn
             return
         }
+        // Its end comes from its rows, and one is clipped: the whole of it first, then `evaluate` reads on.
+        if final, fromRows || latestLiveText.isEmpty, let row = answersOfTheTurn().first(where: needsWhole) {
+            streamTurn = turn
+            fetchWhole(of: row)
+            return
+        }
         var queue = turn.queue
         let pieces = queue.next(text, final: final)
         // A take nobody spoke into gives way; one with words holds the turn, and so do earphones taken out.
@@ -354,6 +360,18 @@ extension VoiceModeController {
             let seen = final ? TimelineTurnMarker.strip(turn.seen, listHidden: hidden) : TimelineTurnMarker.stripLive(turn.seen, listHidden: hidden)
             return Self.joined(turn.earlier, seen)
         }
+        let rows = answersOfTheTurn().map { TimelineTurnMarker.strip(known($0), listHidden: hidden) }.joined(separator: "\n\n")
+        // A row keeps a very long answer only up to a size (`clipProvisional`): shorter than what was shown and
+        // read, it would be taken for another text and read from its top.
+        if let turn = streamTurn, turn.read, rows.hasSuffix("\u{2026}") {
+            let shown = Self.joined(turn.earlier, TimelineTurnMarker.strip(turn.seen, listHidden: hidden))
+            if shown.utf16.count > rows.utf16.count { return shown }
+        }
+        return rows
+    }
+
+    /// The rows the turn's answer is in.
+    private func answersOfTheTurn() -> [ChatMessage] {
         // The rows after the turn began (a woken agent's turn has no message of the
         // person's before it), and after the person's last message.
         let lastUser = latestRows.lastIndex { $0.role == "user" && $0.kind == nil } ?? -1
@@ -364,14 +382,7 @@ extension VoiceModeController {
             let after = latestRows[(anchor + 1)...]
             answers = after.prefix { !($0.role == "user" && $0.kind == nil) }.filter(Self.isAnswer)
         }
-        let rows = answers.map { TimelineTurnMarker.strip($0.text, listHidden: hidden) }.joined(separator: "\n\n")
-        // A row keeps a very long answer only up to a size (`clipProvisional`): shorter than what was shown and
-        // read, it would be taken for another text and read from its top.
-        if let turn = streamTurn, turn.read, rows.hasSuffix("\u{2026}") {
-            let shown = Self.joined(turn.earlier, TimelineTurnMarker.strip(turn.seen, listHidden: hidden))
-            if shown.utf16.count > rows.utf16.count { return shown }
-        }
-        return rows
+        return Array(answers)
     }
 
     /// The turn read as it was written (or cut) holds `row`: an answer row after the turn

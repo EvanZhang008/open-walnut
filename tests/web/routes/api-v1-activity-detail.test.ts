@@ -307,6 +307,28 @@ describe('activity detail: the whole text', () => {
     expect(body.resultNextOffset).toBeUndefined()
   })
 
+  it('answers the whole of a reply whose row was clipped, and only such a row carries the ref', async () => {
+    const sid = 'act-long-reply'
+    await createSessionRecord(sid, '', '', CWD, { title: 'Long reply', initialProcessStatus: 'idle' })
+    const long = Array.from({ length: 900 }, (_, i) => `Sentence ${i + 1} of the made-up story.`).join(' ')
+    await writeJsonl(sid, [
+      userLine('read me the story'),
+      assistantLine('msg_short', [{ type: 'text', text: 'Here it is.' }]),
+      assistantLine('msg_story', [{ type: 'thinking', thinking: 'A short thought.' }, { type: 'text', text: long }]),
+    ])
+    const list = await rows(sid)
+    expect(list.find((m) => m.text === 'Here it is.')!.detailRef).toBeUndefined()
+    const row = list.find((m) => m.text.startsWith('Sentence 1 '))!
+    expect(row.text.length).toBeLessThan(long.length)
+    const { body } = await detail(byRef(row.detailRef!))
+    expect(body.kind).toBe('message')
+    expect((await detail(byRef(row.detailRef!, '&part=reasoning&offset=100'))).body.text).toBe(long.slice(100).trim())
+    expect(body.text).toBe(long)
+    expect(body.truncated).toBe(false)
+    // The slim read carries no handle, as for the other kinds.
+    expect((await rows(sid, '?fresh=1')).every((m) => m.detailRef === undefined)).toBe(true)
+  })
+
   it('masks a secret that only the lifted cap can reach', async () => {
     // The redaction rule has to hold on the NEW path too, and this is the offset that
     // proves it runs there: past HISTORY_TOOL_RESULT_MAX, so the credential is in

@@ -183,6 +183,10 @@ final class VoiceModeController {
     @ObservationIgnored var startingTake = false
     /// An answer is about to be read (its Task has not reached the speaker yet).
     @ObservationIgnored var speakingSoon = false
+    /// Counts each time what is about to be read is called off: a tap, Stop, a call, a newer reading.
+    @ObservationIgnored var calledOff = 0
+    /// The row whose whole text is being fetched to be read at once (`speak`).
+    @ObservationIgnored var rowBeingFetched: ChatMessage?
     /// Listening stopped because Walnut went to the background; it resumes on return.
     @ObservationIgnored var pausedForAway = false
 
@@ -190,6 +194,8 @@ final class VoiceModeController {
     @ObservationIgnored var card: (any VoiceCard)?
     /// iOS took the microphone while it listened on its own: it goes on once it can have it again.
     var wasTaken = false
+    /// They had paused the microphone when it was taken in the middle of a reading: it stays paused.
+    @ObservationIgnored var takenWhilePaused = false
     /// Nobody has said anything for `quietPauseSeconds`: listening goes on, and the screen may go dark.
     var isQuiet = false
     @ObservationIgnored var troubleSaidAgainFrom = Date.distantPast
@@ -248,6 +254,11 @@ final class VoiceModeController {
     @ObservationIgnored var leftForTake: ChatMessage?
     /// Where the voice was in that answer when the earphones left; nil: none of it was said.
     @ObservationIgnored var leftAt: VoiceReading?
+    /// The whole texts of answers whose rows are clipped, by their handle (VoiceModeController+Whole.swift).
+    @ObservationIgnored var wholeAnswers: [String: String] = [:]
+    @ObservationIgnored var wholeMissing: Set<String> = []
+    @ObservationIgnored var wholeOnItsWay: String?
+    @ObservationIgnored var wholeText = VoiceModeController.fetchWhole
     /// The turn they stopped it in, once another one began.
     @ObservationIgnored var leftTurn: StreamTurn?
     /// The earphones left while voice mode was on: nothing is read aloud (VoiceModeController+Earphones.swift).
@@ -703,6 +714,7 @@ final class VoiceModeController {
         hangUpBeside()
         let cutTheTurn = noteCut()
         speakingSoon = false
+        calledOff += 1
         // Hands-free listens right after: the recorder takes the session, so the
         // speaker must not switch it off under the new take.
         speaker.stop(handoff: handsFree)
@@ -734,6 +746,7 @@ final class VoiceModeController {
             guard !speaker.isSpeaking, !speakingSoon else { return }
         }
         guard let answer = lastAnswer, !takeOpens else { return }
+        wholeMissing.removeAll()
         await speak(answer)
     }
 
@@ -803,6 +816,7 @@ final class VoiceModeController {
             spokenIDs: spokenIDs, provisionalTexts: provisionalTexts,
             provisionalSince: provisionalSince, now: now, grace: grace
         )
+        if case .speak(let row) = decision, waitsForItsWhole(row) { return }
         // A turn counted as being written whose rows came in: it ended while the
         // page was away. The rest is read from its rows.
         switch decision {
@@ -842,10 +856,11 @@ final class VoiceModeController {
                 provisionalSince = (id, now)
                 provisionalTimer?.cancel()
                 provisionalTimer = Task { [weak self] in
-                    guard let grace = self?.grace else { return }
+                    guard let self else { return }
+                    let grace = self.latestRows.first { $0.id == id }.map { Self.wait(for: $0, grace: self.grace) } ?? self.grace
                     try? await Task.sleep(for: .seconds(grace + 0.2))
                     guard !Task.isCancelled else { return }
-                    self?.evaluate(now: Date())
+                    self.evaluate(now: Date())
                 }
             }
         case .speak(let row):
@@ -879,7 +894,7 @@ final class VoiceModeController {
     }
 
     /// Not read now: the newest one that waits.
-    private func leave(_ row: ChatMessage, at reading: VoiceReading? = nil) {
+    func leave(_ row: ChatMessage, at reading: VoiceReading? = nil) {
         leftForTake = row
         leftAt = reading
         leftTurn = nil
@@ -888,6 +903,7 @@ final class VoiceModeController {
     /// `reading`: where the voice was in it when the earphones left; it goes on from that sentence.
     func speak(_ row: ChatMessage, goingOn reading: VoiceReading? = nil) async {
         speakingSoon = true
+        calledOff += 1
         // Left Walnut as it was about to be read: read on return, as any new answer.
         if !isPresent, row.id == lastAnswer?.id, takeAsUnread(row) {
             // Also closes an open mic (`followSpeaking`).
@@ -900,7 +916,24 @@ final class VoiceModeController {
             return
         }
         // What the screen shows: never the agent-ack line or an Org chat's tasks line.
-        guard let prepared = SpokenText.prepare(TimelineTurnMarker.strip(row.text, listHidden: ServerClientSettings.shared.listHidden)) else {
+        var text = known(row)
+        if reading == nil {
+            // Newer than what waited.
+            (leftForTake, leftAt, leftTurn) = (nil, nil, nil)
+            if streamTurn?.over == true { forgetHeldTurn() }
+            if needsWhole(row) {
+                if handsFree, recorder.state == .recording { yieldTake(reason: "gave way to a reading") }
+                speakingFollow?.cancel()
+                rowBeingFetched = row
+                let before = calledOff
+                text = await whole(row)
+                // They tapped, or the earphones left or a call came (`keepTheRest` left it).
+                if rowBeingFetched?.id == row.id { rowBeingFetched = nil }
+                guard before == calledOff, !isClosed else { return }
+                speakingSoon = true
+            }
+        }
+        guard let prepared = SpokenText.prepare(TimelineTurnMarker.strip(text, listHidden: ServerClientSettings.shared.listHidden)) else {
             speakingSoon = false
             resumeIfQuiet()
             return

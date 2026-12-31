@@ -1,5 +1,6 @@
 /**
- * The full text behind ONE expanded activity row (`kind:'thinking'` / `kind:'tool'`).
+ * The full text behind ONE expanded activity row (`kind:'thinking'` / `kind:'tool'`),
+ * and behind a reply whose row the list read clipped (voice mode reads it out whole).
  *
  * Why this exists at all: the rows those two kinds produce carry EXCERPTS
  * (`thinkingText` ≤2000, `resultPreview` ≤700, `inputPreview` ≤2000) because they
@@ -18,7 +19,7 @@
  *    JSONL line `uuid` — assigned by the CLI, written once, never rewritten. The
  *    same id rides the live stream, so it is already the natural key this codebase
  *    matches history against streaming blocks with.
- *  - The slot is `k` for the reasoning or `t<n>` for the n-th tool call of that
+ *  - The slot is `m` for the message's own words, `k` for the reasoning or `t<n>` for the n-th tool call of that
  *    message. Block order inside one message is fixed by the file: the parser walks
  *    `message.content` in order, and that array is part of an immutable line. One
  *    message collapses ALL its thinking blocks into a single joined string
@@ -52,8 +53,8 @@ import {
 } from './tool-summary.js'
 import type { SessionRecord } from './types.js'
 
-/** Slot inside one message: the reasoning, or the n-th tool call. */
-export type ActivitySlot = { kind: 'thinking' } | { kind: 'tool'; index: number }
+/** Slot inside one message: its words, the reasoning, or the n-th tool call. */
+export type ActivitySlot = { kind: 'message' } | { kind: 'thinking' } | { kind: 'tool'; index: number }
 
 export interface ActivityRef {
   sessionId: string
@@ -66,7 +67,7 @@ export type ActivityPart = 'reasoning' | 'input' | 'result'
 
 export interface ActivityDetail {
   version: 1
-  kind: 'thinking' | 'tool'
+  kind: 'message' | 'thinking' | 'tool'
   toolName?: string
   text?: string
   textChars?: number
@@ -120,7 +121,7 @@ export function activityRef(sessionId: string, msgId: string | undefined, slot: 
   if (!msgId || !sessionId) return undefined
   if (!SAFE_SESSION_ID.test(sessionId)) return undefined
   if (msgId.includes(REF_SEP) || /[\s?&#/]/.test(msgId)) return undefined
-  const tail = slot.kind === 'thinking' ? 'k' : `t${slot.index}`
+  const tail = slot.kind === 'message' ? 'm' : slot.kind === 'thinking' ? 'k' : `t${slot.index}`
   return [REF_VERSION, sessionId, msgId, tail].join(REF_SEP)
 }
 
@@ -132,6 +133,7 @@ export function parseActivityRef(ref: string): ActivityRef | null {
   const [version, sessionId, msgId, tail] = parts
   if (version !== REF_VERSION || !msgId) return null
   if (!SAFE_SESSION_ID.test(sessionId)) return null
+  if (tail === 'm') return { sessionId, msgId, slot: { kind: 'message' } }
   if (tail === 'k') return { sessionId, msgId, slot: { kind: 'thinking' } }
   const index = /^t(\d{1,4})$/.exec(tail)
   if (!index) return null
@@ -259,13 +261,15 @@ export async function resolveActivityDetail(
   for (let i = history.length - 1; i >= 0; i--) {
     const m = history[i]
     if (m.msgId !== ref.msgId) continue
-    if (ref.slot.kind === 'thinking') {
-      if (!m.thinking) continue
+    if (ref.slot.kind !== 'tool') {
+      const whole = ref.slot.kind === 'message' ? m.text : m.thinking
+      if (!whole) continue
+      // `reasoning` names the `text` section, whichever words it holds.
       if (part && part !== 'reasoning') return null
-      const text = section(thinkingFullText(m.thinking, offset))
+      const text = section(thinkingFullText(whole, offset))
       if (!text) continue
       return {
-        version: 1, kind: 'thinking', offset,
+        version: 1, kind: ref.slot.kind, offset,
         text: text.text, textChars: text.chars,
         ...(text.next !== undefined ? { textNextOffset: text.next } : {}),
         ...(text.more ? { textTruncated: true } : {}),

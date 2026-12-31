@@ -192,6 +192,77 @@ final class VoiceModeGoesOnAwayTests: XCTestCase {
         XCTAssertEqual(p.voice.status(working: false, needsAnswer: false), .listening)
     }
 
+    private static let long = "The boats are red. The lighthouse is made of folded paper. The flag is blue, and the sail is yellow. The harbour is quiet."
+
+    private func pastTheFirstSentence(_ p: SilentPhone) async {
+        await waitUntil("its second sentence") { (p.voice.speaker.reading?.spoken.location ?? 0) > "The boats are red. The".utf16.count }
+    }
+
+    /// A call in the middle of the reading: `written`, what the session has written so far; nil, all of it.
+    private func calledWhileReading(written: String? = nil, inFront: Bool) async -> SilentPhone {
+        let p = phone()
+        await listen(p)
+        if let written { p.writes(written) } else { p.answer(Self.long) }
+        await waitUntil("reading") { p.voice.speaker.isSpeaking }
+        if !inFront { p.leave() }
+        await pastTheFirstSentence(p)
+        p.call(.began)
+        await waitUntil("stopped") { p.voice.status(working: false, needsAnswer: false) == .stopped }
+        try? await Task.sleep(for: .milliseconds(500))
+        XCTAssertFalse(p.voice.speaker.isSpeaking, "it read into the call")
+        return p
+    }
+
+    func testAReadingACallStoppedGoesOnFromItsSentence() async {
+        for inFront in [false, true] {
+            let p = await calledWhileReading(inFront: inFront)
+            defer { p.end() }
+            let before = p.room.said.count
+            p.call(.ended)
+            await waitUntil("reading on") { p.room.said.count > before }
+            let rest = p.room.said[before]
+            XCTAssertTrue(rest != Self.long && Self.long.hasSuffix(rest), "it did not go on where it was: \(rest)")
+            XCTAssertTrue(["The lighthouse", "The flag"].contains { rest.hasPrefix($0) }, "not from the start of a sentence: \(rest)")
+            await waitUntil("listening again") { p.voice.phase == .listening }
+            XCTAssertEqual(p.cuts, [], "the session was told of a cut nobody made")
+            XCTAssertFalse(p.voice.pausedByPerson)
+        }
+    }
+
+    /// The session writes on during the call: each sentence is read once.
+    func testATurnBeingWrittenGoesOnAfterACall() async {
+        let first = "The boats are red. The lighthouse is made of folded paper. "
+        let p = await calledWhileReading(written: first, inFront: false)
+        defer { p.end() }
+        p.answer(first + "The flag is blue. The harbour is quiet.")
+        p.call(.ended)
+        await waitUntil("the last words") { p.room.said.contains { $0.contains("The harbour is quiet") } }
+        await waitUntil("listening again") { p.voice.phase == .listening }
+        let all = p.room.said.joined(separator: "|")
+        for once in ["The boats are red", "The flag is blue", "The harbour is quiet"] {
+            XCTAssertEqual(all.components(separatedBy: once).count - 1, 1, "\(once): \(all)")
+        }
+        XCTAssertEqual(p.cuts, [])
+    }
+
+    /// They had paused the microphone: the reading goes on after the call, and it stays paused.
+    func testAReadingStoppedWhilePausedGoesOnAndStaysPaused() async {
+        let p = phone()
+        defer { p.end() }
+        await listen(p)
+        p.answer(Self.long)
+        await waitUntil("reading") { p.voice.speaker.isSpeaking }
+        p.voice.listensOnItsOwn = false
+        await pastTheFirstSentence(p)
+        p.call(.began)
+        try? await Task.sleep(for: .milliseconds(300))
+        let before = p.room.said.count
+        p.call(.ended)
+        await waitUntil("reading on") { p.room.said.count > before }
+        await waitUntil("read to its end") { !p.voice.speaker.isSpeaking }
+        XCTAssertTrue(p.voice.pausedByPerson, "the call's end opened the microphone they had paused")
+    }
+
     /// Opened while the call goes on, the microphone is refused: it still goes on once the call ends.
     func testWalnutOpenedDuringACallKeepsItsWayBack() async {
         let p = phone()

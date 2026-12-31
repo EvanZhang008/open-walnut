@@ -28,6 +28,8 @@ describe('activity ref: round trip', () => {
     expect(parseActivityRef(tool)).toEqual({
       sessionId: 'sess-abc_123', msgId: 'msg_01ABCdefGHijkl', slot: { kind: 'tool', index: 3 },
     })
+    const message = activityRef('sess-abc_123', 'msg_01ABCdefGHijkl', { kind: 'message' })!
+    expect(parseActivityRef(message)!.slot).toEqual({ kind: 'message' })
     // The two slots of one message are distinct refs (a message can carry both).
     expect(tool).not.toBe(thinking)
   })

@@ -51,6 +51,74 @@ final class VoiceReadOnTests: XCTestCase {
         return p
     }
 
+    // MARK: - An answer whose row is clipped (`VoiceModeController+Whole`)
+
+    private func clipped(whole: String?) async -> SilentPhone {
+        let p = SilentPhone(store: VoiceRecordingStore(baseDir: tempDir.appendingPathComponent(UUID().uuidString, isDirectory: true)))
+        p.voice.wholeText = { ref in
+            try? await Task.sleep(for: .milliseconds(300))
+            return ref == "r1" ? whole : nil
+        }
+        p.voice.begin()
+        await waitUntil("listening") { p.voice.phase == .listening }
+        p.answerClipped("The labels are on. The lantern is", ref: "r1")
+        return p
+    }
+
+    func testAClippedAnswerIsReadToItsLastWordOnceAndAgainOnReplay() async {
+        let p = await clipped(whole: answer)
+        defer { p.end() }
+        await waitUntil("reading") { p.room.said.count == 1 }
+        XCTAssertEqual(p.room.said, [answer])
+        await waitUntil("listening again") { p.voice.phase == .listening }
+        XCTAssertEqual(p.room.said, [answer], "read twice")
+        await p.voice.replay()
+        await waitUntil("read again") { p.room.said.count == 2 }
+        XCTAssertEqual(p.room.said.last, answer)
+    }
+
+    func testAClippedAnswerIsReadAsFarAsItGoesWithoutTheRest() async {
+        for other in [nil, "Another text altogether, and longer than the row that asked for it."] {
+            let p = await clipped(whole: other)
+            defer { p.end() }
+            await waitUntil("reading") { p.room.said.count == 1 }
+            XCTAssertTrue(p.room.said[0].hasPrefix("The labels are on. The lantern is"), "\(p.room.said)")
+            await waitUntil("listening again") { p.voice.phase == .listening }
+        }
+    }
+
+    /// A tap while the rest is fetched: nothing is read over them.
+    func testATapWhileTheWholeIsFetchedEndsIt() async {
+        let p = await clipped(whole: answer)
+        defer { p.end() }
+        await waitUntil("reading") { p.room.said.count == 1 }
+        await waitUntil("listening again") { p.voice.phase == .listening }
+        p.voice.wholeAnswers = [:]
+        let again = Task { await p.voice.replay() }
+        await waitUntil("being fetched") { p.voice.rowBeingFetched != nil }
+        await p.voice.handsFreeMicTapped()
+        await again.value
+        try? await Task.sleep(for: .milliseconds(300))
+        XCTAssertFalse(p.voice.speaker.isSpeaking, "it read over their tap")
+        XCTAssertEqual(p.room.said.count, 1)
+    }
+
+    /// The turn's end was missed: the rest of what was being read comes from its clipped row.
+    func testTheRestOfATurnComesFromTheWholeOfItsClippedRow() async {
+        let p = SilentPhone(store: VoiceRecordingStore(baseDir: tempDir))
+        defer { p.end() }
+        p.voice.wholeText = { [answer] _ in answer }
+        p.voice.begin()
+        await waitUntil("listening") { p.voice.phase == .listening }
+        p.writes("The labels are on. ")
+        await waitUntil("reading") { p.room.said.count == 1 }
+        p.answerClipped("The labels are on. The lantern is", ref: "r1")
+        await waitUntil("the last words") { p.room.said.contains { $0.contains("no paint is on yet") } }
+        await waitUntil("listening again") { p.voice.phase == .listening }
+        let all = p.room.said.joined(separator: "|")
+        XCTAssertEqual(all.components(separatedBy: "The labels are on").count - 1, 1, all)
+    }
+
     func testASoundWithNoWordsLetsTheAnswerGoOn() async {
         let p = await soundOverTheAnswer(hears: "")
         defer { p.end() }

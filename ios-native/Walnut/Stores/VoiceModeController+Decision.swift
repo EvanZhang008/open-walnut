@@ -36,6 +36,12 @@ extension VoiceModeController {
         String(text.trimmingCharacters(in: .whitespacesAndNewlines).prefix(400))
     }
 
+    /// How long a provisional row waits for the canonical one: longer when the page had to cut it, as only
+    /// the canonical one leads to the rest.
+    nonisolated static func wait(for row: ChatMessage, grace: TimeInterval) -> TimeInterval {
+        row.text.hasSuffix("\u{2026}") && row.text.utf16.count >= MarkdownParser.oversizedRowClipLimit ? max(grace, 30) : grace
+    }
+
     nonisolated static func nextToSpeak(
         rows: [ChatMessage], streaming: Bool, baseline: Set<String>,
         spokenIDs: Set<String>, provisionalTexts: Set<String>,
@@ -50,7 +56,7 @@ extension VoiceModeController {
         let row = rows[index]
         if baseline.contains(row.id) || spokenIDs.contains(row.id) { return .nothing }
         if isProvisional(row) {
-            if let since = provisionalSince, since.id == row.id, now.timeIntervalSince(since.at) >= grace {
+            if let since = provisionalSince, since.id == row.id, now.timeIntervalSince(since.at) >= wait(for: row, grace: grace) {
                 return .speak(row)
             }
             return .waitForCanonical(row.id)
