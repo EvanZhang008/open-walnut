@@ -17,8 +17,8 @@ test.setTimeout(150_000)
 
 test.describe('board entry points', () => {
   test('a new user\'s board names every tier that holds pins, from the first pin on (C51)', async ({ page, baseURL }) => {
-    // Seen 2026-11-12: every pin sat under Pinned, with no Focus or Satellite heading.
-    // Tier headings no longer wait for the user to pick a tier.
+    // Tier headings do not wait for the user to pick a tier: without them every pin
+    // sits under Pinned, with no Focus or Satellite heading.
     const stamp = runStamp()
     const home = `Home ${stamp}`
     const garden = `Garden ${stamp}`
@@ -32,7 +32,7 @@ test.describe('board entry points', () => {
       await expect(card(page, gardenIds[0])).toBeVisible()
       // One tier with pins: its heading shows on a board where no tier was ever picked.
       await expect(page.locator('.todo-pinned-sublabel', { hasText: 'Satellite' })).toBeVisible({ timeout: 15_000 })
-      await page.screenshot({ path: `${SHOTS}/mia-pinned-tier-headings.png`, clip: await panelClip(page) })
+      await page.screenshot({ path: `${SHOTS}/new-user-pinned-tier-headings.png`, clip: await panelClip(page) })
       // A second tier with pins (a draft lands in Focus) names itself too.
       expect((await page.request.put(`/api/focus/tasks/${gardenIds[0]}/tier`, { data: { tier: 'focus' } })).ok()).toBe(true)
       await expect(page.locator(`.todo-focus-card[data-task-id="${gardenIds[0]}"]`)).toBeVisible({ timeout: 15_000 })
@@ -174,10 +174,10 @@ test.describe('the "Hidden by" line says only what is true, quietly (2026-11-25)
     })
   }
 
-  // 2026-11-25 acceptance on the user's data: a Waiting task past a Project chip read "Hidden by
-  // Status: Open, Hidden by Project" though the status sections draw Waiting tasks, and its first
-  // Show left the row gone; a task of no tier, opened on the Focus tab, was drawn there with a
-  // reason, and Show then dropped it.
+  // The status sections draw Waiting tasks, so a Waiting task past a Project chip must not read
+  // "Hidden by Status: Open, Hidden by Project": only the Project chip hides it, and one Show must
+  // bring the row back. A task of no tier, opened on the Focus tab, gets no reason line there,
+  // because Show would then drop it.
   for (const design of ['project', 'status'] as const) {
     test(`${design}: a Waiting task past a chip names only that chip, and Show keeps it in view; a task of another tab gets no line`, async ({ page, baseURL }) => {
       const stamp = runStamp()

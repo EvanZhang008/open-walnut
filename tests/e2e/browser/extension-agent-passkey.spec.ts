@@ -154,7 +154,7 @@ async function personPasskey(page: Page): Promise<CDPSession> {
   } })
   const { publicKey, privateKey } = crypto.generateKeyPairSync('ec', { namedCurve: 'P-256' })
   const id = crypto.randomBytes(16)
-  userName = `evan-test-${Date.now().toString(36)}`
+  userName = `alice-test-${Date.now().toString(36)}`
   const userId = crypto.createHash('sha256').update(`user:${userName}`).digest().subarray(0, 16)
   await cdp.send('WebAuthn.addCredential', { authenticatorId, credential: {
     credentialId: id.toString('base64'), isResidentCredential: true, rpId: RP, userHandle: userId.toString('base64'),
@@ -801,8 +801,8 @@ test('their Approve came from a phone, away from the computer: the tab left ther
   await away().screenshot({ path: path.join(SHOTS, 'still-signed-in.png') })
   await tabProof.hold(2500)
 
-  // They never press Done in the tab (2026-12-09 and 12-13, real use). Their yes on the card is that
-  // Done: the agent has the tab back, and, as it gave up waiting long ago, Walnut wakes its task.
+  // A person may never press Done in the tab. Their yes on the card is that Done: the agent has the
+  // tab back, and, as it gave up waiting long ago, Walnut wakes its task.
   await proof.caption('You are finished and press Approve on the card. That is your Done: the agent gets the tab back and its task is told')
   await page.getByTestId('approval-approve').first().click()
   await expect.poll(async () => JSON.stringify(await (await page.request.get(`/api/v1/sessions/${sid}/history?tail=50`)).json()).includes(`gave tab ${tab} back (Done on the tab, or Approve on Walnut's reminder): the tab is yours again`), { timeout: 60_000 }).toBe(true)

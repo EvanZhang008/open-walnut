@@ -10,9 +10,9 @@
  *   bottom on one line ("This page" and send), which grows into the whole composer (the page chip
  *   with ×, Act in this tab, Save as task) when clicked; all drawn by the extension the moment it opens;
  * - each side bar entry: Passwords (locked, its one unlock row), Browser control (the status, an
- *   agent's tab shown everywhere at once with no reload, Stop; "Shared earlier" only for tabs he
+ *   agent's tab shown everywhere at once with no reload, Stop; "Shared earlier" only for tabs the user
  *   handed over; its settings), Settings; the panel opens on the entry it was left on;
- * - a new task's row is titled with his words at once, and search finds it;
+ * - a new task's row is titled with the typed words at once, and search finds it;
  * - typing and Send make a task and a session that knows the page, shown in the panel with Back;
  *   Back returns to the list where it was; × leaves the page out; Act in this tab hands the tab over
  *   and the strip shows while the agent holds it, with Stop;

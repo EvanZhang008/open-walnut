@@ -1,9 +1,9 @@
 /**
  * Seed for Settings > Walnut Health (health-monitor.spec.ts): a day of minute rows
- * and an alarm state shaped like a busy production server, written into the fixture's
- * data home before the server starts, so its monitor loads them as it would after a
- * restart. Values follow a real day (2026-11-08): a nearly full disk, a host link
- * dropping 12 times an hour, cut-off shutdowns, and a log line 7 times its normal.
+ * and an alarm state, written into the fixture's data home before the server starts,
+ * so its monitor loads them as it would after a restart. The invented values cover
+ * several alarm kinds at once: a nearly full disk, a host link dropping 12 times an
+ * hour, cut-off shutdowns, and a log line 7 times its normal.
  */
 import fs from 'node:fs'
 import path from 'node:path'

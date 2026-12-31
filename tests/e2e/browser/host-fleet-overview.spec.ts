@@ -74,7 +74,7 @@ function card(over: Record<string, unknown>): Card {
     now: { cpus: 16, cpuUtil: 0.12, load: [1.5, 1.2, 1], memTotalBytes: 64 * GB, memAvailBytes: 40 * GB, uptimeSec: 9 * 86400, bootedAt: NOW - 9 * DAY, linked: true, gpuUtil: null, disk: { totalBytes: 30 * GB, freeBytes: 20 * GB }, at: NOW, stale: false },
     history: { coverageFrom: NOW - 30 * DAY, bucketMinutes: 1440, buckets: days(() => 1), windows: [{ days: 7, minutes: 7 * 1440, up: 7 * 1440, linked: 7 * 1440, online: 1, linkedShare: 1, drops: 0, downs: 0 }], outages: [], boots: [], daemonStarts: 1 },
     sessions: { running: 3 },
-    spend: { last30dUsd: 812.4, from: '2026-10-02', basis: 'list-price' },
+    spend: { last30dUsd: 100, from: '2020-01-01', basis: 'list-price' },
     server: null,
     daemon: { version: 'walnut-daemon-0123456789ab', startedAt: NOW - DAY, startup: 'service', startsAfterReboot: true, runtime: 'bun', vitals: true },
     placement: { score: 12, busy: false, reasons: [], weight: 50, longRunning: { ok: true, reasons: [] } },
@@ -89,7 +89,7 @@ const FLEET: Card[] = [
     system: { os: 'macOS 15.1', arch: 'arm64', cpus: 10, memBytes: 32 * GB, diskFreeBytes: 50 * GB, kind: 'laptop', probedAt: null },
     now: { cpus: 10, cpuUtil: 0.12, load: [3.1, 2.8, 2.5], memTotalBytes: 32 * GB, memAvailBytes: 20 * GB, uptimeSec: 2 * 86400, bootedAt: NOW - 2 * DAY, linked: true, gpuUtil: 0.18, disk: { totalBytes: 994 * GB, freeBytes: 50 * GB }, at: NOW, stale: false },
     history: { coverageFrom: NOW - 30 * DAY, bucketMinutes: 1440, buckets: days((i) => (i % 3 === 0 ? 0.7 : 0.95)), windows: [{ days: 7, minutes: 7 * 1440, up: 9374, linked: 9374, online: 0.93, linkedShare: 0.93, drops: 0, downs: 6 }], outages: [], boots: [], daemonStarts: 4, recent: recent({ cpu: 0.3, mem: 0.55, gpu: 0.2, disk: 0.95, sessions: 10 }) },
-    sessions: { running: 12 }, spend: { last30dUsd: 2345.6, from: '2026-10-02', basis: 'list-price' },
+    sessions: { running: 12 }, spend: { last30dUsd: 2000, from: '2020-01-01', basis: 'list-price' },
     daemon: { version: 'walnut-daemon-0123456789ab', startedAt: NOW - DAY, startup: 'on-demand', startsAfterReboot: false, runtime: 'binary', vitals: true },
     placement: { score: 3, busy: false, reasons: [], weight: 50, longRunning: { ok: false, reasons: ['It is a laptop: a job here stops while it sleeps.'] } },
     capabilities: { tags: ['macos', 'local', 'ios', 'browser', 'mcp:playwright'], alwaysOn: false, placement: 'local', os: 'macos', ios: { xcode: 'Xcode 26.1', runtimes: ['iOS 26.1', 'iOS 18.6'] },
@@ -103,7 +103,7 @@ const FLEET: Card[] = [
       { from: NOW - 3 * HOUR, to: NOW - 3 * HOUR + 20 * 60_000, minutes: 20, kind: 'unlinked' },
       { from: NOW - 9 * HOUR, to: NOW - 9 * HOUR + 40 * 60_000, minutes: 40, kind: 'down' },
     ], boots: [], daemonStarts: 15, recent: recent({ cpu: 0.35, mem: 0.3, disk: 0.44, sessions: 17, down: [12, 13, 14] }) },
-    sessions: { running: 19 }, spend: { last30dUsd: 1234.2, from: '2026-10-02', basis: 'list-price' },
+    sessions: { running: 19 }, spend: { last30dUsd: 1234, from: '2020-01-01', basis: 'list-price' },
     server: { enabled: true, program: 'replica', phase: 'running', phaseLabel: 'running', build: '0.6.20-abc1234', phone: 'connected', message: null },
     daemon: {
       version: 'walnut-daemon-0123456789ab', startedAt: NOW - DAY, startup: 'on-demand', startsAfterReboot: false, runtime: 'bun', vitals: true,
@@ -120,7 +120,7 @@ const FLEET: Card[] = [
     now: null, history: null, system: null, sessions: { running: null },
     server: { enabled: false, program: null, phase: 'off', phaseLabel: 'off', build: null, phone: null, message: null },
     daemon: { version: 'walnut-daemon-0aa1bb2cc3dd', startedAt: NOW - DAY, startup: 'on-demand', startsAfterReboot: false, runtime: 'bun', vitals: false },
-    spend: { last30dUsd: 0, from: '2026-10-02', basis: 'list-price' },
+    spend: { last30dUsd: 0, from: '2020-01-01', basis: 'list-price' },
     placement: { score: null, busy: null, reasons: [], weight: null, longRunning: { ok: false, reasons: ['No Walnut server runs on it (Settings, Remote Hosts, host servers).', 'Walnut on it does not start by itself after a reboot (run `walnut daemon install --yes` on it, then `sudo loginctl enable-linger $USER` there so it starts at boot, not only at login).'] } },
   }),
   card({
@@ -314,7 +314,7 @@ test('a fleet of five, the Overview: its numbers, the diagram (a node lands on i
 
   // Its numbers count the list's rows, each once: 3 of the 5 machines Walnut reaches are online
   // (the saved host switched off is none of them); "need a look" is the header's own count.
-  for (const [id, want] of [['online', '3/5'], ['sessions', '34'], ['spend', '$5,205'], ['problems', '4']] as const) await expect(fleetStat(page, id)).toHaveText(want)
+  for (const [id, want] of [['online', '3/5'], ['sessions', '34'], ['spend', '$3,780'], ['problems', '4']] as const) await expect(fleetStat(page, id)).toHaveText(want)
   await expect(page.getByTestId('host-fleet-stat-spend')).toHaveAttribute('title', 'At list price, not a bill')
   await expect(page.getByTestId('host-fleet-stat-problems')).toContainText('Hosts need a look')
   await expect(page.getByTestId('rh-needs-look')).toHaveText('4 need a look')

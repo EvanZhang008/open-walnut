@@ -1,8 +1,7 @@
 /**
- * An upload in the composer goes on through a daemon swap (2026-11-10: a 6.6 MB TIFF
- * stopped at 0% with "Not uploaded: The session's host could not save the file
- * (internal daemon error handling upload.part: Daemon is shutting down; retry after
- * reconnecting)" and a Retry button, in the seconds a deploy replaced the Mac's daemon).
+ * An upload in the composer goes on through a daemon swap. A daemon that is shutting down
+ * refuses upload.part, and a deploy replaces the daemon at any moment, so that refusal must
+ * not reach the composer as a "Not uploaded" error with a Retry button.
  *
  * Its own fixture (daemon-swap-upload.config.ts): a real local daemon, replaced through
  * the server's own version-mismatch restart while the first part of the file is on its
@@ -54,7 +53,7 @@ async function startSession(page: Page): Promise<string> {
   await picker.locator('.sps-search-input').press('Shift+Enter')
   await expect(picker).toBeHidden()
   const started = page.waitForResponse((r) => r.request().method() === 'POST' && new URL(r.url()).pathname === '/api/sessions/quick-start')
-  await draftComposer(page).fill('Hello, I will send you a scan.')
+  await draftComposer(page).fill('Hello, I will send you a sheet of shelf labels.')
   await draftComposer(page).press('Enter')
   const response = await started
   expect(response.ok()).toBe(true)
@@ -70,7 +69,7 @@ async function startSession(page: Page): Promise<string> {
   return sid
 }
 
-test('a 6.6 MB scan attached while the daemon is replaced uploads by itself, with no error and no Retry', async ({ page, browserName }) => {
+test('a 7.5 MB image attached while the daemon is replaced uploads by itself, with no error and no Retry', async ({ page, browserName }) => {
   const problems: string[] = []
   page.on('pageerror', (e) => problems.push('pageerror: ' + e.message))
   const parts: Array<{ status: number; offset: string; body: Record<string, unknown> | null }> = []
@@ -111,16 +110,16 @@ test('a 6.6 MB scan attached while the daemon is replaced uploads by itself, wit
     await route.continue()
   })
 
-  const scan = crypto.randomBytes(6_881_046)
-  await composer.getByTestId('composer-file-input').setInputFiles([{ name: 'scan.tiff', mimeType: 'image/tiff', buffer: scan }])
+  const sheet = crypto.randomBytes(7_864_320)
+  await composer.getByTestId('composer-file-input').setInputFiles([{ name: 'shelf-labels.tiff', mimeType: 'image/tiff', buffer: sheet }])
   await expect(composer.locator('.file-card-progress')).toHaveCount(1, { timeout: 15_000 })
   await page.screenshot({ path: path.join(shots, `${browserName}-1-uploading-through-swap.png`) })
 
   // It finishes by itself: the progress goes, the card reads its size, no failure, nothing to retry.
-  const card = composer.locator('.file-card').filter({ hasText: 'scan.tiff' })
+  const card = composer.locator('.file-card').filter({ hasText: 'shelf-labels.tiff' })
   await expect(card).toBeVisible()
   await expect(card.locator('.file-card-progress')).toHaveCount(0, { timeout: 120_000 })
-  await expect(card.locator('.file-card-detail')).toHaveText('6.6 MB')
+  await expect(card.locator('.file-card-detail')).toHaveText('7.5 MB')
   await expect(composer.locator('.file-card.is-failed, .chat-image-preview.is-failed, .attachment-retry')).toHaveCount(0)
   await page.screenshot({ path: path.join(shots, `${browserName}-2-uploaded.png`) })
 
@@ -142,7 +141,7 @@ test('a 6.6 MB scan attached while the daemon is replaced uploads by itself, wit
   expect(last, 'the last part says the file is done').toBeTruthy()
   const saved = String(last!.body!.path)
   expect(saved.startsWith(fx.root)).toBe(true)
-  expect(crypto.createHash('sha256').update(fs.readFileSync(saved)).digest('hex')).toBe(crypto.createHash('sha256').update(scan).digest('hex'))
+  expect(crypto.createHash('sha256').update(fs.readFileSync(saved)).digest('hex')).toBe(crypto.createHash('sha256').update(sheet).digest('hex'))
 
   expect(await page.evaluate(() => (window as unknown as { __failures: string[] }).__failures)).toEqual([])
   expect(problems).toEqual([])

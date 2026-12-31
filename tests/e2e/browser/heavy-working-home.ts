@@ -1,8 +1,8 @@
 /**
- * Home at the user's weight while his agents work: four columns of heavy-page-fixture.ts's long
- * chats, each mid-turn (its working line with its clock, a few calls still running with their
- * live dots), their tasks Working in the list (the breathing glyph). His page on 2026-12-10
- * (page-vitals): 14k to 19k nodes, 4 to 7 panels, 34 to 49 running animations.
+ * A heavy Home while agents work: four columns of heavy-page-fixture.ts's long chats, each
+ * mid-turn (its working line with its clock, a few calls still running with their live dots),
+ * their tasks Working in the list (the breathing glyph). This covers a page with many nodes,
+ * several panels and many animations running at once.
  *
  * The turns are the stream snapshot the panel subscribes to (the socket's answer is replaced
  * here), the sessions' records say running, and nothing else is mocked: the server is the
@@ -33,7 +33,7 @@ function liveTurn(sid: string, running: number): unknown[] {
  * Opens Home with the four working columns and waits until the page holds still in size.
  * The caller serves the production bundle first (serveProductionBundle: its spec judges CPU, and
  * tests/scripts/browser-spec-ratchets.test.ts reads that in the spec itself).
- * `everyExperiment`: the page reads every_experiment on (the user's own config) or off, whatever the
+ * `everyExperiment`: the page reads every_experiment on or off (the default here), whatever the
  * shared server's config says; pinned on the page's config read (page-flags.ts says why).
  */
 export async function openWorkingHome(page: Page, opts: { everyExperiment?: boolean } = {}): Promise<void> {
@@ -71,7 +71,7 @@ export async function openWorkingHome(page: Page, opts: { everyExperiment?: bool
       }
     } as typeof WebSocket
   }, { streams })
-  // Four panels side by side, as he keeps them.
+  // Four panels side by side, so every working column is on screen.
   await page.route('**/api/config', async (route) => {
     if (route.request().method() !== 'GET') return route.continue()
     const real = await (await route.fetch()).json() as { config?: Record<string, unknown> }
@@ -124,8 +124,8 @@ export async function openWorkingHome(page: Page, opts: { everyExperiment?: bool
 /**
  * Hold the server's pushed events away from the page, or let them through again. The fixture server
  * is shared by every spec Playwright runs at once: their tasks and sessions reach this page as
- * events and make it work, so a page measured at rest holds them (2026-12-11: 15 to 28% of its main
- * thread with ask-card-words-shown.spec.ts in the next worker, 7% alone).
+ * events and make it work, so a page measured at rest holds them: otherwise its main thread time
+ * includes work caused by specs in other workers.
  */
 export async function holdServerEvents(page: Page, held: boolean): Promise<void> {
   await page.evaluate((held) => { (window as unknown as { __holdServerEvents?: boolean }).__holdServerEvents = held }, held)

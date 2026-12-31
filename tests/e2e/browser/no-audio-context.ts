@@ -1,12 +1,12 @@
 /**
  * A page made no AudioContext: what a spec ends on when it may run in WebKit on a person's Mac.
  *
- * In macOS WebKit an AudioContext cannot be made without an output device, and one on the
- * speakers woke them at a person's Mac (2026-11-08). So under automation the page silencer
+ * In macOS WebKit an AudioContext cannot be made without an output device, so making one opens
+ * the machine's speakers, which a test must never do. So under automation the page silencer
  * (src/lib/automation-silence.ts) refuses every AudioContext in WebKit, except for a user agent
  * that carries the voice-test mark (webkit-recorder.ts), which gets a real one for its synthetic
- * microphone. 2026-12-18: a spec with that mark ran on a Mac at night, and each take it recorded
- * opened the audio output.
+ * microphone. A spec with that mark therefore opens the audio output of the Mac it runs on, once
+ * for each take it records.
  *
  * A spec that goes to a Mac therefore pins a user agent without the mark, and each of its tests
  * ends here: every AudioContext the page asked for was refused, so none was made. The count is

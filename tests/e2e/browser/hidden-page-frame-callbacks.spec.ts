@@ -6,15 +6,14 @@
  * frame callback asked for meanwhile, with everything the callback closes over, until the window
  * shows again. WebKit has no requestIdleCallback either, so "when idle" code falls back to a frame.
  * Any timer or push handler that asks for a frame while hidden therefore grows the page for as long
- * as the window stays hidden. 2026-11-30: Evan's page sat hidden on the Org page for hours while its
- * JS memory grew from under 100 MB to 2.5 GB; in this fixture the held callbacks grew from 6 to 100
- * in three minutes, nearly all of them auto-animate's position poll of Home's session strip
- * (web/patches/@formkit%2Fauto-animate@0.9.0.patch now skips it while hidden).
+ * as the window stays hidden, and its JS memory with it. Without the patch below, the held callbacks
+ * in this fixture grow from 6 to 100 in three minutes, nearly all of them auto-animate's position
+ * poll of Home's session strip (web/patches/@formkit%2Fauto-animate@0.9.0.patch skips it while hidden).
  *
- * The page is opened as Evan keeps it (the Org page with Main's and a VP's chats, Home mounted under
- * it, a board of 1,227 tasks), hidden the way WKWebView hides it (visibilityState hidden, no
+ * The page is opened with a heavy load (the Org page with Main's and a VP's chats, Home mounted under
+ * it, a large board of tasks), hidden the way WKWebView hides it (visibilityState hidden, no
  * requestIdleCallback, frame callbacks held and never run), then the soak fixture's real push paths
- * replay a quarter hour of the measured push mix. Whatever asks for a frame per tick or per push
+ * replay a quarter hour of a busy push mix. Whatever asks for a frame per tick or per push
  * fails it, whichever component it is: the budget is the few callbacks a page asks for once.
  * Runs in Chromium (the hiding is emulated the same in both engines) and WebKit.
  */
@@ -29,11 +28,11 @@ import { reservePort } from './fixture-port'
 const HELD_BUDGET = 25
 /**
  * What the hidden page may draw and read over the replay (3 turns, 2,229 session events, 35 task
- * writes, 110 routine pushes). Nothing on it is seen, so what it draws or reads per push is waste:
- * 2026-12-12 the Mac app's page sat hidden on the Org page for an hour, every working chat drew
- * each streamed delta, and a tool result, a turn's end or a routine's push each read the server
- * again; its process grew from about 1.0 to 2.3 GB. Measured in this fixture (Chromium): before,
- * 462 chat history draws, 1,075 commits and 218 requests; after, 25, 767 and 31. A drawer per
+ * writes, 110 routine pushes). Nothing on it is seen, so what it draws or reads per push is waste
+ * that grows the process: without hidden_page_rests every working chat draws each streamed delta,
+ * and a tool result, a turn's end or a routine's push each read the server again. Measured in this
+ * fixture (Chromium): without it, 462 chat history draws, 1,075 commits and 218 requests; with it,
+ * 25, 767 and 31. A drawer per
  * session event adds about 2,000 commits, a reader per task write or routine push 35 or 110
  * requests: a new one of either fails these (the commit budget leaves room for a loaded runner's batching).
  */
@@ -56,7 +55,7 @@ test.beforeAll(async () => {
   let output = ''
   child = spawn(bunRuntime(), ['tests/e2e/browser/page-memory-soak-server.ts'], {
     cwd: process.cwd(),
-    // The budgets judge the page with hidden_page_rests on (the user's every_experiment config).
+    // The budgets judge the page with the hidden_page_rests experiment on.
     env: { ...process.env, PW_SOAK_PORT: String(port), PW_SOAK_ORG: '1', PW_SOAK_TASKS: '1227', PW_SOAK_EXPERIMENTS: 'hidden_page_rests' },
     stdio: ['ignore', 'pipe', 'pipe'],
   })

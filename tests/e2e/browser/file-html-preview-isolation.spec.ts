@@ -1,8 +1,8 @@
 /**
  * An HTML file previewed in the Files panel runs in an origin of its own (src/web/untrusted-doc.ts):
  * it renders and runs its scripts, but a script in it cannot read Walnut's storage, where the
- * Passwords unlock and the device token live. Before, the frame had `allow-same-origin` and no CSP,
- * so an agent-written report could read `localStorage['walnut.vault.session']` of the console.
+ * Passwords unlock and the device token live. With `allow-same-origin` and no CSP,
+ * an agent-written report could read `localStorage['walnut.vault.session']` of the console.
  */
 import { goToSessionFolder } from './todo-panel-helpers'
 import { test, expect, type Page, type Locator, type Frame } from '@playwright/test'
@@ -72,7 +72,7 @@ test('the preview renders and runs its scripts, sent with the CSP sandbox', asyn
   await expect(inner.locator('html')).not.toHaveAttribute('data-module', 'ran')
   const reads = await previewFrame(page, 'styled.html').evaluate(async () => {
     const read = async (u: string) => { try { const r = await fetch(u); return r.ok ? (await r.text()).slice(0, 40) : `status:${r.status}` } catch (e) { return `blocked:${(e as Error).name}` } }
-    return { own: await read('assets/report.css'), parent: await read('../contract.pdf'), api: await read('/api/tasks') }
+    return { own: await read('assets/report.css'), parent: await read('../seed-list.pdf'), api: await read('/api/tasks') }
   })
   expect(reads.own).toMatch(/^blocked:/)
   expect(reads.parent).toMatch(/^blocked:/)

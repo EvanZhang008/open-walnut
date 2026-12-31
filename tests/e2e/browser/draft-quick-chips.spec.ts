@@ -244,8 +244,8 @@ test('a quick-access chip is a bare basename and sets cwd AND project in one off
 
   // The starting point for both pills, so the flip below is a real change rather
   // than a value that was already there. A fresh draft opens on the home folder
-  // and no project (draft-home-default.ts; never a guessed folder or a project,
-  // user rule 2026-09-02) — the chip click below is what moves them.
+  // and no project (draft-home-default.ts), never a guessed folder or project,
+  // so the chip click below is what moves them.
   await expect(draftCwdPill(panel)).toHaveText(HOME_FOLDER)
   await expect(draftProjectPill(panel)).toHaveCount(0)
 
@@ -281,8 +281,8 @@ test('a quick-access chip is a bare basename and sets cwd AND project in one off
   // readout spelled it "🔧 Fix Walnut", so a casing change must not evade this.
   // Scoped to the panel, so the (legitimate) chat pill can't satisfy it either —
   // and a chip whose folder basename is literally "walnut" does not match. The one Fix Walnut in a
-  // draft is its quick action under the cards (the repair entry, named in the user's words since
-  // 2026-11-25), so every other match is a removed chip coming back.
+  // draft is its quick action under the cards (the repair entry, whose label contains the same
+  // words), so every other match is a removed chip coming back.
   await expect(panel.getByText(/fix\s+walnut/i)).toHaveCount(await panel.getByTestId('draft-customize-walnut').count())
   // The composer keeps its own placeholder too (the repair copy belonged to the
   // removed chip).

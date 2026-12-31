@@ -1,6 +1,6 @@
 /**
- * A lead's thread opens in the column he is in (2026-12-23, his walk: Show all on the card above the
- * chat took his Home and every column on it away for the Org page). Show all brings the lead's Threads
+ * A lead's thread opens in the column its chat is in. Show all on the card above the chat must not leave
+ * for the Org page, because that takes away Home and every open column. It brings the lead's Threads
  * beside its own chat, on that thread, with the page and its columns where they were; its bar closes it.
  * On a phone the same press covers the chat, and closing brings the chat back. Invented harbour data.
  */
@@ -56,7 +56,7 @@ async function shot(page: Page, name: string): Promise<void> {
 }
 
 for (const [width, height] of [[1440, 640], [390, 640]] as const) {
-  test(`${width} px: Show all opens the lead's thread beside its chat, on the page he is on`, async ({ page }) => {
+  test(`${width} px: Show all opens the lead's thread beside its chat, on the current page`, async ({ page }) => {
     await pinPageFlags(page, FLAGS)
     await mockSession(page, ROWS, 'idle', undefined, { taskId: lead.task, project: PROJECT })
     await expect(await open(page)).toContainText('LO_LAST', { timeout: 60_000 })

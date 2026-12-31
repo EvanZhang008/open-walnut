@@ -1,11 +1,11 @@
 /**
- * A close that folds keeps its place (2026-11-27, a review of the one × on the user's data):
+ * A close that folds keeps its place:
  *  1. A Threads card folded by its × while the pointer is on it becomes its one line in the same
- *     place: the list keeps no room at its top (folding the first card had left 728px of blank
- *     above the list) and the card below moves up under the line (useScrollAnchor followRedrawn).
+ *     place: the list keeps no room at its top (a kept anchor would leave a blank above the
+ *     list) and the card below moves up under the line (useScrollAnchor followRedrawn).
  *  2. At a phone's size, Show on the strip's one line above a chat opens its card in the top's
- *     share of the chat: the question never leaves the page (the room's fit folded a lone strip
- *     away at "snug", so Show left the top empty), and the composer stays in sight.
+ *     share of the chat: the question never leaves the page (if the room's fit folded a lone
+ *     strip away at "snug", Show would leave the top empty), and the composer stays in sight.
  */
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test'
 import { loadHome, seedColumns } from './draft-helpers'
@@ -79,7 +79,7 @@ test('a Threads card folded by its × becomes its one line in the same place, wi
     const first = cards.first()
     const id = (await first.getAttribute('data-thread-id'))!
     const before = (await first.boundingBox())!
-    // The pointer on the card he reads, as a person clicking its ×.
+    // The pointer stays on the card, as when a person clicks its ×.
     await first.hover({ position: { x: 40, y: 20 } })
     await first.getByTestId('org-thread-close').click()
     const line = pane.locator(`[data-testid="org-thread"][data-thread-id="${id}"]`)
@@ -103,11 +103,11 @@ test('a Threads card folded by its × becomes its one line in the same place, wi
 test('at a phone\'s size, Show on the strip\'s one line opens its card above the chat, and the composer stays in sight', async ({ page, request }) => {
   const s = stamp()
   const { taskId, sid } = await threadsTask(request, `Phone strip ${s}`)
-  const ask = `Which camera design should the chat use, A, B, C or D, given everything above ${s}?`
+  const ask = `Which shelf label should the library use, A, B, C or D, given everything above ${s}?`
   expect((await request.patch(`/api/tasks/${taskId}`, { data: { phase: 'NEED_ACTION' } })).ok()).toBe(true)
   await call(request, 'put', `/api/v1/tasks/${taskId}/report`, {
     state: 'needs', ask, ask_kind: 'single',
-    ask_options: ['A: the + menu opens the camera over the composer', 'B: a full-screen camera', 'C: a small window that stays open', 'D: the system camera only'].map((label, i) => ({ label, recommended: i === 0 })),
+    ask_options: ['A: a green label with the title over the author', 'B: a full-width label', 'C: a small label that stays blank', 'D: the plain number only'].map((label, i) => ({ label, recommended: i === 0 })),
   })
   await expect.poll(async () => {
     const st = (await (await request.get(`/api/tasks/${taskId}`)).json()).task?.user_status as { actions?: Array<{ kind: string; summary: string }> } | undefined
@@ -123,7 +123,7 @@ test('at a phone\'s size, Show on the strip\'s one line opens its card above the
   await expect(panel).toBeVisible({ timeout: 30_000 })
   const top = panel.getByTestId('session-top')
   await expect(top).toBeVisible({ timeout: 30_000 })
-  // Fold it first when it shows open, then open it from its line: the case the review found.
+  // Fold it first when it shows open, then open it from its line: Show must bring the card back.
   const hide = top.getByTestId('action-strip-hide')
   if (await hide.isVisible().catch(() => false)) await hide.click()
   const show = top.getByTestId('action-strip-show')

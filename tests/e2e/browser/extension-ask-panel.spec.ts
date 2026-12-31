@@ -1100,11 +1100,11 @@ test('an old phone chat reads its last answer; the Tasks view says the same; a c
     await leavesEverywhere()
 
     // A real ask of the person keeps its dot though it was read (Decide is not read away).
-    const asked = await lab.doc.request.post(`${lab.base}/api/v1/tasks`, { data: { title: 'Which slot for the call', project: 'Ask Walnut' } })
+    const asked = await lab.doc.request.post(`${lab.base}/api/v1/tasks`, { data: { title: 'Which color for the shed', project: 'Ask Walnut' } })
     expect(asked.ok(), await asked.text()).toBe(true)
     const realAsk = String(((await asked.json()) as Record<string, any>).task?.id)
     seeded.push(realAsk)
-    const rep = await lab.doc.request.put(`${lab.base}/api/v1/tasks/${realAsk}/report`, { data: { state: 'needs', ask: 'Pick the 3 pm or the 4 pm slot for the call?' } })
+    const rep = await lab.doc.request.put(`${lab.base}/api/v1/tasks/${realAsk}/report`, { data: { state: 'needs', ask: 'Pick the green or the blue paint for the shed?' } })
     expect(rep.ok(), await rep.text()).toBe(true)
     expect((await lab.doc.request.patch(`${lab.base}/api/tasks/${realAsk}`, { data: { unread: false } })).ok()).toBe(true)
     await v.getByTestId('ext-panel-new').click()

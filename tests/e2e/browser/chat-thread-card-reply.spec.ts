@@ -1,23 +1,23 @@
 /**
- * Every finished thread card in the chat has a Reply key (experiment threads_chat_cards; 2026-12-12;
+ * Every finished thread card in the chat has a Reply key (experiment threads_chat_cards;
  * web/src/components/sessions/chat-card-reply.tsx, chat-card-reply-model.ts). A key first: its press
- * opens the Threads list's own box field under the card's foot, focused; Enter files his words as a
- * Follow up on that thread through the box field's own send, reading nothing; then his words in the
+ * opens the Threads list's own box field under the card's foot, focused; Enter files the typed words as a
+ * Follow up on that thread through the box field's own send, reading nothing; then those words in the
  * list's bubble and "Waiting for an answer" until the thread holds an answer to them, read from the
  * stored thread (so after a reload too). Escape or Cancel closes the field with its draft kept and the
  * focus back on the key; a greyed card stays greyed; a send the server does not take keeps the field
- * open with his words and its "Not sent" line. At a 420 px column the key and the field stay whole
- * inside the card. A Reply on a card he acknowledged long before (its thread closed) opens that same
- * card again, his words under it.
- * His Reply greys the card in place once the server took it (2026-12-14, chat-thread-card-grey.ts): the
+ * open with the typed words and its "Not sent" line. At a 420 px column the key and the field stay whole
+ * inside the card. A Reply on a card acknowledged long before (its thread closed) opens that same
+ * card again, the reply's words under it.
+ * A Reply greys the card in place once the server took it (chat-thread-card-grey.ts): the
  * list's word, its Acknowledge gone, its top where it was, a second Reply from the greyed card sent as
  * the first; the answer is a new card at full strength and the old one stays greyed above it with its words
- * and his (chat-card-fold.ts foldsUnder: only a duplicate folds, 2026-12-23); a refused send
+ * and the reply's (chat-card-fold.ts foldsUnder: only a duplicate folds); a refused send
  * greys nothing. Stills at 1280 px: before the Reply, greyed after it, after the answer, the refused send.
  *
  * The chat's rows are mocked (mock-session-harness.ts) over a real lead task whose threads file is
  * written before its first read; the lead's own session runs on the stand-in CLI
- * (tests/providers/mock-claude.mjs), so his Reply is filed by the server and answered by that session.
+ * (tests/providers/mock-claude.mjs), so the Reply is filed by the server and answered by that session.
  */
 import fs from 'node:fs'
 import { beforeAnySend, sentRowTime, sentRowTimeFrom } from './sent-row-time'
@@ -622,13 +622,13 @@ const TALL_ROWS: Array<Record<string, unknown>> = [
   { role: 'assistant', text: TALL, hidden: `${cardOpenLine(T.tall)}\n${END(T.tall)}`, timestamp: TALL_AT, msgId: 'cr-2' },
 ]
 
-// 2026-12-13: Enter in a card's Reply row made the field the chat's held place (reader-anchor.ts, the
-// press of Enter), and his words drawn above the field moved the whole card up by their height.
-// 'tall card': the same day, in his long chat, a card taller than the chat box (769 px, its top 188 px
-// above the view) still moved up by his words' height (140 px): held by its top only while that top
-// was in view, the chat held its middle line instead, which stood under the field.
+// Enter in a card's Reply row must not make the field the chat's held place (reader-anchor.ts, the
+// press of Enter): the sent words are drawn above the field and would move the whole card up by their height.
+// 'tall card': a card taller than the chat box, its top above the view, must stay in place too. If a card
+// is held by its top only while that top is in view, the chat holds its middle line instead, which
+// stands under the field, and the card moves up by the height of the sent words.
 for (const where of ['mid-history', 'live end', 'bottom edge', 'tall card'] as const) {
-  test(`a Reply sent from a card: from his Enter until the row closed and after, the card's top does not move (${where})`, async ({ page }) => {
+  test(`a Reply sent from a card: from Enter until the row closed and after, the card's top does not move (${where})`, async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 })
     await readerAnchorOn(page)
     const rows: Array<Record<string, unknown>> = [...turns(`CR_BEFORE_${where.replace(' ', '_')}`, 6, 45), ...ROWS, ...(where === 'tall card' ? TALL_ROWS : []), ...(where === 'live end' ? [] : turns(`CR_AFTER_${where.replace(' ', '_')}`, 6, 15))]

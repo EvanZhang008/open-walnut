@@ -1,7 +1,7 @@
 /**
  * A session's runtime error shows in the session's own panel and in Walnut Health, never in
  * the main chat, as a toast or in the bell (src/core/notifications/audience.ts: it is Walnut's
- * to fix; 2026-11-17, the user: only the errors he needs to see).
+ * to fix, and those places carry only errors the user has to act on).
  *
  * This uses the real Homepage Quick Session flow and the real mock-daemon
  * pipeline. The mock Claude CLI exits non-zero for the exact prompt "error",

@@ -97,12 +97,12 @@ test.beforeAll(async ({}, info) => {
   // browser keeps them to itself.
   await ctx.route('**/api/ui-prefs', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: route.request().method() === 'GET' ? '{"prefs":{}}' : '{"ok":true}' }))
   // The extension's first page is Home's own task panel in Home's layout. Home opens By project
-  // for a new person (2026-11-06); these specs check the Flat status rows, the layout the person
-  // picked on his own Home, so the browser starts on Flat as his does (ui-prefs stay here, above).
+  // when no layout is saved; these specs check the Flat status rows, so the browser starts with
+  // Flat already chosen (ui-prefs stay here, above).
   await presetPanelDesign(ctx, 'status')
   // A returning person's board too (as extension-panel-harness.ts): the config's storageState, the
   // folds a returning visitor keeps, never reaches this persistent profile, and a first visit
-  // folds every region of a board with work (3b4b4403a).
+  // folds every region of a board with work.
   await presetReturningFolds(ctx)
   let worker = ctx.serviceWorkers()[0]
   if (!worker) worker = await ctx.waitForEvent('serviceworker')

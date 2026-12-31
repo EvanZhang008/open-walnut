@@ -10,7 +10,7 @@
  * The agent's cursor is drawn where it acts (in the top document for a step in a frame) and never
  * takes a click; a tab of the person's the agent took stays where it is in their window (only an
  * Act-in-tab hand-over joins its task's tab group there, extension-agent-release.test.ts)
- * and goes back where it was when let go (2026-11-09).
+ * and goes back where it was when let go.
  *
  * Agents act through the API here (`walnut browser` and the `browser` op call the same route).
  * Sites are *.example.test / *.other.test, mapped to this machine by Chromium's host resolver.
@@ -806,10 +806,9 @@ test('fill_code types the saved login\'s one-time code into the page; the agent 
   expect((await act(page, { action: 'navigate', url: site('shop.example.test', '/order') })).status).toBe(200)
 })
 
-// 2026-11-17, the user's Chrome: the agent window had become his own main window, and every agent
-// step put an agent's tab or Walnut's page in front of it. A page of the person's in the agent
-// window makes it theirs (agent-window-own.ts): the agents' tabs move to a new window, Walnut's page
-// there closes, and the tab the person is on stays in front.
+// A page of the person's in the agent window makes it theirs (agent-window-own.ts): the agents' tabs
+// move to a new window, Walnut's page there closes, and the tab the person is on stays in front.
+// Otherwise every agent step would put an agent's tab or Walnut's page in front of the person's own.
 test('a page of the person\'s in the agent window makes it theirs: the next open goes to a new agent window, their front tab stays', async () => {
   const page = agentPage()!
   const sw = ctx.serviceWorkers()[0]

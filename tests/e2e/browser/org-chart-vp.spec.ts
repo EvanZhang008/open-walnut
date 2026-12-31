@@ -289,13 +289,13 @@ test('a drag onto another VP says what it does, asks first, and puts the project
   await expect(page.getByTestId('org-moved-row')).toHaveCount(0)
   await moved.click()
   const movedB = page.locator(`[data-testid="org-moved-row"][data-key="project:${B.toLowerCase()}"]`)
-  // The row draws only its name (2026-11-22); where it went is its hover.
+  // The row draws only its name; where it went is its hover.
   await expect(movedB.locator('.org-channel-name')).toHaveText(B)
   await expect(movedB).toHaveAttribute('title', new RegExp(`is led by the ${A} VP now`))
   // A click opens the VP that has it now.
   await movedB.click()
   await expect(channel(A)).toHaveAttribute('aria-selected', 'true')
-  // The header names what it leads only on hover, no line of its own (2026-11-23, the user).
+  // The header names what it leads only on hover, with no line of its own, so it stays compact.
   await expect(page.getByTestId('org-detail-led')).toHaveCount(0)
   await expect(page.getByTestId('org-detail-title')).toHaveAttribute('title', new RegExp(`Leads ${A}, ${B}`))
 })

@@ -1,9 +1,10 @@
 /**
  * Every button on a host's "Claude Code is not installed" row in the notification panel's
- * problem list, on each kind of host: a Linux machine, a Mac, and a PC whose sessions run in WSL. 2026-11-03: the user
- * clicked Install on a PC's line and nothing happened (the host's automatic fixes were
- * off, and the click went with them), and the line offered a bash command, which on
- * Windows reads as "run it in PowerShell".
+ * problem list, on each kind of host: a Linux machine, a Mac, and a PC whose sessions run in WSL.
+ * Install must work on every kind, also when the host's automatic fixes are off: that
+ * setting must not swallow an explicit click. A PC's line must offer a command that runs
+ * in PowerShell (through wsl), because a bare bash command on Windows reads as "run it in
+ * PowerShell".
  *
  * Against the SERVER's host fixture (src/core/hosts/host-fixture.ts): the real connect and
  * check routes, the real readiness lines, frames pushed by the server. Only the repair

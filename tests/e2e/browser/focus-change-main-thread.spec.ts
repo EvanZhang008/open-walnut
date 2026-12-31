@@ -1,12 +1,12 @@
 /**
- * Home at the user's weight, his agents working: the focus moving from one column's composer to
+ * A heavy Home with its agents working: the focus moving from one column's composer to
  * another's costs the page's main thread a few ms, in both engines. WebKit is the Mac app's engine.
  *
- * 2026-12-18: on this page in Playwright's WebKit a change of focus took 350 to 410 ms (Chromium:
- * 4 ms), and a press into another column's composer waited 257 to 620 ms between its mousedown and
- * its focusin. Four rules of the shape `.row:is(:hover, :focus-within) .actions`, none about a
- * chat, made WebKit check the whole page again once for every ancestor of the focused element,
- * when the focus left and when it landed (tests/web/css-state-keys.ts reads WebKit's own filing of
+ * A few rules of the shape `.row:is(:hover, :focus-within) .actions`, even when none is about a
+ * chat, make WebKit check the whole page again once for every ancestor of the focused element,
+ * when the focus leaves and when it lands. On a page this heavy a change of focus then takes
+ * hundreds of ms in WebKit (a few in Chromium), and a press into another column's composer waits as
+ * long between its mousedown and its focusin (tests/web/css-state-keys.ts reads WebKit's own filing of
  * such a rule; tests/web/css-state-invalidation-ratchet.test.ts keeps the style sheets free of the
  * shape). Asked of the page here: its own style sheets, as the build shipped them and the engine
  * read them back, hold no rule of that shape, and a change of focus stays within its budget.
@@ -50,7 +50,7 @@ const WORKING_META = `${REAL_PANEL} .session-working-meta`
 test('a change of focus between two columns of the working heavy Home costs its main thread a few ms', async ({ page, browserName }) => {
   test.skip(process.platform !== 'linux' || !ENGINES.includes(browserName), 'the main thread is read from /proc, measured for WebKit and Chromium')
   await serveProductionBundle(page)
-  // The user runs every experiment on (his config's every_experiment).
+  // Every experiment is on (the config's every_experiment), so the page carries all the UI they add.
   await openWorkingHome(page, { everyExperiment: true })
   // Nothing happens but the working lines: other specs' work on the shared server reaches no page here.
   await holdServerEvents(page, true)

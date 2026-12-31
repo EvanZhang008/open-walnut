@@ -7,8 +7,8 @@
  *   - no switch, box or chip in it is drawn in the accent colour;
  *   - the group says why in a line of words.
  *
- * 2026-11-21 Settings review on the user's data: the Inbox Triage switch was off while its rule
- * switches stayed bright blue; a Sessions switch was off with live-looking boxes under it.
+ * Reason: a control drawn on under a master that is off reads as active, though it has no effect.
+ * This holds for rule switches as much as for boxes.
  */
 import { devices, test, expect, type Page } from '@playwright/test'
 import { waitForPaneContent } from './settings-pane-helpers'
@@ -77,9 +77,9 @@ async function offMasterProblems(page: Page): Promise<{ checked: number; problem
 }
 
 /** Every ControlGroup on the page keeps its rows laid out when the content around it changes:
- *  a box of its own (never display: contents), and each row has a height. 2026-11-22: in Chromium a
- *  display: contents fieldset lost its rows' boxes after a group was inserted above it (Calendar
- *  Accounts' Mail accounts read 0 px tall). The insert below is that change, made by hand. */
+ *  a box of its own (never display: contents), and each row has a height. In Chromium a
+ *  display: contents fieldset can lose its rows' boxes after a group is inserted above it (the
+ *  rows then read 0 px tall). The insert below is that change, made by hand. */
 async function groupLayoutProblems(page: Page): Promise<{ groups: number; problems: Array<{ master: string; problem: string }> }> {
   return page.evaluate(async () => {
     const frame = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))

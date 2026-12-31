@@ -1,18 +1,18 @@
 /**
- * What a click draws on a page as heavy as the user's, and what it costs (2026-12-17).
+ * What a click draws on a heavily loaded page, and what it costs.
  *
- * The user's rule (2026-12-10): every click shows its first frame within 100 ms and is done within
- * 300 ms. On his page clicks that have nothing to do with a chat (the rail's Org entry, an Org
- * channel, the task panel's toggle, a task link, a session opened from the taskbar, leaving full
- * screen) ran the body of every open chat panel, several times each: the router's location, the
- * home page's shown flag, the notifications and one panel's kept view were read by every panel
+ * Every click must show its first frame within 100 ms and be done within 300 ms, so the page feels
+ * immediate. A click that has nothing to do with a chat (the rail's Org entry, an Org channel, the
+ * task panel's toggle, a task link, a session opened from the taskbar, leaving full screen) must not
+ * run the body of every open chat panel. That happens when every panel reads the router's location,
+ * the home page's shown flag, the notifications or another panel's kept view
  * (web/src/hooks/useFullscreen.tsx, web/src/utils/view-memory.ts,
  * web/src/contexts/notifications/notification-context.ts). tests/web/session-panel-draws.test.ts
  * holds the rule on a DOM without layout; this spec holds it on the real page, where layout also
  * speaks (resize observers, the header's fold), in both engines.
  *
- * The page is heavy-page.ts's: Home with four long working chats, about 1,200 tasks, an org of Main
- * and six VPs with Main's chat and two chats pinned beside it. Each click is made by the mouse and
+ * The page is the synthetic one from heavy-page.ts: Home with several long working chats, a large
+ * task list, and an org of Main and its VPs with Main's chat and other chats pinned beside it. Each click is made by the mouse and
  * read in the page:
  *  - `draws`: how often each counted component's body ran (web/src/utils/render-count.ts) from the
  *    click until the page was idle again, by name and by instance (`SessionPanelBody@home-column`,

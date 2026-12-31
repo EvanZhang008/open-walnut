@@ -1,11 +1,11 @@
 /**
- * He stopped to read in a session chat and touches nothing: whatever comes in, the line he looks at stays where it is
- * on the screen in every painted frame (2026-12-28, the user, of a chat that went 3,217 px up by itself as a turn's
- * rows were saved: nothing new may disturb what he reads). Every kind of update a running turn sends is played while
- * he stands in the middle of the chat, then a scroll no part of the page owns: a writer added later is held to the
- * same rule in one place (web/src/utils/still-watch.ts `far`), so it needs no entry here.
+ * A reader who stopped in a session chat and touches nothing keeps the line in view at the same place on the screen in
+ * every painted frame, whatever comes in: saving a turn's rows can change heights above that line, and new content must
+ * not disturb reading. Every kind of update a running turn sends is played while the reader stands in the middle of the
+ * chat, then a scroll no part of the page owns: a writer added later is held to the same rule in one place
+ * (web/src/utils/still-watch.ts `far`), so it needs no entry here.
  *
- * And what must move still does: following the newest message, older rows drawn above him, and a jump of his own.
+ * And what must move still does: following the newest message, older rows drawn above, and a jump the reader makes.
  */
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import { createEnvelopeKit } from '../../../src/core/peers/envelope-kit'
@@ -103,7 +103,7 @@ test('he reads mid chat: no update of a running turn moves the line he looks at,
   rows.push(note()); await saved(page); await go(call()); await go(ack()); rows.push(...live.splice(0)); await injectEvent(page, 'session:result', { sessionId: SID, result: 'done', isError: false }); await saved(page); await stood(page, 'a quiet turn of another task')
 })
 
-// 2026-12-29: what the session says on the way is short, and goes into the turn's one fold once more comes after it: from under his eyes as he read it.
+// Short words a session says on the way go into the turn's one fold once more comes after them. They must not fold while the reader looks at them.
 for (const kept of ['still streaming', 'saved'] as const) {
   test(`he reads the running turn's own short words, ${kept}: what comes after them folds nothing he looks at`, async ({ page }) => {
     const { hist, rows } = await reading(page)
@@ -134,7 +134,7 @@ test('he reads mid chat: a row above him that grows, shrinks or goes, and a scro
   const { hist } = await reading(page)
   await hist.evaluate((b) => { (b.children[2] as HTMLElement).style.paddingBottom = '240px' }); await stood(page, 'a row above grows')
   await hist.evaluate((b) => { (b.children[2] as HTMLElement).style.paddingBottom = '' }); await stood(page, 'and shrinks')
-  // 2026-12-29, his page: a message over his line grew by 259 px in the frame a note left the top of the chat, and he was moved by all of it.
+  // A row above the line can grow in the same frame a strip leaves the top of the chat: the line must hold through both changes at once.
   await hist.evaluate((b) => { b.before(Object.assign(document.createElement('div'), { id: 'strip', style: 'height:36px;flex:none' })) }); await stood(page, 'a strip comes over the chat')
   await hist.evaluate((b) => { document.getElementById('strip')!.remove(); (b.children[2] as HTMLElement).style.paddingBottom = '259px' }); await stood(page, 'the strip goes as a row above grows')
   await hist.evaluate((b) => { b.after(Object.assign(document.createElement('div'), { id: 'strip', style: 'height:40px;flex:none' })); (b.children[2] as HTMLElement).style.paddingBottom = '' }); await stood(page, 'the chat gets shorter as a row above shrinks')
@@ -154,7 +154,7 @@ test('he reads mid chat: a row above him that grows, shrinks or goes, and a scro
   await inView('', true); await stood(page, 'it shrinks as a strip comes')
   await inView('150px', false); await stood(page, 'it grows as the strip goes')
   await inView('', false); await stood(page, 'and shrinks')
-  // A banner over all of Walnut (an update to install) pushes the whole chat down: 41 px on his page, and back up as it went.
+  // A banner over all of Walnut (an update to install) pushes the whole chat down by its height, and back up as it goes.
   await page.evaluate(() => {
     const root = document.getElementById('root')!, app = root.firstElementChild as HTMLElement
     document.body.style.cssText += ';display:flex;flex-direction:column;height:100vh'
@@ -218,7 +218,7 @@ test('what must move still moves: his wheel, and the newest message once he is b
   await expect.poll(fromEnd, { timeout: 20_000 }).toBeLessThan(3)
 })
 
-// 2026-12-29: each letter taken back in a long draft set the composer to one line for its measure, and the chat stood 75 px off its end after it.
+// Measuring the composer after each deleted letter can set it to one line for a moment: that must not leave the chat off its end.
 test('he stands at the end and takes back a long draft, letter by letter: the newest line stays at the end', async ({ page }) => {
   const { hist, fromEnd } = await reading(page)
   await expect.poll(async () => { await page.mouse.wheel(0, 1500); return fromEnd() }, { timeout: 30_000 }).toBeLessThan(3)

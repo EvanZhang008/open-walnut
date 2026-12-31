@@ -16,7 +16,7 @@ test.describe.configure({ mode: 'serial' })
 test.setTimeout(120_000)
 
 const DEFAULT_FOUR = ['claude', 'codex', 'opencode', 'pi']
-/** Engines only Settings turns on (Evan, 2026-11-20: only the common engines in the picker, the rest in Settings). */
+/** Engines only Settings turns on: the picker offers just the common engines, so its rail stays short. */
 const SETTINGS_ONLY = ['gemini', 'goose', 'dsh', 'custom']
 
 test.beforeEach(async ({ page }) => { await isolateUiPrefs(page) })

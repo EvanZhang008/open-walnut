@@ -1,14 +1,14 @@
 /**
- * The Org page keeps what the user closed when they leave the page and come back. Every page must
- * store the state it was left in, with no expiry. Seen on 2026-11-15: a closed thread was open
- * again after leaving the page and returning. On a VP node with a panel Home locked beside it:
+ * The Org page keeps closed panels closed after leaving the page and coming back. Every page must
+ * store the state it was left in, with no expiry, so a closed thread does not reopen on return.
+ * On a VP node with a panel Home locked beside it:
  *  1. close the side bar (Threads) and the Home-locked panel beside the chat;
  *  2. go to Home and back to Org, several times: both stay closed;
  *  3. reload: both stay closed; Home's own lock is untouched throughout;
  *  4. the side bar's switch brings the side bar back, and that is kept too.
- * The same with a storage that drops the writes (the Mac app, 2026-11-15: WebKit's storage database
- * was locked, every write failed in the background and WebKit put the page's storage back to what
- * was on disk): here the page's keys are put back past the wrapped methods, as WebKit did.
+ * The same with a storage that drops the writes (in a WebKit app the storage database can be
+ * locked: every write then fails in the background and WebKit puts the page's storage back to what
+ * is on disk): here the page's keys are put back past the wrapped methods, as WebKit does.
  * The fixture is shared, so this file makes its own project and removes what it made.
  */
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test'
@@ -44,7 +44,7 @@ test.beforeAll(async ({ request }) => {
   made.push(ids.work)
   await post(request, '/api/sessions/quick-start', { cwd, message: `snapshot-clean-turn:Work ${STAMP}.`, taskId: ids.work })
   ids.workSid = await sessionOf(request, ids.work)
-  // A second team, so the project gets a VP of its own (with Threads), as the user's Walnut VP.
+  // A second team, so the project gets a VP of its own (with Threads).
   made.push((await post<{ task: { id: string } }>(request, '/api/tasks', { title: `Kept review ${STAMP}`, project: PROJECT, source: 'local' })).task.id)
   ids.lead = (await post<{ task: { id: string } }>(request, '/api/v1/org/contact', { to: PROJECT })).task.id
   expect(ids.lead, 'the project has a VP of its own').not.toBe(ids.work)
@@ -103,7 +103,7 @@ async function toHome(page: Page): Promise<void> {
 test('what was closed on a VP node stays closed after leaving the page, coming back and reloading', async ({ page }) => {
   await ownUiPrefs(page)
   await page.setViewportSize({ width: 1600, height: 940 })
-  // Home shows the work task's session column, locked (the user's layout record).
+  // Home shows the work task's session column, locked (the stored layout record).
   await page.addInitScript((sid) => {
     if (sessionStorage.getItem('pw-layout-kept')) return
     sessionStorage.setItem('pw-layout-kept', '1')
@@ -121,7 +121,7 @@ test('what was closed on a VP node stays closed after leaving the page, coming b
   await page.screenshot({ path: `${SHOTS}/org-layout-kept-before-${test.info().project.name}.png` })
 
   // What the storage held before the closes (what a locked WebKit database puts back).
-  // The write stamps too: WebKit put the whole storage back.
+  // The write stamps too: WebKit puts the whole storage back.
   const KEYS = ['open-walnut-view:org.node.railHidden', 'open-walnut-view:org.homeLocksOff', 'open-walnut-view:org.node.view', 'open-walnut-ui-prefs-sync-meta']
   const disk = await page.evaluate((keys) => {
     const raw = (Storage.prototype as unknown as Record<symbol, { get: Storage['getItem'] }>)[Symbol.for('open-walnut.ui-prefs-sync.raw-storage')]
@@ -141,7 +141,7 @@ test('what was closed on a VP node stays closed after leaving the page, coming b
 
   for (let round = 0; round < 3; round++) {
     await toHome(page)
-    // Home's own lock is the user's, untouched by closing it on Org.
+    // Home's own lock is separate state, untouched by closing the panel on Org.
     await expect(homeColumn(page)).toBeVisible()
     await expect(homeColumn(page).locator('.session-panel-lock.is-locked')).toBeVisible()
     await toOrg(page)

@@ -239,7 +239,7 @@ test('pin-tier header "+" opens a draft whose task lands in that tier', async ({
   await expect(panel.locator('.draft-model-select')).toHaveAttribute('data-model', '')
 
   // A tier seed leaves everything else neutral (this is not a project route):
-  // the home folder (draft-home-default.ts), no project (user rule, 2026-09-02).
+  // the home folder (draft-home-default.ts), and no project, because a tier says nothing about which project the task belongs to.
   await expect(draftCwdPill(panel)).toHaveText(HOME_FOLDER)
   await expect(draftProjectPill(panel)).toHaveCount(0)
 

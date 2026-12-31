@@ -1,9 +1,8 @@
 /**
  * Two cards of one thread in one chat (experiment threads_chat_cards; web/src/components/sessions/chat-card-fold.ts).
- * 2026-12-16 QA on production: one decision drawn as two identical white "Needs you" cards, each with
- * Acknowledge, after a Stop hook refused the reply and the session wrote it again in the same turn; and two
- * cards of one thread from two replies, the older one white with its keys. One decision must not be
- * drawn as duplicate live cards.
+ * One decision must not be drawn as duplicate live cards: when a Stop hook refuses a reply and the session
+ * writes it again in the same turn, two identical white "Needs you" cards, each with Acknowledge, would ask
+ * for the same thing twice. Two replies in two turns can also leave two cards of one thread.
  *
  *  - A refused reply and its rewrite in one turn, the decision filed as the thread's summary: both cards
  *    found the one box (`ack`). The refused reply comes before the turn's answer, so it sits in the turn's
@@ -11,12 +10,12 @@
  *    card, the rewrite's. Opened, the fold shows the refused reply as one Note line
  *    (StepRows.tsx FoldedWordsRow: words before the answer, the whole text a click away), still no second
  *    card; opened too, the refused card is whole beside the rewrite (not acknowledged, so never folded).
- *    His Acknowledge greys it; after a reload its Undo is still there (within SEEN_UNDO_MS of the press),
+ *    Acknowledge greys it; after a reload its Undo is still there (within SEEN_UNDO_MS of the press),
  *    and the Undo brings it back white with its Acknowledge.
- *  - The same, filed as the answer to his message at the refused row's time: the rewrite read it as filed
- *    before its own row ("Updated"), the order QA saw inverted. The rewrite now takes the box over and asks.
+ *  - The same, filed as the answer to the user's message at the refused row's time: the box's time is before
+ *    the rewrite's own row, which must not make the rewrite read "Updated". The rewrite takes the box over and asks.
  *  - Two replies in two turns, the newer one's words in no box: the older card's box stays open with words
- *    he has not seen, so by the owner's rule (2026-12-16) it stays a live card with its own keys; the
+ *    the user has not seen, so it stays a live card with its own keys (unread words must stay reachable); the
  *    newer card's Acknowledge reads only what it shows, never the older box.
  *
  * The chat's rows are mocked (mock-session-harness.ts) over a real lead task whose threads file is written
@@ -169,7 +168,7 @@ async function openNoteOf(hist: Locator, msgId: string, words: string): Promise<
 /**
  * A refused reply and its rewrite: while the turn's fold is shut the chat draws one card, the rewrite's,
  * with the keys. Opened, the fold shows the refused reply as a Note line, still one card; the Note opened,
- * it draws the refused one whole too, not acknowledged and so not folded (the user, 2026-12-23).
+ * it draws the refused one whole too, not acknowledged and so not folded.
  */
 async function refusedAndRewrite(hist: Locator, id: string, words: string, refusedId: string): Promise<{ older: Locator; newer: Locator }> {
   const cards = cardsOf(hist, id)

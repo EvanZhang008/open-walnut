@@ -186,7 +186,7 @@ test('the + menu compacts the session without typing /compact', async ({ page, r
   expect(errors).toEqual([])
 })
 
-// The rule (2026-11-04): compacting is left to the user; Walnut may compact or warn on its own only shortly
+// The rule: compacting is a manual action; Walnut may compact or warn on its own only shortly
 // before the cache expires. Once the cache has expired, Walnut neither compacts nor shows anything.
 test('a cold cache: no line above the composer, and no /compact sent', async ({ page, request }, info) => {
   test.setTimeout(120_000)

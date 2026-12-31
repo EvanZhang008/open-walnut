@@ -3,18 +3,18 @@
  * their thread ids (thread="..." and merge="...") as links, and each thread card shows its id, both
  * with the developer switch on (Settings > Advanced "Show lines Walnut hides";
  * web/src/components/sessions/hidden-card-lines.tsx, web/src/components/org/ThreadIdMark.tsx;
- * 2026-11-29: the user keeps the switch on and wants to read the lines, each thread one click away,
- * and each thread's id on its card; 2026-11-30: the lines as written, only the id a link).
+ * with the switch on the lines must stay readable exactly as written, so only the id is a link, and
+ * each thread is one click away and can be matched to its card by the id shown there).
  *
  * A lead with two threads of its own; a third was merged into the first (its id lives on in the
  * first's `was`). The lead's reply ends with two card lines (one with a title, a state and a long
  * summary; one merge line) and one other hidden line: the history the page reads gets that reply
  * added (page.route), so nothing of it is applied on the shared fixture server.
- *  1. Off: no fold under the reply, no id on any card, no filed line under his message.
+ *  1. Off: no fold under the reply, no id on any card, no filed line under the user's message.
  *  2. On: the fold opens to the exact text (the turn's later message that was only a card line
  *     included); a click on an id, with the side bar on Tasks, brings Threads back with that
  *     thread's card in view and focused, a merged id opens the thread it is under, and the keys
- *     reach the ids. His message he only typed says where Walnut filed it ("New thread", its title
+ *     reach the ids. A message the user only typed says where Walnut filed it ("New thread", its title
  *     and id), and that line opens it too.
  *  3. Each card in the Threads list shows its id; a click on it, or on the one on the filed line,
  *     jumps to that thread (copies nothing, folds nothing), from the keys too.

@@ -2,23 +2,19 @@
  * The session composer card keeps its G4 milky-glass recipe at the readability
  * floor, in both themes.
  *
- * Origin: message text behind the composer made its own text hard to read, so the
- * background needs enough blur to keep it legible. Back then the composer was an
- * overlay the transcript scrolled UNDER, so the card AND a masked wash on the
- * wrapper (for the notes bar / recap tip / send-error rows riding above the
- * card) had to be opaque and blurred enough to keep chrome text crisp over
- * message text.
+ * Anything showing through the card makes the composer's own text hard to read,
+ * so its background needs enough opacity and blur to keep that text legible.
  *
- * The composer is in flow now (2026-09-18, composer-in-flow-helpers.ts): the
- * scroller ends where it starts and nothing scrolls under those rows, so the
- * wrapper's wash is gone by design and is deliberately NOT asserted here any
- * more. What remains is the card's own material (the recipe the user tuned),
- * and the wrapper must still not carry a blur of its own (a backdrop-filter on
+ * The composer is in flow (composer-in-flow-helpers.ts): the scroller ends where
+ * it starts and nothing scrolls under the notes bar / recap tip / send-error
+ * rows above the card, so the wrapper needs no wash and none is asserted here.
+ * What is asserted is the card's own material (the opacity and blur floor from
+ * globals.css), and the wrapper must not carry a blur of its own (a backdrop-filter on
  * the element itself would make it the containing block for every popover it
  * anchors: command palette, file mention, btw).
  *
  * SURFACE NOTE (P1 of "remove the main agent"): the home page's own
- * `.chat-composer-overlay` is GONE — the chat spot is an Ask Walnut session view,
+ * `.chat-composer-overlay` is GONE: the chat spot is an Ask Walnut session view,
  * so its composer IS a `.session-panel-input`.
  */
 
@@ -87,8 +83,8 @@ test('dark theme keeps the same opacity floor', async ({ page }) => {
   await expect(card).toBeVisible({ timeout: 15_000 })
 
   // color-mix(... 88%, transparent) must resolve to a real alpha at/above the
-  // floor — the dark tokens are a separate code path from the light ones and were
-  // the half of the recipe most likely to be left at the old 68%.
+  // floor: the dark tokens are a separate code path from the light ones, so they
+  // can fall below the floor while the light theme still passes.
   const background = await card.evaluate(el => getComputedStyle(el).backgroundColor)
   expect(parseColor(background)[3], background).toBeGreaterThanOrEqual(MIN_ALPHA)
 })

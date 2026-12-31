@@ -722,7 +722,7 @@ async function popupFill(p: Page, id: string): Promise<{ ok: boolean; error?: st
 /** The tab id of a page, read by the background. */
 const tabOf = (p: Page) => sw().evaluate(async (u: string) => (await chrome.tabs.query({})).find((t) => t.url === u)!.id!, p.url())
 
-test('a sign-in framed from the site\'s own login host (another origin) fills from its menu; another site\'s frame offers nothing (2026-11-17, idmsa.apple.com)', async () => {
+test('a sign-in framed from the site\'s own login host (another origin) fills from its menu; another site\'s frame offers nothing', async () => {
   const p = await ctx.newPage()
   await p.goto(site('www.a3lab.test', '/account'))
   const inner = p.frameLocator('#fr')

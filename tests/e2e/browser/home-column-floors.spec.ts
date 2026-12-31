@@ -1,8 +1,7 @@
 /**
- * Every column on Home's row keeps its floor (2026-11-22, the header-fit check on the user's data:
- * at 1280 with the task panel, the Scratchpad, Quick question and one session column, Quick
- * question got 145px; its header's Fork was clipped and out of reach, its name and its kebab broke
- * onto two lines, and "17 threads (8 need you)" wrapped to three lines).
+ * Every column on Home's row keeps its floor. At 1280 with the task panel, the Scratchpad, Quick
+ * question and one session column, a column without a floor gets too narrow for its header: Fork is
+ * clipped and out of reach, the name and the kebab break onto two lines, and the thread count wraps.
  *
  * A short row takes the room from the session area's share first, then from the side bar
  * (columnSizing.ts homeRowFloorVars, globals.css "Floors"); no column goes under its floor and no

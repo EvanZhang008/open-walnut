@@ -1,6 +1,6 @@
 /**
- * The task kebab (⋮) menu is LEAN by default. Each rule here removed a row the
- * user called noise on 2026-09-10:
+ * The task kebab (⋮) menu is LEAN by default. Each rule here keeps out a row
+ * that repeats what the UI already shows or that is rarely needed:
  *
  *  1. No "Unread" row and no "Session idle" status row. Opening the task marks
  *     it read; clicking the row's session pill opens the session; the row's dot
@@ -105,14 +105,14 @@ test('no unread row, no unpin row, no priority, dates collapsed until clicked', 
   await expect(menu.getByText('Unread', { exact: false })).toHaveCount(0)
   await expect(menu.getByText('Session idle', { exact: true })).toHaveCount(0)
   // The top row is an action, never a status readout: Snooze until comes first
-  // (TaskMenuRows, 2026-11-02), then Watch.
+  // (TaskMenuRows), then Watch.
   await expect(menu.locator('.task-kebab-item').first()).toHaveText(/^Snooze until/)
   await expect(menu.locator('.task-kebab-item').nth(1)).toHaveText(/^Watch$/)
   await expect(menu.getByText('Unpin', { exact: true })).toHaveCount(0)
   await expect(menu.locator('.task-kebab-priority')).toHaveCount(0)
 
-  // The tiers live in the Pin to group, separate from the date rows (2026-11-02):
-  // the 3 built-ins Focus, Satellite and Parked, since 982af739 retired Backlog,
+  // The tiers live in the Pin to group, separate from the date rows:
+  // the 3 built-ins Focus, Satellite and Parked (there is no Backlog tier),
   // then any custom tier another spec left in the shared fixture; pinning is one click,
   // unpinning the same row.
   const tiers = (await openKebabGroup(menu, 'kebab-group-pin')).locator('.task-kebab-tier-options [data-testid^="kebab-pin-"]')

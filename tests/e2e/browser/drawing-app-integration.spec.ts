@@ -281,7 +281,7 @@ test.describe('Drawing real plugin acceptance', () => {
     await expect(page.getByTestId('session-app-pane')).toHaveCount(0)
     await expect(panel.locator('.session-panel-chat-col')).toBeVisible()
   })
-  // ── Round 2 (the user's 11-16 asks): each part its own test, so each has its own proof clip. ──
+  // ── Round 2: each part is its own test, so each has its own proof clip. ──
 
   test('round 2: a quiet header, export in the drawing menu, full screen in the App keeps the editor and its view', async ({ page }) => {
     const errors: string[] = []

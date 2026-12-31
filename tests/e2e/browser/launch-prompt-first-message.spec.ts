@@ -1,11 +1,10 @@
 /**
  * A new session shows the user's first message at once (real UI, real launch).
  *
- * The report (2026-09-28): Start from a draft, and the new column showed only
- * "Claude Code is working… 6s" for ~13s before the first message appeared. The
- * launch prompt had no bubble, so the panel waited for the CLI to boot and write
- * the line to its transcript. Now the pending column shows the message from the
- * click, the tab that pressed Start seeds the real panel with it, and the server
+ * Without a bubble for the launch prompt, a column started from a draft shows only
+ * "Claude Code is working…" until the CLI boots and writes the line to its
+ * transcript, which can take many seconds. So the pending column shows the message
+ * from the click, the tab that pressed Start seeds the real panel with it, and the server
  * keeps it for every other opener until the first turn ends (session:get-queue →
  * launchPrompt, src/core/sessions/launch-prompts.ts).
  *
@@ -19,7 +18,7 @@
  *   1. Start Task: the message is in the pending column within ~1s of Start,
  *      never blinks out when the real panel takes over, comes back on a reload
  *      mid-turn, and settles to ONE user row once the transcript lands.
- *   2. Ask Walnut (the reported surface): the same, through the send arrow.
+ *   2. Ask Walnut: the same, through the send arrow.
  *   3. A transcript that never yields the row: the message still heads the
  *      conversation, above the answer, and is never duplicated.
  *   4. A fork: its history opens with its parent's rows, so its message stands below them, from
@@ -213,7 +212,7 @@ test('Start Task: the first message shows from the click, survives a reload mid-
 
 test('Ask Walnut: the first message shows at once and settles to one copy', async ({ page }) => {
   const stamp = `ask-probe-${Date.now()}`
-  const text = `slow:10000 ${stamp} who owns the fire cracker vm?`
+  const text = `slow:10000 ${stamp} who painted the paper boat sail?`
   await loadHome(page)
   const release = await holdTranscript(page, stamp, text)
   await openDraft(page)

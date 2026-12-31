@@ -166,8 +166,8 @@ async function screenshot(page: Page, info: TestInfo, name: string) {
   await panel(page).screenshot({ path: `${SHOTS}/${info.project.name}-${name}.png` });
 }
 
-// A response cut off in the middle: what he read stays, the notice says why, the retry's answer goes below
-// (2026-12-23, the user: a shown answer went away and nearly the same one came back). Live only, already in
+// A response cut off in the middle: the text already shown stays, the notice says why, the retry's answer goes
+// below, because text that vanishes and returns nearly the same is confusing to read. Live only, already in
 // the saved history, a half too short to read as an answer, and a retry that comes while its column is closed.
 // Each also settles through history, a fresh page load, and a finder-driven stream resubscription.
 test.use({ viewport: { width: 1280, height: 900 } });

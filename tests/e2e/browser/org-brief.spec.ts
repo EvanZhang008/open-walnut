@@ -5,7 +5,7 @@
  *
  * The lead's writes go through the route its brief_write op calls, as its session would.
  *
- * Scenario matrix (since 2026-10-30 the Brief is only the AI's letter, in three sections, and the
+ * Scenario matrix (the Brief is only the AI's letter, in three sections, and the
  * Needs you cards belong to the default view, Task, whose sections read like the home panel):
  *  1. a lead with a Brief: the node opens on Threads (tabs Threads, Tasks, Brief); Task shows All
  *     tasks with its Needs you section open (Latest, the cards), the switch
@@ -131,13 +131,13 @@ test('a lead opens on Task with its Needs you cards; its Brief is the letter alo
   await openNode(page, LED)
   const detail = page.getByTestId('org-detail')
   const top = detail.getByTestId('org-top')
-  // Threads is the first tab and the view a lead opens on (2026-11-04).
+  // Threads is the first tab and the view a lead opens on.
   await expect(top).toHaveAttribute('data-view', 'threads')
   expect(await detail.locator('.org-top-tabs .org-top-tab').evaluateAll((els) => els.map((e) => e.getAttribute('data-testid'))))
     .toEqual(['org-top-threads', 'org-top-task', 'org-top-brief'])
   await detail.getByTestId('org-top-task').click()
   await expect(top).toHaveAttribute('data-view', 'task')
-  // Beside the chat (design 10 of the ten the user was shown).
+  // The rail sits beside the chat, so both stay visible at once.
   await expect(detail.getByTestId('org-rail')).toHaveAttribute('data-placement', 'side')
   await expect(detail.locator(`[data-testid="org-alert"][data-task-id="${ids.parser}"]`)).toBeVisible()
   await expect(detail.getByTestId('org-top-brief-new')).toBeVisible()
@@ -190,7 +190,7 @@ test('a lead opens on Task with its Needs you cards; its Brief is the letter alo
   // The node's header counts its threads, never its tasks' asks (those are this section).
   await expect(detail.getByTestId('org-pill-needs')).toHaveCount(0)
   await expect(detail.getByTestId('org-pill-threads')).toHaveText(/^\d+ threads?$/)
-  // The header counts working and waiting only (2430d9d476, the user's design 4): the review nobody
+  // The header counts working and waiting only: the review nobody
   // started is no header count, it stays in its folded Not started section.
   await expect(detail.getByTestId('org-pill-notstarted')).toHaveCount(0)
   await expect(detail.getByTestId('org-pill-waiting')).toHaveCount(0)

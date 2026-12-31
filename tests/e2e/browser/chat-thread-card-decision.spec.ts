@@ -1,9 +1,9 @@
 /**
- * A thread's card in the chat that waits on his decision asks it there (2026-12-23, his walk of the
- * cards mode: "for you to decide" over one black Acknowledge, and no choices): the question, its choices
- * and its field are the thread card's own (org/ThreadRefCard.tsx `decisionOnly`), and no Acknowledge or
- * Reply of the chat card's stands beside them. His choice says what he chose where he pressed it, and the
- * server's thread waits on him no more. A thread with nothing to decide keeps its Acknowledge. Invented
+ * A thread's card in the chat that waits on the user's decision asks it there, because an Acknowledge
+ * alone would put the question away unanswered: the question, its choices and its field are the thread
+ * card's own (org/ThreadRefCard.tsx `decisionOnly`), and no Acknowledge or Reply of the chat card's
+ * stands beside them. A choice shows as chosen where it was pressed, and the server's thread waits on
+ * the user no more. A thread with nothing to decide keeps its Acknowledge. Invented
  * garden data; the chat's rows are mocked over a real lead task's threads.
  */
 import { expect, test } from '@playwright/test'
@@ -24,7 +24,7 @@ const FLAGS = ['threads_chat_cards', 'reply_thread_line', 'threads_layers', 'thr
 const made: string[] = []
 const lead = { task: '' }
 let releaseServer: RestoreServerFlags | null = null
-// OLD was merged into ROOF, which waits on him; the reply's card names OLD.
+// OLD was merged into ROOF, which waits on the user; the reply's card names OLD.
 const PRICE = 'th-00000000ce01', FENCE = 'th-00000000ce02', OLD = 'th-00000000ce03', ROOF = 'th-00000000ce04'
 const at = (minAgo: number) => new Date(Date.now() - minAgo * 60_000).toISOString()
 const REPLY_AT = at(20)
@@ -82,7 +82,7 @@ test.afterAll(async ({ request }) => {
   if (releaseServer) await releaseServer(request)
 })
 
-test('a card that waits on his decision asks it with its choices, and never an Acknowledge', async ({ page, request }) => {
+test('a card that waits on a decision asks it with its choices, and never an Acknowledge', async ({ page, request }) => {
   const errors: string[] = []
   page.on('pageerror', (e) => errors.push(e.message))
   await pinPageFlags(page, FLAGS)
@@ -91,7 +91,7 @@ test('a card that waits on his decision asks it with its choices, and never an A
     if (new URL(route.request().url()).searchParams.get('raw') !== '1') return route.fallback()
     await route.fulfill({ json: { messages: ROWS.map((r) => ({ ...r, ...(r.msgId === 'cd-2' ? { rawText: RAW } : r.msgId === 'cd-3' ? { rawText: LIGHT_RAW } : {}) })), cursor: ROWS.length, delta: false } })
   })
-  // The lead's task holds the mocked session: his choice goes there, as in his chat.
+  // The lead's task holds the mocked session: the choice goes there, as in a real chat.
   const tasks = ((await (await request.get('/api/tasks')).json()) as { tasks: Array<{ id: string }> }).tasks
   await answerTaskList(page, () => tasks.map((t) => (t.id === lead.task ? { ...t, session_id: MOCK_SESSION_ID, session_ids: [MOCK_SESSION_ID] } : t)))
   const hist = await open(page)
@@ -144,7 +144,7 @@ test('a card that waits on his decision asks it with its choices, and never an A
   await expect.poll(() => price.getByText(/CD_PRICE|CD_PNOW/).filter({ visible: true }).count()).toBe(1)
   await page.evaluate(() => document.fonts.ready)
   await page.screenshot({ path: `${SHOTS}/2-chose.png` })
-  // One message went into this chat's session, on this thread, saying his choice.
+  // One message went into this chat's session, on this thread, saying the choice.
   const sends = (await page.evaluate(() => (window as unknown as { __sent: string[] }).__sent)).map((d) => JSON.parse(d) as { method?: string; payload?: { sessionId?: string; threadId?: string; message?: string } }).filter((f) => f.method === 'session:send')
   expect(sends.map((f) => [f.payload?.sessionId, f.payload?.threadId, f.payload?.message])).toEqual([[MOCK_SESSION_ID, PRICE, '1 December']])
   expect(errors).toEqual([])

@@ -20,11 +20,12 @@ import {
 } from './mail-review-helpers'
 
 /**
- * The second review round, one test per finding, at the dense fixture's density.
+ * Mail sidebar requirements, one test per rule, at the dense fixture's density. Each line names the fault
+ * its test guards against.
  *
- *   F1  All Drafts promised 51 and the page it opened could account for 8
+ *   F1  the All Drafts badge promises more drafts than the page it opens can account for
  *   F2  the collapse row counted unread MESSAGES where its own tooltip and data said FOLDERS
- *   F3  it said "58 folders" for an account with 64, because the word `more` was missing
+ *   F3  the collapse row states the hidden folders as if they were the total, without the word `more`
  *   F4  typing in the folder filter deleted the account's Inbox, Drafts, Sent, Junk and Trash, and took
  *       the selected row's highlight off the whole sidebar
  *   F5  the smart parent and the ordinary folder rows started on the same pixel (35px), so the group had
@@ -409,8 +410,8 @@ test('F1: the All Drafts badge is a number you can count in the first section', 
   const header = page.locator('.mail-list-section .mail-list-section-count')
 
   // STATE A: nothing written here, three drafts across the two providers' own Drafts folders. The badge
-  // used to be the sum of those folders' DECLARED sizes, which count drafts outside this cache's window:
-  // on the real install it read 51 directly above the sentence "No drafts. Start one with New message."
+  // must not be the sum of those folders' DECLARED sizes, which count drafts outside this cache's window:
+  // it would show a number directly above the sentence "No drafts. Start one with New message."
   await expect(badge, 'nothing written here means no number').toHaveCount(0, { timeout: 60_000 })
   await row.click()
   await expect(page.locator('.mail-list-section-name')).toHaveText('All Drafts', { timeout: 60_000 })

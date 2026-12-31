@@ -1,10 +1,10 @@
 /**
  * Playwright browser test for the per-file HISTORY panel in the session Files panel.
  *
- * The user asked for a simple history of the file they have open, working with or
- * without git. Walnut records a version when the editor opens a file ("Opened")
- * and on every save ("You" / "Live" / "Merged"), and the panel lets them look at
- * any version as a diff against the current buffer and restore it.
+ * The open file has a simple history that works with or without git, so earlier
+ * text is recoverable in any folder. Walnut records a version when the editor
+ * opens a file ("Opened") and on every save ("You" / "Live" / "Merged"), and the
+ * panel shows any version as a diff against the current buffer and restores it.
  *
  * What this pins:
  *   - the file's pre-edit bytes are a version to go back to (identical bytes are
@@ -14,7 +14,7 @@
  *     to disk on its own like typing would (the chip goes Saving… then Saved),
  *     which is a new version on the timeline.
  *
- * Saving is always live (no Save button since 2026-11-06); the first save here
+ * Saving is always live (there is no Save button); the first save here
  * is ⌘S, the explicit save, which records a "You" version at once.
  *
  * The git half has its own route tests; the fixture dir here is not a repo, so

@@ -510,8 +510,8 @@ test('a card fills a payment form and an identity an address form, from the menu
   await w.page.close()
 })
 
-// 2026-12-22, the user's Safari: the popup's Fill filled nothing on a tab with a login form,
-// and worked after a reload of it. The page tells of its form once; that word can be lost.
+// The popup's Fill must work on a tab with a login form without a reload of the page. The page
+// tells of its form once, and that word can be lost, so Fill cannot depend on it.
 for (const lost of ['the background forgot the tab', 'the page never got its first answer'] as const) {
   test(`the popup fills a page opened before, with no reload, when ${lost}`, async () => {
     if (lost === 'the page never got its first answer') {

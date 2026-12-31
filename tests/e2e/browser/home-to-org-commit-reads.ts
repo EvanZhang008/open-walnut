@@ -1,14 +1,14 @@
 /**
  * No forced layout between a page switch's writes and its first frame, Home > Org and Org > Home, on a
- * page as heavy as the user's, in both engines.
+ * page as heavy as a long-used one, in both engines.
  *
  * A switch's commit writes the new page, and the frame after it lays the page out once. A read of a
  * box (its size, its place, its scroll, a computed style) made after a write and before that frame
  * makes the engine lay the page out right then, and a read after each further write does it again. On
  * the Org page every visit draws its chats anew, and each reader in that commit laid the whole new
- * page out again (2026-12-12, the Mac app, five Home > Org switches in WebKit: the reads that each
- * took over 1 ms added up to 1,592 ms; 455 ms in Chrome). Removing one reader moved that cost to the
- * next one (2026-12-13: the header's chip read gone, the composer controls row's read paid it), so the
+ * page out again, which costs far more in WebKit (the Mac app) than in Chrome. Removing one reader
+ * moves that cost to the next one (without the header's chip read, the composer controls row's read
+ * pays it), so the
  * switch is only faster once no read is left between the first write and the frame. A read belongs
  * after the frame's layout (web/src/utils/after-layout.ts), or starts from what it kept
  * (web/src/components/common/kept-fit.ts), or is made before the switch writes anything.
@@ -28,7 +28,7 @@
  * which a minified build keeps; the log adds the file and function that read, from the stack (an
  * unminified build, PW_BUNDLE_DIR, keeps those). The page is the production build: React's
  * development build runs every effect twice as it mounts, and its second run starts from nothing
- * kept. Three rounds after a first visit, on a page at least as heavy as his (heavy-page.ts
+ * kept. Three rounds after a first visit, on a page at least as heavy as the fixture's minimum size (heavy-page.ts
  * USER_PAGE: Home's and Org's node counts, read once each has stopped growing). READERS (below) is
  * what still forces a layout.
  */
@@ -354,8 +354,8 @@ export async function openHeavyHome(page: Page, { serverFramesOf, framesPassed }
   await expect(page.locator(`${REAL_PANEL} .markdown-body`).first()).toBeVisible({ timeout: 60_000 })
   await expect(page.locator(REAL_PANEL)).toHaveCount(4, { timeout: 60_000 })
   const homeNodes = await settledNodes(page, USER_PAGE.home.nodes)
-  // As heavy as his (heavy-page.ts USER_PAGE): a lighter page passed on code he found unusable.
-  expect(homeNodes, `Home's nodes (his: ${USER_PAGE.home.nodes})`).toBeGreaterThanOrEqual(USER_PAGE.home.nodes)
+  // At least as heavy as heavy-page.ts USER_PAGE: a lighter page can pass on code that is too slow on a heavy one.
+  expect(homeNodes, `Home's nodes (at least: ${USER_PAGE.home.nodes})`).toBeGreaterThanOrEqual(USER_PAGE.home.nodes)
   expect(await page.evaluate(() => (window as unknown as { __commitReadsError?: string }).__commitReadsError ?? ''), 'the count installed').toBe('')
   expect(await page.evaluate(() => (window as unknown as { __commitReadsMissing: string[] }).__commitReadsMissing), 'every read the count hooks is there to hook').toEqual([])
   expect(await page.evaluate(() => (window as unknown as { __commitReadsSelfTest: () => string[] }).__commitReadsSelfTest()),

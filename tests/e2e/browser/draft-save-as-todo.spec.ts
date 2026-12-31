@@ -2,8 +2,8 @@
  * The draft composer's no-run exit reads "◌ Save as task".
  *
  * The pill is the text's other exit, so it sits right before the send arrow
- * (ChatInput `sendSlot`), not among the launch settings on the left (user,
- * 2026-10-03). This pins the geometry at the widths a real column reaches: the
+ * (ChatInput `sendSlot`), not among the launch settings on the left.
+ * This pins the geometry at the widths a real column reaches: the
  * whole label shows, the button stays inside its column, it never lands on the
  * mic/send cluster, and it shares the arrow's row, immediately to its left. It
  * also pins the send arrow as the ONE start affordance: no "Start ↵" twin.

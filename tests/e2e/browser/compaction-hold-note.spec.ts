@@ -1,12 +1,12 @@
 /**
  * A message written while the session compacts says at once that it waits for the compaction
- * (web SessionChatHistory.tsx compactingNow, experiment compaction_hold_note). 2026-12-11: four of
- * his lines waited 67 to 165 s behind a 161 s auto-compaction with nothing under them.
+ * (web SessionChatHistory.tsx compactingNow, experiment compaction_hold_note). An auto-compaction can
+ * take minutes, and without the note a waiting message shows no reason for the delay.
  *
  * Real pipeline: the mock CLI streams an auto-compaction (`compaction-test:25:1000`), held open behind
  * a gate file the spec opens once it has checked the note, and queues a user line that lands
  * meanwhile, naming it `queued` as Claude Code does. The gate keeps the compaction in flight however
- * slowly the page opens (compaction-one-row.spec.ts saw only the finished turn, 2026-12-12).
+ * slowly the page opens; without it a slow page could see only the finished turn.
  */
 import { test, expect, type Page, type APIRequestContext } from '@playwright/test'
 import fs from 'node:fs/promises'
@@ -64,7 +64,7 @@ test('a message written while the session compacts says it waits for the compact
   await sendViaRpc(page, 'session:start', { taskId, project: 'Walnut', message: `compaction-test:25:1000 gate:${gate}` })
   const sid = await waitForSessionId(request, taskId)
 
-  // Open the task from the list, as he does.
+  // Open the task from its row in the list.
   const task = await taskRowFromSearch(page, taskId, taskId)
   await task.locator('.todo-item-title').click()
   const panel = page.locator(`.main-page-session-column .session-panel[data-session-id="${sid}"]`)
@@ -73,11 +73,11 @@ test('a message written while the session compacts says it waits for the compact
 
   const input = sessionComposer(panel).first()
   await input.click()
-  await input.fill('why such a large gap?')
+  await input.fill('when is the rye order due?')
   const sentAt = Date.now()
   await input.press('Enter')
 
-  // The note is under his bubble within a few seconds, not after a minute.
+  // The note is under the sent message's bubble within a few seconds, not after a minute.
   const note = panel.getByText(NOTE)
   await expect(note).toBeVisible({ timeout: 8_000 })
   const shownAfterMs = Date.now() - sentAt

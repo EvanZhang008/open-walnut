@@ -109,8 +109,8 @@ const FULLSCREEN_PLACE_KEY = 'open-walnut-view:tab.fullscreen'
  * Leave full screen the way the user does: the full-screen panel's own "Exit full screen" control.
  *
  * Full screen and a panel's split view (Board, Files, Changed, Terminal, ...) come back after a
- * reload or another visit as they were left (hooks/fullscreen-owner.ts,
- * components/sessions/panel-view.ts; 2026-11-02, the user asked for it), and opening a split
+ * reload or another visit as they were left, so a reload does not lose the layout
+ * (hooks/fullscreen-owner.ts, components/sessions/panel-view.ts), and opening a split
  * view on a wide window enters full screen. So a test that opened one and then loads Home again
  * gets that panel back over the task list, and its next row click is refused ("main-page-right
  * subtree intercepts pointer events"). Leaving full screen also closes the split view

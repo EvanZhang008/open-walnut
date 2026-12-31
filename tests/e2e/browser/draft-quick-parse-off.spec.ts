@@ -1,22 +1,21 @@
 /**
  * The draft composer's background AI parse is OPT-IN (`agent.quick_parse`, default
- * OFF) — asserted as ZERO `/api/tasks/quick-parse` requests through the real UI.
+ * OFF), asserted as ZERO `/api/tasks/quick-parse` requests through the real UI.
  *
- * Why this spec exists (2026-09-17, measured on the user's own client): typing one
- * sentence into the draft composer fired the parse on TWO schedules at once — an
- * EAGER call every 900ms while the keys were still moving, plus a TRAILING call
- * 350ms after each pause — and neither cancelled the previous one. On a
- * `claude_cli` fast_model every call spawns a whole `claude -p` process, so all 144
- * of them blew the route's 10s abort and returned nothing. Each is a POST, and
- * web/src/api/client.ts prioritises non-GETs, so those ten-second no-ops took all
- * SIX of the browser's connection slots: 65 calls in 135s, max concurrency exactly
- * 6, and `[api] fetch queue backing up` four times. The visible symptom was not
- * "suggestions are wrong" — it was the folder picker's own GETs
- * (`/api/sessions/working-dirs`, `/api/sessions/list-dirs`) starving behind them.
+ * Why this spec exists: without the opt-in gate, typing one sentence into the draft
+ * composer fires the parse on TWO schedules at once: an EAGER call every 900ms while
+ * the keys are still moving, plus a TRAILING call 350ms after each pause, and neither
+ * cancels the previous one. On a `claude_cli` fast_model every call spawns a whole
+ * `claude -p` process, which can exceed the route's 10s abort and return nothing.
+ * Each is a POST, and web/src/api/client.ts prioritises non-GETs, so those
+ * ten-second no-ops can take all SIX of the browser's connection slots and log
+ * `[api] fetch queue backing up`. The visible symptom is not "suggestions are
+ * wrong": it is the folder picker's own GETs (`/api/sessions/working-dirs`,
+ * `/api/sessions/list-dirs`) starving behind them.
  *
  * So the claim under test is a NETWORK claim, not a rendering one, and the four
  * scenarios are the four ways the old code reached the wire:
- *   1. typing (both schedules — bursts separated by pauses long enough that the
+ *   1. typing (both schedules: bursts separated by pauses long enough that the
  *      eager throttle AND the trailing debounce would each have fired);
  *   2. MOUNTING with text nobody just typed (the old comment claimed "text can only
  *      appear by typing"; the composer RESTORES a persisted draft, so a panel

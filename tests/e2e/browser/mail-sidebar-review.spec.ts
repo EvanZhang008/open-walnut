@@ -301,9 +301,9 @@ test('F1 F6 F15: All Drafts, its badge and its header say the same number', asyn
   await expect(smartRow(page, 'drafts')).toBeVisible({ timeout: 90_000 })
 
   // STATE A: nothing written in this console, three drafts in the two providers' own Drafts folders.
-  // The BADGE is the first section, which is empty here, so there is no badge: it printed the provider
-  // folders' declared sizes, and those count drafts the cache cannot list (51 above the words "No
-  // drafts." on the real install). The HEADER counts every row under it, which is three.
+  // The BADGE is the first section, which is empty here, so there is no badge. It must not print the
+  // provider folders' declared sizes: those count drafts the cache cannot list, so a number could sit
+  // above the words "No drafts." The HEADER counts every row under it, which is three.
   const badge = smartRow(page, 'drafts').getByTestId('mail-smart-unread')
   await expect(badge).toHaveCount(0, { timeout: 60_000 })
   const harbourRow = page.locator(`[data-testid="mail-drafts-row"][data-account-id="${HARBOUR}"]`)

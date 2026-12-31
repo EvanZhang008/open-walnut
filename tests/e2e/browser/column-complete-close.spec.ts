@@ -3,9 +3,8 @@
  * in one frame like every column close, session-columns-motion.ts, and the neighbours take the
  * width), and an Undo puts the task's phase and the column back where they were.
  *
- * The person used to complete the task and then click × on the same column. They also sometimes
- * want to look at a column after they shut it, so the close is not silent: the toast says how to
- * take it back.
+ * Closing with the completion saves a separate click on × in the same column. A closed column may
+ * still be needed, so the close is not silent: the toast says how to take it back.
  *
  * Real UI throughout (the fixture's three long-transcript columns, the real ring, the real
  * toast). Two things are injected, both on the test side: the server refusing a completion (the

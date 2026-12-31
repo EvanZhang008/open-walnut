@@ -1,6 +1,6 @@
 /**
- * The cards of one thread over several turns of a live session, as they stand while the page stays open
- * (2026-12-23, a check on made-up data): a card with a newer one below keeps its own line and says no state
+ * The cards of one thread over several turns of a live session, as they stand while the page stays open:
+ * a card with a newer one below keeps its own line and says no state
  * of now, the same words said twice are on the thread for both cards, and a decision stored before the turn's
  * end can be answered at once.
  * A real mock session writes every reply, so rows go from streaming to saved as in use.
@@ -115,9 +115,9 @@ test('a decision in a reply the stop check held offers its choices while the tur
   expect(await stateOf(taskId), 'the turn end writes no second decision').toEqual([[id, 'needs']])
 })
 
-// 2026-12-29, the user's own page: the next reply began with a card of the thread, his choices left the card he read (233 px), and
-// what he chose came once that reply was filed (223 px back).
-for (const where of ['at the end of the chat', 'reading up in it'] as const) test(`he answers a decision in the chat, ${where}: its choices stay on the card he answered till the next reply is filed, and nothing he reads moves`, async ({ page }) => {
+// A next reply that begins with a card of the same thread must not take the choices off the answered card before that reply is filed:
+// the card would shrink and then grow again when the chosen answer appears, and the text being read would jump twice.
+for (const where of ['at the end of the chat', 'reading up in it'] as const) test(`a decision answered in the chat, ${where}: its choices stay on the answered card till the next reply is filed, and nothing being read moves`, async ({ page }) => {
   test.setTimeout(300_000)
   const reads = where === 'reading up in it', gate = reads ? 'u' : 't', ask = `Which day do we plant the ${reads ? 'late' : 'early'} tulips?`
   const { cards, open, say, panel } = await gardenChat(page, where === 'reading up in it' ? 'Tulips up' : 'Tulips')

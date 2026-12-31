@@ -2,18 +2,15 @@
  * "Fix Walnut" → the launch must follow the SAME launcher settings as a regular
  * quick session.
  *
- * Reported bug (2026-07-30): the entry point hardcoded pinTier:'focus' and always
- * reset the model to Auto, ignoring the launcher default and the checkout dir's
- * remembered model — unlike every other quick-session launch. It skips the path
- * picker, so it must seed the launcher defaults itself (freshLauncherMeta +
- * per-dir launch memory). This REPLACES the earlier contract that pinned repairs
- * to Focus unconditionally — user direction.
+ * The entry point must not hardcode pinTier:'focus' or reset the model to Auto:
+ * that would ignore the launcher default and the checkout dir's remembered model,
+ * unlike every other quick-session launch. It skips the path picker, so it must
+ * seed the launcher defaults itself (freshLauncherMeta + per-dir launch memory).
+ * Repairs have no tier rule of their own, so they stay consistent with other launches.
  *
- * The SURFACE moved (P1 of "remove the main agent"): the chat spot is now the Ask
- * Walnut slot, so "Fix Walnut" is a row in that slot's ≡ drawer and it opens a
- * pre-armed DRAFT COLUMN instead of the old chat-anchored `.quick-start-bar`.
- * Everything this spec pins is unchanged — the payload (intent + launcher tier)
- * and where the task lands — so only the two chrome locators moved.
+ * The chat spot is the Ask Walnut slot, so "Fix Walnut" is a row in that slot's
+ * ≡ drawer and it opens a pre-armed DRAFT COLUMN. This spec pins the payload
+ * (intent + launcher tier) and where the task lands.
  *
  * Drives the real UI (≡ → row click → type → Enter) and asserts on the
  * quick-start payload + the focus API (the same source the tiers render from).
@@ -26,11 +23,11 @@ import { expectTaskInTier } from './draft-outcome-helpers'
 const API = `http://localhost:${process.env.PW_TEST_PORT ?? 3457}`
 
 test('fix walnut inherits the launcher tier instead of carrying its own', async ({ page }) => {
-  // Nothing to seed: the launcher tier is no longer sticky, so the value the
-  // repair must inherit is the plain default (DEFAULT_META.pinTier). Since
-  // 2026-09-15 that default IS Focus (the draft column lost its tier row and every
-  // new task lands there), so this assertion can no longer tell "inherited" from
-  // "hardcoded to focus" by value alone — what it still pins is that the repair
+  // Nothing to seed: the launcher tier is not sticky, so the value the repair
+  // must inherit is the plain default (DEFAULT_META.pinTier). That default is
+  // Focus (the draft column has no tier row and every new task lands there), so
+  // this assertion cannot tell "inherited" from "hardcoded to focus" by value
+  // alone. What it pins is that the repair
   // sends the launcher's meta at all (a real `pinTier`, not an omitted field the
   // server would fill with ITS default) and that the task lands where the
   // launcher's default says. The model half of the parity (folder launch memory,
@@ -52,7 +49,7 @@ test('fix walnut inherits the launcher tier instead of carrying its own', async 
   await expect(draft).toBeVisible({ timeout: 10_000 })
 
   // Capture the launch payload: the repair skips the picker, so the frontend must
-  // still send the launcher defaults with the remembered tier applied.
+  // still send the launcher defaults, including the default tier.
   const launchRequest = page.waitForRequest(req =>
     req.url().includes('/api/sessions/quick-start') && req.method() === 'POST')
 

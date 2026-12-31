@@ -1,12 +1,12 @@
 /**
  * A decision letter waits on its sender's Threads, with the letter's buttons on the card
  * (experiment letters_as_threads, src/core/human-inbox/letter-threads.ts, web/src/components/org/
- * ThreadLetterAnswer.tsx). Bug seen 2026-11-20: a decision letter showed in the user's inbox and
- * atop the VP's chat but not in the VP's Threads, so it was unclear that both were one letter.
+ * ThreadLetterAnswer.tsx). A letter shown in the inbox and atop the lead's chat must also show in
+ * the lead's Threads, so that it is clear all of them are one letter.
  *
  *  1. A lead's session sends a decision letter. On the lead's Threads (Org page) it is a thread
- *     waiting on him, with the letter's two option buttons.
- *  2. He clicks one: the card leaves his open threads, and the inbox reads the letter answered
+ *     waiting on the reader, with the letter's two option buttons.
+ *  2. A click on one: the card leaves the open threads, and the inbox reads the letter answered
  *     with that option (one decision, answered in one place).
  * The fixture is shared: this file makes its own project and tasks, and puts the flag back.
  */
@@ -79,7 +79,7 @@ test.beforeAll(async ({ request }) => {
   await post(request, '/api/sessions/quick-start', { cwd: `${fixtureRoot}/projects/walnut`, message: 'snapshot-clean-turn:Started.', taskId: ids.lead })
   await expect.poll(async () => (ids.leadSid = (await (await request.get(`/api/tasks/${ids.lead}`)).json()).task?.session_id ?? ''), { timeout: 90_000 }).not.toBe('')
   await flag(request, true)
-  // The lead's session asks him, as human_inbox_send does.
+  // The lead's session sends the letter, as human_inbox_send does.
   ids.letter = (await post<{ id: string }>(request, '/api/v1/human-inbox', {
     subject: SUBJECT, type: 'action_required', markdown: 'The paths are dry now; the gate needs one more coat first.',
     actions: [{ id: 'open', label: 'Open it' }, { id: 'closed', label: 'Keep it closed' }],
@@ -104,7 +104,7 @@ test('the letter waits on the lead\'s Threads with its buttons; a click answers 
   await loadHome(page)
   await openLead(page)
 
-  // 1. The thread card, waiting on him, with the letter's own two buttons.
+  // 1. The thread card, waiting on the reader, with the letter's own two buttons.
   const thread = card(page)
   await expect(thread).toBeVisible({ timeout: 20_000 })
   await expect(thread).toHaveAttribute('data-state', 'needs')
@@ -117,11 +117,11 @@ test('the letter waits on the lead\'s Threads with its buttons; a click answers 
   await expect(thread.getByTestId('org-thread-ack')).toHaveCount(0)
   await shot(page, '1-card')
 
-  // 2. He picks one.
+  // 2. Pick one option.
   const served = ((await (await request.get(`/api/v1/tasks/${ids.lead}/threads`)).json()) as { threads: Array<{ id: string; drawn_to?: string }> }).threads.find((t) => t.id === ids.thread)?.drawn_to
   const sent = page.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith(`/human-inbox/${ids.letter}/answer`))
   await answer.locator('[data-testid="org-answer-option"][data-value="closed"]').click()
-  // His press says how far the card before him went, so it reads the rest of its Request there.
+  // The press says how far the shown card went, so the thread reads the rest of its Request there.
   expect((await sent).postDataJSON()).toMatchObject({ actionId: 'closed', threadDrewTo: served })
   expect(served).toBeTruthy()
   await expect(card(page)).toHaveCount(0, { timeout: 20_000 })

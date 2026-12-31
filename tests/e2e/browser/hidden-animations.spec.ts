@@ -1,11 +1,10 @@
 /**
- * No animation without end runs where nobody can see it, on a page as heavy as the user's.
+ * No animation without end runs where nobody can see it, on a heavy page.
  *
- * 2026-12-13, measured on a copy of the user's data in WebKit: Home's task panel was collapsed
- * (width 0, opacity 0), and seven Working glyphs inside it went on breathing (working-pulse.css).
- * With them WebKit drew 3 to 21 frames in 4 s once the page was still, against about 240 with them
- * stopped, while the main thread sat free: every click's answer waited for a frame that came every
- * 200 to 1,300 ms. An animation that runs on is paid for in every frame, seen or not.
+ * When Home's task panel is collapsed (width 0, opacity 0), Working glyphs inside it can go on
+ * breathing (working-pulse.css) unless they are held. In WebKit a few such glyphs cut the frame rate
+ * of a still page to a small fraction of normal while the main thread sits free, so every click's
+ * answer waits for a late frame. An animation that runs on is paid for in every frame, seen or not.
  *
  * The rule, read in the page: `document.getAnimations()` holds no running animation of infinite
  * iterations whose target is hidden: `checkVisibility` with opacity and visibility checked says so,
@@ -16,11 +15,10 @@
  * the panel, in Home's hidden list), so the rule is judged with members present, never on an empty
  * page. Both engines (the Mac app is WebKit: PW_WEBKIT=1 ... --project webkit).
  *
- * And a held animation stays the style's own. 2026-12-18, read in Chromium on the four working
- * chats: the hold paused and played each animation by script, and one so touched was no longer ended
- * when its rule stopped applying. A chat that stopped after Home had been away kept its glyph's
- * animation, running, on a button whose class asked for none; when it worked again the button
- * carried two. So, read in the page after every step: each CSS animation is one its element's style
+ * And a held animation stays the style's own. In Chromium, an animation paused and played by script
+ * is no longer ended when its rule stops applying. A chat that stops after Home has been away would
+ * keep its glyph's animation, running, on a button whose class asks for none; when it works again the
+ * button would carry two. So, read in the page after every step: each CSS animation is one its element's style
  * asks for, no element carries the same one twice, a stopped chat's glyph carries none and stands
  * still, a working chat's carries one. One fixed case (a stop before Home was ever away, a stop
  * after, a start), and a seeded random walk over the task panel's key, Settings and back, a chat
@@ -58,7 +56,7 @@ test.use({ viewport: { width: 1312, height: 790 } })
 test.describe.configure({ mode: 'default' })
 test.setTimeout(300_000)
 
-/** A list of the user's size; every 25th open task is pinned and has a session running a turn (its circle breathes), as seven of his did. */
+/** A long task list; every 25th open task is pinned and has a session running a turn (its circle breathes), so there are glyphs to hold. */
 function tasks(n: number): Array<Record<string, unknown>> {
   const at = new Date().toISOString()
   return Array.from({ length: n }, (_, i) => {

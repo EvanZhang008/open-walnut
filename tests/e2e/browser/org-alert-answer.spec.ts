@@ -325,9 +325,8 @@ test('a decision letter: its two actions in the row, one click answers it, the r
   const options = menu.getByTestId('org-answer-letter')
   await expect(options.getByTestId('org-answer-option')).toHaveText(['Sign it', 'Not yet'])
   // A letter's actions are the card's option rows (standard.md, the ask card's "Option": "each
-  // choice of a question, a letter's actions, a Board choice | a row of its own, full width";
-  // 1e3af48258, the user's pick of ten card designs): one under the other, in order, each as wide
-  // as the card's answer row.
+  // choice of a question, a letter's actions, a Board choice | a row of its own, full width"):
+  // one under the other, in order, each as wide as the card's answer row.
   const rows = await options.getByTestId('org-answer-option').evaluateAll((els) => els.map((e) => {
     const r = e.getBoundingClientRect()
     const line = e.closest('.ask-card-answer')?.getBoundingClientRect()

@@ -1,9 +1,9 @@
 /**
  * Home never draws nothing (web/src/pages/home-panel-flags.ts homeTaskPanelShown).
- * 2026-10-31: the user's synced prefs said the task panel, the chat, the agenda and
- * the scratchpad were all hidden; a fresh browser adopted them and showed an empty
- * Home (the task panel 0 px wide, nothing beside it). The rule is checked through the
- * real boot path: the prefs come from /api/ui-prefs, as the server serves them.
+ * Synced prefs can say that the task panel, the chat, the agenda and the scratchpad are
+ * all hidden. A fresh browser adopts them, so without this rule Home would be empty (the
+ * task panel 0 px wide, nothing beside it). The rule is checked through the real boot
+ * path: the prefs come from /api/ui-prefs, as the server serves them.
  */
 import { test, expect } from './shortcut-test-fixture'
 import type { Page } from '@playwright/test'
@@ -49,7 +49,7 @@ test.describe('Home never draws nothing', () => {
     await page.goto('/')
     await expectPanelShown(page)
     // Drawn because Home is empty, never because the flag changed: hidden stays hidden until the
-    // person opens it (2026-12-14, home-panel-flags.ts TASK_PANEL_ASKS).
+    // person opens it (home-panel-flags.ts TASK_PANEL_ASKS).
     await expect(taskToggle(page)).toHaveAttribute('aria-expanded', 'false')
     expect(await page.evaluate(() => localStorage.getItem('open-walnut-home-todo-visible'))).toBe('false')
 

@@ -1,10 +1,10 @@
 /**
  * What agent-awake.ts relies on, in Chromium itself: a page Chrome counts as hidden (a background
- * tab here, a covered agent window in the person's Chrome) never loads a video made from a file
+ * tab here, a covered agent window in a desktop Chrome) never loads a video made from a file
  * (readyState stays 0) and runs no animation frame; once the debugger sets
  * Emulation.setFocusEmulationEnabled on it, the page counts as on screen, the video loads and frames
- * run. 2026-11-17: a site's video upload in the user's covered agent window
- * sat at "Uploading" for good. If a Chromium update stops this working, this fails first.
+ * run. Without it, a site that previews a video before sending it never finishes the upload in a
+ * covered agent window. If a Chromium update stops this working, this fails first.
  *
  * Chromium is driven over raw CDP, not through Playwright: Playwright turns focus emulation on for
  * every page it drives, so through it a background tab never counts as hidden.

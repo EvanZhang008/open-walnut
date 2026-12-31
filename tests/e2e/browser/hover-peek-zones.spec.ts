@@ -3,9 +3,9 @@
  * side list of tasks (`data-peek-zone`: Home's task panel), never in a header there
  * (utils/truncation-peek-find.ts peekAllowed). Everywhere else, other text in the zone included (a
  * project head, a line that is no task's row), nothing opens: the cut text shows its full text as a
- * native tooltip. Until 2026-11-23 text also widened on the Org page head, where it was not wanted, and
- * on a question card, where it opened down over the reply box. Since 2026-11-24 only task titles in the
- * task panel widen. The zone list itself: tests/web/truncation-peek-zones.test.ts.
+ * native tooltip. The Org page head stays still under the pointer, and a question card must not open
+ * down over its reply box, so only task titles in the task panel widen. The zone list itself:
+ * tests/web/truncation-peek-zones.test.ts.
  */
 import { expect, test, type Page } from '@playwright/test'
 import { loadHome } from './draft-helpers'
@@ -67,9 +67,9 @@ test('cut text widens only on a task row in the Home task panel; a project head 
   await probe(page, 'probe-page-card', 'probe-card-head', 'body', 280)
   await probe(page, 'probe-page-fit', 'probe-strip', 'body', 320)
   await page.locator('#probe-page-fit').evaluate((el) => el.setAttribute('data-fit-header', ''))
-  // A question card outside the task panel (a session's ask, the user's 2026-11-23 screenshot) and
-  // one inside it (Home's ask card): a card with a box to type in, which opens in neither
-  // (2026-11-24; tests/e2e/browser/ask-card-no-peek.spec.ts walks the real one).
+  // A question card outside the task panel (a session's ask) and one inside it (Home's ask card):
+  // a card with a box to type in, which opens in neither, so it never covers that box
+  // (tests/e2e/browser/ask-card-no-peek.spec.ts walks the real one).
   await probe(page, 'probe-page-ask', 'probe-ask', 'body', 360)
   await probe(page, 'probe-zone-ask', 'probe-ask', '.todo-panel', 560)
   for (const id of ['probe-page-ask', 'probe-zone-ask']) {
@@ -126,7 +126,7 @@ test('the real pages: hovering every cut text outside the task panel opens nothi
   }
   await page.locator('.main-page-session-column .session-panel-header').first().evaluate((el) => { (el as HTMLElement).style.width = '260px' })
   let hovered = await hoverEveryCutText('Home with a session head at 260 px')
-  // The Org page head the user showed, narrowed until its line of facts cuts.
+  // The Org page head, narrowed until its line of facts cuts.
   await openOrg(page)
   await page.locator('.org-list').evaluate((el) => { (el as HTMLElement).style.width = '200px' })
   const detail = page.locator('.org-detail-head').first()
@@ -136,9 +136,9 @@ test('the real pages: hovering every cut text outside the task panel opens nothi
   expect(hovered, 'some real text was cut and hovered').toBeGreaterThan(0)
 })
 
-// 2026-11-23, a recording at 1280: with a task's right-click menu open, a cut task title beside it
-// opened its peek in the top layer, over the menu's Pin to. While any menu, popover or dialog shows,
-// nothing peeks (utils/truncation-peek-find.ts overlayShowing); once it closes the same line peeks.
+// A peek opens in the top layer, so beside an open right-click menu it would cover the menu's items
+// (Pin to, at a 1280 px wide window). While any menu, popover or dialog shows, nothing peeks
+// (utils/truncation-peek-find.ts overlayShowing); once it closes the same line peeks.
 test('in the task panel nothing peeks while a menu or a popover is open over it', async ({ page }) => {
   await isolateUiPrefs(page)
   await page.setViewportSize({ width: 1280, height: 900 })
