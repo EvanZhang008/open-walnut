@@ -7617,7 +7617,7 @@ const { SESSION_IDLE_WARNING_MS, SESSION_IDLE_KILL_MS, SESSION_SCAN_INTERVAL_MS,
 const podQuiet = createDaemonPodQuiet({ daemonEnv, HOME_DIR, sessions, assembleSessionSnapshot, deriveSessionProtection, commandsRunning: () => hostExec.running(),
   acpRunning: () => [...acp.workers.values()].filter((e) => e.state === 'running').length,
   readPrograms: (script) => new Promise((resolve) => { childUse.execFile('/bin/sh', ['-c', script], { encoding: 'utf-8', timeout: 15_000 }, (error, stdout) => resolve(error ? null : String(stdout))) }),
-  setInterval, logMsg })
+  setInterval, logMsg, noteDiskWrite: options.noteDiskWrite })
 
 // ── Cleanup ──
 /** `registrySaved`: the stop wrote the registry just before (stopDaemon). */

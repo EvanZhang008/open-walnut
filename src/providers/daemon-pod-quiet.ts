@@ -47,6 +47,8 @@ export interface DaemonPodQuietDeps<W extends object> {
   logMsg: DaemonLog
   now?: () => number
   quietFile?: string
+  /** The disk-write ledger of the server this runtime is in; a program of its own keeps none. */
+  noteDiskWrite?: (file: string, bytes: number) => void
 }
 
 /** Why this session is at work, or null: it rests. */
@@ -134,7 +136,11 @@ export function createDaemonPodQuiet<W extends object>(deps: DaemonPodQuietDeps<
     if (programs.seen === null) { programs = null; busy('its programs could not be listed'); return }
     if (programs.seen) { busy(programs.seen); return }
     quietSince ??= at
-    try { fs.writeFileSync(quietFile, `${new Date(quietSince).toISOString()}\n`, { mode: 0o644 }) } catch { /* unsaid is at work */ }
+    const since = `${new Date(quietSince).toISOString()}\n`
+    try {
+      fs.writeFileSync(quietFile, since, { mode: 0o644 })
+      deps.noteDiskWrite?.(quietFile, since.length)
+    } catch { /* unsaid is at work */ }
     if (said !== 'quiet') { said = 'quiet'; logMsg('info', 'pod quiet: nothing runs', {}) }
   }
 
