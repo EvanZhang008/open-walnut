@@ -112,8 +112,8 @@ function finishedAfter(a: SinceAnswer | undefined, s: string): boolean {
 export function answeredSince(t: AnsweredSinceThread, held?: SinceMessage): boolean {
   if (!t.state || !ANSWERED_SINCE_STATES.has(t.state)) return false;
   const s = nodeSummaryAt(t);
-  // A plain reaction ("ok, thanks") or a letter's message asks nothing (asksAnswer): his reaction to
-  // the answer leaves it answered, so the close that needs it can follow (thread-owed.ts).
+  // A message the agent marked as asking nothing, or a letter's, asks nothing (asksAnswer): it leaves
+  // the answer answered, so the close that needs it can follow (thread-owed.ts).
   if (!s || t.messages.some((m) => asksAnswer(m) && reachedAt(m) > s)) return false;
   return !held || pastHeld(t, held, s);
 }

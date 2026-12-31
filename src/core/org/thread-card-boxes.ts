@@ -24,7 +24,7 @@
  * Open boxes are oldest first. "No answer yet" is drawn only for what the server says still asks the
  * node for an answer (cardView `asks`: in its `waiting`, and asking one, asksAnswer; review round 2,
  * R2-1). Behind the one "Earlier · N" row goes what he already read (the server's `known`) and his
- * messages that wait for nothing (a plain "ok, thanks", an old question the summary answered since):
+ * messages that wait for nothing (one the agent marked as asking nothing, an old question the summary answered since):
  * nothing there is his to acknowledge. The summary a newer one replaced (`history`, the node's earlier
  * update) is never a part of a box: a box draws only his messages, one answer, its keys and its time
  * line (2026-12-05, one reply is one thing, point 7). The earlier note a write carried is never a box

@@ -308,14 +308,15 @@ describe('acts: the one way a reply is read', () => {
       }, M, 30).file
       expect(acts(f)).toEqual({ [ANSWER]: null, [UPDATE]: null })
     })
-    it('an ok typed in one box reads that box alone, and only what it said then', () => {
-      const ok = (f: ThreadsFile, re: string, seenAt: number) => write(f, (x) => {
-        const t = get(x, T), next = { ...t, messages: [...t.messages, msg('tm-g00092', 30, 'ok, thanks', { re, inBox: true, notLive: true, readsNothing: true } as Partial<ThreadMessage>)] }
+    it('an ok typed in one box reads as any words typed there', () => {
+      const typed = (text: string) => (f: ThreadsFile, re: string, seenAt: number) => write(f, (x) => {
+        const t = get(x, T), next = { ...t, messages: [...t.messages, msg('tm-g00092', 30, text, { re, inBox: true, notLive: true, readsNothing: true } as Partial<ThreadMessage>)] }
         return put(x, boxFollowUpOn(next, { id: re, at: at(seenAt) }, at(30), new Set()))
       }, M, 30).file
-      expect(acts(ok(card(), Q, 5))).toEqual({ [ANSWER]: 'reaction', [UPDATE]: null })
+      const ok = typed('ok, thanks')
+      expect(acts(ok(card(), Q, 5))).toEqual(acts(typed('Which wall?')(card(), Q, 5)))
       const f = write(card(), (x) => put(x, withAnswer(get(x, T), [Q], 'By the pond, not the wall.', 9)), M, 9).file
-      expect(acts(ok(f, Q, 5))).toMatchObject({ 'By the pond, not the wall.': null, [UPDATE]: null })
+      expect(acts(ok(f, Q, 5))).toEqual(acts(typed('Which wall?')(f, Q, 5)))
     })
     it('an update the newest words carry as their earlier note is his to read too', () => {
       const f = write(card(), (x) => put(x, { ...get(x, T), reply: 'Looking at the soil now.', replyAt: at(8), replyEarlier: UPDATE } as OrgThread), M, 8).file
@@ -348,8 +349,9 @@ describe('his reaction and a shared reply', () => {
     return write(f, (x) => put(x, answeredOn(withAnswer(get(x, 'th-gggggg000001'), ['tm-i00001'], 'Yes, plant before the ground freezes.', 5))), M, 5).file
   }
 
-  it.each([['on its card', { via: 'follow-up' }, { at: at(9), how: 'reaction' }, 'done'], ['in the chat, where the agent names what he answered', {}, undefined, 'fyi']] as const)('"ok, thanks" %s opens no round, and reads the reply it reacts to only on the card', (_where, extra, acted, status) => {
-    const r = write(answered(), (x) => put(x, { ...get(x, 'th-gggggg000001'), messages: [...get(x, 'th-gggggg000001').messages, msg('tm-i00002', 9, 'ok, thanks', extra)] }), M, 9)
+  // His act is the mark an older release stored on such a message (act: true); his words alone are a message as any other.
+  it.each([['on its card', { via: 'follow-up' }, { at: at(9), how: 'reaction' }, 'done'], ['in the chat, where the agent names what he answered', {}, undefined, 'fyi']] as const)('"ok, thanks" marked as his act %s opens no round, and reads the reply it reacts to only on the card', (_where, extra, acted, status) => {
+    const r = write(answered(), (x) => put(x, { ...get(x, 'th-gggggg000001'), messages: [...get(x, 'th-gggggg000001').messages, msg('tm-i00002', 9, 'ok, thanks', { ...extra, act: true } as Partial<ThreadMessage>)] }), M, 9)
     const t = get(r.file, 'th-gggggg000001')
     expect(t.messages[1]!.req).toBeUndefined()
     expect(t.messages[1]!.reactsTo).toEqual({ req: 1 })
@@ -360,9 +362,11 @@ describe('his reaction and a shared reply', () => {
     expect(r.marks.req).toBe(2)
   })
 
-  it('"ok" with a picture, or before any reply, is a request', () => {
+  it('"ok, thanks" with no mark, "ok" with a picture, or before any reply, is a request', () => {
     const f = write(file([]), (x) => put(x, thread('th-gggggg000002', 1, [msg('tm-i00003', 1, 'ok')]))).file
     expect(get(f, 'th-gggggg000002').messages[0]!.req).toBe(1)
+    const thanks = write(answered(), (x) => put(x, { ...get(x, 'th-gggggg000001'), messages: [...get(x, 'th-gggggg000001').messages, msg('tm-i00002', 9, 'ok, thanks')] }), M, 9).file
+    expect(get(thanks, 'th-gggggg000001').messages[1]!.req).toBe(2)
     const g = write(answered(), (x) => put(x, { ...get(x, 'th-gggggg000001'), messages: [...get(x, 'th-gggggg000001').messages, msg('tm-i00004', 9, 'ok', { images: ['/pics/bed.png'] })] }), M, 9).file
     expect(get(g, 'th-gggggg000001').messages[1]!.req).toBe(2)
   })
@@ -399,7 +403,7 @@ describe('review round 1: the cases a diff got wrong', () => {
 
   it.each([
     ['his Acknowledge', (f: ThreadsFile) => write(f, (x) => put(x, { ...get(x, T), messages: get(x, T).messages.map((m) => ({ ...m, readAt: at(30) })) }), M, 30, { thread: T, seen: [{ id: 'tm-j00001', at: at(25) }] })],
-    ['his "ok, thanks" on the card', (f: ThreadsFile) => write(f, (x) => put(x, { ...get(x, T), messages: [...get(x, T).messages, msg('tm-j00030', 30, 'ok thanks', { via: 'follow-up' })] }), M, 30)],
+    ['his "ok, thanks" on the card, marked as his act', (f: ThreadsFile) => write(f, (x) => put(x, { ...get(x, T), messages: [...get(x, T).messages, msg('tm-j00030', 30, 'ok thanks', { via: 'follow-up', act: true } as Partial<ThreadMessage>)] }), M, 30)],
   ])('%s reads the news but never a decision still waiting (finding 2)', (_, press) => {
     let f = write(asked(), (x) => put(x, withAnswer(get(x, T), ['tm-j00001'], 'They are still green: give them time.', 5, { sid: 's-1' } as never)), M, 5).file
     f = write(f, (x) => needs(x, 'ak-0000000013'), M, 25).file
@@ -450,7 +454,8 @@ describe('review round 1: the cases a diff got wrong', () => {
     // A thread of question, answer, "ok, thanks": 100 times the messages is about 100 times the work, never 10,000.
     const oldThread = (n: number) => {
       const messages: ThreadMessage[] = []
-      for (let i = 0; i < n; i++) messages.push(msg(`tm-${(0x100000 + i).toString(16)}`, i, i % 2 ? 'ok, thanks' : `Row ${i}: water it?`, i % 2 ? {} : { answer: { text: `Row ${i}: yes, a little.`, at: at(i + 0.5) } }))
+      // Each thanks carries the act mark an older release stored, so it opens no Request.
+      for (let i = 0; i < n; i++) messages.push(msg(`tm-${(0x100000 + i).toString(16)}`, i, i % 2 ? 'ok, thanks' : `Row ${i}: water it?`, i % 2 ? { act: true } as Partial<ThreadMessage> : { answer: { text: `Row ${i}: yes, a little.`, at: at(i + 0.5) } }))
       return thread('th-hhhhhh000002', 0, messages)
     }
     const small = oldThread(40)

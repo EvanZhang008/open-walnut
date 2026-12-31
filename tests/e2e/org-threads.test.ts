@@ -277,7 +277,7 @@ describe('Org Threads', () => {
     expect((await patch(first.id, { title: 'x', merge_into: 'th-ffffffffffff' })).status).toBe(400)
   })
 
-  it('the lead\'s chat reply lands under his message when its turn ends; it cannot close it until he reacts', async () => {
+  it('the lead\'s chat reply lands under his message when its turn ends; it cannot close it until he says it is done', async () => {
     const ask = 'what is the small model?'
     await typeIntoChat(LEAD_SID, ask)
     const t = (await takeFromChat(ask, 'Small model')).thread
@@ -302,9 +302,9 @@ describe('Org Threads', () => {
     expect((await threads()).find((x) => x.id === t.id)?.closed).toBeUndefined()
     // His words asking to close it ride the route: a quote he never wrote is refused.
     expect((await patch(t.id, { close: 'acked', user_words: 'please close this thread', latest: 'Small model: the fast model in the local config.' }, LEAD_SID)).status).toBe(409)
-    // He reacts in the thread: now the lead may close it.
-    await typeIntoChat(LEAD_SID, 'ok, thanks', t.id)
-    const closed = await patch(t.id, { close: 'acked', latest: 'Small model: the fast model in the local config.' }, LEAD_SID)
+    // He says in the thread it is done: now the lead may close it on his words. A thanks alone is words like any, which the lead answers or reacts to.
+    await typeIntoChat(LEAD_SID, 'thanks, that is all I needed', t.id)
+    const closed = await patch(t.id, { close: 'acked', user_words: 'thanks, that is all I needed', latest: 'Small model: the fast model in the local config.' }, LEAD_SID)
     expect(closed.status, await closed.clone().text()).toBe(200)
   })
 

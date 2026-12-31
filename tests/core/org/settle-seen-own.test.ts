@@ -20,7 +20,8 @@ const SID = 'sess-orchard-1'
 function asked(then: 'other_card' | 'ok_on_card' | 'seen_mark' | 'nothing', thread: Partial<OrgThread> = {}): { file: ThreadsFile; id: string } {
   const one = fileMessage(emptyThreads(TASK), { text: 'When should the apple trees be pruned?', via: 'chat', sid: SID, at: at(0), newThreadId: 'th-prune01' })
   const q = one.thread.messages[0]
-  const okWords = { id: 'm-ok-1', text: 'ok thanks', via: 'follow-up' as const, sid: SID, at: at(10) }
+  // His ok, which the agent marked as asking nothing (its emoji on it): only the agent says what his words were.
+  const okWords = { id: 'm-ok-1', text: 'ok thanks', via: 'follow-up' as const, sid: SID, at: at(10), asksNothing: { by: `task:${TASK}`, at: at(10.5) } }
   const answered: OrgThread = {
     ...one.thread, state: 'answered', reply: 'Prune in late winter, before the buds open.', replyAt: at(1.2), lineReplyAt: at(1.2), reply_by: `task:${TASK}`,
     messages: [{ ...q, ...(then === 'ok_on_card' ? { readAt: at(10) } : {}), answer: { text: 'Late winter, while the trees are dormant.', at: at(1), sid: SID } }, ...(then === 'ok_on_card' ? [okWords] : [])],

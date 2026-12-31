@@ -85,7 +85,7 @@ const PAIRING: Record<string, Record<string, string>> = {
   turnMessages: {
     'src/core/org/card-line-below.ts > linesForBelow': 'his messages of the turn on a card another task holds, read with sawMessage as the writer\'s own card reads them',
     'src/core/org/reply-card.ts > applyReplyCards': 'his messages of the turn a line with request="#57" is read by, with sawMessage: one still queued is none',
-    'src/core/org/reply-card.ts > writeCards x2': 'his messages of the turn that go in one Request, and whether it read a question of his there before its lines are written (readHis), read with sawMessage',
+    'src/core/org/reply-card.ts > writeCards x3': 'his messages of the turn that go in one Request, whether it read a question of his there before its lines are written (readHis), and those still waiting under a line that said done with no words (bareDone), read with sawMessage',
     'src/core/org/reply-card-lines.ts > cardLines': 'the messages a hand-off line answers, read with sawMessage',
     'src/core/org/reply-part-answers.ts > partAnswers': 'the messages a part is filed under, with the saw predicate its caller hands it',
     'src/core/org/reply-part-answers.ts > outsideAnswer': 'the messages the words outside every card are filed under, with the saw predicate its caller hands it (sawMessage)',

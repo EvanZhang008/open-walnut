@@ -126,14 +126,14 @@ describe('nothing he never read waits behind Earlier', () => {
   const reactions = (extra: Partial<T> = {}) => thread({
     messages: [
       msg('tm-0001c1', 50, 'Which hinge for the gate?', { text: 'The heavy strap hinge.', minAgo: 49 }, { readAt: at(48) }),
-      msg('tm-0001c2', 45, 'ok, thanks'),
+      msg('tm-0001c2', 45, 'ok, thanks', undefined, { asksNothing: { by: 'task:gate', at: at(44) } }),
       msg('tm-0001c3', 40, 'And the paint?', { text: 'Oil paint, two coats.', minAgo: 39 }, { readAt: at(38) }),
-      msg('tm-0001c4', 30, 'great, thanks'),
+      msg('tm-0001c4', 30, 'great, thanks', undefined, { asksNothing: { by: 'task:gate', at: at(29) } }),
     ],
     ...extra,
   })
   for (const closed of [false, true]) {
-    it(`two answers read, each followed by "thanks": no open "No answer yet", both reactions behind Earlier${closed ? ' (a closed card)' : ''}`, () => {
+    it(`two answers read, each followed by a "thanks" the agent marked as asking nothing: no open "No answer yet", both reactions behind Earlier${closed ? ' (a closed card)' : ''}`, () => {
       const t = reactions(closed ? { closed: { how: 'acked', at: at(20), by: 'human' } } : {})
       const b = boxesOf(t)
       expect(b.open.filter((x) => x.kind === 'waiting')).toEqual([])

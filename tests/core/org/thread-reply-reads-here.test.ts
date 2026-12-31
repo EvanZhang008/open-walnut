@@ -142,10 +142,10 @@ describe.each([['the JSON files', false], ['the Threads database', true]] as con
     expect(await acts(x.id, x.asked)).toEqual([[ANSWER, 'reply'], [UPDATE, 'reply']])
   })
 
-  it('his thanks typed there reads the one he thanks for', async () => {
+  it('his thanks typed there reads as any words do: the one he answers and what stood before it', async () => {
     const x = await answerThenUpdate()
     await hisWords(x.id, 'ok, thanks', x.asked, x.update.at)
-    expect(await acts(x.id, x.asked)).toEqual([[ANSWER, undefined], [UPDATE, 'reaction']])
+    expect(await acts(x.id, x.asked)).toEqual([[ANSWER, 'reply'], [UPDATE, 'reply']])
   })
 
   it('words that say only their box read what that Request said by then', async () => {

@@ -20,7 +20,7 @@
  *    waits" reminder never ended (2026-12-20: three messages of one minute, merged in, held by a
  *    working line, answered item by item two days later). A message holding holding words is NOT owed here: it keeps
  *    the old rule (thread-answer-facts.ts mayFillHeld; review round 3, M1/S1: answering q2 does not
- *    fill q1's promise). A letter keeps its letter's answer, and neither a plain reaction nor his
+ *    fill q1's promise). A letter keeps its letter's answer, and neither a message marked as asking nothing nor his
  *    choice on a decision asks for an answer (only a choice or a close answers a decision).
  *
  * The doors that write a full answer for a thread ask here (tests/core/org/answer-earlier-guard.test.ts):
@@ -65,7 +65,7 @@ export function lastFullAt(t: OwedThread): string {
 }
 
 /**
- * His message asks for an answer of its own: not a letter's, not a plain reaction or a reaction to a
+ * His message asks for an answer of its own: not a letter's, not one marked as asking nothing or a reaction to a
  * message, not his choice on a decision (`answers`, or `chose` when a Follow up filed it with no ask
  * id: the choice answered it, review r1, m1), not a dropped delivery. The filter of owedPlain and of
  * reply-part.ts heldFills. Pure.

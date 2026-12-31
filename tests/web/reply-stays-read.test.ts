@@ -2,8 +2,8 @@
  * A message that got a Reply is read for good: a Reply from any box of a card drawn as Requests, sent as the page names it
  * (box-reply-ref.ts boxReplyRef) and filed by the store, leaves that message no longer asking once the page is opened
  * anew, because the read state must come from the store and "Needs you" must not return after a reload. A Reply with words
- * of its own reads the whole Request it was typed in, a short "ok, thanks" that message alone; every other message stays
- * unread. Made-up garden threads, on a temp home.
+ * of its own reads the whole Request it was typed in, and a short "ok, thanks" is words as any (no list says what a thanks
+ * is); every other message stays unread. Made-up garden threads, on a temp home.
  */
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import fsp from 'node:fs/promises'
@@ -90,7 +90,7 @@ describe.each(['And how deep is it?', THANKS])('his Reply "%s"', (words) => {
       closeThreadsDb()
       const after = await read(id)
       expect(after.messages.filter((m) => m.text === words)).toHaveLength(1)
-      const its = words === THANKS ? [his] : shape.flatMap((_s, k) => { const all = repliesOf(before.messages[k]!).map((r) => r.text); return all.includes(his) ? all : [] })
+      const its = shape.flatMap((_s, k) => { const all = repliesOf(before.messages[k]!).map((r) => r.text); return all.includes(his) ? all : [] })
       expect(asking(after), `replied to ${his}`).toEqual(asking(before).filter((x) => !its.includes(x)))
     }
     expect(tried).toBeGreaterThan(0)

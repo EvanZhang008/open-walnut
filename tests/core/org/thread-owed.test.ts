@@ -131,12 +131,14 @@ describe('the one rule still refuses what is really owed or his', () => {
     expect(finishedCloseRefusal(t)!.message).toMatch(/tm-0c0c0c000006 .*only your holding words/);
   });
 
-  it('a question with nothing after it: owed; a plain thanks asks nothing', () => {
+  it('a question with nothing after it: owed; a thanks asks an answer as any words, unless the agent marked it as asking nothing', () => {
     const asked = thread([his('tm-0c0c0c000007', 0, 'Should the beans go in now?')], { reply: undefined, replyAt: undefined });
     expect(both(asked).refused).toBe('no_answer');
     expect(threadRow(asked).unanswered).toBe(1);
     const thanked = thread([his('tm-0c0c0c000008', 0, 'Where do the peas go?', {}), his('tm-0c0c0c000009', 400, 'ok, thanks')]);
-    expect(both(thanked)).toEqual({ read: { state: 'answered', unanswered: 0 }, refused: null });
+    expect(both(thanked)).toEqual({ read: { state: 'answered', unanswered: 1 }, refused: 'no_answer' });
+    const marked = thread([his('tm-0c0c0c000008', 0, 'Where do the peas go?', {}), { ...his('tm-0c0c0c000009', 400, 'ok, thanks'), asksNothing: { by: 'task:node-1', at: at(410) } }]);
+    expect(both(marked)).toEqual({ read: { state: 'answered', unanswered: 0 }, refused: null });
   });
 
   it('in needs it waits on his decision, read as needs too', () => {

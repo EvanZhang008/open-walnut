@@ -19,8 +19,8 @@
  *  - mayFillHeld: the one rule for what may take a holding answer's place, read from the thread itself:
  *    never while a newer message of his there still waits for its own
  *    answer, except one held by the very same words (one part held them together, so one result fills
- *    them together). A plain reaction ("ok, thanks") is no question that waits.
- *  - asksAnswer: a message of his that asks for an answer at all: not a letter's, not a plain reaction
+ *    them together). A message the agent marked as asking nothing is no question that waits.
+ *  - asksAnswer: a message of his that asks for an answer at all: not a letter's, not one marked as asking nothing
  *    (the fill rule above and the status answer's answered check, status-thread-line.ts answerInReply).
  *  - answerForHim: the answer has words for him to read: written as a reply's part (with the switch
  *    on, so older answers never count), not a hand-off row, and not bare holding words.
@@ -33,14 +33,13 @@
  *  - unreadReplyOf: an exchange holds such words under his typed message and he has not read them.
  *  - heldForHisAct: holding words with real words, read only by his own act on their box.
  */
-import { readsAsPlainReaction } from './plain-reaction.js';
 import { keptReadsSwitch } from './thread-kept.js';
 import { ownResult, type ThreadWordsOver } from './thread-words-over.js';
 import { markedAnswer, answerTo } from './thread-said.js';
 
 interface WithAnswer { answer?: { interim?: boolean; part?: boolean } }
 /** A message of his as the fill rule reads it. */
-interface HisMessage { id: string; at: string; via?: string; text?: string; act?: boolean; answer?: { interim?: boolean; part?: boolean; at?: string; text?: string } }
+interface HisMessage { id: string; at: string; via?: string; text?: string; act?: boolean; asksNothing?: unknown; answer?: { interim?: boolean; part?: boolean; at?: string; text?: string } }
 
 /** The answer is a holding part (ThreadAnswer.interim, written only beside `part`). Pure. */
 export function isInterim(x: WithAnswer): boolean {
@@ -203,7 +202,7 @@ function heldTogether(a: HisMessage, b: HisMessage): boolean {
 /**
  * May the result of the thread `t` take the place of the holding answer under `held`? Read from the
  * thread as it stands before the write, never from a set the caller builds: no newer message of his
- * there (not a letter's, not a plain reaction) still waits for its answer (waitsForAnswer), other
+ * there (not a letter's, not one marked as asking nothing) still waits for its answer (waitsForAnswer), other
  * than one held by the same words as `held`. So a turn that answered a newer question files its words
  * under that one only, a turn whose window missed a newer question files nothing over `held`, and of
  * two questions held in different turns only the newer is filled by the next result. Pure.
@@ -429,7 +428,7 @@ export function unreadReplyOf(x: { messages: ReadonlyArray<{ via?: string; deliv
 }
 
 /**
- * `m` was filed as his act on an answered card (ThreadMessage.act, threads-model.ts actOnAnswered): the one
+ * `m` was filed as his act on an answered card (ThreadMessage.act: as an older release filed his thanks, or his Acknowledge of a decision, threads-model.ts fileMessage): the one
  * reading of his act, for the server and the card face alike. Pure.
  */
 export function actMarked(m: { act?: unknown }): boolean {
@@ -437,12 +436,11 @@ export function actMarked(m: { act?: unknown }): boolean {
 }
 
 /**
- * A message of his that asks for an answer at all: not a letter's, not his act (actMarked: his thanks or
- * receipt in any form, "ok, understood, thanks." or "makes sense" too, read by its mark first: review r33
- * r1, the card drew it as a question with no answer yet), not a plain reaction ("thanks, looks good"). Pure
- * but for the switch.
+ * A message of his that asks for an answer at all, by what is stored of it and never by its words (a short "ok" may be a thanks
+ * or a yes to an offer, and only the agent that made the offer can tell): not a letter's, not his act as older builds filed it
+ * (actMarked), and not one the agent marked as asking for nothing (asksNothing: its emoji on it, or a list by name). Pure.
  */
-export function asksAnswer(m: Pick<HisMessage, 'via' | 'text' | 'act'>): boolean {
-  return m.via !== 'letter' && !actMarked(m) && !(m.text !== undefined && readsAsPlainReaction(m.text));
+export function asksAnswer(m: Pick<HisMessage, 'via' | 'act' | 'asksNothing'>): boolean {
+  return m.via !== 'letter' && !actMarked(m) && !m.asksNothing;
 }
 

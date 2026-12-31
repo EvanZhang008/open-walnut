@@ -109,14 +109,14 @@ describe('a follow-up reads nothing before it (switch in force)', () => {
     let f = fileMessage(emptyThreads(NODE), { text: 'Which gates need new hinges?', via: 'chat', at: at(0) }).file
     const q1 = only(f).messages[0]!.id
     f = answer(f, q1, A1, 1)
-    // In the chat, past the join window: on its card, and no reading of it (the agent says that, thread-goes-on.ts).
+    // In the chat, past the join window: filed as any words are, no list of thanks joins it to the card; a1 stays an entry.
     const chat = fileMessage(f, { text: 'ok thanks', via: 'chat', at: at(10), joinRecent: 3 * 60_000 })
-    expect(chat.joined).toBe('reaction')
-    expect(chat.message.readsNothing).toBeUndefined()
-    expect(entryKeys(chat.thread)).toEqual([q1])
-    // Typed on the card (a Follow up).
+    expect(chat.joined).toBeUndefined()
+    expect(chat.thread.id).not.toBe(only(f).id)
+    expect(entryKeys(chat.file.threads.find((t) => t.id === only(f).id)!)).toEqual([q1])
+    // Typed on the card (a Follow up): marked as reading nothing for the other threads, as any words; on its own card it reads what the card showed.
     const card = fileMessage(f, { text: 'ok thanks', via: 'follow-up', at: at(10), threadId: only(f).id })
-    expect(card.message.readsNothing).toBeUndefined()
+    expect(card.message.readsNothing).toBe(true)
     expect(card.thread.messages[0]!.readAt).toBe(at(10))
     expect(entryKeys(card.thread)).toEqual([])
   })

@@ -94,9 +94,10 @@ describe('a card line is the status question\'s line, written in the reply', () 
   })
 
   it('a title and a reaction ride it as the question\'s title and seen lines: named, known, closed', () => {
-    // His ok on the fence's card: it reads the answer drawn there.
+    // His ok on the fence's card, as an older release stored it: his act on the answer, read by its mark still.
     const both = twoThreads()
-    const f = fileMessage(both, { text: 'ok, got it', via: 'follow-up', threadId: both.threads[0].id, at: at(5) }).file
+    const filed = fileMessage(both, { text: 'ok, got it', via: 'follow-up', threadId: both.threads[0].id, at: at(5) })
+    const f = { ...filed.file, threads: filed.file.threads.map((t) => (t.id === filed.thread.id ? { ...t, messages: t.messages.map((m) => (m.id === filed.message.id ? { ...m, act: true as const } : m)) } : t)) }
     const [fence, seeds] = f.threads
     const asked = viaStatusQuestion(f, (ref) => [
       `FOR_USER_THREAD: ${ref(fence.id)} | done, nothing for him | Two metres, posts are set.`,

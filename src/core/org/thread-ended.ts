@@ -8,7 +8,7 @@
  * (thread-tasks-done.ts).
  */
 import type { Task } from '../types.js';
-import { actMarked, isPlainReaction, replyUnread, type OrgThread } from './threads-model.js';
+import { actMarked, replyUnread, type OrgThread } from './threads-model.js';
 import { snoozedNow, watchedNow } from './thread-view.js';
 import { validReplies } from './thread-requests.js';
 import { wasQuestion } from './thread-requests-replies.js';
@@ -18,13 +18,12 @@ import { answeredUpTo, heldOpen } from './thread-answer-facts.js';
 import { cardSays } from './thread-said.js';
 
 /**
- * A word of his after the node's last answer on `t`, other than a bare ok or thanks. An answer is
+ * A word of his after the node's last answer on `t`, whatever it says, that nobody marked. An answer is
  * one the node gave him (its chat reply on his message, a summary it wrote itself), never a status
  * line's routine summary (`lineReplyAt` equal to `replyAt`), which rewrites the card each turn
  * whatever he asked, nor holding words (heldOpen), which leave his question open whatever the state. A card a line's words went above an unread result (thread-words-over.ts) is
- * read by that result: its own time, when it was the node's own answer. His act (actMarked:
- * a thanks or a receipt in any of its forms, "ok, understood, thanks." too) is no word left open, read by its
- * mark first; the older two-word rule stays for the rest (review r33 r1, M1: the act held the card as `word`).
+ * read by that result: its own time, when it was the node's own answer. His act as older builds filed it (actMarked)
+ * and one the agent marked as asking for nothing (`asksNothing`) are no word left open.
  */
 export function hisWordOpen(t: OrgThread): boolean {
   return hisOpenWords(t).length > 0;
@@ -38,7 +37,7 @@ export function hisOpenWords(t: OrgThread): OrgThread['messages'] {
   // before it (ownResult; a line's routine summary never does).
   const own = ownResult(t)?.at ?? '';
   const upTo = answeredUpTo(t);
-  return t.messages.filter((m) => heldOpen(t, m) || (!m.answer && m.at > upTo && m.at > own && !actMarked(m) && !isPlainReaction(m.text)));
+  return t.messages.filter((m) => heldOpen(t, m) || (!m.answer && m.at > upTo && m.at > own && !actMarked(m) && !m.asksNothing));
 }
 
 /**

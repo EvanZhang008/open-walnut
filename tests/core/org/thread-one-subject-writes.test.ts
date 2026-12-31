@@ -5,7 +5,7 @@
  * - a node's summary may name a path or a phrase from the person's message: it is written as given.
  */
 import { describe, expect, it } from 'vitest'
-import { emptyThreads, fileMessage, isPlainReaction, SAME_CONVERSATION_MS, updateThread } from '../../../src/core/org/threads-model.js'
+import { emptyThreads, fileMessage, SAME_CONVERSATION_MS, updateThread } from '../../../src/core/org/threads-model.js'
 
 const T0 = Date.UTC(2026, 0, 5, 6, 0)
 const at = (ms: number) => new Date(T0 + ms).toISOString()
@@ -18,29 +18,17 @@ function answered() {
   return { file, id: asked.thread.id }
 }
 
-describe('a bare reaction', () => {
-  it('goes under the thread of the newest answer, an hour later too', () => {
+describe('what he writes in the chat with no card named', () => {
+  it('an ok goes on no card by itself, whichever the node wrote last: it is his own message, and no card moves', () => {
     const { file, id } = answered()
-    const r = fileMessage(file, { text: 'Done', via: 'chat', at: at(60 * MIN), joinRecent: SAME_CONVERSATION_MS })
-    expect(r.created).toBe(false)
-    expect(r.thread.id).toBe(id)
-    expect(r.file.threads).toHaveLength(1)
-  })
-
-  it('goes to the thread of the newest word of the node whatever its state, and moves no state', () => {
-    const { file, id: older } = answered()
-    // A later ask, answered "on it" (working): the "ok" is about that one, not the older answered thread, which is already read.
-    const read = updateThread(file, older, { known: 'all' }, 'human', at(59 * MIN)).file
-    const asked = fileMessage(read, { text: 'also water the beds by the garden shed', via: 'chat', at: at(60 * MIN) })
+    const asked = fileMessage(file, { text: 'also water the beds by the garden shed', via: 'chat', at: at(60 * MIN) })
     const onIt = updateThread(asked.file, asked.thread.id, { state: 'working', reply: 'Watering the beds by the garden shed now: about 10 minutes.' }, NODE, at(61 * MIN)).file
-    const r = fileMessage(onIt, { text: 'ok', via: 'chat', at: at(70 * MIN), joinRecent: SAME_CONVERSATION_MS })
-    expect(r.thread.id).toBe(asked.thread.id)
-    expect(r.thread.state).toBe('working')
-    expect(r.file.threads.find((t) => t.id === older)!.state).toBe('answered')
-    // On an answered thread a plain reaction keeps it answered (and in sight until it is acknowledged).
-    const done = fileMessage(file, { text: 'thanks', via: 'chat', at: at(70 * MIN), joinRecent: SAME_CONVERSATION_MS })
-    expect(done.thread.id).toBe(older)
-    expect(done.thread.state).toBe('answered')
+    for (const [before, text] of [[file, 'Done'], [file, 'thanks'], [onIt, 'ok']] as const) {
+      const r = fileMessage(before, { text, via: 'chat', at: at(70 * MIN), joinRecent: SAME_CONVERSATION_MS })
+      expect([r.created, r.joined, r.message.act], text).toEqual([true, undefined, undefined])
+      for (const t of before.threads) expect(r.file.threads.find((x) => x.id === t.id), text).toEqual(t)
+    }
+    expect(onIt.threads.map((t) => t.id)).toContain(id)
   })
 
   it('a message with a subject of its own is still a new thread', () => {
@@ -49,18 +37,12 @@ describe('a bare reaction', () => {
     expect(r.created).toBe(true)
   })
 
-  it('with no answer to react to, it is its own thread', () => {
+  it('with no answer before it, it is its own thread too', () => {
     const asked = fileMessage(emptyThreads('n'), { text: 'where is the seed list task?', via: 'chat', at: at(0) })
     const r = fileMessage(asked.file, { text: 'thanks', via: 'chat', at: at(60 * MIN), joinRecent: SAME_CONVERSATION_MS })
     expect(r.created).toBe(true)
   })
 
-  it.each(['Done', 'ok, thanks', 'Thanks!', '\u597d\u7684', '\u6536\u5230\uff0c\u8c22\u8c22', '\ud83d\udc4d'])('reads %s as a bare reaction', (text) => {
-    expect(isPlainReaction(text)).toBe(true)
-  })
-  it.each(['Done? not yet', 'ok but why is it slow', 'thanks, now do the back side'])('reads %s as more than a reaction', (text) => {
-    expect(isPlainReaction(text)).toBe(false)
-  })
 })
 
 describe('a summary that quotes the message', () => {

@@ -545,10 +545,7 @@ export function threadHintText(s: ThreadHintState): string {
     text = s.joined === 'reopened'
       ? `a follow-up in thread ${s.threadId} ${q(s.title)}, which was closed: filed there${n}, and the thread is open again.`
       : `a follow-up in thread ${s.threadId} ${q(s.title)}, filed there${n}.${s.box ? boxWords(s.box) : ''}`;
-  } else if (s.joined === 'reaction') {
-    text = `filed under thread ${s.threadId} ${q(s.title)}${n}: a bare reaction to your newest answer there.`;
-  }
-  else if (s.created && s.branchedOut) {
+  } else if (s.created && s.branchedOut) {
     // His Branch out made it a sub-thread: no merge offered, which would undo it.
     text = `filed as new thread ${s.threadId}${nNew}, a sub-thread he branched out of ${s.branchedOut.id} ${q(s.branchedOut.title)}: keep it apart.${s.box ? boxWords(s.box) : ''}`;
   } else if (s.created && s.chatNote) {

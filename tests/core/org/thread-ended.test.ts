@@ -30,7 +30,8 @@ describe('what on a thread is still his', () => {
       ['acknowledged and placed long ago', null, { ackedAt: ago(20 * DAY), ackPlaced: { to: 'waiting', by: 'walnut', at: ago(20 * DAY) } }],
       ['opened by a decision letter', 'letter', { opener: { text: 'A letter asks about the fence.', at: ago(10 * DAY), from: 'letter', ref: 'lt-fence', by: `task:${LEAD}` } }],
       ['his word unanswered', 'word', { messages: more('tm-fence0102', 5, 'and the gate?') }],
-      ['a bare ok after the answer', null, { messages: more('tm-fence0103', 8, 'ok, thanks') }],
+      ['a bare ok after the answer, as any words', 'word', { messages: more('tm-fence0103', 8, 'ok, thanks') }],
+      ['an ok after the answer the agent marked as asking nothing', null, { messages: more('tm-fence0103', 8, 'ok, thanks').map((m: { id: string }) => (m.id === 'tm-fence0103' ? { ...m, asksNothing: { by: `task:${LEAD}`, at: ago(7 * DAY) } } : m)) }],
       ['his reply on its way', 'delivery', { messages: [{ ...card().messages[0], delivery: { state: 'pending', at: ago(DAY) } }] }],
       // A status line rewriting the card after his question answers nothing (review B1); the node's own summary does.
       ['his word, then a status line', 'word', { messages: more('tm-fence0104', 5, 'and the gate too?'), reply: 'Done: the fence is up.', replyAt: ago(4 * DAY), lineReplyAt: ago(4 * DAY) }],

@@ -35,11 +35,11 @@ export function taskAskWaits(t: OrgThread, at?: string): boolean {
   return !!t.reportAsk && openNotWaiting(t) && !repliedSinceAsk(at === undefined ? t : { reportAsk: t.reportAsk, messages: t.messages.filter((m) => m.at < at) }, t.reportAsk.at);
 }
 
-/** The question `t` asks him now, as his words on it keep it (ThreadMessage.onQuestion): the thread's own while it waits on him, else its task's while that one does; never the id an older decision left there. `thanks`: they only thank for it. Pure. */
-export function questionOn(t: OrgThread, thanks: boolean): OnQuestion {
+/** The question `t` asks him now, as his words on it keep it (ThreadMessage.onQuestion): the thread's own while it waits on him, else its task's while that one does; never the id an older decision left there. Pure. */
+export function questionOn(t: OrgThread): OnQuestion {
   const own = t.state === 'needs', askId = own ? t.askId : taskAskWaits(t) ? t.reportAsk!.id : undefined;
   const under = own && !askId ? askingUnder(t) : undefined;
-  return { ...(askId ? { askId } : {}), ...(under ? { under } : {}), ...(thanks && (askId || under) ? { thanks: true as const } : {}) };
+  return { ...(askId ? { askId } : {}), ...(under ? { under } : {}) };
 }
 
 /** `t` with its task's question as his card shows it while it waits on him (taskAskWaits). */

@@ -301,7 +301,9 @@ describe('lines and marks through a merge', () => {
   it('a merge line on his thread beside a seen mark on the other: nothing merged, his words stay on his card, and nothing of his lost (review MEDIUM-2)', async () => {
     const { first, second } = await heldOnce()
     let f = await readThreads(TASK)
-    f = fileMessage(f, { text: 'ok, thanks', via: 'follow-up', threadId: second, at: new Date(Date.now() - 1000).toISOString() }).file
+    // His ok as an older release stored it, with no mark that it reads nothing: a seen mark may speak for it.
+    const ok = fileMessage(f, { text: 'ok, thanks', via: 'follow-up', threadId: second, at: new Date(Date.now() - 1000).toISOString() })
+    f = { ...ok.file, threads: ok.file.threads.map((x) => ({ ...x, messages: x.messages.map((m) => (m.id === ok.message.id ? { ...m, readsNothing: undefined } : m)) })) }
     await seed(f)
     const q = ask(f)
     const r = readThreadLines(`FOR_USER_THREAD_MERGE: ${refOf(q.refs, second)}\nFOR_USER_THREAD_SEEN: ${refOf(q.refs, first)}\nFOR_USER_THREAD: ${refOf(q.refs, first)} | working | Checking which ovens have it.`, q.refs)

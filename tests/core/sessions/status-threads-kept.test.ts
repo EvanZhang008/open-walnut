@@ -100,8 +100,14 @@ describe('the question and its answer', () => {
   })
 })
 
-/** His ok on the seeds thread: it shows he read the fence's answer before it. */
-const saidOk = (f: ThreadsFile): ThreadsFile => fileMessage(f, { text: 'ok, got it', via: 'follow-up', threadId: f.threads[1].id, at: at(5) }).file
+/**
+ * His ok on the seeds thread, as an older release stored it with no mark that it reads nothing: it shows he read the fence's
+ * answer before it. A message filed now reads nothing before it, whatever its words.
+ */
+const saidOk = (f: ThreadsFile): ThreadsFile => {
+  const ok = fileMessage(f, { text: 'ok, got it', via: 'follow-up', threadId: f.threads[1].id, at: at(5) })
+  return { ...ok.file, threads: ok.file.threads.map((t) => ({ ...t, messages: t.messages.map((m) => (m.id === ok.message.id ? { ...m, readsNothing: undefined } : m)) })) }
+}
 
 describe('a reaction is read only from a plain list of refs (review round 1)', () => {
   it('words around a ref name none: unsure is unseen', () => {

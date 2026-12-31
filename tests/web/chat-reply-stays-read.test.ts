@@ -56,7 +56,7 @@ const newId = () => { made += 1; return `th-c${String(made).padStart(11, '0')}` 
 const STATES = ['answered', 'working', 'closed'] as const
 
 describe.each(['And how deep is it?', 'ok, thanks'])('his Reply "%s" on a card in the chat', (words) => {
-  it.each(SHAPES.flatMap((s) => STATES.map((state) => [s.map((x) => x || '-').join(' '), state, s] as const)))('%s, %s: the answer he replies to is read after a reload, with the rest of its Request unless he only thanked, and no other', async (_name, state, shape) => {
+  it.each(SHAPES.flatMap((s) => STATES.map((state) => [s.map((x) => x || '-').join(' '), state, s] as const)))('%s, %s: the answer he replies to is read after a reload, with the rest of its Request whatever his words, and no other', async (_name, state, shape) => {
     const count = shapedThread('th-0123456789ab', shape, 'answered').messages.flatMap((m) => m.replies).length
     expect(count).toBeGreaterThan(0)
     for (let i = 0; i < count; i++) {
@@ -76,7 +76,7 @@ describe.each(['And how deep is it?', 'ok, thanks'])('his Reply "%s" on a card i
       expect(said, why).toHaveLength(1)
       expect(said[0], why).toMatchObject({ replyTo: { thread: id, id: r.id } })
       const its = requestGroups(before as never).find((g) => made.messages.some((m) => g.ids.includes(m.id) && m.replies.includes(r)))!
-      const handled = words === 'ok, thanks' ? [r.text] : made.messages.flatMap((m) => (its.ids.includes(m.id) ? m.replies.map((x) => x.text) : []))
+      const handled = made.messages.flatMap((m) => (its.ids.includes(m.id) ? m.replies.map((x) => x.text) : []))
       expect(asking(after), why).toEqual(asking(before).filter((x) => !handled.includes(x)))
       // Under that card after a reload, and under no other.
       const under = made.messages.flatMap((m) => m.replies).filter((x) => {

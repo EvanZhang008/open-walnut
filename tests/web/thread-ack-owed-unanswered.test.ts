@@ -49,8 +49,10 @@ describe('a card that still owes him an answer, on the web', () => {
     expect(boxes(after).open.map((x) => [x.kind, x.key, !!x.ack])).toEqual([['waiting', 'tm-f00012', false]])
   })
 
-  it('a plain reaction of his asks nothing: the press closes the card, as before', () => {
-    const t = card('thanks')
-    expect(answersReadOn(t, SEEN, at(5))!.closed).toMatchObject({ how: 'acked', by: 'human' })
+  it('his words the agent marked as asking nothing: the press closes the card; unmarked, they wait as any words', () => {
+    const marked = card('thanks')
+    marked.messages[1] = { ...marked.messages[1]!, asksNothing: { by: 'task:fence', at: at(15) } }
+    expect(answersReadOn(marked, SEEN, at(5))!.closed).toMatchObject({ how: 'acked', by: 'human' })
+    expect(answersReadOn(card('thanks'), SEEN, at(5))!.closed).toBeUndefined()
   })
 })

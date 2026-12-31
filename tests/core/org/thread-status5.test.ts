@@ -227,7 +227,8 @@ describe('beyond the table', () => {
     // The node called the thread answered; an unread reply waits on him, and his newer message has none: that one is the node's work.
     expect(status5Of(thread([his([reply('answer')]), second], { state: 'answered' }), NOW)).toMatchObject({ thread: 'read', boxes: { [one]: 'read' }, unanswered: [two] })
     expect(boxes([his([reply('answer', { acted: { at: at(6), how: 'ack' } })]), second], { state: 'answered' }), '2026-12-25: what nobody answered stays open').toEqual({ [one]: 'acknowledged', [two]: 'unanswered' })
-    expect(boxes([his([reply('answer', { acted: { at: at(6), how: 'ack' } })]), { ...second, text: 'ok, thanks' }], { state: 'answered' }), 'an ok waits for nothing').toEqual({ [one]: 'acknowledged', [two]: 'acknowledged' })
+    expect(boxes([his([reply('answer', { acted: { at: at(6), how: 'ack' } })]), { ...second, text: 'ok, thanks' }], { state: 'answered' }), 'an ok is words as any other: it waits').toEqual({ [one]: 'acknowledged', [two]: 'unanswered' })
+    expect(boxes([his([reply('answer', { acted: { at: at(6), how: 'ack' } })]), { ...second, text: 'ok, thanks', asksNothing: { by: 'task:node-1', at: at(21) } } as ThreadMessage], { state: 'answered' }), 'an ok the agent marked as asking nothing waits for nothing').toEqual({ [one]: 'acknowledged', [two]: 'acknowledged' })
   })
 
   // Until 2026-12-23 a result was still shown after it had been acknowledged.

@@ -576,8 +576,8 @@ export interface CardView<M extends ViewMessage = ViewMessage> {
   entries?: CardEntry<M>[];
   /**
    * With the `reply` option only: the exchanges of `waiting` that still ask the node for an answer:
-   * one on holding words, or his messages with none yet of which one asks an answer (asksAnswer: a
-   * plain reaction, "ok, thanks", or a letter's message asks none). The boxed card draws only these
+   * one on holding words, or his messages with none yet of which one asks an answer (asksAnswer: one
+   * the agent marked as asking nothing, or a letter's message asks none). The boxed card draws only these
    * as "No answer yet" (threads_card_boxes); the rest of his messages is history.
    */
   asks?: ThreadExchange<M>[];

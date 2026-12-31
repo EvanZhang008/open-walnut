@@ -22,7 +22,7 @@ import { untitledOn, type Untitled } from './thread-requests-untitled.js';
 import { idsGiven, type IdsGiven } from './thread-message-ids.js';
 import { askIdsOn, type AskIdGiven } from './thread-ask-ids.js';
 import { settleList, type Settled, type SettleItem } from './thread-settled-list.js';
-import { answeredList, earlyAnswers, settledByWords, type Answered, type AnsweredItem, type ByWords, type EarlyAnswer } from './thread-answered-list.js';
+import { answeredList, earlyAnswers, type Answered, type AnsweredItem, type EarlyAnswer } from './thread-answered-list.js';
 import { rewordList, type Reworded, type RewordItem } from './thread-reworded-list.js';
 import { postTitled, type PostsTitled, type PostTitle } from './thread-posts-titled.js';
 import { questionsGiven, type GivenItem, type QuestionsGiven } from './thread-question-given.js';
@@ -49,7 +49,7 @@ export interface InShape {
   made: Raw; changes: boolean; before: ShapeCounts; after: ShapeCounts; faults: ShapeFault[]; read: boolean;
   /** Each step that changed it, with what it left: the way back is written down from here (thread-one-shape-back.ts). */
   stages: Array<{ step: ShapeStep; made: Raw; joined: readonly Joined[] }>;
-  joined: Joined[]; two: WordsJoined['two']; twice: number; /** What each step that joins found. */ by: Array<[ShapeStep, WordsJoined]>; /** What was put back, what was settled, what came back of his decisions, and which of his messages wait no more. */ back?: PutBack; settled?: Settled; questions?: QuestionsBack; answered?: Answered; /** The question whose time was put right. */ timed?: string; /** The copies of older replies cut from newer ones. */ notes?: NotesCut; summary?: SummarySaid; texts?: TextsSaid; copies?: CopiesJoined; merges?: MergesSaid; /** Replies stored as the answer to what he asked later (thread-answered-list.ts earlyAnswers), as the step leaves it. */ early?: EarlyAnswer[]; /** His messages only their words keep from waiting (settledByWords), as the step leaves it. */ byWords?: ByWords[]; decided?: DecisionPairs; question?: QuestionWords; records?: RecordsPut; /** The message each card's words were found in. */ last?: LastNamed; ids?: IdsGiven; /** The decision that took an id, or why it stays (`ask_ids`). */ askIds?: AskIdGiven; /** Marked read though he had not seen it: counted, nothing changed. */ unseen?: ReadUnseen; /** Its Requests with no title, on an open card: counted alone. */ untitled?: Untitled | null; missed?: Missed; asked?: AskSaid; follows?: FollowsOn; titled?: PostsTitled; given?: QuestionsGiven; /** Messages two copies of which say other words, after the step `old_texts`. */ apart?: CopyApart[]; reworded?: Reworded; paired?: Pairs; chat?: ChatAnswers; placed?: PlacedList; requests?: RequestsJoined;
+  joined: Joined[]; two: WordsJoined['two']; twice: number; /** What each step that joins found. */ by: Array<[ShapeStep, WordsJoined]>; /** What was put back, what was settled, what came back of his decisions, and which of his messages wait no more. */ back?: PutBack; settled?: Settled; questions?: QuestionsBack; answered?: Answered; /** The question whose time was put right. */ timed?: string; /** The copies of older replies cut from newer ones. */ notes?: NotesCut; summary?: SummarySaid; texts?: TextsSaid; copies?: CopiesJoined; merges?: MergesSaid; /** Replies stored as the answer to what he asked later (thread-answered-list.ts earlyAnswers), as the step leaves it. */ early?: EarlyAnswer[]; decided?: DecisionPairs; question?: QuestionWords; records?: RecordsPut; /** The message each card's words were found in. */ last?: LastNamed; ids?: IdsGiven; /** The decision that took an id, or why it stays (`ask_ids`). */ askIds?: AskIdGiven; /** Marked read though he had not seen it: counted, nothing changed. */ unseen?: ReadUnseen; /** Its Requests with no title, on an open card: counted alone. */ untitled?: Untitled | null; missed?: Missed; asked?: AskSaid; follows?: FollowsOn; titled?: PostsTitled; given?: QuestionsGiven; /** Messages two copies of which say other words, after the step `old_texts`. */ apart?: CopyApart[]; reworded?: Reworded; paired?: Pairs; chat?: ChatAnswers; placed?: PlacedList; requests?: RequestsJoined;
 }
 
 const unlike = (was: ShapeCounts, is: ShapeCounts, free: readonly string[] = []): ShapeFault[] =>
@@ -132,7 +132,7 @@ export function inShape(kept: Raw, read: ReadBy, now: number, steps: readonly st
     const a = out.answered = answeredList(out.made, waited, read, new Date(now).toISOString()), was = out.after;
     if (a.done.length) took('answered_by', a.made, (after) => unlike({ ...was, unanswered: was.unanswered - a.ended }, after, ['requests_wip']));
   }
-  if (steps.includes('answered_by') && itself) { const is = read(out.made); out.early = is ? earlyAnswers(is) : []; out.byWords = is ? settledByWords(out.made, is, read) : []; }
+  if (steps.includes('answered_by') && itself) { const is = read(out.made); out.early = is ? earlyAnswers(is) : []; }
   if (steps.includes('earlier_notes') && itself) {
     const n = out.notes = notesCut(out.made), was = out.after;
     if (n.cut.length) took('earlier_notes', n.made, (after) => unlike({ ...was, characters: was.characters - n.characters }, after));

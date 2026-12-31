@@ -135,11 +135,11 @@ test.beforeAll(async ({ request }) => {
       m('tm-00000000b081', 7, 'Can the spade get a new handle this week?', { text: HANDED, minAgo: 6, interim: true, handedTo: [lead.chip] }),
     ] },
     // K: an answered card whose answers he has all read: no box has an Acknowledge, the footer keeps the
-    // card's own, the box's key in the answer row. His plain reaction after it asks nothing: behind Earlier.
+    // card's own, the box's key in the answer row. His thanks after it, which the agent marked as asking nothing, behind Earlier.
     // Its task still runs, so Walnut does not close it at the turn's end (thread-settle.ts `running`).
     { ...base(T.n, 'Oil for the hinges', 'answered', 85), tasks: [lead.chip], messages: [
       m('tm-00000000b0a8', 92, 'Which oil for the gate hinges?', { text: 'The light machine oil on the shelf by the door.', minAgo: 90 }, { readAt: at(88), readsNothing: undefined }),
-      m('tm-00000000b0a9', 87, THANKS),
+      m('tm-00000000b0a9', 87, THANKS, undefined, { asksNothing: { by: `task:${lead.task}`, at: at(86) } }),
     ] },
     // The no-write test's own card: its Acknowledge is the write that comes after.
     { ...base(T.m, 'Rake for the leaves', 'answered', 95), messages: [
@@ -338,7 +338,7 @@ for (const width of [1440, 800]) {
       await kCard.scrollIntoViewIfNeeded()
       await expectFootAck(kCard, boxesOf(cardIn(view, T.c)).nth(1).getByTestId('org-thread-entry-ack'), `K at ${width}`)
       await still(kCard, 'K')
-      // K with Earlier open: the answer he read, and his plain reaction after it, behind it.
+      // K with Earlier open: the answer he read, and his marked thanks after it, behind it.
       await kCard.getByTestId('org-thread-history').click()
       const kEarlier = kCard.getByTestId('org-thread-earlier-boxes')
       await expect(kEarlier.getByTestId('org-thread-entry')).toHaveCount(2)

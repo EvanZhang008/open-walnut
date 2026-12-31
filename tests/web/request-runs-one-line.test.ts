@@ -526,8 +526,8 @@ describe('a question he is asked, and his questions nobody answered, are on the 
     const items = byConversation([t as never], new Set(), NOW, FACTS)
     expect(items.filter((c) => !c.read && JSON.stringify(c.b).includes(ASK.ask)).length, 'by conversation too').toBe(1)
   })
-  it('his "ok, thanks" under a question met by the open decision leaves that question answered', async () => {
-    await draw(serve(base('010', [his(1, 90, 'What shade do the ferns get?', { asks: 'Shade for the ferns', replies: [question()] }), thanks(7, 1, 50)], { state: 'needs', ...ASK, needsAt: at(70), options: [{ label: 'A new net' }, { label: 'Hurdles' }], reply: WORDS, replyAt: at(70) })))
+  it('his "ok, thanks" the agent marked as asking nothing, under a question met by the open decision, leaves that question answered', async () => {
+    await draw(serve(base('010', [his(1, 90, 'What shade do the ferns get?', { asks: 'Shade for the ferns', replies: [question()] }), { ...thanks(7, 1, 50), asksNothing: { by: 'task:ferns', at: at(49) } }], { state: 'needs', ...ASK, needsAt: at(70), options: [{ label: 'A new net' }, { label: 'Hurdles' }], reply: WORDS, replyAt: at(70) })))
     expect(host.textContent).not.toContain('No reply yet')
   })
   it.each(['reply', 'slot', 'summary'].flatMap((way) => [[way, false], [way, true]] as Array<[string, boolean]>))('a question the server lists as unanswered is not done with by conversation: the other Request answered by %s, his thanks after it: %s', (way, said) => {

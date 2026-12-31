@@ -1,16 +1,16 @@
 /**
- * A full set of Threads switches turned on, a real server, only the CLI faked. A bare thanks on a card is a
- * reaction, not a request, so it must not make the card working or keep it open for good:
+ * A full set of Threads switches turned on, a real server, only the CLI faked. No list of words says what his message is:
+ * a short thanks on a card is words like any, so the card goes working and waits on the agent, which says what it was:
  *   - words about the answer on the card and a bare done seen line: the seen mark alone does not close it;
- *   - a bare thanks on the card with a working line and words: it stays answered, and settles at that turn's end;
- *   - a bare thanks on the card with courtesy words only: it stays
- *     answered, open while those words are unread; with words only that hold a result: it stays answered, the words wait for the user;
+ *   - a thanks on the card with a working line and words: the card working, the words under it;
+ *   - a thanks, the agent's emoji alone on it: it asks nothing, the card as its line left it;
+ *   - a thanks, a done line with the emoji: answered, nothing of his waiting;
+ *   - a thanks, a done line with no words: answered, and his thanks still waits;
+ *   - a thanks answered with words and no line: the words its answer, the card working;
  *   - a "yes, thanks" to an offer: a request, the card working, the result under it waits for the user;
- *   - a bare thanks, then a correction with an answered line: open;
+ *   - a thanks, then a correction with an answered line: open;
  *   - a bare "ok" on the card: a request, the card working;
- *   - words with news of their own answered with words and an answered line: open (the session says a new
- *     answer is in for the user);
- *   - switch off: a bare thanks makes the card working.
+ *   - words with news of their own answered with words and an answered line: open.
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
 import { createMockConstants } from '../helpers/mock-constants.js'
@@ -70,45 +70,49 @@ beforeAll(async () => {
 }, 60_000)
 afterAll(async () => { await stopFlow() })
 
-// Chinese for "OK, thanks": a bare courtesy reply with no request in it.
+// Chinese for "OK, thanks": a short thanks, words like any.
 const THANKS = '\u597d\u7684\uff0c\u8c22\u8c22'
 
-describe('his reaction on the card', () => {
+describe('his thanks on the card', () => {
   it('his words about the answer on the card and a bare done seen line: the seen mark alone does not close it', async () => {
     const id = await ask('How much mulch for the pear tree?', 'Two buckets of bark mulch, five centimetres deep.')
     await onCard(id, 'Great, two buckets it is.', `<walnut-card thread="${id}" state="done" seen="yes"/>`)
     expect((await card(id)).closed).toBeUndefined()
   }, 120_000)
 
-  it('his bare thanks on the card, a working line with words: it stays answered and settles at that turn\'s end', async () => {
+  it('his thanks on the card, a working line with words: the card working, the words under his thanks', async () => {
     const id = await ask('Which rootstock for a small plum?', 'Pixy rootstock keeps a plum under three metres.')
     await onCard(id, THANKS, `You are welcome.\n\n<walnut-card thread="${id}" state="wip" needs="nothing"/>`)
     const t = await card(id)
-    expect(t.state).toBe('answered')
-    expect(t.closed).toMatchObject({ how: 'acked', by: 'agent', settled: 'chat' })
-    expect(t.messages[1]?.answer?.interim).toBeUndefined()
+    expect([t.state, t.closed, t.messages[1]?.act, t.messages[1]?.answer?.text]).toEqual(['working', undefined, undefined, 'You are welcome.'])
   }, 120_000)
 
-  // A reply with no line under the user's act is nothing new when the Done check reads it as no result
-  // (a courtesy reply); words with no line that hold a result wait for a reaction as any answer does.
-  it('his bare thanks on the card, courtesy words only: it stays answered, and open while those words are unread', async () => {
+  it('his thanks, the agent\'s emoji alone on it: it asks nothing, and the card stays as it was', async () => {
+    const id = await ask('Which rootstock for a small cherry?', 'Gisela 5 keeps a cherry small.')
+    await onCard(id, THANKS, `<walnut-card thread="${id}" react="\ud83d\udc4d"/>`)
+    const t = await card(id)
+    expect([t.state, t.closed, !!t.messages[1]?.asksNothing, t.messages[1]?.answer]).toEqual(['working', undefined, true, undefined])
+  }, 120_000)
+
+  it('his thanks, a done line with the emoji: answered, and nothing of his waits', async () => {
+    const id = await ask('Which rootstock for a small apple?', 'M27 keeps an apple under two metres.')
+    await onCard(id, THANKS, `<walnut-card thread="${id}" state="done" react="\ud83d\udc4d"/>`)
+    const t = await card(id)
+    expect([t.state, !!t.messages[1]?.asksNothing, t.messages[1]?.answer]).toEqual(['answered', true, undefined])
+  }, 120_000)
+
+  it('his thanks, a done line with no words: answered, and his thanks still waits', async () => {
+    const id = await ask('Which rootstock for a small pear?', 'Quince C keeps a pear small.')
+    await onCard(id, THANKS, `<walnut-card thread="${id}" state="done"/>`)
+    const t = await card(id)
+    expect([t.state, t.messages[1]?.asksNothing, t.messages[1]?.answer]).toEqual(['answered', undefined, undefined])
+  }, 120_000)
+
+  it('his thanks answered with words and no line: the words are its answer, and the card stays working', async () => {
     const id = await ask('When do cherries ripen here?', 'Late June to mid July, by variety.')
     await onCard(id, THANKS, 'You are welcome, enjoy the cherries.')
     const t = await replyFiled(id)
-    expect(t.state).toBe('answered')
-    expect(t.messages[1]?.act).toBe(true)
-    // The words are an unread message, so the card says so and stays.
-    expect(t.closed).toBeUndefined()
-  }, 120_000)
-
-  it('his bare thanks on the card, words only that hold a result: it stays answered, and the words wait for him', async () => {
-    const id = await ask('When do figs ripen here?', 'Late August, by variety.')
-    await onCard(id, THANKS, 'One more thing: the early crop on last year\'s wood ripens in late June.')
-    const t = await replyFiled(id)
-    expect(t.state).toBe('answered')
-    expect(t.messages[1]?.act).toBe(true)
-    expect(t.messages[1]?.answer?.forAct).toBeUndefined()
-    expect(t.closed).toBeUndefined()
+    expect([t.state, t.closed, t.messages[1]?.act, t.messages[1]?.answer?.text]).toEqual(['working', undefined, undefined, 'You are welcome, enjoy the cherries.'])
   }, 120_000)
 
   it('his "yes, thanks" to an offer is a request: the card goes working, and the result under it waits for him', async () => {
@@ -130,12 +134,11 @@ describe('his reaction on the card', () => {
     expect(t.known?.through).toBe(t.messages[0].id)
   }, 120_000)
 
-  it('his bare thanks, then a correction with an answered line: open', async () => {
+  it('his thanks, then a correction with an answered line: open', async () => {
     const id = await ask('When should the plums be thinned?', 'In early June, to a hand apart.')
     await onCard(id, THANKS, `Correction: I was wrong, it is early May in your zone.\n\n<walnut-card thread="${id}" state="answered"/>`)
     const t = await card(id)
-    expect(t.messages[1]?.act).toBe(true)
-    expect(t.messages[1]?.answer?.forAct).toBeUndefined()
+    expect(t.messages[1]?.act).toBeUndefined()
     expect(t.closed).toBeUndefined()
   }, 120_000)
 

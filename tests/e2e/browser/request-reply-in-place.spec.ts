@@ -176,18 +176,18 @@ for (const s of SIZES) {
     await expect(card.getByText(words)).toHaveCount(1)
     await still(page, '2-reload', s)
 
-    // A short word on it is stored as an act on the Request, no question of his: his message there all the same.
+    // A short word on it is words like any (no list says what a thanks is): his message in that Request, no act on it.
     const thanks = 'ok, thanks'
     const filed = async () => (((await (await page.request.get(`/api/v1/tasks/${lead.task}/threads?rows=whole&limit=100`)).json()) as { threads: Array<{ id: string; messages: Array<{ text: string; reactsTo?: unknown }> }> }).threads.find((t) => t.id === threadId(s))?.messages.filter((m) => m.text === thanks).map((m) => !!m.reactsTo))
     await cardN(card, 2).locator('.org-thread-entry-meta').getByTestId('org-thread-box-reply').click()
     await page.keyboard.type(thanks)
     await page.keyboard.press('Enter')
     await expect(cardN(card, 2).locator('.org-request-said').filter({ hasText: thanks })).toHaveCount(1)
-    await expect.poll(filed, { timeout: 30_000 }).toEqual([true])
+    await expect.poll(filed, { timeout: 30_000 }).toEqual([false])
     await expect(cardN(card, 2).locator('.org-request-said').filter({ hasText: thanks })).toHaveCount(1)
     card = await openCard(page, s)
     await expect(card.locator('[data-request]'), 'no Request more').toHaveCount(3)
-    // The question he sent before it has no answer yet, so it stands and the Request says WIP; his thanks waits for nothing: it is in the Request once, in its line or out of it.
+    // The question he sent before it has no answer yet, so it stands and the Request says WIP; his thanks is words as any: it is in the Request once, in its line or out of it.
     await expect(cardN(card, 2).locator('.org-request-said').filter({ hasText: words })).toHaveCount(1)
     const lines = cardN(card, 2).locator('[data-testid="org-request-read"][aria-expanded="false"]')
     for (let i = 0; i < 6 && await lines.count(); i++) await lines.first().click()

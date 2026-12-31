@@ -122,15 +122,16 @@ describe('3c: answered or done, his newest message still waiting, no part of the
   })
 })
 
-describe('3c after his plain reaction (review round 1, M2): a bare thanks waits for no answer', () => {
-  /** His question answered by a reply's part, then a word of his on the thread at minute 5. */
-  const after = (text: string) => {
+describe('3c after his thanks (review round 1, M2): a thanks the agent marked as asking nothing waits for no answer', () => {
+  /** His question answered by a reply's part, then a word of his on the thread at minute 5; `marked`: the agent reacted to it. */
+  const after = (text: string, marked = false) => {
     const f = answeredByPart()
-    return fileMessage(f, { text, via: 'chat', threadId: f.threads[0].id, at: at(5) }).file
+    const r = fileMessage(f, { text, via: 'chat', threadId: f.threads[0].id, at: at(5) })
+    return !marked ? r.file : { ...r.file, threads: r.file.threads.map((t) => ({ ...t, messages: t.messages.map((m) => (m.id === r.message.id ? { ...m, asksNothing: { by: BY, at: at(6) } } : m)) })) }
   }
 
-  it('after "thanks, looks good", status answers of done with his reaction seen close the thread', () => {
-    const f = after('thanks, looks good')
+  it('after "thanks, looks good" the agent marked, status answers of done with his reaction seen close the thread', () => {
+    const f = after('thanks, looks good', true)
     const id = f.threads[0].id
     const done = (file: ThreadsFile) => planThreadWrites(file, [{ id, title: 'Pond liner', state: 'done', progress: SHORT }], [], { seen: [{ id }] }, true, OP)
     // His reaction moved the card to working: the first done line brings it back to answered...
@@ -144,12 +145,14 @@ describe('3c after his plain reaction (review round 1, M2): a bare thanks waits 
     expect(apply(back, done(back), at(8)).threads[0].closed).toBeTruthy()
   })
 
-  it('a real question of his after the answer still waits: the done line is not written, and the session is told', () => {
-    const f = after('and how wide should the shelf be?')
-    const id = f.threads[0].id
-    const plan = planThreadWrites(f, [{ id, title: 'Pond liner', state: 'done', progress: SHORT }], [], { seen: [{ id }] }, true, OP)
-    expect(plan.outcomes).toEqual([{ id, why: 'answer_in_reply', news: true }])
-    expect(apply(f, plan, at(7)).threads[0].closed).toBeFalsy()
+  it('a real question of his after the answer, or a thanks with no mark, still waits: the done line is not written, and the session is told', () => {
+    for (const text of ['and how wide should the shelf be?', 'thanks, looks good']) {
+      const f = after(text)
+      const id = f.threads[0].id
+      const plan = planThreadWrites(f, [{ id, title: 'Pond liner', state: 'done', progress: SHORT }], [], { seen: [{ id }] }, true, OP)
+      expect(plan.outcomes, text).toEqual([{ id, why: 'answer_in_reply', news: true }])
+      expect(apply(f, plan, at(7)).threads[0].closed, text).toBeFalsy()
+    }
   })
 })
 

@@ -171,9 +171,11 @@ describe('an answer the node wrote on the thread', () => {
     expect(list.map((c) => [c.b?.messages.map((m) => m.text), c.b?.text, c.read, !!c.b?.ack])).toEqual([[['Then call someone'], 'He comes at three.', false, true], [['Is the lock mended?'], long, false, true]]);
   });
 
-  it('words after it that ask nothing are read, and wait for nothing', () => {
-    const list = itemsOf(thread('lock', [asked('m7', 30, 'Is the lock mended?', [reply('A1', 20, 'Yes, since noon.')]), said('m9', 5, 'ok, thanks')], { reply: 'Yes, since noon.', replyAt: ago(20) }));
-    expect(list.filter((c) => c.b?.messages.some((m) => m.text === 'ok, thanks')).map((c) => c.read)).toEqual([true]);
+  it('words after it that the agent marked as asking nothing are read, and wait for nothing; unmarked, they wait as any words', () => {
+    const read = (mark: object) => itemsOf(thread('lock', [asked('m7', 30, 'Is the lock mended?', [reply('A1', 20, 'Yes, since noon.')]), { ...said('m9', 5, 'ok, thanks'), ...mark }], { reply: 'Yes, since noon.', replyAt: ago(20) }))
+      .filter((c) => c.b?.messages.some((m) => m.text === 'ok, thanks')).map((c) => c.read);
+    expect(read({ asksNothing: { by: 'task:lock', at: ago(4) } })).toEqual([true]);
+    expect(read({})).toEqual([false]);
   });
 
   it('is under the question it was written for, when an older one was answered in the same words', () => {

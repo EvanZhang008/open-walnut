@@ -156,10 +156,10 @@ describe('a full answer leaves no earlier message of his owed one', () => {
     expect(owedPlain(t, t.messages[0])).toBe(false)
   })
 
-  it('a letter, a plain reaction and his choice keep what they hold', () => {
+  it('a letter, words the agent marked as asking nothing, and his choice keep what they hold', () => {
     const kept = [
       his('tm-l1', 2, 'From the letter', { via: 'letter' }),
-      his('tm-p1', 3, 'ok thanks'),
+      his('tm-p1', 3, 'ok thanks', { asksNothing: { by: 'task:bean', at: at(3) } } as Partial<ThreadMessage>),
       his('tm-k1', 4, 'Hazel', { answers: { ask_id: 'ask-1' } }),
       // A choice filed from his card's Follow up with no ask id (thread-follow.ts): `chose` only (review r1, m1).
       his('tm-k2', 5, 'Willow', { chose: true }),

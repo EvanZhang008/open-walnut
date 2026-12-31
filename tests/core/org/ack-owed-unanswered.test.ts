@@ -44,6 +44,8 @@ const card = (q2 = 'And how far apart should the posts stand?') => ({
   ],
 })
 const SEEN = [{ id: 'tm-f00001', at: at(3) }]
+/** `t` with his second message marked by the agent as asking for nothing (its emoji on it). */
+const marked = <T extends ReturnType<typeof card>>(t: T): T => ({ ...t, messages: t.messages.map((m, i) => (i === 1 ? { ...m, asksNothing: { by: 'task:fence', at: at(6) } } : m)) })
 const view = (t: object) => cardView(t as ViewThread, new Set(), { reply: true })
 async function seed(threads: object[]): Promise<void> {
   const dir = path.join(WALNUT_HOME, 'org', 'threads')
@@ -84,8 +86,9 @@ describe('the rule (pure)', () => {
     expect(owedCardAck(card())).toEqual(SEEN)
   })
 
-  it('a plain reaction of his asks no answer: the press closes the card as before', () => {
-    const t = card('thanks')
+  it('his words the agent marked as asking nothing ask no answer: the press closes the card; unmarked, they are owed one', () => {
+    expect(owesHim(card('thanks') as never)).toBe(true)
+    const t = marked(card('thanks'))
     expect(owesHim(t as never)).toBe(false)
     const acked = ackAnswersOn(t, SEEN, at(10))
     expect(acked).toMatchObject({ ok: true, last: true })
@@ -133,8 +136,8 @@ describe('every order of events: his questions wait by their own times (answered
     expect(press(t)).toEqual({ closes: false, owed: true })
   })
 
-  it('a queued plain remark asks nothing: the press closes the card', () => {
-    const t = on(his('tm-f00002', 2, 'thanks'))
+  it('a queued remark the agent marked as asking nothing: the press closes the card', () => {
+    const t = on({ ...his('tm-f00002', 2, 'thanks'), asksNothing: { by: 'task:fence', at: at(3) } })
     expect(owed(t)).toEqual([])
     expect(press(t)).toEqual({ closes: true, owed: false })
     expect(hisWordOpen(t as never)).toBe(false)
@@ -183,8 +186,8 @@ describe('the thread write', () => {
     expect(t.messages[0]!.readAt).toBeTruthy()
   })
 
-  it('a plain reaction holds nothing: the same press closes it', async () => {
-    await seed([card('thanks')])
+  it('his words the agent marked as asking nothing hold nothing: the same press closes it', async () => {
+    await seed([marked(card('thanks'))])
     const t = await store.patchThread(NODE, ID, { ack_answers: SEEN }, 'human')
     expect(t.closed?.how).toBe('acked')
   })
@@ -274,8 +277,8 @@ describe("Walnut's own settle of an acknowledged card (thread-ack.ts settleKnown
     const now = Date.parse(at(21))
     expect(listedForHim([answered as never], now).length).toBe(1)
     expect(hasUnseenAnswer(answered as never)).toBe(true)
-    // He reacts on it; the node may close it.
-    await seed([{ ...answered, messages: [answered.messages[0]!, { ...answered.messages[1]!, readAt: at(22) }, { id: 'tm-f00003', at: at(22), text: 'thanks', via: 'chat' }] }])
+    // He reacts on it, and the agent marks his thanks as asking nothing (its emoji); the node may close it.
+    await seed([{ ...answered, messages: [answered.messages[0]!, { ...answered.messages[1]!, readAt: at(22) }, { id: 'tm-f00003', at: at(22), text: 'thanks', via: 'chat', asksNothing: { by: 'task:fence', at: at(23) } }] }])
     expect((await store.patchThread(NODE, ID, { close: 'acked' }, 'agent')).closed?.how).toBe('acked')
   })
 

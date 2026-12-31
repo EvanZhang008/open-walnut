@@ -165,8 +165,8 @@ type AskingMessage = StandingThread['messages'][number] & InBox & { via?: string
  * so a reader that goes by state alone (the overdue clock, the summary a Stop makes the node rewrite)
  * asks this too. The one rule of "his last message has no reply" (thread-reply-standing.ts
  * replyStanding: by time, so one reply after two questions answers both), over the messages that ask
- * an answer at all (thread-answer-facts.ts asksAnswer, as the card reads them: a plain "ok, thanks" is
- * no question, an answer filed under it still counts). Holding words are the held clock's
+ * an answer at all (thread-answer-facts.ts asksAnswer, as the card reads them: one the agent marked as
+ * asking nothing is no question, an answer filed under it still counts). Holding words are the held clock's
  * (thread-view.ts heldOpen). A decision waiting on him keeps its own clock. Pure.
  */
 export function boxAskWaits(t: Omit<StandingThread, 'messages'> & { state?: string; messages: ReadonlyArray<AskingMessage> }): boolean {

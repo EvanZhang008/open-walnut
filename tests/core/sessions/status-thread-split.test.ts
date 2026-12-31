@@ -21,7 +21,6 @@ vi.mock('../../../src/constants.js', () => createMockConstants('walnut-status-th
 
 import { WALNUT_HOME } from '../../../src/constants.js'
 import { emptyThreads, fileMessage, normalizeThreads, SAME_CONVERSATION_MS, setAnswers, splitThreadMessage, THREAD_REPLY_MAX, updateThread, type OrgThread, type ThreadMessage, type ThreadsFile } from '../../../src/core/org/threads-model.js'
-import { threadHintText } from '../../../src/core/org/thread-capture.js'
 import { readThreads } from '../../../src/core/org/threads-store.js'
 import { applyThreadLines, listForQuestion, readThreadLines, threadQuestionBlock, type LineCut } from '../../../src/core/sessions/status-threads.js'
 import { JOIN_ASK_MAX_AGE_MS, JOINS_ASKED_MAX, splitRun } from '../../../src/core/sessions/status-thread-split.js'
@@ -153,16 +152,13 @@ describe('which joins are asked', () => {
     expect(splitRun(t, ids[1], 'tm-gone00')).toEqual([ids[1]])
   })
 
-  it('a bare reaction joins the newest answer unmarked, and its hint says so', () => {
+  it('a bare thanks joins no answer by its words: it is filed as any words are, for the agent to place', () => {
     const { f, id, ids } = burst()
     const answered = setAnswers(f, new Map([[ids[2], { text: 'Three bags it is.', at: at(4) }]])).file
     const r = fileMessage(answered, { text: 'ok, thanks', via: 'chat', at: at(20), joinRecent: SAME_CONVERSATION_MS })
-    expect(r.joined).toBe('reaction')
-    expect(r.thread.id).toBe(id)
+    expect(r.joined).toBeUndefined()
+    expect(r.thread.id).not.toBe(id)
     expect(r.message.joined).toBeUndefined()
-    const hint = threadHintText({ threadId: id, title: 'Gate', joined: 'reaction', created: false, followUp: false, duplicate: false, open: [], closed: [] })
-    expect(hint).toContain('a bare reaction')
-    expect(hint).not.toContain('status question asks')
   })
 })
 
@@ -346,7 +342,6 @@ describe('the class: every rule that files his message into a thread he did not 
   // the join right after his last message was such a rule until 2026-12-19, and none is today.
   const CLASSIFIED: Record<string, 'marked' | 'unmarked'> = {
     reopened: 'unmarked', // he named the thread (a follow-up on one he closed minutes ago)
-    reaction: 'unmarked', // a bare reaction (ok, thanks): no subject of its own
   }
   const src = readFileSync(path.join(process.cwd(), 'src/core/org/threads-model.ts'), 'utf8')
 
@@ -356,15 +351,12 @@ describe('the class: every rule that files his message into a thread he did not 
     const kinds = decl![1].split('|').map((k) => k.trim().replace(/'/g, ''))
     expect(kinds.filter((k) => !CLASSIFIED[k]), 'a new kind: classify it here, and mark its messages if it can join another subject').toEqual([])
     const pick = /const target = ([^;]+);/.exec(src.slice(src.indexOf('export function fileMessage(')))
-    expect(pick![1].split('??').map((x) => x.trim()), 'fileMessage picks its thread by these rules only').toEqual(['named', 'reaction'])
+    expect(pick![1].split('??').map((x) => x.trim()), 'fileMessage picks its thread by these rules only').toEqual(['named'])
   })
 
   it('each kind files as classified: none carries the mark', () => {
-    const { f, id, ids } = burst()
+    const { f, id } = burst()
     const seen: Record<string, boolean> = {}
-    const answered = setAnswers(f, new Map([[ids[2], { text: 'Three bags it is.', at: at(4) }]])).file
-    const reaction = fileMessage(answered, { text: 'ok, thanks', via: 'chat', at: at(20), joinRecent: SAME_CONVERSATION_MS })
-    seen[reaction.joined!] = reaction.message.joined === 'recent'
     const closedByHim = updateThread(f, id, { close: 'acked' }, 'human', at(5)).file
     const reopened = fileMessage(closedByHim, { text: 'one more thing on the gate', via: 'follow-up', threadId: id, at: at(6) })
     seen[reopened.joined!] = reopened.message.joined === 'recent'

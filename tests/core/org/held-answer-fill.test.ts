@@ -91,10 +91,10 @@ describe('M1: a later answer never lands under an older held question it does no
     // A newer question with no answer, or one held by other words: it waits, so q1 is not filled.
     expect(mayFillHeld({ messages: [q1, { id: 'tm-b2', at: at(5), text: 'which gate?' }] }, q1)).toBe(false)
     expect(mayFillHeld({ messages: [q1, { id: 'tm-b2', at: at(5), text: 'which gate?', answer: { ...hold, at: at(6), text: 'Checking the gate.' } }] }, q1)).toBe(false)
-    // Held by the same words (one part held both), answered, a plain reaction or a letter's: not in the way.
+    // Held by the same words (one part held both), answered, marked by the agent as asking nothing, or a letter's: not in the way.
     expect(mayFillHeld({ messages: [q1, { id: 'tm-b2', at: at(1.5), text: 'and the posts?', answer: hold }] }, q1)).toBe(true)
     expect(mayFillHeld({ messages: [q1, { id: 'tm-b2', at: at(5), text: 'which gate?', answer: { text: 'Green.', at: at(6), part: true } }] }, q1)).toBe(true)
-    expect(mayFillHeld({ messages: [q1, { id: 'tm-b2', at: at(5), text: 'ok, thanks' }] }, q1)).toBe(true)
+    expect(mayFillHeld({ messages: [q1, { id: 'tm-b2', at: at(5), text: 'ok, thanks', asksNothing: { by: 'task:a', at: at(5) } }] } as never, q1)).toBe(true)
     expect(mayFillHeld({ messages: [q1, { id: 'tm-b2', at: at(5), text: 'a note', via: 'letter' }] }, q1)).toBe(true)
     // The rule takes no set a caller could leave empty.
     expect(mayFillHeld.length).toBe(2)

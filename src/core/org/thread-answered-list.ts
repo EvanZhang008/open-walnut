@@ -3,8 +3,7 @@
  * of thread-one-shape-run.ts):
  * - with a `reply`: that reply of the node, stored under another request of the same thread, answers this message too. It
  *   takes the number of the message's request into its own `for`, as a reply written to several requests holds them;
- * - without one: the message asked for nothing (thanks, half a sentence), and holds that itself (ThreadMessage.asksNothing); it
- *   may be one that only its words keep from waiting (settledByWords), so that the mark says it and no reader need go by them;
+ * - without one: the message asked for nothing (thanks, half a sentence), and holds that itself (ThreadMessage.asksNothing);
  * - with `did_ask`: it holds that and is not so (2026-12-29: ten of fifteen marks, read again by their meaning, were his yes to
  *   something or a question), so the mark goes, on a closed thread too; with a `reply`, that one answers it, as above;
  * - with `not_by`: its `reply`, said before it, was put down as its answer (earlyAnswers), so that goes, and what it hid waits again.
@@ -18,8 +17,6 @@
  * its `reply` does not answer once no reader goes by its words, and one whose mark kept another message waiting or not.
  */
 import { requestKey, requestsOf, type RequestThread } from './thread-requests.js';
-import { asksAnswer } from './thread-answer-facts.js';
-import { readsAsPlainReaction } from './plain-reaction.js';
 import { statusItemsOf, type Status5Thread } from './thread-status5.js';
 import { isRaw, repliesIn, withHeads, type Raw } from './thread-one-shape.js';
 import type { ReadBy } from './thread-one-shape-once.js';
@@ -29,8 +26,6 @@ import type { OrgThread } from './threads-model.js';
 export interface AnsweredItem { thread: string; message: string; reply?: string; did_ask?: true; /** `reply` is no answer to it, for it was said before it. */ not_by?: true }
 /** A reply that is stored as the answer to a request whose every message came after it: `message`, the first of them. */
 export interface EarlyAnswer { message: string; reply: string }
-/** A message of his that waits for no answer only because its words are on the list of plain reactions; `no_number`: in no Request yet. */
-export interface ByWords { message: string; at: string; open: boolean; no_number?: true }
 export const NOT_ANSWERED = ['message_not_found', 'reply_not_found', 'closed', 'no_number', 'another_node', 'same_request', 'reply_before_message', 'not_waiting', 'still_waits', 'answers_more', 'not_marked', 'moves_another', 'not_its_answer', 'reply_after_message'] as const;
 type Named = Omit<AnsweredItem, 'thread'>;
 export interface Answered {
@@ -61,18 +56,6 @@ function asksAgain(kept: Raw, x: Named, no: number | undefined, elsewhere: boole
   return { made, ...(now.has(x.message) && !closed ? { waits: 'now' as const } : ever ? { waits: 'by_meaning' as const } : no === undefined ? { waits: 'once_numbered' as const } : {}) };
 }
 
-/**
- * His messages on `t` (stored: `kept`) that would wait for an answer if no reader went by their words (plain-reaction.ts): no mark says that
- * they ask for nothing. A closed thread reads as it would open. Pure.
- */
-export function settledByWords(kept: Raw, t: OrgThread, read: ReadBy): ByWords[] {
-  const its = t.messages.filter((m) => !m.asksNothing && readsAsPlainReaction(m.text) && asksAnswer({ ...m, text: QUESTION }));
-  if (!its.length) return [];
-  const raw = openAs(kept), now = waiting(read(raw));
-  const waits = (m: OrgThread['messages'][number]): boolean => !now.has(m.id) && waiting(read(asking(raw, m.id))).has(m.id);
-  return its.filter(waits).map((m) => ({ message: m.id, at: m.at, open: !t.closed, ...(m.req === undefined ? { no_number: true as const } : {}) }));
-}
-
 /** Every such reply of `t`: it can answer nothing said later, and it hides his next question in that request. Pure. */
 export function earlyAnswers(t: { messages: ReadonlyArray<{ id: string; at: string; req?: number; reqNode?: string }> }): EarlyAnswer[] {
   const its = (no: number, node?: string) => t.messages.filter((m) => m.req === no && (m.reqNode ?? '') === (node ?? ''));
@@ -89,7 +72,6 @@ export function answeredList(kept: Raw, items: readonly AnsweredItem[], read: Re
   const views = t ? requestsOf(t as unknown as RequestThread) : [];
   const numberOf = (id: string): { no?: number; node?: string } | undefined => { const m = t?.messages.find((x) => x.id === id); return m && { no: m.req, node: m.reqNode }; };
   const early = t && items.some((x) => x.not_by) ? earlyAnswers(t) : [];
-  const byWords = new Set(t && !closed && items.some((x) => x.reply === undefined && !x.did_ask) ? settledByWords(kept, t, read).map((x) => x.message) : []);
   const isMarked = (id: string): boolean => !!t?.messages.find((x) => x.id === id && x.asksNothing);
   const why = ({ message, reply, did_ask, not_by }: Named): (typeof NOT_ANSWERED)[number] | null => {
     const its = numberOf(message);
@@ -107,7 +89,7 @@ export function answeredList(kept: Raw, items: readonly AnsweredItem[], read: Re
       if (sameOne(under, its)) return 'same_request';
       if (under.replies.find((r) => r.id === reply)!.at < t!.messages.find((x) => x.id === message)!.at) return 'reply_before_message';
     }
-    return did_ask || was.has(message) || (reply === undefined && byWords.has(message)) ? null : 'not_waiting';
+    return did_ask || was.has(message) ? null : 'not_waiting';
   };
   const go: Named[] = [];
   for (const { message, reply, did_ask, not_by } of items) { const x: Named = { message, ...(reply !== undefined ? { reply } : {}), ...(did_ask ? { did_ask } : {}), ...(not_by ? { not_by } : {}) }, no = why(x); if (no) out.refused.push({ ...x, why: no }); else go.push(x); }

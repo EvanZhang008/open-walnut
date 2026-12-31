@@ -7,7 +7,7 @@
  *  2. The legacy known mark turned into read times (thread-answer-ack.ts legacyReadMarks on his press
  *     of another box, threads-model.ts preserveReaction on a split) skips such words.
  *  3. An act on a box stamps the requests of the exchange the one grouping makes (exchangesOf).
- *  4. His later "ok, thanks" elsewhere does not stamp `acted` on such held replies; typed in their box it does.
+ *  4. His later "ok, thanks" elsewhere does not stamp `acted` on such held replies; typed in their box it does, as any words there.
  * Invented garden data.
  */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
@@ -120,9 +120,9 @@ describe('4. his later "ok, thanks" and such held replies', () => {
     expect(reply.acted).toBeUndefined()
   })
 
-  it('typed in their box: his act on that box', () => {
+  it('typed in their box: his reply on that box, as any words there', () => {
     // The box is read up to the time he saw, as the page sends it (thread-box-follow-up.ts).
     const f = write(answered(), (x) => file(boxFollowUpOn(get(thanks({ re: 'tm-bed000000031' } as Partial<ThreadMessage>)(x)), { id: 'tm-bed000000031', at: at(5) }, at(9), new Set())), 9)
-    expect(requestsOf(get(f))[0]!.replies[0]!.acted).toEqual({ at: at(9), how: 'reaction' })
+    expect(requestsOf(get(f))[0]!.replies[0]!.acted).toEqual({ at: at(9), how: 'reply' })
   })
 })

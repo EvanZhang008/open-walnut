@@ -522,9 +522,9 @@ describe('words on one card fill no holding words there only while his question 
   it('his question on the other thread still owed: the words are its answer, q1 keeps its holding words (shape a)', () => {
     expect(filed([home, other(msg('tm-0000000000r3', 3, 'Do they need a crossbar?'))])).toEqual([])
   })
-  it('a bare thanks there, a reaction to a message, his choice, a dropped delivery, or a question this turn already answered: q1 is filled', () => {
+  it('a thanks there the agent marked as asking nothing, a reaction to a message, his choice, a dropped delivery, or a question this turn already answered: q1 is filled', () => {
     for (const m of [
-      msg('tm-0000000000r4', 3, 'Thanks!'),
+      msg('tm-0000000000r4', 3, 'Thanks!', { asksNothing: { by: 'task:node-1', at: ago(2) } }),
       msg('tm-0000000000r5', 3, 'Do they need a crossbar?', { reactsTo: 'tm-0000000000r9' }),
       msg('tm-0000000000r6', 3, 'The second one', { answers: 'ask-1' }),
       msg('tm-0000000000r7', 3, 'The second one', { chose: true }),
@@ -532,8 +532,8 @@ describe('words on one card fill no holding words there only while his question 
       msg('tm-0000000000ra', 3, 'Do they need a crossbar?', { answer: { text: 'Yes, one crossbar near the top.', at: ago(2) } }),
     ]) expect(filed([home, other(m)]), JSON.stringify(m)).toEqual(['tm-0000000000r1'])
   })
-  it('a bare thanks of his on this card too, his question on the other thread still owed: q1 keeps its holding words (review r2, M1b)', () => {
-    const homeThanks = { ...home, messages: [...home.messages, msg('tm-0000000000rb', 4, 'Thanks!')] }
+  it('a thanks of his on this card too, marked as asking nothing, his question on the other thread still owed: q1 keeps its holding words (review r2, M1b)', () => {
+    const homeThanks = { ...home, messages: [...home.messages, msg('tm-0000000000rb', 4, 'Thanks!', { asksNothing: { by: 'task:node-1', at: ago(2) } })] }
     expect(filed([homeThanks, other(msg('tm-0000000000r3', 3, 'Do they need a crossbar?'))])).not.toContain('tm-0000000000r1')
     expect(filed([homeThanks])).toContain('tm-0000000000r1')
   })

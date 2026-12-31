@@ -1,5 +1,5 @@
 /**
- * His short word on an answer ("ok, thanks") is a message of his in the Request it is about, in its place by time (experiment
+ * His act on an answer (his thanks as an older release stored it, `act`) is a message of his in the Request it is about, in its place by time (experiment
  * threads_request_response; 2026-12-25: typed as a Reply in a Request, it stood apart from it once the page was opened anew).
  * The server stores it as an act on that Request (`reactsTo`), never as a Request of its own, so no head is his to stand
  * under. Each goes by itself, two in a row share a box of the card: to the box he typed it in (`re`), else to what he had asked

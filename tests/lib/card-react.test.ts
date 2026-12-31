@@ -32,6 +32,8 @@ describe('an emoji on a card line', () => {
     expect(readCardTags(`<walnut-card react="${UP}" owed="yes"/>`, OPTS)).toMatchObject({ cards: [], reacts: [{ emoji: UP, open: true }] })
     // The matter it is for, by its number, and never the number of one message.
     expect(readCardTags(`<walnut-card thread="${TH}" react="${UP}" request="#57"/>`, OPTS)).toMatchObject({ cards: [], reacts: [{ emoji: UP, thread: TH, request: 57 }] })
+    // His messages by id: the emoji is said of each of them, and the tag is no card line either.
+    expect(readCardTags(`<walnut-card thread="${TH}" react="${UP}" request="tm-0a1b2c3d4e5f tm-0a1b2c3d4e60"/>`, OPTS)).toMatchObject({ cards: [], reacts: [{ emoji: UP, thread: TH, ids: ['tm-0a1b2c3d4e5f', 'tm-0a1b2c3d4e60'] }] })
     // With no emoji it says nothing, and the line keeps its place.
     expect(readCardTags(`<walnut-card thread="${TH}" state="wip" owed="yes"/>`, OPTS)).toMatchObject({ cards: [{ thread: TH }] })
   })

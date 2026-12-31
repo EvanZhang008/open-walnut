@@ -6,7 +6,7 @@
  *
  * Everything here is read, for the drawing alone: which messages are one Request (core/org/request-groups.ts, which
  * every write of a title asks too, with what each is called), or that one builds on another (`followsTo`). A status, a count of what the user has read and the Acknowledge go by the boxes.
- * A message that is no question heads no Request: an answer to a decision is in the one that asked it, a plain "ok, thanks" keeps its own box.
+ * A message that is no question heads no Request: an answer to a decision is in the one that asked it, his act on an answer (`reactsTo`) keeps its own box.
  * Pure.
  */
 import type { OrgThread, OrgThreadMessage } from '@/api/org-threads';

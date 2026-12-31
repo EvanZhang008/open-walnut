@@ -91,18 +91,18 @@ describe('a thread answered after his last message is not reminded', () => {
     expect(threadsDueRecheck([t], ms(day(16, 20)))).toEqual([])
   })
 
-  it('his plain reaction after the summary leaves it answered, and its close is not refused no_answer', () => {
+  it('his words after the summary that the agent marked as asking nothing leave it answered, and its close is not refused no_answer', () => {
     const t = thread('answered', [
       msg('tm-1', day(9, 10), 'when do the beans go in?', heldAns(day(9, 12))),
       msg('tm-2', day(9, 15), 'and the peas?'),
-      msg('tm-3', day(11, 30), 'ok, thanks'),
+      { ...msg('tm-3', day(11, 30), 'ok, thanks'), asksNothing: { by: NODE, at: day(11, 31) } } as Msg,
     ], day(11, 0))
     expect(owesNothingSince(t)).toBe(true)
     const file = { ...emptyThreads('node-1'), threads: [t] }
     let code: string | undefined
     try { updateThread(file, t.id, { close: 'acked' }, NODE, day(11, 40)) } catch (e) { code = e instanceof ThreadError ? e.code : String(e) }
     expect(code).not.toBe('no_answer')
-    // His "ok, thanks" after the answer is his reaction, as today's close rule reads it: the close goes through.
+    // His "ok, thanks", marked so by the agent: the close goes through.
     expect(updateThread(file, t.id, { close: 'acked' }, NODE, day(11, 40)).thread.closed).toMatchObject({ how: 'acked' })
   })
 

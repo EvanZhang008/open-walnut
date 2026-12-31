@@ -115,7 +115,7 @@ describe('what his words from a Reply read', () => {
     const now = withFootSent(t, [s])
     expect(acts(now)).toEqual(['reply', 'reply', undefined])
     expect(now.messages).toHaveLength(2)
-    expect(acts(withFootSent(t, [sentNow(t, 'ok, thanks', { from: 'reply', re: 'tm-000000000001', replies: ['A1'] })])), 'thanks reads what the server says').toEqual([undefined, undefined, undefined])
+    expect(acts(withFootSent(t, [sentNow(t, 'ok, thanks', { from: 'reply', re: 'tm-000000000001', replies: ['A1'] })])), 'a thanks reads its Request as any words do').toEqual(['reply', 'reply', undefined])
     const filed = beds({ ...message('tm-000000000003', 'Plant them on Monday'), re: 'tm-000000000001', via: 'follow-up' } as OrgThreadMessage)
     expect(withFootSent(filed, [s])).toBe(filed)
     // Taken to another card later, it is read here by the server's word alone.

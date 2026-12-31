@@ -1,15 +1,13 @@
 /**
  * The production Threads switches of 2026-12-13 (as settle-seen-reaction.test.ts), a real
  * server, only the CLI faked (QA r33: "ok, understood, thanks." in Chinese, typed on an answered card from the Threads
- * screen, became a new request in 3 of 3 runs). On that screen every answered card's field is a box of the card
- * (threads_card_boxes, threads_box_input), so his words go with the box they were typed in (`threadRe`, `threadReAt`),
- * as web/src/components/org/thread-card-boxes.tsx sends them; the card above a chat sends the same way:
- *   - his thanks in the answer's box: his act, the card stays answered, and a working line with words settles it;
- *   - the same in ASCII ("ok, understood, thanks."): his act;
+ * screen). On that screen every answered card's field is a box of the card (threads_card_boxes, threads_box_input), so his
+ * words go with the box they were typed in (`threadRe`, `threadReAt`), as web/src/components/org/thread-card-boxes.tsx
+ * sends them. No list of words says what his message is: a thanks there is words like any, and the agent says what it was:
+ *   - his thanks in the answer's box: the card working; the agent's emoji and a done line leave nothing of his waiting;
+ *   - the same in ASCII ("ok, understood, thanks."): words like any;
  *   - his "yes, thanks" in the box of an offer: a request, the card working;
- *   - QA's words typed in the chat's own composer: joined to the newest answer as his act (the older rule made
- *     them a new card), the card answered;
- *   - an hour after a thanks no turn answered, the recheck pass settles the card (QA r33 item 2), in every form of it.
+ *   - an hour after a thanks no turn answered, the recheck pass closes nothing: his words still wait for the agent.
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
 import { createMockConstants } from '../helpers/mock-constants.js'
@@ -70,26 +68,23 @@ beforeAll(async () => {
 afterAll(async () => { await stopFlow() })
 
 describe('his thanks typed in a box of an answered card (QA r33)', () => {
-  it('QA\'s words in the answer\'s box: his act, the card answered; a working line with words settles it', async () => {
+  it('QA\'s words in the answer\'s box: words like any, the card working; the agent\'s emoji and a done line leave nothing of his waiting', async () => {
     const id = await ask('How deep should the leek trench be?', 'About fifteen centimetres, earthed up as they grow.')
     await sayInBox(ACK, id)
     const filed = await card(id)
-    expect(filed.state).toBe('answered')
-    expect(filed.messages.at(-1)?.act).toBe(true)
-    await questionAfter(await turnEnds(await cliTakes(), `You are welcome.\n\n<walnut-card thread="${id}" state="wip" needs="nothing"/>`))
+    expect([filed.state, filed.messages.at(-1)?.act]).toEqual(['working', undefined])
+    await questionAfter(await turnEnds(await cliTakes(), `<walnut-card thread="${id}" state="done" react="\ud83d\udc4d"/>`))
     await sleep(6_000)
     const t = await card(id)
-    expect(t.state).toBe('answered')
-    expect(t.closed).toMatchObject({ how: 'acked', by: 'agent', settled: 'chat' })
+    expect([t.state, !!t.messages.at(-1)?.asksNothing, t.messages.at(-1)?.answer]).toEqual(['answered', true, undefined])
   }, 120_000)
 
-  it('the same words in ASCII in the box: his act', async () => {
+  it('the same words in ASCII in the box: words like any', async () => {
     const id = await ask('When should the onions be lifted?', 'When the tops fall over and yellow.')
     await sayInBox('ok, understood, thanks.', id)
     const t = await card(id)
-    expect(t.state).toBe('answered')
-    expect(t.messages.at(-1)?.act).toBe(true)
-    await questionAfter(await turnEnds(await cliTakes(), `<walnut-card thread="${id}" state="done"/>`))
+    expect([t.state, t.messages.at(-1)?.act]).toEqual(['working', undefined])
+    await questionAfter(await turnEnds(await cliTakes(), `<walnut-card thread="${id}" state="done" react="\ud83d\udc4d"/>`))
   }, 120_000)
 
   it('his "yes, thanks" in the box of an offer is a request: the card goes working', async () => {
@@ -99,50 +94,17 @@ describe('his thanks typed in a box of an answered card (QA r33)', () => {
     expect(t.state).toBe('working')
     expect(t.messages.at(-1)?.act).toBeUndefined()
     await questionAfter(await turnEnds(await cliTakes(), `Added for August 25.\n\n<walnut-card thread="${id}" state="done"/>`))
-    // He reads the result and acknowledges it: no card in his sight keeps a word of the node's he has not
-    // reacted to, which would hold the next case's bare reaction off the newest answer (thread-agent-files.ts reactionHomeClear).
-    const acked = await fetch(`${flow.base}/api/v1/tasks/${flow.taskId}/threads/${id}`, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ close: 'acked' }) })
-    expect(acked.status, await acked.clone().text()).toBe(200)
   }, 120_000)
 
-  it('QA\'s words in the chat\'s composer join the newest answer as his act: the card stays answered', async () => {
-    const id = await ask('How far apart should the beans go?', 'Fifteen centimetres in the row.')
-    // The chat's own join window as production has it (the flow helper turns joins off).
-    delete process.env.WALNUT_THREAD_JOIN_SECS
-    try { await say(ACK) } finally { process.env.WALNUT_THREAD_JOIN_SECS = '0' }
-    // The older rule read two words at most: these three made a new card of their own, a new request (QA r33).
-    // On a failure: every open card, as the reaction's join reads them (one answer in his sight he has not reacted to).
-    const open = (await all()).filter((x) => !x.closed && !x.mergedInto).map((x) => [x.id === id ? 'this' : x.id, x.state, x.chatOnly ? 'chat' : 'card', x.messages.map((m) => [m.text.slice(0, 16), m.answer?.text.slice(0, 16), m.act ?? false])])
-    expect((await all()).filter((x) => !x.closed && x.id !== id && x.messages.some((m) => m.text === ACK)), JSON.stringify(open)).toEqual([])
-    const t = await card(id)
-    expect(t.state).toBe('answered')
-    expect(t.messages.at(-1)?.act).toBe(true)
-    expect(t.messages.at(-1)?.text).toBe(ACK)
+  it('his thanks with no turn after it: an hour on, the recheck pass closes nothing, for his words wait on the agent', async () => {
+    const id = await ask('When should the garlic go in?', 'October, a month before the ground freezes.')
+    await sayInBox(THANKS, id)
+    const at = Date.parse((await card(id)).messages.at(-1)!.at)
+    // No turn reads it (QA: a copy server that never resumes the session).
+    await runThreadRecheck(at + OPEN_WORD_MS - 60_000)
+    expect((await card(id)).closed).toBeUndefined()
+    await runThreadRecheck(at + OPEN_WORD_MS + 60_000)
+    expect((await card(id)).closed).toBeUndefined()
     await questionAfter(await turnEnds(await cliTakes(), 'You are welcome.'))
-    await sleep(3_000)
-    expect((await card(id)).state).toBe('answered')
-  }, 120_000)
-
-  // Every form of his act, the three phrases too, Chinese and ASCII (review r33 r1, M1: the sweeps' "word of his
-  // left open" read the three phrases as a word owed an answer, so only the bare thanks ever settled).
-  it('his thanks with no turn after it, in every form: an hour on, the recheck pass settles the card, never before', async () => {
-    const FORMS: Array<[string, string, string]> = [
-      [THANKS, 'When should the garlic go in?', 'October, a month before the ground freezes.'],
-      [ACK, 'When should the shallots go in?', 'In early spring, once the soil can be worked.'],
-      ['ok, understood, thanks.', 'When should the broad beans go in?', 'November, or February in a cold garden.'],
-    ]
-    for (const [text, question, reply] of FORMS) {
-      const id = await ask(question, reply)
-      await sayInBox(text, id)
-      const at = Date.parse((await card(id)).messages.at(-1)!.at)
-      expect((await card(id)).messages.at(-1)?.act, text).toBe(true)
-      // No turn reads it (QA: a copy server that never resumes the session). Before the hour: held.
-      await runThreadRecheck(at + OPEN_WORD_MS - 60_000)
-      expect((await card(id)).closed, text).toBeUndefined()
-      await runThreadRecheck(at + OPEN_WORD_MS + 60_000)
-      expect((await card(id)).closed, text).toMatchObject({ how: 'acked', by: 'agent', settled: 'chat' })
-      // The turn his thanks started ends only now, so the next form's question is the next turn the CLI takes.
-      await questionAfter(await turnEnds(await cliTakes(), 'You are welcome.'))
-    }
   }, 240_000)
 })

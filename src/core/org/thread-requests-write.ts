@@ -5,8 +5,8 @@
  *
  * 1. numbers: a thread without a number gets T<n>, every message or first post not in a request yet
  *    joins the request before it (his lines sent in a row before any reply) or starts a new one
- *    (#<n>, the next round letter of its thread); his plain "ok, thanks" after a reply and his choice
- *    on a decision are no request: they act on one (`reactsTo`). A thread written before the switch is
+ *    (#<n>, the next round letter of its thread); his act on a reply (`act`, as an older release filed his thanks)
+ *    and his choice on a decision are no request: they act on one (`reactsTo`). A thread written before the switch is
  *    numbered whole at its node's first write, oldest first, its answers becoming its replies. Numbers
  *    are per node and never given twice (the marks: thread-numbers.ts).
  * 2. replies (thread-requests-replies.ts), on any write that is no move, each of the kind its card
@@ -44,7 +44,6 @@ import { judged } from './asked-answer.js';
 import { sameQuestion } from './thread-said-twice.js';
 import { repeatsDecision } from './thread-card-boxes.js';
 import { reworded, isOpenerCopy, type ItemStamps } from './thread-message-fields.js';
-import { readsAsPlainReaction } from './plain-reaction.js';
 import { pickedAlone, pickOf, type RepickThread } from './thread-repick.js';
 import { waitingDecisions } from './thread-decision-waits.js';
 import { FIRST_ROUND, answeredByHim, isTold, answerMark, answerReply, actSettlesDecision, decisionSettled, askStands, carriesWords, isPointerThread, normalizeRequestFields, openerReply, postReplies, requestKey, requestOn, requestsOf, roundLetter, standingAsk, validTno, actedOn, type ReplyAct, type RequestFields, type RequestThread, type ThreadReply } from './thread-requests.js';
@@ -381,7 +380,7 @@ function keepDecisions(e: Edit, before: OrgThread | undefined, at: string): void
   if (!(his && leftNeeds) && !takenOff) return;
   // Words of his since it was asked, that left it open (about another message): the node's line answers those and takes nothing back.
   const history = answerBeforeAskNow() && leftNeeds && (his || !wroteSinceNeeds(before));
-  // The words of his that ended it are his answer to it, whichever door they came through; his bare thanks is none, so it ends as history.
+  // The words of his that ended it are his answer to it, whichever door they came through; his act on it is none, so it ends as history.
   const answer = history && his ? answerOf(e, before) : undefined;
   for (const key of e.keys()) {
     const head = e.head(key);
@@ -621,26 +620,23 @@ function numberRequests(live: Edit[], marks: NumberMarks, curThreads: ReadonlyMa
   for (const e of live) {
     const op = e.opener;
     if (op && op.req === undefined) groups.push({ e, at: op.at, msgs: [], opener: true });
-    // The requests that hold a reply, and whether an answer or a first post came before (a reaction needs one).
+    // The requests that hold a reply.
     const replied = new Set<string>();
     if (op?.req !== undefined && saidUnder(op)) replied.add(requestKey(op.req, op.reqNode));
     for (const m of e.msgs) if (m.req !== undefined && saidUnder(m)) replied.add(requestKey(m.req, m.reqNode));
-    let spoke = !!op;
     let pending: NewGroup | null = null;
     let asks: OpenAsk[] | null = null;
     e.msgs.forEach((m, i) => {
-      const earlierSpoke = spoke;
-      if (m.answer || saidUnder(m)) spoke = true;
       if (m.req !== undefined || m.reactsTo) { pending = null; return; }
       // His words that name a choice of an open decision are his choice, whichever door filed them,
-      // before any reading as a plain reaction: a click on "Yes", "OK" or "Done" is a choice. An agent's
+      // before any reading as his act: a click on "Yes", "OK" or "Done" is a choice. An agent's
       // words are neither his choice nor his reaction, whatever they say (threads-model.ts fileMessage).
       const agents = !personsReply(m) || (!!m.by && m.by !== 'human');
       const own = m.answers?.ask_id || !mayAnswer(m) || agents ? null : boxAsk(e, m, curThreads.get(e.t.id));
       if (own) { reactions.push({ e, id: m.id, how: 'choice', ask: own, again: true }); pending = null; return; }
       const named = m.answers?.ask_id || !mayAnswer(m) || agents ? null : askNamedBy(m, asks ??= openAsks(e, curThreads.get(e.t.id)));
       if (named) { reactions.push({ e, id: m.id, how: 'choice', ask: named.reply ? { ...named.reply, ...(named.askId ? { askId: named.askId } : {}) } : { ...(named.askId ? { askId: named.askId } : {}) } }); pending = null; return; }
-      const how = agents ? null : reactionOf(m, earlierSpoke);
+      const how = agents ? null : reactionOf(m);
       if (how) { reactions.push({ e, id: m.id, how }); pending = null; return; }
       const prev = e.msgs[i - 1];
       // His words from one card of the retired request view (a Reply, a Follow up, a Branch out: `reReplies`)
@@ -717,20 +713,15 @@ function nextRound(g: NewGroup, roundsOf: Map<Edit, { used: Set<string>; count: 
 }
 
 /**
- * His message is no request when it only acts on what the node said: a choice on a decision, or a
- * plain "ok, thanks" (plain-reaction.ts) after the node said something, with no picture. On a waiting decision the thanks
- * answers it not (ThreadMessage.onQuestion `thanks`): it stands in the Request of that decision (request-groups.ts). One the node
- * answered is a request (it was taken as one), but his act on an answered card (ThreadMessage.act, read by
- * actMarked): a reaction, answered or not (review r31 r1, M1).
+ * His message is no request of its own when it is an act on what the node said: a choice on a decision, or one an older release marked as
+ * his act on an answered card (ThreadMessage.act, read by actMarked), answered or not. What his words say is never read here: an "ok" is
+ * his message as any other.
  */
-function reactionOf(m: Msg, spoke: boolean): Reaction['how'] | null {
+function reactionOf(m: Msg): Reaction['how'] | null {
   // His Acknowledge of a decision settles that decision, as a choice does.
   if (isDecisionAck(m.text)) return 'choice';
   if (actMarked(m)) return 'reaction';
-  if (m.answer) return null;
-  if (m.answers?.ask_id) return 'choice';
-  if (m.images?.length || !readsAsPlainReaction(m.text)) return null;
-  return spoke ? 'reaction' : null;
+  return !m.answer && m.answers?.ask_id ? 'choice' : null;
 }
 
 type AskedAgain = (e: Edit, askId: string, since: string) => boolean;
@@ -839,7 +830,7 @@ function fileAskOver(e: Edit, before: OrgThread | undefined, over: { id: string 
 
 /**
  * Each reaction names the request it acts on: a choice the request whose decision it answers (else the
- * newest before it), an "ok, thanks" the request of the box it was typed in, else the newest before it
+ * newest before it), his act on a reply the request of the box it was typed in, else the newest before it
  * that holds a reply. A new one (`acting`) acts on that request's replies; one read from before the
  * switch, or brought by a move, only names it.
  */
@@ -886,7 +877,7 @@ function placeReactions(reactions: readonly Reaction[], curMsgs: ReadonlySet<str
       else if (m.chose) return;
       // Said to the thread as a whole (box-ref.ts WHOLE_THREAD), or in a box the thread does not hold: it reads nothing, whatever its words.
       else if (m.inBox && !m.re) return;
-      // His "ok, thanks" typed in that box reads what a reply there reads (actOn): what the box said when he began it, never
+      // His act typed in that box reads what a reply there reads (actOn): what the box said when he began it, never
       // words that came since. One anywhere else never acts on holding words with real words, which only his own act on
       // their box reads (heldReply), and reads as far as the card he typed it on had drawn, as the older marks do (readTo, hadBefore;
       // threads-model.ts recordReaction): typed in the chat, nothing.

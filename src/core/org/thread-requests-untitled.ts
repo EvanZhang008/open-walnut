@@ -53,7 +53,7 @@ function doorOf(t: OrgThread, r: ThreadReply): string {
 export function untitledOn(t: OrgThread, now: number): Untitled | null {
   if (t.closed || t.movedTo || t.chatOnly) return null;
   const from = now - LOOSE_MS, drawn = drawnRequests(t as unknown as RequestThread), his = drawn.filter((r) => !r.first);
-  // His "ok, thanks" with nothing before it is a group of its own and asks no Request.
+  // A message the agent marked as asking nothing, with nothing before it, is a group of its own and asks no Request.
   const quiet = new Set(t.messages.filter((m) => m.asksNothing).map((m) => m.id)), none = his.filter((r) => !r.title), bare = none.filter((r) => !r.ids.every((id) => quiet.has(id)));
   const out: Untitled = { titled: his.length - none.length, his: bare.map((r) => ({ message: r.ids[0]!, messages: r.ids.length })), written: 0, under: 0, loose: [] };
   const post = t.opener as (OrgThread['opener'] & RequestFields) | undefined, of = new Set(bare.flatMap((r) => r.ids));

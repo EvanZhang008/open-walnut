@@ -27,6 +27,8 @@ export interface CardReact {
   no?: number;
   /** The Request its line is for (request="#57"): his message is one of that matter. Read on its thread only: a chat row says no Request. */
   request?: number;
+  /** His messages it is said of, by id (request="tm-1 tm-2"): each of them, and no other. */
+  ids?: string[];
   /** Its line says what he asked still waits for its answer (owed="yes", or a decision put to him). */
   open?: true;
 }
@@ -39,7 +41,7 @@ export const reactError = (v: string): string => `react is one emoji, not "${v.s
 
 const REACT = /\sreact="([^"]*)"/u;
 const THREAD = /\sthread="(th-[0-9a-f]{6,32})"/u;
-const NUMBER = /\scontinues="\s*#?(\d{1,6})\s*"/u, REQUEST = /\srequest="\s*#?(\d{1,6})\s*"/u;
+const NUMBER = /\scontinues="\s*#?(\d{1,6})\s*"/u, REQUEST = /\srequest="\s*#?(\d{1,6})\s*"/u, IDS = /\srequest="((?:\s*tm-[0-9a-z]{4,32})+)\s*"/u;
 /**
  * What he asked still waits for its words: owed="yes", or a decision put to him. Its own word and never the state, which says
  * where the whole matter stands: a matter that goes on is wip though the message only told a fact, and read from the state such a
@@ -62,8 +64,8 @@ export function reactsOf(spans: readonly CardSpan[], textOf: (s: CardSpan) => st
     if (!s.closed) continue;
     const tag = textOf(s), emoji = REACT.exec(tag)?.[1]?.trim();
     if (!emoji || !isOneEmoji(emoji)) continue;
-    const thread = THREAD.exec(tag)?.[1], no = NUMBER.exec(tag)?.[1], request = REQUEST.exec(tag)?.[1];
-    reacts.push({ emoji, ...(thread ? { thread } : {}), ...(no ? { no: Number(no) } : {}), ...(request && !no ? { request: Number(request) } : {}), ...(OWES.test(tag) ? { open: true as const } : {}) });
+    const thread = THREAD.exec(tag)?.[1], no = NUMBER.exec(tag)?.[1], request = REQUEST.exec(tag)?.[1], ids = IDS.exec(tag)?.[1]?.trim().split(/\s+/);
+    reacts.push({ emoji, ...(thread ? { thread } : {}), ...(no ? { no: Number(no) } : {}), ...(request && !no ? { request: Number(request) } : {}), ...(ids && !no ? { ids } : {}), ...(OWES.test(tag) ? { open: true as const } : {}) });
     if (ALONE.test(tag)) alone.push(s);
   }
   return { reacts, alone };

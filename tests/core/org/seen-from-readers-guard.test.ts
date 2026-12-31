@@ -91,7 +91,9 @@ describe('seen and reacted are judged from when he could first see the answer', 
       const t: OrgThread = { ...one.thread, state: 'answered', reply: 'About three months.', replyAt: at(5), lineReplyAt: at(5), reply_by: 'task:garden-lead',
         messages: [{ ...one.thread.messages[0]!, answer: { text: 'About three months in warm weather.', at: at(5), sid: SID, ...(filedAt ? { filedAt } : {}) } },
         ] }
-      const thanked = fileMessage({ ...one.file, threads: [t] }, { threadId: t.id, messageId: 'tm-cccc03', at: at(10), text: 'ok thanks', via: 'follow-up', sid: SID }).thread
+      const filed = fileMessage({ ...one.file, threads: [t] }, { threadId: t.id, messageId: 'tm-cccc03', at: at(10), text: 'ok thanks', via: 'follow-up', sid: SID }).thread
+      // His thanks as an older release stored it, his act on the answer that kept the card answered: read by its mark still.
+      const thanked = { ...filed, state: 'answered' as const, messages: filed.messages.map((m) => (m.id === 'tm-cccc03' ? { ...m, act: true as const } : m)) }
       // Each message marked read: when he could first see the answer is what is asked here.
       return numbered({ ...one.file, threads: [thanked] }, at(18), { [t.id]: at(18) })
     }

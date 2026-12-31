@@ -87,9 +87,9 @@ it('counts, writes only what was counted, and takes it back', async () => {
   // The list of his messages that were answered elsewhere: for its own dry run alone, each named in full.
   for (const o of [{ answers: [] }, { answers: [{ thread: 'th-1', message: 'tm-1' }] }, { no_answer: [{ thread: 'th-1', message: 'tm-1', reply: 'rp-1' }] }, { dry_run: false, no_answer: [{ thread: 'th-1', message: 'tm-1' }] }, { step: 'settled', answers: [{ thread: 'th-1', message: 'tm-1', reply: 'rp-1' }] }]) expect((await call('POST', SHAPE, { dry_run: true, step: 'answered_by', ...o })).body.error.code, JSON.stringify(o)).toBe('bad_input')
   // With no list it only looks.
-  expect((await call('POST', SHAPE, { dry_run: true, step: 'answered_by' })).body).toMatchObject({ dry_run: true, nodes: { to_write: 0 }, answered_by: { early: { count: 0 }, by_words: { count: 0, open: 0 } } })
+  expect((await call('POST', SHAPE, { dry_run: true, step: 'answered_by' })).body).toMatchObject({ dry_run: true, nodes: { to_write: 0 }, answered_by: { early: { count: 0 } } })
   const nobody = await call('POST', SHAPE, { dry_run: true, step: 'answered_by', answers: [{ thread: 'th-1', message: 'tm-1', reply: 'rp-1' }], no_answer: [{ thread: 'th-1', message: 'tm-2' }] })
-  expect([nobody.status, nobody.body.answered_by]).toEqual([200, { answers: [], no_answer: [], did_ask: [], not_by: [], early: { count: 0, first: [], more: 0 }, by_words: { count: 0, first: [], more: 0, open: 0 }, refused: [{ thread: 'th-1', message: 'tm-1', reply: 'rp-1', why: 'no_thread' }, { thread: 'th-1', message: 'tm-2', why: 'no_thread' }] }])
+  expect([nobody.status, nobody.body.answered_by]).toEqual([200, { answers: [], no_answer: [], did_ask: [], not_by: [], early: { count: 0, first: [], more: 0 }, refused: [{ thread: 'th-1', message: 'tm-1', reply: 'rp-1', why: 'no_thread' }, { thread: 'th-1', message: 'tm-2', why: 'no_thread' }] }])
   // Requests with no title: only counted, and never written.
   const bare = await call('POST', SHAPE, { dry_run: true, step: 'requests_untitled' })
   expect([bare.status, bare.body.nodes.to_write, typeof bare.body.requests_untitled.untitled, typeof bare.body.requests_untitled.last_24h.no_request]).toEqual([200, 0, 'number', 'number'])
@@ -225,7 +225,8 @@ it('the repairs of old cards, beside a card that was moved, one that was merged 
     const wrote = await call('POST', SHAPE, { dry_run_at: dry.body.at, step, nodes: [task] })
     expect([wrote.status, wrote.body.nodes.written, wrote.body[part]], wrote.text).toEqual([200, 1, dry.body[part]])
     writes.push(wrote.body.at); said.push(dry.text, wrote.text)
-    expect(await drawn(), step).toEqual(seen)
+    // His "ok, thanks" with the mark off is words as any: it waits, and nothing else he sees moves.
+    expect(await drawn(), step).toEqual(step !== 'answered_by' ? seen : { ...seen, [th(8)]: seen[th(8)]!.map((x: unknown, i: number) => (i === 5 ? ['tm-000000000948'] : x)) })
   }
   const now = await kept()
   expect(now[th(1)]!.messages[0].replies.map((r: Raw) => r.text)).toEqual(['The rails are cut.', slot.text])

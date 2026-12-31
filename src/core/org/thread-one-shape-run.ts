@@ -75,7 +75,7 @@ import { foldRunNotes, readRunNotes, writeNodeNote, writeRunNotes } from './thre
 import { fromList, inShape, isByName, namedOn, SHAPE_STEPS as STEPS, stillMade, type InShape, type OnNode, type ShapeStep } from './thread-one-shape-steps.js';
 import type { PutBack, PutMark } from './thread-merged-back.js';
 import { wordsAt, type SettleItem } from './thread-settled-list.js';
-import type { AnsweredItem, ByWords, EarlyAnswer } from './thread-answered-list.js';
+import type { AnsweredItem, EarlyAnswer } from './thread-answered-list.js';
 import type { Rewording, RewordItem } from './thread-reworded-list.js';
 import type { PostTitle } from './thread-posts-titled.js';
 import type { GivenItem } from './thread-question-given.js';
@@ -176,7 +176,7 @@ export interface ShapeReport {
   /** Of the list given to `settled`: those handled now, those made one with another, those his to read again, and those refused with why; of a thread no node has, too. */
   settled?: { marked: MessageRef[]; folded: Array<MessageRef & { gone: string }>; unread: MessageRef[]; /** Questions again. */ asks: MessageRef[]; refused: Array<Partial<ThreadRef> & { reply: string; why: string; also_unread?: string[] }> };
   /** Of the list given to `answered_by`: his messages a reply under another request answers, those that asked for nothing, and those refused with why. */
-  answered_by?: { answers: Array<ThreadRef & { message: string; reply: string }>; no_answer: Array<ThreadRef & { message: string }>; /** The mark that it asks for nothing went; `waits`: thread-answered-list.ts. */ did_ask: Array<ThreadRef & { message: string; reply?: string; waits?: 'now' | 'by_meaning' | 'once_numbered' }>; /** `reply` is no answer to it any more; `again`: what waits again with that. */ not_by: Array<ThreadRef & { message: string; reply?: string; again?: string[] }>; /** Replies that still stand as the answer to what he asked after them, on open and closed threads: what `not_by` takes. */ early: Listed<ThreadRef & EarlyAnswer & { closed?: true }>; /** His messages that would wait for an answer if no reader went by their words, those on open threads first: what `no_answer` takes; `open`: how many of them. */ by_words: Listed<ThreadRef & ByWords> & { open: number }; refused: Array<Partial<ThreadRef> & { message: string; reply?: string; why: string }> };
+  answered_by?: { answers: Array<ThreadRef & { message: string; reply: string }>; no_answer: Array<ThreadRef & { message: string }>; /** The mark that it asks for nothing went; `waits`: thread-answered-list.ts. */ did_ask: Array<ThreadRef & { message: string; reply?: string; waits?: 'now' | 'by_meaning' | 'once_numbered' }>; /** `reply` is no answer to it any more; `again`: what waits again with that. */ not_by: Array<ThreadRef & { message: string; reply?: string; again?: string[] }>; /** Replies that still stand as the answer to what he asked after them, on open and closed threads: what `not_by` takes. */ early: Listed<ThreadRef & EarlyAnswer & { closed?: true }>; refused: Array<Partial<ThreadRef> & { message: string; reply?: string; why: string }> };
   /** Of the list given to `posts_titled`: the threads whose first post has its title now, and those refused with why. */
   posts_titled?: { titled: ThreadRef[]; refused: Array<Partial<ThreadRef> & { why: string }> };
   /** Of the list given to `question_given`: the decisions whose question is stored, `card` where the card took it too, and those refused with why. */
@@ -665,12 +665,10 @@ const settledOf = (threads: Worked['made'], nowhere: readonly SettleItem[]): Non
 /** What became of the list of his messages on these threads. */
 function answeredOf(threads: Worked['made'], nowhere: readonly AnsweredItem[]): NonNullable<ShapeReport['answered_by']> {
   const all = threads.flatMap(({ at, is }) => (is.answered?.done ?? []).map((x) => ({ ...x, ...at }))), done = all.filter((x) => !x.did_ask && !x.not_by);
-  const byWords = threads.flatMap(({ at, is }) => (is.byWords ?? []).map((x) => ({ ...x, ...at }))), open = byWords.filter((x) => x.open);
   return {
     answers: done.flatMap(({ reply, ...x }) => (reply === undefined ? [] : [{ ...x, reply }])), no_answer: done.filter((x) => x.reply === undefined),
     did_ask: all.flatMap(({ did_ask, ...x }) => (did_ask ? [x] : [])), not_by: all.flatMap(({ not_by, ...x }) => (not_by ? [x] : [])),
     early: listed(threads.flatMap(({ at, is }) => (is.early ?? []).map((x) => ({ ...at, ...x, ...(isRaw(is.made.closed) ? { closed: true as const } : {}) })))),
-    by_words: { ...listed([...open, ...byWords.filter((x) => !x.open)]), open: open.length },
     refused: [...nowhere.map((x) => ({ ...x, why: 'no_thread' })), ...threads.flatMap(({ at, is }) => (is.answered?.refused ?? []).map((x) => ({ ...at, ...x })))],
   };
 }

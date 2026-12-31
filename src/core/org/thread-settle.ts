@@ -38,7 +38,6 @@ import { closedByHim, openedByHim, reopened, settledByWalnut } from './thread-cl
 import { branchKeepsParentNow } from './thread-layers-switch.js';
 import { hasOpenSubCard, withOpenSubCards } from './thread-layers-view.js';
 import type { SettleOpts } from './thread-settle-types.js';
-import { answerTo, cardSays } from './thread-said.js';
 export type { SettleTask, ThreadExtras, SettleOpts } from './thread-settle-types.js';
 
 /** A summary written this soon after the reply to his act was written in that same turn (its card line, or the status answer right after). */
@@ -82,19 +81,6 @@ export function beforeHisOpenWord(file: ThreadsFile, now: number): string | unde
 function presentAt(his: readonly ThreadMessage[], at: string, awayMs: number): boolean {
   const t = Date.parse(at);
   return his.some((h) => h.at <= at && t - Date.parse(h.at) < awayMs);
-}
-
-/** A question mark ends the text, whatever closes it: emphasis, quotes, brackets. */
-const ENDS_ON_QUESTION = /[?\uff1f][\s*_`'"\u201d\u2019)\]\uff09\u300d]*$/;
-
-/**
- * The card's summary or its newest answer ends on a question mark: "ok, thanks" there may be his yes ("Shall I order
- * it?"), so the node gets its turn and says itself whether it goes on (threads-model.ts actOnAnswered). The mark alone is
- * read, never what the sentence means: a card that needed no turn gets one, and no yes of his is lost. Pure.
- */
-export function endsOnQuestion(t: Pick<OrgThread, 'reply' | 'messages'>): boolean {
-  const last = [...t.messages].reverse().find((m) => !!m.answer);
-  return ENDS_ON_QUESTION.test(cardSays(t)?.text ?? '') || ENDS_ON_QUESTION.test((last && answerTo(last)?.text) ?? '');
 }
 
 /**
@@ -142,7 +128,7 @@ export function reactedOnCard(x: Pick<ThreadExchange<ThreadMessage>, 'known' | '
 
 /**
  * Every message of the exchange is his act on the card (ThreadMessage.act,
- * decided once when it was filed: threads-model.ts actOnAnswered; read here only by actMarked). The
+ * as an older release filed it, or his Acknowledge of a decision: threads-model.ts fileMessage; read here only by actMarked). The
  * answers before his act are known by it (recordReaction). Pure.
  */
 export function actsOnly(x: Pick<ThreadExchange<ThreadMessage>, 'messages'>): boolean {

@@ -32,7 +32,7 @@
 import { actMarked, movedAway, type OrgThread, type ThreadsFile } from '../../../src/core/org/threads-model.js';
 import { exchangesOf, heldForHisAct } from '../../../src/core/org/thread-view.js';
 import { descriptionOf } from '../../../src/core/org/thread-reply-view.js';
-import { readsAsPlainReaction } from '../../../src/core/org/plain-reaction.js';
+import { readsAsPlainReaction } from './plain-reaction.js';
 import { optionNamedBy } from '../../../src/core/ask-options.js';
 import { answerMark, answerReply, actSettlesDecision, askStands, isPointerThread, normalizeRequestFields, openerReply, requestKey, roundLetter, standingAsk, validTno, type ReplyAct, type RequestFields, type ThreadReply } from '../../../src/core/org/thread-requests.js';
 import { Edit, type Msg } from '../../../src/core/org/thread-requests-edit.js';

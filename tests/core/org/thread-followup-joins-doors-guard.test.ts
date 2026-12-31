@@ -205,13 +205,11 @@ describe('only the agent files his messages', () => {
     const own = read(AGENT)
     expect(read('src/core/org/thread-agent-files-switch.ts')).not.toMatch(/experimentCache\(/)
     expect(own).not.toMatch(/timingJoinsNow|agentFilesNow/)
-    expect(fnBody(own, 'reactionHomeClear')).toMatch(/^export function reactionHomeClear\([^\n]*\{\n  const now = Date\.parse\(at\);/)
   })
 
   // fileMessage: the thread his message goes into, every source of it with its gate.
   const TARGET_SOURCES: Record<string, { word: string; gate: RegExp }> = {
     named: { word: 'his own word: the thread he named (a Follow up, a Reply on its card)', gate: /const named(?:Id)? = input\.threadId \?/ },
-    reaction: { word: 'a bare reaction: the newest answer only while it is the one he has not reacted to', gate: /const reaction = [^\n]*reactionHomeClear\(file, input\.at, answeredNewest, REACTION_JOINS_MS\) \? answeredNewest : undefined;/ },
   }
   // The threads fileMessage appends his message to: the target, or a copy made of it in the same step.
   const APPENDS_ON: Record<string, string> = {
@@ -233,10 +231,8 @@ describe('only the agent files his messages', () => {
     const appends = [...body.matchAll(APPEND)].map((m) => m[1]!)
     expect(appends.length).toBeGreaterThan(0)
     for (const a of appends) expect(Object.keys(APPENDS_ON), `fileMessage appends his message on \`${a}\`: list it`).toContain(a)
-    // The model's one other append is boxActOn's, on the card he named (fileMessage calls it); every other
-    // move of his words is a merge or a split, in the tables above.
-    expect([...read(MODEL).matchAll(APPEND)].length - appends.length, 'a new append of his message in the model: list it').toBe(1)
-    expect(read(MODEL)).toMatch(/function boxActOn\([^\n]*\n  const withAct: OrgThread = \{ \.\.\.t, messages: \[\.\.\.t\.messages, acted\]/)
+    // The model appends his message nowhere else; every other move of his words is a merge or a split, in the tables above.
+    expect([...read(MODEL).matchAll(APPEND)].length - appends.length, 'a new append of his message in the model: list it').toBe(0)
   })
 
   // Every placement under a parent written as Walnut's own writer (withBranch, nameParent), by file.

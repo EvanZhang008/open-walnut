@@ -277,7 +277,7 @@ function withReplyMarks(t: OrgThread, line: StatusThreadLine, plan: LinePlan): L
 /**
  * A status answer's answered or done line would mark this thread over while
  * the user's newest message there that asks for an answer (org/thread-answer-facts.ts asksAnswer: not a
- * letter's, not a plain reaction) still waits for it (waitsForAnswer: none, or only holding words):
+ * letter's, not one the agent marked as asking nothing) still waits for it (waitsForAnswer: none, or only holding words):
  * no part of a reply answered it, so the card would read answered with nothing to read. Its state
  * stays, and the session is told the answer belongs in its chat reply (answer_in_reply). A part that
  * answered it leaves his message answered, so this is the whole test (a "this turn's part" bound by

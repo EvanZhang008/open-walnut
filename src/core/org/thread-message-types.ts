@@ -182,18 +182,18 @@ export interface ThreadMessage extends ReplyCardMessageFields, RequestFields {
   /** His pick on a decision, changed by these words: what it was (thread-repick.ts). Additive: an older release keeps it unread. */
   repick?: Repick;
   /**
-   * His act on an answered card, decided once when it was filed (fileMessage,
-   * actOnAnswered): a thanks or a receipt, never a new request. Every reader of the act
+   * His act on an answered card, decided once when it was filed (fileMessage): his Acknowledge of a decision, or
+   * a thanks or a receipt as an older release filed it, never a new request. Every reader of the act
    * reads this mark (actMarked), never his words again (tests/core/org/settle-seen-act-guard.test.ts).
    * Additive: absent on data written before it and on every message filed before this was the rule, which
    * read as before; an older release keeps it and never reads it.
    */
   act?: true;
   /**
-   * It asked for nothing (thanks, half a sentence), found when it was read again later and no answer was ever due
-   * (thread-answered-list.ts): it no longer reads as one nobody answered yet (thread-status5.ts `unanswered`), and that is
-   * all. `act` is not it: that one also lets the thread close by itself. Who marked it and when; `true` on one marked before
-   * 2026-12-29. An older release keeps `true` unread and drops the other: it reads the words then.
+   * It asked for nothing (thanks, half a sentence), as the agent said with its emoji on it (message-reactions.ts) or a list named
+   * it (thread-answered-list.ts): it asks no answer (thread-answer-facts.ts asksAnswer), and that is all. `act` is not it: that one
+   * also lets the thread close by itself. Who marked it and when; `true` on one marked before 2026-12-29. An older release keeps
+   * `true` unread and drops the other: it reads the words then.
    */
   asksNothing?: true | { by: string; at: string };
   /**

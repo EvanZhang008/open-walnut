@@ -54,6 +54,10 @@
      },
      {
       "id": "tm-0000000c0014",
+      "asksNothing": {
+       "by": "task:fence",
+       "at": "2026-12-05T12:00:00.000Z"
+      },
       "at": "2026-12-04T23:31:57.506Z",
       "text": "thanks",
       "via": "chat",
@@ -168,6 +172,10 @@
      },
      {
       "id": "tm-0000000c0014",
+      "asksNothing": {
+       "by": "task:fence",
+       "at": "2026-12-05T12:00:00.000Z"
+      },
       "at": "2026-12-04T23:31:57.506Z",
       "text": "thanks",
       "via": "chat",
@@ -273,6 +281,10 @@
      },
      {
       "id": "tm-0000000c0014",
+      "asksNothing": {
+       "by": "task:fence",
+       "at": "2026-12-05T12:00:00.000Z"
+      },
       "at": "2026-12-04T23:31:57.506Z",
       "text": "thanks",
       "via": "chat",
@@ -1194,7 +1206,7 @@
    }
   },
   {
-   "name": "owed: a queued plain remark asks nothing; the press closes the card",
+   "name": "owed: a queued remark the agent marked as asking nothing; the press closes the card",
    "thread": {
     "id": "th-00000000d0d",
     "title": "Fence posts",
@@ -1215,6 +1227,10 @@
      },
      {
       "id": "tm-00000dd02",
+      "asksNothing": {
+       "by": "task:fence",
+       "at": "2026-12-05T12:00:00.000Z"
+      },
       "at": "2026-12-05T20:01:00.000Z",
       "text": "thanks",
       "via": "chat",
@@ -1503,6 +1519,10 @@
     "messages": [
      {
       "id": "tm-00000dh01",
+      "asksNothing": {
+       "by": "task:fence",
+       "at": "2026-12-05T12:00:00.000Z"
+      },
       "at": "2026-12-05T20:10:08.000Z",
       "text": "thanks",
       "via": "chat"
@@ -1555,6 +1575,10 @@
     "messages": [
      {
       "id": "tm-00000di01",
+      "asksNothing": {
+       "by": "task:fence",
+       "at": "2026-12-05T12:00:00.000Z"
+      },
       "at": "2026-12-05T20:10:08.000Z",
       "text": "thanks",
       "via": "chat"

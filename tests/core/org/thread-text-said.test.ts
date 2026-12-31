@@ -58,7 +58,8 @@ function randomCards(from = 20261227, shut: Raw[] = [{ closed: { how: 'acked', a
       const under = pick<Raw>({}, { answer: slot }, { answer: slot, answerFiled: answerMark(slot as never) }, { answer: slot, readAt: at(asked + 30) }, { answer: slot, replies: [reply(n, `${String.fromCharCode(66 + k)}1`, other, pick(...texts), pick<Raw>({}, {}, READ, { kind: 'update' }, { placed: undefined }))] })
       return { ...his(k + 1, asked, under), id: tm(n), round: String.fromCharCode(66 + k), ...pick<Raw>({}, {}, {}, { req: k + 1 }) }
     }).map((m, k, all) => (k && rnd(5) === 0 && all[k - 1]!.answer ? { ...m, answer: all[k - 1]!.answer, replies: undefined } : m))
-      .map((m, k, all) => (k && rnd(5) === 0 && all[k - 1]!.req !== undefined ? { ...m, text: 'ok', req: undefined, round: undefined, replies: undefined, reactsTo: { req: all[k - 1]!.req } } : m))
+      // His act on the answer before it, as an older release stored it: marked (act), and in no Request (reactsTo).
+      .map((m, k, all) => (k && rnd(5) === 0 && all[k - 1]!.req !== undefined ? { ...m, text: 'ok', act: true, req: undefined, round: undefined, replies: undefined, reactsTo: { req: all[k - 1]!.req } } : m))
     const opener = pick<Raw>({}, { opener: post({ id: `rp-${String(9000 + i).padStart(12, '0')}` }) }, { opener: post({ id: `rp-${String(9000 + i).padStart(12, '0')}`, replies: [reply(5000 + i, 'A1', 30, pick(...texts), { kind: 'update', from: 'summary', ...pick({}, READ) })] }) })
     const summary = pick<Raw>({}, {}, { reply: pick(...texts, POST), replyAt: at(pick(1, 60, 95)), reply_by: BY }), mark = pick<Raw>({}, {}, {}, { ackedAt: at(120) }, { entriesRead: { opener: at(1) } }, ...shut)
     return card(i + 1, { messages: JSON.parse(JSON.stringify(messages)), ...opener, ...summary, ...mark, state: pick('answered', 'answered', 'pending', 'working'), ...own() })

@@ -146,10 +146,10 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
     await expect(ask('Order the oak boards?', ID, ['Yes', 'Not yet'])).rejects.toMatchObject(REFUSED)
   })
 
-  it('his thanks on a decision is owed nothing', async () => {
+  it('his thanks typed in a decision\'s field is his words to it as any: the decision ends, and the agent owes him a word on them', async () => {
     await ask()
     await answers('the decision field', 'ok, thanks')
-    expect(await reads()).toMatchObject(NOTHING)
+    expect(await reads()).toMatchObject({ unanswered: 1, picked: 0, owed: 1, ended: true, forSame: 1 })
   })
 
   it('words that only say the work goes on answer neither', async () => {

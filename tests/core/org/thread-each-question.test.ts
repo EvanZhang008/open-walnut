@@ -1,6 +1,5 @@
 /**
- * His plain reactions (src/core/org/thread-question.ts isPlainReaction), and how the filing treats his questions
- * (threads-model.ts fileMessage). Once the home of the experiment threads_each_question (2026-11-25:
+ * How the filing treats his questions (threads-model.ts fileMessage). Once the home of the experiment threads_each_question (2026-11-25:
  * each question its own thread, never merged before its answer), removed 2026-12-19: only the agent
  * files his messages, so no chat message joins another for its timing, a question or not.
  */
@@ -10,16 +9,15 @@ import { createMockConstants } from '../../helpers/mock-constants.js'
 vi.mock('../../../src/constants.js', () => createMockConstants('walnut-thread-each-question'))
 
 import {
-  emptyThreads, fileMessage, SAME_CONVERSATION_MS, setAnswers, updateThread,
+  emptyThreads, fileMessage, setAnswers, updateThread,
   type OrgThread, type ThreadsFile,
 } from '../../../src/core/org/threads-model.js'
-import { isPlainReaction } from '../../../src/core/org/thread-question.js'
 
 const TASK = 'fence-each-question'
 const NODE = `task:${TASK}` as const
 const T0 = Date.parse('2026-11-25T09:00:00.000Z')
 const at = (sec: number) => new Date(T0 + sec * 1000).toISOString()
-const chat = (f: ThreadsFile, text: string, sec: number) => fileMessage(f, { text, via: 'chat', at: at(sec), joinRecent: SAME_CONVERSATION_MS })
+const chat = (f: ThreadsFile, text: string, sec: number) => fileMessage(f, { text, via: 'chat', at: at(sec) })
 
 const Q_A = 'which paint holds best on the garden fence?'
 const Q_B = 'how many coats does the fence need before winter'
@@ -35,15 +33,6 @@ function twoQuestions(): { f: ThreadsFile; a: string; b: string } {
   return { f: two.file, a, b: two.thread.id }
 }
 
-describe('isPlainReaction', () => {
-  it('the whole message only reacts; one that holds anything more is none', () => {
-    for (const r of ['done', 'ok', 'thanks', 'got it', 'sounds good', '\u6536\u5230', 'great, thanks']) {
-      expect(isPlainReaction(r), r).toBe(true)
-    }
-    for (const r of ['ok thanks, and the fern?', 'thanks, water it too', 'done with the hose']) expect(isPlainReaction(r), r).toBe(false)
-  })
-})
-
 describe('filing his chat message (fileMessage)', () => {
   it('his question right after another opens its own thread, and so does a remark: no join by timing', () => {
     const { f, a, b } = twoQuestions()
@@ -55,16 +44,12 @@ describe('filing his chat message (fileMessage)', () => {
     expect(r.joined).toBeUndefined()
   })
 
-  it('a question never joins as a bare reaction (the reaction join)', () => {
-    // A bare reaction still goes to the node's newest answer; a question is never one, so it opens its own.
-    const { f, a } = twoQuestions()
-    const later = 3 * 3600
-    const ok = chat(f, 'ok thanks', later)
-    expect(ok.joined).toBe('reaction')
-    expect(ok.thread.id).toBe(a)
-    const q = chat(f, 'does the paint need a primer first', later)
-    expect(q.created).toBe(true)
-    expect(q.joined).toBeUndefined()
+  it('nor does anything he writes later, an ok or a question', () => {
+    const { f } = twoQuestions()
+    for (const words of ['ok thanks', 'does the paint need a primer first']) {
+      const r = chat(f, words, 3 * 3600)
+      expect([r.created, r.joined], words).toEqual([true, undefined])
+    }
   })
 
   it('a Follow up that names a thread goes to that thread', () => {

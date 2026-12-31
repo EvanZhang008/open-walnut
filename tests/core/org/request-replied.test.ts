@@ -240,9 +240,14 @@ describe.each([['files', false], ['the database', true]] as const)('his words in
     }
   })
 
-  it.each([['his "ok, thanks"', { text: 'ok, thanks' }], ['a Branch out', { reReplies: ['A1', 'Z0'] }]])('%s reads the one it is on alone', async (_what, over) => {
+  it('a Branch out reads the one it is on alone', async () => {
     await put(two())
-    expect(acts(await type({ re: tm(10), reReply: { id: rp(11) }, reReplies: ['A1'], ...over }))).toEqual({ 11: _what.startsWith('his') ? 'reaction' : 'reply', 31: 'unread', 41: 'unread' })
+    expect(acts(await type({ re: tm(10), reReply: { id: rp(11) }, reReplies: ['A1', 'Z0'] }))).toEqual({ 11: 'reply', 31: 'unread', 41: 'unread' })
+  })
+
+  it('his "ok, thanks" in a box reads its Request as any words there do: what they say is not read', async () => {
+    await put(two())
+    expect(acts(await type({ re: tm(10), reReply: { id: rp(11) }, reReplies: ['A1'], text: 'ok, thanks' }))).toEqual({ 11: 'reply', 31: 'reply', 41: 'unread' })
   })
 
   // His card was drawn at 34; the update of 50 was filed before his act at 60, and he never saw it. The one of 20 he put aside until later.
@@ -392,9 +397,9 @@ describe.each([['files', false], ['the database', true]] as const)('his words in
       await put(shelf(), ASK)
       expect(acts(await type({ text: 'Take the smaller one', re: tm(10), reReplies: ['A2'], drewTo: at(33) }))).toMatchObject({ 11: 'reply', 42: 'unread' })
     })
-    it('but his thanks there read nothing', async () => {
+    it('his thanks there read as any words there do', async () => {
       await put(shelf(), ASK)
-      expect(acts(await type({ text: 'ok, thanks', ...NAMED }))).toMatchObject({ 11: 'unread', 42: 'unread' })
+      expect(acts(await type({ text: 'ok, thanks', ...NAMED }))).toMatchObject({ 11: 'reply', 42: 'unread' })
     })
   })
 
@@ -442,15 +447,15 @@ describe.each([['files', false], ['the database', true]] as const)('his words in
 
   describe('his "ok, thanks" to the card as a whole', () => {
     const newest = (): Raw[] => [his(10, 1, [reply(11, 'A1', 11)]), his(40, 2, [reply(41, 'B1', 41)]), his(50, 2, [reply(51, 'B2', 51)])]
-    it.each<[string, Raw, Raw]>([
-      ['all it had drawn', { drewTo: at(51) }, { 11: 'unread', 41: 'reaction', 51: 'reaction' }],
-      ['a message came since', { drewTo: at(41) }, { 11: 'unread', 41: 'reaction', 51: 'unread' }],
-      ['a client that says nothing of its card', {}, { 11: 'unread', 41: 'reaction', 51: 'reaction' }],
-    ])('reads the same on both records: %s', async (_what, over, want) => {
+    it.each<[string, Raw, boolean]>([
+      ['all it had drawn', { drewTo: at(51) }, true],
+      ['a message came since', { drewTo: at(41) }, false],
+      ['a client that says nothing of its card', {}, true],
+    ])('acts on no reply, as any words to the card, and the older record reads what it had drawn: %s', async (_what, over, last) => {
       await put(newest())
       const r = records(await type({ text: 'ok, thanks', ...over }))
-      expect(r.acts).toEqual(want)
-      expect([r.old[40], r.old[50]]).toEqual([true, want[51] !== 'unread'])
+      expect(r.acts).toEqual({ 11: 'unread', 41: 'unread', 51: 'unread' })
+      expect([r.old[40], r.old[50]]).toEqual([true, last])
     })
     it('typed in the chat reads nothing on either, until the agent says it goes on from the last one: then that and the summary written after it', async () => {
       const summary = { reply: 'All beds hold quinces now.', replyAt: at(55), reply_by: BY }

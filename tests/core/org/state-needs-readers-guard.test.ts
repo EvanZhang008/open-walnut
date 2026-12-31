@@ -81,7 +81,6 @@ const LISTED: Readonly<Record<string, readonly [number, Asks]>> = {
   'src/core/org/still-waits.ts': [1, 'own'],
   'src/core/org/team-note.ts': [1, 'task'],
   'src/core/org/thread-ack.ts': [1, 'move'],
-  'src/core/org/thread-agent-files.ts': [1, 'own'],
   'src/core/org/thread-benchmark-rules.ts': [1, 'old'],
   'src/core/org/thread-capture.ts': [2, 'judge'],
   'src/core/org/thread-change-undo.ts': [1, 'move'],

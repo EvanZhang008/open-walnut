@@ -11,9 +11,9 @@
  *     made a Request of, is in the one after it, so one question does not get two heads on a card. His words on
  *     a question put to him are no such line, and nothing before them is in them.
  *   - his words on a decision are in the Request that asked it, by the question they were filed on (same-question.ts placeOf): a
- *     numbered message by its pointer from then on; a choice, or his "ok, thanks" there (which answers nothing), is numbered in
- *     no request (`reactsTo`) and read here. His thanks typed in a box is in the Request of that box; anywhere else in none.
- *   - one an agent marked as asking nothing (asksNothing: "ok, thanks" on its own) asks no Request: it is a line of the Request
+ *     numbered message by its pointer from then on; a choice, or his act there (which answers nothing), is numbered in
+ *     no request (`reactsTo`) and read here. His act typed in a box is in the Request of that box; anywhere else in none.
+ *   - one an agent marked as asking nothing (asksNothing: its react) asks no Request: it is a line of the Request
  *     its box is in, else of the one before it, the first post's where that is before it, and has no head there. With none
  *     before it, it is in the one after it. One with a title, or with words under it, is one as before.
  *

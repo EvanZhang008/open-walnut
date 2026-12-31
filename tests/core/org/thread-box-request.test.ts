@@ -269,19 +269,20 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
       }
     })
 
-    it.each([['off', false, undefined], ['on, where any reply ends the question', true, 'legacy']] as const)('his "ok, thanks" on it stands in its Request, reads nothing and answers it not: threads_answer_before_ask %s', async (_on, first, ended) => {
+    it.each([['off', false], ['on, where any reply ends the question', true]] as const)('his "ok, thanks" on it is words as any: it stands and reads there as other words do, whatever it says: threads_answer_before_ask %s', async (_on, first) => {
       setAnswerBeforeAsk(first)
       try {
-        const { id } = await pears()
-        // A newer question of his, answered: his thanks is no word on that one.
-        await edit(id, (t) => ({ ...t, messages: [...t.messages, { id: 'tm-00000000b1', at: ago(10), text: TWO, via: 'chat', answer: { text: 'In August.', at: ago(9) } }] }))
-        await write(id, 'ok, thanks')
-        const mine = await last(id)
-        expect(mine).toMatchObject({ reactsTo: { req: 1 }, onQuestion: { askId: 'ask-pears-1', thanks: true } })
-        expect(answeredAsk(mine)).toBeUndefined()
-        expect((await drawn(id)).at(-1)).toMatchObject({ text: 'ok, thanks', under: ONE })
-        expect(await acts(id)).toEqual({ A1: undefined, A2: undefined, A3: ended })
-        expect(Object.values(await acts(id, 1))).toEqual([undefined])
+        const run = async (text: string) => {
+          const { id } = await pears()
+          // A newer question of his, answered.
+          await edit(id, (t) => ({ ...t, messages: [...t.messages, { id: 'tm-00000000b1', at: ago(10), text: TWO, via: 'chat', answer: { text: 'In August.', at: ago(9) } }] }))
+          await write(id, text)
+          const mine = await last(id)
+          return { reactsTo: mine.reactsTo, onQuestion: mine.onQuestion, answered: answeredAsk(mine as never), under: (await drawn(id)).at(-1)?.under, acts: await acts(id), newer: await acts(id, 1) }
+        }
+        const thanks = await run('ok, thanks')
+        expect((thanks.onQuestion as { thanks?: true } | undefined)?.thanks).toBeUndefined()
+        expect(thanks).toEqual(await run('Mind the nest'))
       } finally { setAnswerBeforeAsk(false) }
     })
 
@@ -322,14 +323,18 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
       expect(now[1]!.req).not.toBe(now[0]!.req)
     })
 
-    it('his "ok, thanks" from the Reply of a decision he answered is in that Request, and reads nothing there', async () => {
-      const { id, one } = await pears()
-      await write(id, 'Start at the low branches, and mind the nest')
-      const box = await fromReply(id, one), before = await acts(id)
-      await write(id, 'ok, thanks', box.re, box.replies)
-      expect(await last(id)).toMatchObject({ reactsTo: { req: 1 } })
-      expect((await drawn(id)).at(-1)).toMatchObject({ text: 'ok, thanks', under: ONE })
-      expect(await acts(id)).toEqual(before)
+    it('his "ok, thanks" from the Reply of a decision he answered is in that Request, and reads there as other words do', async () => {
+      const run = async (text: string) => {
+        const { id, one } = await pears()
+        await write(id, 'Start at the low branches, and mind the nest')
+        const box = await fromReply(id, one)
+        await write(id, text, box.re, box.replies)
+        const mine = await last(id)
+        return { reacts: !!mine.reactsTo, under: (await drawn(id)).at(-1)?.under, acts: await acts(id) }
+      }
+      const thanks = await run('ok, thanks')
+      expect(thanks.under).toBe(ONE)
+      expect(thanks).toEqual(await run('Mind the nest too'))
     })
   })
 })

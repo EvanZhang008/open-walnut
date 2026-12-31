@@ -25,6 +25,7 @@ import { requestAt } from './thread-requests-said.js';
 import { requestNamed } from './request-place.js';
 import { askedKey } from './request-titles.js';
 import { threadIdNow, type OrgThread, type ThreadMessage, type ThreadsFile } from './threads-model.js';
+import { unansweredOf } from './thread-status5.js';
 
 type Saw = (t: OrgThread, m: ThreadMessage) => boolean;
 export interface TurnReacts { reacts: readonly CardReact[]; turn: ReplyTurn | undefined; saw: Saw; at: string; by: string; /** The turn left him no words. */ alone: boolean }
@@ -43,6 +44,7 @@ function newestRead(t: OrgThread, ms: readonly ThreadMessage[], x: Pick<TurnReac
 
 /** Which of his messages on `t` a number is for: continues="#57", that one and those sent with it; request="#57", any of the matter it is in (request-place.ts). None named: undefined. Pure. */
 function among(t: OrgThread, r: CardReact): ((m: ThreadMessage) => boolean) | undefined {
+  if (r.ids) { const ids = new Set(r.ids); return (m) => ids.has(m.id); }
   const n = r.no ?? r.request;
   if (n === undefined) return undefined;
   const ids = r.no === undefined ? new Set(requestNamed(t, n)?.ids) : undefined, key = requestAt(new Edit(t), n)?.key;
@@ -59,8 +61,8 @@ function placeOf(file: ThreadsFile, r: CardReact, x: Pick<TurnReacts, 'turn' | '
   let best: { t: OrgThread; m: ThreadMessage; place: boolean } | null = null;
   for (const t of file.threads) {
     if ((id && t.id !== id) || isPointerThread(t) || t.movedTo) continue;
-    const n = r.no ?? r.request, on = n === undefined ? undefined : requestAt(new Edit(t), n), of = on && among(t, r);
-    if (n !== undefined && !of) continue;
+    const n = r.no ?? r.request, on = n === undefined ? undefined : requestAt(new Edit(t), n), of = r.ids ? among(t, r) : on && among(t, r);
+    if ((n !== undefined || r.ids) && !of) continue;
     const m = newestRead(t, of ? t.messages.filter((y) => of(y)) : t.messages, x, !!of), place = !!on?.meant;
     if (m && (!best || (best.place && !place) || (best.place === place && m.at > best.m.at))) best = { t, m, place };
   }
@@ -79,34 +81,45 @@ export function reactedOwed(file: ThreadsFile, reacts: readonly CardReact[], owe
   return out;
 }
 
-/** `file` with the turn's emoji on his messages, and the threads that changed. Pure. */
-export function withReactions(file: ThreadsFile, x: TurnReacts): { file: ThreadsFile; changed: string[] } {
+/**
+ * `file` with the turn's emoji on his messages, the threads that changed, and those where the emoji of a turn of no words settled nothing
+ * while messages of his there still wait (`idle`, with them), for the agent to be told. Pure.
+ */
+export function withReactions(file: ThreadsFile, x: TurnReacts): { file: ThreadsFile; changed: string[]; idle: Array<{ thread: string; waits: string[] }> } {
   let now = file;
-  const changed = new Set<string>();
+  const changed = new Set<string>(), idle = new Map<string, string[]>();
   for (const r of x.reacts) {
     const at = placeOf(now, r, x);
-    if (!at) continue;
-    // Said of all he wrote there that this turn read: two lines in a row get one emoji, on the newer, and neither waits on.
+    const t = at?.t ?? (r.thread ? now.threads.find((y) => y.id === threadIdNow(now, r.thread!)) : undefined);
+    // His messages there that still wait (the card's one judge), the agent saw.
+    const waiting = t && !t.closed ? new Set(unansweredOf(t as never).filter((id) => { const m = t.messages.find((y) => y.id === id); return !!m && x.saw(t, m); })) : new Set<string>();
+    if (!at) { if (t && waiting.size && x.alone && !r.open) idle.set(t.id, [...waiting]); continue; }
+    // Said of all he wrote there that this turn read: two lines in a row get one emoji, on the newer, and neither waits on. A line that
+    // names his messages by id says it of each of them, read in this turn or before, and of no other.
     const of = among(at.t, r);
-    const settles = (m: ThreadMessage) => x.alone && !r.open && !m.answer && m.asksNothing === undefined && (m === at.m || ((of?.(m) ?? true) && personsReply(m) && inReplyTurn(m, x.turn) && x.saw(at.t, m)));
+    const settles = (m: ThreadMessage) => x.alone && !r.open && !m.answer && m.asksNothing === undefined && personsReply(m) && x.saw(at.t, m)
+      && (r.ids ? r.ids.includes(m.id) : m === at.m || ((of?.(m) ?? true) && inReplyTurn(m, x.turn)));
+    const settled = at.t.messages.filter(settles);
+    const left = [...waiting].filter((id) => !settled.some((m) => m.id === id));
+    if (!settled.length && left.length && x.alone && !r.open) idle.set(at.t.id, left);
     const same = at.m.reactions?.at(-1)?.emoji === r.emoji;
-    if (same && !at.t.messages.some(settles)) continue;
+    if (same && !settled.length) continue;
     const next = (m: ThreadMessage): ThreadMessage => ({ ...m, ...(m === at.m && !same ? { reactions: [{ emoji: r.emoji, at: x.at }] } : {}), ...(settles(m) ? { asksNothing: { by: x.by, at: x.at } } : {}) });
-    now = { ...now, threads: now.threads.map((t) => (t === at.t ? { ...t, messages: t.messages.map((m) => (m === at.m || settles(m) ? next(m) : m)) } : t)) };
+    now = { ...now, threads: now.threads.map((y) => (y === at.t ? { ...y, messages: y.messages.map((m) => (m === at.m || settles(m) ? next(m) : m)) } : y)) };
     changed.add(at.t.id);
   }
-  return { file: now, changed: [...changed] };
+  return { file: now, changed: [...changed], idle: [...idle].map(([thread, waits]) => ({ thread, waits })) };
 }
 
-/** Write them. Answers the threads that changed. */
-export async function writeReactions(taskId: string, x: TurnReacts): Promise<string[]> {
+/** Write them. Answers the threads that changed, and where an emoji settled nothing that waits (withReactions `idle`). */
+export async function writeReactions(taskId: string, x: TurnReacts): Promise<{ changed: string[]; idle: Array<{ thread: string; waits: string[] }> }> {
   const { writeThreadsFor } = await import('./threads-store.js');
-  const changed = await writeThreadsFor(taskId, (cur) => {
-    const got = withReactions(cur, x);
-    return { file: got.file, out: got.changed, ...(got.changed.length ? { changed: { kind: 'updated' as const, threadId: got.changed[0]! } } : {}) };
+  const got = await writeThreadsFor(taskId, (cur) => {
+    const w = withReactions(cur, x);
+    return { file: w.file, out: { changed: w.changed, idle: w.idle }, ...(w.changed.length ? { changed: { kind: 'updated' as const, threadId: w.changed[0]! } } : {}) };
   });
-  log.task.info('reply card lines: an emoji on his message', { taskId, reacts: x.reacts.length, threads: changed, alone: x.alone });
-  return changed;
+  log.task.info('reply card lines: an emoji on his message', { taskId, reacts: x.reacts.length, threads: got.changed, idle: got.idle.length, alone: x.alone });
+  return got;
 }
 
 /** What a turn left him: `only`, an emoji and nothing to read; `owed`, its line says his question still waits; `words`, something to read. */

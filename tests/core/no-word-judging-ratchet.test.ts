@@ -27,7 +27,7 @@ const REASONS = ['safety', 'format', 'search', 'shown', 'same', 'goes'] as const
 type Reason = typeof REASONS[number]
 const listed = JSON.parse(fs.readFileSync(LIST, 'utf8')) as Record<Reason, string[]>
 /** How many rules that judge meaning are left. It only goes down: lower it with each one removed. */
-const GOES_MAX = 146
+const GOES_MAX = 137
 
 const found = new Map<string, string>()
 let read = 0
@@ -60,6 +60,13 @@ describe('code never judges meaning from words', () => {
   it('each place has one reason, and the rules still to go only get fewer', () => {
     expect(all.filter((key, i) => all.indexOf(key) !== i)).toEqual([])
     expect(listed.goes.length).toBeLessThanOrEqual(GOES_MAX)
+  })
+
+  // The Threads code reads what he wrote from records (a Request, its marks, what the agent said of it), never from a list of
+  // his words: a thanks, an ok or a done is words like any others. A list of words under src/core/org that judges meaning (`goes`)
+  // fails here. A format or a safety gate stays under its own reason.
+  it('no code of Threads judges meaning by a list of words', () => {
+    expect(listed.goes.filter((key) => key.startsWith('src/core/org/') && key.endsWith(' words'))).toEqual([])
   })
 
   it('the scan sees each shape, in any language, and leaves plain code alone', () => {

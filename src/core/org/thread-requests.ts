@@ -115,7 +115,7 @@ export interface ThreadReply extends ReplyItemFields {
   sid?: string;
   host?: string;
   msgId?: string;
-  /** He acted on this reply's card (Acknowledge, a reply in its box, a choice, his "ok, thanks", a close). */
+  /** He acted on this reply's card (Acknowledge, a reply in its box, a choice, his act on it, a close). */
   /**
    * `word`: not his press. An agent read it for him because he asked in the message quoted here (thread-keep-one.ts);
    * `how` stays `ack`, so a release that does not know the field still reads it as read and keeps it.
@@ -242,7 +242,7 @@ export interface RequestFields extends ItemFields {
   /** The highest place a reply of this request had whose message is gone (report-said.ts standAgain): a name is given once, so the next reply takes a later one (nextPlace). Absent: none went. */
   namedTo?: number;
   /**
-   * A message of his that is no request: his "ok, thanks" to a reply, or his choice on a decision. It
+   * A message of his that is no request: his act on a reply (`act`, as an older release filed his thanks), or his choice on a decision. It
    * names the request it acted on (its number, and the numbering node when another); it opens no round.
    */
   reactsTo?: { req: number; reqNode?: string };

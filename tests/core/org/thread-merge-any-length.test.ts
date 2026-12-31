@@ -311,7 +311,7 @@ describe('what the merge does not touch (review of 2026-12-24)', () => {
     const his = (min: number, text: string) => ({ id: `tm-0000000c9e${min}`, at: at(min), text, via: 'chat' }) as unknown as OrgThread['messages'][number]
     const from = card(FROM, 'The wire is tight.', 1, true, { reply: 'The pears have fire blight.', replyAt: at(5) })
     const into = card(INTO, 'The pears are pruned.', 10, true)
-    into.messages = [{ ...into.messages[0]!, readsNothing: undefined }, his(25, 'ok thanks')]
+    into.messages = [{ ...into.messages[0]!, readsNothing: undefined }, { ...his(25, 'ok thanks'), asksNothing: { by: BY, at: at(26) } }]
     Object.assign(into, { ackedAt: undefined, reactedAt: at(25), known: { through: 'tm-0000000c9e25', at: at(28), by: BY } })
     const m = mergeThreads(fileOf(from, into), FROM, INTO, BY, JOINED, {})
     expect([m.thread.state, summaryUnread(m.thread)]).toEqual(['answered', true])

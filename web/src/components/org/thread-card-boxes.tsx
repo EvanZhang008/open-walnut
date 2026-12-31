@@ -299,7 +299,7 @@ function CardBoxRow({ b, t, now, state, leave, tasks, earlier, chatSid, status, 
   const own = ownWords(b);
   const { before, after } = besideOwn(b);
   const otherWords = (x: Box) => <RowWords t={t} text={x.text!} source={sourceOfBox(x, t)} decided={x.decided} chose={choseOf(x)} over={x.over} />;
-  // Behind Earlier a message of his waits for nothing (a plain reaction, a question answered since): its time alone.
+  // Behind Earlier a message of his waits for nothing (one the agent marked as asking nothing, a question answered since): its time alone.
   // The carried earlier note has no time of its own: when it was, before the summary it sits under (review round 2 of 2026-12-06, F2).
   const foot = boxFootOf(b, { earlier, state: t.state, word: !!status }, (at) => clock(at, now));
   // Alone in an item whose head says its time (the Time view): its foot says only what the head does not.

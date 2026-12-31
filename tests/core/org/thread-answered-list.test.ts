@@ -16,7 +16,7 @@ import type { AnsweredItem } from '../../../src/core/org/thread-answered-list.js
 import { runOneShape, takeOneShapeBack } from '../../../src/core/org/thread-one-shape-run.js'
 import { inShape } from '../../../src/core/org/thread-one-shape-steps.js'
 import { storedReplies } from '../../../src/core/org/thread-one-shape.js'
-import { asksAnswer } from '../../../src/core/org/thread-answer-facts.js'
+import { actMarked, asksAnswer } from '../../../src/core/org/thread-answer-facts.js'
 import { status5Of } from '../../../src/core/org/thread-status5.js'
 import { closeThreadsDb } from '../../../src/core/org/threads-db.js'
 import { _resetThreadsBackendForTesting, useThreadsDb } from '../../../src/core/org/threads-backend.js'
@@ -68,7 +68,7 @@ describe.each([['the JSON files', false], ['the Threads database', true]] as con
     expect(await open()).toEqual([tm(2), tm(3), tm(4), tm(5), tm(6)])
     const plan = await dry(list)
     expect(await stored(), 'a dry run writes nothing').toEqual(was)
-    expect(plan.answered_by).toEqual({ answers: [{ node: N, thread: A, message: tm(2), reply: rp(20) }], no_answer: [{ node: N, thread: A, message: tm(3) }], did_ask: [], not_by: [], early: { count: 0, first: [], more: 0 }, by_words: { count: 0, first: [], more: 0, open: 0 }, refused: [] })
+    expect(plan.answered_by).toEqual({ answers: [{ node: N, thread: A, message: tm(2), reply: rp(20) }], no_answer: [{ node: N, thread: A, message: tm(3) }], did_ask: [], not_by: [], early: { count: 0, first: [], more: 0 }, refused: [] })
     expect([plan.nodes.to_write, plan.not_adding_up.count, plan.after]).toEqual([1, 0, { ...plan.before, unanswered: plan.before.unanswered - 2, requests_wip: plan.after.requests_wip }])
 
     const wrote = await runOneShape({ dryRunAt: plan.at, step: 'answered_by' })
@@ -83,36 +83,6 @@ describe.each([['the JSON files', false], ['the Threads database', true]] as con
 
     const back = await undo()
     expect([back.messages, back.after.unanswered]).toEqual([{ back: 2, kept_as_now: 0 }, plan.before.unanswered])
-    expect(await stored()).toEqual(was)
-  })
-
-  it('names his messages only their plain words keep from waiting, and marks the named ones of an open thread so', async () => {
-    const none = { n: undefined, req: undefined, round: undefined }
-    await put([
-      thread(A, [
-        his(1, 1, 'Are the pears tied?', { replies: [reply(20, 'All six.')] }), his(2, 2, 'ok, thanks'), his(3, 3, 'ok, thanks', { act: true }), his(4, 4, 'ok, thanks', { asksNothing: true }),
-        his(5, 5, 'ok, thanks', { ...none, reactsTo: { req: 1 } }), his(6, 6, 'yes'), his(7, 7, 'ok, thanks', none), his(8, 8, 'And the plums?'),
-      ]),
-      thread(B, [his(9, 1, 'ok, thanks', { replies: [reply(21, 'It rained at noon.')] })]),
-      thread(C, [his(10, 1, 'Is the net up?', { replies: [reply(40, 'It is.')] }), his(11, 2, 'got it, thanks')], { updatedAt: new Date().toISOString(), closed: { at: new Date().toISOString(), by: 'human', how: 'acked' } }),
-    ])
-    const was = await stored(), on = { node: N, thread: A, open: true }, shut = { node: N, thread: C, message: tm(11), at: at(11), open: false }
-    expect(await open()).toEqual([tm(8)])
-    const look = await dry([])
-    expect(look.answered_by!.by_words).toEqual({ count: 5, open: 4, more: 0, first: [{ ...on, message: tm(2), at: at(2) }, { ...on, message: tm(5), at: at(5), no_number: true }, { ...on, message: tm(6), at: at(6) }, { ...on, message: tm(7), at: at(7), no_number: true }, shut] })
-    expect([look.nodes.to_write, await stored()], 'it only looks').toEqual([0, was])
-
-    const { plan, wrote } = await step([...[2, 7, 1, 3].map((n) => ({ message: tm(n) })), { thread: B, message: tm(9) }, { thread: C, message: tm(11) }])
-    expect([plan.answered_by!.no_answer.map((x) => x.message), plan.answered_by!.refused.map((x) => [x.message, x.why])]).toEqual([[tm(2), tm(7)], [[tm(1), 'not_waiting'], [tm(3), 'not_waiting'], [tm(9), 'not_waiting'], [tm(11), 'closed']]])
-    expect([plan.not_adding_up.count, plan.after.unanswered - plan.before.unanswered, plan.answered_by!.by_words.first.map((x) => x.message), wrote.answered_by]).toEqual([0, 0, [tm(5), tm(6), tm(11)], plan.answered_by])
-    const want = structuredClone(was)
-    for (const n of [1, 6]) want[0]!.messages[n].asksNothing = { by: 'list', at: expect.any(String) }
-    expect(await stored()).toEqual(want)
-    // Every reader keeps who said it and when; what waits is as before.
-    expect((await store.readThreads(N)).threads[0]!.messages[1]!.asksNothing).toEqual({ by: 'list', at: expect.any(String) })
-    expect(await open()).toEqual([tm(8)])
-
-    await undo()
     expect(await stored()).toEqual(was)
   })
 
@@ -184,13 +154,14 @@ describe.each([['the JSON files', false], ['the Threads database', true]] as con
     ]))
     expect(plan.answered_by).toEqual({
       answers: [], no_answer: [],
-      did_ask: [{ node: N, thread: A, message: tm(2), reply: rp(20) }, { node: N, thread: A, message: tm(3), waits: 'now' }, { node: N, thread: A, message: tm(4), waits: 'by_meaning' }, { node: N, thread: A, message: tm(5), reply: rp(20) }, { node: N, thread: B, message: tm(12) }, { node: N, thread: C, message: tm(11), waits: 'by_meaning' }],
-      not_by: [], early: { count: 0, first: [], more: 0 }, by_words: { count: 1, first: [{ node: N, thread: A, message: tm(4), at: at(4), open: true }], more: 0, open: 1 },
+      did_ask: [{ node: N, thread: A, message: tm(2), reply: rp(20) }, { node: N, thread: A, message: tm(3), waits: 'now' }, { node: N, thread: A, message: tm(4), waits: 'now' }, { node: N, thread: A, message: tm(5), reply: rp(20) }, { node: N, thread: B, message: tm(12) }, { node: N, thread: C, message: tm(11), waits: 'by_meaning' }],
+      not_by: [], early: { count: 0, first: [], more: 0 },
       refused: [{ node: N, thread: A, message: tm(6), did_ask: true, why: 'not_marked' }, { node: N, thread: A, message: tm(8), did_ask: true, why: 'message_not_found' }],
     })
-    expect([plan.not_adding_up.count, plan.after]).toEqual([0, { ...plan.before, unanswered: plan.before.unanswered + 1, requests_wip: plan.after.requests_wip }])
+    // His "ok, thanks" is words as any: with its mark off it waits, as the cut-off question does.
+    expect([plan.not_adding_up.count, plan.after]).toEqual([0, { ...plan.before, unanswered: plan.before.unanswered + 2, requests_wip: plan.after.requests_wip }])
     expect(wrote.answered_by).toEqual(plan.answered_by)
-    expect(await open()).toEqual([tm(3), tm(6)])
+    expect(await open()).toEqual([tm(3), tm(4), tm(6)])
     const want = structuredClone(was)
     for (const t of want) for (const m of t.messages) delete m.asksNothing
     want[0]!.messages[0].replies[0].for = [2, 5]
@@ -244,9 +215,10 @@ describe.each([['the JSON files', false], ['the Threads database', true]] as con
   })
 })
 
-it('the mark is no act of his: every other reading of the message is what it was', () => {
+it('the mark is no act of his: it asks no answer, and that is all', () => {
   const m = his(3, 3, 'And the one by the')
-  expect(asksAnswer({ ...m, asksNothing: true } as never)).toBe(asksAnswer(m as never))
+  expect([asksAnswer(m as never), asksAnswer({ ...m, asksNothing: true } as never)]).toEqual([true, false])
+  expect(actMarked({ ...m, asksNothing: true } as never)).toBe(false)
 })
 
 it('made-up threads: any list adds up, and only what it names is changed', () => {

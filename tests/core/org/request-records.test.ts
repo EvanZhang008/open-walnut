@@ -293,7 +293,8 @@ describe.each([['the JSON files', false], ['the Threads database', true]] as con
     for (const x of [id, other]) for (const m of (await read(node, x)).messages) if (m.id === m1) expect(m.in).toBe(m1)
     await agent(node, other, { state: 'answered', reply: 'A spade deep.' }); await his(node, 'Good.', id)
     all = await recs()
-    expect(all.map((r) => r.said)).toEqual(['wip', 'done'])
+    // His "Good." after an answer is a request of its own, as any words there: what they say is not read.
+    expect(all.map((r) => r.said)).toEqual(['wip', 'done', 'done'])
     for (const x of [id, other]) holds(await read(node, x))
     // What he wrote before the split was seen on both cards, and only his newest is not.
     for (const x of [id, other]) { const t = await read(node, x); expect(t.reqs[0].sawTo).toBe(t.messages.find((m: Any) => [m1, m2].includes(m.id)).id) }

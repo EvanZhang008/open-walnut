@@ -25,10 +25,14 @@ const hint: ThreadHintState = {
   open: [{ id: 'th-bbbbbbbbbbbb', title: 'Other', state: 'answered' }], closed: [],
 }
 
-/** His ok in the chat at `min`, filed on another card: it shows he read what was said before it. */
+/**
+ * His ok in the chat at `min`, filed on another card as an older release stored it, with no mark that it reads nothing:
+ * it shows he read what was said before it. A chat message filed now reads nothing before it, whatever its words.
+ */
 const okElsewhere = (f: ThreadsFile, min: number): ThreadsFile => {
   const other = fileMessage(f, { text: 'which gate is it?', via: 'chat', at: at(min - 0.5) })
-  return fileMessage(other.file, { text: 'ok, got it', via: 'chat', threadId: other.thread.id, at: at(min) }).file
+  const ok = fileMessage(other.file, { text: 'ok, got it', via: 'chat', threadId: other.thread.id, at: at(min) })
+  return { ...ok.file, threads: ok.file.threads.map((t) => ({ ...t, messages: t.messages.map((m) => (m.id === ok.message.id ? { ...m, readsNothing: undefined } : m)) })) }
 }
 
 describe('every place a node reads it carries it', () => {
@@ -127,8 +131,9 @@ describe('Walnut enforces it', () => {
     // Closed in the same turn as the answer, before Walnut read it: his question has no answer.
     const unread = fileMessage(emptyThreads('lead-1'), { text: 'and the big model?', via: 'chat', at: at(0) }).file
     expect(() => updateThread(unread, unread.threads[0].id, { close: 'acked', latest: TLDR }, 'task:lead-1', at(1))).toThrow(/no answer yet/)
-    // After he reacts, the same close goes through, the node's reply to his thanks included.
-    f = fileMessage(f, { text: 'got it, thanks', via: 'follow-up', threadId: t.id, at: at(3) }).file
+    // After he thanks and the agent marks it as asking nothing (a react), the same close goes through, the node's reply to his thanks included.
+    const got = fileMessage(f, { text: 'got it, thanks', via: 'follow-up', threadId: t.id, at: at(3) })
+    f = { ...got.file, threads: got.file.threads.map((x) => ({ ...x, messages: x.messages.map((m) => (m.id === got.message.id ? { ...m, asksNothing: { by: 'task:lead-1', at: at(3) } } : m)) })) }
     expect(updateThread(f, t.id, { close: 'acked', latest: TLDR }, 'task:lead-1', at(4)).thread.closed?.how).toBe('acked')
     const thanks = f.threads[0].messages[1]
     const replied = setAnswers(f, new Map([[thanks.id, { text: 'Glad it helped.', at: at(4) }]])).file

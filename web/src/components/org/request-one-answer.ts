@@ -63,7 +63,7 @@ function shownIn(all: readonly Box[], open: readonly Box[], t?: OrgThread): Map<
     if (twins.length < 2) continue;
     const byAsked = [...twins].sort((a, b) => (a.asked ?? a.at).localeCompare(b.asked ?? b.at));
     // In a box the card itself draws, before one filled from the thread's store: that one may be read and behind Load earlier.
-    // And on a message that asks, which has a Request to name; his "ok, thanks" has none.
+    // And on a message that asks, which has a Request to name; his act on an answer (`reactsTo`) has none.
     const asks = byAsked.filter((b) => !(b.messages as Array<OrgThreadMessage & { reactsTo?: unknown }>).every((m) => m.reactsTo));
     const from = asks.length ? asks : byAsked;
     const last = [...from].reverse().find((b) => !b.filed) ?? from[from.length - 1]!;

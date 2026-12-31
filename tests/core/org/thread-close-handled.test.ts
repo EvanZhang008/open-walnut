@@ -200,7 +200,9 @@ describe.each([['files', false], ['the database', true]] as const)('an agent clo
     await store.patchThread(NODE, own, { ack_replies: t.messages.flatMap((m) => (m.replies ?? []).map((r) => ({ req: m.req!, name: r.name }))) } as never, 'human')
     // Ten minutes ago, all of it: filed before he wrote.
     await store.writeThreadsFor(NODE, (cur) => ({ out: null, file: { ...cur, threads: cur.threads.map((x) => (x.id !== own ? x : JSON.parse(JSON.stringify(x).replace(/"\d{4}-\d\d-\d\dT[\d:.]+Z"/g, (iso) => JSON.stringify(new Date(Date.parse(JSON.parse(iso)) - 600_000).toISOString()))))) } }))
-    await store.fileThreadMessage(NODE, { text: 'Ok, thanks.', via: 'threads', at: later(5), threadId: own })
+    const thanks = (await store.fileThreadMessage(NODE, { text: 'Ok, thanks.', via: 'threads', at: later(5), threadId: own })).message.id
+    // The agent reacted to his thanks: it asks nothing (a thanks unmarked waits as any words do).
+    await store.writeThreadsFor(NODE, (cur) => ({ out: null, file: { ...cur, threads: cur.threads.map((x) => (x.id !== own ? x : { ...x, messages: x.messages.map((m) => (m.id === thanks ? { ...m, asksNothing: { by: by(), at: later(4) } } : m)) })) } }))
     const { thread: { id: other } } = await store.fileThreadMessage(NODE, { text: 'How is the pump?', via: 'threads', at: later(2) })
     const done = patchForLine(await read(own), { id: own, title: 'Greenhouse hose', state: 'done', progress: LAST })
     expect(done).toMatchObject({ close: 'dropped', reply: LAST })

@@ -35,6 +35,12 @@ describe('where the emoji goes', () => {
     // With no number, both are what the emoji is said of.
     expect(marks(put(f, { thread: A }).file)).toEqual([['m1', '-', false], ['m2', '-', true], ['m3', UP, true]])
   })
+  it('request= with his messages\' ids: each of them, read in this turn or before, and no other', () => {
+    const f = file(thread(A, [msg('m1', 5, { req: 4, asks: 'The beds' }), msg('m2', 6, { req: 4 }), msg('m3', 12, { req: 4 })]))
+    expect(marks(put(f, { thread: A, ids: ['m1', 'm2'] }).file)).toEqual([['m1', '-', true], ['m2', UP, true], ['m3', '-', false]])
+    // A turn with words of the agent's settles nothing by it, and names where nothing was settled.
+    expect(put(f, { thread: A, ids: ['m1'] }, false).idle).toEqual([])
+  })
   it('a message the turn never read takes nothing', () => {
     expect(put(file(thread(A, [msg('m1', 12)])), {}, true, () => false).changed).toEqual([])
     expect(put(file(thread(A, [msg('m1', 5)])), {}).changed).toEqual([])

@@ -15,7 +15,6 @@ import { emptyThreads, fileMessage, updateThread, type OrgThread, type ThreadAns
 import { actsOnly, OPEN_WORD_MS, reactedOnCard, settleVerdict, standsAfterAct, waitsOnHim } from '../../../src/core/org/thread-settle.js'
 import { exchangesOf } from '../../../src/core/org/thread-view.js'
 import { planThreadWrites } from '../../../src/core/sessions/status-thread-line.js'
-import { readsAsThanks } from '../../../src/core/org/plain-reaction.js'
 import { FIRST_MARKS, withRequests } from '../../../src/core/org/thread-requests-write.js'
 import { requestsOf } from '../../../src/core/org/thread-requests.js'
 
@@ -29,8 +28,7 @@ const THANKS = '\u597d\u7684\uff0c\u8c22\u8c22'
 
 /** The functions of threads-model.ts that mark his reaction (recordReaction), and the door each is. */
 const DOORS: Record<string, string> = {
-  fileMessage: 'his message filed on a card: a late filing, his act on an answered card, his follow-up',
-  boxActOn: 'his act typed in one box of an answered card, once no unread box is left on it (QA r33)',
+  fileMessage: 'his message filed on a card: a late filing, his follow-up',
 }
 
 function callers(): string[] {
@@ -74,22 +72,6 @@ describe('a reaction of his on the card makes the exchange before it known', () 
     expect(callers()).toEqual(Object.keys(DOORS).sort())
   })
 
-  it('his act on the answered card: answered, the answer before it known, no request, and it settles', () => {
-    const r = onCard(THANKS)
-    expect(r.thread.state).toBe('answered')
-    const ex = exchangesOf(r.thread)
-    expect(ex[0]!.known).toBe(true)
-    expect(actsOnly(ex[1]!)).toBe(true)
-    expect(r.message.act).toBe(true)
-    expect(r.thread.messages[1]!.act).toBe(true)
-    expect(reactedOnCard(ex[1]!)).toBe(true)
-    expect(standsAfterAct(r.thread)).toBe(true)
-    // The node's reply to his act, as a working line's part files it (forAct), in his session: nothing for him by
-    // itself, so the card closes once no message on it is unread, that reply too (2026-12-25).
-    const replied = numbered(withReply(r.file, { text: 'You are welcome.', at: at(10.1), sid: SID, part: true, forAct: true }), at(11), { [r.thread.id]: at(10) })
-    expect(verdictOf(replied)).toEqual({ closes: false, why: 'unread' })
-    expect(verdictOf(readUpTo(replied, { [r.thread.id]: at(11) })).closes).toBe(true)
-  })
 
   it('his words with news of their own on the card: the answer before them known, a request of his', () => {
     const r = onCard('Good, I will thin them on the first weekend of June.')
@@ -99,12 +81,6 @@ describe('a reaction of his on the card makes the exchange before it known', () 
     expect(actsOnly(ex[1]!)).toBe(false)
   })
 
-  it('his bare reaction in the chat joined to the card: the card answered, the answer before it still his to read', () => {
-    const r = onCard(THANKS, 'chat')
-    expect(r.joined).toBe('reaction')
-    expect(r.thread.state).toBe('answered')
-    expect(exchangesOf(r.thread)[0]!.known).toBe(false)
-  })
 
   it('an ok to an answer that ends asking him answers it: the node\'s turn, as before', () => {
     const f = answered()
@@ -130,20 +106,12 @@ describe('review r31 r1 proofs', () => {
       expect(r.thread.state, word).toBe('working')
       expect(standsAfterAct(r.thread), word).toBe(false)
     }
-    // A thanks to an answer that ends on a question mark may be his yes, so the node gets its turn (thread-settle.ts endsOnQuestion).
-    for (const asks of ['The change is ready. Want me to deploy it?', 'The change is ready. **Shall I deploy it?**', 'Ready (deploy it now\uff1f)']) {
+    // A thanks is his words as any, whatever the answer ends on: the node gets its turn, and says what it was.
+    for (const asks of ['The change is ready. Want me to deploy it?', 'The change is ready. **Shall I deploy it?**', 'Ready (deploy it now\uff1f)', 'The change is deployed.']) {
       expect(his(answeredBy(asks), 'ok, thanks').thread.state, asks).toBe('working')
     }
-    // A thanks for an answer that asks nothing is his act.
-    expect(his(answeredBy('The change is deployed.'), 'thanks').thread.state).toBe('answered')
   })
 
-  it('B3: a correction under his thanks, written by an answered line, keeps the card', () => {
-    const r = his(answered(), 'thanks')
-    expect(r.thread.state).toBe('answered')
-    const done = withReply(r.file, { text: 'Correction: I was wrong, it is early May in your zone.', at: at(12), sid: SID, part: true })
-    expect(verdictOf(done).closes).toBe(false)
-  })
 
   it('B3: a reply under his thanks from another session, or while he was away, is never read as seen', () => {
     const r = his(answered(), THANKS)
@@ -152,19 +120,7 @@ describe('review r31 r1 proofs', () => {
     expect(verdictOf(away, T0 + 6 * 3600_000).closes).toBe(false)
   })
 
-  it('M1: his thanks the node answered is a reaction, never a numbered request', () => {
-    const f = withReply(his(answered(), THANKS).file, { text: 'You are welcome.', at: at(10.1), sid: SID, part: true, forAct: true as const })
-    const t = withRequests(emptyThreads(TASK), f, { node: TASK, marks: FIRST_MARKS, at: at(11) }).file.threads[0]!
-    expect(requestsOf(t).length).toBe(1)
-  })
 
-  it('M2: his thanks with no reply yet holds the card out of every settle pass while its turn may run', () => {
-    const r = his(answered(), THANKS)
-    expect(waitsOnHim(r.thread, r.file, { now: T0 + 11 * 60_000 })).toBe('unanswered')
-    expect(verdictOf(r.file, T0 + 11 * 60_000)).toEqual({ closes: false, why: 'unanswered' })
-    // Its turn long over with no reply: nothing new on it for him.
-    expect(verdictOf(r.file, T0 + 10 * 60_000 + OPEN_WORD_MS + 1).closes).toBe(true)
-  })
 
   it('m1: a done line for a new request of his after a known answer closes nothing', () => {
     const r = his(answeredBy('In early June, to a hand apart.'), 'Good. Now please also redo the numbers for the north row.')
@@ -173,15 +129,6 @@ describe('review r31 r1 proofs', () => {
     expect(plan.writes[0]?.patch.close).toBeUndefined()
   })
 
-  it('m2: a done line for his thanks closes the card as answered', () => {
-    const r = his(answered(), THANKS)
-    const line = { id: 'th-0101a0b1', title: 'Plums', state: 'done' as const }
-    const plan = planThreadWrites(r.file, [line], [], {}, false, undefined, T0 + 20 * 60_000)
-    expect(plan.writes[0]?.patch).toMatchObject({ close: 'acked' })
-    const closed = updateThread(r.file, 'th-0101a0b1', plan.writes[0]!.patch, 'node', at(20), undefined, { line: true }).thread
-    expect(closed.closed).toBeTruthy()
-    expect(closed.state).toBe('answered')
-  })
 })
 
 // The proofs of review r31 r2 (r31-review/proof-r2.ts, proof2-seen.ts).
@@ -199,9 +146,6 @@ describe('review r31 r2 proofs', () => {
     }
   })
 
-  it('M1: "ok, thanks" and its Chinese form stay his act', () => {
-    for (const word of ['ok thanks', THANKS]) expect(his(answeredBy('In early June.'), word).message.act, word).toBe(true)
-  })
 
   it('m2: a done line closes nothing for a new request', () => {
     const r = his(answeredBy('In early June, to a hand apart.'), 'Good. Now please also redo the numbers for the north row.')
@@ -212,17 +156,3 @@ describe('review r31 r2 proofs', () => {
   })
 })
 
-describe('his act is a thanks or a receipt only', () => {
-  it('thanks and receipts read as one; bare consent words never do', () => {
-    for (const s of ['thanks', 'thank you', 'ok, thanks', 'got it', 'noted', 'cheers', 'got it, cheers', THANKS, '\u6536\u5230', '\u77e5\u9053\u4e86', '\u8c22\u8c22']) expect(readsAsThanks(s), s).toBe(true)
-    for (const s of ['yes', 'sure', 'ok', 'fine', 'done', 'looks good', '\u597d', '\u597d\u7684', '\u884c', '\u53ef\u4ee5', '\u662f\u7684', 'thanks, can you redo it', 'ok go ahead', 'thanks?']) expect(readsAsThanks(s), s).toBe(false)
-  })
-
-  it('a consent word never rides with a thanks (review r31 r2, M1); the ok words still do', () => {
-    // Chinese: can do / fine / yes / right / right, each with a thanks.
-    for (const s of ['yes, thanks', 'yep thanks', 'yeah, thanks', 'sure, thanks', 'fine, thanks', 'done, thanks', 'k thanks', 'kk thanks', 'perfect, thanks', 'yes please, thanks',
-      '\u53ef\u4ee5\uff0c\u8c22\u8c22', '\u884c\uff0c\u8c22\u8c22', '\u662f\u7684\u8c22\u8c22', '\u5bf9\uff0c\u8c22\u8c22', '\u5bf9\u7684\uff0c\u8c22\u8c22']) expect(readsAsThanks(s), s).toBe(false)
-    // Chinese: ok, thanks (two forms).
-    for (const s of ['ok, thanks', 'ok thanks', 'okay, thank you', 'great, thanks', 'got it, cheers', THANKS, '\u597d\u8c22\u8c22']) expect(readsAsThanks(s), s).toBe(true)
-  })
-})

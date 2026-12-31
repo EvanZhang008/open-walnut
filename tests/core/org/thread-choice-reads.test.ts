@@ -382,10 +382,10 @@ describe('a decision with an answer before it and news after it, each a message 
     })
   }
 
-  // 2026-12-26: a short thanks in the decision's own field read the unread answer beside it, where any other words left it.
+  // No list of words says what a thanks is: a short thanks typed in the decision's field reads the rest of its Request as any words do.
   for (const words of ['ok, thanks', 'great, noted', 'Canes, and tie them loosely']) {
-    const all = words.startsWith('Canes')
-    it(`"${words}" typed in the decision's field answers it and reads ${all ? 'the rest of its Request' : 'nothing else'}`, async () => {
+    const all = true
+    it(`"${words}" typed in the decision's field answers it and reads the rest of its Request`, async () => {
       await seed([card('Canes are cheaper; spirals last longer.', true), other])
       const r = await choose(words)
       expect(r.message.chose).toBe(true)

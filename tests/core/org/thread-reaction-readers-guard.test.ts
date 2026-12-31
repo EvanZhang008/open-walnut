@@ -92,7 +92,6 @@ const RECEIPT_READERS: Record<string, string> = {
   'src/core/org/thread-view.ts > supersededBySummary': 'a summary older than his receipt never covers an answer that came after it',
   'src/core/org/thread-settle.ts > settleVerdict': 'the settled rule: the time he had read the card, for the close it writes',
   'src/core/org/thread-subject-pairs.ts > seenThereAt': 'the related pairs: when he last showed he read the thread',
-  'src/core/org/thread-agent-files.ts > reactionHomeClear': 'an unread answer he has not reacted to on its card since, so his bare "ok" may be about it',
 }
 
 /** Node-wide: his newest message to the node, any thread. A receipt reader goes through reactedSince or lastReactionAt. */

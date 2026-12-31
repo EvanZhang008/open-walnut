@@ -27,6 +27,8 @@ const BASIL = 'Basil goes between them: it keeps the whitefly off and likes the 
 
 const answer = (f: ThreadsFile, id: string, text: string, min: number) => setAnswers(f, new Map([[id, { text, at: at(min) }]])).file
 const one = (f: ThreadsFile, id: string): OrgThread => f.threads.find((t) => t.id === id)!
+// The agent's mark that a message of his asks nothing (a react): thanks are words like any others without it.
+const markedNothing = (t: OrgThread, mid: string): OrgThread => ({ ...t, messages: t.messages.map((m) => (m.id === mid ? { ...m, asksNothing: { by: 'task:node-1', at: m.at } } : m)) })
 const entries = (t: OrgThread) => cardView(t, new Set(), { reply: true }).entries!.map((e) => e.ackId)
 const answered = (f: ThreadsFile, id: string): ThreadsFile => ({ ...f, threads: f.threads.map((t) => (t.id === id ? { ...t, state: 'answered' as const } : t)) })
 
@@ -233,12 +235,13 @@ describe('his new question from a box, the card still answered for its other box
 // Review round 2 of the box fields (S2): the owed rule is the card's, by exchange and time, never per message.
 describe('a box message the node owes nothing on: no reminder', () => {
   const overdueAt = async (t: OrgThread, hours: number) => (await import('../../../src/core/org/thread-view.js')).threadOverdue(t, T0 + hours * 3600_000, undefined, () => undefined)
-  it('"ok thanks" in box A while box B is unread: the card stays answered and is never overdue, as the same thanks from the card\'s own field', async () => {
+  it('"ok thanks" in box A the agent marked as asking nothing, while box B is unread: the card stays answered and is never overdue, as the same thanks from the card\'s own field', async () => {
     const { boxAskWaits } = await import('../../../src/core/org/reads-nothing.js')
     const { f, id, q1 } = twoBoxes()
     const r = fileMessage(f, { text: 'ok thanks', via: 'follow-up', at: at(5), threadId: id, re: q1, reAt: at(1) })
-    const t = one(r.file, id)
-    expect(t.state).toBe('answered')
+    expect(one(r.file, id).state).toBe('answered')
+    expect(boxAskWaits(one(r.file, id))).toBe(true)
+    const t = markedNothing(one(r.file, id), r.message.id)
     expect(boxAskWaits(t)).toBe(false)
     for (const h of [1, 6, 25, 49]) expect(await overdueAt(t, h), `+${h} h`).toBeNull()
   })
@@ -254,23 +257,24 @@ describe('a box message the node owes nothing on: no reminder', () => {
     expect(boxAskWaits(t)).toBe(false)
     expect(await overdueAt(t, 49)).toBeNull()
   })
-  it('a box question the node answered, then his thanks from that box: nothing owed (his thanks is no question, its time no ask)', async () => {
+  it('a box question the node answered, then his thanks from that box the agent marked as asking nothing: nothing owed', async () => {
     const { boxAskWaits } = await import('../../../src/core/org/reads-nothing.js')
     const { f, id, q1 } = twoBoxes()
     const r = fileMessage(f, { text: 'How deep should the holes be?', via: 'follow-up', at: at(5), threadId: id, re: q1, reAt: at(1) })
     const done = answered(answer(r.file, r.message.id, 'Twice the depth of the pot.', 9), id)
-    const t = one(fileMessage(done, { text: 'thanks', via: 'follow-up', at: at(10), threadId: id, re: r.message.id }).file, id)
+    const thanked = fileMessage(done, { text: 'thanks', via: 'follow-up', at: at(10), threadId: id, re: r.message.id })
+    const t = markedNothing(one(thanked.file, id), thanked.message.id)
     expect(boxAskWaits(t)).toBe(false)
     expect(await overdueAt(t, 49)).toBeNull()
   })
-  it('owes only a box question: a question of his from elsewhere on the card is the reply clock\'s own, whatever box words came after it', async () => {
+  it('owes only a box question: a question of his from elsewhere on the card is the reply clock\'s own, whatever box words the agent marked as asking nothing came after it', async () => {
     const { boxAskWaits } = await import('../../../src/core/org/reads-nothing.js')
     const t = {
       state: 'answered',
       messages: [
         { id: 'tm-aaaaaaaaaaa1', at: at(0), text: 'Where do the tomatoes go?', via: 'chat', answer: { text: 'South bed.', at: at(1) } },
         { id: 'tm-aaaaaaaaaaa2', at: at(5), text: 'And the soil?', via: 'chat' },
-        { id: 'tm-aaaaaaaaaaa3', at: at(6), text: 'thanks', via: 'follow-up', inBox: true as const },
+        { id: 'tm-aaaaaaaaaaa3', at: at(6), text: 'thanks', via: 'follow-up', inBox: true as const, asksNothing: { by: 'task:node-1', at: at(6) } },
       ],
     }
     expect(boxAskWaits(t)).toBe(false)

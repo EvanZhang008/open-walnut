@@ -127,7 +127,7 @@ export function turnMessages(t: Pick<OrgThread, 'messages' | 'replyAt'>, turn: T
  * line of the turn names (`lined`: every thread a line names, a merge line's two included), whose
  * answer these words are, spoken on this card (QA r28, 2026-12-13: q1's holding words took the
  * answer to his question on another thread). There only a message still owed an answer counts
- * (waitsForAnswer and asksOwnAnswer, the filters mayFillHeld and owedPlain use): a bare thanks, a
+ * (waitsForAnswer and asksOwnAnswer, the filters mayFillHeld and owedPlain use): one marked as asking nothing, a
  * choice, a dropped delivery or a question already answered (a thread_update of this turn) is no
  * answer these words could be (review r1, M1). `his`: the turn's messages of his on a thread
  * (turnMessages, with the caller's window and saw). Read only at the turn's end (partAnswers): which
@@ -135,7 +135,7 @@ export function turnMessages(t: Pick<OrgThread, 'messages' | 'replyAt'>, turn: T
  * and in this one shape the words move once, at the swap to the stored card (review r1, M2 and M3). Pure.
  */
 export function heldFills(t: OrgThread, threads: readonly OrgThread[], lined: ReadonlySet<string>, his: (x: OrgThread) => readonly ThreadMessage[]): boolean {
-  if (his(t).some(asksOwnAnswer)) return true; // a bare thanks on this card answers nothing here either (review r2, M1b)
+  if (his(t).some(asksOwnAnswer)) return true; // a marked thanks on this card answers nothing here either (review r2, M1b)
   return !threads.some((x) => x.id !== t.id && !x.closed && !x.movedTo && !lined.has(x.id) && his(x).some((m) => asksOwnAnswer(m) && waitsForAnswer(x, m)));
 }
 

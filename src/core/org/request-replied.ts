@@ -12,11 +12,10 @@
  * Asked by the write of his words (threads-model.ts fileMessage, for the old read marks and the state), by the requests
  * layer (thread-requests-write.ts boxReplies, boxAsk), and by the page before the server answers (web thread-drawn-now.ts).
  *
- * None, so these act as they did: his "ok, thanks", Acknowledge, a Branch out, words
+ * None, so these act as they did: his act on a reply, Acknowledge, a Branch out, words
  * an agent or an automation wrote, and words in no box of a Request (the chat, the thread as a whole, the summary alone). Pure.
  */
 import { BRANCH_OUT, drewNot } from './box-ref.js';
-import { readsAsPlainReaction } from './plain-reaction.js';
 import { stoodThen } from './reads-nothing.js';
 import { requestGroups } from './request-groups.js';
 import { actMarked, personsReply } from './thread-answer-facts.js';
@@ -49,7 +48,7 @@ function repliedTo(t: On, m: Said): { its: ThreadRequestView[]; field?: ThreadRe
   const press = !!own && alone(own, m);
   // Typed in the field of `own`: they name it by its id, or their box draws questions alone (a question the card keeps open, KeptAnswer.tsx).
   const itself = !!own && (m.re ? !m.replyTo && !!m.reReplies?.every((name) => home?.replies.some((r) => r.name === name && r.kind === 'ask')) : !!on);
-  if (!home || (!press && ((on && !m.re && m.via !== 'follow-up') || (!m.images?.length && readsAsPlainReaction(m.text))))) return { its: [] };
+  if (!home || (!press && on && !m.re && m.via !== 'follow-up')) return { its: [] };
   return { its: wholeOf(t, all, home), ...(own ? { field: own } : {}), ...(press ? { press } : {}), ...(itself ? { alone: true as const } : {}) };
 }
 
