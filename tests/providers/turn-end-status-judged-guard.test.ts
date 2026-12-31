@@ -587,7 +587,7 @@ const JUDGED_CLEAN = new Map<string, string>([
  *  (sessions/person-input-stamp.ts).
  *  106: what one input of his speaks to is noted on it, a patch and a predicate that always holds (inputSpeaksTo there).
  *  107: the mode a start came to is saved, a patch and a predicate read, one site in JUDGED_CLEAN (settleLaunchMode). */
-const CHECKED = 107 + JUDGED_CLEAN.size
+const CHECKED = 108 + JUDGED_CLEAN.size
 
 /** An argument as written, through `x as T`, `x satisfies T` and parentheses. */
 const unwrap = (e: ts.Expression): ts.Expression => {
