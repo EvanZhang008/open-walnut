@@ -26,6 +26,17 @@ function cssFiles(dir: string): string[] {
   return out;
 }
 
+/** The selectors of a list: a comma inside `:is(...)` parts none. */
+const splitSelectors = (list: string): string[] => {
+  const out = [''];
+  let depth = 0;
+  for (const c of list) {
+    if (c === '(') depth++; else if (c === ')') depth--;
+    if (c === ',' && !depth) out.push(''); else out[out.length - 1] += c;
+  }
+  return out.map((s) => s.trim()).filter(Boolean);
+};
+
 interface Rule { file: string; selectors: string[]; body: string }
 
 /** Every innermost rule (a rule inside @media counts on its own). */
@@ -34,7 +45,7 @@ function rules(): Rule[] {
   for (const f of cssFiles(WEB)) {
     const css = fs.readFileSync(f, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
     for (const m of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
-      out.push({ file: path.relative(WEB, f), selectors: m[1].split(',').map((s) => s.trim()).filter(Boolean), body: m[2] });
+      out.push({ file: path.relative(WEB, f), selectors: splitSelectors(m[1]), body: m[2] });
     }
   }
   return out;
@@ -50,9 +61,32 @@ function topMargin(body: string): string | undefined {
 }
 const negative = (v: string | undefined) => !!v && /^(?:calc\(\s*)?-/.test(v);
 const lastClass = (sel: string) => sel.match(/\.([\w-]+)(?:\[[^\]]*\]|:[\w-]+(?:\([^)]*\))?)*\s*$/)?.[1];
+/** What a rule draws in the timeline's column. A pseudo-element stands in the element it belongs to: only the timeline's own is there. */
+function overlayOf(sel: string): string | undefined {
+  const pseudo = /::(before|after)$/.exec(sel);
+  if (!pseudo) return lastClass(sel);
+  return lastClass(sel.slice(0, pseudo.index)) === 'session-history' ? `session-history${pseudo[0]}` : undefined;
+}
 
 describe('sticky overlays at a timeline’s end take no room, its row gap included', () => {
   const all = rules();
+
+  /** The overlays (a rule that is position: sticky with a bottom offset and a negative top margin), and every rule that
+   *  sets one of their negative top margins (a phone size included) without the gap. */
+  function overlayGaps(from: Rule[]): { overlays: Set<string>; bad: string[] } {
+    const overlays = new Set<string>();
+    for (const r of from) {
+      if (decl(r.body, 'position') !== 'sticky' || !decl(r.body, 'bottom') || !negative(topMargin(r.body))) continue;
+      for (const s of r.selectors) { const c = overlayOf(s); if (c) overlays.add(c); }
+    }
+    const bad: string[] = [];
+    for (const r of from) {
+      const m = topMargin(r.body);
+      if (!negative(m) || !r.selectors.some((s) => overlays.has(overlayOf(s) ?? ''))) continue;
+      if (!/var\(--timeline-gap/.test(m!)) bad.push(`${r.file}: ${r.selectors.join(', ')} { margin-top: ${m} }`);
+    }
+    return { overlays, bad };
+  }
 
   it('every .session-history rule that sets the row gap sets it through --timeline-gap', () => {
     const bad: string[] = [];
@@ -69,20 +103,17 @@ describe('sticky overlays at a timeline’s end take no room, its row gap includ
   });
 
   it('every bottom-sticky overlay that pulls itself up subtracts --timeline-gap too', () => {
-    // The overlays: a rule that is position: sticky with a bottom offset and a negative top margin.
-    const overlays = new Set<string>();
-    for (const r of all) {
-      if (decl(r.body, 'position') !== 'sticky' || !decl(r.body, 'bottom') || !negative(topMargin(r.body))) continue;
-      for (const s of r.selectors) { const c = lastClass(s); if (c) overlays.add(c); }
-    }
+    const { overlays, bad } = overlayGaps(all);
     expect([...overlays]).toEqual(expect.arrayContaining(['scroll-to-bottom-btn', 'phone-prompt-pill']));
-    // Every rule that sets one of their negative top margins (a phone size included).
-    const bad: string[] = [];
-    for (const r of all) {
-      const m = topMargin(r.body);
-      if (!negative(m) || !r.selectors.some((s) => overlays.has(lastClass(s) ?? ''))) continue;
-      if (!/var\(--timeline-gap/.test(m!)) bad.push(`${r.file}: ${r.selectors.join(', ')} { margin-top: ${m} }`);
-    }
     expect(bad).toEqual([]);
+  });
+
+  it('sees an overlay behind :is() and the timeline\'s own pseudo-element, not one that stands in another box', () => {
+    const bad = (selector: string, margin = '-20px') => overlayGaps([{ file: 'a.css', selectors: splitSelectors(selector), body: ` position: sticky; bottom: 8px; margin-top: ${margin}; ` }]).bad.length;
+    expect(bad(':is(.app, .phone) .jump-key')).toBe(1);
+    expect(bad(':is(.app, .phone) .jump-key', 'calc(-20px - var(--timeline-gap))')).toBe(0);
+    expect(bad('.phone .jump-key, .app .jump-key:hover')).toBe(1);
+    expect(bad(':is(.app, .phone) .session-history::after')).toBe(1);
+    expect(bad(':is(.app .list, .phone) .options[data-counts]::after')).toBe(0);
   });
 });

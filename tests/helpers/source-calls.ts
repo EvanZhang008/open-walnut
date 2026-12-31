@@ -63,6 +63,18 @@ export function ifsOn(source: string, callee: string, file = 'source.ts'): strin
   return out
 }
 
+/** Each function declared as `name`, whole, without its comments. */
+export function functionsOf(source: string, name: string, file = 'source.ts'): string[] {
+  const sf = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true)
+  const out: string[] = []
+  const walk = (n: ts.Node): void => {
+    if (ts.isFunctionDeclaration(n) && n.body && n.name?.getText(sf) === name) out.push(printer.printNode(ts.EmitHint.Unspecified, n, sf))
+    ts.forEachChild(n, walk)
+  }
+  walk(sf)
+  return out
+}
+
 /** What each variable `name` is set to where it is declared, whole, without its comments. */
 export function variablesOf(source: string, name: string, file = 'source.ts'): string[] {
   const sf = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true)

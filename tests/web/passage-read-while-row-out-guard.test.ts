@@ -91,6 +91,7 @@ const READERS: Record<string, { why: Why; note: string }> = {
   'utils/page-find-geometry.ts': { why: 'not a chat row', note: 'a find match\'s place; page-find.ts asks for the chat' },
   'components/common/HeaderFit.tsx': { why: 'not a chat row', note: 'a header\'s title' },
   'components/notes/NotesBubbleMenu.tsx': { why: 'not a chat row', note: 'the notes editor' },
+  'components/org/ThreadPlaces.tsx': { why: 'not a chat row', note: 'the letter at the middle of the Threads list, which stays where it is as the column of places comes or goes' },
   'components/org/WatchedCard.tsx': { why: 'not a chat row', note: 'the lines of the card open over the Threads list; one not drawn is not seen yet' },
   'components/org/threads-found-marks.ts': { why: 'not a chat row', note: 'the Org list\'s found cards' },
   'components/sessions/SheetWidthEdges.tsx': { why: 'no DOM range', note: 'its own Range type, the sheet\'s width' },

@@ -14,6 +14,7 @@
 import { describe, expect, it } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
+import { functionsOf, variablesOf } from '../helpers/source-calls.js'
 import { triggersHoldWait, triggersStanding } from '../../src/core/task-wait-resume.js'
 import { reportNamesOutsideWait, waitWordsNameUser } from '../../src/core/sessions/outside-wait.js'
 
@@ -134,7 +135,11 @@ describe('every literal WAITING write goes through the park gate', () => {
     // The report records it for every turn whose status is asked (native side question and summary).
     expect(fs.readFileSync(path.join(SRC, 'core/sessions/status-question.ts'), 'utf8')).toMatch(/personsAnswer\(rec\?\.humanInputAt, turnEndedMs, prev, /)
     // personsAnswer takes a person's message for unanswered only where the turn left him an emoji and no words; every other turn is turnAnsweredPerson's.
-    expect(fs.readFileSync(path.join(SRC, 'core/sessions/report-phase.ts'), 'utf8')).toMatch(/if \(left\?\.only\) return \{ answered: false,[\s\S]{0,240}const answered = turnAnsweredPerson\(humanInputAt, turnEndedAt, prev\) \|\|/)
+    const says = functionsOf(fs.readFileSync(path.join(SRC, 'core/sessions/report-phase.ts'), 'utf8'), 'personsAnswer')
+    expect(says).toHaveLength(1)
+    expect(says[0]).toMatch(/if \(left\?\.only\)\s*return \{ answered: false,/)
+    expect(says[0].match(/\banswered: (?!boolean)/g), 'the emoji alone is the one turn it answers for itself').toHaveLength(1)
+    expect(variablesOf(says[0], 'answered')).toEqual([expect.stringMatching(/^turnAnsweredPerson\(humanInputAt, turnEndedAt, prev\) \|\| /)])
   })
 
   it('each listed site parks only by the task\'s own choice, or brings back a park it had', () => {

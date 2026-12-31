@@ -154,6 +154,14 @@ describe('a session-setting change never touches a pending switch', () => {
     });
   });
 
+  /** A key (`engine_switch: x`), a shorthand (`{ engine_switch }`) or an assignment (`.engine_switch = x`); `c ? task.engine_switch : undefined` reads one. */
+  const writesSwitch = (text: string) => /(?<!\.)\bengine_switch\s*:|[{,]\s*engine_switch\s*[,}]|\.engine_switch\s*=[^=]|\[\s*['"]engine_switch['"]\s*\]\s*=[^=]/.test(text);
+
+  it('tells a write of the switch from a read of it', () => {
+    for (const w of ['patch({ engine_switch: next })', 'patch({ id, engine_switch })', 'task.engine_switch = next', "task['engine_switch'] = undefined"]) expect(writesSwitch(w), w).toBe(true);
+    for (const r of ['const s = id ? (await getTask(id)).engine_switch : undefined', 'on ? task?.engine_switch : null', "task.engine_switch === 'x'"]) expect(writesSwitch(r), r).toBe(false);
+  });
+
   it('nothing outside the engine-switch modules writes a task\'s engine_switch or cancels one', () => {
     const root = path.resolve(__dirname, '../../../src');
     const files: string[] = [];
@@ -170,10 +178,7 @@ describe('a session-setting change never touches a pending switch', () => {
     for (const f of files) {
       const rel = path.relative(root, f);
       const text = fs.readFileSync(f, 'utf8');
-      // A key (`engine_switch: x`), a shorthand (`{ engine_switch }`) or an assignment (`.engine_switch = x`).
-      // A key never follows a dot: `a ? t.engine_switch : b` reads the field.
-      const writes = /(?<!\.)\bengine_switch\s*:|[{,]\s*engine_switch\s*[,}]|\.engine_switch\s*=[^=]|\[\s*['"]engine_switch['"]\s*\]\s*=[^=]/.test(text);
-      if (rel !== 'core/types.ts' && writes && !/^core\/sessions\/engine-switch[\w-]*\.ts$/.test(rel)) writers.push(rel);
+      if (rel !== 'core/types.ts' && writesSwitch(text) && !/^core\/sessions\/engine-switch[\w-]*\.ts$/.test(rel)) writers.push(rel);
       if (/\bcancelPendingSwitch\b/.test(text) && rel !== 'core/sessions/engine-switch.ts') cancellers.push(rel);
     }
     expect(writers).toEqual([]);
