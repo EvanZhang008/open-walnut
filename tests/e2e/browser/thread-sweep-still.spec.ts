@@ -9,7 +9,10 @@
  *    and it stays when the time for its Undo is over (only the Undo goes);
  *  - a decision answered: only the count falls, the row stays as it is;
  *  - the sweep on a decision, then the Acknowledge of another card in view: the card it leaves keeps
- *    the room of its key hint until the next jump.
+ *    the room of its key hint until the next jump;
+ *  - the sweep on a card not looked at yet: its "Enter Acknowledge" comes once the answer has been on the
+ *    screen, a moment after the landing, in the room it has from the landing on. A card that says no
+ *    such thing is as tall as before the sweep came.
  * Made-up threads only. Its own leads, one per width: no other spec reads them.
  */
 import fs from 'node:fs'
@@ -40,6 +43,8 @@ const leads = VIEWS.map((v, i) => {
   const id = (n: number) => `th-${hx(0xd5000 + i * 0x100 + n)}`
   return { v, project: `Still beds ${v.width} ${STAMP}`, task: '', need: id(1), beds: BEDS.map((_, k) => id(0x10 + k)), old: [id(0x20), id(0x21)] }
 })
+/** The landing, at both widths: a result in view from the start, a question answered in words alone (no Acknowledge, no options), then results and a decision with an answer he has not read, below the view. */
+const LAND = { project: `Landing beds ${STAMP}`, task: '', first: `th-${hx(0xd5f01)}`, words: `th-${hx(0xd5f02)}`, below: BEDS.map((_, k) => `th-${hx(0xd5f10 + k)}`), both: `th-${hx(0xd5f03)}` }
 const made: string[] = []
 let releaseServer: RestoreServerFlags | undefined
 let releaseMoment: ((later: APIRequestContext) => Promise<void>) | undefined
@@ -66,6 +71,17 @@ test.beforeAll(async ({ request }) => {
     ] }))
     await expect.poll(async () => (await threadsOf(request, l.task)).some((t) => t.id === l.need), { timeout: 30_000 }).toBe(true)
   }
+  made.push((await send<{ task: { id: string } }>(request, 'post', '/api/tasks', { title: `Landing work ${STAMP}`, project: LAND.project, source: 'local' })).task.id)
+  LAND.task = (await send<{ task: { id: string } }>(request, 'post', '/api/v1/org/contact', { to: LAND.project })).task.id
+  made.push(LAND.task)
+  const result = (id: string, title: string, minAgo: number) => ({ ...cardBase(STAMP, id, title, 'answered', minAgo), messages: [asked(`tm-${id.slice(3)}`, minAgo + 3, 'Is the tray sown?', { text: `Yes: ${title.toLowerCase()} is sown and under glass.`, minAgo })] })
+  fs.writeFileSync(`${walnutHome}/org/threads/${LAND.task}.json`, storedThreads({ version: 1, taskId: LAND.task, threads: [
+    result(LAND.first, 'The first tray', 2),
+    { ...cardBase(STAMP, LAND.words, 'Pond liner', 'needs', 5), reply: 'How deep is the pond to be?', replyAt: at(4), messages: [asked(`tm-${LAND.words.slice(3)}`, 9, 'Plan the pond.')] },
+    ...LAND.below.map((id, k) => result(id, BEDS[k]!, 10 + k)),
+    { ...cardBase(STAMP, LAND.both, 'Bean poles', 'needs', 30), reply: 'Which poles for the beans?', replyAt: at(30), options: OPTIONS, messages: [asked(`tm-${LAND.both.slice(3)}`, 36, 'Are the beans up?', { text: 'Yes: the beans are up and need poles.', minAgo: 33 })] },
+  ] }))
+  await expect.poll(async () => (await threadsOf(request, LAND.task)).some((t) => t.id === LAND.first), { timeout: 30_000 }).toBe(true)
 })
 
 test.afterAll(async ({ request }) => {
@@ -199,5 +215,67 @@ for (const l of leads) {
     await expect(key(p)).toHaveText('5 need you', { timeout: 30_000 })
     await still('the decision answered')
     await shot('4-decided')
+  })
+}
+
+/** What one landing of the sweep did to the card and the one below it, frame by frame, in the list's own measure (its scroll left out). */
+interface Landed { id: string; unseen: boolean; before: number; tall: number[]; next: number[]; hint: number; frames: number }
+/** Presses the count key and reads each frame from the first with the sweep on the next card until `Enter Acknowledge` stands on it, or its keys act, and 30 frames more. */
+async function land(p: Page): Promise<Landed> {
+  await p.evaluate(() => {
+    const rail = document.querySelector('[data-testid="org-rail"]')!, box = rail.querySelector('.org-rail-body')!
+    const cards = () => [...rail.querySelectorAll<HTMLElement>('[data-testid="org-thread"][data-thread-id]:not([data-copy])')]
+    const heights = new Map(cards().map((e) => [e.dataset.threadId!, e.getBoundingClientRect().height]))
+    const was = rail.querySelector('[data-sweep-at]')
+    const rec = { id: '', unseen: false, before: 0, tall: [] as number[], next: [] as number[], hint: -1, frames: 0, done: false }
+    ;(window as unknown as { __land: typeof rec }).__land = rec
+    let left = 30
+    const look = () => {
+      const on = rail.querySelector<HTMLElement>('[data-sweep-at]')
+      if (on && on !== was) {
+        if (!rec.frames++) { rec.id = on.dataset.threadId!; rec.unseen = !!on.querySelector('[data-not-on-screen]'); rec.before = heights.get(rec.id)! }
+        const all = cards(), below = all[all.indexOf(on) + 1], line = on.querySelector<HTMLElement>('[data-testid="thread-sweep-keys"]')
+        rec.tall.push(on.getBoundingClientRect().height)
+        if (below) rec.next.push(below.getBoundingClientRect().top + box.scrollTop)
+        const says = !!line && getComputedStyle(line).display !== 'none' && getComputedStyle(line).visibility === 'visible'
+        if (says && rec.hint < 0) rec.hint = rec.frames
+        if ((says || !on.querySelector('[data-testid="org-thread-entry-ack"]')) && on.dataset.sweepKeys === 'armed' && !left--) { rec.done = true; return }
+      }
+      requestAnimationFrame(look)
+    }
+    requestAnimationFrame(look)
+  })
+  await key(p).click()
+  const read = () => p.evaluate(() => (window as unknown as { __land: Landed & { done: boolean } }).__land)
+  await expect.poll(async () => (await read()).done, { timeout: 30_000, message: 'the card says what Enter does, or has nothing for it' }).toBe(true)
+  return read()
+}
+/** The least and the most of what was read: one number while nothing moved. */
+const span = (at: readonly number[]) => (at.length ? Math.round((Math.max(...at) - Math.min(...at)) * 10) / 10 : 0)
+
+/** Low enough that the card below the one he is on is not in view yet. */
+for (const v of [{ width: 390, height: 844 }, { width: 1440, height: 560 }]) {
+  test(`at ${v.width} px: a card the sweep lands on stands still as "Enter Acknowledge" comes, and one that never says it is no taller`, async ({ page: p }) => {
+    await preparePage(p, { width: 1440, height: 900, theme: 'light' }, ON)
+    await openLead(p, LAND.project, LAND.first)
+    await p.setViewportSize(v)
+    const all = 3 + LAND.below.length
+    await expect(key(p)).toHaveText(`${all} need you`, { timeout: 30_000 })
+    await framesDrawn(p, 60)
+    const landed: Landed[] = []
+    for (let i = 0; i < all; i++) {
+      const l = await land(p)
+      landed.push(l)
+      console.log(`landing at ${v.width}: ${JSON.stringify({ id: l.id, unseen: l.unseen, before: l.before, landed: l.tall[0], moved: span(l.tall), below: span(l.next), hint: l.hint, frames: l.frames })}`)
+    }
+    expect(new Set(landed.map((l) => l.id)).size, 'every card once').toBe(all)
+    for (const l of landed) expect.soft([span(l.tall), span(l.next)], `${l.id}${l.unseen ? ', not looked at yet' : ''}: its height and the top of the card below, from the landing on`).toEqual([0, 0])
+    const late = landed.filter((l) => l.unseen && l.hint > 1)
+    expect(late.length, 'cards whose line came after the landing').toBeGreaterThan(0)
+    expect(landed.find((l) => l.id === LAND.first), 'the card in view from the start says it at once').toMatchObject({ unseen: false, hint: 1 })
+    expect(landed.find((l) => l.id === LAND.both)!.hint, 'the decision with an answer to acknowledge says so').toBeGreaterThan(0)
+    const words = landed.find((l) => l.id === LAND.words)!
+    expect(words.hint, 'a card with nothing to acknowledge says nothing of Enter').toBe(-1)
+    expect(words.tall[0], 'and is as tall as before the sweep came').toBe(words.before)
   })
 }

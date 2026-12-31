@@ -28,6 +28,7 @@ beforeEach(() => {
   const g = globalThis as Record<string, unknown>
   g.document = dom.document; g.MutationObserver = (dom.window as unknown as Record<string, unknown>).MutationObserver
 })
+const ROOM = 'data-sweep-room'
 const told = () => new Promise((r) => { setTimeout(r, 0) })
 
 describe('the sweep reads what its keys do again when a mark that held a key back goes', () => {
@@ -49,5 +50,29 @@ describe('the sweep reads what its keys do again when a mark that held a key bac
     held.setAttribute(mark, value)
     await told()
     expect(frame.getAttribute(SWEEP_AT)).toBe('ack')
+  })
+})
+
+describe('the line that says "Enter Acknowledge" has its room from the landing on', () => {
+  const landOn = (body: string, light = false) => {
+    const frame = dom.document.createElement('li') as unknown as HTMLElement
+    frame.className = light ? 'org-thread thread-light' : 'org-thread'
+    frame.innerHTML = body
+    dom.document.body.appendChild(frame as never)
+    markSweepFrame(frame)
+    return { at: frame.getAttribute(SWEEP_AT), room: frame.getAttribute(ROOM) }
+  }
+  const unseen = (body: string) => body.replace(' class="', ` ${UNSEEN} class="`)
+
+  it('on a card whose answer has not been on the screen yet: the line comes with nothing moved', () => {
+    expect(landOn(unseen(BOX))).toEqual({ at: '', room: 'ack' })
+    expect(landOn(BOX)).toEqual({ at: 'ack', room: 'ack' })
+  })
+  it.each([
+    ['has no Acknowledge', '<div class="org-thread-box"><button data-testid="org-thread-reply">Reply</button></div>', false],
+    ['has its Acknowledge off', unseen(BOX).replace('<button', '<button disabled'), false],
+    ['is the lighter one, which draws no such line', unseen(LIGHT), true],
+  ])('and none on a card that %s', (_name, body, light) => {
+    expect(landOn(body, light)).toEqual({ at: '', room: null })
   })
 })

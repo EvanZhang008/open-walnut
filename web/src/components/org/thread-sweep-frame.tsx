@@ -115,8 +115,10 @@ export function markSweepFrame(frame: HTMLElement): void {
   const options = sweepOptionsOf(frame);
   const keys = footKeys({ ack: !!sweepAckOf(frame), options: options.some(pressable) });
   if (frame.getAttribute(SWEEP_AT) !== keys) frame.setAttribute(SWEEP_AT, keys);
-  // One line's room at most, and once given never taken while he may be looking: a key that went leaves it empty.
-  if (keys && frame.getAttribute(SWEEP_ROOM) !== keys) frame.setAttribute(SWEEP_ROOM, keys);
+  // One line's room at most, and once given never taken while he may be looking: a key that went leaves it empty. A key that waits only
+  // for its answer to have been on his screen has it from here on, so its line comes with nothing moved; the lighter card draws no such line.
+  const room = keys || (!frame.classList.contains(LIGHT_CARD) && boxKeysOf(frame).length ? 'ack' : '');
+  if (room && frame.getAttribute(SWEEP_ROOM) !== room) frame.setAttribute(SWEEP_ROOM, room);
   const last = keys === 'pick' ? pickKeys(options.length)?.last ?? null : null;
   const cap = frame.querySelector<HTMLElement>(`[${PICK_LAST}]`);
   const to = frame.querySelector<HTMLElement>(`[${PICK_TO}]`);
@@ -192,6 +194,9 @@ const waitsOn = (frame: Element): Element[] => { const all = [...frame.querySele
 /** Several wait on a lighter card and none is marked: he scrolled on from the one he was brought to, and no key says which it would act on, so none acts (2026-12-28: one Enter read all five, two of them out of his sight). */
 export const unmarkedMany = (frame: Element): boolean => frame.classList.contains(LIGHT_CARD) && !markedIn(frame) && waitsOn(frame).length > 1;
 
+/** The Acknowledge keys of the boxes of a card that he could press, those of an answer he has not had on his screen too. */
+const boxKeysOf = (frame: Element): HTMLButtonElement[] => [...frame.querySelectorAll<HTMLButtonElement>(SWEEP_BOX_KEYS.map((id) => `button[data-testid="${id}"]`).join(', '))].filter((b) => pressable(b) && shownKey(b));
+
 /**
  * The Acknowledge keys Enter presses on a card, among the controls the card drew: its "Acknowledge n
  * replies", else its own Acknowledge (or the one threads_ack_every_card draws on a card without
@@ -214,7 +219,7 @@ export function sweepAckOf(frame: Element): { keys: HTMLButtonElement[] } | null
   if (unmarkedMany(frame)) return null;
   const whole = SWEEP_CARD_KEYS.flatMap((id) => keysOf(frame, id)).find(shownKey);
   if (whole) return { keys: [whole] };
-  const boxes = [...frame.querySelectorAll<HTMLButtonElement>(SWEEP_BOX_KEYS.map((id) => `button[data-testid="${id}"]`).join(', '))].filter((b) => pressable(b) && shownKey(b) && !isUnseen(b));
+  const boxes = boxKeysOf(frame).filter((b) => !isUnseen(b));
   const own = [...frame.querySelectorAll<HTMLButtonElement>(LIGHT_ANSWER_KEY)].filter((b) => pressable(b) && shownKey(b) && !isUnopened(b) && !isUnseen(b));
   return boxes.length + own.length ? { keys: [...boxes, ...own] } : null;
 }
