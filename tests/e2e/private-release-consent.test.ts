@@ -111,6 +111,9 @@ describe('a private task keeps its mark', () => {
     // Kept local again after he wrote: the older yes is spent.
     expect((await api(`/api/v1/tasks/${own.id}/make-local`, {}, own.sid)).status).toBe(200);
     expect((await release(own.id, ASKED, own.sid)).status, 'words older than the mark').toBe(403);
+    // Most of a message is not the message: the part left out may change what it means.
+    await userWrote(own.id, `${ASKED} is one half of this line, the seeds are the other`);
+    expect((await release(own.id, ASKED, own.sid)).status, 'a part of a message').toBe(403);
     await expectStillPrivate(own.id, 'Greenhouse two');
     await userWrote(own.id, `${ASKED} please`);
     const ok = await release(own.id, `${ASKED} please`, own.sid);
