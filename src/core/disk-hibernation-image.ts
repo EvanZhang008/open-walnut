@@ -12,22 +12,21 @@
  *
  * So the watermark asks this module how much of the missing space is the image's: an EPISODE
  * starts when the image is found at least MIN_IMAGE_GROWTH_BYTES larger than at the look before
- * (its BASELINE), and while it lasts the credit is
+ * (its BASELINE). While it lasts the credit is what the image grew by, less the free space that has
+ * come back since the image was at its peak. It is never judged by the image's size on the way down:
+ * macOS cuts the image over tens of seconds, extent by extent (554,917 of them on 2026-12-30), and
+ * each cut shows as free space at the same time. 2026-12-31 00:52:21Z: a look 34 s after the wake
+ * found the image cut by its first 1.3 GB and 1.3 GB more free, read that as "all it let go is
+ * back", ended the episode with 27 GB still held, and refused 19 writes for 42 s.
  *
- *   - before macOS trims the image: what it grew by (still held, coming back);
- *   - after the trim: what the trim let go that the free count does not show yet (APFS frees the
- *     image's extents over tens of seconds), never more than the growth.
- *
- * Free space gained since the peak counts against the credit. Space anything else uses lowers the
- * effective number as it lowers the real one while the image holds its peak; space freed elsewhere
- * is taken for the image's coming back, and after the trim the two cannot be told apart at all, so
- * the effective number is what free would be with no other writer, for at most the window, over
- * the real-free floor. The trim's space comes back over tens of seconds (6.0 GB free 14 s after the
- * 12-21 trim, 43.6 GB a minute later), which is why the credit lasts past the trim at all. The episode ends
- * once all the trimmed space shows as free, or IMAGE_CREDIT_WINDOW_MS after it began (counted
- * again once, from the wake, when the growth was seen as the machine went to sleep): a Mac that
- * keeps a full-size image for good (older Intel Macs) gets the credit once, for that window, and
- * none after, since its image never grows again. A server that starts after the wake has no
+ * Space anything else uses lowers the effective number while free is at its lowest; space freed
+ * elsewhere is taken for the image's, so the effective number is about what free would be with no
+ * other writer, for at most the window, over the real-free floor. An image that comes to rest a
+ * little larger than its baseline leaves that difference credited until the window ends. The
+ * episode ends once all of the growth shows as free, or IMAGE_CREDIT_WINDOW_MS after it began
+ * (counted again once, from the wake, when the growth was seen as the machine went to sleep): a Mac
+ * that keeps a full-size image for good (older Intel Macs) gets the credit once, for that window,
+ * and none after, since its image never grows again. A server that starts after the wake has no
  * baseline and counts nothing. Under any credit stays a floor of real free space
  * (REAL_FREE_FLOOR_BYTES), and while the credit is what keeps the disk out of critical the big
  * writers (git sync, pushes) stay paused: only the small writes the 507 refuses go through.
@@ -69,8 +68,6 @@ interface Episode {
   peak: number;
   /** The least free space seen while the image was at its peak. */
   freeAtPeak: number;
-  /** macOS has cut the image back below its peak. */
-  trimmed: boolean;
   deadline: number;
   /** The deadline was counted again after a sleep (only once per episode). */
   extended: boolean;
@@ -121,14 +118,14 @@ export function stepImageCredit(t: ImageTracker, image: number | null, free: num
       return { tracker: { baseline: size, episode: null, lastLookAt: now }, credit: 0, started: false, ended: false };
     }
     ep = {
-      baseline: t.baseline, peak: size, freeAtPeak: free, trimmed: false,
+      baseline: t.baseline, peak: size, freeAtPeak: free,
       deadline: now + IMAGE_CREDIT_WINDOW_MS, extended: false, floorHit: false, lastSize: size,
     };
     started = true;
   } else {
     // The hibernation's own sleep (a look that saw the image grow as the machine went to sleep):
-    // count the window from the wake, once. A later sleep or a trimmed image never extends it.
-    if (slept && !ep.extended && !ep.trimmed) {
+    // count the window from the wake, once. A later sleep never extends it.
+    if (slept && !ep.extended) {
       ep.deadline = now + IMAGE_CREDIT_WINDOW_MS;
       ep.extended = true;
     }
@@ -136,22 +133,16 @@ export function stepImageCredit(t: ImageTracker, image: number | null, free: num
       // Grown again (another hibernation before this one's space was back): count from here.
       ep.peak = size;
       ep.freeAtPeak = free;
-      ep.trimmed = false;
-    } else if (size < ep.peak) {
-      ep.trimmed = true;
-    } else if (!ep.trimmed) {
-      // Space taken while the image still holds its peak (swap grows at the same moment) is not
-      // the image's and never comes back with it.
+    } else {
+      // Space taken since the peak (swap grows at the same moment) is not the image's and never
+      // comes back with it.
       ep.freeAtPeak = Math.min(ep.freeAtPeak, free);
     }
   }
   ep.lastSize = size;
   if (free < REAL_FREE_FLOOR_BYTES) ep.floorHit = true;
-  const growth = ep.peak - ep.baseline;
-  const owed = ep.trimmed ? ep.peak - size : size - ep.baseline;
-  const returned = Math.max(0, free - ep.freeAtPeak);
-  const pending = Math.max(0, Math.min(growth, owed - returned));
-  if (now > ep.deadline || (ep.trimmed && pending === 0)) {
+  const pending = Math.max(0, (ep.peak - ep.baseline) - (free - ep.freeAtPeak));
+  if (now > ep.deadline || pending === 0) {
     return { tracker: { baseline: size, episode: null, lastLookAt: now }, credit: 0, started: false, ended: true };
   }
   return { tracker: { baseline: t.baseline, episode: ep, lastLookAt: now }, credit: ep.floorHit ? 0 : pending, started, ended: false };

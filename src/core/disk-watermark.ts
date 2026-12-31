@@ -316,7 +316,7 @@ export async function pollDiskWatermarkOnce(
       imageCreditBytes, imageBytes: image, availBytes, windowMs: IMAGE_CREDIT_WINDOW_MS, dir,
     });
   } else if (step.ended) {
-    log.web.info('disk-watermark: the hibernation image\'s space is back (or its window ended); free space is counted as statfs reads it', { availBytes, dir });
+    log.web.info('disk-watermark: the hibernation image\'s space is back (or its window ended); free space is counted as statfs reads it', { availBytes, imageBytes: image, dir });
   }
   const creditBlocks = imageCreditBytes / Number(fs.bsize);
   const judgedPct = imageCreditBytes > 0

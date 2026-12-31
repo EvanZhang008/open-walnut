@@ -72,6 +72,21 @@ const RECORDED_WAKES: RecordedWake[] = [
       { at: '2026-01-02T12:17:49Z', image: 2147483648, free: 37291307008 },
     ],
   },
+  {
+    // The image grows from 2147483648 to 30474764288 with 33695989760 free before the sleep. The look
+    // 34 s after the wake lands while macOS is still cutting it: 1472548864 free, and the image cut
+    // by that much and no more (29.15e9: worked out from the free space, the log did not hold it).
+    // Before the fix that look ended the episode, and writes were refused for the next 42 s.
+    name: 'a look in the middle of the cut',
+    looks: [
+      { at: '2026-01-03T12:00:00Z', image: 2147483648, free: 33695989760 },
+      { at: '2026-01-03T13:08:00Z', image: 30474764288, free: 147857408 },
+      { at: '2026-01-03T13:08:34Z', image: 29150072832, free: 1472548864 },
+      { at: '2026-01-03T13:09:16Z', image: 2147483648, free: 6722789376 },
+      { at: '2026-01-03T13:10:16Z', image: 2147483648, free: 26733477888 },
+      { at: '2026-01-03T13:11:16Z', image: 2147483648, free: 33000000000 },
+    ],
+  },
 ];
 
 let current: Look = { at: '', image: null, free: DISK_BYTES };
@@ -187,6 +202,35 @@ describe('a wake from hibernation keeps writes open', () => {
   });
 });
 
+/**
+ * The class, not only the wakes seen: macOS may cut the image in any steps, and the space may show
+ * as free with the cut, ahead of it or long after. Whatever the order, no look may refuse writes.
+ */
+describe('any way macOS gives the space back keeps writes open', () => {
+  const GROWN = 28 * GiB;
+  const LOW = 0.15 * GiB;
+  const shapes: [string, (k: number) => number, (k: number) => number][] = [
+    ['image and free move together', (k) => k, (k) => k],
+    ['the image is cut at once, free follows', (k) => (k > 0 ? 1 : 0), (k) => k],
+    ['free lags the cut', (k) => k, (k) => k * k * k],
+    ['free leads the cut', (k) => k * k * k, (k) => k],
+    ['the size never moves until the end', (k) => (k < 1 ? 0 : 1), (k) => k],
+    ['the cut stops half way for a while', (k) => (k < 0.3 ? k : k < 0.7 ? 0.3 : k), (k) => (k < 0.3 ? k : k < 0.7 ? 0.3 : k)],
+  ];
+  it.each(shapes)('%s', async (_name, cut, back) => {
+    const t0 = Date.parse('2026-01-04T12:00:00Z');
+    await lookAt({ at: new Date(t0).toISOString(), image: 2 * GiB, free: 32 * GiB });
+    const wake = t0 + 3600_000;
+    const STEPS = 48; // 4 minutes of looks every 5 s
+    for (let i = 0; i <= STEPS; i++) {
+      const k = i / STEPS;
+      const s = await lookAt({ at: new Date(wake + i * 5_000).toISOString(), image: 2 * GiB + GROWN * (1 - cut(k)), free: LOW + GROWN * back(k) });
+      expect(isDiskWriteBlocked(), `look ${i}: ${s.availBytes} free, credit ${s.imageCreditBytes}`).toBe(false);
+    }
+    expect(getDiskWatermarkState().imageCreditBytes).toBe(0);
+  });
+});
+
 describe('stepImageCredit', () => {
   const t0 = Date.parse('2026-12-21T00:00:00Z');
 
@@ -198,7 +242,7 @@ describe('stepImageCredit', () => {
     expect(s.tracker.baseline).toBe(2 * GiB + MIN_IMAGE_GROWTH_BYTES - 1);
   });
 
-  it('the window is counted again after a sleep only once, and never after the trim', () => {
+  it('the window is counted again after a sleep only once', () => {
     let s = stepImageCredit(EMPTY_IMAGE_TRACKER, 2 * GiB, 40 * GiB, t0);
     s = stepImageCredit(s.tracker, 40 * GiB, 0.2 * GiB, t0 + 60_000);
     // A Mac keeping its full-size image, dark wakes every 4 minutes through the night.
@@ -211,12 +255,6 @@ describe('stepImageCredit', () => {
     }
     expect(s.tracker.episode).toBeNull();
     expect(credited).toBeLessThanOrEqual(2);
-    // Trimmed, then a sleep: no extension.
-    s = stepImageCredit(EMPTY_IMAGE_TRACKER, 2 * GiB, 40 * GiB, t0);
-    s = stepImageCredit(s.tracker, 40 * GiB, 0.2 * GiB, t0 + 60_000);
-    s = stepImageCredit(s.tracker, 4 * GiB, 1 * GiB, t0 + 120_000);
-    s = stepImageCredit(s.tracker, 4 * GiB, 1 * GiB, t0 + 120_000 + IMAGE_CREDIT_WINDOW_MS);
-    expect(s.tracker.episode).toBeNull();
   });
 
   it('a wake the sleep ledger saw counts as the sleep, however short the gap', () => {
@@ -232,8 +270,8 @@ describe('stepImageCredit', () => {
     s = stepImageCredit(s.tracker, 38 * GiB, 4 * GiB, t0 + 10_000);
     s = stepImageCredit(s.tracker, 38 * GiB, 0.2 * GiB, t0 + 60_000);
     s = stepImageCredit(s.tracker, 4 * GiB, 10 * GiB, t0 + 90_000);
-    expect(s.credit).toBeCloseTo(24.2 * GiB, -3);
-    s = stepImageCredit(s.tracker, 4 * GiB, 34.2 * GiB, t0 + 120_000);
+    expect(s.credit).toBeCloseTo(26.2 * GiB, -3);
+    s = stepImageCredit(s.tracker, 4 * GiB, 36.2 * GiB, t0 + 120_000);
     expect(s.ended).toBe(true);
   });
 
@@ -271,12 +309,12 @@ describe('stepImageCredit', () => {
     expect(2 * GiB + s.credit).toBe(before - 2 * GiB);
   });
 
-  it('after the trim, the credit shrinks as the space shows up, and ends when all of it has', () => {
+  it('after the cut, the credit shrinks as the space shows up, and ends when all of it has', () => {
     let s = stepImageCredit(EMPTY_IMAGE_TRACKER, 2 * GiB, 40 * GiB, t0);
     s = stepImageCredit(s.tracker, 38 * GiB, 0.25 * GiB, t0 + 60_000);
     s = stepImageCredit(s.tracker, 4 * GiB, 10.25 * GiB, t0 + 90_000);
-    expect(s.credit).toBe(24 * GiB);
-    s = stepImageCredit(s.tracker, 4 * GiB, 34.25 * GiB, t0 + 120_000);
+    expect(s.credit).toBe(26 * GiB);
+    s = stepImageCredit(s.tracker, 4 * GiB, 36.25 * GiB, t0 + 120_000);
     expect(s.ended).toBe(true);
     expect(s.credit).toBe(0);
     expect(s.tracker.baseline).toBe(4 * GiB);
