@@ -82,6 +82,7 @@ export const SKIP_WAIT_LEADS: Record<NetUpdateSkip, ((label: string) => string) 
   'service-set': (l) => `The Walnut update on ${l} waits for this Walnut's own service there`,
   refused: (l) => `The Walnut update asked for ${l} was refused`,
   'pod-turn': (l) => `The Walnut update on ${l} waits its turn`,
+  'test-pod': (l) => `${l} is updated once a day at most`,
 }
 
 /** What each phase of the host network's updater is for the wait: one ('wait', or 'skip' by its reason), none, or 'keep' (a check under way leaves it as it is). */
@@ -135,6 +136,8 @@ export const WAIT_HEALTH: Record<DaemonUpdateWaitKind, number | null> = {
   held: null, 'turned-off': null,
   // A line of pods that came due together, let through a few at a time: a wait by design.
   'pod-turn': null,
+  // A pod for tests keeps its build for a day by design.
+  'test-pod': null,
   shared: null, unmanaged: null, 'old-daemon': null, 'platform-unknown': null, 'no-binary': null, 'service-set': null,
   'not-net': null, local: null, 'test-server': null, follower: null, 'no-build-version': null, current: null,
 }
@@ -177,7 +180,8 @@ export function updateWaitIsLong(w: Pick<DaemonUpdateWait, 'kind' | 'since'>, no
 
 /** Which clock a wait counts on: a move between these starts it again (the person's choice, a shared daemon kept, everything else). */
 export const WAIT_CLOCKS: Record<DaemonUpdateWaitKind, 'own-choice' | 'shared' | 'waits'> = {
-  held: 'own-choice', 'turned-off': 'own-choice', shared: 'shared',
+  // A test pod's day is by design: a wait that follows it counts from its own start.
+  held: 'own-choice', 'turned-off': 'own-choice', 'test-pod': 'own-choice', shared: 'shared',
   postponed: 'waits', 'gave-up': 'waits', contested: 'waits', refused: 'waits', cooldown: 'waits', recent: 'waits', 'pod-turn': 'waits',
   unmanaged: 'waits', 'old-daemon': 'waits', 'platform-unknown': 'waits', 'no-binary': 'waits', 'service-set': 'waits',
   'not-net': 'waits', local: 'waits', 'test-server': 'waits', follower: 'waits', 'no-build-version': 'waits', current: 'waits',

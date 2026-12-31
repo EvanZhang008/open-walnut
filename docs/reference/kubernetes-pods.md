@@ -203,6 +203,9 @@ the leader sends it over its own link, two at a time.
 
 A pod's own Walnut server is kept up to date over that link too, so of the pods that come due together
 three are updated at once and the rest wait on the build they run (`src/core/pods/update-turns.ts`).
+A test pod is updated once a day at most (`TEST_POD_UPDATE_EVERY_MS`), counted from when its build was first
+seen on it, and only while no test runs there: an older server runs tests as well, and a release comes
+several times a day. One that lacks a capability this server needs is updated at once.
 
 ## Permissions
 

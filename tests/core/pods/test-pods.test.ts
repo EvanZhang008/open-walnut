@@ -160,3 +160,20 @@ describe('a cluster taken out of the settings', () => {
     expect(await listed()).toEqual([]); expect(w.closed).toHaveLength(2)
   })
 })
+
+describe('since when one runs its build', () => {
+  it('counts from when the build was first seen on it, across wakes, and anew for another build', async () => {
+    const { testPodBuildSince } = await import('../../../src/core/pods/test-pods.js')
+    const { pod } = await getTestPod('run 1') as { pod: string }
+    await settled()
+    expect(await testPodBuildSince(pod, 'a', 1_000)).toBe(1_000)
+    await sweepTestPods(B, await status('asleep'), later)
+    await getTestPod('run 2'); await settled()
+    expect(await testPodBuildSince(pod, 'a', 5_000)).toBe(1_000)
+    expect(await testPodBuildSince(pod, 'b', 6_000)).toBe(6_000)
+    expect(await testPodBuildSince(pod, 'b', 7_000)).toBe(6_000)
+    // A clock set back does not hold it for longer than a day.
+    expect(await testPodBuildSince(pod, 'b', 2_000)).toBe(2_000)
+    expect(await testPodBuildSince('pod-test-none', 'a', 9_000)).toBeNull()
+  })
+})

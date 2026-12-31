@@ -8,6 +8,7 @@ import type { NetUpdateSource } from './daemon-net-update-source.js'
 import type { DaemonLinkKind } from './daemon-update-paths.js'
 import { daemonUpdateGapHold, MAX_AUTO_FAILURES } from './daemon-update-gap.js'
 import { updateDue, updateKeyOf } from './one-service-file-build.js'
+import { TEST_POD_UPDATE_EVERY_MS } from '../core/pods/test-pod-name.js'
 
 export type NetUpdateSkip =
   | 'not-net' | 'local' | 'test-server' | 'follower' | 'no-build-version' | 'current' | 'unmanaged'
@@ -16,6 +17,8 @@ export type NetUpdateSkip =
   | 'service-set'
   // Other task pods are being updated; this one waits its turn (core/pods/update-turns.ts).
   | 'pod-turn'
+  // A pod that only runs tests was updated less than a day ago (core/pods/test-pod-name.ts).
+  | 'test-pod'
   // The task that asked for it may no longer have it run (its grant was revoked, the host closed).
   | 'refused'
 
@@ -60,6 +63,8 @@ export interface NetUpdateFacts {
   gapHeldForMs?: number
   /** Past the 3 h bound (daemon-update-behind.ts): the gap gives way, as every hold does. */
   overdue?: boolean
+  /** A pod that only runs tests: since when it runs its build (testPodBuildSince). In place of the gap, and never overdue. */
+  testPodSince?: number | null
   /** A capability a feature here needs that the running daemon lacks (UpdateGapHold.need): the gap gives way. */
   capNeeded?: string | null
   /** Someone asked for this build earlier (UpdateGapHold.ask): an automatic try of it goes past the gap too. */
@@ -127,10 +132,14 @@ export function decideNetUpdate(f: NetUpdateFacts): NetUpdateDecision {
     return no('cooldown', `an update to ${f.expected} was tried ${Math.round((f.now - f.lastAttempt.at) / 1000)} s ago`,
       f.cooldownMs - (f.now - f.lastAttempt.at))
   }
+  if (typeof f.testPodSince === 'number' && !f.requested && !f.capNeeded && !f.gapAsked) {
+    const until = f.testPodSince + TEST_POD_UPDATE_EVERY_MS
+    if (until > f.now) return { go: false, skip: 'test-pod', why: `it only runs tests, which an older Walnut server does as well (host_daemon_update ${f.host} updates it now)`, retryInMs: until - f.now, until }
+  }
   // The gap is between builds (as on the SSH path): a switch of the mode does not wait for it, with
   // another build too (a rollback put the old one back in the old mode: daemon-update-gap.ts). Another
   // file build is another build: it waits for it.
-  const gap = f.requested || !due ? null : daemonUpdateGapHold({
+  const gap = f.requested || !due || typeof f.testPodSince === 'number' ? null : daemonUpdateGapHold({
     host: f.host, ageMs: f.daemonAgeMs, gapMs: f.minGapMs ?? 0, heldForMs: f.gapHeldForMs ?? 0, overdue: f.overdue, needs: f.capNeeded, asked: f.gapAsked, modeDue: f.modeDue, now: f.now,
   })
   if (gap) return { go: false, skip: 'recent', why: gap.why, retryInMs: gap.waitMs, until: gap.until }

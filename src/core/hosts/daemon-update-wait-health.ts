@@ -17,6 +17,7 @@
  * (removed, turned off) recovers its item at the next sweep, and its clocks go (forgetDaemonUpdateWaits).
  */
 import type { NewNotification } from '../notifications/store.js'
+import { isTestPod } from '../pods/test-pod-name.js'
 import { healthConditions, hostLabel } from '../notifications/health-items.js'
 import { daemonUpdateWaitSentence, forgetUpdateWait, keepBehindSeen, sinceTime, updateBehindIsLong, updateWaitEnded, updateWaitIsLong, type DaemonUpdateWait } from '../../providers/daemon-update-wait.js'
 
@@ -73,7 +74,8 @@ export function noteDaemonUpdateWait(hostKey: string, wait: DaemonUpdateWait | n
   }
   // Napping and a day behind: said as the day behind, the one thing that is news then.
   const long = !!wait && !opts.napping && updateWaitIsLong(wait, now)
-  const behind = !long && !!wait && updateBehindIsLong(wait, now)
+  // A pod for tests runs an older build for a day by design (test-pod-name.ts).
+  const behind = !long && !!wait && !isTestPod(hostKey) && updateBehindIsLong(wait, now)
   if (wait && (long || behind)) {
     // A host behind is raised once for as long as it stays behind: each new build it waits for is no new item.
     const tag = long ? `${wait.expected}@${wait.since}` : `behind@${wait.behindSince}`

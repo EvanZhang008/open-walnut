@@ -455,6 +455,45 @@ describe('NetDaemonUpdater', () => {
     for (const p of [...pods, desk]) p.u.stop()
   })
 
+  it('a pod that only runs tests is updated once a day at most, never over its tests; what this server needs of it, or a request, goes at once', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+    const since = Date.now() - 23 * 3600_000
+    // Its server just woke, long behind: neither its age nor the 3 h bound decides.
+    const conn = link({ host: 'pod-test-7', daemonStartedAt: Date.now() - 60_000 })
+    for (let h = 3; h >= 0; h--) daemonUpdateOverdue('pod-test-7', OLD, true, Date.now() - h * 3600_000)
+    const testPodSince = vi.fn(async () => since)
+    let runs: string | null = '1 test runs there'
+    const pod = updater({ recheckMs: 60_000, minGapMs: 2 * 3600_000, testPodSince, busy: async () => runs }, conn)
+    pod.u.schedule(0)
+    await vi.advanceTimersByTimeAsync(50)
+    expect(pod.u.state).toMatchObject({ phase: 'skipped', skip: 'test-pod', until: since + 24 * 3600_000 })
+    expect(testPodSince).toHaveBeenCalledWith('pod-test-7', OLD, expect.any(Number))
+    expect(hostUpdateGap('pod-test-7').holds).toBe(true)
+    await vi.advanceTimersByTimeAsync(3600_000 + 60_000)
+    expect(pod.u.state).toMatchObject({ phase: 'postponed' })
+    await vi.advanceTimersByTimeAsync(5 * 3600_000)
+    expect(pod.update).not.toHaveBeenCalled()
+    runs = null
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(pod.update).toHaveBeenCalledTimes(1)
+    pod.u.stop()
+
+    const asked = updater({ testPodSince: async () => Date.now() }, link({ host: 'pod-test-8' }))
+    void asked.u.request()
+    expect(hostUpdateGap('pod-test-9').need('snapshot-v1', OLD)).toBe(true)
+    const lacks = updater({ testPodSince: async () => Date.now() }, link({ host: 'pod-test-9' }))
+    lacks.u.schedule(0)
+    await vi.advanceTimersByTimeAsync(50)
+    expect(asked.update).toHaveBeenCalledTimes(1)
+    expect(lacks.update).toHaveBeenCalledTimes(1)
+    // A machine of such a name that is no test pod of this Walnut is updated like any other.
+    const named = updater({ testPodSince: async () => null }, link({ host: 'pod-test-lab' }))
+    named.u.schedule(0)
+    await vi.advanceTimersByTimeAsync(50)
+    expect(named.update).toHaveBeenCalledTimes(1)
+    asked.u.stop(); lacks.u.stop(); named.u.stop()
+  })
+
   it('a task pod that lacks what this server needs waits for no turn: it cannot be used until then', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
     const ends = Array.from({ length: POD_UPDATES_AT_ONCE }, (_, i) => takePodUpdateTurn(`pod-held-${i}`)!)

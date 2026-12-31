@@ -125,6 +125,12 @@ describe('Walnut Health for an update that waits long', () => {
     expect(raised.map((i) => i.host).sort()).toEqual(kinds.map((k) => `b-${k}`).sort())
   })
 
+  it('a pod for tests keeps an older build for a day by design: a day behind is no item', async () => {
+    noteDaemonUpdateWait('pod-test-3', { kind: 'test-pod', why: 'why', since: T, expected: 'b', behindSince: T }, T + 2 * BEHIND_HEALTH_MS)
+    await settle()
+    expect(raised).toEqual([])
+  })
+
   it('a host held by its setting: nothing before a day behind, then one item across new builds, recovered when it runs the build', async () => {
     const held = (expected: string, since: number): DaemonUpdateWait => ({ kind: 'held', why: 'the host\'s setting says autofix: false, so it is updated only on request (host_daemon_update box-one)', since, expected, behindSince: T })
     noteDaemonUpdateWait('box-one', held('b1', T), T + BEHIND_HEALTH_MS - 60_000)

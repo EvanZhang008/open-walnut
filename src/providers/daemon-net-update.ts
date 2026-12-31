@@ -57,6 +57,7 @@ import type { DaemonLinkKind } from './daemon-update-paths.js'
 import type { ServesAs, ServiceModeAsk } from './one-service-mode.js'
 import { netDaemonSource, type NetUpdateSource } from './daemon-net-update-source.js'
 import { macosOneServiceWanted, serveSlotWhy } from './one-service-targets.js'
+import { isTestPod } from '../core/pods/test-pod-name.js'
 import { POD_UPDATE_WAIT_MS, POD_UPDATE_WHY, takePodUpdateTurn } from '../core/pods/update-turns.js'
 import { claimDaemonUpdate, daemonUpdateHeldBy, noteUpdateRunnerAtWork, peerUpdatingWhy, type ClaimEnd } from './daemon-update-claim.js'
 import { serviceSetWords, setWordsDue, type LinkStanding, type SetAsk } from './service-set-leader.js'
@@ -140,6 +141,8 @@ export interface NetUpdaterDeps {
   /** The gap between automatic replacements (daemon-update-gap.ts); default from the env. */
   minGapMs?: number
   autofixOff?: () => Promise<string | null>
+  /** Since when a test pod runs `build` (core/pods/test-pods.ts testPodBuildSince). */
+  testPodSince?: (host: string, build: string, now: number) => Promise<number | null>
   /** The host is a machine that sleeps (a laptop); default: its profile's kind (host-down-gauge.ts hostMachineSleeps). */
   machineSleeps?: () => Promise<boolean>
   /** The host's target, read with host-target.ts's probe over exec.run (as the SSH path reads it). */
@@ -195,6 +198,8 @@ export async function sharedWhy(c: Pick<NetUpdateLink, 'host' | 'daemonVersion' 
   return v.keep ? v.why : null
 }
 
+/** Skips a capability this server needs ends at once (UpdateGapHold.holds). */
+const GAP_SKIPS: ReadonlySet<NetUpdateSkip | undefined> = new Set<NetUpdateSkip | undefined>(['recent', 'test-pod'])
 const QUIET_SKIPS: ReadonlySet<NetUpdateSkip> = new Set(['current', 'not-net', 'local', 'test-server', 'follower', 'cooldown', 'no-build-version'])
 
 /** Per host, for the server's life: the host setting that holds updates is news once per build. */
@@ -398,8 +403,8 @@ export class NetDaemonUpdater {
   private set(phase: NetUpdatePhase, message: string, extra: Partial<NetUpdateState> = {}): NetUpdateState {
     const c = this.d.conn
     this.state = { phase, host: c.host, running: c.daemonVersion, expected: this.d.expectedVersion(), message, at: (this.d.now ?? Date.now)(), ...extra }
-    // Only the gap's own skip keeps it held: any other answer decided past it, or on another hold.
-    if (phase !== 'checking' && extra.skip !== 'recent') this.gap.release()
+    // Only a gap's own skip keeps it held: any other answer decided past it, or on another hold.
+    if (phase !== 'checking' && !GAP_SKIPS.has(extra.skip)) this.gap.release()
     const kind = waitKindOf(phase, extra.skip)
     if (kind !== 'keep') {
       const expected = this.waitKey()
@@ -456,6 +461,7 @@ export class NetDaemonUpdater {
       daemonAgeMs: c.daemonStartedAt ? (this.d.now ?? Date.now)() - c.daemonStartedAt : null,
       minGapMs: this.d.minGapMs ?? daemonUpdateMinGapMs(env),
       gapHeldForMs: key ? this.gap.heldForMs(key, (this.d.now ?? Date.now)()) : 0,
+      testPodSince: isTestPod(c.host) && c.daemonVersion ? await (this.d.testPodSince ?? defaultTestPodSince)(c.host, behindClockRunning(c.daemonVersion, c.helloFileBuild), (this.d.now ?? Date.now)()) : null,
       overdue, capNeeded: this.gap.needs(c.daemonVersion), gapAsked: !!key && this.gap.asked(key),
       fileBuild: file.due.due ? file.due.leader : null,
       fileBuildHeld: !file.due.due && file.due.why ? file.due.why : null,
@@ -497,7 +503,8 @@ export class NetDaemonUpdater {
     this.namesRead = updateServerNames(c.host, this.d.sameDaemonNow?.() ?? [])
     const otherVersion = !!expectedNow && !!c.daemonVersion && c.daemonVersion !== expectedNow
     // Only with the walnut file the host runs known (its hello names it) is a file build's wait counted.
-    const behind = daemonUpdateOverdue(this.server, behindClockRunning(c.daemonVersion, c.helloFileBuild), otherVersion, (this.d.now ?? Date.now)(),
+    // A test pod is never overdue: an older build serves its tests, and going over its work would end one.
+    const behind = isTestPod(c.host) ? { overdue: false, behindMs: 0 } : daemonUpdateOverdue(this.server, behindClockRunning(c.daemonVersion, c.helloFileBuild), otherVersion, (this.d.now ?? Date.now)(),
       { due: !!c.helloFileBuild && file.due.due, names: this.names })
     this.behindNow = { ...behind, forces: otherVersion }
     // The busy clock's options: `behindMs` only for another daemon version, the only update that becomes overdue.
@@ -784,9 +791,9 @@ export class NetDaemonUpdater {
     // pass) is decided again when it ends, not at the next reconnect, which a steady link never makes.
     if (d.retryInMs && !this.stopped) {
       const expected = this.waitKey()
-      if (d.skip === 'recent' && expected && d.until) this.gap.held(expected, d.until, (this.d.now ?? Date.now)())
+      if (GAP_SKIPS.has(d.skip) && expected && d.until) this.gap.held(expected, d.until, (this.d.now ?? Date.now)())
       // A gap is decided again at least every DAEMON_UPDATE_GAP_RECHECK_MS, so the 3 h bound's clock stays seen.
-      this.later(d.skip === 'recent' ? Math.min(d.retryInMs + 5_000, DAEMON_UPDATE_GAP_RECHECK_MS) : d.retryInMs + 5_000)
+      this.later(GAP_SKIPS.has(d.skip) ? Math.min(d.retryInMs + 5_000, DAEMON_UPDATE_GAP_RECHECK_MS) : d.retryInMs + 5_000)
     }
     // A warning once per reason and build (a link that comes back every few minutes would say it every
     // time), each time for one asked for, and never for a wait that ends by itself (d.until: the update gap).
@@ -834,6 +841,11 @@ export class NetDaemonUpdater {
 
 async function defaultMachineSleeps(host: string): Promise<boolean> {
   return (await import('../core/hosts/host-down-gauge.js')).hostMachineSleeps(host)
+}
+
+async function defaultTestPodSince(host: string, build: string, now: number): Promise<number | null> {
+  // A list that cannot be read holds it: a test pod works as it is.
+  return (await import('../core/pods/test-pods.js')).testPodBuildSince(host, build, now).catch(() => now)
 }
 
 async function defaultFollower(): Promise<boolean> {

@@ -40,6 +40,8 @@ export interface TestPod {
   /** Who has it, in the borrower's own words; absent: free. */
   lent?: { to: string; at: string }
   month_usd?: number
+  /** The Walnut build it was first seen on, and since when (ms epoch): testPodBuildSince. */
+  build?: { id: string; since: number }
 }
 export type TestPodAnswer =
   | { state: 'ready'; pod: string; repos: string }
@@ -84,6 +86,20 @@ const set = (name: string, p: Partial<TestPod>) => edit((pods) => {
   if (it) Object.assign(it, p, p.state && p.state !== it.state ? { at: now() } : {})
   return !!it
 })
+
+/**
+ * Since when test pod `name` runs `build` (ms epoch): the clock of its one update a day
+ * (daemon-net-update.ts). Kept with its record, for a pod's server starts anew at every wake. A build not
+ * seen on it before counts from now, however it got there. Null: no test pod of this list, whatever its name.
+ */
+export async function testPodBuildSince(name: string, build: string, at: number): Promise<number | null> {
+  return edit((pods) => {
+    const p = pods.find((x) => x.name === name)
+    if (!p) return null
+    if (p.build?.id !== build || p.build.since > at) p.build = { id: build, since: at }
+    return p.build.since
+  })
+}
 
 /** The list as the page and the op show it, and what they cost together this month. */
 export async function testPods(): Promise<{ pods: TestPod[]; in_use: number; month_usd: number }> {
