@@ -445,6 +445,12 @@ export class VoiceSpeaker {
     return typeof latency === 'number' && Number.isFinite(latency) && latency > 0 ? latency : 0;
   }
 
+  /** The same in ms, for a log row; null where the browser reports none. */
+  get outputLatencyMs(): number | null {
+    const latency = this.outputLatency();
+    return latency > 0 ? Math.round(latency * 1000) : null;
+  }
+
   /** What was said since the last `forget()` or `stop()`: the whole pieces, and the one playing up to where it is. */
   heard(): string {
     const now = this.reading();

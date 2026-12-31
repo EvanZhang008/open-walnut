@@ -26,6 +26,8 @@
  * answer has a floor of its own, used only while that answer plays.
  */
 
+import { LoudStretch, type FiredNumbers } from './hold-numbers';
+
 export interface VoiceActivityOptions {
   /** Loudness that always counts as speech, whatever the floor (RMS of samples in -1..1). */
   minSpeechRms: number;
@@ -247,6 +249,8 @@ export class VoiceActivity {
   private lastAt: number | null = null;
   /** What was heard under the answer since the last reset, for the log line real use tunes these numbers by. */
   private heard = { micPeak: 0, outPeak: 0, level: 0, earlier: false };
+  /** The loud stretch being counted, sample by sample, for the log only (hold-numbers.ts): nothing is decided by it. */
+  private stretch = new LoudStretch();
 
   constructor(private opts: VoiceActivityOptions) {}
 
@@ -310,6 +314,15 @@ export class VoiceActivity {
   levels(): { leak: number; leakFromEarlier: boolean; roomLeak: number | null; room: number; micPeak: number; outPeak: number; level: number } {
     const r = (x: number) => Math.round(x * 1000) / 1000;
     return { leak: r(this.leak), leakFromEarlier: this.heard.earlier, roomLeak: this.roomLeak === null ? null : r(this.roomLeak), room: r(this.floor ?? 0), micPeak: r(this.heard.micPeak), outPeak: r(this.heard.outPeak), level: r(this.heard.level) };
+  }
+
+  /**
+   * What the loud stretch counted last was made of, for a log row; null with none since the last reset.
+   * Read right after a speech start, it is the stretch that began it: its samples, the levels they had to
+   * pass, the output under them, and what was made of the leak's measure.
+   */
+  fired(): FiredNumbers | null {
+    return this.stretch.numbers(this.echoSince, Math.max(this.leak, this.opts.leastLeak ?? 0), this.jumped, this.talkAtOnset);
   }
 
   /**
@@ -380,6 +393,7 @@ export class VoiceActivity {
     else this.stillSince ??= nowMs;
     const dt = this.lastAt === null ? 0 : Math.min(MAX_STEP_MS, nowMs - this.lastAt);
     this.lastAt = nowMs;
+    if (!this.speaking && (loud || this.loudMs !== null)) this.stretch.sample(this.loudMs === null, nowMs, rms, loud, threshold, this.echoEnv, dipped);
     if (!this.speaking) {
       if (loud) {
         if (this.loudMs === null) {
@@ -421,6 +435,7 @@ export class VoiceActivity {
   /** The half second is over: keep the leak measured, or the room's earlier one when the measure is someone's voice. */
   private settleLeak(): void {
     this.leakSettled = true;
+    this.stretch.measured(this.leak);
     // The waiting cue: its own measure stands while it plays; the room and a cut waiting to be judged are left alone.
     if (this.opts.cue) return;
     const measured = this.leak;
@@ -504,6 +519,7 @@ export class VoiceActivity {
     this.soundSamples = 0;
     this.lastLoudAt = null;
     this.stillSince = null;
+    this.stretch.forget();
   }
 }
 

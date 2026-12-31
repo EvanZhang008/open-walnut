@@ -1138,6 +1138,15 @@ describe('a held answer (a sound over it): kept, then read on or dropped', () =>
         }
       })
 
+      it('the latency is told in ms for the log, and as none where the browser reports none', () => {
+        ctx.outputLatency = 0.1234
+        expect(speaker.outputLatencyMs).toBe(123)
+        for (const none of [undefined, 0, Number.NaN, -0.3, Number.POSITIVE_INFINITY]) {
+          ctx.outputLatency = none
+          expect(speaker.outputLatencyMs).toBeNull()
+        }
+      })
+
       it('the device voice naming its words: the last word it had named when the noise began', async () => {
         const utterances: { text: string; onstart?: () => void; onboundary?: (e: { charIndex: number }) => void; onend?: () => void }[] = []
         vi.stubGlobal('SpeechSynthesisUtterance', class { constructor(public text: string) { utterances.push(this as never) } })
