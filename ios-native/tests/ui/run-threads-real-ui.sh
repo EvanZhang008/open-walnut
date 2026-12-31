@@ -7,12 +7,14 @@
 #     ios-native/tests/ui/run-threads-real-ui.sh [-only-testing:WalnutUITests/ThreadsRealServerUITests/<test>]
 #
 # The caller holds the simulator (a lane lease, sim-batch's run.sh) and has run
-# `xcodebuild build-for-testing` into DD. It runs the UI test with test-without-building, writes the
+# `xcodebuild build-for-testing` into DD (its Build/Products alone will do, built on another Mac too). It runs the UI test with test-without-building, writes the
 # pictures to OUT/pictures, and stops the harness.
 set -uo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
 : "${SIM_UDID:?the simulator you hold}" "${DD:?derived data built for testing}" "${OUT:?where results go}"
 PORT=38842
+XCTESTRUN=$(find "$DD/Build/Products" -maxdepth 1 -name '*.xctestrun' 2>/dev/null | head -1)
+[ -n "$XCTESTRUN" ] || { echo "no .xctestrun under $DD/Build/Products"; exit 1; }
 mkdir -p "$OUT/harness"
 rm -f "$OUT/harness/ready.json"
 
@@ -32,10 +34,9 @@ printf '\n== harness up on 127.0.0.1:%s\n' "$PORT"
 walnut_sim_boot "$SIM_UDID" || true
 
 [ $# -gt 0 ] || set -- -only-testing:WalnutUITests/ThreadsRealServerUITests
-cd "$ROOT/ios-native" || exit 1
 rm -rf "$OUT/UI.xcresult" "$OUT/pictures"
-bash "$ROOT/ios-native/tests/xcodebuild-bounded.sh" test-without-building -project Walnut.xcodeproj -scheme Walnut \
-  -destination "platform=iOS Simulator,id=$SIM_UDID" -derivedDataPath "$DD" -resultBundlePath "$OUT/UI.xcresult" "$@"
+bash "$ROOT/ios-native/tests/xcodebuild-bounded.sh" test-without-building -xctestrun "$XCTESTRUN" \
+  -destination "platform=iOS Simulator,id=$SIM_UDID" -resultBundlePath "$OUT/UI.xcresult" "$@"
 ui=$?
 # A skip passes, and so does a result nobody could read: here every test has to have run and passed.
 counts=$(/usr/bin/xcrun xcresulttool get test-results summary --path "$OUT/UI.xcresult" --compact 2>/dev/null \
