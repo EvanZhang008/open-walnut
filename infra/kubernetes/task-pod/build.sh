@@ -11,8 +11,9 @@ set -euo pipefail
 [ $# -ge 1 ] || { sed -n '2,9p' "$0"; exit 2; }
 TAG="$1"; shift
 HERE="$(cd "$(dirname "$0")" && pwd)"
-SEED="$(mktemp -d "${TMPDIR:-/tmp}/walnut-seed.XXXXXX")"
-trap 'rm -rf "$SEED"' EXIT
+# The outer folder stays private to you: the image's user must be able to read the inner one.
+WORK="$(mktemp -d "${TMPDIR:-/tmp}/walnut-seed.XXXXXX")"; SEED="$WORK/seed"; mkdir "$SEED"
+trap 'rm -rf "$WORK"' EXIT
 PW=
 for r in "$@"; do
   name="${r%%=*}"; rest="${r#*=}"; dir="${rest%@*}"; ref=HEAD
@@ -24,9 +25,10 @@ for r in "$@"; do
   # Packed tightly once here: every new pod downloads and copies it (a third less for a long history).
   git -C "$SEED/$name.git" repack -adfq --depth=50 --window=100
   url="$(git -C "$dir" config --get remote.origin.url || true)"
+  url="$(printf '%s' "$url" | sed -E 's#^(https://)[^/@]*@#\1#')" # never a sign-in kept in the address
   case "$url" in https://*|ssh://*|*@*:*) printf '%s' "$url" > "$SEED/$name.origin" ;; esac
   [ -n "$PW" ] || PW="$(git -C "$SEED/$name.git" show main:bun.lock 2>/dev/null | grep -oE '"playwright-core@[0-9.]+' | head -1 | cut -d@ -f2 || true)"
 done
-chmod -R a+rX "$SEED" # the image's own user reads it
+chmod -R a+rX "$SEED"
 docker build -q -t "$TAG-host" "$HERE/.."
-docker build --build-arg "BASE=$TAG-host" ${PW:+--build-arg "PLAYWRIGHT_VERSION=$PW"} ${CLAUDE_VERSION:+--build-arg "CLAUDE_VERSION=$CLAUDE_VERSION"} --build-context "seed=$SEED" -t "$TAG" "$HERE"
+docker build --build-arg "BASE=$TAG-host" ${PW:+--build-arg "PLAYWRIGHT_VERSION=$PW"} ${CLAUDE_VERSION:+--build-arg "CLAUDE_VERSION=$CLAUDE_VERSION"} --build-arg "DAY=$(date +%F)" --build-context "seed=$SEED" -t "$TAG" "$HERE"

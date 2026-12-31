@@ -48,7 +48,9 @@ RUN npx -y "playwright@${PLAYWRIGHT_VERSION}" install --with-deps chromium webki
 RUN mkdir -p /opt/walnut-seed/home && chown walnut:walnut /opt/walnut-seed /opt/walnut-seed/home
 USER walnut
 ENV HOME=/opt/walnut-seed/home
+# DAY is the build's date: "latest" is asked again on a new day, not taken from the build cache.
 ARG CLAUDE_VERSION=latest
+ARG DAY=
 RUN curl -fsSL https://claude.ai/install.sh | bash -s "$CLAUDE_VERSION"
 # Mounted, not copied: a copy would stay in the image a second time. Git serves another user's
 # repository only when told to, here for this step alone.
