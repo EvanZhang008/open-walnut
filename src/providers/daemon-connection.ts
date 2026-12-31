@@ -150,7 +150,8 @@ import { ANSWERS_FIRST, AnswerLateError, ChunkTurns, chunkPlan, uploadShareBesid
 import { FRAME_CHUNKS_CAPABILITY } from './frame-chunks.js'
 import { packReplicaSyncLists, REPLICA_SYNC_GZ_CAPABILITY } from './replica-sync-gz.js'
 import { chunkListScript, parseChunkList, parseUploadPrecheck, remoteSha256Command, resumeFailureCap, sha256Hex, uploadPrecheckScript } from './upload-resume.js'
-import { sharedUploadYield, startUploadYield, type LinkAnswer, type LinkLook, type UploadYield } from './upload-yield.js'
+import { sharedUploadYield, startUploadYield, type LinkAnswer, type LinkLook, type ProvenUplink, type UploadYield } from './upload-yield.js'
+import { POD_NAME_RE } from '../pods/protocol.js'
 import { LINK_PART_SHAPES, holdLinkPace, sendWholePaced, sendWritePartPaced, type LinkPace } from './link-upload-pace.js'
 import { ownTimeDeadline, writePaced } from './paced-stdin.js'
 import type { UploadPacer } from '../lib/upload-pacer.js'
@@ -5622,6 +5623,9 @@ export class DaemonConnection {
     // Made outside any person's mark: the one loop serves every later upload too (person-call.ts).
     return outsidePersonCall(() => startUploadYield({
       probe: () => lookAtLinks(),
+      uplink: provenUplink,
+      // A task's or a test's pod runs at full CPU and answers late by itself.
+      busy: (link) => POD_NAME_RE.test(link),
       onChange: ({ from, to, why }) => {
         // Growth on a quiet link is every few seconds: only the slow-downs and the switches are logged.
         if (why === 'the host links are quiet') return
@@ -12717,6 +12721,9 @@ function notifyHostConnected(hostKey: string, connection: DaemonConnection): voi
 
 /** Pool of DaemonConnections — one per remote host. */
 const connectionPool = new Map<string, DaemonConnection>()
+
+/** What this Mac's uplink carried lately (upload-yield.ts), kept from one upload to the next. */
+const provenUplink: ProvenUplink = { bytesPerSec: 0, at: 0 }
 
 /**
  * One look for an SSH upload's pace (upload-yield.ts): every host connection of this process (this

@@ -28,7 +28,14 @@
  * A look waits only for the links that answered in this upload (before any did, for every link up): one
  * that never answers never holds it open. A link that answered and then goes silent or down counts as
  * held up for LOST_LOOKS_MAX looks; one dialling again keeps the upload paced for up to DOWN_LOOKS_MAX
- * looks (the upload's queue may be why it dropped, and its reconnect needs the room). A look half of
+ * looks (the upload's queue may be why it dropped, and its reconnect needs the room). A host that is
+ * usually at full CPU (`busy`: a test pod) has no say beside others, as one on the LAN.
+ *
+ * What the uplink carried while the links were quiet, it can carry: the pace goes no lower than a quarter
+ * of that, at most PROVEN_FLOOR_MAX_BYTES_PER_SEC. An uplink that got weaker holds up every link, not half
+ * of them: DOUBT_LOOKS such looks in a row halve what counts as carried, and every link lost at once forgets it.
+ * 2026-12-31: links stayed late for minutes while the uplink had room, and at 8 KB/s a copy of 1 MB took two
+ * minutes. A look half of
  * the links have not answered within `lateFactor` times (the middle one of their quiet round trips plus
  * the allowance) slows down at once, before the answers come. With no host link up there is nothing to
  * yield to and the bytes go unpaced, as before.
@@ -38,7 +45,8 @@
  *
  * A path that is narrow only at one host (a weak Wi-Fi there) is no say of that shared pace, and still an
  * upload would fill it and hold up that host's own frames. So an upload also passes a pace of the host it
- * goes to (forLink), which follows that host's link alone by the same rules.
+ * goes to (forLink), which follows that host's link alone by the same rules. A `busy` host has none: it
+ * answers late by itself, which says nothing of its path.
  *
  * Pure policy and a small loop: the links are looked at through `probe`, the clock through timers
  * (fake in tests: tests/providers/upload-yield.test.ts drives it against a model of one uplink).
@@ -105,6 +113,17 @@ export const HOST_START_MAX_BYTES_PER_SEC = 256 * 1024
 /** A host's pace was used when one part in this many of it was sent: a far link with two slices in flight sends less than its pace. */
 const USED_SHARE = 8
 
+/** The most that what the uplink carried raises the lowest pace to: a file of 1 MB still goes in seconds. */
+export const PROVEN_FLOOR_MAX_BYTES_PER_SEC = 256 * 1024
+/** What the uplink carried counts for the uploads that start within this long after it (a sleep between counts). */
+export const PROVEN_KEEP_MS = 10 * 60_000
+/** Looks in a row that speak against what a path carried before it counts for half. */
+export const DOUBT_LOOKS = 5
+/** A frame that waited this long on one host's link speaks of its path; less is what a busy host does by itself. */
+export const DEEP_QUEUE_MS = 5_000
+/** The most that went a second while the links were quiet, and when: kept over the uploads of one process. */
+export interface ProvenUplink { bytesPerSec: number; at: number }
+
 /** The slice one write hands to ssh's stdin: the pacer's unit. */
 export const UPLOAD_SLICE_BYTES = 16 * 1024
 
@@ -140,6 +159,10 @@ interface HostPace {
   sentAtQuick: number
   /** The look its pace last slowed at. */
   slowedLook: number
+  /** The most that went to it a second while its link was quiet, until that link drops. */
+  provenBytesPerSec: number
+  /** Looks in a row its frames waited DEEP_QUEUE_MS or were lost. */
+  doubts: number
   /** For the log: how many times it slowed, and its lowest pace. */
   slowDowns: number
   lowest: number
@@ -160,6 +183,10 @@ export interface UploadYield {
 export interface UploadYieldOptions {
   probe: LinkProbe
   rules?: Partial<YieldRules>
+  /** What the uplink carried in the uploads before this one; this one goes on with it. */
+  uplink?: ProvenUplink
+  /** A link whose host is usually at full CPU: late by itself, so with no say beside others. */
+  busy?: (link: string) => boolean
   /** Each change of pace, for the log. */
   onChange?: (change: { from: number | null; to: number | null; why: string }) => void
   /** Once, at the end, when any host's own pace slowed: how many times, and how low it went. */
@@ -170,7 +197,15 @@ export function startUploadYield(opts: UploadYieldOptions): UploadYield {
   const rules: YieldRules = { ...YIELD_RULES, ...opts.rules }
   const limitsOf = (rate: number) => ({ bytesPerSec: rate, burstBytes: Math.max(UPLOAD_SLICE_BYTES, Math.round(rate * rules.burstMs / 1000)) })
   // Paced from the first byte: until the first look answers, nothing says the uplink has room.
-  let rate: number | null = rules.startBytesPerSec
+  const uplink: ProvenUplink = opts.uplink ?? { bytesPerSec: 0, at: 0 }
+  if (Math.abs(Date.now() - uplink.at) > PROVEN_KEEP_MS) uplink.bytesPerSec = 0
+  const floorFrom = (proven: number) => Math.min(PROVEN_FLOOR_MAX_BYTES_PER_SEC, proven / 4)
+  /** Half of what counts, from the most the lowest pace uses. */
+  const doubted = (proven: number) => Math.min(proven, 4 * PROVEN_FLOOR_MAX_BYTES_PER_SEC) / 2
+  /** Looks in a row at which every link with a say was held up. */
+  let doubts = 0
+  const provenFloor = () => floorFrom(uplink.bytesPerSec)
+  let rate: number | null = Math.round(Math.max(rules.startBytesPerSec, provenFloor()))
   const pacer = createUploadPacer(limitsOf(rate))
   let stopped = false
   let slowed = false
@@ -181,7 +216,7 @@ export function startUploadYield(opts: UploadYieldOptions): UploadYield {
 
   const clamp = (n: number) => Math.round(Math.min(rules.maxBytesPerSec, Math.max(rules.floorBytesPerSec, n)))
   const set = (next: number | null, why: string) => {
-    const to = next === null ? null : clamp(next)
+    const to = next === null ? null : clamp(Math.max(next, provenFloor()))
     if (to === rate) return
     const from = rate
     rate = to
@@ -197,13 +232,13 @@ export function startUploadYield(opts: UploadYieldOptions): UploadYield {
 
   const hosts = new Map<string, HostPace>()
   const setHost = (h: HostPace, next: number | null) => {
-    const to = next === null ? null : clamp(next)
+    const to = next === null ? null : clamp(Math.max(next, floorFrom(h.provenBytesPerSec)))
     if (to === h.rate) return
     h.rate = to
     h.pacer.setLimits(to === null ? null : limitsOf(to))
   }
   /** What one link showed at look `asked`, for the pace of its host alone. */
-  const hostSaw = (link: string, shows: Shows, asked: number) => {
+  const hostSaw = (link: string, shows: Shows, asked: number, deep = true) => {
     const h = hosts.get(link)
     if (!h) return
     h.answered = true
@@ -215,6 +250,8 @@ export function startUploadYield(opts: UploadYieldOptions): UploadYield {
       h.slowedLook = lookNo
       h.slowed = true
       h.slowDowns++
+      h.doubts = deep ? h.doubts + 1 : 0
+      if (h.doubts >= DOUBT_LOOKS) { h.doubts = 0; h.provenBytesPerSec = doubted(h.provenBytesPerSec) }
       setHost(h, h.rate * rules.backoffFactor)
       h.lowest = Math.min(h.lowest, h.rate)
       return
@@ -225,6 +262,8 @@ export function startUploadYield(opts: UploadYieldOptions): UploadYield {
     h.quickLook = asked
     h.quickAt = Date.now()
     h.sentAtQuick = h.pacer.sentBytes
+    h.doubts = 0
+    h.provenBytesPerSec = Math.max(h.provenBytesPerSec, h.pacer.recentBytesPerSec())
     if (used) setHost(h, h.rate * (h.slowed ? rules.growFactor : rules.rampFactor))
   }
   /** At each look: a host dialling again keeps its slow pace, one down for good or never up has none, one up again starts low. */
@@ -232,6 +271,7 @@ export function startUploadYield(opts: UploadYieldOptions): UploadYield {
     for (const [link, h] of hosts) {
       const down = (seen.get(link) ?? 'down') === 'down'
       h.downLooks = down ? h.downLooks + 1 : 0
+      if (down) h.provenBytesPerSec = 0
       if (down && (!h.answered || h.downLooks > DOWN_LOOKS_MAX)) setHost(h, null)
       else if (!down && h.rate === null) setHost(h, rules.startBytesPerSec)
     }
@@ -295,7 +335,11 @@ export function startUploadYield(opts: UploadYieldOptions): UploadYield {
       else void got.then((v) => { if (!stopped && typeof v === 'number') noteAnswer(link, v, asked) }, () => {})
     }
     const onLan = (link: string) => (known.get(link)?.quietMs ?? Infinity) < LAN_QUIET_MS
-    if ([...say.keys()].some((link) => !onLan(link))) for (const link of [...say.keys()]) if (onLan(link)) say.delete(link)
+    const noSay = (link: string) => onLan(link) || opts.busy?.(link) === true
+    if ([...say.keys()].some((link) => !noSay(link))) for (const link of [...say.keys()]) if (noSay(link)) say.delete(link)
+    const voters = [...say.keys()]
+    const lost = new Set(voters.filter((link) => seen.get(link) === 'down'))
+    const slowOnes = new Set(lost)
     const those = (...what: unknown[]) => [...say].filter(([, v]) => what.includes(v)).map(([link]) => link)
     const mostQuick = () => 2 * those('quick').length > say.size
     const halfHeldUp = (held: string[]) => held.length > 0 && 2 * held.length >= say.size
@@ -317,27 +361,44 @@ export function startUploadYield(opts: UploadYieldOptions): UploadYield {
         if (stopped) return
         // An answer after the look was settled still counts for its link.
         let shows: Shows | undefined
+        let deep = true
         if (typeof got === 'number') {
           const q = noteAnswer(link, got, asked).quietMs
           const over = (got - q) / Math.max(rules.allowanceMinMs, q)
+          deep = got - q >= DEEP_QUEUE_MS
           shows = over > 2 ? 'held up' : over > 1 ? 'between' : 'quick'
-        } else if (noteLost(link, got, asked)) shows = 'held up'
-        if (shows) hostSaw(link, shows, asked)
+        } else {
+          lost.add(link)
+          if (noteLost(link, got, asked)) shows = 'held up'
+        }
+        if (shows === 'held up') slowOnes.add(link)
+        if (shows) hostSaw(link, shows, asked, deep)
         if (!say.has(link)) return
         if (shows) say.set(link, shows)
         else say.delete(link)
         if (mostQuick() || halfHeldUp(those('held up'))) settle()
       })
-      void Promise.all(all).then(settle)
+      void Promise.all(all).then(() => {
+        // Every link lost at once: another uplink most likely, which has shown nothing yet.
+        if (voters.length > 0 && voters.every((link) => lost.has(link))) uplink.bytesPerSec = 0
+        doubts = voters.length > 0 && voters.every((link) => slowOnes.has(link) || lost.has(link)) ? doubts + 1 : 0
+        if (doubts >= DOUBT_LOOKS) { doubts = 0; uplink.bytesPerSec = doubted(uplink.bytesPerSec) }
+        settle()
+      })
     })
     if (stopped) return
     // No host link to yield to (none in the pool, none up, none lost in this upload).
-    if (!present) { set(null, 'no host link is up'); return }
+    if (!present) { uplink.bytesPerSec = 0; set(null, 'no host link is up'); return }
     // Unpaced until now: a link came up, start low again.
     if (rate === null) { set(rules.startBytesPerSec, 'a host link is up'); return }
     // A late look already slowed down for this queue.
     if (late) return
     const held = those('held up')
+    if (mostQuick()) {
+      const went = pacer.recentBytesPerSec()
+      if (went * 2 >= uplink.bytesPerSec) uplink.at = Date.now()
+      uplink.bytesPerSec = Math.max(uplink.bytesPerSec, went)
+    }
     if (mostQuick()) set(rate * (slowed ? rules.growFactor : rules.rampFactor), 'the host links are quiet')
     else if (halfHeldUp(held)) slowFor(held, 'are held up')
   }
@@ -357,13 +418,14 @@ export function startUploadYield(opts: UploadYieldOptions): UploadYield {
     pacer,
     get rate() { return rate },
     forLink(link) {
+      if (opts.busy?.(link)) return { pacer, get rate() { return rate } }
       let h = hosts.get(link)
       if (!h) {
         // Nothing is known of the path to this host yet: it starts at the uploads' pace, at most HOST_START_MAX_BYTES_PER_SEC.
         const start = rate === null ? null : Math.min(rate, HOST_START_MAX_BYTES_PER_SEC)
         h = {
           rate: start, pacer: createUploadPacer(start === null ? { bytesPerSec: null } : limitsOf(start)), slowed: false,
-          answered: known.has(link), downLooks: 0, quickLook: 0, quickAt: Date.now(), sentAtQuick: 0, slowedLook: 0, slowDowns: 0, lowest: Infinity,
+          answered: known.has(link), downLooks: 0, quickLook: 0, quickAt: Date.now(), sentAtQuick: 0, slowedLook: 0, provenBytesPerSec: 0, doubts: 0, slowDowns: 0, lowest: Infinity,
         }
         hosts.set(link, h)
       }

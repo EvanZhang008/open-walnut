@@ -13,7 +13,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { PassThrough } from 'node:stream'
-import { DOWN_LOOKS_MAX, HOST_START_MAX_BYTES_PER_SEC, LAN_QUIET_MS, LOST_LOOKS_MAX, QUIET_WINDOW_LOOKS, sharedUploadYield, startUploadYield, UPLOAD_SLICE_BYTES, YIELD_RULES, type LinkAnswer, type LinkLook, type LinkProbe } from '../../src/providers/upload-yield.js'
+import { DOWN_LOOKS_MAX, HOST_START_MAX_BYTES_PER_SEC, LAN_QUIET_MS, LOST_LOOKS_MAX, PROVEN_FLOOR_MAX_BYTES_PER_SEC, PROVEN_KEEP_MS, QUIET_WINDOW_LOOKS, sharedUploadYield, startUploadYield, UPLOAD_SLICE_BYTES, YIELD_RULES, type LinkAnswer, type LinkLook, type LinkProbe } from '../../src/providers/upload-yield.js'
 import { ownTimeDeadline, writePaced } from '../../src/providers/paced-stdin.js'
 import { createUploadPacer } from '../../src/lib/upload-pacer.js'
 
@@ -327,6 +327,9 @@ describe('an upload yields the uplink to the host links', () => {
       await vi.advanceTimersByTimeAsync(20_000)
       expect(toFar.rate).toBeGreaterThan(low)
     }
+    // What it carried while quiet counts until its link drops.
+    far = () => 'down'
+    await vi.advanceTimersByTimeAsync(2 * YIELD_RULES.intervalMs)
     // Its bytes wait at its own pace; the others' go. Under QUIET_WINDOW_LOOKS looks: slow for longer, 5 s would be its new quiet round trip.
     far = () => Promise.resolve(5_000)
     await vi.advanceTimersByTimeAsync(40 * YIELD_RULES.intervalMs)
@@ -374,6 +377,80 @@ describe('an upload yields the uplink to the host links', () => {
     expect(toFar.rate).toBe(before * YIELD_RULES.backoffFactor)
     flow.stop()
   })
+
+  it('hosts at full CPU have no say beside others, and slow the upload only when no other is linked', async () => {
+    let loaded = false
+    const pods = Array.from({ length: 20 }, (_, i) => `pod-${i}`)
+    const flowOf = (others: string[]) => startUploadYield({
+      probe: () => new Map([...others.map((name): [string, LinkLook] => [name, Promise.resolve(50)]), ...pods.map((name): [string, LinkLook] => [name, loaded ? after(9_000, 9_000) : Promise.resolve(50)])]),
+      busy: (link) => link.startsWith('pod-'),
+    })
+    for (const [others, slows] of [[['devbox', 'desk'], false], [[], true]] as const) {
+      loaded = false
+      const flow = flowOf([...others])
+      // Nor has such a host a pace of its own: it is as fast as the shared one.
+      const toPod = flow.forLink('pod-1')
+      await vi.advanceTimersByTimeAsync(20_000)
+      const before = flow.rate!
+      loaded = true
+      await vi.advanceTimersByTimeAsync(60_000)
+      if (slows) expect(flow.rate).toBeLessThan(before)
+      else expect(flow.rate).toBeGreaterThan(before)
+      expect(toPod.rate).toBe(flow.rate)
+      flow.stop()
+    }
+  })
+
+  it('an uplink that carried a lot is never slowed to a crawl, in the next upload too, until every link is lost or ten minutes pass', async () => {
+    const uplink = { bytesPerSec: 0, at: 0 }
+    let look: () => LinkLook = () => Promise.resolve(50)
+    let third: () => LinkLook = () => Promise.resolve(50)
+    const start = () => startUploadYield({ uplink, probe: () => new Map([['a', look()], ['b', look()], ['c', third()]]) })
+    let flow = start()
+    // Each half second what the pace allows, at most 1 MB: 2 MB/s, over quiet links.
+    const pump = () => setInterval(() => { if (flow.pacer.queuedBytes === 0) void flow.pacer.take(Math.min(1024 * 1024, flow.rate! / 2)).catch(() => {}) }, 500)
+    let pumping = pump()
+    await vi.advanceTimersByTimeAsync(60_000)
+    clearInterval(pumping)
+    look = () => after(4_000, 4_000)
+    await vi.advanceTimersByTimeAsync(3 * 60_000)
+    expect(flow.rate).toBeGreaterThanOrEqual(PROVEN_FLOOR_MAX_BYTES_PER_SEC)
+    flow.stop()
+    // The next upload starts at what was carried, and two of three links late again bring it no lower.
+    const late = look
+    look = () => Promise.resolve(50)
+    flow = start()
+    expect(flow.rate).toBe(PROVEN_FLOOR_MAX_BYTES_PER_SEC)
+    await vi.advanceTimersByTimeAsync(100)
+    look = late
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(flow.rate).toBe(PROVEN_FLOOR_MAX_BYTES_PER_SEC)
+    // Every link late, look after look: the uplink itself got weaker.
+    third = look
+    await vi.advanceTimersByTimeAsync(3 * 60_000)
+    expect(flow.rate).toBeLessThan(PROVEN_FLOOR_MAX_BYTES_PER_SEC / 4)
+    // Every link silent: another uplink, which has carried nothing.
+    Object.assign(uplink, { bytesPerSec: 8 * 1024 * 1024, at: Date.now() })
+    third = look = () => after(6_000, 'silent')
+    await vi.advanceTimersByTimeAsync(40_000)
+    expect(flow.rate).toBeLessThan(PROVEN_FLOOR_MAX_BYTES_PER_SEC / 4)
+    flow.stop()
+    Object.assign(uplink, { bytesPerSec: 8 * 1024 * 1024, at: Date.now() - PROVEN_KEEP_MS - 1 })
+    flow = start()
+    expect(flow.rate).toBe(YIELD_RULES.startBytesPerSec)
+    flow.stop()
+    // A weak uplink proves little: the lowest pace stays low.
+    Object.assign(uplink, { bytesPerSec: 0, at: 0 })
+    flow = start()
+    third = look = () => Promise.resolve(50)
+    pumping = setInterval(() => { void flow.pacer.take(8 * 1024).catch(() => {}) }, 500)
+    await vi.advanceTimersByTimeAsync(60_000)
+    clearInterval(pumping)
+    look = () => after(4_000, 4_000)
+    await vi.advanceTimersByTimeAsync(5 * 60_000)
+    expect(flow.rate).toBe(YIELD_RULES.floorBytesPerSec)
+    flow.stop()
+  }, 60_000)
 
   it('uploads at once share one pace, which ends with the last of them', async () => {
     let made = 0
