@@ -3,9 +3,9 @@
  * formatting, which builds a new formatter on each call: every thread card, task row and hover title
  * writes a few times on every draw.
  *
- * 2026-12-11, his data on a dev copy: 2 minutes of the Org page under live traffic spent 6.9 s in
- * clockTime, fullTime and dayDate. 2026-12-22: words kept per instant still cost a 60 card Board's
- * open 28 ms, as each of its times was new to the page.
+ * A page that redraws under live traffic calls clockTime, fullTime and dayDate often enough for the
+ * engine's formatters to take seconds of its time. Keeping the words per instant is not enough: when
+ * a Board opens, each of its times is new to the page, so the first write must be cheap too.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { clockTime, dayDate, fullTime, pointInTime } from '../../web/src/utils/time';

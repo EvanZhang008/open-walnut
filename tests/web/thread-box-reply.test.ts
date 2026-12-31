@@ -1,6 +1,6 @@
 /**
- * Every conversation of a thread card has a Reply, whatever its status (2026-12-22, the user: he must be
- * able to reply to any conversation at any time, an acknowledged one too; web/src/components/org/thread-box-reply.tsx).
+ * Every conversation of a thread card has a Reply, whatever its status, an acknowledged one too: a status
+ * says where a conversation stands and never closes it to an answer (web/src/components/org/thread-box-reply.tsx).
  * Rendered with real React on a DOM, on both cards: the node's own and a card of a task below. The tables
  * read MESSAGE_STATUSES5 (src/core/org/thread-status5.ts) and BOX_KINDS: a new status or kind of box fails
  * until it has a card here, and a drawn box without the key fails on any. Then what a press opens, that no
@@ -206,8 +206,8 @@ describe('a reply from a box while the card waits on his decision', () => {
     }
   })
 
-  // 2026-12-25: he sent and typed on, and his next sentence was lost: the send had put the focus on a key.
-  it.each([['while it is on its way', false], ['once it is taken', true]] as const)('the focus stays in the field he sent from, unseen under his words, %s: what comes into it shows it again, the same field', async (_when, over) => {
+  // Typing can go on right after a send: the focus must stay in the field, since a send that moves it to a key loses the next sentence.
+  it.each([['while it is on its way', false], ['once it is taken', true]] as const)('the focus stays in the field a reply was sent from, unseen under the sent words, %s: what comes into it shows it again, the same field', async (_when, over) => {
     flags.threads_keys_below = true
     const rects = Object.getOwnPropertyDescriptor(window.HTMLElement.prototype, 'getClientRects')
     Object.defineProperty(window.HTMLElement.prototype, 'getClientRects', { configurable: true, value: () => [{}] })

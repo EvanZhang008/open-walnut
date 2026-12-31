@@ -1,10 +1,10 @@
 /**
  * Strict Ask here questions are filed from their `<walnut-ask-answer>` tag alone
  * (web/src/utils/tagged-reply-split.ts fileStrictAnswers, read by every stored
- * reader through `ownerId`). 2026-11-03, the user: an Ask here question taken
- * mid-turn, then a compaction, then an answer without the old `[Q6]` tag: the
- * answer was filed in the main conversation and the card read "Answered" over
- * "No answer".
+ * reader through `ownerId`). An Ask here question can be taken mid-turn and be
+ * followed by a compaction, so its answer may lack the old `[Q6]` tag. It must
+ * still be filed under its question: filed in the main conversation, it leaves
+ * the card reading "Answered" over "No answer".
  */
 import { describe, it, expect } from 'vitest';
 import { splitIndexOf, splitTaggedReplies, type SplitRow } from '@/utils/tagged-reply-split';

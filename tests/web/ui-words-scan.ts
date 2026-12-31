@@ -3,9 +3,10 @@
  * (.claude/skills/walnut-ui-requirements/standard.md), counted per file. Used by
  * ui-words-ratchet.test.ts.
  *
- * 2026-11-21, the UI audit on the user's data: the composer showed "btw" with no word on what it
- * does, and the same drawer was "Side thread" in the + menu; Settings showed the tool name
- * "org_send". Each counter below is one way that happens:
+ * UI text must say what a control does, use one name per concept and never show an internal name. A
+ * bare "btw" in the composer does not explain itself, "Side thread" in the + menu is a second name
+ * for the same drawer, and "org_send" in Settings is a tool name. Each counter below is one way a
+ * rule breaks:
  *   - rawId: a tool, field or model id in UI text (snake_case, `opus-5-5`, `__local__`).
  *   - iconOnly: a <button> with no words, no aria-label and no title.
  *   - secondName: a second name for a concept the word list names (side thread for side chat).

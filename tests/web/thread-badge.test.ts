@@ -1,18 +1,17 @@
 /**
  * Guard: a Threads card says the group it is drawn in, from the one rule (src/core/org/thread-groups.ts
- * threadGroupOf), never from a mapping of its own (web/src/components/org/thread-badge.ts; 2026-11-21,
- * a review on his data: a card in Working kept the orange needs dot and an Answer box, one in
- * Waiting read "Pending", one in Closed read "Moved").
+ * threadGroupOf), never from a mapping of its own (web/src/components/org/thread-badge.ts). A second
+ * mapping can disagree with the group: a card in Working with the orange needs dot and an Answer box,
+ * one in Waiting that reads "Pending", one in Closed that reads "Moved".
  *
- *  - One merged or moved away says that in the Closed group: Done would say its work ended (2026-12-23).
+ *  - One merged or moved away says that in the Closed group: Done would say its work ended.
  *  - For every other thread shape (tests/core/org/thread-shapes.ts), as the node's own and as a task's
  *    below: the badge's word is THREAD_GROUP_LABELS[threadGroupOf(t)], its group is that group, and
  *    groupThreads draws it under that same group. Only Needs you has the needs colour.
  *  - The class: every web file that draws a thread card reads its state through threadBadge and
  *    draws it with the one ThreadState piece (its dot and its word), so no kind of card shows a dot
- *    of its own or no word (2026-11-21: a card of a task below sat in Working with a grey dot and no
- *    word); none keeps a state-to-word or state-to-dot table, or calls threadGroupOf for a word of
- *    its own.
+ *    of its own or no word (a card of a task below in Working must not show a grey dot and no word);
+ *    none keeps a state-to-word or state-to-dot table, or calls threadGroupOf for a word of its own.
  */
 import { describe, expect, it } from 'vitest'
 import { readFileSync, readdirSync } from 'node:fs'
@@ -32,7 +31,7 @@ function everyShape(): Array<{ t: OrgThread; listed: boolean; name: string }> {
   return threadShapes().flatMap((x) => [x, { ...x, t: { ...x.t, owner: { task_id: 'task-below', title: 'Trays' } } as OrgThread, name: `${x.name} owner` }])
 }
 
-/** Needs you holds his decisions and what he has to read (thread-groups.ts headOf): the second says so on the card. */
+/** Needs you holds the user's decisions and what the user has to read (thread-groups.ts headOf): the second says so on the card. */
 const wordOf = (g: ThreadGroup): string => (g === 'read' ? STATUS5_WORDS.read : THREAD_GROUP_LABELS[g])
 
 describe('a card says the group it is drawn in', () => {
@@ -44,7 +43,7 @@ describe('a card says the group it is drawn in', () => {
     expect(shut({ movedTo: { task: 'task-2', title: 'Glass house', at, by: 'task:shed' } })).toMatchObject({ group: 'done', label: 'Moved', went: true })
   })
 
-  it('the badge is THREAD_GROUP_LABELS[threadGroupOf(t)] for every thread shape, a card he has to read its own word', () => {
+  it('the badge is THREAD_GROUP_LABELS[threadGroupOf(t)] for every thread shape, a card the user has to read its own word', () => {
     const all = everyShape()
     expect(all.length).toBeGreaterThan(1000)
     const seen = new Set<string>()
@@ -56,7 +55,7 @@ describe('a card says the group it is drawn in', () => {
       expect(badge.dot === GROUP_DOT.needs, name).toBe(g === 'needs' || g === 'read')
       seen.add(g)
     }
-    // The shapes reach every group the page draws, so the check covers every word: a result he has read is
+    // The shapes reach every group the page draws, so the check covers every word: a result already read is
     // in Done there, never in `known`, the server's group for it.
     expect([...seen].sort()).toEqual(THREAD_GROUPS.filter((g) => g !== 'known').sort())
   })

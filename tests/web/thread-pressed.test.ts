@@ -65,7 +65,7 @@ describe('what his presses leave on a card', () => {
     expect(leftOnPress(STORED, [{ id: PRUNED }, { id: WATERED }], T0)).toEqual({ status: 'decide', his: true })
   })
 
-  // 2026-12-25: a card greyed whole said Done over a message he had put aside, once it was drawn anew (Tree, then List).
+  // A put-aside message still waits, so a card greyed whole must not say Done over it, also when the card is drawn anew (Tree, then List).
   it('his Acknowledge of the whole card leaves a message he put aside where it is, before and after the server has it', () => {
     const put = (acted?: unknown) => ({
       ...STORED, state: 'answered', options: undefined,
@@ -99,7 +99,7 @@ describe('what his presses leave on a card', () => {
   })
 })
 
-// 2026-12-25: a summary written with the ask counted as unread words beside the decision, so his answer greyed the decision's box alone.
+// A summary written with the ask is part of the decision: counted as unread words beside it, an answer would grey the decision's box alone.
 describe('his answer reads the words the decision was said with, and nothing else', () => {
   const asks = (more: object): OrgThread => ({
     id: 'th-0a0000000030', title: 'Net the row', state: 'needs', createdAt: iso(-60), updatedAt: iso(-10), needsAt: iso(-10),
@@ -119,7 +119,7 @@ describe('his answer reads the words the decision was said with, and nothing els
     expect(left.his).toBe(his)
     expect(left.status).toBe(his ? 'read' : 'wip')
   })
-  // An answer the card draws as read is no message left, by whichever mark: only its own read time was asked (2026-12-25).
+  // An answer the card draws as read is no message left, by whichever mark: its own read time is not the only one to ask.
   const under = (more: object) => asks({ messages: [{ ...OLD.messages[0], readAt: undefined }], ...more })
   it.each([
     ['the known mark', under({ known: { through: PRUNED, at: iso(-20) } }), false],
@@ -188,9 +188,9 @@ describe('the head of a held card says what is left at his press', () => {
 })
 
 /**
- * He answered a decision in his own words, the agent replied, and he acknowledges that reply. His words carry no number of their own (`reactsTo`),
- * and their answer slot is filed as a reply of the Request (`answerFiled`). Something else on the card was read as still his, so the box
- * greyed alone, the server closed the card, and it was gone within a second with no Undo. The row is as the store writes it.
+ * An Acknowledge of the agent's reply to a decision answered in free words. Those words carry no number of their own (`reactsTo`),
+ * and their answer slot is filed as a reply of the Request (`answerFiled`). The slot must not count as a second unread message: the box
+ * would grey alone while the server closes the card, which then leaves with no Undo. The row has the shape the store writes.
  */
 describe('his Acknowledge of the reply to his own words on a decision', () => {
   const HIS = 'tm-0a0000000022', ASKED = 'tm-0a0000000021', OAK = 'Oak is ordered.', at = (s: number) => new Date(T0 - 600_000 + s * 1000).toISOString()

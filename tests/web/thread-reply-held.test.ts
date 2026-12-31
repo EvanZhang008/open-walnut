@@ -1,6 +1,6 @@
 /**
- * A card he is replying on keeps its place while he types (web/src/components/org/thread-reply-held.ts).
- * News that closed or snoozed the card took his field, and the next keys were lost. Every group a card can be in is walked, so a new one is held too, and every
+ * A card with a reply being typed keeps its place (web/src/components/org/thread-reply-held.ts).
+ * News that closes or snoozes the card would take its field away, and the next keys would be lost. Every group a card can be in is walked, so a new one is held too, and every
  * way a row's news takes the card's field away. Invented garden data.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -38,7 +38,7 @@ describe('where the card stands', () => {
     expect(fs.readFileSync('web/src/components/org/OrgThreads.tsx', 'utf8')).toMatch(/useThreadLists\(all, now, tick, \[useLiveIdsKey\(true\), replied\.listed\]\.filter\(Boolean\)\.join\(' '\), replied\.below, /)
   })
 
-  // Drawn in another list the card is a new field: his caret and his keys go with the old one (2026-12-24).
+  // Drawn in another list the card is a new field: the caret and the keys typed go with the old one.
   it('in the plain list one in progress keeps its place there, one of a task below told apart from this node\'s under the same id', () => {
     const below = { ...BEANS, owner: { task_id: 'mbelow01-0001', title: 'Fence' } } as unknown as Thread
     expect(repliedIn([BEANS], [PEAS, BEANS])).toEqual({ listed: '', below: BEANS.id })
@@ -206,7 +206,7 @@ describe('when it is held', () => {
     expect(ids()).toEqual([])
   })
 
-  // 2026-12-24: a card he sent words from stood 2.1 s after his Clear all, then left as if the agent had moved it.
+  // A sent reply's hold ends with Hide all: held for its remaining time, the card would leave late, as if the agent had moved it.
   it('his Hide all lets the card go in the same commit; words under his caret keep it', async () => {
     const f = field(BEANS.id)
     const drawn: string[] = []

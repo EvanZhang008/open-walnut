@@ -354,7 +354,7 @@ describe('the line of the older cards: its choice, and its Undo', () => {
   })
 })
 
-// 2026-12-28: a page newer than its server read long answers he had never opened, for that server takes no list of what stood whole.
+// A page can be newer than its server. Such a server takes no list of what stands whole, so a press would mark long, unopened answers as read.
 describe('the older cards over lighter cards: no press before the server counted what stands whole here', () => {
   const click = async (el: Element | null | undefined) => { await act(async () => { el!.dispatchEvent(new dom.window.Event('click', { bubbles: true })) }) }
   const inPage = (id: string) => dom.document.querySelector(`[data-testid="${id}"]`)

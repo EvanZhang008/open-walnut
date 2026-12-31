@@ -1,7 +1,7 @@
 /**
  * In a chat's cards mode the top of the chat is one row (web/src/components/org/top-thread-model.ts
  * topForm, TopThreadRow.tsx): the chat already draws each thread's card, so the card above it only
- * repeated them (2026-12-14, the user picked the one row of the design). The rule:
+ * would only repeat them. The rule:
  *  - cards mode on (the experiment, a thread host, the task's "On, as cards"): the row, whatever the
  *    top's x folded before (the row is one line already);
  *  - off: today's card, or the line its x folded it to.
@@ -70,8 +70,8 @@ describe('the row and its floating card (source guard)', () => {
     expect(float).toMatch(/useMenuPlacement\(/)
     expect(float).toMatch(/onPointerDown=\{\(e\) => e\.stopPropagation\(\)\}/)
     expect(float).toMatch(/useOverlayLayer\(\{[\s\S]*?refs: \[floatRef, anchorRef, \.\.\.\(insideRef \? \[insideRef\] : \[\]\)\]/)
-    // A field of the card (its reply box and its @ list) takes Escape first (2026-12-15 review: the
-    // card's layer took it, so Escape in the @ list closed the whole card).
+    // A field of the card (its reply box and its @ list) takes Escape first: if the card's layer
+    // took it, Escape in the @ list would close the whole card.
     expect(float).toMatch(/closeOnEscape: \(\) => \(fieldIn\(floatRef\.current\) \? 'if-unclaimed' : true\)/)
     expect(read('web/src/styles/top-thread-row.css')).toMatch(/\.top-row-float \{[^}]*overflow-y: auto/)
   })
@@ -96,7 +96,7 @@ describe('the row and its floating card (source guard)', () => {
     expect(css).toMatch(/\.top-row-counts \{[^}]*flex: none/)
     expect(css).toMatch(/\.top-row-key \{[^}]*flex: none/)
     expect(css).toMatch(/\.top-row-pager \{[^}]*flex: none/)
-    // Show all is the row's own child, never inside a box that shrinks (it was cut 8 px in a 421 px column).
+    // Show all is the row's own child, never inside a box that shrinks, which would cut it in a narrow column.
     expect(row).not.toMatch(/top-row-end/)
     expect(row).toMatch(/className="btn btn-link btn-sm top-row-key top-row-whole"/)
   })

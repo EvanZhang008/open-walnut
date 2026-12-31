@@ -328,7 +328,7 @@ describe('turnModelSlot (a model switched mid-turn)', () => {
 });
 
 describe('computeReadout never shows a rate no model decodes at', () => {
-  // Evan's screenshot (2026-12-01): GPT-6.2 Sol, 5,990 tokens, "1165 tok/s" mid-turn.
+  // A window too short for its token count gives a rate above 1,000 tok/s, which would mislead, so none is shown.
   it('leaves the rate empty for an impossible window, live or final, and keeps a real one', () => {
     expect(computeReadout(live({ outputTokens: 5_990, generationMs: 5_141, messages: 33 }), T0 + 60_000).tps).toBeNull();
     expect(computeReadout(final({ outputTokens: 5_990, turnOutputTokens: 5_990, generationMs: 5_141, messages: 33 }), T0).tps).toBeNull();

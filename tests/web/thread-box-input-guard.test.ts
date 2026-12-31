@@ -1,13 +1,13 @@
 /**
  * A boxed card's one Follow up field is drawn in a box (its newest live one; none beside a decision box,
- * whose own field is the card's one: 2026-12-19), and what he types there follows up that box alone
+ * whose own field is the card's one), and words typed there follow up that box alone
  * (experiment threads_box_input). Two classes, read from the source (comments and strings
  * blanked through tests/helpers/source-literals.ts, so prose never reads as code):
  *
  *  1. Every kind of box (BOX_KINDS) says whether a live box of it draws its own field (BOX_INPUT:
  *     `true`, or why not). A kind that can draw its own Acknowledge in a live box draws the field or
  *     says why; and the box row draws the field by that table, so a new kind fails here until it says.
- *  2. Every writer of a card's Follow up passes the box through. A send of his words filed under a
+ *  2. Every writer of a card's Follow up passes the box through. A send of typed words filed under a
  *     thread (a session send whose options name `threadId`) goes through the one helper
  *     (thread-follow-up-send.ts threadFollowUp), which carries the box, or is listed with why it has
  *     none; and every call of a card's `onFollowUp(t.id, ...)` passes the box or is listed with why.
@@ -180,10 +180,10 @@ describe('every writer of a card\'s Follow up passes the box through', () => {
   })
 })
 
-// Review of 6f9f32b109, S2: the web drew box fields by its own `needs` (a decision asked in a task,
-// read as no decision) where the server refused the box.
+// The web must not draw box fields by its own `needs`: a decision asked in a task reads there as no
+// decision, so the web would draw a field for a box the server refuses.
 describe('one rule draws box fields and keeps a box: the thread\'s own state', () => {
-  it('every open card takes them, one waiting on his decision too (2026-12-07); a closed one none', async () => {
+  it('every open card takes them, one waiting on a decision too; a closed one none', async () => {
     const { takesBoxInput } = await import('../../src/core/org/thread-box-follow-up')
     expect(takesBoxInput({ state: 'needs' })).toBe(true)
     expect(takesBoxInput({ state: 'answered', closed: { how: 'acked' } })).toBe(false)

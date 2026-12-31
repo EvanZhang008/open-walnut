@@ -1,9 +1,9 @@
 /**
- * A Threads list holds still while the user reads it (web/src/components/org/useThreadsHold.ts).
- * Seen 2026-11-23: the list kept moving and flickering under the reader; 2026-11-25: a new card
- * above still shifted the page. The pure order step, which card he reads (the focus's, the pointer's),
+ * A Threads list holds still while it is being read (web/src/components/org/useThreadsHold.ts):
+ * rows must not move or flicker under the reader, and a new card above must not shift the page.
+ * Covers the pure order step, which card is being read (the focus's, the pointer's),
  * the hold's reasons (pointer or focus), and a guard that every list OrgThreads draws goes through
- * the hold (a list added beside them would move under his pointer again). The browser half: tests/e2e/browser/threads-hold-still.spec.ts.
+ * the hold (a list added beside them would move under the pointer). The browser half: tests/e2e/browser/threads-hold-still.spec.ts.
  */
 import fs from 'node:fs'
 import { describe, it, expect } from 'vitest'
@@ -141,7 +141,7 @@ describe('the card he reads', () => {
     const f = fakeDom([{ id: 'folded', top: 0, bottom: 0, box: false }])
     expect(readCard(f.root, { x: 5, y: 50 }, f.doc(f.body, () => f.head))).toBe(f.root)
   })
-  // 2026-12-25: he acknowledged one, the pointer left the list, and an answer in the card above moved it 72 px.
+  // The last pressed card stays held after the pointer leaves the list, so growth in a card above cannot move it.
   it('is the card he last pressed on while the pointer is on none of them; the one he points at or types in comes first', () => {
     const [a, , c] = d.els as unknown as Element[]
     const id = (el: Element | null) => (el as unknown as { id: string } | null)?.id
@@ -192,9 +192,9 @@ describe('something of the list where he is (the keeper may make room at the top
     for (const last of [gone, hidden, root, d.body]) expect(somethingUnder(root, { x: 5, y: 900 }, past, last as unknown as Element)).toBe(false)
     expect(somethingUnder(root, null, past, shown as unknown as Element), 'no pointer').toBe(false)
   })
-  // 2026-12-08, a task's own Threads grouped by state: the head he clicked (Pending triage) left the
-  // page with its group at a reply's end, Working's head was drawn where it stood, under the still
-  // pointer, and the room kept for the head he clicked stayed above the list for good.
+  // In a list grouped by state, a clicked group head can leave the page with its emptied group, and
+  // another head is then drawn under the still pointer. That head must not count as pointed at, or
+  // the room kept for the clicked head would stay above the list for good.
   it('is nothing when what he pointed at left the page, whatever row the layout put under the still pointer since', () => {
     const part = (drawn: boolean, connected = true) => ({ isConnected: connected, getClientRects: () => (drawn ? [{}] : []) })
     const gone = part(true, false), hidden = part(false)
@@ -381,8 +381,8 @@ describe('a pointer held down, and what lets it go', () => {
   })
 })
 
-// 2026-11-25, a review: the card he reads (a Needs you card he answers) went to another group and was
-// drawn again there; the hold let go with no correction, and every card he saw moved by 186px.
+// A card being read can go to another group and be drawn again there (a Needs you card once answered).
+// The hold then needs a neighbor's place to correct by, or every card in view moves.
 describe('the place of the card he reads, once that card leaves it', () => {
   const at = (el: string | null, top: number | undefined, ok: boolean) => ({ el, top, ok })
   it('is the card itself while it is there and in its order', () => {
@@ -514,8 +514,8 @@ describe('room at the top for the card he reads', () => {
   })
 })
 
-// 2026-11-25, the lead: at the end of the list the card he read went to another group, the list got
-// 186px shorter below the place he read, and every card above it moved down by 380px (useScrollAnchor).
+// At the end of the list, a card that goes to another group makes the list shorter below the reading
+// place. Without room at the bottom the scroll is capped and every card above moves down (useScrollAnchor).
 describe('room at the bottom for the card he reads', () => {
   it('holds the place past the true end: the scroll with no ceiling, the room what the end lacks', () => {
     // At the end (4749), his place needs 380px more scroll than the list has below it.
@@ -577,9 +577,9 @@ describe('room at the bottom for the card he reads', () => {
   })
 })
 
-// 2026-11-25: the line of the card he answered faded at the end of the list; WebKit clamped the box
-// to its new end and sent that scroll before the ResizeObserver saw the line go, and the card above
-// moved 38px, read as his own scroll.
+// When a line goes away at the end of the list, WebKit clamps the box to its new end and sends that
+// scroll before the ResizeObserver sees the line go. Read as a user scroll, it would leave the card
+// above out of place.
 describe('the engine clamp at the end is no scroll of his', () => {
   const still: ScrollInput = { at: 100, down: false }
   const mark = { top: 107, scrollTop: 5056, atEnd: true, at: 200 }

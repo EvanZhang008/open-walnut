@@ -1,9 +1,8 @@
 /**
  * The UI standard (.claude/skills/walnut-ui-requirements/standard.md): one look per kind of control.
  *
- * Until 2026-11-21 one screen showed a question card (grey rounded option buttons) and a result card
- * (filled blue Acknowledge, outlined Snooze, outlined watch) whose buttons did not match. Both were
- * the shared `.btn`, each restyled by its own card's CSS.
+ * Without it, two cards on one screen can show buttons that do not match, even when both use the
+ * shared `.btn`, because each card's own CSS restyles it.
  *
  * Three ways a second style gets in, counted per file (ui-standard-scan.ts):
  *   - restyledBtn: a rule that changes how `.btn` looks for one place (`.scope .btn`,
@@ -20,7 +19,7 @@
  *   - restyledInput: a rule outside web/src/styles/input-box.css that gives an input box (a class
  *     the TSX writes beside `wn-input`), its send key (beside `wn-input-send`) or the mic and
  *     attach keys inside it a corner, fill, edge or size of its own: every input box shares one
- *     look (until 2026-11-21 the Threads reply box had an oval shape of its own).
+ *     look, with no shape of its own.
  *   - cutTitle: a rule that cuts a title, name, subject or summary class with an ellipsis or a line
  *     clamp (standard.md, "Text that does not fit"): titles wrap (`.wn-title`), only metadata cuts.
  *   - restyledField: a rule outside web/src/styles/input-box.css that gives a field (an input,
@@ -149,8 +148,8 @@ describe('UI standard: one look per kind of control', () => {
     expect(files, `Draw a key round (border-radius: var(--radius-full)); a row named like a key says so: /* shape: <why> */\n${files.join('\n')}`).toEqual([]);
   });
 
-  // standard.md, "The button family" (2026-11-29, the user's pick of the design card): a key that
-  // cannot be pressed reads at full strength, never faded, in every file.
+  // standard.md, "The button family": a key that cannot be pressed reads at full strength, never
+  // faded, in every file, so its words stay legible.
   it('fadedKey: no off key is drawn translucent', () => {
     const files = Object.entries(now.fadedKey).map(([f, n]) => `web/src/${f}: ${n}`);
     expect(files, `Draw an off key at full strength: its words var(--btn-off-text), a filled key on var(--btn-off-fill) (styles/buttons.css), never an opacity\n${files.join('\n')}`).toEqual([]);

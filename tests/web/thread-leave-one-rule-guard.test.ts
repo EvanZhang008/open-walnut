@@ -1,12 +1,12 @@
 /**
- * One way for a thread card or box to leave, on every surface that draws thread cards (2026-12-07: a
- * card the node moved left as a solid grey box with diagonal stripes, looking acknowledged; the user
- * asked why it was still there). Read from the source of the web, comments left out:
+ * One way for a thread card or box to leave, on every surface that draws thread cards. A card the node
+ * moved must not leave as a solid grey box with diagonal stripes: that looks acknowledged and still
+ * present. Read from the source of the web, comments left out:
  *  - the striped grey box is retired: no file draws it (its class, its builder, its striped ground),
  *    and the leave's plan has no grey phase and no still hold (close-motion.ts): the card fades where
  *    it stands, then the cards below glide; the motion's report names no grey phase;
  *  - every file that runs the leave motion on a root (`useLeaveMotion(`) is in SURFACES, which says
- *    how his Acknowledge stays there (the greyed stay of useAckStay, in the file or the one that draws
+ *    how an Acknowledge stays there (the greyed stay of useAckStay, in the file or the one that draws
  *    it) or why it has none; the lists with groups also keep a card the node moved in place, saying
  *    where it went (leave-motion-stay.ts), in place of the old "Moved to" line.
  * A new surface fails here until it is classed.
@@ -24,7 +24,7 @@ const files = (dir: string): string[] => fs.readdirSync(dir, { withFileTypes: tr
 const WEB = files('web/src')
 const code = (f: string) => blankComments(fs.readFileSync(f, 'utf8'))
 
-/** Every surface that runs the leave motion, and how his Acknowledge stays there. */
+/** Every surface that runs the leave motion, and how an Acknowledge stays there. */
 const SURFACES: Record<string, { stay: string; via?: string; went?: true }> = {
   'web/src/components/org/OrgThreads.tsx': { stay: 'the Threads lists: greyed in place, one timer per list; a card the node moved stays saying where it went', went: true },
   'web/src/components/org/TopThread.tsx': { stay: 'the card above a chat: greyed in place through its strip\'s stay', via: 'web/src/components/actions/SessionActionStrip.tsx' },

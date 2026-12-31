@@ -14,11 +14,11 @@
  *   - the switch off, or the boxes off: the card exactly as without a record;
  *   - the switch off: no card listens to the compact store, and none is kept in it;
  *   - the fold names what it opens (aria-controls) only while that is drawn;
- *   - greyed by his Acknowledge, each reply inside the fold says "Acknowledged" after its head line;
- *   - a card that waits on his decision and has no decision box: the combined box draws its own key
+ *   - greyed by the Acknowledge key, each reply inside the fold says "Acknowledged" after its head line;
+ *   - a card that waits on a decision and has no decision box: the combined box draws its own key
  *     (the card says `decides` itself; the boxes never work it out);
  *   - the latch as the hook keeps it (useThreadCompact.ts): a record Walnut wrote by itself for a card
- *     in front of him is not drawn until the card left his view; one he asked for is drawn at once.
+ *     in view is not drawn until the card left the view; one asked for by hand is drawn at once.
  *
  * Invented garden data.
  */
@@ -215,8 +215,8 @@ describe('the combined box on a thread card', () => {
     expect(all('[data-testid="org-thread-entry-handed"]').length).toBe(1)
   })
 
-  // 2026-12-18, the replay on his data: a fallback card whose fold's first reply held the shown reply,
-  // then an older one (one reply filed whole under one message and in part under another).
+  // One reply can be filed whole under one message and in part under another, so on a fallback card the
+  // fold's first reply can hold the shown reply, then an older one. The shown words must not repeat.
   it('the newest reply standing in, an older reply holding it too: the shown words once on the card', async () => {
     await draw(heater(3, true, false, {}, { 1: `${SAID[2]}\n\n${SAID[1]}` }), ON)
     const box = boxes()[0]!

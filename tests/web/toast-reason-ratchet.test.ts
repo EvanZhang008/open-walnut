@@ -3,9 +3,9 @@
  * failure the person cannot see, news from out of sight, or the Undo of a change that takes its
  * object out of view. Never for what the person just did and can see.
  *
- * 2026-11-21: creating a calendar event popped "Event created" with an Undo in the far corner while
- * the new block sat on the grid under the pointer, and every pin, move, resize and copy did the
- * same; the user complained. No rule said when a toast was allowed, so 140-odd calls each decided.
+ * A toast that repeats a visible result only distracts: a new calendar event already sits on the grid
+ * under the pointer, and a pin, move, resize or copy shows in place too. One rule decides when a
+ * toast is allowed, so that each call does not decide for itself.
  *
  * This enumerates every toast from the source (the notice stack's inputs, the thread panel's and
  * the board's toasts, and the undo stack's entries) and fails when one has no reason, when a failure

@@ -1,9 +1,9 @@
 /**
  * A Threads or Board view kept for a panel never leaves the column beside the chat empty
- * (web/src/components/sessions/task-view-state.ts). 2026-12-18, on a copy of the user's data: a
- * panel reopened on its Threads view stood blank for over 16 s, because the view drew only once
- * the session's task was in hand and nothing said what it waited for; a task read that failed
- * was never tried again. The browser half is tests/e2e/browser/task-view-waits.spec.ts.
+ * (web/src/components/sessions/task-view-state.ts). The view draws only once the session's task
+ * is in hand, so a panel reopened on it must say what it waits for, or the column stays blank for
+ * as long as a slow read takes; a task read that fails must be tried again, or the view never
+ * draws. The browser half is tests/e2e/browser/task-view-waits.spec.ts.
  */
 import { describe, it, expect } from 'vitest'
 import fs from 'node:fs'
@@ -150,8 +150,8 @@ describe('the panel draws by that rule', () => {
   })
 
   it('a view whose code is still on its way says so: no lazy boundary of the panel falls back to nothing', () => {
-    // 2026-12-19, on a copy of the user's data: the Threads column stood empty between the task's
-    // arrival and its pane's code, because the boundary around the views fell back to null.
+    // The pane's code can arrive after the task does: a boundary around the views that falls back
+    // to null would leave the column empty in between.
     const fallbacks = [...panel.matchAll(/<Suspense fallback=\{([^\n]*)\}>\s*$/gm)].map((m) => m[1])
     expect(fallbacks.length).toBeGreaterThanOrEqual(3)
     expect(panel).not.toMatch(/<Suspense(?![^>]*fallback=)/)

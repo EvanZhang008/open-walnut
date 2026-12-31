@@ -1,9 +1,9 @@
 /**
  * Cut-off text widens on hover only in a narrow side list of tasks (web/src/utils/truncation-peek-find.ts,
  * PEEK_ZONE_SELECTOR), and there only on a task's own row (tests/web/peek-task-rows-only.test.ts).
- * Until 2026-11-23 text widened in other places too: a question card in a session opened down over
- * the reply box, and the title in the Org page head grew on hover. Widening is for very narrow
- * places only; done everywhere it is uncomfortable to use. Everywhere else the text keeps its
+ * Elsewhere widening gets in the way: a question card in a session would open down over
+ * the reply box, and the title in the Org page head would grow on hover. Widening is for very narrow
+ * places only, where a cut title shows too little to read. Everywhere else the text keeps its
  * place, shows its full text as a native tooltip, and a click opens what holds it.
  *
  * A new place that widens is a new zone: it fails here until it is listed below with why.
@@ -18,7 +18,7 @@ const WEB_SRC = path.join(ROOT, 'web/src');
 
 /** The zones, each with why it may widen. */
 const ZONES: Record<string, string> = {
-  'web/src/components/tasks/TodoPanel.tsx': 'Home\'s task panel: the narrow side list beside the session columns, the sidebar-like list the user asked to widen (2026-11-12) and kept (2026-11-23)',
+  'web/src/components/tasks/TodoPanel.tsx': 'Home\'s task panel: the narrow side list beside the session columns, where a task title is often cut and has no room to show in full',
 };
 
 const ZONE_MARK = /data-peek-zone\b/;
@@ -30,7 +30,7 @@ describe('the truncation peek widens only in its zones', () => {
       .filter((rel) => rel !== 'web/src/utils/truncation-peek-find.ts' && rel !== 'web/src/utils/truncation-peek.ts')
       .filter((rel) => ZONE_MARK.test(fs.readFileSync(path.join(ROOT, rel), 'utf8')))
       .sort();
-    expect(found, 'A new data-peek-zone widens cut text on hover there: the user wants that only in a narrow side list. List it in ZONES with why, or drop it').toEqual(Object.keys(ZONES).sort());
+    expect(found, 'A new data-peek-zone widens cut text on hover there: that is only for a narrow side list. List it in ZONES with why, or drop it').toEqual(Object.keys(ZONES).sort());
   });
 
   it('the peek asks the zone before it opens anything, and shows a tooltip outside it', () => {
@@ -41,8 +41,8 @@ describe('the truncation peek widens only in its zones', () => {
     expect(peek).toMatch(/!peekAllowed\(target\)\) \{[\s\S]{0,300}cutTip\(target\)/);
   });
 
-  // The Time plugin's header pill grew a layer of exact numbers out of itself on hover: the same
-  // widening, in a session's head. Its numbers are its tooltip now (task-slots.tsx TimeChip).
+  // The Time plugin's header pill must not grow a layer of exact numbers on hover: that is the same
+  // widening, in a session's head. Its numbers are its tooltip (task-slots.tsx TimeChip).
   it('the Time header pill grows no layer on hover or focus', () => {
     const dir = path.join(ROOT, 'examples/plugins/walnut-time/src/web');
     const css = fs.readFileSync(path.join(dir, 'styles-task.ts'), 'utf8');
@@ -53,7 +53,7 @@ describe('the truncation peek widens only in its zones', () => {
   });
 
   // A peek sits in the top layer, above every portal: it never opens while a floating layer shows
-  // (2026-11-23: a cut task title opened over the right-click menu's Pin to). Every floating layer
+  // (a cut task title would otherwise cover the right-click menu's Pin to). Every floating layer
   // takes a kind of the overlay family (tests/web/overlay-family-ratchet.test.ts), so each kind that
   // floats over the page is one the peek waits for; a new kind fails here until it is listed.
   it('the peek waits for every kind of floating layer', () => {
@@ -67,7 +67,7 @@ describe('the truncation peek widens only in its zones', () => {
     const selector = /export const OVERLAY_SELECTOR = '([^']+)'/.exec(find)?.[1] ?? ''
     for (const k of kinds.filter((k) => !notALayer.has(k))) expect(selector, `OVERLAY_SELECTOR names .${k}`).toContain(`.${k}`)
     // A family kind floats by definition; a bare ARIA role counts only when it floats: an
-    // in-flow list of options in a zone kept every peek shut (2026-11-23, inbox-card-peek.spec.ts).
+    // in-flow list of options in a zone must not keep every peek shut (inbox-card-peek.spec.ts).
     const floating = /const FLOATING_KIND = '([^']+)'/.exec(find)?.[1] ?? ''
     for (const k of kinds.filter((k) => !notALayer.has(k))) expect(floating, `FLOATING_KIND names .${k}`).toContain(`.${k}`)
     expect(find, 'a role counts only out of the flow or in the top layer').toMatch(/FLOATING_KIND\) \|\| style\.position === 'fixed' \|\| style\.position === 'absolute' \|\| inTopLayer\(el\)/)

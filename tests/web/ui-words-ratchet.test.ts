@@ -1,15 +1,14 @@
 /**
  * The UI standard's word rules (.claude/skills/walnut-ui-requirements/standard.md, "Words").
  *
- * 2026-11-21, the UI audit on the user's data: the composer showed "btw" with no word on what it
- * does, the same drawer was "Side thread" in the + menu and "Side threads" in its own header beside
- * the user's Threads, and Settings named the tool "org_send". Three ways bad words get in, counted
- * per file by ui-words-scan.ts:
+ * A control says what it does, a concept has one name everywhere ("Side thread" for the side chat
+ * reads like one of the user's Threads), and a tool id such as "org_send" means nothing to a reader.
+ * The ways bad words get in, counted per file by ui-words-scan.ts:
  *   - rawId: a tool, field or model id in UI text (snake_case, `opus-5-5`, `__local__`).
  *   - iconOnly: a <button> with no words, no aria-label and no title.
  *   - secondName: a second name for a concept of the word list ("side thread" for side chat).
- *   - longHelp: a setting's help line over HELP_MAX characters (on 2026-11-21 the Org settings
- *     panel was a page of explanations).
+ *   - longHelp: a setting's help line over HELP_MAX characters (a settings panel is not a page of
+ *     explanations).
  * The counts that exist today are in ui-words-baseline.json and may only go down. A new file or a
  * higher count fails: name the thing in plain words. A lower count fails too until the baseline is
  * lowered with `UI_WORDS_RECORD=1` on this file, so the ratchet stays tight.
@@ -50,7 +49,7 @@ describe('UI standard: plain words', () => {
     expect(hasRawId('Runs on __local__')).toBe(true);
     expect(hasRawId('Opus 5.5 with a 1M context')).toBe(false);
     expect(secondNameOf('Open side threads')).toBe('side chat');
-    // "btw" is the side chat button's own name (the user, 2026-11-23), not a second name.
+    // "btw" is the side chat button's own name, not a second name.
     expect(secondNameOf('btw')).toBeNull();
     expect(secondNameOf('Builtin (read-only)')).toBe('Built-in');
     expect(secondNameOf('Built-in apps')).toBeNull();
@@ -85,7 +84,7 @@ describe('UI standard: plain words', () => {
   });
 
   // The Experimental page draws each registry entry's line (experimentSummary): a literal the
-  // source scan never sees (2026-11-22 audit: forty three-line paragraphs).
+  // source scan never sees, so its length is checked here.
   it('every experiment shows a help line of at most HELP_MAX characters', () => {
     const long = EXPERIMENTAL_FEATURES
       .filter((f) => experimentSummary(f).length > HELP_MAX)

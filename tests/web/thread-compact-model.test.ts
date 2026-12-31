@@ -3,16 +3,16 @@
  * web/src/components/org/thread-compact-model.ts), each as a table:
  *
  *   - which open boxes fold into the one combined box, and where it stands;
- *   - the counts after he read a part elsewhere, and fewer than two: the card as without a record;
+ *   - the counts after a part is read elsewhere, and fewer than two: the card as without a record;
  *   - a reply that came after the record is its own box after the combined one;
- *   - a record over only some of the unread replies (the ones he undid stay apart): each of those is
+ *   - a record over only some of the unread replies (the undone ones stay apart): each of those is
  *     its own box before the combined one;
  *   - the decision's box is never a part;
  *   - the keys' shape, with and without other boxes: never two keys with the same words;
- *   - a card waiting on his decision, of every kind, with and without a decision box: some key
+ *   - a card waiting on a decision, of every kind, with and without a decision box: some key
  *     always reads the combined replies, and the card says `decides` once to both keys;
  *   - which reply inside the fold says "Acknowledged" while the card stays greyed;
- *   - the latch: a record Walnut wrote by itself is not drawn while he looks at the card;
+ *   - the latch: a record Walnut wrote by itself is not drawn while the card is being looked at;
  *   - what the card's menu offers, and what a run that combined nothing says.
  *
  * The boxes are the card's own (thread-card-boxes-model.ts boxesOfCard) and the record's parts the
@@ -263,8 +263,8 @@ describe('what the combined box says: combined only when the words are a model\'
     ;(t as unknown as { compact: { text: string } }).compact.text = t.messages[3]!.answer.text
     return foldOf(t as unknown as CompactThread)!
   }
-  // 2026-12-18, the replay on his data: one reply filed whole under one of his messages and in part
-  // under another, so a reply in the fold held the shown reply, then an older one: drawn twice.
+  // One reply can be filed whole under one message and in part under another, so a reply in the fold
+  // can hold the shown reply, then an older one. The shown words must not be drawn twice.
   it('a reply in the fold that holds the shown reply and more: drawn without the shown words, counted once', () => {
     const fold = shaped({ 2: `${SAID[3]}\n\n${SAID[2]}` })
     const view = foldView(fold)

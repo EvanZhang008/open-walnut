@@ -1,9 +1,9 @@
 /**
  * The title span's sideways scroll is put back as an edit ends, and only then
  * (web/src/components/tasks/useInlineTitleEdit.ts). Editing scrolls the overflow:hidden span to keep
- * the caret in view, and a scroll left on a nowrap+ellipsis span paints as a blank title. The write
- * made on every title a push brought laid the whole page out right after the push's commit
- * (2026-12-14, Home at the user's page weight: tests/e2e/browser/home-task-push-reads.ts).
+ * the caret in view, and a scroll left on a nowrap+ellipsis span paints as a blank title. A write
+ * on every title a push brings would force a layout of the whole page right after the push's commit,
+ * which is costly on a heavy Home page (tests/e2e/browser/home-task-push-reads.ts).
  *
  * Mounted for real (linkedom + the web app's own React); every write of the span's scrollLeft counted.
  */

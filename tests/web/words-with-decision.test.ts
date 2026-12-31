@@ -1,7 +1,7 @@
 /**
- * Words and the decision they came with are one message that carries the choices (the user, 2026-12-24): stored once
- * whichever came first, and drawn once, whole, under his question, while it waits and after he chose. Two turns are two
- * messages. The store's own write rule makes every thread here. Invented garden data.
+ * Words and the decision they came with are one message that carries the choices, so no text shows twice: stored once
+ * whichever came first, and drawn once, whole, under the user's question, while it waits and after the user chose. Two
+ * turns are two messages. The store's own write rule makes every thread here. Invented garden data.
  */
 import { afterAll, beforeAll, describe, expect, it, onTestFinished } from 'vitest'
 import { setAnswerBeforeAsk } from '../../src/core/org/answer-before-ask-switch.js'

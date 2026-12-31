@@ -1,6 +1,6 @@
 /**
- * A whole minute draws only the cards it changes (2026-12-28, the user's list of 42 cards: at each minute half of them or more
- * drew, the reply field in each with it, about a second of the page), and every card still says what a list drawn new at that
+ * A whole minute draws only the cards it changes (a card draws its reply field with it, so drawing most of a long list at each
+ * minute would block the page), and every card still says what a list drawn new at that
  * minute says: its age, its group, what is late, a snooze that ended (web/src/components/org/card-clock.tsx, card-late.tsx).
  *
  * The page is helpers/threads-pane-rig.ts, its clock turned by the cases. The other ways a card draws: thread-pane-one-card-draws.test.ts.
@@ -37,9 +37,9 @@ for (const [label, set] of SWITCHES) {
   describe(`the minute turns (${label})`, () => {
     beforeEach(() => set())
 
-    // 2026-12-28, the user's own list after that: 21 and more of 42 cards still drew at each whole minute. Its threads hold
-    // dozens of messages each, whose times pass some half hour nearly every minute, and tasks written all the time.
-    describe('threads as full as his', () => {
+    // Full threads must not make most cards draw at each whole minute. A thread can hold dozens of messages, whose times
+    // pass some half hour nearly every minute, and tasks that are written all the time.
+    describe('threads with dozens of messages each', () => {
       const MIN = 60_000, HOUR = 60
       const noon = (() => { const d = new Date(NOW); d.setHours(12, 0, 1, 0); return d.getTime() })()
       const ago = (min: number) => new Date(noon - min * MIN).toISOString()

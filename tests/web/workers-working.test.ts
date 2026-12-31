@@ -1,7 +1,7 @@
 /**
  * The working line of a session whose own turn is over while its task's workers run: it names each
- * worker at work (web/src/components/sessions/workers-working.ts). 2026-11-23: a task parked on its
- * four workers read Working with no working line, and the user could not tell it was at work.
+ * worker at work (web/src/components/sessions/workers-working.ts). Without it, a task parked on its
+ * workers reads Working with no working line, and nothing shows that it is at work.
  */
 import { describe, expect, it } from 'vitest'
 import type { Task } from '@open-walnut/core'
@@ -36,7 +36,7 @@ describe('workersWorkingOf', () => {
   })
 
   it('is drawn from the workers alone: the lead reading Needs you or Waiting on its report keeps it', () => {
-    // Bug seen 2026-11-25: the line was dropped whenever the lead itself read otherwise.
+    // The lead's own status must not drop the line while its workers run.
     for (const user_status of [{ state: 'needs', ask: 'Approve it?' }, { state: 'waiting', kind: 'lead' }, undefined]) {
       const lead = [{ ...parent, user_status } as Task, ...tasks.slice(1)]
       expect(workersWorkingOf(lead, 'sid-lead')).toHaveLength(2)
@@ -48,48 +48,48 @@ describe('workersWorkingOf', () => {
   })
 
   it('counts in words', () => {
-    // His word for them, so the folded line says what they are (2026-11-25).
+    // The label says "subtask", so the folded line tells what is being counted.
     expect(workersWorkingLabel(1)).toBe('1 subtask is working…')
     expect(workersWorkingLabel(3)).toBe('3 subtasks are working…')
   })
 })
 
 describe('the workers line starts folded at every count', () => {
-  // Folded is the starting state at any count (2026-11-25). Before, one to three workers were drawn as
-  // chips with no toggle, and a list opened once stayed open under the old view id.
+  // Folded is the starting state at any count, and the toggle is there for a few workers too. The view
+  // id is separate from the older one, so a list left open under that id does not start open here.
   const src = fs.readFileSync(path.resolve(import.meta.dirname, '../../web/src/components/sessions/SessionWorkingIndicator.tsx'), 'utf-8')
   const row = src.slice(src.indexOf('function WorkersWorkingRow'))
-  it('open only once he opened it, and the toggle is always drawn', () => {
+  it('open only once the user opened it, and the toggle is always drawn', () => {
     expect(row).toMatch(/const open = picked \?\? false;/)
     expect(row).toMatch(/^\s+<DisclosureButton expanded=\{open\}[^\n]*data-testid="session-workers-toggle"/m)
     // No count decides whether it folds or whether the toggle shows.
     expect(row.slice(0, row.indexOf('{open && ('))).not.toMatch(/workers\.length\s*[<>]=?|\?\s*<DisclosureButton/)
   })
-  // Seen 2026-12-22: eleven workers were drawn as wrapping chips. The open list stacks them instead,
-  // one worker per row. In a real page: tests/e2e/browser/session-workers-narrow.spec.ts.
+  // Wrapping chips are hard to scan with many workers, so the open list stacks them, one worker per
+  // row. In a real page: tests/e2e/browser/session-workers-narrow.spec.ts.
   it('open, it is a list of the team rows, one worker an item, never chips', () => {
     expect(row).toMatch(/<ul className="session-workers-list"/)
     expect(row).toMatch(/workers\.map\(\(w\) => \(\s*<li key=\{w\.id\} className="leader-sub-item"/)
     expect(row).toMatch(/className="leader-sub-title wn-title"/)
     expect(src).not.toMatch(/<Chip\b|ChipGroup/)
   })
-  it('his choice is kept per session under the id that started with this change', () => {
+  it('the open or folded choice is kept per session under its own view id', () => {
     expect(WORKERS_VIEW_ID).toBe('workers-shown')
     expect(row).toMatch(/usePageViewOf<boolean \| null>\('session', WORKERS_VIEW_ID, sessionId/)
   })
 })
 
 describe('the workers line shows under every shape of the working line', () => {
-  // 2026-11-25: it showed only after the lead's own turn, so every turn of the lead (a worker
-  // reporting back) took it away and the next turn end brought it back.
+  // Shown only after the lead's own turn, it would vanish on every turn of the lead (a worker
+  // reporting back) and return at the next turn end.
   const src = fs.readFileSync(path.resolve(import.meta.dirname, '../../web/src/components/sessions/SessionWorkingIndicator.tsx'), 'utf-8')
   const body = src.slice(src.indexOf('export const SessionWorkingIndicator'), src.indexOf('/** The task\'s workers at work'))
   it('the workers are read whatever the session runs', () => {
     expect(body).toMatch(/useWorkersWorking\(sessionId\)/)
   })
   it('one return draws every shape: the line in its kept place, the workers under it', () => {
-    // 2026-12-24: a return per shape gave the workers another place in each, and they moved 4 px as
-    // a turn began and ended.
+    // A return per shape would give the workers another place in each, and they would shift as a
+    // turn begins and ends.
     const returns = body.split(/\n\s+return /).slice(1).map((r) => r.slice(0, r.indexOf(';\n')))
     expect(returns).toHaveLength(1)
     expect(returns[0]).toMatch(/<LineRoom>\{line\}<\/LineRoom>\s*\{workers\.length > 0 && <WorkersWorkingRow /)

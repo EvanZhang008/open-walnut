@@ -1,20 +1,20 @@
 /**
- * A card that leaves the group on screen leaves a line in its place (web/src/components/org/thread-moves.ts;
- * 2026-11-21, a review on his data: his reply, a choice or Reopen moved a card out of view with no word).
+ * A card that leaves the group on screen leaves a line in its place (web/src/components/org/thread-moves.ts),
+ * because a reply, a choice or Reopen can move a card out of view, and the page must say where it went.
  * One rule for every move, read from the groups before and after:
- *  - a card that left a group on screen (Needs you and Done always, a folded group while he opened
- *    it) leaves a line at its old place, naming where it went; one that leaves a folded group leaves none;
+ *  - a card that left a group on screen (Needs you and Done always, a folded group while it is
+ *    opened) leaves a line at its old place, naming where it went; one that leaves a folded group leaves none;
  *  - a card new to the list, one deleted, one that stayed, and one that moved between two groups
  *    not on screen leave none;
  *  - opening a fold keeps the lines on show; folding the group a line stands in takes it away;
- *  - a read that caught the pane up (opened again, a reconnect) draws no line: he never saw those moves;
+ *  - a read that caught the pane up (opened again, a reconnect) draws no line: those moves were never on screen;
  *  - a line on show always names where its card is now: a card that moves on out of sight renames
  *    it, one back where it left or gone from the list takes it away;
- *  - his own Acknowledge leaves no line, from any screen (since 2026-11-25): the card just goes.
- *    Read from the card (ackedAt, or closed acked by him), so every way he acknowledges is covered.
+ *  - the user's own Acknowledge leaves no line, from any screen: the card just goes.
+ *    Read from the card (ackedAt, or closed acked by a human), so every way to acknowledge is covered.
  *  - the line is drawn in the commit its card leaves (a layout effect), never one later: the focus
- *    the card held is handed on in the next frame and must find the line there (2026-11-25: stepped
- *    in a passive effect, the frame often came first and a group's head took the focus).
+ *    the card held is handed on in the next frame and must find the line there (stepped in
+ *    a passive effect, the frame can come first and a group's head takes the focus).
  * The browser flow is tests/e2e/browser/thread-groups-folds.spec.ts; the focus after a move is
  * tests/e2e/browser/threads-pop-up.spec.ts.
  */
@@ -61,7 +61,7 @@ describe('the line a moved card leaves', () => {
   })
 
   it('a read that caught the pane up draws no line, and the next real move does', () => {
-    // He looked at Needs you, left; a and b moved while he was away. The pane opens on the store's
+    // a and b moved from Needs you while the pane was closed. The pane opens on the store's
     // old copy, then its first read (a catch-up: epoch 1) brings the new groups.
     const old = { places: placesOf(groups({ needs: [c('a'), c('b')] })), shown: on(), epoch: 0 }
     const caught = { places: placesOf(groups({ working: [c('a')], waiting: [c('b')] })), shown: on(), epoch: 1 }
@@ -146,8 +146,8 @@ describe('the line a moved card leaves', () => {
   })
 
   it('a card his own press held greyed in its place leaves no line when its stay lets it go; the same card not held does', () => {
-    // 2026-12-11, measured on the deployed build: Clear all on two greyed cards whose real group was
-    // another left two lines, and 6 s later the cards below moved up 76 px, a second move of the list.
+    // Clear all releases greyed cards whose real group is another. A line for each would move the
+    // cards below a second time when the lines go, so a released card leaves none.
     const held = (id: string) => (id === 'b' ? 'his' as const : undefined)
     const before = placesOf(groups({ needs: [c('a'), c('b'), c('n')] }), held)
     const after = placesOf(groups({ needs: [c('a')], read: [c('b'), c('n')] }))

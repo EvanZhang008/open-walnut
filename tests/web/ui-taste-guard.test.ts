@@ -1,11 +1,10 @@
 /**
- * The user's taste rules (.claude/skills/walnut-ui-requirements/SKILL.md, "Taste: round, quiet,
+ * The UI shape rules (.claude/skills/walnut-ui-requirements/SKILL.md, "Taste: round, quiet,
  * consistent", rules 14 to 20) where a file can hold them: the one input box's keys are circles,
  * its box is rounded and never square, and a one-line box is never an oval pill.
  *
- * 2026-11-22: a task unifying the input boxes turned every round key square and every box to 8 px;
- * that broke the round key rule. On 2026-11-21 the Threads reply box was an oval, which is wrong
- * too. These numbers are requirements, so a change that moves them fails here first.
+ * Square keys, a message box with 8 px corners and an oval reply box all break these rules.
+ * These numbers are requirements, so a change that moves them fails here first.
  */
 import { describe, it, expect } from 'vitest';
 import fs from 'node:fs';
@@ -31,7 +30,7 @@ const px = (v: string | undefined, tokens: Record<string, number>) => {
   return n ? Number(n[1]) : NaN;
 };
 
-describe('the user\'s taste: round, not square, never a pill', () => {
+describe('input box shape: round, not square, never a pill', () => {
   const box = read('input-box.css');
   const globals = read('globals.css');
   const tokens: Record<string, number> = {};
@@ -65,9 +64,9 @@ describe('the user\'s taste: round, not square, never a pill', () => {
 });
 
 /**
- * SKILL.md rule 20: an empty message box stays empty, to keep it uncluttered. Until 2026-11-23 the
- * session box showed "Send a message to this session... (/ for commands)".
- * Three more boxes still said "(/ for commands)" four days later (UI audit, 2026-11-27).
+ * SKILL.md rule 20: an empty message box stays empty, to keep it uncluttered. A placeholder such as
+ * "Send a message to this session... (/ for commands)" breaks the rule, so every source file is
+ * checked, not only the session box.
  */
 describe('an empty message box carries no long hint text', () => {
   const SRC = path.resolve(__dirname, '../../web/src');

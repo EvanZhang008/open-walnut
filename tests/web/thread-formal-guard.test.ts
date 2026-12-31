@@ -1,12 +1,12 @@
 /**
- * A thread card reads as a formal thread (experiment threads_conversation_status, 2026-12-18): like
- * a task it has a title, a TLDR and a Description that can start folded, and below them the
- * conversation cards run from oldest to newest, with a way to load earlier ones. A card with a bold
- * title, one small grey line and three old boxes did not meet this.
+ * A thread card reads as a formal thread (experiment threads_conversation_status): like a task it
+ * has a title, a TLDR and a Description that can start folded, and below them the conversation cards
+ * run from oldest to newest, with a way to load earlier ones. A bold title, one small grey line and
+ * a few old boxes are not enough.
  *
- * The model half (web/src/components/org/thread-description.ts): over every card kind's boxes (his
- * opened FYI with several old boxes, a task-opened card waiting on his decision with a long opener and
- * a summary, a card whose summary answers his message, a summary he has not read, a closed copy) the
+ * The model half (web/src/components/org/thread-description.ts): over every card kind's boxes (an
+ * opened FYI with several old boxes, a task-opened card waiting on a decision with a long opener and
+ * a summary, a card whose summary answers a user message, an unread summary, a closed copy) the
  * Description's words are never also a box, and with the thread's own `description` field they are
  * those words. The drawing half, read from the source, on every surface (the Threads page and a task's
  * own Threads tab draw OrgThreads' ThreadCard and PoppedThreadCard, both through ThreadCardBoxes; the
@@ -66,11 +66,11 @@ describe('the Description row: its words, never a box too', () => {
     } else {
       expect(out.boxes).toBe(boxes)
     }
-    // His open boxes, their Acknowledge and the decision are never touched.
+    // The open boxes, their Acknowledge and the decision are never touched.
     expect(out.boxes.open).toBe(boxes.open)
     expect(out.boxes.decision).toBe(boxes.decision)
   })
-  // 2026-12-19 (the user's 12-18 correction): a Description says what the request is and why, never a reply.
+  // A Description says what the request is and why, so a summary or a reply never stands in for it.
   it('a thread with no description draws no row on any card kind, its summary still once in a box', () => {
     for (const k of KINDS.filter((x) => !ownDescriptionOf(x.t))) {
       expect(cardDescriptionOf(k.t), k.name).toBeNull()
@@ -284,7 +284,7 @@ describe('every surface draws the formal thread', () => {
     expect(load).toBeGreaterThan(0)
     expect(load).toBeLessThan(earlier)
     expect(earlier).toBeLessThan(open)
-    // The chat's words, on the card's own fold control, drawn in both states (2026-12-21: he could not fold them back).
+    // The chat's words, on the card's own fold control, drawn in both states so the opened ones can be folded back.
     const control = ground.slice(load, earlier)
     expect(control).toMatch(/<DisclosureButton expanded=\{earlierOpen\} className="org-thread-toggle" data-testid="org-thread-history"[^>]*onClick=\{foldEarlier\}>/)
     expect(control).toContain("{earlierOpen ? 'Hide earlier' : 'Load earlier'} {'\\u00b7'}")

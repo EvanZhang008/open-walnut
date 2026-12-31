@@ -1,19 +1,19 @@
 /**
- * His answer above a chat (web/src/components/org/top-onward.tsx over the real useAckStay).
+ * An answer given above a chat (web/src/components/org/top-onward.tsx over the real useAckStay).
  *
- * With his Clear all key (threads_ack_clear) the answered card stays on show, greyed, and nothing is
- * said over another card: only his own move pages on (since 2026-12-23: the answered card greys in
- * place, and the card on show never changes without his action). His Acknowledge of a card whose decision he
- * answered before keeps it too, and an answer the server refused is said on the card he still looks at.
+ * With the Clear all key (threads_ack_clear) the answered card stays on show, greyed in place, and
+ * nothing is said over another card: only explicit paging moves on, so the card on show never changes
+ * without an action. Acknowledge on a card whose decision is already answered keeps it too, and an
+ * answer the server refused is said on the card still on show.
  *
  * Without that key (a greyed card could only wait out the list's timer) the next thread that waits comes
- * up at once when his answer greys the card whole; an answer the server refused brings its card back and
- * says so, also after he acknowledged a box of that card first and after its record changed meanwhile;
- * what is not sent stays said over a later answer until he goes to it.
+ * up at once when an answer greys the card whole; an answer the server refused brings its card back and
+ * says so, also after a box of that card was acknowledged first and after its record changed meanwhile;
+ * what is not sent stays said over a later answer until its card is opened.
  *
- * His press greys only the part he pressed (2026-12-24): with another answer on the card he has not read
- * his choice greys the decision's box alone and the card stays on show, with or without the key, until he
- * has read that answer too. A choice the server refused there puts the card back as it was and is told.
+ * A press greys only the part it acts on, so unread content stays visible: with another unread answer on
+ * the card a choice greys the decision's box alone and the card stays on show, with or without the key,
+ * until that answer is read too. A choice the server refused there puts the card back as it was and is told.
  * Invented garden data.
  */
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -21,7 +21,7 @@ import { parseHTML } from 'linkedom'
 import { createElement, act, useState } from '../../web/node_modules/react/index.js'
 import { createRoot } from '../../web/node_modules/react-dom/client.js'
 
-/** The switches on in a test: cards that stay, and (set per group below) his Clear all key. */
+/** The switches on in a test: cards that stay, and (set per group below) the Clear all key. */
 const flagsOn = new Set<string>(['threads_ack_stays'])
 vi.mock('../../web/src/hooks/useExperimental', () => ({ useExperimentalFlags: () => ({}), useExperimental: (id: string) => flagsOn.has(id), experimentalOn: () => true }))
 const writing = new Set<string>()
@@ -34,13 +34,13 @@ type Thread = import('../../web/src/api/org-threads').OrgThread
 
 const T0 = Date.parse('2026-12-23T09:00:00.000Z')
 const iso = (min: number) => new Date(T0 + min * 60_000).toISOString()
-/** A thread that waits on his decision, with another answer of its own he has not read. */
+/** A thread that waits on a decision, with another unread answer of its own. */
 const unread = (id: string, more: object = {}): Thread => ({
   id, title: id, state: 'needs', ask: `Shall we mend ${id}?`, askId: `ak-${id}`, needsAt: iso(-5), createdAt: iso(-60), updatedAt: iso(-5),
   options: [{ id: 'o-0', label: 'Yes' }, { id: 'o-1', label: 'No' }],
   messages: [{ id: `tm-${id.slice(3)}`, at: iso(-10), text: 'How is it?', via: 'chat', answer: { text: 'It leaks.', at: iso(-9) } }], ...more,
 }) as unknown as Thread
-/** A thread that waits on his decision alone: the answer on it he has read (the mark is the message's, as the record keeps it). */
+/** A thread that waits on a decision alone: the answer on it is read (the mark is the message's, as the record keeps it). */
 const row = (id: string, more: object = {}): Thread => unread(id, { messages: [{ id: `tm-${id.slice(3)}`, at: iso(-10), text: 'How is it?', via: 'chat', readAt: iso(-8), answer: { text: 'It leaks.', at: iso(-9) } }], ...more })
 const [A, B, C] = ['th-000000000a01', 'th-000000000b01', 'th-000000000c01']
 
@@ -56,7 +56,7 @@ function Top({ threads }: { threads: Thread[] }) {
   return provide(createElement('div', null)) as never
 }
 const draw = (threads: Thread[]) => act(async () => { root!.render(createElement(Top, { threads })) })
-/** His choice on `id`: answers how the server's answer is told. */
+/** Makes a choice on `id`: returns how the server's answer is told. */
 async function choose(id: string, label = 'Yes'): Promise<(ok: boolean) => Promise<void>> {
   let settle: ((ok?: boolean) => void) | undefined
   await act(async () => { settle = now.state.hold!(id, 'choice', label) })

@@ -1,22 +1,22 @@
 /**
  * Every thread card folds, and the quiet ones start folded (experiment threads_fold_by_state;
  * web/src/components/org/thread-fold-default.ts, thread-fold.tsx, actions/AskFold.tsx). A card
- * starts open when it needs him or is his to review; one that reads Working, Waiting, Acknowledged
- * or the rest starts as its one line, a Waiting card with a reply he has not read too. His Show or
- * fold wins and is kept for the card's signature; a fold stored by an older build keeps folding.
+ * starts open when it needs the user or is theirs to review; one that reads Working, Waiting,
+ * Acknowledged or the rest starts as its one line, a Waiting card with an unread reply too. The user's
+ * Show or fold wins and is kept for the card's signature; a fold stored by an older build keeps folding.
  *
  * Fails when:
  *  - a word threadBadge can give has no stated default (a new group, a new `stands`, a new return in
  *    threadBadge), or a word starts the wrong way;
- *  - his Show or fold is not kept, a stored old-style fold no longer folds, his Show is kept where an
+ *  - the user's Show or fold is not kept, a stored old-style fold no longer folds, a Show is kept where an
  *    older client reads the fold, or a new signature keeps either choice;
  *  - a kind of thread card draws no fold, or folds through anything but useThreadFold, or a new way
  *    folds a card by its word, or groups the cards, without asking whether its answer is on its way
- *    (inTurn, turn-groups.ts; 2026-12-11);
+ *    (inTurn, turn-groups.ts);
  *  - with threads_holding_ack in force, a card drawn in the results group or Needs you starts folded by
- *    its word (2026-12-08, the user, paraphrased: what is for him to act on is open by default), or his
- *    own fold of such a card is not kept, or it holds over new unread words that arrived after it
- *    (2026-12-08, the lead's ruling: new words are new content for him, the card opens again).
+ *    its word (a card the user has to act on is open by default), or the user's own fold of such a
+ *    card is not kept, or it holds over new unread words that arrived after it (new words are new
+ *    content, so the card opens again).
  * Mounted for real (linkedom + the web app's own React), since the drops run in effects, on the
  * real view memory over a stub localStorage, so what is stored is what a browser would keep.
  */
@@ -478,19 +478,19 @@ describe('every kind of thread card folds through the one fold', () => {
     expect(read(`${ORG}/OrgThreads.tsx`)).toMatch(/<li ref=\{copy \? copy\.setNodeRef : fold\.cardRef\}/)
     // One field of the status, so a card never draws again for every status write of a turn.
     for (const f of [`${ORG}/thread-fold.tsx`, `${ORG}/turn-groups.ts`]) expect(read(f), f).not.toMatch(/\buseSessionStatus\(/)
-    // Opened by the reply to a message of his, never by the session's own writing; else held as it was drawn before (2026-12-22).
+    // Opened by the reply to a message the user sent, never by the session's own writing; else held as it was drawn before.
     expect(fold).toMatch(/const opens = answersHim\(t, live\) && !seen;/)
     expect(fold).toMatch(/byDefault && \(opens \|\| sticks \|\| \(holding \? !was : /)
-    // The hold lives in the page's memory, never as his Show (2026-12-12 review: kept over a reload as if he had opened it).
+    // The hold lives in the page's memory, never stored as a Show: a stored one would survive a reload as if the card had been opened by hand.
     expect(fold).not.toMatch(/\bkept\) show\(\)/)
     // A card kind that reads its live words (useLiveFor) hands them to its fold.
     for (const f of cards.filter((x) => /\buseLiveFor\(/.test(read(x)))) expect(read(f), f).toMatch(/useThreadFold\([^;]*live: !!\w+, sid: \w+/)
     expect(web('web/src').filter((f) => /\bcardStartsFolded\(/.test(read(f))).sort()).toEqual([`${ORG}/thread-fold-default.ts`, `${ORG}/thread-fold.tsx`])
     expect(web('web/src').filter((f) => /<ThreadFoldedItem\b/.test(read(f)) && !/useThreadFold\(/.test(read(f)))).toEqual([])
     // Nor does its group hide it: the list's groups keep a card in a turn where it was drawn (turn-groups.ts),
-    // with the places his stay holds kept inside them (holdStayPlaces).
+    // with the places held during the user's stay on the page kept inside them (holdStayPlaces).
     expect(read(`${ORG}/OrgThreads.tsx`)).toMatch(/const allGroups = useTurnGroups\(useMemo\(\(\) => \(byState \? (?:holdWritten\()?(?:holdStayPlaces\()?drawnGroups\(groupThreads\(/)
-    // No other file groups threads (the top bar's Working count went with threads_each_question, 2026-12-19).
+    // No other file groups threads (the top bar has no Working count under threads_each_question).
     // But the count of the cards that need him, which draws none: its groups are read for a number alone, where no list of the node is drawn (needsHimOfRows).
     expect(web('web/src').filter((f) => /\bgroupThreads\(/.test(read(f)) && !/\buseTurnGroups\(/.test(read(f)))).toEqual([`${ORG}/thread-needs-him.ts`])
     const count = read(`${ORG}/thread-needs-him.ts`)

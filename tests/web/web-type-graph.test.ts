@@ -2,10 +2,10 @@
  * Guard: the web console's type check reads only the server files it needs.
  *
  * `tsc -p web/tsconfig.json` checks every file web/src reaches, type imports too: `import type` and
- * `import('./x.js').Name` are erased from the page but not from the check. On 2026-12-23, 38 such
- * imports in the shared files (src/core/types.ts, user-status.ts, org/*) led to modules that run the
- * server, so each web check read 4343 server files and took five minutes; with those types in leaf
- * files it reads 319. One import of a server module from a shared file brings all of it back.
+ * `import('./x.js').Name` are erased from the page but not from the check. When such an import in a
+ * shared file (src/core/types.ts, user-status.ts, org/*) leads to a module that runs the server, each
+ * web check reads thousands of server files and takes minutes; with those types in leaf files it
+ * reads a few hundred. One import of a server module from a shared file brings all of it back.
  */
 import { describe, expect, it } from 'vitest'
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
@@ -13,8 +13,8 @@ import { dirname, join, relative, resolve } from 'node:path'
 
 const ROOT = resolve(__dirname, '../..')
 const WEB = join(ROOT, 'web')
-/** Server files reached on 2026-12-23: 319. Raise it only for files the console really shares. (348 with thread-said.ts, 2026-12-28: the shared card view asks it. 350 with core/pods/types.ts and pods/protocol.ts, 2026-12-30: a task's row, the settings and the pods API are in their words.) */
-const CEILING = 354 // 354 with card-react.ts and history-reactions.ts, 2026-12-30: a live reply puts its emoji on his row by the history's own rule. 352 with org/decision-ack.ts and card-answer.ts, 2026-12-30: the page and the server know his Acknowledge by its one text.
+/** The most server files the check may reach. Raise it only for files the console really shares, such as thread-said.ts (the shared card view asks it), core/pods/types.ts and pods/protocol.ts (a task's row, the settings and the pods API use their types). */
+const CEILING = 354 // Includes card-react.ts and history-reactions.ts: a live reply puts its emoji on the user's row by the history's own rule. Includes org/decision-ack.ts and card-answer.ts: the page and the server recognize an Acknowledge by the same text.
 /** Shared files that import a server builtin and cannot be split, with why. Empty: none is needed. */
 const ALLOWED: Record<string, string> = {}
 

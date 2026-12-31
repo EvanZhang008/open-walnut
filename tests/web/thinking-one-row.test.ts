@@ -1,16 +1,16 @@
 /**
  * A thought is drawn by one component, SessionThinking (the step row), wherever it
  * appears in a session: no other line labelled "Thinking", and no other place that
- * prints a thought's words (until 2026-11-11 an old "Thinking" run line stood above
- * the new thinking row, which was confusing). Every web source file is read, so a new
+ * prints a thought's words (a "Thinking" run line above the thinking row would label
+ * the same thought twice). Every web source file is read, so a new
  * place that draws reasoning its own way fails here; the browser side is
  * tests/e2e/browser/session-thinking-once.spec.ts.
  *
  * And a thought on its own is the line every fold is, "> Thinking": the chevron and the
  * word, with its step row (the icon, the first line) inside, shown once the line is opened
- * (until 2026-11-20 one live thought between two of the user's messages was drawn with its
- * first line showing). A single thought folds too, and like every other fold its closed line
- * has no icon: the icon is inside the fold.
+ * and never before, even for a live thought between two messages. A single thought folds
+ * too, so all folds look the same, and like every other fold its closed line has no icon:
+ * the icon is inside the fold.
  * SessionThinking reads where it is from InStepList, off by default, which only an opened
  * fold's body and an opened run's body turn on.
  */

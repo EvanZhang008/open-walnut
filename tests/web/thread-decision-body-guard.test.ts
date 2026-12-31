@@ -1,8 +1,8 @@
 /**
- * A card whose body is its ask is all boxes, like any boxed card (2026-12-07: a card waiting on his
- * decision drew the answer to his follow-up flat under the decision, where it never left, and an
- * update box lost its box, its field and its Acknowledge the moment the thread asked him). The class,
- * read from the source (comments and strings blanked through tests/helpers/source-literals.ts):
+ * A card whose body is its ask is all boxes, like any boxed card: a follow-up's answer drawn flat
+ * under a pending decision would never leave the card, and an update box must keep its box, its field
+ * and its Acknowledge when the thread asks for a decision. The class, read from the source (comments
+ * and strings blanked through tests/helpers/source-literals.ts):
  *
  *  1. every body kind of the thread card (OrgThreads.tsx ThreadCard: a flag read from the thread's
  *     ask, letter, Board choice, task ask, held ask or acknowledgement) is listed here with where a
@@ -12,10 +12,10 @@
  *     (storedOfHeld), in both the list's card and the task-below card (PoppedThreadCard.tsx);
  *  3. every flat draw of the node's words on those cards is listed with why it is no follow-up's
  *     answer, and the held summary is drawn flat only on a card without boxes;
- *  4. every draw of his message on a card goes through hisWords (thread-card-text.tsx), so his
- *     answer to the card's own ask never shows the frame the session reads;
+ *  4. every draw of the reader's message on a card goes through hisWords (thread-card-text.tsx), so
+ *     an answer to the card's own ask never shows the frame the session reads;
  *  5. every decision body kind of a boxed card is drawn by the one decision box
- *     (thread-decision-box.tsx; 2026-12-08, round 2, B1): its question, description, choices and own
+ *     (thread-decision-box.tsx): its question, description, choices and own
  *     field in one box, the card's tools outside it; every surface that draws a card's boxes is found
  *     from the source and passes the decision its parts, and nothing else draws a decision box;
  *  6. every reader of the held ask's detail is listed (a new surface that reads it on its own fails),
@@ -210,12 +210,12 @@ describe('every decision is one box: its question, description, choices and own 
     expect(body, 'no ask card around the boxes: its parts only').not.toMatch(/<AskCard\b/)
     // draw() is the one ThreadCardBoxes there, and passes the decision its parts.
     expect([...body.matchAll(/<ThreadCardBoxes [^>]*>/g)].map((m) => m[0])).toEqual([expect.stringMatching(/\{\.\.\.\(parts \? \{ decision: parts \} : \{\}\)\}/)])
-    // The boxes draw every decision row through DecisionRow, and it draws the one DecisionBox (`over`: what he was answered before it, a row of its own).
+    // The boxes draw every decision row through DecisionRow, and it draws the one DecisionBox (`over`: the answer given before it, a row of its own).
     const boxesSrc = read(`${ORG_DIR}/thread-card-boxes.tsx`)
     expect(fnBody(boxesSrc, 'BoxesGround')).toMatch(/b\.kind === 'decision'\s*\?\s*<DecisionRow /)
     expect(fnBody(boxesSrc, 'DecisionRow')).toMatch(/\{over\}<DecisionBox /)
-    // Its foot's time is when it was put to him; `asked` is his own message's time (2026-12-24: a decision asked 30 minutes ago showed when he wrote).
-    // One he put aside on the lighter card says until when in its status, the one time in that row.
+    // Its foot's time is when the decision was asked; `asked` is the time of the reader's own message, which would misstate the decision's age.
+    // A snoozed one on the lighter card says until when in its status, the one time in that row.
     expect(fnBody(boxesSrc, 'DecisionRow')).toMatch(/when=\{!\(b\.saidAt \?\? b\.at\) \|\| \(light && !answered && snooze\?\.waits\) \? undefined : light \? <LightTime at=\{b\.saidAt \?\? b\.at\} now=\{now\} \/> : clock\(b\.saidAt \?\? b\.at, now\)\}/)
     expect(fnBody(boxesSrc, 'DecisionRow')).not.toMatch(/\bb\.asked\b/)
     // The words the box says, or the summary when its parts say nothing (C4): the model decides (boxesWithDecision).

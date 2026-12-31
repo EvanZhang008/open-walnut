@@ -1,12 +1,12 @@
 /**
- * The one-reply-place rule on the two surfaces the ThreadItem walk does not draw (review r1, finding 3):
+ * The one-reply-place rule on the two surfaces the ThreadItem walk does not draw:
  * the chat card of a reply (sessions/chat-thread-card.tsx) and a task's own Threads pane
- * (sessions/SessionThreadsPane.tsx, OrgThreads place="chat-pane", where the user met a card with no
- * place to reply on 2026-12-17). Both are rendered with real React on a DOM, every card shape
- * (helpers/reply-place-walk.ts SHAPES), white, greyed by his own Acknowledge in its stay, and after it
- * (read), with the four switches each on and off. His rule (2026-12-08): after he acknowledges a card he
- * can still reply to it.
- *   - The chat card: exactly one Reply key he can use, white or greyed; pressed, it opens one field he can use.
+ * (sessions/SessionThreadsPane.tsx, OrgThreads place="chat-pane"), where every card also needs a
+ * place to reply. Both are rendered with real React on a DOM, every card shape
+ * (helpers/reply-place-walk.ts SHAPES), white, greyed by the user's Acknowledge in its stay, and after it
+ * (read), with the four switches each on and off. An acknowledged card still takes a reply, because
+ * Acknowledge marks the card read and does not end the thread.
+ *   - The chat card: exactly one usable Reply key, white or greyed; pressed, it opens one usable field.
  *   - The pane: the card's places read as on any list (placesIn, wrongOf): one of the card's own, or box fields.
  * Invented garden data.
  */

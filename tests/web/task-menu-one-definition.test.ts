@@ -1,8 +1,7 @@
 /**
  * Every task ⋮ menu draws its task rows from ONE definition, TaskMenuRows, so the sidebar and
- * session menus stay the same (until 2026-11-02 the board's row menu and the session panel's
- * menu each listed the rows themselves, in two orders, and a change to one never reached the
- * other).
+ * session menus stay the same. If the board's row menu and the session panel's menu each listed
+ * the rows themselves, their orders could differ and a change to one would not reach the other.
  *
  * The scan finds every file under web/src that renders a task-menu row component. Only
  * TaskMenuRows may, plus the few listed below, each with why. A new menu that lists the rows
@@ -35,7 +34,7 @@ const ALLOWED: Record<string, { components: string[]; why: string }> = {
   },
   'components/sessions/SessionMenuOpen.tsx': {
     components: ['WatchMenuItem'],
-    why: 'the Org node\'s header keys (Watch, Locate, Minimize, Tags) are its session menu\'s first rows (2026-11-23, the user\'s pick of the header\'s layouts); the task rows below leave Watch out, so it is drawn once',
+    why: 'the Org node\'s header keys (Watch, Locate, Minimize, Tags) are its session menu\'s first rows, so the menu matches the header; the task rows below leave Watch out, so it is drawn once',
   },
 };
 

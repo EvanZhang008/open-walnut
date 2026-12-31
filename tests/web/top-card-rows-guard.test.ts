@@ -1,7 +1,7 @@
 /**
- * The class "a compact card whose newest box is not visible" (2026-12-06, the user's data at 1440 x
- * 900: the line that opens the card whole and a row of task chips left its boxes 24 px, the newest
- * box 0 px in sight). The top of a chat grows by every row of the boxed card that a plain one has not
+ * The newest box of a compact card must stay visible. Extra rows, such as the line that opens the card
+ * whole and a row of task chips, take height from the boxes and can push the newest one out of
+ * sight, so the top of a chat grows by every row of the boxed card that a plain one has not
  * (web/src/components/org/top-card-rows.ts); tests/e2e/browser/thread-compact-fit.spec.ts seeds one
  * card per kind of such row and checks the newest box shows as much as on the plain card.
  *
@@ -31,7 +31,7 @@ const never = (why: string): Kind => ({ never: why })
 const CARD: Record<string, Kind> = {
   WatchGrip: never('a Watching copy\'s grip: the top draws no copy'),
   'org-thread-close': never('the card\'s fold: the top draws it unfoldable (foldable false), and it sits out of the flow'),
-  KeepReading: never('draws nothing, and only in a Threads list: it keeps the box he reads in place'),
+  KeepReading: never('draws nothing, and only in a Threads list: it keeps the box being read in place'),
   FoldStayHead: never('the stay of the card\'s x: the top draws it unfoldable (foldable false), and it sits out of the flow'),
   'org-thread-head': as('plain'),
   ThreadIdMark: as('ids'),
@@ -82,7 +82,7 @@ const GROUND: Record<string, Kind> = {
   'ol.org-thread-boxes': as('plain'),
   'div.org-thread-boxes-earlier-row': never('the full card\'s Earlier row: the compact card draws the line instead (!compact)'),
   'div.org-request-all-row': never('Expand all over a card of Requests (threads_request_response): the compact card draws its one bounded room without it'),
-  FoldLate: never('it draws nothing: it watches what leaves his sight in a card of Requests, and the compact card is none'),
+  FoldLate: never('it draws nothing: it watches what leaves the visible area in a card of Requests, and the compact card is none'),
   'org-thread-earlier-boxes': never('inside the full card\'s Earlier, opened: the compact card has no Earlier row'),
 }
 
@@ -121,7 +121,7 @@ describe('every row of the compact boxed card is measured as a seeded card, or n
     const seeded = new Set<string>([...Object.keys(ROW_CASES), 'ids'])
     expect([...kinds].filter((k) => !seeded.has(k)), 'a kind no card is seeded for').toEqual([])
     // Three seeded cards are no row's own: a title on two lines (the head's lines past one, top-card-rows.ts),
-    // the line with the chips together (the copy's card of 2026-12-06), and every row at once (the bound).
+    // the line with the chips together (two extra rows on one card), and every row at once (the bound).
     expect([...seeded].filter((k) => !['title', 'lineChips', 'all'].includes(k) && !kinds.has(k)), 'a seeded card no row is measured as').toEqual([])
   })
 

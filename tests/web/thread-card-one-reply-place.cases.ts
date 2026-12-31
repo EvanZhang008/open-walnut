@@ -1,11 +1,11 @@
 /**
- * Every thread card that shows words for him has exactly one usable place to reply (until 2026-12-17 a
- * card on a task's Threads pane had none).
+ * Every thread card that shows words for the user has exactly one usable place to reply, on a task's
+ * Threads pane too: a card without one leaves its words with no way to answer.
  * With threads_box_input on a boxed card that place is the card's ONE field at
- * its end (thread-card-field.tsx; 2026-12-20, after review r1: a field that moved to the
- * newest box lost his focus and words when a newer box came, A1), whose send files under the newest box, read
- * at his send. On a card that waits on his decision it is his own answer, the last of the decision's options, in
- * its box (2026-12-26), and once he answered it that decision's Reply.
+ * its end (thread-card-field.tsx; the field stays put because one that moves to the newest box
+ * loses focus and typed words when a newer box comes), whose send files under the newest box, read
+ * at send time. On a card that waits on a decision it is the user's own answer, the last of the decision's
+ * options, in its box, and once the decision is answered it is that decision's Reply.
  *
  * Rendered with real React on a DOM, through the card every list draws (OrgThreads.tsx ThreadItem):
  * every card shape (each box kind, each decision kind, each gate of the card, several boxes, Earlier
@@ -16,18 +16,18 @@
  *   - the card's own: its Follow up field, the decision's own field, a letter's or a Board choice's
  *     answer, a held ask's answer row, the field of a thread of a task below; on a closed card, Reopen;
  *   - with threads_box_input on a boxed card: the card's one field, or the decision's own answer, and nothing else.
- * Each card has exactly one, never none and never two, greyed and in his stay too (no card is let off:
- * review r1 A2). The kinds drawn across the walk
+ * Each card has exactly one, never none and never two, greyed and in its stay too (no card is let off).
+ * The kinds drawn across the walk
  * must cover every box kind (BOX_KINDS), every decision kind (DECISION_KINDS) and every gate
  * (CARD_GATES): a new one fails here until a shape draws it. Invented garden data.
  *
- * A place counts only where he can use it now (2026-12-18 review, finding 1: a greyed card's fields were
- * all counted, inert and hidden ones too): not inert or hidden, not taken out of the keyboard's way, and on
+ * A place counts only where the user can use it now (counting a greyed card's inert and hidden fields
+ * would hide a missing place): not inert or hidden, not taken out of the keyboard's way, and on
  * a greyed card marked live, by the class rules the stay's sheets use (stayHides, read from the sheets).
- * After his Acknowledge he can still reply (the task owner, 2026-12-18): a card greyed in its stay keeps
+ * Acknowledge does not end the chance to reply: a card greyed in its stay keeps
  * its place. A card of a task with no session says why and opens it (`bare`), with threads_ack_stays on; off, it
- * is drawn as before, with no such line (review r2, finding 3). A card waiting on his decision held by his
- * own answer to it has that decision's Reply (review r1 A2).
+ * is drawn without that line. A card waiting on a decision held by the user's
+ * own answer to it has that decision's Reply.
  *
  * The shapes and the place reader are shared (helpers/reply-place-walk.ts) with the walk of the chat card
  * and of a task's own Threads pane (thread-card-one-reply-place-surfaces.test.ts).

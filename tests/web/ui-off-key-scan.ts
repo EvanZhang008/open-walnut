@@ -2,10 +2,10 @@
  * The off key (standard.md, "The button family": a key that cannot be pressed), per rule. Counted per
  * file by ui-standard-scan.ts `countAll()`, held by ui-standard-ratchet.test.ts.
  *
- * 2026-11-29, the user, picking the design card's look changes: a key that cannot be pressed is never
- * translucent. It reads at full strength: its words in `--btn-off-text`, on the plain key's grey fill
- * (`--btn-off-fill`) where it has a fill, 4.5:1 or more in both themes. Before, 67 rules in 36 files
- * drew the off state with an opacity of their own (0.3 to 0.75).
+ * A key that cannot be pressed is never translucent, because fading its words lowers their contrast.
+ * It reads at full strength: its words in `--btn-off-text`, on the plain key's grey fill
+ * (`--btn-off-fill`) where it has a fill, 4.5:1 or more in both themes. No rule draws the off state
+ * with an opacity of its own.
  *   - fadedKey: a rule that names an off state (`:disabled`, `[aria-disabled='true']`, `[inert]`, a
  *     disabled or `.is-off` class) on a key, a part of one, or a row or group that holds keys, and
  *     fades it (an opacity under 1 in any unit or a variable, a fading filter, words through a
@@ -16,8 +16,8 @@
  *     at --fg-secondary, as .btn-ghost and .btn-icon do. And an off rule that greys a key's words
  *     fainter than the off words (`--fg-muted` and the greys under it), which are 4.5:1 or more.
  *   - scopedButton: a rule that draws the bare `button` element inside a scope
- *     (`.cal-item-footer button { border; border-radius }`): the calendar's event dialog drew its
- *     own square keys this way, out of sight of every class-based count.
+ *     (`.cal-item-footer button { border; border-radius }`): keys drawn
+ *     this way are out of sight of every class-based count.
  *   - offOverridden: a rule that still applies to a key while it is off and beats its off look: a
  *     hover without `:not(:disabled)` that lights it up, a variant or state drawn after the off rule
  *     (a red confirm's words, a recommended option's blue fill), a fill the off rule leaves set.

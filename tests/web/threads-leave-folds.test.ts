@@ -271,7 +271,7 @@ const onHisPhone = async (t: OrgThread, ...numbers: number[]) => {
 }
 const readsCome = async () => { server.readsWait = false; await step(() => { for (const go of server.reads.splice(0)) go() }) }
 
-// 2026-12-29: acknowledged on his phone while the window was hidden, it stood open as he came back: the page reads only once shown.
+// A hidden page reads nothing until it is shown, so an acknowledgement made on another device folds only with the first read after that.
 describe('handled on his phone while the window is hidden', () => {
   const JOINED = { lines: ['AcknowledgedRequests 1 to 3'], alone: ['4'] }
   it('the first read after he is back folds it', async () => {
@@ -332,7 +332,7 @@ describe('handled on his phone while the window is hidden', () => {
   })
 })
 
-// 2026-12-29: each of these he opened by hand; the tab hidden and shown, it stood open.
+// A card opened by hand must not stay open for that reason alone: with all of it handled, it folds as the tab is hidden and shown.
 describe('what he opened by hand, all of it handled, as the window is hidden and shown', () => {
   const watched = { watched: { at: at(299), by: 'human' } }
   const handled = (k: number, title: string, more: object = {}) => thread(k, title, [asked(k, 1, 90, 'Is the hose in?', 'The hose is in.', true), asked(k, 2, 80, 'Is the tap shut?', 'The tap is shut.', true)], more)

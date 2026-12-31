@@ -2,14 +2,14 @@
  * What a thread card's face says, walked with real React on a DOM through the card every list draws
  * (OrgThreads.tsx ThreadItem: the node's own card, compact above a chat, the card of a task below, a
  * merged record), every card shape of the shared walk (helpers/reply-place-walk.ts SHAPES), with the
- * card switches on and off. QA round 2 of 2026-12-20 (shapes and counts on his data copy; the user's
- * rules: he never reads an internal id, nothing is read twice):
+ * card switches on and off. Two rules hold on every face: no internal id is shown as text, and nothing
+ * is said twice:
  *
  *  1. No leaf of a card's face is a thread id as text (/\bth-[0-9a-f]{6,}\b/): the words a node or
  *     Walnut wrote name other threads by id ("Asked now in "X" (th-...)", thread-ended.ts replacedLine),
  *     and the head's line, the latest line, the folded row, the decision's question and the opener's
  *     source drew them as plain text. The developer switch's id mark (ThreadIdMark) is off here, and
- *     with thread_id_links on an id in rich words is a link he asked for (utils/id-links.ts): neither
+ *     with thread_id_links on an id in rich words is a link by design (utils/id-links.ts): neither
  *     is walked here.
  *  2. A card says where it came from once, in its head: no box of it names the card's own task again
  *     (thread-box-head.ts); a first post from elsewhere (a mail) says that source on its box.
@@ -105,7 +105,7 @@ async function draw(t: Record<string, unknown>, way: Way, name = 'Garden', asks 
     foldable: way === 'folded', inList: way !== 'compact', ...(way === 'compact' ? { compact: { onShowAll: () => {} } } : {}),
   })
   await act(async () => { root!.render(createElement(MemoryRouter, null, underStays(card))) })
-  // Folded: the row as a list starts it (his x), drawn by the card's own close key.
+  // Folded: the row as a list starts it (the x key), drawn by the card's own close key.
   const close = way === 'folded' ? host.querySelector('[data-testid="org-thread-close"]') : null
   if (close) await act(async () => { close.dispatchEvent(new (window as unknown as { Event: typeof Event }).Event('click', { bubbles: true })) })
   return host
@@ -192,14 +192,14 @@ describe('1. no leaf of a card face is a thread id as text', () => {
 describe('2. a card says where it came from once; a box only when its source is another', () => {
   /** How often `name` is said on the card, and inside its boxes. */
   const said = (el: Element, name: string) => {
-    // Where his words go (thread-card-answer.tsx GoesTo) says no source.
+    // Where the user's words go (thread-card-answer.tsx GoesTo) says no source.
     const all = leaves(el).filter((l) => l.text.includes(name) && l.part !== 'org-thread-goes-to')
     const inBoxes = Array.from(el.querySelectorAll('[data-testid="org-thread-entry"], [data-testid="org-thread-compact-part"]')).flatMap((b) => leaves(b).filter((l) => l.text.includes(name)))
     return { all: all.map((l) => `[${l.part}] ${l.text.trim()}`), boxes: inBoxes.map((l) => `[${l.part}] ${l.text.trim()}`) }
   }
   /**
    * Three boxes, every one from the task that keeps the thread: the node's first post (opened by its
-   * agent, or by the task's own question: `from: 'task'` naming that task), his question answered, and
+   * agent, or by the task's own question: `from: 'task'` naming that task), the user's question answered, and
    * the node's update written after it.
    */
   const three = (from: 'node' | 'task', own = 'task-mulch-1') => ({
@@ -216,7 +216,7 @@ describe('2. a card says where it came from once; a box only when its source is 
           // The task the card is of: the one below for a popped card.
           const el = await draw(three(from, way === 'below' ? BELOW : 'task-mulch-1'), way, 'Garden')
           const card = el.querySelector('[data-testid="org-thread"]')!
-          // What he read is behind Earlier (Load earlier on a formal thread): opened, its boxes say their heads too.
+          // What is already read is behind Earlier (Load earlier on a formal thread): opened, its boxes say their heads too.
           const fold = card.querySelector('[data-testid="org-thread-history"]')
           if (fold) await act(async () => { fold.dispatchEvent(new (window as unknown as { Event: typeof Event }).Event('click', { bubbles: true })) })
           // The walk drew the three boxes (compact: the newest, the others counted).

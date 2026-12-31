@@ -605,8 +605,8 @@ describe('voice answer', () => {
   })
 })
 
-// 2026-12-02, Walnut's lead agent for the user: a reply the turn-end check may send back for its language is never
-// said while it streams (src/lib/reply-language-live.ts): words said cannot be taken back.
+// A reply the turn-end check may send back for its language is never said while it streams
+// (src/lib/reply-language-live.ts): words said cannot be taken back.
 describe('voice answer: a reply held for its language', () => {
   const HELD = 'The deploy went out and every check passed on production today. '
   // "Deployed, every check passed." in the user's script.
@@ -633,14 +633,14 @@ describe('voice answer: a reply held for its language', () => {
     holdScript = 'han'
     const { answer, events, delta, result } = setup()
     answer.sent()
-    // 2026-12-02: a progress line in another language is never said (his setting names progress lines too).
+    // A progress line in another language is never said: the language setting covers progress lines too.
     delta('Let me read the deploy log first, then I will tell you. ', 'm0')
     await settle()
     expect(calls).toEqual([])
     answer.onToolUse({ sessionId: SID, toolName: 'Bash', toolUseId: 't1' })
     await settle()
     expect(calls.map((c) => c.text).join(' ')).not.toContain('deploy log')
-    // In his language it is said once the tool starts.
+    // In the set language it is said once the tool starts.
     delta(ZH, 'm0b')
     await settle()
     answer.onToolUse({ sessionId: SID, toolName: 'Bash', toolUseId: 't2' })
@@ -692,7 +692,7 @@ describe('words said beside a step that still runs', () => {
     expect(events).toEqual([])
   })
 
-  // 2026-12-29, his first real use: a noise had the floor as the words came; they were dropped, and nobody answered.
+  // A noise can have the floor as the words come: dropping them then would leave the person with no answer.
   it('come while a sound has the floor: handed on to be held, and unsaid only when the person said more before they began', async () => {
     const { answer, events, set } = setup()
     answer.sent()

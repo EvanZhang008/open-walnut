@@ -2,9 +2,9 @@
  * The page's text boxes are fitted together (web/src/components/common/textarea-fit.ts).
  *
  * A fit writes a box's height to auto and reads its scroll height: a write then a read, so boxes
- * fitted one by one laid the whole page out once each. On the user's Home (43 to 45 composers and
- * answer boxes mounted) that was 138 ms at boot and again for each composer a column opening
- * narrowed (2026-12-10, a profile of his data). Asked together, every write comes before every read.
+ * fitted one by one lay the whole page out once each. On a page with many composers and answer
+ * boxes mounted, that cost adds up at boot and again for each composer narrowed when a column
+ * opens. Asked together, every write comes before every read, so one layout serves them all.
  */
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { parseHTML } from 'linkedom'

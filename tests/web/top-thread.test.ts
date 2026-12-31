@@ -1,12 +1,12 @@
 /**
- * The first thread above a chat is the first of the ones that wait on him (experiment top_thread;
+ * The first thread above a chat is the first of the ones that wait on the reader (experiment top_thread;
  * web/src/components/org/top-thread-model.ts, src/core/org/thread-groups.ts threadsForHim;
  * the top's count must match the one Threads shows). Every item is a thread, with no second kind;
  * the top shows the first one and the number that remain, and it can be hidden.
  *
  *  - its N is the header's and the Threads tab's count (threadCounts.shown), with threads of tasks
  *    below (one whose reply is on its way included), snoozed, watched, quiet and closed ones in the mix;
- *  - its order: the ones that need him, then the ones to read, each newest change first (a watch
+ *  - its order: the ones that need the reader, then the ones to read, each newest change first (a watch
  *    moves nothing: Watching is a group of its own in the Threads view); the Threads view orders the same way under the flag, and as before without it;
  *  - a thread that leaves the list gives its place to the next one;
  *  - an Action needed item that is not a thread still shows; a letter that became a thread does not;
@@ -153,10 +153,9 @@ describe('the top steps through the Threads view\'s own list', () => {
     expect(withKeptOnShow(list, null, { id: 'c', at: 0 })).toBe(list)
   })
 
-  // 2026-11-21, a review on his data: pinning a Waiting card put it on the top's first page while it
-  // kept its old place, "1 / 6" jumped to "2 / 7". A watch (the pin's successor, 2026-11-23) is a
-  // list of his own, never something for him and never a place: the top's list, its order and its N
-  // stay, and the card on show stays on show.
+  // A watch only adds a card to the Watching list. It never makes the card wait on the reader and
+  // never gives it a place in the top, because that would shift the position and the count while a
+  // card is being read. The top's list, its order and its N stay, and the card on show stays on show.
   it('watching a card that waits on nobody, or one of its own, leaves the top as it was', () => {
     const all = realNode()
     const before = topThreads(all, NOW)

@@ -1,12 +1,11 @@
 /**
- * Every OPEN thread card draws exactly one field to type his reply in (QA round 3 of 2026-12-21, on his
- * data copy: 7 open cards in one lead's Threads drew none: needs 1, answered 4, pending 2; their boxes
- * "opener, decision", "answer, decision", or an update or answer with the description). Walked with real
+ * Every OPEN thread card draws exactly one field to type a reply in: with none the thread cannot be
+ * answered from its card, with two it is unclear which one sends. Walked with real
  * React on a DOM through the card every list draws (OrgThreads.tsx ThreadItem), over every open state
- * (new, working, needs, answered, pending) x the box shapes QA saw (opener + decision, answer + decision,
- * answer + update, each with a description), drawn in a Threads list, for a task below, and for a task
- * whose session is not there yet, with the card switches on as the deployed build has them. Fails when an
- * open card has 0 or 2 fields he can type in. Closed cards are kept as they are (not walked here).
+ * (new, working, needs, answered, pending) x the box shapes that can lose the field (opener + decision,
+ * answer + decision, answer + update, each with a description), drawn in a Threads list, for a task below,
+ * and for a task whose session is not there yet, with the card switches on. Fails when an
+ * open card has 0 or 2 fields to type in. Closed cards are kept as they are (not walked here).
  * Invented garden data.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -104,7 +103,7 @@ async function draw(t: Record<string, unknown>, way: Way): Promise<Element> {
 
 const DESCRIPTION = 'Mulch the rose beds before the frost, a hand deep, clear of the stems.'
 const answered = mine('tm-0c1d2e3f4f01', 30, 'How thick a layer?', { text: 'Five centimetres, clear of the stems.' })
-/** The box shapes QA saw on open cards with no field; each card has its description. */
+/** The box shapes in which an open card can lose its field; each card has its description. */
 const SHAPES_OF: Record<string, Record<string, unknown>> = {
   'opener+decision': { opener: { text: 'The roses need mulch before the frost.', at: at(40), from: 'node', by: 'agent' }, ask: ASK, options: OPTIONS, needsAt: at(10), messages: [] },
   'answer+decision': { ask: ASK, options: OPTIONS, needsAt: at(10), reply: 'Five centimetres, clear of the stems.', replyIs: 'reply', replyAt: at(27), messages: [answered] },
@@ -113,9 +112,9 @@ const SHAPES_OF: Record<string, Record<string, unknown>> = {
 const OPEN_STATES = ['new', 'working', 'needs', 'answered', 'pending'] as const
 const ON = ['threads_reply_is_card', 'threads_one_card', 'threads_ack_stays', 'threads_holding_ack', 'threads_fold_by_state', 'threads_card_boxes', 'threads_conversation_status', 'threads_box_input']
 
-describe('every open card draws exactly one field for his reply', () => {
+describe('every open card draws exactly one field for the reply', () => {
   for (const way of WAYS) {
-    // Known gap, its fix needs a server decision (reported): a task with no session yet (a lead's Threads,
+    // Known gap, its fix needs a server change: a task with no session yet (a lead's Threads,
     // OrgNodeDetail.tsx followUp null) draws "It has no session to answer", no field; no route starts its
     // session with words filed under the thread. `it.fails` flips to a failure the day it draws one field.
     const walk = way === 'noSession' ? it.fails : it

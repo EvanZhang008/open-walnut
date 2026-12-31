@@ -1,7 +1,7 @@
 /**
- * His words from one box's own field (threads_box_input) are no Acknowledge of the card, whichever way
- * they go (2026-12-07, found by the phone port: a Follow up from a card's LAST unread box greyed the
- * whole card "Acknowledged" and froze it for the stay, his question nowhere on it). The class, read
+ * The user's words from one box's own field (threads_box_input) are no Acknowledge of the card,
+ * whichever way they go: a Follow up from a card's LAST unread box must not grey the whole card
+ * "Acknowledged" and freeze it for the stay, since that would hide the new question. The class, read
  * from the source (comments and strings blanked through tests/helpers/source-literals.ts):
  *
  *  1. every way a box is read by his words: Enter and the send button are the one field's send
@@ -132,7 +132,7 @@ describe('the list\'s hold greys the box "Replied", never the card whole', () =>
       expect(boxFollowed(m, t.id, 'tm-loaf0000001'), `last: ${last}`).toBe(true)
     }
   })
-  it('his words sent from the box are drawn at once, after what the card held, the stay holding it or not (main\'s rule; the task owner\'s decision 2026-12-13)', () => {
+  it('his words sent from the box are drawn at once, after what the card held, the stay holding it or not (a sent message must never be hidden)', () => {
     const asked = { id: 'tm-loaf0000001', at: '2026-12-07T08:00:00.000Z', text: 'Is the loaf risen?', via: 'chat', answer: { text: 'It doubled in the warm room.', at: '2026-12-07T08:30:00.000Z' } }
     const t = { id: 'th-loaf00000001', title: 'Loaf', state: 'answered', createdAt: '2026-12-07T08:00:00.000Z', updatedAt: '2026-12-07T08:30:00.000Z', messages: [asked] } as unknown as OrgThread
     const sent = { id: 'tm-loaf0000002', at: '2026-12-07T08:40:00.000Z', text: 'Bake it now?', via: 'follow-up' }

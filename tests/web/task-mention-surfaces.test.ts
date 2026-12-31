@@ -3,11 +3,11 @@
  * same way, as a pill with the task's current title (web/src/utils/bare-task-ids.ts,
  * web/src/stores/entity-label-store.ts resolveTaskToken).
  *
- * Every task referenced in chat output must show its name and be clickable
- * (2026-10-31). The first fix (2026-09-29) reached the
- * renderers it knew; the user bubble of the Personal AI chat, its one-line
- * summaries and the Board's messages each had their own renderer and kept raw
- * ids. The class is "a place that turns text into HTML". This test lists every
+ * Every task referenced in chat output must show its name and be clickable.
+ * Some surfaces have their own renderer (the user bubble of the Personal AI
+ * chat, its one-line summaries, the Board's messages), and a renderer that
+ * skips the shared pipeline shows raw ids.
+ * The class is "a place that turns text into HTML". This test lists every
  * such place in the web source (dangerouslySetInnerHTML, innerHTML writes,
  * direct marked / DOMPurify use) and fails on one it has not been told about:
  * a new one is either a chat surface, and then renders through the shared
@@ -155,7 +155,7 @@ describe('the Board names tasks in its messages and its text', () => {
 });
 
 describe('a title written beside a mention is absorbed by every renderer that makes pills', () => {
-  // 2026-10-31, the lead: "the pill should absorb the written title so it shows once".
+  // A pill already shows the task's title, so a title written beside it is dropped and shows once.
   // One rule (web/src/utils/task-title-absorb.ts), mirrored by the Board frame and the
   // phone; all three read tests/fixtures/task-title-absorb.json.
   const md = read('web/src/utils/markdown.ts');

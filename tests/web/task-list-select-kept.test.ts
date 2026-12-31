@@ -2,11 +2,11 @@
  * A value worked out from the whole task list is worked out once per list (TasksContext.tsx
  * useTaskListSelect, readKept; workers-working.ts).
  *
- * React asks a useSyncExternalStore selector on every draw of its component, and on the user's
- * machine (8,856 tasks) the working line under each open chat walked the whole list twice on every
- * draw of every chat: 35 ms of one Home to Org, and every task write drew every open chat
- * (2026-12-10, a profile of his data). Now a select keeps its answer while the list, its state and
- * its deps are the same, and the workers' lookup walks a list once for every chat on the page.
+ * React asks a useSyncExternalStore selector on every draw of its component, and every task write
+ * can draw every open chat. With thousands of tasks, a working line that walks the whole list on
+ * each draw of each chat makes page changes slow. So a select keeps its answer while the list, its
+ * state and its deps are the same, and the workers' lookup walks a list once for every chat on the
+ * page.
  */
 import { afterEach, beforeAll, describe, expect, it } from 'vitest'
 import fs from 'node:fs'
@@ -45,8 +45,8 @@ describe('readKept (useTaskListSelect)', () => {
   })
 })
 
-describe('workersWorkingOf on the user\'s list', () => {
-  /** His list's size, every element read counted. */
+describe('workersWorkingOf on a large list', () => {
+  /** A list of n tasks, every element read counted. */
   function counted(n: number) {
     const tasks: Task[] = []
     for (let i = 0; i < n; i++) tasks.push(row(`t${i}`, i < 7 ? { session_id: `sid-${i}` } : { parent_task_id: `t${i % 7}`, user_status: { state: i % 3 ? 'working' : 'waiting' } as never }))
@@ -61,7 +61,7 @@ describe('workersWorkingOf on the user\'s list', () => {
     // Seven chats open, each asking on twenty draws.
     for (let draw = 0; draw < 20; draw++) for (let chat = 0; chat < 7; chat++) answers.push(workersWorkingOf(tasks, `sid-${chat}`).length)
     // A few walks of the list for the page (the session owners, the store's subtask index), not two
-    // for every chat on every draw (140 walks here before).
+    // for every chat on every draw.
     expect(reads()).toBeLessThanOrEqual(6 * 8_856)
     expect(answers.slice(0, 7).every((n) => n > 800)).toBe(true)
   })

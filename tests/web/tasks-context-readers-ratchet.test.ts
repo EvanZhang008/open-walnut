@@ -5,9 +5,9 @@
  * which changes on every task write: every reader draws again for a status write of a task it does
  * not show. A component that shows one row reads it with `useStoreTask` (drawn only when that row
  * changes); a hook or panel that only WRITES reads `useTaskStoreActions` (never redrawn by the
- * rows). 2026-11-20: the Org threads hook took the full context for `predictStatus`, and the open
- * chat it is mounted in (SessionPanelBody) drew once per agent status write
- * (tests/e2e/browser/app-responsiveness-budget.spec.ts:215 caught it on main).
+ * rows). The Org threads hook needs only `predictStatus`: with the full context, the open chat it
+ * is mounted in (SessionPanelBody) would draw once per agent status write
+ * (tests/e2e/browser/app-responsiveness-budget.spec.ts:215 covers it).
  *
  * The list below is every reader today. A new one fails until it is listed here with why it
  * needs the rows themselves; one that stops reading the context is removed. The count only falls.
@@ -44,7 +44,7 @@ const READERS = new Set([
   'undo/TaskUndoContext.tsx',
 ])
 
-/** Hooks an open chat keeps mounted: they never take the full context (the incident). */
+/** Hooks an open chat keeps mounted: they never take the full context, or the chat redraws on every task write. */
 const NEVER = ['components/org/useOrgThreads.ts', 'components/board/kanban/useKanbanWrites.ts', 'components/sessions/SessionPanel.tsx']
 
 function sourceFiles(dir: string): string[] {
@@ -97,9 +97,9 @@ describe('who reads the whole task store context', () => {
  * every task write anywhere, even under the list Home holds while it is away (React 19 schedules
  * each reader of a context whose outer provider changed past an inner provider of the same context:
  * react-dom propagateParentContextChanges; tests/web/home-away-holds-tasks.test.ts shows it).
- * 2026-12-11, his data under live traffic: the Leader, worker and PR pills, the status control and
- * the Watch mark read the whole list on every row, and each Leader pill's closed adopt flyout
- * indexed all of it, for every task write on the page.
+ * This covers the Leader, worker and PR pills, the status control and the Watch mark: a whole list
+ * read in any of them runs on every row, and a Leader pill's closed adopt flyout that reads it
+ * indexes all of it, for every task write on the page.
  *
  * Found from the source: every module the task list (TodoPanel.tsx) imports, followed through its
  * imports. A reader there fails unless it is named here with why it is not drawn per row.

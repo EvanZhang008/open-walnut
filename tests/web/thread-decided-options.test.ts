@@ -1,8 +1,8 @@
 /**
- * A decision he answered stays on its card as he answered it (web/src/components/org/thread-decided.ts), its options
- * with it, whichever item holds it: a letter, a Board choice (2026-12-24: once the next question came, their options
- * went and left an empty grey box, and came back 62 px tall when he picked on it). The thread's own options keep the
- * same rule in ThreadOptions. Real React on a DOM; invented garden words.
+ * An answered decision stays on its card as it was answered (web/src/components/org/thread-decided.ts), its options
+ * with it, whichever item holds it: a letter or a Board choice. The options must stay drawn when the next question
+ * comes, or the card shows an empty box and changes height on a pick. The thread's own options keep the same rule
+ * in ThreadOptions. Real React on a DOM; invented garden words.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { parseHTML } from 'linkedom'
@@ -70,7 +70,7 @@ describe('the options of a decision he made, on a card drawn anew', () => {
   })
 })
 
-// 2026-12-29: a letter's card said its question as the title and again under it; and a likeness test on that hid "March 5" under a title of March 3.
+// A card must not repeat its title as the question under it. Only exact text counts as a repeat: a likeness test would hide "March 5" under a title of March 3.
 describe('the question of a decision he answered, under the title of its card', () => {
   const said = async (title: string, decided: string, text: string) => {
     const chose = { options: [{ label: 'Yes' }, { label: 'No' }], pick: 'Yes' }
@@ -112,7 +112,7 @@ describe('a pick he can still change', () => {
     await draw({ ...chose, pick: 'Lay bark' }, send)
     expect(options()).toEqual([{ label: 'Lay gravel', off: true, chosen: false }, { label: 'Lay bark', off: true, chosen: true }])
   })
-  // The review's probe (2026-12-27): bark on its way, he pressed slate; slate looked pressable, did nothing and said nothing.
+  // A press made while an earlier change is still being sent must be queued and marked: an option that looks pressable may not ignore a press silently.
   it('two quick changes: his last press is marked at once, stays marked as the first is filed, and is the one that goes last', async () => {
     const three = { ...chose, options: [...chose.options, { label: 'Lay slate' }] }
     const sent: string[] = [], done: Array<(ok: boolean) => void> = []

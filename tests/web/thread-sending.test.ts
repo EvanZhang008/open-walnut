@@ -1,8 +1,8 @@
 /**
- * His reply's line on the card's field (web/src/components/org/thread-sending.tsx), review r1 of QA
- * round 2 (2026-12-20), finding 2: the line is never left standing. It shows from his Send ("Sending"),
- * says "Sent" once the send is taken, and ends at the card's first update after that, at once when the
- * thread already holds his words, when the card's stay ends, and at a failure. Under the one-card
+ * The reply's line on the card's field (web/src/components/org/thread-sending.tsx): the line is never
+ * left standing. It shows from Send ("Sending"), says "Sent" once the send is taken, and ends at the
+ * card's first update after that, at once when the thread already holds the sent words, when the
+ * card's stay ends, and at a failure. Under the one-card
  * switch only. A send that answers a decision starts none (the card field asks for it only without a
  * decision: read from its source). Real React on a DOM; invented garden words.
  */
@@ -44,7 +44,7 @@ const draw = async (t: typeof T0, staying = false, held?: boolean) => { await ac
 const seen = () => ({ text: api.text, mark: api.mark })
 
 beforeEach(() => {
-  // Each case has a thread of its own: what he sent is kept by thread.
+  // Each case has a thread of its own: sent words are kept by thread.
   const id = `th-0c1d2e3f${String(++no).padStart(4, '0')}`
   T0 = { ...T0, id }; stored = { ...stored, id }
   const host = document.createElement('div')
@@ -67,7 +67,7 @@ describe('the line of his reply on its way ends; it is never left standing', () 
     // Drawn again with the same thread: still there.
     await draw({ ...T0, messages: [...T0.messages] })
     expect(seen().mark).toBe('Sent')
-    // The server's words changed (not his words: rewritten): the line ends all the same.
+    // The server's words differ from the sent ones (rewritten): the line ends all the same.
     await draw({ ...T0, updatedAt: '2026-12-20T10:01:00.000Z', messages: [...T0.messages, { id: 'tm-0c1d2e3f5a02', text: 'Add a barrow of leaves.' }] })
     expect(seen()).toEqual({ text: null, mark: null })
   })
@@ -87,8 +87,8 @@ describe('the line of his reply on its way ends; it is never left standing', () 
     await draw(T0, false)
     expect(seen()).toEqual({ text: null, mark: null })
   })
-  // 2026-12-24: on a card with one more answer unread only the answered box greys, the card is drawn live, and the line went
-  // at the first news with his words a new box: every card below went 117 px down.
+  // On a card with one more answer unread only the answered box greys and the card is drawn live. The line must not end at
+  // the first news there: the sent words would become a new box and push every card below down.
   it('their one place on a card he greyed a part of: it stands while their box is left out, and ends as that box says more, or with the stay', async () => {
     const send = async () => {
       await draw(T0, false, false)
@@ -110,7 +110,7 @@ describe('the line of his reply on its way ends; it is never left standing', () 
     expect(withoutPlaced(stored as never, [place], new Set([place]))).toBe(stored)
     await draw({ ...stored, updatedAt: '2026-12-20T10:02:00.000Z' }, false, true)
     expect([seen().text, api.places]).toEqual([null, []])
-    // His Clear all: the greyed part is let go, and the words are a box of the card.
+    // Clear all: the greyed part is let go, and the words are a box of the card.
     for (const t of [T0, stored]) t.id += 'b'
     const { drawn } = await send()
     await draw(drawn, false, false)
@@ -122,7 +122,7 @@ describe('the line of his reply on its way ends; it is never left standing', () 
     await act(async () => { api.failed(sent) })
     expect(api.places).toEqual([])
   })
-  // 2026-12-24: two questions in a row on a card that held its place, and only the second was left on it.
+  // A second send on a card that holds its place must not replace the line of the first: each has its own.
   it('two sends in a row on a card that holds its place: both stand, each till the card draws it; a failed one goes alone', async () => {
     const SECOND = 'And who turns the heap?'
     await draw(T0, true)
@@ -138,7 +138,7 @@ describe('the line of his reply on its way ends; it is never left standing', () 
     await draw(stored, false)
     expect(both()).toEqual([])
   })
-  // The field is his while a send is on its way, so he can send the next before the first is answered: each settles alone.
+  // The field stays usable while a send is on its way, so the next can go before the first is answered: each settles alone.
   for (const [first, then] of [['A', 'B'], ['B', 'A']] as const) for (const failed of ['', 'A', 'B'] as const) {
     it(`two sends on their way at once, ${first} answered before ${then}${failed ? `, ${failed} not taken` : ''}: each line says what became of its own words`, async () => {
       await draw(T0, true)
@@ -153,8 +153,8 @@ describe('the line of his reply on its way ends; it is never left standing', () 
       expect(lines()).toEqual(Object.fromEntries(['A', 'B'].filter((w) => w !== failed).map((w) => [w, 'Sent'])))
     })
   }
-  // 2026-12-24: his follow-up on a card he had greyed with Acknowledge was nowhere on it till his Clear all.
-  // The greyed card is drawn as at his press, so its update brings no words of his: the line is their one place.
+  // A follow-up on a card greyed with Acknowledge must stay visible until Clear all.
+  // The greyed card is drawn as at the press, so its update brings none of the sent words: the line is their one place.
   it('on a card that holds its place the line stays through an update that brings none of his words', async () => {
     await draw(T0, true)
     await act(async () => { sent = api.begin(WORDS) })
@@ -171,7 +171,7 @@ describe('the line of his reply on its way ends; it is never left standing', () 
     await draw(stored, true)
     expect(seen()).toEqual({ text: null, mark: null })
   })
-  // The class: every way the line can end names where his words are then. A new way to end it joins this list.
+  // The class: every way the line can end names where the sent words are then. A new way to end it joins this list.
   it('every end of the line is one of the known ones: a failure, the stay\'s end, or his words drawn by the card', () => {
     const src = fs.readFileSync('web/src/components/org/thread-sending.tsx', 'utf8')
     const ends = src.match(/set\(\[\]\)|set\(\(all\) => all\.(?:filter|flatMap)\(/g) ?? []
@@ -200,7 +200,7 @@ describe('the line of his reply on its way ends; it is never left standing', () 
     expect(src).toMatch(/if \(ok\) reply\.taken\(sent\); else reply\.failed\(sent\);/)
     expect(src).toMatch(/catch \(e\) \{ foot\.failed\(asMessage\); reply\.failed\(sent\); throw e; \}/)
     // In the note's one slot, never a row of its own above the field.
-    // His reply first while the field is empty (it still counts his words as his until the send settles), then where new words go.
+    // The reply first while the field is empty (it still counts the sent words as its own until the send settles), then where new words go.
     expect(src).toMatch(/note=\{\(goneLine \? \{ text: goneLine \} : null\) \?\? noteOf\(\[\.\.\.foot\.far, \.\.\.reply\.lines\]\) \?\? \(line \? \{ text: line \} : room\)\}/)
     // Nothing to say: the slot's room, hidden, never no slot (the first word moves nothing below).
     expect(src).toMatch(/const room = \{ text: [^\n]*hidden: true \};/)

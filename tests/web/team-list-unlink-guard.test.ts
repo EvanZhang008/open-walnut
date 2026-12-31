@@ -2,12 +2,12 @@
  * Wherever a task is drawn with its leader or its workers, the way out of the team is there too,
  * shown at rest.
  *
- * On 2026-12-01 a worker's Team list of 37 rows had no unlink at all. The icon must be plain to see
- * on the task's own row and on its leader's row, so the worker can be unlinked from either.
- * The leader's list had the icon, drawn at 45 % of the muted grey until the row was pointed at.
- * Decided 2026-12-02: every place that shows a team in a worker's or a leader's context can unlink
- * (the workers line under a session's chat, every row of a worker's list, a task's details); the
- * Org page's list stays minimal.
+ * The icon must be plain to see on the task's own row and on its leader's row, so the worker can be
+ * unlinked from either. An icon faded until the row is pointed at is easy to miss, so it is never
+ * dimmed at rest.
+ * Every place that shows a team in a worker's or a leader's context can unlink (the workers line
+ * under a session's chat, every row of a worker's list, a task's details); the Org page's list
+ * stays minimal.
  *
  * This fails when:
  *  - a source under web/src reads a team (a task's leader or its workers) and is in none of the
@@ -61,14 +61,14 @@ const NOT_A_TEAM: Record<string, string> = {
   'web/src/components/board/kanban/KanbanCardEditor.tsx': "looks up a card's owner while its title is edited",
   'web/src/components/tasks/DisplaySections.tsx': "the Display menu's switch for folding workers under their leader",
 }
-/** Draws a team with no key on its rows yet: a surface whose rows the user designed himself, so a
- *  key there is his pick (put to the lead, 2026-12-02). Each row opens its task, where the pills are. */
+/** Draws a team with no key on its rows yet: a surface whose rows have a fixed, compact layout with
+ *  no place for the key. Each row opens its task, where the pills are. */
 const NO_KEY_YET: Record<string, string> = {
-  'web/src/components/tasks/WorkerFoldTree.tsx': "the folded team under a leader's row: each line keeps the one control the user picked (2026-11-11); the row above it carries the Leader pill and the menu",
+  'web/src/components/tasks/WorkerFoldTree.tsx': "the folded team under a leader's row: each line keeps to one control so it stays compact; the row above it carries the Leader pill and the menu",
   'web/src/components/board/TaskBoardPane.tsx': "a leader's Board (Status, Cards, Page): a row or a card opens its task; a card's details end each open subtask in the key",
 }
-/** The Org page: its list of a team stays minimal (the user, 2026-11-22 to 11-25: avatar, name, a
- *  red dot; nothing else on a row), so the lead's ruling of 2026-12-02 leaves it without the key. */
+/** The Org page: its list of a team stays minimal (avatar, name, a red dot; nothing else on a row),
+ *  so it goes without the key. */
 const ORG_PAGE = 'web/src/components/org/'
 
 function sources(dir: string, ext: string): string[] {
@@ -210,7 +210,7 @@ describe('every team drawn in a page carries the way out, shown at rest', () => 
     expect(menuHoldsWayOut('store.reparentTask(task.id, null)')).toBe(true)
     expect(menuHoldsWayOut('store.reparentTask(task.id, leader.id)')).toBe(false)
     expect(menuHoldsWayOut('// onUnparent\nconst x = 1')).toBe(false)
-    // The rule the leader's list had before.
+    // A key dimmed at rest, shown only on hover, or hidden outright.
     expect(hiddenAtRest('x.css', `.${KEY} { color: var(--fg-muted); opacity: 0.45; }`)).toHaveLength(1)
     expect(hiddenAtRest('x.css', `.leader-sub-item:hover .${KEY} { opacity: 1; }`)).toHaveLength(1)
     expect(hiddenAtRest('x.css', `.${KEY} { visibility: hidden; }`)).toHaveLength(1)

@@ -1,10 +1,9 @@
 /**
- * A card open in his list when its answer is on its way stays open (threads_fold_by_state with
+ * A card open in the list when its answer is on its way stays open (threads_fold_by_state with
  * threads_card_stream; web/src/components/org/thread-fold.tsx useThreadFold,
- * thread-fold-default.ts inTurn, asked by the one fold itself). 2026-12-11, measured on a deployed build: a thread its node opened
- * (answered, no message of his) stood open; he followed it up, the stored card turned Working and the
- * live head read working too, so the rule's default for Working folded it to its one line for 12.5 s
- * while its words were written, and the card below moved up 421 px.
+ * thread-fold-default.ts inTurn, asked by the one fold itself). A follow-up on an open, answered thread
+ * turns the stored card Working and the live head reads working too. The rule's default for Working
+ * alone would fold the card to its one line while its words are written, and move the card below up.
  *
  * The class: the word's default fold, applied again when the turn that answers the card changes its
  * word. The one fold every card kind folds through asks whether the card's answer is on its way (the
@@ -12,14 +11,14 @@
  *
  * Fails when:
  *  - a card drawn open before the turn is folded by its word's default during the turn, or after it
- *    while its word stays the turn's (kept as his Show is kept, until the card changes its word);
- *  - a card its word folded stays one line while the reply to a message of his is written on it, or
- *    folds under him at its end rather than at his press on it or its word's next change;
- *  - a folded card opens for its session's own writing, no message of his waiting on it;
- *  - his own fold in the turn or before it does not hold, or words of his waiting in a held card fold with it;
+ *    while its word stays the turn's (kept as a pressed Show is kept, until the card changes its word);
+ *  - a card its word folded stays one line while the reply to a user message is written on it, or
+ *    folds by itself at its end rather than at a press on it or its word's next change;
+ *  - a folded card opens for its session's own writing, no user message waiting on it;
+ *  - a manual fold in the turn or before it does not hold, or user words waiting in a held card fold with it;
  *  - with no turn, a word change no longer brings the default back (today's rule);
- *  - a card in a turn leaves the group it was drawn in (his filed follow-up made it Working, a
- *    folded group: it left his sight for the whole write), or one not in a turn is held (keepTurnGroups);
+ *  - a card in a turn leaves the group it was drawn in (a filed follow-up makes it Working, a
+ *    folded group, which would hide it for the whole write), or one not in a turn is held (keepTurnGroups);
  *  - an open card folds at the swap when the answer ends in a word that starts folded (Waiting with an
  *    unread reply, Acknowledged, Done), or the hold hangs on whether his message filed or "running"
  *    came first (2026-12-12 review F1, F2), or is kept over a reload as if it were his Show;
@@ -421,7 +420,7 @@ describe('the head\'s latest line keeps its room past the turn, until his next i
     expect((await at(WORKING, false, asked)).room).toBe(false)
   })
 
-  it('his message waiting with no turn running keeps no room (the room is the turn\'s, as the groups read it)', async () => {
+  it('a user message waiting with no turn running keeps no room (the room is the turn\'s, as the groups read it)', async () => {
     page.flags = STREAM_ON
     await at(READ, false)
     expect((await at(WORKING, false, asked)).room).toBe(false)
@@ -429,11 +428,11 @@ describe('the head\'s latest line keeps its room past the turn, until his next i
 })
 
 describe('the room keeps a latest line the head drew before the turn, and only that', () => {
-  it('a head with no latest line of its own gains none at his press, in the turn or past it (2026-12-12: 21 px above the decision box he typed in)', async () => {
+  it('a head with no latest line of its own gains none at a press, in the turn or past it (an added line would shift the decision box below it)', async () => {
     page.flags = STREAM_ON
     const w = liveWords()
     await at(READ, false, card, false)
-    // His message filed while the session runs: the turn, before any word of it.
+    // A user message filed while the session runs: the turn, before any word of it.
     page.running = true
     expect((await at(WORKING, false, asked, false)).room).toBe(false)
     await w.writing()
