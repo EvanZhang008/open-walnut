@@ -11,7 +11,8 @@
  */
 import fs from 'node:fs'
 import { argvNamesSession, clearTurnRetryStreak } from './daemon-core.js'
-import { LEFTOVER_STOP_BUDGET_MS, leftoverOf, parsePgid, type createDaemonLeftoverGroup } from './daemon-leftover-group.js'
+import { startedAfterStop } from './daemon-cron-supervision.js'
+import { LEFTOVER_STOP_BUDGET_MS, cliStartMs, hostBootTimeSec, leftoverOf, parsePgid, type createDaemonLeftoverGroup } from './daemon-leftover-group.js'
 import type { createCliArgvFiles } from './cli-argv-files-core.js'
 import type { SessionData, SessionGate, DaemonCronRuntime } from './daemon-session-types.js'
 import type { DaemonLog, DaemonReplies } from './daemon-module-deps.js'
@@ -156,10 +157,62 @@ export function createDaemonSessionStop<W extends object>(deps: DaemonSessionSto
         return stopSessionProcess(ws, id, sid, {}, arrivedAt)
       })
     }
+    const stopId = cmd.reason === 'maintenance' ? undefined : cmd.stopRequestId as string | undefined
+    // A stop this host recorded before, asked again (the server that was away sends the one its companion
+    // made here): it ends what ran when it was asked, once. Judged inside the gate, so a start queued
+    // before it lands first and counts. What was started since is not this stop's: nothing changes then,
+    // neither the stop version (a start waiting behind would be superseded) nor supervision nor the fence.
+    if (stopId && cronRuntime()?.get(sid)?.stopRequestId === stopId) {
+      return sessionStartGate.run(sid, async () => {
+        const since = await sinceThatStop(sid)
+        if (since) {
+          logMsg('info', 'cmdStop: this stop was carried out here before; what was started since is left alone', { sid, stopRequestId: stopId, ...since })
+          return sendOk(ws, id, { stopped: true, noop: true, reason: 'stop_already_done', ...since })
+        }
+        sessionStopVersions.set(sid, (sessionStopVersions.get(sid) ?? 0) + 1)
+        await cronRuntime()!.disable(sid, stopId)
+        await noteStopFound(sid, stopId)
+        return stopSessionProcess(ws, id, sid, {}, arrivedAt)
+      })
+    }
     // Invalidate any in-flight recovery first, then wait on persistence and the process gate; do not wait for the recovery to finish before recording the stop.
     sessionStopVersions.set(sid, (sessionStopVersions.get(sid) ?? 0) + 1)
-    if (cronRuntime() && cmd.reason !== 'maintenance') await cronRuntime()!.disable(sid, cmd.stopRequestId as string | undefined)
-    return sessionStartGate.run(sid, () => stopSessionProcess(ws, id, sid, {}, arrivedAt))
+    if (cronRuntime() && cmd.reason !== 'maintenance') await cronRuntime()!.disable(sid, stopId)
+    return sessionStartGate.run(sid, async () => {
+      if (stopId) await noteStopFound(sid, stopId)
+      return stopSessionProcess(ws, id, sid, {}, arrivedAt)
+    })
+  }
+
+  /**
+   * Beside the fence of the stop about to be carried out: the process it found, by which the same stop
+   * asked again knows its own (sinceThatStop). Not noted when something runs that the registry does not
+   * hold. Never fails the stop: without it, that stop is judged by its time.
+   */
+  async function noteStopFound(sid: string, stopRequestId: string): Promise<void> {
+    const session = sessions.get(sid)
+    if (!session?.pid && holdsLiveProcess(sid)) return
+    const found = session?.pid ? { pid: session.pid, startTime: session.startTime, ...(session.bootId ? { bootId: session.bootId } : {}) } : null
+    try { await cronRuntime()?.noteStopFound(sid, stopRequestId, found) } catch (error) {
+      logMsg('warn', 'cmdStop: what this stop found could not be noted; asked again it is judged by its time', { sid, stopRequestId, error: String(error) })
+    }
+  }
+
+  /**
+   * What became of `sid` since the stop its fence names was carried out here, or null when that stop may
+   * still have to end something (its first try failed, or what runs is not in the registry).
+   * `running`: a process started since is at work now.
+   */
+  async function sinceThatStop(sid: string): Promise<{ running: boolean; pid?: number } | null> {
+    const session = sessions.get(sid)
+    if (session?.state !== 'running' && !holdsLiveProcess(sid)) return { running: false }
+    const record = cronRuntime()?.get(sid)
+    if (!session?.pid || !record) return null
+    const exact = typeof session.spawnTs === 'number'
+    const startedAt = cliStartMs(session.spawnTs, session.startTime, exact ? null : await hostBootTimeSec())
+    if (!startedAfterStop(record, { pid: session.pid, startTime: session.startTime, bootId: session.bootId, startedAt, exact })) return null
+    const running = session.state === 'running' && holdsLiveProcess(sid)
+    return running ? { running, pid: session.pid } : { running }
   }
 
   /**

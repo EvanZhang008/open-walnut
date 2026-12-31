@@ -12,12 +12,21 @@ const SID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const LOAD_AT_ONCE = 32
 const STATES = new Set(['watching', 'restarting', 'checking', 'disabled', 'inactive', 'blocked'])
 
+function isStopFound(value: NonNullable<CronSupervisionRecord['stopFound']> | null): boolean {
+  if (!value || typeof value.stop !== 'string') return false
+  const found = value.process
+  return found === null || (!!found && Number.isSafeInteger(found.pid) && found.pid > 1
+    && (found.startTime === null || typeof found.startTime === 'string')
+    && (found.bootId === undefined || typeof found.bootId === 'string'))
+}
+
 function isRecord(value: unknown, sid: string): value is CronSupervisionRecord {
   if (!value || typeof value !== 'object') return false
   const r = value as CronSupervisionRecord
   if (r.sid !== sid || !Number.isSafeInteger(r.generation) || r.generation < 1
     || (r.stopRequestId !== undefined && (typeof r.stopRequestId !== 'string' || !SID.test(r.stopRequestId)))
     || (r.stopRecordedAt !== undefined && !Number.isFinite(r.stopRecordedAt))
+    || (r.stopFound !== undefined && !isStopFound(r.stopFound))
     || typeof r.enabled !== 'boolean' || !STATES.has(r.state)
     || !Array.isArray(r.attempts) || r.attempts.some((v) => !Number.isFinite(v))
     || !(r.retryAt === null || Number.isFinite(r.retryAt))
