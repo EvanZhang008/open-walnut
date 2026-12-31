@@ -5,13 +5,14 @@ import { createMockConstants } from '../../helpers/mock-constants.js'
 vi.mock('../../../src/constants.js', () => createMockConstants('unheard-failed-turn'))
 const took = vi.hoisted(() => ({ endpoint: [] as string[], retry: [] as Array<string | null> }))
 vi.mock('../../../src/core/sessions/endpoint-wait.js', async (orig) => ({
-  ...await orig<object>(), getEndpointWaiter: () => ({ takeUnheard: async (_s: string, t: string) => { took.endpoint.push(t) } }),
+  ...await orig<object>(), getEndpointWaiter: () => ({ takeUnheard: async (_s: string, end: { result: string }) => { const mine = endpointWaitTakes(end as never); if (mine) took.endpoint.push(end.result); return mine } }),
 }))
 vi.mock('../../../src/core/session-auto-continue.js', async (orig) => ({
   ...await orig<object>(), getSessionAutoContinue: () => ({ takeUnheard: (_s: string, _t: string, t: string | null) => { took.retry.push(t) } }),
 }))
 
 import { continueUnheardFailure } from '../../../src/core/sessions/unheard-failed-turn.js'
+import { endpointWaitTakes } from '../../../src/core/sessions/endpoint-wait-takes.js'
 import { SessionAutoContinue } from '../../../src/core/session-auto-continue.js'
 import type { SessionRecord } from '../../../src/core/types.js'
 import type { SessionSnapshot } from '../../../src/providers/daemon-fold.js'
@@ -39,6 +40,17 @@ describe('a turn that failed unheard, its process alive', () => {
     await run(REFUSED, row(), fold({ lastResult: { isError: false, endOffset: 90 } }))
     await run(REFUSED, row(), fold({ turnActive: true }))
     await run(null)
+    expect(took).toEqual({ endpoint: [], retry: [] })
+  })
+  it('is left alone when that error was heard before: a message was just sent, or its pod went back', async () => {
+    await run(REFUSED, row({ consumedOffset: 90 })); await run('Request timed out', row({ consumedOffset: 95 }))
+    await run(REFUSED, row({ consumedOffset: 0, streamEpoch: 'rewound:s1:1' }))
+    expect(took).toEqual({ endpoint: [], retry: [] })
+    await run(REFUSED, row({ consumedOffset: 89 }))
+    expect(took.endpoint).toEqual([REFUSED])
+  })
+  it('is not retried on a clock while its background work goes on, as when heard', async () => {
+    await run('Request timed out', row(), fold({ gatingBgCount: 1 })); await run(new Error('no answer'), row(), fold({ teamActive: true }))
     expect(took).toEqual({ endpoint: [], retry: [] })
   })
   it('the retry on a clock keeps its own rule: an error only the user can clear is not tried', () => {

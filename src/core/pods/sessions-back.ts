@@ -78,11 +78,18 @@ async function missingRows(pod: string, sid: string, since: number): Promise<Sen
 /**
  * The sessions at work on it as it was lost: some are written down as out of reach by the time that is known,
  * and one whose turn waits for its model endpoint (sessions/endpoint-wait.ts) is at work too. Nothing else
- * brings its pod back: that wait only looks at a machine that is there.
+ * brings its pod back: that wait only looks at a machine that is there. Not one that waits for an update of
+ * Claude Code (a new pod does not bring it), nor one stopped or closed since (its wait ends at its next look).
  */
 export async function sessionsAtWork(pod: string): Promise<string[]> {
   const { listSessionsWhere } = await import('../session-tracker.js')
-  return (await listSessionsWhere((s) => s.host === pod && !s.archived && (s.process_status === 'running' || (s.process_status === 'error' && s.status_reason === 'remote_unreachable') || s.endpointWait?.state === 'waiting' || s.endpointWait?.state === 'resumed'))).map((s) => s.claudeSessionId)
+  const inTurn = (s: SessionRecord) => s.process_status === 'running' || (s.process_status === 'error' && s.status_reason === 'remote_unreachable')
+  const waits = (s: SessionRecord) => (s.endpointWait?.state === 'waiting' || s.endpointWait?.state === 'resumed') && s.endpointWait.cause !== 'outdated'
+  const out: string[] = []
+  for (const s of await listSessionsWhere((r) => r.host === pod && !r.archived && (inTurn(r) || waits(r)))) {
+    if (inTurn(s) || !await (await import('../sessions/endpoint-wait.js')).sessionWaitHoldsOff(s)) out.push(s.claudeSessionId)
+  }
+  return out
 }
 
 /**
@@ -93,7 +100,7 @@ export async function sessionsAtWork(pod: string): Promise<string[]> {
 export async function endedWithPod(taskId: string, sids: readonly string[], forGood?: string): Promise<void> {
   const { updateSessionRecord } = await import('../session-tracker.js')
   for (const sid of sids) try {
-    await updateSessionRecord(sid, { status_changed_by: 'system', last_status_change: new Date().toISOString(), ...(forGood ? { process_status: 'error', status_reason: 'process_exited_no_result', errorMessage: forGood } : { process_status: 'stopped', status_reason: 'expected_teardown' }) })
+    await updateSessionRecord(sid, { status_changed_by: 'system', last_status_change: new Date().toISOString(), ...(forGood ? { process_status: 'error', status_reason: 'process_exited_no_result', errorMessage: forGood, endpointWait: undefined } : { process_status: 'stopped', status_reason: 'expected_teardown' }) })
     if (forGood) await (await import('../phase.js')).handBackTaskOnSessionEnd(taskId, sid, 'pods:lost')
   } catch (err) { log.session.warn('pods: a session\'s record does not say yet that its pod was lost', { sessionId: sid, error: String(err) }) }
 }
@@ -126,7 +133,7 @@ async function bringBack(pod: string, o: WentBack, s: SessionRecord): Promise<vo
   const since = Date.parse(o.since ?? '') || Date.parse(o.at) - UNKNOWN_MS
   // Nothing of it is in the pod: there is no conversation to go on with.
   if (o.since && s.taskId && Date.parse(s.startedAt ?? '') > since) return endedWithPod(s.taskId, [sid], 'Its machine was lost before anything of this conversation was kept.')
-  const { updateSessionRecord } = await import('../session-tracker.js')
+  const { getSessionByClaudeId, updateSessionRecord } = await import('../session-tracker.js')
   const { enqueueMessage, getQueue, placeAsFirstQueued } = await import('../session-message-queue.js')
   const { buildWalnutMessage } = await import('../peers/walnut-message-tag.js')
   const { frameForSource } = await import('../sessions/send-frame.js')
@@ -144,6 +151,9 @@ async function bringBack(pod: string, o: WentBack, s: SessionRecord): Promise<vo
   if (atWork || waits.length) {
     const id = `qm-pod-back-${sid}-${Date.parse(o.at)}`
     await enqueueMessage(sid, frameForSource(body, 'pod-back'), { id, onceById: true, sentBy: 'agent', source: 'pod-back' })
+    // Restart recovery may have taken the same loss on as the pod linked: this message is the one that carries it on.
+    const loss = (await getSessionByClaudeId(sid))?.restartLoss
+    if (atWork && loss?.state === 'queued' && loss.cause !== 'start_died') await updateSessionRecord(sid, { restartLoss: { ...loss, state: 'skipped', reason: 'told as its pod came back', told: true } })
     // Its CLI took them once, and that is remembered here by the line's id: sent again they would pass for read.
     const { forgetLineState } = await import('../../providers/line-consumption.js')
     for (const m of missing) if (m.lineUuid) forgetLineState(sid, m.lineUuid)

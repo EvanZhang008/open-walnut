@@ -591,7 +591,7 @@ cut, not finished (`src/core/sessions/unheard-failed-turn.ts`):
   once it answers (`endpoint-wait.ts`), as when the error is heard;
 - a session that already waits for its endpoint as its pod is lost counts as at work, so its pod is made again;
 - an error only the user can clear (a sign-in, a refusal), a turn someone stopped and one that finished stay as
-  they are. Not covered: Codex and the other ACP engines, whose journal does not hold the error's words.
+  they are; one whose words cannot be read is tried once. Not covered: Codex and the other ACP engines, whose journal does not hold the error's words.
 
 Not covered: a session its own host runs (the experiment `host_runs_sessions`), whose queue is in the pod.
 

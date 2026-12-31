@@ -74,6 +74,7 @@ import {
   resumePriority,
 } from './sessions/restart-loss.js'
 import { log } from '../logging/index.js'
+import { endedOnError } from './sessions/unheard-failed-turn.js'
 import { hasUnreadFirstLine, setStartDeathHandler } from './sessions/start-recovery.js'
 import type { TurnRetrier } from './sessions/turn-run.js'
 import { clause } from '../utils/format.js'
@@ -619,7 +620,7 @@ export class SessionAutoRecover {
         process_status: (fallbackInFlight ? 'running' : before.status) as SessionRecord['process_status'],
         pendingPermission: before.permission ? { requestId: 'before-loss', receivedAt: '' } : undefined,
       })
-    const turnError = snap ? await this.deps.cutTurnError(record, snap) : null
+    const turnError = snap && endedOnError(snap) ? await this.deps.cutTurnError(record, snap) : null
     if (turnError) facts.turnError = turnError
     const task = await this.deps.getTask(taskId)
     // A start whose hand-back the error edge wrote before this took it on (the edge

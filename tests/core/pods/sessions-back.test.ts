@@ -116,12 +116,23 @@ describe('a pod that went back to an earlier state', () => {
     const wait = (state: string) => ({ process_status: 'error', status_reason: 'snapshot_projection', endpointWait: { state } })
     for (const [row, at] of [
       [{ process_status: 'running' }, true], [{ process_status: 'error', status_reason: 'remote_unreachable' }, true],
-      [wait('waiting'), true], [wait('resumed'), true], [wait('gave_up'), false],
+      [wait('waiting'), true], [wait('resumed'), true], [wait('gave_up'), false], [{ ...wait('waiting'), endpointWait: { state: 'waiting', cause: 'outdated' } }, false],
+      [{ ...wait('waiting'), personStop: { id: 'p', at: ago(0), by: 'person', how: 'turn' } }, false],
       [{ process_status: 'error', status_reason: 'api_error' }, false], [{ process_status: 'idle' }, false], [{ ...wait('waiting'), archived: true }, false],
     ] as const) {
       w.record = { claudeSessionId: S, host: 'pod-t1', ...row }
       expect(await sessionsAtWork('pod-t1'), JSON.stringify(row)).toEqual(at ? [S] : [])
     }
+  })
+  it('a resume restart recovery queued for the same loss is dropped: one message carries it on', async () => {
+    w.record.restartLoss = { state: 'queued', cause: 'host_restart', at: ago(1), lost: ['turn'] }
+    await back()
+    expect(await queued()).toEqual([NOTICE]); expect(w.record.restartLoss).toMatchObject({ state: 'skipped', told: true })
+  })
+  it('lost for good, its open wait ends with it', async () => {
+    w.record.startedAt = ago(0.5); w.record.endpointWait = { state: 'waiting' }
+    await back()
+    expect(w.record.endpointWait).toBeUndefined()
   })
   it('nothing is kept of a session on another machine', async () => {
     w.record.host = 'devbox'; await deliver('a')

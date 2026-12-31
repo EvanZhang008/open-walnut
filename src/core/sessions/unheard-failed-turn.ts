@@ -15,6 +15,7 @@
  */
 import type { SessionSnapshot } from '../../providers/daemon-fold.js'
 import { classifyTurnError, parseTurnErrorLine } from '../../providers/daemon-core.js'
+import { sameStreamEpoch } from '../../providers/stream-epoch-core.js'
 import type { SessionRecord } from '../types.js'
 import { log } from '../../logging/index.js'
 
@@ -29,6 +30,18 @@ type Fold = Pick<SessionSnapshot, 'turnActive' | 'lastResult'>
 /** The last turn is over, and it ended on an error. */
 export function endedOnError(snap: Fold): boolean {
   return !snap.turnActive && snap.lastResult?.isError === true
+}
+
+/**
+ * That end is past what this server read of the stream: it was not heard as it happened. A row that reads
+ * running over an older failed turn (a message was just sent, its line not there yet) is a new turn, and
+ * that error had its answer. A pod taken back to an earlier state starts its count anew ('rewound:'), and
+ * its sessions are told to carry on there (pods/sessions-back.ts).
+ */
+export function endedUnheard(record: Pick<SessionRecord, 'consumedOffset' | 'streamEpoch'>, snap: Pick<SessionSnapshot, 'lastResult' | 'streamEpoch'>): boolean {
+  if (record.streamEpoch?.startsWith('rewound:')) return false
+  const otherFile = !!record.streamEpoch && !!snap.streamEpoch && !sameStreamEpoch(record.streamEpoch, snap.streamEpoch)
+  return otherFile || (snap.lastResult?.endOffset ?? 0) > (record.consumedOffset ?? 0)
 }
 
 /** The error's own words, from the result line the fold points at. null: that line holds none. Throws when it cannot be read. */
@@ -75,28 +88,28 @@ export async function cutTurnError(record: SessionRecord, snap: Fold, read: type
  * For a live process whose record still read running (or out of reach): open the wait that takes this
  * error, before the end is written, so the hand-back is held as at a heard end. Returns the error's
  * words for the record, or null. A second report of the same end (its event, read late) changes nothing.
- * `still`: no new turn began meanwhile. Never throws.
+ * `still`: no new turn began, and no newer state was applied, meanwhile. Never throws.
  */
 export async function continueUnheardFailure(record: SessionRecord, snap: SessionSnapshot, still: () => boolean, read: typeof readTurnError = readTurnError): Promise<string | null> {
   const sid = record.claudeSessionId
   try {
-    if (!endedOnError(snap) || record.archived || record.stopRequest?.state === 'pending') return null
+    if (!endedOnError(snap) || !endedUnheard(record, snap) || record.archived || record.stopRequest?.state === 'pending') return null
     const [{ heldByPersonStop }, { judgedHere }, { isQuietTurn }] = await Promise.all([
       import('./person-stop.js'), import('./judge-of.js'), import('./quiet-turn.js'),
     ])
     if (heldByPersonStop(record) || !judgedHere(sid) || isQuietTurn(sid)) return null
     const autoContinue = async () => (await import('../session-auto-continue.js')).getSessionAutoContinue()
+    // Work of its own goes on (a team, a background command): that is no end of the turn for the retry, as when heard.
+    const goesOn = snap.teamActive || snap.gatingBgCount > 0
     let text: string | null
     try { text = await read(record, snap) } catch (err) {
       log.session.warn('the error a turn ended on while its host was away could not be read; it is tried once more', { sessionId: sid, error: err instanceof Error ? err.message : String(err) })
-      if (still()) (await autoContinue())?.takeUnheard(sid, record.taskId, null)
+      if (still() && !goesOn) (await autoContinue())?.takeUnheard(sid, record.taskId, null)
       return null
     }
     if (!text || !still()) return null
-    const { endpointWaitTakes } = await import('./endpoint-wait-takes.js')
-    const facts = { isError: true, result: text, teamActive: snap.teamActive, backgroundActive: snap.gatingBgCount > 0 }
-    if (endpointWaitTakes(facts)) await (await import('./endpoint-wait.js')).getEndpointWaiter()?.takeUnheard(sid, text)
-    else (await autoContinue())?.takeUnheard(sid, record.taskId, text)
+    const end = { isError: true, result: text, teamActive: snap.teamActive, backgroundActive: snap.gatingBgCount > 0 }
+    if (!await (await import('./endpoint-wait.js')).getEndpointWaiter()?.takeUnheard(sid, end) && !goesOn) (await autoContinue())?.takeUnheard(sid, record.taskId, text)
     log.session.info('a turn ended on an error while its host was out of contact', { sessionId: sid, taskId: record.taskId ?? null, error: text.slice(0, 200) })
     return text
   } catch (err) {

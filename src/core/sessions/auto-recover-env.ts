@@ -232,6 +232,8 @@ export function defaultDeps(): AutoRecoverDeps {
     },
     recoveryOwner: async (record) => {
       if (record.stopRequest?.state === 'pending') return 'daemon'
+      // Its pod went back to an earlier state, and its sessions are still to be told: that comes first (pods/sessions-back.ts).
+      if (/^pod-/.test(record.host ?? '') && (await (await import('../pods/manager.js')).taskOfPod(record.host!))?.pod?.back) return 'unknown'
       const { getConnectedDaemonConnection } = await import('../../providers/daemon-connection.js')
       const conn = getConnectedDaemonConnection(cliHostOf(record))
       if (!conn || !conn.capabilitiesKnown) return 'unknown'

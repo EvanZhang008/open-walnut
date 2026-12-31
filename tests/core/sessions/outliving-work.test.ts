@@ -205,6 +205,7 @@ const RAW_READERS: Record<string, string> = {
   'src/providers/stream-fold-core.ts': 'the daemon stream fold',
   'src/core/session-reconcile.ts': 'the server-side fold of a stream tail',
   'src/core/session-snapshot-apply.ts': 'projects a snapshot to the process status and settles turns',
+  'src/core/sessions/unheard-failed-turn.ts': 'the end of a failed turn, given to its retrier with the fields its event would carry',
   'src/core/sessions/restart-loss.ts': 'what a restart interrupted, from the fold at death',
   'src/core/sessions/endpoint-wait-takes.ts': 'a session:result: the endpoint wait takes only a real turn end',
   'src/core/sessions/turn-run.ts': 'a session:result\'s facts, carried to the retriers that take a turn end (their own rules read them)',

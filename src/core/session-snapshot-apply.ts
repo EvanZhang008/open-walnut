@@ -554,8 +554,14 @@ export async function applySnapshot(
 
   // A turn that failed while its host was out of contact, in a process that lived through it: its
   // event reached nobody, so the wait that continues it opens here, before the end is written.
-  const unheardError = projected === 'error' && snapshot.cliState !== 'dead' && (actual === 'running' || recoveringConnection)
-    ? await (await import('./sessions/unheard-failed-turn.js')).continueUnheardFailure(record, snapshot, sameTurn) : null
+  let unheardError: string | null = null
+  if (projected === 'error' && snapshot.cliState !== 'dead' && (actual === 'running' || recoveringConnection)) {
+    // Reading its words takes a moment: a newer state applied meanwhile is the one that stands.
+    const overtaken = (): boolean => (getAppliedV(sessionId) ?? 0) > snapshot.v
+    const { continueUnheardFailure } = await import('./sessions/unheard-failed-turn.js')
+    unheardError = await continueUnheardFailure(record, snapshot, () => sameTurn() && !overtaken())
+    if (overtaken()) return { outcome: 'stale' }
+  }
 
   if (sameTurn()) sessionRunner.findSessionByClaudeId(sessionId)?.setForegroundFromSnapshot?.(snapshot, epochChanged)
 

@@ -241,8 +241,12 @@ export class EndpointWaiter {
     this.timers.set(sid, this.deps.setTimer(() => { this.timers.delete(sid); void this.tick(sid) }, ms))
   }
 
-  /** A turn that ended so while its host was out of contact: no event said it (unheard-failed-turn.ts). */
-  takeUnheard(sid: string, text: string): Promise<void> { return this.onUnreachable(sid, text) }
+  /** A turn that ended while its host was out of contact, which no event said (unheard-failed-turn.ts): is it this wait's? */
+  async takeUnheard(sid: string, end: EndpointResultFacts): Promise<boolean> {
+    if (!endpointWaitTakes(end)) return false
+    await this.onUnreachable(sid, end.result ?? '')
+    return true
+  }
 
   private async onUnreachable(sid: string, text: string): Promise<void> {
     try {
