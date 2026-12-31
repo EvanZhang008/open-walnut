@@ -411,7 +411,7 @@ struct OrgLightReplyKey: View {
         if holds || !onlyDraft {
             Button(action: action) {
                 HStack(spacing: 4) {
-                    Text(holds ? OrgLight.draftWord(notSent: page?.look.unsent.contains(draft) == true) : "Reply")
+                    Text(holds ? OrgLight.draftWord(draft, unsent: page?.look.unsent) : "Reply")
                     if holds { Image(systemName: "pencil").font(.footnote.weight(.semibold)) }
                 }
                 .frame(minWidth: 60)
@@ -431,7 +431,7 @@ struct OrgLightDraftWords: View {
     var body: some View {
         let words = ComposerDrafts.shared.draft(draft).split(whereSeparator: \.isWhitespace).joined(separator: " ")
         let holds = OrgLight.hasWords(draft)
-        Text(holds ? "\(OrgLight.draftWord(notSent: page?.look.unsent.contains(draft) == true)): \(words.isEmpty ? "a picture" : words)" : empty)
+        Text(holds ? "\(OrgLight.draftWord(draft, unsent: page?.look.unsent)): \(words.isEmpty ? "a picture" : words)" : empty)
             .lineLimit(1)
             .foregroundStyle(holds ? AnyShapeStyle(Theme.tint) : AnyShapeStyle(.primary))
     }

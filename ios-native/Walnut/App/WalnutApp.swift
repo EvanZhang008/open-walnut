@@ -33,6 +33,8 @@ struct WalnutApp: App {
         // Nor from an earlier test's copies of the server's data, before any store reads one.
         LocalDataReset.eraseCachesForNewUITest()
         #endif
+        // What a Disconnect could not wipe of an earlier pairing goes now.
+        KeptWrites.sweep()
         LaunchTrace.mark(
             LaunchGate.shared.launchedInBackground
                 ? "app init (BACKGROUND launch — prewarm/push)"

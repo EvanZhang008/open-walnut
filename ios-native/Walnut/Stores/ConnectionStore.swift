@@ -398,6 +398,8 @@ final class ConnectionStore {
         // Leaving the demo: the shown clock is the device's again, before the
         // demo server reseeds itself below.
         if wasDemo { AppClock.clearDemoPin() }
+        // While the key is there: what was kept for this server is wiped, or known as its own for the next start.
+        KeptWrites.unpaired()
         AppConfig.clear()
         routing.reset()
         DiskCache.clearAll()

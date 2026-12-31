@@ -16,7 +16,8 @@ import os
 /// Text is mirrored to UserDefaults so it also survives a background kill.
 /// Images are memory-only on purpose: they are large, they are re-pickable, and
 /// persisting photo bytes on disk for an unsent message is not a trade worth
-/// making.
+/// making. Those of a send that came back refused stay on disk (`keptPictures`):
+/// they had left the box for good.
 @Observable
 @MainActor
 final class ComposerDrafts {
@@ -76,15 +77,19 @@ final class ComposerDrafts {
     /// Follow up at launch. `UITestLaunch` passes it on every UI test launch.
     nonisolated static let resetThreadFollowUpsArgument = "walnut.resetThreadFollowUps"
 
-    private init() {
+    /// The app's one is `shared`; WalnutTests make another as the next run would.
+    init() {
         if let saved = AppPrefs.defaults.dictionary(forKey: Self.storageKey) as? [String: String] {
             text = saved
         }
         if let saved = AppPrefs.defaults.dictionary(forKey: Self.refsStorageKey) as? [String: [String: String]] {
             refs = saved
         }
-        // A picture is not kept past the app's end, and neither is what it was begun on.
-        begunOn = (AppPrefs.defaults.dictionary(forKey: Self.begunStorageKey) as? [String: String] ?? [:]).filter { text[$0.key] != nil }
+        keptPictures = AppPrefs.defaults.dictionary(forKey: Self.picturesStorageKey) as? [String: [String]] ?? [:]
+        // Another picture is not kept past the app's end, and neither is what it was begun on.
+        let holds = Set(text.keys).union(keptPictures.keys)
+        begunOn = (AppPrefs.defaults.dictionary(forKey: Self.begunStorageKey) as? [String: String] ?? [:]).filter { holds.contains($0.key) }
+        returnNotes = (AppPrefs.defaults.dictionary(forKey: Self.notesStorageKey) as? [String: String] ?? [:]).filter { holds.contains($0.key) }
         #if DEBUG
         // UI tests reuse one simulator and the same thread ids: each launch starts with no
         // unsent Follow up, so one run's words never land in the next run's composer.
@@ -99,8 +104,13 @@ final class ComposerDrafts {
                 refs = keptRefs
                 AppPrefs.defaults.set(refs, forKey: Self.refsStorageKey)
             }
+            returnNotes = returnNotes.filter { !$0.key.hasPrefix(OrgThreadFollowUpDraft.prefix) }
+            keptPictures = keptPictures.filter { !$0.key.hasPrefix(OrgThreadFollowUpDraft.prefix) }
+            AppPrefs.defaults.set(returnNotes, forKey: Self.notesStorageKey)
+            AppPrefs.defaults.set(keptPictures, forKey: Self.picturesStorageKey)
         }
         #endif
+        readPictures()
         // Durability edge for the debounced persist: iOS only kills the app
         // AFTER backgrounding, so flushing here keeps the "survives a
         // background kill" guarantee intact (a hard crash can lose at most
@@ -112,16 +122,19 @@ final class ComposerDrafts {
 
     func setDraft(_ value: String, key: String) {
         guard text[key] != value else { return }
-        if value.isEmpty { text[key] = nil; returnNotes[key] = nil; ends(key) } else { text[key] = value }
+        if value.isEmpty { text[key] = nil; ends(key) } else { text[key] = value }
         schedulePersist()
     }
 
-    /// Why words came back into a box (`HeldSessionSends`: held for the Mac, never delivered),
-    /// said under it until the box is sent or emptied. In memory: the put-back runs on each
-    /// return to the app, so the box it fills is read in the same run.
+    /// Why words came back into a box (`HeldSessionSends`: held for the Mac, never delivered; `KeptWrites`: refused),
+    /// said under it until the box is sent or emptied, also after the app ended.
     @ObservationIgnored private var returnNotes: [String: String] = [:] {
-        didSet { changed(oldValue, returnNotes) { $0 } }
+        didSet {
+            changed(oldValue, returnNotes) { $0 }
+            if returnNotes != oldValue { AppPrefs.defaults.set(returnNotes, forKey: Self.notesStorageKey) }
+        }
     }
+    private static let notesStorageKey = "walnut.composerDraftNotes"
     func returnNote(_ key: String) -> String? { observe(key); return returnNotes[key] }
     func setReturnNote(_ note: String?, key: String) { returnNotes[key] = note }
 
@@ -133,7 +146,7 @@ final class ComposerDrafts {
     func begun(_ key: String) -> String? { begunOn[key] }
     /// `anew`: other words of the same draft are on their way, and these are the next ones.
     func begins(_ key: String, on what: String?, anew: Bool = false) { if anew || begunOn[key] == nil { begunOn[key] = what } }
-    private func ends(_ key: String) { if !holds(key) { begunOn[key] = nil } }
+    private func ends(_ key: String) { if !holds(key), keptPictures[key] == nil { begunOn[key] = nil; returnNotes[key] = nil } }
     func holds(_ key: String) -> Bool { !draft(key).isEmpty || !images(key).isEmpty }
 
     /// Keeps at most `max` text drafts under `prefix` besides `keeping`, which always stays: a
@@ -152,6 +165,8 @@ final class ComposerDrafts {
             images[key] = nil
             files[key] = nil
             begunOn[key] = nil
+            returnNotes[key] = nil
+            letsGo(keptPictures[key] ?? [], of: key)
             if refs.removeValue(forKey: key) != nil { droppedRefs = true }
         }
         if droppedRefs { persistRefs() }
@@ -172,8 +187,65 @@ final class ComposerDrafts {
     func images(_ key: String) -> [SelectedImage] { observe(key); return images[key] ?? [] }
 
     func setImages(_ value: [SelectedImage], key: String) {
+        // Sent or removed: off the disk too. One that is still being read back is neither.
+        letsGo(Set((images[key] ?? []).map(\.id)).subtracting(value.map(\.id)).map(\.uuidString), of: key)
         if value.isEmpty { images[key] = nil; ends(key) } else { images[key] = value }
     }
+
+    /// The pictures of a send that came back, each on disk under its id until it is sent or removed.
+    @ObservationIgnored private var keptPictures: [String: [String]] = [:] {
+        didSet { if keptPictures != oldValue { AppPrefs.defaults.set(keptPictures, forKey: Self.picturesStorageKey) } }
+    }
+    private static let picturesStorageKey = "walnut.composerDraftPictures", picturePrefix = "draft-picture-"
+    private func letsGo(_ ids: [String], of key: String) {
+        guard let kept = keptPictures[key], case let left = kept.filter({ !ids.contains($0) }), left != kept else { return }
+        for id in kept where ids.contains(id) { DurableStore.remove(key: Self.picturePrefix + id) }
+        keptPictures[key] = left.isEmpty ? nil : left
+    }
+
+    /// The pictures of words on their way back, on disk before the words: all of them, or none (false).
+    func writePictures(_ pictures: [SelectedImage]) async -> Bool {
+        for one in pictures where await !DurableStore.saveAsync(one.jpegData, key: Self.picturePrefix + one.id.uuidString) {
+            dropPictures(pictures)
+            return false
+        }
+        return true
+    }
+    func dropPictures(_ pictures: [SelectedImage]) { for one in pictures { DurableStore.remove(key: Self.picturePrefix + one.id.uuidString) } }
+    /// Those, in `key`'s draft before the ones there now.
+    func takePictures(_ pictures: [SelectedImage], key: String) {
+        guard !pictures.isEmpty else { return }
+        keptPictures[key, default: []] += pictures.map(\.id.uuidString)
+        setImages(pictures + images(key), key: key)
+    }
+    /// The draft `key` goes on in the field `into`, which has its words and pictures by now: with why it came back, and what is on disk of it.
+    func goesOn(_ key: String, into: String) {
+        if let note = returnNotes[key] { returnNotes[into] = note }
+        if let kept = keptPictures.removeValue(forKey: key) { keptPictures[into, default: []] += kept }
+    }
+    /// Those an ended run left, in their fields again; the file of no draft goes.
+    private func readPictures() {
+        let named = Set(keptPictures.values.joined())
+        for file in DurableStore.keys(withPrefix: Self.picturePrefix) where !named.contains(String(file.dropFirst(Self.picturePrefix.count))) { DurableStore.remove(key: file) }
+        guard !named.isEmpty else { return }
+        Task {
+            for id in keptPictures.values.joined() {
+                let data = await DurableStore.loadAsync(Data.self, key: Self.picturePrefix + id)
+                let read = await Task.detached { data.map(SelectedImage.kept) }.value
+                // The field its draft is in by now; none: he sent or removed it meanwhile.
+                guard let key = keptPictures.first(where: { $0.value.contains(id) })?.key else { continue }
+                if var one = read, let uuid = UUID(uuidString: id) {
+                    one.id = uuid
+                    setImages(images(key) + [one], key: key)
+                } else {
+                    letsGo([id], of: key)
+                    returnNotes[key] = Self.pictureLost
+                }
+            }
+        }
+    }
+    /// A picture of words that came back is gone from this phone. English UI text.
+    nonisolated static let pictureLost = "Not sent. A picture of it can no longer be read on this phone: add it again."
 
     func files(_ key: String) -> [ComposerFile] { observe(key); return files[key] ?? [] }
 
@@ -202,6 +274,7 @@ final class ComposerDrafts {
         files[key] = nil
         returnNotes[key] = nil
         begunOn[key] = nil
+        letsGo(keptPictures[key] ?? [], of: key)
         persistNow()
     }
 
@@ -285,6 +358,8 @@ extension ComposerDrafts {
         files = [:]
         refs = [:]
         begunOn = [:]
+        returnNotes = [:]
+        for (key, ids) in keptPictures { letsGo(ids, of: key) }
         ComposerFileStore.removeAll()
         AppPrefs.defaults.removeObject(forKey: Self.storageKey)
         AppPrefs.defaults.removeObject(forKey: Self.refsStorageKey)

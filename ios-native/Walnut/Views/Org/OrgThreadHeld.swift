@@ -39,11 +39,15 @@ enum OrgThreadHeld: Equatable {
         return out
     }
 
+    /// The letter or the choice.
+    var id: String { switch self { case .letter(let l): l.id; case .choice(let c): c.id } }
+
     /// Where his answer goes, and what it says.
-    enum Way: Equatable {
+    enum Way: Codable, Equatable {
         case letterOption(id: String, action: String, words: String)
         case letterWords(id: String, text: String)
         case board(owner: String, id: String, option: String?, text: String?)
+        var id: String { switch self { case .letterOption(let id, _, _), .letterWords(let id, _), .board(_, let id, _, _): id } }
     }
 
     /// `words`: what the card sends, with the option's label at its head when he pressed one (`AnswerFields.optionWithWords`).
@@ -58,8 +62,9 @@ enum OrgThreadHeld: Equatable {
         }
     }
 
-    /// Sends it. `pressedAgo`: how long ago he pressed it, for one that waited here. A refusal says why in the words the card shows (`Not sent: ...`).
-    static func send(_ way: Way, images: [ImagePayload], messageId: String, pressedAgo: Int? = nil) async throws -> OrgDecisionAck.Receipt {
+    /// Sends it. `pressedAgo`: how long ago he pressed it, for one that waited here. `letter`: the letter as the server has it then. A refusal says why in the words the card shows (`Not sent: ...`).
+    static func send(_ way: Way, images: [ImagePayload], messageId: String, pressedAgo: Int? = nil,
+                     letter: @MainActor (LetterActionResult) -> Void = { _ in }) async throws -> OrgDecisionAck.Receipt {
         do {
             switch way {
             case .letterOption(let id, let action, let words):
@@ -68,19 +73,22 @@ enum OrgThreadHeld: Equatable {
                 return r.delivery?.isHeldForMac == true ? .queued : .taken
             case .letterWords(let id, let text):
                 guard !text.isEmpty else { throw refusal("Not sent: add a few words to go with the picture.") }
-                return OrgDecisionAck.receipt(try await WalnutAPI().replyToLetter(id: id, text: text, clientId: messageId, images: images).delivery)
+                let r = try await WalnutAPI().replyToLetter(id: id, text: text, clientId: messageId, images: images), receipt = OrgDecisionAck.receipt(r.delivery)
+                await letter(r)
+                if receipt == .failed { throw notHandedOn }
+                return receipt
             case .board(let owner, let id, let option, let text):
                 guard option != nil || text != nil else { throw refusal("Not sent: add a few words to go with the picture.") }
                 try await WalnutAPI().answerBoardChoice(owner: owner, choiceId: id, option: option, text: text, images: images, pressedAgo: pressedAgo)
                 return .taken
             }
         } catch let error as APIError {
-            guard case .server(let status, _, _, _, _) = error else { throw error }
+            guard case .server(let status, let code, _, _, _) = error, !code.hasPrefix("op_") else { throw error }
             // Answered somewhere else: nothing is left to answer, but what he wrote with it went nowhere.
             if status == 409, case .letterOption(_, _, let words) = way {
-                if words.isEmpty, images.isEmpty { return .taken }
-                throw refusal("Not sent: it was answered elsewhere. Your words are still here.")
+                throw elsewhere(words, images)
             }
+            if status == 409, code == "choice_answered" || code == "already_answered", case .board(_, _, .some, let text) = way { throw elsewhere(text ?? "", images) }
             if status == 501 { throw refusal("Not sent: Boards are read only here. Answer it from the main Walnut.") }
             throw error
         }
@@ -91,7 +99,14 @@ enum OrgThreadHeld: Equatable {
     static let notHandedOn = APIError.server(status: 502, code: "not_handed_on", message: "Not sent: the task that asked could not be reached. Try again.",
                                              serverHash: nil, serverContent: nil)
 
-    private static func refusal(_ words: String) -> APIError {
+    /// The question of the option he pressed was answered somewhere else: nothing of this press is on it, and only what he wrote
+    /// with it is his to have back.
+    static func elsewhere(_ words: String, _ images: [ImagePayload]) -> Error {
+        words.isEmpty && images.isEmpty ? KeptWrites.Changed() : refusal(answeredElsewhere)
+    }
+    static let answeredElsewhere = "Not sent: it was answered elsewhere. Your words are still here."
+    static let answeredUnsure = "It is answered already. Your words may not have arrived with it: they are still here."
+    static func refusal(_ words: String) -> APIError {
         .server(status: 400, code: "not_sent", message: words, serverHash: nil, serverContent: nil)
     }
 }

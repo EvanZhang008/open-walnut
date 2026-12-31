@@ -55,9 +55,14 @@ extension OrgThreadCard {
             if closed { keys.padding(.horizontal, 3.5) }
             VStack(alignment: .leading, spacing: 0) {
                 if !c.past.isEmpty { OrgLightPast(thread: t, past: c.past, now: now, busy: busy, canReply: canFollowUp, taskOf: handedTask, acts: lightActs) }
-                if canFollowUp, !closed, c.requests > 1 { OrgLightThreadReply(draft: followUpKey) { onLight(.write(nil)) } }
+                if canFollowUp {
+                    let reply = OrgLightThreadReply(draft: followUpKey) { onLight(.write(nil)) }
+                    if !closed, c.requests > 1 { reply } else { OrgWordsBack(keys: [followUpKey]) { reply } }
+                }
             }
             .padding(.horizontal, 3.5)
+            OrgBackLines(node: nodeTaskId ?? "", thread: t.id).padding(.horizontal, 3.5)
+            if keptHere { OrgKeptHereLine().padding(.horizontal, 3.5) }
         }
         .foregroundStyle(.primary, OrgLightLook.quiet, OrgLightLook.quiet)
         .padding(.horizontal, 10.5)
@@ -455,8 +460,13 @@ private struct OrgLightThreadReply: View {
     @Environment(\.orgLightPage) private var page
     var body: some View {
         let holds = OrgLight.hasWords(draft)
+        // Words that came back: why, and what they are.
+        if holds, let why = ComposerDrafts.shared.returnNote(draft) {
+            Text(why).font(.footnote).foregroundStyle(Theme.needsText).fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("org.thread.returned")
+            OrgLightDraftWords(draft: draft, empty: "").font(.subheadline)
+        }
         Button(action: action) {
-            Text(holds ? "\(OrgLight.draftWord(notSent: page?.look.unsent.contains(draft) == true)) to thread\u{2026}" : "Reply to thread\u{2026}").font(.subheadline).foregroundStyle(Theme.tint).frame(minHeight: 36).walnutTouchTarget(WalnutTouchRoom(top: 0))
+            Text(holds ? "\(OrgLight.draftWord(draft, unsent: page?.look.unsent)) to thread\u{2026}" : "Reply to thread\u{2026}").font(.subheadline).foregroundStyle(Theme.tint).frame(minHeight: 36).walnutTouchTarget(WalnutTouchRoom(top: 0))
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("org.thread.reply")

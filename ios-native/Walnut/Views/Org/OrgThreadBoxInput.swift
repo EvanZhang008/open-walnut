@@ -11,7 +11,7 @@ extension OrgThreadBoxes {
 
     /// What a send from one box names: `re` its ack id (his last message in it, `opener`,
     /// `description`), `at` the time its Acknowledge drew (nil: it draws none, nothing is read).
-    struct Ref: Equatable, Sendable {
+    struct Ref: Codable, Equatable, Sendable {
         let re: String
         let at: String?
         /// The one reply it draws: its name under `re`, and its own id (`OrgThreadItems`).
@@ -159,6 +159,7 @@ extension OrgThreadFollowUpDraft {
         drafts.setDraft(words, key: into)
         drafts.setImages(pictures, key: into)
         drafts.begins(into, on: drafts.begun(from))
+        drafts.goesOn(from, into: into)
         drafts.clear(from)
     }
 
@@ -169,10 +170,16 @@ extension OrgThreadFollowUpDraft {
         for key in from where key != into {
             let words = drafts.draft(key).trimmingCharacters(in: .whitespacesAndNewlines), pictures = drafts.images(key)
             guard !words.isEmpty || !pictures.isEmpty else { continue }
+            // Words that came back never join what he began on something else.
+            if drafts.returnNote(key) != nil, OrgLight.hasWords(into), lock(card: key, drafts: drafts) == nil || lock(card: key, drafts: drafts) != lock(card: into, drafts: drafts) {
+                standAlone(key, drafts: drafts)
+                continue
+            }
             let there = drafts.draft(into).trimmingCharacters(in: .whitespacesAndNewlines)
             drafts.setDraft(there.isEmpty ? words : words.isEmpty ? there : there + "\n" + words, key: into)
             drafts.setImages(drafts.images(into) + pictures, key: into)
             drafts.begins(into, on: drafts.begun(key))
+            drafts.goesOn(key, into: into)
             drafts.clear(key)
         }
     }
@@ -190,6 +197,30 @@ extension OrgThreadFollowUpDraft {
               !drafts.draft(from).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !drafts.images(from).isEmpty else { return }
         if drafts.draft(card).isEmpty, drafts.images(card).isEmpty { setLock(began, card: card, drafts: drafts) }
         rehome([from], into: card, drafts: drafts)
-        setLock(nil, card: from, drafts: drafts)
+        if !drafts.holds(from) { setLock(nil, card: from, drafts: drafts) }
     }
+
+    /// The draft `key` came back once, and its field is drawn no more: it stands on its card by itself (`KeptBacks`), and leaves
+    /// the drafts once all of it is on disk there.
+    @MainActor
+    private static func standAlone(_ key: String, drafts: ComposerDrafts) {
+        let place = key.dropFirst(prefix.count).prefix { $0 != ":" }.split(separator: "/", maxSplits: 1).map(String.init)
+        guard key.hasPrefix(prefix), place.count == 2, let why = drafts.returnNote(key), standing.insert(key).inserted else { return }
+        let text = drafts.draft(key), images = drafts.images(key), began = lock(card: key, drafts: drafts), run = KeptWrites.run
+        Task {
+            defer { standing.remove(key) }
+            let pictures = await SelectedImage.buildPayloads(images.map(\.jpegData)), id = KeptWrites.newId(), whole = await KeptWrites.keepPictures(pictures, of: id)
+            // Changed meanwhile, or not all of it written: it stays where it is.
+            guard run == KeptWrites.run, whole, pictures.count == images.count, drafts.draft(key) == text, drafts.images(key).map(\.id) == images.map(\.id) else {
+                return KeptWrites.drop(id)
+            }
+            let w = KeptWrites.keep(node: place[0], thread: place[1], .words(.init(sessionId: "", messageId: SendRetryPolicy.newMessageId(), text: text, typedIn: key, typed: text,
+                                                                                   began: began, pictures: pictures.isEmpty ? nil : true)), id: id, later: true, back: .init(why: why))
+            guard KeptWrites.backs().contains(where: { $0.id == id }) else { return KeptWrites.drop(id) }
+            KeptBacks.shared.stands(w, pictures: pictures)
+            drafts.clear(key)
+            setLock(nil, card: key, drafts: drafts)
+        }
+    }
+    @MainActor private static var standing: Set<String> = []
 }

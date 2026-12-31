@@ -113,7 +113,7 @@ enum LocalDataReset {
     /// saved logins, `InstallMarker`), and the saved logins' own copy on a build whose Keychain
     /// is unavailable (`KeychainHelper` falls back to preferences).
     static var keptAcrossErase: [String] {
-        var kept = [InstallMarker.key, KeychainHelper.fallbackPrefix + SavedLogins.key]
+        var kept = [InstallMarker.key, KeychainHelper.fallbackPrefix + SavedLogins.key, KeptWrites.Pairing.eraKey]
         #if DEBUG
         // A disconnect inside a UI test leaves the test's generation (`eraseCachesForNewUITest`).
         kept.append(uiTestGenerationSeenKey)

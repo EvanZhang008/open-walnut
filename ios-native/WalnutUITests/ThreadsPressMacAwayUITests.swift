@@ -34,6 +34,8 @@ final class ThreadsPressMacAwayUITests: XCTestCase {
         var waiting: Int { ids("org.thread.box.status").filter { $0.label.hasPrefix("Needs you") }.count }
         var pills: [String] { ids("org.thread.acked").map(\.label) }
         var refused: Bool { !ids("org.thread.refused").isEmpty }
+        /// It waits on this phone for the Mac.
+        var kept: Bool { !ids("org.thread.keptHere").isEmpty }
         var lines: [String] { ids("org.thread.boxes.earlier").map(\.label) }
         func says(_ words: String) -> Bool { card.allNodes.contains { $0.label.contains(words) } }
     }
@@ -161,6 +163,74 @@ final class ThreadsPressMacAwayUITests: XCTestCase {
         shot("reply-3-with-the-mac-back")
     }
 
+    /// An Acknowledge, a choice and words of his, none of which gets through; the app is closed and opened again. All three are
+    /// on their cards as he made them, each card says it is not saved yet, and with the Mac back each arrives, once.
+    func testWhatHeDidWhileNothingGotThroughOutlivesTheApp() throws {
+        try open()
+        data.takesNothing(true)
+        try toCard(D.long)
+        let ack = card(D.long).buttons.matching(identifier: "org.thread.box.ack").firstMatch
+        try bring(ack, "the reply's Acknowledge")
+        ack.tap()
+        try saysKept(D.long)
+        shot("kept-1-acknowledged-and-not-saved-yet")
+        let reply = card(D.long).buttons["org.thread.box.reply"].firstMatch
+        try bring(reply, "Reply under what he read")
+        reply.tap()
+        XCTAssertTrue(keyboardComes(app), "no keyboard for his reply")
+        app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@ AND identifier ENDSWITH %@", "org.thread.boxReply.\(D.long).", ".input")).firstMatch
+            .typeWhole("Bring the long screws")
+        let send = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@ AND identifier ENDSWITH %@", "org.thread.boxReply.\(D.long).", ".send")).firstMatch
+        XCTAssertTrue(send.waitForExistence(timeout: 5), "his reply has no Send")
+        XCTAssertTrue(pollUntil(timeout: 10) { send.isEnabled }, "Send is grey under words he wrote")
+        send.tap()
+        XCTAssertTrue(pollUntil(timeout: 20) { self.moment(D.long)?.says("Waiting for your Mac") == true }, "his words do not stand on the card, waiting")
+        shot("kept-2-written-and-not-sent-yet")
+        try toCard(D.counter)
+        let option = card(D.counter).buttons["org.thread.option.o2"].firstMatch
+        try bring(option, "the second choice")
+        option.tap()
+        try saysKept(D.counter)
+        shot("kept-3-chosen-and-not-saved-yet")
+
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(card(D.long).waitForExistence(timeout: 45), "the Threads page did not open again")
+        RunLoop.current.run(until: Date().addingTimeInterval(4))
+        band = listBand(app)
+        try toCard(D.long)
+        try saysKept(D.long)
+        let opened = try XCTUnwrap(moment(D.long))
+        XCTAssertEqual(opened.waiting, 1, "what he acknowledged asks for him again")
+        XCTAssertTrue(opened.says("Bring the long screws"), "his words are gone with the app")
+        XCTAssertFalse(opened.refused)
+        shot("kept-4-opened-again-and-still-waiting")
+        try toCard(D.counter)
+        try saysKept(D.counter)
+        shot("kept-5-his-choice-opened-again")
+        XCTAssertEqual(data.presses(D.long), 0)
+        XCTAssertEqual(data.arrived, [])
+
+        data.takesNothing(false)
+        XCTAssertTrue(pollUntil(timeout: 60) { self.data.presses(D.long) == 1 && self.data.arrived.count == 2 },
+                      "not all arrived: \(data.presses(D.long)) presses, \(data.arrived)")
+        changed()
+        XCTAssertTrue(pollUntil(timeout: 20) { self.moment(D.counter)?.kept == false }, "the card still says it waits")
+        RunLoop.current.run(until: Date().addingTimeInterval(8))
+        XCTAssertEqual(data.presses(D.long), 1, "the press was sent twice")
+        XCTAssertEqual(data.arrived.count, 2, "his words were sent twice: \(data.arrived)")
+        XCTAssertTrue(data.arrived.contains("Bring the long screws"))
+        shot("kept-6-with-the-mac-back")
+        try toCard(D.long)
+        XCTAssertEqual(moment(D.long)?.kept, false)
+        shot("kept-7-all-arrived")
+    }
+
+    /// Card `id` says, at its foot, that what he did on it is not saved yet.
+    private func saysKept(_ id: String) throws {
+        XCTAssertTrue(pollUntil(timeout: 25) { self.moment(id)?.kept == true }, "the card does not say that it is not saved yet")
+    }
+
     /// Acknowledge on a question that waits: it greys in its place with Undo, which brings it back; left alone it goes once, with
     /// no option, and the card says Acknowledged. It closes only the wording he read: asked in other words since, whether the phone
     /// read them before it sent or only the server knows, nothing is closed, no failure is said, and the question waits as it is now.
@@ -281,6 +351,8 @@ final class ThreadsPressMacAwayUITests: XCTestCase {
     private func leaveAndComeBack() {
         element("session.menu").tap()
         let chat = app.buttons["session.onlyChat"].firstMatch
+        // iOS can take a tap this near the top edge for a gesture of its own, and the menu then stays shut.
+        if !chat.waitForExistence(timeout: 4) { element("session.menu").tap() }
         XCTAssertTrue(chat.waitForExistence(timeout: 8), "no Show Chat in the page's menu")
         chat.tap()
         let back = element("threadsOnly.chatBack")

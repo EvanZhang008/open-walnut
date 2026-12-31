@@ -11,6 +11,9 @@ extension SelectedImage {
         return await Task.detached(priority: .userInitiated) { make(from: data) }.value
     }
 
+    /// From bytes this app encoded and kept on this phone: never dropped, though no preview could be made of them.
+    nonisolated static func kept(_ data: Data) -> SelectedImage { SelectedImage(jpegData: data) ?? SelectedImage(jpegData: data, thumbnail: UIImage()) }
+
     /// Build the upload payloads for a message SEQUENTIALLY, off the MainActor,
     /// under the aggregate byte budget.
     ///

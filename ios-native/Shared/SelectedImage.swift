@@ -10,7 +10,8 @@ import ImageIO
 /// history carries no image references, so this never crosses the wire as-is;
 /// only `jpegData` is base64-encoded into the `images` request field.
 struct SelectedImage: Identifiable {
-    let id = UUID()
+    /// Its own on every pick; one read back from this phone keeps the one it had (`ComposerDrafts`).
+    var id = UUID()
     let jpegData: Data
     let thumbnail: UIImage
 

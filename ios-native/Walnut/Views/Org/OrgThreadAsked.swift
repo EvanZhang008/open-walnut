@@ -7,8 +7,9 @@ struct OrgThreadAsked: Equatable {
     /// The reply that asks one beside the card's own: his answer goes to it (server thread-requests-write.ts boxAsk).
     var to: OrgThreadBoxes.Ref? = nil
 
-    /// What an answer that goes to the thread names, `pick` the option he pressed. Nil: a question the server gave no id.
-    func press(_ pick: String?) -> OrgThreadPress? { to == nil ? id.map { OrgThreadPress(ask: $0, pick: pick) } : nil }
+    /// What an answer that goes to the thread names: `pick`, the option he pressed; `saw`, the wording his Acknowledge closes. Nil: a
+    /// question the server gave no id.
+    func press(_ pick: String?, saw: String? = nil) -> OrgThreadPress? { to == nil ? id.map { OrgThreadPress(ask: $0, pick: pick, saw: saw) } : nil }
 
     /// What a try of a send is told from another by: the field it is typed in (`draft`), and the question it answers or the reply
     /// an option goes to (`to`). The same words for another question are another send, never the first one again. Pure.
@@ -19,7 +20,7 @@ struct OrgThreadAsked: Equatable {
 
 /// The question by its id, and the option he pressed for it (server box-ref.ts PressRef: `threadAsk`, `threadPick`). `saw`: the
 /// wording his Acknowledge closes (`OrgDecisionAck.Question.saw`, sent as `threadSaw`).
-struct OrgThreadPress: Equatable, Sendable {
+struct OrgThreadPress: Codable, Equatable, Sendable {
     let ask: String
     var pick: String? = nil
     var saw: String? = nil

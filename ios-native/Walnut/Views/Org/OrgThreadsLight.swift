@@ -36,8 +36,9 @@ extension OrgThreadsView {
         let all = open + s.triage.filter { lightCard($0, shared: shared, now: now).waits }
         let lead = lightPage.ordered(all).map { (thread: $0, card: lightCard($0, shared: shared, now: now)) }
         let here = Set(lead.map(\.thread.id)), written = OrgThreadFollowUpDraft.threads(nodeId: store.taskId)
+            .union(KeptBacks.shared.all.filter { $0.node == store.taskId }.map(\.thread))
         let rows = (Self.lightGroups.flatMap { $0.threads(in: s) } + s.triage).filter { t in
-            !here.contains(t.id) && lightPage.stands(t.id, now: drawn.approvals[t.id]?.isEmpty == false || written.contains(t.id) || store.refusedThreadId == t.id)
+            !here.contains(t.id) && lightPage.stands(t.id, now: drawn.approvals[t.id]?.isEmpty == false || written.contains(t.id) || store.refusedThreadId == t.id || store.waiting[t.id] != nil)
         }.map { (thread: $0, card: lightCard($0, shared: shared, now: now)) }
         // A page he has not seen yet (the phone's own copy, before the first read) keeps no order.
         lightPage.draws(lead.map { ($0.thread, $0.card) }, rows: rows.map { ($0.thread, $0.card) }, keeps: !store.fromCache)

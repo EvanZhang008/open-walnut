@@ -93,6 +93,49 @@ struct OrgDraftWatch: View {
     }
 }
 
+/// A field where a card draws none (a closed one, or one with a field in every box), while it holds words that came back not sent.
+struct OrgWordsBack<Field: View>: View {
+    let keys: [String]
+    @ViewBuilder let field: () -> Field
+    @State private var drafts = ComposerDrafts.shared
+
+    var body: some View { if keys.contains(where: { drafts.returnNote($0) != nil }) { field() } }
+}
+
+/// His words that were not taken and have no field to go back to now (`KeptBacks`), each by itself: why, what they are, and what he
+/// does with them. "Put back" waits till the field is free of what he began there on something else.
+struct OrgBackLines: View {
+    let node: String
+    let thread: String
+
+    var body: some View {
+        ForEach(KeptBacks.shared.on(node: node, thread: thread), id: \.id) { w in
+            let store = OrgThreadsStore.forNode(node)
+            VStack(alignment: .leading, spacing: 6) {
+                Text(w.back?.why ?? "").font(.footnote).foregroundStyle(Theme.needsText).fixedSize(horizontal: false, vertical: true)
+                Text(Self.said(w)).font(.subheadline).lineLimit(6)
+                HStack(spacing: 8) {
+                    Button("Put back") { Task { await store.putsBack(w) } }
+                        .disabled(!store.takesBack(w))
+                        .accessibilityHint("Puts these words in the field again")
+                        .accessibilityIdentifier("org.thread.back.put")
+                    Button("Remove") { KeptBacks.shared.remove(w.id) }.accessibilityIdentifier("org.thread.back.remove")
+                }
+                .buttonStyle(.walnut(.secondary, size: .small))
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("org.thread.back")
+        }
+    }
+
+    /// Pure.
+    static func said(_ w: KeptWrites.Write) -> String {
+        [w.words?.typed.flatMap { $0.isEmpty ? nil : $0 } ?? w.words?.text, w.words?.pictures == true ? "With a picture" : nil]
+            .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: "\n")
+    }
+}
+
 /// "Acknowledge n replies" (`OrgKeysBelow.ackAll`), a view of its own.
 struct OrgAckAllKey: View {
     let boxes: OrgThreadBoxes.Boxes?

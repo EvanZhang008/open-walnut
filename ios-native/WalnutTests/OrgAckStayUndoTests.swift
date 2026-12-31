@@ -258,6 +258,8 @@ final class OrgAckStayUndoTests: XCTestCase {
         XCTAssertEqual(sent, [.unack(at: "2026-12-09T09:10:00.000Z", boxes: ["tm-1"])])
         XCTAssertEqual(store.refusedThreadId, row.id)
         XCTAssertEqual(store.refusedWhy, "Too late to undo.")
+        // A server that fails is asked again for a while, then he is told.
+        store.pause = { _ in }
         refusal = APIError.server(status: 500, code: "http_error", message: "boom", serverHash: nil, serverContent: nil)
         let failed = await store.undo(row.id, at: "2026-12-09T09:10:00.000Z", boxes: ["tm-1"])
         XCTAssertEqual(failed, .failed)
@@ -319,10 +321,13 @@ final class OrgAckStayUndoTests: XCTestCase {
         r = await go([read], press)
         XCTAssertFalse(r.ok); XCTAssertEqual(r.sent, 1, "a refusal is not sent again")
         XCTAssertEqual(store.refusedThreadId, row.id)
-        // An Undo whose answer never came may be done: it is not sent twice.
+        // So does his Undo. One whose answer never came may be done: then its press is gone by the second try, which is what he asked.
         errors = [lost]; sent = 0
-        let undone = await store.undo(row.id, at: "2026-12-09T09:10:00.000Z", boxes: ["tm-1"])
-        XCTAssertEqual(undone, .failed); XCTAssertEqual(sent, 1)
+        var undone = await store.undo(row.id, at: "2026-12-09T09:10:00.000Z", boxes: ["tm-1"])
+        XCTAssertEqual(undone, .done); XCTAssertEqual(sent, 2)
+        errors = [lost, APIError.server(status: 409, code: "undo_gone", message: "x", serverHash: nil, serverContent: nil)]
+        undone = await store.undo(row.id, at: "2026-12-09T09:10:00.000Z", boxes: ["tm-1"])
+        XCTAssertEqual(undone, .done)
         r = await go(Array(repeating: away, count: 9), press)
         XCTAssertTrue(r.ok, "the Mac was away for minutes: his press sprang back"); XCTAssertEqual(r.sent, 10)
         XCTAssertEqual(waits.max(), SendRetryPolicy.maxDelay)
@@ -332,7 +337,7 @@ final class OrgAckStayUndoTests: XCTestCase {
         r = await go(Array(repeating: refused, count: 9), press)
         XCTAssertFalse(r.ok); XCTAssertEqual(r.sent, SendRetryPolicy.maxAttempts + 1)
         r = await go(Array(repeating: away, count: 9), .watch(true))
-        XCTAssertFalse(r.ok, "anything else says so in the end"); XCTAssertEqual(r.sent, SendRetryPolicy.maxAttempts + 1)
+        XCTAssertTrue(r.ok, "every write waits for the Mac, not only what he read"); XCTAssertEqual(r.sent, 10)
     }
 
     /// A press that goes again does what he pressed for and nothing else: a card's own Acknowledge names no
@@ -381,27 +386,30 @@ final class OrgAckStayUndoTests: XCTestCase {
     }
 
     /// Two presses on one card with the Mac away: both are on their way, and both stay drawn as he made them.
-    /// (The card kept only his last one, so the first came back unread.)
+    /// (The card kept only his last one, so the first came back unread.) They go in the order he made them: the second one's
+    /// turn comes with the first one's answer (`KeptWrites`).
     func testTwoPressesOnOneCardBothStandWhileTheyWait() async throws {
         let row = try twoAnswers("th-u9")
         let away = APIError.server(status: 503, code: "primary_only", message: "x", serverHash: nil, serverContent: nil)
-        var isAway = true
+        var isAway = true, went: [OrgThreadEdit] = []
+        KeptWrites.eraseAll()
         let store = OrgThreadsStore(taskId: "node-two", threads: [row], cache: nil,
                                     read: { OrgThreadsRead(threads: [row], shownCount: 1, closedCount: 0) },
-                                    answered: { _, _ in if isAway { throw away }; return OrgThreadWriteAnswer() })
-        let waiting = expectation(description: "both presses wait")
-        waiting.expectedFulfillmentCount = 2
+                                    answered: { _, edit in if isAway { throw away }; went.append(edit); return OrgThreadWriteAnswer() })
+        let waiting = expectation(description: "the first press waits")
         waiting.assertForOverFulfill = false
         store.pause = { _ in waiting.fulfill(); while isAway { await Task.yield() } }
         let marks = { store.threads?.first?.messages.map { $0.readAt != nil } }
         XCTAssertEqual(marks(), [false, false])
-        let presses = row.messages.map { m in
-            Task { await store.edit(row.id, .ackAnswers([OrgThreadAckSeen(id: m.id, at: m.answer?.at ?? m.at)])) }
-        }
+        let edits = row.messages.map { m in OrgThreadEdit.ackAnswers([OrgThreadAckSeen(id: m.id, at: m.answer?.at ?? m.at)]) }
+        let presses = edits.map { edit in Task { await store.edit(row.id, edit) } }
         await fulfillment(of: [waiting], timeout: 5)
+        XCTAssertEqual(KeptWrites.all().count, 2)
         XCTAssertEqual(marks(), [true, true], "one of his two presses came back")
         isAway = false
         for p in presses { let ok = await p.value; XCTAssertTrue(ok) }
+        XCTAssertEqual(went, edits)
+        XCTAssertEqual(KeptWrites.all(), [])
         XCTAssertEqual(store.writing, [])
     }
 }

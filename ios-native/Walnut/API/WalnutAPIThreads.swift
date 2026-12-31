@@ -596,7 +596,7 @@ struct OrgThreadsKnown: Decodable {
 }
 
 /// A thread write the phone makes: one field at a time, as the web's buttons do.
-enum OrgThreadEdit: Equatable {
+enum OrgThreadEdit: Codable, Equatable {
     case acknowledge
     case reopen
     /// An ISO time; "" takes the snooze off.
@@ -634,15 +634,27 @@ enum OrgThreadEdit: Equatable {
         case .watchAt: return "watch_at"
         case .watchSeen: return "watch_seen"
         case .describe: return "description"
-        case .ackAnswer, .ackHeld, .ackAnswers, .unack, .snoozeReply: return nil
+        case .snoozeReply(let id, _): return "snooze \(id)"
+        case .ackAnswer, .ackHeld, .ackAnswers, .unack: return nil
         }
     }
 
-    /// It says he has read something, and nothing else.
-    var onlyReads: Bool {
+    /// Said late, the server judges it against the card as it is by then: it names no reply, so it could take away news he has
+    /// not seen (server held-press.ts).
+    var judgedLate: Bool {
         switch self {
-        case .acknowledge, .ackAnswer, .ackHeld, .ackAnswers: return true
-        case .reopen, .snooze, .snoozeReply, .watch, .watchAt, .watchSeen, .describe, .unack: return false
+        case .acknowledge: return true
+        case .snooze(let until): return !until.isEmpty
+        case .reopen, .snoozeReply, .watch, .watchAt, .watchSeen, .describe, .ackAnswer, .ackHeld, .ackAnswers, .unack: return false
+        }
+    }
+
+    /// Worth nothing after this time: a snooze's own end.
+    var over: Date? {
+        switch self {
+        case .snooze(let until): return WalnutTask.parseISO(until)
+        case .snoozeReply(_, let until): return until.flatMap { WalnutTask.parseISO($0) }
+        default: return nil
         }
     }
 
@@ -733,7 +745,7 @@ struct OrgThreadWriteAnswer: Decodable {
 /// One answer he read, as his card drew it (server thread-answer-ack.ts AckSeen): his message it
 /// answers (`tm-...`), the reply itself (`#5 A3`, `OrgThreadItems.Name`) or a node entry's kind ("opener",
 /// "description"), and its time as drawn.
-struct OrgThreadAckSeen: Equatable {
+struct OrgThreadAckSeen: Codable, Equatable {
     let id: String
     let at: String
     /// The words as a card drawn from the thread's list drew them (`OrgThreadItems`; nil on any other): a
@@ -857,7 +869,9 @@ extension WalnutAPI {
     /// The write, and what it answers (the thread as stored after it, its press records).
     @discardableResult
     func editOrgThread(taskId: String, threadId: String, _ edit: OrgThreadEdit) async throws -> OrgThreadWriteAnswer {
-        try await send("PATCH", "/tasks/\(escape(taskId))/threads/\(escape(threadId))", body: edit.body)
+        var body = edit.body
+        if edit.judgedLate, let ago = KeptWrites.trying?.ago { body["pressed_ago"] = AnyEncodable(ago) }
+        return try await send("PATCH", "/tasks/\(escape(taskId))/threads/\(escape(threadId))", body: body)
     }
 
     /// Takes back one change an agent or Walnut made to the thread (`undoable`); 409 `undo_gone` when it can no longer.

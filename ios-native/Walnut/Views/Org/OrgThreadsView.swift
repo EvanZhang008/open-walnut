@@ -706,6 +706,7 @@ struct OrgThreadsView: View {
             testMarked: testMark?.threadId == t.id,
             refused: store.refusedThreadId == t.id,
             refusedWords: store.refusedThreadId == t.id ? store.refusedWhy ?? OrgThreadsStore.refusedWords : OrgThreadsStore.refusedWords,
+            keptHere: store.waiting[t.id] != nil || OrgDecisionAcks.shared.waits(on: t),
             parent: parent,
             onOpenParent: parent.flatMap { p in OrgThreadLayers.target(p, click: 0) == nil ? nil : { openParent(t, p) } },
             onUndoChange: { undoChange(t, $0) },
@@ -835,7 +836,7 @@ struct OrgThreadsView: View {
     /// server returned it and that press's grey ends (the card's, then the boxes it named); refused as
     /// too late, the grey stays with no Undo for that press and the card says so.
     func undoPress(_ t: OrgThread, box: String?) {
-        if ackStays.undoesLater(t.id, box: box) { return }
+        if ackStays.undoesLater(t.id, box: box) { return store.undoesLater(t.id, box: box) }
         if box == nil, let s = ackStays.stays[t.id], let snoozed = s.snoozed {
             guard !s.pending, !s.undoing else { return }
             ackStays.beginUndo(t.id)
@@ -1617,6 +1618,8 @@ struct OrgThreadCard: View {
     var refused = false
     /// What it says then.
     var refusedWords = OrgThreadsStore.refusedWords
+    /// What he pressed or wrote on it waits on this phone for Walnut to be back (`OrgThreadsStore.waiting`).
+    var keptHere = false
     /// The thread it hangs under (threads_layers): one line under its title, the parent's title,
     /// tapped to bring the parent's card into view (nil for a named parent, which has no card).
     var parent: OrgThreadLayers.Parent? = nil
@@ -1804,14 +1807,10 @@ struct OrgThreadCard: View {
                 compactRow
             }
         }
-        // Words he left unsent, in any of its fields, keep it open.
+        // Words he left unsent, in any of its fields, keep it open; a closed one, those that came back.
         .background {
-            if keysBelow, !closed, light == nil {
-                OrgDraftWatch(keys: wordKeys) { holds in
-                    // Words kept in a line open it, and it stays open when he empties them.
-                    if holds, folds(cardStatus) { opened = true }
-                    holdsWords = holds
-                }
+            if keysBelow, light == nil {
+                if closed { OrgWordsBack(keys: backKeys) { wordsWatch } } else { wordsWatch }
             }
         }
         .onChange(of: opensAt) { _, at in if at != nil { opened = nil } }
@@ -1820,6 +1819,16 @@ struct OrgThreadCard: View {
         // The card before it greyed whole after his Acknowledge: the reader's focus comes here.
         .onChange(of: focusCard) { _, key in if let key, key.hasPrefix("\(thread.id)#") { titleFocus = true } }
     }
+
+    private var wordsWatch: some View {
+        OrgDraftWatch(keys: wordKeys) { holds in
+            // Words kept in a line open it, and it stays open when he empties them.
+            if holds, folds(cardStatus) { opened = true }
+            holdsWords = holds
+        }
+    }
+    /// Where words that came back stand: the card's own field, or its decision's till they are moved there (`rehomeAnswer`).
+    private var backKeys: [String] { [followUpKey, OrgThreadFollowUpDraft.boxKey(card: followUpKey, box: OrgThreadBoxes.decisionKey)] }
 
     private var startsOpen: Bool { opensAt != nil }
 
@@ -1832,6 +1841,7 @@ struct OrgThreadCard: View {
 
     /// It asks nothing of him.
     private func folds(_ status: OrgKeysBelow.Status?) -> Bool {
+        if !KeptBacks.shared.on(node: nodeTaskId ?? "", thread: t.id).isEmpty { return false }
         guard keysBelow else { return compact }
         if holdsWords || refused { return false }
         if compact { return true }
@@ -2034,6 +2044,8 @@ struct OrgThreadCard: View {
             } else {
                 fieldAndKeys
             }
+            OrgBackLines(node: nodeTaskId ?? "", thread: t.id)
+            if keptHere { OrgKeptHereLine() }
         }
         .environment(\.orgAckStayed, ackStayed)
         .environment(\.orgAckSnoozed, ackSnoozedWord != nil)
@@ -2096,24 +2108,9 @@ struct OrgThreadCard: View {
     /// The card's own field, then its last row.
     @ViewBuilder
     private var fieldAndKeys: some View {
-        // Each live box has its own field instead (threads_box_input): the card draws none of its own.
+        // Each live box has its own field instead (threads_box_input): the card draws none of its own, but for words that came back.
         // A card waiting on his decision: this field is the decision's, inert while his choice holds.
-        if canFollowUp, !closed, !boxFieldsOn {
-            followUpBox.modifier(OrgAckStayInert()).environment(\.orgAckStayed, (ackStayed || choiceHeld) && !keepsWords)
-                .background {
-                    if keysBelow {
-                        OrgDraftWatch(keys: [followUpKey], onChange: fieldHolds)
-                            .onAppear(perform: rehomeAnswer)
-                            .onChange(of: decisionLock) { _, _ in rehomeAnswer() }
-                    }
-                }
-            if keysBelow, let line = fieldLine ?? ((ackStayed || choiceHeld) && sentWords != nil ? sentLine : nil) {
-                // It may quote the agent: its question, or the first words of its reply.
-                Text(MarkdownParser.inline(line)).font(.caption).foregroundStyle(.secondary)
-                    .handlingFilePathLinks().accessibilityIdentifier("org.thread.fieldLine")
-                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { lineHeight = $0 }
-            }
-        }
+        if canFollowUp, !closed, !boxFieldsOn { cardField } else if canFollowUp { OrgWordsBack(keys: backKeys) { cardField } }
         let row = Group { if keysBelow { lastRow } else { tools } }
         // Out of the way only of the word that stands over it.
         Group { if ackStayed, choseWhereChoices == nil { row.modifier(OrgAckStayHidden()) } else { row.modifier(OrgAckStayInert()) } }
@@ -2128,6 +2125,24 @@ struct OrgThreadCard: View {
                     }
                 }
             }
+    }
+
+    @ViewBuilder
+    private var cardField: some View {
+        followUpBox.modifier(OrgAckStayInert()).environment(\.orgAckStayed, (ackStayed || choiceHeld) && !keepsWords)
+            .background {
+                if keysBelow {
+                    OrgDraftWatch(keys: [followUpKey], onChange: fieldHolds)
+                        .onAppear(perform: rehomeAnswer)
+                        .onChange(of: decisionLock) { _, _ in rehomeAnswer() }
+                }
+            }
+        if keysBelow, let line = fieldLine ?? ((ackStayed || choiceHeld) && sentWords != nil ? sentLine : nil) {
+            // It may quote the agent: its question, or the first words of its reply.
+            Text(MarkdownParser.inline(line)).font(.caption).foregroundStyle(.secondary)
+                .handlingFilePathLinks().accessibilityIdentifier("org.thread.fieldLine")
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { lineHeight = $0 }
+        }
     }
 
     private func stayKeys(_ word: String, compact: Bool = false) -> some View {
@@ -2728,7 +2743,7 @@ struct OrgThreadCard: View {
     }
     /// Out of a question that is over, into the field he sees; never under his fingers, nor while they are on their way.
     func rehomeAnswer() {
-        guard keysBelow, canFollowUp, !closed, !boxFieldsOn, !OrgThreadFollowUpSends.shared.inFlight.contains(followUpKey),
+        guard keysBelow, canFollowUp, !closed || ComposerDrafts.shared.returnNote(backKeys[1]) != nil, !boxFieldsOn, !OrgThreadFollowUpSends.shared.inFlight.contains(followUpKey),
               list?.isWriting(in: t.id) != true else { return }
         OrgThreadFollowUpDraft.rehomeAnswer(card: followUpKey, open: decisionLock)
     }

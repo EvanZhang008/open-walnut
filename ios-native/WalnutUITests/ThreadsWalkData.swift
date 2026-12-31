@@ -164,6 +164,17 @@ final class WalkData: @unchecked Sendable {
     var heldForTheMac: [[String: Any]] { locked { banked } }
     fileprivate func holdsForTheMac(_ json: [String: Any]) -> Bool { locked { if gone { banked.append(json) }; return gone } }
     fileprivate var isGone: Bool { locked { gone } }
+    private var cut = false
+    /// Nothing he does gets through, his words neither: the list can be read, and says what it said before.
+    func takesNothing(_ on: Bool) { locked { cut = on; away = on } }
+    fileprivate func turnsAway(_ method: String, _ json: [String: Any]) -> Bool {
+        locked { if cut, method != "GET" { refused.append(json); return true }; return false }
+    }
+    /// Every message that reached his Mac, in its order.
+    var arrived: [String] { locked { said } }
+    private var said: [String] = []
+    fileprivate func arrives(_ json: [String: Any]) { locked { said.append(json["text"] as? String ?? "") } }
+
     /// The shed's card has its Description.
     var described = false
 
@@ -543,6 +554,8 @@ final class WalkData: @unchecked Sendable {
                 return (200, ["tasks": [data.taskRow()] + (data.only ? [] : [data.workerRow()]), "syncedAt": Self.iso(0)] as [String: Any])
             case ("GET", task):
                 return (200, ["task": data.taskRow()])
+            case (_, _) where path.hasPrefix("/api/v1/") && data.turnsAway(method, json):
+                return (503, ["error": ["code": "primary_unreachable", "message": "Your Mac is offline."]] as [String: Any])
             case ("PATCH", task):
                 if let on = json["threads_on"] as? Bool { data.locked { data.threadsOn = on } }
                 return (200, ["task": data.taskRow()])
@@ -558,6 +571,7 @@ final class WalkData: @unchecked Sendable {
                 return (409, ["error": ["code": "question_changed", "message": "The question changed."]] as [String: Any])
             case ("POST", "/api/v1/sessions/\(Self.sessionID)/messages"):
                 if data.holdsForTheMac(json) { return (202, ["messageId": json["messageId"] as? String ?? "m-walk", "queued": true] as [String: Any]) }
+                data.arrives(json)
                 data.send(json)
                 return (200, ["messageId": json["messageId"] as? String ?? "m-walk"])
             case ("POST", "/api/v1/human-inbox/lt-counter/answer"):

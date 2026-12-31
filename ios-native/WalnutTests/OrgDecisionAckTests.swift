@@ -13,6 +13,7 @@ final class OrgDecisionAckTests: XCTestCase {
     override func setUp() async throws { try knows(true) }
     override func tearDown() async throws {
         for key in acks.stages.keys { acks.undo(key) }
+        KeptWrites.eraseAll()
         try knows(false)
         ComposerDrafts.shared.clear(card)
     }
@@ -26,7 +27,20 @@ final class OrgDecisionAckTests: XCTestCase {
     /// A press that goes on what it was pressed on, unless `now` says another.
     private func press(_ acks: OrgDecisionAcks, _ key: String, now: OrgDecisionAck.Question?? = .none, send: @escaping @MainActor () async -> Void) {
         let asked = on()
-        acks.press(key, .init(on: asked, now: { now ?? asked }, send: send))
+        acks.press(key, press(on: asked, now: { now ?? asked }) { _ in await send() })
+    }
+    private func press(on asked: OrgDecisionAck.Question, now: @escaping @MainActor () -> OrgDecisionAck.Question?,
+                       send: @escaping @MainActor (KeptWrites.Write) async -> Void) -> OrgDecisionAcks.Press {
+        .init(on: asked, now: now, place: .letter(id: "lt-1"), words: { .init(sessionId: "", messageId: $0, text: OrgDecisionAck.text) }, send: send)
+    }
+    /// A press on a letter's page or a task's card, sent now: what came of it.
+    private func sends(_ acks: OrgDecisionAcks, _ key: String) async -> OrgDecisionAck.Receipt? {
+        var receipt: OrgDecisionAck.Receipt?
+        let asked = on()
+        acks.press(key, press(on: asked, now: { asked }) { receipt = await acks.send($0) })
+        acks.suspendForBackground()
+        await until { acks.stages[key] == nil && acks.waiting[key] == nil && receipt != nil }
+        return receipt
     }
 
     private func until(_ done: () -> Bool) async { for _ in 0..<300 where !done() { try? await Task.sleep(for: .milliseconds(10)) } }
@@ -81,21 +95,18 @@ final class OrgDecisionAckTests: XCTestCase {
         XCTAssertNil(asked?.saw)
     }
 
-    /// `threadSaw` goes with his Acknowledge alone, never with an option he picked or words of his.
-    func testOnlyAnAcknowledgeSaysWhichWordingItCloses() async throws {
-        let one = OrgDecisionAcks(wait: 600), asked = OrgThreadAsked(id: "ask-2")
+    /// `threadSaw` goes with his Acknowledge alone (`KeptWritesTests` sees it kept so), never with an option he picked or words of his.
+    func testOnlyAnAcknowledgeSaysWhichWordingItCloses() throws {
+        let asked = OrgThreadAsked(id: "ask-2"), box = OrgThreadBoxes.Ref(re: "tm-1", at: nil, reply: "A1")
         func body(_ text: String, _ press: OrgThreadPress?, box: OrgThreadBoxes.Ref? = nil) throws -> [String: String]? {
-            let body = WalnutAPI.ThreadFollowUpBody(text: text, images: [], messageId: "qm-1", threadId: "th-1", box: box, press: one.names(press, by: text, "a"), drew: nil)
+            let body = WalnutAPI.ThreadFollowUpBody(text: text, images: [], messageId: "qm-1", threadId: "th-1", box: box, press: press, drew: nil)
             return try JSONSerialization.jsonObject(with: JSONEncoder().encode(body)) as? [String: String]
         }
-        var went: [String: String]?
-        press(one, "a") { went = try? body(OrgDecisionAck.text, asked.press(nil)) }
         XCTAssertEqual(try body("Oak", asked.press("Oak")), ["text": "Oak", "messageId": "qm-1", "threadId": "th-1", "threadAsk": "ask-2", "threadPick": "Oak"])
         XCTAssertEqual(try body("Any of them.", asked.press(nil)), ["text": "Any of them.", "messageId": "qm-1", "threadId": "th-1", "threadAsk": "ask-2"])
-        XCTAssertNil(try body(OrgDecisionAck.text, nil, box: .init(re: "tm-1", at: nil, reply: "A1"))?["threadSaw"], "it stands beside `threadAsk`")
-        one.suspendForBackground()
-        await until { one.stages.isEmpty }
-        XCTAssertEqual(went, ["text": OrgDecisionAck.text, "messageId": "qm-1", "threadId": "th-1", "threadAsk": "ask-2", "threadSaw": "Which?\nOak\nChestnut"])
+        XCTAssertNil(OrgThreadAsked(id: "ask-2", to: box).press(nil, saw: on().saw), "it stands beside `threadAsk`")
+        XCTAssertEqual(try body(OrgDecisionAck.text, asked.press(nil, saw: on().saw)),
+                       ["text": OrgDecisionAck.text, "messageId": "qm-1", "threadId": "th-1", "threadAsk": "ask-2", "threadSaw": "Which?\nOak\nChestnut"])
     }
 
     // MARK: - The wait
@@ -134,10 +145,11 @@ final class OrgDecisionAckTests: XCTestCase {
     }
 
     func testNoKeyOnAServerThatDoesNotKnowIt() throws {
-        XCTAssertNotNil(OrgDecisionAckKeys.of("a", on: on(), now: { nil }) {})
-        XCTAssertNil(OrgDecisionAckKeys.of("a", on: nil, now: { nil }) {}, "a decision whose words are not known")
+        func key(_ on: OrgDecisionAck.Question?) -> OrgDecisionAckKeys? { .of("a", on: on) { self.press(on: $0, now: { nil }) { _ in } } }
+        XCTAssertNotNil(key(on()))
+        XCTAssertNil(key(nil), "a decision whose words are not known")
         try knows(false)
-        XCTAssertNil(OrgDecisionAckKeys.of("a", on: on(), now: { nil }) {})
+        XCTAssertNil(key(on()))
     }
 
     /// It goes only on what he pressed on.
@@ -151,16 +163,16 @@ final class OrgDecisionAckTests: XCTestCase {
         one.suspendForBackground()
         await until { one.stages.isEmpty }
         XCTAssertEqual(went, ["same"])
+        XCTAssertEqual(KeptWrites.all(), [], "one that went nowhere stays on disk and goes at the next start")
     }
 
     func testAPressIsAsOldAsItIsWhenItGoes() async {
-        let one = OrgDecisionAcks(wait: 0.06)
+        let one = OrgDecisionAcks(wait: 0.06), asked = on()
         var ago: Int?
-        press(one, "a") { ago = one.pressedAgo("a") }
+        one.post = { _, _ in ago = KeptWrites.trying?.ago; return .taken }
+        one.press("a", press(on: asked, now: { asked }) { await one.send($0) })
         await until { one.stages.isEmpty }
         XCTAssertGreaterThanOrEqual(ago ?? 0, 50)
-        XCTAssertNil(one.pressedAgo("a"))
-        XCTAssertTrue(OrgDecisionAcks(wait: 600).stages.isEmpty, "Walnut opened again knows of none: the question asks as before")
     }
 
     // MARK: - One decision, on every screen
@@ -191,16 +203,59 @@ final class OrgDecisionAckTests: XCTestCase {
     }
 
     func testItGoesUnderOneIdUntilTheServerTookIt() async {
-        let key = OrgDecisionAck.letterKey("lt-\(UUID().uuidString)")
-        var ids: [String] = []
-        for receipt in [OrgDecisionAck.Receipt.failed, .queued, .taken, .taken] { _ = await OrgDecisionAck.send(key) { ids.append($0); return receipt } }
-        let lost = await OrgDecisionAck.send(key) { ids.append($0); throw APIError.network(underlying: URLError(.timedOut)) }
-        XCTAssertEqual(lost, .failed)
-        _ = await OrgDecisionAck.send(key) { ids.append($0); return .taken }
+        let one = OrgDecisionAcks(wait: 600), key = OrgDecisionAck.letterKey("lt-\(UUID().uuidString)")
+        var ids: [String] = [], answers: [Result<OrgDecisionAck.Receipt, Error>] = [.failure(OrgThreadHeld.notHandedOn), .success(.queued), .success(.taken), .success(.taken)]
+        one.post = { words, _ in ids.append(words.messageId); return try answers.removeFirst().get() }
+        for receipt in [OrgDecisionAck.Receipt.failed, .queued, .taken, .taken] {
+            let came = await sends(one, key)
+            XCTAssertEqual(came, receipt)
+        }
+        XCTAssertEqual(ids.count, 4)
         XCTAssertEqual(ids[0], ids[1], "one the server could not hand on")
         XCTAssertEqual(ids[1], ids[2], "one it keeps for a Mac that is away")
         XCTAssertNotEqual(ids[2], ids[3], "a question asked again later")
-        XCTAssertEqual(ids[4], ids[5], "one whose answer never came back")
+        XCTAssertEqual(KeptWrites.all(), [])
+    }
+
+    /// On a letter's page or a task's card: the answer never came, and Walnut ended. The next start reads the decision, then sends the same.
+    func testOnePressedOnALettersPageOutlivesTheApp() async throws {
+        let lost = APIError.network(underlying: URLError(.timedOut)), key = OrgDecisionAck.letterKey("lt-\(UUID().uuidString)"), asked = on()
+        for (now, goes) in [(asked, true), (on("Which of these?"), false), (nil, false)] as [(OrgDecisionAck.Question?, Bool)] {
+            KeptWrites.eraseAll()
+            let first = OrgDecisionAcks(wait: 600)
+            var ids: [String] = []
+            first.post = { words, _ in ids.append(words.messageId); throw lost }
+            first.press(key, press(on: asked, now: { asked }) { await first.send($0) })
+            first.suspendForBackground()
+            await until { KeptWrites.all().first?.unsure == true && ids.count == 1 }
+            let kept = try XCTUnwrap(KeptWrites.all().first)
+            KeptWrites.endRun()
+            await until { first.stages.isEmpty && first.waiting.isEmpty }
+            XCTAssertEqual(KeptWrites.all(), [kept])
+
+            let next = OrgDecisionAcks(wait: 600)
+            var away = true
+            next.asks = { _, pressed in
+                XCTAssertEqual(pressed, .init(on: asked, place: .letter(id: "lt-1")))
+                if away { throw lost }
+                return now
+            }
+            next.post = { words, _ in ids.append(words.messageId); return .taken }
+            let going = Task { for w in KeptWrites.left() { await next.resume(w) } }
+            await until { next.waiting[key] == kept.id }
+            XCTAssertEqual(next.waiting[key], kept.id, "its page says nothing")
+            XCTAssertNil(next.stages[key], "it reads as acknowledged")
+            // Pressed again meanwhile: it is that one.
+            next.press(key, press(on: asked, now: { asked }) { await next.send($0) })
+            XCTAssertEqual(KeptWrites.all().map(\.id), [kept.id])
+            away = false
+            KeptWrites.wake()
+            await going.value
+            XCTAssertEqual(ids.count, goes ? 2 : 1, "\(String(describing: now))")
+            XCTAssertEqual(Set(ids).count, 1)
+            XCTAssertTrue(next.waiting.isEmpty)
+            XCTAssertEqual(KeptWrites.all(), [])
+        }
     }
 
     func testAnAnswerOfHisGoesInsteadOfTheAcknowledgeThatWaits() {
@@ -217,14 +272,16 @@ final class OrgDecisionAckTests: XCTestCase {
     func testOneAnsweredElsewhereMeanwhileIsNoFailure() async {
         func refused(_ status: Int, _ code: String) -> APIError { .server(status: status, code: code, message: "It was answered a moment ago.", serverHash: nil, serverContent: nil) }
         let key = OrgDecisionAck.boardKey("t-7", "c-\(UUID().uuidString)")
+        let one = OrgDecisionAcks(wait: 600)
+        var ids: [String] = []
         for code in ["choice_answered", "already_answered", "question_changed"] {
-            var ids: [String] = []
-            let receipt = await OrgDecisionAck.send(key) { ids.append($0); throw refused(409, code) }
-            XCTAssertEqual(receipt, .elsewhere, code)
-            _ = await OrgDecisionAck.send(key) { ids.append($0); return .taken }
-            XCTAssertNotEqual(ids[0], ids[1], "its id is spent")
+            one.post = { words, _ in ids.append(words.messageId); throw refused(409, code) }
+            let came = await sends(one, key)
+            XCTAssertEqual(came, .elsewhere, code)
+            XCTAssertEqual(Set(ids).count, ids.count, "its id is spent")
         }
-        let other = await OrgDecisionAck.send(key) { _ in throw refused(409, "not_sent") }
+        one.post = { _, _ in throw refused(409, "not_sent") }
+        let other = await sends(one, key)
         XCTAssertEqual(other, .failed)
         XCTAssertFalse(OrgThreadsStore.FollowUpOutcome.elsewhere.went, "the card takes its grey back")
     }

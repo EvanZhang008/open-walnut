@@ -62,7 +62,15 @@ final class ChatCardsModel {
                 for a in fact.answers where a.acknowledged { folded.insert(TimelineCards.foldKey(fact.threadId, a.key)) }
             }
         }
-        let acks = OrgDecisionAcks.shared.stages, takesAck = settings.takesDecisionAck
+        let acks = OrgDecisionAcks.shared.stages, waiting = OrgDecisionAcks.shared.waiting, takesAck = settings.takesDecisionAck
+        var notes = notes
+        // One that waits here says so, also one pressed on another page or before Walnut ended.
+        if !waiting.isEmpty {
+            for f in Set(facts!.cards.values) {
+                guard let (key, ask) = ackKey(f.threadId), waiting[key] != nil, let a = f.answers.first(where: { $0.choice?.ask == ask }) else { continue }
+                notes[TimelineCards.foldKey(f.threadId, a.key)] = KeptWrites.waitingWords
+            }
+        }
         if let made, made.cards.notes == notes, made.presses == Set(presses.keys), made.picks == picks, made.acks == acks, made.cards.acksDecisions == takesAck { return made.cards }
         var drawn = picks.isEmpty ? facts!.cards : facts!.cards.mapValues { f in picks[f.threadId].map { Self.picked($0.choice, on: f) } ?? f }
         var undoable = Set(presses.keys)
@@ -161,10 +169,14 @@ final class ChatCardsModel {
               box.ack?.at == at, let edit = OrgThreadBoxes.ackEdit(box) else { return }
         notes[foot.foldKey] = nil
         var wrote: OrgThreadWriteAnswer?
-        guard await threads.edit(t.id, edit, tells: false, filed: { wrote = $0 }) else { return notes[foot.foldKey] = Self.ackRefused }
+        guard await threads.edit(t.id, edit, tells: false, waits: keptHere(foot.foldKey), filed: { wrote = $0 }) else { return notes[foot.foldKey] = Self.ackRefused }
+        notes[foot.foldKey] = nil
         // Only a server that records the press can take it back, and then it says so.
         presses[foot.foldKey] = wrote.flatMap { OrgAckStay.filedPress($0.ackUndo, boxes: OrgAckStay.ackIDs(edit)) }
     }
+
+    /// The card says that his press on it is not saved yet, till it is (`KeptWrites`).
+    private func keptHere(_ card: String) -> () -> Void { { [weak self] in self?.notes[card] = KeptWrites.waitingWords } }
 
     /// What a press on the question thread `threadId` asks now waits under (`OrgDecisionAcks`), and that question.
     private func ackKey(_ threadId: String) -> (key: String, ask: String)? {
@@ -180,7 +192,7 @@ final class ChatCardsModel {
         var said = choice
         said.word = OrgStatusWords.acknowledged
         let at = aim(foot).cardAt
-        OrgDecisionAckKeys.of(key, on: OrgDecisionAck.question(asked, on: t), now: { [self] in OrgDecisionAck.question(asked, on: thread(t.id)) }, lock: foot.cardKey) { [self] in
+        OrgDecisionAckKeys.of(key, on: OrgDecisionAck.question(asked, on: t)) { [self] in threads.ackPress(t, asked, on: $0, key: key, sessionId: sessionId, cardAt: at) { [self] _ in
             let outcome = await answers(t, foot.threadId, card: foot.foldKey, said, OrgDecisionAck.text, [], asked: asked, pick: nil,
                                         draftKey: key, cardAt: at)
             switch outcome {
@@ -190,7 +202,7 @@ final class ChatCardsModel {
             case .queued: notes[foot.foldKey] = Self.queued
             case .taken, .elsewhere: break
             }
-        }?.press()
+        } }?.press()
     }
 
     /// His Undo of the Acknowledge he pressed on this card, as on the Threads page: the server puts it back. One of a
@@ -200,7 +212,8 @@ final class ChatCardsModel {
         guard let press = presses[foot.foldKey], let t = thread(foot.threadId), undoing.insert(foot.foldKey).inserted else { return }
         defer { undoing.remove(foot.foldKey) }
         notes[foot.foldKey] = nil
-        let outcome = await threads.undo(t.id, at: press.at, boxes: press.boxes)
+        let outcome = await threads.undo(t.id, at: press.at, boxes: press.boxes, waits: keptHere(foot.foldKey))
+        notes[foot.foldKey] = nil
         if outcome != .failed { presses[foot.foldKey] = nil }
         guard outcome != .done else { return }
         let why = threads.refusedWhy ?? OrgThreadsStore.refusedWords
@@ -264,14 +277,16 @@ final class ChatCardsModel {
         let was = picks[threadId]
         picks[threadId] = ChatCardPick(said, card: card, since: t.updatedAt)
         let one = ChatCardAnswer(thread: t, text: text, images: images, asked: asked, pick: pick, draftKey: draftKey, cardAt: cardAt)
+        let draft = draftKey ?? OrgThreadFollowUpDraft.key(nodeId: taskId, threadId: t.id), here = ChatCardHeld(card: card, threadId: threadId, choice: said)
         let outcome: OrgThreadsStore.FollowUpOutcome
         if let answering { outcome = await answering(one) } else {
             outcome = await threads.answerFromCard(t, text, images: images, asked: asked, pick: pick, sessionId: sessionId, draftKey: draftKey,
-                                                   cardAt: cardAt, staysInPlace: true, asMessage: pick == nil && !OrgDecisionAck.reads(text))
+                                                   cardAt: cardAt, staysInPlace: true, asMessage: pick == nil && !OrgDecisionAck.reads(text),
+                                                   later: { [weak self] in self?.keptSettled($0, text, from: draft, here) })
         }
         // An Acknowledge kept for his Mac closes nothing yet: the question waits, and its card says that it goes later.
         if !outcome.went || (outcome == .queued && OrgDecisionAck.reads(text)), picks[threadId]?.choice == said { picks[threadId] = was }
-        if outcome == .queued { waits(text, from: draftKey ?? OrgThreadFollowUpDraft.key(nodeId: taskId, threadId: t.id), .init(card: card, threadId: threadId, choice: said)) }
+        if outcome == .queued { waits(text, from: draft, here) }
         followPicks()
         return outcome
     }
@@ -287,7 +302,21 @@ final class ChatCardsModel {
     /// It went, or came back: its card no longer says that it waits. An answer that never left asks him again; the words
     /// of a reply are in their box again, and its card says so.
     func heldSettled(_ messageId: String, delivered: Bool) {
-        guard let one = held.removeValue(forKey: messageId) else { return }
+        if let one = held.removeValue(forKey: messageId) { settled(one, delivered: delivered) }
+    }
+    /// What Walnut, back, said of a send this phone had kept (`KeptWrites`): the companion may hold it on from here.
+    private func keptSettled(_ outcome: OrgThreadsStore.FollowUpOutcome, _ text: String, from draft: String, _ one: ChatCardHeld) {
+        switch outcome {
+        case .queued: waits(text, from: draft, one)
+        // Its question was answered or changed meanwhile: the thread says what became of it, never his choice.
+        case .elsewhere:
+            waitsNoMore(one.card)
+            if let choice = one.choice, picks[one.threadId]?.choice == choice { picks[one.threadId] = nil }
+        case .notSent(let why) where OrgDecisionAck.reads(text): notes[one.card] = why ?? OrgDecisionAck.notSent
+        case .taken, .notSent: settled(one, delivered: outcome.went)
+        }
+    }
+    private func settled(_ one: ChatCardHeld, delivered: Bool) {
         if !held.values.contains(where: { $0.card == one.card }) { waitsNoMore(one.card) }
         guard !delivered, let choice = one.choice, picks[one.threadId]?.choice == choice else { return }
         picks[one.threadId] = nil
@@ -404,9 +433,11 @@ final class ChatCardsModel {
                                         draftKey: aim.foot.draftKey, cardAt: aim.cardAt)
             return settles(outcome, aim, key)
         }
+        let here = ChatCardHeld(card: key, threadId: aim.foot.threadId, choice: nil)
         let outcome = await threads.sendFromCard(t, to: Self.ref(t, aim, in: threads.threads ?? []), sessionId: sessionId, draftKey: aim.foot.draftKey,
-                                                 text: text, images: images, cardAt: aim.cardAt, staysInPlace: true)
-        if outcome == .queued { waits(text, from: aim.foot.draftKey, .init(card: key, threadId: aim.foot.threadId, choice: nil)) }
+                                                 text: text, images: images, cardAt: aim.cardAt, staysInPlace: true,
+                                                 later: { [weak self] in self?.keptSettled($0, text, from: aim.foot.draftKey, here) })
+        if outcome == .queued { waits(text, from: aim.foot.draftKey, here) }
         return settles(outcome, aim, key)
     }
 

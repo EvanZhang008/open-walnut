@@ -43,7 +43,9 @@ const KNOWN: KnownHide[] = [
   k('Views/Org/OrgThreadsView.swift', 'since end', 'whether the list\'s timer ran out while the app was away: decides only that the greyed cards go without a motion half run; their hold is 180 s (LONG), shortened in a UI test by -walnut.debugAckStaySeconds'),
   k('Views/Org/OrgCardStreamLive.swift', 'self.readTask = nil', 'a live card\'s read throttle forgets its own task; nothing on screen goes'),
   k('Stores/VoiceModeController+HandsFree.swift', 'since softVoiceToldAt', QUIET),
+  k('Stores/KeptWrites.swift', 'since w.at', 'how old a kept write is: whether the card says it waits (it brings a line, takes none away), and whether it is too old to send (3 days, LONG)', 2),
   // Waits whose work takes something away.
+  k('Stores/KeptWrites.swift', 'sleepers.removeValue', BUDGET),
   k('Stores/ChatStore.swift', 'self.fileRetryTasks[bubbleID] = nil', 'a retry backoff forgets its own task'),
   k('Stores/ChatStore.swift', 'failed = false', 'a retry backoff sends the failed file again: the failed mark goes because the send starts'),
   k('Stores/ChatStore.swift', 'retryNotice = nil', 'a retry backoff sends the failed file again: its waiting notice goes because the send starts'),

@@ -96,7 +96,7 @@ final class OrgThreadsInstantTests: XCTestCase {
         }
     }
 
-    private let refused = APIError.server(status: 500, code: "internal", message: "no", serverHash: nil, serverContent: nil)
+    private let refused = APIError.server(status: 409, code: "refused", message: "no", serverHash: nil, serverContent: nil)
 
     /// The feed's hub the test's stores share (never the app's: a hosted test runs inside the app).
     private let signals = FeedSignals()

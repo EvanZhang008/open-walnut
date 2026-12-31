@@ -105,6 +105,18 @@ enum ActionNeededModel {
         .init(item.summary, (item.kind == "ask" ? askOptions(item) : item.options ?? []).map(\.label))
     }
 
+    /// His Acknowledge of `item` as it goes: to the letter, to that Board (a message to the session would leave it open there), else to
+    /// the session that asks.
+    static func ackWords(_ item: WalnutActionItem, sessionId: String?, messageId: String) -> KeptWrites.Words {
+        let way: OrgThreadHeld.Way? = switch item.kind {
+        case "letter": .letterWords(id: item.id, text: OrgDecisionAck.text)
+        case "choice": .board(owner: item.board ?? "", id: item.id, option: nil, text: OrgDecisionAck.text)
+        default: nil
+        }
+        return .init(sessionId: sessionId ?? "", messageId: messageId,
+                     text: way == nil ? sessionMessage(.sessionAnswer, summary: item.summary, text: OrgDecisionAck.text) : OrgDecisionAck.text, way: way)
+    }
+
     /// What the card says of an Acknowledge that did not close its decision, which it still draws. Nil: it is over.
     static func line(_ receipt: OrgDecisionAck.Receipt) -> String? {
         switch receipt {
@@ -377,16 +389,14 @@ struct ActionNeededView: View {
     /// One answer's words to its session, under one message id until the server took them: a retry
     /// after a lost answer is the same send (the server runs an id once), never a second one, also
     /// after the page was left (`SendAttemptIds`, on disk). Other words or pictures on the same ask
-    /// go as a send of their own. `ack`: his Acknowledge of it, under that decision's own id (`OrgDecisionAck.send`).
+    /// go as a send of their own.
     private func sendToSession(_ sid: String, _ item: WalnutActionItem, _ text: String,
-                               images: [ImagePayload], ack: String? = nil) async throws -> SessionSendReceipt {
-        let key = ack ?? "ask-send:\(task.id):\(item.id)"
-        let messageId = SendAttemptIds.id(key, fingerprint: ack == nil ? SendAttemptIds.fingerprint(text, images: images) : "")
-        // Held for the Mac, it settles that id by itself once it is known what became of it.
-        if let ack { HeldSessionSends.expect(messageId: messageId, origin: .thread(draftKey: ack)) }
+                               images: [ImagePayload]) async throws -> SessionSendReceipt {
+        let key = "ask-send:\(task.id):\(item.id)"
+        let messageId = SendAttemptIds.id(key, fingerprint: SendAttemptIds.fingerprint(text, images: images))
         do {
             let receipt = try await WalnutAPI().sendSessionMessage(id: sid, text: text, images: images, messageId: messageId, hold: item.hold)
-            if ack == nil { SendAttemptIds.taken(key, id: messageId) }
+            SendAttemptIds.taken(key, id: messageId)
             return receipt
         } catch {
             SendAttemptIds.settle(key, id: messageId, after: error)
@@ -511,6 +521,7 @@ struct ActionNeededView: View {
                         VStack(alignment: .trailing, spacing: 8) { OrgDecisionAckKey(keys: ack); last }
                     }
                 } else { last }
+                if ack?.waits == true { OrgKeptHereLine() }
                 if let note = notes[item.id] {
                     Text(note).font(.caption2).foregroundStyle(.secondary)
                         .accessibilityIdentifier("action.note.\(item.id)")
@@ -639,10 +650,13 @@ struct ActionNeededView: View {
     /// Its Acknowledge, which goes as words typed in its box go, with nothing he typed or picked there. Nil: it has none.
     private func ackKeys(_ item: WalnutActionItem) -> OrgDecisionAckKeys? {
         guard let key = ackKey(item) else { return nil }
-        return .of(key, on: ActionNeededModel.question(item), now: {
-            // As the task asks it now: this card holds the items it was drawn with.
-            store?.tasks.first { $0.id == task.id }?.userStatus?.actions?.first { $0.id == item.id && $0.kind == item.kind }.flatMap(ActionNeededModel.question)
-        }) { await acknowledge(item, key) }
+        return .of(key, on: ActionNeededModel.question(item)) { on in
+            .init(on: on, now: {
+                // As the task asks it now: this card holds the items it was drawn with.
+                store?.tasks.first { $0.id == task.id }?.userStatus?.actions?.first { $0.id == item.id && $0.kind == item.kind }.flatMap(ActionNeededModel.question)
+            }, node: task.id, place: .item(kind: item.kind, id: item.id, hold: item.hold), words: { ActionNeededModel.ackWords(item, sessionId: sessionID(item), messageId: $0) },
+                  send: { await acknowledge(item, $0) })
+        }
     }
 
     private func ackKey(_ item: WalnutActionItem) -> String? {
@@ -650,26 +664,9 @@ struct ActionNeededView: View {
                                  replyEnds: ServerClientSettings.shared.isOn("threads_answer_before_ask"))
     }
 
-    private func acknowledge(_ item: WalnutActionItem, _ key: String) async {
+    private func acknowledge(_ item: WalnutActionItem, _ w: KeptWrites.Write) async {
         notes[item.id] = nil
-        let receipt: OrgDecisionAck.Receipt
-        switch item.kind {
-        case "letter":
-            let went = await OrgDecisionAck.sendToLetter(item.id)
-            if let result = went.result { inbox?.adopt(result) }
-            receipt = went.receipt
-        case "choice":
-            // On that Board: a message to the session would leave it open there.
-            receipt = await OrgDecisionAck.send(key) { id in
-                try await OrgThreadHeld.send(.board(owner: item.board ?? "", id: item.id, option: nil, text: OrgDecisionAck.text), images: [], messageId: id,
-                                             pressedAgo: OrgDecisionAcks.shared.pressedAgo(key))
-            }
-        default:
-            guard let sid = sessionID(item) else { return }
-            receipt = await OrgDecisionAck.send(key) { _ in
-                try await sendToSession(sid, item, ActionNeededModel.sessionMessage(.sessionAnswer, summary: item.summary, text: OrgDecisionAck.text), images: [], ack: key).queued ? .queued : .taken
-            }
-        }
+        let receipt = await OrgDecisionAcks.shared.send(w, letter: { inbox?.adopt($0) })
         if let line = ActionNeededModel.line(receipt) {
             notes[item.id] = line
             AccessibilityNotification.Announcement(line).post()

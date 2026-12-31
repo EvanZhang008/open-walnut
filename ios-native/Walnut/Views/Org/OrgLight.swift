@@ -24,6 +24,10 @@ enum OrgLight {
 
     /// What the key of a reply says while words of his wait in it: `notSent`, a send of theirs that did not go.
     static func draftWord(notSent: Bool) -> String { notSent ? "Not sent" : "Draft" }
+    /// The same of the draft `key`: `unsent`, the page's own; one that came back says it too, also after the app ended.
+    @MainActor static func draftWord(_ key: String, unsent: Set<String>?) -> String {
+        draftWord(notSent: unsent?.contains(key) == true || ComposerDrafts.shared.returnNote(key) != nil)
+    }
 
     /// Words of his no one has taken yet are in the draft `key`.
     @MainActor static func hasWords(_ key: String) -> Bool {

@@ -169,6 +169,10 @@ struct LetterReaderView: View {
         .task(id: sessionsToLookUp) { await lookUpSessions(sessionsToLookUp) }
         .onAppear { attachVoice() }
         // The note joins the reply, and what found no room there joins the next one once that reply went.
+        // His Acknowledge that waited, also one pressed before Walnut ended, was answered.
+        .onChange(of: OrgDecisionAcks.shared.waiting[OrgDecisionAck.letterKey(letterId)] != nil) { _, waits in
+            if !waits { Task { await load(markingRead: false) } }
+        }
         .onChange(of: noteLeft) { _, left in if left { replies.joinNote(letterId) } }
         .onChange(of: noteLeft && !replyHolds) { _, free in if free { replies.joinNote(letterId) } }
         .onDisappear {
@@ -471,8 +475,9 @@ struct LetterReaderView: View {
     /// One tap and the human is done. The optional note rides WITH the choice so
     /// "option B, but only after the tests pass" doesn't need a second message.
     private func decisionCard(_ letter: Letter) -> some View {
-        let ack = Self.asks(letter, replyEnds: replyEnds).flatMap { on in
-            OrgDecisionAckKeys.of(OrgDecisionAck.letterKey(letterId), on: on, now: { inbox.letter(id: letterId).flatMap { Self.asks($0, replyEnds: replyEnds) } }) { await sendAck() }
+        let ack = OrgDecisionAckKeys.of(OrgDecisionAck.letterKey(letterId), on: OrgDecisionAck.question(letter, replyEnds: replyEnds)) { on in
+            .init(on: on, now: { inbox.letter(id: letterId).flatMap { OrgDecisionAck.question($0, replyEnds: replyEnds) } }, place: .letter(id: letterId),
+                  words: { .init(sessionId: "", messageId: $0, text: OrgDecisionAck.text, way: .letterWords(id: letterId, text: OrgDecisionAck.text)) }, send: sendAck)
         }
         let pressActs = letter.origin?.pressActs == true
         let choice = VStack(alignment: .leading, spacing: 10) {
@@ -545,7 +550,10 @@ struct LetterReaderView: View {
         }
         return VStack(alignment: .leading, spacing: 10) {
             choice.modifier(OrgAckStayInert()).environment(\.orgAckStayed, ack?.stage != nil)
-            if let ack { OrgDecisionAckKey(keys: ack, disabled: busyActionId != nil) }
+            if let ack {
+                OrgDecisionAckKey(keys: ack, disabled: busyActionId != nil)
+                if ack.waits { OrgKeptHereLine() }
+            }
         }
         .padding(12)
         .background(Theme.warning.opacity(0.12), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
@@ -555,17 +563,10 @@ struct LetterReaderView: View {
         }
     }
 
-    /// The decision `letter` asks, while it can be closed without choosing. Nil: it has no Acknowledge.
-    private static func asks(_ letter: Letter, replyEnds: Bool) -> OrgDecisionAck.Question? {
-        letter.takesAck(replyEnds: replyEnds) ? .init(letter.subject, letter.openActions(replyEnds: replyEnds).map(\.label)) : nil
-    }
-
     /// His Acknowledge of the decision goes as a reply goes, and leaves the reply he was writing in its box.
-    private func sendAck() async {
+    private func sendAck(_ w: KeptWrites.Write) async {
         deliveryNote = nil
-        let went = await OrgDecisionAck.sendToLetter(letterId)
-        if let result = went.result { adopt(result) }
-        switch went.receipt {
+        switch await OrgDecisionAcks.shared.send(w, letter: adopt) {
         case .taken, .queued: break
         case .failed: deliveryNote = OrgDecisionAck.notSent
         case .elsewhere: await load(markingRead: false)

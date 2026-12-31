@@ -23,7 +23,7 @@ extension OrgThreadsView {
         let reach = OrgThreadItems.reach(text, pick: pick, on: t, drew: store.cardDrew(t, draftKey, picked: pick != nil))
         let undo: (() -> Void)? = stays ? word.map { holdChoice(t, word: $0, owed: owed, ask: asked?.id, reach: reach) } : nil
         let outcome = await store.answerFromCard(t, text, images: images, asked: asked, pick: pick, sessionId: sessionId, draftKey: draftKey,
-                                                 marksCard: marksCard, staysInPlace: undo != nil || on != nil, asMessage: asMessage, on: on)
+                                                 marksCard: marksCard, staysInPlace: undo != nil || on != nil, asMessage: asMessage, on: on, later: { if !$0.went { undo?() } })
         // An Acknowledge kept for his Mac closes nothing yet.
         if !outcome.went || (outcome == .queued && OrgDecisionAck.reads(text)) { undo?() }
         return outcome
@@ -68,10 +68,9 @@ extension OrgThreadsView {
     /// Acknowledge on the question `asked` of `t` as he sees it: with no option, no picture and nothing of his drafts, it goes as
     /// words typed for that question go. `on`: the reply that says so, on the lighter page.
     func decisionAck(_ t: OrgThread, _ asked: OrgThreadAsked, on: OrgThreadSent.On? = nil) -> OrgDecisionAckKeys? {
-        guard sessionId != nil else { return nil }
+        guard let sessionId else { return nil }
         let key = OrgDecisionAck.key(asked, on: t)
-        return .of(key, on: OrgDecisionAck.question(asked, on: t), now: { OrgDecisionAck.question(asked, on: store.threads?.first { $0.id == t.id }) },
-                   lock: OrgThreadFollowUpDraft.key(nodeId: store.taskId, threadId: t.id)) {
+        return .of(key, on: OrgDecisionAck.question(asked, on: t)) { store.ackPress(t, asked, on: $0, key: key, sessionId: sessionId) { _ in
             // As it stands now: it may have gone on since the press.
             let t = ackStays.drawn(store.threads ?? []).first { $0.id == t.id } ?? t
             let holds = asked.to == nil && t.state == "needs" && t.askId == asked.id
@@ -81,11 +80,13 @@ extension OrgThreadsView {
             let says: String
             switch outcome {
             case .notSent(let why): says = why ?? OrgDecisionAck.notSent
+            // Kept here: the card says so itself (`waiting`).
+            case .queued where OrgDecisionAcks.shared.waiting[key] != nil: return
             case .queued: says = ActionNeededModel.heldLine
             case .taken, .elsewhere: return
             }
             store.refuses(t.id, says)
             AccessibilityNotification.Announcement(says).post()
-        }
+        } }
     }
 }

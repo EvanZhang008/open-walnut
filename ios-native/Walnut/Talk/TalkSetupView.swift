@@ -619,7 +619,7 @@ struct TalkUnsentSheetModifier: ViewModifier {
                     // A page the last process left open opens again (`reopenUnseenPage`).
                     if TalkSession.shared.isReviewing { TalkPanel.shared.show() }
                     TalkNetworkWatch.shared.start()
-                    Task { await TalkSession.shared.resendKept(source: "app-active"); await followHeldSends() }
+                    sendWhatWaits()
                 }
             }
             .onChange(of: scenePhase) { _, phase in
@@ -635,13 +635,19 @@ struct TalkUnsentSheetModifier: ViewModifier {
                 // Offered at once; what can go out now goes while the sheet shows,
                 // its rows saying so, and leaves the list by itself.
                 offerIfNew()
-                Task { await talk.resendKept(source: "app-active"); await followHeldSends() }
+                sendWhatWaits()
             }
             .panel(isPresented: $showing, onDismiss: markOffered) { TalkUnsentList(talk: talk) }
     }
 }
 
 private extension TalkUnsentSheetModifier {
+    /// The app is in front: what was pressed, written or said and is still on this phone goes out.
+    func sendWhatWaits() {
+        OrgThreadsStore.resumeKept()
+        Task { await TalkSession.shared.resendKept(source: "app-active"); await followHeldSends() }
+    }
+
     /// What the server held: one it never delivered comes back where it was typed
     /// (`HeldSessionSends`), and a take back in this list is offered at once.
     func followHeldSends() async {

@@ -58,6 +58,8 @@ final class OrgThreadsStore {
     /// The thread an action is running on (its buttons wait).
     private(set) var busyThreadId: String?
     private(set) var loading = false
+    /// The threads with something of his that waits for Walnut to be back, kept on this phone (`KeptWrites`): their cards say so.
+    private(set) var waiting: [String: Set<String>] = [:]
     /// When a Follow up of his went out, per thread, for the card to say so (`followUpSent`).
     private(set) var followUpSentAt: [String: Date] = [:]
     /// The messages of his each of those threads held before it.
@@ -222,6 +224,7 @@ final class OrgThreadsStore {
         // task that asked for it (`load`), so the generation fence ends it here.
         for store in nodes.values { store.stopFollowing(); store.generation += 1 }
         nodes = [:]
+        KeptWrites.endRun()
     }
 
     // MARK: - Live while shown
@@ -306,9 +309,9 @@ final class OrgThreadsStore {
     struct Change { let threadId: String; let change: OrgThreadChange; let at: Date; let token: Int }
 
     /// His change shows now.
-    private func begin(_ threadId: String, _ change: OrgThreadChange) -> Change {
+    private func begin(_ threadId: String, _ change: OrgThreadChange, at: Date? = nil) -> Change {
         pendingSeq += 1
-        let c = Change(threadId: threadId, change: change, at: AppClock.now(), token: pendingSeq)
+        let c = Change(threadId: threadId, change: change, at: at ?? AppClock.now(), token: pendingSeq)
         // His newer change of a kind stands in place of the older; what he read stands beside every other.
         let older = (pending[threadId] ?? []).filter { change.kind == nil || $0.change.kind != change.kind }
         pending[threadId] = older + [(change, c.at, c.token)]
@@ -589,59 +592,106 @@ final class OrgThreadsStore {
     }
 
     /// The wait before a write goes again. A seam for WalnutTests.
-    @ObservationIgnored var pause: (TimeInterval) async throws -> Void = { try await Task.sleep(for: .seconds($0)) }
+    @ObservationIgnored var pause: (TimeInterval) async throws -> Void = { await KeptWrites.pause($0) }
+    /// How his words go, and his Undo of what an agent did (`posts`, `undoThreadChange`). Seams for WalnutTests.
+    @ObservationIgnored var post: ((String, KeptWrites.Words, [ImagePayload]) async throws -> SessionSendReceipt)?
+    @ObservationIgnored var takeBack: (String, String, OrgThread.Undoable, String?) async throws -> Void = {
+        try await WalnutAPI().undoThreadChange(taskId: $0, threadId: $1, $2, owner: $3)
+    }
     /// One thread as the server holds it now (node, thread). A seam for WalnutTests.
     @ObservationIgnored var readOne: (String, String) async throws -> OrgThread = { try await WalnutAPI().orgThread(taskId: $0, threadId: $1) }
-    /// His newest change of each kind on a thread ("thread\nkind"): an older one still waiting is never sent over it.
-    @ObservationIgnored private var newest: [String: Int] = [:]
 
-    /// The write, sent again by itself while his Mac is out of reach for a moment: his press stays as he
-    /// made it meanwhile, with nothing for him to do (`SendRetryPolicy`'s ladder). 2026-12-25: his
-    /// Acknowledge met such a moment, went back to Needs you and said "Try again", five times. A refusal
-    /// is the server's word and never sent again; nor is an Undo whose answer never came (it may be done).
-    /// What goes again does what he pressed for and nothing else: a card's own Acknowledge, which names no
-    /// reply, only while the card holds what he saw; an older change never over his newer one of its kind.
-    /// An Acknowledge goes again for as long as the Mac is away, half a minute apart: he has read it, and no
-    /// length of the gap makes that untrue. Nil: his newer one stands, or an earlier try did it.
-    private func writeTillHeard(_ threadId: String, _ edit: OrgThreadEdit) async throws -> OrgThreadWriteAnswer? {
-        let began = Date()
-        var attempt = 1, mayBeDone = false, changed = false, wrote = false, lastError: Error?
-        let saw = readThreads?.first { $0.id == threadId }
-        let kind = edit.kind.map { "\(threadId)\n\($0)" }
-        pendingSeq += 1
-        let mine = pendingSeq
-        if let kind { newest[kind] = mine }
-        while true {
-            wrote = false
-            do {
-                // Before a card's own Acknowledge goes again: it names no reply, so what the card holds is read
-                // first, and it goes only while that is what he saw.
-                if attempt > 1, edit == .acknowledge, let saw {
-                    let now = try await readOne(taskId, threadId)
-                    if mayBeDone, OrgAckStay.acked(now, since: saw) { return nil }
-                    guard OrgAckStay.readBase(now) == OrgAckStay.readBase(saw) else { changed = true; throw lastError ?? APIError.cancelled }
-                    if let kind, newest[kind] != mine { return nil }
+    // MARK: - What he presses and writes, kept till it is answered
+
+    /// Every write of a card goes here (`KeptWrites.carry`): kept on this phone from his press till the server answers it, sent
+    /// again by itself while his Mac is out of reach, and the card says so meanwhile.
+    /// 2026-12-25: his Acknowledge met such a moment, went back to Needs you and said "Try again", five times. 2026-12-29: four
+    /// more waited 50 minutes in the app's memory, where iOS ending the app would have lost them.
+    private func carry<T: Sendable>(_ w: KeptWrites.Write, resumed: Bool = false, waits: @escaping () -> Void = {}, refused: @escaping (Error) async -> Bool = { _ in true },
+                                    _ attempt: @escaping (_ late: Bool, _ unheard: Bool) async throws -> T?) async throws -> T? {
+        defer {
+            let left = waiting[w.thread]?.subtracting([w.id]) ?? []
+            if waiting[w.thread] != nil { waiting[w.thread] = left.isEmpty ? nil : left }
+        }
+        let verdict: (Error) -> KeptWrites.Verdict = { [weak self] error in
+            // A companion that says it for the Mac in words that sound final (`macAway`).
+            if let api = error as? APIError, !api.isLeaderUnreachableForNow, self?.macAway(api) == true { return .failed }
+            return KeptWrites.verdict(error)
+        }
+        let says = { [weak self] in
+            self?.waiting[w.thread, default: []].insert(w.id)
+            waits()
+        }
+        // His Acknowledge of a decision: the decision is read again first when it waited.
+        if w.words?.ack != nil {
+            return try await OrgDecisionAcks.shared.carry(w, resumed: resumed, pause: pause, verdict: verdict, waits: says,
+                                                          reads: { [self] in try await OrgDecisionAck.asks($0, $1, readOne: readOne) }) { try await attempt(false, false) }
+        }
+        return try await KeptWrites.carry(w, resumed: resumed, pause: pause, verdict: verdict, waits: says, refused: refused, attempt)
+    }
+
+    /// An edit, till the server answers it. What goes again does what he pressed for and nothing else: a card's own Acknowledge,
+    /// which names no reply, and his look at a watched one go only while the card holds what he saw. Nil: his newer one stands,
+    /// an earlier try did it, or there is nothing left to do.
+    /// `sends`: how it goes, for a thread of another task's list.
+    private func carryEdit(_ w: KeptWrites.Write, resumed: Bool, waits: @escaping () -> Void = {}, sends: ((OrgThreadEdit) async throws -> OrgThreadWriteAnswer)? = nil) async throws -> OrgThreadWriteAnswer? {
+        guard case .edit(let edit, let saw) = w.what else { return nil }
+        return try await carry(w, resumed: resumed, waits: waits) { [self] late, unheard in
+            if late, let saw {
+                let now = try await readOne(w.node, w.thread)
+                try KeptWrites.stillOn()
+                // Read since. By an earlier try of this press, its record is his Undo's; elsewhere, there is nothing of it to undo.
+                if edit == .acknowledge, OrgAckStay.acked(now, since: saw) { return unheard ? OrgThreadWriteAnswer(thread: now, ackUndo: now.ackUndo?.records ?? []) : nil }
+                guard OrgAckStay.readBase(now) == OrgAckStay.readBase(saw) else {
+                    // What came to a watched one since he looked keeps its dot.
+                    if edit == .watchSeen { return nil }
+                    throw KeptWrites.Changed()
                 }
-                wrote = true
-                return try await write(threadId, edit)
-            } catch {
-                if changed { throw error }
-                let api = error as? APIError
-                // An earlier try, whose answer never came, read them.
-                if mayBeDone, api?.code == "already_read" { return nil }
-                let untouched = api.map(macAway) == true, unheard = SendRetryPolicy.isRetryable(error) || api?.code == "primary_timeout"
-                if wrote, !untouched { mayBeDone = true }
-                let isUndo = if case .unack = edit { true } else { false }
-                guard untouched || (!isUndo && unheard),
-                      (edit.onlyReads && unheard) || SendRetryPolicy.shouldRetry(attempt: attempt, elapsed: Date().timeIntervalSince(began)) else { throw error }
-                AppLog.info("org", "thread edit goes again", ["taskId": taskId, "threadId": threadId, "attempt": String(attempt), "error": error.localizedDescription])
-                lastError = error
-                try await pause(SendRetryPolicy.delay(forAttempt: attempt))
-                attempt += 1
-                if let kind, newest[kind] != mine { return nil }
+            }
+            do { return if let sends { try await sends(edit) } else { try await write(w.thread, edit) } } catch let e as APIError where unheard && (e.code == "already_read" || Self.undoGone(e)) {
+                // An earlier try, whose answer never came, did it.
+                return nil
             }
         }
     }
+    private func keep(_ threadId: String, _ edit: OrgThreadEdit) -> KeptWrites.Write {
+        KeptWrites.keep(node: taskId, thread: threadId, .edit(edit, saw: edit == .acknowledge || edit == .watchSeen ? readThreads?.first { $0.id == threadId } : nil), over: edit.over)
+    }
+
+    /// The app is in front (at launch too): what waits goes now, and what an ended run left is drawn again and carried on.
+    static func resumeKept() {
+        guard AppConfig.serverURL != nil else { return }
+        KeptWrites.wake()
+        for w in KeptWrites.left() {
+            Task {
+                // Pressed on a letter's page or a task's card: no list of threads has it.
+                if w.words?.ack != nil, w.thread.isEmpty { await OrgDecisionAcks.shared.resume(w) } else { await forNode(w.node).resume(w) }
+            }
+        }
+    }
+    func resume(_ w: KeptWrites.Write) async {
+        AppLog.info("org", "kept write carried on", ["taskId": w.node, "threadId": w.thread, "id": w.id])
+        switch w.what {
+        case .edit(let edit, _):
+            await carried(w, edit, resumed: true)
+            // His Undo of it, kept at its answer.
+            if KeptWrites.isTakenBack(w), let undo = KeptWrites.all().last(where: { $0.node == w.node && $0.thread == w.thread && $0.id != w.id && $0.at > w.at }),
+               let mine = KeptWrites.takeOver(node: w.node, thread: w.thread, undo.what) { await resume(mine) }
+        case .undoChange: _ = await carried(undo: w, resumed: true) {}
+        case .words(let words): await resume(w, words)
+        }
+    }
+    /// He pressed Undo on a press the server has not answered (`box` nil: the card's own): kept with it, so an app that ends in
+    /// between takes it back too. The page sends the Undo itself while it is there.
+    func undoesLater(_ threadId: String, box: String?) {
+        KeptWrites.takeBack(node: taskId, thread: threadId) { e in
+            guard let box else { if case .snooze = e { return true }; return e == .acknowledge || OrgAckStay.isAcknowledge(e) }
+            return OrgAckStay.ackIDs(e).contains(box)
+        }
+    }
+
+    /// Why one that is over did not go, in the words its card says; nil: the plain line.
+    private static func whyNot(_ error: Error) -> String? { (error as? KeptWrites.TooLate)?.words }
 
     /// The watched threads of tasks below, read again. An older server has no such list: asked once. An answer that was on its way
     /// when he wrote, or when a newer read began, is not taken.
@@ -662,7 +712,8 @@ final class OrgThreadsStore {
         watchReads += 1
         watchWrites += 1
         watchedBelow = watchedBelow.map { $0.id == id ? OrgThreadModel.optimistic($0, .edit(edit), now: Date()) : $0 }
-        do { try await WalnutAPI().editOrgThread(taskId: owner, threadId: id, edit) } catch {
+        let w = KeptWrites.keep(node: owner, thread: id, .edit(edit, saw: edit == .watchSeen ? watchedBelow.first { $0.id == id } : nil), over: edit.over)
+        do { _ = try await carryEdit(w, resumed: false, sends: { try await WalnutAPI().editOrgThread(taskId: owner, threadId: id, $0) }) } catch {
             AppLog.warn("org", "watched thread below not changed", ["taskId": owner, "threadId": id, "error": error.localizedDescription])
         }
         watchWrites -= 1
@@ -675,14 +726,29 @@ final class OrgThreadsStore {
     /// `filed`: what the write answered, told before the threads are read again (an Acknowledge's
     /// record, for its Undo).
     @discardableResult
-    func edit(_ threadId: String, _ edit: OrgThreadEdit, tells: Bool = true, filed: ((OrgThreadWriteAnswer) -> Void)? = nil) async -> Bool {
-        let change = begin(threadId, .edit(edit))
+    func edit(_ threadId: String, _ edit: OrgThreadEdit, tells: Bool = true, waits: @escaping () -> Void = {}, filed: ((OrgThreadWriteAnswer) -> Void)? = nil) async -> Bool {
+        await carried(keep(threadId, edit), edit, tells: tells, waits: waits, filed: filed)
+    }
+    @discardableResult
+    private func carried(_ w: KeptWrites.Write, _ edit: OrgThreadEdit, resumed: Bool = false, tells: Bool = false, waits: @escaping () -> Void = {},
+                         filed: ((OrgThreadWriteAnswer) -> Void)? = nil) async -> Bool {
+        let threadId = w.thread
+        let change = begin(threadId, .edit(edit), at: resumed ? w.at : nil)
         if refusedThreadId == threadId { refusedThreadId = nil; refusedWhy = nil }
         let unpredict = predictNode()
         if tells, OrgThreadModel.tellsWhereItWent(after: edit) { tellWhereItWent(threadId) }
         do {
-            let answer = try await writeTillHeard(threadId, edit)
-            if let answer { filed?(answer) }
+            let answer = try await carryEdit(w, resumed: resumed, waits: waits)
+            if let answer {
+                filed?(answer)
+                // He pressed Undo on it meanwhile: on disk now, before the list is read. The page, or `resume`, sends it.
+                if KeptWrites.isTakenBack(w) {
+                    if case .snooze = edit { _ = KeptWrites.keep(node: taskId, thread: threadId, .edit(.snooze(""), saw: nil), later: true) }
+                    else if let press = OrgAckStay.filedPress(answer.ackUndo, boxes: OrgAckStay.ackIDs(edit)) {
+                        _ = KeptWrites.keep(node: taskId, thread: threadId, .edit(.unack(at: press.at, boxes: press.boxes), saw: nil), later: true)
+                    }
+                }
+            }
             settle(change, saved: answer != nil)
             if error != nil { error = nil }
             await load()
@@ -697,9 +763,9 @@ final class OrgThreadsStore {
             }
             await load()
             // Said after the read, which clears a read's own error: the refusal stays on the page.
-            self.error = Self.refusedWords
+            self.error = Self.whyNot(error) ?? Self.refusedWords
             refusedThreadId = threadId
-            refusedWhy = nil
+            refusedWhy = Self.whyNot(error)
             return false
         }
     }
@@ -714,10 +780,11 @@ final class OrgThreadsStore {
     /// His Undo of one press (`unack`): nothing is guessed while it goes; done, the thread is drawn as
     /// the answer returned it and the outcome told at once, the list read again after. Refused, the card says why ("Too late to undo." for
     /// `undo_gone`).
-    func undo(_ threadId: String, at: String, boxes: [String]) async -> UndoOutcome {
+    func undo(_ threadId: String, at: String, boxes: [String], waits: @escaping () -> Void = {}) async -> UndoOutcome {
         if refusedThreadId == threadId { refusedThreadId = nil; refusedWhy = nil }
         do {
-            let answer = try await writeTillHeard(threadId, .unack(at: at, boxes: boxes))
+            let edit = OrgThreadEdit.unack(at: at, boxes: boxes)
+            let answer = try await carryEdit(KeptWrites.takeOver(node: taskId, thread: threadId, .edit(edit, saw: nil)) ?? keep(threadId, edit), resumed: false, waits: waits)
             if let t = answer?.thread, var list = readThreads, let i = list.firstIndex(where: { $0.id == threadId }) {
                 // The fields a list read adds for his view, kept until the next read brings the server's own.
                 var drawn = Self.replacing(list[i], t)
@@ -743,20 +810,31 @@ final class OrgThreadsStore {
             let gone = Self.undoGone(error)
             AppLog.warn("org", "thread undo refused", ["taskId": taskId, "threadId": threadId, "gone": gone ? "1" : "0", "error": error.localizedDescription])
             refusedThreadId = threadId
-            refusedWhy = gone ? OrgAckStay.tooLateWords : nil
+            refusedWhy = gone ? OrgAckStay.tooLateWords : Self.whyNot(error)
             return gone ? .gone : .failed
         }
     }
 
     /// His Undo of what an agent or Walnut did to it (`undoable`): nothing is guessed while it goes (it may
     /// bring back a thread, or send this one away), the list is read again on the answer. Refused, the card says why.
-    func undoChange(_ t: OrgThread, _ change: OrgThread.Undoable, done: () -> Void) async -> UndoOutcome {
-        let threadId = t.id
+    func undoChange(_ t: OrgThread, _ change: OrgThread.Undoable, done: @escaping () -> Void) async -> UndoOutcome {
+        await carried(undo: KeptWrites.keep(node: taskId, thread: t.id, .undoChange(change, owner: t.owner?.taskId)), resumed: false, done: done)
+    }
+    private func carried(undo w: KeptWrites.Write, resumed: Bool, done: () -> Void) async -> UndoOutcome {
+        guard case .undoChange(let change, let owner) = w.what else { return .failed }
+        let threadId = w.thread
         if refusedThreadId == threadId { refusedThreadId = nil; refusedWhy = nil }
-        busyThreadId = threadId
-        defer { busyThreadId = nil }
+        if !resumed { busyThreadId = threadId }
+        // The card's other keys never wait for a Walnut that is away.
+        let free = { [weak self] in if self?.busyThreadId == threadId { self?.busyThreadId = nil } }
+        defer { if !resumed { free() } }
         do {
-            try await WalnutAPI().undoThreadChange(taskId: taskId, threadId: threadId, change, owner: t.owner?.taskId)
+            _ = try await carry(w, resumed: resumed, waits: free) { _, unheard in
+                do { try await self.takeBack(w.node, threadId, change, owner) } catch where unheard && Self.undoGone(error) {
+                    // An earlier try, whose answer never came, took it back.
+                }
+                return true
+            }
             error = nil
             // Before the list is read again: the line he pressed changes its words in one draw.
             done()
@@ -768,7 +846,7 @@ final class OrgThreadsStore {
             // The list as it stands now: a change that can no longer be taken back is on it no more.
             await load()
             refusedThreadId = threadId
-            refusedWhy = Self.changeRefusal(error)
+            refusedWhy = Self.changeRefusal(error) ?? Self.whyNot(error)
             return gone ? .gone : .failed
         }
     }
@@ -810,25 +888,26 @@ final class OrgThreadsStore {
     /// `draftKey`: the field they were typed in, when it is not the card's own (they come back there).
     /// `asMessage`: drawn on the card at once (`OrgThreadSent`); an option he pressed is marked on its decision instead.
     /// `press`: the question they answer.
-    /// `on`: the reply that says it, on the lighter page.
+    /// `on`: the reply that says it, on the lighter page. `back`: they were held on this phone (`queued`), and Walnut, back, did not
+    /// take them after all.
     func followUp(_ threadId: String, sessionId: String, text: String, images: [SelectedImage] = [], marksCard: Bool = false,
                   staysInPlace: Bool = false, draftKey: String? = nil, asMessage: Bool = true, press: OrgThreadPress? = nil,
-                  on: OrgThreadSent.On? = nil, reach: OrgThreadItems.Reach? = nil, drew: String? = nil) async -> FollowUpOutcome {
+                  on: OrgThreadSent.On? = nil, reach: OrgThreadItems.Reach? = nil, drew: String? = nil, later: (@MainActor (FollowUpOutcome) -> Void)? = nil) async -> FollowUpOutcome {
         let row = asMessage || on != nil ? says(threadId, text, ref: nil, on: on) : nil
         return await followUpSent(threadId, sessionId: sessionId, text: text, images: images, marksCard: marksCard, press: press, question: press?.ask,
-                                  tells: !staysInPlace, typedIn: draftKey, reach: reach, drew: drew, row: row)
+                                  tells: !staysInPlace, typedIn: draftKey, asMessage: asMessage, reach: reach, drew: drew, row: row, later: later)
     }
 
     /// What a box's "Not sent" line says when the server cannot take a box yet (no `thread-box-v1`).
     nonisolated static let boxUpdatingWords = "Not sent: Walnut is updating. Try again in a minute."
 
     /// How a Follow up went: taken, or not sent with the words its box's line says (nil: the plain line).
-    /// `queued`: the companion holds it for the Mac, which has not filed it yet (nothing is read).
+    /// `queued`: it is kept for the Mac, by the companion or on this phone, and not filed yet (nothing is read).
     enum FollowUpOutcome: Equatable {
         case taken, queued, notSent(String?)
-        /// His Acknowledge of a decision that was answered or asked in other words in the meantime: nothing went, and the list was read again.
+        /// A decision that was answered or asked in other words in the meantime: his option or his Acknowledge is not on it, and the list was read again.
         case elsewhere
-        /// His words left the box (taken, or held by the companion for the Mac).
+        /// His words left the box (taken, or kept for the Mac).
         var went: Bool { self == .taken || self == .queued }
     }
 
@@ -842,94 +921,202 @@ final class OrgThreadsStore {
     func followUpBox(_ threadId: String, sessionId: String, box: OrgThreadBoxes.Ref, draftKey: String?, text: String,
                      images: [SelectedImage] = [], marksCard: Bool = false, staysInPlace: Bool = false, asMessage: Bool = true, question: String? = nil,
                      on: OrgThreadSent.On? = nil, reach: OrgThreadItems.Reach? = nil, drew: String? = nil, heard: (@MainActor () -> Void)? = nil,
-                     shown: (@MainActor () -> Void)? = nil) async -> FollowUpOutcome {
+                     shown: (@MainActor () -> Void)? = nil, later: (@MainActor (FollowUpOutcome) -> Void)? = nil) async -> FollowUpOutcome {
         let row = asMessage || on != nil ? says(threadId, text, ref: box, on: on) : nil
-        let settings = ServerClientSettings.shared
-        await settings.refresh()
-        guard settings.takesBox else {
-            unsays(threadId, row: row)
-            if marksCard { refuses(threadId, Self.boxUpdatingWords) }
-            AppLog.info("org", "box follow-up held: the server does not take a box", ["taskId": taskId, "threadId": threadId])
-            return .notSent(Self.boxUpdatingWords)
-        }
         return await followUpSent(threadId, sessionId: sessionId, text: text, images: images, marksCard: marksCard, box: box, question: question,
-                                  tells: !staysInPlace, typedIn: draftKey, reach: reach, drew: drew, heard: heard, shown: shown, row: row)
+                                  tells: !staysInPlace, typedIn: draftKey, asMessage: asMessage, reach: reach, drew: drew, heard: heard, shown: shown,
+                                  row: row, later: later)
     }
 
-    /// The send itself; a refusal carries its own "Not sent: ..." words when it has them.
+    /// His press of Acknowledge on the question `asked` of `t`, as it goes and is kept: what words typed for that question name
+    /// (`answerFromCard`), under the decision's own `key`, never in a field of his. `send`: it goes, on the card he pressed.
+    func ackPress(_ t: OrgThread, _ asked: OrgThreadAsked, on: OrgDecisionAck.Question, key: String, sessionId: String, cardAt: String? = nil,
+                  send: @escaping @MainActor (KeptWrites.Write) async -> Void) -> OrgDecisionAcks.Press {
+        .init(on: on, now: { [self] in OrgDecisionAck.question(asked, on: threads?.first { $0.id == t.id }) },
+              lock: OrgThreadFollowUpDraft.key(nodeId: taskId, threadId: t.id), node: taskId, thread: t.id, place: .thread(id: asked.id, to: asked.to),
+              words: { [self] id in
+                  .init(sessionId: sessionId, messageId: id, text: OrgDecisionAck.text, box: asked.to, press: asked.press(nil, saw: on.saw), question: asked.to == nil ? nil : asked.id,
+                        drew: cardDrew(t, key, picked: false, cardAt: cardAt),
+                        way: OrgThreadHeld.answered(by: asked.id, on: readThreads?.first { $0.id == t.id })?.way(OrgDecisionAck.text, pick: nil), typedIn: key)
+              }, send: send)
+    }
+
+    /// The send itself, kept on this phone till it is answered; a refusal carries its own "Not sent: ..." words when it has them.
+    /// Walnut away, the words leave their field at once and it answers `queued`: they stand on the card, and go when it is back (`later`: what became of them then).
     private func followUpSent(_ threadId: String, sessionId: String, text: String, images: [SelectedImage],
                               marksCard: Bool = false, box: OrgThreadBoxes.Ref? = nil, press: OrgThreadPress? = nil, question: String? = nil,
-                              tells: Bool = true, typedIn: String? = nil, reach: OrgThreadItems.Reach? = nil, drew: String? = nil, heard: (@MainActor () -> Void)? = nil,
-                              shown: (@MainActor () -> Void)? = nil, row said: String? = nil) async -> FollowUpOutcome {
+                              tells: Bool = true, typedIn: String? = nil, asMessage: Bool = true, reach: OrgThreadItems.Reach? = nil, drew: String? = nil,
+                              heard: (@MainActor () -> Void)? = nil, shown: (@MainActor () -> Void)? = nil, row said: String? = nil, later: (@MainActor (FollowUpOutcome) -> Void)? = nil) async -> FollowUpOutcome {
         let words = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !words.isEmpty || !images.isEmpty else { unsays(threadId, row: said); return .notSent(nil) }
         busyThreadId = threadId
-        defer { busyThreadId = nil }
-        let was = readThreads?.first { $0.id == threadId }, had = Set(was?.messages.map(\.id) ?? [])
-        // The question of a letter or of a Board is answered there, in the same press.
-        let asks = OrgThreadHeld.answered(by: press?.ask ?? question, on: was)
         // His reply makes it the node's move: out of his view at once, the node's count with it. A
         // box's reads that box alone (`boxFollowUp`), once the server took it: the box keeps its
         // place while it sends, as on the web.
         let acks = OrgDecisionAck.reads(words)
         // An answer of his: his Acknowledge of the same decision that has not gone yet goes no more.
-        if !acks, let was { OrgDecisionAcks.shared.undo(OrgDecisionAck.key(.init(id: press?.ask ?? question ?? (box == nil ? was.askId : nil), to: box), on: was)) }
+        if !acks, let t = readThreads?.first(where: { $0.id == threadId }) { OrgDecisionAcks.shared.undo(OrgDecisionAck.key(.init(id: press?.ask ?? question ?? (box == nil ? t.askId : nil), to: box), on: t)) }
         let change = box == nil ? begin(threadId, acks ? .decisionAck(ask: press?.ask) : .answered(ask: press?.ask, reach: reach)) : nil
         if refusedThreadId == threadId { refusedThreadId = nil; refusedWhy = nil }
         let unpredict = box == nil ? predictNode() : {}
         let draftKey = typedIn ?? OrgThreadFollowUpDraft.key(nodeId: taskId, threadId: threadId)
+        let typed = ComposerDrafts.shared.draft(draftKey), typedHere = asMessage || typedIn != nil
+        let run = KeptWrites.run
         let payloads = await SelectedImage.buildPayloads(images.map(\.jpegData))
+        // Unpaired meanwhile: they were for that server.
+        guard run == KeptWrites.run else { return .notSent(nil) }
         // The same words and pictures sent again (Send after an answer that never came back) are the
         // same send, under the id the first try had: never a second message (`SendAttemptIds`).
-        // His Acknowledge comes with its decision's key, whose one id every screen sends it under (`OrgDecisionAck.send`).
+        // His Acknowledge comes with its decision's key, whose one id every screen sends it under (`OrgDecisionAcks.press`).
         let attempt = acks ? draftKey : OrgThreadAsked.attempt(draft: draftKey, question: question, to: typedIn == nil ? box : nil)
         let messageId = SendAttemptIds.id(attempt, fingerprint: acks ? "" : SendAttemptIds.fingerprint(words, images: payloads))
         let (row, rows) = OrgThreadSent.named(sent[threadId] ?? [], row: said, key: messageId)
         if row != nil { sent[threadId] = rows }
-        let receipt: SessionSendReceipt
-        do {
-            if let asks {
-                let went = try await OrgThreadHeld.send(asks.way(words, pick: press?.pick), images: payloads, messageId: messageId,
-                                                        pressedAgo: acks ? OrgDecisionAcks.shared.pressedAgo(draftKey) : nil)
-                if went == .failed { throw OrgThreadHeld.notHandedOn }
-                receipt = .init(messageId: messageId, queued: went == .queued)
-            } else {
-                receipt = try await fileInChat(threadId, sessionId: sessionId, text: words, images: payloads, messageId: messageId, box: box,
-                                               press: OrgDecisionAcks.shared.names(press, by: words, draftKey), drew: drew, draftKey: draftKey, drawn: acks ? nil : rows.first { $0.row == row }?.message)
+        // The question of a letter or of a Board is answered there, in the same press.
+        let asks = OrgThreadHeld.answered(by: press?.ask ?? question, on: readThreads?.first { $0.id == threadId })
+        let sends = KeptWrites.Words(sessionId: sessionId, messageId: messageId, text: words, box: box, press: press, question: question, drew: drew,
+                                     way: asks?.way(words, pick: press?.pick), typedIn: typedHere ? draftKey : nil,
+                                     typed: typedHere ? (typed.isEmpty && asMessage ? words : typed) : nil,
+                                     began: typedHere ? OrgThreadFollowUpDraft.lock(card: draftKey) : nil, attempt: attempt,
+                                     pictures: payloads.isEmpty ? nil : true, drawn: rows.first { $0.row == row }?.message)
+        // His Acknowledge is kept since he pressed it. Pictures are on disk before the words that name them.
+        let id = KeptWrites.newId(), whole = await KeptWrites.keepPictures(payloads, of: id)
+        guard run == KeptWrites.run else { return .notSent(nil) }
+        let w = (acks ? OrgDecisionAcks.shared.going(draftKey) : nil) ?? KeptWrites.keep(node: taskId, thread: threadId, .words(sends), id: id, whole: whole)
+        return await withCheckedContinuation { answer in
+            var answered = false
+            Task {
+                let outcome = await carried(w, w.words ?? sends, pictures: payloads, row: row, change: change, unpredict: unpredict, reach: reach, marksCard: marksCard,
+                                            tells: tells, heard: heard, shown: shown) { answered = true; answer.resume(returning: .queued) }
+                guard answered else { return answer.resume(returning: outcome) }
+                later?(outcome)
             }
-            // The words leave their field's draft on disk, then their send id goes, both before the list is read:
-            // Walnut ended in between, the same words are the same send, never a second message.
-            ComposerDrafts.shared.taken(draftKey)
-            // An Acknowledge kept for his Mac closes nothing yet: pressed again, it is the same send.
-            if !(acks && receipt.queued) { SendAttemptIds.taken(attempt, id: messageId) }
-        } catch {
-            // A refusal for good spends the id; no answer keeps it for the retry (`settle`).
-            SendAttemptIds.settle(attempt, id: messageId, after: error)
+        }
+    }
+
+    /// Words an ended run left: they stand on the card again as they did, and go on.
+    private func resume(_ w: KeptWrites.Write, _ words: KeptWrites.Words) async {
+        let run = KeptWrites.run
+        // The card they are on, from the phone's copy: nothing was read yet.
+        await hydrate()
+        // An Acknowledge of a decision: that one stands as it is till it got there.
+        if words.ack != nil { return _ = await carried(w, words, pictures: [], row: nil, change: nil, unpredict: {}, reach: nil, resumed: true) }
+        let t = readThreads?.first { $0.id == w.thread }
+        // The run ended before they left their field.
+        if let key = words.typedIn, let typed = words.typed, !typed.isEmpty, ComposerDrafts.shared.draft(key) == typed { ComposerDrafts.shared.clear(key) }
+        if let attempt = words.attempt { SendAttemptIds.taken(attempt, id: words.messageId) }
+        let pictures = await KeptWrites.pictures(w)
+        guard run == KeptWrites.run else { return }
+        guard let pictures else {
+            // Never without its picture: the words are his again, and say so.
+            if await putBack(w, words, pictures: [], .init(why: Self.pictureLost)) { KeptWrites.drop(w.id) }
+            return refuses(w.thread, Self.pictureLost)
+        }
+        if let drawn = words.drawn, sent[w.thread]?.contains(where: { $0.key == words.messageId }) != true {
+            sent[w.thread, default: []].append(OrgThreadSent(held: drawn, key: words.messageId))
+        }
+        // His answer stays given meanwhile: the card never asks him again.
+        let reach = t.flatMap { OrgThreadItems.reach(words.text, pick: words.press?.pick, on: $0, drew: words.drew) }
+        let change: Change? = if let box = words.box { words.question == nil ? nil : begin(w.thread, .boxFollowUp(box.seen(upTo: words.drew, on: t)), at: w.at) }
+            else { begin(w.thread, .answered(ask: words.press?.ask, reach: reach), at: w.at) }
+        _ = await carried(w, words, pictures: pictures, row: words.drawn?.id, change: change, unpredict: predictNode(),
+                          reach: words.box == nil ? reach : nil, resumed: true)
+    }
+
+    /// `waits`: Walnut is away, and the words are kept here from now on (told once, never of an ended run's).
+    private func carried(_ w: KeptWrites.Write, _ words: KeptWrites.Words, pictures: [ImagePayload], row: String?, change: Change?, unpredict: @escaping () -> Void,
+                         reach: OrgThreadItems.Reach?, resumed: Bool = false, marksCard: Bool = false, tells: Bool = false,
+                         heard: (@MainActor () -> Void)? = nil, shown: (@MainActor () -> Void)? = nil, waits: @escaping () -> Void = {}) async -> FollowUpOutcome {
+        let threadId = w.thread, was = readThreads?.first { $0.id == threadId }, had = Set(was?.messages.map(\.id) ?? [])
+        let card = OrgThreadFollowUpDraft.key(nodeId: taskId, threadId: threadId), acks = OrgDecisionAck.reads(words.text)
+        /// They left their field: this phone keeps them, or the server has them.
+        var here = resumed
+        // The words leave their field's draft on disk, then their send id goes: Walnut ended in between, the same words are the
+        // same send, never a second message.
+        let lets = { [weak self] in
+            guard !here else { return }
+            here = true
+            ComposerDrafts.shared.taken(words.typedIn ?? card)
+            // An Acknowledge keeps its id till it got there: pressed again, it is the same send.
+            if !acks, let attempt = words.attempt { SendAttemptIds.taken(attempt, id: words.messageId) }
+            if self?.busyThreadId == threadId { self?.busyThreadId = nil }
+        }
+        /// It is not filed: the card is as the server has it, and nothing says that it went.
+        let standsAgain = { [self] in
             unsays(threadId, row: row)
             if let change { settle(change, saved: false) }
             refused(unpredict, threadId: threadId)
+        }
+        let receipt: SessionSendReceipt
+        do {
+            let answer: SessionSendReceipt? = try await carry(w, resumed: resumed, waits: { [weak self] in
+                guard !resumed else { return }
+                lets()
+                if acks { standsAgain() } else { self?.change(threadId, row: row) { $0.held = true } }
+                waits()
+            }, refused: { [weak self] error in
+                guard here, let self else { return true }
+                return await putBack(w, words, pictures: pictures, .init(why: Self.notSentWords(error) ?? Self.whyNot(error) ?? Self.notTakenWords,
+                                                                         same: SendAttemptIds.spends(error) ? nil : true))
+            }) { [self] late, unheard in
+                // A letter's or a Board's question answered elsewhere since: his answer of before never goes over that one.
+                if late, words.way != nil, OrgThreadHeld.of(try await readOne(w.node, threadId))?.id != words.way?.id {
+                    try KeptWrites.stillOn()
+                    // An option alone has nothing left to say: the card draws the answer the server has. Words are his: back, and he
+                    // is told what is known of them.
+                    guard words.typed?.isEmpty != false, pictures.isEmpty else {
+                        throw unheard ? KeptWrites.TooLate(words: OrgThreadHeld.answeredUnsure) : OrgThreadHeld.refusal(OrgThreadHeld.answeredElsewhere)
+                    }
+                    throw KeptWrites.Changed()
+                }
+                if let post { return try await post(threadId, words, pictures) }
+                return try await posts(threadId, words, pictures)
+            }
+            guard let answer else { lets(); return .queued }
+            receipt = answer
+        } catch {
+            let why = Self.notSentWords(error) ?? Self.whyNot(error)
             AppLog.warn("org", "thread follow-up failed", ["taskId": taskId, "threadId": threadId, "error": error.localizedDescription])
-            if acks, OrgDecisionAck.isElsewhere(error) {
+            standsAgain()
+            if error is KeptWrites.Changed || (acks && OrgDecisionAck.isElsewhere(error)) {
+                if !acks, let attempt = words.attempt { SendAttemptIds.taken(attempt, id: words.messageId) }
+                if busyThreadId == threadId { busyThreadId = nil }
                 await load()
                 return .elsewhere
             }
-            if marksCard { refuses(threadId, Self.notSentWords(error)) }
-            return .notSent(Self.notSentWords(error))
+            if here {
+                refuses(threadId, why ?? (acks ? OrgDecisionAck.notSent : Self.notTakenWords))
+            } else {
+                // A refusal for good spends the id; no answer keeps it for the retry (`settle`).
+                if let attempt = words.attempt { SendAttemptIds.settle(attempt, id: words.messageId, after: error) }
+                if busyThreadId == threadId { busyThreadId = nil }
+                if marksCard { refuses(threadId, why ?? Self.notTakenWords) }
+            }
+            return .notSent(why)
         }
+        let late = here
+        lets()
+        if acks, !receipt.queued, let attempt = words.attempt { SendAttemptIds.taken(attempt, id: words.messageId) }
         let sentAt = Date()
-        self.change(threadId, row: row) { if receipt.queued { $0.held = true } else { $0.takenAt = sentAt } }
+        self.change(threadId, row: row) { $0.held = receipt.queued; if !receipt.queued { $0.takenAt = sentAt } }
         // A send the companion holds has not reached the Mac yet, so the next read still shows it:
         // the card goes back to what the server keeps, and says the follow-up went.
         if receipt.queued {
-            if acks { unsays(threadId, row: row) }
+            if acks {
+                unsays(threadId, row: row)
+                if late { refuses(threadId, ActionNeededModel.heldLine) }
+            }
             if let change { settle(change, saved: false) }
             refused(unpredict, threadId: threadId)
-        } else if let box {
-            heard?()
-            settle(begin(threadId, acks ? .decisionAck(ask: question ?? "") : .boxFollowUp(box.seen(upTo: drew, on: was), reach: reach)), saved: true)
-            _ = predictNode()
         } else if let change {
             settle(change, saved: true)
+        } else if acks {
+            settle(begin(threadId, .decisionAck(ask: words.box == nil ? words.press?.ask : words.question ?? "")), saved: true)
+            _ = predictNode()
+        } else if let box = words.box {
+            if !late { heard?() }
+            settle(begin(threadId, .boxFollowUp(box.seen(upTo: words.drew, on: was), reach: reach)), saved: true)
+            _ = predictNode()
         }
         // It is over at the receipt: the field and the card take his next words now. The list is read after, never waited for: with
         // his Mac away that read took 33 s, and the reply he wrote under the option he had just pressed could not be sent.
@@ -940,27 +1127,112 @@ final class OrgThreadsStore {
                 hadBefore[threadId] = had
                 followUpSentAt[threadId] = sentAt
             }
-            if tells { tellWhereItWent(threadId) }
+            if tells, !late { tellWhereItWent(threadId) }
             shown?()
         }
         return receipt.queued ? .queued : .taken
     }
 
+    /// The field his words go back to: the one he typed them in while the card draws it, else the card's own, which a closed card
+    /// draws for them too (`OrgWordsBack`). `lock`: what they go to from there (`OrgKeysBelow.fieldTarget`), never the question asked now.
+    private func fieldBack(_ words: KeptWrites.Words, on threadId: String) -> (key: String, lock: String?) {
+        let card = OrgThreadFollowUpDraft.key(nodeId: taskId, threadId: threadId), from = words.typedIn ?? card
+        let box = from.hasPrefix(OrgThreadFollowUpDraft.boxKey(card: card, box: "")) ? String(from.dropFirst(OrgThreadFollowUpDraft.boxKey(card: card, box: "").count)) : nil
+        guard from == card || box != nil else { return (from, nil) }
+        let t = readThreads?.first { $0.id == threadId }, asks = words.press?.ask ?? words.question
+        let same = t != nil && asks == (t?.closed == nil && t?.state == "needs" ? t?.askId : nil)
+        if let box, let t, t.closed == nil {
+            let on = ServerClientSettings.shared.isOn, b = OrgThreadReads(thread: t, shared: OrgThreadModel.sharedAnswers(readThreads ?? []), now: Date())
+                .boxes(byReply: ServerClientSettings.shared.acksByReply, sent: [], aside: true)
+            // A read one draws its field only with the keys at the bottom.
+            let drawn = (b?.open ?? []) + (OrgKeysBelow.inForce(on) ? b?.earlier ?? [] : [])
+            let decides = box == OrgThreadBoxes.decisionKey || box == b?.decision?.key
+            if decides ? same && asks != nil : drawn.contains(where: { $0.key == box }) { return (from, nil) }
+        }
+        return (card, box ?? (same ? nil : words.box?.re ?? "card"))
+    }
+    /// The field `key` takes words begun for `began`: it is empty, or what he writes there was begun for the same.
+    private func isFree(_ key: String, for began: String?) -> Bool { !OrgLight.hasWords(key) || OrgThreadFollowUpDraft.lock(card: key) == began }
+
+    /// Words that stand on their card (`KeptBacks`) can go back to a field now.
+    func takesBack(_ w: KeptWrites.Write) -> Bool {
+        guard let words = w.words else { return false }
+        let (key, lock) = fieldBack(words, on: w.thread)
+        return isFree(key, for: lock ?? words.began)
+    }
+    func putsBack(_ w: KeptWrites.Write) async {
+        guard let words = w.words, let back = w.back else { return }
+        await KeptBacks.shared.puts(w) {
+            let pictures = await KeptBacks.shared.pictures(of: w)
+            return await putBack(w, words, pictures: pictures ?? [], pictures == nil ? .init(why: Self.pictureLost) : back)
+        }
+    }
+
+    /// Words this phone kept, which Walnut, back, did not take: where he sees them, before what he writes there now on the same,
+    /// saying why. True: all of it is in that field, on disk too, and the kept write may go. False: they stand on the card
+    /// (`KeptBacks`), and it stays.
+    private func putBack(_ w: KeptWrites.Write, _ words: KeptWrites.Words, pictures: [ImagePayload], _ back: KeptWrites.Back) async -> Bool {
+        guard words.typedIn != nil else { return true }
+        let drafts = ComposerDrafts.shared, run = KeptWrites.run
+        let images = await Task.detached { pictures.compactMap { Data(base64Encoded: $0.data).map(SelectedImage.kept) } }.value
+        let written = await drafts.writePictures(images)
+        guard run == KeptWrites.run else { drafts.dropPictures(images); return true }
+        let (key, lock) = fieldBack(words, on: w.thread), began = lock ?? words.began
+        guard written, isFree(key, for: began) else {
+            if written { drafts.dropPictures(images) }
+            KeptWrites.stands(w, back, pictures: pictures)
+            return false
+        }
+        if !OrgLight.hasWords(key) { OrgThreadFollowUpDraft.setLock(began, card: key) }
+        drafts.takePictures(images, key: key)
+        let now = drafts.draft(key).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "" : drafts.draft(key)
+        // A task he named goes back as the name's tag: the box let go of what its token stood for.
+        if let typed = words.typed.map({ $0.contains("@[") ? words.text : $0 }), !typed.isEmpty { drafts.setDraft(now.isEmpty ? typed : typed + "\n\n" + now, key: key) }
+        drafts.setReturnNote(back.why, key: key)
+        // Sent again from there, they are the same send.
+        if back.same == true {
+            _ = SendAttemptIds.id(OrgThreadAsked.attempt(draft: key, question: lock == nil ? words.press?.ask ?? words.question : nil), fingerprint: SendAttemptIds.fingerprint(words.text, images: pictures), mint: { words.messageId })
+        }
+        // On disk before they leave the kept ones.
+        drafts.persistNow()
+        return true
+    }
+    /// What the card, and the field his words are in again, say when Walnut, back, gave no reason of its own.
+    nonisolated static let notTakenWords = "Not sent. Send it again."
+    /// Words of an ended run whose picture is gone. English UI text.
+    nonisolated static let pictureLost = "Not sent: its picture can no longer be read on this phone. Add it again."
+
+    /// One try of his words: to the letter or the Board that asks, else into the node's chat.
+    private func posts(_ threadId: String, _ words: KeptWrites.Words, _ pictures: [ImagePayload]) async throws -> SessionSendReceipt {
+        // Asked right before the send: a server rolled back since the last read would read the whole card.
+        if words.box != nil, try await !ServerClientSettings.shared.takesBoxNow() { throw OrgThreadHeld.refusal(Self.boxUpdatingWords) }
+        try KeptWrites.stillOn()
+        if let way = words.way {
+            let went = try await OrgThreadHeld.send(way, images: pictures, messageId: words.messageId, pressedAgo: words.ack == nil ? nil : KeptWrites.trying?.ago)
+            return .init(messageId: words.messageId, queued: went == .queued)
+        }
+        return try await fileInChat(threadId, words, images: pictures, draftKey: words.typedIn ?? OrgThreadFollowUpDraft.key(nodeId: taskId, threadId: threadId))
+    }
+
     /// His words into the node's chat, filed under the thread.
-    private func fileInChat(_ threadId: String, sessionId: String, text: String, images: [ImagePayload], messageId: String,
-                            box: OrgThreadBoxes.Ref?, press: OrgThreadPress?, drew: String?, draftKey: String, drawn: OrgThreadMessage?) async throws -> SessionSendReceipt {
+    private func fileInChat(_ threadId: String, _ words: KeptWrites.Words, images: [ImagePayload], draftKey: String) async throws -> SessionSendReceipt {
+        let messageId = words.messageId
         // The thread first: through the companion the words reach the Mac without it, and the
         // thread he answered stayed on his view (2026-11-10). An older Mac, or one out of
         // reach, answers an error: the words still go, filed by Walnut's own pick.
         do {
-            try await WalnutAPI().announceThreadFollowUp(taskId: taskId, threadId: threadId, messageId: messageId)
+            // Another write than the words themselves: it never goes under their op id.
+            var beside = KeptWrites.trying
+            beside?.opId = nil
+            try await KeptWrites.$trying.withValue(beside) { try await WalnutAPI().announceThreadFollowUp(taskId: taskId, threadId: threadId, messageId: messageId) }
         } catch {
             AppLog.warn("org", "thread follow-up not announced", ["taskId": taskId, "threadId": threadId, "error": error.localizedDescription])
         }
+        try KeptWrites.stillOn()
         // Held for the Mac, they stand on the card meanwhile; let go unsent, they come back to this field.
-        HeldSessionSends.expect(messageId: messageId, origin: .thread(draftKey: draftKey, row: drawn))
-        return try await WalnutAPI().sendThreadFollowUp(sessionId: sessionId, threadId: threadId, text: text, images: images, messageId: messageId, box: box, press: press,
-                                                         drew: drew)
+        HeldSessionSends.expect(messageId: messageId, origin: .thread(draftKey: draftKey, row: words.drawn))
+        return try await WalnutAPI().sendThreadFollowUp(sessionId: words.sessionId, threadId: threadId, text: words.text, images: images, messageId: messageId,
+                                                         box: words.box, press: words.press, drew: words.drew)
     }
 
     /// A refusal that says why in the box's own words (`Not sent: <host> is updating Walnut ...`,

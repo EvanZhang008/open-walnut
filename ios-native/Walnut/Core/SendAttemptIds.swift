@@ -76,6 +76,8 @@ enum SendAttemptIds {
     static func spends(_ error: Error) -> Bool {
         if SendRetryPolicy.isRetryable(error) { return false }
         switch error as? APIError {
+        // A restart cut that try halfway: the server may have it, and joins the same id.
+        case .server(409, "op_cut_by_restart", _, _, _)?: return false
         case .server(let status, _, _, _, _)?: return status < 500
         case .unauthorized?: return true
         default: return false

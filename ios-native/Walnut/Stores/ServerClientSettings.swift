@@ -130,6 +130,14 @@ final class ServerClientSettings {
     nonisolated static let threadBoxCap = "thread-box-v1"
     /// The server closes a decision he acknowledges, with nothing chosen (`OrgDecisionAck`).
     var takesDecisionAck: Bool { sendCapabilities.contains(OrgDecisionAck.capability) }
+    /// Asked right before such a send. Out of reach it cannot say: thrown, and the send waits (`KeptWrites`).
+    func takesBoxNow() async throws -> Bool {
+        await refresh()
+        if let failed, case .away = KeptWrites.verdict(failed) { throw failed }
+        return takesBox
+    }
+    /// Why the last read failed; nil once one went through.
+    @ObservationIgnored private var failed: Error?
 
     init(
         defaults: UserDefaults = .standard,
@@ -161,12 +169,14 @@ final class ServerClientSettings {
             guard let self else { return }
             do {
                 let value = try await self.fetch()
+                self.failed = nil
                 // Paired elsewhere while the read was out: its answer is not this server's.
                 guard self.currentServer() == asked else { return }
                 self.adopt(value, server: asked)
             } catch {
                 // A failed ask is a "no": a box is never named to a server not heard from now.
                 if self.currentServer() == asked { self.sendCapabilities = [] }
+                self.failed = error
                 AppLog.warn("chat", "server client settings read failed", ["error": String(describing: error)])
             }
         }

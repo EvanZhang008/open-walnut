@@ -74,6 +74,30 @@ enum DurableStore {
         }
     }
 
+    /// `save`, off the caller's thread: for a picture's bytes.
+    static func saveAsync<T: Encodable & Sendable>(_ value: T, key: String) async -> Bool {
+        await Task.detached { save(value, key: key) }.value
+    }
+
+    /// What stands under a key. `unreadable`: something is there and cannot be read now, which is never the same as `none`.
+    enum Stored<T> { case none, value(T), unreadable }
+
+    static func stored<T: Decodable>(_ type: T.Type, key: String) -> Stored<T> {
+        ioQueue.sync {
+            do { return .value(try JSONDecoder().decode(type, from: Data(contentsOf: url(for: key)))) }
+            catch CocoaError.fileReadNoSuchFile { return .none }
+            catch {
+                AppLog.error("store", "durable read failed", ["key": key, "error": String(describing: error)])
+                return .unreadable
+            }
+        }
+    }
+
+    /// Its file goes under another key, as it is. False: it stays where it was.
+    static func move(key: String, to other: String) -> Bool {
+        ioQueue.sync(flags: .barrier) { (try? FileManager.default.moveItem(at: url(for: key), to: url(for: other))) != nil }
+    }
+
     private static func decode<T: Decodable>(_ type: T.Type, key: String) -> T? {
         guard let data = try? Data(contentsOf: url(for: key)) else { return nil }
         return try? JSONDecoder().decode(type, from: data)

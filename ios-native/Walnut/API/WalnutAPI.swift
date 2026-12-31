@@ -753,6 +753,12 @@ struct WalnutAPI {
         request.httpMethod = method
         if let timeout { request.timeoutInterval = timeout }
         request.authorizeForWalnut(token: token)
+        // A kept write names itself, so the server does it once however often it is sent (`KeptWrites`).
+        // It goes to the server and pairing he made it on, with this very key, or nowhere.
+        if let kept = KeptWrites.trying {
+            guard kept.pairing == .of(token) else { throw CancellationError() }
+            if method != "GET", let opId = kept.opId { request.setValue(opId, forHTTPHeaderField: "x-walnut-op-id") }
+        }
         if let body {
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
             request.httpBody = try JSONEncoder().encode(body)

@@ -66,10 +66,11 @@ final class WalnutTestsPrincipal: NSObject, XCTestObservation {
 
     /// Every test starts with no kept sends: a session page keeps each send on disk until it is
     /// accepted (`PendingFileSends`, words alone too), and one a test left failed or waiting would
-    /// come back on the next test's page of the same session id; nor with a held one to follow up.
+    /// come back on the next test's page of the same session id; nor with a held one to follow up, nor with a write of a thread card to carry on.
     func testCaseWillStart(_ testCase: XCTestCase) {
         PendingFileSends.eraseAll()
         HeldSessionSends.eraseAll()
+        MainActor.assumeIsolated { KeptWrites.eraseAll() }
     }
 }
 

@@ -314,3 +314,15 @@ struct OrgAckStayInert: ViewModifier {
             .disabled(stayed)
     }
 }
+
+/// At a card's foot while something he pressed or wrote on it waits on this phone (`KeptWrites`): it is not saved yet, and it
+/// will be. Last on the card, so nothing on it moves.
+struct OrgKeptHereLine: View {
+    var body: some View {
+        Label(KeptWrites.waitingWords, systemImage: "icloud.slash")
+            .font(.footnote)
+            .foregroundStyle(Theme.secondaryOnCard)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityIdentifier("org.thread.keptHere")
+    }
+}

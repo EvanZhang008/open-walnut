@@ -81,6 +81,7 @@ final class FeedSignals {
             nodeGeneration[id, default: 0] &+= 1
         case .resynced:
             resyncCount &+= 1
+            KeptWrites.wake()
         case .inboxChanged:
             break
         }

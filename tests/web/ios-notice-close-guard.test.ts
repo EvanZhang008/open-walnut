@@ -56,6 +56,7 @@ const NOT_A_NOTICE: Record<string, string> = {
   'Views/Chat/MessageRow.swift:NotificationCard': 'a message of the transcript, folded by its own chevron',
   'Views/Inbox/EmailItemCard.swift:EmailItemCard': 'a letter\'s content (an email item), not a notice over the page',
   'Views/Org/OrgThreadsView.swift:OrgThreadCard': 'a thread of the Threads list: the list\'s content, moved by its own actions',
+  'Views/Org/OrgAckStayViews.swift:OrgKeptHereLine': 'a line of a thread\'s card: what was done there is on this phone and not saved yet; it goes once it is',
   'Views/Shared/VoicePanelStrip.swift:VoicePanelStrip': 'voice mode is on under this panel: it may not be closed while the microphone is open, its button turns voice mode off',
   'Views/Sessions/ThreadsOnlyFlights.swift:ThreadsOnlyPendingCard': 'his message on its way to its thread, in Pending triage: the list\'s content, replaced by its thread\'s card',
   'Views/Sessions/Changes/SessionFileDiffView.swift:DiffCommentCard': 'a review comment on a line of a diff: its cross deletes the comment',

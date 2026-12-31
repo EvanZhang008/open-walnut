@@ -27,7 +27,7 @@ extension OrgThreadCard: Equatable {
               a.nodeSessionPlace == b.nodeSessionPlace, a.approvals == b.approvals
         else { return false }
         guard a.highlighted == b.highlighted, a.highlightFocus == b.highlightFocus, a.testMarked == b.testMarked,
-              a.refused == b.refused, a.refusedWords == b.refusedWords, a.parent == b.parent,
+              a.refused == b.refused, a.refusedWords == b.refusedWords, a.keptHere == b.keptHere, a.parent == b.parent,
               (a.onOpenParent == nil) == (b.onOpenParent == nil),
               (a.onCardAck == nil) == (b.onCardAck == nil), (a.onClearAll == nil) == (b.onClearAll == nil), a.undoneChange == b.undoneChange
         else { return false }
