@@ -91,14 +91,19 @@ describe('limitHomeStores', () => {
   it('bounds the stores of an empty home, and of one with old files', async () => {
     await limitHomeStores()
     const old = put('cache/session-changes/aaaa.json', 200)
-    const temp = put('org/deep/.open-walnut-0123456789abcdef.tmp', 1)
     await limitHomeStores()
-    expect([old, temp].map((f) => fs.existsSync(f))).toEqual([false, false])
+    expect(fs.existsSync(old)).toBe(false)
   })
 
   it('one store that fails neither throws nor stops the next', async () => {
     const next = vi.fn(async () => ({ files: 1, bytes: 1 }))
     await limitHomeStores([['bad', async () => { throw new Error('no') }], ['next', next]])
+    expect(next).toHaveBeenCalledTimes(1)
+  })
+
+  it('a store that never answers is given up, and the next one goes on', async () => {
+    const next = vi.fn(async () => ({ files: 0, bytes: 0 }))
+    await limitHomeStores([['away', () => new Promise(() => {})], ['next', next]], 20)
     expect(next).toHaveBeenCalledTimes(1)
   })
 

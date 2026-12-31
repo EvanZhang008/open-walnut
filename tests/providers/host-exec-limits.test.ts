@@ -10,7 +10,7 @@ import { ownGroups } from '../helpers/own-process-group.js'
 import { guardedPath } from '../setup/exec-guard.js'
 import { DAY_MS } from '../../src/lib/folder-limit.js'
 import { createHostExec } from '../../src/providers/host-exec-core.js'
-import { AUDIT_NAME, cutAudit, limitRunLogs } from '../../src/providers/host-exec-limits.js'
+import { AUDIT_NAME, cutAudit, limitRunLogs, RUN_LOGS_MAX_BYTES } from '../../src/providers/host-exec-limits.js'
 import { createRecall } from '../../src/providers/host-exec-recall.js'
 
 const NOW = Date.parse('2026-06-01T00:00:00Z')
@@ -146,6 +146,14 @@ describe('limitLogs', () => {
       const done = await core.run({ command: 'echo hi' }) as { jobId: string; logFile: string }
       const going = await core.run({ command: 'tail -f /dev/null', background: true }) as { jobId: string; logFile: string }
       expect((await core.limitLogs([before])).files).toBe(0)
+      // Past the size, a run that ended less than a day ago is still answered for, though its log was last written before that.
+      fs.truncateSync(left, RUN_LOGS_MAX_BYTES + 1)
+      shift = 25 * 60 * 60_000
+      expect((await core.limitLogs([before])).files).toBe(0)
+      expect(fs.existsSync(left)).toBe(true)
+      shift = 27 * 60 * 60_000
+      expect((await core.limitLogs([before])).files).toBe(1)
+      fs.writeFileSync(left, 'x')
       shift = 40 * DAY_MS
       expect((await core.limitLogs([before])).files).toBe(2)
       expect(fs.existsSync(done.logFile)).toBe(false)

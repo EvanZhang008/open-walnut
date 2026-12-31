@@ -112,9 +112,23 @@ describe('sweepWriteTemps', () => {
     const old = await Promise.all(['cache', 'local', 'boards/b-1', 'org/node/deep', 'notes/garden', '.']
       .map((d) => makeFile(path.join(WALNUT_HOME, d), TEMP, true)));
     const young = await makeFile(path.join(WALNUT_HOME, 'org'), TEMP, false);
-    expect(await sweepWriteTemps()).toEqual({ files: old.length, bytes: old.length });
+    expect(await sweepWriteTemps(WALNUT_HOME, { againMs: 0 })).toEqual({ files: old.length, bytes: old.length });
     for (const o of old) expect(await exists(o)).toBe(false);
     expect(await exists(young)).toBe(true);
+  });
+
+  it('leaves a temp whose save ends while it waits to look again, and everything once told to stop', async () => {
+    const dir = path.join(WALNUT_HOME, 'org');
+    const temp = await makeFile(dir, TEMP, true), other = await makeFile(dir, '.open-walnut-3333333333333333.tmp', true);
+    const sweeping = sweepWriteTemps(WALNUT_HOME, { againMs: 300 });
+    await vi.waitFor(async () => { await fsp.rename(temp, path.join(dir, 'saved.json')); });
+    await fsp.appendFile(other, 'more');
+    expect(await sweeping).toEqual({ files: 0, bytes: 0 });
+    expect(await exists(path.join(dir, 'saved.json'))).toBe(true);
+    expect(await exists(other)).toBe(true);
+    const left = await makeFile(dir, TEMP, true);
+    expect(await sweepWriteTemps(WALNUT_HOME, { againMs: 0, stop: () => true })).toEqual({ files: 0, bytes: 0 });
+    expect(await exists(left)).toBe(true);
   });
 
   it('only the exact name: 16 hex digits, and a regular file', async () => {
@@ -122,7 +136,7 @@ describe('sweepWriteTemps', () => {
     const keep = await Promise.all(['.open-walnut-abc123.tmp', '.open-walnut-A1B2C3D4E5F60718.tmp', '.open-walnut-a1b2c3d4e5f6071800.tmp', `${TEMP}.bak`, `x${TEMP}`]
       .map((n) => makeFile(dir, n, true)));
     await fsp.mkdir(path.join(dir, '.open-walnut-1111111111111111.tmp'));
-    expect(await sweepWriteTemps()).toEqual({ files: 0, bytes: 0 });
+    expect(await sweepWriteTemps(WALNUT_HOME, { againMs: 0 })).toEqual({ files: 0, bytes: 0 });
     for (const k of keep) expect(await exists(k)).toBe(true);
   });
 
@@ -136,7 +150,7 @@ describe('sweepWriteTemps', () => {
       ]);
       await fsp.symlink(outside, path.join(WALNUT_HOME, 'linked'));
       await fsp.symlink(kept[0]!, path.join(WALNUT_HOME, '.open-walnut-2222222222222222.tmp'));
-      expect(await sweepWriteTemps()).toEqual({ files: 0, bytes: 0 });
+      expect(await sweepWriteTemps(WALNUT_HOME, { againMs: 0 })).toEqual({ files: 0, bytes: 0 });
       for (const k of kept) expect(await exists(k)).toBe(true);
     } finally { await fsp.rm(outside, { recursive: true, force: true }); }
   });

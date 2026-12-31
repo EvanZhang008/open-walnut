@@ -320,7 +320,7 @@ export function createHostExec(deps: HostExecDeps) {
       const running = new Set((await readRegistry(registryDir, 'host-exec')).map((e) => e.id))
       for (const j of jobs.values()) if (j.endedAt === null) running.add(j.id)
       for (const dir of new Set([deps.stateDir, ...alsoIn])) {
-        const r = await limitRunLogs(dir, { running, minAgeMs: READ_BACK_FINISHED_MS, now: now() })
+        const r = await limitRunLogs(dir, { running, minAgeMs: READ_BACK_FINISHED_MS + BACKGROUND_MAX_MS, now: now() })
         out.files += r.files
         out.bytes += r.bytes
         const cutting = (): Promise<AuditCut | null> => cutAudit(path.join(dir, AUDIT_NAME), { now: now(), noteWrite: deps.noteWrite }).catch(() => null)

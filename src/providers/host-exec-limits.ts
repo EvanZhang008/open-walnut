@@ -5,8 +5,8 @@
  * goes with the directory.
  *
  * A log stays 30 days after its last write. An answer names the log and host_exec_read finds the
- * run for a day (READ_BACK_FINISHED_MS), so past the folder's size only a log older than that day
- * goes. The log of a run still going never goes. host-exec-core.ts (limitLogs) runs this on the
+ * run for a day after its end (READ_BACK_FINISHED_MS), and it may have printed nothing for its last
+ * two hours (BACKGROUND_MAX_MS), so past the folder's size only a log older than both together goes. The log of a run still going never goes. host-exec-core.ts (limitLogs) runs this on the
  * process manager's hourly clock.
  */
 import fsp from 'node:fs/promises'

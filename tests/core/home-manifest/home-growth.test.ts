@@ -12,7 +12,7 @@ import { beforeAll, describe, expect, it } from 'vitest'
 import { homeEntries } from '../../../src/core/home-manifest/index.js'
 import { loadSources, type SourceSet } from '../../helpers/source-files.js'
 import { CACHE_LEDGERS } from './growth/cache-ledgers.js'
-import { growthFaults, openListFaults, pointerFault, type EntryLike, type SourceLike } from './growth/check.js'
+import { clockFault, growthFaults, openListFaults, pointerFault, type EntryLike, type SourceLike } from './growth/check.js'
 import { COPIES_AND_SCRATCH } from './growth/copies-and-scratch.js'
 import { CORE_STORES } from './growth/core-stores.js'
 import { LOCAL_AND_NESTED } from './growth/local-and-nested.js'
@@ -32,6 +32,13 @@ const OPEN: readonly string[] = [
   'local.acp-runtimes', 'local.demo-session-ownership', 'org.threads-backup', 'artifacts.backup',
 ]
 
+/** Where the shared rounds start: `[file, what it must call]`. A limit in a list nobody runs would pass the check of the tables. */
+const CLOCKS: readonly (readonly [string, string])[] = [
+  ['src/core/task-dir-sweep.ts', 'limitHomeStoresQuietly'], ['src/core/task-dir-sweep.ts', 'limitHomeStores'], ['src/web/server.ts', 'limitHomeStores'],
+  ['src/providers/daemon-standalone.ts', 'limitHostExecLogs'], ['src/providers/daemon-standalone.ts', 'limitLogs'],
+  ['src/providers/host-exec-core.ts', 'limitRunLogs'], ['src/providers/host-exec-core.ts', 'cutAudit'],
+]
+
 const TABLES: readonly GrowthTable[] = [CORE_STORES, MACHINE_STORES, CACHE_LEDGERS, COPIES_AND_SCRATCH, LOCAL_AND_NESTED]
 const ALL: GrowthTable = Object.assign({}, ...TABLES)
 
@@ -41,6 +48,10 @@ describe('what limits the growth of each store in the data home', () => {
 
   it('every store says it, and every limit named is still in the code', () => {
     expect(growthFaults(homeEntries(), ALL, src)).toEqual([])
+  })
+
+  it('the clocks still run the limits', () => {
+    expect(CLOCKS.map(([file, symbol]) => clockFault(src, file, symbol)).filter(Boolean)).toEqual([])
   })
 
   it('the stores with no limit only get fewer', () => {
@@ -61,6 +72,12 @@ describe('the check itself, on made-up stores', () => {
     'src/a/boot.ts': 'import { pruneLedger } from \'./ledger.js\'\npruneLedger()\n',
   }
   const limited = { 'cache.new': capped('src/a/ledger.ts', 'pruneLedger', 'old rows go at each start') }
+
+  it('a clock that only declares or names a limit runs it no more', () => {
+    const src = source({ 'a.ts': 'function cut() {}\n// cut()\n', 'b.ts': 'function cut() {}\nvoid cut()\n' })
+    expect(clockFault(src, 'a.ts', 'cut')).toContain('a.ts calls cut no more')
+    expect([clockFault(src, 'b.ts', 'cut'), clockFault(src, 'gone.ts', 'cut')]).toEqual([null, expect.stringContaining('gone.ts')])
+  })
 
   it('a new store with no statement fails, by its id and with what to write', () => {
     const faults = growthFaults([entry('cache.new')], {}, source({}))

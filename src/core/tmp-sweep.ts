@@ -42,6 +42,7 @@ import {
   HISTORY_CACHE_DIR,
   TASK_QUEUE_DIR,
 } from '../constants.js';
+import { setAwakeTimeout } from '../lib/awake-deadline.js';
 import { log } from '../logging/index.js';
 import { unlinkUnchanged, type Removed } from '../lib/folder-limit.js';
 
@@ -129,27 +130,43 @@ export async function sweepOrphanAtomicTmpFiles(): Promise<string[]> {
 /** Folders no writer of ours writes through a temp: a repository's own store and installed packages. */
 const NOT_WALKED = new Set(['.git', 'node_modules']);
 
+/** How long a temp found old is left once more, in awake time: a save takes seconds. */
+const LOOK_AGAIN_MS = 5 * 60_000;
+
 /**
  * The same orphans anywhere under the data home, by one rule instead of a list of folders: a
- * regular file of exactly the writers' name, over an hour old. Never through a link, so a notes
- * folder linked in from elsewhere is not walked. A folder that cannot be read is skipped.
+ * regular file of exactly the writers' name, over an hour old, and unchanged after a second wait.
+ * Its age alone would not do: a save waiting for its rename while the machine slept is as old.
+ * Never through a link or onto another disk (a notes folder linked in, a mounted share). A folder
+ * that cannot be read is skipped. `stop` is asked before each folder and before anything goes.
  */
-export async function sweepWriteTemps(home = WALNUT_HOME, now = Date.now()): Promise<Removed> {
+export async function sweepWriteTemps(home = WALNUT_HOME, o: { now?: number; againMs?: number; stop?: () => boolean } = {}): Promise<Removed> {
   const out: Removed = { files: 0, bytes: 0 };
+  const now = o.now ?? Date.now(), stop = o.stop ?? (() => false);
+  const disk = (await fsp.lstat(home).catch(() => null))?.dev;
+  const old: Array<{ file: string; mtimeMs: number; size: number }> = [];
   const folders = [home];
   for (let dir = folders.pop(); dir !== undefined; dir = folders.pop()) {
+    if (stop()) return out;
+    if ((await fsp.lstat(dir).catch(() => null))?.dev !== disk) continue;
     const entries = await fsp.readdir(dir, { withFileTypes: true }).catch(() => []);
     for (const e of entries) {
-      const full = path.join(dir, e.name);
+      const file = path.join(dir, e.name);
       if (e.isDirectory()) {
-        if (!NOT_WALKED.has(e.name)) folders.push(full);
+        if (!NOT_WALKED.has(e.name)) folders.push(file);
       } else if (e.isFile() && WRITE_TEMP_RE.test(e.name)) {
-        const st = await fsp.lstat(full).catch(() => null);
-        if (!st || now - st.mtimeMs <= MIN_AGE_MS || !(await unlinkUnchanged(full, st.mtimeMs))) continue;
-        out.files++;
-        out.bytes += st.size;
+        const st = await fsp.lstat(file).catch(() => null);
+        if (st && now - st.mtimeMs > MIN_AGE_MS) old.push({ file, mtimeMs: st.mtimeMs, size: st.size });
       }
     }
+  }
+  if (old.length === 0) return out;
+  await new Promise<void>((resolve) => { setAwakeTimeout(resolve, o.againMs ?? LOOK_AGAIN_MS); });
+  for (const t of old) {
+    if (stop()) return out;
+    if (!(await unlinkUnchanged(t.file, t.mtimeMs))) continue;
+    out.files++;
+    out.bytes += t.size;
   }
   return out;
 }

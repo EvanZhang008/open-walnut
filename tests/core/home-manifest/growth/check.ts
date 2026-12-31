@@ -53,6 +53,13 @@ export function pointerFault(src: SourceLike, file: string, symbol: string): str
   return used ? null : `nothing uses ${symbol} of ${file} any more`
 }
 
+/** Why the clock in `file` runs `symbol` no more, or null: a call of it there that is not its own declaration. */
+export function clockFault(src: SourceLike, file: string, symbol: string): string | null {
+  const code = src.files.includes(file) ? lineCode(src.text(file)) : ''
+  const declared = count(code, new RegExp(`\\bfunction\\*?\\s+${symbol}\\(`, 'g'))
+  return count(code, new RegExp(`\\b${symbol}\\(`, 'g')) > declared ? null : `${file} calls ${symbol} no more: the limits it runs hold nothing`
+}
+
 /** Every fault of `table` against `entries`: a missing, a stale or an untrue statement. */
 export function growthFaults(entries: readonly EntryLike[], table: GrowthTable, src: SourceLike): string[] {
   const out: string[] = []
