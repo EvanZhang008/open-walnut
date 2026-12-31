@@ -182,10 +182,9 @@ describe('an ask of the Mac\'s, the Mac away', () => {
     expect(answersKept()[0]!.madeAt).toBeGreaterThanOrEqual(before)
 
     // A second and a third press: told it is approved, and nothing more is kept.
-    for (const again of ['approve', 'deny']) {
-      const r = await tap(rec, again)
-      expect(r.status).toBe(409)
-      expect(r.body.code).toBe('already_approved')
+    for (let i = 0; i < 2; i++) {
+      const r = await tap(rec, 'approve')
+      expect([r.status, r.body.code]).toEqual([409, 'already_approved'])
     }
     expect(answersKept()).toHaveLength(1)
     expect((await read(rec.id)).body.approval.status).toBe('approved')
@@ -200,14 +199,41 @@ describe('an ask of the Mac\'s, the Mac away', () => {
     }
   })
 
-  it('two taps at once: one is kept', async () => {
+  it('he approves, then denies it before the Mac is back: the no counts, and the yes is handed to the Mac as taken back', async () => {
+    const { rec } = macAsk()
+    mac.asks = [rec]
+    await round()
+    expect((await tap(rec, 'approve')).status).toBe(200)
+    // A drain that got no further than reading the journal holds the yes: it changes nothing here.
+    expect((await drainCompanionJournal(NEW_MAC)).records.map((r) => [r.decision, r.withdrawn])).toEqual([['approve', undefined]])
+    const no = await tap(rec, 'deny')
+    expect(no.status, no.text).toBe(200)
+    expect(no.body.approval).toMatchObject({ status: 'denied', answer: { decision: 'deny', device: { name: 'my-phone' } } })
+    expect((await read(rec.id)).body.approval.status).toBe('denied')
+    expect((await drainCompanionJournal(NEW_MAC)).records.map((r) => [r.decision, r.withdrawn, r.changesYes])).toEqual([['approve', true, undefined], ['deny', undefined, true]])
+    // The no stays: a yes after it is refused, as anywhere, and so is another no.
+    for (const more of ['approve', 'deny']) expect((await tap(rec, more)).body.code).toBe('already_denied')
+    expect(answersKept()).toHaveLength(2)
+  })
+
+  it('a no first stays a no: a yes after it is refused', async () => {
+    const { rec } = macAsk()
+    mac.asks = [rec]
+    await round()
+    await tap(rec, 'deny')
+    expect((await tap(rec, 'approve')).body.code).toBe('already_denied')
+    expect(answersKept().map((a) => a.decision)).toEqual(['deny'])
+  })
+
+  it('several taps at once: one yes at most, and a no among them has the last word', async () => {
     const { rec } = macAsk()
     mac.asks = [rec]
     await round()
     const got = await Promise.all([tap(rec, 'approve'), tap(rec, 'deny'), tap(rec, 'approve')])
-    expect(got.map((r) => r.status).sort()).toEqual([200, 409, 409])
-    expect(answersKept()).toHaveLength(1)
-    expect(answersKept()[0]!.decision).toBe(got.find((r) => r.status === 200)!.body.approval.answer.decision)
+    expect(got[1]!.status, 'his no is always taken').toBe(200)
+    expect(answersKept().filter((a) => a.decision === 'approve').length).toBeLessThanOrEqual(1)
+    expect(answersKept().at(-1)!.decision).toBe('deny')
+    expect((await read(rec.id)).body.approval.status).toBe('denied')
   })
 
   it('a deny is kept as a deny; an answer to another request than the ask is refused', async () => {
@@ -327,6 +353,30 @@ describe('the same step asked again on the companion meanwhile', () => {
     expect(answersKept().map((a) => [a.approvalId, a.decision])).toEqual([[rec.id, 'approve']])
     expect((await read(rec.id)).body.approval.status).toBe('approved')
     expect((await tap(rec, 'approve')).body.code).toBe('already_approved')
+  })
+
+  it('he approves, then denies: the new ask that got his yes loses it, unless its command took it', async () => {
+    const { rec, token } = macAsk({ singleUse: true })
+    mac.asks = [rec]
+    await round()
+    const y = (await askAgain(rec, token)).body
+    await tap(rec, 'approve')
+    expect((await tap(rec, 'deny')).status).toBe(200)
+    // Its command, if it hears of the new one yet, reads his no.
+    expect(await getApproval(y.approval.id)).toMatchObject({ status: 'canceled', deniedElsewhere: true })
+    expect((await read(rec.id)).body.approval.status).toBe('denied')
+    // Asked once more, that ask is made with his no.
+    expect((await askAgain(rec, token)).body.approval?.status).toBe('denied')
+    expect(await list()).toEqual([])
+
+    const { rec: rec2, token: token2 } = macAsk()
+    mac.asks = [rec2]
+    await round()
+    const y2 = await askedAgain(rec2, supersedesProofOf(token2))
+    await tap(rec2, 'approve')
+    await waitApproval(y2.approval.id, y2.waitToken, 0)
+    expect((await tap(rec2, 'deny')).body.code).toBe('already_approved')
+    expect((await getApproval(y2.approval.id))?.status).toBe('approved')
   })
 
   it('he answers the new one from his list before its command heard of it: the Mac\'s ask gets the same answer', async () => {

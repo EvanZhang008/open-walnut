@@ -652,6 +652,17 @@ export interface AnswerInput {
   device: { name: string; kind: ApprovalDeviceKind }
   /** When he gave it (epoch ms), for one recorded here later than that (types.ts ApprovalAnswer tappedAt). */
   tappedAt?: number
+  /**
+   * A no he gave on the companion after his own yes there, which this store recorded meanwhile
+   * (mac-asks-away.ts): it takes that yes back while no command used it. Never a yes given after it.
+   */
+  changesYes?: true
+}
+
+/** The no `input` takes back the yes on `rec`: said so, given after it, and nothing went on by the yes. */
+function takesBack(input: AnswerInput, rec: ApprovalRecord): boolean {
+  return input.changesYes === true && input.decision === 'deny' && rec.status === 'approved' && !rec.consumedAt
+    && input.tappedAt !== undefined && Date.parse(rec.answer?.tappedAt ?? rec.answer?.at ?? '') <= input.tappedAt
 }
 
 /** The person's answer as a record keeps it. A tap told by another box is never from before `from` nor from after now, whatever that box's clock said. */
@@ -684,7 +695,11 @@ export async function answerApproval(id: string, input: AnswerInput): Promise<Ap
     const rec = file.approvals.find((a) => a.id === id)
     if (!rec) { conflict = new ApprovalError(404, 'not_found', 'No such approval.'); return file }
     if (rec.digest !== current.digest) { conflict = new ApprovalError(409, 'changed', 'The approval changed; reload it.'); return file }
-    if (isTerminal(rec.status)) {
+    if (takesBack(input, rec)) {
+      // Its session was told of the yes, or its command looked: they hear the no as a new answer.
+      delete rec.readAt
+      delete rec.askerToldAt
+    } else if (isTerminal(rec.status)) {
       conflict = new ApprovalError(409, `already_${rec.status}`, `This approval is already ${rec.status}.`)
       return file
     }

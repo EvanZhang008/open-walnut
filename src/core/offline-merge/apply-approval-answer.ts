@@ -5,8 +5,8 @@
  * wins, an ask withdrawn or ended meanwhile stays as it is.
  *
  * A yes that lets nothing run is told him in the drain's letter, for he read "approved" on his phone:
- * the ask ran out, was withdrawn, is another request than the one he saw, or was denied by him on
- * the Mac before. Not a no (nothing ran, as he wanted), not a yes the Mac has already, and not an
+ * the ask ran out, was withdrawn, gave way to another request of its task, is not the request he
+ * saw, or was denied by him before. Not a no (nothing ran, as he wanted), not a yes the Mac has already, and not an
  * ask whose step was asked again as another one, which has his answer or waits for it itself.
  *
  * It counts from when this leader records it: its asker has the whole usual time to use a yes, since
@@ -34,8 +34,9 @@ const short = (what: string): string => (what.length > 48 ? `${what.slice(0, 47)
  */
 function nothingRan(code: string, ask: ApprovalRecord | undefined): ((name: string) => string) | undefined {
   if (code === 'already_expired') return (n) => `you approved ${n}, but its time ran out before your Mac was back, so that approval let nothing run`;
+  if (code === 'already_canceled' && ask?.supersededBy) return (n) => `you approved ${n}, but its task asked for something else in its place, so that approval let nothing run`;
   if (code === 'already_canceled') return (n) => `you approved ${n}, but it was withdrawn before your Mac was back, so that approval let nothing run`;
-  if (code === 'already_denied') return (n) => `you approved ${n}, but you had denied it on your Mac before, so that approval let nothing run`;
+  if (code === 'already_denied') return (n) => `you approved ${n}, but you had denied it before, so that approval let nothing run`;
   if (code === 'changed') return (n) => `you approved ${n}, but it is not the request you saw, so nothing ran${ask?.status === 'pending' ? '; it still waits for you' : ''}`;
   if (code === 'not_found') return (n) => `you approved ${n}, so that approval let nothing run`;
   return undefined;
@@ -43,7 +44,8 @@ function nothingRan(code: string, ask: ApprovalRecord | undefined): ((name: stri
 
 /** The step was asked again as another ask, proven (supersedes.ts): that one has his answer, or waits in his list. */
 async function askedAgain(ask: ApprovalRecord): Promise<boolean> {
-  if (ask.supersededBy) return true;
+  // Withdrawn for an ask the companion keeps: only a proven claim does that (supersedes.ts). An ask of this leader's own in its place is another request.
+  if (ownerOfApprovalId(ask.supersededBy) === 'companion') return true;
   const { claimProblem } = await import('../approvals/supersedes.js');
   const { ledMirrorsClaiming } = await import('../approvals/led-mirrors.js');
   return (await ledMirrorsClaiming(ask.id)).some((m) => m.supersedes && claimProblem(ask, m.supersedes, m.view) === null);
@@ -51,7 +53,7 @@ async function askedAgain(ask: ApprovalRecord): Promise<boolean> {
 
 export async function applyApprovalAnswer(ctx: V2Context, record: V2Record): Promise<void> {
   if (ctx.hostKey !== COMPANION_HANDOVER_HOST) throw new RefusedWrite('an answer to an approval comes only from the cloud companion the person used; this record came from a host and decided nothing');
-  const { approvalId, decision, digest, device, madeAt } = record;
+  const { approvalId, decision, digest, device, madeAt, changesYes, withdrawn } = record;
   const by = device as { name?: unknown; kind?: unknown } | undefined;
   if (typeof approvalId !== 'string' || ownerOfApprovalId(approvalId) !== 'mac' || (decision !== 'approve' && decision !== 'deny') || typeof digest !== 'string' || !digest
     || typeof by?.name !== 'string' || !KINDS.includes(by.kind as ApprovalDeviceKind)) {
@@ -61,14 +63,23 @@ export async function applyApprovalAnswer(ctx: V2Context, record: V2Record): Pro
   const said = { host: ctx.hostKey, seq: record.seq, opId: record.opId, approvalId, decision };
   // A yes that needs the master password is typed on this leader: the companion never takes one, so such a record is not his.
   if (decision === 'approve' && (await getApproval(approvalId))?.needsPasswords) throw new RefusedWrite('approving this needs your Passwords master password: approve it on your Mac');
+  if (withdrawn === true && decision === 'approve') {
+    log.web.info('offline handover: an approval he took back while away lets nothing run', said);
+    ctx.result.skipped++;
+    return;
+  }
   const at = typeof madeAt === 'number' && Number.isFinite(madeAt) && madeAt > 0 ? madeAt + ctx.offset : ctx.at;
   try {
-    await answerApproval(approvalId, { decision, digest, device: { name: by.name, kind: by.kind as ApprovalDeviceKind }, tappedAt: at });
+    await answerApproval(approvalId, { decision, digest, device: { name: by.name, kind: by.kind as ApprovalDeviceKind }, tappedAt: at, ...(decision === 'deny' && changesYes === true ? { changesYes: true } : {}) });
   } catch (err) {
     if (!(err instanceof ApprovalError)) throw err;
     const ask = await getApproval(approvalId);
     const did = decision === 'approve' && !(ask && await askedAgain(ask)) ? nothingRan(err.code, ask) : undefined;
     if (did) throw new RefusedWrite(did('an approval'), { forPerson: did(ask ? `"${short(ask.what)}"` : 'a request that is gone') });
+    if (decision === 'deny' && changesYes === true && ask?.consumedAt) {
+      const late = (n: string): string => `you denied ${n} after you had approved it, but your Mac had let it run by then`;
+      throw new RefusedWrite(late('an approval'), { forPerson: late(`"${short(ask.what)}"`) });
+    }
     if (err.code.startsWith('already_')) {
       log.web.info('offline handover: an approval answered while away had ended here already', { ...said, code: err.code });
       ctx.result.skipped++;

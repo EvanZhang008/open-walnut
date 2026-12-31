@@ -55,11 +55,14 @@ const macAsk = (over: Record<string, unknown> = {}) => w.mac.store.createApprova
   requester: { host: HOST, taskId: w.taskId, sessionId: SID, identity: 'verified' }, ...over,
 })
 type Made = Awaited<ReturnType<typeof macAsk>>
+let nth = 0
 /** The companion kept his answer (approvals/mac-asks-away.ts). */
 const kept = (a: Made['approval'], decision: string, over: Record<string, unknown> = {}) => {
-  const r = w.companion.journal.appendForMac({ kind: 'approval-answer', approvalId: a.id, decision, digest: a.digest, device: PHONE, madeAt: Date.now(), ...over }, { opId: `aa-${a.id}-${Date.now()}`, coalesce: false, limit: true })
+  const r = w.companion.journal.appendForMac({ kind: 'approval-answer', approvalId: a.id, decision, digest: a.digest, device: PHONE, madeAt: Date.now(), ...over }, { opId: `aa-${a.id}-${++nth}`, coalesce: false, limit: true })
   expect(r).toMatchObject({ ok: true })
 }
+/** The no he gave after that yes, before the Mac was back. */
+const changedAfter = (m: Made, over: Record<string, unknown> = {}) => kept(m.approval, 'deny', { changesYes: true, madeAt: Date.now() + 1, ...over })
 const spend = (m: Made) => w.mac.store.consumeApproval(m.approval.id, { token: m.waitToken, digest: m.approval.digest, detail: DETAIL, requester: w.asker })
 
 /** What the letters of the drains `run` makes say of approvals, one line each. */
@@ -121,7 +124,7 @@ describe('his answer, given while the Mac was away, on the Mac', () => {
     kept(m.approval, 'approve')
     const told = await toldBy(() => w.drain())
     expect(await w.mac.store.getApproval(m.approval.id)).toMatchObject({ status: 'denied', answer: { device: { kind: 'web' } } })
-    expect(told).toEqual([expect.stringContaining('you approved "Push the marina release", but you had denied it on your Mac before, so that approval let nothing run.')])
+    expect(told).toEqual([expect.stringContaining('you approved "Push the marina release", but you had denied it before, so that approval let nothing run.')])
   })
 
   it('the same yes brought twice, or given on the Mac as well, is one yes: used once, and nothing is told', async () => {
@@ -161,6 +164,22 @@ describe('his answer, given while the Mac was away, on the Mac', () => {
       expect(told).toEqual([expect.stringMatching(/you approved "Rotate the marina key and write the new one wh.*\u2026", but it was withdrawn before your Mac was back, so that approval let nothing run\./)])
     })
 
+    it('its task asked for something else in its place: the yes is not given to that, and he is told', async () => {
+      const m = await macAsk()
+      const other = await macAsk({ what: 'Rotate the marina key', detail: 'marina key rotate' })
+      expect(await w.mac.store.getApproval(m.approval.id), 'one single-use ask of a task at a time').toMatchObject({ status: 'canceled', supersededBy: other.approval.id })
+      kept(m.approval, 'approve')
+      const told = await toldBy(() => w.drain())
+      expect((await w.mac.store.getApproval(other.approval.id))?.status, 'it waits for its own answer').toBe('pending')
+      await expect(spend(m)).rejects.toMatchObject({ code: 'not_approved' })
+      expect(told).toEqual([expect.stringContaining('you approved "Push the marina release", but its task asked for something else in its place, so that approval let nothing run.')])
+      // The same once the other one ended too.
+      const third = await macAsk()
+      await macAsk({ what: 'Rotate the marina key again', detail: 'marina key rotate 2' }).then((x) => w.mac.store.cancelApproval(x.approval.id, x.waitToken, 'the script was stopped'))
+      kept(third.approval, 'approve')
+      expect(await toldBy(() => w.drain())).toHaveLength(1)
+    })
+
     it('the request is not the one he saw: it goes on waiting for him', async () => {
       const m = await macAsk()
       kept(m.approval, 'approve', { digest: 'ab'.repeat(32) })
@@ -196,6 +215,101 @@ describe('his answer, given while the Mac was away, on the Mac', () => {
     kept(m.approval, 'approve', over)
     await w.drain()
     expect((await w.mac.store.getApproval(m.approval.id))?.status).toBe('pending')
+  })
+
+  describe('he approved, then denied it before the Mac was back: his no counts', () => {
+    const after = async (m: Made) => (await w.mac.store.getApproval(m.approval.id))!
+
+    it('nothing runs, not even for a command that waits on the Mac as the two answers arrive', async () => {
+      const m = await macAsk({ singleUse: undefined })
+      kept(m.approval, 'approve')
+      changedAfter(m)
+      const waiting = w.mac.store.waitApproval(m.approval.id, m.waitToken, 20_000)
+      expect(await toldBy(() => w.drain())).toEqual([])
+      expect((await waiting).approval.status, 'it never reads the yes').toBe('denied')
+      expect(await after(m)).toMatchObject({ status: 'denied', answer: { decision: 'deny', device: PHONE } })
+    })
+
+    it('the Mac had taken the yes already, and its command had not used it: the no takes it back', async () => {
+      const m = await macAsk()
+      kept(m.approval, 'approve')
+      await w.drain()
+      expect((await after(m)).status).toBe('approved')
+      changedAfter(m)
+      expect(await toldBy(() => w.drain())).toEqual([])
+      expect((await after(m)).status).toBe('denied')
+      await expect(spend(m)).rejects.toMatchObject({ code: 'not_approved' })
+    })
+
+    it('its command had used the yes: it stays used, and he is told that it had run', async () => {
+      const m = await macAsk()
+      kept(m.approval, 'approve')
+      await w.drain()
+      await spend(m)
+      changedAfter(m)
+      expect(await toldBy(() => w.drain())).toEqual([expect.stringContaining('you denied "Push the marina release" after you had approved it, but your Mac had let it run by then.')])
+      expect((await after(m)).status).toBe('approved')
+    })
+
+    it('a yes he gave on the Mac after that no stands', async () => {
+      const m = await macAsk()
+      const before = Date.now()
+      await w.mac.store.answerApproval(m.approval.id, { decision: 'approve', device: { name: 'Web console', kind: 'web' }, tappedAt: before + 5_000 })
+      // Days before: the drain moves a time by the two clocks' difference, which the cases with a moved clock left at minutes.
+      changedAfter(m, { madeAt: before - 3 * 24 * 60 * 60_000 })
+      await w.drain()
+      expect((await after(m)).status).toBe('approved')
+    })
+  })
+
+  describe('the companion or the Mac stops in the middle: one answer, one run', () => {
+    it('the companion restarts while it holds his answer: the Mac still gets it, and it is used once', async () => {
+      const m = await macAsk()
+      kept(m.approval, 'approve')
+      await w.restartCompanion()
+      await w.drain()
+      expect(await spend(m)).toMatchObject({ used: true })
+      await expect(spend(m)).rejects.toMatchObject({ code: 'approval_used' })
+    })
+
+    it('the companion restarts while it holds a yes and the no after it: nothing runs', async () => {
+      const m = await macAsk()
+      kept(m.approval, 'approve')
+      changedAfter(m)
+      await w.restartCompanion()
+      await w.drain()
+      expect((await w.mac.store.getApproval(m.approval.id))?.status).toBe('denied')
+      await expect(spend(m)).rejects.toMatchObject({ code: 'not_approved' })
+    })
+
+    it.each([['and is used before the record comes again', true], ['and is used after the record came again', false]])('the Mac took his yes, the companion never heard so and hands the same record out again, restarted (%s): one run', async (_name, spendFirst) => {
+      const m = await macAsk()
+      kept(m.approval, 'approve')
+      // The journal door answers the drain, then fails: the ack is lost.
+      w.door.failJournalFrom = w.door.journalSeen + 2
+      await w.drain()
+      expect((await w.mac.store.getApproval(m.approval.id))?.status).toBe('approved')
+      expect(w.companion.journal.companionJournalRecords().filter((r) => r.kind === 'approval-answer'), 'still on the journal').toHaveLength(1)
+      if (spendFirst) expect(await spend(m)).toMatchObject({ used: true })
+      await w.restartCompanion()
+      w.door.failJournalFrom = Infinity
+      expect(await toldBy(() => w.drain())).toEqual([])
+      expect(w.companion.journal.companionJournalRecords().filter((r) => r.kind === 'approval-answer')).toEqual([])
+      if (!spendFirst) expect(await spend(m)).toMatchObject({ used: true })
+      await expect(spend(m)).rejects.toMatchObject({ code: 'approval_used' })
+    })
+
+    it('the same record applied with no ledger to know it by changes nothing', async () => {
+      const m = await macAsk()
+      const { applyV2 } = w.mac.kinds
+      const record = { v: 2, seq: 1, opId: 'aa-again-1', rev: 1, at: Date.now(), kind: 'approval-answer', approvalId: m.approval.id, decision: 'approve', digest: m.approval.digest, device: PHONE, madeAt: Date.now() }
+      const ctx = { hostKey: 'companion', at: Date.now(), offset: 0, result: { replayed: 0, skipped: 0, failed: 0 } } as unknown as Parameters<typeof applyV2>[0]
+      await applyV2(ctx, record as unknown as Parameters<typeof applyV2>[1])
+      await spend(m)
+      await applyV2(ctx, record as unknown as Parameters<typeof applyV2>[1])
+      expect(ctx.result).toMatchObject({ replayed: 1, skipped: 1 })
+      await expect(spend(m)).rejects.toMatchObject({ code: 'approval_used' })
+    })
   })
 
   it('a yes that needs the master password is never taken from the companion', async () => {

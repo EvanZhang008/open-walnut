@@ -723,6 +723,8 @@ export async function drainCompanionJournal(kinds: string[] | null, after?: numb
   const holds = await kindsStillHeld()
   if (out.error) return { ok: false, ...out, writes, holds }
   if (out.records.length) log.session.info('companion journal: drained', { records: out.records.length, more: out.more, firstSeq: out.records[0].seq, lastSeq: out.records[out.records.length - 1].seq })
+  // A yes he took back is handed out as that (approvals/mac-asks-away.ts).
+  if (out.records.some((r) => r.kind === 'approval-answer')) out.records = (await import('./approvals/mac-asks-away.js')).markWithdrawnYes(out.records, companionJournalRecords())
   const id = await journalId()
   return { ok: true, ...out, writes, holds, ...(taskQueue !== undefined ? { taskQueue } : {}), ...(id ? { journalId: id } : {}) }
 }

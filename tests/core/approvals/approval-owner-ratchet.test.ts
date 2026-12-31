@@ -847,7 +847,9 @@ describe('the leader\'s copy of a led ask is a mirror nobody here decides', () =
     expect(src.filesWith(/\baskWithHisAnswer(<[^(]*>)?\(/).sort()).toEqual([AWAY, 'src/web/routes/approvals-v1.ts'].sort())
     // On the companion only its own asks are ever decided in its store.
     expect(read(AWAY).match(/\banswerApproval\((\w+)/g)).toEqual(['answerApproval(again'])
-    expect(read(AWAY)).not.toMatch(/\b(waitApproval|consumeApproval|cancelApproval|cancelInternal|updateJsonFile|writeJsonFile)\(/)
+    expect(read(AWAY)).not.toMatch(/\b(waitApproval|consumeApproval|cancelApproval|updateJsonFile|writeJsonFile)\(/)
+    // A yes he takes back leaves this box's own ask of the step too (askedAgainHere, `y.owner`): the one ask it withdraws.
+    expect(read(AWAY).match(/\bcancelInternal\([^,]*,/g)).toEqual(['cancelInternal(again.id,'])
   })
 
   it('the state is applied only from the companion\'s journal, and the kind is written only by the box that keeps the ask', async () => {

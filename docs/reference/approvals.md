@@ -481,8 +481,8 @@ phone: Approve ─► companion ─► its journal, `approval-answer` ─► the
   person's screens read them, with no wait token's hash. Companion only, never a host; none of a
   test run's. It is used under the same rule as the phone rows: while the Mac's word is recent enough
   and the switch was on in it.
-- **His answer** (`src/core/approvals/mac-asks-away.ts`) is a journal record, one at a time per ask:
-  the first answer stands, and a later press reads "already approved". The route answers
+- **His answer** (`src/core/approvals/mac-asks-away.ts`) is a journal record: the first
+  answer stands, and a later press reads "already approved". The route answers
   200, with `waitsForMac: true` unless the step was asked again there and goes on at once. The person check of the route comes first, as everywhere. An
   approval that needs the Passwords master password is refused there (401): only the Mac checks it.
 - **The screens say that nothing ran yet.** While his yes waits for the Mac, the ask reads
@@ -490,14 +490,21 @@ phone: Approve ─► companion ─► its journal, `approval-answer` ─► the
   phone app writes "Approved on <device>" and no more, so the companion puts those words behind the
   phone's name in that view (`RUNS_WHEN_BACK`); the record for the Mac keeps the plain name. A press
   on the notification itself opens no screen, so it says nothing: that needs a new app.
+- **He can still say no.** A yes that waits for the Mac has run nothing, and can wait for days, so a
+  Deny after it counts (`takeYesBack`): both records stay in the journal, the yes is handed to the Mac
+  marked `withdrawn` and lets nothing run, and the no is recorded. If the Mac had taken the yes just
+  before, the no takes it back while no command used it (`changesYes`); used already, the letter of
+  that drain tells him it had run. The new ask of the same step that got his yes loses it too, unless
+  its command took it (409 `already_approved`). A no is never changed into a yes. No screen shows a
+  Deny under an approved ask yet: only one that still shows the ask as waiting reaches this.
 - **On the Mac** (`src/core/offline-merge/apply-approval-answer.ts`) it is recorded by the store's own
   rules: the digest he saw, first answer wins, an ask that ended meanwhile stays ended. `answer.at` is
   when the Mac recorded it, so every limit on using a yes (the store's, a browser step's, a script's
   own check of the record) counts from the moment something could use it. When he tapped is
   `answer.tappedAt`. A host's journal can never carry an answer.
 - **A yes that lets nothing run is told him**, in the letter of that drain: the ask's time ran out,
-  it was withdrawn, it is not the request he saw (it then still waits for him), or he had denied it on
-  the Mac before. Not when the step was asked again as another ask, which has his answer or waits for
+  it was withdrawn, its task asked for something else in its place, it is not the request he saw (it
+  then still waits for him), or he had denied it before. Not when the step was asked again as another ask, which has his answer or waits for
   it. The letter names the ask; the log and the drain's ledger do not.
 - **Until the Mac took it**, the approvals list and that ask are still answered by the companion after
   the Mac is back (`HELD_FOR_MAC`, `src/web/v1-forward/policy.ts`): the Mac would show it waiting.
