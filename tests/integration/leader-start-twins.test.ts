@@ -14,7 +14,8 @@
  *   - a session whose record waits for its task is answered by the machine's own server (its real local calls,
  *     by its own view of the leader) while the primary is back, and every other session by the primary; where
  *     that machine has none (the companion's own), its messages and memory are held and the rest says so;
- *   - the start is a `run: 'task'` record the primary drains, and leader.sessions lists it until then.
+ *   - the start is a `run: 'task'` record the primary drains, and leader.sessions lists it until then, and under
+ *     `starting` before that.
  */
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import fs from 'node:fs'
@@ -241,6 +242,25 @@ describe.skipIf(!BUN)('the companion starts a task\'s session on its own machine
     expect(await unclaimed.start()).toMatchObject({ ...no, errorKind: 'not_own_machine' })
     expect([...older.clis(), ...other.clis(), ...unclaimed.clis()]).toEqual([])
   }, 150_000)
+
+  it('a start is listed as under way until its record is, and asked again for a primary that is an older one by then it is that same start', async () => {
+    const r = await rig()
+    const sid = randomUUID()
+    const going = r.start({ sid })
+    const listed = await r.list()
+    expect([...listed.starting, ...listed.sessions]).toEqual([expect.objectContaining({ sid, taskId: 'mtasknew-0002' })])
+    expect(await going).toMatchObject({ ok: true, sid })
+    const then = await r.list()
+    expect([then.starting, then.sessions.map((s: { sid: string }) => s.sid)]).toEqual([[], [sid]])
+
+    const older = await connectWs(r.d.port)
+    expect((await cmd(older, { cmd: 'leader.configure', home: HOME, walnutId: WALNUT, backup: true, drains: MAC_DRAINS.filter((k) => k !== 'task-start-companion') })).ok).toBe(true)
+    older.close()
+    expect(await r.start({ taskId: 'mtasknew-0003' })).toMatchObject({ ok: false, nothingStarted: true, detail: { why: 'mac_too_old' } })
+    expect(await r.start({ sid })).toMatchObject({ ok: true, sid, duplicate: true })
+    await waitFor(() => r.clis().length > 0, 20_000, 'the CLI')
+    expect(r.clis()).toEqual([sid])
+  }, 60_000)
 
   it('one place left and two starts of one moment: one starts, the other is left to the primary', async () => {
     const r = await rig({ liveLimit: 1 })

@@ -35,7 +35,7 @@ export interface LeaderStartDeps {
 
 export function createLeaderStart(deps: LeaderStartDeps) {
   const no = (error: string, extra: Record<string, unknown>): FollowerAnswer => ({ ok: false, error, extra })
-  /** Starts under way here by task: until its record is kept no list names such a session. */
+  /** Starts under way here by task: until its record is kept no list names such a session but `starting` (sessions). */
   const underWay = new Map<string, string>()
 
   /** The home the companion asks for, on its own machine; else why not. */
@@ -93,6 +93,8 @@ export function createLeaderStart(deps: LeaderStartDeps) {
   /**
    * The runs of tasks started here that this journal still holds for the primary, with how each one is now,
    * and the mode each live session of this Walnut runs in: who asks for a start is held to its own.
+   * `starting`: the starts under way, in no journal yet. A start in neither list is not here, and a companion
+   * that lost its answer, or restarted meanwhile, knows it by that.
    */
   function sessions(cmd: Record<string, unknown>, speaksFor: (home: string) => boolean): FollowerAnswer {
     const own = ownHome(cmd, speaksFor)
@@ -114,6 +116,7 @@ export function createLeaderStart(deps: LeaderStartDeps) {
             state: now?.state ?? 'stopped', ...(now?.lastActiveAt ? { lastActiveAt: now.lastActiveAt } : {}),
           }
         }),
+        starting: [...underWay].filter(([key]) => key.startsWith(`${own.home}\n`)).map(([key, sid]) => ({ sid, taskId: key.slice(own.home.length + 1) })),
         modes,
       },
     }
