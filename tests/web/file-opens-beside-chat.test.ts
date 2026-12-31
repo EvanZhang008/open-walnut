@@ -56,10 +56,16 @@ describe('a file opens beside the chat it was asked for in', () => {
       expect(read(f), f).toMatch(/markFileOpenHost\(/)
     }
   })
-  it('a chat under a dialog leaves the file to the viewer, which opens over it; the plan\'s popup closes for it', () => {
+  it('a chat with no room for two, or under a dialog, leaves the file to the viewer, which closes back to what named it; the plan\'s popup closes for it', () => {
     const panel = code(read('components/sessions/SessionPanel.tsx'))
-    const opener = panel.slice(panel.indexOf('const openFileHere ='))
-    expect(opener.slice(0, opener.indexOf('locateClickedPath('))).toContain('if (!planPopoverOpen && modalCovers(panelRef.current)) return false')
+    const at = panel.indexOf('const takeFile =')
+    const take = panel.slice(at, panel.indexOf('openFileHere(req)', at))
+    expect(take).toContain('if (phoneWidth || window.innerWidth < FILE_BESIDE_MIN_WIDTH) return false')
+    expect(take).toContain('if (!planPopoverOpen && modalCovers(panelRef.current)) return false')
+    // Every surface asks it; none is handed the opener that never declines.
+    expect(panel).toContain('<FileOpenHostContext.Provider value={takeFile}>')
+    expect(panel).toContain('markFileOpenHost(panelRef.current, takeFile)')
+    expect(panel).toContain('fileHostRef.current = takeFile')
     const located = panel.slice(panel.indexOf('const openLocatedFile ='))
     expect(located.slice(0, located.indexOf("setActiveView('files')"))).toContain('setPlanPopoverOpen(false)')
   })

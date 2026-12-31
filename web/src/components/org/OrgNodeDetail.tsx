@@ -31,7 +31,6 @@ import { oneOf } from '@/hooks/usePersistentState';
 import { useResizablePanel } from '@/hooks/useResizablePanel';
 import { yieldFullscreen } from '@/hooks/useFullscreen';
 import { useOpenTask } from '@/hooks/useOpenTask';
-import { isPhoneLayout } from '@/hooks/usePhoneLayout';
 import { FileOpenHostContext, markFileOpenHost, type FileOpenHost } from '@/utils/file-open-host';
 import type { OpenFileRequest } from '@/utils/open-anywhere';
 import type { Task } from '@open-walnut/core';
@@ -461,10 +460,10 @@ export const OrgNodeDetail = memo(function OrgNodeDetail({ row, rows, tasks, ini
   // a phone or a narrow window stacks it above.
   const detailRef = useRef<HTMLDivElement>(null);
   // A file named in the side bar (a thread, the Brief, the Board) opens beside this node's chat, which
-  // stands next to it. A phone shows no two of them at once, and a node with no chat has nothing to
-  // open beside: there the app's viewer takes it.
+  // stands next to it. The chat declines where there is no room for two (a phone), and a node with no
+  // chat has nothing to open beside: there the app's viewer takes it.
   const chatFileHost = useRef<FileOpenHost | null>(null);
-  const openFileByChat = useLeanCallback((req: OpenFileRequest) => !isPhoneLayout() && !!chatFileHost.current?.(req), []);
+  const openFileByChat = useLeanCallback((req: OpenFileRequest) => !!chatFileHost.current?.(req), []);
   useLayoutEffect(() => (detailRef.current ? markFileOpenHost(detailRef.current, openFileByChat) : undefined), [openFileByChat]);
   const [wide, setWide] = useState(true);
   // A narrow node (the header's container query in org-page.css, same width): the chat's state pills

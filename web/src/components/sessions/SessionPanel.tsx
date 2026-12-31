@@ -288,6 +288,13 @@ import { modelFromStatusEvent, newModelBackfill, type ModelBackfill } from './mo
 const SPLIT_MIN_WIDTH = 900;
 
 /**
+ * Below this window width a file and the chat do not both fit: the phone layout shows one of
+ * them (its width in usePhoneLayout.ts), and a frame that is no phone but as narrow (the browser
+ * extension's side panel) has no room for two either.
+ */
+const FILE_BESIDE_MIN_WIDTH = 769;
+
+/**
  * The Board pane's width once its view opens with the chat beside it: the panel
  * goes full screen (96vw, `.open-walnut-fullscreen.is-changed-open`) and the chat
  * column takes `chatPct`% of it, at least 280px, plus the 1px divider.
@@ -2419,10 +2426,7 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
   useLayoutEffect(() => () => { hostFileSeq.current++; }, [sessionId, session?.host, inboxLetterId, activeView]);
   // The file no machine that answered has, while another did not answer: its note offers Try again.
   const [missedFile, setMissedFile] = useState<{ req: OpenFileRequest; path: string } | null>(null);
-  const openFileHere = useLeanCallback((req: OpenFileRequest): boolean => {
-    // Under a dialog the file would open out of sight: the app's viewer opens over it, and closes
-    // back to it. The plan's popup closes instead (openLocatedFile).
-    if (!planPopoverOpen && modalCovers(panelRef.current)) return false;
+  const openFileHere = useLeanCallback((req: OpenFileRequest): void => {
     const mine = ++hostFileSeq.current;
     const clickedAt = performance.now();
     const local = !req.host || ['local', '__local__'].includes(req.host);
@@ -2437,15 +2441,25 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
       const missed = located.missing?.unreachable?.length ? { req, path: located.path } : null;
       if (missed || missedFile) setMissedFile(missed);
     });
+  }, []);
+  // What the panel answers a surface that asks it to take a file (utils/file-open-host.ts).
+  const takeFile = useLeanCallback((req: OpenFileRequest): boolean => {
+    // No room for two: the file would take the place of what named it (a Board and the card open on
+    // it, a thread's page) with no way back to it. The app's viewer opens over it, and closes back.
+    if (phoneWidth || window.innerWidth < FILE_BESIDE_MIN_WIDTH) return false;
+    // Under a dialog the file would open out of sight: the viewer opens over that too. The plan's
+    // popup closes instead (openLocatedFile).
+    if (!planPopoverOpen && modalCovers(panelRef.current)) return false;
+    openFileHere(req);
     return true;
   }, []);
   useLayoutEffect(() => {
     if (!fileHostRef) return;
-    fileHostRef.current = openFileHere;
-    return () => { if (fileHostRef.current === openFileHere) fileHostRef.current = null; };
-  }, [fileHostRef, openFileHere]);
+    fileHostRef.current = takeFile;
+    return () => { if (fileHostRef.current === takeFile) fileHostRef.current = null; };
+  }, [fileHostRef, takeFile]);
   // `missing`: a panel whose session is gone may draw no root, and draws one once it is found.
-  useLayoutEffect(() => (panelRef.current ? markFileOpenHost(panelRef.current, openFileHere) : undefined), [openFileHere, missing]);
+  useLayoutEffect(() => (panelRef.current ? markFileOpenHost(panelRef.current, takeFile) : undefined), [takeFile, missing]);
   // A pop-out opened for a file: once, when the session (its host says where the file is) is known.
   const initialFileOpened = useRef(false);
   const sessionKnown = !!session;
@@ -3642,7 +3656,7 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
   spokeHereRef.current = markReadSoon;
 
   return (
-    <FileOpenHostContext.Provider value={openFileHere}>
+    <FileOpenHostContext.Provider value={takeFile}>
     <ReplyThreadContext.Provider value={replyHost}>
     <ThreadsOfChat taskId={ownKeeps || threadsReadable ? sessionTask?.id : undefined} reads={threadsReadable}>
     <SessionUsageOpenContext.Provider value={openUsageFor}>

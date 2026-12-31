@@ -54,8 +54,10 @@ export async function openSessionBoard(page: Page, panel: Locator, opts: OpenBoa
   const place = async (): Promise<'row' | 'folded' | 'wait'> => {
     const hidden = (await chip.getAttribute('data-hidden')) === 'true'
     const enabled = await chip.isEnabled()
-    if (!hidden && enabled && await chip.isVisible()) return 'row'
-    return hidden && (phone || enabled) ? 'folded' : 'wait'
+    const visible = await chip.isVisible()
+    if (!hidden && enabled && visible) return 'row'
+    // The phone layout hides the header's whole row, so its chip may never be marked folded.
+    return (phone ? !visible : hidden && enabled) ? 'folded' : 'wait'
   }
   let where = await place()
   for (let folds = 0, deadline = Date.now() + 30_000; Date.now() < deadline;) {
