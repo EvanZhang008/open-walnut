@@ -193,11 +193,11 @@ describe('a pod\'s copy', () => {
       expect(g(b, rb, 'rev-parse', 'topic')).toBe(sha)
     })
     it.each([
-      ['the image\'s checkout', () => path.join(a, 'repos/demo')],
-      ['the task\'s own copy, itself with work of its own', () => ra],
-    ])('those of a checkout cloned from %s, which a new pod does not have as it was', (_n, of) => {
+      ['the image\'s checkout', () => path.join(a, 'repos/demo'), '3'],
+      ['the task\'s own copy, itself with work of its own', () => ra, '2'],
+    ])('those of a checkout cloned from %s, which a new pod does not have as it was', (_n, of, repos) => {
       const below = add(a, of(), 'below'); const side = path.join(a, T, 'side'); clone(a, of(), side); const top = add(a, side, 'top'); const was = of()
-      expect(over()).toEqual({ back: '2' })
+      expect(over()).toEqual({ back: repos })
       const back = path.join(b, T, 'side')
       expect(g(b, back, 'log', '--format=%H', '-2')).toBe(`${top}\n${below}`)
       expect(g(b, back, 'config', 'remote.origin.url')).toBe(was)
@@ -215,6 +215,74 @@ describe('a pod\'s copy', () => {
       const were = g(a, side, 'for-each-ref', '--format=%(refname) %(objectname)', 'refs/heads')
       expect(over()).toEqual({ back: '2' })
       expect(g(b, path.join(b, T, 'side'), 'for-each-ref', '--format=%(refname) %(objectname)', 'refs/heads')).toBe(were)
+    })
+    it('what was done in the image\'s own checkout comes back, on another image too', () => {
+      const own = path.join(a, 'repos/demo'); const image = g(a, own, 'rev-parse', 'HEAD')
+      g(a, own, 'branch', `walnut-base-${image}`); const mine = add(a, own, 'mine')
+      write(path.join(own, 'one'), 'put away\n'); g(a, own, 'stash', 'push', '-qm', 'away')
+      write(path.join(own, 'one'), 'changed\n'); write(path.join(own, 'kept'), 'staged\n'); g(a, own, 'add', 'kept'); write(path.join(own, 'loose'), 'new\n')
+      const was = g(a, own, 'status', '--short')
+      // The new pod's image was built later: its checkout is further on.
+      const other = path.join(root, 'later'); clone(a, URL_, other); add(a, other, 'later'); g(a, other, 'push', '-q', 'origin', 'HEAD:main')
+      fs.rmSync(path.join(b, 'repos'), { recursive: true }); clone(b, URL_, path.join(b, 'repos/demo'))
+      expect(over()).toEqual({ back: '2' })
+      const back = path.join(b, 'repos/demo')
+      expect([g(b, back, 'rev-parse', 'HEAD'), g(b, back, 'status', '--short'), g(b, back, 'show', 'stash@{0}:one')]).toEqual([mine, was, 'put away'])
+      expect(g(b, back, 'branch', '--list', 'walnut-base-*')).toBe('')
+    })
+    it('an image\'s checkout nothing was done in is not in the copy, nor the image\'s history of one something was', () => {
+      const own = path.join(a, 'repos/demo'); const image = g(a, own, 'rev-parse', 'HEAD')
+      const packed = () => {
+        const out = net(a, SAVE_BUILD, [String(1024 ** 3)]); const at = fs.mkdtempSync(path.join(root, 'in-')); execFileSync('tar', ['-C', at, '-xzf', `${out.dir}/work.tgz`])
+        return fs.readdirSync(path.join(at, 'repos')).map((n) => path.join(at, 'repos', n)).map((d) => ({ d, path: fs.readFileSync(path.join(d, 'path'), 'utf8').trim() }))
+      }
+      expect(packed().map((r) => r.path)).toEqual([`${T}/demo`])
+      // A fetch moved it on, as a task's start does: nothing of this pod's own.
+      const other = path.join(root, 'later'); clone(a, URL_, other); add(a, other, 'later'); g(a, other, 'push', '-q', 'origin', 'HEAD:main')
+      g(a, own, 'fetch', '-q', 'origin'); g(a, own, 'checkout', '-q', '--detach', 'origin/main'); g(a, own, 'branch', 'walnut-base-x')
+      expect(packed().map((r) => r.path)).toEqual([`${T}/demo`])
+      g(a, own, 'checkout', '-q', 'main'); add(a, own, 'mine')
+      const it_ = packed().find((r) => r.path === 'repos/demo')!
+      expect(fs.readFileSync(path.join(it_.d, 'commits.bundle'), 'latin1').split('\n\n')[0]).toContain(`-${image}`)
+    })
+    it('the commit an image came with is where its checkout stood when the home was filled, and is never guessed', () => {
+      const own = path.join(a, 'repos/demo'); const first = g(a, own, 'rev-parse', 'HEAD'); const built = add(a, own, 'by the image build')
+      fs.writeFileSync(path.join(a, '.walnut-seeded'), ''); const at = Date.now() / 1000
+      fs.utimesSync(path.join(a, '.walnut-seeded'), at, at)
+      const late = { GIT_COMMITTER_DATE: `${Math.floor(at) + 60} +0000` }
+      write(path.join(own, 'mine'), 'x\n'); g(a, own, 'add', '-A')
+      execFileSync('git', ['-C', own, 'commit', '-qm', 'mine'], { env: { ...env(a), ...late } })
+      const stands = () => {
+        const out = net(a, SAVE_BUILD, [String(1024 ** 3)]); const to = fs.mkdtempSync(path.join(root, 'in-')); execFileSync('tar', ['-C', to, '-xzf', `${out.dir}/work.tgz`])
+        const d = fs.readdirSync(path.join(to, 'repos')).map((n) => path.join(to, 'repos', n)).find((x) => fs.readFileSync(path.join(x, 'path'), 'utf8').trim() === 'repos/demo')!
+        return fs.readFileSync(path.join(d, 'commits.bundle'), 'latin1').split('\n\n')[0]
+      }
+      expect(stands()).toContain(`-${built}`)
+      fs.rmSync(path.join(own, '.git/logs'), { recursive: true })
+      expect(stands()).toContain(`-${first}`)
+    })
+    it('tags too large to copy leave the commits in it, and are named', () => {
+      const sha = add(a, ra, 'mine'); g(a, ra, 'checkout', '-q', '--detach'); fs.writeFileSync(path.join(ra, 'x'), crypto.randomBytes(300_000)); g(a, ra, 'add', '-A'); g(a, ra, 'commit', '-qm', 'big'); g(a, ra, 'tag', 'big'); g(a, ra, 'checkout', '-q', 'main')
+      const out = net(a, SAVE_BUILD, ['500000'])
+      expect(out.shortwork).toBe(`the tags of ${T}/demo: too large to copy`); expect(out.badwork).toBeUndefined()
+      expect(net(b, RESTORE_WORK, [`file://${out.dir}/work.tgz`, rb])).toEqual({ back: '1' })
+      expect(g(b, rb, 'rev-parse', 'HEAD')).toBe(sha)
+    })
+    it('a commit only a tag names comes back with its tag, and the tags its origin has are not sent', () => {
+      const other = path.join(root, 'release'); clone(a, URL_, other); add(a, other, 'released'); g(a, other, 'tag', '-a', 'v1', '-m', 'v1'); g(a, other, 'push', '-q', 'origin', 'v1')
+      g(a, ra, 'fetch', '-q', 'origin', '--tags')
+      g(a, ra, 'checkout', '-q', '--detach'); const light = add(a, ra, 'light'); g(a, ra, 'tag', 'mine/light')
+      const noted = add(a, ra, 'noted'); g(a, ra, 'tag', '-a', 'mine-noted', '-m', 'a note'); g(a, ra, 'checkout', '-q', 'main')
+      const out = net(a, SAVE_BUILD, [String(1024 ** 3)]); const at = fs.mkdtempSync(path.join(root, 'in-')); execFileSync('tar', ['-C', at, '-xzf', `${out.dir}/work.tgz`])
+      const head = fs.readFileSync(execFileSync('find', [at, '-name', 'commits.bundle'], { encoding: 'utf8' }).trim(), 'latin1').split('\n\n')[0]
+      expect(head).toContain('refs/tags/mine/light'); expect(head).not.toContain('refs/tags/v1')
+      expect(over()).toEqual({ back: '1' })
+      expect([g(b, rb, 'rev-parse', 'mine/light'), g(b, rb, 'rev-parse', 'mine-noted^{commit}'), g(b, rb, 'cat-file', '-t', 'mine-noted'), g(b, rb, 'symbolic-ref', '--short', 'HEAD')]).toEqual([light, noted, 'tag', 'main'])
+    })
+    it.each([['at main', ['checkout', '-q', 'main']], ['at no branch', ['checkout', '-q', '--detach', 'main']]])('work on a branch comes back while the checkout is %s, a commit the clone has', (_n, go) => {
+      g(a, ra, 'checkout', '-qb', 'work'); const sha = add(a, ra, 'mine'); g(a, ra, ...go)
+      expect(over()).toEqual({ back: '1' })
+      expect(g(b, rb, 'rev-parse', 'work')).toBe(sha)
     })
     it('a clone of one branch alone sends what is past that branch, not its history', () => {
       g(a, ra, 'push', '-q', 'origin', 'HEAD:develop'); const side = path.join(a, T, 'side')

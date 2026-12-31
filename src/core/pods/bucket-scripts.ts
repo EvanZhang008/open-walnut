@@ -1,7 +1,7 @@
 /**
  * The scripts on a pod for its copy outside the cluster (bucket.ts): POSIX sh, run over the pod's link.
  * The copy is two files: `talk` (the conversations) and `work` (for each repository in the task
- * directories: the commits a new clone of it would not bring, the stashes, what is not committed, and
+ * directories, and each of the image's own in ~/repos something was done in: the commits a new clone of it would not bring, the stashes, what is not committed, and
  * the files git neither tracks nor ignores; and the task directories' files outside any repository).
  * Never the packages, the caches, or anything of Walnut's own data.
  *
@@ -55,6 +55,21 @@ fits() {
   need=$(git -C "$r" rev-list --objects --disk-usage --stdin < "$D/revs" 2>/dev/null) || need=0
   [ "$need" -le $((MAX / 2)) ] && df -Pk "$HOME" | awk -v need="$need" 'NR==2 { ok=($4>=3*need/1024) } END { exit !ok }'
 }
+# The commit an image's own checkout came with, which a new pod's image has: where its HEAD was when this home
+# was filled, else the first it was ever at. With no log of it, nothing: too much is copied, never too little.
+image() {
+  git -C "$1" log -g --date=unix --format='%H %gd' HEAD 2>/dev/null | awk -v at="$(stat -c %Y .walnut-seeded 2>/dev/null || echo 0)" \
+    '{ t = $2; gsub(/[^0-9]/, "", t); last = $1; if (!got && t + 0 <= at + 0) got = $1 } END { print got ? got : last }'
+}
+tags() {
+  # The tags made here, of $r: asked of its address only when a commit is on no branch, so that what came with a
+  # fetch is not sent. One it cannot be asked about counts as made here.
+  : > "$D/tags"
+  [ -n "$(git -C "$r" rev-list -n 1 --tags --not HEAD --branches $HELD 2>/dev/null)" ] || return 0
+  git -C "$r" for-each-ref --format='%(objectname) %(refname)' refs/tags | sort > "$D/tags.here"
+  { [ -z "$URL" ] || timeout 30 git ls-remote --tags "$URL" 2>/dev/null || true; } | tr '\\t' ' ' | sort > "$D/tags.there"
+  comm -23 "$D/tags.here" "$D/tags.there" | cut -d' ' -f2- > "$D/tags"
+}
 real() { case "$1" in /*|.*|'~'*|file:*) return 1 ;; https://*|http://*|ssh://*|*@*:*) return 0 ;; *) return 1 ;; esac; }
 from() {
   # $1 a repository. URL: where a new pod clones it from, by the remote NAME. HELD: the commits that clone has
@@ -68,10 +83,11 @@ from() {
     k=$((k + 1)); q=$(git -C "$q" rev-parse --show-toplevel 2>/dev/null || (cd "\${q%/.git}" 2>/dev/null && pwd -P) || echo "$q")
     base=$(git -C "$q" config --get walnut.base 2>/dev/null || true)
     if [ -n "$base" ]; then
-      seed=$(git -C "repos/$(basename "$q")" rev-parse -q --verify HEAD 2>/dev/null || true)
+      seed=$(image "repos/$(basename "$q")"); [ -n "$seed" ] || seed=$(git -C "repos/$(basename "$q")" rev-parse -q --verify refs/remotes/origin/HEAD 2>/dev/null || true)
       [ -z "$seed" ] || base=$(git -C "$q" merge-base "$base" "$seed" 2>/dev/null || echo "$base")
       all="$all $base"
     fi
+    case "$q" in "$H"/repos/*) all="$all $(image "$q")" ;; esac
     m=origin; u=$(git -C "$q" config --get remote.origin.url 2>/dev/null || true)
     if [ -z "$u" ]; then m=$(git -C "$q" remote 2>/dev/null | head -n 1); u=$(git -C "$q" config --get "remote.$m.url" 2>/dev/null || true); fi
     [ "$k" != 1 ] || [ -z "$m" ] || NAME=$m
@@ -87,6 +103,7 @@ from() {
   for c in $all; do if git -C "$1" cat-file -e "$c^{commit}" 2>/dev/null; then HELD="$HELD $c"; fi; done
 }
 find "$T" ${SKIP} -o -name .git -print -prune > "$D/git" 2>/dev/null
+for r in repos/*/.git; do [ ! -e "$r" ] || printf '%s\\n' "$r" >> "$D/git"; done
 i=0
 while IFS= read -r g; do
   r=\${g%/.git}; i=$((i + 1)); o="$S/repos/$i"; mkdir "$o"
@@ -98,20 +115,27 @@ while IFS= read -r g; do
   if git -C "$r" rev-parse -q --verify HEAD > "$o/head" 2>/dev/null; then
     git -C "$r" symbolic-ref -q --short HEAD > "$o/branch" 2>/dev/null || rm -f "$o/branch"
     # A bundle names no branch whose commits a clone brings.
-    git -C "$r" for-each-ref --format='%(objectname) %(refname)' refs/heads > "$o/heads" 2>/dev/null || true
-    set -- $HELD
-    if [ -n "$(git -C "$r" rev-list -n 1 HEAD --branches --not "$@" 2>/dev/null)" ]; then
-      { git -C "$r" rev-parse HEAD --branches; for c in "$@"; do echo "^$c"; done; } > "$D/revs"
+    git -C "$r" for-each-ref --format='%(objectname) %(refname)' refs/heads > "$D/heads" 2>/dev/null || true
+    # Walnut's own marks in the image's checkout, one for each copy made from it.
+    case "$r" in repos/*) grep -v ' refs/heads/walnut-base-' "$D/heads" > "$o/heads" || true ;; *) mv "$D/heads" "$o/heads" ;; esac
+    tags
+    { echo HEAD; cut -d' ' -f2- "$o/heads"; cat "$D/tags"; for c in $HELD; do echo "^$c"; done; } > "$D/names"
+    if [ -n "$(git -C "$r" rev-list -n 1 --stdin < "$D/names" 2>/dev/null)" ]; then
+      cp "$D/names" "$D/revs"
+      # Its tags go first when it is too much: an address that did not answer makes every fetched one count.
+      if [ -s "$D/tags" ] && ! fits; then
+        short="\${short}the tags of $r, "; grep -v '^refs/tags/' "$D/revs" > "$D/names"; cp "$D/names" "$D/revs"
+      fi
       # Too much for one repository: it goes without its commits, said now, and every other one is copied.
-      if fits; then git -C "$r" bundle create -q "$o/commits.bundle" HEAD --branches --not "$@" 2>/dev/null || bad=1
-      else short="$short$r ($((need / 1048576)) MB), "; fi
+      if fits; then git -C "$r" bundle create -q "$o/commits.bundle" --stdin < "$D/names" 2>/dev/null || bad=1
+      else short="\${short}the commits of $r ($((need / 1048576)) MB), "; fi
     fi
     # Newest first, as its log keeps them. A pack of their own, over the branches the bundle brings: a
     # bundle holds only what a branch names.
     # One that cannot be packed is said when it is missed: it must not keep every later commit out of the copy.
     git -C "$r" log -g --format='%H %gs' refs/stash > "$o/stashes" 2>/dev/null || true
     if [ -s "$o/stashes" ]; then
-      { cut -d' ' -f1 "$o/stashes"; git -C "$r" rev-parse HEAD --branches "$@" | sed 's/^/^/'; } > "$D/revs"
+      { cut -d' ' -f1 "$o/stashes"; sed 's/^[^^]/^&/' "$D/names"; } > "$D/revs"
       if fits; then
         git -C "$r" -c pack.threads=1 pack-objects --revs --stdout -q < "$D/revs" > "$o/stashes.pack" 2>/dev/null || rm -f "$o/stashes.pack"
       fi
@@ -124,13 +148,15 @@ while IFS= read -r g; do
   else rm -f "$o/head"; fi
   git -C "$r" ls-files -o --exclude-standard -z > "$D/new" 2>/dev/null || bad=1
   if [ -s "$D/new" ]; then tar -C "$r" --null -T "$D/new" -cf "$o/new.tar" 2>/dev/null || bad=1; fi
+  # An image's own checkout nothing was done in: every pod has it.
+  case "$r" in repos/*) [ -n "$(cd "$o" && ls | grep -E '^(commits.bundle|stashes|changes.patch|staged.patch|new.tar)$')" ] || case "$short" in *" $r ("*) ;; *) rm -rf "$o" ;; esac ;; esac
 done < "$D/git"
 find "$T" ${SKIP} -o -type d -exec test -e '{}/.git' \\; -prune -o -type f -print0 > "$D/files" 2>/dev/null
 if [ -s "$D/files" ]; then tar --null -T "$D/files" -cf "$S/files.tar" 2>/dev/null || bad=1; fi
 if [ "$bad" = 0 ]; then ${TAR} -C "$S" -cf "$D/work.tar" . 2>/dev/null; bad=$?; fi
 rm -rf "$S"
 part work "$bad"
-[ -z "$short" ] || echo "shortwork=the commits of \${short%, }: too large to copy"
+[ -z "$short" ] || echo "shortwork=\${short%, }: too large to copy"
 `
 
 /** $1 the file, $2 the address it goes to. */
@@ -175,7 +201,12 @@ mkdir "$D/w"; tar -C "$D/w" -xzf "$D/part.tgz" || exit 5
 [ ! -f "$D/w/files.tar" ] || tar -C "$H" --skip-old-files -xf "$D/w/files.tar"
 export GIT_TERMINAL_PROMPT=0 GIT_SSH_COMMAND='ssh -o BatchMode=yes -o ConnectTimeout=20'
 n=0; lost=''
-bring() { git -C "$r" fetch -q "$s/commits.bundle" '+HEAD:refs/walnut-saved/HEAD' '+refs/heads/*:refs/walnut-saved/heads/*' 2>/dev/null; }
+bring() {
+  # A bundle has no HEAD when that was at a commit the clone brings: asked for, nothing of it would come.
+  set -- '+refs/heads/*:refs/walnut-saved/heads/*' '+refs/tags/*:refs/walnut-saved/tags/*'
+  [ -z "$(git -C "$r" bundle list-heads "$s/commits.bundle" HEAD 2>/dev/null)" ] || set -- "$@" '+HEAD:refs/walnut-saved/HEAD'
+  git -C "$r" fetch -q --no-tags "$s/commits.bundle" "$@" 2>/dev/null
+}
 more() {
   # What the saved commits stand on and this checkout lacks: from its address, all of it when its history
   # is cut, then from the image's checkout, which may be ahead of the address.
@@ -204,9 +235,9 @@ for s in "$D/w/repos"/*/; do
     git -C "$r" cat-file -e "$h^{commit}" 2>/dev/null || more
     if [ -n "$b" ]; then git -C "$r" checkout -q -B "$b" "$h" 2>/dev/null || no 'the branch'
     else git -C "$r" checkout -q --detach "$h" 2>/dev/null || no 'the commit it was at'; fi
-    git -C "$r" for-each-ref --format='%(refname) %(objectname)' refs/walnut-saved/heads | while read -r ref id; do
-      k=\${ref#refs/walnut-saved/heads/}
-      git -C "$r" show-ref -q --verify "refs/heads/$k" || git -C "$r" update-ref "refs/heads/$k" "$id"
+    git -C "$r" for-each-ref --format='%(refname) %(objectname)' refs/walnut-saved/heads refs/walnut-saved/tags | while read -r ref id; do
+      k=\${ref#refs/walnut-saved/}
+      git -C "$r" show-ref -q --verify "refs/$k" || git -C "$r" update-ref "refs/$k" "$id"
       git -C "$r" update-ref -d "$ref"
     done
     git -C "$r" update-ref -d refs/walnut-saved/HEAD 2>/dev/null || true

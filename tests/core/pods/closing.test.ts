@@ -227,6 +227,15 @@ describe('a done task\'s pod whose work is all elsewhere', () => {
     expect(out).toContain('fetched\thub')
     expect(out).not.toContain('left\t')
   })
+  it('a commit under a tag its remote has is elsewhere', async () => {
+    const sha = commit(copy(), 'c.txt', 'three\n')
+    git(copy(), 'remote', 'add', 'hub', 'https://example.com/demo.git'); git(copy(), 'config', `url.file://${remote}.insteadOf`, 'https://example.com/demo.git')
+    const script = REMOTE_SCRIPT.replace('remote get-url "$m"', 'config "remote.$m.url"')
+    git(copy(), 'tag', '-a', 'v1', '-m', 'v1')
+    expect(await run('', script, [copy(), sha])).toContain(`left\t${sha}`)
+    git(copy(), 'push', '-q', `file://${remote}`, 'v1')
+    expect(await run('', script, [copy(), sha])).not.toContain('left\t')
+  })
   it('a remote is asked now: a branch it dropped, or a remote that is a folder of this disk, holds nothing', async () => {
     const sha = commit(copy(), 'c.txt', 'three\n')
     git(copy(), 'remote', 'add', 'hub', 'https://example.com/demo.git')
@@ -275,6 +284,11 @@ describe('a pod is kept, with its reason, for', () => {
     commit(copy(), 'c.txt', 'if x:\n  y\n')
     commit(source, 'c.txt', 'if x:\n    y\n')
     await kept(/1 commit found nowhere else/)
+  })
+  it('a commit only a tag names, light or with a note', async () => {
+    git(copy(), 'checkout', '-q', '--detach'); commit(copy(), 'c.txt', 'three\n'); git(copy(), 'tag', 'light')
+    commit(copy(), 'd.txt', 'four\n'); git(copy(), 'tag', '-a', 'noted', '-m', 'a note'); git(copy(), 'checkout', '-q', 'walnut/demo-1')
+    await kept(/2 commits found nowhere else/)
   })
   it('a commit on no branch', async () => {
     git(copy(), 'checkout', '-q', '--detach')

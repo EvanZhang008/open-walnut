@@ -82,6 +82,14 @@ one() {
   git -C "$r" for-each-ref --format='%(objectname)' refs/heads > "$W/tips" || { echo 'bad	its branches could not be listed'; return; }
   git -C "$r" rev-parse --verify -q 'HEAD^{commit}' >> "$W/tips" || :
   sort -u "$W/tips" > "$W/tips2"
+  # A commit only a tag names is as much its own as one on a branch: each such tag's, with its parents.
+  git -C "$r" for-each-ref --format='%(objectname) %(*objectname)' refs/tags | tr ' ' '\\n' | sort -u > "$W/tn" || { echo 'bad	its tags could not be listed'; return; }
+  if [ -s "$W/tn" ]; then
+    git -C "$r" rev-list --parents --tags --not $(cat "$W/tips2") > "$W/tt" || { echo 'bad	its tags could not be read'; return; }
+    awk 'NR == FNR { t[$1]; next } $1 in t' "$W/tn" "$W/tt" > "$W/tc"
+    [ "$(wc -l < "$W/tc")" -le 1000 ] || { echo 'bad	more than 1000 tags'; return; }
+    sed 's/ .*//;s/^/tip	/' "$W/tc"; sed 's/ /	/;s/^/commit	/' "$W/tc"
+  fi
   [ -s "$W/tips2" ] || return
   [ "$(wc -l < "$W/tips2")" -le 100 ] || { echo 'bad	more than 100 branches'; return; }
   sed 's/^/tip	/' "$W/tips2"
@@ -129,16 +137,18 @@ echo done
  */
 export const REMOTE_SCRIPT = `${GIT_HEAD}
 R=$1; shift
-: > "$W/not"
+: > "$W/not"; : > "$W/tagged"
 for s in "$@"; do printf '%s\\n' "$s"; done > "$W/in"
 for m in $(git -C "$R" remote); do
   u=$(git -C "$R" remote get-url "$m") || continue
   case "$u" in https://*|http://*|ssh://*) ;; /*|.*|~*|file:*) continue ;; *@*:*) ;; *) continue ;; esac
   if timeout 150 git -C "$R" fetch -q --prune --no-tags --no-recurse-submodules "$m" "+refs/heads/*:refs/remotes/$m/*" > /dev/null 2>&1; then
     printf 'fetched\\t%s\\n' "$m"; printf '%s\\n' "$m" >> "$W/not"
+    # What its tags hold is there too. One that cannot be asked holds nothing here.
+    timeout 60 git -C "$R" ls-remote --tags "$m" 2>/dev/null | cut -f1 | while read -r t; do if git -C "$R" cat-file -e "$t^{commit}" 2>/dev/null; then echo "^$t"; fi; done >> "$W/tagged"
   else printf 'failed\\t%s\\n' "$m"; fi
 done
-{ cat "$W/in"; while IFS= read -r m; do git -C "$R" for-each-ref --format='^%(objectname)' "refs/remotes/$m"; done < "$W/not"; } > "$W/q"
+{ cat "$W/in" "$W/tagged"; while IFS= read -r m; do git -C "$R" for-each-ref --format='^%(objectname)' "refs/remotes/$m"; done < "$W/not"; } > "$W/q"
 git -C "$R" rev-list --stdin < "$W/q" > "$W/left" || { echo 'bad	its commits could not be compared'; exit 0; }
 grep -Fx -f "$W/in" "$W/left" | sed 's/^/left	/' || :
 echo done
