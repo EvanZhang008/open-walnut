@@ -131,6 +131,21 @@ describe('leader book: the companion asks for the lead', () => {
     expect(b.backupLead(HOME)).not.toHaveProperty('liveLimit')
   })
 
+  it('the leading companion gives its machine another limit without a new claim; nobody else does', () => {
+    const { b, clock } = book()
+    b.configure({ home: HOME, walnutId: WALNUT, backup: true })
+    clock.now += T * 2
+    b.backupClaim(WALNUT, 2, { ownServer: true, liveLimit: 0 })
+    b.backupLiveLimit(WALNUT, 1, 3)
+    b.backupLiveLimit(WALNUT, 2, undefined)
+    expect(b.backupLead(HOME)).toMatchObject({ epoch: 2, liveLimit: 0 })
+    b.backupLiveLimit(WALNUT, 2, 2)
+    expect(b.backupLead(HOME)).toMatchObject({ epoch: 2, liveLimit: 2 })
+    b.primaryClaim(HOME)
+    b.backupLiveLimit(WALNUT, 2, 3)
+    expect(b.recordOf(HOME)).not.toHaveProperty('liveLimit')
+  })
+
   it('needs the user to have allowed it', () => {
     const { b, clock } = book()
     b.configure({ home: HOME, walnutId: WALNUT, backup: false })

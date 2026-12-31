@@ -2333,7 +2333,7 @@ function dispatchCommand(ws: ServerWebSocket<WsData>, id: number, cmd: Record<st
     case 'jobs.logs': return cmdJobsLogs(ws, id as number, cmd)
     case 'jobs.http': return cmdJobsHttp(ws, id as number, cmd)
     case 'leader.claim': return cmdLeaderClaim(ws, id as number, cmd)
-    case 'leader.witness': return cmdLeaderWitness(ws, id as number)
+    case 'leader.witness': return cmdLeaderWitness(ws, id as number, cmd)
     case 'leader.deliver': return daemonCommands.run(() => cmdLeaderDeliver(ws, id as number, cmd))
     case 'leader.settings': return daemonCommands.run(() => cmdLeaderSettings(ws, id as number, cmd))
     case 'leader.control': return daemonCommands.run(() => cmdLeaderControl(ws, id as number, cmd))
@@ -4395,10 +4395,11 @@ function tellFollowerView(home: string): void {
   try { sendEvent(ws, 'follower-view', { home }) } catch { /* its next look reads it */ }
 }
 
-function cmdLeaderWitness(ws: ServerWebSocket<WsData>, id: number) {
+function cmdLeaderWitness(ws: ServerWebSocket<WsData>, id: number, cmd: Record<string, unknown>) {
   // A named bridge link hears only its own Walnut.
   const own = bridgeHomeOf(ws)
   const ownId = own ? leaderBook.recordOf(own)?.walnutId : undefined
+  if (ws.data?.origin === 'bridge' && (!own || ownId === cmd.walnutId)) leaderBook.backupLiveLimit(cmd.walnutId, cmd.epoch, claimLiveLimit(cmd))
   const walnuts = leaderBook.witness(primarySocketOpen).filter((w) => !own || w.walnutId === ownId)
   sendOk(ws, id, { walnuts, takeoverMs: LEADER_TAKEOVER_MS })
 }

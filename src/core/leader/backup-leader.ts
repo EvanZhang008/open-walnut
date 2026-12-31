@@ -58,7 +58,7 @@ export interface BackupLeaderDeps {
   /**
    * How many live sessions this box's own machine may hold for the primary now (companion-own-server.ts
    * ownMachineLiveLimit). Said beside `ownServer` and only with it; that machine's process manager keeps
-   * to it while this lead lasts (providers/start-places.ts). Null: not said, and it keeps its own rule.
+   * to it while this lead lasts (providers/start-places.ts), and hears it again with each round (`leader.witness`). Null: not said, and it keeps its own rule.
    */
   liveLimitOf?: () => Promise<number | null>
 }
@@ -92,8 +92,8 @@ export function createBackupLeader(deps: BackupLeaderDeps) {
   let hostRunsSessions = false
   let restartingUntil: number | null = null
   let lastDecision: string | null = null
-  /** `goneSince`: the first tick that did not hear the host (cleared by its next good report). */
-  const leading = new Map<string, { epoch: number; since: number; goneSince?: number }>()
+  /** `goneSince`: the first tick that did not hear the host (cleared by its next good report). `ownServer`: claimed as that machine's own server. */
+  const leading = new Map<string, { epoch: number; since: number; goneSince?: number; ownServer?: true }>()
   /** Claims on their way to a host, until this box recorded what the host answered (claimSettled). */
   const claiming = new Map<string, Promise<void>>()
   let ticking: Promise<void> | null = null
@@ -131,10 +131,18 @@ export function createBackupLeader(deps: BackupLeaderDeps) {
     }
   }
 
+  /** What a round says to this box's own machine while it leads it: the live limit as it is now, since this box's own sessions start and end. */
+  async function limitNow(host: string): Promise<Record<string, unknown>> {
+    const l = leading.get(host)
+    if (!l?.ownServer || !deps.liveLimitOf || !walnutId) return {}
+    const liveLimit = await deps.liveLimitOf().catch(() => null)
+    return liveLimit === null ? {} : { walnutId, epoch: l.epoch, ownServer: true, liveLimit }
+  }
+
   async function witnesses(hosts: string[]): Promise<WitnessReport[]> {
     return Promise.all(hosts.map(async (host): Promise<WitnessReport> => {
       try {
-        const r = await deps.request(host, 'leader.witness', {}, WITNESS_TIMEOUT_MS)
+        const r = await deps.request(host, 'leader.witness', await limitNow(host), WITNESS_TIMEOUT_MS)
         if (r.ok !== true) return { host, error: String(r.error ?? 'refused') }
         return { host, walnuts: Array.isArray(r.walnuts) ? r.walnuts as WitnessEntry[] : [] }
       } catch (err) {
@@ -230,7 +238,7 @@ export function createBackupLeader(deps: BackupLeaderDeps) {
         walnutId: id, epoch, ...(takesWaits ? { takesWaits: true } : {}), ...(ownServer ? { ownServer: true } : {}), ...(liveLimit !== null ? { liveLimit } : {}),
       }, CLAIM_TIMEOUT_MS)
       if (r.ok === true && typeof r.epoch === 'number') {
-        leading.set(host, { epoch: r.epoch, since: deps.now() })
+        leading.set(host, { epoch: r.epoch, since: deps.now(), ...(ownServer ? { ownServer: true as const } : {}) })
         log.leader.info('backup leader: leads host', { host, epoch: r.epoch, walnutId: id, primarySilentMs: quiet, ...(takesWaits ? { takesWaits: true } : {}), ...(liveLimit !== null ? { liveLimit } : {}) })
       } else {
         log.leader.info('backup leader: claim refused', { host, epoch, code: r.errorKind ?? null, error: r.error ?? null })

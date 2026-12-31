@@ -310,6 +310,20 @@ export function createLeaderBook(deps: LeaderBookDeps) {
     return { ok: true, record: next }
   }
 
+  /**
+   * The leading companion's word again on how many sessions this machine may hold (its own ones end and
+   * start while it leads): it rides each `leader.witness` it asks of its own machine.
+   */
+  function backupLiveLimit(walnutId: unknown, epoch: unknown, liveLimit: number | undefined): void {
+    const lead = fence(walnutId, epoch)
+    const rec = lead.ok ? records.get(lead.home) : undefined
+    if (!rec?.ownServer || liveLimit === undefined || rec.liveLimit === liveLimit) return
+    const next: LeaderRecord = { ...rec, liveLimit }
+    records.set(rec.home, next)
+    persist(next)
+    deps.log('info', 'leader: the cloud companion gave this machine another live session limit', { home: rec.home, epoch: rec.epoch, liveLimit, was: rec.liveLimit ?? null })
+  }
+
   /** A companion command for `walnutId` is honoured only from the current lead. */
   function fence(walnutId: unknown, epoch: unknown): { ok: true; home: string; epoch: number } | LeaderRefusal {
     const rec = typeof walnutId === 'string' ? byWalnut(walnutId) : undefined
@@ -334,7 +348,7 @@ export function createLeaderBook(deps: LeaderBookDeps) {
   load()
 
   return {
-    configure, primaryClaim, witness, backupClaim, fence, backupLead, anyBackupLead, noteHeard, primaryAgeMs, heardSinceBoot, importLegacy,
+    configure, primaryClaim, witness, backupClaim, backupLiveLimit, fence, backupLead, anyBackupLead, noteHeard, primaryAgeMs, heardSinceBoot, importLegacy,
     recordOf: (home: string) => records.get(home) ?? null,
     /** Every home this book has a record for. */
     homes: () => [...records.keys()],

@@ -378,6 +378,18 @@ describe('backup leader: the waits in flight to the Mac when it takes the lead (
     }
   })
 
+  it('its own machine hears the live limit as it is now with each round, no other machine does', async () => {
+    let limit = 0
+    const c = await lead({ ownServerOf: async (host) => host === 'devbox', liveLimitOf: async () => limit })
+    const told = () => c.sent.filter((s) => s.cmd === 'leader.witness').at(-1)!.params
+    limit = 2
+    await c.leader.tick()
+    expect(told()).toEqual({ walnutId: WALNUT, epoch: 2, ownServer: true, liveLimit: 2 })
+    const other = await lead({ ownServerOf: async () => false, liveLimitOf: async () => limit })
+    await other.leader.tick()
+    expect(other.sent.filter((s) => s.cmd === 'leader.witness').at(-1)!.params).toEqual({})
+  })
+
   it('the claim says ownServer to the machine this box is the Walnut server of, and to no other', async () => {
     const c = await lead({ ownServerOf: async (host) => host === 'devbox' })
     expect(claims(c)).toEqual([{ walnutId: WALNUT, epoch: 2, ownServer: true }])
