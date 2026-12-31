@@ -386,6 +386,25 @@ describe('delivery to the parent', () => {
       expect(delivered(STOPS_MAX).text).toContain(`Round ${STOPS_MAX + 2}.`);
     });
 
+    it('it outlives a parent whose session went away, and is told once that one runs again', async () => {
+      await pastTheLimit();
+      const later = Date.now() + STOPS_WINDOW_MS + 1000;
+      sessions = [rec(PARENT_SID, { process_status: 'stopped' })];
+      await sweepHeldSubtaskNotices(later);
+      expect(await heldParents()).toHaveLength(1);
+      sessions = [rec(PARENT_SID, { process_status: 'running' })];
+      await sweepHeldSubtaskNotices(later);
+      expect(delivered(STOPS_MAX).text).toContain(`Round ${STOPS_MAX + 2}.`);
+      expect(await heldParents()).toEqual([]);
+    });
+
+    it('a day old, with its parent still away, it goes', async () => {
+      await pastTheLimit();
+      sessions = [rec(PARENT_SID, { process_status: 'stopped' })];
+      await sweepHeldSubtaskNotices(Date.now() + 25 * 60 * 60_000);
+      expect(await heldParents()).toEqual([]);
+    });
+
     it('it stays while the child is in a newer turn, whose own stop replaces it', async () => {
       await pastTheLimit();
       const later = Date.now() + STOPS_WINDOW_MS + 1000;

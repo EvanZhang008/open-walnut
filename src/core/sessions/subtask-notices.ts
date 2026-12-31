@@ -820,9 +820,10 @@ async function releaseHeld(parentTaskId: string, why: 'parent-turn' | 'settled' 
   const dest = await resolveParentDestination(parent);
   if (!dest) {
     // Its session went away (Walnut's idle reap, a stop): nothing will hear them now, and a stopped
-    // parent is never woken for a notice. It reads what is open when it next runs (open_items).
+    // parent is never woken for a notice. It reads which subtasks closed when it next runs (open_items);
+    // a child's last stop is told nowhere else, so that one waits for the parent's next turn, a day at most.
     if (why !== 'parent-turn') {
-      const n = await batch.dropHeld(parentTaskId);
+      const n = why === 'too-old' ? await batch.dropHeld(parentTaskId) : (await takeHeldCompletions(parentTaskId)).length;
       if (n) log.session.info('held subtask notices dropped: the parent can no longer hear', { parentTaskId, why, count: n });
     }
     return 0;
@@ -857,7 +858,7 @@ async function sweepHeld(now = Date.now()): Promise<void> {
       const { getTask } = await import('../task-manager.js');
       const parent = await getTask(h.parentTaskId).catch(() => null);
       const dest = parent && parent.phase !== 'COMPLETE' ? await resolveParentDestination(parent) : null;
-      if (!dest) { await releaseHeld(h.parentTaskId, 'gone'); continue; }
+      if (!dest) { await releaseHeld(h.parentTaskId, old ? 'too-old' : 'gone'); continue; }
       const idleSince = Date.parse(dest.last_status_change ?? dest.lastActiveAt ?? '');
       const nearReap = dest.process_status !== 'running' && Number.isFinite(idleSince) && awakeBetween(idleSince, now) >= batch.RELEASE_BEFORE_REAP_MS;
       if (old || nearReap || batch.teamSettled(await batch.openSiblings(h.parentTaskId))) {
