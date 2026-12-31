@@ -26,7 +26,7 @@ defineOp({
   title: 'Run a command on another host',
   description: [
     'Run one command on ANOTHER host Walnut knows (host_list names them; never your own host), as the user, and get its exit code '
-      + 'and output: like your Bash tool, but on that machine (Xcode and the iOS simulator on the Mac, its signed-in tools, its files). '
+      + 'and output: your Bash tool on that machine (Xcode and the iOS simulator on the Mac, its signed-in tools, its files). '
       + 'A build or a test: {host, command, cwd}. A dev server: {host, command: "npm run dev", cwd, background: true, wait_for: {port: '
       + '5173}} answers once it listens and leaves it running (host_exec_stop ends it). A long job: background:true, then host_exec_read '
       + 'with wait_for (the line it prints when done) and wait_ms.',
@@ -47,11 +47,12 @@ defineOp({
     'Bounds. timeout_ms is the run\'s deadline: 2 minutes by default and 10 at most (background:true: 2 hours); then its whole process '
       + 'group is stopped. Through a host\'s gateway (a session on another host) the call answers after about 12 s. A run still going '
       + 'comes back running:true with its job_id: host_exec_read waits on it; never run it again (host_exec_list finds a job whose answer '
-      + 'was lost). A task runs at most 4 commands at once (on a pod, 4 on each) and a host 8 (64 on a cloud machine that stays on), plus 2 and 4 for runs of 2 minutes or less (a background run only with timeout_ms <= 120000; 429 busy after a wait in line, naming the holders and when to resend). The answer shows the '
-      + 'first lines and the last 6,000 characters of output; `outputShown` names the log file there and the host_exec_read that shows '
+      + 'was lost). A task runs at most 4 commands at once (on a pod, 4 on each) and a host 8 (64 on a cloud machine that stays on), '
+      + 'plus 2 and 4 for runs of 2 minutes or less (a background run only with timeout_ms <= 120000; 429 busy after a wait in line, '
+      + 'naming the holders and when to resend). The answer shows the first lines and the last 6,000 characters of output; `outputShown` names the log file there and the host_exec_read that shows '
       + 'the rest. Lines that look like a credential are hidden.',
     'Background runs and `&`. What a line starts with `&` (`cmd &`, `nohup cmd &` too) stays in its process group: about 2 s after its '
-      + 'shell exits it gets SIGTERM, whatever it does with its output. To keep a process running, start it as its own job, '
+      + 'shell exits it gets SIGTERM. To keep a process running, start it as its own job, '
       + 'background:true and no `&`, and wait on it with wait_for.',
     'wait_for. The call returns as soon as a line of output matches `output` (a JavaScript regular expression tested on each line on '
       + 'its own; flags "i" or "u"; partial:true also tests a line still being written, such as a prompt), `port` listens there, or '
