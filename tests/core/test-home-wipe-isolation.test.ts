@@ -214,11 +214,14 @@ const KEEPS_A_HANDLE: Record<string, string> = {
   'src/core/offline-merge/ledger.ts': 'src/core/offline-merge/ledger.ts',
   'src/core/usage/tracker.ts': 'src/core/usage/tracker.ts',
   'src/core/usage/response-store.ts': 'src/core/usage/collection.ts',
+  // Closed with the response store that owns it.
+  'src/core/usage/response-archive.ts': 'src/core/usage/collection.ts',
   'src/lib/hybrid-search/db.ts': 'src/core/search/wiring.ts',
 }
 
 /** Modules that open a SQLite file but keep no handle a wiped home could leave behind. */
 const EXEMPT: Record<string, string> = {
+  'src/core/usage/response-archive-round.ts': 'reads the copies back on a connection of its own, closed in the same step',
   'src/hooks/on-compact.ts': 'a hook child process: opens the file, writes, closes it in the same call',
   'src/hooks/on-stop.ts': 'a hook child process: opens the file read-only, reads, closes it in the same call',
   'src/hooks/shared.ts': 'hook helpers: each call opens the file and closes it before returning',
