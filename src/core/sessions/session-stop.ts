@@ -8,8 +8,8 @@ import { HOST_LOST_STOP_MAX_MS, hostLostFenceText, hostLostStopError, isHostLost
 import { leaveParked } from '../queue-held-spans.js'
 import { cliHostOf, thisHostKey } from './session-row-owner.js'
 import { homeWritesStopped } from '../../lib/leader-clocks.js'
-import { overOf } from './switch-stop.js'
-import { endStamp, outranks, type EndCause } from './end-cause.js'
+import { isSwitchStop, overOf } from './switch-stop.js'
+import { endCauseOf, endStamp, isPersonsEnd, outranks, type EndCause } from './end-cause.js'
 
 type StopRequest = NonNullable<SessionRecord['stopRequest']>
 
@@ -97,6 +97,9 @@ export function stopFailedText(lastError: string | undefined, tries: number): st
   return `The host did not confirm the stop after ${tries} ${tries === 1 ? 'try' : 'tries'}`
     + `${lastError ? ` (last answer: ${lastError})` : ''}. The session takes messages again; stop it again if it is still running.`
 }
+
+/** A stop that is only a switch's (switch-stop.ts): one a person asked for too, before the switch or after, is never the switch's to withdraw. */
+export const onlySwitchStop = (stop: StopRequest): boolean => isSwitchStop(stop) && !isPersonsEnd(endCauseOf(stop))
 
 export class SessionStopCoordinator {
   private readonly pending = new Map<string, Promise<unknown>>()

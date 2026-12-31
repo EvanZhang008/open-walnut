@@ -18,7 +18,6 @@
  */
 import type { SessionRecord } from '../types.js'
 import { endedOnPurpose } from './ended-since.js'
-import { isSwitchStop, type AskedStop } from './switch-stop.js'
 
 /** Why a session was ended. A person or a task that presses or calls Stop is 'asked'. */
 export type EndWhy =
@@ -66,9 +65,6 @@ export function endCauseOf(asked: { by?: string; why?: EndWhy } | undefined): En
 
 /** The end is a person's: they asked for this session, or its team, to stop. */
 export const isPersonsEnd = (cause: EndCause): boolean => cause.by === 'human' || cause.by === PERSON_BY_TEAM
-
-/** A stop that is only a switch's (switch-stop.ts): one a person asked for too, before the switch or after, is never the switch's to withdraw. */
-export const onlySwitchStop = (stop: AskedStop & { by?: string; why?: EndWhy }): boolean => isSwitchStop(stop) && !isPersonsEnd(endCauseOf(stop))
 
 /** Whose word an end is: a person's outranks another task's, which outranks Walnut's own reasons. */
 const rankOf = (cause: EndCause): number => (isPersonsEnd(cause) ? 2 : cause.why === 'asked' || cause.why === 'team_stopped' ? 1 : 0)

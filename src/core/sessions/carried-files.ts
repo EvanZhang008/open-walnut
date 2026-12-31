@@ -13,6 +13,9 @@ import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { log } from '../../logging/index.js';
 import { everyAttachmentBlock } from '../../lib/attachment-headers.js';
+import { setAwakeTimeout, type AwakeTimer } from '../../lib/awake-deadline.js';
+import { removeTree } from '../../utils/remove-tree.js';
+import { noteDiskWrite } from '../observability/disk-writes.js';
 import { CARRIED_UPLOAD_PREFIX, localShipRoots, rewriteShipped, walnutFile } from '../../providers/outbound-uploads.js';
 import { isUploadName, UPLOAD_ID_RE } from './session-uploads.js';
 import type { QueuedMessage } from '../session-queue-store.js';
@@ -85,6 +88,14 @@ async function bring(paths: string[], host: string, sessionId: string): Promise<
     if (mine) await keep(mine.name, (file) => fsp.copyFile(mine.readPath, file, fsp.constants.COPYFILE_FICLONE)).then((file) => { here.set(p, file); }, () => { /* named as it was */ });
     return true;
   };
+  /** A file of this machine's uploads, written by `write`: a copy is counted here too. */
+  const keep = async (name: string, write: (file: string) => Promise<void>): Promise<string> => {
+    const dir = path.join(roots.uploads[0]!, `${CARRIED_UPLOAD_PREFIX}${randomUUID()}`);
+    await fsp.mkdir(dir, { recursive: true, mode: 0o700 });
+    try { await write(path.join(dir, name)); } catch (err) { await removeTree(dir).catch(() => {}); throw err; }
+    noteDiskWrite(path.join(dir, name), await fsp.stat(path.join(dir, name)).then((s) => s.size, () => 0));
+    return path.join(dir, name);
+  };
   const one = async (p: string): Promise<void> => {
     const name = uploadedName(p);
     if (!name) throw new Error('Walnut did not put it there, so it is not copied');
@@ -105,19 +116,13 @@ async function bring(paths: string[], host: string, sessionId: string): Promise<
       } finally { await out.close(); }
     }));
   };
-  const keep = async (name: string, write: (file: string) => Promise<void>): Promise<string> => {
-    const dir = path.join(roots.uploads[0]!, `${CARRIED_UPLOAD_PREFIX}${randomUUID()}`);
-    await fsp.mkdir(dir, { recursive: true, mode: 0o700 });
-    try { await write(path.join(dir, name)); } catch (err) { await fsp.rm(dir, { recursive: true, force: true }).catch(() => {}); throw err; }
-    return path.join(dir, name);
-  };
 
   for (const p of paths) {
     // This machine's own files wait for no host, however long the others took.
     if (await isHere(p)) continue;
-    let timer: ReturnType<typeof setTimeout> | undefined;
+    let timer: AwakeTimer | undefined;
     // A host that is gone answers nothing: the wait ends with the time, whatever the read does.
-    const late = new Promise<never>((_, no) => { timer = setTimeout(() => no(new Error(`${hostDisplayName(host)} did not answer in time`)), Math.max(0, until - Date.now())); timer.unref?.(); });
+    const late = new Promise<never>((_, no) => { timer = setAwakeTimeout(() => no(new Error(`${hostDisplayName(host)} did not answer in time`)), Math.max(0, until - Date.now())); });
     const copy = one(p);
     copy.catch(() => { /* told below, or too late to matter */ });
     await Promise.race([copy, late]).catch((err: unknown) => {
@@ -125,7 +130,7 @@ async function bring(paths: string[], host: string, sessionId: string): Promise<
       log.session.warn('engine switch: a file of a carried message stayed on the old host', { sessionId, host, path: p, error: why });
       stayed.set(p, `sent before the task moved, it was left at this path on ${hostDisplayName(host)}; ${why}`);
     });
-    clearTimeout(timer);
+    timer?.clear();
   }
   for (const p of stayed.keys()) here.delete(p);
   if (here.size) log.session.info('engine switch: files of the messages it carries came along', { sessionId, host, files: here.size, stayed: stayed.size });
