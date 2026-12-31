@@ -17,6 +17,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { log } from '../../logging/index.js';
 import type { LetterRecord } from '../human-inbox/types.js';
 import type { NotSentWhy } from '../human-inbox/walnut-letters/send-kept-tasks.js';
+import { tasksByIdOf } from '../tasks-by-id.js';
 import type { SyncHold, Task } from '../types.js';
 import { heldAsPrivate } from './release-consent.js';
 
@@ -60,9 +61,10 @@ async function askNow(ids: readonly string[], callerSid: string): Promise<AskToS
   const { getLetter, sendLetterOnce } = await import('../human-inbox/store.js');
   const wanted = [...new Set(ids)];
   if (wanted.length > MAX_ASKED) return { ok: false, code: 'bad_request', refusal: `One letter asks about ${MAX_ASKED} tasks at most (${wanted.length} given)` };
-  const all = await tm.listTasks();
-  const byId = new Map(all.map((t) => [t.id, t]));
-  const tasks: Task[] = [];
+  const all = await tm.taskStoreSnapshot();
+  const byId = tasksByIdOf(all);
+  // Each task as it reads now: what the letter shows and the mark is compared with.
+  const asOf = new Map<string, Task>();
   const refused: string[] = [];
   const targets = new Set<string>();
   for (const id of wanted) {
@@ -76,8 +78,9 @@ async function askNow(ids: readonly string[], callerSid: string): Promise<AskToS
     const why = cannotAsk(task, target, open, content ? `${content.field}: ${content.error}` : undefined);
     if (why) { refused.push(`${id}: ${why}`); continue; }
     targets.add(target!);
-    tasks.push({ ...task }); // as it reads now: what the letter shows and the mark is compared with
+    asOf.set(task.id, { ...task });
   }
+  const tasks = [...asOf.values()];
   if (refused.length) return { ok: false, code: 'cannot_ask', refusal: `Nothing was asked. Leave these out or settle them first: ${refused.join('; ')}` };
   if (targets.size !== 1) return { ok: false, code: 'bad_request', refusal: 'One letter asks about one service: these tasks go to several, ask for each apart' };
   const [target] = targets;
@@ -94,7 +97,6 @@ async function askNow(ids: readonly string[], callerSid: string): Promise<AskToS
   });
   // Marked first, in one write, then sent: a press the moment it arrives finds every task it lists.
   const letterId = `lt-${Date.now().toString(36)}-${randomBytes(6).toString('hex')}`;
-  const asOf = new Map(tasks.map((t) => [t.id, t]));
   const marked = await tm.setTaskSyncHolds([...asOf.keys()], (now) => ({
     ...now.sync_hold!, letter_id: letterId, asked_send: { letter: letterId, target, project: now.project ?? '', text: textOf(now) },
   }), (now) => {
