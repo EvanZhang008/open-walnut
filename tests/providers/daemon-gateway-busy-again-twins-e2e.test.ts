@@ -39,7 +39,7 @@ let daemonDir = ''
 const ATTEMPT_MS = 5000
 const BUSY = 'Walnut API error (busy): This task already runs 4 commands on other hosts, and no slot came free in time for this call; nothing ran. '
   + 'Wait for one (host_exec_read) or stop one (host_exec_stop), then run it again.'
-const ARGS = { host: 'macbox', command: 'sleep 2; echo done', job_id: 'hx-burst-0001' }
+const ARGS = { host: 'laptop-a', command: 'sleep 2; echo done', job_id: 'hx-burst-0001' }
 
 async function boot(): Promise<number> {
   root = fs.realpathSync(fs.mkdtempSync(path.join(os.platform() === 'win32' ? os.tmpdir() : '/tmp', 'wba-')))
@@ -217,7 +217,7 @@ describe.skipIf(!BUN)('a host_exec refused busy is asked again, standalone daemo
     expect(second.busyAgain).toBe(1)
     // The refused relay is gone: a late word to it is stale.
     expect(await refuse(server.ws, first.relayId)).toMatchObject({ ok: true, stale: true })
-    const run = { host: 'macbox', jobId: ARGS.job_id, running: false, exitCode: 0, output: 'done\n' }
+    const run = { host: 'laptop-a', jobId: ARGS.job_id, running: false, exitCode: 0, output: 'done\n' }
     expect((await answer(server.ws, second.relayId, run)).ok).toBe(true)
     const { resp, lines } = await pending
     expect(resp).toEqual({ ok: true, result: run })
@@ -229,6 +229,28 @@ describe.skipIf(!BUN)('a host_exec refused busy is asked again, standalone daemo
     expect(said).toContain(`"next":${second.relayId}`)
     expect(said).toContain('"callerSid":"external"')
     expect(said).toContain('"attempt":1')
+  }, 90_000)
+
+  for (const stop of ['closes its socket without a word', 'says it is restarting'] as const) it(`asked again after a busy refusal, then its server ${stop}: the next server gets the call, never a timeout`, async () => {
+    const port = await boot()
+    const first = await connect(port, 'run-a', true)
+    const pending = call('host_exec', ARGS, 40_000)
+    expect(await waitFor(() => first.requests.length === 1)).toBe(true)
+    expect((await refuse(first.ws, first.requests[0].relayId)).ok).toBe(true)
+    expect(await waitFor(() => first.requests.length === 2, 5_000)).toBe(true)
+    // The deploy: the call waits for a slot there as the server stops.
+    if (stop === 'says it is restarting') {
+      expect((await rpc(first.ws, { cmd: 'gateway-result', relayId: first.requests[1].relayId, error: 'Walnut API error (server_restarting): nothing ran', errorCode: 'server_restarting' })).ok).toBe(true)
+    }
+    first.ws.close()
+    const next = await connect(port, 'run-b', true)
+    expect(await waitFor(() => next.requests.length === 1)).toBe(true)
+    expect(next.requests[0].payload).toEqual(first.requests[0].payload)
+    const run = { host: 'laptop-a', jobId: ARGS.job_id, running: false, exitCode: 0, output: 'done\n' }
+    expect((await answer(next.ws, next.requests[0].relayId, run)).ok).toBe(true)
+    const { resp, lines } = await pending
+    expect(resp).toEqual({ ok: true, result: run })
+    expect(lines).toBe(1)
   }, 90_000)
 
   it('a call with too little of its time left gets the refusal, as before', async () => {
@@ -281,8 +303,8 @@ describe.skipIf(!BUN)('a host_exec refused busy is asked again, standalone daemo
     const port = await boot()
     const server = await connect(port, 'run-a')
     const cases: Array<[string, Record<string, unknown>, string]> = [
-      ['host_copy', { from_host: 'macbox', from: '/tmp/a', to: '/tmp/a' }, 'Walnut API error (busy): This task already copies 2 files between hosts; wait for one (host_copy_result).'],
-      ['host_exec', ARGS, 'Walnut API error (host_offline): Walnut lost macbox while it answered. It may have started there as job hx-burst-0001: read it with host_exec_read before running it again.'],
+      ['host_copy', { from_host: 'laptop-a', from: '/tmp/a', to: '/tmp/a' }, 'Walnut API error (busy): This task already copies 2 files between hosts; wait for one (host_copy_result).'],
+      ['host_exec', ARGS, 'Walnut API error (host_offline): Walnut lost laptop-a while it answered. It may have started there as job hx-burst-0001: read it with host_exec_read before running it again.'],
     ]
     for (const [op, args, error] of cases) {
       const before = server.requests.length
