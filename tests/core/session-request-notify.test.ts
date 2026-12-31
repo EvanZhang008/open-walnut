@@ -2121,12 +2121,12 @@ describe('the silent-target notice asks the host before it tells (2026-11-08)', 
     expect(silentNotices()).toEqual([]);
   });
 
-  it('a resend of an ask the target has: no notice for the resend', async () => {
+  it('an ask that never reached the target is told, though an earlier one with its words did', async () => {
     probe.mockResolvedValue({ alive: false, working: false });
     const first = await silentAsk(100, { reachedAt: new Date(Date.now() - 99 * MIN).toISOString(), silentToldAt: new Date().toISOString() });
     await silentAsk(45);
     await sweepSessionRequests();
-    expect(silentNotices()).toEqual([]);
+    expect(silentNotices()).toHaveLength(1);
     expect((await getSessionRequest(first.id))?.status).toBe('pending');
   });
 

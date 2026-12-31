@@ -4219,10 +4219,10 @@ const waitedOut = new WeakSet<Promise<SyncResult>>();
  */
 async function firstPushesSettled(source: Task['source']): Promise<void> {
   if (!pushInflight.size || !source || source === 'local') return;
-  const byId = new Map((await readStore()).tasks.map((t) => [t.id, t] as const));
+  const { tasks } = await readStore();
   const first = [...pushInflight].filter(([id, push]) => {
-    const t = byId.get(id);
-    return !waitedOut.has(push) && t?.source === source && !remoteIdsFromExt(source, t.ext).ids.length;
+    const t = waitedOut.has(push) ? undefined : tasks.find((x) => x.id === id);
+    return t?.source === source && !remoteIdsFromExt(source, t.ext).ids.length;
   });
   if (!first.length) return;
   let timer: ReturnType<typeof setTimeout> | undefined;
