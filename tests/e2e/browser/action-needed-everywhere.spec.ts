@@ -786,13 +786,13 @@ for (const [width, height] of [[1568, 980], [390, 844]] as const) {
 }
 
 // Both windows hold the words a Stop gave back, each with its caret in the box, so neither follows what the other stores.
-test('an answer he took back, two windows open on its task: he answers otherwise in one, and what he typed there stays, a reload included', async ({ page, request, context }) => {
+for (const both of [false, true]) test(`an answer he took back, two windows open on its task: he answers otherwise in one, and ${both ? 'what he typed in each stays in it' : 'what he typed there stays, a reload included'}`, async ({ page, request, context }) => {
   test.setTimeout(300_000)
   const { walnutHome } = await discoverBrowserFixture(TEST_PORT)
   const THREADS = [...PROD, 'ask_threads', 'threads_leave_at_once', 'threads_time_view', 'threads_choice_reads_box', 'threads_requests', 'letters_as_threads']
   const release = await holdServerFlags(request, walnutHome, { ...LIVE_THREADS_FLAGS, ...Object.fromEntries(THREADS.map((k) => [k, true])) })
   try {
-    const t = await refusedOver(request, `Rye beds ${STAMP}`, `Which bed for the rye ${STAMP}?`, ['The north bed', 'The south bed'], undefined, undefined, false)
+    const t = await refusedOver(request, `Rye beds ${both} ${STAMP}`, `Which bed for the rye ${both} ${STAMP}?`, ['The north bed', 'The south bed'], undefined, undefined, false)
     expect((await request.patch(`/api/tasks/${t.task}`, { data: { threads_on: true } })).ok()).toBe(true)
     const second = await context.newPage(), shown = async (p: Page): Promise<Locator> => { await seedColumns(p, [t.sid]); await loadHome(p); return panelOf(p, t.sid) }
     for (const p of [page, second]) { await p.setViewportSize({ width: 1568, height: 980 }); await isolateUiPrefs(p); await pinPageFlags(p, THREADS, []) }
@@ -814,8 +814,17 @@ test('an answer he took back, two windows open on its task: he answers otherwise
     await input(one).pressSequentially('And oil the hinge.')
     // Stored, and the other window has not followed it.
     await expect.poll(() => page.evaluate((key) => localStorage.getItem(key), `draft:session:${t.sid}`), { timeout: 10_000 }).toMatch(/The north bed\n\nAnd oil the hinge\.$/)
+    if (both) {
+      await input(two).press('End')
+      for (let n = 0; n < 2; n++) await input(two).press('Shift+Enter')
+      await input(two).pressSequentially('The soil is dry.')
+      await expect.poll(() => page.evaluate((key) => localStorage.getItem(key), `draft:session:${t.sid}`), { timeout: 10_000 }).toMatch(/The north bed\n\nThe soil is dry\.$/)
+    }
     await options.last().click()
-    for (const panel of [one, two]) await expect(input(panel)).toHaveValue('And oil the hinge.', { timeout: 30_000 })
+    await expect(input(one)).toHaveValue('And oil the hinge.', { timeout: 30_000 })
+    await expect(input(two)).toHaveValue(both ? 'The soil is dry.' : 'And oil the hinge.', { timeout: 30_000 })
+    // The second window wrote the draft last: the first keeps what it holds. The draft holds one of the two, so a reload is no part of this.
+    if (both) { await expect(input(one)).toHaveValue('And oil the hinge.'); return }
     one = await shown(page)
     await expect(input(one)).toHaveValue('And oil the hinge.', { timeout: 60_000 })
     await second.close()

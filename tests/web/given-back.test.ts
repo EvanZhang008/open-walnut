@@ -230,6 +230,24 @@ describe('words he took back, once he answers the same thing elsewhere', () => {
     expect([readDraft(MAIN), b.text()]).toEqual(['The soil is dry.\n\nAnd oil the hinge.', 'The soil is dry.\n\nAnd oil the hinge.'])
     await b.unmount(); await p.close()
   })
+  it.each([['this page first', false], ['the other page first', true]])('he typed in two windows, the other one last: each keeps its own words when he answers, %s', async (_which, other) => {
+    const p = await panel(), b = box()
+    await b.mount({ draftKey: MAIN })
+    await b.type(`${WORDS}\n\nAnd oil the hinge.`)
+    focusOn(b.textarea())
+    p.note(MAIN, WORDS)
+    await says()
+    await later()
+    shim.storage.setItem(MAIN, `${WORDS}\n\nThe soil is dry, by the way.`)
+    // He presses a choice on the card: the caret is out of the box.
+    focusOn(doc.body)
+    if (other) shim.storage.setItem(MAIN, 'The soil is dry, by the way.')
+    server.answered = true
+    await fires('task:updated')
+    await later()
+    expect([b.text(), readDraft(MAIN)]).toEqual(['And oil the hinge.', 'The soil is dry, by the way.'])
+    await b.unmount(); await p.close()
+  })
   it('another window changed them: this box, with the caret in it, lets go of the old ones and shows the draft', async () => {
     const p = await panel(), b = box()
     await b.mount({ draftKey: MAIN })

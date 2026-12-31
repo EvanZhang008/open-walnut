@@ -141,7 +141,7 @@ export function takeFromDraft(key: string, text: string, came: readonly string[]
   const files = draftHoldsWords(key, text, came) ? came : came.filter((id) => !keptFileList(key).some((f) => f.id === id));
   tell({ kind: 'gone', key, text, since: Number.POSITIVE_INFINITY, files });
   const stored = shownDraft(key), next = withoutWords(stored, text);
-  if (next !== stored) writeDraft(key, next);
+  if (next !== stored) { settledHere = key; try { writeDraft(key, next); } finally { settledHere = null; } }
   const kept = files.length ? keptFileList(key) : [], stay = kept.filter((f) => !f.id || !files.includes(f.id));
   if (stay.length === kept.length) return;
   try { if (stay.length) localStorage.setItem(KEPT_ATTACHMENTS_PREFIX + key, JSON.stringify(stay)); else localStorage.removeItem(KEPT_ATTACHMENTS_PREFIX + key); } catch { /* storage off: nothing was kept */ }
@@ -499,8 +499,11 @@ export function subscribeDraft(key: string, cb: DraftListener): () => void {
   set.add(cb);
   return () => { set!.delete(cb); if (set!.size === 0) listeners.delete(key); };
 }
+/** The key takeFromDraft is writing: each box of this page was told, and one that holds words another page stored over keeps them. */
+let settledHere: string | null = null;
 function emit(key: string): void {
   draftKeysChanged();
+  if (settledHere === key) return;
   // A send's own write of its words (they stay stored while it is on its way) is no draft to show.
   const text = shownDraft(key);
   for (const cb of listeners.get(key) ?? []) { try { cb(text); } catch { /* one box never stops another */ } }

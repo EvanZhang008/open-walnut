@@ -897,9 +897,13 @@ function ChatInputBody({ onSend, onCommand, onStop, onInterruptSend, onSendInSpl
     const now = shownDraft(draftKey);
     const shown = composeDraft(valueRef.current, tableRef.current);
     if (!pendingDraftRef.current && shown === loadedRef.current && now !== shown) { loadedRef.current = now; applyText(now, { keepRefs: false, elsewhere: true }); }
+    let stored = shownDraft(draftKey);
     return subscribeDraft(draftKey, (remote) => {
+      const before = stored, holds = composeDraft(valueRef.current, tableRef.current);
+      stored = remote;
       if (pendingDraftRef.current || document.activeElement === textareaRef.current) return;
-      if (remote === composeDraft(valueRef.current, tableRef.current)) return;
+      // Another window took words out of the draft (takeFromDraft) while this box holds other ones he typed here: they stay in it.
+      if (remote === holds || (remote && remote.length < before.length && holds !== before)) return;
       applyText(remote, { keepRefs: false, elsewhere: true });
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
