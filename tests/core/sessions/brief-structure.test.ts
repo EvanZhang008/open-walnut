@@ -31,14 +31,13 @@ describe('the three sections', () => {
     expect(BRIEF_SECTIONS.map((s) => s.heading)).toEqual(['Needs you', 'Working', 'Waiting'])
   })
 
-  it('puts a task to read under Needs you, and a To read heading an earlier letter has folds into it', () => {
+  it('puts a task to read under Needs you, and a heading that is none of the three stays a line of its own', () => {
     const done = t('rd', { phase: 'NEED_ACTION', user_status: { state: 'read', toRead: 'result', waitingOn: 'The result is ready' } })
     const text = structureBrief('### Needs you\n- None\n### Working\n- None\n### Waiting\n- <task-ref id="rd">x</task-ref> finished', lead.id, [done]).text
     expect(text).toMatch(/### Needs you\n- <task-ref id="rd">/)
     expect(text).not.toContain('To read')
     const older = structureBrief('### Needs you\n- None\n### To read\n- <task-ref id="rd">x</task-ref> finished\n### Working\n- None\n### Waiting\n- None', lead.id, [done]).text
-    expect(older).toMatch(/### Needs you\n- <task-ref id="rd">/)
-    expect(older).not.toContain('To read')
+    expect(older).toMatch(/### Needs you\n### To read\n- <task-ref id="rd">/)
   })
 
   it('put a task by its own live status; done has none', () => {
@@ -50,10 +49,11 @@ describe('the three sections', () => {
     expect(briefSectionOf(t('f', { phase: 'NEED_ACTION' }))).toBe('needs')
   })
 
-  it('read a heading in other words, and only a heading', () => {
+  it('read a heading by the very words the writer is given, and only a heading', () => {
     expect(headingSection('### Needs you')).toBe('needs')
-    expect(headingSection('**需要你：**')).toBe('needs')
-    expect(headingSection('## In progress')).toBe('working')
+    expect(headingSection('**needs you：**')).toBe('needs')
+    // Other words, in any language, name no section: no list of them is ever complete.
+    for (const h of ['## In progress', '## Snoozed', '**需要你：**', '## En cours']) expect(headingSection(h), h).toBeNull()
     expect(headingSection('Waiting:')).toBe('waiting')
     expect(headingSection('### Needs you (2)')).toBe('needs')
     expect(headingSection('- Needs you to pick a supplier')).toBeNull()
@@ -99,15 +99,22 @@ describe('structureBrief', () => {
   })
 
   it('keeps the owner\'s own lines, finished work and lines with no task where they were written', () => {
-    const text = `## 需要你\n- 没有\n## 进行中\n- ${ref('lead')}: I plan the week.\n- ${ref('done')}: shipped.\n- A note with no task.`
+    const text = `## Needs you\n- 没有\n## Working\n- ${ref('lead')}: I plan the week.\n- ${ref('done')}: shipped.\n- A note with no task.`
     const out = structureBrief(text, 'lead', tasks, { language: 'Simplified Chinese (简体中文)' })
     expect(out.text).toBe(`### Needs you\n- 没有\n\n### Working\n- ${ref('lead')}: I plan the week.\n- ${ref('done')}: shipped.\n- A note with no task.\n\n### Waiting\n- 无`)
     expect(emptySectionLine('English')).toBe('- None')
   })
 
+  it('a heading of its own words is a line of the writer\'s: nothing is dropped, each task in its section', () => {
+    const { text } = structureBrief(`## 进行中\n- ${ref('panel')}: building.\n- A note with no task.`, 'lead', tasks)
+    expect(text).toContain('## 进行中')
+    expect(text).toContain('- A note with no task.')
+    expect(text).toMatch(/### Working\n- <task-ref id="panel"/)
+  })
+
   it('reads a bold label at the head of a line as its section', () => {
-    expect(structureBrief(`**Needs you:** nothing right now.\n**进行中：** ${ref('panel')}: building.`, 'lead', tasks).text)
-      .toBe(`### Needs you\n- nothing right now.\n\n### Working\n- ${ref('panel')}: building.\n\n### Waiting\n- 无`)
+    expect(structureBrief(`**Needs you:** nothing right now.\n**Working：** ${ref('panel')}: building.\n- 等供应商报价`, 'lead', tasks).text)
+      .toBe(`### Needs you\n- nothing right now.\n\n### Working\n- ${ref('panel')}: building.\n- 等供应商报价\n\n### Waiting\n- 无`)
   })
 
   it('makes a task\'s bare line a list item', () => {

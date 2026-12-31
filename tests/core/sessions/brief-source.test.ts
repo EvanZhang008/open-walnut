@@ -110,7 +110,7 @@ describe('Brief text sources', () => {
 
   it('moving a line to its live section and normalising a heading keep each line\'s writer, and the text is as before', () => {
     const asking = t('a', { state: 'needs', source: 'session', ask: 'Approve' }, 'NEED_ACTION')
-    const mine = '## In progress\n- <task-ref id="a" label="A"/>: look at /home/me/a/plan.md\n<task-ref id="b" label="B"/>: building'
+    const mine = '## working\n- <task-ref id="a" label="A"/>: look at /home/me/a/plan.md\n<task-ref id="b" label="B"/>: building'
     const sources = [...wholeHtmlSource(mine.indexOf('<task-ref id="b"'), 'task:lead', 'sid-remote'),
       { start: mine.indexOf('<task-ref id="b"'), end: mine.length, by: 'human' as const }]
     const tasks = [lead, asking, working]

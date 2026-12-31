@@ -34,29 +34,19 @@ const REF_RE = /<task-ref\b[^>]*\bid="([^"]+)"/;
 /** A bold label at the head of a line, with what follows it. */
 const INLINE_LABEL_RE = /^\s*(?:[-*+]\s+)?(?:\*\*|__)([^*_]{1,40}?)(?:[:：](?:\*\*|__)|(?:\*\*|__)[:：])\s*(.*)$/;
 
-/** Other words a writer uses for a section's heading (English and Chinese). */
-const HEADING_WORDS: Record<BriefSectionKey, RegExp> = {
-  // A "To read" heading (written while it was a section of its own) is Needs you now.
-  needs: /^(?:needs?\s+(?:you|your\s+action|action|the\s+user)|for\s+you|your\s+action|(?:需要|需|待|要)(?:你|您)(?:处理|决定|做|的)?|to\s+read|for\s+you\s+to\s+read|results?(?:\s+to\s+read)?|待读|待阅读?|可以看了)$/i,
-  working: /^(?:working|in\s+progress|work\s+in\s+progress|进行中|正在做|正在进行|在做)$/i,
-  waiting: /^(?:waiting(?:\s*\/\s*snoozed)?|snoozed|parked|on\s+hold|等待中?|在等|暂停|搁置|等待\s*\/\s*暂停)$/i,
-};
-
 /** The section a heading line names, or null when the line is no heading. A heading is a
- *  Markdown heading, or a short line that is only a bold or colon label. */
+ *  Markdown heading, or a line that is only a bold or colon label, with the very words its writer is given
+ *  (BRIEF_STRUCTURE_RULE): any other heading is a line of the writer's own. */
 export function headingSection(line: string): BriefSectionKey | null {
   const t = line.trim();
   if (!t || t.includes('<task-ref')) return null;
   const isHeading = /^#{1,6}\s/.test(t);
   const bare = t.replace(/^#{1,6}\s+/, '').replace(/[*_`]/g, '').replace(/[:：]\s*$/, '').trim();
-  const isLabel = !isHeading && bare.length <= 40 && (/^(\*\*|__).+(\*\*|__)[:：]?$/.test(t) || /[:：]$/.test(t));
+  const isLabel = !isHeading && (/^(\*\*|__).+(\*\*|__)[:：]?$/.test(t) || /[:：]$/.test(t));
   if (!isHeading && !isLabel) return null;
   // A count or a note in brackets after the words: "Needs you (2)".
   const words = bare.replace(/\s*[(（][^)）]*[)）]\s*$/, '').trim();
-  for (const s of BRIEF_SECTIONS) {
-    if (words.toLowerCase() === s.heading.toLowerCase() || HEADING_WORDS[s.state].test(words)) return s.state;
-  }
-  return null;
+  return BRIEF_SECTIONS.find((s) => words.toLowerCase() === s.heading.toLowerCase())?.state ?? null;
 }
 
 /** The section a task's line belongs in now: its own live status (Task.user_status, its phase
