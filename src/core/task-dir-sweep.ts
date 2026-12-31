@@ -524,7 +524,7 @@ async function packThreadCopiesQuietly(): Promise<void> {
     const did = await packShapeCopies(THREAD_COPIES_A_ROUND)
     if (did?.failed.length) log.session.warn('copies of threads left unpacked', { failed: did.failed.length, left: did.left })
     if (did?.packed) log.session.info('packed older copies of threads', { packed: did.packed, fromBytes: did.from_bytes, toBytes: did.to_bytes, left: did.left })
-  } catch { /* next round */ }
+  } catch (err) { log.session.warn('older copies of threads were not packed this round', { error: err instanceof Error ? err.message : String(err) }) }
 }
 
 /** What subagents on other hosts left when this server did not finish them (a restart): core/subagents/left-runs.ts. */
