@@ -222,7 +222,7 @@ export async function readStopWatch(taskId: string, host: string, jobId: unknown
 export async function isOwnHost(host: string): Promise<boolean> {
   if (host === LOCAL) return true
   const { getConfig } = await import('../config-manager.js')
-  return Object.hasOwn((await getConfig()).hosts ?? {}, host)
+  return Object.hasOwn((await getConfig({ view: true })).hosts ?? {}, host)
 }
 
 async function grantOrAsk(caller: Caller, host: string, preview: string | null): Promise<string> {

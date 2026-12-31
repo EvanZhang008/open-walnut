@@ -40,7 +40,7 @@ export function guardsConversation(state: Pick<EngineSwitchState, 'move' | 'brie
 export async function writesSummary(): Promise<boolean> {
   try {
     const [{ getConfig }, { experimentalEnabled }] = await Promise.all([import('../config-manager.js'), import('../experimental.js')]);
-    return experimentalEnabled((await getConfig()).experimental, 'move_writes_summary');
+    return experimentalEnabled((await getConfig({ view: true })).experimental, 'move_writes_summary');
   } catch { return false; }
 }
 

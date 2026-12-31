@@ -24,7 +24,7 @@ export function threadsPopUpNow(): boolean { return popUp; }
 export async function threadsPopUpOn(): Promise<boolean> {
   try {
     const { getConfig } = await import('../config-manager.js');
-    putPopUp(experimentalEnabled((await getConfig()).experimental, 'threads_pop_up'));
+    putPopUp(experimentalEnabled((await getConfig({ view: true })).experimental, 'threads_pop_up'));
   } catch { /* the last value read stands */ }
   return popUp;
 }

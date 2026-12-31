@@ -43,7 +43,7 @@ const COMPLETE_KEPT_MS = 2 * DAY_MS;
 export async function threadBenchmarkOn(): Promise<boolean> {
   try {
     const { getConfig } = await import('../config-manager.js');
-    return experimentalEnabled((await getConfig()).experimental, 'threads_benchmark');
+    return experimentalEnabled((await getConfig({ view: true })).experimental, 'threads_benchmark');
   } catch {
     return false;
   }

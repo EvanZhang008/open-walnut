@@ -213,7 +213,7 @@ export async function restoreSaved(pod: string, copy: string, relay: (from: stri
 export async function isGonePod(host: string | undefined): Promise<boolean> {
   if (!host || !POD_NAME_RE.test(host)) return false
   const { getConfig } = await import('../config-manager.js')
-  return !Object.hasOwn((await getConfig()).hosts ?? {}, host)
+  return !Object.hasOwn((await getConfig({ view: true })).hosts ?? {}, host)
 }
 
 /** Where a file of a pod that is gone is on this machine, or null (the pod is still a host, or it was not kept). */

@@ -112,7 +112,7 @@ export async function macosOneServiceWanted(): Promise<boolean> {
   if (forced === '1' || forced === '0') return forced === '1'
   try {
     const { getConfig } = await import('../core/config-manager.js')
-    return experimentalEnabled((await getConfig()).experimental, 'macos_one_service')
+    return experimentalEnabled((await getConfig({ view: true })).experimental, 'macos_one_service')
   } catch {
     return false
   }

@@ -62,7 +62,7 @@ function countAnswer(tally: PageTally, kind: string): void {
 /** Whether this server's chats draw hidden parts (experiment chat_hidden_parts); a config that cannot be read says no. */
 export async function drawsHiddenParts(): Promise<boolean> {
   try {
-    return experimentalEnabled((await getConfig()).experimental, 'chat_hidden_parts')
+    return experimentalEnabled((await getConfig({ view: true })).experimental, 'chat_hidden_parts')
   } catch {
     return false
   }

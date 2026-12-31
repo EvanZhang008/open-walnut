@@ -46,7 +46,7 @@ function setFlag(on: boolean): void {
 async function readFlag(): Promise<void> {
   try {
     const { getConfig } = await import('../config-manager.js')
-    setFlag(experimentalEnabled((await getConfig()).experimental, 'threads_sqlite'))
+    setFlag(experimentalEnabled((await getConfig({ view: true })).experimental, 'threads_sqlite'))
   } catch (err) {
     log.task.warn('org threads: config not read for threads_sqlite', { error: err instanceof Error ? err.message : String(err) })
     flag ??= false

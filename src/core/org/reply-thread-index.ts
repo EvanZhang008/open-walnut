@@ -434,7 +434,7 @@ export async function threadOfSentTo(hints: readonly CarriedHint[] | undefined, 
 /** Do served rows get thread lines here: the experiment on, and the leader (only it keeps Threads)? */
 async function replyThreadsOn(): Promise<boolean> {
   const [{ getConfig }, { isFollower }] = await Promise.all([import('../config-manager.js'), import('../server-role.js')]);
-  return !isFollower() && experimentalEnabled((await getConfig()).experimental, 'reply_thread_line');
+  return !isFollower() && experimentalEnabled((await getConfig({ view: true })).experimental, 'reply_thread_line');
 }
 
 /** The chat this session's rows are read for, when they get thread lines: the experiment on, a task that keeps Threads, on the leader. */

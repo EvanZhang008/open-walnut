@@ -25,7 +25,7 @@ export const CAPABLE_HOST_WAIT_MS = 12 * 3600_000
 
 async function flagOn(): Promise<boolean> {
   const [{ getConfig }, { experimentalEnabled }] = await Promise.all([import('../config-manager.js'), import('../experimental.js')])
-  return experimentalEnabled((await getConfig()).experimental, 'wait_for_capable_host')
+  return experimentalEnabled((await getConfig({ view: true })).experimental, 'wait_for_capable_host')
 }
 
 /** The words a queued entry carries: which machines it waits for. */

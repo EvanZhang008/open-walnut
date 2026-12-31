@@ -54,7 +54,7 @@ export function inHostTerms(text: string, host: string, label?: unknown): string
 export async function hostDisplayNameFor(host: string): Promise<string> {
   try {
     const { getConfig } = await import('../config-manager.js')
-    const def = (await getConfig()).hosts?.[host] as { label?: unknown } | undefined
+    const def = (await getConfig({ view: true })).hosts?.[host] as { label?: unknown } | undefined
     return hostDisplayName(host, def?.label)
   } catch {
     return hostDisplayName(host)

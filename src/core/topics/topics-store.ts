@@ -34,7 +34,7 @@ function topicFile(id: string): string {
 export async function topicsEnabled(): Promise<boolean> {
   try {
     const { getConfig } = await import('../config-manager.js');
-    return experimentalEnabled((await getConfig()).experimental, 'topics');
+    return experimentalEnabled((await getConfig({ view: true })).experimental, 'topics');
   } catch {
     return false;
   }

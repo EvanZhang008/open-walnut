@@ -38,7 +38,7 @@ export async function requestHostDaemonUpdate(raw: string, callerSid: string | u
     host = raw.trim() === 'local' ? LOCAL : raw.trim()
     if (host !== LOCAL) {
       const { getConfig } = await import('../config-manager.js')
-      if (!Object.hasOwn((await getConfig()).hosts ?? {}, host)) throw new HostExecError(`Unknown host: ${host} (host_list names them)`, 404, 'unknown_host')
+      if (!Object.hasOwn((await getConfig({ view: true })).hosts ?? {}, host)) throw new HostExecError(`Unknown host: ${host} (host_list names them)`, 404, 'unknown_host')
     }
   }
   const name = await hostName(host)

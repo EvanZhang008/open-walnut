@@ -47,7 +47,7 @@ export interface GivenDeps {
 
 async function handsBackOn(): Promise<boolean> {
   const { getConfig } = await import('../config-manager.js')
-  return experimentalEnabled((await getConfig()).experimental, 'passkey_given_hands_back')
+  return experimentalEnabled((await getConfig({ view: true })).experimental, 'passkey_given_hands_back')
 }
 
 /**

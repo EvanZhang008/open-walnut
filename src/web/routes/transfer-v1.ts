@@ -181,7 +181,7 @@ transferV1Router.get('/hosts/:host/profile', async (req: Request, res: Response,
     const { readHostProfile, hostProfileSummary } = await import('../../core/hosts/host-profile.js')
     const profile = await readHostProfile(host)
     const [{ getConfig }, { experimentalEnabled }] = await Promise.all([import('../../core/config-manager.js'), import('../../core/experimental.js')])
-    if (!experimentalEnabled((await getConfig()).experimental, 'machine_descriptions')) {
+    if (!experimentalEnabled((await getConfig({ view: true })).experimental, 'machine_descriptions')) {
       res.json({ profile, summary: hostProfileSummary(profile, host === LOCAL_HOST ? thisMachine() : host) })
       return
     }

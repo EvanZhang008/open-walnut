@@ -29,7 +29,7 @@ export const TOOL_LISTING_DEPS: ToolListingDeps = {
     const [{ getConfig }, { experimentalEnabled }, { ROLE_LISTING_EXPERIMENT }] = await Promise.all([
       import('../config-manager.js'), import('../experimental.js'), import('../../ops/op-groups.js'),
     ]);
-    return experimentalEnabled((await getConfig()).experimental, ROLE_LISTING_EXPERIMENT);
+    return experimentalEnabled((await getConfig({ view: true })).experimental, ROLE_LISTING_EXPERIMENT);
   },
   async session(sid) {
     const { getSessionByClaudeId } = await import('../session-tracker.js');

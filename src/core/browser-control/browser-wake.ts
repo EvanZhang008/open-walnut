@@ -131,7 +131,7 @@ async function refreshFlag(deps: WakeDeps): Promise<boolean> {
   const enabled = deps.enabled ?? (async () => {
     const { experimentalEnabled } = await import('../experimental.js')
     const { getConfig } = await import('../config-manager.js')
-    return experimentalEnabled((await getConfig()).experimental, 'browser_opens_itself')
+    return experimentalEnabled((await getConfig({ view: true })).experimental, 'browser_opens_itself')
   })
   flagOn = await enabled().catch(() => false)
   return flagOn

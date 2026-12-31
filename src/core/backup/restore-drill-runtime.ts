@@ -80,7 +80,7 @@ export function failureSummary(r: DrillResult): string {
 export function startRestoreDrillRuntime(deps: DrillRuntimeDeps): DrillRuntime {
   const dataDir = deps.dataDir ?? WALNUT_HOME;
   const now = deps.now ?? Date.now;
-  const isOn = deps.isOn ?? (async () => experimentalEnabled((await getConfig()).experimental, 'restore_drill'));
+  const isOn = deps.isOn ?? (async () => experimentalEnabled((await getConfig({ view: true })).experimental, 'restore_drill'));
   const backupConfig = deps.backupConfig ?? (async () => (await getConfig()).backup);
   const run = deps.run ?? ((cfg: BackupConfig, dir: string, onStart: () => Promise<void>) => runRestoreDrillLocked({ cfg, dataDir: dir, onStart, ...(deps.tmpRoot ? { tmpRoot: deps.tmpRoot } : {}) }));
   /** The passing record a recovery was last sent for: a pass from the CLI retires the card too. */

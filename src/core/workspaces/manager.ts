@@ -198,7 +198,7 @@ const realDeps: WorkspaceManagerDeps = {
   async freshSiblings(task, ws) {
     const { getConfig } = await import('../config-manager.js')
     const { experimentalEnabled } = await import('../experimental.js')
-    if (!experimentalEnabled((await getConfig()).experimental, 'workspace_fresh_base')) return null
+    if (!experimentalEnabled((await getConfig({ view: true })).experimental, 'workspace_fresh_base')) return null
     const [{ freshSiblings }, { listTasks, getProjectMetadata }, { readHostProfile }] = await Promise.all([
       import('./fresh-siblings.js'), import('../task-manager.js'), import('../hosts/host-profile.js'),
     ])

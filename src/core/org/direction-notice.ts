@@ -169,7 +169,7 @@ export async function directionNoticeOn(): Promise<boolean> {
   try {
     const { getConfig } = await import('../config-manager.js');
     const { experimentalEnabled } = await import('../experimental.js');
-    return experimentalEnabled((await getConfig()).experimental, 'leader_hears_outside_direction');
+    return experimentalEnabled((await getConfig({ view: true })).experimental, 'leader_hears_outside_direction');
   } catch {
     return false;
   }

@@ -21,7 +21,7 @@ export const NOTE_FROM = 'Walnut: real use'
 export async function realUseOn(): Promise<boolean> {
   const { getConfig } = await import('../config-manager.js')
   const { experimentalEnabled } = await import('../experimental.js')
-  return experimentalEnabled((await getConfig()).experimental, 'real_use_watch')
+  return experimentalEnabled((await getConfig({ view: true })).experimental, 'real_use_watch')
 }
 
 export const routeDeps: RouteDeps = {

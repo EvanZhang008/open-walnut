@@ -296,7 +296,7 @@ export async function startWakeReserve(): Promise<WakeReserve | null> {
     memory: os.totalmem(),
     enabled: async () => {
       const [{ getConfig }, { experimentalEnabled }] = await Promise.all([import('./config-manager.js'), import('./experimental.js')]);
-      return experimentalEnabled((await getConfig()).experimental, 'mac_wake_room');
+      return experimentalEnabled((await getConfig({ view: true })).experimental, 'mac_wake_room');
     },
   });
 }

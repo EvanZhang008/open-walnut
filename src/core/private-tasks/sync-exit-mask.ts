@@ -224,7 +224,7 @@ export function reportExitConflict(pluginId: string, taskId: string | undefined,
 export async function exitEchoGuardOn(): Promise<boolean> {
   const { getConfig } = await import('../config-manager.js');
   const { experimentalEnabled } = await import('../experimental.js');
-  return experimentalEnabled((await getConfig()).experimental, 'sync_masks_credentials');
+  return experimentalEnabled((await getConfig({ view: true })).experimental, 'sync_masks_credentials');
 }
 
 /** Whether `pluginId`'s service gets the masked view: the experiment is on and its check is on (others read it). */

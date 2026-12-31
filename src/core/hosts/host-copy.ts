@@ -219,7 +219,7 @@ async function knownHost(name: string): Promise<string | null> {
   const host = await joinedRow(name === 'local' ? LOCAL : name)
   if (host === LOCAL) return host
   const { getConfig } = await import('../config-manager.js')
-  return Object.hasOwn((await getConfig()).hosts ?? {}, host) ? host : null
+  return Object.hasOwn((await getConfig({ view: true })).hosts ?? {}, host) ? host : null
 }
 
 /** One side's host: `def` when not named, else an alias or a `@tag` selector (a named found twin is its joined row). */
@@ -238,7 +238,7 @@ async function sideHost(raw: unknown, def: string, own: string | null, which: 'f
   host = await joinedRow(host === 'local' ? LOCAL : host)
   if (host === LOCAL || host === own) return host
   const { getConfig } = await import('../config-manager.js')
-  if (!Object.hasOwn((await getConfig()).hosts ?? {}, host)) {
+  if (!Object.hasOwn((await getConfig({ view: true })).hosts ?? {}, host)) {
     throw new HostExecError(`Unknown host for ${which}: ${host} (host_list names them)`, 404, 'unknown_host')
   }
   return host

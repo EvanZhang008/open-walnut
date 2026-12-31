@@ -248,7 +248,7 @@ export function serveDoorDaemonCalls(d: DoorDaemonDeps): () => void {
 export async function doorDaemonCallsOn(): Promise<boolean> {
   try {
     const [{ getConfig }, { experimentalEnabled }] = await Promise.all([import('../config-manager.js'), import('../experimental.js')])
-    return experimentalEnabled((await getConfig()).experimental, DOOR_DAEMON_EXPERIMENT)
+    return experimentalEnabled((await getConfig({ view: true })).experimental, DOOR_DAEMON_EXPERIMENT)
   } catch {
     return false
   }

@@ -471,7 +471,7 @@ export function startKeepAwakeMonitor(opts: { notify?: KeepAwakeNotify; interval
     exec: (cmd, args) => execImpl(cmd, args),
     enabled: async () => {
       const [{ getConfig }, { experimentalEnabled }] = await Promise.all([import('./config-manager.js'), import('./experimental.js')]);
-      return experimentalEnabled((await getConfig()).experimental, 'mac_charger_blink');
+      return experimentalEnabled((await getConfig({ view: true })).experimental, 'mac_charger_blink');
     },
     ...opts.blink,
   });

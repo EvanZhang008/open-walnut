@@ -33,7 +33,7 @@ export async function carryRecordsWanted(asked: boolean | undefined): Promise<bo
   if (asked) return true;
   try {
     const [{ getConfig }, { experimentalEnabled }] = await Promise.all([import('../config-manager.js'), import('../experimental.js')]);
-    return experimentalEnabled((await getConfig()).experimental, 'move_carries_engine_data');
+    return experimentalEnabled((await getConfig({ view: true })).experimental, 'move_carries_engine_data');
   } catch {
     return false;
   }
@@ -89,7 +89,7 @@ export async function resumeTranscriptOn(host: string, o: {
 } = {}): Promise<{ ok: boolean; why: string }> {
   const enabled = o.enabled ?? (async () => {
     const [{ getConfig }, { experimentalEnabled }] = await Promise.all([import('../config-manager.js'), import('../experimental.js')]);
-    return experimentalEnabled((await getConfig()).experimental, 'move_resumes_transcript');
+    return experimentalEnabled((await getConfig({ view: true })).experimental, 'move_resumes_transcript');
   });
   if (!o.asked && !await enabled().catch(() => false)) return { ok: false, why: 'the move_resumes_transcript experiment is off' };
   const forkPath = o.forkPath ?? (async (h: string) => {

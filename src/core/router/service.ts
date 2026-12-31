@@ -356,7 +356,7 @@ export async function routeItem(input: RouteItemInput, deps: RouterDeliveryDeps 
 async function noiseByChoice(source: RouterSource): Promise<RouterNoiseOutcome | undefined> {
   if (!hasRouterNoise(source.kind)) return undefined;
   const [{ getConfig }, { experimentalEnabled }] = await Promise.all([import('../config-manager.js'), import('../experimental.js')]);
-  if (!experimentalEnabled((await getConfig()).experimental, 'router_tidies_noise_mail')) return undefined;
+  if (!experimentalEnabled((await getConfig({ view: true })).experimental, 'router_tidies_noise_mail')) return undefined;
   return await handleRouterNoise(source);
 }
 

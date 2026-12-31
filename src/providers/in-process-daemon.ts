@@ -51,7 +51,7 @@ export function inProcessDaemonWanted(): Promise<boolean> {
     if (forced === '1' || forced === '0') return forced === '1'
     try {
       const [{ getConfig }, { experimentalEnabled }] = await Promise.all([import('../core/config-manager.js'), import('../core/experimental.js')])
-      return experimentalEnabled((await getConfig()).experimental, 'in_process_daemon')
+      return experimentalEnabled((await getConfig({ view: true })).experimental, 'in_process_daemon')
     } catch {
       return false
     }
@@ -73,7 +73,7 @@ export async function netSurvivesRestartWanted(): Promise<boolean> {
   if (serviceRuntime()?.handover) return true
   try {
     const [{ getConfig }, { experimentalEnabled }] = await Promise.all([import('../core/config-manager.js'), import('../core/experimental.js')])
-    return experimentalEnabled((await getConfig()).experimental, 'net_survives_restart')
+    return experimentalEnabled((await getConfig({ view: true })).experimental, 'net_survives_restart')
   } catch {
     return false
   }

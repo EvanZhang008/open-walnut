@@ -124,7 +124,7 @@ async function defaultWitnessDoor(): Promise<WitnessDoorOptions> {
   return {
     enabled: async () => {
       const [{ getConfig }, { experimentalEnabled }] = await Promise.all([import('../core/config-manager.js'), import('../core/experimental.js')])
-      return experimentalEnabled((await getConfig()).experimental, 'switchable_leader')
+      return experimentalEnabled((await getConfig({ view: true })).experimental, 'switchable_leader')
     },
     walnutId: () => (process.env.WALNUT_WALNUT_ID ?? '').trim() || null,
   }

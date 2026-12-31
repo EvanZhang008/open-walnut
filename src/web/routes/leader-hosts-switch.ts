@@ -20,7 +20,7 @@ export const leaderHostsSwitchRouter = Router()
 
 async function gate(req: Request, res: Response): Promise<boolean> {
   const [{ getConfig }, { experimentalEnabled }] = await Promise.all([import('../../core/config-manager.js'), import('../../core/experimental.js')])
-  if (!experimentalEnabled((await getConfig()).experimental, 'switchable_leader')) { res.status(404).json({ error: 'not found' }); return false }
+  if (!experimentalEnabled((await getConfig({ view: true })).experimental, 'switchable_leader')) { res.status(404).json({ error: 'not found' }); return false }
   // The person at the old leader's window counts too (its console, middleware/this-machine.ts isPersonAtLeaderConsole).
   if (!await isOnLeaderMachine(req)) { res.status(403).json({ error: 'A switch is started from a Walnut window on this machine; this one reads only.', code: 'not_on_this_machine' }); return false }
   if (!await isPersonAtLeaderMachine(req)) { res.status(403).json({ error: 'Only you, at this computer, can move your main Walnut (Settings, Remote Hosts).', code: 'person_at_this_machine' }); return false }

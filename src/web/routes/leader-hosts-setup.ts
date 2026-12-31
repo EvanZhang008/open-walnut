@@ -30,7 +30,7 @@ export const leaderHostsSetupRouter = Router()
 
 async function experimentOn(): Promise<boolean> {
   const [{ getConfig }, { experimentalEnabled }] = await Promise.all([import('../../core/config-manager.js'), import('../../core/experimental.js')])
-  return experimentalEnabled((await getConfig()).experimental, 'switchable_leader')
+  return experimentalEnabled((await getConfig({ view: true })).experimental, 'switchable_leader')
 }
 
 /** What the old leader's window may do here after a switch (its console): only what the design names, the takeover's settings (off, its wait and limit) and the stop. */

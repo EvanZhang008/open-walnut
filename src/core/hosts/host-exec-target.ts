@@ -147,7 +147,7 @@ export async function targetHost(raw: string, caller: Caller, sameHostHint: stri
   }
   if (host !== LOCAL) {
     const { getConfig } = await import('../config-manager.js')
-    const hosts = (await getConfig()).hosts ?? {}
+    const hosts = (await getConfig({ view: true })).hosts ?? {}
     if (!Object.hasOwn(hosts, host)) throw new HostExecError(`Unknown host: ${host} (host_list names them)`, 404, 'unknown_host')
   }
   return host
@@ -156,7 +156,7 @@ export async function targetHost(raw: string, caller: Caller, sameHostHint: stri
 /** Whether two aliases are one machine as every list reads them (joined-twins.ts). */
 async function oneMachine(a: string, b: string): Promise<boolean> {
   const [{ getConfig }, { joinedAliasOf }] = await Promise.all([import('../config-manager.js'), import('./joined-twins.js')])
-  const config = await getConfig()
+  const config = await getConfig({ view: true })
   const machineOf = joinedAliasOf(config.hosts ?? {}, config.net)
   return (machineOf(a) || a) === (machineOf(b) || b)
 }

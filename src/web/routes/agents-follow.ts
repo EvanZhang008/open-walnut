@@ -21,7 +21,7 @@ export function agentsFollowRouter(permitRuns: () => boolean): Router {
   const answers = async (): Promise<boolean> => {
     if (permitRuns()) return true
     const [{ getConfig }, { experimentalEnabled }] = await Promise.all([import('../../core/config-manager.js'), import('../../core/experimental.js')])
-    return experimentalEnabled((await getConfig()).experimental, 'switchable_leader')
+    return experimentalEnabled((await getConfig({ view: true })).experimental, 'switchable_leader')
   }
 
   router.get('/agents-follow', async (_req, res, next) => {

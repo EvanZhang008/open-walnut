@@ -141,7 +141,7 @@ export function ackDoneLine(t: Pick<OrgThread, 'id' | 'title'>): string {
 export async function ackMeansKnownOn(): Promise<boolean> {
   try {
     const { getConfig } = await import('../config-manager.js');
-    return experimentalEnabled((await getConfig()).experimental, 'ack_means_known');
+    return experimentalEnabled((await getConfig({ view: true })).experimental, 'ack_means_known');
   } catch {
     return false;
   }

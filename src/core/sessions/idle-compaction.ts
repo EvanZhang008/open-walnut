@@ -113,7 +113,7 @@ function defaultDeps(): IdleCompactionDeps {
     clearTimer: (t) => clearTimeout(t),
     config: async () => {
       const { getConfig } = await import('../config-manager.js');
-      return resolveIdleCompactionConfig((await getConfig()).session);
+      return resolveIdleCompactionConfig((await getConfig({ view: true })).session);
     },
     getSession: async (id) => (await import('../session-tracker.js')).getSessionByClaudeId(id),
     listSessions: async () => judgedHereRecords(await (await import('../session-tracker.js')).listNonTerminalSessions()),

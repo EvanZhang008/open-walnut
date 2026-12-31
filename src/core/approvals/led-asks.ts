@@ -185,7 +185,7 @@ export async function holdsUnfinishedLedAsk(now = Date.now()): Promise<boolean> 
 export async function ledAsksSwitchOn(): Promise<boolean> {
   try {
     const [{ getConfig }, { experimentalEnabled }] = await Promise.all([import('../config-manager.js'), import('../experimental.js')])
-    return experimentalEnabled((await getConfig()).experimental, LED_ASKS_EXPERIMENT)
+    return experimentalEnabled((await getConfig({ view: true })).experimental, LED_ASKS_EXPERIMENT)
   } catch {
     return false
   }

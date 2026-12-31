@@ -970,7 +970,7 @@ export async function readStatusFacts(tasks: readonly Task[], allIds: readonly s
   const threads = await timedRead(took, 'threads', () => readNodeThreads(tasks, everything, askPlaces));
   const spokeToReport = await timedRead(took, 'spoke-to-report', () => safely('spoke-to-report', () => readSpokeToReport(tasks, sessionsOf, sessions), new Map<string, string | undefined>()));
   const { getConfig } = await import('./config-manager.js');
-  const followWorkers = followWorkersChoice ?? experimentalEnabled((await getConfig()).experimental, 'leader_status_follows_workers');
+  const followWorkers = followWorkersChoice ?? experimentalEnabled((await getConfig({ view: true })).experimental, 'leader_status_follows_workers');
   return { readMs: took, followWorkers, sessions, letters, letterItems, quietLetters: quiet, approvals, reviews, choices, requestsFrom, triggers, schedules, checks, titles, sessionsOf, undelivered, threads, askPlaces, spokeToReport };
 }
 
@@ -1729,7 +1729,7 @@ async function readPass(ids: ReadonlySet<string> | null): Promise<PassInputs | n
   // taskCopiesBy note), and its indexes rebuilt per pass were most of the rest (2026-12-05).
   const board = await taskStoreSnapshot();
   const { getConfig } = await import('./config-manager.js');
-  const followWorkers = experimentalEnabled((await getConfig()).experimental, 'leader_status_follows_workers');
+  const followWorkers = experimentalEnabled((await getConfig({ view: true })).experimental, 'leader_status_follows_workers');
   // While the experiment is on, a changed task's open ancestors are derived in the same pass,
   // children first (childrenFirst below), so a nested change reaches the top in one pass.
   const wanted = ids && followWorkers ? withAncestors(ids, board) : ids;

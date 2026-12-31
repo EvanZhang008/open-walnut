@@ -129,7 +129,7 @@ const realDeps: DefaultWorkspaceDeps = {
   async globalOn() {
     const { getConfig } = await import('../config-manager.js')
     const { experimentalEnabled } = await import('../experimental.js')
-    return experimentalEnabled((await getConfig()).experimental, ISOLATION_EXPERIMENT)
+    return experimentalEnabled((await getConfig({ view: true })).experimental, ISOLATION_EXPERIMENT)
   },
   // The Inbox ('' from an older row, or `Inbox`) has settings like any project: launchProjectName names it.
   async projectIsolation(project) {
@@ -152,7 +152,7 @@ const realDeps: DefaultWorkspaceDeps = {
   async projectSource(project) {
     const { getConfig } = await import('../config-manager.js')
     const { experimentalEnabled } = await import('../experimental.js')
-    if (!experimentalEnabled((await getConfig()).experimental, 'project_first_start')) return null
+    if (!experimentalEnabled((await getConfig({ view: true })).experimental, 'project_first_start')) return null
     const { launchProjectName } = await import('../sessions/project-launch-defaults.js')
     const name = await launchProjectName(project)
     const tm = await import('../task-manager.js')

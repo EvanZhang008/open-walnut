@@ -49,7 +49,7 @@ export function assistantRawTextFilter(req: Request, res: Response, next: NextFu
 /** Whether chats draw hidden parts (experiment chat_hidden_parts); a config that cannot be read says no. */
 async function hiddenPartsShown(): Promise<boolean> {
   try {
-    return experimentalEnabled((await getConfig()).experimental, 'chat_hidden_parts');
+    return experimentalEnabled((await getConfig({ view: true })).experimental, 'chat_hidden_parts');
   } catch {
     return false;
   }

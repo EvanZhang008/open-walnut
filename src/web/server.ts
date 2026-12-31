@@ -1547,7 +1547,7 @@ async function restartHandoverWanted(): Promise<boolean> {
   if (isHostReplica() && serviceRuntime()?.handover) return true
   if (isHostReplica() || isFollower()) return false
   const [{ experimentalEnabled }, { getConfig }] = await Promise.all([import('../core/experimental.js'), import('../core/config-manager.js')])
-  return experimentalEnabled((await getConfig()).experimental, 'restart_handover')
+  return experimentalEnabled((await getConfig({ view: true })).experimental, 'restart_handover')
 }
 export { onHandoverRequest, finishHandover } from './handover/server-glue.js'
 
@@ -2319,7 +2319,7 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
     // started below); only a follower's start goes on while its store loads.
     if (!isFollower()) await tasksNow()
     const projects = async () => [...new Set([...Object.keys(await tm.getStoreProjects()), ...(await tasksNow()).map((t) => t.project).filter((p): p is string => !!p)])]
-    await startUnifiedTree({ on: experimentalEnabled((await getConfig()).experimental, 'notes_unified'), leader: role() === 'leader', tasks: tasksNow, projects })
+    await startUnifiedTree({ on: experimentalEnabled((await getConfig({ view: true })).experimental, 'notes_unified'), leader: role() === 'leader', tasks: tasksNow, projects })
   } catch (err) {
     log.memory.error('one tree: boot step failed, the notes stay where they are', { error: err instanceof Error ? err.message : String(err) })
   }

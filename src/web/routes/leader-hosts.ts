@@ -31,7 +31,7 @@ export const leaderHostsRouter = Router()
 
 async function experimentOn(): Promise<boolean> {
   const [{ getConfig }, { experimentalEnabled }] = await Promise.all([import('../../core/config-manager.js'), import('../../core/experimental.js')])
-  return experimentalEnabled((await getConfig()).experimental, 'switchable_leader')
+  return experimentalEnabled((await getConfig({ view: true })).experimental, 'switchable_leader')
 }
 
 async function gather(req: Request): Promise<import('../../core/leader/switch/hosts-view.js').LeaderHostsFacts> {

@@ -45,7 +45,7 @@ export async function rotateHostBridgeToken(raw: string, by: string): Promise<An
     throw new HostExecError(`${host} goes by this Walnut's own machine token, the companion's proof that it belongs to ${thisMachine()}: it is not rotated this way (re-pair the companion instead).`, 409, 'own_credential')
   }
   const { getConfig } = await import('../config-manager.js')
-  if (!Object.hasOwn((await getConfig()).hosts ?? {}, host)) throw new HostExecError(`Unknown host: ${host} (host_list names them)`, 404, 'unknown_host')
+  if (!Object.hasOwn((await getConfig({ view: true })).hosts ?? {}, host)) throw new HostExecError(`Unknown host: ${host} (host_list names them)`, 404, 'unknown_host')
   if (hostRevokedNow(host)) throw new HostExecError(`${host} is revoked: it is handed no machine token. Allow it first (POST /api/host-doors/${host}/allow).`, 409, 'host_revoked')
   // The daemon's bridge goes by one name for all its aliases (DaemonConnection.daemonNames): that name's token is the one it dials with.
   const daemons = await import('../../providers/daemon-connection.js')

@@ -133,7 +133,7 @@ export async function buildFleetPromptLine(sessionHost: string | undefined): Pro
     if (isFollower()) return ''
     const secrets = await import('../secrets/fleet-secrets.js').then((m) => m.secretsPromptLine(sessionHost), () => '')
     const { experimentalEnabled } = await import('../experimental.js')
-    const notes = experimentalEnabled((await getConfig()).experimental, 'machine_descriptions')
+    const notes = experimentalEnabled((await getConfig({ view: true })).experimental, 'machine_descriptions')
     const hosts = await promptHosts()
     return fleetPromptLine(notes ? await withNotes(hosts) : hosts, sessionHost, { notes }) + secrets
   } catch (err) {

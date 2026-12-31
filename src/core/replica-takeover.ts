@@ -31,7 +31,7 @@ export async function leaderExperimentOn(id: ExperimentalFeatureId): Promise<boo
   try {
     if (!isFollower()) {
       const { getConfig } = await import('./config-manager.js');
-      return experimentalEnabled((await getConfig()).experimental, id);
+      return experimentalEnabled((await getConfig({ view: true })).experimental, id);
     }
     const { readConfigCopy } = await import('./replication/kinds/config.js');
     const copy = await readConfigCopy();

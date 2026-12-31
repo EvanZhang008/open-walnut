@@ -1197,7 +1197,7 @@ function pressRefused(threadId: string, no: NonNullable<Pressed['refused']>[numb
 async function ackStaysOn(): Promise<boolean> {
   try {
     const { getConfig } = await import('../config-manager.js');
-    return experimentalEnabled((await getConfig()).experimental, 'threads_ack_stays');
+    return experimentalEnabled((await getConfig({ view: true })).experimental, 'threads_ack_stays');
   } catch {
     return false;
   }

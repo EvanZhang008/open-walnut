@@ -548,7 +548,7 @@ async function defaultBatteryAlertDeps(): Promise<BatteryAlertDeps> {
     power: () => readPowerNumbers(),
     enabled: async () => {
       const [{ getConfig }, { experimentalEnabled }] = await Promise.all([import('./config-manager.js'), import('./experimental.js')])
-      return experimentalEnabled((await getConfig()).experimental, 'mac_battery_alert')
+      return experimentalEnabled((await getConfig({ view: true })).experimental, 'mac_battery_alert')
     },
     // `quiet`: the letter's own push is not sent; the alert sends its notification itself, through quiet.
     // A falling charge has no notification of the alert's own: that letter rings as any letter does (`ring`).
