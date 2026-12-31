@@ -211,6 +211,7 @@
   "ReaderClosedError",
   "Refusal",
   "Refused",
+  "Refused",
   "RefusedCallError",
   "RefusedForLateIndexBuild",
   "RefusedWrite",

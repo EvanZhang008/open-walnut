@@ -11,22 +11,13 @@
  * those. A start that names its own wins, and is what is kept if it does not run either. A started
  * session uses both up.
  */
-import type { SessionEffort, SessionEngine, SessionMode, Task } from '../types.js';
+import type { SessionMode, Task } from '../types.js';
+import type { StartChoices } from './start-choices.js';
 import type { SessionStartParams } from './task-start.js';
 import { normalizeHost } from '../transfer/planner.js';
 import { startHostOf } from '../hosts/this-machine-row.js';
 
-export interface StartChoices {
-  engine?: SessionEngine;
-  model?: string;
-  effort?: SessionEffort;
-  mode?: SessionMode;
-  create_cwd?: true;
-  /** A person picked the folder (org-own-folder.ts). */
-  cwd_chosen?: true;
-  workspace?: { provider: string; inputs?: unknown };
-  no_workspace?: true;
-}
+export type { StartChoices } from './start-choices.js';
 
 type Kept = Pick<Task, 'start_host' | 'start_choices' | 'workspace'>;
 

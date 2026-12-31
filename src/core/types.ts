@@ -970,7 +970,7 @@ export interface Task {
   start_host?: { host: string; at: string; cwd?: string; by?: string; note?: string; copy_of?: { host: string; cwd: string } } | null;
   /** What else that start named (engine, model, effort, permission mode, workspace choice), for the next one that
    *  names none of it (core/sessions/kept-start.ts). Gone once the task has its session. */
-  start_choices?: import('./sessions/kept-start.js').StartChoices | null;
+  start_choices?: import('./sessions/start-choices.js').StartChoices | null;
   /** Such a move asked for and not over: its files are being copied, or it waits its turn in a team move.
    *  A restart runs it again (engine-switch-watch.ts); no start of the task begins while they are copied. */
   start_move?: {

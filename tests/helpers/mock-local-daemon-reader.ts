@@ -407,7 +407,7 @@ class MockLocalDaemonFileReader {
  */
 export const NOT_SERVED = [
   'writeFile', 'writeFileAtomic', 'ensureGitExcluded', 'renamePath', 'removePath', 'copyPath',
-  'ensureDir', 'mkdirExclusive', 'createEmptyFile', 'gitFileLog', 'gitFileShow',
+  'ensureDir', 'mkdirExclusive', 'createEmptyFile', 'createFile', 'gitFileLog', 'gitFileShow',
   'readSessionCost', 'readCodexOutside',
 ] as const;
 

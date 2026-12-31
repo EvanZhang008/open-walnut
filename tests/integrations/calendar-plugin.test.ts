@@ -327,10 +327,10 @@ describe('calendar plugin lifecycle over a real server', () => {
     // Home calendar's event is invisible.
     await put({ hidden_calendar_ids: [] });
     expect(await titles()).toContain('Standup');
-    expect(await titles()).not.toContain('Gym');
+    expect(await titles()).not.toContain('Garden');
 
     await put({ visible_calendar_ids: null });
-    expect(await titles()).toContain('Gym');
+    expect(await titles()).toContain('Garden');
 
     const after = yaml.load(await fsp.readFile(CONFIG_FILE, 'utf-8')) as Record<string, any>;
     // Written as an explicit null, which is what makes "cleared" distinguishable from

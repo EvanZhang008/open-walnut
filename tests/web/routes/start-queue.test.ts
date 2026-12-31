@@ -23,6 +23,7 @@ import { createMockConstants } from '../../helpers/mock-constants.js'
 vi.mock('../../../src/constants.js', () => createMockConstants('walnut-start-queue'))
 
 import { WALNUT_HOME } from '../../../src/constants.js'
+import { updateConfig } from '../../../src/core/config-manager.js'
 import { startServer, stopServer } from '../../../src/web/server.js'
 import { addTask, getTask, listTasks, updateTaskRaw } from '../../../src/core/task-manager.js'
 import { createSessionRecord } from '../../../src/core/session-tracker.js'
@@ -273,12 +274,10 @@ describe('a retry by id of a start that did not run', () => {
       fullReasons: isFull ? ['all 2 slots taken'] : [], busy: isFull, reasons: [], score: isFull ? 0 : 1 } as never
   })
   beforeAll(async () => {
-    const { updateConfig } = await import('../../../src/core/config-manager.js')
     await updateConfig({ hosts: { lagoon: { hostname: 'lagoon.example.test', enabled: true, label: 'Lagoon' } } } as never)
   })
   afterEach(() => { __setHostViewForTesting(null); failFor.clear() })
   afterAll(async () => {
-    const { updateConfig } = await import('../../../src/core/config-manager.js')
     await updateConfig({ hosts: {} } as never)
   })
   const refusedOnLagoon = async (title: string, extra: Record<string, unknown> = {}) => {

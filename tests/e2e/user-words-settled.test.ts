@@ -22,6 +22,7 @@ import type { AddressInfo } from 'node:net'
 import { createMockConstants } from '../helpers/mock-constants.js'
 import { reportAskOptions } from '../helpers/choice-card.js'
 import { mockLocalDaemonReader } from '../helpers/mock-local-daemon-reader.js'
+import { untilSessionSettled } from '../helpers/session-settled.js'
 
 vi.mock('../../src/constants.js', () => createMockConstants('walnut-user-words-settled-e2e'))
 vi.mock('../../src/core/daemon-file-reader.js', () => mockLocalDaemonReader())
@@ -263,6 +264,7 @@ describe('after a compaction, a message of his', () => {
     await call('/api/v1/messages', 'POST', { to: crew.id, title: 'Seedlings', text: `Please do this for him: ${design('seedlings')}`, expect_reply: true, thread: sentOn.id }, t.sid)
     await call(`/api/v1/tasks/${t.id}/threads/${listed.id}`, 'PATCH', { add_tasks: [crew.id] }, t.sid)
     await newerMessages(t)
+    await untilSessionSettled(crew.sid)
     await updateSessionRecord(crew.sid, { process_status: 'running' })
     await call(`/api/tasks/${crew.id}`, 'PATCH', { phase: 'IN_PROGRESS' })
     await settle(crew.id)

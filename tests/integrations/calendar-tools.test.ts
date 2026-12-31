@@ -110,7 +110,7 @@ describe('calendar_query', () => {
     };
     expect(parsed.status.available).toBe(true);
     expect(parsed.events.map((e) => e.id).sort()).toEqual([
-      'ev-canceled', 'ev-declined', 'ev-gym#1770000000', 'ev-holiday', 'ev-standup',
+      'ev-canceled', 'ev-declined', 'ev-garden#1770000000', 'ev-holiday', 'ev-standup',
     ]);
     // The agent must be able to see that one of these is off — otherwise it
     // reports a cancelled meeting as something the user is attending.
@@ -190,9 +190,9 @@ describe('calendar_event_update / delete', () => {
 
   it('handles recurring-occurrence ids verbatim', async () => {
     await run('calendar_event_update', {
-      id: 'ev-gym#1770000000', start: '2026-08-05T19:00:00', end: '2026-08-05T20:00:00',
+      id: 'ev-garden#1770000000', start: '2026-08-05T19:00:00', end: '2026-08-05T20:00:00',
     });
-    expect(state.calls.some((c) => c.method === 'updateEvent' && c.args[0] === 'ev-gym#1770000000')).toBe(true);
+    expect(state.calls.some((c) => c.method === 'updateEvent' && c.args[0] === 'ev-garden#1770000000')).toBe(true);
   });
 
   it('unknown id → not-found error text', async () => {
@@ -215,9 +215,9 @@ describe('calendar_event_update / delete', () => {
 describe('calendar_event_visibility', () => {
   const hide = (id: unknown, hidden: unknown = true) => run('calendar_event_visibility', { id, hidden });
 
-  function secondGymOccurrence(): CalendarEvent {
-    const gym = fixtureEvents().find((e) => e.id === 'ev-gym#1770000000')!;
-    return { ...gym, id: 'ev-gym#1770604800', start: '2026-08-12T18:00:00', end: '2026-08-12T19:00:00' };
+  function secondGardenOccurrence(): CalendarEvent {
+    const garden = fixtureEvents().find((e) => e.id === 'ev-garden#1770000000')!;
+    return { ...garden, id: 'ev-garden#1770604800', start: '2026-08-12T18:00:00', end: '2026-08-12T19:00:00' };
   }
 
   it('hides a read-only event in Walnut only, and include_hidden returns it marked', async () => {
@@ -235,12 +235,12 @@ describe('calendar_event_visibility', () => {
   });
 
   it('hides exactly one occurrence of a recurring event', async () => {
-    installService([...fixtureEvents(), secondGymOccurrence()]);
+    installService([...fixtureEvents(), secondGardenOccurrence()]);
     await queryIds();
-    await hide('ev-gym#1770000000');
+    await hide('ev-garden#1770000000');
     const ids = (await queryIds()).map((e) => e.id);
-    expect(ids).not.toContain('ev-gym#1770000000');
-    expect(ids).toContain('ev-gym#1770604800');
+    expect(ids).not.toContain('ev-garden#1770000000');
+    expect(ids).toContain('ev-garden#1770604800');
   });
 
   it('is idempotent in both directions', async () => {
@@ -307,17 +307,17 @@ describe('calendar_event_visibility', () => {
 
   it('proves an uncached id with one exact source read, and reports a missing one as not-found', async () => {
     expect(await hide('ev-standup')).toContain('hidden in Walnut');
-    expect(await hide('ev-gym#1770000000')).toContain('hidden in Walnut');
+    expect(await hide('ev-garden#1770000000')).toContain('hidden in Walnut');
     expect(await hide('ev-nope')).toMatch(/Error \(not-found\)/);
     expect(await hide('ev-nope#1770000000')).toMatch(/Error \(not-found\)/);
     // Exact reads only: no window was listed to find any of them.
     expect(state.calls.map((c) => [c.method, c.args[0]])).toEqual([
       ['getEvent', 'ev-standup'],
-      ['getEvent', 'ev-gym#1770000000'],
+      ['getEvent', 'ev-garden#1770000000'],
       ['getEvent', 'ev-nope'],
       ['getEvent', 'ev-nope#1770000000'],
     ]);
-    expect(await hiddenEventIds()).toEqual(['ev-standup', 'ev-gym#1770000000']);
+    expect(await hiddenEventIds()).toEqual(['ev-standup', 'ev-garden#1770000000']);
   });
 
   describe('over a source with no read-by-id', () => {
@@ -337,12 +337,12 @@ describe('calendar_event_visibility', () => {
     });
 
     it('reads only the month an uncached occurrence id names, and reports a missing one as not-found', async () => {
-      expect(await hide('ev-gym#1770000000')).toContain('hidden in Walnut');
+      expect(await hide('ev-garden#1770000000')).toContain('hidden in Walnut');
       const windows = state.calls.filter((c) => c.method === 'listEvents').map((c) => c.args.slice(0, 2));
       expect(windows).toEqual([['2026-02-01', '2026-02-28']]);
 
       expect(await hide('ev-nope#1770000000')).toMatch(/Error \(not-found\)/);
-      expect(await hiddenEventIds()).toEqual(['ev-gym#1770000000']);
+      expect(await hiddenEventIds()).toEqual(['ev-garden#1770000000']);
     });
   });
 

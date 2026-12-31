@@ -10,6 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { readFileSync } from 'node:fs'
 import fsp from 'node:fs/promises'
 import { createMockConstants } from '../helpers/mock-constants.js'
+import { callsOf } from '../helpers/source-calls.js'
 
 vi.mock('../../src/constants.js', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../src/constants.js')>()
@@ -130,7 +131,8 @@ describe('a message a Stop hands back', () => {
     expect(queueRowView(stored, SID, NO_LINE_WORDS).words).toBe(words)
     expect(queueRowBubble({ ...stored })?.text).toBe(words)
     // The relay is the one sender whose message holds such a block: it names the words apart.
-    expect(readFileSync('src/providers/daemon-connection.ts', 'utf8')).toMatch(/sendMessageToSession\(sessionId, message, \{[\s\S]{0,400}\{ words \}/)
+    const relays = callsOf(readFileSync('src/providers/daemon-connection.ts', 'utf8'), 'sendMessageToSession').filter((c) => /\bsource: 'mobile'/.test(c))
+    expect(relays).toEqual([expect.stringMatching(/\{ words \}/)])
   })
 
   it('the conversation an engine switch carried on it goes with the next message instead', async () => {

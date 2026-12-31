@@ -120,6 +120,7 @@ test('in the chat', async ({ page }) => {
   for (const w of WIDTHS) { await wide(page, w); expect((await of('chosen').getByTestId('chat-thread-card-reply').boundingBox())!.width, `the field after his pick, ${w} wide`).toBeGreaterThan(90) }
   await of('replied').getByTestId('chat-thread-card-reply').click()
   await page.keyboard.type('Thank you, and please put the old ones in the cellar')
+  // sweep-keys: words in a field, and its Enter.
   expect(await walk(page, { replied: of('replied') }), 'as he writes').toEqual([])
   await page.keyboard.press('Enter')
   await expect(of('replied').getByTestId('chat-thread-card-says')).toHaveText(/^Replied: Thank you/)
@@ -141,6 +142,7 @@ test('on the Threads page', async ({ page }) => {
   expect(await walk(page, cards), 'before he acts').toEqual([])
   await press(page, of)
   await key(of('replied'), 'Reply').first().click()
+  // sweep-keys: words in a field, and its Enter.
   await page.keyboard.type('Thank you, and please put the old ones in the cellar')
   await page.keyboard.press('Enter')
   await expect(of('replied')).toContainText('Replied')
