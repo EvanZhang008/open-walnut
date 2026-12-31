@@ -688,4 +688,18 @@ describe('a look that found a decision for the user', () => {
     const after = (await withTaskAsks(lead.id, (await readThreads(lead.id)).threads)).find((t) => t.id === thread)
     expect(after?.state).toBe('pending')
   }, 60_000)
+
+  it('he closes the held task himself: the lead\'s thread that asked it goes quiet too, found by the place the hold keeps', async () => {
+    const { task, sid } = await worker('Bulbs')
+    const ask = 'Plant the bulbs before the first frost?'
+    const { lead, thread } = await leadThread(task, ask)
+    await updateTask(task.id, { parent_task_id: lead.id })
+    const stored = async () => (await readThreads(lead.id)).threads.find((t) => t.id === thread)
+    expect((await json('POST', `/api/v1/tasks/${task.id}/complete`, {}, sid)).status).toBe(409)
+    expect(Object.values((await getTask(task.id)).result_report?.owed?.threads ?? {})).toEqual([[`${lead.id}/${thread}`]])
+    expect((await stored())?.state).toBe('needs')
+    expect((await json('POST', `/api/v1/tasks/${task.id}/complete`, {})).status).toBe(200)
+    expect((await getTask(task.id)).phase).toBe('COMPLETE')
+    expect((await stored())?.state).toBe('pending')
+  }, 60_000)
 })

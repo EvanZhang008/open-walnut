@@ -181,6 +181,9 @@ export async function owedToUser(task: Task): Promise<OwedItem[]> {
     const card = held?.ids?.[t] ? out.find((i) => i.source === 'thread' && i.text === t) : undefined;
     if (card) card.id = held!.ids![t];
     else add('held', t, held?.ids?.[t], held?.places?.[t], held?.asked?.[t]);
+    // The cards that asked it when the hold was made, as pointers now: they are on no list above.
+    const item = held?.threads?.[t] && out.find((i) => i.text === t);
+    if (item) item.threads = [...new Set([...(item.threads ?? []), ...held!.threads![t]])];
   }
   return onePerPlace(out);
 }
@@ -306,6 +309,8 @@ async function holdOpen(task: Task, items: OwedItem[], closer: Closer, callerSid
   const ids = Object.fromEntries(items.flatMap((i) => (i.id ? [[i.text, i.id]] : [])));
   const places = Object.fromEntries(items.flatMap((i) => (i.place ? [[i.text, i.place]] : [])));
   const asked = Object.fromEntries(items.flatMap((i) => (i.asked ? [[i.text, i.asked]] : [])));
+  const threads = Object.fromEntries(items.flatMap((i) => (i.threads?.length ? [[i.text, i.threads]] : [])));
+  const cards = Object.keys(threads).length ? { threads } : {};
   const at = new Date().toISOString();
   // Every hold carries its kind, so an answer in the user's place to one only he decides needs his words.
   const { keptHoldKind, newHoldKind } = await import('./owed-kind.js');
@@ -334,8 +339,8 @@ async function holdOpen(task: Task, items: OwedItem[], closer: Closer, callerSid
         via: 'complete', at, ...head,
         not_done: [...new Set([...own, ...texts])],
         ...(mixed ? { not_done_by: 'unknown' as const } : {}),
-        owed: ownedBy(same ? { ...open!, told, ...(Object.keys(asked).length ? { asked } : {}), ...(renew ? { at } : {}), ...keptHoldKind(open!, k) } : { items: texts, ask, at, by, told, ...kindOf, ...(Object.keys(ids).length ? { ids } : {}),
-          item_ids: Object.fromEntries(texts.map((t) => [t, open?.item_ids?.[t] ?? newItemBox()])), ...(Object.keys(places).length ? { places } : {}), ...(Object.keys(asked).length ? { asked } : {}), ...(open?.forms ? { forms: Object.fromEntries(Object.entries(open.forms).filter(([t]) => texts.includes(t))) } : {}), ...(ended.length ? { ended } : {}),
+        owed: ownedBy(same ? { ...open!, told, ...(Object.keys(asked).length ? { asked } : {}), ...cards, ...(renew ? { at } : {}), ...keptHoldKind(open!, k) } : { items: texts, ask, at, by, told, ...kindOf, ...(Object.keys(ids).length ? { ids } : {}),
+          item_ids: Object.fromEntries(texts.map((t) => [t, open?.item_ids?.[t] ?? newItemBox()])), ...(Object.keys(places).length ? { places } : {}), ...(Object.keys(asked).length ? { asked } : {}), ...cards, ...(open?.forms ? { forms: Object.fromEntries(Object.entries(open.forms).filter(([t]) => texts.includes(t))) } : {}), ...(ended.length ? { ended } : {}),
           // Its lines changed, the hold goes on: its lead is told only the new ones (owed-note-lines.ts).
           ...(fromNote && open?.fromNote && open.lead_told ? { lead_told: open.lead_told } : {}) },
           byLead && (!same || open!.toCloser === true), fromNote),
@@ -353,6 +358,14 @@ async function holdOpen(task: Task, items: OwedItem[], closer: Closer, callerSid
     await updateTask(task.id, { phase: 'NEED_ACTION' }, { source: 'api', actorSid: callerSid, ifPhase: phaseRead, unasked: true });
   }
   log.task.info('close held open: the user still has items of it', { taskId: task.id, by, items: items.map((i) => i.source), changed, toCloser: byLead || fromNote, ...(fromNote ? { fromNote } : {}) });
+}
+
+/** What an open hold names, with the ids and the cards each item goes by. */
+function heldItemsOf(held: TaskOwed): OwedItem[] {
+  return held.items.map((text) => ({
+    source: 'held', text, ...(held.ids?.[text] ? { id: held.ids[text] } : {}), ...(held.places?.[text] ? { place: held.places[text] } : {}),
+    ...(held.asked?.[text] ? { asked: held.asked[text] } : {}), ...(held.threads?.[text] ? { threads: held.threads[text] } : {}),
+  }));
 }
 
 /** The hold with `toCloser` and `fromNote` set or cleared (a key never left as undefined in the store). */
@@ -388,7 +401,7 @@ export async function admitSessionClose(
       ? { reason: 'The task was closed by a caller Walnut could not identify', by: 'unknown' }
       : { reason: 'The user closed the task', by: 'human', host: 'local' as const };
     return held
-      ? { ok: true, settle: { taskId: t!.id, items: held.items.map((text) => ({ source: 'held', text })), ...writer, person: true } }
+      ? { ok: true, settle: { taskId: t!.id, items: heldItemsOf(held), ...writer, person: true } }
       : { ok: true };
   }
   // What its hold still lists of letters and Board choices that are over is no longer his (hold-places.ts).

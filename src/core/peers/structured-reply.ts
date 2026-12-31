@@ -154,6 +154,8 @@ export interface TaskOwed {
   places?: Record<string, HeldPlace>;
   /** The decision of a card elsewhere an item stands for: it ends with his answer there, and his words in its box are that answer (sessions/hold-box.ts). Ids alone: the task may not be told that card. */
   asked?: Record<string, HeldDecision>;
+  /** The cards that asked an item (`<node>/<thread>`): they go quiet with it (sessions/owed-waits.ts quietSettledThreads). None on a hold an older Walnut wrote. */
+  threads?: Record<string, string[]>;
   /** The question of the task's report an item was, as it was asked: with its choices, once the hold asks it itself. */
   forms?: Record<string, AskForm>;
   /** The items that are over, and how each ended: no part of `items` any more. Every later hold and close keeps them. */

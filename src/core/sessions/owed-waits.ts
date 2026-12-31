@@ -109,9 +109,9 @@ export async function threadWaitItems(task: Pick<Task, 'id' | 'parent_task_id'>,
  * threads that asked it of him, stored as waiting on him, go quiet (pending: out of his sight, no
  * overdue clock). Read as a pointer while the task asked, they would ask him again the moment it
  * completed; the lead hears the completion and writes the thread's result. A thread is known by its
- * place or its decision's id: one the settle names by neither goes on asking. Never throws.
+ * place, its decision's id or the id of the task's question it points at: one the settle names by none goes on asking. Never throws.
  */
-export async function quietSettledThreads(taskId: string, settled: ReadonlyArray<{ id?: string; threads?: readonly string[] }>, by: `task:${string}` | 'human'): Promise<number> {
+export async function quietSettledThreads(taskId: string, settled: ReadonlyArray<{ id?: string; asked?: { id: string }; threads?: readonly string[] }>, by: `task:${string}` | 'human'): Promise<number> {
   if (!settled.length) return 0;
   let n = 0;
   try {
@@ -124,8 +124,9 @@ export async function quietSettledThreads(taskId: string, settled: ReadonlyArray
       for (const t of file?.threads ?? []) {
         const about = (t.tasks ?? []).includes(taskId) || t.askOwner?.task === taskId || t.opener?.ref === taskId;
         if (!asksDecision(t) || !about || keptDecisions(t).length > 1) continue;
-        const decision = itemDecision(t).decision;
-        if (!settled.some((s) => s.threads?.includes(`${node}/${t.id}`) || (!!decision && s.id === decision))) continue;
+        // Its own decision, or the task's question it points at (askOwner): a pointer is on no list of what the task waits for.
+        const decisions = [itemDecision(t).decision, t.askOwner?.task === taskId ? t.askOwner.decision : undefined].filter(Boolean);
+        if (!settled.some((s) => s.threads?.includes(`${node}/${t.id}`) || decisions.includes(s.id) || decisions.includes(s.asked?.id))) continue;
         // A state alone would leave the question waiting (org/undecided.ts): it says why it is over.
         await patchThread(node, t.id, { ...(t.state === 'needs' ? { state: 'pending' as const } : {}), ...(by === 'human' && t.state === 'needs' ? {} : { outdated: SETTLED_THERE }) }, by).then(() => { n++; }).catch(() => {});
       }
