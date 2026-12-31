@@ -179,8 +179,9 @@ root through `sudo`.
    (Kubernetes 1.25 or later).
 2. Build and push the images: `infra/kubernetes/task-pod/build.sh <registry>/walnut-task-pod:<tag>
    <name>=<checkout>[@<ref>]`. It also builds the host image, `<tag>-host`, for the controller's link.
-   Each repository goes in with all the history its checkout has, so git shares it with a task's copy at once and only
-   newer commits travel; `DEPTH=<n>` keeps the last n commits, and then every copy is a full one.
+   Each repository goes in with all its history (what a cut checkout lacks comes from its origin), so
+   git shares it with a task's copy at once and only newer commits travel. `DEPTH=<n>` keeps the last
+   n commits instead, and then git copies them in full for every task.
 3. Make the token on the leader's machine:
 
        umask 077; mkdir -p ~/.open-walnut/local/pods

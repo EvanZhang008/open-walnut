@@ -22,9 +22,15 @@ for r in "$@"; do
   # other branches stay out of the image).
   git init -q --bare -b main "$SEED/$name.git"
   git -C "$SEED/$name.git" fetch -q --no-tags --update-shallow ${DEPTH:+--depth "$DEPTH"} "file://$(cd "$dir" && pwd)" "$ref:refs/heads/main"
+  url="$(git -C "$dir" config --get remote.origin.url || true)"
+  # A checkout that is cut itself gets its older commits from its origin: git shares a whole
+  # repository with a task's copy, and copies a cut one in full.
+  if [ -z "${DEPTH:-}" ] && [ -s "$SEED/$name.git/shallow" ]; then
+    git -C "$SEED/$name.git" fetch -q --no-tags --unshallow "$url" $(cat "$SEED/$name.git/shallow") \
+      || echo "$name: its older commits could not be fetched from its origin; the image has what its checkout has" >&2
+  fi
   # Packed tightly once here: every new pod downloads and copies it (a third less for a long history).
   git -C "$SEED/$name.git" repack -adfq --depth=50 --window=100
-  url="$(git -C "$dir" config --get remote.origin.url || true)"
   url="$(printf '%s' "$url" | sed -E 's#^(https://)[^/@]*@#\1#')" # never a sign-in kept in the address
   case "$url" in https://*|ssh://*|*@*:*) printf '%s' "$url" > "$SEED/$name.origin" ;; esac
   [ -n "$PW" ] || PW="$(git -C "$SEED/$name.git" show main:bun.lock 2>/dev/null | grep -oE '"playwright-core@[0-9.]+' | head -1 | cut -d@ -f2 || true)"
