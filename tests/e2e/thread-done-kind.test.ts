@@ -13,6 +13,11 @@ import { mockLocalDaemonReader } from '../helpers/mock-local-daemon-reader.js'
 
 vi.mock('../../src/constants.js', () => createMockConstants('walnut-thread-done-kind'))
 vi.mock('../../src/core/daemon-file-reader.js', () => mockLocalDaemonReader())
+// 10 s after its start the server closes every card with nothing left for him, a done one too. That pass is
+// thread-sweep-layers.test.ts' subject; landing inside a case here it closed the card before the day did.
+vi.mock('../../src/core/org/thread-settle-run.js', async (real) => ({
+  ...await real<typeof import('../../src/core/org/thread-settle-run.js')>(), settleAllNodes: async () => 0,
+}))
 
 import { readThreads, writeThreadsFor } from '../../src/core/org/threads-store.js'
 import { drawDoneGroup, groupThreads } from '../../src/core/org/thread-groups.js'

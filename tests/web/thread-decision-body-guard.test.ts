@@ -305,7 +305,7 @@ describe('every decision is one box: its question, description, choices and own 
     // The one door every kind is drawn through (draw(), asserted above): its description and its boxes.
     const draw = body.slice(body.indexOf('const trimmed = '), body.indexOf('const choices = '))
     expect(draw).toMatch(/description && !repeatsTitle\(description, said\)/)
-    expect(draw).toMatch(/const parts = drawn && trimmed\(drawn\);/)
+    expect(draw).toMatch(/const parts = drawn && (?:trimmed\(drawn\)|\{[^;]*\.\.\.trimmed\(drawn\) \});/)
     expect(draw).toMatch(/boxes=\{parts \? boxesWithDecision\(boxes, parts, said\) : boxes\}/)
   })
   it('every surface that draws a card\'s boxes is found from the source and gives its decision its parts', () => {

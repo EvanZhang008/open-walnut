@@ -114,7 +114,7 @@ const TASK_UPDATE_MENU_OPEN_RUNS: Allowance = {
   EditableSessionTitle: 1, TaskQuickActions: 2,
   AdoptWorkerFlyout: 1, Chip: 2, DisclosureChevron: 9, Item: 2, KebabDateRow: 1, KebabGroup: 5, MenuHeading: 2, PanelCountRow: 1, PinMoreFlyout: 1,
   PinShortcutChoices: 1, PinTierButton: 2, QuoteInSessionItem: 1, ReleaseWorkerFlyout: 1, SegmentedControl: 1, SessionKebabSection: 1, SessionMenuOpen: 1,
-  TaskActionMenuItems: 2, TaskMenuRows: 1, TaskSnoozeRow: 1, TaskStatusMenuSection: 1, TaskSyncWarning: 1, TeamMenuItems: 1, ViewsBadge: 1, WalnutPickRow: 1,
+  TaskActionMenuItems: 2, TaskMenuRows: 1, TaskSnoozeRow: 1, TaskStatusMenuSection: 1, TaskSyncMenuRows: 1, TaskSyncWarning: 1, TeamMenuItems: 1, ViewsBadge: 1, WalnutPickRow: 1,
   WorkspaceMenuSection: 1,
 }
 /**

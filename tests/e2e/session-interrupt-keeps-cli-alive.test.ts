@@ -508,6 +508,8 @@ describe('turn stop keeps the CLI process alive', () => {
       handedBack.stop()
       expect(handedBack.frames.map((f) => f.data)).toEqual([{
         sessionId: sid, messageIds: [queuedId], messages: [expect.stringContaining('snapshot-clean-turn:queued behind the turn')],
+        // The words as they were sent, for the composer to take back whole (sessions/as-sent.ts).
+        asSent: ['snapshot-clean-turn:queued behind the turn'],
       }])
       expect(results.frames.map((f) => String(f.data?.result ?? ''))).not.toContain('queued behind the turn')
 

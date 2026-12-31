@@ -576,6 +576,7 @@ const BODY_CONTEXTS: Record<string, { reads: number; why: string }> = {
   'RouteShownContext.ts#1': { reads: 8, why: 'Home\'s shown signal, one object for the page\'s life: watched, never drawn for' },
   'TaskUndoContext.tsx#0': { reads: 1, why: 'the undoable task actions: a memo of callbacks that never change' },
   'TasksContext.tsx#2': { reads: 5, why: 'the task rows store, one object for the app\'s life: the body hears its own task from it' },
+  'file-open-host.ts#0': { reads: 1, why: 'the way a file opens beside the page around the panel: set by where it mounts, one callback for that page\'s life' },
   'notification-context.ts#1': { reads: 2, why: 'the notification actions, one object for the app\'s life; the toasts and the feed are another context, which the body does not read' },
   'phone-layer-scope.ts#0': { reads: 3, why: 'the phone layer the panel sits in: set by where it mounts (read by each layer it adds: its own, an open view, the chat over the Threads)' },
   'reply-thread-line.tsx#0': { reads: 1, why: 'the threads host of the page around the panel (an Org node\'s, a memo): changes with that node\'s own threads only' },
@@ -586,6 +587,7 @@ const BODY_CONTEXTS: Record<string, { reads: number; why: string }> = {
 /** The same for the chat history's body. */
 const HISTORY_CONTEXTS: Record<string, { reads: number; why: string }> = {
   'Navigation': { reads: 2, why: 'the router\'s navigator (useStableNavigate), one value for the router\'s life' },
+  'file-open-host.ts#0': { reads: 2, why: 'the way a file opens beside this chat, one callback for the panel\'s life (SessionPanel openFileHere): called on a click, never drawn for' },
   'RouteShownContext.ts#1': { reads: 2, why: 'Home\'s shown signal, one object for the page\'s life: watched, never drawn for' },
   'SessionCommentsContext.ts#0': { reads: 1, why: 'its own panel\'s comments (SessionPanel gives it, a memo)' },
   'SessionPinsContext.ts#0': { reads: 1, why: 'its own panel\'s pinned messages (SessionPanel gives it)' },
