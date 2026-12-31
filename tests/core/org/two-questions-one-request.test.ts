@@ -191,6 +191,9 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
         await joins(id, given, older!)
         // thread_update gives its choices whole, so with no detail they have none; a line can only name them.
         expect(await says(id)).toEqual([{ id: older, ask: AGAIN, says: given.words ?? 'The soil is warm in May.', options, details: door === 'a thread_update' && given.options ? [] : details, kind: given.kind ?? 'outward' }])
+        // The asking that stands says which it took the place of: the page then draws one decision, and names the pick once.
+        const askings = (await heads(id)).flatMap((h) => (h.replies ?? []).filter((r: Raw) => r.kind === 'ask') as Raw[]), stands = askings.find((r) => !r.acted)!
+        expect(askings.find((r) => r.name === stands.replaces)?.ask, 'the older asking is its earlier wording').toBe(WHEN)
         await press(id, drawn === 'the older' ? older! : newer, pick, 45)
         expect([await waits(id), await picked(id)], `choice ${k + 1}, pressed on ${drawn} wording`).toEqual([[], [[AGAIN, pick]]])
       }
@@ -222,7 +225,7 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
 
   // A question waits whatever state its card is in: his chat words on something else, or his Acknowledge of a reply, leave it with him.
   describe('a question that waits on a card not in needs', () => {
-    const PATH = 'Gravel or bark for the path?', PATHS = ['Gravel', 'Bark'], P = `${PATH} ${PATHS.join('/')}`
+    const WALK = 'Gravel or bark for the path?', WALKS = ['Gravel', 'Bark'], P = `${WALK} ${WALKS.join('/')}`
     const BEFORE: Record<string, (id: string) => Promise<unknown>> = {
       'two wait, he wrote of something else in the chat, and was answered': async (id) => {
         await op(id, 80, asks(DOOR, COLOURS, 'The paint is in.'))
@@ -237,9 +240,9 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
     }
     /** The write that asks, given the questions that wait, and what waits after it. */
     const ASKS: Record<string, [(ids: string[]) => Raw, (was: string[], ids: string[]) => string[]]> = {
-      'a new question': [() => asks(PATH, PATHS, 'The path is bare.'), (was) => [...was, P]],
-      'the same matter, by decision="same"': [() => ({ ...asks(PATH, PATHS, 'The path is bare.'), decision: 'same' }), (was) => (was.length === 1 ? [P] : [...was, P])],
-      'a new question with supersedes': [(ids) => ({ ...asks(PATH, PATHS, 'The path is bare.'), supersedes: [ids[0]] }), (was) => [...was.slice(1), P]],
+      'a new question': [() => asks(WALK, WALKS, 'The path is bare.'), (was) => [...was, P]],
+      'the same matter, by decision="same"': [() => ({ ...asks(WALK, WALKS, 'The path is bare.'), decision: 'same' }), (was) => (was.length === 1 ? [P] : [...was, P])],
+      'a new question with supersedes': [(ids) => ({ ...asks(WALK, WALKS, 'The path is bare.'), supersedes: [ids[0]] }), (was) => [...was.slice(1), P]],
     }
     const ids = async (id: string) => questionsOn(await read(id) as never).sort((a, b) => a.at.localeCompare(b.at)).map((r) => [r.askId!, `${r.ask} ${(r.options ?? []).join('/')}`] as const)
     it.each(Object.keys(BEFORE).flatMap((b) => Object.keys(ASKS).map((a) => [b, a] as const)))('%s, then %s: each that waited ends only where the write names it', async (before, how) => {

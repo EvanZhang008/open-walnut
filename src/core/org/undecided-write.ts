@@ -154,11 +154,11 @@ export function endOn(e: Edit, its: (r: ThreadReply) => boolean, end: (r: Thread
   if (own && e.t.state === 'needs') e.setThread({ state: 'working', options: undefined });
 }
 
-/** The questions left open on `t` that it asks a second time: of each decision, all but the card's own, else its newest asking. */
-function askedTwice(t: OrgThread): ThreadReply[] {
+/** The questions left open on `t` that it asks a second time (`over`), each with the asking that stands (`by`): of each decision, the card's own, else its newest. */
+function askedTwice(t: OrgThread): Array<{ over: ThreadReply; by: ThreadReply }> {
   const by = new Map<string, ThreadReply[]>();
   for (const r of repliesOn(t)) { const key = askStands(r, t) ? decisionOf(r, t) : undefined; if (key) by.set(key, [...(by.get(key) ?? []), r]); }
-  return [...by.values()].flatMap((rs) => { const kept = rs.find((r) => !r.undecided) ?? rs.reduce((a, r) => (r.filedAt >= a.filedAt ? r : a)); return rs.filter((r) => r !== kept && r.undecided); });
+  return [...by.values()].flatMap((rs) => { const kept = rs.find((r) => !r.undecided) ?? rs.reduce((a, r) => (r.filedAt >= a.filedAt ? r : a)); return rs.filter((r) => r !== kept && r.undecided).map((over) => ({ over, by: kept })); });
 }
 
 /** Two askings of one question word for word, with the same choices (ask-alike.ts). */
@@ -230,7 +230,17 @@ export function endDecided(live: readonly Edit[], before: ReadonlyMap<string, Or
     const was = before.get(e.t.id);
     if (o.points) endOn(e, (r) => !!r.undecided && ((!!was && o.points!(was, r)) || o.points!(e.t, r)), (r) => wasAsked(r, at));
     const twice = askedTwice(e.t);
-    if (twice.length) endOn(e, (r) => twice.some((x) => same(x, r)), (r) => wasAsked(r, at));
+    if (!twice.length) continue;
+    endOn(e, (r) => twice.some((x) => same(x.over, r)), (r) => wasAsked(r, at));
+    tookPlace(e, twice);
+  }
+}
+
+/** Each asking that stands says which one under the same message of the user it took the place of, as a question put otherwise does (ThreadReply.replaces): without it the page draws the two as two decisions, each with the one answer. */
+function tookPlace(e: Edit, twice: ReturnType<typeof askedTwice>): void {
+  for (const key of e.keys()) {
+    const head = e.head(key)!, replies = head.replies(), over = (r: ThreadReply) => twice.find((x) => same(x.by, r) && x.over.at < r.at && replies.some((y) => same(x.over, y)))?.over;
+    if (replies.some((r) => !r.replaces && over(r))) head.set({ replies: replies.map((r) => { const was = r.replaces ? undefined : over(r); return was ? { ...r, replaces: was.name } : r; }) });
   }
 }
 
