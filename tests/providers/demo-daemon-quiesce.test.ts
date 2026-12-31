@@ -14,6 +14,7 @@ import { daemonRuntimeText } from '../helpers/daemon-runtime-text.js'
 import { forEachBounded } from '../../src/providers/fs-find-core.js'
 import { LIST_READ_WINDOW } from '../../src/providers/daemon-session-state.js'
 import { compileExtracted, offPath } from '../helpers/extracted-free-names.js'
+import { propertiesOf } from '../helpers/source-calls.js'
 import { LEFTOVER_STOP_BUDGET_MS, createDaemonLeftoverGroup, hostBootTimeSec, leftoverOf, psGroupMembers, readPgidFile } from '../../src/providers/daemon-leftover-group.js'
 
 const ROOT = '/fixture/share/open-walnut-demo'
@@ -801,7 +802,7 @@ describe('offline host sweep and delivery in a fenced Demo', () => {
     const src = daemonText
     expect(src).toMatch(/fenced: (\(\) => |function \(\) \{ return )demoQuiesce\.fenced/)
     // `o`: a resend's options (a trigger fire again: dedupe by the line record, offline-host-core.ts).
-    expect(src).toMatch(/deliver: (function )?\(sid, text, messageId, o\)[\s\S]{0,300}?\bdeliverFromOfflineHost\(sid, text, messageId, o\)/)
+    expect(propertiesOf(src, 'deliver').filter((fn) => /\bdeliverFromOfflineHost\(sid, text, messageId, o\)/.test(fn))).toHaveLength(1)
     const body = extract(src, ['deliverFromOfflineHost'])
     const gate = body.indexOf('sessionStartGate.run(')
     const recheck = body.indexOf('if (demoQuiesce.fenced)', gate)
