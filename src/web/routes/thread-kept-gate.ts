@@ -16,35 +16,44 @@ type CallerRequest = Parameters<typeof callerSidOrOutside>[0]
 export type Lives = { node: string; thread: Pick<OrgThread, 'id' | 'tasks'> } | null | undefined
 
 /**
- * Whether the caller of `req`, writing as task `viewer` (the route's task), is kept from the thread that `lives` names: kept
- * from that task and from the task its session works for, so a task the thread was handed to reads it through the id Walnut
- * named to it (2026-12-31: a subtask named on a card moved to a private task was refused the call its note gave it).
+ * What a call does to a kept thread: `read` (a read, or a plain write it may make) or `take` (what would take or widen it:
+ * a merge either way, a split, a move, an Undo of those, tasks named on it).
  */
-export async function keptFromCaller(req: CallerRequest, viewer: string, lives: Lives): Promise<boolean> {
-  if (!lives || callerSidOrOutside(req) === undefined || !(await keptFromTask(viewer, lives.node, lives.thread))) return false
+export type KeptAsk = 'read' | 'take'
+
+/**
+ * Whether the caller of `req`, calling as task `viewer` (the route's task), is kept from the thread that `lives` names. A
+ * session counts as its own task, never as the id it types (main, 2026-12-31): a task named on the thread has it through any
+ * id Walnut gave it (ask-card-ended's moved cards); to `read`, the private task's own id named in the call still reads it,
+ * as task_get gives as much, but the id of a task it was handed to does not, for that hand-off was to that task only; to
+ * `take`, only its own task counts. A script with no session is judged by the task it names, as before.
+ */
+export async function keptFromCaller(req: CallerRequest, viewer: string, lives: Lives, ask: KeptAsk): Promise<boolean> {
+  if (!lives || callerSidOrOutside(req) === undefined) return false
   const own = await (await import('../../core/sessions/user-spoke.js')).callerTaskOf(callerSidHeader(req))
-  return !own || own === viewer || await keptFromTask(own, lives.node, lives.thread)
+  if (!own) return keptFromTask(viewer, lives.node, lives.thread)
+  if (!(await keptFromTask(own, lives.node, lives.thread))) return false
+  return !(ask === 'read' && viewer === lives.node)
 }
 
-/** Refused whole, quoting nothing of it: a call that would take or widen a thread kept from its caller. */
-export async function refuseKept(req: CallerRequest, viewer: string, lives: Lives, id: string): Promise<void> {
-  if (await keptFromCaller(req, viewer, lives)) throw new RouteError(403, 'kept_private', keptWords(id))
+/** Refused whole, quoting nothing of it: `ask` on a thread kept from its caller. */
+export async function refuseKept(req: CallerRequest, viewer: string, lives: Lives, id: string, ask: KeptAsk): Promise<void> {
+  if (await keptFromCaller(req, viewer, lives, ask)) throw new RouteError(403, 'kept_private', keptWords(id))
 }
 
-/** Each of `ids` as it lives for `viewer` (threadWhereItLives), refused when one is kept from the caller. */
+/** Each of `ids` as it lives for `viewer` (threadWhereItLives), refused when the caller may not take one. */
 export async function refuseKeptIds(req: CallerRequest, viewer: string, ids: ReadonlyArray<string | undefined>): Promise<void> {
-  for (const id of ids) if (id) await refuseKept(req, viewer, await threadWhereItLives(viewer, id), id)
+  for (const id of ids) if (id) await refuseKept(req, viewer, (await threadWhereItLives(viewer, id)) ?? await livesOnNode(viewer, id), id, 'take')
 }
 
 /** What a write the caller may make answers: `shown`, or, on a thread kept from it, the id and the one sentence beside `keep`. */
 export async function shownUnlessKept<T extends object>(req: CallerRequest, viewer: string, lives: Lives, id: string, shown: () => T | Promise<T>, keep: Record<string, unknown> = {}): Promise<T | Record<string, unknown>> {
-  if (!(await keptFromCaller(req, viewer, lives))) return shown()
+  if (!(await keptFromCaller(req, viewer, lives, 'read'))) return shown()
   return { task_id: viewer, thread: { id }, ...keep, kept_private: `Written. Thread ${id} is kept private by its task, so nothing of it is shown here.` }
 }
 
-/** Thread `id` as it lives on `node` (a door that found its node: thread-id-place.ts livesOn), none when that is `viewer`'s own. */
-export async function livesOnNode(viewer: string, node: string, id: string): Promise<Lives> {
-  if (node === viewer) return null
+/** Thread `id` as it lives on `node` (a door that found its node: thread-id-place.ts livesOn), the route's own node too: a session may name the private task's id. */
+export async function livesOnNode(node: string, id: string): Promise<Lives> {
   const { readThreads } = await import('../../core/org/threads-store.js')
   return { node, thread: (await readThreads(node)).threads.find((t) => t.id === id) ?? { id } }
 }

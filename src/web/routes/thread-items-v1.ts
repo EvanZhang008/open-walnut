@@ -155,7 +155,7 @@ threadItemsV1Router.post('/org/thread-items', route(async (req, res) => {
   const { by } = await callerOf(req)
   const stamps = stampsOf(b, id, by, new Date().toISOString())
   if (b.check === true) { refuseItems((await readThreads(node)).threads, stamps); res.json({ ok: true }); return }
-  const lives = await livesOnNode(task.id, node, id)
+  const lives = await livesOnNode(node, id)
   const thread = await writeItemStamps(node, stamps)
   log.task.info('org thread items set', { taskId: node, threadId: id, by, artifacts: stamps.artifacts === undefined ? undefined : stamps.artifacts?.length ?? 0, replies: stamps.replies?.length ?? 0, messages: stamps.messages?.length ?? 0 })
   // Set on a thread kept from this task: its id and the one sentence (thread-kept-gate.ts).

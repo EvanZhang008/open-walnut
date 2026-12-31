@@ -734,7 +734,7 @@ orgThreadsV1Router.get('/tasks/:id/threads/:thread', fromCopyOr(leaderOnly), rou
     const there = named ?? (named === null ? null : header(req, 'x-walnut-caller-sid') && !record ? await threadWhereItLives(task.id, id) : await elsewhereThread(task.id, id))
     // An agent asks for a thread of a task kept local from this one: it is told that, and nothing of the thread.
     // A task named on a thread handed to it reads it: the hand-off is the private task's own word.
-    await refuseKept(req, task.id, there, id)
+    await refuseKept(req, task.id, there, id, 'read')
     if (there) {
       const carries = view.carried.find((c) => c.thread.id === id)?.carries
       const one = { ...await poppedOne(there), ...(carries ? { carries } : {}) }
@@ -1177,7 +1177,7 @@ orgThreadsV1Router.patch('/tasks/:id/threads/:thread', leaderOnly, route(async (
   const writes = Object.keys(patch).length > 0 || !!snoozes || !!titles
   const there = named !== undefined && !mergeInto ? (writes ? named : null) : writes && !mergeInto ? await threadWhereItLives(task.id, id, !!(patch.reopen || patch.watch)) : null
   // A thread kept private by its task is not handed on by a task it is kept from: tasks= and add_tasks= are refused whole (thread-kept-gate.ts).
-  if (patch.tasks || patch.add_tasks) await refuseKept(req, task.id, there, id)
+  if (patch.tasks || patch.add_tasks) await refuseKept(req, task.id, there ?? await livesOnNode(task.id, id), id, 'take')
   // Kept by his page while Walnut was away: it never takes away what came after he pressed (core/org/held-press.ts).
   const late = by === 'human' && (patch.close || patch.snooze) && !patch.ack_answers && !patch.ack_replies ? pressedAt(b.pressed_ago) : undefined
   if (late) {
@@ -1313,7 +1313,7 @@ orgThreadsV1Router.post('/tasks/:id/threads/:thread/split', leaderOnly, route(as
   const id = named ? threadIdOf(req) : await threadNowOf(req, task.id)
   // Split where it lives, on any node (core/org/thread-id-place.ts livesOn); never a thread kept from this task, nor into one (thread-kept-gate.ts).
   const node = await livesOn(task.id, id, named)
-  await refuseKept(req, task.id, await livesOnNode(task.id, node, id), id)
+  await refuseKept(req, task.id, await livesOnNode(node, id), id, 'take')
   const message = str(b, 'message') ?? ''
   if (!THREAD_MESSAGE_ID_RE.test(message)) throw new RouteError(400, 'bad_request', 'message (a tm- id of this thread) is required')
   const mergeInto = await mergeIntoNow(node, str(b, 'merge_into'))
@@ -1356,7 +1356,7 @@ orgThreadsV1Router.post('/tasks/:id/threads/:thread/move', leaderOnly, route(asy
   const id = named ? threadIdOf(req) : await threadNowOf(req, task.id)
   // Moved from where it lives, on any node (core/org/thread-id-place.ts livesOn); never a thread kept from this task (thread-kept-gate.ts).
   const node = await livesOn(task.id, id, named)
-  await refuseKept(req, task.id, await livesOnNode(task.id, node, id), id)
+  await refuseKept(req, task.id, await livesOnNode(node, id), id, 'take')
   const to = (str(b, 'to') ?? '').trim()
   if (!to) throw new RouteError(400, 'bad_request', 'to (the node, a task in its team, a project or a VP\'s name) is required')
   const by = await writerOf(req)
@@ -1408,7 +1408,7 @@ orgThreadsV1Router.post('/tasks/:id/threads/:thread/undo', leaderOnly, route(asy
   if (!Number.isFinite(Date.parse(at))) throw new RouteError(400, 'bad_request', 'at must be the time of the change, as the thread list gives it (undoable).')
   const other = str(b, 'thread')
   // An Undo of a merge, split or move of a thread kept from this task, or with one, is refused as they are (thread-kept-gate.ts).
-  await refuseKept(req, task.id, await livesOnNode(task.id, named?.node ?? task.id, id), id)
+  await refuseKept(req, task.id, await livesOnNode(named?.node ?? task.id, id), id, 'take')
   await refuseKeptIds(req, task.id, [other])
   const { undoThreadChange } = await import('../../core/org/thread-change-undo.js')
   const out = await undoThreadChange(named?.node ?? task.id, id, { kind, at, ...(other ? { thread: other } : {}) }, await writerOf(req))

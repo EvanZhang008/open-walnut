@@ -133,11 +133,11 @@ describe('the tasks below a lead, one of them kept local', () => {
 
   /** Each thread op, and how its door is held to a thread kept from the caller: refused, the id alone, or why it names no such thread. */
   const DOORS: Record<string, 'refused' | 'id alone' | string> = {
-    thread_get: 'refused',
-    thread_update: 'id alone; tasks, add_tasks and a merge on either side refused',
+    thread_get: 'refused, also through the id of a task it was handed to; the private task\'s own id reads it',
+    thread_update: 'id alone; tasks, add_tasks and a merge on either side refused, whatever task id it names',
     thread_file: 'id alone',
-    thread_split: 'refused',
-    thread_move: 'refused',
+    thread_split: 'refused, whatever task id it names',
+    thread_move: 'refused, whatever task id it names',
     thread_list: 'a list leaves the kept rows out (the test above)',
     thread_create: 'its answer names nothing of them (createdAnswerFor, the test above)',
     thread_compact: 'its answer counts replies by thread id, no words of them',
@@ -202,6 +202,28 @@ describe('the tasks below a lead, one of them kept local', () => {
       const items = await asLead(request(app).post('/api/v1/org/thread-items').send({ node: lead, thread: q.id, artifacts: [{ kind: 'link', ref: 'https://example.com/lid' }] }))
       if (items.status === 200) expect([items.body.thread, leaks(JSON.stringify(items.body))]).toEqual([{ id: q.id }, []])
       else expect(leaks(JSON.stringify(items.body))).toEqual([])
+    })
+
+    it('as the lead, naming the private task\'s own id: it reads the thread, but may not take or widen it', async () => {
+      const read = await asLead(request(app).get(`/api/v1/tasks/${asks}/threads/${q.id}`))
+      expect([read.status, read.body.thread?.title]).toEqual([200, 'Which pond cover'])
+      for (const [how, go] of [
+        ['move', () => request(app).post(`/api/v1/tasks/${asks}/threads/${q.id}/move`).send({ to: lead })],
+        ['split', () => request(app).post(`/api/v1/tasks/${asks}/threads/${q.id}/split`).send({ message: 'tm-0000000ab001' })],
+        ['add_tasks', () => request(app).patch(`/api/v1/tasks/${asks}/threads/${q.id}`).send({ add_tasks: [lead] })],
+        ['merge into its own', () => request(app).patch(`/api/v1/tasks/${asks}/threads/${q.id}`).send({ merge_into: own.id, left_open: 'none' })],
+      ] as const) expect([how, ...told(await asLead(go()))]).toEqual([how, 403, 'kept_private', []])
+      expect((await poppedThreadsFor(lead)).find((t) => t.id === q.id)?.title).toBe('Which pond cover')
+    })
+
+    it('as the lead, naming a task it was handed to: neither read nor taken, for that hand-off was to that task only', async () => {
+      const helper = await task('Lid helper', asks)
+      const handed = await open(asks, 'Lid handed on')
+      await patchThread(asks, handed.id, { tasks: [helper] } as never, `task:${asks}` as never)
+      const read = await asLead(request(app).get(`/api/v1/tasks/${helper}/threads/${handed.id}`))
+      expect([read.status, JSON.stringify(read.body).includes('Lid handed on')]).toEqual([403, false])
+      const take = await asLead(request(app).patch(`/api/v1/tasks/${helper}/threads/${handed.id}`).send({ add_tasks: [lead] }))
+      expect([take.status, JSON.stringify(take.body).includes('Lid handed on')]).toEqual([403, false])
     })
 
     it('the holder of its id names no title to the agent; his page has it', async () => {
