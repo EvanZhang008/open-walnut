@@ -124,6 +124,7 @@ describe('Action needed covers every kind of ask', () => {
     const WEB_ONLY: Record<string, string> = {
       threadId: 'ask_threads: the web row draws that thread\'s card; the phone answers the same ask through this item, as before',
       also: 'said on the last line of `detail` too, which the phone shows whole',
+      since: 'what the web page tells the same words asked again by, on a card it still draws as answered (web/src/components/actions/ask-pages.ts)',
       left: 'read by the leads\' roll-up and the words of a status alone, in the server',
     }
     for (const f of Object.keys(WEB_ONLY)) expect(fields, `WEB_ONLY names ${f}, no longer an ActionItem field`).toContain(f)

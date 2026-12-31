@@ -115,7 +115,7 @@ export function askStamped(said: StatusReport, prev: StatusReport | null | undef
 /** What he did about the question the task's report asks (`prev`), read from its card, the chat of each session the task had, and its answers. What cannot be read is no answer. */
 export async function askFactsOf(task: Pick<Task, 'id' | 'session_id' | 'session_ids' | 'ask_answered' | 'asks_answered' | 'due_date'>, prev: StatusReport & { ask: string }): Promise<AskFacts> {
   const { answerFor, answersOf } = await import('./same-ask.js');
-  const { isCardOfAsk, repliedSinceAsk } = await import('./org/ask-threads.js');
+  const { isAskThread, isCardOfAsk, repliedSinceAsk } = await import('./org/ask-threads.js');
   const { cardsShowAsks, closedOnHisWord } = await import('./org/thread-report-ask.js');
   const { listSessionsForTasks } = await import('./session-tracker.js');
   const { decisionSinceOf } = await import('./sessions/user-spoke.js');
@@ -136,7 +136,7 @@ export async function askFactsOf(task: Pick<Task, 'id' | 'session_id' | 'session
     // A press on a card goes through his chat too: it says only what it answers, there (sessions/person-inputs.ts).
     inChat: spoke(false),
     // A card of something else that keeps the question's place shows it at times: its close is read as it is made (sessions/decision-twins.ts endsShown).
-    closed: shown && threads.some((t) => !!t.askThread && isCardOfAsk(t, prev.ask_id) && !t.movedTo && closedOnHisWord(t) && t.closed!.at > since),
+    closed: shown && threads.some((t) => isAskThread(t) && isCardOfAsk(t, prev.ask_id) && !t.movedTo && closedOnHisWord(t) && t.closed!.at > since),
     ...(given ? { forHim: given.byTitle || 'another task' } : {}),
   };
 }

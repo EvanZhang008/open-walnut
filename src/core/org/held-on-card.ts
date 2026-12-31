@@ -8,7 +8,7 @@
 import { ASK_OVER } from '../ask-decision.js';
 import { answerOn, whyThere } from './answered-there.js';
 import { certainAskId } from './ask-id-words.js';
-import { repliedSinceAsk } from './ask-threads.js';
+import { isAskThread, repliedSinceAsk } from './ask-threads.js';
 import { answeredBy } from './thread-picked.js';
 import { closedOnHisWord } from './thread-report-ask.js';
 import { namesAnother } from './same-question.js';
@@ -50,7 +50,7 @@ export function heldOnCards(read: readonly OrgThread[], made: readonly OrgThread
     if (held) {
       const said = saidTo(held.id, held.at);
       const end = said ? { at: said.at, by: 'human', note: ASK_OVER.card, said: saying(said) } : was?.closed ? undefined : closeEnds(t);
-      if (end) over.push({ id: held.id, ...end, ...(said ? {} : { closed: true as const }), place: t.askThread ? {} : { lent: was ?? t } });
+      if (end) over.push({ id: held.id, ...end, ...(said ? {} : { closed: true as const }), place: isAskThread(t) ? {} : { lent: was ?? t } });
     }
     const said = own && own !== held?.id ? saidTo(own, was!.needsAt ?? was!.createdAt) : undefined;
     if (said) over.push({ id: own!, at: said.at, by: 'human', note: whyThere(answerOn(t, was!.ask, { chose: said.text, at: said.at })), said: saying(said) });
