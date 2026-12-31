@@ -18,11 +18,13 @@ import { createMockConstants } from '../helpers/mock-constants.js'
 vi.mock('../../src/constants.js', () => createMockConstants('walnut-host-replica'))
 /** Where the shipped skills are served from: a deploy's stage dir, new with every deploy. */
 let stageDir = '/stage/one'
+/** The board skill's text (a test edits it). */
+let boardBody = 'board body'
 /** A skill with reference files, on disk (set by the tests that need one). */
 let refSkillDir = ''
 vi.mock('../../src/core/skill-store.js', () => ({
   listAllSkills: async () => [
-    { dirName: 'walnut-board', name: 'walnut-board', description: 'Keep a Board', location: `${stageDir}/dist/data/skills/walnut-board/SKILL.md`, content: '---\nname: walnut-board\n---\nboard body' },
+    { dirName: 'walnut-board', name: 'walnut-board', description: 'Keep a Board', location: `${stageDir}/dist/data/skills/walnut-board/SKILL.md`, content: `---\nname: walnut-board\n---\n${boardBody}` },
     { dirName: 'deploy', name: 'deploy', description: 'Ship it', location: '/home/me/.claude/skills/deploy/SKILL.md', content: '---\nname: deploy\n---\ndeploy body' },
     ...(refSkillDir ? [{ dirName: 'acme-tool', name: 'acme-tool', description: 'Run the tool', location: path.join(refSkillDir, 'SKILL.md'), content: '---\nname: acme-tool\n---\ntool body' }] : []),
   ],
@@ -284,6 +286,30 @@ describe('a round', () => {
     calls = []
     await syncHostReplica(target)
     expect(cmds()).toEqual(['replica.sync:notes', 'replica.sync:memory', 'replica.sync:skills'])
+  })
+
+  it('a round for one more host makes no skill into text again; a changed skill is, and goes', async () => {
+    await syncHostReplica(target)
+    const spy = vi.spyOn(JSON, 'stringify')
+    const made = () => spy.mock.calls.filter(([v]) => typeof (v as { dirName?: unknown } | null)?.dirName === 'string').length
+    try {
+      for (const hostKey of ['pod-1', 'pod-2', 'pod-3']) {
+        // It holds the skills already: it asks for none.
+        const held: ReplicaTarget = { hostKey, send: async () => ({ ok: true, need: [] }) }
+        const res = await syncHostReplica(held)
+        expect(res.find((r) => r.kind === 'skills')).toMatchObject({ action: 'synced' })
+      }
+      expect(made()).toBe(0)
+      boardBody = 'board body, changed'
+      calls = []
+      await syncHostReplica(target)
+      expect(made()).toBeGreaterThan(0)
+      const skill = read('skill_read', { dirName: 'walnut-board' }) as { ok: true; result: { skill: { content: string } } }
+      expect(skill.result.skill.content).toContain('board body, changed')
+    } finally {
+      spy.mockRestore()
+      boardBody = 'board body'
+    }
   })
 
   it('a new connection sends every manifest again; a failing host does not stop the other kinds', async () => {

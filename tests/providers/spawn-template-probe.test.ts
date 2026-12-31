@@ -19,7 +19,7 @@ vi.mock('../../src/core/config-manager.js', () => ({ getConfig: async () => ({})
 const launch = vi.hoisted(() => ({ choice: { mode: 'default', cli: 'default' } as Record<string, unknown> }))
 vi.mock('../../src/providers/claude-launch-mode.js', () => ({ resolveClaudeLaunchMode: async () => launch.choice }))
 
-const { pushHostSpawnTemplate, pushRoutineSpawnTemplate, _resetLaunchChoicesForTesting } = await import('../../src/providers/spawn-template.js')
+const { pushHostSpawnTemplate, pushRoutineSpawnTemplate, _resetLaunchChoicesForTesting, _templateBuildsForTesting } = await import('../../src/providers/spawn-template.js')
 
 const BASE_CAPS = ['replica-start-v1', 'clock-host-start-v1', 'implicit-mode-v1', 'hook-files-v1']
 
@@ -115,5 +115,30 @@ describe('the spawn templates are asked about before they are sent', () => {
     } finally {
       launch.choice = { mode: 'default', cli: 'default' }
     }
+  })
+
+  it('hosts share one build of the same template; what it is built from makes another', async () => {
+    const ask = (hostKey: string, unlessHash?: string) => {
+      const d = daemon(BASE_CAPS, () => ({ ok: true }))
+      return pushRoutineSpawnTemplate(d.host, { home: '/fixture/marina-shared', hostKey, unlessHash }).then((hash) => ({ hash: String(hash), sent: d.sent }))
+    }
+    const before = _templateBuildsForTesting()
+    const first = await ask('pod-0')
+    for (let i = 1; i < 40; i++) {
+      const again = await ask(`pod-${i}`, i % 2 ? first.hash : undefined)
+      expect(again.hash).toBe(first.hash)
+      expect(again.sent).toHaveLength(i % 2 ? 0 : 1)
+      if (!(i % 2)) expect({ ...(again.sent[0].template as object), builtAt: 0 }).toEqual({ ...(first.sent[0].template as object), builtAt: 0 })
+    }
+    expect(_templateBuildsForTesting()).toBe(before + 1)
+    expect((await ask('pod-1')).hash).toBe(first.hash)
+    process.env.WALNUT_AUTO_ALLOW_OPS = '0'
+    try {
+      expect((await ask('pod-1')).hash).not.toBe(first.hash)
+    } finally {
+      delete process.env.WALNUT_AUTO_ALLOW_OPS
+    }
+    expect((await ask('pod-1')).hash).toBe(first.hash)
+    expect(_templateBuildsForTesting()).toBe(before + 2)
   })
 })

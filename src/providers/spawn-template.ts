@@ -15,6 +15,7 @@
  * reaches the host's gateway socket, which the daemon sets in the spawn env.
  */
 
+import { createHash } from 'node:crypto'
 import type { ClaudeLaunchMode } from './claude-launch-mode.js'
 import type { AgentTools, EffortRules, SpawnSlot, SpawnTemplate } from './host-start-core.js'
 import { AUTO_SERVER_ONLY_AT } from '../core/sessions/auto-mode-check.js'
@@ -23,6 +24,7 @@ import { buildSessionSettings } from './claude-session-settings.js'
 import { HOOK_FILES_CAPABILITY, compactHookArgs } from './hook-files.js'
 import { needCapability, type CapabilityLink } from './daemon-capability-need.js'
 import { walnutApiEnvForSession } from '../lib/self-api-root.js'
+import { walnutCoordinationAllowRules } from './claude-walnut-allow.js'
 import {
   DEFAULT_SESSION_MODE, MODEL_EFFORT_FAMILY_DEFAULTS, MODEL_EFFORT_OVERRIDES, SESSION_EFFORT_IDS, SESSION_MODELS,
   SESSION_MODE_CLI_MAP, modelSupportsEffort, type SessionMode,
@@ -161,6 +163,39 @@ export function buildRoutineSpawnTemplate(i: Omit<SpawnTemplateInputs, 'cwd' | '
   return { ...buildHostSpawnTemplate({ ...i, cwd: '' }), ...hostRoutineModes(i.defaultMode), agents: {} }
 }
 
+/**
+ * The templates built last, by all they are built from. Every push of a host's triggers asks whether
+ * its template still stands, and with a hundred hosts linked that built 200 KB of text and parsed it
+ * again for each, for the same template (2026-12-31: a tenth of the server's work in a memory peak).
+ * The host itself says only what env a start gets there (walnutApiEnvForSession), so hosts share one.
+ */
+const keptTemplates = new Map<string, { template: Omit<SpawnTemplate, 'builtAt'>; hash: string }>()
+const KEPT_TEMPLATES = 16
+let templateBuilds = 0
+/** Tests: how many templates were built. */
+export const _templateBuildsForTesting = (): number => templateBuilds
+
+/** The template in the form it is pushed in, and its hash (all but the time it was built). */
+function keptTemplate(use: 'ask' | 'routine', i: SpawnTemplateInputs): { template: Omit<SpawnTemplate, 'builtAt'>; hash: string } {
+  const { hostKey, env = process.env, now: _now, ...rest } = i
+  // The allow rules follow the ops loaded and the approval settings: the one part no input names.
+  const from = createHash('sha256').update(JSON.stringify([use, rest, walnutApiEnvForSession(hostKey), env, walnutCoordinationAllowRules()])).digest('hex')
+  const held = keptTemplates.get(from)
+  keptTemplates.delete(from)
+  const built = held ?? buildForPush(use, i)
+  keptTemplates.set(from, built)
+  if (keptTemplates.size > KEPT_TEMPLATES) keptTemplates.delete(keptTemplates.keys().next().value!)
+  return built
+}
+
+function buildForPush(use: 'ask' | 'routine', i: SpawnTemplateInputs): { template: Omit<SpawnTemplate, 'builtAt'>; hash: string } {
+  templateBuilds++
+  const { builtAt: _at, ...template } = use === 'routine' ? buildRoutineSpawnTemplate(i) : buildHostSpawnTemplate(i)
+  // Long hook scripts ride strings of their own beside the settings (hook-files.ts); the hash covers that form.
+  template.argv = compactHookArgs(template.argv)
+  return { template, hash: createHash('sha256').update(JSON.stringify(template)).digest('hex').slice(0, 16) }
+}
+
 /** The last launch-mode choice a real read gave, per host and folder. */
 const lastRealLaunchChoice = new Map<string, ClaudeLaunchMode>()
 
@@ -233,22 +268,18 @@ export async function pushRoutineSpawnTemplate(
 ): Promise<string | null> {
   if (!host.hasCapability('replica-start-v1') || !host.hasCapability('clock-host-start-v1') || !host.hasCapability('implicit-mode-v1')) return null
   if (!takesHookFiles(host)) return null
-  const [{ getConfig }, { createHash }] = await Promise.all([import('../core/config-manager.js'), import('node:crypto')])
-  const config = await getConfig()
+  const { getConfig } = await import('../core/config-manager.js')
+  const config = await getConfig({ view: true })
   const choice = launchChoice(o.hostKey, '', await (await import('./claude-launch-mode.js')).resolveClaudeLaunchMode(o.hostKey, undefined, undefined))
   const defaultMode = choice.mode
-  const template = buildRoutineSpawnTemplate({
-    defaultMode, ...implicitMode(choice), home: o.home, hostKey: o.hostKey,
+  const { template, hash } = keptTemplate('routine', {
+    defaultMode, ...implicitMode(choice), home: o.home, hostKey: o.hostKey, cwd: '',
     streamPartialMessages: config.session?.stream_partial_messages, permissionPrompt: config.session?.permission_prompt,
     codexProviderGuard: config.session?.codex_provider_guard === true,
   })
-  // Long hook scripts ride strings of their own beside the settings (hook-files.ts); the hash covers that form.
-  template.argv = compactHookArgs(template.argv)
-  const { builtAt: _at, ...content } = template
-  const hash = createHash('sha256').update(JSON.stringify(content)).digest('hex').slice(0, 16)
   if (hash === o.unlessHash) return hash
   if (await daemonHoldsTemplate(host, o.home, 'routine', hash)) return hash
-  const reply = await host.send('leader.spawnTemplate', { home: o.home, template, use: 'routine', hash }, 15_000)
+  const reply = await host.send('leader.spawnTemplate', { home: o.home, template: { ...template, builtAt: Date.now() }, use: 'routine', hash }, 15_000)
   if (reply.ok !== true) throw new Error(String(reply.error ?? 'leader.spawnTemplate refused'))
   return hash
 }
@@ -267,24 +298,20 @@ export async function pushHostSpawnTemplate(
 ): Promise<false | { hash: string; sent: boolean }> {
   if (!host.hasCapability('replica-start-v1') || !host.hasCapability('implicit-mode-v1')) return false
   if (!takesHookFiles(host)) return false
-  const [{ getConfig }, { createHash }] = await Promise.all([import('../core/config-manager.js'), import('node:crypto')])
-  const config = await getConfig()
+  const { getConfig } = await import('../core/config-manager.js')
+  const config = await getConfig({ view: true })
   const choice = launchChoice(o.hostKey, o.cwd, await (await import('./claude-launch-mode.js')).resolveClaudeLaunchMode(o.hostKey, o.cwd, undefined))
   const defaultMode = choice.mode
-  const template = buildHostSpawnTemplate({
+  const { template, hash } = keptTemplate('ask', {
     defaultMode, ...(choice.mode === 'bypass' && o.bypassAllowed !== true ? { implicitModeCli: 'default' } : implicitMode(choice)),
     home: o.home, hostKey: o.hostKey, cwd: o.cwd, bypassAllowed: o.bypassAllowed,
     streamPartialMessages: config.session?.stream_partial_messages, permissionPrompt: config.session?.permission_prompt,
     codexProviderGuard: config.session?.codex_provider_guard === true,
     agents: await hostAgentTools(),
   })
-  // Long hook scripts ride strings of their own beside the settings (hook-files.ts); the hash covers that form.
-  template.argv = compactHookArgs(template.argv)
-  const { builtAt: _at, ...content } = template
-  const hash = createHash('sha256').update(JSON.stringify(content)).digest('hex').slice(0, 16)
   if (hash === o.unlessHash) return { hash, sent: false }
   if (await daemonHoldsTemplate(host, o.home, 'ask', hash)) return { hash, sent: false }
-  const reply = await host.send('leader.spawnTemplate', { home: o.home, template, hash }, 15_000)
+  const reply = await host.send('leader.spawnTemplate', { home: o.home, template: { ...template, builtAt: Date.now() }, hash }, 15_000)
   if (reply.ok !== true) throw new Error(String(reply.error ?? 'leader.spawnTemplate refused'))
   return { hash, sent: true }
 }

@@ -30,6 +30,7 @@
  */
 
 import fsp from 'node:fs/promises'
+import { isDeepStrictEqual } from 'node:util'
 import path from 'node:path'
 import crypto from 'node:crypto'
 import { WALNUT_HOME } from '../constants.js'
@@ -274,22 +275,43 @@ async function noteBody(key: string, root = notesRoot()): Promise<string | null>
   try { return await fsp.readFile(abs, 'utf8') } catch { return null }
 }
 
-/** Bodies of the JSON kinds, keyed: the exact objects the server's own routes answer with. */
-async function jsonBodies(kind: 'memory' | 'skills'): Promise<Map<string, string>> {
-  const out = new Map<string, string>()
-  if (kind === 'memory') {
-    const { readGlobalMemoryDoc, readUserMemoryDoc } = await import('../web/routes/memory.js')
-    const [global, user] = await Promise.all([readGlobalMemoryDoc().catch(() => null), readUserMemoryDoc().catch(() => null)])
-    if (global) out.set('global', JSON.stringify(global))
-    if (user) out.set('user', JSON.stringify(user))
-    return out
+/** Bodies of the JSON kinds, by key: the exact objects the server's own routes answer with, and the entry of each. */
+interface JsonKind { entries: ReplicaEntry[]; body: (k: string) => string | undefined }
+
+const jsonEntry = (k: string, body: string): ReplicaEntry => ({ k, h: sha12(body), n: Buffer.byteLength(body) })
+
+async function memoryDocs(): Promise<JsonKind> {
+  const { readGlobalMemoryDoc, readUserMemoryDoc } = await import('../web/routes/memory.js')
+  const [global, user] = await Promise.all([readGlobalMemoryDoc().catch(() => null), readUserMemoryDoc().catch(() => null)])
+  const bodies = new Map<string, string>()
+  if (global) bodies.set('global', JSON.stringify(global))
+  if (user) bodies.set('user', JSON.stringify(user))
+  return { entries: [...bodies].map(([k, body]) => jsonEntry(k, body)), body: (k) => bodies.get(k) }
+}
+
+/**
+ * Each skill's entry, kept while the skill stays the same: every target's round names all of them, and
+ * a skill is turned into text again only when it changed or a target asks for it. With a hundred hosts
+ * linked, each round made the 2 MB of all skills again for each host (2026-12-31: 750 times in ten minutes).
+ */
+const skillEntries = new Map<string, { skill: Record<string, unknown>; entry: ReplicaEntry }>()
+
+function skillDocs(all: ReadonlyArray<{ dirName: string; location?: string }>): JsonKind {
+  const skills = new Map<string, Record<string, unknown>>()
+  const entries: ReplicaEntry[] = []
+  for (const { location: _here, ...skill } of all) {
+    // `location` is this machine's file path, which means nothing on the host, and
+    // the shipped skills' changes with every deploy (they are served from its
+    // stage dir): kept, it resent those skills to every host after each deploy.
+    skills.set(skill.dirName, skill)
+    const held = skillEntries.get(skill.dirName)
+    const entry = held && isDeepStrictEqual(held.skill, skill) ? held.entry : jsonEntry(skill.dirName, JSON.stringify(skill))
+    // The newest object: its text is the one the skill list itself holds.
+    skillEntries.set(skill.dirName, { skill, entry })
+    entries.push(entry)
   }
-  const { listAllSkills } = await import('./skill-store.js')
-  // `location` is this machine's file path, which means nothing on the host, and
-  // the shipped skills' changes with every deploy (they are served from its
-  // stage dir): kept, it resent those skills to every host after each deploy.
-  for (const { location: _here, ...skill } of await listAllSkills()) out.set(skill.dirName, JSON.stringify(skill))
-  return out
+  for (const k of skillEntries.keys()) if (!skills.has(k)) skillEntries.delete(k)
+  return { entries, body: (k) => { const s = skills.get(k); return s && JSON.stringify(s) } }
 }
 
 export interface ReplicaTarget {
@@ -687,7 +709,7 @@ async function syncKind(target: ReplicaTarget, kind: ReplicaKind, keep: HostKeep
   }
   const askedBefore = asks.get(memoKey) ?? 0
   let entries: ReplicaEntry[]
-  let bodies: Map<string, string> | null = null
+  let docs: JsonKind | null = null
   let extras: Extras | null = null
   let kept: string[] = []
   let walkedAt: number | undefined
@@ -699,10 +721,10 @@ async function syncKind(target: ReplicaTarget, kind: ReplicaKind, keep: HostKeep
     kept = await keptFoldersFor(target)
     if (kept.length > 0) entries = entries.filter((e) => !leftOut(e.k, kept))
   } else {
-    bodies = await jsonBodies(kind)
-    entries = [...bodies].map(([k, body]) => ({ k, h: sha12(body), n: Buffer.byteLength(body) }))
-    // The rest of the memory dir and the skills' references, for every target alike.
     const skills = kind === 'skills' ? await (await import('./skill-store.js')).listAllSkills() : []
+    docs = kind === 'skills' ? skillDocs(skills) : await memoryDocs()
+    entries = [...docs.entries]
+    // The rest of the memory dir and the skills' references, for every target alike.
     extras = await replicaExtras(kind, skills)
     // A host's memory copy leaves a kept-local task's files out (replication/host-private.ts); the companion keeps them.
     entries.push(...(kind === 'memory' && !target.companion ? await memoryEntriesForHost(extras, target.hostKey) : extras.entries))
@@ -763,7 +785,7 @@ async function syncKind(target: ReplicaTarget, kind: ReplicaKind, keep: HostKeep
       batchBytes = 0
     }
     for (const k of need) {
-      const body = bodies ? bodies.get(k) ?? (extras ? await extras.body(k) : null) : await noteBody(k)
+      const body = docs ? docs.body(k) ?? (extras ? await extras.body(k) : null) : await noteBody(k)
       // Changed since the manifest: the next round sends the new one.
       if (body === null || sha12(body) !== wanted.get(k)) { skipped++; continue }
       const bytes = Buffer.byteLength(body)

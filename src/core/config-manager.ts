@@ -360,7 +360,7 @@ function copyOfMerged(doc: Record<string, unknown>, discovered: ReadonlyMap<stri
   return copyConfigDoc(kept.config, kept.plan);
 }
 
-/** Who reads the whole config, each read a copy of it: `configReadBy` on every `memory sample` line. */
+/** Who gets a copy of the config (a `view` copies nothing): `configReadBy` on every `memory sample` line. */
 const noteConfigRead = copyCallerCounter('configRead', 16, 2);
 
 /**
@@ -370,7 +370,7 @@ const noteConfigRead = copyCallerCounter('configRead', 16, 2);
  * frozen config shared with the others and copies nothing; a reader of `hosts` copied every host of it.
  */
 export async function getConfig(o: { view?: boolean } = {}): Promise<Config> {
-  noteConfigRead();
+  if (!o.view) noteConfigRead();
   if (isHostReplicaProgram()) return replicaConfig();
   try {
     const read = await readConfigDoc({ shared: true });
