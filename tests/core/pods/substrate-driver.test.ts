@@ -291,6 +291,20 @@ describe('the Substrate backend', () => {
     expect(f.calls).toHaveLength(4)
   })
 
+  // 2026-12-31: test pods stood still 8 to 20 at a time every 15 minutes, for a snapshot nobody reads.
+  it('never stops a test pod for a save, and still moves it off a machine that shuts down', async () => {
+    const test = 'pod-test-1'
+    const f = fake({ saveEveryMs: 15 * MIN, firstSaveMs: 10 * MIN })
+    f.workers.set('w2', 'WORKER_STATE_ACTIVE')
+    for (const [name, worker] of [[NAME, 'w1'], [test, 'w2']] as const) f.actors.set(name, { state: 'ACTOR_STATE_RUNNING', worker })
+    for (let i = 0; i < 4; i++) { f.clock.t += 15 * MIN; await f.driver.tick(); await f.settle() }
+    expect(f.calls.filter((c) => c.includes(NAME)).length).toBeGreaterThan(0)
+    expect(f.calls.filter((c) => c.includes(test))).toEqual([])
+    f.workers.set('w2', 'WORKER_STATE_DRAINING')
+    await f.driver.tick(); await f.settle()
+    expect(f.calls).toContain(`suspend actor ${test}`)
+  })
+
   it('does not stop a pod for a save right after it woke from a long sleep', async () => {
     const f = fake({ saveEveryMs: 60 * MIN })
     await f.driver.open(NAME, REQ); await f.settle()

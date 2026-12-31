@@ -166,6 +166,11 @@ export class MinuteCollector {
     else this.sticky.set(key, value)
   }
 
+  /** The gauges set by other modules, by key. */
+  gaugeKeys(): string[] {
+    return [...this.sticky.keys()]
+  }
+
   /**
    * Close the minute starting at `t`: the row, and the log kinds counted in it.
    * `extra` adds gauges the engine owns (restarts, shutdown cut-offs).

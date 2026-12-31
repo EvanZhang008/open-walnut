@@ -37,7 +37,7 @@
  *
  * Every run is logged here and in the host's own audit file, and counted on its grant.
  */
-import { noteHeldRead } from './host-answer-margin.js'
+import { answersLateOften, noteHeldRead } from './host-answer-margin.js'
 import { randomUUID } from 'node:crypto'
 import { armAwake, awakeBudgetLeftMs, setAwakeTimeout, type AwakeTimer } from '../../lib/awake-deadline.js'
 import { sleepLedgerNow, sleptBetween } from '../../lib/sleep-ledger.js'
@@ -56,7 +56,7 @@ import { killBypassRefusal } from './host-exec-kill.js'
 export { redact }
 import { GRANT_ID_RE, assertStillGranted, grantFor, isOwnHost, pinnedGrant } from './host-exec-grant.js'
 import { isDaemonDrainRefusal, markNeverTaken, neverTaken } from '../../providers/daemon-drain-resend.js'
-import { HostExecError, callRanOut, callerOf, hostAwayError, hostLostError, hostName, normHost, sayHostUpdating, targetHost, type Caller } from './host-exec-target.js'
+import { HostExecError, callRanOut, callerOf, hostAwayError, hostLostError, hostName, markOddLate, normHost, sayHostUpdating, targetHost, type Caller } from './host-exec-target.js'
 import { needCapability } from '../../providers/daemon-capability-need.js'
 import { getReconnectCause } from '../../providers/daemon-reconnect-cause.js'
 import { clause } from '../../utils/format.js'
@@ -433,7 +433,10 @@ export async function readJob(conn: HostLink, host: string, taskId: string, para
     await assertMayRead(taskId, host, params.jobId)
     return reply
   } catch (err) {
-    if (wait && callRanOut(err)) noteHeldRead(host, wait, sentAt, { ranOutAfterMs: timeoutMs })
+    if (wait && callRanOut(err)) {
+      noteHeldRead(host, wait, sentAt, { ranOutAfterMs: timeoutMs })
+      if (err instanceof HostExecError && err.data.answerLate === true && !answersLateOften(host)) markOddLate(err)
+    }
     throw err
   } finally {
     watch.off()

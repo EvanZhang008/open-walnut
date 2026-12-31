@@ -126,6 +126,11 @@ export function recurredNote(b: BriefInput, last: { at: number; value: number | 
   ].filter((l) => l !== '').join('\n')
 }
 
+/** To the task that works on an alarm whose host was removed. */
+export function hostGoneNote(def: Pick<AlarmDef, 'title'>, inst: AlarmInstanceState, host: string): string {
+  return `The alarm "${def.title}" (${inst.id}) is gone: ${host} was removed from Walnut's hosts, so nothing there is left to repair. Finish this task unless the cause can hit another host.`
+}
+
 /** The alarm is back to OK: the task decides whether its work is done. */
 export function recoveredNote(def: AlarmDef, inst: AlarmInstanceState, now: number): string {
   return [

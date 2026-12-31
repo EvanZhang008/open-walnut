@@ -12,7 +12,7 @@
  */
 import { execFile } from 'node:child_process'
 import type { DriverPod, PodDriver } from './driver.js'
-import { POD_NAME_RE, podNameFor, type OpenRequest, type PodState } from './protocol.js'
+import { isTestPod, POD_NAME_RE, podNameFor, type OpenRequest, type PodState } from './protocol.js'
 import type { WorkerNeed, Workers } from './substrate-workers.js'
 
 export interface SubstrateOptions {
@@ -343,6 +343,9 @@ export class SubstrateDriver implements PodDriver {
       const name = actor.metadata?.name ?? ''
       if (!still(actor)) continue
       const moving = leaving.has(actor.status?.workerAssignment?.worker?.name)
+      // One that is lost is made anew, never brought back (core/pods/test-pods.ts), and each save stands its
+      // run still for seconds. A sleep keeps it, and so does the move off a machine that shuts down.
+      if (!moving && isTestPod(name)) continue
       // Not known: this program just started. Soon, since it may never have been saved.
       if (!this.saveDue.has(name)) this.saveDue.set(name, this.now() + this.o.firstSaveMs)
       if (!moving && this.now() < this.saveDue.get(name)!) continue

@@ -19,6 +19,7 @@ import { fillPattern, MINUTE_MS } from './evaluate.js'
 import { effectiveOverride, FIX_TASKS_PER_DAY, HealthMonitor, INVESTIGATION_FIX_TASKS_PER_DAY, overrideHolds, type FixMode } from './engine.js'
 import { setGaugeSink } from './gauges.js'
 import { HealthStore } from './store.js'
+import { goneHosts } from './gone-hosts.js'
 import { setBlindMetrics } from '../watch-guard/blind-metrics.js'
 import { loopFailed, watchLoop, type WatchLoop } from '../watch-guard/loops.js'
 import { LOG_ALARM_TITLE } from './log-alarms.js'
@@ -118,6 +119,7 @@ export async function startHealthMonitor(opts: StartOptions): Promise<HealthMoni
     fixMode,
     autoFix: async (id, labels) => (actionsOn ? runAutoFix(id, dataDir, labels) : { ok: false, detail: 'actions are off on an isolated server' }),
     openFixTask,
+    goneHosts,
     machineStop: async () => (await import('../sessions/machine-stop.js')).ownMachineStop(),
     isTaskOpen,
     taskState,

@@ -197,7 +197,8 @@ import { creditCurrentRead } from '../core/hosts/read-progress.js'
 import { LinkNamedGate } from './link-named-gate.js'
 import { linkFailureFields, linkFailureKind, markLinkFailure, markLinkSilent } from './link-failure.js'
 import { DoorOnlyHostError } from '../core/hosts/host-transports.js'
-import { countLinkLost, judgeHeldLoss, type HeldLinkLoss } from './link-lost-metric.js'
+import { countLinkLost, judgeHeldLoss, type HeldLinkLoss, type LinkLossNotCounted } from './link-lost-metric.js'
+import { linkEndOver } from '../core/hosts/planned-link-end.js'
 import { SocketBacklogs } from './link-backlog.js'
 import { SWAP_AHEAD_EVENT, waitsOutSleep } from './daemon-repeatable-commands.js'
 import { DRAIN_SWAP_WINDOW_MS, daemonSwapExpected, expectDaemonSwap, isDaemonDrainRefusal, paramsAfter, resendThroughSwap, waitHostLink, wakeHostLink } from './daemon-drain-resend.js'
@@ -2534,6 +2535,7 @@ export class DaemonConnection {
     const changed = this._connected !== value
     this._connected = value
     if (changed) { this._connectionEpoch++; this.linkNamed.reset() }
+    if (changed && value) linkEndOver(this.hostKey)
     // A Walnut whose data dir moved says so before anything else goes to this daemon (home-move.ts).
     if (changed) this.homeMoveGate = value ? this.declareHomeMoveFirst() : null
     // What went on the last connection's path says nothing about the next one (probe exemption).
@@ -10228,12 +10230,11 @@ export class DaemonConnection {
               }
             } catch {}
           }
-          log.session.warn('DaemonConnection: WebSocket closed', {
-            host: this.hostKey,
-            wsUrl: this._lastWsUrl,
-            localDaemonPidAlive,
-          })
-          this.handleConnectionLost()
+          const wsUrl = this._lastWsUrl
+          // A loss with a reason (link-lost-metric.ts) is no warning; one held for an update warns there when it was not the update's.
+          this.handleConnectionLost((planned) => log.session[planned ? 'info' : 'warn']('DaemonConnection: WebSocket closed', {
+            host: this.hostKey, wsUrl, localDaemonPidAlive, ...(planned ? { planned } : {}),
+          }))
         } else if (this.noSsh && this.ws === ws) {
           // The companion dropped the tunnel mid-handshake (its daemon died,
           // or it restarted): fail the hello now rather than after 30s.
@@ -10916,7 +10917,8 @@ export class DaemonConnection {
 
   // ── Private: Reconnection ──
 
-  private handleConnectionLost(): void {
+  /** `judged` hears why the loss was planned, or null for one nobody planned. */
+  private handleConnectionLost(judged?: (planned: LinkLossNotCounted | 'let-go' | null) => void): void {
     // Stop ping BEFORE the early return. When a second loss signal arrives on an
     // already-disconnected instance (ws 'close' after a stale-pong loss, or a
     // pingTimer that outlived its connection), returning with the timer alive
@@ -10944,7 +10946,7 @@ export class DaemonConnection {
     this.streams?.closeAll(`the link to ${this.hostKey} closed`)
 
     // Torn down on purpose: the loss is recorded above, and nothing re-dials it.
-    if (this._destroyed) return
+    if (this._destroyed) { judged?.('let-go'); return }
 
     // The health monitor's "host link keeps dropping" alarm: a close of this server's own stop is not counted.
     // Planned losses are logged and left out (link-lost-metric.ts): this server's stop, a daemon
@@ -10953,6 +10955,7 @@ export class DaemonConnection {
     if (this._heldLoss) { judgeHeldLoss(this.hostKey, this._heldLoss, null); this._heldLoss = null }
     const updatedBy = daemonUpdateUnderWay(this.daemonNamesKnownNow())
     const notCounted = countLinkLost(this.hostKey, { updatedBy, afterSignal: !this.provenSinceSignal() })
+    judged?.(notCounted)
     if (notCounted === 'held-for-update' && updatedBy) this._heldLoss = { by: updatedBy, instance: this._daemonInstanceId }
     const delayMs = this.redialsOften ? UPDATE_REDIAL_MS : DaemonConnection.RECONNECT_DELAY_MS
     log.session.info('DaemonConnection: connection lost, scheduling reconnect', {

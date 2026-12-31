@@ -16,6 +16,7 @@ import type { Request, Response } from 'express'
 import { createHash } from 'node:crypto'
 import { noteFinalAnswer, noteRuleRefusal, RULE_WARNS_PER_HOUR } from '../../core/hosts/repeat-answers.js'
 import { HOST_AWAY_CODES } from './host-unreachable-answer.js'
+import { isOddLate } from '../../core/hosts/host-exec-target.js'
 import { countBusyCall } from '../../core/hosts/busy-count.js'
 import { requestOrigin } from './request-origin.js'
 import { CALLER_KIND_HEADER } from '../../lib/cli-sender.js'
@@ -126,6 +127,7 @@ function requestPrint(body: unknown): string {
  *    hostLostError): the host's condition, not its caller's, so one warn per host and kind each clock
  *    hour, whoever asks and whatever was answered in between (hostConditionKey). A lost link is also
  *    counted by the host.link and host.down alarms; for a slow host this hourly line is the signal.
+ *    One held read of many that ran out (host-exec-target.ts isOddLate) is no such condition: info.
  *    2026-12-30: one host's link went slow and back several times under eleven callers polling jobs
  *    there; counted per caller and forgotten at each success, that was 36 warn lines in an hour and
  *    the log-spike alarm rang.
@@ -136,6 +138,7 @@ export function markHostRefusalRepeat(req: HostCallRequest, res: Response, err: 
   markRepeatJudged(res)
   if (typeof err.data.repeats === 'number') { markRepeatAnswerIf(res, err.data); return }
   if (HOST_AWAY_CODES.has(err.code)) {
+    if (isOddLate(err)) { markRepeatAnswer(res); return }
     if (noteFinalAnswer(hostConditionKey(req, err.data.answerLate === true ? 'late' : err.code)) > 0) markRepeatAnswer(res)
     return
   }

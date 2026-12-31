@@ -6,6 +6,7 @@
 import { DEFAULT_CONTROLLER_PORT, PodsError, type PodsErrorCode, type PodsStatus, type FileUrlRequest, type PodView, type SaveUrl, type SaveUrlRequest } from '../../pods/protocol.js'
 import type { PodBackendConfig } from './types.js'
 import { DEFAULT_IDLE_SLEEP_MIN, podTokenFile } from './config.js'
+import { planLinkEnd } from '../hosts/planned-link-end.js'
 
 const CALL_MS = 20_000
 
@@ -65,17 +66,25 @@ export function podsClient(b: PodBackendConfig): PodsClient {
     const e = parsed as { error?: string; code?: PodsErrorCode }
     throw new PodsError(answer.status, e.code ?? 'cluster', e.error ?? `The pod controller answered ${answer.status}`)
   }
+  /** A call that stops the pod: its link goes with it, as planned. Not when the controller refused; with no answer it may be stopping. */
+  const stops = async <T>(name: string, asked: () => Promise<T>): Promise<T> => {
+    const undo = planLinkEnd(name)
+    try { return await asked() } catch (err) {
+      if (!(err instanceof ControllerAwayError)) undo()
+      throw err
+    }
+  }
   const at = (name: string, what: string) => `/v1/pods/${encodeURIComponent(name)}/${what}`
   return {
     // The controller goes by the same minutes while this machine is away.
     status: () => call('GET', `/v1/pods?idle=${b.idle_sleep_minutes ?? DEFAULT_IDLE_SLEEP_MIN}`),
     open: (name, req) => call('POST', at(name, 'open'), req),
-    sleep: (name) => call('POST', at(name, 'sleep'), {}),
+    sleep: (name) => stops(name, () => call('POST', at(name, 'sleep'), {})),
     wake: (name) => call('POST', at(name, 'wake'), {}),
     recover: (name) => call('POST', at(name, 'recover'), {}),
-    setAside: (name) => call('POST', at(name, 'set-aside'), { confirm: name }),
+    setAside: (name) => stops(name, () => call('POST', at(name, 'set-aside'), { confirm: name })),
     saveUrl: (name, req) => call('POST', at(name, 'save-url'), req),
     fileUrl: (sha256, req) => call('POST', `/v1/files/${encodeURIComponent(sha256)}/url`, req),
-    close: async (name) => { await call('POST', at(name, 'close'), { confirm: name }) },
+    close: async (name) => { await stops(name, () => call('POST', at(name, 'close'), { confirm: name })) },
   }
 }

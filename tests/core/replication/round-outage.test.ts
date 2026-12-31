@@ -95,6 +95,10 @@ describe('targetNoAnswer', () => {
     'the host server did not answer within 60s',
     'the host server did not answer within 500 ms',
     'Host network: the Walnut server on clouddev did not answer in time',
+    // 2026-12-31: a slow link's streams, one warn per kind per round (38 in an hour).
+    'no answer from the follower within 60s',
+    'no answer from the follower within 20s; the link was still hearing frames (last 2s ago)',
+    'no answer from the follower within 17s; the link had heard nothing for 15s',
   ])('a target that did not answer in time: %s', (error) => {
     expect(targetNoAnswer(error)).toBe(true)
     expect(targetUnreachable(error)).toBe(false)
@@ -123,15 +127,22 @@ describe('targetNoAnswer', () => {
   // The class guard: a new deadline wording in a transport the rounds use must join the list, or
   // its rounds write a warn per round again during the next network outage.
   it('every deadline error the round transports write reads as a no-answer', () => {
-    const transports = ['src/providers/daemon-connection.ts', 'src/core/host-server/request-over.ts', 'src/lib/awake-deadline.ts', 'src/providers/stream-lane.ts']
+    const streams = fs.readFileSync(path.join(ROOT, 'src/lib/link-stream.ts'), 'utf8')
+    const peers = [.../export type StreamPeer = ([^\n]+)/.exec(streams)![1]!.matchAll(/'(\w+)'/g)].map((m) => `the ${m[1]}`)
+    expect(peers).toContain('the companion')
+    const FAR_SIDES = [...peers, 'port 443 on the host', 'the terminal on the host']
+    const transports = ['src/providers/daemon-connection.ts', 'src/core/host-server/request-over.ts', 'src/lib/awake-deadline.ts', 'src/providers/stream-lane.ts', 'src/lib/link-stream.ts']
     // Any quote: a plain string is a member of the class as much as a template.
-    const deadline = /new (?:Error|DOMException)\((['"`])((?:(?!\1).)*?(?:timeout|timed out|did not answer|closed before)(?:(?!\1).)*)\1/g
+    const deadline = /new (?:\w*Error|DOMException)\((['"`])((?:(?!\1).)*?(?:timeout|timed out|did not answer|no answer|closed before)(?:(?!\1).)*)\1/g
     const found: string[] = []
     for (const rel of transports) {
       for (const m of fs.readFileSync(path.join(ROOT, rel), 'utf8').matchAll(deadline)) {
-        const sample = m[2]!.replace(/\$\{trace\}/g, '').replace(/\$\{[^}]+\}/g, '7')
-        found.push(sample)
-        expect(targetNoAnswer(sample), `${rel}: "${m[2]}" is a deadline: add it to NO_ANSWER_SIGNATURES`).toBe(true)
+        const said = m[2]!.replace(/\$\{what\}/g, 'WHAT').replace(/\$\{(?:trace|heardNote\(heard\))\}/g, '').replace(/\$\{[^}]+\}/g, '7')
+        // `what`: every far side a stream is opened to, as its callers name it.
+        for (const sample of said.includes('WHAT') ? FAR_SIDES.map((w) => said.replace('WHAT', w)) : [said]) {
+          found.push(sample)
+          expect(targetNoAnswer(sample), `${rel}: "${sample}" is a deadline: add it to NO_ANSWER_SIGNATURES`).toBe(true)
+        }
       }
     }
     expect(found.length).toBeGreaterThanOrEqual(8)
@@ -212,6 +223,21 @@ describe('noteRoundFailure / noteRoundReached', () => {
     expect(lines.map((l) => [l.level, l.message])).toEqual([
       ['warn', 'cloud ingest: push failed'], ['info', 'cloud ingest: a target answers in time again'], ['warn', 'cloud ingest: push failed'],
     ])
+  })
+
+  // 2026-12-31: a host on a slow Wi-Fi answered one kind's round and not the next, 22 warns an hour.
+  it('a target that answers some rounds and not others warns once an hour, not once per miss', () => {
+    const { lines, log } = recorder()
+    const slow = 'no answer from the follower within 20s; the link was still hearing frames (last 0s ago)'
+    for (let min = 0; min < 120; min += 3) {
+      noteRoundFailure(log, 'copies', 'host:a', slow, { kind: 'boards' }, { now: min * 60_000 })
+      noteRoundReached(log, 'copies', 'host:a', { now: (min + 1) * 60_000 })
+    }
+    expect(lines.filter((l) => l.level === 'warn').map((l) => l.message)).toEqual(['copies: round failed', 'copies: round failed'])
+    // Another target's first miss still warns, and so does a fault here.
+    noteRoundFailure(log, 'copies', 'host:b', slow, {}, { now: 121 * 60_000 })
+    noteRoundFailure(log, 'copies', 'host:a', 'HTTP 500', {}, { now: 121 * 60_000 })
+    expect(lines.filter((l) => l.level === 'warn')).toHaveLength(4)
   })
 
   it('a no-answer that lasts warns again once an hour, and never hides a fault or an outage on the same target', () => {

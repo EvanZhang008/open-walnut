@@ -196,6 +196,8 @@ export interface EngineDeps {
   openFixTask: (input: FixTaskInput) => Promise<{ taskId: string; started: boolean }>
   /** The fault that stopped this machine's sessions, while one is open (sessions/machine-stop.ts), and the task that has it. */
   machineStop?: () => Promise<{ taskId?: string; since: number } | null>
+  /** Of these hosts, the ones removed from the settings for good (gone-hosts.ts): their alarms end. Left out: none ever is. */
+  goneHosts?: (names: readonly string[]) => Promise<ReadonlySet<string>>
   isTaskOpen: (taskId: string) => Promise<boolean>
   /** Open, closed (with when) or gone: how an owner task is read. Left out: read through isTaskOpen, never gone. */
   taskState?: (taskId: string) => Promise<TaskState>

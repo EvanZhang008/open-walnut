@@ -23,6 +23,7 @@ import { HOST_BUSY_METRIC } from '../hosts/busy-count.js'
 import { HOST_SHELL_BROKEN_METRIC } from '../hosts/shell-broken-count.js'
 import { LINKS_CUT_METRIC } from '../hosts/links-cut-count.js'
 import { POD_WAIT_METRIC } from '../pods/pod-wait-metric.js'
+import { LOST_IN_UPDATE_LOG_LINE } from '../../providers/link-lost-metric.js'
 
 /**
  * The stalls the event-loop monitor logs. The probe line is the event the two stall
@@ -86,7 +87,7 @@ export const BUILTIN_ALARMS: readonly AlarmDef[] = [
     description: 'How often the link to a host is lost in an hour. A few a day is a network; this many is a bug or a broken route.',
     metric: 'host.link.lost{host=*}', kind: 'counter', stat: 'sum', periodMin: 60, comparison: '>', threshold: 6,
     evaluationPeriods: 2, datapointsToAlarm: 2, missing: 'notBreaching',
-    unit: 'per hour', action: { autoFix: 'host-reconnect', then: 'fix-task', graceMin: 60 },
+    unit: 'per hour', action: { autoFix: 'host-reconnect', then: 'fix-task', graceMin: 60 }, logLines: [signatureKey('session', LOST_IN_UPDATE_LOG_LINE)],
   },
   {
     // The losses host.link leaves out ('after-signal'): 2026-12-23, nine sleeps in 90 minutes, no alarm.

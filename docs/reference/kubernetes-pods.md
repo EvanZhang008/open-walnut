@@ -101,6 +101,15 @@ it as soon as it is up; it is not dialled before, since a dial to a machine that
 Until the link is there the cluster is asked again every 15 seconds: a pod that slept again, crashed or went
 meanwhile is woken or made again at once, never dialled to the end of the wait.
 
+### What a pod that goes does to the health alarms
+
+Walnut stops pods all day, so a stop is never a fault. The calls that stop one (`sleep`, `setAside`,
+`close` in `src/core/pods/client.ts`) say so first (`src/core/hosts/planned-link-end.ts`): the link that
+drops with the pod is logged at info with `planned: "ending"` and stays out of "Host link keeps dropping".
+A link that drops with no such call, on an awake pod, warns and counts as on any host. When a pod's host row
+is gone, every alarm and gauge that names it goes within a minute
+(`src/core/health-monitor/gone-hosts.ts`); a pod asleep keeps its row and its alarms.
+
 ### Shared memory
 
 A container's own `/dev/shm` is 64 MB, and Chromium keeps the pictures of a page there: started without
@@ -404,7 +413,8 @@ its own controller, caps and price, and `{ id: substrate, host: k8s-pods-substra
 
 What `src/pods/substrate-driver.ts` adds to Substrate, which never saves an actor by itself:
 
-- every awake pod is saved each `saveEveryMinutes`, a new one after 10 (its setup is over by then). A save is a suspend and a
+- every awake task pod is saved each `saveEveryMinutes`, a new one after 10 (its setup is over by then);
+  never a test pod, which is made anew when it is lost. A save is a suspend and a
   resume: the pod stands still while its snapshot is written to the machine's disk, and its
   connections drop, so its host reconnects after each one. The upload goes on behind it
   (`--snapshot-upload-delay` in `eks.patch`). A sleep is a save too, so `idle_sleep_minutes` is short.

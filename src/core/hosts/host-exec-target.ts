@@ -81,6 +81,14 @@ export function callRanOut(err: unknown): boolean {
   return err instanceof HostExecError && ranOutCalls.has(err)
 }
 
+/** Held reads that ran out on a linked host whose others come back in time (host-answer-margin.ts answersLateOften). */
+const oddLates = new WeakSet<object>()
+export function markOddLate(err: HostExecError): void { oddLates.add(err) }
+/** One late answer among many in time: asked again and answered, so the request log keeps it at info. */
+export function isOddLate(err: unknown): boolean {
+  return typeof err === 'object' && err !== null && oddLates.has(err)
+}
+
 export interface Caller { sid: string; taskId: string; taskTitle: string; host: string }
 
 export function normHost(h: string | undefined | null): string {

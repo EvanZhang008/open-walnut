@@ -30,7 +30,8 @@ import {
 } from './log-alarms.js'
 import { HealthStore, MEMORY_MINUTES, pruneLogHours, type LogHoursFile, type StateFile } from './store.js'
 import type { AlarmActionRecord, AlarmDef, AlarmInstanceState, AlarmOverride, AlarmState, EngineDeps, MinuteRow, RouteAlarmResult } from './types.js'
-import { fixBrief, recoveredNote, type BriefInput } from './brief.js'
+import { fixBrief, hostGoneNote, recoveredNote, type BriefInput } from './brief.js'
+import { hostOfLabels } from './gone-hosts.js'
 import { FixTasks } from './fix-tasks.js'
 import { bootAfterReboot, bootOnSameBuild, plannedStopBefore, shutdownBailsSince, unplannedRestart } from './exit-trace.js'
 import { effectiveOverride, overrideHolds, ownerOf, patchOverride, type OverridePatch } from './overrides.js'
@@ -90,6 +91,8 @@ export class HealthMonitor {
   /** Auto-fixes running now, by alarm, and when each began. */
   private readonly autoFixing = new Map<string, number>()
   private saveChain: Promise<void> = Promise.resolve()
+  /** Hosts found removed, and when: rows of the last hours still name them. Null before the first look. */
+  private gone: Map<string, number> | null = null
   private beat: WatchLoop | null = null
   readonly now: () => number
 
@@ -251,6 +254,7 @@ export class HealthMonitor {
     for (const [id, inst] of Object.entries(this.state.alarms)) {
       if (inst.defId.startsWith('custom.') && !defs.some((d) => d.id === inst.defId)) delete this.state.alarms[id]
     }
+    await this.dropGoneHosts(defs, now)
     for (const def of defs) {
       for (const { id, key, labels } of this.instancesOf(def, index, now)) {
         const d = this.effectiveDef(def, id)
@@ -284,7 +288,7 @@ export class HealthMonitor {
       if (t < from) continue
       for (const k of Object.keys(row.v)) {
         const star = matchSeries(def.metric, k)
-        if (star) out.set(k, { id: `${def.id}${k.slice(parseSeriesKey(k).name.length)}`, key: k, labels: star })
+        if (star && !this.gone?.has(hostOfLabels(star) ?? '')) out.set(k, { id: `${def.id}${k.slice(parseSeriesKey(k).name.length)}`, key: k, labels: star })
       }
     }
     // Instances already known keep evaluating, so they can go back to OK.
@@ -294,6 +298,39 @@ export class HealthMonitor {
       if (!out.has(key)) out.set(key, { id: inst.id, key, labels: inst.labels })
     }
     return [...out.values()]
+  }
+
+  /** The alarms and gauges of a host removed for good end with it (gone-hosts.ts). */
+  private async dropGoneHosts(defs: readonly AlarmDef[], now: number): Promise<void> {
+    if (!this.deps.goneHosts) return
+    const named = new Set<string>()
+    const add = (labels: Record<string, string> | undefined): void => { const h = hostOfLabels(labels); if (h) named.add(h) }
+    for (const inst of Object.values(this.state.alarms)) add(inst.labels)
+    for (const k of this.deps.collector.gaugeKeys()) add(parseSeriesKey(k).labels)
+    // Named by a row and by nothing else: its alarm went before (in an earlier tick, or before this
+    // server started), and must not come back from the row.
+    for (const k of new Set((this.gone ? this.rows.slice(-1) : this.rows).flatMap((r) => Object.keys(r.v)))) add(parseSeriesKey(k).labels)
+    // No row names one any more after MEMORY_MINUTES.
+    const known = this.gone ?? new Map<string, number>()
+    for (const [h, at] of known) if (now - at < MEMORY_MINUTES * MINUTE_MS) named.add(h)
+    const gone = this.gone = new Map([...await this.deps.goneHosts([...named])].map((h) => [h, known.get(h) ?? now]))
+    if (!gone.size) return
+    const isGone = (labels: Record<string, string> | undefined): boolean => gone.has(hostOfLabels(labels) ?? '')
+    for (const k of this.deps.collector.gaugeKeys()) if (isGone(parseSeriesKey(k).labels)) this.deps.collector.setGauge(k, null)
+    const dropped = Object.values(this.state.alarms).filter((inst) => isGone(inst.labels))
+    for (const inst of dropped) {
+      delete this.state.alarms[inst.id]
+      if (inst.state === 'OK') continue
+      if (inst.actions.some((a) => a.kind === 'notify')) this.deps.recover?.(inst.id)
+      const works = inst.actions.find((a) => a.kind === 'fix-task' && a.ok && a.started && a.taskId === inst.fixTaskId)
+      const def = defs.find((d) => d.id === inst.defId)
+      if (!works?.taskId || !def) continue
+      void this.deps.tellTask({ taskId: works.taskId, text: hostGoneNote(def, inst, hostOfLabels(inst.labels)!), start: false })
+        .catch((err) => log.obs.warn('health monitor: removed host not told', { alarm: inst.id, error: String(err) }))
+    }
+    if (!dropped.length) return
+    log.obs.info('health monitor: alarms of removed hosts dropped', { alarms: dropped.length, standing: dropped.filter((i) => i.state !== 'OK').map((i) => i.id).slice(0, 20) })
+    this.deps.onChange?.()
   }
 
   private async evaluateLogs(now: number): Promise<void> {

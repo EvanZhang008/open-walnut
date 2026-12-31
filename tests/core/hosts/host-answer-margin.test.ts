@@ -9,7 +9,7 @@
 import { describe, it, expect, afterEach } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
-import { answerMarginMs, noteAnswerLag, noteHeldRead, resetAnswerMarginsForTest } from '../../../src/core/hosts/host-answer-margin.js'
+import { answerMarginMs, answersLateOften, noteAnswerLag, noteHeldRead, resetAnswerMarginsForTest } from '../../../src/core/hosts/host-answer-margin.js'
 
 afterEach(() => resetAnswerMarginsForTest())
 
@@ -38,6 +38,21 @@ describe('answerMarginMs', () => {
     expect(answerMarginMs('clouddev', 30_000)).toBe(6_500)
     for (let i = 0; i < 20; i++) noteAnswerLag('clouddev', 100)
     expect(answerMarginMs('clouddev', 30_000)).toBe(2_000)
+  })
+})
+
+describe('answersLateOften', () => {
+  const read = (host: string, late: boolean) => noteHeldRead(host, 10_000, 0, late ? { ranOutAfterMs: 12_000 } : { held: true }, 10_100)
+  it('one or two of the last twenty reads that ran out is a loaded machine\'s tail; three is a host that answers late', () => {
+    for (let i = 0; i < 40; i++) read('box', i % 10 === 0)
+    expect(answersLateOften('box')).toBe(false)
+    read('box', true)
+    expect(answersLateOften('box')).toBe(false)
+    read('box', true)
+    expect(answersLateOften('box')).toBe(true)
+    expect(answersLateOften('other')).toBe(false)
+    for (let i = 0; i < 20; i++) read('box', false)
+    expect(answersLateOften('box')).toBe(false)
   })
 })
 

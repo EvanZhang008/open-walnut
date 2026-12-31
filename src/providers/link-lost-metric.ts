@@ -12,6 +12,8 @@
  *     recheck after a signal found it gone). The cause is the Mac's sleep or network loss, not the
  *     host. Counted once for the machine instead, under `host.links_cut`
  *     (core/hosts/links-cut-count.ts), so repeated sleeps can still raise an alarm.
+ *   - 'ending': this Walnut is stopping or deleting that machine itself (a pod put to sleep or closed,
+ *     core/hosts/planned-link-end.ts), and the link goes down with it.
  *   - the daemon was replaced: an update swaps the daemon process, and it can be started under
  *     another name of the same host (its SSH name). A loss while any name of the daemon holds an update claim
  *     (daemon-update-claim.ts) is held, not counted ('held-for-update'), and judged when the link is
@@ -22,12 +24,15 @@
 import { count } from '../core/observability/metrics.js'
 import { isServerStopping } from '../core/server-stopping.js'
 import { ONE_CUT_MS, noteLinksCut } from '../core/hosts/links-cut-count.js'
+import { linkEndPlanned } from '../core/hosts/planned-link-end.js'
 import { log } from '../logging/index.js'
 import { hostWokeWithin } from './daemon-reconnect-cause.js'
 
 export const LINK_LOST_METRIC = 'host.link.lost'
+/** The warn of a loss held for an update that was not the update's. */
+export const LOST_IN_UPDATE_LOG_LINE = 'host link lost during an update that did not replace its Walnut server'
 
-export type LinkLossNotCounted = 'server-stopping' | 'after-signal' | 'held-for-update'
+export type LinkLossNotCounted = 'server-stopping' | 'ending' | 'after-signal' | 'held-for-update'
 
 /** What the link knew when it was lost. */
 export interface LinkLossFacts {
@@ -48,6 +53,7 @@ export interface HeldLinkLoss {
 /** Why a loss is not counted now, or null when it was counted. 'held-for-update': judgeHeldLoss decides later. */
 export function countLinkLost(host: string, facts: LinkLossFacts = {}): LinkLossNotCounted | null {
   if (isServerStopping()) return 'server-stopping'
+  if (linkEndPlanned(host)) return 'ending'
   if (facts.afterSignal) {
     // Not this host's fault, and still told when it goes on and on (alarms host.asleep, host.network_flaps).
     void noteLinksCut(hostWokeWithin(ONE_CUT_MS)).catch((err) => log.session.warn('links cut count failed', { error: err instanceof Error ? err.message : String(err) }))
@@ -66,6 +72,10 @@ export function countLinkLost(host: string, facts: LinkLossFacts = {}): LinkLoss
  */
 export function judgeHeldLoss(host: string, held: HeldLinkLoss, now: string | null): boolean {
   if (held.instance !== null && now !== null && held.instance !== now) return true
-  if (!isServerStopping()) count(LINK_LOST_METRIC, 1, { host })
+  if (!isServerStopping() && !linkEndPlanned(host)) {
+    count(LINK_LOST_METRIC, 1, { host })
+    // The close itself was logged at info, as the update's: this is where a real loss warns.
+    log.session.warn(LOST_IN_UPDATE_LOG_LINE, { host, updatedBy: held.by })
+  }
   return false
 }

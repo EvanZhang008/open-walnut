@@ -23,7 +23,7 @@ import { BUILTIN_ALARMS, logLineOwners } from '../../../src/core/health-monitor/
 import { healthSeriesNamesOf, RESUME_MACHINE_METRIC } from '../../../src/core/health-monitor/collect.js'
 import { LINKS_CUT_METRIC } from '../../../src/core/hosts/links-cut-count.js'
 import { POD_WAIT_METRIC } from '../../../src/core/pods/pod-wait-metric.js'
-import { LINK_LOST_METRIC } from '../../../src/providers/link-lost-metric.js'
+import { LINK_LOST_METRIC, LOST_IN_UPDATE_LOG_LINE } from '../../../src/providers/link-lost-metric.js'
 import { HOST_BUSY_METRIC } from '../../../src/core/hosts/busy-count.js'
 import { HOST_SHELL_BROKEN_METRIC } from '../../../src/core/hosts/shell-broken-count.js'
 import { parseSeriesKey } from '../../../src/core/health-monitor/evaluate.js'
@@ -60,6 +60,7 @@ const CONSTANTS: Record<string, string> = {
   ...Object.fromEntries(Object.entries(stallCause).filter(([, v]) => typeof v === 'string')) as Record<string, string>,
   RESUME_MACHINE_METRIC,
   LINK_LOST_METRIC,
+  LOST_IN_UPDATE_LOG_LINE,
   LINKS_CUT_METRIC,
   HOST_BUSY_METRIC,
   HOST_SHELL_BROKEN_METRIC,

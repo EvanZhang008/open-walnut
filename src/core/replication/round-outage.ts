@@ -97,6 +97,10 @@ export const NO_ANSWER_SIGNATURES: ReadonlyArray<{ re: RegExp; producer: string;
   { re: /^bulk hello timeout$/, producer: 'src/providers/daemon-connection.ts', literal: "'bulk hello timeout'" },
   // DaemonConnection's connect: the host answered on the network, its server not in time.
   { re: /^Host network: the Walnut server on \S+ did not answer in time$/, producer: 'src/providers/daemon-connection.ts', literal: 'Host network: the Walnut server on ${this.hostKey} did not answer in time' },
+  // link-stream.ts: a stream's open the far side did not answer in time, with what the link heard meanwhile (heardNote).
+  { re: /^no answer from (?:the (?:follower|primary|companion|terminal on the host)|port \d+ on the host) within \d+s(?:; the link (?:had heard nothing for \d+s|was still hearing frames \(last \d+s ago\)))?$/, producer: 'src/lib/link-stream.ts', literal: 'no answer from ${what} within ${' },
+  // stream-lane.ts: the lane's own connection opened, and its hello was not answered.
+  { re: /^\S+: no answer in \d+s$/, producer: 'src/providers/stream-lane.ts', literal: ': no answer in ' },
   // host-server/request-over.ts: a host server's request that went quiet.
   { re: /^the host server did not answer within \d+(?: ms|s)$/, producer: 'src/core/host-server/request-over.ts', literal: 'the host server did not answer within ${say(timeoutMs)}' },
   // The same: its stream was gone before the request went out.
@@ -145,6 +149,12 @@ export const OUTAGE_RENOTE_MS = 60 * 60_000
 const outages = new Map<string, Outage>()
 /** `<scope>\0<target>` → the no-answer state that scope's rounds have met there since its last answer. */
 const noAnswers = new Map<string, Outage>()
+/**
+ * `<scope>\0<target>` → when a no-answer there last warned, kept after the target answers: on a slow
+ * link one kind's round is answered and the next one's is not, all day, and each of those would
+ * otherwise start a state of its own with a warn of its own.
+ */
+const noAnswerWarnedAt = new Map<string, number>()
 const keyOf = (scope: string, target: string): string => `${scope}\0${target}`
 /** `<scope>\0<target>\0<kind>` → the refusal that kind's rounds have met there since it was last taken. */
 const refusals = new Map<string, Outage>()
@@ -165,7 +175,7 @@ function reportDiskFull(target: string): void {
 /**
  * A round of `scope` (the line's prefix: 'copies', 'task replica') failed on
  * `target`. Unreachable: an info line at the start of the outage, nothing after.
- * No answer in time: the round's warn when it starts, then once an hour, until it answers.
+ * No answer in time: the round's warn when it starts, then once an hour, also across answers in between.
  * `opts.answered`: the target's own reply carried the error, so it is a fault every round.
  * A half-rule refusal: an info line when it starts (per `fields.kind`), nothing after
  * until noteRefusalEnded names that kind. Anything else: `<scope>: round failed`, a
@@ -200,7 +210,15 @@ export function noteRoundFailure(
     return false
   }
   if (targetNoAnswer(error)) {
-    noteStanding(noAnswers, keyOf(scope, target), opts.now ?? Date.now(), error, (known, at) => {
+    const key = keyOf(scope, target)
+    noteStanding(noAnswers, key, opts.now ?? Date.now(), error, (known, at) => {
+      const warned = noAnswerWarnedAt.get(key)
+      if (!known && warned !== undefined && at - warned < OUTAGE_RENOTE_MS) {
+        log.info(`${scope}: a target did not answer in time again`, { target, ...fields, error })
+        return
+      }
+      for (const [k, t] of noAnswerWarnedAt) if (at - t >= OUTAGE_RENOTE_MS) noAnswerWarnedAt.delete(k)
+      noAnswerWarnedAt.set(key, at)
       if (!known) log.warn(opts.message ?? `${scope}: round failed`, { target, ...fields, error })
       else log.warn(opts.message ?? `${scope}: round failed`, { target, ...fields, error, still: true, waitedS: Math.round((at - known.since) / 1000), rounds: known.rounds })
     })
@@ -343,6 +361,7 @@ export function _resetRoundOutagesForTesting(): void {
   outages.clear()
   localFaults.clear()
   noAnswers.clear()
+  noAnswerWarnedAt.clear()
   refusals.clear()
   diskFull.clear()
   diskGauged.clear()

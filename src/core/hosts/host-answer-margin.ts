@@ -24,6 +24,14 @@ const KEPT = 20
 const SAMPLE_MAX_MS = 30_000
 
 const lags = new Map<string, number[]>()
+/** Per host, whether each of its last held reads ran out (KEPT of them). */
+const ranOut = new Map<string, boolean[]>()
+/**
+ * A host whose last KEPT held reads ran out at least this often keeps answering late; fewer is the
+ * tail every loaded machine has. 2026-12-31: over 50 test machines at full CPU, 592 of 36,000 held
+ * reads (1.6%) ran out, each asked again and answered. One warn per host and hour made 62 an hour.
+ */
+const OFTEN = 3
 
 /** A held read's answer came `ms` after its wait ended (a read that ran out: more than its margin). */
 export function noteAnswerLag(host: string, ms: number): void {
@@ -55,13 +63,21 @@ export function answerMarginMs(host: string, budgetMs: number): number {
  */
 export function noteHeldRead(host: string, waitMs: number, sentAt: number, outcome: { held: boolean } | { ranOutAfterMs: number }, now = Date.now()): void {
   if (waitMs <= 0) return
+  const late = 'ranOutAfterMs' in outcome
+  ranOut.set(host, [...(ranOut.get(host) ?? []), late].slice(-KEPT))
   if ('ranOutAfterMs' in outcome) { noteAnswerLag(host, Math.max(0, outcome.ranOutAfterMs - waitMs) + 1_000); return }
   if (!outcome.held) return
   const lag = now - sentAt - waitMs
   if (lag >= 0) noteAnswerLag(host, lag)
 }
 
+/** The held reads on `host` keep running out, not one of many. */
+export function answersLateOften(host: string): boolean {
+  return (ranOut.get(host) ?? []).filter(Boolean).length >= OFTEN
+}
+
 /** Tests: forget every host's answers. */
 export function resetAnswerMarginsForTest(): void {
   lags.clear()
+  ranOut.clear()
 }
