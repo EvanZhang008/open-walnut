@@ -26,12 +26,15 @@ export async function daemonGzCachePath(binaryPath: string): Promise<string> {
   const dir = path.join(WALNUT_HOME, 'cache', 'daemon-binaries')
   const name = `${path.basename(binaryPath)}-${key}.gz`
   await fsp.mkdir(dir, { recursive: true })
-  // Archives of earlier builds of this binary are dead weight.
+  // Archives of earlier builds of this binary are dead weight, and so are their stamps.
+  const removed: string[] = []
   for (const entry of await fsp.readdir(dir).catch(() => [] as string[])) {
-    if (entry !== name && entry.startsWith(`${path.basename(binaryPath)}-`) && entry.endsWith('.gz')) {
-      await fsp.rm(path.join(dir, entry), { force: true }).catch(() => {})
+    const archive = entry.replace(/\.key$/, '')
+    if (archive !== name && archive.startsWith(`${path.basename(binaryPath)}-`) && archive.endsWith('.gz')) {
+      await fsp.rm(path.join(dir, entry), { force: true }).then(() => { removed.push(entry) }, () => {})
     }
   }
+  if (removed.length > 0) log.session.info('archives of earlier daemon builds removed', { count: removed.length })
   log.session.debug('daemon binary archive cached under the data dir (read-only package)', {
     binary: binaryPath, archive: path.join(dir, name),
   })

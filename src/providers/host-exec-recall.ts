@@ -27,6 +27,7 @@ import path from 'node:path'
 import type { PromptBlock } from './host-exec-watch.js'
 import type { Job } from './host-exec-job.js'
 import { NEVER_TOLD, exitOf, readExitFile, refusedAt } from './detached-run.js'
+import type { AuditCut } from './host-exec-limits.js'
 
 /**
  * Only the audit's last part is read at a daemon's first look: far more runs than a daemon keeps
@@ -232,6 +233,21 @@ export function createRecall(d: RecallDeps) {
     next ??= looking.then(() => { next = null; return take() })
     return next
   }
+  /**
+   * Runs `cut`, which takes the audit's oldest lines away (host-exec-limits.ts), with no look under
+   * way. What was read stays known: a finished run is answered for a day, more lines than a look at
+   * a new file reads.
+   */
+  async function whileCut(cut: () => Promise<AuditCut | null>): Promise<AuditCut | null> {
+    while (looking) await looking
+    let done: AuditCut | null = null
+    looking = cut().then((c) => {
+      done = c
+      if (c && ino === c.was && taken >= c.cut) { ino = c.is; taken -= c.cut }
+    }, () => {}).finally(() => { looking = null })
+    await looking
+    return done
+  }
   /** A detached run the audit's tail names with no pid and no end: its `spawned` line never got there, so the tail cannot tell whether it was told to go. */
   const noPidNoEnd = (r: Run): boolean => !r.end && !r.byUpdate && r.start.detach === true && r.pid === undefined
   /** The run as a job: one that ended is built once; one with no end line again, as its log grows. */
@@ -288,6 +304,7 @@ export function createRecall(d: RecallDeps) {
   }
   const kept = (j: Job | null, ms = d.keepMs): j is Job => j !== null && (j.endedAt === null ? j.notFollowed === true : d.now() - j.endedAt <= ms)
   return {
+    whileCut,
     /**
      * The run `jobId` as the audit tells it, while a finished job is kept; else undefined. A read
      * (`readBack`) answers one whose end line is there for readBackMs; the id check of a new run

@@ -229,6 +229,8 @@ SOURCES=(
   src/providers/host-script-core.ts
   src/providers/host-exec-script.ts
   src/providers/host-exec-recall.ts
+  src/providers/host-exec-limits.ts
+  src/lib/folder-limit.ts
   src/providers/host-exec-adopt.ts
   src/providers/detached-run.ts
   src/providers/detached-registry.ts

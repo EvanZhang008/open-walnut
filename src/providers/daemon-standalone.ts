@@ -7214,8 +7214,17 @@ const hostExec = createHostExec({
   // wait_for's matcher: this program again (the stable copy once the shim made one), as --wait-matcher.
   matcher: () => ({ command: walnutCliArgv[0]!, args: [...walnutCliArgv.slice(1), '--wait-matcher'] }),
   childProcess: childUse,
+  noteWrite: options.noteDiskWrite,
   warn: (message, fields) => logMsg('warn', message, fields),
 })
+// The hourly bound on its run logs and audit (host-exec-limits.ts). A service keeps them in its state dir;
+// what this account's daemon kept in the data home before it was a service is bounded with them.
+async function limitHostExecLogs(): Promise<void> {
+  if (daemonStopping) return
+  const before = SERVICE_MODE && !SET_ID && await sharedPlacesOurs() ? [path.join(HOME_DIR, '.open-walnut', 'tmp', 'host-exec')] : []
+  const r = await hostExec.limitLogs(before)
+  if (r.files > 0 || r.auditBytes > 0) logMsg('info', 'old host_exec logs removed', r)
+}
 // Which kinds of listed detached work this service adopts, for the launcher (detached-registry.ts
 // `adopts`); any other kind is ended now.
 // The launcher's ready mark waits for it: a launcher reads a ready service with no `adopts` as one
@@ -8482,6 +8491,7 @@ async function startDaemon(): Promise<{ kind: 'started'; port: number } | { kind
     void pruneDaemonScratch({ fs: fs.promises, dir: DAEMON_DIR, ownLogs: [LOG_FILE, EXIT_BREADCRUMB_FILE], now: Date.now(), aborted: () => daemonStopping })
       .then((pruned) => { if (pruned.length > 0) logMsg('info', 'old daemon logs and pictures removed', { count: pruned.length }) },
         (err) => logMsg('warn', 'daemon scratch prune failed', { error: (err as Error).message }))
+    void limitHostExecLogs()
   }, keepMs)
   runtimeKeepTimer.unref?.()
   // The whole dir emptied under it: what its sessions reach it through is made again (daemon-door-keeper.ts).

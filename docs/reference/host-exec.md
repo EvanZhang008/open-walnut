@@ -16,6 +16,11 @@ session's last read for 30 minutes, never the task's) gets a sentence, the outpu
 read that shows all of it again, and the wait (`wait_ms`, `wait_for`) that replaces polling.
 `"_full": true` returns the answer as the server sent it (up to the last 256 KB).
 
+How long a log stays: `host_exec_read` answers for a run a day after it ended. A run with a task
+directory keeps its log there (`host-exec/` in it) for as long as the directory lives. Any other run's
+log stays 30 days after its last write, and past 1 GB of such logs the oldest that ended over a day
+ago go first; a run still going never loses its log (`src/providers/host-exec-limits.ts`, every hour).
+
 Run one command on ANOTHER host Walnut knows (host_list names them), as the user, and get its exit code and output: like your Bash tool, but on that machine (Xcode and the iOS simulator on the Mac, its signed-in tools, its files).
 
 Common uses. A build or a test: {host, command, cwd}, then read exitCode and output. A dev server: {host, command: "npm run dev", cwd, background: true, wait_for: {port: 5173}} answers once it listens and leaves it running (host_exec_stop ends it). A long job: background:true, then host_exec_read with wait_for (the line it prints when done) and wait_ms.

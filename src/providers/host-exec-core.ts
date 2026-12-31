@@ -47,12 +47,13 @@ import { stuckFileLooks } from './host-exec-probe.js'
 import { watchShellEnd, type ShellEnd } from './host-exec-group.js'
 import { jobView, untilEndedByDaemon, type Job, type JobView, type RunReply, type RunRequest } from './host-exec-job.js'
 import { createRecall } from './host-exec-recall.js'
+import { AUDIT_NAME, cutAudit, limitRunLogs, type AuditCut } from './host-exec-limits.js'
 import { createAdopter } from './host-exec-adopt.js'
 import type { ScriptResult } from './host-script-core.js'
 import { createScriptRunner } from './host-exec-script.js'
 import { createDetachedScripts } from './host-script-detached.js'
 import { NEVER_TOLD, REFUSED_SUFFIX, createGates, detachedChild, exitFileOf, removeExitFile, wrapperArgv, type DetachedChild, type Gate } from './detached-run.js'
-import { ROLLBACK_NOTE, makeFifo, processCommandLine as psCommandLine, processStart as psStart, removeStaleTemps, settleAdoption, writtenWithin, type DetachedKind } from './detached-registry.js'
+import { ROLLBACK_NOTE, makeFifo, processCommandLine as psCommandLine, processStart as psStart, readRegistry, removeStaleTemps, settleAdoption, writtenWithin, type DetachedKind } from './detached-registry.js'
 import { offLoopStart, type ChildProcessUse, type OffLoopChild, type OffLoopOutcome, type OffLoopSpawnOptions } from './daemon-child-spawn.js'
 
 export type { JobView, RunReply, RunRequest } from './host-exec-job.js'
@@ -129,6 +130,8 @@ export interface HostExecDeps {
   recordWaitMs?: number
   /** @internal How long a detached script's start waits for ps to name its wrapper's start (host-script-detached.ts PS_WAIT_MS); tests give a shorter one. */
   psWaitMs?: number
+  /** Says the bytes a rewrite of the audit put on the disk (the daemon's disk-write ledger). */
+  noteWrite?: (file: string, bytes: number) => void
   /** A warning for the daemon's log (default: none). */
   warn?: (message: string, fields?: Record<string, unknown>) => void
   /** Signal a whole process group (the twin's own, signal-checked helper); 0 only asks whether it has a member. */
@@ -269,7 +272,7 @@ export function createHostExec(deps: HostExecDeps) {
     plan: (line) => { const login = deps.shell || '/bin/sh'; const p = shellPlan(login, bashPath(), line); return { cmd: login, args: p.args, env: p.env } },
   })))()
 
-  const auditFile = path.join(deps.stateDir, 'host-exec-audit.jsonl')
+  const auditFile = path.join(deps.stateDir, AUDIT_NAME)
   // The audit's lines are appended one after another, in the order they were asked for, off the
   // event loop (2026-12-14: appendFileSync here held the server's loop 248 ms in a run's start).
   // Each resolves once its line is written: with null, or with the error when it could not be
@@ -305,6 +308,32 @@ export function createHostExec(deps: HostExecDeps) {
     registryDir, auditFile, stateDir: deps.stateDir, taskDirRoot: deps.taskDirRoot,
     defaultTimeoutMs: BACKGROUND_MAX_MS, outputMaxBytes: OUTPUT_MAX_BYTES, adoptWaitMs: ADOPT_WAIT_MS, selfPid: process.pid,
   })
+
+  /**
+   * The hourly bound on this state dir's run logs and audit (host-exec-limits.ts), and on those of
+   * `alsoIn`: a state dir an earlier process manager of this host kept. Never throws.
+   */
+  async function limitLogs(alsoIn: readonly string[] = []): Promise<{ files: number; bytes: number; auditBytes: number }> {
+    const out = { files: 0, bytes: 0, auditBytes: 0 }
+    try {
+      await adopter.adoptOrphans()
+      const running = new Set((await readRegistry(registryDir, 'host-exec')).map((e) => e.id))
+      for (const j of jobs.values()) if (j.endedAt === null) running.add(j.id)
+      for (const dir of new Set([deps.stateDir, ...alsoIn])) {
+        const r = await limitRunLogs(dir, { running, minAgeMs: READ_BACK_FINISHED_MS, now: now() })
+        out.files += r.files
+        out.bytes += r.bytes
+        const cutting = (): Promise<AuditCut | null> => cutAudit(path.join(dir, AUDIT_NAME), { now: now(), noteWrite: deps.noteWrite }).catch(() => null)
+        // This one's own lines wait for the cut, so none lands in the file that is replaced.
+        const cut = dir === deps.stateDir ? audited.then(() => recall.whileCut(cutting)) : cutting()
+        if (dir === deps.stateDir) audited = cut
+        out.auditBytes += (await cut)?.cut ?? 0
+      }
+    } catch (err) {
+      try { deps.warn?.('the bound on host_exec logs failed', { error: err instanceof Error ? err.message : String(err) }) } catch { /* the logger's own */ }
+    }
+    return out
+  }
 
   function prune(): void {
     const t = now()
@@ -1195,6 +1224,7 @@ export function createHostExec(deps: HostExecDeps) {
     endForUpdate,
     endForRollback,
     detachedRunning,
+    limitLogs,
     /** Where detached runs are listed for a rollback's stop (detached-registry.ts). */
     registryDir,
     /**

@@ -42,6 +42,9 @@ describe('daemonGzCachePath', () => {
     expect(path.basename(first)).toMatch(/^walnut-daemon-linux-x64-[0-9a-f]{12}\.gz$/)
     expect(await daemonGzCachePath(binary())).toBe(first)
     await fs.writeFile(first, 'archive of v1')
+    await fs.writeFile(`${first}.key`, 'stamp of v1')
+    const other = path.join(path.dirname(first), 'walnut-daemon-linux-arm64-0123456789ab.gz.key')
+    await fs.writeFile(other, 'stamp of another binary')
 
     // A rebuild (new size and mtime) gets its own name; the stale archive goes.
     await fs.chmod(binDir(), 0o755)
@@ -50,6 +53,12 @@ describe('daemonGzCachePath', () => {
     const second = await daemonGzCachePath(binary())
     expect(second).not.toBe(first)
     await expect(fs.stat(first)).rejects.toThrow()
+    await expect(fs.stat(`${first}.key`)).rejects.toThrow()
+    expect(await fs.readFile(other, 'utf8')).toBe('stamp of another binary')
+    // The stamp of the build in use stays.
+    await fs.writeFile(`${second}.key`, 'stamp of v2')
+    await daemonGzCachePath(binary())
+    expect(await fs.readFile(`${second}.key`, 'utf8')).toBe('stamp of v2')
   })
 })
 
