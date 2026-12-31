@@ -794,6 +794,12 @@ queued op on the companion, and records of kinds the Mac's last drain did not na
 An older Mac never gets the kind and its caller hears the old words; an older daemon refuses the write
 and the host keeps its old refusal. E2E: `tests/e2e/away-asked-start-e2e.test.ts`.
 
+**The leader's message to a session stopped on another host starts it there** (`leader.deliver {start}`,
+capability `leader-deliver-start-v1`, experiment `companion_own_machine` read on the companion;
+`backup-gateway.ts` routeSend, `offline-host-core.ts` deliverLeaderOnce): the target host starts it by the
+rules just below. An answer wakes its asker, a notice nobody. Not started: nothing was taken and the
+sender's host holds it. May have run: `hub_timeout`, never held too. An older host answers as before.
+
 **A message to a session stopped on this host starts it here while the Mac is away** (2026-12: three such
 messages, two of them with the target's CLI ended by the idle reaper minutes before, waited 78 minutes
 for the Mac). `startForMessage` in `src/providers/offline-host-core.ts` is the one way, for a send, for

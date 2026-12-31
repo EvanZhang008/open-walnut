@@ -27,6 +27,7 @@
 import { CLOUD_BOX_DEFAULT_LIMIT, CLOUD_BOX_HOST_ALIAS } from '../hosts/cloud-box-host.js'
 import { opsAnsweredHere } from '../../replica/away-op-decisions.js'
 import { NEEDS_LEADER_MESSAGE } from '../replication/needs-leader.js'
+import { LEADER_DELIVER_START_CAPABILITY } from '../../providers/leader-core.js'
 import { hasCapability } from '../capabilities.js'
 import { isFollower } from '../server-role.js'
 
@@ -35,6 +36,15 @@ export const OWN_MACHINE_EXPERIMENT = 'companion_own_machine' as const
 /** `host` is the primary's name for the machine this companion runs on: the follower that leads while the primary is away. False on every other server. */
 export function isCompanionMachine(host: string | null | undefined): boolean {
   return host === CLOUD_BOX_HOST_ALIAS && isFollower() && hasCapability('backup-leader')
+}
+
+/**
+ * Whether a message this companion routes may start a session stopped on `host`: that host's process
+ * manager says it can, whichever host it is, and the switch is on (a message starts a process there that
+ * waited for the primary before).
+ */
+export async function startsStoppedSessions(host: string, linkHas: (host: string, capability: string) => boolean): Promise<boolean> {
+  return linkHas(host, LEADER_DELIVER_START_CAPABILITY) && (await import('../replica-takeover.js')).leaderExperimentOn(OWN_MACHINE_EXPERIMENT)
 }
 
 /** This companion answers `host`'s calls as that machine's own Walnut server: its own machine, and the switch is on. */

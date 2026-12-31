@@ -25,6 +25,9 @@
  * Imported by daemon-standalone.ts (createLeaderBook). The factory body references NOTHING at module scope; every side effect arrives through deps.
  */
 
+/** On the bridge's hello: this host starts a session stopped on it with a message the leader delivers, when the delivery says `start` (offline-host-core.ts deliverLeaderOnce). */
+export const LEADER_DELIVER_START_CAPABILITY = 'leader-deliver-start-v1'
+
 export type LeaderHolder = 'primary' | 'backup'
 
 /**

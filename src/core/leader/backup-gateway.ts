@@ -6,7 +6,9 @@
  * offline host). Only what it cannot answer reaches here, as a
  * `gateway-request` over the bridge:
  *   - a message to a session on another host (task_send): routed to that
- *     host's daemon with `leader.deliver`, which owns the reply request;
+ *     host's daemon with `leader.deliver`, which owns the reply request. A target stopped there is
+ *     started with it by that host, by its own rules and limits, when it can (LEADER_DELIVER_START_CAPABILITY)
+ *     and the experiment companion_own_machine is on; what it does not start is held for the primary;
  *   - a reply or a notice another host built for a session here
  *     (`leader.deliverText`): handed to the asker's host the same way;
  *   - reads and task writes outside the host's copy: run against this box's
@@ -134,6 +136,12 @@ export interface BackupGatewayDeps {
    * Absent, or false: the host gets LEADER_OPS and the rest as every host does.
    */
   ownServerOf?: (host: string) => Promise<boolean>
+  /**
+   * Whether `host` may start a session stopped there with a message this box routes to it: its process
+   * manager can, and the user's switch is on (companion-own-server.ts startsStoppedSessions). Absent, or
+   * false: only a running session takes a message through here, as before.
+   */
+  startsStoppedOn?: (host: string) => Promise<boolean>
   /** What is kept off this box's own machine (companion-own-server.ts keptOffOwnMachine), for a call it answers so. */
   keptOffOwnMachine?: () => Promise<KeptOff>
 }
@@ -326,6 +334,8 @@ export function createBackupGateway(deps: BackupGatewayDeps) {
       deps.leader.lostHost(targetAlias, kind)
       return notTaken('target_lead_lost', String(reply.error ?? 'delivery refused'))
     }
+    // Stopped, and its host did not start it now (full, its own rules): nothing was written, so the sender's host keeps the message for the primary.
+    if (kind === 'needs_leader' && asRecord(reply.detail).why === 'not_started') return notTaken('target_not_started', String(reply.error ?? 'the target was not started'))
     return { ok: false, code: kind, message: String(reply.error ?? 'delivery refused'), ...(reply.detail !== undefined ? { detail: reply.detail } : {}) }
   }
 
@@ -349,20 +359,24 @@ export function createBackupGateway(deps: BackupGatewayDeps) {
     let candidates = matchIdRef(all, to).filter((s) => s.id === to || to.length >= 8)
     let targetTitle: string | undefined
     let current: string | undefined
+    let taskId: string | undefined
     if (candidates.length !== 1) {
       const task = await deps.findTask(to)
       if (task && 'ambiguous' in task) return { ok: false, code: 'ambiguous_peer', message: `"${to}" matches ${task.ambiguous} tasks` }
       if (!task) return { ok: false, code: 'unknown_peer', message: `no task or session "${to}"` }
       targetTitle = task.title
       current = task.sessionId
+      taskId = task.id
       candidates = all.filter((s) => s.task_id === task.id)
     }
-    const live = candidates
-      .filter((s) => LIVE_STATUSES.has(s.process_status))
-      .sort((a, b) => (b.last_active_at ?? '').localeCompare(a.last_active_at ?? ''))
+    candidates = [...candidates].sort((a, b) => (b.last_active_at ?? '').localeCompare(a.last_active_at ?? ''))
     // As the server picks (session-send-core.ts): the task's current session, else the newest.
-    const target = live.find((s) => s.id === current) ?? live[0]
-    if (!target) return needsPrimary('no_running_session', `"${to}" has no running session; starting one`)
+    const pick = (from: typeof candidates) => from.find((s) => s.id === current) ?? from[0]
+    const live = pick(candidates.filter((s) => LIVE_STATUSES.has(s.process_status)))
+    const target = live ?? pick(candidates)
+    // This box's list may be behind what runs there: a session it shows running is started too when it stopped since.
+    const start = !!target && !!deps.startsStoppedOn && await deps.startsStoppedOn(bridgeAliasOf(target.host))
+    if (!target || !(live || start)) return needsPrimary('no_running_session', `"${to}" has no running session; starting one`)
     // A task kept off this box's own machine: its process manager holds the message for the primary, as on any host.
     if (ownServer) {
       const kept = await deps.keptOffOwnMachine?.()
@@ -379,8 +393,10 @@ export function createBackupGateway(deps: BackupGatewayDeps) {
         title: typeof caller.title === 'string' ? caller.title : '',
         host: typeof caller.host === 'string' && caller.host ? caller.host : host,
       },
-      to: target.id,
+      // A stopped one named by its task: its host picks which session of the task it starts.
+      to: live || !taskId ? target.id : taskId,
       text,
+      ...(start ? { start: true } : {}),
       ...(typeof args.title === 'string' ? { title: args.title } : {}),
       ...(outside ? { expect_reply: false } : typeof args.expect_reply === 'boolean' ? { expect_reply: args.expect_reply } : {}),
       ...(args.force === true ? { force: true } : {}),
@@ -399,7 +415,7 @@ export function createBackupGateway(deps: BackupGatewayDeps) {
       result: {
         ...res,
         viaLeader: true,
-        outcome: `Message delivered to "${name}" on ${target.host || 'the Walnut server\'s host'} through the cloud companion, which leads while the Walnut server is away. Do NOT resend.`,
+        outcome: `Message delivered to "${name}" on ${target.host || 'the Walnut server\'s host'} through the cloud companion, which leads while the Walnut server is away${res.resumed === true ? '; its session was stopped, and was started again with it' : ''}. Do NOT resend.`,
         next: requestId
           ? `You asked for a reply (${requestId}). It arrives in your session on its own; do not poll.`
           : 'Its reply arrives in your session on its own; do not poll.',
@@ -514,6 +530,8 @@ export function createBackupGateway(deps: BackupGatewayDeps) {
       }
       return deliver(bridgeAliasOf(toHost), {
         kind: 'text', toSid: payload.toSid, text: payload.text,
+        // An answer may start its asker, stopped since; a notice starts nothing.
+        ...(payload.reply === true && deps.startsStoppedOn && await deps.startsStoppedOn(bridgeAliasOf(toHost)) ? { start: true } : {}),
         ...(typeof payload.messageId === 'string' ? { messageId: payload.messageId } : {}),
         ...(typeof payload.requestId === 'string' ? { requestId: payload.requestId } : {}),
         ...(payload.reply === true ? { reply: true } : {}),
@@ -735,6 +753,7 @@ export async function handleBackupGatewayFrame(host: string, frame: GatewayReque
       return ids.some((id) => privacy.tasks.has(id))
     },
     ownServerOf: async (h) => (await import('./companion-own-server.js')).answersAsOwnServer(h),
+    startsStoppedOn: async (h) => (await import('./companion-own-server.js')).startsStoppedSessions(h, registry.bridgeHasCapability),
     keptOffOwnMachine: async () => (await import('./companion-own-server.js')).keptOffOwnMachine(
       async () => (await (await import('../session-projection.js')).readSessionProjection())?.sessions ?? []),
     executeOp: async (name, args, ctx) => {

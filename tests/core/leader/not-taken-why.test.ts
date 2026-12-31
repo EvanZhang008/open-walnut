@@ -19,13 +19,13 @@ const LIVE = 'bbbbbbbb-0000-4000-8000-000000000001'
 afterEach(() => vi.restoreAllMocks())
 
 /** One call from a session on devbox: what the daemon is sent back, and the companion's own line. */
-async function ask(payload: Record<string, unknown>, o: { leads?: Record<string, number>; deps?: Partial<BackupGatewayDeps>; frame?: Partial<GatewayRequestFrame>; linkFails?: boolean } = {}) {
+async function ask(payload: Record<string, unknown>, o: { leads?: Record<string, number>; deps?: Partial<BackupGatewayDeps>; frame?: Partial<GatewayRequestFrame>; linkFails?: boolean; hostAnswer?: Record<string, unknown> } = {}) {
   const leads = o.leads ?? { devbox: 2, oldbox: 2 }
   const answers: Array<Record<string, any>> = []
   const infos = vi.spyOn(log.leader, 'info')
   const gw = createBackupGateway({
     leader: { leadFor: (h: string) => (leads[h] ? { walnutId: W, epoch: leads[h] } : null), lostHost: () => {} } as unknown as BackupLeader,
-    request: async (_host, cmd, params) => { if (cmd === 'gateway-result') answers.push(params); else if (o.linkFails) throw new Error('the link failed'); return { ok: true, result: {} } },
+    request: async (_host, cmd, params) => { if (cmd === 'gateway-result') answers.push(params); else if (o.linkFails) throw new Error('the link failed'); return (cmd !== 'gateway-result' && o.hostAnswer) || { ok: true, result: {} } },
     sessions: async () => [
       { id: LIVE, host: 'oldbox', task_id: 'mtasklive-0002', title: 'Runs', process_status: 'idle' },
       { id: 'bbbbbbbb-0000-4000-8000-000000000002', host: 'oldbox', task_id: 'mtaskstop-0003', title: 'Stopped', process_status: 'stopped' },
@@ -46,6 +46,7 @@ describe('the companion says why it took nothing of a send', () => {
     ['an answer to a request nobody here holds', send({ in_reply_to: 'rq-0a0a0a0a0a0a' }), {}, { why: 'answer_not_held' }],
     ['fields only the Mac takes, by name', send({ to: 'mtasklive-0002', evidence: 'the tray ledger', score: { useful: 9 } }), {}, { why: 'primary_fields', fields: ['evidence', 'score'] }],
     ['a target with no running session', send({ to: 'mtaskstop-0003' }), {}, { why: 'no_running_session' }],
+    ['a stopped target its host did not start', send({ to: 'mtaskstop-0003' }), { deps: { startsStoppedOn: async () => true }, hostAnswer: { ok: false, error: 'not started', errorKind: 'needs_leader', detail: { why: 'not_started' } } }, { why: 'target_not_started' }],
     ['a target whose host is not linked', send({ to: 'mtasklive-0002' }), { leads: { devbox: 2 } }, { why: 'target_host_unreachable', targetHost: 'oldbox' }],
     ['a host it does not lead', send({ to: 'mtasklive-0002' }), { frame: { epoch: 9 } }, { why: 'not_leading' }],
   ] as const)('%s', async (_what, payload, o, why) => {

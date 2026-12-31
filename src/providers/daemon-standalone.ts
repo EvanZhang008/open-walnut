@@ -64,7 +64,7 @@ import { createOfflineHostCore, OFFLINE_MAX_RECORDS, type HostSlice, type Leader
 import { applyHostSliceDelta } from './host-slice-delta-core.js'
 import { createJournalMigration, createOfflineJournal } from './offline-journal-core.js'
 import { createHostJournal } from './host-journal-core.js'
-import { createLeaderBook } from './leader-core.js'
+import { LEADER_DELIVER_START_CAPABILITY, createLeaderBook } from './leader-core.js'
 import { createWalnutScope } from './walnut-scope-core.js'
 import { createServedWalnuts } from './served-walnuts-core.js'
 import { createGatewayIdentity, type GatewaySocketFacts } from './gateway-identity-core.js'
@@ -1020,9 +1020,11 @@ const BRIDGE_ALLOWED_COMMANDS = new Set([
  * relay to the Mac does. Guard: tests/providers/caller-proof-advert-ratchet.test.ts.
  * ask-again-v1: the companion's "ask again" for a wait on an approval the Mac keeps is passed to
  * the caller as it is (follower-gateway-core.ts ASK_AGAIN_CAPABILITY).
+ * leader-deliver-start-v1: a message the companion routes here may start a session stopped here
+ * (leader-core.ts LEADER_DELIVER_START_CAPABILITY).
  */
 const BRIDGE_HIDDEN_CAPS = KEEPS_SESSIONS ? [] : (daemonEnv.WALNUT_BRIDGE_HIDE_CAPS ?? '').split(',').map((x) => x.trim())
-const BRIDGE_CAPABILITIES = ['bridge-stream-v1', 'send-dedupe-v1', 'send-lost-line-v1', 'session-permission-v1', 'feature-relay-v1', 'stt-preview-v1', 'thread-box-v1', 'leader-control-v2', ASK_AGAIN_CAPABILITY, ...(socketPeerPidReady() ? [CALLER_PROOF_CAPABILITY] : [])].filter((c) => !BRIDGE_HIDDEN_CAPS.includes(c))
+const BRIDGE_CAPABILITIES = ['bridge-stream-v1', 'send-dedupe-v1', 'send-lost-line-v1', 'session-permission-v1', 'feature-relay-v1', 'stt-preview-v1', 'thread-box-v1', 'leader-control-v2', ASK_AGAIN_CAPABILITY, LEADER_DELIVER_START_CAPABILITY, ...(socketPeerPidReady() ? [CALLER_PROOF_CAPABILITY] : [])].filter((c) => !BRIDGE_HIDDEN_CAPS.includes(c))
 
 /**
  * What a follower socket (the host server) may ask ('follower-v1'): who leads,

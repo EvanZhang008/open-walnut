@@ -2,10 +2,13 @@
  * The companion's own machine while it leads (offline-host-core.ts, start-places.ts): its claim gives the
  * number of live sessions, one count holds live processes, starts and resumes under way, and what an
  * agent or a clock starts past it is kept for the primary, never "try again". A person's message
- * passes and is counted. Pinned:
- *   - no number given (an older companion, the primary leading): the host's own rule, as before.
+ * passes and is counted. And a message the leader routes here starts a session stopped on this host
+ * (`leader.deliver {start}`), by the rules of a message of this host's own. Pinned:
+ *   - no number given (an older companion, the primary leading): the host's own rule, as before;
+ *   - no `start` (an older companion): a stopped target is refused as before;
+ *   - once: a retry starts nothing twice; a write that broke off is told so, never as "not taken".
  */
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanupJournalDirs, DEVICE, JHOME, journalHost, journalTmpDir, jslice, SID_A, SID_B } from '../helpers/offline-journal-harness.js'
 import { createOfflineHost, type DeliverResult, type OfflineHostDeps } from '../../src/providers/offline-host-core.js'
 import { createStartPlaces } from '../../src/providers/start-places.js'
@@ -15,6 +18,7 @@ const SID_C = 'cccccccc-3333-4333-8333-333333333333'
 const TASK_C = 'mtaskccc-0003'
 const SID_D = 'dddddddd-4444-4444-8444-444444444444'
 const TASK_D = 'mtaskddd-0004'
+const FAR = { sid: 'eeeeeeee-5555-4555-8555-555555555555', taskId: 'mtaskeee-0005', title: 'Quay lead', host: 'harbourbox' }
 
 afterEach(() => cleanupJournalDirs())
 
@@ -53,6 +57,8 @@ function machine(o: { limit?: number; live?: string[]; memory?: number; resume?:
   }
   return { host, live, places, started, kinds, send }
 }
+const deliver = (m: ReturnType<typeof machine>, over: Record<string, unknown> = {}) =>
+  m.host.deliverFromLeader(JHOME, { kind: 'peer', from: FAR, to: TASK_C, text: 'Count it again', messageId: 'qm-far-1', start: true, ...over } as never)
 
 describe('the companion\'s number on its own machine', () => {
   it('full: a message to a stopped session is held for the primary, nothing starts', async () => {
@@ -108,5 +114,57 @@ describe('the companion\'s number on its own machine', () => {
     await m.send(TASK_C)
     expect(m.started).toEqual([SID_C])
     expect(m.host.checkTaskStart(JHOME, 'abcdabcd-7777-4777-8777-777777777777')).toMatchObject({ ok: true })
+  })
+})
+
+describe('a message the leader routes to a session stopped here', () => {
+  it('starts it once with the message, its request owned here; the same delivery again starts nothing', async () => {
+    const m = machine()
+    const first = await deliver(m)
+    expect(first).toMatchObject({ ok: true, result: { targetSessionId: SID_C, targetTaskId: TASK_C, resumed: true, requestId: expect.stringMatching(/^rq-/) } })
+    expect(m.kinds()).toEqual(['resume', 'row', 'delivery'])
+    expect(await deliver(m)).toMatchObject({ ok: true, result: { duplicate: true } })
+    expect(m.started).toEqual([SID_C])
+  })
+
+  it('without the leader\'s word (an older companion) it is refused as before, nothing starts', async () => {
+    const m = machine()
+    expect(await deliver(m, { start: undefined })).toMatchObject({ ok: false, error: { code: 'hub_unreachable' } })
+    expect(m.started).toEqual([])
+    expect(m.kinds()).toEqual([])
+  })
+
+  it('a full machine starts nothing and says it did not', async () => {
+    const m = machine({ limit: 2 })
+    expect(await deliver(m)).toMatchObject({ ok: false, error: { code: 'needs_leader', detail: { why: 'not_started' } } })
+    expect(m.started).toEqual([])
+    expect(m.kinds()).toEqual([])
+  })
+
+  it('a write that broke off is told as maybe delivered, also when it is asked again', async () => {
+    const m = machine({ resume: async () => ({ ok: false, reason: 'the pipe closed', mayHaveRun: true }) })
+    expect(await deliver(m)).toMatchObject({ ok: false, error: { code: 'hub_timeout' } })
+    expect(await deliver(m)).toMatchObject({ ok: false, error: { code: 'hub_timeout' } })
+    expect(m.started).toEqual([SID_C])
+  })
+
+  it('a second message while the first still starts it goes into the started session', async () => {
+    let up = () => {}
+    const m = machine({ resume: () => new Promise((r) => { up = () => r({ ok: true }) }) })
+    const one = deliver(m)
+    await vi.waitFor(() => expect(m.started).toHaveLength(1))
+    const two = deliver(m, { messageId: 'qm-far-2' })
+    up()
+    expect((await one).ok && (await two).ok).toBe(true)
+    expect(m.started).toEqual([SID_C])
+  })
+
+  it('an answer starts its asker; a notice does not', async () => {
+    const m = machine()
+    const text = { kind: 'text', toSid: SID_C, text: '<walnut-message kind="reply">Forty ropes.</walnut-message>', requestId: 'rq-0c0c0c0c0c0c', fromSessionId: FAR.sid, start: true }
+    expect(await m.host.deliverFromLeader(JHOME, { ...text, messageId: 'qm-note-1' } as never)).toMatchObject({ ok: false, error: { code: 'not_running' } })
+    expect(await m.host.deliverFromLeader(JHOME, { ...text, reply: true, messageId: 'qm-answer-1' } as never)).toMatchObject({ ok: true, result: { resumed: true } })
+    expect(m.started).toEqual([SID_C])
+    expect(m.kinds()).toEqual(['resume', 'delivery'])
   })
 })

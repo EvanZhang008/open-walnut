@@ -610,6 +610,12 @@ export type LeaderDelivery =
     force?: boolean
     reason?: string
     messageId?: string
+    /**
+     * The leader lets a session stopped here be started with this message (`leader-deliver-start-v1`,
+     * startForMessage), by the rules of a message of this host's own. Absent (an older leader): refused,
+     * and the sender's host keeps the message for the primary, as before.
+     */
+    start?: boolean
   }
   | {
     kind: 'text'
@@ -621,6 +627,8 @@ export type LeaderDelivery =
     requestId?: string
     reply?: boolean
     fromSessionId?: string
+    /** As a peer's `start`, for an answer (`reply`) alone: a notice starts nothing. */
+    start?: boolean
   }
 
 /**
@@ -5343,6 +5351,8 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
       return first.ok ? ok({ ...first.result, duplicate: true }) : first
     }
     const saved = journal.byOpId(home, opId) as Record<string, unknown> | undefined
+    // Its session was started for it and the write broke off: told the same again, never written again.
+    if (saved?.unsure === true || brokenOff.has(given)) return startMayHaveRun(d.kind === 'text' ? 'answer' : 'message')
     if (saved) {
       deps.log('info', 'offline host: the leader delivered a message again, written once', { home, messageId: given, seq: saved.seq })
       const to = typeof saved.toSessionId === 'string' ? saved.toSessionId : ''
@@ -5365,21 +5375,30 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
       if (d.kind === 'text') {
         if (typeof d.toSid !== 'string' || !sessionOf(home, d.toSid)) return fail('not_found', 'no session of that Walnut with that id on this host')
         if (typeof d.text !== 'string' || !d.text) return fail('bad_request', 'text must be a non-empty string')
-        if (!liveHere(home, d.toSid)) return fail('not_running', `session ${d.toSid.slice(0, 8)} is not running on this host`)
-        const denied = roomFor(home)
-        if (denied) return denied
+        const { toSid, text } = d
+        const fromSid = typeof d.fromSessionId === 'string' ? d.fromSessionId : ''
         const mid = messageId(d.messageId)
-        const delivered = await deliverWithTaskRouting(home, d.toSid, d.text, mid)
-        if (!delivered.ok && delivered.personStopped) return fail('not_running', delivered.reason)
-        if (!delivered.ok) return fail('internal', `delivery failed: ${delivered.reason}`)
-        append(home, {
-          kind: 'delivery', fromSessionId: typeof d.fromSessionId === 'string' ? d.fromSessionId : '', toSessionId: d.toSid,
-          messageId: mid, ...(typeof d.requestId === 'string' ? { requestId: d.requestId } : {}), ...(d.reply === true ? { reply: true } : peerOfText(d.text)),
-        }, false, opId ? { opId } : {})
-        // An answer from another host reached its asker here: this host gives none of its own any more.
-        if (d.reply === true && typeof d.requestId === 'string') openedRequests?.forget(home, [d.requestId])
-        deps.log('info', 'offline host: leader delivered text', { home, to: d.toSid, requestId: d.requestId, messageId: mid })
-        return ok({ delivered: true, targetSessionId: d.toSid, messageId: mid })
+        const writeText = async (start: boolean): Promise<GatewayResult> => {
+          const delivered = await writeOrStart(home, { sid: toSid, text, messageId: mid, online: false, start })
+          const unsure = !delivered.ok && delivered.mayHaveRun === true
+          if (!delivered.ok && !unsure) return start ? notStarted(delivered.reason, delivered.code) : fail(delivered.personStopped ? 'not_running' : 'internal', delivered.personStopped ? delivered.reason : `delivery failed: ${delivered.reason}`)
+          append(home, {
+            kind: 'delivery', fromSessionId: fromSid, toSessionId: toSid,
+            messageId: mid, ...(typeof d.requestId === 'string' ? { requestId: d.requestId } : {}), ...(d.reply === true ? { reply: true } : peerOfText(text)), ...(unsure ? { unsure: true as const } : {}),
+          }, false, opId ? { opId } : {})
+          if (unsure) return startMayHaveRun('answer')
+          // An answer from another host reached its asker here: this host gives none of its own any more.
+          if (d.reply === true && typeof d.requestId === 'string') openedRequests?.forget(home, [d.requestId])
+          deps.log('info', 'offline host: leader delivered text', { home, to: toSid, requestId: d.requestId, messageId: mid, started: start })
+          return ok({ delivered: true, targetSessionId: toSid, messageId: mid, ...(start ? { resumed: true } : {}) })
+        }
+        const mayStart = d.start === true && d.reply === true
+        for (let busy = mayStart ? startUnderWay(home, toSid) : null; busy; busy = startUnderWay(home, toSid)) await busy
+        if (!liveHere(home, toSid)) {
+          if (!mayStart) return fail('not_running', `session ${toSid.slice(0, 8)} is not running on this host`)
+          return await startForMessage(home, fromSid, { sid: toSid }, () => writeText(true))
+        }
+        return roomFor(home) ?? await writeText(false)
       }
       if (d.kind !== 'peer') return fail('bad_request', 'unknown delivery kind')
       const from = d.from
@@ -5388,46 +5407,57 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
       if (!text) return fail('bad_request', 'text must be a non-empty string')
       if (typeof d.to !== 'string' || !d.to.trim()) return fail('bad_request', '`to` is required')
       const fromTaskId = typeof from.taskId === 'string' ? from.taskId : undefined
-      const target = resolveSendTarget(home, d.to)
-      if (target.error) return completeOr(home, resolveTask(home, d.to).task?.id, { force: d.force, reason: d.reason }, text, target.error)
-      const targetSid = target.sid!
-      if (targetSid === from.sid) return fail('self_send', 'target resolves to the calling session itself')
+      const { to, title } = d
+      let target = resolveSendTarget(home, to)
+      // Stopped here: started with the message when the leader lets it, as opTaskSend does for one of this
+      // host's own; being started for another one right now, it gets it once that start ended.
+      const mayStart = d.start === true
+      for (let busy = mayStart && target.stopped ? startOf(home, target.stopped) : null; busy; busy = target.stopped ? startOf(home, target.stopped) : null) {
+        await busy
+        target = resolveSendTarget(home, to)
+      }
+      const stopped = mayStart ? target.stopped : undefined
+      if (target.error && !stopped) return completeOr(home, resolveTask(home, to).task?.id, { force: d.force, reason: d.reason }, text, target.error)
+      if (target.sid === from.sid) return fail('self_send', 'target resolves to the calling session itself')
       const admitted = admitCompleteTarget(home, target.taskId, { force: d.force, reason: d.reason }, text, 'send')
       if ('error' in admitted) return admitted.error
-      const denied = admitWrite(from.sid) ?? roomFor(home)
-      if (denied) return denied
-      let row: OfflineRequestRow | undefined
-      if (opensRequest(home, { ...(d.expect_reply !== undefined ? { expect_reply: d.expect_reply } : {}) }, fromTaskId, target.taskId)) {
-        const implicit = d.expect_reply === undefined
-        row = {
-          id: `rq-${deps.randomHex(6)}`,
-          fromSessionId: from.sid,
-          toSessionId: targetSid,
-          ...(target.taskId ? { toTaskId: target.taskId } : {}),
-          preview: kit.requestPreview(text),
-          status: 'pending',
-          createdAt: new Date(deps.now()).toISOString(),
-          deadlineAt: deps.now() + replySecs(home, d.reply_timeout, implicit, target.taskId) * 1000,
-          fromHost: from.host,
-          ...(deps.turnActive(targetSid) ? { skipTurnEnds: 1 } : {}),
-        }
-        const offset = deps.streamOffset(targetSid)
-        if (typeof offset === 'number') row.afterV = offset
-      }
-      const envelope = kit.buildPeerWrapper(escapeSenderWords(admitted.text), {
-        title: typeof from.title === 'string' ? from.title : '', shortId: from.sid.slice(0, 8), sessionId: from.sid,
-        taskId: fromTaskId, host: from.host, ...(row ? { requestId: row.id } : {}),
-      }, { title: typeof d.title === 'string' ? d.title : undefined })
       const mid = messageId(d.messageId)
-      // A leader's delivery from another host: the leader's own send route handed the thread on already.
-      const delivered = await deliverPeer(home, { fromSessionId: from.sid, toSessionId: targetSid, toTaskId: target.taskId, envelope, messageId: mid, row, online: false, handOff: undefined, ...(opId ? { opId } : {}) })
-      if (!delivered.ok) return fail(delivered.personStopped ? 'not_running' : 'internal', `delivery failed: ${delivered.reason}`)
-      deps.log('info', 'offline host: leader delivered a peer message', { home, from: from.sid, fromHost: from.host, to: targetSid, requestId: row?.id, messageId: mid })
-      return ok({
-        delivery: 'queued', targetSessionId: targetSid, targetTitle: target.title ?? null,
-        ...(target.taskId ? { targetTaskId: target.taskId } : {}),
-        ...(row ? { requestId: row.id } : {}), messageId: mid, targetHost: slice.host,
-      })
+      const sendTo = async (targetSid: string, targetTitle: string | undefined, start: boolean): Promise<GatewayResult> => {
+        let row: OfflineRequestRow | undefined
+        if (opensRequest(home, { ...(d.expect_reply !== undefined ? { expect_reply: d.expect_reply } : {}) }, fromTaskId, target.taskId)) {
+          const implicit = d.expect_reply === undefined
+          row = {
+            id: `rq-${deps.randomHex(6)}`,
+            fromSessionId: from.sid,
+            toSessionId: targetSid,
+            ...(target.taskId ? { toTaskId: target.taskId } : {}),
+            preview: kit.requestPreview(text),
+            status: 'pending',
+            createdAt: new Date(deps.now()).toISOString(),
+            deadlineAt: deps.now() + replySecs(home, d.reply_timeout, implicit, target.taskId) * 1000,
+            fromHost: from.host,
+            ...(deps.turnActive(targetSid) ? { skipTurnEnds: 1 } : {}),
+          }
+          const offset = deps.streamOffset(targetSid)
+          if (typeof offset === 'number') row.afterV = offset
+        }
+        const envelope = kit.buildPeerWrapper(escapeSenderWords(admitted.text), {
+          title: typeof from.title === 'string' ? from.title : '', shortId: from.sid.slice(0, 8), sessionId: from.sid,
+          taskId: fromTaskId, host: from.host, ...(row ? { requestId: row.id } : {}),
+        }, { title: typeof title === 'string' ? title : undefined })
+        // A leader's delivery from another host: the leader's own send route handed the thread on already.
+        const delivered = await deliverPeer(home, { fromSessionId: from.sid, toSessionId: targetSid, toTaskId: target.taskId, envelope, messageId: mid, row, online: false, handOff: undefined, start, ...(opId ? { opId } : {}) })
+        if (!delivered.ok && delivered.mayHaveRun) return startMayHaveRun('message')
+        if (!delivered.ok) return start ? notStarted(delivered.reason, delivered.code) : fail(delivered.personStopped ? 'not_running' : 'internal', `delivery failed: ${delivered.reason}`)
+        deps.log('info', 'offline host: leader delivered a peer message', { home, from: from.sid, fromHost: from.host, to: targetSid, requestId: row?.id, messageId: mid, started: start })
+        return ok({
+          delivery: 'queued', targetSessionId: targetSid, targetTitle: targetTitle ?? null,
+          ...(target.taskId ? { targetTaskId: target.taskId } : {}),
+          ...(row ? { requestId: row.id } : {}), messageId: mid, targetHost: slice.host, ...(start ? { resumed: true } : {}),
+        })
+      }
+      if (stopped) return await startForMessage(home, from.sid, stopped, (t) => sendTo(t.sid, t.title ?? target.title, true))
+      return admitWrite(from.sid) ?? roomFor(home) ?? await sendTo(target.sid!, target.title, false)
     } catch (err) {
       deps.log('error', 'offline host: leader delivery failed', { home, error: (err as Error).message })
       return fail('internal', `offline host error: ${(err as Error).message}`)

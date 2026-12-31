@@ -14,7 +14,8 @@
 export const NOT_TAKEN_WHY = {
   answer_not_held: 'an answer to a request the asking host holds no record of; this box holds none either',
   primary_fields: 'a message or a task write with fields only the primary takes (detail.fields names them)',
-  no_running_session: 'the target of the message has no running session, and this box starts none',
+  no_running_session: 'the target of the message has no running session, and its host starts none for this box',
+  target_not_started: 'the target is stopped and its host did not start it for the message now (its limits, its rules)',
   target_host_unreachable: 'the target\'s host is not linked to this box, or the link failed before anything was sent',
   target_host_judged: 'the target is run by its own host, which this box cannot reach for it now',
   target_lead_lost: 'the target\'s host does not take this box as its leader any more',
