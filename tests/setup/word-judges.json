@@ -304,6 +304,7 @@
     "src/providers/turn-guard-core.ts#createTurnGuard same",
     "web/src/components/common/FileThreadLayer.tsx#FileThreadLayer same",
     "web/src/components/org/NodeOrgRules.tsx#Draft same",
+    "web/src/components/sessions/live-reaction.ts#rowOfHis same",
     "web/src/components/sessions/optimistic-dedup.ts#dedupeOptimisticMessages floor",
     "web/src/components/sessions/written-replies-model.ts#changedSince same",
     "web/src/components/sessions/written-replies-model.ts#heldByAnswer same",
