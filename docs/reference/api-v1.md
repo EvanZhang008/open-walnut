@@ -2959,6 +2959,12 @@ session instead.
 - `DELETE /api/v1/tasks/:id/switch-engine` (`?deliver=1` or `{ deliver: true }`)
   cancels a pending switch → `200 { cancelled, delivered? }`; `deliver` sends
   its message to the current session instead.
+- `Task.engine_picks` (additive, 2026-12) on the task row: a person's picks made while another switch
+  of the task runs, oldest first, `{ id, at, to: { engine, model?, ... }, message?, display_text? }`. The newest
+  runs once that switch is over, with the words of all of them, over a restart too; with `detach` and
+  a `text` such a pick is answered `202 { state: "pending" }` as soon as it is kept there. The cancel
+  above takes them off as well. A pick that then cannot run leaves its words on `engine_switch`
+  (`state: "failed"`, `display_text`). A new pick by the person takes such unsent words along.
 - `Task.engine_switch` (additive) on the task row: `{ id, state: "pending" |
   "switching" | "done" | "failed", at, from_session_id, from_engine?, to: {
   engine, model?, effort?, permission_mode?, host? }, display_text?, session_id?, resumed?,
