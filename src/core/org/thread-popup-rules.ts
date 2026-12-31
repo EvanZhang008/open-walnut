@@ -64,14 +64,17 @@ export function stampAskIds(before: ThreadsFile, after: ThreadsFile, decides?: D
   const was = new Map(before.threads.map((t) => [t.id, t] as const));
   let changed = false;
   const threads = after.threads.map((t) => {
-    if (t.closed || t.state !== 'needs' || (t.id === one && t.askId)) return t;
-    const prev = was.get(t.id);
+    if (t.closed || t.state !== 'needs') return t;
+    const prev = was.get(t.id), named = t.id === one && !!t.askId;
+    // The write gave it the id of a question that waits there (threads-store.ts underItsId): kept, but where its own goes on to
+    // point at other links or items (asksAnother).
+    if (named && (t.askId !== prev?.askId || !prev || !!prev.closed || prev.state !== 'needs')) return t;
     // The decision id of a report this write put on it (thread-report-ask.ts
     // markThreadDecision) is the decision it carries: kept.
     if (isDecisionId(t.askId) && t.askId !== prev?.askId) return t;
     if (t.askId && cameBack(prev)) return t;
     // A thread that came in with its record (a move) keeps the id it carries.
-    const entered = prev ? !!prev.closed || prev.state !== 'needs' || (t.askId === prev.askId && !isDecisionId(t.askId) && asksAnother(prev, t, decides?.get(t.id))) : !t.askId;
+    const entered = prev ? !!prev.closed || prev.state !== 'needs' || (t.askId === prev.askId && !isDecisionId(t.askId) && asksAnother(prev, t, named ? 'same' : decides?.get(t.id))) : !t.askId;
     const id = (entered ? undefined : prev?.askId ?? t.askId) ?? `ak-${crypto.randomBytes(5).toString('hex')}`;
     if (id === t.askId) return t;
     changed = true;

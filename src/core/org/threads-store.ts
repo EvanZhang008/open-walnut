@@ -503,9 +503,11 @@ async function mutateThreads<R>(taskId: string, mutate: (cur: ThreadsFile) => { 
     entered = enteredNeeds(cur, res.file);
     // A decision id names the decision only while the thread asks it (thread-popup-rules.ts): the write that puts one up names its id
     // again, also the one the card had before; and a card its own session puts before him has one (card-decision.ts).
-    const file = giveOwnCardsDecisions(cur, underItsId(cur, keepThreadDecisions(cur, res.file, undefined, opts.decides), opts.decision));
+    // "Same" names a question only where exactly one waits (undecided.ts oneWaiting, read as `decision`): where none or several do, it names none.
+    const one = opts.decision?.id(cur) ? opts.decision.on : undefined, decides = opts.decision && !one ? withoutSame(opts.decides, opts.decision.on) : opts.decides;
+    const file = giveOwnCardsDecisions(cur, underItsId(cur, keepThreadDecisions(cur, res.file, undefined, decides), opts.decision));
     // A decision waiting on him gets its id, so a reply names the ask it answers (thread-popup.ts).
-    return back(threadsPopUpNow() ? stampAskIds(cur, file, opts.decides, opts.decision?.id(cur) ? opts.decision.on : undefined) : file);
+    return back(threadsPopUpNow() ? stampAskIds(cur, file, decides, one) : file);
   };
   const file = threadsFile(taskId);
   let fileWritten = false;
@@ -1795,6 +1797,9 @@ export async function setThreadAnswers(taskId: string, answers: ReadonlyMap<stri
   if (changed.length) emit({ taskId, kind: 'answered', ...(changed.length === 1 ? { threadId: changed[0] } : {}) });
   return changed.length;
 }
+
+/** `decides` without a "same" on card `id`. */
+const withoutSame = (decides: Decides | undefined, id: string): Decides | undefined => (decides?.get(id) === 'same' ? new Map([...decides].filter(([k]) => k !== id)) : decides);
 
 /** `patch` naming by its id the question of card `id` that waits beside the card's own (undecided.ts questionsOn) and that it puts again in its very words, with the same choices; `patch` itself where it puts none. */
 async function askedAgainAs(taskId: string, id: string, patch: ThreadPatch): Promise<ThreadPatch> {

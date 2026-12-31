@@ -68,7 +68,7 @@ const READS: Readonly<Record<string, number>> = {
   'src/core/org/thread-one-shape-steps.ts#askedTime': 2,
   'src/core/org/split-ask-id.ts#splitAskId': 2,
   'src/core/org/thread-popup-rules.ts#keepThreadDecisions': 2,
-  'src/core/org/thread-popup-rules.ts#stampAskIds': 6,
+  'src/core/org/thread-popup-rules.ts#stampAskIds': 7,
   'src/core/org/undecided.ts#oneWaiting': 1,
   'src/core/org/thread-requests-replies.ts#ownWaitsOn': 2,
   'src/core/org/thread-requests-replies.ts#staysBeside': 2,

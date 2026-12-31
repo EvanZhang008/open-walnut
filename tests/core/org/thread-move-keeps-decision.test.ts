@@ -87,10 +87,13 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
       } else {
         await store.patchThread(at, ids[0]!, { state: 'needs', ask: 'Cut it to the old line, or lower?', reply: 'The north hedge has grown over the path.', options: [{ label: 'The old line' }, { label: 'Lower' }], user_kind: 'user_own', user_kind_why: 'His own hedge', decision: 'new' } as never, by)
         const t = (await store.readThreads(at)).threads.find((x) => x.id === ids[0])!
-        const open = waitingOf(t)
-        expect(open.map((r) => r.ask), JSON.stringify(asksOf(t))).toEqual(['Cut it to the old line, or lower?'])
-        expect(t.askId, JSON.stringify(t)).toBe(open[0]!.askId)
-        expect(asksOf(t).filter((r) => r.askId === before[0]!.askId).length, 'the first decision is one message, ended').toBe(1)
+        // decision="new" names no question it replaces: the first, which he has not answered, waits on beside it, under its own id.
+        const open = waitingOf(t), NEW = 'Cut it to the old line, or lower?'
+        expect(open.map((r) => r.ask).filter((q) => q === NEW), JSON.stringify(asksOf(t))).toEqual([NEW])
+        expect(open.map((r) => r.askId), JSON.stringify(asksOf(t))).toContain(before[0]!.askId)
+        expect(open, JSON.stringify(asksOf(t))).toHaveLength(2)
+        expect(t.askId, JSON.stringify(t)).toBe(open.find((r) => r.ask === NEW)!.askId)
+        expect(asksOf(t).filter((r) => r.askId === before[0]!.askId).length, 'the first decision is one message').toBe(1)
       }
       // The card that stayed is untouched by all of it.
       for (const [i, id] of ids.slice(1).entries()) oneDecision(await card(home, id), before[i + 1]!, `${then}: the one that stayed`)
