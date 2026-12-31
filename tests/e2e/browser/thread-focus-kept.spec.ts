@@ -23,6 +23,8 @@ import { loadHome } from './draft-helpers'
 import { holdServerFlags, type RestoreServerFlags } from './server-flags'
 import { THREAD_FLAGS as FLAGS, THREAD_OFF as OFF } from './threads-switches'
 import { movesSeen, noteMove, watchMoves } from './thread-place-helpers'
+import { openEndField } from './thread-end-field'
+import { looksThrough } from './thread-light-helpers'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
@@ -46,7 +48,7 @@ const KEYS: ReadonlyArray<{ key: string; pool: string; sel: string; how?: 'menu'
   { key: 'Acknowledge N replies', pool: 'Double', sel: '[data-testid="org-thread-ack-all"], [data-testid="org-thread-ack-every"], [data-testid="org-thread-ack"]' },
   { key: 'a choice', pool: 'Decide', sel: '[data-testid="org-answer-option"]' },
   { key: 'Snooze', pool: 'Single', sel: '[data-testid="org-thread-snooze"]', how: 'menu' },
-  { key: 'reply send', pool: 'Single', sel: 'textarea[data-testid="org-thread-follow-input"], [data-testid="org-thread-follow-input"] textarea', how: 'type' },
+  { key: 'reply send', pool: 'Single', sel: '[data-testid="org-thread-box-reply"] :is(.reply-open-plain, textarea), textarea[data-testid="org-thread-follow-input"], [data-testid="org-thread-follow-input"] textarea', how: 'type' },
 ]
 
 const made: string[] = []
@@ -196,6 +198,8 @@ async function pick(page: Page, pool: string, sel: string, used: string[]): Prom
     used.push(id)
     const card = page.locator(`${CARDS}[data-thread-id="${id}"]`).first()
     if (await card.getByTestId('org-thread-folded').count()) await card.getByTestId('org-thread-show').first().click().catch(() => {})
+    // He reads it before he presses: a key for several reads only what was on his screen.
+    await looksThrough(card)
     const marked = await expect.poll(() => card.evaluate((c, [sel, CARDS]) => {
       document.querySelectorAll('[data-fk-key]').forEach((k) => k.removeAttribute('data-fk-key'))
       const key = Array.from(c.querySelectorAll<HTMLElement>(sel!)).find((k) => k.closest(CARDS!) === c && k.offsetParent !== null && !(k as HTMLButtonElement).disabled)
@@ -225,7 +229,9 @@ for (const walk of WALKS.filter((w) => !EXTRA.some((k) => w.startsWith(`${k}@`))
       const id = await pick(page, k.pool, k.sel, used)
       if (!id) { rows.push({ key: k.key, found: false }); expect.soft(id, `${walk}: a card draws ${k.key}`).not.toBeNull(); continue }
       // The key takes the focus as a Tab to it would (it comes into view), then the page rests: what Enter moves is read from here.
-      await page.locator('[data-fk-key]').first().focus()
+      // A reply field at rest is a plain box, a composer once pressed.
+      if (k.how === 'type') await (await openEndField(page.locator(`${CARDS}[data-thread-id="${id}"]`).first())).focus()
+      else await page.locator('[data-fk-key]').first().focus()
       if (k.how === 'type') await page.keyboard.type('More on this, please')
       const before = await rested(page, id)
       if (MOVES) { if (!rows.length) await watchMoves(page); await noteMove(page, `${k.key}: Enter, the card at ${before.cardTop}, scroll ${before.scroll}`) }

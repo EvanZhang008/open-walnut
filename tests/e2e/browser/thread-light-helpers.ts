@@ -9,7 +9,12 @@ export const key = (el: Locator, name: string) => el.getByRole('button', { name,
 export async function looksThrough(card: Locator): Promise<void> {
   await expect(async () => {
     // One look at the page, with no wait for an answer that is had between two looks.
-    await card.evaluate((c) => c.querySelector('[data-not-on-screen]')?.scrollIntoView({ block: 'center' }))
+    // Its words to the middle, not its box: a decision's is taller than a phone's list, and its choices are no sight of its question.
+    await card.evaluate((c) => {
+      const el = c.querySelector('[data-not-on-screen]')
+      const words = el && [...el.querySelectorAll('.org-request-words, .org-thread-decision-question, .org-thread-compact-words')].find((x) => x.getBoundingClientRect().height > 0)
+      ;(words ?? el)?.scrollIntoView({ block: 'center' })
+    })
     await framesDrawn(card.page(), 4)
     expect(await card.locator('[data-not-on-screen]').allTextContents(), 'answers he has not had in sight').toEqual([])
   }).toPass({ timeout: 20_000, intervals: [50] })
