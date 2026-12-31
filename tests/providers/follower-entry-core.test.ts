@@ -23,7 +23,8 @@ const plan: HostStartPlan = {
 
 function rig(over: { live?: boolean; owner?: boolean; handover?: boolean; backup?: boolean } = {}) {
   const calls: Array<[string, ...unknown[]]> = []
-  const st = { live: over.live ?? false, owner: over.owner ?? true, handover: over.handover ?? false, backup: over.backup ?? false }
+  /** `waits`: a session whose records the primary leaves here until its task reaches it. */
+  const st = { waits: undefined as string | undefined, live: over.live ?? false, owner: over.owner ?? true, handover: over.handover ?? false, backup: over.backup ?? false }
   const owners = new Map<string, string>([['sid-a', HOME]])
   const firsts = new Map<string, Promise<HostStartAnswer>>()
   const pendings: Array<Record<string, unknown>> = []
@@ -41,7 +42,7 @@ function rig(over: { live?: boolean; owner?: boolean; handover?: boolean; backup
       journalStats: () => ({ drainable: 2, records: 2 }),
       sessionsOf: (h: string) => (h === HOME ? { host: 'h', asOf: 'now', sessions: [{ sid: 'sid-a' }, { sid: 'sid-b' }] } : null),
       ownerOf: (sid: string) => owners.get(sid),
-      pendingHandover: () => st.handover,
+      pendingHandover: (_h: string, sid?: string) => st.handover || (sid !== undefined && sid === st.waits),
       deliverHuman: async (...a: unknown[]) => { calls.push(['deliverHuman', ...a]); return ok({ messageId: 'qm-1' }) },
       handleFollowerPeer: async (...a: unknown[]) => { calls.push(['peer', ...a]); return ok({ sent: true }) },
       handleFollowerWaiting: async (_h: string, req: Record<string, unknown>) => {
@@ -104,6 +105,21 @@ describe.each(FACTORIES)('follower entry (%s)', (_name, make) => {
     expect(away.primaryAnswers(HOME)).toBe(false)
     expect(away.mayWrite(HOME)).toBe(true)
     expect(away.quietWithFollower(HOME)).toBe(true)
+  })
+
+  it('the leader answers again and one session\'s records wait there: that session alone goes on being answered here', async () => {
+    const live = rig({ live: true })
+    const e = make(live.deps)
+    live.st.waits = 'sid-a'
+    expect([e.mayWrite(HOME), e.mayWrite(HOME, 'sid-b'), e.mayWrite(HOME, 'sid-a')]).toEqual([false, false, true])
+    const write = (sid: string) => e.op(HOME, { op: 'task_update', args: { id: 't1' }, actor: { kind: 'session', sid }, opId: 'op-1' })
+    expect(await write('sid-a')).toMatchObject({ ok: true })
+    expect(await write('sid-b')).toMatchObject({ ok: false, extra: { errorKind: 'leader_answers' } })
+    expect(await e.op(HOME, { op: 'task_update', args: {}, actor: { kind: 'device', name: 'phone' }, opId: 'op-2' })).toMatchObject({ ok: false, extra: { errorKind: 'leader_answers' } })
+    expect(await e.send(HOME, { sid: 'sid-a', text: 'Go on' })).toMatchObject({ ok: true })
+    expect(await e.send(HOME, { sid: 'sid-b', text: 'Go on' })).toMatchObject({ ok: false, extra: { errorKind: 'leader_answers' } })
+    expect(await e.peer(HOME, { kind: 'live', fromSessionId: 'sid-a' })).toMatchObject({ ok: true })
+    expect(await e.peer(HOME, { kind: 'live', fromSessionId: 'sid-b' })).toMatchObject({ ok: false, extra: { errorKind: 'leader_answers' } })
   })
 
   it('view: the leader record, the windows, the companion origin and the journal line; null for a Walnut it does not know', () => {
@@ -178,7 +194,7 @@ describe.each(FACTORIES)('follower entry (%s)', (_name, make) => {
     expect(await make(rig({ live: true }).deps).start(HOME, { sid: 's' })).toEqual({ ok: false, error: 'follower.start: your Mac answers again; start the ask through it', extra: { errorKind: 'leader_answers' } })
     expect(await make(rig({ owner: false }).deps).start(HOME, { sid: 's' })).toMatchObject({ ok: false, extra: { errorKind: 'journal_unwritable' } })
     const e = make(rig().deps)
-    expect(await e.start(HOME, { sid: 'sid-used' })).toEqual({ ok: false, error: 'follower.start: that session id is taken on this host', extra: { errorKind: 'bad_request' } })
+    expect(await e.start(HOME, { sid: 'sid-used' })).toEqual({ ok: false, error: 'follower.start: that session id is taken on this host', extra: { errorKind: 'bad_request', ran: true } })
     expect(await e.start(HOME, { sid: 'sid-a' })).toEqual({ ok: true, result: { sid: 'sid-a', duplicate: true } })
     expect(await e.start(HOME, { sid: 'sid-new', check: true })).toEqual({ ok: true, result: { sid: 'sid-new', checked: true } })
   })
@@ -201,7 +217,7 @@ describe.each(FACTORIES)('follower entry (%s)', (_name, make) => {
     const r = rig()
     r.failNotes()
     const e = make(r.deps)
-    expect(await e.start(HOME, { sid: 'sid-new' })).toEqual({ ok: false, error: 'follower.start: no room', extra: { errorKind: 'journal_unwritable' } })
+    expect(await e.start(HOME, { sid: 'sid-new' })).toEqual({ ok: false, error: 'follower.start: no room', extra: { errorKind: 'journal_unwritable', ran: true } })
     expect(r.calls).toContainEqual(['stop', 'sid-new'])
   })
 

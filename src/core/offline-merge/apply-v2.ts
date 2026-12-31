@@ -64,7 +64,7 @@ export const LEGACY_HOST_DRAINS_CAP = 32;
  * Kinds only a host made after that cap rose writes: no host that keeps the first LEGACY_HOST_DRAINS_CAP
  * knows them, so they go after every kind such a host may write, and it loses nothing by dropping them.
  */
-export const NEWER_HOST_KINDS = ['held-thread-id', 'session-act'] as const;
+export const NEWER_HOST_KINDS = ['held-thread-id', 'session-act', 'task-start-companion'] as const;
 
 export const APPLIED_V2_KINDS = ['task-fields', 'task-create', 'task-move', 'board', 'device-revoke', 'note', 'session', 'session-meta', 'inbox-state', 'chat-turn', 'memory', 'note-move', 'note-attachment', 'conversation-edit', 'letter', 'inbox-reply', 'inbox-reply-pictures', 'inbox-reply-direct', 'agent-memory', 'start-asked', 'start-dropped', 'session-send-direct', 'session-act', 'approval-state'] as const;
 
@@ -204,7 +204,9 @@ export async function drainedV2Kinds(journal?: string): Promise<string[]> {
  * host gives none), plus `plugin-job-actor` (a record a
  * plugin's job made on its host, its actor's rules in journal-actor.ts) and `task-start` (a `session`
  * record with `run: 'task'` is adopted as a plain session of a task the host's journal created:
- * apply-session.ts; a host starts one only for a Mac that says so). Without the kinds of
+ * apply-session.ts; a host starts one only for a Mac that says so), plus `task-start-companion` (such a
+ * session is taken over, or waited for, also when the companion's journal made its task: made-while-away.ts;
+ * the companion's own machine starts one for it only for a Mac that says so). Without the kinds of
  * SWITCHED_V2_KINDS: no host writes one (only the companion's journal carries `approval-state`,
  * and its own drain names it), so what a host is told is the same with the experiment on or off.
  */

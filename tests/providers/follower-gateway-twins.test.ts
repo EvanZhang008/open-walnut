@@ -31,7 +31,7 @@ describe('follower gateway daemon wiring', () => {
     // A session's call: the follower first, its hand-back runs the same function again, marked.
     // ...but for a test run's write, which no host takes (daemon-test-run-away-twins-e2e.test.ts).
     expect(src).toMatch(/\(!external \|\| readable\) && !plan\.ownServerAsked && !testWrite\n/)
-    expect(src).toContain('if (home && followers && followerGateway.answers(home)) {')
+    expect(src).toContain('if (home && followers && followerGateway.answers(home, callerSid)) {')
     expect(src).toContain('ownServerAsked: true')
     // A plugin job's call: handed over with its job named, no fallback. One builder of that name
     // (plugin-jobs-core.ts callerOfRun) for the follower and the leader alike.
@@ -106,9 +106,9 @@ describe('follower gateway daemon wiring', () => {
     expect(src).toMatch(/offline: offlineHost, hostStart(: hostStart)?,/)
     const entry = read('src/providers/follower-entry-core.ts')
     expect(entry).toContain("const taskRun = cmd.run === 'task'")
-    expect(entry).toContain('offline.checkTaskStart(home, sid, cmd.actor)')
+    expect(entry).toContain('offline.checkTaskStart(home, sid, cmd.actor, by.person)')
     expect(entry).toMatch(/taskRun \? hostStart\.planTask\(home, cmd/)
-    expect(entry).toContain("cmd.run === 'task' ? offline.checkTaskStart(home, p.sid, cmd.actor) : offline.checkSession(home, p.sid, cmd.actor)")
+    expect(entry).toContain("cmd.run === 'task' ? offline.checkTaskStart(home, p.sid, cmd.actor, person) : offline.checkSession(home, p.sid, cmd.actor)")
   })
 
   it('the daemon reads a gateway result\'s api one way, before either branch: the follower\'s answer too', () => {

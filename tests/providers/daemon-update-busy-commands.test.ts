@@ -84,7 +84,7 @@ const WAITS_FOR: Record<string, string> = {
     'stream.accept', 'stream.ack', 'stream.close', 'stream.data', 'stream.end', 'stream.lane', 'stream.open', 'stream.resize',
   ]),
   ...group("another Walnut's link: a leader or follower handing over, delivering or asking", [
-    'leader.claim', 'leader.control', 'leader.deliver', 'leader.settings', 'leader.spawnTemplate', 'leader.stopping', 'leader.witness',
+    'leader.claim', 'leader.control', 'leader.deliver', 'leader.settings', 'leader.spawnTemplate', 'leader.start', 'leader.stopping', 'leader.witness',
     'follower.gateway', 'follower.hello', 'follower.op', 'follower.peer', 'follower.permission', 'follower.report', 'follower.send',
     'follower.start', 'follower.trigger.deliver', 'follower.trigger.test', 'follower.triggers', 'bridge.peer',
   ]),

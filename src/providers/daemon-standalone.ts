@@ -64,7 +64,8 @@ import { createOfflineHostCore, OFFLINE_MAX_RECORDS, type HostSlice, type Leader
 import { applyHostSliceDelta } from './host-slice-delta-core.js'
 import { createJournalMigration, createOfflineJournal } from './offline-journal-core.js'
 import { createHostJournal } from './host-journal-core.js'
-import { LEADER_DELIVER_START_CAPABILITY, createLeaderBook } from './leader-core.js'
+import { LEADER_DELIVER_START_CAPABILITY, LEADER_START_CAPABILITY, createLeaderBook } from './leader-core.js'
+import { createLeaderStart } from './leader-start-core.js'
 import { createWalnutScope } from './walnut-scope-core.js'
 import { createServedWalnuts } from './served-walnuts-core.js'
 import { createGatewayIdentity, type GatewaySocketFacts } from './gateway-identity-core.js'
@@ -991,6 +992,9 @@ const BRIDGE_ALLOWED_COMMANDS = new Set([
   // (current epoch only, a session of that Walnut): the same line the server
   // writes, its value checked (live-settings-core.ts).
   'leader.settings',
+  // A task's own session on the companion's own machine ('leader-start-v1', leader-start-core.ts): refused
+  // on any other, it names no command line, and it lists only what was started so.
+  'leader.start', 'leader.sessions',
   // The same, for a permission answer, a permission mode or a user stop
   // ('leader-control-v1'): no more than the primary does for that session.
   'leader.control',
@@ -1021,10 +1025,10 @@ const BRIDGE_ALLOWED_COMMANDS = new Set([
  * ask-again-v1: the companion's "ask again" for a wait on an approval the Mac keeps is passed to
  * the caller as it is (follower-gateway-core.ts ASK_AGAIN_CAPABILITY).
  * leader-deliver-start-v1: a message the companion routes here may start a session stopped here
- * (leader-core.ts LEADER_DELIVER_START_CAPABILITY).
+ * (leader-core.ts LEADER_DELIVER_START_CAPABILITY); leader-start-v1: LEADER_START_CAPABILITY there.
  */
 const BRIDGE_HIDDEN_CAPS = KEEPS_SESSIONS ? [] : (daemonEnv.WALNUT_BRIDGE_HIDE_CAPS ?? '').split(',').map((x) => x.trim())
-const BRIDGE_CAPABILITIES = ['bridge-stream-v1', 'send-dedupe-v1', 'send-lost-line-v1', 'session-permission-v1', 'feature-relay-v1', 'stt-preview-v1', 'thread-box-v1', 'leader-control-v2', ASK_AGAIN_CAPABILITY, LEADER_DELIVER_START_CAPABILITY, ...(socketPeerPidReady() ? [CALLER_PROOF_CAPABILITY] : [])].filter((c) => !BRIDGE_HIDDEN_CAPS.includes(c))
+const BRIDGE_CAPABILITIES = ['bridge-stream-v1', 'send-dedupe-v1', 'send-lost-line-v1', 'session-permission-v1', 'feature-relay-v1', 'stt-preview-v1', 'thread-box-v1', 'leader-control-v2', ASK_AGAIN_CAPABILITY, LEADER_DELIVER_START_CAPABILITY, LEADER_START_CAPABILITY, ...(socketPeerPidReady() ? [CALLER_PROOF_CAPABILITY] : [])].filter((c) => !BRIDGE_HIDDEN_CAPS.includes(c))
 
 /**
  * What a follower socket (the host server) may ask ('follower-v1'): who leads,
@@ -2335,6 +2339,8 @@ function dispatchCommand(ws: ServerWebSocket<WsData>, id: number, cmd: Record<st
     case 'leader.claim': return cmdLeaderClaim(ws, id as number, cmd)
     case 'leader.witness': return cmdLeaderWitness(ws, id as number, cmd)
     case 'leader.deliver': return daemonCommands.run(() => cmdLeaderDeliver(ws, id as number, cmd))
+    case 'leader.start': return daemonCommands.run(() => cmdLeaderStart(ws, id as number, cmd))
+    case 'leader.sessions': return cmdLeaderSessions(ws, id as number, cmd)
     case 'leader.settings': return daemonCommands.run(() => cmdLeaderSettings(ws, id as number, cmd))
     case 'leader.control': return daemonCommands.run(() => cmdLeaderControl(ws, id as number, cmd))
     // Offline host ('offline-host-v1', docs/plan/daemon-first-hosts.md). NOT in
@@ -3748,7 +3754,7 @@ const followerGateway = createFollowerGateway<ServerWebSocket<WsData>>({
   },
   answersOnline: (ws) => ws.data?.answersOnline === true,
   // One rule for "the leader is away": the test follower.op applies (followerEntry.mayWrite).
-  mayWrite: (home) => followerEntry.mayWrite(home),
+  mayWrite: (home, sid) => followerEntry.mayWrite(home, sid),
   kept: (home) => followerHere(home).kept,
   // The companion leading takes what the follower refuses for want of a leader: relayed to it on its
   // link, held for the Mac when it takes nothing either (follower-gateway-core.ts askElsewhere).
@@ -4817,6 +4823,23 @@ async function cmdFollowerStart(ws: ServerWebSocket<WsData>, id: number, cmd: Re
   sendFollowerAnswer(ws, id, await followerEntry.start(home, cmd))
 }
 
+/** The companion's starts on its own machine while it leads ('leader-start-v1'). */
+const leaderStart = createLeaderStart({
+  leaderBook, offline: offlineHost, entry: followerEntry,
+  modeOf: (sid) => sessions.get(sid)?.mode,
+  log: (level, msg, data) => logMsg(level, msg, data),
+})
+
+async function cmdLeaderStart(ws: ServerWebSocket<WsData>, id: number, cmd: Record<string, unknown>) {
+  if (ws.data?.origin !== 'bridge') return sendError(ws, id, 'leader.start: the cloud bridge only')
+  sendFollowerAnswer(ws, id, await leaderStart.start(cmd, (home) => bridgeSpeaksFor(ws, home)))
+}
+
+function cmdLeaderSessions(ws: ServerWebSocket<WsData>, id: number, cmd: Record<string, unknown>) {
+  if (ws.data?.origin !== 'bridge') return sendError(ws, id, 'leader.sessions: the cloud bridge only')
+  sendFollowerAnswer(ws, id, leaderStart.sessions(cmd, (home) => bridgeSpeaksFor(ws, home)))
+}
+
 /** The Walnut a session belongs to: the home whose copy lists it. */
 function gatewayOwnerHome(callerSid: string): string | undefined {
   // A walnut run outside any session (a terminal, a script, a cron line) names no
@@ -5252,7 +5275,7 @@ function sendGatewayRequest(
   // A read the leader named in its hello stays the own server's.
   const testWrite = !!home && capability === 'tools.call' && offlineHost.testRunWrite(payload, home) && !namedReadOps.has(String(payload.name))
   const followers = !!home && (!target || offlineHost.pendingHandover(home, callerSid)) && (!external || readable) && !plan.ownServerAsked && !testWrite
-  if (home && followers && followerGateway.answers(home)) {
+  if (home && followers && followerGateway.answers(home, callerSid)) {
     const fallback = () => sendGatewayRequest(capability, callerSid, payload, respond, { ...plan, ownServerAsked: true })
     const left = () => gatewayCallerLeft.get(respond)?.() === true
     // Without a copy (ownAnswersOff) the follower's refusal is the caller's answer: never handed back.
@@ -5320,7 +5343,7 @@ function sendGatewayRequest(
   // write yet (the leader's quiet window not over), or a call it left: looked at again each step
   // within the call's own time, then no server.
   if (home && noOwn && (!target || (offlineHost.pendingHandover(home, callerSid) && !external))) {
-    if (!followerGateway.answers(home) && !followerHere(home).linked && !plan.ownServerAsked) {
+    if (!followerGateway.answers(home, callerSid) && !followerHere(home).linked && !plan.ownServerAsked) {
       logMsg('info', 'gateway: this host\'s Walnut service is not seated yet', { capability, callerSid, op: payload.name })
       return respond(serviceStartingAnswer())
     }

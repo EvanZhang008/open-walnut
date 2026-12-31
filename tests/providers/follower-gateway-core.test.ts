@@ -154,6 +154,19 @@ describe('follower gateway', () => {
     expect(s.g.answers('/h')).toBe(true)
   })
 
+  it('one session\'s records wait while the leader answers again: its call is handed over, another session\'s is not', () => {
+    const s = setup()
+    s.state.mayWrite = (sid) => sid === 'sess-1'
+    expect([s.g.answers('/h'), s.g.answers('/h', 'sess-2'), s.g.answers('/h', 'sess-1')]).toEqual([false, false, true])
+    expect(s.g.handOff(call({ callerSid: 'sess-2' }), vi.fn())).toBe(false)
+    const respond = vi.fn()
+    expect(s.g.handOff(call(), respond)).toBe(true)
+    // A kept-local word it gives is final for that session too: the leader does not know its task yet.
+    const kept: FollowerGatewayResponse = { ok: false, error: { code: 'needs_leader', message: 'kept local', detail: { final: true } } }
+    s.g.settle(s.sock, 101, kept)
+    expect(respond).toHaveBeenCalledWith(kept)
+  })
+
   it('a plugin job\'s call in that window waits: handed over once the follower may write', () => {
     const s = setup()
     s.state.mayWrite = false

@@ -1520,11 +1520,11 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
   }
 
   /** Whether a host-started session's record would be kept (noteSession's checks), journaling nothing: the twin asks before it starts a CLI. */
-  function checkSession(home: string, sid: string, by?: unknown): GatewayResult {
+  function checkSession(home: string, sid: string, by?: unknown, person = false): GatewayResult {
     const a = sessionActor(home, sid, by)
     if (!a.ok) return a.refused
-    // A person's own start (their device) passes a full machine, and is counted.
-    return (a.actor.kind === 'device' ? null : noPlaceFor(home, sid)) ?? ok({ checked: true, sid })
+    // A person's own start (their device, or `person` where no device can be named) passes a full machine, and is counted.
+    return (person || a.actor.kind === 'device' ? null : noPlaceFor(home, sid)) ?? ok({ checked: true, sid })
   }
 
   /**
@@ -1532,11 +1532,21 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
    * record would be kept, for a Mac that adopts it as the task's own (`task-start` in its
    * drains; an older Mac would take it for an ask). Journals nothing.
    */
-  function checkTaskStart(home: string, sid: string, by?: unknown): GatewayResult {
+  function checkTaskStart(home: string, sid: string, by?: unknown, person?: boolean): GatewayResult {
     if (slices.get(home) && !drainsKind(home, 'task-start')) {
       return fail('needs_leader', 'your Mac runs an older Walnut that cannot take a session started here later; it needs your Mac', { detail: { why: 'mac_too_old' } })
     }
-    return checkSession(home, sid, by)
+    return checkSession(home, sid, by, person)
+  }
+
+  /** The sessions of a task on this host: the copy's, and the ones started here that it does not list yet. */
+  function sessionsOfTask(home: string, taskId: string): string[] {
+    return (slices.get(home)?.sessions ?? []).concat(startedOf(home)).filter((s) => s.taskId === taskId).map((s) => s.sid)
+  }
+
+  /** The runs of tasks started here whose record the leader has not taken yet (`run: 'task'`). */
+  function startedRuns(home: string): Array<Extract<OfflineRecordV2, { kind: 'session' }>> {
+    return recordsOf(home).filter((r) => r.kind === 'session' && (r as { run?: unknown }).run === 'task') as unknown as Array<Extract<OfflineRecordV2, { kind: 'session' }>>
   }
 
   /**
@@ -5779,6 +5789,7 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
     }
     return { threadWrites: sent, ...(rows.length > sent.length ? { threadWritesCut: rows.length - sent.length } : {}) }
   }
+  /** The primary's slice names this machine the companion's own. */
   const onCompanionMachine = (home: string): boolean => slices.get(home)?.host === '__cloudbox__'
   const isHeldThreadOp = (r: OfflineJournalRecord): boolean => r.kind === 'op' && r.held === true && String(r.op).indexOf('thread_') === 0
   function threadWriteRow(r: OfflineJournalRecord): Record<string, unknown> {
@@ -6108,8 +6119,7 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
     /** noteRoutineTask, waiting out another process's journal lock: a routine run's task (clock-host-start-v1). */
     noteRoutineTaskWaiting: (home: string, rec: Parameters<typeof noteRoutineTask>[1], opId: string, jobId: string) => whenUnlocked(home, 'task-create', () => noteRoutineTask(home, rec, opId, jobId)),
     noteRoutineTask, checkRoutineRun, knowsSession,
-    pendingFor, journalStats, onResult, sweep, deliverTrigger, deliverTriggerTo, liveSessionsOf, deliverFromLeader, deliverHuman, callerOf, threadWritesFor, heldFieldRefusal, withHeldHere, queuesTaskWrite, statusWhileLed, taskWritesForOwnServer, ownServerTook, noteTakenByOwnServer, answersRead, testRunWrite, sessionsOf, sliceRowsOf, noteSession, checkSession, checkTaskStart,
-    triggerHolds, triggerHoldsByHome, applyTriggerHolds, homes: () => [...slices.keys()], freshHomes, journal, QUEUEABLE, RETIRED_TASK_INPUTS, CLOSE_NEEDS_SERVER,
+    pendingFor, journalStats, onResult, sweep, deliverTrigger, deliverTriggerTo, liveSessionsOf, deliverFromLeader, deliverHuman, callerOf, threadWritesFor, heldFieldRefusal, withHeldHere, queuesTaskWrite, statusWhileLed, taskWritesForOwnServer, ownServerTook, noteTakenByOwnServer, answersRead, testRunWrite, sessionsOf, sliceRowsOf, noteSession, checkSession, checkTaskStart, sessionsOfTask, startedRuns, onCompanionMachine, triggerHolds, triggerHoldsByHome, applyTriggerHolds, homes: () => [...slices.keys()], freshHomes, journal, QUEUEABLE, RETIRED_TASK_INPUTS, CLOSE_NEEDS_SERVER,
     /** The follower's read of this Walnut's triggers here (follower.triggers, follower-triggers-v1). */
     followerTriggers,
     /** The follower's trigger_test (follower.trigger.test): the check run once here, as this host's own trigger_test runs it. */

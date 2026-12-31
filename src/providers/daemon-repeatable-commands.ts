@@ -37,7 +37,7 @@ export const REPEATABLE_READS: Readonly<Record<string, string>> = {
   'transfer.reach': 'read', 'transfer.realpath': 'read', 'workspace.job': 'a job poll', 'acpState': 'read', 'agent.state': 'read',
   'hub.status': 'read', 'bridge.status': 'read', 'vscode.status': 'read', 'desktop.updateStatus': 'read',
   'attachments.status': 'read', 'follower.status': 'read', 'ports.list': 'read', 'secrets.list': 'the names only, read',
-  'net.probe': 'a probe of the network, read', 'logs.tail': 'read', 'follower.sessions': 'read', 'follower.slice': 'read',
+  'net.probe': 'a probe of the network, read', 'logs.tail': 'read', 'follower.sessions': 'read', 'follower.slice': 'read', 'leader.sessions': 'read',
 }
 
 /** The whole settings pushed again: the same done twice, but each writes a file, so a pause waits for it. */

@@ -228,8 +228,8 @@ export type GatewayCaller = { kind: 'plugin-job'; plugin: string; job: string; v
 export interface FollowerGatewayDeps<S> {
   /** The follower of `home` linked now that answers local calls, or null. */
   follower(home: string): S | null
-  /** Whether that follower may write now (the twin's followerMayWrite: no leader answers it). */
-  mayWrite(home: string): boolean
+  /** Whether that follower may write now, for a call of session `sid` (the twin's followerMayWrite: no leader answers it). */
+  mayWrite(home: string, sid?: string): boolean
   /** The cloud companion leads `home` (a backup lead is recorded): what the follower refuses for want of a leader is asked of it. */
   leaderElsewhere?(home: string): boolean
   /**
@@ -323,9 +323,9 @@ export function createFollowerGateway<S>(deps: FollowerGatewayDeps<S>) {
   const LAG_MAX_MS = 5_000
   const LAG_SPARE_MS = 10_500
 
-  /** A follower of `home` answers its calls now: linked, and allowed to write. */
-  function answers(home: string | undefined): boolean {
-    return !!home && deps.follower(home) !== null && deps.mayWrite(home)
+  /** A follower of `home` answers its calls now, those of session `sid`: linked, and allowed to write. */
+  function answers(home: string | undefined, sid?: string): boolean {
+    return !!home && deps.follower(home) !== null && deps.mayWrite(home, sid)
   }
 
   /** A follower of `home` takes a same-host send while the leader answers ('follower-peer-v1'). */
@@ -343,7 +343,7 @@ export function createFollowerGateway<S>(deps: FollowerGatewayDeps<S>) {
   function sendTo(call: HandOff, respond: (r: FollowerGatewayResponse) => void, again?: { relayId: number; lagSince: number }): boolean {
     const ws = deps.follower(call.home)
     if (!ws) return false
-    if (call.online ? deps.answersOnline?.(ws) !== true : !deps.mayWrite(call.home)) return false
+    if (call.online ? deps.answersOnline?.(ws) !== true : !deps.mayWrite(call.home, call.callerSid)) return false
     const relayId = again ? again.relayId : deps.nextRelayId()
     const entry: Pending = { ws, call, respond, timer: null, ...(again ? { lagSince: again.lagSince } : {}) }
     pending.set(relayId, entry)
@@ -429,7 +429,7 @@ export function createFollowerGateway<S>(deps: FollowerGatewayDeps<S>) {
    * a follower for it, handed back by it, linked and allowed to write, or kept here and away.
    */
   function noteOwnOffline(home: string, capability: string, callerSid: string, payload: Record<string, unknown>, handedBack?: boolean): void {
-    const why = handedBack ? 'handed_back' : answers(home) ? 'follower_linked' : deps.kept?.(home) === true ? 'follower_away' : null
+    const why = handedBack ? 'handed_back' : answers(home, callerSid) ? 'follower_linked' : deps.kept?.(home) === true ? 'follower_away' : null
     if (why) noteOwnAnswer(capability === 'tools.call' ? payload.name : capability, why, callerSid)
   }
 
@@ -452,7 +452,7 @@ export function createFollowerGateway<S>(deps: FollowerGatewayDeps<S>) {
   function waitOutLag(relayId: number, e: Pending): boolean {
     const home = e.call.home
     const goOn = e.call.fallback ?? e.call.reroute
-    if (e.call.online || !goOn || !deps.mayWrite(home) || deps.leaderElsewhere?.(home) === true) return false
+    if (e.call.online || !goOn || !deps.mayWrite(home, e.call.callerSid) || deps.leaderElsewhere?.(home) === true) return false
     const now = deps.now()
     const lagSince = e.lagSince ?? now
     if (now + LAG_STEP_MS - lagSince > LAG_MAX_MS || e.call.deadline - now - LAG_STEP_MS < LAG_SPARE_MS) return false
@@ -471,7 +471,7 @@ export function createFollowerGateway<S>(deps: FollowerGatewayDeps<S>) {
         deps.log('info', 'gateway: a call this host\'s Walnut server refused ends before it is handed again, its caller left', { relayId, op })
         return
       }
-      if (!deps.mayWrite(home)) {
+      if (!deps.mayWrite(home, e.call.callerSid)) {
         deps.log('info', 'gateway: the leader answers again; a call this host\'s Walnut server refused is routed afresh', { relayId, op })
         goOn()
         return
@@ -493,7 +493,7 @@ export function createFollowerGateway<S>(deps: FollowerGatewayDeps<S>) {
     // `final`: the follower's word stands (a same-host send while the leader answers still goes on).
     // Only while no leader answers here: the Mac back takes what it refused.
     const detail = !resp.ok && resp.error && resp.error.detail && typeof resp.error.detail === 'object' ? resp.error.detail as { final?: unknown; why?: unknown } : undefined
-    const final = !e.call.online && detail?.final === true && deps.mayWrite(e.call.home)
+    const final = !e.call.online && detail?.final === true && deps.mayWrite(e.call.home, e.call.callerSid)
     const why = detail?.why
     if (code === 'needs_leader' && why === 'leader_answers' && waitOutLag(relayId, e)) return 'ok'
     // The companion leading: the leader that answers now, asked directly (see the top). Never a call
@@ -533,7 +533,7 @@ export function createFollowerGateway<S>(deps: FollowerGatewayDeps<S>) {
       e.respond({ ...resp, error: { ...resp.error, message: hostActsWords(acts.op, acts.args, host, deps.leaderElsewhere?.(e.call.home) === true) } })
       return 'ok'
     }
-    if (deps.mayWrite(e.call.home) && !e.call.online && deps.leaderElsewhere?.(e.call.home) === true && fillSearch(relayId, e, resp)) return 'ok'
+    if (deps.mayWrite(e.call.home, e.call.callerSid) && !e.call.online && deps.leaderElsewhere?.(e.call.home) === true && fillSearch(relayId, e, resp)) return 'ok'
     e.respond(resp)
     return 'ok'
   }

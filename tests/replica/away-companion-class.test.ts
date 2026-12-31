@@ -232,7 +232,7 @@ describe('every call a host cannot answer while the Mac is away says what the co
     // means reading what it lets a compromised cloud box do on every host, then adding it here.
     expect([...bridgeAllowed()].sort()).toEqual([
       'appendUserMarker', 'attach', 'bridge.peer', 'bridgeResume', 'feature.result', 'fs.readBounded', 'fs.readImage', 'gateway-result',
-      'image.save', 'leader.claim', 'leader.control', 'leader.deliver', 'leader.settings', 'leader.witness', 'markers.find', 'ping',
+      'image.save', 'leader.claim', 'leader.control', 'leader.deliver', 'leader.sessions', 'leader.settings', 'leader.start', 'leader.witness', 'markers.find', 'ping',
       'read-history', 'send', 'session.control', 'session.launch', 'session.message', 'session.permission', 'status', 'stream.accept',
       'stream.ack', 'stream.close', 'stream.data', 'stream.end', 'stream.open', 'stt', 'upload.part',
     ].sort())

@@ -126,9 +126,19 @@ export function createFollowerEntry<L>(deps: FollowerEntryDeps<L>) {
     return deps.followerLinked(home) && leaderBook.primaryAgeMs(home) >= deps.quietMs
   }
 
-  /** Whether a follower of `home` may write now (the gateway's rule in sendGatewayRequest too). */
-  function mayWrite(home: string): boolean {
-    return !primaryAnswers(home) || offline.pendingHandover(home)
+  /**
+   * Whether a follower of `home` may write now (the gateway's rule in sendGatewayRequest too). `sid`: the
+   * session it is for or asked by. One whose own records the primary leaves here, waiting for its task, goes
+   * on being answered here while the rest of the host is the primary's again (offline-host-core.ts pendingHandover).
+   */
+  function mayWrite(home: string, sid?: string): boolean {
+    return !primaryAnswers(home) || offline.pendingHandover(home, sid)
+  }
+
+  /** The session a follower's write is made by: its actor, or none for a device. */
+  function actorSid(cmd: Record<string, unknown>): string | undefined {
+    const a = cmd.actor as { kind?: unknown; sid?: unknown } | null | undefined
+    return a?.kind === 'session' && typeof a.sid === 'string' ? a.sid : undefined
   }
 
   /** What a follower of `home` is told about its leader (the leader book's view, plus its settings). */
@@ -200,8 +210,8 @@ export function createFollowerEntry<L>(deps: FollowerEntryDeps<L>) {
 
   /** A follower's write is for a session of its Walnut, while no server answers that Walnut. */
   function writeTarget(home: string, cmd: Record<string, unknown>, name: string): { sid: string } | FollowerAnswer {
-    if (!mayWrite(home)) return leaderAnswers(name)
     const sid = typeof cmd.sid === 'string' ? cmd.sid : ''
+    if (!mayWrite(home, sid)) return leaderAnswers(name)
     if (!sid || offline.ownerOf(sid) !== home) return no(name + ': not a session of this Walnut on this host', { errorKind: 'not_found' })
     return { sid }
   }
@@ -238,7 +248,7 @@ export function createFollowerEntry<L>(deps: FollowerEntryDeps<L>) {
    * handleLocal's records) passes whoever leads; anything else only while the follower may write.
    */
   async function peer(home: string, cmd: Record<string, unknown>): Promise<FollowerAnswer> {
-    if (cmd.online !== true && !mayWrite(home)) return leaderAnswers('follower.peer')
+    if (cmd.online !== true && !mayWrite(home, typeof cmd.fromSessionId === 'string' ? cmd.fromSessionId : undefined)) return leaderAnswers('follower.peer')
     // The companion leads: it delivers a message to another host now, so nothing is held for later.
     if (cmd.kind === 'hold' && leaderBook.backupLead(home)) return no('follower.peer: the cloud companion leads; it routes this message', { errorKind: 'needs_leader', detail: { why: 'companion_leads' } })
     if (!deps.ownsDir()) return notOwner('follower.peer')
@@ -253,7 +263,7 @@ export function createFollowerEntry<L>(deps: FollowerEntryDeps<L>) {
    * journal, and the daemon dir's owner.
    */
   async function op(home: string, cmd: Record<string, unknown>): Promise<FollowerAnswer> {
-    if (!mayWrite(home)) return leaderAnswers('follower.op')
+    if (!mayWrite(home, actorSid(cmd))) return leaderAnswers('follower.op')
     if (!deps.ownsDir()) return notOwner('follower.op')
     // Waits out another process's journal lock (about 1.3 s) before it answers.
     const r = await offline.handleFollowerWaiting(home, { op: cmd.op, args: cmd.args, actor: cmd.actor, opId: cmd.opId, base: cmd.base, measure: cmd.measure })
@@ -292,12 +302,14 @@ export function createFollowerEntry<L>(deps: FollowerEntryDeps<L>) {
   /**
    * The replica's new ask while the Mac is away: every check, then the CLI from the
    * template, then its `session` record. `check: true` runs the checks only (the replica
-   * journals the ask's task after they pass).
+   * journals the ask's task after they pass). `by.person`: a person asked for it on a device this host
+   * cannot name (leader-start-core.ts), which passes a full machine as a device's start does.
    */
-  async function start(home: string, cmd: Record<string, unknown>): Promise<FollowerAnswer> {
-    if (!mayWrite(home)) return leaderAnswers('follower.start', 'start the ask through it')
+  async function start(home: string, cmd: Record<string, unknown>, by: { person?: boolean } = {}): Promise<FollowerAnswer> {
+    if (!mayWrite(home, actorSid(cmd))) return leaderAnswers('follower.start', 'start the ask through it')
     if (!deps.ownsDir()) return notOwner('follower.start')
-    const taken = no('follower.start: that session id is taken on this host', { errorKind: 'bad_request' })
+    // `ran`: a process of that id is or was here, so this start may be the one that made it (leader-start-core.ts).
+    const taken = no('follower.start: that session id is taken on this host', { errorKind: 'bad_request', ran: true })
     const sid = typeof cmd.sid === 'string' ? cmd.sid : ''
     const check = cmd.check === true
     // A retry (its answer lost, or asked again while the CLI still starts): the first
@@ -318,7 +330,7 @@ export function createFollowerEntry<L>(deps: FollowerEntryDeps<L>) {
     // the Mac adopts it as the task's own session, so only a Mac that drains `task-start`.
     const taskRun = cmd.run === 'task'
     if (taskRun) {
-      const room = offline.checkTaskStart(home, sid, cmd.actor)
+      const room = offline.checkTaskStart(home, sid, cmd.actor, by.person)
       if (!room.ok || check) return room.ok ? ok({ sid, checked: true }) : startAnswer(startRefusal(room.error))
     }
     if (check) {
@@ -332,16 +344,16 @@ export function createFollowerEntry<L>(deps: FollowerEntryDeps<L>) {
     const planned = taskRun ? hostStart.planTask(home, cmd as unknown as TaskStartFields, hostKey) : hostStart.plan(home, cmd, hostKey)
     if (!planned.ok) return startAnswer(startRefusal(planned))
     const p = planned.plan
-    const answer = hostStart.once(home, p.sid, () => startHostAsk(home, p, cmd))
+    const answer = hostStart.once(home, p.sid, () => startHostAsk(home, p, cmd, by.person))
     if (answer === 'taken') return taken
     return startAnswer(await answer)
   }
 
   /** One ask's start: refusals before the CLI, the record after it runs (a failed start leaves none). */
-  async function startHostAsk(home: string, p: HostStartPlan, cmd: Record<string, unknown>): Promise<HostStartAnswer> {
+  async function startHostAsk(home: string, p: HostStartPlan, cmd: Record<string, unknown>, person?: boolean): Promise<HostStartAnswer> {
     const release = hostStart.begin(home, p.sid)
     try {
-      const room = cmd.run === 'task' ? offline.checkTaskStart(home, p.sid, cmd.actor) : offline.checkSession(home, p.sid, cmd.actor)
+      const room = cmd.run === 'task' ? offline.checkTaskStart(home, p.sid, cmd.actor, person) : offline.checkSession(home, p.sid, cmd.actor)
       if (!room.ok) return startRefusal(room.error)
       // The request's op id names its task-create too (the same request): the session record takes its own.
       const opId = typeof cmd.opId === 'string' && /^[A-Za-z0-9_-]{1,72}$/.test(cmd.opId) ? cmd.opId + '-session' : 'session-' + p.sid
@@ -365,7 +377,9 @@ export function createFollowerEntry<L>(deps: FollowerEntryDeps<L>) {
         // this session, so how its death reads matters to no one.
         deps.stop(p.sid)
         deps.log('warn', 'follower.start: the session record was not kept, the CLI is stopped', { home, sid: p.sid, code: saved.error.code })
-        return startRefusal(saved.error)
+        const refusal = startRefusal(saved.error)
+        // Its process ran: what it did in that time may be there (leader-start-core.ts keeps no such start for the primary).
+        return refusal.ok ? refusal : { ...refusal, extra: { ...refusal.extra, ran: true } }
       }
       // The turn start in the stream (the CLI never echoes its stdin), as a host resume writes it.
       const messageId = typeof cmd.messageId === 'string' && /^qm-[A-Za-z0-9-]{1,64}$/.test(cmd.messageId) ? cmd.messageId : 'qm-ask-' + deps.randomHex(8)

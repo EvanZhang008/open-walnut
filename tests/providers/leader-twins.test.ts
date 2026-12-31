@@ -316,7 +316,7 @@ describe('leader protocol: the daemon', () => {
   // Keep the companion's command surface exact, including the narrow permission answer.
   const BRIDGE_SET_BEFORE_WP13 = [
     'appendUserMarker', 'attach', 'bridge.peer', 'bridgeResume', 'fs.readBounded', 'fs.readImage', 'gateway-result', 'image.save',
-    'leader.claim', 'leader.control', 'leader.deliver', 'leader.settings', 'leader.witness', 'markers.find', 'ping', 'read-history',
+    'leader.claim', 'leader.control', 'leader.deliver', 'leader.sessions', 'leader.settings', 'leader.start', 'leader.witness', 'markers.find', 'ping', 'read-history',
     'send', 'session.control', 'session.launch', 'session.message', 'status', 'stream.accept', 'stream.ack', 'stream.close',
     'stream.data', 'stream.end', 'stt',
   ]
@@ -328,7 +328,7 @@ describe('leader protocol: the daemon', () => {
   })
 
   it('the bridge hello says what the daemon does for the companion, and a test can hide it', () => {
-    expect(src).toMatch(/BRIDGE_CAPABILITIES = \['bridge-stream-v1', 'send-dedupe-v1', 'send-lost-line-v1', 'session-permission-v1', 'feature-relay-v1', 'stt-preview-v1', 'thread-box-v1', 'leader-control-v2', ASK_AGAIN_CAPABILITY, LEADER_DELIVER_START_CAPABILITY, \.\.\.\(socketPeerPidReady\(\) \? \[CALLER_PROOF_CAPABILITY\] : \[\]\)\]\.filter\(/)
+    expect(src).toMatch(/BRIDGE_CAPABILITIES = \['bridge-stream-v1', 'send-dedupe-v1', 'send-lost-line-v1', 'session-permission-v1', 'feature-relay-v1', 'stt-preview-v1', 'thread-box-v1', 'leader-control-v2', ASK_AGAIN_CAPABILITY, LEADER_DELIVER_START_CAPABILITY, LEADER_START_CAPABILITY, \.\.\.\(socketPeerPidReady\(\) \? \[CALLER_PROOF_CAPABILITY\] : \[\]\)\]\.filter\(/)
     expect(src).toMatch(/WALNUT_BRIDGE_HIDE_CAPS/)
     // The knob is refused for a daemon that keeps sessions (section 10: the prod dir, or a service set's runtime): read only off them.
     expect(src).toMatch(/BRIDGE_HIDDEN_CAPS = KEEPS_SESSIONS \? \[\] : \(process\.env\.WALNUT_BRIDGE_HIDE_CAPS/)
@@ -384,18 +384,18 @@ describe('one quiet window, LEADER_QUIET_MS (replica plan C4, WP2)', () => {
     // primary unheard since this daemon started does not answer (D14).
     expect(entryFn('primaryAnswers')).toMatch(/deps\.primarySocketOpen\(home\) && leaderBook\.heardSinceBoot\(home\) && leaderBook\.primaryAgeMs\(home\) < followerQuietMs\(\)/)
     // While the Mac is back but still taking the journal, the journal stays the one writer.
-    expect(entryFn('mayWrite')).toMatch(/!primaryAnswers\(home\) \|\| offline\.pendingHandover\(home\)/)
+    expect(entryFn('mayWrite')).toMatch(/!primaryAnswers\(home\) \|\| offline\.pendingHandover\(home, sid\)/)
     expect(entryFn('quietWithFollower')).toMatch(/deps\.followerLinked\(home\) && leaderBook\.primaryAgeMs\(home\) >= deps\.quietMs/)
     expect(entryFn('view')).toMatch(/quietMs: deps\.quietMs/)
     // A write: no server answering, then the session's owner.
     const target = entryFn('writeTarget')
-    const answers = target.indexOf('if (!mayWrite(home)) return leaderAnswers(name)')
+    const answers = target.indexOf('if (!mayWrite(home, sid)) return leaderAnswers(name)')
     const owner = target.indexOf('offline.ownerOf(sid) !== home')
     expect(answers).toBeGreaterThan(-1)
     expect(owner).toBeGreaterThan(answers)
     // follower.op (journal v2): its own gate, in this order, then the core.
     const fop = entryFn('op')
-    const order = ['if (!mayWrite(home))', 'if (!deps.ownsDir())', 'offline.handleFollowerWaiting(home,'].map((x) => fop.indexOf(x))
+    const order = ['if (!mayWrite(home, actorSid(cmd)))', 'if (!deps.ownsDir())', 'offline.handleFollowerWaiting(home,'].map((x) => fop.indexOf(x))
     expect(order.every((x, i) => x > -1 && (i === 0 || x > order[i - 1]))).toBe(true)
     expect(entrySrc).toMatch(/why: 'not_owner'/)
     expect(entryFn('pending')).toMatch(/offline\.pendingFor\(home, cmd\.sinceSeq\)/)

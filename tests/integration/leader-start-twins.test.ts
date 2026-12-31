@@ -1,0 +1,217 @@
+/**
+ * The companion, leading, starts the session of a task on its own machine ('leader-start-v1',
+ * src/providers/leader-start-core.ts), on a REAL process manager:
+ *
+ *   test as the primary ==trusted WS==> process manager: leader.configure, host.slice, the session template
+ *   test as the companion ==bridge==> leader.claim (its own machine), leader.start, leader.sessions
+ *
+ * What's real: the process, its journal and pending starts on disk, the argv filled from the template
+ * and the CLI it starts (a mock that logs its argv and stays up). Pinned:
+ *   - one CLI for a start asked twice, asked under another session id, asked at one moment, and asked
+ *     again after the process died between the CLI and its record;
+ *   - nothing starts on another host, for a primary that cannot take it over, past the claim's limit,
+ *     or for a companion that lost the lead; each says nothing was started;
+ *   - the start is a `run: 'task'` record the primary drains, and leader.sessions lists it until then.
+ */
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { randomUUID } from 'node:crypto'
+import type { WebSocket } from 'ws'
+import { BUN, cleanupFollowerTwins, cmd, connectWs, lines, spawnFollowerTwin, waitFor, type Daemon } from '../helpers/follower-twin-rig.js'
+import { startCompanionBridge, type CompanionBridge } from '../helpers/companion-bridge-rig.js'
+import { MAC_DRAINS } from '../../src/core/offline-merge/apply-v2.js'
+import { buildRoutineSpawnTemplate } from '../../src/providers/spawn-template.js'
+import { compactHookArgs } from '../../src/providers/hook-files.js'
+
+const HOME = '/fixture/marina-home'
+const WALNUT = 'w-marina'
+const TASK_OLD = 'mtaskold-0001'
+const SID_OLD = '11111111-1111-4111-8111-111111111111'
+const T = 1_500
+
+/** The CLI a template names: logs its argv, answers each message, stays up. */
+const mockCli = (log: string) => `#!${process.execPath}
+const fs = require('fs')
+const argv = process.argv.slice(2)
+const at = (f) => { const i = argv.indexOf(f); return i >= 0 ? argv[i + 1] : undefined }
+const sid = at('--session-id') || at('--resume') || 'none'
+fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify({ pid: process.pid, sid, argv, cwd: process.cwd() }) + '\\n')
+const out = (o) => process.stdout.write(JSON.stringify(o) + '\\n')
+out({ type: 'system', subtype: 'init', session_id: sid })
+let buf = ''
+process.stdin.on('data', (c) => {
+  buf += c.toString('utf8')
+  let nl
+  while ((nl = buf.indexOf('\\n')) !== -1) {
+    const line = buf.slice(0, nl); buf = buf.slice(nl + 1)
+    let m; try { m = JSON.parse(line) } catch { continue }
+    if (!m || m.type !== 'user') continue
+    out({ type: 'result', subtype: 'success', is_error: false, result: 'done', session_id: sid })
+    out({ type: 'system', subtype: 'session_state_changed', state: 'idle' })
+  }
+})
+setInterval(() => {}, 1 << 30)
+`
+
+let base = ''
+let n = 0
+const started: number[] = []
+const bridges: CompanionBridge[] = []
+
+interface Rig { d: Daemon; companion: CompanionBridge; cwd: string; log: string; name: string; restart: () => Promise<void>; claim: (over?: Record<string, unknown>) => Promise<Record<string, unknown>>
+  mac: () => Promise<WebSocket>; start: (over?: Record<string, unknown>) => Promise<Record<string, any>>; list: () => Promise<Record<string, any>>; clis: () => string[] }
+
+/** A machine the primary configured, then left; the companion holds the lead at epoch 2. */
+async function rig(o: { host?: string; drains?: string[]; env?: Record<string, string>; ownServer?: boolean; liveLimit?: number } = {}): Promise<Rig> {
+  const name = `ls${++n}`
+  const companion = await startCompanionBridge()
+  bridges.push(companion)
+  const cwd = path.join(base, `${name}-work`)
+  fs.mkdirSync(cwd)
+  const log = path.join(base, `${name}-cli.jsonl`)
+  const mock = path.join(base, `${name}-cli.cjs`)
+  fs.writeFileSync(mock, mockCli(log), { mode: 0o755 })
+  const spawnIt = (env?: Record<string, string>) => spawnFollowerTwin({ base, name, takeoverMs: T, quietMs: T, beatMs: 120_000, started, env })
+  const claimBody = { walnutId: WALNUT, epoch: 2, ownServer: o.ownServer ?? true, liveLimit: o.liveLimit ?? 4 }
+  const mac = async () => {
+    const ws = await connectWs(r.d.port)
+    expect((await cmd(ws, { cmd: 'leader.configure', home: HOME, walnutId: WALNUT, backup: true, drains: o.drains ?? [...MAC_DRAINS] })).ok).toBe(true)
+    return ws
+  }
+  const r: Rig = {
+    d: await spawnIt(o.env), companion, cwd, log, name, mac,
+    claim: async (over = {}) => {
+      const end = Date.now() + 30_000
+      for (;;) {
+        const c = await companion.request('leader.claim', { ...claimBody, ...over })
+        if (c.ok === true || Date.now() > end) return c
+        await new Promise((done) => setTimeout(done, 200))
+      }
+    },
+    restart: async () => {
+      await waitFor(() => !companion.linked(), 20_000, 'the old link to close')
+      for (const f of ['daemon.port', 'daemon.pid']) fs.rmSync(path.join(r.d.dir, f), { force: true })
+      r.d = await spawnIt()
+      const ws = await connectWs(r.d.port)
+      await cmd(ws, { cmd: 'bridge.configure', enabled: true, url: `ws://127.0.0.1:${companion.port}/bridge`, token: 't', hostAlias: 'newdev' })
+      ws.close()
+      await waitFor(() => companion.linked(), 20_000, 'the bridge')
+      // The lead is on disk: the companion goes on at its epoch, no new claim.
+    },
+    start: (over = {}) => companion.request('leader.start', {
+      walnutId: WALNUT, epoch: 2, sid: randomUUID(), taskId: 'mtasknew-0002', title: 'Count the ropes', cwd, mode: 'default', firstMessage: 'Count the ropes', context: '', ...over,
+    }) as Promise<Record<string, any>>,
+    list: () => companion.request('leader.sessions', { walnutId: WALNUT, epoch: 2 }) as Promise<Record<string, any>>,
+    clis: () => lines(log).map((l) => String(l.sid)),
+  }
+  const setup = await mac()
+  expect((await cmd(setup, { cmd: 'bridge.configure', enabled: true, url: `ws://127.0.0.1:${companion.port}/bridge`, token: 't', hostAlias: 'newdev' })).ok).toBe(true)
+  await waitFor(() => companion.linked(), 20_000, 'the bridge')
+  expect((await cmd(setup, { cmd: 'host.slice', slice: {
+    v: 1, home: HOME, hash: `h-${name}`, asOf: Date.now(), host: o.host ?? '__cloudbox__',
+    sessions: [{ sid: SID_OLD, taskId: TASK_OLD, title: 'Paint the hull' }],
+    tasks: [{ id: TASK_OLD, title: 'Paint the hull', phase: 'IN_PROGRESS', project: 'Acme' }], requests: [], boards: [], boardOf: {},
+  } })).ok).toBe(true)
+  const built = buildRoutineSpawnTemplate({ home: HOME, hostKey: o.host ?? '__cloudbox__', cliCommand: mock, env: {} })
+  const template = { ...built, argv: compactHookArgs(built.argv) }
+  expect((await cmd(setup, { cmd: 'leader.spawnTemplate', home: HOME, template, use: 'routine' })).ok).toBe(true)
+  setup.close()
+  expect(await r.claim()).toMatchObject({ ok: true })
+  return r
+}
+
+describe.skipIf(!BUN)('the companion starts a task\'s session on its own machine (real process manager)', () => {
+  beforeAll(() => { base = fs.mkdtempSync(path.join(os.tmpdir(), 'wls-')) })
+  afterAll(async () => {
+    for (const b of bridges) await b.close()
+    await cleanupFollowerTwins(base, started)
+  }, 60_000)
+
+  it('starts it once: asked again it is that start, under another id it is refused, and the primary drains one run of the task', async () => {
+    const r = await rig()
+    const sid = randomUUID()
+    const one = await r.start({ sid })
+    expect(one, JSON.stringify(one)).toMatchObject({ ok: true, sid, taskId: 'mtasknew-0002', mode: 'default', cwd: r.cwd })
+    expect(await r.start({ sid })).toMatchObject({ ok: true, sid, duplicate: true })
+    // The task has its session: another start of it is no kept start either (`nothingStarted` is not said).
+    const other = await r.start()
+    expect(other).toMatchObject({ ok: false, errorKind: 'session_exists', existing: sid })
+    expect(other.nothingStarted).toBeUndefined()
+    // A task with a session the primary's copy names.
+    expect(await r.start({ taskId: TASK_OLD })).toMatchObject({ ok: false, errorKind: 'session_exists', existing: SID_OLD })
+    await waitFor(() => r.clis().length > 0, 20_000, 'the CLI')
+    expect(r.clis()).toEqual([sid])
+
+    const listed = await r.list()
+    expect(listed.sessions).toEqual([expect.objectContaining({ sid, taskId: 'mtasknew-0002', title: 'Count the ropes', cwd: r.cwd, mode: 'default', state: expect.stringMatching(/working|idle/) })])
+    expect(listed.modes).toMatchObject({ [sid]: 'default' })
+
+    const mac = await r.mac()
+    const drained = await cmd(mac, { cmd: 'offline.drain', home: HOME, kinds: [...MAC_DRAINS] })
+    mac.close()
+    expect(drained.records.filter((x: { kind: string }) => x.kind === 'session')).toEqual([expect.objectContaining({ sid, taskId: 'mtasknew-0002', host: '__cloudbox__', run: 'task' })])
+  }, 90_000)
+
+  it('two starts of one task at one moment: one CLI', async () => {
+    const r = await rig()
+    const [a, b] = await Promise.all([r.start(), r.start()])
+    expect([a.ok, b.ok].filter(Boolean)).toHaveLength(1)
+    expect([a, b].find((x) => !x.ok)).toMatchObject({ errorKind: 'session_exists' })
+    await waitFor(() => r.clis().length > 0, 20_000, 'the CLI')
+    expect(r.clis()).toHaveLength(1)
+  }, 60_000)
+
+  it('the process dies between the CLI and its record: the start asked again is the same one, and one record is kept', async () => {
+    const r = await rig({ env: { WALNUT_TEST_DIE_AFTER_ASK_SPAWN: '1' } })
+    const sid = randomUUID()
+    const lost = r.start({ sid }).catch((e: Error) => e.message)
+    await r.restart()
+    expect(await r.start({ sid })).toMatchObject({ ok: true, sid, duplicate: true })
+    expect(await r.start()).toMatchObject({ ok: false, errorKind: 'session_exists', existing: sid })
+    expect(r.clis()).toEqual([sid])
+    expect((await r.list()).sessions).toHaveLength(1)
+    await lost
+  }, 90_000)
+
+  it('the process dies with the record kept: the start asked again starts nothing', async () => {
+    const r = await rig()
+    const sid = randomUUID()
+    expect(await r.start({ sid })).toMatchObject({ ok: true })
+    await waitFor(() => r.clis().length > 0, 20_000, 'the CLI')
+    process.kill(r.d.pid, 'SIGKILL')
+    await r.restart()
+    expect(await r.start({ sid })).toMatchObject({ ok: true, sid, duplicate: true })
+    expect(await r.start()).toMatchObject({ ok: false, errorKind: 'session_exists', existing: sid })
+    expect(r.clis()).toEqual([sid])
+  }, 90_000)
+
+  it('starts nothing, and says so: past the limit, for an older primary, on another host, for a claim that is not this machine\'s, without the lead', async () => {
+    const no = { ok: false, nothingStarted: true }
+    const full = await rig({ liveLimit: 0 })
+    expect(await full.start()).toMatchObject({ ...no, errorKind: 'needs_leader', detail: { why: 'machine_full' } })
+    expect(await full.start({ epoch: 1 })).toMatchObject({ ...no, errorKind: 'stale_epoch' })
+    // A person's start passes a full machine, as their message does.
+    expect(await full.start({ person: true })).toMatchObject({ ok: true })
+    expect(full.clis().length).toBeLessThanOrEqual(1)
+
+    const older = await rig({ drains: MAC_DRAINS.filter((k) => k !== 'task-start-companion') })
+    expect(await older.start()).toMatchObject({ ...no, errorKind: 'needs_leader', detail: { why: 'mac_too_old' } })
+
+    // The companion says "my own machine" to a host the primary knows as another.
+    const other = await rig({ host: 'newdev' })
+    expect(await other.start()).toMatchObject({ ...no, errorKind: 'not_own_machine' })
+    expect(await other.list()).toMatchObject({ ok: false, errorKind: 'not_own_machine' })
+    const unclaimed = await rig({ ownServer: false })
+    expect(await unclaimed.start()).toMatchObject({ ...no, errorKind: 'not_own_machine' })
+    expect([...older.clis(), ...other.clis(), ...unclaimed.clis()]).toEqual([])
+  }, 150_000)
+
+  it('one place left and two starts of one moment: one starts, the other is left to the primary', async () => {
+    const r = await rig({ liveLimit: 1 })
+    const [a, b] = await Promise.all([r.start(), r.start({ taskId: 'mtasknew-0003' })])
+    expect([a.ok, b.ok].filter(Boolean)).toHaveLength(1)
+    expect([a, b].find((x) => !x.ok)).toMatchObject({ errorKind: 'needs_leader', detail: { why: 'machine_full' }, nothingStarted: true })
+  }, 60_000)
+})

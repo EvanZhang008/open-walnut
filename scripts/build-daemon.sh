@@ -472,6 +472,7 @@ SOURCES=(
   src/providers/host-start-core.ts
   src/providers/start-places.ts
   src/providers/follower-entry-core.ts
+  src/providers/leader-start-core.ts
   src/providers/file-pool-deadline.ts
   src/providers/registry-writer-core.ts
   src/providers/log-appender-core.ts

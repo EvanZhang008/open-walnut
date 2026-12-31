@@ -16,7 +16,7 @@ export function setup(o: { linked?: Sock | null; hold?: (c: HandOff, about?: Hol
   const logs: Array<{ level: string; msg: string; data?: Record<string, unknown> }> = []
   let id = 100
   /** Whether the follower may write (the twin's followerMayWrite), and the clock. */
-  const state = { mayWrite: true, now: 1_000, companion: false, stopping: false, companionLinked: true, held: null as FollowerGatewayResponse | null }
+  const state = { mayWrite: true as boolean | ((sid?: string) => boolean), now: 1_000, companion: false, stopping: false, companionLinked: true, held: null as FollowerGatewayResponse | null }
   /** Calls relayed to the companion (the twins' forwardToBackup), each with its answer to give. */
   const relayed: Array<{ call: HandOff; answer: (r: FollowerGatewayResponse) => void; timeoutMs: number }> = []
   /** Calls the gateway asked to hold for the Mac (the twins' offlineHost.holdWrite). */
@@ -25,7 +25,7 @@ export function setup(o: { linked?: Sock | null; hold?: (c: HandOff, about?: Hol
   const holdsWhy: Array<string | undefined> = []
   const g = createFollowerGateway<Sock>({
     follower: () => (link.ws && link.ws.answersLocal ? link.ws : null),
-    mayWrite: () => state.mayWrite,
+    mayWrite: (_home, sid) => (typeof state.mayWrite === 'function' ? state.mayWrite(sid) : state.mayWrite),
     leaderElsewhere: () => state.companion,
     relayElsewhere: (c, answer, timeoutMs) => { if (!state.companion || !state.companionLinked) return false; relayed.push({ call: c, answer, timeoutMs }); return true },
     holdForLeader: (c, about) => { holds.push(c); holdsWhy.push(about); return o.hold ? o.hold(c, about) : state.held },
