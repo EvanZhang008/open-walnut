@@ -306,7 +306,8 @@ test('the round jump button counts what arrives below as a badge, and a tap take
   await scroller.evaluate((el) => { el.dispatchEvent(new WheelEvent('wheel', { deltaY: -40 })); el.scrollTop = Math.max(0, el.scrollTop - 200) })
   await page.waitForTimeout(300)
   for (let i = 1; i <= 3; i++) {
-    history.push({ role: 'assistant', text: `New note ${i}`, timestamp: new Date().toISOString(), msgId: `new-${i}` })
+    history.push({ role: 'assistant', text: `New note ${i}`, timestamp: new Date().toISOString(), msgId: `new-${i}`,
+      ...(i < 3 ? { tools: [{ name: 'Bash', toolUseId: `new-tool-${i}`, input: { command: `echo ${i}` }, result: 'ok' }] } : {}) })
   }
   await inject(page, 'session:batch-completed', { sessionId: SID })
   await expect(scroller.locator('[data-message-id="new-3"]')).toBeAttached({ timeout: 15_000 })
@@ -364,15 +365,16 @@ test('a long last turn opens at its start; 20 calls are one row; the jump pill c
   await page.waitForTimeout(300)
   const before = await scroller.evaluate((el) => el.scrollTop)
   for (let i = 1; i <= 3; i++) {
-    history.push({ role: 'assistant', text: `New note ${i}`, timestamp: new Date().toISOString(), msgId: `new-${i}` })
+    history.push({ role: 'assistant', text: `New note ${i}`, timestamp: new Date().toISOString(), msgId: `new-${i}`,
+      ...(i < 3 ? { tools: [{ name: 'Bash', toolUseId: `new-tool-${i}`, input: { command: `echo ${i}` }, result: 'ok' }] } : {}) })
   }
   await inject(page, 'session:batch-completed', { sessionId: SID })
   await expect(scroller.locator('[data-message-id="new-3"]')).toBeAttached({ timeout: 15_000 })
   // The pill counts the message rows the timeline draws below (969ef473ae). Since 07c1de1caa
-  // a turn's short words before its answer fold with its steps, so the first two notes are one
-  // shut "2 updates" fold line and the third is the one message row that arrived.
+  // a turn's words before a call fold with its steps, so the first two notes and their calls are one
+  // shut fold line and the third is the one message row that arrived.
   await expect(fold).toHaveCount(2)
-  await expect(fold.nth(1).locator(':scope > .tool-run-toggle .tool-run-label')).toHaveText('2 updates')
+  await expect(fold.nth(1).locator(':scope > .tool-run-toggle .tool-run-label')).toHaveText('Ran 2 tools')
   await expect(fold.nth(1).locator('[data-message-id="new-3"]')).toHaveCount(0)
   await expect(jump).toHaveAttribute('aria-label', 'Scroll to bottom, 1 new')
   await expect(jump.locator('.scroll-to-bottom-badge')).toHaveText('1')

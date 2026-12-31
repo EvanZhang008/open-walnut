@@ -160,8 +160,8 @@ test.describe('The comment card in Conversation Mode', () => {
     // which would open another card), closes it.
     await row(panel, IDS.R1.a).click({ position: { x: 12, y: 10 } })
     await expect(card(panel)).toHaveCount(0)
-    // The timeline still has the step: its short words and its call fold to the turn's one
-    // line before the answer (design 1, 2026-11-11, fold-rows.ts isNarration), which opens
+    // The timeline still has the step: its words and its call fold to the turn's one
+    // line before the answer (fold-rows.ts wordsAre), which opens
     // to them. Checked with the card closed (a click in the timeline closes it).
     const step = history(panel).locator('[data-testid="turn-fold"]', { has: page.locator('.tool-run-label', { hasText: 'Ran 1 tool' }) })
     await expect(step).toHaveCount(1)

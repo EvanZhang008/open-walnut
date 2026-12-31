@@ -35,10 +35,12 @@ export const KINDS: Record<string, (k: number) => Step> = {
     row: { role: 'assistant', text: '', thinking: `MX_THINK_${k} weighing the next step.`, msgId: `mx-m${k}`, timestamp: at(20 + k) },
     blocks: [{ type: 'thinking', content: `MX_THINK_${k} weighing the next step.`, msgId: `mx-m${k}` }],
   }),
-  words: (k) => ({
-    row: { role: 'assistant', text: `MX_WORDS_${k} Checking the build next.`, msgId: `mx-m${k}`, timestamp: at(20 + k) },
-    blocks: [{ type: 'text', content: `MX_WORDS_${k} Checking the build next.`, msgId: `mx-m${k}` }],
-  }),
+  // Said on the way to a call of the same message, as Claude Code writes it.
+  words: (k) => {
+    const call = toolStep(k, 'Bash', { command: `sample-cmd --after-words ${k}` });
+    const text = `MX_WORDS_${k} Checking the build next.`;
+    return { row: { ...call.row, text }, blocks: [{ type: 'text', content: text, msgId: `mx-m${k}` }, ...call.blocks] };
+  },
   send: (k) => toolStep(k, 'Bash', { command: `walnut tools call task_send '{"to":"pw-task-001","title":"MX_SEND_${k} go ahead","text":"Go ahead with the plan."}'` }, 'Message delivered on this host to pw-task-001'),
   'send-several': (k) => toolStep(k, 'Bash', { command: loopSend }, loopResult),
   received: (k) => ({

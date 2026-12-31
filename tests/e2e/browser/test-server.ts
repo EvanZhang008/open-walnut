@@ -4061,15 +4061,15 @@ if (process.env.PW_AGENT_TEXT_ENTRIES === '1') {
     }
     const ask = (text: string) => push('user', text)
     const say = (text: string) => push('assistant', [{ type: 'text', text }], `msg_fold_${seq + 1}`)
-    const call = (name: string, input: Record<string, unknown>, result: string, isError = false) => {
+    // `words`: said on the way to the call, in its own message.
+    const call = (name: string, input: Record<string, unknown>, result: string, isError = false, words = '') => {
       const id = `toolu_fold_${seq + 1}`
-      push('assistant', [{ type: 'tool_use', id, name, input }], `msg_fold_${seq + 1}`)
+      push('assistant', [...(words ? [{ type: 'text', text: words }] : []), { type: 'tool_use', id, name, input }], `msg_fold_${seq + 1}`)
       push('user', [{ type: 'tool_result', tool_use_id: id, content: result, ...(isError ? { is_error: true } : {}) }])
     }
     // ① steps after narration, a message to the lead, then the answer
     ask('FOLD_ASK_ONE check the sample.')
-    say('FOLD_NARRATION_A first result is in.')
-    call('Read', { file_path: '/tmp/fold/a.ts' }, 'a')
+    call('Read', { file_path: '/tmp/fold/a.ts' }, 'a', false, 'FOLD_NARRATION_A first result is in.')
     call('Read', { file_path: '/tmp/fold/b.ts' }, 'b')
     call('Edit', { file_path: '/tmp/fold/a.ts', old_string: 'a', new_string: 'b' }, 'ok')
     call('Edit', { file_path: '/tmp/fold/b.ts', old_string: 'a', new_string: 'b' }, 'ok')
@@ -4089,8 +4089,7 @@ if (process.env.PW_AGENT_TEXT_ENTRIES === '1') {
     say(`FOLD_QUOTED_D it looks like this:\n\n\`\`\`\n${NO_ACTION_TAG}\n\`\`\``)
     // ⑤ steps with a failure among them: the failed run stays out of any fold
     ask('FOLD_ASK_FIVE run it again.')
-    say('FOLD_NARRATION_E starting.')
-    call('Bash', { command: 'make again' }, 'error: still failing', true)
+    call('Bash', { command: 'make again' }, 'error: still failing', true, 'FOLD_NARRATION_E starting.')
     call('Bash', { command: 'make once more' }, 'error: still failing', true)
     call('mcp__walnut__task_send', { to: 'pw-task-001', title: 'FOLD_SENT_E failing', text: 'Still failing.' }, '{"outcome":"Delivered."}')
     say('FOLD_FINAL_E it still fails; you need to look at the build.')

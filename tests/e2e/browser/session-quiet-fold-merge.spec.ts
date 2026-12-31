@@ -158,8 +158,7 @@ test('a task\'s answer to a letter folds with the steps around it', async ({ pag
   const org = '<walnut-message kind="notification" from="Walnut" about="Main" about-task="t-main" outcome="org-update" note="automated Walnut status notice">\nOrg update since 30 min ago.\n</walnut-message>';
   await mockSession(page, [
     { role: 'user', text: 'QF_ASK tidy the seed list', timestamp: at(1), msgId: 'qf-u1' },
-    { role: 'assistant', text: 'QF_ANSWER_ONE on it.', timestamp: at(2), msgId: 'qf-a1' },
-    { role: 'assistant', text: '', tools: [{ name: 'ToolSearch', input: { query: 'select:x' }, result: 'ok' }], timestamp: at(3), msgId: 'qf-a2' },
+    { role: 'assistant', text: 'QF_ANSWER_ONE on it.', tools: [{ name: 'ToolSearch', input: { query: 'select:x' }, result: 'ok' }], timestamp: at(2), msgId: 'qf-a1' },
     { role: 'user', text: `${org}\n\n${LETTER_ANSWER}`, timestamp: at(4), msgId: 'queue-2026-01-01T00:00:04.000Z' },
     { role: 'assistant', text: '', tools: [{ name: 'mcp__walnut__org_send', input: { to: 'Walnut', title: 'QF_SENT_TITLE', text: 'Go.' }, result: 'sent' }], timestamp: at(5), msgId: 'qf-a3' },
     { role: 'assistant', text: 'QF_ANSWER_TWO handed over.', timestamp: at(6), msgId: 'qf-a4' },
@@ -167,9 +166,8 @@ test('a task\'s answer to a letter folds with the steps around it', async ({ pag
   await open(page);
   const hist = page.locator(`.session-panel[data-session-id="${MOCK_SESSION_ID}"] .session-history`);
   await expect(hist).toContainText('QF_ANSWER_TWO', { timeout: 20_000 });
-  // The person's ask, then ONE row (the short words on the way, the tool, the delivery and
-  // the send are one stretch of the same turn: fold-rows.ts
-  // isNarration), then the answer.
+  // The person's ask, then ONE row (the words on the way, the tool, the delivery and
+  // the send are one stretch of the same turn: fold-rows.ts wordsAre), then the answer.
   const between = async () => {
     const top = await topRows(page);
     const one = top.findIndex((r) => r.text.includes('QF_ASK'));

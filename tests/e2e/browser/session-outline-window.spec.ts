@@ -301,7 +301,7 @@ test.describe('Outline over a lazy tail', () => {
   test('a pin on a step in a fold never drawn yet: one press opens the fold and goes there, and he may shut it', async ({ page, request }) => {
     const rows: Message[] = Array.from({ length: 40 }, (_, n) => [
       { role: 'user', text: `fold question ${n}`, msgId: `fold-u-${n}` },
-      ...[0, 1].map((k) => ({ role: 'assistant', text: `fold step ${n}.${k}`, msgId: `fold-s-${n}-${k}` })),
+      ...[0, 1].map((k) => ({ role: 'assistant', text: `fold step ${n}.${k}`, msgId: `fold-s-${n}-${k}`, tools: [bash(n * 2 + k)] })),
       { role: 'assistant', text: `fold answer ${n}\n\n${LONG}`, msgId: `fold-a-${n}` },
     ]).flat().map((m, i) => ({ ...m, timestamp: at(i) }))
     await serve(page, () => rows)
@@ -491,7 +491,7 @@ test.describe('Outline over a lazy tail', () => {
     ['calls alone, from a reply already drawn', 'run-a-41', ''],
     ['calls alone, from a reply not drawn yet', 'run-a-1', ''],
     ['a line of words before the calls', 'run-a-41', SHORT],
-    ['a long note before the calls', 'run-a-41', `${SHORT}\n\n${LONG}\n\n${LONG}`],
+    ['a list before the calls', 'run-a-41', `${SHORT}\n\n- ${LONG}\n- ${LONG}`],
   ] as const) {
     test(`Back to a screen that is all tool calls: ${name}`, async ({ page, request }) => {
       const messages = chat(44, 40, words)
@@ -501,7 +501,7 @@ test.describe('Outline over a lazy tail', () => {
       const panel = await openSession(page, 'run answer 43')
       await openAllTurnFolds(panel)
       await panel.getByRole('button', { name: 'Ran 60 commands', exact: true }).click()
-      // Short words are a note in the fold, one more line to open; long ones stand above it as they are.
+      // Plain words are a note in the fold, one more line to open; a list stands above it as it is.
       if (words === SHORT) await panel.locator('[data-testid="folded-words"] > .tool-run-toggle').click()
       await expect(panel.locator('[data-message-id="run-c-0"]')).toHaveCount(words ? 1 : 0)
       const call = panel.getByText('echo step 30', { exact: false }).first()

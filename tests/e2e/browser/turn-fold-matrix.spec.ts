@@ -142,9 +142,9 @@ test('words before a step stay folded when the answer the reader watched stream 
   await expect(history.getByText('MX_FINAL all done.')).toBeVisible();
 });
 
-test('long words in the middle of a turn are read, not folded', async ({ page }) => {
+test('words with a list in the middle of a turn are read, not folded', async ({ page }) => {
   const long = 'MX_LONG here is what I found:\n\n- first finding\n- second finding\n- third finding\n- fourth finding';
-  const rows: Row[] = [KINDS.command(1).row, { role: 'assistant', text: long, msgId: 'mx-m2', timestamp: at(22) }, KINDS.edit(3).row];
+  const rows: Row[] = [KINDS.command(1).row, { ...KINDS.words(2).row, text: long }, KINDS.edit(3).row];
   await mockSession(page, [...PRIOR, ASK, ...rows, FINAL], 'idle');
   const history = await open(page);
   await expect(history).toContainText('MX_FINAL', { timeout: 15000 });

@@ -34,9 +34,9 @@ export async function waitForWs(page: Page) {
   }, null, { timeout: 30_000 });
 }
 
-export async function streamTools(page: Page, calls: (readonly [string, string, string?])[]) {
-  for (const [id, command, result = 'ok'] of calls) {
-    await injectEvent(page, 'session:tool-use', { sessionId: MOCK_SESSION_ID, toolName: 'Bash', toolUseId: id, input: { command } });
+export async function streamTools(page: Page, calls: (readonly [id: string, command: string, result?: string, msgId?: string])[]) {
+  for (const [id, command, result = 'ok', msgId] of calls) {
+    await injectEvent(page, 'session:tool-use', { sessionId: MOCK_SESSION_ID, toolName: 'Bash', toolUseId: id, input: { command }, ...(msgId ? { msgId } : {}) });
     await injectEvent(page, 'session:tool-result', { sessionId: MOCK_SESSION_ID, toolUseId: id, result });
   }
 }

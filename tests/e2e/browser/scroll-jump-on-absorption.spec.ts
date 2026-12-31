@@ -109,8 +109,7 @@ const base = Array.from({ length: 60 }, (_, i) => ({
   timestamp: new Date(1700000000000 + i * 1000).toISOString(),
 }));
 const STREAM_COUNT = 120;
-/** The same paragraphs past narration's length (fold-rows.ts isNarration): read, never folded,
- *  even with a step after them (2026-11-12: every short line before a step folds). */
+/** Taller paragraphs. Each is a message with no call of its own, so none folds (fold-rows.ts wordsAre). */
 const streamedLong = Array.from({ length: STREAM_COUNT }, (_, i) => ({
   role: 'assistant',
   text: `streamed paragraph ${i} — ${'analysis output line with plenty of words to take vertical space. '.repeat(7)}`,
@@ -341,7 +340,6 @@ test.describe('Scroll teleport on turn-end absorption', () => {
     // Nothing folds here, but each persisted row carries its action row, which
     // the stream block it replaces did not: measured 2026-10-30, the reader went
     // from paragraph 34 to 22 with scrollTop unchanged. Their row is held instead.
-    // Paragraphs past narration's length, so nothing folds before the call (2026-11-12).
     await readerThroughAbsorption(page, [endTool], [], streamedLong);
   });
 

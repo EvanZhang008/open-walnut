@@ -45,8 +45,7 @@ const HISTORY = [
     { name: 'Bash', toolUseId: 'wf-t3', input: { command: sendCommand }, result: '{"ok":true,"delivery":"queued"}' },
   ] },
   { role: 'user', text: received, timestamp: at(40) },
-  { role: 'assistant', text: 'WF_WORDS It is the same shelf list, so I reopen it with force.', msgId: 'wf-a2', timestamp: at(60) },
-  { role: 'assistant', text: '', msgId: 'wf-a3', timestamp: at(70), tools: [
+  { role: 'assistant', text: 'WF_WORDS It is the same shelf list, so I reopen it with force.', msgId: 'wf-a2', timestamp: at(60), tools: [
     { name: 'Grep', toolUseId: 'wf-t4', input: { pattern: 'WorkerPill' }, result: 'No matches found', isError: true },
     { name: 'Bash', toolUseId: 'wf-t5', input: { command: 'walnut tools call task_create @c.json', description: 'Create task for the returns box label' }, result: 'Permission for this action was denied by the Claude Code auto mode classifier.', isError: true },
   ] },

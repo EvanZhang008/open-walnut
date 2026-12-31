@@ -157,7 +157,7 @@ test('a failed command in history that the live fold takes in is counted in its 
 test('a skill loaded after words mid-turn folds with them while the turn runs', async ({ page }) => {
   const live = [
     { role: 'user', text: 'NB_WORDS_ASK run it', timestamp: at(0) },
-    { role: 'assistant', text: 'NB_WORDS first I load the plan.', timestamp: at(1) },
+    { role: 'assistant', text: 'NB_WORDS first I load the plan.', timestamp: at(1), tools: [{ name: 'Skill', toolUseId: 'nb-skill', input: { skill: 'sample-plan' }, result: 'Launching skill: sample-plan' }] },
     { role: 'user', injected: true, text: dump('sample-plan'), timestamp: at(2) },
   ];
   await mockSession(page, live, 'running');

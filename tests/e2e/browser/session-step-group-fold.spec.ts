@@ -144,7 +144,7 @@ test('a person\'s message splits the stretch and stays on screen; words on the w
   await streamTools(page, [['sw-1', 'make check']]);
   await injectEvent(page, 'session:text-delta', { sessionId: SESSION_ID, delta: 'SG_WORDS the checks pass, now the deploy.', msgId: 'sg_words' });
   // The next call ends the words (streamed text lands when the next block starts).
-  await streamTools(page, [['sw-2', 'make deploy']]);
+  await streamTools(page, [['sw-2', 'make deploy', 'ok', 'sg_words']]);
   await card(page, 'qm-sw-2', 2);
   await page.waitForTimeout(400);
   await injectEvent(page, 'session:message-queued', {

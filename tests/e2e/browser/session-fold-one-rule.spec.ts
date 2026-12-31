@@ -14,7 +14,7 @@
  * History and the WS are mocked (mock-session-harness.ts).
  */
 import { test, expect, type Locator } from '@playwright/test';
-import { mockSession, open } from './mock-session-harness';
+import { MOCK_SESSION_ID as SID, injectEvent, mockSession, open, setMockStream, streamTools, waitForStream, waitForWs } from './mock-session-harness';
 
 const SHOTS = process.env.FOLD_SHOTS ?? '/tmp/fold-combine';
 
@@ -251,4 +251,67 @@ test('a run with a call still going joins the fold before it (the lead\'s live t
   await expect(hist).toContainText('OR_ANSWER_H', { timeout: 60000 });
   await expect.poll(async () => rowsBetween(hist, 'OR_ANSWER_H', 'OR_NOTHING_AFTER'))
     .toEqual([expect.stringMatching(/^Received 1 message · Ran 5 tools/)]);
+});
+
+// Which of a turn's words stay open: an answer (laid out, or marked by the agent) stays whatever comes after it, a line
+// said on the way to a call folds with the steps around it; the same while it runs, once it is saved, and after a reload.
+test('an answer before more work stays open, a line on the way folds, live and after a reload', async ({ page }) => {
+  const MARK = '<walnut-answer>';
+  const turn = [
+    { id: 'or-w1', text: 'OR_WAY1 Reading the bed list.' },
+    { id: 'or-w2', text: 'OR_TABLE The seeds by bed:\n\n| Bed | Seed |\n|---|---|\n| North | beans |\n| South | peas |' },
+    { id: 'or-w3', text: 'OR_WAY2 Now the labels.' },
+    { id: 'or-w4', text: 'OR_MARKED Plant the beans first, the north bed is dry.', marked: true },
+  ];
+  const last = 'OR_LAST The list is saved.';
+  const history: Record<string, unknown>[] = [{ role: 'user', text: 'OR_ASK6 which seed goes where?', timestamp: at(600), msgId: 'or-u6' }];
+  await mockSession(page, history, 'running', { blocks: [], isStreaming: true });
+  const hist = await open(page);
+  await waitForWs(page);
+  await waitForStream(page);
+  await expect(hist).toContainText('OR_ASK6', { timeout: 60000 });
+  const say = (text: string, msgId: string) => injectEvent(page, 'session:text-delta', { sessionId: SID, delta: text, msgId });
+  for (const w of turn) {
+    await say(w.marked ? `${MARK}\n${w.text}` : w.text, w.id);
+    await streamTools(page, [[`${w.id}-t`, `echo ${w.id}`, 'ok', w.id]]);
+  }
+  await say(last, 'or-w5');
+  await expect(hist).toContainText('OR_LAST', { timeout: 10000 });
+
+  /** The turn from top to bottom: each shut row of steps (a fold, or a lone run of calls; not the developer's
+   *  line of what Walnut hid from a reply), and each of its words outside one. */
+  const drawn = () => hist.evaluate((el) => {
+    const STEPS = '[data-testid="turn-fold"], [data-testid="step-group-fold"], .tool-run-row';
+    const out: string[] = [];
+    const walk = document.createTreeWalker(el, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT);
+    for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+      if (n.parentElement?.closest(STEPS)) continue;
+      if (n instanceof HTMLElement) { if (n.matches(STEPS) && !/^Hidden by Walnut/.test((n.textContent ?? '').trim())) out.push('steps'); continue; }
+      const word = /OR_(?:WAY\d|TABLE|MARKED|LAST)/.exec(n.textContent ?? '')?.[0];
+      if (word && n.parentElement?.offsetParent) out.push(word);
+    }
+    return out;
+  });
+  const want = ['steps', 'OR_TABLE', 'steps', 'OR_MARKED', 'steps', 'OR_LAST'];
+  const check = async (when: string) => {
+    await expect.poll(drawn, { message: when, timeout: 15000 }).toEqual(want);
+    await expect(hist, when).not.toContainText('walnut-answer');
+    await page.screenshot({ path: `${SHOTS}/${test.info().project.name}-words-${when}.png`, clip: (await hist.boundingBox())! }).catch(() => {});
+  };
+  await check('live');
+
+  turn.forEach((w, i) => history.push({
+    role: 'assistant', text: w.text, msgId: w.id, timestamp: at(601 + i), tools: [bash(`${w.id}-t`, `echo ${w.id}`)], ...(w.marked ? { hidden: MARK } : {}),
+  }));
+  history.push({ role: 'assistant', text: last, msgId: 'or-w5', timestamp: at(610) });
+  await setMockStream(page, { blocks: [], isStreaming: false });
+  await injectEvent(page, 'session:result', { sessionId: SID, result: 'done', isError: false });
+  await injectEvent(page, 'session:batch-completed', { sessionId: SID, count: 1 });
+  await expect(hist.locator('[data-msg-index]', { hasText: 'OR_LAST' })).toHaveCount(1, { timeout: 15000 });
+  await check('saved');
+
+  await page.addInitScript(() => { (window as unknown as { __mockStreamNow: unknown }).__mockStreamNow = { blocks: [], isStreaming: false }; });
+  await page.reload();
+  await expect(hist).toContainText('OR_LAST', { timeout: 60000 });
+  await check('reloaded');
 });

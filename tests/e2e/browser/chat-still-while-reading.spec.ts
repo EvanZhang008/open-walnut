@@ -23,7 +23,7 @@ const note = (): Row => ({ role: 'user', msgId: `n${++n}`, timestamp: at(n), tex
 const ack = (): Row => ({ role: 'assistant', msgId: `k${++n}`, timestamp: at(n), text: '<walnut-turn status="agent-ack"/>' })
 
 async function stream(page: Page, r: Row) {
-  for (const t of (r.tools ?? []) as { toolUseId: string; input: { command: string }; result: string }[]) await streamTools(page, [[t.toolUseId, t.input.command, t.result]])
+  for (const t of (r.tools ?? []) as { toolUseId: string; input: { command: string }; result: string }[]) await streamTools(page, [[t.toolUseId, t.input.command, t.result, r.msgId as string]])
   if (r.text) await injectEvent(page, 'session:text-delta', { sessionId: SID, delta: r.text, msgId: r.msgId })
 }
 const saved = (page: Page) => injectEvent(page, 'session:batch-completed', { sessionId: SID, count: 1 })
@@ -103,7 +103,7 @@ test('he reads mid chat: no update of a running turn moves the line he looks at,
   rows.push(note()); await saved(page); await go(call()); await go(ack()); rows.push(...live.splice(0)); await injectEvent(page, 'session:result', { sessionId: SID, result: 'done', isError: false }); await saved(page); await stood(page, 'a quiet turn of another task')
 })
 
-// Short words a session says on the way go into the turn's one fold once more comes after them. They must not fold while the reader looks at them.
+// Words a session says on the way to a call go into the turn's one fold once more comes after them. They must not fold while the reader looks at them.
 for (const kept of ['still streaming', 'saved'] as const) {
   test(`he reads the running turn's own short words, ${kept}: what comes after them folds nothing he looks at`, async ({ page }) => {
     const { hist, rows } = await reading(page)
@@ -121,7 +121,12 @@ for (const kept of ['still streaming', 'saved'] as const) {
     await page.evaluate(() => new Promise((done) => setTimeout(done, 3800)))
     await watch(hist)
     expect(await page.evaluate(() => (window as unknown as { __rs: { line: string } }).__rs.line), 'he reads them').toBe('The edge tak')
-    await go(call()); await stood(page, 'a step comes after them')
+    // The call of their own message: saved, the two are one row.
+    const step = { ...call(), msgId: words.msgId }
+    await stream(page, step)
+    if (live.length) live[live.length - 1] = { ...words, tools: step.tools }
+    else rows[rows.length - 1] = { ...words, tools: step.tools }
+    await stood(page, 'a step comes after them')
     await go(said(6)); await stood(page, 'the next answer comes')
     await save(); await stood(page, 'it is saved')
     rows.push(note()); await saved(page); await go(call()); await stood(page, 'a message comes in and the turn goes on')
