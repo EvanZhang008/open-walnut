@@ -12,6 +12,7 @@ import { exchangesOf, summaryAt, waitsForAnswer } from '@open-walnut/thread-view
 import { decisionBoxSeen } from '../../../../src/core/org/choice-reads';
 import { repeatsSeen } from '../../../../src/core/org/choice-reads-seen';
 import { readWithAnswer } from '../../../../src/core/org/request-replied';
+import { markedAnswer } from '../../../../src/core/org/thread-said';
 import { DECISION_KEY, messageStatus, status5Of, statusItemsOf, type Served5, type Status5Thread, type ThreadStatus5 } from '../../../../src/core/org/thread-status5';
 import { sweepAsks, type SweepAsks } from '../../../../src/core/org/thread-sweep';
 import { asksHim, drawnBeside, keptQuestionOf, withGaveOver } from './kept-question';
@@ -69,7 +70,7 @@ const readBy = (t: OrgThread, on: readonly Press[], beside = drawnBeside(t)) => 
   if (p.id === DECISION_KEY && x.reply && x.item.kind === 'ask' && beside(x.reply.r)) return false;
   if (!p.at || !at || at <= p.at) return true;
   // The very words its answer showed, filed a moment after them.
-  const shown = t.messages.find((m) => m.id === p.id)?.answer;
+  const his = t.messages.find((m) => m.id === p.id), shown = his && markedAnswer(his);
   return shown?.at === p.at && shown.text.trim() === x.reply!.r.text.trim();
 });
 

@@ -21,7 +21,7 @@ import { useContext, useLayoutEffect, useRef, type RefObject } from 'react';
 import type { OrgThread } from '@/api/org-threads';
 import { scrollBoxOf } from '@/utils/scroll-box';
 import { asksNow } from '../../../../src/core/org/kept-served';
-import { replyBox, replyOfBox, type ThreadReply } from '../../../../src/core/org/thread-requests';
+import { replyBox, type ThreadReply } from '../../../../src/core/org/thread-requests';
 import { LongAnswersOf } from './long-answer';
 
 /** Written on an answer he has not had in sight. */
@@ -68,10 +68,10 @@ export interface Drawn { thread: string; ids: ReadonlyArray<string | undefined>;
 interface Watch extends Drawn { seen: () => void; /** It is drawn, and out of his sight. */ missed: () => void }
 /**
  * The answers he has had in sight, on this page, by `thread\nanswer`: drawn again in another view, one is still one he has had. A
- * box named by his message or by the thread's own words takes later ones in the same name: up to when he has had it.
+ * box takes later words in the same name, and an answer that says more keeps its id and is of the time it grew: up to when he has had it.
  */
 const had = new Map<string, string>();
-const isHad = (thread: string, id: string, at = ''): boolean => { const to = had.get(`${thread}\n${id}`); return to !== undefined && (!!replyOfBox(id) || id.startsWith('rp-') || at <= to); };
+const isHad = (thread: string, id: string, at = ''): boolean => { const to = had.get(`${thread}\n${id}`); return to !== undefined && at <= to; };
 const hasAll = (x: Drawn): boolean => x.ids.every((id) => !id || isHad(x.thread, id, x.at));
 function nowHad(x: Drawn): void { for (const id of [...x.ids, ...(x.also ?? [])]) if (id && !isHad(x.thread, id, x.at)) had.set(`${x.thread}\n${id}`, x.at ?? ''); }
 /** The threads some view of this page names each answer of. */

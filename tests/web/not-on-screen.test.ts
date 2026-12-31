@@ -370,6 +370,26 @@ it('a line of its words, not the room round them, is what he has had', () => {
   document.elementsFromPoint = at
 })
 
+for (const [look, set] of Object.entries(LOOKS)) {
+  it(`${look}: one he had that says more out of his sight is his to read again, with its key, and is told of`, async () => {
+    Object.assign(flags, set)
+    inView.add(PEAR).add(PLUM)
+    await put([ask(1, [reply(1, PEAR, 20), reply(2, PLUM, 19)])])
+    await draw()
+    expect([...drewNot(hadTo(await served() as never))]).toEqual([])
+    inView.delete(PLUM)
+    const MORE = `${PLUM}\n\nThe third is cut as well, so it needs a post.`
+    await put([ask(1, [reply(1, PEAR, 20), reply(2, MORE, 1)])])
+    await draw()
+    expect(said(news())).toBe('1 new')
+    expect([...drewNot(hadTo(await served() as never))]).toEqual([`rp-${round}000000000a2`])
+    expect(said(host)).not.toContain('Acknowledge all')
+    await scrollTo(MORE)
+    expect(news()).toBeNull()
+    expect([...drewNot(hadTo(await served() as never))]).toEqual([])
+  })
+}
+
 it('"2 new" goes to the first and says "1 new" of the other till he has been there', async () => {
   inView.add(PEAR)
   await put([ask(1, [reply(1, PEAR, 20)])])
