@@ -67,6 +67,16 @@ describe('an Acknowledge waits for its Undo', () => {
     at(3200, 150, 100, () => { undoAck('th-1') })
     at(3400, 100, 100, next)
     expect(next, 'a press after his Undo is a new one').toHaveBeenCalledTimes(2)
+    // Undo stands where Acknowledge comes back: its second press asks for nothing.
+    at(5000, 100, 100, () => { void afterGrace('th-1', async () => true) })
+    at(7000, 100, 100, () => { undoAck('th-1') })
+    at(7200, 101, 100, next)
+    expect(next, 'a double press on Undo is one Undo').toHaveBeenCalledTimes(2)
+    // Pressed on and on at one place, it is one press until the hand paused.
+    at(7600, 100, 100, next); at(8000, 100, 100, next)
+    expect(next).toHaveBeenCalledTimes(2)
+    at(8600, 100, 100, next)
+    expect(next).toHaveBeenCalledTimes(3)
   })
 
   it('tells once, when its own press is over and no other', async () => {

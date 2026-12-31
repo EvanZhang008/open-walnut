@@ -40,25 +40,26 @@ export function afterGrace<T>(keys: string | readonly string[], send: () => Prom
 /** His Undo, or an answer of his to the same decision, which takes the place of the press: whether one was waiting. */
 export function undoAck(key: string): boolean {
   const w = waits.get(key);
+  if (w) clickWasPress();
   w?.undo();
   return !!w;
 }
 
 /**
- * A fast double press on Acknowledge is one press. At the first, something else comes under the pointer: its Undo, "Hide all", a
- * Reply, the next question of a list. The second goes nowhere, whatever stands there by then. Timed as the hand made them
- * (inputPressedAt), so a page slow to draw the first takes no second for a new press. A press elsewhere in between, as his Undo
- * is, ends it: the next Acknowledge is a new press, however soon.
+ * A fast double press on Acknowledge, or on its Undo, is one press. At the first, something else comes under the pointer: its
+ * Undo, "Hide all", a Reply, the next question of a list, after an Undo the Acknowledge again. The next ones at that place go
+ * nowhere, whatever stands there by then, until the hand paused. Timed as the hand made them (inputPressedAt), so a page slow
+ * to draw the first takes no second for a new press. A press elsewhere in between ends it: what comes next is new, however soon.
  */
 const DOUBLE_PRESS_MS = 500, SAME_PLACE_PX = 24;
 /** `at`: of the hand; `ran`: when the page came to it. */
 interface Click { at: number; ran: number; x: number; y: number }
 let click: Click | undefined, pressed: Click | undefined;
-/** The newest click is the press of an Acknowledge. */
+/** The newest click is the press of an Acknowledge or of its Undo. */
 function clickWasPress(): void { if (click && Date.now() - click.ran < DOUBLE_PRESS_MS) pressed = click; }
 function onClick(e: MouseEvent): void {
   const now: Click = { at: inputPressedAt(e), ran: Date.now(), x: e.clientX, y: e.clientY };
-  if (pressed && now.at - pressed.at < DOUBLE_PRESS_MS && Math.hypot(now.x - pressed.x, now.y - pressed.y) < SAME_PLACE_PX) { e.preventDefault(); e.stopImmediatePropagation(); return; }
+  if (pressed && now.at - pressed.at < DOUBLE_PRESS_MS && Math.hypot(now.x - pressed.x, now.y - pressed.y) < SAME_PLACE_PX) { pressed = now; e.preventDefault(); e.stopImmediatePropagation(); return; }
   click = now;
   pressed = undefined;
 }

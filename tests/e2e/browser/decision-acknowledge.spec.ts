@@ -47,6 +47,12 @@ const takeBack = (of: Locator) => expect(async () => {
   await expect(undo).toHaveCount(0, { timeout: 1000 })
 }).toPass({ timeout: 8000 })
 
+/** After an Undo the key is back where it stood, and ignores the first half second there too: pressed again until it takes the press. */
+const pressAgain = (key: Locator, takes: Locator) => expect(async () => {
+  if (await key.count()) await key.click({ timeout: 1000 })
+  await expect(takes).toBeVisible({ timeout: 1000 })
+}).toPass({ timeout: 8000 })
+
 const leads = new Map<number, { task: string; sid: string }>(), made: string[] = []
 let release: RestoreServerFlags | undefined
 test.beforeAll(async ({ request }) => {
@@ -122,8 +128,7 @@ for (const [s, [w, h, look]] of SIZES.entries()) for (const way of WAYS) test(`a
   if (way === 'alone') {
     // Card after card: a press on the next one leaves this one its Undo till it goes.
     const other = pane.locator(`[data-testid="org-thread"][data-thread-id="${idOf(s, 'two')}"]:not([data-copy])`).locator('[data-decision-box]'), its = other.getByTestId('org-thread-decision-ack')
-    await key.click()
-    await expect(says).toBeVisible()
+    await pressAgain(key, says)
     // Scrolled there at once its key can come to stand where the first one was: such a press within half a second is the second of a double one.
     await expect(async () => { if (await its.count()) await its.click({ timeout: 1000 }); await expect(other.getByText('Acknowledged', { exact: true }).filter({ visible: true }).first()).toBeVisible({ timeout: 1000 }) }).toPass({ timeout: 6000 })
     await expect(box.getByRole('button', { name: 'Undo' }).first(), 'the first one can still be taken back').toBeVisible()
@@ -167,8 +172,7 @@ for (const [s, [w, h, look]] of SIZES.entries()) for (const way of WAYS) test(`a
     for (const label of OLDER) await expect(option(label)).toBeEnabled()
     // Measured once the key is in sight: the click itself scrolls to one that is not.
     const stood = await olderTop()
-    await own.click()
-    await expect(older.getByText('Acknowledged', { exact: true })).toBeVisible()
+    await pressAgain(own, older.getByText('Acknowledged', { exact: true }))
     expect(Math.abs((await olderTop()) - stood), 'nothing moved').toBeLessThanOrEqual(1)
     await expect.poll(served, { timeout: 40_000 }).toEqual({ state: 'answered', acts: { 1: '', 2: 'close ended', 3: 'close ended' } })
     await expect(own).toHaveCount(0)

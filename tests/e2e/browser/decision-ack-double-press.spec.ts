@@ -25,7 +25,7 @@ const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
 const FLAGS = { ...LIVE_THREADS_FLAGS, threads_chat_cards: true, threads_one_card: true }
 const SIZES = [[1568, 995], [390, 844]] as const
 /** The time between the two presses of a hand; further apart than FAST_MS they are no fast double press (ack-grace.ts: 500). */
-const HAND_MS = 120, FAST_MS = 400
+const HAND_MS = 120, FAST_MS = 400, DOUBLE_MS = 500
 /** A press goes 10 seconds after it was made; the rest is a slow machine. */
 const GOES = { timeout: 40_000 }
 
@@ -194,6 +194,8 @@ for (const [w, h] of SIZES) for (const look of ['plain', 'lighter']) test(`a fas
   await expect(key, 'the question asks again').toBeVisible()
   await shot(page, `${tag}-2-undone`)
 
+  // The key is back beside or where its Undo was: a press there within half a second is the second one of a double press on Undo.
+  await page.waitForFunction((ms) => performance.now() - (window as unknown as { __clicks: number[] }).__clicks.at(-1)! > ms, DOUBLE_MS)
   await pressTwice(page, key)
   await expect(undoOf(card)).toBeVisible()
   await expect.poll(async () => (await threads()).find((t) => t.id === id)?.state, GOES).toBe('answered')
