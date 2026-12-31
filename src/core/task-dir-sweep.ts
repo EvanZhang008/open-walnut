@@ -466,8 +466,9 @@ export function sweepTaskDirsNow(opts: { lowDisk?: boolean } = {}): Promise<Swee
   if (sweepInFlight) return sweepInFlight
   // Transfer packs ride the same rounds: their own prune ran only when a new transfer started.
   // So do the data home's ad-hoc copies, compressed (data-copy-compact.ts).
+  // And the bounds on its rebuildable and scratch stores (home-limits.ts).
   // And kept workspaces' build output (workspaces/build-prune.ts): task directories are not the only place it piles up.
-  const rows: Promise<SweepRow[]> = Promise.all([sweepTaskDirsOnce(), pruneTransfersQuietly(), sweepLeftSubagentRuns(), compactDataCopiesQuietly(), pruneKeptWorkspaceBuildsQuietly(), packThreadCopiesQuietly()]).then(([r]) => r)
+  const rows: Promise<SweepRow[]> = Promise.all([sweepTaskDirsOnce(), pruneTransfersQuietly(), sweepLeftSubagentRuns(), compactDataCopiesQuietly(), pruneKeptWorkspaceBuildsQuietly(), packThreadCopiesQuietly(), limitHomeStoresQuietly()]).then(([r]) => r)
     .finally(() => { if (sweepInFlight === rows) sweepInFlight = null })
   sweepInFlight = rows
   return rows
@@ -475,7 +476,7 @@ export function sweepTaskDirsNow(opts: { lowDisk?: boolean } = {}): Promise<Swee
 
 /** What can be rebuilt on this machine, and nothing on another. */
 async function lowDiskRound(): Promise<SweepRow[]> {
-  const [rows, , , workspaceBuilds] = await Promise.all([sweepTaskDirsOnce({ lowDisk: true, localOnly: true }), pruneTransfersQuietly(true), compactDataCopiesQuietly(), pruneKeptWorkspaceBuildsQuietly(true)])
+  const [rows, , , workspaceBuilds] = await Promise.all([sweepTaskDirsOnce({ lowDisk: true, localOnly: true }), pruneTransfersQuietly(true), compactDataCopiesQuietly(), pruneKeptWorkspaceBuildsQuietly(true), limitHomeStoresQuietly()])
   const [here] = rows
   if (workspaceBuilds === null) (here.notFinished ??= []).push('kept workspaces')
   else if (workspaceBuilds > 0) here.workspaceBuilds = workspaceBuilds
@@ -509,6 +510,14 @@ async function compactDataCopiesQuietly(): Promise<void> {
   try {
     const { compactDataCopies } = await import('./data-copy-compact.js')
     await compactDataCopies()
+  } catch { /* next round */ }
+}
+
+/** The data home's rebuildable and scratch stores, each within its bound: core/home-limits.ts. */
+async function limitHomeStoresQuietly(): Promise<void> {
+  try {
+    const { limitHomeStores } = await import('./home-limits.js')
+    await limitHomeStores()
   } catch { /* next round */ }
 }
 

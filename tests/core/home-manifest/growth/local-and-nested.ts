@@ -24,7 +24,7 @@ export const LOCAL_AND_NESTED: GrowthTable = {
   'local.push-test': fixed('one pending test and the last result'),
   'local.home': fixed('one record with at most 8 former places'),
   'local.machine-id': fixed('one id, only read now'),
-  'local.leader-switch': open('src/core/leader/switch/side.ts appends all terminal output of a server a switch starts to server-<mode>.log and never cuts it; each switch also leaves a few small records of its own'),
+  'local.leader-switch': capped('src/core/home-limits.ts', 'trimSwitchLogs', 'each sweep round moves the last 8 MB of a server log past 32 MB to its .1 and empties it; the few small records of each switch stay on purpose'),
   'local.restore-drill': fixed('the last drill only'),
   'local.health-monitor': capped('src/core/health-monitor/store.ts', 'pruneMinutes', 'minute files go after 14 days, looked at each hour; the hour and state files cut themselves at each write'),
   'local.machine-stops': capped('src/core/sessions/machine-stop-model.ts', 'PROVEN_FOR_MS', 'each save drops turns and fix records older than a day; a stop goes when it closes'),
@@ -92,6 +92,6 @@ export const LOCAL_AND_NESTED: GrowthTable = {
 
   // Any depth.
   'lock-files': capped('src/utils/file-lock.ts', 'sweepGraves', 'one lock per store, removed at its release; the next holder removes those a dead process left'),
-  'write-temps': open('src/utils/fs.ts leaves a temp beside its target when the process dies in the middle of a write; core/tmp-sweep.ts removes old ones at each start, but only in a fixed list of folders: one left right in cache/, in local/, boards/ or org/ stays'),
+  'write-temps': capped('src/core/tmp-sweep.ts', 'sweepWriteTemps', 'each sweep round walks the home for temps over an hour old; each start looks in the folders written most'),
   'os-litter': fixed('one small file per folder a person opened in Finder'),
 }

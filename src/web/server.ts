@@ -2033,6 +2033,8 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
   // Ensure ~/.open-walnut/ directory structure exists and seed config defaults
   const { initDirectories } = await import('../core/init.js')
   await initDirectories()
+  // The bounds on this home's caches and logs: a leader's go with its sweep rounds (core/task-dir-sweep.ts), a follower has none.
+  if (isFollower()) void import('../core/home-limits.js').then((m) => m.limitHomeStores()).catch((err) => log.web.warn('home store bounds did not run', { error: String(err) }))
 
   // What a person sent (pictures, oversized pastes) outlives a reboot (src/lib/kept-sent-dirs.ts): the
   // bytes are moved into the kept dirs and each path a message names is made a link to its dir, before

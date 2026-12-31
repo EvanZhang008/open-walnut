@@ -303,7 +303,7 @@ const onTheirWay = new Set<string>();
 function writeAhead(op: TaskOp): void {
   const file = queueFile(op.opId);
   // writeJsonFile's temp name: tmp-sweep.ts clears one a crash left.
-  const tmp = path.join(TASK_QUEUE_DIR, `.open-walnut-${crypto.randomBytes(6).toString('hex')}.tmp`);
+  const tmp = path.join(TASK_QUEUE_DIR, `.open-walnut-${crypto.randomBytes(8).toString('hex')}.tmp`);
   try {
     fs.mkdirSync(TASK_QUEUE_DIR, { recursive: true });
     const text = jsonFileText(op);

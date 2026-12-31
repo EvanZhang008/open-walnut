@@ -18,7 +18,7 @@ import { createMockConstants } from '../helpers/mock-constants.js';
 
 vi.mock('../../src/constants.js', () => createMockConstants('walnut-tmp-sweep'));
 
-import { sweepOrphanAtomicTmpFiles } from '../../src/core/tmp-sweep.js';
+import { sweepOrphanAtomicTmpFiles, sweepWriteTemps } from '../../src/core/tmp-sweep.js';
 import { WALNUT_HOME, SYNC_DIR, TASKS_DIR, MEMORY_DIR } from '../../src/constants.js';
 
 const TWO_HOURS_AGO = new Date(Date.now() - 2 * 60 * 60 * 1000);
@@ -100,5 +100,64 @@ describe('sweepOrphanAtomicTmpFiles', () => {
   it('never throws when the directories do not exist (fresh install)', async () => {
     await fsp.rm(WALNUT_HOME, { recursive: true, force: true });
     await expect(sweepOrphanAtomicTmpFiles()).resolves.toEqual([]);
+  });
+});
+
+describe('sweepWriteTemps', () => {
+  const TEMP = '.open-walnut-a1b2c3d4e5f60718.tmp';
+  beforeEach(async () => { await fsp.mkdir(WALNUT_HOME, { recursive: true }); });
+  afterEach(async () => { await fsp.rm(WALNUT_HOME, { recursive: true, force: true }); });
+
+  it('finds an old temp in any folder of the home, and keeps a young one', async () => {
+    const old = await Promise.all(['cache', 'local', 'boards/b-1', 'org/node/deep', 'notes/garden', '.']
+      .map((d) => makeFile(path.join(WALNUT_HOME, d), TEMP, true)));
+    const young = await makeFile(path.join(WALNUT_HOME, 'org'), TEMP, false);
+    expect(await sweepWriteTemps()).toEqual({ files: old.length, bytes: old.length });
+    for (const o of old) expect(await exists(o)).toBe(false);
+    expect(await exists(young)).toBe(true);
+  });
+
+  it('only the exact name: 16 hex digits, and a regular file', async () => {
+    const dir = path.join(WALNUT_HOME, 'org');
+    const keep = await Promise.all(['.open-walnut-abc123.tmp', '.open-walnut-A1B2C3D4E5F60718.tmp', '.open-walnut-a1b2c3d4e5f6071800.tmp', `${TEMP}.bak`, `x${TEMP}`]
+      .map((n) => makeFile(dir, n, true)));
+    await fsp.mkdir(path.join(dir, '.open-walnut-1111111111111111.tmp'));
+    expect(await sweepWriteTemps()).toEqual({ files: 0, bytes: 0 });
+    for (const k of keep) expect(await exists(k)).toBe(true);
+  });
+
+  it('never through a link, into a repository store or into installed packages', async () => {
+    const outside = `${WALNUT_HOME}-outside`;
+    try {
+      const kept = await Promise.all([
+        makeFile(outside, TEMP, true),
+        makeFile(path.join(WALNUT_HOME, 'plugin-stores', 'a', '.git'), TEMP, true),
+        makeFile(path.join(WALNUT_HOME, 'plugin-stores', 'a', 'node_modules', 'b'), TEMP, true),
+      ]);
+      await fsp.symlink(outside, path.join(WALNUT_HOME, 'linked'));
+      await fsp.symlink(kept[0]!, path.join(WALNUT_HOME, '.open-walnut-2222222222222222.tmp'));
+      expect(await sweepWriteTemps()).toEqual({ files: 0, bytes: 0 });
+      for (const k of kept) expect(await exists(k)).toBe(true);
+    } finally { await fsp.rm(outside, { recursive: true, force: true }); }
+  });
+
+  it('a missing home is nothing to do', async () => {
+    await expect(sweepWriteTemps(path.join(WALNUT_HOME, 'none'))).resolves.toEqual({ files: 0, bytes: 0 });
+  });
+
+  it('every writer in src/ that makes such a temp gives it the name the walk looks for', async () => {
+    const src = path.resolve(import.meta.dirname, '../../src');
+    const wrong: string[] = [];
+    let writers = 0;
+    for (const e of await fsp.readdir(src, { recursive: true, withFileTypes: true })) {
+      if (!e.isFile() || !e.name.endsWith('.ts')) continue;
+      const file = path.join(e.parentPath, e.name);
+      for (const m of (await fsp.readFile(file, 'utf8')).matchAll(/`\.open-walnut-\$\{(.*)\}\.tmp`/g)) {
+        writers++;
+        if (!/^(?:crypto\.)?randomBytes\(8\)\.toString\('hex'\)$|\.digest\('hex'\)\.slice\(0, 16\)$/.test(m[1]!)) wrong.push(`${path.relative(src, file)}: ${m[0]}`);
+      }
+    }
+    expect(writers).toBeGreaterThan(5);
+    expect(wrong).toEqual([]);
   });
 });

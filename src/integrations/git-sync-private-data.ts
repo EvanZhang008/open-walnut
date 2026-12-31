@@ -32,7 +32,7 @@ async function recover(root: string, aside: string, original: string): Promise<s
   if (parent !== rootReal && !parent.startsWith(rootReal + path.sep)) throw new Error('Recovery parent is outside the data folder');
   // Recover alongside the sidecar: its directory exists, even if the old original directory is gone.
   const base = path.join(parent, path.basename(target));
-  const tmp = path.join(parent, `.open-walnut-${crypto.randomBytes(12).toString('hex')}.tmp`);
+  const tmp = path.join(parent, `.open-walnut-${crypto.randomBytes(8).toString('hex')}.tmp`);
   try {
     await fsp.copyFile(source, tmp);
     const bytes = await fsp.readFile(tmp);

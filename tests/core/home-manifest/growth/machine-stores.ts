@@ -78,7 +78,7 @@ export const MACHINE_STORES: GrowthTable = {
   'data-repo': kept('the history of the user\'s synced files; old commits are thinned to one a day after 7 days and one a week after 30 (src/integrations/git-compaction.ts)'),
   'data-repo-ignore': fixed('one ignore list'),
   'logs': fixed('nothing in the server writes here any more; a monitor script keeps two files of 2 MB here'),
-  'hook-errors': open('a line per error of a session hook, appended (src/hooks/shared.ts logHookError) and never cut'),
+  'hook-errors': capped('src/core/home-limits.ts', 'cutHookErrors', 'each sweep round cuts a log past 1 MB to its newest 512 KB'),
   // Older versions' places.
   'stt-debug-legacy': fixed('nothing writes it any more; recordings go to tmp/stt-recordings'),
   'recordings-legacy': fixed('nothing writes it any more; recordings go to tmp/recordings'),

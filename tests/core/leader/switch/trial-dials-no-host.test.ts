@@ -441,6 +441,7 @@ const PROGRAM_FROM_ELSEWHERE: Record<string, { n: number; why: string; ssh?: tru
   'src/core/self-update/startup-relaunch.ts': { n: 2, why: 'the install\'s relaunch command, or this runtime' },
   'src/core/cloud-setup/providers/cli-exec.ts': { n: 1, why: '`az`, `gcloud`, `ssh-keygen`' },
   'src/core/cloud-setup/providers/aws.ts': { n: 1, why: 'bun or npx (cdk)' },
+  'src/core/helper-generations.ts': { n: 1, why: '`ps` (psProgram()), whether an older helper still runs' },
   'src/core/helper-build.ts': { n: 1, why: 'nice, codesign, spctl, security, or a built helper' },
   'src/core/protected-reader.ts': { n: 1, why: 'the Walnut app or its reader helper' },
   'src/core/pull-requests/providers.ts': { n: 1, why: '`gh`' },

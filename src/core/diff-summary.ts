@@ -38,6 +38,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { structuredPatch } from 'diff';
 import { WALNUT_HOME } from '../constants.js';
+import { noteUsed } from '../lib/folder-limit.js';
 import { isSecretFile } from '../lib/secret-names.js';
 import { log } from '../logging/index.js';
 import { hostTryLevel } from './session-channel/leader-links.js';
@@ -227,9 +228,13 @@ function cachePath(sessionId: string, host?: string): string {
 
 async function readCache(sessionId: string, host?: string): Promise<CacheFile> {
   try {
-    const raw = await fs.readFile(cachePath(sessionId, host), 'utf-8');
+    const file = cachePath(sessionId, host);
+    const raw = await fs.readFile(file, 'utf-8');
     const parsed = JSON.parse(raw) as CacheFile;
-    if (parsed && typeof parsed.entries === 'object' && parsed.entries) return parsed;
+    if (parsed && typeof parsed.entries === 'object' && parsed.entries) {
+      void noteUsed(file); // home-limits.ts takes the least recently used
+      return parsed;
+    }
   } catch { /* absent / corrupt → start fresh */ }
   return { entries: {} };
 }

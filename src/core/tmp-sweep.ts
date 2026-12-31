@@ -22,6 +22,8 @@
  *  - Age gate (1h): a `.tmp` younger than that may belong to an IN-FLIGHT write
  *    in another process (a hook child, the other server). Deleting it would make
  *    that writer's rename fail and lose the data it was persisting.
+ *  - The rest of the data home is walked by sweepWriteTemps below, not at boot: with the
+ *    task-dir sweep's rounds, one folder at a time (home-limits.ts).
  *  - Never throws. Best-effort cleanup must not be able to break boot, so every
  *    directory and every unlink is individually guarded.
  */
@@ -41,9 +43,13 @@ import {
   TASK_QUEUE_DIR,
 } from '../constants.js';
 import { log } from '../logging/index.js';
+import { unlinkUnchanged, type Removed } from '../lib/folder-limit.js';
 
 /** Exactly the shape writeJsonFile() produces: `.open-walnut-<hex>.tmp`. */
 const ORPHAN_RE = /^\.open-walnut-[0-9a-f]+\.tmp$/;
+
+/** The one form every writer in this source uses today: 8 random bytes in hex. */
+const WRITE_TEMP_RE = /^\.open-walnut-[0-9a-f]{16}\.tmp$/;
 
 /** Younger than this may be an in-flight write by another process — leave it. */
 const MIN_AGE_MS = 60 * 60 * 1000;
@@ -118,4 +124,32 @@ export async function sweepOrphanAtomicTmpFiles(): Promise<string[]> {
     });
   }
   return removed;
+}
+
+/** Folders no writer of ours writes through a temp: a repository's own store and installed packages. */
+const NOT_WALKED = new Set(['.git', 'node_modules']);
+
+/**
+ * The same orphans anywhere under the data home, by one rule instead of a list of folders: a
+ * regular file of exactly the writers' name, over an hour old. Never through a link, so a notes
+ * folder linked in from elsewhere is not walked. A folder that cannot be read is skipped.
+ */
+export async function sweepWriteTemps(home = WALNUT_HOME, now = Date.now()): Promise<Removed> {
+  const out: Removed = { files: 0, bytes: 0 };
+  const folders = [home];
+  for (let dir = folders.pop(); dir !== undefined; dir = folders.pop()) {
+    const entries = await fsp.readdir(dir, { withFileTypes: true }).catch(() => []);
+    for (const e of entries) {
+      const full = path.join(dir, e.name);
+      if (e.isDirectory()) {
+        if (!NOT_WALKED.has(e.name)) folders.push(full);
+      } else if (e.isFile() && WRITE_TEMP_RE.test(e.name)) {
+        const st = await fsp.lstat(full).catch(() => null);
+        if (!st || now - st.mtimeMs <= MIN_AGE_MS || !(await unlinkUnchanged(full, st.mtimeMs))) continue;
+        out.files++;
+        out.bytes += st.size;
+      }
+    }
+  }
+  return out;
 }

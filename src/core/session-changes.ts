@@ -66,6 +66,7 @@ import { log } from '../logging/index.js';
 import { noteSessionChangesComputed } from './session-git-status.js';
 import { isByteCeilingError } from './byte-ceiling.js';
 import { registerMemoryHolder } from './observability/memory-ledger.js';
+import { noteUsed } from '../lib/folder-limit.js';
 import { jsonlLineCheckOf, jsonlLineMatches } from '../lib/jsonl-line-check.js';
 import { connectedDaemonWith } from './daemon-capable-connection.js';
 import { textFromOps } from './session-changes-unread.js';
@@ -540,6 +541,7 @@ async function streamParseJsonlFull(
 // (paths/status/ops only — before/after stripped, so a 551-file whale is
 // ~100KB) and serve it instantly with stale+light flags while the real
 // recompute runs. Never a source of truth — purely a first-paint accelerator.
+// One nobody opened for 180 days goes (home-limits.ts).
 
 function snapshotPath(key: string): string {
   const safe = key.replace(/[^a-zA-Z0-9._@-]/g, '-');
@@ -563,9 +565,11 @@ async function writeDiskSnapshot(key: string, result: SessionChangesResult): Pro
 
 async function readDiskSnapshot(key: string): Promise<SessionChangesResult | null> {
   try {
-    const raw = await fsp.readFile(snapshotPath(key), 'utf-8');
+    const file = snapshotPath(key);
+    const raw = await fsp.readFile(file, 'utf-8');
     const parsed = JSON.parse(raw) as SessionChangesResult;
     if (!Array.isArray(parsed.groups)) return null;
+    void noteUsed(file);
     return parsed;
   } catch {
     return null;

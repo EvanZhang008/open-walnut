@@ -76,7 +76,7 @@ export async function readGuardRun(nodeId: string): Promise<GuardRun | null> {
 }
 
 async function writeAtomic(file: string, text: string): Promise<void> {
-  const tmp = path.join(path.dirname(file), `.open-walnut-${crypto.randomBytes(6).toString('hex')}.tmp`);
+  const tmp = path.join(path.dirname(file), `.open-walnut-${crypto.randomBytes(8).toString('hex')}.tmp`);
   await fsp.writeFile(tmp, text, 'utf-8');
   await fsp.rename(tmp, file).catch(async (err) => { await fsp.rm(tmp, { force: true }); throw err; });
 }

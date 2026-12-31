@@ -348,6 +348,7 @@ function serverStarters(): string[] {
  */
 const EVENT_GATES: Record<string, string> = {
   'src/core/transfer/left-memory.ts': 'a host\'s connect brings the memory earlier moves left: asked before the look and before each task',
+  'src/core/home-limits.ts': 'the bounds on this home\'s caches and logs, part of the task-dir sweep\'s round (or a follower\'s start): a round in flight asks before each store',
   'src/core/plugins/server-api.ts': 'a plugin\'s writes of tasks, config and router items, and its API timers (its own native timers outlive its dispose)',
   // Its gate (mayWrite) is the one the sync poll's and the notices' tables ask (plugin-sync-writes.ts,
   // plugin-notice-writes.ts): every entry of the three, tests/core/plugins/plugin-api-writes-guard.test.ts.

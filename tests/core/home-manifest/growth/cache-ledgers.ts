@@ -51,7 +51,7 @@ export const CACHE_LEDGERS: GrowthTable = {
   'cache.companion-bases': capped('src/core/companion-bases.ts', 'forgetCompanionBases', 'one row per task of the leader\'s copy, removed when the task goes from it'),
   'cache.companion-build': capped('src/core/companion-build/mac-door.ts', 'GAVE_UP_KEPT', 'every write keeps the newest 20'),
   'cache.decision-owner-lock': fixed('only a name to lock on, no file of its own'),
-  'cache.native-helpers': open('one built program per helper and version, with its plist and hash; a new version leaves the older ones, which nothing removes'),
+  'cache.native-helpers': capped('src/core/helper-generations.ts', 'removeOldHelpers', 'each sweep round keeps the newest built version of a helper and the one before it; an older calendar helper stays until the current one holds the Calendars permission'),
   'cache.fda-ok': fixed('one time stamp, written over'),
   'cache.screentime-ok': fixed('one time stamp, written over'),
 }

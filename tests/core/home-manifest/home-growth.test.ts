@@ -27,11 +27,9 @@ const OPEN: readonly string[] = [
   'sessions-dir', 'session-queue', 'session-audit', 'user-asks', 'source-task-claims', 'op-calls', 'kept-asks',
   'credential-originals', 'org-reflection', 'human-inbox', 'artifacts', 'cron-jobs', 'cron-state', 'cron-audit',
   'routine-state', 'triggers', 'router', 'host-exec-grants', 'plugin-data', 'frequent-dirs', 'session-channel',
-  'code-server', 'obsidian-search', 'smart-env', 'hook-errors', 'cache.leader-takeover', 'cache.send-queue',
-  'cache.cloud-chat-lanes', 'cache.native-helpers', 'cache.transcripts', 'cache.session-changes',
-  'cache.diff-summaries', 'cache.daemon-binaries', 'tmp.usage-budgets', 'tmp.host-exec', 'local.usage-watch',
-  'local.leader-switch', 'local.spawn-journal', 'local.acp-runtimes', 'local.demo-session-ownership',
-  'org.threads-backup', 'artifacts.backup', 'write-temps',
+  'code-server', 'obsidian-search', 'smart-env', 'cache.leader-takeover', 'cache.send-queue',
+  'cache.cloud-chat-lanes', 'cache.transcripts', 'tmp.usage-budgets', 'local.usage-watch', 'local.spawn-journal',
+  'local.acp-runtimes', 'local.demo-session-ownership', 'org.threads-backup', 'artifacts.backup',
 ]
 
 const TABLES: readonly GrowthTable[] = [CORE_STORES, MACHINE_STORES, CACHE_LEDGERS, COPIES_AND_SCRATCH, LOCAL_AND_NESTED]
