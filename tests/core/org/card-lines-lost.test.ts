@@ -48,7 +48,7 @@ describe('linesLostTold', () => {
   it('tells a throw of the queued write once as a riding line, never throws, and tells nothing for a task that asks no lines', async () => {
     vi.resetModules()
     const rode: Array<{ sid: string; text: string }> = []
-    vi.doMock('../../../src/core/sessions/status-riding.js', () => ({ rideLine: (sid: string, _k: string, text: string) => { rode.push({ sid, text }); return true } }))
+    vi.doMock('../../../src/core/sessions/status-riding.js', async (original) => ({ ...(await original<typeof import('../../../src/core/sessions/status-riding.js')>()), rideLine: (sid: string, _k: string, text: string) => { rode.push({ sid, text }); return true } }))
     vi.doMock('../../../src/core/sessions/status-thread-asked.js', () => ({ forgetRefusedRows: () => {}, noteRefusedRow: () => {} }))
     try {
     const { linesLostTold } = await import('../../../src/core/org/reply-card-told.js')
