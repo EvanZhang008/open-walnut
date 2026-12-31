@@ -23,6 +23,9 @@ breaking changes).
   `done`, `recall`, `projects`, `sessions`, `start` and `guide` used to drop it without a word, so an
   old `add "title" -c Work` saved the task in the Inbox: write `--project Work`
 - `subtask` names the commands that do its work now, and exits 1
+- The Mac app puts the old version back when an update does not start, opens it, and does not offer
+  that version again. An update that needs a newer macOS than yours is not put in place. Both hold for
+  the updates after this one
 
 ### Fixed
 
@@ -33,6 +36,9 @@ breaking changes).
   start it again a few minutes later. What other tasks and triggers send it meanwhile waits in its
   queue, shown there with the reason, and goes in with your next message
 - A Codex turn that a restart of the machine cut goes on by itself, as a Claude Code one does
+- A session no longer refuses every message as "open in a terminal" when the launcher that started its
+  Claude Code ended and Claude Code itself lived on. Walnut ends that leftover process once it is
+  proved to be the session's own, and the session goes on
 - Walnut starts on a machine whose temp folder cannot be written. It used to end at its start there; its
   logs now go to `~/.cache/open-walnut` in that case
 - A machine whose Walnut boot service was set up before 0.6.38 no longer keeps its files in the temp
