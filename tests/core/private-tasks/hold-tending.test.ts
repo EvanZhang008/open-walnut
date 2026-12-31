@@ -24,6 +24,7 @@ import { flushApprovals, resetApprovalsForTest, settlePushChecks } from '../../.
 import { pendingKeptForTest, resetKeptDigestForTest } from '../../../src/core/private-tasks/kept-digest.js';
 import { holdNeeds, retryAfterMs, tendHolds } from '../../../src/core/private-tasks/hold-tending.js';
 import { SYNC_HOLD_STATES, type SyncHold, type Task } from '../../../src/core/types.js';
+import { PARENT_KEPT_LOCAL_REASON } from '../../../src/core/private-tasks/hold-owner.js';
 
 const PLUGIN = 'fake-tracker';
 const PROJECT = 'Work';
@@ -110,6 +111,26 @@ describe('holds are kept in line with the rows', () => {
       expect(judged).toContain(child.title);
       expect(after.source).toBe(PLUGIN);
       expect(after.sync_hold).toBeUndefined();
+    });
+  }
+
+  // `follows_parent` says only who may read the task (agents-kept.ts): the Local choice under it stays a person's. Were it
+  // read as `from_parent`, freeing the parent would judge the subtask anew and could send it to the service.
+  for (const [how, free] of Object.entries(FREED)) for (const reason of ['Kept local by hand', PARENT_KEPT_LOCAL_REASON]) {
+    it(`a subtask whose Local choice only follows its parent is not judged and not sent once ${how} (${reason})`, async () => {
+      const { parent, child } = await family();
+      await setTaskSyncHold(child.id, (t) => ({ state: 'chosen', by: 'user', reason, at: t.sync_hold!.at, follows_parent: true }));
+      await tendHolds();
+      await free(parent, child);
+      await tendHolds();
+      await settle();
+      const after = await getTask(child.id);
+      expect(judged).not.toContain(child.title);
+      expect(after.source).toBe('local');
+      expect(after.sync_hold).toMatchObject({ state: 'chosen', by: 'user' });
+      expect(after.sync_hold?.from_parent).toBeUndefined();
+      const sent = Object.values(sync).flatMap((f) => f.mock.calls).filter(([t]) => (t as Task | undefined)?.id === child.id)
+      expect(sent, 'nothing of it reaches the service').toEqual([]);
     });
   }
 

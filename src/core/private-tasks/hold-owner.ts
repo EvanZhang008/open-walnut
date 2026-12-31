@@ -57,9 +57,11 @@ export function onlyStaysLocal(hold: Pick<SyncHold, 'via' | 'reason' | 'at_birth
   return hold.at_birth === true || projectOwnsHold(hold);
 }
 
-/** Whether a hold an older Walnut wrote (no `from_parent`) reads as taken from the parent. */
+/** Whether a hold an older Walnut wrote (no `from_parent`) reads as taken from the parent. Never one marked `follows_parent`:
+ *  that mark says only who may read it, and its Local choice stays a person's; read as taken from the parent, freeing the
+ *  parent would judge it anew and could send it to the service. */
 export function readsAsInherited(hold: SyncHold): boolean {
-  return hold.via !== 'project' && !hold.from_parent
+  return hold.via !== 'project' && !hold.from_parent && !hold.follows_parent
     && (hold.reason === PARENT_KEPT_LOCAL_REASON || hold.reason === PARENT_MADE_LOCAL_REASON);
 }
 
