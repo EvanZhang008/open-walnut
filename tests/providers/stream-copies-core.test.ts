@@ -115,6 +115,26 @@ describe('which stream lines are copies', () => {
   })
 })
 
+describe('the transcript, asked again before the stream gives up its copies', () => {
+  it.each<[string, boolean, (file: string) => void]>([
+    ['untouched', true, () => {}],
+    ['longer by a new message', true, (f) => fs.appendFileSync(f, inTranscript(says('b', 'more')))],
+    ['gone', false, (f) => fs.rmSync(f)],
+    ['cut shorter', false, (f) => fs.truncateSync(f, 10)],
+    ['another file under its name', false, (f) => { fs.copyFileSync(f, `${f}.new`); fs.renameSync(`${f}.new`, f) }],
+  ])('%s: still held %s', async (_name, held, change) => {
+    const own = write('s.jsonl', inTranscript(says('a', 'x'))), sub = write('s/subagents/agent-1.jsonl', inTranscript(says('c', 'y')))
+    const record = await copiesOf().recordOf([own, sub])
+    expect(record.bytes).toBe(fs.statSync(own).size + fs.statSync(sub).size)
+    change(sub)
+    expect(record.stillHeld()).toBe(held)
+  })
+
+  it('one that was not there to begin with holds nothing', async () => {
+    expect((await copiesOf().recordOf([path.join(dir, 'absent.jsonl')])).stillHeld()).toBe(false)
+  })
+})
+
 describe('a stream file without its copies', () => {
   /** Two finished turns, one message with no copy, then an unfinished third turn. */
   async function sample() {

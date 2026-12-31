@@ -168,5 +168,14 @@ export function createStreamCopies(deps: StreamCopiesDeps) {
     return [transcript, ...names.filter((n) => n.endsWith('.jsonl')).sort().map((n) => dir + '/' + n)]
   }
 
-  return { readTranscripts, judgeOf, filesOf }
+  /** The transcripts as they are now, and whether they still hold it: each file there, the same one, and no shorter. Asked again right before a stream gives up its copies. */
+  async function recordOf(files: readonly string[]): Promise<{ bytes: number; stillHeld: () => boolean }> {
+    const was = await Promise.all(files.map((f) => fsp.stat(f).catch(() => null)))
+    return {
+      bytes: was.reduce((n, st) => n + (st?.size ?? 0), 0),
+      stillHeld: () => files.every((f, i) => { try { const st = deps.fs.statSync(f); return !!was[i] && st.ino === was[i]!.ino && st.size >= was[i]!.size } catch { return false } }),
+    }
+  }
+
+  return { readTranscripts, judgeOf, filesOf, recordOf }
 }

@@ -221,17 +221,15 @@ export function createDaemonStreamCompaction<W extends object>(deps: DaemonStrea
     const transcript = await streamFold.transcriptPathOf(CLAUDE_PROJECTS_DIRS, sid)
     if (!transcript) return { refused: true, bytes: 0 }
     const files = await streamCopies.filesOf(transcript)
-    const was = await Promise.all(files.map((f) => fs.promises.stat(f).catch(() => null)))
+    const record = await streamCopies.recordOf(files)
     let aborted = false
     const held = await streamCopies.readTranscripts(files, () => (aborted = !streamWriterGone(sid)))
-    const bytes = was.reduce((n, st) => n + (st?.size ?? 0), 0)
+    const { bytes, stillHeld } = record
     if (aborted) return { refused: false, bytes }
     if (!held || held.size === 0) return { refused: true, bytes }
     const judge = streamCopies.judgeOf(held)
     await compactOneStream(sid, jsonlPath, {
-      judge: judge.judge, keepTailBytes: COPIES_KEEP_TAIL, countOnly,
-      // The record the lines are left to: each file still there, the same one, and no shorter.
-      stillHeld: () => files.every((f, i) => { try { const st = fs.statSync(f); return !!was[i] && st.ino === was[i]!.ino && st.size >= was[i]!.size } catch { return false } }),
+      judge: judge.judge, keepTailBytes: COPIES_KEEP_TAIL, countOnly, stillHeld,
     })
     if (judge.longBytes() > 0) logMsg('info', 'stream copies: lines too long to compare stay', { sid, bytes: judge.longBytes() })
     return { refused: false, bytes: bytes + size }
