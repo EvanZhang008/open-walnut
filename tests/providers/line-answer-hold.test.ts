@@ -463,7 +463,7 @@ describe('class guard: every server path that settles a taken line goes through 
 
   it('every actual composer return call is behind the durable cancellation barrier', () => {
     // Enumerate actual calls across the file, not a fixed list of the three callers.
-    expect(callsOf('this.returnToComposer')).toEqual(['this.returnToComposer(deleted.length ? deleted.filter((r) => owns.has(r.id) && !keepParked.ids.has(r.id)).map((r) => ({ message: r.message, messageId: r.id })) : markers.filter((m) => owns.has(m.messageId) && returned.has(m.messageId)))'])
+    expect(callsOf('this.returnToComposer')).toEqual(['this.returnToComposer(deleted.length ? deleted.filter((r) => owns.has(r.id) && !keepParked.ids.has(r.id)).map(markerOf) : markers.filter((m) => owns.has(m.messageId) && returned.has(m.messageId)))'])
     const barrier = src.slice(src.indexOf('private async returnCancelledRows('), src.indexOf('/** Hand messages back'))
     expect(barrier).toMatch(/const deleted = this\.claudeSessionId[\s\S]*?await removeTaken\([\s\S]*?ran: false, rows: queued, preserveParked: scope\?\.preserveParked, confirmedCancelled: why === 'cancelled'/)
     expect(barrier).toMatch(/let removed = false/)
