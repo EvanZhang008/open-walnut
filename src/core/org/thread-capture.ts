@@ -92,7 +92,7 @@ export interface ThreadHintState {
   /** Each question they ended, in quotes and with its id, on one line (endedQuestionOf). Absent: it is not known which. */
   endedQuestion?: string;
   /** His words in the chat ended questions of the task's report (sessions/report-asks-now.ts): each as `endedQuestion` names one, those with no option chosen, and those his line may choose an option of. */
-  endedReport?: { question?: string; chose?: string };
+  endedReport?: { question?: string; maybeChose?: string };
   /** Only that is told: the task keeps no Threads, so where his words were filed means nothing to it (askThreadCapture). */
   endedOnly?: true;
   /** His message pressed one of the card's buttons (thread-pressed.ts): the line that says so names them all (pressed-button.ts). */
@@ -462,8 +462,8 @@ function endedQuestions(asks: ReadonlyArray<{ ask: string; id?: string }>): Pick
 }
 /** The questions of the report his words ended, as the note names them. */
 const reportEnded = (asks: readonly EndedAsk[]): NonNullable<ThreadHintState['endedReport']> => {
-  const { endedQuestion: question } = endedQuestions(asks.filter((a) => !a.chose)), { endedQuestion: chose } = endedQuestions(asks.filter((a) => a.chose));
-  return { ...(question ? { question } : {}), ...(chose ? { chose } : {}) };
+  const { endedQuestion: question } = endedQuestions(asks.filter((a) => !a.maybeChose)), { endedQuestion: maybeChose } = endedQuestions(asks.filter((a) => a.maybeChose));
+  return { ...(question ? { question } : {}), ...(maybeChose ? { maybeChose } : {}) };
 };
 /** `hint` with the questions of the report his words `text` ended, for a chat message no thread took (a task that keeps none). None ended: `hint` itself. Pure. */
 export function withReportEnded(hint: ThreadHintState | undefined, asks: readonly ReportAsk[], text: string): ThreadHintState | undefined {
@@ -507,7 +507,7 @@ export function endedByWords(t: OrgThread, m: ThreadMessage): string {
  */
 export function threadHintText(s: ThreadHintState): string {
   if (s.endedOnly) return endedQuestionWords(s.endedQuestion);
-  const ended = s.endedReport ? endedQuestionWords(s.endedReport.question, s.endedReport.chose) : '';
+  const ended = s.endedReport ? endedQuestionWords(s.endedReport.question, s.endedReport.maybeChose) : '';
   if (s.pressedOnly) return [s.pressed ? pressedButtonLine(s.pressed) : '', ended].filter(Boolean).join(' ');
   let text: string;
   if (s.movedTo && s.popped) return `his reply in thread ${s.threadId} ${q(s.title)} of ${s.movedTo.title} (${s.movedTo.task}), a task below you: filed there, and it goes to that task. Not yours to act on.`;

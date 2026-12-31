@@ -15,6 +15,7 @@ import { reportAsksOwn } from '../user-ask-park.js';
 import { isDecisionAck } from '../org/decision-ack.js';
 import { pickedLabel } from '../org/card-answer-thread.js';
 import { repliedSinceAsk } from '../org/ask-threads.js';
+import { formButtons } from '../org/thread-pressed.js';
 import type { OrgThread } from '../org/threads-model.js';
 import { reportAfterReopen } from '../org/ask-taken-report.js';
 import type { Task } from '../types.js';
@@ -42,8 +43,7 @@ export async function reportAsksWaiting(task: AskingTask, threads?: readonly Org
   // His answer to another question of the task is no word on this one.
   const spoke = await personInputAtOf(task, reportQuestionIds(r), named);
   if (spoke && Date.parse(spoke) >= Date.parse(r.at)) return [];
-  const form = askFormFrom(r.ask!, r.ask_kind, r.ask_options);
-  const labels = form.kind === 'yes_no' ? ['Yes', 'No'] : (form.options ?? []).map((o) => o.label);
+  const labels = formButtons(askFormFrom(r.ask!, r.ask_kind, r.ask_options)).map((o) => o.label);
   return [{ ...(r.ask_id ? { id: r.ask_id } : {}), ask: r.ask!.trim(), labels }];
 }
 
@@ -61,8 +61,11 @@ export async function reportAsksLineEnds(task: AskingTask & Pick<Task, 'phase' |
   return reportAsksWaiting(task, undefined, leftQuestion(task));
 }
 
-/** A question his chat message ended. `chose`: his line may be his choice of an option. */
-export interface EndedAsk extends ReportAsk { chose?: true }
+/**
+ * A question his chat message ended. `maybeChose`: his line may be his choice of an option, so the note leaves out that none was
+ * chosen. Never read as a choice: which it is, the session reads in his words.
+ */
+export interface EndedAsk extends ReportAsk { maybeChose?: true }
 
 /**
  * What his chat message `text` ends of `asks`: every one, but for one whose own card sent it with a choice of his, which is
@@ -79,6 +82,6 @@ export function endedByLine(asks: readonly ReportAsk[], text: string): EndedAsk[
     const quoted = readings.filter((x) => asIs.includes(exactWords(x.ask))).at(-1)?.words;
     if (quoted !== undefined && pickedLabel(quoted, a.labels)) return [];
     const said = exactWords(quoted ?? text);
-    return [{ ...a, ...(a.labels.some((l) => said.startsWith(exactWords(l))) ? { chose: true as const } : {}) }];
+    return [{ ...a, ...(a.labels.some((l) => said.startsWith(exactWords(l))) ? { maybeChose: true as const } : {}) }];
   });
 }

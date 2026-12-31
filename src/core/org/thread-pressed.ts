@@ -4,7 +4,7 @@
  * goes as the button's label, so it is found by its first line, or in a card answer (`Answer to "<ask>": ...`,
  * user-status.ts askAnswerText) by the label its words open with (buttonsIn). Nothing else in his words is read.
  */
-import type { AskOption, UserStatus } from '../user-status.js';
+import type { AskForm, AskOption, UserStatus } from '../user-status.js';
 import { cardAnswerReadings } from '../user-status.js';
 import { buttonsIn, type PressedButton } from '../pressed-button.js';
 import { cardAnswerFit } from './card-answer-thread.js';
@@ -16,6 +16,8 @@ import type { OrgThread, ThreadMessage } from './threads-model.js';
 const YES_NO: AskOption[] = [{ id: 'yes', label: 'Yes' }, { id: 'no', label: 'No' }];
 
 const labelsOf = (options: readonly { label: string }[]): string[] => options.map((o) => o.label);
+/** The buttons a question's form shows: its choices, or Yes and No. Pure. */
+export const formButtons = (form: Pick<AskForm, 'kind' | 'options'>): readonly AskOption[] => (form.kind === 'yes_no' ? YES_NO : form.options ?? []);
 
 /**
  * His press on the card of thread `t`. `took`: the decision his filed message ended, whose choices left the
@@ -51,8 +53,8 @@ export function pressOf(t: OrgThread, m: Pick<ThreadMessage, 'text' | 'took' | '
 /** His press on the options of the task's own question (its status ask), sent as a card answer that quotes it. */
 export function pressedOnAsk(status: Pick<UserStatus, 'askForm'> | undefined, text: string): PressedButton | undefined {
   const form = status?.askForm;
-  const options = form?.kind === 'yes_no' ? YES_NO : form?.options;
-  if (!form || !options?.length) return undefined;
+  const options = form ? formButtons(form) : [];
+  if (!form || !options.length) return undefined;
   for (const r of cardAnswerReadings(text)) {
     const said = r.ask === form.summary ? buttonsIn(r.words, labelsOf(options), { card: true, several: form.kind === 'multi' }) : null;
     if (said) return { on: 'question', options, ...said };
