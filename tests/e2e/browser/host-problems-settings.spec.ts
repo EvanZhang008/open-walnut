@@ -5,8 +5,8 @@
  *   one sentence   Key box (auth) renders the same HostFailureText in the
  *                  notification panel's problem row, the picker note and the Settings row, with
  *                  Show SSH output, Retry and a quieter Open Settings (C7, C8, C27);
- *                  the Settings row's own retry says Retry SSH (2026-11-04 review:
- *                  two buttons named Retry on one page meant two things)
+ *                  the Settings row's own retry says Retry SSH (otherwise
+ *                  two buttons named Retry on one page would mean two things)
  *   the row        label title, alias, row id; Open Settings flashes it every
  *                  time from the problem row (C68); the hint wraps whole in the host's Details, never
  *                  in the row's one state line (C78)

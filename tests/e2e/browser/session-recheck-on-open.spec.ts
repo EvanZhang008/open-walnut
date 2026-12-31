@@ -270,7 +270,7 @@ test('a Reconnect the host cannot answer says why and can be pressed again', asy
   await stubRecheck(page, {
     checked: false, reachable: false, processStatus: 'error', infraClaim: true, reason: 'no_pooled_connection',
   }, { n: 0 })
-  const reason = "Could not reach devhost: Your SSH certificate expired; run your organization's login command, then Retry."
+  const reason = "Could not reach box-one: The SSH connection was refused; check that the host is running, then Retry."
   let retryCalls = 0
   await page.route(/\/api\/sessions\/pw-vscode-session\/retry$/, async (route) => {
     retryCalls += 1

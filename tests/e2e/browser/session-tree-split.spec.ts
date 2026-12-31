@@ -1,12 +1,11 @@
 /**
- * Tree Mode's split screen (design 4, the path bar; chosen 2026-11-03).
+ * Tree Mode's split screen (design 4, the path bar).
  * On its own fixture session (threads-fixture.ts `SPLIT_SESSION`:
  * Main > 1 > 1.1 > 1.1.1, siblings 2 and 1.2), in the full-screen sheet at
  * 1440x900, with real clicks and keys:
  *
  *  The split shows the last levels of the path side by side, up to three pages
- *  (since 2026-11-16), the question on screen on the right, equal widths by
- *  default (since 2026-11-11).
+ *  with the question on screen on the right, equal widths by default.
  *  A. Asking a new question: the level it was asked from beside it, the new
  *     question on the right with its own composer; each page's composer sends
  *     into its own question (the record's anchor and the send's `question` hint).
@@ -23,7 +22,7 @@
  *     stays in the panel keeps its box (box-kept-helpers.ts), the levels of the
  *     path bar first: the chat column goes from a grid to a flex column and back,
  *     and the bar under it is a query container.
- *  D. His wide window (1568x1100): Main | 1 | 1.1, and every page whose question
+ *  D. A wide window: Main | 1 | 1.1 side by side, and every page whose question
  *     has a sibling shows it above, in its own column (a third of the height).
  *  The split survives a reload. An Ask from a passage in the LEFT page (an answer
  *  still streaming there) hangs the new question on that page.
@@ -187,8 +186,8 @@ test.describe('Tree Mode split screen', () => {
   })
 
   test('an Ask from the left page while its answer streams hangs on the left page', async ({ page }) => {
-    // A long walk over three timelines and their sibling boxes: about 40s in WebKit on a
-    // quiet host, twice that at a high load with video, past the 60s CI budget (2026-11-16).
+    // A long walk over three timelines and their sibling boxes: in WebKit, under high
+    // load with video, it can exceed the 60s CI budget.
     test.setTimeout(180_000)
     const sent = captureSends(page)
     const panel = await openSheet(page)
@@ -217,8 +216,8 @@ test.describe('Tree Mode split screen', () => {
   })
 
   test('B: Cmd+[ / Cmd+] slide the pages, a level list switches a segment and cuts the path', async ({ page }) => {
-    // A long walk over three timelines and their sibling boxes: about 40s in WebKit on a
-    // quiet host, twice that at a high load with video, past the 60s CI budget (2026-11-16).
+    // A long walk over three timelines and their sibling boxes: in WebKit, under high
+    // load with video, it can exceed the 60s CI budget.
     test.setTimeout(180_000)
     const panel = await openSheet(page)
     await openQuestion(panel, SPLIT_TITLES.Q111)
@@ -305,8 +304,8 @@ test.describe('Tree Mode split screen', () => {
   })
 
   test('C: closing a page; one page only when the reader asks; a narrow chat shows fewer', async ({ page }) => {
-    // A long walk over three timelines and their sibling boxes: about 40s in WebKit on a
-    // quiet host, twice that at a high load with video, past the 60s CI budget (2026-11-16).
+    // A long walk over three timelines and their sibling boxes: in WebKit, under high
+    // load with video, it can exceed the 60s CI budget.
     test.setTimeout(180_000)
     const panel = await openSheet(page)
     await openQuestion(panel, SPLIT_TITLES.Q111)
@@ -388,12 +387,12 @@ test.describe('Tree Mode split screen', () => {
     await expectPages(panel, ['L 1', 'M 1.1', 'R 1.1.1'])
   })
 
-  test('D: his wide window (1568x1100): Main | 1 | 1.1, each page with a sibling shows it above', async ({ page }) => {
-    // A long walk over three timelines and their sibling boxes: about 40s in WebKit on a
-    // quiet host, twice that at a high load with video, past the 60s CI budget (2026-11-16).
+  test('D: a wide window (1568x1100): Main | 1 | 1.1, each page with a sibling shows it above', async ({ page }) => {
+    // A long walk over three timelines and their sibling boxes: in WebKit, under high
+    // load with video, it can exceed the 60s CI budget.
     test.setTimeout(180_000)
     // Tree Mode shows three columns, each with room for the current question and
-    // the previous one (2026-11-16; the two-page build showed 1 | 1.1).
+    // the previous one.
     const panel = await openSheet(page, 1568, 1100)
     await openQuestion(panel, SPLIT_TITLES.Q11)
     await expectPages(panel, ['L Main conversation', 'M 1', 'R 1.1'])

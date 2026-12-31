@@ -2,9 +2,8 @@
  * The text a dictation sends is the whole recording, heard once, as the engine
  * gave it.
  *
- * Decided 2026-11-09: every 2 seconds, send the full clip, with everything
- * that was spoken in it and without modifying it.
- * The live drafts every 2 s still show while he speaks, as a preview; at the
+ * The sent text must hold everything that was spoken, unmodified.
+ * Live drafts every 2 s show during speech, as a preview only; at the
  * stop the recording goes to /transcribe once, and its answer replaces the
  * preview wholesale and is what Send sends, byte for byte: no draft, tail
  * pass or join shapes it.
@@ -20,10 +19,10 @@ import { expect, test, type Page, type Route } from '@playwright/test'
 import { openComposer, shot, useSyntheticMic } from './stt-failure-helpers'
 import { stubSttStatus } from './voice-selection-helpers'
 
-const PREVIEW = 'administering this quickly'
-const TAIL = 'as an administrator I think this question is not complete'
+const PREVIEW = 'watering the beds quickly'
+const TAIL = 'as a gardener I think this seed list is not complete'
 // \u2019 curly quote, \u2026 ellipsis, \u55ef a CJK filler word, and a doubled space.
-const WHOLE = 'so the p95\u2019s at 2.5 s\u2026 right?  \u55ef, OK we ship it'
+const WHOLE = 'so the shed\u2019s 2.5 m wide\u2026 right?  \u55ef, OK we paint it'
 
 /** Level of a base64 16-bit mono WAV: a slice of silence hears no words, as a real engine. */
 function wavLevel(base64: string): number {
@@ -130,7 +129,7 @@ export function registerWholeClipScenarios(): void {
       await d.textarea.fill('')
       await d.mic.click()
       await expect(d.mic).toHaveClass(/mic-recording/, { timeout: 15_000 })
-      // The drafts show while he speaks.
+      // The drafts show during speech.
       await expect(d.textarea).toHaveValue(PREVIEW, { timeout: 15_000 })
       await d.mic.click()
       await expect(d.textarea).toHaveValue(WHOLE, { timeout: 20_000 })

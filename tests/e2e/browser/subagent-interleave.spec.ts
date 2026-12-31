@@ -288,7 +288,7 @@ test.describe('Inline-subagent interleave (main text integrity)', () => {
     await page.waitForTimeout(50);
 
     // ── Main text streams (same msgId) ──
-    await injectEvent(page, 'session:text-delta', { sessionId: SESSION_ID, delta: '种子清单 **$0.10/c', msgId: 'msg_main' });
+    await injectEvent(page, 'session:text-delta', { sessionId: SESSION_ID, delta: '种子清单 **10 seeds/t', msgId: 'msg_main' });
     await page.waitForTimeout(80);
 
     // ── Interleaved subagent lines arrive MID main-message ──
@@ -302,11 +302,11 @@ test.describe('Inline-subagent interleave (main text integrity)', () => {
     await page.waitForTimeout(50);
 
     // ── Main text continues (same msgId — must merge into the SAME block) ──
-    await injectEvent(page, 'session:text-delta', { sessionId: SESSION_ID, delta: 'luster/小时** ≈ $73/月', msgId: 'msg_main' });
+    await injectEvent(page, 'session:text-delta', { sessionId: SESSION_ID, delta: 'ray/木架** ≈ 40 seeds/花坛', msgId: 'msg_main' });
     await page.waitForTimeout(150);
 
     // 1. Main text is contiguous — the mid-token split is the bug signature.
-    await expect(history).toContainText('$0.10/cluster/小时');
+    await expect(history).toContainText('10 seeds/tray/木架');
     // 2. ONE chip, no card, no dropdown: the subagent's conversation is not
     //    main-conversation content, so nothing of it is on screen.
     await openTurn(history);  // every step before the answer is the turn's one fold

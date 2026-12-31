@@ -1,6 +1,6 @@
 /**
- * Clicks answer at once on a page as heavy as the user's, entering full screen included, and every
- * switch must take under 0.3 s. On 2026-12-10 nearly every click there took about 1 s.
+ * Clicks answer at once on a heavy page, entering full screen included, and every switch must take
+ * under 0.3 s.
  *
  * The standard: the frame after the click is drawn within 100 ms, and the click's work is done
  * within 300 ms (the app's own `click` and `clickSettled` budgets, web/src/utils/click-latency.ts).
@@ -15,11 +15,10 @@
  *  - the same clicks made by the mouse, from the click event to its first frame drawn and to its
  *    work settled, on the wall clock: logged, not held yet.
  *
- * Before (2026-12-10, this fixture): going full screen restyled the whole chat once for each layout
- * read the switch made, because the sheet's and the review column's numbers were inherited custom
- * properties, and WebKit restyled it all again to start and end the sheet's fade. Scaled to the
- * reference machine, enters cost 265 to 838 ms and exits 388 to 496 ms in Chromium; after, 37 to
- * 77 and 31 to 33.
+ * Going full screen must not restyle the whole chat once for each layout read the switch makes. That
+ * happens when the sheet's and the review column's numbers are inherited custom properties, and
+ * WebKit restyles it all again to start and end the sheet's fade. Either one alone can push a switch
+ * over the paint budget.
  */
 import { test, expect, type Locator, type Page } from '@playwright/test'
 import { serveProductionBundle } from './production-bundle'
@@ -112,13 +111,12 @@ async function clickCost(target: Locator): Promise<number> {
 /** The reference draw on the page's own clock (the same clock the click costs are read on). */
 const wallReference = (page: Page) => referenceDrawMs(page, () => page.evaluate(() => performance.now()))
 
-// Both ways: the user's own Mac app runs with every experiment on (his config's every_experiment,
-// 2026-12-11), and a new install with none.
+// Both ways: with every experiment on (the every_experiment flag), and with none, as in a new
+// install.
 //
-// Held here: in Chromium, every enter and every exit. The page's first enter cost 120 to 140 ms
-// (2026-12-11, scaled to the reference machine) while `--fullscreen-left` was first written on
-// <html> then, which restyled the whole document. Still over budget, so not held yet: WebKit (enters
-// 87 to 170 ms, exits 113 to 310 ms). The full version with those cases: the task's handover notes.
+// Held here: in Chromium, every enter and every exit. The page's first enter counts too:
+// `--fullscreen-left` must not be first written on <html> at that point, which restyles the whole
+// document. WebKit is still over budget for enters and exits, so it is not held yet.
 for (const every of [false, true]) test(`a chat goes full screen and back within the paint budget on a heavy Home${every ? ', every experiment on' : ''}`, async ({ page, browserName }) => {
   test.skip(browserName !== 'chromium', 'WebKit is still over budget: not held yet (see above)')
   await pinPageFlags(page, { every_experiment: every })
@@ -150,7 +148,7 @@ for (const every of [false, true]) test(`a chat goes full screen and back within
   const facts = JSON.stringify({ browserName, every, census: c, cost, seen, reference, spare })
   console.log('FULLSCREEN CLICKS ' + facts + startNote(Object.values(seen).flat().map((c) => c.from)))
   test.info().annotations.push({ type: 'clicks', description: facts })
-  // The fixture is at the user's weight: four chats, each a full window of working turns.
+  // The fixture is heavy enough: four chats, each a full window of working turns.
   expect(c.panels, facts).toBeGreaterThanOrEqual(2)
   for (const [name, ms] of Object.entries(cost)) {
     expect(Math.max(...ms), `fullscreen ${name}: the click's work before its first frame, ms (budget ${budget(BUDGET.paint)}): ${facts}`).toBeLessThanOrEqual(budget(BUDGET.paint))

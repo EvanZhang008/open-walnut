@@ -1,8 +1,8 @@
 /**
  * A host whose link keeps dropping and coming back reads as unstable, not "Connected"
- * (2026-11-08: a laptop on the host network dropped every 30 s for hours, and Hosts, the
- * notification pane and host_list said Connected between drops). The real-replica fixture with
- * the Mac-to-companion link cut and restored on purpose three times (cloud-host-server.ts
+ * in Hosts, the notification pane and host_list: a status that only looks at the current moment
+ * says Connected between drops and hides the problem. The real-replica fixture runs with the
+ * Mac-to-companion link cut and restored on purpose three times (cloud-host-server.ts
  * CLOUD_HOST_LINK_CONTROL=1), then real clicks: the bell's host row, the folder picker's host
  * tab dot, and Settings > Remote Hosts' host row all say the link is unstable while it is up.
  *

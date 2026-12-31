@@ -264,7 +264,7 @@ test('homepage session panel: bar when note exists, Note button when empty', asy
 })
 
 test('collapsed note row: URL is a short real anchor; clicking TEXT edits, clicking LINK opens it', async ({ page }) => {
-  await page.request.patch('/api/sessions/pw-normal-session', { data: { human_note: `deploy ${LONG_URL} after AREX` } })
+  await page.request.patch('/api/sessions/pw-normal-session', { data: { human_note: `deploy ${LONG_URL} after watering` } })
 
   const panel = await openSeededSessionOnHome(page)
   const bar = panel.locator('.session-notes')
@@ -279,7 +279,7 @@ test('collapsed note row: URL is a short real anchor; clicking TEXT edits, click
   // Full URL still recoverable by hover, even though the label is short
   await expect(link).toHaveAttribute('title', LONG_URL)
 
-  // (2) the LABEL is short — the actual regression the user saw
+  // (2) the LABEL is short, so a long URL cannot fill the row
   const label = (await link.innerText()).trim()
   expect(label.length).toBeLessThan(LONG_URL.length / 2)
   expect(label).toContain('garden.example.com')
@@ -288,7 +288,7 @@ test('collapsed note row: URL is a short real anchor; clicking TEXT edits, click
 
   // (3) the surrounding prose survives — linkifying must not eat the note text
   await expect(bar.locator('.session-notes-preview')).toContainText('deploy')
-  await expect(bar.locator('.session-notes-preview')).toContainText('after AREX')
+  await expect(bar.locator('.session-notes-preview')).toContainText('after watering')
 
   // (4) the row fits its panel instead of overflowing (why we shorten at all)
   const rowBox = (await bar.locator('.session-notes-toggle').boundingBox())!
@@ -300,7 +300,7 @@ test('collapsed note row: URL is a short real anchor; clicking TEXT edits, click
   await bar.locator('.session-notes-preview').click({ position: { x: 2, y: 2 } })
   const textarea = bar.locator('.session-notes-textarea')
   await expect(textarea).toBeVisible()
-  expect(await editorText(textarea)).toBe(`deploy ${LONG_URL} after AREX`)
+  expect(await editorText(textarea)).toBe(`deploy ${LONG_URL} after watering`)
 
   // (6) Clicking the LINK opens the link (that's what links are for) and must
   //     NOT also open the editor (stopPropagation on the anchor).
@@ -319,11 +319,11 @@ test('collapsed note row: URL is a short real anchor; clicking TEXT edits, click
 })
 
 test('editor does NOT flash shut after opening (blur-unmount race regression)', async ({ page }) => {
-  // Bug seen 2026-07-30: the editor flashed and never stayed open. Clicking
-  // the row opened the editor and a focusout(relatedTarget=null) from the
-  // unmounting row instantly collapsed it again. The collapse must never key off
+  // The editor must stay open after a click on the row. The unmounting row
+  // fires a focusout(relatedTarget=null), which would collapse the editor again
+  // if it were treated as leaving. The collapse must never key off
   // a blur-to-null; only outside pointerdown / Tab-out / Escape close it.
-  await page.request.patch('/api/sessions/pw-normal-session', { data: { human_note: `deploy ${LONG_URL} after AREX` } })
+  await page.request.patch('/api/sessions/pw-normal-session', { data: { human_note: `deploy ${LONG_URL} after watering` } })
 
   const panel = await openSeededSessionOnHome(page)
   const bar = panel.locator('.session-notes')

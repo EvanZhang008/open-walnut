@@ -69,8 +69,8 @@ export function exampleB(at: string, doneAt: string): Example {
     nodes: [
       node('walnutVp', at, { state: 'moved', tries: 1, session: 'continued', host: '__local__', records: allCame }),
       node('calendar', at, { state: 'moved', tries: 1, session: 'text', host: '__local__', records: {
-        memory: 2, missed: ['memory note notes/trip.md', 'plan calendar-cleanup.md'],
-        stayed: [{ kind: 'memory', name: 'notes/trip.md' }, { kind: 'plan', name: 'calendar-cleanup.md' }],
+        memory: 2, missed: ['memory note notes/seed.md', 'plan calendar-cleanup.md'],
+        stayed: [{ kind: 'memory', name: 'notes/seed.md' }, { kind: 'plan', name: 'calendar-cleanup.md' }],
       } }),
       node('homeVp', at, { state: 'moved', tries: 2, session: 'continued', host: '__local__', records: { memory: 3, missed: ['its scheduled tasks'], stayed: [{ kind: 'scheduled' }] } }),
       node('mail', at, { state: 'moved', tries: 1, session: 'text', host: '__local__', recordsNotCarried: 'host_lost' }),

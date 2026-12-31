@@ -1,7 +1,7 @@
 /**
  * Comments on a document, Google Docs style: a comment is made on the doc, the AI
  * answers in its thread and resolves it, a resolved comment is shown as such, and
- * a new one waits at the composer as chat comments do. Since 2026-11-02 the cards
+ * a new one waits at the composer as chat comments do. The cards
  * open in place, because a sidebar takes room from the doc.
  *
  *   Comment          the bubble menu's (WYSIWYG) or the pill's (source) Comment
@@ -398,7 +398,7 @@ test.describe('Doc comments: at their words, in their sidecar, to the AI with th
     let disk = await fs.readFile(sidecarPath, 'utf8')
     disk = disk.replace(`## ${ids[0]} · open`, `## ${ids[0]} · resolved · AI · ${aiAt}`)
       .replace(/(- \*\*You\*\* · [^\n]+ · Does it wait for the whole snapshot\?)/, `$1\n- **AI** · ${aiAt} · Yes. I said so in step 3.`)
-      .replace(/(  Say where that is written\.)/, `$1\n- **AI** · ${aiAt} · The on-call engineer. Should I add it?`)
+      .replace(/(  Say where that is written\.)/, `$1\n- **AI** · ${aiAt} · The seed list keeper. Should I add it?`)
     await fs.writeFile(sidecarPath, disk)
     await page.evaluate(() => window.dispatchEvent(new Event('focus')))
     await expect(chip(view)).toHaveText('1 comment · 1 resolved', { timeout: 15_000 })
@@ -424,7 +424,7 @@ test.describe('Doc comments: at their words, in their sidecar, to the AI with th
     // the thread and waits for the next send.
     await clickWords(page, editor, MIDDLE)
     await expect(open).toHaveClass(/is-current/)
-    await expect(open.locator('[data-author="AI"]')).toHaveText(/The on-call engineer/)
+    await expect(open.locator('[data-author="AI"]')).toHaveText(/The seed list keeper/)
     const reply = open.getByTestId('doc-comment-reply')
     await reply.fill('Yes, add it.')
     await reply.press('Enter')

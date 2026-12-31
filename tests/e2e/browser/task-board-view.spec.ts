@@ -334,8 +334,8 @@ test('finished items fold: an answered choice to one row, a done section\'s thre
   const asLeader = { 'x-walnut-caller-sid': sid }
   const items = (note: string) => `
 <section id="sec-shipped" data-project="shipped" data-status="done"><h3>Shipped</h3>
-  <walnut-choice id="ship-when" title="When to ship" options="tue:Tuesday at 16:00,wed:Wednesday" recommended="tue"
-    summary="Shipped Tuesday at 16:00, no pages."><p class="ctx">The window opens at 16:00.</p></walnut-choice>
+  <walnut-choice id="ship-when" title="When to race" options="tue:Tuesday at 10:00,wed:Wednesday" recommended="tue"
+    summary="Shipped Tuesday at 10:00, all paper boats afloat."><p class="ctx">The pond opens at 10:00.</p></walnut-choice>
   <walnut-thread id="ship-talk" title="Ship talk"></walnut-thread></section>
 <section id="sec-open" data-status="decide"><h3>Open ${note}</h3>
   <walnut-choice id="next-step" title="Next step" options="a:Clean up,b:Leave it"></walnut-choice></section>`
@@ -355,9 +355,9 @@ test('finished items fold: an answered choice to one row, a done section\'s thre
 
   // The answered choice: one row with what was asked, the pick and the leader's summary.
   await expect(ship).toHaveAttribute('data-folded', '', { timeout: 15_000 })
-  await expect(row.locator('.wn-fold-title')).toHaveText('When to ship')
-  await expect(row.locator('.wn-fold-pick')).toHaveText('Tuesday at 16:00')
-  await expect(row.locator('.wn-fold-sum')).toHaveText('Shipped Tuesday at 16:00, no pages.')
+  await expect(row.locator('.wn-fold-title')).toHaveText('When to race')
+  await expect(row.locator('.wn-fold-pick')).toHaveText('Tuesday at 10:00')
+  await expect(row.locator('.wn-fold-sum')).toHaveText('Shipped Tuesday at 10:00, all paper boats afloat.')
   await expect(ship.locator('.wn-choice-opts')).toBeHidden()
   await expect(ship.locator('.ctx')).toBeHidden()
   expect((await ship.boundingBox())!.height).toBeLessThan(60)
@@ -374,7 +374,7 @@ test('finished items fold: an answered choice to one row, a done section\'s thre
   // Open both; the reader's pick outlives the leader's next write.
   await row.click()
   await expect(ship).not.toHaveAttribute('data-folded', '')
-  await expect(ship.locator('.wn-choice-opt[aria-pressed="true"]')).toHaveText(/Tuesday at 16:00/)
+  await expect(ship.locator('.wn-choice-opt[aria-pressed="true"]')).toHaveText(/Tuesday at 10:00/)
   await expect(ship.locator('.wn-fold-btn')).toBeVisible()
   await shipTalk.locator('.wn-fold-more').click()
   await expect(shipTalk.locator('.wn-msg:visible')).toHaveCount(4)

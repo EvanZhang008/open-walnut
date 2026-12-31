@@ -12,8 +12,8 @@
 import { registerMentionSource } from '../../../src/core/mention-sources/registry'
 
 const CHAT_ROWS = [
-  { ref: 'user:U1', title: 'Alice Chen', subtitle: '@alice · DM 2h ago', kind: 'person', keys: ['alice', '@alice'] },
-  { ref: 'user:U2', title: 'Bob Stone', subtitle: '@bob · DM yesterday', kind: 'person', keys: ['bob', '@bob'] },
+  { ref: 'user:U1', title: 'Alice Example', subtitle: '@alice · DM 2h ago', kind: 'person', keys: ['alice', '@alice'] },
+  { ref: 'user:U2', title: 'Bob Example', subtitle: '@bob · DM yesterday', kind: 'person', keys: ['bob', '@bob'] },
   { ref: 'channel:C9', title: '#deploy-alerts', subtitle: 'channel · you posted recently', kind: 'channel', keys: ['deploy-alerts'] },
   { ref: 'channel:C7', title: '#garden-club', subtitle: 'channel', kind: 'channel', keys: ['garden-club'] },
 ]
@@ -41,8 +41,8 @@ export function installMentionSourcesFixture(): void {
     keyword: 'late',
     kinds: ['message'],
     order: 80,
-    // Well past what Notes takes on a loaded CI runner (2026-11-02: 2.4 s at load 16 against a
-    // 1.5 s Late), so the order the spec checks is the product's, not the machine's.
+    // The delay in search is well past what Notes takes on a loaded CI runner, so the order the
+    // spec checks is the product's, not the machine's.
     timeoutMs: 8000,
     async search(q) {
       await new Promise((r) => setTimeout(r, 3000))

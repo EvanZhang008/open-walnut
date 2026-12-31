@@ -146,9 +146,9 @@ test('a subtask in another project is a top-level row there, and its Worker pill
   test.setTimeout(120_000)
   const stamp = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`
   const projectA = `Sub pill A ${stamp}`, projectB = `Sub pill B ${stamp}`
-  const parent = await createTask(`GitLab token expiry ${stamp}`, { project: projectA, pinned: false })
-  const near = await createTask(`Check the sync job ${stamp}`, { project: projectA, pinned: false, parent_task_id: parent })
-  const far = await createTask(`Rotate the token ${stamp}`, { project: projectB, pinned: false, parent_task_id: parent })
+  const parent = await createTask(`Repaint the garden shed ${stamp}`, { project: projectA, pinned: false })
+  const near = await createTask(`Water the beds ${stamp}`, { project: projectA, pinned: false, parent_task_id: parent })
+  const far = await createTask(`Sort the seed list ${stamp}`, { project: projectB, pinned: false, parent_task_id: parent })
 
   await presetPanelView(page, { section: 'all', project: '' })
   await page.emulateMedia({ colorScheme: 'light' })
@@ -171,7 +171,7 @@ test('a subtask in another project is a top-level row there, and its Worker pill
   const farPill = row(far).locator('[data-testid="subtask-pill"]')
   await expect(farPill).toContainText('Worker')
   await expect(farPill).toHaveAttribute('data-parent-task-id', parent)
-  await expect(farPill).toHaveAttribute('title', new RegExp(`^Worker of "GitLab token expiry ${stamp}"`))
+  await expect(farPill).toHaveAttribute('title', new RegExp(`^Worker of "Repaint the garden shed ${stamp}"`))
   await expect(row(near).locator('[data-testid="subtask-pill"]')).toContainText('Worker')
   // The parent leads both, across projects.
   const leaderPill = row(parent).locator('[data-testid="leader-pill"]')

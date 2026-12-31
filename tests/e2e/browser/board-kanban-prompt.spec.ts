@@ -143,20 +143,20 @@ test('C34: Edit summary counts, saves on Enter, survives a reload, clears back t
   const box = card(pane, id).getByTestId('kanban-card-summary-input')
   await expect(box).toBeFocused()
   await expect(box).toHaveValue(team.summaries[id])
-  await box.fill('Retry storm traced to the gateway; budget rolled back, watching p99.')
+  await box.fill('Seed list sorted by the shed; beds watered twice, checking the rows.')
   await expect(card(pane, id).getByTestId('kanban-card-summary-count')).toHaveText('68/300')
   await box.press('Enter')
-  await expect(card(pane, id).getByTestId('kanban-card-summary')).toHaveText('Retry storm traced to the gateway; budget rolled back, watching p99.')
-  await expect.poll(async () => (await boardKanban()).cards[id]?.summary).toBe('Retry storm traced to the gateway; budget rolled back, watching p99.')
+  await expect(card(pane, id).getByTestId('kanban-card-summary')).toHaveText('Seed list sorted by the shed; beds watered twice, checking the rows.')
+  await expect.poll(async () => (await boardKanban()).cards[id]?.summary).toBe('Seed list sorted by the shed; beds watered twice, checking the rows.')
   pane = await openBoard(page)
-  await expect(card(pane, id).getByTestId('kanban-card-summary')).toHaveText('Retry storm traced to the gateway; budget rolled back, watching p99.')
+  await expect(card(pane, id).getByTestId('kanban-card-summary')).toHaveText('Seed list sorted by the shed; beds watered twice, checking the rows.')
   // A failed save puts the old text back and says why.
   await page.route('**/board/cards/**', (r) => (r.request().method() === 'PUT' ? r.fulfill({ status: 500, contentType: 'application/json', body: '{"error":"disk full"}' }) : r.fallback()))
   await cardMenu(page, card(pane, id), 'kanban-card-menu-summary')
   await card(pane, id).getByTestId('kanban-card-summary-input').fill('This one will not land')
   await card(pane, id).getByTestId('kanban-card-summary-input').press('Enter')
   await expect(card(pane, id).getByTestId('kanban-editor-error')).toContainText("Couldn't save:")
-  await expect(card(pane, id).getByTestId('kanban-card-summary-input')).toHaveValue('Retry storm traced to the gateway; budget rolled back, watching p99.')
+  await expect(card(pane, id).getByTestId('kanban-card-summary-input')).toHaveValue('Seed list sorted by the shed; beds watered twice, checking the rows.')
   await card(pane, id).getByTestId('kanban-card-summary-input').press('Escape')
   await page.unroute('**/board/cards/**')
   // Empty saves clear the card's own: the task's summary shows again.
@@ -266,14 +266,14 @@ test('C75: Start worker runs the card in the leader folder; Tell the leader reac
     litter.push(res.task.id)
     return res.task.id
   }
-  const startId = await add(`${ticketOf(140)} checkout latency start`)
-  const tellId = await add(`${ticketOf(141)} refund backlog tell`)
+  const startId = await add(`${ticketOf(140)} shelf labels start`)
+  const tellId = await add(`${ticketOf(141)} returns box tell`)
   const pane = await openBoard(page)
   const s = card(pane, startId)
   await expect(s.getByTestId('kanban-card-status')).toHaveText('Not started yet')
   await s.getByTestId('kanban-card-start').click()
   const sid = await pollUntil('worker session', async () => ((await call<{ task: { session_id?: string } }>(api, 'GET', `/api/tasks/${startId}`)).task.session_id ?? ''), (v) => !!v)
-  await expect.poll(() => historyText(sid), { timeout: 60_000 }).toContain(`Work on this task: ${ticketOf(140)} checkout latency start`)
+  await expect.poll(() => historyText(sid), { timeout: 60_000 }).toContain(`Work on this task: ${ticketOf(140)} shelf labels start`)
   const lead = await call<{ session: { cwd?: string; host?: string } }>(api, 'GET', `/api/sessions/${team.leaderSid}`)
   const worker = await call<{ session: { cwd?: string; host?: string } }>(api, 'GET', `/api/sessions/${sid}`)
   expect(worker.session.cwd).toBe(lead.session.cwd)
@@ -284,7 +284,7 @@ test('C75: Start worker runs the card in the leader folder; Tell the leader reac
   const t = card(pane, tellId)
   await t.getByTestId('kanban-card-tell-leader').click()
   await expect.poll(() => historyText(team.leaderSid), { timeout: 60_000 })
-    .toContain(`New ticket card ${tellId} "${ticketOf(141)} refund backlog tell" in New. Pick it up or start a worker.`)
+    .toContain(`New ticket card ${tellId} "${ticketOf(141)} returns box tell" in New. Pick it up or start a worker.`)
 
   // A leader with no session: Tell the leader is aria-disabled and says why (seen from a worker's Board).
   const { task: lone } = await call<{ task: { id: string } }>(api, 'POST', '/api/tasks', {

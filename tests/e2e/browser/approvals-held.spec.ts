@@ -43,8 +43,8 @@ async function caption(page: Page, text: string) {
 test('away: the push ask is held and nothing rings; back: its task asks again and one tap approves it', async ({ page, request }) => {
   const task = `t-held-${Date.now().toString(36)}`
   const ask = () => fixture(request, {
-    action: 'git-push-approval', fenced: true, host: 'build-box', taskId: task, sessionId: `s-${task}`,
-    taskTitle: 'Docs Site · Weekly Deploy', repository: '/home/dev/work/docs-site', branch: 'main',
+    action: 'git-push-approval', fenced: true, host: 'box-one', taskId: task, sessionId: `s-${task}`,
+    taskTitle: 'Seed List · Water the Beds', repository: '/home/alice/garden/seed-list', branch: 'main',
   })
   try {
     await page.goto('/')
@@ -70,7 +70,7 @@ test('away: the push ask is held and nothing rings; back: its task asks again an
     expect(again.refused?.message).toContain(heldId!)
     const listed = await fixture(request, { action: 'held-approval', op: 'list' }) as { held: Array<{ id: string; state: string; requester: { taskId: string } }> }
     expect(listed.held.filter((h) => h.requester.taskId === task).map((h) => [h.id, h.state])).toEqual([[heldId, 'held']])
-    // Nothing goes while he is away.
+    // Nothing goes out while the person is away.
     expect((await fixture(request, { action: 'held-approval', op: 'sweep' }) as { told: unknown[] }).told).toEqual([])
     await expect(cards).toHaveCount(0)
 
@@ -82,13 +82,13 @@ test('away: the push ask is held and nothing rings; back: its task asks again an
     expect(told.told.filter((t) => t.held.id === heldId).map((t) => t.kind)).toEqual(['release'])
     await caption(page, '3  Walnut 通知任务：现在重新发起')
 
-    // The task takes the step again, as the notice says: its ask now goes to his devices.
+    // The task takes the step again, as the notice says: its ask now goes to the person's devices.
     const asked = await ask() as { approval?: { id: string }; refused?: unknown }
     expect(asked.refused).toBeUndefined()
     const card = page.locator(`[data-testid="approval-card"][data-approval-id="${asked.approval!.id}"]`)
     await expect(card).toBeVisible({ timeout: 15_000 })
     await caption(page, '4  推到用户面前，一点就批')
-    await expect(card).toContainText(/Push commit [0-9a-f]{7,} to origin main in docs-site/)
+    await expect(card).toContainText(/Push commit [0-9a-f]{7,} to origin main in seed-list/)
     await card.getByRole('button', { name: 'Approve', exact: true }).click()
     await expect(page.locator(`.approval-card-settled[data-approval-id="${asked.approval!.id}"]`)).toContainText('Approved')
     await expect.poll(async () => (await (await request.get(`/api/v1/approvals/${asked.approval!.id}`)).json()).approval.status).toBe('approved')

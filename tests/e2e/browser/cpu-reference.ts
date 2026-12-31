@@ -2,11 +2,9 @@
  * A main-thread CPU budget that travels between machines.
  *
  * A budget in ms of the page's main-thread CPU holds only on the machine it was measured on: the
- * same React render costs about twice as much in an 8 CPU dev container as on the Mac, and more
- * again on a 4 core CI runner at load 11 (2026-11-01: the kanban's 500 ms open budget, measured
- * 290 to 360 ms on the Mac, read 700 here and 697 to 1,058 on CI, for a product that had not got
- * slower: the build of 2026-10-23 read 900 to 986 here). So the budget is counted in a
- * fixed reference draw measured in the same page, on the same clock: a slower machine gets it in
+ * same React render can cost about twice as much in a small container as on a fast desktop, and more
+ * again on a loaded CI runner, so a fixed budget fails there for a product that has not got slower.
+ * So the budget is counted in a fixed reference draw measured in the same page, on the same clock: a slower machine gets it in
  * proportion, a machine as fast as the one it was set on keeps it as written, and a real regression
  * (the work itself grown) still fails anywhere.
  */
@@ -127,14 +125,12 @@ export async function isolatedReferenceWallMs(page: Page, runs = 3, inPage = fal
  * shared reference's FAST_CORE_REFERENCE_MS times the part of the in-page draw the isolated one is.
  * In the page every rule of the app is tried on each row; apart, none is, and how much that weighs
  * differs by engine: 0.30 to 0.33 of it in Chromium (median 0.32), 0.52 to 0.63 in WebKit (median
- * 0.57), on the heavy Home of page-switch-budget.spec.ts, its build and the one before, both engines
- * (2026-12-11, a dev host at load 90 to 160).
+ * 0.57), on the heavy Home of page-switch-budget.spec.ts, on a loaded host.
  *
  * Derived, not measured on a fast core: FAST_CORE_REFERENCE_MS was taken (not timed) for Chromium's
  * in-page draw on its CPU clock, and WebKit is assumed to draw the in-page reference in the same time
- * there. A rough check on the user's Mac: Home to Org took 382 to 913 ms there (the app's own
- * measure of then, on his data) on the build before, which drew it here in 7 to 11 isolated
- * references, so 35 to 130 ms each. To be replaced by the isolated draw timed on that Mac, per engine.
+ * there. These values are estimates: to be replaced by the isolated draw timed on a fast desktop
+ * core, per engine.
  */
 export const FAST_CORE_ISOLATED_MS: Readonly<Record<string, number>> = {
   chromium: Math.round(FAST_CORE_REFERENCE_MS * 0.32),

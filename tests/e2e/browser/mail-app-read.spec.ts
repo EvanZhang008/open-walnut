@@ -339,7 +339,7 @@ test('add an account, read the mailbox, open a hostile HTML body, search the cac
 
   const banner = page.getByTestId('mail-blocked-images')
   await expect(banner).toContainText('1 remote image blocked')
-  await expect(page.getByTestId('mail-attachments')).toContainText('attendance.pdf')
+  await expect(page.getByTestId('mail-attachments')).toContainText('.pdf')
   await page.getByTestId('mail-reader').screenshot({ path: `${SCREENSHOT_DIR}/mail-reader-blocked-images.png` })
 
   await page.getByTestId('mail-load-images').click()

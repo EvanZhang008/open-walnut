@@ -1,18 +1,16 @@
 /**
  * A question asked while the main conversation's turn runs is not answered by
- * that turn's reply (bug seen 2026-11-03).
+ * that turn's reply.
  *
- * The main conversation's turn was building a page when the user asked a
- * question on a passage. Claude Code took the question mid-turn (at a tool
- * boundary) and the turn went on with its own work; its final reply, with no
- * `[Qn]` tag, showed in the question's card under "Answering…" as the answer,
- * and the main conversation lost it. Every reader took "the words after a
- * question's line" as its answer: the live owners (stream/chat-order.ts) and,
- * once the transcript landed, every row reader after tagged-reply-split.ts.
+ * Claude Code can take a question mid-turn (at a tool boundary) and go on with
+ * the turn's own work, so the final reply, with no `[Qn]` tag, follows the
+ * question's line without answering it. Position alone therefore does not make
+ * words an answer, neither for the live owners (stream/chat-order.ts) nor, once
+ * the transcript lands, for the row readers after tagged-reply-split.ts.
  *
- * Now a question taken mid-turn claims only the words under its own tag: the
+ * A question taken mid-turn claims only the words under its own tag: the
  * turn's own reply stays in the main conversation, live, after the transcript
- * lands, and after a reload; a question the model did answer in the turn keeps
+ * lands, and after a reload; a question the model does answer in the turn keeps
  * that answer.
  *
  * The mock CLI's `MOCK_TAKE_MIDTURN` takes a line sent during a slow turn the way
@@ -120,9 +118,9 @@ test.describe('a question taken mid-turn is not answered by the main turn\'s rep
   })
 
   test('no tag: the reply stays in the main chat, live, after the turn and after a reload; the question waits for its answer', async ({ page }) => {
-    const MAIN = 'Rebuild the guide page.'
+    const MAIN = 'Repaint the garden shed.'
     const REPLY = `processed your message: ${MAIN}`
-    const QUESTION = 'Can a pod use an account from another namespace?'
+    const QUESTION = 'Can a shelf use a label from another room?'
     const panel = await open(page)
     await sendMain(panel, `slow:14000 MOCK_TAKE_MIDTURN ${MAIN}`)
     await askWhileRunning(page, panel, MIDTURN_PASSAGES.ASK, QUESTION)
@@ -159,9 +157,9 @@ test.describe('a question taken mid-turn is not answered by the main turn\'s rep
   })
 
   test('its own tag: the part under it is the question\'s answer, the turn\'s reply stays in the main chat', async ({ page }) => {
-    const MAIN = 'Check the admission rules.'
+    const MAIN = 'Check the oven timer.'
     const REPLY = `processed your message: ${MAIN}`
-    const QUESTION = 'When does the check run?'
+    const QUESTION = 'When does the timer ring?'
     const ANSWER = `Mid-turn answer: ${QUESTION}`
     const panel = await open(page)
     await sendMain(panel, `slow:14000 MOCK_TAKE_MIDTURN ${MAIN}`)

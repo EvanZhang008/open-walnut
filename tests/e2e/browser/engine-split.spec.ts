@@ -44,10 +44,10 @@ function engines(project: string | null) {
   ]
   const tasks = Array.from({ length: 60 }, (_, i) => ({
     taskId: `t-${i}`, title: i === 0 ? 'Settings: share new tasks between engines and compare them on Usage & Costs' : i === 1 ? `A very long task title ${'that keeps going '.repeat(12)}` : `Task number ${i}`,
-    project: i % 3 ? 'Walnut' : 'Walnut Idea', key: rows[i % 3].key, done: i % 7 !== 0, hours: i % 7 ? 1 + i / 4 : null,
+    project: i % 3 ? 'Walnut' : 'Walnut Garden', key: rows[i % 3].key, done: i % 7 !== 0, hours: i % 7 ? 1 + i / 4 : null,
     costUsd: 5 + i, tokens: 1e6 * i, reviews: i % 4, reviewCostUsd: (i % 4) * 2, followUps: i % 3, reopens: i % 9 === 0 ? 1 : 0, errored: i % 11 === 0, split: i % 2 === 0, ...(i === 0 ? { score: { function: 9, ux: 8, ui: 9.5 }, scoredBy: 2, scoredFamilies: ['Claude', 'GPT'] } : {}), ...(i === 59 ? { done: false, hours: null, notStarted: true, errored: true } : {}),
   }))
-  return { range: { start: null, end: null }, rows, tasks, taskCount: 75, projects: [{ project: 'Walnut', tasks: 40 }, { project: 'Walnut Idea', tasks: 20 }],
+  return { range: { start: null, end: null }, rows, tasks, taskCount: 75, projects: [{ project: 'Walnut', tasks: 40 }, { project: 'Walnut Garden', tasks: 20 }],
     split: { on: true, entries: [{ key: 'claude', label: 'Claude Code · Claude', weight: 1 }, { key: 'codex', label: 'Codex · GPT', weight: 1 }] } }
 }
 
@@ -140,26 +140,26 @@ test('Share new tasks, In projects: typed projects are kept beside the other def
   await page.keyboard.type('Walnut')
   await page.keyboard.press('Enter')
   await expect.poll(async () => (await serverDefaults(request)).engine_split_projects).toEqual(['Walnut'])
-  await input.fill('Walnut-Idea')
+  await input.fill('Walnut-Shed')
   await section.getByTestId('engine-split-project-add').click()
-  await expect.poll(async () => (await serverDefaults(request)).engine_split_projects).toEqual(['Walnut', 'Walnut-Idea'])
+  await expect.poll(async () => (await serverDefaults(request)).engine_split_projects).toEqual(['Walnut', 'Walnut-Shed'])
   // A project already listed, in another case, is not added twice.
   await input.fill('walnut')
   await expect(section.getByTestId('engine-split-project-add')).toBeDisabled()
   await input.fill('')
-  await expect(row).toContainText('Only tasks in Walnut, Walnut-Idea take turns')
+  await expect(row).toContainText('Only tasks in Walnut, Walnut-Shed take turns')
   const after = await serverDefaults(request)
   for (const k of ['priority', 'platform', 'project', 'engine', 'engine_split']) expect(after[k]).toEqual(before[k])
   await page.screenshot({ path: path.join(SHOTS, `split-projects-${test.info().project.name}.png`), clip: await row.boundingBox().then((b) => b ? { x: b.x, y: b.y, width: Math.min(b.width, 1280), height: Math.min(b.height + 90, 400) } : undefined) })
   const walnut = section.getByTestId('split-project-Walnut')
   await walnut.uncheck()
-  await expect.poll(async () => (await serverDefaults(request)).engine_split_projects).toEqual(['Walnut-Idea'])
+  await expect.poll(async () => (await serverDefaults(request)).engine_split_projects).toEqual(['Walnut-Shed'])
   // Unchecked, it stays listed so a slip is undone with another click.
   await expect(walnut).not.toBeChecked()
   await walnut.check()
-  await expect.poll(async () => (await serverDefaults(request)).engine_split_projects).toEqual(['Walnut-Idea', 'Walnut'])
+  await expect.poll(async () => (await serverDefaults(request)).engine_split_projects).toEqual(['Walnut-Shed', 'Walnut'])
   await walnut.uncheck()
-  await section.getByTestId('split-project-Walnut-Idea').uncheck()
+  await section.getByTestId('split-project-Walnut-Shed').uncheck()
   await expect.poll(async () => 'engine_split_projects' in (await serverDefaults(request))).toBe(false)
   await expect(row).toContainText('tasks in every project take turns')
 })

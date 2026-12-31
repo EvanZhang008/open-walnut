@@ -1,12 +1,12 @@
 /**
  * A task that settles another task's ask in the user's place (task_send answers_ask, task_report_set)
  * is shown what the user wrote in that task, and is refused (409 user_spoke_since, his words quoted)
- * when he wrote there after the ask appeared, until it passes his words back in user_words
- * (2026-11-07: Main answered a task's ask with something that contradicted what the user had just
- * written there). A real server, real task, session and user-ask stores; the user's own
- * message is filed by the capture his chat send runs (hint-send.ts), so no CLI wakes to race the test
- * (2026-11-09: a send through the chat route woke the mock CLI, whose clean exit stopped the session
- * on a slow CI runner and turned a delivered answer into a recorded one).
+ * when he wrote there after the ask appeared, until it passes his words back in user_words, so an
+ * answer given in his place cannot contradict what he just wrote there. A real server, real task,
+ * session and user-ask stores; the user's own message is filed by the capture his chat send runs
+ * (hint-send.ts), so no CLI wakes to race the test (a send through the chat route wakes the mock CLI,
+ * whose clean exit can stop the session on a slow runner and turn a delivered answer into a recorded
+ * one).
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
 import fs from 'node:fs/promises'
@@ -120,12 +120,12 @@ afterAll(async () => {
 describe('answers_ask after the user wrote in the task', () => {
   it('is refused with his words quoted, nothing recorded or sent; passing them back answers it, and shows them', async () => {
     const t = await asking('Pulse cost CR', 'Submit the pulse cost CR, or keep the change local only?')
-    await userWrites(t.id, 'submit the cr, tag the reviewers')
+    await userWrites(t.id, 'water the beds, label the seeds')
     const refused = await answer({ to: t.id, text: 'Keep it local only.' })
     expect(refused.status, JSON.stringify(refused.json)).toBe(409)
     expect(refused.json.error ?? refused.json.code).toBeDefined()
     expect(JSON.stringify(refused.json)).toContain('user_spoke_since')
-    expect(JSON.stringify(refused.json)).toContain('submit the cr, tag the reviewers')
+    expect(JSON.stringify(refused.json)).toContain('water the beds, label the seeds')
     expect((await getTask(t.id)).ask_answered).toBeUndefined()
     expect(told(t.sid, 'Keep it local only')).toBe(false)
 
@@ -133,15 +133,15 @@ describe('answers_ask after the user wrote in the task', () => {
     const vague = await answer({ to: t.id, text: 'Keep it local only.', user_words: 'He is fine with whatever we decide.' })
     expect(vague.status).toBe(409)
 
-    const ok = await answer({ to: t.id, text: 'Submit the CR as he said.', user_words: 'The user wrote: "Submit the CR, tag the reviewers".' })
+    const ok = await answer({ to: t.id, text: 'Water the beds as he said.', user_words: 'The user wrote: "Water the beds, label the seeds".' })
     expect(ok.status, JSON.stringify(ok.json)).toBe(202)
-    expect(ok.json).toMatchObject({ delivery: 'queued', userSaid: { spokeSince: true, words: [{ text: 'submit the cr, tag the reviewers' }] } })
-    expect((await getTask(t.id)).ask_answered).toMatchObject({ by: lead, userWords: expect.stringContaining('tag the reviewers') })
-    expect(told(t.sid, 'Submit the CR as he said')).toBe(true)
+    expect(ok.json).toMatchObject({ delivery: 'queued', userSaid: { spokeSince: true, words: [{ text: 'water the beds, label the seeds' }] } })
+    expect((await getTask(t.id)).ask_answered).toMatchObject({ by: lead, userWords: expect.stringContaining('label the seeds') })
+    expect(told(t.sid, 'Water the beds as he said')).toBe(true)
   })
 
   it('counts from when the task began asking: a reworded ask after his words still needs them', async () => {
-    const t = await asking('Launch checklist', 'Start the launch checklist fixes now?')
+    const t = await asking('Seed list', 'Start the seed list fixes now?')
     await userWrites(t.id, 'discuss before doing anything')
     // Its next turn asks again in other words; it has asked all along.
     await reports(t.id, t.sid, 'Which launch fix goes first: alarms or runbook?')

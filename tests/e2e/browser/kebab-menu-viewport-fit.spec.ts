@@ -302,7 +302,7 @@ test.describe('zoom stability', () => {
       const { task } = await created.json()
       let tierId: string | undefined
       try {
-        const tierResponse = await request.post('/api/focus/tiers', { data: { label: 'Virtual Teammate' } })
+        const tierResponse = await request.post('/api/focus/tiers', { data: { label: 'Library Returns' } })
         expect(tierResponse.ok()).toBe(true)
         tierId = (await tierResponse.json()).tier.id
         expect((await request.post(`/api/focus/tasks/${task.id}`)).ok()).toBe(true)
@@ -322,7 +322,7 @@ test.describe('zoom stability', () => {
           await openKebabGroup(menu, 'kebab-group-pin')
           await openKebabGroup(menu, 'kebab-group-fields')
           await menu.getByTestId('kebab-pin-more').click()
-          await expect(page.locator('[data-testid^="kebab-pin-option-"]', { hasText: 'Virtual Teammate' })).toBeVisible()
+          await expect(page.locator('[data-testid^="kebab-pin-option-"]', { hasText: 'Library Returns' })).toBeVisible()
           await page.keyboard.press('Escape')
           await expect(page.locator('[data-testid^="kebab-pin-option-"]')).toHaveCount(0)
           await expect(menu).toBeVisible()

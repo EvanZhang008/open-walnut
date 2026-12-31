@@ -11,7 +11,7 @@ import { archiveTranscripts } from '../../../src/providers/transcript-archive'
 export const ARCHIVED_SESSION = 'pw-archived-session'
 export const ARCHIVED_TASK = 'pw-task-archived-history'
 export const ARCHIVED_TITLE = 'Archived history fixture task'
-export const ARCHIVED_LAST_ANSWER = 'The header row is unchanged: order id, date, sku, quantity, unit price, total.'
+export const ARCHIVED_LAST_ANSWER = 'The header row is unchanged: seed id, date, name, quantity, garden bed, row.'
 
 /** One archived fixture session; the remote history fixture makes a second one with its own ids. */
 export interface ArchivedIds { sid: string; task: string; title: string; dir: string }
@@ -22,10 +22,10 @@ export function archivedHistoryCwd(tmpBase: string, ids: ArchivedIds = ARCHIVED_
 }
 
 const TURNS: Array<[string, string]> = [
-  ['The invoice export drops the last line item when an order has more than 50 items. Can you find why?',
+  ['The seed list export drops the last item when a garden bed has more than 50 items. Can you find why?',
     'The export pages through items 50 at a time and stops when a page comes back full instead of short, so the 51st item starts a page that is never read.'],
   ['Fix it and add a test for 51 and 100 items.', 'Done. The loop now stops on a short page, and the new test covers 50, 51, 100 and 101 items.'],
-  ['Does the CSV header still match what finance imports?', ARCHIVED_LAST_ANSWER],
+  ['Does the CSV header still match what the garden planner imports?', ARCHIVED_LAST_ANSWER],
 ]
 
 export async function writeArchivedHistory(tmpBase: string, ids: ArchivedIds = ARCHIVED_IDS): Promise<void> {
@@ -44,7 +44,7 @@ export async function writeArchivedHistory(tmpBase: string, ids: ArchivedIds = A
   }
   // Bulk the archive can save on: a long table in a tool result.
   rows.splice(2, 0, { type: 'user', sessionId: ARCHIVED_SESSION, uuid: 'pw-arch-tool', timestamp: new Date(start + 4000).toISOString(), cwd,
-    message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'toolu_pw_arch', content: Array.from({ length: 300 }, (_, i) => `| ${i + 1} | SKU-${10000 + i * 7} | ${1 + (i % 5)} |`).join('\n') }] } })
+    message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'toolu_pw_arch', content: Array.from({ length: 300 }, (_, i) => `| ${i + 1} | SEED-${10000 + i * 7} | ${1 + (i % 5)} |`).join('\n') }] } })
   const main = path.join(dir, `${ARCHIVED_SESSION}.jsonl`)
   await fs.writeFile(main, rows.map((r) => JSON.stringify(r)).join('\n') + '\n')
   await fs.writeFile(path.join(dir, ARCHIVED_SESSION, 'subagents', 'agent-pw1.jsonl'),

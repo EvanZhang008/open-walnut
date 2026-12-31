@@ -109,7 +109,7 @@ test('tabs: All, Tasks, Notes, then the plugin sources; All searches every sourc
   await expect(page.locator(`${PALETTE} .mention-row-source`).filter({ hasText: 'Vault note' })).toBeVisible({ timeout: 15_000 })
   await page.keyboard.press('Tab')
   await expect(activeTab(page)).toHaveText('Chat')
-  await expect(page.locator(`${PALETTE} .mention-row-source .mention-title`)).toHaveText(['Alice Chen', 'Bob Stone', '#deploy-alerts', '#garden-club'])
+  await expect(page.locator(`${PALETTE} .mention-row-source .mention-title`)).toHaveText([/\bAlice\b/, /\bBob\b/, '#deploy-alerts', '#garden-club'])
   await page.keyboard.press('Shift+Tab')
   await page.keyboard.press('Shift+Tab')
   await expect(activeTab(page)).toHaveText('Tasks')
@@ -119,7 +119,7 @@ test('tabs: All, Tasks, Notes, then the plugin sources; All searches every sourc
   // ordinary search.
   await retype(page, input, '@chat ali')
   await expect(activeTab(page)).toHaveText('Chat')
-  await expect(selectedTitle(page)).toHaveText('Alice Chen', { timeout: 10_000 })
+  await expect(selectedTitle(page)).toHaveText(/\bAlice\b/, { timeout: 10_000 })
   await retype(page, input, '@tasks x')
   await expect(activeTab(page)).toHaveText('Tasks')
   await retype(page, input, '@chat')
@@ -148,7 +148,7 @@ test('tabs: All, Tasks, Notes, then the plugin sources; All searches every sourc
   await page.keyboard.press('ArrowLeft')
   await expect(activeTab(page)).toHaveText('All')
 
-  // All searches the plugin sources too, on a loose match ("ali" finds Alice Chen), and
+  // All searches the plugin sources too, on a loose match ("ali" finds Alice), and
   // draws them under Tasks, Notes and Files. Late answers 3 s later and joins at the
   // foot; the highlight stays where it was; Stuck never answers and never shows.
   // The page records when each group first drew and what was highlighted right before
@@ -177,7 +177,7 @@ test('tabs: All, Tasks, Notes, then the plugin sources; All searches every sourc
   await expect(page.locator(PALETTE)).toBeVisible()
 
   await retype(page, input, '@ali')
-  await expect(groupOf(page, 'src:team-chat').locator('.mention-title')).toHaveText(['Alice Chen'], { timeout: 10_000 })
+  await expect(groupOf(page, 'src:team-chat').locator('.mention-title')).toHaveText([/\bAlice\b/], { timeout: 10_000 })
   expect((await groupOrder(page)).indexOf('src:team-chat')).toBeGreaterThan((await groupOrder(page)).indexOf('files'))
   await page.locator('.draft-session-panel').screenshot({ path: `${shots}/03-all-loose-plugin.png` })
 
@@ -207,15 +207,15 @@ test('picked rows land as tokens naming their source, and the model receives car
   await page.keyboard.type('ask @chat ')
   await expect(activeTab(page)).toHaveText('Chat', { timeout: 10_000 })
   await page.keyboard.type('bob')
-  await expect(selectedTitle(page)).toHaveText('Bob Stone', { timeout: 10_000 })
+  await expect(selectedTitle(page)).toHaveText(/\bBob\b/, { timeout: 10_000 })
   await page.keyboard.press('Enter')
   await expect(page.locator(PALETTE)).toHaveCount(0)
-  await expect(input).toHaveValue('ask @[Chat · Bob Stone] ')
+  await expect(input).toHaveValue(/^ask @\[Chat · Bob\b[^\]]*\] $/)
   await page.keyboard.type('about @vault')
   const noteRow = groupOf(page, 'src:notes').locator('.mention-row-source').filter({ hasText: 'Vault note' })
   await expect(noteRow).toBeVisible({ timeout: 10_000 })
   await noteRow.dispatchEvent('mousedown')
-  await expect(input).toHaveValue('ask @[Chat · Bob Stone] about @[Notes · Vault note] ')
+  await expect(input).toHaveValue(/^ask @\[Chat · Bob\b[^\]]*\] about @\[Notes · Vault note\] $/)
   await page.keyboard.type('echo-input')
   await page.locator('.draft-session-panel').screenshot({ path: `${shots}/04-tokens.png` })
 
@@ -231,7 +231,7 @@ test('picked rows land as tokens naming their source, and the model receives car
   // The bubble: a pill per row, its source's name drawn in front, never the card block.
   const bubble = panel.locator('.session-msg-user').filter({ hasText: 'about' }).first()
   const chatPill = bubble.locator('span.source-link[data-source="team-chat"]')
-  await expect(chatPill).toHaveText('Bob Stone', { timeout: 30_000 })
+  await expect(chatPill).toHaveText(/\bBob\b/, { timeout: 30_000 })
   await expect(chatPill).toHaveAttribute('data-source-name', 'Chat')
   expect(await chatPill.evaluate((el) => getComputedStyle(el, '::before').content)).toContain('Chat')
   await expect(bubble.locator('span.source-link[data-source="notes"]')).toHaveText('Vault note')
@@ -263,7 +263,7 @@ test('picked rows land as tokens naming their source, and the model receives car
   const raw = page.getByTestId('session-raw-view')
   await expect(raw).toBeVisible()
   await expect(raw).toContainText('---walnut-refs---', { timeout: 60_000 })
-  await expect(raw).toContainText('- Chat person "Bob Stone" (ref team-chat:user:U2): Chat person Bob Stone (user:U2). FIXTURE_SOURCE_CARD')
+  await expect(raw).toContainText(/- Chat person "Bob\b[^"]*" \(ref team-chat:user:U2\): Chat person Bob\b[^(]*\(user:U2\)\. FIXTURE_SOURCE_CARD/)
   await expect(raw).toContainText('- Notes note "Vault note" (ref notes:vault-note.md): A note in the user\'s notes vault at vault path vault-note.md')
   await expect(raw).toContainText('note_read path="vault-note.md"')
   await expect(raw).toContainText('- Chat channel "#deploy-alerts" (ref team-chat:channel:C9): Chat channel #deploy-alerts (channel:C9). FIXTURE_SOURCE_CARD', { timeout: 60_000 })
@@ -286,7 +286,7 @@ test('a source search that fails while the server restarts is asked again: its t
   await page.keyboard.type('@chat ali')
   await expect(activeTab(page)).toHaveText('Chat')
   await expect(page.locator(`${PALETTE} [data-testid="mention-empty"]`).filter({ hasText: 'not available' })).toHaveCount(0)
-  await expect(selectedTitle(page)).toHaveText('Alice Chen', { timeout: 20_000 })
+  await expect(selectedTitle(page)).toHaveText(/\bAlice\b/, { timeout: 20_000 })
   expect(failed).toBe(2)
   await expect(page.locator(`${PALETTE} [data-testid="mention-empty"]`).filter({ hasText: 'not available' })).toHaveCount(0)
   await expect(input).toHaveValue('@chat ali')

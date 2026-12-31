@@ -1,9 +1,9 @@
 /**
- * Settings > Remote Hosts at the density of a real fleet (server: src/core/hosts/fleet.ts): five
+ * Settings > Remote Hosts at the density of a full fleet (server: src/core/hosts/fleet.ts): five
  * hosts, this computer, a dev box, the cloud box, and two Walnut is not connected to.
  *
- * First on the page, open by default, the Overview (HostFleetOverview.tsx, HostFleetCard.tsx; the
- * dashboard of 2026-11-03, back on 2026-11-11 at the user's ask): its four numbers (counted from
+ * First on the page, open by default, the Overview (HostFleetOverview.tsx, HostFleetCard.tsx):
+ * its four numbers (counted from
  * the list's rows, so they never disagree with it), the diagram drawing every row (a node lands on
  * its card), one card per live host (rings, disk, the 12 hour timeline, numbers, chips, one
  * problem line with Set up), a row each for the hosts away (Connect), Details in place in each.
@@ -17,7 +17,7 @@
  * card and row as its own read ends.
  * The config's SSH hosts are pinned to the fixture server's own one (other specs add hosts to the
  * shared server), so the fleet's SSH hosts render as reading-only rows (FleetHostRow.tsx); the
- * Connect tests save Home PC as an SSH host for its Retry SSH.
+ * Connect tests save Box two as an SSH host for its Retry SSH.
  * Navigation is by clicks (page.goto only loads the app). WebKit: `PW_WEBKIT=1 ... --project=webkit`.
  */
 import { mkdirSync } from 'node:fs'
@@ -127,13 +127,13 @@ const FLEET: Card[] = [
     host: '__cloudbox__', label: 'Cloud',
     connection: { kind: 'bridge', connected: true, phase: 'connected', phaseLabel: 'Connected', since: NOW - 2 * 3600_000, rttMs: 120, error: null },
     system: { os: 'Alpine 3.20', arch: 'arm64', cpus: 2, memBytes: 8 * GB, diskFreeBytes: 20 * GB, kind: 'public-cloud-vm', probedAt: null },
-    // As prod reports it: on-demand, yet it comes back with the companion's systemd unit.
+    // Started on demand, yet it comes back with the companion's systemd unit.
     daemon: { version: 'walnut-daemon-0123456789ab', startedAt: NOW - DAY, startup: 'on-demand', startsAfterReboot: true, runtime: 'bun', vitals: true },
     history: { coverageFrom: NOW - 2 * DAY, bucketMinutes: 1440, buckets: days(() => 1, 2), windows: [{ days: 7, minutes: 2 * 1440, up: 2 * 1440, linked: 2 * 1440, online: 1, linkedShare: 1, drops: 0, downs: 0 }], outages: [], boots: [], daemonStarts: 1, recent: recent({ cpu: 0.1, mem: 0.4, disk: 0.33, sessions: 3 }) },
   }),
   card({
-    host: 'homepc', label: 'Home PC',
-    connection: { kind: 'ssh-tunnel', connected: false, phase: 'failed', phaseLabel: 'Could not reach Home PC', since: null, rttMs: null, error: 'ssh: connection timed out' },
+    host: 'boxtwo', label: 'Box two',
+    connection: { kind: 'ssh-tunnel', connected: false, phase: 'failed', phaseLabel: 'Could not reach Box two', since: null, rttMs: null, error: 'ssh: connection timed out' },
     now: { cpus: 8, cpuUtil: 0.05, load: [0.2, 0.2, 0.2], memTotalBytes: 32 * GB, memAvailBytes: 20 * GB, uptimeSec: 3600, bootedAt: NOW - 3600_000, linked: false, at: NOW - 7 * 60_000, stale: true },
     sessions: { running: null }, server: { enabled: false, program: null, phase: 'off', phaseLabel: 'off', build: null, phone: null, message: null },
     placement: { score: null, busy: null, reasons: [], weight: null, longRunning: { ok: false, reasons: ['Walnut is not connected to it now.'] } },
@@ -144,7 +144,7 @@ const FLEET: Card[] = [
 /** Each row's one state line, in Settings order: This Mac, the saved SSH hosts (the server's own), then the fleet's other hosts. */
 const STATES: Record<string, string> = {
   __local__: 'Online, 12% CPU, 12 sessions', 'fixture-remote': 'Off: Walnut does not connect to it.', devbox: 'Online, 25% CPU, 19 sessions',
-  olddev: 'Not connected', __cloudbox__: 'Online, 12% CPU, 3 sessions', homepc: 'Could not reach Home PC',
+  olddev: 'Not connected', __cloudbox__: 'Online, 12% CPU, 3 sessions', boxtwo: 'Could not reach Box two',
 }
 const DEV_LIVE = STATES.devbox
 
@@ -322,30 +322,30 @@ test('a fleet of five, the Overview: its numbers, the diagram (a node lands on i
   // A card per live host in the list's order, this computer first; a row each for the two away;
   // the host switched off is left out of it.
   expect(await hostsOf(dash.getByTestId('hf-dash-card'))).toEqual(['__local__', 'devbox', '__cloudbox__'])
-  expect(await hostsOf(dash.getByTestId('hf-dash-offline'))).toEqual(['olddev', 'homepc'])
+  expect(await hostsOf(dash.getByTestId('hf-dash-offline'))).toEqual(['olddev', 'boxtwo'])
   await expect(dash.locator('#hf-card-fixture-remote')).toHaveCount(0)
   await see(dash.getByTestId('host-fleet-offline-list'), { '.hf-off-head': 'Not connected (2)' })
   await see(cardOf(page, 'devbox'), { 'host-fleet-read-age': 'Read 12 min ago' })
   await expectEveryUnknownSaysWhy(page)
 
-  // The diagram, every row of the list as its row says it (2026-11-04 review: it drew only the
-  // hosts with a reading, and one green that its row said was off). Six nodes, five lines; the two
+  // The diagram, every row of the list as its row says it, also the hosts
+  // without a reading, and never green for one its row says is off. Six nodes, five lines; the two
   // hosts away and the one switched off are dashed. Each line Walnut uses says how this Mac reaches
   // the host: the dev box by its SSH tunnel, only the companion's box through the companion. A host
-  // away or off says so once, in its node, its line wordless (2026-11-22 UI audit), even one whose
-  // last reading named its system (Home PC: the system stays in its hover and its Details).
+  // away or off says so once, in its node, its line wordless, even one whose
+  // last reading named its system (Box two: the system stays in its hover and its Details).
   const topo = dash.getByTestId('host-fleet-topology')
   const link = (h: string) => `[data-testid="host-fleet-topo-link"][data-host="${h}"]`
   const node = (h: string) => topo.locator(`[data-testid="host-fleet-topo-node"][data-host="${h}"]`)
   await see(topo, {
     'host-fleet-topo-node': 6, 'path.hf-topo-link': 5, '[data-testid="host-fleet-topo-link"][data-live="false"]': 0,
     [link('devbox')]: 'SSH tunnel, 38 ms', [link('__cloudbox__')]: 'Through your cloud companion, 120 ms', [link('olddev')]: 0, [link('fixture-remote')]: 0,
-    [link('homepc')]: 0, '[data-host="homepc"] .hf-topo-sub': 'Not connected', '[data-host="homepc"] title': /Not connected\s+Ubuntu 24\.04/,
+    [link('boxtwo')]: 0, '[data-host="boxtwo"] .hf-topo-sub': 'Not connected', '[data-host="boxtwo"] title': /Not connected\s+Ubuntu 24\.04/,
     '[data-host="olddev"] .hf-topo-sub': 'Not connected', '[data-host="fixture-remote"] .hf-topo-sub': 'Off',
     '[data-mark="cloud"]': 1, '[data-host="__cloudbox__"] [data-mark="cloud"], [data-host="devbox"] [data-mark="phone"]': 2, '[data-host="__local__"] .hf-topo-name': 'This Mac',
   })
   await expect(node('fixture-remote')).toHaveAttribute('data-kind', 'off')
-  await expect(node('homepc')).toHaveAttribute('data-kind', 'failed')
+  await expect(node('boxtwo')).toHaveAttribute('data-kind', 'failed')
   await expect(node('__cloudbox__')).toHaveAttribute('data-kind', 'connected')
   expect(await topo.locator('path.hf-topo-link[data-live="false"]').first().evaluate((el) => getComputedStyle(el).strokeDasharray)).not.toBe('none')
   // No two pieces of text overlap; labels only, never an alias.
@@ -361,7 +361,7 @@ test('a fleet of five, the Overview: its numbers, the diagram (a node lands on i
   await expect(topo).not.toContainText('__cloudbox__')
   // A node takes you to its card (or its Not connected row), in view, focused and ringed; the
   // host switched off, which the Overview leaves out, to its row in the list.
-  for (const [h, to] of [['devbox', cardOf(page, 'devbox')], ['homepc', awayOf(page, 'homepc')], ['fixture-remote', row(page, 'fixture-remote')]] as const) {
+  for (const [h, to] of [['devbox', cardOf(page, 'devbox')], ['boxtwo', awayOf(page, 'boxtwo')], ['fixture-remote', row(page, 'fixture-remote')]] as const) {
     await node(h).click()
     await expectRing(page, to)
     await expect(to).toBeInViewport()
@@ -399,8 +399,8 @@ test('a fleet of five, the Overview: its numbers, the diagram (a node lands on i
   await see(cardOf(page, '__cloudbox__'), { 'host-fleet-roles': 'Cloud', 'hf-dash-problem': 0 })
 
   // The two hosts away: one compact row each, why (the error in its title), Details and Connect.
-  const home = awayOf(page, 'homepc')
-  await see(home, { '.hf-off-name': 'Home PC', '.hf-off-why': 'Could not reach Home PC', 'hf-dash-details-toggle': 'Details', 'hf-dash-connect': 'Connect' })
+  const home = awayOf(page, 'boxtwo')
+  await see(home, { '.hf-off-name': 'Box two', '.hf-off-why': 'Could not reach Box two', 'hf-dash-details-toggle': 'Details', 'hf-dash-connect': 'Connect' })
   await expect(home.locator('.hf-off-why')).toHaveAttribute('title', 'ssh: connection timed out')
   expect((await home.boundingBox())!.height).toBeLessThan(50)
   const old = awayOf(page, 'olddev')
@@ -417,7 +417,7 @@ test('a fleet of five, the Overview: its numbers, the diagram (a node lands on i
   await expect.poll(() => asks).toEqual([['__local__'], ['devbox']])
   await see(dev, { '[data-row="now"] dt': 'Up for', '[data-row="now"] dd': '13 d, load 6.16', '[data-row="daemon"] dt': 'Walnut (sessions only)' })
   await home.getByTestId('hf-dash-details-toggle').click()
-  await see(home, { '[data-row="connection"] dd': 'SSH tunnel: Could not reach Home PC (ssh: connection timed out)', 'host-fleet-fit': 0 })
+  await see(home, { '[data-row="connection"] dd': 'SSH tunnel: Could not reach Box two (ssh: connection timed out)', 'host-fleet-fit': 0 })
   // Its system, which its map node no longer shows, is in the Details its node leads to.
   await see(home, { '[data-row="system"] dt': 'System', '[data-row="system"] dd': 'Ubuntu 24.04, x64 (last reading)' })
   await old.getByTestId('hf-dash-details-toggle').click()
@@ -427,7 +427,7 @@ test('a fleet of five, the Overview: its numbers, the diagram (a node lands on i
   await shot(page, '1-overview-1280', dash)
   for (const l of [dev, home, old]) await l.getByTestId('hf-dash-details-toggle').click()
   await expect(dash.getByTestId('host-fleet-details')).toHaveCount(0)
-  expect(asks).toEqual([['__local__'], ['devbox'], ['homepc'], ['olddev']])
+  expect(asks).toEqual([['__local__'], ['devbox'], ['boxtwo'], ['olddev']])
   expect(errors).toEqual([])
 })
 
@@ -457,11 +457,11 @@ test('a fleet of five, the list: a row per host, the header\'s one count, and De
   await see(dev, { 'rh-row-warning': "Walnut won't restart on Big dev box after it reboots", 'host-fleet-fix': 'Set up' })
   await see(row(page, '__local__'), { '.rh-host-name': 'This Mac', 'rh-row-warning': 'Up 93% of the last 7 days' })
   await see(row(page, '__cloudbox__'), { '.settings-tag': 'Cloud', '.rh-row-line': 0 })
-  for (const alias of ['__local__', 'olddev', '__cloudbox__', 'homepc']) await expect(row(page, alias).locator('.rh-row-primary button')).toHaveCount(0)
+  for (const alias of ['__local__', 'olddev', '__cloudbox__', 'boxtwo']) await expect(row(page, alias).locator('.rh-row-primary button')).toHaveCount(0)
   // "4 need a look" are those rows, each tagged; a press shows the first in view and keeps the
   // focus on the count, so the next press is right there.
   const marked = await page.locator('[data-testid="remote-hosts-list"] [data-needs-look="true"]').evaluateAll((els) => els.map((e) => e.getAttribute('data-host-alias')!))
-  expect(marked.filter((a) => a in STATES)).toEqual(['__local__', 'devbox', 'olddev', 'homepc'])
+  expect(marked.filter((a) => a in STATES)).toEqual(['__local__', 'devbox', 'olddev', 'boxtwo'])
   await expect(page.locator('[data-testid="remote-hosts-list"] [data-testid="rh-look-tag"]')).toHaveCount(4)
   await needs.click()
   await expect(needs).toHaveText('1 of 4 need a look')
@@ -500,16 +500,15 @@ test('a fleet of five, the list: a row per host, the header\'s one count, and De
   await see(mac, {
     'host-fleet-roles': 'Your main Walnut', '[data-gauge="gpu"] .hf-gauge-value': '18%', '[data-gauge="disk"] .hf-gauge-value': '95%', 'host-fleet-disk-free': '50 GB free',
     '[data-gauge]': 4, '[data-spark]': 4, '[data-testid="host-fleet-caps"] .hf-chip': ['iOS simulator', 'Browser', '1 MCP server'],
-    // Its laptop verdict is said once, as the facts' Long jobs row, not again as a problem
-    // (2026-11-05 reviews: "not for jobs that must keep running" twice).
+    // Its laptop verdict is said once, as the facts' Long jobs row, not again as a problem.
     'host-fleet-problem': 0, 'host-fleet-fit': 'Not a good fit: It is a laptop: a job here stops while it sleeps.',
   })
   await expect(mac.locator('[data-spark="gpu"]')).toHaveAttribute('title', /^GPU over the last 12 hours/)
   // The two hosts away: why, with the error; an older daemon's empty reading; each unknown says why.
   // Why it is away, said once in its Details (here its Connection row: this row draws no failure
   // block of its own), and no long-job verdict for a host Walnut cannot reach.
-  const home = await openDetails(page, 'homepc')
-  await see(home, { '[data-row="connection"] dd': 'SSH tunnel: Could not reach Home PC (ssh: connection timed out)', 'host-fleet-fit': 0 })
+  const home = await openDetails(page, 'boxtwo')
+  await see(home, { '[data-row="connection"] dd': 'SSH tunnel: Could not reach Box two (ssh: connection timed out)', 'host-fleet-fit': 0 })
   expect(await home.evaluate((el) => (el.textContent!.match(/connection timed out/g) ?? []).length)).toBe(1)
   await expectEveryUnknownSaysWhy(page)
   await see(await openDetails(page, 'olddev'), { '[data-row="now"] dd': 'Its Walnut server is older than this view (it updates on the next connect)' })
@@ -519,7 +518,7 @@ test('a fleet of five, the list: a row per host, the header\'s one count, and De
   // Closing them reads nothing.
   await pick(page, row(page, 'olddev'), 'Hide details')
   await expect(page.getByTestId('rh-details')).toHaveCount(0)
-  expect(asks).toEqual([['__local__'], ['devbox'], ['__local__'], ['homepc'], ['olddev']])
+  expect(asks).toEqual([['__local__'], ['devbox'], ['__local__'], ['boxtwo'], ['olddev']])
   expect(errors).toEqual([])
 })
 
@@ -588,7 +587,7 @@ async function serveSetUp(page: Page) {
     await expect(row(page, 'devbox').getByTestId('host-fleet-fix')).toHaveText('Setting up...')
     await expect(cardOf(page, 'devbox').getByTestId('hf-dash-fix')).toHaveText('Setting up...')
     await expect(page.getByText('Setting up...', { exact: true })).toHaveCount(2)
-    await expect(awayOf(page, 'homepc').getByTestId('hf-dash-connect')).toHaveText('Connect')
+    await expect(awayOf(page, 'boxtwo').getByTestId('hf-dash-connect')).toHaveText('Connect')
     release()
   }
   return { ctl, press }
@@ -640,33 +639,33 @@ test('Set up from the Overview card: the button waits, then the card reads as se
 })
 
 /**
- * Home PC saved as an SSH host, with its live status (the fixture server knows neither), so its
+ * Box two saved as an SSH host, with its live status (the fixture server knows neither), so its
  * row is the editor's with Retry SSH and the Overview has it as a Not connected row with Connect.
  * Its connect is refused while `ctl.refuse`, else it comes up; each answer waits for `ctl.hold`.
  */
-async function serveHomePc(page: Page) {
+async function serveBoxTwo(page: Page) {
   const ctl = { up: false, upAt: 0, refuse: true, hold: Promise.resolve() }
   const live = () => ({ kind: 'ssh-tunnel', connected: true, phase: 'connected', phaseLabel: 'Connected', since: ctl.upAt, rttMs: 51, error: null })
-  serveFleet(page, () => FLEET.map((h) => (ctl.up && h.host === 'homepc' ? { ...h, connection: live(), now: { ...h.now, stale: false, at: ctl.upAt } } : h)))
+  serveFleet(page, () => FLEET.map((h) => (ctl.up && h.host === 'boxtwo' ? { ...h, connection: live(), now: { ...h.now, stale: false, at: ctl.upAt } } : h)))
   const asks = serveRefresh(page)
   const wire = () => ({
-    host: 'homepc', label: 'Home PC', hostname: 'homepc.example.test', connected: ctl.up, phase: ctl.up ? 'connected' : 'failed', steps: [], at: Date.now(),
-    phaseLabel: ctl.up ? 'Connected' : 'Could not reach Home PC', ...(ctl.up ? {} : { error: 'ssh: connection timed out', kind: 'network' }),
+    host: 'boxtwo', label: 'Box two', hostname: 'boxtwo.example.test', connected: ctl.up, phase: ctl.up ? 'connected' : 'failed', steps: [], at: Date.now(),
+    phaseLabel: ctl.up ? 'Connected' : 'Could not reach Box two', ...(ctl.up ? {} : { error: 'ssh: connection timed out', kind: 'network' }),
   })
   await page.route('**/api/hosts/status', async (route) => {
     const res = await route.fetch()
     const body = await res.json() as { hosts?: Card[] }
-    await route.fulfill({ response: res, json: { ...body, hosts: [...(body.hosts ?? []).filter((h) => h.host !== 'homepc'), wire()] } })
+    await route.fulfill({ response: res, json: { ...body, hosts: [...(body.hosts ?? []).filter((h) => h.host !== 'boxtwo'), wire()] } })
   })
-  await page.route('**/api/hosts/homepc/connect', async (route) => {
+  await page.route('**/api/hosts/boxtwo/connect', async (route) => {
     await ctl.hold
-    if (ctl.refuse) return route.fulfill({ status: 409, json: { error: 'Home PC refused the sign-in' } })
+    if (ctl.refuse) return route.fulfill({ status: 409, json: { error: 'Box two refused the sign-in' } })
     ctl.up = true
     ctl.upAt = Date.now()
     // What the server answers: the host's status now (the store takes it, as from a push).
     return route.fulfill({ json: { ok: true, status: { ...wire(), serverNow: Date.now() } } })
   })
-  await openRemoteHosts(page, { ...OWN_HOSTS, homepc: { hostname: 'homepc.example.test', label: 'Home PC', enabled: true } })
+  await openRemoteHosts(page, { ...OWN_HOSTS, boxtwo: { hostname: 'boxtwo.example.test', label: 'Box two', enabled: true } })
   /** One press of `button` (by the keyboard, the focus rule is about it), held until it shows it waits as `busy`. */
   const press = async (button: Locator, busy: string) => {
     let release = () => {}
@@ -676,8 +675,8 @@ async function serveHomePc(page: Page) {
     await expect(button).toHaveText(busy)
     await expect(button).toBeDisabled()
     // One attempt for the host, whichever surface asked: its row and its Overview row both wait.
-    await expect(row(page, 'homepc').getByTestId('rh-row-connect')).toHaveText('Retrying...')
-    await expect(awayOf(page, 'homepc').getByTestId('hf-dash-connect')).toHaveText('Connecting...')
+    await expect(row(page, 'boxtwo').getByTestId('rh-row-connect')).toHaveText('Retrying...')
+    await expect(awayOf(page, 'boxtwo').getByTestId('hf-dash-connect')).toHaveText('Connecting...')
     // While it waits, the focus stays on the page's controls.
     await expect.poll(() => page.evaluate(() => !!document.activeElement && document.activeElement !== document.body)).toBe(true)
     release()
@@ -685,13 +684,13 @@ async function serveHomePc(page: Page) {
   return { ctl, asks, press }
 }
 
-/** Home PC came up: a card in the Overview now, the other host away left in Not connected, the numbers and the diagram with it. */
-async function expectHomeUp(page: Page) {
-  await expect(cardOf(page, 'homepc')).toBeVisible()
+/** Box two came up: a card in the Overview now, the other host away left in Not connected, the numbers and the diagram with it. */
+async function expectBoxTwoUp(page: Page) {
+  await expect(cardOf(page, 'boxtwo')).toBeVisible()
   await expect(page.getByTestId('hf-dash-offline')).toHaveCount(1)
   await expect(awayOf(page, 'olddev')).toHaveCount(1)
   await expect(fleetStat(page, 'online')).toHaveText('4/5')
-  await expect(page.locator('[data-testid="host-fleet-topo-link"][data-host="homepc"]')).toHaveAttribute('data-live', 'true')
+  await expect(page.locator('[data-testid="host-fleet-topo-link"][data-host="boxtwo"]')).toHaveAttribute('data-live', 'true')
   await expect(state(page, 'olddev')).toHaveText(STATES.olddev) // the other host away stays as it was
 }
 
@@ -699,58 +698,58 @@ test('Connect: the row waits, then comes back live; a refusal stays on its row; 
   await page.setViewportSize({ width: 1280, height: 900 })
   // A clock of its own, so six seconds after the Connect run inside this test.
   await page.clock.install()
-  const { ctl, asks, press } = await serveHomePc(page)
-  const r = row(page, 'homepc')
+  const { ctl, asks, press } = await serveBoxTwo(page)
+  const r = row(page, 'boxtwo')
   const connect = r.getByTestId('rh-row-connect')
-  // An SSH host's retry says it is SSH (2026-11-04 review: two buttons named Retry meant two things).
+  // An SSH host's retry says it is SSH: two buttons named Retry would mean two things.
   await expect(connect).toHaveText('Retry SSH', { timeout: 30_000 })
-  const failed = 'Could not connect to Home PC'
+  const failed = 'Could not connect to Box two'
   await see(r, { '.settings-tag': 'SSH', 'rh-row-state': failed })
   await press(connect, 'Retrying...')
-  // Why, in the words of the button pressed, and what tries again (2026-11-05 review: "Could not retry right now.").
-  await see(r, { 'host-fleet-action-error': 'Could not connect: Home PC refused the sign-in. Retry SSH tries again.', 'rh-row-state': failed })
+  // Why, in the words of the button pressed, and what tries again: a generic failure line says neither.
+  await see(r, { 'host-fleet-action-error': 'Could not connect: Box two refused the sign-in. Retry SSH tries again.', 'rh-row-state': failed })
   await expect(connect).toBeEnabled()
   ctl.refuse = false
   await press(connect, 'Retrying...')
   await see(r, { 'rh-row-state': /^Online, 5% CPU/, 'host-fleet-action-note': 'Connected.', 'host-fleet-action-error': 0, 'rh-row-connect': 0 })
   // Its Retry SSH went away with its state: the focus is on the row's More.
   await expect(r.getByTestId('rh-row-more')).toBeFocused()
-  await expectHomeUp(page)
+  await expectBoxTwoUp(page)
   // It came up after its last read: that host alone is read again (this computer's old reading was read on open).
-  await expect.poll(() => asks.filter((x) => x?.[0] !== '__local__')).toEqual([['homepc']])
+  await expect.poll(() => asks.filter((x) => x?.[0] !== '__local__')).toEqual([['boxtwo']])
   // A connect reads its host once per link (2026-11-04: the press read it at once, again 5 s
   // later, and the per-link read on top): six seconds on, still no other read of a host.
   await page.clock.runFor(6_000)
   await expect(r.getByTestId('rh-row-state')).toHaveText(/^Online, 5% CPU/)
-  expect(asks.filter((x) => x?.[0] !== '__local__')).toEqual([['homepc']])
+  expect(asks.filter((x) => x?.[0] !== '__local__')).toEqual([['boxtwo']])
   await shot(page, '5-connected', r)
 })
 
 test('Connect from the Overview: it waits, then the host comes back as a card; a refusal stays on its row, in the list\'s words too', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 })
   await page.clock.install()
-  const { ctl, asks, press } = await serveHomePc(page)
-  const away = awayOf(page, 'homepc')
+  const { ctl, asks, press } = await serveBoxTwo(page)
+  const away = awayOf(page, 'boxtwo')
   const connect = away.getByTestId('hf-dash-connect')
   await expect(connect).toHaveText('Connect', { timeout: 30_000 })
-  await see(away, { '.hf-off-why': 'Could not reach Home PC' })
+  await see(away, { '.hf-off-why': 'Could not reach Box two' })
   await press(connect, 'Connecting...')
   // A refusal stays on its row, saying why; the list's row says it in its own words.
-  await see(away, { 'hf-dash-action-error': 'Could not connect: Home PC refused the sign-in.' })
+  await see(away, { 'hf-dash-action-error': 'Could not connect: Box two refused the sign-in.' })
   await expect(connect).toBeEnabled()
-  await see(row(page, 'homepc'), { 'host-fleet-action-error': 'Could not connect: Home PC refused the sign-in. Retry SSH tries again.' })
+  await see(row(page, 'boxtwo'), { 'host-fleet-action-error': 'Could not connect: Box two refused the sign-in. Retry SSH tries again.' })
   await shot(page, '5-overview-connect-refused', away)
   ctl.refuse = false
   await press(connect, 'Connecting...')
-  await expectHomeUp(page)
-  await see(row(page, 'homepc'), { 'rh-row-state': /^Online, 5% CPU/ })
+  await expectBoxTwoUp(page)
+  await see(row(page, 'boxtwo'), { 'rh-row-state': /^Online, 5% CPU/ })
   // The Connect pressed went with its row: the focus never falls to the page.
   await expect.poll(() => page.evaluate(() => !!document.activeElement && document.activeElement !== document.body)).toBe(true)
   // The connect read that host again, and only it; six seconds on, still no other read of a host.
-  await expect.poll(() => asks.filter((x) => x?.[0] !== '__local__')).toEqual([['homepc']])
+  await expect.poll(() => asks.filter((x) => x?.[0] !== '__local__')).toEqual([['boxtwo']])
   await page.clock.runFor(6_000)
-  await expect(cardOf(page, 'homepc')).toBeVisible()
-  expect(asks.filter((x) => x?.[0] !== '__local__')).toEqual([['homepc']])
+  await expect(cardOf(page, 'boxtwo')).toBeVisible()
+  expect(asks.filter((x) => x?.[0] !== '__local__')).toEqual([['boxtwo']])
   await shot(page, '5-overview-connected', page.getByTestId('host-fleet'))
 })
 

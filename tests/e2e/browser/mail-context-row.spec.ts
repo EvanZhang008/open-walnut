@@ -2,7 +2,7 @@
  * The MESSAGE row's right-click menu, driven as a person drives it (C6-C12, C13-C20, C22-C25, C26,
  * C27, C49, C54, C67-C70, C74, C75, C79).
  *
- * The complaint this menu answers is that the only way to change a row's read flag was to OPEN the
+ * Without this menu, the only way to change a row's read flag is to OPEN the
  * row, which marks it read. So the promise being graded is mostly about what does NOT happen:
  *
  *   1. A right-click opens nothing, selects nothing and writes nothing (C6-C9). The menu it opens is
@@ -37,7 +37,7 @@ const READER = 'inbound:ctx-reader@example.invalid'
 /** Writer rows: unread with an html body, unread with a text body, read and already tasked. */
 const KEEPER = 'INBOX:1:31'
 const LUNCH = 'INBOX:1:30'
-const LEASE = 'INBOX:1:29'
+const SEEDS = 'INBOX:1:29'
 /** Reader rows: read, and unread with a body the provider refuses. */
 const NOTICE = 'INBOX:2:11'
 
@@ -118,7 +118,7 @@ async function openWriterInbox(page: Page): Promise<void> {
   await expect(folderRow(page, WRITER, 'INBOX')).toHaveCount(1, { timeout: 90_000 })
   await folderRow(page, WRITER, 'INBOX').click()
   await expect(row(page, WRITER, KEEPER)).toBeVisible({ timeout: 90_000 })
-  await expect(row(page, WRITER, LEASE)).toBeVisible()
+  await expect(row(page, WRITER, SEEDS)).toBeVisible()
 }
 
 /**
@@ -152,9 +152,9 @@ async function smartBadge(page: Page): Promise<number> {
 
 test('C6, C7, C8, C9, C10, C12, C23: a right-click opens the menu and does nothing else', async ({ page }) => {
   await openWriterInbox(page)
-  // A real selection to compare against: the reader is holding LEASE when the menu opens over KEEPER.
-  await row(page, WRITER, LEASE).click()
-  await expect(page.locator('.mail-row.selected')).toHaveAttribute('data-message-id', LEASE)
+  // A real selection to compare against: the reader is holding SEEDS when the menu opens over KEEPER.
+  await row(page, WRITER, SEEDS).click()
+  await expect(page.locator('.mail-row.selected')).toHaveAttribute('data-message-id', SEEDS)
   await expect(page.getByTestId('mail-reader')).toBeVisible({ timeout: 60_000 })
   // The SUBJECT plus the open pair, not the pane's whole text: a body arrives asynchronously and adds
   // a trailing line while it settles, which is not the pane changing what it is showing.
@@ -197,19 +197,19 @@ test('C6, C7, C8, C9, C10, C12, C23: a right-click opens the menu and does nothi
   await expect(menu(page).locator('.wn-context-menu-item.focused')).toHaveText('Mark as read')
 
   // Nothing moved: not the selection, not the reader, not the flag, and no request went out.
-  await expect(page.locator('.mail-row.selected')).toHaveAttribute('data-message-id', LEASE)
+  await expect(page.locator('.mail-row.selected')).toHaveAttribute('data-message-id', SEEDS)
   await expect(row(page, WRITER, KEEPER)).not.toHaveClass(/selected/)
   await expect(row(page, WRITER, KEEPER)).toHaveAttribute('data-unread', 'true')
   await expect(row(page, WRITER, KEEPER)).not.toHaveAttribute('aria-current', /.*/)
   expect(await page.getByTestId('mail-reader-subject').innerText()).toBe(readerBefore)
   expect(await page.getByTestId('mail-reader').getAttribute('data-message-id')).toBe(openedBefore)
-  // Graded on the RIGHT-CLICKED row, and on nothing else reaching the server. Opening LEASE one line
-  // above is what marks LEASE read, and the row flips optimistically with the POST behind it, so that
+  // Graded on the RIGHT-CLICKED row, and on nothing else reaching the server. Opening SEEDS one line
+  // above is what marks SEEDS read, and the row flips optimistically with the POST behind it, so that
   // write can land inside this window (it does in WebKit under load). The menu's promise is about the
   // row the gesture was on, so a flat zero was grading somebody else's documented write.
   const about = (id: string) => calls.filter((url) => url.includes(encodeURIComponent(id)))
   expect(about(KEEPER), 'a right-click is not a read and not a write').toEqual([])
-  expect(calls.filter((url) => !about(LEASE).includes(url)), 'and nothing else went out').toEqual([])
+  expect(calls.filter((url) => !about(SEEDS).includes(url)), 'and nothing else went out').toEqual([])
   expect(await page.locator('.wn-context-menu').count(), 'one menu, not one per ancestor').toBe(1)
 
   // The mark, and its removal. `aria-current` is untouched throughout: this is not a selection.
@@ -248,7 +248,7 @@ test('C13, C14, C20, C56: the label is read off the row the menu opened over', a
   await page.keyboard.press('Escape')
 
   // The same list, a row with the other flag: the words differ, so they cannot be a fixed string.
-  await openRowMenu(page, WRITER, LEASE)
+  await openRowMenu(page, WRITER, SEEDS)
   expect((await itemLabels(page))[0]).toBe('Mark as unread')
   await page.keyboard.press('Escape')
 
@@ -361,7 +361,7 @@ test('C19: a row flipped from the menu survives the unread filter and a sync', a
   await ensureUnread(page, WRITER, KEEPER)
   await page.getByTestId('mail-unread-filter').click()
   await expect(page.getByTestId('mail-unread-filter')).toHaveAttribute('data-on', 'true')
-  await expect(row(page, WRITER, LEASE)).toHaveCount(0, { timeout: 30_000 })
+  await expect(row(page, WRITER, SEEDS)).toHaveCount(0, { timeout: 30_000 })
   const before = await page.locator('.mail-row').evaluateAll(
     (rows) => rows.map((one) => one.getAttribute('data-message-id')),
   )
@@ -507,20 +507,20 @@ test('C79: replying from one row keeps the row being read on an unread page', as
 test('C49: Copy Walnut link writes the deep link and says so', async ({ page, browserName }) => {
   const readClipboard = await clipboardReader(page, browserName)
   await openWriterInbox(page)
-  await openRowMenu(page, WRITER, LEASE)
+  await openRowMenu(page, WRITER, SEEDS)
   await clickItem(page, 'Copy Walnut link')
   await expect(page.getByTestId('mail-row-note')).toHaveText('Link copied.', { timeout: 30_000 })
   const copied = await readClipboard()
   const query = new URLSearchParams(new URL(copied).search)
   expect(query.get('account')).toBe(WRITER)
-  expect(query.get('message')).toBe(LEASE)
+  expect(query.get('message')).toBe(SEEDS)
   expect(new URL(copied).pathname).toBe('/mail')
 })
 
 test('C67, C68: the right-clicked row is marked, and not the way a selected row is', async ({ page }) => {
   await openWriterInbox(page)
-  await row(page, WRITER, LEASE).click()
-  await expect(row(page, WRITER, LEASE)).toHaveClass(/selected/)
+  await row(page, WRITER, SEEDS).click()
+  await expect(row(page, WRITER, SEEDS)).toHaveClass(/selected/)
   await openRowMenu(page, WRITER, KEEPER)
   // The heading names the row the menu is ABOUT, which is not the row that is selected.
   await expect(menu(page).locator('.wn-context-menu-info:not(.wn-context-menu-item ~ *)')).toContainText('Quarterly keeper report')
@@ -550,8 +550,8 @@ test('C26, C74, C75: a real selection keeps the browser menu and does not open t
   await openWriterInbox(page)
   // The reader is holding a THIRD message, so "the drag opened nothing" is a comparison against
   // something rather than against a blank pane.
-  await row(page, WRITER, LEASE).click()
-  await expect(page.getByTestId('mail-reader')).toHaveAttribute('data-message-id', LEASE, { timeout: 60_000 })
+  await row(page, WRITER, SEEDS).click()
+  await expect(page.getByTestId('mail-reader')).toHaveAttribute('data-message-id', SEEDS, { timeout: 60_000 })
   // Both text spans have to be selectable for any of this to be provable: a `<button>`'s text is not,
   // by default, which is why this case could not be written before.
   const subject = await dragAcross(page, row(page, WRITER, KEEPER).locator('.mail-row-subject-text'))
@@ -592,7 +592,7 @@ test('C26, C74, C75: a real selection keeps the browser menu and does not open t
 
 test('C27: a selection left in another pane does not suppress the row menu', async ({ page }) => {
   await openWriterInbox(page)
-  await row(page, WRITER, LEASE).click()
+  await row(page, WRITER, SEEDS).click()
   await expect(page.getByTestId('mail-reader-subject')).toBeVisible({ timeout: 60_000 })
   const elsewhere = await dragAcross(page, page.getByTestId('mail-reader-subject'))
   expect(elsewhere.trim().length, 'a live selection, outside any row').toBeGreaterThan(0)

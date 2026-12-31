@@ -50,11 +50,11 @@ const notLinux = (host: string) => statusOf(host, {
 async function serve(page: Page, opts: { pending: string[] }): Promise<Fake> {
   const fake: Fake = {
     pending: [...opts.pending], answers: [], yes: [], connects: [], keys: {},
-    onYes: { 'lab-mac': connected, 'home-pc': needsPassword, 'mac-mini': notLinux },
+    onYes: { 'lab-mac': connected, 'home-pc': needsPassword, 'other-mac': notLinux },
     found: {
       'lab-mac': { hostname: '10.0.0.9', user: 'sam', port: 2222, label: 'Lab Mac', discovered: true, connect: 'ask', enabled: false },
       'home-pc': { hostname: '10.0.0.12', discovered: true, connect: 'ask', enabled: false },
-      'mac-mini': { hostname: '10.0.0.14', discovered: true, connect: 'ask', enabled: false },
+      'other-mac': { hostname: '10.0.0.14', discovered: true, connect: 'ask', enabled: false },
     },
   };
   await page.route((url) => url.pathname === '/api/first-run', (route) => route.fulfill({ json: { pending: fake.pending } }));
@@ -252,21 +252,21 @@ test('a machine that is not Linux (another Mac) says so and how to add it, with 
   await serve(page, { pending: ['hosts'] });
   await page.goto('/');
   await expect(dialog(page)).toBeVisible({ timeout: 30_000 });
-  await page.getByTestId('first-run-add-mac-mini').click();
-  const failure = page.getByTestId('first-run-failure-mac-mini');
-  await expect(failure).toContainText('mac-mini is not a Linux machine');
+  await page.getByTestId('first-run-add-other-mac').click();
+  const failure = page.getByTestId('first-run-failure-other-mac');
+  await expect(failure).toContainText('other-mac is not a Linux machine');
   await expect(failure).toContainText('Join a machine with a link');
-  await expect(page.getByTestId('first-run-retry-mac-mini')).toHaveCount(0);
-  await expect(page.getByTestId('first-run-undo-mac-mini')).toBeVisible();
+  await expect(page.getByTestId('first-run-retry-other-mac')).toHaveCount(0);
+  await expect(page.getByTestId('first-run-undo-other-mac')).toBeVisible();
   await shot(page, 'not-linux', dialog(page).locator('.fr-modal'));
 });
 
 test('Settings › Remote Hosts walks a failed host through the same way: a Mac gets Join with a link, a password host the key steps', async ({ page }) => {
   const fake = await serve(page, { pending: [] });
   // Both hosts are saved and their last try failed, as a host added from the setup would be.
-  for (const host of ['mac-mini', 'home-pc']) fake.found[host] = { ...fake.found[host], connect: 'yes', enabled: true };
+  for (const host of ['other-mac', 'home-pc']) fake.found[host] = { ...fake.found[host], connect: 'yes', enabled: true };
   fake.keys['home-pc'] = { path: '~/.ssh/id_home', exists: false };
-  await page.route((url) => url.pathname === '/api/hosts/status', (route) => route.fulfill({ json: { hosts: [notLinux('mac-mini'), needsPassword('home-pc')] } }));
+  await page.route((url) => url.pathname === '/api/hosts/status', (route) => route.fulfill({ json: { hosts: [notLinux('other-mac'), needsPassword('home-pc')] } }));
   let invites = 0;
   await page.route((url) => url.pathname === '/api/hosts/net/invites', async (route) => {
     if (route.request().method() === 'POST') invites++;
@@ -278,9 +278,9 @@ test('Settings › Remote Hosts walks a failed host through the same way: a Mac 
   await expect(page.getByRole('heading', { name: 'Settings', exact: true })).toBeVisible({ timeout: 30_000 });
   await page.getByTestId('settings-nav-remote-hosts').click();
 
-  const mac = page.locator('[data-host-alias="mac-mini"]');
-  await expect(mac.getByTestId('rh-row-state')).toHaveText('mac-mini is not a Linux machine', { timeout: 30_000 });
-  await expect(mac.getByTestId('rh-walk-mac-mini')).toContainText('press Join with a link');
+  const mac = page.locator('[data-host-alias="other-mac"]');
+  await expect(mac.getByTestId('rh-row-state')).toHaveText('other-mac is not a Linux machine', { timeout: 30_000 });
+  await expect(mac.getByTestId('rh-walk-other-mac')).toContainText('press Join with a link');
   await expect(mac.getByText('Retry SSH')).toHaveCount(0);
   await mac.scrollIntoViewIfNeeded();
   await shot(page, 'settings-not-linux', mac);
@@ -334,7 +334,7 @@ test('Add all adds every waiting host in one click, and a slow first connect say
   const all = page.getByTestId('first-run-add-all');
   await expect(all).toHaveText('Add all 3');
   await all.click();
-  await expect.poll(() => [...fake.yes].sort()).toEqual(['home-pc', 'lab-mac', 'mac-mini']);
+  await expect.poll(() => [...fake.yes].sort()).toEqual(['home-pc', 'lab-mac', 'other-mac']);
   // Nothing waits any more: the button goes, each row shows its own state.
   await expect(all).toHaveCount(0);
   await expect(page.getByTestId('first-run-add-lab-mac')).toHaveCount(0);

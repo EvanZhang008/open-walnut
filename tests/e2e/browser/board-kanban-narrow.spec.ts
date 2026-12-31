@@ -323,8 +323,8 @@ test('C95: a double click on a section head renames nothing; Add lane scrolls in
   await expect(c0).toBeFocused()
 
   // A choice on the Page names a card's task: its red status line opens the Page at that choice.
-  const filler = Array.from({ length: 40 }, (_, i) => `<p>Timeline entry ${i + 1}: checked the ledger replica lag and the retry queue.</p>`).join('\n')
-  const html = `<section><h2>Incident notes</h2>\n${filler}\n<walnut-choice id="c95-ship" title="Ship the retry fix" options="now:Ship it now,later:Wait for the window" task="${team.idle[0]}"></walnut-choice></section>`
+  const filler = Array.from({ length: 40 }, (_, i) => `<p>Timeline entry ${i + 1}: checked the seed list labels and watered the beds.</p>`).join('\n')
+  const html = `<section><h2>Garden notes</h2>\n${filler}\n<walnut-choice id="c95-ship" title="Repaint the shed" options="now:Paint it now,later:Wait for a dry day" task="${team.idle[0]}"></walnut-choice></section>`
   await call(api, 'PUT', `/api/v1/tasks/${team.leader}/board`, { html })
   const status = card(pane, team.idle[0]).getByTestId('kanban-card-status')
   // A Board choice: "Decide: <its title>" once the status names it, the signal's words before.

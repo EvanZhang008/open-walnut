@@ -24,7 +24,7 @@ const APP_STORE = 'https://apps.apple.com/app/tailscale/id1470499037'
 const PLAY = 'https://play.google.com/store/apps/details?id=com.tailscale.ipn'
 
 const day = (n: number) => new Date(Date.now() - n * 86_400_000).toISOString()
-const PAIRED_PHONE = { name: 'Work-phone', createdAt: day(30), lastUsedAt: day(0), role: 'phone', info: { model: 'iPhone18,2', os: 'iOS 26.1', appVersion: '1.0 (84)' } }
+const PAIRED_PHONE = { name: 'Demo-phone', createdAt: day(30), lastUsedAt: day(0), role: 'phone', info: { model: 'iPhone10,1', os: 'iOS 18.0', appVersion: '1.0 (1)' } }
 const SELF = { name: 'this-mac-sync', createdAt: day(60), role: 'self' }
 
 const json = (route: Route, body: unknown, status = 200) =>
@@ -340,7 +340,7 @@ test.describe('Settings → Phones & Cloud: Reach Walnut from anywhere', () => {
     const calls = await mockEndpoints(page, fx)
     const section = await openDevices(page, null)
     // The list has loaded: the paired phone shows (a replica's All devices has no pairing of its own).
-    await expect(section.getByTestId('devices-phones-group')).toContainText('Work-phone')
+    await expect(section.getByTestId('devices-phones-group')).toContainText('Demo-phone')
     await expect(section.getByTestId('remote-access-card')).toHaveCount(0)
     await page.waitForTimeout(1_000)
     await expect(section.getByTestId('remote-access-card')).toHaveCount(0)

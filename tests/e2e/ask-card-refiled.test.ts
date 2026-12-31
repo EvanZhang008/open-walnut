@@ -104,8 +104,8 @@ async function turnEnd(t: Worker, ask: string, same?: string): Promise<void> {
 }
 const card = (owner: string, id: string, ask: string, over: Partial<OrgThread> = {}): OrgThread => ({
   id, title: ask.slice(0, 40), titled: true, ask, state: 'needs', askId: `ask-${id.slice(3)}`, needsAt: at(-1), createdAt: at(-2), updatedAt: at(-1), by: `task:${owner}`,
-  reply: 'The office is open until five.', replyAt: at(-1), reply_by: `task:${owner}`,
-  opener: { text: 'The permits have run out.', at: at(-2), from: 'node', by: `task:${owner}` }, messages: [], ...over,
+  reply: 'The shed is open until five.', replyAt: at(-1), reply_by: `task:${owner}`,
+  opener: { text: 'The barrels have run dry.', at: at(-2), from: 'node', by: `task:${owner}` }, messages: [], ...over,
 } as OrgThread)
 const putCard = (owner: string, c: OrgThread) => writeThreadsFor(owner, (cur) => ({ file: { ...cur, threads: [...cur.threads.filter((t) => t.id !== c.id), c] }, out: null, changed: { kind: 'updated', threadId: c.id } }))
 const rowOf = async (owner: string, id: string) => (await readThreads(owner)).threads.find((t) => t.id === id)
@@ -249,13 +249,13 @@ describe('a lead files its card again, and nothing links the new one to the old'
       await turnEnd(follower, MINE, now.th)
       expect(await pointerOf(follower)).toMatchObject({ taskId: lead, thread: now.th, decisionId: now.askId })
       await behind(follower, lead, cameUp.length)
-      await answers(lead, now.th, 'Signed this morning', now.askId)
+      await answers(lead, now.th, 'Filled this morning', now.askId)
       await settle()
       await tick()
       await tick()
       expect(sentTo(follower)).toHaveLength(1)
       expect(sentTo(follower)[0]).toContain(`He replied on card ${now.th}`)
-      expect(sentTo(follower)[0]).toContain('Signed this morning')
+      expect(sentTo(follower)[0]).toContain('Filled this morning')
     })
 
     it(`${how}: he answers it there, and the follower is never told that this was its answer`, async () => {
@@ -297,7 +297,7 @@ describe('a lead files its card again, and nothing links the new one to the old'
       await updateSessionRecord(follower.sid, { process_status: 'running' } as never)
       await putCard(lead, { ...(await rowOf(lead, th))!, state: 'needs', ask: AGAIN, askId, needsAt: at(0) } as OrgThread)
       await settle()
-      await answers(lead, th, 'Signed this morning', askId)
+      await answers(lead, th, 'Filled this morning', askId)
       if (closes) {
         await settle()
         await closeCard(lead, th)
@@ -310,7 +310,7 @@ describe('a lead files its card again, and nothing links the new one to the old'
       expect(sentTo(follower)).toHaveLength(2)
       const note = sentTo(follower)[1]!
       expect(note).not.toContain('He wrote nothing there')
-      expect(note).not.toMatch(/Signed this morning|your decision was answered/)
+      expect(note).not.toMatch(/Filled this morning|your decision was answered/)
       expect(note).toContain(closes ? 'was closed.\nIt had asked him in other words, he replied there after you were told, and nobody read whether that was to your decision.'
         : 'has asked him in other words since.\nHe replied there after you were told, and nobody read whether that was to your decision.')
       expect(note).toContain(`Read it first (thread_get {"id":"${th}","task":"${lead}"}). If that decides yours`)
@@ -335,7 +335,7 @@ describe('a lead files its card again, and nothing links the new one to the old'
       // In a turn it is not told yet: by then the card is closed.
       await updateSessionRecord(follower.sid, { process_status: 'running' } as never)
       await putCard(lead, { ...(await rowOf(lead, th))!, state: 'needs', title: 'Surprise bed plan', ask: AGAIN, askId, needsAt: at(0), tasks: [listed.id] } as OrgThread)
-      await answers(lead, th, 'Signed this morning', askId)
+      await answers(lead, th, 'Filled this morning', askId)
       await settle()
       await closeCard(lead, th)
       await updateSessionRecord(follower.sid, { process_status: 'idle' } as never)
@@ -343,7 +343,7 @@ describe('a lead files its card again, and nothing links the new one to the old'
       await tick()
       expect(sentTo(follower)).toHaveLength(2)
       const note = sentTo(follower)[1]!
-      expect(note).not.toMatch(/Signed this morning|What does it cost/)
+      expect(note).not.toMatch(/Filled this morning|What does it cost/)
       expect(note).not.toContain(AGAIN)
       const read = /thread_get (\{.*?\})/.exec(note)
       if (hides) expect(note).not.toMatch(/Surprise bed|Allotment VP/)
@@ -355,7 +355,7 @@ describe('a lead files its card again, and nothing links the new one to the old'
       expect(note).toContain(`Read it first (thread_get {"id":"${th}","task":"${lead}"}). If that decides yours`)
       const got = await executeOp('thread_get', JSON.parse(read![1]!), { apiBase: base, origin: '__local__', callerMode: 'session', callerSid: follower.sid })
       expect(got).toMatchObject({ ok: true, result: { thread: { id: th } } })
-      expect(JSON.stringify(got)).toContain('Signed this morning')
+      expect(JSON.stringify(got)).toContain('Filled this morning')
     })
   }
 
@@ -388,7 +388,7 @@ describe('a lead files its card again, and nothing links the new one to the old'
       await settle()
       await onHim(follower)
       if (closes) await closeCard(lead, th)
-      else await putCard(lead, { ...(await rowOf(lead, th))!, title: 'Water permit, dropped', updatedAt: at(0) } as OrgThread)
+      else await putCard(lead, { ...(await rowOf(lead, th))!, title: 'Water barrel, dropped', updatedAt: at(0) } as OrgThread)
       const since = cameUp.length
       await putCard(lead, card(lead, cardId(), OTHER, { needsAt: at(0), createdAt: at(0) }))
       await settle()
@@ -428,7 +428,7 @@ describe('a lead files its card again, and nothing links the new one to the old'
     // then and read by his reaction. The stored first post would not do: whether its reply was kept beside it or as one with it
     // (thread-one-body.ts) hangs on the millisecond `card` was written in, a minute to the dot after its `updatedAt`.
     const old = at(-days - 60)
-    await putCard(lead, { ...bare, opener: { text: 'The permits have run out.', at: old, from: 'node', by: `task:${lead}` }, needsAt: old, createdAt: old, updatedAt: old } as OrgThread)
+    await putCard(lead, { ...bare, opener: { text: 'The barrels have run dry.', at: old, from: 'node', by: `task:${lead}` }, needsAt: old, createdAt: old, updatedAt: old } as OrgThread)
     await writeThreadsFor(lead, (cur) => ({ file: readUpTo(cur, { [th]: at(-days - 30) }), out: null, changed: { kind: 'updated', threadId: th } }))
     await update(th, { state: 'answered' }, -days, { line: true })
     await settle()
@@ -505,13 +505,13 @@ describe('the card was merged into another card of the lead', () => {
       await turnEnd(follower, MINE, id)
       expect(await pointerOf(follower)).toEqual(before)
     }
-    await answers(lead, into, 'Signed this morning', `ask-${th.slice(3)}`)
+    await answers(lead, into, 'Filled this morning', `ask-${th.slice(3)}`)
     await settle()
     await tick()
     await tick()
     expect(sentTo(follower)).toHaveLength(1)
     expect(sentTo(follower)[0]).toContain(`He replied on card ${into}`)
-    expect(sentTo(follower)[0]).toContain('Signed this morning')
+    expect(sentTo(follower)[0]).toContain('Filled this morning')
     expect(cameUp.slice(since)).not.toContain(follower.id)
   })
 
@@ -539,15 +539,15 @@ describe('the card was merged into another card of the lead', () => {
       await settle()
       if (renamed) {
         // Written since the merge, and still the decision the pointer keeps.
-        await putCard(lead, { ...(await rowOf(lead, into))!, title: 'Water permit, both plots', updatedAt: at(0) } as OrgThread)
+        await putCard(lead, { ...(await rowOf(lead, into))!, title: 'Water barrel, both beds', updatedAt: at(0) } as OrgThread)
         await turnEnd(follower, MINE, th)
         expect(await pointerOf(follower)).toMatchObject({ taskId: lead, thread: into })
         expect((await pointerOf(follower))!.told_at).toBeUndefined()
       }
-      await answers(lead, into, 'Signed this morning', `ask-${th.slice(3)}`)
+      await answers(lead, into, 'Filled this morning', `ask-${th.slice(3)}`)
       await settle()
       await vi.waitFor(() => expect(sentTo(follower)).toHaveLength(2), { timeout: 5000 })
-      expect(sentTo(follower)[1]).toContain('Signed this morning')
+      expect(sentTo(follower)[1]).toContain('Filled this morning')
       await tick()
       await tick()
       expect(sentTo(follower)).toHaveLength(2)
@@ -561,7 +561,7 @@ describe('the card was merged into another card of the lead', () => {
     const third = await merged(second, { askId: `ask-${th.slice(3)}`, needsAt: at(-7), createdAt: at(-8) })
     await settle()
     await behind(follower, lead, since)
-    await answers(lead, third, 'Signed this morning', `ask-${th.slice(3)}`)
+    await answers(lead, third, 'Filled this morning', `ask-${th.slice(3)}`)
     await settle()
     await tick()
     expect(sentTo(follower)).toHaveLength(1)
@@ -577,9 +577,9 @@ describe('the card was merged into another card of the lead', () => {
     expect(sentTo(follower)).toEqual([])
   })
 
-  /** The permit card, settled by its lead, then merged into a card that asks him another decision. */
+  /** The barrel card, settled by its lead, then merged into a card that asks him another decision. */
   async function settledInto(th: string): Promise<string> {
-    await putCard(lead, { ...(await rowOf(lead, th))!, state: 'answered', reply: 'The office renewed it.' } as OrgThread)
+    await putCard(lead, { ...(await rowOf(lead, th))!, state: 'answered', reply: 'The timer refilled it.' } as OrgThread)
     const roof = cardId()
     await putCard(lead, card(lead, roof, OTHER, { needsAt: at(-5), createdAt: at(-6) }))
     await mergeThread(lead, th, roof, `task:${lead}`)
@@ -673,7 +673,7 @@ describe('the card was merged into another card of the lead', () => {
     await closeCard(lead, closed)
     await putCard(lead, card(lead, th, FIRST))
     const into = await merged(th, { askId: 'ask-90189003' })
-    await update(into, { state: 'answered', reply: 'The office renewed it by itself.' }, 0)
+    await update(into, { state: 'answered', reply: 'The timer refilled it by itself.' }, 0)
     const follower = await worker('Names an ended card')
     for (const id of [closed, th]) expect(await report(follower, id)).toEqual({ status: 409, said: `${ENDED(id)} ${ASK_OWN}` })
   })
@@ -720,7 +720,7 @@ describe('the card was merged into another card of the lead', () => {
   it('the kept card asks him nothing: the pointer ends as before, and the old id names no open card', async () => {
     const { th, follower } = await pair('Settled')
     const into = await merged(th)
-    await putCard(lead, { ...(await rowOf(lead, into))!, state: 'answered', reply: 'The office renewed it by itself.' } as OrgThread)
+    await putCard(lead, { ...(await rowOf(lead, into))!, state: 'answered', reply: 'The timer refilled it by itself.' } as OrgThread)
     await settle()
     await onHim(follower)
     await turnEnd(follower, MINE, th)
@@ -732,7 +732,7 @@ describe('the card was merged into another card of the lead', () => {
 /** A keeper of the Orchard whose card asks him, and a follower that was told to leave its decision there, and did. */
 async function marked(): Promise<{ keeper: Worker; follower: Worker; th: string; since: number }> {
   const th = cardId()
-  const keeper = await worker('Parish form', { project: 'Orchard', parent: orchard })
+  const keeper = await worker('Seed labels', { project: 'Orchard', parent: orchard })
   await putCard(keeper.id, card(keeper.id, th, FIRST))
   await settle()
   const follower = await worker('Watering')

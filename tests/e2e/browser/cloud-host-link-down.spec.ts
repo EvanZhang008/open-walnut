@@ -1,8 +1,8 @@
 /**
- * A person writes to a session whose host Walnut cannot reach (2026-11-06: the Mac's sign-in
- * to a dev host expired, and his messages to tasks there read "Send failed: Not sent yet:
- * waiting for the connection to the session host", or a bare "Queued" after a reload, while
- * the panel said nothing about the host). Real clicks and typing, on the real-replica fixture
+ * A person writes to a session whose host Walnut cannot reach. A message that waits for its
+ * host must not read as failed or as a bare "Queued", before or after a reload, and the panel
+ * must name the unreachable host, so the person knows why the message waits and that it will
+ * still be sent. Real clicks and typing, on the real-replica fixture
  * with the Mac-to-companion link cut on purpose (cloud-host-server.ts CLOUD_HOST_LINK_CONTROL=1,
  * drop-hold: every connection closed, new ones held silent):
  *
@@ -107,7 +107,7 @@ test('1. sent while the link is down: it waits for Cloud, says when it tries aga
   await expect(notice).toContainText('Messages you send wait')
   console.log(`[link-down] panel notice after ${Date.now() - downAt} ms (${browserName})`)
 
-  // He writes; the bubble says it waits for Cloud and when Walnut tries again.
+  // A message is sent; the bubble says it waits for Cloud and when Walnut tries again.
   await send(page, 'snapshot-clean-turn:reply once the link is back')
   const note = column(page).locator('.session-msg-held-note').last()
   await expect(note).toBeVisible({ timeout: 30_000 })
@@ -138,7 +138,7 @@ test('2. the link comes back: the waiting message is delivered by itself and its
   test.setTimeout(300_000)
   test.skip(!sessionId, 'needs the session of test 1')
   const fx = await fixture()
-  // The column he had open (a new browser here: the same column, opened again).
+  // The column from test 1 (a new browser here: the same column, opened again).
   await seedColumns(page, [sessionId!])
   await loadHome(page)
   await expect(column(page)).toBeVisible({ timeout: 60_000 })

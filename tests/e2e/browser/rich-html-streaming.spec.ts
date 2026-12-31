@@ -200,9 +200,9 @@ const STEPPER = [
   '<input type="radio" name="wz" id="wz-s2">',
   '<input type="radio" name="wz" id="wz-s3">',
   '<div class="wz-steps">',
-  '<div class="wz-step wz-step-1">STEP ONE pick a region <label class="wz-btn" for="wz-s2">Next capacity</label></div>',
-  '<div class="wz-step wz-step-2">STEP TWO choose capacity <label class="wz-btn" for="wz-s3">Next review</label></div>',
-  '<div class="wz-step wz-step-3">STEP THREE review and apply</div>',
+  '<div class="wz-step wz-step-1">STEP ONE pick a garden bed <label class="wz-btn" for="wz-s2">Next seeds</label></div>',
+  '<div class="wz-step wz-step-2">STEP TWO choose seeds <label class="wz-btn" for="wz-s3">Next review</label></div>',
+  '<div class="wz-step wz-step-3">STEP THREE review and plant</div>',
   '</div>',
   '</div>',
 ].join('\n');

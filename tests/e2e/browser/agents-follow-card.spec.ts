@@ -87,7 +87,7 @@ async function openPhonesCloud(page: Page): Promise<void> {
   await expect(nav).toHaveAttribute('aria-current', 'page')
 }
 
-/** The switch's line: "Marina’s Mac to <this machine>, today 9:40 PM" (a run just after midnight: yesterday). */
+/** The switch's line: "<old machine's label> to <this machine>, today 9:00 PM" (a run just after midnight: yesterday). */
 const which = () => new RegExp(`^${OLD_LABEL} to ${here}, (today|yesterday) \\d{1,2}:\\d{2} [AP]M · `)
 
 test.beforeAll(async () => {

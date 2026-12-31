@@ -150,8 +150,8 @@ function marinaNamed() {
   return [
     m(ROW.review, { from: { name: 'Review Desk', address: 'no-reply@review.example.invalid' }, to: ME_A,
       subject: '[Action Required] Review the dock schedule change 4471', sentAt: ago(1), bulkHeaders: AUTO }),
-    m(ROW.oncall, { from: { name: 'Pager', address: 'noreply-oncall-notifications@page.example.invalid' }, to: ME_A,
-      subject: 'Page: berth sensor 12 offline', sentAt: ago(2), bulkHeaders: AUTO }),
+    m(ROW.oncall, { from: { name: 'Lantern', address: 'noreply-lantern-notes@lamp.example.invalid' }, to: ME_A,
+      subject: 'Lamp: lighthouse model 12 lit', sentAt: ago(2), bulkHeaders: AUTO }),
     m(ROW.issues, { from: { name: 'Ticket Board', address: 'issues@tickets.example.invalid' }, to: ME_A,
       subject: 'Ticket 8812 was assigned to you', sentAt: ago(3), bulkHeaders: AUTO }),
     m(ROW.codeHost, { from: { name: 'Code Host', address: 'notifications@code.example.invalid' }, to: ME_A,

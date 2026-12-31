@@ -181,7 +181,7 @@ test('R3-04 R3-17: a leader move says who and when in full, and turning Changed 
   await card(pane, id).screenshot({ path: `${SHOTS}/${engine}-r304-moved-label.png` })
   // The card's own worker writing its summary is "the worker" in full, never its own title cut short.
   const own = plainIdle()[3], ownLabel = card(pane, own).getByTestId('kanban-card-changed')
-  await call(api, 'PUT', `/api/v1/tasks/${team.leader}/board/cards/${own}`, { summary: 'Worker note: the retry storm is contained, watching the error rate.' }, { 'x-walnut-caller-sid': team.sessions[own] })
+  await call(api, 'PUT', `/api/v1/tasks/${team.leader}/board/cards/${own}`, { summary: 'Worker note: the seed list is sorted, watering the first garden bed.' }, { 'x-walnut-caller-sid': team.sessions[own] })
   await expect(ownLabel).toHaveText(/^Summary by the worker \d{1,2}:\d{2} [AP]M$/, { timeout: 15_000 })
   expect(await ownLabel.locator('.kanban-card-foot-change-text').evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true)
   await pane.getByTestId('kanban-chip-changed').click()

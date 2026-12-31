@@ -750,7 +750,7 @@ test('the relay panel turns agents on and off, and Stop all ends every agent tab
   await sw(lab).evaluate(async () => {
     const tabs = await chrome.tabs.query({ url: 'http://docs.example.test/*' })
     const rec: Record<string, unknown> = {}
-    for (const t of tabs) rec[String(t.id)] = { owner: `task:${t.url?.includes('other') ? 'demo-hotel' : 'demo-refund'}`, who: 'Walnut task', handed: 'x' }
+    for (const t of tabs) rec[String(t.id)] = { owner: `task:${t.url?.includes('other') ? 'demo-shelf' : 'demo-garden'}`, who: 'Walnut task', handed: 'x' }
     await chrome.storage.session.set({ agentTabs: rec })
   })
   await expect(relay.getByTestId('ext-relay-row')).toHaveCount(2, { timeout: 20_000 })

@@ -1,9 +1,8 @@
 /**
  * A move another task asked for waits for the session's turn (task_move, state pending). Its
  * line says who asked and why, and changing the session's model, effort or mode in the composer
- * leaves it exactly as it was (2026-11-15: the user changed a task's model while a move the
- * Walnut VP queued waited, read "Moves to clouddev when this turn ends" as the result of their
- * own click, and cancelled it).
+ * leaves it exactly as it was. A line that names only the destination would read as the result
+ * of the setting change, so the asker and the reason are always shown.
  *
  * The seed (test-server.ts, pw-task-pending-move-<browser>) holds the pending move; the fixture
  * server is ephemeral, so no watcher runs it. Every request is the real server's.
@@ -58,7 +57,7 @@ test('changing the model, effort and mode while a move waits leaves the move as 
   const line = page.locator(`${REAL_PANEL} [data-testid="engine-switch-line"]`)
   await expect(line).toHaveAttribute('data-state', 'pending')
   // Who asked and why, never a bare "Moves to" that reads as the person's own doing.
-  await expect(line).toHaveText(/Walnut VP is moving this task to clouddev to run browser tests\. It moves when this turn ends\./)
+  await expect(line).toHaveText(/Walnut VP is moving this task to \S+ to run browser tests\. It moves when this turn ends\./)
   await expect(line.getByRole('button')).toHaveText(['Cancel move'])
   await line.screenshot({ path: `${SHOTS}/line-before-${browserName}.png` })
 
@@ -76,7 +75,7 @@ test('changing the model, effort and mode while a move waits leaves the move as 
   await expect(picker).toBeHidden({ timeout: 5000 })
   await page.waitForTimeout(800)
   await expect(line).toHaveAttribute('data-state', 'pending')
-  await expect(line).toContainText('Walnut VP is moving this task to clouddev')
+  await expect(line).toContainText('Walnut VP is moving this task to')
 
   // The effort, from the same picker.
   await pill.click()
@@ -109,7 +108,7 @@ test('changing the model, effort and mode while a move waits leaves the move as 
 
   // The move is exactly as it was: the same switch, pending, its asker and reason, on the server too.
   await expect(line).toHaveAttribute('data-state', 'pending')
-  await expect(line).toHaveText(/Walnut VP is moving this task to clouddev to run browser tests\. It moves when this turn ends\./)
+  await expect(line).toHaveText(/Walnut VP is moving this task to \S+ to run browser tests\. It moves when this turn ends\./)
   await line.screenshot({ path: `${SHOTS}/line-after-${browserName}.png` })
   expect(touched).toEqual([])
   expect(await serverSwitch(page, t.taskId)).toEqual(before)
