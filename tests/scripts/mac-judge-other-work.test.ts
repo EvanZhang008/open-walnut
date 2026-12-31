@@ -102,7 +102,7 @@ describe('the production verdict judges the production server and its daemons, n
     const late = gate([...PROD, ...young], { tz: TZ_LA, nowMs: Date.parse('2026-12-08T04:30:00Z') })
     expect(prodCheck(judge(at(TZ_LA, PROD), late)).ok).toBe(true)
     // A young one that listened at the first gate is a tunnel the production may use: its going counts.
-    const tunnel = row(764, 1, 'Mon Dec  7 19:49:00 2026', 'ssh -o BatchMode=yes -N -L 23411:x:1 box-one')
+    const tunnel = row(764, 1, 'Mon Dec  7 19:50:00 2026', 'ssh -o BatchMode=yes -N -L 23411:x:1 walnut@example.com')
     const heard = (ps: string[], l: string) => gate(ps, { tz: TZ_LA, nowMs: Date.parse('2026-12-08T03:50:30Z'), listeners: LISTEN + l })
     expect(prodCheck(judge(heard([...PROD, tunnel], '\np764\nn127.0.0.1:23411'), heard(PROD, ''))).ok, 'a tunnel that listened').toBe(false)
     expect(prodCheck(judge(heard([...PROD, tunnel], ''), heard(PROD, ''))).ok, 'an ssh that did not').toBe(true)

@@ -21,16 +21,12 @@ vi.mock('../../../src/web/terminal/dtach-provision.js', async (importOriginal) =
   resolveLocalDtach: vi.fn(),
   resolveRemoteDtach: vi.fn(),
 }))
-vi.mock('../../../src/core/config-manager.js', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../../../src/core/config-manager.js')>()),
-  getConfig: vi.fn(),
-}))
 
 import { resolveSpawnForSession } from '../../../src/web/terminal/spawn.js'
 import { probeTerminalMode } from '../../../src/web/terminal/dtach-check.js'
 import { loadPty } from '../../../src/lib/pty.js'
 import { localDtachPath, remoteDtachPath, resolveLocalDtach, resolveRemoteDtach } from '../../../src/web/terminal/dtach-provision.js'
-import { getConfig } from '../../../src/core/config-manager.js'
+import { CONFIG_FILE } from '../../../src/constants.js'
 
 const LOCAL_DTACH = '/opt/fake/bin/walnut-dtach'
 const REMOTE_DTACH = '/home/u/.local/bin/walnut-dtach'
@@ -38,7 +34,6 @@ const HOSTS = { 'cloud-box': { hostname: 'cloud-box.invalid', user: 'alice' }, d
 const ptySpawn = vi.fn(() => ({ fake: 'pty' }))
 const mocked = {
   loadPty: loadPty as unknown as Mock,
-  getConfig: getConfig as unknown as Mock,
   localDtachPath: localDtachPath as unknown as Mock,
   remoteDtachPath: remoteDtachPath as unknown as Mock,
   resolveLocalDtach: resolveLocalDtach as unknown as Mock,
@@ -50,7 +45,11 @@ afterAll(() => fs.rmSync(PROJ, { recursive: true, force: true }))
 const record = (host?: string): SessionRecord =>
   ({ claudeSessionId: 'ab0044cd-1111-4111-b111-000000000044', cwd: PROJ, ...(host ? { host } : {}) }) as unknown as SessionRecord
 
-function config(extra: Record<string, unknown>) { mocked.getConfig.mockResolvedValue({ hosts: HOSTS, ...extra }) }
+/** The config file itself, which every reader of the own row reads for itself (JSON is YAML). */
+function config(extra: Record<string, unknown>) {
+  fs.mkdirSync(path.dirname(CONFIG_FILE), { recursive: true })
+  fs.writeFileSync(CONFIG_FILE, JSON.stringify({ version: 1, hosts: HOSTS, ...extra }))
+}
 
 beforeEach(() => {
   ptySpawn.mockClear()

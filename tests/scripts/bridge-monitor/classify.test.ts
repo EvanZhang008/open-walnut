@@ -413,8 +413,10 @@ describe('analyze (end to end on the fixtures)', () => {
 
   it('the kernel rows alone can classify a close when no replica log exists', () => {
     const tcp = parseTcpSummaries(fs.readFileSync(path.join(FIX, 'tcp-ndjson.txt'), 'utf-8')).map((r: AnyRec) => ({ ...r, kind: 'tcp' }))
-    const daemon = [dev(0, 'connected'), dev(300.4, 'closed'), dev(301, 'connected')]
-    const a = analyze([...daemon, ...tcp], { nowMs: T0 + 3_600_000 })
+    // The fixture's own clock: its first connection ends 300 s in.
+    const began = Date.parse('2001-01-01T03:00:00Z')
+    const daemon = ([[0, 'connected'], [300.4, 'closed'], [301, 'connected']] as const).map(([s, ev]) => ({ ...dev(s, ev), t: new Date(began + s * 1000).toISOString() }))
+    const a = analyze([...daemon, ...tcp], { nowMs: began + 3_600_000 })
     expect(a.drops[0]).toMatchObject({ mech: 'M1', basis: 'kernel: peer-reset' })
   })
 })

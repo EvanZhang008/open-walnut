@@ -132,7 +132,7 @@ describe('tooLongAnswer', () => {
 
   it('reads a built-in tool\'s saved output as a note only: it keeps the call\'s own outcome', () => {
     expect(tooLongAnswer(BASH_PERSISTED)).toMatchObject({ engine: 'claude-code', size: '10.5KB', wordedAsError: false })
-    expect(tooLongAnswer(BASH_PERSISTED)?.file).toMatch(/\/tool-results\/b81xo6s6w\.txt$/)
+    expect(tooLongAnswer(BASH_PERSISTED)?.file).toMatch(/\/tool-results\/b00000001\.txt$/)
   })
 
   it('never takes the Read tool refusing a big file, or a text that only quotes the note', () => {
