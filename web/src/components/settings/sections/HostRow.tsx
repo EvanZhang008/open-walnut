@@ -182,8 +182,11 @@ export function HostRow({ rowKey, id, alias, name, sub, tag, dot, state, lines, 
         {...data}
         label={
           <span className="rh-row-name-line">
-            {dot}
-            <span className="rh-host-name">{name}</span>
+            {/* The dot stays beside the first line of a name that wraps. */}
+            <span className="rh-host-title">
+              <span className="rh-host-dot-box">{dot}</span>
+              <span className="rh-host-name">{name}</span>
+            </span>
             {sub}
             {tag}
             {leader.tag}

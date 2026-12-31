@@ -74,10 +74,11 @@
 }
 .sps-path-meta .sps-row-host-dot { margin-right: 4px; }
 
-/* ── Settings > Remote Hosts: the row title. Label and alias never shrink; only the hostname truncates ── */
-.rh-host-name,
-.rh-host-alias { flex-shrink: 0; white-space: nowrap; }
+/* ── Settings > Remote Hosts: the row title. Label and alias are read whole (remote-hosts.css wraps
+   the line they stand on); only the hostname truncates ── */
 .rh-host-alias {
+  min-width: 0;
+  overflow-wrap: anywhere;
   font-family: var(--font-mono);
   font-size: var(--font-size-sm);
   color: var(--fg-muted);
