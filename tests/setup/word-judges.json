@@ -34,6 +34,7 @@
     "src/core/org/threads-model.ts#quotes floor",
     "src/core/org/user-kind.ts#isLocalDraftAsk words",
     "src/core/plugins/integration-list.ts#projectSourceRefusal floor",
+    "src/core/private-tasks/release-consent.ts#releaseConsent floor",
     "src/core/program-owner.ts#RESERVED_LABEL words",
     "src/core/sessions/agent-memory-keep.ts#linesOf floor",
     "src/core/sessions/caller-placement.ts#projectElsewhereRefusal floor",
@@ -56,7 +57,6 @@
     "src/integrations/git-sync.ts#assessCommitSafety floor",
     "src/integrations/mail/unsubscribe-verdict.ts#DONE_WORDS words",
     "src/web/routes/org-threads-sweep-v1.ts#hisWordFor floor",
-    "src/web/routes/private-tasks-v1.ts#? floor",
     "src/web/routes/stt-v1.ts#isPlainProse floor"
   ],
   "format": [
