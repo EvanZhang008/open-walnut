@@ -171,7 +171,8 @@ describe('a session-setting change never touches a pending switch', () => {
       const rel = path.relative(root, f);
       const text = fs.readFileSync(f, 'utf8');
       // A key (`engine_switch: x`), a shorthand (`{ engine_switch }`) or an assignment (`.engine_switch = x`).
-      const writes = /\bengine_switch\s*:|[{,]\s*engine_switch\s*[,}]|\.engine_switch\s*=[^=]|\[\s*['"]engine_switch['"]\s*\]\s*=[^=]/.test(text);
+      // A key never follows a dot: `a ? t.engine_switch : b` reads the field.
+      const writes = /(?<!\.)\bengine_switch\s*:|[{,]\s*engine_switch\s*[,}]|\.engine_switch\s*=[^=]|\[\s*['"]engine_switch['"]\s*\]\s*=[^=]/.test(text);
       if (rel !== 'core/types.ts' && writes && !/^core\/sessions\/engine-switch[\w-]*\.ts$/.test(rel)) writers.push(rel);
       if (/\bcancelPendingSwitch\b/.test(text) && rel !== 'core/sessions/engine-switch.ts') cancellers.push(rel);
     }
